@@ -579,3 +579,14 @@ sequenceDiagram
   不阻断构建与发布；声明哈希、输入新鲜度、许可标识和发布基线偏移检查继续执行，不输出“许可完整”。
   CLI SEA 上传复用同一 `readReleaseVerifiedNotices`，校验失败时不得创建或覆盖发布目录。
 - 本地构建脚本版本元数据、安装包文件名、Release tag 一致。
+
+## v3.19.2 首轮 CI 输入同步修复
+
+- run 39003266628 的远端运行时任务在 Agent 构建中发现 OAuth Worker 生成源码与 NOTICE 输入不一致。发布前必须先由现有 build-auth-plugin-worker.mjs 从锁定源码生成，再生成 NOTICE/inventory；发布构建仍只校验，不在 CI 重写基线或放松哈希。
+- 验收先对实际生成器运行后的固定源码与已提交快照做一致性检查，再执行 prepareDesktopAgentInputs 的严格发布路径；重复生成字节一致，过期生成物仍失败。
+- 同一已提交 provider-routing 子入口还需要现有 CLI 构建 alias 的精确映射；纳入此前已独立验证的别名修复与内存 bundle 回归，避免通用 alias 将其拼接到 index.ts 后。
+- v3.19.2 尚未发布；修复提交只能在确认该版本仍无公开 Release、旧 run 已结束后，通过旧 tag 对象的 force-with-lease 更新未发布候选，不能影响已发布的 v3.19.1。
+
+Worker 生成脚本提供只读的 buildAuthPluginWorkerSource 接口，命令行入口仍是生成文件的唯一写入路径。发布回归直接生成内存结果并与固定生成物比较，避免并行 NOTICE 校验读取到测试写入过程中的半份文件。
+
+修复后的本地验证：发布契约 139 项中 138 通过、1 项平台条件跳过；25 项原生交互、11 项 Agent 输入/别名回归通过。生产严格模式实际构建完整 Agent 成功（17.4 MB），生成 Worker 后仍通过发布输入哈希，根类型、Lint 与架构检查通过。待新的三系统与六平台 CI 确认，不把首轮失败 run 作为发布成功依据。

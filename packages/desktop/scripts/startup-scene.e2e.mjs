@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import { writeFile } from "node:fs/promises";
 
 export async function assertStartupSceneAlignment(editor) {
   const boxes = await Promise.all([
@@ -39,14 +38,7 @@ export async function runStartupSceneColdTest({ t, page, navigate, artifacts }) 
       );
       assert.equal(await page.locator("#loading .avatar,#loading .dial,#loading video").count(), 0);
       await page.screenshot({ path: resolve(artifacts, "aemeath-display.png") });
-      const closed = await page.waitForFunction(() => {
-        const canvas = document.querySelector("#loading canvas");
-        return Number(canvas?.dataset.blink) > 0.999 && canvas.toDataURL();
-      });
-      await writeFile(
-        resolve(artifacts, "aemeath-startup-blink.png"),
-        Buffer.from((await closed.jsonValue()).split(",")[1], "base64"),
-      );
+      // 暂停前只有一次短暂闭眼，完整闭眼像素在持续欢迎循环中验证，避免漏采样后永远等不到。
       await page.waitForFunction(
         () => document.querySelector("#loading")?.dataset.startupPhase === "hold",
       );

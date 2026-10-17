@@ -63,6 +63,10 @@ export async function runWallpaperTests({ t, page, hasMedia, artifacts }) {
       await page.screenshot({ path: resolve(artifacts, "wallpaper-custom-project.png") });
       await page.reload();
       await page.getByRole("combobox", { name: "壁纸选择" }).waitFor();
+      // IndexedDB 初始化异步发布已保存状态；控件挂载时的默认关闭不能当作恢复完成。
+      await page.waitForFunction(() =>
+        document.querySelector('[aria-label="壁纸选择"]')?.textContent.includes("自选图片"),
+      );
       assert.match(await page.getByRole("combobox", { name: "壁纸选择" }).innerText(), /自选图片/);
       for (const file of [
         { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not an image") },

@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 
@@ -93,10 +94,16 @@ export async function runStartupWelcomeTests({ t, page, origin, artifacts }) {
             before,
           );
           assert.equal(await canvas.getAttribute("data-phase"), "display");
-          if (preset === "aemeath")
-            await page.waitForFunction(
-              () => Number(document.querySelector("#loading canvas").dataset.blink) > 0.99,
+          if (preset === "aemeath") {
+            const closed = await page.waitForFunction(() => {
+              const canvas = document.querySelector("#loading canvas");
+              return Number(canvas?.dataset.blink) > 0.999 && canvas.toDataURL();
+            });
+            await writeFile(
+              resolve(artifacts, "aemeath-startup-blink.png"),
+              Buffer.from((await closed.jsonValue()).split(",")[1], "base64"),
             );
+          }
         }
         if (preset === "custom") {
           assert.equal(

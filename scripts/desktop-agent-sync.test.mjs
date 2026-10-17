@@ -151,3 +151,22 @@ test("CLI Turbo caches track the OAuth implementation and embedded notices", asy
     assert.ok(turbo.tasks[task].inputs.includes("$TURBO_ROOT$/../../THIRD-PARTY-NOTICES.md"));
   }
 });
+
+test("release worker generation matches its committed notice input without rewriting it", async () => {
+  const { buildAuthPluginWorkerSource } = await import("./build-auth-plugin-worker.mjs");
+  const file = new URL(
+    "../packages/provider-node/src/provider-auth/plugins/worker-source.ts",
+    import.meta.url,
+  );
+  const before = await readFile(file, "utf8");
+  assert.equal(
+    (await buildAuthPluginWorkerSource()).code.replaceAll("\r\n", "\n"),
+    before.replaceAll("\r\n", "\n"),
+    "Regenerate the OAuth worker before generating release notices",
+  );
+  assert.equal(
+    await readFile(file, "utf8"),
+    before,
+    "Verification must not rewrite shared release inputs",
+  );
+});
