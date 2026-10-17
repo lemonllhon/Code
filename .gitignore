@@ -1,4 +1,6 @@
 node_modules/
+# 旧版素材验证缓存；当前内置资源位于 assets/startup-media 并随包分发。
+packages/desktop/.local-startup/
 dist/
 # lcode-server-cli 发行包 staging 输出，本地组装产物不入库。
 dist-release/

@@ -57,3 +57,34 @@ test("tag releases build and verify remote runtimes before publishing desktop in
     /directory: resolve\(repoRoot, "release-assets"\),\s+remoteAssets: true/u,
   );
 });
+
+test("desktop release waits for native startup animation regression on all three systems", async () => {
+  const workflow = YAML.parse(
+    await readFile(join(root, ".github/workflows/desktop-release.yml"), "utf8"),
+  );
+  const startup = YAML.parse(
+    await readFile(join(root, ".github/workflows/startup-animation.yml"), "utf8"),
+  );
+  assert.equal(workflow.jobs.startup.needs, "verify-inputs");
+  assert.equal(workflow.jobs.startup.uses, "./.github/workflows/startup-animation.yml");
+  assert.ok(workflow.jobs.release.needs.includes("startup"));
+  assert.ok(Object.hasOwn(startup.on, "workflow_call"));
+  assert.deepEqual(
+    new Set(startup.jobs.startup.strategy.matrix.os),
+    new Set(["windows-2025", "macos-15", "ubuntu-24.04"]),
+  );
+  const steps = startup.jobs.startup.steps;
+  assert.ok(steps.some((step) => step.run === "pnpm test:startup-animation"));
+  assert.ok(
+    steps.some(
+      (step) =>
+        step.if === "runner.os == 'Linux'" &&
+        step.run === "xvfb-run -a pnpm test:startup-animation:ui",
+    ),
+  );
+  assert.ok(
+    steps.some(
+      (step) => step.if === "runner.os != 'Linux'" && step.run === "pnpm test:startup-animation:ui",
+    ),
+  );
+});

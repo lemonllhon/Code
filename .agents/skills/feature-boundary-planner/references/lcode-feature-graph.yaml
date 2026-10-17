@@ -25,6 +25,60 @@ rules:
     - invariant-only
     - evidence-only
 nodes:
+  - id: capability.desktop-startup-animation
+    kind: capability
+    label: Desktop startup animation and in-window handoff
+    aliases:
+      [
+        启动动画,
+        白璃动画,
+        白璃模板,
+        爱弥斯,
+        制作动画,
+        多副标题,
+        自选视频,
+        动态背景,
+        自定义启动动画,
+        欢迎渐显,
+        缓动,
+        startup animation,
+        cinematic startup,
+      ]
+    codeSeeds:
+      - file: packages/desktop/src/main/startupAnimationPolicy.ts
+        symbol: createStartupAnimationPolicy
+      - file: packages/desktop/src/renderer/src/startup/presentation.ts
+        symbol: bootStartupPresentation
+      - file: packages/ui/src/root/startupSurface.ts
+        symbol: resolveStartupSurface
+      - file: packages/ui/src/settings/StartupAnimationSettingsSection.tsx
+        symbol: StartupAnimationSettingsSection
+    invariants:
+      - "SettingService owns preferences; Main owns first-window eligibility; the current Renderer document owns only animation presentation."
+      - "Media completion, skipping and watchdogs never admit database ports or clear Root business gates."
+      - "Windows, macOS and Linux share an in-window compositor; Web/mobile recovery enters the existing project without an animation gate."
+      - "Baili media, editable Aemeath artwork/contours, notices and checksum manifest ship in every desktop build. Missing or mismatched source, renderer output or ASAR media blocks packaging without environment switches."
+      - "Aemeath, editable Baili and Custom share one Canvas renderer and independent scenes entries; Custom has generated neutral artwork. SettingService owns pure settings and subtitle tracks. Immutable local image/video Blobs stay behind the desktop platform port; unsaved drafts never become accepted settings. Legacy scene/single-subtitle fields migrate only at the shared read boundary."
+      - "Root alone owns welcome completion and readiness. Its first-start welcome projection fades the actual no-drag card over continuously playing cinematic artwork/audio or Canvas ambient media time; only actual ready resumes the final transition. A loop never hides the card or implies readiness. Manual login and errors remain attention; mobile recovery never installs the presentation."
+      - "Custom media and text-free Baili video derive continuous contours from their first frame, then reveal original color left-to-right. The presentation clock owns media seek/play/pause, never business readiness; stale loads and disposed decoders cannot reactivate."
+      - "The LCode title is canonical at the shared schema boundary; only its layout is editable. The old default subtitle migrates while custom subtitles remain intact."
+  - id: capability.appearance-wallpaper
+    kind: capability
+    label: Device-local project wallpaper
+    aliases: [壁纸, 更换壁纸, 动态壁纸, wallpaper]
+    codeSeeds:
+      - file: packages/ui/src/store/wallpaperStore.ts
+        symbol: createWallpaperStore
+      - file: packages/ui/src/hooks/useWallpaper.ts
+        symbol: useWallpaper
+      - file: packages/ui/src/settings/WallpaperSettingsSection.tsx
+        symbol: WallpaperSettingsSection
+      - file: packages/ui/src/app-shell/WorkspaceWallpaper.tsx
+        symbol: WorkspaceWallpaper
+    invariants:
+      - "Wallpaper is device-local IndexedDB state with serial writes through wallpaperStore, separate from SettingService startup preferences."
+      - "Media loads only for visible desktop surfaces after startup; Web/mobile restoration neither reads wallpaper storage nor requests media."
+      - "Baili loops its text-free wallpaper muted. Aemeath wallpaper shares the startup portrait blink painter through IPlatformService, shows no startup text, and pauses open-eyed for reduced motion. Custom images are decoded before saving and never sent through RPC."
   - id: capability.sidebar-organization
     kind: capability
     label: Unified sidebar sections, projects, worktrees and task placement

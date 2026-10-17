@@ -207,7 +207,7 @@ test("Actions builds every supported platform and publishes only completed tag b
     ).run,
     /LCODE_CUA_LINUX_XA11Y_NATIVE_ROOT/u,
   );
-  assert.deepEqual(workflow.jobs.release.needs, ["build", "remote-assets"]);
+  assert.deepEqual(workflow.jobs.release.needs, ["build", "remote-assets", "startup"]);
   assert.match(workflow.jobs.release.if, /github\.ref_type == 'tag'/u);
   assert.equal(workflow.jobs.release.permissions.contents, "write");
   assert.equal(workflow.jobs.build.permissions.contents, "read");

@@ -252,7 +252,7 @@
     "apps/lcode-cli/packages/tui/package.json": "35cd6fcd941d6abfb2e1f9129493abf04ef108bc8ceaa057c0c9a45c0c192294",
     "apps/lcode-cli/tools/prompt-trajectory/package.json": "adda451b1c3981fa364530ad0ce303f7f428c3180b8b20c3f4be47d35116a1e9",
     "apps/lcode-cli/tools/typescript/package.json": "2f33883fe33cc9d878a3d6d78a0d262eb0db134fc02042ed7563c3dc50d797f7",
-    "package.json": "1ef1e4a554bf891d2273a85f5787132a68dabf4472b55a7c5e6ff0eebbfe02f3",
+    "package.json": "5b9ebee480be439b244751ca9cb9371184d504a6818e1646a602fb25c83582c6",
     "packages/client/package.json": "6cfcb57428c4728a98b7cf4504d29304cf6e9e547e136f0ab1edcef8f821b452",
     "packages/desktop/package.json": "ee7170706dd11c3d068a007f3a933cf095c885914bb8d169c0599fc53bd17da6",
     "packages/desktop/src/renderer/public/material-icons/3d.svg": "9527b849f0fba57ca7640e2717b3a19cb5f5e046712cbbd8b75d73af338c68fb",
@@ -1437,7 +1437,7 @@
     "packages/provider-node/src/provider-auth/native/copilot-auto-request.ts": "83016bdff4dd4c4e49bcf8fa1dc4e193b1343d847b2527501f418706929c13f9",
     "packages/provider-node/src/provider-auth/native/copilot-auto-response.ts": "e932a8783eab7f8ad8e10040801a0941cb74d537ef76a6735946ddd946839520",
     "packages/provider-node/src/provider-auth/native/copilot-auto.test.ts": "151f50a6ebc991edc4b3822c05cadf2b943a1b8abe567a864bbb67e919a87b70",
-    "packages/provider-node/src/provider-auth/native/copilot-auto.ts": "16246eb578c65703f7f4b97e9ea81353386a10b364715727686c142d65bf04a8",
+    "packages/provider-node/src/provider-auth/native/copilot-auto.ts": "74596bae38cefa097bf16b6b3bf1cbbb426bda9be6218dc79efd5e5907b57244",
     "packages/provider-node/src/provider-auth/native/copilot-billing.test.ts": "dbd4327d78ee7cf89e82150394b95c28cf3b2607821ec062f9cf209291dc0d1b",
     "packages/provider-node/src/provider-auth/native/copilot-billing.ts": "5066143a6553fe1b11dbd4e113be2be077a328c5de36c529aab8d825e134ffe2",
     "packages/provider-node/src/provider-auth/native/copilot-cache-usage.test.ts": "5a3bff1a9493a83915c03a03bdc0459f74c8c41cc2036095f7c08d03afc9767e",
@@ -1445,14 +1445,14 @@
     "packages/provider-node/src/provider-auth/native/copilot-manual.test.ts": "ee0b772a6aff169464036aaa77f68e6af254304cc8692771eab5e7db5b7cf3c9",
     "packages/provider-node/src/provider-auth/native/copilot-models.ts": "cda9f041e3262fc2eb0f2b6f0c3a3132049090974b8439d978a1cd551d04f51f",
     "packages/provider-node/src/provider-auth/native/copilot-version.test.ts": "f467bf65a112df45f4d50abd97d9428c5e03c8e321b40a7a11adc24f71823e26",
-    "packages/provider-node/src/provider-auth/native/copilot.ts": "311439bd23c07fc7416784c2accb3740be6c2c50eae1be67a28a2d8cda7feaa9",
+    "packages/provider-node/src/provider-auth/native/copilot.ts": "3597a85e0c9866bb7aaa6bc0d2db89036aa0d49885fdf12231837aada9cc6fda",
     "packages/provider-node/src/provider-auth/native/google-capabilities.ts": "2a2704048ca2dca9a07b6eeecf8e94699bc8699f6fe74f98d1036c3bcdbf2edc",
     "packages/provider-node/src/provider-auth/native/google-models.ts": "3ef4bdd923a2870f9e9b71ea45b0a7f6ebee70f873794cffd3bb424eb8a22525",
     "packages/provider-node/src/provider-auth/native/google-refresh.test.ts": "a6dedc6bbc96e52168dff5b1a538d89526d79cf77e74e791c8b1da87c92cf875",
     "packages/provider-node/src/provider-auth/native/google-schema.test.ts": "ba2fa241fc8d8a66664adeb0dc7e9a4e0d72cec6a2cea138bb89dbb33fd5605f",
     "packages/provider-node/src/provider-auth/native/google-schema.ts": "e49fc7f1c8067a2883e9ec7fbf7e559f1ff8fb39f13d553891738f0e44dfe33e",
     "packages/provider-node/src/provider-auth/native/google-wire.ts": "3157e88acc8e132b539ba18bedaf1f7b098031265cc299b68504e10ffe203301",
-    "packages/provider-node/src/provider-auth/native/google.ts": "aa7d0801039804f64252596a44f8ef50ec6031b8b69a4b539dfda829cf320225",
+    "packages/provider-node/src/provider-auth/native/google.ts": "3446e2b6881234748d2e356ad21fda3e3dff3f0bbc53e51e668e6407ce97e819",
     "packages/provider-node/src/provider-auth/native/identity.ts": "561d3f2bed9a2bfaa90e054edc8fef8306d2cfab60ebfc9208ef286e29658203",
     "packages/provider-node/src/provider-auth/native/import-drivers.test.ts": "4d2753863c6bb7ea4e298ee298b3d63adae014180050f2bf5fecb2ec850096e8",
     "packages/provider-node/src/provider-auth/native/imports.test.ts": "2fdda6c179c417bb7b6a381f2adabe96df87f86637394d9683fa5e101d336903",
@@ -1466,10 +1466,11 @@
     "packages/provider-node/src/provider-auth/native/openai-refresh.test.ts": "5b4728072c946342e6b1e8932ad6647131d89dff7877e62b33654e60036891d4",
     "packages/provider-node/src/provider-auth/native/openai-refresh.ts": "383d8bd20a3804fb58dde29120d634642e6e60577a491f8a7f109d65bfdab772",
     "packages/provider-node/src/provider-auth/native/openai-request.ts": "5dc5bd9f5841b0b5b1648b486edfce54dfaf0ea65849d6ffbfb7f1c2e537e218",
-    "packages/provider-node/src/provider-auth/native/openai.ts": "abb8e02482ba85ca98b2c24af85a43f5a720b1803c2a73130ded71f8e95e7f9a",
+    "packages/provider-node/src/provider-auth/native/openai.ts": "e157952ab47b860d3ef67f7c2b7e4063078e0316dffb1dffdfea81020fba3ffd",
     "packages/provider-node/src/provider-auth/native/parity.test.ts": "f89b80b4b3c778fd0c50ce16acb17453e0c94eecbef4c867693b9f2ae235b487",
     "packages/provider-node/src/provider-auth/native/quota-http.test.ts": "ed55595a17bc3497a6dc34d2587be35bb25f594b3210fbaaad60f6e25ec66ea5",
     "packages/provider-node/src/provider-auth/native/README.md": "07df0ea2a32117a5c937b2d07b5f7cfffa0c91c301d039192aed8c1612a6bb6e",
+    "packages/provider-node/src/provider-auth/native/routing-single-attempt.test.ts": "9b1fbcde80f6514d198cbdeb8deea9f0da763bc989d513c65977b6a39c6fe4e7",
     "packages/provider-node/src/provider-auth/native/tool-schema.test.ts": "4516d8b3ad2f82491a293b981b08e8e2a5834c88f0028bb7bfb586ee5ed8634b",
     "packages/provider-node/src/provider-auth/native/tool-schema.ts": "af4303969354e7f56045f0596784506492a4be092882c797811a7ee0992dc107",
     "packages/provider-node/src/provider-auth/native/transports.test.ts": "eca8bb570caf9704060745639ae360c2bd5d64512980e7423e81d8299d7e9247",
@@ -1528,7 +1529,7 @@
     "packages/rpc/src/serialization.ts": "9720698411e17c31869c4bc974c381e4201bf3d51cf8e849ea7375eb54399dc6",
     "packages/server/package.json": "e948e5289a561fc96bc85f986954ee017ad4c63a56dcadfab6b203db5f99bd0f",
     "packages/services/package.json": "1ac78615a02d0d4c551d1066ee0c7e6a2946590f8d4a76bb26ee088eea8f2d33",
-    "packages/shared/package.json": "3085064b1a2dd95bc80adbbdfc90e53d109da0614b18e61d8fac833f35abda71",
+    "packages/shared/package.json": "d088a8361e1b46adcc11d7b93240dc9c17e0ecef24f007ab746a8cb7be5adcf6",
     "packages/shared/src/lcode-protocol-v4/wire-codec.ts": "4e895f7c3ea4067ad9540649e779661055c46c09be7247fb33533489f814cd2c",
     "packages/ui/package.json": "e07c28e515d0a5e726e3f773b47788388b2ed6273e70b01ef691e0cd51778045",
     "packages/ui/src/assets/provider-icons/model-provider-antigravity.svg": "652128cf55a28bb958563ee372d0bd00208d9e6fd446f523f77aafd811eef8ca",
@@ -20086,7 +20087,7 @@
         },
         {
           "file": "packages/ui/src/components/ui/alert-dialog-layering.test.ts",
-          "sha256": "142a27fa7e29fc221bcb293ee12a49481412a3d711ce2996744ca2a573f01c6d"
+          "sha256": "472ae4b72d609879648d9184761330dee144b3a7c2f69b4d2ffa04ea3d720786"
         },
         {
           "file": "packages/ui/src/components/ui/alert-dialog.tsx",
@@ -20126,7 +20127,7 @@
         },
         {
           "file": "packages/ui/src/components/ui/code-viewer.tsx",
-          "sha256": "42e10649746cc7a6ed9e50369874d979edb33e61c34db82158c6289b1e63dd63"
+          "sha256": "9de62947fe81a67dfdad6df984c045d2d1ac21af350c07d4d0b534ab95ace8dd"
         },
         {
           "file": "packages/ui/src/components/ui/collapsible.tsx",
@@ -20146,7 +20147,7 @@
         },
         {
           "file": "packages/ui/src/components/ui/diff-viewer.tsx",
-          "sha256": "d829a6f2f5d0d3e389c1e61475d9a96c8a5508ec366fba398f97db610c1ab7d8"
+          "sha256": "60677eeb1c4840ae72030180bd81b0a9a2de0876356476c25f847b3ee616abd2"
         },
         {
           "file": "packages/ui/src/components/ui/dropdown-menu.tsx",
@@ -20456,7 +20457,7 @@
         },
         {
           "file": "packages/ui/src/components/ai-elements/context.tsx",
-          "sha256": "239ce15fb526e028697b62612d1a6c7de11a10a2a5d9f225683279b0143eed80"
+          "sha256": "ddebb63572800f25661b81c502e669f783a993dcd0237a00abecd546a15bd173"
         },
         {
           "file": "packages/ui/src/components/ai-elements/controls.tsx",
@@ -20544,7 +20545,7 @@
         },
         {
           "file": "packages/ui/src/components/ai-elements/prompt-input.tsx",
-          "sha256": "bf1f9cc40a22ce48776578bad1022dab8abdcea834375377a1a607c987091360"
+          "sha256": "7b294de726900b86712909a2774164cdf227dcf981c3338044feec4ae4be56e1"
         },
         {
           "file": "packages/ui/src/components/ai-elements/queue.tsx",
@@ -21130,7 +21131,7 @@
       "files": [
         {
           "file": "apps/lcode-cli/packages/core/src/tool/handlers/generated/bash-command-registry.ts",
-          "sha256": "9d258f30f35330c554027ab9bde233732804f1dd1354badc8e54861889ff3496"
+          "sha256": "60fa5acd9f5c357f4e51b1d1e944ee39da92680e4bc5e98dd708f1457fcf612b"
         }
       ]
     },
@@ -30448,7 +30449,7 @@
         },
         {
           "file": "packages/rpc/src/foundation.ts",
-          "sha256": "6fe01c40830ee1d266a08da7022665d70ea2632723d0658fa38d37402875cb20"
+          "sha256": "3d0fc33ac73d7de65594717bfdffa7f79511b70039d72b0d8674240aad6d37c3"
         },
         {
           "file": "packages/rpc/src/index.ts",
@@ -30456,7 +30457,7 @@
         },
         {
           "file": "packages/rpc/src/ipc.ts",
-          "sha256": "53bcc9f09406515ee75b1bec8768d88f19351a05c33e66ed3a87f8c58f481d94"
+          "sha256": "2ca9c0f31bb084265d66ff0752d19fc364ba056ab77a643998cdf60222df2e47"
         },
         {
           "file": "packages/rpc/src/logging-middleware.ts",
@@ -30476,7 +30477,7 @@
         },
         {
           "file": "packages/rpc/src/proxy-channel.ts",
-          "sha256": "1f81da70701f1ae95856c3a94abca456fd8352e7860013609d19f567bfdc94fb"
+          "sha256": "86e46f167f7e25459b3e7996048de52dac391af6eb2e2474cba326510435ff8c"
         },
         {
           "file": "packages/rpc/src/remote.ts",
@@ -30500,7 +30501,7 @@
         },
         {
           "file": "packages/rpc/examples/04-remote-connection.ts",
-          "sha256": "db268ab9e21a6e20eff2a16ce7c88de571d6688a6f46aa9eb0508ca734bcdc1c"
+          "sha256": "9d557335a7f375c7dd3cd3853ad40c27f89d4550c07ae7db1ca1add208da2077"
         },
         {
           "file": "packages/shared/src/lcode-protocol-v4/wire-codec.ts",
@@ -30889,19 +30890,19 @@
       "files": [
         {
           "file": "apps/lcode-cli/packages/lemon-workflow-plugin/skills/caveman/LICENSE",
-          "sha256": "94fe75d355887f84ee7eefca68e06d8d082a23dad47a8e1f58a94d98900edf5b"
+          "sha256": "5f762e73c89476e7abfa0e1a21888b991fa51688e0b53c262f63f65c4d4e87c8"
         },
         {
           "file": "apps/lcode-cli/packages/lemon-workflow-plugin/skills/caveman/LICENSING.md",
-          "sha256": "84e8dfe4096a9989640ed5d544355cc8878a874346245ec3b643bd5001c7b106"
+          "sha256": "ea9fc318264bf8660873d6c0231add6a2b6e10fe6aa0475adc0e534b029468d2"
         },
         {
           "file": "apps/lcode-cli/packages/lemon-workflow-plugin/skills/caveman/README.md",
-          "sha256": "e59aba7147058f0b90e9961a50ccd2e76a6883524711567c0d9348bd1f9cd74d"
+          "sha256": "8849f5b8dbad1403aab44a01fcfc88a5b6eaa0f910d2f511b07d2d3fcfdf4b84"
         },
         {
           "file": "apps/lcode-cli/packages/lemon-workflow-plugin/skills/caveman/SKILL.md",
-          "sha256": "0bf09a0a9a017d004a81d4b693e5a2d830e1a28230a5885df773e1ed9c0571cc"
+          "sha256": "d6f0957ddb5eba7097734b4ffa5149ce30abbe9b9d7e40802d3e206b6ffc17eb"
         }
       ]
     },
@@ -30933,19 +30934,19 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/account-refresh.test.ts",
-          "sha256": "2f77ffc4c332802cff0b7dbb762c52fd0fdd95e8ff053f72cf23612ca72db67d"
+          "sha256": "3be802c791150b18c542cf4685dfc866d01c3022fa218ae0bd5eba4725c3f7bc"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/account-refresh.ts",
-          "sha256": "891962c85ce0002ffa8d73c8dbe3b5b1bd1a65f157c0b949bc93af8adae9bc30"
+          "sha256": "8e1cd7d5b270ce995baf1e2a0103c2afc884306a8457a2e23ca2f096e4dbbe23"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/authorization-diagnostics.test.ts",
-          "sha256": "b6543ff731946e9091d7a738a66d9a7957ba5ae284fe22480c35451efed70372"
+          "sha256": "a706104dfe1705df6df37f7dcbbfde23b05f090349c952c1f439517d1e390ecf"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/browser.ts",
-          "sha256": "c665cec23a21eeeb6372ae15f704ee5ef5cbd7cf7c98185f245b85c24125d584"
+          "sha256": "40b7aeafbbd1251e9684b2e68ee7bf9ec3f5c82efc77fb65a83fc59e2769b650"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/catalog-metadata.ts",
@@ -30961,11 +30962,11 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/claude-close.test.ts",
-          "sha256": "1587c8fc7f8797f9d588f3e13d79ed2a86214488ecf00fc2f3252a89a02d3fb9"
+          "sha256": "7eb5385e0dc50db3cc2112e9ce1acf4897c25d6e75164f4d07bb813d8b2a2497"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/claude-close.ts",
-          "sha256": "6aae5378499d33daa3896420f92a6d41b28e8900c366560f3e78eda2687c9e7a"
+          "sha256": "7e5f400fc5d84a81207dd976071706babc539ff2d3e6f2e01c1b2165a2146bf9"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/claude-command.test.ts",
@@ -31005,35 +31006,35 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/claude-relay-lifecycle.test.ts",
-          "sha256": "33e41fa2a0231643353c480d7adcf4a0c2fe51a597695370d066cdf4e805a76e"
+          "sha256": "fef903f659aae72df482b89924676542b3fd1186bdb3cfd7d7ed785bb2fb046f"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/claude-routing-relay.ts",
-          "sha256": "b25d997c999fc5328870fa90814549df372e4bb3366d4cd7c304bf3407f3e680"
+          "sha256": "3b8fe9c85d54bf1f7fa7d203c46a17207333fa2a82d060dd0597ac3b80d615d8"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/claude-routing.test.ts",
-          "sha256": "d6a9744caa563ffe7b8eb88b57b795c86bc859044ddb14a542a81e863e88741e"
+          "sha256": "235d1224e7454c2074220df0d606e44d3c0bc08fb5c3f29604108105dedcb10f"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/claude-session.ts",
-          "sha256": "27db8ba6cb5d21cb5ef47449361b5d61b34cdd764a24a751f863695e4178b615"
+          "sha256": "ff8e422d6cdaa5c270c133f312fc4448505a494337d37482d169f432216db2a7"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/claude.test.ts",
-          "sha256": "a93dc17a97147dba3efef15526ba084240e09c3f1144eeae96f82de0f5a1f8e9"
+          "sha256": "4e2561512d6db67b616c0cc7b7287a297019624652eaec1bb4fd52b2b0a880e5"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/claude.ts",
-          "sha256": "7de26ec29f53ea80fcf486bcdf2dadd00b60663f8b6d69f4efe34c6076b26ae3"
+          "sha256": "3c52d70cdafda96f3c76b0182a93e4d56158ec30fbc21ac59e98e6d940692896"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/common-cancellation.test.ts",
-          "sha256": "14e2e31805042d57134eb8359acf1e8db6d87454341a169b7b0784af55dba1de"
+          "sha256": "ee0777378659c913c2c74d2e00691d0f17f7f08c5cf7f2b50d5c959945c1ccf3"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/common.ts",
-          "sha256": "46c861b9892d4bfd970bbbfcb24ad92b4595329443b2fcb7c8353c8875ee9011"
+          "sha256": "9d1c7934b308087d0d3baa78a9d476d1072b172d5a2232b5ead1ab396306ee18"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-auto-lifecycle.test.ts",
@@ -31053,15 +31054,15 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-auto.ts",
-          "sha256": "16246eb578c65703f7f4b97e9ea81353386a10b364715727686c142d65bf04a8"
+          "sha256": "7ae212c159feeb5da8a146c3c020da9ce30cb5e0345ede96c8fc0e35d0fa4295"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-billing.test.ts",
-          "sha256": "dbd4327d78ee7cf89e82150394b95c28cf3b2607821ec062f9cf209291dc0d1b"
+          "sha256": "f495b77948535fe722897596b59ed32e81d9b580394f85486a3c6096a50c5cd0"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-billing.ts",
-          "sha256": "5066143a6553fe1b11dbd4e113be2be077a328c5de36c529aab8d825e134ffe2"
+          "sha256": "c2920a907870db0f5e0ff677d8de0607a53b9ed0901bb45466ffe805eb692a0f"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-cache-usage.test.ts",
@@ -31069,15 +31070,15 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-cancellation.test.ts",
-          "sha256": "d4ecf0feab028c0411a26467cc7ba84ef8dd12c580d93d5e9aa5b8ffdbab1595"
+          "sha256": "1ef8a14b4ff78e31731af40f13243a79ce99d0d611e41cc059f6e7977526f117"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-manual.test.ts",
-          "sha256": "ee0b772a6aff169464036aaa77f68e6af254304cc8692771eab5e7db5b7cf3c9"
+          "sha256": "6c18dd5736a13f9ac0c4c5c3a570710e7226ae8a35dabe52da7c38b04961b4ac"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-models.ts",
-          "sha256": "cda9f041e3262fc2eb0f2b6f0c3a3132049090974b8439d978a1cd551d04f51f"
+          "sha256": "632352e1af21120e595e6f717ae63611058cddcc72dbc7cfdc83a7c5d8ff1a4d"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot-version.test.ts",
@@ -31085,7 +31086,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/copilot.ts",
-          "sha256": "311439bd23c07fc7416784c2accb3740be6c2c50eae1be67a28a2d8cda7feaa9"
+          "sha256": "5507a3ce489d4b28b5b5af69684008e20e75387ab1a61170bae9c7be235b7a9f"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-capabilities.ts",
@@ -31097,7 +31098,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-refresh.test.ts",
-          "sha256": "a6dedc6bbc96e52168dff5b1a538d89526d79cf77e74e791c8b1da87c92cf875"
+          "sha256": "5c3dc273a3a13bec87f4cb7d4a73f3d26f42130e3b6e7bff78c1b7f3add360f0"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-schema.test.ts",
@@ -31113,7 +31114,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google.ts",
-          "sha256": "aa7d0801039804f64252596a44f8ef50ec6031b8b69a4b539dfda829cf320225"
+          "sha256": "e93d5c4c9e51e391cf62779b64b49db79b868c569ed05633af8a1f0532143ef6"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/identity.ts",
@@ -31133,7 +31134,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/local-io.ts",
-          "sha256": "eff90b911c143767cf28fd36840c4c350bc3c9963e1ae0b41c4d82d0c06d08e6"
+          "sha256": "7fe34ceb55241c6ff71e7479f79c6184c687521456abeac226ee58c7e7e000e2"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/local-json.ts",
@@ -31153,11 +31154,11 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/openai-refresh.test.ts",
-          "sha256": "5b4728072c946342e6b1e8932ad6647131d89dff7877e62b33654e60036891d4"
+          "sha256": "105ae0c6d6573c1be1bbfc80adb5437643357a36e6da5f1e941e131d2045ca27"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/openai-refresh.ts",
-          "sha256": "383d8bd20a3804fb58dde29120d634642e6e60577a491f8a7f109d65bfdab772"
+          "sha256": "8a30fdf0b5aef47cf76c777eb0b11e2cebea820d17cf34e7e51c02fa45bf5d17"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/openai-request.ts",
@@ -31165,7 +31166,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/openai.ts",
-          "sha256": "abb8e02482ba85ca98b2c24af85a43f5a720b1803c2a73130ded71f8e95e7f9a"
+          "sha256": "099dbaa6b785dccd334f11949b0de74c5f4f6b3ab08fbb1ad291ab3fba9b962a"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/parity.test.ts",
@@ -31174,6 +31175,10 @@
         {
           "file": "packages/provider-node/src/provider-auth/native/quota-http.test.ts",
           "sha256": "cbab149f6c9e2da5cada5da71253d953d1508f13fa1d7a55ffa1686c850b8535"
+        },
+        {
+          "file": "packages/provider-node/src/provider-auth/native/routing-single-attempt.test.ts",
+          "sha256": "7d52c6662783a2710e9af9d28838d292aba073ba2a915e2ad03fadbd7c137b46"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/tool-schema.test.ts",
@@ -31189,7 +31194,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native.ts",
-          "sha256": "f3cc90c02acc138f06bc55da3560e3b95fe5e5d19a29c8e0bf057bf263d194db"
+          "sha256": "41cf85200e94ca8f6ee69c81b2b252dad93fb5785179d46beaeb2434a68209e0"
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/factory-import.mjs",
@@ -31201,7 +31206,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "9daef4120fda405ac40ed0e1fe824cc286d9389e8794b2fb0b25dad51afdb597"
+          "sha256": "a0841d3a46b311e237e7b3f0baabbae547d7eb72b57dfabf9eb9723b6c097c23"
         }
       ]
     },
@@ -31331,7 +31336,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "9daef4120fda405ac40ed0e1fe824cc286d9389e8794b2fb0b25dad51afdb597"
+          "sha256": "a0841d3a46b311e237e7b3f0baabbae547d7eb72b57dfabf9eb9723b6c097c23"
         }
       ]
     },
@@ -31594,7 +31599,7 @@
     {
       "package": "@arms/rum-electron@0.0.3",
       "file": "patches/@arms__rum-electron@0.0.3.patch",
-      "sha256": "dc88933f5ea4f4b902101d61f1ec3aa264962357ee456d70f597af8fea719e99"
+      "sha256": "36855354851ea495bc47a03340b0484ff62836b739cad56904b8a69f18e2ae97"
     },
     {
       "package": "@jimp/core@0.22.12",

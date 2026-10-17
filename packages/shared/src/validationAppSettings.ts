@@ -25,6 +25,7 @@ import {
   embeddedBrowserViewportPreferenceSchema,
 } from "./browser-use/command-metadata.js";
 import { providerFamilyConnectionSelectionSettingsSchema } from "./provider-family-connection-selection.js";
+import { startupAnimationSettingsSchema } from "./startupAnimation.js";
 
 export const memoryStorageLocationSchema = z.enum(["profile", "workspace"]);
 export const memoryStorageRevisionSchema = z
@@ -511,6 +512,7 @@ const appSettingsObjectSchema = z.object({
   closeToTrayOnWindowsMigrationInitialized: z.boolean().default(true),
   keepAwakeWhileRunning: z.boolean().default(false),
   desktopZoomLevel: desktopZoomLevelSchema.optional(),
+  desktopStartupAnimation: startupAnimationSettingsSchema.optional(),
   desktopWindowSize: desktopWindowSizeSchema.optional(),
   desktopChromiumHardwareAccelerationEnabled: z.boolean().default(true),
   messageStreamShowReasoning: z.boolean().default(true),
@@ -590,6 +592,7 @@ export const appSettingsPatchSchema = z.object({
   keepAwakeWhileRunning: z.boolean().optional(),
   closeToTrayOnWindowsMigrationInitialized: z.boolean().optional(),
   desktopZoomLevel: desktopZoomLevelSchema.optional(),
+  desktopStartupAnimation: startupAnimationSettingsSchema.optional(),
   desktopWindowSize: desktopWindowSizeSchema.optional(),
   desktopChromiumHardwareAccelerationEnabled: z.boolean().optional(),
   messageStreamShowReasoning: z.boolean().optional(),

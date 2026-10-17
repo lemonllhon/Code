@@ -261,10 +261,17 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+  # 修复：独立 PR 回归不会随发布 tag 运行；复用三系统原生交互测试并阻止失败版本公开。
+  startup:
+    needs: verify-inputs
+    uses: ./.github/workflows/startup-animation.yml
+    permissions:
+      contents: read
+
   release:
     name: Publish GitHub Release
     if: github.ref_type == 'tag'
-    needs: [build, remote-assets]
+    needs: [build, remote-assets, startup]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

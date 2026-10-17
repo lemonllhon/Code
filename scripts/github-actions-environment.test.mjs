@@ -30,7 +30,7 @@ function assertSharedReleasePreflight(workflow) {
   assert.equal(workflow.jobs["build-cua-linux-addon"].needs, "verify-inputs");
   assert.equal(workflow.jobs["remote-assets"].needs, "verify-inputs");
   assert.equal(workflow.jobs.build.needs, "build-cua-linux-addon");
-  assert.deepEqual(workflow.jobs.release.needs, ["build", "remote-assets"]);
+  assert.deepEqual(workflow.jobs.release.needs, ["build", "remote-assets", "startup"]);
   function dependsOnPreflight(name, ancestors = new Set()) {
     if (name === "verify-inputs") return true;
     assert.ok(workflow.jobs[name], `unknown release dependency: ${name}`);
@@ -46,7 +46,12 @@ function assertSharedReleasePreflight(workflow) {
     assert.ok(dependsOnPreflight(name), `${name} must depend on successful preflight`);
     assert.equal(job["continue-on-error"], undefined, `${name} must propagate failure`);
     if (name !== "release") assert.equal(job.if, undefined, `${name} must wait for needs`);
-    for (const step of job.steps) {
+    // 复用工作流没有 steps；其原生测试矩阵由独立发布契约覆盖，仍必须经过同一输入门禁。
+    if (job.uses) {
+      assert.equal(name, "startup");
+      assert.equal(job.uses, "./.github/workflows/startup-animation.yml");
+    }
+    for (const step of job.steps ?? []) {
       assert.equal(step["continue-on-error"], undefined, `${name} step must propagate failure`);
     }
   }
@@ -69,6 +74,8 @@ test("release preflight contract rejects dependency bypasses and install-depende
     (workflow) => delete workflow.jobs["verify-inputs"],
     (workflow) => delete workflow.jobs["build-cua-linux-addon"].needs,
     (workflow) => delete workflow.jobs["remote-assets"].needs,
+    (workflow) => delete workflow.jobs.startup.needs,
+    (workflow) => (workflow.jobs.startup.uses = "./.github/workflows/unknown.yml"),
     (workflow) => (workflow.jobs.build.needs = "verify-inputs"),
     (workflow) => (workflow.jobs.release.needs = ["build"]),
     (workflow) => (workflow.jobs["unprotected-build"] = { steps: [{ run: "npm install" }] }),
