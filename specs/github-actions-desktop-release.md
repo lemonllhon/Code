@@ -7,7 +7,8 @@
 - `v3.21.0` 的 Actions `40067794972` 在 `Remote workspace runtimes` 的 `pnpm test:remote-assets` 失败，39 项中 38 项通过。完整内置部署夹具手写的 Agent 内容只有 `project/native`、`project/routeNative`，缺少已加入生产部署校验的 `lcode_protocol.project_native.independent`；本地定向测试已复现相同错误。
 - `scripts/remote-runtime-download.test.mjs` 的成功部署夹具通过既有 `serverRequire` 和 `@lcode/server/remote/remoteBundleCapabilityCheck.js` 公开子路径读取 `PROJECT_NATIVE_AGENT_MARKERS`，将完整标记写入假 Agent。能力要求仍由服务端校验模块唯一维护，临时资源由当前测试创建并清理，不增加运行时状态或写入路径。
 - 夹具继续通过真实归档、SHA、内置源、cache 和隔离 SSH backend 执行部署；生产安装后能力检查通过才写成功 marker。保留 `serverBundleDeployCheck.test.ts` 中缺少独立调度能力的旧 Agent 被拒绝的反例，不放宽校验或跳过测试。
-- 验证顺序：已有失败场景复现 → 补齐夹具 → 同一场景通过 → 完整 `pnpm test:remote-assets`（含旧 Agent 反例）→ 根 `pnpm typecheck` / `pnpm lint`、changed 架构与改动文件格式检查。只有本地验证通过后提交修复；既有 tag 仍指向原提交，本轮不移动 tag 或触发发布。
+- 验证顺序：已有失败场景复现 → 补齐夹具 → 同一场景通过 → 完整 `pnpm test:remote-assets`（含旧 Agent 反例）→ 根 `pnpm typecheck` / `pnpm lint`、changed 架构与改动文件格式检查。只有本地验证通过后提交修复；修复提交创建时既有 tag 仍指向原发行提交，未随修复移动。
+- 同日经用户明确授权重新打包 `v3.21.0`：版本号保持 `3.21.0`，以远端旧 tag 对象 `40262bc5` 为 lease 两次核对无并发变化后，删除旧远端 tag 并推送指向本修复提交的新附注 tag（对象 `ace969cc`，解引用 `f78e0f37`），触发 Actions run 44 全新六平台构建，不复用 run 43 的任何产物。重打前在本地复跑 `pnpm test:remote-assets` 39/39 通过，发行输入与生成产物未变（3025 项、worker 哈希 `2555f249`）；手机端产物重建后与 `dfcf326` 字节一致（修复只改测试与规格），cfworker-remote 无需新提交。仅本次授权允许移动 tag；若远端出现并发变化则停止覆盖并重新核查。
 - 本轮本地验证：原失败定向场景 1/1、完整远程资源测试 39/39 通过；根 typecheck、lint 和改动文件格式检查通过，架构 baseline 0、新增 0。仅修改非 managed 测试脚本和此规格，测试脚本净增 4 行；未修改生产模块或执行远端发行。
 
 ```mermaid
