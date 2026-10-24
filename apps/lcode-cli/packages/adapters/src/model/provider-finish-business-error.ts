@@ -1,6 +1,12 @@
 import type { AiSdkProviderKind, ProviderBusinessErrorOptions } from "./model-execution.js";
 import { ProviderBusinessError } from "./model-execution.js";
-import { getHttpResponseStatus, getResponseHeaders } from "./failure-inspection.js";
+import {
+  getErrorCode,
+  getHttpResponseStatus,
+  getResponseHeaders,
+  unwrapRetryError,
+} from "./failure-inspection.js";
+import { classifyRoutingFailure } from "./failure-routing.js";
 import { asRecord, stringProperty } from "./runner-record.js";
 
 const BIGMODEL_BRACKETED_BUSINESS_CODE_PATTERN = /^\[(\d{4})\](?=\[)/;
@@ -19,6 +25,17 @@ export function detectProviderBusinessFinishError(
   if (!isFinishLikeRecord(record)) {
     return undefined;
   }
+  const original = unwrapRetryError(record.type === "error" ? record.error : options.source);
+  // AI SDK 会把本地 HTTP 拒绝放进 error chunk；重建业务错误会丢掉 unsent/retryAt 并误发租约反馈。
+  if (
+    classifyRoutingFailure(
+      original,
+      getErrorCode(original),
+      getResponseHeaders(original),
+      getHttpResponseStatus(original),
+    )
+  )
+    return undefined;
 
   const rawFinishReason = readRawFinishReason(record);
   const extracted = extractBusinessFailurePayload(record);

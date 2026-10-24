@@ -53,6 +53,42 @@ const request = () =>
     body: '{"model":"model"}',
   });
 
+test("ZCode quota membership follows the driver's case-insensitive model IDs; other providers remain exact", async () => {
+  const upper = [{ ...routes[0]!, model: { ...routes[0]!.model, id: "GLM-5.3-Flash" } }];
+  for (const channel of ["zai", "bigmodel", "fixture"]) {
+    const scheduler = owner(() => [window("gift", 0, { includedModelIds: ["glm-5.3-flash"] })]);
+    try {
+      if (channel === "fixture") {
+        const selected = await scheduler.reserve(channel, upper, request(), invocation(channel));
+        selected.lease.cancel();
+      } else
+        await assert.rejects(
+          scheduler.reserve(channel, upper, request(), invocation(channel)),
+          /quota-exhausted/,
+        );
+    } finally {
+      scheduler.dispose();
+    }
+  }
+});
+
+test("ZCode explicit exclusions win even when quota and directory model casing differs", async () => {
+  const scheduler = owner(() => [
+    window("unrelated", 0, { includedModelIds: ["MODEL"], excludedModelIds: ["MODEL"] }),
+  ]);
+  try {
+    const selected = await scheduler.reserve(
+      "zai",
+      routes.slice(0, 1),
+      request(),
+      invocation("excluded"),
+    );
+    selected.lease.cancel();
+  } finally {
+    scheduler.dispose();
+  }
+});
+
 test("OAuth monthly cooldown retains the exact future reset beyond 24 hours", async () => {
   let now = Date.now();
   const resetAt = now + 9 * 86400000;

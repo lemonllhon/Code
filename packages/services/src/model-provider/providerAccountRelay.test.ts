@@ -188,6 +188,64 @@ test("remote requests refresh expired quota at the original Host without reopeni
   );
 });
 
+test("remote quota recovery preserves unsent/retryAt and reuses the original Host without manual refresh", async (t) => {
+  let time = Date.parse("2026-10-25T04:00:00Z"),
+    failed = false,
+    reads = 0;
+  t.mock.method(Date, "now", () => time);
+  const f = await fixture(t, undefined, { version: 1, strategy: "reliable-first" }, async () => {
+    reads++;
+    if (failed) throw new Error("fixture quota unavailable");
+    return { windows: [{ id: "short", name: "Allowance", used: 20 }] };
+  });
+  const login = await f.local.startAuthorization({ channelId: "bigmodel", methodId: "login" });
+  const account = await f.local.completeAuthorization(login.attemptId, "fixture");
+  await f.remote.getQuota(account.connectionId!);
+  const send = async (attemptId: string) => {
+    const auth = await resolveAuth(
+      f.remote,
+      "bigmodel",
+      "fixture-model",
+      "openai-chat-completions",
+      "remote-session",
+      {
+        capability: "single-attempt-routing-v1",
+        workspaceKey: "ssh-workspace",
+        remoteSessionId: "attachment",
+        sessionId: "remote-session",
+        turnId: attemptId,
+        attemptId,
+      },
+    );
+    const response = await fetch(auth.baseURL + "/chat/completions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: "fixture-model", stream: true }),
+    });
+    return { response, body: await response.text() };
+  };
+  time += 60_001;
+  failed = true;
+  assert.equal((await send("probe")).response.status, 200);
+  const waiting = await send("wait");
+  assert.equal(waiting.response.status, 503);
+  const error = JSON.parse(waiting.body).error;
+  assert.equal(error.routing.code, "route-cooling");
+  assert.equal(error.routing.dispatch, "unsent");
+  assert.equal(error.retryable, true);
+  assert.equal(waiting.response.headers.get("retry-after"), "2");
+  assert.equal(f.calls.length, 1);
+  time = error.routing.retryAt;
+  failed = false;
+  assert.equal((await send("recovered")).response.status, 200);
+  assert.equal(f.calls.length, 2);
+  assert.equal(reads, 4, "initial, failed refresh, fixture token rotation, automatic recovery");
+  assert.equal(
+    f.frames.some((frame) => Buffer.from(frame.buffer).includes(Buffer.from("secret-"))),
+    false,
+  );
+});
+
 test("enhanced relay negotiates capabilities, returns the actual strategy and sends usage to the original attempt", async (t) => {
   const policy = { version: 1, strategy: "headroom-balance" } as const;
   const f = await fixture(t, undefined, policy);

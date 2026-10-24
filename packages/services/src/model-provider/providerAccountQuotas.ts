@@ -2,6 +2,7 @@ import { providerAccountQuotaSchema, type ProviderAccountQuota } from "@lcode/sh
 import type { AuthDriver, AuthDriverContext } from "@lcode/provider-node";
 import type { StoredAccount } from "./providerAccountStoreSchema.js";
 import { normalizeProviderAccountQuota } from "./providerAccountQuotaNormalization.js";
+import { createServiceLogger } from "../logger/serviceLogger.js";
 
 interface QuotaHost {
   read(): Promise<StoredAccount[]>;
@@ -17,6 +18,8 @@ interface CachedQuota {
   revision: number;
   generation: number;
   expiresAt: number;
+  routingFailures: number;
+  routingRetryAt?: number;
   value: ProviderAccountQuota;
 }
 interface Flight {
@@ -26,6 +29,9 @@ interface Flight {
 }
 const TTL = 60_000;
 const TIMEOUT = 30_000;
+const ROUTING_RETRY_BASE = 1000;
+const ROUTING_RETRY_MAX = 30_000;
+const log = createServiceLogger("provider-account-quota");
 
 function lastSuccessfulReading(previous?: ProviderAccountQuota): Partial<ProviderAccountQuota> {
   if (!previous?.checkedAt) return {};
@@ -105,6 +111,12 @@ export class ProviderAccountQuotas {
       stale: false,
     };
   }
+  routingRetryAt(connectionIds: readonly string[]): number | undefined {
+    const deadlines = connectionIds
+      .map((id) => this.#cache.get(id)?.routingRetryAt)
+      .filter((at): at is number => at !== undefined && at > this.now());
+    return deadlines.length ? Math.min(...deadlines) : undefined;
+  }
   async prepareRouting(connectionIds: readonly string[], signal: AbortSignal): Promise<void> {
     const ids = [...new Set(connectionIds)];
     let next = 0;
@@ -120,7 +132,19 @@ export class ProviderAccountQuotas {
       Array.from({ length: Math.min(4, ids.length) }, async () => {
         while (next < ids.length) {
           check();
-          await abortable(this.get(ids[next++]!), signal);
+          const id = ids[next++]!;
+          const cached = this.#cache.get(id);
+          // 展示失败缓存不能锁住路由 60 秒；到期复用原读取 flight 恢复，不清探测或消费借记。
+          await abortable(
+            this.#get(
+              id,
+              false,
+              cached?.routingRetryAt !== undefined && cached.routingRetryAt <= this.now()
+                ? cached.revision
+                : undefined,
+            ),
+            signal,
+          );
           check();
         }
       }),
@@ -128,20 +152,36 @@ export class ProviderAccountQuotas {
     check();
   }
   async get(connectionId: string, force = false): Promise<ProviderAccountQuota> {
+    return this.#get(connectionId, force);
+  }
+  async #get(
+    connectionId: string,
+    force: boolean,
+    recoveryRevision?: number,
+  ): Promise<ProviderAccountQuota> {
     if (!connectionId || typeof connectionId !== "string" || typeof force !== "boolean")
       throw new Error("Invalid quota request");
     if (this.host.closed())
       return { ...this.#empty(connectionId, "error"), error: "service_closed" };
+    const active = this.#flights.get(connectionId);
     const account = (await this.host.read()).find((a) => a.connectionId === connectionId);
     if (!account || !account.enabled) {
       this.invalidate(connectionId);
       return this.#empty(connectionId, account ? "disabled" : "removed", account?.channelId);
     }
     const cached = this.#cache.get(connectionId);
-    if (!force && cached?.generation === account.generation && cached.expiresAt > this.now())
+    // 账号异步复读期间另一等待者可能已恢复缓存；旧修订的恢复请求不能再强刷新读数。
+    const recover = recoveryRevision !== undefined && cached?.revision === recoveryRevision;
+    if (
+      !force &&
+      !recover &&
+      cached?.generation === account.generation &&
+      cached.expiresAt > this.now()
+    )
       return structuredClone(cached.value);
-    const existing = this.#flights.get(connectionId);
-    if (existing?.generation === account.generation) return structuredClone(await existing.promise);
+    const existing = this.#flights.get(connectionId) ?? active;
+    if (existing?.generation === account.generation && !existing.controller.signal.aborted)
+      return structuredClone(await existing.promise);
     // 外部窗口已推进凭据版本时，旧读取即使忽略取消，也没有写缓存的资格。
     existing?.controller.abort();
     const controller = this.host.track(connectionId);
@@ -240,13 +280,35 @@ export class ProviderAccountQuotas {
       ...(reading.status === "ready" ? { checkedAt: attemptedAt } : {}),
       ...(reading.status === "error" ? lastSuccessfulReading(previous) : {}),
     });
+    const cached = this.#cache.get(connectionId);
+    const previousFailures =
+      cached?.routingEpoch === (latest.routingEpoch ?? 0) ? cached.routingFailures : 0;
+    const retryable =
+      (value.status === "error" && value.error === "request_failed") || value.partial === true;
+    const routingFailures = retryable ? Math.min(previousFailures + 1, 6) : 0;
+    const routingRetryAt = retryable
+      ? this.now() + Math.min(ROUTING_RETRY_BASE * 2 ** (routingFailures - 1), ROUTING_RETRY_MAX)
+      : undefined;
     this.#cache.set(connectionId, {
       routingEpoch: latest.routingEpoch ?? 0,
       revision: ++this.#revision,
       generation,
       expiresAt: this.now() + TTL,
+      routingFailures,
+      routingRetryAt,
       value,
     });
+    if (retryable)
+      log.warn(undefined, "额度读取暂不可验证，路由将在退避后自动刷新", {
+        channelId,
+        status: value.status,
+        stale: value.stale,
+        partial: value.partial === true,
+        revision: this.#revision,
+        retryAt: routingRetryAt,
+      });
+    else if (previousFailures > 0 && value.status === "ready")
+      log.info(undefined, "额度读取已恢复", { channelId, status: value.status });
     return value;
   }
 }

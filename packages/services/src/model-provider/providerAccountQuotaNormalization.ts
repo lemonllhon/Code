@@ -13,6 +13,15 @@ import { codex, copilot, google } from "./providerAccountNativeQuotas.js";
 export type { QuotaReading } from "./providerAccountQuotaFields.js";
 
 function pluginWindow(channel: string, value: Data): Data {
+  const zcode = channel === "bigmodel" || channel === "zai";
+  // 插件已声明模型范围；丢弃它会把赠送模型的耗尽窗口错误应用到同账号的其它模型。
+  const scoped = zcode
+    ? {
+        ...value,
+        includedModelIds: value.includedModelIds ?? value.models,
+        excludedModelIds: value.excludedModelIds ?? value.notModels,
+      }
+    : value;
   // 固定插件的这些行以 used:0 占位展示余额/提示，并没有额度分母；aside 也用于真实额度，不能全删。
   const informationOnly =
     (channel === "cline" && value.name === "Credits") ||
@@ -26,8 +35,11 @@ function pluginWindow(channel: string, value: Data): Data {
     typeof value.display === "string" &&
     number(value.amount) === undefined &&
     number(value.limit) === undefined
-    ? { ...value, used: undefined }
-    : value;
+    ? { ...scoped, used: undefined, kind: "informational" }
+    : zcode && value.aside === true
+      ? // 固定 ZCode 的 aside 仅含 MCP、无上限和已被替代 bucket，不限制当前模型。
+        { ...scoped, kind: "informational" }
+      : scoped;
 }
 /** Only known numeric/label fields leave Host; raw payloads, account identities and errors never do. */
 export function normalizeProviderAccountQuota(

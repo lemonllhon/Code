@@ -173,9 +173,28 @@ export async function handleStreamErrorEvent(
     const sleepFailure = classifyModelFailure(sleepError, input.input.request.abortSignal);
     // SSE error chunk 在 helper 内等待 retry；取消发生时 iterator 仍存在，
     // 外层仅按 iterator 判断会误记为 stream。先在真实等待边界写入 connect 事实。
-    throw toAdapterError(sleepError, sleepFailure, statusContext, input.attempt, {
-      errorPhase: "connect",
-    });
+    await publishModelStatus(
+      {
+        ...statusContext,
+        attempt: input.attempt,
+        durationMs: Date.now() - input.startedAt,
+        message: sleepFailure.message,
+        reason: sleepFailure.reason,
+        requestHeaderCount: input.requestHeaderCount,
+        requestHeaders: input.requestHeaders,
+        retryable: false,
+        ...modelFailureStatusFields(sleepError, sleepFailure, "connect"),
+        timestamp: new Date().toISOString(),
+        type: "model_request_failed",
+      },
+      { ...statusPublishOptions(input.input), failureError: unwrapRetryError(sleepError) },
+    );
+    // 旧 attempt 已在退避前结束；取消只发布当前等待终态，不能让外层再次反馈已结束/未派发租约。
+    throw new TerminalStreamChunkError(
+      toAdapterError(sleepError, sleepFailure, statusContext, input.attempt, {
+        errorPhase: "connect",
+      }),
+    );
   }
   const finalRetryYieldGate = createDeferredRetryYieldGate(
     {

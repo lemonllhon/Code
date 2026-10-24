@@ -220,6 +220,7 @@ test("plugin information rows do not turn placeholder zeros into full allowance"
     ["factory", "Extra usage", "$5.00"],
     ["cursor", "On-demand", "$2.00"],
     ["bigmodel", "Gift plans to claim in the ZCode app", "1 · Start Plan"],
+    ["zai", "Gift plans to claim in the ZCode app", "1 · Start Plan"],
   ]) {
     const result = normalizeProviderAccountQuota(
       channel!,
@@ -230,6 +231,7 @@ test("plugin information rows do not turn placeholder zeros into full allowance"
     assert.equal(result.windows[0]!.display, display);
     assert.equal(result.windows[0]!.usedPercent, undefined);
     assert.equal(result.windows[0]!.remainingPercent, undefined);
+    assert.equal(result.windows[0]!.kind, "informational");
   }
   for (const [channel, window] of [
     ["cursor", { name: "Total", used: 0, aside: true }],
@@ -239,5 +241,36 @@ test("plugin information rows do not turn placeholder zeros into full allowance"
   ] as const) {
     const result = normalizeProviderAccountQuota(channel, { windows: [window] }, now);
     assert.equal(result.windows[0]!.usedPercent, window.used);
+  }
+});
+
+test("ZCode preserves explicit model membership and marks MCP counters as informational", () => {
+  for (const channel of ["zai", "bigmodel"]) {
+    const result = normalizeProviderAccountQuota(
+      channel,
+      {
+        windows: [
+          { name: "MCP · Month", aside: true, used: 100, amount: 100, limit: 100 },
+          { name: "Gift pool", models: ["gift-model"], notModels: ["standard-model"], used: 100 },
+          { name: "Plain display label", used: 20 },
+        ],
+      },
+      now,
+    );
+    assert.equal(result.windows[0]!.kind, "informational");
+    assert.equal(result.windows[0]!.remaining, 0, "counters remain visible");
+    assert.deepEqual(result.windows[1]!.includedModelIds, ["gift-model"]);
+    assert.deepEqual(result.windows[1]!.excludedModelIds, ["standard-model"]);
+    assert.equal(result.windows[2]!.includedModelIds, undefined, "do not infer scope from labels");
+    assert.equal(
+      providerAccountQuotaSchema.safeParse({
+        connectionId: "fixture",
+        channelId: channel,
+        source: "upstream",
+        stale: false,
+        ...result,
+      }).success,
+      true,
+    );
   }
 });

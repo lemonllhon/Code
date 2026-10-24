@@ -16,7 +16,7 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-function fixture(quota?: AuthDriver["quota"], beforeRead?: () => void) {
+function fixture(quota?: AuthDriver["quota"], beforeRead?: () => void | Promise<void>) {
   let time = Date.parse("2026-10-11T04:00:00Z"),
     closed = false;
   const accounts: StoredAccount[] = ["a", "b"].map((connectionId) => ({
@@ -30,7 +30,7 @@ function fixture(quota?: AuthDriver["quota"], beforeRead?: () => void) {
   }));
   const store = {
     read: async () => {
-      beforeRead?.();
+      await beforeRead?.();
       return structuredClone(accounts);
     },
     mutate: async (update: (rows: StoredAccount[]) => void) => {
@@ -87,6 +87,56 @@ function fixture(quota?: AuthDriver["quota"], beforeRead?: () => void) {
     counts: () => ({ fetches, locks }),
   };
 }
+
+test("a recovery read cannot force-refresh a newer reading after its asynchronous account check", async () => {
+  let calls = 0,
+    fail = false,
+    block = false;
+  const began = deferred<void>(),
+    pending = deferred<unknown>(),
+    checked = deferred<void>(),
+    resume = deferred<void>();
+  const f = fixture(
+    async () => {
+      calls++;
+      if (fail) throw new Error("fixture unavailable");
+      if (calls === 3) {
+        began.resolve();
+        return pending.promise;
+      }
+      return { windows: [{ name: "Weekly", used: 20 }] };
+    },
+    async () => {
+      if (block) {
+        block = false;
+        checked.resolve();
+        await resume.promise;
+      }
+    },
+  );
+  try {
+    await f.owner.get("a");
+    fail = true;
+    await f.owner.get("a", true);
+    fail = false;
+    f.advance(1000);
+    const first = f.owner.prepareRouting(["a"], new AbortController().signal);
+    await began.promise;
+    block = true;
+    const delayed = f.owner.prepareRouting(["a"], new AbortController().signal);
+    await checked.promise;
+    pending.resolve({ windows: [{ name: "Weekly", used: 30 }] });
+    await first;
+    resume.resolve();
+    await delayed;
+    assert.equal(calls, 3);
+    assert.equal(f.owner.routingRetryAt(["a"]), undefined);
+  } finally {
+    resume.resolve();
+    pending.resolve({ windows: [] });
+    f.close();
+  }
+});
 
 test("routing projection retains known quota across token rotation but rejects a new authorization epoch", async () => {
   const f = fixture(async () => ({

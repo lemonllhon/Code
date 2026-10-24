@@ -62,6 +62,7 @@ const files = process.argv.includes("--ui")
         "packages/provider-node/src/provider-auth/plugins/vendor-followup.test.mjs",
         "packages/provider-node/src/provider-auth/plugins/vendor-stream-followup.test.mjs",
         "apps/lcode-cli/packages/adapters/src/model/content-refusal.test.ts",
+        "apps/lcode-cli/packages/adapters/src/model/oauth-quota-recovery-runner.test.ts",
         "apps/lcode-cli/packages/core/src/errors/error-routing-attribution.test.ts",
         "apps/lcode-cli/packages/bootstrap/src/app/routing-session-retry.test.ts",
         "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/product-projection-retry-isolation.test.ts",

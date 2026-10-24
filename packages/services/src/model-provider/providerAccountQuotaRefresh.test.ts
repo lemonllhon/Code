@@ -104,7 +104,7 @@ test("quota preparation reads at most four relevant accounts concurrently", asyn
   assert.equal(f.posts.length, 1);
 });
 
-test("a failed refresh preserves the exclusive probe and cached retry interval, then recovers from a real new reading", async (t) => {
+test("a failed refresh preserves the exclusive probe and automatically recovers after its short routing backoff", async (t) => {
   const f = await quotaRoutingFixture(t);
   await f.service.getQuota(f.ids[0]!);
   f.advance(60_001);
@@ -113,14 +113,16 @@ test("a failed refresh preserves the exclusive probe and cached retry interval, 
   });
   assert.equal((await f.send("probe")).status, 200);
   const blocked = await f.send("blocked");
-  assert.equal(blocked.headers.get("x-zcode-routing-reason"), "reserve-unverifiable");
+  assert.equal(blocked.status, 503);
+  assert.equal(blocked.headers.get("x-zcode-routing-reason"), "route-cooling");
+  assert.equal(blocked.headers.get("retry-after"), "1");
   assert.equal(f.posts.length, 1);
   assert.equal(f.quotaReads, 2, "failure TTL prevents a refresh loop");
   assert.equal(
     f.service.readRoutingDiagnostics("commandcode-plan")!.owner.resources[0]!.exploration,
     "dispatched",
   );
-  f.advance(60_001);
+  f.advance(1001);
   f.setQuota(async () => ({ windows: [{ name: "5 hours", used: 30 }] }));
   assert.equal((await f.send("recovered")).status, 200);
   assert.equal(f.posts.length, 2);

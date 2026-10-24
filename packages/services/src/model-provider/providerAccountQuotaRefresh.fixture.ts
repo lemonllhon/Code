@@ -18,6 +18,7 @@ export async function quotaRoutingFixture(
   t: TestContext,
   protocol: AuthWireProtocol = "anthropic-messages",
   count = 1,
+  channelId = "commandcode-plan",
 ) {
   let time = Date.parse("2026-10-22T04:00:00Z");
   t.mock.method(Date, "now", () => time);
@@ -25,13 +26,14 @@ export async function quotaRoutingFixture(
   const saved = new Map<string, string>();
   const posts: { id?: string; access?: unknown }[] = [];
   const tickets = new Map<string, { baseURL: string; apiKey: string }>();
+  const bodies = new Map<string, string>();
   let quotaReads = 0;
   let readQuota: NonNullable<AuthDriver["quota"]> = async () => ({
     windows: [{ id: "short", name: "5 hours", used: 20 }],
   });
   const service = new ProviderAccounts({
     lockPath: join(directory, "accounts"),
-    channels: [{ id: "commandcode-plan", name: "Fixture CommandCode" }],
+    channels: [{ id: channelId, name: "Fixture provider" }],
     readRouting: async () => ({ version: 1, strategy: "reliable-first" }),
     credentials: {
       load: async (key) => saved.get(key) ?? null,
@@ -75,7 +77,7 @@ export async function quotaRoutingFixture(
   const ids: string[] = [];
   for (let i = 0; i < count; i++) {
     const attempt = await service.startAuthorization({
-      channelId: "commandcode-plan",
+      channelId,
       methodId: "login",
     });
     const completed = await service.completeAuthorization(attempt.attemptId, String(i));
@@ -88,19 +90,13 @@ export async function quotaRoutingFixture(
         ? "/responses"
         : "/chat/completions";
   async function send(attemptId: string, signal?: AbortSignal) {
-    const auth = await service.resolveRequestAuth(
-      "commandcode-plan",
-      "model",
-      protocol,
-      "session",
-      {
-        capability: "single-attempt-routing-v1",
-        workspaceKey: "fixture-workspace",
-        sessionId: "session",
-        turnId: attemptId,
-        attemptId,
-      },
-    );
+    const auth = await service.resolveRequestAuth(channelId, "model", protocol, "session", {
+      capability: "single-attempt-routing-v1",
+      workspaceKey: "fixture-workspace",
+      sessionId: "session",
+      turnId: attemptId,
+      attemptId,
+    });
     tickets.set(attemptId, auth);
     const response = await fetch(auth.baseURL + suffix, {
       method: "POST",
@@ -108,7 +104,7 @@ export async function quotaRoutingFixture(
       body: JSON.stringify({ model: "model", messages: [] }),
       signal,
     });
-    await response.text();
+    bodies.set(attemptId, await response.text());
     return response;
   }
   return {
@@ -116,6 +112,7 @@ export async function quotaRoutingFixture(
     ids,
     posts,
     tickets,
+    bodies,
     send,
     suffix,
     get quotaReads() {

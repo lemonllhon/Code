@@ -6,7 +6,7 @@
 
 借鉴本地 Magpie `d9c6a60d` 的过期读数主动刷新、读取合并和晚到结果隔离；不复制其继续按陈旧读数放行及 reset 后自动视为恢复的语义。无需修改固定 vendor 或增加厂商请求端点。
 
-- OAuth 请求在原 Host 账号池中、调度预留及账号推理锁之前准备当前模型可用账号的额度。首次没有读数、缓存过期时通过原 `ProviderAccountQuotas.get` 读取；有效缓存复用，不每轮强刷。失败、unsupported、unknown、partial 沿用原 TTL 和投影，不循环强刷。
+- OAuth 请求在原 Host 账号池中、调度预留及账号推理锁之前准备当前模型可用账号的额度。首次没有读数、缓存过期时通过原 `ProviderAccountQuotas.get` 读取；有效缓存复用，不每轮强刷。展示仍复用原 TTL；临时读取失败或 partial 的路由恢复按下文独立退避准备，不依赖手动刷新。
 - 每个账号复用既有读取 flight，准备阶段最多四个并行账号读取。只处理本请求的模型/协议候选，不扫描其它供应商、禁用账号或不支持该模型的账号。
 - 等待者取消仅结束自己的等待，不取消其它请求/界面共用的额度读取。共享读取仍归 Host：超时、账号删除/禁用、重授权和 Host 退出由原 owner 取消及拒绝晚到结果。
 - 额度读取可触发原凭据 CAS 轮换。读取完成后重新读取账号候选，再以当前凭据/授权代次进行唯一一次调度预留；不沿用准备前的旧账号快照。同一授权 epoch 的 token 轮换后读取失败，仍保留上一份额度事实并标记 stale；重新授权后的新 epoch 不继承旧身份事实。
@@ -56,3 +56,53 @@ sequenceDiagram
 - 初次实施时，根 `pnpm typecheck` 因其它本地改动的 `packages/services/src/lcode-agent/projectNativeOwner.ts:1` 引入尚未导出的 `ProjectNativeRequest`、`ProjectNativeResult` 而未通过（TS2724 / TS2305）；当时未修改这些文件。2026-10-22 提交复核时，基于当前完整源码重新执行根 `pnpm typecheck` 与 `pnpm lint`，两项均通过。
 
 回归使用本地合成账号、HTTP/RPC 与固定供应商测试夹具，没有调用真实账号的模型或额度服务。现场错误时刻的余额不可追溯，验证范围是已复现的过期缓存及探测占用路径。当前交付为源码修改，未更新正在运行的已打包客户端。
+
+## 2026-10-25：临时读取故障自动恢复与供应商窗口边界
+
+Z.AI 现场先成功调用 GLM-5.3-Flash，随后预测、记忆提取及用户请求被本地 `reserve-unverifiable` 拒绝。当前额度与隔离 Host 连续调用正常；现场缺少读数快照，不能断言当时的上游失败类型。源码可确认并复现：已有额度刷新失败后以 stale 保留，失败结果又被展示用 60 秒 TTL 缓存；探测一旦派发，下一次准入直接终止，没有交付自动恢复时机。该机制适用于全部 OAuth 渠道。
+
+产品规则与接口：
+
+- 原 `ProviderAccountQuotas` 继续唯一持有缓存、flight、修订和取消域；缓存内增加仅在内存存在的路由恢复截止时间及连续失败计数。`request_failed` 和 partial 读取采用 1、2、4、8、16、30 秒封顶退避；完整成功读取清零。展示 TTL、手动刷新接口、凭据持久化格式不变。
+- `prepareRouting` 在恢复时间到达时通过原 `get` 的读取路径准备，以失败读数修订校验是否仍须刷新；账号异步复读期间已恢复的新读数不能被旧请求再次强刷。跨用户请求、预测、记忆任务及界面共用一个 flight，仍最多四路。截止时间来自已完成读取的失败事实，而非等待模型完成或用定时器清探测。
+- `routingRetryAt(connectionIds)` 只返回本请求候选中已知的未来恢复时间。原 reserve 在 **未派发** 阶段因 `reserve-unverifiable` 拒绝，且存在该恢复事实时，账号池以 `route-cooling`、`dispatch:unsent`、`retryAt` 返回。复用原 Runner 的等待、取消及重试预算；下一物理 attempt 重新准备额度，不在 Host 内重放模型 POST。
+- unknown、unsupported、真实耗尽、无法确定 Token 需求上界及其它非临时拒绝不因此变为无限重试。新读数仍须可信才可解除探测，保留所有未覆盖借记、硬绑定、限流和 stale run 防护。失败/partial 刷新不伪造 fresh 或覆盖水位。
+- 插件已明确的纯提示行标记为 `informational`；Z.AI/BigModel 的 MCP 统计也只作提示，不参与模型准入。不能跨供应商按 `aside` 一概忽略真实限额。固定 ZCode 插件的 aside 只表示 MCP、无上限、未领取提示及已被其它 bucket 替代的旁注，按该插件契约投影 informational。ZCode 的显式 `models` / `notModels` 转为已有 included/excluded 模型范围；按其驱动原有的不区分大小写规则匹配，其他供应商仍精确匹配。没有范围时不根据显示名称猜测。
+- 不引入新的额度读取入口、业务队列或后台定时器。Desktop continuous 与手机 replayable 仍通过同一 Host：重连不清探测或债务、不重放已接受请求。API Key 的额度事实继续由既有 owner 提供，本次不虚构它的上游刷新端点。
+- 实际 AI SDK 的 HTTP 路由错误可能作为 stream error chunk 到达。固定路由错误优先保留原始对象、严格元数据及 cause，不重建成供应商业务错误；否则 `dispatch:unsent` 会丢失并向不存在的租约发送反馈。error chunk 退避中的取消由当前 helper 发布一次终态，再以原终止包装向外传播，外层不得再次反馈或启动重试。已提交真实输出的失败仍按原规则结算且不得重放。
+
+```mermaid
+sequenceDiagram
+  participant R as 原 Runner（用户/后台请求）
+  participant P as 原 Host 账号池
+  participant Q as 原额度 owner
+  participant S as 原 Scheduler
+  participant U as 厂商
+  R->>P: 原 attempt / ticket
+  P->>Q: prepareRouting（到期复用单一 flight）
+  Q->>U: 原 quota 读取
+  U-->>Q: 临时失败 / partial
+  Q->>Q: 保留事实，记录有界恢复时间
+  P->>S: reserve
+  S-->>P: 既有 probe 导致未派发拒绝
+  P-->>R: route-cooling + retryAt + unsent
+  R->>R: 原预算内可取消等待
+  R->>P: 新 attempt / ticket
+  P->>Q: 到期重新读取；不使用展示失败 TTL
+  U-->>Q: 可信新额度
+  P->>S: 原 reserve / dispatch
+  P->>U: 唯一模型 POST
+  Note over Q,S: 新读取不等于消费已覆盖；不清借记。
+```
+
+验收覆盖：各 OAuth 渠道及三种协议的临时失败后无手动刷新恢复；partial、持续失败退避封顶及成功重置；并发合并、等待者取消、账号换代/删除与晚到结果；有效缓存不重复读取；真实耗尽及未知 Token 边界仍拒绝且不会额外 POST；纯提示行/MCP 和模型范围不误阻断，真实 aside 限额仍生效；Runner 与远端 relay 保留 retryAt/unsent、使用原预算。实际执行定向回归、路由/远端回归、根类型和 lint，并记录真实账号及打包交付范围。
+
+### 本次验证记录
+
+- `node scripts/test-provider-routing.mjs`：870/870 通过。新增恢复矩阵遍历当前全部 25 个 OAuth 渠道与三种协议；供应商端使用合成 driver，真实 Host、票据、调度和流生命周期参与执行。
+- `pnpm test:remote-providers`：17/17 通过，包含原 Host 自动恢复、RPC 保留 retryAt/unsent 及远端身份；流兼容、SSE 终止/取消及路由反馈定向回归 22/22 通过。
+- 新增真实 AI SDK 的 generate/stream 回归 8/8，通过 HTTP 错误而非仅抛本地 RoutingError 验证自动等待、原预算、取消、terminal 保留及未派发反馈不发送；已纳入路由测试入口。
+- 根及 CLI `pnpm typecheck`、`pnpm lint` 均通过。CLI 保留既有 `core/src/tool/registry.ts` 的一条 lint warning；本次无新增。changed 架构检查 baseline/new 均 0。定向格式与空白检查通过。
+- 真实 Z.AI 验证在隔离 Host 中读取已有账号真实额度，注入一次临时 quota 异常，并用合成已完成探测建立阻断状态。随后真实 Runner 自动等待重试 1 次、自动读取额度，总读取 3 次；唯一一次真实 GLM-5.3-Flash POST 返回 OK，窗口恢复 fresh，未确认反馈 0。账号凭据仅复制到内存，没有写回真实凭据存储。
+- 此前缺少模型范围时会把同账号其它池一起投影；加入显式范围后的真实验证又暴露小写 bucket 名与大写目录 ID 不一致，已按固定 ZCode 驱动原规则匹配并补测限额不能遗漏。其余供应商范围保持精确匹配。
+- 本次交付为源码修复，不修改运行中安装包；已安装 3.21.0 需使用包含本修复的 Host 和 Agent 构建。其它供应商的真实账号调用未代替夹具验证宣称完成。

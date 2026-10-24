@@ -105,12 +105,17 @@ export class ProviderAccountScheduler {
         account.generation,
         account.routingEpoch,
       );
+      // ZCode 的余额 bucket 使用小写模型名，目录保留 GLM 大写；沿驱动同一匹配规则，避免漏掉限额。
+      const matchesModel = (id: string) =>
+        id === model.id ||
+        ((channel === "zai" || channel === "bigmodel") &&
+          id.toLowerCase() === model.id.toLowerCase());
       const windows: RoutingWindow[] = (cached?.value.windows ?? [])
         .filter(
           (window) =>
-            (!window.modelId || window.modelId === model.id) &&
-            (!window.includedModelIds || window.includedModelIds.includes(model.id)) &&
-            !window.excludedModelIds?.includes(model.id) &&
+            (!window.modelId || matchesModel(window.modelId)) &&
+            (!window.includedModelIds || window.includedModelIds.some(matchesModel)) &&
+            !window.excludedModelIds?.some(matchesModel) &&
             !(
               channel === "copilot" &&
               (window.id === "completions" ||
