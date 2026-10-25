@@ -339,7 +339,8 @@ export async function runGitPublishCases(t, { page, url }) {
     await open();
     await input.fill("fix: 新会话草稿");
     await control("releasePush");
-    await page.getByTestId("git-view-network").click();
+    // 新旧 scope 的导航可同时存在，按真实可见边界定位，避免匹配已隐藏的旧导航。
+    await page.getByTestId("git-view-network").filter({ visible: true }).click();
     await page.getByTestId("git-publish-toggle").waitFor();
     assert.equal(await input.inputValue(), "fix: 新会话草稿");
     assert.equal((await calls()).length, 1);

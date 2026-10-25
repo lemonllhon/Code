@@ -1221,6 +1221,14 @@ nodes:
         symbol: LocalTtftRecorder
       - file: apps/lcode-cli/packages/core/src/runtime/methods/model-streaming-event-queue.ts
         symbol: createModelStreamingEventQueue
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/turn-preparation-timing.ts
+        symbol: runTimedTurnPreparation
+      - file: apps/lcode-cli/packages/core/src/tool/handlers/create-workflow-description.ts
+        symbol: CREATE_WORKFLOW_TOOL_DESCRIPTION
+      - file: packages/services/src/git/repo/gitWorkingTreeFingerprint.ts
+        symbol: readWorkingTreeFingerprint
+      - file: packages/shared/src/gitWorkingTreeFingerprint.ts
+        symbol: gitWorkingTreeFingerprintResultSchema
   - id: state.conversation-projection
     kind: state-owner
     label: Client conversation projection and pending optimistic overlay

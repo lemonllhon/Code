@@ -470,6 +470,8 @@ test("提交审核侧栏、入口生命周期和确认控件浏览器回归", { 
     assert.equal((await calls()).length, 0);
   });
   await t.test("旧自动草稿滞留时切换会话或日志代次，不弹出、不带入消息与文件范围", async () => {
+    // 前一场景会切到手机 Drawer；本场景验证 scope，显式固定宽度避免被上一个 Drawer 遮挡。
+    await page.setViewportSize({ width: 1280, height: 900 });
     for (const [method, value] of [
       ["switchSession", "b"],
       ["logEpoch", "epoch-b"],
@@ -486,7 +488,8 @@ test("提交审核侧栏、入口生命周期和确认控件浏览器回归", { 
       );
       assert.equal(await dialog.count(), 0);
       assert.equal((await calls()).length, 0);
-      await page.getByTestId("git-review-empty").getByRole("button").click();
+      // scope 切换后从当前手动入口重开，避免依赖空态所属的视图。
+      await page.getByTestId("git-action-trigger").click();
       await input.waitFor();
       assert.equal(await input.inputValue(), "");
       assert.match(await dialog.innerText(), /3\s*个文件/);
