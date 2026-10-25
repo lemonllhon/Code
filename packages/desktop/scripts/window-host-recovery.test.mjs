@@ -163,3 +163,105 @@ test("exited database startup retry is fenced by window and attempt", async (t) 
   assert.equal(retries, 1);
   testElectron.win.emit("closed");
 });
+
+test("planned Host disposal never publishes a startup failure or replays stale readiness", async (t) => {
+  const { bindDatabaseStartupRelay, getDatabaseStartupPortPayload, testElectron } =
+    await loadSource(t, "src/main/databaseStartupRelay.ts", {
+      electron,
+      "./databaseStartupTelemetry.js": `export const reportDatabaseStartupState=()=>{};`,
+    });
+  const { InternalChannels } = await import("@lcode/shared");
+  const disposing = new Set();
+  let retries = 0;
+  for (const phase of [undefined, "preparing_session_storage", "ready"]) {
+    for (const exitCode of [0, 9]) {
+      const sent = [];
+      testElectron.wc.send = (_channel, state) => sent.push(state);
+      let posts = 0;
+      const child = Object.assign(new EventEmitter(), {
+        postMessage() {
+          posts++;
+        },
+      });
+      const relay = bindDatabaseStartupRelay(
+        testElectron.win,
+        child,
+        "startup",
+        () => retries++,
+        () => disposing.has(child),
+      );
+      const state = {
+        schemaVersion: 1,
+        startupId: "startup",
+        attemptId: "attempt",
+        sequence: 1,
+        startedAt: 1,
+        updatedAt: 2,
+        phase: phase ?? "starting",
+        disk: [],
+      };
+      if (phase) relay.receive(state);
+      const before = sent.length;
+      disposing.add(child);
+      relay.receive({ ...state, sequence: 2, phase: "failed", errorCode: "transport_closed" });
+      relay.receive({ ...state, sequence: 3, phase: "ready" });
+      testElectron.ipcMain.emit(
+        InternalChannels.DatabaseStartupControl,
+        { sender: testElectron.wc },
+        { action: "snapshot" },
+      );
+      child.emit("exit", exitCode);
+      testElectron.ipcMain.emit(
+        InternalChannels.DatabaseStartupControl,
+        { sender: testElectron.wc },
+        { action: "snapshot" },
+      );
+      testElectron.ipcMain.emit(
+        InternalChannels.DatabaseStartupControl,
+        { sender: testElectron.wc },
+        { action: "retry", attemptId: "attempt" },
+      );
+      assert.equal(sent.length, before, "shutdown emits neither failure nor stale ready");
+      assert.equal(getDatabaseStartupPortPayload(child), undefined);
+      assert.equal(posts, 0, "disposal cannot send control commands back to the closing child");
+      assert.equal(testElectron.win.listenerCount("closed"), 0);
+      disposing.delete(child);
+    }
+  }
+  assert.equal(retries, 0);
+});
+
+test("unplanned zero/nonzero exits still fail and an old disposal cannot suppress a new Host", async (t) => {
+  const { bindDatabaseStartupRelay, testElectron } = await loadSource(
+    t,
+    "src/main/databaseStartupRelay.ts",
+    {
+      electron,
+      "./databaseStartupTelemetry.js": `export const reportDatabaseStartupState=()=>{};`,
+    },
+  );
+  const disposing = new Set([new EventEmitter()]);
+  for (const code of [0, 5]) {
+    const sent = [];
+    testElectron.wc.send = (_channel, state) => sent.push(state);
+    const child = Object.assign(new EventEmitter(), { postMessage() {} });
+    const relay = bindDatabaseStartupRelay(testElectron.win, child, `new-${code}`, undefined, () =>
+      disposing.has(child),
+    );
+    relay.receive({
+      schemaVersion: 1,
+      startupId: `new-${code}`,
+      attemptId: `attempt-${code}`,
+      sequence: 1,
+      startedAt: 1,
+      updatedAt: 2,
+      phase: "ready",
+      disk: [],
+    });
+    child.emit("exit", code);
+    assert.equal(sent.at(-1).phase, "failed");
+    assert.equal(sent.at(-1).failedPhase, "ready");
+    assert.equal(sent.at(-1).errorCode, "transport_closed");
+    testElectron.win.emit("closed");
+  }
+});

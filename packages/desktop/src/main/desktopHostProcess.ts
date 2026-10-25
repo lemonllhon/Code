@@ -283,6 +283,7 @@ export function spawnHostProcess(
     child,
     hostId,
     options?.onExitedRetryRequested,
+    () => isHostProcessDisposing(child),
   );
   child.on("message", (message: unknown) => {
     const result = hostResponseMessageSchema.safeParse(message);

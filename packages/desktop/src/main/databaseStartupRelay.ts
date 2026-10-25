@@ -34,6 +34,7 @@ export function bindDatabaseStartupRelay(
   child: UtilityProcess,
   startupId = randomUUID(),
   onExitedRetryRequested?: () => void,
+  isExpectedExit: () => boolean = () => false,
 ) {
   // 同窗口重建 Host 时，旧监听不能继续重放 ready 或接收用户控制命令。
   windowBindings.get(win)?.();
@@ -61,11 +62,11 @@ export function bindDatabaseStartupRelay(
     }
   };
   const receive = (state: DatabaseStartupState) => {
-    if (disposed || exited || state.startupId !== startupId) return;
+    if (disposed || exited || state.startupId !== startupId || isExpectedExit()) return;
     applyState(state);
   };
   const control = (event: Electron.IpcMainEvent, raw: unknown) => {
-    if (disposed || event.sender !== win.webContents) return;
+    if (disposed || event.sender !== win.webContents || isExpectedExit()) return;
     const result = databaseStartupControlSchema.safeParse(raw);
     if (!result.success) return;
     if (result.data.action === "exit") {
@@ -81,6 +82,12 @@ export function bindDatabaseStartupRelay(
   const onExit = () => {
     exited = true;
     hostStartupIds.delete(child);
+    // 更新/正常退出已由 Main 的精确 child owner 发起 Dispose；不能把主动关闭
+    // 再投影成启动失败，否则旧窗口会把数小时运行时间误报为数据库准备耗时。
+    if (isExpectedExit()) {
+      dispose();
+      return;
+    }
     if (!latest) {
       const now = Date.now();
       latest = {

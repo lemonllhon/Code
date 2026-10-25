@@ -96,15 +96,15 @@ test(
     import {join} from 'node:path';
     import {createWindow} from ${source("src/main/desktopWindowLifecycle.ts")};
     import {bindDatabaseStartupRelay} from ${source("src/main/databaseStartupRelay.ts")};
-    import {HostResponseTypes,InternalChannels} from '@lcode/shared';
+    import {HostMessageTypes,HostResponseTypes,InternalChannels} from '@lcode/shared';
     async function main(){const directory=${JSON.stringify(directory)};
     app.setPath('userData',join(directory,'profile'));app.disableHardwareAcceleration();await app.whenReady();
-    const map=new Map(),children=[],forceQuitRef={current:false};
+    const map=new Map(),children=[],startupStates=[],forceQuitRef={current:false};
     const win=createWindow({iconPath:'',preloadPath:'',logger:{info(){},warn(){}},forceQuitRef,
       windowHostProcessMap:map,deviceMid:'fixture',agentSpawnFallbackCwd:directory,runtimeProcessEnvFallbackPatch:{},
       spawnHostProcess:(win,label,init,retry)=>{
         const child=utilityProcess.fork(join(directory,'host.mjs'),[],{serviceName:'Host recovery fixture',stdio:'pipe'});
-        children.push(child);const relay=bindDatabaseStartupRelay(win,child,randomUUID(),retry);
+        children.push(child);const relay=bindDatabaseStartupRelay(win,child,randomUUID(),retry,()=>child.fixtureDisposing===true);
         child.on('message',message=>{if(message.type===HostResponseTypes.DatabaseStartupState)relay.receive(message.state)});
         child.once('exit',()=>{if(map.get(win.webContents.id)===child)map.delete(win.webContents.id)});
         const {port1,port2}=new MessageChannelMain();
@@ -115,7 +115,13 @@ test(
       syncAutoUpdaterStateToWindow(){},syncReadyUpdateToWindow(){},syncPostUpdateReleaseNotesToWindow(){},
       disposeRemoteWorkspaceSessionsForWindow(){},reattachRemoteWorkspaceSessionsForWindow(){}
     });
-    globalThis.recoveryFixture={win,children,map,forceQuitRef};
+    const send=win.webContents.send.bind(win.webContents);
+    win.webContents.send=(channel,...args)=>{if(channel===InternalChannels.DatabaseStartupState)startupStates.push(args[0]);return send(channel,...args);};
+    globalThis.recoveryFixture={win,children,map,forceQuitRef,startupStates,dispose:async()=>{
+      forceQuitRef.current=true;const child=children.at(-1);
+      const exited=new Promise(resolve=>child.once('exit',resolve));
+      child.fixtureDisposing=true;child.postMessage({type:HostMessageTypes.Dispose});await exited;
+    }};
     }void main().catch(error=>{process.stderr.write(String(error.stack));app.exit(1)});
   `,
       "main.mjs",
@@ -188,6 +194,24 @@ test(
     assert.notEqual(after.startupId, before.startupId);
     assert.equal(after.draft, before.draft);
     assert.equal(await electronApp.evaluate(() => globalThis.recoveryFixture.children.length), 2);
+    const electronVersion = await electronApp.evaluate(() => process.versions.electron);
+    const unexpectedFailures = await electronApp.evaluate(
+      () =>
+        globalThis.recoveryFixture.startupStates.filter((state) => state.phase === "failed").length,
+    );
+    assert.equal(unexpectedFailures, 1, "the real crash remains visible");
+    await electronApp.evaluate(() => globalThis.recoveryFixture.dispose());
+    assert.equal(
+      await electronApp.evaluate(
+        () =>
+          globalThis.recoveryFixture.startupStates.filter((state) => state.phase === "failed")
+            .length,
+      ),
+      unexpectedFailures,
+      "planned update shutdown never adds a database startup failure",
+    );
+    assert.equal(await electronApp.evaluate(() => globalThis.recoveryFixture.children.length), 2);
+    assert.equal(await electronApp.evaluate(() => globalThis.recoveryFixture.map.size), 0);
     await electronApp.evaluate(async () => {
       const f = globalThis.recoveryFixture;
       f.forceQuitRef.current = true;
@@ -195,9 +219,8 @@ test(
       f.win.close();
       await closed;
     });
-    assert.equal(await electronApp.evaluate(() => globalThis.recoveryFixture.map.size), 0);
     t.diagnostic(
-      `Electron ${await electronApp.evaluate(() => process.versions.electron)}; Utility exit 5 restored one window Host`,
+      `Electron ${electronVersion}; Utility exit 5 restored one window Host; planned disposal emitted no startup failure`,
     );
   },
 );

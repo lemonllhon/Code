@@ -1,5 +1,41 @@
 # 桌面启动工作目录恢复
 
+## 更新退出不误报数据库准备失败（2026-10-25）
+
+已确认触发路径：应用启动成功并运行一段时间后，点击已下载更新的“重启以更新”。Main 的 `prepareAppQuit(update-install)` 先标记并 Dispose Host，再进入安装器；旧 relay 对所有 Host exit 都合成 `transport_closed`，使仍存活的旧窗口回到“无法完成启动准备”。页面用失败时刻减最初 startedAt，因而可把数小时运行时间显示为启动耗时。提供的 Agent 日志已有 session 库 ready，无证据证明数据库迁移执行了数小时或损坏。
+
+- 唯一退出意图仍由既有 `disposeHostProcess` 的精确 child 集合持有；relay 只通过依赖注入查询，不新增全局更新/退出标志，不依据 exit code=0、曾 ready、耗时或错误文本猜测。
+- 主动 Dispose 开始后，relay 不再转发该 child 的迟到准备状态或重放快照；预期 exit 解除监听和 startup port 关联，不合成数据库失败，不伪造新的 ready，也不调用重试/新建 Host。
+- 未被 Main 标记 Dispose 的退出，包括 ready 后退出及 exit code=0，继续沿原 `transport_closed`、同代端口准入与有界恢复。取消更新尚未进入 Dispose 时不抑制真实退出。
+- 意图按 child 隔离；新 Host/新启动代不继承旧 Host 的退出意图，真实新版本启动失败照常显示。窗口、active client、owner/lease、桌面 continuous/手机 replayable 的边界不改。
+- 不修改更新下载、安装前退出屏障、资源锁清理、安装器交接、数据库 schema/迁移账本或任何用户数据；本次不以缩短计时/忽略所有失败掩盖时序问题。
+
+```mermaid
+sequenceDiagram
+  participant U as 用户 / updater
+  participant M as 原 Main 退出所有者
+  participant H as 精确窗口 Host
+  participant R as 准备状态 relay
+  participant W as 旧 Renderer
+  U->>M: 已下载更新，重启以更新
+  M->>M: 原 markForceQuit + 标记 child 正在 Dispose
+  M->>H: Dispose（原退出屏障）
+  H-->>R: 迟到状态 / exit
+  R->>M: 查询该 child 的原退出意图
+  R->>R: 解除旧监听和 port 关联，无合成失败
+  M-->>U: 完成退出屏障，沿原安装器交接
+  Note over R,W: 非预期 exit 仍发布 transport_closed；新代独立验证 ready
+```
+
+验收：准备前/准备中/ready 后主动退出、非零强杀、迟到状态和快照、未知退出码 0/5、取消尚未 Dispose、新旧 child 隔离；真实 Electron Host 崩溃仍重建一代，模拟更新屏障的主动退出不发 failed、不重建 Host、不重放业务输入。
+
+### 验证记录
+
+- 18/18 测试通过：relay 的预期/非预期退出、同代端口准入、窗口/Host 恢复、预热名单、更新进度/缓存与安装前屏障；准备失败时不交接安装器。
+- Windows 上实际运行 Electron 41.10.7 + UtilityProcess：先制造非预期 exit 5，旧错误仍可见，恰好恢复一代 Host 和草稿；再模拟已确认更新退出，主动关闭真实 child，无新增 failed、无重建及业务输入重放。
+- 根 `pnpm typecheck`、`pnpm lint`、changed 架构与本次文件格式检查通过，架构 baseline 0/new 0。Main 查询既有 child disposal owner，不新增持久状态、迁移或退出预算。
+- 未执行真实安装器或操作用户数据库/安装目录；macOS 安装交接为既有受控 fixture，非原生实机验收。生效需重新构建完整桌面安装包；升级到修复版的那次关闭仍由旧 Main 执行，旧进程可能保留原提示，新进程启动后才使用修复。
+
 ## 问题与产品规则
 
 删除 app 管理的 `.lcode/workspace/default` 后，已有项目/远程标签恢复可能跳过默认对话目录创建。尤其上次激活远程标签、其后有本地对话标签时，Main 会选择已删除的对话目录预热，Host 的备用 cwd 又指向同一目录。CLI 在存储握手前因 `--cwd` 不可访问退出，最终只显示 `preparing_session_storage / transport_closed`。
