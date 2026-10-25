@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendGitContextForModelStep, formatGitAgentContext } from "./turn-git-context.js";
+import { clearGitContextForModelStep, formatGitAgentContext } from "./turn-git-context.js";
 import {
   filterTurnRecallOverlayEntries,
   withTurnRecallOverlaysDetached,
@@ -9,7 +9,7 @@ import {
   createRuntimeUserEntry,
   systemReminderAttachmentEntry,
 } from "../../agent/message-history.js";
-import type { AgentRuntimeInternal } from "../internal.js";
+
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import type { GitAgentContext } from "@lcode/shared";
 
@@ -63,55 +63,27 @@ test("background Git facts are silent by default and leave operational account r
   assert.match(text, /"status":"unavailable"/);
   assert.match(text, /"remotes":\[\]/);
 });
-test("Git facts refresh every step alongside memory, never enter recorded/compact history, and failures remove old accounts", async () => {
-  const user = createRuntimeUserEntry("提交改动"),
-    memory = systemReminderAttachmentEntry("memory_recall", "提交遵守 Conventional Commits");
+test("ordinary steps clear stale Git overlays without changing memory or canonical history", async () => {
+  const user = createRuntimeUserEntry("修改功能");
+  const memory = systemReminderAttachmentEntry("memory_recall", "Conventional Commits");
   const state = {
-    turnAbortSignal: new AbortController().signal,
-    turnRequestState: { entries: [user, memory], outputTokenContinuationCount: 0 },
+    turnRequestState: {
+      entries: [user, memory, systemReminderAttachmentEntry("git_context", "stale-account")],
+      outputTokenContinuationCount: 0,
+    },
   } as unknown as RegularTurnLoopState;
-  let value: GitAgentContext = context("alice");
-  const runtime = { resolveGitContext: async () => value } as unknown as AgentRuntimeInternal;
-  await appendGitContextForModelStep(runtime, state);
-  assert.match(JSON.stringify(state.turnRequestState.entries), /alice/);
+  clearGitContextForModelStep(state);
+  assert.deepEqual(state.turnRequestState.entries, [user, memory]);
   assert.deepEqual(filterTurnRecallOverlayEntries(state.turnRequestState.entries), [user]);
   await withTurnRecallOverlaysDetached(state.turnRequestState, async () => {
     assert.deepEqual(state.turnRequestState.entries, [user]);
   });
-  value = context("bob");
-  await appendGitContextForModelStep(runtime, state);
-  assert.doesNotMatch(JSON.stringify(state.turnRequestState.entries), /alice/);
-  assert.match(JSON.stringify(state.turnRequestState.entries), /bob/);
-  runtime.resolveGitContext = async () => {
-    throw new Error("private failure fixture");
-  };
-  await appendGitContextForModelStep(runtime, state);
-  assert.doesNotMatch(
-    JSON.stringify(state.turnRequestState.entries),
-    /bob|private failure fixture/,
-  );
-  assert.match(JSON.stringify(state.turnRequestState.entries), /unavailable/);
-  assert.equal(state.turnRequestState.entries[1], memory);
-  runtime.resolveGitContext = undefined;
-  await appendGitContextForModelStep(runtime, state);
+  clearGitContextForModelStep(state);
   assert.deepEqual(state.turnRequestState.entries, [user, memory]);
 });
-test("Cancellation discards a late snapshot and context formatting is bounded without copying secrets or IDs", async () => {
-  const controller = new AbortController();
-  const state = {
-    turnAbortSignal: controller.signal,
-    turnRequestState: { entries: [], outputTokenContinuationCount: 0 },
-  } as unknown as RegularTurnLoopState;
-  const runtime = {
-    resolveGitContext: async () => {
-      controller.abort();
-      return context("late");
-    },
-  } as unknown as AgentRuntimeInternal;
-  await assert.rejects(appendGitContextForModelStep(runtime, state), { name: "AbortError" });
-  assert.deepEqual(state.turnRequestState.entries, []);
-  const huge = context("x".repeat(8000));
-  const text = formatGitAgentContext(huge);
+
+test("legacy diagnostic formatting remains bounded", () => {
+  const text = formatGitAgentContext(context("x".repeat(8000)));
   assert.ok(text.length < 11000);
   assert.match(text, /"partial":true/);
 });

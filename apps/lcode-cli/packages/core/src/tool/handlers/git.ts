@@ -58,7 +58,7 @@ export function createGitToolEntry(
       name: "Git",
       description: [
         "Use this tool for Git fetch, push and ls-remote. Each call executes one argv command and preserves full errors and its exit code; never verify a failed fetch by retrying a push.",
-        "Before network operations, compare user-approved account preferences from project memory with live Git context. Use inspect for current URL candidates/revision, then bind the specified username/auth with that revision when necessary. A remembered preference is intent, not credentials or write approval. Do not guess from repository owner/author, switch helpers, or silently replace a stale account.",
+        "Before network operations, use inspect when current account facts are needed to compare user-approved preferences from project memory; ordinary model steps do not preload Git accounts. Inspect returns current URL candidates/revision; bind the specified username/auth with that revision when necessary. A remembered preference is intent, not credentials or write approval. Execution authenticates again. Do not guess from repository owner/author, switch helpers, or silently replace a stale account.",
         "Fetch/Push for the same target share the Host binding. Distinct repositories and multi-remote targets remain separate. No shell pipelines, truncation, forced push or automatic retry.",
       ].join("\n"),
     },

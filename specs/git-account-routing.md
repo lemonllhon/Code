@@ -2,6 +2,8 @@
 
 ## 问题与产品规则
 
+2026-10-25：普通对话不预读账号/远端摘要。需要当前账号依据时按需 inspect；同一次 inspect/bind 的公开仓库投影由该操作已有的有效 authentication snapshot 派生，避免重复发现系统账号。每次新的操作与实际网络认证仍重新核验，不能跨操作缓存或跳过 CAS。
+
 ### 账号约定落地与网络操作结果（2026-10-22）
 
 - 用户明确指定的仓库/远端账号及已确认的长期账号偏好可作为选择意图。Agent 通过 `Git` 工具先 inspect 当前 URL 的匹配账号和 revision，再 bind 用户名与认证方式；Host 重新核对 session、identity、真实 cwd、远端 URL、唯一候选和 CAS，沿原 profile owner 保存。不能从仓库 owner、提交作者或候选顺序推断账号；记忆文本不能直接注入凭据或批准 Git 写入。
@@ -9,7 +11,7 @@
 - HTTP(S) 同一服务器、端口、路径的 Fetch/Push URL 仅用户名提示不同时，共享明确绑定；没有绑定时可复用该目标唯一的显式用户名提示。路径、协议、端口不同仍独立。若同一目标有不同显式用户名提示，继续按完整 URL 独立选择；旧 URL 绑定归并发现冲突必须停止认证，不能取第一条。查询仍返回 stale 选择及最新 revision，允许用户通过原 CAS 明确重选来修复，不要求手动编辑凭据文件。修改账号或清除自动状态仍沿原 CAS/tombstone 边界。
 - `Git` 网络动作仅支持参数化 fetch/push/ls-remote，复用原 ExecutionPort、认证 helper、权限、checkout admission 和恢复。输出保留 stdout/stderr、实际 exitCode、status；大输出沿原 artifact 预算保存，无管道、Shell 串接或隐式重试。不能用再 Push 代替失败 Fetch 的验收。
 - Bash 中可静态识别的网络 Git 若包含管道、重定向丢输出、OR 或后续顺序命令，执行前返回明确错误，要求使用 `Git` 独立调用；不改写 Shell、不执行其中任一步、不全局启用 errexit/pipefail。普通单次命令和本地 Git 行为保持兼容。未知 Shell 语法不宣称能恢复被用户脚本主动吞掉的状态。
-- Git 实时摘要提示 Agent 比较记忆意图和实际绑定；不一致时走 inspect/bind，不能静默改用默认账号。长期记忆保存期望用户名/目标约定而非账号 ID、token 或实时绑定快照；实际选择仍以 Host 为准。用户的本机映射通过原服务命令配置，不在产品代码硬编码个人账号。
+- Git inspect 的当前结果供 Agent 比较记忆意图和实际绑定；不一致时走 inspect/bind，不能静默改用默认账号。长期记忆保存期望用户名/目标约定而非账号 ID、token 或实时绑定快照；实际选择仍以 Host 为准。用户的本机映射通过原服务命令配置，不在产品代码硬编码个人账号。
 
 ```mermaid
 sequenceDiagram

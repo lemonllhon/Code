@@ -16,6 +16,7 @@ const OS_VERSION_LABEL = "OS Version";
 // const OPERATING_SYSTEM_LABEL = "Operating system";
 const YES_LABEL = "yes";
 const NO_LABEL = "no";
+const UNKNOWN_LABEL = "unknown";
 const GIT_SYSTEM_CONTEXT_PREFIX =
   "gitStatus: This is the git status at the start of the conversation. Note that this status is a snapshot in time, and will not update during the conversation.";
 const CURRENT_BRANCH_LABEL = "Current branch";
@@ -67,7 +68,8 @@ function buildEnvInfoContent(info: EnvInfo, model?: Model): string {
     ENVIRONMENT_HEADING,
     "You have been invoked in the following environment:",
     `- ${WORKING_DIRECTORY_LABEL}: ${info.cwd}`,
-    `- ${IS_GIT_REPOSITORY_LABEL}: ${hasGitRepository ? YES_LABEL : NO_LABEL}`,
+    // 未探测不能伪装成“不是仓库”，否则普通编码会误判 Git 能力。
+    `- ${IS_GIT_REPOSITORY_LABEL}: ${hasGitRepository ? YES_LABEL : info.isGitRepository === false || info.gitStatus === "not_repo" ? NO_LABEL : UNKNOWN_LABEL}`,
     `- ${PLATFORM_LABEL}: ${info.platform}`,
     `- ${SHELL_LABEL}: ${info.shell}`,
     `- ${OS_VERSION_LABEL}: ${info.osVersion}`,

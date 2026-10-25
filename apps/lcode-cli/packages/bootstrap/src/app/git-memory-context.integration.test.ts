@@ -14,7 +14,7 @@ import {
 } from "@lcode/contracts";
 import type { GitAgentContext } from "@lcode/shared";
 
-test("Runtime combines live Git accounts and learned conventions without persisting transient facts or duplicating learning", async (t) => {
+test("Runtime recalls learned Git conventions without implicit account reads or duplicated learning", async (t) => {
   const root = await mkdtemp(join(await realpath(tmpdir()), "git-memory-runtime-"));
   const memoryRoot = join(root, ".lcode", "memory"),
     fileName = "git-workflow.md";
@@ -53,7 +53,7 @@ test("Runtime combines live Git accounts and learned conventions without persist
       if (request.tools?.length) {
         requests.push(request);
         const text = JSON.stringify(request.messages);
-        assert.match(text, new RegExp(username));
+        assert.doesNotMatch(text, /runtime-only-alice|runtime-only-bob|git_context/);
         assert.match(text, /Conventional Commits/);
         if (turn === 2) {
           assert.match(text, /preferred-reviewer/);
@@ -194,7 +194,7 @@ test("Runtime combines live Git accounts and learned conventions without persist
     );
     await runtime.drainMemoryExtractions(null);
     assert.equal(requests.length, 2);
-    assert.equal(contextReads, 2);
+    assert.equal(contextReads, 0);
     assert.equal((await fs.projectMemory!.listChanges(memoryRoot)).length, 1);
     assert.doesNotMatch(
       JSON.stringify(evidence),

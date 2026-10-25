@@ -42,7 +42,7 @@ import {
 } from "./turn-output-token-continuation.js";
 import { activateExecutionFailoverAtSafeBoundary } from "./model-failover-router.js";
 import { ProjectMemoryRecallIndex } from "../../memory/recall/index.js";
-import { appendGitContextForModelStep } from "./turn-git-context.js";
+import { clearGitContextForModelStep } from "./turn-git-context.js";
 import {
   freezeMemoryInjection,
   memoryEffectWorkspaceKey,
@@ -103,28 +103,20 @@ export async function runRegularTurnLoop(
       }
     }
 
-    // 原日志把记忆 / Git 等待混在工具注册前；仅首次慢准备补一条分段摘要，避免误判为 MCP 建连。
+    // 账号事实由显式 Git 查询与执行时认证取得，普通模型步骤不能等待可选 Git provider。
+    clearGitContextForModelStep(state);
+    // 仅首次慢准备补一条分段摘要，避免误判为 MCP 建连。
     const observePreparation = observeFirstPreparation;
     observeFirstPreparation = false;
     await runTimedTurnPreparation({
+      traceContext: state.turnTraceContext,
       signal: state.turnAbortSignal,
       ensureActive: () => throwIfTurnAborted(state.turnAbortSignal),
       steps: [
         ["compaction", () => compactTurnRequestBeforeModelStep(this, state)],
         ["project_memory", () => appendProjectMemoryRecallForTurn(this, state)],
         ["session_history", () => appendSessionHistoryRecallForTurn(this, state)],
-        ["git_context", () => appendGitContextForModelStep(this, state)],
-        [
-          "mcp",
-          async () => {
-            const finishMcp = beginLocalTurnPreparation(state.turnTraceContext, "mcp");
-            try {
-              await this.initializeMcp(state.turnTraceContext);
-            } finally {
-              finishMcp();
-            }
-          },
-        ],
+        ["mcp", () => this.initializeMcp(state.turnTraceContext)],
       ],
       ...(observePreparation
         ? {

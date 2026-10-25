@@ -6,6 +6,7 @@ import {
 } from "@lcode/shared";
 import type { GitManagementOwner } from "./gitManagementService.js";
 import { gitAccountMatches, gitAuthenticationUrl } from "./gitAccountRouting.js";
+import { projectGitRepositoryContext } from "./gitRepositoryContext.js";
 import {
   resolveAuthorizedGitDirectory,
   type createHostGitCredentialResolver,
@@ -74,7 +75,9 @@ export function createHostGitAccountOperator(
         status: "ok",
         revision: snapshot.revision,
         choices: choices.map(({ username, auth, provider }) => ({ username, auth, provider })),
-        repository: await owner.readRepositoryContext(target),
+        // inspect/bind 已获得当前有效快照，再读一次会重复启动系统账号发现。
+        // 只派生本次结果；下一操作与实际网络认证仍重新核验。
+        repository: projectGitRepositoryContext(workspacePath, snapshot),
       });
     } catch (error) {
       const parsed = gitAccountOperationResultSchema.safeParse({

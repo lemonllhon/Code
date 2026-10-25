@@ -1,6 +1,4 @@
-import { gitAgentContextSchema, type GitAgentContext } from "@lcode/shared";
-import { systemReminderAttachmentEntry } from "../../agent/message-history.js";
-import type { AgentRuntimeInternal } from "../internal.js";
+import type { GitAgentContext } from "@lcode/shared";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 
 const CONTEXT_BUDGET = 10_000;
@@ -31,27 +29,9 @@ export function formatGitAgentContext(value: GitAgentContext): string {
   ].join("\n");
 }
 
-/** 与记忆共享请求投影边界，但实时事实每步重读，失败时也不能沿用旧账号。 */
-export async function appendGitContextForModelStep(
-  runtime: AgentRuntimeInternal,
-  state: RegularTurnLoopState,
-) {
+/** 普通步骤不再预读账号；清除旧 overlay，避免恢复或续接沿用过时的认证事实。 */
+export function clearGitContextForModelStep(state: RegularTurnLoopState): void {
   state.turnRequestState.entries = state.turnRequestState.entries.filter(
     (entry) => !(entry.kind === "attachment" && entry.metadata.source === "git_context"),
   );
-  if (!runtime.resolveGitContext) return;
-  state.turnAbortSignal.throwIfAborted();
-  let context: GitAgentContext;
-  try {
-    context = gitAgentContextSchema.parse(await runtime.resolveGitContext(state.turnAbortSignal));
-  } catch {
-    context = { status: "unavailable" };
-  }
-  state.turnAbortSignal.throwIfAborted();
-  if (context.status === "available" && !context.partial && context.repositories.length === 0)
-    return;
-  state.turnRequestState.entries = [
-    ...state.turnRequestState.entries,
-    systemReminderAttachmentEntry("git_context", formatGitAgentContext(context)),
-  ];
 }

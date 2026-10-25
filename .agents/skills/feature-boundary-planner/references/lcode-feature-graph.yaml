@@ -725,7 +725,7 @@ nodes:
       - file: packages/services/src/lcode-agent/gitContextRequest.ts
         symbol: handleGitContextRequest
       - file: apps/lcode-cli/packages/core/src/runtime/methods/turn-git-context.ts
-        symbol: appendGitContextForModelStep
+        symbol: clearGitContextForModelStep
       - file: packages/services/src/git-management/gitAccountHost.ts
         symbol: createHostGitAccountOperator
       - file: packages/services/src/lcode-agent/gitAccountRequest.ts
@@ -743,7 +743,7 @@ nodes:
       - "Git OAuth owns a scoped public network transport using its Host's proxy and default/system/custom CA trust. TLS remains verified; Windows/macOS/Linux and remote Hosts never borrow browser trust or disable validation."
       - "Fetch and Push resolve profile bindings per canonical Git common-dir, normalized workspace identity and actual remote URL. Linked worktrees share repository choices while independent clones and remote authorities stay isolated. Multiple push URLs resolve separately; stale accounts never silently switch identities. Explicit automatic selection suppresses the legacy clone binding."
       - "UI Git and Agent execution reuse one Host credential resolver and provider-node private helper. Agent requests retain current runtime/worktree authorization; helpers expose no credentials to model events, argv, persistent config or logs, and never replay Git writes. Standalone external terminals remain separately owned."
-      - "Private git/context projects current effective metadata without resolving credentials. Each model step replaces its request-only overlay; memory stores adopted Git conventions and verified lessons, never live bindings or approval state. Child runtimes reuse the parent's scoped provider."
+      - "Private git/context remains a compatible explicit read; ordinary model preparation never probes Git or accounts and clears stale request-only overlays. Explicit inspect/bind and execution authenticate against the Host owner; memory stores adopted conventions, never live bindings or approval state."
       - "User-approved remembered account preferences use Git inspect/bind and private git/account to reach the original Host CAS owner. Same-target HTTP Fetch/Push share a consistent username hint and binding; conflicting explicit hints stay isolated. Independent argv network operations preserve actual errors/exit codes and never replay writes."
   - id: capability.git-network-operations
     kind: capability
@@ -1206,11 +1206,21 @@ nodes:
       - 会话
       - 引导
       - 消息队列
+      - 首响应延迟
+      - 请求上下文性能
     codeSeeds:
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/v4-gateway.ts
         symbol: ConversationV4Gateway
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/commands/handlers/session-flow.ts
         symbol: sendText
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/turn-loop.ts
+        symbol: runRegularTurnLoop
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/config.ts
+        symbol: getTools
+      - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/local-ttft.ts
+        symbol: LocalTtftRecorder
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/model-streaming-event-queue.ts
+        symbol: createModelStreamingEventQueue
   - id: state.conversation-projection
     kind: state-owner
     label: Client conversation projection and pending optimistic overlay

@@ -26,13 +26,17 @@ const DEFAULT_MAX_BYTES = 100 * 1024;
 
 export interface NodeContextSourceAdapterOptions {
   env?: NodeJS.ProcessEnv;
+  /** 默认环境不探测 Git；明确需要本地仓库快照的调用方才启用。 */
+  includeGitSnapshot?: boolean;
 }
 
 export class NodeContextSourceAdapter implements ContextSourcePort {
   private readonly env: NodeJS.ProcessEnv;
+  private readonly includeGitSnapshot: boolean;
 
   constructor(options: NodeContextSourceAdapterOptions = {}) {
     this.env = options.env ?? process.env;
+    this.includeGitSnapshot = options.includeGitSnapshot === true;
   }
 
   async resolveContextSources(request: ContextSourceRequest): Promise<ContextSourceSnapshot> {
@@ -73,7 +77,8 @@ export class NodeContextSourceAdapter implements ContextSourcePort {
   ): Promise<EnvInfo> {
     const shellPath = this.env.SHELL ?? this.env.ComSpec ?? this.env.COMSPEC ?? "";
     const shell = effectiveShellDisplayName ?? (shellPath ? basename(shellPath) : "unknown");
-    const gitSnapshot = await resolveGitSnapshot(workingDirectory);
+    // 普通输入曾串行等待所有 Git 命令；缺省保持未知，实际 Git 操作再按需读取。
+    const gitSnapshot = this.includeGitSnapshot ? await resolveGitSnapshot(workingDirectory) : {};
     return {
       cwd: workingDirectory,
       platform: process.platform,

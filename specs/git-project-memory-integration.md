@@ -2,14 +2,18 @@
 
 ## 产品规则
 
+### 2026-10-25：按需 Git 事实
+
+普通模型步骤不再隐式调用 `git/context`，每步只清除遗留 Git overlay。首次默认环境不读取完整 Git 快照，未探测字段保持未知；显式 envInfo 与主动请求 Git 快照继续支持。Git 需求通过原本地 Git 查询、`Git` inspect/bind 和执行时 credential owner 获取当前依据。旧私有 RPC 的目录授权、超时与取消契约保持，子 Agent/workflow 不增加权限。旧版每步自动摘要由本规则替代。
+
 Git 账号绑定负责当前事实，Project Memory 负责用户已采用的长期 Git 约定和有证据的排错经验。两者供同一 Agent 使用，不建立第二份账号配置或记忆 writer。
 
-2026-10-22：账号偏好可以是长期约定（目标仓库 URL 与期望用户名），但不是实时绑定事实。Agent 比较召回意图与 `git/context`，通过 `Git` inspect/bind 将已获授权的明确选择交给原 Host CAS owner；inspect 返回当前匹配元信息，bind 不接受记忆中的账号 ID/token 或历史 revision。账号消失、身份/URL 变化及歧义明确失败，不复活旧配置。实际网络调用用独立 Git 动作保留错误和退出码。详见 [账号路由规则](git-account-routing.md)。
+2026-10-22：账号偏好可以是长期约定（目标仓库 URL 与期望用户名），但不是实时绑定事实。Agent 按需通过 `Git` inspect 比较召回意图与当前绑定，通过 `Git` inspect/bind 将已获授权的明确选择交给原 Host CAS owner；inspect 返回当前匹配元信息，bind 不接受记忆中的账号 ID/token 或历史 revision。账号消失、身份/URL 变化及歧义明确失败，不复活旧配置。实际网络调用用独立 Git 动作保留错误和退出码。详见 [账号路由规则](git-account-routing.md)。
 
-- 每次模型步骤前，通过当前 session 的私有 Host 协议只读获取实际项目源目录的 Git 摘要；账号改选、删除、远端改址、linked worktree 与多源目录均按原 Git owner 的实时结果处理。摘要不能读取令牌、刷新 OAuth 或调用系统 credential fill。
+- 明确的 Git 读取通过当前 session 的私有 Host 协议获取实际项目源目录的事实；账号改选、删除、远端改址、linked worktree 与多源目录均按原 Git owner 的实时结果处理。摘要不能读取令牌、刷新 OAuth 或调用系统 credential fill。
 - 摘要只含仓库目录、版本、远端 URL、认证匹配状态和实际账号名称/用户名/平台；不提供候选账号全集、账号 ID、私钥路径、token、审批记录或写入能力。多账号未选、旧绑定失效与未配置明确区分。
 - 私有 `git/context` 请求复用 `git/credential` 的 attached workspace、session、worktree ready、execution-set 与当前 client 检查。当前 Host 返回当前已授权源目录，不递归扫描项目外目录；最多 20 个目录、四目录并发、每仓库最多 32 个 URL，超出明确标记 partial。离线目录独立返回不可用，不读取本机同名远程路径作为回退。
-- 摘要每个模型步骤重新获取并替换原 request overlay；失败或取消不保留旧结果。无此能力的 CLI/旧 Host 保留现有行为，失败不阻断普通对话、不重试 Git 写入。执行时的认证仍由原私有 credential 通道再次核验，模型看见的摘要从不成为授权。
+- 普通模型步骤只清除旧 request overlay，不创建摘要请求或后台预读。按需读取失败或取消不保留旧结果；旧私有协议仍兼容。失败不阻断普通对话、不重试 Git 写入。执行时的认证仍由原私有 credential 通道再次核验，模型看见的摘要从不成为授权。
 - 可选摘要请求采用 5 秒只读预算；超时只表示本次摘要不可用，不推断账号失效、不重发请求、不重放工具。取消或迟到应答由原 RPC owner 清理，原认证与写入流程继续独立执行核验。
 - 摘要为当前 request 的派生信息，与 memory recall 分开标记；不进入 canonical session、ModelRequest 持久化投影、compact 摘要、轮后记忆证据或新一轮恢复。模型可结合召回的项目 Git 习惯理解摘要，但不能用记忆复活旧账号、改变远端、推送权限或批准过期审核。
 - 普通子 Agent、script/DWF 和 legacy workflow 子 runtime 继承父会话已绑定的只读 provider，仍由原 session/workspace 授权，不授予子会话额外目录，也不创建新的执行或 credential owner。
@@ -22,7 +26,7 @@ Git 账号绑定负责当前事实，Project Memory 负责用户已采用的长�
 
 ### 2026-10-23：静默使用背景事实
 
-实时摘要默认静默使用：仅在用户询问、相关 Git 操作需要解释或出现有意义的变化/阻塞时报告，不在普通工具续接后重复确认相同账号或例行报告无仓库、无远程。快照保留每步读取、完整状态和 partial；读取失败只表示当前未知，不能推断账号失效或回用旧事实。账号比较、inspect/bind、独立网络命令及错误披露继续由已有 Git 工具契约负责，不在每步摘要里重复发出操作指令。实时认证、CAS 和审核边界不变。
+实时摘要默认静默使用：仅在用户询问、相关 Git 操作需要解释或出现有意义的变化/阻塞时报告，不在普通工具续接后重复确认相同账号或例行报告无仓库、无远程。按需快照保留完整状态和 partial；读取失败只表示当前未知，不能推断账号失效或回用旧事实。账号比较、inspect/bind、独立网络命令及错误披露继续由已有 Git 工具契约负责，不在每步摘要里重复发出操作指令。实时认证、CAS 和审核边界不变。
 
 新增验收：可用、不可用、无远程及 partial 摘要均不要求口头确认；用户要求确认和实际 Git 失败不受静默规则抑制。模型对照使用合成材料，不能据单次输出宣称根因或普遍效果。
 
@@ -37,10 +41,11 @@ sequenceDiagram
   participant H as 当前 Host / Git owner
   participant X as 原执行器 / credential / 审核边界
   R->>M: 原有项目约定召回
-  R->>H: 每模型步骤 git/context（session、workspace）
+  R->>R: 普通步骤不调用 Git，清除旧 overlay
+  R->>H: 用户 Git 任务按需 inspect/bind（session、workspace）
   H->>H: 复核 attached scope / 当前 client / 实际源目录
   H-->>R: 无秘密实时摘要
-  R->>R: 替换 request-only git_context，结合 memory_recall
+  R->>R: 比较当前工具结果与 memory_recall 的长期意图
   R->>X: 原工具调用
   X->>H: 实际执行时重新解析账号
   X->>X: 原 writer / 审批 / journal / 恢复
@@ -52,7 +57,7 @@ sequenceDiagram
 1. 两个系统账号的明确绑定、自动唯一匹配、多账号未选、旧绑定/删除/改址、清除选择和 legacy origin 的摘要与实际执行一致；读取摘要零凭据查询与 OAuth 刷新。
 2. 多目录、多 remote、多 push URL、linked worktree 和远端 identity 隔离；无效目录/过量结果有明确状态，其他有效目录继续返回。
 3. 私有协议拒绝伪造 scope、非 ready worktree、过期 execution set、非当前 client、迟到结果及额外敏感字段。
-4. 实际 Runtime 模型请求同时包含记忆约定和最新 Git 上下文；改选后下一步骤更新，失效或失败清除旧摘要；canonical history、存储请求、compact 和学习材料中没有该摘要。
+4. 实际 Runtime 普通请求保留记忆约定，但零隐式 Git/账号读取；即使 provider 永不返回也不阻塞。多步工具续接与新轮保持用户模型/思考/速度。显式 inspect 每次读当前事实，旧 overlay 不进入 canonical history、compact 和学习材料。
 5. Git 长期约定与审核经验沿原核验/CAS 路径学习并在后续轮召回；一次性账号事实、私钥和令牌不晋升为记忆；多次复盘沿用原消费去重。
 6. 回归认证/写入/恢复以及记忆提取、召回和请求投影。执行根目录 typecheck/lint、CLI/core/bootstrap 检查、架构、格式与生成输入校验。安装版和其他平台真机等用户构建后再验收。
 
