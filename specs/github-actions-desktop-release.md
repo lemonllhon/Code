@@ -2,6 +2,16 @@
 
 ## 产品规则
 
+### v3.21.1 桌面性能收尾与远程设备复用发行（2026-10-24）
+
+- 根 `package.json` 的桌面版本由 `3.21.0` 更新为 `3.21.1`，库存只同步该 manifest 的输入摘要；依赖图、锁文件与许可证材料不变。
+- 发行包含 `v3.21.0` 之后的全部 9 个提交：`c5263338` 的 OAuth 配额路由免手动刷新恢复、`c741e584` 的 Codex 宠物市场与桌面快捷聊天、`57cd732c` 的兼容准备区间暴露、`bf583d6a` 的 Git 仓库事实按需解析、`b869653b` 的常驻指引裁剪并保留编译器契约、`b06ce523` 的自动评审指纹批量与能力回退、`cd663657` 的分阶段延迟验证与构建输入同步、`2faf616d` 的打开项目复用远程设备连接、`db39e344` 的 v3.21.0 重打包记录。v3.21.0 已发布，新版本必须包含其后的源码，不能复用同一提交或仅改版本号。
+- 本轮 `third-party/copied-components.json` 根集合未变，库存输入仍为 3025；`worker-source.ts` 生成产物在提交内已与库存哈希一致（`ae56575b`），发行提交不改动它。
+- 新建附注 tag `v3.21.1`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号），不推送 `L-GO` 分支；不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### 远程资源部署夹具与能力契约同步（2026-10-24）
 
 - `v3.21.0` 的 Actions `40067794972` 在 `Remote workspace runtimes` 的 `pnpm test:remote-assets` 失败，39 项中 38 项通过。完整内置部署夹具手写的 Agent 内容只有 `project/native`、`project/routeNative`，缺少已加入生产部署校验的 `lcode_protocol.project_native.independent`；本地定向测试已复现相同错误。
