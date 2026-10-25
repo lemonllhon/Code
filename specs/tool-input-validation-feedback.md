@@ -1,5 +1,37 @@
 # 工具参数校验反馈
 
+## 字符串判别联合的缺参提示（2026-10-25）
+
+已确认 Git inspect 在缺少必填 `url` 时被正确拒绝，模型补齐后继续 inspect/bind/push 并正常完成；问题是模型面 JSON Schema 的根 `oneOf` 错误展开所有动作分支，掩盖了当前 inspect 的真实缺参。Git 的常驻说明也必须明确 inspect/bind 的 URL 来源，避免把 inspect 误读成无参数仓库概览。
+
+- 接受与副作用的唯一裁决仍是原 executor JSON/runtime schema、权限与 Host 授权；保留必填 URL、账号 CAS、动作白名单和错误码。不能推断缺失 URL、默认远端或恢复自动 Git 预读。
+- 仅在首次模型输入的错误投影中，若根 `oneOf` 各对象分支都要求同一个字符串 const/enum 字段、各分支标签不重叠、实际输入恰好匹配一个分支，则从已有 union issues 提取该分支的错误。保持其他问题与顺序；不改变校验结果或执行输入。
+- 无判别字段、未知/非字符串标签、标签重叠、无法对应错误分支时保留原完整联合提示，不猜最接近的分支。Hook/权限后的校验及任意未支持的嵌套 schema 语义不变。
+- Git 描述说明 inspect/bind 必传具体远端 URL；不知道 URL 时，仅在确有 Git 需求时通过原本地 Git 读取取得当前目标（push 使用实际 push URL），不得从作者/仓库名猜测。绑定仍需用户名和当前 revision，网络结果保持独立。
+- 沿同一 modelContent → 有界错误摘要 → session event/history 交付；桌面 continuous 与手机 replayable 消费同一错误。拒绝后不调用 Host/executionPort；模型主动修正后的新调用恰好执行一次，不重放已完成 sibling，不改模型/思考/速度。
+
+```mermaid
+sequenceDiagram
+  participant M as 模型
+  participant E as 原 executor
+  participant H as Git Host / 执行边界
+  M->>E: Git inspect（缺 url）
+  E->>E: 原严格校验拒绝；按已知 action 投影错误
+  E-->>M: 明确 url 缺失的原配对工具结果
+  Note over E,H: 无 Host 调用、无网络操作、无自动重试
+  M->>E: 新调用，包含当前实际 URL
+  E->>H: 原 scope/权限/鉴权/CAS
+```
+
+验收：inspect 缺 URL/错误类型、bind 缺参、额外字段、未知/缺失 action、重叠标签及非判别联合；错误不包含输入值、无效输入零副作用、正常修正执行一次；工作流来源与审批覆盖校验不退化。记录真实结果，不重放用户会话或代替用户 Push。
+
+### 本次验证记录
+
+- 41 项 Git/执行器/工作流批准定向测试全部通过；包含 JSON-only 与 runtime schema、三个执行模式 × MCS 两分支的同会话修正、零 Host 调用后拒绝、修正调用只执行一次，以及两种交付的工作流模型覆盖保持。
+- 扩展回归 178 项，175 通过、3 失败。失败均位于未修改的 `bash-preview-retention.test.ts`，测试桩缺少当前权限接口要求的 `getMode`。将此次涉及的生产模块替换为修改前 HEAD 源码构建隔离测试后，同文件仍为 8 通过/3 失败、相同 TypeError；不将既有失败写成通过，不为消除它放宽权限接口。
+- 根与 CLI 的完整 typecheck/lint 通过；CLI 有既有 registry spread 警告及 Turbo workspace/lockfile 提示。架构检查 baseline 0/new 0，触及文件按各自格式器检查。
+- 没有调用真实模型、重放原会话、代替用户执行 Git 网络操作、删除历史错误或修改模型/思考/速度。现场后续 inspect/bind 与最终 push 返回 0；本修复改善新请求的说明与反馈，不承诺模型永远不会遗漏参数。安装版生效需要用户重新编译更新。
+
 ## 工作流片段来源修正（2026-10-13）
 
 - `EvalWorkflowSnippet` 的来源冲突与缺失在初始来源校验处分别拒绝，明确片段未执行。冲突指引要求根据实际来源删除 `code` 或 `path`，保留原片段与有效 timeout；不能用 null、空值、目录或假路径占位。

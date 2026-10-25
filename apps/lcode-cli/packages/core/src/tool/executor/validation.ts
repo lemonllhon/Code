@@ -111,6 +111,7 @@ export function validateInitialModelToolInput(
     entry,
     validation.issues,
     runtimeValidationIssues,
+    input,
   );
   return createInputValidationError(entry, validation.errors, modelContent);
 }

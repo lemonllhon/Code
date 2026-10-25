@@ -1,4 +1,5 @@
 import type { RuntimeInputValidationIssue } from "./input-normalization.js";
+import { projectInputValidationVariant } from "./input-validation-variant.js";
 import {
   createCustomIssue,
   createInvalidFormatIssue,
@@ -13,8 +14,10 @@ export function createInitialInputValidationModelContent(
   entry: ToolEntry,
   jsonIssues: readonly ToolInputValidationIssue[],
   runtimeIssues: readonly RuntimeInputValidationIssue[] | undefined,
+  input?: unknown,
 ): string {
-  const issues = projectInitialModelValidationIssues(entry.inputSchema, jsonIssues, runtimeIssues);
+  const variant = projectInputValidationVariant(entry.inputSchema, jsonIssues, input);
+  const issues = projectInitialModelValidationIssues(variant.schema, variant.issues, runtimeIssues);
   return `<tool_use_error>InputValidationError: ${formatToolInputValidationError(
     entry.metadata.name,
     issues,
