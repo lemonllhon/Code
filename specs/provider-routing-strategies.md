@@ -225,6 +225,31 @@ stateDiagram-v2
 - finish/release、用量反馈和 quota 覆盖可以乱序；每个 attempt 的状态机和每笔增量只结算一次。旧 owner/账号 epoch 反馈无权更新新预留、份额或绑定。
 - 当前令牌轮换的原锁/CAS 与有限收尾规则继续适用；调度结束不提前释放 credential refresh completion。
 
+#### 长流取消后的会话关闭与恢复（2026-10-25）
+
+`ApiKeySharedQuotaClient` 仍是单次租约反馈顺序的唯一 owner；共享文件 coordinator 持有权威租约、额度及恢复许可。`end` 只提交物理结束，使用现有 `finish(handle, "unknown")`；取消结果由 Runner 的 `observeUsage` 提交，consumer 提前结束且没有归一结果时仍由原 `release` 路径提交取消反馈。两者允许任意先后，不把 abort 信号本身当成归一反馈已交付。
+
+原因：长请求可能已超过未派发票据的 30 秒期限。原 `end` 将 abort 同时写成最终取消，provider gate 随后折叠原句柄，尚在同租约队列中的取消反馈因此被拒为 `owner-stale`。失败反馈又阻塞模型 adapter 的 drain，导致旧 App 关闭失败，同 ID 持久会话无法再次激活。修复只恢复既有双终态顺序，不延长 TTL、不吞掉 stale 错误、不新增 owner 或恢复入口，不改文件 schema、身份隔离或未知消费账本。
+
+```mermaid
+sequenceDiagram
+    participant R as Runner / 原 consumer
+    participant C as ApiKeySharedQuotaClient
+    participant Q as 原共享 coordinator
+    participant A as 原 App 关闭 owner
+    R->>C: 取消长流，等待物理终态
+    C->>Q: finish(handle, unknown)
+    Note over C,Q: 归一结果未交付时保留原反馈句柄
+    R->>C: observeUsage(cancelled) 或原 release 补取消
+    C->>Q: usage(原 handle, cancelled)
+    Note over C,Q: 也允许 usage 先于 finish；未知消费不退款
+    A->>C: drain 原租约反馈
+    C-->>A: 全部反馈已确认
+    A->>A: 旧 App 关闭完成后允许同 ID 冷恢复
+```
+
+验收覆盖短请求与超过 30 秒的长请求、物理结束与归一取消两种顺序、consumer 提前释放、取消失败时保留原在途保护及未知消费；使用可控时钟，不增加真实等待。验证原反馈 drain 可结束，错误 fence/跨 owner 仍被拒绝，模型 POST 不重放。Desktop continuous 与手机 replayable 共用此 CLI 收尾路径，各自既有恢复与投影测试继续执行。
+
 ### 6.3 估计与修正
 
 估计优先采用已知输入规模、请求输出上限、相同模型/操作的可用历史范围；返回 estimated/upper-bound/unknown，而非一个伪精确值。unknown 可按工作量单位 1 做“请求份额”降级，但不能写成实际 Token=1，也不能当作严格配额扣款依据。

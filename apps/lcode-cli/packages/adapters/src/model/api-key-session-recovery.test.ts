@@ -14,107 +14,113 @@ import { tmpdir } from "node:os";
 
 for (const coordinated of [false, true])
   for (const cancellationRejects of [false, true])
-    test(`SR-01/05 original session recovery follows physical cancellation (shared: ${coordinated}, rejects: ${cancellationRejects})`, async (t) => {
-      let now = 0,
-        posts = 0;
-      const directory = await mkdtemp(join(tmpdir(), "session-recovery-"));
-      t.after(() => rm(directory, { recursive: true, force: true }));
-      const client = new ApiKeySharedQuotaClient(
-        new FileSharedQuotaCoordinator(directory, { now: () => now }),
-      );
-      const pool = new ApiKeyPool(
-        [{ id: "fixture", apiKey: "synthetic", routing: { quotaPoolId: "team" } }],
-        undefined,
-        new RateLimitWindow(() => now),
-        coordinated ? { providerId: "fixture", client } : undefined,
-        () => now,
-      );
-      pool.configureRouting({ version: 1, strategy: "reliable-first" });
-      const context = (id: string, signal?: AbortSignal) => ({
-        attemptId: id,
-        scopeKey: "original-session",
-        turnId: id,
-        modelKey: "model",
-        workUnits: 1,
-        signal,
-      });
-      try {
-        const first = await pool.acquire(undefined, undefined, context("network"));
-        await assert.rejects(
-          withApiKeyLease(
+    for (const durationMs of [1_000, 60_000])
+      test(`SR-01/05 original session recovery follows physical cancellation (shared: ${coordinated}, rejects: ${cancellationRejects}, duration: ${durationMs})`, async (t) => {
+        let now = 0,
+          posts = 0;
+        const directory = await mkdtemp(join(tmpdir(), "session-recovery-"));
+        t.after(() => rm(directory, { recursive: true, force: true }));
+        const client = new ApiKeySharedQuotaClient(
+          new FileSharedQuotaCoordinator(directory, { now: () => now }),
+        );
+        const pool = new ApiKeyPool(
+          [{ id: "fixture", apiKey: "synthetic", routing: { quotaPoolId: "team" } }],
+          undefined,
+          new RateLimitWindow(() => now),
+          coordinated ? { providerId: "fixture", client } : undefined,
+          () => now,
+        );
+        pool.configureRouting({ version: 1, strategy: "reliable-first" });
+        const context = (id: string, signal?: AbortSignal) => ({
+          attemptId: id,
+          scopeKey: "original-session",
+          turnId: id,
+          modelKey: "model",
+          workUnits: 1,
+          signal,
+        });
+        try {
+          const first = await pool.acquire(undefined, undefined, context("network"));
+          await assert.rejects(
+            withApiKeyLease(
+              async () => {
+                posts++;
+                throw new TypeError("synthetic network interruption");
+              },
+              first,
+              "openai-compatible",
+            )("https://example.test/v1"),
+            /network interruption/,
+          );
+          first.observeUsage!({ outcome: "failed" });
+          first.release();
+          await first.flushRouting?.();
+          now = 1000;
+          const controller = new AbortController();
+          const probe = await pool.acquire(
+            controller.signal,
+            undefined,
+            context("probe", controller.signal),
+          );
+          let completeCancellation!: () => void;
+          const pending = new Promise<void>((resolve) => {
+            completeCancellation = resolve;
+          });
+          const response = await withApiKeyLease(
             async () => {
               posts++;
-              throw new TypeError("synthetic network interruption");
+              return new Response(
+                new ReadableStream({
+                  cancel: async () => {
+                    await pending;
+                    if (cancellationRejects) throw new Error("synthetic cancellation unconfirmed");
+                  },
+                }),
+              );
             },
-            first,
+            probe,
             "openai-compatible",
-          )("https://example.test/v1"),
-          /network interruption/,
-        );
-        first.observeUsage!({ outcome: "failed" });
-        first.release();
-        await first.flushRouting?.();
-        now = 1000;
-        const controller = new AbortController();
-        const probe = await pool.acquire(
-          controller.signal,
-          undefined,
-          context("probe", controller.signal),
-        );
-        let completeCancellation!: () => void;
-        const pending = new Promise<void>((resolve) => {
-          completeCancellation = resolve;
-        });
-        const response = await withApiKeyLease(
-          async () => {
-            posts++;
-            return new Response(
-              new ReadableStream({
-                cancel: async () => {
-                  await pending;
-                  if (cancellationRejects) throw new Error("synthetic cancellation unconfirmed");
-                },
-              }),
-            );
-          },
-          probe,
-          "openai-compatible",
-        )("https://example.test/v1", { signal: controller.signal });
-        controller.abort();
-        const closing = response.body!.cancel();
-        assert.throws(() => pool.reserve(context("before-end")), /route-cooling|concurrency-full/);
-        completeCancellation();
-        if (cancellationRejects) await assert.rejects(closing, /unconfirmed/);
-        else await closing;
-        probe.release();
-        await probe.flushRouting?.();
-        now = 86400000;
-        if (cancellationRejects) {
+          )("https://example.test/v1", { signal: controller.signal });
+          now += durationMs;
+          controller.abort();
+          const closing = response.body!.cancel();
           assert.throws(
-            () => pool.reserve(context("still-unknown")),
+            () => pool.reserve(context("before-end")),
             /route-cooling|concurrency-full/,
           );
-          assert.equal(posts, 2, "unconfirmed termination cannot start another POST");
-        } else {
-          const next = await pool.acquire(undefined, undefined, context("same-session-again"));
-          const result = await withApiKeyLease(
-            async () => {
-              posts++;
-              return new Response("recovered");
-            },
-            next,
-            "openai-compatible",
-          )("https://example.test/v1");
-          assert.equal(await result.text(), "recovered");
-          next.observeUsage!({ outcome: "success" });
-          next.release();
-          await next.flushRouting?.();
-          assert.equal(posts, 3, "only new, explicitly admitted attempts are sent");
+          completeCancellation();
+          if (cancellationRejects) await assert.rejects(closing, /unconfirmed/);
+          else await closing;
+          probe.release();
+          await probe.flushRouting?.();
+          await client.drain();
+          now = 86400000;
+          if (cancellationRejects) {
+            assert.throws(
+              () => pool.reserve(context("still-unknown")),
+              /route-cooling|concurrency-full/,
+            );
+            assert.equal(posts, 2, "unconfirmed termination cannot start another POST");
+          } else {
+            const next = await pool.acquire(undefined, undefined, context("same-session-again"));
+            const result = await withApiKeyLease(
+              async () => {
+                posts++;
+                return new Response("recovered");
+              },
+              next,
+              "openai-compatible",
+            )("https://example.test/v1");
+            assert.equal(await result.text(), "recovered");
+            next.observeUsage!({ outcome: "success" });
+            next.release();
+            await next.flushRouting?.();
+            assert.equal(posts, 3, "only new, explicitly admitted attempts are sent");
+          }
+        } finally {
+          pool.dispose();
         }
-      } finally {
-        pool.dispose();
-      }
-    });
+      });
 
 test("SR-06 local recovery is a runtime reason while actual HTTP 429 retains rate-limited attribution", () => {
   const error = new RoutingError("route-cooling", {

@@ -150,10 +150,10 @@ export class ApiKeySharedQuotaClient {
       },
       end: (success) => {
         lease.end?.(success);
-        // 原实现只发送 unknown，取消后即使 body 已关闭也永久占住共享 probe。
-        // 非取消的物理失败仍等待 Runner 归一，保留随后到达的 status/scope/retry-after 写入权限。
-        const outcome = signal?.aborted ? "cancelled" : "unknown";
-        if (dispatched) enqueue(() => this.coordinator.finish(handle, outcome));
+        // 长流超过票据 TTL 后，物理结束若同时确认取消，gate 会在下一笔归一反馈前
+        // 回收原句柄并报 owner-stale，连带阻塞 App 关闭和冷恢复。这里只确认物理结束；
+        // 归一取消仍由 observeUsage 或 release 的原补偿路径提交，保留双终态边界。
+        if (dispatched) enqueue(() => this.coordinator.finish(handle, "unknown"));
       },
       observeUsage: (usage: RoutingFinish) => {
         if (usage.outcome && usage.outcome !== "unknown") outcomeReported = true;
