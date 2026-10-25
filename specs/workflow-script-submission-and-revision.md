@@ -13,6 +13,12 @@ introducing an opaque script format or a second script owner.
 2. Tool descriptions contain the facade and the minimum rules required to submit a correct script.
    Detailed examples, rationale and repair guidance belong to the on-demand `dynamic-workflows`
    skill rather than the always-present tool contract.
+   As of 2026-10-25, Create/Save/snippet descriptions have 6,500/4,500/2,500-character budgets.
+   All keep their complete generated compact compiler facade, original schemas and execution gates.
+   Longer authoring guidance is retained in the already-distributed patterns.md asset. Tool discovery
+   does not depend on keyword classification or loading the content plugin, and no extra snippet or
+   documentation call becomes mandatory. Existing run inspection/resume tools retain their lifecycle
+   rules with concise descriptions; script changes use AmendWorkflow, never removed resume_from inputs.
 3. `AmendWorkflow` accepts one of three revised-script sources: `edits`, `path` or `script`. They are
    mutually exclusive. Omitting all three keeps the predecessor script and changes only settings.
 4. `edits` is the preferred source when the changed fragments are already in context. It is an

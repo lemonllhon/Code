@@ -53,9 +53,12 @@ export function workflowRunNotFoundFailure(runId: string): ToolHandlerFailure {
  * 不禁用轮询——用户显式要求盯着在飞 run 时它仍是对的动作；这里只设默认。
  */
 export const WORKFLOW_RUN_INTROSPECTION_STEERING = [
-  "Runs this session starts settle on their own: you receive a completion notification carrying the final output. Do NOT poll this tool while waiting for one — continue with other work.",
-  "Reach for it when: (a) the user asks how a workflow is going, (b) you want to review this project's earlier runs, including ones other sessions started, (c) a completion notification was truncated and you need the run's full record by ID.",
+  "Runs notify this session on completion; do not poll by default. Query for user-requested progress, earlier/other-session runs, or a truncated notification. Continue other work unless asked to wait.",
 ].join("\n");
+
+// 生命周期规则共用一份，缩短提示时不能让 list/get/resume 的恢复条件分叉。
+export const WORKFLOW_RUN_LIFECYCLE_GUIDANCE =
+  "Only stopped, non-superseded runs resume via ResumeWorkflowRun with the same ID/script/journal; user stops require the user to ask, provider stops require resolving the cause first, model means TaskStop, interrupted means the owner exited. completed/errored are not resumable. For superseded, read superseded_by instead. Revise any run using AmendWorkflow: it stops a live predecessor and imports finished work; errored scripts need this repair, not recreation.";
 
 /**
  * epoch ms → ISO 8601（UTC）。结构化输出里时间戳是 epoch ms（journal 的原样事实），模型面给

@@ -25,7 +25,11 @@ import {
   type ResumeWorkflowRunOutput,
 } from "@lcode/contracts";
 import type { ToolEntry, ToolExecutionContext, ToolHandler, ToolHandlerFailure } from "../types.js";
-import { workflowRunNotFoundFailure } from "./workflow-run-introspection.js";
+import {
+  WORKFLOW_RUN_INTROSPECTION_STEERING,
+  WORKFLOW_RUN_LIFECYCLE_GUIDANCE,
+  workflowRunNotFoundFailure,
+} from "./workflow-run-introspection.js";
 
 const RESUME_WORKFLOW_RUN_TIMEOUT_MS = 15_000;
 /** 照 CreateWorkflow：输出只有一段引导文案，24k 绰绰有余。 */
@@ -54,12 +58,10 @@ const RESUME_WORKFLOW_RUN_ERROR_CODE = {
 } as const;
 
 const RESUME_WORKFLOW_RUN_DESCRIPTION = [
-  "Resumes a dynamic-workflow run whose status is `stopped` — the user cancelled it, you stopped it with TaskStop, a provider-side error stopped it (expired sign-in, model not in the plan, quota cap), or the process that owned it exited (`interrupted`). The run continues under the same run ID: finished steps are replayed from the journal without spending tokens, unfinished steps are dispatched again. The one stopped run that is NOT resumable is a `superseded` one: an AmendWorkflow replaced it, and its successor is the live run.",
-  "",
-  "- Takes run_id — from CreateWorkflow's or AmendWorkflow's result, from a completion notification, or from GetWorkflowRun / ListWorkflowRuns.",
-  "- The resumed run is backgrounded: you will be notified with the final output when it completes. Do not wait for it or poll it with TaskOutput; continue with other work unless the user asked you to wait.",
-  "- An `errored` run (the script itself failed) is NOT resumable — replaying it would fail the same way. Fix the script and submit it with AmendWorkflow instead. A completed run is not resumable either; a `superseded` run is refused with the successor's ID.",
-  "- Stop reason `user` means the user stopped it on purpose: resume it only when the user asks you to; never resume a run the user just cancelled on your own initiative. Reason `model` is your own TaskStop. Reason `provider` means a provider-side error stopped it: resolve the cause with the user first (the stop notification names it), then resume. Reason `interrupted` (the process died) is different: continuing it is usually what the user wants.",
+  "Resume an eligible stopped workflow by run_id from List/Get/Create/Amend or a notification. Preserve the same script and run ID; finished journal steps replay without new model requests, unfinished work resumes. This is not script editing.",
+  "Resumed work runs in the background and notifies on completion. Do not poll or block with TaskOutput unless the user asks to wait.",
+  WORKFLOW_RUN_INTROSPECTION_STEERING,
+  WORKFLOW_RUN_LIFECYCLE_GUIDANCE,
 ].join("\n");
 
 /**
