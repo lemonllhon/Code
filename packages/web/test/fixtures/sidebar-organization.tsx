@@ -310,16 +310,16 @@ const prepareProject = createProjectWorkspacePreparation({
   getSettings: () => services.settingService.get(),
   loadCredential: async () => "fixture-password",
   sessions: () => Object.values(useRemoteWorkspaceSessionStore.getState().sessionsById),
-  connect: async (target, _requestId, context) => {
+  bindings: () => useRemoteWorkspaceSessionStore.getState().sessionIdByWorkspaceIdentity,
+  connect: async (target) => {
     facts.connects++;
+    const sessionId = `prepared-${facts.connects}`;
     await projectPreparationGate;
     if (failProjectPreparation) throw new Error("Fixture project connection failed");
-    const sessionId = `prepared-${facts.connects}`;
+    // 与真实 Desktop 的 MessagePort 注册一致：设备连接不自带 workspace identity。
     useRemoteWorkspaceSessionStore.getState().registerSession({
       sessionId,
       target,
-      workspacePath: context?.workspacePath,
-      workspaceIdentity: context?.workspaceIdentity,
       services: remoteServices,
     });
     return sessionId;
@@ -327,6 +327,10 @@ const prepareProject = createProjectWorkspacePreparation({
   dispose: async (id) => useRemoteWorkspaceSessionStore.getState().unregisterSession(id),
   retain: noop,
   bind: (key, id) => useRemoteWorkspaceSessionStore.getState().bindWorkspaceIdentity(key, id),
+  bindContext: async () => {
+    await projectPreparationGate;
+    if (failProjectPreparation) throw new Error("Fixture project binding failed");
+  },
   reconnect: async () => {
     throw new Error("Fixture must restore from the saved device profile");
   },
@@ -346,6 +350,15 @@ Object.assign(globalThis, {
     origin,
     settings: () => settings,
     projectPreparation: {
+      preconnect: async () => {
+        const device = (await services.settingService.get()).remoteDevices?.devices[0];
+        if (!device) throw new Error("Fixture saved device missing");
+        useRemoteWorkspaceSessionStore.getState().registerSession({
+          sessionId: "prepared-online",
+          target: device.target,
+          services: remoteServices,
+        });
+      },
       hold: () => {
         projectPreparationGate = new Promise((resolve) => {
           releaseProjectPreparation = resolve;

@@ -68,6 +68,8 @@ function fixture(remoteOrigin = false) {
   const retained: string[] = [];
   const disposed: string[] = [];
   const bound: unknown[] = [];
+  const bindings: Record<string, string> = {};
+  const contexts: unknown[] = [];
   const credentials: string[] = [];
   const reconnected: string[] = [];
   const ports: Parameters<typeof createProjectWorkspacePreparation>[0] = {
@@ -77,24 +79,30 @@ function fixture(remoteOrigin = false) {
       return "fixture-password";
     },
     sessions: () => sessions,
+    bindings: () => bindings,
     connect: async (options, _id, context) => {
       connected.push({ options, context });
       const sessionId = `session-${connected.length}`;
       sessions.push({
         sessionId,
-        workspaceIdentity: context?.workspaceIdentity,
         target: stripRemoteTargetSecrets(options) as typeof target,
       });
       return sessionId;
     },
     dispose: async (id) => {
       disposed.push(id);
+      const index = sessions.findIndex((session) => session.sessionId === id);
+      if (index >= 0) sessions.splice(index, 1);
     },
     retain: (id) => {
       retained.push(id);
     },
     bind: (key, id) => {
       bound.push({ key, id });
+      bindings[key] = id;
+    },
+    bindContext: async (context) => {
+      contexts.push(context);
     },
     reconnect: async (key) => {
       reconnected.push(key);
@@ -115,6 +123,8 @@ function fixture(remoteOrigin = false) {
     retained,
     disposed,
     bound,
+    bindings,
+    contexts,
     credentials,
     reconnected,
   };
@@ -134,6 +144,90 @@ for (const remoteOrigin of [false, true]) {
     assert.equal(JSON.stringify(f.settings).includes("fixture-password"), false);
   });
 }
+
+test("an online device without a workspace identity is bound once and reused", async () => {
+  const f = fixture(true);
+  f.sessions.push({ sessionId: "online-device", target: f.target });
+  await f.prepare(f.origin);
+  await f.prepare(f.origin);
+  assert.equal(f.connected.length, 0);
+  assert.deepEqual(f.credentials, []);
+  assert.deepEqual(f.contexts, [
+    { sessionId: "online-device", workspacePath: "/app", workspaceIdentity: f.identity },
+  ]);
+  assert.deepEqual(f.bound, [{ key: f.identity, id: "online-device" }]);
+  assert.deepEqual(f.disposed, []);
+});
+
+for (const remoteOrigin of [false, true]) {
+  test(`multiple devices for a ${remoteOrigin ? "remote" : "local"} source connect only the offline devices`, async () => {
+    const f = fixture(remoteOrigin);
+    f.sessions.push({ sessionId: "online-device", target: f.target });
+    for (const suffix of ["two", "three"]) {
+      const target = { ...f.target, host: `${suffix}.example.test` };
+      const identity = buildRemoteWorkspaceIdentity("/app", target);
+      f.settings.remoteDevices!.devices.push({
+        id: suffix,
+        name: suffix,
+        revision: 1,
+        target,
+      });
+      f.project.members.push({
+        ...f.project.members[1]!,
+        id: suffix,
+        source: { kind: "remote", deviceId: suffix, workspaceIdentity: identity },
+      });
+    }
+    await f.prepare(f.origin);
+    await f.prepare(f.origin);
+    assert.equal(f.connected.length, 2, "three devices and four remote folders need two connects");
+    assert.equal(f.contexts.length, remoteOrigin ? 1 : 0);
+    assert.deepEqual(f.retained, ["session-1", "session-2"]);
+    assert.deepEqual(f.disposed, []);
+  });
+}
+
+test("a removed profile does not invalidate its online attachment", async () => {
+  const f = fixture(true);
+  f.sessions.push({ sessionId: "online-device", target: f.target });
+  f.settings.remoteDevices!.devices.length = 0;
+  await f.prepare(f.origin);
+  assert.equal(f.connected.length, 0);
+  assert.equal(f.contexts.length, 1);
+});
+
+test("binding waits for the original ready ACK and fences configuration changes", async () => {
+  const f = fixture(true);
+  f.sessions.push({ sessionId: "online-device", target: f.target });
+  const ready = Promise.withResolvers<void>();
+  f.ports.bindContext = async () => ready.promise;
+  const opening = f.prepare(f.origin);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(f.bound, []);
+  f.project.revision++;
+  ready.resolve();
+  await assert.rejects(opening, /project.open.changed/);
+  assert.deepEqual(f.disposed, [], "an existing device attachment cannot be disposed");
+  assert.deepEqual(f.bound, []);
+  await f.prepare(f.origin);
+  assert.equal(f.connected.length, 0, "failed binding must release its in-flight claim");
+});
+
+test("another source cannot claim the same attachment while its original bind is pending", async () => {
+  const f = fixture(true);
+  f.sessions.push({ sessionId: "online-device", target: f.target });
+  const ready = Promise.withResolvers<void>();
+  f.ports.bindContext = async () => ready.promise;
+  const opening = f.prepare(f.origin);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const sibling = buildRemoteWorkspaceIdentity("/sibling", f.target);
+  await f.prepare({ workspacePath: "/sibling", workspaceIdentity: sibling });
+  assert.equal(f.connected.length, 1, "the Host creates a distinct scope on its shared device");
+  assert.equal(f.bindings[sibling], "session-1");
+  ready.resolve();
+  await opening;
+  assert.equal(f.bindings[f.identity], "online-device");
+});
 
 test("repeated opening joins one in-flight preparation and a failure can be retried", async () => {
   const f = fixture(true);
@@ -178,9 +272,9 @@ test("same device on another folder may serve members but cannot replace the sou
   const f = fixture(true);
   f.sessions.push({
     sessionId: "another-project",
-    workspaceIdentity: buildRemoteWorkspaceIdentity("/other", f.target),
     target: f.target,
   });
+  f.bindings[buildRemoteWorkspaceIdentity("/other", f.target)] = "another-project";
   await f.prepare(f.origin);
   assert.equal(f.connected.length, 1);
   assert.deepEqual(f.bound, [{ key: f.identity, id: "session-1" }]);
@@ -188,9 +282,9 @@ test("same device on another folder may serve members but cannot replace the sou
   const local = fixture(false);
   local.sessions.push({
     sessionId: "another-project",
-    workspaceIdentity: buildRemoteWorkspaceIdentity("/other", local.target),
     target: local.target,
   });
+  local.bindings[buildRemoteWorkspaceIdentity("/other", local.target)] = "another-project";
   await local.prepare(local.origin);
   assert.equal(local.connected.length, 0);
 });

@@ -17,6 +17,9 @@
 
 ## 重启后显式打开项目（2026-10-23）
 
+- 2026-10-24 补充：Desktop 的在册设备连接只保证 `sessionId/target/services`，不保证带 `workspaceIdentity`。项目准备按设备 authority 识别连接、按既有 identity→session 索引确认来源绑定；不能把“连接记录没有项目 identity”解释成设备未连接。
+- 单个或多个默认参与的远程设备自动准备：在线设备复用，离线设备用已保存配置与凭据引用连接，同设备多个目录只连一次。无绑定的在线设备作为来源时，经原 Root 的 context bind 与 ready ACK 后才发布 identity 索引；新建连接已携带来源 context 时不重复 bind。另一来源已占用的 logical session 不被改绑，新增来源 attachment 仍由原 Host 复用物理连接。
+- 不依赖 tab/历史或给连接记录补造 identity；所有中途判断重新读取权威连接注册表。已删除配置但仍在线的相同设备可继续使用，离线且无配置才明确提示无法恢复；地址改变不静默重定向。绑定等待期间继续核对项目与设备 revision，失败只回收本次新建连接。
 - 单击侧栏项目仅展开/收起；双击项目名称、项目的新建会话动作和会话中的项目选择共用草稿准备入口。应用启动仍不自动连接设备，用户显式打开项目后才恢复本次需要的 attachment。
 - 准备入口读取本机 SettingService 的最新项目定义，为项目身份锚点和本次默认参与的远程成员解析保存的设备配置及凭据引用；相同设备复用在线连接，缺失连接通过既有 Root 连接入口恢复。无须先去设置页连接，也无须先有远程 workspace 历史或已打开的 tab。
 - 只有源 workspace 的 identity 必须绑定对应的具体 attachment；其它成员可以复用同 authority 的在线设备连接。其它成员不自动新增项目/tab，也不创建会话 Runtime；新连接沿现有设备 retain 生命周期保留，业务仍由同一 CommandInbox 执行。
@@ -35,6 +38,7 @@ sequenceDiagram
   P->>S: 读取最新成员、设备与凭据引用
   P->>H: 复用在线attachment / 恢复缺失连接
   H-->>P: ready attachment（原generation）
+  P->>H: 复用无绑定设备时沿原context bind等待ready ACK
   P->>S: 核对项目及设备revision
   P-->>U: 绑定源identity，进入原项目草稿
 ```
@@ -115,6 +119,14 @@ Desktop `desktop-continuous` 与手机 `web-remote-replayable` 都经过相同�
 5. 原生请求半关闭、abort、IO 失败及迟到响应遵守原 drain 语义；跨 origin/过期 generation 继续拒绝，不回退到另一设备。
 
 验证先通过真实 NDJSON 连接的回归用例复现等待环，再验证修复；临时本地目录模拟两台设备的协议测试不等同于真实 SSH 或已安装包验收。
+
+## 2026-10-24 设备连接复用修复验证
+
+- 已确认原因：真实 Desktop 的 `registerRemoteWorkspaceServicePort` 只登记设备 target，不登记项目 identity；准备器错误地把 session 字段当作绑定权威。原夹具补造 identity 掩盖了问题；改为真实连接格式后，8 项准备测试有 4 项复现 `project.open.deviceUnavailable`。
+- 准备单测最终 14/14：本地/远程来源、无 identity 的在线设备零次 connect、三台设备中只连接两台离线设备、同设备多目录去重、已删除配置的在线连接、ready ACK 前不发布绑定、配置改变及并发来源不抢同一 attachment，均覆盖。另一来源的在用绑定也按真实索引建模，不能被直接改绑。
+- 浏览器 7/7：重载打开的一个用例包含本地混合、远程混合、纯远程、已在线设备加另一离线设备、纯远程已在线五种组合；连接夹具与真实 Desktop 一样不自带 identity。逐一验证重复双击/再次打开不增加 connect、ready 后创建草稿、断线失败与重试；既有菜单与单图标回归 6 项通过。
+- `pnpm test:remote-control` 206/206、根 `pnpm typecheck` 与 `pnpm lint` 通过。changed architecture：violations=0 / baseline=0 / new=0；目标格式与 diff 检查通过。此次生产代码仅属 UI，净增 59 行；连接事实归原 store，Host context bind 复用原 Root 入口，准备器仅合并在途打开并临时隔离同 attachment 的并发 bind，不新增业务 owner、持久化或超时。
+- 未替换安装包或访问真实设备执行变更；修复通过新构建交付。
 
 ## 2026-10-24 追加验证记录
 

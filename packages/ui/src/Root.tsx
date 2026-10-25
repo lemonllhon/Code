@@ -565,6 +565,7 @@ function RootInner({
     handleCancelRemoteProject,
     handleSelectRemoteProject,
     handleConnectRemote,
+    bindRemoteWorkspaceSessionContext,
     handleReconnectRemoteWorkspace,
     handleRemoteWorkspaceTabsClosed,
     handleRemoveRemoteProject,
@@ -613,6 +614,7 @@ function RootInner({
   const prepareProjectWorkspace = useProjectWorkspacePreparation({
     services,
     connect: handleConnectRemote,
+    bindContext: bindRemoteWorkspaceSessionContext,
     dispose: handleCancelRemoteProject,
     retain: retainRemoteDeviceConnection,
     reconnect: windowWorkspaceReconnect.reconnect,

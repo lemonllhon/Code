@@ -8,10 +8,12 @@ test(
   { timeout: 120000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
-    for (const [remoteOrigin, remoteOnly] of [
-      [false, false],
-      [true, false],
-      [true, true],
+    for (const [remoteOrigin, remoteOnly, preconnected, multiple] of [
+      [false, false, false, false],
+      [true, false, false, false],
+      [true, true, false, false],
+      [true, false, true, true],
+      [true, true, true, false],
     ]) {
       const page = await browser.newPage({
         viewport: { width: remoteOrigin ? 390 : 1280, height: 850 },
@@ -22,8 +24,19 @@ test(
       const path = "/fixture/repo";
       const target = { kind: "ssh", host: "example.invalid", username: "fixture", port: 22 };
       const identity = buildRemoteWorkspaceIdentity(path, target);
+      const otherTarget = { ...target, host: "other.example.invalid" };
+      const otherIdentity = buildRemoteWorkspaceIdentity(path, otherTarget);
       await page.addInitScript(
-        ({ path, target, identity, remoteOrigin, remoteOnly }) => {
+        ({
+          path,
+          target,
+          identity,
+          remoteOrigin,
+          remoteOnly,
+          multiple,
+          otherTarget,
+          otherIdentity,
+        }) => {
           const project = {
             id: remoteOrigin ? "remote-project" : "project",
             name: "Mixed reopen",
@@ -53,6 +66,15 @@ test(
               },
             ].filter((member) => !remoteOnly || member.id === "remote"),
           };
+          const devices = [{ id: "device", name: "Saved device", revision: 1, target }];
+          if (multiple) {
+            devices.push({ id: "other", name: "Other device", revision: 1, target: otherTarget });
+            project.members.push({
+              ...project.members.find((member) => member.id === "remote"),
+              id: "other",
+              source: { kind: "remote", deviceId: "other", workspaceIdentity: otherIdentity },
+            });
+          }
           localStorage.setItem(
             "sidebar-fixture-projects",
             JSON.stringify({
@@ -60,14 +82,14 @@ test(
               projectDefinitions: { version: 1, projects: [project] },
               remoteDevices: {
                 version: 1,
-                devices: [{ id: "device", name: "Saved device", revision: 1, target }],
+                devices,
               },
               recentProjects: [path],
               remoteWorkspaceSessions: [],
             }),
           );
         },
-        { path, target, identity, remoteOrigin, remoteOnly },
+        { path, target, identity, remoteOrigin, remoteOnly, multiple, otherTarget, otherIdentity },
       );
       await page.goto(
         `http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html?prepare-project&project-lifecycle&desktop`,
@@ -85,18 +107,31 @@ test(
       await page.reload();
       await row.waitFor();
       assert.equal(await page.evaluate(() => globalThis.__sidebarOrganization.facts.connects), 0);
+      if (preconnected)
+        await page.evaluate(() => globalThis.__sidebarOrganization.projectPreparation.preconnect());
       await page.evaluate(() => globalThis.__sidebarOrganization.projectPreparation.hold());
       await row.dblclick();
       assert.equal(await row.getAttribute("aria-busy"), "true");
       assert.equal(await page.evaluate(() => globalThis.__sidebarOrganization.facts.drafts), 0);
       await row.dblclick();
-      assert.equal(await page.evaluate(() => globalThis.__sidebarOrganization.facts.connects), 1);
+      const missingDevices = (multiple ? 2 : 1) - (preconnected ? 1 : 0);
+      assert.equal(
+        await page.evaluate(() => globalThis.__sidebarOrganization.facts.connects),
+        missingDevices,
+      );
       await page.evaluate(() => globalThis.__sidebarOrganization.projectPreparation.release());
       await page.waitForFunction(() => globalThis.__sidebarOrganization.facts.drafts === 1);
       await page.waitForFunction(() =>
         document.querySelector('[aria-label="Mixed reopen"][aria-busy="false"]'),
       );
       assert.equal(await row.locator("[data-project-source] svg").count(), 1);
+      await row.dblclick();
+      await page.waitForFunction(() => globalThis.__sidebarOrganization.facts.drafts === 2);
+      assert.equal(
+        await page.evaluate(() => globalThis.__sidebarOrganization.facts.connects),
+        missingDevices,
+        "all devices are online; reopening cannot create more connections",
+      );
       await page.evaluate(() => {
         globalThis.__sidebarOrganization.projectPreparation.disconnect();
         globalThis.__sidebarOrganization.projectPreparation.fail(true);
@@ -107,13 +142,16 @@ test(
       );
       assert.equal(
         await page.evaluate(() => globalThis.__sidebarOrganization.facts.drafts),
-        1,
+        2,
         "failed preparation cannot navigate or create a draft",
       );
       await page.evaluate(() => globalThis.__sidebarOrganization.projectPreparation.fail(false));
       await row.dblclick();
-      await page.waitForFunction(() => globalThis.__sidebarOrganization.facts.drafts === 2);
-      assert.equal(await page.evaluate(() => globalThis.__sidebarOrganization.facts.connects), 3);
+      await page.waitForFunction(() => globalThis.__sidebarOrganization.facts.drafts === 3);
+      assert.equal(
+        await page.evaluate(() => globalThis.__sidebarOrganization.facts.connects),
+        missingDevices + 1 + (multiple ? 2 : 1),
+      );
       assert.deepEqual(errors, []);
     }
   },

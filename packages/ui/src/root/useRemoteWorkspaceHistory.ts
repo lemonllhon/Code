@@ -1425,6 +1425,7 @@ export function useRemoteWorkspaceHistory({
     handleCancelRemoteProject,
     handleSelectRemoteProject,
     handleConnectRemote,
+    bindRemoteWorkspaceSessionContext,
     handleReconnectRemoteWorkspace,
     handleOpenRemoteWorkspaceFromHistory,
     handleRemoteWorkspaceTabsClosed,
