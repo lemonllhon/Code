@@ -1,6 +1,7 @@
 export * from "./projectNative.js";
 export * from "./composer-predictions.js";
 export * from "./wallpaperMarket.js";
+export * from "./petMarket.js";
 export type {
   FileBinaryPreview,
   FileEntry,
@@ -360,3 +361,4 @@ export * from "./gitAccountOperation.js";
 
 export * from "./tool-artifact-uri.js";
 export * from "./usage-model-aliases.js";
+export * from "./quickConversationWindow.js";

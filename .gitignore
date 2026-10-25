@@ -513,3 +513,14 @@ nul
 !/packages/web/test/coding-plan-removal.test.mjs
 !/packages/web/test/fixtures/coding-plan-removal.html
 !/packages/web/test/fixtures/coding-plan-removal.tsx
+
+# 快捷对话的永久交互回归与 Controller 夹具。
+!/packages/web/test/quick-conversation.test.mjs
+!/packages/web/test/quick-conversation-layout-cases.mjs
+!/packages/web/test/fixtures/quick-conversation-fixture.ts
+!/packages/web/test/fixtures/quick-conversation-native-platform.ts
+!/packages/desktop/scripts/quick-conversation-window.e2e.test.mjs
+!/packages/desktop/scripts/pet-market.e2e.test.mjs
+!/packages/desktop/scripts/desktop-pet-window.e2e.test.mjs
+!/packages/desktop/scripts/desktop-pet-window-fixture.mjs
+!/packages/desktop/scripts/desktop-pet-interaction-cases.mjs

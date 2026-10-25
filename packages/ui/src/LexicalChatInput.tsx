@@ -17,6 +17,7 @@
 import { $getPromptMarkdown } from "@/mentions/promptSerialization.js";
 import { PromptClipboardPlugin } from "@/mentions/PromptClipboardPlugin.js";
 import { ComposerPredictionPlugin } from "@/prompt-editor/ComposerPredictionPlugin.js";
+import { ComposerOwnerDocumentPlugin } from "@/prompt-editor/ComposerOwnerDocumentPlugin.js";
 import {
   resolveComposerKeyAction,
   shouldBareEnterFallThroughToNewline,
@@ -1516,6 +1517,7 @@ export function LexicalChatInput({
             />
           ) : null}
           <HistoryPlugin />
+          <ComposerOwnerDocumentPlugin />
           <PromptClipboardPlugin />
           <TextContentPlugin onChange={onChange} taskId={taskId} />
           <KeyboardPlugin

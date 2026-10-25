@@ -10,6 +10,7 @@ import { BrainIcon, ChevronDownIcon, SparklesIcon } from "lucide-react";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
+import { useOwnerDocument } from "@/components/ui/owner-document.js";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select.js";
 import type { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import {
@@ -63,6 +64,7 @@ export function ThoughtLevelCycleControl({
   onValueChange: (value: string) => void;
 }) {
   const labelRef = useRef<HTMLSpanElement | null>(null);
+  const ownerDocument = useOwnerDocument() ?? document;
   const pendingCurrentValueCommitRef = useRef<string | null>(null);
   const [inlineLabelVisible, setInlineLabelVisible] = useState(true);
 
@@ -345,7 +347,8 @@ export function ThoughtLevelCycleControl({
             ) {
               return;
             }
-            const input = document.querySelector<HTMLElement>(restoreFocusSelector);
+            // 输入区随稳定 portal 跨 document 移动，不能再从原窗口查找。
+            const input = ownerDocument.querySelector<HTMLElement>(restoreFocusSelector);
             input?.focus();
           }}
         >

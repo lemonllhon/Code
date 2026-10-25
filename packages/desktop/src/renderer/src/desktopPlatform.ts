@@ -1,4 +1,8 @@
 import { openDesktopToolWindow } from "./desktopToolWindow.js";
+import {
+  openDesktopQuickConversationWindow,
+  registerDesktopQuickConversationTarget,
+} from "./desktopQuickConversationWindow.js";
 import { recordArmsCustomEventForE2E } from "@lcode/ui";
 import {
   DEFAULT_REMOTE_CONTROL_WORKER_BASE_URL,
@@ -24,10 +28,19 @@ export function createDesktopPlatform(options: {
 }): IPlatformService {
   return {
     openToolWindow: openDesktopToolWindow,
+    openQuickConversationWindow: openDesktopQuickConversationWindow,
+    registerQuickConversationTarget: registerDesktopQuickConversationTarget,
     canSelectFilePath: true,
     previewStartupAnimation,
     getBuiltinWallpaperUrl,
     searchWallpaperMarket: (request) => window.lcode.searchWallpaperMarket(request),
+    searchPetMarket: (request) => window.lcode.searchPetMarket(request),
+    ...(typeof window.lcode.listCodexPets === "function"
+      ? { listCodexPets: () => window.lcode.listCodexPets() }
+      : {}),
+    loadPetImage: (request) => window.lcode.loadPetImage(request),
+    petLibraryCommand: (request) => window.lcode.petLibraryCommand(request),
+    onPetLibraryChanged: (callback) => window.lcode.onPetLibraryChanged(callback),
     loadWallpaperMarketImage: (request) => window.lcode.loadWallpaperMarketImage(request),
     getStartupAnimationPresets,
     mountStartupScenePreview,

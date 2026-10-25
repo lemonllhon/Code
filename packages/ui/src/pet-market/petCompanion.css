@@ -1,0 +1,39 @@
+.pet-companion-runway {
+  width: 100%;
+  min-width: 0;
+  height: 6rem;
+  flex-shrink: 0;
+}
+.pet-companion-path {
+  position: relative;
+  width: max(0px, calc(100% - 5rem));
+  height: 100%;
+}
+.pet-companion-runner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 5rem;
+  animation: pet-companion-patrol 8s linear infinite alternate;
+}
+.pet-companion-runner[data-paused="true"] {
+  animation-play-state: paused;
+}
+@keyframes pet-companion-patrol {
+  from {
+    left: 0;
+  }
+  to {
+    left: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-companion-runner {
+    animation: none;
+  }
+}
+@media (max-height: 440px) {
+  .pet-companion-native {
+    display: none;
+  }
+}

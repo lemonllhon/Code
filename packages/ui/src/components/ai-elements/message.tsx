@@ -463,6 +463,15 @@ const simpleMathIdentifierPattern = /^(?:[A-Za-z]|[a-z][A-Za-z0-9]{1,2}|\d+(?:\.
 const compactCurrencyRangePrefixPattern = /^(?:\d[\d,]*(?:\.\d+)?|\.\d+)[+\-*/]$/;
 const compactCurrencyAmountStartPattern = /^(?:\d|\.\d)/;
 
+function ConversationMarkdownTable(props: ComponentProps<typeof MarkdownTable>) {
+  // Streamdown 不透传任意 data 属性；在实际 DOM 上使用既有 opt-out，横条才能留在表格下方。
+  return (
+    <div className="min-w-0" data-markdown-table-sticky-scrollbar="disabled">
+      <MarkdownTable {...props} />
+    </div>
+  );
+}
+
 type MarkdownCodeProps = ComponentProps<"code"> & {
   node?: unknown;
   "data-block"?: unknown;
@@ -1589,7 +1598,7 @@ export const MessageResponse = memo(
         blockquote: MarkdownBlockquote,
         li: MarkdownListItem,
         ol: MarkdownOrderedList,
-        table: MarkdownTable,
+        table: ConversationMarkdownTable,
         tbody: MarkdownTableBody,
         td: MarkdownTableCell,
         th: MarkdownTableHead,

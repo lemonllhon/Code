@@ -1,0 +1,235 @@
+.pet-market-sprite {
+  background-repeat: no-repeat;
+}
+/* Codex 每行尾部有空白格；按各动作的有效帧和停留时长跳帧，避免预览与桌宠周期性消失。 */
+.pet-market-sprite[data-animated="true"] {
+  animation: var(--pet-frame-animation) var(--pet-frame-duration) steps(1, end) infinite;
+}
+[data-action="idle"] > .pet-market-sprite {
+  --pet-frame-animation: pet-market-idle;
+  --pet-frame-duration: 6600ms;
+}
+[data-action="runningRight"] > .pet-market-sprite {
+  --pet-frame-animation: pet-market-runningRight;
+  --pet-frame-duration: 1060ms;
+}
+[data-action="runningLeft"] > .pet-market-sprite {
+  --pet-frame-animation: pet-market-runningRight;
+  --pet-frame-duration: 1060ms;
+}
+[data-action="waving"] > .pet-market-sprite {
+  --pet-frame-animation: pet-market-waving;
+  --pet-frame-duration: 700ms;
+}
+[data-action="jumping"] > .pet-market-sprite {
+  --pet-frame-animation: pet-market-jumping;
+  --pet-frame-duration: 840ms;
+}
+[data-action="failed"] > .pet-market-sprite {
+  --pet-frame-animation: pet-market-failed;
+  --pet-frame-duration: 1220ms;
+}
+[data-action="waiting"] > .pet-market-sprite {
+  --pet-frame-animation: pet-market-waiting;
+  --pet-frame-duration: 1010ms;
+}
+[data-action="running"] > .pet-market-sprite {
+  --pet-frame-animation: pet-market-running;
+  --pet-frame-duration: 820ms;
+}
+[data-action="review"] > .pet-market-sprite {
+  --pet-frame-animation: pet-market-review;
+  --pet-frame-duration: 1030ms;
+}
+@keyframes pet-market-idle {
+  0% {
+    transform: translateX(-0%);
+  }
+  25.454545% {
+    transform: translateX(-12.5%);
+  }
+  35.454545% {
+    transform: translateX(-25%);
+  }
+  45.454545% {
+    transform: translateX(-37.5%);
+  }
+  58.181818% {
+    transform: translateX(-50%);
+  }
+  70.909091% {
+    transform: translateX(-62.5%);
+  }
+  100% {
+    transform: translateX(-62.5%);
+  }
+}
+@keyframes pet-market-runningRight {
+  0% {
+    transform: translateX(-0%);
+  }
+  11.320755% {
+    transform: translateX(-12.5%);
+  }
+  22.641509% {
+    transform: translateX(-25%);
+  }
+  33.962264% {
+    transform: translateX(-37.5%);
+  }
+  45.283019% {
+    transform: translateX(-50%);
+  }
+  56.603774% {
+    transform: translateX(-62.5%);
+  }
+  67.924528% {
+    transform: translateX(-75%);
+  }
+  79.245283% {
+    transform: translateX(-87.5%);
+  }
+  100% {
+    transform: translateX(-87.5%);
+  }
+}
+@keyframes pet-market-waving {
+  0% {
+    transform: translateX(-0%);
+  }
+  20% {
+    transform: translateX(-12.5%);
+  }
+  40% {
+    transform: translateX(-25%);
+  }
+  60% {
+    transform: translateX(-37.5%);
+  }
+  100% {
+    transform: translateX(-37.5%);
+  }
+}
+@keyframes pet-market-jumping {
+  0% {
+    transform: translateX(-0%);
+  }
+  16.666667% {
+    transform: translateX(-12.5%);
+  }
+  33.333333% {
+    transform: translateX(-25%);
+  }
+  50% {
+    transform: translateX(-37.5%);
+  }
+  66.666667% {
+    transform: translateX(-50%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+@keyframes pet-market-failed {
+  0% {
+    transform: translateX(-0%);
+  }
+  11.47541% {
+    transform: translateX(-12.5%);
+  }
+  22.95082% {
+    transform: translateX(-25%);
+  }
+  34.42623% {
+    transform: translateX(-37.5%);
+  }
+  45.901639% {
+    transform: translateX(-50%);
+  }
+  57.377049% {
+    transform: translateX(-62.5%);
+  }
+  68.852459% {
+    transform: translateX(-75%);
+  }
+  80.327869% {
+    transform: translateX(-87.5%);
+  }
+  100% {
+    transform: translateX(-87.5%);
+  }
+}
+@keyframes pet-market-waiting {
+  0% {
+    transform: translateX(-0%);
+  }
+  14.851485% {
+    transform: translateX(-12.5%);
+  }
+  29.70297% {
+    transform: translateX(-25%);
+  }
+  44.554455% {
+    transform: translateX(-37.5%);
+  }
+  59.405941% {
+    transform: translateX(-50%);
+  }
+  74.257426% {
+    transform: translateX(-62.5%);
+  }
+  100% {
+    transform: translateX(-62.5%);
+  }
+}
+@keyframes pet-market-running {
+  0% {
+    transform: translateX(-0%);
+  }
+  14.634146% {
+    transform: translateX(-12.5%);
+  }
+  29.268293% {
+    transform: translateX(-25%);
+  }
+  43.902439% {
+    transform: translateX(-37.5%);
+  }
+  58.536585% {
+    transform: translateX(-50%);
+  }
+  73.170732% {
+    transform: translateX(-62.5%);
+  }
+  100% {
+    transform: translateX(-62.5%);
+  }
+}
+@keyframes pet-market-review {
+  0% {
+    transform: translateX(-0%);
+  }
+  14.563107% {
+    transform: translateX(-12.5%);
+  }
+  29.126214% {
+    transform: translateX(-25%);
+  }
+  43.68932% {
+    transform: translateX(-37.5%);
+  }
+  58.252427% {
+    transform: translateX(-50%);
+  }
+  72.815534% {
+    transform: translateX(-62.5%);
+  }
+  100% {
+    transform: translateX(-62.5%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-market-sprite[data-animated="true"] {
+    animation: none;
+  }
+}

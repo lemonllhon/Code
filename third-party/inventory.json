@@ -254,7 +254,7 @@
     "apps/lcode-cli/tools/typescript/package.json": "2f33883fe33cc9d878a3d6d78a0d262eb0db134fc02042ed7563c3dc50d797f7",
     "package.json": "37b0b6205d0d748e1b51185994f4a34006318ed095c5ef68fd54cc81866ee300",
     "packages/client/package.json": "6cfcb57428c4728a98b7cf4504d29304cf6e9e547e136f0ab1edcef8f821b452",
-    "packages/desktop/package.json": "fc2d7016cce02e9e7e5aa0622520cbd7e580ea1af97410e3d1e99a0c241c1f89",
+    "packages/desktop/package.json": "39d87fbc87bf826358bab3d247256067336c3fb1fbb60ffc6dfa0c1b89d7c98f",
     "packages/desktop/src/renderer/public/material-icons/3d.svg": "9527b849f0fba57ca7640e2717b3a19cb5f5e046712cbbd8b75d73af338c68fb",
     "packages/desktop/src/renderer/public/material-icons/abap.svg": "1335bd7eb9a0ed49deb622330d680c2e97731726a7a5eee8e4f46dc1e5db4de4",
     "packages/desktop/src/renderer/public/material-icons/abc.svg": "d1a68020e8f020ef29dca5f94dc8613b7ae8fb5b212d8b1cc23b0f975ac7acda",
@@ -1585,7 +1585,7 @@
     "packages/ui/src/components/ai-elements/markdown-list.tsx": "ecf50ad4f48cd460ddcf90db7b463671f915d8c22c7cb8e7760ff3b02282c7f1",
     "packages/ui/src/components/ai-elements/markdown-table.tsx": "bd5beecfa71848f00e0f2a629675ec2eaaf28bb2a378a81391696c754d6383b7",
     "packages/ui/src/components/ai-elements/mermaid-block.tsx": "7642a8ee837c3413db522251453b2b694cee7148a0b9dfa1788d81d3a44af49a",
-    "packages/ui/src/components/ai-elements/message.tsx": "f846955f290d057a57294aeba2c31c330c8f7a43288baa5d8f2ae3dc8d86a89e",
+    "packages/ui/src/components/ai-elements/message.tsx": "c35b34451135729a4fa7243a9a4d2034b94cc677405db86af441c1ad71111a50",
     "packages/ui/src/components/ai-elements/node.tsx": "0de310841f8ffa377bbaccfac9f9e2e46305b293999c0e0d6e325b8c61e8b706",
     "packages/ui/src/components/ai-elements/panel.tsx": "da29f7977ea822a3bde967e0b6a53559ab5ab51c843fc58e7f91c7eccf55f30a",
     "packages/ui/src/components/ai-elements/persona.tsx": "70ec83ba2e91b368eaad382e3ea82dc3d997f65f1e82be1c415a455eff42b17e",
@@ -2813,7 +2813,7 @@
     "patches/braces@3.0.3.patch": "86bfec1c34ab4b24710c0ca080d4b98d8c929990ae2c65ccb86192be43493a9b",
     "patches/node-forge@1.4.0.patch": "1ddd6eb75462781c8c67f8010e3c6fe3eb89972d1ac19b10ef54fa95639854fe",
     "patches/node-pty@1.1.0.patch": "43795a0952ae06fd69288025e3ee3a6a7644d1698ac048b00eaef51ccb18d81d",
-    "pnpm-lock.yaml": "a8c4bd3882ba5167ebd54b8d081069986adce5151576dc82c270e34823685b8e",
+    "pnpm-lock.yaml": "3bb8197ff12a1003e84b8b029b66244814cc4c5b5b019e96d97516ee6ea63852",
     "pnpm-workspace.yaml": "572e76320cec1d92acba82cb0da66bd231f2ddff29a474395c3325e75468d5b7",
     "scripts/license-texts/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "scripts/native-search-tools-config.mjs": "a060f816ae023eab43a0409a8a81f20582a4ad101e391ae948ffb44956ede05e",
@@ -19986,7 +19986,7 @@
         },
         {
           "file": "packages/ui/src/components/ai-elements/message.tsx",
-          "sha256": "e98bb9dc58716df059f8394aecea3f0e149042cd89ad31e3f835719542569098"
+          "sha256": "c35b34451135729a4fa7243a9a4d2034b94cc677405db86af441c1ad71111a50"
         },
         {
           "file": "packages/ui/src/components/ai-elements/node.tsx",

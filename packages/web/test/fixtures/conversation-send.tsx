@@ -1,7 +1,7 @@
 /* eslint-disable max-lines -- 发送夹具同时覆盖 composer、工作树准备与时间线故障注入，保持一个可复用浏览器入口。 */
 import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
 import { useWorktreeSettingsNavigation } from "@/store/worktreeSidebarStore.js";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView, WorktreeBinding } from "@lcode/services";
 import type { ConversationSnapshot, ConversationRow } from "@lcode/shared/lcode-protocol-v4";
@@ -40,6 +40,11 @@ import { PipelineRowsFixture } from "./pipeline-rows.js";
 import { PermissionModeFixture } from "./permission-mode-switch.js";
 import { RoutingRetrySessionsFixture } from "./routing-retry-sessions.js";
 import { applyTheme, isThemeValue } from "@/useTheme.js";
+import { QuickConversationSurface } from "@/quick-conversation/QuickConversationSurface.js";
+import { installQuickConversationFixture } from "./quick-conversation-fixture.js";
+import { installNativeQuickConversationPlatform } from "./quick-conversation-native-platform.js";
+import { PetSettingsSection } from "@/settings/PetSettingsSection.js";
+import { shouldIgnoreEscapeForStopGeneration } from "@/v4/composer/escapeStop.js";
 
 const query = new URLSearchParams(location.search);
 const previewTheme = query.get("theme");
@@ -125,9 +130,18 @@ const services = {
   },
   gitService: createReviewWorkspaceFixture(),
 } as unknown as IServiceAccessor;
-const composerPlatform = remoteAttachments
+const attachmentPlatform = remoteAttachments
   ? installRemoteDirectoryAttachmentBridge(services, platform)
   : platform;
+const composerPlatform = query.has("nativeQuick")
+  ? installNativeQuickConversationPlatform(attachmentPlatform)
+  : attachmentPlatform;
+if (query.has("quick"))
+  installQuickConversationFixture(services, {
+    workspacePath,
+    workspaceIdentity: remoteAttachments ? "remote-fixture-folder" : undefined,
+    remoteSessionId: remoteAttachments ? "remote-folder-session" : undefined,
+  });
 const context = {
   layer: { liveOutputRates: new LiveOutputRateRegistry() },
 } as unknown as V4ConversationContextValue;
@@ -135,6 +149,9 @@ const fixture = {
   settingsTarget: () => useWorktreeSettingsNavigation.getState().target,
   uploads: [] as { draftId?: string; sessionId?: string }[],
   calls: [] as { text: string; options: unknown }[],
+  stops: 0,
+  selectSession: (_sessionId: string | null) => {},
+  reply: (_text: string) => {},
   fail: false,
   hold: false,
   release: () => {},
@@ -210,6 +227,17 @@ function App() {
         .startDraft(workspacePath, undefined, undefined, { resetDraft: true }),
   });
   const [sessionId, setSessionId] = useState(initialSessionId);
+  const [quickReply, setQuickReply] = useState("");
+  fixture.selectSession = setSessionId;
+  fixture.reply = setQuickReply;
+  useEffect(() => {
+    if (!query.has("quick")) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !shouldIgnoreEscapeForStopGeneration(event)) fixture.stops++;
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const [messages, setMessages] = useState<string[]>([]);
   const [draft, setDraft] = useState<V4ComposerDraft>({
     text: "",
@@ -302,7 +330,9 @@ function App() {
       workspacePath={workspacePath}
       workspaceIdentity={remoteAttachments ? "remote-fixture-folder" : undefined}
       remoteSessionId={remoteAttachments ? "remote-folder-session" : undefined}
-      onDropTargetControllerChange={remoteAttachments ? setDropTarget : undefined}
+      onDropTargetControllerChange={
+        remoteAttachments || query.has("quick") ? setDropTarget : undefined
+      }
       executionWorkspacePath={worktree ? "/fixture/worktrees/task" : workspacePath}
       executionSourceFolderPaths={worktree ? ["/fixture/worktrees/task"] : [workspacePath]}
       sessionId={sessionId}
@@ -381,7 +411,9 @@ function App() {
         setSessionId((current) => current ?? "created-session");
         setMessages((current) => [...current, text]);
       }}
-      onStop={() => {}}
+      onStop={() => {
+        fixture.stops++;
+      }}
       onSelectModel={(providerId, modelId) => {
         if (remoteProviders || modelEmphasis)
           setDraft((current) => ({
@@ -471,7 +503,25 @@ function App() {
           sessionKey={sessionId ?? "draft"}
           rowContext={rowContext}
           canLoadOlder={hasOlder}
-          bottomDock={composer}
+          bottomDock={
+            query.has("quick") ? (
+              <QuickConversationSurface
+                workspacePath={workspacePath}
+                workspaceIdentity={remoteAttachments ? "remote-fixture-folder" : undefined}
+                remoteSessionId={remoteAttachments ? "remote-folder-session" : undefined}
+                sessionId={sessionId}
+                title={sessionId ?? undefined}
+                latestReply={quickReply}
+                onSelectSession={setSessionId}
+                onStartDraft={() => setSessionId(null)}
+                dropController={dropTarget}
+              >
+                {composer}
+              </QuickConversationSurface>
+            ) : (
+              composer
+            )
+          }
           centerEmptyStateWithDock={!sessionId && !preparing}
           emptyState={
             !sessionId && !preparing ? <p data-testid="fixture-welcome">Welcome</p> : null
@@ -593,7 +643,9 @@ createRoot(document.getElementById("root")!).render(
         <LCodeIntlProvider initialLocale={query.has("english") ? "en-US" : "zh-CN"}>
           <TooltipProvider>
             <V4ConversationContext value={context}>
-              {query.has("retrySessions") ? (
+              {query.has("petSettings") ? (
+                <PetSettingsSection />
+              ) : query.has("retrySessions") ? (
                 <RoutingRetrySessionsFixture />
               ) : query.has("pipelineRows") ? (
                 <PipelineRowsFixture />

@@ -1,0 +1,24 @@
+html[data-lcode-surface="desktop-pet"],
+html[data-lcode-surface="desktop-pet"] body {
+  background: transparent !important;
+}
+
+.desktop-pet-status {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms;
+}
+.desktop-pet-surface:hover .desktop-pet-status,
+.desktop-pet-surface:has(:focus-visible) .desktop-pet-status,
+.desktop-pet-surface[data-dragging="true"] .desktop-pet-status {
+  opacity: 1;
+  pointer-events: auto;
+}
+.desktop-pet-surface[data-dragging="true"] button {
+  cursor: grabbing;
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-pet-status {
+    transition: none;
+  }
+}

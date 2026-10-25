@@ -7,11 +7,12 @@
  * - 键位知识只允许收敛在这里，消费方（useAppKeyboard、设置页、菜单）不得自行解析键位。
  */
 
-/** 快捷键命令的分发通道：window = renderer 键盘分发（三端一致）；menu = 桌面应用菜单 accelerator。 */
-export type ShortcutChannel = "window" | "menu";
+/** 分发通道：window = Renderer；menu = 应用菜单；system = Desktop Main 的 OS 全局注册。 */
+export type ShortcutChannel = "window" | "menu" | "system";
 
 /** 可配置快捷键的命令 ID，与 SHORTCUT_COMMANDS 一一对应。 */
 export type ShortcutCommandId =
+  | "openQuickConversation"
   | "toggleInterfaceMode"
   | "openOnboarding"
   | "openCommandCenter"
@@ -59,6 +60,7 @@ export interface ShortcutCommandEntry {
  * 才是"上一个/下一个任务"（早期原型曾把两者标混，以本表为准）。
  */
 export const SHORTCUT_COMMANDS: readonly ShortcutCommandEntry[] = [
+  { id: "openQuickConversation", channel: "system", defaultBindings: ["CmdOrCtrl+Alt+p"] },
   {
     id: "openCommandCenter",
     channel: "window",

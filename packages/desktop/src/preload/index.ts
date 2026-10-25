@@ -6,6 +6,11 @@ import {
 /* eslint-disable max-lines -- preload bridge 集中暴露桌面平台 IPC，拆散会让 contextBridge 权限边界更难审计。 */
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import type { DesktopPreloadBridge } from "@lcode/client/globals";
+import type {
+  QuickConversationTarget,
+  QuickConversationWindowControl,
+  QuickConversationWindowState,
+} from "@lcode/shared";
 import {
   installArmsRumBridgeIpcForward,
   scheduleArmsEventBridgePatch,
@@ -323,6 +328,18 @@ contextBridge.exposeInMainWorld("lcode", {
   selectFile: (): Promise<string | null> => ipcRenderer.invoke(PlatformChannels.SelectFile),
   searchWallpaperMarket: (request: import("@lcode/shared").WallpaperMarketSearch) =>
     ipcRenderer.invoke(PlatformChannels.SearchWallpaperMarket, request),
+  searchPetMarket: (request: import("@lcode/shared").PetMarketSearch) =>
+    ipcRenderer.invoke(PlatformChannels.SearchPetMarket, request),
+  listCodexPets: () => ipcRenderer.invoke(PlatformChannels.ListCodexPets),
+  loadPetImage: (request: import("@lcode/shared").PetImageRequest) =>
+    ipcRenderer.invoke(PlatformChannels.LoadPetImage, request),
+  petLibraryCommand: (request: import("@lcode/shared").PetLibraryCommand) =>
+    ipcRenderer.invoke(PlatformChannels.PetLibraryCommand, request),
+  onPetLibraryChanged: (callback: () => void) => {
+    const handler = () => callback();
+    ipcRenderer.on(PlatformChannels.PetLibraryChanged, handler);
+    return () => ipcRenderer.removeListener(PlatformChannels.PetLibraryChanged, handler);
+  },
   loadWallpaperMarketImage: (request: import("@lcode/shared").WallpaperMarketImageRequest) =>
     ipcRenderer.invoke(PlatformChannels.LoadWallpaperMarketImage, request),
   /** 打开系统多文件选择框，返回选中文件路径；取消时返回空数组 */
@@ -558,6 +575,17 @@ contextBridge.exposeInMainWorld("lcode", {
   closeToolWindow: (id: string): void => {
     ipcRenderer.send(PlatformChannels.CloseToolWindow, id);
   },
+  setQuickConversationTarget: (target: QuickConversationTarget): Promise<void> =>
+    ipcRenderer.invoke(PlatformChannels.QuickConversationTarget, target),
+  onQuickConversationRequested: (callback: (request: { id: string }) => void): (() => void) => {
+    const handler = (_event: unknown, request: { id: string }) => callback(request);
+    ipcRenderer.on(PlatformChannels.QuickConversationRequested, handler);
+    return () => ipcRenderer.removeListener(PlatformChannels.QuickConversationRequested, handler);
+  },
+  controlQuickConversationWindow: (
+    control: QuickConversationWindowControl,
+  ): Promise<QuickConversationWindowState> =>
+    ipcRenderer.invoke(PlatformChannels.QuickConversationWindowControl, control),
   getDesktopWindowChromeState: (): Promise<DesktopWindowChromeState> =>
     ipcRenderer.invoke(PlatformChannels.GetDesktopWindowChromeState),
   /** 注册窗口最大化状态与系统原生圆角能力变化回调 */

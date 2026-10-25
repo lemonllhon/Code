@@ -14,6 +14,15 @@ import type {
   WallpaperMarketImageRequest,
   WallpaperMarketImage,
 } from "./wallpaperMarket.js";
+import type {
+  PetMarketSearch,
+  PetMarketPage,
+  PetImageRequest,
+  PetImage,
+  PetLibraryCommand,
+  PetLibrary,
+  PetMarketItem,
+} from "./petMarket.js";
 import type { AppSettings, Locale } from "./protocol.js";
 import type { StorageCleanRequest, StorageCleanResult, StorageUsageSnapshot } from "./storage.js";
 import type {
@@ -179,6 +188,9 @@ export type ServiceChannelName = (typeof ServiceChannels)[keyof typeof ServiceCh
 
 /** Electron IPC 频道名。仅在 preload ↔ main 之间使用。 */
 export const PlatformChannels = {
+  QuickConversationTarget: "lcode:quick-conversation-target",
+  QuickConversationRequested: "lcode:quick-conversation-requested",
+  QuickConversationWindowControl: "lcode:quick-conversation-window-control",
   CloseToolWindow: "lcode:close-tool-window",
   BrowserViewGuestAttached: "lcode:browser-view-guest-attached",
   /** 打开系统目录选择框 */
@@ -187,6 +199,11 @@ export const PlatformChannels = {
   /** 打开系统文件选择框 */
   SelectFile: "lcode:select-file",
   SearchWallpaperMarket: "lcode:wallpaper-market-search",
+  SearchPetMarket: "lcode:pet-market-search",
+  ListCodexPets: "lcode:codex-pets-list",
+  LoadPetImage: "lcode:pet-market-image",
+  PetLibraryCommand: "lcode:pet-library-command",
+  PetLibraryChanged: "lcode:pet-library-changed",
   LoadWallpaperMarketImage: "lcode:wallpaper-market-image",
   /** 打开系统多文件选择框 */
   SelectFiles: "lcode:select-files",
@@ -666,6 +683,12 @@ export const HostResponseTypes = {
 
 /** 平台频道的请求/响应类型映射 */
 export interface PlatformChannelMap {
+  [PlatformChannels.QuickConversationTarget]: { request: QuickConversationTarget; response: void };
+  [PlatformChannels.QuickConversationRequested]: { request: { id: string }; response: void };
+  [PlatformChannels.QuickConversationWindowControl]: {
+    request: QuickConversationWindowControl;
+    response: QuickConversationWindowState;
+  };
   [PlatformChannels.CloseToolWindow]: { request: string; response: void };
   [PlatformChannels.BrowserViewGuestAttached]: {
     request: { webContentsId: number };
@@ -687,6 +710,11 @@ export interface PlatformChannelMap {
     request: WallpaperMarketSearch;
     response: WallpaperMarketPage;
   };
+  [PlatformChannels.SearchPetMarket]: { request: PetMarketSearch; response: PetMarketPage };
+  [PlatformChannels.ListCodexPets]: { request: void; response: PetMarketItem[] };
+  [PlatformChannels.LoadPetImage]: { request: PetImageRequest; response: PetImage };
+  [PlatformChannels.PetLibraryCommand]: { request: PetLibraryCommand; response: PetLibrary };
+  [PlatformChannels.PetLibraryChanged]: void;
   [PlatformChannels.LoadWallpaperMarketImage]: {
     request: WallpaperMarketImageRequest;
     response: WallpaperMarketImage;
@@ -1216,3 +1244,8 @@ export interface PlatformChannelMap {
     response: void;
   };
 }
+import type {
+  QuickConversationTarget,
+  QuickConversationWindowControl,
+  QuickConversationWindowState,
+} from "./quickConversationWindow.js";

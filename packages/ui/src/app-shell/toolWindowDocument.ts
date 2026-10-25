@@ -3,15 +3,38 @@ export function synchronizeToolWindowDocument(source: Document, target: Document
   const base = target.createElement("base");
   base.href = source.baseURI;
   target.head.append(base);
-  const styleNodes: Node[] = [];
+  const styleNodes = new Map<Element, HTMLElement>();
   const copyStyles = () => {
-    for (const node of styleNodes) node.parentNode?.removeChild(node);
-    styleNodes.length = 0;
-    for (const node of source.head.querySelectorAll('style, link[rel="stylesheet"]')) {
-      const clone = node.cloneNode(true) as HTMLElement;
-      if (node.tagName === "LINK") clone.setAttribute("href", (node as HTMLLinkElement).href);
-      styleNodes.push(clone);
-      target.head.append(clone);
+    const nodes = Array.from(source.head.querySelectorAll('style, link[rel="stylesheet"]'));
+    for (const [node, clone] of styleNodes) {
+      if (!nodes.includes(node)) {
+        clone.remove();
+        styleNodes.delete(node);
+      }
+    }
+    for (const node of nodes) {
+      let clone = styleNodes.get(node);
+      if (!clone) {
+        clone = node.cloneNode(true) as HTMLElement;
+        styleNodes.set(node, clone);
+      }
+      const attributes = new Map(Array.from(node.attributes, (attr) => [attr.name, attr.value]));
+      if (node.tagName === "LINK") attributes.set("href", (node as HTMLLinkElement).href);
+      for (const attr of Array.from(clone.attributes))
+        if (!attributes.has(attr.name)) clone.removeAttribute(attr.name);
+      for (const [name, value] of attributes)
+        if (clone.getAttribute(name) !== value) clone.setAttribute(name, value);
+      if (node.tagName === "STYLE" && clone.textContent !== node.textContent)
+        clone.textContent = node.textContent;
+    }
+    // 流式内容会动态增添样式；全量重建 link 会反复卸载基础 CSS，引起快捷窗无样式闪烁。
+    // 只有资源顺序实际变化时才移动节点，未变化的 stylesheet 保持连接和加载状态。
+    let next: Node | null = null;
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const clone = styleNodes.get(nodes[i]!)!;
+      if (clone.parentNode !== target.head || clone.nextSibling !== next)
+        target.head.insertBefore(clone, next);
+      next = clone;
     }
   };
   const copyTheme = () => {
@@ -39,5 +62,7 @@ export function synchronizeToolWindowDocument(source: Document, target: Document
   return () => {
     styles.disconnect();
     theme.disconnect();
+    for (const clone of styleNodes.values()) clone.remove();
+    base.remove();
   };
 }

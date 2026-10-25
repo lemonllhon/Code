@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  clampQuickConversationBounds,
+  createQuickConversationTargets,
+  createQuickConversationShortcutOwner,
+} from "./quickConversationWindowPolicy.js";
+
+test("悬浮目标按 owner 与 token 路由，旧注销不能清除新目标", () => {
+  const targets = createQuickConversationTargets();
+  targets.set(1, "old", true);
+  targets.set(1, "new", true);
+  targets.set(1, "old", false);
+  assert.deepEqual(targets.select(), { ownerId: 1, id: "new" });
+  targets.set(2, "second", true);
+  targets.focus(1);
+  assert.deepEqual(targets.select(), { ownerId: 1, id: "new" });
+  targets.focus(2);
+  assert.deepEqual(targets.select(), { ownerId: 2, id: "second" });
+  targets.remove(2);
+  assert.equal(targets.select()?.ownerId, 1);
+  targets.remove(1);
+  assert.equal(targets.select(), null);
+});
+
+test("移除显示器和缩小 workArea 后悬浮窗仍可见", () => {
+  assert.deepEqual(
+    clampQuickConversationBounds(
+      { x: 3000, y: -100, width: 184, height: 228 },
+      { x: 0, y: 20, width: 800, height: 600 },
+      "pet",
+    ),
+    { x: 616, y: 20, width: 184, height: 228 },
+  );
+  assert.deepEqual(
+    clampQuickConversationBounds(
+      { x: 0, y: 0, width: 184, height: 228 },
+      { x: 0, y: 0, width: 120, height: 160 },
+      "pet",
+    ),
+    { x: 0, y: 0, width: 120, height: 160 },
+  );
+  assert.deepEqual(
+    clampQuickConversationBounds(
+      { x: 3000, y: -800, width: 480, height: 640 },
+      { x: -100, y: 20, width: 800, height: 600 },
+    ),
+    { x: 220, y: 20, width: 480, height: 600 },
+  );
+  assert.deepEqual(
+    clampQuickConversationBounds(
+      { x: 0, y: 0, width: 100, height: 100 },
+      { x: 0, y: 0, width: 300, height: 200 },
+    ),
+    { x: 0, y: 0, width: 300, height: 200 },
+  );
+});
+
+test("全局快捷键只注册一次、覆盖/禁用生效，录制暂停且只注销本功能的键", () => {
+  const registered = new Map<string, () => void>();
+  const calls: string[] = [];
+  let wakes = 0;
+  const owner = createQuickConversationShortcutOwner(
+    {
+      register(key, callback) {
+        calls.push(key);
+        if (key === "CmdOrCtrl+Alt+x") return false;
+        registered.set(key, callback);
+        return true;
+      },
+      unregister(key) {
+        registered.delete(key);
+      },
+    },
+    () => wakes++,
+  );
+  owner.configure(undefined, false);
+  owner.configure(undefined, false);
+  assert.equal(calls.length, 1);
+  registered.get("CmdOrCtrl+Alt+p")!();
+  assert.equal(wakes, 1);
+  owner.configure(undefined, true);
+  assert.equal(registered.size, 0);
+  owner.configure(undefined, false);
+  assert.equal(registered.size, 1);
+  owner.configure({ openQuickConversation: ["CmdOrCtrl+Alt+x"] }, false);
+  assert.equal(owner.status().shortcutRegistered, false);
+  owner.configure({ openQuickConversation: ["CmdOrCtrl+Alt+p", "CmdOrCtrl+Alt+x"] }, false);
+  assert.equal(registered.size, 1);
+  assert.equal(owner.status().shortcutRegistered, false);
+  owner.configure({ openQuickConversation: [] }, false);
+  assert.deepEqual(owner.status().shortcuts, []);
+  owner.dispose();
+  assert.equal(registered.size, 0);
+});

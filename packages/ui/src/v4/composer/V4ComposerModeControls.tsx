@@ -26,6 +26,7 @@ import {
   resolveModeOptionIcon,
 } from "@/chat-input-toolbar/display.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { useOwnerDocument } from "@/components/ui/owner-document.js";
 import { isCoarseTouchDevice } from "@/lib/pickerFocus.js";
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
@@ -57,6 +58,7 @@ function V4ComposerModeSwitchImpl({
   | "onSwitchMode"
 >) {
   const { intl } = useLCodeIntl();
+  const ownerDocument = useOwnerDocument() ?? document;
   const displayProvider = provider ?? LCODE_AGENT_PROVIDER;
   const modeShortcutLabel = useShortcutCommandLabel("cycleSessionMode");
   const modes = getLCodeAgentAvailableModes();
@@ -137,7 +139,8 @@ function V4ComposerModeSwitchImpl({
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (!isCoarseTouchDevice())
-              document
+              // Composer 可被移到原生悬浮窗；全局 document 已不包含当前输入区。
+              ownerDocument
                 .querySelector<HTMLElement>(`[data-testid="${TID_V4_COMPOSER_INPUT}"]`)
                 ?.focus();
           }}

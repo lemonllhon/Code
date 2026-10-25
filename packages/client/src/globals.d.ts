@@ -1,4 +1,10 @@
-import type { IPlatformService, TelemetryRendererContext } from "@lcode/shared";
+import type {
+  IPlatformService,
+  TelemetryRendererContext,
+  QuickConversationTarget,
+  QuickConversationWindowControl,
+  QuickConversationWindowState,
+} from "@lcode/shared";
 
 /**
  * preload 只暴露现有平台操作；签名统一取自 shared，避免声明与 IPC 实现各自演进。
@@ -19,6 +25,11 @@ export type DesktopPreloadBridge = Required<
     | "selectDirectory"
     | "selectFile"
     | "searchWallpaperMarket"
+    | "searchPetMarket"
+    | "listCodexPets"
+    | "loadPetImage"
+    | "petLibraryCommand"
+    | "onPetLibraryChanged"
     | "loadWallpaperMarketImage"
     | "createTempTextAttachment"
     | "onRemoteConnectionLog"
@@ -140,6 +151,11 @@ export type DesktopPreloadBridge = Required<
   > & {
     /** 工具窗口 native handle 的释放；Main 按发送方窗口验证所有权。 */
     closeToolWindow(id: string): void;
+    setQuickConversationTarget(target: QuickConversationTarget): Promise<void>;
+    onQuickConversationRequested(callback: (request: { id: string }) => void): () => void;
+    controlQuickConversationWindow(
+      control: QuickConversationWindowControl,
+    ): Promise<QuickConversationWindowState>;
     /** renderer 日志交由 Main 统一落盘；不作为 UI 业务接口。 */
     log(level: "info" | "warn" | "error", args: unknown[]): void;
     syncTelemetryContext(context: TelemetryRendererContext): void;

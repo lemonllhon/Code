@@ -14,6 +14,19 @@ import type {
 } from "./mcp.js";
 import type { OAuthStateRegistration } from "./oauth.js";
 import type {
+  PetMarketSearch,
+  PetMarketPage,
+  PetImageRequest,
+  PetImage,
+  PetLibraryCommand,
+  PetLibrary,
+} from "./petMarket.js";
+import type {
+  QuickConversationWindowHandle,
+  QuickConversationWindowKind,
+  QuickConversationTargetRegistration,
+} from "./quickConversationWindow.js";
+import type {
   WallpaperMarketSearch,
   WallpaperMarketPage,
   WallpaperMarketImageRequest,
@@ -539,6 +552,23 @@ export type CuaOsSupport =
  * 业务服务（文件、终端、凭据等）走 IServiceAccessor 的 RPC 通道。
  */
 export interface IPlatformService {
+  searchPetMarket?(request: PetMarketSearch): Promise<PetMarketPage>;
+  listCodexPets?(): Promise<import("./petMarket.js").PetMarketItem[]>;
+  loadPetImage?(request: PetImageRequest): Promise<PetImage>;
+  petLibraryCommand?(request: PetLibraryCommand): Promise<PetLibrary>;
+  onPetLibraryChanged?(callback: () => void): () => void;
+  /** 附着原 Renderer 的原生快捷窗口；Web/mobile 缺省。 */
+  openQuickConversationWindow?(options: {
+    id: string;
+    kind?: QuickConversationWindowKind;
+    width: number;
+    height: number;
+  }): QuickConversationWindowHandle | null;
+  /** 只登记呈现 token；不向 Main 提交 workspace/session 业务状态。 */
+  registerQuickConversationTarget?(
+    id: string,
+    onRequest: () => void,
+  ): QuickConversationTargetRegistration;
   /** 原 Renderer 渲染的独立工具窗口；document 为 Desktop DOM handle，不能经 RPC 传输。 */
   openToolWindow?(options: {
     id: string;

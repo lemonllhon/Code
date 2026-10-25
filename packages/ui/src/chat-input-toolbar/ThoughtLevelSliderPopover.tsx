@@ -10,6 +10,7 @@ import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Slider } from "@/components/controls/Slider.js";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
+import { useOwnerDocument } from "@/components/ui/owner-document.js";
 import type { IntlInstance } from "@/i18n/IntlProvider.js";
 import {
   isCoarseTouchDevice,
@@ -70,6 +71,7 @@ export function ThoughtLevelSliderPopover({
   restoreFocusSelector,
 }: ThoughtLevelSliderPopoverProps) {
   const entries = option.options ?? [];
+  const ownerDocument = useOwnerDocument() ?? document;
   const index = entries.findIndex((entry) => entry.value === option.currentValue);
   const currentEntry = entries[index];
   const maxIndex = Math.max(1, entries.length - 1);
@@ -127,7 +129,8 @@ export function ThoughtLevelSliderPopover({
               isCoarseTouchDevice: isCoarseTouchDevice(),
             })
           ) {
-            document.querySelector<HTMLElement>(restoreFocusSelector)?.focus();
+            // 回焦沿呈现 document，避免悬浮窗关闭选择器后焦点落到 body。
+            ownerDocument.querySelector<HTMLElement>(restoreFocusSelector)?.focus();
           }
         }}
       >

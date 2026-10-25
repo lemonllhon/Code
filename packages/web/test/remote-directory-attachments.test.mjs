@@ -75,7 +75,8 @@ test(
     await page.addInitScript((path) => {
       globalThis.__folderLocalPath = path;
     }, root);
-    const url = `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?existing&remoteAttachments`;
+    const baseUrl = `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?existing&remoteAttachments`;
+    let url = baseUrl;
     async function dropFolder() {
       await page.getByTestId("v4-composer-input").evaluate((element) => {
         const transfer = new DataTransfer();
@@ -85,32 +86,37 @@ test(
         );
       });
     }
-    for (const width of [1280, 390]) {
-      await page.setViewportSize({ width, height: 844 });
-      await page.goto(url);
-      await page.getByTestId("v4-composer-input").fill("Inspect this folder");
-      await dropFolder();
-      await page.waitForFunction(
-        () => !document.querySelector('[data-testid="v4-composer-send"]').disabled,
-      );
-      await page.getByTestId("v4-composer-send").click();
-      await page.waitForFunction(() => globalThis.__sendFixture.calls.length === 1);
-      const [ref] = await page.evaluate(
-        () => globalThis.__sendFixture.calls[0].options.attachments,
-      );
-      assert.match(ref.ref, /^\/home\/fixture\/\.lcode\/tmp\/prompt-attachments\//);
-      assert.equal(ref.mime, "inode/directory");
-      assert.equal(ref.bytes, 15);
-      assert.ok(
-        uploaded.some(
-          (entry) =>
-            entry.remote === `${ref.ref}/nested/hello.txt` && entry.content === "folder contents",
-        ),
-      );
-      assert.ok(commands.some((command) => command.includes(`${ref.ref}/empty`)));
+    for (const quick of [false, true]) {
+      url = `${baseUrl}${quick ? "&quick" : ""}`;
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(url);
+        if (quick) await page.getByTestId("quick-conversation-open").click();
+        await page.getByTestId("v4-composer-input").fill("Inspect this folder");
+        await dropFolder();
+        await page.waitForFunction(
+          () => !document.querySelector('[data-testid="v4-composer-send"]').disabled,
+        );
+        await page.getByTestId("v4-composer-send").click();
+        await page.waitForFunction(() => globalThis.__sendFixture.calls.length === 1);
+        const [ref] = await page.evaluate(
+          () => globalThis.__sendFixture.calls[0].options.attachments,
+        );
+        assert.match(ref.ref, /^\/home\/fixture\/\.lcode\/tmp\/prompt-attachments\//);
+        assert.equal(ref.mime, "inode/directory");
+        assert.equal(ref.bytes, 15);
+        assert.ok(
+          uploaded.some(
+            (entry) =>
+              entry.remote === `${ref.ref}/nested/hello.txt` && entry.content === "folder contents",
+          ),
+        );
+        assert.ok(commands.some((command) => command.includes(`${ref.ref}/empty`)));
+      }
     }
     hold = true;
     await page.goto(url);
+    await page.getByTestId("quick-conversation-open").click();
     await page.getByTestId("v4-composer-input").fill("Pending folder");
     await dropFolder();
     await page.locator("[data-composer-attachment-remove]").waitFor();
@@ -123,6 +129,7 @@ test(
     hold = false;
     fail = true;
     await page.goto(url);
+    await page.getByTestId("quick-conversation-open").click();
     await dropFolder();
     await page.locator('[data-upload-status="failed"]').waitFor();
     assert.ok(

@@ -168,6 +168,8 @@ import { shouldIgnoreEscapeForStopGeneration } from "@/v4/composer/escapeStop.js
 import { ConversationDraftEmptyState } from "@/v4/ConversationDraftEmptyState.js";
 import { ConversationDraftSuggestedPromptsContainer } from "@/v4/ConversationDraftSuggestedPromptsContainer.js";
 import { ConversationHeader, type PaneWorkspaceBadge } from "@/v4/ConversationHeader.js";
+import { QuickConversationSurface } from "@/quick-conversation/QuickConversationSurface.js";
+import { latestQuickConversationReply } from "@/quick-conversation/quickConversationTasks.js";
 import { ConversationQueuePanel } from "@/v4/ConversationQueuePanel.js";
 import { projectPendingGuideQueue } from "@/v4/pendingGuideProjection.js";
 import { PendingCommandRecoveryBanner } from "@/v4/PendingCommandRecoveryBanner.js";
@@ -345,6 +347,8 @@ export interface SessionPaneProps {
   isDesktop?: boolean;
   provider?: LCodeProvider;
   onSessionCreated?: (sessionId: string) => void;
+  onQuickSelectSession?: (sessionId: string) => void;
+  onStartDraft?: () => void;
   /** deleteSession：删除当前会话后回到 draft（shell 起新草稿）。 */
   onSessionDeleted?: () => void;
   /** 隐藏副屏的 child 已不存在时，由宿主移除对应 tab。 */
@@ -542,6 +546,8 @@ export function SessionPane({
   isDesktop = false,
   provider,
   onSessionCreated,
+  onQuickSelectSession,
+  onStartDraft,
   onSelectionSideChatUnavailable,
   focused = true,
   telemetryVisible = true,
@@ -5543,9 +5549,28 @@ export function SessionPane({
   // 进入/退出分享时 chat dock 与分享 dock 高度不同；共享同一个 grid 单元做上下位移淡入淡出，
   // 避免父高度突变导致的硬跳。prefers-reduced-motion 由 transition 组件内部降级为立即切换。
   const conversationBottomDock = conversationBottomDockContent ? (
-    <ConversationBottomDockTransition mode={shareActive && sessionId ? "confirmation" : "chat"}>
-      {conversationBottomDockContent}
-    </ConversationBottomDockTransition>
+    <QuickConversationSurface
+      workspacePath={workspacePath}
+      workspaceIdentity={workspaceIdentity}
+      remoteSessionId={remoteSessionId ?? undefined}
+      sessionId={sessionId}
+      title={snapshot?.meta.title}
+      latestReply={latestQuickConversationReply(timelineSnapshot?.rows.window ?? [])}
+      theme={theme}
+      codePreviewSettings={codePreviewSettings}
+      onOpenFileLink={onOpenFileLink}
+      onOpenCodeViewer={onOpenCodeViewer}
+      enabled={
+        focused && !readOnly && !selectionSideChat && !shareActive && !showingWorktreePreparation
+      }
+      onSelectSession={onQuickSelectSession}
+      onStartDraft={onStartDraft}
+      dropController={effectiveDropTargetController}
+    >
+      <ConversationBottomDockTransition mode={shareActive && sessionId ? "confirmation" : "chat"}>
+        {conversationBottomDockContent}
+      </ConversationBottomDockTransition>
+    </QuickConversationSurface>
   ) : null;
 
   return (

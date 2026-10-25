@@ -1,34 +1,35 @@
 /* eslint-disable max-lines -- 桌面平台 IPC 集中装配，拆散会让权限边界更难审计；行数随平台能力增长。 */
-import { readLCodeStdioTapDevState } from "@lcode/services/desktop-main";
+import { readLCodeStdioTapDevState, getLCodeDataRootDir } from "@lcode/services/desktop-main";
+import { join } from "node:path";
 import {
-    appSettingsPatchSchema,
-    DesktopCommandIds,
-    formatZodError,
-    localeSchema,
-    nonEmptyStringSchema,
-    PlatformChannels,
-    rendererLogPayloadSchema,
-    stringArraySchema,
-    type ApplicationIconRequest,
-    type CreateTempTextAttachmentRequest,
-    type DesktopCommandId,
-    type LoadCliMcpFromUserDirectoryRequest,
-    type Locale,
-    type MigrateLegacyCommonMcpRequest,
-    type OpenInEditorOptions,
-    type SaveCliMcpToUserDirectoryRequest,
-    type UpdateStatePayload,
-    type WindowControlsOverlayReadyPayload,
+  appSettingsPatchSchema,
+  DesktopCommandIds,
+  formatZodError,
+  localeSchema,
+  nonEmptyStringSchema,
+  PlatformChannels,
+  rendererLogPayloadSchema,
+  stringArraySchema,
+  type ApplicationIconRequest,
+  type CreateTempTextAttachmentRequest,
+  type DesktopCommandId,
+  type LoadCliMcpFromUserDirectoryRequest,
+  type Locale,
+  type MigrateLegacyCommonMcpRequest,
+  type OpenInEditorOptions,
+  type SaveCliMcpToUserDirectoryRequest,
+  type UpdateStatePayload,
+  type WindowControlsOverlayReadyPayload,
 } from "@lcode/shared";
 import { BrowserWindow, dialog, ipcMain, nativeTheme } from "electron";
 import { userInfo } from "node:os";
 import { getApplicationIcon } from "./applicationIcons.js";
 import {
-    registerDesktopBrowserIpcHandlers,
-    type AttachBrowserGuest,
-    type BrowserViewResidencyIpcHandlers,
-    type ReportBrowserScreenshotSurfaceReady,
-    type UpdateBrowserGuestViewport,
+  registerDesktopBrowserIpcHandlers,
+  type AttachBrowserGuest,
+  type BrowserViewResidencyIpcHandlers,
+  type ReportBrowserScreenshotSurfaceReady,
+  type UpdateBrowserGuestViewport,
 } from "./desktopBrowserViewIpc.js";
 import { resolveCommunityUrl } from "./desktopCommandHandlers.js";
 import { registerCuaPermissionIpcHandlers } from "./desktopCuaPermissionIpc.js";
@@ -45,19 +46,20 @@ import { resolveDesktopZoomLevelFromFactor } from "./desktopZoom.js";
 import { getInstalledEditors } from "./editors.js";
 import { exportLogs } from "./exportLogs.js";
 import {
-    loadCliMcpFromUserDirectory,
-    migrateLegacyCommonMcp,
-    saveCliMcpToUserDirectory,
+  loadCliMcpFromUserDirectory,
+  migrateLegacyCommonMcp,
+  saveCliMcpToUserDirectory,
 } from "./mcpUserDirectory/index.js";
 import { openInEditor } from "./openInEditor.js";
 import { registerResourceManagerStorageIpc } from "./resourceManagerStorage.js";
 import {
-    getResourceUsageSnapshot,
-    openResourceManager,
-    setResourceUsageSamplingActive,
+  getResourceUsageSnapshot,
+  openResourceManager,
+  setResourceUsageSamplingActive,
 } from "./resourceManagerWindow.js";
 import { createTempTextAttachment } from "./tempTextAttachment.js";
 import { registerWallpaperMarketIpc } from "./wallpaperMarketIpc.js";
+import { registerPetMarketIpc } from "./pet-market/petMarketIpc.js";
 
 export function registerPlatformIpcHandlers(options: {
   fetchHelpConfig?: () => Promise<unknown>;
@@ -144,6 +146,10 @@ export function registerPlatformIpcHandlers(options: {
 
   registerDesktopSaveFileIpcHandler(options.logger);
   registerWallpaperMarketIpc();
+  registerPetMarketIpc({
+    root: () => join(getLCodeDataRootDir(), "pets"),
+    logger: options.logger,
+  });
   registerDesktopPrintToPdfIpcHandler(options.logger);
 
   ipcMain.handle(

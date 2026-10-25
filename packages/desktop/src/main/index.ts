@@ -2,6 +2,11 @@ import "./desktopEarlyDataBaseDirBootstrap.js";
 import "./desktopEarlyChromiumHardwareAccelerationBootstrap.js";
 import { createLocalTtftExporter } from "./localTtftExporter.js";
 import { removeRetiredEmbeddedStorage } from "./retiredEmbeddedStorage.js";
+import {
+  configureQuickConversationShortcuts,
+  setQuickConversationShortcutRecording,
+  isQuickConversationWindow,
+} from "./desktopQuickConversationWindows.js";
 /* eslint-disable max-lines */
 import armsRum from "@arms/rum-electron";
 import {
@@ -1401,6 +1406,7 @@ function setShortcutRecordingActive(active: boolean, ownerWebContentsId: number 
     return;
   }
   shortcutRecordingActive = active;
+  setQuickConversationShortcutRecording(active);
   if (!active) {
     shortcutRecordingOwnerWebContentsId = null;
   }
@@ -1422,9 +1428,13 @@ function resetShortcutRecordingForWebContents(webContentsId: number) {
   rebuildMenu();
 }
 
+let quickShortcutRebuildGeneration = 0;
 function rebuildMenu() {
+  const quickGeneration = ++quickShortcutRebuildGeneration;
   void Promise.all([resolveLCodeEndpointSelection(), mainSettingService.get()]).then(
     ([lcodeEndpointSelection, settings]) => {
+      if (quickGeneration === quickShortcutRebuildGeneration)
+        configureQuickConversationShortcuts(settings.shortcutBindings, shortcutRecordingActive);
       rebuildApplicationMenu({
         currentApplicationLocale,
         lcodeEndpointSelection,
@@ -1451,7 +1461,11 @@ function resolveFocusedDesktopZoomLevel(): number {
 
 function getApplicationWindowsExcludingCuaIndicator(): BrowserWindow[] {
   return BrowserWindow.getAllWindows().filter(
-    (win) => !win.isDestroyed() && !windowsCuaOperationIndicator.ownsWindow(win),
+    // 悬浮窗附着原 owner，不能让最后主窗口被误判为仍有其他主窗口而跳过关闭策略。
+    (win) =>
+      !win.isDestroyed() &&
+      !windowsCuaOperationIndicator.ownsWindow(win) &&
+      !isQuickConversationWindow(win),
   );
 }
 

@@ -25,6 +25,56 @@ rules:
     - invariant-only
     - evidence-only
 nodes:
+  - id: capability.pet-market
+    kind: capability
+    label: Codex Pets marketplace and local pet appearance library
+    aliases: [宠物市场, Codex Pets, codeg 宠物市场, 九种动作, 宠物下载, 宠物外观]
+    codeSeeds:
+      - file: packages/ui/src/pet-market/PetMarketDialog.tsx
+        symbol: PetMarketDialog
+      - file: packages/ui/src/hooks/usePetMarket.ts
+        symbol: usePetMarket
+      - file: packages/ui/src/store/petLibraryStore.ts
+        symbol: createPetLibraryStore
+      - file: packages/shared/src/petMarket.ts
+        symbol: petLibraryCommandSchema
+      - file: packages/desktop/src/main/pet-market/petLibrary.ts
+        symbol: createPetLibrary
+      - file: packages/desktop/src/main/pet-market/codexPetsCatalog.ts
+        symbol: createCodexPetsCatalog
+    invariants:
+      - "Codex Pets supplies metadata, images and a bounded two-file ZIP; the local library alone commits installation and selection. Existing Petdex assets remain usable offline. No external scripts or bundled pets."
+      - "Appearance changes preserve the existing Composer, attachment owner, workspace identity, Host and Runtime; market requests contain no task or prompt data."
+  - id: capability.quick-conversation
+    kind: capability
+    label: Quick conversation, native floating window and file delivery
+    aliases: [快捷对话, Mini, 原生悬浮窗口, 透明桌面宠物, 全局唤起, 文件投递, 宠物能力入口]
+    codeSeeds:
+      - file: packages/ui/src/quick-conversation/QuickConversationSurface.tsx
+        symbol: QuickConversationSurface
+      - file: packages/ui/src/quick-conversation/QuickConversationActivity.tsx
+        symbol: QuickConversationActivity
+      - file: packages/ui/src/hooks/useGlobalTaskList.ts
+        symbol: useGlobalTaskList
+      - file: packages/ui/src/hooks/useQuickConversationWindow.ts
+        symbol: useQuickConversationWindow
+      - file: packages/ui/src/hooks/useAttachedQuickWindow.ts
+        symbol: useAttachedQuickWindow
+      - file: packages/ui/src/hooks/useDesktopPetWindow.ts
+        symbol: useDesktopPetWindow
+      - file: packages/ui/src/hooks/usePetActivity.ts
+        symbol: usePetActivity
+      - file: packages/ui/src/pet-market/DesktopPetSurface.tsx
+        symbol: DesktopPetSurface
+      - file: packages/shared/src/quickConversationWindow.ts
+        symbol: quickConversationWindowControlSchema
+      - file: packages/desktop/src/main/desktopQuickConversationWindows.ts
+        symbol: configureQuickConversationOwner
+    invariants:
+      - "A stable portal moves the existing Composer and upload owner; quick view never mounts another accepted queue, Host or Runtime."
+      - "Target identity, remoteSessionId and session binding changes close the view; offline source facts override historical running state."
+      - "Main owns native window geometry, pinning and global shortcuts; opaque UUID routes to the original Renderer, without another Host or business queue."
+      - "Chat and transparent pet use separate native slots under the same owner; automatic pet creation waits for target ACK and routes clicks/drops to the original Composer."
   - id: state.renderer-resource-lifecycle
     kind: state-owner
     label: Derived Renderer resources and terminal output consumption
@@ -1960,6 +2010,26 @@ nodes:
       - "Menus append editable drafts through the scoped existing receiver; only an explicit send admits context."
       - "Capsule IDs are independent typed references and never share URLs; the target store validates source history again."
 edges:
+  - from: capability.pet-market
+    to: capability.quick-conversation
+    type: supplies-downloaded-appearance-to
+    rank: must-inspect
+  - from: capability.pet-market
+    to: boundary.desktop-continuous
+    type: preserves-original-runtime-delivery
+    rank: invariant-only
+  - from: capability.quick-conversation
+    to: capability.conversation-runtime
+    type: presents-existing-composer
+    rank: must-inspect
+  - from: capability.quick-conversation
+    to: state.conversation-projection
+    type: reads-latest-assistant-text
+    rank: must-inspect
+  - from: capability.quick-conversation
+    to: capability.workspace-identity
+    type: freezes-target-scope
+    rank: must-inspect
   - from: state.renderer-resource-lifecycle
     to: boundary.workspace-key
     type: preserves-derived-resource-scope

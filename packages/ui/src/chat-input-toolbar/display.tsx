@@ -31,6 +31,7 @@ import {
 } from "@/lib/pickerFocus.js";
 import { cn } from "@/components/lib/utils.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { useOwnerDocument } from "@/components/ui/owner-document.js";
 import { logger } from "@/logger.js";
 import {
   ChevronDownIcon,
@@ -255,6 +256,7 @@ export function ConfigSelect({
   restoreFocusSelector?: string | null;
 }) {
   const { intl } = useLCodeIntl();
+  const ownerDocument = useOwnerDocument() ?? document;
 
   // 注意：handleContentKeyDown 必须在 early return 之前调用。
   // 之前 `if (option.type !== "select" ...) return null` 写在 useCallback 之前，
@@ -397,7 +399,8 @@ export function ConfigSelect({
             return;
           }
           // ConfigSelect 被非聊天界面复用时，关闭菜单不能强制抢焦点到聊天输入框。
-          const input = document.querySelector<HTMLElement>(restoreFocusSelector);
+          // 下拉层与输入区必须从同一呈现 document 回焦。
+          const input = ownerDocument.querySelector<HTMLElement>(restoreFocusSelector);
           logger.debug("[ConfigSelect] picker focus handoff", {
             category: option.category,
             restoreFocusSelector,

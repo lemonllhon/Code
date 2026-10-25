@@ -1,5 +1,11 @@
 import { app, ipcMain, type BrowserWindow } from "electron";
 import { PlatformChannels } from "@lcode/shared";
+import {
+  configureQuickConversationOwner,
+  quickConversationWindowId,
+  quickConversationWindowOptions,
+  attachQuickConversationWindow,
+} from "./desktopQuickConversationWindows.js";
 
 type ToolWindowEntry = { window: BrowserWindow; closing: boolean };
 const owners = new Map<number, Map<string, ToolWindowEntry>>();
@@ -12,6 +18,7 @@ export function configureDesktopToolWindows(
   const children = new Map<string, ToolWindowEntry>();
   const ownerId = win.webContents.id;
   owners.set(ownerId, children);
+  configureQuickConversationOwner(win);
   if (!registered) {
     registered = true;
     app.on("before-quit", (event) => {
@@ -28,6 +35,17 @@ export function configureDesktopToolWindows(
     });
   }
   win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    const quickId = quickConversationWindowId(frameName);
+    if (url === "about:blank" && quickId) {
+      const options = quickConversationWindowOptions(
+        ownerId,
+        quickId,
+        frameName.startsWith("lcode-pet-") ? "pet" : "chat",
+      );
+      return options
+        ? { action: "allow", overrideBrowserWindowOptions: options }
+        : { action: "deny" };
+    }
     if (url !== "about:blank" || !/^lcode-tool-[0-9a-f-]{36}$/u.test(frameName))
       return { action: "deny" };
     return {
@@ -51,6 +69,16 @@ export function configureDesktopToolWindows(
     };
   });
   win.webContents.on("did-create-window", (child, details) => {
+    const quickId = quickConversationWindowId(details.frameName);
+    if (quickId) {
+      attachQuickConversationWindow(
+        ownerId,
+        quickId,
+        child,
+        details.frameName.startsWith("lcode-pet-") ? "pet" : "chat",
+      );
+      return;
+    }
     const id = details.frameName.slice("lcode-tool-".length);
     const entry = { window: child, closing: false };
     children.set(id, entry);

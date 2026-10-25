@@ -14,11 +14,17 @@ import { getWindowControllerTaskListRegistry } from "@/v4/windowControllerTaskLi
 import type { WindowControllerTaskListVersion } from "@/v4/windowControllerTaskListRegistry.js";
 
 type GlobalTaskListItem = WindowHostControllerTaskListItem;
+type TaskListWorkspace = Pick<
+  WorkspaceTabState,
+  "workspacePath" | "workspaceIdentity" | "remoteSessionId"
+>;
 
 const subscribeToNothing = () => () => {};
 const zeroRevision = () => 0;
 
-function buildWorkspaceScopes(workspaceTabs: WorkspaceTabState[]): LCodeTaskListWorkspaceScope[] {
+function buildWorkspaceScopes(
+  workspaceTabs: readonly TaskListWorkspace[],
+): LCodeTaskListWorkspaceScope[] {
   const scopes = new Map<string, LCodeTaskListWorkspaceScope>();
   for (const tab of workspaceTabs) {
     const scope = {
@@ -35,7 +41,7 @@ function buildWorkspaceScopes(workspaceTabs: WorkspaceTabState[]): LCodeTaskList
 
 export function useGlobalTaskList(params: {
   kind: LCodeTaskListKind;
-  workspaceTabs: WorkspaceTabState[];
+  workspaceTabs: readonly TaskListWorkspace[];
   sortBy: "created" | "updated";
   searchQuery: string;
   expanded: boolean;
@@ -107,6 +113,7 @@ export function useGlobalTaskList(params: {
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(workspaceScopes.length > 0);
+  const [error, setError] = useState(false);
   const requestSerialRef = useRef(0);
   const manualRefreshSerialRef = useRef(0);
   const loadedQueryRef = useRef<{
@@ -144,12 +151,14 @@ export function useGlobalTaskList(params: {
         setTotal(0);
         setHasMore(false);
         setLoading(false);
+        setError(false);
         return;
       }
       if (!controllerRegistry) {
         // 原子切换后 base attachment 必须提供 Controller；缺失代表 Host/Renderer 版本不一致。
         logger.error("[useGlobalTaskList] window Host Controller channel unavailable");
         setLoading(false);
+        setError(true);
         return;
       }
       // activity 帧会持续触发后台重读；把每次请求都视为首次加载会让远端提示反复闪烁。
@@ -184,10 +193,12 @@ export function useGlobalTaskList(params: {
         setItems(nextItems);
         setTotal(result.total);
         setHasMore(result.hasMore);
+        setError(false);
       } catch (error) {
         if (requestSerialRef.current === requestSerial) {
           // Controller 查询失败时保留最后可信列表，避免单 source 异常清空其他 workspace。
           logger.error(`[useGlobalTaskList] Controller 加载 ${params.kind} 列表失败`, error);
+          setError(true);
         }
       } finally {
         if (requestSerialRef.current === requestSerial) {
@@ -232,6 +243,7 @@ export function useGlobalTaskList(params: {
     total,
     hasMore,
     loading,
+    error,
     syncingRemoteWorkspaces: loading && hasRemoteScope,
     refresh,
   };

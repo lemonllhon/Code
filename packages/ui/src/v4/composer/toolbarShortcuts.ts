@@ -20,6 +20,7 @@ import {
 } from "@/shortcuts/bindings.js";
 import { useEffectiveShortcutBindings } from "@/shortcuts/useShortcutBindings.js";
 import { logger } from "@/logger.js";
+import { useOwnerDocument } from "@/components/ui/owner-document.js";
 
 type ChatToolbarShortcutKey = "m" | "ctrlShiftM" | "t" | null;
 
@@ -179,6 +180,7 @@ export function useToolbarShortcutBindings(params: {
   } = params;
   // 工具条热键已转正为命令表命令，键位匹配读生效表——设置页改绑后即时生效
   const effectiveBindings = useEffectiveShortcutBindings();
+  const ownerWindow = (useOwnerDocument() ?? document).defaultView ?? window;
   const effectiveRef = useRef(effectiveBindings);
   effectiveRef.current = effectiveBindings;
 
@@ -238,9 +240,10 @@ export function useToolbarShortcutBindings(params: {
       }
     }
 
-    window.addEventListener("keydown", handleWindowKeydown, true);
+    // 原生悬浮窗有独立事件树；只绑定实际呈现窗口，避免快捷键失效或残留双监听。
+    ownerWindow.addEventListener("keydown", handleWindowKeydown, true);
     return () => {
-      window.removeEventListener("keydown", handleWindowKeydown, true);
+      ownerWindow.removeEventListener("keydown", handleWindowKeydown, true);
     };
   }, [
     hasAnyOption,
@@ -252,5 +255,6 @@ export function useToolbarShortcutBindings(params: {
     onCycleSessionMode,
     onCycleThoughtLevel,
     thoughtOption,
+    ownerWindow,
   ]);
 }

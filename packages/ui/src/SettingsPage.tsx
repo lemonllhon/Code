@@ -96,6 +96,7 @@ import {
 import { AppearanceSectionContent } from "./settingsCodePreview.js";
 import { StartupAnimationSettingsSection } from "./settings/StartupAnimationSettingsSection.js";
 import { WallpaperSettingsSection } from "./settings/WallpaperSettingsSection.js";
+import { PetSettingsSection } from "./settings/PetSettingsSection.js";
 import type { SettingsSectionId } from "@/lib/settingsNavigation.js";
 import { requestPluginStoreOpen } from "@/lib/pluginStoreNavigation.js";
 import {
@@ -1451,6 +1452,7 @@ export function SettingsPage({
                               <ServiceProvider services={localHostServices}>
                                 <StartupAnimationSettingsSection />
                                 <WallpaperSettingsSection />
+                                <PetSettingsSection />
                               </ServiceProvider>
                             ) : null}
                             <AppearanceSectionContent

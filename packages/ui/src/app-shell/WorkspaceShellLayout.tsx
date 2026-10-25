@@ -1373,6 +1373,9 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       workspaceTabs,
     ],
   );
+  const handleQuickStartDraft = useCallback(() => {
+    handleStartDraftInWorkspaceInChat(workspaceAbsPath, workspaceIdentity);
+  }, [handleStartDraftInWorkspaceInChat, workspaceAbsPath, workspaceIdentity]);
   const handleV4SessionDeleted = useCallback(() => {
     if (activeTaskId) {
       for (const tab of sidePaneState?.tabs ?? []) {
@@ -2013,6 +2016,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
                                   桌面主区升级为分屏宿主（Layout/Focus 两层）；primary pane
                                   绑定语义与 testid 契约（paneId=workspace-main）不变。 */}
                             <V4WorkspaceChatArea
+                              onStartDraft={handleQuickStartDraft}
                               readOnly={Boolean(workspaceReadOnlyReason)}
                               foregroundEnabled={isWorkspaceVisible}
                               workspacePath={workspaceAbsPath}

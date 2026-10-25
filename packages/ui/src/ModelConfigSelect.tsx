@@ -50,6 +50,7 @@ import { ModelInputCapabilityBadge } from "@/components/ModelInputCapabilityBadg
 import { ModelBillingBadge } from "@/components/ModelBillingBadge.js";
 import type { ModelBilling } from "@lcode/shared";
 import { useNarrowWebLayout } from "@/hooks/useNarrowWebLayout.js";
+import { useOwnerDocument } from "@/components/ui/owner-document.js";
 
 export interface ModelSelectGroupItem {
   key: string;
@@ -235,6 +236,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   leadingItems,
   triggerBadge,
 }: ModelConfigSelectProps) {
+  const ownerDocument = useOwnerDocument() ?? document;
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
   const narrow = useNarrowWebLayout(false);
@@ -598,7 +600,8 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
             }
             // 聊天输入框的 data-testid 挂在 contenteditable 自身上，不是父节点。
             // 这里与 mode 选择器保持同一个入口，避免关闭模型弹层后找不到输入框而丢失焦点。
-            const input = document.querySelector<HTMLElement>(focusSelectorOnClose);
+            // 悬浮窗沿同一 document 查找输入框，原窗口已不再包含它。
+            const input = ownerDocument.querySelector<HTMLElement>(focusSelectorOnClose);
             input?.focus();
           }}
         >

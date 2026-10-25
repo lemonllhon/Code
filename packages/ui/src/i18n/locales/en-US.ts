@@ -1,8 +1,12 @@
 /** English translations */
 import { backupEnUS } from "./backup.js";
+import { quickConversationEnUS } from "./quickConversation.js";
+import { petMarketEnUS } from "./petMarket.js";
 import { remoteDevicesEnUS } from "./remoteDevices.js";
 const enUS: Record<string, string> = {
   ...backupEnUS,
+  ...quickConversationEnUS,
+  ...petMarketEnUS,
   ...remoteDevicesEnUS,
   "git.workspace.error.ssh-key-unavailable":
     "The SSH private key path is unavailable. Check Git management settings.",

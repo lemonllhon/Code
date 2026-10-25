@@ -264,6 +264,7 @@ export interface WorkbenchShellBinding {
   activeSelectionSideChatSessionId?: string | null;
   provider?: LCodeProvider;
   onSessionCreated?: (sessionId: string) => void;
+  onStartDraft?: () => void;
   onSessionDeleted?: () => void;
   draftComposerHeader?: ReactNode;
   onPrimaryDraftDropTargetControllerChange?: (
@@ -429,6 +430,13 @@ export function WorkbenchLeafPane({
     },
     [handleBindSession, isPrimary, onBindSession, paneId, primaryBinding, shell.onSessionCreated],
   );
+  const handleQuickSessionSelected = useCallback(
+    (targetSessionId: string) => {
+      // 快捷入口选择既有会话时沿用侧栏导航去重；首发绑定只用于新建结果，不能改写已有分屏归属。
+      onPaneActiveSessionChange?.(scope, targetSessionId);
+    },
+    [onPaneActiveSessionChange, scope],
+  );
   const handleDragOver = useCallback(
     (event: DragEvent<HTMLDivElement>) => {
       if (!onDropSession || !canSplit) {
@@ -561,6 +569,8 @@ export function WorkbenchLeafPane({
           isDesktop={shell.isDesktop}
           provider={isPrimary && isShellWorkspace ? shell.provider : undefined}
           onSessionCreated={handleSessionCreated}
+          onQuickSelectSession={onPaneActiveSessionChange ? handleQuickSessionSelected : undefined}
+          onStartDraft={isPrimary && isShellWorkspace ? shell.onStartDraft : undefined}
           onSessionDeleted={handleSessionDeleted}
           focused={focused}
           onSplitRight={canSplit && onSplit ? handleSplitRight : undefined}
