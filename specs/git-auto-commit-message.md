@@ -1,5 +1,29 @@
 # 任务完成后的提交草稿与审核
 
+## 2026-10-25 批量基线采样
+
+自动审核开启时仍在原 running 边沿与后台工作完成后采样；关闭时不采样。UI 通过现有 `refresh` 响应的可选 `workingTreeFingerprintVersion: 1` 协商目标 Host 能力，再调用严格校验的 `getWorkingTreeFingerprint(workspacePath, workspaceIdentity?)`。旧 Host 不带能力时沿旧 diff 算法、最多 4 个并发；不能因新接口业务失败重跑旧算法。同一前后比较必须使用同一版本，能力变化时按不可用处理。
+
+GitService 是只读采样所有者，不保留跨采样缓存。返回版本 1 的路径/section/SHA-256 列表或明确 unavailable；不返回内容。复用原 status 的文件筛选与作用域，批量读取 index blob/mode 和 staged raw diff 的 HEAD/index 标识，工作区使用有界并发流式内容哈希（包含 mode、链接、二进制和未跟踪文件），特殊目录沿原 diff 读取。读取前后校验 index/HEAD 相关元数据、status 和文件 stat；超限、读取失败和并发变动返回 unavailable，不能当 clean。路径来自授权仓库 status，Git pathspec 按字节分批并使用 literal 语义；符号链接不跟随读取仓库外目标。
+
+哈希只提供候选路径，不能代替冻结审核、账号鉴权、CAS 或用户提交授权。UI 原 scope/Host/identity/epoch 迟到防护不变；远端不回退本机。连续桌面和可恢复手机链路查询同一目标服务，不新增业务 owner、队列或 replay 状态。
+
+```mermaid
+sequenceDiagram
+  participant UI as SessionPane（原基线 owner）
+  participant Host as 目标 GitService
+  participant Repo as Git / 文件系统
+  UI->>Host: refresh(scope) 协商版本
+  Host-->>UI: capabilities + 原 status
+  UI->>Host: getWorkingTreeFingerprint(scope)
+  Host->>Repo: fresh status + 批量 index/HEAD 元数据
+  Host->>Repo: 有界流式哈希 + 前后校验
+  Host-->>UI: 完整指纹或 unavailable
+  Note over UI,Host: 完成后独立重采样；旧 scope 结果丢弃
+```
+
+验收：新旧算法 changed-path 集合对照（旧脏文件、等量改写、stage/unstage、删除、rename、二进制、CRLF、过滤器、冲突）；105 个文件无逐文件 diff RPC/进程；旧端并发有界；截断、损坏响应、竞态及版本切换不误报干净。
+
 ## 产品行为
 
 - 提供全局设置“任务完成后的提交审核”，默认关闭，另可选择“仅生成草稿”或“生成并打开审核”；项目可继承或覆盖，兼容规则见 [审核设置](git-commit-review-settings.md)。

@@ -349,6 +349,8 @@ export interface GitPushResult {
 }
 
 export interface GitRefreshResult {
+  /** 明确协商批量只读采样能力；旧 Host 缺席时使用有界旧路径。 */
+  workingTreeFingerprintVersion?: 1;
   summary: GitRepositorySummary;
   identity: GitIdentity | null;
   unstagedChanges: GitFileChange[];

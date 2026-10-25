@@ -1,4 +1,6 @@
+import { getCommitMessageDiffQueries } from "./gitCommitMessageDiffQueries.js";
 import { deleteBranchRequest } from "./repo/gitBranchDeletion.js";
+import { readWorkingTreeFingerprint } from "./repo/gitWorkingTreeFingerprint.js";
 import { resolve } from "node:path";
 import {
   gitCommitRequestSchema,
@@ -168,28 +170,6 @@ function toBranchComparisonChange(
   };
 }
 
-const COMMIT_MESSAGE_DIFF_FILE_LIMIT = 8;
-
-function getCommitMessageDiffQueries(
-  files: readonly GitFileChange[],
-  includeUnstaged: boolean,
-): Array<{ path: string; sourceId: "unstaged" | "staged" }> {
-  const queries: Array<{ path: string; sourceId: "unstaged" | "staged" }> = [];
-  for (const file of files.slice(0, COMMIT_MESSAGE_DIFF_FILE_LIMIT)) {
-    if (file.section === "staged") {
-      queries.push({ path: file.path, sourceId: "staged" });
-      continue;
-    }
-
-    if (!includeUnstaged) {
-      continue;
-    }
-
-    queries.push({ path: file.path, sourceId: "unstaged" });
-  }
-  return queries;
-}
-
 export function createGitService(options?: {
   repo?: GitCliRepo;
   commandProvider?: GitCommandProvider;
@@ -212,6 +192,13 @@ export function createGitService(options?: {
 
   return {
     ...createGitNetworkOperations(repo, command, options?.reviewStateDataDir, operations),
+    async getWorkingTreeFingerprint(params) {
+      const scope = gitRepositoryRequestSchema.parse(params);
+      return readWorkingTreeFingerprint(repo, command, scope.workspacePath, (status) => [
+        ...getChangesForSource(status, "unstaged"),
+        ...getChangesForSource(status, "staged"),
+      ]);
+    },
     ...createGitWorkspaceOperations(repo, command, operations, options?.checkoutCoordinator),
     getReviewWorkspace: (params) => reviewWorkspace.read(params),
     updateReviewWorkspace: (params) => reviewWorkspace.update(params),
@@ -441,6 +428,7 @@ export function createGitService(options?: {
       // 每个 RPC 都重新执行一次 git status。agent 批量写文件时这会把 renderer 卡在
       // 重复的 Git I/O 和 RPC 日志上。refresh 在一次 status 快照里切出三份数据。
       return {
+        workingTreeFingerprintVersion: 1,
         summary: status.summary,
         identity,
         unstagedChanges: getChangesForSource(status, "unstaged"),

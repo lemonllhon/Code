@@ -92,6 +92,10 @@ import type {
 } from "@lcode/shared";
 
 export interface IGitService {
+  /** 无持久状态的只读采样；仅 refresh 明确声明 version 1 后调用。 */
+  getWorkingTreeFingerprint?(
+    params: GitRepositoryRequest,
+  ): Promise<import("@lcode/shared").GitWorkingTreeFingerprintResult>;
   getHistoryCandidates(params: GitRepositoryRequest): Promise<GitHistoryCandidates>;
   previewHistoryReset(
     params: import("@lcode/shared").GitHistoryResetOptions,
