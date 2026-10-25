@@ -1,3 +1,5 @@
+import { beginLocalTurnPreparation } from "@lcode/contracts";
+
 type PreparationStage = "compaction" | "project_memory" | "session_history" | "git_context" | "mcp";
 
 export interface TurnPreparationSummary {
@@ -13,6 +15,7 @@ export async function runTimedTurnPreparation(options: {
   signal: AbortSignal;
   onSlow?: (summary: TurnPreparationSummary) => void;
   now?: () => number;
+  traceContext?: { queryId?: string; sessionId?: string; turnId?: string };
 }): Promise<void> {
   const now = options.now ?? (() => performance.now());
   const startedAt = now();
@@ -22,9 +25,22 @@ export async function runTimedTurnPreparation(options: {
     for (const [stage, run] of options.steps) {
       options.ensureActive();
       const stageStartedAt = now();
+      const detail =
+        stage === "project_memory" || stage === "session_history" || stage === "git_context"
+          ? stage
+          : undefined;
+      const category = stage === "compaction" || stage === "mcp" ? stage : "context";
+      const finish = options.traceContext
+        ? beginLocalTurnPreparation(options.traceContext, category, detail)
+        : undefined;
+      let outcome: "completed" | "failed" | "cancelled" = "completed";
       try {
         await run();
+      } catch (error) {
+        outcome = options.signal.aborted ? "cancelled" : "failed";
+        throw error;
       } finally {
+        finish?.(options.signal.aborted ? "cancelled" : outcome);
         stages[stage] = Math.max(0, Math.round(now() - stageStartedAt));
       }
       options.ensureActive();

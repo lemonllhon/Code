@@ -30,13 +30,15 @@ export function observeLocalTurnPreparation(
 export function beginLocalTurnPreparation(
   trace: { queryId?: string; sessionId?: string; turnId?: string },
   stage: PreparationStage,
+  detail?: "project_memory" | "session_history" | "git_context",
 ): (outcome?: LocalTurnPreparationFact["outcome"]) => void {
   const subscription = trace.queryId ? subscriptions.get(trace.queryId) : undefined;
   if (!subscription || !trace.sessionId || !trace.turnId) return noop;
   const fact: LocalTurnPreparationFact = {
     sessionId: trace.sessionId,
     turnId: trace.turnId,
-    id: `prepare:${subscription.sequence++}`,
+    // 旧端严格校验 stage：细分来源放进原有 opaque id，保持协议 v1 可读。
+    id: `prepare:${subscription.sequence++}${detail ? `:${detail}` : ""}`,
     stage,
     start: localTtftNow(),
   };
