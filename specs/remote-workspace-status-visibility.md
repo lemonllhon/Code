@@ -24,6 +24,40 @@ Renderer 只派生显示，不新增连接或任务状态 store，不增加轮�
 
 `useGlobalTaskList` 唯一拥有本组件的查询进度，记录最近成功查询的 Controller、queryKey 与 workspaceSourceGenerationSignature。只有当前 requestSerial 的成功结果可以更新该记录；后台失败继续保留最后可信结果，初次失败不标记成功。空 scope 清空本组件记录。沿用共享 Controller registry 的查询去重及失效规则，不增加业务缓存或防闪烁延时。
 
+## 混合项目连接后的本地任务刷新（2026-10-26）
+
+- 已在运行中的安装版只读采样复现：Controller owner 和查询 scope 保持稳定，混合项目的来源已经带当前 remoteSessionId，但最后成功记录仍停留在未连接代际。真实 listTaskList 返回“远程 workspace scope 匹配到多个 logical session”；本地任务帧触发反复重试，形成 loading true/false 的提示闪烁。生产 renderer logger 默认关闭，日志中无查询错误不能排除真实 RPC 失败。
+- 侧栏已知当前 attachment，却在构造 Controller workspaceScopes 时丢弃 remoteSessionId。修复为让该可选字段沿既有查询接口传递到原 WindowRemoteConnectionRegistry，查询 key/memo 也包含此路由值。workspaceIdentity 仍是身份隔离 key，remoteSessionId 只选择当前 attachment，不替代身份、不增加连接或任务 owner。
+- 显式 remoteSessionId 必须在原注册表中存在，且 workspacePath/workspaceIdentity 完整匹配；错误类型、空 ID、未知 ID、错 scope 一律拒绝，不退回另一 logical session 或本机。未传 ID 的旧调用者保持原唯一匹配规则；多个候选仍拒绝，不能取第一个或只按物理连接相同就合并。
+- Controller 已有 source/address 的重读、mutation 和 remote attachment 的地址解析同样保留原 remoteSessionId，仍校验 owner/lease、generation、stale run 和 attachment scope；不改变 CommandInbox、Agent stdio 协议或持久化。
+- 这是 Renderer ↔ 窗口 Host 的既有服务查询扩展；不增加 Agent 命令字段。可选 ID 在 Host 注册表入口执行运行时非空字符串及 scope 校验，本地/path fallback 合同继续有效。
+
+```mermaid
+sequenceDiagram
+  participant L as 另一项目的本地任务
+  participant U as 侧栏 useGlobalTaskList
+  participant C as 原窗口 Controller
+  participant R as 原远端连接注册表
+  L-->>C: 既有 tasks/activity 帧
+  C-->>U: 后台刷新 revision
+  U->>C: listTaskList(path + identity + 当前 remoteSessionId)
+  C->>R: 按完整 scope 解析已存在的 attachment
+  R->>R: ID 存在且 path/identity 匹配；不猜测其他候选
+  R-->>C: 当前 source（离线/换代仍按原规则拒绝写入）
+  C-->>U: 成功列表（含空结果）
+  U->>U: 结束本代首次加载；后续本地帧保持后台刷新
+```
+
+验收先在旧实现复现：混合项目从未连接切到两个 logical session 已存在，选择的 session 已明确；随后只更新另一项目的本地任务。查询必须携带所选 ID，成功后连续本地帧不重现远端加载提示；不同 query/session/owner 换代与迟到结果的原回归继续执行。Host 测试覆盖 SSH/WSL/Docker 的双候选、精确选择、错误 scope、未知/空 ID、释放后拒绝借用另一个候选，以及无 ID 的歧义防护。Desktop continuous 与手机 replayable 均使用原查询与注册表，不增加网络连接。
+
+### 本轮验证记录
+
+- 先在当前安装版只读观察：列表 Controller owner/query key 稳定，加载提示反复 true/false；查询错误态为 true，最后成功记录缺少连接后的 session 代际。单次真实 Controller 读取返回上述多 logical session 歧义错误。诊断只保留 scope/代际的哈希及布尔结果，完成后释放临时 MutationObserver 并关闭开发者工具，没有重启应用或发送模型任务。
+- 回归先在旧实现失败：注册表即使收到明确 session ID 仍报多候选；连接后的真实 UI hook 进入错误态。修复后浏览器 4/4 通过，新增场景覆盖连接前成功、连接后读取所选 attachment，以及连续五轮纯本地任务更新；1280px 中文暗色、390px 英文浅色均不闪烁。查询/owner/session 换代、空结果、失败恢复与迟到结果的原场景继续通过。
+- `pnpm test:remote-control` 208/208 通过，包含新增真实 registry + Controller 聚合/写路由测试，以及 Desktop continuous 与手机 replayable 的既有 owner、generation、scope、断线和取消防护。没有 ID 的歧义继续拒绝；已释放 ID 不借用存活候选，缺少 identity 的 device attachment 不能变成本地查询。
+- 按 mise.toml 使用 Node 24.21.0。最终根 `pnpm typecheck`、`pnpm lint`、新夹具独立类型检查与目标格式/diff 检查通过；changed 架构检查 baseline 0 / new 0。新增测试初次类型检查发现两处参数缺少显式类型，补齐公开接口参数类型后通过；浏览器一轮曾被格式化触发的 HMR 重载中断，文件稳定后整组重跑通过。
+- 实现位于现有 ui/services/desktop 模块，生产 4 个文件 +32/-17，净增 15 行；所有者与事件顺序沿上图，只有原查询接口增加临时路由字段，无新增缓存、计时器、连接或业务写入口。未替换已安装包，未以新构建重连真实 SSH/WSL/Docker，也未进行 macOS/Linux 实机验收。同期无关的 provider/额度改动和本地内存调查文档均保持原样。
+
 ```mermaid
 sequenceDiagram
   participant Registry as 窗口连接注册表
@@ -57,7 +91,7 @@ Desktop 保持 `desktop-continuous`，手机保持 `web-remote-replayable`，均
 6. 执行根 typecheck、lint 和 changed architecture check，真实 SSH/WSL/Docker 环境未执行时单独说明。
 7. 受控延迟首次 Controller 查询，验证初次加载可见；成功后连续派发三种远端的 activity 帧，在请求仍挂起期间确认 timeline/pinned 不出现远端加载提示，已有任务和 SSH 已连接状态保持可见。
 8. 首次成功返回空列表，后续刷新期间保持空态；后台失败与重试不重新显示加载提示。首次失败后再试仍显示加载，迟到成功不得结束较新请求的首次加载。
-9. 查询条件、Controller owner 或远程 session 代际变化时不得复用旧查询的成功标记；保留既有 requestSerial 迟到结果防护。Desktop continuous 与手机 replayable 继续使用同一 hook，不修改 Host 订阅、重放或路由。
+9. 查询条件、Controller owner 或远程 session 代际变化时不得复用旧查询的成功标记；保留既有 requestSerial 迟到结果防护。Desktop continuous 与手机 replayable 继续使用同一 hook，Host 订阅与重放保持既有语义；任务查询携带已选 session ID 进行完整 scope 路由。
 
 ## 验证记录（2026-10-21）
 

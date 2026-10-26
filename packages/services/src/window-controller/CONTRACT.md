@@ -2,6 +2,8 @@
 
 Controller 只聚合任务列表投影与列表写路由。`IWindowWorkspaceService` 提供已授权窗口的远端目录与 scoped 服务代理；文件、Git、工作树、conversation 等业务仍由注册表当前 source 的公开服务执行。
 
+Controller 的 workspace 查询 scope 可携带 `remoteSessionId`，由原连接注册表按 ID + path + identity 精确解析当前 attachment。显式 ID 错误或不匹配必须拒绝，不退回其他会话；未提供 ID 的旧查询继续只允许唯一来源。本地 scope 保持路径 fallback。来源重读与已有 task address 的写路由必须保留其 session ID，不降低 generation、owner/lease 或 stale-run 校验；字段不参与任务身份或持久化，不修改 Agent stdio 协议。
+
 目录由 WindowRemoteConnectionRegistry 的当前 session 派生。调用必须包含完整 session/path/identity/generation；离线、换代、错 scope 及迟到回包拒绝，不回退本机。目录订阅先于初读，客户端以事件代际丢弃旧初读。每设备 carrier 复用既有 continuous/replayable wrapper，释放 facade 只清理当前 attachment 的订阅和 carrier。
 
 客户端接口示例：

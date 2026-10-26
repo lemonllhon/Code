@@ -17,6 +17,7 @@ const files = [
   "packages/desktop/src/host/windowWorkspaceAttachmentService.test.ts",
   "packages/desktop/src/host/windowWorkspaceReconnectOwner.test.ts",
   "packages/desktop/src/host/windowRemoteConnectionRegistry.test.ts",
+  "packages/desktop/src/host/windowHostControllerService.test.ts",
   "packages/desktop/src/host/hostLifecycle.test.ts",
   "packages/desktop/src/host/remoteWorkspaceServiceCollection.projectNative.test.ts",
   "packages/desktop/src/host/remoteWorkspaceServiceCollection.runtimeEnvironment.test.ts",

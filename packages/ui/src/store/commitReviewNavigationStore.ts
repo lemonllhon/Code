@@ -23,6 +23,7 @@ export type GitWorkbenchView =
 interface PaneNavigation {
   token: string;
   open: () => void;
+  openWindow?: () => void;
   close: () => void;
   selectView: (view: GitWorkbenchView) => void;
 }
@@ -37,7 +38,9 @@ interface CommitReviewNavigationState {
   paneNavigation: Record<string, PaneNavigation>;
   registerPaneNavigation: (key: string, value: PaneNavigation) => void;
   removePaneNavigation: (key: string, token: string) => void;
-  revealPane: (key: string) => boolean;
+  revealPane: (key: string, presentation?: "window") => boolean;
+  windowRequests: Record<string, string>;
+  consumeWindowRequest: (key: string, token: string) => boolean;
   selectPaneView: (key: string, view: GitWorkbenchView) => void;
   paneHosts: Record<string, PaneHost>;
   registerPaneHost: (key: string, value: PaneHost) => void;
@@ -75,11 +78,26 @@ export const useCommitReviewNavigationStore = create<CommitReviewNavigationState
     const { [key]: removed, ...paneNavigation } = get().paneNavigation;
     void removed;
     set({ paneNavigation });
+    const request = get().windowRequests[key];
+    if (request) get().consumeWindowRequest(key, request);
   },
-  revealPane: (key) => {
+  windowRequests: {},
+  consumeWindowRequest: (key, token) => {
+    if (get().windowRequests[key] !== token) return false;
+    const { [key]: consumed, ...windowRequests } = get().windowRequests;
+    void consumed;
+    set({ windowRequests });
+    return true;
+  },
+  revealPane: (key, presentation) => {
     const navigation = get().paneNavigation[key];
     if (navigation) {
-      navigation.open();
+      if (presentation === "window" && navigation.openWindow) {
+        set((state) => ({
+          windowRequests: { ...state.windowRequests, [key]: crypto.randomUUID() },
+        }));
+        navigation.openWindow();
+      } else navigation.open();
       return true;
     }
     const host = get().paneHosts[key];

@@ -174,6 +174,7 @@ export function useAppPanels(options: {
     | "onBrowserViewRestore"
     | "browserViewCloseTab"
     | "browserViewEnsureResident"
+    | "openToolWindow"
   >;
 }) {
   const {
@@ -824,7 +825,7 @@ export function useAppPanels(options: {
   ]);
 
   const openGitView = useCallback(
-    (view: GitWorkbenchView) => {
+    (view: GitWorkbenchView, reveal = true) => {
       commitOpenedSidePaneState((current) => {
         const ownerTaskId = sidePaneOwnerIdRef.current;
         if (
@@ -839,7 +840,7 @@ export function useAppPanels(options: {
         const next = activateGitSidePane(current, view, ownerTaskId);
         // 文件变更查找只需要“确保 Git 面板打开”，不能复用 toggle。
         // 如果当前已经在 Git tab 上，toggle 会把它关掉，导致切到文件变更范围反而看不到内容。
-        revealSidePaneForCurrentOwner();
+        if (reveal) revealSidePaneForCurrentOwner();
         logger.info(
           `[App] 打开右侧面板 mode=git workspace=${workspaceAbsPath} tabs=${next.tabs.length}`,
         );
@@ -1402,6 +1403,10 @@ export function useAppPanels(options: {
     store.registerPaneNavigation(key, {
       token,
       open: () => openGitView("review"),
+      // 自动审核使用原 tab/控制器，只改变呈现位置；无原生能力和手机沿用既有面板。
+      ...(isDesktop && !isNarrowWebLayout && platform?.openToolWindow && !isOfficeMode
+        ? { openWindow: () => openGitView("review", false) }
+        : {}),
       close: handleCloseSidePane,
       selectView: openGitView,
     });
@@ -1413,6 +1418,10 @@ export function useAppPanels(options: {
     sidePaneOwnerId,
     openGitView,
     handleCloseSidePane,
+    isDesktop,
+    isNarrowWebLayout,
+    platform,
+    isOfficeMode,
   ]);
   const handleToggleSidePaneCollapse = useCallback(() => {
     changeSidePaneCollapsedPreference(!sidePaneCollapsedRef.current);

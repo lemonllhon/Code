@@ -4,6 +4,61 @@ import { join } from "node:path";
 import test from "node:test";
 import { publishFixture } from "./gitPublishTestHelpers.js";
 
+test("普通手动提交不因全仓索引超过 512KB 失败，并保留其它已暂存文件", async (t) => {
+  const f = await publishFixture(t);
+  const blob = (await f.git("rev-parse", "HEAD:a.txt")).trim();
+  const entries = Array.from(
+    { length: 6000 },
+    (_, i) =>
+      `100644 ${blob}\tlarge-index/${String(i).padStart(5, "0")}-${"long-path".repeat(6)}.ts\n`,
+  ).join("");
+  const added = await f.command.run({
+    cwd: f.root,
+    args: ["update-index", "--index-info"],
+    stdin: entries,
+  });
+  assert.equal(added.exitCode, 0);
+  await f.git("commit", "-qm", "large index");
+  const skipped = await f.command.run({
+    cwd: f.root,
+    args: ["update-index", "-z", "--skip-worktree", "--stdin"],
+    stdin:
+      entries
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.split("\t")[1])
+        .join("\0") + "\0",
+  });
+  assert.equal(skipped.exitCode, 0);
+  await writeFile(join(f.root, "a.txt"), "selected\n");
+  await writeFile(join(f.root, "b.txt"), "other staged\n");
+  await f.git("add", "b.txt");
+  const result = await f.service.commit({ ...f.request, message: "fix: manual", paths: ["a.txt"] });
+  assert.equal(result.commitHash, (await f.git("rev-parse", "HEAD")).trim());
+  assert.equal(await f.git("show", "HEAD:a.txt"), "selected\n");
+  assert.equal(await f.git("show", "HEAD:b.txt"), "two\n");
+  assert.equal(await f.git("show", ":b.txt"), "other staged\n");
+  assert.equal((await f.git("diff", "--cached", "--name-only")).trim(), "b.txt");
+});
+
+test("普通提交排空超限 Hook 日志，Hook 完成后只产生一次提交", async (t) => {
+  const f = await publishFixture(t);
+  await f.hook(
+    "pre-commit",
+    `i=0\nwhile [ "$i" -lt 8000 ]; do\n  printf '${"log".repeat(30)}\\n'\n  i=$((i+1))\ndone\nprintf done > .git/hook-finished`,
+  );
+  await writeFile(join(f.root, "a.txt"), "selected\n");
+  const result = await f.service.commit({
+    ...f.request,
+    message: "fix: verbose hook",
+    paths: ["a.txt"],
+  });
+  assert.equal(await readFile(join(f.root, ".git/hook-finished"), "utf8"), "done");
+  assert.equal(result.commitHash, (await f.git("rev-parse", "HEAD")).trim());
+  assert.equal((await f.git("rev-list", "--count", "HEAD")).trim(), "2");
+  assert.match(result.warning ?? "", /已成功/);
+});
+
 test("publish fingerprints use all tracked/untracked bytes, index flags, HEAD and branch, not cached line counts", async (t) => {
   const f = await publishFixture(t);
   await mkdir(join(f.root, "sub"));

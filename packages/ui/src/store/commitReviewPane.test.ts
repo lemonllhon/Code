@@ -5,6 +5,55 @@ import {
   useCommitReviewNavigationStore,
 } from "./commitReviewNavigationStore.js";
 
+test("独立审核意图只交给同一身份/会话的窗口入口，旧 token 不消费新请求", () => {
+  const key = commitReviewNavigationKey("/repo", "remote", "window");
+  const store = useCommitReviewNavigationStore.getState();
+  let paneOpens = 0;
+  let windowOpens = 0;
+  store.registerPaneNavigation(key, {
+    token: "window",
+    open: () => {
+      paneOpens++;
+    },
+    openWindow: () => {
+      windowOpens++;
+    },
+    close() {},
+    selectView() {},
+  });
+  assert.equal(store.revealPane(key, "window"), true);
+  const first = useCommitReviewNavigationStore.getState().windowRequests[key]!;
+  assert.ok(first);
+  store.revealPane(key, "window");
+  assert.equal(store.consumeWindowRequest(key, first), false);
+  assert.equal(paneOpens, 0);
+  assert.equal(windowOpens, 2);
+  assert.equal(
+    store.consumeWindowRequest(key, useCommitReviewNavigationStore.getState().windowRequests[key]!),
+    true,
+  );
+  store.removePaneNavigation(key, "window");
+  assert.equal(store.revealPane(key, "window"), false);
+});
+
+test("Web/手机无工具窗口能力时，自动审核仍打开原有面板", () => {
+  const key = commitReviewNavigationKey("/repo", undefined, "web");
+  const store = useCommitReviewNavigationStore.getState();
+  let opens = 0;
+  store.registerPaneNavigation(key, {
+    token: "web",
+    open: () => {
+      opens++;
+    },
+    close() {},
+    selectView() {},
+  });
+  assert.equal(store.revealPane(key, "window"), true);
+  assert.equal(opens, 1);
+  assert.equal(useCommitReviewNavigationStore.getState().windowRequests[key], undefined);
+  store.removePaneNavigation(key, "web");
+});
+
 test("审核导航按原项目身份和会话隔离；重复打开为激活；旧清理不能删除新注册", () => {
   const store = useCommitReviewNavigationStore.getState();
   const key = commitReviewNavigationKey("/repo", "host-a/repo", "a");

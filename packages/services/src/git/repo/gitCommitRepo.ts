@@ -24,7 +24,7 @@ export async function commitWithGit(
   const cwd = resolution.repoRoot;
   const run = async (args: string[], extra: Partial<GitCommandExecutionOptions> = {}) => {
     const result = await command.run({ cwd, args: ["--literal-pathspecs", ...args], ...extra });
-    ensureGitCommandSucceeded("git commit", result);
+    ensureGitCommandSucceeded(`git ${args[0]}`, result);
     return result.stdout;
   };
   const repoPaths = paths?.length
@@ -69,8 +69,11 @@ export async function commitWithGit(
       }
     }
     const indexArgs = ["ls-files", "--stage", "-v", "-z"];
-    const candidateEntries = await run(indexArgs, env ? { env } : {});
-    const realEntries = env ? await run(indexArgs) : candidateEntries;
+    // 整仓索引可能远超普通日志配额；摘要覆盖原来的全部字段，仍检测 Hook 和其它进程的暂存区写入。
+    const indexFingerprint = (indexEnv?: NodeJS.ProcessEnv) =>
+      run(indexArgs, { env: indexEnv, stdoutMode: "sha256" });
+    const candidateEntries = await indexFingerprint(env);
+    const realEntries = env ? await indexFingerprint() : candidateEntries;
     const reflogAction = `lcode commit ${randomUUID()}`;
     const result = await command.run({
       cwd,
@@ -87,6 +90,7 @@ export async function commitWithGit(
         ...(!env && repoPaths.length ? ["--", ...repoPaths] : []),
       ],
       env: { ...env, GIT_REFLOG_ACTION: reflogAction },
+      outputLimitBehavior: "truncate",
     });
     const matches = [...result.stdout.matchAll(/^\[[^\r\n]* ([0-9a-f]{40}|[0-9a-f]{64})\] /gm)];
     let commitHash = matches.at(-1)?.[1];
@@ -128,8 +132,8 @@ export async function commitWithGit(
     let indexUnchanged = false;
     try {
       indexUnchanged =
-        (await run(indexArgs, env ? { env } : {})) === candidateEntries &&
-        (!env || (await run(indexArgs)) === realEntries);
+        (await indexFingerprint(env)) === candidateEntries &&
+        (!env || (await indexFingerprint()) === realEntries);
       if (!indexUnchanged)
         committed.warning = [
           committed.warning,

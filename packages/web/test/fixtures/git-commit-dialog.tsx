@@ -48,6 +48,7 @@ import {
   useCommitReviewNavigationStore,
 } from "@/store/commitReviewNavigationStore.js";
 import { platform } from "./git-backup-platform.js";
+import { services as detachedServices } from "./git-session-refresh-runtime.js";
 import { createPublishFixture } from "./git-publish-fixture-service.js";
 import { FixtureReviewPreview } from "./review-preview.js";
 import { createReviewWorkspaceFixture } from "./review-workspace-service.js";
@@ -168,8 +169,32 @@ function file(path: string): GitFileChange {
   };
 }
 const clipboardCopies: string[] = [];
+const desktopReview = new URLSearchParams(location.search).has("desktopReview");
+let toolWindowCount = 0;
 const fixturePlatform = {
   ...platform,
+  ...(desktopReview
+    ? {
+        openToolWindow(options: { width: number; height: number }) {
+          const target = window.open(
+            "about:blank",
+            "_blank",
+            `width=${options.width},height=${options.height}`,
+          );
+          if (!target) return null;
+          toolWindowCount++;
+          return {
+            document: target.document,
+            focus: () => target.focus(),
+            close: () => target.close(),
+            onCloseRequested: (handler: () => void) => {
+              target.addEventListener("beforeunload", handler);
+              return () => target.removeEventListener("beforeunload", handler);
+            },
+          };
+        },
+      }
+    : {}),
   async writeClipboardText(text: string) {
     clipboardCopies.push(text);
   },
@@ -410,6 +435,7 @@ const services = {
       }) satisfies WorktreeBinding,
   },
   lcodeAgentService: {
+    ...detachedServices.lcodeAgentService,
     async listSessionSubagents({ sessionId }: { sessionId: string }) {
       return {
         revision: 1,
@@ -419,6 +445,8 @@ const services = {
       };
     },
   },
+  systemService: detachedServices.systemService,
+  fileWatcherService: detachedServices.fileWatcherService,
 } as unknown as IServiceAccessor;
 if (useProductionSidePane) {
   const registry = useRemoteWorkspaceSessionStore.getState();
@@ -586,6 +614,13 @@ function FixtureApp() {
         workspaceIdentity,
         scopeId: JSON.stringify([sessionId, logEpoch]),
       }),
+    toolWindowCount: () => toolWindowCount,
+    windowNavigation: () => ({
+      requests: useCommitReviewNavigationStore.getState().windowRequests,
+      entries: Object.entries(useCommitReviewNavigationStore.getState().paneNavigation).map(
+        ([key, value]) => ({ key, window: Boolean(value.openWindow) }),
+      ),
+    }),
     navigationReady: () =>
       Boolean(
         useCommitReviewNavigationStore.getState().paneNavigation[
@@ -699,6 +734,7 @@ function FixtureApp() {
                 executionIdentity: executionWorkspaceIdentity,
                 remoteSessionId: previewRemoteSessionId,
                 sessionId,
+                desktop: desktopReview,
               }
             : undefined
         }

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { createHash } from "node:crypto";
 import { GIT_NOT_AVAILABLE_ERROR_CODE } from "@lcode/shared";
 import type { GitAuthenticationReference } from "@lcode/shared";
 import { DEFAULT_GIT_COMMAND_TIMEOUT_MS, DEFAULT_GIT_OUTPUT_BYTES } from "../config.js";
@@ -14,6 +15,8 @@ export interface GitCommandExecutionOptions {
   args: string[];
   timeoutMs?: number;
   maxOutputBytes?: number;
+  stdoutMode?: "sha256";
+  outputLimitBehavior?: "truncate";
   env?: NodeJS.ProcessEnv;
   authentication?: GitAuthenticationReference;
 }
@@ -113,6 +116,7 @@ export function createGitCommandProvider(options?: {
       return await new Promise<GitCommandExecutionResult>((resolve) => {
         let stdout = "";
         let stderr = "";
+        const stdoutHash = command.stdoutMode === "sha256" ? createHash("sha256") : undefined;
         // Git 管道块可能在中文/emoji 的 UTF-8 字节中间结束；逐块 toString 会改写 blob，
         // 使冻结审核的哈希校验把有效中文误判为二进制。两条流分别连续解码，保留原字节限额。
         const stdoutDecoder = new StringDecoder("utf8");
@@ -142,7 +146,7 @@ export function createGitCommandProvider(options?: {
             binaryPath,
             cwd: command.cwd,
             args: command.args,
-            stdout,
+            stdout: stdoutHash ? stdoutHash.digest("hex") : stdout,
             stderr,
             exitCode,
             signal,
@@ -212,7 +216,12 @@ export function createGitCommandProvider(options?: {
         }, timeoutMs);
 
         const appendChunk = (chunk: Buffer, target: "stdout" | "stderr") => {
-          if (outputTruncated) {
+          if (target === "stdout" && stdoutHash) {
+            // 全索引只需比较原始字节；流式摘要保留完整校验，避免仓库大小触发日志上限。
+            stdoutHash.update(chunk);
+            return;
+          }
+          if (outputTruncated && command.outputLimitBehavior !== "truncate") {
             return;
           }
 
@@ -220,16 +229,20 @@ export function createGitCommandProvider(options?: {
           const currentBytes = target === "stdout" ? stdoutBytes : stderrBytes;
           if (currentBytes + byteLength > maxOutputBytes) {
             outputTruncated = true;
-            child.kill();
-            return;
+            if (command.outputLimitBehavior !== "truncate") {
+              child.kill();
+              return;
+            }
+            // commit/Hook 的日志量不是执行失败；仅有界保留日志，继续排空管道直到 Git 退出。
+            chunk = chunk.subarray(0, Math.max(0, maxOutputBytes - currentBytes));
           }
 
           if (target === "stdout") {
             stdout += stdoutDecoder.write(chunk);
-            stdoutBytes += byteLength;
+            stdoutBytes += chunk.byteLength;
           } else {
             stderr += stderrDecoder.write(chunk);
-            stderrBytes += byteLength;
+            stderrBytes += chunk.byteLength;
           }
         };
 

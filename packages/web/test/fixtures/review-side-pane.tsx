@@ -55,6 +55,7 @@ export function FixtureReviewSidePane({
   remoteSessionId,
   sessionId,
   onSource,
+  desktop = false,
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
@@ -63,6 +64,7 @@ export function FixtureReviewSidePane({
   remoteSessionId?: string;
   sessionId: string;
   onSource?: (source: CodeViewerSource | null) => void;
+  desktop?: boolean;
 }) {
   const services = useServices();
   const platform = usePlatform();
@@ -73,7 +75,7 @@ export function FixtureReviewSidePane({
     workspaceRemoteSessionId: remoteSessionId,
     activeTaskId: sessionId,
     sidePaneOwnerId: sessionId,
-    isDesktop: false,
+    isDesktop: desktop,
     isNarrowWebLayout: narrow,
     defaultWhiteboardNamePrefix: "Fixture",
     platform,
@@ -94,6 +96,7 @@ export function FixtureReviewSidePane({
       // 否则卡片 z-20 会跨过测试壳遮挡 Git 子导航，制造生产布局没有的点击失败。
       style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 40 }}
       data-testid="fixture-review-side-pane"
+      data-collapsed={panels.isSidePaneCollapsed}
     >
       <style>
         {
@@ -105,7 +108,7 @@ export function FixtureReviewSidePane({
           <ResizablePanel id="conversation-column" defaultSize="25%" minSize="0px" />
           <AnimatedSidePanePanel
             services={services}
-            isDesktop={false}
+            isDesktop={desktop}
             isVisible={narrow ? !panels.isSidePaneCollapsed : side.isVisible}
             isNarrowWebLayout={narrow}
             onCloseSidePane={panels.handleCloseSidePane}

@@ -30,6 +30,8 @@ const noop = () => {};
 const subscribe = () => ({ dispose: noop });
 const path = "/fixture/same-path";
 const params = new URLSearchParams(location.search);
+const mixedLocalActivity = params.has("mixed-local-activity");
+let mixedConnected = false;
 const targets: RemoteTarget[] = [
   { kind: "ssh", host: "example.invalid", username: "fixture", port: 22 },
   { kind: "wsl", distro: "Fixture" },
@@ -84,7 +86,11 @@ const services = {
     }),
     listTaskList: async (query: {
       kind: string;
-      workspaceScopes: { workspacePath: string; workspaceIdentity?: string }[];
+      workspaceScopes: {
+        workspacePath: string;
+        workspaceIdentity?: string;
+        remoteSessionId?: string;
+      }[];
     }) => {
       queries.push(query);
       const selected = (params.has("empty") ? [] : items).filter(
@@ -100,6 +106,13 @@ const services = {
         await new Promise<void>((resolve, reject) => {
           pendingQueries.set(++querySerial, { resolve, reject });
         });
+      }
+      if (mixedConnected) {
+        const scope = query.workspaceScopes.find(
+          (scope) => scope.workspaceIdentity === tabs[1]!.workspaceIdentity,
+        );
+        if (scope && scope.remoteSessionId !== "ssh")
+          throw new Error("远程 workspace scope 匹配到多个 logical session");
       }
       return result;
     },
@@ -158,7 +171,9 @@ Object.assign(globalThis, {
       background = false,
       waiting = false,
     ) => {
-      for (const item of items.filter((item) => item.remoteSessionId === kind)) {
+      for (const item of items.filter((item) =>
+        kind === "local" ? !item.workspaceIdentity : item.remoteSessionId === kind,
+      )) {
         item.activity = {
           phase,
           lastActivityAt: now + ++seq,
@@ -182,12 +197,17 @@ function Fixture() {
   const [connection, setConnection] = useState("connected");
   const [selected, setSelected] = useState(tabs[1]!);
   const [expanded, setExpanded] = useState(true);
-  const [queryTabs, setQueryTabs] = useState(tabs);
+  const [queryTabs, setQueryTabs] = useState(() =>
+    mixedLocalActivity
+      ? tabs.map((tab) => (tab.id === "ssh" ? { ...tab, remoteSessionId: undefined } : tab))
+      : tabs,
+  );
   const [sortBy, setSortBy] = useState<"updated" | "created">("updated");
   const key = buildWorkspaceSessionKey(selected);
   const {
     items: tasks,
     loading,
+    error,
     syncingRemoteWorkspaces,
   } = useGlobalTaskList({
     kind: "timeline",
@@ -202,11 +222,23 @@ function Fixture() {
       <output
         data-testid="task-query-state"
         data-loading={loading}
+        data-error={error}
         data-syncing-remote={syncingRemoteWorkspaces}
         data-count={tasks.length}
       />
       {params.has("hold-queries") ? (
         <>
+          {mixedLocalActivity ? (
+            <button
+              data-testid="connect-mixed"
+              onClick={() => {
+                mixedConnected = true;
+                setQueryTabs(tabs);
+              }}
+            >
+              Connect mixed project
+            </button>
+          ) : null}
           <button data-testid="change-query" onClick={() => setSortBy("created")}>
             Change query
           </button>

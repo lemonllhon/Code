@@ -7,18 +7,21 @@ import { OwnerDocumentProvider } from "@/components/ui/owner-document.js";
 export function ReviewPanePortal({
   scope,
   open,
+  inWindow = false,
   children,
 }: {
   scope: string;
   open: boolean;
+  inWindow?: boolean;
   children: (visible: boolean) => ReactNode;
 }) {
   const host = useCommitReviewNavigationStore((state) => state.paneHosts[scope]);
   const navigation = useCommitReviewNavigationStore((state) => state.paneNavigation[scope]);
   useEffect(() => {
-    if (open) navigation?.open();
+    if (open)
+      useCommitReviewNavigationStore.getState().revealPane(scope, inWindow ? "window" : undefined);
     // 导航注册完成时补一次打开；隐藏和切工具不会改变注册 token，不能因迟到结果反复展开。
-  }, [open, navigation]);
+  }, [open, navigation, scope, inWindow]);
   return host
     ? createPortal(
         <OwnerDocumentProvider document={host.element.ownerDocument}>

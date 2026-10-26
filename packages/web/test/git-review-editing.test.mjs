@@ -3,6 +3,113 @@ import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+test(
+  "Desktop 生成并打开审核直接复用独立工具窗口，不展开侧栏或覆盖输入",
+  { timeout: 90000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html?desktopReview`);
+    await page.waitForFunction(() => globalThis.__gitCommitFixture?.navigationReady());
+    const popupReady = page.waitForEvent("popup", { timeout: 15000 }).catch(async (error) => {
+      throw new Error(
+        JSON.stringify({
+          errors,
+          navigation: await page.evaluate(() => globalThis.__gitCommitFixture.windowNavigation()),
+          text: (await page.locator("body").innerText()).slice(-1600),
+        }),
+        { cause: error },
+      );
+    });
+    await page.evaluate(() => globalThis.__gitCommitFixture.automatic());
+    const popup = await popupReady;
+    popup.on("pageerror", (error) => errors.push(error.message));
+    const input = popup.getByTestId("git-commit-message-input");
+    await input.waitFor({ timeout: 10000 }).catch(async (error) => {
+      throw new Error(
+        JSON.stringify({
+          errors,
+          popup: await popup.locator("body").innerText(),
+          main: (await page.locator("body").innerText()).slice(-500),
+          navigation: await page.evaluate(() => globalThis.__gitCommitFixture.windowNavigation()),
+        }),
+        { cause: error },
+      );
+    });
+    assert.equal(
+      await page.getByTestId("fixture-review-side-pane").getAttribute("data-collapsed"),
+      "true",
+    );
+    assert.equal(await input.inputValue(), "自动生成的中文提交纪要");
+    await input.fill("fix: keep my message");
+    await page.evaluate(() => globalThis.__gitCommitFixture.automatic());
+    assert.equal(await page.evaluate(() => globalThis.__gitCommitFixture.toolWindowCount()), 1);
+    assert.equal(await input.inputValue(), "fix: keep my message");
+    await mkdir("artifacts/git-review-editing", { recursive: true });
+    await popup.screenshot({ path: "artifacts/git-review-editing/automatic-review-window.png" });
+    await popup.getByTestId("git-review-acknowledge").check();
+    await popup.getByTestId("git-commit-action-item-commit").click();
+    await popup.getByTestId("git-commit-review-pane").waitFor({ state: "hidden" });
+    const calls = await page.evaluate(() =>
+      globalThis.__gitCommitFixture.publish.calls.filter((call) => call.method === "commit"),
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].params.message, "fix: keep my message");
+    assert.deepEqual(errors, []);
+  },
+);
+
+test("Desktop 输入框旁生成按钮直接打开独立审核窗口", { timeout: 90000 }, async (t) => {
+  const { browser, port } = await startWorkflowProgressBrowser(t);
+  for (const mode of ["draft", "draft-and-review"]) {
+    await t.test(mode, async (t) => {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      t.after(() => page.close());
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html?desktopReview&reviewMode=${mode}`,
+      );
+      await page.waitForFunction(() => globalThis.__gitCommitFixture?.navigationReady());
+      await page.evaluate(() => globalThis.__gitCommitFixture.holdGeneration());
+      const button = page.getByRole("button", { name: "生成提交草稿并打开审核", exact: true });
+      const opened = page.waitForEvent("popup", { timeout: 8000 });
+      await button.click();
+      const popup = await opened;
+      popup.on("pageerror", (error) => errors.push(error.message));
+      const input = popup.getByTestId("git-commit-message-input");
+      await input.waitFor();
+      await page.waitForFunction(() => globalThis.__gitCommitFixture.calls.length === 1);
+      assert.equal(await page.getByTestId("v4-composer-commit-summary").isDisabled(), true);
+      assert.equal(
+        await page.getByTestId("fixture-review-side-pane").getAttribute("data-collapsed"),
+        "true",
+      );
+      await page.evaluate(() => globalThis.__gitCommitFixture.release());
+      await popup.waitForFunction(
+        () =>
+          document.querySelector('[data-testid="git-commit-message-input"]')?.value ===
+          "修复 a 的布局适配",
+      );
+      assert.equal(
+        await page.getByTestId("fixture-review-side-pane").getAttribute("data-collapsed"),
+        "true",
+      );
+      assert.equal(await page.evaluate(() => globalThis.__gitCommitFixture.toolWindowCount()), 1);
+      assert.equal(await page.evaluate(() => globalThis.__gitCommitFixture.calls.length), 1);
+      await input.fill("fix: composer review window");
+      assert.equal(await input.inputValue(), "fix: composer review window");
+      assert.deepEqual(errors, []);
+      if (mode === "draft-and-review") {
+        await mkdir("artifacts/git-review-editing", { recursive: true });
+        await popup.screenshot({ path: "artifacts/git-review-editing/composer-review-window.png" });
+      }
+    });
+  }
+});
+
 test("提交消息编辑、范围与完成状态", { timeout: 150000 }, async (t) => {
   const { browser, port } = await startWorkflowProgressBrowser(t);
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });

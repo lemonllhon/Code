@@ -30,6 +30,7 @@ function buildWorkspaceScopes(
     const scope = {
       workspacePath: tab.workspacePath,
       ...(tab.workspaceIdentity ? { workspaceIdentity: tab.workspaceIdentity } : {}),
+      ...(tab.remoteSessionId?.trim() ? { remoteSessionId: tab.remoteSessionId.trim() } : {}),
     };
     scopes.set(
       JSON.stringify([tab.workspaceIdentity?.trim() || tab.workspacePath, tab.workspacePath]),
@@ -58,16 +59,6 @@ export function useGlobalTaskList(params: {
     controllerRegistry?.getRevision ?? zeroRevision,
     controllerRegistry?.getRevision ?? zeroRevision,
   );
-  const workspaceSignature = JSON.stringify(
-    params.workspaceTabs
-      .map(
-        (tab) => [tab.workspaceIdentity?.trim() || tab.workspacePath, tab.workspacePath] as const,
-      )
-      .sort(
-        ([leftKey, leftPath], [rightKey, rightPath]) =>
-          leftKey.localeCompare(rightKey) || leftPath.localeCompare(rightPath),
-      ),
-  );
   const workspaceSourceGenerationSignature = JSON.stringify(
     params.workspaceTabs
       .map(
@@ -87,9 +78,10 @@ export function useGlobalTaskList(params: {
   );
   const workspaceScopes = useMemo(
     () => buildWorkspaceScopes(params.workspaceTabs),
-    // workspaceSignature 是标准化后的 scope 值签名，避免父组件重建 tabs 数组时重复查询。
+    // 混合项目可能有同 scope 的多个 logical session；不能丢弃已选 attachment 再让 Host 猜测。
+    // 路由与值签名共同换代，避免 session 已连接但 query 仍保留连接前的无 ID scope。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [workspaceSignature],
+    [workspaceSourceGenerationSignature],
   );
   const taskListVersionSignature = useLCodeSessionStore((state) =>
     JSON.stringify(
@@ -228,8 +220,7 @@ export function useGlobalTaskList(params: {
 
   useEffect(() => {
     // 远程 workspace 从断开占位恢复为在线 session 时 identity/path 不变，
-    // taskListVersion 也可能尚未变化，旧缓存因此永久保留连接前的空结果。remoteSessionId
-    // 只作为 source 代际触发重查，不改变 workspaceIdentity 与 Controller 查询契约。
+    // taskListVersion 也可能尚未变化；携带当前 remoteSessionId 重查，身份仍由 identity/path 隔离。
     void load({
       controllerRevision,
       taskListVersionSignature,

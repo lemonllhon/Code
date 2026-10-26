@@ -103,6 +103,33 @@ test("105 个长中文/特殊文件名跨批审核，无数量限制且不改变
   assert.equal(await git("rev-parse", "HEAD"), head);
 });
 
+test("普通手动提交包含超过 100 个文件、二进制和大文本，不要求冻结内容审核", async (t) => {
+  const { root, git, service } = await fixture(t);
+  const paths = Array.from({ length: 105 }, (_, i) => `manual-${i}.ts`);
+  await Promise.all(paths.map((path) => writeFile(join(root, path), "selected\n")));
+  const binary = Buffer.from([0, 255, 1, 2]);
+  await writeFile(join(root, "binary.bin"), binary);
+  await writeFile(join(root, "large.txt"), "large text\n".repeat(150000));
+  const selected = [...paths, "binary.bin", "large.txt"];
+  const result = await service.commit({
+    workspacePath: root,
+    message: "fix: manual selected files",
+    paths: selected,
+  });
+  assert.equal(result.commitHash, (await git("rev-parse", "HEAD")).trim());
+  assert.equal(
+    (await git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD")).trim().split("\n")
+      .length,
+    selected.length,
+  );
+  assert.equal(
+    (await git("cat-file", "-s", "HEAD:large.txt")).trim(),
+    String(Buffer.byteLength("large text\n".repeat(150000))),
+  );
+  assert.deepEqual(await readFile(join(root, "binary.bin")), binary);
+  assert.equal((await git("status", "--porcelain")).trim(), "");
+});
+
 test("内容超限仍生成中文纪要，保留审核错误且不授予提交权限", async (t) => {
   const { root, git, prompts, service } = await fixture(t);
   const paths = ["large-a.ts", "large-b.ts", "large-c.ts"];

@@ -777,7 +777,24 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
     findSessionForWorkspace(params: {
       workspacePath: string;
       workspaceIdentity?: string;
+      remoteSessionId?: string;
     }): WindowRemoteLogicalSessionSnapshot | null {
+      if (params.remoteSessionId !== undefined) {
+        // 混合项目可复用物理连接建立多个 logical attachment；已知 ID 时必须精确路由，
+        // 但未知/错 scope 不能借用另一个候选，原无 ID 歧义防护也不能删除。
+        if (typeof params.remoteSessionId !== "string" || !params.remoteSessionId.trim())
+          throw new Error("远程 workspace scope 的 remoteSessionId 无效");
+        if (typeof params.workspaceIdentity !== "string" || !params.workspaceIdentity.trim())
+          throw new Error("远程 workspace scope 缺少 workspaceIdentity");
+        const session = sessionsById.get(params.remoteSessionId);
+        if (!session) throw new WindowRemoteConnectionUnavailableError(params.remoteSessionId);
+        if (
+          session.workspacePath !== params.workspacePath ||
+          session.workspaceIdentity !== params.workspaceIdentity
+        )
+          throw new Error("远程 workspace scope 与 logical session 不匹配");
+        return toSessionSnapshot(session);
+      }
       const matches = Array.from(sessionsById.values()).filter(
         (session) =>
           session.workspacePath === params.workspacePath &&

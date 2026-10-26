@@ -639,7 +639,8 @@ function GitActionMenuController({
       draftKey?: string,
     ) => {
       diffNavigation.clearReturn();
-      if (source !== "network") revealReviewPane();
+      // 输入框生成按钮的 composer 来源也应由 Portal 打开独立窗口，不能先展开右侧栏。
+      if (source === "toolbar") revealReviewPane();
       const upgradePassive = source !== "network" && lifecycle.current?.engaged === false;
       const draft = draftUI.read();
       const allowPrefill =
@@ -1445,7 +1446,13 @@ function GitActionMenuController({
     merge?: ReactNode,
     operation?: WorktreeIntegration | null,
   ) => (
-    <ReviewPanePortal scope={paneScope} open={commitDialogOpen && Boolean(lifecycle.current)}>
+    <ReviewPanePortal
+      scope={paneScope}
+      open={commitDialogOpen && Boolean(lifecycle.current)}
+      inWindow={
+        lifecycle.current?.source === "automatic" || lifecycle.current?.source === "composer"
+      }
+    >
       {(visible) => (
         <GitCommitReviewPane
           open={visible}

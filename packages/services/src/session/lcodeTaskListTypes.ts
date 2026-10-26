@@ -6,6 +6,8 @@ export type LCodeTaskListSortBy = "created" | "updated";
 export interface LCodeTaskListWorkspaceScope {
   workspacePath: string;
   workspaceIdentity?: string;
+  /** 窗口 Controller 的当前 attachment 路由；不参与 workspace 身份或 tasks-index 持久化。 */
+  remoteSessionId?: string;
   workspacePurpose?: WorkspacePurpose;
 }
 

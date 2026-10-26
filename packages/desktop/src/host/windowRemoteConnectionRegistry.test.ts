@@ -9,6 +9,65 @@ const targets: RemoteTarget[] = [
   { kind: "docker", container: "test-container" },
 ];
 
+test("workspace lookup preserves explicit logical sessions without weakening ambiguous legacy routing", async (t) => {
+  for (const target of targets) {
+    let serial = 0;
+    const registry = createWindowRemoteConnectionRegistry({
+      createId: () => `${target.kind}-${++serial}`,
+      connect: async () => ({ services: {}, dispose() {} }),
+    });
+    t.after(() => registry.dispose());
+    const scope = { workspacePath: "/fixture/mixed", workspaceIdentity: "fixture-identity" };
+    const first = await registry.connect({
+      requestId: "first",
+      target,
+      remoteAssets: {},
+      ...scope,
+    });
+    const second = await registry.connect({
+      requestId: "second",
+      target,
+      remoteAssets: {},
+      ...scope,
+    });
+    assert.throws(() => registry.findSessionForWorkspace(scope), /多个 logical session/);
+    for (const session of [first, second]) {
+      assert.equal(
+        registry.findSessionForWorkspace({ ...scope, remoteSessionId: session.remoteSessionId })
+          ?.remoteSessionId,
+        session.remoteSessionId,
+      );
+    }
+    for (const wrong of [
+      { ...scope, remoteSessionId: "missing" },
+      { ...scope, remoteSessionId: "" },
+      { ...scope, remoteSessionId: 42 as unknown as string },
+      { ...scope, remoteSessionId: first.remoteSessionId, workspacePath: "/wrong" },
+      { ...scope, remoteSessionId: first.remoteSessionId, workspaceIdentity: "other" },
+    ])
+      assert.throws(() => registry.findSessionForWorkspace(wrong));
+    await registry.disposeSession(first.remoteSessionId);
+    assert.throws(() =>
+      registry.findSessionForWorkspace({ ...scope, remoteSessionId: first.remoteSessionId }),
+    );
+    assert.equal(registry.findSessionForWorkspace(scope)?.remoteSessionId, second.remoteSessionId);
+    const unbound = await registry.connect({
+      requestId: "unbound-device",
+      target,
+      remoteAssets: {},
+      workspacePath: "/fixture/unbound",
+    });
+    assert.throws(
+      () =>
+        registry.findSessionForWorkspace({
+          workspacePath: "/fixture/unbound",
+          remoteSessionId: unbound.remoteSessionId,
+        }),
+      /workspaceIdentity/,
+    );
+  }
+});
+
 test("registry shutdown waits for every transport even when one disposal throws synchronously", async () => {
   const gate = Promise.withResolvers<void>();
   const calls: string[] = [];

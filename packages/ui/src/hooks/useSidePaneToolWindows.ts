@@ -133,7 +133,11 @@ export function useSidePaneToolWindows({
     }
   });
   const detach = useCallback(
-    async (id: string, position?: { left: number; top: number }) => {
+    async (
+      id: string,
+      position?: { left: number; top: number },
+      size?: { width: number; height: number },
+    ) => {
       const existing = windows.current.get(id);
       if (existing) {
         existing.handle.focus();
@@ -149,8 +153,8 @@ export function useSidePaneToolWindows({
         const bounds = surface.anchor.getBoundingClientRect();
         handle = platform.openToolWindow!({
           id: token,
-          width: Math.max(480, bounds.width),
-          height: Math.max(360, bounds.height),
+          width: Math.max(480, size?.width ?? bounds.width),
+          height: Math.max(360, size?.height ?? bounds.height),
           ...position,
         });
         if (!handle) throw new Error("window creation failed");

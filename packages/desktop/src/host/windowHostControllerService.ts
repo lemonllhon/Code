@@ -100,9 +100,7 @@ function sessionOverlay(
     updatedAt: summary.lastActivityAt,
     // 执行绑定只有 sessions-index 下发；不带上它，侧栏「工作树」分类在 Controller
     // 视图（时间线、工作树）会读不到绑定，派生会话被误判成普通任务。
-    ...(summary.executionBindingId
-      ? { executionBindingId: summary.executionBindingId }
-      : {}),
+    ...(summary.executionBindingId ? { executionBindingId: summary.executionBindingId } : {}),
     ...(summary.pendingInteraction
       ? {
           pendingInteraction: {
@@ -229,6 +227,7 @@ export function createWindowHostControllerRuntime(options: {
     return options.resolveSource({
       workspacePath: scope.workspacePath,
       ...(scope.workspaceIdentity ? { workspaceIdentity: scope.workspaceIdentity } : {}),
+      ...(scope.kind === "remote" ? { remoteSessionId: scope.remoteSessionId } : {}),
     });
   }
 
@@ -604,6 +603,7 @@ export function createWindowHostControllerRuntime(options: {
         const resolved = options.resolveSource({
           workspacePath: address.workspacePath,
           workspaceIdentity: address.workspaceIdentity,
+          remoteSessionId: address.remoteSessionId,
         });
         if (resolved) {
           // 只在整批结束后收敛投影，与 source 的一次事件共享 single-flight；刷新失败不改写已提交结果。
@@ -618,6 +618,7 @@ export function createWindowHostControllerRuntime(options: {
         const resolved = options.resolveSource({
           workspacePath: address.workspacePath,
           workspaceIdentity: address.workspaceIdentity,
+          remoteSessionId: address.remoteSessionId,
         });
         if (resolved) {
           // 删除已经持久成功，列表重查失败不能改报删除失败；后续事件仍会刷新投影。
@@ -632,6 +633,7 @@ export function createWindowHostControllerRuntime(options: {
         const resolved = options.resolveSource({
           workspacePath: address.workspacePath,
           ...(address.workspaceIdentity ? { workspaceIdentity: address.workspaceIdentity } : {}),
+          remoteSessionId: address.remoteSessionId,
         });
         if (resolved) {
           await refreshSource(resolved, true);
@@ -701,6 +703,9 @@ export function createWindowHostControllerRuntime(options: {
       const resolved = options.resolveSource({
         workspacePath: params.workspacePath,
         ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
+        ...(remoteAttachmentScope
+          ? { remoteSessionId: remoteAttachmentScope.remoteSessionId }
+          : {}),
       });
       if (
         remoteAttachmentScope &&

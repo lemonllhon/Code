@@ -4,6 +4,52 @@ import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "mixed project connection routes the chosen logical session during other local task activity",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(10000);
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/remote-workspace-status.html?hold-queries&mixed-local-activity${width === 390 ? "&english&theme=zai-light" : ""}`,
+      );
+      const state = page.getByTestId("task-query-state");
+      const pending = () =>
+        page.waitForFunction(() => globalThis.__remoteStatus.pendingQueries().length >= 3);
+      const settled = () =>
+        page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="task-query-state"]').dataset.loading === "false",
+        );
+      await pending();
+      await page.evaluate(() => globalThis.__remoteStatus.settleQueries());
+      await settled();
+      await page.getByTestId("connect-mixed").click();
+      await pending();
+      await page.evaluate(() => globalThis.__remoteStatus.settleQueries());
+      await settled();
+      assert.equal(
+        await state.getAttribute("data-error"),
+        "false",
+        "the selected remote session must reach Controller queries",
+      );
+      assert.equal(await state.getAttribute("data-count"), "4");
+      for (let frame = 0; frame < 5; frame++) {
+        await page.evaluate(() => globalThis.__remoteStatus.setActivity("local", "running"));
+        await pending();
+        assert.equal(await state.getAttribute("data-loading"), "false");
+        assert.equal(await page.getByText(/^(正在加载远端任务|Loading remote tasks)/).count(), 0);
+        await page.evaluate(() => globalThis.__remoteStatus.settleQueries());
+        await settled();
+        assert.equal(await state.getAttribute("data-error"), "false");
+      }
+      await page.close();
+    }
+  },
+);
+
+test(
   "remote task background refresh keeps populated and empty lists stable",
   { timeout: 120000 },
   async (t) => {
@@ -82,6 +128,10 @@ test(
         if (change === "replace-controller")
           await page.evaluate(() => globalThis.__remoteStatus.replaceController());
         else await page.getByTestId(change).click();
+        await page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="task-query-state"]').dataset.loading === "true",
+        );
         await pending();
         assert.equal(await state.getAttribute("data-loading"), "true");
         const oldRequests = await page.evaluate(() => globalThis.__remoteStatus.pendingQueries());

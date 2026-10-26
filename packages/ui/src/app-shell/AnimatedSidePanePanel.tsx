@@ -3,6 +3,10 @@ import { SidePaneGitState } from "@/app-shell/SidePaneGitState.js";
 import { useSidePaneToolWindows } from "@/hooks/useSidePaneToolWindows.js";
 import { SidePaneTabSurface } from "@/app-shell/SidePaneTabSurface.js";
 import {
+  commitReviewNavigationKey,
+  useCommitReviewNavigationStore,
+} from "@/store/commitReviewNavigationStore.js";
+import {
   sidePaneToolWindowKey,
   toolWindowWorkspaceKey,
   type SidePaneToolWindowOwner,
@@ -507,6 +511,23 @@ export function AnimatedSidePanePanel({
       }),
     [sidePaneOwnerId, tabs, workspaceKey],
   );
+  const reviewWindowRequests = useCommitReviewNavigationStore((state) => state.windowRequests);
+  useEffect(() => {
+    if (!toolWindows.available) return;
+    for (const tab of scopedTabs) {
+      if (tab.type !== "git") continue;
+      const key = commitReviewNavigationKey(workspaceKey, undefined, tab.ownerTaskId ?? "");
+      const token = reviewWindowRequests[key];
+      if (!token) continue;
+      const store = useCommitReviewNavigationStore.getState();
+      // 子组件 layout effect 已注册同一 DOM；一次消费后迁移，重复请求由工具窗口 owner 激活现有窗口。
+      if (!store.consumeWindowRequest(key, token)) continue;
+      const resourceKey = sidePaneToolWindowKey(workspaceKey, tab.id);
+      void toolWindows.detach(resourceKey, undefined, { width: 1100, height: 800 }).then(() => {
+        if (!toolWindows.isDetached(resourceKey)) store.paneNavigation[key]?.open();
+      });
+    }
+  }, [reviewWindowRequests, scopedTabs, toolWindows.available, toolWindows.detach]);
   const visibleTabs = useMemo(
     () => scopedTabs.filter((tab) => !toolWindows.isDetached(windowKey(tab.id))),
     [scopedTabs, toolWindows.version],
@@ -519,7 +540,18 @@ export function AnimatedSidePanePanel({
   const tabsScrollViewportRef = useRef<HTMLDivElement | null>(null);
   const tabsScrollContentRef = useRef<HTMLDivElement | null>(null);
   const [lockedContentWidthPx, setLockedContentWidthPx] = useState<number | null>(null);
-  const shouldMountContent = shouldMountSidePaneContent(isVisible, tabs);
+  // 自动独立窗口必须先在折叠面板中注册原 DOM；不能通过展开侧栏来触发挂载。
+  const shouldMountContent =
+    shouldMountSidePaneContent(isVisible, tabs) ||
+    scopedTabs.some(
+      (tab) =>
+        tab.type === "git" &&
+        Boolean(
+          reviewWindowRequests[
+            commitReviewNavigationKey(workspaceKey, undefined, tab.ownerTaskId ?? "")
+          ],
+        ),
+    );
   const [hasRenderedSidePane, setHasRenderedSidePane] = useState(shouldMountContent);
   const [isTabsOverflowing, setIsTabsOverflowing] = useState(false);
   const [tabsScrollMaskEdges, setTabsScrollMaskEdges] = useState<TabsScrollMaskEdges>({
