@@ -32,8 +32,9 @@ function RoamingCompanion({
     return () => query.removeEventListener("change", update);
   }, []);
   const held = hovered || focused;
-  const blocked = status === "error";
-  const action = held ? "waving" : blocked || reduced ? undefined : direction;
+  // 等待和完成并不代表仍在执行；往返只由原 Controller 的 running 投影放行。
+  const blocked = status !== "running";
+  const action = held ? "waving" : blocked ? "idle" : reduced ? undefined : direction;
   return (
     <div
       data-testid="pet-runway"

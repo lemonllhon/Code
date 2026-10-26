@@ -9,6 +9,7 @@ import {
   assertDesktopPetRest,
   assertPetMenu,
   assertPetRunway,
+  assertPetRunwayTaskStates,
   assertQuickPetExclusive,
   assertPetDismissalPreserved,
 } from "./desktop-pet-interaction-cases.mjs";
@@ -39,6 +40,7 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
   assert.equal(await page.evaluate(() => document.hasFocus()), true, "自动显示不能抢焦点");
   const petId = await pet.evaluate(() => window.name.slice("lcode-pet-".length));
   await assertPetRunway(page);
+  await assertPetRunwayTaskStates(page, page);
   await assertDesktopPetRest(page, pet);
   const native = await app.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows().find((win) => win !== globalThis.owner);
@@ -147,7 +149,8 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
   chat.setDefaultTimeout(15000);
   await chat.getByTestId("v4-composer-input").waitFor();
   await assertQuickPetExclusive(app, page, pet, chat);
-  await assertPetRunway(chat, true);
+  await assertPetRunway(chat, true, page);
+  await assertPetRunwayTaskStates(page, chat);
   assert.equal(await chat.getByTestId("v4-composer-input").innerText(), "独立宠物保留同一草稿");
   await chat.getByTestId("pet-companion").hover({ force: true });
   await chat.getByTestId("pet-companion").click();

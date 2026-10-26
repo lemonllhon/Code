@@ -44,6 +44,8 @@ import { QuickConversationSurface } from "@/quick-conversation/QuickConversation
 import { installQuickConversationFixture } from "./quick-conversation-fixture.js";
 import { installNativeQuickConversationPlatform } from "./quick-conversation-native-platform.js";
 import { PetSettingsSection } from "@/settings/PetSettingsSection.js";
+import { RemoteBrowserNavigationScopeContext } from "@/hooks/useRemoteBrowserNavigationPersistence.js";
+import { petDisplayModeSchema, type AppSettings } from "@lcode/shared";
 import { shouldIgnoreEscapeForStopGeneration } from "@/v4/composer/escapeStop.js";
 
 const query = new URLSearchParams(location.search);
@@ -185,7 +187,15 @@ services.worktreeService = {
 } as unknown as IServiceAccessor["worktreeService"];
 services.settingService.update = async (patch) => {
   fixture.updates.push(patch);
+  if (patch.desktopPetDisplayMode)
+    localStorage.setItem("fixture-pet-display", patch.desktopPetDisplayMode);
 };
+services.settingService.get = async () =>
+  ({
+    desktopPetDisplayMode: petDisplayModeSchema.parse(
+      localStorage.getItem("fixture-pet-display") ?? "all",
+    ),
+  }) as AppSettings;
 Object.assign(globalThis, { __sendFixture: fixture });
 
 function snapshot(sessionId: string): ConversationSnapshot {
@@ -637,29 +647,42 @@ function TimelineDepthFixture() {
 }
 
 createRoot(document.getElementById("root")!).render(
-  <ServiceProvider services={services}>
-    <PlatformProvider platform={composerPlatform}>
-      <TabStoreProvider>
-        <LCodeIntlProvider initialLocale={query.has("english") ? "en-US" : "zh-CN"}>
-          <TooltipProvider>
-            <V4ConversationContext value={context}>
-              {query.has("petSettings") ? (
-                <PetSettingsSection />
-              ) : query.has("retrySessions") ? (
-                <RoutingRetrySessionsFixture />
-              ) : query.has("pipelineRows") ? (
-                <PipelineRowsFixture />
-              ) : query.has("timelineDepth") ? (
-                <TimelineDepthFixture />
-              ) : query.has("permissionSwitch") ? (
-                <PermissionModeFixture view={view} existing={existing} />
-              ) : (
-                <App />
-              )}
-            </V4ConversationContext>
-          </TooltipProvider>
-        </LCodeIntlProvider>
-      </TabStoreProvider>
-    </PlatformProvider>
-  </ServiceProvider>,
+  <RemoteBrowserNavigationScopeContext.Provider
+    value={query.has("remoteControl") ? "fixture-remote-browser" : undefined}
+  >
+    <ServiceProvider services={services}>
+      <PlatformProvider platform={composerPlatform}>
+        <TabStoreProvider>
+          <LCodeIntlProvider initialLocale={query.has("english") ? "en-US" : "zh-CN"}>
+            <TooltipProvider>
+              <V4ConversationContext value={context}>
+                {query.has("petDisplaySettings") ? (
+                  <div className="flex h-dvh min-w-0">
+                    <aside className="w-72 shrink-0 p-3">
+                      <PetSettingsSection />
+                    </aside>
+                    <div className="min-w-0 flex-1">
+                      <App />
+                    </div>
+                  </div>
+                ) : query.has("petSettings") ? (
+                  <PetSettingsSection />
+                ) : query.has("retrySessions") ? (
+                  <RoutingRetrySessionsFixture />
+                ) : query.has("pipelineRows") ? (
+                  <PipelineRowsFixture />
+                ) : query.has("timelineDepth") ? (
+                  <TimelineDepthFixture />
+                ) : query.has("permissionSwitch") ? (
+                  <PermissionModeFixture view={view} existing={existing} />
+                ) : (
+                  <App />
+                )}
+              </V4ConversationContext>
+            </TooltipProvider>
+          </LCodeIntlProvider>
+        </TabStoreProvider>
+      </PlatformProvider>
+    </ServiceProvider>
+  </RemoteBrowserNavigationScopeContext.Provider>,
 );

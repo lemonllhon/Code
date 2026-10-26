@@ -30,14 +30,9 @@ function PetBody({
   const status = usePetActivity(scope);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  // 待输入仍是原任务状态，但呈现使用舒缓待机；手势方向优先于悬停挥手。
+  // 非运行统一待机，状态文字仍保留原任务事实；手势方向优先于悬停挥手。
   const action =
-    drag.action ??
-    (hovered || focused
-      ? "waving"
-      : status === "needsInput" || status === "ready"
-        ? "idle"
-        : undefined);
+    drag.action ?? (hovered || focused ? "waving" : status === "running" ? undefined : "idle");
   return (
     <button
       type="button"
@@ -66,6 +61,7 @@ export function DesktopPetSurface({
   id,
   ready,
   suspended,
+  showToggle = true,
   targetKey,
   scope,
   onActivate,
@@ -75,6 +71,7 @@ export function DesktopPetSurface({
   id: string;
   ready: boolean;
   suspended: boolean;
+  showToggle?: boolean;
   targetKey: string;
   scope: QuickConversationScope;
   onActivate: () => void;
@@ -95,19 +92,21 @@ export function DesktopPetSurface({
   return (
     <>
       {marketOpen ? <PetMarketDialog open onOpenChange={setMarketOpen} /> : null}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        data-testid="desktop-pet-toggle"
-        disabled={!ready}
-        aria-pressed={visible}
-        aria-label={label}
-        title={label}
-        onClick={() => (visible ? native.hide() : native.show())}
-      >
-        {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-      </Button>
-      {native.failed ? (
+      {showToggle ? (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          data-testid="desktop-pet-toggle"
+          disabled={!ready}
+          aria-pressed={visible}
+          aria-label={label}
+          title={label}
+          onClick={() => (visible ? native.hide() : native.show())}
+        >
+          {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+        </Button>
+      ) : null}
+      {showToggle && native.failed ? (
         <span role="alert" className="text-ui-xs text-destructive">
           {intl.formatMessage({ id: "petMarket.windowFailed" })}
         </span>

@@ -1,4 +1,11 @@
 export const petMarketZhCN = {
+  "petMarket.displayMode": "显示位置",
+  "petMarket.display.all": "全部",
+  "petMarket.display.conversation": "仅会话",
+  "petMarket.display.quick": "仅快捷对话",
+  "petMarket.display.desktop": "仅桌面",
+  "petMarket.display.off": "关闭",
+  "petMarket.displaySaveFailed": "无法保存宠物显示位置，请重试。",
   "petMarket.importCodex": "从 Codex 导入",
   "petMarket.importDescription": "从本机 Codex 宠物目录复制素材，原目录保持不变。",
   "petMarket.importFailed": "无法读取 Codex 宠物目录，请重新打开导入窗口。",
@@ -52,6 +59,13 @@ export const petMarketZhCN = {
   "petMarket.talkTo": "与 {name} 对话，也可拖入文件",
 };
 export const petMarketEnUS = {
+  "petMarket.displayMode": "Display location",
+  "petMarket.display.all": "All",
+  "petMarket.display.conversation": "Conversation only",
+  "petMarket.display.quick": "Quick chat only",
+  "petMarket.display.desktop": "Desktop only",
+  "petMarket.display.off": "Off",
+  "petMarket.displaySaveFailed": "Could not save the pet display location. Try again.",
   "petMarket.importCodex": "Import from Codex",
   "petMarket.importDescription":
     "Copy pets from this computer’s Codex library. Source files stay unchanged.",

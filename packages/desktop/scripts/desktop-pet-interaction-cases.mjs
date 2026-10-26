@@ -26,8 +26,11 @@ export async function assertPetActionFrames(preview) {
     );
 }
 
-export async function assertPetRunway(page, compact = false) {
-  if (!compact) await page.evaluate(() => globalThis.__quickFixture.update("waiting", "running"));
+export async function assertPetRunway(page, compact = false, owner = page) {
+  await owner.evaluate(() => {
+    globalThis.__quickFixture.update("done", "idle");
+    globalThis.__quickFixture.update("waiting", "running");
+  });
   const companion = page.getByTestId("pet-companion");
   const runner = page.getByTestId("pet-patrol-runner");
   await runner.waitFor();
@@ -156,7 +159,7 @@ export async function assertDesktopPetRest(owner, pet) {
   await pet.mouse.move(0, 0);
   await owner.waitForFunction(() => {
     const pet = document.querySelector('[data-testid="pet-companion"] [data-action]');
-    return pet?.dataset.action === "runningRight" || pet?.dataset.action === "runningLeft";
+    return pet?.dataset.action === "idle";
   });
   await pet.waitForFunction(
     () =>
@@ -193,6 +196,58 @@ export async function assertDesktopPetRest(owner, pet) {
       "idle",
   );
   await owner.evaluate(() => globalThis.__quickFixture.update("waiting", "running"));
+}
+
+export async function assertPetRunwayTaskStates(owner, surface) {
+  await owner.mouse.move(0, 0);
+  await surface.mouse.move(0, 0);
+  await owner.evaluate(() => {
+    globalThis.__quickFixture.update("done", "idle");
+    globalThis.__quickFixture.update("running", "idle");
+  });
+  const runner = surface.getByTestId("pet-patrol-runner");
+  for (const [task, state, expected, action] of [
+    ["waiting", "running", "running", null],
+    ["waiting", "waiting", "needsInput", "idle"],
+    ["waiting", "running", "running", null],
+    ["waiting", "error", "error", "idle"],
+    ["waiting", "idle", "idle", "idle"],
+    ["done", "completed", "ready", "idle"],
+    ["done", "running", "running", null],
+  ]) {
+    await owner.evaluate(
+      ([task, state]) => globalThis.__quickFixture.update(task, state),
+      [task, state],
+    );
+    await surface.waitForFunction(
+      ([status, action]) => {
+        const pet = document.querySelector('[data-testid="pet-companion"]');
+        const runner = document.querySelector('[data-testid="pet-patrol-runner"]');
+        const currentAction = pet?.querySelector("[data-action]")?.dataset.action;
+        return (
+          pet?.dataset.status === status &&
+          getComputedStyle(runner).animationPlayState ===
+            (status === "running" ? "running" : "paused") &&
+          (action
+            ? currentAction === action
+            : ["runningLeft", "runningRight"].includes(currentAction))
+        );
+      },
+      [expected, action],
+    );
+    if (expected !== "running") {
+      const x = (await runner.boundingBox()).x;
+      await surface.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      assert.ok(Math.abs((await runner.boundingBox()).x - x) <= 1, `${expected} 时不能走动`);
+    }
+  }
+  await owner.evaluate(() => {
+    globalThis.__quickFixture.update("waiting", "running");
+    globalThis.__quickFixture.update("running", "running");
+    globalThis.__quickFixture.update("done", "completed");
+  });
 }
 
 export async function assertQuickPetExclusive(app, owner, pet, chat) {

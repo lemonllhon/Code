@@ -44,6 +44,23 @@ test("快捷对话共享真实 Composer、附件和 Controller 状态", { timeou
     });
   }
 
+  await t.test("CF 远控隐藏宠物与快捷入口，Composer 照常发送", async () => {
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(url + "&remoteControl");
+      await page.getByTestId("v4-composer-input").fill("远控直接发送");
+      assert.equal(await page.getByTestId("conversation-pet-bar").count(), 0);
+      assert.equal(await page.getByTestId("quick-conversation-open").count(), 0);
+      assert.equal(await page.getByTestId("pet-market-open").count(), 0);
+      assert.equal(await page.getByTestId("pet-runway").count(), 0);
+      await page.getByTestId("v4-composer-send").click();
+      await page.waitForFunction(() => globalThis.__sendFixture.calls.length === 1);
+    }
+    await page.goto(url + "&petDisplaySettings&remoteControl");
+    await page.getByTestId("v4-composer-input").waitFor();
+    assert.equal(await page.getByTestId("pet-settings").count(), 0);
+  });
+
   await t.test("低高度 Mini 的长回复独立滚动，多行输入保持贴底", async () => {
     await page.setViewportSize({ width: 390, height: 420 });
     await page.goto(url);

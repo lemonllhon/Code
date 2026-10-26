@@ -1,5 +1,16 @@
 import { z } from "zod";
 
+export const petDisplayModeSchema = z.enum(["all", "conversation", "quick", "desktop", "off"]);
+export type PetDisplayMode = z.infer<typeof petDisplayModeSchema>;
+/** 显示策略只派生呈现位置；全部模式交接，单位置模式不迁移。 */
+export function petDisplaySurfaces(mode: PetDisplayMode, quickOpen: boolean) {
+  return {
+    conversation: mode === "conversation" || (mode === "all" && !quickOpen),
+    quick: quickOpen && (mode === "quick" || mode === "all"),
+    desktop: mode === "desktop" || (mode === "all" && !quickOpen),
+  };
+}
+
 export const petIdSchema = z
   .string()
   .regex(

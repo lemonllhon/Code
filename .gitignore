@@ -524,3 +524,4 @@ nul
 !/packages/desktop/scripts/desktop-pet-window.e2e.test.mjs
 !/packages/desktop/scripts/desktop-pet-window-fixture.mjs
 !/packages/desktop/scripts/desktop-pet-interaction-cases.mjs
+!/packages/desktop/scripts/pet-display.e2e.test.mjs

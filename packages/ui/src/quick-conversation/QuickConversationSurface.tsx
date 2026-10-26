@@ -12,6 +12,8 @@ import { PetCompanion } from "@/pet-market/PetCompanion.js";
 import { DesktopPetSurface } from "@/pet-market/DesktopPetSurface.js";
 import { PetMarketLauncher } from "@/pet-market/PetMarketDialog.js";
 import { usePetMarket } from "@/hooks/usePetMarket.js";
+import { usePetDisplaySettings } from "@/hooks/usePetDisplaySettings.js";
+import { petDisplaySurfaces } from "@lcode/shared";
 import type { ConversationDropTargetController } from "@/v4/composer/conversationDropTarget.js";
 import {
   QuickConversationPanel,
@@ -29,7 +31,7 @@ export interface QuickConversationSurfaceProps extends Omit<
 
 /** 原生/页内呈现共用同一 portal 和 Composer，Main 不持有会话事实。 */
 export function QuickConversationSurface({
-  enabled = true,
+  enabled: requestedEnabled = true,
   dropController,
   children,
   onSelectSession,
@@ -37,6 +39,9 @@ export function QuickConversationSurface({
   ...panel
 }: QuickConversationSurfaceProps) {
   const { intl } = useLCodeIntl();
+  const display = usePetDisplaySettings();
+  // CF 远控只使用原 Composer，不登记快捷目标或保留宠物入口占位。
+  const enabled = requestedEnabled && !display.remoteControl;
   const { library } = usePetMarket();
   const hasPet = library.items.some((pet) => pet.id === library.activeId);
   const shortcutLabel = useShortcutCommandLabel("openQuickConversation");
@@ -56,6 +61,10 @@ export function QuickConversationSurface({
   ]);
   const [openedTarget, setOpenedTarget] = useState<string | null>(null);
   const open = enabled && openedTarget === targetKey;
+  const placements = petDisplaySurfaces(display.mode, open);
+  const hasConversationPet = hasPet && display.ready && placements.conversation;
+  const showQuickPet = hasPet && display.ready && placements.quick;
+  const hidePetBar = hasPet && display.ready && display.mode === "all" && open;
   const close = useCallback(() => setOpenedTarget(null), []);
   const native = useQuickConversationWindow({ enabled, targetKey, onWake: start, onHide: close });
   function start() {
@@ -129,8 +138,8 @@ export function QuickConversationSurface({
       {enabled ? (
         <div
           data-testid="conversation-pet-bar"
-          hidden={hasPet && open}
-          className={`group/pet-bar min-w-0 items-center gap-1 px-2 pb-1 ${hasPet && open ? "hidden" : "flex"}`}
+          hidden={hidePetBar}
+          className={`group/pet-bar min-w-0 items-center gap-1 px-2 pb-1 ${hidePetBar ? "hidden" : "flex"}`}
         >
           <div
             className="min-w-0 flex-1"
@@ -141,7 +150,7 @@ export function QuickConversationSurface({
               start();
             }}
           >
-            {!open ? (
+            {hasConversationPet ? (
               <PetCompanion
                 scope={panel}
                 onActivate={() => {
@@ -154,7 +163,7 @@ export function QuickConversationSurface({
           <div
             data-testid="pet-runway-controls"
             className={
-              hasPet
+              hasConversationPet
                 ? "flex shrink-0 flex-col items-center gap-1 opacity-0 transition-opacity group-hover/pet-bar:opacity-100 group-focus-within/pet-bar:opacity-100"
                 : "flex shrink-0 items-center gap-1"
             }
@@ -162,7 +171,8 @@ export function QuickConversationSurface({
             <DesktopPetSurface
               id={native.id}
               ready={native.ready}
-              suspended={open}
+              suspended={!display.ready || !placements.desktop}
+              showToggle={display.ready && (display.mode === "all" || display.mode === "desktop")}
               targetKey={targetKey}
               scope={panel}
               onActivate={() => {
@@ -176,8 +186,8 @@ export function QuickConversationSurface({
                 start();
               }}
             />
-            <PetMarketLauncher compact />
-            {!hasPet ? (
+            {display.mode !== "off" ? <PetMarketLauncher compact /> : null}
+            {!hasConversationPet ? (
               <Button
                 data-testid="quick-conversation-open"
                 variant="ghost"
@@ -217,11 +227,15 @@ export function QuickConversationSurface({
             {intl.formatMessage({ id: "quickConversation.title" })}
           </DialogTitle>
           <DialogDescription className="sr-only">{panel.workspacePath}</DialogDescription>
-          <PetCompanion
-            compact
-            scope={panel}
-            onActivate={() => host.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()}
-          />
+          {showQuickPet ? (
+            <PetCompanion
+              compact
+              scope={panel}
+              onActivate={() =>
+                host.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()
+              }
+            />
+          ) : null}
           {failure ? (
             <p role="alert" className="text-ui-sm text-destructive">
               {intl.formatMessage({ id: "quickConversation.nativeFailed" })}
@@ -273,13 +287,15 @@ export function QuickConversationSurface({
                   </div>
                 </header>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 [app-region:no-drag]">
-                  <PetCompanion
-                    compact
-                    scope={panel}
-                    onActivate={() =>
-                      host.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()
-                    }
-                  />
+                  {showQuickPet ? (
+                    <PetCompanion
+                      compact
+                      scope={panel}
+                      onActivate={() =>
+                        host.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()
+                      }
+                    />
+                  ) : null}
                   {native.state && !native.state.shortcutRegistered ? (
                     <p role="status" className="text-ui-sm text-foreground-subtle">
                       {intl.formatMessage({

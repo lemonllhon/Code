@@ -229,6 +229,8 @@ export interface ResourceUsageSnapshot {
 }
 
 export interface AppSettings {
+  /** 本机宠物显示位置；缺省全部，远控客户端不呈现。 */
+  desktopPetDisplayMode?: import("./petMarket.js").PetDisplayMode;
   /** 仅影响使用统计展示；原模型标识与计费保持。 */
   usageModelAliases?: import("./usage-model-aliases.js").UsageModelAliases;
   /** 桌面冷启动展示偏好；Web/远控不播放，缺省简洁静音。 */

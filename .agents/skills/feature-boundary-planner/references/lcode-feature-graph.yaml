@@ -34,6 +34,10 @@ nodes:
         symbol: PetMarketDialog
       - file: packages/ui/src/hooks/usePetMarket.ts
         symbol: usePetMarket
+      - file: packages/ui/src/hooks/usePetDisplaySettings.ts
+        symbol: usePetDisplaySettings
+      - file: packages/shared/src/petMarket.ts
+        symbol: petDisplaySurfaces
       - file: packages/ui/src/store/petLibraryStore.ts
         symbol: createPetLibraryStore
       - file: packages/shared/src/petMarket.ts
@@ -45,6 +49,7 @@ nodes:
     invariants:
       - "Codex Pets supplies metadata, images and a bounded two-file ZIP; the local library alone commits installation and selection. Existing Petdex assets remain usable offline. No external scripts or bundled pets."
       - "Appearance changes preserve the existing Composer, attachment owner, workspace identity, Host and Runtime; market requests contain no task or prompt data."
+      - "The base SettingService owns display location preferences; CF remote-control clients suppress pets and quick-chat entry points without changing desktop preferences."
   - id: capability.quick-conversation
     kind: capability
     label: Quick conversation, native floating window and file delivery

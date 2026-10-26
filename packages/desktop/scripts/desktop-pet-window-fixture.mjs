@@ -75,7 +75,7 @@ export async function startPetWindowFixture(t, options = {}) {
   const owner=new BrowserWindow({show:true,width:1100,height:850,webPreferences:{preload:${JSON.stringify(join(directory, "preload.cjs"))},contextIsolation:true,nodeIntegration:false}});
   configureDesktopToolWindows(owner,()=>{});globalThis.owner=owner;
   globalThis.configurePetOwner=window=>configureDesktopToolWindows(window,()=>{});globalThis.fixturePreload=${JSON.stringify(join(directory, "preload.cjs"))};
-  await owner.loadURL('http://127.0.0.1:${port}/test/fixtures/conversation-send.html?quick&nativeQuick&petMarket&existing&theme=zai-dark');
+  await owner.loadURL('http://127.0.0.1:${port}/test/fixtures/conversation-send.html?quick&nativeQuick&petMarket&existing&theme=zai-dark${options.showPetSettings ? "&petDisplaySettings" : ""}');
  });app.on('window-all-closed',()=>app.quit());
  `,
     },
