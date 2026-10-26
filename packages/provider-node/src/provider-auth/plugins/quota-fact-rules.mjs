@@ -74,10 +74,11 @@ export function endpoint(channel, input) {
     return "kiro";
   if (
     ["workbuddy", "workbuddy-ai"].includes(channel) &&
-    host === (channel === "workbuddy" ? "copilot.tencent.com" : "www.workbuddy.ai") &&
-    path === "/billing/meter/get-user-resource-summary"
-  )
-    return "workbuddy";
+    host === (channel === "workbuddy" ? "copilot.tencent.com" : "www.workbuddy.ai")
+  ) {
+    if (path === "/billing/meter/get-user-resource-summary") return "workbuddy";
+    if (path === "/billing/meter/get-enterprise-user-usage") return "workbuddy-enterprise";
+  }
   if (
     ["bigmodel", "zai"].includes(channel) &&
     ["open.bigmodel.cn", "bigmodel.cn", "api.z.ai"].includes(host) &&
@@ -211,6 +212,13 @@ export function extract(key, raw) {
       },
     ];
   }
+  if (key === "workbuddy-enterprise")
+    return [
+      {
+        name: "Credits",
+        ...quantities(count(raw.data?.credit, true), count(raw.data?.limitNum, true)),
+      },
+    ];
   if (key === "zcode")
     return array(raw.data?.limits ?? raw.limits).map((v) => zcodeWindow(object(v)));
   if (key === "trae-cn") {
@@ -245,8 +253,12 @@ export function extract(key, raw) {
 }
 
 export function patches(observed) {
+  // 固定插件只在个人套餐不能生成窗口时查询企业额度；空个人汇总不能覆盖企业的同名 Credits。
+  const enterprise = observed.has("workbuddy-enterprise");
   const rows = [...observed]
-    .filter(([key]) => key !== "cursor" && key !== "cursor-hard")
+    .filter(
+      ([key]) => key !== "cursor" && key !== "cursor-hard" && !(enterprise && key === "workbuddy"),
+    )
     .flatMap(([, v]) => v);
   const cursor = observed.get("cursor");
   if (!cursor) return rows;

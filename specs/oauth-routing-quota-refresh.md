@@ -65,7 +65,7 @@ Z.AI 现场先成功调用 GLM-5.3-Flash，随后预测、记忆提取及用户�
 
 - 原 `ProviderAccountQuotas` 继续唯一持有缓存、flight、修订和取消域；缓存内增加仅在内存存在的路由恢复截止时间及连续失败计数。`request_failed` 和 partial 读取采用 1、2、4、8、16、30 秒封顶退避；完整成功读取清零。展示 TTL、手动刷新接口、凭据持久化格式不变。
 - `prepareRouting` 在恢复时间到达时通过原 `get` 的读取路径准备，以失败读数修订校验是否仍须刷新；账号异步复读期间已恢复的新读数不能被旧请求再次强刷。跨用户请求、预测、记忆任务及界面共用一个 flight，仍最多四路。截止时间来自已完成读取的失败事实，而非等待模型完成或用定时器清探测。
-- `routingRetryAt(connectionIds)` 只返回本请求候选中已知的未来恢复时间。原 reserve 在 **未派发** 阶段因 `reserve-unverifiable` 拒绝，且存在该恢复事实时，账号池以 `route-cooling`、`dispatch:unsent`、`retryAt` 返回。复用原 Runner 的等待、取消及重试预算；下一物理 attempt 重新准备额度，不在 Host 内重放模型 POST。
+- `routingRetryAt(connectionIds)` 返回本请求候选中已知的恢复时间，包括已经到期但尚未被新读取替换的恢复事实。原 reserve 在 **未派发** 阶段因 `reserve-unverifiable` 拒绝，且存在该恢复事实时，账号池以 `route-cooling`、`dispatch:unsent`、`retryAt` 返回。复用原 Runner 的等待、取消及重试预算；下一物理 attempt 重新准备额度，不在 Host 内重放模型 POST。截止时间在账号复读或策略读取期间到期，不改变临时故障的可恢复分类。
 - unknown、unsupported、真实耗尽、无法确定 Token 需求上界及其它非临时拒绝不因此变为无限重试。新读数仍须可信才可解除探测，保留所有未覆盖借记、硬绑定、限流和 stale run 防护。失败/partial 刷新不伪造 fresh 或覆盖水位。
 - 插件已明确的纯提示行标记为 `informational`；Z.AI/BigModel 的 MCP 统计也只作提示，不参与模型准入。不能跨供应商按 `aside` 一概忽略真实限额。固定 ZCode 插件的 aside 只表示 MCP、无上限、未领取提示及已被其它 bucket 替代的旁注，按该插件契约投影 informational。ZCode 的显式 `models` / `notModels` 转为已有 included/excluded 模型范围；按其驱动原有的不区分大小写规则匹配，其他供应商仍精确匹配。没有范围时不根据显示名称猜测。
 - 不引入新的额度读取入口、业务队列或后台定时器。Desktop continuous 与手机 replayable 仍通过同一 Host：重连不清探测或债务、不重放已接受请求。API Key 的额度事实继续由既有 owner 提供，本次不虚构它的上游刷新端点。
@@ -106,3 +106,53 @@ sequenceDiagram
 - 真实 Z.AI 验证在隔离 Host 中读取已有账号真实额度，注入一次临时 quota 异常，并用合成已完成探测建立阻断状态。随后真实 Runner 自动等待重试 1 次、自动读取额度，总读取 3 次；唯一一次真实 GLM-5.3-Flash POST 返回 OK，窗口恢复 fresh，未确认反馈 0。账号凭据仅复制到内存，没有写回真实凭据存储。
 - 此前缺少模型范围时会把同账号其它池一起投影；加入显式范围后的真实验证又暴露小写 bucket 名与大写目录 ID 不一致，已按固定 ZCode 驱动原规则匹配并补测限额不能遗漏。其余供应商范围保持精确匹配。
 - 本次交付为源码修复，不修改运行中安装包；已安装 3.21.0 需使用包含本修复的 Host 和 Agent 构建。其它供应商的真实账号调用未代替夹具验证宣称完成。
+
+## 2026-10-26：WorkBuddy 额度投影与完整生产调用链修复
+
+### 产品规则与所有者
+
+- 固定供应商插件继续负责查询个人汇总、企业额度及免费模型目录；现有 `quota-facts` 兼容层仅在本次读取中校正真实响应的数字，不新增端点、跨调用缓存或修改 vendor。WorkBuddy 与 WorkBuddy AI 同样处理。个人汇总没有套餐且插件采用企业额度时，必须使用企业响应的数字事实，不能按同名 Credits 用空个人汇总覆盖企业结果。
+- WorkBuddy 有额度窗口但数字不足以计算余量或使用比例时，保留已知数字并明确标记 partial，不能将缺失已用量补零，不能仅凭 limit 存在视为完整成功。partial 进入原额度 owner 的有界恢复流程；真实零余额仍保留耗尽语义。没有窗口的 unknown/unsupported 不因此伪造可恢复额度。
+- 插件提供的 WorkBuddy `models/notModels` 转为原有 included/excluded 模型范围；仅使用供应商明确的目录事实，不硬编码某个模型免费、不按名称推断价格。ZCode 保留既有匹配规则，其余渠道保持精确匹配。
+- `ProviderAccountQuotas` 仍是缓存、读取 flight、revision 和恢复时间的唯一所有者。临时失败恢复时间即使在账号复读或策略异步读取期间到期，也仍是可恢复事实；Pool 返回原时间，Runner 下一次 attempt 经原 `prepareRouting` 到期刷新，不能在 Host 内循环重放请求。完整成功替换恢复事实，账号换代/删除仍由原 owner 取消并拒绝晚到结果。
+- `ProviderAccountScheduler` 继续唯一持有探测、预留和本地消费。修复数据来源及恢复分类，不因失败、成功模型回复、UI 刷新或重连清除已派发 probe 和未覆盖借记。
+- 正式 Model Execution 的 fetch 包装仅在原 provider access 为 oauth-account 的受信 Host 回环链路启用本地路由保留，必须校验响应头、HTTP 状态、routing_error 类型、错误码、重试标记和严格 routing schema 一致；不将有效本地拒绝摘要化为普通供应商业务错误。`scope/phase/dispatch/retryAt/recoveryState` 贯穿实际 SDK、Runner、终态；明确 unsent 时不发送租约失败反馈。真实输出已提交仍按原结算和不可重放规则处理。HTTP 状态及响应头继续由原错误载体传递。
+- 接口边界复用原额度 DTO 的 partial、窗口模型范围和原 RoutingFailureInfo；不新增持久化状态、数据库迁移或 UI 交互。Desktop `desktop-continuous` 与手机 `web-remote-replayable` 均经原 Host，恢复不重放已接受输入，不更改 workspaceIdentity、remoteSessionId、owner/lease 或 stale run 保护。修复须同时包含 Host 和 Agent 构建才覆盖安装包。
+
+```mermaid
+sequenceDiagram
+  participant C as Desktop continuous / 手机 replayable
+  participant R as 原 Runner / attempt ticket
+  participant P as Host 账号池
+  participant Q as 原额度 owner / 单一 flight
+  participant F as 原插件与数字事实适配
+  participant S as 原 Scheduler / probe 与借记
+  C->>R: 原已接受请求
+  R->>P: 单次 attempt
+  P->>Q: prepareRouting
+  Q->>F: 原 quota 读取
+  F-->>Q: 同来源数字、partial、明确模型范围
+  Q-->>P: 读数修订与恢复事实
+  P->>P: 异步复读账号 / 策略（恢复时间可已到期）
+  P->>S: 唯一 reserve
+  S-->>P: admission / unsent 拒绝
+  P-->>R: route-cooling 与原 retryAt，或真实 terminal
+  R->>R: 正式 fetch 保留严格 routing；unsent 不反馈
+  R->>P: 原预算允许时新 attempt，到期复用单一读取
+  Note over Q,S: 失败不清 probe，新读取不清未覆盖消费；重连不重放模型 POST。
+```
+
+### 验收场景
+
+先运行失败回归，再实现：真实固定 WorkBuddy hook 的个人套餐缺已用量、企业回退、免费模型范围，贯穿 Host 连续准入；partial 后无需手动刷新恢复，同 TTL 不重复读取，真实耗尽和付费模型仍拒绝；恢复截止时间在账号复读/策略读取期间跨过不变 terminal；正式生产 fetch 包装下 generate/stream 的恢复、预算、取消和 terminal，严格保留 routing、HTTP 状态、retry-after，unsent 零次失败反馈且每 attempt 至多一次模型 POST。无效或伪造的 routing JSON 不获得本地路由权限。继续执行远端 relay 及 continuous/replayable 现有回归、路由和插件回归、根与 CLI 类型/Lint、changed 架构和定向格式检查。
+
+### 本次验证记录（2026-10-26）
+
+- 修复前服务模型范围和恢复截止回归 21 项中 14 项失败；正式 fetch 包装回归 29 项中 15 项失败，另补充缺失/零错误码的 3 项回归均先失败。固定插件与 Host 组合回归初次 18 项中 12 项失败，确认尚未同步的内嵌 Worker 仍执行旧逻辑。
+- 已通过现有生成器重建 `worker-source.ts`，原 vendor 哈希校验未改变；重新生成第三方库存。工作区 `readReleaseVerifiedNotices` 校验通过，许可证正文未改变。库存同时记录了当前已有 package.json 改动的输入哈希。Git index 的发行校验只验证原已暂存快照，不作为本次未暂存修复已提交或已发行的证明。
+- `pnpm test:provider-routing`：1057/1057 通过。已将实际固定插件、数字事实、WorkBuddy Host 组合测试和正式 fetch 回归加入此入口。
+- 固定插件数字事实/真实 hook 与 Host 组合定向回归：62/62 通过，含两个地区、三种协议的 18 个组合场景；服务归一化/恢复时序及既有恢复矩阵：110/110 通过；生产 fetch/真实 SDK/Runner 与相邻回归：53/53 通过。
+- `pnpm test:remote-providers`：17/17 通过；`node scripts/test-model-stream-tool-pipeline.mjs`：162/162 通过，覆盖 desktop-continuous / web-remote-replayable 既有流生命周期。
+- `node --test scripts/desktop-agent-sync.test.mjs`：7/7 通过，校验内嵌 Worker 与生成源及 Agent 构建/暂存顺序一致。
+- 根 `pnpm typecheck`、`pnpm lint` 与 CLI `pnpm --dir apps/lcode-cli typecheck`、`pnpm --dir apps/lcode-cli lint` 均成功。CLI 保留已有 `core/src/tool/registry.ts:161` 一条 lint warning，Turbo 还报告既有 browser-use-plugin 锁文件 workspace 提示；修复文件定向 lint 无警告。changed 架构检查 baseline/new 均 0，根与 CLI 定向格式及 diff 空白检查通过。
+- 验证使用可用 Node 24.14.1，当前无 mise，未验证仓库指定的 24.21.0。全部厂商响应为本机回环夹具，无真实账号、真实额度或真实模型调用；未更新安装包、提交或发布版本。交付范围为源码与仓库内生成的 Worker，安装端须构建包含本修复的 Host 和 Agent。

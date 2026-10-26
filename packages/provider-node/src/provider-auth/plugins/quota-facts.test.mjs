@@ -143,6 +143,148 @@ test("WorkBuddy aggregate never turns an unreported package into zero", async ()
     assert.equal(out.windows[0].amount, undefined);
     assert.equal(out.windows[0].limit, 30);
     assert.equal(out.windows[0].display, undefined);
+    assert.equal(out.partial, true);
+  }
+});
+
+test("WorkBuddy enterprise fallback uses its own quantities and keeps missing usage partial", async () => {
+  for (const channel of ["workbuddy", "workbuddy-ai"]) {
+    const origin =
+      channel === "workbuddy" ? "https://copilot.tencent.com" : "https://www.workbuddy.ai";
+    for (const credit of [undefined, null, "", "invalid", false, -1, "0", "25", "100"]) {
+      const facts = createQuotaFacts(channel);
+      await facts
+        .observe(
+          origin + "/billing/meter/get-user-resource-summary",
+          Response.json({ code: 0, data: { Packages: [] } }),
+        )
+        .text();
+      await facts
+        .observe(
+          origin + "/billing/meter/get-enterprise-user-usage",
+          Response.json({ code: 0, data: { credit, limitNum: "100", privateField: "not-a-fact" } }),
+        )
+        .text();
+      const expected =
+        typeof credit === "string" && /^\d+$/.test(credit) ? Number(credit) : undefined;
+      const out = facts.apply({
+        plan: "Enterprise",
+        windows: [
+          window("Credits", {
+            amount: 0,
+            limit: 100,
+            display: "0 / 100",
+            unit: "credits",
+            notModels: ["fixture-free"],
+          }),
+        ],
+      });
+      assert.equal(out.windows[0].amount, expected, channel + " credit " + String(credit));
+      assert.equal(out.windows[0].used, expected);
+      assert.equal(out.windows[0].limit, 100);
+      assert.equal(out.partial, expected === undefined ? true : undefined);
+      if (expected === undefined) assert.equal(out.windows[0].display, undefined);
+      assert.equal(out.plan, "Enterprise");
+      assert.deepEqual(out.windows[0].notModels, ["fixture-free"]);
+      assert.equal(JSON.stringify(out).includes("not-a-fact"), false);
+    }
+  }
+});
+
+test("WorkBuddy enterprise facts win fallback independent of observation completion order", async () => {
+  const facts = createQuotaFacts("workbuddy");
+  const summary = facts.observe(
+    "https://copilot.tencent.com/billing/meter/get-user-resource-summary",
+    Response.json({ data: { Packages: [{ CycleTotalCapacity: "0" }] } }),
+  );
+  await facts
+    .observe(
+      "https://copilot.tencent.com/billing/meter/get-enterprise-user-usage",
+      Response.json({ data: { credit: "12", limitNum: "80" } }),
+    )
+    .json();
+  await summary.json();
+  const out = facts.apply({ windows: [window("Credits", { amount: 12, limit: 80 })] });
+  assert.equal(out.windows[0].used, 15);
+  assert.equal(out.windows[0].amount, 12);
+  assert.equal(out.windows[0].limit, 80);
+  assert.equal(out.partial, undefined);
+});
+
+test("WorkBuddy missing enterprise limit is never invented and partial requires a live window", async () => {
+  for (const channel of ["workbuddy", "workbuddy-ai"]) {
+    const origin =
+      channel === "workbuddy" ? "https://copilot.tencent.com" : "https://www.workbuddy.ai";
+    const out = await reading(
+      channel,
+      origin + "/billing/meter/get-enterprise-user-usage",
+      { data: { credit: "25" } },
+      { windows: [window("Credits", { amount: 25, limit: 100, display: "25 / 100" })] },
+    );
+    assert.equal(out.windows[0].used, undefined);
+    assert.equal(out.windows[0].amount, 25);
+    assert.equal(out.windows[0].limit, undefined);
+    assert.equal(out.windows[0].display, undefined);
+    assert.equal(out.partial, true);
+    const unknown = await reading(
+      channel,
+      origin + "/billing/meter/get-user-resource-summary",
+      { data: { Packages: [] } },
+      { windows: [] },
+    );
+    assert.equal(unknown.partial, undefined);
+    const complete = await reading(
+      channel,
+      origin + "/billing/meter/get-enterprise-user-usage",
+      { data: { credit: "0", limitNum: "100" } },
+      { windows: [window("Credits")], partial: true },
+    );
+    assert.equal(complete.partial, true);
+  }
+});
+
+test("WorkBuddy enterprise endpoint is strict and facts never cross operations", async () => {
+  for (const channel of ["workbuddy", "workbuddy-ai"]) {
+    const origin =
+      channel === "workbuddy" ? "https://copilot.tencent.com" : "https://www.workbuddy.ai";
+    const other =
+      channel === "workbuddy" ? "https://www.workbuddy.ai" : "https://copilot.tencent.com";
+    const facts = createQuotaFacts(channel);
+    const raw = { windows: [window("Credits", { amount: 7, limit: 10, used: 70 })] };
+    for (const url of [
+      other + "/billing/meter/get-enterprise-user-usage",
+      "https://unrelated.invalid/billing/meter/get-enterprise-user-usage",
+      origin.replace("https:", "http:") + "/billing/meter/get-enterprise-user-usage",
+      origin + "/billing/meter/get-enterprise-user-usage/extra",
+      origin + "/billing/meter/get-user-resource-paid-packages",
+      origin + "/v3/config",
+    ]) {
+      await facts.observe(url, Response.json({ data: { credit: "0", limitNum: "100" } })).json();
+    }
+    await facts
+      .observe(
+        origin + "/billing/meter/get-enterprise-user-usage",
+        Response.json({ data: { credit: "0", limitNum: "100" } }, { status: 401 }),
+      )
+      .json();
+    assert.deepEqual(facts.apply(raw), raw);
+    const accepted = createQuotaFacts(channel);
+    const body = { data: { credit: "0", limitNum: "100" } };
+    const response = accepted.observe(
+      origin + "/billing/meter/get-enterprise-user-usage",
+      Response.json(body),
+    );
+    assert.deepEqual(await response.clone().json(), body);
+    assert.deepEqual(await response.text(), JSON.stringify(body));
+    assert.equal(accepted.apply(raw).windows[0].used, 0);
+    assert.deepEqual(createQuotaFacts(channel).apply(raw), raw);
+    const controller = new AbortController();
+    const cancelled = createQuotaFacts(channel, controller.signal);
+    await cancelled
+      .observe(origin + "/billing/meter/get-enterprise-user-usage", Response.json(body))
+      .json();
+    controller.abort();
+    assert.deepEqual(cancelled.apply(raw), raw);
   }
 });
 

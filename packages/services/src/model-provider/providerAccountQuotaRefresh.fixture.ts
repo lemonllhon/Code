@@ -28,13 +28,17 @@ export async function quotaRoutingFixture(
   const tickets = new Map<string, { baseURL: string; apiKey: string }>();
   const bodies = new Map<string, string>();
   let quotaReads = 0;
+  let beforeRouting: (() => void | Promise<void>) | undefined;
   let readQuota: NonNullable<AuthDriver["quota"]> = async () => ({
     windows: [{ id: "short", name: "5 hours", used: 20 }],
   });
   const service = new ProviderAccounts({
     lockPath: join(directory, "accounts"),
     channels: [{ id: channelId, name: "Fixture provider" }],
-    readRouting: async () => ({ version: 1, strategy: "reliable-first" }),
+    readRouting: async () => {
+      await beforeRouting?.();
+      return { version: 1, strategy: "reliable-first" };
+    },
     credentials: {
       load: async (key) => saved.get(key) ?? null,
       save: async (key, value) => {
@@ -123,6 +127,9 @@ export async function quotaRoutingFixture(
     },
     setQuota: (next: typeof readQuota) => {
       readQuota = next;
+    },
+    setBeforeRouting: (next: typeof beforeRouting) => {
+      beforeRouting = next;
     },
   };
 }

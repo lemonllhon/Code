@@ -1,4 +1,4 @@
-import { endpoint, extract, patches } from "./quota-fact-rules.mjs";
+import { count, endpoint, extract, patches } from "./quota-fact-rules.mjs";
 
 const channels = new Set([
   "factory",
@@ -79,8 +79,18 @@ export function createQuotaFacts(channel, signal) {
         if (unreadable || patch.clearDisplay) delete out.display;
         return out;
       });
+      // 缺数字的 Credits 曾因仍有 limit 被 Host 当成完整成功，探测后便落成不可恢复拒绝。
+      const partial =
+        (channel === "workbuddy" || channel === "workbuddy-ai") &&
+        windows.some(
+          (window) =>
+            window.kind !== "informational" &&
+            window.unlimited !== true &&
+            count(window.used) === undefined &&
+            !(count(window.amount) !== undefined && count(window.limit) > 0),
+        );
       observed.clear();
-      return { ...result, windows };
+      return { ...result, windows, ...(partial ? { partial: true } : {}) };
     },
   };
 }

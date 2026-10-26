@@ -14,14 +14,15 @@ export type { QuotaReading } from "./providerAccountQuotaFields.js";
 
 function pluginWindow(channel: string, value: Data): Data {
   const zcode = channel === "bigmodel" || channel === "zai";
-  // 插件已声明模型范围；丢弃它会把赠送模型的耗尽窗口错误应用到同账号的其它模型。
-  const scoped = zcode
-    ? {
-        ...value,
-        includedModelIds: value.includedModelIds ?? value.models,
-        excludedModelIds: value.excludedModelIds ?? value.notModels,
-      }
-    : value;
+  // WorkBuddy 的免费模型同样通过 notModels 豁免；丢弃范围会把 Credits 限制误用于免费模型。
+  const scoped =
+    zcode || channel === "workbuddy" || channel === "workbuddy-ai"
+      ? {
+          ...value,
+          includedModelIds: value.includedModelIds ?? value.models,
+          excludedModelIds: value.excludedModelIds ?? value.notModels,
+        }
+      : value;
   // 固定插件的这些行以 used:0 占位展示余额/提示，并没有额度分母；aside 也用于真实额度，不能全删。
   const informationOnly =
     (channel === "cline" && value.name === "Credits") ||

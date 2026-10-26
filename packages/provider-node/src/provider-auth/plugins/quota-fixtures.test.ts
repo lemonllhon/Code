@@ -16,8 +16,10 @@ interface Quota {
     limit?: number;
     display?: string;
     unlimited?: boolean;
+    notModels?: string[];
   }[];
   error?: string;
+  partial?: boolean;
 }
 async function fixture(route: (path: string) => unknown | Promise<unknown>) {
   const calls: string[] = [];
@@ -150,6 +152,124 @@ test("actual fixed quota hooks preserve missing values across all affected regio
       assert.ok(f.calls.length > before);
     });
 });
+
+for (const channel of ["workbuddy", "workbuddy-ai"])
+  test(`actual fixed ${channel} hook retains partial personal quantities and all package totals`, async (t) => {
+    const packages: { CycleTotalCapacity: string; CycleUsedCapacity?: string }[] = [
+      { CycleTotalCapacity: "100" },
+    ];
+    const f = await fixture((path) => {
+      if (path === "/billing/meter/get-user-resource-summary")
+        return { code: 0, data: { Packages: packages } };
+      if (path.endsWith("-packages")) return { code: 0, data: { Accounts: [], TotalCount: 0 } };
+      if (path === "/v3/config")
+        return {
+          code: 0,
+          data: {
+            agents: [{ name: "cli", models: ["fixture-free", "fixture-paid", "fixture-unknown"] }],
+            models: [
+              { id: "fixture-free", credits: "0" },
+              { id: "fixture-paid", credits: "1" },
+              { id: "fixture-unknown" },
+            ],
+          },
+        };
+    });
+    t.after(() => f.close());
+    const driver = f.driver(channel);
+    const missing = (await driver.quota!(context(oauth))) as Quota;
+    assert.equal(missing.error, undefined);
+    assert.equal(missing.windows?.[0]?.amount, undefined);
+    assert.equal(missing.windows?.[0]?.used, undefined);
+    assert.equal(missing.windows?.[0]?.limit, 100);
+    assert.equal(missing.windows?.[0]?.display, undefined);
+    assert.equal(missing.partial, true);
+    assert.deepEqual(missing.windows?.[0]?.notModels, ["fixture-free"]);
+    packages.splice(
+      0,
+      packages.length,
+      ...Array.from({ length: 101 }, () => ({
+        CycleTotalCapacity: "10",
+        CycleUsedCapacity: "1",
+      })),
+    );
+    const complete = (await driver.quota!(context(oauth))) as Quota;
+    assert.equal(complete.windows?.[0]?.amount, 101);
+    assert.equal(complete.windows?.[0]?.limit, 1010);
+    assert.equal(complete.windows?.[0]?.used, 10);
+    assert.equal(complete.partial, undefined);
+    assert.deepEqual(complete.windows?.[0]?.notModels, ["fixture-free"]);
+    assert.deepEqual(
+      f.calls,
+      Array.from({ length: 2 }, () => [
+        "/billing/meter/get-user-resource-summary",
+        "/billing/meter/get-user-resource-paid-packages",
+        "/billing/meter/get-user-resource-free-packages",
+        "/v3/config",
+      ]).flat(),
+    );
+  });
+
+for (const channel of ["workbuddy", "workbuddy-ai"])
+  test(`actual fixed ${channel} enterprise fallback preserves authoritative quantities and free exclusions`, async (t) => {
+    let enterprise: { credit?: unknown; limitNum?: unknown } = {};
+    const f = await fixture((path) => {
+      if (path === "/billing/meter/get-user-resource-summary")
+        return { code: 0, data: { Packages: [] } };
+      if (path === "/billing/meter/get-enterprise-user-usage") return { code: 0, data: enterprise };
+      if (path === "/v3/config")
+        return {
+          code: 0,
+          data: {
+            agents: [{ name: "cli", models: ["fixture-free", "fixture-paid", "fixture-unknown"] }],
+            models: [
+              { id: "fixture-free", credits: "0" },
+              { id: "fixture-paid", credits: "1" },
+              { id: "fixture-unknown" },
+            ],
+          },
+        };
+    });
+    t.after(() => f.close());
+    const driver = f.driver(channel);
+    for (const credit of ["0", undefined, null, "", -1, "25", "100"]) {
+      await t.test("credit " + String(credit), async () => {
+        enterprise = { credit, limitNum: "100" };
+        const before = f.calls.length;
+        const out = (await driver.quota!(context(oauth))) as Quota;
+        const expected =
+          typeof credit === "string" && /^\d+$/.test(credit) ? Number(credit) : undefined;
+        assert.equal(out.error, undefined);
+        assert.equal(out.windows?.length, 1);
+        assert.equal(out.windows?.[0]?.name, "Credits");
+        assert.equal(out.windows?.[0]?.amount, expected);
+        assert.equal(out.windows?.[0]?.used, expected);
+        assert.equal(out.windows?.[0]?.limit, 100);
+        assert.equal(out.partial, expected === undefined ? true : undefined);
+        assert.equal(
+          out.windows?.[0]?.display,
+          expected === undefined ? undefined : `${expected} / 100`,
+        );
+        assert.deepEqual(out.windows?.[0]?.notModels, ["fixture-free"]);
+        assert.deepEqual(f.calls.slice(before), [
+          "/billing/meter/get-user-resource-summary",
+          "/billing/meter/get-enterprise-user-usage",
+          "/v3/config",
+        ]);
+      });
+    }
+    for (const limitNum of [undefined, "invalid", "0"]) {
+      enterprise = { credit: "25", limitNum };
+      const before = f.calls.length;
+      const out = (await driver.quota!(context(oauth))) as Quota;
+      assert.deepEqual(out.windows, []);
+      assert.equal(out.partial, undefined);
+      assert.deepEqual(f.calls.slice(before), [
+        "/billing/meter/get-user-resource-summary",
+        "/billing/meter/get-enterprise-user-usage",
+      ]);
+    }
+  });
 
 test("Grok actual CLI-profile quota hook retains rate-limit semantics and missing billing facts", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "lcode-grok-quota-fixture-"));

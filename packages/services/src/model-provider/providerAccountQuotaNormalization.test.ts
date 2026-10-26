@@ -244,6 +244,33 @@ test("plugin information rows do not turn placeholder zeros into full allowance"
   }
 });
 
+for (const channel of ["workbuddy", "workbuddy-ai"])
+  test(`${channel} preserves supplier model scopes without treating credit windows as informational`, () => {
+    const result = normalizeProviderAccountQuota(
+      channel,
+      {
+        windows: [
+          {
+            name: "Credits",
+            models: ["paid-model", "free-model"],
+            notModels: ["free-model"],
+            used: 100,
+            amount: 560,
+            limit: 560,
+            unit: "credits",
+          },
+          { name: "Explicit scope", includedModelIds: ["explicit"], models: ["ignored"] },
+        ],
+      },
+      now,
+    );
+    assert.deepEqual(result.windows[0]!.includedModelIds, ["paid-model", "free-model"]);
+    assert.deepEqual(result.windows[0]!.excludedModelIds, ["free-model"]);
+    assert.deepEqual(result.windows[1]!.includedModelIds, ["explicit"]);
+    assert.equal(result.windows[0]!.remaining, 0);
+    assert.notEqual(result.windows[0]!.kind, "informational");
+  });
+
 test("ZCode preserves explicit model membership and marks MCP counters as informational", () => {
   for (const channel of ["zai", "bigmodel"]) {
     const result = normalizeProviderAccountQuota(

@@ -112,9 +112,10 @@ export class ProviderAccountQuotas {
     };
   }
   routingRetryAt(connectionIds: readonly string[]): number | undefined {
+    // 账号复读或策略读取可能跨过截止时间；已到期仍是恢复事实，由下一 attempt 准备新读数。
     const deadlines = connectionIds
       .map((id) => this.#cache.get(id)?.routingRetryAt)
-      .filter((at): at is number => at !== undefined && at > this.now());
+      .filter((at): at is number => at !== undefined);
     return deadlines.length ? Math.min(...deadlines) : undefined;
   }
   async prepareRouting(connectionIds: readonly string[], signal: AbortSignal): Promise<void> {

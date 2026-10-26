@@ -30,7 +30,7 @@ import {
   type RegistryProviderConfig,
   type RoutingRequest,
 } from "@lcode/provider";
-import { withOpenRouterAttributionHeaders } from "@lcode/shared";
+import { routingFailureInfoSchema, withOpenRouterAttributionHeaders } from "@lcode/shared";
 import { createAnthropicCompatFetch } from "./anthropic-stream-compat.js";
 import { createOpenAIResponsesJsonCompatFetch } from "./openai-responses-json-compat.js";
 import { createModelOptionMapFetch, type RawRequestBodyCapture } from "./model-option-map-fetch.js";
@@ -143,6 +143,8 @@ type ProviderFetch = typeof globalThis.fetch;
 type ProviderCode = string | number;
 
 export interface ProviderBusinessErrorFetchOptions {
+  /** 仅由 OAuth Host 回环传输启用，普通供应商 JSON 不能声明本地路由权限。 */
+  localRouting?: boolean;
   streamRequested?: () => boolean;
   caCertFile?: string;
   env?: EnvRecord;
@@ -503,6 +505,7 @@ export class AiSdkModelExecution {
           })
         : providerTransport;
     const fetch = createProviderBusinessErrorFetch({
+      localRouting: providerConfig.access.type === "oauth-account",
       streamRequested: () => rawRequestBodyCapture.body?.stream === true,
       fetch: apiKeyTransport,
       providerId,
@@ -885,11 +888,19 @@ async function detectProviderBusinessError(
     return undefined;
   }
 
+  // Host 路由拒绝曾被摘要成 ProviderBusinessError，丢掉 routing 和 HTTP statusCode，
+  // Runner 因而给未派发租约发送失败反馈。仅在受信回环链路且头/正文/schema 一致时
+  // 保留原响应，让 SDK 的 APICallError 继续携带 routing、状态和 retry-after。
+  if (options.localRouting && isLocalRoutingErrorResponse(response, body)) return undefined;
+
   const failure = readProviderBusinessFailureFromBody(body);
   if (!failure) {
     return undefined;
   }
 
+  const responseHeaders = responseHeadersToRecord(response.headers);
+  // 未通过本地路由校验的正文与保留头不能替供应商声明 unsent 或本地恢复权限。
+  delete responseHeaders["x-zcode-routing-reason"];
   return new ProviderBusinessError({
     providerCode: failure.providerCode,
     providerId: options.providerId,
@@ -899,10 +910,26 @@ async function detectProviderBusinessError(
     responseBodySummary: failure.responseBodySummary,
     // fetch 层的 ProviderBusinessError 会绕过 APICallError；
     // 不保留响应头会导致 retry-after/retry-after-ms 在重试计算前丢失。
-    responseHeaders: responseHeadersToRecord(response.headers),
+    responseHeaders,
     responseStatus: response.status,
     statusCode: failure.statusCode,
   });
+}
+
+function isLocalRoutingErrorResponse(response: Response, body: unknown): boolean {
+  const error = asRecord(asRecord(body)?.error);
+  if (error?.type !== "routing_error") return false;
+  const routing = routingFailureInfoSchema.safeParse(error.routing);
+  if (
+    !routing.success ||
+    error.code !== routing.data.code ||
+    response.headers.get("x-zcode-routing-reason") !== routing.data.code
+  )
+    return false;
+  const retryable = ["route-cooling", "concurrency-full", "policy-conflict"].includes(
+    routing.data.code,
+  );
+  return error.retryable === retryable && response.status === (retryable ? 503 : 409);
 }
 
 /** 从 HTTP JSON body 解析 zcode-plan 等业务错误（供 failure-classifier 在 APICallError 路径复用）。 */
@@ -942,7 +969,9 @@ export function readProviderBusinessFailureFromBody(body: unknown):
   const failedBySuccess = record.success === false;
   const failedByCode = isNonZeroProviderCode(providerCode);
 
-  if (!failedBySuccess && !failedByCode) {
+  // 缺失或为零的 code 曾让伪造 routing JSON 原样进入 SDK，绕过受信路由校验。
+  const claimsRouting = errorRecord?.type === "routing_error" || errorRecord?.routing !== undefined;
+  if (!failedBySuccess && !failedByCode && !claimsRouting) {
     return undefined;
   }
 
