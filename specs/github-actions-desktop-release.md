@@ -2,6 +2,16 @@
 
 ## 产品规则
 
+### v3.21.6 供应商额度语义与提交审核修复发行（2026-10-26）
+
+- 根 `package.json` 的桌面版本由 `3.21.5` 更新为 `3.21.6`。
+- 发行包含 `v3.21.5` 之后的全部 3 个提交：`290029be` 的供应商额度范围、组件失败与计费路径语义修正、`c88295f0` 的设置监听去重与文件图标解析、`d3a71a32` 的手动提交限制、审核侧栏状态与远程会话路由修复。v3.21.5 已发布，新版本必须包含其后的源码，不能复用同一提交或仅改版本号。
+- 本轮库存根集合未变（仍为 3025 项），但 `claude.ts`、`claude-quota.ts`、`claude-quota.test.ts`、`vendor-compatibility-patch.mjs` 与生成的 `worker-source.ts` 随供应商回填刷新（worker 由 `ea20f8f5` 变为 `f355a131`）。生成器重跑后只允许根 manifest 摘要变化；若出现其他漂移，先停下核对再提交。
+- 新建附注 tag `v3.21.6`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.21.5 备份管理统一与宠物会话跟随发行（2026-10-26）
 
 - 根 `package.json` 的桌面版本由 `3.21.4` 更新为 `3.21.5`。
