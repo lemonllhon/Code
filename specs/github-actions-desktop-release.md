@@ -2,6 +2,16 @@
 
 ## 产品规则
 
+### v3.21.4 宠物显示模式与模型速度能力发行（2026-10-25）
+
+- 根 `package.json` 的桌面版本由 `3.21.3` 更新为 `3.21.4`。
+- 发行包含 `v3.21.3` 之后的全部 2 个提交：`fa40baf7` 的宠物显示模式与远端宠物条目隐藏、`7f80abd9` 的模型速度能力遵循与会话速度继承。v3.21.3 已发布，新版本必须包含其后的源码，不能复用同一提交或仅改版本号。
+- 本轮库存根集合未变（仍为 3025 项），但 `packages/provider-node/src/provider-auth/native/openai-request.ts` 与生成的 `worker-source.ts` 内容更新，二者哈希随上游提交同步刷新（worker 由 `ae56575b` 变为 `81aadfdf`）。生成器重跑后只允许根 manifest 摘要变化；若出现其他漂移，先停下核对再提交。
+- 新建附注 tag `v3.21.4`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.21.3 计划更新关机保护发行（2026-10-25）
 
 - 根 `package.json` 的桌面版本由 `3.21.2` 更新为 `3.21.3`，库存只同步该 manifest 的输入摘要；依赖图、锁文件与许可证材料不变。
