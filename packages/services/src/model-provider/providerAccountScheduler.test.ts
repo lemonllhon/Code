@@ -19,7 +19,10 @@ const invocation = (attemptId: string) => ({
   attemptId,
   turnId: attemptId,
 });
-function owner(windows: (id: string) => ProviderAccountQuotaWindow[]) {
+function owner(
+  windows: (id: string) => ProviderAccountQuotaWindow[],
+  reading: Partial<ProviderAccountQuota> = {},
+) {
   return new ProviderAccountScheduler(async () => ({ version: 1, strategy: "headroom-balance" }), {
     peek: (id) => ({
       revision: 1,
@@ -28,6 +31,7 @@ function owner(windows: (id: string) => ProviderAccountQuotaWindow[]) {
         source: "upstream",
         status: "ready",
         stale: false,
+        ...reading,
         windows: windows(id),
       } satisfies ProviderAccountQuota,
     }),
@@ -83,6 +87,65 @@ test("ZCode explicit exclusions win even when quota and directory model casing d
       request(),
       invocation("excluded"),
     );
+    selected.lease.cancel();
+  } finally {
+    scheduler.dispose();
+  }
+});
+
+test("per-window fresh exhaustion remains a hard denial under root partial", async () => {
+  const scheduler = owner(
+    () => [
+      window("missing", 20, { quality: "partial" }),
+      window("exhausted", 0, { quality: "fresh" }),
+    ],
+    { partial: true },
+  );
+  try {
+    await assert.rejects(
+      scheduler.reserve("fixture", routes.slice(0, 1), request(), invocation("known-exhausted")),
+      /quota-exhausted/,
+    );
+    const quality = new Map(
+      scheduler
+        .readDiagnostics("fixture")!
+        .owner.resources.map((resource) => [JSON.parse(resource.resourceId)[3], resource.quality]),
+    );
+    assert.equal(quality.get("missing"), "partial");
+    assert.equal(quality.get("exhausted"), "fresh");
+  } finally {
+    scheduler.dispose();
+  }
+});
+
+test("explicit partial and stale window qualities survive the original projection", async () => {
+  for (const quality of ["partial", "stale"] as const) {
+    const scheduler = owner(() => [window("uncertain", 0, { quality })]);
+    try {
+      const selected = await scheduler.reserve(
+        "fixture",
+        routes.slice(0, 1),
+        request(),
+        invocation(quality),
+      );
+      assert.equal(scheduler.readDiagnostics("fixture")!.owner.resources[0]!.quality, quality);
+      selected.lease.cancel();
+    } finally {
+      scheduler.dispose();
+    }
+  }
+});
+
+test("legacy root partial remains conservative without trusted window quality", async () => {
+  const scheduler = owner(() => [window("legacy", 0)], { partial: true });
+  try {
+    const selected = await scheduler.reserve(
+      "fixture",
+      routes.slice(0, 1),
+      request(),
+      invocation("legacy"),
+    );
+    assert.equal(scheduler.readDiagnostics("fixture")!.owner.resources[0]!.quality, "partial");
     selected.lease.cancel();
   } finally {
     scheduler.dispose();

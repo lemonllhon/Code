@@ -1,5 +1,20 @@
 # Fixed provider compatibility
 
+## Quota semantics (2026-10-26)
+
+`quota-facts.mjs` retains bounded numeric and component outcomes within one existing
+usage operation. The service normalizer owns numeric completeness and model scopes;
+component failure preserves complete window quality so a failed auxiliary read cannot
+soften verified exhaustion. No additional provider queries or inference retries are
+introduced. Cursor corrections pair team usage with its finite pool and preserve the
+pinned source precedence and units.
+
+`vendor-quota-semantics-patch.mjs` projects MiMo's existing `onPlan`/`TP_LIFE` billing
+path into `quotaBillingPath`. App and Token Plan windows follow that actual path,
+including a previous membership-required fallback. This patch changes only the usage
+projection in the verified build copy; the pinned source and inference code stay intact.
+See `specs/provider-quota-semantics.md` for ownership, compatibility and validation.
+
 ## ZCode 0.1.24 (2026-10-24)
 
 ZCode is individually pinned to `d1b65007ffd3e271fd1e4e95afc2b6965fc48538` (MIT),

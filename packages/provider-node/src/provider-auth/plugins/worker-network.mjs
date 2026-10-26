@@ -85,6 +85,8 @@ export function installWorkerNetwork({ scopes, check, workerData, refresh }) {
         return scope?.quotaFacts ? scope.quotaFacts.observe(input, res) : res;
       },
       (error) => {
+        // 固定 hook 可能吞掉辅助配额请求的网络错误，单次事实 owner 仍需收到失败信号。
+        scope?.quotaFacts?.reject(input);
         if (scope?.authorization) {
           scope.authorizationDiagnostic = readAuthorizationDiagnostic(
             error,

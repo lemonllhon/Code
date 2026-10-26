@@ -19,6 +19,8 @@ export const providerAccountQuotaWindowSchema = z
     modelId: z.string().max(160).optional(),
     pool: z.string().max(160).optional(),
     kind: z.enum(["rate", "budget", "expiring-balance", "informational", "unknown"]).optional(),
+    // 一次读取可部分失败；已完整读到的限制窗口不能随 root partial 一起降为探测。
+    quality: z.enum(["fresh", "partial", "stale"]).optional(),
     instanceId: z.string().min(1).max(256).optional(),
     stableId: z.boolean().optional(),
     quotaPoolId: z.string().min(1).max(256).optional(),

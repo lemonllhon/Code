@@ -183,7 +183,7 @@ for (const channel of ["workbuddy", "workbuddy-ai"])
     assert.equal(missing.windows?.[0]?.used, undefined);
     assert.equal(missing.windows?.[0]?.limit, 100);
     assert.equal(missing.windows?.[0]?.display, undefined);
-    assert.equal(missing.partial, true);
+    assert.equal(missing.partial, undefined);
     assert.deepEqual(missing.windows?.[0]?.notModels, ["fixture-free"]);
     packages.splice(
       0,
@@ -245,7 +245,7 @@ for (const channel of ["workbuddy", "workbuddy-ai"])
         assert.equal(out.windows?.[0]?.amount, expected);
         assert.equal(out.windows?.[0]?.used, expected);
         assert.equal(out.windows?.[0]?.limit, 100);
-        assert.equal(out.partial, expected === undefined ? true : undefined);
+        assert.equal(out.partial, undefined);
         assert.equal(
           out.windows?.[0]?.display,
           expected === undefined ? undefined : `${expected} / 100`,

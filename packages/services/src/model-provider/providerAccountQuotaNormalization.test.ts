@@ -4,6 +4,323 @@ import { providerAccountQuotaSchema } from "@lcode/shared";
 import { normalizeProviderAccountQuota } from "./providerAccountQuotaNormalization.js";
 
 const now = Date.parse("2026-10-11T04:00:00Z");
+const pluginChannels = [
+  "bigmodel",
+  "zai",
+  "chatgpt-api",
+  "claude",
+  "cline",
+  "commandcode-plan",
+  "cursor",
+  "devin",
+  "factory",
+  "grok",
+  "kiro",
+  "minimax-code",
+  "minimax-code-global",
+  "mimo-app",
+  "qoder",
+  "qoder-cn",
+  "trae-cn",
+  "trae-global",
+  "workbuddy",
+  "workbuddy-ai",
+  "zed",
+];
+
+for (const channel of pluginChannels) {
+  test(`${channel}: all plugin scopes use canonical priority and preserve exclusions`, () => {
+    const result = normalizeProviderAccountQuota(
+      channel,
+      {
+        windows: [
+          { name: "Scoped", used: 100, models: ["paid", "free"], notModels: ["free"] },
+          {
+            name: "Canonical",
+            used: 100,
+            includedModelIds: ["explicit"],
+            excludedModelIds: ["explicit-free"],
+            models: ["ignored"],
+            notModels: ["ignored-free"],
+          },
+          {
+            name: "Empty canonical",
+            used: 20,
+            includedModelIds: [],
+            excludedModelIds: [],
+            models: ["ignored"],
+            notModels: ["ignored-free"],
+          },
+        ],
+      },
+      now,
+    );
+    assert.deepEqual(result.windows[0]!.includedModelIds, ["paid", "free"]);
+    assert.deepEqual(result.windows[0]!.excludedModelIds, ["free"]);
+    assert.deepEqual(result.windows[1]!.includedModelIds, ["explicit"]);
+    assert.deepEqual(result.windows[1]!.excludedModelIds, ["explicit-free"]);
+    assert.deepEqual(result.windows[2]!.includedModelIds, []);
+    assert.deepEqual(result.windows[2]!.excludedModelIds, []);
+  });
+
+  test(`${channel}: finite incomplete windows recover without weakening a complete exhausted window`, () => {
+    const result = normalizeProviderAccountQuota(
+      channel,
+      {
+        windows: [
+          {
+            name: "Missing",
+            limit: 100,
+            amount: 20,
+            display: "known counts",
+            includedModelIds: ["other"],
+          },
+          { name: "Only limit", limit: 100 },
+          { name: "Exhausted", remaining: 0, limit: 100 },
+          { name: "Percent zero", used: 0 },
+          { name: "Unlimited", unlimited: true },
+          { name: "Hint", kind: "informational", display: "hint" },
+        ],
+      },
+      now,
+    );
+    assert.equal(result.partial, true);
+    // amount+limit gives a verifiable remaining value; a limit alone does not.
+    assert.equal(result.windows[0]!.quality, "fresh");
+    assert.equal(result.windows[1]!.quality, "partial");
+    assert.equal(result.windows[2]!.quality, "fresh");
+    assert.equal(result.windows[2]!.remaining, 0);
+    assert.equal(result.windows[3]!.quality, "fresh");
+    assert.equal(result.windows[4]!.quality, "fresh");
+    assert.equal(result.windows[5]!.quality, "fresh");
+    assert.equal(normalizeProviderAccountQuota(channel, { windows: [] }, now).partial, undefined);
+    assert.equal(
+      normalizeProviderAccountQuota(channel, { supported: false }, now).partial,
+      undefined,
+    );
+  });
+}
+
+for (const [channel, payload] of [
+  [
+    "codex",
+    {
+      rate_limit: {
+        primary_window: { limit_window_seconds: 18000 },
+        secondary_window: { used_percent: 100 },
+      },
+    },
+  ],
+  [
+    "copilot",
+    {
+      quota_snapshots: {
+        chat: { entitlement: 100 },
+        premium_interactions: { entitlement: 100, quota_remaining: 0 },
+      },
+    },
+  ],
+  ["gemini", { buckets: [{ modelId: "missing" }, { modelId: "exhausted", remainingFraction: 0 }] }],
+  [
+    "antigravity",
+    {
+      models: {
+        missing: { quotaInfo: { remainingFraction: "malformed" } },
+        exhausted: { quotaInfo: { resetTime: "2026-10-12T00:00:00Z" } },
+      },
+    },
+  ],
+] as const) {
+  test(`${channel}: native normalization marks missing numbers partial and explicit exhaustion fresh`, () => {
+    const result = normalizeProviderAccountQuota(channel, payload, now);
+    assert.equal(result.partial, true);
+    assert.equal(result.windows[0]!.quality, "partial");
+    assert.equal(result.windows[1]!.quality, "fresh");
+    assert.equal(result.windows[1]!.usedPercent, 100);
+  });
+}
+
+test("Copilot keeps explicit finite zero entitlement and distinguishes unreported remaining", () => {
+  const complete = normalizeProviderAccountQuota(
+    "copilot",
+    { quota_snapshots: { chat: { entitlement: 0, quota_remaining: 0 } } },
+    now,
+  );
+  assert.equal(complete.windows.length, 1);
+  assert.equal(complete.windows[0]!.remaining, 0);
+  assert.equal(complete.windows[0]!.limit, 0);
+  assert.equal(complete.windows[0]!.quality, "fresh");
+  const missing = normalizeProviderAccountQuota(
+    "copilot",
+    { quota_snapshots: { chat: { entitlement: 0 } } },
+    now,
+  );
+  assert.equal(missing.windows[0]!.remaining, undefined);
+  assert.equal(missing.windows[0]!.quality, "partial");
+  assert.equal(missing.partial, true);
+});
+
+test("native unlimited and informational reset counts do not create incomplete limiting windows", () => {
+  for (const result of [
+    normalizeProviderAccountQuota(
+      "codex",
+      { credits: { unlimited: true }, rate_limit_reset_credits: { available_count: 0 } },
+      now,
+    ),
+    normalizeProviderAccountQuota(
+      "copilot",
+      { quota_snapshots: { chat: { unlimited: true } } },
+      now,
+    ),
+  ]) {
+    assert.equal(result.partial, undefined);
+    for (const window of result.windows) assert.equal(window.quality, "fresh");
+  }
+});
+
+test("malformed native numeric readings remain partial without inventing zero", () => {
+  for (const [channel, payload] of [
+    ["codex", { rate_limit: { primary_window: { used_percent: "bad" } } }],
+    ["copilot", { quota_snapshots: { chat: { entitlement: 100, quota_remaining: "bad" } } }],
+    ["gemini", { buckets: [{ modelId: "model", remainingFraction: "bad" }] }],
+    ["antigravity", { models: { model: { quotaInfo: { remainingFraction: null } } } }],
+  ] as const) {
+    const result = normalizeProviderAccountQuota(channel, payload, now);
+    assert.equal(result.partial, true);
+    assert.equal(result.windows[0]!.quality, "partial");
+    assert.equal(result.windows[0]!.usedPercent, undefined);
+  }
+});
+
+test("component failure keeps complete quota trusted but legacy root partial stays conservative", () => {
+  for (const payload of [
+    { error: "auxiliary failure", windows: [{ name: "Exhausted", used: 100 }] },
+    { partial: true, windows: [{ name: "Exhausted", used: 100, quality: "fresh" }] },
+  ]) {
+    const result = normalizeProviderAccountQuota("cline", payload, now);
+    assert.equal(result.partial, true);
+    assert.equal(result.windows[0]!.quality, "fresh");
+  }
+  const legacy = normalizeProviderAccountQuota(
+    "cline",
+    { partial: true, windows: [{ name: "Exhausted", used: 100 }] },
+    now,
+  );
+  assert.notEqual(legacy.windows[0]!.quality, "fresh");
+  const explicitPartial = normalizeProviderAccountQuota(
+    "cline",
+    { windows: [{ name: "Incomplete source", used: 100, quality: "partial" }] },
+    now,
+  );
+  assert.equal(explicitPartial.windows[0]!.quality, "partial");
+  assert.equal(explicitPartial.partial, true);
+});
+
+test("strict quota DTO accepts only declared optional window quality", () => {
+  const dto = {
+    connectionId: "fixture",
+    source: "upstream",
+    status: "ready",
+    stale: false,
+    windows: [{ id: "w", name: "Quota", quality: "fresh" }],
+  };
+  assert.equal(providerAccountQuotaSchema.safeParse(dto).success, true);
+  assert.equal(
+    providerAccountQuotaSchema.safeParse({
+      ...dto,
+      windows: [{ ...dto.windows[0], quality: "invented" }],
+    }).success,
+    false,
+  );
+});
+
+test("malformed canonical scopes cannot fall back to a broader trusted scope", () => {
+  for (const scope of [
+    { includedModelIds: null, models: ["model"] },
+    { excludedModelIds: [false], notModels: ["model"] },
+  ]) {
+    const result = normalizeProviderAccountQuota(
+      "factory",
+      { windows: [{ name: "Quota", used: 0, ...scope }] },
+      now,
+    );
+    assert.equal(result.partial, true);
+    assert.equal(result.windows[0]!.quality, "partial");
+    assert.equal(result.windows[0]!.includedModelIds, undefined);
+  }
+});
+
+test("MiMo Token Plan aside is informational only on an explicitly confirmed App billing path", () => {
+  for (const quotaBillingPath of ["app", "token-plan", undefined]) {
+    const result = normalizeProviderAccountQuota(
+      "mimo-app",
+      {
+        quotaBillingPath,
+        windows: [
+          { name: "7 days", used: 20 },
+          { name: "Token Plan · API key", used: 100, aside: true },
+        ],
+      },
+      now,
+    );
+    assert.equal(result.windows[1]!.kind === "informational", quotaBillingPath === "app");
+  }
+  const fallback = normalizeProviderAccountQuota(
+    "mimo-app",
+    { quotaBillingPath: "token-plan", windows: [{ name: "Token Plan", used: 100 }] },
+    now,
+  );
+  assert.notEqual(fallback.windows[0]!.kind, "informational");
+  assert.equal(fallback.windows[0]!.quality, "fresh");
+});
+
+test("Cursor finite On-demand caps remain limiting even when a legacy adapter sets aside", () => {
+  const result = normalizeProviderAccountQuota(
+    "cursor",
+    {
+      windows: [{ name: "On-demand", aside: true, used: 100, amount: 20, limit: 20, unit: "usd" }],
+    },
+    now,
+  );
+  assert.notEqual(result.windows[0]!.kind, "informational");
+  assert.equal(result.windows[0]!.remaining, 0);
+  assert.equal(result.windows[0]!.quality, "fresh");
+});
+
+test("aside semantics follow each fixed vendor contract and keep real limits", () => {
+  for (const [channel, names] of [
+    ["factory", ["5 hours", "Droid Core · 7 days", "Extra usage"]],
+    ["cursor", ["Cursor Models", "Other Models", "Total", "Grok Bot", "Grok Bot (trial)"]],
+    ["minimax-code", ["Image · 5 hours", "Video · 7 days"]],
+    ["minimax-code-global", ["Image · Allowance"]],
+  ] as const) {
+    const result = normalizeProviderAccountQuota(
+      channel,
+      { windows: names.map((name) => ({ name, aside: true, used: 100 })) },
+      now,
+    );
+    for (const window of result.windows)
+      assert.equal(window.kind, "informational", `${channel}/${window.name}`);
+  }
+  for (const [channel, name] of [
+    ["grok", "Rate limit"],
+    ["grok", "On-demand"],
+    ["devin", "ACUs"],
+    ["custom", "Allowance"],
+    ["minimax-code", "7 days"],
+    ["minimax-code", "General · 7 days"],
+    ["factory", "Custom budget"],
+    ["cursor", "Custom budget"],
+  ]) {
+    const result = normalizeProviderAccountQuota(
+      channel!,
+      { windows: [{ name, aside: true, used: 100 }] },
+      now,
+    );
+    assert.notEqual(result.windows[0]!.kind, "informational", `${channel}/${name}`);
+    assert.equal(result.windows[0]!.usedPercent, 100);
+  }
+});
 test("normalizes Codex windows, explicit zero and credits without exposing account data", () => {
   const result = normalizeProviderAccountQuota(
     "codex",
@@ -233,9 +550,16 @@ test("plugin information rows do not turn placeholder zeros into full allowance"
     assert.equal(result.windows[0]!.remainingPercent, undefined);
     assert.equal(result.windows[0]!.kind, "informational");
   }
+  for (const name of ["Total", "Grok Bot", "Grok Bot (trial)"]) {
+    const result = normalizeProviderAccountQuota(
+      "cursor",
+      { windows: [{ name, used: 100, aside: true }] },
+      now,
+    );
+    assert.equal(result.windows[0]!.kind, "informational");
+    assert.equal(result.windows[0]!.usedPercent, 100, "real counters remain visible");
+  }
   for (const [channel, window] of [
-    ["cursor", { name: "Total", used: 0, aside: true }],
-    ["cursor", { name: "Grok Bot", used: 50, aside: true }],
     ["devin", { name: "ACUs", used: 0, aside: true, display: "0 / 50 ACUs" }],
     ["cline", { name: "Credits", used: 0, amount: 0, limit: 50, aside: true, display: "0 / 50" }],
   ] as const) {

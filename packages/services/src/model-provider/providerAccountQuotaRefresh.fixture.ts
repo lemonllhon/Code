@@ -19,6 +19,7 @@ export async function quotaRoutingFixture(
   protocol: AuthWireProtocol = "anthropic-messages",
   count = 1,
   channelId = "commandcode-plan",
+  modelId = "model",
 ) {
   let time = Date.parse("2026-10-22T04:00:00Z");
   t.mock.method(Date, "now", () => time);
@@ -57,7 +58,7 @@ export async function quotaRoutingFixture(
       }),
       models: async () => [
         {
-          id: "model",
+          id: modelId,
           name: "Fixture",
           baseURL: "https://fixture.invalid/v1",
           protocol,
@@ -94,7 +95,7 @@ export async function quotaRoutingFixture(
         ? "/responses"
         : "/chat/completions";
   async function send(attemptId: string, signal?: AbortSignal) {
-    const auth = await service.resolveRequestAuth(channelId, "model", protocol, "session", {
+    const auth = await service.resolveRequestAuth(channelId, modelId, protocol, "session", {
       capability: "single-attempt-routing-v1",
       workspaceKey: "fixture-workspace",
       sessionId: "session",
@@ -105,7 +106,7 @@ export async function quotaRoutingFixture(
     const response = await fetch(auth.baseURL + suffix, {
       method: "POST",
       headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: "model", messages: [] }),
+      body: JSON.stringify({ model: modelId, messages: [] }),
       signal,
     });
     bodies.set(attemptId, await response.text());

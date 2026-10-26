@@ -1,9 +1,17 @@
 import { count, endpoint, extract, patches } from "./quota-fact-rules.mjs";
+import {
+  quotaComponentEndpoint,
+  quotaComponentOutcome,
+  quotaComponentsFailed,
+} from "./quota-component-facts.mjs";
 
 const channels = new Set([
   "factory",
   "cline",
   "cursor",
+  "mimo-app",
+  "minimax-code",
+  "minimax-code-global",
   "grok",
   "kiro",
   "workbuddy",
@@ -19,18 +27,44 @@ const numeric = ["used", "amount", "limit", "unlimited", "unit"];
 export function createQuotaFacts(channel, signal) {
   if (!channels.has(channel)) return null;
   const observed = new Map(),
-    latest = new Map();
+    latest = new Map(),
+    outcomes = new Map();
   let closed = false,
     sequence = 0,
     unreadable = false;
+  const live = () => !closed && !signal?.aborted;
+  const failed = (component) => {
+    if (
+      component &&
+      live() &&
+      !(component.key === "cline-balance" && outcomes.get(component.key)?.outcome === "ok")
+    )
+      outcomes.set(component.key, { outcome: "failed" });
+  };
   return {
+    reject(input) {
+      // fetch 被拒绝时没有 Response；只记固定组件失败，不保留错误、URL 或凭据。
+      failed(quotaComponentEndpoint(channel, input));
+    },
     observe(input, response) {
+      const component = quotaComponentEndpoint(channel, input);
+      if (!component || !live()) return response;
       const key = endpoint(channel, input);
-      if (!key || !response.ok || closed || signal?.aborted) return response;
+      if (!response.ok) {
+        // Cline 明确约定 404 是没有 Pass，不能把可选套餐缺席变成可恢复故障。
+        if (component.key === "cline" && response.status === 404)
+          outcomes.set(component.key, { outcome: "absent" });
+        else failed(component);
+        return response;
+      }
       const id = ++sequence;
-      latest.set(key, id);
+      if (key) latest.set(key, id);
       const remember = (value) => {
-        if (!closed && !signal?.aborted && latest.get(key) === id)
+        if (!live()) return;
+        const state = quotaComponentOutcome(component, value);
+        if (state.outcome === "failed") failed(component);
+        else if (state.outcome !== "candidate") outcomes.set(component.key, state);
+        if (key && state.outcome === "ok" && latest.get(key) === id)
           observed.set(key, extract(key, value));
       };
       const decorate = (res) => {
@@ -39,21 +73,33 @@ export function createQuotaFacts(channel, signal) {
           clone = res.clone.bind(res);
         // 观察插件已读取的正文，避免 clone/tee 额外缓冲或改变取消顺序；只保留数字投影。
         res.text = async () => {
-          const body = await text();
-          if (body.length > 2 * 1024 * 1024) unreadable = true;
-          else {
-            try {
-              remember(JSON.parse(body));
-            } catch {
-              /* 原插件负责报告解析失败。 */
+          try {
+            const body = await text();
+            if (body.length > 2 * 1024 * 1024) {
+              if (key) unreadable = true;
+              failed(component);
+            } else {
+              try {
+                remember(JSON.parse(body));
+              } catch {
+                failed(component);
+              }
             }
+            return body;
+          } catch (error) {
+            failed(component);
+            throw error;
           }
-          return body;
         };
         res.json = async () => {
-          const body = await json();
-          remember(body);
-          return body;
+          try {
+            const body = await json();
+            remember(body);
+            return body;
+          } catch (error) {
+            failed(component);
+            throw error;
+          }
         };
         res.clone = () => decorate(clone());
         return res;
@@ -62,13 +108,20 @@ export function createQuotaFacts(channel, signal) {
     },
     apply(result) {
       closed = true;
-      if (!result || !Array.isArray(result.windows) || signal?.aborted) return result;
+      if (!result || signal?.aborted) return result;
+      const componentFailure = quotaComponentsFailed(outcomes, result);
+      outcomes.clear();
+      if (!Array.isArray(result.windows)) {
+        observed.clear();
+        return componentFailure
+          ? { ...result, partial: true, error: result.error || "Quota component request failed" }
+          : result;
+      }
       const pending = patches(observed);
       const windows = result.windows.map((window, index) => {
         const at = pending.findIndex((p) =>
           p.index !== undefined ? p.index === index : p.name === window.name,
         );
-        if (at < 0 && !unreadable) return window;
         const patch = at >= 0 ? pending.splice(at, 1)[0] : {};
         const out = { ...window };
         for (const field of numeric) {
@@ -77,20 +130,33 @@ export function createQuotaFacts(channel, signal) {
           else out[field] = patch[field];
         }
         if (unreadable || patch.clearDisplay) delete out.display;
+        // 组件失败与成功窗口分开；明确标记避免旧 root partial 语义把真实耗尽误降为探测。
+        if (
+          componentFailure &&
+          out.quality === undefined &&
+          (count(out.used) !== undefined ||
+            count(out.remaining) !== undefined ||
+            (count(out.amount) !== undefined && count(out.limit) !== undefined))
+        )
+          out.quality = "fresh";
         return out;
       });
-      // 缺数字的 Credits 曾因仍有 limit 被 Host 当成完整成功，探测后便落成不可恢复拒绝。
-      const partial =
-        (channel === "workbuddy" || channel === "workbuddy-ai") &&
-        windows.some(
-          (window) =>
-            window.kind !== "informational" &&
-            window.unlimited !== true &&
-            count(window.used) === undefined &&
-            !(count(window.amount) !== undefined && count(window.limit) > 0),
-        );
+      // 缺数字的完整性统一由服务 normalizer 决定，adapter 只保留已观察到的组件失败。
+      // 辅助读取失败不能抹去成功数字；没有成功数字时沿原 error 让唯一 owner 保留旧事实。
+      const hasNumeric = windows.some((window) =>
+        [window.used, window.amount, window.remaining, window.limit].some(
+          (value) => count(value) !== undefined,
+        ),
+      );
       observed.clear();
-      return { ...result, windows, ...(partial ? { partial: true } : {}) };
+      return {
+        ...result,
+        windows,
+        ...(componentFailure ? { partial: true } : {}),
+        ...(componentFailure && !hasNumeric && !result.error
+          ? { error: "Quota component request failed" }
+          : {}),
+      };
     },
   };
 }

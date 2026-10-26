@@ -241,7 +241,15 @@ export class ClaudeAuthDriver implements AuthDriver {
     context = { ...context, signal };
     const grant = await this.read(context);
     const dir = await this.profile.get(grant);
-    const quota = await runClaudeQuota(this.spawner(grant), dir, signal);
+    const catalog = await this.catalog.read(signal);
+    const quota = await runClaudeQuota(
+      this.spawner(grant),
+      dir,
+      signal,
+      undefined,
+      // 目录降级时仅有 CLI 别名，不能据此声称已经覆盖家族内的全部 canonical ID。
+      catalog.fallback ? [] : catalog.models.map((model) => model.id),
+    );
     await this.profile.sync(context);
     return { ...quota, ...(text(grant.plan) ? { plan: text(grant.plan) } : {}) };
   }

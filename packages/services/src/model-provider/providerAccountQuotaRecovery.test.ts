@@ -101,6 +101,84 @@ test("partial quota readings use the same recovery path without promoting partia
   assert.equal(f.quotaReads, 2);
 });
 
+for (const final of ["partial", "error"] as const)
+  test(`retained quota survives consecutive partial then ${final} reads without resetting its dispatched probe`, async (t) => {
+    const f = await quotaRoutingFixture(t);
+    f.setQuota(async () => ({ windows: [{ id: "weekly", name: "Weekly", used: 100 }] }));
+    const original = await f.service.getQuota(f.ids[0]!);
+    assert.equal((await f.send("known-exhausted")).status, 409);
+    f.advance(60_001);
+    f.setQuota(async () => ({ partial: true, windows: [] }));
+    const first = await f.service.getQuota(f.ids[0]!, true);
+    assert.equal(first.checkedAt, original.checkedAt);
+    assert.equal(first.windows[0]?.quality, "stale");
+    assert.equal((await f.send("one-stale-probe")).status, 200);
+    f.setQuota(async () => {
+      if (final === "error") throw new Error("fixture quota unavailable");
+      return { partial: true, windows: [] };
+    });
+    const repeated = await f.service.getQuota(f.ids[0]!, true);
+    assert.equal(repeated.checkedAt, original.checkedAt);
+    assert.equal(repeated.windows[0]?.usedPercent, 100);
+    assert.equal(repeated.windows[0]?.quality, "stale");
+    assert.equal((await f.send("still-waiting")).status, 503);
+    assert.equal((await f.send("also-waiting")).status, 503);
+    assert.equal(f.posts.length, 1);
+    f.setQuota(async () => ({ windows: [{ id: "weekly", name: "Weekly", used: 20 }] }));
+    await f.service.getQuota(f.ids[0]!, true);
+    assert.equal((await f.send("finally-recovered")).status, 200);
+    assert.equal((await f.send("cached-recovery")).status, 200);
+  });
+
+for (const first of ["unlimited", "informational", "scoped"] as const)
+  test(`a duplicate ${first} row cannot hide a real limit from the unique probe`, async (t) => {
+    const f = await quotaRoutingFixture(t);
+    f.setQuota(async () => ({
+      windows: [
+        {
+          id: "duplicate",
+          name: "First",
+          ...(first === "unlimited"
+            ? { unlimited: true }
+            : first === "informational"
+              ? { kind: "informational", used: 0 }
+              : { models: ["other-model"], used: 0 }),
+        },
+        { id: "duplicate", name: "Second", used: 100 },
+      ],
+    }));
+    assert.equal((await f.send("single-probe")).status, 200);
+    const waiting = await f.send("duplicate-cannot-bypass");
+    assert.equal(waiting.status, 503);
+    assert.equal(waiting.headers.get("x-zcode-routing-reason"), "route-cooling");
+    assert.equal(f.posts.length, 1);
+    const quota = await f.service.getQuota(f.ids[0]!);
+    assert.equal(quota.partial, true);
+    assert.equal(quota.windows.length, 1);
+    assert.equal(quota.windows[0]?.kind, "unknown");
+    assert.equal(quota.windows[0]?.unlimited, undefined);
+    assert.equal(quota.windows[0]?.includedModelIds, undefined);
+  });
+
+test("prior model scope cannot hide a later duplicate conflict from another model's probe", async (t) => {
+  const f = await quotaRoutingFixture(t);
+  f.setQuota(async () => ({
+    windows: [{ id: "duplicate", name: "Original", models: ["other-model"], used: 100 }],
+  }));
+  await f.service.getQuota(f.ids[0]!);
+  f.setQuota(async () => ({
+    windows: [
+      { id: "duplicate", name: "First", models: ["other-model"], used: 0 },
+      { id: "duplicate", name: "Second", models: ["model"], used: 100 },
+    ],
+  }));
+  await f.service.getQuota(f.ids[0]!, true);
+  assert.equal((await f.send("conflict-probe")).status, 200);
+  assert.equal((await f.send("conflict-wait")).status, 503);
+  assert.equal(f.posts.length, 1);
+  assert.equal((await f.service.getQuota(f.ids[0]!)).windows[0]?.includedModelIds, undefined);
+});
+
 test("automatic recovery coalesces routing and UI reads, and cancelling one waiter preserves the shared read", async (t) => {
   const f = await quotaRoutingFixture(t);
   await f.service.getQuota(f.ids[0]!);
@@ -196,6 +274,120 @@ for (const channel of ["zai", "bigmodel"])
     assert.equal((await f.send("second")).status, 200);
     assert.equal(f.quotaReads, 1);
   });
+
+for (const channel of [
+  "factory",
+  "cursor",
+  "devin",
+  "kiro",
+  "minimax-code",
+  "qoder",
+  "trae-cn",
+  "zed",
+])
+  test(`${channel}: unrelated scoped windows and informational aside do not consume a probe`, async (t) => {
+    const f = await quotaRoutingFixture(t, "anthropic-messages", 1, channel);
+    f.setQuota(async () => ({
+      windows: [
+        { name: "Unrelated", models: ["other-model"], limit: 100 },
+        { name: "Excluded", notModels: ["model"], used: 100 },
+        { name: "Hint", kind: "informational", used: 100 },
+        { name: "Current", used: 20 },
+      ],
+    }));
+    assert.equal((await f.send("first")).status, 200);
+    assert.equal((await f.send("second")).status, 200);
+    assert.equal(f.posts.length, 2);
+    assert.equal(f.quotaReads, 1);
+  });
+
+for (const failure of ["missing", "component"])
+  test(`a complete exhausted window still denies with a ${failure} companion`, async (t) => {
+    const f = await quotaRoutingFixture(t);
+    f.setQuota(async () => ({
+      ...(failure === "component" ? { error: "auxiliary unavailable" } : {}),
+      windows: [
+        { name: "Exhausted", used: 100 },
+        ...(failure === "missing" ? [{ name: "Missing", limit: 100 }] : []),
+      ],
+    }));
+    const denied = await f.send("exhausted");
+    assert.equal(denied.status, 409);
+    assert.equal(denied.headers.get("x-zcode-routing-reason"), "quota-exhausted");
+    assert.equal(f.posts.length, 0);
+    assert.equal(f.quotaReads, 1);
+  });
+
+for (const [channel, name] of [
+  ["factory", "5 hours"],
+  ["factory", "Droid Core · 7 days"],
+  ["cursor", "Cursor Models"],
+  ["cursor", "Total"],
+  ["cursor", "Grok Bot"],
+  ["minimax-code", "Image · 7 days"],
+])
+  test(`${channel}: fixed informational ${name} aside never limits model requests`, async (t) => {
+    const f = await quotaRoutingFixture(t, "anthropic-messages", 1, channel);
+    f.setQuota(async () => ({
+      windows: [
+        { name, used: 100, aside: true },
+        { name: "Current", used: 20 },
+      ],
+    }));
+    assert.equal((await f.send("first")).status, 200);
+    assert.equal((await f.send("second")).status, 200);
+    assert.equal(f.posts.length, 2);
+  });
+
+for (const quotaBillingPath of ["app", "token-plan", undefined])
+  test(`MiMo ${quotaBillingPath ?? "unknown"} path uses only explicitly confirmed informational Token Plan aside`, async (t) => {
+    const f = await quotaRoutingFixture(t, "anthropic-messages", 1, "mimo-app");
+    f.setQuota(async () => ({
+      quotaBillingPath,
+      windows: [
+        { name: "7 days", used: 20 },
+        { name: "Token Plan · API key", used: 100, aside: true },
+      ],
+    }));
+    const response = await f.send("first");
+    assert.equal(response.status, quotaBillingPath === "app" ? 200 : 409);
+    if (quotaBillingPath === "app") assert.equal((await f.send("second")).status, 200);
+    assert.equal(f.posts.length, quotaBillingPath === "app" ? 2 : 0);
+  });
+
+for (const [channel, name] of [
+  ["grok", "On-demand"],
+  ["grok", "Rate limit"],
+  ["devin", "ACUs"],
+  ["minimax-code", "7 days"],
+])
+  test(`${channel}: genuine ${name} aside remains limiting`, async (t) => {
+    const f = await quotaRoutingFixture(t, "anthropic-messages", 1, channel);
+    f.setQuota(async () => ({ windows: [{ name, used: 100, aside: true }] }));
+    assert.equal(
+      (await f.send("blocked")).headers.get("x-zcode-routing-reason"),
+      "quota-exhausted",
+    );
+    assert.equal(f.posts.length, 0);
+  });
+
+test("an omitted exhausted window remains visible as stale and recovers through the original backoff", async (t) => {
+  const f = await quotaRoutingFixture(t);
+  f.setQuota(async () => ({ windows: [{ id: "weekly", name: "Weekly", used: 100 }] }));
+  await f.service.getQuota(f.ids[0]!);
+  f.setQuota(async () => ({ error: "quota unavailable", balance: "$4", windows: [] }));
+  const partial = await f.service.getQuota(f.ids[0]!, true);
+  assert.equal(partial.windows[0]!.usedPercent, 100);
+  assert.equal(partial.windows[0]!.quality, "stale");
+  await f.send("probe");
+  assert.equal((await f.send("waiting")).status, 503);
+  assert.ok(f.posts.length <= 1, "stale facts keep the original exclusive probe boundary");
+  f.advance(1000);
+  f.setQuota(async () => ({ windows: [{ id: "weekly", name: "Weekly", used: 20 }] }));
+  assert.equal((await f.send("recovered")).status, 200);
+  assert.equal((await f.send("cached")).status, 200);
+  assert.equal(f.quotaReads, 3);
+});
 
 test("a genuine exhausted aside quota remains a hard rejection without scheduled recovery", async (t) => {
   const f = await quotaRoutingFixture(t);

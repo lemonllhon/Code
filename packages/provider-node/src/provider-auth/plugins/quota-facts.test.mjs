@@ -143,11 +143,11 @@ test("WorkBuddy aggregate never turns an unreported package into zero", async ()
     assert.equal(out.windows[0].amount, undefined);
     assert.equal(out.windows[0].limit, 30);
     assert.equal(out.windows[0].display, undefined);
-    assert.equal(out.partial, true);
+    assert.equal(out.partial, undefined);
   }
 });
 
-test("WorkBuddy enterprise fallback uses its own quantities and keeps missing usage partial", async () => {
+test("WorkBuddy enterprise fallback retains its own quantities without inventing missing usage", async () => {
   for (const channel of ["workbuddy", "workbuddy-ai"]) {
     const origin =
       channel === "workbuddy" ? "https://copilot.tencent.com" : "https://www.workbuddy.ai";
@@ -182,7 +182,7 @@ test("WorkBuddy enterprise fallback uses its own quantities and keeps missing us
       assert.equal(out.windows[0].amount, expected, channel + " credit " + String(credit));
       assert.equal(out.windows[0].used, expected);
       assert.equal(out.windows[0].limit, 100);
-      assert.equal(out.partial, expected === undefined ? true : undefined);
+      assert.equal(out.partial, undefined);
       if (expected === undefined) assert.equal(out.windows[0].display, undefined);
       assert.equal(out.plan, "Enterprise");
       assert.deepEqual(out.windows[0].notModels, ["fixture-free"]);
@@ -211,7 +211,7 @@ test("WorkBuddy enterprise facts win fallback independent of observation complet
   assert.equal(out.partial, undefined);
 });
 
-test("WorkBuddy missing enterprise limit is never invented and partial requires a live window", async () => {
+test("WorkBuddy missing enterprise limit is never invented or classified as an endpoint failure", async () => {
   for (const channel of ["workbuddy", "workbuddy-ai"]) {
     const origin =
       channel === "workbuddy" ? "https://copilot.tencent.com" : "https://www.workbuddy.ai";
@@ -225,7 +225,7 @@ test("WorkBuddy missing enterprise limit is never invented and partial requires 
     assert.equal(out.windows[0].amount, 25);
     assert.equal(out.windows[0].limit, undefined);
     assert.equal(out.windows[0].display, undefined);
-    assert.equal(out.partial, true);
+    assert.equal(out.partial, undefined);
     const unknown = await reading(
       channel,
       origin + "/billing/meter/get-user-resource-summary",
@@ -261,13 +261,18 @@ test("WorkBuddy enterprise endpoint is strict and facts never cross operations",
     ]) {
       await facts.observe(url, Response.json({ data: { credit: "0", limitNum: "100" } })).json();
     }
-    await facts
+    assert.deepEqual(facts.apply(raw), raw);
+    const rejected = createQuotaFacts(channel);
+    await rejected
       .observe(
         origin + "/billing/meter/get-enterprise-user-usage",
         Response.json({ data: { credit: "0", limitNum: "100" } }, { status: 401 }),
       )
       .json();
-    assert.deepEqual(facts.apply(raw), raw);
+    assert.deepEqual(rejected.apply(raw), {
+      windows: [{ ...raw.windows[0], quality: "fresh" }],
+      partial: true,
+    });
     const accepted = createQuotaFacts(channel);
     const body = { data: { credit: "0", limitNum: "100" } };
     const response = accepted.observe(

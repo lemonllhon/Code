@@ -154,9 +154,7 @@ export class ProviderAccountScheduler {
             quality:
               cached!.value.stale || (resetAt !== undefined && resetAt <= now)
                 ? "stale"
-                : cached!.value.partial
-                  ? "partial"
-                  : "fresh",
+                : (window.quality ?? (cached!.value.partial ? "partial" : "fresh")),
             remaining: window.remaining,
             limit: window.limit,
             usedPercent: window.usedPercent,

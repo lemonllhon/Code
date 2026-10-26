@@ -12,35 +12,52 @@ import {
 import { codex, copilot, google } from "./providerAccountNativeQuotas.js";
 export type { QuotaReading } from "./providerAccountQuotaFields.js";
 
-function pluginWindow(channel: string, value: Data): Data {
+function pluginWindow(channel: string, value: Data, billingPath?: unknown): Data {
+  // Factory/Cursor/Devin 等固定插件同样使用 models/notModels；canonical 的存在性优先，不能将非法值回退为更宽权限。
+  const scoped = { ...value };
+  for (const [canonical, legacy] of [
+    ["includedModelIds", "models"],
+    ["excludedModelIds", "notModels"],
+  ] as const)
+    if (!Object.hasOwn(value, canonical) && Object.hasOwn(value, legacy))
+      scoped[canonical] = value[legacy];
+  if (value.aside !== true) return scoped;
+  const name = typeof value.name === "string" ? value.name : "";
   const zcode = channel === "bigmodel" || channel === "zai";
-  // WorkBuddy 的免费模型同样通过 notModels 豁免；丢弃范围会把 Credits 限制误用于免费模型。
-  const scoped =
-    zcode || channel === "workbuddy" || channel === "workbuddy-ai"
-      ? {
-          ...value,
-          includedModelIds: value.includedModelIds ?? value.models,
-          excludedModelIds: value.excludedModelIds ?? value.notModels,
-        }
-      : value;
-  // 固定插件的这些行以 used:0 占位展示余额/提示，并没有额度分母；aside 也用于真实额度，不能全删。
-  const informationOnly =
-    (channel === "cline" && value.name === "Credits") ||
-    (channel === "factory" && value.name === "Extra usage") ||
-    (channel === "cursor" && value.name === "On-demand") ||
-    ((channel === "bigmodel" || channel === "zai") &&
-      value.name === "Gift plans to claim in the ZCode app");
-  return informationOnly &&
-    value.aside === true &&
+  const hint =
+    channel === "cline" &&
+    name === "Credits" &&
     number(value.used) === 0 &&
     typeof value.display === "string" &&
     number(value.amount) === undefined &&
-    number(value.limit) === undefined
-    ? { ...scoped, used: undefined, kind: "informational" }
-    : zcode && value.aside === true
-      ? // 固定 ZCode 的 aside 仅含 MCP、无上限和已被替代 bucket，不限制当前模型。
-        { ...scoped, kind: "informational" }
-      : scoped;
+    number(value.limit) === undefined;
+  // aside 是各固定 hook 的显示契约：Factory 已确认可用 extra，Cursor 已切到 On-demand；Grok/Devin 的 aside 仍是真实额度。
+  const informational =
+    hint ||
+    zcode ||
+    (channel === "factory" &&
+      (name === "Extra usage" || /^(?:Droid Core · )?(?:5 hours|7 days|30 days)$/u.test(name))) ||
+    (channel === "cursor" &&
+      (["Cursor Models", "Other Models", "Total", "Grok Bot", "Grok Bot (trial)"].includes(name) ||
+        // 旧适配器可能为有限 On-demand 也设置 aside；只有无上限提示才可旁置，不能丢掉真实 cap。
+        (name === "On-demand" &&
+          (value.unlimited === true ||
+            (number(value.used) === 0 &&
+              typeof value.display === "string" &&
+              number(value.amount) === undefined &&
+              number(value.limit) === undefined))))) ||
+    ((channel === "minimax-code" || channel === "minimax-code-global") &&
+      name.includes(" · ") &&
+      !/^general · /iu.test(name)) ||
+    // MiMo 可在运行时切到 Token Plan；只有原 driver 明示 App 主路径时，独立 key 额度才是旁注。
+    (channel === "mimo-app" && billingPath === "app" && name === "Token Plan · API key");
+  if (!informational) return scoped;
+  const placeholder =
+    number(value.used) === 0 &&
+    typeof value.display === "string" &&
+    number(value.amount) === undefined &&
+    number(value.limit) === undefined;
+  return { ...scoped, ...(placeholder ? { used: undefined } : {}), kind: "informational" };
 }
 /** Only known numeric/label fields leave Host; raw payloads, account identities and errors never do. */
 export function normalizeProviderAccountQuota(
@@ -65,7 +82,7 @@ export function normalizeProviderAccountQuota(
                 windowOf(
                   label(w.id) ?? `window-${i}`,
                   label(w.name) ?? "Allowance",
-                  pluginWindow(channel, w),
+                  pluginWindow(channel, w, raw.quotaBillingPath),
                   now,
                 ),
               ),
@@ -75,10 +92,34 @@ export function normalizeProviderAccountQuota(
   // Cline/MiniMax 的部分接口可失败；保留当次有效额度，不让旧缓存覆盖新的成功字段。
   if (raw.error && result.status !== "ready")
     return { status: "error", windows: [], error: "request_failed" };
+  const incomplete = result.windows.some(
+    (window) =>
+      window.quality === "partial" ||
+      window.quality === "stale" ||
+      (!window.unlimited &&
+        window.kind !== "informational" &&
+        window.remaining === undefined &&
+        window.usedPercent === undefined),
+  );
+  // 旧接口只有 root partial 且所有读数完整时，无法确认失败是否影响这些窗口；仍沿用原保守策略。
+  // 混合缺数字或明确组件 error 则逐窗判断，不能把已证实耗尽的成功窗口降成一次探测。
+  const legacyPartial = raw.partial === true && !raw.error && !incomplete;
+  const windows = result.windows.map((window) => ({
+    ...window,
+    ...(!window.unlimited &&
+    window.kind !== "informational" &&
+    window.remaining === undefined &&
+    window.usedPercent === undefined
+      ? { quality: "partial" as const }
+      : window.quality === undefined && !legacyPartial
+        ? { quality: "fresh" as const }
+        : {}),
+  }));
   const planExpiresAt = date(raw.until);
   return {
     ...result,
-    ...(raw.error || raw.partial === true ? { partial: true } : {}),
+    windows,
+    ...(raw.error || raw.partial === true || incomplete ? { partial: true } : {}),
     ...(planExpiresAt ? { planExpiresAt } : {}),
     ...(raw.renew === "auto" || raw.renew === "off" ? { renewal: raw.renew } : {}),
   };

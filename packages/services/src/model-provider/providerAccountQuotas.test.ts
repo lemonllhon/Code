@@ -243,7 +243,7 @@ test("a failed final local read releases the flight so manual refresh can recove
   assert.equal(calls, 2);
 });
 
-test("partial current readings replace old quota and preserve metadata on a later total failure", async () => {
+test("partial current readings retain omitted limiting quota and preserve metadata on a later total failure", async () => {
   let stage = 0;
   const f = fixture(async () => {
     if (stage === 2) throw new Error("private");
@@ -263,13 +263,136 @@ test("partial current readings replace old quota and preserve metadata on a late
   assert.equal(partial.partial, true);
   assert.equal(partial.stale, false);
   assert.equal(partial.balance, "$4");
-  assert.equal(partial.windows.length, 0);
+  assert.equal(partial.windows.length, 1);
+  assert.equal(partial.windows[0]!.usedPercent, 25);
+  assert.equal(partial.windows[0]!.quality, "stale");
   stage = 2;
   const failure = await f.owner.get("a", true);
   assert.equal(failure.stale, true);
   assert.equal(failure.partial, true);
   assert.equal(failure.planExpiresAt, "2026-11-01T00:00:00.000Z");
   assert.equal(failure.renewal, "auto");
+});
+
+test("partial omission preserves exhausted facts until the same window recovers", async () => {
+  let stage = 0;
+  const f = fixture(async () =>
+    stage === 0
+      ? {
+          windows: [
+            { id: "weekly", name: "Weekly", used: 100, models: ["paid"] },
+            { id: "hint", name: "Hint", kind: "informational", display: "hint" },
+          ],
+        }
+      : stage === 1
+        ? {
+            partial: true,
+            balance: "$4",
+            windows: [{ id: "other", name: "Other", used: 20, quality: "fresh" }],
+          }
+        : { windows: [{ id: "weekly", name: "Weekly", used: 20, models: ["paid"] }] },
+  );
+  try {
+    await f.owner.get("a");
+    stage = 1;
+    const partial = await f.owner.get("a", true);
+    assert.equal(partial.partial, true);
+    assert.equal(partial.windows.find((w) => w.id === "weekly")?.quality, "stale");
+    assert.equal(partial.windows.find((w) => w.id === "weekly")?.usedPercent, 100);
+    assert.deepEqual(partial.windows.find((w) => w.id === "weekly")?.includedModelIds, ["paid"]);
+    assert.equal(
+      partial.windows.some((w) => w.id === "hint"),
+      false,
+    );
+    assert.equal(f.owner.routingRetryAt(["a"]), Date.parse("2026-10-11T04:00:00Z") + 1000);
+    stage = 2;
+    f.advance(1000);
+    await f.owner.prepareRouting(["a"], new AbortController().signal);
+    const recovered = await f.owner.get("a");
+    assert.equal(recovered.partial, undefined);
+    assert.equal(recovered.windows[0]!.quality, "fresh");
+    assert.equal(recovered.windows[0]!.usedPercent, 20);
+    assert.equal(f.owner.routingRetryAt(["a"]), undefined);
+  } finally {
+    f.close();
+  }
+});
+
+test("a conflicting window source cannot overwrite prior exhausted quota as trusted", async () => {
+  let stage = 0;
+  const f = fixture(async () => ({
+    partial: stage > 0,
+    windows: [
+      {
+        id: "shared-id",
+        name: stage ? "Other source" : "Original",
+        pool: stage ? "Other pool" : "Original pool",
+        used: stage ? 0 : 100,
+        quality: "fresh",
+      },
+    ],
+  }));
+  try {
+    await f.owner.get("a");
+    stage = 1;
+    const result = await f.owner.get("a", true);
+    assert.equal(result.partial, true);
+    assert.equal(result.windows.length, 1);
+    assert.equal(result.windows[0]!.quality, "stale");
+    assert.equal(result.windows[0]!.usedPercent, 100);
+    assert.equal(result.windows[0]!.pool, "Original pool");
+  } finally {
+    f.close();
+  }
+});
+
+test("a complete authoritative read replaces prior sources without sticking to stale facts", async () => {
+  let stage = 0;
+  const f = fixture(async () => ({
+    windows: [
+      {
+        id: "shared-id",
+        name: stage === 1 ? "Other source" : "Original",
+        pool: stage === 1 ? "Other pool" : "Original pool",
+        used: stage ? 20 : 100,
+      },
+    ],
+  }));
+  try {
+    await f.owner.get("a");
+    stage = 1;
+    const conflict = await f.owner.get("a", true);
+    assert.equal(conflict.partial, undefined);
+    assert.equal(conflict.windows[0]!.usedPercent, 20);
+    assert.equal(conflict.windows[0]!.pool, "Other pool");
+    assert.equal(conflict.windows[0]!.quality, "fresh");
+    assert.equal(f.owner.routingRetryAt(["a"]), undefined);
+    stage = 2;
+    const recovered = await f.owner.get("a", true);
+    assert.equal(recovered.partial, undefined);
+    assert.equal(recovered.windows[0]!.usedPercent, 20);
+    assert.equal(recovered.windows[0]!.quality, "fresh");
+  } finally {
+    f.close();
+  }
+});
+
+test("same-id windows from distinct sources are never merged as trusted facts", async () => {
+  const f = fixture(async () => ({
+    windows: [
+      { id: "duplicate", name: "First", pool: "one", used: 20 },
+      { id: "duplicate", name: "Second", pool: "two", used: 100 },
+    ],
+  }));
+  try {
+    const result = await f.owner.get("a");
+    assert.equal(result.partial, true);
+    assert.equal(result.windows.length, 1);
+    assert.notEqual(result.windows[0]!.quality, "fresh");
+    assert.notEqual(f.owner.routingRetryAt(["a"]), undefined);
+  } finally {
+    f.close();
+  }
 });
 
 test("unsupported, unreported, disabled and removed accounts are explicit", async () => {

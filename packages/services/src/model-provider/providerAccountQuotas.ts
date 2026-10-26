@@ -1,4 +1,8 @@
-import { providerAccountQuotaSchema, type ProviderAccountQuota } from "@lcode/shared";
+import {
+  providerAccountQuotaSchema,
+  type ProviderAccountQuota,
+  type ProviderAccountQuotaWindow,
+} from "@lcode/shared";
 import type { AuthDriver, AuthDriverContext } from "@lcode/provider-node";
 import type { StoredAccount } from "./providerAccountStoreSchema.js";
 import { normalizeProviderAccountQuota } from "./providerAccountQuotaNormalization.js";
@@ -38,7 +42,7 @@ function lastSuccessfulReading(previous?: ProviderAccountQuota): Partial<Provide
   // 失败只能回显同一账号上一份成功事实，账期和部分成功标记须与其窗口一起保留。
   const { windows, checkedAt, plan, balance, partial, planExpiresAt, renewal } = previous;
   return {
-    windows,
+    windows: windows.map((window) => ({ ...window, quality: "stale" as const })),
     checkedAt,
     stale: true,
     ...(plan ? { plan } : {}),
@@ -47,6 +51,84 @@ function lastSuccessfulReading(previous?: ProviderAccountQuota): Partial<Provide
     ...(planExpiresAt ? { planExpiresAt } : {}),
     ...(renewal ? { renewal } : {}),
   };
+}
+
+function windowSource(window: ProviderAccountQuotaWindow): string {
+  // 沿用原窗口身份，只比较原来源字段；不制造新 resource id、账期或覆盖水位。
+  return JSON.stringify([
+    /^window-|^group-|^bucket-/u.test(window.id) ? window.name : undefined,
+    window.unit,
+    window.pool,
+    window.modelId,
+    window.scope,
+    window.quotaPoolId,
+    window.includedModelIds,
+    window.excludedModelIds,
+  ]);
+}
+function retainPartialWindows(
+  reading: ReturnType<typeof normalizeProviderAccountQuota>,
+  previous?: ProviderAccountQuota,
+): ReturnType<typeof normalizeProviderAccountQuota> {
+  if (reading.status === "error" || reading.status === "unsupported") return reading;
+  let partial = reading.partial === true;
+  const windows: ProviderAccountQuotaWindow[] = [];
+  const conflicts = new Set<string>();
+  for (const window of reading.windows) {
+    const index = windows.findIndex((current) => current.id === window.id);
+    if (index < 0) windows.push(window);
+    else {
+      // 重复 id 的提示/无限行可能遮住真实限制；保留原 resource id，去掉矛盾权限并交给原独占探测。
+      partial = true;
+      conflicts.add(window.id);
+      const first = windows[index]!;
+      windows[index] = {
+        id: first.id,
+        name: first.name,
+        ...(first.unit ? { unit: first.unit } : {}),
+        kind: "unknown",
+        quality: "partial",
+      };
+    }
+  }
+  for (const prior of previous?.checkedAt ? previous.windows : []) {
+    if (
+      conflicts.has(prior.id) ||
+      prior.unlimited ||
+      prior.kind === "informational" ||
+      prior.id === "reset-credits"
+    )
+      continue;
+    const index = windows.findIndex((window) => window.id === prior.id);
+    // 部分结果换了来源不能覆盖原事实；完整权威读取必须接受套餐/模型成员变化，避免旧来源永久阻断恢复。
+    if (partial && index >= 0 && windowSource(windows[index]!) !== windowSource(prior)) {
+      partial = true;
+      windows[index] = { ...prior, quality: "stale" };
+    }
+  }
+  // 来源冲突也属于部分读取；将本次遗漏的原限制事实一并保留，恢复仍走同一缓存和退避。
+  if (partial && previous?.checkedAt)
+    for (const prior of previous.windows)
+      if (
+        !prior.unlimited &&
+        prior.kind !== "informational" &&
+        prior.id !== "reset-credits" &&
+        !windows.some((window) => window.id === prior.id)
+      )
+        windows.push({ ...prior, quality: "stale" });
+  if (windows.length > 100) {
+    // DTO 有界时优先保留原限制事实；新显示行可以在下一次完整读取恢复。
+    const retained = windows.filter((window) => window.quality === "stale");
+    return {
+      ...reading,
+      partial: true,
+      windows: [...retained, ...windows.filter((window) => window.quality !== "stale")].slice(
+        0,
+        100,
+      ),
+    };
+  }
+  return { ...reading, ...(partial ? { partial: true } : {}), windows };
 }
 
 function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -273,12 +355,20 @@ export class ProviderAccountQuotas {
     ) {
       return { ...this.#empty(connectionId, "error", channelId), error: "account_changed" };
     }
+    reading = retainPartialWindows(reading, previous);
     const attemptedAt = new Date(this.now()).toISOString();
     const value = providerAccountQuotaSchema.parse({
       ...this.#empty(connectionId, reading.status, channelId),
       ...reading,
       attemptedAt,
-      ...(reading.status === "ready" ? { checkedAt: attemptedAt } : {}),
+      ...(reading.status === "ready"
+        ? { checkedAt: attemptedAt }
+        : reading.status === "unknown" &&
+            previous?.checkedAt &&
+            reading.windows.some((window) => window.quality === "stale")
+          ? // 部分空结果仍携带旧事实；成功时间不能在中间丢失，否则下一次失败会清掉额度与 probe 约束。
+            { checkedAt: previous.checkedAt }
+          : {}),
       ...(reading.status === "error" ? lastSuccessfulReading(previous) : {}),
     });
     const cached = this.#cache.get(connectionId);

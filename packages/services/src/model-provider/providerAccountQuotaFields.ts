@@ -67,6 +67,19 @@ export function windowOf(
 ): ProviderAccountQuotaWindow {
   const used = number(value.amount),
     limit = number(value.limit);
+  const scopes: Partial<Pick<ProviderAccountQuotaWindow, "includedModelIds" | "excludedModelIds">> =
+    {};
+  let invalidScope = false;
+  for (const key of ["includedModelIds", "excludedModelIds"] as const) {
+    if (!Object.hasOwn(value, key)) continue;
+    const ids = value[key];
+    if (!Array.isArray(ids) || ids.length > 100 || ids.some((id) => !label(id))) {
+      // 非法范围不能被清空后变成全模型的可信读数；保留 partial 使原唯一 probe 管理未知范围。
+      invalidScope = true;
+      continue;
+    }
+    scopes[key] = ids.map((id) => label(id)!);
+  }
   const remaining =
     number(value.remaining) ??
     (used !== undefined && limit !== undefined ? Math.max(0, limit - used) : undefined);
@@ -103,22 +116,12 @@ export function windowOf(
     value.resetMode === "unknown"
       ? { resetMode: value.resetMode }
       : {}),
-    ...(Array.isArray(value.includedModelIds)
-      ? {
-          includedModelIds: value.includedModelIds
-            .slice(0, 100)
-            .map((id) => label(id))
-            .filter((id): id is string => Boolean(id)),
-        }
-      : {}),
-    ...(Array.isArray(value.excludedModelIds)
-      ? {
-          excludedModelIds: value.excludedModelIds
-            .slice(0, 100)
-            .map((id) => label(id))
-            .filter((id): id is string => Boolean(id)),
-        }
-      : {}),
+    ...scopes,
+    ...(invalidScope
+      ? { quality: "partial" as const }
+      : value.quality === "fresh" || value.quality === "partial" || value.quality === "stale"
+        ? { quality: value.quality }
+        : {}),
     ...(date(value.expiresAt) ? { expiresAt: date(value.expiresAt) } : {}),
     ...(percent !== undefined
       ? { usedPercent: Math.min(100, percent), remainingPercent: Math.max(0, 100 - percent) }

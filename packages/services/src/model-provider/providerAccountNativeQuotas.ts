@@ -94,7 +94,7 @@ export function copilot(raw: Data, now: number): QuotaReading {
     const exhaustedPool =
       id === "premium_interactions" && w.unlimited === true && w.has_quota === false;
     const unlimited = w.unlimited === true && !exhaustedPool;
-    if (!unlimited && !exhaustedPool && ent === 0) continue;
+    // 显式有限零上限仍是额度事实；缺少 remaining 才是不完整，不能直接删窗让调度失去限制。
     const used = ent !== undefined && left !== undefined ? Math.max(0, ent - left) : undefined;
     windows.push(
       windowOf(

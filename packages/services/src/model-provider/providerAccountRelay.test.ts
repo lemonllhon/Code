@@ -246,6 +246,60 @@ test("remote quota recovery preserves unsent/retryAt and reuses the original Hos
   );
 });
 
+test("remote quota projection preserves per-window quality and does not soften a complete exhausted scope", async (t) => {
+  let used = 100;
+  const f = await fixture(t, undefined, { version: 1, strategy: "reliable-first" }, async () => ({
+    partial: true,
+    windows: [
+      { id: "current", name: "Current model", used, quality: "fresh", models: ["fixture-model"] },
+      { id: "other", name: "Other model", limit: 100, quality: "partial", models: ["other-model"] },
+    ],
+  }));
+  const login = await f.local.startAuthorization({ channelId: "bigmodel", methodId: "login" });
+  const account = await f.local.completeAuthorization(login.attemptId, "fixture");
+  const quota = await f.remote.getQuota(account.connectionId!);
+  assert.equal(quota.partial, true);
+  assert.equal(quota.windows[0]!.quality, "fresh");
+  assert.equal(quota.windows[1]!.quality, "partial");
+  assert.deepEqual(quota.windows[0]!.includedModelIds, ["fixture-model"]);
+  const send = async (attemptId: string) => {
+    const auth = await resolveAuth(
+      f.remote,
+      "bigmodel",
+      "fixture-model",
+      "openai-chat-completions",
+      "remote-session",
+      {
+        capability: "single-attempt-routing-v1",
+        workspaceKey: "fixture-remote-workspace",
+        remoteSessionId: "attachment",
+        sessionId: "remote-session",
+        turnId: attemptId,
+        attemptId,
+      },
+    );
+    const response = await fetch(auth.baseURL + "/chat/completions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: "fixture-model", stream: true }),
+    });
+    await response.text();
+    return response;
+  };
+  const denied = await send("exhausted");
+  assert.equal(denied.status, 409);
+  assert.equal(denied.headers.get("x-zcode-routing-reason"), "quota-exhausted");
+  assert.equal(f.calls.length, 0);
+  used = 20;
+  await f.remote.getQuota(account.connectionId!, true);
+  assert.equal((await send("recovered")).status, 200);
+  assert.equal(f.calls.length, 1);
+  assert.equal(
+    f.frames.some((frame) => Buffer.from(frame.buffer).includes(Buffer.from("secret-"))),
+    false,
+  );
+});
+
 test("enhanced relay negotiates capabilities, returns the actual strategy and sends usage to the original attempt", async (t) => {
   const policy = { version: 1, strategy: "headroom-balance" } as const;
   const f = await fixture(t, undefined, policy);

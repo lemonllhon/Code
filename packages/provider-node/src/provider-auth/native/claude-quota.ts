@@ -4,7 +4,16 @@ import { record, text } from "./common.js";
 import { claudeQuotaReset } from "./claude-quota-time.js";
 
 interface ClaudeQuota {
-  windows: { name: string; used: number; resetsAt?: string }[];
+  windows: {
+    name: string;
+    used: number;
+    resetsAt?: string;
+    includedModelIds?: string[];
+    scope?: "model" | "unknown";
+    kind?: "informational";
+    quality: "fresh" | "partial";
+  }[];
+  partial?: true;
   error?: "request_failed";
   supported?: false;
 }
@@ -12,7 +21,11 @@ const denied =
   /\b(?:401|403)\b|not (?:logged|signed) in|signed out|sign-in (?:has )?expired|unauthorized|forbidden|authentication (?:failed|required)|invalid (?:access )?token|(?:session|usage) limit|hit your limit|using your overages/iu;
 
 /** Only parsed allowance facts leave the CLI boundary; no raw stdout or stderr escapes. */
-export function parseClaudeUsage(raw: string, now = Date.now()): ClaudeQuota {
+export function parseClaudeUsage(
+  raw: string,
+  now = Date.now(),
+  modelIds: readonly string[] = [],
+): ClaudeQuota {
   const lines = stripVTControlCharacters(raw)
     .split(/\r?\n/u)
     .map((line) => line.trim());
@@ -26,24 +39,52 @@ export function parseClaudeUsage(raw: string, now = Date.now()): ClaudeQuota {
   const windows: ClaudeQuota["windows"] = [];
   for (const line of lines) {
     const match =
-      /^Current (session|week(?: \(([A-Za-z][A-Za-z0-9 ._-]{0,40})\))?):\s*([0-9.]+)% used(?:\s*·\s*resets (.+))?$/iu.exec(
+      /^Current (session|week(?: \(([^()\r\n]{0,160})\))?):\s*([0-9.]+)% used(?:\s*·\s*resets (.+))?$/iu.exec(
         line,
       );
     if (!match) continue;
     const used = Number(match[3]);
     if (!Number.isFinite(used) || used < 0 || used > 100) continue;
     const weekly = match[1]!.toLowerCase() !== "session",
-      scope = match[2]?.trim();
+      scope = match[2]?.trim().toLowerCase();
+    const scoped = scope !== undefined && scope !== "all models";
+    const family = scoped && /^(?:sonnet|opus|haiku)$/u.test(scope) ? scope : undefined;
+    // CLI 家族显示名不是全模型限额；只从原生目录的别名和有边界的 Claude ID 投影，不能按模型显示名猜范围。
+    const familyId = family
+      ? new RegExp(`^claude-(?:[0-9]+-)*${family}(?:-[a-z0-9]+)*$`, "iu")
+      : undefined;
+    const includedModelIds = family
+      ? [...new Set(modelIds.filter((id) => id.toLowerCase() === family || familyId!.test(id)))]
+      : [];
+    const familyName =
+      family && includedModelIds.length
+        ? `${family[0]!.toUpperCase()}${family.slice(1)}`
+        : undefined;
     const name = weekly
-      ? `7 days${scope && scope.toLowerCase() !== "all models" ? ` · ${scope}` : ""}`
+      ? scoped
+        ? `7 days · ${familyName ?? "Unknown model scope"}`
+        : "7 days"
       : "5 hours";
     if (windows.some((w) => w.name === name)) continue;
     const reset = match[4]
       ? claudeQuotaReset(match[4], now, weekly ? 604800000 : 18000000)
       : undefined;
-    windows.push({ name, used, ...(reset ? { resetsAt: reset } : {}) });
+    windows.push({
+      name,
+      used,
+      ...(reset ? { resetsAt: reset } : {}),
+      // 未识别范围只保留安全诊断与恢复信号，既不扩大为全模型硬拒绝，也不声称已验证可用。
+      ...(scoped
+        ? familyName
+          ? { scope: "model", includedModelIds, quality: "fresh" }
+          : { kind: "informational", scope: "unknown", includedModelIds: [], quality: "partial" }
+        : { quality: "fresh" }),
+    });
   }
-  return { windows };
+  return {
+    windows,
+    ...(windows.some((window) => window.quality === "partial") ? { partial: true } : {}),
+  };
 }
 
 export async function runClaudeQuota(
@@ -51,6 +92,7 @@ export async function runClaudeQuota(
   dir: string,
   signal: AbortSignal,
   timeoutMs = 25000,
+  modelIds: readonly string[] = [],
 ): Promise<ClaudeQuota> {
   signal.throwIfAborted();
   let child: Awaited<ReturnType<ClaudeSpawner>>;
@@ -133,5 +175,5 @@ export async function runClaudeQuota(
       : output,
   );
   if (response.is_error === true) return { windows: [], error: "request_failed" };
-  return parseClaudeUsage(text(response.result));
+  return parseClaudeUsage(text(response.result), Date.now(), modelIds);
 }

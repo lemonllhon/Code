@@ -169,7 +169,10 @@ export function extract(key, raw) {
       ].map(([name, field]) => ({ name, used: percent(raw.planUsage?.[field]) })),
       amount: count(spend.individualUsed, true),
       ownLimit: count(spend.individualLimit, true),
+      hasOwnLimit: spend.individualLimit !== undefined,
       pooledLimit: count(spend.pooledLimit, true),
+      pooledUsed: count(spend.pooledUsed, true),
+      pooledRemaining: count(spend.pooledRemaining, true),
       team: spend.limitType === "team",
     };
   }
@@ -264,24 +267,51 @@ export function patches(observed) {
   if (!cursor) return rows;
   rows.push(...cursor.windows);
   const hard = observed.get("cursor-hard");
-  const own = cursor.ownLimit;
-  const unlimited = cursor.team
-    ? own === undefined && (hard ? !hard.disabled && hard.limit > 0 : cursor.pooledLimit > 0)
-    : !!hard && !hard.disabled && hard.limit >= 2147483647;
-  const limit = unlimited
-    ? undefined
-    : cursor.team || !hard
-      ? own === undefined
-        ? undefined
-        : own / 100
-      : hard.limit;
-  const amount = cursor.amount === undefined ? undefined : cursor.amount / 100;
+  let amount = cursor.amount,
+    limit,
+    unlimited = false;
+  // 与固定 onDemandOf 同序：团队明确个人限额优先；个人账户只有 hard 读取失败才回退 own。
+  if ((cursor.team && cursor.hasOwnLimit) || (!cursor.team && !hard)) {
+    limit = cursor.ownLimit;
+  } else if (hard?.disabled || hard?.limit === 0) {
+    // 明确禁用不能被正数 hardLimit 或团队池覆盖；没有上报的用量仍然未知。
+    limit = 0;
+  } else if (cursor.team) {
+    if (cursor.pooledLimit > 0) {
+      limit = cursor.pooledLimit;
+      // 团队池必须配对同源的 pooled 用量；不能拿个人消费抵扣团队池，也不能补零。
+      amount =
+        cursor.pooledUsed ??
+        (cursor.pooledRemaining !== undefined && cursor.pooledRemaining <= limit
+          ? limit - cursor.pooledRemaining
+          : undefined);
+    } else {
+      // 只有明确无有限池且 hard 允许时才无上限，缺失或非法数值不能当作 pooledLimit=0。
+      unlimited = cursor.pooledLimit === 0 && hard?.limit > 0;
+    }
+  } else if (hard.limit >= 2147483647) {
+    unlimited = true;
+  } else {
+    // hardLimit 已是美元；其它来源以美分计，选择完数量后统一只转换一次。
+    limit = hard.limit;
+  }
+  amount = amount === undefined ? undefined : amount / 100;
+  if (limit !== undefined && (cursor.team || !hard)) limit /= 100;
   rows.push({
     name: "On-demand",
     ...quantities(amount, limit),
+    // 先除后乘，避免合法的大额池在乘 100 时溢出并被误判为耗尽。
+    used: amount !== undefined && limit > 0 ? Math.min(100, (amount / limit) * 100) : undefined,
     unlimited,
     unit: "usd",
-    clearDisplay: amount === undefined || (!unlimited && limit === undefined),
+    clearDisplay:
+      amount === undefined ||
+      (!unlimited && limit === undefined) ||
+      // 固定插件不读取 pooledRemaining，其默认零用量展示不能覆盖本次推导出的真实池用量。
+      (cursor.team &&
+        !cursor.hasOwnLimit &&
+        cursor.pooledLimit > 0 &&
+        cursor.pooledUsed === undefined),
   });
   return rows;
 }
