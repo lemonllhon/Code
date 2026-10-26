@@ -208,12 +208,12 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     <aside data-testid={TID_SIDEBAR} className="flex h-full flex-col overflow-hidden">
       <div className={cn("h-12 shrink-0 [app-region:drag]", hideTopSpacer && "hidden")} />
       <div className="relative min-h-0 flex-1 overflow-hidden">
+        {/* inert 同时排除焦点和辅助技术访问；额外先设置 aria-hidden 会隐藏仍持有焦点的控件。 */}
         <div
           className={cn(
             "absolute inset-0 flex min-h-0 flex-col transition-transform duration-200 ease-out",
             isFileTreeOpen && "-translate-x-full pointer-events-none",
           )}
-          aria-hidden={isFileTreeOpen}
           inert={isFileTreeOpen ? true : undefined}
         >
           <div className={cn("flex flex-col gap-1 px-2", isWindowsDesktop ? "py-2" : "py-3")}>
@@ -337,7 +337,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
             "absolute inset-0 transition-transform duration-200 ease-out",
             isFileTreeOpen ? "translate-x-0" : "translate-x-full pointer-events-none",
           )}
-          aria-hidden={!isFileTreeOpen}
           inert={!isFileTreeOpen ? true : undefined}
         >
           {/* 文件目标来自显式浏览请求；冷会话 readSession 失败会令执行目录为空，

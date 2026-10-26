@@ -11,6 +11,7 @@ import {
 import type { ISettingService, IServiceAccessor } from "@lcode/services";
 import { useServices } from "./useServices.js";
 import { usePlatform } from "./usePlatform.js";
+import { subscribePlatformSettingsChanges } from "./platformSettingsChanges.js";
 
 type SettingsSnapshot = {
   settings: AppSettings | null;
@@ -155,14 +156,12 @@ export function useSettings(servicesOverride?: IServiceAccessor) {
   }, [refresh, settingsStore]);
 
   useEffect(() => {
-    return (
-      platform.onSettingsChanged?.(() => {
-        // 原生通知发生在设置提交后；提交前 get 晚到时不能把该旧快照当成本轮刷新完成。
-        // 这里只读回服务，不再次 syncAppSettings，避免窗口间广播回环。
-        void refresh({ afterPending: true });
-      }) ?? (() => {})
-    );
-  }, [platform, refresh]);
+    return subscribePlatformSettingsChanges(platform, settingService, () => {
+      // 原生通知发生在设置提交后；提交前 get 晚到时不能把该旧快照当成本轮刷新完成。
+      // 这里只读回服务，不再次 syncAppSettings，避免窗口间广播回环。
+      void refresh({ afterPending: true });
+    });
+  }, [platform, refresh, settingService]);
 
   const update = useCallback(
     async (patch: Partial<AppSettings>) => {

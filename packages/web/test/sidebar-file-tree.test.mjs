@@ -13,6 +13,10 @@ test(
         page.setDefaultTimeout(7000);
         page.setDefaultNavigationTimeout(45000);
         const errors = [];
+        const focusWarnings = [];
+        page.on("console", (message) => {
+          if (message.text().includes("Blocked aria-hidden")) focusWarnings.push(message.text());
+        });
         page.on("pageerror", (error) => {
           errors.push(error.message);
           t.diagnostic(error.message);
@@ -36,6 +40,7 @@ test(
           exact: true,
         });
         await back.waitFor();
+        await back.focus();
         await page.getByText("local.ts", { exact: true }).waitFor();
         assert.equal(await page.evaluate(() => globalThis.__sidebarFiles.facts.newTasks), 0);
         assert.equal(
@@ -44,10 +49,23 @@ test(
         );
         for (const mode of ["projects", "worktrees", "chats"]) {
           await back.click();
+          assert.equal(
+            await page.evaluate(() => Boolean(document.activeElement?.closest("[inert]"))),
+            false,
+            "hidden file tree must release keyboard focus",
+          );
           const labels = english
             ? { projects: "Projects", worktrees: "Worktrees", chats: "Chats" }
             : { projects: "项目", worktrees: "工作树", chats: "会话" };
-          await page.getByRole("button", { name: labels[mode], exact: true }).click();
+          // 专注入口现位于整理菜单；空工作树分类不再单独显示标题按钮。
+          await page.getByTestId("sidebar-organize").click();
+          await page
+            .getByRole("menuitem", { name: english ? "Focus" : "专注", exact: true })
+            .click();
+          await page.getByRole("menuitemradio", { name: labels[mode], exact: true }).click();
+          await page
+            .locator("[data-sidebar-organize-menu][role=menu]")
+            .waitFor({ state: "hidden" });
           await page.evaluate(() =>
             globalThis.__sidebarFiles.open({
               workspacePath: "/fixture/other",
@@ -85,6 +103,11 @@ test(
           "cold-session",
         );
         assert.deepEqual(errors, []);
+        assert.deepEqual(
+          focusWarnings,
+          [],
+          "switching file/task panels must not hide focused controls",
+        );
         await page.close();
       });
     }

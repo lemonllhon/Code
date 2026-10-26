@@ -2,6 +2,8 @@
 
 export const DEFAULT_FILE_ICON_NAME = "document";
 const FILE_NAME_ICON_ALIASES: Record<string, string> = {
+  ".bash_history": "console",
+  ".bashrc": "console",
   ".editorconfig": "editorconfig",
   ".env": "settings",
   ".gitattributes": "git",
@@ -9,7 +11,9 @@ const FILE_NAME_ICON_ALIASES: Record<string, string> = {
   ".npmrc": "npm",
   ".nvmrc": "nodejs_alt",
   ".prettierrc": "prettier",
+  ".profile": "console",
   ".yarnrc": "yarn",
+  ".zshrc": "console",
   "babel.config": "babel",
   bun: "lock",
   "bun.lock": "lock",
@@ -36,15 +40,29 @@ const FILE_NAME_ICON_ALIASES: Record<string, string> = {
 const EXTENSION_ICON_ALIASES: Record<string, string> = {
   backup: "document",
   bash: "console",
+  c: "c",
+  cc: "cpp",
   cjs: "javascript",
+  cpp: "cpp",
+  cs: "csharp",
   cts: "typescript",
   css: "css",
+  cxx: "cpp",
+  dart: "dart",
+  db: "database",
+  diff: "diff",
   // Office 扩展名与 Material Icons 素材名不一致，直接用扩展名拼路径会选错图标；
   // 这里显式收敛到同一套产品语义，旧版与新版 Word 文件也共用 word 图标。
   doc: "word",
   docx: "word",
   go: "go",
+  groovy: "groovy",
+  gz: "zip",
+  h: "c",
+  hpp: "cpp",
+  hs: "haskell",
   html: "html",
+  ini: "settings",
   java: "java",
   jpeg: "image",
   jpg: "image",
@@ -52,8 +70,15 @@ const EXTENSION_ICON_ALIASES: Record<string, string> = {
   jsx: "react",
   json: "json",
   jsonl: "json",
+  kt: "kotlin",
+  kts: "kotlin",
+  less: "less",
+  lock: "lock",
+  lua: "lua",
   mjs: "javascript",
   md: "markdown",
+  mermaid: "mermaid",
+  mmd: "mermaid",
   m4a: "audio",
   m4v: "video",
   flac: "audio",
@@ -65,26 +90,40 @@ const EXTENSION_ICON_ALIASES: Record<string, string> = {
   mts: "typescript",
   pdf: "pdf",
   php: "php",
+  pl: "perl",
   png: "image",
   pptx: "powerpoint",
+  ps1: "powershell",
   py: "python",
+  r: "r",
+  rb: "ruby",
   responses: "json",
   rs: "rust",
   sb: "storybook",
+  sass: "sass",
+  scala: "scala",
+  scss: "sass",
   sql: "database",
   sh: "console",
   snap: "snapcraft",
   svg: "svg",
+  svelte: "svelte",
+  swift: "swift",
+  tar: "zip",
+  text: "document",
   toml: "toml",
   ts: "typescript",
   tsx: "react_ts",
   txt: "document",
+  vue: "vue",
   wav: "audio",
   weba: "audio",
   webm: "video",
   xlsx: "table",
+  xml: "xml",
   yaml: "yaml",
   yml: "yaml",
+  zip: "zip",
   zsh: "console",
 };
 
@@ -119,7 +158,9 @@ export function resolveIconName(filePath: string): string {
   }
 
   for (const candidate of fileNameAliasCandidates) {
-    const aliasedFileName = FILE_NAME_ICON_ALIASES[candidate];
+    const aliasedFileName = Object.hasOwn(FILE_NAME_ICON_ALIASES, candidate)
+      ? FILE_NAME_ICON_ALIASES[candidate]
+      : undefined;
     if (aliasedFileName) {
       return aliasedFileName;
     }
@@ -130,5 +171,9 @@ export function resolveIconName(filePath: string): string {
   }
 
   const extension = leaf.slice(lastDot + 1).toLowerCase();
-  return EXTENSION_ICON_ALIASES[extension] ?? extension ?? DEFAULT_FILE_ICON_NAME;
+  // 未知后缀不是素材名；直接拼 source.svg/text.svg 等不存在的路径会反复产生资源错误。
+  // 只请求明确支持的现有 SVG，未知类型直接使用通用图标。
+  return Object.hasOwn(EXTENSION_ICON_ALIASES, extension)
+    ? EXTENSION_ICON_ALIASES[extension]!
+    : DEFAULT_FILE_ICON_NAME;
 }

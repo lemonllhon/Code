@@ -101,6 +101,7 @@ nul
 # 永久页面回归测试桩需覆盖用户全局 test/ 忽略，其他测试目录保持原规则。
 !/packages/web/test/
 /packages/web/test/*
+!/packages/web/test/renderer-resource-warnings.test.mjs
 !/packages/web/test/git-management.test.mjs
 !/packages/web/test/git-account-routing.test.mjs
 !/packages/web/test/git-project-registration.test.mjs
@@ -123,6 +124,8 @@ nul
 !/packages/web/test/remote-directory-picker.test.mjs
 !/packages/web/test/fixtures/
 /packages/web/test/fixtures/*
+!/packages/web/test/fixtures/renderer-resource-warnings.html
+!/packages/web/test/fixtures/renderer-resource-warnings.tsx
 !/packages/web/test/fixtures/git-management-service.ts
 !/packages/web/test/fixtures/worktree-fixture-providers.tsx
 !/packages/web/test/fixtures/composer-prediction.html
@@ -306,6 +309,7 @@ nul
 # OAuth 安全错误投影属于 UI 源码，仅覆盖用户全局 lib/ 忽略中的这一文件。
 !/packages/ui/src/lib/
 /packages/ui/src/lib/*
+!/packages/ui/src/lib/fileDisplayHelpers.test.ts
 !/packages/ui/src/lib/providerAccountErrors.ts
 !/packages/ui/src/lib/sidebarOrganization.ts
 !/packages/ui/src/lib/sidebarOrganization.test.ts
