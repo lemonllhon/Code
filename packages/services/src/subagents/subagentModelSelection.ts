@@ -4,10 +4,6 @@ export function normalizeSubagentModelSelection(
   selection: ModelSelection | undefined,
 ): ModelSelection | undefined {
   if (!selection) return undefined;
-  const options = selection.options;
-  return modelSelectionSchema.parse({
-    providerId: selection.providerId,
-    modelId: selection.modelId,
-    ...(options?.reasoningLevel ? { options: { reasoningLevel: options.reasoningLevel } } : {}),
-  });
+  // 手工复制思考档位会丢掉已配置的 speed；完整选择由同一 schema 校验，不在存储层补默认。
+  return modelSelectionSchema.parse(selection);
 }

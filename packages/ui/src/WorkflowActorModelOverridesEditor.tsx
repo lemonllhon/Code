@@ -2,13 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcwIcon } from "lucide-react";
 import { completeNewModelSelection } from "@lcode/provider";
 import type { ModelSelectionView } from "@lcode/services";
-import {
-  modelSelectionSchema,
-  LCODE_AGENT_PROVIDER,
-  type ModelSelection,
-} from "@lcode/shared";
+import { modelSelectionSchema, LCODE_AGENT_PROVIDER, type ModelSelection } from "@lcode/shared";
 import { ThoughtLevelCycleControl } from "@/chat-input-toolbar/ThoughtLevelCycleControl.js";
-import { ModelSpeedControl } from "@/chat-input-toolbar/ModelSpeedControl.js";
+import {
+  ModelSpeedControl,
+  shouldShowModelSpeedControl,
+} from "@/chat-input-toolbar/ModelSpeedControl.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
@@ -200,7 +199,7 @@ function WorkflowActorModelRow({
             onValueChange={(level) => setOption("reasoningLevel", level)}
           />
         )}
-        {selection !== undefined && speeds.length > 0 ? (
+        {selection !== undefined && shouldShowModelSpeedControl(speeds) ? (
           <ModelSpeedControl
             values={speeds}
             value={selection.options?.speed ?? speeds[0] ?? ""}

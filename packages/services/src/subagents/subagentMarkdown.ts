@@ -111,6 +111,7 @@ export function serializeSubagentMarkdown(config: SubAgentConfig): string {
   if (config.modelSelection) {
     appendScalar(frontmatterLines, "model", formatSubagentMarkdownModel(config.modelSelection));
     appendScalar(frontmatterLines, "thoughtLevel", config.modelSelection.options?.reasoningLevel);
+    appendScalar(frontmatterLines, "speed", config.modelSelection.options?.speed);
   }
   appendList(frontmatterLines, "tools", config.tools);
   appendList(frontmatterLines, "disallowedTools", config.disallowedTools);

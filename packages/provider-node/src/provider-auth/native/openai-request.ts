@@ -1,6 +1,7 @@
 import { digest, list, record, text, type Json } from "./common.js";
 import { prepareToolSchemas } from "./tool-schema.js";
 type OpenAIChannel = "codex" | "chatgpt-api";
+const CODEX_SPEED_TIERS = new Set(["fast", "priority", "ultrafast"]);
 export function prepareResponses(incoming: Json, channel: OpenAIChannel, instructions = ""): Json {
   const body = structuredClone(incoming);
   const dropped = [
@@ -63,7 +64,8 @@ export function prepareResponses(incoming: Json, channel: OpenAIChannel, instruc
     ]),
   );
   if (channel === "codex") {
-    if (!["priority", "ultrafast"].includes(text(body.service_tier))) delete body.service_tier;
+    // 官方 fast 与 priority 都是有效加速参数；旧白名单漏掉 fast，导致选了快速却按默认处理。
+    if (!CODEX_SPEED_TIERS.has(text(body.service_tier))) delete body.service_tier;
     body.tool_choice = "auto";
     body.parallel_tool_calls ??= true;
     body.text ??= { verbosity: "medium" };

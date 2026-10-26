@@ -44,3 +44,19 @@ test("submission freezes reasoning and speed from the composer draft", () => {
   });
   assert.equal(Object.isFrozen(result?.modelSelection.options), true);
 });
+
+test("an unavailable or missing speed submits normally without changing reasoning or the draft", () => {
+  for (const speed of [undefined, "removed"]) {
+    const draft = {
+      mode: "build",
+      modelSelection: {
+        providerId: "custom",
+        modelId: "demo",
+        options: { reasoningLevel: "high", ...(speed ? { speed } : {}) },
+      },
+    };
+    const result = createComposerSubmissionConfig(draft, view);
+    assert.deepEqual(result?.modelSelection.options, { reasoningLevel: "high", speed: "standard" });
+    assert.equal(draft.modelSelection.options.speed, speed);
+  }
+});

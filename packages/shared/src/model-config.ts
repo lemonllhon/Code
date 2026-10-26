@@ -103,7 +103,11 @@ export const completeModelOptionSpecsDataSchema = z
     reasoningLevel: completeEnumOptionSpecDataSchema,
     maxOutputTokens: completeLimitOptionSpecDataSchema,
     // 迁移期允许旧远端配置缺失；当前内置基线会为所有模型补齐。
-    speed: completeSpeedOptionSpecDataSchema.optional(),
+    // 稀疏规则用 null 清除继承速度；完整校验须把它视为没有可选能力，不能误报必填字段缺失。
+    speed: completeSpeedOptionSpecDataSchema
+      .nullable()
+      .transform((speed) => speed ?? undefined)
+      .optional(),
   })
   .strict();
 export const modelOptionSpecsDataSchema = z

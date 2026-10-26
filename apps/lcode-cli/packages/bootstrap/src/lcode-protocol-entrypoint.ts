@@ -6,6 +6,7 @@ import { createNodeToolArtifactStore } from "@lcode/adapters/storage";
 import { createConversationReadPorts } from "./app/conversation-read-ports.js";
 import { deleteModelIODebugRecords, deleteSessionRuntimeArtifacts } from "@lcode/adapters";
 import { createNodeModelSelectionFacade } from "@lcode/provider-node";
+import { resolveModelSelectionSpeed } from "@lcode/provider";
 import { createNodeLoggerFactory } from "@lcode/adapters/logging";
 import {
   createMcpAdapterConnectionPool,
@@ -280,8 +281,23 @@ export async function runLCodeProtocolAgent(
             activeProviderRegistryRuntime.configuredDefaultModelSelection,
           ),
           // 只读同进程已应用快照；不为子任务另发 Host RPC，也不在 ModelFactory 偷换模型。
-          resolveEffectiveModelSelection: (selection) => {
-            const view = modelSelectionFacade.getView(undefined, undefined, { selection });
+          resolveEffectiveModelSelection: (selection, parent) => {
+            let view = modelSelectionFacade.getView(undefined, undefined, { selection });
+            if (
+              selection.options?.speed === undefined &&
+              !view.selectionIssue &&
+              view.effectiveSelection
+            ) {
+              // 先按原规则对应账号，再给未来模板继承父速度；目标不支持则由同一规则选正常默认。
+              const candidate = { ...selection, providerId: view.effectiveSelection.providerId };
+              const inherited = resolveModelSelectionSpeed(
+                activeProviderRegistryRuntime.runtime.registryService.getView(),
+                candidate,
+                parent,
+              );
+              if (inherited !== candidate)
+                view = modelSelectionFacade.getView(undefined, undefined, { selection: inherited });
+            }
             return {
               effectiveSelection: view.effectiveSelection ?? null,
               selectionIssue: view.selectionIssue,

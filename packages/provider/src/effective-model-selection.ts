@@ -1,4 +1,5 @@
 import type { AccountProviderStates } from "./account-provider-state.js";
+import { resolveModelSelectionSpeed } from "./model-selection-config.js";
 import type { EffectiveModelSelectionResult } from "@lcode/shared/model-selection";
 export type { EffectiveModelSelectionResult } from "@lcode/shared/model-selection";
 import {
@@ -46,12 +47,13 @@ export function resolveEffectiveModelSelection(input: {
   }
   const model = provider.models.find((candidate) => candidate.modelId === original.modelId);
   if (!model) return Object.freeze({ effectiveSelection: null, selectionIssue: "model-not-found" });
-  let normalized = original;
+  // 能力变化或旧记录丢速不应阻断正常请求；只解析本次执行，原持久记录和鉴权归属均保留。
+  let normalized = resolveModelSelectionSpeed(input.registry, { ...original, providerId });
   let validation = validateModelSelectionOptions(model, normalized);
   if (!validation.ok && validation.code === "reasoning-level-not-supported") {
     const reasoningLevel = input.resolveLegacyReasoningLevel?.({ ...original, providerId });
     if (reasoningLevel !== undefined) {
-      const candidate = { ...original, options: { ...original.options, reasoningLevel } };
+      const candidate = { ...normalized, options: { ...normalized.options, reasoningLevel } };
       const checked = validateModelSelectionOptions(model, candidate);
       if (checked.ok) {
         normalized = candidate;

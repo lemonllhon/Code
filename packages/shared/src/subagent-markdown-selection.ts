@@ -7,7 +7,7 @@ import { parseModelPickerValue, type ModelSelection } from "./model-selection.js
 
 const INHERIT_NAMES = new Set(["inherit", "main", "sonnet", "opus", "haiku"]);
 
-/** Markdown 的正式字段始终为字符串 model + thoughtLevel；不解释中间态字段。 */
+/** Host 与 CLI 共用正式字段 model / thoughtLevel / speed；缺速保留为继承意图。 */
 export function parseSubagentMarkdownSelection(
   frontmatter: Record<string, unknown>,
 ): ModelSelection | undefined {
@@ -28,7 +28,14 @@ export function parseSubagentMarkdownSelection(
   }
   const reasoningLevel =
     typeof frontmatter.thoughtLevel === "string" ? frontmatter.thoughtLevel.trim() : "";
-  return reasoningLevel ? { ...selection, options: { reasoningLevel } } : selection;
+  const speed = typeof frontmatter.speed === "string" ? frontmatter.speed.trim() : "";
+  // 独立速度不能在重新加载模板时消失；目标能力校验由 Registry 负责。
+  const options = {
+    ...selection.options,
+    ...(reasoningLevel ? { reasoningLevel } : {}),
+    ...(speed ? { speed } : {}),
+  };
+  return Object.keys(options).length ? { ...selection, options } : selection;
 }
 
 /** 普通 ID 保持可读；分隔符或 custom: 前缀会与解析格式冲突，须用既有编码无损保存。 */

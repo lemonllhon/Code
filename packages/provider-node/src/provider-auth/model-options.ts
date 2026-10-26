@@ -79,6 +79,7 @@ export function createAuthModelOptionSpecs(model: AuthModel) {
         `reasoningLevel == ${JSON.stringify(value)} ? ${JSON.stringify(variants.get(value))} : ${tail}`,
       "{}",
     );
+  // OAuth 未声明速度是明确的能力边界；省略覆盖会继承通用 API 的快速档，须用既有 null 清除语义。
   const tiers = ["default", ...new Set((model.serviceTiers ?? []).filter((v) => v !== "default"))];
   const outputField = model.protocol === "openai-responses" ? "max_output_tokens" : "max_tokens";
   return {
@@ -100,6 +101,6 @@ export function createAuthModelOptionSpecs(model: AuthModel) {
               ),
           },
         }
-      : {}),
+      : { speed: null }),
   };
 }

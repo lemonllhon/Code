@@ -113,7 +113,9 @@ export function createDefaultSubagentPort(
           : undefined;
       const { selection: profileChildSelection, hasConcreteModel } = resolveSubagentSelection({
         profileSelection: request.profile.modelSelection,
-        parentSelection: this.getSessionModelSelection(),
+        parentSelection: options?.model
+          ? modelSelectionFromActiveModel(options.model)
+          : this.getSessionModelSelection(),
         overrideSelection: options?.modelOverride?.selection,
         resolveSelection: deps.resolveEffectiveModelSelection,
       });

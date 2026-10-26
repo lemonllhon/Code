@@ -45,6 +45,8 @@ const files = process.argv.includes("--ui")
       "packages/web/test/provider-authorization-diagnostics.test.mjs",
       "packages/web/test/routing-recovery-error.test.mjs",
       "packages/web/test/routing-retry-sessions.test.mjs",
+      "packages/web/test/model-speed.test.mjs",
+      "packages/web/test/subagent-speed.test.mjs",
     ]
   : (
       await Promise.all(
@@ -57,6 +59,16 @@ const files = process.argv.includes("--ui")
     )
       .flat()
       .concat(
+        "packages/provider/test/model-inherited-speed.test.ts",
+        "packages/ui/src/v4/composer/composerSubmissionConfig.test.ts",
+        "apps/lcode-cli/packages/adapters/src/model/model-selection-speed.test.ts",
+        "packages/provider-node/src/provider-auth/model-options.test.ts",
+        "packages/services/src/subagents/subagentSpeed.test.ts",
+        "apps/lcode-cli/packages/core/src/runtime/methods/subagent-speed.test.ts",
+        "apps/lcode-cli/packages/adapters/src/model/model-speed-request.test.ts",
+        "apps/lcode-cli/packages/adapters/src/model/model-speed-wire.test.ts",
+        "apps/lcode-cli/packages/adapters/src/model/model-speed-observation.test.ts",
+        "apps/lcode-cli/packages/adapters/src/model/runner-speed-observation.test.ts",
         "packages/provider-node/src/provider-auth/plugins/vendor-compatibility.test.mjs",
         "packages/provider-node/src/provider-auth/plugins/vendor-backports-20261022.test.mjs",
         "packages/provider-node/src/provider-auth/plugins/vendor-followup.test.mjs",

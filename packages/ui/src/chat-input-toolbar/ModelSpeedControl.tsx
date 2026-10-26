@@ -14,6 +14,11 @@ interface ModelSpeedControlProps {
   labelClassName?: string;
 }
 
+/** 无档或单档使用模型正常默认；不存在可选速度时不展示配置入口。 */
+export function shouldShowModelSpeedControl(values: readonly string[]): boolean {
+  return values.length > 1;
+}
+
 export function ModelSpeedControl({
   values,
   value,
@@ -24,10 +29,11 @@ export function ModelSpeedControl({
   intl,
   labelClassName = "hidden @lg/composer:inline",
 }: ModelSpeedControlProps) {
+  if (!shouldShowModelSpeedControl(values)) return null;
   const label = (speed: string) =>
-    speed === "fast"
+    speed === "fast" || speed === "priority"
       ? intl.formatMessage({ id: "chat.toolbar.speed.fast" })
-      : speed === "standard"
+      : speed === "standard" || speed === "default"
         ? intl.formatMessage({ id: "chat.toolbar.speed.standard" })
         : speed;
   const title = intl.formatMessage({ id: "chat.toolbar.speed.tooltip" });

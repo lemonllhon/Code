@@ -1,7 +1,7 @@
 import { resolveExecutionState, type ModelSelection } from "@lcode/shared";
 import { submissionModeSchema, type SubmissionMode } from "@lcode/shared/lcode-protocol-v4";
 import type { ModelSelectionView } from "@lcode/services";
-import { validateModelSelectionOptions } from "@lcode/provider";
+import { resolveModelSelectionSpeed, validateModelSelectionOptions } from "@lcode/provider";
 
 export interface ComposerSubmissionConfig {
   modelSelection: ModelSelection;
@@ -30,7 +30,11 @@ export function createComposerSubmissionConfig(
   if (!composer) {
     return null;
   }
-  const selection = composer.modelSelection;
+  // 速度能力变化时按目录正常默认冻结；与 Host 使用同一解析，不让隐藏的失效速度阻断发送。
+  const selection =
+    composer.modelSelection && view
+      ? resolveModelSelectionSpeed(view, composer.modelSelection)
+      : composer.modelSelection;
   const mode = submissionModeSchema.safeParse(composer.mode);
   const model =
     selection &&

@@ -393,7 +393,13 @@ function V4ComposerModelControlsImpl({
       ?.models.find((candidate) => candidate.modelId === effectiveConfig.model);
     return model?.config.optionSpecs.speed?.values ?? [];
   }, [effectiveConfig, modelSelectionView]);
-  const currentSpeed = effectiveConfig?.modelSelection?.options?.speed ?? "";
+  const currentSpeed = useMemo(() => {
+    const selection = effectiveConfig?.modelSelection;
+    // 显示和提交复用 Registry 的速度解析；不支持时展示正常默认，不能留下隐藏的失效快档。
+    return selection && modelSelectionView
+      ? (resolveModelSelectionSpeed(modelSelectionView, selection).options?.speed ?? "")
+      : (selection?.options?.speed ?? "");
+  }, [effectiveConfig, modelSelectionView]);
   const handleSpeedValueChange = useCallback(
     (value: string) => {
       if (!effectiveConfig || !speedValues.includes(value)) return;
@@ -633,4 +639,4 @@ function V4ComposerModelControlsImpl({
 }
 
 export const V4ComposerModelControls = memo(V4ComposerModelControlsImpl);
-import { isApiKeyAccess } from "@lcode/provider";
+import { isApiKeyAccess, resolveModelSelectionSpeed } from "@lcode/provider";

@@ -20,13 +20,18 @@ test("会话模型配置：速度菜单、思考滑块与冻结提交", { timeou
               await page.goto(
                 `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?${query}`,
               );
-              await page.getByTestId("chat-model-speed-trigger").click();
-              await page.getByTestId("chat-model-speed-standard").waitFor();
-              assert.equal(
-                await page.getByTestId("chat-model-speed-fast").count(),
-                standardOnly ? 0 : 1,
-              );
-              await page.getByTestId("chat-model-speed-standard").click();
+              await page.getByTestId("v4-composer-input").waitFor();
+              if (standardOnly) {
+                await page
+                  .locator('[data-speed-options="standard"]')
+                  .waitFor({ state: "attached" });
+                assert.equal(await page.getByTestId("chat-model-speed-trigger").count(), 0);
+              } else {
+                await page.getByTestId("chat-model-speed-trigger").click();
+                await page.getByTestId("chat-model-speed-standard").waitFor();
+                assert.equal(await page.getByTestId("chat-model-speed-fast").count(), 1);
+                await page.getByTestId("chat-model-speed-standard").click();
+              }
               const editor = page.getByTestId("v4-composer-input");
               await editor.fill("speed regression");
               await page.waitForFunction(
@@ -45,6 +50,79 @@ test("会话模型配置：速度菜单、思考滑块与冻结提交", { timeou
           },
         );
       }
+    }
+  }
+
+  for (const width of [1280, 390]) {
+    for (const noSpeed of [false, true]) {
+      await t.test(`${width}px OAuth ${noSpeed ? "无速度能力" : "原始服务档位"}`, async () => {
+        const page = await browser.newPage({ viewport: { width, height: 800 } });
+        try {
+          const query = noSpeed ? "noSpeed" : "oauthTiers";
+          await page.goto(`http://127.0.0.1:${port}/test/fixtures/conversation-send.html?${query}`);
+          await page
+            .locator(`[data-speed-options="${noSpeed ? "" : "default,priority"}"]`)
+            .waitFor({ state: "attached" });
+          if (noSpeed) {
+            assert.equal(await page.getByTestId("chat-model-speed-trigger").count(), 0);
+          } else {
+            const trigger = page.getByTestId("chat-model-speed-trigger");
+            assert.match(await trigger.getAttribute("aria-label"), /快速|Fast/);
+            await trigger.click();
+            await page.getByTestId("chat-model-speed-default").click();
+          }
+          await page.getByTestId("v4-composer-input").fill("OAuth speed capability");
+          await page.waitForFunction(
+            () => !document.querySelector('[data-testid="v4-composer-send"]')?.disabled,
+          );
+          await page.getByTestId("v4-composer-send").click();
+          await page.waitForFunction(() => globalThis.__sendFixture.calls.length === 1);
+          assert.deepEqual(
+            (await page.evaluate(() => globalThis.__sendFixture.calls[0])).options.submission
+              .modelSelection.options,
+            { reasoningLevel: "high", ...(noSpeed ? {} : { speed: "default" }) },
+          );
+        } finally {
+          await page.close();
+        }
+      });
+    }
+  }
+
+  for (const width of [1280, 390]) {
+    for (const [capability, expected] of [
+      ["standardOnly", "standard"],
+      ["noSpeed", undefined],
+      ["oauthTiers", "default"],
+    ]) {
+      await t.test(`${width}px 旧会话失效速度按 ${capability} 正常发送`, async () => {
+        const page = await browser.newPage({ viewport: { width, height: 800 } });
+        try {
+          await page.goto(
+            `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?existing&${capability}&initialSpeed=removed`,
+          );
+          await page
+            .locator(`[data-testid="v4-model-config"][data-speed="${expected ?? ""}"]`)
+            .waitFor({ state: "attached" });
+          assert.equal(
+            await page.getByTestId("chat-model-speed-trigger").count(),
+            capability === "oauthTiers" ? 1 : 0,
+          );
+          await page.getByTestId("v4-composer-input").fill("normal default speed");
+          await page.waitForFunction(
+            () => !document.querySelector('[data-testid="v4-composer-send"]')?.disabled,
+          );
+          await page.getByTestId("v4-composer-send").click();
+          await page.waitForFunction(() => globalThis.__sendFixture.calls.length === 1);
+          assert.deepEqual(
+            (await page.evaluate(() => globalThis.__sendFixture.calls[0])).options.submission
+              .modelSelection.options,
+            { reasoningLevel: "high", ...(expected ? { speed: expected } : {}) },
+          );
+        } finally {
+          await page.close();
+        }
+      });
     }
   }
 

@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+
+for (const width of [1280, 390]) {
+  test(
+    `subagent edits retain independent speed; choosing a new model retains inheritance (${width})`,
+    { timeout: 90_000 },
+    async (t) => {
+      const { browser, port } = await startWorkflowProgressBrowser(t);
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/subagent-speed.html`);
+      const row = (name) => page.getByTestId(`subagent-row-${name}`);
+      await row("general-purpose").getByTestId("chat-thought-level-select-trigger").click();
+      await page.getByTestId("chat-thought-level-select-item-low").click();
+      await page.waitForFunction(() => window.__subagentSpeedFixture.saves.length === 1);
+      assert.deepEqual(await page.evaluate(() => window.__subagentSpeedFixture.saves[0].options), {
+        reasoningLevel: "low",
+        speed: "priority",
+      });
+      await row("fixture-agent").click();
+      const form = page.locator("form");
+      await form.locator("textarea").last().fill("Updated fixture instructions");
+      await form.getByRole("button", { name: /^(Save|保存)$/ }).click();
+      await form.waitFor({ state: "detached" });
+      assert.equal(
+        await page.evaluate(
+          () => window.__subagentSpeedFixture.agents[1].modelSelection.options.speed,
+        ),
+        "priority",
+      );
+      await row("fixture-agent").click();
+      await form.getByTestId("chat-model-select-trigger").click();
+      if (width === 1280) await page.locator('[data-model-provider-key][role="menuitem"]').hover();
+      await page.getByText("second-model", { exact: true }).click();
+      await form.getByRole("button", { name: /^(Save|保存)$/ }).click();
+      await form.waitFor({ state: "detached" });
+      assert.deepEqual(
+        await page.evaluate(() => window.__subagentSpeedFixture.agents[1].modelSelection),
+        { providerId: "fixture", modelId: "second-model", options: { reasoningLevel: "high" } },
+      );
+      assert.equal(
+        await page.getByTestId("chat-model-speed-trigger").count(),
+        0,
+        "no additional subagent speed configuration",
+      );
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true,
+      );
+      assert.deepEqual(errors, []);
+    },
+  );
+}

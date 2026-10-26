@@ -8,6 +8,24 @@ import {
 } from "./model-speed-observation.js";
 
 type SdkModel = Parameters<typeof wrapLanguageModel>[0]["model"];
+
+test("OAuth native speed names use the same confirmation rules as API choices", () => {
+  for (const requested of ["fast", "priority", "performance"]) {
+    assert.equal(resolveModelSpeedResult({ requested, responseTier: "priority" }), "confirmed");
+    assert.equal(resolveModelSpeedResult({ requested, responseTier: "default" }), "downgraded");
+  }
+  for (const requested of ["standard", "default", "on_demand"]) {
+    assert.equal(resolveModelSpeedResult({ requested, responseTier: "default" }), "confirmed");
+  }
+  assert.equal(
+    resolveModelSpeedResult({ requested: "ultrafast", responseTier: "priority" }),
+    "downgraded",
+  );
+  assert.equal(
+    resolveModelSpeedResult({ requested: "ultrafast", responseTier: "ultrafast" }),
+    "confirmed",
+  );
+});
 const params = { prompt: [] };
 const finishReason = { unified: "stop", raw: "stop" } as const;
 const usage = {

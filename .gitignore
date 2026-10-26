@@ -264,6 +264,7 @@ nul
 # 模型成员生命周期回归需随功能提交，不受用户全局 test/ 规则影响。
 !/packages/provider/test/
 /packages/provider/test/*
+!/packages/provider/test/model-inherited-speed.test.ts
 !/packages/provider/test/model-membership.test.ts
 !/packages/provider/test/model-membership-schema.test.ts
 !/packages/provider/test/model-membership.fixture.ts
@@ -507,6 +508,9 @@ nul
 !/packages/web/test/fixtures/routing-recovery-error.html
 !/packages/web/test/fixtures/routing-recovery-error.tsx
 !/packages/web/test/routing-retry-sessions.test.mjs
+!/packages/web/test/subagent-speed.test.mjs
+!/packages/web/test/fixtures/subagent-speed.html
+!/packages/web/test/fixtures/subagent-speed.tsx
 !/packages/web/test/fixtures/routing-retry-sessions.tsx
 
 # Coding Plan 移除后的独立供应商接入回归。

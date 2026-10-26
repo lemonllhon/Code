@@ -364,7 +364,10 @@ export interface AgentRuntimeDeps {
   /** 仅由宿主为持久 actor 注入；Core 不依赖 workflow journal 的具体实现。 */
   executionFailoverSelectionSink?: (selection: ModelSelection) => Promise<void> | void;
   /** 可选宿主能力：解析未来执行的显式意图；不用于修改已冻结 Model。 */
-  resolveEffectiveModelSelection?: (selection: ModelSelection) => EffectiveModelSelectionResult;
+  resolveEffectiveModelSelection?: (
+    selection: ModelSelection,
+    parent?: ModelSelection,
+  ) => EffectiveModelSelectionResult;
   modelIoDir?: string;
   providerRuntimeHeadersPort?: ProviderRuntimeHeadersPort;
   permissionService?: PermissionService;

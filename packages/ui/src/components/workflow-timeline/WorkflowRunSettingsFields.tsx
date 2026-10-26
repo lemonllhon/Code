@@ -8,7 +8,10 @@ import { useMemo, useRef, useState } from "react";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { LCODE_AGENT_PROVIDER, type LCodeConfigOption } from "@lcode/shared";
 import { ThoughtLevelCycleControl } from "@/chat-input-toolbar/ThoughtLevelCycleControl.js";
-import { ModelSpeedControl } from "@/chat-input-toolbar/ModelSpeedControl.js";
+import {
+  ModelSpeedControl,
+  shouldShowModelSpeedControl,
+} from "@/chat-input-toolbar/ModelSpeedControl.js";
 import { cn } from "@/components/lib/utils.js";
 import {
   InputGroup,
@@ -152,7 +155,7 @@ export function WorkflowRunSettingsModelField({
             />
           </div>
         )}
-        {speeds.length === 0 ? null : (
+        {!shouldShowModelSpeedControl(speeds) ? null : (
           <div className="flex min-w-0 flex-col gap-1">
             <FieldLabel>{intl.formatMessage({ id: "chat.toolbar.speed.tooltip" })}</FieldLabel>
             <ModelSpeedControl

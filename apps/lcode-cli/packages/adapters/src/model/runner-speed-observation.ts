@@ -1,6 +1,10 @@
 import type { Logger } from "@lcode/contracts";
 import type { AiSdkResolvedModel } from "./model-execution.js";
-import { readModelSpeedTier, resolveModelSpeedResult } from "./model-speed-observation.js";
+import {
+  isFastModelSpeed,
+  readModelSpeedTier,
+  resolveModelSpeedResult,
+} from "./model-speed-observation.js";
 import { modelStatusContextToLogContext, type ModelStatusContext } from "./runner-status.js";
 
 export function logModelSpeedObservation(input: {
@@ -31,7 +35,7 @@ export function logModelSpeedObservation(input: {
       "模型响应档位与会话选择不一致 / Model speed differs from requested speed",
       context,
     );
-  } else if (result === "unconfirmed" && observation.requested === "fast") {
+  } else if (result === "unconfirmed" && isFastModelSpeed(observation.requested)) {
     input.logger?.warn("供应商未确认快速档位 / Provider did not confirm fast mode", context);
   } else {
     input.logger?.info("模型响应速度档位 / Model response speed observed", context);

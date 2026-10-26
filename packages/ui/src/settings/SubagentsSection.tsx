@@ -199,15 +199,23 @@ function toSubagentModelValue(selection: ModelSelection | undefined): string {
 function toSubagentModelSelection(
   model: string | undefined,
   thoughtLevel?: string,
+  previous?: ModelSelection,
 ): ModelSelection | undefined {
   const persistedModel = model ? toPersistedModel(model) : undefined;
   if (!persistedModel) return undefined;
   const selection = parseModelPickerValue(persistedModel);
   const reasoningLevel = thoughtLevel?.trim();
+  // 现有界面只编辑模型/思考；同一模板的独立速度必须保留，新模型不强塞标准档而由运行时继承父速度。
+  const speed =
+    previous?.providerId === selection.providerId && previous.modelId === selection.modelId
+      ? previous.options?.speed
+      : undefined;
   return {
     providerId: selection.providerId,
     modelId: selection.modelId,
-    ...(reasoningLevel ? { options: { reasoningLevel } } : {}),
+    ...(reasoningLevel || speed
+      ? { options: { ...(reasoningLevel ? { reasoningLevel } : {}), ...(speed ? { speed } : {}) } }
+      : {}),
   };
 }
 
@@ -997,7 +1005,11 @@ function SubagentForm({
     if (!validate()) {
       return;
     }
-    let selection = toSubagentModelSelection(persistedModel, thoughtLevel);
+    const selection = toSubagentModelSelection(
+      persistedModel,
+      thoughtLevel,
+      initial?.modelSelection,
+    );
     await onSave({
       name: name.trim(),
       description: description.trim(),
@@ -1498,7 +1510,11 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
       }
       setOperatingAgentId(agent.id);
       try {
-        const modelSelection = toSubagentModelSelection(config.model, config.thoughtLevel);
+        const modelSelection = toSubagentModelSelection(
+          config.model,
+          config.thoughtLevel,
+          agent.modelSelectionOverride,
+        );
         if (agentName) {
           await subagentsService.setBuiltInModelOverride({ agentName, modelSelection });
         } else {

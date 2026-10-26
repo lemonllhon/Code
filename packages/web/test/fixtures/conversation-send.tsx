@@ -59,12 +59,23 @@ const existing = query.has("existing");
 const worktree = query.has("worktree");
 const initialSessionId = existing ? (query.get("session") ?? "existing-session") : null;
 const workspacePath = remoteProviders ? "/fixture/ssh" : "/fixture/origin";
+const speedOptions = query.has("noSpeed")
+  ? []
+  : query.has("oauthTiers")
+    ? ["default", "priority"]
+    : query.has("standardOnly")
+      ? ["standard"]
+      : ["standard", "fast"];
 const modelSelection = {
   providerId: remoteProviders ? "openai" : "custom",
   modelId: "demo",
   options: {
     reasoningLevel: query.get("initialThought") ?? "high",
-    speed: query.has("standardOnly") ? "standard" : "fast",
+    ...(query.has("initialSpeed")
+      ? { speed: query.get("initialSpeed")! }
+      : speedOptions.length
+        ? { speed: speedOptions.at(-1)! }
+        : {}),
   },
 };
 const baseView = {
@@ -83,10 +94,14 @@ const baseView = {
               map: "{}",
             },
             maxOutputTokens: { max: 4096, map: "{}" },
-            speed: {
-              values: query.has("standardOnly") ? ["standard"] : ["standard", "fast"],
-              map: "{}",
-            },
+            ...(speedOptions.length
+              ? {
+                  speed: {
+                    values: speedOptions,
+                    map: "{}",
+                  },
+                }
+              : {}),
           },
         },
       })),

@@ -18,14 +18,21 @@ export function resolveSubagentSelection(input: {
   profileSelection?: ModelSelection | null;
   parentSelection?: ModelSelection | null;
   overrideSelection?: ModelSelection;
-  resolveSelection?: (selection: ModelSelection) => EffectiveModelSelectionResult;
+  resolveSelection?: (
+    selection: ModelSelection,
+    parent?: ModelSelection,
+  ) => EffectiveModelSelectionResult;
 }): { hasConcreteModel: boolean; selection: ModelSelection } {
   const explicit = input.profileSelection;
+  // 父选择来自当前执行，不读全局偏好；缺少速度的模板才能按目标能力继承。
   const result: EffectiveModelSelectionResult = input.overrideSelection
     ? { effectiveSelection: input.overrideSelection }
     : explicit
       ? input.resolveSelection
-        ? input.resolveSelection(cloneModelSelection(explicit))
+        ? input.resolveSelection(
+            cloneModelSelection(explicit),
+            input.parentSelection ? cloneModelSelection(input.parentSelection) : undefined,
+          )
         : { effectiveSelection: explicit }
       : { effectiveSelection: input.parentSelection ?? null };
   if (!result.effectiveSelection || result.selectionIssue) {

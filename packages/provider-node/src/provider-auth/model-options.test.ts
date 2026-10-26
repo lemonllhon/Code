@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compileModelOptionMaps } from "@lcode/model-option-map";
+import { ModelConfig, ModelConfigRules } from "@lcode/provider";
 import type { AuthModel } from "./driver.js";
 import { createAuthModelOptionSpecs } from "./model-options.js";
+import { prepareResponses } from "./native/openai-request.js";
+import { OpenAIAuthDriver } from "./native/openai.js";
 
 const base: AuthModel = {
   id: "m",
@@ -23,7 +26,10 @@ test("OAuth model variants send selected thinking budget and maximum output thro
   assert.equal(specs.maxOutputTokens.max, 32000);
   assert.deepEqual(
     structuredClone(
-      compileModelOptionMaps(specs).apply({}, { reasoningLevel: "low", maxOutputTokens: 8000 }),
+      compileModelOptionMaps({ ...specs, speed: specs.speed ?? undefined }).apply(
+        {},
+        { reasoningLevel: "low", maxOutputTokens: 8000 },
+      ),
     ),
     {
       thinking: { type: "enabled", budget_tokens: 4000 },
@@ -41,7 +47,7 @@ test("OAuth native efforts and service tiers preserve actual Responses request p
   assert.deepEqual(specs.reasoningLevel.values, ["default", "low", "high"]);
   assert.deepEqual(
     structuredClone(
-      compileModelOptionMaps(specs).apply(
+      compileModelOptionMaps({ ...specs, speed: specs.speed ?? undefined }).apply(
         {},
         { reasoningLevel: "high", maxOutputTokens: 4096, speed: "priority" },
       ),
@@ -56,14 +62,109 @@ test("OAuth native efforts and service tiers preserve actual Responses request p
 test("OAuth unknown defaults do not advertise fabricated effort or speed choices", () => {
   const specs = createAuthModelOptionSpecs(base);
   assert.deepEqual(specs.reasoningLevel.values, ["default"]);
-  assert.equal(specs.speed, undefined);
+  assert.equal(specs.speed, null);
   assert.deepEqual(
     structuredClone(
-      compileModelOptionMaps(specs).apply({}, { reasoningLevel: "default", maxOutputTokens: 1024 }),
+      compileModelOptionMaps({ ...specs, speed: specs.speed ?? undefined }).apply(
+        {},
+        { reasoningLevel: "default", maxOutputTokens: 1024 },
+      ),
     ),
     { max_tokens: 1024 },
   );
 });
+
+test("OAuth without speed capability clears inherited API speed rules", () => {
+  const rules = new ModelConfigRules([
+    {
+      type: "model",
+      modelMatch: ".*",
+      config: ModelConfig.fromData({
+        optionSpecs: {
+          speed: { values: ["standard", "fast"], map: "{}" },
+        },
+      }),
+    },
+    {
+      type: "provider-model",
+      providerId: "oauth:fixture",
+      modelId: "m",
+      config: ModelConfig.fromData({ optionSpecs: createAuthModelOptionSpecs(base) }),
+    },
+  ]);
+  const model = rules.resolve({
+    providerId: "oauth:fixture",
+    modelId: "m",
+    apiType: "anthropic-messages",
+    baseUrl: "https://fixture.invalid",
+  });
+  assert.equal(model.optionSpecs?.speed?.values, undefined);
+});
+
+for (const tier of ["fast", "priority", "ultrafast"]) {
+  test(`OAuth declared ${tier} survives the catalog map and Codex request preparation`, () => {
+    const specs = createAuthModelOptionSpecs({
+      ...base,
+      protocol: "openai-responses",
+      serviceTiers: [tier],
+    });
+    const mapped = compileModelOptionMaps({ ...specs, speed: specs.speed ?? undefined }).apply(
+      {},
+      { reasoningLevel: "default", maxOutputTokens: 1024, speed: tier },
+    );
+    assert.equal(
+      prepareResponses({ ...mapped, model: "m", input: "ping" }, "codex").service_tier,
+      tier,
+    );
+  });
+  for (const channel of ["codex", "chatgpt-api"] as const) {
+    test(`${channel} final OAuth HTTP request retains ${tier} without changing authentication or replaying inference`, async () => {
+      const sent: Request[] = [];
+      const driver = new OpenAIAuthDriver(channel, async (input, init) => {
+        sent.push(new Request(input, init));
+        return new Response('data: {"type":"response.completed","response":{"output":[]}}\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        });
+      });
+      try {
+        const response = await driver.fetch(
+          new Request(
+            channel === "codex"
+              ? "https://chatgpt.com/backend-api/codex/responses"
+              : "https://api.openai.com/v1/responses",
+            {
+              method: "POST",
+              body: JSON.stringify({
+                model: "fixture",
+                input: "ping",
+                service_tier: tier,
+                stream: true,
+              }),
+            },
+          ),
+          {
+            routingSingleAttempt: true,
+            read: async () => ({
+              type: "oauth",
+              access: "fixture-token",
+              expires: Date.now() + 3_600_000,
+              accountId: "fixture-account",
+            }),
+            write: async () => {
+              throw Error("speed must not change credentials");
+            },
+          },
+        );
+        await response.text();
+        assert.equal(sent.length, 1);
+        assert.equal(((await sent[0]!.json()) as Record<string, unknown>).service_tier, tier);
+        assert.equal(sent[0]!.headers.get("authorization"), "Bearer fixture-token");
+      } finally {
+        driver.dispose();
+      }
+    });
+  }
+}
 
 test("Google catalog thinking options reach the shared Anthropic wire adapter", () => {
   const specs = createAuthModelOptionSpecs({
@@ -73,7 +174,7 @@ test("Google catalog thinking options reach the shared Anthropic wire adapter", 
       { id: "low", options: { thinkingConfig: { thinkingBudget: 4096 } } },
     ],
   });
-  const mapping = compileModelOptionMaps(specs);
+  const mapping = compileModelOptionMaps({ ...specs, speed: specs.speed ?? undefined });
   assert.deepEqual(
     structuredClone(mapping.apply({}, { reasoningLevel: "high", maxOutputTokens: 16000 })),
     {

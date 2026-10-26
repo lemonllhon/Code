@@ -9,6 +9,10 @@ export function readModelSpeedTier(value: unknown): string | undefined {
   return typeof value === "string" && KNOWN_TIERS.has(value) ? value : undefined;
 }
 
+export function isFastModelSpeed(value: string): boolean {
+  return FAST_TIERS.has(value);
+}
+
 /** 每次 resolveRequest 独占；响应事实不能反写会话选择或复用到下一次重试。 */
 export interface ModelSpeedObservation {
   readonly requested: string;
@@ -20,10 +24,14 @@ export function resolveModelSpeedResult(
 ): "confirmed" | "downgraded" | "unconfirmed" | "mismatch" {
   const tier = observation.responseTier;
   if (!tier || !KNOWN_TIERS.has(tier) || tier === "auto" || tier === "scale") return "unconfirmed";
-  if (observation.requested === "fast") {
+  // OAuth 保留目录原值（priority/default 等）；只识别 UI 名称会把实际生效的 OAuth 档位误报为未确认。
+  if (observation.requested === "ultrafast") {
+    return tier === "ultrafast" ? "confirmed" : "downgraded";
+  }
+  if (FAST_TIERS.has(observation.requested)) {
     return FAST_TIERS.has(tier) ? "confirmed" : "downgraded";
   }
-  if (observation.requested === "standard") {
+  if (STANDARD_TIERS.has(observation.requested)) {
     return STANDARD_TIERS.has(tier) ? "confirmed" : "mismatch";
   }
   return "unconfirmed";

@@ -26,19 +26,20 @@ const registry = {
 };
 
 test("new selections receive the highest reasoning level and standard speed", () => {
-  assert.deepEqual(
-    completeNewModelSelection(registry, { providerId: "custom", modelId: "demo" }),
-    {
-      providerId: "custom",
-      modelId: "demo",
-      options: { reasoningLevel: "high", speed: "standard" },
-    },
-  );
+  assert.deepEqual(completeNewModelSelection(registry, { providerId: "custom", modelId: "demo" }), {
+    providerId: "custom",
+    modelId: "demo",
+    options: { reasoningLevel: "high", speed: "standard" },
+  });
 });
 
 test("composer can request the highest speed for a new model without changing runtime defaults", () => {
   assert.deepEqual(
-    completeNewModelSelection(registry, { providerId: "custom", modelId: "demo" }, { speed: "highest" }),
+    completeNewModelSelection(
+      registry,
+      { providerId: "custom", modelId: "demo" },
+      { speed: "highest" },
+    ),
     {
       providerId: "custom",
       modelId: "demo",
@@ -47,7 +48,7 @@ test("composer can request the highest speed for a new model without changing ru
   );
 });
 
-test("normalization preserves valid speed and removes an unsupported selection", () => {
+test("normalization preserves valid speed and uses normal speed for an unsupported tier", () => {
   const valid = {
     providerId: "custom",
     modelId: "demo",
@@ -60,7 +61,11 @@ test("normalization preserves valid speed and removes an unsupported selection",
       modelId: "demo",
       options: { reasoningLevel: "low", speed: "turbo" },
     }),
-    { providerId: "custom", modelId: "demo" },
+    {
+      providerId: "custom",
+      modelId: "demo",
+      options: { reasoningLevel: "low", speed: "standard" },
+    },
   );
 });
 
