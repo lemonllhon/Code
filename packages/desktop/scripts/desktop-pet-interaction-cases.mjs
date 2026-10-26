@@ -27,13 +27,14 @@ export async function assertPetActionFrames(preview) {
 }
 
 export async function assertPetRunway(page, compact = false, owner = page) {
-  await owner.evaluate(() => {
-    globalThis.__quickFixture.update("done", "idle");
-    globalThis.__quickFixture.update("waiting", "running");
-  });
+  // 当前会话不在近期列表，列表仍有等待和完成未读任务，不能盖住当前 running。
+  await owner.evaluate(() => globalThis.__sendFixture.activity("running"));
   const companion = page.getByTestId("pet-companion");
   const runner = page.getByTestId("pet-patrol-runner");
   await runner.waitFor();
+  await page.waitForFunction(
+    () => document.querySelector('[data-testid="pet-companion"]')?.dataset.status === "running",
+  );
   await page.mouse.move(0, 0);
   await page.waitForFunction(
     () =>
@@ -154,7 +155,7 @@ export async function assertPetMenu(app, pet, owner) {
 }
 
 export async function assertDesktopPetRest(owner, pet) {
-  await owner.evaluate(() => globalThis.__quickFixture.update("waiting", "waiting"));
+  await owner.evaluate(() => globalThis.__sendFixture.activity("running", true));
   await owner.mouse.move(0, 0);
   await pet.mouse.move(0, 0);
   await owner.waitForFunction(() => {
@@ -186,7 +187,7 @@ export async function assertDesktopPetRest(owner, pet) {
       document.querySelector('[data-testid="desktop-pet-body"] [data-action]')?.dataset.action ===
       "idle",
   );
-  await owner.evaluate(() => globalThis.__quickFixture.update("waiting", "idle"));
+  await owner.evaluate(() => globalThis.__sendFixture.activity("completedSuccess"));
   await pet.waitForFunction(
     () => document.querySelector('[data-testid="desktop-pet-body"]')?.dataset.status === "ready",
   );
@@ -195,29 +196,25 @@ export async function assertDesktopPetRest(owner, pet) {
       document.querySelector('[data-testid="desktop-pet-body"] [data-action]')?.dataset.action ===
       "idle",
   );
-  await owner.evaluate(() => globalThis.__quickFixture.update("waiting", "running"));
+  await owner.evaluate(() => globalThis.__sendFixture.activity("running"));
 }
 
 export async function assertPetRunwayTaskStates(owner, surface) {
   await owner.mouse.move(0, 0);
   await surface.mouse.move(0, 0);
-  await owner.evaluate(() => {
-    globalThis.__quickFixture.update("done", "idle");
-    globalThis.__quickFixture.update("running", "idle");
-  });
   const runner = surface.getByTestId("pet-patrol-runner");
-  for (const [task, state, expected, action] of [
-    ["waiting", "running", "running", null],
-    ["waiting", "waiting", "needsInput", "idle"],
-    ["waiting", "running", "running", null],
-    ["waiting", "error", "error", "idle"],
-    ["waiting", "idle", "idle", "idle"],
-    ["done", "completed", "ready", "idle"],
-    ["done", "running", "running", null],
+  for (const [phase, pending, expected, action] of [
+    ["running", false, "running", null],
+    ["running", true, "needsInput", "idle"],
+    ["running", false, "running", null],
+    ["error", false, "error", "idle"],
+    ["completedInterrupted", false, "idle", "idle"],
+    ["completedSuccess", false, "ready", "idle"],
+    ["prewarming", false, "running", null],
   ]) {
     await owner.evaluate(
-      ([task, state]) => globalThis.__quickFixture.update(task, state),
-      [task, state],
+      ([phase, pending]) => globalThis.__sendFixture.activity(phase, pending),
+      [phase, pending],
     );
     await surface.waitForFunction(
       ([status, action]) => {
@@ -243,11 +240,29 @@ export async function assertPetRunwayTaskStates(owner, surface) {
       assert.ok(Math.abs((await runner.boundingBox()).x - x) <= 1, `${expected} 时不能走动`);
     }
   }
+  // 其他会话的错误/等待/未读完成都不能覆盖当前会话，更不能被列表截断影响。
+  for (const state of ["error", "waiting", "completed", "idle"]) {
+    await owner.evaluate((state) => globalThis.__quickFixture.update("waiting", state), state);
+    await surface.waitForFunction(
+      () => document.querySelector('[data-testid="pet-companion"]')?.dataset.status === "running",
+    );
+  }
+  await owner.evaluate(() => globalThis.__sendFixture.projectionStatus("connecting"));
+  await surface.waitForFunction(
+    () => document.querySelector('[data-testid="pet-companion"]')?.dataset.status === "offline",
+  );
+  assert.equal(
+    await runner.evaluate((node) => getComputedStyle(node).animationPlayState),
+    "paused",
+  );
   await owner.evaluate(() => {
-    globalThis.__quickFixture.update("waiting", "running");
-    globalThis.__quickFixture.update("running", "running");
-    globalThis.__quickFixture.update("done", "completed");
+    globalThis.__sendFixture.projectionStatus("live");
+    globalThis.__sendFixture.activity("running");
+    globalThis.__quickFixture.update("waiting", "waiting");
   });
+  await surface.waitForFunction(
+    () => document.querySelector('[data-testid="pet-companion"]')?.dataset.status === "running",
+  );
 }
 
 export async function assertQuickPetExclusive(app, owner, pet, chat) {

@@ -169,6 +169,7 @@ import { ConversationDraftEmptyState } from "@/v4/ConversationDraftEmptyState.js
 import { ConversationDraftSuggestedPromptsContainer } from "@/v4/ConversationDraftSuggestedPromptsContainer.js";
 import { ConversationHeader, type PaneWorkspaceBadge } from "@/v4/ConversationHeader.js";
 import { QuickConversationSurface } from "@/quick-conversation/QuickConversationSurface.js";
+import { currentSessionPetActivity } from "@/pet-market/currentSessionPetActivity.js";
 import { latestQuickConversationReply } from "@/quick-conversation/quickConversationTasks.js";
 import { ConversationQueuePanel } from "@/v4/ConversationQueuePanel.js";
 import { projectPendingGuideQueue } from "@/v4/pendingGuideProjection.js";
@@ -5554,6 +5555,7 @@ export function SessionPane({
       workspaceIdentity={workspaceIdentity}
       remoteSessionId={remoteSessionId ?? undefined}
       sessionId={sessionId}
+      petStatus={currentSessionPetActivity(sessionId, state)}
       title={snapshot?.meta.title}
       latestReply={latestQuickConversationReply(timelineSnapshot?.rows.window ?? [])}
       theme={theme}

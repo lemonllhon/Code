@@ -5,6 +5,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView, WorktreeBinding } from "@lcode/services";
 import type { ConversationSnapshot, ConversationRow } from "@lcode/shared/lcode-protocol-v4";
+import type { SessionPhase } from "@lcode/shared/lcode-protocol-v4";
+import { currentSessionPetActivity } from "@/pet-market/currentSessionPetActivity.js";
+import type { ConversationStoreStatus } from "@/v4/conversationProjectionStore.js";
 import { useGitFailureComposerBridge } from "@/hooks/useGitFailureHandoff.js";
 import { GitFailureAction } from "@/git-action-menu/GitFailureAction.js";
 import { ConversationComposer } from "@/v4/ConversationComposer.js";
@@ -169,6 +172,8 @@ const fixture = {
   stops: 0,
   selectSession: (_sessionId: string | null) => {},
   reply: (_text: string) => {},
+  activity: (_phase: SessionPhase, _pending = false) => {},
+  projectionStatus: (_status: ConversationStoreStatus) => {},
   fail: false,
   hold: false,
   release: () => {},
@@ -252,6 +257,13 @@ function App() {
         .startDraft(workspacePath, undefined, undefined, { resetDraft: true }),
   });
   const [sessionId, setSessionId] = useState(initialSessionId);
+  const [activity, setActivity] = useState<{ phase: SessionPhase; pending: boolean }>({
+    phase: "completedSuccess",
+    pending: false,
+  });
+  const [projectionStatus, setProjectionStatus] = useState<ConversationStoreStatus>("live");
+  fixture.activity = (phase, pending = false) => setActivity({ phase, pending });
+  fixture.projectionStatus = setProjectionStatus;
   const [quickReply, setQuickReply] = useState("");
   fixture.selectSession = setSessionId;
   fixture.reply = setQuickReply;
@@ -314,6 +326,25 @@ function App() {
   const state = useMemo(() => {
     if (!sessionId) return null;
     const current = snapshot(sessionId);
+    current.control.phase = activity.phase;
+    current.pendingInteractions = activity.pending
+      ? [
+          {
+            interactionId: "fixture-permission",
+            kind: "permission",
+            anchorRowId: null,
+            createdAt: 1,
+            payload: {
+              kind: "permission",
+              toolCallId: "fixture-tool",
+              toolName: "fixture",
+              summary: "Fixture permission",
+              detail: null,
+              options: [],
+            },
+          },
+        ]
+      : [];
     return remoteProviders
       ? {
           ...current,
@@ -325,7 +356,7 @@ function App() {
           },
         }
       : current;
-  }, [sessionId, draft.modelSelection]);
+  }, [sessionId, draft.modelSelection, activity]);
   const updateContent = useCallback(
     (content: Pick<V4ComposerDraft, "text" | "editorStateJson" | "mention">) => {
       setDraft((current) =>
@@ -535,6 +566,10 @@ function App() {
                 workspaceIdentity={remoteAttachments ? "remote-fixture-folder" : undefined}
                 remoteSessionId={remoteAttachments ? "remote-folder-session" : undefined}
                 sessionId={sessionId}
+                petStatus={currentSessionPetActivity(sessionId, {
+                  status: projectionStatus,
+                  snapshot: state,
+                })}
                 title={sessionId ?? undefined}
                 latestReply={quickReply}
                 onSelectSession={setSessionId}

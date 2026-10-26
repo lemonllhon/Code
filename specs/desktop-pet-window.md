@@ -10,7 +10,7 @@
 - 全部模式展开快捷对话时只在快捷对话中呈现宠物，暂时隐藏独立桌宠和主会话宠物区，关闭后恢复。仅桌面模式始终在桌面显示，其他位置及关闭模式不显示原生桌宠。呈现门禁由显示位置设置和既有 open 投影派生，不修改用户主动隐藏标记，不销毁桌宠窗口，不丢弃草稿或停止任务。宠物右键关闭 / Escape / 系统关闭只隐藏当前呈现，可由允许显示桌宠时的“显示桌面宠物”入口恢复。关闭外观或移除活动素材时仍销毁窗口。
 - 原窗口隐藏/最小化时宠物仍显示；原 owner 关闭、reload/crash、pane 绑定/remoteSessionId/workspace identity 改变时回收旧呈现。旧 token / 旧角色 / 其他 owner 不能控制新窗口。宠物窗口不计入主窗口关闭策略或主窗口/托盘选择。
 - 位置分别按 chat/pet 记录在 Main 的本运行期内存。宠物首次位于原窗口所在显示器工作区右下角；显示器变化或重新显示后约束到 workArea。首次聊天可在宠物附近打开，已有聊天窗口沿原位置恢复；不持久化 DOM、native handle 或坐标。
-- 动画复用 PetSprite 与原 Controller 投影，作用域 key 为 `workspaceIdentity?.trim() || workspacePath` 并包含 remoteSessionId。状态优先级不变，非运行统一待机，悬停挥手，手动拖动方向动作优先；不轮询、重放通知或假造运行事实。CSS steps 驱动帧，遵守系统减少动画。隐藏时卸载宠物 DOM 和媒体 URL。
+- 动画复用 PetSprite 与当前会话的原 Controller 投影，作用域 key 为 `workspaceIdentity?.trim() || workspacePath` 并包含 remoteSessionId、当前 sessionId。状态由 SessionPane 的匹配 live 快照统一投影，不采用工作区任务优先级；具体门禁见 [宠物显示位置](pet-display-preferences.md)。非运行统一待机，悬停挥手，手动拖动方向动作优先；不轮询、重放通知或假造运行事实。CSS steps 驱动帧，遵守系统减少动画。隐藏时卸载宠物 DOM 和媒体 URL。
 - Web/mobile 不创建原生宠物窗口；原 Mini、市场能力提示与普通快捷入口继续有效。macOS/Linux 未实测时如实记录，不能将 Windows 验证声明为三平台通过。
 
 ## 接口与所有者

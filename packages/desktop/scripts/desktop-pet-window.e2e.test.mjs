@@ -33,15 +33,46 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
     await window.lcode.petLibraryCommand({ action: "install", id: "codex-pets:mochi" });
     await window.lcode.petLibraryCommand({ action: "select", id: "codex-pets:mochi" });
   });
-  const pet = await petEvent;
+  let pet = await petEvent;
   pet.setDefaultTimeout(15000);
   await pet.getByTestId("desktop-pet-surface").waitFor();
   await pet.locator('[data-media="ready"]').waitFor();
   assert.equal(await page.evaluate(() => document.hasFocus()), true, "自动显示不能抢焦点");
-  const petId = await pet.evaluate(() => window.name.slice("lcode-pet-".length));
   await assertPetRunway(page);
   await assertPetRunwayTaskStates(page, page);
   await assertDesktopPetRest(page, pet);
+  // 进入新草稿不能继承上一会话 running，另一会话的快照则独立决定动作。
+  for (const [sessionId, phase, expected] of [
+    [null, "running", "idle"],
+    ["another-session", "completedSuccess", "ready"],
+    ["existing-session", "running", "running"],
+  ]) {
+    // 原目标 token 随会话切换被销毁，断言新目标窗口，不能操作已关闭的旧 page。
+    const nextPetEvent = app.waitForEvent("window", {
+      predicate: (target) =>
+        target.evaluate(() => window.name.startsWith("lcode-pet-")).catch(() => false),
+    });
+    await page.evaluate(
+      ([sessionId, phase]) => {
+        globalThis.__sendFixture.selectSession(sessionId);
+        globalThis.__sendFixture.activity(phase);
+      },
+      [sessionId, phase],
+    );
+    await page.waitForFunction(
+      (expected) =>
+        document.querySelector('[data-testid="pet-companion"]')?.dataset.status === expected,
+      expected,
+    );
+    pet = await nextPetEvent;
+    pet.setDefaultTimeout(15000);
+    await pet.waitForFunction(
+      (expected) =>
+        document.querySelector('[data-testid="desktop-pet-body"]')?.dataset.status === expected,
+      expected,
+    );
+  }
+  const petId = await pet.evaluate(() => window.name.slice("lcode-pet-".length));
   const native = await app.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows().find((win) => win !== globalThis.owner);
     return {
@@ -194,16 +225,16 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
   );
   await chat.getByTestId("quick-conversation-hide").evaluate((button) => button.click());
   await editor.waitFor();
-  for (const [task, state, expected] of [
-    ["waiting", "waiting", "needsInput"],
-    ["waiting", "error", "error"],
-    ["waiting", "idle", "ready"],
-    ["done", "idle", "running"],
-    ["running", "idle", "idle"],
+  for (const [phase, pending, expected] of [
+    ["running", true, "needsInput"],
+    ["error", false, "error"],
+    ["completedSuccess", false, "ready"],
+    ["running", false, "running"],
+    ["completedInterrupted", false, "idle"],
   ]) {
     await page.evaluate(
-      ([task, state]) => globalThis.__quickFixture.update(task, state),
-      [task, state],
+      ([phase, pending]) => globalThis.__sendFixture.activity(phase, pending),
+      [phase, pending],
     );
     await pet.waitForFunction(
       (expected) =>
@@ -259,7 +290,7 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
   assert.equal(denied, true, "其他 owner 不能控制本窗口的 pet");
   await app.evaluate(() => globalThis.owner.hide());
   await pet.getByTestId("desktop-pet-surface").waitFor();
-  await page.evaluate(() => globalThis.__quickFixture.update("waiting", "running"));
+  await page.evaluate(() => globalThis.__sendFixture.activity("running"));
   await pet.waitForFunction(
     () =>
       document.querySelector('[data-testid="desktop-pet-body"]').getAttribute("data-status") ===

@@ -117,10 +117,7 @@ test(
     const popup = await popupEvent;
     popup.setDefaultTimeout(15000);
     await popup.getByTestId("quick-conversation-native").waitFor();
-    await page.evaluate(() => {
-      globalThis.__quickFixture.update("done", "idle");
-      globalThis.__quickFixture.update("waiting", "running");
-    });
+    await page.evaluate(() => globalThis.__sendFixture.activity("running"));
     await popup.waitForFunction(
       () =>
         document.querySelector('[data-testid="pet-companion"]').getAttribute("data-status") ===
@@ -221,7 +218,9 @@ test(
     await page.goto(page.url() + "&petSettings");
     const settings = page.getByTestId("pet-settings");
     await settings.waitFor();
-    const heading = await settings.locator("h2").boundingBox(),
+    const heading = await settings
+        .getByRole("heading", { name: "桌面宠物", exact: true })
+        .boundingBox(),
       marketButton = await settings.getByTestId("pet-market-open").boundingBox();
     assert.ok(
       Math.abs(heading.y + heading.height / 2 - marketButton.y - marketButton.height / 2) <= 1,

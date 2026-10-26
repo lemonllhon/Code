@@ -1,7 +1,6 @@
+import { useEffect, useState } from "react";
 import { usePetMarket } from "@/hooks/usePetMarket.js";
-import { usePetActivity } from "@/hooks/usePetActivity.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { type QuickConversationScope } from "@/quick-conversation/quickConversationTasks.js";
 import { PetSprite, type PetAction, type PetExpression } from "./PetSprite.js";
 import "./petCompanion.css";
 
@@ -72,49 +71,24 @@ function RoamingCompanion({
   );
 }
 
-function ActiveCompanion({
-  id,
-  name,
-  scope,
-  onActivate,
-  compact,
-}: {
-  id: string;
-  name: string;
-  scope: QuickConversationScope;
-  onActivate: () => void;
-  compact?: boolean;
-}) {
-  const status = usePetActivity(scope);
-  return (
-    <RoamingCompanion
-      id={id}
-      name={name}
-      status={status}
-      onActivate={onActivate}
-      compact={compact}
-    />
-  );
-}
 export function PetCompanion({
-  scope,
+  status,
   onActivate,
   compact,
 }: {
-  scope: QuickConversationScope;
+  status: PetExpression;
   onActivate: () => void;
   compact?: boolean;
 }) {
   const { library } = usePetMarket();
   const pet = library.items.find((pet) => pet.id === library.activeId);
   return pet ? (
-    <ActiveCompanion
+    <RoamingCompanion
       id={pet.id}
       name={pet.name}
-      scope={scope}
+      status={status}
       onActivate={onActivate}
       compact={compact}
     />
   ) : null;
 }
-import { useEffect, useState } from "react";

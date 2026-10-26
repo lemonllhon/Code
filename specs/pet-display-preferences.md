@@ -8,6 +8,8 @@
 - 全部保留既有交接：未展开快捷对话时主会话和独立桌宠可显示，展开后只在快捷对话显示；单位置模式始终只显示所选位置，不因打开快捷对话迁移到其他位置。
 - 切换位置只暂停原桌宠窗口的呈现并卸载 DOM，不改任务、草稿、附件、活动素材或用户主动隐藏偏好；恢复时继续使用原窗口几何与缩放。尚未取得设置快照时不先按 all 闪现宠物；写入失败保留原显示值并反馈错误。
 - 所有会话/快捷对话宠物只有 running 时自动往返；非运行统一待机，悬停/键盘聚焦优先挥手。独立桌宠同样非运行待机，手动拖动方向动作优先，不受运行门禁限制。
+- 宠物跟随当前进入的会话，三处呈现共用 SessionPane 已订阅的同一份会话投影；不得从工作区近期任务排序、截断列表或 unreadAt 选择宠物状态。近期任务列表保持原排序与用途。
+- 只有当前 sessionId 与快照 sessionId 一致且投影连接为 live 才读取运行事实；无会话、新建草稿、尚未取得匹配快照时待机，断连/重订阅保留的旧快照不能继续驱动奔跑。匹配的 live 快照中，待处理交互优先为待输入，prewarming/running 为运行，completedSuccess 为完成，其余终态/草稿为待机或错误文字；非运行的动画始终待机。该投影不增加订阅、计时器、状态缓存或 Main 业务状态。
 - CF Worker 远控页面（如 code.lemon.vin）以既有 RemoteBrowserNavigationScopeContext 为客户端门禁，始终不渲染宠物、市场/快捷对话入口、宠物设置区或占位，不登记原生快捷目标。不得按域名、UA 或 workspace 的 remoteSessionId 判定，Desktop 访问远程工作区仍遵守本机偏好。
 
 | 模式             | 主会话（关闭/展开快捷对话） | 快捷对话 | 独立桌宠（关闭/展开快捷对话） |
@@ -40,6 +42,20 @@ sequenceDiagram
 - 原生 E2E 从设置控件切换五种模式，检查两种 quick open 状态的 DOM、runway 占位和原生窗口实际可见性；关闭不清除 activeId，恢复仍用同一素材，刷新后保持偏好。
 - CF 远控上下文在手机/宽屏不显示宠物与快捷入口，原 Composer 仍可发送；桌面 remote workspace 与普通 Web 不被误判为远控。
 - 运行、等待、完成、空闲、失败的往返门禁及悬停挥手继续回归；执行 typecheck、lint、架构和目标格式检查。Windows 原生与未实测平台分开报告。
+- 当前运行会话即使不在近期列表中，且其他会话待输入、报错或完成未读，仍能在会话/快捷对话奔跑；当前已完成时，其他会话运行也不能带动它。切换会话、进入新草稿和快照尚未切换的间隙不能沿用旧状态。独立桌宠读取同一状态，悬停挥手、拖动方向和原位置显示门禁继续有效。
+
+```mermaid
+sequenceDiagram
+  participant R as 原会话 Controller / Runtime
+  participant P as 当前 SessionPane / 原 session lease
+  participant Q as QuickConversationSurface
+  participant V as 会话 / 快捷对话 / 独立桌宠
+  R-->>P: 同一会话 snapshot / delta（沿原连续流）
+  P->>P: 校验当前 sessionId + live 状态，投影宠物状态
+  P->>Q: 当前 petStatus（无第二份任务状态）
+  Q->>V: 同一状态 + 原显示位置门禁
+  Note over P,V: 换会话先拒绝旧快照；恢复沿原订阅，不从任务列表补猜
+```
 
 ## 实现与验证（2026-10-25）
 
@@ -49,3 +65,11 @@ sequenceDiagram
 - Node 按 mise.toml 使用 24.21.0（通过 Volta 显式选择）。pnpm typecheck、pnpm lint、pnpm architecture:check --changed 通过，架构 baseline 0、新增 0；相关模块均为现有未托管边界，未新增架构依赖。
 - 390px 宠物设置截图已检查，无横向溢出，位于 packages/desktop/.e2e-artifacts/pet-display-settings-mobile.png。没有部署线上 CF 前端或替换已安装应用。
 - 本次改动共 23 个文件，净增 461 行（含 spec、夹具与测试）；无关的会话内存调查 spec 保持不动。
+
+## 当前会话状态绑定修复（2026-10-26）
+
+- 已确认旧 usePetActivity 读取工作区截断列表的首个优先任务；另一会话等待输入或完成未读，会覆盖当前仍在工作的会话。删除此查询路径，由 SessionPane 从原 lease 的 live 快照一次投影 petStatus，主会话、页内/原生快捷对话和透明桌宠只消费该值。近期任务的原排序与查询保持原用途。
+- 补充状态投影单测 2 项与原生回归：当前会话不在近期列表、其他任务等待/错误/完成未读、当前完成但其他任务运行、重订阅暂停、进入草稿和切换会话后重新绑定宠物窗口；悬停挥手、拖动方向、点击和文件投递继续通过。Windows 原生 4 项最终通过，Web/远程目录附件 15 项通过。市场设置标题断言改用语义化 heading，适配当前设置组件的标题层级。
+- 按 mise.toml 使用 Node 24.21.0。pnpm typecheck、pnpm lint、pnpm architecture:check --changed 和目标文件格式检查通过，架构 baseline 0、新增 0。修改落在现有 UI、测试夹具与文档边界，未新增状态所有者、模块或跨进程接口。
+- 诊断时执行 pnpm knip 未通过，报告既有未使用文件/导出；没有扩展到本次状态绑定之外清理。没有替换已安装客户端、部署 CF 前端或在 macOS/Linux 实测。
+- 本次范围共 14 个文件，净增 127 行（含 spec、状态单测与原生/Web 夹具）；无关的本地改动保持不动。

@@ -3,31 +3,28 @@ import { Eye, EyeOff } from "lucide-react";
 import { useState, type DragEvent } from "react";
 import { useDesktopPetWindow } from "@/hooks/useDesktopPetWindow.js";
 import { usePetMarket } from "@/hooks/usePetMarket.js";
-import { usePetActivity } from "@/hooks/usePetActivity.js";
 import { useDesktopPetDrag } from "@/hooks/useDesktopPetDrag.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
 import { OwnerDocumentProvider } from "@/components/ui/owner-document.js";
-import type { QuickConversationScope } from "@/quick-conversation/quickConversationTasks.js";
-import { PetSprite } from "./PetSprite.js";
+import { PetSprite, type PetExpression } from "./PetSprite.js";
 import { PetMarketDialog } from "./PetMarketDialog.js";
 import "./desktopPet.css";
 
 function PetBody({
   id,
   name,
-  scope,
+  status,
   onActivate,
   drag,
 }: {
   id: string;
   name: string;
-  scope: QuickConversationScope;
+  status: PetExpression;
   onActivate: () => void;
   drag: ReturnType<typeof useDesktopPetDrag>;
 }) {
   const { intl } = useLCodeIntl();
-  const status = usePetActivity(scope);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   // 非运行统一待机，状态文字仍保留原任务事实；手势方向优先于悬停挥手。
@@ -63,7 +60,7 @@ export function DesktopPetSurface({
   suspended,
   showToggle = true,
   targetKey,
-  scope,
+  status,
   onActivate,
   onDrop,
   onDragOver,
@@ -73,7 +70,7 @@ export function DesktopPetSurface({
   suspended: boolean;
   showToggle?: boolean;
   targetKey: string;
-  scope: QuickConversationScope;
+  status: PetExpression;
   onActivate: () => void;
   onDrop: (event: DragEvent<HTMLElement>) => void;
   onDragOver: (event: DragEvent<HTMLElement>) => void;
@@ -137,7 +134,7 @@ export function DesktopPetSurface({
                 <PetBody
                   id={pet.id}
                   name={pet.name}
-                  scope={scope}
+                  status={status}
                   onActivate={onActivate}
                   drag={drag}
                 />

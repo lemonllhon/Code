@@ -9,6 +9,7 @@ import { useQuickConversationWindow } from "@/hooks/useQuickConversationWindow.j
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { prepareEditorOwnerDocumentMove } from "@/prompt-editor/editorOwnerDocument.js";
 import { PetCompanion } from "@/pet-market/PetCompanion.js";
+import type { PetExpression } from "@/pet-market/PetSprite.js";
 import { DesktopPetSurface } from "@/pet-market/DesktopPetSurface.js";
 import { PetMarketLauncher } from "@/pet-market/PetMarketDialog.js";
 import { usePetMarket } from "@/hooks/usePetMarket.js";
@@ -25,6 +26,7 @@ export interface QuickConversationSurfaceProps extends Omit<
   "active" | "onReturn" | "setSlot"
 > {
   enabled?: boolean;
+  petStatus: PetExpression;
   dropController?: ConversationDropTargetController | null;
   children: ReactNode;
 }
@@ -32,6 +34,7 @@ export interface QuickConversationSurfaceProps extends Omit<
 /** 原生/页内呈现共用同一 portal 和 Composer，Main 不持有会话事实。 */
 export function QuickConversationSurface({
   enabled: requestedEnabled = true,
+  petStatus,
   dropController,
   children,
   onSelectSession,
@@ -152,7 +155,7 @@ export function QuickConversationSurface({
           >
             {hasConversationPet ? (
               <PetCompanion
-                scope={panel}
+                status={petStatus}
                 onActivate={() => {
                   start();
                   host.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
@@ -174,7 +177,7 @@ export function QuickConversationSurface({
               suspended={!display.ready || !placements.desktop}
               showToggle={display.ready && (display.mode === "all" || display.mode === "desktop")}
               targetKey={targetKey}
-              scope={panel}
+              status={petStatus}
               onActivate={() => {
                 start();
                 host.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
@@ -230,7 +233,7 @@ export function QuickConversationSurface({
           {showQuickPet ? (
             <PetCompanion
               compact
-              scope={panel}
+              status={petStatus}
               onActivate={() =>
                 host.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()
               }
@@ -290,7 +293,7 @@ export function QuickConversationSurface({
                   {showQuickPet ? (
                     <PetCompanion
                       compact
-                      scope={panel}
+                      status={petStatus}
                       onActivate={() =>
                         host.querySelector<HTMLElement>('[contenteditable="true"]')?.focus()
                       }
