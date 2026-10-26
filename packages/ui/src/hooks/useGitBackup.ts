@@ -27,7 +27,6 @@ import {
   canUseSavedGitBackupConfig,
   canUseSelectedGitBackupProviders,
   createGitBackupRequestScope,
-  exportGitBackupPrivateKey,
   loadGitBackupSnapshot,
   projectGitBackupDestinationSelection,
   projectGitBackupDestinationClear,
@@ -38,6 +37,7 @@ import {
   runGitBackup,
 } from "@/hooks/useGitBackupActions.js";
 import { collectGitBackupWorkspaces } from "@/hooks/gitBackupWorkspaceSelection.js";
+import { useGitBackupKeys } from "./useGitBackupKeys.js";
 
 const NO_WORKSPACE_CANDIDATES: readonly GitBackupWorkspaceTarget[] = [];
 
@@ -82,7 +82,6 @@ export function useGitBackup({
   const [testResults, setTestResults] = useState<
     Partial<Record<GitBackupProvider, TestResult | null>>
   >({});
-  const [publicKey, setPublicKey] = useState<string | null>(null);
   const [legacyDraft, setLegacyDraft] = useState(false);
   const initialized = useRef(false);
   const lock = useRef(false);
@@ -160,6 +159,7 @@ export function useGitBackup({
       }
     }
   };
+  const keys = useGitBackupKeys({ service, platform, execute, notify: setNotice });
   const refreshAfterWrite = async (isCurrent: () => boolean) => {
     try {
       await readSnapshot(isCurrent);
@@ -168,31 +168,47 @@ export function useGitBackup({
     }
   };
 
-  const save = async () => {
+  const save = async (scheduleOnly = false) => {
     if (!draft || !config) return;
     const savedProvider = provider;
-    const validated = createGitBackupSavePatch(draft, config, savedProvider, destinationOnly);
+    const validated = createGitBackupSavePatch(
+      draft,
+      config,
+      savedProvider,
+      destinationOnly,
+      scheduleOnly,
+    );
     if (validated.error) {
       setError(validated.error);
       return;
     }
     await execute("save", async (isCurrent) => {
       // 保存存储配置不能隐式恢复用户已取消的工作区，名单仅由勾选操作修改。
-      // 供应商页只保存共享存储位置，不能用其旧草稿覆盖另一标签页的 Git 间隔。
+      // 管理页只保存连接，不能用其旧草稿覆盖 Git 计划间隔。
       await service!.configure(validated.config);
       if (!isCurrent()) return;
       const next: GitBackupConfig = {
         ...config,
         intervalMinutes: validated.config.intervalMinutes ?? config.intervalMinutes,
         destinationEnabled: getGitBackupDestinationSelection(config),
-        [savedProvider]: { ...validated.config[savedProvider], accessKeySecret: "" },
+        ...(scheduleOnly
+          ? {}
+          : { [savedProvider]: { ...validated.config[savedProvider], accessKeySecret: "" } }),
       };
       // 仅重置已保存目的地，另一方未确认草稿及旧浏览器 OSS 凭据必须保留。
       setConfig(next);
       setStatus((previous) => projectGitBackupConfigStatus(config, next, previous));
-      setDraft((current) => current && acceptGitBackupDraftSave(current, next, savedProvider));
+      setDraft(
+        (current) =>
+          current && acceptGitBackupDraftSave(current, next, scheduleOnly ? null : savedProvider),
+      );
       setTestResults((current) => ({ ...current, [savedProvider]: null }));
       setNotice({ id: "settings.gitBackup.saved" });
+      // 计划仅保存间隔，不清理或提交管理页尚未确认的连接草稿。
+      if (scheduleOnly) {
+        if (isCurrent()) await refreshAfterWrite(isCurrent);
+        return;
+      }
       if (savedProvider === "oss") setLegacyDraft(false);
       try {
         await service!.markOnboardingComplete();
@@ -339,24 +355,6 @@ export function useGitBackup({
       await refreshAfterWrite(isCurrent);
     });
   };
-  const viewPublicKey = async () =>
-    execute("publicKey", async (isCurrent) => {
-      const key = await service!.getPublicKey();
-      if (isCurrent()) setPublicKey(key);
-    });
-  const exportPrivateKey = async () =>
-    execute("export", async (isCurrent) => {
-      const result = await exportGitBackupPrivateKey(service!, platform, isCurrent);
-      if (isCurrent() && result !== "stale")
-        setNotice({
-          id:
-            result === "canceled"
-              ? "settings.gitBackup.exportCanceled"
-              : platform?.canSelectFilePath
-                ? "settings.gitBackup.exported"
-                : "settings.gitBackup.downloadStarted",
-        });
-    });
   const updateDraft = (next: GitBackupDraft) => {
     draftRevision.current[provider]++;
     setDraft(next);
@@ -375,7 +373,7 @@ export function useGitBackup({
     error,
     notice,
     testResult: testResults[provider] ?? null,
-    publicKey,
+    ...keys,
     legacyDraft,
     unavailable: !service,
     dirty: Boolean(draft && config && isGitBackupDraftDirty(draft, config, provider)),
@@ -396,8 +394,6 @@ export function useGitBackup({
     testConnection,
     backup,
     setWorkspaceSelected,
-    viewPublicKey,
-    exportPrivateKey,
     updateDraft,
     selectProvider: (next: GitBackupProvider) => {
       setProvider(next);
@@ -410,7 +406,6 @@ export function useGitBackup({
         if (provider === "oss") setLegacyDraft(false);
       }
     },
-    closePublicKey: () => setPublicKey(null),
   };
 }
 

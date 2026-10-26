@@ -339,6 +339,25 @@ test("storage-only save cannot overwrite a concurrently changed Git plan", () =>
   assert.equal(result.config?.minio, undefined);
 });
 
+test("schedule save ignores unfinished connection drafts and preserves them after acceptance", () => {
+  const draft = createGitBackupDraft(config);
+  draft.intervalMinutes = "45";
+  draft.oss = { ...draft.oss, bucket: "unfinished", accessKeySecret: "unsaved-secret" };
+  draft.minio.endpoint = "not-a-url";
+  const result = createGitBackupSavePatch(draft, config, "minio", true, true);
+  assert.deepEqual(result, { config: { intervalMinutes: 45 }, error: null });
+  const accepted = acceptGitBackupDraftSave(draft, { ...config, intervalMinutes: 45 }, null);
+  assert.equal(accepted.oss.accessKeySecret, "unsaved-secret");
+  assert.equal(accepted.oss.bucket, "unfinished");
+  assert.equal(accepted.minio.endpoint, "not-a-url");
+  assert.equal(accepted.intervalMinutes, "45");
+  assert.equal(
+    createGitBackupSavePatch({ ...draft, intervalMinutes: "4" }, config, "oss", true, true).error
+      ?.id,
+    "settings.gitBackup.validation.interval",
+  );
+});
+
 test("provider save explicitly preserves selection and only resets the saved draft", () => {
   const minio = { ...oss, endpoint: "https://storage.example:9000", region: "us-east-1" };
   const saved = { ...config, minio: null, destinationEnabled: { oss: true, minio: false } };

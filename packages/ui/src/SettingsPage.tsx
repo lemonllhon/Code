@@ -1256,7 +1256,8 @@ export function SettingsPage({
                     <div
                       className={cn(
                         SETTINGS_FRAME_CONTENT_CLASSNAME,
-                        "flex flex-col gap-8",
+                        "flex flex-col",
+                        activeSection === "appearance" ? "gap-3" : "gap-8",
                         activeSection === "modelProvider" && "max-w-none",
                         isMacDesktop && "pt-0",
                         // isWindowsDesktop && "pt-12",
@@ -1266,7 +1267,14 @@ export function SettingsPage({
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex min-w-0 flex-wrap items-center gap-3">
                             {showActiveSectionTitle ? (
-                              <h2 className="text-2xl font-semibold tracking-tight text-foreground lg:text-3xl">
+                              <h2
+                                className={cn(
+                                  "font-semibold tracking-tight text-foreground",
+                                  activeSection === "appearance"
+                                    ? "text-ui-xl"
+                                    : "text-2xl lg:text-3xl",
+                                )}
+                              >
                                 {activeSectionLabel}
                               </h2>
                             ) : null}
@@ -1448,14 +1456,16 @@ export function SettingsPage({
                           </ServiceProvider>
                         ) : activeSection === "appearance" ? (
                           <>
-                            {isDesktop ? (
-                              <ServiceProvider services={localHostServices}>
-                                <StartupAnimationSettingsSection />
-                                <WallpaperSettingsSection />
-                                <PetSettingsSection />
-                              </ServiceProvider>
-                            ) : null}
                             <AppearanceSectionContent
+                              desktopSections={
+                                isDesktop ? (
+                                  <ServiceProvider services={localHostServices}>
+                                    <WallpaperSettingsSection />
+                                    <StartupAnimationSettingsSection />
+                                    <PetSettingsSection />
+                                  </ServiceProvider>
+                                ) : undefined
+                              }
                               codePreviewSettings={codePreviewSettings}
                               setCodePreviewSettings={handleCodePreviewSettingsChange}
                               theme={theme}

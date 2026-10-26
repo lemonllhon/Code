@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createWallpaperStore, type WallpaperRecord } from "./wallpaperStore.js";
-import { WALLPAPER_SOURCES, decodeWallpaperImage } from "./wallpaperStorage.js";
+import {
+  WALLPAPER_SOURCES,
+  decodeWallpaperImage,
+  getSelectedWallpaperImage,
+  normalizeWallpaperRecord,
+} from "./wallpaperStorage.js";
 import {
   DEFAULT_WALLPAPER_APPEARANCE,
   normalizeWallpaperAppearance,
@@ -26,12 +31,12 @@ test("旧显示参数使用兼容默认值，非法数据归一；参数和图�
   assert.equal(await store.getState().updateAppearance({ blur: 25 }), false);
   await store.getState().importImage(new Blob(["image"], { type: "image/png" }), "abc123");
   assert.deepEqual(store.getState().record.appearance, appearance);
-  assert.equal(store.getState().record.marketId, "abc123");
+  assert.equal(getSelectedWallpaperImage(store.getState().record)?.marketId, "abc123");
   const restored = createWallpaperStore(storage);
   await restored.getState().initialize();
   assert.deepEqual(restored.getState().record.appearance, appearance);
   await store.getState().importImage(new Blob(["local"], { type: "image/png" }));
-  assert.equal(store.getState().record.marketId, undefined);
+  assert.equal(getSelectedWallpaperImage(store.getState().record)?.marketId, undefined);
   assert.deepEqual(store.getState().record.appearance, appearance);
 });
 
@@ -81,10 +86,11 @@ test("已删除的壁纸来源回到关闭，保留有效图片并复用原写�
     },
   });
   await store.getState().initialize();
-  assert.deepEqual(store.getState().record, { source: "none", image });
+  assert.equal(store.getState().record.source, "none");
+  assert.equal(getSelectedWallpaperImage(store.getState().record)?.blob, image);
   assert.equal(writes.length, 0);
   await store.getState().select("custom");
-  assert.deepEqual(writes, [{ source: "custom", image }]);
+  assert.deepEqual(writes, [normalizeWallpaperRecord({ source: "custom", image })]);
 });
 
 test("慢解码按命令顺序保存，不覆盖后来的选择；解码错误保留旧壁纸", async () => {
@@ -123,7 +129,7 @@ test("慢解码按命令顺序保存，不覆盖后来的选择；解码错误�
 });
 
 test("壁纸初始化先于写入，串行保存的最后选择胜出", async () => {
-  let release!: (value: WallpaperRecord) => void;
+  let release!: (value: unknown) => void;
   const writes: string[] = [];
   const store = createWallpaperStore({
     read: () =>
@@ -157,12 +163,12 @@ test("保存失败不替换当前壁纸；关闭保留图片以便重选", async
   assert.equal(store.getState().record.source, "custom");
   fail = false;
   await store.getState().select("none");
-  assert.equal(store.getState().record.image, image);
+  assert.equal(getSelectedWallpaperImage(store.getState().record)?.blob, image);
   await store.getState().select("custom");
   assert.equal(store.getState().record.source, "custom");
 });
 
-test("非法图片、空图片及不存在的自选图片不能保存", async () => {
+test("非法和空图片不能保存；空自选模式允许先选后导入", async () => {
   let writes = 0;
   const store = createWallpaperStore({
     read: async () => undefined,
@@ -170,13 +176,13 @@ test("非法图片、空图片及不存在的自选图片不能保存", async ()
       writes++;
     },
   });
-  assert.equal(await store.getState().select("custom"), false);
+  assert.equal(await store.getState().select("custom"), true);
   assert.equal(
     await store.getState().importImage(new Blob(["<svg/>"], { type: "image/svg+xml" })),
     false,
   );
   assert.equal(await store.getState().importImage(new Blob([], { type: "image/png" })), false);
-  assert.equal(writes, 0);
+  assert.equal(writes, 1);
 });
 
 test("大于旧文件上限的壁纸可导入、保存并恢复", async () => {
@@ -190,11 +196,11 @@ test("大于旧文件上限的壁纸可导入、保存并恢复", async () => {
   };
   const store = createWallpaperStore(storage, async () => {});
   assert.equal(await store.getState().importImage(image, "large123"), true);
-  assert.equal(saved?.image, image);
+  assert.equal(saved && getSelectedWallpaperImage(saved)?.blob, image);
   const restored = createWallpaperStore(storage);
   await restored.getState().initialize();
-  assert.equal(restored.getState().record.image?.size, image.size);
-  assert.equal(restored.getState().record.marketId, "large123");
+  assert.equal(getSelectedWallpaperImage(restored.getState().record)?.blob.size, image.size);
+  assert.equal(getSelectedWallpaperImage(restored.getState().record)?.marketId, "large123");
 });
 
 test("GIF 沿原导入路径解码并保存完整 Blob，重载保留格式和动画字节", async () => {
@@ -212,13 +218,13 @@ test("GIF 沿原导入路径解码并保存完整 Blob，重载保留格式和�
   });
   assert.equal(await store.getState().importImage(image), true);
   assert.equal(decoded, image);
-  assert.equal(saved?.image, image);
+  assert.equal(saved && getSelectedWallpaperImage(saved)?.blob, image);
   const restored = createWallpaperStore(storage);
   await restored.getState().initialize();
   assert.equal(restored.getState().record.source, "custom");
-  assert.equal(restored.getState().record.image?.type, "image/gif");
+  assert.equal(getSelectedWallpaperImage(restored.getState().record)?.blob.type, "image/gif");
   assert.deepEqual(
-    await restored.getState().record.image?.arrayBuffer(),
+    await getSelectedWallpaperImage(restored.getState().record)?.blob.arrayBuffer(),
     await image.arrayBuffer(),
   );
 });
@@ -245,14 +251,14 @@ test("大于旧像素上限的图片可解码，空尺寸仍然拒绝", async (t
   await assert.rejects(decodeWallpaperImage(image));
 });
 
-test("删除市场图片清除 Blob 和来源并关闭当前图片，重载不恢复且保留显示参数", async () => {
+test("删除最后市场图片清除 Blob，保留自选模式和显示参数，重载不恢复图片", async () => {
   const appearance = { ...DEFAULT_WALLPAPER_APPEARANCE, blur: 8 };
-  let saved: WallpaperRecord = {
+  let saved: WallpaperRecord = normalizeWallpaperRecord({
     source: "custom",
     image: new Blob(["image"], { type: "image/png" }),
     marketId: "abc123",
     appearance,
-  };
+  });
   const storage = {
     read: async () => saved,
     write: async (record: WallpaperRecord) => {
@@ -261,20 +267,19 @@ test("删除市场图片清除 Blob 和来源并关闭当前图片，重载不�
   };
   const store = createWallpaperStore(storage);
   assert.equal(await store.getState().removeImage(), true);
-  assert.equal(saved.source, "none");
-  assert.equal(saved.image, undefined);
-  assert.equal(saved.marketId, undefined);
+  assert.equal(saved.source, "custom");
+  assert.equal(saved.images.length, 0);
   assert.deepEqual(saved.appearance, appearance);
   const restored = createWallpaperStore(storage);
   await restored.getState().initialize();
-  assert.equal(restored.getState().record.image, undefined);
-  assert.equal(await restored.getState().select("custom"), false);
+  assert.equal(restored.getState().record.images.length, 0);
+  assert.equal(await restored.getState().select("custom"), true);
 });
 
 test("删除失败保留原图片；下载后的删除按顺序提交且保留内置壁纸选择", async () => {
   let fail = true;
   const image = new Blob(["image"], { type: "image/png" });
-  const initial: WallpaperRecord = { source: "custom", image, marketId: "abc123" };
+  const initial = normalizeWallpaperRecord({ source: "custom", image, marketId: "abc123" });
   const store = createWallpaperStore(
     {
       read: async () => initial,
@@ -285,8 +290,8 @@ test("删除失败保留原图片；下载后的删除按顺序提交且保留�
     async () => {},
   );
   assert.equal(await store.getState().removeImage(), false);
-  assert.equal(store.getState().record.image, image);
-  assert.equal(store.getState().record.marketId, "abc123");
+  assert.equal(getSelectedWallpaperImage(store.getState().record)?.blob, image);
+  assert.equal(getSelectedWallpaperImage(store.getState().record)?.marketId, "abc123");
   fail = false;
   let release!: (image: Blob) => void;
   const download = new Promise<Blob>((resolve) => {
@@ -298,6 +303,6 @@ test("删除失败保留原图片；下载后的删除按顺序提交且保留�
   release(image);
   await Promise.all([importing, selecting, deleting]);
   assert.equal(store.getState().record.source, "baili");
-  assert.equal(store.getState().record.image, undefined);
-  assert.equal(store.getState().record.marketId, undefined);
+  assert.equal(store.getState().record.images.length, 1);
+  assert.equal(getSelectedWallpaperImage(store.getState().record)?.marketId, "abc123");
 });

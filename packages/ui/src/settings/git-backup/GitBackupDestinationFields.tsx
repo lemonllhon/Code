@@ -1,5 +1,6 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Input } from "@/components/ui/input.js";
+import { Label } from "@/components/ui/label.js";
 import { Button } from "@/components/ui/button.js";
 import {
   AlertDialog,
@@ -20,9 +21,11 @@ import { GitBackupOssFields } from "./GitBackupOssFields.js";
 export function GitBackupDestinationFields({
   backup,
   busy,
+  actions,
 }: {
   backup: ReturnType<typeof useGitBackup>;
   busy: boolean;
+  actions?: ReactNode;
 }) {
   const { intl } = useLCodeIntl();
   const id = useId();
@@ -49,7 +52,7 @@ export function GitBackupDestinationFields({
           />
         </>
       ) : (
-        <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
           {(
             [
               "endpoint",
@@ -60,11 +63,8 @@ export function GitBackupDestinationFields({
               "pathPrefix",
             ] as const
           ).map((field) => (
-            <div
-              key={field}
-              className={`min-w-0 space-y-1 ${field === "endpoint" || field === "pathPrefix" ? "sm:col-span-2" : ""}`}
-            >
-              <label
+            <div key={field} className="min-w-0 space-y-1">
+              <Label
                 htmlFor={`${id}-minio-${field}`}
                 className="text-ui-caption text-foreground-subtle"
               >
@@ -74,7 +74,7 @@ export function GitBackupDestinationFields({
                       ? "settings.gitBackup.minio.endpoint"
                       : `settings.gitBackup.ossConfig.${field}`,
                 })}
-              </label>
+              </Label>
               <Input
                 id={`${id}-minio-${field}`}
                 data-testid={`git-backup-minio-${field}`}
@@ -118,45 +118,48 @@ export function GitBackupDestinationFields({
           ))}
         </div>
       )}
-      <AlertDialog>
-        <AlertDialogTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={busy || !config[provider]}
-            data-testid="git-backup-clear"
-          >
-            {intl.formatMessage({ id: "settings.gitBackup.clear" })}
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {intl.formatMessage(
-                { id: "settings.gitBackup.clearTitle" },
-                { provider: providerName },
-              )}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {intl.formatMessage({ id: "settings.gitBackup.clearDescription" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>
-              {intl.formatMessage({ id: "settings.gitBackup.cancel" })}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={busy}
-              onClick={() => void backup.clearDestination()}
-              data-testid="git-backup-clear-confirm"
+      <div className="flex flex-wrap items-center gap-2">
+        {actions}
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy || !config[provider]}
+              data-testid="git-backup-clear"
             >
               {intl.formatMessage({ id: "settings.gitBackup.clear" })}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {intl.formatMessage(
+                  { id: "settings.gitBackup.clearTitle" },
+                  { provider: providerName },
+                )}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {intl.formatMessage({ id: "settings.gitBackup.clearDescription" })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>
+                {intl.formatMessage({ id: "settings.gitBackup.cancel" })}
+              </AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                disabled={busy}
+                onClick={() => void backup.clearDestination()}
+                data-testid="git-backup-clear-confirm"
+              >
+                {intl.formatMessage({ id: "settings.gitBackup.clear" })}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
     </>
   );
 }

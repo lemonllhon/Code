@@ -793,6 +793,25 @@ const enUS: Record<string, string> = {
   "settings.wallpaper.custom": "Custom image",
   "settings.wallpaper.image": "Change image",
   "settings.wallpaper.chooseImage": "Choose image",
+  "settings.wallpaper.libraryTitle": "Choose wallpaper",
+  "settings.wallpaper.libraryNote":
+    "Download online or add local images to one library on this device.",
+  "settings.wallpaper.imageSource": "Image source",
+  "settings.wallpaper.online": "Online gallery",
+  "settings.wallpaper.local": "Local library",
+  "settings.wallpaper.localImport": "Add local images",
+  "settings.wallpaper.imageCount": "{count} images",
+  "settings.wallpaper.emptyCustom": "Choose images first. The theme background is used until then.",
+  "settings.wallpaper.emptyLibrary":
+    "No images yet. Download online or add local images in a batch.",
+  "settings.wallpaper.useImage": "Use image {name}",
+  "settings.wallpaper.removeImage": "Delete image {name}",
+  "settings.wallpaper.slideshow": "Slideshow",
+  "settings.wallpaper.interval": "Change interval",
+  "settings.wallpaper.intervalRange": "Use a whole number from 5 to 86400 seconds.",
+  "settings.wallpaper.seconds": "seconds",
+  "settings.wallpaper.slideshowNeedImages": "Add at least two images to start the slideshow.",
+  "settings.wallpaper.slideshowNote": "Cycle in order while the workspace is visible.",
   "settings.wallpaper.unavailable":
     "Built-in media is unavailable in this build. You can choose your own image.",
   "settings.wallpaper.failed":

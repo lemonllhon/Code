@@ -120,11 +120,14 @@ export function createGitBackupSavePatch(
   config: GitBackupConfig,
   provider: GitBackupProvider,
   destinationOnly = false,
+  scheduleOnly = false,
 ):
   | { config: GitBackupConfigUpdate; error: null }
   | { config: null; error: GitBackupValidationError } {
-  const error = destinationOnly ? null : validateInterval(draft.intervalMinutes);
+  const error = destinationOnly && !scheduleOnly ? null : validateInterval(draft.intervalMinutes);
   if (error) return { config: null, error };
+  if (scheduleOnly)
+    return { config: { intervalMinutes: Number(draft.intervalMinutes) }, error: null };
   const result =
     provider === "oss"
       ? validateGitBackupOss(draft.oss, config.oss)
@@ -144,9 +147,10 @@ export function createGitBackupSavePatch(
 export function acceptGitBackupDraftSave(
   draft: GitBackupDraft,
   config: GitBackupConfig,
-  provider: GitBackupProvider,
+  provider: GitBackupProvider | null,
 ): GitBackupDraft {
   const saved = createGitBackupDraft(config);
+  if (!provider) return { ...draft, intervalMinutes: saved.intervalMinutes };
   return provider === "oss"
     ? { ...draft, oss: saved.oss, intervalMinutes: saved.intervalMinutes }
     : { ...draft, minio: saved.minio, intervalMinutes: saved.intervalMinutes };

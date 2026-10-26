@@ -1,8 +1,8 @@
-import type { Theme } from "@/useTheme.js";
-import { useState } from "react";
-import { resolveTheme, THEME_OPTIONS } from "@/useTheme.js";
-import { Card, CardContent } from "@/components/ui/card.js";
-import { Input } from "@/components/ui/input.js";
+import type { ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
+import { resolveTheme, THEME_OPTIONS, type Theme } from "@/useTheme.js";
+import { Button } from "@/components/ui/button.js";
+import { Label } from "@/components/ui/label.js";
 import { Switch } from "@/components/ui/switch.js";
 import { ThemeSwatch } from "@/components/ui/ThemeSwatch.js";
 import {
@@ -13,71 +13,22 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible.js";
+import {
   getThemeOptionLabel,
-  SettingsRow,
   ThemePreviewCard,
   ThemeSelect,
 } from "@/settings/SettingsPageParts.js";
+import { AppearanceGroup } from "@/settings/AppearanceGroup.js";
+import { AppearanceFontSizeInput } from "@/settings/AppearanceFontSizeInput.js";
 import { getCodePreviewTheme } from "@/lib/codePreviewPreferences.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import type { CodePreviewSettings } from "@/store/index.js";
+import type { CodePreviewSettings } from "@/lib/codePreviewSettings.js";
 import { THEME_MODES } from "@/settings/settingsPageConfig.js";
 import { MAX_UI_FONT_SIZE_PX, MIN_UI_FONT_SIZE_PX } from "@/lib/uiFontSize.js";
-
-function FontSizeInput({
-  value,
-  min,
-  max,
-  ariaLabel,
-  onChange,
-}: {
-  value: number;
-  min: number;
-  max: number;
-  ariaLabel: string;
-  onChange: (value: number) => void;
-}) {
-  const [draft, setDraft] = useState(String(value));
-
-  const commit = () => {
-    const parsed = draft.trim() === "" ? Number.NaN : Number(draft);
-    const nextValue = Number.isFinite(parsed)
-      ? Math.min(max, Math.max(min, Math.round(parsed)))
-      : value;
-    setDraft(String(nextValue));
-    if (nextValue !== value) {
-      onChange(nextValue);
-    }
-  };
-
-  return (
-    <div className="relative w-28">
-      <Input
-        type="number"
-        inputMode="numeric"
-        min={min}
-        max={max}
-        step={1}
-        value={draft}
-        aria-label={ariaLabel}
-        onChange={(event) => setDraft(event.currentTarget.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.currentTarget.blur();
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            setDraft(String(value));
-          }
-        }}
-        className="pr-8 text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-      />
-      <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-ui-lg text-foreground-subtle">
-        px
-      </span>
-    </div>
-  );
-}
 
 export function AppearanceSectionContent({
   codePreviewSettings,
@@ -86,6 +37,7 @@ export function AppearanceSectionContent({
   setTheme,
   uiFontSizePx,
   setUiFontSizePx,
+  desktopSections,
 }: {
   codePreviewSettings: CodePreviewSettings;
   setCodePreviewSettings: (settings: Partial<CodePreviewSettings>) => void;
@@ -93,195 +45,137 @@ export function AppearanceSectionContent({
   setTheme: (theme: Theme) => void;
   uiFontSizePx: number;
   setUiFontSizePx: (fontSizePx: number) => void;
+  desktopSections?: ReactNode;
 }) {
   const { intl } = useLCodeIntl();
-  const activePreviewMode = resolveTheme(theme);
-
+  const text = (key: string) => intl.formatMessage({ id: `settings.${key}` });
+  const activeMode = resolveTheme(theme);
   return (
-    <>
-      <div className="min-w-0 space-y-3">
-        <div>
-          <h3 className="text-ui-lg font-semibold text-foreground">
-            {intl.formatMessage({ id: "settings.appearance.interfaceTitle" })}
-          </h3>
-          <p className="mt-1 text-ui-base leading-6 text-foreground-subtle">
-            {intl.formatMessage({
-              id: "settings.appearance.interfaceDescription",
-            })}
-          </p>
-        </div>
-        <Card className="border border-border bg-card py-0 shadow-none">
-          <CardContent className="space-y-0 px-0">
-            <SettingsRow
-              controlLayout="wide"
-              label={intl.formatMessage({ id: "settings.themeMode" })}
-              description={intl.formatMessage({
-                id: "settings.themeModeDescription",
-              })}
-              control={
-                <Select value={theme} onValueChange={(value) => setTheme(value as Theme)}>
-                  <SelectTrigger size="lg" className="w-full min-w-0 justify-between">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {THEME_MODES.map(({ mode }) => {
-                      // 选项值来自 THEME_OPTIONS 派生的枚举，as Theme 收窄安全。
-                      const option = THEME_OPTIONS.find((candidate) => candidate.id === mode);
-                      if (!option) return null;
-                      return (
-                        <SelectItem key={mode} value={mode}>
-                          <div className="flex items-center gap-2">
-                            <ThemeSwatch option={option} />
-                            {intl.formatMessage({ id: option.labelKey })}
-                          </div>
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectContent>
-                </Select>
-              }
+    <div className="min-w-0 space-y-3" data-testid="appearance-settings">
+      <AppearanceGroup
+        title={text("appearance.interfaceTitle")}
+        description={text("appearance.interfaceDescription")}
+      >
+        <div className="grid min-w-0 gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="shrink-0 text-ui-caption text-foreground-subtle">
+              {text("themeMode")}
+            </span>
+            <Select value={theme} onValueChange={(value) => setTheme(value as Theme)}>
+              <SelectTrigger aria-label={text("themeMode")} className="min-w-0 flex-1">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {THEME_MODES.map(({ mode }) => {
+                  const option = THEME_OPTIONS.find((candidate) => candidate.id === mode);
+                  return option ? (
+                    <SelectItem key={mode} value={mode}>
+                      <span className="flex items-center gap-2">
+                        <ThemeSwatch option={option} />
+                        {intl.formatMessage({ id: option.labelKey })}
+                      </span>
+                    </SelectItem>
+                  ) : null;
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-ui-caption text-foreground-subtle">{text("uiFontSize")}</span>
+            <AppearanceFontSizeInput
+              key={uiFontSizePx}
+              min={MIN_UI_FONT_SIZE_PX}
+              max={MAX_UI_FONT_SIZE_PX}
+              value={uiFontSizePx}
+              onChange={setUiFontSizePx}
+              ariaLabel={text("uiFontSize")}
             />
-            <SettingsRow
-              label={intl.formatMessage({ id: "settings.uiFontSize" })}
-              description={intl.formatMessage({
-                id: "settings.uiFontSizeDescription",
-              })}
-              control={
-                <FontSizeInput
-                  key={uiFontSizePx}
-                  min={MIN_UI_FONT_SIZE_PX}
-                  max={MAX_UI_FONT_SIZE_PX}
-                  value={uiFontSizePx}
-                  onChange={setUiFontSizePx}
-                  ariaLabel={intl.formatMessage({ id: "settings.uiFontSize" })}
+          </div>
+        </div>
+      </AppearanceGroup>
+      {desktopSections}
+      <Collapsible>
+        <AppearanceGroup
+          title={text("appearance.codeTitle")}
+          description={text("appearance.codeDescription")}
+          actions={
+            <CollapsibleTrigger asChild>
+              <Button size="sm" variant="ghost">
+                {text("previewSectionTitle")}
+                <ChevronDown className="size-3.5" />
+              </Button>
+            </CollapsibleTrigger>
+          }
+        >
+          <div className="grid min-w-0 gap-x-6 gap-y-3 sm:grid-cols-2">
+            {(["light", "dark"] as const).map((mode) => (
+              <div key={mode} className="flex min-w-0 items-center gap-3">
+                <span className="shrink-0 text-ui-caption text-foreground-subtle">
+                  {text(`${mode}Theme`)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <ThemeSelect
+                    ariaLabel={text(`${mode}Theme`)}
+                    value={
+                      mode === "light"
+                        ? codePreviewSettings.lightTheme
+                        : codePreviewSettings.darkTheme
+                    }
+                    onValueChange={(value) =>
+                      setCodePreviewSettings(
+                        mode === "light" ? { lightTheme: value } : { darkTheme: value },
+                      )
+                    }
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div className="flex items-center gap-3">
+              <span className="text-ui-caption text-foreground-subtle">{text("fontSize")}</span>
+              <AppearanceFontSizeInput
+                key={codePreviewSettings.fontSizePx}
+                min={12}
+                max={20}
+                value={codePreviewSettings.fontSizePx}
+                onChange={(fontSizePx) => setCodePreviewSettings({ fontSizePx })}
+                ariaLabel={text("fontSize")}
+              />
+            </div>
+            {(["showLineNumbers", "wrapLongLines"] as const).map((key) => (
+              <Label key={key} className="flex items-center gap-2 font-normal">
+                <Switch
+                  checked={codePreviewSettings[key]}
+                  onCheckedChange={(checked) => setCodePreviewSettings({ [key]: checked })}
                 />
-              }
-            />
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="space-y-6">
-        <div className="min-w-0 space-y-3">
-          <div>
-            <h3 className="text-ui-lg font-semibold text-foreground">
-              {intl.formatMessage({ id: "settings.appearance.codeTitle" })}
-            </h3>
-            <p className="mt-1 text-ui-base leading-6 text-foreground-subtle">
-              {intl.formatMessage({
-                id: "settings.appearance.codeDescription",
-              })}
-            </p>
+                {text(key)}
+              </Label>
+            ))}
           </div>
-          <Card className="border border-border bg-card py-0 shadow-none">
-            <CardContent className="space-y-0 px-0">
-              <SettingsRow
-                controlLayout="wide"
-                label={intl.formatMessage({ id: "settings.lightTheme" })}
-                description={intl.formatMessage({
-                  id: "settings.lightThemeDescription",
-                })}
-                control={
-                  <ThemeSelect
-                    value={codePreviewSettings.lightTheme}
-                    onValueChange={(value) => setCodePreviewSettings({ lightTheme: value })}
-                  />
-                }
-              />
-              <SettingsRow
-                controlLayout="wide"
-                label={intl.formatMessage({ id: "settings.darkTheme" })}
-                description={intl.formatMessage({
-                  id: "settings.darkThemeDescription",
-                })}
-                control={
-                  <ThemeSelect
-                    value={codePreviewSettings.darkTheme}
-                    onValueChange={(value) => setCodePreviewSettings({ darkTheme: value })}
-                  />
-                }
-              />
-              <SettingsRow
-                label={intl.formatMessage({ id: "settings.showLineNumbers" })}
-                description={intl.formatMessage({
-                  id: "settings.showLineNumbersDescription",
-                })}
-                control={
-                  <Switch
-                    checked={codePreviewSettings.showLineNumbers}
-                    onCheckedChange={(checked) =>
-                      setCodePreviewSettings({ showLineNumbers: checked })
-                    }
-                  />
-                }
-              />
-              <SettingsRow
-                label={intl.formatMessage({ id: "settings.wrapLongLines" })}
-                description={intl.formatMessage({
-                  id: "settings.wrapLongLinesDescription",
-                })}
-                control={
-                  <Switch
-                    checked={codePreviewSettings.wrapLongLines}
-                    onCheckedChange={(checked) =>
-                      setCodePreviewSettings({ wrapLongLines: checked })
-                    }
-                  />
-                }
-              />
-              <SettingsRow
-                label={intl.formatMessage({ id: "settings.fontSize" })}
-                description={intl.formatMessage({
-                  id: "settings.fontSizeDescription",
-                })}
-                control={
-                  <FontSizeInput
-                    key={codePreviewSettings.fontSizePx}
-                    min={12}
-                    max={20}
-                    value={codePreviewSettings.fontSizePx}
-                    onChange={(fontSizePx) => setCodePreviewSettings({ fontSizePx })}
-                    ariaLabel={intl.formatMessage({ id: "settings.fontSize" })}
-                  />
-                }
-              />
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="min-w-0 space-y-4">
-          <div>
-            <h3 className="text-ui-base font-semibold text-foreground">
-              {intl.formatMessage({ id: "settings.previewSectionTitle" })}
-            </h3>
-            <p className="mt-1 text-ui-base leading-6 text-foreground-subtle">
-              {intl.formatMessage({ id: "settings.previewDescription" })}
-            </p>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <ThemePreviewCard
-              mode="light"
-              title={intl.formatMessage({ id: "settings.previewLight" })}
-              themeName={getThemeOptionLabel(codePreviewSettings.lightTheme)}
-              theme={getCodePreviewTheme("light", codePreviewSettings)}
-              isActive={activePreviewMode === "light"}
-              showLineNumbers={codePreviewSettings.showLineNumbers}
-              wrapLongLines={codePreviewSettings.wrapLongLines}
-              fontSizePx={codePreviewSettings.fontSizePx}
-            />
-            <ThemePreviewCard
-              mode="dark"
-              title={intl.formatMessage({ id: "settings.previewDark" })}
-              themeName={getThemeOptionLabel(codePreviewSettings.darkTheme)}
-              theme={getCodePreviewTheme("dark", codePreviewSettings)}
-              isActive={activePreviewMode === "dark"}
-              showLineNumbers={codePreviewSettings.showLineNumbers}
-              wrapLongLines={codePreviewSettings.wrapLongLines}
-              fontSizePx={codePreviewSettings.fontSizePx}
-            />
-          </div>
-        </div>
-      </div>
-    </>
+          <CollapsibleContent>
+            <div className="grid gap-3 pt-3 sm:grid-cols-2">
+              {(["light", "dark"] as const).map((mode) => (
+                <ThemePreviewCard
+                  key={mode}
+                  mode={mode}
+                  title={text(mode === "light" ? "previewLight" : "previewDark")}
+                  themeName={getThemeOptionLabel(
+                    mode === "light"
+                      ? codePreviewSettings.lightTheme
+                      : codePreviewSettings.darkTheme,
+                  )}
+                  theme={getCodePreviewTheme(mode, codePreviewSettings)}
+                  isActive={activeMode === mode}
+                  showLineNumbers={codePreviewSettings.showLineNumbers}
+                  wrapLongLines={codePreviewSettings.wrapLongLines}
+                  fontSizePx={codePreviewSettings.fontSizePx}
+                />
+              ))}
+            </div>
+          </CollapsibleContent>
+        </AppearanceGroup>
+      </Collapsible>
+    </div>
   );
 }

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useWallpaper } from "@/hooks/useWallpaper.js";
 import { useWallpaperMedia } from "@/hooks/useWallpaperMedia.js";
 import { useAemeathWallpaper } from "@/hooks/useAemeathWallpaper.js";
-import type { WallpaperRecord } from "@/store/wallpaperStorage.js";
+import type { WallpaperRecord, WallpaperImage } from "@/store/wallpaperStorage.js";
+import { useWallpaperSlideshow } from "@/hooks/useWallpaperSlideshow.js";
 import type { WallpaperAppearance } from "@/store/wallpaperAppearance.js";
 import { releaseMediaDecoder } from "@/lib/releaseMediaDecoder.js";
 
@@ -23,14 +24,16 @@ function WallpaperMedia({
   reduced,
   onReady,
   fill,
+  image,
 }: {
   record: WallpaperRecord;
+  image?: WallpaperImage;
   fill: WallpaperAppearance["fill"];
   url?: string;
   reduced: boolean;
   onReady(value: boolean): void;
 }) {
-  const still = useWallpaperMedia(record);
+  const still = useWallpaperMedia(record.source === "custom" ? image : undefined);
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const element = video.current;
@@ -93,7 +96,7 @@ function WallpaperMedia({
 }
 
 export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
-  const { record, appearance, supported, builtinUrl } = useWallpaper();
+  const { record, image, appearance, supported, builtinUrl } = useWallpaper();
   const layer = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [foreground, setForeground] = useState(
@@ -111,6 +114,7 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
   const [ready, setReady] = useState(false);
   const enabled =
     supported && active && visible && foreground && !starting && record.source !== "none";
+  useWallpaperSlideshow(enabled && !reduced);
   useEffect(() => {
     if (!supported || !layer.current) return;
     const shell = layer.current.parentElement!;
@@ -150,7 +154,7 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
   }, [supported, appearance.panelOpacity]);
   useEffect(() => {
     setReady(false);
-  }, [record.source, record.image, enabled]);
+  }, [record.source, image?.id, enabled]);
   if (!supported) return null;
   const url =
     record.source === "baili" || record.source === "aemeath"
@@ -170,7 +174,9 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
           style={{ filter: appearance.blur ? `blur(${appearance.blur}px)` : undefined }}
         >
           <WallpaperMedia
+            key={record.source === "custom" ? image?.id : record.source}
             record={record}
+            image={image}
             fill={appearance.fill}
             url={url}
             reduced={reduced}

@@ -24,13 +24,15 @@ export const SETTINGS_FRAME_CONTENT_CLASSNAME =
 export function ThemeSelect({
   value,
   onValueChange,
+  ariaLabel,
 }: {
   value: BundledTheme;
   onValueChange: (value: BundledTheme) => void;
+  ariaLabel?: string;
 }) {
   return (
     <Select value={value} onValueChange={(nextValue) => onValueChange(nextValue as BundledTheme)}>
-      <SelectTrigger size="lg" className="w-full min-w-0 max-w-full justify-between">
+      <SelectTrigger aria-label={ariaLabel} className="w-full min-w-0 max-w-full justify-between">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

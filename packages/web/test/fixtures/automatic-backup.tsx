@@ -10,7 +10,16 @@ import type {
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { AutomaticBackupSettingsView } from "@/settings/AutomaticBackupSection.js";
+import { Button } from "@/components/ui/button.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select.js";
 import { fixture, platform, workspace } from "./git-backup-service.js";
+import { createRemoteBackupFixture } from "./backup-remote-service.js";
 import "@lcode/ui/styles.css";
 let generation = 0;
 let restored = 0;
@@ -46,6 +55,7 @@ const lifecycle: IBackupLifecycleService = {
   configureBackupPolicy: async (next, revision) => {
     if (revision !== policy.revision) throw new Error("stale policy");
     policy = { ...next, revision: revision + 1 };
+    document.getElementById("accepted-policy")!.textContent = JSON.stringify(policy);
     return policy;
   },
   backupNow: async (request) => {
@@ -110,38 +120,47 @@ const lifecycle: IBackupLifecycleService = {
   importRecoveryKit: async () => {},
 };
 const service = Object.assign(fixture.service, lifecycle);
+const host = new URLSearchParams(location.search).get("host");
+const remoteService = createRemoteBackupFixture(policy);
 function App() {
   const [locale, setLocale] = useState<"zh-CN" | "en-US">("zh-CN");
   return (
     <PlatformProvider platform={platform}>
       <LCodeIntlProvider key={locale} initialLocale={locale}>
         <main className="mx-auto min-w-0 max-w-4xl bg-background p-4 text-ui-base text-foreground">
-          <label>
-            Language
-            <select
-              aria-label="Language"
-              value={locale}
-              onChange={(event) => setLocale(event.target.value as typeof locale)}
+          <div className="mb-3 flex items-center gap-2">
+            <Select value={locale} onValueChange={(value) => setLocale(value as typeof locale)}>
+              <SelectTrigger aria-label="Language">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="zh-CN">中文</SelectItem>
+                <SelectItem value="en-US">English</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              variant="outline"
+              onClick={() => {
+                generation++;
+              }}
             >
-              <option value="zh-CN">中文</option>
-              <option value="en-US">English</option>
-            </select>
-          </label>
-          <button
-            onClick={() => {
-              generation++;
-            }}
-          >
-            Change source
-          </button>
-          <output id="restored-count">0</output>
+              Change source
+            </Button>
+            <output id="restored-count">0</output>
+            <output id="accepted-policy" hidden />
+          </div>
           <AutomaticBackupSettingsView
             providerService={service}
             route={{
-              service,
+              service: host === "remote" ? remoteService : host === "disconnected" ? null : service,
               target: workspace,
-              connectionKind: "local-ready",
-              controllerKey: "fixture",
+              connectionKind:
+                host === "remote"
+                  ? "remote-ready"
+                  : host === "disconnected"
+                    ? "remote-waiting"
+                    : "local-ready",
+              controllerKey: host ?? "fixture",
               workspaceCandidates: [workspace],
             }}
           />

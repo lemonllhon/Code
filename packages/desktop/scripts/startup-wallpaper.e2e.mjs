@@ -32,10 +32,23 @@ export async function runWallpaperTests({ t, page, hasMedia, artifacts }) {
       name,
     );
   };
+  const importFiles = async (files) => {
+    await choose("自选图片");
+    await page.getByRole("button", { name: "选择图片", exact: true }).click();
+    const picker = page.getByTestId("wallpaper-market");
+    const input = picker.getByLabel("从本地添加", { exact: true });
+    assert.match(await input.getAttribute("accept"), /image\/gif/);
+    await input.setInputFiles(files);
+    await page.waitForFunction(
+      () =>
+        !document.querySelector('[data-testid="wallpaper-market"] input[type="file"]')?.disabled,
+    );
+    await picker.getByRole("button", { name: "关闭", exact: true }).click();
+    await picker.waitFor({ state: "hidden" });
+  };
   await t.test(
     "wallpaper applies to nested project surfaces and survives reload; invalid input preserves it",
     async () => {
-      const input = page.locator("[data-testid=wallpaper-settings] input[type=file]");
       const png = await page.evaluate(() => {
         const canvas = document.createElement("canvas");
         canvas.width = 640;
@@ -45,7 +58,7 @@ export async function runWallpaperTests({ t, page, hasMedia, artifacts }) {
         context.fillRect(0, 0, 640, 360);
         return canvas.toDataURL("image/png").split(",")[1];
       });
-      await input.setInputFiles({
+      await importFiles({
         name: "wallpaper.png",
         mimeType: "image/png",
         buffer: Buffer.from(png, "base64"),
@@ -69,7 +82,7 @@ export async function runWallpaperTests({ t, page, hasMedia, artifacts }) {
         { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not an image") },
         { name: "large.png", mimeType: "image/png", buffer: Buffer.alloc(10 * 1024 * 1024 + 1) },
       ]) {
-        await input.setInputFiles(file);
+        await importFiles(file);
         await page.getByRole("alert").waitFor();
         await openProject();
         await project.getByTestId("wallpaper-image").waitFor();
@@ -99,9 +112,7 @@ export async function runWallpaperTests({ t, page, hasMedia, artifacts }) {
           "21f904040f0000002c00000000010001000002024c01003b",
         "hex",
       );
-      const input = page.locator("[data-testid=wallpaper-settings] input[type=file]");
-      assert.match(await input.getAttribute("accept"), /image\/gif/);
-      await input.setInputFiles({ name: "animated.gif", mimeType: "image/gif", buffer: gif });
+      await importFiles({ name: "animated.gif", mimeType: "image/gif", buffer: gif });
       const assertAnimation = async () => {
         await openProject();
         await project.getByTestId("wallpaper-image").waitFor();
@@ -122,7 +133,7 @@ export async function runWallpaperTests({ t, page, hasMedia, artifacts }) {
       await page.getByRole("combobox", { name: "壁纸选择" }).waitFor();
       assert.match(await page.getByRole("combobox", { name: "壁纸选择" }).innerText(), /自选图片/);
       await assertAnimation();
-      await input.setInputFiles({
+      await importFiles({
         name: "corrupt.gif",
         mimeType: "image/gif",
         buffer: Buffer.from("broken GIF"),

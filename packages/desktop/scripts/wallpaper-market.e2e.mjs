@@ -89,8 +89,11 @@ export async function runWallpaperMarketTests({ t, page, artifacts }) {
       };
       await page.route("https://wallpaper-market.test/**", route);
       try {
-        const openMarket = () =>
-          page.getByRole("button", { name: "壁纸市场", exact: true }).click();
+        const openMarket = async () => {
+          await page.getByRole("combobox", { name: "壁纸选择", exact: true }).click();
+          await page.getByRole("option", { name: "自选图片", exact: true }).click();
+          await page.getByRole("button", { name: "选择图片", exact: true }).click();
+        };
         await page.emulateMedia({ colorScheme: "light" });
         await openMarket();
         const dialog = page.getByTestId("wallpaper-market");
@@ -143,19 +146,21 @@ export async function runWallpaperMarketTests({ t, page, artifacts }) {
         await dialog.getByRole("button", { name: "关闭", exact: true }).click();
         await dialog.waitFor({ state: "hidden" });
         const setRange = async (name, value) => {
-          await page.getByRole("slider", { name, exact: true }).evaluate((element, value) => {
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(
-              element,
-              String(value),
+          const slider = page.getByRole("slider", { name, exact: true });
+          await slider.press("Home");
+          const accepted = (value) =>
+            page.waitForFunction(
+              ({ name, value }) =>
+                document
+                  .querySelector(`[role="slider"][aria-label="${name}"]`)
+                  ?.getAttribute("aria-valuenow") === String(value),
+              { name, value },
             );
-            element.dispatchEvent(new Event("input", { bubbles: true }));
-            element.dispatchEvent(new Event("change", { bubbles: true }));
-          }, value);
-          await page.waitForFunction(
-            ({ name, value }) =>
-              document.querySelector(`input[aria-label="${name}"]`)?.value === String(value),
-            { name, value },
-          );
+          await accepted(0);
+          for (let next = 1; next <= value; next++) {
+            await slider.press("ArrowRight");
+            await accepted(next);
+          }
         };
         await setRange("遮罩不透明度", 40);
         await setRange("图片模糊", 8);
@@ -220,7 +225,9 @@ export async function runWallpaperMarketTests({ t, page, artifacts }) {
           /平铺/,
         );
         assert.equal(
-          await page.getByRole("slider", { name: "图片模糊", exact: true }).inputValue(),
+          await page
+            .getByRole("slider", { name: "图片模糊", exact: true })
+            .getAttribute("aria-valuenow"),
           "8",
         );
         await openMarket();
@@ -261,10 +268,24 @@ export async function runWallpaperMarketTests({ t, page, artifacts }) {
         await openMarket();
         await dialog.getByText("已下载壁纸：abc123", { exact: true }).waitFor();
         await dialog.getByRole("button", { name: "删除已下载壁纸", exact: true }).click();
-        await dialog
-          .getByRole("button", { name: "删除已下载壁纸", exact: true })
-          .waitFor({ state: "hidden" });
-        assert.equal(await dialog.getByText("使用中", { exact: true }).count(), 0);
+        await dialog.getByText("已下载壁纸：abc123", { exact: true }).waitFor({ state: "hidden" });
+        await dialog.getByRole("tab", { name: "本地图库", exact: true }).click();
+        assert.ok(
+          (await dialog.getByTestId("wallpaper-library-image").count()) > 0,
+          "删除单张保留其它图片",
+        );
+        while (await dialog.getByTestId("wallpaper-library-image").count()) {
+          const count = await dialog.getByTestId("wallpaper-library-image").count();
+          await dialog
+            .getByRole("button", { name: /^删除图片 / })
+            .first()
+            .click();
+          await page.waitForFunction(
+            (count) =>
+              document.querySelectorAll('[data-testid="wallpaper-library-image"]').length < count,
+            count,
+          );
+        }
         await dialog.getByRole("button", { name: "关闭", exact: true }).click();
         await dialog.waitFor({ state: "hidden" });
         await page.getByRole("button", { name: "返回项目", exact: true }).click();
@@ -274,10 +295,12 @@ export async function runWallpaperMarketTests({ t, page, artifacts }) {
         await page.getByRole("combobox", { name: "壁纸选择", exact: true }).waitFor();
         assert.match(
           await page.getByRole("combobox", { name: "壁纸选择", exact: true }).innerText(),
-          /关闭/,
+          /自选图片/,
         );
         assert.equal(
-          await page.getByRole("slider", { name: "图片模糊", exact: true }).inputValue(),
+          await page
+            .getByRole("slider", { name: "图片模糊", exact: true })
+            .getAttribute("aria-valuenow"),
           "8",
         );
         await openMarket();

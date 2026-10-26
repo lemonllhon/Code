@@ -12,6 +12,7 @@ export function useWallpaper() {
   }, [supported, state.initialize]);
   return {
     ...state,
+    image: state.record.images.find((image) => image.id === state.currentImageId),
     appearance: normalizeWallpaperAppearance(state.record.appearance),
     supported,
     builtinUrl: (source: "baili" | "aemeath") => platform?.getBuiltinWallpaperUrl?.(source),

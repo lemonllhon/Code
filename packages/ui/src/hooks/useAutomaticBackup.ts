@@ -131,21 +131,42 @@ export function useAutomaticBackup(
         if (current()) setNotice(null);
       }),
     refreshVersions,
-    resetPolicy: () =>
+    resetPolicy: (scope: "all" | "shared" | "providers" = "all") =>
       run(async (current) => {
         if (!service?.getBackupState) return;
         const next = await service.getBackupState();
         if (current()) {
           setState(next);
-          setDraft(next.policy);
+          setDraft((previous) =>
+            !previous || scope === "all"
+              ? next.policy
+              : scope === "shared"
+                ? { ...next.policy, providers: previous.providers }
+                : { ...previous, revision: next.policy.revision, providers: next.policy.providers },
+          );
         }
       }),
-    save: (nextDraft = draft) =>
+    save: (nextDraft = draft, scope: "all" | "shared" | "providers" = "all") =>
       run(async (current) => {
         if (!nextDraft || !service?.configureBackupPolicy) return;
-        const { revision, ...policy } = nextDraft;
+        // 公共设置与供应商计划分属不同表单；只提交当前表单字段，避免夹带另一页未保存的草稿。
+        const merged =
+          scope === "shared"
+            ? { ...nextDraft, providers: state?.policy.providers ?? nextDraft.providers }
+            : scope === "providers"
+              ? { ...(state?.policy ?? nextDraft), providers: nextDraft.providers }
+              : nextDraft;
+        const { revision: _revision, ...policy } = merged;
+        const revision = nextDraft.revision;
         const accepted = await service.configureBackupPolicy(policy, revision);
-        if (current()) setDraft(accepted);
+        if (current())
+          setDraft((previous) =>
+            !previous || scope === "all"
+              ? accepted
+              : scope === "shared"
+                ? { ...accepted, providers: previous.providers }
+                : { ...previous, revision: accepted.revision, providers: accepted.providers },
+          );
       }, "settings.backup.saved"),
     backup: (selection?: BackupSelection, backupTarget = target) =>
       run(async (current) => {

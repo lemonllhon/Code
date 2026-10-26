@@ -490,6 +490,10 @@ nul
 !/packages/web/test/automatic-backup.test.mjs
 !/packages/web/test/fixtures/automatic-backup.html
 !/packages/web/test/fixtures/automatic-backup.tsx
+!/packages/web/test/appearance-wallpaper.test.mjs
+!/packages/web/test/fixtures/appearance-wallpaper.html
+!/packages/web/test/fixtures/appearance-wallpaper.tsx
+!/packages/web/test/fixtures/backup-remote-service.ts
 !/packages/ui/src/lib/remoteTaskExecutionState.ts
 !/packages/ui/src/lib/remoteTaskExecutionState.test.ts
 !/packages/ui/src/lib/remoteDevices.ts

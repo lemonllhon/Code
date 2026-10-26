@@ -1,6 +1,8 @@
 import { useId } from "react";
 import { gitBackupWorkspaceKey, type GitBackupWorkspaceTarget } from "@lcode/services";
 import { Checkbox } from "@/components/ui/checkbox.js";
+import { Button } from "@/components/ui/button.js";
+import { Label } from "@/components/ui/label.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function GitBackupWorkspaceSelector({
@@ -9,33 +11,37 @@ export function GitBackupWorkspaceSelector({
   target,
   busy,
   onSelect,
+  onBackup,
 }: {
   workspaces: GitBackupWorkspaceTarget[];
   selected: GitBackupWorkspaceTarget[];
   target: GitBackupWorkspaceTarget | null;
   busy: boolean;
   onSelect: (workspace: GitBackupWorkspaceTarget, selected: boolean) => Promise<void>;
+  onBackup?: (workspace: GitBackupWorkspaceTarget) => Promise<void>;
 }) {
   const { intl } = useLCodeIntl();
   const id = useId();
   const selectedKeys = new Set(selected.map(gitBackupWorkspaceKey));
   return (
     <section
-      className="min-w-0 space-y-3 border-t border-border pt-4"
+      className="min-w-0 space-y-2 border-t border-border pt-3"
       aria-labelledby={`${id}-title`}
       data-testid="git-backup-workspaces"
     >
-      <h3 id={`${id}-title`} className="text-ui-base font-medium">
-        {intl.formatMessage({ id: "settings.gitBackup.workspaces" })}
-      </h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={`${id}-title`} className="text-ui-base font-medium">
+          {intl.formatMessage({ id: "settings.gitBackup.workspaces" })}
+        </h3>
+        <p className="text-ui-caption text-foreground-subtle" aria-live="polite">
+          {intl.formatMessage(
+            { id: "settings.gitBackup.workspacesSelected" },
+            { count: selected.length },
+          )}
+        </p>
+      </div>
       <p className="text-ui-caption text-foreground-subtle">
         {intl.formatMessage({ id: "settings.gitBackup.workspacesNote" })}
-      </p>
-      <p className="text-ui-caption text-foreground-subtle" aria-live="polite">
-        {intl.formatMessage(
-          { id: "settings.gitBackup.workspacesSelected" },
-          { count: selected.length },
-        )}
       </p>
       {workspaces.length ? (
         <ul className="divide-y divide-border">
@@ -52,9 +58,9 @@ export function GitBackupWorkspaceSelector({
                   disabled={busy}
                   onCheckedChange={(checked) => void onSelect(workspace, checked === true)}
                 />
-                <label
+                <Label
                   htmlFor={inputId}
-                  className="min-w-0 flex-1 cursor-pointer space-y-1 text-ui-caption"
+                  className="min-w-0 flex-1 cursor-pointer space-y-1 text-ui-caption font-normal"
                 >
                   <span className="block break-all font-mono">{workspace.workspacePath}</span>
                   {workspace.workspaceIdentity ? (
@@ -67,7 +73,18 @@ export function GitBackupWorkspaceSelector({
                       {intl.formatMessage({ id: "settings.gitBackup.currentWorkspace" })}
                     </span>
                   ) : null}
-                </label>
+                </Label>
+                {onBackup ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    disabled={busy}
+                    onClick={() => void onBackup(workspace)}
+                  >
+                    {intl.formatMessage({ id: "settings.backup.backupOne" })}
+                  </Button>
+                ) : null}
               </li>
             );
           })}

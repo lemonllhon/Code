@@ -1,0 +1,145 @@
+import { useId, useState } from "react";
+import type { useAutomaticBackup } from "@/hooks/useAutomaticBackup.js";
+import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { Button } from "@/components/ui/button.js";
+import { Input } from "@/components/ui/input.js";
+import { Label } from "@/components/ui/label.js";
+import { Switch } from "@/components/ui/switch.js";
+import { Card, CardContent } from "@/components/ui/card.js";
+import { BackupLifecycleFeedback } from "./BackupFeedback.js";
+import { BackupFileImportButton } from "./BackupFileImportButton.js";
+
+export function BackupSharedControls({
+  backup,
+  onSaved,
+}: {
+  backup: ReturnType<typeof useAutomaticBackup>;
+  onSaved: () => Promise<void>;
+}) {
+  const { intl } = useLCodeIntl();
+  const id = useId();
+  const [password, setPassword] = useState("");
+  const text = (key: string) => intl.formatMessage({ id: `settings.backup.${key}` });
+  const draft = backup.draft;
+  const update = (patch: Partial<NonNullable<typeof draft>>) => {
+    if (draft) backup.setDraft({ ...draft, ...patch });
+  };
+  return (
+    <>
+      <BackupLifecycleFeedback backup={backup} />
+      {draft ? (
+        <Card size="sm">
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-ui-base font-medium">{text("sharedSettings")}</h3>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  disabled={backup.busy}
+                  onClick={() => void backup.save(draft, "shared").then(onSaved)}
+                >
+                  {text("saveShared")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={backup.busy}
+                  onClick={() => void backup.resetPolicy("shared")}
+                >
+                  {text("reloadPolicy")}
+                </Button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Label htmlFor={`${id}-local`} className="flex items-center gap-2 font-normal">
+                <Switch
+                  id={`${id}-local`}
+                  checked={draft.localEnabled}
+                  disabled={backup.busy}
+                  onCheckedChange={(localEnabled) => update({ localEnabled })}
+                />
+                {text("localEnabled")}
+              </Label>
+              <div className="flex min-w-0 flex-1 basis-64 items-center gap-2">
+                <Label
+                  htmlFor={`${id}-directory`}
+                  className="shrink-0 text-ui-caption text-foreground-subtle"
+                >
+                  {text("localDirectory")}
+                </Label>
+                <Input
+                  id={`${id}-directory`}
+                  className="min-w-0 flex-1"
+                  value={draft.localDirectory ?? ""}
+                  placeholder={text("defaultDirectory")}
+                  disabled={backup.busy}
+                  onChange={(event) => update({ localDirectory: event.target.value || null })}
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <span className="text-ui-caption text-foreground-subtle">{text("retention")}</span>
+              {(["local", "oss", "minio"] as const).map((location) => (
+                <div key={location} className="flex items-center gap-2">
+                  <Label htmlFor={`${id}-${location}`} className="text-ui-caption font-normal">
+                    {location === "local" ? text("local") : location === "oss" ? "OSS" : "MinIO"}
+                  </Label>
+                  <Input
+                    id={`${id}-${location}`}
+                    type="number"
+                    min={0}
+                    max={100}
+                    className="w-20"
+                    value={draft.retention[location] ?? 0}
+                    disabled={backup.busy}
+                    onChange={(event) =>
+                      update({
+                        retention: {
+                          ...draft.retention,
+                          [location]: Number(event.target.value) || null,
+                        },
+                      })
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+            <p className="text-ui-caption text-foreground-subtle">{text("retentionNote")}</p>
+          </CardContent>
+        </Card>
+      ) : null}
+      <Card size="sm">
+        <CardContent className="space-y-3">
+          <h3 className="text-ui-base font-medium">{text("recoveryKit")}</h3>
+          <p className="text-ui-caption text-foreground-subtle">{text("recoveryKitNote")}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              type="password"
+              autoComplete="new-password"
+              className="min-w-0 flex-1 basis-56"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              aria-label={text("password")}
+              placeholder={text("password")}
+              disabled={backup.busy || !backup.state}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={backup.busy || !backup.state || password.length < 8}
+              onClick={() => void backup.exportKit(password)}
+            >
+              {text("exportKit")}
+            </Button>
+            <BackupFileImportButton
+              label={text("importKit")}
+              accept=".json,.pem"
+              disabled={backup.busy || !backup.state}
+              onFile={(file) => void backup.importKit(file, password)}
+            />
+          </div>
+        </CardContent>
+      </Card>
+    </>
+  );
+}

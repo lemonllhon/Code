@@ -1,6 +1,7 @@
 import { useId } from "react";
 import type { GitBackupOssConfig } from "@lcode/services";
 import { Input } from "@/components/ui/input.js";
+import { Label } from "@/components/ui/label.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function GitBackupOssFields({
@@ -21,7 +22,7 @@ export function GitBackupOssFields({
   const prefix = idPrefix ?? generatedId;
   const fields = ["accessKeyId", "accessKeySecret", "bucket", "region", "pathPrefix"] as const;
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
       {fields.map((field) => {
         const id = `${prefix}-${field}`;
         const placeholder =
@@ -39,9 +40,9 @@ export function GitBackupOssFields({
               field === "pathPrefix" ? "min-w-0 space-y-1 sm:col-span-2" : "min-w-0 space-y-1"
             }
           >
-            <label htmlFor={id} className="text-ui-caption text-foreground-subtle">
+            <Label htmlFor={id} className="text-ui-caption font-normal text-foreground-subtle">
               {intl.formatMessage({ id: `settings.gitBackup.ossConfig.${field}` })}
-            </label>
+            </Label>
             <Input
               id={id}
               name={field}
