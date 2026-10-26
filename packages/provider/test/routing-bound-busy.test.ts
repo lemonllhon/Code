@@ -3,7 +3,7 @@ import test from "node:test";
 import { RoutingError, RoutingScheduler, type RoutingCandidate } from "../src/routing/index.js";
 
 for (const portability of ["unknown", "provider-session-bound"] as const) {
-  test(`bound ${portability} route keeps transient busy cause and retries only the same account`, () => {
+  test(`bound ${portability} route admits concurrent requests on the same account`, () => {
     const owner = new RoutingScheduler(
       { version: 1, strategy: "primary-backup" },
       { now: () => 0 },
@@ -22,20 +22,13 @@ for (const portability of ["unknown", "provider-session-bound"] as const) {
     title.dispatch();
     const next = request("memory", portability === "provider-session-bound" ? "next-turn" : "turn");
     const plan = owner.plan([other, bound], next);
-    assert.deepEqual(plan.routes, []);
+    assert.deepEqual(plan.routes, ["bound"]);
     assert.equal(plan.excluded.other, "binding-blocked");
-    assert.equal(plan.excluded.bound, "concurrency-full");
-    assert.equal(plan.reason, "concurrency-full");
-    assert.throws(
-      () => owner.reserve([other, bound], next),
-      (error: unknown) => {
-        assert.ok(error instanceof RoutingError);
-        assert.equal(error.code, "concurrency-full");
-        assert.equal(error.retryable, true);
-        assert.equal(error.details.dispatch, "unsent");
-        return true;
-      },
-    );
+    assert.equal(plan.excluded.bound, undefined);
+    const concurrent = owner.reserve([other, bound], next);
+    assert.equal(concurrent.routeId, "bound");
+    assert.equal(owner.routingInFlight("bound"), 2);
+    concurrent.cancel();
     title.finish({ outcome: "success" });
     const memory = owner.reserve([other, bound], { ...next, attemptId: "memory-next" });
     assert.equal(memory.routeId, "bound");
@@ -45,7 +38,7 @@ for (const portability of ["unknown", "provider-session-bound"] as const) {
   });
 }
 
-test("indexed admission preserves the bound account's transient cause and generation", () => {
+test("indexed admission preserves the bound account and generation with concurrent requests", () => {
   const owner = new RoutingScheduler({ version: 1, strategy: "primary-backup" }, { now: () => 0 });
   const candidates: RoutingCandidate[] = [
     { id: "bound", generation: "1", windows: [], portability: "unknown" },
@@ -61,11 +54,10 @@ test("indexed admission preserves the bound account's transient cause and genera
   main.finish({ outcome: "success" });
   const title = owner.reserveIndexed(request("title"));
   title.dispatch();
-  assert.throws(
-    () => owner.reserveIndexed(request("memory")),
-    (error: unknown) =>
-      error instanceof RoutingError && error.code === "concurrency-full" && error.retryable,
-  );
+  const concurrent = owner.reserveIndexed(request("memory"));
+  assert.equal(concurrent.routeId, "bound");
+  assert.equal(owner.routingInFlight("bound"), 2);
+  concurrent.cancel();
   title.finish({ outcome: "success" });
   const memory = owner.reserveIndexed(request("retry"));
   assert.equal(memory.routeId, "bound");

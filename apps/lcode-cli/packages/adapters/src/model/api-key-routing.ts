@@ -162,10 +162,6 @@ export class ApiKeyRouting {
                 ),
             ),
             keyId: selectedKey.id,
-            maxInFlight: Math.min(
-              this.policyInput?.maxInFlightPerCandidate ?? 2,
-              chosen.windows.length ? Infinity : 1,
-            ),
             request: {
               createdAt: lease.createdAt,
               attemptId: context.attemptId,

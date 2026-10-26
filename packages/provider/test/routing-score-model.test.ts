@@ -77,7 +77,7 @@ test("PC-07 incomparable complete window dimensions explicitly fall back to rota
     owner.dispose();
   }
 });
-test("PC-07 load is normalized against the same admission limit", () => {
+test("PC-07 legacy concurrency limits do not change load or route ranking", () => {
   const a = route("a", [1000]),
     b = route("b", [1000]);
   a.maxInFlight = 4;
@@ -95,7 +95,7 @@ test("PC-07 load is normalized against the same admission limit", () => {
       maxInFlightPerCandidate: 4,
       order: ["b", "a"],
     });
-    assert.equal(owner.plan([b, a], { ...request, scopeKey: "third" }).routes[0], "a");
+    assert.equal(owner.plan([b, a], { ...request, scopeKey: "third" }).routes[0], "b");
     one.cancel();
     two.cancel();
   } finally {

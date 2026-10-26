@@ -7,7 +7,7 @@ import type {
   RoutingQuotaScore,
 } from "@lcode/shared/provider-routing";
 import type { RoutingLedger } from "./ledger.js";
-import { routingDemand, routingExpiryBenefit, routingConcurrency } from "./values.js";
+import { routingDemand, routingExpiryBenefit } from "./values.js";
 import { routingQuotaScore } from "./quota-score.js";
 import { decideRoutingCache } from "./cache-decision.js";
 import { routingScore, compareRoutingScore } from "./ranking.js";
@@ -72,7 +72,6 @@ export function planRouting(
   let softTier = new Map<string, number>();
   for (const candidate of listed) {
     let why = candidate.unavailable ?? (candidate.health === "open" ? "route-cooling" : undefined);
-    const maxInFlight = routingConcurrency(policy, candidate);
     if (
       hardBound &&
       (binding.routeId !== candidate.id || binding.generation !== candidate.generation)
@@ -123,8 +122,7 @@ export function planRouting(
         !candidate.windows.some((window) => window.resourceId === rule.resourceId)
       )
         why ??= "reserve-unverifiable";
-    // 纯容量占用才可等待；否则槽位状态会掩盖硬额度拒绝，等待无法修复真实不足。
-    if ((state.inFlight.get(candidate.id) ?? 0) >= maxInFlight) why ??= "concurrency-full";
+    // 固定 1/2 个槽位曾让两个子智能体挡住主会话；在途只参与评分，准入由真实额度和恢复事实决定。
     const quota = routingQuotaScore(candidate, request, state.now, state.ledger);
     quotaScores[candidate.id] = quota;
     pressures[candidate.id] = quota.pressure;
@@ -207,8 +205,7 @@ export function planRouting(
     routingScore(effectiveStrategy, candidate, request, {
       tier: softTier.get(candidate.id) ?? 0,
       pressure: pressures[candidate.id]!,
-      load: (state.inFlight.get(candidate.id) ?? 0) / routingConcurrency(policy, candidate),
-      concurrency: routingConcurrency(policy, candidate),
+      load: state.inFlight.get(candidate.id) ?? 0,
       quota: quotaScores[candidate.id],
       index: indexOf.get(candidate.id)!,
       ring: ring(candidate.id),
@@ -258,8 +255,8 @@ export function planRouting(
           bestTier: softTier.get(best.id) ?? 0,
           material,
           newReading,
-          sameLoad: (state.inFlight.get(same.id) ?? 0) / routingConcurrency(policy, same),
-          bestLoad: (state.inFlight.get(best.id) ?? 0) / routingConcurrency(policy, best),
+          sameLoad: state.inFlight.get(same.id) ?? 0,
+          bestLoad: state.inFlight.get(best.id) ?? 0,
         });
         keep = cacheDecision.action === "keep";
       }

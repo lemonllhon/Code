@@ -14,6 +14,7 @@ export const providerRoutingPolicySchema = z
     strategy: routingStrategySchema,
     order: z.array(routeId).max(100_000).optional(),
     weights: z.record(routeId, z.number().int().min(1).max(100)).optional(),
+    // 兼容旧配置；模型连接不再以固定请求数限制准入。
     maxInFlightPerCandidate: z.number().int().min(1).max(64).optional(),
     cacheMode: z.enum(["auto", "turn-only"]).optional(),
     reserveRules: z
@@ -231,6 +232,7 @@ export interface RoutingCandidate {
   unavailable?: string;
   /** 原恢复 owner 的时钟截止点，供目录失效索引使用。 */
   availableAt?: number;
+  /** @deprecated 旧候选字段仅兼容读取，不参与准入或评分。 */
   maxInFlight?: number;
   health?: "healthy" | "degraded" | "open";
   /** 本 owner 按模型累计的衰减工作量；不代表供应商额度。 */

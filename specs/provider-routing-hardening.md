@@ -2,6 +2,45 @@
 
 2026-10-16，基线 d8b440dc。承接审计，先 spec、失败测试，再实现和实测。本规格优先于旧规格的 legacy 与隐藏高级配置兼容承诺。
 
+## 2026-10-26：动态在途请求与回收
+
+本节替代下文历史记录中的固定并发上限和容量等待规则。OAuth、API Key 与共享文件 owner 不再按连接固定限制 1/2 个请求，也不根据旧 `maxInFlightPerCandidate` / `maxInFlight` 字段拒绝新请求。旧字段只兼容读取，不影响准入或评分；新 API 预留不发送并发上限。真实额度、供应商 429/Retry-After、恢复探测和 owner 记录总容量仍按原事实处理。
+
+- 唯一 owner 仍是原 `RoutingReservationOwner`（进程内在途）和 `FileSharedQuotaCoordinator`（跨进程租约）。reserve 动态登记一个独立 attempt；未派发 cancel 立即撤销，已派发请求仅在 transport 确认物理结束后回收一次。consumer release、收到 headers、取消开始、切换视图和超时都不是物理结束证明。
+- 在途数量只用于诊断、负载排序和预计完成时间，不是资格门槛。排序使用真实在途请求数；不再除以固定并发上限。保留 scope/workspace identity、turn、generation、fence/sequence、单次 POST 和迟到反馈隔离；重复 finish/cancel 不重复扣减，旧回调不能结束新 attempt。
+- 额度借记与物理在途分别收口：请求结束可减少在途，未知消费和未确认反馈仍保守保留，不能因回收而退款或恢复额度。真实额度未知时的资源探测和故障恢复单 probe 仍由原额度/恢复 owner 控制，不把“没有额度窗口”转换为通用的单请求上限。
+- 删除因固定槽位不足而增加的 API acquire 容量等待、文件监听和 admission 重编号。原 Runner 继续负责真实模型失败及退避；正常同时运行的主智能体与子智能体不产生 `concurrency-full` 或消耗模型重试预算。旧远端/历史事件的错误码继续兼容解析。
+- `RespondToCoordinator` 的“回复已排队”仍表示消息已被原 CommandInbox 接受，不表示主智能体已处理，也不表示子任务结束。主智能体依原命令顺序处理消息；不能增加第二份队列或把排队直接改成完成。去掉本地固定门槛后，主智能体处理回复不再被两个子智能体的在途请求阻断。
+- Desktop continuous 与手机 Web replayable 沿用同一会话 owner/事件序列；重连和切换仅恢复视图，不登记、释放或重发模型请求。
+
+```mermaid
+sequenceDiagram
+  participant C as 主智能体 / 子智能体 Runner
+  participant O as 原路由 owner
+  participant T as 原 transport/body owner
+  participant Q as 主智能体 CommandInbox
+  C->>O: reserve（独立 attempt）
+  O->>O: 动态登记在途；校验真实额度与恢复事实
+  O-->>C: 原租约（不按固定请求数拒绝）
+  C->>T: dispatch，一次 POST
+  C->>Q: 子智能体回复（原幂等消息身份）
+  Q-->>C: 回复已排队
+  T->>O: 物理结束 / 取消完成
+  O->>O: 幂等回收在途；保留未确认借记
+  Q->>C: 原串行 admission 处理回复
+```
+
+验收：数组/索引规划、OAuth 流式连接与 API 单进程/共享目录都允许同连接三个以上同时在途请求（包括无额度窗口与旧上限=1）；主会话在两个子请求未结束时仍可完成一次请求；无额外重试、无重复 POST。成功、失败、未派发取消、已派发取消异步完成、重复/迟到回调后在途计数准确归零。额度不足、429、强绑定换代、未确认恢复探测的原回归继续通过。“回复已排队”的原 CommandInbox 串行与幂等测试继续通过，两种 delivery profile 保持会话隔离。
+
+### 动态在途的实际验证（2026-10-26，Windows）
+
+- 新增数组/索引、有/无额度窗口和跨 owner 场景，先确认旧实现 **5 / 5** 因固定 `concurrency-full` 失败。修复后完整 `pnpm test:provider-routing` **957 / 957** 通过；包括 OAuth 同连接双子流未结束时主请求完成、12 个真实 HTTP/SDK 并行流、真实子进程共享租约、额度与取消恢复边界。
+- 共享恢复测试改为从真实 acquire 端口校验文件 owner，不再依赖同步 reserve 的固定并发门槛来间接阻断。物理结束前和取消收尾失败后仍拒绝新恢复探测；已退休的旧句柄明确 `owner-stale`，不影响新请求。
+- CommandInbox 顺序、去重和前台收尾测试 **5 / 5** 通过。Desktop continuous 与 Web replayable 会话重试隔离保留在完整回归中。
+- UI 完整首轮 **30 / 32** 通过；两个策略设置页面因原 10 秒加载截止超时，单独运行原测试 **2 / 2** 通过。没有修改超时或 UI 实现来通过验证。
+- 根 `pnpm typecheck`、`pnpm lint` 通过；CLI typecheck **27 / 27**、lint **14 / 14** 任务成功。保留已有 Core lint 警告与 Turbo lockfile 工作区告警。架构检查 **0 violation / 0 baseline / 0 new**，相关 root/CLI 文件格式与 diff 检查通过。
+- 所有者、额度借记、单次派发和消息队列保持原路径；删除固定容量等待与监听。未调用真实供应商、替换安装版或重启用户会话，未在 macOS/Linux 实机验证。
+
 ## 产品与迁移
 
 五种策略仍为可靠优选、主备接管、份额轮转、余量均衡、到期优先。设置只提交 version 与 strategy；删除 legacy 选项，缺省/null 使用可靠优选。旧策略保留其合法 strategy，隐藏调度参数不再由设置保存延续。已有额度身份与未确认借记属于事实，不能随策略迁移清空；明确的池身份仍可由受信配置/快照提供，不能按 URL、标签或批量导入猜测。无 single-attempt 能力的 OAuth 驱动明确拒绝，不能退回隐式多次请求。

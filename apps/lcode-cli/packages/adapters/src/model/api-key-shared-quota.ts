@@ -1,5 +1,4 @@
 import { applySharedRecoveryFeedback } from "./api-key-shared-quota-feedback.js";
-import { waitForSharedQuotaCapacity } from "./api-key-shared-capacity.js";
 import {
   claimSharedProbe,
   cancelSharedProbes,
@@ -110,16 +109,6 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
       throw new RoutingError("quota-owner-unavailable", { cause: error });
     }
   }
-  waitForCapacity(
-    input: Pick<SharedQuotaInput, "providerId" | "poolId" | "keyId" | "maxInFlight">,
-    signal: AbortSignal,
-  ): Promise<void> {
-    return waitForSharedQuotaCapacity(input, signal, {
-      directory: this.root,
-      now: this.now,
-      read: (key, project) => this.transaction(key, project, false),
-    });
-  }
   reserve(input: SharedQuotaInput): Promise<SharedQuotaHandle> {
     const parsed = sharedInputSchema.parse(input);
     if (parsed.request.createdAt + RESERVATION_TTL_MS <= this.now())
@@ -136,7 +125,6 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
       parsed.request.tokens,
       parsed.request.demands,
       parsed.reserveRules,
-      parsed.maxInFlight,
       parsed.windows.map(resourceKey),
     ]);
     return this.providerGate
@@ -160,9 +148,6 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
           mergeSharedWindows(state, parsed.windows);
           if (Object.keys(state.resources).length > DEFAULT_CAPACITY)
             throw new RoutingError("quota-owner-capacity");
-          const active = Object.values(state.leases).filter(
-            (l) => l.keyId === keyIdentity && (l.state === "reserved" || l.state === "dispatched"),
-          );
           const demands: Record<string, number> = {};
           // 完整约束由文件 owner 提供；新进程的空快照不能漏掉已确认长窗。
           for (const window of Object.values(state.current).map(
@@ -209,8 +194,7 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
             )
           )
             throw new RoutingError("reserve-unverifiable");
-          // 与本地规划一致：容量等待不能吞掉硬额度不足或不可验证的拒绝。
-          if (active.length >= parsed.maxInFlight) throw new RoutingError("concurrency-full");
+          // 跨进程也按真实租约动态记账；不能让旧 maxInFlight 再次把本地并发转换为模型重试。
           const recoveryPermit = sharedRecovery(state).reserve(
             ["pool", `key:${keyIdentity}`, `model:${hash([keyIdentity, parsed.request.modelKey])}`],
             leaseId,

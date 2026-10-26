@@ -29,7 +29,6 @@ export interface RoutingRank {
   tier: number;
   pressure: number;
   load: number;
-  concurrency?: number;
   quota?: RoutingQuotaScore;
   eligible: boolean;
   eligibleRound: number;
@@ -55,7 +54,6 @@ export function routingScore(
     tier: number;
     pressure: number;
     load: number;
-    concurrency?: number;
     quota?: RoutingQuotaScore;
     index: number;
     ring: number;
@@ -89,9 +87,7 @@ export function routingScore(
   const work = candidate.recentWork;
   // 同一时刻的衰减因子对所有路由相同；对数坐标让时间流逝不触发十万叶重排。
   const recent =
-    work && work.units > 0
-      ? Math.log2(work.units / 4096) + work.at / 3_600_000 - Math.log2(rank.concurrency ?? 2)
-      : -Infinity;
+    work && work.units > 0 ? Math.log2(work.units / 4096) + work.at / 3_600_000 : -Infinity;
   return [
     ...result,
     quota?.quality ?? (routingQuotaKnown(candidate, rank.now) ? 1 : 2),

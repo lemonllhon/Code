@@ -5,7 +5,6 @@ import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { setImmediate as immediate } from "node:timers/promises";
 import {
   createRootTraceContext,
   createSessionId,
@@ -26,7 +25,7 @@ for (const mode of ["local", "shared", "separate-executions"] as const)
   for (const knownQuota of [false, true])
     for (const querySource of ["main_turn", "subagent"])
       test(
-        `SR-10 capacity admission: ${mode}, known=${knownQuota}, source=${querySource}`,
+        `dynamic concurrent streams: ${mode}, known=${knownQuota}, source=${querySource}`,
         { timeout: 15_000 },
         async (t) => {
           const directory = await mkdtemp(join(tmpdir(), "api-capacity-"));
@@ -174,22 +173,16 @@ for (const mode of ["local", "shared", "separate-executions"] as const)
           };
           const owners = [run("held-0")];
           await owners[0]!.entered;
-          if (knownQuota && mode !== "separate-executions") {
-            owners.push(run("held-1"));
-            await owners[1]!.entered;
-          }
-          const outside = Promise.withResolvers<void>();
-          const waiting = run("waiting", models.at(-1)!, outside.resolve);
-          await outside.promise;
-          await immediate();
+          owners.push(run("held-1"));
+          await owners[1]!.entered;
+          const waiting = run("waiting", models.at(-1)!);
+          assert.equal(await waiting.done, "ok");
           assert.equal(
             statuses.filter((event) => event.type === "model_retry_scheduled").length,
             0,
-            "local concurrency is admission, not a failed model request",
+            "two active child requests do not prevent the parent's request",
           );
-          assert.equal(requests.includes("waiting"), false);
-          held.get("held-0")!.end(finishFrame);
-          assert.equal(await waiting.done, "ok");
+          assert.equal(requests.includes("waiting"), true);
           for (const response of held.values()) response.end(finishFrame);
           assert.deepEqual(
             await Promise.all(owners.map(({ done }) => done)),

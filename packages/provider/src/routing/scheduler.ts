@@ -9,7 +9,7 @@ import {
   type RoutingWindow,
 } from "@lcode/shared/provider-routing";
 import { planRouting } from "./planner.js";
-import { routingWeight, routingConcurrency } from "./values.js";
+import { routingWeight } from "./values.js";
 import { RoutingError } from "./error.js";
 import { RoutingDirectory } from "./directory.js";
 
@@ -254,8 +254,7 @@ export class RoutingScheduler extends RoutingReservationOwner {
         index: this.directory!.order.get(candidate.id)!,
         tier: ranked.tiers?.[candidate.id] ?? 0,
         pressure: ranked.pressures[candidate.id] ?? 0,
-        load: (this.inFlight.get(candidate.id) ?? 0) / routingConcurrency(this.policy, candidate),
-        concurrency: routingConcurrency(this.policy, candidate),
+        load: this.inFlight.get(candidate.id) ?? 0,
         quota: ranked.quotaScores?.[candidate.id],
         eligible: !ranked.excluded[candidate.id],
         eligibleRound,

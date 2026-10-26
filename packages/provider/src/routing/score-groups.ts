@@ -32,7 +32,6 @@ export class RoutingScoreGroups {
       c.portability,
       c.cacheGroupId,
       c.cacheSwitchCost,
-      c.maxInFlight,
       c.health,
       c.unavailable,
       c.availableAt,
@@ -40,7 +39,6 @@ export class RoutingScoreGroups {
       c.recentWork,
       c.expiry,
       rank.load,
-      rank.concurrency,
       rank.eligibleRound,
     ]);
     const prior = this.membership.get(rank.index);

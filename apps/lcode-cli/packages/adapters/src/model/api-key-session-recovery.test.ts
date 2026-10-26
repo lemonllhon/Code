@@ -84,9 +84,10 @@ for (const coordinated of [false, true])
           now += durationMs;
           controller.abort();
           const closing = response.body!.cancel();
-          assert.throws(
-            () => pool.reserve(context("before-end")),
-            /route-cooling|concurrency-full/,
+          // 共享恢复事实归文件 owner；旧固定槽位曾让同步 reserve 偶然代替了真正的恢复校验。
+          await assert.rejects(
+            pool.acquire(undefined, undefined, context("before-end")),
+            /route-cooling/,
           );
           completeCancellation();
           if (cancellationRejects) await assert.rejects(closing, /unconfirmed/);
@@ -96,9 +97,9 @@ for (const coordinated of [false, true])
           await client.drain();
           now = 86400000;
           if (cancellationRejects) {
-            assert.throws(
-              () => pool.reserve(context("still-unknown")),
-              /route-cooling|concurrency-full/,
+            await assert.rejects(
+              pool.acquire(undefined, undefined, context("still-unknown")),
+              /route-cooling/,
             );
             assert.equal(posts, 2, "unconfirmed termination cannot start another POST");
           } else {

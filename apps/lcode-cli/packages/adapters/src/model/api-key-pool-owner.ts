@@ -15,8 +15,7 @@ import {
 } from "./api-key-routing-diagnostics.js";
 import { ApiKeyCooldownQueue } from "./api-key-cooldown-queue.js";
 import { ApiKeyRouting } from "./api-key-routing.js";
-import { acquireApiKeyLease, apiKeyAdmissionRequest } from "./api-key-acquisition.js";
-import { ApiKeyCapacity } from "./api-key-capacity.js";
+import { acquireApiKeyLease } from "./api-key-acquisition.js";
 import { apiKeyRecoveryError } from "./api-key-recovery-error.js";
 import type { ApiKeyQuotaSnapshot } from "@lcode/shared";
 import type { ApiKeySharedQuotaClient } from "./api-key-shared-client.js";
@@ -40,7 +39,6 @@ export class ApiKeyPool {
   private leases = 0;
   private disposed = false;
   private readonly closing = new AbortController();
-  private readonly capacity = new ApiKeyCapacity();
   private readonly cooling = new ApiKeyCooldownQueue();
   private readonly routing: ApiKeyRouting;
   private readonly recovery = new RoutingRecovery();
@@ -119,14 +117,11 @@ export class ApiKeyPool {
             (id, model) => this.recovery.retryAt(this.routing.recoveryResources(id, model).all),
             bounded,
           ),
-        capacitySignal: () => this.capacity.signal,
-        reserve: (round) => this.reserve(apiKeyAdmissionRequest(context, round)),
+        reserve: () => this.reserve(context),
         ...(this.quota
           ? {
               prepareShared: (lease: ApiKeyLease, bounded: AbortSignal) =>
                 this.quota!.client.prepare(this.quota!.providerId, lease, bounded),
-              waitSharedCapacity: (lease: ApiKeyLease, bounded: AbortSignal) =>
-                this.quota!.client.waitForCapacity(this.quota!.providerId, lease, bounded),
             }
           : {}),
       },
@@ -159,7 +154,6 @@ export class ApiKeyPool {
   }
   observeRoutingQuota(snapshot: ApiKeyQuotaSnapshot): void {
     this.routing.observeQuota(snapshot);
-    this.capacity.notify();
   }
   readRoutingDiagnostics(input?: { offset?: number; limit?: number; revision?: number }) {
     return apiKeyLocalDiagnostics(
@@ -288,7 +282,6 @@ export class ApiKeyPool {
                       ? "unknown"
                       : "failed",
               });
-              this.capacity.notify();
             },
           }
         : {}),
@@ -300,7 +293,6 @@ export class ApiKeyPool {
         statusCode = status;
         if (reservation) reservation.observeHeaders(headers);
         else this.routing.observe(key.id, headers);
-        this.capacity.notify();
         if (permit && (status === 429 || (status >= 500 && status <= 599))) {
           if (rateObserved) return;
           rateObserved = true;
@@ -347,7 +339,6 @@ export class ApiKeyPool {
           if (permit?.probes.length) this.routing.touch(key.id);
         }
         this.leases--;
-        if (!started) this.capacity.notify();
       },
     };
   }

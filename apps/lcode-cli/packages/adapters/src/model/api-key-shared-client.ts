@@ -25,16 +25,6 @@ export class ApiKeySharedQuotaClient {
   >();
   private overflow?: RoutingError;
   constructor(readonly coordinator: SharedQuotaCoordinator) {}
-  async waitForCapacity(
-    providerId: string,
-    lease: ApiKeyLease,
-    signal: AbortSignal,
-  ): Promise<boolean> {
-    if (!this.coordinator.waitForCapacity || !lease.sharedQuotaInput) return false;
-    const { poolId, keyId, maxInFlight } = lease.sharedQuotaInput;
-    await this.coordinator.waitForCapacity({ providerId, poolId, keyId, maxInFlight }, signal);
-    return true;
-  }
   async prepare(
     providerId: string,
     lease: ApiKeyLease,

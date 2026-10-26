@@ -28,7 +28,10 @@ test("HTTP headers and Runner release cannot free an active response body or per
   );
   const response = await send("https://fixture.invalid", { method: "POST" });
   lease.release();
-  assert.throws(() => pool.reserve(), /concurrency-full/);
+  assert.equal(
+    pool.readRoutingDiagnostics().items.reduce((sum, item) => sum + item.inFlight, 0),
+    1,
+  );
   await assert.rejects(send("https://fixture.invalid", { method: "POST" }), /already-dispatched/);
   assert.equal(calls, 1);
   await response.body!.cancel();
@@ -74,7 +77,10 @@ test(
     );
     await assert.rejects(send("https://fixture.invalid", { signal: controller.signal }));
     lease.release();
-    assert.throws(() => pool.reserve(), /concurrency-full/);
+    assert.equal(
+      pool.readRoutingDiagnostics().items.reduce((sum, item) => sum + item.inFlight, 0),
+      1,
+    );
     cancel();
     await physicalEnd;
     const next = pool.reserve();
@@ -130,7 +136,10 @@ test(
     controller.abort();
     await pending;
     lease.release();
-    assert.throws(() => pool.reserve(), /concurrency-full/);
+    assert.equal(
+      pool.readRoutingDiagnostics().items.reduce((sum, item) => sum + item.inFlight, 0),
+      1,
+    );
     cancel();
     await physicalEnd;
     const next = pool.reserve();
@@ -222,7 +231,12 @@ test("API routing keeps concurrent reservations until physical release and learn
   const a = pool.reserve(),
     b = pool.reserve();
   assert.notEqual(a.key.id, b.key.id);
-  assert.throws(() => pool.reserve(), /concurrency-full/);
+  const concurrent = pool.reserve();
+  assert.equal(
+    pool.readRoutingDiagnostics().items.reduce((sum, item) => sum + item.inFlight, 0),
+    3,
+  );
+  concurrent.release();
   a.observe(
     200,
     new Headers({

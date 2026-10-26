@@ -2,9 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AuthDriver, AuthWireProtocol } from "@lcode/provider-node";
 import { executeProviderAccountPool } from "./providerAccountPool.js";
+import { ProviderAccountScheduler } from "./providerAccountScheduler.js";
 
 const protocol = "openai-chat-completions" as const;
-function fixture(run: (id: string, request: Request) => Promise<Response>, channelId = "fixture") {
+function fixture(
+  run: (id: string, request: Request) => Promise<Response>,
+  channelId = "fixture",
+  routing?: ProviderAccountScheduler,
+) {
   const accounts = ["first", "second", "disabled", "other-protocol"].map((id) => ({
     connectionId: id,
     generation: 1,
@@ -24,6 +29,7 @@ function fixture(run: (id: string, request: Request) => Promise<Response>, chann
   const host = {
     read: async () => accounts,
     driver: async (account: (typeof accounts)[number]): Promise<AuthDriver> => ({
+      routingSingleAttempt: true,
       methods: async () => [],
       authorize: async () => {
         throw new Error("not used");
@@ -59,10 +65,51 @@ function fixture(run: (id: string, request: Request) => Promise<Response>, chann
         body: JSON.stringify({ model: modelId }),
         signal,
       }),
+      routing,
+      routing
+        ? {
+            capability: "single-attempt-routing-v1",
+            workspaceKey: "workspace",
+            sessionId: session,
+            attemptId: session,
+            turnId: session,
+          }
+        : undefined,
     );
   }
   return { accounts, active, calls, request };
 }
+
+test("OAuth parent completes while two child streams on the same connection remain active", async (t) => {
+  const routing = new ProviderAccountScheduler(async () => null, { peek: () => undefined });
+  const streams: Response[] = [];
+  t.after(async () => {
+    await Promise.all(streams.map((response) => response.body?.cancel()));
+    routing.dispose();
+  });
+  let dispatched = 0;
+  const pool = fixture(
+    async () => {
+      dispatched++;
+      return dispatched === 3
+        ? new Response("parent response")
+        : new Response(new ReadableStream());
+    },
+    "fixture",
+    routing,
+  );
+  pool.accounts.splice(1);
+  streams.push(await pool.request("child-one"), await pool.request("child-two"));
+  assert.equal(routing.readDiagnostics("fixture")!.owner.reservations, 2);
+  const parent = await pool.request("parent-response");
+  assert.deepEqual(pool.calls, ["first", "first", "first"]);
+  assert.equal(routing.readDiagnostics("fixture")!.owner.reservations, 3);
+  assert.equal(await parent.text(), "parent response");
+  assert.equal(routing.readDiagnostics("fixture")!.owner.reservations, 2);
+  await streams[0]!.body!.cancel();
+  await streams[1]!.body!.cancel();
+  assert.equal(routing.readDiagnostics("fixture")!.owner.reservations, 0);
+});
 
 for (const channel of ["codex", "claude", "copilot", "fixture"])
   test(`Host ${channel} content refusal cannot switch accounts`, async () => {

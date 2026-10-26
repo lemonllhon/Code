@@ -9,7 +9,8 @@ export interface SharedQuotaInput {
   providerId: string;
   poolId: string;
   keyId: string;
-  maxInFlight: number;
+  /** @deprecated 兼容旧调用方，不限制在途请求数。 */
+  maxInFlight?: number;
   reserveRules?: ProviderRoutingPolicy["reserveRules"];
   request: Pick<RoutingRequest, "attemptId" | "scopeKey" | "modelKey" | "tokens" | "demands"> & {
     createdAt: number;
@@ -67,11 +68,6 @@ export interface SharedQuotaFeedback {
   rateLimitScope?: "key" | "model" | "pool" | "provider" | "shared";
 }
 export interface SharedQuotaCoordinator {
-  /** 仅等待容量提示；不预留，返回后仍须原子 reserve。取消不影响其它租约。 */
-  waitForCapacity?(
-    input: Pick<SharedQuotaInput, "providerId" | "poolId" | "keyId" | "maxInFlight">,
-    signal: AbortSignal,
-  ): Promise<void>;
   reserve(input: SharedQuotaInput): Promise<SharedQuotaHandle>;
   dispatch(handle: SharedQuotaHandle): Promise<boolean>;
   cancel(handle: SharedQuotaHandle): Promise<void>;

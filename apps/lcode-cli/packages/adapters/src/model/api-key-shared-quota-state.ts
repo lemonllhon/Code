@@ -18,7 +18,7 @@ export const sharedInputSchema = z.strictObject({
   providerId: z.string().min(1),
   poolId: identifier,
   keyId: z.string().min(1),
-  maxInFlight: z.number().int().min(1).max(1024),
+  maxInFlight: z.number().int().min(1).max(1024).optional(),
   reserveRules: providerRoutingPolicySchema.shape.reserveRules,
   request: z.object({
     createdAt: amount,
