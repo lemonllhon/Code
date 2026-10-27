@@ -30,6 +30,10 @@ nodes:
     label: Request-scoped tool exposure and capability discovery
     aliases: [能力召回, 工具召回, ToolSearch, capabilityExposure, 按需工具]
     codeSeeds:
+      - file: packages/shared/src/capabilityExposure.ts
+        symbol: DEFAULT_PROTOCOL_CAPABILITY_EXPOSURE_MODE
+      - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/server-operations.ts
+        symbol: createSessionRecordForV4
       - file: apps/lcode-cli/packages/contracts/src/tools/capability-discovery.ts
         symbol: CapabilityDiscoveryHintSchema
       - file: apps/lcode-cli/packages/core/src/tool/capability-exposure.ts
@@ -41,7 +45,7 @@ nodes:
       - file: apps/lcode-cli/packages/core/src/agent/session-history-hydrator.ts
         symbol: hydrateMessageHistoryFromSession
     invariants:
-      - "Full registry and original authorization remain authoritative; turn-owned request projections never register or execute discovered tools. Default mode is full."
+      - "Full registry and original authorization remain authoritative; turn-owned request projections never register or execute discovered tools. Standalone CLI defaults to full; new protocol runtimes default to grouped unless explicitly overridden. Active records never hot-switch."
       - "Streaming and batch calls use the same frozen request snapshot. Successful durable tool metadata alone supplies restore hints; new user turns reselect."
       - "Desktop continuous and mobile replayable deliveries share the original Runtime owner. No supplier edits, Agent reclamation or new MCP startup."
   - id: capability.pet-market

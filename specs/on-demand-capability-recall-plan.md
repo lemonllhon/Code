@@ -1,6 +1,6 @@
 # 工具能力按需暴露：实施规格
 
-状态：第一阶段已实现并完成离线验证。默认关闭，支持 full、shadow、grouped 三种模式；真实 API 效果验证仍需用户确认。
+状态：运行时第一阶段和协议会话默认启用链路均已实现并完成离线验证。按用户最新决定不增加桌面开关；新版协议会话默认 grouped，纯 CLI/SDK 保持 full。真实 API 效果验证仍需用户确认。
 
 ## 目标与范围
 
@@ -17,7 +17,7 @@
 
 ## 配置与唯一所有者
 
-- core AgentRuntimeConfig.capabilityExposure：full（默认）、shadow、grouped；由既有 bootstrap runtimeConfig 注入，不新增环境变量、不改持久供应商配置。
+- core AgentRuntimeConfig.capabilityExposure：full（纯 SDK/CLI 默认）、shadow、grouped；新版协议会话在创建/冷恢复时默认注入 grouped，不新增环境变量、不改持久供应商配置。
 - ToolRegistry 继续拥有完整工具、别名及处理器；revision 仅是失效标识。
 - 每个 RegularTurnLoopState 拥有本轮能力选择；请求快照冻结，当前请求及 retry 不更换工具。
 - ToolSearch 通过每请求类型化端口只查询当前有效能力，返回有界发现结果；不直接执行工具、不安装或启动 MCP、不授予权限。
@@ -83,9 +83,27 @@ sequenceDiagram
 
 ## 配置、关闭与客户端
 
-模式在 Runtime 创建时固定，不新增热切换协议。full 为缺省回滚路径，按原会话恢复重新创建 Runtime 后使用完整集合，当前已执行工具不重放。
+模式在 Runtime 创建时固定，不新增热切换协议。用户明确取消桌面手动开关，要求验证后下一版直接使用；因此新版桌面协议会话默认 grouped，纯 CLI/SDK 仍默认 full。需要完整工具对照时，由内部协议 create/resume 显式传入 full，不写入用户设置或供应商配置。
 
-通过现有程序化 app runtimeConfig 即可用于受控验证；若安装版需要 UI 开关，先定义 shared 协议和原 session/create 映射，不通过 Renderer 状态偷偷启用。本次不增加 UI 设置。
+默认策略只有一个装配所有者：bootstrap 的 createRecord。legacy session/create、session/resume、V4 createSession 和 V4 冷恢复都经过该入口，缺少显式模式时注入 shared 的默认常量。共享枚举同时用于协议 schema 与 CLI contracts；新增可选字段严格校验，不在 UI 或 Host 建立第二份模式状态。
+
+V4 createSession 的内部覆盖依次经过 command payload → handler → V4 Host → createSessionRecordForV4；不能在中间丢弃 full/shadow。legacy create/resume 同样接收可选 capabilityExposure。普通桌面调用不发送新字段，旧版本报文保持原形；内部显式覆盖要求新版协议，旧端不支持时按原严格校验拒绝，不伪造覆盖已生效。
+
+冷恢复重新装配时使用当前版本默认值或明确传入的覆盖；已活跃 record 继续原实例，重复 resume 不修改其模式、不取消当前 turn、不重放工具。内部 full/shadow 覆盖仅对本次物化有效；需要跨冷恢复保持测试覆盖时必须再次显式传入，不新增数据库字段。
+
+```mermaid
+sequenceDiagram
+    participant U as Desktop or mobile client
+    participant V as Existing protocol session entry
+    participant B as bootstrap createRecord
+    participant R as Original Runtime
+    U->>V: create or cold resume without a switch
+    V->>B: validated optional internal strategy
+    B->>B: explicit override or shared grouped default
+    B->>R: runtimeConfig.capabilityExposure
+    R->>R: original applicability checks and request projection
+    Note over V,R: active resume keeps the existing Runtime; no hot switch
+```
 
 Desktop continuous 与手机 replayable 复用同一 Runtime 和原通用工具卡，不创建客户端召回状态。提供协议层回环验证；真实 API 测试另向用户确认。
 
@@ -138,4 +156,25 @@ node --import tsx apps/lcode-cli/scripts/benchmark-capability-exposure.mjs
 
 受控程序化入口使用既有 LCodeAppOptions.runtimeConfig，例如 `runtimeConfig: { capabilityExposure: "shadow" }` 或 `runtimeConfig: { capabilityExposure: "grouped" }`。省略该字段或传 full 为原完整路径；这不是供应商配置项，也不是可直接粘贴到任意设置文件的新键。
 
-本次没有新增 Desktop 设置开关，没有在安装版默认启用 grouped，没有修改用户配置或执行真实 API 测试。真实同模型/同任务/同缓存条件的效果对照，以及独立的常驻内存测量仍未执行。已验证客户端交付模式与实际通用工具卡；未进行整套手机远控网络环境的端到端实机试验。
+上一阶段只接入程序化 Runtime，本次改为新版协议主对话默认 grouped。没有新增 Desktop 设置开关、没有修改用户或供应商配置，不做 Agent 自动回收。真实同模型/同任务/同缓存条件的效果对照，以及独立常驻内存测量仍需后续验证；真实 API 测试前另请用户确认。
+
+### 桌面默认启用链路验证
+
+- 33 项针对性及装配链路测试通过，包含新增默认创建、内部覆盖、完整 V4 传递、冷恢复、活动会话不热切换和共享 schema 验证。
+- 60 项相关回归通过，覆盖分叉、只读子会话、权限、自动化、重试、历史水合和供应商工具契约适配。
+- 浏览器 UI 的 1280px、390px 工具卡回归通过，包含发现工具完成后切走/切回；未执行真实模型调用。
+- 根与 CLI typecheck、lint、格式检查通过；架构检查 violations=0、new=0。CLI 仍保留前述一条已有 lint warning 以及工具链/lockfile 告警。
+- Windows x64 打包命令 dry-run 通过，确认不跳过运行时准备和构建；本轮没有生成、安装新的桌面安装包。
+
+### 构建和使用
+
+从仓库根目录使用 mise.toml 指定的 Node 24.21.0 和 pnpm 10.34.6：
+
+```powershell
+$env:LCODE_ENV = 'production'
+pnpm bundle:desktop -- --os win --arch x64
+```
+
+该命令包含运行时准备及构建，不需先单独执行 pnpm build。安装包默认输出到 packages/desktop/dist。完全退出旧版（含托盘）后安装、启动新构建；新建普通主对话或冷恢复会话会自动使用 grouped，无需添加设置、环境变量或修改供应商。
+
+已有活跃 Runtime 不热切策略；独立 CLI、子代理、工作流 actor、自定义系统提示及内部请求仍服从原适用性边界。需要真实发送对照时再单独确认 API 测试。

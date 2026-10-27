@@ -1,4 +1,5 @@
 import { localTtftContextSchema, localTtftClockSchema } from "../localTtft.js";
+import { capabilityExposureModeSchema } from "../capabilityExposure.js";
 // Command 层：信封 / ACK / 命令全集 payload。
 // conversation rewind 无独立命令（裁决：= editUserQuery 的 UI 入口）；
 // workspace-only 文件撤销走 applyFileRewind，不截断聊天历史。
@@ -56,6 +57,7 @@ export const commandPayloadSchemas = {
     config: createSessionRequestedConfigSchema.optional(),
     // MCP 是 runtime 启动期配置，必须随 create 一次性进入 record，不能在首发后补写。
     mcpServers: z.array(lcodeProtocolMcpServerSchema).optional(),
+    capabilityExposure: capabilityExposureModeSchema.optional(),
     // 旧 CLI 的 z.object 会静默丢弃该键（fail-closed）。
     // 动态工作流灰度 flag，与 offPeakToolEnabled 同一模式。
     dynamicWorkflowEnabled: z.boolean().optional(),

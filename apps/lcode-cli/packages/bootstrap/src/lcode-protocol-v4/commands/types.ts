@@ -254,6 +254,7 @@ export interface V4CommandCoreHost {
       >["modelSelection"];
     };
     mcpServers?: CommandPayloadMap["createSession"]["mcpServers"];
+    capabilityExposure?: CommandPayloadMap["createSession"]["capabilityExposure"];
     /**
      * host 判定的动态工作流灰度门；
      * 缺省回落到进程级 workspace 结论，仍是 fail-closed。

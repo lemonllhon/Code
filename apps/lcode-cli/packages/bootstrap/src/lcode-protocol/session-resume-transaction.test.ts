@@ -5,6 +5,12 @@ import { browserFixture } from "./browser-control-broker.fixture.js";
 import { activateSessionForResume } from "./server-operations.js";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 import { ProtocolRuntimeResources } from "./runtime-resources.js";
+import type { AgentRuntimeConfig } from "@lcode/core";
+import { createSessionRecordForV4 } from "./server-operations.js";
+import { createV4SessionHost } from "./v4-bridge-session-host.js";
+import { V4CommandExecutor } from "../lcode-protocol-v4/commands/executor.js";
+import type { V4CommandCoreHost } from "../lcode-protocol-v4/commands/types.js";
+import type { CommandEnvelope } from "@lcode/shared/lcode-protocol-v4";
 
 function fixture() {
   const { context } = browserFixture();
@@ -15,6 +21,7 @@ function fixture() {
     unsubscribed = 0;
   let wait: Promise<void> | undefined;
   let subscriptionFailure = false;
+  const runtimeConfigs: AgentRuntimeConfig[] = [];
   context.appRuntimePreferences = {} as LCodeProtocolAgentServerContext["appRuntimePreferences"];
   context.v4Interactions = {
     initializeAskUserQuestionAutoResolutionEnabled: async () => {},
@@ -39,9 +46,10 @@ function fixture() {
       }),
       messages: async () => [],
     },
-    createSessionEventStore: () => ({}),
-    createLCodeApp: async (options: { sessionId: string }) => {
+    createSessionEventStore: () => ({ deleteSession: async () => {} }),
+    createLCodeApp: async (options: { sessionId: string; runtimeConfig: AgentRuntimeConfig }) => {
       created++;
+      runtimeConfigs.push(options.runtimeConfig);
       return {
         sessionId: options.sessionId,
         runtime: {
@@ -66,6 +74,7 @@ function fixture() {
   } as unknown as LCodeProtocolAgentServerContext["deps"];
   return {
     context,
+    runtimeConfigs,
     failSubscription: () => {
       subscriptionFailure = true;
     },
@@ -78,6 +87,64 @@ function fixture() {
     counts: () => ({ created, resumed, closed, unsubscribed }),
   };
 }
+
+test("new protocol records default to grouped without a Desktop setting", async () => {
+  const f = fixture();
+  await createSessionRecordForV4(f.context, {
+    workspace: { workspacePath: "fixture", workspaceKey: "fixture" },
+  });
+  assert.equal(f.runtimeConfigs[0]?.capabilityExposure, "grouped");
+  assert.equal(f.runtimeConfigs.length, 1);
+});
+
+test("cold resume defaults to grouped and accepts explicit internal full/shadow overrides", async () => {
+  for (const mode of [undefined, "full", "shadow", "grouped"] as const) {
+    const f = fixture();
+    f.succeed();
+    await activateSessionForResume(f.context, {
+      sessionId: "recover",
+      ...(mode ? { capabilityExposure: mode } : {}),
+    });
+    assert.equal(f.runtimeConfigs[0]?.capabilityExposure, mode ?? "grouped");
+  }
+});
+
+test("V4 command, handler and session host preserve the internal strategy through real materialization", async () => {
+  for (const mode of [undefined, "full", "shadow", "grouped"] as const) {
+    const f = fixture();
+    const host = {
+      ...createV4SessionHost(f.context, async () => {}),
+      getRecord: (id: string) => f.context.sessions.get(id),
+    } as unknown as V4CommandCoreHost;
+    await new V4CommandExecutor(host).execute({
+      commandId: "create-capability",
+      clientId: "fixture",
+      sessionId: null,
+      type: "createSession",
+      payload: { workspaceId: "/fixture", ...(mode ? { capabilityExposure: mode } : {}) },
+    } as CommandEnvelope);
+    assert.equal(f.runtimeConfigs[0]?.capabilityExposure, mode ?? "grouped");
+  }
+});
+
+test("resuming an active record never hot-switches its capability strategy or cancellation owner", async () => {
+  for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
+    const f = fixture();
+    f.succeed();
+    const first = await activateSessionForResume(f.context, { sessionId: "recover" });
+    const abort = new AbortController();
+    first.record.activeAbortController = abort;
+    first.record.deliveryKind = deliveryKind;
+    const again = await activateSessionForResume(f.context, {
+      sessionId: "recover",
+      capabilityExposure: "full",
+    });
+    assert.equal(again.record, first.record);
+    assert.equal(f.runtimeConfigs.length, 1);
+    assert.equal(f.runtimeConfigs[0]?.capabilityExposure, "grouped");
+    assert.equal(abort.signal.aborted, false);
+  }
+});
 
 test("failed root resume rolls back its candidate and the next resume actually retries", async () => {
   const f = fixture();

@@ -8,8 +8,10 @@ export const TOOL_SEARCH_MAX_LIMIT = 8;
 export const TOOL_SEARCH_MAX_QUERY = 512;
 export const TOOL_SEARCH_SUMMARY_LENGTH = 160;
 
-export const CapabilityExposureModeSchema = z.enum(["full", "shadow", "grouped"]);
-export type CapabilityExposureMode = z.infer<typeof CapabilityExposureModeSchema>;
+export {
+  capabilityExposureModeSchema as CapabilityExposureModeSchema,
+  type CapabilityExposureMode,
+} from "@lcode/shared";
 
 export const ToolSearchInputSchema = z
   .object({

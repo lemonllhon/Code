@@ -42,6 +42,7 @@ import { repairPersistedRemoteSessionPaths, type TurnAttachment } from "@lcode/c
 import type { LCodeAgentMcpServer } from "@lcode/shared";
 import {
   DEFAULT_LCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
+  DEFAULT_PROTOCOL_CAPABILITY_EXPOSURE_MODE,
   LCODE_SESSION_RUNTIME_PREFERENCES_REQUEST_TIMEOUT_MS,
   getConversationMessageProjectionPolicy,
   lcodeProtocolErrorCodes,
@@ -3486,6 +3487,8 @@ async function createRecord(
     resume,
     runtimeConfig: {
       mode: "mode" in params ? params.mode : undefined,
+      // 安装版缺少此注入时始终停留在 core 的 full 默认值；创建与冷恢复必须共用同一装配规则。
+      capabilityExposure: params.capabilityExposure ?? DEFAULT_PROTOCOL_CAPABILITY_EXPOSURE_MODE,
       modelSelection: "model" in params ? toRuntimeModelSelection(initialModel) : undefined,
       parentSessionId,
       taskType,
