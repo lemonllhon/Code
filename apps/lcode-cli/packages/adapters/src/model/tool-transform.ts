@@ -45,6 +45,9 @@ export function toAiSdkTools(
           ),
         ),
       ),
+      // OpenAI 路径使用 Responses；省略 strict 会让上游尝试严格化 schema，
+      // 把可选字段变成必填。显式关闭以保留省略语义，最终接受仍由原 Runtime 校验。
+      ...(options.providerKind === "openai" ? { strict: false } : {}),
       ...(strictSchema === undefined ? {} : { strict: true }),
       needsApproval: contract.needsApproval,
       ...providerOptionsForClientTool(options),

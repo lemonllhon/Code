@@ -2,6 +2,55 @@
 
 2026-10-22。状态：**已实施公共兼容修复并通过本地验证**。承接 [模型请求失败全链路方案](model-request-failure-lifecycle.md)。基于当前源码、仓库固定 vendor 源码与已有兼容补丁；不调用真实账号，不将本地请求形状验证写成上游已接受。
 
+## Responses 可选参数语义修复（2026-10-27）
+
+### 证据与产品规则
+
+现场模型反复声明省略精确连接 ID，实际工具参数持续带占位字符串，工具返回空列表且完整进入后续请求。请求中的 MCP schema 原本允许省略该字段，但 Responses function 声明没有 `strict`。本地使用真实 AI SDK 捕获也复现了该请求形状；第三方入口最终采用的 schema 未捕获，不能将上游严格解码写成已确认原因。
+
+[OpenAI 官方说明](https://developers.openai.com/api/docs/guides/function-calling#strict-mode)：Responses 省略 `strict` 时会尝试将 schema 规范化为 strict；保留非 strict 的尽力生成语义需要显式发送 `strict: false`。仅在 schema 中遗漏 `required` 或声明 `required: []` 不能表达这层协议选择。
+
+- CLI 的 `providerKind: "openai"` 由现有 `AiSdkModelExecution` 绑定到 Responses。该路径的客户端 function 工具统一显式发送 `strict: false`，保持原 JSON Schema 的可选字段、必填字段、类型和额外字段约束，不把可选字段改为 nullable 或合成默认值。
+- `toAiSdkTools` 是 SDK 工具声明投影的唯一所有者；投影只属于本次请求，不修改原 `ModelToolContract` 或 schema，不新增全局状态、配置或通道判断。generate 与 stream 共用这一入口。
+- 原有 `contract.strict` 仅在符合资格的 Anthropic 首方工具上启用；这条能力与 schema 折叠保持原规则。Anthropic 兼容网关、Chat Completions、gateway/custom 和 provider-native 工具保持现有声明，不附加 Responses 专用选择。
+- Runtime/executor 原 JSON/runtime schema 仍唯一裁决参数接受，权限与 Host admission 沿用原路径。真实省略的可选字段原样交给 MCP；缺失必填字段、错误类型和额外字段继续拒绝。不能把占位字符串当作省略，也不新增删除参数、自动重放、超时或调用次数硬停止。
+- 不改变工具 ID、结果历史、owner/lease、stale run、workspace identity 和恢复边界；Desktop continuous 与手机 replayable 继续消费同一 Runtime 的结果事实。无持久化或协议 migration，已有历史不重写，修复只作用于新模型请求。
+
+### 所有者与顺序
+
+```mermaid
+sequenceDiagram
+    participant T as 原工具契约
+    participant A as toAiSdkTools（请求投影所有者）
+    participant S as AI SDK / Responses
+    participant R as Runtime / executor
+    participant H as MCP / Host
+    T->>A: 原 schema（可选与必填保持原定义）
+    A->>S: function + 原 schema 投影 + strict=false
+    S-->>R: 模型参数（允许真正省略可选字段）
+    R->>R: 原严格参数校验、权限与 admission
+    R->>H: 已接受的原参数，仅执行一次
+    H-->>R: 同一工具结果
+    Note over R,H: Desktop continuous / Mobile replayable 沿用同一事实与顺序
+```
+
+### 先补回归与验收
+
+1. 使用真实 `toAiSdkTools`、`AiSdkModelExecution` 和 AI SDK 捕获 Responses 出站 body，generate/stream 均明确包含 `strict: false`；分别覆盖 MCP 风格的缺省 `required` 与现有工作流片段的 `required: []`。
+2. 合成模型返回真正省略可选字段的调用；归一化结果不得补占位值、null 或默认值。后续请求按同一 call ID 携带空列表结果，且只发送预期的两次物理请求，不自动重试或执行工具。
+3. 捕获中的 schema 保留原必填/可选定义和 `additionalProperties: false`，原 contract 不变；原校验仍拒绝缺失必填字段、错误类型与额外字段。
+4. Anthropic 首方 strict 资格、其它 provider 的默认字段以及 provider-native 工具保持原行为。先运行新增测试证明修改前失败，再实施最小投影修复并运行定向回归。
+5. 执行根与 CLI typecheck/lint、changed 架构与触及文件格式检查，记录真实结果。只使用虚构 fixture 和本地 transport，不请求真实模型、不读取真实凭据、不重放用户会话；本地捕获不等于第三方上游实测。
+
+### 本次实现与验证
+
+- 改动模块为 `lcode-cli`；生产实现仅在原 `toAiSdkTools` 的 OpenAI function 投影增加 `strict: false`，含中文原因注释净增 3 行。原 schema、Runtime admission、状态所有者和两种客户端交付顺序不变。
+- 先补测试，旧实现 9 项失败均为缺少显式 `strict: false`；修复后 18 项声明/真实 SDK 请求回归通过，覆盖 generate/stream、缺省/空/非空 required、原 schema 不变、参数省略、同 call ID 的结果回传、Anthropic strict 资格及 provider-native 声明。
+- 连同参数解析、MCP bridge、重复提醒、三种执行模式的同会话修正和 Git 必填参数拒绝，共 38 项定向测试通过。fixture 与 transport 均为本地合成，没有真实模型请求、工具副作用或用户历史修改。
+- 使用 Node 24.21.0 验证；根 `pnpm typecheck` / `pnpm lint`、CLI `pnpm --dir apps/lcode-cli typecheck` / `lint` 通过。CLI Lint 保留未修改的 `core/src/tool/registry.ts:161` 一条既有 warning；Turbo 仍提示 lockfile 缺少 workspace 条目，最终 27 项 typecheck/build、14 项 Lint 任务成功。
+- changed 架构检查 violations / baseline / new 均为 0；三个代码/测试文件与 spec 格式检查、`git diff --check` 通过。freshness 远端 fetch 因连接失败未能刷新，本地已有远端引用检查通过；不将其写成已验证最新远端。
+- 未重新打包或安装桌面应用；现场生效与第三方 Responses 端点验收需要包含修复的新构建。
+
 ## 新现场与已确认链路
 
 用户补充 Qoder / dfmodel 的 400：`Invalid schema for function 'Git': schema must be a JSON Schema of 'type: "object"', got 'type: null'`，随后切换供应商恢复。原附加日志不包含此次会话和 trace，无法回放当时原始 HTTP；以下为当前源码的独立复现。文档不保存真实会话、请求与 trace 标识。

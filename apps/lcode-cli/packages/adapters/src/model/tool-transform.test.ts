@@ -39,7 +39,7 @@ for (const providerKind of ["openai", "anthropic", "openai-compatible", "custom"
       const schema = await tool.inputSchema.jsonSchema;
       assert.deepEqual(schema.required, []);
       assert.equal(schema.additionalProperties, false);
-      assert.equal(tool.strict, undefined);
+      assert.equal(tool.strict, providerKind === "openai" ? false : undefined);
       assert.deepEqual(Object.keys(schema.properties as object), ["code", "path", "timeoutMs"]);
       assert.deepEqual(EvalWorkflowSnippetInputJsonSchema, original);
       assert.equal(EvalWorkflowSnippetInputSchema.safeParse({ code: "return 1;" }).success, true);
@@ -47,3 +47,49 @@ for (const providerKind of ["openai", "anthropic", "openai-compatible", "custom"
     });
   }
 }
+
+test("Responses opt-out preserves Anthropic strict eligibility and other provider defaults", () => {
+  const contract = {
+    name: "fixture",
+    strict: true,
+    inputSchema: {
+      type: "object",
+      properties: { value: { type: "string" } },
+      required: ["value"],
+      additionalProperties: false,
+    },
+  };
+  const original = structuredClone(contract);
+  for (const [providerKind, modelId, expected] of [
+    ["openai", "fixture", false],
+    ["anthropic", "claude-fixture", true],
+    ["anthropic", "gateway/claude-fixture", undefined],
+    ["openai-compatible", "fixture", undefined],
+    ["gateway", "fixture", undefined],
+    ["custom", "fixture", undefined],
+  ] as const) {
+    const tools = toAiSdkTools([contract], { providerKind, modelId });
+    assert.equal(tools!.fixture!.strict, expected, `${providerKind}/${modelId}`);
+    assert.deepEqual(contract, original);
+  }
+});
+
+test("provider-native tools retain their existing provider declaration", () => {
+  const tools = toAiSdkTools(
+    [
+      {
+        name: "WebSearch",
+        inputSchema: { type: "object", properties: {} },
+        providerNative: {
+          kind: "provider_native",
+          logicalName: "WebSearch",
+          providerToolName: "web_search",
+          fallback: "disabled",
+        },
+      },
+    ],
+    { providerKind: "anthropic", supportsNativeWebSearch: true },
+  );
+  assert.equal(tools!.WebSearch!.type, "provider");
+  assert.equal(tools!.WebSearch!.strict, undefined);
+});
