@@ -47,7 +47,7 @@ export function SidePaneTabSurface({
     host.className = "flex h-full min-h-0 w-full flex-col bg-background text-foreground";
     (dockTarget ?? anchor.current).append(host);
     const parking = anchor.current;
-    return windows.register(id, {
+    const unregister = windows.register(id, {
       host,
       guards,
       tabId,
@@ -63,6 +63,12 @@ export function SidePaneTabSurface({
           Boolean(latest.current.dockTarget)),
       onClose: onClose ? () => latest.current.onClose?.() : undefined,
     });
+    return () => {
+      // Portal 卸载只清理子节点，手动插入共享 dock 的 host 必须由创建者移除，
+      // 否则活动标签关闭后残留的 h-full 空壳会把下一标签正文挤出可见区域。
+      host.remove();
+      unregister();
+    };
   }, [guards, host, id, tabId, windows.register]);
   useLayoutEffect(() => {
     if (!host || detached) return;

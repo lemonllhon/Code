@@ -85,6 +85,13 @@ function Fixture() {
     onAutoRefresh: noop,
   });
   const open = !panels.isSidePaneCollapsed;
+  const openPlan = (id: string) =>
+    panels.handleOpenPlanDetail({
+      workspacePath: origin,
+      parentSessionId: task,
+      toolCallId: `plan-${id}`,
+      markdown: `# Plan ${id}\n\nFull plan body ${id}`,
+    });
   const side = useAnimatedResizablePanel({
     open,
     expandedSize: "45%",
@@ -171,6 +178,23 @@ function Fixture() {
           </button>
           <button className="m-4" onClick={panels.handleOpenGit}>
             审查
+          </button>
+          <button
+            className="m-4"
+            onClick={() => {
+              for (const id of ["A", "B"]) openPlan(id);
+            }}
+          >
+            打开计划 A 和 B
+          </button>
+          <button
+            className="m-4"
+            onClick={() => {
+              panels.handleOpenGit();
+              openPlan("A");
+            }}
+          >
+            打开 Git 和计划
           </button>
         </ResizablePanel>
         <AnimatedSidePanePanel

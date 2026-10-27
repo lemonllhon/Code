@@ -27,6 +27,8 @@
 - 独立窗口存续期间为原 workspace 的现有内存记忆登记 retain lease，LRU 只淘汰无 lease 的条目；关闭/放回释放 lease。
 - `IPlatformService.openToolWindow` 由 Desktop adapter 提供同步打开能力。仅允许专用名称和 about:blank，同源子窗口由原 Renderer 的 React portal 渲染；Main 只创建/回收窗口及复用 webview 安全策略。
 - React portal 使用稳定容器；移动容器不卸载文件、Git 和终端组件。弹层跟随所属 document，主题/字体从主窗口同步。
+- `SidePaneTabSurface` 是手动创建的 DOM host 的唯一所有者。Surface 真正卸载时先从当前 document 摘除 host，再注销呈现登记、沿原窗口控制器释放 native handle；操作同步完成，重复移除安全，不新增关闭路径或业务状态。
+- React portal 卸载只清理子节点，不负责删除手动插入共享 dock 的 host。关闭活动标签后，共享 dock 不得残留可见的 `h-full` 空壳，其余标签立即处于可见区域。同一工作区内切换标签、收起、拆出或放回时 Surface 仍挂载，保留同一 host 和内部状态。此规则同时适用于 Desktop 和手机 Web，不改变 continuous / replayable 数据链路。
 - 浏览器跨 document 时 Electron 会重建 webview guest。迁移前必须经过现有 Main CDP teardown ACK，并保存已有 recovery page-state；新 guest 沿既有 tab owner、generation 和恢复流程接管。浏览器允许重载网页以恢复历史，不保证网页内存中的脚本状态。
 - 迁移沿用已有 restore bootstrap 协议，在新 guest 首次导航提交前 attach、停止 provisional request、恢复 page-state；浏览器操作、录制或下载进行中时拒绝迁移，原操作继续执行。
 - Electron 的真实 guest attachment 由 Main `did-attach-webview` 转发到 owner Renderer（`onBrowserViewGuestAttached`）；Renderer 比对当前 webview id 后沿既有 attach 接口上报 scope。不依赖本版本未实际派发的 webview DOM `did-attach` 来完成握手。
@@ -39,6 +41,7 @@
 sequenceDiagram
   participant User as 用户
   participant UI as Renderer 窗口控制器
+  participant Surface as SidePaneTabSurface / DOM host 所有者
   participant Tabs as useAppPanels 标签所有者
   participant Main as Main / BrowserGuestManager
   User->>UI: 拖出 / 放回
@@ -58,6 +61,9 @@ sequenceDiagram
   UI->>Tabs: closeTab(原 workspace key, tab id)
   Tabs->>Main: 原有资源关闭
   Tabs-->>UI: 标签移除
+  UI->>Surface: 卸载对应 Surface
+  Surface->>Surface: 从当前 document 移除手动创建的 host
+  Surface->>UI: 注销呈现登记
   UI->>UI: 销毁窗口
 ```
 
@@ -71,6 +77,8 @@ sequenceDiagram
 6. E2E 实际验证多窗口、拖出/拖回、关闭、主题、弹层与组件状态保留；执行 typecheck、lint、changed architecture check。
 7. A 项目会话拆出后切换 A 的其他会话、B 项目会话；原内容、PTY、浏览器 owner 均不变，归属标签持续可见。后台关闭仅影响 A；从 B 放回时定位回 A 原会话。
 8. 回调类型修复验证：根 `pnpm typecheck`、`pnpm lint` 成功；changed 架构检查 baseline 0、新增 0；侧栏归属/恢复回归 4/4、1280px 中文与 390px 英文浏览器 E2E 9/9。此轮补齐可选导航包装并更新规格，净增 7 行（+9/-2），不计入并行独立窗口功能的其他改动。
+9. 在 1280px 桌面布局 continuous 与 390px Web replayable 场景中打开计划 A、B，切回并关闭 A：旧 host 断开，共享 dock 只保留 B 的 host，B 正文与 dock 的可见区域相交，且仍是原 DOM 实例。关闭 B 后重新打开并重复上述操作，均不残留空壳；既有独立窗口迁移及关闭回归继续通过。
+10. 混合打开 Git 和计划：关闭活动 Git 后计划正文可见；重新打开 Git，再关闭活动计划后 Git 控件可见。两种顺序均只留下一个 host，保留另一标签的 DOM 实例。
 
 ## 本轮实现验证（2026-10-24）
 

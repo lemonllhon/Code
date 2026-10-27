@@ -3,6 +3,139 @@ import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+test("Git 与计划互相关闭后，剩余内容保留原实例且位于可见区域", { timeout: 180_000 }, async (t) => {
+  const { browser, port } = await startWorkflowProgressBrowser(t);
+  const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+  page.setDefaultTimeout(10_000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/side-pane-recovery.html`, {
+      waitUntil: "domcontentloaded",
+      timeout: 30_000,
+    });
+    await page.waitForFunction(() => window.__sideRecovery?.metrics().subscribeAttempts === 1);
+    await page.evaluate(() => window.__sideRecovery.ready());
+    await page.waitForFunction(() => window.__sideRecovery.metrics().path);
+    await page.getByRole("button", { name: "打开 Git 和计划", exact: true }).click();
+    const panel = page.locator("[data-workspace-side-pane-panel]");
+    const tabs = page.locator("[data-side-pane-tab-id]");
+    const plan = page.locator('[data-plan-detail-tool-call-id="plan-A"]');
+    const gitControl = panel.getByRole("combobox", { includeHidden: true });
+    await plan.waitFor();
+    assert.equal(await tabs.count(), 2);
+    await page.getByTestId("side-pane-tool-git").click();
+    await gitControl.waitFor();
+    for (const survivor of [plan, gitControl]) {
+      const element = await survivor.elementHandle();
+      assert.ok(element);
+      await panel.getByRole("button", { name: "搜索标签页", exact: true }).first().click();
+      const overview = page.locator('[data-slot="popover-content"]');
+      await overview
+        .getByRole("button", { name: /^关闭 /u })
+        .first()
+        .click();
+      await page.keyboard.press("Escape");
+      await overview.waitFor({ state: "detached" });
+      await survivor.waitFor();
+      const result = await element.evaluate((node) => {
+        const dock = document.querySelector("[data-side-pane-dock-slot]");
+        const dockRect = dock.getBoundingClientRect();
+        const rect = node.getBoundingClientRect();
+        return {
+          connected: node.isConnected,
+          hostCount: dock.children.length,
+          withinPanel: rect.top < dockRect.bottom && rect.bottom > dockRect.top,
+        };
+      });
+      await element.dispose();
+      assert.deepEqual(result, { connected: true, hostCount: 1, withinPanel: true });
+      if (survivor === plan) {
+        assert.match(await plan.innerText(), /Full plan body A/u);
+        await page.getByRole("button", { name: "审查", exact: true }).click();
+        await gitControl.waitFor();
+        await page.getByTestId("side-pane-tool-more").click();
+        await plan.waitFor();
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test(
+  "关闭活动计划后移除共享 dock 中的空容器，保留另一个计划正文",
+  { timeout: 180_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      await t.test(`${width}px close and reopen plans`, async () => {
+        const page = await browser.newPage({ viewport: { width, height: 820 } });
+        page.setDefaultTimeout(10_000);
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        try {
+          await page.goto(
+            `http://127.0.0.1:${port}/test/fixtures/side-pane-recovery.html${width === 390 ? "?english&worktree" : ""}`,
+            { waitUntil: "domcontentloaded", timeout: 30_000 },
+          );
+          await page.waitForFunction(
+            () => window.__sideRecovery?.metrics().subscribeAttempts === 1,
+          );
+          await page.evaluate(() => window.__sideRecovery.ready());
+          await page.waitForFunction(() => window.__sideRecovery.metrics().path);
+          for (let round = 0; round < 2; round++) {
+            await page.getByRole("button", { name: "打开计划 A 和 B", exact: true }).click();
+            const planA = page.locator('[data-plan-detail-tool-call-id="plan-A"]');
+            const planB = page.locator('[data-plan-detail-tool-call-id="plan-B"]');
+            await planB.waitFor();
+            const tabs = page.locator("[data-side-pane-tab-id]");
+            assert.equal(await tabs.count(), 2);
+            await tabs.first().click();
+            await planA.waitFor();
+            await page.evaluate(() => {
+              const dock = document.querySelector("[data-side-pane-dock-slot]");
+              window.__closedPlanHost = dock.firstElementChild;
+              window.__survivingPlan = document.querySelector(
+                '[data-plan-detail-tool-call-id="plan-B"]',
+              );
+            });
+            await tabs.first().getByRole("button").click();
+            await planA.waitFor({ state: "detached" });
+            await planB.waitFor();
+            const result = await page.evaluate(() => {
+              const dock = document.querySelector("[data-side-pane-dock-slot]");
+              const plan = document.querySelector('[data-plan-detail-tool-call-id="plan-B"]');
+              const dockRect = dock.getBoundingClientRect();
+              const planRect = plan.getBoundingClientRect();
+              return {
+                oldHostConnected: window.__closedPlanHost.isConnected,
+                hostCount: dock.children.length,
+                samePlan: plan === window.__survivingPlan,
+                withinPanel: planRect.top < dockRect.bottom && planRect.bottom > dockRect.top,
+              };
+            });
+            assert.deepEqual(result, {
+              oldHostConnected: false,
+              hostCount: 1,
+              samePlan: true,
+              withinPanel: true,
+            });
+            assert.match(await planB.innerText(), /Full plan body B/u);
+            await tabs.first().getByRole("button").click();
+            await planB.waitFor({ state: "detached" });
+            await page.waitForFunction(() => !window.__sideRecovery.metrics().open);
+          }
+          assert.deepEqual(errors, []);
+        } finally {
+          await page.close();
+        }
+      });
+    }
+  },
+);
+
 test(
   "右侧面板的切换、打开、审查保留加载/错误入口并等待冷会话恢复",
   { timeout: 180_000 },
