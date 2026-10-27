@@ -16,6 +16,7 @@ import { getSessionShellSelectionFromConfig } from "../methods/session-shell-env
 import { createRuntimeSessionModePort } from "../session-mode-port.js";
 import type { AgentRuntimeDeps } from "../types.js";
 import { resolveEnabledProjectMemoryRoot } from "./project-memory.js";
+import { capabilityExposureApplicable } from "../../tool/capability-exposure.js";
 import { registerBuiltInTools } from "../deps.js";
 import { resolveRuntimeEmbeddedSearchEnabled } from "../methods/embedded-search-branch.js";
 import {
@@ -52,6 +53,9 @@ function registerRuntimeBuiltInTools(runtime: AgentRuntimeInternal, deps: AgentR
     resolveGitAccount: runtime.resolveGitAccount,
     bashTimeoutPolicy: runtime.config.bashTimeoutPolicy,
     includeSkill: Boolean(runtime.skillPort),
+    includeToolSearch:
+      runtime.config.capabilityExposure === "grouped" &&
+      capabilityExposureApplicable(runtime.config),
     includeAgent: Boolean(runtime.subagentPort),
     includeSendMessage: runtime.subagentPort?.sendMessage !== undefined,
     includeRespondToCoordinator:

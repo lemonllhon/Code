@@ -38,6 +38,7 @@ export const localTtftDetailSchema = z
   .refine((value) => value.end === undefined || value.end >= value.start);
 export type LocalTtftDetail = z.infer<typeof localTtftDetailSchema>;
 export const LOCAL_TTFT_REQUEST_PREPARATION_DETAILS = [
+  "capability_exposure",
   "model_admission",
   "request_auth",
   "api_key",

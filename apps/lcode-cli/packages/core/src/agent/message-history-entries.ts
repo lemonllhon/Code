@@ -131,8 +131,12 @@ export function createRuntimeToolResultEntry(
   toolName: string,
   content: ModelMessageContent,
   isError: boolean,
+  capabilityDiscovery?: import("@lcode/contracts").CapabilityDiscoveryHint,
 ): RuntimeMessageMessageEntry {
   return {
+    ...(capabilityDiscovery
+      ? { metadata: { source: "legacy_synthetic" as const, capabilityDiscovery } }
+      : {}),
     message: {
       role: "tool",
       content,
@@ -203,7 +207,21 @@ export function cloneTokenUsageInfo(tokens: TokenUsageInfo): TokenUsageInfo {
 function cloneRuntimeMessageMetadata(
   metadata: RuntimeMessageMetadata | undefined,
 ): RuntimeMessageMetadata | undefined {
-  return metadata ? { ...metadata } : undefined;
+  return metadata
+    ? {
+        ...metadata,
+        ...(metadata.capabilityDiscovery
+          ? {
+              capabilityDiscovery: {
+                version: metadata.capabilityDiscovery.version,
+                references: metadata.capabilityDiscovery.references.map((reference) => ({
+                  ...reference,
+                })),
+              },
+            }
+          : {}),
+      }
+    : undefined;
 }
 
 function messageFromEntryInput(input: ModelInputMessage | RuntimeMessageEntry): ModelInputMessage {

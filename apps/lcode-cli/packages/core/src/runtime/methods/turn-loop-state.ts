@@ -65,6 +65,9 @@ export interface TurnRequestState {
 }
 
 export interface RegularTurnLoopState {
+  capabilityExposure?: import("../../tool/capability-exposure.js").CapabilityExposure;
+  capabilityRequest?: import("../../tool/capability-exposure.js").CapabilityRequestSnapshot;
+  capabilityExposureExcluded?: boolean;
   activeTurn?: ActiveTurnSteeringState;
   /** Host admission 显式传入的本轮 automation 身份；不能从持久 task metadata 推断。 */
   automationId?: string;

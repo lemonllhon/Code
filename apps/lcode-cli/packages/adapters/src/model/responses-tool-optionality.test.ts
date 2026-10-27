@@ -4,6 +4,7 @@ import { generateText, streamText, type LanguageModel, type ModelMessage, type T
 import {
   EvalWorkflowSnippetInputJsonSchema,
   EvalWorkflowSnippetInputSchema,
+  ToolSearchInputJsonSchema,
   type ModelToolContract,
 } from "@lcode/contracts";
 import { parseProviderConfig, type RegistryProviderConfig } from "@lcode/provider";
@@ -24,6 +25,11 @@ const lookupSchema = {
   additionalProperties: false,
 };
 const fixtures = [
+  {
+    name: "ToolSearch optional limit",
+    schema: ToolSearchInputJsonSchema,
+    input: { query: "workflow" },
+  },
   { name: "omitted required", schema: lookupSchema, input: { query: "fixture" } },
   {
     name: "explicit empty required",

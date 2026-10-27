@@ -54,6 +54,21 @@ test(
         );
         const content = await page.locator("[data-reasoning-content]").textContent();
         assert.ok(content.includes("fragment-0 ") && content.includes("fragment-2255"));
+        // 能力发现复用普通工具卡；宽屏/手机宽度和重新挂载都不能依赖客户端选集缓存。
+        await page.evaluate(() => globalThis.__pipelineRows.discover());
+        const discovery = page.locator('[data-tool-call-id="discover-capability"]');
+        await discovery.waitFor();
+        assert.equal(await discovery.getAttribute("data-status"), "in_progress");
+        await page.evaluate(() => globalThis.__pipelineRows.commitDiscovery());
+        await page.waitForSelector('[data-stage="discovery-completed"]');
+        assert.equal(await discovery.getAttribute("data-status"), "completed");
+        await page.evaluate(() => globalThis.__pipelineRows.switchSession());
+        await page.locator('[data-testid="other-session"]').waitFor();
+        await page.evaluate(() => globalThis.__pipelineRows.switchSession());
+        await discovery.waitFor();
+        assert.equal(await discovery.getAttribute("data-status"), "completed");
+        await discovery.locator('[role="button"]').first().click();
+        await page.waitForFunction(() => document.body.textContent.includes("CronList"));
         assert.deepEqual(errors, []);
         await page.close();
       });

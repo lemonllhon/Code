@@ -26,6 +26,7 @@ export async function executeDuringStream(
   runtime: AgentRuntimeInternal,
   state: RegularTurnLoopState,
   options: {
+    capabilityRequest?: import("../../tool/capability-exposure.js").CapabilityRequestSnapshot;
     abortSignal: AbortSignal;
     assistantMessageId: MessageId;
     declarationIndex: number;
@@ -91,6 +92,7 @@ export async function executeDuringStream(
   });
 
   const execution = await runtime.executeTools([toolCall], schedule, {
+    capabilityRequest: options.capabilityRequest,
     subagentModelOverride: state.subagentModelOverride,
     model: state.model,
     automationTurn: isAutomationMutationRestrictedTurn(state),

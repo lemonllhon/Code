@@ -5,6 +5,7 @@ import { resolveBuiltInToolAllowlist } from "../helpers/tool-allowlist.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { registerBuiltInTools } from "../deps.js";
 import { resolveRuntimeDynamicWorkflowToolsIncluded } from "../helpers/tool-allowlist.js";
+import { capabilityExposureApplicable } from "../../tool/capability-exposure.js";
 
 export function resolveRuntimeEmbeddedSearchEnabled(runtime: AgentRuntimeInternal): boolean {
   if (runtime.projectContextForTools?.members.some((member) => member.routeToken)) return false;
@@ -28,6 +29,9 @@ export function refreshBranchAwareBuiltInTools(runtime: AgentRuntimeInternal): v
     resolveGitAccount: runtime.resolveGitAccount,
     bashTimeoutPolicy: runtime.config.bashTimeoutPolicy,
     includeSkill: Boolean(runtime.skillPort),
+    includeToolSearch:
+      runtime.config.capabilityExposure === "grouped" &&
+      capabilityExposureApplicable(runtime.config),
     includeAgent: Boolean(runtime.subagentPort),
     embeddedSearchEnabled,
     // 本函数是**第二个**

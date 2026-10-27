@@ -49,6 +49,7 @@ export function createStreamingToolCoordinator(
 ): StreamingToolCoordinator {
   const abortController = new AbortController();
   const handles = new Map<string, Promise<StreamedToolExecutionResult | undefined>>();
+  const capabilityRequest = state.capabilityRequest;
   const acceptedToolCalls = new Map<string, ModelToolCall>();
   let discardedReasoningBytes = 0;
   let discardedTextBytes = 0;
@@ -80,6 +81,7 @@ export function createStreamingToolCoordinator(
       if (!streamingPrefixOpen) return;
       if (handles.has(normalizedToolCall.id)) return;
       const promise = executeDuringStream(runtime, state, {
+        capabilityRequest,
         abortSignal: abortController.signal,
         assistantMessageId: options.assistantMessageId,
         // model admission 已去重；只读工具可能先落盘，序号必须来自全部本地声明。

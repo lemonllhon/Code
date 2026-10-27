@@ -1,0 +1,94 @@
+import {
+  beginLocalTurnPreparation,
+  CapabilityExposureModeSchema,
+  TOOL_SEARCH_NAME,
+  modelMessageContentToText,
+  type ModelToolContract,
+} from "@lcode/contracts";
+import {
+  CapabilityExposure,
+  capabilityExposureApplicable,
+} from "../../tool/capability-exposure.js";
+import { toolSearchToolEntry } from "../../tool/handlers/tool-search.js";
+import type { AgentRuntimeInternal } from "../internal.js";
+import type { RegularTurnLoopState } from "./turn-loop-state.js";
+import { isAutomationMutationRestrictedTurn } from "./turn-loop-state.js";
+
+export function projectTurnCapabilities(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+  eligible: ModelToolContract[],
+): ModelToolContract[] {
+  const mode = CapabilityExposureModeSchema.parse(runtime.config.capabilityExposure ?? "full");
+  if (mode === "full") {
+    state.capabilityRequest = undefined;
+    return eligible;
+  }
+  if (
+    !capabilityExposureApplicable(runtime.config) ||
+    isAutomationMutationRestrictedTurn(state) ||
+    state.capabilityExposureExcluded
+  ) {
+    state.capabilityRequest = undefined;
+    return runtime.registry.get(TOOL_SEARCH_NAME) === toolSearchToolEntry &&
+      eligible.some((tool) => tool.name === TOOL_SEARCH_NAME)
+      ? eligible.filter((tool) => tool.name !== TOOL_SEARCH_NAME)
+      : eligible;
+  }
+  if (mode === "grouped" && runtime.registry.get(TOOL_SEARCH_NAME) !== toolSearchToolEntry) {
+    state.capabilityRequest = undefined;
+    return eligible;
+  }
+  const finish = beginLocalTurnPreparation(
+    state.turnTraceContext,
+    "request_assembly",
+    "capability_exposure",
+  );
+  try {
+    if (!state.capabilityExposure) {
+      state.capabilityExposure = new CapabilityExposure(runtime.registry);
+      // 只恢复当前真实用户输入之后的结构化完成提示；不从工具显示文本或模型输出猜测。
+      const entries = state.turnRequestState.entries;
+      let lastUser = -1;
+      for (let i = entries.length - 1; i >= 0; i--) {
+        if (entries[i]?.metadata?.source === "real_user") {
+          lastUser = i;
+          break;
+        }
+      }
+      if (lastUser >= 0)
+        for (const entry of entries.slice(lastUser + 1)) {
+          if (
+            entry.kind !== "attachment" &&
+            entry.message.role === "tool" &&
+            entry.message.toolName === TOOL_SEARCH_NAME &&
+            !entry.message.isError &&
+            entry.metadata?.capabilityDiscovery
+          ) {
+            state.capabilityExposure.commit(entry.metadata.capabilityDiscovery);
+          }
+        }
+    }
+    const latestUser = state.turnRequestState.entries.findLast(
+      (entry) => entry.kind !== "attachment" && entry.metadata?.source === "real_user",
+    );
+    const query =
+      latestUser && latestUser.kind !== "attachment"
+        ? modelMessageContentToText(latestUser.message.content)
+        : (state.turnRecallQuery ?? state.input);
+    state.capabilityRequest = state.capabilityExposure.project(eligible, query, mode);
+    const diagnostic = {
+      event: "capability.exposure.projected",
+      mode,
+      eligibleCount: eligible.length,
+      candidateCount: state.capabilityRequest.candidateCount,
+      exposedCount: state.capabilityRequest.tools.length,
+    };
+    if (state.modelStepCount === 0)
+      runtime.logger?.info("Capability request projection", diagnostic);
+    else runtime.logger?.debug("Capability request projection", diagnostic);
+    return state.capabilityRequest.tools;
+  } finally {
+    finish();
+  }
+}

@@ -3,8 +3,26 @@ import test from "node:test";
 import {
   EvalWorkflowSnippetInputJsonSchema,
   EvalWorkflowSnippetInputSchema,
+  ToolSearchInputJsonSchema,
 } from "@lcode/contracts";
 import { toAiSdkTools } from "./tool-transform.js";
+
+for (const providerKind of ["openai", "anthropic", "openai-compatible"] as const) {
+  test(`${providerKind} discovery schema preserves required query and optional limit`, async () => {
+    const original = structuredClone(ToolSearchInputJsonSchema);
+    const tools = toAiSdkTools([{ name: "ToolSearch", inputSchema: ToolSearchInputJsonSchema }], {
+      providerKind,
+      modelId: "fixture",
+    });
+    const inputSchema = tools!.ToolSearch!.inputSchema;
+    assert.ok("jsonSchema" in inputSchema);
+    const schema = await inputSchema.jsonSchema;
+    assert.deepEqual(schema.required, ["query"]);
+    assert.equal(schema.additionalProperties, false);
+    assert.deepEqual(Object.keys(schema.properties as object), ["query", "limit"]);
+    assert.deepEqual(ToolSearchInputJsonSchema, original);
+  });
+}
 
 test("invalid function roots fail locally with a terminal request error", () => {
   for (const inputSchema of [

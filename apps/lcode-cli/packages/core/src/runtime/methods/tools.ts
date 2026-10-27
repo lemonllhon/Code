@@ -87,6 +87,7 @@ export async function executeTools(
   });
 
   const generator = this.executor.executeSchedule(executableCalls, schedule, {
+    capabilityRequest: options?.capabilityRequest,
     onToolStart: options?.onToolStart,
     automationTurn: options?.automationTurn,
     automationId: options?.automationId,

@@ -9,6 +9,7 @@ export * from "./ask-user-question.js";
 export * from "./automation.js";
 export * from "./bash.js";
 export * from "./contract.js";
+export * from "./capability-discovery.js";
 export * from "./create-workflow.js";
 export * from "./edit.js";
 export * from "./glob.js";

@@ -25,6 +25,25 @@ rules:
     - invariant-only
     - evidence-only
 nodes:
+  - id: capability.on-demand-tool-exposure
+    kind: capability
+    label: Request-scoped tool exposure and capability discovery
+    aliases: [能力召回, 工具召回, ToolSearch, capabilityExposure, 按需工具]
+    codeSeeds:
+      - file: apps/lcode-cli/packages/contracts/src/tools/capability-discovery.ts
+        symbol: CapabilityDiscoveryHintSchema
+      - file: apps/lcode-cli/packages/core/src/tool/capability-exposure.ts
+        symbol: CapabilityExposure
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/turn-capability-exposure.ts
+        symbol: projectTurnCapabilities
+      - file: apps/lcode-cli/packages/core/src/tool/handlers/tool-search.ts
+        symbol: toolSearchToolEntry
+      - file: apps/lcode-cli/packages/core/src/agent/session-history-hydrator.ts
+        symbol: hydrateMessageHistoryFromSession
+    invariants:
+      - "Full registry and original authorization remain authoritative; turn-owned request projections never register or execute discovered tools. Default mode is full."
+      - "Streaming and batch calls use the same frozen request snapshot. Successful durable tool metadata alone supplies restore hints; new user turns reselect."
+      - "Desktop continuous and mobile replayable deliveries share the original Runtime owner. No supplier edits, Agent reclamation or new MCP startup."
   - id: capability.pet-market
     kind: capability
     label: Codex Pets marketplace and local pet appearance library

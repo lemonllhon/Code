@@ -10,6 +10,7 @@ import type { ToolEntry, ToolMetadata } from "./types.js";
 // -----------------------------------------------
 
 export interface ToolRegistry {
+  readonly revision: number;
   register(entry: ToolEntry, options?: ToolRegistryRegisterOptions): void;
   unregister(name: string): void;
   get(name: string): ToolEntry | undefined;
@@ -28,10 +29,15 @@ export interface ToolRegistryRegisterOptions {
 // -----------------------------------------------
 
 export class ToolRegistryImpl implements ToolRegistry {
+  private catalogRevision = 0;
+  get revision(): number {
+    return this.catalogRevision;
+  }
   private aliases = new Map<string, string>();
   private tools = new Map<string, ToolEntry>();
 
   register(entry: ToolEntry, options: ToolRegistryRegisterOptions = {}): void {
+    this.catalogRevision++;
     const displacedAliasTarget = this.aliases.get(entry.metadata.name);
     if (displacedAliasTarget) {
       // 查找时 alias 若优先于 canonical，后注册的真实同名工具会继续被旧
@@ -71,6 +77,8 @@ export class ToolRegistryImpl implements ToolRegistry {
   }
 
   unregister(name: string): void {
+    if (!this.aliases.has(name) && !this.tools.has(name)) return;
+    this.catalogRevision++;
     const aliasTarget = this.aliases.get(name);
     if (aliasTarget) {
       this.aliases.delete(name);

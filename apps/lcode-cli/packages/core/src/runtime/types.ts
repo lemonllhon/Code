@@ -133,6 +133,8 @@ export interface AgentRuntimeConfig {
   planEnabled?: boolean;
   modelStreaming?: "off" | "on";
   streamingToolExecution?: "off" | "readOnly";
+  /** Default full; request projection only. Supplier configuration is unchanged. */
+  capabilityExposure?: import("@lcode/contracts").CapabilityExposureMode;
   /** Session 创建时固定；缺省使用共享的模型上下文预算默认策略。 */
   modelContextBudgetStrategy?: "legacy" | "preflight-v1";
   maxTurns?: number;
@@ -795,6 +797,7 @@ export interface PermissionDecisionResult {
 }
 
 export interface ExecuteToolsOptions {
+  capabilityRequest?: import("../tool/capability-exposure.js").CapabilityRequestSnapshot;
   automationTurn?: boolean;
   automationId?: string;
   signal?: AbortSignal;

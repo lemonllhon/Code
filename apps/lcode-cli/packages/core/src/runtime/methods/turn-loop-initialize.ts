@@ -53,6 +53,7 @@ export function createRegularTurnLoopState(
   }
   const turnRecallQuery = resolveTurnRecallQuery(displayInput, options);
   return {
+    capabilityExposureExcluded: options?.inputVisibility === "model-only",
     activeTurn,
     ...(options?.automationId ? { automationId: options.automationId } : {}),
     anomalyWarningsInjected: 0,

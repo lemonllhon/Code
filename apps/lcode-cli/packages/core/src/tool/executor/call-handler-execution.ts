@@ -105,6 +105,7 @@ export async function executeAdmittedToolHandler(
           await deps.emitEvent(event);
         };
   let readFileStateMetadata: ToolExecutionResult["readFileStateMetadata"];
+  let capabilityDiscovery: ToolExecutionResult["capabilityDiscovery"];
   let failureStage: "handler" | "serialize" | "post_hook" = "handler";
   let skillTelemetryMetadata: SkillTelemetryMetadata | undefined;
 
@@ -185,6 +186,14 @@ export async function executeAdmittedToolHandler(
       executorWaitMs,
       operationWaitMs,
     });
+    // 权限或资源等待期间注册表可能更换；已经等待过审批也不能执行旧请求未绑定的新处理器。
+    const exposureFailure = options?.capabilityRequest?.admit(canonicalToolCall.name);
+    if (exposureFailure)
+      throw createCoreError(
+        CoreErrorType.ToolNotFound,
+        "Tool registration is no longer valid for this request.",
+        { recoverable: true, context: { reason: exposureFailure } },
+      );
     const context = createToolExecutionContext({
       deps,
       canonicalToolCall,
@@ -197,6 +206,9 @@ export async function executeAdmittedToolHandler(
       options,
       recordReadFileStateMetadata: (metadata) => {
         readFileStateMetadata = metadata;
+      },
+      recordCapabilityDiscovery: (hint) => {
+        if (canonicalToolCall.name === "ToolSearch") capabilityDiscovery = hint;
       },
       recordSkillTelemetryMetadata: (metadata) => {
         skillTelemetryMetadata = metadata;
@@ -291,6 +303,7 @@ export async function executeAdmittedToolHandler(
         display,
         modelContent: finalModelContent,
         ...(readFileStateMetadata ? { readFileStateMetadata } : {}),
+        ...(capabilityDiscovery ? { capabilityDiscovery } : {}),
         performance: perf,
         serialization,
         durationMs,

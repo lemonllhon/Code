@@ -38,6 +38,7 @@ export type RuntimeMessageSource =
   | "legacy_synthetic";
 
 export interface RuntimeMessageMetadata {
+  capabilityDiscovery?: import("@lcode/contracts").CapabilityDiscoveryHint;
   source: RuntimeMessageSource;
   inputPresentation?: RuntimeInputPresentation;
 }

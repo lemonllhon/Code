@@ -118,6 +118,16 @@ export async function persistModelStepToolResults(
         options.modelTraceContext,
       );
     }
+    // 只有原 tool part 成功写入后才推进下一请求视图；持久化失败不会留下已展开的内存事实。
+    if (
+      persisted &&
+      result.success &&
+      result.toolName === "ToolSearch" &&
+      result.capabilityDiscovery &&
+      !state.turnAbortSignal.aborted
+    ) {
+      state.capabilityExposure?.commit(result.capabilityDiscovery);
+    }
     this.logger?.debug("addToolResult", {
       toolCallId: result.toolCallId,
       toolName: result.toolName,
@@ -130,6 +140,7 @@ export async function persistModelStepToolResults(
         result.toolName,
         modelContentForToolResult(result),
         isError,
+        result.success && result.toolName === "ToolSearch" ? result.capabilityDiscovery : undefined,
       ),
     ]);
     try {

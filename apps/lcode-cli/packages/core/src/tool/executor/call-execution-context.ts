@@ -16,6 +16,7 @@ export function createToolExecutionContext(input: {
   options: ToolExecuteOptions | undefined;
   recordReadFileStateMetadata: ToolExecutionContext["recordReadFileStateMetadata"];
   recordSkillTelemetryMetadata: ToolExecutionContext["recordSkillTelemetryMetadata"];
+  recordCapabilityDiscovery: ToolExecutionContext["recordCapabilityDiscovery"];
 }): ToolExecutionContext {
   const {
     deps,
@@ -36,6 +37,8 @@ export function createToolExecutionContext(input: {
     bashAvailable: deps.registry.has("Bash"),
   });
   return {
+    capabilityDiscovery: options?.capabilityRequest?.discovery,
+    recordCapabilityDiscovery: input.recordCapabilityDiscovery,
     toolCallId: canonicalToolCall.id,
     telemetry,
     automationTurn: options?.automationTurn,

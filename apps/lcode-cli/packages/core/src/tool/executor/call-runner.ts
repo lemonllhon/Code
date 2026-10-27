@@ -91,6 +91,26 @@ async function executeToolCallImpl(
   const traceId = traceContext.traceId;
   const turnId = traceContext.turnId ?? deps.turnId;
 
+  // 完整 registry 仍保留延迟能力，必须先按本请求快照校验；否则同批发现或别名可绕过展开边界。
+  const exposureFailure = options?.capabilityRequest?.admit(toolCall.name);
+  if (exposureFailure) {
+    const result = createErrorResult(
+      toolCall,
+      createCoreError(
+        CoreErrorType.ToolNotFound,
+        exposureFailure === "not_exposed"
+          ? "Tool is not exposed in this request. Call ToolSearch first, then use the tool in the next model request."
+          : exposureFailure === "not_registered"
+            ? "Tool is not registered. Use a declared tool name or ToolSearch to discover available capabilities."
+            : "Tool registration changed. Discover it again in the next model request.",
+        { recoverable: true, context: { reason: exposureFailure } },
+      ),
+    );
+    await emitToolCallError(deps, toolCall.id, traceContext, turnId, result.error);
+    telemetry?.finishFailed("lookup", "configuration", result.error);
+    return result;
+  }
+
   if (!entry) {
     const result = createErrorResult(
       toolCall,

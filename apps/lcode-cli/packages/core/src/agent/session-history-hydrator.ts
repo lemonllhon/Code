@@ -1,5 +1,6 @@
 // Session history hydration rebuilds entries through the existing MessageHistory owner.
 import {
+  CapabilityDiscoveryHintSchema,
   selectActiveSessionTranscript,
   type MessagePart,
   type MessageWithParts,
@@ -11,6 +12,7 @@ import {
 import { runtimeInputMetadata } from "./runtime-input-presentation.js";
 import { persistedTokenUsageBaseline } from "./message-history-usage.js";
 import type { MessageHistory, ToolCallInput } from "./message-history.js";
+import { createRuntimeToolResultEntry } from "./message-history.js";
 import { filePartToContentBlock, projectPersistedToolMediaContent } from "./file-part-hydration.js";
 import { selectToolPartsForHistory } from "./tool-part-order.js";
 import {
@@ -144,7 +146,19 @@ export async function hydrateMessageHistoryFromSession(input: {
               )
             : undefined;
         const content = projectedMediaContent ?? part.state.output;
-        input.history.addToolResult(part.callID, providerToolName, content, true);
+        const hint =
+          providerToolName === "ToolSearch"
+            ? CapabilityDiscoveryHintSchema.safeParse(part.state.metadata?.capabilityDiscovery)
+            : undefined;
+        input.history.addEntries([
+          createRuntimeToolResultEntry(
+            part.callID,
+            providerToolName,
+            content,
+            false,
+            hint?.success ? hint.data : undefined,
+          ),
+        ]);
         continue;
       }
 

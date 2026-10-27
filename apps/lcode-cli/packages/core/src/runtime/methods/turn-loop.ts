@@ -49,6 +49,7 @@ import {
 } from "../../memory/effect-observation.js";
 import { appendSessionHistoryRecallForTurn } from "./turn-session-history-recall.js";
 import { runTimedTurnPreparation } from "./turn-preparation-timing.js";
+import { projectTurnCapabilities } from "./turn-capability-exposure.js";
 
 export async function runRegularTurnLoop(
   this: AgentRuntimeInternal,
@@ -135,11 +136,12 @@ export async function runRegularTurnLoop(
     // automation 派发到已 active 会话或重试恢复时，入口 metadata 可能没有带到
     // loop state；但 queryId 仍是 automation-*。provider 请求边界必须按 queryId 再硬过滤
     // 创建/修改工具；删除自身的权限由 handler 根据本轮可信身份校验。
-    const tools = state.automationCreateLimitReached
+    const eligibleTools = state.automationCreateLimitReached
       ? []
       : turnDisallowedTools
         ? this.getTools(state.model).filter((tool) => !turnDisallowedTools.has(tool.name))
         : this.getTools(state.model);
+    const tools = projectTurnCapabilities(this, state, eligibleTools);
     finishTools();
     if (!outputTokenRecoveryActive && this.needsPlanModeExitReminder) {
       this.needsPlanModeExitReminder = false;

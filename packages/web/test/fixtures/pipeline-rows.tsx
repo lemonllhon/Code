@@ -17,6 +17,7 @@ export function PipelineRowsFixture() {
   const [away, setAway] = useState(false);
   const base = { turnId: "turn", createdAt: 1, createdAtSeq: 1 };
   const stopped = stage === "stopped";
+  const discovery = stage.startsWith("discovery");
   const rows: ConversationRow[] = [
     { ...base, rowId: 1, kind: "reasoning", text, state: stopped ? "interrupted" : "complete" },
     ...Array.from(
@@ -45,6 +46,8 @@ export function PipelineRowsFixture() {
       refill: () => setStage("refill"),
       stop: () => setStage("stopped"),
       switchSession: () => setAway((value) => !value),
+      discover: () => setStage("discovery-running"),
+      commitDiscovery: () => setStage("discovery-completed"),
     },
   });
   return (
@@ -52,7 +55,38 @@ export function PipelineRowsFixture() {
       {away ? (
         <p data-testid="other-session">Other session</p>
       ) : (
-        rows.map((row) => <ConversationRowView key={row.rowId} row={row} context={context} />)
+        (discovery
+          ? [
+              {
+                ...base,
+                rowId: 900,
+                kind: "toolCall" as const,
+                toolCallId: "discover-capability",
+                toolName: "ToolSearch",
+                input: { query: "automation" },
+                inputText: '{"query":"automation"}',
+                status: stage === "discovery-running" ? ("running" as const) : ("success" as const),
+                ...(stage === "discovery-completed"
+                  ? {
+                      output: {
+                        text: JSON.stringify({
+                          matches: [
+                            {
+                              name: "CronList",
+                              summary: "List scheduled tasks",
+                              group: "automation",
+                              visible: false,
+                            },
+                          ],
+                          message: "Available in the next request",
+                        }),
+                      },
+                    }
+                  : {}),
+              },
+            ]
+          : rows
+        ).map((row) => <ConversationRowView key={row.rowId} row={row} context={context} />)
       )}
     </main>
   );

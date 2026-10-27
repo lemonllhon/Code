@@ -174,6 +174,7 @@ export interface ToolExecutor {
 }
 
 export interface ToolExecuteOptions {
+  capabilityRequest?: import("../capability-exposure.js").CapabilityRequestSnapshot;
   maxConcurrency?: number;
   onToolStart?: (toolCallId: string) => Promise<void>;
   automationTurn?: boolean;

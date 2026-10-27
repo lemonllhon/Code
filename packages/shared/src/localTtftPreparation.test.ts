@@ -12,6 +12,10 @@ test("request preparation subdivisions remain valid strict v1 details", () => {
   });
   assert.equal(localTtftPreparationName(detail), "request_auth");
   assert.equal(
+    localTtftPreparationName({ ...detail, id: "prepare:5:capability_exposure" }),
+    "capability_exposure",
+  );
+  assert.equal(
     localTtftPreparationName({ ...detail, id: "prepare:5:unknown-private-value" }),
     "request_assembly",
   );

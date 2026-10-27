@@ -67,6 +67,8 @@ export interface BackgroundTaskControlPort {
 }
 
 export interface ToolExecutionContext {
+  capabilityDiscovery?: import("@lcode/contracts").CapabilityDiscoveryPort;
+  recordCapabilityDiscovery?: (hint: import("@lcode/contracts").CapabilityDiscoveryHint) => void;
   resolveProjectGitAccount?: import("../runtime/types.js").AgentRuntimeDeps["resolveGitAccount"];
   /** 仅记录无正文的用量偏差；不是审批、消费或重试入口。 */
   observeMemoryReviewDiagnostic?: (diagnostic: {

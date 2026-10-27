@@ -64,6 +64,7 @@ import { saveWorkflowToolEntry } from "./save-workflow.js";
 import { sendMessageToolEntry } from "./send-message.js";
 import { sessionHistorySearchToolEntry } from "./session-history-search.js";
 import { skillToolEntry } from "./skill.js";
+import { toolSearchToolEntry } from "./tool-search.js";
 import { createSubmitResultToolEntry, submitResultToolEntry } from "./submit-result.js";
 import { taskOutputToolEntry } from "./task-output.js";
 import { taskStopToolEntry } from "./task-stop.js";
@@ -117,6 +118,7 @@ export const builtInTools: ToolEntry[] = [
   agentToolEntry,
   taskToolEntry,
   skillToolEntry,
+  toolSearchToolEntry,
   jsToolEntry,
   createWorkflowToolEntry,
   amendWorkflowToolEntry,
@@ -169,6 +171,7 @@ interface RegisterBuiltInToolsOptions {
   resolveGitAccount?: AgentRuntimeDeps["resolveGitAccount"];
   bashTimeoutPolicy?: BashTimeoutPolicy;
   includeSkill?: boolean;
+  includeToolSearch?: boolean;
   includeAgent?: boolean;
   includeSendMessage?: boolean;
   includeRespondToCoordinator?: boolean;
@@ -228,6 +231,7 @@ export function registerBuiltInTools(
     if (entry.metadata.name === "Skill" && options.includeSkill === false) {
       continue;
     }
+    if (entry.metadata.name === "ToolSearch" && options.includeToolSearch !== true) continue;
     if (entry.metadata.name === "SendMessage" && options.includeSendMessage !== true) {
       continue;
     }

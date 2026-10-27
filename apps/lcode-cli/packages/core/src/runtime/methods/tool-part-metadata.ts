@@ -38,5 +38,6 @@ export function completedToolPartMetadata(result: ToolExecutionResult): Complete
     // resume 需要恢复模型当时真实读到的文件快照；只依赖 tool_result 文本
     // 会把主路径绑死在 provider 展示格式上，所以新 session 结构化持久化 read-state。
     ...(result.readFileStateMetadata ? { readFileState: result.readFileStateMetadata } : {}),
+    ...(result.capabilityDiscovery ? { capabilityDiscovery: result.capabilityDiscovery } : {}),
   };
 }
