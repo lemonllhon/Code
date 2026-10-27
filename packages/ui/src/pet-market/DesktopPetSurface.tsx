@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button.js";
 import { OwnerDocumentProvider } from "@/components/ui/owner-document.js";
 import { PetSprite, type PetExpression } from "./PetSprite.js";
 import { PetMarketDialog } from "./PetMarketDialog.js";
+import { PetTaskBubble } from "./PetTaskBubble.js";
+import type { PetSessionSummary } from "./currentSessionPetSummary.js";
 import "./desktopPet.css";
 
 function PetBody({
@@ -45,12 +47,9 @@ function PetBody({
       {...drag.handlers}
       aria-label={intl.formatMessage({ id: "petMarket.talkTo" }, { name })}
       title={intl.formatMessage({ id: "petMarket.dragDesktop" })}
-      className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-1 rounded-lg text-ui-sm focus-visible:outline-2 focus-visible:outline-brand [app-region:no-drag]"
+      className="flex h-32 w-full shrink-0 items-center justify-center rounded-lg text-ui-sm focus-visible:outline-2 focus-visible:outline-brand [app-region:no-drag]"
     >
       <PetSprite id={id} installed animated expression={status} action={action} size={112} />
-      <span className="desktop-pet-status max-w-full truncate rounded-md bg-popover/90 px-2 py-1 text-ui-xs text-foreground shadow-sm">
-        {intl.formatMessage({ id: `quickConversation.status.${status}` })}
-      </span>
     </button>
   );
 }
@@ -60,7 +59,7 @@ export function DesktopPetSurface({
   suspended,
   showToggle = true,
   targetKey,
-  status,
+  activity,
   onActivate,
   onDrop,
   onDragOver,
@@ -70,7 +69,7 @@ export function DesktopPetSurface({
   suspended: boolean;
   showToggle?: boolean;
   targetKey: string;
-  status: PetExpression;
+  activity: PetSessionSummary;
   onActivate: () => void;
   onDrop: (event: DragEvent<HTMLElement>) => void;
   onDragOver: (event: DragEvent<HTMLElement>) => void;
@@ -82,6 +81,8 @@ export function DesktopPetSurface({
   const visible = native.visible && Boolean(native.session);
   const drag = useDesktopPetDrag(visible ? native.session?.handle : undefined);
   const [marketOpen, setMarketOpen] = useState(false);
+  const bubbleOpen =
+    activity.status === "running" || activity.status === "needsInput" || drag.dragging;
   const label = intl.formatMessage({
     id: visible ? "petMarket.hideDesktop" : "petMarket.showDesktop",
   });
@@ -116,6 +117,7 @@ export function DesktopPetSurface({
                 aria-label={pet.name}
                 data-dragging={drag.dragging}
                 data-scale={native.state?.petScale ?? 1}
+                data-bubble-open={bubbleOpen}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
@@ -127,14 +129,15 @@ export function DesktopPetSurface({
                     }
                   });
                 }}
-                className="desktop-pet-surface flex h-full w-full touch-none select-none flex-col gap-1 overflow-hidden p-1.5 text-foreground"
+                className="desktop-pet-surface flex h-full w-full touch-none select-none flex-col justify-end gap-2 overflow-hidden p-2 text-foreground"
                 onDragOverCapture={onDragOver}
                 onDropCapture={onDrop}
               >
+                <PetTaskBubble activity={activity} name={pet.name} shown={bubbleOpen} />
                 <PetBody
                   id={pet.id}
                   name={pet.name}
-                  status={status}
+                  status={activity.status}
                   onActivate={onActivate}
                   drag={drag}
                 />

@@ -2,6 +2,7 @@ import {
   getDefaultShortcutBindings,
   parseShortcutBinding,
   serializeShortcutBinding,
+  DESKTOP_PET_WINDOW_SIZE,
 } from "@lcode/shared";
 import type { QuickConversationWindowKind } from "@lcode/shared";
 
@@ -19,11 +20,15 @@ export function clampQuickConversationBounds(
 ): Bounds {
   const width = Math.min(
     area.width,
-    kind === "pet" ? Math.round(184 * petScale) : Math.max(360, Math.round(bounds.width)),
+    kind === "pet"
+      ? Math.round(DESKTOP_PET_WINDOW_SIZE.width * petScale)
+      : Math.max(360, Math.round(bounds.width)),
   );
   const height = Math.min(
     area.height,
-    kind === "pet" ? Math.round(228 * petScale) : Math.max(320, Math.round(bounds.height)),
+    kind === "pet"
+      ? Math.round(DESKTOP_PET_WINDOW_SIZE.height * petScale)
+      : Math.max(320, Math.round(bounds.height)),
   );
   return {
     width,

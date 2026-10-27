@@ -11,6 +11,7 @@ import {
   PlatformChannels,
   quickConversationTargetSchema,
   quickConversationWindowControlSchema,
+  DESKTOP_PET_WINDOW_SIZE,
   type QuickConversationWindowState,
   type QuickConversationWindowKind,
 } from "@lcode/shared";
@@ -83,12 +84,16 @@ function constrainWindow(window: BrowserWindow, kind: QuickConversationWindowKin
   const area = screen.getDisplayMatching(bounds).workArea;
   const scale =
     kind === "pet"
-      ? Math.min(window.webContents.getZoomFactor(), area.width / 184, area.height / 228)
+      ? Math.min(
+          window.webContents.getZoomFactor(),
+          area.width / DESKTOP_PET_WINDOW_SIZE.width,
+          area.height / DESKTOP_PET_WINDOW_SIZE.height,
+        )
       : 1;
   if (kind === "pet") window.webContents.setZoomFactor(scale);
   window.setMinimumSize(
-    Math.min(kind === "pet" ? 92 : 360, area.width),
-    Math.min(kind === "pet" ? 114 : 320, area.height),
+    Math.min(kind === "pet" ? DESKTOP_PET_WINDOW_SIZE.width / 2 : 360, area.width),
+    Math.min(kind === "pet" ? DESKTOP_PET_WINDOW_SIZE.height / 2 : 320, area.height),
   );
   window.setBounds(clampQuickConversationBounds(bounds, area, kind, scale));
 }
@@ -253,10 +258,9 @@ export function quickConversationWindowOptions(
   const initial =
     kind === "pet"
       ? {
-          x: workArea.x + workArea.width - 208,
-          y: workArea.y + workArea.height - 252,
-          width: 184,
-          height: 228,
+          x: workArea.x + workArea.width - DESKTOP_PET_WINDOW_SIZE.width - 24,
+          y: workArea.y + workArea.height - DESKTOP_PET_WINDOW_SIZE.height - 24,
+          ...DESKTOP_PET_WINDOW_SIZE,
         }
       : pet
         ? { x: pet.x - 532, y: pet.y + pet.height - 680, width: 520, height: 680 }
@@ -264,8 +268,8 @@ export function quickConversationWindowOptions(
   const bounds = clampQuickConversationBounds(owner.bounds[kind] ?? initial, workArea, kind);
   return {
     ...bounds,
-    minWidth: Math.min(kind === "pet" ? 92 : 360, workArea.width),
-    minHeight: Math.min(kind === "pet" ? 114 : 320, workArea.height),
+    minWidth: Math.min(kind === "pet" ? DESKTOP_PET_WINDOW_SIZE.width / 2 : 360, workArea.width),
+    minHeight: Math.min(kind === "pet" ? DESKTOP_PET_WINDOW_SIZE.height / 2 : 320, workArea.height),
     show: false,
     frame: false,
     alwaysOnTop: true,

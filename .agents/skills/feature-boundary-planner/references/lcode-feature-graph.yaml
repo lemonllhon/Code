@@ -53,7 +53,18 @@ nodes:
   - id: capability.quick-conversation
     kind: capability
     label: Quick conversation, native floating window and file delivery
-    aliases: [快捷对话, Mini, 原生悬浮窗口, 透明桌面宠物, 全局唤起, 文件投递, 宠物能力入口]
+    aliases:
+      [
+        快捷对话,
+        Mini,
+        原生悬浮窗口,
+        透明桌面宠物,
+        任务气泡,
+        桌宠动态,
+        全局唤起,
+        文件投递,
+        宠物能力入口,
+      ]
     codeSeeds:
       - file: packages/ui/src/quick-conversation/QuickConversationSurface.tsx
         symbol: QuickConversationSurface
@@ -69,6 +80,10 @@ nodes:
         symbol: useDesktopPetWindow
       - file: packages/ui/src/pet-market/currentSessionPetActivity.ts
         symbol: currentSessionPetActivity
+      - file: packages/ui/src/pet-market/currentSessionPetSummary.ts
+        symbol: currentSessionPetSummary
+      - file: packages/ui/src/pet-market/PetTaskBubble.tsx
+        symbol: PetTaskBubble
       - file: packages/ui/src/pet-market/DesktopPetSurface.tsx
         symbol: DesktopPetSurface
       - file: packages/shared/src/quickConversationWindow.ts
@@ -81,6 +96,7 @@ nodes:
       - "Main owns native window geometry, pinning and global shortcuts; opaque UUID routes to the original Renderer, without another Host or business queue."
       - "Chat and transparent pet use separate native slots under the same owner; automatic pet creation waits for target ACK and routes clicks/drops to the original Composer."
       - "Pets read the current pane's matching live session projection; workspace task priority, unread markers and capped recent lists never choose pet activity."
+      - "The task bubble derives bounded current-turn summaries and real plan progress from that same snapshot; it owns no task state, subscription or persisted progress."
   - id: state.renderer-resource-lifecycle
     kind: state-owner
     label: Derived Renderer resources and terminal output consumption

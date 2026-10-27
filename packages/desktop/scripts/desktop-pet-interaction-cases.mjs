@@ -89,6 +89,7 @@ export async function assertPetRunway(page, compact = false, owner = page) {
 }
 
 export async function assertPetMenu(app, pet, owner) {
+  await owner.evaluate(() => globalThis.__sendFixture.activity("completedSuccess"));
   await pet.mouse.move(-10, -10);
   await pet.waitForFunction(
     () => getComputedStyle(document.querySelector(".desktop-pet-status")).opacity === "0",
@@ -129,7 +130,8 @@ export async function assertPetMenu(app, pet, owner) {
         };
       });
       assert.ok(Math.abs(geometry.zoom - scale) < 0.001);
-      assert.ok(Math.abs(geometry.bounds.width - 184 * scale) <= 1);
+      assert.ok(Math.abs(geometry.bounds.width - 280 * scale) <= 1);
+      assert.ok(Math.abs(geometry.bounds.height - 320 * scale) <= 1);
       assert.ok(geometry.labels.includes("管理宠物"));
     }
     await app.evaluate(() => {

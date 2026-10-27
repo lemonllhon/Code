@@ -5,14 +5,28 @@ html[data-lcode-surface="desktop-pet"] body {
 
 .desktop-pet-status {
   opacity: 0;
+  /* 仅 opacity 会让收起的气泡仍被辅助技术读到；visibility 同步控制可读性。 */
+  visibility: hidden;
   pointer-events: none;
   transition: opacity 120ms;
 }
+.desktop-pet-surface[data-bubble-open="true"] .desktop-pet-status,
 .desktop-pet-surface:hover .desktop-pet-status,
-.desktop-pet-surface:has(:focus-visible) .desktop-pet-status,
-.desktop-pet-surface[data-dragging="true"] .desktop-pet-status {
+.desktop-pet-surface:has(:focus-visible) .desktop-pet-status {
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+}
+.pet-task-indeterminate {
+  animation: pet-task-progress 1.6s ease-in-out infinite alternate;
+}
+@keyframes pet-task-progress {
+  from {
+    transform: translateX(-70%);
+  }
+  to {
+    transform: translateX(280%);
+  }
 }
 .desktop-pet-surface[data-dragging="true"] button {
   cursor: grabbing;
@@ -20,5 +34,8 @@ html[data-lcode-surface="desktop-pet"] body {
 @media (prefers-reduced-motion: reduce) {
   .desktop-pet-status {
     transition: none;
+  }
+  .pet-task-indeterminate {
+    animation: none;
   }
 }

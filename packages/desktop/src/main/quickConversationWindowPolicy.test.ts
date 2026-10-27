@@ -30,7 +30,7 @@ test("移除显示器和缩小 workArea 后悬浮窗仍可见", () => {
       { x: 0, y: 20, width: 800, height: 600 },
       "pet",
     ),
-    { x: 616, y: 20, width: 184, height: 228 },
+    { x: 520, y: 20, width: 280, height: 320 },
   );
   assert.deepEqual(
     clampQuickConversationBounds(
@@ -53,6 +53,27 @@ test("移除显示器和缩小 workArea 后悬浮窗仍可见", () => {
       { x: 0, y: 0, width: 300, height: 200 },
     ),
     { x: 0, y: 0, width: 300, height: 200 },
+  );
+});
+
+test("桌宠气泡画布随缩放保持基准并限制到工作区", () => {
+  assert.deepEqual(
+    clampQuickConversationBounds(
+      { x: 790, y: 580, width: 280, height: 320 },
+      { x: 0, y: 0, width: 800, height: 600 },
+      "pet",
+      0.5,
+    ),
+    { x: 660, y: 440, width: 140, height: 160 },
+  );
+  assert.deepEqual(
+    clampQuickConversationBounds(
+      { x: 790, y: 580, width: 280, height: 320 },
+      { x: 0, y: 0, width: 800, height: 600 },
+      "pet",
+      2,
+    ),
+    { x: 240, y: 0, width: 560, height: 600 },
   );
 });
 

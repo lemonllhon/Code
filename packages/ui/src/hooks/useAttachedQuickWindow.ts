@@ -7,6 +7,7 @@ import type {
 import { usePlatform } from "./usePlatform.js";
 import { synchronizeToolWindowDocument } from "@/app-shell/toolWindowDocument.js";
 import { logger } from "@/logger.js";
+import { DESKTOP_PET_WINDOW_SIZE } from "@lcode/shared";
 
 export interface NativeSession {
   id: string;
@@ -53,8 +54,8 @@ export function useAttachedQuickWindow(options: {
       const handle = platform.openQuickConversationWindow({
         id,
         kind: options.kind,
-        width: options.kind === "pet" ? 184 : 520,
-        height: options.kind === "pet" ? 228 : 680,
+        width: options.kind === "pet" ? DESKTOP_PET_WINDOW_SIZE.width : 520,
+        height: options.kind === "pet" ? DESKTOP_PET_WINDOW_SIZE.height : 680,
       });
       if (!handle) return false;
       const target = handle.document as Document;

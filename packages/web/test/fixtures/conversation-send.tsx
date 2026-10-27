@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView, WorktreeBinding } from "@lcode/services";
 import type { ConversationSnapshot, ConversationRow } from "@lcode/shared/lcode-protocol-v4";
 import type { SessionPhase } from "@lcode/shared/lcode-protocol-v4";
-import { currentSessionPetActivity } from "@/pet-market/currentSessionPetActivity.js";
+import { currentSessionPetSummary } from "@/pet-market/currentSessionPetSummary.js";
 import type { ConversationStoreStatus } from "@/v4/conversationProjectionStore.js";
 import { useGitFailureComposerBridge } from "@/hooks/useGitFailureHandoff.js";
 import { GitFailureAction } from "@/git-action-menu/GitFailureAction.js";
@@ -174,6 +174,7 @@ const fixture = {
   reply: (_text: string) => {},
   activity: (_phase: SessionPhase, _pending = false) => {},
   projectionStatus: (_status: ConversationStoreStatus) => {},
+  petDetails: (_details: Partial<Pick<ConversationSnapshot, "meta" | "rows" | "plan">>) => {},
   fail: false,
   hold: false,
   release: () => {},
@@ -221,6 +222,7 @@ Object.assign(globalThis, { __sendFixture: fixture });
 function snapshot(sessionId: string): ConversationSnapshot {
   return {
     sessionId,
+    meta: { title: "", titleSource: "default" },
     logEpoch: "fixture",
     control: { phase: "completedSuccess", canStop: false, lastError: null },
     inputRouting: { mode: "startNow" },
@@ -264,6 +266,10 @@ function App() {
   const [projectionStatus, setProjectionStatus] = useState<ConversationStoreStatus>("live");
   fixture.activity = (phase, pending = false) => setActivity({ phase, pending });
   fixture.projectionStatus = setProjectionStatus;
+  const [petDetails, setPetDetails] = useState<
+    Partial<Pick<ConversationSnapshot, "meta" | "rows" | "plan">>
+  >({});
+  fixture.petDetails = (patch) => setPetDetails((current) => ({ ...current, ...patch }));
   const [quickReply, setQuickReply] = useState("");
   fixture.selectSession = setSessionId;
   fixture.reply = setQuickReply;
@@ -326,6 +332,7 @@ function App() {
   const state = useMemo(() => {
     if (!sessionId) return null;
     const current = snapshot(sessionId);
+    Object.assign(current, petDetails);
     current.control.phase = activity.phase;
     current.pendingInteractions = activity.pending
       ? [
@@ -356,7 +363,7 @@ function App() {
           },
         }
       : current;
-  }, [sessionId, draft.modelSelection, activity]);
+  }, [sessionId, draft.modelSelection, activity, petDetails]);
   const updateContent = useCallback(
     (content: Pick<V4ComposerDraft, "text" | "editorStateJson" | "mention">) => {
       setDraft((current) =>
@@ -566,7 +573,7 @@ function App() {
                 workspaceIdentity={remoteAttachments ? "remote-fixture-folder" : undefined}
                 remoteSessionId={remoteAttachments ? "remote-folder-session" : undefined}
                 sessionId={sessionId}
-                petStatus={currentSessionPetActivity(sessionId, {
+                petActivity={currentSessionPetSummary(sessionId, {
                   status: projectionStatus,
                   snapshot: state,
                 })}

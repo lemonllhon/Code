@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** 透明桌宠画布同时容纳任务气泡与身体，Main 几何和 Renderer 使用同一基准。 */
+export const DESKTOP_PET_WINDOW_SIZE = { width: 280, height: 320 } as const;
+
 const id = z.string().uuid();
 export type QuickConversationWindowKind = "chat" | "pet";
 const kind = z.enum(["chat", "pet"]).default("chat");

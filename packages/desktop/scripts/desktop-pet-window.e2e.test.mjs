@@ -88,8 +88,8 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
   assert.equal(native.top, true);
   assert.equal(native.frame, false);
   await assertPetMenu(app, pet, page);
-  assert.ok(Math.abs(native.bounds.width - 184) <= 1);
-  assert.ok(Math.abs(native.bounds.height - 228) <= 1);
+  assert.ok(Math.abs(native.bounds.width - 280) <= 1);
+  assert.ok(Math.abs(native.bounds.height - 320) <= 1);
   assert.equal(
     await app.evaluate(async ({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows().find((win) => win !== globalThis.owner);

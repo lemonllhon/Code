@@ -169,7 +169,7 @@ import { ConversationDraftEmptyState } from "@/v4/ConversationDraftEmptyState.js
 import { ConversationDraftSuggestedPromptsContainer } from "@/v4/ConversationDraftSuggestedPromptsContainer.js";
 import { ConversationHeader, type PaneWorkspaceBadge } from "@/v4/ConversationHeader.js";
 import { QuickConversationSurface } from "@/quick-conversation/QuickConversationSurface.js";
-import { currentSessionPetActivity } from "@/pet-market/currentSessionPetActivity.js";
+import { currentSessionPetSummary } from "@/pet-market/currentSessionPetSummary.js";
 import { latestQuickConversationReply } from "@/quick-conversation/quickConversationTasks.js";
 import { ConversationQueuePanel } from "@/v4/ConversationQueuePanel.js";
 import { projectPendingGuideQueue } from "@/v4/pendingGuideProjection.js";
@@ -647,6 +647,10 @@ export function SessionPane({
   const [repairLease, setRepairLease] = useState<SessionLease | null>(null);
   const state = useConversationProjection(lease);
   const snapshot = state.snapshot;
+  const petActivity = useMemo(
+    () => currentSessionPetSummary(sessionId, { status: state.status, snapshot }),
+    [sessionId, state.status, snapshot],
+  );
   const [queueStatusBarContainer, setQueueStatusBarContainer] = useState<HTMLDivElement | null>(
     null,
   );
@@ -5555,7 +5559,7 @@ export function SessionPane({
       workspaceIdentity={workspaceIdentity}
       remoteSessionId={remoteSessionId ?? undefined}
       sessionId={sessionId}
-      petStatus={currentSessionPetActivity(sessionId, state)}
+      petActivity={petActivity}
       title={snapshot?.meta.title}
       latestReply={latestQuickConversationReply(timelineSnapshot?.rows.window ?? [])}
       theme={theme}
