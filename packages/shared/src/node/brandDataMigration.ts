@@ -12,7 +12,15 @@
  * 之前完成迁移，无法等待异步 IO）；异步变体只是同步实现的包装。
  */
 import { join } from "node:path";
-import { cpSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 
 export const LEGACY_HOME_DATA_DIR = ".zcode";
 export const HOME_DATA_DIR = ".lcode";
@@ -33,10 +41,7 @@ export interface BrandDataMigrationSummary {
   outcomes: BrandDirMigrationOutcome[];
 }
 
-function describeMismatch(
-  source: Map<string, number>,
-  copy: Map<string, number>,
-): string {
+function describeMismatch(source: Map<string, number>, copy: Map<string, number>): string {
   const missing: string[] = [];
   let checked = 0;
   for (const [path, size] of source) {
@@ -45,9 +50,7 @@ function describeMismatch(
     if (missing.length >= 3) break;
   }
   if (checked === 0) return "source tree is empty";
-  return missing.length > 0
-    ? `copied files differ: ${missing.join(", ")}`
-    : "entry sets differ";
+  return missing.length > 0 ? `copied files differ: ${missing.join(", ")}` : "entry sets differ";
 }
 
 /** 同步核心：把 sourceDir 复制式迁移到 targetDir（见模块头注释的安全约束）。 */
@@ -122,7 +125,10 @@ export function migrateDirCopyStyleSync(
  * 只改写目标副本；凭据/设置读取端按新键取值，老用户数据因此无缝可见。
  * 尽力而为：单个文件失败不影响迁移结果（源目录仍原样保留，可重登录恢复）。
  */
-function aliasJsonKeysInPlace(filePath: string, aliases: readonly (readonly [string, string])[]): void {
+function aliasJsonKeysInPlace(
+  filePath: string,
+  aliases: readonly (readonly [string, string])[],
+): void {
   try {
     const parsed: unknown = JSON.parse(readFileSync(filePath, "utf8"));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
@@ -142,7 +148,10 @@ function aliasJsonKeysInPlace(filePath: string, aliases: readonly (readonly [str
 
 /** 用户级数据根迁移（同步）：~/.zcode → ~/.lcode。幂等。 */
 export function migrateHomeBrandDataRootSync(homeDir: string): BrandDirMigrationOutcome {
-  const outcome = migrateDirCopyStyleSync(join(homeDir, LEGACY_HOME_DATA_DIR), join(homeDir, HOME_DATA_DIR));
+  const outcome = migrateDirCopyStyleSync(
+    join(homeDir, LEGACY_HOME_DATA_DIR),
+    join(homeDir, HOME_DATA_DIR),
+  );
   if (outcome.status === "migrated") {
     // 旧键别名补写：凭据与设置读取端按新键取值（specs/brand-migration-lcode.md 兼容读取清单）。
     aliasJsonKeysInPlace(join(homeDir, HOME_DATA_DIR, "v2", "credentials.json"), [
@@ -159,8 +168,14 @@ export function migrateHomeBrandDataRootSync(homeDir: string): BrandDirMigration
 export function migrateWorkspaceBrandDirsSync(workspacePath: string): BrandDataMigrationSummary {
   return {
     outcomes: [
-      migrateDirCopyStyleSync(join(workspacePath, LEGACY_HOME_DATA_DIR), join(workspacePath, HOME_DATA_DIR)),
-      migrateDirCopyStyleSync(join(workspacePath, LEGACY_WORKSPACE_PLUGIN_DIR), join(workspacePath, WORKSPACE_PLUGIN_DIR)),
+      migrateDirCopyStyleSync(
+        join(workspacePath, LEGACY_HOME_DATA_DIR),
+        join(workspacePath, HOME_DATA_DIR),
+      ),
+      migrateDirCopyStyleSync(
+        join(workspacePath, LEGACY_WORKSPACE_PLUGIN_DIR),
+        join(workspacePath, WORKSPACE_PLUGIN_DIR),
+      ),
     ],
   };
 }
@@ -179,6 +194,8 @@ export async function migrateHomeBrandDataRoot(homeDir: string): Promise<BrandDi
 }
 
 /** 工作区级目录迁移（异步包装）：见 migrateWorkspaceBrandDirsSync。 */
-export async function migrateWorkspaceBrandDirs(workspacePath: string): Promise<BrandDataMigrationSummary> {
+export async function migrateWorkspaceBrandDirs(
+  workspacePath: string,
+): Promise<BrandDataMigrationSummary> {
   return migrateWorkspaceBrandDirsSync(workspacePath);
 }

@@ -430,8 +430,10 @@ export class AskScheduler {
   private pumpActor(actor: Actor): void {
     if (this.host.isRunSettled()) return;
     if (
-      actor.paused !== undefined || actor.current !== undefined ||
-      actor.liveQueue.length === 0 || this.activeAsks >= this.host.caps.maxConcurrency
+      actor.paused !== undefined ||
+      actor.current !== undefined ||
+      actor.liveQueue.length === 0 ||
+      this.activeAsks >= this.host.caps.maxConcurrency
     ) {
       observeActorAdmission(this.host, actor, this.activeAsks);
       return;

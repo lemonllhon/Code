@@ -19,13 +19,7 @@ import {
   canTransitionTo,
   isTerminalPhase,
 } from "./turn-state.js";
-import type {
-  ModelMessageContent,
-  SessionId,
-  TraceId,
-  ToolCallId,
-  TurnId,
-} from "@lcode/contracts";
+import type { ModelMessageContent, SessionId, TraceId, ToolCallId, TurnId } from "@lcode/contracts";
 import type { PendingTurnInput } from "@lcode/contracts";
 import {
   createTurnId,

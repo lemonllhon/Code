@@ -65,7 +65,9 @@ export interface SchedulerHost {
   /** 该记录行在崩溃前是否 live 跑过（resume 时引擎从事件恢复；非 resume 恒 false）。 */
   wasLiveBeforeResume(instance: InstanceRef): boolean;
   /** Latest task-level control state reconstructed from the event journal. */
-  resumeAskControlState(instance: InstanceRef):
+  resumeAskControlState(
+    instance: InstanceRef,
+  ):
     | { attempt: number; paused: boolean; supplement?: string; attachments?: WorkflowImageRef[] }
     | undefined;
   /** Applies a persisted lineage revision before hashing/cache admission. */
@@ -95,7 +97,10 @@ export interface AskNode {
   dispatched: boolean;
   paused?: boolean;
   /** 只去重排队观察；不作为准入、派发或恢复的依据，重试不能沿用上一尝试。 */
-  lastAdmission?: Extract<RunEvent, { type: "node-admission"; cause: "actor-fifo" | "run-capacity" }>;
+  lastAdmission?: Extract<
+    RunEvent,
+    { type: "node-admission"; cause: "actor-fifo" | "run-capacity" }
+  >;
   lastStats?: AskStats;
 }
 

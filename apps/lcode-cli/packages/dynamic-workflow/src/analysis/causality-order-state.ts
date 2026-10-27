@@ -207,7 +207,9 @@ export function createTraceState(
     events: [],
     fnStack: [],
     frames: [{ region: root, settled: new Set<string>() }],
-    fullJoinByCall: new Map(table.joins.filter((site) => site.method === "all").map((site) => [site.call, site.id])),
+    fullJoinByCall: new Map(
+      table.joins.filter((site) => site.method === "all").map((site) => [site.call, site.id]),
+    ),
     issued: new Set<string>(),
     iterationAncestorCache: new Map<ts.Node, Set<ts.Node>>(),
     joined: new Set<string>(),

@@ -86,18 +86,21 @@ const observedTool = {
 test("首次重试和槽位等待保留并行工具、请求统计及最近交付", () => {
   for (const locale of ["zh-CN", "en-US"] as const) {
     for (const waitCause of ["slot", "backoff"] as const) {
-      const html = render({
-        ...row,
-        state: "waiting",
-        askPhase: "waiting",
-        waitCause,
-        waitSince: 1_000,
-        retryAttempt: 2,
-        nextRetryAt: 8_000,
-        waitReason: "network_error",
-        activity: observedTool,
-        lastDeliveredAt: 0,
-      }, locale);
+      const html = render(
+        {
+          ...row,
+          state: "waiting",
+          askPhase: "waiting",
+          waitCause,
+          waitSince: 1_000,
+          retryAttempt: 2,
+          nextRetryAt: 8_000,
+          waitReason: "network_error",
+          activity: observedTool,
+          lastDeliveredAt: 0,
+        },
+        locale,
+      );
       assert.match(html, locale === "zh-CN" ? /正在执行工具：Read/ : /Running tool: Read/);
       assert.match(html, locale === "zh-CN" ? /成功请求数.*2/ : /Successful requests.*2/);
       assert.match(html, locale === "zh-CN" ? /3 次工具调用/ : /3 tool calls/);
@@ -106,7 +109,8 @@ test("首次重试和槽位等待保留并行工具、请求统计及最近交�
       assert.match(html, locale === "zh-CN" ? /已观察的最近交付/ : /Latest observed delivery/);
       assert.match(html, locale === "zh-CN" ? /等待开始/ : /Waiting since/);
       assert.match(html, /2s/);
-      if (waitCause === "backoff") assert.match(html, locale === "zh-CN" ? /第 1 次重试/ : /Retry 1/);
+      if (waitCause === "backoff")
+        assert.match(html, locale === "zh-CN" ? /第 1 次重试/ : /Retry 1/);
       else assert.doesNotMatch(html, /预计|Expected to continue|第 1 次重试|Retry 1/);
     }
   }

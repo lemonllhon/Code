@@ -8,7 +8,9 @@ import type { ToolExecutorOptions } from "./types.js";
 
 function deferred() {
   let resolve!: () => void;
-  const promise = new Promise<void>((done) => { resolve = done; });
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
@@ -22,7 +24,10 @@ test("admission precedes started events and a timed-out handler retains its oper
   let next: (() => void) | undefined;
   const gate: ToolOperationAdmissionPort = {
     async acquire() {
-      if (busy) await new Promise<void>((done) => { next = done; });
+      if (busy)
+        await new Promise<void>((done) => {
+          next = done;
+        });
       busy = true;
       return () => {
         busy = false;
@@ -40,7 +45,10 @@ test("admission precedes started events and a timed-out handler retains its oper
     cancellation: { supported: true, cleanup: "bestEffort" },
     handler: async () => {
       calls++;
-      if (calls === 1) { firstEntered.resolve(); await firstDone.promise; }
+      if (calls === 1) {
+        firstEntered.resolve();
+        await firstDone.promise;
+      }
       return { done: true };
     },
   } as ToolEntry);
@@ -59,12 +67,20 @@ test("admission precedes started events and a timed-out handler retains its oper
     getWorkspaceRoot: () => process.cwd(),
     getMode: () => "yolo",
   } as ToolExecutorOptions);
-  const first = executor.execute({ id: "tool-a", name: "Edit", input: { file_path: "a" } } as never);
+  const first = executor.execute({
+    id: "tool-a",
+    name: "Edit",
+    input: { file_path: "a" },
+  } as never);
   await firstStarted.promise;
   await firstEntered.promise;
   const timedOut = await first;
   assert.equal(timedOut.success, false);
-  const second = executor.execute({ id: "tool-b", name: "Edit", input: { file_path: "a" } } as never);
+  const second = executor.execute({
+    id: "tool-b",
+    name: "Edit",
+    input: { file_path: "a" },
+  } as never);
   await Promise.resolve();
   assert.equal(calls, 1);
   firstDone.resolve();

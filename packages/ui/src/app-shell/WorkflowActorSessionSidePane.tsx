@@ -99,20 +99,20 @@ const WorkflowActorSessionContent = memo(function WorkflowActorSessionContent({
   const run = snapshot?.workflowRuns?.runs.find((candidate) => candidate.runId === tab.runId);
   return (
     <WorkflowActorTaskControls run={run} tab={tab} onOpenWorkflowRun={onOpenWorkflowRun}>
-        <SessionPane
-      paneId={tab.id}
-      sessionId={gate.sessionId}
-      readOnly
-      allowWorkspaceFileRewind
-      focused={focused}
-      telemetryVisible={focused}
-      workspacePath={tab.workspacePath}
-      workspaceIdentity={tab.workspaceIdentity}
-      remoteSessionId={tab.remoteSessionId}
-      onOpenBrowserUrl={onOpenBrowserUrl}
-      onOpenCodeViewer={onOpenCodeViewer}
-      onOpenFileLink={onOpenFileLink}
-        />
+      <SessionPane
+        paneId={tab.id}
+        sessionId={gate.sessionId}
+        readOnly
+        allowWorkspaceFileRewind
+        focused={focused}
+        telemetryVisible={focused}
+        workspacePath={tab.workspacePath}
+        workspaceIdentity={tab.workspaceIdentity}
+        remoteSessionId={tab.remoteSessionId}
+        onOpenBrowserUrl={onOpenBrowserUrl}
+        onOpenCodeViewer={onOpenCodeViewer}
+        onOpenFileLink={onOpenFileLink}
+      />
     </WorkflowActorTaskControls>
   );
 });

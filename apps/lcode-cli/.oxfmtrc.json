@@ -1,4 +1,7 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": []
+  "ignorePatterns": [
+    "packages/node-repl-host/dist-types/**",
+    "packages/core/src/tool/handlers/generated/bash-command-registry.ts"
+  ]
 }

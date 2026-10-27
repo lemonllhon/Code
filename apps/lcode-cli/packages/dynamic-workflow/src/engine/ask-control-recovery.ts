@@ -1,4 +1,9 @@
-import { refToString, type InstanceRef, type JournalStorePort, type WorkflowImageRef } from "./types.js";
+import {
+  refToString,
+  type InstanceRef,
+  type JournalStorePort,
+  type WorkflowImageRef,
+} from "./types.js";
 
 export interface RecoveredAskControlState {
   attempt: number;
@@ -22,7 +27,10 @@ export function recoverAskControlStates(
       attempt: event.instance.attempt ?? 1,
       paused: event.type === "node-paused",
       ...((event.type === "node-retried" ? event.attachments : previous?.attachments) === undefined
-        ? {} : { attachments: event.type === "node-retried" ? event.attachments : previous?.attachments }),
+        ? {}
+        : {
+            attachments: event.type === "node-retried" ? event.attachments : previous?.attachments,
+          }),
       ...((event.type === "node-retried" ? event.supplement : previous?.supplement) === undefined
         ? {}
         : {

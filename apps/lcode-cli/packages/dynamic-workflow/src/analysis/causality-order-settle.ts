@@ -221,7 +221,14 @@ export function barrier(
   // strand's parked exits reconnect, so it is recorded even with no steps to its name.
   const joinOnly = (): void => {
     if (joined.length === 0) return;
-    events.push({ at: "settle", joins: joined, maybe: false, regions: chain, steps: [], ...source });
+    events.push({
+      at: "settle",
+      joins: joined,
+      maybe: false,
+      regions: chain,
+      steps: [],
+      ...source,
+    });
   };
   if (allCertain.length > 0 || allMaybe.length > 0) {
     joinOnly(); // already settled: adds no step

@@ -45,6 +45,6 @@ export function createJournalSequenceCapture(journal: JournalStorePort): {
     sequenceOf: (event) =>
       lastStored?.event === event ? lastStored.sequence : (lastStored?.sequence ?? 0),
     // journal 可克隆事件；以 append 的原对象配对，不能用克隆对象或当前时间猜测源时刻。
-    timeOf: (event) => appendedEvent === event ? lastStored?.timeCreated : undefined,
+    timeOf: (event) => (appendedEvent === event ? lastStored?.timeCreated : undefined),
   };
 }

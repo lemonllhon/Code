@@ -8,7 +8,8 @@ import { fixture } from "./testFixture.js";
 
 function runtimePorts() {
   const environments = new Map<string, PreparedWorktreeRuntime>();
-  const prepares: Parameters<NonNullable<WorktreeRuntimePorts["prepareRuntimeEnvironment"]>>[0][] = [];
+  const prepares: Parameters<NonNullable<WorktreeRuntimePorts["prepareRuntimeEnvironment"]>>[0][] =
+    [];
   const stages: string[] = [];
   const ports: WorktreeRuntimePorts = {
     prepareRuntimeEnvironment: async (params, writer) => {
@@ -17,13 +18,22 @@ function runtimePorts() {
       const key = `${params.bindingId}:${params.requestId}`;
       let value = environments.get(key);
       if (!value) {
-        value = { environmentId: params.operation === "restore" ? "b".repeat(32) : "a".repeat(32), revision: params.operation === "upgrade" ? 2 : 1, manifestDigest: `manifest-${params.operation ?? "prepare"}`, dependenciesPrepared: true };
+        value = {
+          environmentId: params.operation === "restore" ? "b".repeat(32) : "a".repeat(32),
+          revision: params.operation === "upgrade" ? 2 : 1,
+          manifestDigest: `manifest-${params.operation ?? "prepare"}`,
+          dependenciesPrepared: true,
+        };
         environments.set(key, value);
       }
       return value;
     },
     resolveRuntimeEnvironment: async ({ environmentRef }) => {
-      const value = [...environments.values()].find((entry) => entry.environmentId === environmentRef.environmentId && entry.revision === environmentRef.revision);
+      const value = [...environments.values()].find(
+        (entry) =>
+          entry.environmentId === environmentRef.environmentId &&
+          entry.revision === environmentRef.revision,
+      );
       assert.ok(value);
       return value;
     },
@@ -44,7 +54,13 @@ async function managed(t: Parameters<typeof fixture>[0]) {
   const f = await fixture(t);
   const runtime = runtimePorts();
   const service = createWorktreeService({ ...f.options, ...runtime.ports });
-  const binding = await service.prepare({ workspacePath: f.repo, requestId: "owner", taskId: "owner", environmentPolicy: "managed", setupCommands: [] });
+  const binding = await service.prepare({
+    workspacePath: f.repo,
+    requestId: "owner",
+    taskId: "owner",
+    environmentPolicy: "managed",
+    setupCommands: [],
+  });
   return { ...f, ...runtime, service, binding };
 }
 
@@ -53,16 +69,23 @@ test("managed discard fences before collect, confirms stop before journal/purge,
   const calls: string[] = [];
   let blockStop = true;
   let failPurge = true;
-  const service = createWorktreeService({ ...f.options, ...f.ports,
+  const service = createWorktreeService({
+    ...f.options,
+    ...f.ports,
     releaseRuntimeEnvironment: async (params) => {
       const stored = await f.service.getBinding({ workspacePath: f.repo, taskId: "owner" });
       assert.equal(stored?.status, "deleting");
       assert.equal(params.requestId, "discard-original");
       calls.push(params.phase);
-      if (params.phase === "stop" && blockStop) return { status: "releaseBlocked", reason: "process still running" };
+      if (params.phase === "stop" && blockStop)
+        return { status: "releaseBlocked", reason: "process still running" };
       return { status: "completed" };
     },
-    collectDiscardSessions: async () => { assert.equal(calls.at(-1), "fence"); calls.push("collect"); return ["hidden", "child"]; },
+    collectDiscardSessions: async () => {
+      assert.equal(calls.at(-1), "fence");
+      calls.push("collect");
+      return ["hidden", "child"];
+    },
     discardSessions: async (_, ids) => {
       assert.deepEqual(ids, ["hidden", "child"]);
       const stored = await f.service.getBinding({ workspacePath: f.repo, taskId: "owner" });
@@ -71,12 +94,21 @@ test("managed discard fences before collect, confirms stop before journal/purge,
       calls.push("purge");
       if (failPurge) throw new Error("purge failed");
     },
-    fault: async (point) => { if (point === "discard.after-remove") calls.push("removed"); },
+    fault: async (point) => {
+      if (point === "discard.after-remove") calls.push("removed");
+    },
   });
-  const request = { bindingId: f.binding.id, requestId: "discard-original", discard: { branch: f.binding.branch, checkoutPath: f.binding.checkoutPath } };
+  const request = {
+    bindingId: f.binding.id,
+    requestId: "discard-original",
+    discard: { branch: f.binding.branch, checkoutPath: f.binding.checkoutPath },
+  };
   await assert.rejects(service.archive(request), /process still running/);
   assert.deepEqual(calls, ["fence", "collect", "stop"]);
-  assert.equal((await service.getBinding({ workspacePath: f.repo, taskId: "owner" }))?.deletion?.sessionIds, undefined);
+  assert.equal(
+    (await service.getBinding({ workspacePath: f.repo, taskId: "owner" }))?.deletion?.sessionIds,
+    undefined,
+  );
   await access(f.binding.checkoutPath);
   blockStop = false;
   await assert.rejects(service.archive({ ...request, requestId: "retry-id" }), /purge failed/);
@@ -85,7 +117,15 @@ test("managed discard fences before collect, confirms stop before journal/purge,
   failPurge = false;
   assert.equal((await service.archive({ ...request, requestId: "retry-again" })).status, "deleted");
   // 每次重入都重新收集完整范围（规范要求），成功尝试为 fence → collect → stop → purge → …
-  assert.deepEqual(calls.slice(-7), ["fence", "collect", "stop", "purge", "removed", "cleanup", "finalize"]);
+  assert.deepEqual(calls.slice(-7), [
+    "fence",
+    "collect",
+    "stop",
+    "purge",
+    "removed",
+    "cleanup",
+    "finalize",
+  ]);
   await assert.rejects(access(f.binding.checkoutPath), { code: "ENOENT" });
 });
 
@@ -94,14 +134,33 @@ test("resource finalization failure stays deleting and journaled session IDs sur
   let collects = 0;
   let purges = 0;
   let blocked = true;
-  const options = { ...f.options, ...f.ports,
-    collectDiscardSessions: async () => { collects++; return ["owner"]; },
-    discardSessions: async () => { purges++; },
-    releaseRuntimeEnvironment: async (params: Parameters<NonNullable<WorktreeRuntimePorts["releaseRuntimeEnvironment"]>>[0]) => params.phase === "finalize" && blocked ? { status: "releaseBlocked" as const, reason: "resource busy" } : { status: "completed" as const },
+  const options = {
+    ...f.options,
+    ...f.ports,
+    collectDiscardSessions: async () => {
+      collects++;
+      return ["owner"];
+    },
+    discardSessions: async () => {
+      purges++;
+    },
+    releaseRuntimeEnvironment: async (
+      params: Parameters<NonNullable<WorktreeRuntimePorts["releaseRuntimeEnvironment"]>>[0],
+    ) =>
+      params.phase === "finalize" && blocked
+        ? { status: "releaseBlocked" as const, reason: "resource busy" }
+        : { status: "completed" as const },
   };
-  const request = { bindingId: f.binding.id, requestId: "discard", discard: { branch: f.binding.branch, checkoutPath: f.binding.checkoutPath } };
+  const request = {
+    bindingId: f.binding.id,
+    requestId: "discard",
+    discard: { branch: f.binding.branch, checkoutPath: f.binding.checkoutPath },
+  };
   await assert.rejects(createWorktreeService(options).archive(request), /resource busy/);
-  assert.equal((await f.service.getBinding({ workspacePath: f.repo, taskId: "owner" }))?.status, "deleting");
+  assert.equal(
+    (await f.service.getBinding({ workspacePath: f.repo, taskId: "owner" }))?.status,
+    "deleting",
+  );
   await assert.rejects(access(f.binding.checkoutPath), { code: "ENOENT" });
   blocked = false;
   assert.equal((await createWorktreeService(options).archive(request)).status, "deleted");
@@ -116,10 +175,18 @@ test("archive preserves sessions and stable recovery journal; restore creates ne
   let failArchive = true;
   let failRebind = true;
   let rebinds = 0;
-  const options = { ...f.options, ...f.ports,
-    collectDiscardSessions: async () => { throw new Error("archive must not collect or purge"); },
-    discardSessions: async () => { throw new Error("archive must not purge"); },
-    rebindRuntimeEnvironmentSessions: async (params: Parameters<NonNullable<WorktreeRuntimePorts["rebindRuntimeEnvironmentSessions"]>>[0]) => {
+  const options = {
+    ...f.options,
+    ...f.ports,
+    collectDiscardSessions: async () => {
+      throw new Error("archive must not collect or purge");
+    },
+    discardSessions: async () => {
+      throw new Error("archive must not purge");
+    },
+    rebindRuntimeEnvironmentSessions: async (
+      params: Parameters<NonNullable<WorktreeRuntimePorts["rebindRuntimeEnvironmentSessions"]>>[0],
+    ) => {
       rebinds++;
       assert.equal(params.requestId, "restore-original");
       assert.equal(params.oldEnvironmentRef.environmentId, f.binding.environmentRef?.environmentId);
@@ -128,22 +195,45 @@ test("archive preserves sessions and stable recovery journal; restore creates ne
       if (failRebind) throw new Error("session CAS unavailable");
       return { sessionIds: ["owner", "child", "hidden"] };
     },
-    fault: async (point: string) => { if (point === "archive.after-remove" && failArchive) throw new Error("archive reply lost"); },
+    fault: async (point: string) => {
+      if (point === "archive.after-remove" && failArchive) throw new Error("archive reply lost");
+    },
   };
-  await assert.rejects(createWorktreeService(options).archive({ bindingId: f.binding.id, requestId: "archive-original" }), /archive reply lost/);
-  assert.equal((await f.service.getBinding({ workspacePath: f.repo, taskId: "owner" }))?.status, "archiving");
+  await assert.rejects(
+    createWorktreeService(options).archive({
+      bindingId: f.binding.id,
+      requestId: "archive-original",
+    }),
+    /archive reply lost/,
+  );
+  assert.equal(
+    (await f.service.getBinding({ workspacePath: f.repo, taskId: "owner" }))?.status,
+    "archiving",
+  );
   failArchive = false;
-  const archived = await createWorktreeService(options).archive({ bindingId: f.binding.id, requestId: "archive-retry" });
+  const archived = await createWorktreeService(options).archive({
+    bindingId: f.binding.id,
+    requestId: "archive-retry",
+  });
   assert.equal(archived.status, "archived");
   assert.equal(archived.deletion, undefined);
   assert.ok(f.stages.every((entry) => entry.endsWith(":archive-original")));
-  await assert.rejects(createWorktreeService(options).restore({ bindingId: f.binding.id, requestId: "restore-original" }), /session CAS unavailable/);
+  await assert.rejects(
+    createWorktreeService(options).restore({
+      bindingId: f.binding.id,
+      requestId: "restore-original",
+    }),
+    /session CAS unavailable/,
+  );
   const pending = await f.service.getBinding({ workspacePath: f.repo, taskId: "owner" });
   assert.equal(pending?.status, "restoring");
   assert.equal(pending?.environmentRebuild?.status, "failed");
   assert.equal(pending?.environmentRef?.environmentId, "b".repeat(32));
   failRebind = false;
-  const restored = await createWorktreeService(options).restore({ bindingId: f.binding.id, requestId: "restore-retry" });
+  const restored = await createWorktreeService(options).restore({
+    bindingId: f.binding.id,
+    requestId: "restore-retry",
+  });
   assert.equal(restored.status, "ready");
   assert.equal(restored.environmentRebuild?.status, "ready");
   assert.deepEqual(restored.environmentRebuild?.sessionIds, ["owner", "child", "hidden"]);
@@ -156,8 +246,17 @@ test("archive preserves sessions and stable recovery journal; restore creates ne
 test("restore Git fast path still rebuilds runtime after an interrupted file restoration", async (t) => {
   const f = await managed(t);
   await f.service.archive({ bindingId: f.binding.id, requestId: "archive" });
-  const interrupted = createWorktreeService({ ...f.options, ...f.ports, fault: async (point) => { if (point === "restore.after-files") throw new Error("files restored reply lost"); } });
-  await assert.rejects(interrupted.restore({ bindingId: f.binding.id, requestId: "restore" }), /reply lost/);
+  const interrupted = createWorktreeService({
+    ...f.options,
+    ...f.ports,
+    fault: async (point) => {
+      if (point === "restore.after-files") throw new Error("files restored reply lost");
+    },
+  });
+  await assert.rejects(
+    interrupted.restore({ bindingId: f.binding.id, requestId: "restore" }),
+    /reply lost/,
+  );
   assert.equal(f.prepares.length, 1);
   const restored = await f.service.restore({ bindingId: f.binding.id, requestId: "restore-retry" });
   assert.equal(restored.status, "ready");
@@ -167,7 +266,11 @@ test("restore Git fast path still rebuilds runtime after an interrupted file res
 
 test("upgrade keeps environment identity, persists new ref before CAS and is excluded from public RPC", async (t) => {
   const f = await managed(t);
-  const request = { bindingId: f.binding.id, requestId: "upgrade", expectedEnvironmentRef: f.binding.environmentRef! };
+  const request = {
+    bindingId: f.binding.id,
+    requestId: "upgrade",
+    expectedEnvironmentRef: f.binding.environmentRef!,
+  };
   const upgraded = await f.service.upgradeRuntimeEnvironment(request);
   assert.equal(upgraded.environmentRef?.environmentId, f.binding.environmentRef?.environmentId);
   assert.equal(upgraded.environmentRef?.revision, 2);

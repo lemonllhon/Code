@@ -14,7 +14,9 @@ export function runWorktreeValidation(
   for (const source of [process.env, env ?? {}]) {
     for (const [key, value] of Object.entries(source)) {
       if (process.platform === "win32") {
-        const existing = Object.keys(environment).find((name) => name.toLowerCase() === key.toLowerCase());
+        const existing = Object.keys(environment).find(
+          (name) => name.toLowerCase() === key.toLowerCase(),
+        );
         if (existing) delete environment[existing];
       }
       environment[key] = value;

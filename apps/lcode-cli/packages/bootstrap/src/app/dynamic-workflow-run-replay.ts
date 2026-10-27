@@ -80,7 +80,8 @@ export function replayRunProgressFromEvents(
       : {};
   const sessionSelection =
     launched?.type === "run-launched" && launched.sessionSelection !== undefined
-      ? { sessionSelection: launched.sessionSelection } : {};
+      ? { sessionSelection: launched.sessionSelection }
+      : {};
   const terminal = TERMINAL_RUN_STATUSES.has(row.status);
   const last = stored.at(-1);
   // 只替换**尾部**的结算：resume 过的 run 中途还躺着上一世的 `run-settled`，那是真实历史，

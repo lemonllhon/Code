@@ -114,8 +114,12 @@ test("child cold seed can restore usage without a context watermark and cannot r
   assert.equal(projection.getSnapshot().usage.cumulative.inputTokens, 250);
   assert.equal(projection.getSnapshot().usage.contextWindow, null);
   projection.applyEvent({
-    id: "event-next", sessionId: "child-one", type: SessionEventType.ModelComplete,
-    timestamp: new Date(), traceId: "trace-one", sequenceNumber: 1,
+    id: "event-next",
+    sessionId: "child-one",
+    type: SessionEventType.ModelComplete,
+    timestamp: new Date(),
+    traceId: "trace-one",
+    sequenceNumber: 1,
     payload: { querySource: "subagent", usage: { inputTokens: 70, outputTokens: 15 } },
   } as never);
   projection.seedUsage({

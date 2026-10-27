@@ -17,7 +17,10 @@ function normalizeOAuthCallbackPath(pathname: string): string {
 }
 
 export function isOAuthCallbackUrl(parsedUrl: URL): boolean {
-  if (parsedUrl.protocol !== `${DEEP_LINK_SCHEME}:` && parsedUrl.protocol !== `${LEGACY_DEEP_LINK_SCHEME}:`) {
+  if (
+    parsedUrl.protocol !== `${DEEP_LINK_SCHEME}:` &&
+    parsedUrl.protocol !== `${LEGACY_DEEP_LINK_SCHEME}:`
+  ) {
     return false;
   }
 
@@ -37,7 +40,10 @@ export function isOAuthCallbackUrl(parsedUrl: URL): boolean {
 }
 
 export function isPaymentCallbackUrl(parsedUrl: URL): boolean {
-  if (parsedUrl.protocol !== `${DEEP_LINK_SCHEME}:` && parsedUrl.protocol !== `${LEGACY_DEEP_LINK_SCHEME}:`) {
+  if (
+    parsedUrl.protocol !== `${DEEP_LINK_SCHEME}:` &&
+    parsedUrl.protocol !== `${LEGACY_DEEP_LINK_SCHEME}:`
+  ) {
     return false;
   }
 
@@ -55,7 +61,10 @@ export function isPaymentCallbackUrl(parsedUrl: URL): boolean {
 }
 
 export function isWorkspaceOpenUrl(parsedUrl: URL): boolean {
-  if (parsedUrl.protocol !== `${DEEP_LINK_SCHEME}:` && parsedUrl.protocol !== `${LEGACY_DEEP_LINK_SCHEME}:`) {
+  if (
+    parsedUrl.protocol !== `${DEEP_LINK_SCHEME}:` &&
+    parsedUrl.protocol !== `${LEGACY_DEEP_LINK_SCHEME}:`
+  ) {
     return false;
   }
 
@@ -83,7 +92,8 @@ export function extractWorkspaceOpenPath(parsedUrl: URL): string | null {
 
 export function isShareImportUrl(parsedUrl: URL): boolean {
   return (
-    (parsedUrl.protocol === `${DEEP_LINK_SCHEME}:` || parsedUrl.protocol === `${LEGACY_DEEP_LINK_SCHEME}:`) &&
+    (parsedUrl.protocol === `${DEEP_LINK_SCHEME}:` ||
+      parsedUrl.protocol === `${LEGACY_DEEP_LINK_SCHEME}:`) &&
     parsedUrl.hostname === SHARE_IMPORT_HOST &&
     normalizeOAuthCallbackPath(parsedUrl.pathname) === "/import"
   );

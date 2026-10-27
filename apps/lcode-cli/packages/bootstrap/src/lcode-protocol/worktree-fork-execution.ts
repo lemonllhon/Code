@@ -32,7 +32,17 @@ export async function prepareForkWorktree(
   };
   if (source.executionSetRef) {
     const taskId = createSessionId(commandId);
-    const prepared = await prepareProtocolExecutionSet(context, { workspace: { ...buildWorkspaceRef(origin), remoteSessionId: source.remoteSessionId }, taskId, requestId: commandId, execution: { mode: "worktree", collaboration: true, taskName: "Fork collaboration" }, mcpServers: record.executionMcpServers, forkSource: { executionSetId: source.executionSetRef.executionSetId, sessionId: record.app.sessionId } });
+    const prepared = await prepareProtocolExecutionSet(context, {
+      workspace: { ...buildWorkspaceRef(origin), remoteSessionId: source.remoteSessionId },
+      taskId,
+      requestId: commandId,
+      execution: { mode: "worktree", collaboration: true, taskName: "Fork collaboration" },
+      mcpServers: record.executionMcpServers,
+      forkSource: {
+        executionSetId: source.executionSetRef.executionSetId,
+        sessionId: record.app.sessionId,
+      },
+    });
     assertForkSourceIdle(record);
     return { taskId, ...prepared };
   }

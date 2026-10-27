@@ -11,10 +11,14 @@ function fixture() {
   let state: WorkflowRunsState | undefined;
   let sequence = 0;
   const send = (eventType: string, payload: Record<string, unknown>, occurredAt?: number) => {
-    state = reduceWorkflowRunsState(state, {
-      runId: "run-one", sequence: ++sequence, eventType, payload,
-      ...(occurredAt === undefined ? {} : { occurredAt }),
-    }) ?? state;
+    state =
+      reduceWorkflowRunsState(state, {
+        runId: "run-one",
+        sequence: ++sequence,
+        eventType,
+        payload,
+        ...(occurredAt === undefined ? {} : { occurredAt }),
+      }) ?? state;
   };
   send("run-started", {});
   send("node-queued", { instance, kind: "ask" });
@@ -29,7 +33,11 @@ test("actor FIFO and run capacity are distinct queued observations, not provider
   assert.deepEqual(f.node().queue, { cause: "actor-fifo", since: 1_000, blockedBy });
   f.send("node-admission", { instance, cause: "actor-fifo", blockedBy }, 1_100);
   assert.equal(f.node().queue?.since, 1_000);
-  f.send("node-admission", { instance, cause: "actor-fifo", blockedBy: { ...blockedBy, attempt: 2 } }, 1_150);
+  f.send(
+    "node-admission",
+    { instance, cause: "actor-fifo", blockedBy: { ...blockedBy, attempt: 2 } },
+    1_150,
+  );
   assert.equal(f.node().queue?.since, 1_150);
   f.send("node-admission", { instance, cause: "run-capacity" }, 1_200);
   assert.deepEqual(f.node().queue, { cause: "run-capacity", since: 1_200 });
@@ -67,10 +75,16 @@ test("stale, foreign-attempt, paused or dispatched admission cannot overwrite cu
   f.send("node-admission", { instance: next, cause: "actor-fifo", blockedBy }, 2_200);
   assert.equal(f.node().queue?.cause, "actor-fifo");
   const before = f.state();
-  assert.equal(reduceWorkflowRunsState(before, {
-    runId: "run-one", sequence: 1, eventType: "node-admission",
-    payload: { instance: next, cause: "run-capacity" }, occurredAt: 3_000,
-  }), null);
+  assert.equal(
+    reduceWorkflowRunsState(before, {
+      runId: "run-one",
+      sequence: 1,
+      eventType: "node-admission",
+      payload: { instance: next, cause: "run-capacity" },
+      occurredAt: 3_000,
+    }),
+    null,
+  );
   f.send("node-admission", { instance: { ...instance, attempt: 3 }, cause: "run-capacity" }, 2_500);
   assert.equal(f.node().queue?.cause, "actor-fifo");
   f.send("node-dispatched", { instance: next });
@@ -84,11 +98,13 @@ test("queue facts survive replay without inventing source time and use strict bo
   assert.deepEqual(f.node().queue, { cause: "run-capacity" });
   workflowRunNodeSchema.parse(f.node());
   for (const value of [
-    { cause: "provider" }, { cause: "actor-fifo", since: -1 },
+    { cause: "provider" },
+    { cause: "actor-fifo", since: -1 },
     { cause: "actor-fifo", blockedBy: { siteId: "x".repeat(65), ordinal: 1 } },
     { cause: "actor-fifo", blockedBy: { ...blockedBy, attempt: 0 } },
     { cause: "run-capacity", secret: "raw" },
-  ]) assert.equal(workflowNodeQueueSchema.safeParse(value).success, false);
+  ])
+    assert.equal(workflowNodeQueueSchema.safeParse(value).success, false);
   f.send("run-settled", { status: "stopped", stopReason: "user" });
   f.send("node-admission", { instance, cause: "actor-fifo", blockedBy }, 4_000);
   assert.equal(f.node().queue?.cause, "run-capacity");

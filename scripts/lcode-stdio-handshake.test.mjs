@@ -47,7 +47,12 @@ function runHandshake({ dataBaseDirEnv }) {
       fn(value);
     };
     const timer = setTimeout(() => {
-      finish(rejectTest, new Error(`handshake timeout; stdout=${stdout.slice(0, 400)} stderr=${stderr.slice(-1500)}`));
+      finish(
+        rejectTest,
+        new Error(
+          `handshake timeout; stdout=${stdout.slice(0, 400)} stderr=${stderr.slice(-1500)}`,
+        ),
+      );
     }, 30_000);
     child.on("error", (err) => {
       clearTimeout(timer);
@@ -114,7 +119,11 @@ test("stdio 握手往返：server 发合法 lcode-hello，ack 被 schema 校验�
     assert.equal(helloFrame.arch, process.arch);
     assert.equal(typeof helloFrame.pid, "number");
     // ack 被 zod schema 接受（改名后的 lcode-hello-ack literal 校验通过）
-    assert.match(stderr, /client connected: lcode-brand-check/, `ack 未被接受；stderr=${stderr.slice(-1200)}`);
+    assert.match(
+      stderr,
+      /client connected: lcode-brand-check/,
+      `ack 未被接受；stderr=${stderr.slice(-1200)}`,
+    );
     assert.doesNotMatch(stderr, /Invalid hello-ack|Failed to parse hello-ack/);
     assert.ok(stderr.includes("lcode-server:stdio"), "log 前缀缺失");
     // 旧名回退生效：进程按 ZCODE_DATA_BASE_DIR 指向的目录初始化（启动阶段无 fatal 路径错误）

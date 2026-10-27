@@ -7,7 +7,7 @@ const file = (toolName: string, file_path: string, readOnly = false) => ({
   toolName,
   toolInput: { file_path },
   readOnly,
-  sideEffectScope: readOnly ? "none" as const : "workspace" as const,
+  sideEffectScope: readOnly ? ("none" as const) : ("workspace" as const),
   workingDirectory: cwd,
   workspaceRoot: cwd,
 });
@@ -36,13 +36,15 @@ test("unknown workspace writes wait for all file readers, but two readers coexis
   const releaseRead = await gate.acquire(file("Read", "package.json", true));
   const releaseRead2 = await gate.acquire(file("Read", "package.json", true));
   let admitted = false;
-  const shell = gate.acquire({
-    ...file("Bash", "untrusted"),
-    toolInput: { command: "echo > some-file" },
-  }).then((release) => {
-    admitted = true;
-    return release;
-  });
+  const shell = gate
+    .acquire({
+      ...file("Bash", "untrusted"),
+      toolInput: { command: "echo > some-file" },
+    })
+    .then((release) => {
+      admitted = true;
+      return release;
+    });
   await Promise.resolve();
   assert.equal(admitted, false);
   releaseRead();

@@ -110,24 +110,26 @@ export function useSidebarWorktrees(tabs: WorkspaceTabState[]): SidebarWorktrees
               key,
               token,
               unavailable: false,
-              entries: bindings.filter((binding) => binding.ownerRef?.kind !== "executionSet").map((binding) => {
-                const originKey =
-                  binding.originalWorkspaceIdentity?.trim() || binding.originalWorkspacePath;
-                const project = tabs.find(
-                  (tab) => (tab.workspaceIdentity?.trim() || tab.workspacePath) === originKey,
-                );
-                // list 同时接受原项目与执行 scope；一棵树只按 owner 原项目展示一次，不能复制成两个树项。
-                const canonicalOrigin = project ?? {
-                  ...origin,
-                  workspacePath: binding.originalWorkspacePath,
-                  workspaceIdentity: binding.originalWorkspaceIdentity,
-                  remoteSessionId: lookup.get(key)?.remoteSessionId,
-                  label:
-                    binding.originalWorkspacePath.replace(/\\/gu, "/").split("/").at(-1) ||
-                    origin.label,
-                };
-                return { binding, origin: canonicalOrigin, sourceKey: project ? originKey : key };
-              }),
+              entries: bindings
+                .filter((binding) => binding.ownerRef?.kind !== "executionSet")
+                .map((binding) => {
+                  const originKey =
+                    binding.originalWorkspaceIdentity?.trim() || binding.originalWorkspacePath;
+                  const project = tabs.find(
+                    (tab) => (tab.workspaceIdentity?.trim() || tab.workspacePath) === originKey,
+                  );
+                  // list 同时接受原项目与执行 scope；一棵树只按 owner 原项目展示一次，不能复制成两个树项。
+                  const canonicalOrigin = project ?? {
+                    ...origin,
+                    workspacePath: binding.originalWorkspacePath,
+                    workspaceIdentity: binding.originalWorkspaceIdentity,
+                    remoteSessionId: lookup.get(key)?.remoteSessionId,
+                    label:
+                      binding.originalWorkspacePath.replace(/\\/gu, "/").split("/").at(-1) ||
+                      origin.label,
+                  };
+                  return { binding, origin: canonicalOrigin, sourceKey: project ? originKey : key };
+                }),
               error: undefined,
             };
           } catch (error) {

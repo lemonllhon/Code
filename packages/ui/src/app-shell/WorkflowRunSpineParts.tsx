@@ -24,10 +24,14 @@ export function WorkflowPillStepCounts({ asks, reads }: { asks: number; reads: n
   const { intl } = useLCodeIntl();
   const counts: string[] = [];
   if (asks > 0) {
-    counts.push(intl.formatMessage({ id: "chat.toolCall.workflow.graph.card.tasks" }, { count: asks }));
+    counts.push(
+      intl.formatMessage({ id: "chat.toolCall.workflow.graph.card.tasks" }, { count: asks }),
+    );
   }
   if (reads > 0) {
-    counts.push(intl.formatMessage({ id: "chat.toolCall.workflow.graph.card.reads" }, { count: reads }));
+    counts.push(
+      intl.formatMessage({ id: "chat.toolCall.workflow.graph.card.reads" }, { count: reads }),
+    );
   }
   if (counts.length === 0) return null;
   return (

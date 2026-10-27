@@ -28,11 +28,7 @@ async function hasActiveExecutions(
   if (consumers.some((ref) => ref.state === "active" && ref.kind !== "session")) return true;
   for (const id of await options.store.listServiceIds(environmentId)) {
     const receipt = await options.store.readServiceReceipt(environmentId, id);
-    if (
-      !receipt ||
-      !hasServiceExitProof(receipt)
-    )
-      return true;
+    if (!receipt || !hasServiceExitProof(receipt)) return true;
   }
   return false;
 }

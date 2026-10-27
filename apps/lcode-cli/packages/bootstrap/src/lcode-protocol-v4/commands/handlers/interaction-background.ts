@@ -268,7 +268,11 @@ async function reviseWorkflowAsk(
     error.reasonCode = `${WORKFLOW_ASK_REVISION_REJECTED_FAULT_PREFIX}${result.reason}`;
     throw error;
   }
-  return { type: "reviseWorkflowAsk", runId: result.runId, invalidatedSites: result.invalidatedSites };
+  return {
+    type: "reviseWorkflowAsk",
+    runId: result.runId,
+    invalidatedSites: result.invalidatedSites,
+  };
 }
 
 /**
@@ -341,7 +345,9 @@ async function amendWorkflowRunSettings(
   const result = await record.app.amendWorkflowRunSettings({
     runId: payload.workId,
     ...(payload.subagentModel === undefined ? {} : { subagentModel: payload.subagentModel }),
-    ...(payload.subagentSelection === undefined ? {} : { subagentSelection: payload.subagentSelection }),
+    ...(payload.subagentSelection === undefined
+      ? {}
+      : { subagentSelection: payload.subagentSelection }),
     ...(payload.maxConcurrency === undefined ? {} : { maxConcurrency: payload.maxConcurrency }),
   });
   if (!result.ok) throw new V4WorkflowRunSettingsRejectedError(result.reason, result.message);

@@ -3,6 +3,12 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { maxSatisfying, valid, validRange } from "semver";
 import { withFileLock } from "@lcode/shared/node";
 import type { ToolBackendPort } from "../app/ports.js";
+import type {
+  ToolBackendOptions,
+  ToolVersionResolutionParams,
+  ToolInstallParams,
+} from "./backendOptions.js";
+import { lastOutputLine, parseRemoteVersions } from "./backendOutput.js";
 import {
   backendExecutableName,
   backendPlatformKey,
@@ -25,7 +31,8 @@ import {
   runBackendCommand as runAbsoluteCommand,
   throwIfBackendAborted as throwIfAborted,
 } from "./backendCommand.js";
-const EXACT_SEMVER = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
+const EXACT_SEMVER =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
 const SUPPORTED_TOOLS = new Set(["node", "pnpm"]);
 /**
  * 工具后端 port 与构建期绑定的便携 mise 适配（spec §5/§9.4）。
@@ -33,33 +40,11 @@ const SUPPORTED_TOOLS = new Set(["node", "pnpm"]);
  * 后端版本、平台、配置目录和工具 allowlist 都由本适配器固定，项目 cwd 与未审核 MISE_* 不参与执行。
  */
 
-export interface ToolBackendOptions {
-  /** HostDataRoot 下 runtime-environments 数据目录（tool-backends/tool-store 同级）。 */
-  dataDir: string;
-  /** 构建期随应用提供的绝对 mise 可执行文件路径。 */
-  backendPath?: string;
-  /** Host 注入的受控网络 transport；仅用于工具安装与范围版本查询。 */
-  fetch?: typeof globalThis.fetch;
-  /** Host 注入的受控网络环境；只用于 mise 子进程，不能由 fetch 替代。 */
-  resolveEnv?: () => Promise<NodeJS.ProcessEnv>;
-  /** 测试/打包校验使用的平台覆盖；生产默认读取当前 Node 平台。 */
-  platform?: BackendPlatform;
-  fetchTimeoutMs?: number;
-}
-
-export interface ToolVersionResolutionParams {
-  key: string;
-  constraint: string;
-  signal?: AbortSignal;
-}
-
-export interface ToolInstallParams {
-  key: string;
-  version: string;
-  /** pnpm 必须使用同一冻结计划已安装的受管 Node，不借宿主 Node。 */
-  nodePath?: string;
-  signal?: AbortSignal;
-}
+export type {
+  ToolBackendOptions,
+  ToolVersionResolutionParams,
+  ToolInstallParams,
+} from "./backendOptions.js";
 
 /** 固定后端版本与官方资产摘要（由 backendArchive 维护单一常量源）。 */
 export { MISE_BACKEND_VERSION, MISE_ASSET_DIGESTS } from "./backendArchive.js";
@@ -89,34 +74,6 @@ function miseArgs(...args: string[]): string[] {
   return ["--no-config", ...args];
 }
 
-function lastOutputLine(output: string): string {
-  const lines = output
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-  return lines.at(-1) ?? "";
-}
-
-function parseRemoteVersions(output: string): string[] {
-  const trimmed = output.trim();
-  const start = trimmed.indexOf("[");
-  const end = trimmed.lastIndexOf("]");
-  if (start < 0 || end <= start) throw new Error("mise ls-remote returned invalid JSON");
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed.slice(start, end + 1));
-  } catch (error) {
-    throw new Error(`mise ls-remote returned invalid JSON: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  if (!Array.isArray(parsed)) throw new Error("mise ls-remote returned a non-array result");
-  const versions: string[] = [];
-  for (const item of parsed) {
-    const value = typeof item === "string" ? item : item && typeof item === "object" && "version" in item ? item.version : undefined;
-    if (typeof value === "string" && valid(value) === value) versions.push(value);
-  }
-  return [...new Set(versions)];
-}
-
 function samePath(left: string, right: string, platform: BackendPlatform): boolean {
   const a = resolve(left);
   const b = resolve(right);
@@ -127,13 +84,15 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
   resolveVersion(params: ToolVersionResolutionParams): Promise<string>;
 } {
   const root = resolve(options.dataDir);
-  const platformResult: BackendPlatform | Error = options.platform ?? (() => {
-    try {
-      return detectBackendPlatform();
-    } catch (error) {
-      return error instanceof Error ? error : new Error(String(error));
-    }
-  })();
+  const platformResult: BackendPlatform | Error =
+    options.platform ??
+    (() => {
+      try {
+        return detectBackendPlatform();
+      } catch (error) {
+        return error instanceof Error ? error : new Error(String(error));
+      }
+    })();
   const platform = platformResult instanceof Error ? undefined : platformResult;
   const platformFailure = platformResult instanceof Error ? platformResult : undefined;
   const fixedBackendPath = options.backendPath
@@ -141,9 +100,10 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
       ? resolve(options.backendPath)
       : undefined
     : undefined;
-  const backendPathFailure = options.backendPath && !fixedBackendPath
-    ? backendError("backendPath must be an absolute path")
-    : undefined;
+  const backendPathFailure =
+    options.backendPath && !fixedBackendPath
+      ? backendError("backendPath must be an absolute path")
+      : undefined;
   const platformKey = platform ? backendPlatformKey(platform) : undefined;
   const backendStoreRoot = platformKey
     ? join(root, "tool-store", "mise", MISE_BACKEND_VERSION, platformKey)
@@ -166,7 +126,10 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
       throw backendError("the bundled mise backend is missing; runtime download is disabled");
     }
     const expectedName = backendExecutableName(requirePlatform());
-    if (fixedBackendPath.toLowerCase().endsWith("/") || fixedBackendPath.toLowerCase().endsWith("\\")) {
+    if (
+      fixedBackendPath.toLowerCase().endsWith("/") ||
+      fixedBackendPath.toLowerCase().endsWith("\\")
+    ) {
       throw backendError("backendPath must name the bundled executable");
     }
     if (fixedBackendPath.split(/[\\/]/u).at(-1)?.toLowerCase() !== expectedName.toLowerCase()) {
@@ -176,7 +139,8 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
   }
 
   async function dataEnv(nodePath?: string): Promise<NodeJS.ProcessEnv> {
-    if (!miseDataDir || !miseConfigDir || !miseCacheDir) throw backendError("host platform is unavailable");
+    if (!miseDataDir || !miseConfigDir || !miseCacheDir)
+      throw backendError("host platform is unavailable");
     await Promise.all([
       mkdir(miseDataDir, { recursive: true }),
       mkdir(miseConfigDir, { recursive: true }),
@@ -190,7 +154,13 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
       // Windows 环境键不区分大小写；旧逻辑会保留 Path/混合大小写 MISE_*，绕过冻结覆盖。
       // NODE_OPTIONS/NODE_PATH 也不能把宿主预加载脚本或模块解析带进受管版本验证。
       if (normalized === "PATH") inheritedPath = value;
-      else if (!normalized.startsWith("MISE_") && normalized !== "NODE_OPTIONS" && normalized !== "NODE_PATH" && value !== undefined) env[key] = value;
+      else if (
+        !normalized.startsWith("MISE_") &&
+        normalized !== "NODE_OPTIONS" &&
+        normalized !== "NODE_PATH" &&
+        value !== undefined
+      )
+        env[key] = value;
     }
     if (nodePath) {
       const delimiter = requirePlatform().platform === "win32" ? ";" : ":";
@@ -208,7 +178,9 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
     const currentPlatform = requirePlatform();
     const executable = requireBackendPath();
     const entry = await lstat(executable).catch((error) => {
-      throw backendError(`bundled mise backend is missing: ${error instanceof Error ? error.message : String(error)}`);
+      throw backendError(
+        `bundled mise backend is missing: ${error instanceof Error ? error.message : String(error)}`,
+      );
     });
     if (!entry.isFile()) throw backendError("bundled mise backend is not a regular file");
     const resolved = await realpath(executable);
@@ -218,7 +190,9 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
       platform: currentPlatform,
       archiveSha256: MISE_ASSET_DIGESTS[backendPlatformKey(currentPlatform)],
     });
-    const result = await runAbsoluteCommand(executable, miseArgs("version"), await dataEnv(), { signal });
+    const result = await runAbsoluteCommand(executable, miseArgs("version"), await dataEnv(), {
+      signal,
+    });
     if (result.code !== 0) {
       throw backendError(`bundled mise version probe failed: ${result.stderr.slice(-2000)}`);
     }
@@ -227,9 +201,16 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
     const versionLine = result.stdout
       .split(/\r?\n/u)
       .map((line) => line.trim())
-      .find((line) => new RegExp(`^${expectedVersion.replaceAll(".", "\\.")}\\s+${expectedPlatform}(?:\\s|$)`, "u").test(line));
+      .find((line) =>
+        new RegExp(
+          `^${expectedVersion.replaceAll(".", "\\.")}\\s+${expectedPlatform}(?:\\s|$)`,
+          "u",
+        ).test(line),
+      );
     if (!versionLine) {
-      throw backendError(`bundled mise version/platform mismatch; expected ${expectedVersion} ${expectedPlatform}`);
+      throw backendError(
+        `bundled mise version/platform mismatch; expected ${expectedVersion} ${expectedPlatform}`,
+      );
     }
     return resolved;
   }
@@ -266,14 +247,20 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
     return selected;
   }
 
-  async function queryInstallRoot(key: "node" | "pnpm", version: string, signal?: AbortSignal, nodePath?: string): Promise<string> {
+  async function queryInstallRoot(
+    key: "node" | "pnpm",
+    version: string,
+    signal?: AbortSignal,
+    nodePath?: string,
+  ): Promise<string> {
     const result = await runAbsoluteCommand(
       requireBackendPath(),
       miseArgs("where", `${key}@${version}`),
       await dataEnv(nodePath),
       { signal },
     );
-    if (result.code !== 0) throw new Error(`mise where ${key}@${version} failed: ${result.stderr.slice(-2000)}`);
+    if (result.code !== 0)
+      throw new Error(`mise where ${key}@${version} failed: ${result.stderr.slice(-2000)}`);
     const candidate = lastOutputLine(result.stdout);
     if (!candidate || !isAbsolute(candidate)) {
       throw new Error(`mise where ${key}@${version} returned a non-absolute path`);
@@ -295,7 +282,7 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
     signal?: AbortSignal,
     nodePath?: string,
   ): Promise<void> {
-    const script = key === "pnpm" && await isNodeLauncher(toolPath);
+    const script = key === "pnpm" && (await isNodeLauncher(toolPath));
     if (script && !nodePath) throw new Error("pnpm requires a frozen nodePath");
     // 根因：直接 execFile .cjs/.cmd 在 Windows 失败，Unix shebang 又会借 PATH 上的 Node。
     // 脚本显式交给冻结 Node；原生 pnpm 则保留原生入口并固定其子进程 PATH。
@@ -305,7 +292,8 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
       await dataEnv(nodePath),
       { signal, timeoutMs: 120_000 },
     );
-    if (result.code !== 0) throw new Error(`${key} --version failed: ${result.stderr.slice(-2000)}`);
+    if (result.code !== 0)
+      throw new Error(`${key} --version failed: ${result.stderr.slice(-2000)}`);
     const actual = lastOutputLine(result.stdout);
     const expected = key === "node" ? `v${version}` : version;
     if (actual !== expected) {
@@ -313,15 +301,25 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
     }
   }
 
-  async function requireFrozenNode(nodePath: string | undefined, signal?: AbortSignal): Promise<string> {
-    if (!nodePath || !isAbsolute(nodePath)) throw new Error("pnpm requires an absolute frozen nodePath");
+  async function requireFrozenNode(
+    nodePath: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    if (!nodePath || !isAbsolute(nodePath))
+      throw new Error("pnpm requires an absolute frozen nodePath");
     if (!miseDataDir || !toolStoreDir) throw backendError("tool store is unavailable on this host");
     const versionsRoot = await realpathWithin(toolStoreDir, join(miseDataDir, "installs", "node"));
-    if (!isPathWithin(versionsRoot, nodePath)) throw new Error("pnpm nodePath is outside the managed Node store");
+    if (!isPathWithin(versionsRoot, nodePath))
+      throw new Error("pnpm nodePath is outside the managed Node store");
     const canonical = await realpathWithin(versionsRoot, nodePath);
     const version = relative(versionsRoot, canonical).split(sep)[0];
-    if (!version || !isExactVersion(version)) throw new Error("pnpm nodePath has no frozen managed Node version");
-    const expected = join(versionsRoot, version, toolExecutableCandidates("node", requirePlatform())[0]!);
+    if (!version || !isExactVersion(version))
+      throw new Error("pnpm nodePath has no frozen managed Node version");
+    const expected = join(
+      versionsRoot,
+      version,
+      toolExecutableCandidates("node", requirePlatform())[0]!,
+    );
     if (!samePath(expected, canonical, requirePlatform()) || !(await lstat(canonical)).isFile()) {
       throw new Error("pnpm nodePath is not the frozen managed Node executable");
     }
@@ -333,35 +331,45 @@ export function createToolBackend(options: ToolBackendOptions): ToolBackendPort 
     const key = validateToolKey(params.key);
     const version = exactVersion(params.version);
     throwIfAborted(params.signal);
-    const nodePath = key === "pnpm" ? await requireFrozenNode(params.nodePath, params.signal) : undefined;
+    const nodePath =
+      key === "pnpm" ? await requireFrozenNode(params.nodePath, params.signal) : undefined;
     await verifyBackend(params.signal);
     if (!toolStoreDir || !miseDataDir) throw backendError("tool store is unavailable on this host");
     const lockName = `${platformKey}-${key}-${version}`.replace(/[^A-Za-z0-9._-]/gu, "_");
     let toolPath: string | undefined;
-    await withFileLock(join(toolStoreDir, `${lockName}.lock`), async () => {
-      throwIfAborted(params.signal);
-      const cached = await lstat(join(miseDataDir, "installs", key, version)).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") return undefined;
-        throw error;
-      });
-      // 根因：即便确切版本已缓存，mise install 仍会联网查索引；同锁内验证缓存后直接复用。
-      // 已有目录损坏必须失败，不能重装覆盖或放宽路径/版本校验；仅缺失版本走安装。
-      if (!cached) {
-        const result = await runAbsoluteCommand(
-          requireBackendPath(), miseArgs("install", `${key}@${version}`),
-          await dataEnv(nodePath), { signal: params.signal },
+    await withFileLock(
+      join(toolStoreDir, `${lockName}.lock`),
+      async () => {
+        throwIfAborted(params.signal);
+        const cached = await lstat(join(miseDataDir, "installs", key, version)).catch(
+          (error: NodeJS.ErrnoException) => {
+            if (error.code === "ENOENT") return undefined;
+            throw error;
+          },
         );
-        if (result.code !== 0) throw new Error(`mise install ${key}@${version} failed: ${result.stderr.slice(-2000)}`);
-      }
-      const installRoot = await queryInstallRoot(key, version, params.signal, nodePath);
-      const executable = await resolveToolExecutable(key, installRoot, requirePlatform());
-      await verifyToolVersion(key, version, executable, params.signal, nodePath);
-      throwIfAborted(params.signal);
-      toolPath = executable;
-    }, {
-      // 首次工具下载通常超过共享文件写入锁的 8 秒默认值；仍按活 owner 互斥，不按时间抢锁。
-      lockMaxWaitMs: BACKEND_COMMAND_TIMEOUT_MS + 240_000,
-    });
+        // 根因：即便确切版本已缓存，mise install 仍会联网查索引；同锁内验证缓存后直接复用。
+        // 已有目录损坏必须失败，不能重装覆盖或放宽路径/版本校验；仅缺失版本走安装。
+        if (!cached) {
+          const result = await runAbsoluteCommand(
+            requireBackendPath(),
+            miseArgs("install", `${key}@${version}`),
+            await dataEnv(nodePath),
+            { signal: params.signal },
+          );
+          if (result.code !== 0)
+            throw new Error(`mise install ${key}@${version} failed: ${result.stderr.slice(-2000)}`);
+        }
+        const installRoot = await queryInstallRoot(key, version, params.signal, nodePath);
+        const executable = await resolveToolExecutable(key, installRoot, requirePlatform());
+        await verifyToolVersion(key, version, executable, params.signal, nodePath);
+        throwIfAborted(params.signal);
+        toolPath = executable;
+      },
+      {
+        // 首次工具下载通常超过共享文件写入锁的 8 秒默认值；仍按活 owner 互斥，不按时间抢锁。
+        lockMaxWaitMs: BACKEND_COMMAND_TIMEOUT_MS + 240_000,
+      },
+    );
     if (!toolPath) throw new Error(`mise install ${key}@${version} produced no tool path`);
     return { toolPath };
   }

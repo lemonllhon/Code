@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { access, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -29,22 +38,60 @@ async function fixture() {
     return { path, executable, lock: join(platformRoot, `${PLATFORM}-node-${version}.lock`) };
   }
   function manifest(toolPath: string): FrozenManifest {
-    return { schemaVersion: 1, backendVersion: BACKEND, os: "windows", arch: "x64",
-      tools: [{ key: "node", version: "24.14.0", source: "app-default", installStrategy: "managed-tool-store", toolPath }],
-      declarationDigest: "declaration", manifestDigest: "manifest", installStrategy: "frozen", createdAt: AT };
+    return {
+      schemaVersion: 1,
+      backendVersion: BACKEND,
+      os: "windows",
+      arch: "x64",
+      tools: [
+        {
+          key: "node",
+          version: "24.14.0",
+          source: "app-default",
+          installStrategy: "managed-tool-store",
+          toolPath,
+        },
+      ],
+      declarationDigest: "declaration",
+      manifestDigest: "manifest",
+      installStrategy: "frozen",
+      createdAt: AT,
+    };
   }
   async function environment(toolPath: string, overrides: Partial<RuntimeEnvironmentRecord> = {}) {
-    const record: RuntimeEnvironmentRecord = { environmentId: ENV_ID, scope: { workspacePath: join(root, "checkout") },
-      status: "released", purpose: "worktree", currentRevision: 1, manifestDigest: "manifest", createdAt: AT, updatedAt: AT, ...overrides };
+    const record: RuntimeEnvironmentRecord = {
+      environmentId: ENV_ID,
+      scope: { workspacePath: join(root, "checkout") },
+      status: "released",
+      purpose: "worktree",
+      currentRevision: 1,
+      manifestDigest: "manifest",
+      createdAt: AT,
+      updatedAt: AT,
+      ...overrides,
+    };
     await store.saveManifest(record.environmentId, 1, manifest(toolPath));
     await store.saveEnvironment(record);
     return record;
   }
-  const collect = (request: string, dryRun = false, budget = BUDGET) => resources.collect({
-    operationId: scopeKeyHash([request]), budget, dryRun,
-  });
-  return { root, dataDir, store, resources, platformRoot, tool, manifest, environment, collect,
-    close: () => rm(root, { recursive: true, force: true }) };
+  const collect = (request: string, dryRun = false, budget = BUDGET) =>
+    resources.collect({
+      operationId: scopeKeyHash([request]),
+      budget,
+      dryRun,
+    });
+  return {
+    root,
+    dataDir,
+    store,
+    resources,
+    platformRoot,
+    tool,
+    manifest,
+    environment,
+    collect,
+    close: () => rm(root, { recursive: true, force: true }),
+  };
 }
 
 test("dry run lists released zero-reference tools and downloads without touching private or bundled data", async () => {
@@ -61,7 +108,10 @@ test("dry run lists released zero-reference tools and downloads without touching
     const preview = await f.collect("preview", true);
     assert.equal(preview.status, "succeeded");
     assert.equal(preview.deletedEntries, 0);
-    assert.equal(preview.candidates.filter((candidate) => candidate.state === "eligible").length, 2);
+    assert.equal(
+      preview.candidates.filter((candidate) => candidate.state === "eligible").length,
+      2,
+    );
     await access(tool.executable);
     await access(download.executable);
     const deleted = await f.collect("delete");
@@ -71,7 +121,9 @@ test("dry run lists released zero-reference tools and downloads without touching
     await assert.rejects(access(download.path), { code: "ENOENT" });
     assert.equal(await readFile(join(dirs.data, "database"), "utf8"), "keep private");
     assert.equal(await readFile(bundled, "utf8"), "keep bundled");
-  } finally { await f.close(); }
+  } finally {
+    await f.close();
+  }
 });
 
 test("ready bindings protect their tools even when no consumer is currently running", async () => {
@@ -84,7 +136,9 @@ test("ready bindings protect their tools even when no consumer is currently runn
     assert.equal(result.protectedEntries, 1);
     assert.ok((result.summary.protectedReferences ?? 0) > 0);
     await access(tool.executable);
-  } finally { await f.close(); }
+  } finally {
+    await f.close();
+  }
 });
 
 test("a succeeded preparation's unresolved historical plan does not protect unrelated tools forever", async () => {
@@ -95,15 +149,27 @@ test("a succeeded preparation's unresolved historical plan does not protect unre
     await f.environment(ready.executable, { status: "ready", bindingId: "binding" });
     const plan = f.manifest(ready.executable);
     plan.tools = [{ key: "node", version: "24.14.0", source: "app-default" }];
-    await f.store.saveOperation({ operationId: "b".repeat(32), requestId: "succeeded", environmentId: ENV_ID,
-      status: "succeeded", stage: "ready", cancelRequested: false, targetRevision: 1, plan, createdAt: AT, updatedAt: AT });
+    await f.store.saveOperation({
+      operationId: "b".repeat(32),
+      requestId: "succeeded",
+      environmentId: ENV_ID,
+      status: "succeeded",
+      stage: "ready",
+      cancelRequested: false,
+      targetRevision: 1,
+      plan,
+      createdAt: AT,
+      updatedAt: AT,
+    });
     const result = await f.collect("settled-plan");
     assert.equal(result.status, "succeeded");
     assert.equal(result.protectedEntries, 1);
     assert.equal(result.deletedEntries, 1);
     await access(ready.executable);
     await assert.rejects(access(unused.executable), { code: "ENOENT" });
-  } finally { await f.close(); }
+  } finally {
+    await f.close();
+  }
 });
 
 for (const owner of ["consumer", "service"] as const) {
@@ -116,16 +182,40 @@ for (const owner of ["consumer", "service"] as const) {
       next.tools[0]!.version = "24.15.0";
       await f.environment(oldTool.executable, { currentRevision: 2 });
       await f.store.saveManifest(ENV_ID, 2, next);
-      if (owner === "consumer") await f.store.saveConsumers(ENV_ID, [{ environmentId: ENV_ID, revision: 1,
-        kind: "process", id: "old-process", ownerId: "host", ownerGeneration: 1, lease: "private", state: "active", createdAt: AT, updatedAt: AT }]);
-      else await f.store.saveServiceReceipt({ environmentId: ENV_ID, revision: 1, serviceId: "old-service", generation: 1,
-        state: "running", urls: ["http://127.0.0.1:3000"], startedAt: AT, healthCheckedAt: AT });
+      if (owner === "consumer")
+        await f.store.saveConsumers(ENV_ID, [
+          {
+            environmentId: ENV_ID,
+            revision: 1,
+            kind: "process",
+            id: "old-process",
+            ownerId: "host",
+            ownerGeneration: 1,
+            lease: "private",
+            state: "active",
+            createdAt: AT,
+            updatedAt: AT,
+          },
+        ]);
+      else
+        await f.store.saveServiceReceipt({
+          environmentId: ENV_ID,
+          revision: 1,
+          serviceId: "old-service",
+          generation: 1,
+          state: "running",
+          urls: ["http://127.0.0.1:3000"],
+          startedAt: AT,
+          healthCheckedAt: AT,
+        });
       const result = await f.collect(`old-${owner}`);
       assert.equal(result.protectedEntries, 1);
       assert.equal(result.deletedEntries, 1);
       await access(oldTool.executable);
       await assert.rejects(access(newTool.executable), { code: "ENOENT" });
-    } finally { await f.close(); }
+    } finally {
+      await f.close();
+    }
   });
 }
 
@@ -135,15 +225,25 @@ test("a live preparation globally protects unrelated candidates, including a can
     const tool = await f.tool();
     const second = await f.tool("24.15.0");
     await f.environment(tool.executable);
-    await f.store.saveOperation({ operationId: "b".repeat(32), requestId: "prepare", environmentId: "c".repeat(32),
-      status: "running", stage: "cancelling", cancelRequested: true, createdAt: AT, updatedAt: AT });
+    await f.store.saveOperation({
+      operationId: "b".repeat(32),
+      requestId: "prepare",
+      environmentId: "c".repeat(32),
+      status: "running",
+      stage: "cancelling",
+      cancelRequested: true,
+      createdAt: AT,
+      updatedAt: AT,
+    });
     const result = await f.collect("live-prepare");
     assert.equal(result.status, "blocked");
     assert.equal(result.deletedEntries, 0);
     assert.equal(result.protectedEntries, 2);
     await access(tool.executable);
     await access(second.executable);
-  } finally { await f.close(); }
+  } finally {
+    await f.close();
+  }
 });
 
 test("a preparation lease protects globally even if its operation was marked cancelled", async () => {
@@ -158,7 +258,10 @@ test("a preparation lease protects globally even if its operation was marked can
     assert.equal(result.status, "blocked");
     assert.equal(result.deletedEntries, 0);
     await access(tool.executable);
-  } finally { await release?.(); await f.close(); }
+  } finally {
+    await release?.();
+    await f.close();
+  }
 });
 
 test("cancelled install remains protected by the exact toolBackend lock, never reclaimed by age", async () => {
@@ -167,8 +270,16 @@ test("cancelled install remains protected by the exact toolBackend lock, never r
   try {
     const tool = await f.tool();
     await f.environment(tool.executable);
-    await f.store.saveOperation({ operationId: "b".repeat(32), requestId: "cancelled-install", environmentId: ENV_ID,
-      status: "cancelled", stage: "cancelled", cancelRequested: true, createdAt: AT, updatedAt: AT });
+    await f.store.saveOperation({
+      operationId: "b".repeat(32),
+      requestId: "cancelled-install",
+      environmentId: ENV_ID,
+      status: "cancelled",
+      stage: "cancelled",
+      cancelRequested: true,
+      createdAt: AT,
+      updatedAt: AT,
+    });
     release = await acquireFileLock(tool.lock, [], 0, 0);
     const lockDir = `${tool.lock}.lock`;
     const ownerFile = join(lockDir, (await readdir(lockDir))[0]!);
@@ -180,9 +291,13 @@ test("cancelled install remains protected by the exact toolBackend lock, never r
     assert.equal(blocked.status, "blocked");
     await access(ownerFile);
     await access(tool.executable);
-    await release(); release = undefined;
+    await release();
+    release = undefined;
     assert.equal((await f.collect("unlocked")).deletedEntries, 1);
-  } finally { await release?.(); await f.close(); }
+  } finally {
+    await release?.();
+    await f.close();
+  }
 });
 
 for (const kind of ["records", "manifests", "consumers", "services", "operations"] as const) {
@@ -199,7 +314,9 @@ for (const kind of ["records", "manifests", "consumers", "services", "operations
       assert.notEqual(result.status, "succeeded");
       assert.notEqual(result.summary.status, "complete");
       await access(tool.executable);
-    } finally { await f.close(); }
+    } finally {
+      await f.close();
+    }
   });
 }
 
@@ -213,7 +330,9 @@ test("entry budget exhaustion while proving references blocks all candidates", a
     assert.equal(result.deletedEntries, 0);
     assert.equal(result.summary.status, "partial");
     await access(tool.executable);
-  } finally { await f.close(); }
+  } finally {
+    await f.close();
+  }
 });
 
 test("redirected tool trees fail closed without removing other candidates or user data", async () => {
@@ -224,13 +343,19 @@ test("redirected tool trees fail closed without removing other candidates or use
     const outside = join(f.root, "user-data");
     await mkdir(outside);
     await writeFile(join(outside, "database"), "keep");
-    await symlink(outside, join(tool.path, "redirect"), process.platform === "win32" ? "junction" : "dir");
+    await symlink(
+      outside,
+      join(tool.path, "redirect"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
     const result = await f.collect("symlink");
     assert.equal(result.deletedEntries, 0);
     assert.notEqual(result.status, "succeeded");
     assert.equal(await readFile(join(outside, "database"), "utf8"), "keep");
     await access(tool.executable);
-  } finally { await f.close(); }
+  } finally {
+    await f.close();
+  }
 });
 
 test("GC journal replays the same result across adapters without deleting a reinstalled tool", async () => {
@@ -246,7 +371,9 @@ test("GC journal replays the same result across adapters without deleting a rein
     assert.deepEqual(await createRuntimeResources(f.dataDir).collect(params), result);
     await access(tool.executable);
     await assert.rejects(f.resources.collect({ ...params, dryRun: true }), /stale-reference/iu);
-  } finally { await f.close(); }
+  } finally {
+    await f.close();
+  }
 });
 
 test("orphan manifests and missing old revisions prevent a false complete reference proof", async () => {
@@ -262,5 +389,7 @@ test("orphan manifests and missing old revisions prevent a false complete refere
     assert.equal(orphan.deletedEntries, 0);
     assert.notEqual(orphan.status, "succeeded");
     await access(tool.executable);
-  } finally { await f.close(); }
+  } finally {
+    await f.close();
+  }
 });

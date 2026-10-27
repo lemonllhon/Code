@@ -11,9 +11,7 @@ export function createAnthropicCompatFetch(
     const compatibleInit = applyAnthropicRequestBodyCompatibility(init);
     const response = await baseFetch(
       input,
-      options.speed === "fast"
-        ? withAnthropicFastModeBeta(input, compatibleInit)
-        : compatibleInit,
+      options.speed === "fast" ? withAnthropicFastModeBeta(input, compatibleInit) : compatibleInit,
     );
     return rewriteAnthropicJsonThinkingResponse(filterAnthropicStream(response));
   };

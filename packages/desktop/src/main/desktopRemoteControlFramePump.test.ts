@@ -26,7 +26,11 @@ test("帧泵把合法 Regular 帧剥头后转发到 port", () => {
   const { ws, sent } = makeWsSide();
   const { port, posted } = makePortSide();
   const pauses: boolean[] = [];
-  const pump = createRemoteControlFramePump({ ws, port, setTransportPaused: (p) => pauses.push(p) });
+  const pump = createRemoteControlFramePump({
+    ws,
+    port,
+    setTransportPaused: (p) => pauses.push(p),
+  });
   const payload = new Uint8Array([9, 8, 7, 6]);
   pump.handleWsBinary(encodeRemoteControlRegularFrame(payload));
   assert.equal(posted.length, 1);
@@ -39,7 +43,11 @@ test("帧泵丢弃短帧/非 Regular 帧/长度不匹配帧/超限帧并计数",
   const { ws, closes } = makeWsSide();
   const { port, posted } = makePortSide();
   const violations: string[] = [];
-  const pump = createRemoteControlFramePump({ ws, port, onViolation: (v) => violations.push(v.reason) });
+  const pump = createRemoteControlFramePump({
+    ws,
+    port,
+    onViolation: (v) => violations.push(v.reason),
+  });
 
   pump.handleWsBinary(new Uint8Array(5));
   const badType = new Uint8Array(REMOTE_CONTROL_WS_HEADER_SIZE + 2);
@@ -111,7 +119,11 @@ test("port 流控对象不穿越 WS,只驱动反压边沿", () => {
   const { ws, sent } = makeWsSide();
   const { port } = makePortSide();
   const pauses: boolean[] = [];
-  const pump = createRemoteControlFramePump({ ws, port, setTransportPaused: (p) => pauses.push(p) });
+  const pump = createRemoteControlFramePump({
+    ws,
+    port,
+    setTransportPaused: (p) => pauses.push(p),
+  });
   pump.handlePortMessage({ __lcodeRpcControl: "connection-flow-v1", state: "saturated" });
   assert.deepEqual(pauses, [true]);
   pump.handlePortMessage({ __lcodeRpcControl: "connection-flow-v1", state: "saturated" });
@@ -143,7 +155,11 @@ test("stop 后幂等忽略两侧输入并解除反压", () => {
   const { ws, sent, closes } = makeWsSide();
   const { port, posted } = makePortSide();
   const pauses: boolean[] = [];
-  const pump = createRemoteControlFramePump({ ws, port, setTransportPaused: (p) => pauses.push(p) });
+  const pump = createRemoteControlFramePump({
+    ws,
+    port,
+    setTransportPaused: (p) => pauses.push(p),
+  });
   pump.handlePortMessage({ __lcodeRpcControl: "connection-flow-v1", state: "saturated" });
   pump.stop();
   pump.stop();

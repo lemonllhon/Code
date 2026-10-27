@@ -13,13 +13,16 @@ export async function prepareLCodeTelemetryEnv(
   env: NodeJS.ProcessEnv = process.env,
   options: PrepareModelTelemetryOptions = {},
 ): Promise<NodeJS.ProcessEnv> {
-  const prepared = await prepareModelTelemetryEnv({
-    ...getCapturedLCodeAgentTelemetryEnv(),
-    ...env,
-  }, {
-    ...options,
-    productVersion: options.productVersion ?? env.LCODE_APP_VERSION,
-  });
+  const prepared = await prepareModelTelemetryEnv(
+    {
+      ...getCapturedLCodeAgentTelemetryEnv(),
+      ...env,
+    },
+    {
+      ...options,
+      productVersion: options.productVersion ?? env.LCODE_APP_VERSION,
+    },
+  );
   const deviceMid = prepared.LCODE_TELEMETRY_DEVICE_MID;
   return deviceMid ? { ...env, LCODE_TELEMETRY_DEVICE_MID: deviceMid } : env;
 }

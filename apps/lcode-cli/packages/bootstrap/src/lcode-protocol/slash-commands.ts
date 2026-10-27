@@ -65,9 +65,7 @@ export async function listProtocolSlashCommands(
  * 只调顺序：来源、去重与 reserved 规则不变；任一方缺席时保持原序。
  */
 function pinWorkflowAfterGoal(commands: LCodeSlashCommand[]): LCodeSlashCommand[] {
-  const workflowIndex = commands.findIndex(
-    (command) => command.name === "workflow",
-  );
+  const workflowIndex = commands.findIndex((command) => command.name === "workflow");
   if (workflowIndex < 0 || !commands.some((command) => command.name === "goal")) return commands;
   const [workflow] = commands.splice(workflowIndex, 1);
   const goalIndex = commands.findIndex((command) => command.name === "goal");

@@ -22,14 +22,20 @@ export function createWorktreeDiscard(
   async function read(params: Request) {
     const value = await store.readBinding(params.bindingId);
     if (!value) throw new Error("Worktree binding not found");
-    if (value.consumers?.length) throw new Error("Worktree has durable collaboration consumers; release them through its execution set first");
+    if (value.consumers?.length)
+      throw new Error(
+        "Worktree has durable collaboration consumers; release them through its execution set first",
+      );
     if (
       params.discard?.branch !== value.branch ||
       params.discard.checkoutPath !== value.checkoutPath
     )
       throw new Error("Worktree deletion confirmation does not match its binding");
     await store.assertManagedPath(value.checkoutPath);
-    if (value.checkoutPath !== store.checkout(value.id, value.checkoutRoot) || !value.branch.startsWith("lcode/task-"))
+    if (
+      value.checkoutPath !== store.checkout(value.id, value.checkoutRoot) ||
+      !value.branch.startsWith("lcode/task-")
+    )
       throw new Error("Worktree ownership does not permit task branch deletion");
     return value;
   }

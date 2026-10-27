@@ -40,8 +40,12 @@ export function workflowActivityText(
 /** 起点和时长的规则共用；静态卡不传生成时刻时只显示源时间，不补浏览器时钟。 */
 export function workflowActivityTiming(activity: WorkflowPillActivity, now: number | undefined) {
   if (activity.connection !== undefined || activity.since === undefined) return undefined;
-  const waiting = activity.kind === "slot" || activity.kind === "backoff" ||
-    activity.kind === "actor-fifo" || activity.kind === "run-capacity" || activity.kind === "question";
+  const waiting =
+    activity.kind === "slot" ||
+    activity.kind === "backoff" ||
+    activity.kind === "actor-fifo" ||
+    activity.kind === "run-capacity" ||
+    activity.kind === "question";
   if (!waiting && activity.kind !== "tool") return undefined;
   return {
     since: activity.since,
@@ -57,12 +61,15 @@ export function workflowActivitySummaryText(
   format: IntlInstance["formatMessage"],
 ): string {
   if (summary.connection !== undefined) return format({ id: `${PREFIX}${summary.connection}` });
-  if (summary.total === 0) return workflowActivityText({ kind: "not-started" }, format, undefined, true);
+  if (summary.total === 0)
+    return workflowActivityText({ kind: "not-started" }, format, undefined, true);
   const groups = summary.groups.slice(0, 3);
-  const text = groups.map(({ kind, count }) => format(
-    { id: `${PREFIX}${count === 1 ? "summaryGroupOne" : "summaryGroup"}` },
-    { count, activity: workflowActivityText({ kind }, format, undefined, true) },
-  ));
+  const text = groups.map(({ kind, count }) =>
+    format(
+      { id: `${PREFIX}${count === 1 ? "summaryGroupOne" : "summaryGroup"}` },
+      { count, activity: workflowActivityText({ kind }, format, undefined, true) },
+    ),
+  );
   const remaining = summary.total - groups.reduce((count, group) => count + group.count, 0);
   if (remaining > 0) text.push(format({ id: `${PREFIX}summaryMore` }, { count: remaining }));
   if (summary.truncated) text.push(format({ id: `${PREFIX}summaryObserved` }));
@@ -91,13 +98,19 @@ export function WorkflowActivityDetails({
   const timing = workflowActivityTiming(activity, now);
   if (timing !== undefined) {
     entries.push({ key: timing.sinceKey, value: date(timing.since), timestamp: timing.since });
-    if (timing.elapsed !== undefined) entries.push({ key: timing.elapsedKey, value: timing.elapsed });
+    if (timing.elapsed !== undefined)
+      entries.push({ key: timing.elapsedKey, value: timing.elapsed });
   }
   for (const [key, timestamp] of [
     ["observedAt", activity.observedAt],
     ["lastRequestCompletedAt", activity.lastRequestCompletedAt],
     ["deliveredAt", activity.deliveredAt],
-    ["nextRetryAt", activity.connection === undefined && activity.kind === "backoff" ? activity.nextRetryAt : undefined],
+    [
+      "nextRetryAt",
+      activity.connection === undefined && activity.kind === "backoff"
+        ? activity.nextRetryAt
+        : undefined,
+    ],
   ] as const) {
     if (timestamp !== undefined) entries.push({ key, value: date(timestamp), timestamp });
   }

@@ -19,6 +19,9 @@ export function invalidatedWorkflowSites(graph: CausalityGraph, siteId: string):
       pending.push(edge.to);
     }
   }
-  return [...new Set([...affected].map((id) => sourceOf.get(id)).filter((id): id is string => id !== undefined))]
-    .sort();
+  return [
+    ...new Set(
+      [...affected].map((id) => sourceOf.get(id)).filter((id): id is string => id !== undefined),
+    ),
+  ].sort();
 }

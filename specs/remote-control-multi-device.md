@@ -14,14 +14,14 @@
 - 保留 64 台设备、1 MiB payload、64 KiB 控制帧上限和鉴权规则。活桥凭据不能被挤出，
   活桥满额时拒绝新增授权。保持 workspaceIdentity fallback、remoteSessionId 和 owner/lease。
 
-| 所有者 | 权威状态 | 接口/投影 |
-| --- | --- | --- |
-| Worker Room | 鉴权、join deadline、独立请求、每设备 bridge/generation/心跳/宽限 | 既有配对/桥接事件，新增能力协商和指定设备帧路由 |
-| Desktop Main controller | mirror target、每设备 attachment/帧泵、裁决投影 | IPlatformService 与 remotePairingStatePush |
-| Desktop credential store | 配置、设备哈希表 | 串行原子 updateDevices，读取等待已提交写入 |
-| 浏览器凭据入口 | 同源设备凭据 | 既有 localStorage v1 与 session fallback |
-| Host / CLI runtime | 会话、队列、快照、replay、owner/lease | 各设备 web-remote-replayable attachment，共用同一 runtime |
-| React hook/面板 | Main 状态的派生视图及按钮等待态 | start 结果不能覆盖更新的 Main 事件 |
+| 所有者                   | 权威状态                                                          | 接口/投影                                                 |
+| ------------------------ | ----------------------------------------------------------------- | --------------------------------------------------------- |
+| Worker Room              | 鉴权、join deadline、独立请求、每设备 bridge/generation/心跳/宽限 | 既有配对/桥接事件，新增能力协商和指定设备帧路由           |
+| Desktop Main controller  | mirror target、每设备 attachment/帧泵、裁决投影                   | IPlatformService 与 remotePairingStatePush                |
+| Desktop credential store | 配置、设备哈希表                                                  | 串行原子 updateDevices，读取等待已提交写入                |
+| 浏览器凭据入口           | 同源设备凭据                                                      | 既有 localStorage v1 与 session fallback                  |
+| Host / CLI runtime       | 会话、队列、快照、replay、owner/lease                             | 各设备 web-remote-replayable attachment，共用同一 runtime |
+| React hook/面板          | Main 状态的派生视图及按钮等待态                                   | start 结果不能覆盖更新的 Main 事件                        |
 
 Worker/Main 不增加任务业务状态，远程电脑浏览器也使用 replayable；桌面 Renderer 的
 desktop-continuous 不变，不另建 Agent、Local Host 或远程会话。

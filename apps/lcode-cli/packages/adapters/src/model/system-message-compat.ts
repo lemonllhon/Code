@@ -1,7 +1,4 @@
-import {
-  modelMessageContentToText,
-  type ModelInputMessage,
-} from "@lcode/contracts";
+import { modelMessageContentToText, type ModelInputMessage } from "@lcode/contracts";
 
 export function normalizeOpenAiCompatibleSystemMessages(
   messages: readonly ModelInputMessage[],

@@ -89,7 +89,7 @@ export function useRootOAuthEffects({
     let disposed = false;
     async function restoreOAuthSessionInBackground() {
       logger.info("[Root] 后台启动 OAuth 本地会话恢复");
-            try {
+      try {
         // zai / bigmodel 的 OAuth token 生命周期较短，启动时如果仍走远端校验，
         // 用户会在 token 过期后被立刻打回“未登录”，和“已完成登录但未主动退出”的产品语义冲突。
         // 这里改为只读取登录成功时缓存的 user_info，展示态由“是否主动退出”决定，而不是由短 token 决定。

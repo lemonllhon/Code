@@ -104,10 +104,21 @@ export function progressRun(scenario: ProgressScenario, now: number): WorkflowRu
   }
   if (scenario === "concurrent-retry") {
     node.phase = "waiting";
-    node.wait = { cause: "backoff", reason: "network_error", attempt: 2, since: now - 3_000, nextRetryAt: now + 20_000 };
+    node.wait = {
+      cause: "backoff",
+      reason: "network_error",
+      attempt: 2,
+      since: now - 3_000,
+      nextRetryAt: now + 20_000,
+    };
     node.activity = { ...activity, kind: "tool", toolName: "Read" };
   }
-  if (scenario === "queued" || scenario === "actor-fifo" || scenario === "run-capacity" || scenario === "dispatched") {
+  if (
+    scenario === "queued" ||
+    scenario === "actor-fifo" ||
+    scenario === "run-capacity" ||
+    scenario === "dispatched"
+  ) {
     node.phase = scenario === "dispatched" ? "dispatched" : "queued";
     if (scenario === "actor-fifo" || scenario === "run-capacity")
       node.queue = { cause: scenario, since: now - 3_000 };
@@ -198,25 +209,42 @@ export function progressRun(scenario: ProgressScenario, now: number): WorkflowRu
       ...node,
       ordinal: 2,
       phaseName: scenario === "next-phase" ? "Review" : "Read",
-      activity: { ...activity, requestsCompleted: 0, toolCalls: 0, lastRequestCompletedAt: undefined },
+      activity: {
+        ...activity,
+        requestsCompleted: 0,
+        toolCalls: 0,
+        lastRequestCompletedAt: undefined,
+      },
     };
-    run.nodes = [
-      { ...node, phase: "settled", outcome: "ok", settledAt: now - 10_000 },
-      next,
-    ];
+    run.nodes = [{ ...node, phase: "settled", outcome: "ok", settledAt: now - 10_000 }, next];
     run.currentPhase = next.phaseName;
     if (scenario === "truncated") run.truncated = true;
   }
   if (scenario === "mixed") {
     run.actors = [1, 2, 3, 4].map((ordinal) => ({
-      siteId: "actor#1", ordinal, name: `Reader ${ordinal}`, status: "running", phaseName: "Read",
+      siteId: "actor#1",
+      ordinal,
+      name: `Reader ${ordinal}`,
+      status: "running",
+      phaseName: "Read",
     }));
     run.nodes = run.actors.map((actor) => ({
       ...node,
       ordinal: actor.ordinal,
       actorOrdinal: actor.ordinal,
-      ...(actor.ordinal === 3 ? { phase: "waiting", wait: { cause: "backoff", attempt: 2, since: now - 3_000, nextRetryAt: now + 20_000 } } : {}),
-      ...(actor.ordinal === 4 ? { phase: "queued", queue: { cause: "run-capacity", since: now - 3_000 }, activity: undefined } : {}),
+      ...(actor.ordinal === 3
+        ? {
+            phase: "waiting",
+            wait: { cause: "backoff", attempt: 2, since: now - 3_000, nextRetryAt: now + 20_000 },
+          }
+        : {}),
+      ...(actor.ordinal === 4
+        ? {
+            phase: "queued",
+            queue: { cause: "run-capacity", since: now - 3_000 },
+            activity: undefined,
+          }
+        : {}),
     }));
   }
   return run;

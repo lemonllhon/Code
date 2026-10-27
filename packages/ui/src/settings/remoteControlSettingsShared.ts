@@ -33,9 +33,7 @@ export function formatDurationMs(ms: number, intl: Pick<IntlInstance, "formatMes
  */
 export async function commitRemoteControlConfig(options: {
   intl: Pick<IntlInstance, "formatMessage">;
-  saveConfig: (
-    patch: RemoteControlConfigPatch,
-  ) => Promise<{ success: boolean; error?: string }>;
+  saveConfig: (patch: RemoteControlConfigPatch) => Promise<{ success: boolean; error?: string }>;
   patch: RemoteControlConfigPatch;
   action: string;
   trigger: UserActionTrigger;

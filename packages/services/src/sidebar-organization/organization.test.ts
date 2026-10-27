@@ -20,15 +20,37 @@ const tree: SidebarEntryRef = {
 
 test("execution set placement persists its default and upgrades the schema", async (t) => {
   const { service, path } = await fixture(t);
-  const set: SidebarEntryRef = { kind: "executionSet", projectId: "project", executionSetId: "a".repeat(32), origin: { workspacePath: "/project", workspaceIdentity: "remote-scope" } };
-  const result = await service.apply({ operationId: "set", expectedRevision: 0, mutations: [{ type: "create", section: { id: "s", title: "Feature", entries: [remote, set], defaultTargetRef: set } }] });
+  const set: SidebarEntryRef = {
+    kind: "executionSet",
+    projectId: "project",
+    executionSetId: "a".repeat(32),
+    origin: { workspacePath: "/project", workspaceIdentity: "remote-scope" },
+  };
+  const result = await service.apply({
+    operationId: "set",
+    expectedRevision: 0,
+    mutations: [
+      {
+        type: "create",
+        section: { id: "s", title: "Feature", entries: [remote, set], defaultTargetRef: set },
+      },
+    ],
+  });
   assert.equal(result.snapshot.version, 2);
   const restarted = createSidebarOrganizationService(path);
   assert.deepEqual((await restarted.getSnapshot()).sections[0]?.defaultTargetRef, set);
-  const removed = await restarted.apply({ operationId: "project-forget", expectedRevision: result.snapshot.revision, mutations: [{ type: "forget", entries: [remote] }] });
+  const removed = await restarted.apply({
+    operationId: "project-forget",
+    expectedRevision: result.snapshot.revision,
+    mutations: [{ type: "forget", entries: [remote] }],
+  });
   assert.deepEqual(removed.snapshot.sections[0]?.entries, [set]);
   assert.deepEqual(removed.snapshot.sections[0]?.defaultTargetRef, set);
-  const moved = await restarted.apply({ operationId: "set-move", expectedRevision: removed.snapshot.revision, mutations: [{ type: "move", entries: [set], sectionId: null }] });
+  const moved = await restarted.apply({
+    operationId: "set-move",
+    expectedRevision: removed.snapshot.revision,
+    mutations: [{ type: "move", entries: [set], sectionId: null }],
+  });
   assert.equal(moved.snapshot.sections[0]?.defaultTargetRef, undefined);
 });
 

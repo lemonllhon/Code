@@ -12,8 +12,7 @@ export async function retainRuntimeEnvironmentSession(
   sessionId: string,
 ): Promise<void> {
   if (!workspace.environmentRef) return;
-  if (!workspace.executionBindingId)
-    throw new Error("Managed session has no worktree binding");
+  if (!workspace.executionBindingId) throw new Error("Managed session has no worktree binding");
   await context.requestClient(
     lcodeProtocolMethods.runtimeEnvironmentRetainSession,
     {

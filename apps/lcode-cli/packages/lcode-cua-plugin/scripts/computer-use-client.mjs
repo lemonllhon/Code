@@ -293,25 +293,20 @@ function assertOk(methodName, result) {
   const actionSent = receipt.action_sent === true;
   if (!isError && dispatch !== "possibly_sent") return receipt;
   const brokerCode = brokerErrorCodeOf(result);
-  const code = isError
-    ? (ERROR_CODE_BY_BROKER[brokerCode] ?? "INTERNAL")
-    : "TIMEOUT";
+  const code = isError ? (ERROR_CODE_BY_BROKER[brokerCode] ?? "INTERNAL") : "TIMEOUT";
   const brokerDetails =
     receipt.details && typeof receipt.details === "object" && !Array.isArray(receipt.details)
       ? receipt.details
       : {};
-  throw new ComputerUseError(
-    messageOf(result, `${methodName} failed`),
-    {
-      code,
-      actionSent: actionSent || dispatch === "possibly_sent",
-      dispatchStatus: dispatch,
-      // Bug 根因：runtime 已保留 Helper details/retryable，旧 SDK receipt 白名单又把它们丢弃，
-      // 导致不可重试的启动错误被改写成 retry，且诊断身份消失。
-      details: { ...brokerDetails, method: methodName, ...(brokerCode ? { brokerCode } : {}) },
-      retryable: receipt.retryable,
-    },
-  );
+  throw new ComputerUseError(messageOf(result, `${methodName} failed`), {
+    code,
+    actionSent: actionSent || dispatch === "possibly_sent",
+    dispatchStatus: dispatch,
+    // Bug 根因：runtime 已保留 Helper details/retryable，旧 SDK receipt 白名单又把它们丢弃，
+    // 导致不可重试的启动错误被改写成 retry，且诊断身份消失。
+    details: { ...brokerDetails, method: methodName, ...(brokerCode ? { brokerCode } : {}) },
+    retryable: receipt.retryable,
+  });
 }
 
 // ─────────────────────────────────────────────────────────── 目标绑定
@@ -427,14 +422,19 @@ function alternateAppRef(target, windowId) {
 function isAppNotFound(result) {
   if (!result?.isError) return false;
   if (brokerErrorCodeOf(result) === "app_not_found") return true;
-  return textBlocks(result).some((text) =>
-    /target app is not running/u.test(text),
-  );
+  return textBlocks(result).some((text) => /target app is not running/u.test(text));
 }
 
 const DIRECTIONS = new Set(["up", "down", "left", "right", "u", "d", "l", "r"]);
 const LONG_DIRECTION = { u: "up", d: "down", l: "left", r: "right" };
-const MOUSE_BUTTONS = { left: "left", right: "right", middle: "middle", l: "left", r: "right", m: "middle" };
+const MOUSE_BUTTONS = {
+  left: "left",
+  right: "right",
+  middle: "middle",
+  l: "left",
+  r: "right",
+  m: "middle",
+};
 
 // ─────────────────────────────────────────────────────────── 展示
 
@@ -460,8 +460,8 @@ function isFrameAuthorityText(value) {
   // `lcode_cua_frame_ref` 从投影中过滤掉。这里只负责保留候选，严格校验仍由 host/core 完成。
   return Boolean(
     parsed &&
-      ((parsed.type === "lcode_cua_frame_ref" && parsed.schemaVersion === 1) ||
-        (Object.keys(parsed).length === 1 && Object.hasOwn(parsed, "image_ref"))),
+    ((parsed.type === "lcode_cua_frame_ref" && parsed.schemaVersion === 1) ||
+      (Object.keys(parsed).length === 1 && Object.hasOwn(parsed, "image_ref"))),
   );
 }
 
@@ -473,7 +473,8 @@ function projectToHost(globals, result) {
   const sink = globals.nodeRepl?.emitStructuredResult;
   if (typeof sink !== "function" || !result || !Array.isArray(result.content)) return;
   const media = result.content.filter(
-    (block) => block?.type === "image" || (block?.type === "text" && isFrameAuthorityText(block.text)),
+    (block) =>
+      block?.type === "image" || (block?.type === "text" && isFrameAuthorityText(block.text)),
   );
   if (media.length > 0) {
     // 带图的观察必须**保留**自己的 structuredContent（投影后）。
@@ -900,13 +901,30 @@ function resolveTextRange(binding, elementIndex, text, options) {
  * （macOS cmd，Linux / Windows ctrl）。
  */
 const KEY_ALIASES = Object.freeze({
-  return: "return", enter: "return", kp_enter: "return",
-  control_l: "ctrl", control_r: "ctrl", control: "ctrl", ctrl: "ctrl",
-  alt_l: "alt", alt_r: "alt", meta_l: "alt", alt: "alt",
-  shift_l: "shift", shift_r: "shift", shift: "shift",
-  escape: "esc", esc: "esc",
-  prior: "pageup", next: "pagedown",
-  period: ".", comma: ",", greater: ">", slash: "/", minus: "-", equal: "=",
+  return: "return",
+  enter: "return",
+  kp_enter: "return",
+  control_l: "ctrl",
+  control_r: "ctrl",
+  control: "ctrl",
+  ctrl: "ctrl",
+  alt_l: "alt",
+  alt_r: "alt",
+  meta_l: "alt",
+  alt: "alt",
+  shift_l: "shift",
+  shift_r: "shift",
+  shift: "shift",
+  escape: "esc",
+  esc: "esc",
+  prior: "pageup",
+  next: "pagedown",
+  period: ".",
+  comma: ",",
+  greater: ">",
+  slash: "/",
+  minus: "-",
+  equal: "=",
 });
 
 function normalizeKeyChord(chord, platform) {
@@ -1061,9 +1079,7 @@ export async function setupComputerUseRuntime({ globals }) {
       const requestedName = typeof appRef?.name === "string" ? appRef.name : undefined;
       const resolvedName = typeof state.app?.name === "string" ? state.app.name : undefined;
       const localizedAlias =
-        requestedName !== undefined &&
-        resolvedName !== undefined &&
-        requestedName !== resolvedName;
+        requestedName !== undefined && resolvedName !== undefined && requestedName !== resolvedName;
       const boundWindowId =
         typeof appRef?.window_id === "number"
           ? { window_id: appRef.window_id }

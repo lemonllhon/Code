@@ -13,10 +13,7 @@ import type {
   LCodePluginUninstallResult,
 } from "./types.js";
 
-type PluginFacade = Pick<
-  LCodeApp,
-  "listPlugins" | "setPluginEnabled" | "uninstallPlugin"
->;
+type PluginFacade = Pick<LCodeApp, "listPlugins" | "setPluginEnabled" | "uninstallPlugin">;
 
 interface CreatePluginFacadeOptions {
   configResult: ConfigResult;
@@ -41,10 +38,7 @@ function createPluginFacade(options: CreatePluginFacadeOptions): PluginFacade {
 
   return {
     listPlugins: async (): Promise<PluginLoadOutcome> => listLCodePlugins(commonOptions()),
-    setPluginEnabled: async (
-      plugin: string,
-      enabled: boolean,
-    ): Promise<LCodePluginSetResult> => {
+    setPluginEnabled: async (plugin: string, enabled: boolean): Promise<LCodePluginSetResult> => {
       const result = await setLCodePluginEnabled({
         ...commonOptions(),
         enabled,

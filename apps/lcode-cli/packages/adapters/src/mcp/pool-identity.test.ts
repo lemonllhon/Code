@@ -16,8 +16,18 @@ const options = (overrides: Partial<McpConnectOptions> = {}): McpConnectOptions 
 
 test("connection key is stable for the same environment reference", () => {
   const envRef = { environmentId: "a".repeat(32), revision: 1 };
-  const a = connectionKey({ config, connectOptions: options({ environmentRef: envRef }), leaseId: "l1", serverName: "fs" });
-  const b = connectionKey({ config, connectOptions: options({ environmentRef: envRef }), leaseId: "l1", serverName: "fs" });
+  const a = connectionKey({
+    config,
+    connectOptions: options({ environmentRef: envRef }),
+    leaseId: "l1",
+    serverName: "fs",
+  });
+  const b = connectionKey({
+    config,
+    connectOptions: options({ environmentRef: envRef }),
+    leaseId: "l1",
+    serverName: "fs",
+  });
   assert.equal(a, b);
 });
 
@@ -54,8 +64,18 @@ test("connection key differs between distinct environments at the same revision"
 });
 
 test("without environmentRef the key matches the legacy shape (backward compat)", () => {
-  const legacy = connectionKey({ config, connectOptions: options(), leaseId: "l1", serverName: "fs" });
-  const rebuilt = connectionKey({ config, connectOptions: options(), leaseId: "l1", serverName: "fs" });
+  const legacy = connectionKey({
+    config,
+    connectOptions: options(),
+    leaseId: "l1",
+    serverName: "fs",
+  });
+  const rebuilt = connectionKey({
+    config,
+    connectOptions: options(),
+    leaseId: "l1",
+    serverName: "fs",
+  });
   assert.equal(legacy, rebuilt);
   // 非托管连接不得与任何托管连接碰撞。
   const managed = connectionKey({

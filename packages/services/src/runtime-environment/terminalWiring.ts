@@ -65,10 +65,22 @@ export function createRuntimeTerminalEnvironment(options: {
         const cwd = request.cwd ?? binding.workspacePath;
         const [root, target] = await Promise.all([realpath(binding.checkoutPath), realpath(cwd)]);
         const suffix = relative(root, target);
-        if (!isAbsolute(cwd) || suffix === ".." || suffix.startsWith(`..${sep}`) || isAbsolute(suffix))
+        if (
+          !isAbsolute(cwd) ||
+          suffix === ".." ||
+          suffix.startsWith(`..${sep}`) ||
+          isAbsolute(suffix)
+        )
           throw new Error("scope-mismatch: terminal cwd leaves its checkout");
-        return { executionScope: { workspacePath: binding.checkoutPath, workspaceIdentity: binding.workspaceIdentity },
-          cwd, envOverlay: {}, release: async () => {} };
+        return {
+          executionScope: {
+            workspacePath: binding.checkoutPath,
+            workspaceIdentity: binding.workspaceIdentity,
+          },
+          cwd,
+          envOverlay: {},
+          release: async () => {},
+        };
       }
       if (
         ref.revision < 1 ||

@@ -9,10 +9,15 @@ test("native validation applies frozen environment case-insensitively on Windows
   const root = await mkdtemp(join(tmpdir(), "lcode-validation-env-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const script = join(root, "probe.cjs");
-  await writeFile(script, "process.stdout.write(process.env.PATH || process.env.Path || 'missing');");
+  await writeFile(
+    script,
+    "process.stdout.write(process.env.PATH || process.env.Path || 'missing');",
+  );
   const original = process.env.PATH ?? process.env.Path;
   const key = process.platform === "win32" ? "path" : "PATH";
-  const result = await runWorktreeValidation(root, `"${process.execPath}" "${script}"`, undefined, { [key]: "frozen-runtime-only" });
+  const result = await runWorktreeValidation(root, `"${process.execPath}" "${script}"`, undefined, {
+    [key]: "frozen-runtime-only",
+  });
   assert.equal(result.exitCode, 0);
   assert.equal(result.output, "frozen-runtime-only");
   assert.equal(result.outputTruncated, false);

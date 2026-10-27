@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { evalIdentifier } from "./identifiers.js";
 import type { WorkflowProgram } from "../compiler/compile.js";
 import type { SiteTable } from "./sites.js";
 import {
@@ -9,7 +10,6 @@ import {
   collapseInto,
   COMPOUND_ASSIGNMENT_OPS,
   emptyValue,
-  isNonArrowFunctionLike,
   liveField,
   mergeInto,
   peelPlace,
@@ -19,7 +19,12 @@ import {
   type AbstractValue,
 } from "./domain.js";
 import { applyCall, evalCall } from "./calls.js";
-import { applyConstructor, applyMixinConstructor, evalAwait, handleNewUnknown } from "./promise-ops.js";
+import {
+  applyConstructor,
+  applyMixinConstructor,
+  evalAwait,
+  handleNewUnknown,
+} from "./promise-ops.js";
 import {
   classConstructor,
   classNodeOfSymbol,
@@ -185,7 +190,9 @@ export class Evaluator {
     } else if (ts.isExpressionStatement(node)) {
       this.evalExpr(node.expression, ctx);
     } else if (ts.isReturnStatement(node)) {
-      ctx.onReturn(node.expression === undefined ? emptyValue() : this.evalExpr(node.expression, ctx));
+      ctx.onReturn(
+        node.expression === undefined ? emptyValue() : this.evalExpr(node.expression, ctx),
+      );
     } else if (ts.isForOfStatement(node)) {
       handleForOf(this, node, ctx);
     } else if (ts.isIfStatement(node)) {
@@ -265,7 +272,7 @@ export class Evaluator {
     }
     // Destructuring off a live place aliases each extracted element to a live field. When the
     // place is present, still evaluate the initializer for effect (a join's edges, an awaited
-    // thenable's `then`) — the alias binds to the place, not the discarded snapshot. 
+    // thenable's `then`) — the alias binds to the place, not the discarded snapshot.
     // `const [sec, alias] = await Promise.all([secret, box])` needs both the join edges AND
     // the element aliasing (alias IS box) so a write through `alias` reaches box.
     if (place !== undefined) {
@@ -389,7 +396,11 @@ export class Evaluator {
     return undefined;
   }
 
-  private placeField(container: AbstractValue, key: string, create: boolean): AbstractValue | undefined {
+  private placeField(
+    container: AbstractValue,
+    key: string,
+    create: boolean,
+  ): AbstractValue | undefined {
     const field = container.fields.get(key);
     if (field !== undefined) return field;
     return create ? liveField(container, key) : undefined;
@@ -413,14 +424,21 @@ export class Evaluator {
     const place = this.resolvePlace(arg);
     if (place !== undefined) return place;
     const peeled = peelPlace(arg);
-    return ts.isObjectLiteralExpression(peeled) || ts.isArrayLiteralExpression(peeled) ? value : undefined;
+    return ts.isObjectLiteralExpression(peeled) || ts.isArrayLiteralExpression(peeled)
+      ? value
+      : undefined;
   }
 
   /**
    * Bind a destructuring pattern (or a single name). See {@link bindPattern} in patterns.ts;
    * exposed as a thin method because the aliasing-bind machinery is used across modules.
    */
-  bindPattern(name: ts.BindingName, value: AbstractValue, ctx: EvalContext, sourcePlace?: AbstractValue): void {
+  bindPattern(
+    name: ts.BindingName,
+    value: AbstractValue,
+    ctx: EvalContext,
+    sourcePlace?: AbstractValue,
+  ): void {
     bindPattern(this, name, value, ctx, sourcePlace);
   }
 
@@ -439,7 +457,7 @@ export class Evaluator {
   evalExpr(node: ts.Expression, ctx: EvalContext): AbstractValue {
     switch (node.kind) {
       case ts.SyntaxKind.Identifier:
-        return this.evalIdentifier(node as ts.Identifier);
+        return evalIdentifier(this, node as ts.Identifier);
       case ts.SyntaxKind.ParenthesizedExpression:
         return this.evalExpr((node as ts.ParenthesizedExpression).expression, ctx);
       case ts.SyntaxKind.AwaitExpression:
@@ -491,7 +509,8 @@ export class Evaluator {
       // taint, for both String.raw and user-defined tags.
       const argVals: AbstractValue[] = [emptyValue()]; // the frozen strings array (untainted)
       if (ts.isTemplateExpression(node.template)) {
-        for (const span of node.template.templateSpans) argVals.push(this.evalExpr(span.expression, ctx));
+        for (const span of node.template.templateSpans)
+          argVals.push(this.evalExpr(span.expression, ctx));
       }
       return applyCall(this, node.tag, argVals, ctx, undefined, undefined, node);
     }
@@ -529,8 +548,10 @@ export class Evaluator {
     // fresh per-pass evaluation is merged into the persistent place and the place is what
     // flows on — so a write through it (parameter write-back, a later field assignment through
     // an alias) lands on storage that survives the pass.
-    if (ts.isArrayLiteralExpression(node)) return this.s.literalPlaceOf(node, evalArrayLiteral(this, node, ctx));
-    if (ts.isObjectLiteralExpression(node)) return this.s.literalPlaceOf(node, evalObjectLiteral(this, node, ctx));
+    if (ts.isArrayLiteralExpression(node))
+      return this.s.literalPlaceOf(node, evalArrayLiteral(this, node, ctx));
+    if (ts.isObjectLiteralExpression(node))
+      return this.s.literalPlaceOf(node, evalObjectLiteral(this, node, ctx));
     if (ts.isNewExpression(node)) {
       // `new C(args)` on a script-local class applies the constructor (placeholder actuals
       // + param write-back) and returns a REFERENCE to the class's shared abstract
@@ -543,7 +564,9 @@ export class Evaluator {
         const args = node.arguments ?? [];
         const argVals = args.map((arg) => this.evalExpr(arg, ctx));
         if (ctorId !== undefined) {
-          const argPlaces = args.map((arg, i) => this.argWriteBackPlace(arg, argVals[i] as AbstractValue));
+          const argPlaces = args.map((arg, i) =>
+            this.argWriteBackPlace(arg, argVals[i] as AbstractValue),
+          );
           applyConstructor(this, ctorId, ctx, argVals, argPlaces, node);
         } else if (hasUnresolvedHeritage(this, cls)) {
           // No resolvable constructor because the base is a mixin CALL (`class D extends
@@ -562,41 +585,6 @@ export class Evaluator {
     }
     if (ts.isSpreadElement(node)) return collapse(this.evalExpr(node.expression, ctx));
     return emptyValue();
-  }
-
-  private evalIdentifier(node: ts.Identifier): AbstractValue {
-    const sym = this.checker.getSymbolAtLocation(node);
-    if (sym === undefined) return this.argumentsValue(node) ?? emptyValue();
-    // A class-name reference reads the class's shared instance (static access conflates
-    // with instance access — `C.staticProp` and `this.prop` hit the one instance value).
-    const cls = classNodeOfSymbol(this, sym);
-    if (cls !== undefined) return cloneValue(this.s.instanceOf(cls));
-    const slot = this.s.env.get(sym);
-    if (slot !== undefined) return cloneValue(slot);
-    // Unbound identifier: the implicit `arguments` object of the enclosing (non-arrow)
-    // function resolves to a rest-like placeholder over ALL its actuals; everything else
-    // is empty.
-    return this.argumentsValue(node) ?? emptyValue();
-  }
-
-  /**
-   * The implicit `arguments` object as a rest-like placeholder gathering every actual of
-   * the nearest enclosing NON-arrow function (param index 0, rest). `arguments[i]` then
-   * reads a field of it → collapse keeps the placeholder → emission expands it to all
-   * recorded actuals (a sound over-approximation: `arguments[0]` yields the whole list).
-   * Arrow functions have no own `arguments`, so the ancestor walk skips them and binds the
-   * enclosing function's — matching JS's lexical `arguments`. Previously `arguments`
-   * resolved to the lib symbol with no env slot, so `arguments[0]` dropped every
-   * actual's taint.
-   */
-  private argumentsValue(node: ts.Identifier): AbstractValue | undefined {
-    if (node.text !== "arguments") return undefined;
-    const fn = ts.findAncestor(node, (a) => isNonArrowFunctionLike(a));
-    const id = fn === undefined ? undefined : this.s.fnId.get(fn);
-    if (id === undefined) return undefined;
-    const val = emptyValue();
-    addPlaceholder(val, { fnId: id, param: 0, rest: true });
-    return val;
   }
 
   private evalBinary(node: ts.BinaryExpression, ctx: EvalContext): AbstractValue {
@@ -627,7 +615,10 @@ export class Evaluator {
     }
     // Value-producing operators (concat, arithmetic, comparison): union of operand
     // taints, fields dropped — the result is a primitive.
-    return unionValues(collapse(this.evalExpr(node.left, ctx)), collapse(this.evalExpr(node.right, ctx)));
+    return unionValues(
+      collapse(this.evalExpr(node.left, ctx)),
+      collapse(this.evalExpr(node.right, ctx)),
+    );
   }
 
   private evalPropertyAccess(node: ts.PropertyAccessExpression, ctx: EvalContext): AbstractValue {

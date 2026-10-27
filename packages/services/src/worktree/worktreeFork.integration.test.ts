@@ -92,22 +92,42 @@ test("managed forks share one reference in-place and prepare from the new checko
   const options = {
     ...f.options,
     prepareRuntimeEnvironment: async (params: { bindingId: string; checkoutPath: string }) => {
-      prepared.push({ ...params, declaration: await readFile(join(params.checkoutPath, ".node-version"), "utf8") });
-      return { environmentId: createHash("sha256").update(params.bindingId).digest("hex").slice(0, 32), revision: 1, manifestDigest: `manifest-${params.bindingId}` };
+      prepared.push({
+        ...params,
+        declaration: await readFile(join(params.checkoutPath, ".node-version"), "utf8"),
+      });
+      return {
+        environmentId: createHash("sha256").update(params.bindingId).digest("hex").slice(0, 32),
+        revision: 1,
+        manifestDigest: `manifest-${params.bindingId}`,
+      };
     },
-    resolveRuntimeEnvironment: async (params: { bindingId: string; environmentRef: { environmentId: string; revision: number } }) => ({ ...params.environmentRef, manifestDigest: `manifest-${params.bindingId}` }),
+    resolveRuntimeEnvironment: async (params: {
+      bindingId: string;
+      environmentRef: { environmentId: string; revision: number };
+    }) => ({ ...params.environmentRef, manifestDigest: `manifest-${params.bindingId}` }),
   };
   const service = createWorktreeService(options);
-  const owner = await service.prepare({ workspacePath: f.repo, taskId: "owner", requestId: "owner", environmentPolicy: "managed" });
+  const owner = await service.prepare({
+    workspacePath: f.repo,
+    taskId: "owner",
+    requestId: "owner",
+    environmentPolicy: "managed",
+  });
   const same = await service.prepare({
-    workspacePath: f.repo, taskId: "child", requestId: "same",
+    workspacePath: f.repo,
+    taskId: "child",
+    requestId: "same",
     parentBinding: { bindingId: owner.id, bindingOwnerTaskId: "owner", parentTaskId: "owner" },
   });
   assert.deepEqual(same.environmentRef, owner.environmentRef);
   assert.equal(prepared.length, 1);
   await writeFile(join(owner.checkoutPath, ".node-version"), "22.20.0\n");
   const separate = await service.prepare({
-    workspacePath: f.repo, taskId: "new-tree", requestId: "new-tree", environmentPolicy: "managed",
+    workspacePath: f.repo,
+    taskId: "new-tree",
+    requestId: "new-tree",
+    environmentPolicy: "managed",
     forkSource: { workspacePath: owner.workspacePath },
   });
   assert.equal(prepared.length, 2);
@@ -115,8 +135,14 @@ test("managed forks share one reference in-place and prepare from the new checko
   assert.notEqual(separate.environmentRef?.environmentId, owner.environmentRef?.environmentId);
   assert.notEqual(separate.checkoutPath, owner.checkoutPath);
   const reopened = createWorktreeService(options);
-  assert.deepEqual((await reopened.getBinding({ workspacePath: f.repo, taskId: "child" }))?.environmentRef, owner.environmentRef);
-  assert.deepEqual((await reopened.getBinding({ workspacePath: f.repo, taskId: "new-tree" }))?.environmentRef, separate.environmentRef);
+  assert.deepEqual(
+    (await reopened.getBinding({ workspacePath: f.repo, taskId: "child" }))?.environmentRef,
+    owner.environmentRef,
+  );
+  assert.deepEqual(
+    (await reopened.getBinding({ workspacePath: f.repo, taskId: "new-tree" }))?.environmentRef,
+    separate.environmentRef,
+  );
 });
 
 test("fork registration rejects foreign origins and independent child owners", async (t) => {

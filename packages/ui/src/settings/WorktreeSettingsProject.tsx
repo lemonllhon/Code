@@ -169,7 +169,15 @@ export function WorktreeSettingsProject({
             </Button>
             {section === "worktrees" ? (
               <>
-                {selected.ownerRef?.kind === "executionSet" ? <WorktreeTaskActions workspacePath={selected.originalWorkspacePath} workspaceIdentity={selected.originalWorkspaceIdentity} workspaceRemoteSessionId={project.remoteSessionId} bindingId={selected.id} busy={false} /> : null}
+                {selected.ownerRef?.kind === "executionSet" ? (
+                  <WorktreeTaskActions
+                    workspacePath={selected.originalWorkspacePath}
+                    workspaceIdentity={selected.originalWorkspaceIdentity}
+                    workspaceRemoteSessionId={project.remoteSessionId}
+                    bindingId={selected.id}
+                    busy={false}
+                  />
+                ) : null}
                 <WorktreeManagementActions
                   workspacePath={project.workspacePath}
                   workspaceIdentity={project.workspaceIdentity}

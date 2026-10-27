@@ -101,17 +101,15 @@ export function parseWorkflowSubagentModel(
     const speed = catalog
       ?.listModels()
       .find(
-        (entry) =>
-          entry.providerId === selection.providerId && entry.modelId === selection.modelId,
+        (entry) => entry.providerId === selection.providerId && entry.modelId === selection.modelId,
       )?.defaultSpeed;
     return speed === undefined
       ? selection
       : { ...selection, options: { ...selection.options, speed } };
   } catch (cause) {
-    throw new Error(
-      `workflow subagent_model reached the handler un-canonicalised: ${canonical}`,
-      { cause },
-    );
+    throw new Error(`workflow subagent_model reached the handler un-canonicalised: ${canonical}`, {
+      cause,
+    });
   }
 }
 

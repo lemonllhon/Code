@@ -4,6 +4,27 @@
 *.patch text eol=lf
 apps/lcode-cli/packages/core/src/tool/handlers/generated/bash-command-registry.ts text eol=lf
 
+# 格式器统一输出 LF；显式约束防止 autocrlf=true 在 Windows 检出后反复产生格式失败。
+# 下方固定上游/许可/素材的 -text 规则继续优先，不能归一化其原始字节。
+.gitattributes text eol=lf
+*.js   text eol=lf
+*.cjs  text eol=lf
+*.jsx  text eol=lf
+*.ts   text eol=lf
+*.tsx  text eol=lf
+*.mts  text eol=lf
+*.cts  text eol=lf
+*.json text eol=lf
+*.jsonc text eol=lf
+*.md   text eol=lf
+*.mdx  text eol=lf
+*.css  text eol=lf
+*.scss text eol=lf
+*.less text eol=lf
+*.html text eol=lf
+*.yaml text eol=lf
+*.yml  text eol=lf
+
 # 上游许可原文与生成的声明按字节保存，不能自动转换换行或裁剪空白。
 # 原文中的 License / ======= 是 Markdown 标题，不是合并冲突。
 THIRD-PARTY-NOTICES.md -text -whitespace conflict-marker-size=32 linguist-generated=true

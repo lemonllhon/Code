@@ -43,8 +43,10 @@ export async function attachmentBegin(
   if (params.draftId) {
     if (!gateway.host.putDraftAttachment) throw new Error("fault.attachment.putUnsupported");
   } else {
-    if (!gateway.host.putSessionAttachment || !params.sessionId) throw new Error("fault.attachment.putUnsupported");
-    if (!gateway.host.sessionExists(params.sessionId)) await gateway.coldResume.ensureResumed(params.sessionId);
+    if (!gateway.host.putSessionAttachment || !params.sessionId)
+      throw new Error("fault.attachment.putUnsupported");
+    if (!gateway.host.sessionExists(params.sessionId))
+      await gateway.coldResume.ensureResumed(params.sessionId);
   }
   return gateway.attachmentUploads.begin(params);
 }

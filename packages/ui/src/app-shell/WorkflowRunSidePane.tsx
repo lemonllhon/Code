@@ -144,7 +144,14 @@ const WorkflowRunContent = memo(function WorkflowRunContent({
 
   // 一个模型，三处消费：清单与摘要行都从它出发。
   const model = useMemo(
-    () => (graph === undefined ? undefined : buildWorkflowTimeline(graph, run, workflowProjectionDisplay({ status: state.status, syncing: state.syncing }))),
+    () =>
+      graph === undefined
+        ? undefined
+        : buildWorkflowTimeline(
+            graph,
+            run,
+            workflowProjectionDisplay({ status: state.status, syncing: state.syncing }),
+          ),
     [graph, run, state.status, state.syncing],
   );
   // 子代理模型：状态头第一行不再摆芯片，

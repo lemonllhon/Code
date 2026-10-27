@@ -170,9 +170,9 @@ export const WorkflowRunPhaseList = memo(function WorkflowRunPhaseList({
   }, [landed]);
 
   // 父清单共用一个秒针；倒计时只读权威 deadline，不为每个 child 建 timer/订阅。
-  const hasActivityClock = model.stations.some((station) => station.pills.some((pill) =>
-    workflowActivityNeedsClock(pill.activity),
-  ));
+  const hasActivityClock = model.stations.some((station) =>
+    station.pills.some((pill) => workflowActivityNeedsClock(pill.activity)),
+  );
   const now = useNowTicker(
     model.connection === undefined && (hasActivityClock || pendingQuestions.length > 0),
     hasActivityClock ? 1_000 : QUESTION_TICK_MS,
@@ -275,7 +275,8 @@ export const WorkflowRunPhaseList = memo(function WorkflowRunPhaseList({
   const renderPill = (pill: TimelinePill, focusPhaseName?: string) => {
     const activity = pillActivity(graph, run, pill);
     const key = pillKey(pill);
-    const questions = key === undefined || pill.asking !== true ? [] : (questionsByInstance.get(key) ?? []);
+    const questions =
+      key === undefined || pill.asking !== true ? [] : (questionsByInstance.get(key) ?? []);
     // 可打开的药丸是 <button>：块级父元素里它只包住内容，行宽会随名字长短参差。
     // 纵向 flex 容器让每一行拉满本列宽度（与卡上站下的药丸列同一机制）。
     return (
@@ -303,7 +304,9 @@ export const WorkflowRunPhaseList = memo(function WorkflowRunPhaseList({
       ref={rootRef}
     >
       {model.connection === undefined ? null : (
-        <div className="px-3 pb-2"><WorkflowConnectionNotice connection={model.connection} /></div>
+        <div className="px-3 pb-2">
+          <WorkflowConnectionNotice connection={model.connection} />
+        </div>
       )}
       {run?.truncated === true ? <WorkflowRunCoverageNotice /> : null}
       {model.stations.map((station, index) => {

@@ -1833,7 +1833,9 @@ function buildMetaFromSnapshot(
   const thoughtLevelOverride = options?.thoughtLevelOverride?.trim();
   const meta: LCodeTaskMeta = {
     taskId: snapshot.session.sessionId,
-    ...(snapshot.session.workspace.executionSetRef ? { executionSetRef: snapshot.session.workspace.executionSetRef } : {}),
+    ...(snapshot.session.workspace.executionSetRef
+      ? { executionSetRef: snapshot.session.workspace.executionSetRef }
+      : {}),
     traceId: snapshot.session.traceId ?? generateTraceId(snapshot.session.sessionId),
     title: deriveTitleFromSnapshot(snapshot),
     ...resolveWorktreeProjectScope(snapshot.session.workspace),

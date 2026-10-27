@@ -10,10 +10,7 @@
 // 与 workflow-actor-tools.ts 是同一个接缝上的姊妹模块：一个给出工具面，一个给出模型面，
 // 都由 driver 侧的 runtime 工厂在造 AgentRuntime 时展开。
 
-import type {
-  ActorModelProvenance,
-  WorkflowRunModelProvenance,
-} from "@lcode/dynamic-workflow";
+import type { ActorModelProvenance, WorkflowRunModelProvenance } from "@lcode/dynamic-workflow";
 import { modelSelectionSchema, type ModelSelection } from "@lcode/shared/model-selection";
 import { parseProviderQualifiedModelSelection } from "./provider-registry-selection.js";
 

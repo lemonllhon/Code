@@ -45,9 +45,7 @@ interface RemoteControlSecuritySettingsProps {
   config: RemoteControlConfig | null;
   configLoading: boolean;
   configSaving: boolean;
-  saveConfig: (
-    patch: RemoteControlConfigPatch,
-  ) => Promise<{ success: boolean; error?: string }>;
+  saveConfig: (patch: RemoteControlConfigPatch) => Promise<{ success: boolean; error?: string }>;
   devices: RemoteControlDevice[];
   devicesLoading: boolean;
   deviceActionPendingId: string | null;

@@ -19,6 +19,7 @@
     "lint:fix": "oxlint --config ../../oxlint.config.json --fix src --no-ignore"
   },
   "dependencies": {
+    "@lcode/contracts": "workspace:*",
     "@opentelemetry/api": "^1.9.0",
     "@opentelemetry/context-async-hooks": "2.8.0",
     "@opentelemetry/exporter-metrics-otlp-proto": "^0.219.0",
@@ -26,8 +27,7 @@
     "@opentelemetry/otlp-exporter-base": "^0.219.0",
     "@opentelemetry/resources": "2.8.0",
     "@opentelemetry/sdk-metrics": "2.8.0",
-    "@opentelemetry/sdk-trace-base": "2.8.0",
-    "@lcode/contracts": "workspace:*"
+    "@opentelemetry/sdk-trace-base": "2.8.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0"

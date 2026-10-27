@@ -177,7 +177,7 @@ sequenceDiagram
 
 验收：无观测时请求/结果不变；观察者抛错不影响成功、原错误或取消；并发、重试、CONNECT 与无关流量不串记录；H1/H2 实际发送只归属当前请求；准备失败/发送前取消没有虚假发送点；旧 v1 schema 接受新 detail；Host 日志只有允许的关联字段和数字耗时。测试仅使用合成材料、mock 与回环服务器，禁止读取真实供应商凭据或调用真实 API。
 
-实施验证：25 项定向测试通过，覆盖两种 OpenAI 协议的生成/流式真实 SDK 回环、开关前后请求体一致、重试关联、鉴权失败、取消、H1/H2 并发、旧 v1 recorder 和无 OTLP 本地摘要；另有 32 项网络生命周期与 desktop-continuous / web-remote-replayable 会话隔离回归通过（其中 2 项出口测试与定向集重叠）。根仓库及 CLI 的 typecheck、lint 通过，架构检查无新增违规，本次文件的格式检查通过。CLI 保留既有工具链/lockfile 提示和 `core/src/tool/registry.ts` 的一条 Lint warning；全仓 `pnpm fmt:check` 仍报告 2329 个文件的既有格式问题，不在本阶段批量修复。安装包构建、macOS/Linux 实机与真实供应商测试未执行。
+实施验证：25 项定向测试通过，覆盖两种 OpenAI 协议的生成/流式真实 SDK 回环、开关前后请求体一致、重试关联、鉴权失败、取消、H1/H2 并发、旧 v1 recorder 和无 OTLP 本地摘要；另有 32 项网络生命周期与 desktop-continuous / web-remote-replayable 会话隔离回归通过（其中 2 项出口测试与定向集重叠）。根仓库及 CLI 的 typecheck、lint 通过，架构检查无新增违规，本次文件的格式检查通过。CLI 保留既有工具链/lockfile 提示和 `core/src/tool/registry.ts` 的一条 Lint warning；当时全仓 `pnpm fmt:check` 报告的 2329 个文件既有格式问题另行处理，规则与验证见 [仓库格式与换行](repository-formatting.md)。安装包构建、macOS/Linux 实机与真实供应商测试未执行。
 
 采集入口沿用 `LCODE_LOCAL_TTFT_ENABLED=1`，本阶段不自动开启或修改持久配置。用户重新构建并启用采集后，可在原桌面日志中关联 `local_ttft.host_prepare` 与 `[local-ttft] timing summary` 的 command/observation/request ID；摘要中的 `httpSendObserved` 标识是否取得发送观察点，只有可靠校时下才提供 `clickToHttpSendMs`。真实 API 调用仍需单独确认。
 

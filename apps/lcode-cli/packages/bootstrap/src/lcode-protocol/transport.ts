@@ -212,7 +212,8 @@ export class LCodeProtocolNdjsonConnection {
       // 中文依据：项目 admission 等待 Host，Host 又会向同一个 Agent 发 stat/close；
       // 原生资源请求若等普通队列或后来请求的 started 屏障，就会与当前输入循环等待。
       // 资源仍归原 owner/callId，独立在途集合负责 EOF 排水；模型探测保留配置屏障。
-      const barrier = message.method === PROJECT_NATIVE_METHOD ? Promise.resolve() : this.processing;
+      const barrier =
+        message.method === PROJECT_NATIVE_METHOD ? Promise.resolve() : this.processing;
       const handling = barrier
         .then(() => this.handleMessage(message))
         .catch((error: unknown) => {

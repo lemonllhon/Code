@@ -136,7 +136,8 @@ export function indexRosterEvents(events: readonly StoredEvent[], now: number): 
     const at = timeOf(stored, now);
     const instance = "instance" in event ? event.instance : undefined;
     const key = instance === undefined ? undefined : instanceKey(instance.siteId, instance.ordinal);
-    const trace: RosterNodeTrace | undefined = key === undefined ? undefined : (nodes.get(key) ?? {});
+    const trace: RosterNodeTrace | undefined =
+      key === undefined ? undefined : (nodes.get(key) ?? {});
     if (instance !== undefined && trace !== undefined) {
       const attempt = instance.attempt ?? 1;
       if (attempt < (trace.attempt ?? 1)) continue;
@@ -147,8 +148,11 @@ export function indexRosterEvents(events: readonly StoredEvent[], now: number): 
         trace.lastToolAt = undefined;
       }
       trace.attempt = attempt;
-      if ((event.type === "node-waiting" || event.type === "node-executing") &&
-        (trace.lastLifecycleType === "node-paused" || trace.lastLifecycleType === "node-settled")) continue;
+      if (
+        (event.type === "node-waiting" || event.type === "node-executing") &&
+        (trace.lastLifecycleType === "node-paused" || trace.lastLifecycleType === "node-settled")
+      )
+        continue;
     }
 
     if (PROGRESS_EVENT_TYPES.has(event.type)) {
@@ -188,7 +192,9 @@ export function indexRosterEvents(events: readonly StoredEvent[], now: number): 
         ...(event.reason === undefined ? {} : { reason: event.reason }),
         ...(event.retryAfterMs === undefined ? {} : { retryAfterMs: event.retryAfterMs }),
         ...(event.attempt === undefined ? {} : { attempt: event.attempt }),
-        ...(event.delayMs === undefined || at === undefined ? {} : { nextRetryAt: at + event.delayMs }),
+        ...(event.delayMs === undefined || at === undefined
+          ? {}
+          : { nextRetryAt: at + event.delayMs }),
         ...(since === undefined ? {} : { since }),
       };
     }
@@ -198,8 +204,13 @@ export function indexRosterEvents(events: readonly StoredEvent[], now: number): 
     if (event.type === "node-settled") {
       settlements.push({ key, outcome: event.outcome, cached: event.cached === true });
       const deliveredAt = stored.timeCreated;
-      if (event.outcome === "ok" && event.cached !== true &&
-        typeof deliveredAt === "number" && Number.isSafeInteger(deliveredAt) && deliveredAt >= 0) {
+      if (
+        event.outcome === "ok" &&
+        event.cached !== true &&
+        typeof deliveredAt === "number" &&
+        Number.isSafeInteger(deliveredAt) &&
+        deliveredAt >= 0
+      ) {
         trace.lastDeliveredAt = laterOf(trace.lastDeliveredAt, deliveredAt);
       }
     }

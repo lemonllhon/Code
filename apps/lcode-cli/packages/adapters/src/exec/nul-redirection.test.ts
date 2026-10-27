@@ -21,8 +21,8 @@ test("nul 重定向归一化覆盖常见 CMD 写法并保留重定向语义", ()
     ['reg query HKLM\\Software 2>"NUL"', "reg query HKLM\\Software 2>/dev/null"],
     ["dir > 'nul'", "dir >/dev/null"],
     ["build 1>\"nul\" 2>'NUL'", "build 1>/dev/null 2>/dev/null"],
-    ["append >>\"NUL\"", "append >>/dev/null"],
-    ["start /b app >\"nul\"&echo done", "start /b app >/dev/null&echo done"],
+    ['append >>"NUL"', "append >>/dev/null"],
+    ['start /b app >"nul"&echo done', "start /b app >/dev/null&echo done"],
     // 非 nul 设备名用法不受影响
     ["cmd > null", "cmd > null"],
     ["cmd > nul.txt", "cmd > nul.txt"],

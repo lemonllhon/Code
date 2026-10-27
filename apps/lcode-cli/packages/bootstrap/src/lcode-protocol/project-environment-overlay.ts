@@ -20,7 +20,8 @@ export function createProjectEnvironmentOverlayResolver(
   if (!bindingId) throw new Error("Managed execution is missing its binding reference");
   const consumer = randomUUID();
   const identity = {
-    sessionId, executionBindingId: bindingId,
+    sessionId,
+    executionBindingId: bindingId,
     ...(workspace.workspaceIdentity ? { workspaceIdentity: workspace.workspaceIdentity } : {}),
     ...(workspace.remoteSessionId ? { remoteSessionId: workspace.remoteSessionId } : {}),
   };
@@ -42,7 +43,9 @@ export function createProjectEnvironmentOverlayResolver(
       if (frozen.environmentId !== ref.environmentId || frozen.revision !== ref.revision)
         throw new Error("stale-reference: Host returned a different environment");
       return frozen.envOverlay;
-    } finally { pending.delete(operation); }
+    } finally {
+      pending.delete(operation);
+    }
   };
   resolver.close = async () => {
     closed = true;

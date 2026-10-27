@@ -48,41 +48,8 @@ import { upsertBoundedRunNode } from "./workflow-runs-node-window.js";
 import { reducePhaseEntered, reduceRunLaunched } from "./workflow-runs-phases.js";
 import { reduceRunStarted } from "./workflow-runs-started.js";
 import { withDerivedWorkflowActorStatuses } from "./workflow-runs-actor-status.js";
-
-/**
- * 节点事件 → 相位。不用 `eventType.slice("node-".length)`（事件名恰好就是相位名），改用显式表
- * 是为了让读者一眼看到全部节点事件与它们各落到哪个相位，将来再加事件也不靠字符串切片撞运气。
- */
-const NODE_EVENT_PHASE: Readonly<Record<string, WorkflowRunNode["phase"]>> = {
-  "node-queued": "queued",
-  "node-dispatched": "dispatched",
-  "node-executing": "executing",
-  "node-waiting": "waiting",
-  "node-repairing": "repairing",
-  "node-nudged": "nudged",
-  "node-paused": "paused",
-  "node-retried": "queued",
-  "node-settled": "settled",
-};
-
-/**
- * 一条 workflow run 进度事件的**结构化**入参。字段与 contracts 的
- * `DynamicWorkflowRunProgressPayload` 同形，但这里全部可缺省：本模块不做 schema 校验，
- * 而是对残缺输入按「能归约多少算多少」处理（runId / eventType 缺席即整条无效）。
- *
- * `actorSessionId` 是 run service 挂在 payload **之外**的派生字段
- * （见 dynamic-workflow-run-launch.ts 的 toProgressPayload）：确定性铸造的 actor
- * 会话 id。它不是引擎的可观察事实，但缺了下游只能自己重造一份契约。
- */
-export interface WorkflowRunProgressEnvelope {
-  runId?: string;
-  toolCallId?: string;
-  sequence?: number;
-  occurredAt?: number;
-  eventType?: string;
-  payload?: Record<string, unknown>;
-  actorSessionId?: string;
-}
+import { NODE_EVENT_PHASE, type WorkflowRunProgressEnvelope } from "./workflow-runs-progress.js";
+export type { WorkflowRunProgressEnvelope } from "./workflow-runs-progress.js";
 
 /**
  * 把一条进度事件归约进 `workflowRuns` 状态键。
@@ -105,8 +72,12 @@ export function reduceWorkflowRunsState(
   const prior: WorkflowRunsState = previous ?? { revision: 0, runs: [] };
   const existing = prior.runs.find((run) => run.runId === runId);
   // journal 序号跨恢复单调；旧生命周期重放也不能先抹掉新活动，再挡住它的恢复事件。
-  if (typeof envelope.sequence === "number" && existing !== undefined &&
-    sequence <= existing.lastEventSequence) return null;
+  if (
+    typeof envelope.sequence === "number" &&
+    existing !== undefined &&
+    sequence <= existing.lastEventSequence
+  )
+    return null;
   const base: WorkflowRunState = existing ?? {
     runId,
     ...(envelope.toolCallId ? { toolCallId: envelope.toolCallId } : {}),
@@ -135,7 +106,8 @@ export function reduceWorkflowRunsState(
     existing !== undefined &&
     !sequenceAdvanced &&
     JSON.stringify(existing) === JSON.stringify(next)
-  ) return null;
+  )
+    return null;
 
   const runs = existing
     ? prior.runs.map((run) => (run.runId === runId ? next : run))
@@ -213,10 +185,14 @@ function applyWorkflowRunEvent(
       const incomingAttempt = readAttempt(payload.instance);
       if ((previousNode?.attempt ?? 1) > incomingAttempt) return run;
       // 等待/执行是观察，不得让暂停、结算或旧尝试重新进入活动态。
-      if ((eventType === "node-waiting" || eventType === "node-executing") &&
-        (previousNode?.phase === "paused" || previousNode?.phase === "settled" ||
+      if (
+        (eventType === "node-waiting" || eventType === "node-executing") &&
+        (previousNode?.phase === "paused" ||
+          previousNode?.phase === "settled" ||
           (previousNode?.attempt ?? 1) !== incomingAttempt ||
-          (run.status !== "running" && run.status !== "pending"))) return run;
+          (run.status !== "running" && run.status !== "pending"))
+      )
+        return run;
       const actorRef = workflowInstanceRef(payload.actor);
       const kind =
         payload.kind === "ask" || payload.kind === "world-read" ? payload.kind : previousNode?.kind;
@@ -266,7 +242,13 @@ function applyWorkflowRunEvent(
     case "node-admission": {
       const ref = workflowInstanceRef(payload.instance);
       if (!ref) return run;
-      return reduceNodeAdmission(run, ref, readAttempt(payload.instance), payload, derived.occurredAt);
+      return reduceNodeAdmission(
+        run,
+        ref,
+        readAttempt(payload.instance),
+        payload,
+        derived.occurredAt,
+      );
     }
     case "node-activity": {
       const ref = workflowInstanceRef(payload.instance);

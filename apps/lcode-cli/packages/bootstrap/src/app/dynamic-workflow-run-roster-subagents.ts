@@ -199,7 +199,10 @@ function lastDeliveryField(
 ): Pick<DynamicWorkflowRunSubagentView, "lastDeliveredAt"> {
   let latest: number | undefined;
   for (const ask of asks) {
-    latest = laterOf(latest, index.nodes.get(instanceKey(ask.siteId, ask.ordinal))?.lastDeliveredAt);
+    latest = laterOf(
+      latest,
+      index.nodes.get(instanceKey(ask.siteId, ask.ordinal))?.lastDeliveredAt,
+    );
   }
   return latest === undefined ? {} : { lastDeliveredAt: latest };
 }

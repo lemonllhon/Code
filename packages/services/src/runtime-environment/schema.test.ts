@@ -59,9 +59,7 @@ test("environment record rejects corrupt scope and unknown status", () => {
     createdAt: "2026-10-05T00:00:00.000Z",
     updatedAt: "2026-10-05T00:00:00.000Z",
   };
-  assert.throws(() =>
-    runtimeEnvironmentRecordSchema.parse({ ...base, status: "made-up" }),
-  );
+  assert.throws(() => runtimeEnvironmentRecordSchema.parse({ ...base, status: "made-up" }));
   assert.throws(() =>
     runtimeEnvironmentRecordSchema.parse({
       ...base,

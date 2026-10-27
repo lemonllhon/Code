@@ -245,7 +245,11 @@ test("lost publication response reconciles without replaying commits", async (t)
       if (point === "publish.after-merge") throw new Error("lost response");
     },
   });
-  const request = { operationId: operation.id, approvedCandidateHead: operation.candidateHead!, skipValidation: true };
+  const request = {
+    operationId: operation.id,
+    approvedCandidateHead: operation.candidateHead!,
+    skipValidation: true,
+  };
   await assert.rejects(service.publishIntegration(request), /lost response/);
   const head = await f.command(f.repo, "rev-parse", "HEAD");
   assert.equal((await f.service.publishIntegration(request)).status, "published");

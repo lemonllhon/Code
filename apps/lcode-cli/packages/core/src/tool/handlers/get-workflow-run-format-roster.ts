@@ -249,11 +249,20 @@ function executingCell(subagent: GetWorkflowRunSubagent, now: number): string {
   const activity = ask.activity;
   if (activity !== undefined) {
     if (subagent.state === "executing") {
-      const label = activity.kind === "model" ? "model request in progress; no visible output" :
-        activity.kind === "tool" ? `tool ${escapeWorkflowRunText(activity.toolName ?? "unknown")}` :
-        activity.kind === "unknown" ? "current activity unknown" : `${activity.kind} output observed`;
+      const label =
+        activity.kind === "model"
+          ? "model request in progress; no visible output"
+          : activity.kind === "tool"
+            ? `tool ${escapeWorkflowRunText(activity.toolName ?? "unknown")}`
+            : activity.kind === "unknown"
+              ? "current activity unknown"
+              : `${activity.kind} output observed`;
       parts.push(label);
-    } else if (subagent.state === "waiting" && ask.phase === "waiting" && activity.kind === "tool") {
+    } else if (
+      subagent.state === "waiting" &&
+      ask.phase === "waiting" &&
+      activity.kind === "tool"
+    ) {
       parts.push(`concurrent tool ${escapeWorkflowRunText(activity.toolName ?? "unknown")}`);
     }
     parts.push(`${activity.requestsCompleted} successful requests`);
@@ -263,8 +272,7 @@ function executingCell(subagent: GetWorkflowRunSubagent, now: number): string {
     if (successful !== undefined) parts.push(`last successful request ${successful}`);
   }
   const toolCalls = activity?.toolCalls ?? ask.toolCalls;
-  if (toolCalls !== undefined)
-    parts.push(`${toolCalls} tool call${toolCalls === 1 ? "" : "s"}`);
+  if (toolCalls !== undefined) parts.push(`${toolCalls} tool call${toolCalls === 1 ? "" : "s"}`);
   if (ask.lastTool !== undefined) {
     const target =
       ask.lastTool.target === undefined ? "" : ` ${escapeWorkflowRunText(ask.lastTool.target)}`;
@@ -286,8 +294,10 @@ function waitCell(subagent: GetWorkflowRunSubagent, now: number): string {
     const age = formatRelativeAge(now, queue.since);
     const duration = age === undefined ? "" : ` for ${age.replace(/ ago$/u, "")}`;
     if (queue.cause === "run-capacity") return `waiting for run capacity${duration}`;
-    const prior = queue.blockedBy === undefined ? "" :
-      ` ${escapeWorkflowRunText(queue.blockedBy.siteId)}@${queue.blockedBy.ordinal}`;
+    const prior =
+      queue.blockedBy === undefined
+        ? ""
+        : ` ${escapeWorkflowRunText(queue.blockedBy.siteId)}@${queue.blockedBy.ordinal}`;
     return `waiting for this actor's earlier ask${prior}${duration}`;
   }
   const wait = subagent.wait;
@@ -296,7 +306,8 @@ function waitCell(subagent: GetWorkflowRunSubagent, now: number): string {
   const forHow = waited === undefined ? "" : ` for ${waited.replace(/ ago$/u, "")}`;
   if (wait.cause === "slot") return `waiting for a slot${forHow}`;
   const after = wait.reason === undefined ? "" : ` after ${escapeWorkflowRunText(wait.reason)}`;
-  const delay = wait.nextRetryAt === undefined ? wait.retryAfterMs : Math.max(0, wait.nextRetryAt - now);
+  const delay =
+    wait.nextRetryAt === undefined ? wait.retryAfterMs : Math.max(0, wait.nextRetryAt - now);
   const retry = delay === undefined ? "" : `, retry in ${formatWorkflowRunDuration(delay)}`;
   const attempt = wait.attempt === undefined ? "" : `, retry ${Math.max(1, wait.attempt - 1)}`;
   // 「等了多久」贴着原因，「还要等多久」收尾：两个时长挨在一起时读者分不清哪个是哪个。

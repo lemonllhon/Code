@@ -13,7 +13,10 @@ import { projectControlFlow, type ControlFlowGraph } from "./flow-graph.js";
 import { projectHandoffGraph, type HandoffGraph } from "./handoff-graph.js";
 import type { AnalysisCore } from "./core.js";
 import type { SiteGraph } from "./types.js";
-import { projectOrchestrationAdvice, type WorkflowOrchestrationAdvice } from "./orchestration-advice.js";
+import {
+  projectOrchestrationAdvice,
+  type WorkflowOrchestrationAdvice,
+} from "./orchestration-advice.js";
 
 /**
  * Result of analyzing a workflow script: the same diagnostics `compileWorkflowScript`

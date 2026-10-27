@@ -149,9 +149,10 @@ export function WorkflowAgentPill({
   size?: "md" | "row";
 }) {
   const { intl } = useLCodeIntl();
-  const activityText = activity === undefined
-    ? undefined
-    : workflowActivityText(activity, intl.formatMessage.bind(intl), activityNow, true);
+  const activityText =
+    activity === undefined
+      ? undefined
+      : workflowActivityText(activity, intl.formatMessage.bind(intl), activityNow, true);
   const tinted = laneClass === "agent";
   // 有延迟的入场要 backwards 填充：等待期间保持起始帧，否则药丸先满显再闪一下重新进场。
   // 不用 both：forwards 会把 transform 留在元素上。
@@ -188,7 +189,10 @@ export function WorkflowAgentPill({
       >
         <span className="truncate">{name}</span>
         {activityText === undefined ? null : (
-          <span className="truncate text-ui-xs leading-none text-foreground-subtle" data-testid="workflow-activity-summary">
+          <span
+            className="truncate text-ui-xs leading-none text-foreground-subtle"
+            data-testid="workflow-activity-summary"
+          >
             {activityText}
           </span>
         )}
@@ -240,9 +244,13 @@ export function WorkflowAgentPill({
       data-testid="workflow-agent-pill"
       onClick={open?.onOpen}
       style={style}
-      title={activityText === undefined
-        ? (open === undefined ? (inertTitle ?? title ?? name) : (title ?? name))
-        : `${title ?? name} · ${activityText}`}
+      title={
+        activityText === undefined
+          ? open === undefined
+            ? (inertTitle ?? title ?? name)
+            : (title ?? name)
+          : `${title ?? name} · ${activityText}`
+      }
       {...(open === undefined ? {} : { type: "button" as const })}
     >
       {body}
@@ -250,7 +258,11 @@ export function WorkflowAgentPill({
   );
   if (activity === undefined) return pill;
   return (
-    <span className="flex min-w-0 items-center gap-0.5" data-testid="workflow-activity-pill" data-activity-kind={activity.kind}>
+    <span
+      className="flex min-w-0 items-center gap-0.5"
+      data-testid="workflow-activity-pill"
+      data-activity-kind={activity.kind}
+    >
       {pill}
       <WorkflowExecutionActivity activity={activity} name={name} now={activityNow} />
     </span>

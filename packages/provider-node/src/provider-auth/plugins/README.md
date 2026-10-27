@@ -61,13 +61,13 @@ Account check-in protocol rules in `checkin.mjs` follow Magpie `707fbb249df75542
 
 Five further immutable package overrides follow their npm release revisions:
 
-| Package | Version | Revision |
-| --- | --- | --- |
-| Command Code | 0.1.15 | `652f06dc4d5bea1472be05eaa4fe1381c03bf109` |
-| Grok | 0.2.1 | `92d555769b5d5b14282ad053d94fb12318930310` |
-| Qoder | 0.2.31 | `421117ef7504bfd62de44c95924fbabb53a03e47` |
-| Trae | 0.2.20 | `8e479f11710394d80d4729c2542de9904829ef76` |
-| WorkBuddy | 0.1.31 | `f6588420892a0f2820720db7519b0da60981d7c9` |
+| Package      | Version | Revision                                   |
+| ------------ | ------- | ------------------------------------------ |
+| Command Code | 0.1.15  | `652f06dc4d5bea1472be05eaa4fe1381c03bf109` |
+| Grok         | 0.2.1   | `92d555769b5d5b14282ad053d94fb12318930310` |
+| Qoder        | 0.2.31  | `421117ef7504bfd62de44c95924fbabb53a03e47` |
+| Trae         | 0.2.20  | `8e479f11710394d80d4729c2542de9904829ef76` |
+| WorkBuddy    | 0.1.31  | `f6588420892a0f2820720db7519b0da60981d7c9` |
 
 `vendor-current-provider-patch.mjs` supersedes the old patches for these five
 packages, retaining conservative Qoder tool pairing, Host session/turn identity

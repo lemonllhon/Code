@@ -4,9 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 test("RPC 序列化：Uint8Array 嵌套经 __lcode_rpc_nested_uint8array_v1 marker 往返无损", async () => {
-  const { BufferWriter, BufferReader, serialize, deserialize } = await import(
-    "../packages/rpc/src/serialization.js"
-  );
+  const { BufferWriter, BufferReader, serialize, deserialize } =
+    await import("../packages/rpc/src/serialization.js");
   const payload = {
     kind: "round-trip",
     nested: new Uint8Array([0, 1, 2, 250, 251, 252, 253, 254, 255]),

@@ -131,7 +131,10 @@ export function walkNode(state: TraceState, node: ts.Node, chain: readonly strin
     const ask = directAsk(node.expression);
     const join = state.fullJoinByCall.get(node.expression);
     const tuple = ts.isCallExpression(node.expression) ? node.expression.arguments[0] : undefined;
-    const directJoin = join !== undefined && tuple !== undefined && ts.isArrayLiteralExpression(tuple) &&
+    const directJoin =
+      join !== undefined &&
+      tuple !== undefined &&
+      ts.isArrayLiteralExpression(tuple) &&
       tuple.elements.every((element) => directAsk(element) !== undefined);
     barrier(state, [...issuesSince(state, mark), ...claim.certain], claim.maybe, chain, {
       mark: spawned,

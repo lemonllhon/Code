@@ -50,8 +50,18 @@ interface AttachmentUploadRegistryOptions {
   ) => Promise<{ ref: string }>;
 }
 
-function uploadKey(params: { connectionId: string; sessionId?: string; draftId?: string; uploadId: string }): string {
-  return JSON.stringify([params.connectionId, params.draftId ? "draft" : "session", params.draftId ?? params.sessionId, params.uploadId]);
+function uploadKey(params: {
+  connectionId: string;
+  sessionId?: string;
+  draftId?: string;
+  uploadId: string;
+}): string {
+  return JSON.stringify([
+    params.connectionId,
+    params.draftId ? "draft" : "session",
+    params.draftId ?? params.sessionId,
+    params.uploadId,
+  ]);
 }
 
 function metadataOf(params: V4AttachmentBeginParams): UploadMetadata {
@@ -255,7 +265,9 @@ export class AttachmentUploadRegistry {
       bytes.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    const put = upload.draftId ? this.options.putDraftAttachment : this.options.putSessionAttachment;
+    const put = upload.draftId
+      ? this.options.putDraftAttachment
+      : this.options.putSessionAttachment;
     const targetId = upload.draftId ?? upload.sessionId;
     if (!put || !targetId) throw new Error("fault.attachment.putUnsupported");
     const { ref } = await put(targetId, {

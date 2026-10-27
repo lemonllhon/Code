@@ -74,10 +74,7 @@ test("identical resave publishes a cross-process generation for only that provid
     }));
     await registry.refresh("save-provider-b");
     assert.equal(savedB.saveGenerations?.["provider-a"], after);
-    assert.equal(
-      registry.getSnapshot()?.config.personalSaveGenerations?.["provider-a"],
-      after,
-    );
+    assert.equal(registry.getSnapshot()?.config.personalSaveGenerations?.["provider-a"], after);
     assert.equal(
       registry.getSnapshot()?.config.personalSaveGenerations?.["provider-b"],
       savedB.saveGenerations?.["provider-b"],

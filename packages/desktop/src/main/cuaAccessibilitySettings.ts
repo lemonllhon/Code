@@ -6,14 +6,14 @@
 // （实测拖入后 auth_value 直接为 2，比弹窗少一步——弹窗只创建条目，仍需用户自己找到并勾选）。
 // 每 stage 的验签指纹不再交给 open(2) 前的终检，而是登记到会话上，由 dragstart 前的同步比对消费。
 import {
-    resolveHelperPermissionSubjectIdentity,
-    type HelperPermissionSubjectIdentity,
+  resolveHelperPermissionSubjectIdentity,
+  type HelperPermissionSubjectIdentity,
 } from "@lcode/services/cua-permission-broker";
 import type { CuaHelperInstallerOptions } from "@lcode/services/desktop-main";
 import type {
-    CuaAccessibilitySettingsResult,
-    CuaPermissionKind,
-    PrepareCuaHelperPermissionDragResult,
+  CuaAccessibilitySettingsResult,
+  CuaPermissionKind,
+  PrepareCuaHelperPermissionDragResult,
 } from "@lcode/shared";
 import { shell } from "electron";
 import { randomUUID } from "node:crypto";

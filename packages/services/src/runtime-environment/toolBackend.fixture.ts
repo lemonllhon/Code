@@ -61,18 +61,35 @@ export async function withFakeBackend(
     const backendPath = join(bundleRoot, "bin", backendExecutableName(platform));
     const bytes = Buffer.from("test-only backend; subprocess execution is mocked");
     await writeFixtureFile(backendPath, bytes);
-    if (platform.platform === "win32") await writeFixtureFile(join(bundleRoot, "bin/mise-shim.exe"), "shim");
+    if (platform.platform === "win32")
+      await writeFixtureFile(join(bundleRoot, "bin/mise-shim.exe"), "shim");
     await writeFixtureFile(join(bundleRoot, "LICENSE"), "test fixture");
     await writeFixtureFile(join(bundleRoot, "README.md"), "test fixture");
-    await writeFile(join(bundleRoot, "backend-manifest.json"), JSON.stringify({
-      version: MISE_BACKEND_VERSION,
-      platform: platformKey,
-      archiveSha256: MISE_ASSET_DIGESTS[platformKey],
-      binarySha256: createHash("sha256").update(bytes).digest("hex"),
-    }));
+    await writeFile(
+      join(bundleRoot, "backend-manifest.json"),
+      JSON.stringify({
+        version: MISE_BACKEND_VERSION,
+        platform: platformKey,
+        archiveSha256: MISE_ASSET_DIGESTS[platformKey],
+        binarySha256: createHash("sha256").update(bytes).digest("hex"),
+      }),
+    );
     const dataDir = join(root, "data with spaces", "运行环境");
-    const installs = join(dataDir, "tool-store", "mise", MISE_BACKEND_VERSION, platformKey, "data", "installs");
-    const nodePath = join(installs, "node", "24.14.0", platform.platform === "win32" ? "node.exe" : "bin/node");
+    const installs = join(
+      dataDir,
+      "tool-store",
+      "mise",
+      MISE_BACKEND_VERSION,
+      platformKey,
+      "data",
+      "installs",
+    );
+    const nodePath = join(
+      installs,
+      "node",
+      "24.14.0",
+      platform.platform === "win32" ? "node.exe" : "bin/node",
+    );
     const pnpmRoot = join(installs, "pnpm", "10.33.2");
     await writeFixtureFile(nodePath, "managed node fixture");
     await mkdir(pnpmRoot, { recursive: true });
@@ -93,9 +110,17 @@ export async function withFakeBackend(
       });
       child.kill = () => true;
       const invocation: CommandInvocation = {
-        executable, args, options, child,
-        complete(error = null, stdout = "", stderr = "") { callback(error, stdout, stderr); },
-        close(code = 0) { Object.defineProperty(child, "exitCode", { value: code }); child.emit("close", code, null); },
+        executable,
+        args,
+        options,
+        child,
+        complete(error = null, stdout = "", stderr = "") {
+          callback(error, stdout, stderr);
+        },
+        close(code = 0) {
+          Object.defineProperty(child, "exitCode", { value: code });
+          child.emit("close", code, null);
+        },
       };
       commands.push(invocation);
       queueMicrotask(() => {
@@ -116,21 +141,31 @@ export async function withFakeBackend(
       return child;
     }) as typeof childProcess.execFile;
     Object.defineProperty(fakeExecFile, promisify.custom, {
-      value: (executable: string, args: string[], options: ExecFileOptions) => new Promise((resolve, reject) => {
-        fakeExecFile(executable, args, options, (error, stdout, stderr) => {
-          if (error) reject(error);
-          else resolve({ stdout, stderr });
-        });
-      }),
+      value: (executable: string, args: string[], options: ExecFileOptions) =>
+        new Promise((resolve, reject) => {
+          fakeExecFile(executable, args, options, (error, stdout, stderr) => {
+            if (error) reject(error);
+            else resolve({ stdout, stderr });
+          });
+        }),
     });
     childProcess.execFile = fakeExecFile;
     syncBuiltinESMExports();
     try {
-      const module = await import(`./adapters/toolBackend.js?regression=${randomUUID()}`) as typeof import("./adapters/toolBackend.js");
+      const module = (await import(
+        `./adapters/toolBackend.js?regression=${randomUUID()}`
+      )) as typeof import("./adapters/toolBackend.js");
       fixture = {
-        root, dataDir, backendPath, nodePath, pnpmRoot, commands,
+        root,
+        dataDir,
+        backendPath,
+        nodePath,
+        pnpmRoot,
+        commands,
         backend: module.createToolBackend({
-          dataDir, backendPath, platform,
+          dataDir,
+          backendPath,
+          platform,
           resolveEnv: async () => ({
             Path: join(root, "arbitrary host tools"),
             NODE_OPTIONS: "--require arbitrary-host-hook",

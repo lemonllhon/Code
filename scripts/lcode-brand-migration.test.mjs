@@ -1,7 +1,16 @@
 // 品牌 ZCode → LCode 数据迁移测试（specs/brand-migration-lcode.md 批次 2 验收清单的自动化部分）
 // 运行：npx tsx --test scripts/lcode-brand-migration.test.mjs
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,13 +41,18 @@ test("home 数据根迁移：旧目录整体复制、凭据/设置旧键别名�
     assert.equal(outcome.status, "migrated", JSON.stringify(outcome));
 
     // 新目录可读且值不丢
-    const credentials = JSON.parse(await readFile(join(home, ".lcode", "v2", "credentials.json"), "utf8"));
+    const credentials = JSON.parse(
+      await readFile(join(home, ".lcode", "v2", "credentials.json"), "utf8"),
+    );
     assert.equal(credentials.lcodejwttoken, "jwt-old");
     assert.equal(credentials["oauth:active_provider"], "glm");
     const settings = JSON.parse(await readFile(join(home, ".lcode", "v2", "setting.json"), "utf8"));
     assert.equal(settings.lcodeEndpointOrigin, "https://example.test");
     assert.equal(settings.theme, "zai-dark");
-    assert.equal(await readFile(join(home, ".lcode", "cli", "db", "db.sqlite"), "utf8"), "sqlite-bytes");
+    assert.equal(
+      await readFile(join(home, ".lcode", "cli", "db", "db.sqlite"), "utf8"),
+      "sqlite-bytes",
+    );
 
     // 源目录保留（复制式迁移、回滚无损）
     assert.ok(existsSync(join(legacy, "v2", "credentials.json")));

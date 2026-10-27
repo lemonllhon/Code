@@ -9,7 +9,12 @@ export const sidebarEntryRefSchema = z.discriminatedUnion("kind", [
   sidebarWorkspaceRefSchema.extend({ kind: z.literal("project"), localProjectId: id.optional() }),
   z.strictObject({ kind: z.literal("worktree"), origin: sidebarWorkspaceRefSchema, bindingId: id }),
   z.strictObject({ kind: z.literal("task"), workspace: sidebarWorkspaceRefSchema, taskId: id }),
-  z.strictObject({ kind: z.literal("executionSet"), origin: sidebarWorkspaceRefSchema, executionSetId: id, projectId: id }),
+  z.strictObject({
+    kind: z.literal("executionSet"),
+    origin: sidebarWorkspaceRefSchema,
+    executionSetId: id,
+    projectId: id,
+  }),
 ]);
 export type SidebarEntryRef = z.infer<typeof sidebarEntryRefSchema>;
 export const sidebarSectionSchema = z.strictObject({
@@ -91,7 +96,13 @@ export function sidebarEntryKey(entry: SidebarEntryRef): string {
   return JSON.stringify([
     entry.kind,
     scope.workspaceIdentity?.trim() || scope.workspacePath,
-    entry.kind === "task" ? entry.taskId : entry.kind === "worktree" ? entry.bindingId : entry.kind === "executionSet" ? entry.executionSetId : "",
+    entry.kind === "task"
+      ? entry.taskId
+      : entry.kind === "worktree"
+        ? entry.bindingId
+        : entry.kind === "executionSet"
+          ? entry.executionSetId
+          : "",
   ]);
 }
 export function emptySidebarOrganization(): SidebarOrganization {

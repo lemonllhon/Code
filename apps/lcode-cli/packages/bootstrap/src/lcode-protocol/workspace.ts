@@ -1,7 +1,4 @@
-import {
-  parseRemoteWorkspaceIdentity,
-  type LCodeWorkspaceRef,
-} from "@lcode/shared";
+import { parseRemoteWorkspaceIdentity, type LCodeWorkspaceRef } from "@lcode/shared";
 
 export function buildWorkspaceRef(input: {
   workspaceIdentity?: string;

@@ -42,7 +42,13 @@ export function releaseCachedAsk(
     host.record({ type: "node-settled", instance, outcome: "ok", cached: true });
     deferred.resolve(recorded.result);
   } else {
-    host.record({ type: "node-settled", instance, outcome: "failed", cached: true, error: recorded.error });
+    host.record({
+      type: "node-settled",
+      instance,
+      outcome: "failed",
+      cached: true,
+      error: recorded.error,
+    });
     deferred.reject(WorkflowError.fromJSON(recorded.error!));
   }
 }
@@ -50,7 +56,9 @@ export function releaseCachedAsk(
 export function nodeRecordFor(
   host: SchedulerHost,
   node: AskNode,
-  outcome: { status: "completed"; result: unknown } | { status: "failed"; error: NodeRecord["error"] },
+  outcome:
+    | { status: "completed"; result: unknown }
+    | { status: "failed"; error: NodeRecord["error"] },
 ): NodeRecord {
   const record: NodeRecord = {
     runId: host.runId,

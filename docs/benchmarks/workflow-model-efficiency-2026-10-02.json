@@ -14,13 +14,7 @@
     },
     "maxOutputTokens": 5000,
     "armTimeoutMs": 600000,
-    "pairOrders": [
-      "AB",
-      "BA",
-      "AB",
-      "BA",
-      "AB"
-    ],
+    "pairOrders": ["AB", "BA", "AB", "BA", "AB"],
     "plannedLogicalRequests": 30,
     "armA": "old_serial_A_then_B_then_C",
     "armB": "early_parallel_A_and_B_then_C",

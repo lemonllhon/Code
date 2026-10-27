@@ -7,16 +7,42 @@ export async function worktreeDeclarationDigest(root: string): Promise<string> {
   const hash = createHash("sha256");
   let bytes = 0;
   for (const name of [
-    "mise.toml", ".mise.toml", "mise.lock", ".tool-versions", ".node-version", ".nvmrc",
-    ".python-version", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "package-lock.json",
-    "npm-shrinkwrap.json", "yarn.lock", "bun.lock", "bun.lockb", ".npmrc", ".yarnrc.yml",
-    "go.mod", "go.sum", "go.work", "Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml",
-    "pyproject.toml", "uv.lock", "poetry.lock", "requirements.txt", "Pipfile", "Pipfile.lock",
+    "mise.toml",
+    ".mise.toml",
+    "mise.lock",
+    ".tool-versions",
+    ".node-version",
+    ".nvmrc",
+    ".python-version",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    ".npmrc",
+    ".yarnrc.yml",
+    "go.mod",
+    "go.sum",
+    "go.work",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+    "pyproject.toml",
+    "uv.lock",
+    "poetry.lock",
+    "requirements.txt",
+    "Pipfile",
+    "Pipfile.lock",
   ]) {
     hash.update(`${name}\0`);
     try {
       const stat = await lstat(join(root, name));
-      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Unsafe environment declaration: ${name}`);
+      if (!stat.isFile() || stat.isSymbolicLink())
+        throw new Error(`Unsafe environment declaration: ${name}`);
       bytes += stat.size;
       if (stat.size > 16 * 1024 * 1024 || bytes > 64 * 1024 * 1024)
         throw new Error("Environment declarations exceed the bounded validation budget");

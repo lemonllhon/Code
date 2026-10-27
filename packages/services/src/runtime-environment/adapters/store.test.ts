@@ -126,10 +126,10 @@ test("same requestId reuses operation without re-installing (idempotent retry)",
     const first = await service.prepare({ ...SCOPE, requestId: "req-3", purpose: "worktree" });
     const second = await service.prepare({ ...SCOPE, requestId: "req-3", purpose: "worktree" });
     assert.equal(second.operationId, first.operationId);
-    assert.deepEqual(backend.calls.filter((call) => call.startsWith("install:")), [
-      "install:node@24.14.0",
-      "install:pnpm@10.33.2",
-    ]);
+    assert.deepEqual(
+      backend.calls.filter((call) => call.startsWith("install:")),
+      ["install:node@24.14.0", "install:pnpm@10.33.2"],
+    );
   });
 });
 
@@ -223,9 +223,7 @@ test("resolveContext on non-ready environment throws", async () => {
       store,
       fakeBackend(),
       memoryDeclarations({
-        issues: [
-          { code: "configuration-conflict", source: "mise.toml", message: "冲突" },
-        ],
+        issues: [{ code: "configuration-conflict", source: "mise.toml", message: "冲突" }],
       }),
     );
     await service.prepare({ ...SCOPE, requestId: "req-8", purpose: "worktree" });
@@ -317,11 +315,14 @@ test("list filters by identity key (workspaceIdentity precedence)", async () => 
       workspaceIdentity: "ident-A",
     });
     assert.equal(listA.length, 1);
-    assert.equal(listA[0]?.environmentId, environmentIdFor(
-      { workspacePath: "C:/proj", workspaceIdentity: "ident-A" },
-      undefined,
-      "worktree",
-    ));
+    assert.equal(
+      listA[0]?.environmentId,
+      environmentIdFor(
+        { workspacePath: "C:/proj", workspaceIdentity: "ident-A" },
+        undefined,
+        "worktree",
+      ),
+    );
   });
 });
 
@@ -335,21 +336,14 @@ test("store persists records with schema validation and rejects corrupt records"
     assert.match(raw, /"environmentId"/);
     // 损坏记录必须明确失败，不静默变 null。
     await writeFile(join(dir, "records", `${envId}.json`), "{broken", "utf8");
-    await assert.rejects(
-      store.readEnvironment(envId),
-      /corrupt or has an unknown schema version/,
-    );
+    await assert.rejects(store.readEnvironment(envId), /corrupt or has an unknown schema version/);
   });
 });
 
 test("real declaration reader parses files from disk", async () => {
   await withTempDir(async (dir) => {
     await mkdir(dir, { recursive: true });
-    await writeFile(
-      join(dir, "mise.toml"),
-      '[tools]\nnode = "24.14.0"\n',
-      "utf8",
-    );
+    await writeFile(join(dir, "mise.toml"), '[tools]\nnode = "24.14.0"\n', "utf8");
     await writeFile(join(dir, "pnpm-lock.yaml"), "lockfileVersion: '9'\n", "utf8");
     const { createDeclarationReader } = await import("../adapters/declarationsReader.js");
     const reader = createDeclarationReader();

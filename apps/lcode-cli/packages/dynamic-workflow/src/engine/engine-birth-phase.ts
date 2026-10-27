@@ -1,7 +1,10 @@
 import { refToString, WorkflowError } from "./types.js";
 import type { PersonaSpec, RunEvent } from "./types.js";
 
-export function normalizePersona(name: string | undefined, persona: string | PersonaSpec | undefined): PersonaSpec {
+export function normalizePersona(
+  name: string | undefined,
+  persona: string | PersonaSpec | undefined,
+): PersonaSpec {
   const base: PersonaSpec =
     typeof persona === "string" ? { system: persona } : persona ? { ...persona } : {};
   if (base.name === undefined && name !== undefined) base.name = name;

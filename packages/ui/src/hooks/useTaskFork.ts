@@ -47,9 +47,7 @@ export function useTaskFork(
       // 侧栏工作树列表才会自己出现这条树，而不是等用户点刷新。
       const announceForkWorktree = () => {
         if (workspaceMode !== "worktree") return;
-        useWorktreeLifecycleStore
-          .getState()
-          .invalidate(task.workspacePath, task.workspaceIdentity);
+        useWorktreeLifecycleStore.getState().invalidate(task.workspacePath, task.workspaceIdentity);
       };
       // 子会话属于原项目；actual checkout 只供执行。远程树不能被当成未连接的新项目导航。
       const selectChild = (sessionId: string) => {

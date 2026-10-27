@@ -1,8 +1,4 @@
-import type {
-  JsonSchema,
-  McpToolAnnotations,
-  McpToolDescriptor,
-} from "@lcode/contracts";
+import type { JsonSchema, McpToolAnnotations, McpToolDescriptor } from "@lcode/contracts";
 
 export function normalizeMcpToolDescriptor(
   serverName: string,

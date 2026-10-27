@@ -132,17 +132,12 @@ export interface RunRevisionModelConfiguration {
 export function runActorModelConfigurationFromLaunch(
   launch: Pick<
     RunLaunch,
-    | "actorModelOverrides"
-    | "subagentModel"
-    | "subagentModelProvenance"
-    | "subagentSelection"
+    "actorModelOverrides" | "subagentModel" | "subagentModelProvenance" | "subagentSelection"
   >,
 ): RunActorModelConfiguration {
   const defaultProvenance =
-    launch.subagentModelProvenance ??
-    (launch.subagentModel === undefined ? undefined : "runModel");
-  const defaultSelection =
-    defaultProvenance === "runModel" ? launch.subagentSelection : undefined;
+    launch.subagentModelProvenance ?? (launch.subagentModel === undefined ? undefined : "runModel");
+  const defaultSelection = defaultProvenance === "runModel" ? launch.subagentSelection : undefined;
   return {
     ...(defaultSelection === undefined ? {} : { defaultSelection }),
     ...(defaultProvenance === undefined ? {} : { defaultProvenance }),

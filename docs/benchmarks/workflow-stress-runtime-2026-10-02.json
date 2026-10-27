@@ -1225,12 +1225,7 @@
       },
       "sourceTreesUnchangedOnDisk": false,
       "measurementGap": {
-        "fieldsLost": [
-          "measuredWallMs",
-          "measuredCounts",
-          "resources",
-          "projection"
-        ],
+        "fieldsLost": ["measuredWallMs", "measuredCounts", "resources", "projection"],
         "reason": "Initial harness only returned these fields after a complete measurement; stored zero means missing, not zero elapsed",
         "failureCategoryFromCapturedStderr": "wall-budget",
         "failureStageFromCompletedWarmup": "measured",

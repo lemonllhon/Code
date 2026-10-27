@@ -6,12 +6,12 @@
 
 四步按顺序推进，序号类型与总步数唯一定义在 `packages/ui/src/onboarding/onboardingSteps.ts`，组件、进度指示器与遥测都从这里取，不再各写 `0 | 1 | 2 | 3` 字面量。
 
-| 步骤 | 标题 key          | 内容                                  | 保存去向                                                          |
-| ---- | ----------------- | ------------------------------------- | ----------------------------------------------------------------- |
-| 0    | `stepRole`        | 工作方向                                                | `AppSettings.onboardingOccupation`                                |
-| 1    | `stepMode`        | UI 模式                                                 | store `interfaceMode`                                             |
-| 2    | `stepPreferences` | 助手偏好（主题 + 记忆 + 自动历史召回 + 推荐 + 迁移）     | 主题进 store `theme`；其余进 `AppSettings`                        |
-| 3    | `stepExecution`   | 新会话的执行与审核                                      | `AppSettings.defaultSessionExecutionMode` / `gitCommitReviewMode` |
+| 步骤 | 标题 key          | 内容                                                 | 保存去向                                                          |
+| ---- | ----------------- | ---------------------------------------------------- | ----------------------------------------------------------------- |
+| 0    | `stepRole`        | 工作方向                                             | `AppSettings.onboardingOccupation`                                |
+| 1    | `stepMode`        | UI 模式                                              | store `interfaceMode`                                             |
+| 2    | `stepPreferences` | 助手偏好（主题 + 记忆 + 自动历史召回 + 推荐 + 迁移） | 主题进 store `theme`；其余进 `AppSettings`                        |
+| 3    | `stepExecution`   | 新会话的执行与审核                                   | `AppSettings.defaultSessionExecutionMode` / `gitCommitReviewMode` |
 
 - 进度条按 `ONBOARDING_STEP_COUNT` 渲染，无障碍名称数组长度必须与之一致（不一致时模块加载即抛错，避免漏改一处后进度条静默少一段）。
 - 每页标题与说明由该页的 key 决定；`preferences` / `execution` 两个布尔派生自 `step`，不额外存状态。
@@ -21,12 +21,12 @@
 
 「跳过」按钮**只作废当前页并前进**，不是取消整份引导。各页处理不同：
 
-| 步骤 | 点击跳过                                                                                                       |
-| ---- | -------------------------------------------------------------------------------------------------------------- |
-| 0    | `occupation` 置 `null`（记录里记 `null`）                                                                      |
-| 1    | `mode` 置 `null`（记录里记 `null`）                                                                            |
-| 2    | `preferencesSkippedRef` 置真；记忆与推荐落保守默认 `false`，记录里记 `null`；自动历史召回保持原值（不写）      |
-| 3    | 直接完成引导，且**不写**执行与审核两项                                                                         |
+| 步骤 | 点击跳过                                                                                                  |
+| ---- | --------------------------------------------------------------------------------------------------------- |
+| 0    | `occupation` 置 `null`（记录里记 `null`）                                                                 |
+| 1    | `mode` 置 `null`（记录里记 `null`）                                                                       |
+| 2    | `preferencesSkippedRef` 置真；记忆与推荐落保守默认 `false`，记录里记 `null`；自动历史召回保持原值（不写） |
+| 3    | 直接完成引导，且**不写**执行与审核两项                                                                    |
 
 - 步骤 2 与 3 的区别来自字段性质：记忆/推荐是引导专属偏好，跳过即落保守默认；执行方式、提交审核与自动历史召回是**既有配置**，跳过时必须保持原值（见下）。
 - 自动历史召回在偏好页紧邻「开启工作区记忆」，但两者**互不联动**：勾选状态与记忆开关无关（spec: session-history-auto-recall.md 的独立性约束），也不随步骤 1 的 UI 模式变化。

@@ -5,8 +5,11 @@ import { createProjectEnvironmentOverlayResolver } from "./project-environment-o
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 
 const workspace: LCodeWorkspaceRef = {
-  workspacePath: "/checkout", workspaceKey: "remote-identity", workspaceIdentity: "remote-identity",
-  remoteSessionId: "attachment-1", executionBindingId: "binding",
+  workspacePath: "/checkout",
+  workspaceKey: "remote-identity",
+  workspaceIdentity: "remote-identity",
+  remoteSessionId: "attachment-1",
+  executionBindingId: "binding",
   environmentRef: { environmentId: "a".repeat(32), revision: 7 },
 };
 function context(fail = false) {
@@ -16,10 +19,15 @@ function context(fail = false) {
       calls.push({ method, params });
       if (fail) throw new Error("Host unavailable");
       if (method === methods.runtimeEnvironmentReleaseConsumer) return { removed: 1, remaining: 1 };
-      return { context: {
-        ...workspace.environmentRef, manifestDigest: "digest", cwd: params.cwd,
-        toolPaths: {}, envOverlay: { base: "inherit", set: { PATH: "/frozen" } },
-      } };
+      return {
+        context: {
+          ...workspace.environmentRef,
+          manifestDigest: "digest",
+          cwd: params.cwd,
+          toolPaths: {},
+          envOverlay: { base: "inherit", set: { PATH: "/frozen" } },
+        },
+      };
     },
   } as unknown as Pick<LCodeProtocolAgentServerContext, "requestClient">;
   return { value, calls };
@@ -62,13 +70,21 @@ test("Host failure remains an error for a managed reference", async () => {
 
 test("legacy workspace never sends runtime environment RPC", async () => {
   const f = context(true);
-  const resolve = createProjectEnvironmentOverlayResolver(f.value, { workspacePath: "/legacy", workspaceKey: "/legacy" }, "legacy");
+  const resolve = createProjectEnvironmentOverlayResolver(
+    f.value,
+    { workspacePath: "/legacy", workspaceKey: "/legacy" },
+    "legacy",
+  );
   assert.equal(await resolve("/legacy"), undefined);
   assert.equal(f.calls.length, 0);
 });
 
 test("mismatched returned revision rejects execution", async () => {
   const f = context();
-  const resolve = createProjectEnvironmentOverlayResolver(f.value, { ...workspace, environmentRef: { environmentId: "a".repeat(32), revision: 8 } }, "child");
+  const resolve = createProjectEnvironmentOverlayResolver(
+    f.value,
+    { ...workspace, environmentRef: { environmentId: "a".repeat(32), revision: 8 } },
+    "child",
+  );
   await assert.rejects(resolve("/checkout"), /stale-reference/);
 });

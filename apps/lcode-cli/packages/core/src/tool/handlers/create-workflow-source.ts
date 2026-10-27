@@ -125,7 +125,9 @@ export async function resolveCreateWorkflowInput(
   ceiling?: number,
   catalog?: ModelCatalogPort,
 ): Promise<ToolInputResolutionResult> {
-  return withWorkflowAdvice(await resolveCreateWorkflowSource(stripWorkflowAdvice(input), cwd, ceiling, catalog));
+  return withWorkflowAdvice(
+    await resolveCreateWorkflowSource(stripWorkflowAdvice(input), cwd, ceiling, catalog),
+  );
 }
 
 async function resolveCreateWorkflowSource(

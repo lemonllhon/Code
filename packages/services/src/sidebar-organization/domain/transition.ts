@@ -142,7 +142,13 @@ export function applySidebarMutations(
       delete section.defaultTargetRef;
   }
   next.revision++;
-  if (next.sections.some((section) => section.entries.some((entry) => entry.kind === "executionSet")) || next.rootOrders.some((entry) => entry.kind === "executionSet")) next.version = 2;
+  if (
+    next.sections.some((section) =>
+      section.entries.some((entry) => entry.kind === "executionSet"),
+    ) ||
+    next.rootOrders.some((entry) => entry.kind === "executionSet")
+  )
+    next.version = 2;
   const validated = sidebarOrganizationSchema.parse(next);
   assertUniquePlacements(validated);
   return validated;

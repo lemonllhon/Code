@@ -329,13 +329,14 @@ for (const code of ["engine_overloaded_error", "overloaded_error"]) {
 export function getProviderBusinessCodeMapping(
   providerCode: string,
 ): ProviderBusinessCodeMapping | undefined {
-  if (isContentRefusalCode(providerCode)) return {
-    code: ModelErrorCode.InvalidModelRequest,
-    message: "Provider refused the request content.",
-    reason: ModelFailureReasonValue.InvalidRequest,
-    retryReason: ModelRetryReasonValue.NetworkError,
-    retryable: false,
-  };
+  if (isContentRefusalCode(providerCode))
+    return {
+      code: ModelErrorCode.InvalidModelRequest,
+      message: "Provider refused the request content.",
+      reason: ModelFailureReasonValue.InvalidRequest,
+      retryReason: ModelRetryReasonValue.NetworkError,
+      retryable: false,
+    };
   return PROVIDER_BUSINESS_CODE_MAPPINGS.get(providerCode);
 }
 

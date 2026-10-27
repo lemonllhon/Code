@@ -50,8 +50,7 @@ export async function handleBackupCommand(
 
   return {
     mode,
-    response:
-      "Unknown subcommand. Usage: /backup [status|configure|enable|disable|run]",
+    response: "Unknown subcommand. Usage: /backup [status|configure|enable|disable|run]",
   };
 }
 
@@ -84,7 +83,7 @@ function formatConfigureGuide(): string {
     "",
     "Or create ~/.lcode/git-backup-config.json:",
     "",
-    '  {',
+    "  {",
     '    "enabled": true,',
     '    "intervalMinutes": 60,',
     '    "oss": {',
@@ -93,8 +92,8 @@ function formatConfigureGuide(): string {
     '      "bucket": "my-backup-bucket",',
     '      "region": "oss-cn-hangzhou",',
     '      "pathPrefix": "lcode-backups"',
-    '    }',
-    '  }',
+    "    }",
+    "  }",
     "",
     "Your .git directory will be encrypted with a locally-generated RSA key pair",
     "before upload. The private key never leaves your machine.",

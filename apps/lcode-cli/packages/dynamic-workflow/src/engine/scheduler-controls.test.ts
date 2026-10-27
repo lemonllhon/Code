@@ -44,19 +44,31 @@ test("pausing one ask preserves independent parallel work and reruns only that a
   assert.deepEqual(cancelled, [started[0]]);
   engine.askTurnEnded(started[1]!, "reviewed");
   assert.equal(await second, "reviewed");
-  assert.ok(journal.listEvents("parallel-control").some((entry) =>
-    entry.event.type === "node-paused" && entry.event.instance.siteId === "ask#1",
-  ));
+  assert.ok(
+    journal
+      .listEvents("parallel-control")
+      .some(
+        (entry) => entry.event.type === "node-paused" && entry.event.instance.siteId === "ask#1",
+      ),
+  );
 
-  assert.equal(engine.retryAsk({ siteId: "ask#1", ordinal: 1 }, "Use the reviewed color palette."), true);
+  assert.equal(
+    engine.retryAsk({ siteId: "ask#1", ordinal: 1 }, "Use the reviewed color palette."),
+    true,
+  );
   assert.equal(engine.retryAsk({ siteId: "ask#1", ordinal: 1 }), false);
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(started.length, 3);
   assert.match(messages[2]!.instructions, /Use the reviewed color palette\./);
   engine.askProgress(started[0]!, { turn: 9, toolCalls: 2 });
-  assert.equal(journal.listEvents("parallel-control").filter((entry) =>
-    entry.event.type === "node-progress" && entry.event.instance.siteId === "ask#1",
-  ).length, 0);
+  assert.equal(
+    journal
+      .listEvents("parallel-control")
+      .filter(
+        (entry) => entry.event.type === "node-progress" && entry.event.instance.siteId === "ask#1",
+      ).length,
+    0,
+  );
   engine.askTurnEnded(started[0]!, "stale response");
   assert.equal(journal.getNode("parallel-control", "ask#1", 1)?.status, "running");
   engine.askTurnEnded(started[2]!, "finished");
@@ -73,7 +85,9 @@ test("completed-task revision imports an actor prefix and an independent actor, 
     journal,
     emit: () => {},
     createActorSession: async (actor) => ({ id: `${actor.siteId}@${actor.ordinal}` }),
-    startAsk: (_session, instance, message) => { started.push({ instance, message }); },
+    startAsk: (_session, instance, message) => {
+      started.push({ instance, message });
+    },
     respondToSubmit: () => {},
     cancelAsk: () => {},
     executeWorldRead: async () => undefined,
@@ -90,25 +104,44 @@ test("completed-task revision imports an actor prefix and an independent actor, 
     validate: () => [],
     launch: {
       inputId: "origin",
-      askRevisions: [{ siteId: "ask#2", ordinal: 1, supplement: "Improve contrast.",
-        attachments: [{ ref: "lcode-artifact://revision-image", fileName: "check.png", mime: "image/png", bytes: 12 }] }],
+      askRevisions: [
+        {
+          siteId: "ask#2",
+          ordinal: 1,
+          supplement: "Improve contrast.",
+          attachments: [
+            {
+              ref: "lcode-artifact://revision-image",
+              fileName: "check.png",
+              mime: "image/png",
+              bytes: 12,
+            },
+          ],
+        },
+      ],
       invalidatedSites: ["ask#2"],
     },
     importedCache: {
       actors: new Map([
-        ["writer", {
-          persona: { name: "writer" },
-          entries: [
-            { inputHash: inputHash("draft"), result: "draft result", messageBoundary: 2 },
-            { inputHash: inputHash("improve"), result: "old result", messageBoundary: 4 },
-          ],
-          transcriptSourceSessionId: "previous-writer",
-        }],
-        ["reviewer", {
-          persona: { name: "reviewer" },
-          entries: [{ inputHash: inputHash("check"), result: "independent", messageBoundary: 2 }],
-          transcriptSourceSessionId: "previous-reviewer",
-        }],
+        [
+          "writer",
+          {
+            persona: { name: "writer" },
+            entries: [
+              { inputHash: inputHash("draft"), result: "draft result", messageBoundary: 2 },
+              { inputHash: inputHash("improve"), result: "old result", messageBoundary: 4 },
+            ],
+            transcriptSourceSessionId: "previous-writer",
+          },
+        ],
+        [
+          "reviewer",
+          {
+            persona: { name: "reviewer" },
+            entries: [{ inputHash: inputHash("check"), result: "independent", messageBoundary: 2 }],
+            transcriptSourceSessionId: "previous-reviewer",
+          },
+        ],
       ]),
       world: new Map(),
     },
@@ -158,8 +191,16 @@ test("cold resume keeps a task-level stopped ask paused until an explicit retry"
   void interrupted.catch(() => {});
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(original.pauseAsk({ siteId: "ask#1", ordinal: 1 }), true);
-  const image = { ref: "lcode-artifact://image-1", fileName: "review.png", mime: "image/png", bytes: 42 };
-  assert.equal(original.retryAsk({ siteId: "ask#1", ordinal: 1 }, "Keep the public API stable.", [image]), true);
+  const image = {
+    ref: "lcode-artifact://image-1",
+    fileName: "review.png",
+    mime: "image/png",
+    bytes: 42,
+  };
+  assert.equal(
+    original.retryAsk({ siteId: "ask#1", ordinal: 1 }, "Keep the public API stable.", [image]),
+    true,
+  );
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.match(firstMessages[1]!.instructions, /Keep the public API stable\./);
   assert.deepEqual(firstMessages[1]!.attachments, [image]);
