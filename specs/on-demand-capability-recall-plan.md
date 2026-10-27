@@ -175,6 +175,57 @@ flowchart TD
 
 本轮仅维护方案，复核了上述编排接缝，并运行现有项目记忆 turn 编排、自动历史 turn 编排及预览格式测试，共 13 项通过。这不是后续记忆工具裁剪已实现的证明；本轮没有修改业务代码或执行真实 API 测试。
 
+## 第二阶段：处理剩余 25 个工具
+
+以已安装版本的 30 个可见工具为基线，MemorySearch、MemoryReview、MemoryHistory、SessionHistorySearch、ReadSessionContext 这 5 个继续保留；项目记忆与自动历史召回的开关、编排、预算和持久化均不改动。其余 25 个按以下规则处理，无新增用户开关。
+
+| 类型        | 工具                                                                                                         | 规则                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| 基础 10 个  | Read、Write、Edit、Bash、Git、AskUserQuestion、Skill、TodoRead、TodoWrite、ToolSearch                        | 始终保留在原 eligible 集合内，不新增权限                                                               |
+| 协作 4 个   | Agent、TaskOutput、TaskStop、SendMessage                                                                     | 任务语义预选；当前分支任务注册表中有任务或保留结果时固定保留，后台 Bash 也需 TaskOutput/TaskStop       |
+| 计划 2 个   | EnterPlanMode、ExitPlanMode                                                                                  | 计划/设计语义预选；Runtime 已处于计划模式时固定保留，保证退出入口                                      |
+| 工作流 6 个 | ListWorkflowRuns、GetWorkflowRun、ResumeWorkflowRun、ResolveWorkflowQuestion、ListSavedWorkflows、ListModels | 并入原 4 个创建/修订工具的 workflow 组；当前分支保留 workflow 任务时固定保留，支持查看、恢复、问题处理 |
+| 专项 3 个   | WebFetch、VideoInspect、mcp**node_repl**js                                                                   | 分成 web、video、repl 组，根据网页/URL、视频、计算或浏览器等任务语义自动预选，模型亦可主动发现         |
+
+原 automation 组的 4 个工具继续原规则。完整延后目录为 7 组、23 个名称；未知扩展工具不因本阶段被隐藏。上述 30 个工具在普通空闲任务中可缩到 15 个；这只是该基线的条件性计数，实际数量仍受模型、原 allow/deny、端口和活动状态影响。
+
+### 唯一所有者与时序
+
+- Runtime 原配置 owns 计划状态，RuntimeTaskRegistry owns 任务状态，MessageHistory/TurnRequestState owns 当前有效分支消息；投影仅派生工具选集，不新增服务端状态或同步查询。
+- 每次安全模型请求边界读取当前分支的任务条目（branchGeneration 必须相符；兼容未标 generation 的旧条目）。注册表仍保留的终态结果也保留控制/读取工具，结果消费和删除仍由原流程负责，不用推测 notified 等于已读。
+- 最近至多 32 条有效消息仅取成功 tool 结果的结构化 toolName，作为上下文预选信号，不扫描工具结果正文、召回覆盖层或全量历史。assistant 声明但未成功执行的调用不算信号，防止模型通过伪造隐藏调用绕开发现步骤。恢复后没有内存任务时可从成功结果名字恢复相关组；没有足够信号则由模型发现，不为此读取工作流 journal 或发起额外模型请求。
+- 当前用户文本的本地预选最多读取前 8192 个字符；这是一项优化，非完整意图分类。长文本尾部或隐含需求仍依靠模型主动发现，不要求用户点名工具。ToolSearch 常驻描述列出全部分组用途。
+- 同 turn 展开保持单调；新真实用户 turn 重选，但仍受当前活动依赖与最近有界上下文影响。排序沿用 eligible 原顺序，工具原 schema/描述保持不变；ToolSearch 的静态目录说明不随每次选集变化。
+- ToolSearch 展示结果仍最多 8 项（默认 4），结构化 references 独立限额为 32，必须带上命中组的全部 eligible 成员；旧 version=1 提示继续兼容。指纹不符、注册变化、原本不可用的工具不可复活。
+- full、shadow、内部/子任务/自定义系统提示等适用性边界、原审批、请求冻结、失败/取消/重试、同批不得调用刚发现工具等保持原规则。仅成功持久化的发现结果可展开下一请求。
+
+```mermaid
+sequenceDiagram
+    participant R as 原 Runtime / 原自动召回
+    participant O as 原计划状态 / 当前分支任务 / 消息
+    participant P as turn 工具投影
+    participant M as 模型
+    R->>O: 读取已有内存状态与有界结构化工具名
+    O-->>P: 任务信号（无新增网络或数据库 IO）
+    P->>M: 冻结后的 eligible 子集
+    M->>R: 可主动请求 ToolSearch
+    R->>R: 原权限检查与成功结果持久化
+    R->>P: 兼容指纹的整组展开提示
+    P->>M: 下一合法请求边界补齐
+```
+
+Desktop continuous 与 mobile replayable 继续共用同一 Runtime；前端、Host、协议不增加第二份选集状态。冷恢复只使用原 hydration 的当前分支和结构化提示；不把历史内容提升为执行授权。此阶段不处理 Agent 进程回收、MCP 连接懒启动、供应商配置或记忆索引内存释放。
+
+### 验收
+
+1. 30 工具基线：普通任务保留基础 10 + 记忆历史 5；注册表、原 schema、原 allow/deny 不变。
+2. 中英文任务上下文和工具名可自动预选全部 7 组，模型无须等待用户显式请求加载；未知扩展工具保留。
+3. 后台 Bash/Agent 有保留结果、计划已开启、当前分支 workflow 仍在注册表时，相关读取/停止/退出/问题处理入口存在；旧分支任务不影响当前选集。
+4. 最近成功的结构化调用结果可补齐组；失败或仅声明的调用、工具结果正文、附件、过久历史不作为预选来源；不新增首发前 IO。
+5. limit=1 命中 workflow 仍能持久化并恢复全部 10 个工具；结果展示和 references 各自严格限额，旧提示兼容。
+6. 在原可见集合内展开，不复活过滤项；新 turn、冷恢复、失败持久化、审批等待注册替换及流式/批次、两种交付语义的回归通过。
+7. 原 13 项记忆/自动历史测试继续通过；无需真实 API 即可证明本地选集和请求执行边界。实际 TTFT 与 RSS 收益需另行测量，不能根据 schema 缩小直接承诺。
+
 ## 延后范围
 
 技能元目录召回、子代理裁剪、实现模块懒加载、Agent 回收和供应商原生 deferred 均不在本次试点。技能正文继续由 Skill 按需加载。若目录规模增大，再比较本地选集加发现入口的实际成本，不能用工具发现改写项目指令或权限规则。
@@ -216,6 +267,15 @@ node --import tsx apps/lcode-cli/scripts/benchmark-capability-exposure.mjs
 - 浏览器 UI 的 1280px、390px 工具卡回归通过，包含发现工具完成后切走/切回；未执行真实模型调用。
 - 根与 CLI typecheck、lint、格式检查通过；架构检查 violations=0、new=0。CLI 仍保留前述一条已有 lint warning 以及工具链/lockfile 告警。
 - Windows x64 打包命令 dry-run 通过，确认不跳过运行时准备和构建；本轮没有生成、安装新的桌面安装包。
+
+### 第二阶段验证（剩余 25 个工具）
+
+- 106 项本地测试通过：30→15 条件基线、全部新分组的语义预选与主动发现、10 成员 workflow 整组恢复、32 引用上限、当前分支任务与终态结果、计划退出、最近成功上下文、失败/伪造调用排除、持久化失败、审批等待注册替换、流式/批次及两种交付语义、协议恢复、供应商 schema 适配和项目路由。含原记忆及自动历史召回 13 项，均未修改原召回实现。
+- 浏览器工具卡回归 3 项通过，覆盖 1280px、390px 与切走/切回。没有增加前端或 Host 的能力选集状态。
+- 根 typecheck、lint、fmt:check；CLI typecheck（27 tasks）、lint（14 tasks）、format:check 均通过。CLI 仍有 registry.ts 的既有 no-useless-fallback-in-spread warning，嵌套工具链和 lockfile workspace 告警仍保留。
+- architecture:check --changed：violations=0、new=0；种子图 122 个节点唯一，187 条边端点与 rank 有效，本功能 9 个源码接缝的路径/符号已核验。
+- 既有离线基准（1000 次纯本地投影，无网络或模型调用）：当前内置工具契约从 38 个（不含 ToolSearch）投影为 18 个（含 ToolSearch），内部契约 JSON 从 189668 到 84239 字符；首次约 2.3ms，warm P95 约 0.03ms。该基准含 Glob/Grep/WebSearch 等额外内置工具，未包含宿主 MCP，故与安装版 30→15 条件基线口径不同。字符数含内部输出 schema/权限等，不等于 HTTP tools 大小，也不证明 TTFT 或 RSS 收益。
+- 本轮只改源码、规格、测试和已验证的种子图；已有四个构建产物改动的内容哈希保持不变。未修改供应商配置、执行 Agent 回收、发出真实 API 请求或生成桌面安装包。安装版需要重新构建才能包含本阶段行为；真实 API 对照仍须用户确认。
 
 ### 构建和使用
 

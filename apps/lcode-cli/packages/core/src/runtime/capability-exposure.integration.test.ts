@@ -16,7 +16,7 @@ import { AgentRuntime } from "./agent-runtime.js";
 for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
   for (const streaming of ["off", "on"] as const) {
     test(
-      `${deliveryKind}/${streaming}: discover, reject same-response call, execute next request, reset next user turn`,
+      `${deliveryKind}/${streaming}: discover, reject same-response call, execute next request, retain recent successful context`,
       { timeout: 20000 },
       async (t) => {
         const root = await mkdtemp(join(tmpdir(), "lcode-capability-"));
@@ -28,7 +28,7 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
           assert.ok(steps <= 4);
           const names = request.tools!.map((tool) => tool.name);
           assert.ok(names.includes("ToolSearch"));
-          if (steps === 1 || steps === 4) {
+          if (steps === 1) {
             assert.ok(!names.includes("CronList"));
             assert.ok(!names.includes("CronCreate"));
           } else {

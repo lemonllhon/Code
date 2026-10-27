@@ -89,3 +89,27 @@ test("old, malformed, error, foreign-tool and cut-branch hints never become rest
   });
   assert.ok(history.toRuntimeEntries().every((entry) => !entry.metadata?.capabilityDiscovery));
 });
+
+test("cold hydration preserves all ten workflow references independently of the displayed match limit", async () => {
+  const references = [
+    "CreateWorkflow",
+    "AmendWorkflow",
+    "SaveWorkflow",
+    "EvalWorkflowSnippet",
+    "ListWorkflowRuns",
+    "GetWorkflowRun",
+    "ResumeWorkflowRun",
+    "ResolveWorkflowQuestion",
+    "ListSavedWorkflows",
+    "ListModels",
+  ].map((name) => ({ name, fingerprint: "a".repeat(64) }));
+  const history = new MessageHistoryImpl();
+  await hydrateMessageHistoryFromSession({
+    messages: messages("ToolSearch", { capabilityDiscovery: { version: 1, references } }),
+    history,
+  });
+  assert.deepEqual(
+    history.toRuntimeEntries().at(-1)?.metadata?.capabilityDiscovery?.references,
+    references,
+  );
+});

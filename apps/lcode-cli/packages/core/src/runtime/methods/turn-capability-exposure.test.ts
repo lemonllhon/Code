@@ -9,6 +9,7 @@ import { persistModelStepToolResults } from "./turn-tool-result-persistence.js";
 import { createRuntimeToolResultEntry } from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
+import { InMemoryRuntimeTaskRegistry } from "../../runtime-task/registry.js";
 
 function fixture() {
   const registry = createToolRegistry();
@@ -20,6 +21,8 @@ function fixture() {
   const runtime = {
     registry,
     config: { capabilityExposure: "grouped", taskType: "interactive" },
+    getPlanEnabled: () => false,
+    runtimeTaskRegistry: new InMemoryRuntimeTaskRegistry(),
   } as unknown as AgentRuntimeInternal;
   const state = {
     input: "inspect",

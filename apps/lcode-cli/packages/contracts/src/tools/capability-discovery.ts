@@ -2,11 +2,21 @@ import { z } from "zod";
 import { toToolJsonSchema } from "./json-schema.js";
 
 export const TOOL_SEARCH_NAME = "ToolSearch";
-export const CAPABILITY_GROUPS = ["workflow", "automation"] as const;
+export const CAPABILITY_GROUPS = [
+  "workflow",
+  "automation",
+  "collaboration",
+  "planning",
+  "web",
+  "video",
+  "repl",
+] as const;
 export const TOOL_SEARCH_DEFAULT_LIMIT = 4;
 export const TOOL_SEARCH_MAX_LIMIT = 8;
 export const TOOL_SEARCH_MAX_QUERY = 512;
 export const TOOL_SEARCH_SUMMARY_LENGTH = 160;
+// 展示条数与整组恢复引用分别限额；workflow 的十个成员不能被 limit=1 截断。
+export const CAPABILITY_DISCOVERY_MAX_REFERENCES = 32;
 
 export {
   capabilityExposureModeSchema as CapabilityExposureModeSchema,
@@ -31,7 +41,7 @@ export const CapabilityReferenceSchema = z
 export const CapabilityDiscoveryHintSchema = z
   .object({
     version: z.literal(1),
-    references: z.array(CapabilityReferenceSchema).max(TOOL_SEARCH_MAX_LIMIT),
+    references: z.array(CapabilityReferenceSchema).max(CAPABILITY_DISCOVERY_MAX_REFERENCES),
   })
   .strict();
 export type CapabilityDiscoveryHint = z.infer<typeof CapabilityDiscoveryHintSchema>;

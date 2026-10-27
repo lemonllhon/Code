@@ -10,11 +10,11 @@ import type { ToolEntry } from "../types.js";
 const SEARCH_TIMEOUT_MS = 5_000;
 const SEARCH_MAX_BYTES = 8_192;
 export const toolSearchToolEntry: ToolEntry = {
-  capability: "Discover deferred workflow and scheduled-task tools without executing them",
+  capability: "Discover task-specific tools without executing them",
   metadata: {
     name: TOOL_SEARCH_NAME,
     description:
-      "Search currently available workflow creation/editing and automation/scheduled-task capabilities. Query a tool name, workflow/工作流, or automation/定时任务. Matching groups become callable in the NEXT model request after this result commits. Do not call a discovered tool in this same response; then use its original name and full schema. This search does not authorize or execute tools.",
+      "Proactively discover tools when the task or context needs them; do not wait for the user to ask to load tools. Search a tool name or group: workflow/工作流 (create, inspect, resume, answer questions, saved workflows/models); automation/定时任务; collaboration/协作 (Agent, task output/stop, messages); planning/计划; web/网页 (fetch URLs); video/视频; repl (JavaScript, calculations, browser). Matching groups become callable in the NEXT model request after this result commits. Do not call a discovered tool in this same response; use its original name and full schema next. Discovery does not authorize or execute tools.",
     readOnly: true,
     destructive: false,
     concurrentSafe: true,

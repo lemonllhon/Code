@@ -13,6 +13,7 @@ import { toolSearchToolEntry } from "../../tool/handlers/tool-search.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { isAutomationMutationRestrictedTurn } from "./turn-loop-state.js";
+import { turnCapabilityContextTools } from "./turn-capability-context.js";
 
 export function projectTurnCapabilities(
   runtime: AgentRuntimeInternal,
@@ -76,7 +77,12 @@ export function projectTurnCapabilities(
       latestUser && latestUser.kind !== "attachment"
         ? modelMessageContentToText(latestUser.message.content)
         : (state.turnRecallQuery ?? state.input);
-    state.capabilityRequest = state.capabilityExposure.project(eligible, query, mode);
+    state.capabilityRequest = state.capabilityExposure.project(
+      eligible,
+      query,
+      mode,
+      turnCapabilityContextTools(runtime, state),
+    );
     const diagnostic = {
       event: "capability.exposure.projected",
       mode,

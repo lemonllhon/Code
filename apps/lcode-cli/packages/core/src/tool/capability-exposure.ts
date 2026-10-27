@@ -12,18 +12,11 @@ import {
 } from "@lcode/contracts";
 import type { ToolRegistry } from "./registry.js";
 import type { ToolEntry } from "./types.js";
-
-const GROUPS = {
-  workflow: {
-    names: ["CreateWorkflow", "AmendWorkflow", "SaveWorkflow", "EvalWorkflowSnippet"],
-    terms: /workflow|工作流|编排/iu,
-  },
-  automation: {
-    names: ["CronCreate", "CronList", "CronUpdate", "CronDelete"],
-    terms: /cron|automation|schedule|remind|定时|提醒|周期任务|每天|每周|每月/iu,
-  },
-} as const;
-type Group = keyof typeof GROUPS;
+import {
+  CAPABILITY_TOOL_GROUPS,
+  capabilityGroupOf,
+  preselectCapabilityGroups,
+} from "./capability-groups.js";
 export type CapabilityAdmissionFailure = "not_exposed" | "not_registered" | "stale_registration";
 export interface CapabilityRequestSnapshot {
   tools: ModelToolContract[];
@@ -53,11 +46,6 @@ function fingerprint(entry: ToolEntry): string {
   }
   return value;
 }
-function groupOf(name: string): Group | undefined {
-  return (Object.keys(GROUPS) as Group[]).find((group) =>
-    (GROUPS[group].names as readonly string[]).includes(name),
-  );
-}
 export function capabilityExposureApplicable(config: {
   systemPrompt?: string;
   parentSessionId?: unknown;
@@ -82,7 +70,7 @@ export class CapabilityExposure {
     if (!parsed.success) return;
     for (const ref of parsed.data.references) {
       const entry = this.registry.get(ref.name);
-      if (entry && groupOf(ref.name) && fingerprint(entry) === ref.fingerprint) {
+      if (entry && capabilityGroupOf(ref.name) && fingerprint(entry) === ref.fingerprint) {
         this.expanded.set(ref.name, ref.fingerprint);
       }
     }
@@ -92,19 +80,13 @@ export class CapabilityExposure {
     eligible: ModelToolContract[],
     query: string,
     mode: CapabilityExposureMode,
+    contextTools: readonly string[] = [],
   ): CapabilityRequestSnapshot {
-    const groups = new Set<Group>();
-    for (const group of Object.keys(GROUPS) as Group[]) {
-      if (
-        GROUPS[group].terms.test(query) ||
-        GROUPS[group].names.some((name) => query.toLowerCase().includes(name.toLowerCase()))
-      )
-        groups.add(group);
-    }
+    const groups = preselectCapabilityGroups(query, contextTools);
     const records = eligible.map((tool) => ({
       tool,
       entry: this.registry.get(tool.name),
-      group: groupOf(tool.name),
+      group: capabilityGroupOf(tool.name),
     }));
     for (const record of records) {
       if (record.entry && record.group && groups.has(record.group))
@@ -120,15 +102,7 @@ export class CapabilityExposure {
     if (mode !== "grouped" || !eligible.some((tool) => tool.name === TOOL_SEARCH_NAME)) {
       return { tools: eligible, candidateCount: selected.length, admit: () => undefined };
     }
-    const tools = selected.map(({ tool }) => {
-      if ((tool.name === "Agent" || tool.name === "Task") && selected.length < eligible.length) {
-        return {
-          ...tool,
-          description: `${tool.description ?? ""}\nFor unavailable workflow or scheduling tools, call ToolSearch first. Newly discovered tools become callable in the next model request.`,
-        };
-      }
-      return tool;
-    });
+    const tools = selected.map(({ tool }) => tool);
     const declared = new Map(selected.map(({ tool, entry }) => [tool.name, entry]));
     for (const { entry } of selected) {
       for (const alias of entry?.aliases ?? []) {
@@ -161,7 +135,8 @@ export class CapabilityExposure {
               const score =
                 normalized === name
                   ? 100
-                  : GROUPS[record.group!].terms.test(input.query)
+                  : CAPABILITY_TOOL_GROUPS[record.group!].terms.test(input.query) ||
+                      normalized === record.group
                     ? 50
                     : words.reduce(
                         (sum, word) =>
@@ -192,7 +167,7 @@ export class CapabilityExposure {
               })),
               message: hits.length
                 ? "Matched groups will be available after this result is committed, in the next model request. Use the original tool names and schemas; approval is still required where applicable."
-                : "No matching currently available capability. Try a tool name, workflow, automation, 工作流 or 定时任务.",
+                : "No matching currently available capability. Try a tool name or workflow, automation, collaboration, planning, web, video, repl.",
             },
             hint: { version: 1, references },
           };
