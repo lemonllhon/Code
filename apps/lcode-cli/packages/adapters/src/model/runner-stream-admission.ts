@@ -29,6 +29,8 @@ export async function admitStreamAttempt(
   // 等待中被取消 → 与 sleep 被取消同一条路：记 connect 阶段的 cancelled 失败，抛出。
   try {
     return await admitAttempt({
+      traceContext: input.request.traceContext,
+      requestId: state.statusContext.requestId,
       admission: input.request.modelRequestAdmission,
       model: {
         providerId: String(state.resolved.providerId),

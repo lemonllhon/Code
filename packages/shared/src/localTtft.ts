@@ -37,6 +37,28 @@ export const localTtftDetailSchema = z
   .strict()
   .refine((value) => value.end === undefined || value.end >= value.start);
 export type LocalTtftDetail = z.infer<typeof localTtftDetailSchema>;
+export const LOCAL_TTFT_REQUEST_PREPARATION_DETAILS = [
+  "model_admission",
+  "request_auth",
+  "api_key",
+  "adapter_prepare",
+  "sdk_prepare",
+  "network_prepare",
+  "transport_dispatch",
+  "http_send_wait",
+  "http_send",
+] as const;
+export type LocalTtftRequestPreparationDetail =
+  (typeof LOCAL_TTFT_REQUEST_PREPARATION_DETAILS)[number];
+
+/** v1 的 stage 严格枚举保持不变；只把已知 opaque id 后缀投影成有限导出名称。 */
+export function localTtftPreparationName(detail: Pick<LocalTtftDetail, "id" | "stage">): string {
+  const suffix = detail.id.split(":").at(-1);
+  return detail.stage === "request_assembly" &&
+    LOCAL_TTFT_REQUEST_PREPARATION_DETAILS.some((name) => name === suffix)
+    ? suffix!
+    : detail.stage;
+}
 export const LOCAL_TTFT_MAX_PENDING = 128;
 export const LOCAL_TTFT_TTL_MS = 300_000;
 export const LOCAL_TTFT_CLOCK_MAX_ERROR_MS = 10;

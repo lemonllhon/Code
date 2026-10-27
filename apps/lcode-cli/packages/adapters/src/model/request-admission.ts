@@ -3,6 +3,8 @@ import type {
   ModelRequestAdmissionTicket,
   ModelRequestTarget,
 } from "@lcode/contracts";
+import type { TraceContext } from "@lcode/contracts";
+import { measureModelPreparation } from "./local-model-preparation.js";
 
 /**
  * 一次尝试的准入。
@@ -30,13 +32,26 @@ const NO_ADMISSION: AttemptAdmission = { release() {}, waitOutsideTicket: (wait)
  * 「排了队」与「立即放行」，所以不回调。`signal` 被 abort 时 reject（以 `signal.reason`，与 `sleep` 的
  * abort 错误同一形状，由调用方按 cancelled 归类）。
  */
-export async function admitAttempt(input: {
+export function admitAttempt(input: {
   admission?: ModelRequestAdmission;
   model: ModelRequestTarget;
   signal?: AbortSignal;
   onQueued?: () => Promise<void>;
   onAdmitted?: (queuedMs: number) => Promise<void>;
+  traceContext?: TraceContext;
+  requestId?: string;
 }): Promise<AttemptAdmission> {
+  return measureModelPreparation(
+    { traceContext: input.traceContext, abortSignal: input.signal },
+    "model_admission",
+    () => acquireAttempt(input),
+    input.requestId,
+  );
+}
+
+async function acquireAttempt(
+  input: Parameters<typeof admitAttempt>[0],
+): Promise<AttemptAdmission> {
   if (input.admission === undefined) return NO_ADMISSION;
   const hasFastPath = typeof input.admission.tryAcquire === "function";
   let ticket = hasFastPath ? input.admission.tryAcquire!({ model: input.model }) : undefined;

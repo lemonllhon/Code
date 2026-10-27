@@ -99,6 +99,8 @@ export class LocalTtftRecorder {
             end: fact.end,
             outcome: fact.outcome,
             source: "cli" as const,
+            ...(fact.requestId ? { requestId: fact.requestId } : {}),
+            ...(fact.logicalCallId ? { logicalCallId: fact.logicalCallId } : {}),
           };
           if (index >= 0) details[index] = detail;
           else if (details.length < LOCAL_TTFT_MAX_DETAILS) details.push(detail);

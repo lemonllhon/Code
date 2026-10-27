@@ -4,6 +4,7 @@ import { apiKeyTokenBounds } from "./api-key-token-estimate.js";
 import type { RoutingRequest } from "@lcode/provider";
 import { ModelErrorCode, ModelFailureReason, ModelProtocolError } from "@lcode/contracts";
 import type { AiSdkModelTextRequest, ResolvedAiSdkModel } from "./runner-runtime.js";
+import { beginModelPreparation, measureModelPreparation } from "./local-model-preparation.js";
 
 export class RuntimeHeadersRefreshError extends Error {
   constructor(cause: unknown) {
@@ -18,6 +19,7 @@ export async function resolveModelForAttempt(input: {
   request: AiSdkModelTextRequest;
   resolveModel: (requestAuth?: ModelRequestAuth) => ResolvedAiSdkModel;
   outsideTicket?: (wait: () => Promise<void>, signal?: AbortSignal) => Promise<void>;
+  requestId?: string;
 }): Promise<ResolvedAiSdkModel> {
   const signal = input.request.abortSignal;
   signal?.throwIfAborted();
@@ -58,7 +60,13 @@ export async function resolveModelForAttempt(input: {
     signal,
   };
   if (!input.request.refreshRuntimeHeadersBeforeAttempt)
-    return acquireApiKeyAttempt(boundModel, signal, input.outsideTicket, context);
+    return measureModelPreparation(
+      input.request,
+      "api_key",
+      () => acquireApiKeyAttempt(boundModel, signal, input.outsideTicket, context),
+      input.requestId,
+    );
+  const finishAuth = beginModelPreparation(input.request, "request_auth", input.requestId);
   try {
     const refreshResult = await waitForHeaders(
       () =>
@@ -85,14 +93,22 @@ export async function resolveModelForAttempt(input: {
         boundModel,
       );
     }
+    finishAuth();
     // 当前绑定负责将完整鉴权材料投影到私有请求，不写共享 Registry，也不重新选择模型。
-    return await acquireApiKeyAttempt(
-      input.resolveModel(refreshResult.requestAuth),
-      signal,
-      input.outsideTicket,
-      context,
+    return await measureModelPreparation(
+      input.request,
+      "api_key",
+      () =>
+        acquireApiKeyAttempt(
+          input.resolveModel(refreshResult.requestAuth),
+          signal,
+          input.outsideTicket,
+          context,
+        ),
+      input.requestId,
     );
   } catch (error) {
+    finishAuth(signal?.aborted ? "cancelled" : "failed");
     if (signal?.aborted) throw error;
     if (error instanceof ModelProtocolError && error.code === ModelErrorCode.ModelRequestCancelled)
       throw error;

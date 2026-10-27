@@ -11,6 +11,7 @@ import type {
 import type { ModelStatusContext } from "./runner-status.js";
 import type { createLinkedAbortController } from "./stream-idle-timeout.js";
 import type { StreamingToolCallAssembler } from "./streaming-tool-call-assembler.js";
+import type { createModelNetworkObservation } from "./local-model-preparation.js";
 
 export interface StreamRunnerInput extends ModelRunnerInput {
   streamIdleTimeoutMs: number;
@@ -48,6 +49,8 @@ export interface StreamAttemptState {
   streamMaxIdleMs: number;
   streamStallCount: number;
   streamOutputCommitted: boolean;
+  networkObservation?: ReturnType<typeof createModelNetworkObservation>;
+  finishAdapterPreparation?: (outcome?: "completed" | "failed" | "cancelled") => void;
 }
 
 export interface StreamDebugOptions {

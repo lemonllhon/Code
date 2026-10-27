@@ -142,6 +142,45 @@ sequenceDiagram
 
 ### 4.3 P2：保护预热与响应等待归因
 
+#### 2026-10-27：首发计时补齐（第一阶段）
+
+本阶段只增加观测与确定性验证，不改变供应商配置、模型选择、请求参数、准入/鉴权/重试顺序、预热或 Agent 回收规则。真实供应商调用与安装包替换不在本阶段执行范围内。
+
+- UI 继续拥有点击时钟，CLI `LocalTtftRecorder` 继续拥有有界阶段事实；Host 只记录本进程准备区间，不直接相减未校准的跨进程时间。
+- Host 在原可信桌面本地 TTFT 请求上记录 client readiness、命令准备及浏览器上下文读取的数字耗时，记录点在原 command RPC 发出前。失败观测不能改变原异常或阻断发送。
+- CLI 复用 `beginLocalTurnPreparation`，细分模型准入、请求级鉴权、API Key 获取、SDK 准备、网络准备、底层派发与首字节发送等待。所有记录绑定原 command/turn/request，失败、取消与重试沿原生命周期闭合。
+- 保持 TTFT v1 的严格 stage 枚举不变：新增细分名放入既有 opaque detail id，公开辅助函数只解析有限的已知名称。旧 Renderer 仍可读取原 `request_assembly` 阶段；新导出器以有限名称区分细项。
+- Provider Node 网络 owner 提供可选观测作用域，只在启用本次 TTFT 时监听 Undici 的 request/create 与 client/sendHeaders。H2 连接复用的回调可能继承别的请求的异步上下文，因此用模型原有随机 `x-request-id` 将请求对象弱关联到有界作用域；只读取这个既有关联字段，不新增/修改 HTTP 头，不输出或保存其它 headers、URL、正文、socket 或凭据。最后一个观测作用域结束即解除监听。
+- `transport_dispatch` 表示网络 owner 已准备 Dispatcher/CA 和请求体、即将调用底层 fetch；`http_send` 表示 Undici 报告即将写入请求首字节。二者均不代表服务端收到请求。HTTP/1 与 HTTP/2 分别以回环服务器验证。mock transport 没有真实发送事件时不得伪造 `http_send`。
+- 观测不新增业务队列、常驻历史副本、数据库 migration、环境变量或付费探测。沿用现有采集开关、上限与首输出解绑规则；关闭时不订阅网络事件。桌面 continuous 与手机 replayable 的投递和恢复语义保持原样。
+- 启用现有 TTFT 采集后，Main 沿现有有界出口去重记录一次本地数字摘要，即使没有配置 OTLP 也可核对结果。只有校时完整且可靠时才计算点击到首字节；校时缺失时仅报告本进程区间与未观测状态，不能输出伪精确的跨进程耗时。摘要不包含模型输入、供应商地址或凭据。
+- 明细允许嵌套（例如 Key 等待期间重获准入）；不能直接把所有明细耗时相加当成用户总等待。首字节里程碑为发送前观察点，不代表字节已经离开网卡或上游已收到。
+
+```mermaid
+sequenceDiagram
+    participant UI as UI 点击时钟
+    participant H as Host 原准备路径
+    participant C as CLI 原 TTFT owner
+    participant A as Adapter 原 attempt
+    participant N as Provider Node 网络 owner
+    UI->>H: 原 command + 可选 TTFT 关联
+    H->>H: 计量 readiness / 命令 / 浏览器准备
+    H->>C: 原 CommandInbox admission
+    C->>A: 原上下文 / 请求组装
+    A->>A: 计量准入 / 鉴权 / Key 获取
+    A->>N: 原 SDK 调用（可选观测作用域）
+    N-->>C: network_prepare / transport_dispatch
+    N-->>C: Undici http_send（真实事件）
+    A->>A: 原响应 / 失败 / 取消及清理
+    C->>C: 原首输出解绑与有界记录
+```
+
+验收：无观测时请求/结果不变；观察者抛错不影响成功、原错误或取消；并发、重试、CONNECT 与无关流量不串记录；H1/H2 实际发送只归属当前请求；准备失败/发送前取消没有虚假发送点；旧 v1 schema 接受新 detail；Host 日志只有允许的关联字段和数字耗时。测试仅使用合成材料、mock 与回环服务器，禁止读取真实供应商凭据或调用真实 API。
+
+实施验证：25 项定向测试通过，覆盖两种 OpenAI 协议的生成/流式真实 SDK 回环、开关前后请求体一致、重试关联、鉴权失败、取消、H1/H2 并发、旧 v1 recorder 和无 OTLP 本地摘要；另有 32 项网络生命周期与 desktop-continuous / web-remote-replayable 会话隔离回归通过（其中 2 项出口测试与定向集重叠）。根仓库及 CLI 的 typecheck、lint 通过，架构检查无新增违规，本次文件的格式检查通过。CLI 保留既有工具链/lockfile 提示和 `core/src/tool/registry.ts` 的一条 Lint warning；全仓 `pnpm fmt:check` 仍报告 2329 个文件的既有格式问题，不在本阶段批量修复。安装包构建、macOS/Linux 实机与真实供应商测试未执行。
+
+采集入口沿用 `LCODE_LOCAL_TTFT_ENABLED=1`，本阶段不自动开启或修改持久配置。用户重新构建并启用采集后，可在原桌面日志中关联 `local_ttft.host_prepare` 与 `[local-ttft] timing summary` 的 command/observation/request ID；摘要中的 `httpSendObserved` 标识是否取得发送观察点，只有可靠校时下才提供 `clickToHttpSendMs`。真实 API 调用仍需单独确认。
+
 2026-10-23 实施补充：已核对当天 CLI 与桌面日志，五次真实模型步骤在 regular loop 开始至工具注册之间分别约 3.07、3.68、4.75、5.27、4.95 秒。相关会话 MCP startup 早于本轮完成且仅 1–9 毫秒，不能把该区间直接记作 MCP 建连时间。现有日志缺少记忆、历史、Git 读取的独立生产耗时，具体占比待新诊断验证。确认的源码问题是 `readRepositoryContext` 复用完整账号候选发现，即使所有远程目标已有显式绑定仍扫描系统账号。首批修复按下面的规则收敛：
 
 - 原 Git routing owner 每次重新读取仓库远程、共享 worktree 根、当前 profile / bindings 和 legacy 绑定。仅模型只读上下文在所有目标都有确定显式选择（含失效 / 冲突）或没有远程时省略外部候选发现；任一目标处于自动选择仍完整发现。候选菜单、绑定 CAS、实际执行鉴权继续原路径，不新增 TTL、缓存或另一个账号 owner。

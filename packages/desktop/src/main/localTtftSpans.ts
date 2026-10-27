@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { SpanKind, SpanStatusCode, TraceFlags, type HrTime } from "@opentelemetry/api";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
-import { LOCAL_TTFT_STAGES, type LocalTtftRecord } from "@lcode/shared";
+import { LOCAL_TTFT_STAGES, localTtftPreparationName, type LocalTtftRecord } from "@lcode/shared";
 
 export function createLocalTtftSpans(
   record: LocalTtftRecord,
@@ -101,7 +101,7 @@ export function createLocalTtftSpans(
     ),
     ...(record.details ?? []).map((detail) =>
       span(
-        `local_ttft.${detail.stage === "attempt" || detail.stage === "retry_wait" || detail.stage === "user_confirmation" ? detail.stage : `prepare.${detail.stage}`}${detail.end === undefined ? ".started" : ""}`,
+        `local_ttft.${detail.stage === "attempt" || detail.stage === "retry_wait" || detail.stage === "user_confirmation" ? detail.stage : `prepare.${localTtftPreparationName(detail)}`}${detail.end === undefined ? ".started" : ""}`,
         detail.start,
         detail.end ?? detail.start,
         false,

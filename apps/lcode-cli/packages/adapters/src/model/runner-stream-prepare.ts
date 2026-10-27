@@ -6,6 +6,7 @@ import { sanitizeModelNetworkHeaders } from "./runner-network-headers.js";
 import { createStreamTextOptions } from "./runner-options.js";
 import { resolveModelForAttempt } from "./runner-runtime-headers.js";
 import { publishModelStatus } from "./runner-status.js";
+import { beginModelPreparation, invokeObservedModel } from "./local-model-preparation.js";
 
 import { statusPublishOptions } from "./runner-attempt-status.js";
 import type { ModelRunnerRetryState } from "./runner-request-state.js";
@@ -28,6 +29,8 @@ type AttemptState = Pick<
   | "requestHeaders"
   | "requestHeaderCount"
   | "resolved"
+  | "networkObservation"
+  | "finishAdapterPreparation"
 >;
 type RetryState = Pick<ModelRunnerRetryState, "pendingRetryYield">;
 
@@ -43,7 +46,13 @@ export async function prepareStreamAttempt(
     attempt: state.attempt,
     request: state.attemptRequest,
     resolveModel: input.resolveModel,
+    requestId: state.statusContext.requestId,
   });
+  state.finishAdapterPreparation = beginModelPreparation(
+    state.attemptRequest,
+    "adapter_prepare",
+    state.statusContext.requestId,
+  );
   const anthropicMetadataUserId = await resolveAnthropicRequestMetadataUserId({
     env: input.env,
     providerKind: state.resolved.providerKind,
@@ -111,7 +120,7 @@ export async function prepareStreamAttempt(
       type: "model_request_started",
     },
   });
-  const streamResult = input.runtime.streamText(state.options);
+  const streamResult = invokeObservedModel(state, () => input.runtime.streamText(state.options!));
   state.result = streamResult;
   state.streamIterator = streamResult.fullStream[Symbol.asyncIterator]();
 }

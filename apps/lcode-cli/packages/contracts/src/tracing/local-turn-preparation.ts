@@ -1,4 +1,9 @@
-import { LOCAL_TTFT_MAX_PENDING, localTtftNow, type LocalTtftDetail } from "@lcode/shared";
+import {
+  LOCAL_TTFT_MAX_PENDING,
+  localTtftNow,
+  type LocalTtftDetail,
+  type LocalTtftRequestPreparationDetail,
+} from "@lcode/shared";
 
 type PreparationStage =
   | Exclude<LocalTtftDetail["stage"], "attempt" | "retry_wait" | "user_confirmation">
@@ -11,11 +16,16 @@ export interface LocalTurnPreparationFact {
   start: number;
   end?: number;
   outcome?: "completed" | "failed" | "cancelled";
+  requestId?: string;
+  logicalCallId?: string;
 }
 type Subscription = { publish: (fact: LocalTurnPreparationFact) => void; sequence: number };
 // 仅保存观察回调，不保存业务输入或阶段事实；CLI recorder 独占事实与订阅生命周期。
 const subscriptions = new Map<string, Subscription>();
 const noop = () => {};
+export function hasLocalTurnPreparationObserver(trace?: { queryId?: string }): boolean {
+  return !!trace?.queryId && subscriptions.has(trace.queryId);
+}
 export function observeLocalTurnPreparation(
   inputId: string,
   publish: Subscription["publish"],
@@ -30,7 +40,8 @@ export function observeLocalTurnPreparation(
 export function beginLocalTurnPreparation(
   trace: { queryId?: string; sessionId?: string; turnId?: string },
   stage: PreparationStage,
-  detail?: "project_memory" | "session_history" | "git_context",
+  detail?: "project_memory" | "session_history" | "git_context" | LocalTtftRequestPreparationDetail,
+  correlation?: { requestId?: string; logicalCallId?: string },
 ): (outcome?: LocalTurnPreparationFact["outcome"]) => void {
   const subscription = trace.queryId ? subscriptions.get(trace.queryId) : undefined;
   if (!subscription || !trace.sessionId || !trace.turnId) return noop;
@@ -41,6 +52,7 @@ export function beginLocalTurnPreparation(
     id: `prepare:${subscription.sequence++}${detail ? `:${detail}` : ""}`,
     stage,
     start: localTtftNow(),
+    ...correlation,
   };
   const publish = (value: LocalTurnPreparationFact) => {
     // 观测回调失败不得改变 Core 的返回值或异常；首输出解绑后不再补采工具循环。

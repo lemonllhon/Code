@@ -4,6 +4,7 @@ import type {
   ResolvedAiSdkModel,
 } from "./runner-runtime.js";
 import type { ModelStatusContext } from "./runner-status.js";
+import type { createModelNetworkObservation } from "./local-model-preparation.js";
 
 export interface GenerateAttemptState {
   attempt: number;
@@ -16,4 +17,6 @@ export interface GenerateAttemptState {
   requestInvocationCompleted: boolean;
   requestHeaders: Record<string, string>;
   requestHeaderCount: number;
+  networkObservation?: ReturnType<typeof createModelNetworkObservation>;
+  finishAdapterPreparation?: (outcome?: "completed" | "failed" | "cancelled") => void;
 }

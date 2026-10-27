@@ -155,6 +155,20 @@ export async function* runStreamText(input: StreamRunnerInput): AsyncGenerator<M
         retryBudget,
       );
     } finally {
+      state.finishAdapterPreparation?.(
+        state.attemptRequest.abortSignal?.aborted
+          ? "cancelled"
+          : state.attemptFailed
+            ? "failed"
+            : "completed",
+      );
+      state.networkObservation?.finish(
+        state.attemptRequest.abortSignal?.aborted
+          ? "cancelled"
+          : state.attemptFailed
+            ? "failed"
+            : "completed",
+      );
       state.attempt = attempt;
       await cleanupStreamAttempt(input, state, admission);
     }

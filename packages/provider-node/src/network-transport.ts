@@ -8,6 +8,7 @@ import { createNetworkRequestLease, waitForNetworkResult } from "./network-reque
 import { NetworkCleanup } from "./network-cleanup.js";
 import { NetworkDiagnostics } from "./network-diagnostics.js";
 import { createNetworkRequest, readNetworkRequestBody } from "./network-request-body.js";
+import { observeProviderNetworkPreparation } from "./network-observation.js";
 
 export interface HostApiNetworkOptions {
   http2?: "disabled" | "negotiate";
@@ -187,6 +188,7 @@ export function createHostApiNetworkTransport(
     );
     requests.set(lease.controller, { request, source: input });
     diagnostics.start();
+    const observation = observeProviderNetworkPreparation();
     try {
       const requestGeneration = generation;
       const options = await waitForNetworkResult(resolveOptions(), lease.controller.signal);
@@ -276,16 +278,18 @@ export function createHostApiNetworkTransport(
             },
           })
         : body;
-      const pendingResponse = fetchWithDispatcher(request.url, {
-        ...init,
-        method: request.method,
-        headers: Object.fromEntries(request.headers),
-        body: wireBody,
-        ...(singleUse ? { duplex: "half" as const } : {}),
-        signal: lease.controller.signal,
-        redirect: request.redirect,
-        dispatcher,
-      });
+      const dispatch = () =>
+        fetchWithDispatcher(request.url, {
+          ...init,
+          method: request.method,
+          headers: Object.fromEntries(request.headers),
+          body: wireBody,
+          ...(singleUse ? { duplex: "half" as const } : {}),
+          signal: lease.controller.signal,
+          redirect: request.redirect,
+          dispatcher,
+        });
+      const pendingResponse = observation ? observation.dispatch(dispatch) : dispatch();
       cleanup.retain(pendingResponse, async () => {
         await pendingResponse.catch(() => {});
       });

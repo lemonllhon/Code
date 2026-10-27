@@ -337,6 +337,7 @@ import {
   collectBrowserAmbientContext,
   type BrowserAmbientContextExecutor,
 } from "./lcodeAgentBrowserAmbientContext.js";
+import { createAgentPreparationTiming } from "./lcodeAgentPreparationTiming.js";
 import {
   createCuaOperationTurnTracker,
   type CuaOperationWorkspaceTarget,
@@ -5377,70 +5378,95 @@ export function createLCodeAgentService(
     },
 
     async sendConversationCommandV4(params: LCodeAgentConversationCommandParams) {
-      const client = await getClient(params);
-      const planPayload = params.envelope.payload as {
-        planEnabled?: boolean;
-        config?: { planEnabled?: boolean };
-        firstInput?: { planEnabled?: boolean };
-      };
-      if (
-        planPayload.planEnabled ||
-        planPayload.config?.planEnabled ||
-        planPayload.firstInput?.planEnabled
-      ) {
-        await ensureIndependentPlanSupport(client);
-      }
-      // RPC facade 会清掉调用方可伪造的顶层 clientMode，再用 trusted carrier 注入 host
-      // 真值；host 内部 adapter 直调仍兼容显式 clientMode。
       const commandClientMode =
         readTrustedLCodeAgentV4Connection(params)?.clientMode ??
         params.clientMode ??
         "desktop-continuous";
-      if (params.envelope.type === "createSession") {
-        // V4 草稿预热直接走 command 转发；新会话创建前只需等待 Account Config，
-        // LCode Built-in / Personal 已由 Worker 进程 Registry 自己装配。
-        await ensureAccountProviderConfigSynced({
-          client,
-          reason: "v4_command_create_session",
-          workspace: params,
-        });
-      }
-      let envelope = await buildConversationCommandEnvelope(params);
-      // TTFT 首版只允许可信桌面本地 continuous，手机/远端透传不能开启本地观测。
-      if (
-        commandClientMode !== "desktop-continuous" ||
-        params.workspaceIdentity?.trim() ||
-        params.remoteSessionId
-      ) {
-        const { ttft: _ttft, ...withoutTtft } = envelope;
-        envelope = withoutTtft;
-      }
-      if (envelope.type === "sendText" && envelope.sessionId) {
-        const payload = commandPayloadSchemas.sendText.parse(envelope.payload);
-        const browserAmbientContext = await collectBrowserAmbientContext(
-          options?.browserControlExecutor,
-          {
-            sessionId: envelope.sessionId,
-            workspacePath: params.workspacePath,
-            ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
-            ...(params.remoteSessionId ? { remoteSessionId: params.remoteSessionId } : {}),
-            clientMode: commandClientMode,
-          },
-        );
-        if (browserAmbientContext) {
-          envelope = {
-            ...envelope,
-            payload: { ...payload, browserAmbientContext },
-          };
+      const timing = createAgentPreparationTiming(
+        !!params.envelope.ttft &&
+          commandClientMode === "desktop-continuous" &&
+          !params.workspaceIdentity?.trim() &&
+          !params.remoteSessionId,
+        (record) =>
+          logger.info(undefined, "本地发送 Host 准备耗时", {
+            event: "local_ttft.host_prepare",
+            commandId: params.envelope.commandId,
+            observationId: params.envelope.ttft?.observationId,
+            ...record,
+          }),
+      );
+      try {
+        const client = await getClient(params);
+        timing.mark("client_ready");
+        const planPayload = params.envelope.payload as {
+          planEnabled?: boolean;
+          config?: { planEnabled?: boolean };
+          firstInput?: { planEnabled?: boolean };
+        };
+        if (
+          planPayload.planEnabled ||
+          planPayload.config?.planEnabled ||
+          planPayload.firstInput?.planEnabled
+        ) {
+          await ensureIndependentPlanSupport(client);
         }
+        // RPC facade 会清掉调用方可伪造的顶层 clientMode，再用 trusted carrier 注入 host
+        // 真值；host 内部 adapter 直调仍兼容显式 clientMode。
+        if (params.envelope.type === "createSession") {
+          // V4 草稿预热直接走 command 转发；新会话创建前只需等待 Account Config，
+          // LCode Built-in / Personal 已由 Worker 进程 Registry 自己装配。
+          await ensureAccountProviderConfigSynced({
+            client,
+            reason: "v4_command_create_session",
+            workspace: params,
+          });
+        }
+        let envelope = await buildConversationCommandEnvelope(params);
+        timing.mark("command_ready");
+        // TTFT 首版只允许可信桌面本地 continuous，手机/远端透传不能开启本地观测。
+        if (
+          commandClientMode !== "desktop-continuous" ||
+          params.workspaceIdentity?.trim() ||
+          params.remoteSessionId
+        ) {
+          const { ttft: _ttft, ...withoutTtft } = envelope;
+          envelope = withoutTtft;
+        }
+        if (envelope.type === "sendText" && envelope.sessionId) {
+          const payload = commandPayloadSchemas.sendText.parse(envelope.payload);
+          const browserAmbientContext = await collectBrowserAmbientContext(
+            options?.browserControlExecutor,
+            {
+              sessionId: envelope.sessionId,
+              workspacePath: params.workspacePath,
+              ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
+              ...(params.remoteSessionId ? { remoteSessionId: params.remoteSessionId } : {}),
+              clientMode: commandClientMode,
+            },
+          );
+          if (browserAmbientContext) {
+            envelope = {
+              ...envelope,
+              payload: { ...payload, browserAmbientContext },
+            };
+          }
+        }
+        timing.finish("completed");
+        const ack: CommandAck = await client.request(
+          V4_METHODS.command,
+          envelope,
+          commandAckSchema,
+        );
+        // Prompt command 在 committed TurnStarted 或 committed WorkspaceHookReviewRequested
+        // 任一 authority 到达后即返回；人工审核不能占用 Host RPC，因此继续使用统一默认
+        // timeout/watchdog。放宽到审核领域 deadline 只会掩盖串行协议队列死锁。
+        // duplicate 只证明 commandId 曾处理过，不证明其目标仍是当前 session 配置。
+        // 旧 B 命令在用户已切 C 后重放时，不能借 duplicate 把派生缓存再改回 B。
+        return ack;
+      } catch (error) {
+        timing.finish("failed");
+        throw error;
       }
-      const ack: CommandAck = await client.request(V4_METHODS.command, envelope, commandAckSchema);
-      // Prompt command 在 committed TurnStarted 或 committed WorkspaceHookReviewRequested
-      // 任一 authority 到达后即返回；人工审核不能占用 Host RPC，因此继续使用统一默认
-      // timeout/watchdog。放宽到审核领域 deadline 只会掩盖串行协议队列死锁。
-      // duplicate 只证明 commandId 曾处理过，不证明其目标仍是当前 session 配置。
-      // 旧 B 命令在用户已切 C 后重放时，不能借 duplicate 把派生缓存再改回 B。
-      return ack;
     },
 
     async queryConversationCommandsV4(params: LCodeAgentCommandsQueryParams) {

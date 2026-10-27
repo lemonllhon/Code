@@ -1,5 +1,6 @@
 import { createLocalTtftSpans } from "./localTtftSpans.js";
 import { LocalTtftExportDedupe } from "./localTtftExportDedupe.js";
+import { createLocalTtftSummary } from "./localTtftSummary.js";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-proto";
 import {
@@ -10,7 +11,12 @@ import {
   PeriodicExportingMetricReader,
 } from "@opentelemetry/sdk-metrics";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
-import { LOCAL_TTFT_BUCKETS_MS, localTtftBatchSchema, type LocalTtftBatch } from "@lcode/shared";
+import {
+  LOCAL_TTFT_BUCKETS_MS,
+  localTtftBatchSchema,
+  localTtftPreparationName,
+  type LocalTtftBatch,
+} from "@lcode/shared";
 import {
   createRendererActionTraceExporter,
   parseRendererActionTraceHeaders,
@@ -25,7 +31,7 @@ export function createLocalTtftExporter(options: {
   env: Record<string, string | undefined>;
   now?: () => number;
   version: string;
-  logger: { warn(...args: unknown[]): void };
+  logger: { warn(...args: unknown[]): void; info?(...args: unknown[]): void };
 }) {
   const exporter = createRendererActionTraceExporter(options.env);
   const endpoint =
@@ -197,7 +203,7 @@ export function createLocalTtftExporter(options: {
           const histogram = detail.stage === "attempt" ? attemptDuration : preparationObservation;
           histogram.record(detail.end - detail.start, {
             ...labels,
-            stage: detail.stage,
+            stage: localTtftPreparationName(detail),
             role: detail.role ?? "preparation",
             outcome: detail.outcome ?? "completed",
           });
@@ -224,7 +230,7 @@ export function createLocalTtftExporter(options: {
             )
               preparationDuration.record(detail.end - detail.start, {
                 ...labels,
-                stage: detail.stage,
+                stage: localTtftPreparationName(detail),
               });
           }
         }
@@ -242,7 +248,7 @@ export function createLocalTtftExporter(options: {
   };
   return {
     enqueue(input: unknown): void {
-      if (closed || !exporter || !endpoint) return;
+      if (closed) return;
       let size: number;
       try {
         size = Buffer.byteLength(JSON.stringify(input));
@@ -259,6 +265,21 @@ export function createLocalTtftExporter(options: {
         options.logger.warn("[local-ttft] rejected invalid batch", { issues: parsed.error.issues });
         return;
       }
+      for (const record of parsed.data.records) {
+        if (record.kind !== "first_output" && record.kind !== "excluded") continue;
+        const remember = dedupe.admit(
+          parsed.data.rendererInstanceId,
+          record.observationId,
+          record.start,
+        );
+        if (!remember?.("local_summary")) continue;
+        try {
+          options.logger.info?.("[local-ttft] timing summary", createLocalTtftSummary(record));
+        } catch {
+          /* 日志出口失败不影响原队列与导出。 */
+        }
+      }
+      if (!exporter || !endpoint) return;
       if (queue.length >= MAX_QUEUE) {
         drops.add(parsed.data.records.length, { reason: "queue_full" });
         return;
