@@ -27,6 +27,7 @@ import {
 } from "../read-file-state.js";
 import { createReadFileStateMetadataFromEntry } from "../read-file-state-metadata.js";
 import type { ReadFileStateEntry, ReadFileStateMap, ToolExecutionContext } from "../types.js";
+import { COMMITTED_FILE_READ_NOTICE } from "../file-freshness-guidance.js";
 import {
   attachToolExecutionTelemetry,
   elapsedMsSince,
@@ -40,8 +41,6 @@ const WRITE_PROVIDER_DESCRIPTION = [
   "When to use: creating a new file, or fully replacing one you've already Read. Overwriting an existing file you haven't Read will fail. For partial changes, use Edit instead.",
 ].join("\n");
 
-const WRITE_STORAGE_SUFFIX =
-  " (file state is current in your context \u2014 no need to Read it back)";
 const WRITE_USER_MODIFIED_NOTE = " The user modified your proposed content before accepting it.";
 const WRITE_NOT_READ_MESSAGE = "File has not been read yet. Read it first before writing to it.";
 const WRITE_STALE_MESSAGE =
@@ -55,7 +54,7 @@ function formatWriteModelContent(output: unknown): string {
   const filePath = typeof output.filePath === "string" ? output.filePath : "the file";
   const userModified = output.userModified === true;
   const userModifiedNote = userModified ? WRITE_USER_MODIFIED_NOTE : "";
-  const storageSuffixNote = userModified ? "" : WRITE_STORAGE_SUFFIX;
+  const storageSuffixNote = userModified ? "" : COMMITTED_FILE_READ_NOTICE;
 
   if (output.type === "create") {
     return `File created successfully at: ${filePath}${userModifiedNote}${storageSuffixNote}`;

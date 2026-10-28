@@ -1,6 +1,6 @@
 # 自适应读取、技能阶段与格式化协同
 
-状态：2026-10-28 用户批准 E1 → E2 → E3。承接 agent-execution-efficiency-plan.md 第 9 节；先规格与失败测试，再实现。供应商、推理档位、记忆、自动历史召回和 Agent 生命周期不变，其他本地改动保留，真实 API 验证另行确认。
+状态：2026-10-28 用户批准 E1 → E2 → E3，已完成实现与本地验证。承接 agent-execution-efficiency-plan.md 第 9 节；规格与失败测试先于实现。供应商、推理档位、记忆、自动历史召回和 Agent 生命周期不变，其他本地改动保留，真实 API 验证另行确认。
 
 ## E1：读取契约与所有权
 
@@ -51,3 +51,17 @@ sequenceDiagram
 4. 主/子技能前置规则一致，阶段目录只含元信息；规范迁移逐段可回溯，通用规则仍在入口。原召回 13 项及 Memory 编辑校验回归。
 5. 假模型只验证调用和事件，不证明实际提速。局部阅读减少却导致模型补读往返或总耗时系统性上升，不能验收。报告本地调用数/字符/IO与真实对照限制；真实 API 待确认，RSS 不由 token 推导。
 6. 执行目标测试、根/CLI typecheck/lint、格式与架构检查。Windows 原生夹具可执行；macOS/Linux 没有原生环境则明确未实测，跨平台纯逻辑/参数测试与原生实测分开。
+
+## 实施与验证记录（2026-10-28）
+
+- E1 已沿原 Read/FileSystemPort/ReadFileState 接通；默认 auto、已知 focus_line、显式 full 与旧范围均有契约。读取范围和元数据来源于实际读取版本，恢复不把省略参数冒充全文。累计复核只进入原 provider 请求投影，不写 accepted history，保留原 mid-conversation system 能力和消息顺序策略。
+- 初始 9 项新用例全部失败，覆盖旧接口缺失、阶段规则及无条件新鲜性回执。实现中额外复现“目标前超长行吃完预算”问题；修复后按字符约束前置上下文，优先保留已知目标，避免无意义补读。累计阅读增大时不机械缩小连贯文件。
+- 最终综合回归 193 项通过，包含原项目/历史召回 13 项、Memory 编辑、三类供应商 schema、权限/取消/审批重判和原连续/可恢复协议。450 行夹具在两种交付语义与流式/非流式组合下均一次 Read、一次合并 Edit、总共三次假模型请求；没有增加补读请求。这证明夹具链路和能力，不是实际模型提速保证。
+- Windows 原生 Read/Edit/真实 oxfmt 在中文、空格、方括号和单引号目录中验证：格式化改正文后拒绝旧版本，相关范围重读后成功；完整已读且正文没变、仅 mtime 变更不会误报。该用例包含在上述 193 项中。额外 Shell 回归 13 项通过，fish/Nushell 不可用而跳过 2 项；PowerShell 5.1、用户独立安装 PowerShell 7、捆绑 PowerShell、Git Bash、CMD 参与本机原生验证，仅测试子进程临时 PATH 有变化。
+- E2 已统一主/子与 Skill/catalog 的操作前置规则，未裁剪第三方技能。DESIGN 完整原文无损迁至 docs/design/reference.md，通用入口约 37,272 → 12,290 字符，格式化后与迁移前原文仍逐字一致；入口/引用边界回归另 1 项通过。
+- E3 已统一 Edit/Write 的有条件新鲜性回执及 Read/Bash/主子执行指导，明确等待格式化完成后继续编辑。未放宽 stale、partial、atomic、expectedRevision 或原权限边界；不根据任意 Shell 命令猜测文件写入，也不替模型自动刷新授权版本。
+- 根 typecheck/lint 通过；CLI 最终 typecheck 27/27、lint 14/14 通过。验证中修正了新增原生测试夹具的必需取消信号与 branded ID 类型。CLI 仍有 registry.ts 的既有 no-useless-fallback-in-spread 告警，以及嵌套 Node/lockfile workspace 告警，未改工具链或锁文件。
+- 根 fmt:check 全量 5165 个文件通过，CLI 本次 36 个文件显式格式检查通过；本次文件 diff --check 通过。未将根检查对被忽略 CLI 目录的覆盖误当作 CLI 已检查。
+- 架构检查 violations=0/new=0；原图 124 个唯一节点、188 条边端点有效，新增 2 个源码 seed 已核验。新职责拆入小模块，未新增状态 owner、独立队列或文件 writer。
+- macOS/Linux 没有原生系统实测，只有可跨平台运行的纯逻辑/参数分支及测试入口；本机 sh 仍是 Windows 环境，不作为 Linux 证明。没有真实 API 或浏览器操作测试，不声称实际模型技能遵循率、总完成时间或 RSS 已改善；真实对照仍须用户确认。
+- 需要重新构建、安装并重启使用新 Runtime；无新增默认开关、无 Agent 自动回收，也未生成桌面安装包。其他本地改动保持。

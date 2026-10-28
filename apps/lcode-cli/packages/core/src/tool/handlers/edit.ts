@@ -20,8 +20,8 @@ import {
 } from "./edit-file-access.js";
 import { editFailure, planEditReplacements } from "./edit-replacements.js";
 import { writeEditResult } from "./edit-commit.js";
+import { COMMITTED_FILE_READ_NOTICE } from "../file-freshness-guidance.js";
 const MAX_EDIT_FILE_SIZE_BYTES = 1024 * 1024 * 1024;
-const EDIT_FRESHNESS_SUFFIX = " (file state is current in your context — no need to Read it back)";
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -41,7 +41,7 @@ function formatEditModelContent(output: unknown): string {
   const modifiedNote = userModified
     ? ".  The user modified your proposed changes before accepting them. "
     : "";
-  const freshnessSuffix = userModified ? "" : EDIT_FRESHNESS_SUFFIX;
+  const freshnessSuffix = userModified ? "" : COMMITTED_FILE_READ_NOTICE;
   if (isRecord(output) && typeof output.appliedEdits === "number") {
     return `The file ${filePath} has been updated successfully in one atomic edit (${output.appliedEdits} replacements).${freshnessSuffix}`;
   }
