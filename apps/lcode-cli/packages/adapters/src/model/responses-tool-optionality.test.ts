@@ -5,6 +5,7 @@ import {
   EvalWorkflowSnippetInputJsonSchema,
   EvalWorkflowSnippetInputSchema,
   ToolSearchInputJsonSchema,
+  EditInputJsonSchema,
   type ModelToolContract,
 } from "@lcode/contracts";
 import { parseProviderConfig, type RegistryProviderConfig } from "@lcode/provider";
@@ -25,6 +26,21 @@ const lookupSchema = {
   additionalProperties: false,
 };
 const fixtures = [
+  {
+    name: "Edit legacy optional batch",
+    schema: EditInputJsonSchema,
+    input: { file_path: "/fixture/file", old_string: "a", new_string: "b" },
+  },
+  {
+    name: "Edit additional replacements",
+    schema: EditInputJsonSchema,
+    input: {
+      file_path: "/fixture/file",
+      old_string: "a",
+      new_string: "b",
+      additional_edits: [{ old_string: "c", new_string: "d" }],
+    },
+  },
   {
     name: "ToolSearch optional limit",
     schema: ToolSearchInputJsonSchema,

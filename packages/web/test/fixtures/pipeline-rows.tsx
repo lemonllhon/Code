@@ -18,6 +18,35 @@ export function PipelineRowsFixture() {
   const base = { turnId: "turn", createdAt: 1, createdAtSeq: 1 };
   const stopped = stage === "stopped";
   const discovery = stage.startsWith("discovery");
+  const batchInput = {
+    file_path: "/fixture/labels.ts",
+    old_string: "first",
+    new_string: "FIRST",
+    additional_edits: [{ old_string: "last", new_string: "LAST" }],
+  };
+  const batchRows: ConversationRow[] = [
+    {
+      ...base,
+      rowId: 901,
+      kind: "toolCall",
+      toolCallId: "batch-edit",
+      toolName: "Edit",
+      status: "success",
+      input: batchInput,
+      inputText: JSON.stringify(batchInput),
+      output: { text: "Updated once atomically" },
+      display: {
+        kind: "file_diff",
+        filePath: "/fixture/labels.ts",
+        additions: 2,
+        deletions: 2,
+        structuredPatch: [
+          { oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ["-first", "+FIRST"] },
+          { oldStart: 10, oldLines: 1, newStart: 10, newLines: 1, lines: ["-last", "+LAST"] },
+        ],
+      },
+    },
+  ];
   const rows: ConversationRow[] = [
     { ...base, rowId: 1, kind: "reasoning", text, state: stopped ? "interrupted" : "complete" },
     ...Array.from(
@@ -48,6 +77,7 @@ export function PipelineRowsFixture() {
       switchSession: () => setAway((value) => !value),
       discover: () => setStage("discovery-running"),
       commitDiscovery: () => setStage("discovery-completed"),
+      batchEdit: () => setStage("batch-edit"),
     },
   });
   return (
@@ -55,37 +85,40 @@ export function PipelineRowsFixture() {
       {away ? (
         <p data-testid="other-session">Other session</p>
       ) : (
-        (discovery
-          ? [
-              {
-                ...base,
-                rowId: 900,
-                kind: "toolCall" as const,
-                toolCallId: "discover-capability",
-                toolName: "ToolSearch",
-                input: { query: "automation" },
-                inputText: '{"query":"automation"}',
-                status: stage === "discovery-running" ? ("running" as const) : ("success" as const),
-                ...(stage === "discovery-completed"
-                  ? {
-                      output: {
-                        text: JSON.stringify({
-                          matches: [
-                            {
-                              name: "CronList",
-                              summary: "List scheduled tasks",
-                              group: "automation",
-                              visible: false,
-                            },
-                          ],
-                          message: "Available in the next request",
-                        }),
-                      },
-                    }
-                  : {}),
-              },
-            ]
-          : rows
+        (stage === "batch-edit"
+          ? batchRows
+          : discovery
+            ? [
+                {
+                  ...base,
+                  rowId: 900,
+                  kind: "toolCall" as const,
+                  toolCallId: "discover-capability",
+                  toolName: "ToolSearch",
+                  input: { query: "automation" },
+                  inputText: '{"query":"automation"}',
+                  status:
+                    stage === "discovery-running" ? ("running" as const) : ("success" as const),
+                  ...(stage === "discovery-completed"
+                    ? {
+                        output: {
+                          text: JSON.stringify({
+                            matches: [
+                              {
+                                name: "CronList",
+                                summary: "List scheduled tasks",
+                                group: "automation",
+                                visible: false,
+                              },
+                            ],
+                            message: "Available in the next request",
+                          }),
+                        },
+                      }
+                    : {}),
+                },
+              ]
+            : rows
         ).map((row) => <ConversationRowView key={row.rowId} row={row} context={context} />)
       )}
     </main>

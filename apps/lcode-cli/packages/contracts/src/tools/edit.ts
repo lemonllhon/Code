@@ -15,29 +15,67 @@ const FALSE_BOOLEAN_STRINGS = new Set(["false", "0", "no", "n", "off"]);
 // Input Schema
 // -----------------------------------------------
 
-export const EditInputSchema = z.object({
-  /**
-   * The absolute path to the file to modify.
-   */
-  file_path: z.string().describe("The absolute path to the file to modify"),
-  /**
-   * The text to replace
-   */
-  old_string: z.string().describe("The text to replace"),
-  /**
-   * The text to replace it with (must be different from old_string)
-   */
-  new_string: z
-    .string()
-    .describe("The text to replace it with (must be different from old_string)"),
-  /**
-   * Replace all occurrences of old_string (default false)
-   */
-  replace_all: semanticBoolean()
-    .optional()
-    .default(false)
-    .describe("Replace all occurrences of old_string (default false)"),
-});
+export const EDIT_MAX_REPLACEMENTS = 32;
+export const EDIT_BATCH_MAX_INPUT_BYTES = 1024 * 1024;
+const editReplacementFields = {
+  old_string: z.string().describe("The exact text to replace"),
+  new_string: z.string().describe("The replacement text"),
+  replace_all: semanticBoolean().optional().default(false),
+};
+export const EditReplacementSchema = z.object(editReplacementFields).strict();
+export type EditReplacement = z.infer<typeof EditReplacementSchema>;
+
+export const EditInputSchema = z
+  .object({
+    /**
+     * The absolute path to the file to modify.
+     */
+    file_path: z.string().describe("The absolute path to the file to modify"),
+    /**
+     * The text to replace
+     */
+    old_string: z.string().describe("The text to replace"),
+    /**
+     * The text to replace it with (must be different from old_string)
+     */
+    new_string: z
+      .string()
+      .describe("The text to replace it with (must be different from old_string)"),
+    /**
+     * Replace all occurrences of old_string (default false)
+     */
+    replace_all: semanticBoolean()
+      .optional()
+      .default(false)
+      .describe("Replace all occurrences of old_string (default false)"),
+    additional_edits: z
+      .array(EditReplacementSchema)
+      .min(1)
+      .max(EDIT_MAX_REPLACEMENTS - 1)
+      .optional()
+      .describe(
+        "Additional replacements in this same file, applied in order after the first. All replacements commit atomically or none do. Total UTF-8 path and replacement text of a batch must fit 1 MiB.",
+      ),
+  })
+  .strict()
+  .superRefine((input, context) => {
+    if (!input.additional_edits) return;
+    // 批量必须整体限额，不能靠忽略后续参数降级为只执行首项。
+    const encoder = new TextEncoder();
+    let bytes = encoder.encode(input.file_path).byteLength;
+    for (const item of [input, ...input.additional_edits]) {
+      bytes +=
+        encoder.encode(item.old_string).byteLength + encoder.encode(item.new_string).byteLength;
+      if (bytes > EDIT_BATCH_MAX_INPUT_BYTES) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["additional_edits"],
+          message: "Batch Edit input exceeds the 1 MiB UTF-8 limit",
+        });
+        return;
+      }
+    }
+  });
 
 export type EditInput = z.infer<typeof EditInputSchema>;
 
@@ -48,6 +86,8 @@ export const EditInputJsonSchema = toToolJsonSchema(EditInputSchema);
 // -----------------------------------------------
 
 export interface EditOutput {
+  /** Present only for a single atomic batch; legacy results keep their original shape. */
+  appliedEdits?: number;
   /**
    * The file path that was edited
    */
@@ -135,6 +175,7 @@ export const EditGitDiffSchema = z
 
 export const EditOutputSchema = z
   .object({
+    appliedEdits: z.number().int().min(2).max(EDIT_MAX_REPLACEMENTS).optional(),
     filePath: z.string(),
     oldString: z.string(),
     newString: z.string(),

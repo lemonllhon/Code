@@ -69,6 +69,26 @@ test(
         assert.equal(await discovery.getAttribute("data-status"), "completed");
         await discovery.locator('[role="button"]').first().click();
         await page.waitForFunction(() => document.body.textContent.includes("CronList"));
+        await page.evaluate(() => globalThis.__pipelineRows.batchEdit());
+        const batchEdit = page.locator('[data-tool-call-id="batch-edit"]');
+        await batchEdit.waitFor();
+        await batchEdit.locator('[role="button"]').first().click();
+        await page.waitForFunction(
+          () =>
+            document.body.textContent.includes("FIRST") &&
+            document.body.textContent.includes("LAST"),
+        );
+        await page.evaluate(() => globalThis.__pipelineRows.switchSession());
+        await page.locator('[data-testid="other-session"]').waitFor();
+        await page.evaluate(() => globalThis.__pipelineRows.switchSession());
+        await batchEdit.waitFor();
+        if ((await batchEdit.locator("[data-inline-diff-preview]").count()) === 0)
+          await batchEdit.locator('[role="button"]').first().click();
+        await page.waitForFunction(
+          () =>
+            document.body.textContent.includes("FIRST") &&
+            document.body.textContent.includes("LAST"),
+        );
         assert.deepEqual(errors, []);
         await page.close();
       });

@@ -1,17 +1,3 @@
-import { projectPathApi } from "../project-routing.js";
-/* eslint-disable max-lines -- Edit 工具需要集中维护文本匹配、read-before-edit 与写回状态，避免 bugfix 期间拆分扩大行为面。 */
-// ============================================================
-// Edit Tool Handler
-// ============================================================
-
-import type {
-  ReadFileStateEntry,
-  ReadFileStateMap,
-  ToolExecutionContext,
-  ToolHandler,
-  ToolHandlerFailure,
-  ToolEntry,
-} from "../types.js";
 import {
   CoreErrorType,
   EditInputJsonSchema,
@@ -20,50 +6,33 @@ import {
   EditOutputSchema,
   EditErrorCode,
   createCoreError,
-  isFileSystemPortError,
-  type EditInput,
-  type EditOutput,
-  type FileSystemReadTextResult,
-  type FileSystemStatResult,
-  type TraceContext,
+  type EditReplacement,
 } from "@lcode/contracts";
-import { createStructuredPatch } from "../diff.js";
-import { stampMemoryOriginSessionId } from "../../memory/origin-session.js";
-import {
-  findEditMatch,
-  normalizeLineEndings,
-  normalizeReplacementForMatch,
-  preserveQuoteStyle,
-} from "../edit-matchers.js";
+import type { ToolHandler, ToolEntry } from "../types.js";
+import { normalizeLineEndings } from "../edit-matchers.js";
 import { resolveWorkspacePath } from "../path-policy.js";
+import { elapsedMsSince } from "./tool-perf.js";
 import {
-  createReadFileStateKey,
-  findEditableReadFileState,
-  normalizeReadFileStateMtimeMs,
-} from "../read-file-state.js";
-import { createReadFileStateMetadataFromEntry } from "../read-file-state-metadata.js";
-import {
-  attachToolExecutionTelemetry,
-  elapsedMsSince,
-  fileByteCount,
-  workspaceKind,
-} from "./tool-perf.js";
-
+  createEditTrace,
+  statEditableFile,
+  createMissingEditFileMessage,
+  getEditableReadStateFailure,
+} from "./edit-file-access.js";
+import { editFailure, planEditReplacements } from "./edit-replacements.js";
+import { writeEditResult } from "./edit-commit.js";
+const MAX_EDIT_FILE_SIZE_BYTES = 1024 * 1024 * 1024;
+const EDIT_FRESHNESS_SUFFIX = " (file state is current in your context — no need to Read it back)";
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 const EDIT_PROVIDER_DESCRIPTION = [
   "Performs exact string replacement in a file.",
   "",
   "- You must Read the file in this conversation before editing, or the call will fail.",
   "- `old_string` must match the file exactly, including indentation, and be unique — the edit fails otherwise. Strip the Read line prefix (line number + tab) before matching.",
   "- `replace_all: true` replaces every occurrence instead.",
+  "- Group known changes to this file in one call: put the first replacement in old_string/new_string and up to 31 more in additional_edits. Replacements apply in order to staged text; any failure leaves the file unchanged. The file is written once with its original version check.",
 ].join("\n");
-const NON_UNIQUE_OLD_STRING_MESSAGE =
-  "old_string is not unique in the file. Provide more surrounding context or set replace_all to true.";
-const MAX_EDIT_FILE_SIZE_BYTES = 1024 * 1024 * 1024;
-const EDIT_NOT_READ_MESSAGE = "File has not been read yet. Read it first before writing to it.";
-const EDIT_STALE_MESSAGE =
-  "File has been modified since read, either by the user or by a linter. Read it again before attempting to write it.";
-const EDIT_FRESHNESS_SUFFIX = " (file state is current in your context — no need to Read it back)";
-
 function formatEditModelContent(output: unknown): string {
   const filePath =
     isRecord(output) && typeof output.filePath === "string" ? output.filePath : "the file";
@@ -73,6 +42,9 @@ function formatEditModelContent(output: unknown): string {
     ? ".  The user modified your proposed changes before accepting them. "
     : "";
   const freshnessSuffix = userModified ? "" : EDIT_FRESHNESS_SUFFIX;
+  if (isRecord(output) && typeof output.appliedEdits === "number") {
+    return `The file ${filePath} has been updated successfully in one atomic edit (${output.appliedEdits} replacements).${freshnessSuffix}`;
+  }
 
   if (replaceAll) {
     return `The file ${filePath} has been updated${modifiedNote}. All occurrences were successfully replaced.${freshnessSuffix}`;
@@ -82,175 +54,85 @@ function formatEditModelContent(output: unknown): string {
 }
 
 const editHandler: ToolHandler = async (input, context) => {
-  const { file_path, old_string, new_string, replace_all } = EditInputSchema.parse(
-    input,
-  ) as EditInput;
+  const parsed = EditInputSchema.parse(input);
+  const { file_path, old_string, new_string, replace_all, additional_edits } = parsed;
+  const replacements: EditReplacement[] = [parsed, ...(additional_edits ?? [])];
   const fileSystemPort = context.fileSystemPort;
-
-  if (!fileSystemPort) {
+  if (!fileSystemPort)
     throw createCoreError(
       CoreErrorType.ConfigurationError,
       "FileSystemPort is not configured for Edit tool",
-      {
-        context: {
-          toolCallId: context.toolCallId,
-          toolName: "Edit",
-        },
-        recoverable: false,
-      },
+      { context: { toolCallId: context.toolCallId, toolName: "Edit" }, recoverable: false },
     );
-  }
-
-  if (old_string === new_string) {
+  if (old_string === new_string)
     return editFailure(
       EditErrorCode.NO_CHANGE,
       "No changes to make: old_string and new_string are exactly the same.",
+      0,
+      replacements.length,
     );
-  }
-
-  if (!file_path) {
-    // 空路径由共享 path-policy 抛出普通异常，绕过了 Edit 自己维护的
-    // code + message 失败契约，导致 provider-visible 内容丢失 tool_use_error envelope。
-    return editFailure(EditErrorCode.INVALID_PATH, "Tool path must not be empty");
-  }
-
+  // 空路径必须保持 Edit 的稳定业务错误，不能交给 path-policy 抛出未归一化异常。
+  if (!file_path) return editFailure(EditErrorCode.INVALID_PATH, "Tool path must not be empty");
+  context.abortSignal?.throwIfAborted();
   const filePath = resolveWorkspacePath({
     inputPath: file_path,
     operation: "write",
     workingDirectory: context.workingDirectory,
     workspaceRoot: context.workspaceRoot,
   });
-
   const stat = await statEditableFile(filePath, context);
-  if (!stat) {
-    if (old_string === "") {
-      return writeEditResult({
-        context,
-        filePath,
-        inputFilePath: file_path,
-        originalFile: "",
-        actualOldString: "",
-        actualNewString: new_string,
-        newContent: new_string,
-        replaceAll: replace_all,
-        fsReadMs: 0,
-        patchMatchMs: 0,
-        matchAttempts: 0,
-      });
-    }
-
+  if (!stat && old_string !== "")
     return editFailure(
       EditErrorCode.FILE_NOT_EXIST,
       await createMissingEditFileMessage(filePath, context),
     );
-  }
-
-  if (stat.sizeBytes > MAX_EDIT_FILE_SIZE_BYTES) {
+  if (stat && stat.sizeBytes > MAX_EDIT_FILE_SIZE_BYTES)
     return editFailure(
       EditErrorCode.FILE_TOO_LARGE,
       "File is too large to edit (1GB). Maximum editable file size is 1GB.",
     );
-  }
-
   const readStartedAt = Date.now();
-  const read = await fileSystemPort.readTextFile(
-    {
-      path: filePath,
-      trace: createEditTrace(context),
-    },
-    { signal: context.abortSignal },
-  );
-  const fsReadMs = elapsedMsSince(readStartedAt);
-  const content = normalizeLineEndings(read.content);
-  const oldString = normalizeLineEndings(old_string);
-  const requestedNewString = normalizeLineEndings(new_string);
-
-  if (old_string === "") {
-    if (content.trim() !== "") {
-      return editFailure(
-        EditErrorCode.FILE_EXISTS_NO_OLD_STRING,
-        "Cannot create new file - file already exists.",
-      );
-    }
-    const readStateFailure = getEditableReadStateFailure(filePath, read, context.readFileState);
-    if (readStateFailure) return readStateFailure;
-    return writeEditResult({
-      context,
-      filePath,
-      inputFilePath: file_path,
-      originalFile: content,
-      actualOldString: "",
-      actualNewString: requestedNewString,
-      newContent: requestedNewString,
-      read,
-      replaceAll: replace_all,
-      fsReadMs,
-      patchMatchMs: 0,
-      matchAttempts: 0,
-    });
-  }
-
-  if (filePath.endsWith(".ipynb")) {
+  const read = stat
+    ? await fileSystemPort.readTextFile(
+        { path: filePath, trace: createEditTrace(context) },
+        { signal: context.abortSignal },
+      )
+    : undefined;
+  const fsReadMs = read ? elapsedMsSince(readStartedAt) : 0;
+  const content = normalizeLineEndings(read?.content ?? "");
+  if (old_string === "" && content.trim() !== "")
+    return editFailure(
+      EditErrorCode.FILE_EXISTS_NO_OLD_STRING,
+      "Cannot create new file - file already exists.",
+      0,
+      replacements.length,
+    );
+  if (old_string !== "" && filePath.endsWith(".ipynb"))
     return editFailure(
       EditErrorCode.NOTEBOOK_FILE,
       "File is a Jupyter Notebook. Use the NotebookEdit to edit this file.",
     );
+  if (read) {
+    const failure = getEditableReadStateFailure(filePath, read, context.readFileState);
+    if (failure) return failure;
   }
-
-  const readStateFailure = getEditableReadStateFailure(filePath, read, context.readFileState);
-  if (readStateFailure) return readStateFailure;
-
-  const patchMatchStartedAt = Date.now();
-  const match = findEditMatch({
-    content,
-    search: oldString,
-    replaceAll: replace_all,
-  });
-  const patchMatchMs = elapsedMsSince(patchMatchStartedAt);
-  if (match.status === "not_found") {
-    return editFailure(
-      EditErrorCode.OLD_STRING_NOT_FOUND,
-      `String to replace not found in file.\nString: ${old_string}`,
-    );
-  }
-  if (match.status === "ambiguous") {
-    return editFailure(
-      EditErrorCode.AMBIGUOUS_REPLACE,
-      createAmbiguousEditMessage(match.candidateCount, old_string),
-    );
-  }
-
-  const actualOldString = match.actualString;
-  const matchCount = countOccurrences(content, actualOldString);
-  if (!replace_all && matchCount > 1) {
-    return editFailure(
-      EditErrorCode.AMBIGUOUS_REPLACE,
-      createAmbiguousEditMessage(matchCount, old_string),
-    );
-  }
-
-  const normalizedNewString = normalizeReplacementForMatch(match.strategy, requestedNewString);
-  const actualNewString = preserveQuoteStyle(oldString, actualOldString, normalizedNewString);
-  const newContent = applyEditToContent(content, actualOldString, actualNewString, replace_all);
-
+  const matchStartedAt = Date.now();
+  const planned = planEditReplacements(content, replacements);
+  if (!planned.result) return planned;
+  context.abortSignal?.throwIfAborted();
   return writeEditResult({
     context,
     filePath,
     inputFilePath: file_path,
     originalFile: content,
-    actualOldString,
-    actualNewString,
-    newContent,
+    ...planned,
     read,
     replaceAll: replace_all,
-    matchStrategy: match.strategy,
-    matchCandidateCount: match.candidateCount,
     fsReadMs,
-    patchMatchMs,
-    matchAttempts: 1,
+    patchMatchMs: elapsedMsSince(matchStartedAt),
+    ...(additional_edits ? { appliedEdits: replacements.length } : {}),
   });
 };
-
 export const editToolEntry: ToolEntry = {
   capability: "Replace exact text in a file through the file-system adapter",
   metadata: {
@@ -307,362 +189,3 @@ export const editToolEntry: ToolEntry = {
     recordOutput: "summary",
   },
 };
-
-function editFailure(errorCode: number, message: string): ToolHandlerFailure {
-  return { result: false, errorCode, message };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function countOccurrences(content: string, needle: string): number {
-  let count = 0;
-  let position = 0;
-  while (position < content.length) {
-    const index = content.indexOf(needle, position);
-    if (index === -1) break;
-    count += 1;
-    position = index + needle.length;
-  }
-  return count;
-}
-
-function createEditTrace(context: ToolExecutionContext): TraceContext {
-  return {
-    traceId: context.traceId,
-    spanId: context.spanId,
-    parentSpanId: context.parentSpanId,
-    sessionId: context.sessionId,
-    turnId: context.turnId,
-  } as unknown as TraceContext;
-}
-
-async function statEditableFile(
-  filePath: string,
-  context: ToolExecutionContext,
-): Promise<FileSystemStatResult | null> {
-  const fileSystemPort = context.fileSystemPort;
-  if (!fileSystemPort) return null;
-  try {
-    return await fileSystemPort.stat(
-      { path: filePath, trace: createEditTrace(context) },
-      { signal: context.abortSignal },
-    );
-  } catch (error) {
-    if (isFileSystemPortError(error) && error.code === "not_found") return null;
-    throw error;
-  }
-}
-
-async function createMissingEditFileMessage(
-  filePath: string,
-  context: ToolExecutionContext,
-): Promise<string> {
-  const suggestion = await findSimilarFilename(filePath, context);
-  return [
-    `File does not exist. Note: your current working directory is ${context.workingDirectory}.`,
-    suggestion ? ` Did you mean ${suggestion}?` : "",
-  ].join("");
-}
-
-async function findSimilarFilename(
-  filePath: string,
-  context: ToolExecutionContext,
-): Promise<string | undefined> {
-  const fileSystemPort = context.fileSystemPort;
-  if (!fileSystemPort) return undefined;
-
-  try {
-    const { dirname, basename, extname } = projectPathApi(filePath);
-    const parent = dirname(filePath);
-    const targetName = basename(filePath);
-    const targetStem = basename(filePath, extname(filePath));
-    const listed = await fileSystemPort.listDirectory(
-      { path: parent, trace: createEditTrace(context) },
-      { signal: context.abortSignal },
-    );
-    const entries = listed.entries
-      .filter((entry) => entry.kind === "file" || entry.kind === "symlink")
-      .map((entry) => entry.name)
-      .filter((name) => name !== targetName)
-      .sort();
-
-    const sameStem = entries.find((name) => basename(name, extname(name)) === targetStem);
-    if (sameStem) return sameStem;
-
-    return entries.find((name) => levenshteinDistance(name, targetName) <= 3);
-  } catch {
-    return undefined;
-  }
-}
-
-function levenshteinDistance(left: string, right: string): number {
-  const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
-  const current = Array.from({ length: right.length + 1 }, () => 0);
-
-  for (let leftIndex = 1; leftIndex <= left.length; leftIndex += 1) {
-    current[0] = leftIndex;
-    for (let rightIndex = 1; rightIndex <= right.length; rightIndex += 1) {
-      const cost = left[leftIndex - 1] === right[rightIndex - 1] ? 0 : 1;
-      current[rightIndex] = Math.min(
-        current[rightIndex - 1]! + 1,
-        previous[rightIndex]! + 1,
-        previous[rightIndex - 1]! + cost,
-      );
-    }
-    for (let index = 0; index < previous.length; index += 1) {
-      previous[index] = current[index]!;
-    }
-  }
-
-  return previous[right.length] ?? 0;
-}
-
-function getEditableReadStateFailure(
-  filePath: string,
-  currentRead: FileSystemReadTextResult,
-  readFileState: ReadFileStateMap | undefined,
-): ToolHandlerFailure | undefined {
-  if (!readFileState) return undefined;
-
-  const lastRead = findEditableReadFileState(readFileState, filePath);
-  if (!lastRead || lastRead.isPartialView) {
-    return editFailure(EditErrorCode.FILE_NOT_READ, EDIT_NOT_READ_MESSAGE);
-  }
-
-  if (!hasReadStateChanged(lastRead, currentRead)) return undefined;
-  if (
-    isStrictFullRead(lastRead) &&
-    normalizeLineEndings(lastRead.content) === normalizeLineEndings(currentRead.content)
-  )
-    return undefined;
-
-  return editFailure(EditErrorCode.STALE_FILE, EDIT_STALE_MESSAGE);
-}
-
-function isStrictFullRead(entry: ReadFileStateEntry): boolean {
-  if (entry.isPartialView) return false;
-  return (entry.offset ?? 1) <= 1 && entry.limit === undefined;
-}
-
-function hasReadStateChanged(
-  lastRead: ReadFileStateEntry,
-  currentRead: FileSystemReadTextResult,
-): boolean {
-  // 外部编辑可保留 mtime/size；完整已读正文必须先比较，不能用刚读到的新 hash 替旧模型授权覆盖。
-  if (
-    isStrictFullRead(lastRead) &&
-    normalizeLineEndings(lastRead.content) !== normalizeLineEndings(currentRead.content)
-  )
-    return true;
-  const currentMtimeMs = currentRead.revision?.mtimeMs;
-  if (lastRead.mtimeMs !== undefined && currentMtimeMs !== undefined) {
-    // 亚毫秒级精度，只在当前文件的整数毫秒晚于 Read 记录或大小变化时判 stale，减少误报。
-    const normalizedCurrentMtimeMs = normalizeReadFileStateMtimeMs(currentMtimeMs);
-    const normalizedLastReadMtimeMs = normalizeReadFileStateMtimeMs(lastRead.mtimeMs);
-    const mtimeAdvanced =
-      normalizedCurrentMtimeMs !== undefined &&
-      normalizedLastReadMtimeMs !== undefined &&
-      normalizedCurrentMtimeMs > normalizedLastReadMtimeMs;
-    return mtimeAdvanced || lastRead.sizeBytes !== currentRead.sizeBytes;
-  }
-
-  if (lastRead.sizeBytes !== undefined && lastRead.sizeBytes !== currentRead.sizeBytes) {
-    return true;
-  }
-
-  const currentRevisionId = currentRead.revision?.id;
-  return Boolean(
-    lastRead.revisionId && currentRevisionId && lastRead.revisionId !== currentRevisionId,
-  );
-}
-
-async function writeEditResult(input: {
-  context: ToolExecutionContext;
-  filePath: string;
-  inputFilePath: string;
-  originalFile: string;
-  actualOldString: string;
-  actualNewString: string;
-  newContent: string;
-  read?: FileSystemReadTextResult;
-  replaceAll: boolean;
-  fsReadMs: number;
-  patchMatchMs: number;
-  matchAttempts: number;
-  matchStrategy?: string;
-  matchCandidateCount?: number;
-}): Promise<EditOutput> {
-  const fileSystemPort = input.context.fileSystemPort;
-  if (!fileSystemPort) {
-    throw createCoreError(
-      CoreErrorType.ConfigurationError,
-      "FileSystemPort is not configured for Edit tool",
-      {
-        context: {
-          toolCallId: input.context.toolCallId,
-          toolName: "Edit",
-        },
-        recoverable: false,
-      },
-    );
-  }
-
-  const contentToWrite = stampMemoryOriginSessionId({
-    content: input.newContent,
-    filePath: input.filePath,
-    memoryRoot: input.context.memoryRoot,
-    sessionId: input.context.sessionId,
-  });
-  const writeStartedAt = Date.now();
-  const writeResult = await fileSystemPort.writeTextFile(
-    {
-      path: input.filePath,
-      content: contentToWrite,
-      encoding: input.read?.encoding,
-      lineEndings: input.read?.lineEndings ?? detectLineEndings(input.originalFile),
-      createParents: true,
-      atomic: true,
-      // 新建分支只有缺失 stat，提交时仍须不存在，避免覆盖检查后由其他 writer 新建的文件。
-      ...(input.read ? { expectedRevision: input.read.revision } : { expectedMissing: true }),
-      trace: createEditTrace(input.context),
-    },
-    { signal: input.context.abortSignal },
-  );
-  const fsWriteMs = elapsedMsSince(writeStartedAt);
-
-  const readFileStateEntry = updateReadFileStateAfterEdit(
-    input.context.readFileState,
-    input.filePath,
-    contentToWrite,
-    writeResult.revision,
-  );
-  recordReadFileStateMetadata(input.context, readFileStateEntry);
-
-  const structuredPatch = createStructuredPatch({
-    filePath: input.inputFilePath,
-    oldContent: input.originalFile,
-    newContent: contentToWrite,
-  });
-  // perf 里 totalBytes/maxFileBytes 语义相同，缓存结果避免大文件编辑时重复扫描新内容。
-  const newContentBytes = fileByteCount(contentToWrite);
-
-  return attachToolExecutionTelemetry(
-    {
-      filePath: input.inputFilePath,
-      oldString: input.actualOldString,
-      newString: input.actualNewString,
-      originalFile: input.originalFile,
-      structuredPatch,
-      userModified: false,
-      replaceAll: input.replaceAll,
-      matchStrategy: input.matchStrategy,
-      matchCandidateCount: input.matchCandidateCount,
-    } satisfies EditOutput,
-    {
-      detail: {
-        kind: "patch",
-        filesystem: {
-          readMs: input.fsReadMs,
-          writeMs: fsWriteMs,
-          fileCount: 1,
-          totalBytes: newContentBytes,
-          maxFileBytes: newContentBytes,
-          workspaceKind: workspaceKind(input.context),
-        },
-        patch: {
-          matchMs: input.patchMatchMs,
-          hunkCount: structuredPatch.length,
-          matchAttempts: input.matchAttempts,
-        },
-      },
-    },
-  );
-}
-
-function updateReadFileStateAfterEdit(
-  readFileState: ReadFileStateMap | undefined,
-  filePath: string,
-  content: string,
-  revision: FileSystemReadTextResult["revision"] | undefined,
-): ReadFileStateEntry | undefined {
-  if (!readFileState) return undefined;
-  const entry: ReadFileStateEntry = {
-    path: filePath,
-    content,
-    offset: undefined,
-    limit: undefined,
-    isPartialView: false,
-    readAt: new Date(),
-    sourceTool: "Edit",
-    revisionId: revision?.id,
-    mtimeMs: normalizeReadFileStateMtimeMs(revision?.mtimeMs),
-    sizeBytes: revision?.sizeBytes ?? Buffer.byteLength(content, "utf8"),
-  };
-  readFileState.set(createReadFileStateKey(filePath, 1, undefined), entry);
-  return entry;
-}
-
-function recordReadFileStateMetadata(
-  context: ToolExecutionContext,
-  entry: ReadFileStateEntry | undefined,
-): void {
-  if (!context.recordReadFileStateMetadata) return;
-  const metadata = createReadFileStateMetadataFromEntry({
-    completedAt: entry?.readAt ?? new Date(),
-    entry,
-    toolName: "Edit",
-  });
-  if (metadata) context.recordReadFileStateMetadata(metadata);
-}
-
-function applyEditToContent(
-  content: string,
-  oldString: string,
-  newString: string,
-  replaceAll: boolean,
-): string {
-  const replacement = newString;
-  if (replacement !== "") {
-    return replaceLiteral(content, oldString, replacement, replaceAll);
-  }
-
-  const search =
-    !oldString.endsWith("\n") && content.includes(`${oldString}\n`) ? `${oldString}\n` : oldString;
-
-  return replaceLiteral(content, search, replacement, replaceAll);
-}
-
-function replaceLiteral(
-  content: string,
-  search: string,
-  replacement: string,
-  replaceAll: boolean,
-): string {
-  // String.replace 的字符串 replacement 会把 $$/$& 当特殊 token；
-  return replaceAll
-    ? content.replaceAll(search, () => replacement)
-    : content.replace(search, () => replacement);
-}
-
-function createAmbiguousEditMessage(matchCount: number, oldString: string): string {
-  if (matchCount > 0) {
-    return `Found ${matchCount} matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString: ${oldString}`;
-  }
-  return NON_UNIQUE_OLD_STRING_MESSAGE;
-}
-
-function detectLineEndings(content: string): "LF" | "CRLF" {
-  let crlfCount = 0;
-  let lfCount = 0;
-  for (let index = 0; index < content.length; index += 1) {
-    if (content[index] !== "\n") continue;
-    if (index > 0 && content[index - 1] === "\r") {
-      crlfCount += 1;
-    } else {
-      lfCount += 1;
-    }
-  }
-  return crlfCount > lfCount ? "CRLF" : "LF";
-}

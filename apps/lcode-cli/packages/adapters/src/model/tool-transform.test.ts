@@ -4,10 +4,40 @@ import {
   EvalWorkflowSnippetInputJsonSchema,
   EvalWorkflowSnippetInputSchema,
   ToolSearchInputJsonSchema,
+  EditInputJsonSchema,
+  EditInputSchema,
 } from "@lcode/contracts";
 import { toAiSdkTools } from "./tool-transform.js";
 
 for (const providerKind of ["openai", "anthropic", "openai-compatible"] as const) {
+  test(`${providerKind} batch Edit keeps legacy required fields and the optional replacement array`, async () => {
+    const original = structuredClone(EditInputJsonSchema);
+    const tools = toAiSdkTools([{ name: "Edit", inputSchema: EditInputJsonSchema }], {
+      providerKind,
+      modelId: "fixture",
+    });
+    const input = tools!.Edit!.inputSchema;
+    assert.ok("jsonSchema" in input);
+    const schema = await input.jsonSchema;
+    assert.deepEqual(schema.required, ["file_path", "old_string", "new_string"]);
+    assert.equal(schema.additionalProperties, false);
+    assert.equal((schema.properties?.additional_edits as any)?.type, "array");
+    assert.equal(
+      EditInputSchema.safeParse({ file_path: "/fixture", old_string: "a", new_string: "b" })
+        .success,
+      true,
+    );
+    assert.equal(
+      EditInputSchema.safeParse({
+        file_path: "/fixture",
+        old_string: "a",
+        new_string: "b",
+        additional_edits: [{ old_string: "c", new_string: "d" }],
+      }).success,
+      true,
+    );
+    assert.deepEqual(EditInputJsonSchema, original);
+  });
   test(`${providerKind} discovery schema preserves required query and optional limit`, async () => {
     const original = structuredClone(ToolSearchInputJsonSchema);
     const tools = toAiSdkTools([{ name: "ToolSearch", inputSchema: ToolSearchInputJsonSchema }], {
