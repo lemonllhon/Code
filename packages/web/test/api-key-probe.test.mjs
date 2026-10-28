@@ -2,6 +2,157 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+const entryCopy = {
+  "zh-CN": {
+    empty: "至少添加一个 API Key。",
+    add: "添加 Key",
+    methods: "添加方式",
+    bulk: "批量导入",
+    input: "粘贴 API Key 或 JSON",
+    apply: "导入到列表",
+    remove: "删除",
+    removeAll: "删除全部",
+    save: "保存",
+    cancel: "取消",
+  },
+  "en-US": {
+    empty: "Add at least one API key.",
+    add: "Add key",
+    methods: "Add options",
+    bulk: "Bulk import",
+    input: "Paste API keys or JSON",
+    apply: "Import to list",
+    remove: "Delete",
+    removeAll: "Delete all",
+    save: "Save",
+    cancel: "Cancel",
+  },
+};
+
+test(
+  "empty API key entry supports click, Enter and Space, and returns after the last deletion",
+  { timeout: 90_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/api-key-probe.html?count=0`);
+    const dialog = page.getByRole("dialog");
+    const button = (name) => dialog.getByRole("button", { name, exact: true });
+    const empty = button(entryCopy["zh-CN"].empty);
+    await empty.waitFor();
+    assert.equal(await button(entryCopy["zh-CN"].add).count(), 0);
+    assert.equal(await button(entryCopy["zh-CN"].methods).count(), 0);
+    assert.equal(await button(entryCopy["zh-CN"].bulk).count(), 0);
+    await empty.click();
+    assert.equal(await dialog.locator("[data-api-key-row]").count(), 1);
+    assert.equal(await button(entryCopy["zh-CN"].add).count(), 1);
+    assert.equal(await button(entryCopy["zh-CN"].methods).count(), 1);
+    await button(entryCopy["zh-CN"].remove).click();
+    await empty.waitFor();
+    await empty.press("Enter");
+    assert.equal(await dialog.locator("[data-api-key-row]").count(), 1);
+    await button(entryCopy["zh-CN"].remove).click();
+    await empty.waitFor();
+    await empty.press("Space");
+    assert.equal(await dialog.locator("[data-api-key-row]").count(), 1);
+    await button(entryCopy["zh-CN"].add).click();
+    assert.equal(await dialog.locator("[data-api-key-row]").count(), 2);
+    await button(entryCopy["zh-CN"].removeAll).click();
+    await empty.waitFor();
+    assert.equal(await button(entryCopy["zh-CN"].add).count(), 0);
+    assert.equal(await button(entryCopy["zh-CN"].methods).count(), 0);
+    await button(entryCopy["zh-CN"].cancel).click();
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => window.__keyProbe.saves()), 0);
+    await page.getByRole("button", { name: "Reopen", exact: true }).click();
+    await empty.waitFor();
+    assert.deepEqual(errors, []);
+  },
+);
+
+for (const [locale, theme, viewport] of [
+  ["zh-CN", "zai-dark", { width: 1280, height: 900 }],
+  ["en-US", "zai-light", { width: 375, height: 812 }],
+]) {
+  test(
+    `combined API key button imports and saves the complete draft in ${locale} / ${theme}`,
+    { timeout: 90_000 },
+    async (t) => {
+      const { browser, port } = await startWorkflowProgressBrowser(t);
+      const page = await browser.newPage({ viewport });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/api-key-probe.html?count=0&locale=${locale}`,
+      );
+      await page.evaluate((theme) => {
+        document.documentElement.className = `${theme === "zai-dark" ? "dark " : ""}theme-${theme}`;
+      }, theme);
+      const labels = entryCopy[locale];
+      const dialog = page.getByRole("dialog");
+      const button = (name) => dialog.getByRole("button", { name, exact: true });
+      await button(labels.empty).click();
+      await dialog.getByLabel("API Key 1", { exact: true }).fill("fixture-first");
+      assert.equal(await button(labels.bulk).count(), 0, "bulk import shares the add button");
+      const methods = button(labels.methods);
+      await methods.press("ArrowDown");
+      const bulk = page.getByRole("menuitem", { name: labels.bulk, exact: true });
+      await bulk.waitFor();
+      assert.equal(
+        await page.locator("[data-api-key-row]").count(),
+        1,
+        "opening the menu must not add a row",
+      );
+      await bulk.press("Enter");
+      const input = dialog.getByRole("textbox", { name: labels.input, exact: true });
+      await input.waitFor();
+      await input.fill("fixture-second\nfixture-third\nfixture-first");
+      await button(labels.apply).click();
+      await dialog.locator("[data-api-key-row]").nth(2).waitFor();
+      assert.equal(await dialog.locator("[data-api-key-row]").count(), 3);
+      assert.equal(await button(labels.add).isEnabled(), true);
+      assert.equal(await methods.isEnabled(), true);
+      await methods.click();
+      await bulk.click();
+      await input.waitFor({ state: "detached" });
+      await button(labels.add).click();
+      assert.equal(await dialog.locator("[data-api-key-row]").count(), 4);
+      await dialog.getByLabel("API Key 4", { exact: true }).fill("fixture-fourth");
+      const bounds = await dialog.boundingBox();
+      assert.ok(
+        bounds.x >= 0 && bounds.x + bounds.width <= viewport.width,
+        "dialog stays inside the viewport",
+      );
+      assert.equal(
+        await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth),
+        true,
+      );
+      await button(labels.save).click();
+      await dialog.waitFor({ state: "detached" });
+      const saved = await page.evaluate(() => window.__keyProbe.saved());
+      assert.deepEqual(
+        saved.map((key) => key.apiKey),
+        ["fixture-first", "fixture-second", "fixture-third", "fixture-fourth"],
+      );
+      assert.equal(new Set(saved.map((key) => key.id)).size, 4);
+      assert.equal(await page.evaluate(() => window.__keyProbe.saves()), 1);
+      await page.getByRole("button", { name: "Reopen", exact: true }).click();
+      await dialog.locator("[data-api-key-row]").nth(3).waitFor();
+      await button(labels.removeAll).click();
+      await button(labels.empty).waitFor();
+      assert.equal(await button(labels.methods).count(), 0);
+      await button(labels.cancel).click();
+      await dialog.waitFor({ state: "detached" });
+      await page.getByRole("button", { name: "Reopen", exact: true }).click();
+      await dialog.locator("[data-api-key-row]").nth(3).waitFor();
+      assert.equal(await button(labels.add).isEnabled(), true);
+      assert.deepEqual(errors, []);
+    },
+  );
+}
+
 test(
   "lazy 100k-key reads are closeable, preserve identities, and cannot save a failed or cancelled load",
   { timeout: 90_000 },
@@ -15,6 +166,7 @@ test(
     const button = (name) => dialog.getByRole("button", { name, exact: true });
     await page.waitForFunction(() => window.__keyProbe.loads() === 1);
     assert.equal(await button("保存").isDisabled(), true);
+    assert.equal(await button("至少添加一个 API Key。").isDisabled(), true);
     assert.equal(await button("取消").isDisabled(), false);
     await button("取消").click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
@@ -49,6 +201,7 @@ test(
     assert.match(await dialog.getByRole("alert").innerText(), /无法加载 API Key/);
     assert.doesNotMatch(await dialog.getByRole("alert").innerText(), /sensitive/);
     assert.equal(await button("保存").isDisabled(), true);
+    assert.equal(await button("至少添加一个 API Key。").isDisabled(), true);
     await button("取消").click();
     await dialog.waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => window.__keyProbe.saved().length), 100_000);
@@ -107,6 +260,14 @@ test(
     await waitForRequests(8);
     assert.equal(requests, 8);
     assert.equal(await dialog.getByRole("button", { name: "取消", exact: true }).isEnabled(), true);
+    assert.equal(
+      await dialog.getByRole("button", { name: "添加 Key", exact: true }).isDisabled(),
+      true,
+    );
+    assert.equal(
+      await dialog.getByRole("button", { name: "添加方式", exact: true }).isDisabled(),
+      true,
+    );
     await page.evaluate(() => {
       window.__probeTasks = [];
       window.__probeObserver = new PerformanceObserver((list) =>

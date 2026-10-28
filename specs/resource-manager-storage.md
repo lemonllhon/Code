@@ -2,6 +2,39 @@
 
 入口为「帮助 → 资源管理器 → 存储」。扫描范围沿用家目录与自定义数据目录下的 `.lcode`，按物理卷展示；本次不扩大到整个用户目录或 Electron 浏览器数据。
 
+## 独立窗口语言同步（2026-10-28）
+
+- 「帮助 → 资源管理器」的原生标题、页面标题、页内标题及 CPU / 内存 / 存储文案使用当前应用已解析的语言，与主窗口保持一致。显式中英文选择优先；「跟随系统」由既有主窗口 / Main 的系统语言解析决定，不在辅助窗口重新按 `navigator.language` 推断 macOS 语言。
+- Main 的 `currentApplicationLocale` 继续拥有已解析的应用语言；主窗口国际化与 Settings Service 继续拥有用户偏好及持久化。资源管理器只读投影，不调用语言写入接口，不改写 `lcode-locale-preference`，不创建 Settings Service、业务 Store、RPC 或 Host。
+- 复用 `ApplicationLocaleChanged` 通知，新增只读 `GetApplicationLocale` IPC 返回当前 `Locale`。专用 preload 使用共享 `ResourceManagerBridge` 类型，并校验初始响应和通知的语言值。打开窗口时通过既有桌面命令 / IPC 路径传入当前语言，Main 使用共享菜单翻译设置原生标题；页面加载的静态标题不能覆盖 Main 的本地化标题。
+- Renderer 先订阅语言变化，再读取当前语言；读取期间不渲染使用浏览器语言的错误首帧。订阅后已收到的新语言优先，迟到的初始读取不能恢复旧语言。卸载后取消订阅并丢弃迟到结果，不通过定时器等待语言同步。
+- 共享国际化 Provider 支持可选的已解析语言投影；资源管理器消费此投影而不重挂 Provider / 页面。窗口打开期间切换语言时，原生与页面标题同步更新，选中的 tab、展开状态、存储扫描 job 和清理进度保留。
+- 无专用桥的浏览器预览沿用原有本地偏好与浏览器语言 fallback；读取失败可沿用该 fallback，后续有效通知仍可恢复。无效通知被忽略。主题、字号、采样、扫描和清理协议不变；Desktop 本地辅助窗口不进入手机 `web-remote-replayable` 或桌面 `desktop-continuous` 会话通道。
+
+```mermaid
+sequenceDiagram
+    participant P as 主窗口语言偏好 / Settings
+    participant M as Main currentApplicationLocale
+    participant B as 专用 preload
+    participant R as 资源管理器只读投影
+    M->>M: openResourceManager(locale)，设置本地化原生标题
+    R->>B: 先订阅 ApplicationLocaleChanged
+    R->>B: GetApplicationLocale
+    B->>M: 读取当前语言
+    M-->>R: 当前 Locale
+    R->>R: Provider 投影、document.title、html.lang
+    P->>M: 既有 SetApplicationLocale
+    M->>M: 更新原生标题
+    M-->>B: 既有 ApplicationLocaleChanged
+    B-->>R: 校验后的 Locale
+    R->>R: 更新文案与页面标题，保持页面实例
+    Note over R: 已收到事件后，迟到的初始读取失效；卸载取消订阅
+```
+
+验收与验证入口：`node --max-old-space-size=8192 --test packages/desktop/scripts/resource-manager-locale.e2e.test.mjs` 使用隔离的 Electron profile、生产窗口工厂 / preload / renderer 与合成采样和扫描数据，覆盖宿主中文但浏览器英文、「跟随系统」、显式英文、运行中往返切换、原生与页面标题、迟到初始读取、无效通知、关闭重开及保留存储扫描。`node --test packages/web/test/resource-storage.test.mjs` 继续验证已有中英文存储操作。执行根目录类型、Lint、架构与修改文件格式检查；非 macOS 本机验证不等同于 macOS 安装包实机验证。
+
+验证结果（2026-10-28）：Windows / Node 24.21.0 的真实 Electron 窗口回归 4/4 通过；既有双语存储浏览器回归 3/3、`node --import tsx --test packages/desktop/scripts/window-host-recovery.test.mjs` 6/6 通过。根 `pnpm typecheck`、`pnpm lint` 与修改文件格式检查通过；架构 violations / baseline / new 均为 0。首次整组语言测试使用环境默认约 512 MiB 堆时在第三项后 OOM，提高 Node 堆后 4 项全部通过。测试渲染入口由 Vite 开发服务器加载，Main / preload 从生产源码打包；未构建或验证 macOS 安装包。
+
 ## 产品规则
 
 - 将原先混入「其他」的 `v2/worktrees`、`v2/git-review-workspaces`、`git-checkpoint-index` 归入「工作树与 Git 审核数据」，`v2/git-backup` 归入「Git 自动备份」，`v2/runtime-environments` 除 pnpm 包缓存外归入现有运行时分类，`v2/runtime` 归入配置。上述数据由原业务所有者维护，存储页不提供直接清理。

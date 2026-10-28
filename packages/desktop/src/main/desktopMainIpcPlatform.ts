@@ -199,7 +199,7 @@ export function registerPlatformIpcHandlers(options: {
   registerResourceManagerStorageIpc();
   ipcMain.handle(PlatformChannels.GetLCodeStdioTapDevState, () => readLCodeStdioTapDevState());
   ipcMain.on(PlatformChannels.OpenResourceManager, () => {
-    openResourceManager();
+    openResourceManager(options.currentApplicationLocale());
   });
 
   ipcMain.handle(
@@ -255,6 +255,7 @@ export function registerPlatformIpcHandlers(options: {
     return options.applyApplicationLocale(result.data);
   });
 
+  ipcMain.handle(PlatformChannels.GetApplicationLocale, () => options.currentApplicationLocale());
   ipcMain.handle(PlatformChannels.GetSystemLocale, () => options.resolveSystemLocale());
 
   // OAuth 授权登录移除后，footer 身份区用宿主系统用户名做本地身份展示。

@@ -458,6 +458,8 @@ export const PlatformChannels = {
   SettingsChanged: "lcode:settings-changed",
   /** Main → Renderer：应用语言已切换 */
   ApplicationLocaleChanged: "lcode:application-locale-changed",
+  /** Renderer → Main：只读获取应用已解析的当前语言 */
+  GetApplicationLocale: "lcode:get-application-locale",
   /** Renderer → Main：读取宿主系统语言 */
   GetSystemLocale: "lcode:get-system-locale",
   /** Renderer → Main：读取宿主系统用户名（os.userInfo） */
@@ -1178,6 +1180,10 @@ export interface PlatformChannelMap {
   [PlatformChannels.ApplicationLocaleChanged]: {
     request: Locale;
     response: void;
+  };
+  [PlatformChannels.GetApplicationLocale]: {
+    request: void;
+    response: Locale;
   };
   [PlatformChannels.GetSystemLocale]: {
     request: void;

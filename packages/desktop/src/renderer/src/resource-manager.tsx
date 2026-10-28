@@ -1,10 +1,12 @@
 import { applyTheme, isThemeValue } from "@lcode/ui/useTheme";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { ResourceUsageSnapshot, StorageManagementBridge } from "@lcode/shared";
+import type { Locale, ResourceManagerBridge } from "@lcode/shared";
 import "@lcode/ui/styles.css";
 import {
   ResourceManagerApp,
   LCodeIntlProvider,
+  useLCodeIntl,
   applyUiFontSizePx,
   loadUiFontSizePx,
   subscribeToUiFontSizeStorageChanges,
@@ -12,11 +14,7 @@ import {
 
 declare global {
   interface Window {
-    resourceManager?: {
-      getSnapshot: () => Promise<ResourceUsageSnapshot>;
-      setSamplingActive: (active: boolean) => void;
-      storage?: StorageManagementBridge;
-    };
+    resourceManager?: ResourceManagerBridge;
   }
 }
 
@@ -38,18 +36,58 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 applyUiFontSizePx(loadUiFontSizePx());
 subscribeToUiFontSizeStorageChanges();
 
-const root = document.getElementById("root");
-if (root) {
-  createRoot(root).render(
-    // 语言沿用主窗口写入 localStorage 的偏好；不接 settingService，避免独立窗口再起一份 RPC。
-    <LCodeIntlProvider>
-      <ResourceManagerApp
-        setSamplingActive={window.resourceManager?.setSamplingActive}
-        getSnapshot={
-          window.resourceManager ? () => window.resourceManager!.getSnapshot() : undefined
-        }
-        storage={window.resourceManager?.storage}
-      />
-    </LCodeIntlProvider>,
+const bridge = window.resourceManager;
+
+function ResourceManagerContent() {
+  const { intl, locale } = useLCodeIntl();
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.title = intl.formatMessage({ id: "resourceManager.title" });
+  }, [intl, locale]);
+  return (
+    <ResourceManagerApp
+      setSamplingActive={bridge?.setSamplingActive}
+      getSnapshot={bridge?.getSnapshot}
+      storage={bridge?.storage}
+    />
   );
 }
+
+function ResourceManagerWindow() {
+  const [language, setLanguage] = useState<{ loaded: boolean; locale?: Locale }>({
+    loaded: !bridge?.getApplicationLocale,
+  });
+  useEffect(() => {
+    if (!bridge?.getApplicationLocale) return;
+    let disposed = false;
+    let receivedChange = false;
+    // macOS 的 navigator.language 可能仍是英文；只投影 Main 已解析的应用语言，不能写回偏好。
+    const unsubscribe = bridge.onApplicationLocaleChanged((locale) => {
+      if (disposed) return;
+      receivedChange = true;
+      setLanguage({ loaded: true, locale });
+    });
+    void bridge.getApplicationLocale().then(
+      (locale) => {
+        // 先订阅再读取；期间已发生的语言切换不能被迟到的初始应答覆盖。
+        if (!disposed && !receivedChange) setLanguage({ loaded: true, locale });
+      },
+      () => {
+        if (!disposed && !receivedChange) setLanguage({ loaded: true });
+      },
+    );
+    return () => {
+      disposed = true;
+      unsubscribe();
+    };
+  }, []);
+  if (!language.loaded) return null;
+  return (
+    <LCodeIntlProvider resolvedLocale={language.locale}>
+      <ResourceManagerContent />
+    </LCodeIntlProvider>
+  );
+}
+
+const root = document.getElementById("root");
+if (root) createRoot(root).render(<ResourceManagerWindow />);

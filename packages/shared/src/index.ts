@@ -138,6 +138,7 @@ export * from "./test-ids.js";
 export * from "./test-ids-workflow.js";
 export * from "./channels.js";
 export * from "./storage.js";
+export type { ResourceManagerBridge } from "./resourceManager.js";
 export * from "./oauth.js";
 export * from "./desktopMenu.js";
 export * from "./feedback.js";

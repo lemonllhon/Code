@@ -1,5 +1,6 @@
 import { useId } from "react";
 import {
+  ChevronDownIcon,
   EyeIcon,
   EyeOffIcon,
   ImportIcon,
@@ -8,6 +9,13 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { ButtonGroup } from "@/components/ui/button-group.js";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu.js";
 import {
   Dialog,
   DialogContent,
@@ -62,38 +70,63 @@ export function ProviderApiKeyManagerDialog(props: ProviderApiKeyManagerProps) {
               {intl.formatMessage({ id: "common.loading" })}
             </p>
           ) : null}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" onClick={manager.addKey} disabled={disabled}>
-                <PlusIcon data-icon="inline-start" />
-                {intl.formatMessage({ id: "settings.modelProvider.apiKeyManager.add" })}
-              </Button>
+          {manager.draft.length > 0 ? (
+            <div className="flex items-center justify-between gap-2">
+              <ButtonGroup
+                aria-label={intl.formatMessage({ id: "settings.modelProvider.apiKeyManager.add" })}
+              >
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={manager.addKey}
+                  disabled={disabled}
+                >
+                  <PlusIcon data-icon="inline-start" />
+                  {intl.formatMessage({ id: "settings.modelProvider.apiKeyManager.add" })}
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={disabled}
+                      aria-label={intl.formatMessage({
+                        id: "settings.modelProvider.apiKeyManager.addOptions",
+                      })}
+                    >
+                      <ChevronDownIcon />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent>
+                    <DropdownMenuItem
+                      disabled={disabled}
+                      aria-expanded={manager.importOpen}
+                      aria-controls={importPanelId}
+                      onSelect={() => manager.setImportOpen((current) => !current)}
+                    >
+                      <ImportIcon />
+                      {intl.formatMessage({
+                        id: "settings.modelProvider.apiKeyManager.import.title",
+                      })}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </ButtonGroup>
               <Button
                 type="button"
-                variant="outline"
-                disabled={disabled}
-                aria-expanded={manager.importOpen}
-                aria-controls={importPanelId}
-                onClick={() => manager.setImportOpen((current) => !current)}
+                variant="ghost"
+                size="icon-sm"
+                aria-label={intl.formatMessage({
+                  id: manager.visible
+                    ? "settings.modelProvider.hideApiKey"
+                    : "settings.modelProvider.showApiKey",
+                })}
+                onClick={() => manager.setVisible((current) => !current)}
               >
-                <ImportIcon data-icon="inline-start" />
-                {intl.formatMessage({ id: "settings.modelProvider.apiKeyManager.import.title" })}
+                {manager.visible ? <EyeOffIcon /> : <EyeIcon />}
               </Button>
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={intl.formatMessage({
-                id: manager.visible
-                  ? "settings.modelProvider.hideApiKey"
-                  : "settings.modelProvider.showApiKey",
-              })}
-              onClick={() => manager.setVisible((current) => !current)}
-            >
-              {manager.visible ? <EyeOffIcon /> : <EyeIcon />}
-            </Button>
-          </div>
+          ) : null}
           {manager.importOpen ? (
             <div id={importPanelId} key={props.scopeKey}>
               <ProviderApiKeyImportPanel
@@ -149,6 +182,7 @@ export function ProviderApiKeyManagerDialog(props: ProviderApiKeyManagerProps) {
             getProbeState={manager.getProbeState}
             updateKey={manager.updateKey}
             removeKey={manager.removeKey}
+            addKey={manager.addKey}
           />
           {manager.probeProgress ? (
             <div

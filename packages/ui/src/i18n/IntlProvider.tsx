@@ -145,6 +145,7 @@ export function LCodeIntlProvider({
   settingService,
   broadcastService,
   initialLocale,
+  resolvedLocale,
   preferSettingServiceLocale = false,
   resolveSystemLocale: resolveHostSystemLocale,
 }: {
@@ -152,6 +153,8 @@ export function LCodeIntlProvider({
   settingService?: ISettingService;
   broadcastService?: Pick<IBroadcastService, "send" | "onMessage">;
   initialLocale?: Locale;
+  /** 辅助窗口投影宿主已解析语言，不把只读投影当作用户的语言选择写回。 */
+  resolvedLocale?: Locale;
   preferSettingServiceLocale?: boolean;
   resolveSystemLocale?: () => Locale | Promise<Locale>;
 }) {
@@ -264,8 +267,8 @@ export function LCodeIntlProvider({
   ]);
 
   const locale = useMemo<Locale>(() => {
-    return localePreference === "system" ? systemLocale : localePreference;
-  }, [localePreference, systemLocale]);
+    return resolvedLocale ?? (localePreference === "system" ? systemLocale : localePreference);
+  }, [resolvedLocale, localePreference, systemLocale]);
 
   const setLocalePreference = useCallback(
     (newPreference: LocalePreference) => {

@@ -4048,6 +4048,7 @@ const enUS: Record<string, string> = {
   "settings.modelProvider.apiKeyManager.description":
     "Configure multiple keys for one provider with ordered failover.",
   "settings.modelProvider.apiKeyManager.add": "Add key",
+  "settings.modelProvider.apiKeyManager.addOptions": "Add options",
   "settings.modelProvider.apiKeyManager.import.title": "Bulk import",
   "settings.modelProvider.apiKeyManager.import.input": "Paste API keys or JSON",
   "settings.modelProvider.apiKeyManager.import.hint":

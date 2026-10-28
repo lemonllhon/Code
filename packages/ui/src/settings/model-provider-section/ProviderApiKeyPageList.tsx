@@ -1,6 +1,7 @@
 import { ProviderApiKeyRow } from "./ProviderApiKeyRow.js";
 import type { ProviderApiKey } from "@lcode/provider";
 import {
+  PlusIcon,
   ChevronsLeftIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -22,6 +23,7 @@ export function ProviderApiKeyPageList({
   getProbeState,
   updateKey,
   removeKey,
+  addKey,
 }: {
   draft: readonly ProviderApiKey[];
   page: ReturnType<typeof getProviderApiKeyPage>;
@@ -32,15 +34,23 @@ export function ProviderApiKeyPageList({
   getProbeState: (id: string) => ProviderApiKeyProbeState | undefined;
   updateKey: (index: number, patch: Partial<ProviderApiKey>) => void;
   removeKey: (index: number) => void;
+  addKey: () => void;
 }) {
   const { intl } = useLCodeIntl();
   return (
     <div className="space-y-3">
       <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
         {draft.length === 0 ? (
-          <div className="rounded-xl border border-border bg-surface px-4 py-6 text-center text-ui-base text-foreground-subtle">
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full whitespace-normal rounded-xl bg-surface px-4 py-6 text-foreground-subtle hover:bg-surface-hover"
+            disabled={disabled}
+            onClick={addKey}
+          >
+            <PlusIcon data-icon="inline-start" />
             {intl.formatMessage({ id: "settings.modelProvider.apiKeyManager.empty" })}
-          </div>
+          </Button>
         ) : (
           draft
             .slice(page.start, page.end)

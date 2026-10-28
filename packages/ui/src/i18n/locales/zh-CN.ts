@@ -3775,6 +3775,7 @@ const zhCN: Record<string, string> = {
   "settings.modelProvider.apiKeyManager.description":
     "同一供应商可配置多个 Key；请求按启用顺序自动降级。",
   "settings.modelProvider.apiKeyManager.add": "添加 Key",
+  "settings.modelProvider.apiKeyManager.addOptions": "添加方式",
   "settings.modelProvider.apiKeyManager.import.title": "批量导入",
   "settings.modelProvider.apiKeyManager.import.input": "粘贴 API Key 或 JSON",
   "settings.modelProvider.apiKeyManager.import.hint":

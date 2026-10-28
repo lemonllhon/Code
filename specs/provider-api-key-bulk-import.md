@@ -2,7 +2,7 @@
 
 ## 产品规则
 
-1. 设置 → 模型设置 → 管理 API Key 保留单条添加，并新增可展开的「批量导入」区域。用户可粘贴文本后点击「导入到列表」，选择文件，或把文件拖到管理弹窗内。
+1. 设置 → 供应商管理 → API → 管理 API Key：草稿列表为空时，隐藏顶部添加入口，把「至少添加一个 API Key。」提示区域作为可点击、可键盘操作的按钮，点击直接新增一条启用的空白 Key 草稿。草稿已有一条或多条（包括尚未填写的空白行）时，显示一个分段式「添加 Key」组合按钮：左侧直接新增单条，右侧下拉菜单提供「批量导入」，选择后展开或收起导入区域。用户可粘贴文本后点击「导入到列表」，选择文件，或把文件拖到管理弹窗内。
 2. 三个入口复用同一解析器，自动识别纯文本和 JSON，不依赖 Key 前缀或文件扩展名。纯文本按空白（空格、Tab、回车/换行）、英文/中文逗号、英文/中文分号、顿号和竖线分隔；忽略空条目和 BOM，并支持单条 Key 外层引号。
 3. JSON 支持字符串、字符串数组、对象及对象数组。Key 字段支持 `apiKey`、`api_key`、`key`、`token`；名称支持 `label` 或 `name`，启停使用布尔 `enabled`，默认启用。支持 `apiKeys`、`api_keys`、`keys`、`data`、`items`、`access`、`config` 包装，仅读取这些明确字段，不把名称、URL 或其他元数据当作 Key。同一对象同时包含多 Key 列表和兼容 `apiKey` 时，优先使用列表，避免只导入主 Key。JSON Key 字段是单条不透明字符串，不再次按分隔符拆分。
 4. 去除 Key 首尾空白后，按大小写敏感的完整值与现有草稿及本批次去重。保留现有条目、草稿空行及状态；新条目按输入顺序追加。重复项不改变已有名称或启停状态，显示本次新增和跳过重复的数量。
@@ -16,6 +16,26 @@
 12. 列表固定每页 25 条，显示总条数、当前页和总页数，支持首页、上一页、下一页、末页及输入页码跳转；任意规模仅渲染当前页。新增跳到新增条目所在页，批量导入停留在首个新增条目所在页。删除后页码立即收敛到有效范围，空列表显示第 1/1 页。页码仅为弹窗展示状态，保存仍写入完整草稿。
 13. 「删除全部」立即清空完整草稿及检测结果，不只删除当前页。「删除无效 Key」删除所有页中本次弹窗检测明确标记 `invalid`（401/403）的条目；未检测、有效、网络异常和手动禁用的 Key 保留。修改 Key 值后该 Key 的旧检测结果失效。没有可删除项时禁用操作。两项删除只修改草稿，保存后生效，取消可放弃。
 14. 大导入与检测期间允许取消关闭；导入终止 Worker，检测通过操作 ID 取消活跃请求与后续调度，已接受保存保持原有提交语义。全部操作使用同一供应商代次，不通过定时延迟判断完成或同步状态。
+
+## 添加入口交互（2026-10-28）
+
+- 添加入口的可见性只由当前 `draft.length` 推导，不创建另一份 Key 数量或「首次添加」状态。删除最后一条或删除全部后立即恢复可点击的空状态；取消后再次打开仍以已保存的列表为准。
+- 空状态按钮与组合按钮左侧复用 `useProviderApiKeyManager.addKey`；批量导入菜单只通过既有 `setImportOpen` 控制导入区域，复用原有解析、导入与保存接口。Key 可见性按钮在有草稿行时显示。
+- 正在加载、导入、保存、检测、清理或加载失败时，新增入口遵循现有 `busy` / `loaded` 禁用规则，不能借空状态绕过互斥。打开批量菜单本身不新增空白行；首次为空时可先点击空状态添加一行，再使用同一组合按钮导入。
+- 空状态保留原有中英文提示，并有添加图标、悬停反馈和可见键盘焦点。下拉触发器提供中英文「添加方式」无障碍名称，菜单沿用共享 Radix 组件。Desktop 与手机 Web 使用同一交互与状态所有者。
+- 本次不迁移持久化数据，不增加服务、Host、RPC 或远端协议；保存失败与取消仍遵循既有弹窗规则。
+
+```mermaid
+flowchart TD
+    U[用户点击或键盘激活] --> E{当前草稿是否为空}
+    E -->|为空：提示区域| A[既有 addKey]
+    E -->|非空：组合按钮左侧| A
+    E -->|非空：右侧菜单选择批量导入| I[既有 setImportOpen / importKeys]
+    A --> D[useProviderApiKeyManager 唯一草稿所有者]
+    I --> D
+    D --> V[按 draft.length 投影入口及分页]
+    D -->|保存| S[既有 onSave 接口]
+```
 
 ## L-GO 集成边界
 
@@ -92,6 +112,10 @@ sequenceDiagram
 
 ## 验收与 E2E 场景
 
+- 初始零条 Key 时，没有顶部「添加 Key」或独立「批量导入」按钮；点击提示区域新增一条空白行，立即显示组合添加按钮。用 Enter 和 Space 同样可以新增。
+- 一条及多条草稿时，组合按钮左侧每次只新增一条；右侧菜单展开批量导入区域，菜单开关不新增行。导入完成后列表数量、顺序、唯一 ID 与完整保存结果正确。
+- 删除最后一条或删除全部后重新显示空状态入口；取消并重新打开恢复已保存的列表。加载中与加载失败时空状态入口禁用，现有检测期间的新增/导入互斥继续有效。
+- 中英文、浅色/深色主题及 375px 手机视口下，空状态、组合按钮、菜单、导入区域和底部动作均可访问，无横向溢出。
 - 粘贴混合空格、换行、Tab、`;`、`；`、`,`、`，` 分隔文本，一次导入多条；列表默认隐藏 Key，保存一次写入完整列表。
 - 粘贴 JSON 字符串数组、含名称/禁用状态的对象数组及 `access.apiKeys` 包装；额外元数据不会进入 Key 列表。
 - 导入与已有条目或本批次重复的 Key，反馈新增/重复数量，已有禁用条目不会被启用；外部重复 ID 不造成 React 行复用。
@@ -109,6 +133,7 @@ sequenceDiagram
 
 - 纯函数、分页、Worker 传输和文件读取回归：`pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test packages/ui/src/settings/model-provider-section/providerApiKeyImport.test.ts packages/ui/src/settings/model-provider-section/providerApiKeyImportWorkerClient.test.ts packages/ui/src/settings/model-provider-section/providerApiKeyList.test.ts packages/ui/src/settings/model-provider-section/providerApiKeys.test.ts packages/ui/src/settings/model-provider-section/ProviderDraftSave.test.ts`。
 - E2E 使用实际 `ProviderApiKeyManagerDialog` 与浏览器文件事件，保存接口使用隔离内存桩，不向真实供应商发送凭据或检测请求。
+- 添加入口、中英文/主题/手机布局、异步加载与检测互斥回归：`pnpm --dir packages/web exec node --test test/api-key-probe.test.mjs`。可用 `LCODE_TEST_BROWSER_PATH` 指定本机浏览器。
 
 ## 2026-10-02 验证结果
 

@@ -28,14 +28,16 @@ const facade = {
   }),
 } as unknown as ProviderSettingsFacade;
 const service = createProviderSettingsService(facade);
-const initial = Array.from({ length: 100_000 }, (_, index) => ({
+const params = new URLSearchParams(location.search);
+const initial = Array.from({ length: Number(params.get("count") ?? 100_000) }, (_, index) => ({
   id: String(index),
   apiKey: `fixture-${index}`,
   label: `Key ${index}`,
   enabled: index % 3 !== 1,
 }));
 saved = initial;
-const lazy = new URLSearchParams(location.search).has("lazy");
+const lazy = params.has("lazy");
+const initialLocale = params.get("locale") === "en-US" ? "en-US" : "zh-CN";
 const initialJson = JSON.stringify(initial);
 let holdLoad = true;
 let failLoad = false;
@@ -75,7 +77,7 @@ function Fixture() {
     },
   });
   return (
-    <LCodeIntlProvider initialLocale="zh-CN">
+    <LCodeIntlProvider initialLocale={initialLocale}>
       <button onClick={() => setOpen(true)}>Reopen</button>
       {mounted ? (
         <ProviderApiKeyManagerDialog

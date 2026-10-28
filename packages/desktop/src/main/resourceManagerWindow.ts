@@ -3,6 +3,8 @@ import type { UtilityProcess as ElectronUtilityProcess } from "electron";
 import os from "node:os";
 import { join } from "node:path";
 import {
+  desktopMenuMessageIds,
+  getDesktopMenuMessage,
   formatLCodeAgentProcessName,
   formatLCodeGpuProcessName,
   formatLCodeHostProcessName,
@@ -13,6 +15,7 @@ import {
   type ResourceUsageProcess,
   type ResourceUsageSnapshot,
   type LCodeProvider,
+  type Locale,
 } from "@lcode/shared";
 import { logger } from "./logger.js";
 import { normalizeElectronCpuToMachinePercent } from "./electronCpuNormalization.js";
@@ -32,7 +35,6 @@ import {
  */
 
 const preloadPath = join(import.meta.dirname, "../preload/resourceManager.cjs");
-const RESOURCE_MANAGER_WINDOW_TITLE = "Resource Manager";
 const BROWSER_USE_PLUGIN_NAME = "browser-use";
 
 /** 系统整机 CPU：两次 os.cpus() 之间 busy / total 的差分 */
@@ -133,9 +135,7 @@ export function listRegisteredHostAgentProcessIds(): number[] {
 const mainApplicationWindowWebContentsIds = new Set<number>();
 
 export function registerMainApplicationWindow(webContentsId: number): void {
-  if (webContentsId > 0) {
-    mainApplicationWindowWebContentsIds.add(webContentsId);
-  }
+  if (webContentsId > 0) mainApplicationWindowWebContentsIds.add(webContentsId);
 }
 
 export function unregisterMainApplicationWindow(webContentsId: number): void {
@@ -161,9 +161,7 @@ export function unregisterSchedulerProcess(child: ElectronUtilityProcess): void 
 function collectUtilityProcessPids(children: Iterable<ElectronUtilityProcess>): Set<number> {
   const pids = new Set<number>();
   for (const child of children) {
-    if (child.pid != null && child.pid > 0) {
-      pids.add(child.pid);
-    }
+    if (child.pid != null && child.pid > 0) pids.add(child.pid);
   }
   return pids;
 }
@@ -179,13 +177,9 @@ export function collectChromiumProcessRolePids(): ChromiumProcessRolePids {
   const guestRendererPids = new Set<number>();
 
   for (const contents of electronWebContents.getAllWebContents()) {
-    if (contents.isDestroyed()) {
-      continue;
-    }
+    if (contents.isDestroyed()) continue;
     const rendererPid = contents.getOSProcessId();
-    if (rendererPid <= 0) {
-      continue;
-    }
+    if (rendererPid <= 0) continue;
     if (mainApplicationWindowWebContentsIds.has(contents.id)) {
       mainWindowRendererPids.add(rendererPid);
       continue;
@@ -250,12 +244,19 @@ export function setBrowserUseGuestWebContentsIdsProvider(provider: () => Iterabl
 // 窗口
 // ---------------------------------------------------------------------------
 
+export function updateResourceManagerLocale(locale: Locale): void {
+  if (instance && !instance.isDestroyed()) {
+    instance.setTitle(getDesktopMenuMessage(locale, desktopMenuMessageIds.helpResourceManager));
+  }
+}
+
 /**
  * 打开资源管理器窗口（单例）。
  * 如果已有实例则聚焦，不重复创建。
  */
-export function openResourceManager(): void {
+export function openResourceManager(locale: Locale): void {
   if (instance && !instance.isDestroyed()) {
+    updateResourceManagerLocale(locale);
     instance.focus();
     return;
   }
@@ -265,7 +266,7 @@ export function openResourceManager(): void {
     height: 600,
     minWidth: 640,
     minHeight: 420,
-    title: RESOURCE_MANAGER_WINDOW_TITLE,
+    title: getDesktopMenuMessage(locale, desktopMenuMessageIds.helpResourceManager),
     // 不继承主窗口的自定义标题栏，使用系统默认标题栏
     backgroundColor: "#1e1e1e",
     webPreferences: {
@@ -274,6 +275,9 @@ export function openResourceManager(): void {
       nodeIntegration: false,
     },
   });
+
+  // 静态 HTML 标题和页面加载事件不能把 Main 已本地化的原生标题恢复为英文。
+  instance.on("page-title-updated", (event) => event.preventDefault());
 
   // 与主窗口保持一致：生产包始终加载签名包内的渲染资源。
   if (!app.isPackaged && process.env["ELECTRON_RENDERER_URL"]) {

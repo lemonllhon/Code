@@ -239,6 +239,7 @@ import { createRendererActionTraceRollout } from "./rendererActionTraceRollout.j
 import {
   listRegisteredHostAgentProcessIds,
   setBrowserUseGuestWebContentsIdsProvider,
+  updateResourceManagerLocale,
 } from "./resourceManagerWindow.js";
 import { createStartupAnimationPolicy } from "./startupAnimationPolicy.js";
 import { resolveStartupWindowBootstrap, type StartupWindowBootstrap } from "./startupWorkspace.js";
@@ -2058,6 +2059,7 @@ app.whenReady().then(async () => {
     },
     applyApplicationLocale: async (locale) => {
       currentApplicationLocale = locale;
+      updateResourceManagerLocale(locale);
       windowsCuaOperationIndicator.refreshContent();
       rebuildMenu();
       for (const win of getApplicationWindowsExcludingCuaIndicator()) {
