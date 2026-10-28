@@ -6,10 +6,32 @@ import {
   ToolSearchInputJsonSchema,
   EditInputJsonSchema,
   EditInputSchema,
+  AgentInputJsonSchema,
+  GlobInputJsonSchema,
 } from "@lcode/contracts";
 import { toAiSdkTools } from "./tool-transform.js";
 
 for (const providerKind of ["openai", "anthropic", "openai-compatible"] as const) {
+  test(`${providerKind} scoped search and investigation preserve optional structure`, async () => {
+    const tools = toAiSdkTools(
+      [
+        { name: "Agent", inputSchema: AgentInputJsonSchema },
+        { name: "Glob", inputSchema: GlobInputJsonSchema },
+      ],
+      { providerKind, modelId: "fixture" },
+    );
+    const agentInput = tools!.Agent!.inputSchema;
+    const globInput = tools!.Glob!.inputSchema;
+    assert.ok("jsonSchema" in agentInput && "jsonSchema" in globInput);
+    const agent = await agentInput.jsonSchema;
+    const glob = await globInput.jsonSchema;
+    assert.deepEqual(agent.required, ["description", "prompt"]);
+    const investigation = agent.properties?.investigation;
+    assert.ok(investigation);
+    assert.equal((investigation as { type: string }).type, "object");
+    assert.deepEqual(glob.required, ["pattern"]);
+    assert.ok(glob.properties?.offset && glob.properties?.limit);
+  });
   test(`${providerKind} batch Edit keeps legacy required fields and the optional replacement array`, async () => {
     const original = structuredClone(EditInputJsonSchema);
     const tools = toAiSdkTools([{ name: "Edit", inputSchema: EditInputJsonSchema }], {

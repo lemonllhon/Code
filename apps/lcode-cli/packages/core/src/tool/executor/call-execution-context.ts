@@ -85,6 +85,22 @@ export function createToolExecutionContext(input: {
     modelCatalogPort: deps.modelCatalogPort,
     runtimeTaskRegistry: deps.runtimeTaskRegistry,
     readFileState: deps.readFileState,
+    resolveInvestigationReadScope: (reference) => {
+      if (reference.projectMemberId && !deps.resolveProjectToolScope)
+        throw new Error("Project member selector unavailable");
+      const scope = deps.resolveProjectToolScope?.("Read", reference);
+      if (reference.projectMemberId && scope === undefined)
+        throw new Error("Project member selector unavailable");
+      return {
+        readFileState: scope?.readFileState ?? deps.readFileState,
+        workingDirectory: scope?.getWorkingDirectory?.() ?? deps.getWorkingDirectory(),
+        workspaceRoot: scope?.getWorkspaceRoot?.() ?? deps.getWorkspaceRoot(),
+        workspaceIdentity:
+          scope && Object.hasOwn(scope, "workspaceIdentity")
+            ? scope.workspaceIdentity
+            : deps.workspaceIdentity,
+      };
+    },
     recordReadFileStateMetadata,
     recordSkillTelemetryMetadata,
     bashShellSelection,

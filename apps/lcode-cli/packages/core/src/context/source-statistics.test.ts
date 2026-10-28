@@ -5,6 +5,35 @@ import { collectContextSourceStatistics } from "./source-statistics.js";
 import type { RuntimeMessageEntry } from "../agent/message-history.js";
 import type { ContextSection } from "./types.js";
 
+test("structured search and handoff diagnostics contain numeric estimates without evidence text", () => {
+  const entries = [
+    { message: { role: "tool", toolName: "Grep", content: "fixture" } },
+    {
+      message: {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "handoff",
+            name: "Agent",
+            input: {
+              investigation: {
+                knownFacts: ["private fact"],
+                evidence: [{ file_path: "/private/path" }],
+              },
+            },
+          },
+        ],
+      },
+    },
+  ] as RuntimeMessageEntry[];
+  const result = collectContextSourceStatistics([], entries);
+  assert.equal(result.sourceCharacters.search_output, 7);
+  assert.equal(result.investigationHandoffs, 1);
+  assert.equal(result.investigationEvidenceReferences, 1);
+  assert.doesNotMatch(JSON.stringify(result), /private|fixture/);
+});
+
 test("prefix contributions distinguish instructions and memory without changing their text or leaking content", () => {
   const section = buildRequestUserContextSection({
     memoryRoot: "/private/memory",

@@ -17,6 +17,7 @@ import {
 import { TASK_TOOL_NAME } from "../compat.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 import { formatAgentProfilesForPrompt, type AgentProfile } from "../../subagent/profile.js";
+import { buildInvestigationHandoff } from "./investigation-handoff.js";
 
 const MAX_AGENT_MODEL_BYTES = 120_000;
 
@@ -110,7 +111,7 @@ function buildAgentProviderDescription(
     "",
     "## When to use",
     "",
-    "Reach for this when the task matches an available agent type, when you have independent work to run in parallel, or when answering would mean reading across several files — delegate it and you keep the conclusion, not the file dumps. For a single-fact lookup where you already know the file, symbol, or value, search directly. Once you've delegated a search, don't also run it yourself — use the foreground tool result or the background completion notification.",
+    "Use this for an explicit remaining question or independent work matching an agent type. Handle a known file, symbol or local change directly. Supply bounded investigation facts, prior read references and excluded paths so a fresh child can reuse evidence. Once delegated, do not also investigate that scope yourself. Continue the existing agent for follow-up on the same question when possible.",
     "",
     "- The agent's final message is returned to you as the tool result; it is not shown to the user — relay what matters.",
     "- A new Agent call starts fresh, so the prompt must be self-contained.",
@@ -199,7 +200,9 @@ const agentHandler: ToolHandler = async (input, context) => {
     parentToolCallId: context.toolCallId,
     agentType,
     description: parsed.description,
-    prompt: parsed.prompt,
+    prompt: parsed.investigation
+      ? `${parsed.prompt}\n\n${buildInvestigationHandoff(parsed.investigation, context)}`
+      : parsed.prompt,
     callerCanReadOutputFile: canReadBackgroundOutputFile(context.providerVisibleToolNames),
     workingDirectory: context.workingDirectory,
     workspaceRoot: context.workspaceRoot,

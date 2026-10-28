@@ -14,8 +14,57 @@ export const AgentType = {
 } as const;
 
 export type AgentType = string;
+const MAX_INVESTIGATION_DECLARED_CHARACTERS = 6000;
 
 export const AgentInputSchema = z.object({
+  investigation: z
+    .object({
+      remainingQuestion: z.string().min(1).max(1500),
+      knownFacts: z.array(z.string().max(500)).max(8).optional(),
+      excludePaths: z.array(z.string().max(1000)).max(12).optional(),
+      searches: z
+        .array(z.string().max(500))
+        .max(6)
+        .optional()
+        .describe("Parent-declared search summaries, not runtime-verified facts."),
+      evidence: z
+        .array(
+          z
+            .object({
+              file_path: z.string().min(1).max(2000),
+              projectMemberId: z.string().min(1).max(200).optional(),
+              offset: z.number().int().positive().optional(),
+              limit: z.number().int().positive().optional(),
+              revisionId: z.string().max(500).optional(),
+            })
+            .strict(),
+        )
+        .max(8)
+        .optional(),
+    })
+    .strict()
+    .refine((value) => {
+      const characters =
+        value.remainingQuestion.length +
+        [
+          ...(value.knownFacts ?? []),
+          ...(value.excludePaths ?? []),
+          ...(value.searches ?? []),
+        ].reduce((sum, text) => sum + text.length, 0) +
+        (value.evidence ?? []).reduce(
+          (sum, ref) =>
+            sum +
+            ref.file_path.length +
+            (ref.revisionId?.length ?? 0) +
+            (ref.projectMemberId?.length ?? 0),
+          0,
+        );
+      return characters <= MAX_INVESTIGATION_DECLARED_CHARACTERS;
+    }, "Investigation declarations exceed 6000 characters")
+    .optional()
+    .describe(
+      "Bounded handoff for a remaining question. Evidence must reference ranges already read by this parent. Does not grant child read/edit permission.",
+    ),
   description: z.string().describe("A short (3-5 word) description of the task"),
   prompt: z.string().describe("The task for the agent to perform"),
   subagent_type: z

@@ -67,6 +67,14 @@ export interface BackgroundTaskControlPort {
 }
 
 export interface ToolExecutionContext {
+  /** 只借用原项目路由的现有读快照，不执行文件 IO 或授予子任务编辑权限。 */
+  resolveInvestigationReadScope?: (reference: {
+    file_path: string;
+    projectMemberId?: string;
+  }) => Pick<
+    ToolExecutionContext,
+    "readFileState" | "workingDirectory" | "workspaceRoot" | "workspaceIdentity"
+  >;
   capabilityDiscovery?: import("@lcode/contracts").CapabilityDiscoveryPort;
   recordCapabilityDiscovery?: (hint: import("@lcode/contracts").CapabilityDiscoveryHint) => void;
   resolveProjectGitAccount?: import("../runtime/types.js").AgentRuntimeDeps["resolveGitAccount"];

@@ -14,6 +14,7 @@ const SOURCE_NAMES = [
   "skill_body",
   "read_output",
   "shell_output",
+  "search_output",
   "edit_receipt",
   "other_tool_output",
   "conversation",
@@ -56,6 +57,8 @@ export function collectContextSourceStatistics(
   let historyWriteCalls = 0;
   let declaredEditReplacements = 0;
   let repeatedDeclaredPathEdits = 0;
+  let investigationHandoffs = 0;
+  let investigationEvidenceReferences = 0;
   const singleEditTargets = new Map<string | undefined, Set<string>>();
   for (const entry of entries) {
     if (
@@ -79,6 +82,14 @@ export function collectContextSourceStatistics(
     sourceCharacters[category] += entryTextLength(entry);
     if (entry.kind !== "attachment" && entry.message.role === "assistant") {
       for (const call of entry.message.toolCalls ?? []) {
+        if (call.name === "Agent" || call.name === "Task") {
+          const input = call.input as { investigation?: { evidence?: unknown } } | null;
+          if (input?.investigation) {
+            investigationHandoffs++;
+            if (Array.isArray(input.investigation.evidence))
+              investigationEvidenceReferences += input.investigation.evidence.length;
+          }
+        }
         if (call.name !== "Edit" && call.name !== "Write") continue;
         historyWriteCalls++;
         if (call.name === "Edit") {
@@ -113,6 +124,8 @@ export function collectContextSourceStatistics(
     historyWriteCalls,
     declaredEditReplacements,
     repeatedDeclaredPathEdits,
+    investigationHandoffs,
+    investigationEvidenceReferences,
     characterMethod: "source_text_estimate" as const,
     projectionBoundary: "before_provider_merge" as const,
   };
@@ -120,6 +133,9 @@ export function collectContextSourceStatistics(
 
 function toolCategory(name: string | undefined): SourceName {
   switch (name) {
+    case "Glob":
+    case "Grep":
+      return "search_output";
     case "Skill":
       return "skill_body";
     case "Read":
