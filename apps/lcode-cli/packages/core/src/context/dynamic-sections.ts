@@ -41,6 +41,14 @@ const CONTEXT_MANAGEMENT_PROMPTS = {
   ].join("\n"),
 } as const;
 
+const FOCUSED_EXECUTION_PROMPT = [
+  "# Focused execution",
+  "Match investigation effort to the confirmed scope. Identify the affected owner and relevant validation, then complete required specs, tests and checks before reporting success. Expand investigation when new evidence shows a wider dependency, not merely to survey the repository.",
+  "Search for symbols or headings first, then read relevant ranges. Read whole files when they are short, the full context is needed, or explicitly requested. Batch known independent reads and checks in the same response; keep dependent operations and same-file writes ordered.",
+  "Use facts and loaded skill instructions that are still present in the current context. Re-read when evidence is missing, a file/version/workspace changed, or instructions require it. Load stage-specific skills before their applicable operation rather than front-loading every later-stage manual; explicit instructions take precedence.",
+  "Once evidence is sufficient, move to the scoped change. Group known changes to each file in one tool call when supported; complete the spec and test stage before implementation. Later failures, new evidence or user changes justify further edits. This guidance does not impose a fixed tool-call or turn limit.",
+].join("\n");
+
 export function buildSessionGuidanceSection(
   toolNames: readonly string[],
   hasSkills = false,
@@ -108,7 +116,13 @@ export function buildContextManagementSection(): ContextSection {
   return createDynamicSection(
     "Context Management",
     "context_management",
-    [CONTEXT_MANAGEMENT_PROMPTS.default, "", CONTEXT_MANAGEMENT_PROMPTS.additional].join("\n"),
+    [
+      CONTEXT_MANAGEMENT_PROMPTS.default,
+      "",
+      CONTEXT_MANAGEMENT_PROMPTS.additional,
+      "",
+      FOCUSED_EXECUTION_PROMPT,
+    ].join("\n"),
   );
 }
 

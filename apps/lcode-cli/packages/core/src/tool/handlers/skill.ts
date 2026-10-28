@@ -92,9 +92,9 @@ How to invoke:
 Important:
 - Available skills are listed in system-reminder messages in the conversation
 - Only invoke a skill that appears in that list, or one the user explicitly typed as \`/<name>\` in their message. Never guess or invent a skill name from training data; otherwise do not call this tool
-- When a skill matches the user's request, this is a BLOCKING REQUIREMENT: invoke the relevant Skill tool BEFORE generating any other response about the task
+- Required skills must be loaded before their applicable operation. A brief progress sentence may precede loading. Load stage-specific skills when approaching that stage; explicit user and skill prerequisite instructions take precedence
 - NEVER mention a skill without actually calling this tool
-- Do not invoke a skill that is already running
+- Do not invoke a skill that is already running, or reload unchanged instructions still present in the current context; reload when context or skill versions changed or instructions require it
 - Do not use this tool for built-in CLI commands (like /help, /clear, etc.)
 - If you see a <command-name> tag in the current conversation turn, the skill has ALREADY been loaded - follow the instructions directly instead of calling this tool again
 `,

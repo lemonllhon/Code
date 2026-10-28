@@ -77,7 +77,7 @@ const ReadProviderInputBaseSchema = z.object({
     .max(Number.MAX_SAFE_INTEGER)
     .optional()
     .describe(
-      "The line number to start reading from. Only provide if the file is too large to read at once",
+      "The line number to start reading the relevant range. Omit for a justified whole-file read.",
     ),
   /**
    * The number of lines to read. Only provide if the file is too large to read at once.
@@ -89,7 +89,7 @@ const ReadProviderInputBaseSchema = z.object({
     .max(Number.MAX_SAFE_INTEGER)
     .optional()
     .describe(
-      "The number of lines to read. Only provide if the file is too large to read at once.",
+      "The number of relevant lines to read. Omit for short files or when full context is needed.",
     ),
 });
 
