@@ -915,6 +915,12 @@ importers:
       '@lcode/shared':
         specifier: workspace:*
         version: link:../shared
+      jpeg-js:
+        specifier: 0.4.4
+        version: 0.4.4
+      pngjs:
+        specifier: 7.0.0
+        version: 7.0.0
       socks:
         specifier: 2.8.10
         version: 2.8.10

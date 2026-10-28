@@ -66,7 +66,8 @@ export function patchQoderMessages(source) {
         names[id] = c.function?.name
         return { id, type: "function", function: { name: c.function?.name, arguments: said } }
       })
-      const message = { role: "assistant", content: textOf(m.content), tool_calls: calls }
+      const think = reasoningOf(m)
+      const message = { role: "assistant", content: textOf(m.content), ...(think ? { reasoning_content: think } : {}), tool_calls: calls }
       out.push(message)
       const open = calls.map((c) => c.id), kept = new Set()
       for (let j = i + 1; j < msgs.length && msgs[j].role === "tool"; j++) {
@@ -80,7 +81,8 @@ export function patchQoderMessages(source) {
     if (m.role === "assistant") blocks = blocks.filter((b) => b.type === "text")
     if (!blocks.length) continue
     if (m.role === "user" && seen.length) [blocks, seen] = [[...seen, ...blocks], []]
-    out.push({ role: m.role, content: blocks })
+    const think = m.role === "assistant" ? reasoningOf(m) : ""
+    out.push({ role: m.role, content: blocks, ...(think ? { reasoning_content: think } : {}) })
   }
   closeTurn()
   showSeen()

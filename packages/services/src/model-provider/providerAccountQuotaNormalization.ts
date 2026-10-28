@@ -10,11 +10,23 @@ import {
   type QuotaReading,
 } from "./providerAccountQuotaFields.js";
 import { codex, copilot, google } from "./providerAccountNativeQuotas.js";
+import { providerPluginWindows } from "./providerAccountPluginWindows.js";
 export type { QuotaReading } from "./providerAccountQuotaFields.js";
 
-function pluginWindow(channel: string, value: Data, billingPath?: unknown): Data {
+function pluginWindow(
+  channel: string,
+  value: Data,
+  billingPath?: unknown,
+  qoderTotal = false,
+): Data {
   // Factory/Cursor/Devin 等固定插件同样使用 models/notModels；canonical 的存在性优先，不能将非法值回退为更宽权限。
   const scoped = { ...value };
+  // 固定 WorkBuddy 钱包没有总量；数值余额是事实，不能伪造分母或从 display 解析。
+  if (channel === "workbuddy" || channel === "workbuddy-ai") {
+    if (number(value.balance) !== undefined) scoped.remaining = number(value.balance);
+    if (date(value.runsOutAt)) scoped.expiringAt = date(value.runsOutAt);
+    if (number(value.runsOut) !== undefined) scoped.expiringAmount = number(value.runsOut);
+  }
   for (const [canonical, legacy] of [
     ["includedModelIds", "models"],
     ["excludedModelIds", "notModels"],
@@ -34,6 +46,11 @@ function pluginWindow(channel: string, value: Data, billingPath?: unknown): Data
   // aside 是各固定 hook 的显示契约：Factory 已确认可用 extra，Cursor 已切到 On-demand；Grok/Devin 的 aside 仍是真实额度。
   const informational =
     hint ||
+    // Qoder 0.2.45 仅为同单位顺序池提供权威 Total；独立限制和未知 aside 不旁置。
+    ((channel === "qoder" || channel === "qoder-cn") &&
+      qoderTotal &&
+      (value.__lcodeSequentialCredits === true ||
+        ["Credits", "Add-on credits", "Shared credits"].includes(name))) ||
     zcode ||
     (channel === "factory" &&
       (name === "Extra usage" || /^(?:Droid Core · )?(?:5 hours|7 days|30 days)$/u.test(name))) ||
@@ -78,11 +95,18 @@ export function normalizeProviderAccountQuota(
         : channel === "gemini" || channel === "antigravity"
           ? google(channel, raw, now)
           : finish(
-              list(raw.windows).map((w, i) =>
+              providerPluginWindows(channel, raw.windows).map((w, i) =>
                 windowOf(
                   label(w.id) ?? `window-${i}`,
                   label(w.name) ?? "Allowance",
-                  pluginWindow(channel, w, raw.quotaBillingPath),
+                  pluginWindow(
+                    channel,
+                    w,
+                    raw.quotaBillingPath,
+                    list(raw.windows).some(
+                      (item) => item.name === "Total credits" && number(item.used) !== undefined,
+                    ),
+                  ),
                   now,
                 ),
               ),

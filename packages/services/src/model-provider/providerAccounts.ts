@@ -14,7 +14,7 @@ import { ProviderAccountQuotas } from "./providerAccountQuotas.js";
 import { ProviderAccountScheduler } from "./providerAccountScheduler.js";
 import type { ProviderRoutingPolicy } from "@lcode/shared";
 import { ProviderAccountCheckins } from "./providerAccountCheckins.js";
-import { refreshProviderAccountCatalog } from "./providerAccountCatalogRefresh.js";
+import { ProviderAccountCatalogs } from "./providerAccountCatalogRefresh.js";
 import { Emitter } from "@lcode/rpc";
 import { ProviderAccountRefreshOwner } from "./providerAccountRefreshOwner.js";
 import { ProviderAccountDriverCleanup } from "./providerAccountDriverCleanup.js";
@@ -78,6 +78,7 @@ export class ProviderAccounts implements IProviderAccountService {
     this.#quotas,
   );
   readonly #checkins: ProviderAccountCheckins;
+  readonly #catalogs: ProviderAccountCatalogs;
   readonly #transport = new ProviderAccountTransport(
     (ticket, request) =>
       executeProviderAccountPool(
@@ -125,6 +126,12 @@ export class ProviderAccounts implements IProviderAccountService {
       },
     });
     this.#checkins.start();
+    this.#catalogs = new ProviderAccountCatalogs({
+      ...this.#operations,
+      mutate: (update) => this.#mutate(update),
+      publish: () => this.#publish(),
+    });
+    this.#catalogs.start();
     this.#watcher = watchProviderAccountStorage(options.watchFile, async (signal) => {
       const accounts = await this.#storage.readPublic();
       const signature = JSON.stringify(accounts);
@@ -275,14 +282,7 @@ export class ProviderAccounts implements IProviderAccountService {
     };
   }
   async refreshModels(connectionId: string): Promise<ProviderAccountView> {
-    return refreshProviderAccountCatalog(
-      {
-        ...this.#operations,
-        mutate: (update) => this.#mutate(update),
-        publish: () => this.#publish(),
-      },
-      connectionId,
-    );
+    return this.#catalogs.refresh(connectionId);
   }
   #track(id: string): AbortController {
     const controller = new AbortController();
@@ -315,6 +315,7 @@ export class ProviderAccounts implements IProviderAccountService {
     if (!set?.size) this.#inflight.delete(id);
   }
   #abort(id: string): void {
+    this.#catalogs.invalidate(id);
     this.#checkins.invalidate(id);
     this.#quotas.invalidate(id);
     for (const controller of this.#inflight.get(id) ?? []) controller.abort();
@@ -367,6 +368,7 @@ export class ProviderAccounts implements IProviderAccountService {
     this.#quotas.dispose();
     this.#routing.dispose();
     this.#checkins.dispose();
+    this.#catalogs.dispose();
     this.#watcher.dispose();
     for (const controller of this.#starting.values()) controller.abort();
     for (const attempt of this.#attempts.values()) {

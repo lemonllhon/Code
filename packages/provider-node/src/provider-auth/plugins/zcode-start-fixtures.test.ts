@@ -62,20 +62,20 @@ function grant(channel: string, state: Record<string, unknown> = {}) {
   };
 }
 
-test("ZCode 0.1.24 remains pinned alongside the five reviewed provider upgrades", async () => {
+test("ZCode 0.1.33 remains pinned alongside the reviewed OAuth upgrades", async () => {
   const manifest = JSON.parse(
     await readFile(new URL("../vendor/manifest.json", import.meta.url), "utf8"),
   );
   const zcode = manifest.packages.find((p: { directory: string }) => p.directory === "zcode");
-  assert.equal(zcode.version, "0.1.24");
-  assert.equal(zcode.revision, "d1b65007ffd3e271fd1e4e95afc2b6965fc48538");
+  assert.equal(zcode.version, "0.1.33");
+  assert.equal(zcode.revision, "c0a0fd1955b32a1cedf828f5d8efa262af1d9747");
   assert.equal(manifest.revision, "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a");
   assert.deepEqual(
     manifest.packages
       .filter((p: { revision?: string }) => p.revision)
       .map((p: { directory: string }) => p.directory)
       .sort(),
-    ["commandcode", "grok", "qoder", "trae", "workbuddy", "zcode"],
+    ["commandcode", "cursor", "grok", "kiro", "minimax", "qoder", "trae", "workbuddy", "zcode"],
   );
 });
 
@@ -195,7 +195,7 @@ test("Start Plan 405 remains a single refusal and keeps the grant", async (t) =>
     },
   });
   assert.equal(res.status, 405);
-  assert.match(await res.text(), /Start Plan.*turned this request away/);
+  assert.match(await res.text(), /risk control blocked this account.*3012/);
   assert.deepEqual(signIns, ["kept"]);
   assert.equal(a.writes.length, 0);
   assert.equal(f.calls.length, 1);

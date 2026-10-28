@@ -27,7 +27,7 @@ const groups = [
   ["packages/services/src/plugins", /^pluginManagementService\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/plugins",
-    /^(?:authorization-progress|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|quota-.*|transport-(?:children|close))\.test\.(?:ts|mjs)$/u,
+    /^(?:authorization-progress|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|oauth-upgrade|kiro-image|checkin-reply|quota-.*|transport-(?:children|close))\.test\.(?:ts|mjs)$/u,
   ],
   ["packages/provider-node/src", /^process-tree\.test\.ts$/u],
   [
@@ -77,6 +77,7 @@ const files = process.argv.includes("--ui")
         "apps/lcode-cli/packages/adapters/src/model/oauth-quota-recovery-runner.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/oauth-routing-http-production.test.ts",
         "scripts/workbuddy-quota-routing.test.mjs",
+        "scripts/provider-oauth-upgrade.test.mjs",
         "scripts/provider-quota-completeness.test.mjs",
         "scripts/provider-quota-scopes.test.mjs",
         "scripts/provider-quota-components.test.mjs",

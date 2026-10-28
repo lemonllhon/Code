@@ -3,6 +3,27 @@ import { patchQoderMessages } from "./vendor-qoder-session-patch.mjs";
 
 /** 2026-10-24 固定升级后的本地边界；上游协议修复由原始快照提供，禁止重复注入旧补丁。 */
 export function patchCurrentProvider(path, source) {
+  if (path === "zcode/index.mjs")
+    // 忙碌属于原 Runner 的预算；保留上游结构化 busy 响应，不能在 hook 内重发。
+    return replacePinned(
+      source,
+      "if (!cap || i >= BUSY_WAITS.length)",
+      "if (!cap || opts.routingSingleAttempt || i >= BUSY_WAITS.length)",
+    );
+  if (path === "kiro/index.mjs") {
+    // 新 pin 已包含旧 API Key 修复；Node 图片能力由 worker 注入，不伪装成 Bun。
+    source = replacePinned(
+      source,
+      "const I = globalThis.Bun?.Image",
+      "const I = globalThis.__lcodeKiroImage",
+    );
+    // PNG 保留透明度并继续缩小；不能把 JPEG 编码的字节谎报为 WebP。
+    return replacePinned(
+      source,
+      'const lossy = (quality) => (jpeg ? { format: "jpeg", opts: { quality } } : { format: "webp", opts: { quality } })',
+      'const lossy = (quality) => (jpeg ? { format: "jpeg", opts: { quality } } : { format: "png", opts: { compressionLevel: 9 } })',
+    );
+  }
   if (path === "trae/index.mjs" || path === "commandcode/index.mjs") return source;
   if (path === "workbuddy/index.mjs") {
     // 401 仍可续期，但一份 Runner 许可不能借插件内部重发消耗第二次推理。
@@ -23,8 +44,13 @@ export function patchCurrentProvider(path, source) {
     );
     source = replacePinned(
       source,
-      "if (res.status === 400) {\n              let text",
-      "if (!init?.routingSingleAttempt && res.status === 400) {\n              let text",
+      "if (res.status === 400 && !native) {",
+      "if (!init?.routingSingleAttempt && res.status === 400 && !native) {",
+    );
+    source = replacePinned(
+      source,
+      "if (native && res.status >= 400)",
+      "if (!init?.routingSingleAttempt && native && res.status >= 400)",
     );
     return source;
   }
@@ -37,6 +63,12 @@ export function patchCurrentProvider(path, source) {
     return source;
   }
   if (path !== "qoder/index.mjs") return undefined;
+  // 组件名允许由厂商定制；关系标记来自已固定的同单位聚合分支，不能靠显示名推断。
+  source = replacePinned(
+    source,
+    "for (const p of turn) p.w.aside = true",
+    "for (const p of turn) { p.w.aside = true; p.w.__lcodeSequentialCredits = true }",
+  );
   source = patchQoderMessages(source);
   // 普通 schema 400 不能被文本猜测升级为 502，否则会诱发无效重试；只保留上游结构化代码分类。
   source = replacePinned(
@@ -66,8 +98,8 @@ export function patchCurrentProvider(path, source) {
   // 10605 的首次 busy 事实交给 Runner，不在 worker 中等待后重复派发。
   source = replacePinned(
     source,
-    "if (!f?.queue || waited >= QUEUE.recoveries)",
-    "if (init.routingSingleAttempt || !f?.queue || waited >= QUEUE.recoveries)",
+    "if (!f?.queue || waited >= QUEUE.recoveries || fallback)",
+    "if (init.routingSingleAttempt || !f?.queue || waited >= QUEUE.recoveries || fallback)",
   );
   return source;
 }

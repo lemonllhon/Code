@@ -16,6 +16,29 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
+
+for (const percent of [95, 100])
+  test(`near-cap ${percent}% refreshes through the same flight after 15 seconds`, async () => {
+    let calls = 0;
+    const f = fixture(async () => {
+      calls++;
+      return { windows: [{ name: "Credits", used: percent }] };
+    });
+    try {
+      await f.owner.get("a");
+      f.advance(14999);
+      await f.owner.prepareRouting(["a"], new AbortController().signal);
+      assert.equal(calls, 1);
+      f.advance(1);
+      await Promise.all([
+        f.owner.prepareRouting(["a"], new AbortController().signal),
+        f.owner.prepareRouting(["a"], new AbortController().signal),
+      ]);
+      assert.equal(calls, 2);
+    } finally {
+      f.owner.dispose();
+    }
+  });
 function fixture(quota?: AuthDriver["quota"], beforeRead?: () => void | Promise<void>) {
   let time = Date.parse("2026-10-11T04:00:00Z"),
     closed = false;

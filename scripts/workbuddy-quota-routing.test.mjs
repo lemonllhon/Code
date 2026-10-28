@@ -75,6 +75,31 @@ function route(path, summary, options = {}) {
 }
 
 for (const channel of ["workbuddy", "workbuddy-ai"])
+  for (const mixed of [false, true])
+    test(`${channel} ${mixed ? "subscription plus" : "standalone"} prepaid wallet remains numeric through real Worker and Host`, async (t) => {
+      const f = await quotaRoutingFixture(t, "openai-chat-completions", 1, channel);
+      const summary = {
+        code: 0,
+        data: {
+          Packages: [
+            ...(mixed ? [{ CycleTotalCapacity: "100", CycleUsedCapacity: "100" }] : []),
+            { CycleRemainCapacity: "42" },
+          ],
+        },
+      };
+      const meter = await meterFixture(t, channel, (path) => route(path, summary));
+      f.setQuota(meter.quota);
+      const response = await f.send("wallet-first");
+      assert.equal(response.status, 200, f.bodies.get("wallet-first"));
+      const quota = await f.service.getQuota(f.ids[0]);
+      assert.equal(quota.partial, undefined);
+      assert.equal(quota.windows.find((w) => w.kind !== "informational").remaining, 42);
+      assert.equal(quota.windows.find((w) => w.kind !== "informational").limit, undefined);
+      assert.equal(quota.windows.find((w) => w.kind !== "informational").usedPercent, undefined);
+      assert.equal(f.posts.length, 1);
+    });
+
+for (const channel of ["workbuddy", "workbuddy-ai"])
   for (const protocol of ["openai-chat-completions", "openai-responses", "anthropic-messages"]) {
     test(`${channel} ${protocol}: the fixed quota hook recovers missing personal usage through real Host admission`, async (t) => {
       const f = await quotaRoutingFixture(t, protocol, 1, channel);

@@ -85,6 +85,30 @@ function fixture() {
   };
 }
 
+for (const outcome of ["done", "failed"] as const)
+  test(`campaign ${outcome} validUntil survives midnight and expires at 10:00 even within one natural day`, async () => {
+    const f = fixture();
+    const driver = await f.host.driver();
+    let calls = 0;
+    f.host.driver = async () => ({
+      ...driver,
+      checkin: async () => {
+        calls++;
+        return { outcome, validUntil: "2026-10-16T02:00:00Z" };
+      },
+    });
+    f.account!.channelId = "qoder";
+    f.account!.checkin = { automatic: true };
+    await f.owner.run("a", true);
+    f.advance(21 * 3600_000);
+    await f.owner.run("a", true);
+    assert.equal(calls, 1);
+    f.advance(3600_000);
+    await f.owner.run("a", true);
+    assert.equal(calls, 2);
+    f.owner.dispose();
+  });
+
 for (const error of ["dependency_required", "sign_in_required"] as const)
   test(`${error} stops automatic retries for the day but permits manual retry`, async () => {
     const f = fixture();

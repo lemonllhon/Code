@@ -21,7 +21,7 @@ const channels = new Set([
   "trae-cn",
   "trae-global",
 ]);
-const numeric = ["used", "amount", "limit", "unlimited", "unit"];
+const numeric = ["used", "amount", "limit", "balance", "unlimited", "unit"];
 
 /** One quota operation owns these facts; no account/global observation cache exists. */
 export function createQuotaFacts(channel, signal) {
@@ -136,6 +136,7 @@ export function createQuotaFacts(channel, signal) {
           out.quality === undefined &&
           (count(out.used) !== undefined ||
             count(out.remaining) !== undefined ||
+            count(out.balance) !== undefined ||
             (count(out.amount) !== undefined && count(out.limit) !== undefined))
         )
           out.quality = "fresh";
@@ -144,7 +145,7 @@ export function createQuotaFacts(channel, signal) {
       // 缺数字的完整性统一由服务 normalizer 决定，adapter 只保留已观察到的组件失败。
       // 辅助读取失败不能抹去成功数字；没有成功数字时沿原 error 让唯一 owner 保留旧事实。
       const hasNumeric = windows.some((window) =>
-        [window.used, window.amount, window.remaining, window.limit].some(
+        [window.used, window.amount, window.remaining, window.limit, window.balance].some(
           (value) => count(value) !== undefined,
         ),
       );

@@ -155,6 +155,46 @@ function encrypted(text, seed) {
   const data = Buffer.concat([cipher.update(text), cipher.final()]);
   return `enc:v1:${iv.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}.${data.toString("base64url")}`;
 }
+
+test("ZCode 3.16 project-key-location follows only the selected site's numeric account identity", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "zcode-location-fixture-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const directory = join(home, ".zcode", "v2");
+  await mkdir(directory, { recursive: true });
+  const options = { home, seed: "fixture-secret" };
+  const enc = (value) =>
+    encrypted(typeof value === "string" ? value : JSON.stringify(value), options.seed);
+  const loc = (site, id, origin = "https://api.z.ai") =>
+    "project-key-location:v1:" +
+    encodeURIComponent(JSON.stringify([origin, site, id, null, 1, "fixture-selection"]));
+  await writeFile(
+    join(directory, "credentials.json"),
+    JSON.stringify({
+      "oauth:zai:user_info": enc({ id: 123, name: "Same Name" }),
+      "oauth:zai:access_token": enc("fixture-access"),
+      "oauth:bigmodel:user_info": enc({ id: 456, name: "Same Name" }),
+      "oauth:bigmodel:access_token": enc("fixture-big"),
+      [loc("zai", 999)]: enc({ organizationId: "wrong", projectId: "wrong", apiKeyId: "wrong" }),
+      [loc("zai", 123, "https://untrusted.invalid")]: enc({
+        organizationId: "own-org",
+        projectId: "own-project",
+        apiKeyId: "own-key",
+      }),
+      [loc("bigmodel", 456)]: enc({
+        organizationId: "big-org",
+        projectId: "big-project",
+        apiKeyId: "big-key",
+      }),
+    }),
+  );
+  const value = await readZCodeLocal("zai", options);
+  assert.equal(value.userId, "123");
+  assert.equal(value.token, "fixture-access");
+  assert.equal(value.loc.apiKeyId, "own-key");
+  assert.equal(value.loc.origin, "https://api.z.ai");
+  assert.equal((await readZCodeLocal("bigmodel", options)).loc.apiKeyId, "big-key");
+  assert.equal((await zcodeLocalChallenge("zai", options).callback()).access, "fixture-access");
+});
 test("ZCode local selects independent sites, rereads and falls back without external writes", async (t) => {
   const home = await mkdtemp(join(tmpdir(), "zcode-local-fixture-"));
   t.after(() => rm(home, { recursive: true, force: true }));

@@ -28,7 +28,14 @@ for (const channel of ["minimax-code", "minimax-code-global"])
         json: {
           base_resp: { status_code: 0 },
           data: url.pathname.endsWith("status")
-            ? { days: [{ is_today: true, status: 2, points: 1, day_no: 1 }] }
+            ? {
+                days: Array.from({ length: 7 }, (_, i) => ({
+                  is_today: i === 0,
+                  status: i === 0 ? 2 : 1,
+                  points: 1,
+                  day_no: i + 1,
+                })),
+              }
             : { claim_result: 1, points: 0 },
         },
       };

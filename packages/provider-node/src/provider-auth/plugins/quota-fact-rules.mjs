@@ -205,14 +205,24 @@ export function extract(key, raw) {
   }
   if (key === "workbuddy") {
     const packages = raw.data?.Packages;
+    // 仅无总量且明确报告剩余额度的包是新版钱包，不能让其缺失分母污染周期窗口。
+    const isWallet = (p) =>
+      (p?.CycleTotalCapacity == null || p.CycleTotalCapacity === "") &&
+      p?.CycleRemainCapacity != null &&
+      p.CycleRemainCapacity !== "";
+    const cycle = Array.isArray(packages) ? packages.filter((p) => !isWallet(p)) : packages;
+    const wallets = Array.isArray(packages) ? packages.filter(isWallet) : [];
     return [
       {
         name: "Credits",
         ...quantities(
-          totalOf(packages, (v) => v?.CycleUsedCapacity),
-          totalOf(packages, (v) => v?.CycleTotalCapacity),
+          totalOf(cycle, (v) => v?.CycleUsedCapacity),
+          totalOf(cycle, (v) => v?.CycleTotalCapacity),
         ),
       },
+      ...(wallets.length
+        ? [{ name: "Prepaid credits", balance: totalOf(wallets, (p) => p.CycleRemainCapacity) }]
+        : []),
     ];
   }
   if (key === "workbuddy-enterprise")

@@ -123,6 +123,10 @@ export function windowOf(
         ? { quality: value.quality }
         : {}),
     ...(date(value.expiresAt) ? { expiresAt: date(value.expiresAt) } : {}),
+    ...(number(value.expiringAmount) !== undefined
+      ? { expiringAmount: number(value.expiringAmount) }
+      : {}),
+    ...(date(value.expiringAt) ? { expiringAt: date(value.expiringAt) } : {}),
     ...(percent !== undefined
       ? { usedPercent: Math.min(100, percent), remainingPercent: Math.max(0, 100 - percent) }
       : {}),

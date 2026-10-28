@@ -141,13 +141,15 @@ export class ProviderAccountCheckins {
   }
   private settled(account: StoredAccount, automatic: boolean): boolean {
     const last = account.checkin?.result;
-    if (!last || last.day !== providerCheckinDay(this.now())) return false;
+    if (!last) return false;
     const age = this.now() - Date.parse(last.at);
     if (age < 0) return false;
-    // 缺少厂商原生依赖/需要重新登录是确定性失败，定时器重复请求不能修复；
-    // 当天暂停自动重试，保留人工重试与次日检查，网络失败仍沿用原退避。
-    if (automatic && checkinRequiresAction(last)) return true;
-    if (last.validUntil && Date.parse(last.validUntil) <= this.now()) return false;
+    // 原生依赖/重新登录只能由用户修复；过期活动时间不能重新启动当天的自动重试。
+    if (automatic && last.day === providerCheckinDay(this.now()) && checkinRequiresAction(last))
+      return true;
+    // 活动窗口可能跨自然日；厂商明确的截止时间优先，过期仍允许当日再次领取。
+    if (last.validUntil) return Date.parse(last.validUntil) > this.now();
+    if (last.day !== providerCheckinDay(this.now())) return false;
     if (last.outcome === "failed") return automatic && age < EVERY;
     if (["qoder", "qoder-cn"].includes(account.channelId)) return automatic && age < EVERY;
     return true;

@@ -29,14 +29,27 @@ for (const channel of ["workbuddy", "trae-cn", "minimax-code", "minimax-code-glo
               : { credit: 12, streak_days: 3 },
           };
         else if (channel === "trae-cn")
-          body = { code: 0, enable: true, checked_in: path.endsWith("claim"), credits: 12 };
+          body = {
+            code: 0,
+            enable: true,
+            checked_in: calls.some((p) => p.endsWith("claim")),
+            credits: 12,
+            extra_credits: 12,
+          };
         else if (channel.startsWith("minimax")) {
           assert.match(String(req.headers["x-signature"]), /^[a-f0-9]{32}$/);
           assert.ok(Number(req.headers["x-timestamp"]) > 0);
           body = {
             base_resp: { status_code: 0 },
             data: path.endsWith("status")
-              ? { days: [{ is_today: true, status: 2, points: 12, day_no: 3 }] }
+              ? {
+                  days: Array.from({ length: 7 }, (_, i) => ({
+                    is_today: i === 0,
+                    status: i === 0 ? 2 : 1,
+                    points: 12,
+                    day_no: i + 1,
+                  })),
+                }
               : { claim_result: 1, points: 12, day_no: 3 },
           };
         } else
@@ -83,7 +96,7 @@ for (const channel of ["workbuddy", "trae-cn", "minimax-code", "minimax-code-glo
       });
       assert.equal(result.outcome, "claimed");
       assert.equal(result.credit, 12);
-      assert.equal(calls.length, 2);
+      assert.equal(calls.length, channel === "trae-cn" ? 3 : 2);
       assert.doesNotMatch(JSON.stringify(result), /fixture-access|fixture-refresh|fixture-device/);
     },
   );

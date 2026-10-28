@@ -124,7 +124,14 @@ for (const channel of ["minimax-code", "minimax-code-global"])
         return Response.json({
           base_resp: { status_code: 0 },
           data: url.pathname.endsWith("status")
-            ? { days: [{ is_today: true, status: 2, points: 2, day_no: 1 }] }
+            ? {
+                days: Array.from({ length: 7 }, (_, i) => ({
+                  is_today: i === 0,
+                  status: i === 0 ? 2 : 1,
+                  points: 2,
+                  day_no: i + 1,
+                })),
+              }
             : { claim_result: 1, points: 0, day_no: 1 },
         });
       });
@@ -157,13 +164,13 @@ for (const channel of ["minimax-code", "minimax-code-global"])
     });
 
 for (const [base, extra, expected] of [
-  [undefined, 12, 12],
-  [0, 12, 12],
-  [2, 12, 14],
-  [undefined, 0, 0],
+  [undefined, 12, undefined],
+  [0, 12, 0],
+  [2, 12, 2],
+  [undefined, 0, undefined],
   [undefined, undefined, undefined],
 ])
-  test(`Trae check-in retains extra reward (${base}, ${extra})`, async () => {
+  test(`Trae check-in reads back the day's credits without counting extra twice (${base}, ${extra})`, async () => {
     let call = 0;
     const result = await checkinWithLoader(
       "trae-cn",
@@ -172,7 +179,7 @@ for (const [base, extra, expected] of [
           Response.json(
             ++call === 1
               ? { code: 0, enable: true, checked_in: false }
-              : { code: 0, credits: base, extra_credits: extra },
+              : { code: 0, checked_in: call >= 3, credits: base, extra_credits: extra },
           ),
       },
       new AbortController().signal,

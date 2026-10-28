@@ -222,7 +222,20 @@ export class ProviderAccountQuotas {
             this.#get(
               id,
               false,
-              cached?.routingRetryAt !== undefined && cached.routingRetryAt <= this.now()
+              (cached?.routingRetryAt !== undefined && cached.routingRetryAt <= this.now()) ||
+                (cached &&
+                  cached.routingRetryAt === undefined &&
+                  !cached.value.stale &&
+                  this.now() - Date.parse(cached.value.checkedAt ?? "") >= 15_000 &&
+                  cached.value.windows.some(
+                    (window) =>
+                      window.kind !== "informational" &&
+                      ((window.usedPercent ?? 0) >= 95 ||
+                        (window.remaining !== undefined &&
+                          window.limit !== undefined &&
+                          window.limit > 0 &&
+                          window.remaining / window.limit <= 0.05)),
+                  ))
                 ? cached.revision
                 : undefined,
             ),

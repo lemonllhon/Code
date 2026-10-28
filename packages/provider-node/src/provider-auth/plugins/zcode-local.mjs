@@ -11,7 +11,7 @@ const bases = {
 const text = (v) => (typeof v === "string" ? v.trim() : "");
 const identity = (channel, state) =>
   text(state.userId)
-    ? `zcode:${JSON.stringify([channel, text(state.userId), text(state.org), text(state.project)])}`
+    ? `zcode:${JSON.stringify([channel, text(state.userId), text(state.org) || text(state.loc?.org), text(state.project) || text(state.loc?.project)])}`
     : "";
 const changed = () =>
   Object.assign(new Error("ZCode sign-in changed. Detect this account again."), {
@@ -83,7 +83,10 @@ export async function readZCodeLocal(channel, options = {}) {
     info = JSON.parse(read(`oauth:${channel}:user_info`) || "{}");
   } catch {}
   const user = text(info?.email) || text(info?.name) || text(info?.user_id);
-  const userId = text(info?.user_id) || text(info?.email);
+  const userId =
+    text(info?.user_id) ||
+    (typeof info?.id === "number" ? String(info.id) : text(info?.id)) ||
+    text(info?.email);
   const selected = settings?.providerFamilyConnectionSelections?.[channel];
   let org = "";
   let project = "";
@@ -107,6 +110,54 @@ export async function readZCodeLocal(channel, options = {}) {
   // 不能让另一站的优先key/团队选择覆盖当前channel；不更改进程环境或外部文件。
   if (org && project && token && !(channel === "bigmodel" && token === jwt))
     return { site: channel, base, key: "", token, org, project, jwt, user, userId };
+  // ZCode 3.16 只保存个人项目 key 的位置；严格限定本站和当前账号，不采纳文件内任意 origin。
+  if (!apiKey && token && userId) {
+    for (const name of Object.keys(store)) {
+      const prefix = "project-key-location:v1:";
+      if (!name.startsWith(prefix)) continue;
+      let at, loc;
+      try {
+        at = JSON.parse(decodeURIComponent(name.slice(prefix.length)));
+        loc = JSON.parse(read(name));
+      } catch {
+        continue;
+      }
+      if (
+        !Array.isArray(at) ||
+        at[1] !== channel ||
+        String(at[2]) !== userId ||
+        at[3] !== null ||
+        String(at[4]) !== "1"
+      )
+        continue;
+      const org = text(loc?.organizationId),
+        project = text(loc?.projectId),
+        apiKeyId = text(loc?.apiKeyId);
+      if (!org || !project || !apiKeyId) continue;
+      let origin = new URL(base).origin;
+      try {
+        const url = new URL(at[0]);
+        const domain = channel === "zai" ? "z.ai" : "bigmodel.cn";
+        if (
+          url.protocol === "https:" &&
+          !url.username &&
+          !url.password &&
+          (url.hostname === domain || url.hostname.endsWith("." + domain))
+        )
+          origin = url.origin;
+      } catch {}
+      return {
+        site: channel,
+        base,
+        key: "",
+        token,
+        loc: { origin, org, project, apiKeyId },
+        jwt: channel === "zai" ? jwt : "",
+        user,
+        userId,
+      };
+    }
+  }
   if (!apiKey && !(channel === "zai" && jwt)) return null;
   return { site: channel, base, key: apiKey, jwt: channel === "zai" ? jwt : "", user, userId };
 }
@@ -128,7 +179,7 @@ export async function resolveZCodeLocal(channel, grant, options) {
     : { ...state, source: "zcode-channel", site: channel };
   return {
     ...grant,
-    access: next.key || next.jwt || grant.access || "",
+    access: next.key || next.token || next.jwt || grant.access || "",
     refresh: JSON.stringify(next),
   };
 }
@@ -143,7 +194,7 @@ export function zcodeLocalChallenge(channel, options) {
       const identityKey = identity(channel, own);
       return {
         type: "success",
-        access: own.key || own.jwt || "",
+        access: own.key || own.token || own.jwt || "",
         refresh: JSON.stringify({ ...own, source: "zcode-channel" }),
         expires: 0,
         ...(own.userId ? { accountId: own.userId } : {}),

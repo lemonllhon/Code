@@ -17,6 +17,10 @@ import { createWorkerCredentials } from "./worker-credentials.mjs";
 import { workerFailure } from "./worker-error.mjs";
 import { PluginSingleAttempt } from "./single-attempt.ts";
 import { buildPluginProvider } from "./provider-projection.mjs";
+import { normalizePluginCheckinReply } from "./checkin-reply.mjs";
+import { NodeKiroImage } from "./kiro-image.mjs";
+
+globalThis.__lcodeKiroImage = NodeKiroImage;
 
 const scopes = new AsyncLocalStorage();
 const operations = new Map();
@@ -238,7 +242,7 @@ async function call(message, scope) {
     // 签到与 quota 复用同一账号事实通道；内部 signIn 不进入公开的严格 Reply。
     const { signIn, ...reply } = result;
     if (["expired", "kept", "renewed"].includes(signIn)) await credential("signin", signIn);
-    return reply;
+    return normalizePluginCheckinReply({ ...reply, signIn });
   }
   if (message.operation === "models" || message.operation === "modelCatalog") {
     const catalog = await discoverCatalog({

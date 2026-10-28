@@ -2,6 +2,9 @@ import { z } from "zod";
 import type { AuthDriver, AuthDriverContext } from "@lcode/provider-node";
 import type { ProviderAccountView } from "@lcode/shared";
 import { modelSchema, type StoredAccount } from "./providerAccountStoreSchema.js";
+import { createServiceLogger } from "../logger/serviceLogger.js";
+
+const log = createServiceLogger("provider-catalog");
 
 interface CatalogHost {
   read(): Promise<StoredAccount[]>;
@@ -18,19 +21,44 @@ interface CatalogHost {
 }
 
 /** 目录刷新只经原账号 owner 提交；提取编排以免展示/签到职责继续挤入账号服务。 */
-export async function refreshProviderAccountCatalog(host: CatalogHost, connectionId: string) {
+export async function refreshProviderAccountCatalog(
+  host: CatalogHost,
+  connectionId: string,
+  now = Date.now,
+  automatic = false,
+) {
   const account = (await host.read()).find((item) => item.connectionId === connectionId);
   if (!account) throw new Error("Unknown account");
+  if (!account.enabled || account.authorizationStatus === "expired") return host.publish();
   const controller = host.track(connectionId),
     context = host.context(account, controller.signal);
+  let timedOut = false;
+  // 自动扫描不能无限占用外部 IO；取消只撤销提交资格，原锁仍等待实际读取/轮换结束。
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 60_000);
+  timer.unref?.();
   try {
     const catalog = await host.withAccountLock(account, async () => {
       controller.signal.throwIfAborted();
+      // 其它窗口可能已在同一账号锁内刷新；自动扫描必须复读持久化时间，不能重复查询。
+      if (automatic) {
+        const current = (await host.read()).find((item) => item.connectionId === connectionId);
+        const checked = Date.parse(current?.catalogCheckedAt ?? "");
+        if (
+          !current?.enabled ||
+          current.authorizationStatus === "expired" ||
+          (Number.isFinite(checked) && now() - checked < 45 * 60_000)
+        )
+          return undefined;
+      }
       const driver = await host.driver(account);
       return driver.modelCatalog
         ? driver.modelCatalog(context)
         : { models: await driver.models(context), fallback: false };
     });
+    if (!catalog) return host.publish();
     const models = z.array(modelSchema).parse(catalog.models);
     await host.mutate((accounts) => {
       controller.signal.throwIfAborted();
@@ -41,17 +69,81 @@ export async function refreshProviderAccountCatalog(host: CatalogHost, connectio
       if (!catalog.fallback || !current.models.length) current.models = models;
       if (catalog.fallback)
         current.error = "Model catalog unavailable; showing the last available models.";
-      else delete current.error;
+      else {
+        current.catalogCheckedAt = new Date(now()).toISOString();
+        delete current.error;
+      }
     });
   } catch {
-    if (!controller.signal.aborted)
+    if (!controller.signal.aborted || timedOut)
       await host.mutate((accounts) => {
         const current = accounts.find((item) => item.connectionId === connectionId);
         if (current && context.isCurrent(current))
-          current.error = "Unable to load models. Refresh or sign in again.";
+          current.error = "Unable to load models; keeping the last available catalog.";
       });
   } finally {
+    clearTimeout(timer);
     host.untrack(connectionId, controller);
   }
   return host.publish();
+}
+
+/** 自动与手动目录共用同一 flight；成功时间归原账号存储，重启不丢失新鲜度。 */
+export class ProviderAccountCatalogs {
+  readonly #flights = new Map<string, Promise<ProviderAccountView>>();
+  #timer?: ReturnType<typeof setTimeout>;
+  #closed = false;
+  constructor(
+    private readonly host: CatalogHost & { closed(): boolean },
+    private readonly now = Date.now,
+  ) {}
+  start(): void {
+    if (this.#closed || this.#timer) return;
+    const schedule = (delay: number) => {
+      this.#timer = setTimeout(() => {
+        this.#timer = undefined;
+        void this.scan()
+          .catch(() => {
+            log.warn("Automatic model catalog scan failed");
+          })
+          .finally(() => {
+            if (!this.#closed && !this.host.closed()) schedule(3600_000);
+          });
+      }, delay);
+      this.#timer.unref?.();
+    };
+    schedule(120_000);
+  }
+  async scan(): Promise<void> {
+    if (this.#closed || this.host.closed()) return;
+    for (const account of await this.host.read()) {
+      if (this.#closed || this.host.closed()) return;
+      const checked = Date.parse(account.catalogCheckedAt ?? "");
+      if (
+        account.enabled &&
+        account.authorizationStatus !== "expired" &&
+        (!Number.isFinite(checked) || this.now() - checked >= 45 * 60_000)
+      )
+        await this.refresh(account.connectionId, true).catch(() => {});
+    }
+  }
+  refresh(id: string, automatic = false): Promise<ProviderAccountView> {
+    if (this.#closed || this.host.closed())
+      return Promise.reject(new Error("Catalog owner closed"));
+    const existing = this.#flights.get(id);
+    if (existing) return existing;
+    const flight = refreshProviderAccountCatalog(this.host, id, this.now, automatic).finally(() => {
+      if (this.#flights.get(id) === flight) this.#flights.delete(id);
+    });
+    this.#flights.set(id, flight);
+    return flight;
+  }
+  invalidate(id: string): void {
+    this.#flights.delete(id);
+  }
+  dispose(): void {
+    this.#closed = true;
+    clearTimeout(this.#timer);
+    this.#flights.clear();
+  }
 }

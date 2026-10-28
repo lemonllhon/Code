@@ -133,16 +133,10 @@ export async function checkinWithLoader(channel, loader, signal, { now = Date.no
     const rejected = check(claim, true);
     if (rejected) return rejected;
     if (claim.data?.code !== 0) return failure();
-    const credit = number(claim.data.credits) ?? number(status.data.credits);
-    return {
-      outcome: "claimed",
-      ...reward(
-        // 只有额外奖励时基础值未知，不能把服务端已确认的奖励一并丢弃。
-        credit === undefined && number(claim.data.extra_credits) === undefined
-          ? undefined
-          : (credit ?? 0) + (number(claim.data.extra_credits) ?? 0),
-      ),
-    };
+    // claim 的 code=0 不是领取证明；必须回读，credits 已含 extra，不能再次相加。
+    const back = await ask("/status");
+    if (check(back) || back.data?.checked_in !== true) return { outcome: "ineligible" };
+    return { outcome: "claimed", ...reward(back.data.credits) };
   }
   const status = await ask("", "GET");
   const error = refused(status);

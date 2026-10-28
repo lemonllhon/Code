@@ -251,7 +251,15 @@ test("remote quota projection preserves per-window quality and does not soften a
   const f = await fixture(t, undefined, { version: 1, strategy: "reliable-first" }, async () => ({
     partial: true,
     windows: [
-      { id: "current", name: "Current model", used, quality: "fresh", models: ["fixture-model"] },
+      {
+        id: "current",
+        name: "Current model",
+        used,
+        quality: "fresh",
+        models: ["fixture-model"],
+        expiringAt: "2026-11-01T00:00:00Z",
+        expiringAmount: 12,
+      },
       { id: "other", name: "Other model", limit: 100, quality: "partial", models: ["other-model"] },
     ],
   }));
@@ -260,6 +268,8 @@ test("remote quota projection preserves per-window quality and does not soften a
   const quota = await f.remote.getQuota(account.connectionId!);
   assert.equal(quota.partial, true);
   assert.equal(quota.windows[0]!.quality, "fresh");
+  assert.equal(quota.windows[0]!.expiringAt, "2026-11-01T00:00:00.000Z");
+  assert.equal(quota.windows[0]!.expiringAmount, 12);
   assert.equal(quota.windows[1]!.quality, "partial");
   assert.deepEqual(quota.windows[0]!.includedModelIds, ["fixture-model"]);
   const send = async (attemptId: string) => {

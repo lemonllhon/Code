@@ -67,6 +67,7 @@ export const accountSchema = z
     displayName: z.string(),
     enabled: z.boolean(),
     generation: z.number().int(),
+    catalogCheckedAt: z.string().datetime().optional(),
     restoreEpoch: z.string().uuid().optional(),
     routingEpoch: z.number().int().nonnegative().optional(),
     checkin: providerAccountCheckinStateSchema.optional(),
