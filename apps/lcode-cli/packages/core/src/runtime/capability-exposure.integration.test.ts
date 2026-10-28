@@ -27,6 +27,8 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
           steps++;
           assert.ok(steps <= 4);
           const names = request.tools!.map((tool) => tool.name);
+          assert.ok(names.includes("Glob"));
+          assert.ok(names.includes("Grep"));
           assert.ok(names.includes("ToolSearch"));
           if (steps === 1) {
             assert.ok(!names.includes("CronList"));
@@ -95,7 +97,15 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
             titleGeneration: { enabled: false },
             modelStreaming: streaming,
             streamingToolExecution: streaming === "on" ? "readOnly" : "off",
-            toolAllowlist: ["ToolSearch", "CronCreate", "CronUpdate", "CronDelete", "CronList"],
+            toolAllowlist: [
+              "ToolSearch",
+              "Glob",
+              "Grep",
+              "CronCreate",
+              "CronUpdate",
+              "CronDelete",
+              "CronList",
+            ],
             nativeSearchEnhancementsEnabled: false,
           },
           {

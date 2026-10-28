@@ -76,8 +76,7 @@ import { writeToolEntry } from "./write.js";
 // import { workflowToolEntry } from "./workflow.js";
 import { createToolRuleNameSet } from "../tool-visibility.js";
 
-// direct 分支保留 Glob/Grep 工具实现；embedded search 分支由 registerBuiltInTools
-// 统一隐藏 Glob/Grep，并通过 Bash find/grep 接管搜索。
+// 结构化搜索跨 Shell 直接可用；embedded 封装仅服务显式 Shell 命令。
 
 export const builtInTools: ToolEntry[] = [
   readToolEntry,
@@ -213,12 +212,6 @@ export function registerBuiltInTools(
   const disallowedTools = createToolRuleNameSet(options.disallowedTools);
 
   for (const entry of builtInTools) {
-    if (
-      options.embeddedSearchEnabled === true &&
-      (entry.metadata.name === "Glob" || entry.metadata.name === "Grep")
-    ) {
-      continue;
-    }
     if (allowedTools && !allowedTools.has(entry.metadata.name)) {
       continue;
     }

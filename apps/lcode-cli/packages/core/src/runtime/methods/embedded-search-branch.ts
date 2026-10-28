@@ -20,10 +20,7 @@ export function resolveRuntimeEmbeddedSearchEnabled(runtime: AgentRuntimeInterna
 
 export function refreshBranchAwareBuiltInTools(runtime: AgentRuntimeInternal): void {
   const embeddedSearchEnabled = resolveRuntimeEmbeddedSearchEnabled(runtime);
-  if (embeddedSearchEnabled) {
-    runtime.registry.unregister("Glob");
-    runtime.registry.unregister("Grep");
-  }
+  // 搜索封装不代表 Shell 支持 POSIX 通配符；必须保留原生范围搜索入口。
   runtime.cachedTools = null;
   registerBuiltInTools(runtime.registry, {
     resolveGitAccount: runtime.resolveGitAccount,
@@ -51,6 +48,5 @@ export function filterEmbeddedSearchRuntimeVisibleTools(
   runtime: AgentRuntimeInternal,
   tools: ModelToolContract[],
 ): ModelToolContract[] {
-  if (!resolveRuntimeEmbeddedSearchEnabled(runtime)) return tools;
-  return tools.filter((tool) => tool.name !== "Glob" && tool.name !== "Grep");
+  return tools;
 }

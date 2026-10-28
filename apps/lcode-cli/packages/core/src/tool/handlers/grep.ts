@@ -22,11 +22,13 @@ import type { ToolEntry, ToolHandler } from "../types.js";
 
 const MAX_GREP_MODEL_BYTES = 20_000;
 const DEFAULT_GREP_TIMEOUT_MS = 30_000;
+const DEFAULT_GREP_RESULTS = 60;
 const GREP_TOOL_DESCRIPTION = `Content search built on ripgrep. Prefer this over \`grep\`/\`rg\` via Bash — results integrate with the permission UI and file links.
 
 - Full regex syntax (e.g. "log.*Error", "function\\s+\\w+"). Ripgrep, not grep — escape literal braces (\`interface\\{\\}\`).
 - Filter with \`glob\` (e.g. "**/*.tsx") or \`type\` (e.g. "js", "py", "rust").
 - \`output_mode\`: "content" (matching lines), "files_with_matches" (paths only, default), or "count".
+- Start in the affected module with about 60 lines/entries. Use explicit head_limit/offset to expand; do not repeat a repository-wide query to continue a page.
 - \`multiline: true\` for patterns that span lines.`;
 
 const grepHandler: ToolHandler = async (input, context) => {
@@ -76,7 +78,7 @@ const grepHandler: ToolHandler = async (input, context) => {
         onlyMatching: parsed["-o"],
         ignoreCase: parsed["-i"],
         type: parsed.type,
-        headLimit: parsed.head_limit,
+        headLimit: parsed.head_limit ?? DEFAULT_GREP_RESULTS,
         offset: parsed.offset,
         multiline: parsed.multiline,
         trace: {
@@ -199,6 +201,18 @@ export const grepToolEntry: ToolEntry = {
 };
 
 function formatGrepModelContent(output: unknown): string {
+  const result = output as GrepOutput;
+  const text = formatGrepPageContent(result);
+  if (!result.truncated) return text;
+  const pageSize =
+    result.appliedLimit && result.appliedLimit > 0
+      ? result.appliedLimit
+      : (result.numLines ?? result.numFiles);
+  const nextOffset = (result.appliedOffset ?? 0) + pageSize;
+  return `${text}\n\n[Results truncated. Narrow path/glob or continue with offset: ${nextOffset}.]`;
+}
+
+function formatGrepPageContent(output: unknown): string {
   const result = output as GrepOutput;
   const mode = result.mode ?? "files_with_matches";
   const limitInfo = formatLimitInfo(result.appliedLimit, result.appliedOffset);

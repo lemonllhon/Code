@@ -28,7 +28,7 @@
 
 仅默认系统提示、无父会话的普通主对话适用。子代理、workflow actor、自动化、model-only 和内部摘要等入口保留 full。ToolSearch 未注册或被禁止时保留完整路径，不隐藏能力。
 
-基础集合来自原 getTools(model) 经本轮禁用过滤后的结果，减去上述延迟组；不恢复 embedded search 分支未注册的 Glob/Grep。精确工具名、中文/英文组别名和关键词直接预选整个组。新用户 turn 重算；同一 turn 单调展开，busy/guide 仍按原 CommandInbox 顺序进入。
+基础集合来自原 getTools(model) 经本轮禁用过滤后的结果，减去上述延迟组。后续已批准的 focused-investigation-and-shell.md 将 Glob/Grep 恢复为跨 Shell 的结构化搜索基础工具，仍服从 allowlist/disallowlist；embedded search 的执行封装继续保留。精确工具名、中文/英文组别名和关键词直接预选整个组。新用户 turn 重算；同一 turn 单调展开，busy/guide 仍按原 CommandInbox 顺序进入。
 
 shadow 计算候选并记录数字与原因码，但请求和执行行为保持 full。grouped 才使用选集。所有集合保持原 provider-visible 排序；保留原 schema、模型投影、strict 与权限声明。Agent 等直接点名高级工具的说明需在请求投影中附加发现规则，不改完整注册表说明。
 

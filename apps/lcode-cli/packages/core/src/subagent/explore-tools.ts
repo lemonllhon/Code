@@ -15,6 +15,8 @@ export type ExploreAgentAllowedTool = (typeof EXPLORE_AGENT_ALLOWED_TOOLS)[numbe
 
 export const EXPLORE_AGENT_EMBEDDED_SEARCH_ALLOWED_TOOLS = [
   "Bash",
+  "Glob",
+  "Grep",
   "Read",
   "WebFetch",
   "WebSearch",

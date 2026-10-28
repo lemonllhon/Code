@@ -17,13 +17,18 @@ import {
 import { resolveToolWorkingDirectory, resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 
-const MAX_GLOB_RESULTS = 100;
+const DEFAULT_GLOB_RESULTS = 30;
 const MAX_GLOB_MODEL_BYTES = 100_000;
 const GLOB_TOOL_DESCRIPTION =
-  'Fast file pattern matching. Supports glob patterns like "**/*.js" or "src/**/*.ts". Returns matching file paths sorted by modification time.';
+  'Find candidate paths in a confirmed directory without shell wildcard expansion. Supports glob patterns like "**/*.js". Defaults to 30 paths, sorted by modification time. Continue with offset/limit when truncated; narrow the directory and pattern before expanding.';
 
 const globHandler: ToolHandler = async (input, context) => {
-  const { pattern, path } = GlobInputSchema.parse(input) as GlobInput;
+  const {
+    pattern,
+    path,
+    limit = DEFAULT_GLOB_RESULTS,
+    offset = 0,
+  } = GlobInputSchema.parse(input) as GlobInput;
   const fileSystemPort = context.fileSystemPort;
 
   if (!fileSystemPort) {
@@ -57,7 +62,8 @@ const globHandler: ToolHandler = async (input, context) => {
     {
       path: searchPath,
       pattern,
-      maxResults: MAX_GLOB_RESULTS,
+      maxResults: limit,
+      offset,
       trace: {
         traceId: context.traceId,
         spanId: context.spanId,
@@ -74,6 +80,8 @@ const globHandler: ToolHandler = async (input, context) => {
   );
 
   return {
+    appliedLimit: limit,
+    appliedOffset: offset,
     durationMs: result.durationMs,
     numFiles: filenames.length,
     filenames,
@@ -150,7 +158,10 @@ function formatGlobModelContent(output: unknown): string {
 
   const lines = [...filenames];
   if (result.truncated) {
-    lines.push("(Results are truncated. Consider using a more specific path or pattern.)");
+    const nextOffset = (result.appliedOffset ?? 0) + filenames.length;
+    lines.push(
+      `(Results are truncated. Narrow path/pattern or continue with offset: ${nextOffset}, limit: ${result.appliedLimit ?? DEFAULT_GLOB_RESULTS}.)`,
+    );
   }
   return lines.join("\n");
 }

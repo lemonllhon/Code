@@ -12,6 +12,19 @@ import { toToolJsonSchema } from "./json-schema.js";
 // -----------------------------------------------
 
 export const GlobInputSchema = z.object({
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(1000)
+    .optional()
+    .describe("Maximum candidate paths (default 30). Increase explicitly when necessary."),
+  offset: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe("Skip this many results before the limit; continue a truncated result."),
   /**
    * The glob pattern to match files against.
    */
@@ -36,6 +49,8 @@ export const GlobInputJsonSchema = toToolJsonSchema(GlobInputSchema);
 // -----------------------------------------------
 
 export interface GlobOutput {
+  appliedLimit?: number;
+  appliedOffset?: number;
   durationMs: number;
   numFiles: number;
   filenames: string[];
@@ -44,6 +59,8 @@ export interface GlobOutput {
 
 export const GlobOutputSchema = z
   .object({
+    appliedLimit: z.number().int().positive().optional(),
+    appliedOffset: z.number().int().nonnegative().optional(),
     durationMs: z.number().int().nonnegative(),
     numFiles: z.number().int().nonnegative(),
     filenames: z.array(z.string()),

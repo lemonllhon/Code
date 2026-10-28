@@ -86,7 +86,7 @@ export const GrepInputSchema = z.object({
     .number()
     .optional()
     .describe(
-      'Limit output to first N lines/entries, equivalent to "| head -N". Works across all output modes: content (limits output lines), files_with_matches (limits file paths), count (limits count entries). Defaults to 250 when unspecified. Pass 0 for unlimited (use sparingly — large result sets waste context).',
+      "Limit output to first N lines/entries. Works across all output modes. Defaults to 60 when unspecified. Pass 0 for explicitly unlimited results; use sparingly. Continue with offset rather than repeating broad searches.",
     ),
   offset: z
     .number()
