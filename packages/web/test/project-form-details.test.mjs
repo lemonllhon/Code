@@ -26,6 +26,25 @@ async function sameBounds(dialog, before) {
     assert.ok(Math.abs(after[key] - before[key]) < 1, `${key}: ${before[key]} -> ${after[key]}`);
 }
 
+async function assertCompactRow(dialog, path, english = false) {
+  const row = rowAt(dialog, path);
+  const name = await row.getByText(path.split("/").at(-1), { exact: true }).boundingBox();
+  const location = await row.getByText(path, { exact: true }).boundingBox();
+  assert.ok(location.width > 20, "the path retains visible space beside the folder name");
+  assert.ok(location.x >= name.x + name.width, "the path follows the folder name");
+  assert.ok(Math.abs(location.y + location.height / 2 - name.y - name.height / 2) < 1);
+  const primary = await row.getByText(english ? "Primary" : "主要", { exact: true }).boundingBox();
+  const checkbox = await row
+    .getByRole("checkbox", { name: english ? "Include by default" : "默认参与", exact: true })
+    .boundingBox();
+  assert.ok(checkbox.x > primary.x, "default inclusion follows the primary marker");
+  assert.ok(Math.abs(checkbox.y + checkbox.height / 2 - primary.y - primary.height / 2) < 1);
+  const source = row.getByRole("img", { name: english ? "Local" : "本地", exact: true });
+  assert.equal(await source.locator("svg.lucide-folder").count(), 1);
+  assert.equal(await row.getByText(english ? "Local" : "本地", { exact: true }).count(), 0);
+  assert.equal(await row.evaluate((node) => node.scrollWidth > node.clientWidth), false);
+}
+
 test(
   "inline purpose keeps one draft through blur, switching, direct submission, failure and reload",
   { timeout: 180000 },
@@ -42,6 +61,7 @@ test(
     await dialog.getByLabel("项目名称", { exact: true }).fill("前后端一体项目");
     assert.equal(await dialog.getByLabel("项目说明", { exact: true }).count(), 0);
     const bounds = await settledBounds(dialog);
+    await assertCompactRow(dialog, "/fixture/frontend");
     let input = await editPurpose(dialog, "/fixture/frontend");
     assert.equal(await input.inputValue(), "");
     assert.match(await input.getAttribute("placeholder"), /^例如：/);
@@ -113,6 +133,7 @@ test(
     };
     let editor = await open();
     const editorBounds = await settledBounds(editor);
+    await assertCompactRow(editor, "/fixture/frontend");
     input = await editPurpose(editor, "/fixture/backend");
     assert.equal(await input.inputValue(), "数据服务：接口与持久化");
     await input.fill("保存时的最新用途");
@@ -213,11 +234,7 @@ test(
       });
       await checkbox.uncheck();
       assert.equal(await input.count(), 0);
-      const label = row.getByRole("button", { name: /用途和说明|Purpose/ });
-      const labelBox = await label.boundingBox();
-      const checkboxBox = await checkbox.boundingBox();
-      assert.ok(checkboxBox.x > labelBox.x, "default inclusion follows purpose on the same row");
-      assert.ok(Math.abs(checkboxBox.y - labelBox.y) < 20);
+      await assertCompactRow(dialog, "/fixture/frontend", english);
       assert.equal(
         await dialog.getByRole("button", { name: submit, exact: true }).isDisabled(),
         true,

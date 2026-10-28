@@ -13,13 +13,15 @@ export function ProjectSourceIcon({
   kind,
   localIcon = Folder,
   className,
+  label: customLabel,
 }: {
   kind: ProjectSourceKind;
   localIcon?: LucideIcon;
   className?: string;
+  label?: string;
 }) {
   const { intl } = useLCodeIntl();
-  const label = intl.formatMessage({ id: `project.source.${kind}` });
+  const label = customLabel ?? intl.formatMessage({ id: `project.source.${kind}` });
   const Icon = kind === "mixed" ? MixedProjectIcon : kind === "remote" ? Cloud : localIcon;
   return (
     <span

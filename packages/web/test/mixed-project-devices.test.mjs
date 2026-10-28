@@ -32,7 +32,11 @@ test(
       await picker.getByRole("button", { name: "连接设备", exact: true }).click();
       await picker.getByRole("button", { name: "添加目录", exact: true }).click();
       dialog = page.getByTestId("create-project-dialog");
-      await dialog.getByText(`Device ${id}`, { exact: true }).waitFor();
+      const source = dialog.getByRole("img", { name: `远程 · Device ${id}`, exact: true });
+      await source.waitFor();
+      assert.equal(await source.locator("svg.lucide-cloud").count(), 1);
+      assert.equal(await source.getAttribute("title"), `远程 · Device ${id}`);
+      assert.equal(await dialog.getByText(`Device ${id}`, { exact: true }).count(), 0);
     }
     assert.equal(await dialog.locator("[data-project-member='/app']").count(), 2);
     assert.equal(await dialog.getByLabel("项目名称", { exact: true }).inputValue(), "混合设备项目");
@@ -53,13 +57,15 @@ test(
     await page.getByText("混合设备项目", { exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: /编辑项目/ }).click();
     const edit = page.getByTestId("sidebar-project-editor");
-    const remoteB = edit.locator("[data-project-member='/app']").filter({ hasText: "Device B" });
+    const remoteB = edit
+      .locator("[data-project-member='/app']")
+      .filter({ has: page.getByRole("img", { name: "远程 · Device B", exact: true }) });
     await remoteB.getByRole("button", { name: /设为主文件夹/ }).click();
     assert.equal(
       await edit
         .locator("[data-project-member]")
         .first()
-        .getByText("Device B", { exact: true })
+        .getByRole("img", { name: "远程 · Device B", exact: true })
         .count(),
       1,
     );
@@ -112,7 +118,12 @@ test(
     await picker.getByRole("button", { name: "Connect device", exact: true }).click();
     await picker.getByRole("button", { name: "Add folder", exact: true }).click();
     dialog = page.getByTestId("create-project-dialog");
-    await dialog.getByText("Device B", { exact: true }).waitFor();
+    await dialog.getByRole("img", { name: "Remote · Device B", exact: true }).waitFor();
+    assert.equal(
+      await dialog.locator("[data-project-source='remote'] svg.lucide-cloud").count(),
+      1,
+    );
+    assert.equal(await dialog.getByText("Device B", { exact: true }).count(), 0);
     assert.equal(await dialog.locator("[data-project-member]").count(), 1);
     assert.ok(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth));
     await mkdir(".artifacts/mixed-project", { recursive: true });

@@ -144,7 +144,7 @@ test(
     const member = page
       .getByTestId("create-project-dialog")
       .locator('[data-project-member="/app"]');
-    await member.getByText("Device B", { exact: true }).waitFor();
+    await member.getByRole("img", { name: "Remote · Device B", exact: true }).waitFor();
     assert.equal(await member.count(), 1);
   },
 );
