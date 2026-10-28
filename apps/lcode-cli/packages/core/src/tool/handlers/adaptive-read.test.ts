@@ -4,6 +4,7 @@ import { resolve, join } from "node:path";
 import {
   ReadInputSchema,
   ReadOutputSchema,
+  createFileSystemError,
   type FileSystemPort,
   type FileSystemReadTextRangeRequest,
   type ReadTextOutput,
@@ -29,6 +30,8 @@ function fixture(content: string) {
       stat: async () => ({ path: FILE, kind: "file", sizeBytes: revision.sizeBytes, revision }),
       readTextFileRange: async (request: FileSystemReadTextRangeRequest) => {
         calls.push(request);
+        if (request.maxBytes !== undefined && revision.sizeBytes > request.maxBytes)
+          throw createFileSystemError({ code: "too_large", message: "fixture file guard" });
         const lines = content.split("\n");
         const offset = request.offsetLine ?? 0;
         const selected = lines.slice(
@@ -169,4 +172,37 @@ test("cancellation reaches original IO without hidden retries", async () => {
   f.context.abortSignal = controller.signal;
   await assert.rejects(f.run());
   assert.equal(f.calls.length, 0);
+});
+
+test("accumulated context does not shrink a coherent file into supplementary pages", async () => {
+  const content = Array.from(
+    { length: 500 },
+    (_, i) => `const value${i} = '${"x".repeat(38)}';`,
+  ).join("\n");
+  const f = fixture(content);
+  f.context.readBudget = { readCharacters: 80000 };
+  const out = await f.run();
+  assert.equal(out.content, content);
+  assert.equal(f.calls.length, 1);
+});
+
+test("focus beyond implicit file cap uses a bounded candidate while full retains the size guard", async () => {
+  const content = Array.from({ length: 10000 }, (_, i) => `line${i} ${"x".repeat(50)}`).join("\n");
+  const f = fixture(content);
+  const out = await f.run({ focus_line: 8500 });
+  assert.ok(out.content.includes("line8499"));
+  assert.equal(f.calls[0]?.limitLines, 2000);
+  assert.equal(f.calls.length, 1);
+  assert.equal(out.bytesRead, Buffer.byteLength(content));
+  await assert.rejects(f.run({ read_mode: "full" }));
+  await assert.rejects(fixture("short").run({ focus_line: 10 }));
+});
+
+test("dense leading context cannot consume the output budget before the known focus", async () => {
+  const content = `${"x".repeat(90000)}\nconst focus = true;\n${"const nearby = 1;\n".repeat(500)}`;
+  const f = fixture(content);
+  const out = await f.run({ focus_line: 2 });
+  assert.ok(out.content.includes("const focus = true;"));
+  assert.equal(out.truncatedByTokenCap, undefined);
+  assert.equal(f.calls.length, 1);
 });

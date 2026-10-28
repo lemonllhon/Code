@@ -252,12 +252,12 @@ function updateReadFileState(
     limit: input.limit,
     // offset/limit 是 range view，不等价于 partial view。
     // partial view 只表示模型看到的内容被工具截断，Write/Edit 必须拒绝这种不完整视图。
-    isPartialView: input.output.truncatedByTokenCap === true,
+    isPartialView: input.output.truncatedByTokenCap === true || input.output.truncated === true,
     readAt: new Date(),
     sourceTool: "Read",
     revisionId: revision?.id,
     mtimeMs: normalizeReadFileStateMtimeMs(revision?.mtimeMs ?? input.stat.mtimeMs),
-    sizeBytes: input.stat.sizeBytes,
+    sizeBytes: input.output.sizeBytes ?? revision?.sizeBytes ?? input.stat.sizeBytes,
   });
 }
 
