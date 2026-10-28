@@ -8,10 +8,24 @@ import {
   EditInputSchema,
   AgentInputJsonSchema,
   GlobInputJsonSchema,
+  ReadInputJsonSchema,
 } from "@lcode/contracts";
 import { toAiSdkTools } from "./tool-transform.js";
 
 for (const providerKind of ["openai", "anthropic", "openai-compatible"] as const) {
+  test(`${providerKind} adaptive Read remains optional and preserves explicit range controls`, async () => {
+    const tools = toAiSdkTools([{ name: "Read", inputSchema: ReadInputJsonSchema }], {
+      providerKind,
+      modelId: "fixture",
+    });
+    const input = tools!.Read!.inputSchema;
+    assert.ok("jsonSchema" in input);
+    const schema = await input.jsonSchema;
+    assert.deepEqual(schema.required, ["file_path"]);
+    assert.ok(schema.properties?.focus_line && schema.properties?.read_mode);
+    assert.ok(schema.properties?.offset && schema.properties?.limit);
+    assert.equal(schema.additionalProperties, false);
+  });
   test(`${providerKind} scoped search and investigation preserve optional structure`, async () => {
     const tools = toAiSdkTools(
       [

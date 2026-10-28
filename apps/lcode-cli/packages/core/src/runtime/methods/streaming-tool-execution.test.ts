@@ -96,12 +96,14 @@ function fixture(block = false) {
 test("during-stream execution carries the trusted automation identity into the handler", async () => {
   const f = fixture();
   f.state.automationId = "automation-self";
+  f.state.readBudget = { readCharacters: 42000 };
   const call = { id: "streamed-call", name: "Read", input: {} };
   f.coordinator.accept(call);
   const results = await f.coordinator.drain([call]);
   assert.equal(results.length, 1);
   assert.equal(f.contexts[0]?.automationTurn, true);
   assert.equal(f.contexts[0]?.automationId, "automation-self");
+  assert.deepEqual(f.contexts[0]?.readBudget, { readCharacters: 42000 });
 });
 
 for (const names of [

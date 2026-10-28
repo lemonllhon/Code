@@ -7,7 +7,10 @@ import { z } from "zod";
 import { VIDEO_INPUT_MAX_BYTES } from "@lcode/shared";
 import type { ToolCallId, TraceId } from "../interfaces/shared.js";
 import { toToolJsonSchema } from "./json-schema.js";
-import { getReadPdfPagesValidationFailure, READ_PDF_PAGES_DESCRIPTION } from "./read-pdf.js";
+import { READ_PDF_PAGES_DESCRIPTION } from "./read-pdf.js";
+import { ReadSelectionSchema, type ReadSelection } from "./read-selection.js";
+export * from "./read-selection.js";
+import { validateReadInputSemantics } from "./read-validation.js";
 
 export * from "./read-pdf.js";
 export * from "./read-state.js";
@@ -26,72 +29,53 @@ export const READ_VIDEO_MAX_INPUT_BYTES = VIDEO_INPUT_MAX_BYTES;
 // Input Schema
 // -----------------------------------------------
 
-const UNSUPPORTED_BINARY_EXTENSIONS = new Set([
-  ".7z",
-  ".a",
-  ".bin",
-  ".bz2",
-  ".class",
-  ".dll",
-  ".dmg",
-  ".dylib",
-  ".exe",
-  ".gz",
-  ".jar",
-  ".o",
-  ".pyc",
-  ".rar",
-  ".so",
-  ".tar",
-  ".tgz",
-  ".wasm",
-  ".zip",
-]);
-const BLOCKING_DEVICE_PATHS = new Set([
-  "/dev/console",
-  "/dev/fd/0",
-  "/dev/fd/1",
-  "/dev/fd/2",
-  "/dev/full",
-  "/dev/random",
-  "/dev/stderr",
-  "/dev/stdin",
-  "/dev/stdout",
-  "/dev/tty",
-  "/dev/urandom",
-  "/dev/zero",
-]);
-
-const ReadProviderInputBaseSchema = z.object({
-  /**
-   * The absolute path to the file to read.
-   */
-  file_path: z.string().describe("The absolute path to the file to read"),
-  /**
-   * The line number to start reading from. Only provide if the file is too large to read at once
-   */
-  offset: z
-    .number()
-    .int()
-    .nonnegative()
-    .max(Number.MAX_SAFE_INTEGER)
-    .optional()
-    .describe(
-      "The line number to start reading the relevant range. Omit for a justified whole-file read.",
-    ),
-  /**
-   * The number of lines to read. Only provide if the file is too large to read at once.
-   */
-  limit: z
-    .number()
-    .int()
-    .positive()
-    .max(Number.MAX_SAFE_INTEGER)
-    .optional()
-    .describe(
-      "The number of relevant lines to read. Omit for short files or when full context is needed.",
-    ),
-});
+const ReadProviderInputBaseSchema = z
+  .object({
+    /**
+     * The absolute path to the file to read.
+     */
+    file_path: z.string().describe("The absolute path to the file to read"),
+    read_mode: z
+      .enum(["auto", "full"])
+      .optional()
+      .describe(
+        "Without offset/limit, auto selects coherent context by file size and focus; full explicitly requests the whole text within safety budgets. Do not combine with offset/limit.",
+      ),
+    focus_line: z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER)
+      .optional()
+      .describe(
+        "Known target line from a search, for auto context around that line in one call. Not a guess. Do not combine with full or offset/limit.",
+      ),
+    /**
+     * The line number to start reading from. Only provide if the file is too large to read at once
+     */
+    offset: z
+      .number()
+      .int()
+      .nonnegative()
+      .max(Number.MAX_SAFE_INTEGER)
+      .optional()
+      .describe(
+        "The line number to start reading the relevant range. Omit for a justified whole-file read.",
+      ),
+    /**
+     * The number of lines to read. Only provide if the file is too large to read at once.
+     */
+    limit: z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER)
+      .optional()
+      .describe(
+        "The number of relevant lines to read. Omit for short files or when full context is needed.",
+      ),
+  })
+  .strict();
 
 const ReadProviderPdfInputSchema = ReadProviderInputBaseSchema.extend({
   pages: z.string().optional().describe(READ_PDF_PAGES_DESCRIPTION),
@@ -102,63 +86,7 @@ export const ReadInputSchema = ReadProviderPdfInputSchema.superRefine(validateRe
 export const ReadInputJsonSchema = toToolJsonSchema(ReadProviderInputBaseSchema);
 export const ReadPdfInputJsonSchema = toToolJsonSchema(ReadProviderPdfInputSchema);
 
-function validateReadInputSemantics(
-  input: { file_path?: unknown; pages?: unknown },
-  context: z.RefinementCtx,
-): void {
-  if (typeof input.file_path !== "string") return;
-  const filePath = input.file_path;
-  const lowerPath = filePath.toLowerCase();
-
-  const pagesFailure =
-    typeof input.pages === "string"
-      ? getReadPdfPagesValidationFailure(filePath, input.pages)
-      : undefined;
-  if (pagesFailure) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["pages"],
-      message: pagesFailure.message,
-    });
-    return;
-  }
-
-  validateReadPathSemantics(filePath, lowerPath, context);
-}
-
-function validateReadPathSemantics(
-  filePath: string,
-  lowerPath: string,
-  context: z.RefinementCtx,
-): void {
-  if (BLOCKING_DEVICE_PATHS.has(lowerPath)) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["file_path"],
-      message: `Cannot read '${filePath}': this device file would block or produce infinite output.`,
-    });
-    return;
-  }
-
-  const extension = readFileExtension(lowerPath);
-  if (!extension || !UNSUPPORTED_BINARY_EXTENSIONS.has(extension)) return;
-
-  context.addIssue({
-    code: z.ZodIssueCode.custom,
-    path: ["file_path"],
-    message: `This tool cannot read binary files. The file appears to be a binary ${extension} file. Please use appropriate tools for binary file analysis.`,
-  });
-}
-
 export type ReadInput = z.infer<typeof ReadInputSchema>;
-
-function readFileExtension(path: string): string | undefined {
-  const lastSlash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  const basename = path.slice(lastSlash + 1);
-  const dotIndex = basename.lastIndexOf(".");
-  if (dotIndex <= 0) return undefined;
-  return basename.slice(dotIndex);
-}
 
 // -----------------------------------------------
 // Output Types
@@ -176,6 +104,7 @@ export interface ReadTextOutput {
   truncated?: boolean;
   truncatedByTokenCap?: boolean;
   partialViewNotice?: string;
+  selection?: ReadSelection;
 }
 
 export interface ReadImageOutput {
@@ -270,6 +199,7 @@ export const ReadTextOutputSchema = z
     truncated: z.boolean().optional(),
     truncatedByTokenCap: z.boolean().optional(),
     partialViewNotice: z.string().optional(),
+    selection: ReadSelectionSchema.optional(),
   })
   .strict();
 

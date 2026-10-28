@@ -92,6 +92,7 @@ export async function executeDuringStream(
   });
 
   const execution = await runtime.executeTools([toolCall], schedule, {
+    readBudget: state.readBudget,
     capabilityRequest: options.capabilityRequest,
     subagentModelOverride: state.subagentModelOverride,
     model: state.model,

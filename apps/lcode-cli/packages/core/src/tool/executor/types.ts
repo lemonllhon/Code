@@ -174,6 +174,7 @@ export interface ToolExecutor {
 }
 
 export interface ToolExecuteOptions {
+  readBudget?: { readCharacters: number };
   capabilityRequest?: import("../capability-exposure.js").CapabilityRequestSnapshot;
   maxConcurrency?: number;
   onToolStart?: (toolCallId: string) => Promise<void>;

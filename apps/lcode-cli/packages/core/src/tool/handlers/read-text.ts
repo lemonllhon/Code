@@ -8,6 +8,7 @@ import {
   type FileSystemReadTextRangeResult,
   type ReadTextOutput,
   type TraceContext,
+  type ReadSelection,
 } from "@lcode/contracts";
 
 import { estimateTokens } from "../../context/utils.js";
@@ -26,6 +27,10 @@ interface ReadTextFileForModelOptions {
   onRead?: (read: FileSystemReadTextRangeResult) => void;
   offset?: number;
   trace?: TraceContext;
+  selectRange?: (read: FileSystemReadTextRangeResult) => {
+    read: FileSystemReadTextRangeResult;
+    selection: ReadSelection;
+  };
 }
 
 export async function readTextFileForModel({
@@ -37,6 +42,7 @@ export async function readTextFileForModel({
   onRead,
   offset,
   trace,
+  selectRange,
 }: ReadTextFileForModelOptions): Promise<ReadTextOutput> {
   const limitProvided = limit !== undefined;
   const read = await fileSystemPort.readTextFileRange(
@@ -51,12 +57,23 @@ export async function readTextFileForModel({
   );
   onRead?.(read);
 
-  return readTextRangeResultToOutput({
+  const selected = selectRange?.(read);
+  const output = readTextRangeResultToOutput({
     allowPartialFallback: allowPartialFallback ?? isInitialWholeFileRead(offset, limit),
     filePath,
     offset,
-    read,
+    read: selected?.read ?? read,
   });
+  if (selected) {
+    const endLine = output.startLine + output.numLines - 1;
+    output.selection = {
+      ...selected.selection,
+      endLine,
+      reachedEOF: output.truncatedByTokenCap !== true && endLine >= output.totalLines,
+      ...(endLine < output.totalLines ? { nextOffset: endLine + 1 } : { nextOffset: undefined }),
+    };
+  }
+  return output;
 }
 
 export function formatReadTextOutput(output: ReadTextOutput): string {
@@ -76,7 +93,13 @@ export function formatReadTextOutput(output: ReadTextOutput): string {
 
   // 成功文本结果的模型可见契约只包含条件提醒与带行号正文；
   // 历史安全提醒不属于当前 tool result 路径。
-  return `${partialViewPrefix}${addReadLineNumbers({
+  const selection = output.selection;
+  const rangePrefix =
+    selection &&
+    !(selection.mode === "auto" && selection.reason === "complete_file" && selection.reachedEOF)
+      ? `Read ${selection.mode}: lines ${output.startLine}-${selection.endLine} of ${output.totalLines} (${selection.reason}). ${selection.reachedEOF ? "Reached EOF." : selection.nextOffset ? `Continue with offset ${selection.nextOffset} and an explicit limit, or auto focus_line; request read_mode full when whole context is required.` : "Output budget reached; see partial-view instructions."}\n`
+      : "";
+  return `${rangePrefix}${partialViewPrefix}${addReadLineNumbers({
     content: output.content,
     startLine: output.startLine,
   })}`;

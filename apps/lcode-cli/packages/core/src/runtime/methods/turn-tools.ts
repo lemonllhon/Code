@@ -163,6 +163,7 @@ export async function executeToolCallsForModelStep(
       tools: pendingToolCalls.map((tc) => tc.name),
     });
     const execution = await this.executeTools(pendingToolCalls, pendingSchedule, {
+      readBudget: state.readBudget,
       capabilityRequest: state.capabilityRequest,
       automationTurn: isAutomationMutationRestrictedTurn(state),
       automationId: state.automationId,

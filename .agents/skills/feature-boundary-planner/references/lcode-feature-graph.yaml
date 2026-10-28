@@ -28,10 +28,14 @@ nodes:
   - id: capability.focused-investigation-shell
     kind: capability
     label: Scoped search, bounded investigation handoff and adopted execution Shell
-    aliases: [调查范围, 搜索分页, 证据交接, Agent Shell, PowerShell cwd]
+    aliases: [调查范围, 搜索分页, 证据交接, Agent Shell, PowerShell cwd, 自适应读取, focus_line]
     codeSeeds:
       - file: apps/lcode-cli/packages/core/src/context/focused-investigation.ts
         symbol: FOCUSED_EXECUTION_PROMPT
+      - file: apps/lcode-cli/packages/core/src/tool/handlers/read-selection.ts
+        symbol: selectAdaptiveRead
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/turn-request-projection.ts
+        symbol: beginTurnModelRequest
       - file: apps/lcode-cli/packages/core/src/tool/handlers/glob.ts
         symbol: globToolEntry
       - file: apps/lcode-cli/packages/core/src/tool/handlers/investigation-handoff.ts
@@ -43,6 +47,7 @@ nodes:
       - file: packages/ui/src/v4/composer/ExecutionShellInfo.tsx
         symbol: ExecutionShellInfo
     invariants:
+      - "Adaptive Read selects a coherent range within the same port read; explicit ranges/full requests, actual revision metadata and CAS remain authoritative. Read-budget review is a live projection, never accepted history or memory."
       - "Structured Glob/Grep remain subject to original tool restrictions and project routing; Shell strings are not rewritten into searches."
       - "Handoff only borrows bounded prior read snapshots from the original target owner, without IO or child edit authorization."
       - "TurnStarted records adopted Shell facts; continuous deltas and replayable hydration drive the same optional projection. Supplier, reasoning and memory behavior remain unchanged."

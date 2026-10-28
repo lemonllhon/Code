@@ -1,4 +1,3 @@
-import { projectPathApi } from "../project-routing.js";
 // ============================================================
 // Read Tool Handler
 // ============================================================
@@ -23,10 +22,15 @@ import {
   type ReadOutput,
   type ReadTextOutput,
   type FileSystemStatResult,
-  type TraceContext,
 } from "@lcode/contracts";
 import { resolveWorkspacePath } from "../path-policy.js";
-import { createReadFileStateKey, normalizeReadFileStateMtimeMs } from "../read-file-state.js";
+import {
+  createReadFileStateKey,
+  findLatestReadFileState,
+  normalizeReadFileStateMtimeMs,
+} from "../read-file-state.js";
+import { selectAdaptiveRead, READ_CONTEXT_BEFORE_LINES } from "./read-selection.js";
+import { createReadTrace, createMissingReadFileMessage } from "./read-file-access.js";
 import { createReadFileStateMetadata } from "../read-file-state-metadata.js";
 import { inferImageMimeFromPath, readImageFile } from "./read-image.js";
 import { inferVideoMimeFromPath } from "../../runtime/helpers/attachment-video.js";
@@ -50,19 +54,20 @@ const READ_PROVIDER_DESCRIPTION = [
   "Reads a file from the local filesystem.",
   "",
   "- `file_path` must be an absolute path.",
-  `- Reads up to ${READ_DEFAULT_MAX_LINES} lines by default.`,
+  `- Text without offset/limit uses adaptive context, not a fixed 200-line page. Small/coherent files can be read fully; use focus_line from a known search hit for larger files. read_mode full requests the whole text within safety budgets. Explicit offset/limit remains exact (${READ_DEFAULT_MAX_LINES} is a suggested continuation size).`,
   "- Search for the relevant symbol or heading, then use offset and limit to read that range. Read whole short files, or whole files when the full context is needed or explicitly requested.",
   "- Results are returned using cat -n format, with line numbers starting at 1",
   "- Reads images (PNG, JPG, …) and presents them visually.",
   "- Reads videos (MP4, MOV, WEBM, …) and presents them as video input (subject to LCode's video input limit).",
   "- Reading a directory, a missing file, or an empty file returns an error or system reminder rather than content.",
-  "- Do NOT re-read a file you just edited to verify — Edit/Write would have errored if the change failed, and the harness tracks file state for you.",
+  "- Do not re-read merely to verify a successful Edit/Write. After a formatter, generator, user or another writer changes it, Read the next edit's relevant range again; success only confirms that committed version.",
 ].join("\n");
 
 const fallbackReadFileStates = new WeakMap<ToolExecutionContext, ReadFileStateMap>();
 
 const readHandler: ToolHandler = async (input, context) => {
-  const { file_path, offset, limit, pages } = parseReadInput(input);
+  const { file_path, offset, limit, pages, read_mode, focus_line } = parseReadInput(input);
+  context.abortSignal?.throwIfAborted();
   const fileSystemPort = context.fileSystemPort;
 
   if (!fileSystemPort) {
@@ -110,7 +115,7 @@ const readHandler: ToolHandler = async (input, context) => {
     const cacheOffset = normalizeCacheOffset(offset);
     const cacheKey = createReadFileStateKey(filePath, cacheOffset, limit);
     const cached = readFileState.get(cacheKey);
-    if (cached && isCachedReadFresh(cached, stat)) {
+    if (cached && focus_line === undefined && isCachedReadFresh(cached, stat)) {
       const output = { type: "file_unchanged", filePath } satisfies ReadOutput;
       recordReadFileStateMetadata(context, {
         output,
@@ -121,25 +126,47 @@ const readHandler: ToolHandler = async (input, context) => {
     }
 
     let rangeReadRevision: FileSystemStatResult["revision"] | undefined;
+    const automatic = offset === undefined && limit === undefined;
+    const largeFocusedRead =
+      automatic && focus_line !== undefined && stat.sizeBytes > READ_MAX_FILE_SIZE_BYTES;
     const output = await readTextFileForModel({
       abortSignal: context.abortSignal,
       filePath,
       fileSystemPort,
-      limit,
+      limit: largeFocusedRead ? READ_DEFAULT_MAX_LINES : limit,
       onRead: (read) => {
         rangeReadRevision = read.revision;
       },
-      offset,
+      offset: largeFocusedRead ? Math.max(1, focus_line - READ_CONTEXT_BEFORE_LINES) : offset,
+      ...(automatic
+        ? {
+            selectRange: (read) =>
+              selectAdaptiveRead({
+                read,
+                mode: read_mode,
+                focusLine: focus_line,
+                previous: findLatestReadFileState(readFileState, filePath),
+                readCharacters: context.readBudget?.readCharacters,
+              }),
+          }
+        : {}),
       trace,
     });
-    updateReadFileState(readFileState, cacheKey, {
-      output,
-      path: filePath,
-      stat,
-      rangeReadRevision,
-      offset,
-      limit,
-    });
+    const complete = output.selection?.reachedEOF === true && output.startLine === 1;
+    const actualOffset = output.selection ? output.startLine : offset;
+    const actualLimit = output.selection ? (complete ? undefined : output.numLines) : limit;
+    updateReadFileState(
+      readFileState,
+      createReadFileStateKey(filePath, actualOffset, actualLimit),
+      {
+        output,
+        path: filePath,
+        stat,
+        rangeReadRevision,
+        offset: actualOffset,
+        limit: actualLimit,
+      },
+    );
     recordReadFileStateMetadata(context, {
       output,
       readFileState,
@@ -172,16 +199,6 @@ const readHandler: ToolHandler = async (input, context) => {
     throw error;
   }
 };
-
-function createReadTrace(context: ToolExecutionContext): TraceContext {
-  return {
-    traceId: context.traceId,
-    spanId: context.spanId,
-    parentSpanId: context.parentSpanId,
-    sessionId: context.sessionId,
-    turnId: context.turnId,
-  } as unknown as TraceContext;
-}
 
 function getReadFileState(context: ToolExecutionContext): ReadFileStateMap {
   if (context.readFileState) return context.readFileState;
@@ -226,7 +243,8 @@ function updateReadFileState(
     limit?: number;
   },
 ): void {
-  const revision = input.stat.revision ?? input.rangeReadRevision;
+  // stat 之后文件可能改变；模型实际收到的读取版本才是写前校验依据。
+  const revision = input.rangeReadRevision ?? input.stat.revision;
   state.set(key, {
     path: input.path,
     content: input.output.content,
@@ -260,70 +278,6 @@ function recordReadFileStateMetadata(
     toolName: "Read",
   });
   if (metadata) context.recordReadFileStateMetadata(metadata);
-}
-
-async function createMissingReadFileMessage(
-  filePath: string,
-  context: ToolExecutionContext,
-): Promise<string> {
-  const suggestion = await findSimilarFilename(filePath, context);
-  return [
-    `File does not exist. Note: your current working directory is ${context.workingDirectory}.`,
-    suggestion ? ` Did you mean ${suggestion}?` : "",
-  ].join("");
-}
-
-async function findSimilarFilename(
-  filePath: string,
-  context: ToolExecutionContext,
-): Promise<string | undefined> {
-  const fileSystemPort = context.fileSystemPort;
-  if (!fileSystemPort) return undefined;
-
-  try {
-    const { dirname, basename, extname } = projectPathApi(filePath);
-    const parent = dirname(filePath);
-    const targetName = basename(filePath);
-    const targetStem = basename(filePath, extname(filePath));
-    const listed = await fileSystemPort.listDirectory(
-      { path: parent, trace: createReadTrace(context) },
-      { signal: context.abortSignal },
-    );
-    const entries = listed.entries
-      .filter((entry) => entry.kind === "file" || entry.kind === "symlink")
-      .map((entry) => entry.name)
-      .filter((name) => name !== targetName)
-      .sort();
-
-    const sameStem = entries.find((name) => basename(name, extname(name)) === targetStem);
-    if (sameStem) return sameStem;
-
-    return entries.find((name) => levenshteinDistance(name, targetName) <= 3);
-  } catch {
-    return undefined;
-  }
-}
-
-function levenshteinDistance(left: string, right: string): number {
-  const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
-  const current = Array.from({ length: right.length + 1 }, () => 0);
-
-  for (let leftIndex = 1; leftIndex <= left.length; leftIndex += 1) {
-    current[0] = leftIndex;
-    for (let rightIndex = 1; rightIndex <= right.length; rightIndex += 1) {
-      const cost = left[leftIndex - 1] === right[rightIndex - 1] ? 0 : 1;
-      current[rightIndex] = Math.min(
-        current[rightIndex - 1]! + 1,
-        previous[rightIndex]! + 1,
-        previous[rightIndex - 1]! + cost,
-      );
-    }
-    for (let index = 0; index < previous.length; index += 1) {
-      previous[index] = current[index]!;
-    }
-  }
-
-  return previous[right.length] ?? 0;
 }
 
 export const readToolEntry: ToolEntry = {

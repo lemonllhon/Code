@@ -6,14 +6,12 @@ import {
   createCoreError,
   createMessageId,
   traceContextToLogContext,
-  TurnMachineImpl,
 } from "../deps.js";
 import {
   buildRuntimeModeReminderBody,
   buildPlanModeExitReminderBody,
   buildRuntimeOutputStyleReminderBody,
   buildTodoReminderBody,
-  buildRuntimeProviderRequestMessages,
   createCompactRapidRefillError,
   throwIfTurnAborted,
   shouldBuildTodoReminder,
@@ -27,7 +25,6 @@ import { runModelBackedTurnStep } from "./turn-model-step.js";
 import {
   buildTurnDisallowedTools,
   evaluateRapidRefill,
-  filterTurnRecallOverlayEntries,
   MAX_CONSECUTIVE_RAPID_REFILLS,
   RAPID_REFILL_TOOL_TURN_THRESHOLD,
   recordCompactHistoryRound,
@@ -38,7 +35,6 @@ import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import {
   appendTurnRequestEntries,
   commitTurnRequestEntries,
-  filterOutputTokenContinuationEntries,
 } from "./turn-output-token-continuation.js";
 import { activateExecutionFailoverAtSafeBoundary } from "./model-failover-router.js";
 import { ProjectMemoryRecallIndex } from "../../memory/recall/index.js";
@@ -51,6 +47,8 @@ import { appendSessionHistoryRecallForTurn } from "./turn-session-history-recall
 import { runTimedTurnPreparation } from "./turn-preparation-timing.js";
 import { projectTurnCapabilities } from "./turn-capability-exposure.js";
 import { observeModelRequestStarted } from "./turn-context-statistics.js";
+import { beginTurnModelRequest } from "./turn-request-projection.js";
+export { beginTurnModelRequest } from "./turn-request-projection.js";
 
 export async function runRegularTurnLoop(
   this: AgentRuntimeInternal,
@@ -266,42 +264,6 @@ export async function compactTurnRequestBeforeModelStep(
       recordCompactHistoryRound(state);
     }
   });
-}
-
-export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: RegularTurnLoopState) {
-  const requestEntries = [...state.turnRequestState.entries];
-  // provider-visible user ordering projection 会改变最终 latest user 落点，
-  // cache-control 必须在 projection 后统一设置，避免 raw synthetic entry 抢占缓存锚点。
-  const providerProjection = buildRuntimeProviderRequestMessages(runtime, {
-    entries: requestEntries,
-    applyCacheControl: true,
-    model: state.model,
-  });
-  const recordableEntries = filterTurnRecallOverlayEntries(
-    filterOutputTokenContinuationEntries(requestEntries),
-  );
-  const recordableProjection =
-    recordableEntries === requestEntries
-      ? providerProjection
-      : buildRuntimeProviderRequestMessages(runtime, {
-          entries: recordableEntries,
-          applyCacheControl: true,
-          model: state.model,
-        });
-  state.turnMachine = new TurnMachineImpl(
-    state.turnMachine.startModelRequest(
-      `${state.model.providerId}/${state.model.modelId}`,
-      recordableProjection.messages,
-    ),
-  );
-
-  return {
-    latestRealUserMessageIndex: providerProjection.diagnostics.latestRealUserMessageIndex,
-    messages: providerProjection.messages,
-    recordedMessages: recordableProjection.messages,
-    requestEntries,
-    sourceEntries: providerProjection.sourceEntries,
-  };
 }
 
 export async function appendProjectMemoryRecallForTurn(

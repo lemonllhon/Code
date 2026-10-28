@@ -797,6 +797,7 @@ export interface PermissionDecisionResult {
 }
 
 export interface ExecuteToolsOptions {
+  readBudget?: { readCharacters: number };
   capabilityRequest?: import("../tool/capability-exposure.js").CapabilityRequestSnapshot;
   automationTurn?: boolean;
   automationId?: string;

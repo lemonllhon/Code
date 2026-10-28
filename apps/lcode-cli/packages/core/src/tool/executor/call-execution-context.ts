@@ -37,6 +37,7 @@ export function createToolExecutionContext(input: {
     bashAvailable: deps.registry.has("Bash"),
   });
   return {
+    readBudget: options?.readBudget,
     capabilityDiscovery: options?.capabilityRequest?.discovery,
     recordCapabilityDiscovery: input.recordCapabilityDiscovery,
     toolCallId: canonicalToolCall.id,

@@ -34,8 +34,19 @@ export function createReadFileStateMetadata(input: {
   if (output.type !== "text" && output.type !== "file_unchanged") return undefined;
 
   const toolInput = asRecord(input.toolInput);
-  const offset = toolInput ? numberField(toolInput, "offset") : undefined;
-  const limit = toolInput ? numberField(toolInput, "limit") : undefined;
+  const adaptive = output.type === "text" && output.selection;
+  const offset = adaptive
+    ? output.startLine
+    : toolInput
+      ? numberField(toolInput, "offset")
+      : undefined;
+  const limit = adaptive
+    ? output.startLine === 1 && adaptive.reachedEOF
+      ? undefined
+      : output.numLines
+    : toolInput
+      ? numberField(toolInput, "limit")
+      : undefined;
   const entry = input.readFileState?.get(
     createReadFileStateKey(output.filePath, offset === undefined ? 1 : offset, limit),
   );
