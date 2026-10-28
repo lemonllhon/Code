@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildRequestUserContextSection } from "./sections/request-user-context.js";
+import { collectContextSourceStatistics } from "./source-statistics.js";
+import type { RuntimeMessageEntry } from "../agent/message-history.js";
+import type { ContextSection } from "./types.js";
+
+test("prefix contributions distinguish instructions and memory without changing their text or leaking content", () => {
+  const section = buildRequestUserContextSection({
+    memoryRoot: "/private/memory",
+    memoryIndexContent: "- fixture preference",
+    userInstructions: {
+      filePath: "/private/AGENTS.md",
+      fileName: "AGENTS.md",
+      content: "fixture instruction",
+      bytesRead: 19,
+      sizeBytes: 19,
+      truncated: false,
+    },
+  })!;
+  const result = collectContextSourceStatistics([section], []);
+  assert.ok(result.sourceCharacters.user_instructions > 0);
+  assert.ok(result.sourceCharacters.memory_index > 0);
+  assert.equal(
+    Object.values(result.sourceCharacters).reduce((n, v) => n + v, 0),
+    section.chars,
+  );
+  assert.match(section.content, /fixture instruction/u);
+  assert.match(section.content, /fixture preference/u);
+  assert.doesNotMatch(JSON.stringify(result), /private|fixture instruction|fixture preference/u);
+});
+
+test("typed attachments and actual tool-result names determine categories without parsing arbitrary text", () => {
+  const entries: RuntimeMessageEntry[] = [
+    { kind: "attachment", content: "mem", metadata: { source: "memory_recall" } },
+    { kind: "attachment", content: "prior", metadata: { source: "session_recall" } },
+    ...["Skill", "Read", "Bash", "Edit", "Other"].map((name) => ({
+      message: { role: "tool" as const, toolName: name, toolCallId: name, content: "1234" },
+    })),
+    {
+      message: { role: "user", content: "Project memory recall: user text remains conversation" },
+      metadata: { source: "real_user" },
+    },
+    {
+      message: {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "write",
+            name: "Edit",
+            input: {
+              file_path: "/private/file",
+              old_string: "a",
+              new_string: "b",
+              additional_edits: [{ old_string: "c", new_string: "d" }],
+            },
+          },
+        ],
+      },
+    },
+  ];
+  const original = structuredClone(entries);
+  const first = collectContextSourceStatistics([], entries);
+  assert.equal(first.sourceCharacters.project_memory_recall, 3);
+  assert.equal(first.sourceCharacters.history_recall, 5);
+  for (const source of [
+    "skill_body",
+    "read_output",
+    "shell_output",
+    "edit_receipt",
+    "other_tool_output",
+  ] as const)
+    assert.equal(first.sourceCharacters[source], 4);
+  assert.equal(first.historyWriteCalls, 1);
+  assert.equal(first.declaredEditReplacements, 2);
+  assert.deepEqual(collectContextSourceStatistics([], entries), first);
+  assert.deepEqual(entries, original);
+  assert.doesNotMatch(JSON.stringify(first), /private\/file|old_string|user text/u);
+});
+
+test("prefix estimates are not counted twice and media bodies are never decoded or serialized", () => {
+  const section = { source: "skills", chars: 7 } as ContextSection;
+  const media = {
+    type: "image",
+    get data(): never {
+      throw new Error("must not inspect media");
+    },
+  };
+  const entries = [
+    { kind: "attachment", content: "prefix", metadata: { source: "skills_listing" } },
+    { message: { role: "tool", toolName: "Read", content: [{ type: "text", text: "ok" }, media] } },
+  ] as RuntimeMessageEntry[];
+  const output = collectContextSourceStatistics([section], entries);
+  assert.equal(output.sourceCharacters.skill_catalog, 7);
+  assert.equal(output.sourceCharacters.read_output, 2);
+  assert.equal(output.sourceCharacters.prefix_unattributed, 0);
+  assert.equal(collectContextSourceStatistics([], entries).sourceCharacters.prefix_unattributed, 6);
+});
+
+test("repeated single edits are counted without retaining or logging their declared paths", () => {
+  const entries = Array.from({ length: 3 }, (_, index) => ({
+    message: {
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: `edit-${index}`,
+          name: "Edit",
+          input: { file_path: "/private/repeated.ts", old_string: "a", new_string: "b" },
+        },
+      ],
+    },
+  })) as RuntimeMessageEntry[];
+  const result = collectContextSourceStatistics([], entries);
+  assert.equal(result.repeatedDeclaredPathEdits, 2);
+  assert.equal(result.declaredEditReplacements, 3);
+  assert.doesNotMatch(JSON.stringify(result), /private|repeated\.ts/u);
+  for (const [index, entry] of entries.entries()) {
+    if (entry.kind !== "attachment")
+      (entry.message.toolCalls![0]!.input as Record<string, unknown>).projectMemberId =
+        `member-${index}`;
+  }
+  assert.equal(collectContextSourceStatistics([], entries).repeatedDeclaredPathEdits, 0);
+});
+
+test("valid runtime-only source kinds do not require a system-reminder descriptor", () => {
+  const entries: RuntimeMessageEntry[] = [
+    { kind: "attachment", content: "shared", metadata: { source: "shared_context" } },
+  ];
+  assert.equal(collectContextSourceStatistics([], entries).sourceCharacters.other_attachment, 6);
+});

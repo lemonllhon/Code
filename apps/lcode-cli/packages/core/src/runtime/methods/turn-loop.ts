@@ -50,6 +50,7 @@ import {
 import { appendSessionHistoryRecallForTurn } from "./turn-session-history-recall.js";
 import { runTimedTurnPreparation } from "./turn-preparation-timing.js";
 import { projectTurnCapabilities } from "./turn-capability-exposure.js";
+import { observeModelRequestStarted } from "./turn-context-statistics.js";
 
 export async function runRegularTurnLoop(
   this: AgentRuntimeInternal,
@@ -201,14 +202,7 @@ export async function runRegularTurnLoop(
 
     // 生产包需要知道 Turn 是否已经跨过 provider 边界；这里只记录请求元数据，
     // 不记录 prompt、消息内容或 streaming chunk，避免泄露内容并控制日志量。
-    this.logger?.info("Model request started", {
-      ...traceContextToLogContext(state.turnTraceContext),
-      event: "model.request.started",
-      module: "core.runtime",
-      status: "started",
-      messageCount: messages.length,
-      iteration: state.toolCallCount === 0 ? 0 : Math.ceil(state.toolCallCount / 10),
-    });
+    observeModelRequestStarted(this, state, messages.length, requestEntries);
 
     const result = await runModelBackedTurnStep.call(this, state, {
       drainedSteerForNextRequest,

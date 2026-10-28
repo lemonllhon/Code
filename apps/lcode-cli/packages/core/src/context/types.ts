@@ -68,6 +68,8 @@ export interface ContextSection {
   tokens: number; // 估算 token 数
   content: string; // 完整内容
   preview: string; // 前 100 字符预览
+  /** Character contributions only; never an alternate instruction or memory owner. */
+  sourceCharacters?: { userInstructions: number; memoryIndex: number };
 }
 
 export type ContextMetaUserAttachmentSource = "skills_listing" | "context_prefix";

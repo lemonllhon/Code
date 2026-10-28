@@ -17,10 +17,11 @@ export function buildRequestUserContextSection(input: {
   memoryIndexContent?: string;
   memoryRoot?: string;
 }): ContextSection | null {
-  const content = buildRequestUserContextContent(input);
-  if (!content) {
+  const built = buildRequestUserContextContent(input);
+  if (!built) {
     return null;
   }
+  const { content, sourceCharacters } = built;
 
   return {
     name: "Request User Context",
@@ -30,6 +31,7 @@ export function buildRequestUserContextSection(input: {
     chars: content.length,
     tokens: estimateTokens(content),
     content,
+    sourceCharacters,
     preview: content.slice(0, 100),
   };
 }
@@ -38,7 +40,10 @@ function buildRequestUserContextContent(input: {
   userInstructions?: ResolvedUserInstructions;
   memoryIndexContent?: string;
   memoryRoot?: string;
-}): string | null {
+}): {
+  content: string;
+  sourceCharacters: { userInstructions: number; memoryIndex: number };
+} | null {
   const sections: string[] = [];
 
   const instructionContent = input.userInstructions
@@ -60,7 +65,7 @@ function buildRequestUserContextContent(input: {
     return null;
   }
 
-  return [
+  const content = [
     // 聚合字段标题不能绑定到 AGENTS.md，否则仅有 Project Memory 时缺少标题。
 
     "# agentsMd",
@@ -68,6 +73,13 @@ function buildRequestUserContextContent(input: {
     "",
     sections.join("\n\n"),
   ].join("\n");
+  return {
+    content,
+    sourceCharacters: {
+      userInstructions: instructionContent?.length ?? 0,
+      memoryIndex: memoryIndexContent?.length ?? 0,
+    },
+  };
 }
 
 function buildProjectMemoryIndexContent(

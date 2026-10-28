@@ -25,6 +25,25 @@ rules:
     - invariant-only
     - evidence-only
 nodes:
+  - id: capability.agent-execution-efficiency
+    kind: capability
+    label: Focused execution, atomic same-file edits and context source statistics
+    aliases: [执行效率, 范围读取, 批量编辑, additional_edits, 上下文来源]
+    codeSeeds:
+      - file: apps/lcode-cli/packages/core/src/context/dynamic-sections.ts
+        symbol: buildContextManagementSection
+      - file: apps/lcode-cli/packages/contracts/src/tools/edit.ts
+        symbol: EditInputSchema
+      - file: apps/lcode-cli/packages/core/src/tool/handlers/edit.ts
+        symbol: editToolEntry
+      - file: apps/lcode-cli/packages/core/src/context/source-statistics.ts
+        symbol: collectContextSourceStatistics
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/turn-context-statistics.ts
+        symbol: observeModelRequestStarted
+    invariants:
+      - "Known changes can be grouped within one file; the original FileSystemPort commits once with atomic CAS, original permissions and read-state guards. Later replacement failure publishes no partial write."
+      - "Context sources are numeric estimates derived from the original builder/history/request owners. No new retrieval, provider call, accepted queue or memory writer."
+      - "Required specs, skills and verification retain priority. Supplier settings, reasoning level, automatic memory/history recall and Agent lifecycle stay unchanged."
   - id: capability.on-demand-tool-exposure
     kind: capability
     label: Request-scoped tool exposure and capability discovery
