@@ -13,6 +13,7 @@ import {
   removeConsumedBackgroundWorks,
 } from "./product-projection-background.js";
 import { controlPatch } from "./product-projection-session.js";
+import { executionShellStateSchema } from "@lcode/shared/lcode-protocol-v4";
 
 type TurnStartedHost = Pick<
   ProductProjectionState,
@@ -64,6 +65,15 @@ export function onTurnStarted(
     ...applyBackgroundTaskNotification(host, fact),
     ...removeConsumedBackgroundWorks(host),
   ];
+  const shell = executionShellStateSchema.safeParse(
+    (event.payload as { executionShell?: unknown } | null)?.executionShell,
+  );
+  if (shell.success) {
+    // continuous 增量与 replayable 冷重放读取同一事件，不从本机终端设置猜测远端环境。
+    const config = { ...host.snapshot.config, executionShell: shell.data };
+    host.snapshot = { ...host.snapshot, config };
+    deltas.push({ op: "state.updated", patch: { config } });
+  }
   const sharedContextRef = fact.sharedContextRefs?.[0];
   if (
     sharedContextRef &&

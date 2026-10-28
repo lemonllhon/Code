@@ -55,7 +55,22 @@ export function createEvent(
   payload: unknown,
   traceContext: TraceContext,
 ): SessionEvent {
-  return createSessionEvent(type, this.sessionId, payload, {
+  // 设置草稿不是运行事实；在原 TurnStarted 中复制本次执行已采用的 Shell，恢复可重放同一事实。
+  const shell =
+    type === SessionEventType.TurnStarted ? this.getSessionShellSelection?.() : undefined;
+  const observedPayload =
+    shell && payload && typeof payload === "object"
+      ? {
+          ...payload,
+          executionShell: {
+            name: shell.display.name,
+            path: shell.path,
+            dialect: shell.dialect,
+            source: shell.source,
+          },
+        }
+      : payload;
+  return createSessionEvent(type, this.sessionId, observedPayload, {
     turnId: traceContext.turnId,
     traceId: traceContext.traceId,
   });

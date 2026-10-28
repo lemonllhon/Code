@@ -4,7 +4,7 @@ const CAPTURE_EXIT_STATUS = [
   "$__lcode_exit = if ($__lcode_success) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }",
 ].join("\n");
 
-export function powerShellCommandArgs(command: string): string[] {
+export function powerShellCommandArgs(command: string, initialCwd?: string): string[] {
   // PowerShell 不能套用 bash -c、POSIX 引号及退出包装；编码参数保留中文、引号和多行源码。
   const script = [
     `[Console]::InputEncoding = ${UTF8_ENCODING}`,
@@ -12,6 +12,12 @@ export function powerShellCommandArgs(command: string): string[] {
     "$OutputEncoding = [Console]::OutputEncoding",
     "$ProgressPreference = 'SilentlyContinue'",
     "$global:LASTEXITCODE = 0",
+    // PowerShell 5.1 启动时可能把含 [] 的 cwd 当通配符并回落系统目录；用户命令前必须按字面路径定位。
+    ...(initialCwd
+      ? [
+          `try { Set-Location -LiteralPath '${initialCwd.replaceAll("'", "''")}' -ErrorAction Stop } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`,
+        ]
+      : []),
     command,
     CAPTURE_EXIT_STATUS,
     "exit $__lcode_exit",

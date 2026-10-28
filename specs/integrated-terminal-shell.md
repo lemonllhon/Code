@@ -4,9 +4,9 @@
 
 1. 常规设置中的终端 Shell 选项来自当前本地 Host 的真实可执行文件探测，不使用仅包含固定展示项的列表。
 2. Windows 至少探测 PowerShell 7、Windows PowerShell、Git Bash、CMD 和 Nushell；macOS/Linux 至少探测环境变量 `SHELL` 及 PATH/常见目录中的 zsh、bash、fish、sh 和 Nushell。
-3. 设置页在打开时自动探测，并提供手动刷新。不可执行或重复路径不进入列表。
+3. 设置页在打开时自动探测，并提供手动刷新。不可执行或重复路径不进入列表。相对 ComSpec（cmd.exe）解析到系统绝对路径后去重，不与同一 CMD 的完整路径形成两个选项。
 4. 用户选择由 `settingService` 持久化为唯一事实来源；`systemService` 只负责按请求返回当前 Host 的探测结果，不保存第二份选择状态。
-5. “自动选择”删除用户覆盖。新建内置终端及 Agent 的新任务使用当前设置，包含新会话、继续已有会话、冷恢复及排队后开始的任务。正在执行的任务保持本次执行的 Shell；结束、取消或失败后的下一任务重新读取设置，不沿用会话创建时的 Shell。已启动的交互 PTY 不强行中断或重启，后续创建使用当前设置。
+5. “自动选择”删除用户覆盖。新建内置终端及 Agent 的新任务使用当前设置，包含新会话、继续已有会话、冷恢复及排队后开始的任务。正在执行的任务保持本次执行的 Shell；结束、取消或失败后的下一任务重新读取设置，不沿用会话创建时的 Shell。已启动的交互 PTY 不强行中断或重启，后续创建使用当前设置。输入工具栏 Agent Shell 展示原任务事件中的上次已采用环境，不从设置草稿推断；未知保持未知，详见 focused-investigation-and-shell.md。
 6. `terminalService` 创建终端时先验证已保存路径；路径失效时自动回退到当前平台可用的默认 Shell，不能导致终端无法打开。
 7. Agent Bash 工具接收设置中的全部 Shell 方言：`cmd`、`git-bash`、`posix`、`powershell`、`fish`、`sh`、`nushell`、`custom`。手动选择或自定义路径均使用该可执行文件，不能静默改用 Git Bash。工具名 `Bash` 保持协议兼容，模型上下文声明实际 Shell 并指导使用其语法。只有“自动选择”执行平台默认探测；显式路径失效时 Agent 明确报错。
 8. Windows、macOS、Linux 桌面均提供“选择目录”和“选择可执行文件”，并允许输入 Host 的绝对路径；Web 使用绝对路径输入，不把浏览器上传文件当作 Host 可执行文件。

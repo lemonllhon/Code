@@ -85,7 +85,7 @@ export function resolveExecutionCommand(
 
   if (command.mode === "shell") {
     if (options.resolvedShell) {
-      return applyResolvedShellCommand(options.resolvedShell, command.command);
+      return applyResolvedShellCommand(options.resolvedShell, command.command, options.cwd);
     }
 
     if (command.shellProfile === "posix-bash") {
@@ -96,7 +96,7 @@ export function resolveExecutionCommand(
         platform,
       });
       if (resolution.provider) {
-        return createShellProviderCommand(resolution.provider, command.command);
+        return createShellProviderCommand(resolution.provider, command.command, options.cwd);
       }
     }
 
@@ -149,10 +149,11 @@ export function resolveExecutionCommand(
 function createShellProviderCommand(
   provider: BashShellProvider,
   command: string,
+  initialCwd?: string,
 ): ResolvedSpawnCommand {
   if (provider.dialect === "powershell") {
     return {
-      args: powerShellCommandArgs(command),
+      args: powerShellCommandArgs(command, initialCwd),
       cwdDialect: provider.dialect,
       envOverlay: provider.envOverlay,
       file: provider.file,
@@ -207,9 +208,10 @@ export function setResolvedShellLoginMode(
 export function applyResolvedShellCommand(
   resolved: ResolvedSpawnCommand,
   command: string,
+  initialCwd?: string,
 ): ResolvedSpawnCommand {
   if (resolved.cwdDialect === "powershell") {
-    return { ...resolved, args: powerShellCommandArgs(command) };
+    return { ...resolved, args: powerShellCommandArgs(command, initialCwd) };
   }
   if (resolved.cwdDialect === "cmd") {
     return {

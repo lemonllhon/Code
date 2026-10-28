@@ -2900,6 +2900,13 @@ const zhCN: Record<string, string> = {
     "留空时自动探测系统终端配置；填写后作为 LCode 终端的字体覆盖。",
   "settings.terminalFontFamilyPlaceholder": "留空自动继承，例如 MesloLGS NF, monospace",
   "settings.integratedTerminalShell": "内置终端 Shell",
+  "chat.toolbar.executionShell": "Agent Shell",
+  "chat.toolbar.executionShellUnknown": "此会话尚未提供已采用的执行 Shell。",
+  "chat.toolbar.executionShellBoundary":
+    "上次任务采用的环境。设置变更在下一任务生效，终端标签页使用独立进程。",
+  "chat.toolbar.executionShellSource.auto-detected": "自动选择",
+  "chat.toolbar.executionShellSource.user-config": "来自用户设置",
+  "chat.toolbar.executionShellSource.legacy-fallback": "系统回退",
   "settings.integratedTerminalShellDescription":
     "探测已安装的 Shell，也可指定 Shell 文件或安装目录的绝对路径。内置终端和 Agent 均使用所选 Shell，包括自定义路径；新会话和继续任务立即采用最新选择，运行中的任务在下一任务开始时切换。",
   "settings.integratedTerminalShell.auto": "自动选择",

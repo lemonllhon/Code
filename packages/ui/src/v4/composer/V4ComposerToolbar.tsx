@@ -55,6 +55,7 @@ import { logger } from "@/logger.js";
 import { useLiveOutputRate } from "@/v4/composer/useLiveOutputRate.js";
 import { readSessionOutputSpeed } from "@/v4/composer/sessionOutputSpeed.js";
 import { TokenUsageStatusBar } from "@/v4/composer/TokenUsageStatusBar.js";
+import { ExecutionShellInfo } from "./ExecutionShellInfo.js";
 import { hasStatusBarConversation } from "@/v4/composer/tokenUsageStatusBarModel.js";
 import { useChildSessionTokenStats } from "@/v4/composer/useChildSessionTokenStats.js";
 import { collectChildSessionIds } from "@/v4/composer/sessionTokenStats.js";
@@ -554,6 +555,9 @@ function V4ComposerModelControlsImpl({
             )
           : null
         : contextControl}
+      {sessionSnapshot ? (
+        <ExecutionShellInfo shell={sessionSnapshot.config.executionShell} />
+      ) : null}
       {modelSelectionState.status === "error" && modelSelectionReload ? (
         <Button
           type="button"

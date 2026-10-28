@@ -32,7 +32,16 @@ export async function listIntegratedTerminalShellOptions(
     source: IntegratedTerminalShellOption["source"],
   ): Promise<void> {
     if (!candidate) return;
-    const path = candidate.trim();
+    const raw = candidate.trim();
+    // ComSpec 可能仅为 cmd.exe；先解析到系统绝对路径，避免与同一 CMD 的完整路径形成两项。
+    const path =
+      windows && /^cmd(?:\.exe)?$/i.test(raw)
+        ? win32.join(
+            getWindowsEnvValue(options.env, "SystemRoot") ?? "C:\\Windows",
+            "System32",
+            "cmd.exe",
+          )
+        : raw;
     const key = windows ? win32.normalize(path).toLowerCase() : path;
     if (!path || seen.has(key) || !(await isIntegratedTerminalShellExecutable(path, options)))
       return;

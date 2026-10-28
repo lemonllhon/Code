@@ -433,6 +433,13 @@ export function boundWorkflowLaunchMeta(input: WorkflowLaunchMeta): WorkflowLaun
 }
 
 export interface TurnStartedPayloadBase {
+  /** Runtime 已采用的 Shell；只做投影，不作为配置写入或执行授权。 */
+  executionShell?: {
+    name: string;
+    path?: string;
+    dialect: import("../interfaces/execution.port.js").ExecutionShellSelection["dialect"];
+    source: import("../interfaces/execution.port.js").ExecutionShellSelection["source"];
+  };
   /** 执行入口的单调 epoch 毫秒；hooks/持久化发生在 TurnStarted 发布前，不能据发布时间反推执行开始。 */
   executionStartedAt?: number;
   turnNumber: number;

@@ -2,7 +2,29 @@ import { z } from "zod";
 import { modelSelectionSchema } from "../model-selection.js";
 
 // ── config──
+export const executionShellStateSchema = z
+  .object({
+    name: z.string().min(1),
+    path: z.string().min(1).optional(),
+    dialect: z.enum([
+      "cmd",
+      "git-bash",
+      "posix",
+      "powershell",
+      "fish",
+      "sh",
+      "nushell",
+      "custom",
+      "legacy-shell",
+    ]),
+    source: z.enum(["auto-detected", "user-config", "legacy-fallback"]),
+  })
+  .strict();
+export type ExecutionShellState = z.infer<typeof executionShellStateSchema>;
+
 export const sessionConfigStateSchema = z.object({
+  /** Runtime 上次任务实际采用的快照；缺失表示未知，不能从设置草稿推断。 */
+  executionShell: executionShellStateSchema.optional(),
   /** Session 接受并持久化的稀疏选择意图；provider/model/thought 仅为 UI effective 投影。 */
   modelSelection: modelSelectionSchema.optional(),
   provider: z.string(),

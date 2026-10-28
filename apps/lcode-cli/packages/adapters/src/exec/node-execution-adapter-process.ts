@@ -117,7 +117,11 @@ export class NodeExecutionAdapterProcess extends NodeExecutionAdapterResults {
     const command =
       capturePlan.command === requestWithSources.command
         ? requestWithSources.command.mode === "shell"
-          ? applyResolvedShellCommand(resolvedShell, requestWithSources.command.command)
+          ? applyResolvedShellCommand(
+              resolvedShell,
+              requestWithSources.command.command,
+              request.cwd,
+            )
           : resolvedShell
         : resolveExecutionCommand(capturePlan.command, {
             cwd: request.cwd,

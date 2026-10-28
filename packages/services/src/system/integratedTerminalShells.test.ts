@@ -2,6 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { listIntegratedTerminalShellOptions } from "./integratedTerminalShells.js";
 
+test("relative ComSpec and the absolute system CMD resolve to one executable option", async () => {
+  const shells = await listIntegratedTerminalShellOptions({
+    platform: "win32",
+    env: { ComSpec: "cmd.exe", SystemRoot: "C:\\Windows" },
+    isExecutable: async (path) => path === "C:\\Windows\\System32\\cmd.exe",
+  });
+  assert.deepEqual(
+    shells.map((shell) => shell.path),
+    ["C:\\Windows\\System32\\cmd.exe"],
+  );
+});
+
 test("Windows detects installed shells and omits absent candidates", async () => {
   const installed = new Set([
     "C:\\Windows\\System32\\cmd.exe",

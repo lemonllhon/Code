@@ -3102,6 +3102,14 @@ const enUS: Record<string, string> = {
     "Leave blank to auto-detect system terminal settings; set a value to override the LCode terminal font.",
   "settings.terminalFontFamilyPlaceholder": "Leave blank to inherit, e.g. MesloLGS NF, monospace",
   "settings.integratedTerminalShell": "Integrated terminal shell",
+  "chat.toolbar.executionShell": "Agent Shell",
+  "chat.toolbar.executionShellUnknown":
+    "This conversation has not provided an adopted execution Shell.",
+  "chat.toolbar.executionShellBoundary":
+    "Last adopted task environment. Setting changes apply to the next task; terminal tabs use separate processes.",
+  "chat.toolbar.executionShellSource.auto-detected": "Automatically selected",
+  "chat.toolbar.executionShellSource.user-config": "Selected in settings",
+  "chat.toolbar.executionShellSource.legacy-fallback": "System fallback",
   "settings.integratedTerminalShellDescription":
     "Detect installed shells or specify an absolute shell file or installation directory path. The terminal and Agent use the selected shell, including custom paths. New and continued tasks use the latest selection; running tasks switch when the next task starts.",
   "settings.integratedTerminalShell.auto": "Auto",

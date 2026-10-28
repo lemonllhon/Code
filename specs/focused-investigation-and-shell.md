@@ -79,7 +79,7 @@ sequenceDiagram
 - 初始测试证明主/子指导分叉、embedded 分支隐藏搜索、默认范围和 Shell 投影缺失；实现后相关用例通过。Windows 原生夹具另外发现并修复 PowerShell 5.1 对含方括号 cwd 的回落问题，覆盖中文、空格、单引号及初始化失败不执行后续命令。
 - 最终综合本地回归 211 项通过，包含原记忆与自动历史召回 13 项、三类供应商 schema 和 POSIX 大小写隔离用例。Shell 服务/路径/选择契约另 18 项通过；原生 Shell 组 13 项通过、2 项因 fish/Nushell 不可用跳过。用户指定独立安装 PowerShell 7.6.9、Windows PowerShell 5.1、Git Bash、CMD 与本机捆绑 PowerShell 7 均参与原生测试。未调用真实供应商 API。
 - 浏览器 3 项通过（父测试与两个场景），覆盖桌面英语暗色、手机中文浅色、未知环境、已采用 Windows 环境和远端 POSIX 环境切换，未启动用户应用的 Agent。
-- 根 typecheck 与 lint 通过；CLI typecheck（27 tasks）与 lint（14 tasks）通过，新增测试告警已修正，仅保留 registry.ts 的既有告警；嵌套 Node 与 workspace lockfile 告警未改写。架构 violations=0/new=0；图 124 个唯一节点、188 条有效边，新增 6 个源码 seed 已验证。
-- 本次文件独立格式验证与 CLI 全量格式检查执行；根 fmt:check 最近发现本轮范围外并行供应商改动的 9 个文件有格式问题，保留其内容，不将全仓检查记为通过。
+- 根 lint 通过；根 typecheck 在实施中通过，最终全仓复核出现范围外并行供应商新增测试的声明/类型错误（pngjs、图像模块声明及额度 expiringAt 字段），不能记为最终通过。CLI typecheck（27 tasks）与 lint（14 tasks）通过，新增测试告警已修正，仅保留 registry.ts 的既有告警；嵌套 Node 与 workspace lockfile 告警未改写。架构 violations=0/new=0；图 124 个唯一节点、188 条有效边，新增 6 个源码 seed 已验证。
+- 本次 50 个文件独立格式检查与 CLI 全量格式检查通过；根 fmt:check 最后一次报告范围外并行供应商改动的 17 个文件有格式问题，保留其内容，不将全仓检查记为通过。
 - macOS/Linux 仅有模拟平台选择/路径契约验证与可跨平台执行的测试入口，没有原生系统实测。模型实际遵循率、首个代码修改时间、端到端耗时和 RSS 尚未测量，真实 API 对照仍需用户确认。
 - 其他本地改动保留。供应商配置、推理档位、记忆及自动历史召回实现和设置均未调整；无 Agent 自动回收、无新增开关、无安装包生成。重新构建安装并重启后，新 Runtime 与界面生效。

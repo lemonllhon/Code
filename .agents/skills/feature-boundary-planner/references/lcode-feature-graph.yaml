@@ -25,6 +25,27 @@ rules:
     - invariant-only
     - evidence-only
 nodes:
+  - id: capability.focused-investigation-shell
+    kind: capability
+    label: Scoped search, bounded investigation handoff and adopted execution Shell
+    aliases: [调查范围, 搜索分页, 证据交接, Agent Shell, PowerShell cwd]
+    codeSeeds:
+      - file: apps/lcode-cli/packages/core/src/context/focused-investigation.ts
+        symbol: FOCUSED_EXECUTION_PROMPT
+      - file: apps/lcode-cli/packages/core/src/tool/handlers/glob.ts
+        symbol: globToolEntry
+      - file: apps/lcode-cli/packages/core/src/tool/handlers/investigation-handoff.ts
+        symbol: buildInvestigationHandoff
+      - file: apps/lcode-cli/packages/adapters/src/exec/powershell-command.ts
+        symbol: powerShellCommandArgs
+      - file: packages/shared/src/lcode-protocol-v4/session-config.ts
+        symbol: executionShellStateSchema
+      - file: packages/ui/src/v4/composer/ExecutionShellInfo.tsx
+        symbol: ExecutionShellInfo
+    invariants:
+      - "Structured Glob/Grep remain subject to original tool restrictions and project routing; Shell strings are not rewritten into searches."
+      - "Handoff only borrows bounded prior read snapshots from the original target owner, without IO or child edit authorization."
+      - "TurnStarted records adopted Shell facts; continuous deltas and replayable hydration drive the same optional projection. Supplier, reasoning and memory behavior remain unchanged."
   - id: capability.agent-execution-efficiency
     kind: capability
     label: Focused execution, atomic same-file edits and context source statistics
@@ -2097,6 +2118,10 @@ nodes:
       - "Menus append editable drafts through the scoped existing receiver; only an explicit send admits context."
       - "Capsule IDs are independent typed references and never share URLs; the target store validates source history again."
 edges:
+  - from: capability.focused-investigation-shell
+    to: capability.agent-execution-efficiency
+    type: extends-bounded-investigation
+    rank: must-inspect
   - from: capability.pet-market
     to: capability.quick-conversation
     type: supplies-downloaded-appearance-to
