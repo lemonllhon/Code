@@ -2,6 +2,22 @@
 
 ## 产品规则
 
+### v3.21.8 能力发现与品牌标识发行（2026-10-28）
+
+- 根 `package.json` 的桌面版本由 `3.21.7` 更新为 `3.21.8`。
+- 发行包含 `v3.21.7` 之后的全部 21 个提交，按主题：
+  - **上下文与工具**：`088bfd67` 请求级能力发现、`560eb5aa` 会话运行时分分组工具、`1227402a` 按任务上下文选择专家工具、`47f12079` 聚焦调查与阶段化技能加载、`98ab4fca` 无额外检索地观察上下文来源、`d1380db9` 共享聚焦调查指引、`d69363d9` 不依赖 shell 的有界搜索、`d038efd3` 有界调查证据移交、`95ddef63` 同文件替换原子化、`a11253c5` 单次工具调用内自适应上下文、`e3cab1b6` 适用操作前加载阶段指引、`dc0b3858` 避免后续调用时保持连贯上下文、`03f97990` 格式化后的新鲜度限定与版本守卫。
+  - **品牌**：`c6bbdfab` 采用火焰回望狐狸标识，新增 `brand:sync` 脚本与 `sharp` 开发依赖。
+  - **供应商与运行时**：`e474c0db` 供应商 OAuth 升级与账号自动刷新、`09bda96a` 项目环境投影与字面 cwd 保留。
+  - **UI**：`b11b0907` API Key 录入精简与资源管理器本地化同步、`0ee1882a` 设置加载闪烁与空侧栏提示、`f96b2f9e` 项目文件夹行与来源指示紧凑。
+  - **生成物与文档**：`c328bb3f` node-repl 声明映射同步、`340e0e02` 工具延迟期间保护自动记忆与历史召回。
+- 库存输入由 3025 增至 3026：`package.json` 新增 `sharp` 开发依赖，使依赖图新增一个输入文件（根集合变化），该变化已随 tag 后提交重生成；本次发行重跑生成器后**只同步根 manifest 摘要**，`worker-source.ts` 生成产物在提交内已与库存哈希一致（`0b967124`），发行提交不改动它。
+- 许可复核（2026-10-28）：`sharp` 带入 8 个 `@img/sharp-*`（LGPL-3.0-or-later），首次使 `licenses.mjs check` 失败。复核确认它们仅在 `scripts/sync-brand-assets.mjs` 生成品牌图标时使用，属 `devDependencies`、生产依赖图中 0 条，安装包与手机端产物都不含 libvips，LGPL 源码提供义务不随分发产生；按既有 lightningcss 先例在 `WEAK_ALLOW` 登记结论（`weakAllowReason` 对 `isProd` 仍返回 null，进入生产图会重新失败）。
+- 新建附注 tag `v3.21.8`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.21.7 遥测追踪与宠物任务气泡发行（2026-10-26）
 
 - 根 `package.json` 的桌面版本由 `3.21.6` 更新为 `3.21.7`。

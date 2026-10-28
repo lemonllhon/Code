@@ -87,7 +87,16 @@ function classify(raw) {
 for (const r of installed.values()) r.bucket = classify(r.license);
 
 // ---------- 构建工具许可标识复核（不是二进制发行义务豁免） ----------
-const WEAK_ALLOW = [[/^lightningcss/, "当前仅构建依赖；进入生产图时需重新核对 MPL 源码提供义务"]];
+const WEAK_ALLOW = [
+  [/^lightningcss/, "当前仅构建依赖；进入生产图时需重新核对 MPL 源码提供义务"],
+  // 复核结论（2026-10-28）：sharp 仅在 scripts/sync-brand-assets.mjs 生成品牌图标时使用，
+  // 属 devDependencies 且不在生产依赖图（readWorkspaceProductionGraph 中 0 条），
+  // 安装包与手机端产物均不包含 libvips，因此 LGPL 的源码提供义务不随分发产生。
+  [
+    /^@img\/sharp/,
+    "仅品牌图标生成脚本使用，devDependencies 且不在生产图；安装包不含 libvips，LGPL 不随分发",
+  ],
+];
 function weakAllowReason(r) {
   if (r.isProd) return null;
   for (const [re, why] of WEAK_ALLOW) if (re.test(r.name)) return why;
