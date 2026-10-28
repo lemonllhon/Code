@@ -18,15 +18,10 @@ export interface LegacyExploreSystemPromptOptions extends ExploreAgentPromptOpti
 }
 
 export function buildExploreAgentPrompt(options: ExploreAgentPromptOptions): string {
-  const searchGuidelines = options.embeddedSearchEnabled
-    ? [
-        "- Use `find` via Bash for broad file pattern matching",
-        "- Use `grep` via Bash for searching file contents with regex",
-      ]
-    : [
-        "- Use Glob for broad file pattern matching",
-        "- Use Grep for searching file contents with regex",
-      ];
+  const searchGuidelines = [
+    "- Use Glob for candidate paths within the relevant directory, then Grep for scoped content search. Use explicit glob and limit/offset parameters; empty results are valid.",
+    "- Resolve only the remaining question. Reuse supplied investigation evidence; expand to another owner only when a concrete dependency requires it.",
+  ];
   const bashReadOnlyCommands = options.embeddedSearchEnabled
     ? "ls, git status, git log, git diff, find, grep, cat, head, tail"
     : "ls, git status, git log, git diff, find, cat, head, tail";

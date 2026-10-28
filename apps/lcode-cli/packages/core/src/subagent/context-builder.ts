@@ -13,6 +13,7 @@ import { buildCurrentDateSection } from "../context/sections/current-date.js";
 import { buildRequestUserContextSection } from "../context/sections/request-user-context.js";
 import { buildSkillsSection } from "../context/sections/skills.js";
 import { estimateTokens } from "../context/utils.js";
+import { FOCUSED_EXECUTION_PROMPT } from "../context/focused-investigation.js";
 import { buildSubagentCommonNotes, buildSubagentEnvironmentContext } from "./system-prompt.js";
 
 export interface SubagentContextBuilderConfig {
@@ -125,7 +126,7 @@ function buildSubagentContextSections(config: SubagentContextBuilderConfig): Con
       source: "subagent_notes",
       cacheHint: "stable",
       // LCode by design：后续 Subagent system block 统一自带双换行左边界。
-      content: `\n\n${buildSubagentCommonNotes()}`,
+      content: `\n\n${buildSubagentCommonNotes()}\n\n${FOCUSED_EXECUTION_PROMPT}`,
     }),
     createSubagentSection({
       name: "Subagent Environment",

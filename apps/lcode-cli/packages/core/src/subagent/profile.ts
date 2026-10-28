@@ -69,7 +69,7 @@ export function createBuiltInExploreAgentProfile(
   return {
     name: EXPLORE_AGENT_TYPE,
     description:
-      'Read-only search agent for broad fan-out searches - when answering means sweeping many files, directories, or naming conventions and you only need the conclusion, not the file dumps. It reads excerpts rather than whole files, so it locates code; it doesn\'t review or audit it. Specify search breadth: "medium" for moderate exploration, "very thorough" for multiple locations and naming conventions.',
+      "Read-only search agent for a remaining question that needs multiple files. Reuse supplied investigation evidence and start in the affected module. A known file or local change is usually handled directly. It reads excerpts to locate code, not to perform a full review. Specify the remaining question and search breadth; expand only for concrete dependencies.",
     color: "cyan",
     injectAgentsMd: false,
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
