@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { NewTaskButtonGroup } from "@/NewTaskButtonGroup.js";
+import { preloadSettingsPage } from "@/root/LazySettingsPage.js";
 import { selectWorkspaceLCodeState, useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
 import { useLCodeStore } from "@/store/StoreProvider.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
@@ -309,6 +310,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
             onLocaleChange={handleLocaleChange}
             onThemeChange={handleThemeChange}
             onSettingsButtonClick={openSettingsTab}
+            onSettingsButtonIntent={preloadSettingsPage}
             remoteControlPanel={
               showRemoteControlFooterEntry ? (
                 <MobileRemoteControlPanel

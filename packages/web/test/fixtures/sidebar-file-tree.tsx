@@ -58,7 +58,9 @@ function Fixture() {
   const [request, setRequest] = useState<SidebarFileTreeOpenRequest | null>(null);
   const execution = useActiveExecutionWorkspace(origin, undefined, "cold-session");
   useEffect(() => {
-    tabStore.getState().addTab(origin);
+    tabStore.getState().addTab(origin, {
+      availability: params.has("unavailable") ? "unavailable-local-directory" : "available",
+    });
     useLCodeSessionStore.getState().setActiveTaskId(origin, "cold-session");
     setReady(true);
   }, [tabStore]);

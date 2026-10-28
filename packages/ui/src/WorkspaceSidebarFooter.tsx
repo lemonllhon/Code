@@ -86,6 +86,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   onLocaleChange,
   onThemeChange,
   onSettingsButtonClick,
+  onSettingsButtonIntent,
   remoteControlPanel,
   onLogin,
   onLogout,
@@ -99,6 +100,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   onLocaleChange: (value: string) => void;
   onThemeChange: (value: string) => void;
   onSettingsButtonClick?: () => void;
+  onSettingsButtonIntent?: () => void;
   /**
    * 远程控制快捷入口（身份入口与设置按钮之间）的弹框内容，即独立的手机配对块
    * MobileRemoteControlPanel；不传则不渲染入口，平台门禁与 workspace 上下文由调用方决定。
@@ -428,6 +430,10 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
               data-testid={TID_TASK_SETTINGS_BUTTON}
               aria-label={settingsButtonLabel}
               disabled={!onSettingsButtonClick}
+              onPointerEnter={
+                settingsButtonMode === "settings" ? onSettingsButtonIntent : undefined
+              }
+              onFocus={settingsButtonMode === "settings" ? onSettingsButtonIntent : undefined}
               onClick={onSettingsButtonClick}
             >
               <Settings className="size-4" />

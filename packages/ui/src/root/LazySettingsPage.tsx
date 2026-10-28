@@ -1,10 +1,15 @@
 import { lazy, Suspense, type ComponentProps } from "react";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
-// Root 两个设置入口共用一次加载；设置功能未打开时不解析其插件、统计和迁移面板。
-const SettingsPage = lazy(() =>
-  import("@/SettingsPage.js").then((module) => ({ default: module.SettingsPage })),
-);
+// Root 两个设置入口与意图预加载共用模块；没有打开意图时不解析设置面板。
+const loadSettingsPage = () =>
+  import("@/SettingsPage.js").then((module) => ({ default: module.SettingsPage }));
+const SettingsPage = lazy(loadSettingsPage);
+
+export function preloadSettingsPage() {
+  // 鼠标移入和键盘聚焦提前加载同一模块；预加载失败由实际打开时的错误边界处理。
+  void loadSettingsPage().catch(() => {});
+}
 
 export function LazySettingsPage(props: ComponentProps<typeof SettingsPage>) {
   const { intl } = useLCodeIntl();
@@ -12,7 +17,8 @@ export function LazySettingsPage(props: ComponentProps<typeof SettingsPage>) {
     <Suspense
       fallback={
         <div
-          className="flex h-full items-center justify-center text-ui-base text-foreground-subtle"
+          // 工作区隐藏后，透明占位会露出原生 Acrylic/vibrancy，造成设置打开前的模糊闪屏。
+          className="flex h-full items-center justify-center bg-background text-ui-base text-foreground-subtle"
           role="status"
           aria-busy="true"
         >

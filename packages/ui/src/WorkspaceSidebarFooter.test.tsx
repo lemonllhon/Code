@@ -31,7 +31,7 @@ const { WorkspaceSidebarFooter } = await import("./WorkspaceSidebarFooter.js");
   documentElement: {
     classList: { toggle() {}, add() {}, remove() {} },
     hasAttribute: () => false,
-    style: {},
+    style: { removeProperty() {} },
   },
   querySelector: () => null,
   createElement: () => ({}),

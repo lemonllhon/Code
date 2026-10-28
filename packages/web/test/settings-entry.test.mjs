@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+
+// Vite 热更新会为同一模块附加版本参数，闸门仍须覆盖动态加载请求。
+const settingsModuleRequest = /\/SettingsPage\.tsx(?:\?.*)?$/;
+
+test(
+  "settings entry keeps lazy loading opaque and preloads only on settings intent",
+  { timeout: 240_000 },
+  async (t) => {
+    const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
+
+    async function pageFor(
+      t,
+      { width = 1280, language = "zh", theme = "zai-dark", ...flags } = {},
+    ) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(10_000);
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      let release;
+      let requests = 0;
+      const held = new Promise((resolve) => {
+        release = resolve;
+      });
+      await page.route(settingsModuleRequest, async (route) => {
+        requests++;
+        await held;
+        await route.continue();
+      });
+      t.after(async () => {
+        release();
+        await page.close();
+        assert.deepEqual(errors, [], diagnostics());
+      });
+      const query = new URLSearchParams({ lang: language, theme, ...flags });
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/settings-entry.html?${query}`);
+      await page.getByTestId("task-settings-button").waitFor();
+      assert.equal(requests, 0, "the fresh workspace must not import SettingsPage eagerly");
+      assert.equal(await page.getByTestId("settings-page").count(), 0);
+      return { page, release, requestCount: () => requests };
+    }
+
+    async function readFallback(page) {
+      const status = page.getByRole("status");
+      await status.waitFor();
+      assert.equal(await status.getAttribute("aria-busy"), "true");
+      assert.equal(await page.getByTestId("settings-page").count(), 0);
+      assert.equal(
+        await page.locator("main[data-active-nav]").getAttribute("data-active-nav"),
+        "settings",
+      );
+      return status.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const bounds = element.getBoundingClientRect();
+        const context = document.createElement("canvas").getContext("2d");
+        const rgba = (color) => {
+          context.clearRect(0, 0, 1, 1);
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+          return [...context.getImageData(0, 0, 1, 1).data];
+        };
+        const ancestors = [];
+        for (let node = element; node; node = node.parentElement) {
+          const current = getComputedStyle(node);
+          ancestors.push({
+            opacity: current.opacity,
+            filter: current.filter,
+            backdropFilter: current.backdropFilter,
+            animation: current.animationName,
+            transition: current.transitionDuration,
+          });
+        }
+        return {
+          background: rgba(style.backgroundColor),
+          themeBackground: rgba(style.getPropertyValue("--color-background")),
+          bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
+          viewport: { width: innerWidth, height: innerHeight },
+          ancestors,
+        };
+      });
+    }
+
+    function assertOpaqueFallback(appearance) {
+      assert.equal(
+        appearance.background[3],
+        255,
+        "pending settings must paint an opaque background (alpha 1)",
+      );
+      assert.deepEqual(
+        appearance.background,
+        appearance.themeBackground,
+        "loading must use the current theme background",
+      );
+      assert.deepEqual(
+        appearance.bounds,
+        { x: 0, y: 0, ...appearance.viewport },
+        "loading must cover the full viewport",
+      );
+      for (const style of appearance.ancestors) {
+        assert.equal(style.opacity, "1");
+        assert.equal(style.filter, "none");
+        assert.equal(style.backdropFilter, "none");
+        assert.equal(style.animation, "none");
+        assert.ok(
+          style.transition.split(",").every((duration) => Number.parseFloat(duration) === 0),
+        );
+      }
+    }
+
+    for (const width of [1280, 390]) {
+      for (const language of ["zh", "en"]) {
+        for (const theme of ["zai-dark", "zai-light"]) {
+          await t.test(
+            `first click ${width}px ${language} ${theme} preserves draft and module cache`,
+            async (t) => {
+              const { page, release, requestCount } = await pageFor(t, { width, language, theme });
+              const draft = page.getByTestId("workspace-draft");
+              await draft.fill("Draft survives settings navigation");
+              await page.getByTestId("workspace-mounts").filter({ hasText: "1" }).waitFor();
+              const requested = page.waitForRequest(settingsModuleRequest);
+              // click 自身会移入并聚焦；模块闸门保证提前加载也不能抢走真实 pending 场景。
+              await page.getByTestId("task-settings-button").click();
+              await requested;
+              assert.equal(requestCount(), 1);
+              const appearance = await readFallback(page);
+              assert.match(
+                await page.getByRole("status").innerText(),
+                language === "zh" ? /加载/ : /Loading/,
+              );
+              release();
+              await page.getByTestId("settings-page").waitFor();
+              await page.getByTestId("settings-back-button").click();
+              await draft.waitFor();
+              assert.equal(await draft.inputValue(), "Draft survives settings navigation");
+              assert.equal(await page.getByTestId("workspace-mounts").innerText(), "1");
+              assert.equal(
+                await page.locator("main[data-active-nav]").getAttribute("data-active-nav"),
+                "workspace",
+              );
+              await page.getByTestId("task-settings-button").click();
+              await page.getByTestId("settings-page").waitFor();
+              assert.equal(requestCount(), 1, "reopening must reuse the loaded browser module");
+              assertOpaqueFallback(appearance);
+            },
+          );
+        }
+      }
+    }
+
+    for (const intent of ["hover", "focus"]) {
+      await t.test(`${intent} preloads before navigation without mounting settings`, async (t) => {
+        const { page, release, requestCount } = await pageFor(t);
+        const settings = page.getByTestId("task-settings-button");
+        const requested = page.waitForRequest(settingsModuleRequest, { timeout: 5_000 });
+        // 先注册失败处理，旧实现不预加载时明确失败，避免测试自身制造未处理拒绝。
+        const observed = requested.then(
+          (request) => request,
+          () => null,
+        );
+        await settings[intent]();
+        const request = await observed;
+        assert.ok(request, `${intent} must request SettingsPage before click`);
+        assert.equal(requestCount(), 1);
+        assert.equal(
+          await page.locator("main[data-active-nav]").getAttribute("data-active-nav"),
+          "workspace",
+        );
+        assert.equal(await page.getByTestId("settings-page").count(), 0);
+        assert.equal(await page.locator('[role="status"][aria-busy="true"]').count(), 0);
+        assert.equal(await page.getByTestId("workspace-draft").isVisible(), true);
+        release();
+        // 等同一 URL 的模块求值完成；依赖也已就绪，仍不挂载设置页或改变导航。
+        await page.evaluate((url) => import(url).then(() => {}), request.url());
+        assert.equal(await page.getByTestId("settings-page").count(), 0);
+        assert.equal(
+          await page.locator("main[data-active-nav]").getAttribute("data-active-nav"),
+          "workspace",
+        );
+        await page.getByTestId("workspace-draft").focus();
+        await page.mouse.move(0, 0);
+        await settings.hover();
+        await settings.focus();
+        await settings.click();
+        await page.getByTestId("settings-page").waitFor();
+        assert.equal(
+          requestCount(),
+          1,
+          "repeated hover/focus and open must share the browser module cache",
+        );
+      });
+    }
+
+    for (const theme of ["zai-dark", "zai-light"]) {
+      await t.test(`entry without workspace has an opaque ${theme} fallback`, async (t) => {
+        const { page, release, requestCount } = await pageFor(t, {
+          width: 390,
+          theme,
+          empty: "1",
+        });
+        await page.getByTestId("task-settings-button").click();
+        const appearance = await readFallback(page);
+        assert.equal(requestCount(), 1);
+        assert.equal(await page.getByTestId("workspace-draft").count(), 0);
+        release();
+        await page.getByTestId("settings-page").waitFor();
+        assertOpaqueFallback(appearance);
+      });
+    }
+
+    await t.test("back-mode footer hover and focus never import settings", async (t) => {
+      const { page, requestCount } = await pageFor(t, { back: "1" });
+      const back = page.getByTestId("task-settings-button");
+      assert.equal(await back.getAttribute("aria-label"), "返回工作区");
+      await back.hover();
+      await back.focus();
+      assert.equal(await page.getByTestId("workspace-draft").isVisible(), true);
+      assert.equal(requestCount(), 0);
+      assert.equal(await page.getByTestId("settings-page").count(), 0);
+      assert.equal(
+        await page.locator("main[data-active-nav]").getAttribute("data-active-nav"),
+        "workspace",
+      );
+    });
+  },
+);

@@ -100,6 +100,15 @@ export function ControlHintTooltip({
     </span>
   );
 
+  const hasTitle =
+    typeof title === "string"
+      ? title.trim().length > 0
+      : title != null && typeof title !== "boolean";
+  // 新建任务可用时 title 为空；仍创建 Radix 提示会在悬停时画出无文字的白色气泡。
+  if (!hasTitle && !description?.trim() && !shortcut?.trim()) {
+    return trigger;
+  }
+
   // 大会话会为每条消息动作渲染大量 ControlHintTooltip，逐个创建 Provider
   // 会把 Radix 上下文树放大到消息数量级；共享 Provider 统一放在 Root。
   const tooltip = (

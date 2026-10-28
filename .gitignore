@@ -260,6 +260,10 @@ nul
 
 # 文件树在冷会话、工作树与远端断连时的永久侧栏回归。
 !/packages/web/test/sidebar-file-tree.test.mjs
+!/packages/web/test/sidebar-hover-hints.test.mjs
+!/packages/web/test/settings-entry.test.mjs
+!/packages/web/test/fixtures/settings-entry.html
+!/packages/web/test/fixtures/settings-entry.tsx
 !/packages/web/test/fixtures/sidebar-file-tree.html
 !/packages/web/test/fixtures/sidebar-file-tree.tsx
 !/packages/web/test/fixtures/sidebar-file-tree-service.ts
