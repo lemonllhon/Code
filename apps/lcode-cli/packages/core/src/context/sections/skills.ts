@@ -37,7 +37,11 @@ export function buildSkillsSection(options: SkillsSectionOptions): ContextSectio
 }
 
 function buildSkillsContent(skills: SkillMetadata[], budget: number): string {
-  const lines = ["The following skills are available for use with the Skill tool:", ""];
+  const lines = [
+    "The following skills are available for use with the Skill tool:",
+    "Catalog only: load each skill before its applicable operation; defer later-stage browser manuals. Explicit prerequisites and test-design requirements take precedence.",
+    "",
+  ];
 
   const sortedSkills = [...skills].sort((a, b) =>
     skillDisplayName(a).localeCompare(skillDisplayName(b)),
