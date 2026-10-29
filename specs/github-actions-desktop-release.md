@@ -2,6 +2,16 @@
 
 ## 产品规则
 
+### v3.21.9 桌面宿主诊断保留发行（2026-10-29）
+
+- 根 `package.json` 的桌面版本由 `3.21.8` 更新为 `3.21.9`。
+- 发行包含 `v3.21.8` 之后的全部 1 个提交：`6dc77b0b` 的桌面 host stderr 与致命诊断保留（启动失败时不再丢失宿主进程的诊断输出）。v3.21.8 已发布，新版本必须包含其后的源码，不能复用同一提交或仅改版本号。
+- 本轮未改动任何库存输入（`package.json`、锁文件、`third-party/*` 与 `worker-source.ts` 均未变），库存输入仍为 3026；`worker-source.ts` 生成产物在提交内已与库存哈希一致（`0b967124`），发行提交不改动它。重跑生成器后只允许根 manifest 摘要变化；若出现其他漂移，先停下核对再提交。
+- 新建附注 tag `v3.21.9`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.21.8 能力发现与品牌标识发行（2026-10-28）
 
 - 根 `package.json` 的桌面版本由 `3.21.7` 更新为 `3.21.8`。
