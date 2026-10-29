@@ -2,6 +2,20 @@
 
 ## 产品规则
 
+### v3.22.1 上下文压缩生命周期与 macOS 打包身份发行（2026-10-29）
+
+- 根 `package.json` 的桌面版本由 `3.22.0` 更新为 `3.22.1`（补丁版本）。
+- 发行包含 `v3.22.0` 之后的全部 5 个提交，按主题：
+  - **上下文压缩**：`ce453794` 的原生与后台压缩生命周期（可移植转录、作用域候选、后台候选与持久化存储）、`88e4210d` 的首次发送不阻塞的持久压缩准备（恢复作用域候选、运行时空闲预生成摘要、有界工具结果事实、共享请求字节守卫、Agent 构建溯源）。
+  - **用量语义**：`5c56cd46` 区分未上报的缓存用量与真实零，协议快照与用量状态栏同步覆盖。
+  - **备份**：`eccdf32d` 大型 Git 归档 JSON 改为流式序列化，避免整包驻留内存。
+  - **发行与打包**：`ec82aaf4` 隔离 macOS 应用身份（新增 `macos-app-identity`、`macos-launcher-uuid` 脚本与测试，调整签名、electron-builder 与发布工作流）并刷新 OAuth worker。
+- 库存根集合仍为 3026 项；`worker-source.ts` 随供应商回填刷新，哈希由 `0b967124…` 变为 `d7867435…`，已在 tag 后提交内与库存记录一致。发行提交重跑生成器后只允许根 manifest 摘要（版本字段）变化；若出现其他漂移，先停下核对再提交。
+- 新建附注 tag `v3.22.1`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.22.0 上下文边界与模型过载分类发行（2026-10-29）
 
 - 根 `package.json` 的桌面版本由 `3.21.9` 更新为 `3.22.0`（次版本号提升）。
