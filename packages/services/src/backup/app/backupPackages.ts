@@ -3,7 +3,7 @@ import type { BackupReference, BackupSnapshot } from "../contract.js";
 import type { BackupEnginePorts } from "./ports.js";
 import type { createBackupCatalog } from "./backupCatalog.js";
 import { backupMarkerSchema } from "../domain/backupSchemas.js";
-import { canonicalBackupJson } from "../domain/backupRules.js";
+import { backupJsonChunks, canonicalBackupJsonChunks } from "../domain/backupJson.js";
 const ROOT = "lcode-backup/v2/";
 const packageSchema = z
   .object({
@@ -27,17 +27,15 @@ export function createBackupPackages(
         destination.get(`${ROOT}${reference.id}/manifest.json`),
         destination.get(`${ROOT}${reference.id}/archive.json`),
       ]);
-      if (
-        !marker ||
-        !archive ||
-        ports.digest(new TextDecoder().decode(archive)) !== entry.archiveDigest
-      )
+      if (!marker || !archive || ports.digest(archive) !== entry.archiveDigest)
         throw new Error("Backup archive is missing or damaged");
-      return JSON.stringify({
-        version: "lcode-backup-package/v2",
-        manifest: new TextDecoder().decode(marker),
-        archive: new TextDecoder().decode(archive),
-      });
+      return [
+        ...backupJsonChunks({
+          version: "lcode-backup-package/v2",
+          manifest: new TextDecoder().decode(marker),
+          archive: new TextDecoder().decode(archive),
+        }),
+      ].join("");
     },
     async importArchive(text: string) {
       if (text.length > 800 * 1024 * 1024)
@@ -55,7 +53,7 @@ export function createBackupPackages(
       if (
         snapshot.kind !== entry.version.kind ||
         snapshot.targetKey !== entry.version.targetKey ||
-        ports.digest(canonicalBackupJson(snapshot)) !== entry.fingerprint
+        ports.digest(canonicalBackupJsonChunks(snapshot)) !== entry.fingerprint
       )
         throw new Error("Backup package manifest mismatch");
       const destination = await ports.destination("local");

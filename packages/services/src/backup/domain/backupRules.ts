@@ -1,15 +1,8 @@
 import type { BackupPolicy, BackupSelection, BackupVersion } from "../contract.js";
+import { canonicalBackupJsonChunks } from "./backupJson.js";
 
 export function canonicalBackupJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalBackupJson).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    return `{${Object.entries(value)
-      .filter(([, item]) => item !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalBackupJson(item)}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
+  return [...canonicalBackupJsonChunks(value)].join("");
 }
 export function backupSelectionKey(selection?: BackupSelection | null): string {
   if (!selection) return "all";

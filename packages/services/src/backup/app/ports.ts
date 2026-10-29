@@ -66,7 +66,7 @@ export interface BackupEnginePorts {
   currentRevision?(location: BackupLocation): Promise<string>;
   validatePolicy?(policy: Omit<BackupPolicy, "revision">): Promise<void>;
   id(): string;
-  digest(value: string): string;
+  digest(value: string | Uint8Array | Iterable<string>): string;
   exclusive<T>(operation: () => Promise<T>): Promise<T>;
   state<T>(operation: (state: BackupEngineState) => T | Promise<T>): Promise<T>;
   sources: Partial<Record<BackupSnapshot["kind"], BackupSourcePort>>;

@@ -13,6 +13,8 @@ import {
 import { mkdir, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWritePrivateTextFile } from "@lcode/shared/node";
+import { backupJsonChunks } from "../domain/backupJson.js";
+import { encodeBackupEnvelope } from "./backupEnvelope.js";
 // v1 恢复工具包固定 KDF 参数，不能随 Node 默认参数变化使已有工具包无法解锁。
 const scrypt = (password: string, salt: Uint8Array, length: number) =>
   new Promise<Buffer>((resolve, reject) =>
@@ -33,9 +35,13 @@ function encrypt(value: unknown, key: Buffer, aad: string) {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(aad));
+  const ciphertext: Buffer[] = [];
+  // 256 MiB Git 快照会经两次 Base64 放大；逐块加密，不构造整份 JSON 明文。
+  for (const chunk of backupJsonChunks(value)) ciphertext.push(cipher.update(chunk, "utf8"));
+  ciphertext.push(cipher.final());
   return {
     iv: iv.toString("base64"),
-    data: Buffer.concat([cipher.update(JSON.stringify(value)), cipher.final()]).toString("base64"),
+    ciphertext,
     tag: cipher.getAuthTag().toString("base64"),
   };
 }
@@ -67,14 +73,17 @@ export function createBackupCrypto(
         { key: pair.publicKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" },
         key,
       ).toString("base64");
+      const encrypted = encrypt(value, key, `lcode-backup/v2:${keyId}`);
       return {
-        bytes: Buffer.from(
-          JSON.stringify({
+        bytes: encodeBackupEnvelope(
+          {
             version: 2,
             keyId,
             wrapped,
-            ...encrypt(value, key, `lcode-backup/v2:${keyId}`),
-          }),
+            iv: encrypted.iv,
+          },
+          encrypted.ciphertext,
+          encrypted.tag,
         ),
         keyId,
       };
@@ -119,13 +128,12 @@ export function createBackupCrypto(
       }
       const salt = randomBytes(16);
       const key = (await scrypt(password, salt, 32)) as Buffer;
-      return JSON.stringify({
-        version: 1,
-        kdf: "scrypt",
-        keyId,
-        salt: salt.toString("base64"),
-        ...encrypt({ keys: ring }, key, `lcode-recovery/v1:${keyId}`),
-      });
+      const encrypted = encrypt({ keys: ring }, key, `lcode-recovery/v1:${keyId}`);
+      return encodeBackupEnvelope(
+        { version: 1, kdf: "scrypt", keyId, salt: salt.toString("base64"), iv: encrypted.iv },
+        encrypted.ciphertext,
+        encrypted.tag,
+      ).toString("utf8");
     },
     async importKeys(text: string, password: string) {
       let pairs: { privateKey: string; publicKey: string }[];

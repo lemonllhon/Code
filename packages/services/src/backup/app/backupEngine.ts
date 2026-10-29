@@ -9,11 +9,8 @@ import type {
   BackupSnapshot,
   IBackupLifecycleService,
 } from "../contract.js";
-import {
-  canonicalBackupJson,
-  retainedBackupCandidates,
-  validateBackupPolicy,
-} from "../domain/backupRules.js";
+import { retainedBackupCandidates, validateBackupPolicy } from "../domain/backupRules.js";
+import { canonicalBackupJsonChunks } from "../domain/backupJson.js";
 import type { BackupEnginePorts } from "./ports.js";
 const ROOT = "lcode-backup/v2/";
 function validateOperation(id: string) {
@@ -146,7 +143,7 @@ export function createBackupEngine(ports: BackupEnginePorts) {
           if (
             snapshot.kind !== entry.version.kind ||
             snapshot.targetKey !== entry.version.targetKey ||
-            ports.digest(canonicalBackupJson(snapshot)) !== entry.fingerprint
+            ports.digest(canonicalBackupJsonChunks(snapshot)) !== entry.fingerprint
           )
             throw new Error("Backup manifest does not match archive");
         }

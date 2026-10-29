@@ -64,7 +64,12 @@ function fixture() {
   const ports: BackupEnginePorts = {
     now: () => clock,
     id: () => `id-${++serial}`,
-    digest: (x) => createHash("sha256").update(x).digest("hex"),
+    digest(value) {
+      const hash = createHash("sha256");
+      if (typeof value === "string" || value instanceof Uint8Array) hash.update(value);
+      else for (const chunk of value) hash.update(chunk);
+      return hash.digest("hex");
+    },
     exclusive: (fn) => fn(),
     state: async (fn) => fn(state),
     sources: {
@@ -100,6 +105,36 @@ function fixture() {
     writes: () => writes,
   };
 }
+test("offline export escapes large archives in bounded pieces and preserves import compatibility", async () => {
+  const f = fixture();
+  f.setContent("a".repeat(3 * 1024 * 1024));
+  await f.engine.service.backupNow({ kind: "providers", operationId: "large" });
+  const version = (await f.engine.service.listBackups("local"))[0]!;
+  const original = JSON.stringify;
+  JSON.stringify = ((value: unknown, ...args: unknown[]) => {
+    if (typeof value === "string") assert.ok(value.length <= 65536);
+    assert.ok(
+      !(value && typeof value === "object" && "archive" in value),
+      "the full archive must not be passed to native JSON.stringify",
+    );
+    return Reflect.apply(original, JSON, [value, ...args]);
+  }) as typeof JSON.stringify;
+  let exported: string;
+  try {
+    exported = await f.engine.service.exportBackupArchive({
+      id: version.id,
+      location: "local",
+      locationRevision: version.locationRevision,
+    });
+  } finally {
+    JSON.stringify = original;
+  }
+  assert.ok(JSON.parse(exported).archive.length > 3 * 1024 * 1024);
+  const fresh = fixture();
+  const imported = await fresh.engine.service.importBackupArchive(exported, "large-import");
+  assert.equal(imported.id, version.id);
+});
+
 test("unchanged backups make no new writes and failed destination alone is retried", async () => {
   const f = fixture();
   f.fail(true);

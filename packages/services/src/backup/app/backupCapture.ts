@@ -3,6 +3,7 @@ import type { BackupEnginePorts, BackupObjectStore, BackupSourcePort } from "./p
 import type { createBackupCatalog } from "./backupCatalog.js";
 import { backupRequestSchema } from "../domain/backupSchemas.js";
 import { canonicalBackupJson, backupSelectionKey } from "../domain/backupRules.js";
+import { canonicalBackupJsonChunks } from "../domain/backupJson.js";
 const ROOT = "lcode-backup/v2/";
 export function createBackupCapture(
   ports: BackupEnginePorts,
@@ -27,7 +28,7 @@ export function createBackupCapture(
     if (!stores.length) throw new Error("No backup location selected");
     const sourceId = await ports.state((state) => state.sourceId);
     const scope = backupSelectionKey(data.selection);
-    const fingerprint = ports.digest(canonicalBackupJson(data));
+    const fingerprint = ports.digest(canonicalBackupJsonChunks(data));
     const targetHash = ports.digest(`${data.targetKey}:${scope}`).slice(0, 24);
     const intentKey = ports.digest(
       canonicalBackupJson([data.kind, data.targetKey, scope, fingerprint]),
@@ -54,7 +55,7 @@ export function createBackupCapture(
       const staged = await ports.staging?.get(`${ROOT}${id}/archive.json`);
       if (staged) {
         const snapshot = await ports.open(staged);
-        if (ports.digest(canonicalBackupJson(snapshot)) !== fingerprint)
+        if (ports.digest(canonicalBackupJsonChunks(snapshot)) !== fingerprint)
           throw new Error("Staged backup content does not match its admission");
         archive = { bytes: staged, keyId: JSON.parse(new TextDecoder().decode(staged)).keyId };
       } else {
@@ -108,7 +109,7 @@ export function createBackupCapture(
           keyId: archive.keyId,
           format: 2,
         };
-        const archiveDigest = ports.digest(new TextDecoder().decode(archive.bytes));
+        const archiveDigest = ports.digest(archive.bytes);
         const marker = await ports.seal({ version, fingerprint, archiveDigest });
         await store.put(`${ROOT}${id}/archive.json`, archive.bytes);
         await store.put(`${ROOT}${id}/manifest.json`, marker.bytes);

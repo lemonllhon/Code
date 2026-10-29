@@ -126,7 +126,12 @@ export function createGitBackupLifecycle(
   const engine = createBackupEngine({
     now: options.now ?? Date.now,
     id: randomUUID,
-    digest: (value) => createHash("sha256").update(value).digest("hex"),
+    digest(value) {
+      const hash = createHash("sha256");
+      if (typeof value === "string" || value instanceof Uint8Array) hash.update(value);
+      else for (const chunk of value) hash.update(chunk);
+      return hash.digest("hex");
+    },
     state,
     sources,
     destinations,
