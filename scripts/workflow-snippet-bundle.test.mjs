@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { copyAgentProvenanceInputs } from "./agent-build-provenance.fixture.mjs";
 import { copyFile, cp, mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -25,6 +26,7 @@ test("new agent bundle and corrected authoring guidance survive actual staging",
   const bundleTarget = resolve(fixtureRoot, sourceBundle);
   await mkdir(dirname(bundleTarget), { recursive: true });
   await copyFile(resolve(repoRoot, sourceBundle), bundleTarget);
+  await copyAgentProvenanceInputs(fixtureRoot);
   for (const path of [lemon, cua])
     await cp(resolve(repoRoot, path), resolve(fixtureRoot, path), { recursive: true });
   const platformKey = `${process.platform}-${process.arch}`;

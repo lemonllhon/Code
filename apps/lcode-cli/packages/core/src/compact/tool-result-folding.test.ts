@@ -43,3 +43,28 @@ test("exact dedup requires tool, full input, explicit version, content and mutat
   for (const index of [0, 2, 3, 4, 5, 6]) assert.doesNotMatch(results[index]!, /Exact duplicate/);
   assert.match(results[1]!, /contentHash/);
 });
+
+test("command and search folding preserves explicit conclusions and paths without inventing success", () => {
+  const command = toolResultPreview(
+    JSON.stringify({
+      exitCode: 1,
+      stdout: "irrelevant\n".repeat(5_000) + "Tests: 2 failed, 10 passed",
+      stderr: "error TS123: fixture",
+    }),
+    "Bash",
+  );
+  assert.match(command, /exitCode: 1/);
+  assert.match(command, /2 failed/);
+  assert.match(command, /TS123/);
+  assert.ok(command.length < 1200);
+  const matches = toolResultPreview(
+    JSON.stringify({
+      matches: [{ path: "C:\\fixture\\source.ts", line: 42, text: "matched declaration" }],
+    }),
+    "Grep",
+  );
+  assert.match(matches, /C:\\fixture\\source.ts:42/);
+  assert.match(matches, /matched declaration/);
+  assert.match(toolResultPreview("silent output", "Bash"), /Partial historical preview/);
+  assert.doesNotMatch(toolResultPreview("silent output", "Bash"), /exitCode|succeeded/);
+});

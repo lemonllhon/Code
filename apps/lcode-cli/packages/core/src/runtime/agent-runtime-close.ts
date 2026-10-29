@@ -1,4 +1,5 @@
 import { settleSessionStoreDependentCloseWork } from "./methods/session-store-dependent-close-work.js";
+import { cancelIdleBackgroundCompact } from "./methods/compact-background-idle.js";
 import type { AgentRuntimeInternal } from "./internal.js";
 import { isTerminalRuntimeTask } from "../runtime-task/registry.js";
 import { disposeNodeReplSession } from "../tool/handlers/node-repl.js";
@@ -111,7 +112,14 @@ export function beginShutdown(this: AgentRuntimeCloseContext): void {
   // ExecutionPort.close() 会把后台 Bash 收口为 cancelled；若允许
   // teardown terminal event 再唤醒模型，并与随后关闭的 session store 竞态。
   this.shuttingDown = true;
+  if (this.backgroundCompact?.state === "pending")
+    this.logger?.info("Background compact cancelled during shutdown", {
+      event: "compact.background.cancelled",
+      module: "core.runtime",
+      reason: "shutdown",
+    });
   this.backgroundCompact?.dispose();
+  cancelIdleBackgroundCompact(this);
   for (const task of Object.values(this.runtimeTaskRegistry.all())) {
     if (task.type !== "local_agent" || isTerminalRuntimeTask(task)) continue;
     const stop = this.subagentPort?.stopTask?.(task.taskId);

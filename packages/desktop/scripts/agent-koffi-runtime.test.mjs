@@ -9,6 +9,10 @@ import { promisify } from "node:util";
 import { build } from "esbuild";
 import { stageKoffiIntoBundledAgents, verifyStagedKoffi } from "./koffi-package-assets.mjs";
 import { stageAgentBundle } from "./stage-agent-bundle.mjs";
+import {
+  copyAgentProvenanceInputs,
+  stampFixtureAgentBundle,
+} from "../../../scripts/agent-build-provenance.fixture.mjs";
 
 const exec = promisify(execFile);
 const repoRoot = resolve(import.meta.dirname, "../../..");
@@ -106,6 +110,7 @@ for (const file of [...packageFiles, "build/koffi/win32_x64/koffi.node"]) {
 }
 
 async function prepareRepoFixture(root) {
+  await copyAgentProvenanceInputs(root);
   for (const plugin of ["lemon-workflow-plugin", "lcode-cua-plugin"]) {
     await cp(
       join(repoRoot, "apps/lcode-cli/packages", plugin),
@@ -122,6 +127,7 @@ test("shared staging does not publish success meta when the native source is mis
   const { root, sourceRoot } = await fixture(t);
   const bundle = await prepareRepoFixture(root);
   await writeFile(bundle, "// fixture bundle\n");
+  await stampFixtureAgentBundle(root, bundle);
   await rm(join(sourceRoot, "build/koffi/win32_x64/koffi.node"));
   await assert.rejects(
     stageAgentBundle({
@@ -172,6 +178,7 @@ import { NodeExecutionAdapter } from ${JSON.stringify(adapterEntry)};
       external: ["koffi"],
       logLevel: "silent",
     });
+    await stampFixtureAgentBundle(root, bundle);
     const { stagedBundlePath } = await stageAgentBundle({
       repoRoot: root,
       platformKey: `${process.platform}-${process.arch}`,

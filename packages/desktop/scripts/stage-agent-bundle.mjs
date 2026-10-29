@@ -8,8 +8,9 @@
 // bundled-agents/，没有 cli/dist/。于是 dev 一直跑着上一次打包时留下的那份 ——
 // 实测陈旧 3 天，任何 agent CLI 侧改动在 dev 里静默不生效，排查时会把「改动没生效」
 // 误判成「代码没起作用」。两边共用这一份，dev 与打包不可能再各自漂移。
-import { copyFile, cp, mkdir, rm, stat, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { copyFile, cp, mkdir, rm, stat, writeFile, readFile } from "node:fs/promises";
+import { verifyAgentBuildProvenance } from "../../../scripts/agent-build-provenance.mjs";
+import { resolve, relative, isAbsolute } from "node:path";
 import { stageKoffiIntoBundledAgents } from "./koffi-package-assets.mjs";
 
 const AGENT_BUNDLE_SOURCE_RELATIVE = "apps/lcode-cli/packages/cli/dist/lcode.cjs";
@@ -89,9 +90,21 @@ export async function stageAgentBundle({
     cliBundlePath,
     `[stage:agent-bundle] agent bundle 源产物不存在：${cliBundlePath}`,
   );
+  const provenance = await verifyAgentBuildProvenance(repoRoot, await readFile(cliBundlePath));
+  const stagingRoot = resolve(repoRoot, "packages/desktop/bundled-agents");
+  const stagingRelative = relative(stagingRoot, glmDir);
+  if (
+    !/^(win32|darwin|linux)-(x64|arm64)$/u.test(platformKey) ||
+    stagingRelative.startsWith("..") ||
+    isAbsolute(stagingRelative)
+  )
+    throw new Error("Invalid Agent staging target");
   await rm(glmDir, { recursive: true, force: true });
   await mkdir(glmDir, { recursive: true });
   await copyFile(cliBundlePath, stagedBundlePath);
+  const copied = await verifyAgentBuildProvenance(repoRoot, await readFile(stagedBundlePath));
+  if (copied.bundleSha256 !== provenance.bundleSha256)
+    throw new Error("Agent bundle changed during staging; rebuild before packaging");
   // Bug 修复：dev 与 production 都会先清空 glm。只在生产打包脚本补拷 `/lemon` 会让
   // `pnpm dev:desktop` 指向一份没有命令和技能的 Agent；统一在共享 staging 点补齐。
   await stageContentPlugin({
@@ -119,6 +132,7 @@ export async function stageAgentBundle({
     entry: "lcode.cjs",
     platform: platformKey,
     source: AGENT_BUNDLE_SOURCE_RELATIVE,
+    ...provenance,
   };
   await writeFile(stagedMetaPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
   log(`[stage:agent-bundle] staged ${stagedBundlePath}`);

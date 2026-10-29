@@ -165,6 +165,7 @@ export class AgentRuntime {
   private runtimeTaskRegistry: RuntimeTaskRegistry;
   private branchGeneration = 0;
   private backgroundCompact?: import("./methods/compact-background.js").RuntimeBackgroundCompact;
+  private backgroundCompactIdle?: import("./methods/compact-background-idle.js").BackgroundCompactIdle;
   private nativeCompactFallbackRequired?: boolean;
   private latestMainRequestTools?: { modelKey: string; tools: ModelToolContract[] };
   private artifactStore?: ToolArtifactStorePort;

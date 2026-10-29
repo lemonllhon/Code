@@ -32,6 +32,7 @@ import type {
   ReactiveCompactLoopContext,
 } from "./turn-loop-state.js";
 import { findLatestCommittedAssistantUsage } from "./turn-model-step-usage.js";
+import { structuralSize } from "../../context/structural-size.js";
 export { executeManualCompact } from "./compact-manual.js";
 
 export async function autoCompactIfNeeded(
@@ -43,8 +44,13 @@ export async function autoCompactIfNeeded(
 ): Promise<AutoCompactOutcome> {
   throwIfTurnAborted(abortSignal);
   if (this.config.compact?.enabled === false) return "skipped";
-  if (await activateBackgroundCompact(this, context, turnTraceContext, events, abortSignal))
-    return "compacted";
+  const activated = await activateBackgroundCompact(
+    this,
+    context,
+    turnTraceContext,
+    events,
+    abortSignal,
+  );
 
   const config: AutoCompactPolicyConfig = {
     contextWindow: context.model.properties.contextWindow,
@@ -62,14 +68,49 @@ export async function autoCompactIfNeeded(
   });
   const { messages: activeMessages, sourceEntries } = activeProjection;
   const tokenOverride = buildProviderUsageTokenOverride(activeMessages, sourceEntries);
-  const decision = shouldAutoCompact({
+  let decision = shouldAutoCompact({
     messages: activeMessages,
     config,
     consecutiveFailures: this.autoCompactConsecutiveFailures,
     tokenOverride,
   });
-  if (this.backgroundCompact?.consumeDeferral() && decision.tokenCount < decision.capacityThreshold)
-    return "skipped";
+  if (activated || (context.modelStepIndex === 0 && context.phase === CompactPhase.PreRequest)) {
+    const toolSize = structuralSize(
+      this.getTools(context.model).map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+      })),
+    );
+    const requestBudget =
+      Math.max(decision.tokenCount, decision.estimatedTokenCount) +
+      Math.ceil(toolSize.characters / 3);
+    // 原因：旧逻辑只有取消 pending 候选才让路；冷恢复没有候选时仍同步等摘要。
+    // 依据：首次发送统一按包含工具和输出预留的硬容量判断，不依赖候选是否存在。
+    const capacityThreshold = Math.min(
+      decision.capacityThreshold,
+      Math.max(0, decision.contextWindow - (config.maxOutputTokens ?? 0)),
+    );
+    if (!toolSize.truncated && requestBudget < capacityThreshold) {
+      if (decision.shouldCompact)
+        this.logger?.info("First send deferred soft-budget compaction", {
+          event: "compact.foreground.deferred",
+          module: "core.runtime",
+          ...traceContextToLogContext(turnTraceContext),
+          inputCount: requestBudget,
+          capacityThreshold,
+          reason: "capacity_safe_first_send",
+        });
+      return activated ? "compacted" : "skipped";
+    }
+    decision = {
+      ...decision,
+      shouldCompact: true,
+      tokenCount: requestBudget,
+      capacityThreshold,
+      reason: "above_threshold",
+    };
+  }
 
   if (!decision.shouldCompact) {
     this.logger?.debug("Auto compact skipped", {

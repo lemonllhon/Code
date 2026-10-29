@@ -1,6 +1,7 @@
 import { archivedToolResultReference, toolResultContentHash } from "./tool-result-reference.js";
 import { structuralSize } from "../context/structural-size.js";
 import type { LocalMicrocompactMessage } from "./microcompact.js";
+import { toolResultFacts } from "./tool-result-facts.js";
 
 const MAX_JSON_CHARACTERS = 262_144;
 const MAX_PREVIEW_CHARACTERS = 1_000;
@@ -18,10 +19,13 @@ function parseStructured(content: string): unknown {
 }
 
 /** A labelled partial preview, never a replacement for the durable original or current file version. */
-export function toolResultPreview(content: string): string {
+export function toolResultPreview(content: string, toolName?: string): string {
   const structured = parseStructured(content);
   let preview: string;
-  if (Array.isArray(structured)) {
+  const facts = toolResultFacts(content, structured, toolName);
+  if (facts) {
+    preview = facts;
+  } else if (Array.isArray(structured)) {
     preview = `JSON array (${structured.length} items). First items: ${JSON.stringify(structured.slice(0, 2))}`;
   } else if (structured && typeof structured === "object") {
     preview = Object.entries(structured)
@@ -91,6 +95,6 @@ export function createArchivedToolResultFolder(
         if (!duplicate && exact.size < MAX_INDEX_ENTRIES) exact.set(key, message.toolCallId);
       }
     }
-    return `${reference}\n${duplicate ? `Exact duplicate of archived call ${duplicate} in the same input/version scope.` : toolResultPreview(message.content)}`;
+    return `${reference}\n${duplicate ? `Exact duplicate of archived call ${duplicate} in the same input/version scope.` : toolResultPreview(message.content, message.toolName)}`;
   };
 }

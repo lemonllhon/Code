@@ -1,4 +1,11 @@
 import { restorePermissionGrantMarker } from "../helpers/permission-grant-resume.js";
+import {
+  cancelIdleBackgroundCompact,
+  scheduleIdleBackgroundCompact,
+} from "./compact-background-idle.js";
+import { restoreReadyBackgroundCompact } from "./compact-background.js";
+import { backgroundCompactEligible } from "./compact-background-context.js";
+import { createRuntimeModel } from "./runtime-model.js";
 import { executionStateSchema, resolveExecutionState } from "@lcode/shared";
 import { SESSION_ENTRY_EXECUTION_STATE } from "@lcode/contracts";
 import {
@@ -59,6 +66,7 @@ export async function resumeFromStore(
   options?: ResumeSessionOptions,
 ): Promise<ResumeSessionResult> {
   this.backgroundCompact?.dispose();
+  cancelIdleBackgroundCompact(this);
   this.nativeCompactFallbackRequired = false;
   this.latestMainRequestTools = undefined;
   if (!this.sessionStore) {
@@ -125,6 +133,7 @@ export async function resumeFromStore(
   // 原因：path保留协议工作区边界，不能让context的执行cwd重设项目记忆归属。
   // 旧记录缺path或空字符串时兼容directory，不改变workingDirectory的恢复。
   this.workspaceRoot = session.path || session.directory;
+  this.config.workspaceIdentity = session.workspaceID;
   this.config.taskType = session.taskType;
   if (this.config.memory) {
     // Memory root 必须使用会话落盘时的 workspace identity，不能沿用进程启动 workspace。
@@ -340,6 +349,25 @@ export async function resumeFromStore(
     status: "completed",
   });
 
+  const selection = this.getSessionModelSelection();
+  if (selection && backgroundCompactEligible(this)) {
+    // 原因：把本地候选也延后到 timer，会让冷恢复后的立即发送错过已付费摘要。
+    // 此处只还原模型句柄和一条本地记录，不调用模型，不等待后台生成。
+    try {
+      await restoreReadyBackgroundCompact(
+        this,
+        createRuntimeModel(this, { selection }),
+        traceContext,
+      );
+    } catch {
+      this.logger?.warn("Background compact restore failed", {
+        event: "compact.background.failed",
+        module: "core.runtime",
+        reason: "restore_failed",
+      });
+    }
+  }
+  scheduleIdleBackgroundCompact(this, traceContext);
   return {
     ...hydration,
     directory: session.directory,

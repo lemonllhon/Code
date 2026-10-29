@@ -1,4 +1,8 @@
-import { chmod, readFile, rm } from "node:fs/promises";
+import { chmod, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  agentBuildProvenance,
+  agentBuildMarker,
+} from "../../../../../scripts/agent-build-provenance.mjs";
 import {
   readThirdPartyNotices,
   stageThirdPartyNotices,
@@ -235,6 +239,7 @@ export const buildCli = async ({
   }),
 } = {}) => {
   const cliVersion = await version;
+  const provenance = await agentBuildProvenance(resolve(rootDirectory, "../.."));
   const outfile = resolve(cliDirectory, "dist/lcode.cjs");
   const sourcemapFile = `${outfile}.map`;
   const notices = await readThirdPartyNotices(resolve(rootDirectory, "../.."));
@@ -254,6 +259,7 @@ export const buildCli = async ({
     bundle: true,
     define: {
       __CLI_VERSION__: JSON.stringify(cliVersion),
+      __LCODE_AGENT_BUILD__: JSON.stringify(provenance),
     },
     entryPoints: [resolve(cliDirectory, "src/main.ts")],
     // Ink 7 and yoga-layout use top-level await, so the CJS CLI bundle loads the TUI
@@ -282,6 +288,12 @@ export const buildCli = async ({
     alias: resolveBuildAliases({ cliDirectory, rootDirectory }),
   });
 
+  // 原因：产品版本号不能证明 Agent 源码已更新；将可复核指纹放在固定头部。
+  const bundleText = await readFile(outfile, "utf8");
+  await writeFile(
+    outfile,
+    bundleText.replace('"use strict";', `"use strict";${agentBuildMarker(provenance)}`),
+  );
   if (!sourcemap) {
     await rm(sourcemapFile, { force: true });
   }

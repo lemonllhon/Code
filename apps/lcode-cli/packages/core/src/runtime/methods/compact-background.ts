@@ -1,11 +1,8 @@
 import {
-  CompactPhase,
-  CompactReason,
   CompactTrigger,
   CompactTimelineStatus,
   SessionEventType,
   createMessageId,
-  createPartId,
   shouldAutoCompact,
   type Model,
   type SessionEvent,
@@ -15,16 +12,12 @@ import { BackgroundCompactCandidate } from "../../compact/background-candidate.j
 import { DEFAULT_COMPACT_WORKING_CONTEXT_TOKENS } from "../../compact/working-budget.js";
 import {
   buildProviderRequestMessages,
-  estimateRuntimeEntryTokens,
   hasEnoughRuntimeEntriesToCompact,
   selectCompactEntries,
 } from "../helpers/index.js";
 import { selectPersistedCompactTail } from "../helpers/compact-preservation.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import type {
-  CompactConversationAttempt,
-  CompactSummaryAttemptResult,
-} from "./compact-active-types.js";
+import type { CompactConversationAttempt } from "./compact-active-types.js";
 import { requestCompactConversationSummary } from "./compact-active-request.js";
 import { commitCompactConversationSummary } from "./compact-active-commit.js";
 import {
@@ -35,48 +28,31 @@ import { retainSessionStoreDependentCloseWork } from "./session-store-dependent-
 import { filterTurnRecallOverlayEntries, type AutoCompactLoopContext } from "./turn-loop-state.js";
 import { filterOutputTokenContinuationEntries } from "./turn-output-token-continuation.js";
 import { resolveNormalRequestMaxOutputTokens } from "./model-token-limits.js";
-import type { RuntimeMessageEntry } from "../../agent/message-history.js";
+import {
+  backgroundAttempt,
+  backgroundIdentity,
+  backgroundCompactEligible,
+  type ReadyCompact,
+} from "./compact-background-context.js";
+import { persistBackgroundCompact, restoreBackgroundCompact } from "./compact-background-store.js";
 
-type ReadyCompact = {
-  context: CompactConversationAttempt;
-  summary: CompactSummaryAttemptResult;
-  lastMessageId: AgentRuntimeInternal["latestConversationMessageId"];
-};
 export type RuntimeBackgroundCompact = BackgroundCompactCandidate<ReadyCompact>;
 const PREPARE_RATIO = 0.8;
-function identity(
-  runtime: AgentRuntimeInternal,
-  model: Model,
-  entries: readonly RuntimeMessageEntry[],
-) {
-  return {
-    branch: runtime.branchGeneration,
-    model: JSON.stringify([
-      model.providerId,
-      model.modelId,
-      model.options,
-      model.properties,
-      model.nativeCompactionCapability,
-    ]),
-    entries,
-  };
-}
+const identity = backgroundIdentity;
 
-/** Scheduled only by successful turn completion; shares the original model/ledger/admission. */
+/** Runtime idle maintenance shares the original model/ledger/admission. */
 export function scheduleBackgroundCompact(
   runtime: AgentRuntimeInternal,
   model: Model,
   traceContext: TraceContext,
-): void {
-  if (
-    !runtime.sessionStore ||
-    runtime.shuttingDown ||
-    runtime.config.compact?.enabled === false ||
-    runtime.config.taskType === "workflow_child" ||
-    runtime.config.taskType === "nested_workflow_child" ||
-    runtime.config.taskType === "subagent_child"
-  )
-    return;
+): Promise<void> | undefined {
+  if (!backgroundCompactEligible(runtime)) return;
+  const skip = (reason: string) =>
+    runtime.logger?.info("Background compact skipped", {
+      event: "compact.background.skipped",
+      module: "core.runtime",
+      reason,
+    });
   const entries = [
     ...filterTurnRecallOverlayEntries(
       filterOutputTokenContinuationEntries(runtime.messageHistory.borrowReadOnlyRuntimeEntries()),
@@ -99,52 +75,30 @@ export function scheduleBackgroundCompact(
     config,
     consecutiveFailures: runtime.autoCompactConsecutiveFailures,
   });
-  if (!decision.shouldCompact) return;
+  if (!decision.shouldCompact) {
+    skip(decision.reason);
+    return;
+  }
   const selection = selectCompactEntries({ entries, trigger: CompactTrigger.Auto });
   if (
     !hasEnoughRuntimeEntriesToCompact(selection.entriesForSummary) ||
     selection.groupsPreserved <= 0
-  )
+  ) {
+    skip("protected_history");
     return;
+  }
   const slot = (runtime.backgroundCompact ??= new BackgroundCompactCandidate());
   const frozenIdentity = identity(runtime, model, entries);
   const lastMessageId = runtime.latestConversationMessageId;
   const work = slot.start(frozenIdentity, async (abortSignal) => {
-    const events: SessionEvent[] = [];
-    const context: CompactConversationAttempt = {
-      activeEntries: entries,
-      compactModel: model,
-      compactTools: [],
-      attempt: 1,
-      maxAttempts: 1,
-      compactReason: CompactReason.ContextLimit,
-      customInstructions: undefined,
-      events,
-      phase: CompactPhase.PreRequest,
-      trigger: CompactTrigger.Auto,
-      turnTraceContext: traceContext,
-      preCompactTokenCount: estimateRuntimeEntryTokens(entries),
-      useMidConversationSystem:
-        runtime.config.midConversationSystem?.mode === "force" ||
-        model.properties.supportsMidConversationSystem,
-      compactTimeline: {
-        operationId: `cmp_${crypto.randomUUID()}`,
-        messageId: createMessageId(),
-        partId: createPartId(),
-        trigger: CompactTrigger.Auto,
-        phase: CompactPhase.PreRequest,
-        compactReason: CompactReason.ContextLimit,
-        startedAt: Date.now(),
-        preCompactTokenCount: decision.tokenCount,
-      },
-      options: {
-        abortSignal,
-        activeEntries: entries,
-        model,
-        backgroundCandidate: true,
-        autoCompactThreshold: decision.threshold,
-      },
-    };
+    const context = backgroundAttempt(runtime, model, entries, traceContext, decision.threshold);
+    context.options.abortSignal = abortSignal;
+    runtime.logger?.info("Background compact started", {
+      event: "compact.background.started",
+      module: "core.runtime",
+      operationId: context.compactTimeline.operationId,
+      inputCount: decision.tokenCount,
+    });
     const tail = await selectPersistedCompactTail({
       sessionStore: runtime.sessionStore!,
       sessionId: runtime.sessionId,
@@ -156,9 +110,41 @@ export function scheduleBackgroundCompact(
       throw new Error("Background compact has no durable preserved tail");
     const summary = await requestCompactConversationSummary.call(runtime, context, selection);
     formatCompactSummaryOrThrow(runtime, summary.result);
-    return { context, summary, lastMessageId };
+    abortSignal.throwIfAborted();
+    const ready = { context, summary, lastMessageId };
+    let persisted = false;
+    try {
+      persisted = await persistBackgroundCompact(runtime, model, ready, abortSignal);
+    } catch {
+      abortSignal.throwIfAborted();
+      // 存储失败不能丢弃已经完成的摘要再计费；内存候选仍走同一前缀与提交校验。
+      runtime.logger?.warn("Background compact persistence failed", {
+        event: "compact.background.failed",
+        module: "core.runtime",
+        reason: "persistence_failed",
+        operationId: context.compactTimeline.operationId,
+      });
+    }
+    abortSignal.throwIfAborted();
+    if (persisted)
+      runtime.logger?.info("Background compact persisted", {
+        event: "compact.background.persisted",
+        module: "core.runtime",
+        operationId: context.compactTimeline.operationId,
+      });
+    runtime.logger?.info("Background compact ready", {
+      event: "compact.background.ready",
+      module: "core.runtime",
+      operationId: context.compactTimeline.operationId,
+      persisted,
+      durationMs: Date.now() - context.compactTimeline.startedAt,
+    });
+    return ready;
   });
-  if (!work) return;
+  if (!work) {
+    skip("candidate_or_cooldown");
+    return;
+  }
   // Cancellation and ordinary failure are optional candidate outcomes; no accepted history was changed.
   const settled = work.catch(() => {
     runtime.logger?.warn("Background compact candidate unavailable", {
@@ -167,6 +153,29 @@ export function scheduleBackgroundCompact(
     });
   });
   retainSessionStoreDependentCloseWork(runtime, settled);
+  return work;
+}
+
+export async function restoreReadyBackgroundCompact(
+  runtime: AgentRuntimeInternal,
+  model: Model,
+  trace: TraceContext,
+): Promise<boolean> {
+  if (!backgroundCompactEligible(runtime)) return false;
+  const slot = (runtime.backgroundCompact ??= new BackgroundCompactCandidate());
+  if (slot.state !== "idle") return slot.state === "ready";
+  const entries = filterTurnRecallOverlayEntries(
+    filterOutputTokenContinuationEntries(runtime.messageHistory.borrowReadOnlyRuntimeEntries()),
+  );
+  const ready = await restoreBackgroundCompact(runtime, model, entries, trace);
+  if (!ready || runtime.shuttingDown || runtime.backgroundCompact !== slot || slot.state !== "idle")
+    return false;
+  slot.restore(identity(runtime, model, ready.context.activeEntries), ready);
+  runtime.logger?.info("Background compact restored", {
+    event: "compact.background.restored",
+    module: "core.runtime",
+  });
+  return true;
 }
 
 export async function activateBackgroundCompact(
@@ -176,6 +185,7 @@ export async function activateBackgroundCompact(
   events: SessionEvent[],
   abortSignal?: AbortSignal,
 ): Promise<boolean> {
+  if (!backgroundCompactEligible(runtime)) return false;
   const candidate = runtime.backgroundCompact?.take(
     identity(runtime, context.model, context.turnRequestState.entries),
   );
@@ -183,6 +193,8 @@ export async function activateBackgroundCompact(
   const { value, appended } = candidate;
   const commitContext: CompactConversationAttempt = {
     ...value.context,
+    // 原因：沿用准备开始时间会把数小时的闲置算成前台压缩等待；生成耗时已在 ready 诊断记录。
+    compactTimeline: { ...value.context.compactTimeline, startedAt: Date.now() },
     events,
     turnTraceContext: traceContext,
     options: {
@@ -209,5 +221,10 @@ export async function activateBackgroundCompact(
     value.lastMessageId,
   );
   context.turnRequestState.entries = result.entries;
+  runtime.logger?.info("Background compact activated", {
+    event: "compact.background.activated",
+    module: "core.runtime",
+    operationId: commitContext.compactTimeline.operationId,
+  });
   return result.outcome === "compacted";
 }

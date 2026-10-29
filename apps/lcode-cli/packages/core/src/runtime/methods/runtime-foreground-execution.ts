@@ -1,4 +1,5 @@
 import { traceContextToLogContext } from "../deps.js";
+import { cancelIdleBackgroundCompact } from "./compact-background-idle.js";
 import type { RuntimeCommand } from "../command-queue.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { retainSessionStoreDependentCloseWork } from "./session-store-dependent-close-work.js";
@@ -12,7 +13,14 @@ export function beginForegroundExecution(
   this: AgentRuntimeInternal,
   command: RuntimeCommand,
 ): ActiveForegroundExecutionState {
+  if (this.backgroundCompact?.state === "pending")
+    this.logger?.info("Background compact cancelled for foreground", {
+      event: "compact.background.cancelled",
+      module: "core.runtime",
+      reason: "foreground_started",
+    });
   this.backgroundCompact?.cancelPending();
+  cancelIdleBackgroundCompact(this);
   const controller = new AbortController();
   const parentAbortSignal = runtimeCommandAbortSignal(command);
   const abortFromParent = (): void => {

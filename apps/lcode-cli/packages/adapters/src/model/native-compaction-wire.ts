@@ -5,6 +5,7 @@ import {
   type NativeCompactionWindow,
 } from "@lcode/contracts";
 import { nativeScopeHash } from "./native-compaction-scope.js";
+import { assertModelRequestBytes } from "./request-byte-budget.js";
 
 const MAX_WINDOW_BYTES = 8_000_000;
 const ANTHROPIC_COMPACT_BETA = "compact-2026-09-04";
@@ -49,6 +50,7 @@ export function createNativeCompactionFetch(
     if (!operation?.create && !operation?.continuation) return fetch(input, init);
     if (typeof init?.body !== "string")
       throw new Error("Native compaction requires a JSON model request");
+    assertModelRequestBytes(init.body);
     const body = JSON.parse(init.body) as Record<string, unknown>;
     const capability = operation.create;
     const protocol = capability?.protocol ?? operation.continuation!.window.protocol;

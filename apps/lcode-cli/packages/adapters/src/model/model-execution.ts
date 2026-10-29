@@ -33,6 +33,7 @@ import {
 import { routingFailureInfoSchema, withOpenRouterAttributionHeaders } from "@lcode/shared";
 import { createAnthropicCompatFetch } from "./anthropic-stream-compat.js";
 import { createNativeCompactionFetch } from "./native-compaction-wire.js";
+import { createRequestByteBudgetFetch } from "./request-byte-budget.js";
 import { createOpenAIResponsesJsonCompatFetch } from "./openai-responses-json-compat.js";
 import { createModelOptionMapFetch, type RawRequestBodyCapture } from "./model-option-map-fetch.js";
 import { createNetworkProxyFetch } from "../network/proxy-fetch.js";
@@ -506,13 +507,15 @@ export class AiSdkModelExecution {
           })
         : providerTransport;
     const fetch = createNativeCompactionFetch(
-      createProviderBusinessErrorFetch({
-        localRouting: providerConfig.access.type === "oauth-account",
-        streamRequested: () => rawRequestBodyCapture.body?.stream === true,
-        fetch: apiKeyTransport,
-        providerId,
-        providerKind: providerConfig.kind,
-      }),
+      createRequestByteBudgetFetch(
+        createProviderBusinessErrorFetch({
+          localRouting: providerConfig.access.type === "oauth-account",
+          streamRequested: () => rawRequestBodyCapture.body?.stream === true,
+          fetch: apiKeyTransport,
+          providerId,
+          providerKind: providerConfig.kind,
+        }),
+      ),
     );
     const optionFetch =
       optionMaps && optionValues

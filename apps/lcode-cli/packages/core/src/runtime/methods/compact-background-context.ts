@@ -1,0 +1,121 @@
+import { createHash } from "node:crypto";
+import {
+  CompactPhase,
+  CompactReason,
+  CompactTrigger,
+  createMessageId,
+  createPartId,
+} from "../deps.js";
+import type { Model, TraceContext } from "../deps.js";
+import type { AgentRuntimeInternal } from "../internal.js";
+import type { RuntimeMessageEntry } from "../../agent/message-history.js";
+import type {
+  CompactConversationAttempt,
+  CompactSummaryAttemptResult,
+} from "./compact-active-types.js";
+import { estimateRuntimeEntryTokens } from "../helpers/index.js";
+
+export type ReadyCompact = {
+  context: CompactConversationAttempt;
+  summary: CompactSummaryAttemptResult;
+  lastMessageId: AgentRuntimeInternal["latestConversationMessageId"];
+};
+
+export function backgroundIdentity(
+  runtime: AgentRuntimeInternal,
+  model: Model,
+  entries: readonly RuntimeMessageEntry[],
+) {
+  return {
+    branch: runtime.branchGeneration,
+    model: JSON.stringify([
+      model.providerId,
+      model.modelId,
+      model.options,
+      model.properties,
+      model.nativeCompactionCapability,
+    ]),
+    entries,
+  };
+}
+
+export function backgroundPrefixDigest(entries: readonly RuntimeMessageEntry[]): string {
+  const hash = createHash("sha256");
+  let bytes = 0;
+  for (const entry of entries) {
+    const serialized = JSON.stringify(entry);
+    bytes += Buffer.byteLength(serialized);
+    if (bytes > 64 * 1024 * 1024)
+      throw new Error("Background compact prefix exceeds fingerprint budget");
+    hash
+      .update(String(Buffer.byteLength(serialized)))
+      .update(":")
+      .update(serialized);
+  }
+  return hash.digest("hex");
+}
+
+export function backgroundScope(runtime: AgentRuntimeInternal): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        runtime.sessionId,
+        runtime.config.workspaceIdentity?.trim() || runtime.workspaceRoot,
+      ]),
+    )
+    .digest("hex");
+}
+
+export function backgroundCompactEligible(runtime: AgentRuntimeInternal): boolean {
+  return Boolean(
+    runtime.sessionStore &&
+    !runtime.shuttingDown &&
+    runtime.config.compact?.enabled !== false &&
+    !["workflow_child", "nested_workflow_child", "subagent_child"].includes(
+      runtime.config.taskType ?? "",
+    ),
+  );
+}
+
+export function backgroundAttempt(
+  runtime: AgentRuntimeInternal,
+  model: Model,
+  entries: readonly RuntimeMessageEntry[],
+  traceContext: TraceContext,
+  threshold: number,
+): CompactConversationAttempt {
+  const preCompactTokenCount = estimateRuntimeEntryTokens(entries);
+  return {
+    activeEntries: entries,
+    compactModel: model,
+    compactTools: [],
+    attempt: 1,
+    maxAttempts: 1,
+    compactReason: CompactReason.ContextLimit,
+    customInstructions: undefined,
+    events: [],
+    phase: CompactPhase.PreRequest,
+    trigger: CompactTrigger.Auto,
+    turnTraceContext: traceContext,
+    preCompactTokenCount,
+    useMidConversationSystem:
+      runtime.config.midConversationSystem?.mode === "force" ||
+      model.properties.supportsMidConversationSystem,
+    compactTimeline: {
+      operationId: `cmp_${crypto.randomUUID()}`,
+      messageId: createMessageId(),
+      partId: createPartId(),
+      trigger: CompactTrigger.Auto,
+      phase: CompactPhase.PreRequest,
+      compactReason: CompactReason.ContextLimit,
+      startedAt: Date.now(),
+      preCompactTokenCount,
+    },
+    options: {
+      activeEntries: entries,
+      model,
+      backgroundCandidate: true,
+      autoCompactThreshold: threshold,
+    },
+  };
+}

@@ -7,6 +7,9 @@ import { resolveOfficialPluginRoots } from "./bundled-plugins.js";
 import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS } from "./official-plugin-definitions.js";
 import { getPluginStorageRoot } from "./paths.js";
 import type { LCodeAppOptions } from "./types.js";
+declare const __LCODE_AGENT_BUILD__:
+  | { contextRevision: string; contextSourceFingerprint: string }
+  | undefined;
 
 export function resolveStartupPlugins(input: {
   cliStorageRoot: string;
@@ -66,6 +69,7 @@ export function startAppStartup(input: {
     context: {
       hasInjectedModelAdapter: input.hasInjectedModelAdapter,
       resume: input.resume,
+      agentBuild: typeof __LCODE_AGENT_BUILD__ === "undefined" ? "source" : __LCODE_AGENT_BUILD__,
     },
     event: "bootstrap.app.startup.started",
     stage: "start",

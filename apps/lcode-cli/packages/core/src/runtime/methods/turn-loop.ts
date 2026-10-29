@@ -253,7 +253,7 @@ export async function compactTurnRequestBeforeModelStep(
     ) {
       recordCompactSuccess(state, earlyRapidRefill);
       recordCompactHistoryRound(state);
-      return;
+      // 新增输入可能很大；使用现成候选后仍需检查当前请求，不能把候选有效误作容量安全。
     }
     await runtime.microcompactIfNeeded(
       state.turnTraceContext,

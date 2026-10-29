@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import {
+  copyAgentProvenanceInputs,
+  stampFixtureAgentBundle,
+} from "./agent-build-provenance.fixture.mjs";
 import { execFile } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -217,6 +221,8 @@ test("desktop dev bundle stages the plugin beside the agent", async () => {
     const tempBundle = join(tempRepoRoot, "apps/lcode-cli/packages/cli/dist/lcode.cjs");
     await mkdir(dirname(tempBundle), { recursive: true });
     await writeFile(tempBundle, "// fixture bundle\n");
+    await copyAgentProvenanceInputs(tempRepoRoot);
+    await stampFixtureAgentBundle(tempRepoRoot, tempBundle);
     await cp(pluginRoot, tempPluginRoot, { recursive: true });
     // 完整 staging 同时需要自研 Computer Use；夹具不能只准备 lemon 或依赖用户缓存。
     await cp(

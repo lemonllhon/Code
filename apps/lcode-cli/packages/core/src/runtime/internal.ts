@@ -136,6 +136,7 @@ export interface AgentRuntimeInternal
   runtimeTaskRegistry: RuntimeTaskRegistry;
   branchGeneration: number;
   backgroundCompact?: import("./methods/compact-background.js").RuntimeBackgroundCompact;
+  backgroundCompactIdle?: import("./methods/compact-background-idle.js").BackgroundCompactIdle;
   nativeCompactFallbackRequired?: boolean;
   latestMainRequestTools?: { modelKey: string; tools: ModelToolContract[] };
   artifactStore?: ToolArtifactStorePort;

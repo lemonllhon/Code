@@ -18,6 +18,13 @@ export class BackgroundCompactCandidate<T> {
   };
   private lastStartedAt?: number;
   private deferred = false;
+  get state(): "idle" | "pending" | "ready" {
+    return this.pending ? (this.pending.ready ? "ready" : "pending") : "idle";
+  }
+  restore(identity: CandidateIdentity, value: T): void {
+    if (this.pending) return;
+    this.pending = { identity, controller: new AbortController(), value, ready: true };
+  }
   start(
     identity: CandidateIdentity,
     run: (signal: AbortSignal) => Promise<T>,

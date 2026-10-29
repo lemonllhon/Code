@@ -25,7 +25,7 @@ import {
 import { recordTurnUsageFact } from "./usage-observability.js";
 import { scheduleProjectMemoryExtraction } from "../helpers/project-memory-extraction.js";
 import { markComposerPredictionBoundary } from "./composer-prediction.js";
-import { scheduleBackgroundCompact } from "./compact-background.js";
+import { scheduleIdleBackgroundCompact } from "./compact-background-idle.js";
 
 export async function completeRegularTurn(
   this: AgentRuntimeInternal,
@@ -114,7 +114,7 @@ export async function completeRegularTurn(
     userMessageId,
   });
   if (!isAutomationMutationRestrictedTurn(loopState))
-    scheduleBackgroundCompact(this, loopState.model, turnTraceContext);
+    scheduleIdleBackgroundCompact(this, turnTraceContext, loopState.model);
   if (
     options?.modelExecution?.memoryExtraction !== "skip" &&
     !isAutomationMutationRestrictedTurn(loopState) &&
