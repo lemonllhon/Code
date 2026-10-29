@@ -160,7 +160,8 @@ async function readSettingsWithMeta(): Promise<ReadSettingsResult> {
         needsMigrationPersist: false,
       };
     }
-    debugLog("read result:", JSON.stringify(result.data));
+    // 日志函数内部过滤晚于参数求值；先判断环境，避免生产读取仍序列化整份设置。
+    if (isEffectiveDevelopmentNodeEnv()) debugLog("read result:", JSON.stringify(result.data));
     const settings = migrateRemoteDeviceSettings(result.data);
     return {
       settings,
