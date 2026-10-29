@@ -19,15 +19,14 @@ for (const [width, locale, theme] of [
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(
-        `http://127.0.0.1:${port}/test/fixtures/routing-recovery-error.html?locale=${locale}&theme=${theme}`,
+        `http://127.0.0.1:${port}/test/fixtures/routing-recovery-error.html?locale=${locale}&theme=${theme}&retryReason=fault.network.unreachable`,
       );
       const banner = page.locator('[data-error-code="MODEL_REQUEST_FAILED"]');
       const retry = page.getByTestId("model-retry-progress");
       await retry
-        .getByText(
-          locale === "zh-CN" ? "正在重试模型请求... 5/10" : "Retrying model request... 5/10",
-          { exact: true },
-        )
+        .getByText(locale === "zh-CN" ? "服务不可达 · 5/10" : "Service unreachable · 5/10", {
+          exact: true,
+        })
         .waitFor();
       const phrases =
         locale === "zh-CN"

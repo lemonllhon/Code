@@ -6,9 +6,12 @@ import {
   type ModelFailureReason,
   type ModelRetryReason,
 } from "@lcode/contracts";
-import { isNetworkFailure, isTimeoutFailure } from "./failure-inspection.js";
+
 import { isContentRefusalCode } from "@lcode/provider";
-import type { ProviderBusinessError } from "./model-execution.js";
+export {
+  isRetryableProviderBusinessNetworkFailure,
+  isRetryableProviderBusinessTimeoutFailure,
+} from "./failure-provider-business-network.js";
 
 interface ProviderBusinessCodeMapping {
   code: ModelErrorCodeType;
@@ -17,14 +20,6 @@ interface ProviderBusinessCodeMapping {
   retryReason: ModelRetryReason;
   retryable: boolean;
 }
-
-// 部分 OpenAI-compatible provider 会把可恢复的上游网络故障包装成业务码。
-const PROVIDER_NETWORK_BUSINESS_CODES = new Set(["1234"]);
-const PROVIDER_INTERNAL_NETWORK_MESSAGES = new Set([
-  "500 internal network error",
-  "internal network error",
-  "internal network failure",
-]);
 
 const TERMINAL_RATE_LIMIT_MAPPING: ProviderBusinessCodeMapping = {
   code: ModelErrorCode.ModelRateLimited,
@@ -322,7 +317,9 @@ for (const code of ["rate_limit_reached_error", "rate_limit_error"]) {
   PROVIDER_BUSINESS_CODE_MAPPINGS.set(code, RETRYABLE_RATE_LIMIT_MAPPING);
 }
 
-for (const code of ["engine_overloaded_error", "overloaded_error"]) {
+// Codex 会在 HTTP 200 的 SSE 中返回 server_is_overloaded；漏映射会落成 unknown 并终止。
+// 只补齐业务分类，是否允许重试仍由原 Runner 预算和已提交输出边界决定。
+for (const code of ["engine_overloaded_error", "overloaded_error", "server_is_overloaded"]) {
   PROVIDER_BUSINESS_CODE_MAPPINGS.set(code, RETRYABLE_OVERLOAD_MAPPING);
 }
 
@@ -338,74 +335,4 @@ export function getProviderBusinessCodeMapping(
       retryable: false,
     };
   return PROVIDER_BUSINESS_CODE_MAPPINGS.get(providerCode);
-}
-
-export function isRetryableProviderBusinessNetworkFailure(
-  error: ProviderBusinessError,
-  providerCode: string | undefined,
-): boolean {
-  if (providerCode) {
-    // AI SDK 的 SSE error chunk 会把底层 ECONNRESET 包进 ProviderBusinessError.providerCode。
-    // 这本质仍是传输层断连，必须沿用网络错误重试语义，而不是落成 unknown。
-    if (isNetworkFailure(providerCode)) {
-      return true;
-    }
-    if (PROVIDER_NETWORK_BUSINESS_CODES.has(providerCode)) {
-      return true;
-    }
-
-    const normalizedCode = providerCode.toLowerCase();
-    if (normalizedCode === "network_error" || normalizedCode === "network_error_retryable") {
-      return true;
-    }
-  }
-
-  return isProviderBusinessInternalNetworkFailure(error);
-}
-
-export function isRetryableProviderBusinessTimeoutFailure(
-  error: ProviderBusinessError,
-  providerCode: string | undefined,
-  statusCode?: number,
-): boolean {
-  // AI SDK/SSE error chunk 可能把底层 headers/body timeout 包进 ProviderBusinessError.providerCode。
-  // 这类错误没有真正的 provider 业务语义，必须保留普通 timeout 的可重试语义。
-  return isTimeoutFailure(
-    error,
-    providerCode,
-    statusCode ?? error.statusCode ?? error.responseStatus,
-  );
-}
-
-function isProviderBusinessInternalNetworkFailure(error: ProviderBusinessError): boolean {
-  if (readResponseBodyErrorType(error.responseBodySummary) !== "api_error") {
-    return false;
-  }
-
-  const normalizedMessage =
-    normalizeProviderMessage(error.providerMessage) ??
-    normalizeProviderMessage(error.message) ??
-    normalizeProviderMessage(readResponseBodyErrorMessage(error.responseBodySummary));
-  return normalizedMessage ? PROVIDER_INTERNAL_NETWORK_MESSAGES.has(normalizedMessage) : false;
-}
-
-function readResponseBodyErrorType(summary: unknown): string | undefined {
-  return normalizeProviderMessage(asRecord(asRecord(summary).error).type);
-}
-
-function readResponseBodyErrorMessage(summary: unknown): string | undefined {
-  return stringValue(asRecord(asRecord(summary).error).message);
-}
-
-function normalizeProviderMessage(value: unknown): string | undefined {
-  const text = stringValue(value)?.trim().toLowerCase();
-  return text && text.length > 0 ? text : undefined;
-}
-
-function stringValue(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }

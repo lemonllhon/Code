@@ -140,7 +140,12 @@ function TurnChatLoadingSlot({
   // 第三次重试开始后显示计数。必须在 retry/loading 分支前收敛，否则会留下空 slot，
   // 而不是回退到 ChatLoading。
   const visibleRetryStatus =
-    retryStatus && retryStatus.attempt >= MIN_VISIBLE_API_RETRY_ATTEMPT ? retryStatus : null;
+    // 服务不可达已有结构化原因，第一轮就应显示，不能被通用静默门延迟两次退避。
+    retryStatus &&
+    (retryStatus.error === "fault.network.unreachable" ||
+      retryStatus.attempt >= MIN_VISIBLE_API_RETRY_ATTEMPT)
+      ? retryStatus
+      : null;
   if (!visibleRetryStatus && !eligible) return null;
   return (
     <div data-lcode-chat-loading-slot="true" className="min-h-5">

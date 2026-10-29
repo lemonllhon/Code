@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { APICallError } from "@ai-sdk/provider";
+import { classifyModelFailure, isRetryableFailure } from "./failure-classifier.js";
+import { ProviderBusinessError } from "./model-execution.js";
+import { calculateRetryDelay } from "./runner-retry.js";
+import { resolveAiSdkModelRetryOptions } from "./retry-policy.js";
+import { resolveStreamFailureDecision } from "./runner-stream-failure-policy.js";
+import { getHttpResponseStatus } from "./failure-inspection.js";
+
+const overloaded = {
+  code: "server_is_overloaded",
+  type: "service_unavailable_error",
+  message: "Synthetic server overload",
+};
+
+for (const [name, error] of [
+  ["SSE parsed error", overloaded],
+  [
+    "SDK successful HTTP response wrapper",
+    new APICallError({
+      message: "Failed to process successful response",
+      url: "https://example.test/responses",
+      requestBodyValues: {},
+      statusCode: 200,
+      data: { error: overloaded },
+    }),
+  ],
+  [
+    "provider wrapper",
+    new ProviderBusinessError({
+      providerId: "fixture-oauth",
+      providerKind: "openai",
+      providerCode: overloaded.code,
+      providerMessage: overloaded.message,
+      responseStatus: 200,
+      statusCode: 200,
+    }),
+  ],
+] as const) {
+  test(`E01/E02 ${name} classifies overload without replaying committed output`, () => {
+    const failure = classifyModelFailure(error);
+    assert.equal(failure.reason, "provider_overloaded");
+    assert.equal(failure.retryable, true);
+    assert.equal(failure.retryReason, "provider_overloaded");
+    assert.equal(isRetryableFailure(failure), true);
+    for (const committed of [false, true]) {
+      assert.equal(
+        resolveStreamFailureDecision({
+          attempt: 1,
+          maxAttempts: 11,
+          emittedRetryBoundaryEvent: committed,
+          error,
+          failure,
+          responseHeaders: {},
+        }).canRetry,
+        !committed,
+      );
+    }
+    if (name !== "SSE parsed error") assert.equal(getHttpResponseStatus(error), 200);
+  });
+}
+
+test("E05 connection refusal retains the existing retry budget and delay sequence", () => {
+  const failure = classifyModelFailure(
+    Object.assign(new Error("Synthetic refusal"), { code: "ECONNREFUSED" }),
+  );
+  assert.equal(failure.reason, "network_error");
+  assert.equal(failure.retryable, true);
+  const retry = resolveAiSdkModelRetryOptions({ jitter: false }, {});
+  assert.equal(retry.maxAttempts, 11);
+  assert.deepEqual(
+    Array.from({ length: 10 }, (_, i) => calculateRetryDelay(retry, i + 1)),
+    [2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000, 60000, 60000],
+  );
+});

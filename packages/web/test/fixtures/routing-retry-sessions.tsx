@@ -150,7 +150,7 @@ export function RoutingRetrySessionsFixture() {
   const { snapshot } = useConversationProjection(lease);
   Object.assign(globalThis, {
     __retrySessions: {
-      update(sessionId: string, attempt: number | null) {
+      update(sessionId: string, attempt: number | null, reasonCode = "fault.network.unreachable") {
         const previous = snapshots.get(sessionId)!;
         snapshots.set(sessionId, {
           ...previous,
@@ -165,7 +165,7 @@ export function RoutingRetrySessionsFixture() {
                     attempt,
                     maxAttempts: 11,
                     nextRetryAt: 1000,
-                    reasonCode: "fault.network.unreachable",
+                    reasonCode,
                   },
           },
         });

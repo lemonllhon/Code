@@ -25,7 +25,7 @@ function RetryLabel() {
           maxRetries: 10,
           retryDelayMs: 1000,
           errorStatus: null,
-          error: "fault.runtime.routingUnavailable",
+          error: params.get("retryReason") ?? "fault.runtime.routingUnavailable",
         }}
       />
     </div>
