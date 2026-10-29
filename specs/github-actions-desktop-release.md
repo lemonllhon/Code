@@ -2,6 +2,17 @@
 
 ## 产品规则
 
+### v3.22.3 macOS Helper 测试物理路径修复发行（2026-10-29）
+
+- 根 `package.json` 的桌面版本由 `3.22.2` 更新为 `3.22.3`（补丁版本）。
+- 发行包含 `v3.22.2` 之后的 1 个提交：`d16c607b` 在 macOS Helper 错误架构夹具中按 `realpath` 区分构建 Node 与 PiP，避免临时目录符号链接或 Windows junction 把路径别名误判为架构不符；同步更新 `specs/computer-use-open-replacement.md` 的验收说明。该提交只改测试与规范，不改变产品行为。
+- 库存根集合仍为 3026 项；该提交未改动任何库存输入，重跑生成器后只允许根 manifest 摘要（版本字段）变化；若出现其他漂移，先停下核对再提交。
+- 本次分支推送将携带 `v3.22.0` 之后的全部提交（含 `v3.22.1`、`v3.22.2`），因为前两轮主仓库分支推送均因 SSH 连接被服务器断开而未完成。
+- 新建附注 tag `v3.22.3`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.22.2 工作区生命周期与压缩验收工具发行（2026-10-29）
 
 - 根 `package.json` 的桌面版本由 `3.22.1` 更新为 `3.22.2`（补丁版本）。
