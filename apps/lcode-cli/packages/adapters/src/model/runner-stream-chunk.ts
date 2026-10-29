@@ -32,6 +32,7 @@ export async function handleStreamChunk(input: StreamChunkInput): Promise<Stream
     );
   }
   const event = toModelStreamEvent(input.chunk);
+  if (event?.type === "finish" && input.diagnostics.usage) event.usage = input.diagnostics.usage;
   if (event?.type === "error") {
     return handleStreamErrorEvent({ ...input, emittedRetryBoundaryEvent }, event.error);
   }

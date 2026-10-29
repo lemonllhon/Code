@@ -172,6 +172,18 @@ function App() {
   Object.assign(globalThis, {
     __tokenFixture: {
       locale: setLocale,
+      cacheUsage: (
+        cacheWriteTokens: number,
+        cacheCoverage?: ConversationSnapshot["usage"]["cacheCoverage"],
+      ) =>
+        setSnapshot((current) => ({
+          ...current,
+          usage: {
+            ...current.usage,
+            cacheCoverage,
+            cumulative: { ...current.usage.cumulative, cacheWriteTokens },
+          },
+        })),
       theme: (theme: Theme) => applyTheme(theme),
       scenario: (scenario: Scenario) => {
         if (scenario === "live") layer.liveOutputRates.observe(makeSnapshot("live", 1), 1000);

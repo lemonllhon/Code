@@ -13,27 +13,38 @@ import type { AiSdkGenerateTextResult } from "./runner-runtime.js";
 import { asRecord, isRecord, numberProperty, stringProperty } from "./runner-record.js";
 import { normalizeModelToolName } from "./tool-call-validation.js";
 
-export function normalizeUsage(usage?: Partial<LanguageModelUsage>): ModelUsage {
-  const rawUsage = isRecord(usage?.raw) ? usage.raw : undefined;
+export function normalizeUsage(usage?: Partial<LanguageModelUsage>, raw?: unknown): ModelUsage {
+  const rawUsage = isRecord(raw ?? usage?.raw)
+    ? ((raw ?? usage?.raw) as Record<string, unknown>)
+    : undefined;
   const rawServerToolUse = isRecord(rawUsage?.server_tool_use)
     ? rawUsage.server_tool_use
     : undefined;
   const webSearchRequests = numberProperty(rawServerToolUse, "web_search_requests");
   const webFetchRequests = numberProperty(rawServerToolUse, "web_fetch_requests");
-  const reportedWrite = usage?.inputTokenDetails?.cacheWriteTokens;
-  // 缓存写入缺失不等于真实零；保留上报证据供现有账本区分旧 SDK 合成的零。
-  const cacheWriteTokens =
-    typeof reportedWrite === "number" && Number.isInteger(reportedWrite) && reportedWrite >= 0
-      ? reportedWrite
-      : undefined;
+  const details = asRecord(rawUsage?.input_tokens_details ?? rawUsage?.prompt_tokens_details);
+  const readEvidence = [
+    details?.cached_tokens,
+    rawUsage?.cache_read_input_tokens,
+    rawUsage?.prompt_cache_hit_tokens,
+  ];
+  const writeEvidence = [
+    details?.cache_write_tokens,
+    details?.cache_creation_tokens,
+    rawUsage?.cache_creation_input_tokens,
+    rawUsage?.cache_write_tokens,
+  ];
+  const read = cacheField(usage?.inputTokenDetails?.cacheReadTokens, readEvidence);
+  const write = cacheField(usage?.inputTokenDetails?.cacheWriteTokens, writeEvidence);
 
   return {
     inputTokens: usage?.inputTokens,
     outputTokens: usage?.outputTokens,
     totalTokens: usage?.totalTokens,
-    cacheReadTokens: usage?.inputTokenDetails?.cacheReadTokens,
-    cacheWriteTokens,
-    cacheWriteTokensReported: cacheWriteTokens !== undefined,
+    cacheReadTokens: read,
+    cacheWriteTokens: write,
+    cacheReadTokensReported: read !== undefined,
+    cacheWriteTokensReported: write !== undefined,
     reasoningTokens: usage?.outputTokenDetails?.reasoningTokens,
     ...(webSearchRequests !== undefined || webFetchRequests !== undefined
       ? {
@@ -44,6 +55,15 @@ export function normalizeUsage(usage?: Partial<LanguageModelUsage>): ModelUsage 
         }
       : {}),
   };
+}
+
+function cacheField(normalized: unknown, fields: unknown[]): number | undefined {
+  const valid = (value: unknown): value is number =>
+    Number.isSafeInteger(value) && Number(value) >= 0;
+  const explicit = fields.find(valid);
+  // 缓存写入缺失不等于真实零；SDK 正数可保留，零必须具有原始字段证据。
+  if (valid(normalized) && normalized > 0) return normalized;
+  return valid(explicit) ? explicit : undefined;
 }
 
 export function normalizeReasoning(

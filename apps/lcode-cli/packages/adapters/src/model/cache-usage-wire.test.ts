@@ -135,10 +135,13 @@ async function run(protocol: Protocol, streaming: boolean, write: number | undef
       requestAuth: { apiKey: "fixture-only" },
     }).model;
   const options = { model, prompt: "ping", maxRetries: 0 };
-  if (!streaming) return normalizeUsage((await generateText(options)).totalUsage);
+  if (!streaming) {
+    const result = await generateText(options);
+    return normalizeUsage(result.totalUsage, result.usage.raw);
+  }
   const result = streamText(options);
   await result.consumeStream();
-  return normalizeUsage(await result.totalUsage);
+  return normalizeUsage(await result.totalUsage, (await result.usage).raw);
 }
 
 test("all model protocols settle their reported cache write in the same SQLite usage ledger", async () => {

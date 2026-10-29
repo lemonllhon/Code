@@ -2,6 +2,7 @@ import { useState, type ReactNode, type CSSProperties } from "react";
 import { Activity, ArrowDownUp, Bot, Clock3, Database, Layers } from "lucide-react";
 import { DEFAULT_TOKEN_USAGE_STATUS_BAR, type TokenUsageStatusBarSettings } from "@lcode/shared";
 import type { ConversationSnapshot, SessionUsageState } from "@lcode/shared/lcode-protocol-v4";
+import { cacheMetricDisplay } from "@lcode/shared/lcode-protocol-v4";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatCompactTokenNumber } from "@/lib/tokenNumberFormat.js";
 import { SessionOutputSpeedValue } from "./SessionOutputSpeedValue.js";
@@ -60,8 +61,15 @@ export function TokenUsageStatusBar({
   const hasSpeed = speed.liveRate !== null || speed.average !== null || speed.pending;
   const cacheRead = usage?.cumulative.cacheReadTokens;
   const cacheWrite = usage?.cumulative.cacheWriteTokens;
+  const readDisplay = cacheMetricDisplay(cacheRead, usage?.cacheCoverage?.read);
+  const writeDisplay = cacheMetricDisplay(cacheWrite, usage?.cacheCoverage?.write);
+  const cacheValue = (metric: typeof readDisplay, short = false) =>
+    metric.value === null
+      ? "—"
+      : `${metric.partial ? "≥" : ""}${(short ? compact : number)(metric.value)}`;
   const cacheAvailable = totals.own !== null && Number.isFinite(cacheRead) && cacheRead! >= 0;
-  const hasCache = cacheAvailable && (cacheRead! > 0 || (cacheWrite ?? 0) > 0);
+  const hasCache =
+    cacheAvailable && (cacheRead! > 0 || (cacheWrite ?? 0) > 0 || Boolean(usage?.cacheCoverage));
   const hasSession = Boolean(usage && preferences.session);
   const hasContext = Boolean(preferences.context && contextControl);
   if (
@@ -223,14 +231,15 @@ export function TokenUsageStatusBar({
           {...metricProps("cache")}
           label={text("cache")}
           icon={<Database className="size-3.5" />}
-          value={compact(cacheRead!)}
+          value={cacheValue(readDisplay, true)}
         >
           <DetailRow tone="cache" label={text("cacheRead")}>
-            {number(cacheRead!)}
+            {cacheValue(readDisplay)}
           </DetailRow>
           <DetailRow tone="session" label={text("cacheWrite")}>
-            {Number.isFinite(cacheWrite) && cacheWrite! >= 0 ? number(cacheWrite!) : "—"}
+            {cacheValue(writeDisplay)}
           </DetailRow>
+          <p className="text-ui-xs text-foreground-subtle">{text("cacheCoverage")}</p>
           <p className="text-ui-xs text-foreground-subtle">{text("accounting")}</p>
         </UsageMetric>
       ) : null}

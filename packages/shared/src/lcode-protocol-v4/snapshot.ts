@@ -2,6 +2,7 @@
 // ConversationSnapshot A 区。
 // A 区更新语义 = 字段级整体替换（state.updated），绝不深合并——深合并是错乱之母。
 import { z } from "zod";
+import { cacheCoverageSchema } from "./cache-coverage.js";
 import { routingFailureInfoSchema } from "../provider-routing.js";
 import { contextTrendSchema } from "./context-trend.js";
 import { goalEvidenceSummarySchema } from "../goal-evidence.js";
@@ -198,6 +199,7 @@ export type { SharedContextImportState } from "./shared-context-import.js";
 
 // ── usage。conflation：值未变不下发──
 export const sessionUsageStateSchema = z.object({
+  cacheCoverage: cacheCoverageSchema.optional(),
   contextTrend: contextTrendSchema.optional(),
   contextWindow: z
     .object({

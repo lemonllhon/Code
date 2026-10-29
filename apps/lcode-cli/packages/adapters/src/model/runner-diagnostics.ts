@@ -40,6 +40,7 @@ interface StreamDiagnostics {
   textDeltaChars: number;
   toolCallCount: number;
   usage?: ModelUsage;
+  rawUsage?: unknown;
 }
 
 export function createStreamDiagnostics(): StreamDiagnostics {
@@ -73,12 +74,16 @@ export function recordStreamChunkDiagnostic(diagnostics: StreamDiagnostics, chun
     return;
   }
 
+  if (chunkType === "finish-step") {
+    diagnostics.rawUsage = asRecord(record.usage)?.raw;
+  }
   if (chunkType === "finish") {
     diagnostics.finishReason = stringProperty(record, "finishReason") ?? diagnostics.finishReason;
     diagnostics.rawFinishReason = record.rawFinishReason;
     diagnostics.lastFinishChunk = chunk;
     diagnostics.usage = normalizeUsage(
       (record.totalUsage ?? record.usage) as Partial<LanguageModelUsage> | undefined,
+      diagnostics.rawUsage,
     );
     return;
   }

@@ -107,4 +107,25 @@ export async function verifyTokenUsageInteractions(page, composer, bar) {
   assert.match(await childDetail.innerText(), /≥320/);
   await page.keyboard.press("Escape");
   await childDetail.waitFor({ state: "hidden" });
+  const cache = bar.getByTestId("token-usage-cache");
+  const cacheDetail = page.getByTestId("token-usage-detail-cache");
+  await page.evaluate(() => globalThis.__tokenFixture.cacheUsage(0));
+  await cache.click();
+  await cacheDetail.waitFor();
+  assert.match(await cacheDetail.innerText(), /—/);
+  assert.match(await cacheDetail.innerText(), /未上报|unreported/);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    const metric = {
+      reportedRequests: 1,
+      unreportedRequests: 0,
+      legacyUnknownRequests: 0,
+      legacyBaselineUnknown: false,
+    };
+    globalThis.__tokenFixture.cacheUsage(0, { read: metric, write: metric });
+  });
+  await cache.click();
+  await cacheDetail.waitFor();
+  assert.match(await cacheDetail.innerText(), /缓存写入\s*0/);
+  await page.keyboard.press("Escape");
 }

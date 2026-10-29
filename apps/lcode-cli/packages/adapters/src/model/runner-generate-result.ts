@@ -1,7 +1,42 @@
-import { ModelErrorCode } from "@lcode/contracts";
+import { ModelErrorCode, type Logger } from "@lcode/contracts";
+import {
+  normalizeUsage,
+  normalizeToolCalls,
+  normalizeToolResults,
+  normalizeSources,
+  normalizeReasoning,
+} from "./runner-normalization.js";
 import { AiSdkModelAdapterError } from "./errors.js";
 import { detectProviderBusinessFinishError } from "./provider-finish-business-error.js";
 import type { AiSdkGenerateTextResult, ResolvedAiSdkModel } from "./runner-runtime.js";
+import { isZeroOutputModelCompletion } from "./runner-diagnostics.js";
+
+export function normalizeGenerateTextCompletion(
+  result: AiSdkGenerateTextResult,
+  logger: Logger | undefined,
+  structured: boolean,
+) {
+  // totalUsage 会丢弃 raw；明确的零必须从单次 usage 的原始字段取得证据。
+  const usage = normalizeUsage(result.totalUsage ?? result.usage, result.usage?.raw);
+  const toolCalls = normalizeToolCalls(result, logger);
+  const reasoning = normalizeReasoning(result.reasoning);
+  const text = structured ? serializeStructuredOutput(result) : result.text;
+  return {
+    usage,
+    toolCalls,
+    reasoning,
+    toolResults: normalizeToolResults(result, toolCalls),
+    sources: normalizeSources(result),
+    text,
+    zeroOutput: isZeroOutputModelCompletion({
+      finishReason: result.finishReason,
+      reasoningLength: reasoning?.reduce((total, block) => total + block.text.length, 0) ?? 0,
+      textLength: text.length,
+      toolCallCount: toolCalls?.length ?? 0,
+      usage,
+    }),
+  };
+}
 
 export function assertGenerateTextFinish(
   resolved: ResolvedAiSdkModel,

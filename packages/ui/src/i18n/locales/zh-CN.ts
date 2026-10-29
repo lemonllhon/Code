@@ -757,6 +757,8 @@ const zhCN: Record<string, string> = {
   "chat.tokenUsageStatusBar.cache": "缓存读",
   "chat.tokenUsageStatusBar.cacheRead": "缓存读取",
   "chat.tokenUsageStatusBar.cacheWrite": "缓存写入",
+  "chat.tokenUsageStatusBar.cacheCoverage":
+    "— 表示未上报或历史未知；≥ 表示已知累计下界。缓存读写由供应商报告。",
   "chat.tokenUsageStatusBar.request": "最近请求",
   "chat.tokenUsageStatusBar.requestOutput": "请求输出 Token",
   "chat.tokenUsageStatusBar.requestDuration": "请求耗时",

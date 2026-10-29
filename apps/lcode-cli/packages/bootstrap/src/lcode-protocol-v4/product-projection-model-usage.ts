@@ -7,7 +7,12 @@ import {
   type ModelUsage,
   getModelUsageContextTokens,
 } from "@lcode/contracts";
-import { mergeContextTrend, type ConversationDelta } from "@lcode/shared/lcode-protocol-v4";
+import {
+  advanceCacheCoverage,
+  mergeContextTrend,
+  type ConversationDelta,
+} from "@lcode/shared/lcode-protocol-v4";
+import { HYDRATION_TRACE_ID } from "./projection-state.js";
 import { acceptsActiveModelEvent, setApiRetry } from "./product-projection-model-recovery.js";
 import { turnIdOf, findRow } from "./product-projection-rows.js";
 
@@ -116,6 +121,15 @@ export function onModelComplete(host: ModelCompleteHost, event: SessionEvent): C
       usage: {
         // usage 是键级替换；保留网络完成事实派生的请求均速，不让 ModelComplete 丢弃它。
         ...host.snapshot.usage,
+        ...(String(event.traceId) !== HYDRATION_TRACE_ID
+          ? {
+              cacheCoverage: advanceCacheCoverage(
+                host.snapshot.usage.cacheCoverage,
+                usage,
+                Object.values(cumulative).some((value) => value > 0),
+              ),
+            }
+          : {}),
         ...(contextTrend ? { contextTrend } : {}),
         // Bug 原因：registry 已显式清除窗口时，缺少 contextWindow 的 ModelComplete
         // 过去会用 0 重建对象，破坏未知容量语义。token 继续在侧状态和累计值中更新。

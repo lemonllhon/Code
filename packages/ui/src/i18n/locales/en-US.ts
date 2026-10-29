@@ -866,6 +866,8 @@ const enUS: Record<string, string> = {
   "chat.tokenUsageStatusBar.cache": "Cache read",
   "chat.tokenUsageStatusBar.cacheRead": "Cache reads",
   "chat.tokenUsageStatusBar.cacheWrite": "Cache writes",
+  "chat.tokenUsageStatusBar.cacheCoverage":
+    "— means unreported or unknown history; ≥ means a known lower bound. Cache usage is reported by the provider.",
   "chat.tokenUsageStatusBar.request": "Latest request",
   "chat.tokenUsageStatusBar.requestOutput": "Request output tokens",
   "chat.tokenUsageStatusBar.requestDuration": "Request duration",

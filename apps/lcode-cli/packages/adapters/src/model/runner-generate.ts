@@ -23,20 +23,9 @@ import {
   recordGenerateTextDebug,
   shouldRecordModelIO,
 } from "./runner-debug.js";
-import {
-  getGenerateTextResultMetadata,
-  isZeroOutputModelCompletion,
-  logGenerateTextDiagnostics,
-} from "./runner-diagnostics.js";
+import { getGenerateTextResultMetadata, logGenerateTextDiagnostics } from "./runner-diagnostics.js";
 import { RetryYieldBeforeInvocationError } from "./runner-failover-yield.js";
 import { sanitizeModelNetworkHeaders } from "./runner-network-headers.js";
-import {
-  normalizeReasoning,
-  normalizeSources,
-  normalizeToolCalls,
-  normalizeToolResults,
-  normalizeUsage,
-} from "./runner-normalization.js";
 import { createGenerateTextOptions } from "./runner-options.js";
 import { toAdapterError } from "./runner-retry.js";
 import { resolveModelForAttempt } from "./runner-runtime-headers.js";
@@ -53,7 +42,7 @@ import { statusPublishOptions } from "./runner-attempt-status.js";
 import {
   assertGenerateTextFinish,
   generationExhaustedError,
-  serializeStructuredOutput,
+  normalizeGenerateTextCompletion,
   waitForGenerateTextOrAbort,
 } from "./runner-generate-result.js";
 import type { GenerateAttemptState } from "./runner-generate-state.js";
@@ -260,25 +249,15 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
         getGenerateTextResultMetadata(result)?.response?.headers,
       );
       assertGenerateTextFinish(attemptState.resolved, result);
-      const usage = normalizeUsage(result.totalUsage ?? result.usage);
-      const toolCalls = normalizeToolCalls(result, input.logger);
-      const toolResults = normalizeToolResults(result, toolCalls);
-      const sources = normalizeSources(result);
-      const text = input.request.responseJsonSchema
-        ? serializeStructuredOutput(result)
-        : result.text;
-      const reasoning = normalizeReasoning(result.reasoning);
-      const reasoningLength =
-        reasoning?.reduce((total, block) => total + block.text.length, 0) ?? 0;
+      const { usage, toolCalls, toolResults, sources, text, reasoning, zeroOutput } =
+        normalizeGenerateTextCompletion(
+          result,
+          input.logger,
+          Boolean(input.request.responseJsonSchema),
+        );
       if (
         input.request.preserveProviderStreamBoundaries !== true &&
-        isZeroOutputModelCompletion({
-          finishReason: result.finishReason,
-          reasoningLength,
-          textLength: text.length,
-          toolCallCount: toolCalls?.length ?? 0,
-          usage,
-        }) &&
+        zeroOutput &&
         canRetryEmptyCompletion({
           abortSignal: input.request.abortSignal,
           attempt,
@@ -322,16 +301,7 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
         });
         continue;
       }
-      if (
-        input.request.preserveProviderStreamBoundaries !== true &&
-        isZeroOutputModelCompletion({
-          finishReason: result.finishReason,
-          reasoningLength,
-          textLength: text.length,
-          toolCallCount: toolCalls?.length ?? 0,
-          usage,
-        })
-      )
+      if (input.request.preserveProviderStreamBoundaries !== true && zeroOutput)
         throw exhaustedEmptyCompletionError();
       attemptState.resolved.apiKeyAttempt?.observeUsage?.(usage);
       await attemptState.resolved.apiKeyAttempt?.flushRouting?.();

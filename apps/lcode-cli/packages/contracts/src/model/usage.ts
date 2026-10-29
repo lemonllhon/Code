@@ -8,6 +8,7 @@ export interface ModelUsage {
   outputTokens?: number;
   totalTokens?: number;
   cacheReadTokens?: number;
+  cacheReadTokensReported?: boolean;
   cacheWriteTokens?: number;
   /** 写入量来自供应商明确上报；旧 SDK 合成的零没有此证据。 */
   cacheWriteTokensReported?: boolean;

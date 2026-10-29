@@ -8,6 +8,7 @@ import type {
 import type { SessionEvent, ModelSelectedPayload } from "@lcode/contracts";
 import { mergeContextTrend, type ConversationDelta } from "@lcode/shared/lcode-protocol-v4";
 import { HYDRATION_TRACE_ID } from "./projection-state.js";
+import { markLegacyCacheBaseline } from "@lcode/shared/lcode-protocol-v4";
 
 type SeedConfigHost = Pick<
   ProductProjectionState,
@@ -136,11 +137,18 @@ export function seedUsage(host: SeedUsageHost, seed: SessionUsageSeed): void {
     return;
   }
   const seededContextWindow = seed.contextWindow;
+  const cacheCoverage = seed.cumulative
+    ? markLegacyCacheBaseline(current.cacheCoverage)
+    : current.cacheCoverage;
   if (!Number.isFinite(seededContextWindow.usedTokens) || seededContextWindow.usedTokens <= 0) {
     if (seed.cumulative) {
       host.snapshot = {
         ...host.snapshot,
-        usage: { ...current, cumulative: { ...current.cumulative, ...seed.cumulative } },
+        usage: {
+          ...current,
+          cacheCoverage,
+          cumulative: { ...current.cumulative, ...seed.cumulative },
+        },
       };
     }
     return;
@@ -166,6 +174,7 @@ export function seedUsage(host: SeedUsageHost, seed: SessionUsageSeed): void {
             }
           : null,
         cumulative,
+        cacheCoverage,
       },
     };
     return;
@@ -189,6 +198,7 @@ export function seedUsage(host: SeedUsageHost, seed: SessionUsageSeed): void {
           ? null
           : { ...seededContextWindow, maxTokens: seededContextWindow.maxTokens },
       cumulative,
+      cacheCoverage,
     },
   };
 }
