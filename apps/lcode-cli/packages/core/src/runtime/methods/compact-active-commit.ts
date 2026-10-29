@@ -13,6 +13,7 @@ import {
   buildPostCompactRuntimeEntries,
   estimateRuntimeEntryTokens,
   readApprovedPlanFileReferenceEntry,
+  throwIfTurnAborted,
 } from "../helpers/index.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { legacySyntheticRuntimeMetadata } from "../../agent/message-history.js";
@@ -30,6 +31,10 @@ import type {
   CompactSummaryAttemptResult,
 } from "./compact-active-types.js";
 import type { MessageId } from "../deps.js";
+
+const POST_COMPACT_FILE_REMINDER_MAX_TOKENS = 8_000;
+const POST_COMPACT_SINGLE_FILE_MAX_TOKENS = 2_000;
+const POST_COMPACT_REMINDER_BUDGET_RATIO = 0.05;
 
 export async function commitCompactConversationSummary(
   this: AgentRuntimeInternal,
@@ -55,6 +60,7 @@ export async function commitCompactConversationSummary(
   } = context;
   const { currentSelection, entriesToSummarize, modelTraceContext, preservedEntries, result } =
     summaryResult;
+  throwIfTurnAborted(options.abortSignal);
   const summary = formatCompactSummaryOrThrow(this, result);
   const persistedSummary = summary;
   const planFileReferenceEntry = this.fileSystemPort
@@ -71,6 +77,14 @@ export async function commitCompactConversationSummary(
     ...buildPostCompactReadStateReminderEntries({
       preservedEntries,
       readFileState: this.readFileState,
+      maxFileApproxTokens: POST_COMPACT_SINGLE_FILE_MAX_TOKENS,
+      maxTotalApproxTokens: Math.min(
+        POST_COMPACT_FILE_REMINDER_MAX_TOKENS,
+        Math.floor(
+          (options.autoCompactThreshold ?? preCompactTokenCount) *
+            POST_COMPACT_REMINDER_BUDGET_RATIO,
+        ),
+      ),
     }),
   ];
 
@@ -91,6 +105,7 @@ export async function commitCompactConversationSummary(
   const summaryMessageId = createMessageId();
   const summaryMessageContent = buildCompactSummaryMessage(persistedSummary, {
     suppressFollowup: true,
+    sessionId: this.sessionId,
   });
   // Continue 没有对应 Session message；无 store 的统计也不能把它计入保留记录。
   const recordablePreservedEntries = filterOutputTokenContinuationEntries(preservedEntries);
@@ -146,6 +161,7 @@ export async function commitCompactConversationSummary(
         : undefined,
   });
 
+  throwIfTurnAborted(options.abortSignal);
   await this.persistCompactSummary(
     summaryMessageId,
     summaryMessageContent,

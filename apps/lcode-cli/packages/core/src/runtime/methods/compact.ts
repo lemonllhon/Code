@@ -41,6 +41,7 @@ export async function autoCompactIfNeeded(
   context: AutoCompactLoopContext,
 ): Promise<AutoCompactOutcome> {
   throwIfTurnAborted(abortSignal);
+  if (this.config.compact?.enabled === false) return "skipped";
 
   const config: AutoCompactPolicyConfig = {
     contextWindow: context.model.properties.contextWindow,
@@ -80,6 +81,8 @@ export async function autoCompactIfNeeded(
   }
 
   if (context.rapidRefill.shouldBlock) {
+    // 工作预算不是硬容量；软预算候选不得把合法请求变成 rapid-refill 终止错误。
+    if (decision.tokenCount < decision.capacityThreshold) return "skipped";
     this.logger?.warn("Autocompact rapid-refill breaker tripped", {
       ...traceContextToLogContext(turnTraceContext),
       event: "compact.rapid_refill_breaker",

@@ -28,6 +28,7 @@ import {
 } from "./workspace-checkpoint-persistence.js";
 import { mainTurnCacheHitAggregateFromMessages } from "./turn-model-step-usage.js";
 import { acquireCheckoutExecutionLease } from "./checkout-execution-lease.js";
+import { restoreMicrocompactRuntimeEntries } from "../helpers/compact.js";
 import {
   syncPersistedSessionTitleForResume,
   extractPersistedEnvInfo,
@@ -191,6 +192,15 @@ export async function resumeFromStore(
   await restoreWorkspaceCheckpointEntries(this, traceContext);
   await restoreWorkspaceFileRewindEntries(this, traceContext);
   const restoredEvents = await this.eventStore.getEvents(this.sessionId);
+  // 原事件已经在恢复链路中读取；重建旧结果引用，避免冷恢复把已清理日志重新灌入工作集。
+  const restoredEntries = this.messageHistory.borrowReadOnlyRuntimeEntries();
+  const microcompactEntries = restoreMicrocompactRuntimeEntries({
+    entries: restoredEntries,
+    events: restoredEvents,
+    sessionId: this.sessionId,
+  });
+  if (microcompactEntries !== restoredEntries)
+    this.messageHistory.replaceMessages(microcompactEntries);
   const restoredModeEvents = restoredEvents.filter(
     (event) =>
       event.type === SessionEventType.SessionCreated ||

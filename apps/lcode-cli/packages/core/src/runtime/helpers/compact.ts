@@ -15,6 +15,16 @@ import {
   type RuntimeMessageEntry,
 } from "../../agent/message-history.js";
 import { buildProviderRequestMessages } from "./provider-request-messages.js";
+import {
+  ARCHIVED_TOOL_RESULT_PREFIX,
+  archivedToolResultReference,
+} from "../../compact/tool-result-reference.js";
+import {
+  parseMicrocompactBoundaryPayload,
+  SessionEventType,
+  type SessionEvent,
+  type ModelMessageContent,
+} from "@lcode/contracts";
 
 export { buildPostCompactReadStateReminderEntries } from "./compact-post-reminders.js";
 export { countCompactPreservedRuntimeMessages } from "./compact-preservation.js";
@@ -93,7 +103,10 @@ export function maybeLocalMicrocompactRuntimeEntries(input: {
   lastAssistantCompletedAtMs?: number;
   nowMs?: number;
   useMidConversationSystem?: boolean;
+  sessionId?: string;
 }): RuntimeMicrocompactResult {
+  if (input.config?.enabled === false)
+    return { decision: { estimatedTokenCount: 0, reason: "disabled" }, entries: input.entries };
   const providerMessages = buildProviderRequestMessages({
     entries: input.entries,
     applyCacheControl: false,
@@ -104,6 +117,19 @@ export function maybeLocalMicrocompactRuntimeEntries(input: {
     lastAssistantCompletedAtMs: input.lastAssistantCompletedAtMs,
     messages: providerMessages,
     nowMs: input.nowMs,
+    ...(input.sessionId
+      ? {
+          clearContent: (message: Readonly<(typeof providerMessages)[number]>) =>
+            typeof message.content === "string" && message.toolCallId && message.toolName
+              ? archivedToolResultReference({
+                  sessionId: input.sessionId!,
+                  toolCallId: message.toolCallId,
+                  toolName: message.toolName,
+                  content: message.content,
+                })
+              : undefined,
+        }
+      : {}),
   });
 
   if (!result.payload) {
@@ -113,7 +139,6 @@ export function maybeLocalMicrocompactRuntimeEntries(input: {
     };
   }
 
-  const entries = [...input.entries];
   const clearedToolCallIds = new Set<string>(result.payload.clearedToolCallIds);
   const clearedContentByToolCallId = new Map(
     result.messages
@@ -126,12 +151,79 @@ export function maybeLocalMicrocompactRuntimeEntries(input: {
       .map((message) => [message.toolCallId!, cloneModelMessageContent(message.content)]),
   );
 
+  return {
+    decision: result.decision,
+    entries: applyMicrocompactContents(input.entries, clearedContentByToolCallId),
+    payload: result.payload,
+  };
+}
+
+/** Reuse the existing durable event replay; never rewrite original tool outputs. */
+export function restoreMicrocompactRuntimeEntries(input: {
+  entries: readonly RuntimeMessageEntry[];
+  events: readonly SessionEvent[];
+  sessionId: string;
+}): readonly RuntimeMessageEntry[] {
+  const cleared = new Set<string>();
+  for (const event of input.events) {
+    if (
+      event.type !== SessionEventType.MicrocompactBoundary ||
+      String(event.sessionId) !== input.sessionId
+    )
+      continue;
+    try {
+      for (const id of parseMicrocompactBoundaryPayload(event.payload).clearedToolCallIds)
+        cleared.add(id);
+    } catch {
+      /* 旧或损坏的可选投影不能阻断原始历史恢复。 */
+    }
+  }
+  if (cleared.size === 0) return input.entries;
+  const replacements = new Map<string, string>();
+  for (const entry of input.entries) {
+    if (
+      entry.kind === "attachment" ||
+      entry.message.role !== "tool" ||
+      entry.message.isError ||
+      typeof entry.message.content !== "string" ||
+      !entry.message.toolCallId ||
+      !entry.message.toolName ||
+      !cleared.has(entry.message.toolCallId) ||
+      entry.message.content.startsWith(ARCHIVED_TOOL_RESULT_PREFIX)
+    )
+      continue;
+    replacements.set(
+      entry.message.toolCallId,
+      archivedToolResultReference({
+        sessionId: input.sessionId,
+        toolCallId: entry.message.toolCallId,
+        toolName: entry.message.toolName,
+        content: entry.message.content,
+      }),
+    );
+  }
+  return replacements.size > 0
+    ? applyMicrocompactContents(input.entries, replacements)
+    : input.entries;
+}
+
+function applyMicrocompactContents(
+  input: readonly RuntimeMessageEntry[],
+  replacements: ReadonlyMap<string, ModelMessageContent>,
+): RuntimeMessageEntry[] {
+  const entries = [...input];
+  let changedPrefix = false;
   for (let index = 0; index < entries.length; index += 1) {
     const entry = entries[index]!;
     if (isRuntimeAttachmentEntry(entry)) continue;
+    if (changedPrefix && entry.message.role === "assistant" && entry.tokens) {
+      // 清理改变了 usage 锚点之前的输入，旧 provider input 不能继续代表新工作集。
+      entries[index] = { ...entry, tokens: invalidateRuntimeTokenUsage(entry.tokens) };
+    }
     if (entry.message.role !== "tool" || !entry.message.toolCallId) continue;
-    const clearedContent = clearedContentByToolCallId.get(entry.message.toolCallId);
+    const clearedContent = replacements.get(entry.message.toolCallId);
     if (!clearedContent) continue;
+    changedPrefix = true;
     // microcompact 只改被清理的 tool result；对该 entry 做 copy-on-write，
     // 避免为了保护 MessageHistory 的只读借用而深拷贝整段历史。
     entries[index] = {
@@ -143,11 +235,7 @@ export function maybeLocalMicrocompactRuntimeEntries(input: {
     };
   }
 
-  return {
-    decision: result.decision,
-    entries,
-    payload: result.payload,
-  };
+  return entries;
 }
 
 function cloneRuntimeEntry(entry: RuntimeMessageEntry): RuntimeMessageEntry {

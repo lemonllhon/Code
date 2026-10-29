@@ -34,7 +34,6 @@ import { commitCompactConversationSummary } from "./compact-active-commit.js";
 import { canRecoverCompactModelFailure } from "./compact-failure-policy.js";
 
 const AUTO_COMPACT_MAX_ATTEMPTS = 3;
-const COMPACT_TOOL_KEEP_MAX_COUNT = 100;
 
 export async function compactActiveConversation(
   this: AgentRuntimeInternal,
@@ -207,13 +206,10 @@ async function compactActiveConversationImpl(
     turnTraceContext,
     events,
   );
-  // 止血原因：massive MCP 工具会把 compact summary request 的 provider context 撑爆。
-  // ToolSearch/deferred tools 完成前，仅在工具数超过阈值时让 compact summary 保持无工具。
-  await this.initializeMcp(turnTraceContext);
   throwIfTurnAborted(options.abortSignal);
-  const runtimeCompactTools = this.getTools(compactModel);
-  const compactTools =
-    runtimeCompactTools.length > COMPACT_TOOL_KEEP_MAX_COUNT ? [] : runtimeCompactTools;
+  // 摘要只需要已有历史，重新初始化 MCP 和发送业务工具定义会增加准备等待与上下文。
+  // 历史工具调用/结果仍完整保留；任何新工具调用继续由原摘要校验拒绝。
+  const compactTools: ReturnType<AgentRuntimeInternal["getTools"]> = [];
 
   while (true) {
     try {

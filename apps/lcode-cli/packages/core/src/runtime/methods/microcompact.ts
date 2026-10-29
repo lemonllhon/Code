@@ -20,6 +20,7 @@ import {
   filterOutputTokenContinuationEntries,
   preserveCanonicalContextPrefix,
 } from "./turn-output-token-continuation.js";
+import { resolveCompactWorkingBudget } from "../../compact/working-budget.js";
 
 export async function microcompactIfNeeded(
   this: AgentRuntimeInternal,
@@ -34,6 +35,8 @@ export async function microcompactIfNeeded(
   },
 ): Promise<void> {
   if (this.config.compact?.enabled === false) return;
+  // 没有持久化原文所有者时不能默认清理，避免不可恢复的纯占位符。
+  if (!this.sessionStore) return;
   throwIfTurnAborted(abortSignal);
 
   const autoConfig: AutoCompactPolicyConfig = {
@@ -53,6 +56,7 @@ export async function microcompactIfNeeded(
     entries: context.turnRequestState.entries,
     lastAssistantCompletedAtMs: this.lastAssistantCompletedAtMs,
     useMidConversationSystem,
+    sessionId: this.sessionId,
   });
 
   if (!result.payload) {
@@ -70,6 +74,15 @@ export async function microcompactIfNeeded(
     return;
   }
 
+  const payload = {
+    ...result.payload,
+    traceId: turnTraceContext.traceId,
+    turnId: turnTraceContext.turnId,
+  };
+  const event = this.createEvent(SessionEventType.MicrocompactBoundary, payload, turnTraceContext);
+  await this.appendEvent(event, turnTraceContext);
+  throwIfTurnAborted(abortSignal);
+  // 先确认边界事件落盘，再替换工作集，失败或取消时原历史保持可用。
   const recordableEntries = filterOutputTokenContinuationEntries(result.entries);
   this.messageHistory.replaceMessages(
     preserveCanonicalContextPrefix(
@@ -78,14 +91,6 @@ export async function microcompactIfNeeded(
     ),
   );
   context.turnRequestState.entries = result.entries;
-
-  const payload = {
-    ...result.payload,
-    traceId: turnTraceContext.traceId,
-    turnId: turnTraceContext.turnId,
-  };
-  const event = this.createEvent(SessionEventType.MicrocompactBoundary, payload, turnTraceContext);
-  await this.appendEvent(event, turnTraceContext);
   events.push(event);
 
   this.logger?.info("Microcompact applied", {
@@ -105,10 +110,14 @@ export async function microcompactIfNeeded(
 function resolveLocalMicrocompactConfig(
   config: AutoCompactPolicyConfig,
 ): LocalMicrocompactPolicyConfig {
-  const fullCompactThreshold = getAutoCompactThreshold(config);
+  const fullCompactThreshold = resolveCompactWorkingBudget({
+    capacityThreshold: getAutoCompactThreshold(config),
+    messages: [],
+    workingContextTokens: config.workingContextTokens,
+  }).threshold;
   return {
     ...config.microcompact,
-    enabled: config.microcompact?.enabled === true,
+    enabled: config.microcompact?.enabled !== false,
     thresholdTokens:
       config.microcompact?.thresholdTokens ??
       buildDefaultMicrocompactThreshold(fullCompactThreshold),

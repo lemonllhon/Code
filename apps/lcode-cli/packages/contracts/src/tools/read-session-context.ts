@@ -6,6 +6,9 @@ export const READ_SESSION_CONTEXT_DEFAULT_MAX_TOKENS = 6000;
 export const READ_SESSION_CONTEXT_MAX_TOKENS = 12000;
 
 const SESSION_ID_PATTERN = /^sess_[A-Za-z0-9._-]+$/;
+const MAX_ARCHIVED_TOOL_RESULTS = 8;
+const MAX_ARCHIVED_TOOL_RESULT_ID_CHARACTERS = 512;
+const MAX_ARCHIVED_TOOL_RESULT_LINES = 5_000;
 
 export const ReadSessionContextStrategySchema = z.enum(["relevant", "handoff"]);
 
@@ -47,6 +50,23 @@ export const ReadSessionContextInputSchema = z
       .describe(
         "Reuse a previously saved capsule belonging to the current target session; source scope and content are checked again.",
       ),
+    toolResults: z
+      .array(
+        z
+          .object({
+            toolCallId: z.string().min(1).max(MAX_ARCHIVED_TOOL_RESULT_ID_CHARACTERS),
+            contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+            startLine: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+            maxLines: z.number().int().positive().max(MAX_ARCHIVED_TOOL_RESULT_LINES).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(MAX_ARCHIVED_TOOL_RESULTS)
+      .optional()
+      .describe(
+        "Read exact archived tool outputs by references supplied by context compaction. Batch related references in one call; no summary model is used. Hash and active workspace/branch scope are checked.",
+      ),
   })
   .strict()
   .refine(
@@ -56,6 +76,12 @@ export const ReadSessionContextInputSchema = z
   .refine(
     (input) => !(input.persistCapsule && input.capsuleId),
     "Read an existing capsule or generate a new one, not both.",
+  )
+  .refine(
+    (input) =>
+      !input.toolResults ||
+      (input.strategy === "relevant" && !input.persistCapsule && !input.capsuleId),
+    "Archived tool outputs require relevant strategy without capsules.",
   );
 
 export type ReadSessionContextInput = z.infer<typeof ReadSessionContextInputSchema>;

@@ -8,6 +8,7 @@ import {
 } from "@lcode/contracts";
 import type { CompactModelMessage } from "./manual.js";
 import { estimateMessageTokens } from "./manual.js";
+import { ARCHIVED_TOOL_RESULT_PREFIX } from "./tool-result-reference.js";
 
 export const MICROCOMPACT_CLEARED_TOOL_RESULT_PREFIX = "[Old tool result content cleared]";
 export const MICROCOMPACT_CLEARED_TOOL_RESULT_MESSAGE = "[Old tool result content cleared]";
@@ -23,9 +24,6 @@ export const DEFAULT_MICROCOMPACT_COMPACTABLE_TOOLS = [
   "Glob",
   "WebFetch",
   "WebSearch",
-  "Edit",
-  "Write",
-  "ApplyPatch",
 ] as const;
 
 export interface LocalMicrocompactPolicyConfig {
@@ -85,9 +83,10 @@ export function maybeLocalMicrocompactMessages<T extends LocalMicrocompactMessag
   lastAssistantCompletedAtMs?: number;
   messages: readonly T[];
   nowMs?: number;
+  clearContent?: (message: Readonly<T>) => ModelMessageContent | undefined;
 }): LocalMicrocompactResult<T> {
   const config = input.config ?? {};
-  const messages = input.messages.map(cloneLocalMicrocompactMessage);
+  const messages = [...input.messages];
   const estimatedTokenCount = estimateMessageTokens(messages);
   const thresholdTokens = positiveInt(config.thresholdTokens);
 
@@ -132,23 +131,35 @@ export function maybeLocalMicrocompactMessages<T extends LocalMicrocompactMessag
   }
 
   const toClear = candidateGroups.slice(0, clearGroupCount).flat();
+  const actuallyCleared: ToolResultCandidate[] = [];
   const toKeep = candidateGroups.slice(clearGroupCount).flat();
   for (const candidate of toClear) {
     const message = messages[candidate.index];
     if (!message) continue;
+    const content = input.clearContent
+      ? input.clearContent(message)
+      : buildClearedToolResultContent();
+    if (content === undefined) continue;
     messages[candidate.index] = {
       ...message,
-      content: buildClearedToolResultContent(),
+      content,
     };
+    actuallyCleared.push(candidate);
   }
 
+  if (actuallyCleared.length === 0) {
+    return {
+      decision: { estimatedTokenCount, reason: "nothing_to_clear", thresholdTokens, trigger },
+      messages: [...input.messages],
+    };
+  }
   const postTokenCount = estimateMessageTokens(messages);
   const tokensSaved = Math.max(0, estimatedTokenCount - postTokenCount);
   const minSavings = positiveInt(config.minTokenSavings) ?? DEFAULT_MICROCOMPACT_MIN_TOKEN_SAVINGS;
   if (tokensSaved < minSavings) {
     return {
       decision: { estimatedTokenCount, reason: "below_min_savings", thresholdTokens, trigger },
-      messages: input.messages.map(cloneLocalMicrocompactMessage),
+      messages: [...input.messages],
     };
   }
 
@@ -156,8 +167,8 @@ export function maybeLocalMicrocompactMessages<T extends LocalMicrocompactMessag
     decision: { estimatedTokenCount, reason: "applied", thresholdTokens, trigger },
     messages,
     payload: {
-      clearedMessageCount: toClear.length,
-      clearedToolCallIds: toClear.map((candidate) => candidate.toolCallId as ToolCallId),
+      clearedMessageCount: actuallyCleared.length,
+      clearedToolCallIds: actuallyCleared.map((candidate) => candidate.toolCallId as ToolCallId),
       keptToolCallIds: toKeep.map((candidate) => candidate.toolCallId as ToolCallId),
       postMicrocompactTokenCount: postTokenCount,
       preMicrocompactTokenCount: estimatedTokenCount,
@@ -202,11 +213,15 @@ function collectCompactableToolResultGroups<T extends LocalMicrocompactMessage>(
     config.compactableToolNames ?? DEFAULT_MICROCOMPACT_COMPACTABLE_TOOLS,
   );
   const clearErrorResults = config.clearErrorResults === true;
+  const completedIds = new Set(
+    messages.filter((message) => message.role === "tool").map((message) => message.toolCallId),
+  );
   const groups: ToolResultCandidate[][] = [];
   let currentGroup: ToolResultCandidate[] | undefined;
+  let completeGroup = true;
 
   const flushCurrentGroup = (): void => {
-    if (currentGroup && currentGroup.length > 0) {
+    if (completeGroup && currentGroup && currentGroup.length > 0) {
       groups.push(currentGroup);
     }
     currentGroup = undefined;
@@ -216,6 +231,7 @@ function collectCompactableToolResultGroups<T extends LocalMicrocompactMessage>(
     if (message.role === "assistant" && message.toolCalls && message.toolCalls.length > 0) {
       flushCurrentGroup();
       currentGroup = [];
+      completeGroup = message.toolCalls.every((call) => completedIds.has(call.id));
       return;
     }
 
@@ -243,7 +259,11 @@ function buildClearedToolResultContent(): ModelMessageContent {
 }
 
 function isMicrocompactClearedToolResultContent(content: ModelMessageContent): boolean {
-  return modelMessageContentToText(content) === MICROCOMPACT_CLEARED_TOOL_RESULT_MESSAGE;
+  const text = modelMessageContentToText(content);
+  return (
+    text === MICROCOMPACT_CLEARED_TOOL_RESULT_MESSAGE ||
+    text.startsWith(ARCHIVED_TOOL_RESULT_PREFIX)
+  );
 }
 
 function hasMediaToolResultContent(content: ModelMessageContent): boolean {
@@ -253,27 +273,6 @@ function hasMediaToolResultContent(content: ModelMessageContent): boolean {
     // video 与 image/file 同为受保护媒体：Read 视频结果漏判会被 microcompact 清掉。
     return block.type === "image" || block.type === "video" || block.type === "file";
   });
-}
-
-function cloneLocalMicrocompactMessage<T extends LocalMicrocompactMessage>(message: T): T {
-  return {
-    ...message,
-    content: cloneContent(message.content),
-    toolCalls: message.toolCalls?.map((toolCall) => ({ ...toolCall })),
-  };
-}
-
-function cloneContent(content: ModelMessageContent): ModelMessageContent {
-  if (typeof content === "string") return content;
-  return content.map((block) => {
-    if ("source" in block && block.source) {
-      return { ...block, source: { ...block.source } };
-    }
-    if ("providerOptions" in block && block.providerOptions) {
-      return { ...block, providerOptions: { ...block.providerOptions } };
-    }
-    return { ...block };
-  }) as ModelMessageContent;
 }
 
 function positiveInt(value: number | undefined): number | undefined {

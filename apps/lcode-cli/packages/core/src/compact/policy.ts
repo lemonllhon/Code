@@ -2,6 +2,7 @@ import { DEFAULT_LCODE_MODEL_CONTEXT_BUDGET_STRATEGY as DEFAULT_BUDGET_STRATEGY 
 import type { CompactModelMessage } from "./manual.js";
 import { estimateMessageTokens, hasEnoughMessagesToCompact } from "./manual.js";
 import type { LocalMicrocompactPolicyConfig } from "./microcompact.js";
+import { MIN_COMPACT_RECLAIMABLE_TOKENS, resolveCompactWorkingBudget } from "./working-budget.js";
 
 export const DEFAULT_COMPACT_CONTEXT_WINDOW = 200_000;
 // 正常请求默认输出已收敛到 32K，auto compact 必须预留同一目标；
@@ -23,6 +24,8 @@ export interface AutoCompactPolicyConfig {
   thresholdPercentOverride?: number;
   maxConsecutiveFailures?: number;
   microcompact?: LocalMicrocompactPolicyConfig;
+  /** Runtime working-set target; independent of the provider's real capacity. */
+  workingContextTokens?: number;
 }
 
 export type AutoCompactTokenSource = "estimate" | "provider_usage";
@@ -50,6 +53,8 @@ export interface AutoCompactDecision {
   providerIncrementalTokenCount?: number;
   providerOutputTokens?: number;
   threshold: number;
+  capacityThreshold: number;
+  protectedTokens: number;
   contextWindow: number;
   effectiveContextWindow: number;
   maxOutputTokens?: number;
@@ -61,6 +66,7 @@ export interface AutoCompactDecision {
     | "not_enough_messages"
     | "circuit_breaker"
     | "below_threshold"
+    | "protected_context"
     | "above_threshold";
 }
 
@@ -97,9 +103,16 @@ export function shouldAutoCompact(input: {
   const contextWindow = positiveInt(config.contextWindow) ?? DEFAULT_COMPACT_CONTEXT_WINDOW;
   const effectiveContextWindow = getEffectiveContextWindowSize(config);
   const outputReserveTokens = Math.min(getAutoCompactOutputReserveTokens(config), contextWindow);
-  const threshold = getAutoCompactThreshold(config);
-  const thresholdPercent = DEFAULT_AUTOCOMPACT_THRESHOLD_PERCENT;
   const estimatedTokenCount = estimateMessageTokens(input.messages);
+  const capacityThreshold = getAutoCompactThreshold(config);
+  const working = resolveCompactWorkingBudget({
+    capacityThreshold,
+    messages: input.messages,
+    workingContextTokens: config.workingContextTokens,
+    estimatedTokenCount,
+  });
+  const threshold = working.threshold;
+  const thresholdPercent = DEFAULT_AUTOCOMPACT_THRESHOLD_PERCENT;
   const tokenCount = input.tokenOverride?.tokenCount ?? estimatedTokenCount;
   const tokenSource = input.tokenOverride?.source ?? "estimate";
   const common = {
@@ -116,6 +129,8 @@ export function shouldAutoCompact(input: {
     providerIncrementalTokenCount: input.tokenOverride?.incrementalTokenCount,
     providerOutputTokens: input.tokenOverride?.outputTokens,
     threshold,
+    capacityThreshold,
+    protectedTokens: working.protectedTokens,
     thresholdPercent,
     tokenCount,
     tokenSource,
@@ -149,6 +164,14 @@ export function shouldAutoCompact(input: {
       shouldCompact: false,
       reason: "below_threshold",
     };
+  }
+
+  // 软预算只处理有收益的陈旧历史；保护集很大时等待自然增长，硬容量仍沿原路径防超窗。
+  if (
+    tokenCount < capacityThreshold &&
+    working.reclaimableTokens < MIN_COMPACT_RECLAIMABLE_TOKENS
+  ) {
+    return { ...common, shouldCompact: false, reason: "protected_context" };
   }
 
   return { ...common, shouldCompact: true, reason: "above_threshold" };

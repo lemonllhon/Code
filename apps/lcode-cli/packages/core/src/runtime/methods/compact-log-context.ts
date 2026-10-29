@@ -2,6 +2,8 @@ import type { AutoCompactDecision } from "../../compact/policy.js";
 
 export function autoCompactDecisionLogContext(decision: AutoCompactDecision) {
   return {
+    capacityThreshold: decision.capacityThreshold,
+    protectedTokens: decision.protectedTokens,
     contextWindow: decision.contextWindow,
     effectiveContextWindow: decision.effectiveContextWindow,
     estimatedTokenCount: decision.estimatedTokenCount,

@@ -25,6 +25,25 @@ rules:
     - invariant-only
     - evidence-only
 nodes:
+  - id: capability.context-compression
+    kind: capability
+    label: Shared working context budget, archived tool results and continuation summaries
+    aliases: [上下文压缩, 工作预算, 原文回查, ReadSessionContext toolResults, 服务不可达]
+    codeSeeds:
+      - file: apps/lcode-cli/packages/core/src/compact/working-budget.ts
+        symbol: resolveCompactWorkingBudget
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/microcompact.ts
+        symbol: microcompactIfNeeded
+      - file: apps/lcode-cli/packages/core/src/session-context/archived-tool-results.ts
+        symbol: readArchivedToolResults
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/compact-active-commit.ts
+        symbol: commitCompactConversationSummary
+      - file: packages/ui/src/chat-input-toolbar/display.tsx
+        symbol: ChatApiRetryStatus
+    invariants:
+      - "Original Runtime owns compaction; working budgets do not rewrite model capacity, reasoning, provider configuration or recall rules."
+      - "Archived tool outputs retain persisted originals, workspace/branch scope and exact hashes; batch retrieval does not invoke a summary model."
+      - "Summary validation and persistence precede canonical replacement. Network-unreachable feedback uses existing projection facts and keeps Runner retry policy."
   - id: capability.focused-investigation-shell
     kind: capability
     label: Scoped search, bounded investigation handoff and adopted execution Shell
@@ -2123,6 +2142,14 @@ nodes:
       - "Menus append editable drafts through the scoped existing receiver; only an explicit send admits context."
       - "Capsule IDs are independent typed references and never share URLs; the target store validates source history again."
 edges:
+  - from: capability.context-compression
+    to: capability.conversation-runtime
+    type: uses-existing-runtime-owner
+    rank: must-inspect
+  - from: capability.context-compression
+    to: state.conversation-product-projection
+    type: derives-retry-feedback-through
+    rank: must-inspect
   - from: capability.focused-investigation-shell
     to: capability.agent-execution-efficiency
     type: extends-bounded-investigation

@@ -19,6 +19,7 @@ import {
 import type { RuntimeModelTextResult, RunModelTextRequestOptions } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RuntimeMessageEntry } from "../../agent/message-history.js";
+import { projectCompactSummaryTranscript } from "../helpers/compact-summary-transcript.js";
 
 const COMPACT_TOOL_USE_DENIAL_MESSAGE = "Tool use is not allowed during compaction";
 const COMPACT_TOOL_USE_DENIAL_REASON = "compaction agent should only produce text summary";
@@ -82,12 +83,17 @@ export function buildCompactSummaryRequestMessages(
   compactPrompt: string,
   options: { useMidConversationSystem?: boolean } = {},
 ): RunModelTextRequestOptions["messages"] {
-  return buildProviderRequestMessages({
-    entries: [...entriesForSummary, { message: { role: "user" as const, content: compactPrompt } }],
-    applyCacheControl: true,
-    skipCacheWrite: true,
-    useMidConversationSystem: options.useMidConversationSystem,
-  }).messages;
+  return projectCompactSummaryTranscript(
+    buildProviderRequestMessages({
+      entries: [
+        ...entriesForSummary,
+        { message: { role: "user" as const, content: compactPrompt } },
+      ],
+      applyCacheControl: true,
+      skipCacheWrite: true,
+      useMidConversationSystem: options.useMidConversationSystem,
+    }).messages,
+  );
 }
 
 export function formatCompactSummaryOrThrow(
@@ -111,6 +117,16 @@ export function formatCompactSummaryOrThrow(
   }
 
   const summary = formatCompactSummary(result.text);
+  // 非空也可能是 token 上限截断；提交半份摘要会丢约束并让冷恢复把它当成完整边界。
+  if (
+    result.finishReason.trim().toLowerCase() === "length" ||
+    (result.text.includes("<summary>") && !result.text.includes("</summary>"))
+  ) {
+    throw createCoreError(CoreErrorType.ModelError, "Compact summary was incomplete", {
+      recoverable: true,
+      retryable: false,
+    });
+  }
   if (!summary) {
     throw createCoreError(CoreErrorType.ModelError, "Failed to generate compact summary", {
       recoverable: true,
