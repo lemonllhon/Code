@@ -64,6 +64,8 @@ export async function prepareWorktreeEnvironment(
       );
     } catch (error) {
       result = { exitCode: 1, output: error instanceof Error ? error.message : String(error) };
+      // 执行异常不是已推送的 stdout/stderr；即使此前有流式输出，也必须补写最终失败原因。
+      streamed = false;
     }
     const results = [
       ...setup.results,
@@ -77,14 +79,21 @@ export async function prepareWorktreeEnvironment(
     );
     await assertPreparationActive(context, value);
     if (result.exitCode !== 0) {
+      // 原先只返回命令名，CLI/会话无法看到 npm 等工具的实际报错；持久记录与调用方共用有界诊断。
+      const output = result.output.trim();
+      const truncated = result.outputTruncated || output.length > 4096;
+      const diagnostic = output
+        ? `${truncated ? "[Output truncated; showing the end]\n" : ""}${output.slice(-4096)}`
+        : "No diagnostic output was produced.";
+      const message = `Worktree setup failed: ${command} (exit code ${result.exitCode})\n${diagnostic}`;
       await context.store.saveBinding({
         ...value,
         status: "failed",
         setup: { ...setup, status: "failed", nextCommand: index, results },
-        error: "Worktree setup failed",
+        error: message,
         updatedAt: new Date().toISOString(),
       });
-      throw new Error(`Worktree setup failed: ${command}`);
+      throw new Error(message);
     }
     setup = { ...setup, nextCommand: index + 1, results };
     value = { ...value, setup, updatedAt: new Date().toISOString() };

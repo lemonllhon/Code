@@ -46,6 +46,31 @@ sequenceDiagram
   UI->>UI: 在原项目内导航到子会话；文件操作使用子会话执行绑定
 ```
 
+## 准备命令失败诊断（2026-10-29）
+
+- `npm ci` 等准备命令失败时，WorktreeService 返回的错误必须包含失败命令、真实退出码和最近最多 4096 字符的命令输出；截断时明确提示。无输出时明确说明没有诊断输出，不能只返回 `Worktree setup failed`。
+- 该错误同时写入既有 `binding.error`，沿原 RPC / CLI 错误通路传给桌面 continuous 与手机 replayable；`setup.results` 和 `preparation.log` 仍由 Host 持久化，保持原有日志上限。重启查询与即时错误使用同一事实，不新增 UI 状态或协议字段。
+- runner 抛出的执行错误按现有失败结算路径保留其原因。即使 runner 在抛错前已经输出内容，最终异常也必须进入准备日志，不能因为已经流式输出而丢失。
+- 失败仍阻止 firstInput。保留原 checkout、已完成步骤与失败步骤的 `nextCommand`；显式重试从失败步骤继续，成功后清除 `binding.error`。不自动改用 `npm install`、关闭锁文件校验或将失败标记为就绪。
+- 已持久化的旧失败记录不迁移、不重跑；新尝试生成上述诊断。此修复用于让真实失败原因可见，不根据主日志缺失的输出推断具体项目的依赖故障。
+
+```mermaid
+sequenceDiagram
+  participant Runner as 准备命令适配器
+  participant WT as Host WorktreeService（唯一所有者）
+  participant Disk as 绑定与准备日志
+  participant Caller as CLI / 桌面 / 手机
+  Runner-->>WT: 流式输出，然后非零退出或执行异常
+  WT->>Disk: 保存失败步骤、输出、退出码与诊断错误
+  WT-->>Caller: 原错误通路返回同一诊断（不执行 firstInput）
+  Caller->>WT: 重连读取原绑定 / 显式重试
+  WT->>Runner: 仅在显式重试时继续失败步骤
+```
+
+验收覆盖真实子进程 stderr 与非零退出、重启后读取、长输出截断、无输出、流式输出后抛错，以及重试不重复已成功步骤且成功后清除当前错误。
+
+本次验证（Node 24.21.0）：新增 4 条诊断回归在修复前均失败；修复后与 `worktreeSetup.integration.test.ts`、`worktreePreparation.integration.test.ts`、`validationAdapter.test.ts` 合计 19/19 通过。根 `pnpm typecheck`、`pnpm architecture:check --changed`（0 violations / 0 baseline / 0 new）及本次 TypeScript 文件的 Lint、格式检查通过。根 `pnpm lint` 执行失败，原因是本次未修改的 `packages/desktop/scripts/macos-cua-helper-app.test.mjs` 超出 400 行限制；未将全仓检查记录为通过。远端基线 fetch 因连接失败未完成，本地 `--no-fetch` 检查通过；未访问报错的 macOS 项目，不能确认其 `npm ci` 失败原因或安装结果。
+
 ## 验收场景
 
 1. 真实 Git 创建阶段、日志、重试幂等与重启读取；准备失败不执行输入，取消与就绪竞争不会转为两次执行。
