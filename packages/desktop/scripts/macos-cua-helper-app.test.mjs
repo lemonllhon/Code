@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { verifyNativeMacCuaSigning } from "./macos-cua-signing-fixture.mjs";
+import { signMacExecutable } from "./macos-code-signing.mjs";
 import {
   MAC_CUA_HELPER_APP_NAME,
   MAC_CUA_HELPER_BUNDLE_ID,
@@ -102,8 +113,11 @@ async function createFixture(t) {
       await writeFile(targetPath, `${await readFile(targetPath, "utf8")}\nSEA\n`);
     },
     sealExecutable: async (targetPath) => {
-      assert.match(await readFile(targetPath, "utf8"), /SEA/u, "seal follows injection");
-      await writeFile(targetPath, `${await readFile(targetPath, "utf8")}ad-hoc sealed\n`);
+      const isPresenter = basename(targetPath) === MAC_CUA_PIP_PRESENTER_EXECUTABLE_NAME;
+      const contents = await readFile(targetPath, "utf8");
+      assert.match(contents, isPresenter ? /PiP presenter fixture/u : /SEA/u);
+      if (isPresenter) assert.ok(executableArchReads.includes(await realpath(targetPath)));
+      await writeFile(targetPath, `${contents}ad-hoc sealed\n`);
     },
     compilePipPresenter: async (input) => {
       compileCalls.push(input);
@@ -222,16 +236,73 @@ test("macOS staging rejects unpinned or wrong-architecture Node inputs", async (
   );
 });
 
-test("macOS staging compiles the PiP presenter for the requested x64 target", async (t) => {
-  const fixture = await createFixture(t);
-  fixture.targetPlatform = { os: "darwin", arch: "x64", key: "darwin-x64" };
-  fixture.readExecutableArchs = async () => ["x86_64"];
-  const result = await stageMacCuaHelperApp(fixture);
-  assert.equal(result.manifest.arch, "x64");
-  assert.equal(result.nativePackageName, X64_NATIVE_PACKAGE);
-  assert.equal(fixture.compileCalls[0].targetArch, "x64");
-  assert.equal(fixture.compileCalls[0].targetTriple, "x86_64-apple-macos12.0");
+test("PiP sealing precedes manifest hashing for both macOS architectures", async (t) => {
+  for (const arch of ["x64", "arm64"]) {
+    const fixture = await createFixture(t);
+    const result = await stageMacCuaHelperApp({
+      ...fixture,
+      targetPlatform: { os: "darwin", arch, key: `darwin-${arch}` },
+      readExecutableArchs: async (path) => {
+        fixture.executableArchReads.push(path);
+        return [arch];
+      },
+    });
+    assert.equal(result.manifest.arch, arch);
+    assert.equal(
+      result.nativePackageName,
+      arch === "x64" ? X64_NATIVE_PACKAGE : ARM64_NATIVE_PACKAGE,
+    );
+    assert.equal(fixture.compileCalls[0].targetArch, arch);
+    assert.equal(
+      fixture.compileCalls[0].targetTriple,
+      `${arch === "x64" ? "x86_64" : arch}-apple-macos12.0`,
+    );
+    const presenter = await readFile(result.presenterPath);
+    assert.match(presenter.toString(), /PiP presenter fixturead-hoc sealed/u);
+    assert.equal(
+      result.manifest.files.find((file) => file.path === result.manifest.presenter)?.sha256,
+      sha256(presenter),
+    );
+  }
 });
+
+test("failed PiP signing or verification preserves the previous Helper and removes staging", async (t) => {
+  for (const failureIndex of [0, 1]) {
+    const fixture = await createFixture(t);
+    const installed = await stageMacCuaHelperApp(fixture);
+    const previous = await readFile(installed.presenterPath);
+    const manifestPath = resolve(installed.appRoot, "Contents/Resources/runtime-manifest.json");
+    const previousManifest = await readFile(manifestPath);
+    const calls = [];
+    await assert.rejects(
+      stageMacCuaHelperApp({
+        ...fixture,
+        sealExecutable: async (path) => {
+          if (basename(path) !== MAC_CUA_PIP_PRESENTER_EXECUTABLE_NAME) {
+            return fixture.sealExecutable(path);
+          }
+          await signMacExecutable(path, {
+            run: async (_command, args) => {
+              calls.push(args);
+              if (calls.length === failureIndex + 1) throw new Error("PiP seal rejected");
+            },
+          });
+        },
+      }),
+      /PiP seal rejected/u,
+    );
+    assert.equal(calls.length, failureIndex + 1);
+    assert.deepEqual(await readFile(installed.presenterPath), previous);
+    assert.deepEqual(await readFile(manifestPath), previousManifest);
+    assert.deepEqual(await readdir(dirname(installed.appRoot)), [MAC_CUA_HELPER_APP_NAME]);
+  }
+});
+
+test(
+  "macOS native staging seals an unsigned Swift PiP before nested app signing",
+  { skip: process.platform !== "darwin" },
+  async (t) => verifyNativeMacCuaSigning(await createFixture(t)),
+);
 
 test("macOS staging fails closed when the PiP presenter is missing or has the wrong arch", async (t) => {
   const missingFixture = await createFixture(t);

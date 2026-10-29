@@ -144,6 +144,30 @@ Host shutdown request -> Helper ACK -> Host 等待已记录 PID 确认退出
 
 PID 缺失或在有界期限内仍存活时，重启必须 fail closed，保留旧 handle 并拒绝 unlink/rebind；不得让旧 Helper 的尾部 socket 清理删除新 Helper 刚绑定的路径。普通停止也沿用同一退出屏障，保证“transport 可复用”只有一条判定路径。
 
+#### macOS PiP 本机封印与发行签名
+
+- `stageMacCuaHelperApp` 是临时 Helper.app 和资源清单的唯一写入者。SEA 注入后的本机封印保持原路径；PiP presenter 编译并确认目标架构后，也必须通过同一 `sealExecutable` 接口执行离线 ad-hoc 签名和 `codesign --verify --strict`，两步成功后才能生成清单和替换最终 Helper。
+- x64 与 arm64 使用相同规则，不依赖 Swift/linker 是否自动附加签名。根因是发行签名可能先处理 `CFBundleExecutable`，此时同目录的 PiP 已被视为嵌套代码；未签名的 PiP 会使主 executable 的签名失败。
+- 编译、架构检查、签名或验签失败均终止 staging，清理本次临时目录并保留之前的 Helper。签名调用按顺序等待，不通过重试或延时掩盖前置条件。
+- 清单记录本机封印后的 PiP 字节摘要，继续把 SEA、PiP 和 `.node` 列入 `signedMutablePaths`。electron-builder 仍是后续发行身份签名的所有者；不改变 `signIgnore`、证书模式、安装策略或运行时协议，不需要迁移既有用户状态。
+
+```mermaid
+sequenceDiagram
+  participant Stage as stageMacCuaHelperApp
+  participant Seal as signMacExecutable
+  participant Builder as electron-builder
+  Stage->>Stage: 注入 SEA、封印主 executable
+  Stage->>Stage: 编译 PiP、校验目标架构
+  Stage->>Seal: sealExecutable(PiP)
+  Seal->>Seal: ad-hoc 签名 → strict 验签
+  Seal-->>Stage: 成功；失败则清理临时包并保留旧包
+  Stage->>Stage: 生成清单 → 提交 Helper.app
+  Stage->>Builder: 已具备本机签名的 Helper
+  Builder->>Builder: 发行身份重签嵌套代码及外层 app
+```
+
+验收：跨平台夹具覆盖 x64/arm64 PiP 在编译和架构检查后封印、清单摘要匹配封印后字节，以及签名/验签失败保留旧包。macOS 原生回归必须使用真实 Mach-O 和 Swift presenter，主动移除 presenter 的编译器签名，再经过 staging 封印和 `@electron/osx-sign` 嵌套签名，最后通过整个 app 的 `codesign --verify --deep --strict`；该回归加入 release workflow 的两个 macOS job，非 macOS 明确跳过。
+
 ### 官方 Computer Use 插件发布单元
 
 - `computer-use@zcode-plugins-official` 的唯一源码位于仓库内 `apps/lcode-cli/packages/lcode-cua-plugin`。该包只包含公开的 plugin manifest、`docs/computer-use.md`、`scripts/computer-use-client.mjs` 与 `skills/computer-use/SKILL.md`；不得从用户 plugin cache、私有 producer 仓库或开发机绝对路径补齐任何发布文件。

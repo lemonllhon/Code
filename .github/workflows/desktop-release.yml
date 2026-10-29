@@ -173,7 +173,7 @@ jobs:
         run: pnpm test:release
       - name: Verify macOS native packaging identity
         if: runner.os == 'macOS'
-        run: node --test packages/desktop/scripts/macos-launcher-uuid.test.mjs packages/desktop/scripts/macos-app-identity.test.mjs packages/desktop/scripts/macos-code-signing.test.mjs packages/desktop/scripts/electron-runtime-version.test.mjs
+        run: node --test packages/desktop/scripts/macos-launcher-uuid.test.mjs packages/desktop/scripts/macos-app-identity.test.mjs packages/desktop/scripts/macos-code-signing.test.mjs packages/desktop/scripts/macos-cua-helper-app.test.mjs packages/desktop/scripts/electron-runtime-version.test.mjs
       - name: Verify dependency security and source checks
         if: matrix.os == 'linux' && matrix.arch == 'x64'
         run: |

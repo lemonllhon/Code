@@ -492,6 +492,9 @@ export async function stageMacCuaHelperApp({
       readExecutableArchs,
     });
     await chmod(presenterPath, 0o755);
+    // 根因：builder 可能先重签同目录的主 executable，此时未签名 PiP 会使嵌套验签失败。
+    // 不依赖 linker 的架构默认值；复用 SEA 的离线封印和严格验签，成功后才生成清单。
+    await sealExecutable(presenterPath);
 
     const manifestFiles = await collectWindowsCuaRuntimeManifestFiles(await realpath(stagingRoot));
     const signedMutablePaths = manifestFiles
