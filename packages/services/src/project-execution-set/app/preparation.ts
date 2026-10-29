@@ -14,6 +14,7 @@ export function createExecutionSetPreparation(
   const { store, worktrees } = ports;
   async function continuePreparation(
     snapshot: ExecutionSetSnapshot,
+    retrySetup = false,
   ): Promise<ExecutionSetSnapshot> {
     if (["archived", "archiving", "restoring"].includes(snapshot.status))
       throw new Error("Finish the execution set archive/restore operation before preparing");
@@ -145,6 +146,8 @@ export function createExecutionSetPreparation(
           ...scope,
           ownerRef,
           requestId: snapshot.requestId,
+          // 用户已通过工作集 retry 明确继续准备；不传递此意图会被底层失败步骤的重试保护永久挡住。
+          ...(retrySetup ? { retrySetup: true } : {}),
           projectId: snapshot.projectContext.projectId,
           taskName: snapshot.preparationName,
           baseRef: repository.baseRef,

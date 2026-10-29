@@ -30,6 +30,7 @@ interface GitBranchSwitcherProps {
   gitSummary: GitRepositorySummary;
   dirtyFileCount: number;
   onRefreshGit: () => void;
+  onSelectOccupiedBranch?: (branch: GitLocalBranch) => Promise<boolean>;
   className?: string;
   triggerClassName?: string;
   popoverClassName?: string;
@@ -47,6 +48,7 @@ export function GitBranchSwitcher({
   gitSummary,
   dirtyFileCount,
   onRefreshGit,
+  onSelectOccupiedBranch,
   className,
   triggerClassName,
   popoverClassName,
@@ -93,6 +95,7 @@ export function GitBranchSwitcher({
     currentBranchName: gitSummary.branchName,
     headRefType: gitSummary.headRefType,
     onRefreshGit,
+    onSelectOccupiedBranch,
   });
 
   const isVisible = gitSummary.isGitAvailable && gitSummary.isRepository;

@@ -7988,7 +7988,7 @@ const enUS: Record<string, string> = {
   "worktree.mode.disabled": "Disabled",
   "worktree.executionMode": "Execution location",
   "worktree.executionModeDescription":
-    "The project remembers your choice for this and future new chats. Existing chats keep their execution location.",
+    "The project remembers source-directory or new-worktree mode. Reusing an existing worktree applies only to this new chat; existing chats keep their execution location.",
   "worktree.draftModeSource.global": "Following the global default",
   "worktree.draftModeSource.project": "Using the project's saved choice",
   "worktree.draftModeSource.session": "This new chat's execution location is fixed",
@@ -8025,6 +8025,8 @@ const enUS: Record<string, string> = {
   "worktree.preparation.failed": "Worktree preparation failed",
   "worktree.preparation.cancelled": "Worktree preparation cancelled",
   "worktree.preparation.details": "More details",
+  "worktree.preparation.logs": "Preparation logs",
+  "worktree.preparation.notCreated": "Worktree not created yet",
   "worktree.preparation.steps": "Worktree preparation stages",
   "worktree.preparation.workspace": "Preparing workspace",
   "worktree.preparation.checkout": "Checking out project files",

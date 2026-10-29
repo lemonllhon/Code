@@ -7595,7 +7595,7 @@ const zhCN: Record<string, string> = {
   "worktree.mode.disabled": "关闭",
   "worktree.executionMode": "执行方式",
   "worktree.executionModeDescription":
-    "项目会记住选择，当前及后续新会话使用该方式。已有会话保持原执行位置。",
+    "项目会记住源目录或新建工作树的选择。复用已有工作树仅用于本次新会话，已有会话保持原执行位置。",
   "worktree.draftModeSource.global": "当前跟随全局默认",
   "worktree.draftModeSource.project": "当前使用项目已保存的选择",
   "worktree.draftModeSource.session": "本次新会话的执行方式已固定",
@@ -7630,6 +7630,8 @@ const zhCN: Record<string, string> = {
   "worktree.preparation.failed": "工作树准备失败",
   "worktree.preparation.cancelled": "已取消工作树准备",
   "worktree.preparation.details": "更多详情",
+  "worktree.preparation.logs": "准备日志",
+  "worktree.preparation.notCreated": "尚未创建工作树",
   "worktree.preparation.steps": "工作树准备阶段",
   "worktree.preparation.workspace": "准备工作空间",
   "worktree.preparation.checkout": "检出项目文件",

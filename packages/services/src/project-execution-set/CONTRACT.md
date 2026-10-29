@@ -10,6 +10,11 @@ only after every required binding is ready and its session consumer is durable. 
 the original request, scope, base refs and successful bindings. Failure returns each repository's
 reason and does not reroute to original directories. One set does not imply atomic multi-repo Git.
 
+Explicit retry forwards setup retry admission to the same owned bindings and resumes only unfinished
+commands; ordinary prepare replay does not authorize failed commands to run again. Preparation logs
+are read from those bindings through the existing scope-checked `bindings` query, including failed
+bindings whose IDs were not yet recorded as ready. See specs/execution-set-preparation-recovery.md.
+
 The bindings read model includes the latest integration receipt for each owned binding. It reads
 the original WorktreeService operation, verifies the binding ID and projects status and frozen
 heads; it never mutates publication or copies its authoritative state into the set journal.

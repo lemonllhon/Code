@@ -115,7 +115,7 @@ export function createExecutionSetApplication(
         const snapshot = await requireSet(input);
         if (snapshot.requestId !== input.operationId)
           throw new Error("Retry must use the original preparation operationId");
-        return preparation.continuePreparation(snapshot);
+        return preparation.continuePreparation(snapshot, true);
       });
     },
     async rename(raw) {

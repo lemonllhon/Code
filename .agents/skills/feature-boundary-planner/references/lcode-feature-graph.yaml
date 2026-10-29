@@ -431,11 +431,14 @@ nodes:
         symbol: createProjectExecutionSetService
       - file: packages/ui/src/WorkspaceSidebar/ExecutionSetSidebarRow.tsx
         symbol: ExecutionSetSidebarRow
+      - file: packages/ui/src/worktree/DraftExecutionSetPreparation.tsx
+        symbol: DraftExecutionSetPreparation
     invariants:
       - "Profile SettingService owns project CAS and operation receipts; localProjects is a compatibility projection after migration."
       - "CLI admission freezes each input's project revision. Native context and explicit filesystem MCP roots use those same materialized paths."
       - "The target Host's execution-set owner persists repository plans; WorktreeService owns real bindings and durable set/session consumers without synthetic sessions."
       - "All repositories must be ready before execution. Checkout permits are acquired in stable order; partial acquisition releases only its own permits."
+      - "Explicit set retry forwards setup admission to the original bindings. Draft preparation logs use the scope-checked bindings query and never replay installation."
       - "Archive requires stop proof and preserves its journal; restore reuses original bindings. Different target identities never fall back to local services."
   - id: capability.oauth-provider-details
     kind: capability
@@ -615,6 +618,8 @@ nodes:
         symbol: AnimatedSidePanePanel
       - file: packages/ui/src/worktree/DraftWorkspaceExecutionControls.tsx
         symbol: DraftWorkspaceExecutionControls
+      - file: packages/ui/src/hooks/useDraftWorktreeSelection.ts
+        symbol: useDraftWorktreeSelection
       - file: packages/ui/src/worktree/ProjectWorktreeManagementDialog.tsx
         symbol: ProjectWorktreeManagementDialog
       - file: packages/ui/src/worktree/WorktreeManagementActions.tsx
@@ -652,7 +657,7 @@ nodes:
       - "Execution directory reads wait for the shared conversation subscription readiness and prefer its authoritative executionWorkspace; only legacy snapshots read the resident session service. Cold child history never creates an execution runtime. Recovery invalidates stale reads. Loading/errors retain the side pane frame and chrome, with explicit retry and no Git-refresh-driven invalidation."
       - "Worktree management owns lifecycle UI only. A scoped window navigation request opens the existing session commit controller; terminal integration records do not lock new source commits."
       - "Preparation is idempotent before session materialization; missing or archived bindings cannot silently resume in the original checkout."
-      - "The single composer execution selector saves the original project's mode. Only frozen admission intent overrides later defaults; choosing a mode does not prepare a worktree."
+      - "The composer saves source/new-worktree mode as the original project's default; existing-worktree reuse is draft-only. Selecting an occupied managed branch in a new chat reuses its scoped ready binding instead of switching the source checkout. Frozen admission intent cannot change; choosing a mode never prepares a worktree."
       - "The Worktrees sidebar view owns the worktree management/delete entry using the original project's attachment services; project menus navigate to that view. Classification derives from owner bindings and actual session executionBindingId; ordinary group membership is preserved."
       - "Preparation progress and cancellation are durable Host facts. Same-directory forks share their root binding; isolated forks snapshot the current source under its writer permit and atomically persist a new child binding."
       - "Preparation is shown in the chat stream below the frozen first-input preview. After materialization, actual rows replace the preview and ready details follow the initial real input; composer controls never own preparation progress."

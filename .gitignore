@@ -543,3 +543,9 @@ nul
 !/packages/desktop/scripts/desktop-pet-window-fixture.mjs
 !/packages/desktop/scripts/desktop-pet-interaction-cases.mjs
 !/packages/desktop/scripts/pet-display.e2e.test.mjs
+
+# 协作工作集准备日志与恢复的永久回归。
+!/packages/web/test/execution-set-preparation.test.mjs
+!/packages/web/test/fixtures/execution-set-preparation.html
+!/packages/web/test/fixtures/execution-set-preparation.tsx
+!/packages/web/test/worktree-existing-chat.test.mjs

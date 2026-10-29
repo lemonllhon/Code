@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   GitBranchMutationResult,
+  GitLocalBranch,
   GitLocalBranchListResult,
   GitRepositorySummary,
 } from "@lcode/shared";
@@ -30,6 +31,7 @@ interface UseGitBranchSwitcherOptions {
   currentBranchName: string | null;
   headRefType: GitRepositorySummary["headRefType"];
   onRefreshGit: () => void;
+  onSelectOccupiedBranch?: (branch: GitLocalBranch) => Promise<boolean>;
 }
 
 export function useGitBranchSwitcher({
@@ -39,6 +41,7 @@ export function useGitBranchSwitcher({
   currentBranchName,
   headRefType,
   onRefreshGit,
+  onSelectOccupiedBranch,
 }: UseGitBranchSwitcherOptions) {
   const { gitService } = useWorkspaceServices(
     workspacePath,
@@ -238,6 +241,11 @@ export function useGitBranchSwitcher({
       setMutationPending(true);
 
       try {
+        const branch = branchesResult?.branches.find((value) => value.name === targetBranchName);
+        if (branch?.checkedOutPath && !branch.isCurrent && onSelectOccupiedBranch) {
+          const handled = await onSelectOccupiedBranch(branch);
+          if (handled || scopeRef.current !== scope) return;
+        }
         const result = await gitService.switchBranch({
           workspacePath,
           workspaceIdentity,
@@ -255,7 +263,16 @@ export function useGitBranchSwitcher({
         }
       }
     },
-    [gitService, handleMutationResult, notifyRequestError, workspacePath, workspaceIdentity, scope],
+    [
+      gitService,
+      handleMutationResult,
+      notifyRequestError,
+      workspacePath,
+      workspaceIdentity,
+      scope,
+      branchesResult,
+      onSelectOccupiedBranch,
+    ],
   );
 
   const createBranchAndSwitch = useCallback(async () => {

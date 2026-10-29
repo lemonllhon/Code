@@ -3,6 +3,10 @@ export function createWorktreeCreationFixture(
   binding: WorktreeBinding,
   calls: { method: string; params: unknown }[],
 ) {
+  if (new URLSearchParams(location.search).has("independentReady")) {
+    binding.ownerRef = { kind: "worktree", worktreeId: "standalone" };
+    binding.taskId = undefined;
+  }
   if (new URLSearchParams(location.search).has("restoreInterrupted")) {
     binding.status = "restoring";
     binding.error = "fixture-restore-interrupted";

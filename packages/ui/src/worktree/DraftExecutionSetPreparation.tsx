@@ -6,6 +6,7 @@ import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
 import { Button } from "@/components/ui/button.js";
 import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
 import { SidebarSourceReadError } from "@/WorkspaceSidebar/SidebarSourceReadError.js";
+import { ExecutionSetPreparationDetails } from "./ExecutionSetPreparationDetails.js";
 
 export function DraftExecutionSetPreparation({
   workspacePath,
@@ -18,7 +19,15 @@ export function DraftExecutionSetPreparation({
   const scope = workspaceIdentity?.trim() || workspacePath;
   const draft = useDraftExecutionStore((state) => state.drafts[scope]);
   const operationId = draft?.creationEnvelope?.commandId ?? draft?.requestId;
-  const [snapshot, setSnapshot] = useState<ExecutionSetSnapshot>();
+  const [readSnapshot, setSnapshot] = useState<ExecutionSetSnapshot>();
+  // scope 切换的首帧也不能显示上一个 Host 的准备详情；不能只依赖 effect 清空状态。
+  const snapshot =
+    readSnapshot &&
+    (readSnapshot.origin.workspaceIdentity?.trim() || readSnapshot.origin.workspacePath) ===
+      scope &&
+    (readSnapshot.requestId === operationId || readSnapshot.id === draft?.executionSetId)
+      ? readSnapshot
+      : undefined;
   const [error, setError] = useState("");
   const text = useSidebarText();
   useEffect(() => {
@@ -100,9 +109,12 @@ export function DraftExecutionSetPreparation({
         </>
       ) : null}
       {error || snapshot?.error || draft?.error ? (
-        <p role="alert" className="break-words text-ui-sm text-destructive">
+        <p role="alert" className="whitespace-pre-wrap break-words text-ui-sm text-destructive">
           {error || snapshot?.error || draft?.error}
         </p>
+      ) : null}
+      {snapshot ? (
+        <ExecutionSetPreparationDetails key={`${scope}:${snapshot.id}`} snapshot={snapshot} />
       ) : null}
       {draft?.error && !draft.requestId ? (
         <Button
