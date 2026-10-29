@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { projectBindingHealth } from "./bindingHealth.js";
 import type { WorktreeBinding, WorktreeScope } from "../contract.js";
 import type { BindingOwnerRef } from "@lcode/shared";
 import type { WorktreeContext } from "./ports.js";
@@ -11,7 +12,9 @@ export function bindingKey(
   const owner =
     scope.ownerRef?.kind === "executionSet"
       ? ["executionSet", scope.ownerRef.executionSetId, scope.ownerRef.repositoryId]
-      : scope.taskId;
+      : scope.ownerRef?.kind === "worktree"
+        ? ["worktree", scope.ownerRef.worktreeId]
+        : scope.taskId;
   if (!owner) throw new Error("Worktree requires an explicit binding owner");
   return context.store.key(
     JSON.stringify([scope.workspaceIdentity?.trim() || resolve(scope.workspacePath), owner]),
@@ -60,15 +63,18 @@ export function createWorktreeBindingLookup(
           identity
       )
         throw new Error("Preparation request scope mismatch");
-      return {
-        ...binding,
-        preparation: binding.preparation
-          ? {
-              ...binding.preparation,
-              cancelRequested: await store.isPreparationCancelled(binding.id),
-            }
-          : undefined,
-      };
+      return projectBindingHealth(
+        {
+          ...binding,
+          preparation: binding.preparation
+            ? {
+                ...binding.preparation,
+                cancelRequested: await store.isPreparationCancelled(binding.id),
+              }
+            : undefined,
+        },
+        ready,
+      );
     } else {
       binding =
         (await store.readBinding(bindingKey(context, { ...params, taskId: params.taskId }))) ??
@@ -98,15 +104,6 @@ export function createWorktreeBindingLookup(
         };
       return binding ?? null;
     }
-    try {
-      await ready(binding);
-      return binding;
-    } catch (error) {
-      return {
-        ...binding,
-        status: "missing" as const,
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
+    return projectBindingHealth(binding, ready);
   };
 }

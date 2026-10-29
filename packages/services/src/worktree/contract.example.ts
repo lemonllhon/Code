@@ -1,5 +1,14 @@
 import type { IWorktreeService } from "./contract.js";
 
+export async function createIndependentWorktree(service: IWorktreeService, workspacePath: string) {
+  return service.createWorkspace({
+    workspacePath,
+    requestId: "create-independent",
+    branchName: "feature/example",
+    setupCommands: [],
+  });
+}
+
 /** Git owner 已持 writer 后保留冲突路径；后台 execution admission 读取同一持久记录。 */
 export async function reserveCheckout(
   coordinator: import("./node.js").CheckoutCoordinator,

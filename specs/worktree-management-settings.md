@@ -6,8 +6,8 @@
 - 侧栏每棵树与项目相同，可折叠会话。单行显示折叠按钮、分支名、状态图标、打开文件夹、新任务；完整路径和状态通过无障碍名称及提示读取。加号创建空白任务，不复制历史、不新建 checkout；右键菜单提供派生与管理，手机可通过更多菜单访问。
 - 新任务属于原项目，由 createSession 的 execution.existingBinding 指定已有 binding 和 owner task。CLI 通过 Host prepare(parentBinding) 注册同树 alias；校验原项目 identity、binding owner、ready 状态和执行环境。不得直接把 checkout 当普通项目或新 Host；不复制父会话消息。失败保留原命令，禁止降级为本地目录或另一工作树。
 - 工作树管理提供原项目选择、查询、创建、显示名称编辑、归档/恢复和确认永久删除。名称只影响展示，不能改写 Git 分支或身份。归档快照保留聊天，永久删除继续遵守原精确会话清理流程。
-- 管理页「新建工作树任务」进入原项目的空白工作树草稿，首次发送时创建 checkout，与既有准备/取消链路一致；不为只打开草稿创建孤立目录。
-- 常规设置：自动删除旧工作树默认开启，保留数量默认 10，范围 1–1000；超额按创建时间从旧到新清理，最近的保留数量始终保护。旧树忙碌时允许暂时超额，不转而清理新树。自动删除是可恢复归档，不调用永久 discard。当前新建/恢复/使用中的树、非 ready 树、有未完成集成或快照无法保存的树跳过；失败不伪报成功，不影响新任务创建。
+- 管理页「新建工作树」支持独立创建与接入已有 Git 工作树，先预览后确认；独立树使用 worktree owner，不生成虚构会话。管理详情和侧栏可在已就绪树中新建空白会话。输入框首次发送创建工作树的入口继续保留。接口、失败恢复与外部树边界见 [工作树灵活性](worktree-flexibility.md)。
+- 常规设置：自动归档默认开启，保留数量默认 10，范围 1–1000；新建完成后只对所属项目按创建时间从旧到新归档超额树，最近的保留数量始终保护。保护项和外部接入不占配额、不自动归档。旧树忙碌时允许暂时超额，不转而清理新树。归档不调用永久 discard。当前新建/恢复/使用中的树、非 ready 树、有未完成集成或快照无法保存的树跳过；失败不伪报成功，不影响新任务创建。保存设置不触发清理；手动清理可在关闭自动归档时预览并确认，明确选择当前项目或整个 Host。
 - 根目录选择默认、自定义、项目内。自定义留空使用默认位置；项目内为仓库根目录 `.lcode/worktrees/checkouts`。位置仅影响新树，已有树和恢复使用持久化的原位置。目标 Host 解析路径和检查符号链接、根边界、Git 登记；Renderer 不拼接物理目录。
 - 环境页按原项目设置后续新工作树的本机/托管策略，并列出当前树的真实环境。复用环境详情中的刷新、升级、资源扫描和服务管理。已存在树不因默认策略改变而静默迁移。
 
@@ -32,7 +32,7 @@
 ## 所有者与接口
 
 - 折叠与显示选择是本端 UI 偏好；任务事实属于 CLI 索引。WorktreeService 唯一拥有绑定、显示名称、创建根目录、清理设置及归档记录，配置保存在原 Host 数据目录，不把 checkout 位置变更当数据目录迁移。
-- IWorktreeService 增加 getManagementSettings/updateManagementSettings、rename、cleanup；运行时验证严格 schema，局部设置补丁原子合并。prepare 成功或保存自动删除开关/限制后触发同一 owner 清理流程，手动恢复不立即重新归档自身；跳过项在后续创建或手动清理时重试。
+- IWorktreeService 的设置接口支持可选 project scope，项目仅保存显式覆盖字段，其余继承 Host；运行时验证严格 schema，局部设置补丁原子合并。新建 prepare 成功后触发同一 owner 的项目清理；保存设置、手动恢复和已完成请求重放不触发。手动 previewCleanup/cleanup 使用计划 token 拒绝过期确认；跳过项在后续创建或手动清理时重试。
 - existingBinding 是 additive execution intent；旧创建路径不变，已有树必须返回所请求 binding，不能因为旧端忽略字段而创建新树。
 - 空白同树会话的持久 workspace 引用记录 `bindingOwnerTaskId` 和 `bindingReuse: existing`。恢复必须以自身 taskId 查询 Host 的 alias 并与根 owner 对账，不创建父会话关系。真正的会话派生去掉该标记，继续校验 SessionStore 的真实 parent/child 链；Host alias 缺失时拒绝恢复，不能只凭传入根 owner 放行。
 - 本地和远端沿原 workspaceIdentity?.trim() || workspacePath 路由，并携带 remoteSessionId；断连不回退本机。Desktop continuous 和手机 replayable 沿现有 createSession / ACK / snapshot，新增 UI 不拥有已接受状态。

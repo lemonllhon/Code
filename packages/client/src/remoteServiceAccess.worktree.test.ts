@@ -47,6 +47,15 @@ test("same-path remote worktrees use the selected Host channel and preserve iden
     (calls[2]!.args as [{ workspaceIdentity: string }])[0].workspaceIdentity,
     "identity-b",
   );
+  const scope = { workspacePath: "/repo", workspaceIdentity: "identity-b" };
+  await b.createWorkspace({ ...scope, requestId: "standalone", setupCommands: [] });
+  await b.attachWorkspace({ ...scope, requestId: "attach", checkoutPath: "/existing" });
+  await b.updateManagementSettings({ retainedCount: 3 }, scope);
+  await b.previewCleanup({ scope });
+  await b.cleanup({ scope, planToken: "preview" });
+  assert.ok(calls.slice(4).every((call) => call.host === "host-b"));
+  assert.deepEqual(calls[6]!.args, [{ retainedCount: 3 }, scope]);
+  assert.deepEqual(calls[8]!.args, [{ scope, planToken: "preview" }]);
 });
 
 test("an old remote Host rejects unsupported worktree capabilities without a local fallback", async () => {

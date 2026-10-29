@@ -6,6 +6,7 @@ export async function reserveTaskBranch(
   context: WorktreeContext,
   binding: WorktreeBinding,
   taskName?: string,
+  branchName?: string,
 ): Promise<WorktreeBinding> {
   const { store, git } = context;
   const normalize = (value: string) => (process.platform === "win32" ? value.toLowerCase() : value);
@@ -24,12 +25,14 @@ export async function reserveTaskBranch(
       )
         occupied.add(normalize(reserved.branch));
     }
-    const base = taskBranchName(taskName);
+    const base = branchName ?? taskBranchName(taskName);
+    if (branchName && occupied.has(normalize(branchName)))
+      throw new Error("Requested worktree branch already exists");
     let branch = base;
     let suffix = 2;
     while (occupied.has(normalize(branch))) branch = `${base}-${suffix++}`;
     await git.command(binding.repositoryRoot, ["check-ref-format", "--branch", branch]);
-    const named = { ...binding, branch };
+    const named = { ...binding, branch, ...(branchName ? { ownedBranch: false } : {}) };
     // 原因：只查 Git 再创建存在并发窗口。命名锁内先保存绑定保留名称，
     // 即使检出失败或进程重启，下一任务也不能占用同名，重试继续用原 ref。
     await store.saveBinding(named);

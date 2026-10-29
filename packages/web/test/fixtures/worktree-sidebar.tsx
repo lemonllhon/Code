@@ -105,7 +105,30 @@ const services = {
       binding.displayName = displayName;
       return { ...binding };
     },
-    cleanup: async () => ({ archivedIds: [], skipped: [] }),
+    previewCleanup: async (params: unknown) => {
+      calls.push({ method: "previewCleanup", params });
+      return {
+        token: "fixture-plan",
+        candidates: [{ id: "tree-a", displayName: "树 A", workspacePath: origin }],
+        skipped: [],
+      };
+    },
+    cleanup: async (params: unknown) => {
+      calls.push({ method: "cleanup", params });
+      return { archivedIds: [], skipped: [] };
+    },
+    setProtection: async ({
+      bindingId,
+      protected: value,
+    }: {
+      bindingId: string;
+      protected: boolean;
+    }) => {
+      const binding = bindings.find((b) => b.id === bindingId)!;
+      binding.protected = value;
+      calls.push({ method: "setProtection", params: { bindingId, protected: value } });
+      return { ...binding };
+    },
     restore: async ({ bindingId }: { bindingId: string }) => {
       const binding = bindings.find((b) => b.id === bindingId)!;
       binding.status = "ready";
@@ -117,11 +140,20 @@ const services = {
           b.status !== "deleted" &&
           (b.originalWorkspacePath === workspacePath || b.workspacePath === workspacePath),
       ),
-    getBinding: async ({ taskId, requestId }: { taskId?: string; requestId?: string }) =>
+    getBinding: async ({
+      taskId,
+      requestId,
+      bindingId,
+    }: {
+      taskId?: string;
+      requestId?: string;
+      bindingId?: string;
+    }) =>
       bindings.find(
         (b) =>
-          b.taskId === taskId ||
-          b.requestId === requestId ||
+          b.id === bindingId ||
+          (taskId && b.taskId === taskId) ||
+          (requestId && b.requestId === requestId) ||
           b.id === tasks.find((task) => task.taskId === taskId)?.executionBindingId,
       ) ?? null,
     getIntegration: async () => null,

@@ -1,3 +1,4 @@
+import { createWorktreeCreationFixture } from "./worktree-creation-fixture.js";
 import { validateFixtureCandidate } from "./worktree-validation-fixture.js";
 import { createWorktreeBranchFixture } from "./worktree-branch-deletion.js";
 import { createWorktreeLifecycleFixture } from "./worktree-lifecycle-fixture.js";
@@ -62,6 +63,7 @@ const binding: WorktreeBinding = {
   updatedAt: "2026-01-01",
 };
 const calls: { method: string; params: unknown }[] = [];
+const creationService = createWorktreeCreationFixture(binding, calls);
 const candidate = "c".repeat(40);
 const createFixtureIntegration = (): WorktreeIntegration => ({
   id: "operation",
@@ -207,6 +209,7 @@ const services = {
     },
   },
   worktreeService: {
+    ...creationService,
     getManagementSettings: async () => ({ ...DEFAULT_WORKTREE_MANAGEMENT_SETTINGS }),
     getIntegration: async () => structuredClone(operation),
     integrate: async (params: {
@@ -272,7 +275,7 @@ const services = {
       if (fixture.failList) throw new Error("fixture-list-failed");
       return binding.status === "deleted" ? [] : [structuredClone(binding)];
     },
-    getBinding: async (params: { taskId: string }) =>
+    getBinding: async (params: { taskId?: string }) =>
       params.taskId === "local" ? null : structuredClone(binding),
     ...createWorktreeLifecycleFixture(calls, binding, () => fixture),
   },

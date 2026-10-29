@@ -25,6 +25,20 @@ const binding: WorktreeExecutionBinding & { taskId: string } = {
 };
 const original = { workspacePath: "/origin", workspaceKey: "/origin" };
 
+test("independent worktree admission and cold restore require the chat alias and neutral owner", async () => {
+  const independent = { ...binding, taskId: undefined, ownerRef: { kind: "worktree" as const, worktreeId: "independent" } };
+  const context = { requestClient: async () => independent } as unknown as LCodeProtocolAgentServerContext;
+  const prepared = await prepareProtocolExecution(context, { workspace: original, taskId: "actual-chat", requestId: "actual-command", execution: { mode: "worktree", existingBinding: { bindingId: binding.id } } });
+  assert.equal(prepared.workspace.independentWorktree, true);
+  assert.equal(prepared.workspace.bindingOwnerTaskId, undefined);
+  context.deps = { sessionStore: { sessionEntries: async () => [{ data: prepared.workspace }] } } as never;
+  context.requestClient = (async (_method: string, params: { taskId: string }) => { assert.equal(params.taskId, "actual-chat"); return { binding: independent }; }) as never;
+  const restored = await restoreProtocolExecution(context, { taskId: "actual-chat", workspace: original, persistedWorkspace: prepared.workspace });
+  assert.equal(restored.workspace.independentWorktree, true);
+  context.requestClient = async () => ({ binding: null }) as never;
+  await assert.rejects(restoreProtocolExecution(context, { taskId: "actual-chat", workspace: original, persistedWorkspace: prepared.workspace }), /unavailable/);
+});
+
 test("blank existing-worktree sessions register an alias without copying history or creating a checkout", async () => {
   let request: Record<string, unknown> = {};
   const context = {

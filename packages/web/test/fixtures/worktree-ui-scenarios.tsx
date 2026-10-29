@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { WorktreeCreationPanel } from "@/worktree/WorktreeCreationPanel.js";
 import type { WorktreeIntegration } from "@lcode/services";
 import type { GitCommitReview } from "@lcode/shared";
 import { CommitAndMergeControl } from "@/worktree/CommitAndMergeControl.js";
@@ -41,7 +42,9 @@ export function WorktreeWorkflowScenario({
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
       />
-      {mode === "commit" ? (
+      {mode === "creation" ? (
+        <WorktreeCreationPanel workspacePath="/fixture/repo" />
+      ) : mode === "commit" ? (
         <>
           <label>
             Message

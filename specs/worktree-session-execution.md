@@ -4,6 +4,8 @@
 
 ## 所有者与不变量
 
+独立创建/外部接入使用 `ownerRef.kind=worktree`，没有 `taskId`。空白同树会话在原项目 Host 注册自身 alias 后才执行；持久引用携带 `independentWorktree=true` 和 `bindingReuse=existing`，冷恢复必须核验自身 alias 与完整 identity/path。同树 fork 沿已有真实 parentID 递归核验并注册子 alias，不能用独立 owner 绕过父链。旧 session owner 与 execution-set owner 的边界继续保留，公开 parentBinding 不得接管 execution-set。完整验收见 [工作树灵活性](worktree-flexibility.md)。
+
 - WorktreeService 持有创建请求和绑定事实。CLI 会话只保存绑定引用；`runtime/worktree_binding` session entry 与执行路径必须在首次用户执行前持久化，恢复不能把绑定缺失当作本地会话。
 - V4 `createSession` 是唯一用户创建入口。工作树模式禁用自动草稿预热；首次发送才创建工作树；附件在 workspace 草稿范围上传，不创建会话或工作树。明确的空创建仍固定执行位置，不能稍后切换已有 runtime 的 cwd。
 - 首次执行先用 commandId 生成稳定 taskId，等待 prepare 完成，再物化 runtime。相同创建请求重试不能生成第二个任务目录。

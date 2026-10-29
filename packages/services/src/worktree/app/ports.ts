@@ -10,15 +10,25 @@ import type {
 
 export interface WorktreeStore {
   key(value: string): string;
-  checkout(id: string, checkoutRoot?: string): string;
+  checkout(id: string, checkoutRoot?: string, checkoutName?: string): string;
   allocateCheckout(
     id: string,
     repositoryRoot: string,
     commonDirectory: string,
-  ): Promise<{ checkoutPath: string; checkoutRoot?: string }>;
-  getManagementSettings(): Promise<import("@lcode/shared").WorktreeManagementSettings>;
+    options?: {
+      rootDirectory?: string;
+      directoryName?: string;
+      workspacePath?: string;
+      workspaceIdentity?: string;
+      previewOnly?: boolean;
+    },
+  ): Promise<{ checkoutPath: string; checkoutRoot?: string; checkoutName?: string }>;
+  getManagementSettings(
+    scope?: import("../contract.js").WorktreeScope,
+  ): Promise<import("@lcode/shared").WorktreeManagementSettings>;
   updateManagementSettings(
     patch: Partial<import("@lcode/shared").WorktreeManagementSettings>,
+    scope?: import("../contract.js").WorktreeScope,
   ): Promise<import("@lcode/shared").WorktreeManagementSettings>;
   lock<T>(key: string, action: () => Promise<T>): Promise<T>;
   readBinding(id: string): Promise<WorktreeBinding | null>;
@@ -44,7 +54,7 @@ export interface WorktreeStore {
 export interface WorktreeSessionAlias {
   id: string;
   taskId: string;
-  parentTaskId: string;
+  parentTaskId?: string;
   bindingId: string;
   originalKey: string;
   executionKey: string;

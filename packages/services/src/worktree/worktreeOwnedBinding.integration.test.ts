@@ -13,6 +13,15 @@ test("execution-set bindings have explicit owners and durable consumers without 
   const request = { workspacePath: repo, requestId: "prepare", ownerRef, setupCommands: [] };
   const binding = await service.prepareOwnedBinding(request);
   assert.equal(binding.taskId, undefined);
+  await assert.rejects(
+    service.prepare({
+      workspacePath: repo,
+      taskId: "unexpected-chat",
+      requestId: "alias",
+      parentBinding: { bindingId: binding.id },
+    }),
+    /parent binding/,
+  );
   assert.deepEqual(binding.ownerRef, ownerRef);
   const restarted = createWorktreeService(options);
   assert.equal((await restarted.prepareOwnedBinding(request)).id, binding.id);

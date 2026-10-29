@@ -17,6 +17,7 @@ import { RuntimeEnvironmentDetails } from "./RuntimeEnvironmentDetails.js";
 import type { WorktreeBinding } from "@lcode/services";
 import { WorktreeDetailsTable, WorktreeDetailsRow } from "./WorktreeDetailsTable.js";
 import { ReviewDetails } from "@/git-action-menu/ReviewDetails.js";
+import { WorktreeCreationRecovery } from "./WorktreeCreationRecovery.js";
 
 export function WorktreeManagementActions({
   workspacePath,
@@ -127,7 +128,20 @@ export function WorktreeManagementActions({
           </WorktreeDetailsRow>
         ) : null}
       </WorktreeDetailsTable>
-      <WorktreeReadStatus loading={task.pending} error={task.error} />
+      <WorktreeReadStatus loading={task.pending} error={task.error ?? binding.error} />
+      {binding.creationRequest && ["preparing", "failed"].includes(binding.status) ? (
+        <WorktreeCreationRecovery key={binding.id} binding={binding} disabled={locked} />
+      ) : null}
+      {binding.health ? (
+        <p role="status" className="text-ui-sm text-warning">
+          {intl.formatMessage({ id: `worktree.health.${binding.health.kind}` })}
+        </p>
+      ) : null}
+      {binding.external ? (
+        <p className="text-ui-sm text-foreground-subtle">
+          {intl.formatMessage({ id: "worktree.flex.externalHint" })}
+        </p>
+      ) : null}
       {!deleted && showEnvironment ? (
         <RuntimeEnvironmentDetails
           binding={binding}
@@ -216,21 +230,31 @@ export function WorktreeManagementActions({
           </WorktreeDetailsRow>
         </WorktreeDetailsTable>
       ) : null}
-      {deleted || binding.status === "deleting" ? null : binding.status === "archived" ? (
+      {/* 恢复失败保留 restoring journal；只判断 archived 会让用户永远失去重试入口。 */}
+      {deleted || binding.external || binding.status === "deleting" ? null : [
+          "archived",
+          "restoring",
+        ].includes(binding.status) ? (
         <Button
           type="button"
           disabled={locked || ownedBySet}
           onClick={() =>
             void task.perform(() =>
-              worktreeService.restore({ bindingId: binding.id, requestId: crypto.randomUUID() }),
+              worktreeService.restore({
+                bindingId: binding.id,
+                requestId: binding.restoration?.requestId ?? crypto.randomUUID(),
+              }),
             )
           }
         >
-          {intl.formatMessage({ id: "worktree.restore" })}
+          {intl.formatMessage({
+            id:
+              binding.status === "restoring" ? "worktree.flex.continueRestore" : "worktree.restore",
+          })}
         </Button>
       ) : (
         <WorktreeArchiveControl
-          disabled={locked || ownedBySet}
+          disabled={locked || ownedBySet || binding.status === "updating"}
           acknowledged={acknowledged}
           onChange={setAcknowledged}
           onArchive={() =>
@@ -244,7 +268,7 @@ export function WorktreeManagementActions({
           }
         />
       )}
-      {!deleted ? (
+      {!deleted && !binding.external ? (
         <WorktreeDiscardControl
           defaultOpen={defaultDeleteOpen}
           binding={binding}

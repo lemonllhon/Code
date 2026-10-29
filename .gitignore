@@ -112,6 +112,7 @@ nul
 !/packages/web/test/composer-model-emphasis-cases.mjs
 !/packages/web/test/token-usage-queue.test.mjs
 !/packages/web/test/worktree-discard-pending-cases.mjs
+!/packages/web/test/worktree-flexibility-cases.mjs
 !/packages/web/test/git-review-redesign-cases.mjs
 !/packages/web/test/multi-session-send-cases.mjs
 !/packages/web/test/task-handoff-cases.mjs
@@ -128,6 +129,7 @@ nul
 !/packages/web/test/fixtures/renderer-resource-warnings.tsx
 !/packages/web/test/fixtures/git-management-service.ts
 !/packages/web/test/fixtures/worktree-fixture-providers.tsx
+!/packages/web/test/fixtures/worktree-creation-fixture.ts
 !/packages/web/test/fixtures/composer-prediction.html
 !/packages/web/test/fixtures/composer-prediction.tsx
 !/packages/web/test/fixtures/task-handoff.tsx

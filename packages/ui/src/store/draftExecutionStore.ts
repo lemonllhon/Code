@@ -5,7 +5,7 @@ export interface DraftExecutionSelection {
   mode?: "local" | "worktree";
   baseRef?: string;
   baseRefs?: Record<string, string>;
-  existingBinding?: { bindingId: string; bindingOwnerTaskId: string };
+  existingBinding?: { bindingId: string; bindingOwnerTaskId?: string };
   worktreeLabel?: string;
   newWorktree?: boolean;
   executionSetId?: string;

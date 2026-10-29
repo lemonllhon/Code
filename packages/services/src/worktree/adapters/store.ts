@@ -36,16 +36,19 @@ export function createWorktreeStore(
   async function assertManagedPath(path: string) {
     const normalized = resolve(path);
     let managedRoot = checkouts;
-    if (dirname(normalized) !== checkouts) {
+    if (dirname(normalized) !== checkouts || !/^[a-f0-9]{32}$/.test(basename(normalized))) {
       const id = basename(normalized);
-      const value = await read("bindings", id);
-      const binding = value === null ? null : bindingRecord.parse(value);
+      const value = /^[a-f0-9]{32}$/.test(id) ? await read("bindings", id) : null;
+      const binding =
+        value === null
+          ? (await listBindings()).find((item) => item.checkoutPath === normalized)
+          : bindingRecord.parse(value);
       // 自定义根目录只能由已落盘的 owner 记录授权，不能按传入路径放宽删除范围。
       if (
         !binding?.checkoutRoot ||
-        binding.id !== id ||
+        binding.external ||
         binding.checkoutPath !== normalized ||
-        join(resolve(binding.checkoutRoot), id) !== normalized
+        join(resolve(binding.checkoutRoot), binding.checkoutName ?? binding.id) !== normalized
       )
         throw new Error("Worktree path is outside the managed checkout root");
       managedRoot = resolve(binding.checkoutRoot);
@@ -78,32 +81,73 @@ export function createWorktreeStore(
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
+  async function listBindings() {
+    let files: string[];
+    try {
+      files = await readdir(join(root, "bindings"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+    return Promise.all(
+      files
+        .filter((file) => /^[a-f0-9]{32}\.json$/.test(file))
+        .map(async (file) => {
+          const binding = bindingRecord.parse(await read("bindings", file.slice(0, -5)));
+          if (`${binding.id}.json` !== file)
+            throw new Error("Worktree record ID does not match its filename");
+          return binding;
+        }),
+    );
+  }
   return {
     ...settings,
     ...createWorktreeAliases(root),
     key: (value) => createHash("sha256").update(value).digest("hex").slice(0, 32),
-    checkout: (id, checkoutRoot) => {
+    checkout: (id, checkoutRoot, checkoutName) => {
       recordPath("bindings", id);
-      return join(checkoutRoot ? resolve(checkoutRoot) : checkouts, id);
+      return join(checkoutRoot ? resolve(checkoutRoot) : checkouts, checkoutName ?? id);
     },
-    async allocateCheckout(id, repositoryRoot, commonDirectory) {
+    async allocateCheckout(id, repositoryRoot, commonDirectory, options) {
       recordPath("bindings", id);
-      const config = await settings.getManagementSettings();
-      const checkoutRoot =
-        config.rootLocation === "project"
+      const config = await settings.getManagementSettings(
+        options?.workspacePath
+          ? { workspacePath: options.workspacePath, workspaceIdentity: options.workspaceIdentity }
+          : undefined,
+      );
+      if (options?.rootDirectory && !isAbsolute(options.rootDirectory))
+        throw new Error("Worktree root must be absolute");
+      const checkoutRoot = options?.rootDirectory
+        ? resolve(options.rootDirectory)
+        : config.rootLocation === "project"
           ? join(repositoryRoot, ".lcode", "worktrees", "checkouts")
           : config.rootLocation === "custom" && config.rootDirectory
             ? resolve(config.rootDirectory)
             : undefined;
       const selectedRoot = checkoutRoot ?? checkouts;
-      await ignoreNestedCheckoutRoot(
-        repositoryRoot,
-        commonDirectory,
-        resolve(selectedRoot) === resolve(repositoryRoot) ? join(selectedRoot, id) : selectedRoot,
-      );
+      const name = options?.directoryName ?? id;
+      if (
+        !name ||
+        name === "." ||
+        name === ".." ||
+        /[\\/]/.test(name) ||
+        [...name].some((c) => c.charCodeAt(0) < 32) ||
+        /[. ]$/.test(name) ||
+        /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)
+      )
+        throw new Error("Invalid worktree directory name");
+      if (!options?.previewOnly)
+        await ignoreNestedCheckoutRoot(
+          repositoryRoot,
+          commonDirectory,
+          resolve(selectedRoot) === resolve(repositoryRoot)
+            ? join(selectedRoot, name)
+            : selectedRoot,
+        );
       return {
-        checkoutPath: join(checkoutRoot ?? checkouts, id),
-        ...(checkoutRoot ? { checkoutRoot } : {}),
+        checkoutPath: join(selectedRoot, name),
+        ...(checkoutRoot || options?.directoryName ? { checkoutRoot: selectedRoot } : {}),
+        ...(options?.directoryName ? { checkoutName: name } : {}),
       };
     },
     lock: (key, action) =>
@@ -142,26 +186,7 @@ export function createWorktreeStore(
     async cancelPreparation(id) {
       await write("cancellations", id, true);
     },
-    async listBindings() {
-      let files: string[];
-      try {
-        files = await readdir(join(root, "bindings"));
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-        throw error;
-      }
-      const values = await Promise.all(
-        files
-          .filter((file) => /^[a-f0-9]{32}\.json$/.test(file))
-          .map(async (file) => {
-            const value = bindingRecord.parse(await read("bindings", file.slice(0, -5)));
-            if (`${value.id}.json` !== file)
-              throw new Error("Worktree record ID does not match its filename");
-            return value;
-          }),
-      );
-      return values;
-    },
+    listBindings,
     async findExecutionBinding(scope, resource) {
       // 文件监听只有物理路径；只在可信 Host 的资源检查中使用绑定身份，执行查询仍严格匹配传入身份。
       const matches = (binding: WorktreeBinding) =>
@@ -171,7 +196,7 @@ export function createWorktreeStore(
             ? { workspacePath: scope.workspacePath, workspaceIdentity: binding.workspaceIdentity }
             : scope,
         );
-      // 从受管路径直接定位一条记录；spawn 不扫描目录树或全部工作树，避免删除时放大 IO/CPU。
+      // 默认不透明 id 直接定位；可读目录名和外部接入按私有绑定核验，不能因此绕过删除 fence。
       const target = resolve(scope.workspacePath);
       // macOS 卷可能忽略大小写；文本候选只放宽大小写，随后仍由 realpath 核对实际归属。
       const path =
@@ -186,6 +211,9 @@ export function createWorktreeStore(
           const binding = await this.readBinding(component.toLowerCase());
           if (binding && (await matches(binding))) return binding;
         }
+        for (const binding of await listBindings())
+          if ((binding.external || binding.checkoutName) && (await matches(binding)))
+            return binding;
         return null;
       }
       const component = path.split(sep)[0] ?? "";
@@ -193,9 +221,16 @@ export function createWorktreeStore(
         process.platform === "win32" || process.platform === "darwin"
           ? component.toLowerCase()
           : component;
-      if (!/^[a-f0-9]{32}$/.test(id)) return null;
+      if (!/^[a-f0-9]{32}$/.test(id)) {
+        for (const binding of await listBindings())
+          if (binding.checkoutName && (await matches(binding))) return binding;
+        return null;
+      }
       const binding = await this.readBinding(id);
-      return binding && (await matches(binding)) ? binding : null;
+      if (binding && (await matches(binding))) return binding;
+      for (const named of await listBindings())
+        if ((named.checkoutName || named.external) && (await matches(named))) return named;
+      return null;
     },
     async readOperation(id) {
       const value = await read("operations", id);

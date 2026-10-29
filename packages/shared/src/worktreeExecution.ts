@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { worktreeCreationOptionsShape, worktreeCreateRequestSchema } from "./worktreeCreation.js";
 import { executionSetRefSchema } from "./projectExecutionSet.js";
 import { sessionExecutionModeSchema, runtimeEnvironmentPolicySchema } from "./worktreePolicy.js";
 import { runtimeEnvironmentErrorSchema } from "./runtimeEnvironment.js";
@@ -38,6 +39,7 @@ const text = z.string().trim().min(1);
 export const bindingOwnerRefSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("session"), sessionId: text }),
   z.strictObject({ kind: z.literal("executionSet"), executionSetId: text, repositoryId: text }),
+  z.strictObject({ kind: z.literal("worktree"), worktreeId: text }),
 ]);
 export type BindingOwnerRef = z.infer<typeof bindingOwnerRefSchema>;
 export const worktreeConsumerRefSchema = z.strictObject({
@@ -50,7 +52,10 @@ export const executionIntentSchema = z
     /** additive；旧端缺省 = 不请求托管，不能把 inherit 解释成 managed。 */
     environmentPolicy: runtimeEnvironmentPolicySchema.optional(),
     taskName: z.string().max(256).optional(),
-    existingBinding: z.object({ bindingId: text, bindingOwnerTaskId: text }).strict().optional(),
+    existingBinding: z
+      .object({ bindingId: text, bindingOwnerTaskId: text.optional() })
+      .strict()
+      .optional(),
     executionSetId: z
       .string()
       .regex(/^[a-f0-9]{32}$/)
@@ -178,6 +183,8 @@ export const worktreeExecutionBindingSchema = z
     consumers: z.array(worktreeConsumerRefSchema).max(10000).optional(),
     requestId: text,
     projectId: text.optional(),
+    /** 独立创建的原始请求先落盘，重开管理页后仍可显式重试或取消。 */
+    creationRequest: worktreeCreateRequestSchema.optional(),
     workspacePath: text,
     workspaceIdentity: text.optional(),
     originalWorkspacePath: text,
@@ -187,6 +194,17 @@ export const worktreeExecutionBindingSchema = z
     checkoutPath: text,
     /** Host 冻结的新建位置；旧记录缺省继续使用默认 checkout 根目录。 */
     checkoutRoot: text.optional(),
+    checkoutName: text.optional(),
+    ownedBranch: z.boolean().optional(),
+    external: z.boolean().optional(),
+    protected: z.boolean().optional(),
+    health: z
+      .object({
+        kind: z.enum(["missing", "branch-changed", "ownership-changed", "unavailable"]),
+        message: z.string(),
+      })
+      .strict()
+      .optional(),
     displayName: z.string().trim().min(1).max(120).optional(),
     branch: text,
     baseCommit: text,
@@ -270,10 +288,15 @@ export const worktreeExecutionBindingSchema = z
   })
   .strict()
   .superRefine((binding, context) => {
-    if (binding.ownerRef?.kind === "executionSet" ? Boolean(binding.taskId) : !binding.taskId)
+    if (
+      binding.ownerRef && binding.ownerRef.kind !== "session"
+        ? Boolean(binding.taskId)
+        : !binding.taskId
+    )
       context.addIssue({
         code: "custom",
-        message: "Binding requires an explicit session or execution-set owner",
+        message:
+          "Binding requires an explicit session, execution-set or independent worktree owner",
       });
     if (binding.ownerRef?.kind === "session" && binding.ownerRef.sessionId !== binding.taskId)
       context.addIssue({ code: "custom", message: "Session binding owner does not match taskId" });
@@ -288,6 +311,7 @@ export const worktreePrepareExecutionParamsSchema = z
     environmentPolicy: runtimeEnvironmentPolicySchema.optional(),
     projectId: text.optional(),
     baseRef: text.optional(),
+    ...worktreeCreationOptionsShape,
     taskName: z.string().max(256).optional(),
     sourceFolderPaths: z.array(text).optional(),
     setupCommands: z.array(text).optional(),
@@ -299,7 +323,11 @@ export const worktreePrepareExecutionParamsSchema = z
       .strict()
       .optional(),
     parentBinding: z
-      .object({ bindingId: text, bindingOwnerTaskId: text, parentTaskId: text })
+      .object({
+        bindingId: text,
+        bindingOwnerTaskId: text.optional(),
+        parentTaskId: text.optional(),
+      })
       .strict()
       .optional(),
   })

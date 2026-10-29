@@ -40,13 +40,16 @@ export interface WorktreePrepareRequest extends WorktreeScope {
   environmentPolicy?: RuntimeEnvironmentPolicy;
   projectId?: string;
   baseRef?: string;
+  branchName?: string;
+  rootDirectory?: string;
+  directoryName?: string;
   sourceFolderPaths?: string[];
   setupCommands?: string[];
   copyIgnoredPaths?: string[];
   retrySetup?: boolean;
   cancel?: boolean;
   forkSource?: WorktreeScope;
-  parentBinding?: { bindingId: string; bindingOwnerTaskId: string; parentTaskId: string };
+  parentBinding?: { bindingId: string; bindingOwnerTaskId?: string; parentTaskId?: string };
 }
 export interface WorktreeIntegration {
   id: string;
@@ -197,7 +200,7 @@ export interface IWorktreeService extends WorktreeIntegrationInspection, Worktre
   getCapabilities(
     params: WorktreeScope & { sourceFolderPaths?: string[] },
   ): Promise<WorktreeCapabilities>;
-  prepare(params: WorktreePrepareRequest): Promise<WorktreeBinding & { taskId: string }>;
+  prepare(params: WorktreePrepareRequest): Promise<WorktreeBinding>;
   getBinding(
     params: WorktreeScope & { taskId?: string; requestId?: string; bindingId?: string },
   ): Promise<WorktreeBinding | null>;

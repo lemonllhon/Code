@@ -365,3 +365,4 @@ export * from "./gitAccountOperation.js";
 export * from "./tool-artifact-uri.js";
 export * from "./usage-model-aliases.js";
 export * from "./quickConversationWindow.js";
+export * from "./worktreeCreation.js";

@@ -52,8 +52,9 @@ function bindingWorkspace(binding: WorktreeExecutionBinding): LCodeWorkspaceRef 
 function assertReadyBinding(
   binding: WorktreeExecutionBinding | null,
   taskId: string,
-): asserts binding is WorktreeExecutionBinding & { taskId: string } {
-  if (!binding || binding.taskId !== taskId || binding.status !== "ready") {
+  independent = false,
+): asserts binding is WorktreeExecutionBinding {
+  if (!binding || (independent ? binding.ownerRef?.kind !== "worktree" : binding.taskId !== taskId) || binding.status !== "ready") {
     throw new Error(
       `Worktree execution binding is unavailable: ${binding?.error ?? binding?.status ?? "missing"}`,
     );
@@ -128,7 +129,7 @@ export async function prepareProtocolExecution(
     },
     worktreeExecutionBindingSchema,
   );
-  assertReadyBinding(binding, existingBinding?.bindingOwnerTaskId ?? input.taskId);
+  assertReadyBinding(binding, existingBinding?.bindingOwnerTaskId ?? input.taskId, Boolean(existingBinding && !existingBinding.bindingOwnerTaskId));
   if (existingBinding && binding.id !== existingBinding.bindingId)
     throw new Error("Existing worktree binding mismatch");
   if (
@@ -145,7 +146,7 @@ export async function prepareProtocolExecution(
   const workspace = {
     ...bindingWorkspace(binding),
     ...(existingBinding
-      ? { bindingOwnerTaskId: binding.taskId, bindingReuse: "existing" as const }
+      ? { bindingOwnerTaskId: binding.taskId, bindingReuse: "existing" as const, ...(binding.ownerRef?.kind === "worktree" ? { independentWorktree: true } : {}) }
       : {}),
     ...(origin.remoteSessionId ? { remoteSessionId: origin.remoteSessionId } : {}),
   };
@@ -187,7 +188,7 @@ export async function restoreProtocolExecution(
     );
   if (!reference.executionBindingId || !reference.originWorkspacePath)
     throw new Error("Invalid persisted worktree binding reference");
-  if (reference.bindingReuse && !reference.bindingOwnerTaskId)
+  if (reference.bindingReuse && !reference.bindingOwnerTaskId && !reference.independentWorktree)
     throw new Error("Existing worktree reference has no binding owner");
   if (reference.bindingOwnerTaskId && !reference.bindingReuse) {
     if (input.ancestorTaskIds?.includes(input.taskId))
@@ -233,7 +234,7 @@ export async function restoreProtocolExecution(
         workspaceIdentity: reference.originWorkspaceIdentity,
         parentBinding: {
           bindingId: reference.executionBindingId,
-          bindingOwnerTaskId: reference.bindingOwnerTaskId,
+          bindingOwnerTaskId: reference.independentWorktree ? undefined : reference.bindingOwnerTaskId,
           parentTaskId: child.parentID,
         },
       },
@@ -252,7 +253,8 @@ export async function restoreProtocolExecution(
     },
     worktreeGetBindingResultSchema,
   );
-  assertReadyBinding(binding, reference.bindingOwnerTaskId ?? input.taskId);
+  // 独立树没有伪造根会话；自身 alias/真实父子链与独立 owner 必须一起对账。
+  assertReadyBinding(binding, reference.bindingOwnerTaskId ?? input.taskId, reference.independentWorktree);
   if (
     binding.id !== reference.executionBindingId ||
     binding.originalWorkspacePath !== reference.originWorkspacePath ||
@@ -287,6 +289,7 @@ export async function restoreProtocolExecution(
     ...bindingWorkspace({ ...binding, environmentRef: reference.environmentRef }),
     ...(reference.bindingOwnerTaskId ? { bindingOwnerTaskId: reference.bindingOwnerTaskId } : {}),
     ...(reference.bindingReuse ? { bindingReuse: reference.bindingReuse } : {}),
+    ...(reference.independentWorktree ? { independentWorktree: true } : {}),
     ...(reference.remoteSessionId ? { remoteSessionId: reference.remoteSessionId } : {}),
   };
   await retainRuntimeEnvironmentSession(context, workspace, input.taskId);

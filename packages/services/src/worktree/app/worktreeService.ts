@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
-import type { IWorktreeHostService, WorktreeCommandRunner } from "../contract.js";
+import { createIndependentWorktrees } from "./independentWorktrees.js";
+import { projectBindingHealth } from "./bindingHealth.js";
+import type { IWorktreeHostService, WorktreeCommandRunner, WorktreeBinding } from "../contract.js";
 import { createWorktreeEnvironmentUpgrade } from "./upgrade.js";
 import type { CheckoutCoordinator } from "../nodeTypes.js";
 import type { WorktreeContext } from "./ports.js";
@@ -10,6 +12,8 @@ import { createWorktreePublication } from "./publication.js";
 import { createWorktreeManagement } from "./management.js";
 import { createServiceLogger } from "../../logger/serviceLogger.js";
 import { createOwnedBindings } from "./ownedBindings.js";
+import { bindingKey } from "./bindingLookup.js";
+import type { WorktreePreparationRequest } from "../ownedBindingContract.js";
 
 export function createWorktreeApplication(
   context: WorktreeContext,
@@ -23,9 +27,12 @@ export function createWorktreeApplication(
   const management = createWorktreeManagement(context, archive.archiveAutomatically);
   const logger = createServiceLogger("worktree-management");
   const integration = createWorktreeIntegration(context, options.coordinator, options.validate);
-  async function enforceRetention(excludeId?: string) {
+  async function enforceRetention(
+    scope: import("../contract.js").WorktreeScope,
+    excludeId?: string,
+  ) {
     try {
-      const result = await management.cleanup(excludeId);
+      const result = await management.cleanupAutomatically(scope, excludeId);
       if (result.archivedIds.length || result.skipped.length)
         logger.info(undefined, "Worktree retention completed", {
           archived: result.archivedIds.length,
@@ -37,16 +44,23 @@ export function createWorktreeApplication(
       });
     }
   }
+  async function prepare(params: WorktreePreparationRequest) {
+    const previous = await context.store.readBinding(bindingKey(context, params));
+    const binding = await lifecycle.prepare(params);
+    // 已完成请求重放只是幂等读取，不因其重试触发新一轮自动归档。
+    if (
+      !params.parentBinding &&
+      !params.cancel &&
+      previous?.status !== "ready" &&
+      binding.status === "ready"
+    )
+      await enforceRetention(params, binding.id);
+    return binding;
+  }
   return {
     ...createOwnedBindings(context, lifecycle.prepare, lifecycle.ready),
     ...management,
-    cleanup: () => management.cleanup(),
-    async updateManagementSettings(patch) {
-      const settings = await management.updateManagementSettings(patch);
-      if (patch.autoDeleteEnabled !== undefined || patch.retainedCount !== undefined)
-        await enforceRetention();
-      return settings;
-    },
+    ...createIndependentWorktrees(context, prepare, options.coordinator),
     async assertExecutionAdmission(scope) {
       await options.coordinator.assertAdmission?.(scope);
       const binding = await context.store.findExecutionBinding(scope);
@@ -69,14 +83,7 @@ export function createWorktreeApplication(
       lifecycle.ready,
     ),
     getCapabilities: lifecycle.capability,
-    async prepare(params) {
-      const binding = await lifecycle.prepare(params);
-      if (!binding.taskId) throw new Error("Session preparation requires a session-owned binding");
-      if (!params.parentBinding && !params.cancel && binding.status === "ready") {
-        await enforceRetention(binding.id);
-      }
-      return { ...binding, taskId: binding.taskId };
-    },
+    prepare,
     getBinding: lifecycle.getBinding,
     async list(params) {
       const normalize = (path: string) =>
@@ -86,12 +93,24 @@ export function createWorktreeApplication(
       const matches = (workspacePath: string, workspaceIdentity?: string) =>
         normalize(workspacePath) === path &&
         (workspaceIdentity?.trim() || normalize(workspacePath)) === identity;
-      return (await context.store.listBindings()).filter(
+      const bindings = (await context.store.listBindings()).filter(
         (binding) =>
           binding.status !== "deleted" &&
           (matches(binding.originalWorkspacePath, binding.originalWorkspaceIdentity) ||
             matches(binding.workspacePath, binding.workspaceIdentity)),
       );
+      const result: WorktreeBinding[] = [];
+      // 大量保留树也要读真实健康状态，但不能一次启动全部 Git 子进程。
+      const batchSize = 4;
+      for (let index = 0; index < bindings.length; index += batchSize)
+        result.push(
+          ...(await Promise.all(
+            bindings
+              .slice(index, index + batchSize)
+              .map((binding) => projectBindingHealth(binding, lifecycle.ready)),
+          )),
+        );
+      return result;
     },
     integrate: integration.integrate,
     getIntegrationPreflight: integration.preflight,

@@ -1,9 +1,11 @@
+import { worktreeFlexibilityZhCN } from "./worktreeFlexibility.js";
 /** 中文翻译 */
 import { backupZhCN } from "./backup.js";
 import { quickConversationZhCN } from "./quickConversation.js";
 import { petMarketZhCN } from "./petMarket.js";
 import { remoteDevicesZhCN } from "./remoteDevices.js";
 const zhCN: Record<string, string> = {
+  ...worktreeFlexibilityZhCN,
   ...backupZhCN,
   ...quickConversationZhCN,
   ...petMarketZhCN,
@@ -7666,10 +7668,10 @@ const zhCN: Record<string, string> = {
   "settings.worktrees.title": "工作树管理",
   "settings.environments.title": "环境",
   "settings.worktrees.general": "常规",
-  "settings.worktrees.autoDelete": "自动删除旧工作树",
+  "settings.worktrees.autoDelete": "自动归档旧工作树",
   "settings.worktrees.autoDeleteDescription":
-    "推荐大多数用户启用。仅当你需要手动管理旧工作树和磁盘使用空间时，再关闭此功能。",
-  "settings.worktrees.retainedCount": "自动删除限制",
+    "新建工作树后，仅归档该项目超出保留数量的旧树。保留保护、占用与快照检查始终生效。",
+  "settings.worktrees.retainedCount": "保留工作树数量",
   "settings.worktrees.retainedCountDescription":
     "要保留的托管工作树数量；超过后，较旧的空闲工作树会自动清理。LCode 会先创建可恢复快照。正在使用或无法安全保存的工作树会跳过，忽略的依赖目录可在恢复时重建。",
   "settings.worktrees.rootDirectory": "工作树根目录",
@@ -7766,7 +7768,7 @@ const zhCN: Record<string, string> = {
   "worktree.binding.cancelled": "工作树准备已取消",
   "worktree.binding.archived": "目录已释放，快照可恢复",
   "worktree.binding.restoring": "正在恢复",
-  "worktree.binding.missing": "工作树目录丢失，请恢复或处理原路径",
+  "worktree.binding.missing": "工作树不可用，请查看检查结果",
   "worktree.integration.preparing": "正在准备合并结果，目标分支尚未更新",
   "worktree.integration.conflicted": "合并有冲突，需要处理",
   "worktree.integration.awaiting-review": "合并结果已准备，等待审核；目标分支尚未更新",

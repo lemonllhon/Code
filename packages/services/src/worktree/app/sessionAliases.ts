@@ -13,6 +13,9 @@ export async function registerWorktreeSessionAlias(
   if (id === parent.bindingId) throw new Error("Fork child must have its own task ID");
   if (
     params.baseRef ||
+    params.branchName ||
+    params.rootDirectory ||
+    params.directoryName ||
     params.sourceFolderPaths ||
     params.setupCommands ||
     params.copyIgnoredPaths ||
@@ -26,7 +29,10 @@ export async function registerWorktreeSessionAlias(
       if (
         !binding ||
         binding.status !== "ready" ||
-        binding.taskId !== parent.bindingOwnerTaskId ||
+        binding.ownerRef?.kind === "executionSet" ||
+        (binding.ownerRef?.kind === "worktree"
+          ? Boolean(parent.bindingOwnerTaskId)
+          : binding.taskId !== parent.bindingOwnerTaskId) ||
         (binding.originalWorkspaceIdentity?.trim() || resolve(binding.originalWorkspacePath)) !==
           scopeKey
       )
@@ -37,7 +43,11 @@ export async function registerWorktreeSessionAlias(
       const parentAlias = (await context.store.listAliases()).find(
         (alias) => alias.taskId === parent.parentTaskId && alias.originalKey === scopeKey,
       );
-      if (parent.parentTaskId !== binding.taskId && parentAlias?.bindingId !== binding.id)
+      if (
+        (binding.ownerRef?.kind !== "worktree" || parent.parentTaskId) &&
+        parent.parentTaskId !== binding.taskId &&
+        parentAlias?.bindingId !== binding.id
+      )
         throw new Error("Fork parent is not registered to this worktree");
       const owned = await context.store.readBinding(id);
       if (owned) throw new Error("Child task already owns an independent worktree");

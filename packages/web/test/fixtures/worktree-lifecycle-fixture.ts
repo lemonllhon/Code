@@ -52,6 +52,7 @@ export function createWorktreeLifecycleFixture(
     restore: async (params: unknown) => {
       calls.push({ method: "restore", params });
       binding.status = "ready";
+      binding.error = undefined;
       return structuredClone(binding);
     },
   };

@@ -12,6 +12,7 @@ export type WorktreeOwnedPrepareRequest = Omit<
 export type WorktreePreparationRequest = Omit<WorktreePrepareRequest, "taskId"> & {
   taskId?: string;
   ownerRef?: BindingOwnerRef;
+  creationRequest?: import("@lcode/shared").WorktreeCreateRequest;
 };
 /** 可信 Host 合同；不能通过公开 worktree RPC 调用或用 taskId 模拟 set owner。 */
 export interface WorktreeOwnedBindings {

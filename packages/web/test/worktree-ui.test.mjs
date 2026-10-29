@@ -1,4 +1,5 @@
 import { runWorktreePublicationCase } from "./worktree-publication-cases.mjs";
+import { runWorktreeFlexibilityCases } from "./worktree-flexibility-cases.mjs";
 import { runBranchDeletionCases } from "./draft-attachment-and-branch-cases.mjs";
 import { runBranchPickerCases } from "./branch-picker-cases.mjs";
 import assert from "node:assert/strict";
@@ -101,6 +102,16 @@ test("工作树选择、策略、生命周期与实际文件目录交互", { tim
     t.diagnostic(error.stack ?? error.message);
   });
   const url = `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html`;
+  if (process.env.LCODE_WORKTREE_TEST_CASES === "flexibility") {
+    await runWorktreeFlexibilityCases({
+      t,
+      page,
+      url,
+      calls: () => page.evaluate(() => globalThis.__worktreeFixture.calls),
+    });
+    assert.deepEqual(errors, []);
+    return;
+  }
   if (process.env.LCODE_WORKTREE_TEST_CASES === "handoff") {
     await runTaskHandoffCases({
       t,
@@ -326,5 +337,6 @@ test("工作树选择、策略、生命周期与实际文件目录交互", { tim
   await runBranchPickerCases({ t, page, url, calls, select });
   await runWorktreeWorkflowCases({ t, page, url, calls, configure, select });
   await runForkPreparationCases({ t, page, url, calls });
+  await runWorktreeFlexibilityCases({ t, page, url, calls });
   assert.deepEqual(errors, []);
 });

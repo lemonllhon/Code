@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { GitLocalBranch } from "@lcode/shared";
 import { ChevronDownIcon, GitBranchIcon, LoaderIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { Input } from "@/components/ui/input.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import {
   GitBranchPickerContent,
@@ -35,6 +36,7 @@ export function WorktreeBaseBranchPicker({
   const { intl } = useLCodeIntl();
   const scope = workspaceIdentity?.trim() || workspacePath;
   const [open, setOpen] = useState(false);
+  const [customRef, setCustomRef] = useState("");
   const [deleting, setDeleting] = useState<{ scope: string; branch: GitLocalBranch } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const branches = useWorktreeBaseBranches(workspacePath, workspaceIdentity, open && !frozen);
@@ -44,7 +46,13 @@ export function WorktreeBaseBranchPicker({
   };
   return (
     <>
-      <Popover open={open && !frozen} onOpenChange={setOpen}>
+      <Popover
+        open={open && !frozen}
+        onOpenChange={(value) => {
+          setCustomRef(baseRef ?? "");
+          setOpen(value);
+        }}
+      >
         <PopoverTrigger asChild>
           <Button
             data-testid="worktree-base-trigger"
@@ -96,6 +104,36 @@ export function WorktreeBaseBranchPicker({
               setOpen(false);
             }}
           />
+          <div className="flex min-w-0 items-center gap-2 border-t border-border p-2">
+            <Input
+              data-testid="worktree-base-ref"
+              aria-label={intl.formatMessage({ id: "worktree.flex.base" })}
+              placeholder={intl.formatMessage({ id: "worktree.flex.base" })}
+              value={customRef}
+              onChange={(event) => setCustomRef(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (customRef.trim()) {
+                    onChoose(customRef.trim());
+                    setOpen(false);
+                  }
+                }
+              }}
+            />
+            <Button
+              size="sm"
+              type="button"
+              disabled={!customRef.trim()}
+              onClick={() => {
+                onChoose(customRef.trim());
+                setOpen(false);
+              }}
+            >
+              {intl.formatMessage({ id: "common.confirm" })}
+            </Button>
+          </div>
         </PopoverContent>
       </Popover>
       <GitBranchDeletionDialog

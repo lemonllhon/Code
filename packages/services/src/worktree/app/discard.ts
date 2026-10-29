@@ -22,6 +22,7 @@ export function createWorktreeDiscard(
   async function read(params: Request) {
     const value = await store.readBinding(params.bindingId);
     if (!value) throw new Error("Worktree binding not found");
+    if (value.external) throw new Error("External worktrees cannot be removed");
     if (value.consumers?.length)
       throw new Error(
         "Worktree has durable collaboration consumers; release them through its execution set first",
@@ -33,8 +34,9 @@ export function createWorktreeDiscard(
       throw new Error("Worktree deletion confirmation does not match its binding");
     await store.assertManagedPath(value.checkoutPath);
     if (
-      value.checkoutPath !== store.checkout(value.id, value.checkoutRoot) ||
-      !value.branch.startsWith("lcode/task-")
+      value.checkoutPath !== store.checkout(value.id, value.checkoutRoot, value.checkoutName) ||
+      (value.ownedBranch !== true &&
+        (value.ownedBranch === false || !value.branch.startsWith("lcode/task-")))
     )
       throw new Error("Worktree ownership does not permit task branch deletion");
     return value;

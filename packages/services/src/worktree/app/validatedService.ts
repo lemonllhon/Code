@@ -3,15 +3,28 @@ import { worktreeRequests as schemas } from "../domain/requests.js";
 import {
   worktreeIntegrationPreflightSchema,
   worktreeManagementSettingsSchema,
+  worktreeCreateRequestSchema,
+  worktreeAttachRequestSchema,
 } from "@lcode/shared";
 
 export function validateWorktreeRequests(service: IWorktreeService): IWorktreeService {
   return {
-    getManagementSettings: () => service.getManagementSettings(),
-    updateManagementSettings: async (patch) =>
-      service.updateManagementSettings(worktreeManagementSettingsSchema.partial().parse(patch)),
+    getManagementSettings: (scope) =>
+      service.getManagementSettings(scope ? schemas.list.parse(scope) : undefined),
+    updateManagementSettings: async (patch, scope) =>
+      service.updateManagementSettings(
+        worktreeManagementSettingsSchema.partial().parse(patch),
+        scope ? schemas.list.parse(scope) : undefined,
+      ),
+    getCreationOptions: (scope) => service.getCreationOptions(schemas.list.parse(scope)),
+    createWorkspace: async (params) =>
+      service.createWorkspace(worktreeCreateRequestSchema.parse(params)),
+    attachWorkspace: async (params) =>
+      service.attachWorkspace(worktreeAttachRequestSchema.parse(params)),
+    setProtection: async (params) => service.setProtection(schemas.protection.parse(params)),
+    previewCleanup: async (params) => service.previewCleanup(schemas.cleanup.parse(params)),
     rename: async (params) => service.rename(schemas.rename.parse(params)),
-    cleanup: () => service.cleanup(),
+    cleanup: async (params) => service.cleanup(params ? schemas.cleanup.parse(params) : undefined),
     async getCapabilities(params) {
       return service.getCapabilities(schemas.getCapabilities.parse(params));
     },

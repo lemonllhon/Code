@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { createBindingReadiness } from "./bindingHealth.js";
 import { replaceRemoteWorkspaceIdentityPath, runtimeEnvironmentErrorSchema } from "@lcode/shared";
 import type { CheckoutLease, WorktreeBinding, WorktreeScope } from "../contract.js";
 import type { WorktreePreparationRequest } from "../ownedBindingContract.js";
@@ -24,21 +25,12 @@ export function createWorktreeLifecycle(
   const { git, store } = context;
   const capability = (params: WorktreeScope & { sourceFolderPaths?: string[] }) =>
     worktreeCapability(git, params);
-  async function ready(binding: WorktreeBinding) {
-    await store.assertManagedPath(binding.checkoutPath);
-    if (!(await git.registered(binding.repositoryRoot, binding.checkoutPath)))
-      throw new Error("Managed worktree registration is missing");
-    const info = await git.inspect(binding.checkoutPath);
-    if (
-      info.root !== binding.checkoutPath ||
-      info.commonDirectory !== binding.commonDirectory ||
-      info.branch !== binding.branch
-    )
-      throw new Error("Worktree ownership or branch has changed");
-  }
+  const ready = createBindingReadiness(context);
   async function prepare(params: WorktreePreparationRequest): Promise<WorktreeBinding> {
     if (
-      (!params.taskId?.trim() && params.ownerRef?.kind !== "executionSet") ||
+      (!params.taskId?.trim() &&
+        params.ownerRef?.kind !== "executionSet" &&
+        params.ownerRef?.kind !== "worktree") ||
       !params.requestId.trim()
     )
       throw new Error("Worktree request and explicit owner are required");
@@ -88,8 +80,12 @@ export function createWorktreeLifecycle(
         workspaceIdentity: params.workspaceIdentity?.trim() || "",
         projectId: params.projectId ?? "",
         baseRef: params.baseRef?.trim() || "HEAD",
+        branchName: params.branchName,
+        rootDirectory: params.rootDirectory,
+        directoryName: params.directoryName,
         sourceFolderPaths: (params.sourceFolderPaths ?? []).map((path) => resolve(path)),
         forkSource: params.forkSource,
+        ...(params.creationRequest ? { creationRequest: params.creationRequest } : {}),
       }),
     );
     return store.lock(id, async () => {
@@ -136,10 +132,11 @@ export function createWorktreeLifecycle(
         const capabilities = await capability(params);
         if (!capabilities.supported) throw new Error(capabilities.reason);
         const info = await git.inspect(params.workspacePath);
-        const { checkoutPath, checkoutRoot } = await store.allocateCheckout(
+        const { checkoutPath, checkoutRoot, checkoutName } = await store.allocateCheckout(
           id,
           info.root,
           info.commonDirectory,
+          { ...params },
         );
         const baseRef = params.baseRef?.trim() || "HEAD";
         if (
@@ -163,13 +160,17 @@ export function createWorktreeLifecycle(
         binding = {
           id,
           creationFingerprint,
+          creationRequest: params.creationRequest,
+          displayName: params.creationRequest?.displayName,
           taskId: params.taskId,
           requestId: params.requestId,
           projectId: params.projectId,
           ...(params.ownerRef
             ? {
                 ownerRef: params.ownerRef,
-                consumers: [{ owner: params.ownerRef, operationId: params.requestId }],
+                ...(params.ownerRef.kind === "executionSet"
+                  ? { consumers: [{ owner: params.ownerRef, operationId: params.requestId }] }
+                  : {}),
               }
             : {}),
           environmentPolicy: policy,
@@ -179,6 +180,7 @@ export function createWorktreeLifecycle(
           commonDirectory: info.commonDirectory,
           checkoutPath,
           checkoutRoot,
+          checkoutName,
           workspacePath,
           workspaceIdentity,
           branch: `lcode/task-${id}`,
@@ -206,7 +208,7 @@ export function createWorktreeLifecycle(
           createdAt: now,
           updatedAt: now,
         };
-        binding = await reserveTaskBranch(context, binding, params.taskName);
+        binding = await reserveTaskBranch(context, binding, params.taskName, params.branchName);
       }
       await store.savePreparationRequest(
         params.workspaceIdentity?.trim() || resolve(params.workspacePath),
@@ -249,6 +251,9 @@ export function createWorktreeLifecycle(
             binding.checkoutPath,
             binding.baseCommit,
           ]);
+          // 保留分支名不等于已创建它；只有 Git 成功后才能授权删除，防止失败时认领外部同名 ref。
+          binding = { ...binding, ownedBranch: true };
+          await store.saveBinding(binding);
           await context.fault("prepare.after-add");
         }
         // fork 文件、工具和 setup 共用唯一独占许可；可信环境 port 复用该 writer，避免二次获取锁。

@@ -114,10 +114,13 @@ export function createWorktreeIntegration(
       if (!binding || binding.status !== "ready")
         throw new Error("Worktree must be ready before integration");
       if (!operation) {
-        await store.assertManagedPath(binding.checkoutPath);
+        if (!binding.external) await store.assertManagedPath(binding.checkoutPath);
+        else if (!(await git.registered(binding.repositoryRoot, binding.checkoutPath)))
+          throw new Error("External worktree registration changed");
         const source = await git.inspect(binding.checkoutPath);
         if (
           source.head !== params.expectedSourceHead ||
+          source.root !== binding.checkoutPath ||
           source.commonDirectory !== binding.commonDirectory ||
           source.branch !== binding.branch
         )

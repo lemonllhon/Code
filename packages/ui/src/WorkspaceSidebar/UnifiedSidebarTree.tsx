@@ -150,7 +150,6 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
       );
       if (
         entry?.binding.status === "ready" &&
-        entry.binding.taskId &&
         trees.lookup.has(scopeKey(entry.origin)) &&
         !trees.unavailableScopeKeys.includes(scopeKey(entry.origin))
       )

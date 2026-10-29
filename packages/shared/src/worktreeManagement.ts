@@ -19,3 +19,12 @@ export interface WorktreeCleanupResult {
   archivedIds: string[];
   skipped: { bindingId: string; reason: string }[];
 }
+export interface WorktreeCleanupRequest {
+  scope?: { workspacePath: string; workspaceIdentity?: string };
+  planToken?: string;
+}
+export interface WorktreeCleanupPlan {
+  token: string;
+  candidates: { id: string; displayName: string; workspacePath: string }[];
+  skipped: { bindingId: string; reason: string }[];
+}

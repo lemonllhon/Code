@@ -1,9 +1,11 @@
+import { worktreeFlexibilityEnUS } from "./worktreeFlexibility.js";
 /** English translations */
 import { backupEnUS } from "./backup.js";
 import { quickConversationEnUS } from "./quickConversation.js";
 import { petMarketEnUS } from "./petMarket.js";
 import { remoteDevicesEnUS } from "./remoteDevices.js";
 const enUS: Record<string, string> = {
+  ...worktreeFlexibilityEnUS,
   ...backupEnUS,
   ...quickConversationEnUS,
   ...petMarketEnUS,
@@ -8071,10 +8073,10 @@ const enUS: Record<string, string> = {
   "settings.worktrees.title": "Worktree management",
   "settings.environments.title": "Environments",
   "settings.worktrees.general": "General",
-  "settings.worktrees.autoDelete": "Automatically delete old worktrees",
+  "settings.worktrees.autoDelete": "Automatically archive old worktrees",
   "settings.worktrees.autoDeleteDescription":
-    "Recommended for most users. Turn this off only if you prefer to manage old worktrees and disk usage yourself.",
-  "settings.worktrees.retainedCount": "Automatic deletion limit",
+    "After creating a worktree, archive excess unprotected worktrees in that project. Saving settings does not run cleanup.",
+  "settings.worktrees.retainedCount": "Worktrees to retain",
   "settings.worktrees.retainedCountDescription":
     "Number of managed worktrees to keep. Excess idle worktrees are cleaned up from oldest to newest after LCode saves a recoverable snapshot. Busy worktrees and files that cannot be safely saved are skipped. Ignored dependencies can be rebuilt on restore.",
   "settings.worktrees.rootDirectory": "Worktree root directory",
@@ -8180,8 +8182,7 @@ const enUS: Record<string, string> = {
   "worktree.binding.cancelled": "Worktree preparation cancelled",
   "worktree.binding.archived": "Directory released; snapshot can be restored",
   "worktree.binding.restoring": "Restoring worktree",
-  "worktree.binding.missing":
-    "Worktree directory is missing; restore it or repair its original location",
+  "worktree.binding.missing": "Worktree unavailable; review the inspection result",
   "worktree.integration.preparing": "Preparing the merge result; target branch unchanged",
   "worktree.integration.conflicted": "Merge conflicts need attention",
   "worktree.integration.awaiting-review":

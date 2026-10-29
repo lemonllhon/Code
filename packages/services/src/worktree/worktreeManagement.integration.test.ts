@@ -184,7 +184,7 @@ test("blank child alias is queryable by its own request and cannot cross workspa
   );
 });
 
-test("enabling retention enforces the new limit while preserving the newest binding", async (t) => {
+test("saving retention does not archive until a preview is confirmed", async (t) => {
   const f = await fixture(t);
   await f.service.updateManagementSettings({ autoDeleteEnabled: false });
   const first = await f.service.prepare({
@@ -194,6 +194,12 @@ test("enabling retention enforces the new limit while preserving the newest bind
   });
   await f.service.prepare({ workspacePath: f.repo, taskId: "second", requestId: "second" });
   await f.service.updateManagementSettings({ autoDeleteEnabled: true, retainedCount: 1 });
+  assert.equal(
+    (await f.service.getBinding({ workspacePath: f.repo, taskId: "first" }))?.status,
+    "ready",
+  );
+  const plan = await f.service.previewCleanup({ scope: { workspacePath: f.repo } });
+  await f.service.cleanup({ scope: { workspacePath: f.repo }, planToken: plan.token });
   assert.equal(
     (await f.service.getBinding({ workspacePath: f.repo, taskId: "first" }))?.status,
     "archived",

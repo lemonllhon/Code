@@ -8,7 +8,7 @@ const aliasSchema = z
   .object({
     id: z.string().regex(/^[a-f0-9]{32}$/),
     taskId: z.string().min(1),
-    parentTaskId: z.string().min(1),
+    parentTaskId: z.string().min(1).optional(),
     bindingId: z.string().regex(/^[a-f0-9]{32}$/),
     originalKey: z.string().min(1),
     executionKey: z.string().min(1),

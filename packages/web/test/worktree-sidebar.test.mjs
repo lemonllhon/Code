@@ -173,11 +173,11 @@ test(
         .getByText("普通原项目", { exact: true })
         .waitFor();
       await details.getByRole("button", { name: "返回列表", exact: true }).click();
-      await general.getByRole("switch", { name: "自动删除旧工作树" }).click();
+      await general.getByRole("switch", { name: "自动归档旧工作树" }).click();
       await page.waitForFunction(
         () => !globalThis.__worktreeSidebar.facts().managementSettings.autoDeleteEnabled,
       );
-      const count = general.getByRole("spinbutton", { name: "自动删除限制" });
+      const count = general.getByRole("spinbutton", { name: "保留工作树数量" });
       await count.fill("0");
       assert.equal(
         await general.getByRole("button", { name: "保存", exact: true }).isDisabled(),
@@ -188,6 +188,41 @@ test(
       await page.waitForFunction(
         () => globalThis.__worktreeSidebar.facts().managementSettings.retainedCount === 3,
       );
+      await settings.getByRole("button", { name: "清理旧工作树", exact: true }).click();
+      await settings.getByTestId("worktree-cleanup-preview").waitFor();
+      assert.equal(
+        await page.evaluate(() =>
+          globalThis.__worktreeSidebar.calls.some((call) => call.method === "cleanup"),
+        ),
+        false,
+      );
+      await settings.getByRole("button", { name: "确认归档列出的工作树", exact: true }).click();
+      await page.waitForFunction(() =>
+        globalThis.__worktreeSidebar.calls.some((call) => call.method === "cleanup"),
+      );
+      assert.deepEqual(
+        await page.evaluate(
+          () => globalThis.__worktreeSidebar.calls.find((call) => call.method === "cleanup").params,
+        ),
+        {
+          scope: { workspacePath: "/fixture/repo", workspaceIdentity: undefined },
+          planToken: "fixture-plan",
+        },
+      );
+      await settings.getByTestId("worktree-management-scope").click();
+      await page.getByRole("option", { name: "此 Host 的全部项目", exact: true }).click();
+      await settings.getByRole("button", { name: "清理旧工作树", exact: true }).click();
+      await settings.getByTestId("worktree-cleanup-preview").waitFor();
+      assert.equal(
+        await page.evaluate(
+          () =>
+            globalThis.__worktreeSidebar.calls
+              .filter((call) => call.method === "previewCleanup")
+              .at(-1).params.scope,
+        ),
+        undefined,
+      );
+      await settings.getByRole("button", { name: "取消", exact: true }).click();
       await general.getByRole("combobox", { name: "工作树根目录", exact: true }).click();
       await page.getByRole("option", { name: "项目内 .lcode", exact: true }).click();
       await page.waitForFunction(
@@ -218,6 +253,10 @@ test(
       );
       await settings.getByTestId("worktree-settings-list").getByRole("button").first().click();
       await details.getByRole("rowheader", { name: "分支", exact: true }).waitFor();
+      await details.getByRole("switch", { name: "保留此工作树，跳过清理" }).click();
+      await page.waitForFunction(
+        () => globalThis.__worktreeSidebar.facts().bindings[0].protected === true,
+      );
       assert.equal(await general.count(), 0);
       if (process.env.LCODE_TEST_ARTIFACT_DIR)
         await page.screenshot({

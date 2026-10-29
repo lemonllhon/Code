@@ -20,8 +20,9 @@ export function createWorktreeArchive(
   async function binding(id: string) {
     const value = await store.readBinding(id);
     if (!value) throw new Error("Worktree binding not found");
+    if (value.external) throw new Error("External worktrees cannot be archived or removed");
     await store.assertManagedPath(value.checkoutPath);
-    if (value.checkoutPath !== store.checkout(value.id, value.checkoutRoot))
+    if (value.checkoutPath !== store.checkout(value.id, value.checkoutRoot, value.checkoutName))
       throw new Error("Managed worktree record path does not match its ID");
     if (value.latestIntegrationId) {
       const operation = await store.readOperation(value.latestIntegrationId);

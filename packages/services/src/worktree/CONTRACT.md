@@ -1,5 +1,13 @@
 # Worktree service
 
+Independent `createWorkspace` and `attachWorkspace` share this owner and durable binding store.
+Standalone bindings use a worktree owner, never a synthetic session. Session admission registers
+its own alias before execution. External attachments are explicitly excluded from managed
+archive, deletion and retention. Creation options, health projection and scoped retention
+preview/confirmation follow specs/worktree-flexibility.md. Settings writes never perform cleanup;
+new creation applies project-scoped retention. Protection and preview freshness are rechecked
+under the same retention lock before snapshot/archive.
+
 Host-only repository inspection can require a member directory to exist as a tree at a frozen
 commit. Source filesystem presence alone is insufficient; this check performs no checkout or
 file creation and identifies the unavailable member before execution-set allocation.
@@ -8,7 +16,8 @@ Collaboration bindings use an explicit `BindingOwnerRef` (`executionSetId` + `re
 and have no synthetic task/session ID. The Host-only owned-binding contract reuses the same
 lifecycle, checkout coordinator and store. Durable consumer receipts prevent archive/discard
 until the trusted execution-set owner supplies stop evidence. Legacy session preparation,
-alias lookup and the public RPC whitelist remain session-specific.
+alias lookup and the public RPC whitelist retain their boundaries; independent worktree owners
+may register chat aliases, while execution-set bindings cannot be adopted through parentBinding.
 
 Git absence is a typed `LCODE_GIT_NOT_AVAILABLE` dependency failure. Checkout permit
 canonicalization alone may recover it by resolving the actual directory and nearest
