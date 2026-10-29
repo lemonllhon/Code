@@ -42,7 +42,7 @@ import {
 } from "./desktopRuntimeEnv.js";
 import { buildHostE2ECoverageEnv } from "./e2eCoverage.js";
 import { createFeedbackLogArchiveFromExportLogs } from "./exportLogs.js";
-import { createHostLogRelay } from "./hostLogRelay.js";
+import { bindHostProcessDiagnostics } from "./hostProcessDiagnostics.js";
 import { ingestCliResourceSample } from "./processResourceCliSource.js";
 import { ingestHostSelfResourceSample } from "./processResourceSelfHeapSource.js";
 import { resolveHostResourceUsageResult } from "./resourceManagerHostSampling.js";
@@ -167,6 +167,7 @@ export function spawnHostProcess(
     logger: {
       info: (...args: unknown[]) => void;
       warn: (...args: unknown[]) => void;
+      error: (...args: unknown[]) => void;
     };
     broadcastHub: BroadcastHub;
     taskRealtimeBus?: TaskRealtimeBus;
@@ -233,6 +234,8 @@ export function spawnHostProcess(
   ];
   const child = electronUtilityProcess.fork(hostModulePath, [], {
     serviceName: formatLCodeHostProcessName(label),
+    // Electron 默认 inherit 会让 child.stderr 为空，原生崩溃输出无法进入 Main 文件日志。
+    stdio: "pipe",
     execArgv,
     env: {
       ...buildHostProcessEnv(dependencies.hostProcessLocalEnv),
@@ -266,17 +269,7 @@ export function spawnHostProcess(
 
   // 远程连接与本地服务共享 window Host，进程级 stdout 没有请求身份。
   // 连接进度改由 HostResponseTypes.RemoteWorkspaceConnectionLog 按 requestId 上报。
-  const hostLogRelay = createHostLogRelay(
-    label,
-    dependencies.logger as Parameters<typeof createHostLogRelay>[1],
-  );
-
-  child.stderr?.on("data", (data: Buffer) => {
-    hostLogRelay.onStderr(data.toString());
-  });
-  child.stdout?.on("data", (data: Buffer) => {
-    hostLogRelay.onStdout(data.toString());
-  });
+  const hostLogRelay = bindHostProcessDiagnostics(child, label, hostId, dependencies.logger);
 
   const databaseStartupRelay = bindDatabaseStartupRelay(
     win,
@@ -595,7 +588,6 @@ export function spawnHostProcess(
     exitedHostProcesses.add(child);
     // Host exit 是 fail-hidden 权威边界；不能依赖即将退出的 Host 再补发 inactive。
     dependencies.onCuaOperationStateSourceExited?.(child);
-    hostLogRelay.flushRawLogs();
     dependencies.logger.info(`[spawnHostProcess] host process (${label}) exited with code ${code}`);
     dependencies.hostRunningTaskCountMap.delete(child);
     if (shouldRegisterBroadcast) {

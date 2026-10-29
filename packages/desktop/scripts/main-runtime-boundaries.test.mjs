@@ -1,37 +1,15 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import test from "node:test";
 import { EventEmitter } from "node:events";
-import { promisify } from "node:util";
+import "./host-process-diagnostics.test.mjs";
 import {
   cleanupFixtureDirectory,
   desktopRoot,
   loadSource,
   loadMacUpdateRuntime,
 } from "./main-runtime-test-fixture.mjs";
-
-test("bundled Agent diagnostics and macOS helper lifecycle run in the release gate", async () => {
-  const { stdout } = await promisify(execFile)(
-    process.execPath,
-    [
-      "--import",
-      "tsx",
-      "--test",
-      "--test-reporter=tap",
-      resolve(desktopRoot, "src/main/macUpdateInstall.test.ts"),
-      resolve(desktopRoot, "src/main/bundledRuntimeDiagnostic.test.ts"),
-    ],
-    {
-      cwd: resolve(desktopRoot, "../.."),
-      timeout: 15_000,
-      // Node 测试 worker 标记不能传给独立 runner，否则嵌套 --test 会被跳过。
-      env: { ...process.env, NODE_TEST_CONTEXT: undefined },
-    },
-  );
-  assert.match(stdout, /# pass 14\b/u);
-});
 
 test("macOS update IPC prepares once, exits through the helper, and preserves ready on handoff failure", async (t) => {
   const runtime = await loadMacUpdateRuntime(t);

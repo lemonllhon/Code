@@ -1,3 +1,8 @@
+import { StringDecoder } from "node:string_decoder";
+
+const MAX_STDOUT_BYTES = 64 * 1024;
+const MAX_STDERR_LINE_LENGTH = 64 * 1024;
+
 type HostStructuredLogLevel = "info" | "warn" | "error";
 
 interface HostStructuredLog {
@@ -12,20 +17,13 @@ interface HostLogger {
   error: (...args: unknown[]) => void;
 }
 
-interface RawStreamLog {
-  kind: "stdout" | "stderr";
-  message: string;
-}
-
 interface EmitStructuredLogEntry extends HostStructuredLog {
   timestamp: string;
 }
 
 /**
- * host 现在会同时通过 stdout/stderr 和 postMessage 上报日志。
- * 如果 main 两边都立刻写盘，同一条日志会重复出现两次。
- * 这里优先相信结构化的 postMessage；只有 host 在退出前都没发出结构化日志时，
- * 才把早期缓存的 stdout/stderr 当兜底日志回放出来。
+ * stdout 只作无结构化日志时的有界启动回退；stderr 是独立的原生崩溃证据。
+ * 曾收到 postMessage 不能证明后续 stderr 都有镜像，否则 V8/native fatal 会被整段丢弃。
  */
 export function createHostLogRelay(
   label: string,
@@ -33,57 +31,79 @@ export function createHostLogRelay(
   emitStructuredLogToRenderer?: (entry: EmitStructuredLogEntry) => void,
 ) {
   let hasStructuredLog = false;
-  const rawLogs: RawStreamLog[] = [];
+  let stdout = Buffer.alloc(0);
+  let droppedStdoutBytes = 0;
+  const stderrDecoder = new StringDecoder("utf8");
+  let stderr = "";
 
-  function emitRawLog(rawLog: RawStreamLog): void {
-    if (rawLog.kind === "stderr") {
-      if (isNodeWarning(rawLog.message)) {
-        logger.warn(`[host-stderr] (${label}):`, formatNodeWarning(rawLog.message));
-        return;
-      }
-
-      logger.error(`[host-stderr] (${label}):`, rawLog.message);
-      return;
+  function write(level: HostStructuredLogLevel, ...args: unknown[]): void {
+    try {
+      logger[level](...args);
+    } catch {
+      // 崩溃时文件/console sink 也可能失效，诊断异常不能阻断 Main 的 exit 清理。
     }
-
-    logger.info(`[host-stdout] (${label}):`, rawLog.message);
   }
 
-  function emitStructuredLog(entry: EmitStructuredLogEntry): void {
-    const line = `[host-log] (${label}) [${entry.source}] ${entry.message}`;
-    if (entry.level === "error") {
-      logger.error(line);
-      return;
-    }
+  function emitStderr(message: string): void {
+    write(isNodeWarning(message) ? "warn" : "error", `[host-stderr] (${label}):`, message);
+  }
 
-    if (entry.level === "warn") {
-      logger.warn(line);
-      return;
+  function consumeStderr(text: string): void {
+    stderr += text;
+    while (stderr.length > 0) {
+      const newline = stderr.indexOf("\n");
+      if (newline >= 0 && newline < MAX_STDERR_LINE_LENGTH) {
+        const line = stderr.slice(0, newline);
+        stderr = stderr.slice(newline + 1);
+        emitStderr(line.endsWith("\r") ? line.slice(0, -1) : line);
+      } else if (stderr.length >= MAX_STDERR_LINE_LENGTH) {
+        // UTF-8 已解码为 UTF-16；分段还需避开代理对，否则写盘会把半个字符变成替换符。
+        const last = stderr.charCodeAt(MAX_STDERR_LINE_LENGTH - 1);
+        const boundary = MAX_STDERR_LINE_LENGTH - (last >= 0xd800 && last <= 0xdbff ? 1 : 0);
+        emitStderr(stderr.slice(0, boundary));
+        stderr = stderr.slice(boundary);
+      } else break;
     }
+  }
 
-    logger.info(line);
+  function flushPendingStderr(): void {
+    if (stderr) {
+      const pending = stderr;
+      stderr = "";
+      emitStderr(pending);
+    }
+  }
+
+  function flushStdout(): void {
+    if (droppedStdoutBytes)
+      write("warn", `[host-stdout] (${label}): truncated startup fallback`, {
+        droppedBytes: droppedStdoutBytes,
+      });
+    if (stdout.length) write("info", `[host-stdout] (${label}):`, stdout.toString("utf8"));
+    stdout = Buffer.alloc(0);
+    droppedStdoutBytes = 0;
   }
 
   return {
-    onStdout(message: string): void {
-      if (hasStructuredLog) {
-        return;
-      }
-
-      rawLogs.push({ kind: "stdout", message });
+    onStdout(message: string | Buffer): void {
+      if (hasStructuredLog) return;
+      const bytes = typeof message === "string" ? Buffer.from(message) : message;
+      const tail = bytes.subarray(Math.max(0, bytes.length - MAX_STDOUT_BYTES));
+      const overflow = Math.max(0, stdout.length + tail.length - MAX_STDOUT_BYTES);
+      droppedStdoutBytes += bytes.length - tail.length + overflow;
+      stdout = Buffer.concat([stdout.subarray(overflow), tail]);
     },
 
-    onStderr(message: string): void {
-      if (hasStructuredLog) {
-        return;
-      }
-
-      rawLogs.push({ kind: "stderr", message });
+    onStderr(message: string | Buffer): void {
+      const bytes = typeof message === "string" ? Buffer.from(message) : message;
+      for (let offset = 0; offset < bytes.length; offset += MAX_STDERR_LINE_LENGTH)
+        consumeStderr(stderrDecoder.write(bytes.subarray(offset, offset + MAX_STDERR_LINE_LENGTH)));
     },
 
     onStructuredLog(entry: HostStructuredLog): void {
       hasStructuredLog = true;
-      rawLogs.length = 0;
+      stdout = Buffer.alloc(0);
+      droppedStdoutBytes = 0;
       const structuredEntry = {
         ...entry,
         timestamp: new Date().toLocaleTimeString(undefined, {
@@ -93,34 +113,29 @@ export function createHostLogRelay(
           second: "2-digit",
         }),
       } satisfies EmitStructuredLogEntry;
-      emitStructuredLog(structuredEntry);
-      emitStructuredLogToRenderer?.(structuredEntry);
+      write(entry.level, `[host-log] (${label}) [${entry.source}] ${entry.message}`);
+      try {
+        emitStructuredLogToRenderer?.(structuredEntry);
+      } catch {
+        // Renderer 已关闭时不能影响进程诊断和窗口恢复。
+      }
     },
 
+    flushStdout,
+    flushStderr(): void {
+      consumeStderr(stderrDecoder.end());
+      flushPendingStderr();
+    },
     flushRawLogs(): void {
-      if (hasStructuredLog) {
-        rawLogs.length = 0;
-        return;
-      }
-
-      for (const rawLog of rawLogs) {
-        emitRawLog(rawLog);
-      }
-      rawLogs.length = 0;
+      // exit 可先于管道尾部到达；只冲刷已解码正文，UTF-8 残字节留给 stream end。
+      flushPendingStderr();
+      flushStdout();
     },
   };
 }
 
 function isNodeWarning(message: string): boolean {
-  // Electron utility process 启动早期的 Node warning 只会出现在 stderr。
-  // 这类 warning 不是连接失败，兜底回放时应保持 warn 语义，避免远端连接日志被误染成 error。
-  return /^\(node:\d+\)\s+(?:ExperimentalWarning|DeprecationWarning|Warning):/u.test(
+  return /^(?:\(node:\d+\)\s+(?:ExperimentalWarning|DeprecationWarning|Warning):|\(Use .*--trace-(?:warnings|deprecation))/u.test(
     message.trimStart(),
   );
-}
-
-function formatNodeWarning(message: string): string {
-  // Node warning 的第二行通常只是 --trace-warnings 提示，连接页展示它会显得像错误详情。
-  // 远端连接日志只保留首行核心 warning，完整排查可通过开发启动参数再开启 trace。
-  return message.trimStart().split(/\r?\n/u)[0]?.trimEnd() ?? message.trim();
 }

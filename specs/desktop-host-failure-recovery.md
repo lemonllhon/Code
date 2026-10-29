@@ -54,6 +54,46 @@ sequenceDiagram
 
 原始 macOS code 5 的崩溃点仍需匹配 `.ips`/dump。自动恢复验证不能当作原始崩溃点已修复。
 
+## Host stderr 与 FatalError 诊断（2026-10-29）
+
+已确认本次日志中的数据库准备先完成，随后 Utility Host 连续崩溃。`hostLogRelay` 在收到首条结构化日志后丢弃全部 stderr，且 fork 没有显式请求管道、Main 未订阅 UtilityProcess `error`，会遗漏原生/V8 的致命诊断。这些缺口的修复不代表已确定退出码 5 的底层原因。
+
+- Main 的每个 child 只绑定一个进程诊断入口，拥有该 child 的 stdout 回退缓存、stderr 解码/行缓冲及 FatalError 记录；结构化消息仍通过同一 relay 写入现有按日文件日志。fork 显式使用 `stdio: "pipe"`，不增加日志目录、上传通道或业务状态。
+- stderr 与结构化日志是独立证据：结构化日志到达前后均保留 stderr，不能凭“曾收到结构化日志”丢弃原生输出。允许 stderr 中的 console 镜像与结构化条目同时存在；stdout 继续只作无结构化日志时的启动回退，缓存最多 64 KiB，超限保留尾部并记录丢弃量。
+- stderr 按 UTF-8 增量解码、逐行记录；保留行边界、堆栈缩进，兼容 CRLF，Node warning 按 warn，其余按 error。无换行的长行每 64K 字符分段写出，不丢弃正文；stream end 与 exit 均冲刷残片，重复冲刷幂等。exit 后仍到达的管道 data 立即冲刷已解码正文，不能依赖 Utility 管道一定发出 end/close；UTF-8 残字节等待后续 data/end，不用定时器猜测结束。stderr 与结构化日志均携带该 child 的 hostId/PID，避免连续重建时串代。
+- UtilityProcess `error(type, location, report)` 通过现有 logger.error 留存 child 的 hostId、label、PID、Main 观察时间及退出前的 FatalError 诊断。报告只投影运行时/系统版本、时间/PID、JS/原生堆栈、JS heap/heapSpaces 和资源使用；不保存原始 JSON、环境变量、命令行、cwd、网络句柄或任意扩展字段。
+- 报告输入最多 4 MiB；单字段、堆栈帧数及统计条目有界，截断需有显式标记。空、损坏、非对象或超限报告保留错误类型、location、长度和解析状态，不把原始正文当回退日志。诊断处理/日志 sink 异常不能中断 exit 的既有清理或恢复，也不能把 Host 崩溃升级成 Main 崩溃。
+- FatalError 只补充证据；退出仍由既有窗口生命周期决定清理和有界恢复。没有 FatalError 的原生崩溃仍依靠 stderr 与既有 crash dump，不从退出码猜测 OOM。诊断不改变桌面 continuous 或手机 replayable 的 attachment/恢复语义，也不重放输入。
+
+```mermaid
+sequenceDiagram
+    participant H as 单个 Utility Host
+    participant D as Main child 诊断入口
+    participant L as 现有按日日志
+    participant W as 既有窗口生命周期
+    D->>H: fork(stdio=pipe)，绑定 stream/error/exit
+    H-->>D: stdout / 结构化 Log / stderr（任意到达顺序）
+    D->>L: stderr 逐行记录；stdout 按既有回退规则
+    H-->>D: error(FatalError, location, report)，若运行时提供
+    D->>L: 带 hostId/PID 的有界报告投影
+    H-->>D: exit
+    D->>L: 冲刷当时的解码/行缓冲
+    H-->>W: exit（原清理与恢复 owner）
+    H-->>D: 剩余管道 data/end（若有）
+    D->>L: 保留尾部并幂等冲刷
+```
+
+验收：结构化日志前后及混合到达的 stderr；warning 与 fatal 同一 chunk；拆分 UTF-8/CRLF、无换行尾部和超长行；stdout 缓存上限及一次回退；FatalError 正常/损坏/缺字段/超限报告、字段排除与截断标记；sink 抛错仍清理；真实 spawn 路径显式 pipe 并绑定诊断；隔离 Electron child 输出 stderr 后退出，以及通过 Electron 自带 V8 测试入口触发的真实 FatalError 报告（不依赖 Utility 不保证生效的 heap flag）。测试只操作隔离 child/目录，不触碰用户数据。
+
+本次实际验证使用 Node 24.21.0、pnpm 10.34.6、Windows Electron 41.10.7：
+
+- 新增 16 项 relay/报告投影测试及 3 项 child/生产 spawn 集成回归通过。`main-runtime-boundaries.test.mjs` 引入诊断测试文件，保留既有 14 项 Agent/安装交接检查；其子 runner 合计 30 项通过，生产 spawn 回归也可直接通过不带 tsx 的发布入口执行。
+- `node --test packages/desktop/scripts/main-runtime-boundaries.test.mjs`：17 通过，1 项既有 Chromium helper 检查因未配置 `LCODE_TEST_BROWSER_PATH` 跳过。
+- `node --import tsx --test packages/desktop/scripts/host-process-diagnostics.e2e.test.mjs`：1 通过；真实 V8 FatalError 的原生堆栈、heap、版本与关联身份进入生产 logger 的隔离按日文件，测试环境变量未落盘。
+- `node --import tsx --test packages/desktop/scripts/window-host-recovery.test.mjs packages/desktop/src/host/hostLifecycle.test.ts packages/desktop/scripts/window-host-recovery.e2e.test.mjs`：9 通过，包含真实 Utility exit 5 后恢复及主动退出隔离。
+- 根 `pnpm typecheck`、`pnpm lint`、修改文件的 oxfmt 检查及 `pnpm architecture:check --changed` 通过；架构 baseline/new/violations 均为 0，变更归既有 desktop 模块。业务状态、attachment 及窗口恢复 owner 未迁移。
+- 生产源码增/删 267/76，净增 191 行；测试增/删 671/23，净增 648 行。原 macOS 退出码 5 未复现；生效需重新构建并交付桌面应用。
+
 ## 实施与实际验证（2026-10-22）
 
 已按上述边界修复：窗口 Host 有界恢复与显式重试、旧进程精确清理、公共 MessagePort 关闭结算、独立 fork 冷读隔离、工作树输入建议 scope、冷历史目录读取、PiP 恢复窗口/关闭竞态、所有渠道共用的签到阻塞策略、模型目录无正文错误和生产日志限量。中文注释记录修复依据；无协议字段变更、数据库迁移或新增依赖。
