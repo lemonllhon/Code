@@ -453,7 +453,7 @@ Lint、架构及格式检查。真实六平台安装包和远程发布结果单�
   均中止打包。只读取产物，不在校验阶段修改 plist 或签名；Windows/Linux 跳过该校验。
 - macOS 是授权状态的唯一所有者。窗口 Host 仍通过主应用创建的 utility process 发起连接，
   不创建第二套权限状态、额外 SSH Host、自动授权或启动时探测。用户允许后主动重试连接。
-- 保留现有本地自签及发行签名开关；用途说明在签名前生成，不能要求用户修改已签名 plist。
+- 默认使用重新封印后的 ad-hoc 签名，并保留显式证书签名开关；用途说明在签名前生成，不能要求用户修改已签名 plist。
   自签身份的系统权限追踪也需真机验证，本次不以增加用途说明宣称消除了签名身份问题。
 - SSH 直连不使用 Bonjour 发现，本次不增加 `NSBonjourServices` 或组播 entitlement。
   没有出现在权限列表、缺少用途说明或终端可连接，都不能单独证明握手失败的原因。
@@ -478,6 +478,9 @@ Windows 上的夹具不替代 macOS 15+ 真机的首次允许、拒绝后允许�
 声明仅补齐已确认的打包缺陷，不承诺自动出现提示或解决尚未确认原因的握手断开。
 
 验证依据：[Apple 局域网权限说明](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)。
+2026-10-29 起，正式/Preview 的启动器 UUID、签名 Identifier、签名顺序及新增产物门禁以
+[`macos-packaged-identity.md`](macos-packaged-identity.md) 为准；用途说明校验继续只读，
+UUID 准备和重新 ad-hoc 封印由其后的独立打包阶段执行。
 本轮在 Windows / Node 24.21.0 上运行：元数据回归 6/6 通过，根 typecheck、Lint、changed
 架构检查通过（baseline/new 为 0）。完整 `test:release` 为 94 通过、1 跳过、1 失败；失败为
 工作区已有 `package.json` 脚本变更使 NOTICE 输入摘要过期，本次未改写其声明。原生 plutil、
@@ -492,6 +495,19 @@ Mac 安装包、自签后的系统授权提示及真实 SSH 未在本机验证�
 
 ### 内置 Agent 自动同步（2026-10-11）
 
+- OAuth worker 的间接依赖也属于生成输入。共享协议/schema 更新后，必须通过
+  `node scripts/build-auth-plugin-worker.mjs` 重生成并提交 `worker-source.ts`，再执行
+  `node scripts/licenses.mjs notices` 更新声明与库存；不能只更新协议源码或手写生成代码。
+  2026-10-29 的回归失败已确认来自共享协议新增 `cacheCoverage`/`unreportedRequests` 后，
+  内嵌 worker 仍保留旧快照；连续两次生成结果一致，不属于随机生成或换行符差异。
+  生成器仍是唯一写入 owner，vendor pin、上游原字节、许可内容与账号运行时边界保持现有契约。
+- 验收同时要求提交产物与当前真实依赖生成结果一致、三方库存输入新鲜，并执行完整
+  `pnpm test:release`。已有同步测试必须继续做全产物比对，不能更新期望摘要、放宽断言或
+  跳过 worker 用例来让发布回归通过。
+- 2026-10-29 验证：固定 Node 24.21.0，生成结果连续两次一致；重生成 worker 后同步回归
+  7/7 通过，原始 vendor 文件和 pin 未变，NOTICE 正文未变，库存中的 worker 摘要已更新。
+  完整 `pnpm test:release` 为 193 通过、2 项按平台跳过、0 失败（195 项）；根 typecheck、
+  Lint 与 changed 架构检查通过，新增架构违规为 0。Mac 原生签名/真实 SSH 仍需 Mac 验收。
 - 本地 `bundle:desktop`、桌面 `build`、开发 Agent 构建与 tag Actions 共用
   `scripts/build-desktop-agent-cli.mjs` 作为 Agent 构建输入和编译的唯一入口。
   “同步”指使用当前检出的源码重新生成产物，不自动拉取上游或修改供应商源码 pin。
@@ -630,11 +646,11 @@ Windows 工作树开发补充（2026-10-12）：`third-party/mise/LICENSE.txt` �
 5. Actions 的发行上传权限只给 Release job；构建 job 仅可读。发布使用 tag 自带的
    `GITHUB_TOKEN`，不借用开发者本地凭据。tag 推送由维护者在版本文件、许可证清单
    和验证提交后执行，不由 `GITHUB_TOKEN` 在工作流内自推 tag。GitHub Release 的说明
-   以 tag 指向提交的完整 commit message 为唯一内容来源，并在其后追加未签名安装包提示；
+   以 tag 指向提交的完整 commit message 为唯一内容来源，并在其后追加平台签名状态提示；
    同一 tag 重跑时也必须覆盖旧说明，不能继续使用固定模板取代本次提交内容。
 6. 发布与更新清单门禁不得依赖 Apple/Windows 签名凭据；未配置凭据时六个平台仍须完成
    安装包、六份清单和 Release 构建。无 Apple 签名和公证凭据时，macOS 构建必须标明
-   未签名，不得宣称 Gatekeeper 可直接通过；维护者可在仓库外以内签方式处理最终产物，
+   仅 ad-hoc 签名、未经 Apple 发行签名或公证，不得宣称 Gatekeeper 可直接通过；维护者可在仓库外以内签方式处理最终产物，
    但任何会改变归档字节的签名或重打包都必须在公开前重新生成对应清单校验和，禁止发布
    与最终下载物不一致的 manifest。运行时不关闭 macOS/Windows 的系统签名校验。
    应用内自动更新源为 cfworker-remote（`https://code.lemon.vin`）提供的

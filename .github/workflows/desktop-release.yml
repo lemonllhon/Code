@@ -171,6 +171,9 @@ jobs:
       - name: Verify release contract
         if: matrix.os == 'linux' && matrix.arch == 'x64'
         run: pnpm test:release
+      - name: Verify macOS native packaging identity
+        if: runner.os == 'macOS'
+        run: node --test packages/desktop/scripts/macos-launcher-uuid.test.mjs packages/desktop/scripts/macos-app-identity.test.mjs packages/desktop/scripts/macos-code-signing.test.mjs packages/desktop/scripts/electron-runtime-version.test.mjs
       - name: Verify dependency security and source checks
         if: matrix.os == 'linux' && matrix.arch == 'x64'
         run: |
@@ -312,7 +315,7 @@ jobs:
           cat >> release-notes.md <<'EOF'
 
           ---
-          Unsigned desktop packages for macOS, Windows, and Linux (x64 and arm64). Sign them locally if your environment requires it.
+          macOS packages are ad-hoc signed, without Apple Developer ID signing or notarization. Windows and Linux packages have no publisher signatures. Sign locally if your environment requires it.
           EOF
           # 目标仓库与 TOKEN 同时配置才跨仓库发布；缺一则保留本仓库语义（--verify-tag + github.token）。
           repo_flags=()

@@ -23,6 +23,8 @@ import {
   readPackagedBuildVersion,
   verifyPackagedProductIdentity,
 } from "./packaged-product-identity.mjs";
+import { verifyMacAppIdentity } from "./macos-app-identity.mjs";
+import { resolveMacAppSigningPolicy } from "./macos-code-signing.mjs";
 import {
   findDesktopNativePackageViolations,
   parseAsarListWithPackState,
@@ -898,6 +900,15 @@ async function main() {
       identity: desktopProductIdentity,
       // 修复依据：测试后端安装包实际带 _TEST；身份校验必须定位同一个真实产物。
       artifactSuffix: resolveDesktopArtifactSuffix(process.env),
+    }),
+  );
+
+  await runTimedAsync("bundle:verify-mac-app-identity", () =>
+    verifyMacAppIdentity({
+      electronPlatformName: os === "mac" ? "darwin" : os,
+      resourcesDir: unpackedResourcesDir,
+      identity: desktopProductIdentity,
+      requireAdhoc: os !== "mac" || resolveMacAppSigningPolicy().requireAdhoc,
     }),
   );
 

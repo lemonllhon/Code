@@ -14,6 +14,8 @@ import {
   assertPackagedStartupMedia,
 } from "./scripts/startup-media-packaging.mjs";
 import { verifyMacLocalNetworkUsage } from "./scripts/macos-local-network-metadata.mjs";
+import { prepareMacAppIdentity, verifyMacAppIdentity } from "./scripts/macos-app-identity.mjs";
+import { resolveMacAppSigningPolicy } from "./scripts/macos-code-signing.mjs";
 import { collectRuntimeModuleClosureEntries } from "./scripts/runtime-dependency-closure.mjs";
 import { providerNetworkRuntimeModules } from "./scripts/provider-network-runtime.mjs";
 import {
@@ -101,12 +103,9 @@ const nativeSearchReleasePlan = resolveNativeSearchReleasePlan({
   platform: targetPlatform.os,
   arch: targetPlatform.arch,
 });
-const rawMacSigningIdentity =
-  process.env.LCODE_CODESIGN_IDENTITY || process.env.APPLE_SIGNING_IDENTITY || process.env.CSC_NAME;
-const macSigningIdentity =
-  rawMacSigningIdentity?.replace(/^Developer ID Application:\s*/, "") ?? null;
-const shouldEnableMacSigning =
-  process.env.LCODE_ENABLE_MAC_SIGN === "1" && Boolean(macSigningIdentity);
+const macSigningPolicy = resolveMacAppSigningPolicy(
+  targetPlatform.os === "darwin" ? process.env : {},
+);
 const workspaceRoot = resolve(import.meta.dirname, "../..");
 const desktopPackageRoot = import.meta.dirname;
 const runtimeModuleLookupRoots = [
@@ -226,18 +225,6 @@ function resolveElectronDownloadMirror(env = process.env) {
 const commandStdoutMaxBuffer = 64 * 1024 * 1024;
 // 产物后缀只标记后端环境（_TEST）；身份靠 productName 区分，生产后端的 Preview 包没有后缀。
 const desktopArtifactEnvSuffix = resolveDesktopArtifactSuffix(process.env);
-
-// Preview 是内部签名测试包。CI 明确打开 macOS 签名时若没有身份，必须在生成未签名包前失败，
-// 避免“产物存在”被误认为已经走完和生产版相同的签名链路。
-if (
-  desktopProductIdentity.flavor === "preview" &&
-  process.env.LCODE_ENABLE_MAC_SIGN === "1" &&
-  !macSigningIdentity
-) {
-  throw new Error(
-    "LCode Preview macOS packaging requires APPLE_SIGNING_IDENTITY or CSC_NAME when LCODE_ENABLE_MAC_SIGN=1",
-  );
-}
 
 const PACKAGING_PRUNE_PATTERNS = [
   "!**/*.map",
@@ -629,6 +616,13 @@ export default {
     await runTimedAsync("afterPack:assertPackagedStartupMedia", () =>
       assertPackagedStartupMedia(desktopPackageRoot, resolveAppAsarPath(context)),
     );
+    await runTimedAsync("afterPack:prepareMacAppIdentity", () =>
+      prepareMacAppIdentity({
+        electronPlatformName: context.electronPlatformName,
+        resourcesDir: resolvePackagedResourcesDir(context),
+        identity: desktopProductIdentity,
+      }),
+    );
     if (actualCuaTarget.os === "win32") {
       await runTimedAsync("afterPack:writeWindowsInstallManifest", () =>
         writeWindowsInstallManifest(context),
@@ -640,6 +634,12 @@ export default {
     await verifySignedMiseRuntimeAssets({
       resourcesDir: resolvePackagedResourcesDir(context),
       target: miseTarget,
+    });
+    await verifyMacAppIdentity({
+      electronPlatformName: context.electronPlatformName,
+      resourcesDir: resolvePackagedResourcesDir(context),
+      identity: desktopProductIdentity,
+      requireAdhoc: macSigningPolicy.requireAdhoc,
     });
   },
   extraResources: [
@@ -760,18 +760,16 @@ export default {
       NSLocalNetworkUsageDescription: `${desktopProductIdentity.productName} needs local network access to connect to SSH servers and other devices you choose.`,
       NSAppleEventsUsageDescription: `${desktopProductIdentity.productName} needs Apple Events access to coordinate local automation workflows with user-approved desktop apps.`,
     },
-    // 预签名脚本走的是原生 codesign，要求完整的 "Developer ID Application: ..." 身份串；
-    // 但 electron-builder 的 mac.identity 在 26.x 下会拒绝带此前缀的名字。
-    // 这里仅对 electron-builder 侧做前缀归一化，避免本地预签名和最终 .app 签名互相打架。
-    // z-code 之前只有本地未签名打包配置，CI 即使注入了证书变量，
-    // electron-builder 也不会自动切到 hardened runtime / entitlement 这套发布参数。
-    // 这里显式收拢到环境开关，保证本地开发不被签名配置绑死，CI 发布时再按需打开。
-    identity: shouldEnableMacSigning ? macSigningIdentity : null,
+    // 修复依据：identity:null 会完全跳过签名，保留 Electron 原版 Identifier。
+    // 默认由 builder 对修改 UUID 后的嵌套代码和主 app 重新 ad-hoc 封印，标识取实际 Bundle ID。
+    identity: macSigningPolicy.identity,
+    timestamp: macSigningPolicy.requireAdhoc ? "none" : undefined,
+    preAutoEntitlements: !macSigningPolicy.requireAdhoc,
     // macOS 产物采用“build 阶段签名 + 独立公证阶段”的两段式流水线。
     // 如果这里不显式关闭 electron-builder 内置 notarize，它会在 build 阶段读取 Apple 凭据后直接尝试公证，
     // 并强制要求 APPLE_APP_SPECIFIC_PASSWORD，导致 build 还没产出 DMG 就提前失败。
     notarize: false,
-    hardenedRuntime: shouldEnableMacSigning,
+    hardenedRuntime: macSigningPolicy.hardenedRuntime,
     gatekeeperAssess: false,
     entitlements: "build/entitlements.mac.plist",
     entitlementsInherit: "build/entitlements.mac.inherit.plist",

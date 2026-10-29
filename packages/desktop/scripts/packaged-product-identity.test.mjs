@@ -162,4 +162,10 @@ test("正式 bundle 入口在产物生成后强制执行跨平台身份校验", 
   );
   assert.match(bundleSource, /verifyPackagedProductIdentity/);
   assert.match(bundleSource, /bundle:verify-product-identity/);
+  assert.match(bundleSource, /await runTimedAsync\("bundle:verify-mac-app-identity"/u);
+  assert.match(bundleSource, /verifyMacAppIdentity\(\{/u);
+  assert.ok(
+    bundleSource.indexOf('"bundle:verify-mac-app-identity"') >
+      bundleSource.indexOf('"bundle:electron-builder"'),
+  );
 });

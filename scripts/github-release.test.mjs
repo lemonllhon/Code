@@ -272,11 +272,14 @@ test("Actions builds every supported platform and publishes only completed tag b
   assert.match(uploadRelease, /git log -1 --format=%B HEAD > release-notes\.md/u);
   assert.match(uploadRelease, /gh release create[\s\S]*--notes-file release-notes\.md/u);
   assert.match(uploadRelease, /gh release edit[\s\S]*--notes-file release-notes\.md/u);
-  assert.match(uploadRelease, /Unsigned desktop packages for macOS, Windows, and Linux/iu);
+  assert.match(
+    uploadRelease,
+    /macOS packages are ad-hoc signed, without Apple Developer ID signing or notarization/iu,
+  );
   assert.ok(
     uploadRelease.indexOf("git log -1 --format=%B HEAD") <
-      uploadRelease.indexOf("Unsigned desktop packages"),
-    "commit message must be written before the unsigned-package notice",
+      uploadRelease.indexOf("macOS packages are ad-hoc signed"),
+    "commit message must be written before the signing-status notice",
   );
   // 发布目标仓库：目标仓库与 TOKEN 同时配置才跨仓库发布，缺一则保留本仓库语义。
   const uploadStep = releaseSteps.find(
