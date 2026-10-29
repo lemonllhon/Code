@@ -37,9 +37,7 @@ export const worktreeFlexibilityZhCN: Record<string, string> = {
   "worktree.flex.confirmCleanup": "确认归档列出的工作树",
   "worktree.flex.cancel": "取消",
   "worktree.flex.newChat": "在此工作树新建会话",
-  "worktree.flex.existingLocation": "已有工作树",
   "worktree.flex.currentDraft": "仅用于本次新会话",
-  "worktree.flex.existingHint": "新会话复用所选工作树，与其中的其他会话共享文件。",
   "worktree.flex.protect": "保留此工作树，跳过清理",
   "worktree.health.missing": "工作树目录缺失，请恢复目录后重新检查。",
   "worktree.health.branch-changed": "分支已在外部改变，请切回登记的分支后重新检查。",
@@ -86,10 +84,7 @@ export const worktreeFlexibilityEnUS: Record<string, string> = {
   "worktree.flex.confirmCleanup": "Archive the listed worktrees",
   "worktree.flex.cancel": "Cancel",
   "worktree.flex.newChat": "New chat in this worktree",
-  "worktree.flex.existingLocation": "Existing worktree",
   "worktree.flex.currentDraft": "For this new chat only",
-  "worktree.flex.existingHint":
-    "The new chat uses the selected worktree and shares files with its other chats.",
   "worktree.flex.protect": "Keep this worktree; skip cleanup",
   "worktree.health.missing": "Worktree directory missing. Restore it and check again.",
   "worktree.health.branch-changed":

@@ -203,8 +203,18 @@ const services = {
         deleted: binding.status === "deleted",
       }),
     ),
-    switchBranch: async (params: unknown) => {
+    switchBranch: async (params: { targetBranchName: string }) => {
       calls.push({ method: "switchBranch", params });
+      if (params.targetBranchName === "L-GO")
+        return {
+          ok: true,
+          action: "switch",
+          branchName: "L-GO",
+          didChange: false,
+          created: false,
+          summary,
+          issues: [],
+        };
       throw new Error("unexpected Git mutation");
     },
   },

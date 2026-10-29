@@ -16,8 +16,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  SelectGroup,
-  SelectLabel,
 } from "@/components/ui/select.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { ProjectExecutionPolicySettings } from "./ExecutionPolicySettings.js";
@@ -45,8 +43,14 @@ export function DraftWorkspaceExecutionControls({
   const scope = workspaceIdentity?.trim() || workspacePath;
   const selection = useDraftExecutionStore((store) => store.drafts[scope]);
   const choose = useDraftExecutionStore((store) => store.choose);
-  const [locationOpen, setLocationOpen] = useState(false);
-  const existing = useProjectWorktrees(workspacePath, workspaceIdentity, locationOpen);
+  const existing = useProjectWorktrees(
+    workspacePath,
+    workspaceIdentity,
+    Boolean(selection?.existingBinding),
+  );
+  const selectedBranch =
+    existing.bindings.find((binding) => binding.id === selection?.existingBinding?.bindingId)
+      ?.branch ?? selection?.worktreeLabel;
   const reuse = useDraftWorktreeSelection(workspacePath, workspaceIdentity);
   const { policy, loading, update } = useProjectExecutionPolicy(
     workspacePath,
@@ -65,7 +69,7 @@ export function DraftWorkspaceExecutionControls({
     setModeError(null);
     try {
       await update({ projectExecutionPreferences: { [scope]: { executionMode: mode } } });
-      // 改回源目录/新树时清掉上次复用意图，避免界面与首次发送的 existingBinding 不一致。
+      // 切回来源 checkout 分支或新建独立树后清除复用；展示为“源目录”本身不改变执行绑定。
       choose(scope, {
         mode,
         newWorktree: false,
@@ -80,7 +84,9 @@ export function DraftWorkspaceExecutionControls({
   };
   const pending = Boolean(selection?.requestId);
   const frozen = pending || selection?.frozen || Boolean(selection?.executionSetId);
-  const worktree = policy.executionMode === "worktree";
+  // 复用工作树仍属于用户选择的“源目录 + 分支”；existingBinding 继续决定首次发送的真实执行目录。
+  const worktree = !selection?.existingBinding && policy.executionMode === "worktree";
+  const displayMode = worktree ? "worktree" : "local";
   const capability = useWorktreeCapabilities(
     workspacePath,
     workspaceIdentity,
@@ -102,20 +108,9 @@ export function DraftWorkspaceExecutionControls({
         data-testid="draft-execution-location"
       >
         <Select
-          value={
-            selection?.existingBinding
-              ? `existing:${selection.existingBinding.bindingId}`
-              : policy.executionMode
-          }
-          open={locationOpen}
-          onOpenChange={setLocationOpen}
+          value={displayMode}
           disabled={frozen || loading || savingMode}
-          onValueChange={(mode) => {
-            if (mode.startsWith("existing:")) {
-              const binding = existing.bindings.find((value) => `existing:${value.id}` === mode);
-              if (binding) reuse.selectExisting(binding);
-            } else void saveMode(mode as "local" | "worktree");
-          }}
+          onValueChange={(mode) => void saveMode(mode as "local" | "worktree")}
         >
           <SelectTrigger
             data-testid="draft-execution-mode"
@@ -123,11 +118,7 @@ export function DraftWorkspaceExecutionControls({
             title={intl.formatMessage({ id: "worktree.executionModeDescription" })}
             className="h-7 w-auto shrink-0 gap-1 border-0 bg-transparent px-1 text-ui-sm"
           >
-            <SelectValue>
-              {selection?.existingBinding
-                ? intl.formatMessage({ id: "worktree.flex.existingLocation" })
-                : intl.formatMessage({ id: `worktree.mode.${policy.executionMode}` })}
-            </SelectValue>
+            <SelectValue>{intl.formatMessage({ id: `worktree.mode.${displayMode}` })}</SelectValue>
           </SelectTrigger>
           <SelectContent align="start" className="max-w-[calc(100vw-2rem)]">
             <div className="max-w-72 space-y-1 px-2 py-1.5 text-ui-sm text-foreground-subtle">
@@ -146,39 +137,9 @@ export function DraftWorkspaceExecutionControls({
             <SelectItem value="worktree" disabled={!supportedRepository}>
               {intl.formatMessage({ id: "worktree.mode.worktree" })}
             </SelectItem>
-            <SelectGroup>
-              <SelectLabel>
-                {intl.formatMessage({ id: "worktree.flex.existingLocation" })}
-              </SelectLabel>
-              {existing.bindings.filter(reuse.selectable).map((binding) => (
-                <SelectItem
-                  key={binding.id}
-                  value={`existing:${binding.id}`}
-                  className="max-w-72 whitespace-normal break-all"
-                >
-                  {binding.displayName || binding.branch}
-                </SelectItem>
-              ))}
-              {existing.loading || existing.error ? (
-                <p
-                  role={existing.error ? "alert" : "status"}
-                  className="max-w-72 px-2 py-1 text-ui-sm text-foreground-subtle"
-                >
-                  {existing.error || intl.formatMessage({ id: "common.loading" })}
-                </p>
-              ) : null}
-            </SelectGroup>
           </SelectContent>
         </Select>
-        {selection?.existingBinding ? (
-          <span
-            className="min-w-0 truncate text-ui-sm"
-            title={selection.worktreeLabel}
-            data-testid="draft-existing-worktree"
-          >
-            {selection.worktreeLabel}
-          </span>
-        ) : worktree && capability.collaboration && !selection?.executionSetId ? (
+        {worktree && capability.collaboration && !selection?.executionSetId ? (
           <CollaborationBasePicker
             repositories={capability.repositories ?? []}
             baseRefs={selection?.baseRefs}
@@ -218,6 +179,11 @@ export function DraftWorkspaceExecutionControls({
             dirtyFileCount={dirtyFileCount}
             onRefreshGit={onRefreshGit}
             onSelectOccupiedBranch={reuse.selectOccupiedBranch}
+            selectedBranchName={selection?.existingBinding ? selectedBranch : undefined}
+            onSourceBranchSelected={
+              selection?.existingBinding ? () => void saveMode("local") : undefined
+            }
+            disabled={Boolean(frozen) || savingMode}
             className="min-w-14 px-0 pt-0"
             triggerClassName="min-w-0 max-w-full"
             popoverClassName="w-80 max-w-[calc(100vw-2rem)]"
@@ -225,11 +191,6 @@ export function DraftWorkspaceExecutionControls({
           />
         )}
       </div>
-      {selection?.existingBinding ? (
-        <p className="basis-full text-ui-sm text-foreground-subtle">
-          {intl.formatMessage({ id: "worktree.flex.existingHint" })}
-        </p>
-      ) : null}
       <Popover>
         <PopoverTrigger asChild>
           <Button

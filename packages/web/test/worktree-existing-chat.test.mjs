@@ -16,7 +16,10 @@ test(
     const controls = page.getByTestId("draft-execution-controls");
     await controls.getByTestId("git-branch-switcher-trigger").click();
     await page.getByTestId("git-branch-row").filter({ hasText: "worktree/task" }).click();
-    await controls.getByTestId("draft-existing-worktree").waitFor();
+    const branchTrigger = controls.getByTestId("git-branch-switcher-trigger");
+    await branchTrigger.getByText("worktree/task", { exact: true }).waitFor();
+    assert.equal(await controls.getByTestId("draft-execution-mode").innerText(), "源目录");
+    assert.equal(await controls.getByText(/共享文件|已有工作树|新会话复用所选工作树/).count(), 0);
     await controls.screenshot({ path: ".artifacts/worktree-existing-chat/selected.png" });
     const draft = await page.evaluate(() => globalThis.__worktreeFixture.draft());
     assert.deepEqual(draft.existingBinding, { bindingId: "binding", bindingOwnerTaskId: "orphan" });
@@ -27,9 +30,26 @@ test(
       ).length,
       0,
     );
-    await controls.getByTestId("draft-execution-mode").click();
-    await page.getByRole("option", { name: "源目录", exact: true }).click();
-    await controls.getByTestId("git-branch-switcher-trigger").waitFor();
+    await branchTrigger.click();
+    assert.equal(
+      await page
+        .getByTestId("git-branch-row")
+        .filter({ hasText: "worktree/task" })
+        .getAttribute("data-checked"),
+      "true",
+    );
+    await page.getByTestId("git-branch-row").filter({ hasText: "external" }).click();
+    await page.waitForFunction(() =>
+      globalThis.__worktreeFixture.calls.some((call) => call.method === "switchBranch"),
+    );
+    assert.equal(
+      (await page.evaluate(() => globalThis.__worktreeFixture.draft())).existingBinding.bindingId,
+      "binding",
+      "failed source branch changes retain the selected binding",
+    );
+    await branchTrigger.click();
+    await page.getByTestId("git-branch-row").filter({ hasText: "L-GO" }).click();
+    await branchTrigger.getByText("L-GO", { exact: true }).waitFor();
     assert.equal(
       (await page.evaluate(() => globalThis.__worktreeFixture.draft())).existingBinding,
       undefined,
@@ -48,7 +68,7 @@ test(
 );
 
 test(
-  "execution location offers an existing worktree and freezes selection after submission",
+  "source mode keeps two options and an inline branch while reusing a worktree",
   { timeout: 90000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
@@ -62,9 +82,36 @@ test(
         `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?occupiedBranch${mobile ? "&english&independentReady" : ""}`,
       );
       const controls = page.getByTestId("draft-execution-controls");
-      await controls.getByTestId("draft-execution-mode").click();
-      await page.getByRole("option", { name: /worktree\/task/ }).click();
-      await controls.getByTestId("draft-existing-worktree").waitFor();
+      const modeTrigger = controls.getByTestId("draft-execution-mode");
+      await modeTrigger.click();
+      assert.equal(await page.getByRole("option").count(), 2);
+      assert.equal(
+        await page
+          .getByRole("option", { name: mobile ? "Existing worktree" : "已有工作树", exact: true })
+          .count(),
+        0,
+      );
+      await page.keyboard.press("Escape");
+      const branchTrigger = controls.getByTestId("git-branch-switcher-trigger");
+      await branchTrigger.click();
+      await page.getByTestId("git-branch-row").filter({ hasText: "worktree/task" }).click();
+      await branchTrigger.getByText("worktree/task", { exact: true }).waitFor();
+      assert.equal(await modeTrigger.innerText(), mobile ? "Source folders" : "源目录");
+      assert.equal(
+        await controls
+          .getByText(/共享文件|共有|Existing worktree|shares files|新会话复用所选工作树/)
+          .count(),
+        0,
+      );
+      const [modeBox, branchBox] = await Promise.all([
+        modeTrigger.boundingBox(),
+        branchTrigger.boundingBox(),
+      ]);
+      assert.ok(Math.abs(modeBox.y - branchBox.y) < 3, "mode and branch remain on the same row");
+      await mkdir(".artifacts/worktree-existing-chat", { recursive: true });
+      await controls.screenshot({
+        path: `.artifacts/worktree-existing-chat/${mobile ? "source-mobile-en" : "source-desktop-zh"}.png`,
+      });
       assert.equal(
         (await page.evaluate(() => globalThis.__worktreeFixture.draft())).existingBinding.bindingId,
         "binding",
@@ -90,8 +137,16 @@ test(
         (await page.evaluate(() => globalThis.__worktreeFixture.draft())).existingBinding,
         undefined,
       );
+      await modeTrigger.click();
+      await page
+        .getByRole("option", { name: mobile ? "Source folders" : "源目录", exact: true })
+        .click();
+      await branchTrigger.click();
+      await page.getByTestId("git-branch-row").filter({ hasText: "worktree/task" }).click();
+      await branchTrigger.getByText("worktree/task", { exact: true }).waitFor();
       await page.evaluate(() => globalThis.__worktreeFixture.begin());
       assert.equal(await controls.getByTestId("draft-execution-mode").isDisabled(), true);
+      assert.equal(await branchTrigger.isDisabled(), true);
       const box = await controls.boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= (mobile ? 391 : 1281));
       await page.close();

@@ -31,6 +31,9 @@ interface GitBranchSwitcherProps {
   dirtyFileCount: number;
   onRefreshGit: () => void;
   onSelectOccupiedBranch?: (branch: GitLocalBranch) => Promise<boolean>;
+  selectedBranchName?: string;
+  onSourceBranchSelected?: () => void;
+  disabled?: boolean;
   className?: string;
   triggerClassName?: string;
   popoverClassName?: string;
@@ -49,6 +52,9 @@ export function GitBranchSwitcher({
   dirtyFileCount,
   onRefreshGit,
   onSelectOccupiedBranch,
+  selectedBranchName,
+  onSourceBranchSelected,
+  disabled = false,
   className,
   triggerClassName,
   popoverClassName,
@@ -96,6 +102,7 @@ export function GitBranchSwitcher({
     headRefType: gitSummary.headRefType,
     onRefreshGit,
     onSelectOccupiedBranch,
+    onSourceBranchSelected,
   });
 
   const isVisible = gitSummary.isGitAvailable && gitSummary.isRepository;
@@ -104,11 +111,11 @@ export function GitBranchSwitcher({
     () =>
       resolveGitBranchTriggerLabel({
         headRefType: gitSummary.headRefType,
-        currentBranchName: displayedCurrentBranchName,
+        currentBranchName: selectedBranchName ?? displayedCurrentBranchName,
         detachedLabel: intl.formatMessage({ id: "git.head.detached" }),
         fallbackLabel: intl.formatMessage({ id: "git.branchSwitcher.label" }),
       }),
-    [displayedCurrentBranchName, gitSummary.headRefType, intl],
+    [selectedBranchName, displayedCurrentBranchName, gitSummary.headRefType, intl],
   );
   const currentBranchDirtyLabel = useMemo(
     () =>
@@ -166,7 +173,7 @@ export function GitBranchSwitcher({
               type="button"
               variant="ghost"
               size={"default"}
-              disabled={mutationPending}
+              disabled={disabled || mutationPending}
               aria-label={intl.formatMessage({
                 id: "git.branchSwitcher.trigger.ariaLabel",
               })}
@@ -224,9 +231,10 @@ export function GitBranchSwitcher({
               listRef={commandListRef}
               branches={branchesResult?.branches ?? []}
               currentBranchName={displayedCurrentBranchName}
+              selectedBranchName={selectedBranchName ?? displayedCurrentBranchName}
               currentBranchDirtyLabel={currentBranchDirtyLabel}
               loading={loadingBranches}
-              disabled={mutationPending}
+              disabled={disabled || mutationPending}
               className={branchListClassName}
               onSelect={(name) => void switchBranch(name)}
               onDelete={(selected) => {
@@ -242,7 +250,7 @@ export function GitBranchSwitcher({
                   variant="ghost"
                   size="lg"
                   className="h-auto min-h-10 w-full min-w-0 justify-start whitespace-normal px-2 py-2 text-left text-foreground hover:bg-menu-hover hover:text-foreground"
-                  disabled={mutationPending}
+                  disabled={disabled || mutationPending}
                   onClick={() => {
                     setOpen(false);
                     setCreateDialogOpen(true);

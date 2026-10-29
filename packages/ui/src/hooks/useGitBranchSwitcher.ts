@@ -32,6 +32,7 @@ interface UseGitBranchSwitcherOptions {
   headRefType: GitRepositorySummary["headRefType"];
   onRefreshGit: () => void;
   onSelectOccupiedBranch?: (branch: GitLocalBranch) => Promise<boolean>;
+  onSourceBranchSelected?: () => void;
 }
 
 export function useGitBranchSwitcher({
@@ -42,6 +43,7 @@ export function useGitBranchSwitcher({
   headRefType,
   onRefreshGit,
   onSelectOccupiedBranch,
+  onSourceBranchSelected,
 }: UseGitBranchSwitcherOptions) {
   const { gitService } = useWorkspaceServices(
     workspacePath,
@@ -203,6 +205,7 @@ export function useGitBranchSwitcher({
       setCreateDialogOpen(false);
       setCreateBranchName("");
       resetSwitchAssistState();
+      onSourceBranchSelected?.();
       setBranchesResult((current) =>
         current
           ? {
@@ -227,6 +230,7 @@ export function useGitBranchSwitcher({
       intl,
       notifyMutationFailure,
       onRefreshGit,
+      onSourceBranchSelected,
       prepareSwitchAssistState,
       resetSwitchAssistState,
       workspacePath,
@@ -318,10 +322,6 @@ export function useGitBranchSwitcher({
     setCommitError(null);
     setSwitchAssistStep("commit");
   }, []);
-
-  const closeSwitchAssistDialog = useCallback(() => {
-    resetSwitchAssistState();
-  }, [resetSwitchAssistState]);
 
   const commitAndSwitchBranch = useCallback(async () => {
     if (!switchAssistState || mutationScope.current === scope) {
@@ -422,7 +422,7 @@ export function useGitBranchSwitcher({
     switchBranch,
     createBranchAndSwitch,
     openSwitchCommitDialog,
-    closeSwitchAssistDialog,
+    closeSwitchAssistDialog: resetSwitchAssistState,
     commitAndSwitchBranch,
   };
 }

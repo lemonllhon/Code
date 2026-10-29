@@ -60,5 +60,5 @@ export function useDraftWorktreeSelection(workspacePath: string, workspaceIdenti
     selectExisting(binding);
     return true;
   };
-  return { selectExisting, selectOccupiedBranch, selectable };
+  return { selectOccupiedBranch };
 }
