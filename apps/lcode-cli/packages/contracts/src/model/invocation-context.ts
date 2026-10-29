@@ -97,7 +97,9 @@ export function runWithModelInvocationContext<T>(context: ModelInvocationContext
   const source = result;
   return {
     [Symbol.asyncIterator]() {
-      const iterator = source[Symbol.asyncIterator]();
+      // 原因：原生压缩包装在迭代器工厂内才创建实际流；工厂也须恢复上下文，
+      // 否则 OAuth 鉴权、准入和追踪会在 Runner 冻结请求前丢失。
+      const iterator = modelInvocationStorage.run(context, () => source[Symbol.asyncIterator]());
       return {
         next: (value?: unknown) =>
           modelInvocationStorage.run(context, () => iterator.next(value as never)),

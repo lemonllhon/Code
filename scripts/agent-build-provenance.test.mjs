@@ -41,3 +41,26 @@ test("Agent provenance rejects old and stale bundles, independently of platform 
   await writeFile(source, `${await readFile(source, "utf8")}\n// new context source\n`);
   await assert.rejects(verifyAgentBuildProvenance(root, bundle), /sources are stale/);
 });
+
+test("stream invocation, Runner and native decorator changes invalidate staged Agent provenance", async (t) => {
+  const base = await realpath(tmpdir());
+  const root = await mkdtemp(join(base, "lcode-context-provenance-"));
+  t.after(async () => {
+    assert.ok(root.startsWith(base + sep));
+    await rm(root, { recursive: true, force: true });
+  });
+  await copyAgentProvenanceInputs(root);
+  const bundle = Buffer.from(agentBuildMarker(await agentBuildProvenance(root)));
+  for (const path of [
+    "apps/lcode-cli/packages/contracts/src/model/invocation-context.ts",
+    "apps/lcode-cli/packages/adapters/src/model/runner.ts",
+    "apps/lcode-cli/packages/adapters/src/model/native-compaction-model.ts",
+  ]) {
+    assert.ok(AGENT_CONTEXT_SOURCE_FILES.includes(path));
+    const file = join(root, path);
+    const original = await readFile(file, "utf8");
+    await writeFile(file, `${original}\n// fixture invocation change\n`);
+    await assert.rejects(verifyAgentBuildProvenance(root, bundle), /sources are stale/);
+    await writeFile(file, original);
+  }
+});

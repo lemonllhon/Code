@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 export const AGENT_CONTEXT_REVISION = "background-compaction-v2";
 export const AGENT_CONTEXT_SOURCE_FILES = [
+  "apps/lcode-cli/packages/contracts/src/model/invocation-context.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/compact.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/compact-background.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/compact-background-context.ts",
@@ -25,6 +26,8 @@ export const AGENT_CONTEXT_SOURCE_FILES = [
   "apps/lcode-cli/packages/core/src/compact/tool-result-facts.ts",
   "apps/lcode-cli/packages/adapters/src/model/request-byte-budget.ts",
   "apps/lcode-cli/packages/adapters/src/model/model-execution.ts",
+  "apps/lcode-cli/packages/adapters/src/model/runner.ts",
+  "apps/lcode-cli/packages/adapters/src/model/native-compaction-model.ts",
   "apps/lcode-cli/packages/adapters/src/model/native-compaction-wire.ts",
 ];
 

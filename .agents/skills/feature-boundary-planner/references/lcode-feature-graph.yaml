@@ -54,6 +54,8 @@ nodes:
         symbol: scheduleIdleBackgroundCompact
       - file: apps/lcode-cli/packages/core/src/runtime/methods/compact-background-store.ts
         symbol: restoreBackgroundCompact
+      - file: apps/lcode-cli/packages/contracts/src/model/invocation-context.ts
+        symbol: runWithModelInvocationContext
       - file: apps/lcode-cli/packages/adapters/src/model/request-byte-budget.ts
         symbol: createRequestByteBudgetFetch
       - file: scripts/agent-build-provenance.mjs
@@ -77,6 +79,7 @@ nodes:
       - "Archived tool outputs retain persisted originals, workspace/branch scope and exact hashes; batch retrieval does not invoke a summary model."
       - "Summary validation and persistence precede canonical replacement. Network-unreachable feedback uses existing projection facts and keeps Runner retry policy."
       - "Cold resume restores one validated local candidate before returning; idle model preparation yields to foreground and never changes accepted history. Safe first sends defer soft-budget summaries even without a candidate."
+      - "Model invocation context covers lazy iterator creation and next/return/throw, preserving request auth, admission, retry and trace across native decorators without provider-specific fallback."
   - id: capability.focused-investigation-shell
     kind: capability
     label: Scoped search, bounded investigation handoff and adopted execution Shell
