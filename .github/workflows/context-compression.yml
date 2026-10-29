@@ -1,0 +1,38 @@
+name: Context compression acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  context:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.6
+          run_install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # 真实 SQLite 恢复用例读取 CLI 的公开 dist 入口；沿用现有 typecheck 的依赖构建。
+      - run: pnpm --dir apps/lcode-cli typecheck
+      - run: node scripts/test-context-compression.mjs
+      - run: node --import tsx scripts/bench-context-compression.mjs > context-compression-benchmark.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: context-compression-${{ matrix.os }}
+          path: context-compression-benchmark.json
+          retention-days: 7

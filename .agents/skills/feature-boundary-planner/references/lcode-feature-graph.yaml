@@ -58,6 +58,12 @@ nodes:
         symbol: createRequestByteBudgetFetch
       - file: scripts/agent-build-provenance.mjs
         symbol: verifyAgentBuildProvenance
+      - file: scripts/context-compression-artifact-report.mjs
+        symbol: inspectContextArtifact
+      - file: scripts/context-compression-log-report.mjs
+        symbol: createContextLogReport
+      - file: scripts/test-context-compression.mjs
+        symbol: runContextCompressionTests
       - file: apps/lcode-cli/packages/core/src/runtime/methods/compact-native-context.ts
         symbol: ensureNativeContextCompatible
       - file: apps/lcode-cli/packages/adapters/src/model/native-compaction-wire.ts

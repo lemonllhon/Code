@@ -1,0 +1,57 @@
+import { access } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+export const CONTEXT_COMPRESSION_TESTS = Object.freeze([
+  "scripts/context-compression-diagnostics.test.mjs",
+  "scripts/context-compression-acceptance.test.mjs",
+  "scripts/agent-build-provenance.test.mjs",
+  "scripts/bench-context-compression.test.mjs",
+  "apps/lcode-cli/packages/core/src/compact/background-candidate.test.ts",
+  "apps/lcode-cli/packages/core/src/compact/tool-result-folding.test.ts",
+  "apps/lcode-cli/packages/core/src/compact/tool-result-reference.test.ts",
+  "apps/lcode-cli/packages/core/src/session-context/archived-tool-results.test.ts",
+  "apps/lcode-cli/packages/core/src/runtime/methods/background-first-send.test.ts",
+  "apps/lcode-cli/packages/core/src/runtime/methods/context-compression.integration.test.ts",
+  "apps/lcode-cli/packages/core/src/runtime/methods/compact-native-background.integration.test.ts",
+  "apps/lcode-cli/packages/core/src/runtime/methods/compact-failure-policy.test.ts",
+  "apps/lcode-cli/packages/adapters/src/model/background-retry-budget.test.ts",
+  "apps/lcode-cli/packages/adapters/src/model/native-compaction.test.ts",
+  "apps/lcode-cli/packages/adapters/src/model/request-byte-budget.test.ts",
+  "apps/lcode-cli/packages/adapters/src/model/cache-usage-wire.test.ts",
+  "apps/lcode-cli/packages/adapters/src/model/cache-usage-evidence.test.ts",
+  "apps/lcode-cli/packages/bootstrap/integration-tests/background-compact-durable.integration.test.ts",
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/local-ttft-preparation.test.ts",
+  "packages/shared/src/localTtftPreparation.test.ts",
+  "packages/desktop/src/main/localTtftSummary.test.ts",
+]);
+
+export async function runContextCompressionTests(args = []) {
+  if (args.length && !(args.length === 1 && args[0] === "--list"))
+    throw new Error("Only --list is supported");
+  const root = resolve(import.meta.dirname, "..");
+  await Promise.all(CONTEXT_COMPRESSION_TESTS.map((path) => access(resolve(root, path))));
+  if (args[0] === "--list") {
+    process.stdout.write(`${JSON.stringify(CONTEXT_COMPRESSION_TESTS, null, 2)}\n`);
+    return 0;
+  }
+  return await new Promise((resolveCode, reject) => {
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", "--test", "--test-concurrency=4", ...CONTEXT_COMPRESSION_TESTS],
+      { cwd: root, windowsHide: true, stdio: "inherit" },
+    );
+    child.once("error", reject);
+    child.once("exit", (code) => resolveCode(code ?? 1));
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    process.exitCode = await runContextCompressionTests(process.argv.slice(2));
+  } catch {
+    process.stderr.write("Context regression entry failed; verify dependencies and test paths.\n");
+    process.exitCode = 1;
+  }
+}
