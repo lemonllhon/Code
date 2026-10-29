@@ -7,6 +7,7 @@ export * from "./invocation-context.js";
 
 // Re-export for backwards compatibility with code using ToolCall
 export type { ModelToolCall as ToolCall } from "./message-content.js";
+export * from "./native-compaction.js";
 
 export * from "./content-protection.js";
 export { readModelFailureDisposition } from "./failure-disposition.js";

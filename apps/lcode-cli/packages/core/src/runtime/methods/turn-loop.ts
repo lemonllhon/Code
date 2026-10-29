@@ -48,12 +48,15 @@ import { runTimedTurnPreparation } from "./turn-preparation-timing.js";
 import { projectTurnCapabilities } from "./turn-capability-exposure.js";
 import { observeModelRequestStarted } from "./turn-context-statistics.js";
 import { beginTurnModelRequest } from "./turn-request-projection.js";
+import { ensureNativeContextCompatible } from "./compact-native-context.js";
+import { activateBackgroundCompact } from "./compact-background.js";
 export { beginTurnModelRequest } from "./turn-request-projection.js";
 
 export async function runRegularTurnLoop(
   this: AgentRuntimeInternal,
   state: RegularTurnLoopState,
 ): Promise<void> {
+  this.backgroundCompact?.cancelPending();
   let observeFirstPreparation = true;
   while (true) {
     throwIfTurnAborted(state.turnAbortSignal);
@@ -200,7 +203,7 @@ export async function runRegularTurnLoop(
 
     // 生产包需要知道 Turn 是否已经跨过 provider 边界；这里只记录请求元数据，
     // 不记录 prompt、消息内容或 streaming chunk，避免泄露内容并控制日志量。
-    observeModelRequestStarted(this, state, messages.length, requestEntries);
+    observeModelRequestStarted(this, state, messages.length, requestEntries, tools);
 
     const result = await runModelBackedTurnStep.call(this, state, {
       drainedSteerForNextRequest,
@@ -224,6 +227,34 @@ export async function compactTurnRequestBeforeModelStep(
 ): Promise<void> {
   const compactPhase = state.modelStepCount === 0 ? CompactPhase.PreRequest : CompactPhase.MidTurn;
   await withTurnRecallOverlaysDetached(state.turnRequestState, async () => {
+    const portable = await ensureNativeContextCompatible(
+      runtime,
+      state.model,
+      state.turnTraceContext,
+      state.turnRequestState.entries,
+    );
+    if (portable) state.turnRequestState.entries = portable;
+    const earlyRapidRefill = evaluateRapidRefill(state.compactTracking);
+    if (
+      await activateBackgroundCompact(
+        runtime,
+        {
+          compactReason: CompactReason.ContextLimit,
+          modelStepIndex: state.modelStepCount,
+          phase: compactPhase,
+          rapidRefill: earlyRapidRefill,
+          model: state.model,
+          turnRequestState: state.turnRequestState,
+        },
+        state.turnTraceContext,
+        state.events,
+        state.turnAbortSignal,
+      )
+    ) {
+      recordCompactSuccess(state, earlyRapidRefill);
+      recordCompactHistoryRound(state);
+      return;
+    }
     await runtime.microcompactIfNeeded(
       state.turnTraceContext,
       state.events,

@@ -255,6 +255,7 @@ export function cloneModelInputMessage(message: ModelInputMessage): ModelInputMe
     content: cloneModelMessageContent(message.content),
   };
   if (message.cacheControl) next.cacheControl = { ...message.cacheControl };
+  if (message.opaqueContextTokens) next.opaqueContextTokens = message.opaqueContextTokens;
   if (message.toolCalls) next.toolCalls = message.toolCalls.map((toolCall) => ({ ...toolCall }));
   if (message.toolCallId) next.toolCallId = message.toolCallId;
   // 空字符串是可恢复调用的 provider 原始名称，不能在 request-local clone 时按 falsy 丢失。

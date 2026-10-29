@@ -15,6 +15,7 @@ import { modelRequestTokenLimitLogContext } from "./model-token-limits.js";
 import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-headers.js";
 import { resolveModelRequestSessionTypeFromTaskType } from "./model-request-session-type.js";
 import { consumeModelTextStream } from "./model-stream.js";
+import { nativeContextFromEntries, nativeModelScope } from "./compact-native-context.js";
 
 export async function runModelTextRequest(
   this: AgentRuntimeInternal,
@@ -102,12 +103,18 @@ export async function runModelTextRequest(
     streamRecovery: projectedOptions.streamRecovery,
   };
   const modelRequest = {
+    nativeContext: nativeContextFromEntries(projectedOptions.sourceEntries ?? []),
     messages: projectedOptions.messages,
     tools: projectedOptions.tools,
     abortSignal: projectedOptions.abortSignal,
     ...(projectedOptions.maxOutputTokens !== undefined
       ? { options: { maxOutputTokens: projectedOptions.maxOutputTokens } }
       : {}),
+  };
+  // 原生签名依赖实际暴露的定义；只借用同一主请求的 schema，不从全工具目录猜测。
+  this.latestMainRequestTools = {
+    modelKey: nativeModelScope(model),
+    tools: [...(projectedOptions.tools ?? [])],
   };
 
   this.logger?.debug(

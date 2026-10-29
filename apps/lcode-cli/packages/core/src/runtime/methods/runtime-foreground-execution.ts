@@ -12,6 +12,7 @@ export function beginForegroundExecution(
   this: AgentRuntimeInternal,
   command: RuntimeCommand,
 ): ActiveForegroundExecutionState {
+  this.backgroundCompact?.cancelPending();
   const controller = new AbortController();
   const parentAbortSignal = runtimeCommandAbortSignal(command);
   const abortFromParent = (): void => {
@@ -112,6 +113,7 @@ export function stopActiveForegroundExecution(
 ): StopActiveForegroundExecutionResult {
   const active = this.activeForegroundExecution;
   if (!active || active.controller.signal.aborted) {
+    if (options.expectedForegroundExecutionId === undefined) this.backgroundCompact?.dispose();
     return { kind: "idle" };
   }
   if (
@@ -127,6 +129,7 @@ export function stopActiveForegroundExecution(
   // turn catch 因而把 queueAutoDrain 关闭。把调用意图固定在当前 foreground
   // execution 上，保证超时后迟到的 TurnComplete 仍能保留原队列授权。
   active.preserveQueueAutoDrainOnCancel = options.preserveQueueAutoDrainOnCancel === true;
+  this.backgroundCompact?.dispose();
   active.controller.abort(new Error(options.reason ?? "foreground execution stopped"));
   return {
     kind: "stopped",

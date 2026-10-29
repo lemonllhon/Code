@@ -107,6 +107,7 @@ export interface ModelReasoningObservation {
  */
 export interface ModelApiCustomAttributes {
   compactionOuterAttempt?: number;
+  backgroundCandidate?: boolean;
   compactionTrigger?: string;
   streamRecoveryNumber?: number;
 }

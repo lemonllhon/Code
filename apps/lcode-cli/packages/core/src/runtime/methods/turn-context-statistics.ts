@@ -3,6 +3,7 @@ import type { RuntimeMessageEntry } from "../../agent/message-history.js";
 import { collectContextSourceStatistics } from "../../context/source-statistics.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
+import type { ModelToolContract } from "@lcode/contracts";
 
 /** Derived diagnostics at the original request boundary; no change to request admission or content. */
 export function observeModelRequestStarted(
@@ -10,6 +11,7 @@ export function observeModelRequestStarted(
   state: RegularTurnLoopState,
   messageCount: number,
   requestEntries: readonly RuntimeMessageEntry[],
+  tools: readonly ModelToolContract[] = [],
 ): void {
   state.contextObservationCount = (state.contextObservationCount ?? 0) + 1;
   runtime.logger?.info("Model request started", {
@@ -23,6 +25,7 @@ export function observeModelRequestStarted(
     contextSources: collectContextSourceStatistics(
       runtime.latestContextBuildResult?.sections ?? [],
       requestEntries,
+      tools,
     ),
     iteration: state.toolCallCount === 0 ? 0 : Math.ceil(state.toolCallCount / 10),
   });

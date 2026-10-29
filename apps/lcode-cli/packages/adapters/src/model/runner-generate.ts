@@ -1,6 +1,7 @@
 import type { ModelTextResult } from "@lcode/contracts";
 import {
   ModelErrorCode,
+  ModelRetryBudget,
   ModelFailureReason as ModelFailureReasonValue,
   ModelTransportKind as ModelTransportKindValue,
 } from "@lcode/contracts";
@@ -261,7 +262,8 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
         canRetryEmptyCompletion({
           abortSignal: input.request.abortSignal,
           attempt,
-          maxAttempts: input.retry.maxAttempts,
+          // 仅后台使用单次预算；unbounded 的日志哨兵 0 不能充当空响应重试预算。
+          maxAttempts: retryBudget === ModelRetryBudget.SingleAttempt ? 1 : input.retry.maxAttempts,
           retryCount: retryState.emptyCompletionRetryCount,
         })
       ) {

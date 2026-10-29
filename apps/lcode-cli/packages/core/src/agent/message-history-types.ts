@@ -18,6 +18,7 @@ export interface ToolCallInput {
 export type ReasoningContentInput = ModelReasoningContentBlock;
 
 export interface ModelInputMessage {
+  opaqueContextTokens?: number;
   role: "system" | "user" | "assistant" | "tool";
   content: ModelMessageContent;
   cacheControl?: ModelCacheControl;
@@ -38,6 +39,8 @@ export type RuntimeMessageSource =
   | "legacy_synthetic";
 
 export interface RuntimeMessageMetadata {
+  nativeWindow?: import("@lcode/contracts").NativeCompactionWindow;
+  compactProvenance?: "summary" | "preserved_tail";
   capabilityDiscovery?: import("@lcode/contracts").CapabilityDiscoveryHint;
   source: RuntimeMessageSource;
   inputPresentation?: RuntimeInputPresentation;

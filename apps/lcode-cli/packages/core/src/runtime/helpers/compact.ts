@@ -15,10 +15,8 @@ import {
   type RuntimeMessageEntry,
 } from "../../agent/message-history.js";
 import { buildProviderRequestMessages } from "./provider-request-messages.js";
-import {
-  ARCHIVED_TOOL_RESULT_PREFIX,
-  archivedToolResultReference,
-} from "../../compact/tool-result-reference.js";
+import { createArchivedToolResultFolder } from "../../compact/tool-result-folding.js";
+import { ARCHIVED_TOOL_RESULT_PREFIX } from "../../compact/tool-result-reference.js";
 import {
   parseMicrocompactBoundaryPayload,
   SessionEventType,
@@ -119,15 +117,7 @@ export function maybeLocalMicrocompactRuntimeEntries(input: {
     nowMs: input.nowMs,
     ...(input.sessionId
       ? {
-          clearContent: (message: Readonly<(typeof providerMessages)[number]>) =>
-            typeof message.content === "string" && message.toolCallId && message.toolName
-              ? archivedToolResultReference({
-                  sessionId: input.sessionId!,
-                  toolCallId: message.toolCallId,
-                  toolName: message.toolName,
-                  content: message.content,
-                })
-              : undefined,
+          clearContent: createArchivedToolResultFolder(input.sessionId, providerMessages),
         }
       : {}),
   });
@@ -180,6 +170,11 @@ export function restoreMicrocompactRuntimeEntries(input: {
   }
   if (cleared.size === 0) return input.entries;
   const replacements = new Map<string, string>();
+  const messages = buildProviderRequestMessages({
+    entries: input.entries,
+    applyCacheControl: false,
+  }).messages;
+  const fold = createArchivedToolResultFolder(input.sessionId, messages);
   for (const entry of input.entries) {
     if (
       entry.kind === "attachment" ||
@@ -192,15 +187,7 @@ export function restoreMicrocompactRuntimeEntries(input: {
       entry.message.content.startsWith(ARCHIVED_TOOL_RESULT_PREFIX)
     )
       continue;
-    replacements.set(
-      entry.message.toolCallId,
-      archivedToolResultReference({
-        sessionId: input.sessionId,
-        toolCallId: entry.message.toolCallId,
-        toolName: entry.message.toolName,
-        content: entry.message.content,
-      }),
-    );
+    replacements.set(entry.message.toolCallId, fold(entry.message)!);
   }
   return replacements.size > 0
     ? applyMicrocompactContents(input.entries, replacements)
@@ -244,6 +231,11 @@ function cloneRuntimeEntry(entry: RuntimeMessageEntry): RuntimeMessageEntry {
 
 function cloneCompactPreservedRuntimeEntry(entry: RuntimeMessageEntry): RuntimeMessageEntry {
   const cloned = cloneRuntimeEntry(entry);
+  cloned.metadata = {
+    source: cloned.metadata?.source ?? "legacy_synthetic",
+    ...cloned.metadata,
+    compactProvenance: "preserved_tail",
+  };
   if (cloned.kind === "attachment" || cloned.message.role !== "assistant" || !cloned.tokens) {
     return cloned;
   }

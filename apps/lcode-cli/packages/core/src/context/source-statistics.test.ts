@@ -4,6 +4,47 @@ import { buildRequestUserContextSection } from "./sections/request-user-context.
 import { collectContextSourceStatistics } from "./source-statistics.js";
 import type { RuntimeMessageEntry } from "../agent/message-history.js";
 import type { ContextSection } from "./types.js";
+import { structuralSize } from "./structural-size.js";
+
+test("reasoning, arguments, exposed schemas, summary and tail use distinct numeric estimates", () => {
+  const entries = [
+    {
+      message: { role: "user", content: "summary" },
+      metadata: { source: "legacy_synthetic", compactProvenance: "summary" },
+    },
+    {
+      message: {
+        role: "assistant",
+        content: [
+          { type: "reasoning", text: "think" },
+          { type: "text", text: "tail" },
+        ],
+        toolCalls: [{ id: "fixture", name: "Read", input: { file_path: "private" } }],
+      },
+      metadata: { source: "legacy_synthetic", compactProvenance: "preserved_tail" },
+    },
+  ] as RuntimeMessageEntry[];
+  const result = collectContextSourceStatistics([], entries, [
+    { name: "Read", description: "fixture", inputSchema: { type: "object" } },
+  ]);
+  assert.equal(result.sourceCharacters.compact_summary, 7);
+  assert.equal(result.sourceCharacters.preserved_tail, 4);
+  assert.equal(result.sourceCharacters.reasoning, 5);
+  assert.equal(result.sourceCharacters.conversation, 0);
+  assert.ok(result.sourceCharacters.tool_arguments > 7);
+  assert.ok(result.sourceCharacters.tool_definitions > 7);
+  assert.doesNotMatch(JSON.stringify(result), /private|fixture/);
+  const cyclic: Record<string, unknown> = {};
+  cyclic.self = cyclic;
+  Object.defineProperty(cyclic, "danger", {
+    enumerable: true,
+    get() {
+      throw Error("must not read getter");
+    },
+  });
+  assert.equal(structuralSize(cyclic).truncated, true);
+  assert.equal(structuralSize(Array.from({ length: 30_000 }, () => 1)).truncated, true);
+});
 
 test("structured search and handoff diagnostics contain numeric estimates without evidence text", () => {
   const entries = [

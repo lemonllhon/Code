@@ -164,6 +164,9 @@ export class AgentRuntime {
   private modelCatalogPort?: ModelCatalogPort;
   private runtimeTaskRegistry: RuntimeTaskRegistry;
   private branchGeneration = 0;
+  private backgroundCompact?: import("./methods/compact-background.js").RuntimeBackgroundCompact;
+  private nativeCompactFallbackRequired?: boolean;
+  private latestMainRequestTools?: { modelKey: string; tools: ModelToolContract[] };
   private artifactStore?: ToolArtifactStorePort;
   private executionPort?: ExecutionPort;
   private fileSystemPort?: FileSystemPort;

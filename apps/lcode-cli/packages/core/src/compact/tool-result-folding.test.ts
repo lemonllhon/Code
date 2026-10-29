@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createArchivedToolResultFolder, toolResultPreview } from "./tool-result-folding.js";
+import type { LocalMicrocompactMessage } from "./microcompact.js";
+
+test("structured previews are bounded; logs preserve partial head/tail; full hash reference remains", () => {
+  assert.match(
+    toolResultPreview(JSON.stringify({ matches: Array(200).fill("fixture"), version: "v1" })),
+    /array\(200\)/,
+  );
+  const preview = toolResultPreview("start" + "x".repeat(400_000) + "end");
+  assert.ok(preview.length < 1200);
+  assert.match(preview, /start[\s\S]*end/);
+});
+
+test("exact dedup requires tool, full input, explicit version, content and mutation epoch", () => {
+  const messages: LocalMicrocompactMessage[] = [];
+  for (let i = 0; i < 7; i++) {
+    messages.push({
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: `c${i}`,
+          name: i === 5 ? "Edit" : "Read",
+          input: { path: i === 2 ? "other" : "fixture", member: i === 3 ? "remote" : "local" },
+        },
+      ],
+    });
+    messages.push({
+      role: "tool",
+      content:
+        i === 6
+          ? "same unversioned content"
+          : JSON.stringify({ version: i === 4 ? "v2" : "v1", data: "x".repeat(4096) }),
+      toolCallId: `c${i}`,
+      toolName: i === 5 ? "Edit" : "Read",
+    });
+  }
+  const folder = createArchivedToolResultFolder("fixture", messages);
+  const results = messages.filter((m) => m.role === "tool").map(folder);
+  assert.match(results[1]!, /Exact duplicate of archived call c0/);
+  for (const index of [0, 2, 3, 4, 5, 6]) assert.doesNotMatch(results[index]!, /Exact duplicate/);
+  assert.match(results[1]!, /contentHash/);
+});

@@ -925,6 +925,8 @@ export interface StreamedToolExecutionResult {
 }
 
 export interface RuntimeModelTextResult {
+  nativeIncomplete?: true;
+  nativeWindow?: import("@lcode/contracts").NativeCompactionWindow;
   contextUsageBreakdown?: ContextUsageBreakdownItem[];
   finishReason: string;
   providerMetadata?: Record<string, unknown>;

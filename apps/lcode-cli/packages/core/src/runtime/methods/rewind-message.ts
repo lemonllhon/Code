@@ -578,6 +578,7 @@ async function applyConversationRewindPlan(
     },
   });
   this.branchGeneration = branchGeneration;
+  this.backgroundCompact?.dispose();
   this.runtimeTaskRegistry.setActiveBranchGeneration?.(branchGeneration);
 
   await rebuildConversationDerivedState.call(this, {

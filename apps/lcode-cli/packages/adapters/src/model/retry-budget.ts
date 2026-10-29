@@ -26,7 +26,10 @@ export function retryBudgetAllows(
   retryBudgetAttempt: number,
   maxAttempts: number,
 ): boolean {
-  return isUnboundedRetryBudget(budget) || retryBudgetAttempt < maxAttempts;
+  return (
+    budget !== ModelRetryBudget.SingleAttempt &&
+    (isUnboundedRetryBudget(budget) || retryBudgetAttempt < maxAttempts)
+  );
 }
 
 /** attempt 循环的继续条件（等价于既有的 `attempt <= loopMaxAttempts`，unbounded 恒真）。 */
@@ -35,7 +38,9 @@ export function retryAttemptLoopContinues(
   attempt: number,
   loopMaxAttempts: number,
 ): boolean {
-  return isUnboundedRetryBudget(budget) || attempt <= loopMaxAttempts;
+  return budget === ModelRetryBudget.SingleAttempt
+    ? attempt <= 1
+    : isUnboundedRetryBudget(budget) || attempt <= loopMaxAttempts;
 }
 
 /** 写进状态事件 / 日志的 maxAttempts：unbounded 下是哨兵 0。 */
@@ -43,5 +48,9 @@ export function retryBudgetMaxAttempts(
   budget: ModelRetryBudget | undefined,
   maxAttempts: number,
 ): number {
-  return isUnboundedRetryBudget(budget) ? UNBOUNDED_RETRY_MAX_ATTEMPTS : maxAttempts;
+  return budget === ModelRetryBudget.SingleAttempt
+    ? 1
+    : isUnboundedRetryBudget(budget)
+      ? UNBOUNDED_RETRY_MAX_ATTEMPTS
+      : maxAttempts;
 }

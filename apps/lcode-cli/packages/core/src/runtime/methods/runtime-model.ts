@@ -7,6 +7,8 @@ import {
   type ModelInvocationContext,
   type ModelRequest,
 } from "../deps.js";
+import { ModelRetryBudget } from "@lcode/contracts";
+import { idleCompactAdmission } from "../../compact/background-admission.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RuntimeModelFactory, RuntimeModelFactoryInput } from "../types.js";
 import { resolveModelRetryBudgetFromTaskType } from "./model-request-session-type.js";
@@ -50,7 +52,18 @@ function withRuntimeInvocationLayer(runtime: AgentRuntimeInternal, model: Model)
       ? {}
       : { modelRequestAdmission: runtime.modelRequestAdmission }),
   };
-  return withModelInvocationContext(model, () => layer);
+  return withModelInvocationContext(model, () =>
+    getCurrentModelInvocationContext()?.modelCall?.operation === "context_compaction" &&
+    getCurrentModelInvocationContext()?.modelCall?.attributes?.backgroundCandidate === true
+      ? {
+          ...layer,
+          modelRetryBudget: ModelRetryBudget.SingleAttempt,
+          ...(runtime.modelRequestAdmission
+            ? { modelRequestAdmission: idleCompactAdmission(runtime.modelRequestAdmission) }
+            : {}),
+        }
+      : layer,
+  );
 }
 
 export function withModelInvocationContext(
@@ -58,6 +71,16 @@ export function withModelInvocationContext(
   createContext: (request: ModelRequest) => ModelInvocationContext,
 ): Model {
   const wrapped: Model = {
+    nativeCompactionCapability: model.nativeCompactionCapability,
+    ...(model.compact
+      ? {
+          compact: (request: import("@lcode/contracts").NativeCompactionRequest) =>
+            runWithModelInvocationContext(
+              { ...getCurrentModelInvocationContext(), ...createContext(request) },
+              () => model.compact!(request),
+            ),
+        }
+      : {}),
     providerId: model.providerId,
     modelId: model.modelId,
     displayName: model.displayName,

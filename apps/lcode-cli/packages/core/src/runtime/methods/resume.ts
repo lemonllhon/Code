@@ -58,6 +58,9 @@ export async function resumeFromStore(
   this: AgentRuntimeInternal,
   options?: ResumeSessionOptions,
 ): Promise<ResumeSessionResult> {
+  this.backgroundCompact?.dispose();
+  this.nativeCompactFallbackRequired = false;
+  this.latestMainRequestTools = undefined;
   if (!this.sessionStore) {
     throw createCoreError(
       CoreErrorType.ConfigurationError,

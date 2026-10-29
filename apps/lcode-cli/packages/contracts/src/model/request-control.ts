@@ -16,6 +16,7 @@ export const ModelRequestSessionType = {
  */
 export const ModelRetryBudget = {
   Default: "default",
+  SingleAttempt: "single_attempt",
   Unbounded: "unbounded",
 } as const;
 

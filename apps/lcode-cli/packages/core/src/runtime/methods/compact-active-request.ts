@@ -28,11 +28,17 @@ import {
   createCompactContextExceededFinishError,
   createCompactPromptTooLongError,
 } from "./compact-active-helpers.js";
-import { runCompactSummaryModelRequest } from "./compact-summary-model-request.js";
+import {
+  runCompactSummaryModelRequest,
+  compactSummaryInvocationContext,
+} from "./compact-summary-model-request.js";
 import { resolveNormalRequestMaxOutputTokens } from "./model-token-limits.js";
 import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-headers.js";
 import { recordModelUsageFact } from "./usage-observability.js";
 import { filterOutputTokenContinuationEntries } from "./turn-output-token-continuation.js";
+import { runWithModelInvocationContext } from "@lcode/contracts";
+import { buildProviderRequestMessages } from "../helpers/provider-request-messages.js";
+import { nativeContextFromEntries, nativeModelScope } from "./compact-native-context.js";
 import type {
   CompactConversationAttempt,
   CompactConversationSelection,
@@ -109,9 +115,34 @@ export async function requestCompactConversationSummary(
   };
 
   while (true) {
-    const requestMessages = buildCompactSummaryRequestMessages(entriesForSummary, compactPrompt, {
-      useMidConversationSystem,
-    });
+    const previousTools =
+      this.latestMainRequestTools?.modelKey === nativeModelScope(compactModel)
+        ? this.latestMainRequestTools.tools
+        : undefined;
+    const useNative = Boolean(
+      this.sessionStore &&
+      compactModel.compact &&
+      !customInstructions &&
+      !this.nativeCompactFallbackRequired &&
+      compactModel.nativeCompactionCapability?.status === "supported" &&
+      (compactModel.nativeCompactionCapability.protocol !== "anthropic-messages" || previousTools),
+    );
+    const requestTools =
+      useNative && compactModel.nativeCompactionCapability?.protocol === "anthropic-messages"
+        ? (previousTools ?? []).map((tool) => ({
+            ...tool,
+            execute: undefined,
+          }))
+        : compactTools;
+    const requestMessages = useNative
+      ? buildProviderRequestMessages({
+          entries: entriesForSummary,
+          applyCacheControl: false,
+          useMidConversationSystem,
+        }).messages
+      : buildCompactSummaryRequestMessages(entriesForSummary, compactPrompt, {
+          useMidConversationSystem,
+        });
     const recordableEntries = filterOutputTokenContinuationEntries(entriesForSummary);
     const recordableRequestMessages =
       recordableEntries === entriesForSummary
@@ -172,7 +203,7 @@ export async function requestCompactConversationSummary(
         providerId: String(compactModel.providerId),
         modelId: String(compactModel.modelId),
         querySource: "compact",
-        toolCount: compactTools.length,
+        toolCount: requestTools.length,
         compactPromptTooLongRetry: compactPromptTooLongAttempts,
       },
       modelTraceContext,
@@ -192,6 +223,7 @@ export async function requestCompactConversationSummary(
         attributes: {
           compactionOuterAttempt: attempt,
           compactionTrigger: trigger,
+          backgroundCandidate: options.backgroundCandidate === true,
         },
         operation: "context_compaction" as const,
         operationId: compactTimeline.operationId,
@@ -200,6 +232,7 @@ export async function requestCompactConversationSummary(
       // compact 的首个真实 provider event 结束 SSE retry 资格；隐藏 partial 在
       // content block 提交前仍可丢弃并 HTTP fallback，block end 后则禁止任何重放。
       preserveProviderStreamBoundaries: true,
+      allowNonStreamingFallback: options.backgroundCandidate !== true,
       traceContext: modelTraceContext,
       tools: compactTools,
       refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
@@ -210,11 +243,37 @@ export async function requestCompactConversationSummary(
     };
 
     try {
-      result = await runCompactSummaryModelRequest({
-        logger: this.logger,
-        model: compactModel,
-        request: compactModelRequest,
-      });
+      if (useNative) {
+        // 原因：完整请求作为 invocation context 会经 Runner spread 覆盖 tools，且额外保留整段历史。
+        // 复用同一窄化 selector，业务载荷只由 ModelRequest 持有。
+        const native = await runWithModelInvocationContext(
+          compactSummaryInvocationContext(compactModelRequest),
+          () =>
+            compactModel.compact!({
+              messages: projectedRequestMessages,
+              tools: requestTools,
+              nativeContext: nativeContextFromEntries(entriesForSummary),
+              abortSignal: options.abortSignal,
+              options: { maxOutputTokens: compactSummaryMaxOutputTokens },
+            }),
+        );
+        result =
+          native.status === "compacted"
+            ? {
+                text:
+                  native.summary ??
+                  "Native compacted context. The complete provider window is retained with this summary; original evidence remains in this session history.",
+                finishReason: "stop",
+                usage: native.usage,
+                nativeWindow: native.window,
+              }
+            : { text: "", finishReason: "error", usage: native.usage, nativeIncomplete: true };
+      } else
+        result = await runCompactSummaryModelRequest({
+          logger: this.logger,
+          model: compactModel,
+          request: compactModelRequest,
+        });
     } catch (error) {
       await recordModelUsageFact(this, {
         attemptIndex: compactPromptTooLongAttempts,
@@ -230,6 +289,7 @@ export async function requestCompactConversationSummary(
       if (isTurnCancellationError(error, options.abortSignal)) {
         throw error;
       }
+      if (options.backgroundCandidate) throw error;
       if (isModelMediaTooLargeError(error) && !stripMediaForSummary) {
         stripMediaForSummary = true;
         this.logger?.info("Compact summary hit media-size error; retrying with stripped media", {

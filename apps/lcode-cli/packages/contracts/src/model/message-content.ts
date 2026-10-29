@@ -86,6 +86,8 @@ export interface ModelCacheControl {
 }
 
 export interface ModelInputMessage {
+  /** Local estimate only; never serialized as a provider message field. */
+  opaqueContextTokens?: number;
   role: ModelMessageRole;
   content: ModelMessageContent;
   cacheControl?: ModelCacheControl;

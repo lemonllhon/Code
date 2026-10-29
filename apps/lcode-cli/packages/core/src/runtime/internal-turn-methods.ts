@@ -200,6 +200,8 @@ export interface AgentRuntimeTurnMethods extends AgentRuntimePersistenceMethods 
       trigger?: CompactTrigger;
       model?: Model;
       activeEntries?: readonly RuntimeMessageEntry[];
+      backgroundCandidate?: boolean;
+      preservedTailHeadMessageId?: MessageId;
     },
   ): Promise<{
     displayText: string;

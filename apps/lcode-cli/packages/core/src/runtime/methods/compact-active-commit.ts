@@ -114,6 +114,7 @@ export async function commitCompactConversationSummary(
         sessionStore: this.sessionStore,
         sessionId: this.sessionId,
         groupsPreserved: currentSelection.groupsPreserved,
+        tailHeadMessageId: options.preservedTailHeadMessageId,
         summaryMessageId,
       })
     : { keptMessageCount: countCompactPreservedRuntimeMessages(recordablePreservedEntries) };
@@ -124,7 +125,11 @@ export async function commitCompactConversationSummary(
         role: "user",
         content: summaryMessageContent,
       },
-      metadata: legacySyntheticRuntimeMetadata(),
+      metadata: {
+        ...legacySyntheticRuntimeMetadata(),
+        compactProvenance: "summary",
+        ...(result.nativeWindow ? { nativeWindow: result.nativeWindow } : {}),
+      },
     },
     {
       postCompactReminderEntries,
@@ -160,6 +165,7 @@ export async function commitCompactConversationSummary(
         ? truePostCompactTokenCount >= options.autoCompactThreshold
         : undefined,
   });
+  if (result.nativeWindow) compactBoundary.nativeWindow = result.nativeWindow;
 
   throwIfTurnAborted(options.abortSignal);
   await this.persistCompactSummary(
@@ -177,7 +183,8 @@ export async function commitCompactConversationSummary(
 
   const compactBoundaryEvent = this.createEvent(
     SessionEventType.CompactBoundary,
-    compactBoundary,
+    // 原生窗口只存 SessionStore；广播重复携带密文会放大 stdio/replay 与 Renderer 内存。
+    { ...compactBoundary, nativeWindow: undefined },
     turnTraceContext,
   );
   await this.appendEvent(compactBoundaryEvent, turnTraceContext);
@@ -213,6 +220,7 @@ export async function commitCompactConversationSummary(
       : recordablePostCompactEntries,
   );
   this.readFileState.clear();
+  this.nativeCompactFallbackRequired = false;
   return {
     displayText: "Compacted",
     entries: postCompactEntries,

@@ -25,11 +25,17 @@ import {
   AiSdkModelExecution,
   type AiSdkModelExecutionConfig,
   type AiSdkNetworkConfig,
-  type AiSdkResolvedModel,
   type EnvRecord,
 } from "./model-execution.js";
 import { createModel, type ModelExecutionRequest } from "./model.js";
-import { normalizeReasoningHistory } from "./reasoning-history-normalization.js";
+import { withNativeCompaction } from "./native-compaction-model.js";
+import { resolveNativeCompactionCapability } from "./native-compaction-scope.js";
+import {
+  requireMaxOutputTokens,
+  hasRequestAuth,
+  assertSameBoundModel,
+  projectRequestHistory,
+} from "./runner-model-request.js";
 import {
   resolveAiSdkModelRetryOptions,
   type AiSdkModelRetryOptions,
@@ -283,36 +289,42 @@ export class AiSdkModelAdapter {
               : {}),
           });
     };
-    return createModel({
-      providerId: resolved.providerId,
-      modelId: resolved.modelId,
-      displayName: options.displayName,
-      properties,
-      optionSpecs: {
-        maxOutputTokens: optionSpecs.maxOutputTokens,
-        reasoningLevel: optionSpecs.reasoningLevel,
-        ...(optionSpecs.speed ? { speed: optionSpecs.speed } : {}),
-      },
-      options: options.options,
-      executor: {
-        generateText: (request) => {
-          const legacyRequest = toLegacyRequest(request);
-          return this.generateTextWithResolved(
-            legacyRequest,
-            resolved,
-            resolveForRequest(legacyRequest, request.options),
-          );
+    return withNativeCompaction(
+      createModel({
+        providerId: resolved.providerId,
+        modelId: resolved.modelId,
+        displayName: options.displayName,
+        properties,
+        optionSpecs: {
+          maxOutputTokens: optionSpecs.maxOutputTokens,
+          reasoningLevel: optionSpecs.reasoningLevel,
+          ...(optionSpecs.speed ? { speed: optionSpecs.speed } : {}),
         },
-        streamText: (request) => {
-          const legacyRequest = toLegacyRequest(request);
-          return this.streamTextWithResolved(
-            legacyRequest,
-            resolved,
-            resolveForRequest(legacyRequest, request.options),
-          );
+        options: options.options,
+        executor: {
+          generateText: (request) => {
+            const legacyRequest = toLegacyRequest(request);
+            return this.generateTextWithResolved(
+              legacyRequest,
+              resolved,
+              resolveForRequest(legacyRequest, request.options),
+            );
+          },
+          streamText: (request) => {
+            const legacyRequest = toLegacyRequest(request);
+            return this.streamTextWithResolved(
+              legacyRequest,
+              resolved,
+              resolveForRequest(legacyRequest, request.options),
+            );
+          },
         },
-      },
-    });
+      }),
+      resolveNativeCompactionCapability({
+        ...options,
+        dynamicAuth: Boolean(options.requestDependencies?.requestAuth),
+      }),
+    );
   }
 
   private generateTextWithResolved(
@@ -357,45 +369,4 @@ export class AiSdkModelAdapter {
       modelIoFullRetentionEnabled: this.modelIoFullRetentionEnabled,
     });
   }
-}
-
-function requireMaxOutputTokens(options: ModelOptions): number {
-  if (options.maxOutputTokens === undefined) {
-    throw new ModelProtocolError(
-      ModelErrorCode.InvalidModelRequest,
-      "maxOutputTokens requires an explicit request value",
-    );
-  }
-  return options.maxOutputTokens;
-}
-
-function hasRequestAuth(
-  requestAuth: ModelRequestAuth | undefined,
-): requestAuth is ModelRequestAuth {
-  if (requestAuth?.apiKey?.trim()) return true;
-  return Object.values(requestAuth?.headers ?? {}).some((value) => value.trim().length > 0);
-}
-
-function assertSameBoundModel(
-  bound: ResolvedAiSdkModel,
-  refreshed: AiSdkResolvedModel,
-): AiSdkResolvedModel {
-  if (bound.providerId !== refreshed.providerId || bound.modelId !== refreshed.modelId) {
-    throw new Error("Runtime header refresh changed the bound model identity.");
-  }
-  return refreshed;
-}
-
-function projectRequestHistory(
-  request: AiSdkModelTextRequest,
-  resolved: ResolvedAiSdkModel,
-): AiSdkModelTextRequest {
-  // 跨供应商时，Anthropic signature、OpenAI item reference 等私有 reasoning 元数据
-  // 都不能进入目标请求。统一在逻辑请求入口投影一次；后续物理 attempt 只复用副本，
-  // 避免重复结构修复改变消息轮次。
-  const messages = normalizeReasoningHistory(request.messages, {
-    providerId: resolved.providerId,
-    modelId: resolved.modelId,
-  });
-  return messages === request.messages ? request : { ...request, messages };
 }

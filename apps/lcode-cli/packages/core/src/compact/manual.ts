@@ -16,6 +16,7 @@ import { groupByAssistantStartedRounds } from "./rounds.js";
 const EMPTY_TOOL_CALL_INPUT_JSON = "{}";
 
 export interface CompactModelMessage {
+  opaqueContextTokens?: number;
   role: string;
   content: ModelMessageContent;
   toolCalls?: readonly {
@@ -109,7 +110,13 @@ export function estimateMessageTokens(messages: readonly CompactModelMessage[]):
         toolCall.name + stringifyToolCallInputForTokenEstimate(toolCall.input)
       ).length;
     }
-    return total + Math.ceil(estimatedCharacterCount / ESTIMATED_TOKEN_CHAR_DIVISOR);
+    return (
+      total +
+      Math.ceil(estimatedCharacterCount / ESTIMATED_TOKEN_CHAR_DIVISOR) +
+      (Number.isSafeInteger(message.opaqueContextTokens) && message.opaqueContextTokens! > 0
+        ? message.opaqueContextTokens!
+        : 0)
+    );
   }, 0);
 }
 

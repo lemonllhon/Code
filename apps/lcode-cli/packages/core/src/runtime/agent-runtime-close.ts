@@ -111,6 +111,7 @@ export function beginShutdown(this: AgentRuntimeCloseContext): void {
   // ExecutionPort.close() 会把后台 Bash 收口为 cancelled；若允许
   // teardown terminal event 再唤醒模型，并与随后关闭的 session store 竞态。
   this.shuttingDown = true;
+  this.backgroundCompact?.dispose();
   for (const task of Object.values(this.runtimeTaskRegistry.all())) {
     if (task.type !== "local_agent" || isTerminalRuntimeTask(task)) continue;
     const stop = this.subagentPort?.stopTask?.(task.taskId);

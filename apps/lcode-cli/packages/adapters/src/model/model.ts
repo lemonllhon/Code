@@ -92,6 +92,7 @@ class ExecutableModel implements Model {
     const requestOptions = request.options ?? {};
     return {
       messages: request.messages,
+      nativeContext: request.nativeContext,
       tools: request.tools,
       responseJsonSchema: request.responseJsonSchema,
       abortSignal: request.abortSignal,

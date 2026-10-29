@@ -1,0 +1,96 @@
+import { archivedToolResultReference, toolResultContentHash } from "./tool-result-reference.js";
+import { structuralSize } from "../context/structural-size.js";
+import type { LocalMicrocompactMessage } from "./microcompact.js";
+
+const MAX_JSON_CHARACTERS = 262_144;
+const MAX_PREVIEW_CHARACTERS = 1_000;
+const MAX_INDEX_ENTRIES = 2_048;
+const MAX_INPUT_CHARACTERS = 16_384;
+const READ_ONLY_TOOLS = new Set(["Read", "Grep", "Glob", "WebFetch", "WebSearch"]);
+
+function parseStructured(content: string): unknown {
+  if (content.length > MAX_JSON_CHARACTERS || !/^\s*[[{]/u.test(content)) return undefined;
+  try {
+    return JSON.parse(content);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A labelled partial preview, never a replacement for the durable original or current file version. */
+export function toolResultPreview(content: string): string {
+  const structured = parseStructured(content);
+  let preview: string;
+  if (Array.isArray(structured)) {
+    preview = `JSON array (${structured.length} items). First items: ${JSON.stringify(structured.slice(0, 2))}`;
+  } else if (structured && typeof structured === "object") {
+    preview = Object.entries(structured)
+      .slice(0, 8)
+      .map(
+        ([key, value]) =>
+          `${key}: ${Array.isArray(value) ? `array(${value.length})` : typeof value === "object" && value !== null ? "object" : JSON.stringify(value)}`,
+      )
+      .join("; ");
+  } else {
+    // Bounded slices avoid splitting an arbitrarily large log into an array of all its lines.
+    preview = `${content.slice(0, 600)}\n[…]\n${content.slice(-300)}`;
+  }
+  // 原因：V8 的 slice/rope 可能持有巨大原文；复制有界预览，清理后才能释放原字符串。
+  const ownedPreview = Buffer.from(preview.slice(0, MAX_PREVIEW_CHARACTERS), "utf16le").toString(
+    "utf16le",
+  );
+  return `Partial historical preview (retrieve the original for omitted details): ${ownedPreview}`;
+}
+
+/** Request-local, bounded index. Without an explicit output version no semantic dedup is attempted. */
+export function createArchivedToolResultFolder(
+  sessionId: string,
+  messages: readonly LocalMicrocompactMessage[],
+) {
+  let epoch = 0;
+  const calls = new Map<string, { input: unknown; name: string; epoch: number }>();
+  for (const message of messages) {
+    if (message.role === "user" || message.isError) epoch++;
+    if (message.role !== "assistant") continue;
+    if (message.toolCalls?.some((call) => !READ_ONLY_TOOLS.has(call.name))) epoch++;
+    for (const call of message.toolCalls ?? []) {
+      if (calls.size >= MAX_INDEX_ENTRIES) break;
+      calls.set(call.id, { input: call.input, name: call.name, epoch });
+    }
+  }
+  const exact = new Map<string, string>();
+  return (message: Readonly<LocalMicrocompactMessage>): string | undefined => {
+    if (typeof message.content !== "string" || !message.toolCallId || !message.toolName)
+      return undefined;
+    const reference = archivedToolResultReference({
+      sessionId,
+      toolCallId: message.toolCallId,
+      toolName: message.toolName,
+      content: message.content,
+    });
+    const call = calls.get(message.toolCallId);
+    const data = parseStructured(message.content);
+    const version =
+      data && !Array.isArray(data) && typeof data === "object"
+        ? ((data as Record<string, unknown>).contentHash ??
+          (data as Record<string, unknown>).version)
+        : undefined;
+    let duplicate: string | undefined;
+    if (
+      call &&
+      call.name === message.toolName &&
+      READ_ONLY_TOOLS.has(call.name) &&
+      (typeof version === "string" || typeof version === "number")
+    ) {
+      const size = structuralSize(call.input);
+      if (!size.truncated && size.characters <= MAX_INPUT_CHARACTERS) {
+        // Tool inputs are validated JSON. The complete input includes path, member selector and ranges;
+        // order differences conservatively miss a duplicate, never merge different scopes.
+        const key = `${call.epoch}:${call.name}:${JSON.stringify(call.input)}:${String(version)}:${toolResultContentHash(message.content)}`;
+        duplicate = exact.get(key);
+        if (!duplicate && exact.size < MAX_INDEX_ENTRIES) exact.set(key, message.toolCallId);
+      }
+    }
+    return `${reference}\n${duplicate ? `Exact duplicate of archived call ${duplicate} in the same input/version scope.` : toolResultPreview(message.content)}`;
+  };
+}

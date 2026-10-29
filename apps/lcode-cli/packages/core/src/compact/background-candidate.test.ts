@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { BackgroundCompactCandidate } from "./background-candidate.js";
+import { idleCompactAdmission } from "./background-admission.js";
+import type { RuntimeMessageEntry } from "../agent/message-history.js";
+const entries: RuntimeMessageEntry[] = [{ message: { role: "user", content: "frozen" } }];
+const identity = { branch: 0, model: "fixture", entries };
+
+test("background work borrows only an idle original ticket and never enters its foreground queue", async () => {
+  let queued = 0;
+  let released = 0;
+  let available = true;
+  const ticket = {
+    release() {
+      released++;
+    },
+    publish: async () => {},
+  };
+  const admission = idleCompactAdmission({
+    tryAcquire: () => (available ? ticket : undefined),
+    acquire: async () => {
+      queued++;
+      return ticket;
+    },
+  });
+  const target = { model: { providerId: "fixture", modelId: "fixture" } };
+  const borrowed = admission.tryAcquire!(target);
+  assert.equal(borrowed, ticket);
+  borrowed!.release();
+  available = false;
+  assert.equal(admission.tryAcquire!(target), undefined);
+  await assert.rejects(admission.acquire(target), { name: "AbortError" });
+  assert.equal(queued, 0);
+  assert.equal(released, 1);
+});
+
+test("one candidate, cooldown, safe append, mutation/rewind/model invalidation", async () => {
+  for (const change of [
+    { branch: 1 },
+    { model: "other" },
+    { entries: [] },
+    { entries: [{ message: { role: "user" as const, content: "edited" } }] },
+  ]) {
+    const slot = new BackgroundCompactCandidate<string>();
+    await slot.start(identity, async () => "summary", 1);
+    assert.equal(slot.take({ ...identity, ...change }), undefined);
+  }
+  const slot = new BackgroundCompactCandidate<string>();
+  await slot.start(identity, async () => "summary", 1);
+  assert.equal(
+    slot.start(identity, async () => "second", 2),
+    undefined,
+  );
+  const tail: RuntimeMessageEntry = { message: { role: "user", content: "new" } };
+  assert.deepEqual(slot.take({ ...identity, entries: [...entries, tail] }), {
+    value: "summary",
+    appended: [tail],
+  });
+  assert.equal(
+    slot.start(identity, async () => "third", 3),
+    undefined,
+  );
+});
+
+test("foreground cancellation never waits or adopts late results; dispose clears ready candidates", async () => {
+  const slot = new BackgroundCompactCandidate<string>();
+  let resolve!: (text: string) => void;
+  let signal!: AbortSignal;
+  const work = slot.start(
+    identity,
+    async (s) => {
+      signal = s;
+      return new Promise((r) => (resolve = r));
+    },
+    1,
+  );
+  slot.cancelPending();
+  assert.equal(signal.aborted, true);
+  assert.equal(slot.consumeDeferral(), true);
+  assert.equal(slot.consumeDeferral(), false);
+  resolve("late");
+  await work;
+  assert.equal(slot.take(identity), undefined);
+  await slot.start(identity, async () => "ready", 400_000);
+  slot.dispose();
+  assert.equal(slot.take(identity), undefined);
+});

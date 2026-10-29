@@ -9,6 +9,12 @@ import type {
 } from "./index.js";
 import { modelSelectionSchema, type ModelSelection } from "@lcode/shared/model-selection";
 import type { ModelPropertiesData, ModelOptionSpecsData } from "@lcode/shared/model-config";
+import type {
+  NativeCompactionCapability,
+  NativeCompactionRequest,
+  NativeCompactionResult,
+  NativeCompactionWindow,
+} from "./native-compaction.js";
 
 export type { ModelSelection } from "@lcode/shared/model-selection";
 
@@ -36,6 +42,7 @@ export interface ResolvedModelOptions {
 }
 
 export interface ModelRequest {
+  nativeContext?: { window: NativeCompactionWindow; marker: string };
   messages: ModelInputMessage[];
   tools?: ModelToolContract[];
   responseJsonSchema?: JsonSchema;
@@ -49,6 +56,8 @@ export type ModelResult = ModelTextResult;
 export type ModelEvent = ModelStreamEvent;
 
 export interface Model {
+  readonly nativeCompactionCapability?: NativeCompactionCapability;
+  compact?(request: NativeCompactionRequest): Promise<NativeCompactionResult>;
   readonly providerId: ModelProviderId;
   readonly modelId: ModelId;
   readonly displayName?: string;

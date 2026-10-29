@@ -10,6 +10,32 @@ export interface ActiveSessionTranscriptOptions {
   rewindKeptMessageIds?: readonly MessageId[];
   rewindTargetMessageId?: MessageId;
 }
+
+/** Readable consumers cannot interpret native opaque windows; reuse bounded original evidence. */
+export function selectPortableSessionTranscript(
+  messages: MessageWithParts[],
+  options: ActiveSessionTranscriptOptions = {},
+): MessageWithParts[] {
+  if (
+    !messages.some((message) =>
+      message.parts.some(
+        (part) => part.type === "compaction" && part.compactBoundary?.nativeWindow,
+      ),
+    )
+  )
+    return selectActiveSessionTranscript(messages, options);
+  // 原因：先裁活动分支再移除原生摘要，避免找不到被移除的 rewind 锚点而复活丢弃分支。
+  const branch = selectActiveConversationBranch(messages, options);
+  const portable = branch.filter(
+    (message) =>
+      !message.parts.some(
+        (part) => part.type === "compaction" && part.compactBoundary?.nativeWindow,
+      ),
+  );
+  return selectActiveSessionTranscript(portable, {
+    includeCompactPreservedSegment: options.includeCompactPreservedSegment,
+  });
+}
 export function isActiveCompactionBoundaryPart(part: MessagePart): boolean {
   return part.type === "compaction" && (Boolean(part.compactBoundary) || !part.timelineStatus);
 }

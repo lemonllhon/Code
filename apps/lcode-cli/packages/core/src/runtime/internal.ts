@@ -135,6 +135,9 @@ export interface AgentRuntimeInternal
   modelCatalogPort?: ModelCatalogPort;
   runtimeTaskRegistry: RuntimeTaskRegistry;
   branchGeneration: number;
+  backgroundCompact?: import("./methods/compact-background.js").RuntimeBackgroundCompact;
+  nativeCompactFallbackRequired?: boolean;
+  latestMainRequestTools?: { modelKey: string; tools: ModelToolContract[] };
   artifactStore?: ToolArtifactStorePort;
   executionPort?: ExecutionPort;
   fileSystemPort?: FileSystemPort;

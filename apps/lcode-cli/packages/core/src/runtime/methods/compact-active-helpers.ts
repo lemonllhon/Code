@@ -100,6 +100,15 @@ export function formatCompactSummaryOrThrow(
   runtime: AgentRuntimeInternal,
   result: RuntimeModelTextResult,
 ): string {
+  if (result.nativeIncomplete)
+    throw createCoreError(
+      CoreErrorType.ModelError,
+      "Native compaction returned no complete window",
+      {
+        recoverable: true,
+        retryable: false,
+      },
+    );
   const compactToolCalls = runtime.extractToolCallsFromResult(result);
   if (compactToolCalls.length > 0) {
     throw createCoreError(CoreErrorType.ModelError, COMPACT_TOOL_USE_DENIAL_MESSAGE, {

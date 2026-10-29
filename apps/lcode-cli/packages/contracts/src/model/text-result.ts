@@ -22,6 +22,7 @@ export interface ModelToolResult {
 }
 
 export interface ModelTextResult {
+  nativeWindow?: import("./native-compaction.js").NativeCompactionWindow;
   text: string;
   finishReason: string;
   usage: ModelUsage;

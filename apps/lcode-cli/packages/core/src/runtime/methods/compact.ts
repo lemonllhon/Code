@@ -24,6 +24,7 @@ import type { RunModelTextRequestOptions } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { autoCompactDecisionLogContext } from "./compact-log-context.js";
 import { resolveNormalRequestMaxOutputTokens } from "./model-token-limits.js";
+import { activateBackgroundCompact } from "./compact-background.js";
 import type {
   AutoCompactLoopContext,
   AutoCompactOutcome,
@@ -42,6 +43,8 @@ export async function autoCompactIfNeeded(
 ): Promise<AutoCompactOutcome> {
   throwIfTurnAborted(abortSignal);
   if (this.config.compact?.enabled === false) return "skipped";
+  if (await activateBackgroundCompact(this, context, turnTraceContext, events, abortSignal))
+    return "compacted";
 
   const config: AutoCompactPolicyConfig = {
     contextWindow: context.model.properties.contextWindow,
@@ -65,6 +68,8 @@ export async function autoCompactIfNeeded(
     consecutiveFailures: this.autoCompactConsecutiveFailures,
     tokenOverride,
   });
+  if (this.backgroundCompact?.consumeDeferral() && decision.tokenCount < decision.capacityThreshold)
+    return "skipped";
 
   if (!decision.shouldCompact) {
     this.logger?.debug("Auto compact skipped", {

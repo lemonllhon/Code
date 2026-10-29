@@ -2,6 +2,8 @@ import type { RuntimeMessageEntry } from "../agent/message-history.js";
 import { isKnownSystemReminderSource } from "../agent/message-history.js";
 import type { ContextSection } from "./types.js";
 import { getSystemReminderDescriptor } from "../system-reminder/source.js";
+import type { ModelToolContract } from "@lcode/contracts";
+import { structuralSize } from "./structural-size.js";
 
 const SOURCE_NAMES = [
   "base_prompt",
@@ -21,6 +23,12 @@ const SOURCE_NAMES = [
   "other_attachment",
   "prefix_unattributed",
   "tool_prompt",
+  "reasoning",
+  "tool_arguments",
+  "tool_definitions",
+  "compact_summary",
+  "preserved_tail",
+  "native_window",
 ] as const;
 type SourceName = (typeof SOURCE_NAMES)[number];
 
@@ -28,6 +36,7 @@ type SourceName = (typeof SOURCE_NAMES)[number];
 export function collectContextSourceStatistics(
   sections: readonly ContextSection[],
   entries: readonly RuntimeMessageEntry[],
+  tools: readonly ModelToolContract[] = [],
 ) {
   const sourceCharacters = Object.fromEntries(SOURCE_NAMES.map((name) => [name, 0])) as Record<
     SourceName,
@@ -60,6 +69,15 @@ export function collectContextSourceStatistics(
   let investigationHandoffs = 0;
   let investigationEvidenceReferences = 0;
   const singleEditTargets = new Map<string | undefined, Set<string>>();
+  let structuralEstimateTruncated = false;
+  const measure = (value: unknown) => {
+    const size = structuralSize(value);
+    structuralEstimateTruncated ||= size.truncated;
+    return size.characters;
+  };
+  for (const tool of tools)
+    sourceCharacters.tool_definitions +=
+      tool.name.length + (tool.description?.length ?? 0) + measure(tool.inputSchema);
   for (const entry of entries) {
     if (
       entry.kind === "attachment" &&
@@ -68,20 +86,29 @@ export function collectContextSourceStatistics(
     )
       continue;
     const source = entry.metadata?.source;
+    if (entry.metadata?.nativeWindow)
+      sourceCharacters.native_window += entry.metadata.nativeWindow.payload.length;
     const isPrefix = source === "context_prefix" || source === "skills_listing";
     if (isPrefix) {
       if (sections.length === 0) sourceCharacters.prefix_unattributed += entryTextLength(entry);
       continue;
     }
     let category: SourceName;
-    if (source === "memory_recall") category = "project_memory_recall";
+    if (entry.metadata?.compactProvenance === "summary") category = "compact_summary";
+    else if (entry.metadata?.compactProvenance === "preserved_tail") category = "preserved_tail";
+    else if (source === "memory_recall") category = "project_memory_recall";
     else if (source === "session_recall") category = "history_recall";
     else if (entry.kind === "attachment") category = "other_attachment";
     else if (entry.message.role === "tool") category = toolCategory(entry.message.toolName);
     else category = "conversation";
     sourceCharacters[category] += entryTextLength(entry);
+    if (entry.kind !== "attachment" && Array.isArray(entry.message.content)) {
+      for (const block of entry.message.content)
+        if (block.type === "reasoning") sourceCharacters.reasoning += block.text.length;
+    }
     if (entry.kind !== "attachment" && entry.message.role === "assistant") {
       for (const call of entry.message.toolCalls ?? []) {
+        sourceCharacters.tool_arguments += call.name.length + measure(call.input);
         if (call.name === "Agent" || call.name === "Task") {
           const input = call.input as { investigation?: { evidence?: unknown } } | null;
           if (input?.investigation) {
@@ -127,6 +154,8 @@ export function collectContextSourceStatistics(
     investigationHandoffs,
     investigationEvidenceReferences,
     characterMethod: "source_text_estimate" as const,
+    structuralMethod: "bounded_json_shape_estimate" as const,
+    structuralEstimateTruncated,
     projectionBoundary: "before_provider_merge" as const,
   };
 }

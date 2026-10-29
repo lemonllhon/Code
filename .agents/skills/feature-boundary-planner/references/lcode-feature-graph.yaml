@@ -28,7 +28,17 @@ nodes:
   - id: capability.context-compression
     kind: capability
     label: Shared working context budget, archived tool results and continuation summaries
-    aliases: [上下文压缩, 工作预算, 原文回查, ReadSessionContext toolResults, 服务不可达]
+    aliases:
+      [
+        上下文压缩,
+        工作预算,
+        原文回查,
+        ReadSessionContext toolResults,
+        服务不可达,
+        原生压缩,
+        后台候选摘要,
+        缓存覆盖度,
+      ]
     codeSeeds:
       - file: apps/lcode-cli/packages/core/src/compact/working-budget.ts
         symbol: resolveCompactWorkingBudget
@@ -38,6 +48,14 @@ nodes:
         symbol: readArchivedToolResults
       - file: apps/lcode-cli/packages/core/src/runtime/methods/compact-active-commit.ts
         symbol: commitCompactConversationSummary
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/compact-background.ts
+        symbol: scheduleBackgroundCompact
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/compact-native-context.ts
+        symbol: ensureNativeContextCompatible
+      - file: apps/lcode-cli/packages/adapters/src/model/native-compaction-wire.ts
+        symbol: createNativeCompactionFetch
+      - file: packages/shared/src/lcode-protocol-v4/cache-coverage.ts
+        symbol: advanceCacheCoverage
       - file: packages/ui/src/chat-input-toolbar/display.tsx
         symbol: ChatApiRetryStatus
     invariants:

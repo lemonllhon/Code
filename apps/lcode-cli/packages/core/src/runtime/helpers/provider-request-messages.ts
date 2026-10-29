@@ -199,7 +199,11 @@ function renderProjectedEntryToModelMessage(
     }
     return message;
   }
-  return cloneModelInputMessage(entry.message);
+  const message = cloneModelInputMessage(entry.message);
+  // 原生密文不可由本地 tokenizer 精确计量；估算保留非零体积，随后由同请求 usage 校准。
+  if (entry.metadata?.nativeWindow)
+    message.opaqueContextTokens = Math.ceil(entry.metadata.nativeWindow.payload.length / 3);
+  return message;
 }
 
 interface MessageMergeResult {

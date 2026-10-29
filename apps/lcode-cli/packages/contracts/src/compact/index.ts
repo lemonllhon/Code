@@ -3,6 +3,7 @@
 // ============================================================
 
 import { z } from "zod";
+import { nativeCompactionWindowSchema } from "../model/native-compaction.js";
 export * from "./active-transcript.js";
 
 import type { MessageId, PartId, ToolCallId, TraceId, TurnId } from "../interfaces/shared.js";
@@ -179,6 +180,7 @@ export type CompactPreservedSegment = {
 
 export const compactBoundaryPayloadSchema = z
   .object({
+    nativeWindow: nativeCompactionWindowSchema.optional(),
     boundaryId: z.string().min(1),
     trigger: z.enum([
       CompactTrigger.Manual,

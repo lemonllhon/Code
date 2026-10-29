@@ -1,8 +1,5 @@
-import {
-  ModelErrorCode,
-  runWithModelInvocationContext,
-  traceContextToLogContext,
-} from "../deps.js";
+import { isCompactSummarySetupFailure } from "./compact-summary-setup-failure.js";
+import { runWithModelInvocationContext, traceContextToLogContext } from "../deps.js";
 import type {
   Logger,
   Model,
@@ -23,6 +20,7 @@ import type { RuntimeModelTextResult } from "../types.js";
 import { canRecoverCompactModelFailure } from "./compact-failure-policy.js";
 
 type CompactSummaryModelRequest = {
+  allowNonStreamingFallback?: boolean;
   abortSignal?: AbortSignal;
   maxOutputTokens?: number;
   messages: Parameters<Model["generateText"]>[0]["messages"];
@@ -62,15 +60,6 @@ interface RunCompactSummaryModelRequestInput {
   model: Model;
   request: CompactSummaryModelRequest;
 }
-
-const COMPACT_SUMMARY_SETUP_ERROR_CODES = new Set<string>([
-  ModelErrorCode.InvalidModelSelection,
-  ModelErrorCode.ModelConfigMissing,
-  ModelErrorCode.ProviderNotFound,
-  ModelErrorCode.ProviderNotConfigured,
-  ModelErrorCode.ModelNotFound,
-  ModelErrorCode.InvalidModelRequest,
-]);
 
 export async function runCompactSummaryModelRequest(
   input: RunCompactSummaryModelRequestInput,
@@ -262,6 +251,7 @@ async function handleCompactSummaryStreamFailure(
   error: unknown,
 ): Promise<RuntimeModelTextResult> {
   if (
+    input.request.allowNonStreamingFallback === false ||
     !canRecoverCompactModelFailure(error) ||
     isTurnCancellationError(error, input.request.abortSignal) ||
     isModelContextExceededError(error) ||
@@ -296,7 +286,7 @@ async function handleCompactSummaryStreamFailure(
       previousLogicalCallId: input.request.modelCall?.logicalCallId,
     },
   };
-  return runWithModelInvocationContext(invocationContext(fallbackRequest), () =>
+  return runWithModelInvocationContext(compactSummaryInvocationContext(fallbackRequest), () =>
     input.model.generateText(cleanRequest(fallbackRequest)),
   );
 }
@@ -305,7 +295,7 @@ function compactModelStream(
   input: RunCompactSummaryModelRequestInput,
   request: CompactSummaryModelRequest,
 ): AsyncIterable<ModelStreamEvent> {
-  return runWithModelInvocationContext(invocationContext(request), () =>
+  return runWithModelInvocationContext(compactSummaryInvocationContext(request), () =>
     input.model.streamText(cleanRequest(request)),
   );
 }
@@ -321,7 +311,7 @@ function cleanRequest(request: CompactSummaryModelRequest) {
   };
 }
 
-function invocationContext(request: CompactSummaryModelRequest) {
+export function compactSummaryInvocationContext(request: CompactSummaryModelRequest) {
   return {
     metadata: request.metadata,
     modelCall: request.modelCall,
@@ -331,30 +321,6 @@ function invocationContext(request: CompactSummaryModelRequest) {
     preserveProviderStreamBoundaries: request.preserveProviderStreamBoundaries,
     refreshRuntimeHeadersBeforeAttempt: request.refreshRuntimeHeadersBeforeAttempt,
   };
-}
-
-function isCompactSummarySetupFailure(error: unknown): boolean {
-  const errorRecord = asRecord(error);
-  const context = asRecord(errorRecord?.context);
-  const streamFailurePhase = context?.streamFailurePhase;
-  if (streamFailurePhase === "response_body") {
-    return false;
-  }
-
-  if (streamFailurePhase === "request_setup") {
-    // 其他同步 setup 或明确 HTTP 拒绝属于原请求错误，不能用第二种 transport 掩盖。
-    return context?.httpResponseStatus !== 404;
-  }
-
-  return (
-    typeof errorRecord?.code === "string" && COMPACT_SUMMARY_SETUP_ERROR_CODES.has(errorRecord.code)
-  );
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object"
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 function compactSummaryStreamResult(
