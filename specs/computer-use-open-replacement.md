@@ -168,6 +168,8 @@ sequenceDiagram
 
 验收：跨平台夹具覆盖 x64/arm64 PiP 在编译和架构检查后封印、清单摘要匹配封印后字节，以及签名/验签失败保留旧包。macOS 原生回归必须使用真实 Mach-O 和 Swift presenter，主动移除 presenter 的编译器签名，再经过 staging 封印和 `@electron/osx-sign` 嵌套签名，最后通过整个 app 的 `codesign --verify --deep --strict`；该回归加入 release workflow 的两个 macOS job，非 macOS 明确跳过。
 
+错误架构夹具必须按 `realpath` 区分构建 Node 与 PiP，沿用 stager 的物理路径边界。临时目录经过符号链接或 Windows junction 时，Node 输入仍应通过架构校验，并在检查错误架构的 PiP 时返回 `must contain only arm64`；不得把路径别名误判为 Node 架构不符。
+
 ### 官方 Computer Use 插件发布单元
 
 - `computer-use@zcode-plugins-official` 的唯一源码位于仓库内 `apps/lcode-cli/packages/lcode-cua-plugin`。该包只包含公开的 plugin manifest、`docs/computer-use.md`、`scripts/computer-use-client.mjs` 与 `skills/computer-use/SKILL.md`；不得从用户 plugin cache、私有 producer 仓库或开发机绝对路径补齐任何发布文件。

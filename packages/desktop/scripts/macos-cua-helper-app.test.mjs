@@ -312,11 +312,12 @@ test("macOS staging fails closed when the PiP presenter is missing or has the wr
   );
 
   const wrongArchFixture = await createFixture(t);
+  // stager 传入 realpath；macOS 临时目录别名与 Windows junction 不能被误判为 PiP。
+  const nodePath = await realpath(wrongArchFixture.nodeExecutablePath);
   await assert.rejects(
     stageMacCuaHelperApp({
       ...wrongArchFixture,
-      readExecutableArchs: async (path) =>
-        resolve(path) === resolve(wrongArchFixture.nodeExecutablePath) ? ["arm64"] : ["x86_64"],
+      readExecutableArchs: async (path) => (path === nodePath ? ["arm64"] : ["x86_64"]),
     }),
     /must contain only arm64/u,
   );
