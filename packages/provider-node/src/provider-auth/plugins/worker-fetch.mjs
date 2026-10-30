@@ -20,7 +20,8 @@ export async function fetchPluginModel({
   let body = r.body ? new TextDecoder().decode(r.body) : undefined;
   let payload = body ? JSON.parse(body) : {};
   // 内部任务关联只能来自 Host 上下文，不能信任请求 JSON 中同名字段。
-  if (channel === "qoder" || channel === "qoder-cn") delete payload.__lcode_task_key;
+  const workbuddy = channel === "workbuddy" || channel === "workbuddy-ai";
+  if (channel === "qoder" || channel === "qoder-cn" || workbuddy) delete payload.__lcode_task_key;
   const addresses = [loader.baseURL, provider.api, model?.api?.url, model?.provider?.api].filter(
     Boolean,
   );
@@ -56,7 +57,32 @@ export async function fetchPluginModel({
         .digest("hex");
     body = JSON.stringify(payload);
   }
-  const scopedChannel = ["qoder", "qoder-cn", "trae-cn", "trae-global"].includes(channel);
+  if (workbuddy) {
+    // 私有 header/body 不能由调用者伪造会话事实；Host 已冻结 workspace/remote/session/turn。
+    for (const name of [
+      "x-magpie-workbuddy-session",
+      "x-conversation-id",
+      "x-conversation-request-id",
+      "x-lcode-workbuddy-turn",
+    ])
+      headers.delete(name);
+    if (requestSessionKey?.trim() && requestTurnKey?.trim())
+      headers.set(
+        "x-lcode-workbuddy-turn",
+        createHash("sha256")
+          .update(JSON.stringify([requestSessionKey, requestTurnKey]))
+          .digest("hex"),
+      );
+    body = JSON.stringify(payload);
+  }
+  const scopedChannel = [
+    "qoder",
+    "qoder-cn",
+    "trae-cn",
+    "trae-global",
+    "workbuddy",
+    "workbuddy-ai",
+  ].includes(channel);
   const providerSession =
     scopedChannel && requestSessionKey?.trim()
       ? createHash("sha256").update(requestSessionKey).digest("hex")

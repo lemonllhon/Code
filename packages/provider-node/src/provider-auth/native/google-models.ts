@@ -8,6 +8,8 @@ import {
   wait,
   type Json,
   type Fetcher,
+  ProviderRequestError,
+  digest,
 } from "./common.js";
 import { PublicCatalog } from "./catalog-metadata.js";
 import { collapseGoogleModels, googleMetadata } from "./google-capabilities.js";
@@ -127,6 +129,7 @@ export class GoogleModels {
   private readonly metadata: PublicCatalog;
   private variants = new Map<string, Map<string, string>>();
   private loaded = false;
+  private readonly refusedTiers = new Map<string, number>();
   fellBack = false;
   constructor(
     private readonly channel: Channel,
@@ -204,6 +207,11 @@ export class GoogleModels {
       "",
     ];
     for (const tier of tiers) {
+      const key = digest(
+        JSON.stringify([grant.refresh, grant.projectId, grant.paidTier, grant.tier, tier]),
+      );
+      const refusedAt = this.refusedTiers.get(key);
+      if (tier && refusedAt !== undefined && Date.now() - refusedAt < 86400_000) continue;
       try {
         return await this.call(
           grant,
@@ -214,6 +222,16 @@ export class GoogleModels {
       } catch (error) {
         signal.throwIfAborted();
         if (!tier) throw error;
+        // 仅该目录调用中厂商明确拒绝 entitlement 的 400 可记忆；临时网络故障不污染套餐事实。
+        if (
+          error instanceof ProviderRequestError &&
+          error.status === 400 &&
+          ["INVALID_ARGUMENT", "FAILED_PRECONDITION"].includes(error.code)
+        ) {
+          if (this.refusedTiers.size >= 64)
+            this.refusedTiers.delete(this.refusedTiers.keys().next().value!);
+          this.refusedTiers.set(key, Date.now());
+        }
       }
     }
     throw new Error("Antigravity model directory unavailable");

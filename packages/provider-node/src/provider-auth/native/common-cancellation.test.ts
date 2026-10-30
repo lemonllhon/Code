@@ -1,6 +1,39 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { json, requireGrant } from "./common.js";
+import { json, requireGrant, ProviderRequestError } from "./common.js";
+
+test("bounded native errors preserve allowlisted protocol codes without private payloads", async () => {
+  await assert.rejects(
+    json(
+      async () =>
+        Response.json(
+          { error: { code: 400, status: "INVALID_ARGUMENT", message: "fixture-private" } },
+          { status: 400 },
+        ),
+      "https://fixture.invalid",
+    ),
+    (error: unknown) =>
+      error instanceof ProviderRequestError &&
+      error.status === 400 &&
+      error.code === "INVALID_ARGUMENT" &&
+      !error.message.includes("fixture-private"),
+  );
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(65537));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  await assert.rejects(
+    json(async () => new Response(body, { status: 400 }), "https://fixture.invalid"),
+    (error: unknown) => error instanceof ProviderRequestError && error.code === "",
+  );
+  assert.equal(cancelled, true);
+  assert.equal(body.locked, false);
+});
 
 test("native IO never sends a pre-aborted request and rejects a late credential read", async () => {
   const controller = new AbortController();

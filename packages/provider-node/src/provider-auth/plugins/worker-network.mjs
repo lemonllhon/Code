@@ -8,6 +8,7 @@ import { readAuthorizationDiagnostic } from "../authorization-diagnostics.ts";
 import { isPluginAuxiliaryRequest } from "./auxiliary-request.ts";
 import { isPluginRefreshRequest } from "./refresh-policy.mjs";
 import { normalizePluginContentRefusal } from "./content-refusal.mjs";
+import { boundCheckinResponse } from "./checkin-response.mjs";
 import { createHostApiNetworkTransport, resolveHostProxyForUrl } from "../../network-transport.ts";
 
 export function installWorkerNetwork({ scopes, check, workerData, refresh }) {
@@ -72,6 +73,8 @@ export function installWorkerNetwork({ scopes, check, workerData, refresh }) {
     return response.then(
       async (res) => {
         res = await normalizePluginContentRefusal(workerData.channel, res);
+        if (scope?.operation === "checkin")
+          res = boundCheckinResponse(res, scope.controller.signal);
         if (inference) scope.singleAttempt.observe(res.status, res.headers);
         if (scope?.authorization && !res.ok) {
           scope.authorizationDiagnostic = readAuthorizationDiagnostic(

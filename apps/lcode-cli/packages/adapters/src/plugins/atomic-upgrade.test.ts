@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { activateDirectoryAtomically } from "./atomic-directory.js";
+import { getPluginCacheDir, getPluginDataDir } from "./marketplace-files.js";
+
+test("plugin upgrade rolls back atomically, keeps persistent data and never overlays old generated dependencies", async t => {
+  const root = await mkdtemp(join(tmpdir(), "plugin-atomic-upgrade-"));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const target = getPluginCacheDir(root,"fixture","plugin","1");
+  const data = getPluginDataDir(root,"plugin@fixture");
+  const source = join(root,"new-source");
+  await mkdir(join(target,"node_modules"),{recursive:true});
+  await mkdir(source,{recursive:true});
+  await mkdir(data,{recursive:true});
+  await writeFile(join(target,"SKILL.md"),"old skill");
+  await writeFile(join(target,"node_modules","native-artifact"),"old platform dependency");
+  await writeFile(join(source,"SKILL.md"),"new skill");
+  await writeFile(join(data,"state"),"persistent user state");
+  const activation = await activateDirectoryAtomically({sourcePath:source,targetPath:target});
+  assert.equal(await readFile(join(target,"SKILL.md"),"utf8"),"new skill");
+  await assert.rejects(access(join(target,"node_modules")), {code:"ENOENT"});
+  assert.equal(await readFile(join(data,"state"),"utf8"),"persistent user state");
+  await activation.rollback();
+  assert.equal(await readFile(join(target,"SKILL.md"),"utf8"),"old skill");
+  assert.equal(await readFile(join(target,"node_modules","native-artifact"),"utf8"),"old platform dependency");
+  const committed = await activateDirectoryAtomically({sourcePath:source,targetPath:target});
+  await committed.finalize();
+  assert.equal(await readFile(join(target,"SKILL.md"),"utf8"),"new skill");
+  await assert.rejects(access(join(target,"node_modules")), {code:"ENOENT"});
+  assert.equal(await readFile(join(data,"state"),"utf8"),"persistent user state");
+});

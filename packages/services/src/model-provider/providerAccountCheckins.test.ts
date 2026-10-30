@@ -85,6 +85,81 @@ function fixture() {
   };
 }
 
+test("partial gift claims invalidate quota and refresh catalog after releasing the account lock", async () => {
+  const f = fixture();
+  let locked = false,
+    quotas = 0,
+    catalogs = 0;
+  const driver = await f.host.driver();
+  f.host.driver = async () => ({
+    ...driver,
+    checkin: async () => ({
+      outcome: "failed",
+      error: "partial",
+      effects: { quotaChanged: true, catalogChanged: true },
+    }),
+  });
+  f.host.withAccountLock = async (_a, fn) => {
+    locked = true;
+    try {
+      return await fn();
+    } finally {
+      locked = false;
+    }
+  };
+  Object.assign(f.host, {
+    invalidateQuota: () => {
+      quotas++;
+    },
+    refreshCatalog: async () => {
+      assert.equal(locked, false);
+      catalogs++;
+    },
+  });
+  await f.owner.run("a");
+  assert.equal(f.account?.checkin?.result?.outcome, "failed");
+  assert.equal(quotas, 1);
+  assert.equal(catalogs, 1);
+  f.owner.dispose();
+});
+
+for (const channel of ["zai", "bigmodel"])
+  test(`${channel} checks new gift batches after thirty minutes within the same day`, async () => {
+    const f = fixture();
+    f.account!.channelId = channel;
+    f.account!.checkin = { automatic: true };
+    await f.owner.runAutomatic();
+    f.advance(29 * 60_000);
+    await f.owner.runAutomatic();
+    assert.equal(f.claims, 1);
+    f.advance(60_000);
+    await f.owner.runAutomatic();
+    assert.equal(f.claims, 2);
+    f.owner.dispose();
+  });
+
+test("ZCode captcha pauses automatic gift claims but allows a manual retry after solving it", async () => {
+  const f = fixture();
+  let calls = 0;
+  const driver = await f.host.driver();
+  f.account!.channelId = "zai";
+  f.account!.checkin = { automatic: true };
+  f.host.driver = async () => ({
+    ...driver,
+    checkin: async () => {
+      calls++;
+      return { outcome: "captcha" };
+    },
+  });
+  await f.owner.runAutomatic();
+  f.advance(31 * 60_000);
+  await f.owner.runAutomatic();
+  assert.equal(calls, 1);
+  await f.owner.run("a");
+  assert.equal(calls, 2);
+  f.owner.dispose();
+});
+
 for (const outcome of ["done", "failed"] as const)
   test(`campaign ${outcome} validUntil survives midnight and expires at 10:00 even within one natural day`, async () => {
     const f = fixture();

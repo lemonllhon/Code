@@ -17,6 +17,13 @@ export function safeAccountLabel(value: unknown): string | undefined {
     : undefined;
 }
 const explicitIdentity = (grant: AuthGrant, channel: string) => {
+  // WorkBuddy 的 accountId 是可变昵称；个人与企业令牌必须按稳定 uid/企业隔离，旧记录同样推导。
+  if (
+    (channel === "workbuddy" || channel === "workbuddy-ai") &&
+    typeof grant.uid === "string" &&
+    grant.uid.trim()
+  )
+    return `${channel}:${JSON.stringify([grant.uid.trim(), typeof grant.enterpriseId === "string" ? grant.enterpriseId.trim() : ""])}`;
   if (typeof grant.identityKey === "string" && grant.identityKey) return grant.identityKey;
   // Kiro 将同一邮箱的 Google/GitHub 登录视为独立账号；只按邮箱会覆盖另一套凭据和额度。
   const login =
@@ -42,17 +49,29 @@ export function admitProviderAccount(
   grant: AuthGrant,
 ): Pick<ProviderAccountImportResult, "status" | "connectionId"> {
   const key = explicitIdentity(grant, channel.id);
-  const existing = accounts.find((account) => {
+  const workbuddy = channel.id === "workbuddy" || channel.id === "workbuddy-ai";
+  const matches = accounts.filter((account) => {
     if (account.channelId !== channel.id) return false;
     const stored = account.grant as AuthGrant;
     const storedKey = explicitIdentity(stored, channel.id);
     // 旧accountId不是新的账号+组织复合key；只凭同一私有凭据升级，双方明确不同组织则不可合并。
     if (key && storedKey) return key === storedKey;
+    if (workbuddy) {
+      // 元数据不全的旧记录只允许相同凭据迁移；明确不同企业时，即使共用令牌也不能覆盖。
+      if (
+        typeof grant.enterpriseId === "string" &&
+        typeof stored.enterpriseId === "string" &&
+        grant.enterpriseId !== stored.enterpriseId
+      )
+        return false;
+      return sameCredential(grant, stored);
+    }
     if (!key && !storedKey && grant.accountId && stored.accountId)
       return grant.accountId === stored.accountId;
     if (grant.accountId && stored.accountId && grant.accountId !== stored.accountId) return false;
     return sameCredential(grant, stored);
   });
+  const existing = workbuddy && matches.length !== 1 ? undefined : matches[0];
   if (existing) {
     const next = { ...grant };
     // 手工key重登可能不返回身份；同一凭据已确认的稳定身份不能因此丢失，造成下次轮换重复建号。
@@ -63,6 +82,9 @@ export function admitProviderAccount(
     // 同凭据的旧登录返回不完整元数据时，不能擦掉已经确认的登录方式。
     if (channel.id === "kiro" && next.loginProvider === undefined)
       next.loginProvider = existing.grant.loginProvider;
+    if (workbuddy && next.uid === undefined)
+      for (const field of ["uid", "enterpriseId", "enterpriseName"])
+        if (existing.grant[field] !== undefined) next[field] = existing.grant[field];
     if (JSON.stringify(existing.grant) === JSON.stringify(next))
       return { status: "exists", connectionId: existing.connectionId };
     // 同一身份的重新授权更新凭据，但保留connection、启停和用户别名，避免拆散统计归属。

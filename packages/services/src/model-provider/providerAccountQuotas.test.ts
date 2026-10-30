@@ -8,6 +8,7 @@ import { ProviderAccountQuotas } from "./providerAccountQuotas.js";
 import { createProviderAccountContext } from "./providerAccountContext.js";
 import { ProviderAccounts } from "./providerAccounts.js";
 import type { StoredAccount } from "./providerAccountStoreSchema.js";
+import type { ProviderAccountQuotaWindow } from "@lcode/shared";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -39,7 +40,14 @@ for (const percent of [95, 100])
       f.owner.dispose();
     }
   });
-function fixture(quota?: AuthDriver["quota"], beforeRead?: () => void | Promise<void>) {
+function fixture(
+  quota?: AuthDriver["quota"],
+  beforeRead?: () => void | Promise<void>,
+  observeUsage?: (
+    account: StoredAccount,
+    signal: AbortSignal,
+  ) => Promise<ProviderAccountQuotaWindow | undefined>,
+) {
   let time = Date.parse("2026-10-11T04:00:00Z"),
     closed = false;
   const accounts: StoredAccount[] = ["a", "b"].map((connectionId) => ({
@@ -93,6 +101,7 @@ function fixture(quota?: AuthDriver["quota"], beforeRead?: () => void | Promise<
         return run();
       },
       closed: () => closed,
+      observeUsage,
     },
     () => time,
   );
@@ -110,6 +119,48 @@ function fixture(quota?: AuthDriver["quota"], beforeRead?: () => void | Promise<
     counts: () => ({ fetches, locks }),
   };
 }
+
+test("quota accepts its own captured credential rotation without treating it as reauthorization", async () => {
+  const f = fixture(async (context) => {
+    await context.read();
+    const commit = context.captureRefreshCommit!();
+    await commit({ type: "oauth", access: "fixture-next", refresh: "fixture-next-refresh" });
+    return { windows: [{ name: "Weekly", used: 20 }] };
+  });
+  try {
+    const result = await f.owner.get("a");
+    assert.equal(result.status, "ready");
+    assert.equal(result.windows[0]!.usedPercent, 20);
+  } finally {
+    f.owner.dispose();
+  }
+});
+
+test("local usage observation cannot evict a vendor hard limit at the public window cap", async () => {
+  const f = fixture(
+    async () => ({
+      windows: Array.from({ length: 100 }, (_, index) => ({
+        id: `limit-${index}`,
+        name: `Allowance ${index}`,
+        used: index === 99 ? 100 : 0,
+      })),
+    }),
+    undefined,
+    async () => ({ id: "local", name: "Local", kind: "informational", used: 1 }),
+  );
+  f.accounts[0]!.channelId = "workbuddy-ai";
+  try {
+    const result = await f.owner.get("a");
+    assert.equal(result.windows.length, 100);
+    assert.equal(result.windows.find((w) => w.id === "limit-99")?.usedPercent, 100);
+    assert.equal(
+      result.windows.some((w) => w.id === "local"),
+      false,
+    );
+  } finally {
+    f.owner.dispose();
+  }
+});
 
 test("a recovery read cannot force-refresh a newer reading after its asynchronous account check", async () => {
   let calls = 0,

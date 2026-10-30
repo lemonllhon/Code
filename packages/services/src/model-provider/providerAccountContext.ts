@@ -9,9 +9,30 @@ export function createProviderAccountContext(
   account: StoredAccount,
   signal?: AbortSignal,
   ownerActive: () => boolean = () => true,
+  publish?: () => Promise<unknown>,
 ): AuthDriverContext & { isCurrent(current: StoredAccount): boolean } {
   let generation = account.generation;
   const restoreEpoch = account.restoreEpoch;
+  const reportSignIn = async (
+    status: "expired" | "kept" | "renewed",
+    expectedGeneration: number,
+    rotating = false,
+  ) => {
+    if (!rotating) signal?.throwIfAborted();
+    await store.mutate((accounts) => {
+      if (!rotating) signal?.throwIfAborted();
+      const current = accounts.find((item) => item.connectionId === account.connectionId);
+      if (
+        !ownerActive() ||
+        !current?.enabled ||
+        current.generation !== expectedGeneration ||
+        current.restoreEpoch !== restoreEpoch
+      )
+        throw new Error("Stale account sign-in report");
+      current.authorizationStatus = status;
+    });
+    await publish?.();
+  };
   const writeGrant = async (
     grant: AuthGrant,
     rotating: boolean,
@@ -56,20 +77,10 @@ export function createProviderAccountContext(
       const expectedGeneration = generation;
       return (grant) => writeGrant(grant, true, expectedGeneration);
     },
-    reportSignIn: async (status) => {
-      signal?.throwIfAborted();
-      await store.mutate((accounts) => {
-        signal?.throwIfAborted();
-        const current = accounts.find((item) => item.connectionId === account.connectionId);
-        if (
-          !current ||
-          !current.enabled ||
-          current.generation !== generation ||
-          current.restoreEpoch !== restoreEpoch
-        )
-          throw new Error("Stale account sign-in report");
-        current.authorizationStatus = status;
-      });
+    captureSignInReport: () => {
+      const expectedGeneration = generation;
+      return (status) => reportSignIn(status, expectedGeneration, true);
     },
+    reportSignIn: (status) => reportSignIn(status, generation),
   };
 }

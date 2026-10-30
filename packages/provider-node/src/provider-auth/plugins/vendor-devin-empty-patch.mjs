@@ -1,7 +1,7 @@
 import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 
 /** usage 不是模型内容；在成功头之前检查，重试仍归原 Runner，不能在这里重发 POST。 */
-export function patchDevinEmptyReply(source) {
+export function patchDevinFrames(source) {
   // async generator.return 会排在 pending read 后；先取消 reader，才能真正中断等待并归还句柄。
   source = replacePinnedRegion(
     source,
@@ -51,6 +51,11 @@ export function patchDevinEmptyReply(source) {
 
 `,
   );
+  return source;
+}
+
+export function patchDevinEmptyReply(source) {
+  source = patchDevinFrames(source);
   source = replacePinned(
     source,
     "  if (!usage.output) usage.output = Math.floor((said + 3) / 4)",

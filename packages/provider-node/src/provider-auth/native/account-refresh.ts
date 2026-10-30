@@ -19,6 +19,7 @@ export class NativeAccountRefresh {
       missingRefreshMessage: string;
       exchange(grant: AuthGrant, signal: AbortSignal): Promise<AuthGrant>;
       afterCommit?(previous: AuthGrant, next: AuthGrant): Promise<void>;
+      isPermanentFailure?(error: unknown): boolean;
     },
   ) {}
 
@@ -53,9 +54,17 @@ export class NativeAccountRefresh {
       detached ? undefined : context.signal,
     );
     const commit = detached ? context.captureRefreshCommit!() : context.write.bind(context);
+    const report = context.captureSignInReport?.() ?? context.reportSignIn?.bind(context);
     const operation = Promise.resolve().then(async () => {
       signal.throwIfAborted();
-      const next = await this.options.exchange(grant, signal);
+      let next: AuthGrant;
+      try {
+        next = await this.options.exchange(grant, signal);
+      } catch (error) {
+        // 仅协议明确的永久失效可退出；用开始时的 CAS，旧失败不能污染新授权。
+        if (!signal.aborted && this.options.isPermanentFailure?.(error)) await report?.("expired");
+        throw error;
+      }
       signal.throwIfAborted();
       await commit(next);
       await this.options.afterCommit?.(grant, next);

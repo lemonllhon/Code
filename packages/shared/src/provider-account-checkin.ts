@@ -16,6 +16,13 @@ export const providerCheckinReplySchema = z
     credit: z.number().finite().nonnegative().optional(),
     streak: z.number().int().nonnegative().optional(),
     validUntil: z.string().datetime({ offset: true }).optional(),
+    effects: z
+      .object({
+        quotaChanged: z.boolean().optional(),
+        catalogChanged: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
     error: z
       .enum(["request_failed", "sign_in_required", "partial", "dependency_required"])
       .optional(),

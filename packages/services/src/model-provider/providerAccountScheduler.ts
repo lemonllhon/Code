@@ -7,13 +7,18 @@ import {
   readRateLimitHint,
   readRateLimitScope,
   type RoutingCandidate,
-  type RoutingWindow,
   type ProviderRoutingPolicy,
 } from "@lcode/provider";
 import { routingInvocationSchema, type RoutingInvocation, type RoutingUsage } from "@lcode/shared";
 import type { AuthModel } from "@lcode/provider-node";
+import { providerAccountRoutingWindows } from "./providerAccountRoutingWindows.js";
 import { ProviderRoutingFeedback } from "./providerRoutingFeedback.js";
 import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
+import {
+  codexCreditHint,
+  codexCreditResponse,
+  recoverCodexCredit,
+} from "./providerAccountCreditRecovery.js";
 
 interface Account {
   connectionId: string;
@@ -105,64 +110,14 @@ export class ProviderAccountScheduler {
         account.generation,
         account.routingEpoch,
       );
-      // ZCode 的余额 bucket 使用小写模型名，目录保留 GLM 大写；沿驱动同一匹配规则，避免漏掉限额。
-      const matchesModel = (id: string) =>
-        id === model.id ||
-        ((channel === "zai" || channel === "bigmodel") &&
-          id.toLowerCase() === model.id.toLowerCase());
-      const windows: RoutingWindow[] = (cached?.value.windows ?? [])
-        .filter(
-          (window) =>
-            (!window.modelId || matchesModel(window.modelId)) &&
-            (!window.includedModelIds || window.includedModelIds.some(matchesModel)) &&
-            !window.excludedModelIds?.some(matchesModel) &&
-            !(
-              channel === "copilot" &&
-              (window.id === "completions" ||
-                (window.id === "premium_interactions" &&
-                  model.billing?.kind === "multiplier" &&
-                  model.billing.multiplier === 0 &&
-                  (!model.billing.validUntil || Date.parse(model.billing.validUntil) > now)))
-            ),
-        )
-        .map((window) => {
-          const sharedPool =
-            (window.scope === "organization" || window.scope === "shared") && window.quotaPoolId;
-          const resourceId = JSON.stringify([
-            channel,
-            sharedPool ? window.scope : "account",
-            sharedPool || account.connectionId,
-            window.id,
-            window.unit ?? null,
-          ]);
-          if (window.unit === "requests") demands[resourceId] = 1;
-          const resetAt = window.resetAt ? Date.parse(window.resetAt) : undefined;
-          return {
-            resourceId,
-            shared: Boolean(sharedPool),
-            instanceId:
-              window.instanceId ??
-              (window.resetMode === "fixed" ? window.resetAt : undefined) ??
-              "unverified-period",
-            stableId: window.stableId ?? !/^window-|^group-|^bucket-/u.test(window.id),
-            resetMode: window.resetMode ?? "unknown",
-            revision: cached!.revision,
-            kind:
-              window.unlimited || window.id === "reset-credits"
-                ? "informational"
-                : (window.kind ?? "unknown"),
-            quality:
-              cached!.value.stale || (resetAt !== undefined && resetAt <= now)
-                ? "stale"
-                : (window.quality ?? (cached!.value.partial ? "partial" : "fresh")),
-            remaining: window.remaining,
-            limit: window.limit,
-            usedPercent: window.usedPercent,
-            unit: window.unit,
-            resetAt,
-            ...(window.expiresAt ? { expiresAt: Date.parse(window.expiresAt) } : {}),
-          };
-        });
+      const windows = providerAccountRoutingWindows(
+        channel,
+        account.connectionId,
+        model,
+        cached,
+        demands,
+        now,
+      );
       // 鉴权故障随原凭据退休；两层阻断都检查，避免失效鉴权项遮住有效的模型冷却。
       const blocked = [
         this.blocked.get(account.connectionId),
@@ -193,6 +148,7 @@ export class ProviderAccountScheduler {
         account.routingEpoch ?? 0,
       ]);
       const all = [providerKey, accountKey, modelKey, ...shared];
+      if (channel === "codex") recoverCodexCredit(this.recovery, accountKey, cached, now);
       recoveryKeys.set(account.connectionId, {
         all,
         account: accountKey,
@@ -279,6 +235,25 @@ export class ProviderAccountScheduler {
       },
     };
     const selected = candidates.find((candidate) => candidate.id === lease.routeId)!;
+    const selectedAccount = routes.find(
+      (route) => route.account.connectionId === lease.routeId,
+    )!.account;
+    const quota = () =>
+      this.quotas.peek(
+        selectedAccount.connectionId,
+        selectedAccount.generation,
+        selectedAccount.routingEpoch,
+      );
+    const creditFailure = (response?: Response) => {
+      if (channel !== "codex") return;
+      this.recovery.fail(
+        permit,
+        [resources.account],
+        this.now() +
+          (response ? readRateLimitHint(response.headers, this.now()).delayMs : 5 * 3600000),
+        codexCreditHint(quota()),
+      );
+    };
     try {
       feedbackHandle = this.feedback.retain(JSON.stringify(context), (usage) => {
         const actualDemands: Record<string, number> = {};
@@ -296,6 +271,7 @@ export class ProviderAccountScheduler {
             affected(usage.rateLimitScope, usage.statusCode),
             this.now() + (usage.retryAfterMs ?? 1000),
           );
+        if (usage.statusCode === 402) creditFailure();
         lease.observeUsage({
           outcome: usage.outcome,
           statusCode: usage.statusCode,
@@ -311,7 +287,11 @@ export class ProviderAccountScheduler {
     return {
       lease,
       plan,
+      normalizeResponse: (response: Response) =>
+        codexCreditResponse(response, channel, quota(), this.now()),
       observeHeaders: (response: Response) => {
+        // 在响应头阶段登记账号冷却；Agent 的额度恢复反馈与物理结束均不能重复延长同一次失败。
+        if (response.status === 402) creditFailure(response);
         const cache = readRoutingCacheFacts(response.headers, this.now());
         if (cache) this.cacheFacts.set(cacheKey(lease.routeId), cache);
       },

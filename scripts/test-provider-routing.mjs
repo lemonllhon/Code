@@ -17,7 +17,7 @@ const groups = [
   ["packages/ui/src/settings/model-provider-section", /^providerApiKey(?:s|Import)\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/native",
-    /^(?:routing-single-attempt|copilot-auto.*|copilot-manual|google-refresh|absorption-20261024)\.test\.ts$/u,
+    /^(?:routing-single-attempt|copilot-auto.*|copilot-manual|google-refresh|google-tier-cache|openai-refresh|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
   ],
   [
     "packages/services/src/lcode-agent",
@@ -27,7 +27,7 @@ const groups = [
   ["packages/services/src/plugins", /^pluginManagementService\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/plugins",
-    /^(?:authorization-progress|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|oauth-upgrade|kiro-image|checkin-reply|quota-.*|transport-(?:children|close))\.test\.(?:ts|mjs)$/u,
+    /^(?:authorization-progress|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-20261030-fixtures|kiro-image|checkin-reply|quota-.*|transport-(?:children|close))\.test\.(?:ts|mjs)$/u,
   ],
   ["packages/provider-node/src", /^process-tree\.test\.ts$/u],
   [
@@ -75,9 +75,13 @@ const files = process.argv.includes("--ui")
         "packages/provider-node/src/provider-auth/plugins/vendor-stream-followup.test.mjs",
         "apps/lcode-cli/packages/adapters/src/model/content-refusal.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/oauth-quota-recovery-runner.test.ts",
+        "apps/lcode-cli/packages/adapters/src/model/oauth-codex-credit-runner.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/oauth-routing-http-production.test.ts",
         "scripts/workbuddy-quota-routing.test.mjs",
         "scripts/provider-oauth-upgrade.test.mjs",
+        "scripts/provider-oauth-20261030.test.mjs",
+        "scripts/skill-generated-directories.test.mjs",
+        "apps/lcode-cli/packages/adapters/src/plugins/atomic-upgrade.test.ts",
         "scripts/provider-quota-completeness.test.mjs",
         "scripts/provider-quota-scopes.test.mjs",
         "scripts/provider-quota-components.test.mjs",

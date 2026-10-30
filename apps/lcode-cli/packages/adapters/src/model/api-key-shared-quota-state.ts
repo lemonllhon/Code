@@ -55,6 +55,7 @@ export const sharedQuotaStateSchema = z.strictObject({
     z.strictObject({
       revision: z.number().int().nonnegative(),
       failedFrom: z.number().int().nonnegative().optional(),
+      recoveryHint: z.string().min(1).max(8192).optional(),
       retryAt: amount,
       phase: z.enum(["healthy", "cooling", "probing", "uncertain"]),
       probe: identifier.optional(),

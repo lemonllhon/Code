@@ -35,6 +35,61 @@ export function joinedSignal(...signals: (AbortSignal | undefined)[]): AbortSign
   return AbortSignal.any(signals.filter((signal): signal is AbortSignal => signal !== undefined));
 }
 
+/** 只保留允许的错误码，避免刷新失败把 token/身份或远端正文带到日志。 */
+export class ProviderRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code = "",
+  ) {
+    super(`Provider request failed (HTTP ${status})`);
+  }
+}
+async function errorCode(response: Response, signal?: AbortSignal): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const abort = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal?.addEventListener("abort", abort, { once: true });
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > 65_536) return "";
+      chunks.push(part.value);
+    }
+    const raw = record(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    const nested = record(raw.error);
+    const code =
+      typeof raw.error === "string"
+        ? raw.error
+        : typeof nested.code === "string"
+          ? nested.code
+          : (nested.status ?? raw.code);
+    return [
+      "invalid_grant",
+      "refresh_token_expired",
+      "refresh_token_reused",
+      "refresh_token_invalidated",
+      "INVALID_ARGUMENT",
+      "FAILED_PRECONDITION",
+    ].includes(String(code))
+      ? String(code)
+      : "";
+  } catch {
+    signal?.throwIfAborted();
+    return "";
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 export async function json(fetcher: Fetcher, url: string, init: RequestInit = {}): Promise<Json> {
   init.signal?.throwIfAborted();
   const response = await fetcher(url, { ...init, redirect: "error" });
@@ -48,9 +103,11 @@ export async function json(fetcher: Fetcher, url: string, init: RequestInit = {}
     init.signal.throwIfAborted();
   }
   if (!response.ok) {
-    await response.body?.cancel();
     // 授权响应可能包含 token 或邮箱，不把远端正文拼接到可见错误。
-    throw new Error(`Provider request failed (HTTP ${response.status})`);
+    throw new ProviderRequestError(
+      response.status,
+      await errorCode(response, init.signal ?? undefined),
+    );
   }
   const payload: unknown = await response.json();
   init.signal?.throwIfAborted();
@@ -62,10 +119,14 @@ export async function postForm(
   url: string,
   form: Record<string, string>,
   signal?: AbortSignal,
+  headers?: RequestInit["headers"],
 ): Promise<Json> {
+  const merged = new Headers(headers);
+  merged.set("content-type", "application/x-www-form-urlencoded");
+  merged.set("accept", "application/json");
   return json(fetcher, url, {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    headers: merged,
     body: new URLSearchParams(form),
     signal,
   });

@@ -145,6 +145,8 @@ export class ProviderAccountTransport {
               "retry-after",
               "retry-after-ms",
               "x-lcode-rate-limit-scope",
+              "x-lcode-credit-exhausted",
+              "x-lcode-quota-reset-at",
               "x-zcode-connection-id",
               "x-zcode-routing-strategy",
               "x-zcode-routing-reason",

@@ -34,6 +34,9 @@ function pluginWindow(
     if (!Object.hasOwn(value, canonical) && Object.hasOwn(value, legacy))
       scoped[canonical] = value[legacy];
   if (value.aside !== true) return scoped;
+  // 角色由固定 Cursor hook 的计费分支提供；任意 aside 仍不具有放宽权限。
+  if (channel === "cursor" && ["included", "on-demand"].includes(String(value.billingRole)))
+    return { ...scoped, kind: "informational" };
   const name = typeof value.name === "string" ? value.name : "";
   const zcode = channel === "bigmodel" || channel === "zai";
   const hint =

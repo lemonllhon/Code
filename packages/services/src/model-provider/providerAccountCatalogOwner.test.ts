@@ -85,6 +85,39 @@ function fixture() {
     },
   };
 }
+test("Codex background catalog maintenance is daily while manual refresh remains immediate", async () => {
+  const f = fixture();
+  f.rows[0]!.channelId = "codex";
+  await f.owner.scan();
+  f.advance(3600_000);
+  await f.owner.scan();
+  assert.equal(f.calls, 1);
+  await f.owner.refresh("a");
+  assert.equal(f.calls, 2);
+  f.advance(24 * 3600_000);
+  await f.owner.scan();
+  assert.equal(f.calls, 3);
+  f.owner.dispose();
+});
+
+test("a committed gift change cannot be swallowed by a pre-existing catalog flight", async () => {
+  const f = fixture();
+  let release!: () => void;
+  f.hold(
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
+  const before = f.owner.refresh("a");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const after = f.owner.refreshAfterChange("a");
+  assert.equal(f.calls, 1);
+  release();
+  await Promise.all([before, after]);
+  assert.equal(f.calls, 2);
+  assert.equal(f.rows[0]!.models[0]!.id, "model-2");
+  f.owner.dispose();
+});
 test("catalog scans only stale enabled accounts, coalesces manual refresh, and retains successful metadata on fallback", async () => {
   const f = fixture();
   await f.owner.scan();

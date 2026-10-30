@@ -18,6 +18,7 @@ import {
   joinedSignal,
   json,
   postForm,
+  ProviderRequestError,
   record,
   text,
   type Fetcher,
@@ -58,6 +59,11 @@ export class GoogleAuthDriver implements AuthDriver {
       localIO: this.localIO,
       isFresh: (grant) => Boolean(grant.access && (grant.expires ?? 0) > Date.now() + 120_000),
       missingRefreshMessage: "Google sign-in expired; sign in again",
+      // Google 明确的 invalid_grant 才说明授权已撤销；代理和暂时拒绝不能使账号退出。
+      isPermanentFailure: (error) =>
+        error instanceof ProviderRequestError &&
+        error.status === 400 &&
+        error.code === "invalid_grant",
       exchange: async (grant, signal) => {
         const app = APPS[this.channel];
         const token = await postForm(

@@ -40,6 +40,15 @@ export const providerAccountRelayHeadSchema = z
       .object({
         "content-type": z.string().optional(),
         "retry-after": z.string().optional(),
+        "retry-after-ms": z.string().optional(),
+        "x-lcode-rate-limit-scope": z
+          .enum(["key", "model", "pool", "provider", "shared"])
+          .optional(),
+        "x-lcode-credit-exhausted": z.literal("codex").optional(),
+        "x-lcode-quota-reset-at": z
+          .string()
+          .regex(/^\d{1,16}$/u)
+          .optional(),
         "x-zcode-connection-id": z.string().optional(),
         "x-zcode-routing-strategy": z.string().optional(),
         "x-zcode-routing-reason": z.string().optional(),

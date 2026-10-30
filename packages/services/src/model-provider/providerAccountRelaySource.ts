@@ -2,6 +2,7 @@ import {
   PROVIDER_ACCOUNT_RELAY_CHUNK_BYTES,
   PROVIDER_ACCOUNT_RELAY_MAX_BODY_BYTES,
   providerAccountRelayOpenSchema,
+  providerAccountRelayHeadSchema,
   providerAccountRelayRequestIdSchema,
   routingUsageSchema,
   type ProviderAccountRelayOpen,
@@ -118,12 +119,20 @@ export function createProviderAccountRelaySource(accounts: ProviderAccounts): {
         for (const key of [
           "content-type",
           "retry-after",
+          "retry-after-ms",
+          "x-lcode-rate-limit-scope",
+          "x-lcode-credit-exhausted",
+          "x-lcode-quota-reset-at",
           "x-zcode-connection-id",
           "x-zcode-routing-strategy",
           "x-zcode-routing-reason",
-        ]) {
+        ] as const) {
           const value = response.headers.get(key);
-          if (value) headers[key] = value;
+          // 辅助事实逐字段校验；未知限流头不能让严格 DTO 拒绝原本成功的模型响应。
+          const parsed = providerAccountRelayHeadSchema.shape.headers.shape[key].safeParse(
+            value ?? undefined,
+          );
+          if (parsed.success && parsed.data !== undefined) headers[key] = parsed.data;
         }
         return { status: response.status, headers };
       } catch {

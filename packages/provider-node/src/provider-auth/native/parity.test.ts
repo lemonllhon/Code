@@ -134,10 +134,11 @@ test("Antigravity tries paid, current and no entitlement and respects picker ord
     return {
       models: {
         a: { displayName: "A" },
-        b: { displayName: "B", disabled: true },
+        b: { displayName: "B" },
+        c: { displayName: "C", disabled: true },
         "gemini-2.5-pro": {},
       },
-      agentModelSorts: [{ groups: [{ modelIds: ["b", "a"] }] }],
+      agentModelSorts: [{ groups: [{ modelIds: ["b", "c", "a"] }] }],
     };
   });
   const found = await models.models(

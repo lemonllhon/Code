@@ -299,7 +299,7 @@
     "file": "packages/provider-node/src/provider-auth/vendor/LICENSE",
     "sha256": "bebc3d1ec74f197b010ed6f6b6743dbae73fe4865d71bd0670b0a4e203056679",
     "importRevision": "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a",
-    "provenance": "Base runtime module snapshots and exact package versions are recorded in provider-auth/vendor/manifest.json; the generated worker embeds these verified source snapshots. The six per-package overrides and additional Qoder and Zen Free notices are registered separately.",
+    "provenance": "Base runtime snapshots and exact per-package revision overrides are recorded in provider-auth/vendor/manifest.json; the generated worker embeds these verified source snapshots. Later OAuth upgrades and additional Qoder and Zen Free notices are registered separately.",
     "roots": [
       "packages/provider-node/src/provider-auth/vendor",
       "packages/provider-node/src/provider-auth/plugins/zcode-local.mjs",
@@ -560,6 +560,84 @@
       "packages/provider-node/src/monthly-quota.ts"
     ],
     "scope": "Upstream-derived protocol rules only, with local validation, response ownership and cooldown integration.",
+    "license": "MIT"
+  },
+  {
+    "id": "Magpie OAuth provider upgrades 2026-10-30",
+    "referenceRevision": "8ebbaa58809057ec8f0955403c3bb9be55267017",
+    "importRevision": "8ebbaa58809057ec8f0955403c3bb9be55267017",
+    "source": "https://raw.githubusercontent.com/magpie-community/plugins/8ebbaa58809057ec8f0955403c3bb9be55267017/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/vendor/LICENSE",
+    "sha256": "bebc3d1ec74f197b010ed6f6b6743dbae73fe4865d71bd0670b0a4e203056679",
+    "provenance": "Exact Git runtime bytes, versions, per-package pins and SHA-256 are in vendor/manifest.json. The retained common LICENSE preserves historical CRLF bytes. Local billing roles, check-in effects, cancellation, session attribution and single inference permit patches apply only after hash verification. CatPaw, Loomy and OrcaTerm are excluded.",
+    "roots": [
+      "packages/provider-node/src/provider-auth/vendor/cline",
+      "packages/provider-node/src/provider-auth/vendor/commandcode",
+      "packages/provider-node/src/provider-auth/vendor/cursor",
+      "packages/provider-node/src/provider-auth/vendor/devin",
+      "packages/provider-node/src/provider-auth/vendor/factory",
+      "packages/provider-node/src/provider-auth/vendor/grok",
+      "packages/provider-node/src/provider-auth/vendor/kiro",
+      "packages/provider-node/src/provider-auth/vendor/mimo",
+      "packages/provider-node/src/provider-auth/vendor/minimax",
+      "packages/provider-node/src/provider-auth/vendor/qoder",
+      "packages/provider-node/src/provider-auth/vendor/trae",
+      "packages/provider-node/src/provider-auth/vendor/workbuddy",
+      "packages/provider-node/src/provider-auth/vendor/zcode",
+      "packages/provider-node/src/provider-auth/vendor/zed",
+      "packages/provider-node/src/provider-auth/plugins/vendor-oauth-20261030-patch.mjs",
+      "packages/provider-node/src/provider-auth/plugins/vendor-current-provider-patch.mjs",
+      "packages/provider-node/src/provider-auth/plugins/worker-source.ts"
+    ],
+    "scope": "Existing OAuth plugin runtime and bounded compatibility patches; account state, usage storage and routing orchestration are local implementations.",
+    "license": "MIT"
+  },
+  {
+    "id": "Magpie native OAuth protocol review 2026-10-30",
+    "referenceRevision": "99c2567cfa52aa9cd986b1ba7d954891695a7e03",
+    "importRevision": "99c2567cfa52aa9cd986b1ba7d954891695a7e03",
+    "source": "https://raw.githubusercontent.com/yetone/magpie/99c2567cfa52aa9cd986b1ba7d954891695a7e03/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/native/LICENSE.magpie",
+    "sha256": "79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572",
+    "provenance": "Reviewed Codex explicit permanent refresh rejection codes, native client headers and account/project/tier-scoped Antigravity entitlement refusal cache. Host credential CAS, detached completion and daily catalog maintenance remain local owner mechanisms.",
+    "roots": [
+      "packages/provider-node/src/provider-auth/native/openai-refresh.ts",
+      "packages/provider-node/src/provider-auth/native/openai.ts",
+      "packages/provider-node/src/provider-auth/native/google-models.ts"
+    ],
+    "scope": "Upstream-derived protocol semantics only; no Magpie gateway, credential database or usage ledger is imported.",
+    "license": "MIT"
+  },
+  {
+    "id": "Magpie OAuth incremental upgrades 2026-10-30",
+    "referenceRevision": "f6412abc6f6cb4808fc380ef6a3a3f5e870790b1",
+    "importRevision": "f6412abc6f6cb4808fc380ef6a3a3f5e870790b1",
+    "source": "https://raw.githubusercontent.com/magpie-community/plugins/f6412abc6f6cb4808fc380ef6a3a3f5e870790b1/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/vendor/LICENSE",
+    "sha256": "bebc3d1ec74f197b010ed6f6b6743dbae73fe4865d71bd0670b0a4e203056679",
+    "provenance": "Exact WorkBuddy 0.2.1 and ZCode 0.1.36 runtime bytes, versions and hashes are pinned in vendor/manifest.json. Local stable identity, desktop identity checks, gift resource identities and single inference boundaries remain verified build-copy patches.",
+    "roots": [
+      "packages/provider-node/src/provider-auth/vendor/workbuddy",
+      "packages/provider-node/src/provider-auth/vendor/zcode",
+      "packages/provider-node/src/provider-auth/plugins/vendor-current-provider-patch.mjs",
+      "packages/provider-node/src/provider-auth/plugins/worker-source.ts"
+    ],
+    "scope": "Two existing OAuth plugin runtimes and bounded local compatibility glue only.",
+    "license": "MIT"
+  },
+  {
+    "id": "Magpie credit recovery review 2026-10-30",
+    "referenceRevision": "1534474c8ee1f7e1d45e2574c463a8cb11bd466e",
+    "importRevision": "1534474c8ee1f7e1d45e2574c463a8cb11bd466e",
+    "source": "https://raw.githubusercontent.com/yetone/magpie/1534474c8ee1f7e1d45e2574c463a8cb11bd466e/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/native/LICENSE.magpie",
+    "sha256": "79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572",
+    "provenance": "Reviewed Codex 402 reset precedence and credit recovery, earlier independent candidate recovery, and effort preservation. LCode implements these semantics in its existing Host, Recovery and Runner owners without importing a gateway, credential store or ledger.",
+    "roots": [
+      "packages/services/src/model-provider/providerAccountCreditRecovery.ts",
+      "packages/provider/src/routing/scheduler.ts"
+    ],
+    "scope": "Upstream-informed protocol and scheduling rules; implementation and state ownership remain local.",
     "license": "MIT"
   }
 ]

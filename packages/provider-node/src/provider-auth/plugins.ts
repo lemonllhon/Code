@@ -160,6 +160,8 @@ function createDriver(
       "minimax-code-global",
       "qoder",
       "qoder-cn",
+      "zai",
+      "bigmodel",
     ].includes(channel)
       ? {
           checkin: (context: import("./driver.js").AuthDriverContext) =>

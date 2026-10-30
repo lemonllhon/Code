@@ -24,6 +24,7 @@ interface CheckinHost {
   publish(): Promise<unknown>;
   activityChanged(): void;
   invalidateQuota(id: string): void;
+  refreshCatalog?(id: string): Promise<unknown>;
 }
 const EVERY = 30 * 60_000,
   START_AFTER = 2 * 60_000,
@@ -145,13 +146,15 @@ export class ProviderAccountCheckins {
     const age = this.now() - Date.parse(last.at);
     if (age < 0) return false;
     // 原生依赖/重新登录只能由用户修复；过期活动时间不能重新启动当天的自动重试。
-    if (automatic && last.day === providerCheckinDay(this.now()) && checkinRequiresAction(last))
-      return true;
+    // 验证码只能在官方应用完成；自动扫描暂停，用户解决后仍可从原命令手动重试。
+    if (last.day === providerCheckinDay(this.now()) && checkinRequiresAction(last))
+      return automatic;
     // 活动窗口可能跨自然日；厂商明确的截止时间优先，过期仍允许当日再次领取。
     if (last.validUntil) return Date.parse(last.validUntil) > this.now();
     if (last.day !== providerCheckinDay(this.now())) return false;
     if (last.outcome === "failed") return automatic && age < EVERY;
-    if (["qoder", "qoder-cn"].includes(account.channelId)) return automatic && age < EVERY;
+    if (["qoder", "qoder-cn", "zai", "bigmodel"].includes(account.channelId))
+      return automatic && age < EVERY;
     return true;
   }
   private async perform(
@@ -160,6 +163,7 @@ export class ProviderAccountCheckins {
     automatic: boolean,
   ): Promise<void> {
     let timedOut = false;
+    let refreshCatalog = false;
     const timer = setTimeout(() => {
       if (!controller.signal.aborted) {
         timedOut = true;
@@ -216,9 +220,11 @@ export class ProviderAccountCheckins {
         if (
           reply.outcome === "claimed" ||
           reply.outcome === "done" ||
+          reply.effects?.quotaChanged === true ||
           (reply.error === "partial" && (reply.credit ?? 0) > 0)
         )
           this.host.invalidateQuota(account.connectionId);
+        refreshCatalog = reply.effects?.catalogChanged === true;
         const details = {
           connectionId: account.connectionId,
           channelId: account.channelId,
@@ -229,6 +235,9 @@ export class ProviderAccountCheckins {
         if (reply.outcome === "failed") log.warn(undefined, "Check-in failed", details);
         else log.info(undefined, "Check-in completed", details);
       });
+      // 签到与目录共用账号锁；副作用提交后释放锁，再经原目录 owner 刷新，避免重入死锁。
+      if (refreshCatalog && !controller.signal.aborted && !this.disposed && !this.host.closed())
+        await this.host.refreshCatalog?.(account.connectionId);
     } catch {
       if (!controller.signal.aborted && !this.disposed)
         log.warn(undefined, "Check-in admission failed", { channelId: account.channelId });

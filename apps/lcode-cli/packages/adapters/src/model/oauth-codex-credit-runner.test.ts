@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { classifyModelFailure } from "./failure-classifier.js";
+import { routingFailure } from "./routing-feedback.js";
+import { runGenerateText } from "./runner-generate.js";
+import { runStreamText } from "./runner-stream.js";
+import { defaultRuntime, type ResolvedAiSdkModel } from "./runner-runtime.js";
+import { createProviderBusinessErrorFetch } from "./model-execution.js";
+
+test("only Host-attributed Codex 402 is retryable; feedback never releases committed or cancelled work", () => {
+  for (const marked of [true, false]) {
+    const headers: Record<string, string> = marked ? { "x-lcode-credit-exhausted": "codex", "x-lcode-rate-limit-scope": "key", "retry-after": "18000" } : {};
+    const failure = classifyModelFailure({ statusCode: 402, responseHeaders: headers, data: { error: { code: "insufficient_quota", message: "fixture" } } });
+    assert.equal(failure.retryable, marked);
+    if (marked) assert.equal(failure.retryAfterMs, 0);
+    const usage = routingFailure(402, headers);
+    assert.equal(usage.replaySafeFailure, marked);
+    assert.equal(routingFailure(402, headers, true).replaySafeFailure, false);
+    assert.equal(routingFailure(402, headers, false, true).replaySafeFailure, false);
+  }
+});
+
+for (const mode of ["generate", "stream"] as const)
+  test(`${mode}: Codex 402 replans inside the original budget and preserves effort, speed and source history`, { timeout: 3000 }, async () => {
+    let posts = 0, feedback = 0, tickets = 0;
+    const options: unknown[] = [];
+    const messages = [{ role: "user" as const, content: "Keep the original instruction and history." }];
+    const before = JSON.stringify(messages);
+    const provider = createOpenAICompatible({ name: "fixture", baseURL: "https://fixture.invalid", apiKey: "fixture", fetch: createProviderBusinessErrorFetch({providerId:"oauth:codex",providerKind:"openai-compatible",localRouting:true,fetch: async () => {
+      posts++;
+      if (posts === 1) return Response.json({ error: { code:"insufficient_quota", message: "fixture exhausted" } }, { status: 402, headers: { "x-lcode-credit-exhausted": "codex", "x-lcode-rate-limit-scope": "key", "retry-after": "18000" } });
+      return mode === "generate" ? Response.json({ id: "fixture", choices: [{ message: { role: "assistant", content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }) : new Response('data: {"id":"fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":null}]}\n\ndata: {"id":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { "content-type": "text/event-stream" } });
+    }}) });
+    const resolved = { providerId: "oauth:codex", modelId: "fixture", providerKind: "openai-compatible", model: provider.chatModel("fixture"), providerOptions: { fixture: { reasoningEffort: "low" } }, properties: { contextWindow: 1024, inputFormat: { text: true }, outputFormat: { text: true } }, observeRoutingFailure: async () => { feedback++; } } as unknown as ResolvedAiSdkModel;
+    const input = {
+      env: { LCODE_RUNTIME_ENV: "test" }, modelIoFullRetentionEnabled: false, resolved,
+      resolveModel: () => { tickets++; return resolved; },
+      runtime: { ...defaultRuntime,
+        generateText: ((opts) => { options.push(structuredClone(opts.providerOptions)); return defaultRuntime.generateText(opts); }) as typeof defaultRuntime.generateText,
+        streamText: ((opts) => { options.push(structuredClone(opts.providerOptions)); return defaultRuntime.streamText(opts); }) as typeof defaultRuntime.streamText,
+      },
+      retry: { maxAttempts: 2, baseDelayMs: 0, maxDelayMs: 0, backoffFactor: 1, jitter: false },
+      request: { messages, maxOutputTokens: 16, providerOptions: { fixture: { reasoningEffort: "high", serviceTier: "priority" } } },
+      streamIdleTimeoutMs: 1000,
+    };
+    let text = "";
+    if (mode === "generate") text = (await runGenerateText(input)).text;
+    else for await (const event of runStreamText(input)) {
+      if (event.type === "text_delta") text += event.text;
+      if (event.type === "error") throw event.error;
+    }
+    assert.equal(text, "ok");
+    assert.equal(posts, 2); assert.equal(tickets, 2); assert.equal(feedback, 1);
+    assert.deepEqual(options, [input.request.providerOptions, input.request.providerOptions]);
+    assert.equal(JSON.stringify(messages), before);
+  });

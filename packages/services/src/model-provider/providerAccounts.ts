@@ -15,6 +15,10 @@ import { ProviderAccountScheduler } from "./providerAccountScheduler.js";
 import type { ProviderRoutingPolicy } from "@lcode/shared";
 import { ProviderAccountCheckins } from "./providerAccountCheckins.js";
 import { ProviderAccountCatalogs } from "./providerAccountCatalogRefresh.js";
+import {
+  readWorkBuddyUsageObservation,
+  type ReadProviderUsage,
+} from "./providerAccountUsageObservation.js";
 import { Emitter } from "@lcode/rpc";
 import { ProviderAccountRefreshOwner } from "./providerAccountRefreshOwner.js";
 import { ProviderAccountDriverCleanup } from "./providerAccountDriverCleanup.js";
@@ -45,6 +49,7 @@ import {
   type AccountAuthorizationRecord,
 } from "./providerAccountCompletion.js";
 export interface ProviderAccountsOptions {
+  readUsage?: ReadProviderUsage;
   readRouting?: (channelId: string) => Promise<ProviderRoutingPolicy | null | undefined>;
   credentials: ICredentialService;
   lockPath: string;
@@ -71,6 +76,8 @@ export class ProviderAccounts implements IProviderAccountService {
       this.#refreshOwner.run(account.connectionId, operation),
     preferred: new Map<string, string>(),
     closed: () => this.#disposed,
+    observeUsage: (account: StoredAccount, signal: AbortSignal) =>
+      readWorkBuddyUsageObservation(account, this.options.readUsage, signal),
   };
   readonly #quotas = new ProviderAccountQuotas(this.#operations);
   readonly #routing = new ProviderAccountScheduler(
@@ -117,6 +124,7 @@ export class ProviderAccounts implements IProviderAccountService {
       mutate: (update) => this.#mutate(update),
       publish: () => this.#publish(),
       invalidateQuota: (id) => this.#quotas.invalidate(id),
+      refreshCatalog: (id) => this.#catalogs.refreshAfterChange(id),
       supportsCheckin: async (id) =>
         (await this.getView()).channels.some(
           (channel) => channel.id === id && channel.checkinSupported,
@@ -270,15 +278,12 @@ export class ProviderAccounts implements IProviderAccountService {
       account,
       signal,
       () => !this.#disposed,
+      () => this.#publish(),
     );
     return {
       ...context,
       retainRefreshCompletion: (completion) =>
         this.#refreshOwner.retain(account.connectionId, completion),
-      reportSignIn: async (status) => {
-        await context.reportSignIn?.(status);
-        await this.#publish();
-      },
     };
   }
   async refreshModels(connectionId: string): Promise<ProviderAccountView> {

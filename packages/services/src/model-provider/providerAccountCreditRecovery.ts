@@ -1,0 +1,153 @@
+import { readRateLimitHint, type RoutingRecovery } from "@lcode/provider";
+import type { ProviderAccountQuotaWindow } from "@lcode/shared";
+import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
+
+type Cached = ReturnType<ProviderAccountQuotas["peek"]>;
+const MAX_REST = 35 * 86400000;
+const DEFAULT_REST = 5 * 3600000;
+const MARKER = "x-lcode-credit-exhausted";
+const relevant = (w: ProviderAccountQuotaWindow) =>
+  ["primary_window", "secondary_window", "spend-cap", "credits"].includes(w.id);
+const exhausted = (w: ProviderAccountQuotaWindow) =>
+  !w.unlimited && (w.remaining === 0 || (w.usedPercent ?? 0) >= 100);
+const available = (w: ProviderAccountQuotaWindow) =>
+  w.unlimited ||
+  (w.remaining !== undefined
+    ? w.remaining > 0
+    : w.usedPercent !== undefined && w.usedPercent < 100);
+const complete = (cached: Cached) =>
+  cached &&
+  cached.value.status === "ready" &&
+  cached.value.source === "upstream" &&
+  !cached.value.stale &&
+  !cached.value.partial &&
+  cached.value.windows.every((w) => !w.quality || w.quality === "fresh");
+
+/** 保存拒绝时的权威读数版本；新版本本身不证明恢复，必须存在真实的窗口/余额变化。 */
+export function codexCreditHint(cached: Cached): string | undefined {
+  if (!complete(cached)) return undefined;
+  const windows = cached!.value.windows.filter(relevant);
+  const hint = JSON.stringify({
+    revision: cached!.revision,
+    full: windows.filter(exhausted).map((w) => ({ id: w.id, resetAt: w.resetAt })),
+    credits: windows.find((w) => w.id === "credits")?.remaining,
+  });
+  return hint.length <= 8192 ? hint : undefined;
+}
+
+export function recoverCodexCredit(
+  owner: RoutingRecovery,
+  key: string,
+  cached: Cached,
+  now: number,
+): void {
+  const hint = owner.recoveryHint(key);
+  if (!hint || !complete(cached)) return;
+  const baseline: { revision: number; full: { id: string; resetAt?: string }[]; credits?: number } =
+    JSON.parse(hint);
+  if (cached!.revision <= baseline.revision) return;
+  const windows = cached!.value.windows.filter(relevant);
+  const renewed =
+    baseline.full.length > 0 &&
+    baseline.full.every((prior) => {
+      const current = windows.find((w) => w.id === prior.id);
+      // 新修订可能携带旧周期的迟到数值；过期或倒退的窗口不能作为恢复证明。
+      return (
+        current &&
+        available(current) &&
+        (!prior.resetAt ||
+          (current.resetAt && Date.parse(current.resetAt) >= Date.parse(prior.resetAt))) &&
+        (!current.resetAt || Date.parse(current.resetAt) > now)
+      );
+    });
+  const credit = windows.find((w) => w.id === "credits")?.remaining;
+  if (
+    renewed ||
+    (baseline.credits !== undefined &&
+      credit !== undefined &&
+      credit > baseline.credits &&
+      credit > 0)
+  )
+    owner.recover(key, hint);
+}
+
+function timestamp(value: unknown, now: number): number | undefined {
+  let result: number;
+  if (typeof value === "number" && Number.isFinite(value))
+    result = value < 1e12 ? value * 1000 : value;
+  else if (typeof value === "string" && /(?:Z|[+-]\d{2}:\d{2})$/u.test(value))
+    result = Date.parse(value);
+  else return undefined;
+  return Number.isFinite(result) && result > now ? Math.min(now + MAX_REST, result) : undefined;
+}
+
+async function resetFromBody(response: Response, now: number): Promise<number | undefined> {
+  const reader = response.clone().body?.getReader();
+  if (!reader) return undefined;
+  try {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > 65536) return undefined;
+      chunks.push(part.value);
+    }
+    const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    for (const item of [value?.error, value])
+      for (const field of ["resets_at", "reset_at"])
+        if (timestamp(item?.[field], now)) return timestamp(item[field], now);
+  } catch {
+    /* 非 JSON/截断错误体不提供额度事实，保留原始响应。 */
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+  return undefined;
+}
+
+/** 只在 Host 已选中的 Codex 账号上标注 402；不改状态/错误体，也不重放模型 POST。 */
+export async function codexCreditResponse(
+  response: Response,
+  channel: string,
+  cached: Cached,
+  now: number,
+): Promise<Response> {
+  if (channel !== "codex" || response.status !== 402) {
+    if (!response.headers.has(MARKER)) return response;
+    const headers = new Headers(response.headers);
+    headers.delete(MARKER);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+  const headers = new Headers(response.headers);
+  const bodyReset = await resetFromBody(response, now);
+  const headerReset =
+    timestamp(Number(headers.get("x-codex-reset-at")), now) ??
+    timestamp(Number(headers.get("x-lcode-quota-reset-at")), now);
+  const fullResets = complete(cached)
+    ? cached!.value.windows
+        .filter((w) => relevant(w) && exhausted(w))
+        .map((w) => timestamp(w.resetAt, now))
+        .filter((v): v is number => v !== undefined)
+    : [];
+  const explicitRetry = ["retry-after", "retry-after-ms"].some((name) => headers.has(name))
+    ? readRateLimitHint(headers, now).delayMs
+    : undefined;
+  const reset =
+    bodyReset ??
+    headerReset ??
+    (fullResets.length ? Math.max(...fullResets) : undefined) ??
+    now + (explicitRetry ?? DEFAULT_REST);
+  headers.set(MARKER, "codex");
+  headers.set("x-lcode-rate-limit-scope", "key");
+  headers.set("x-lcode-quota-reset-at", String(Math.ceil(Math.min(now + MAX_REST, reset))));
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}

@@ -63,6 +63,7 @@ export class OpenAIAuthDriver implements AuthDriver {
           ...(api ? { resource: API_BASE } : {}),
         },
         signal,
+        api ? undefined : this.clientHeaders(),
       );
       return tokenGrant(result, grant, this.channel);
     });
@@ -219,12 +220,17 @@ export class OpenAIAuthDriver implements AuthDriver {
       "content-type": "application/json",
     });
     if (this.channel === "codex") {
-      headers.set("originator", "codex_cli_rs");
-      headers.set("version", VERSION);
-      headers.set("user-agent", `codex_cli_rs/${VERSION}`);
-      headers.set("OpenAI-Beta", "responses=experimental");
+      for (const [key, value] of this.clientHeaders()) headers.set(key, value);
       if (grant.accountId) headers.set("chatgpt-account-id", grant.accountId);
     }
+    return headers;
+  }
+  private clientHeaders(): Headers {
+    const headers = new Headers();
+    headers.set("originator", "codex_cli_rs");
+    headers.set("version", VERSION);
+    headers.set("user-agent", `codex_cli_rs/${VERSION}`);
+    headers.set("OpenAI-Beta", "responses=experimental");
     return headers;
   }
   async models(context: AuthDriverContext): Promise<readonly AuthModel[]> {

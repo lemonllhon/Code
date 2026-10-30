@@ -387,6 +387,7 @@ parentPort.on("message", (message) => {
   }
   if (message.kind !== "call" || closed) return;
   const scope = {
+    operation: message.operation,
     id: message.id,
     context: message.context,
     authorization: ["authorize", "complete", "completeMany"].includes(message.operation),

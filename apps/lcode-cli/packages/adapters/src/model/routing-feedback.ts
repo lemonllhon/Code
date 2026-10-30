@@ -19,12 +19,13 @@ export function routingFailure(
 ): RoutingUsage {
   const values = new Headers(headers);
   const scope = values.get("x-lcode-rate-limit-scope")?.trim().toLowerCase();
+  const codexCredit = statusCode === 402 && values.get("x-lcode-credit-exhausted") === "codex";
   return {
     outcome: cancelled ? "cancelled" : "failed",
     replaySafeFailure:
-      !cancelled && !outputCommitted && [400, 401, 403, 429].includes(statusCode ?? 0),
+      !cancelled && !outputCommitted && (codexCredit || [400, 401, 403, 429].includes(statusCode ?? 0)),
     ...(statusCode !== undefined && statusCode >= 400 && statusCode <= 599 ? { statusCode } : {}),
-    ...(statusCode === 429 || (statusCode !== undefined && statusCode >= 500)
+    ...(codexCredit || statusCode === 429 || (statusCode !== undefined && statusCode >= 500)
       ? { retryAfterMs: Math.min(86400000, readRateLimitHint(values).delayMs) }
       : {}),
     ...(scope === "key" ||

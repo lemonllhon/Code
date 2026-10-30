@@ -57,6 +57,38 @@ const request = () =>
     body: '{"model":"model"}',
   });
 
+test("ZCode stable gift identity keeps uncovered debit across display rename, reorder and newer reading", async () => {
+  let revision = 1;
+  let windows = [
+    window("zcode-gift-fixture-a", 1),
+    window("zcode-gift-fixture-b", 10, { kind: "informational" }),
+  ];
+  const scheduler = new ProviderAccountScheduler(async () => null, {
+    peek: (id) => ({
+      revision,
+      value: { connectionId: id, source: "upstream", status: "ready", stale: false, windows },
+    }),
+  });
+  try {
+    const first = await scheduler.reserve(
+      "zai",
+      routes.slice(0, 1),
+      request(),
+      invocation("gift-first"),
+    );
+    first.lease.dispatch();
+    first.finish(routes[0]!.account, new Response("ok"), true);
+    revision++;
+    windows = windows.reverse().map((w) => ({ ...w, name: "New display name" }));
+    await assert.rejects(
+      scheduler.reserve("zai", routes.slice(0, 1), request(), invocation("gift-second")),
+      /quota-exhausted/,
+    );
+  } finally {
+    scheduler.dispose();
+  }
+});
+
 test("ZCode quota membership follows the driver's case-insensitive model IDs; other providers remain exact", async () => {
   const upper = [{ ...routes[0]!, model: { ...routes[0]!.model, id: "GLM-5.3-Flash" } }];
   for (const channel of ["zai", "bigmodel", "fixture"]) {

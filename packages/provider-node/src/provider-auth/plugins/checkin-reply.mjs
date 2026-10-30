@@ -3,7 +3,7 @@ import { providerCheckinReplySchema } from "@lcode/shared";
 /** 厂商 until 是活动窗口，message/signIn 不属于公开 DTO；不能直接 spread 穿过严格协议。 */
 export function normalizePluginCheckinReply(value) {
   const reply = Object.fromEntries(
-    ["outcome", "credit", "streak", "error", "validUntil"]
+    ["outcome", "credit", "streak", "error", "validUntil", "effects"]
       .filter((key) => value?.[key] !== undefined)
       .map((key) => [key, value[key]]),
   );

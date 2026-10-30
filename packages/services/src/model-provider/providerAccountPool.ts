@@ -10,6 +10,7 @@ import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
 import type { RoutingInvocation } from "@lcode/shared";
 import { RoutingError } from "@lcode/provider";
 import { normalizeContentRefusalResponse } from "@lcode/provider-node";
+import { codexCreditResponse } from "./providerAccountCreditRecovery.js";
 interface PoolAccount {
   connectionId: string;
   channelId: string;
@@ -128,6 +129,9 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
       });
       // 原生与插件驱动共享错误事实；内容拒绝不能先被 Host 标成鉴权失效或切换账号。
       response = await normalizeContentRefusalResponse(response, channelId);
+      response = selected
+        ? await selected.normalizeResponse(response)
+        : await codexCreditResponse(response, channelId, undefined, Date.now());
       selected?.observeHeaders(response);
       // Copilot 目录可能给账号列出不可调用的模型；仅对驱动确认的模型拒绝尝试同模型的另一账号。
       const modelRefused =
@@ -135,7 +139,9 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
         response.status === 400 &&
         response.headers.get("x-zcode-model-refused") === "true";
       if (
-        ([401, 403, 429, 500, 502, 503, 504].includes(response.status) || modelRefused) &&
+        ([401, 403, 429, 500, 502, 503, 504].includes(response.status) ||
+          (channelId === "codex" && response.status === 402) ||
+          modelRefused) &&
         !selected &&
         index < routes.length - 1
       ) {

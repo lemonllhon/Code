@@ -31,6 +31,16 @@ export const providerAccountQuotaWindowSchema = z
     resetMode: z.enum(["fixed", "rolling", "none", "unknown"]).optional(),
     includedModelIds: z.array(z.string().min(1).max(256)).max(100).optional(),
     excludedModelIds: z.array(z.string().min(1).max(256)).max(100).optional(),
+    provenance: z
+      .object({
+        source: z.literal("host-usage"),
+        since: timestamp,
+        until: timestamp,
+        knownRequests: z.number().int().nonnegative(),
+        totalRequests: z.number().int().nonnegative(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export const providerAccountQuotaSchema = z

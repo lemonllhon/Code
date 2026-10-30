@@ -20,6 +20,9 @@ export const SKILL_FILE_NAME = "SKILL.md";
  */
 export const SKILL_SCAN_EXCLUDED_DIRECTORY_NAMES: ReadonlySet<string> = new Set([
   "node_modules",
+  // Python 自动安装产物与 Node 依赖一样不是技能来源；Host/Agent 共用同一过滤规则。
+  "venv",
+  "site-packages",
   "dist",
   "build",
   "out",

@@ -19,7 +19,7 @@ import {
   type ProviderAccountRelayOpen,
   type ProviderRoutingPolicy,
 } from "@lcode/shared";
-import { ProviderAccounts } from "./providerAccounts.js";
+import { ProviderAccounts, type ProviderAccountsOptions } from "./providerAccounts.js";
 import { PROVIDER_AUTH_CHANNELS } from "./providerAccountStoreSchema.js";
 import { createProviderAccountsSource } from "./providerAccountsSource.js";
 import { createProviderAccountRelaySource } from "./providerAccountRelaySource.js";
@@ -35,11 +35,13 @@ async function fixture(
   fetchHook?: (request: Request, context: AuthDriverContext) => Promise<Response>,
   routing?: ProviderRoutingPolicy,
   quota?: AuthDriver["quota"],
+  readUsage?: ProviderAccountsOptions["readUsage"],
 ) {
   const directory = await mkdtemp(join(tmpdir(), "remote-oauth-relay-"));
   const saved = new Map<string, string>();
   const calls: string[] = [];
   const local = new ProviderAccounts({
+    readUsage,
     readRouting: async () => routing,
     lockPath: join(directory, "accounts"),
     credentials: {
@@ -70,7 +72,7 @@ async function fixture(
             toolCall: true,
           },
         ],
-        checkin: async () => ({ outcome: "claimed", credit: 10 }),
+        checkin: async () => ({ outcome: "claimed", credit: 10, effects: { quotaChanged: true } }),
         ...(quota ? { quota } : {}),
         fetch: async (request, context) => {
           const grant = (await context.read())!;
@@ -143,6 +145,74 @@ async function fixture(
   });
   return { local, remote, source, proxy, saved, frames, calls };
 }
+
+test("remote WorkBuddy local usage provenance roundtrips from the original Host and does not change vendor limits", async (t) => {
+  let reads = 0;
+  const metrics = {
+    requestCount: 2,
+    successCount: 1,
+    errorCount: 1,
+    cancelledCount: 0,
+    retryCount: 0,
+    knownUsageRequests: 1,
+    totalTokens: 100,
+    inputTokens: 80,
+    outputTokens: 20,
+    reasoningTokens: 0,
+    cacheReadTokens: 60,
+    cacheWriteTokens: 0,
+    cacheHitRate: 0.75,
+    avgDurationMs: 1,
+    avgTimeToFirstTokenMs: 1,
+  };
+  const f = await fixture(
+    t,
+    undefined,
+    undefined,
+    async () => ({ windows: [{ name: "Credits", used: 20 }] }),
+    async (query) => {
+      reads++;
+      return {
+        source: "agent-db",
+        range: "24h",
+        generatedAt: 86400_000,
+        since: 0,
+        until: 86400_000,
+        timeZone: "UTC",
+        retentionDays: 30,
+        summary: metrics,
+        daily: [],
+        providers: [],
+        accounts: [],
+        requests: [],
+        totalRequests: 2,
+        offset: 0,
+        limit: 1,
+        models: [
+          {
+            ...metrics,
+            providerId: "oauth:workbuddy-ai",
+            authChannelId: "workbuddy-ai",
+            accountConnectionId: query.connectionId!,
+            modelId: query.modelId!,
+          },
+        ],
+      };
+    },
+  );
+  const login = await f.local.startAuthorization({ channelId: "workbuddy-ai", methodId: "login" });
+  const account = await f.local.completeAuthorization(login.attemptId, "fixture");
+  const quota = await f.remote.getQuota(account.connectionId!);
+  assert.equal(quota.windows[0]!.usedPercent, 20);
+  const observation = quota.windows.find((window) => window.provenance)!;
+  assert.equal(observation.used, 200);
+  assert.equal(observation.kind, "informational");
+  assert.equal(observation.provenance!.source, "host-usage");
+  assert.equal(observation.provenance!.knownRequests, 2);
+  assert.equal(observation.remaining, undefined);
+  await f.remote.getQuota(account.connectionId!);
+  assert.equal(reads, 2);
+});
 
 test("remote requests refresh expired quota at the original Host without reopening the account panel", async (t) => {
   let time = Date.parse("2026-10-22T04:00:00Z"),
@@ -366,6 +436,7 @@ test("remote check-in and automatic settings call the original account owner and
   await f.remote.setAutomaticCheckin(id, true);
   const view = await f.remote.checkinAll("workbuddy");
   assert.equal(view.accounts[0]?.checkin?.result?.credit, 10);
+  assert.deepEqual(view.accounts[0]?.checkin?.result?.effects, { quotaChanged: true });
   assert.equal((await f.local.getView()).accounts[0]?.checkin?.automatic, true);
   assert.doesNotMatch(JSON.stringify(view), /secret-|access|baseURL/);
   await f.remote.checkinAccount(id);
@@ -692,6 +763,56 @@ test("empty successes and upstream rate-limit responses retain status, headers a
       assert.deepEqual(await response.json(), { error: "fixture rate limit" });
     }
   }
+});
+
+test("Codex 402 retains safe recovery facts across remote relay and local HTTP transport", async (t) => {
+  const reset = Date.now() + 3600000;
+  const body = JSON.stringify({ error: { resets_at: reset / 1000 } });
+  const f = await fixture(t, async () => new Response(body, { status: 402 }));
+  await loginCodex(f.local);
+  const auth = await resolveAuth(
+    f.remote,
+    "codex",
+    "fixture-model",
+    undefined,
+    '["ssh-workspace","remote-session"]',
+  );
+  const response = await fetch(`${auth.baseURL}/messages`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({ model: "fixture-model" }),
+  });
+  assert.equal(response.status, 402);
+  assert.equal(response.headers.get("x-lcode-credit-exhausted"), "codex");
+  assert.equal(response.headers.get("x-lcode-rate-limit-scope"), "key");
+  assert.equal(response.headers.get("x-lcode-quota-reset-at"), String(reset));
+  assert.equal(await response.text(), body);
+});
+
+test("invalid auxiliary recovery headers cannot break a successful remote model response", async (t) => {
+  const f = await fixture(
+    t,
+    async () =>
+      new Response("ok", {
+        headers: {
+          "x-lcode-rate-limit-scope": "unknown",
+          "x-lcode-quota-reset-at": "invalid",
+          "x-lcode-credit-exhausted": "codex",
+        },
+      }),
+  );
+  await loginCodex(f.local);
+  const auth = await resolveAuth(f.remote, "codex", "fixture-model");
+  const response = await fetch(`${auth.baseURL}/messages`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({ model: "fixture-model" }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "ok");
+  assert.equal(response.headers.has("x-lcode-credit-exhausted"), false);
+  assert.equal(response.headers.has("x-lcode-rate-limit-scope"), false);
+  assert.equal(response.headers.has("x-lcode-quota-reset-at"), false);
 });
 
 function routingContext() {

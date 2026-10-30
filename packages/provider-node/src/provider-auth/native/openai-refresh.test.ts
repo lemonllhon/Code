@@ -3,6 +3,64 @@ import test from "node:test";
 import { OpenAIAuthDriver } from "./openai.js";
 import type { AuthDriverContext, AuthGrant } from "../driver.js";
 
+for (const [status, error, expired] of [
+  [400, "invalid_grant", true],
+  [401, { code: "refresh_token_reused" }, true],
+  [400, { code: "refresh_token_expired" }, true],
+  [401, "unauthorized", false],
+  [400, "temporarily_unavailable", false],
+  [403, "invalid_grant", false],
+  [429, "invalid_grant", false],
+  [503, "invalid_grant", false],
+] as const)
+  test(`refresh HTTP ${status} ${JSON.stringify(error)} requires explicit permanent evidence`, async () => {
+    const reports: string[] = [];
+    const driver = new OpenAIAuthDriver("codex", async () =>
+      Response.json({ error, error_description: "fixture-private-value" }, { status }),
+    );
+    try {
+      await assert.rejects(
+        driver.quota({
+          read: async () => ({ type: "oauth", refresh: "fixture", expires: 1 }),
+          write: async () => assert.fail("failed refresh must not write"),
+          reportSignIn: async (value) => {
+            reports.push(value);
+          },
+        }),
+        (cause: Error) => !cause.message.includes("fixture-private-value"),
+      );
+      assert.deepEqual(reports, expired ? ["expired"] : []);
+    } finally {
+      await driver.dispose();
+    }
+  });
+
+test("Codex refresh uses the same native client identity as quota reads", async () => {
+  const requests: Request[] = [];
+  let grant: AuthGrant = { type: "oauth", refresh: "fixture", expires: 1 };
+  const driver = new OpenAIAuthDriver("codex", async (input, init) => {
+    requests.push(new Request(input, init));
+    return Response.json(
+      requests.length === 1
+        ? { access_token: "fixture", refresh_token: "fixture-next", expires_in: 3600 }
+        : {},
+    );
+  });
+  try {
+    await driver.quota({
+      read: async () => grant,
+      write: async (next) => {
+        grant = next;
+      },
+    });
+    for (const header of ["originator", "version", "user-agent"])
+      assert.ok(requests[0]!.headers.get(header), header);
+    assert.equal(requests[0]!.headers.get("originator"), requests[1]!.headers.get("originator"));
+  } finally {
+    await driver.dispose();
+  }
+});
+
 test("caller cancellation detaches from one owned refresh and preserves rotated credentials", async () => {
   let entered!: () => void, release!: () => void;
   const started = new Promise<void>((resolve) => {

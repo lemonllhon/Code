@@ -94,6 +94,21 @@ export function classifyModelFailure(
     };
   }
 
+  // Codex 套餐额度可恢复；Host 的专用事实必须先于通用 API insufficient_quota 的终止分类。
+  const creditStatus = statusCode ?? findProviderBusinessError(unwrapped)?.responseStatus;
+  if (creditStatus === 402 && new Headers(headers).get("x-lcode-credit-exhausted") === "codex") {
+    return {
+      code: ModelErrorCode.ModelRateLimited,
+      message: "Codex account credits are temporarily unavailable.",
+      reason: ModelFailureReasonValue.RateLimited,
+      retryReason: ModelRetryReasonValue.RateLimited,
+      retryable: true,
+      // 先重新规划其他账号，全部冷却时再由原 Runner 按 route-cooling 等待。
+      retryAfterMs: 0,
+      statusCode: creditStatus,
+    };
+  }
+
   // fetch 层提前抛出的 ProviderBusinessError 不走 APICallError，
   // retry-after 必须在业务错误归一化时继续传下去。
   const providerBusinessFailure = classifyProviderBusinessFailure(

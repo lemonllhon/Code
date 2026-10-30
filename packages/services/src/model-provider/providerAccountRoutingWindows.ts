@@ -1,0 +1,71 @@
+import type { AuthModel } from "@lcode/provider-node";
+import type { RoutingWindow } from "@lcode/provider";
+import type { ProviderAccountQuotas } from "./providerAccountQuotas.js";
+
+/** 原额度 owner 的只读投影；不保存额外读数、借记或恢复状态。 */
+export function providerAccountRoutingWindows(
+  channel: string,
+  connectionId: string,
+  model: AuthModel,
+  cached: ReturnType<ProviderAccountQuotas["peek"]>,
+  demands: Record<string, number>,
+  now: number,
+): RoutingWindow[] {
+  // ZCode bucket 使用小写模型名；沿驱动同一规则匹配，避免漏掉实际限额。
+  const matchesModel = (id: string) =>
+    id === model.id ||
+    ((channel === "zai" || channel === "bigmodel") && id.toLowerCase() === model.id.toLowerCase());
+  return (cached?.value.windows ?? [])
+    .filter(
+      (window) =>
+        (!window.modelId || matchesModel(window.modelId)) &&
+        (!window.includedModelIds || window.includedModelIds.some(matchesModel)) &&
+        !window.excludedModelIds?.some(matchesModel) &&
+        !(
+          channel === "copilot" &&
+          (window.id === "completions" ||
+            (window.id === "premium_interactions" &&
+              model.billing?.kind === "multiplier" &&
+              model.billing.multiplier === 0 &&
+              (!model.billing.validUntil || Date.parse(model.billing.validUntil) > now)))
+        ),
+    )
+    .map((window) => {
+      const sharedPool =
+        (window.scope === "organization" || window.scope === "shared") && window.quotaPoolId;
+      const resourceId = JSON.stringify([
+        channel,
+        sharedPool ? window.scope : "account",
+        sharedPool || connectionId,
+        window.id,
+        window.unit ?? null,
+      ]);
+      if (window.unit === "requests") demands[resourceId] = 1;
+      const resetAt = window.resetAt ? Date.parse(window.resetAt) : undefined;
+      return {
+        resourceId,
+        shared: Boolean(sharedPool),
+        instanceId:
+          window.instanceId ??
+          (window.resetMode === "fixed" ? window.resetAt : undefined) ??
+          "unverified-period",
+        stableId: window.stableId ?? !/^window-|^group-|^bucket-/u.test(window.id),
+        resetMode: window.resetMode ?? "unknown",
+        revision: cached!.revision,
+        kind:
+          window.unlimited || window.id === "reset-credits"
+            ? "informational"
+            : (window.kind ?? "unknown"),
+        quality:
+          cached!.value.stale || (resetAt !== undefined && resetAt <= now)
+            ? "stale"
+            : (window.quality ?? (cached!.value.partial ? "partial" : "fresh")),
+        remaining: window.remaining,
+        limit: window.limit,
+        usedPercent: window.usedPercent,
+        unit: window.unit,
+        resetAt,
+        ...(window.expiresAt ? { expiresAt: Date.parse(window.expiresAt) } : {}),
+      };
+    });
+}

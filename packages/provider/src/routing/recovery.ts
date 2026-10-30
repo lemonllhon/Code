@@ -4,6 +4,7 @@ import type { RoutingFailureInfo } from "@lcode/shared/provider-routing";
 export interface RoutingRecoveryEntry {
   revision: number;
   failedFrom?: number;
+  recoveryHint?: string;
   retryAt: number;
   phase: "healthy" | "cooling" | "probing" | "uncertain";
   probe?: string;
@@ -189,7 +190,25 @@ export class RoutingRecovery {
     }
     this.cancel(permit);
   }
-  fail(permit: RoutingRecoveryPermit, keys: readonly string[], retryAt: number): void {
+  /** 证明内容由原 adapter 解释；恢复只改变冷却版本，绝不退款或清除额度借记。 */
+  recoveryHint(key: string): string | undefined {
+    const entry = this.get(key);
+    return entry?.phase === "cooling" ? entry.recoveryHint : undefined;
+  }
+  recover(key: string, expectedHint: string): boolean {
+    const entry = this.get(key);
+    if (!expectedHint || entry?.phase !== "cooling" || entry.recoveryHint !== expectedHint)
+      return false;
+    this.state[key] = { revision: entry.revision + 1, retryAt: 0, phase: "healthy" };
+    this.compact();
+    return true;
+  }
+  fail(
+    permit: RoutingRecoveryPermit,
+    keys: readonly string[],
+    retryAt: number,
+    recoveryHint?: string,
+  ): void {
     if (permit.closed) return;
     for (const key of keys) {
       if (!Object.hasOwn(permit.versions, key)) continue;
@@ -200,6 +219,8 @@ export class RoutingRecovery {
       // 同一健康代次的并发失败合并最晚截止；probe 换代后迟到失败不再有写权限。
       if (previous?.phase === "cooling" && previous.failedFrom === permit.versions[key]) {
         previous.retryAt = Math.max(previous.retryAt, retryAt);
+        // 并发非额度故障不能被另一个请求的额度恢复证明清除。
+        if (previous.recoveryHint !== recoveryHint) delete previous.recoveryHint;
         continue;
       }
       if ((previous?.revision ?? 0) !== permit.versions[key]) continue;
@@ -208,6 +229,7 @@ export class RoutingRecovery {
         retryAt: Math.max(retryAt, previous?.retryAt ?? 0),
         phase: "cooling",
         failedFrom: permit.versions[key],
+        ...(recoveryHint && recoveryHint.length <= 8192 ? { recoveryHint } : {}),
       };
     }
   }

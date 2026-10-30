@@ -30,6 +30,8 @@ export async function quotaRoutingFixture(
   const bodies = new Map<string, string>();
   let quotaReads = 0;
   let beforeRouting: (() => void | Promise<void>) | undefined;
+  // 显式使用全局 Response 类型，避免隔离检出生成声明时泄漏依赖目录的绝对类型路径。
+  let modelResponse: () => Response = () => new Response("fixture");
   let readQuota: NonNullable<AuthDriver["quota"]> = async () => ({
     windows: [{ id: "short", name: "5 hours", used: 20 }],
   });
@@ -71,7 +73,7 @@ export async function quotaRoutingFixture(
       },
       fetch: async (_request, context) => {
         posts.push({ id: context.connectionId, access: (await context.read())?.access });
-        return new Response("fixture");
+        return modelResponse();
       },
     }),
   });
@@ -128,6 +130,9 @@ export async function quotaRoutingFixture(
     },
     setQuota: (next: typeof readQuota) => {
       readQuota = next;
+    },
+    setResponse: (next: typeof modelResponse) => {
+      modelResponse = next;
     },
     setBeforeRouting: (next: typeof beforeRouting) => {
       beforeRouting = next;

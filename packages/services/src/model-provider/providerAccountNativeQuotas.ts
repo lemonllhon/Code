@@ -36,6 +36,9 @@ export function codex(raw: Data, now: number): QuotaReading {
   const credits = record(raw.credits),
     balance = number(credits.balance);
   if (credits.unlimited === true) windows.push({ id: "credits", name: "Credits", unlimited: true });
+  else if (balance !== undefined)
+    // 余额是恢复证明，不替代套餐限额；保留数值，禁止从展示字符串猜测充值。
+    windows.push({ id: "credits", name: "Credits", remaining: balance, kind: "informational" });
   const resetCredits = record(raw.resetCredits);
   const available =
     number(resetCredits.available_count) ??

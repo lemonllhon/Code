@@ -65,6 +65,8 @@ export interface AuthDriverContext {
   write(grant: AuthGrant): Promise<void>;
   /** Host-only rotation completion: caller cancellation is detached, account/owner CAS is mandatory. */
   captureRefreshCommit?(): (grant: AuthGrant) => Promise<void>;
+  /** 捕获当前凭据代次；轮换的明确失效同样不能覆盖后来重新授权的账号。 */
+  captureSignInReport?(): (status: "expired" | "kept" | "renewed") => Promise<void>;
   /** Retain physical rotation completion before releasing the existing account lock. */
   retainRefreshCompletion?(completion: Promise<unknown>): void;
   signal?: AbortSignal;

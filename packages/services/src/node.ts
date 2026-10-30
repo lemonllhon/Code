@@ -1566,7 +1566,7 @@ export function createLocalServices(options: {
     }),
   ];
   let providerConnectivityAgentService:
-    | Pick<ILCodeAgentService, "testModelConnectivity">
+    | Pick<ILCodeAgentService, "testModelConnectivity" | "getProviderUsageStats">
     | undefined;
   // 修复：SSH 原先只读远端账号库，导致本机 OAuth 供应商缺席；只注入公开目录与请求桥，授权仍由本机唯一 owner 管理。
   const remoteProviderAccounts =
@@ -1581,6 +1581,10 @@ export function createLocalServices(options: {
   const providerAccounts =
     remoteProviderAccounts ??
     new ProviderAccounts({
+      readUsage: async (request) => {
+        if (!providerConnectivityAgentService) throw new Error("provider_usage_unavailable");
+        return providerConnectivityAgentService.getProviderUsageStats(request);
+      },
       readRouting: async (channelId) =>
         (await providerConfigRuntime.configService.read()).personalProviders.get(
           oauthProviderId(channelId),

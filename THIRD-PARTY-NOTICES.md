@@ -2504,6 +2504,14 @@ The original import revisions of copied components are not recorded in the curre
 
 - Magpie provider compatibility review 2026-10-24 (MIT): packages/provider-node/src/provider-auth/native/google-models.ts, packages/provider-node/src/provider-auth/native/openai-request.ts, packages/provider/src/quota-reset.ts, packages/provider-node/src/monthly-quota.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/dd1e8822d916f8aeb085db4db93fc3d79e2263ed/LICENSE. Original import revision: dd1e8822d916f8aeb085db4db93fc3d79e2263ed.
 
+- Magpie OAuth provider upgrades 2026-10-30 (MIT): packages/provider-node/src/provider-auth/vendor/cline, packages/provider-node/src/provider-auth/vendor/commandcode, packages/provider-node/src/provider-auth/vendor/cursor, packages/provider-node/src/provider-auth/vendor/devin, packages/provider-node/src/provider-auth/vendor/factory, packages/provider-node/src/provider-auth/vendor/grok, packages/provider-node/src/provider-auth/vendor/kiro, packages/provider-node/src/provider-auth/vendor/mimo, packages/provider-node/src/provider-auth/vendor/minimax, packages/provider-node/src/provider-auth/vendor/qoder, packages/provider-node/src/provider-auth/vendor/trae, packages/provider-node/src/provider-auth/vendor/workbuddy, packages/provider-node/src/provider-auth/vendor/zcode, packages/provider-node/src/provider-auth/vendor/zed, packages/provider-node/src/provider-auth/plugins/vendor-oauth-20261030-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-current-provider-patch.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/magpie-community/plugins/8ebbaa58809057ec8f0955403c3bb9be55267017/LICENSE. Original import revision: 8ebbaa58809057ec8f0955403c3bb9be55267017.
+
+- Magpie native OAuth protocol review 2026-10-30 (MIT): packages/provider-node/src/provider-auth/native/openai-refresh.ts, packages/provider-node/src/provider-auth/native/openai.ts, packages/provider-node/src/provider-auth/native/google-models.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/99c2567cfa52aa9cd986b1ba7d954891695a7e03/LICENSE. Original import revision: 99c2567cfa52aa9cd986b1ba7d954891695a7e03.
+
+- Magpie OAuth incremental upgrades 2026-10-30 (MIT): packages/provider-node/src/provider-auth/vendor/workbuddy, packages/provider-node/src/provider-auth/vendor/zcode, packages/provider-node/src/provider-auth/plugins/vendor-current-provider-patch.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/magpie-community/plugins/f6412abc6f6cb4808fc380ef6a3a3f5e870790b1/LICENSE. Original import revision: f6412abc6f6cb4808fc380ef6a3a3f5e870790b1.
+
+- Magpie credit recovery review 2026-10-30 (MIT): packages/services/src/model-provider/providerAccountCreditRecovery.ts, packages/provider/src/routing/scheduler.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/1534474c8ee1f7e1d45e2574c463a8cb11bd466e/LICENSE. Original import revision: 1534474c8ee1f7e1d45e2574c463a8cb11bd466e.
+
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
 
 ## Embedded native and WASM components
@@ -40108,6 +40116,10 @@ SOFTWARE.
 
 - Magpie provider compatibility review 2026-10-24: https://raw.githubusercontent.com/yetone/magpie/dd1e8822d916f8aeb085db4db93fc3d79e2263ed/LICENSE
 
+- Magpie native OAuth protocol review 2026-10-30: https://raw.githubusercontent.com/yetone/magpie/99c2567cfa52aa9cd986b1ba7d954891695a7e03/LICENSE
+
+- Magpie credit recovery review 2026-10-30: https://raw.githubusercontent.com/yetone/magpie/1534474c8ee1f7e1d45e2574c463a8cb11bd466e/LICENSE
+
 
 
 ````text
@@ -40156,6 +40168,10 @@ SOFTWARE.
 - Magpie trae authorization plugin 0.2.20: https://raw.githubusercontent.com/magpie-community/plugins/8e479f11710394d80d4729c2542de9904829ef76/LICENSE
 
 - Magpie workbuddy authorization plugin 0.1.31: https://raw.githubusercontent.com/magpie-community/plugins/f6588420892a0f2820720db7519b0da60981d7c9/LICENSE
+
+- Magpie OAuth provider upgrades 2026-10-30: https://raw.githubusercontent.com/magpie-community/plugins/8ebbaa58809057ec8f0955403c3bb9be55267017/LICENSE
+
+- Magpie OAuth incremental upgrades 2026-10-30: https://raw.githubusercontent.com/magpie-community/plugins/f6412abc6f6cb4808fc380ef6a3a3f5e870790b1/LICENSE
 
 
 

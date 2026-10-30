@@ -348,13 +348,19 @@ test("normalizes Codex windows, explicit zero and credits without exposing accou
   assert.equal(result.plan, "plus");
   assert.equal(result.balance, "0 credits");
   assert.deepEqual(
-    result.windows.map((w) => [w.usedPercent, w.remainingPercent]),
+    result.windows
+      .filter((w) => w.id !== "credits")
+      .map((w) => [w.usedPercent, w.remainingPercent]),
     [
       [25, 75],
       [0, 100],
     ],
   );
   assert.equal(result.windows[0]!.resetAt, "2026-10-11T05:00:00.000Z");
+  assert.deepEqual(
+    result.windows.find((w) => w.id === "credits"),
+    { id: "credits", name: "Credits", remaining: 0, kind: "informational", quality: "fresh" },
+  );
   assert.equal(JSON.stringify(result).includes("private"), false);
 });
 

@@ -5,6 +5,8 @@ import { modelSchema, type StoredAccount } from "./providerAccountStoreSchema.js
 import { createServiceLogger } from "../logger/serviceLogger.js";
 
 const log = createServiceLogger("provider-catalog");
+// 空闲 Codex 目录按日维护；手动刷新与推理前凭据/额度准备仍经各自原 owner 即时执行。
+const catalogTtl = (channel: string) => (channel === "codex" ? 86400_000 : 45 * 60_000);
 
 interface CatalogHost {
   read(): Promise<StoredAccount[]>;
@@ -49,7 +51,7 @@ export async function refreshProviderAccountCatalog(
         if (
           !current?.enabled ||
           current.authorizationStatus === "expired" ||
-          (Number.isFinite(checked) && now() - checked < 45 * 60_000)
+          (Number.isFinite(checked) && now() - checked < catalogTtl(current.channelId))
         )
           return undefined;
       }
@@ -122,7 +124,7 @@ export class ProviderAccountCatalogs {
       if (
         account.enabled &&
         account.authorizationStatus !== "expired" &&
-        (!Number.isFinite(checked) || this.now() - checked >= 45 * 60_000)
+        (!Number.isFinite(checked) || this.now() - checked >= catalogTtl(account.channelId))
       )
         await this.refresh(account.connectionId, true).catch(() => {});
     }
@@ -137,6 +139,11 @@ export class ProviderAccountCatalogs {
     });
     this.#flights.set(id, flight);
     return flight;
+  }
+  async refreshAfterChange(id: string): Promise<ProviderAccountView> {
+    // 领取前已开始的读取不覆盖领取后的事实；复用原 flight 收尾，再经同一入口读取。
+    await this.#flights.get(id)?.catch(() => {});
+    return this.refresh(id);
   }
   invalidate(id: string): void {
     this.#flights.delete(id);

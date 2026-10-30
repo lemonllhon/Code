@@ -6,6 +6,7 @@ import {
 import type { AuthDriver, AuthDriverContext } from "@lcode/provider-node";
 import type { StoredAccount } from "./providerAccountStoreSchema.js";
 import { normalizeProviderAccountQuota } from "./providerAccountQuotaNormalization.js";
+import { quotaReadContext, waitForQuotaRead as abortable } from "./providerAccountQuotaContext.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 
 interface QuotaHost {
@@ -16,6 +17,10 @@ interface QuotaHost {
   untrack(id: string, controller: AbortController): void;
   withAccountLock<T>(account: StoredAccount, operation: () => Promise<T>): Promise<T>;
   closed(): boolean;
+  observeUsage?(
+    account: StoredAccount,
+    signal: AbortSignal,
+  ): Promise<ProviderAccountQuotaWindow | undefined>;
 }
 interface CachedQuota {
   routingEpoch: number;
@@ -129,15 +134,6 @@ function retainPartialWindows(
     };
   }
   return { ...reading, ...(partial ? { partial: true } : {}), windows };
-}
-
-function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const abort = () => reject(new DOMException("Quota read cancelled", "AbortError"));
-    signal.addEventListener("abort", abort, { once: true });
-    if (signal.aborted) abort();
-    void promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-  });
 }
 
 /** Host-owned transient cache. Credentials and last-success readings never leave their account. */
@@ -327,24 +323,26 @@ export class ProviderAccountQuotas {
         const driver = await this.host.driver(latest);
         if (!driver.quota) return { status: "unsupported" };
         const context = this.host.context(latest, controller.signal);
-        return driver.quota({
-          ...context,
-          read: async () => {
-            await assertCurrent();
-            return context.read();
-          },
-          write: async (grant) => {
-            await assertCurrent();
-            await context.write(grant);
-            // 当前quota自行刷新token是同一读取；只有这次CAS成功可接受下一代凭据。
+        return driver.quota(
+          quotaReadContext(context, assertCurrent, () => {
             generation++;
             flight.generation = generation;
-          },
-        });
+          }),
+        );
       });
       const raw = await abortable(operation, controller.signal);
       await assertCurrent();
       reading = normalizeProviderAccountQuota(channelId, raw, this.now());
+      if (channelId === "workbuddy-ai" && this.host.observeUsage) {
+        const observation = await abortable(
+          this.host.observeUsage(account, controller.signal),
+          controller.signal,
+        );
+        await assertCurrent();
+        // 本地显示不能挤掉第 100 个真实硬限制；没有空位时保留全部厂商窗口。
+        if (observation && reading.windows.length < 100)
+          reading.windows = [...reading.windows, observation];
+      }
     } catch {
       reading = {
         status: "error",

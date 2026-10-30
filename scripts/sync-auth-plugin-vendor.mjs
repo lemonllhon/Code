@@ -7,17 +7,23 @@ import { fileURLToPath } from "node:url";
 
 // Explicit maintenance command; never runs while a user signs in.
 const revision = "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a";
-const oauthRevision = "c0a0fd1955b32a1cedf828f5d8efa262af1d9747";
+const oauthRevision = "8ebbaa58809057ec8f0955403c3bb9be55267017";
+const incrementalRevision = "f6412abc6f6cb4808fc380ef6a3a3f5e870790b1";
 const overrides = {
-  commandcode: { revision: "652f06dc4d5bea1472be05eaa4fe1381c03bf109", version: "0.1.15" },
-  grok: { revision: "92d555769b5d5b14282ad053d94fb12318930310", version: "0.2.1" },
-  cursor: { revision: oauthRevision, version: "0.2.26" },
-  kiro: { revision: oauthRevision, version: "0.1.18" },
+  cline: { revision: oauthRevision, version: "0.1.11" },
+  commandcode: { revision: oauthRevision, version: "0.1.19" },
+  cursor: { revision: oauthRevision, version: "0.2.32" },
+  devin: { revision: oauthRevision, version: "0.1.26" },
+  factory: { revision: oauthRevision, version: "0.1.41" },
+  grok: { revision: oauthRevision, version: "0.2.2" },
+  kiro: { revision: oauthRevision, version: "0.1.20" },
   minimax: { revision: oauthRevision, version: "0.1.7" },
-  qoder: { revision: oauthRevision, version: "0.2.45" },
-  trae: { revision: oauthRevision, version: "0.2.23" },
-  workbuddy: { revision: oauthRevision, version: "0.1.41" },
-  zcode: { revision: oauthRevision, version: "0.1.33" },
+  mimo: { revision: oauthRevision, version: "0.1.9" },
+  qoder: { revision: oauthRevision, version: "0.2.50" },
+  trae: { revision: oauthRevision, version: "0.2.25" },
+  workbuddy: { revision: incrementalRevision, version: "0.2.1" },
+  zcode: { revision: incrementalRevision, version: "0.1.36" },
+  zed: { revision: oauthRevision, version: "0.1.11" },
 };
 const names = [
   "cline",

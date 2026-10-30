@@ -171,6 +171,25 @@ export class RoutingScheduler extends RoutingReservationOwner {
     const chosen = candidates.find((candidate) => candidate.id === plan.routes[0]);
     if (!chosen) {
       const plannedFailure = routingFailureCodeSchema.safeParse(plan.reason);
+      const binding = this.bindings.get(request.scopeKey, request.turnId);
+      const hardBound =
+        binding &&
+        (binding.portability === "provider-session-bound" ||
+          (request.turnId !== undefined &&
+            binding.turnId === request.turnId &&
+            binding.portability !== "portable"));
+      // 多候选恢复是“任一可用”关系；原 max 会让最后耗尽账号遮住先前暂时失败的短冷却。
+      const retryAt = Math.min(
+        ...candidates
+          .filter(
+            (candidate) =>
+              plan.excluded[candidate.id] === "route-cooling" &&
+              (!hardBound ||
+                (candidate.id === binding.routeId && candidate.generation === binding.generation)),
+          )
+          .map((candidate) => candidate.availableAt)
+          .filter((at): at is number => at !== undefined && Number.isFinite(at) && at > now),
+      );
       throw new RoutingError(
         plannedFailure.success
           ? plannedFailure.data
@@ -178,9 +197,7 @@ export class RoutingScheduler extends RoutingReservationOwner {
         {
           phase: "admission",
           dispatch: "unsent",
-          ...(Object.values(plan.excluded).includes("route-cooling")
-            ? { retryAt: Math.max(0, ...candidates.map((c) => c.availableAt ?? 0)) || undefined }
-            : {}),
+          ...(Number.isFinite(retryAt) ? { retryAt } : {}),
         },
       );
     }

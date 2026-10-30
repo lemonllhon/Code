@@ -162,6 +162,7 @@ export function extract(key, raw) {
   if (key === "cursor") {
     const spend = object(raw.spendLimitUsage);
     return {
+      hasPlan: raw.planUsage != null && typeof raw.planUsage === "object",
       windows: [
         ["Cursor Models", "autoPercentUsed"],
         ["Other Models", "apiPercentUsed"],
@@ -275,7 +276,12 @@ export function patches(observed) {
     .flatMap(([, v]) => v);
   const cursor = observed.get("cursor");
   if (!cursor) return rows;
+  // Enterprise 从 usage-summary 返回独立已校验的美元数量；空 planUsage 不能覆盖它。
+  if (!cursor.hasPlan) return rows;
   rows.push(...cursor.windows);
+  const total = cursor.windows.find((w) => w.name === "Total");
+  for (const name of ["Weekly", "Monthly", "Included"])
+    rows.push({ name, used: total?.used, clearDisplay: total?.used === undefined });
   const hard = observed.get("cursor-hard");
   let amount = cursor.amount,
     limit,

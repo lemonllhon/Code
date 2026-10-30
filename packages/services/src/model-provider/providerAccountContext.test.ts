@@ -71,3 +71,40 @@ test("a later read cannot rebase an already captured rotation commit onto a new 
   await context.read();
   await assert.rejects(commit({ type: "oauth", refresh: "fixture-stale" }), /Stale/);
 });
+
+for (const changed of [false, true])
+  test(`captured permanent refresh refusal uses its original CAS after a later read (${changed})`, async () => {
+    const account: StoredAccount = {
+      connectionId: "00000000-0000-4000-8000-000000000001",
+      channelId: "codex",
+      displayName: "fixture",
+      enabled: true,
+      generation: 1,
+      grant: { type: "oauth" },
+      models: [],
+    };
+    const caller = new AbortController();
+    const context = createProviderAccountContext(
+      {
+        read: async () => [account],
+        mutate: async (update) => {
+          update([account]);
+        },
+      },
+      account,
+      caller.signal,
+    );
+    const report = context.captureSignInReport!();
+    if (changed) {
+      account.generation++;
+      await context.read();
+    }
+    caller.abort();
+    if (changed) {
+      await assert.rejects(report("expired"), /Stale/);
+      assert.equal(account.authorizationStatus, undefined);
+    } else {
+      await report("expired");
+      assert.equal(account.authorizationStatus, "expired");
+    }
+  });
