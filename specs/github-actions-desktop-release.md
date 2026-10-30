@@ -2,6 +2,21 @@
 
 ## 产品规则
 
+### v3.22.5 工作区、搜索与构建管线修复发行（2026-10-30）
+
+- 根 `package.json` 的桌面版本由 `3.22.4` 更新为 `3.22.5`（补丁版本）。
+- 发行包含 `v3.22.4` 之后的全部 18 个提交，按主题：
+  - **工作区生命周期**：`cb85bf89` 保留检出与准备恢复、`53453c58` 简化来源模式、`ad4a1902` 隐藏继承设置与草稿弹层、`6dd1d89a` 修复能力提示闪烁、`7efe3eeb` 安全停止孤立托管服务树。
+  - **搜索与运行时**：`0a2ac12f` 隔离并限制工作区搜索、`40b962ed` 适配 Agent 内存预算并隔离 Worker 堆、`8d5071f5` 请求超时后保留活跃 Agent、`046d43b4` 仅保留当日诊断日志。
+  - **服务与 UI**：`c27c4cbf` 托管服务预览地址换行、`ca298f41` 从 HTTP ESM bundle 外置 socks、`93e4c33e` 桌宠气泡拖拽与透明点击穿透。
+  - **OAuth 与供应商**：`da926260` 升级插件并加固账号配额恢复、`8871197c` 刷新内嵌 OAuth worker 与库存、`2952dbe5` 更新供应商图标行尾。
+  - **CLI 与构建**：`09cd15ff` 刷新 node repl 声明 sourcemap、`d9cf018e` 统一桌面构建准备与命令参数编码，并在搜索模块的 CJS 编译边界处理 `import.meta`；`8ad8e6ed` 修正桌面 Main 日志测试夹具对共享 Node 保留模块的加载。
+- 库存根集合由 3026 增至 3030 项（新增受控输入来自上述提交）；`worker-source.ts` 随 `8871197c` 刷新，哈希由 `1321bae7…` 变为 `0483fdbb…`，已在提交内与库存记录一致。发行提交重跑生成器后只允许根 manifest 摘要（版本字段）变化；若出现其他漂移，先停下核对再提交。
+- 新建附注 tag `v3.22.5`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.22.4 模型流式调用上下文修复发行（2026-10-29）
 
 - 根 `package.json` 的桌面版本由 `3.22.3` 更新为 `3.22.4`（补丁版本）。
