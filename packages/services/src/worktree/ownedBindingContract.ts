@@ -5,11 +5,13 @@ export type WorktreeOwnedPrepareRequest = Omit<
   WorktreePrepareRequest,
   "taskId" | "parentBinding"
 > & {
+  checkoutOnly?: boolean;
   ownerRef: Extract<BindingOwnerRef, { kind: "executionSet" }>;
   taskId?: never;
   parentBinding?: never;
 };
 export type WorktreePreparationRequest = Omit<WorktreePrepareRequest, "taskId"> & {
+  checkoutOnly?: boolean;
   taskId?: string;
   ownerRef?: BindingOwnerRef;
   creationRequest?: import("@lcode/shared").WorktreeCreateRequest;

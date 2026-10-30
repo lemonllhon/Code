@@ -43,6 +43,7 @@ export * from "./worktreePolicy.js";
 export * from "./sessionDefaults.js";
 export * from "./worktreeManagement.js";
 export * from "./worktreeExecution.js";
+export * from "./worktreeRecovery.js";
 export * from "./worktreeIntegration.js";
 export * from "./taskTitle.js";
 export * from "./runtimeEnvironment.js";

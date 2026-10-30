@@ -15,6 +15,8 @@ import {
   ensureSessionModelAvailableForNextTurn,
 } from "./server-operations.js";
 import { createWorktreeRepairRunner } from "./worktree-repair.js";
+import { lcodeProtocolMethods, worktreeExecutionBindingSchema } from "@lcode/shared";
+import { PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS } from "./protocol-request-deadlines.js";
 
 import type {
   LCodeProtocolAgentServerContext,
@@ -32,8 +34,37 @@ export function createV4SessionHost(
   | "closeSession"
   | "createSessionRecord"
   | "resolveWorktreeConflicts"
+  | "settlePreparationRepair"
 > {
   return {
+    settlePreparationRepair: async (sessionId, success) => {
+      const record = context.sessions.get(sessionId);
+      const repair = record?.preparationRepair;
+      if (!repair || !("kind" in repair)) return;
+      try {
+        await context.requestClient(
+          lcodeProtocolMethods.worktreeSettlePreparationRepair,
+          {
+            workspacePath: record.workspace.originWorkspacePath,
+            workspaceIdentity: record.workspace.originWorkspaceIdentity,
+            bindingId: repair.bindingId,
+            issueRevision: repair.issueRevision,
+            decisionId: repair.decisionId,
+            sessionId,
+            success,
+          },
+          worktreeExecutionBindingSchema,
+          { timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
+        );
+        record.preparationRepair = undefined;
+      } catch (error) {
+        // 修复轮结束不等于环境就绪；验证失败保留 Host 决策收据，不能伪造成功或重跑原输入。
+        context.logger?.warn("Preparation repair settlement needs reconciliation", {
+          sessionId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    },
     resolveWorktreeConflicts: createWorktreeRepairRunner(context, (parent, repair, sessionId) =>
       createWorktreeRepairRecord(context, parent, repair, sessionId),
     ),
@@ -110,6 +141,12 @@ export function createV4SessionHost(
             preparedTitle = createPreparedSessionTitle(title, worktreeTaskNameInput.text);
           },
         }).catch((error: unknown) => {
+          if (execution?.recoveryVersion) {
+            context.logger?.warn("Worktree naming unavailable; use the binding's default name", {
+              error: error instanceof Error ? error.message : String(error),
+            });
+            return undefined;
+          }
           throw new WorktreePreparationError(error);
         });
         execution = { ...execution, taskName };

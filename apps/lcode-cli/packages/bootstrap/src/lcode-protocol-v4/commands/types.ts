@@ -230,6 +230,7 @@ export interface V4CommandCoreHost {
    * 不依赖本钩子；旧广播机制收口时本钩子随之收口。
    */
   afterLegacyStateMutation?(record: V4SessionRecordView, reason: string): Promise<void>;
+  settlePreparationRepair?(sessionId: string, success: boolean): Promise<void>;
   /**
    * 会话关闭（deleteSession 的执行面：退订事件 → app.close → 注册表摘除 → gateway 清通道）。
    * 过渡形态：会话注册表现归旧协议宿主，binder 内联实现（顺序对齐旧 closeSession op，

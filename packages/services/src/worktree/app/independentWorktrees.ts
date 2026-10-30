@@ -79,7 +79,7 @@ export function createIndependentWorktrees(
         creationRequest,
         taskName: params.displayName,
         ownerRef: { kind: "worktree", worktreeId: params.requestId },
-        environmentPolicy: "local",
+        environmentPolicy: params.environmentPolicy ?? "local",
         ...(params.copyWorkingChanges
           ? {
               forkSource: {

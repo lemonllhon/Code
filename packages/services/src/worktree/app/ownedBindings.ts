@@ -12,6 +12,8 @@ import { relative, sep } from "node:path";
 const text = z.string().trim().min(1);
 const setOwner = bindingOwnerRefSchema.options[1];
 const prepareSchema = z.strictObject({
+  recoveryVersion: z.literal(1).optional(),
+  checkoutOnly: z.boolean().optional(),
   workspacePath: text,
   workspaceIdentity: text.optional(),
   requestId: text,

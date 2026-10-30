@@ -1,4 +1,5 @@
 import type { SessionId } from "@lcode/contracts";
+import { negotiatePreparationDecisions, prepareRepairExecution } from "./preparation-repair.js";
 import {
   lcodeProtocolMethods,
   lcodeWorkspaceRefSchema,
@@ -11,6 +12,7 @@ import {
   type LCodeAgentMcpServer,
   type LCodeWorkspaceRef,
   type WorktreeExecutionBinding,
+  type WorktreeRepairContext,
 } from "@lcode/shared";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 import { buildWorkspaceRef } from "./workspace.js";
@@ -70,9 +72,12 @@ export async function prepareProtocolExecution(
     requestId: string;
     mcpServers?: LCodeAgentMcpServer[];
   },
-): Promise<{ workspace: LCodeWorkspaceRef; mcpServers?: LCodeAgentMcpServer[] }> {
+): Promise<{ workspace: LCodeWorkspaceRef; mcpServers?: LCodeAgentMcpServer[]; worktreeRepair?: WorktreeRepairContext }> {
   if (input.execution?.mode !== "worktree")
     return { workspace: input.workspace, mcpServers: input.mcpServers };
+  if (input.execution.preparationRepair)
+    return prepareRepairExecution(context, { ...input, execution: input.execution });
+  if (input.execution.recoveryVersion) await negotiatePreparationDecisions(context, input.workspace);
   if (input.execution.collaboration || input.execution.executionSetId)
     return prepareProtocolExecutionSet(context, { ...input, execution: input.execution });
   const origin = input.workspace;
@@ -85,7 +90,7 @@ export async function prepareProtocolExecution(
   ) {
     throw new Error("Worktree execution origin does not match the requested workspace");
   }
-  if (!existingBinding && input.execution.environmentPolicy === "managed") {
+  if (!existingBinding && input.execution.environmentPolicy === "managed" && !input.execution.recoveryVersion) {
     // 托管能力属于 Host，不是 CLI；先协商再产生 checkout 副作用，缺方法/动作不能降级。
     const { capabilities } = await context.requestClient(
       lcodeProtocolMethods.runtimeEnvironmentCapabilities,
@@ -108,6 +113,7 @@ export async function prepareProtocolExecution(
     lcodeProtocolMethods.worktreePrepareExecution,
     {
       taskId: input.taskId,
+      ...(input.execution.recoveryVersion ? { recoveryVersion: input.execution.recoveryVersion } : {}),
       taskName: input.execution.taskName,
       requestId: input.requestId,
       workspacePath: origin.workspacePath,

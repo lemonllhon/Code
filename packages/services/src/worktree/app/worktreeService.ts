@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { createPreparationRecovery } from "./recovery.js";
 import { createIndependentWorktrees } from "./independentWorktrees.js";
 import { projectBindingHealth } from "./bindingHealth.js";
 import type { IWorktreeHostService, WorktreeCommandRunner, WorktreeBinding } from "../contract.js";
@@ -58,6 +59,21 @@ export function createWorktreeApplication(
     return binding;
   }
   return {
+    getExecutionBinding: (scope) => context.store.findExecutionBinding(scope),
+    resolvePreparation: createPreparationRecovery(
+      context,
+      prepare,
+      lifecycle.ready,
+      async (binding) => {
+        const writer = await options.coordinator.acquire({
+          workspacePath: binding.checkoutPath,
+          workspaceIdentity: binding.workspaceIdentity,
+          ownerId: `repair-settlement:${binding.id}`,
+          waitMs: 250,
+        });
+        await options.coordinator.release(writer);
+      },
+    ),
     ...createOwnedBindings(context, lifecycle.prepare, lifecycle.ready),
     ...management,
     ...createIndependentWorktrees(context, prepare, options.coordinator),
@@ -82,7 +98,10 @@ export function createWorktreeApplication(
       options.coordinator,
       lifecycle.ready,
     ),
-    getCapabilities: lifecycle.capability,
+    getCapabilities: async (params) => ({
+      ...(await lifecycle.capability(params)),
+      preparationDecisionsVersion: 1,
+    }),
     prepare,
     getBinding: lifecycle.getBinding,
     async list(params) {

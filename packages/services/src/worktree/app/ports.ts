@@ -33,6 +33,13 @@ export interface WorktreeStore {
   lock<T>(key: string, action: () => Promise<T>): Promise<T>;
   readBinding(id: string): Promise<WorktreeBinding | null>;
   saveBinding(binding: WorktreeBinding): Promise<void>;
+  readPreparationPlan(
+    id: string,
+  ): Promise<import("../ownedBindingContract.js").WorktreePreparationRequest | null>;
+  savePreparationPlan(
+    id: string,
+    plan: import("../ownedBindingContract.js").WorktreePreparationRequest,
+  ): Promise<void>;
   readPreparationRequest(scope: string, requestId: string): Promise<string | null>;
   savePreparationRequest(scope: string, requestId: string, bindingId: string): Promise<void>;
   isPreparationCancelled(id: string): Promise<boolean>;

@@ -5,10 +5,14 @@ import {
   worktreeManagementSettingsSchema,
   worktreeCreateRequestSchema,
   worktreeAttachRequestSchema,
+  worktreeResolvePreparationSchema,
 } from "@lcode/shared";
 
 export function validateWorktreeRequests(service: IWorktreeService): IWorktreeService {
   return {
+    getExecutionBinding: (scope) => service.getExecutionBinding(schemas.list.parse(scope)),
+    resolvePreparation: (params) =>
+      service.resolvePreparation(worktreeResolvePreparationSchema.parse(params)),
     getManagementSettings: (scope) =>
       service.getManagementSettings(scope ? schemas.list.parse(scope) : undefined),
     updateManagementSettings: async (patch, scope) =>

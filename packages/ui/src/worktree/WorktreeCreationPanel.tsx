@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import { WorktreePreparationCard } from "./WorktreePreparationCard.js";
+import { WorktreeRecoveryActions } from "./WorktreeRecoveryActions.js";
 
 export function WorktreeCreationPanel({
   workspacePath,
@@ -40,6 +41,7 @@ export function WorktreeCreationPanel({
   const [commands, setCommands] = useState("");
   const [ignored, setIgnored] = useState("");
   const [copy, setCopy] = useState(false);
+  const [environmentPolicy, setEnvironmentPolicy] = useState<"local" | "managed">("local");
   const [preview, setPreview] = useState<WorktreeCreateRequest | WorktreeAttachRequest>();
   const frozen = Boolean(creation.request);
   const lines = (value: string) =>
@@ -93,6 +95,7 @@ export function WorktreeCreationPanel({
               ? { ...scope, checkoutPath: path.trim() }
               : {
                   ...scope,
+                  environmentPolicy,
                   baseRef: copy ? "HEAD" : base.trim() || "HEAD",
                   branchName: branch.trim(),
                   rootDirectory: root.trim() || creation.options?.defaultRoot,
@@ -131,6 +134,21 @@ export function WorktreeCreationPanel({
             </>
           ) : (
             <>
+              <label className="block space-y-1">
+                <span>{text("environment")}</span>
+                <Select
+                  value={environmentPolicy}
+                  onValueChange={(value) => setEnvironmentPolicy(value as "local" | "managed")}
+                >
+                  <SelectTrigger aria-label={text("environment")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="local">{text("environment.local")}</SelectItem>
+                    <SelectItem value="managed">{text("environment.managed")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </label>
               {field("base", "worktree-create-base", base, setBase, `${listId}-refs`)}
               <datalist id={`${listId}-refs`}>
                 {creation.options?.refs.map((ref) => (
@@ -248,12 +266,20 @@ export function WorktreeCreationPanel({
         </section>
       ) : null}
       {creation.request && !("checkoutPath" in creation.request) ? (
-        <WorktreePreparationCard
-          binding={creation.progress.binding}
-          pending={creation.pending}
-          error={creation.error}
-          onCancel={creation.progress.binding ? () => void creation.cancel() : undefined}
-        />
+        <>
+          <WorktreePreparationCard
+            binding={creation.progress.binding}
+            pending={creation.pending}
+            error={creation.error}
+            onCancel={creation.progress.binding ? () => void creation.cancel() : undefined}
+          />
+          {creation.progress.binding?.recovery ? (
+            <WorktreeRecoveryActions
+              binding={creation.progress.binding}
+              onChanged={creation.progress.refresh}
+            />
+          ) : null}
+        </>
       ) : null}
       {creation.error ? (
         <p role="alert" className="break-words text-destructive">

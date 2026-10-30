@@ -78,7 +78,8 @@ export async function runWorktreeReviewSettingsCases({
       await configure({ failSave: false });
       await select("draft-execution-mode", "独立工作树");
       assert.equal(await mode.innerText(), "独立工作树");
-      assert.equal((await fixture("draft"))?.mode, undefined);
+      // 现有入口保存项目策略后也记录当前草稿选择；只有冻结后该选择才接管执行策略。
+      assert.equal((await fixture("draft"))?.mode, "worktree");
       await fixture("chooseDraft", { mode: "local" });
       assert.equal(await mode.innerText(), "独立工作树");
       await fixture("resetDraft");

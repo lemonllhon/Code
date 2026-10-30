@@ -26,4 +26,5 @@ test("native validation applies frozen environment case-insensitively on Windows
   const bounded = await runWorktreeValidation(root, `"${process.execPath}" "${script}"`);
   assert.equal(bounded.output.length, 65536);
   assert.equal(bounded.outputTruncated, true);
+  assert.equal(bounded.outputHead.length, 4096);
 });

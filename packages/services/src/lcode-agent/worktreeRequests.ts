@@ -7,6 +7,9 @@ import {
   worktreeExecutionBindingSchema,
   worktreePrepareRepairParamsSchema,
   worktreeCompleteRepairParamsSchema,
+  worktreePreparationCapabilitiesParamsSchema,
+  worktreeClaimPreparationRepairSchema,
+  worktreeSettlePreparationRepairSchema,
 } from "@lcode/shared";
 import type { IWorktreeService, WorktreeScope } from "../worktree/contract.js";
 import type { ProjectExecutionSetHostService } from "../project-execution-set/contract.js";
@@ -19,6 +22,9 @@ import {
 export function isWorktreeRequest(method: string): boolean {
   return [
     "worktree/prepareExecution",
+    "worktree/preparationCapabilities",
+    "worktree/claimPreparationRepair",
+    "worktree/settlePreparationRepair",
     "worktree/getBinding",
     "worktree/prepareRepair",
     "worktree/completeRepair",
@@ -57,6 +63,65 @@ export async function handleWorktreeRequest(
     if (!sameScope(scope, workspace))
       throw new Error("Worktree request scope does not match the Agent workspace.");
   };
+  if (method === "worktree/preparationCapabilities") {
+    requireScope(worktreePreparationCapabilitiesParamsSchema.parse(params));
+    return { version: 1 };
+  }
+  if (
+    method === "worktree/claimPreparationRepair" ||
+    method === "worktree/settlePreparationRepair"
+  ) {
+    const request =
+      method === "worktree/claimPreparationRepair"
+        ? worktreeClaimPreparationRepairSchema.parse(params)
+        : worktreeSettlePreparationRepairSchema.parse(params);
+    // 工作集修复使用成员原 scope；必须证明该成员确实属于此 Agent 的冻结工作集。
+    if (!sameScope(request, originScope)) {
+      const bindings = await executionSets?.list(originScope);
+      if (
+        !bindings?.some((set) =>
+          set.repositories.some((repo) => repo.bindingId === request.bindingId),
+        )
+      )
+        throw new Error("Preparation repair is outside the Agent workspace");
+    }
+    const { sessionId, ...decision } = worktreeClaimPreparationRepairSchema.parse({
+      workspacePath: request.workspacePath,
+      workspaceIdentity: request.workspaceIdentity,
+      bindingId: request.bindingId,
+      issueRevision: request.issueRevision,
+      decisionId: request.decisionId,
+      sessionId: request.sessionId,
+    });
+    if ("success" in request)
+      return service.resolvePreparation({
+        ...decision,
+        action: request.success ? "verify" : "repairFailed",
+        repairSessionId: sessionId,
+      });
+    const binding = await service.resolvePreparation({
+      ...decision,
+      action: "claimRepair",
+      repairSessionId: sessionId,
+    });
+    if (!binding.creationReceipt || binding.recovery?.environmentStatus !== "repairing")
+      throw new Error("Preparation repair decision is no longer active");
+    return {
+      kind: "preparation",
+      bindingId: request.bindingId,
+      decisionId: request.decisionId,
+      issueRevision: request.issueRevision,
+      originWorkspacePath: request.workspacePath,
+      ...(request.workspaceIdentity ? { originWorkspaceIdentity: request.workspaceIdentity } : {}),
+      operationId: request.decisionId,
+      parentSessionId: binding.taskId ?? sessionId,
+      workspacePath: binding.workspacePath,
+      ...(binding.workspaceIdentity ? { workspaceIdentity: binding.workspaceIdentity } : {}),
+      sourceHead: binding.baseCommit,
+      targetHead: binding.baseCommit,
+      conflictPaths: [],
+    };
+  }
   if (method === "executionSet/prepareExecution") {
     if (!executionSets)
       throw new Error("Collaboration execution sets are unavailable on this Host");
@@ -84,6 +149,7 @@ export async function handleWorktreeRequest(
           operationId: request.requestId,
           name: request.name,
           projectContext: source.projectContext,
+          recoveryVersion: request.recoveryVersion,
           forkSource: resolved.reference,
         });
       } else {
@@ -96,6 +162,7 @@ export async function handleWorktreeRequest(
           operationId: request.requestId,
           name: request.name,
           projectContext: request.projectContext,
+          recoveryVersion: request.recoveryVersion,
           baseRefs: request.baseRefs,
         });
       }
@@ -211,7 +278,35 @@ export async function handleWorktreeRequest(
         throw error;
       }
     }
-    if (request.repair) {
+    if (request.repair && "kind" in request.repair && request.repair.kind === "preparation") {
+      const repairOrigin = {
+        workspacePath: request.repair.originWorkspacePath,
+        workspaceIdentity: request.repair.originWorkspaceIdentity,
+      };
+      if (!sameScope(repairOrigin, originScope)) {
+        const repairBindingId = request.repair.bindingId;
+        const sets = await executionSets?.list(originScope);
+        if (
+          !sets?.some((set) => set.repositories.some((repo) => repo.bindingId === repairBindingId))
+        )
+          throw new Error("Preparation repair writer is outside the Agent workspace");
+      }
+      const binding = await service.getBinding({
+        ...repairOrigin,
+        bindingId: request.repair.bindingId,
+      });
+      const recovery = binding?.recovery;
+      if (
+        !binding?.creationReceipt ||
+        binding.status !== "failed" ||
+        !sameScope(request, binding) ||
+        recovery?.environmentStatus !== "repairing" ||
+        recovery.issueRevision !== request.repair.issueRevision ||
+        recovery.decision?.id !== request.repair.decisionId ||
+        recovery.decision.sessionId !== request.sessionId
+      )
+        throw new Error("Preparation repair writer does not match its claimed decision");
+    } else if (request.repair && !("kind" in request.repair)) {
       const binding = await service.getBinding({
         ...originScope,
         taskId: request.repair.parentSessionId,
@@ -229,6 +324,15 @@ export async function handleWorktreeRequest(
       // 附着到执行目录的 client 与请求可同路径，不能据此绕过 restoring/deleting fence。
       // 无绑定的普通 local 会话仍可执行；一旦有绑定就必须由 owner 证明 ready 与精确 scope。
       const binding = await service.getBinding({ ...originScope, taskId: request.sessionId });
+      if (!binding && sameScope(request, workspace)) {
+        // 直接把失败 checkout 当作普通源目录会绕过准备准入；由 Host 绑定事实封住这个入口。
+        const checkout = await service.getExecutionBinding({
+          workspacePath: request.workspacePath,
+          workspaceIdentity: request.workspaceIdentity,
+        });
+        if (checkout && (checkout.status !== "ready" || checkout.environmentPolicy === "managed"))
+          throw new Error("Checkout requires its verified worktree execution binding");
+      }
       if (
         binding
           ? binding.status !== "ready" || !sameScope(request, binding)

@@ -90,7 +90,14 @@ export function WorktreePreparationCard({
       <div className="flex min-w-0 items-center gap-2">
         <FolderGit2Icon className="size-4 shrink-0" />
         <span role="status">
-          {text(cancelled ? "cancelled" : ready ? "ready" : failed ? "failed" : "title")}
+          {binding?.creationReceipt && !ready && !cancelled
+            ? intl.formatMessage({
+                id:
+                  binding.status === "preparing"
+                    ? "worktree.recovery.preparing"
+                    : "worktree.recovery.createdNeedsDecision",
+              })
+            : text(cancelled ? "cancelled" : ready ? "ready" : failed ? "failed" : "title")}
         </span>
         <Button
           className="ml-auto h-7"
@@ -188,7 +195,7 @@ export function WorktreePreparationCard({
             {text("local")}
           </Button>
         ) : null}
-        {onCancel && pending && !ready && !cancelled ? (
+        {onCancel && (pending || binding?.recovery) && !ready && !cancelled ? (
           <Button
             type="button"
             variant="ghost"

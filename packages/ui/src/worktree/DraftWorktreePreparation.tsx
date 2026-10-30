@@ -6,6 +6,9 @@ import { useServices } from "@/hooks/useServices.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
 import { WorktreePreparationCard } from "./WorktreePreparationCard.js";
 import { GitFailureAction } from "@/git-action-menu/GitFailureAction.js";
+import { WorktreeRecoveryActions } from "./WorktreeRecoveryActions.js";
+import { Button } from "@/components/ui/button.js";
+import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function DraftWorktreePreparation({
   workspacePath,
@@ -23,12 +26,30 @@ export function DraftWorktreePreparation({
     requestId,
     undefined,
     Boolean(selection?.requestId),
+    selection?.existingBinding?.bindingId,
   );
   const { worktreeService } = useServices();
+  const { intl } = useLCodeIntl();
   const { update } = useProjectExecutionPolicy(workspacePath, workspaceIdentity);
   const [intent, setIntent] = useState<"cancel" | "local" | null>(null);
   const [error, setError] = useState<string>();
   const acted = useRef<string | undefined>(undefined);
+  const resumed = useRef<string | undefined>(undefined);
+  const canResume =
+    state.binding?.requestId === requestId && state.binding?.recovery?.decision?.completed === true;
+  useEffect(() => {
+    if (
+      !state.binding?.recovery ||
+      !canResume ||
+      state.binding.status !== "ready" ||
+      !selection?.error ||
+      selection.requestId ||
+      resumed.current === requestId
+    )
+      return;
+    resumed.current = requestId;
+    useDraftExecutionStore.getState().retry(scope);
+  }, [state.binding, selection?.error, selection?.requestId, scope, requestId, canResume]);
   useEffect(() => {
     if (!intent || state.binding?.status !== "cancelled" || acted.current === requestId) return;
     acted.current = requestId;
@@ -80,12 +101,35 @@ export function DraftWorktreePreparation({
         binding={state.binding}
         pending={Boolean(selection?.requestId)}
         actionPending={Boolean(intent)}
-        error={error ?? state.error ?? selection?.error}
+        error={error ?? state.error ?? (state.binding?.recovery ? undefined : selection?.error)}
         onCancel={() => void cancel("cancel")}
-        onLocal={() => void cancel("local")}
-        onRetry={() => useDraftExecutionStore.getState().retry(scope)}
+        onLocal={state.binding?.recovery ? undefined : () => void cancel("local")}
+        onRetry={
+          state.binding?.recovery ? undefined : () => useDraftExecutionStore.getState().retry(scope)
+        }
       />
-      {runtimeError ? (
+      {state.binding?.recovery ? (
+        <WorktreeRecoveryActions binding={state.binding} onChanged={state.refresh} />
+      ) : null}
+      {state.binding?.status === "ready" &&
+      selection?.error &&
+      !selection.requestId &&
+      (!canResume || resumed.current === requestId) ? (
+        <div className="space-y-2 text-ui-sm">
+          <p role="alert">
+            {intl.formatMessage({ id: "worktree.recovery.sessionNeedsAttention" })}:{" "}
+            {selection.error}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => useDraftExecutionStore.getState().retry(scope)}
+          >
+            {intl.formatMessage({ id: "worktree.recovery.retrySession" })}
+          </Button>
+        </div>
+      ) : null}
+      {runtimeError && !state.binding?.recovery ? (
         <GitFailureAction
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}

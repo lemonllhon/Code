@@ -42,7 +42,7 @@ export function createWorktreeRetention(
     const candidates: WorktreeCleanupPlan["candidates"] = [];
     for (const binding of excess) {
       if (binding.id === excludeId) continue;
-      if (binding.status !== "ready")
+      if (binding.status !== "ready" || binding.recovery?.issue)
         skipped.push({ bindingId: binding.id, reason: `Worktree is ${binding.status}` });
       else
         candidates.push({

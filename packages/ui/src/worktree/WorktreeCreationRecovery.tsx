@@ -3,6 +3,7 @@ import { useWorktreeCreation } from "@/hooks/useWorktreeCreation.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
 import { WorktreePreparationCard } from "./WorktreePreparationCard.js";
+import { WorktreeRecoveryActions } from "./WorktreeRecoveryActions.js";
 
 export function WorktreeCreationRecovery({
   binding,
@@ -26,12 +27,19 @@ export function WorktreeCreationRecovery({
         error={creation.error}
         onCancel={() => void creation.cancel()}
       />
-      <Button
-        disabled={disabled || creation.pending}
-        onClick={() => void creation.submit(request, true)}
-      >
-        {intl.formatMessage({ id: "worktree.flex.retry" })}
-      </Button>
+      {(creation.progress.binding ?? binding).recovery ? (
+        <WorktreeRecoveryActions
+          binding={creation.progress.binding ?? binding}
+          onChanged={creation.progress.refresh}
+        />
+      ) : (
+        <Button
+          disabled={disabled || creation.pending}
+          onClick={() => void creation.submit(request, true)}
+        >
+          {intl.formatMessage({ id: "worktree.flex.retry" })}
+        </Button>
+      )}
     </section>
   );
 }

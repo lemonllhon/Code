@@ -54,6 +54,7 @@ async function createSession(
     worktreeTaskNameInput:
       payload.execution?.mode === "worktree" &&
       !payload.execution.existingBinding &&
+      !payload.execution.preparationRepair &&
       payload.firstInput
         ? {
             text: payload.firstInput.text,

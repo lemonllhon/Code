@@ -32,10 +32,23 @@ export const executionSetRepositorySchema = z.strictObject({
   memberIds: z.array(text).min(1).max(20),
   status: z.enum(["planned", "preparing", "ready", "failed", "archived"]),
   bindingId: id.optional(),
+  checkoutCreated: z.boolean().optional(),
+  environmentStatus: z
+    .enum([
+      "notPrepared",
+      "preparing",
+      "needsDecision",
+      "repairing",
+      "verifying",
+      "ready",
+      "deferred",
+    ])
+    .optional(),
   error: z.string().max(65536).optional(),
 });
 export const executionSetSnapshotSchema = z.strictObject({
   version: z.literal(1),
+  recoveryVersion: z.literal(1).optional(),
   id,
   name: z.string().trim().min(1).max(120),
   revision: z.number().int().nonnegative(),
@@ -71,6 +84,10 @@ export const executionSetSnapshotSchema = z.strictObject({
   restoreOperationId: text.optional(),
   baseRefs: z.record(z.string(), text).optional(),
   preflightFailure: z.strictObject({ memberId: text, sourcePath: text, error: text }).optional(),
+  preflightFailures: z
+    .array(z.strictObject({ memberId: text, sourcePath: text, error: text }))
+    .max(20)
+    .optional(),
   forkSource: executionSetRefSchema.optional(),
   metadataOperation: z.strictObject({ operationId: text, name: text }).optional(),
   createdAt: text,
@@ -80,6 +97,7 @@ export type ExecutionSetSnapshot = z.infer<typeof executionSetSnapshotSchema>;
 export const executionSetPrepareRequestSchema = z
   .strictObject({
     operationId: text,
+    recoveryVersion: z.literal(1).optional(),
     name: z.string().trim().min(1).max(120),
     projectContext: projectContextSnapshotSchema,
     baseRefs: z.record(z.string(), text).optional(),
@@ -103,6 +121,7 @@ export const executionSetPrepareRequestSchema = z
   });
 export type ExecutionSetPrepareRequest = z.infer<typeof executionSetPrepareRequestSchema>;
 export const executionSetPrepareExecutionParamsSchema = executionSetScopeSchema.extend({
+  recoveryVersion: z.literal(1).optional(),
   requestId: text,
   sessionId: text,
   name: text.max(120),

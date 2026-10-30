@@ -1,5 +1,7 @@
 # 协作工作集准备失败的日志与重试
 
+后续设计：[工作树创建、环境准备决策与 AI 修复闭环](worktree-preparation-decisions-and-ai-recovery.md)。逐库创建、环境决策及 AI 修复闭环尚未实现；本文记录的日志与显式重试能力不等价于新方案已经交付。
+
 ## 问题与范围
 
 协作工作集聊天卡只显示仓库和汇总错误，未读取 `projectExecutionSet.bindings` 中已有的准备日志；旧记录即使保存了 npm 输出，用户也无法从该卡展开查看。工作集 `retry` 未把显式重试意图传给 `prepareOwnedBinding`，导致依赖步骤失败后持续收到“需要显式重试”，不能继续原工作集。

@@ -82,8 +82,14 @@ export async function prepareWorktreeEnvironment(
       // 原先只返回命令名，CLI/会话无法看到 npm 等工具的实际报错；持久记录与调用方共用有界诊断。
       const output = result.output.trim();
       const truncated = result.outputTruncated || output.length > 4096;
+      const head =
+        "outputHead" in result && typeof result.outputHead === "string"
+          ? result.outputHead.trim()
+          : "";
       const diagnostic = output
-        ? `${truncated ? "[Output truncated; showing the end]\n" : ""}${output.slice(-4096)}`
+        ? truncated && head
+          ? `[Output truncated; showing the beginning and end]\n${head.slice(0, 2048)}\n[... middle output omitted ...]\n${output.slice(-2048)}`
+          : `${truncated ? "[Output truncated; showing the end]\n" : ""}${output.slice(-4096)}`
         : "No diagnostic output was produced.";
       const message = `Worktree setup failed: ${command} (exit code ${result.exitCode})\n${diagnostic}`;
       await context.store.saveBinding({

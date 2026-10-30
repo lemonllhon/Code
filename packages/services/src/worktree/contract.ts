@@ -16,6 +16,7 @@ export type WorktreeBinding = WorktreeExecutionBinding;
 import { createServiceDescriptor } from "../descriptors.js";
 import type { WorktreeIntegrationInspection } from "./inspectionContract.js";
 import type { WorktreeManagement } from "./managementContract.js";
+import type { WorktreePreparationRecovery } from "./recoveryContract.js";
 export type { WorktreeIntegrationInspection } from "./inspectionContract.js";
 
 export interface WorktreeScope {
@@ -23,6 +24,7 @@ export interface WorktreeScope {
   workspaceIdentity?: string;
 }
 export interface WorktreeCapabilities {
+  preparationDecisionsVersion?: 1;
   supported: boolean;
   create: boolean;
   integrate: boolean;
@@ -34,6 +36,7 @@ export interface WorktreeCapabilities {
   head?: string;
 }
 export interface WorktreePrepareRequest extends WorktreeScope {
+  recoveryVersion?: 1;
   requestId: string;
   taskId: string;
   taskName?: string;
@@ -192,11 +195,12 @@ export type WorktreeCommandRunner = (
   command: string,
   onOutput?: (output: string) => Promise<void>,
   env?: Record<string, string>,
-) => Promise<{ exitCode: number; output: string; outputTruncated?: boolean }>;
+) => Promise<{ exitCode: number; output: string; outputTruncated?: boolean; outputHead?: string }>;
 
 /** 普通会话共享执行；会修改目录生命周期/快照/发布的操作保持独占。 */
 export type CheckoutAccessMode = "shared" | "exclusive";
-export interface IWorktreeService extends WorktreeIntegrationInspection, WorktreeManagement {
+export interface IWorktreeService
+  extends WorktreeIntegrationInspection, WorktreeManagement, WorktreePreparationRecovery {
   getCapabilities(
     params: WorktreeScope & { sourceFolderPaths?: string[] },
   ): Promise<WorktreeCapabilities>;

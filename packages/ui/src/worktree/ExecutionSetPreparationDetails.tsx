@@ -1,14 +1,44 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ExecutionSetSnapshot } from "@lcode/shared";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useExecutionSetPreparationDetails } from "@/hooks/useExecutionSetPreparationDetails.js";
+import { WorktreeRecoveryActions } from "./WorktreeRecoveryActions.js";
+import { useServices } from "@/hooks/useServices.js";
+import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
 
 export function ExecutionSetPreparationDetails({ snapshot }: { snapshot: ExecutionSetSnapshot }) {
   const [expanded, setExpanded] = useState(false);
   const state = useExecutionSetPreparationDetails(snapshot, expanded);
   const { intl } = useLCodeIntl();
+  const { projectExecutionSetService } = useServices();
+  const reconcile = async () => {
+    const result = await projectExecutionSetService?.retry({
+      ...snapshot.origin,
+      executionSetId: snapshot.id,
+      operationId: snapshot.requestId,
+    });
+    state.refresh();
+    if (result?.status === "ready")
+      useDraftExecutionStore
+        .getState()
+        .retry(snapshot.origin.workspaceIdentity?.trim() || snapshot.origin.workspacePath);
+  };
+  const reconciled = useRef("");
+  useEffect(() => {
+    if (
+      !snapshot.recoveryVersion ||
+      snapshot.status === "ready" ||
+      !state.views.length ||
+      !state.views.every((view) => view.binding?.status === "ready")
+    )
+      return;
+    const key = `${snapshot.id}:${snapshot.revision}`;
+    if (reconciled.current === key) return;
+    reconciled.current = key;
+    void reconcile();
+  }, [snapshot.id, snapshot.revision, snapshot.status, state.views]);
   const text = (id: string) => intl.formatMessage({ id });
   return (
     <div className="min-w-0 space-y-2">
@@ -77,6 +107,18 @@ export function ExecutionSetPreparationDetails({ snapshot }: { snapshot: Executi
                             binding.error ||
                             text("worktree.preparation.waiting")}
                         </pre>
+                        {binding.recovery ? (
+                          <WorktreeRecoveryActions
+                            binding={binding}
+                            agentScope={
+                              snapshot.origin.workspaceIdentity?.trim() ||
+                              snapshot.origin.workspacePath
+                            }
+                            onChanged={() => {
+                              void reconcile();
+                            }}
+                          />
+                        ) : null}
                       </>
                     ) : (
                       <p className="text-foreground-subtle">

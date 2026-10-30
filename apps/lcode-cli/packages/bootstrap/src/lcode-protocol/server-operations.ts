@@ -1361,7 +1361,13 @@ async function createSessionWithProjection<T>(
   const recordStartedAt = Date.now();
   const record = await materializeSessionRecord(
     context,
-    { ...params, workspace, mcpServers: preparedExecution.mcpServers, preparedSessionTitle },
+    { ...params, workspace, mcpServers: preparedExecution.mcpServers, preparedSessionTitle,
+      ...(preparedExecution.worktreeRepair ? {
+        worktreeRepair: preparedExecution.worktreeRepair, taskType: "worktree_repair",
+        titleGenerationEnabled: false,
+        toolAllowlist: ["Read", "Write", "Edit", "Bash", "Grep", "Glob"],
+      } : {}),
+    },
     sessionId,
     false,
     { kind: "host" },
@@ -3603,6 +3609,7 @@ async function createRecord(
   try {
     const now = Date.now();
     const record: LCodeProtocolSessionRecord = {
+      ...(params.worktreeRepair && "kind" in params.worktreeRepair ? { preparationRepair: params.worktreeRepair } : {}),
       app,
       createdAt: now,
       eventStore,

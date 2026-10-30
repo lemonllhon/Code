@@ -136,6 +136,7 @@ import { useGitFailureComposerBridge } from "@/hooks/useGitFailureHandoff.js";
 import { useWorktreeConflictResolver } from "@/hooks/useCommitReviewNavigation.js";
 import { useWorktreeTask } from "@/hooks/useWorktreeTask.js";
 import { waitForWorktreeRepair } from "@/v4/worktreeRepair.js";
+import { usePreparationRepairExecutor } from "@/hooks/usePreparationRepairExecutor.js";
 import { WorktreeRepairPanel } from "@/worktree/WorktreeRepairPanel.js";
 import { useLCodeStoreWithDefault } from "@/store/StoreProvider.js";
 import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
@@ -608,6 +609,7 @@ export function SessionPane({
     modelSelectionService,
     lcodeSessionService,
     lcodeTaskService,
+    worktreeService,
   } = useServices();
   const { intl, locale } = useLCodeIntl();
   const slashCommands = useSlashCommands(workspacePath, workspaceIdentity);
@@ -1693,14 +1695,24 @@ export function SessionPane({
       sessionCreateSource?: SessionCreateSource,
       retryCreationEnvelope?: CommandEnvelope,
     ): Promise<CommandAck> => {
-      if (type === "createSession")
+      // 重试沿用冻结信封，不能把当前项目默认值或新协商结果写回先前的创建意图。
+      if (type === "createSession" && !retryCreationEnvelope) {
+        const intent: Record<string, unknown> = {
+          ...executionIntentRef.current,
+          ...(payload.execution as Record<string, unknown> | undefined),
+        };
+        if (intent.mode === "worktree" && !intent.preparationRepair && worktreeService) {
+          const capabilities = await worktreeService.getCapabilities({
+            workspacePath,
+            workspaceIdentity,
+          });
+          intent.recoveryVersion = capabilities.preparationDecisionsVersion;
+        }
         payload = {
           ...payload,
-          execution: {
-            ...executionIntentRef.current,
-            ...(payload.execution as Record<string, unknown> | undefined),
-          },
+          execution: intent,
         };
+      }
       const submission = submissionConfigFromCommand(type, payload);
       const acceptRecent = submission
         ? captureComposerRecentSubmission(workspacePath, submission, workspaceIdentity)
@@ -1925,10 +1937,31 @@ export function SessionPane({
       sessionId,
       workspaceIdentity,
       workspacePath,
+      worktreeService,
     ],
   );
 
   const handledWorktreeRetryRef = useRef(0);
+  const activeRepairWorkspaceRef = useRef(workspaceKey);
+  activeRepairWorkspaceRef.current = workspaceKey;
+  const repairWorkspaceRef = useRef<string | null>(null);
+  usePreparationRepairExecutor({
+    workspacePath,
+    workspaceIdentity,
+    workspaceId: workspaceKey,
+    enabled:
+      focused &&
+      !readOnly &&
+      !selectionSideChat &&
+      (!repairLease || repairWorkspaceRef.current !== workspaceKey),
+    originalEnvelope: draftExecution?.creationEnvelope,
+    showRepair: (next, expectedSessionId) => {
+      if (next) repairWorkspaceRef.current = workspaceKey;
+      setRepairLease((current) =>
+        expectedSessionId && current?.sessionId !== expectedSessionId ? current : next,
+      );
+    },
+  });
   useEffect(() => {
     const retryRevision = draftExecution?.retryRevision ?? 0;
     if (retryRevision === 0 || retryRevision === handledWorktreeRetryRef.current || sessionId)
@@ -2002,7 +2035,10 @@ export function SessionPane({
       )
         throw new Error(ack.reasonCode ?? "worktreeRepairUnavailable");
       const childLease = layer.acquire(ack.result.sessionId);
-      setRepairLease(childLease);
+      if (activeRepairWorkspaceRef.current === workspaceKey) {
+        repairWorkspaceRef.current = workspaceKey;
+        setRepairLease(childLease);
+      }
       try {
         await waitForWorktreeRepair(childLease);
         // turn projection 先于 Host 候选结算；显式等待原 repair request 的持久回执，不用超时猜测完成。
@@ -2014,10 +2050,10 @@ export function SessionPane({
         if (settled.status !== "accepted" && settled.status !== "duplicate")
           throw new Error(settled.message ?? settled.reasonCode ?? "worktreeRepairFailed");
       } finally {
-        setRepairLease(null);
+        setRepairLease((current) => (current?.sessionId === childLease.sessionId ? null : current));
       }
     },
-    [dispatchCommand, layer, sessionId],
+    [dispatchCommand, layer, sessionId, workspaceKey],
   );
 
   useWorktreeConflictResolver(
@@ -5519,7 +5555,7 @@ export function SessionPane({
         />
       ) : null}
       {composerNode}
-      {repairLease ? (
+      {repairLease && repairWorkspaceRef.current === workspaceKey ? (
         <WorktreeRepairPanel
           lease={repairLease}
           workspacePath={workspacePath}

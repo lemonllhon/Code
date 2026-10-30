@@ -64,8 +64,24 @@ export async function prepareBindingRuntime(
   binding: WorktreeBinding,
   writer: CheckoutLease,
 ) {
-  if (binding.environmentRef && binding.environmentRef.revision > 0)
+  const decision = binding.recovery?.decision;
+  const recovering = Boolean(
+    decision && !decision.completed && ["repair", "retry"].includes(decision.action),
+  );
+  if (binding.environmentRef && binding.environmentRef.revision > 0 && !recovering)
     return { binding, environment: await resolveBindingRuntime(context, binding) };
+  if (binding.environmentRef && binding.environmentRef.revision > 0 && recovering) {
+    try {
+      const environment = await resolveBindingRuntime(context, binding);
+      if (
+        environment?.declarationDigest &&
+        environment.declarationDigest === (await context.declarationDigest(binding.checkoutPath))
+      )
+        return { binding, environment };
+    } catch {
+      // 用户已授权本轮恢复；失效引用只能交回同一环境 owner 校验/准备，不能回退本机。
+    }
+  }
   if (!binding.environmentRef && binding.environmentPolicy !== "managed")
     return { binding, environment: undefined };
   if (!context.prepareRuntimeEnvironment || !context.resolveRuntimeEnvironment)
@@ -76,7 +92,14 @@ export async function prepareBindingRuntime(
       {
         bindingId: binding.id,
         checkoutPath: binding.checkoutPath,
-        requestId: binding.requestId,
+        requestId: recovering ? `${binding.requestId}:recovery:${decision!.id}` : binding.requestId,
+        ...(recovering && binding.environmentRef && binding.environmentRef.revision > 0
+          ? {
+              operation: "upgrade" as const,
+              expectedRevision: binding.environmentRef.revision,
+              expectedManifestDigest: binding.environmentRef.manifestDigest,
+            }
+          : {}),
         purpose: "worktree",
         environmentId: binding.environmentRef?.environmentId,
       },

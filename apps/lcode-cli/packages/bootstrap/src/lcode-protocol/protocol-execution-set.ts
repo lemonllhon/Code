@@ -20,7 +20,8 @@ export async function prepareProtocolExecutionSet(
     forkSource?: { executionSetId: string; sessionId: string };
   },
 ) {
-  if (input.execution.environmentPolicy === "managed")
+  // 复用读取工作集自身的冻结环境；新项目默认不能阻断或升级已有工作集。
+  if (input.execution.environmentPolicy === "managed" && !input.execution.executionSetId)
     throw new Error(
       "Collaboration execution sets currently require the target Host's local environment; managed environments must be prepared per repository before enabling this mode",
     );
@@ -37,6 +38,7 @@ export async function prepareProtocolExecutionSet(
       workspaceIdentity: input.workspace.workspaceIdentity,
       sessionId: input.taskId,
       requestId: input.requestId,
+      ...(input.execution.recoveryVersion ? { recoveryVersion: input.execution.recoveryVersion } : {}),
       name: input.execution.taskName || projectContext?.name || "Collaboration",
       ...(projectContext ? { projectContext } : {}),
       ...(input.execution.executionSetId ? { executionSetId: input.execution.executionSetId } : {}),

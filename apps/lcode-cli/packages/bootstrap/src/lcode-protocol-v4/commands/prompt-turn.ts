@@ -7,6 +7,7 @@ import { type TurnBackgroundAttribution, type TurnInputIntentMetadata } from "@l
 import type { TurnAttachment } from "@lcode/core";
 import type { SendInputOptions, SendInputResult } from "../../app/types.js";
 import { runWithSessionResidencyFinalization } from "../../lcode-protocol/session-residency.js";
+import { SessionEventType } from "@lcode/core";
 import type { V4CommandCoreHost, V4SessionRecordView } from "./types.js";
 
 interface StartPromptTurnParamsBase {
@@ -142,9 +143,18 @@ export async function startPromptTurn(
   const completion = runWithSessionResidencyFinalization(record, async () => {
     let mutationReason = "prompt_completed";
     try {
-      await admission.completion;
+      const turn = await admission.completion;
+      await host.settlePreparationRepair?.(
+        record.app.sessionId,
+        turn.events.some(
+          (event) =>
+            event.type === SessionEventType.TurnComplete &&
+            (event.payload as { resultType?: string }).resultType === "success",
+        ),
+      );
     } catch (error) {
       mutationReason = "prompt_failed";
+      await host.settlePreparationRepair?.(record.app.sessionId, false);
       host.logger?.warn?.("v4 background turn failed", {
         error: error instanceof Error ? error.message : String(error),
         inputId: params.inputId,

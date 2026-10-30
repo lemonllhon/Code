@@ -5,6 +5,7 @@ import {
   lcodeProtocolMethods,
   type LCodeWorkspaceRef,
   type WorktreeRepairScope,
+  type WorktreePreparationRepairScope,
 } from "@lcode/shared";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 import { setTimeout as delay } from "node:timers/promises";
@@ -12,7 +13,7 @@ import { setTimeout as delay } from "node:timers/promises";
 export function createProtocolCheckoutExecutionPort(
   context: Pick<LCodeProtocolAgentServerContext, "requestClient">,
   workspace: LCodeWorkspaceRef,
-  repair?: WorktreeRepairScope,
+  repair?: WorktreeRepairScope | WorktreePreparationRepairScope,
 ): NonNullable<AgentRuntimeDeps["checkoutExecutionPort"]> {
   return {
     async acquire({ sessionId, turnId, signal }) {
@@ -30,7 +31,24 @@ export function createProtocolCheckoutExecutionPort(
               sessionId,
               workspacePath: workspace.workspacePath,
               workspaceIdentity: workspace.workspaceIdentity,
-              ...(repair ? { repair } : {}),
+              ...(repair
+                ? {
+                    repair:
+                      "kind" in repair
+                        ? {
+                            kind: repair.kind,
+                            bindingId: repair.bindingId,
+                            decisionId: repair.decisionId,
+                            issueRevision: repair.issueRevision,
+                            originWorkspacePath: repair.originWorkspacePath,
+                            originWorkspaceIdentity: repair.originWorkspaceIdentity,
+                          }
+                        : {
+                            operationId: repair.operationId,
+                            parentSessionId: repair.parentSessionId,
+                          },
+                  }
+                : {}),
               ...(workspace.executionSetRef ? { executionSetRef: workspace.executionSetRef } : {}),
             },
             checkoutAcquireWriterResultSchema,

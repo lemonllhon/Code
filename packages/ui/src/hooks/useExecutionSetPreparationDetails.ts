@@ -29,11 +29,24 @@ export function useExecutionSetPreparationDetails(
   useEffect(() => {
     if (!expanded || !service) return;
     let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     void service
       .bindings({ workspacePath, workspaceIdentity, executionSetId: snapshot.id })
       .then((value) => {
         const views = executionSetRepositoryViewsSchema.parse(value);
-        if (active) setResult({ key: queryKey, service, views });
+        if (active) {
+          setResult({ key: queryKey, service, views });
+          if (
+            views.some(
+              (view) =>
+                view.binding?.recovery &&
+                ["repairing", "verifying"].includes(view.binding.recovery.environmentStatus),
+            )
+          )
+            timer = setTimeout(() => {
+              if (active) setRefreshRevision((value) => value + 1);
+            }, 750);
+        }
       })
       .catch((error) => {
         if (active)
@@ -47,6 +60,7 @@ export function useExecutionSetPreparationDetails(
     // 切换 Host/identity、工作集或折叠后，旧响应不能覆盖当前查询；重连只读取原 Host 记录。
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [service, workspacePath, workspaceIdentity, snapshot.id, queryKey, expanded]);
   const current =

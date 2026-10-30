@@ -12,9 +12,15 @@ export function useWorktreePreparation(
   requestId: string | undefined,
   taskId?: string,
   pending = false,
+  bindingId?: string,
 ) {
   const { worktreeService } = useServices();
-  const scope = JSON.stringify([workspaceIdentity?.trim() || workspacePath, requestId, taskId]);
+  const scope = JSON.stringify([
+    workspaceIdentity?.trim() || workspacePath,
+    requestId,
+    taskId,
+    bindingId,
+  ]);
   const [state, setState] = useState<{
     scope: string;
     binding: WorktreeBinding | null;
@@ -30,14 +36,13 @@ export function useWorktreePreparation(
     const own = ++ticket.current;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async () => {
-      if ((!requestId && !taskId) || !worktreeService) return;
+      if ((!requestId && !taskId && !bindingId) || !worktreeService) return;
       let again = true;
       try {
         const binding = await worktreeService.getBinding({
           workspacePath,
           workspaceIdentity,
-          requestId,
-          taskId,
+          ...(bindingId ? { bindingId } : { requestId, taskId }),
         });
         if (ticket.current !== own) return;
         setState({ scope, binding });
@@ -53,7 +58,14 @@ export function useWorktreePreparation(
             useWorktreeLifecycleStore.getState().invalidate(ownerPath, ownerIdentity);
         }
         // 同一 commandId 重试可能先读到旧失败快照；在途请求未收口时不能据此停止读取。
-        again = pending || !binding || binding.status === "preparing";
+        again =
+          pending ||
+          !binding ||
+          binding.status === "preparing" ||
+          Boolean(
+            binding.recovery &&
+            ["repairing", "verifying"].includes(binding.recovery.environmentStatus),
+          );
       } catch (reason) {
         if (ticket.current !== own) return;
         setState((value) => ({
@@ -78,6 +90,7 @@ export function useWorktreePreparation(
     workspaceIdentity,
     worktreeService,
     revision,
+    bindingId,
   ]);
   return {
     ...(state.scope === scope ? state : { scope, binding: null, error: undefined }),

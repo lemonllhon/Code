@@ -7,7 +7,7 @@ export function runWorktreeValidation(
   onOutput?: (output: string) => Promise<void>,
   /** 冻结上下文覆盖键值（spec: specs/worktree-runtime-environments.md §9.2）；合并进宿主环境，不改 Host process.env。 */
   env?: Record<string, string>,
-): Promise<{ exitCode: number; output: string; outputTruncated: boolean }> {
+): Promise<{ exitCode: number; output: string; outputTruncated: boolean; outputHead: string }> {
   // Windows 环境键不区分大小写；PATH/Path 并存时 Node 会择旧值，导致候选实际跑宿主工具。
   // 按大小写无关键去重并让冻结覆盖最后生效，不修改 Host process.env。
   const environment: NodeJS.ProcessEnv = {};
@@ -31,12 +31,15 @@ export function runWorktreeValidation(
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";
+    let outputHead = "";
     let outputTruncated = false;
     let timedOut = false;
     let progress: Promise<void> | undefined;
     let pendingOutput = "";
     let progressError: unknown;
     const append = (chunk: string) => {
+      // npm 的根因通常在开头，usage/进度在末尾；有界保留两端，不能让尾部帮助文本挤掉原因。
+      if (outputHead.length < 4096) outputHead = (outputHead + chunk).slice(0, 4096);
       // 截断由真正读取 pipe 的适配器记录，不能因返回值刚好等于上限就误报完整日志。
       outputTruncated ||= output.length + chunk.length > 64 * 1024;
       output = `${output}${chunk}`.slice(-64 * 1024);
@@ -83,7 +86,7 @@ export function runWorktreeValidation(
         reject(progressError);
         return;
       }
-      resolve({ exitCode: timedOut ? 124 : (code ?? 1), output, outputTruncated });
+      resolve({ exitCode: timedOut ? 124 : (code ?? 1), output, outputTruncated, outputHead });
     });
   });
 }

@@ -114,6 +114,7 @@ for (const status of ["deleting", "restoring", "archived", "failed"]) {
 test("ordinary local scope without a binding remains writable", async () => {
   const local = { workspacePath: "/project" };
   const service = {
+    getExecutionBinding: async () => null,
     getBinding: async () => null,
     acquireCheckout: async () => ({ token: "local-permit" }),
   };

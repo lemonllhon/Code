@@ -24,6 +24,8 @@ export const worktreeCreateRequestSchema = z
     workspacePath: text,
     workspaceIdentity: text.optional(),
     requestId: text,
+    recoveryVersion: z.literal(1).optional(),
+    environmentPolicy: z.enum(["local", "managed"]).optional(),
     displayName: z.string().trim().min(1).max(120).optional(),
     baseRef: text.optional(),
     ...worktreeCreationOptionsShape,

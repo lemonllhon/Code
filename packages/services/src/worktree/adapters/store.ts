@@ -1,4 +1,10 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
+import {
+  worktreePrepareExecutionParamsSchema,
+  bindingOwnerRefSchema,
+  worktreeCreateRequestSchema,
+} from "@lcode/shared";
 import { access, lstat, mkdir, readFile, readdir, realpath, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { atomicWritePrivateTextFile, withFileLock } from "@lcode/shared/node";
@@ -101,6 +107,18 @@ export function createWorktreeStore(
     );
   }
   return {
+    async readPreparationPlan(id) {
+      const value = await read("preparation-plans", id);
+      if (value === null) return null;
+      return worktreePrepareExecutionParamsSchema
+        .extend({
+          taskId: z.string().optional(),
+          ownerRef: bindingOwnerRefSchema.optional(),
+          creationRequest: worktreeCreateRequestSchema.optional(),
+        })
+        .parse(value);
+    },
+    savePreparationPlan: (id, plan) => write("preparation-plans", id, plan),
     ...settings,
     ...createWorktreeAliases(root),
     key: (value) => createHash("sha256").update(value).digest("hex").slice(0, 32),

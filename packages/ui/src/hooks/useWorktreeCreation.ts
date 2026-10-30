@@ -52,10 +52,22 @@ export function useWorktreeCreation(
   const submit = async (input: WorktreeCreateRequest | WorktreeAttachRequest, retry = false) => {
     if (!worktreeService || admission.current) return;
     admission.current = true;
-    setRequest(input);
     setPending(true);
     setError(undefined);
     try {
+      if (!("checkoutPath" in input) && request?.requestId !== input.requestId) {
+        const capabilities = await worktreeService.getCapabilities({
+          workspacePath,
+          workspaceIdentity,
+        });
+        input = {
+          ...input,
+          ...(capabilities.preparationDecisionsVersion
+            ? { recoveryVersion: capabilities.preparationDecisionsVersion }
+            : {}),
+        };
+      }
+      setRequest(input);
       const binding =
         "checkoutPath" in input
           ? await worktreeService.attachWorkspace(input)

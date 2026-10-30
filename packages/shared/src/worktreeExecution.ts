@@ -1,4 +1,10 @@
 import { z } from "zod";
+import { worktreeRecoverySchema, worktreePreparationRepairSchema } from "./worktreeRecovery.js";
+import {
+  worktreeRepairScopeSchema,
+  worktreePreparationRepairScopeSchema,
+} from "./worktreeRepair.js";
+export * from "./worktreeRepair.js";
 import { worktreeCreationOptionsShape, worktreeCreateRequestSchema } from "./worktreeCreation.js";
 import { executionSetRefSchema } from "./projectExecutionSet.js";
 import { sessionExecutionModeSchema, runtimeEnvironmentPolicySchema } from "./worktreePolicy.js";
@@ -51,6 +57,8 @@ export const executionIntentSchema = z
     mode: sessionExecutionModeSchema,
     /** additive；旧端缺省 = 不请求托管，不能把 inherit 解释成 managed。 */
     environmentPolicy: runtimeEnvironmentPolicySchema.optional(),
+    preparationRepair: worktreePreparationRepairSchema.optional(),
+    recoveryVersion: z.literal(1).optional(),
     taskName: z.string().max(256).optional(),
     existingBinding: z
       .object({ bindingId: text, bindingOwnerTaskId: text.optional() })
@@ -75,6 +83,18 @@ export const executionIntentSchema = z
     retrySetup: z.boolean().optional(),
   })
   .strict()
+  .refine(
+    (intent) =>
+      !intent.preparationRepair ||
+      (intent.mode === "worktree" &&
+        !intent.existingBinding &&
+        !intent.executionSetId &&
+        !intent.collaboration),
+    {
+      message: "Preparation repair requires its own worktree-only admission",
+      path: ["preparationRepair"],
+    },
+  )
   .refine((intent) => !intent.existingBinding || intent.mode === "worktree", {
     message: "Existing binding requires worktree execution mode",
     path: ["existingBinding"],
@@ -224,6 +244,8 @@ export const worktreeExecutionBindingSchema = z
       "deleted",
     ]),
     preparation: worktreePreparationSchema.optional(),
+    creationReceipt: z.strictObject({ createdAt: text, baseCommit: text }).optional(),
+    recovery: worktreeRecoverySchema.optional(),
     createdAt: text,
     updatedAt: text,
     error: z.string().optional(),
@@ -308,6 +330,7 @@ export const worktreePrepareExecutionParamsSchema = z
     ...scope,
     requestId: text,
     taskId: text,
+    recoveryVersion: z.literal(1).optional(),
     environmentPolicy: runtimeEnvironmentPolicySchema.optional(),
     projectId: text.optional(),
     baseRef: text.optional(),
@@ -350,35 +373,12 @@ export const worktreeGetBindingParamsSchema = z
 export const worktreeGetBindingResultSchema = z
   .object({ binding: worktreeExecutionBindingSchema.nullable() })
   .strict();
-export const worktreeRepairScopeSchema = z
-  .object({ operationId: text, parentSessionId: text })
-  .strict();
-export const worktreePrepareRepairParamsSchema = z
-  .object({ ...scope, requestId: text, parentSessionId: text, operationId: text })
-  .strict();
-export const worktreePrepareRepairResultSchema = z
-  .object({
-    operationId: text,
-    parentSessionId: text,
-    bindingId: text,
-    workspacePath: text,
-    sourceHead: text,
-    targetHead: text,
-    conflictPaths: z.array(text),
-  })
-  .strict();
-export const worktreeCompleteRepairParamsSchema = worktreePrepareRepairParamsSchema;
-export const worktreeCompleteRepairResultSchema = z
-  .object({ operationId: text, status: text, candidateHead: text.optional() })
-  .strict();
-export type WorktreeRepairScope = z.infer<typeof worktreeRepairScopeSchema>;
-export type WorktreeRepairContext = z.infer<typeof worktreePrepareRepairResultSchema>;
 export const checkoutAcquireWriterParamsSchema = z
   .object({
     ...scope,
     requestId: text,
     sessionId: text,
-    repair: worktreeRepairScopeSchema.optional(),
+    repair: z.union([worktreeRepairScopeSchema, worktreePreparationRepairScopeSchema]).optional(),
     executionSetRef: executionSetRefSchema.optional(),
   })
   .strict();

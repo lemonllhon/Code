@@ -1,10 +1,11 @@
 import { resolve } from "node:path";
+import { preparationIssue } from "./recovery.js";
 import { createBindingReadiness } from "./bindingHealth.js";
 import { replaceRemoteWorkspaceIdentityPath, runtimeEnvironmentErrorSchema } from "@lcode/shared";
 import type { CheckoutLease, WorktreeBinding, WorktreeScope } from "../contract.js";
 import type { WorktreePreparationRequest } from "../ownedBindingContract.js";
 import type { WorktreeContext } from "./ports.js";
-import { prepareWorktreeEnvironment } from "./setup.js";
+import { prepareBindingEnvironment } from "./bindingEnvironment.js";
 import { registerWorktreeSessionAlias } from "./sessionAliases.js";
 import type { CheckoutCoordinator } from "../nodeTypes.js";
 import { assertPreparationActive, preparationProgress } from "./preparation.js";
@@ -12,11 +13,7 @@ import { captureForkSource } from "./forkSource.js";
 import { reserveTaskBranch } from "./branchNaming.js";
 import { worktreeCapability, mappedSourcePath } from "./capability.js";
 import { bindingKey, createWorktreeBindingLookup } from "./bindingLookup.js";
-import {
-  prepareBindingRuntime,
-  resolveBindingRuntime,
-  cancelBindingRuntime,
-} from "./runtimeEnvironment.js";
+import { resolveBindingRuntime, cancelBindingRuntime } from "./runtimeEnvironment.js";
 
 export function createWorktreeLifecycle(
   context: WorktreeContext,
@@ -116,7 +113,9 @@ export function createWorktreeLifecycle(
         throw new Error("Worktree environment policy cannot change on an existing binding");
       if (
         policy === "managed" &&
-        (!context.prepareRuntimeEnvironment || !context.resolveRuntimeEnvironment)
+        (!context.prepareRuntimeEnvironment || !context.resolveRuntimeEnvironment) &&
+        !params.recoveryVersion &&
+        !binding?.recovery
       )
         throw new Error("Managed runtime environment capability is unavailable");
       if (binding && ["archiving", "archived", "restoring", "updating"].includes(binding.status))
@@ -128,6 +127,11 @@ export function createWorktreeLifecycle(
         await resolveBindingRuntime(context, binding);
         return binding;
       }
+      if (
+        binding?.recovery &&
+        ["needsDecision", "repairing", "deferred"].includes(binding.recovery.environmentStatus)
+      )
+        return binding;
       if (!binding) {
         const capabilities = await capability(params);
         if (!capabilities.supported) throw new Error(capabilities.reason);
@@ -190,6 +194,15 @@ export function createWorktreeLifecycle(
             mappedSourcePath(info.root, checkoutPath, path),
           ),
           status: "preparing",
+          ...(params.recoveryVersion
+            ? {
+                recovery: {
+                  version: 1 as const,
+                  environmentStatus: "notPrepared" as const,
+                  issueRevision: 0,
+                },
+              }
+            : {}),
           preparation: {
             stage: "workspace",
             log: "Preparing workspace.\n",
@@ -209,6 +222,20 @@ export function createWorktreeLifecycle(
           updatedAt: now,
         };
         binding = await reserveTaskBranch(context, binding, params.taskName, params.branchName);
+      }
+      if (binding.recovery) {
+        const { checkoutOnly: _checkoutOnly, ...plan } = params;
+        await store.savePreparationPlan(id, plan);
+        binding = {
+          ...binding,
+          status: "preparing",
+          error: undefined,
+          preparation: binding.preparation
+            ? { ...binding.preparation, runtimeError: undefined }
+            : undefined,
+          recovery: { ...binding.recovery, environmentStatus: "preparing" },
+        };
+        await store.saveBinding(binding);
       }
       await store.savePreparationRequest(
         params.workspaceIdentity?.trim() || resolve(params.workspacePath),
@@ -267,6 +294,17 @@ export function createWorktreeLifecycle(
           await store.saveBinding(binding);
         }
         await ready(binding);
+        if (binding.recovery) {
+          binding = {
+            ...binding,
+            creationReceipt: binding.creationReceipt ?? {
+              createdAt: new Date().toISOString(),
+              baseCommit: binding.baseCommit,
+            },
+          };
+          await store.saveBinding(binding);
+          if (params.checkoutOnly) return binding;
+        }
         await assertPreparationActive(context, binding);
         binding = await preparationProgress(
           context,
@@ -274,60 +312,29 @@ export function createWorktreeLifecycle(
           "environment",
           `Worktree created at ${binding.checkoutPath}.\n`,
         );
-        const prepared = await prepareBindingRuntime(context, binding, setupLease);
-        binding = prepared.binding;
-        await assertPreparationActive(context, binding);
-        if (
-          params.setupCommands === undefined &&
-          binding.setup?.status === "pending" &&
-          !binding.setup.commands.length &&
-          binding.preparation?.environmentSource !== "explicit"
-        ) {
-          // 环境 owner 已提交依赖收据时仅去重自动检测，显式 setup（哪怕同一 install）仍执行。
-          const commands = prepared.environment?.dependenciesPrepared
-            ? []
-            : await context.detectSetup(binding.checkoutPath);
-          binding = {
-            ...binding,
-            setup: { ...binding.setup, commands },
-            preparation: {
-              ...binding.preparation!,
-              environmentSource: commands.length ? "detected" : "none",
-            },
-          };
-          await store.saveBinding(binding);
-        }
-        if (params.retrySetup && binding.setup && binding.setup.status !== "completed") {
-          const commands = params.setupCommands ?? binding.setup.commands;
-          const copyIgnoredPaths = params.copyIgnoredPaths ?? binding.setup.copyIgnoredPaths;
-          const changedCommands =
-            JSON.stringify(commands) !== JSON.stringify(binding.setup.commands);
-          const changedPaths =
-            JSON.stringify(copyIgnoredPaths) !== JSON.stringify(binding.setup.copyIgnoredPaths);
-          binding = {
-            ...binding,
-            setup: {
-              ...binding.setup,
-              commands,
-              copyIgnoredPaths,
-              copied: binding.setup.copied && !changedPaths,
-              nextCommand: changedCommands ? 0 : binding.setup.nextCommand,
-              results: changedCommands ? [] : binding.setup.results,
-            },
-          };
-          await store.saveBinding(binding);
-        }
-        binding = await prepareWorktreeEnvironment(
-          context,
-          binding,
-          Boolean(params.retrySetup),
-          prepared.environment?.env,
-        );
+        binding = await prepareBindingEnvironment(context, binding, params, setupLease);
         binding = await store.lock(store.key(`preparation-claim:${id}`), async () => {
           await assertPreparationActive(context, binding!);
           return preparationProgress(
             context,
-            { ...binding!, status: "ready", error: undefined },
+            {
+              ...binding!,
+              status: "ready",
+              error: undefined,
+              ...(binding!.recovery
+                ? {
+                    recovery: {
+                      ...binding!.recovery,
+                      environmentStatus: "ready" as const,
+                      issue: undefined,
+                      dependenciesUnverified: binding!.environmentPolicy !== "managed",
+                      decision: binding!.recovery.decision
+                        ? { ...binding!.recovery.decision, completed: true }
+                        : undefined,
+                    },
+                  }
+                : {}),
+            },
             "ready",
             "Workspace ready. Task checks have not run.\n",
           );
@@ -348,17 +355,22 @@ export function createWorktreeLifecycle(
           await store.saveBinding(latest);
         }
         if (await store.isPreparationCancelled(id)) await assertPreparationActive(context, latest);
-        if (latest.status !== "cancelled")
-          await preparationProgress(
+        if (latest.status !== "cancelled") {
+          const failed = latest.recovery
+            ? preparationIssue(latest, error)
+            : {
+                ...latest,
+                status: "failed" as const,
+                error: error instanceof Error ? error.message : String(error),
+              };
+          const result = await preparationProgress(
             context,
-            {
-              ...latest,
-              status: "failed",
-              error: error instanceof Error ? error.message : String(error),
-            },
+            failed,
             "failed",
             `Preparation failed: ${error instanceof Error ? error.message : String(error)}\n`,
           );
+          if (result.recovery) return result;
+        }
         throw error;
       } finally {
         if (setupLease) await coordinator.release(setupLease);

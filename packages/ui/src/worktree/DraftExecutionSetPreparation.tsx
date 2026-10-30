@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button.js";
 import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
 import { SidebarSourceReadError } from "@/WorkspaceSidebar/SidebarSourceReadError.js";
 import { ExecutionSetPreparationDetails } from "./ExecutionSetPreparationDetails.js";
+import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function DraftExecutionSetPreparation({
   workspacePath,
@@ -30,6 +31,7 @@ export function DraftExecutionSetPreparation({
       : undefined;
   const [error, setError] = useState("");
   const text = useSidebarText();
+  const { intl } = useLCodeIntl();
   useEffect(() => {
     let active = true;
     setSnapshot(undefined);
@@ -77,6 +79,18 @@ export function DraftExecutionSetPreparation({
             {snapshot.repositories.filter((repository) => repository.status === "ready").length}/
             {snapshot.repositories.length} · {text(`executionSetStatus_${snapshot.status}`)}
           </p>
+          {snapshot.recoveryVersion ? (
+            <p className="text-ui-sm text-foreground-subtle">
+              {intl.formatMessage(
+                { id: "worktree.recovery.createdCount" },
+                {
+                  count: snapshot.repositories.filter((repository) => repository.checkoutCreated)
+                    .length,
+                  total: snapshot.repositories.length,
+                },
+              )}
+            </p>
+          ) : null}
           {snapshot.repositories.map((repository) => (
             <div className="flex min-w-0 items-center gap-2 text-ui-sm" key={repository.id}>
               <span className="min-w-0 flex-1 truncate" title={repository.repositoryRoot}>
@@ -106,6 +120,18 @@ export function DraftExecutionSetPreparation({
               />
             </div>
           ) : null}
+          {snapshot.preflightFailures?.map((failure) => (
+            <div className="flex min-w-0 items-center gap-2 text-ui-sm" key={failure.memberId}>
+              <span className="min-w-0 flex-1 truncate" title={failure.sourcePath}>
+                {failure.sourcePath}
+              </span>
+              <SidebarSourceReadError
+                label={failure.sourcePath}
+                workspacePath={failure.sourcePath}
+                error={failure.error}
+              />
+            </div>
+          ))}
         </>
       ) : null}
       {error || snapshot?.error || draft?.error ? (
