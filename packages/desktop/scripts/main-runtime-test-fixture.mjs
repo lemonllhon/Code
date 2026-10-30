@@ -67,6 +67,7 @@ export async function loadSource(t, relativePath, stubs = {}, compilerOptions = 
           builder.onLoad({ filter: /.*/, namespace: "adapter" }, (args) => ({
             contents: args.pluginData,
             loader: "js",
+            resolveDir: desktopRoot,
           }));
         },
       },

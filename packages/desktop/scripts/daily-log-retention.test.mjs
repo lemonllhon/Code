@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, readdir, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { cleanupFixtureDirectory, desktopRoot, loadSource } from "./main-runtime-test-fixture.mjs";
+
+// 只暴露保留逻辑本身：整个 @lcode/shared/node 入口会拉入无关模块并依赖测试未提供的 os API。
+const sharedNodeStub = `export { cleanupDiagnosticFiles, createDailyDiagnosticQueue, formatLocalDiagnosticDay } from ${JSON.stringify(
+  resolve(desktopRoot, "../shared/src/node/dailyDiagnosticRetention.ts").replaceAll("\\", "/"),
+)};`;
 
 async function fixture(t, prefix) {
   const cache = join(desktopRoot, "node_modules/.cache");
@@ -22,6 +27,7 @@ test("Main logger cleans before its first persisted line and on midnight without
   const { logger, testElectron } = await loadSource(t, "src/main/logger.ts", {
     electron: `export const app={configDir:${JSON.stringify(directory)}};`,
     "@lcode/services/desktop-main": `import {app} from 'electron';export const getAppConfigDir=()=>app.configDir; export const maybeThrowInjectedFsFault=()=>{};`,
+    "@lcode/shared/node": sharedNodeStub,
     "node:os": `export const homedir=()=>${JSON.stringify(directory)};`,
   });
   t.mock.method(console, "log", () => {});
