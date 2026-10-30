@@ -1,4 +1,5 @@
 import { defineConfig } from "tsup";
+import { createNodeBuiltinBundleGuard } from "../../scripts/node-builtin-bundle-guard.mjs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -14,6 +15,9 @@ export const SERVER_CLI_DEFINES = {
 };
 
 export default defineConfig({
+  // 与 Desktop/HTTP Server 一致，保留前缀并在编译结束检查最终外部依赖。
+  removeNodeProtocol: false,
+  esbuildPlugins: [createNodeBuiltinBundleGuard()],
   entry: {
     "server-cli": "src/main.ts",
     "server-core": "src/server-core/entry.ts",

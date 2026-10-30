@@ -11,6 +11,8 @@
 
 ## 所有者和接口
 
+2026-10-30 安装版加载补充：[内置模块与构建存活边界](node-builtins-and-desktop-build-liveness.md)要求 boundedWorker 不静态依赖 SEA，Electron 在实际调用时走普通执行进程入口；Node/SEA 保留既有能力和参数选择。tsup 必须保留 `node:`，禁止把前缀专用内置模块改成 npm 包名。
+
 - shared Node 入口拥有内存探测、预算策略、进程局部共享租约及独立执行单元。Host 内所有 ProcessManager 共用原单例；不新增业务队列或跨窗口业务 owner。
 - 原 ProcessManager 持有 Agent 租约直到原进程树完成清理。数字观测只能更新该租约，不新建 owner；迟到样本绑定创建时的 child，不能按当前 workspace 重新查找。
 - 搜索适配器、REPL 控制宿主继续拥有各自工具调用，使用统一的有界执行进程承载一次性 Worker。原生 rg 优先、搜索范围与输出预算继续有效。

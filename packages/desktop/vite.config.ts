@@ -23,7 +23,14 @@ const desktopRoot = import.meta.dirname;
 interface IstanbulInstrumenter {
   instrumentSync(sourceCode: string, filename: string): string;
   lastFileCoverage(): unknown;
-  lastSourceMap(): object | null;
+  // 根因：object 丢失 Source Map V3 必需字段，无法满足 Vite transform 的 map 合同。
+  lastSourceMap(): {
+    version: number;
+    sources: string[];
+    names: string[];
+    mappings: string;
+    sourcesContent?: (string | null)[];
+  } | null;
 }
 
 interface IstanbulLibInstrument {

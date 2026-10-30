@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineConfig } from "tsup";
+import { createNodeBuiltinBundleGuard } from "../../scripts/node-builtin-bundle-guard.mjs";
 // tsup 配置自身会被打包，构建工具需保留原始文件位置，不能被内联后重定位。
 const { loadBuiltinProviderConfig } = await import(
   pathToFileURL(resolve(import.meta.dirname, "../../scripts/builtin-provider-config.mjs")).href
@@ -56,6 +57,9 @@ export const SERVER_HTTP_EXTERNAL_DEPENDENCIES = [
 ];
 
 export default defineConfig({
+  // 与 Desktop 同一边界：前缀专用内置模块不能被改写成 npm 包名。
+  removeNodeProtocol: false,
+  esbuildPlugins: [createNodeBuiltinBundleGuard()],
   // Windows CMD 不把单引号视为参数边界；package dev 脚本用双引号保留完整 onSuccess 命令。
   onSuccess: async () => {
     await stageThirdPartyNotices(resolve(import.meta.dirname, "dist"));

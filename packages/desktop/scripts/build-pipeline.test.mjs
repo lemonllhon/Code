@@ -3,8 +3,12 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { EventEmitter } from "node:events";
 import { prepareDesktopBundleInputs } from "./bundle.mjs";
-import { runDesktopProductionBuildStep } from "./run-production-build.mjs";
+import {
+  createDesktopProductionBuildPlan,
+  runDesktopProductionBuildStep,
+} from "./run-production-build.mjs";
 
 for (const skipPrepare of [false, true]) {
   for (const skipBuild of [false, true]) {
@@ -117,6 +121,59 @@ test("desktop build and packaging do not bypass the shared argv encoder", async 
       source,
       /resolveSpawnRuntimeOptions|import\s*\{[^}]*\bspawn\b[^}]*\}\s*from\s*["']node:child_process/,
     );
-    assert.match(source, /\bspawnCommand\(/);
+    assert.match(source, /\bspawnCommand\(|\bspawn\s*=\s*spawnCommand\b/);
   }
+});
+
+test("production plan runs installed CLI entrypoints with the launcher Node", async () => {
+  const { fileURLToPath } = await import("node:url");
+  const plan = await createDesktopProductionBuildPlan({
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    baseEnv: { LCODE_TARGET_OS: "win" },
+  });
+  const steps = plan[0].parallel;
+  assert.equal(steps.length, 2);
+  for (const step of steps) {
+    assert.equal(step.command, process.execPath);
+    assert.equal(step.env.NODE_ENV, "production");
+    assert.equal(step.env.LCODE_TARGET_OS, "win");
+    assert.match(step.args[0], /(?:cli-default|vite)\.js$/);
+    assert.doesNotMatch(step.args[0], /pnpm/);
+  }
+  assert.deepEqual(steps[1].args.slice(1), ["build"]);
+});
+
+test("phase heartbeat reports liveness and stops when the actual child exits", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const child = Object.assign(new EventEmitter(), { pid: 123 });
+  const logs = [];
+  const completed = runDesktopProductionBuildStep(
+    { command: "fixture", args: [], cwd: "fixture", env: {}, label: "tsup" },
+    { spawn: () => child, log: (message) => logs.push(message) },
+  );
+  t.mock.timers.tick(30_000);
+  assert.ok(logs.some((message) => message.includes("[heartbeat] tsup pid=123")));
+  child.emit("exit", 0, null);
+  await completed;
+  const count = logs.length;
+  t.mock.timers.tick(60_000);
+  assert.equal(logs.length, count);
+  assert.match(logs.at(-1), /exited code=0/);
+});
+
+test("phase heartbeat stops on a failed child spawn", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const child = new EventEmitter();
+  const logs = [];
+  const completed = runDesktopProductionBuildStep(
+    { command: "missing", args: [], cwd: "fixture", env: {}, label: "vite" },
+    { spawn: () => child, log: (message) => logs.push(message) },
+  );
+  const rejected = assert.rejects(completed, /fixture spawn error/);
+  child.emit("error", new Error("fixture spawn error"));
+  await rejected;
+  const count = logs.length;
+  t.mock.timers.tick(60_000);
+  assert.equal(logs.length, count);
+  assert.match(logs.at(-1), /failed to start/);
 });

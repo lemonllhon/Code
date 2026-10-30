@@ -1,6 +1,42 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createBoundedWorker, type BoundedWorkerOptions } from "./boundedWorker.js";
+import {
+  createBoundedWorker,
+  resolveBoundedWorkerArguments,
+  type BoundedWorkerOptions,
+} from "./boundedWorker.js";
+import { BOUNDED_WORKER_BOOTSTRAP, BOUNDED_WORKER_COMMAND } from "./boundedWorkerBootstrap.mjs";
+
+test("Electron and runtimes without SEA capability use the ordinary bounded entry", () => {
+  const ordinary = ["-e", BOUNDED_WORKER_BOOTSTRAP];
+  assert.deepEqual(
+    resolveBoundedWorkerArguments({
+      electron: "fixture",
+      getBuiltinModule: () => {
+        throw new Error("Electron must not probe SEA");
+      },
+    }),
+    ordinary,
+  );
+  assert.deepEqual(resolveBoundedWorkerArguments({}), ordinary);
+  assert.deepEqual(resolveBoundedWorkerArguments({ getBuiltinModule: () => undefined }), ordinary);
+  assert.deepEqual(
+    resolveBoundedWorkerArguments({ getBuiltinModule: () => ({ isSea: () => false }) }),
+    ordinary,
+  );
+});
+
+test("a real SEA capability keeps the special early entry", () => {
+  assert.deepEqual(
+    resolveBoundedWorkerArguments({
+      getBuiltinModule: (name: string) => {
+        assert.equal(name, "node:sea");
+        return { isSea: () => true };
+      },
+    }),
+    [BOUNDED_WORKER_COMMAND],
+  );
+});
 
 async function run(options: BoundedWorkerOptions): Promise<unknown> {
   const worker = createBoundedWorker(options);
@@ -15,6 +51,21 @@ async function run(options: BoundedWorkerOptions): Promise<unknown> {
   }
 }
 const success = 'require("node:worker_threads").parentPort.postMessage(42);';
+
+test("Electron executes a bounded worker without probing an unavailable SEA module", async (t) => {
+  const previous = Object.getOwnPropertyDescriptor(process.versions, "electron");
+  Object.defineProperty(process.versions, "electron", { configurable: true, value: "fixture" });
+  t.after(() => {
+    if (previous) Object.defineProperty(process.versions, "electron", previous);
+    else Reflect.deleteProperty(process.versions, "electron");
+  });
+  const getBuiltinModule = process.getBuiltinModule;
+  t.mock.method(process, "getBuiltinModule", (name: string) => {
+    if (name === "node:sea") throw new Error("SEA is unavailable in this Electron fixture");
+    return getBuiltinModule(name);
+  });
+  assert.equal(await run({ heapMb: 64, data: {}, source: success }), 42);
+});
 
 test(
   "high parent heap options cannot enlarge the isolated execution heap",

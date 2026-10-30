@@ -1,8 +1,10 @@
-import { rm } from "node:fs/promises";
+import { access, readFile, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import process from "node:process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnCommand } from "../../../scripts/spawn-command.mjs";
+import { withPinnedNodePath } from "../../../scripts/mise-toolchain-env.mjs";
 import { resolveMiseTarget, validateMiseRuntimeAssets } from "./prepare-mise-runtime-assets.mjs";
 
 export function resolveDesktopBuildCwd() {
@@ -37,44 +39,71 @@ export async function cleanDesktopProductionOutput({ cwd }) {
   );
 }
 
-export function createDesktopProductionBuildPlan({ cwd, baseEnv = process.env }) {
-  const env = {
-    ...baseEnv,
-    NODE_ENV: "production",
+export async function createDesktopProductionBuildPlan({ cwd, baseEnv = process.env }) {
+  const env = withPinnedNodePath(
+    {
+      ...baseEnv,
+      NODE_ENV: "production",
+    },
+    process.execPath,
+  );
+  const require = createRequire(resolve(cwd, "package.json"));
+  const toolStep = async (name, args) => {
+    const manifest = require.resolve(`${name}/package.json`);
+    const pkg = JSON.parse(await readFile(manifest, "utf8"));
+    const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.[name];
+    if (typeof bin !== "string") throw new Error(`Missing build CLI for ${name}`);
+    const entry = resolve(dirname(manifest), bin);
+    await access(entry);
+    // 根因：pnpm/Volta/包管理器版本切换会叠加多层进程；直接用当前 Node 执行包声明的真实入口。
+    return { command: process.execPath, args: [entry, ...args], label: name, cwd, env };
   };
 
   return [
     {
       label: "desktop production bundles",
-      parallel: [
-        {
-          command: "pnpm",
-          args: ["exec", "tsup"],
-          cwd,
-          env,
-        },
-        {
-          command: "pnpm",
-          args: ["exec", "vite", "build"],
-          cwd,
-          env,
-        },
-      ],
+      parallel: await Promise.all([toolStep("tsup", []), toolStep("vite", ["build"])]),
     },
   ];
 }
 
-export function runDesktopProductionBuildStep(step) {
+export function runDesktopProductionBuildStep(
+  step,
+  { spawn = spawnCommand, log = console.log } = {},
+) {
   return new Promise((resolveRun, rejectRun) => {
     // 根因：spawn + shell:true 会把 argv 直接拼接给 CMD；统一编码保留参数边界并消除 DEP0190。
-    const child = spawnCommand(step.command, step.args, {
+    const child = spawn(step.command, step.args, {
       cwd: step.cwd,
       env: step.env,
       stdio: "inherit",
     });
-
-    child.on("error", rejectRun);
-    child.on("exit", (code, signal) => {
+    const label = step.label ?? "build command";
+    const startedAt = Date.now();
+    let settled = false;
+    log(`[build] ${label} started pid=${child.pid ?? "pending"}`);
+    const heartbeat = setInterval(() => {
+      log(
+        `[build][heartbeat] ${label} pid=${child.pid ?? "pending"} elapsed_ms=${Date.now() - startedAt}`,
+      );
+    }, 30_000);
+    heartbeat.unref?.();
+    const finish = () => {
+      if (settled) return false;
+      settled = true;
+      clearInterval(heartbeat);
+      return true;
+    };
+    child.once("error", (error) => {
+      if (!finish()) return;
+      log(`[build] ${label} failed to start: ${error.message}`);
+      rejectRun(error);
+    });
+    child.once("exit", (code, signal) => {
+      if (!finish()) return;
+      log(
+        `[build] ${label} exited code=${code} signal=${signal ?? "none"} duration_ms=${Date.now() - startedAt}`,
+      );
       if (code === 0) {
         resolveRun();
         return;
@@ -91,12 +120,13 @@ export async function runDesktopProductionBuild({ cwd = resolveDesktopBuildCwd()
     desktopRoot: cwd,
     target: resolveMiseTarget(),
   });
+  const plan = await createDesktopProductionBuildPlan({ cwd });
   await cleanDesktopProductionOutput({ cwd });
-  for (const step of createDesktopProductionBuildPlan({ cwd })) {
+  for (const step of plan) {
     if (step.parallel) {
       // 之前串行跑 tsup 和 vite，但两者分别写 main/preload/host 与 renderer 目录。
       // 这里并行执行平台无关构建，缩短 CI 关键路径，同时保持各自 cwd/env 一致以兼容 macOS/Windows/Linux runner。
-      await Promise.all(step.parallel.map(runDesktopProductionBuildStep));
+      await Promise.all(step.parallel.map((command) => runDesktopProductionBuildStep(command)));
       continue;
     }
 

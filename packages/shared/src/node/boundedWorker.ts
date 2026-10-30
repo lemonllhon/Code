@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { isSea } from "node:sea";
 import { BOUNDED_WORKER_BOOTSTRAP, BOUNDED_WORKER_COMMAND } from "./boundedWorkerBootstrap.mjs";
 import { normalizeRuntimeHeapOptions } from "./runtimeHeapOptions.js";
 
@@ -10,6 +9,18 @@ export interface BoundedWorkerOptions {
   data: unknown;
   heapMb: number;
   maxMessageBytes?: number;
+}
+
+/** 仅在调用时探测；Electron 不是 Node SEA，不要求其提供 SEA 专用内置模块。 */
+export function resolveBoundedWorkerArguments(
+  runtime: {
+    electron?: string;
+    getBuiltinModule?: typeof process.getBuiltinModule;
+  } = { electron: process.versions.electron, getBuiltinModule: process.getBuiltinModule },
+): string[] {
+  // 根因：静态 node:sea 导入经 tsup 去前缀变成 sea，使 shared barrel 的消费者在加载期崩溃。
+  const standalone = !runtime.electron && runtime.getBuiltinModule?.("node:sea")?.isSea() === true;
+  return standalone ? [BOUNDED_WORKER_COMMAND] : ["-e", BOUNDED_WORKER_BOOTSTRAP];
 }
 
 /** 独立进程级堆上限不能被父进程 V8 flag 覆盖；保留 Worker 消息/错误/终止语义。 */
@@ -26,20 +37,16 @@ export function createBoundedWorker(options: BoundedWorkerOptions) {
   if ((options.source === undefined) === (options.moduleUrl === undefined))
     throw new Error("Bounded worker requires exactly one entry");
   const events = new EventEmitter();
-  const child = spawn(
-    process.execPath,
-    isSea() ? [BOUNDED_WORKER_COMMAND] : ["-e", BOUNDED_WORKER_BOOTSTRAP],
-    {
-      env: {
-        ...process.env,
-        ELECTRON_RUN_AS_NODE: "1",
-        NODE_OPTIONS: normalizeRuntimeHeapOptions(process.env.NODE_OPTIONS, options.heapMb),
-      },
-      windowsHide: true,
-      stdio: ["ignore", "ignore", "pipe", "ipc"],
-      serialization: "advanced",
+  const child = spawn(process.execPath, resolveBoundedWorkerArguments(), {
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: "1",
+      NODE_OPTIONS: normalizeRuntimeHeapOptions(process.env.NODE_OPTIONS, options.heapMb),
     },
-  );
+    windowsHide: true,
+    stdio: ["ignore", "ignore", "pipe", "ipc"],
+    serialization: "advanced",
+  });
   let closed = false,
     terminating = false,
     stderr = "";

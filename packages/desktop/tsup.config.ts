@@ -6,6 +6,7 @@ import { defineConfig } from "tsup";
 import { getBuildMetadata } from "./scripts/build-metadata.mjs";
 import { resolveDesktopProductFlavor } from "./scripts/desktop-product-identity.mjs";
 import { providerNetworkRuntimeModules } from "./scripts/provider-network-runtime.mjs";
+import { createNodeBuiltinBundleGuard } from "../../scripts/node-builtin-bundle-guard.mjs";
 // tsup 会先打包配置文件；动态加载构建工具，避免其 import.meta.dirname 被重定位到 desktop。
 const { loadBuiltinProviderConfig } = await import(
   pathToFileURL(resolve(import.meta.dirname, "../../scripts/builtin-provider-config.mjs")).href
@@ -71,6 +72,9 @@ export function resolveDesktopTsupBundleSecurityOptions(
   const isProduction = runtimeEnv.NODE_ENV === "production";
   const isE2ECoverageBuild = runtimeEnv.LCODE_E2E_COVERAGE === "1";
   return {
+    // 根因：tsup 默认去掉 node:，会把 node:sea 等前缀专用模块变成缺失的 npm 包。
+    removeNodeProtocol: false,
+    esbuildPlugins: [createNodeBuiltinBundleGuard()],
     // 发布包的 main/host/preload 之前没有随 NODE_ENV=production 压缩，
     // 产物保留大量源码注释与格式化换行，增加逆向和内部实现暴露风险。
     keepNames: isProduction && !isE2ECoverageBuild,
@@ -130,7 +134,8 @@ const desktopNodeRuntimeExternals = [
   "@nut-tree-fork/nut-js",
 ];
 
-function createDevReadyMarkerHook(target: "main" | "host" | "preload"): string {
+function createDevReadyMarkerHook(target: "main" | "host" | "preload" | "scheduler"): string {
+  // scheduler 已在 marker 脚本中支持；类型也必须接受现有构建 target。
   // CLI 级 --onSuccess 在多 config watch 模式下会被每个子构建分别触发。
   // 之前 preload 先成功时就提前写入 ready 标记，Electron 仍会在 main/host 未完成时启动。
   // 这里改成每个 config 自己在成功后写独立 marker，让 dev 启动脚本能精确等待全部构建完成。
