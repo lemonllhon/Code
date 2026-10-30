@@ -3,6 +3,10 @@ import test from "node:test";
 import { createSessionId, type MessageWithParts } from "@lcode/contracts";
 import { createSidebarForkHost } from "./v4-bridge-sidebar-fork.js";
 import { prepareForkWorktree } from "./worktree-fork-execution.js";
+import {
+  PROTOCOL_METADATA_REQUEST_TIMEOUT_MS,
+  PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS,
+} from "./protocol-request-deadlines.js";
 import type {
   LCodeProtocolAgentServerContext,
   LCodeProtocolSessionRecord,
@@ -112,6 +116,7 @@ test("new-tree fork retains its new environment, never the source reference", as
   const sourceRef = { environmentId: "a".repeat(32), revision: 1 };
   const newRef = { environmentId: "b".repeat(32), revision: 1 };
   const retained: Record<string, unknown>[] = [];
+  const timeouts: (number | undefined)[] = [];
   const record = {
     workspace: { workspacePath: "/origin", workspaceKey: "/origin", environmentRef: sourceRef },
     app: { sessionId: "parent" },
@@ -119,7 +124,13 @@ test("new-tree fork retains its new environment, never the source reference", as
   } as unknown as LCodeProtocolSessionRecord;
   const context = {
     deps: { sessionStore: { getSession: async () => ({ title: "fork" }) } },
-    requestClient: async (method: string, params: Record<string, unknown>) => {
+    requestClient: async (
+      method: string,
+      params: Record<string, unknown>,
+      _schema?: unknown,
+      options?: { timeoutMs?: number },
+    ) => {
+      timeouts.push(options?.timeoutMs);
       if (method === "worktree/getBinding") return { binding: null };
       if (method === "runtimeEnvironment/retainSession") {
         retained.push(params);
@@ -138,6 +149,12 @@ test("new-tree fork retains its new environment, never the source reference", as
     },
   } as unknown as LCodeProtocolAgentServerContext;
   const prepared = await prepareForkWorktree(context, record, "new-tree");
+  // 分叉链路同样禁止无限等待 Host：绑定查询 30s、准备 15min、retain 30s。
+  assert.deepEqual(timeouts, [
+    PROTOCOL_METADATA_REQUEST_TIMEOUT_MS,
+    PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS,
+    PROTOCOL_METADATA_REQUEST_TIMEOUT_MS,
+  ]);
   assert.deepEqual(prepared.workspace.environmentRef, newRef);
   assert.equal(retained.length, 1);
   assert.deepEqual(retained[0]?.environmentRef, newRef);

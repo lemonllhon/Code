@@ -4,6 +4,7 @@ import { createSessionId, SessionEventType, type SessionEntryInfo } from "@lcode
 import type { TurnResult } from "@lcode/core";
 import { lcodeProtocolMethods } from "@lcode/shared";
 import { createWorktreeRepairRunner } from "./worktree-repair.js";
+import { PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS } from "./protocol-request-deadlines.js";
 import type {
   LCodeProtocolAgentServerContext,
   LCodeProtocolSessionRecord,
@@ -21,6 +22,7 @@ function fixture() {
   } as LCodeProtocolSessionRecord;
   const entries = new Map<string, SessionEntryInfo>();
   const requests: string[] = [];
+  const timeouts: (number | undefined)[] = [];
   let finish!: (turn: TurnResult) => void;
   let complete!: () => void;
   let entered!: () => void;
@@ -44,9 +46,15 @@ function fixture() {
         getSession: async (id: string) => (context.sessions.has(id) ? { id } : null),
       },
     },
-    requestClient: async (method: string, params: { workspacePath: string }) => {
+    requestClient: async (
+      method: string,
+      params: { workspacePath: string },
+      _schema?: unknown,
+      options?: { timeoutMs?: number },
+    ) => {
       assert.equal(params.workspacePath, "/origin");
       requests.push(method);
+      timeouts.push(options?.timeoutMs);
       if (method === lcodeProtocolMethods.worktreePrepareRepair)
         return {
           operationId: "operation",
@@ -96,6 +104,7 @@ function fixture() {
     create,
     entries,
     requests,
+    timeouts,
     parentId,
     parent,
     completing,
@@ -136,6 +145,11 @@ test("repair ACK is idempotent; completion waits for Host candidate and durable 
     f.requests.filter((method) => method === lcodeProtocolMethods.worktreeCompleteRepair).length,
     1,
   );
+  // 修复准备与候选生成都包含 Git 操作，必须带准备级截止时间，不能无限等待 Host。
+  assert.deepEqual(f.timeouts, [
+    PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS,
+    PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS,
+  ]);
   const restarted = createWorktreeRepairRunner(f.context, f.create);
   assert.equal(
     (

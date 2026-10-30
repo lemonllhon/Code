@@ -8,6 +8,7 @@ import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 import { buildWorkspaceRef } from "./workspace.js";
 import { requestProjectContextForWorkspace } from "./admission-project-context.js";
 import { scopeProjectFilesystemMcpServers } from "./worktree-mcp-scope.js";
+import { PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS } from "./protocol-request-deadlines.js";
 type Context = Pick<LCodeProtocolAgentServerContext, "requestClient">;
 export async function prepareProtocolExecutionSet(
   context: Context,
@@ -54,6 +55,7 @@ export async function prepareProtocolExecutionSet(
           : {}),
     },
     executionSetExecutionResultSchema,
+    { timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
   );
   const workspace: LCodeWorkspaceRef = {
     ...buildWorkspaceRef(resolved.context.execution),

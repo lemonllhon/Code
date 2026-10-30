@@ -13,6 +13,7 @@ import {
   type LCodeProtocolAgentServerContext,
 } from "./server-types.js";
 import { createWorkspaceLCodeApp } from "./workspace-model-runtime.js";
+import { PROTOCOL_METADATA_REQUEST_TIMEOUT_MS } from "./protocol-request-deadlines.js";
 
 const SHORT_TASK_NAME_CHARS = 16;
 const MAX_TASK_SOURCE_CHARS = TASK_SUMMARY_SOURCE_MAX_CHARS;
@@ -63,6 +64,7 @@ export async function summarizeWorktreeTaskName(
       taskId: input.taskId,
     },
     worktreeGetBindingResultSchema,
+    { timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
   );
   if (binding) {
     if (binding.taskId !== input.taskId) throw new Error("Worktree naming binding owner mismatch");

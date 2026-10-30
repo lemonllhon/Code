@@ -9,6 +9,10 @@ import type {
   LCodeProtocolSessionRecord,
 } from "./server-types.js";
 import { buildWorkspaceRef } from "./workspace.js";
+import {
+  PROTOCOL_METADATA_REQUEST_TIMEOUT_MS,
+  PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS,
+} from "./protocol-request-deadlines.js";
 import { filesystemMcpRoots, remapFilesystemMcpServers } from "./worktree-mcp-scope.js";
 import { retainRuntimeEnvironmentSession } from "./runtime-environment-session.js";
 import { summarizeWorktreeTaskName } from "./worktree-task-name.js";
@@ -50,6 +54,7 @@ export async function prepareForkWorktree(
     lcodeProtocolMethods.worktreeGetBinding,
     { ...origin, taskId: source.bindingOwnerTaskId ?? record.app.sessionId },
     worktreeGetBindingResultSchema,
+    { timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
   );
   const originalServers = parentBinding
     ? remapFilesystemMcpServers(
@@ -102,6 +107,7 @@ export async function prepareForkWorktree(
         : {}),
     },
     worktreeExecutionBindingSchema,
+    { timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
   );
   if (
     binding.status !== "ready" ||

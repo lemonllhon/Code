@@ -4,6 +4,7 @@ import {
   type LCodeWorkspaceRef,
 } from "@lcode/shared";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
+import { PROTOCOL_METADATA_REQUEST_TIMEOUT_MS } from "./protocol-request-deadlines.js";
 
 /** 会话持久引用与运行进程引用分开；关闭 app 不能释放这里的引用。 */
 export async function retainRuntimeEnvironmentSession(
@@ -24,5 +25,6 @@ export async function retainRuntimeEnvironmentSession(
       environmentRef: workspace.environmentRef,
     },
     runtimeEnvironmentRetainSessionResultSchema,
+    { timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
   );
 }

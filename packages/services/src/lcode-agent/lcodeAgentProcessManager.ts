@@ -22,6 +22,7 @@ import {
   LCODE_AGENT_RUNTIME,
   LCODE_AGENT_PROVIDER,
   LCODE_RUNTIME_ENV_KEY,
+  lcodeProtocolMethods,
   resolveWorkspaceKey,
   resolveLCodeRuntimeEnv,
   sanitizeLCodeRuntimeEnv,
@@ -253,6 +254,8 @@ const log = (...args: unknown[]) => serviceLog.info(undefined, ...args);
 const warnLog = (...args: unknown[]) => serviceLog.warn(undefined, ...args);
 const errorLog = (...args: unknown[]) => serviceLog.error(undefined, ...args);
 
+/** 命令超时后的活性探针上限；探针只判定 client 是否还能服务，不参与运行时健康统计。 */
+const REQUEST_TIMEOUT_LIVENESS_PROBE_MS = 5_000;
 const AGENT_STDERR_TAIL_MAX_LINES = 20;
 const AGENT_STDERR_LINE_MAX_CHARS = 1_000;
 const AGENT_STDERR_SENSITIVE_ASSIGNMENT_PATTERN =
@@ -268,6 +271,22 @@ function redactAgentDiagnostic(value: string): string {
       // 裸 key 也必须在跨进程诊断和生产日志之前遮盖。
       .replace(AGENT_STDERR_API_KEY_PATTERN, "$1<redacted>")
   );
+}
+
+/**
+ * 中文：请求超时不能直接证明协议链路失效，用无副作用的 runtime/capabilities 探活。
+ * 探针自身超时不计入运行时健康（timeoutAffectsRuntimeHealth: false），避免递归回收。
+ */
+async function probeClientLiveness(client: LCodeProtocolClient): Promise<boolean> {
+  try {
+    await client.request(lcodeProtocolMethods.runtimeCapabilities, {}, undefined, {
+      timeoutMs: REQUEST_TIMEOUT_LIVENESS_PROBE_MS,
+      timeoutAffectsRuntimeHealth: false,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const debugLog = (...args: unknown[]) => {
@@ -1396,24 +1415,43 @@ export class LCodeAgentProcessManager {
         );
         return;
       }
-      warnLog("LCode agent request timed out; disposing stale protocol client", {
-        workspaceKey,
-        method: event.method,
-        requestId: event.requestId,
-        timeoutMs: event.timeoutMs,
-        pid: child.pid,
+      // 中文：单条命令超时只失败该命令。CLI 可能仍在等待 Host 反向请求或执行长任务，
+      // 旧实现直接回收进程树会连带杀掉该 workspace 的全部会话（2026-10-29 托管环境事故）。
+      // 先探活：探针成功说明 client 仍可服务，保留进程；探针失败才按 stale 回收。
+      void probeClientLiveness(client).then((alive) => {
+        // 探活期间 client 可能已被 close/exit 路径替换或回收，只处理仍是当前实例的情况。
+        if (this.processesByWorkspaceKey.get(workspaceKey) !== managed) {
+          return;
+        }
+        if (alive) {
+          warnLog("LCode agent request timed out; client is responsive, keeping process", {
+            workspaceKey,
+            method: event.method,
+            requestId: event.requestId,
+            timeoutMs: event.timeoutMs,
+            pid: child.pid,
+          });
+          return;
+        }
+        warnLog("LCode agent request timed out; disposing stale protocol client", {
+          workspaceKey,
+          method: event.method,
+          requestId: event.requestId,
+          timeoutMs: event.timeoutMs,
+          pid: child.pid,
+        });
+        this.processesByWorkspaceKey.delete(workspaceKey);
+        this.reportRuntimeUnavailable(managed);
+        // 探针也失败才说明协议请求/响应链路不可信。旧实现只 reject 当前请求，
+        // 但 child 仍未 exit，后续同 workspace 会继续复用坏 client 并反复超时。
+        // 这里主动回收进程树，让下一次 getClient 重新拉起干净的 app-server。
+        void this.cleanupManagedProcessWithRetry(
+          managed,
+          "request-timeout",
+          "request-timeout",
+          "request timeout",
+        ).catch(() => undefined);
       });
-      this.processesByWorkspaceKey.delete(workspaceKey);
-      this.reportRuntimeUnavailable(managed);
-      // timeout 说明协议请求/响应链路已经不可信。旧实现只 reject 当前请求，
-      // 但 child 仍未 exit，后续同 workspace 会继续复用坏 client 并反复超时。
-      // 这里主动回收进程树，让下一次 getClient 重新拉起干净的 app-server。
-      void this.cleanupManagedProcessWithRetry(
-        managed,
-        "request-timeout",
-        "request-timeout",
-        "request timeout",
-      ).catch(() => undefined);
     });
     client.onClose(() => {
       const wasActiveClient = this.processesByWorkspaceKey.get(workspaceKey) === managed;

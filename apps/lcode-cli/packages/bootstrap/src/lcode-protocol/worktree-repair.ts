@@ -14,6 +14,7 @@ import type {
   LCodeProtocolAgentServerContext,
   LCodeProtocolSessionRecord,
 } from "./server-types.js";
+import { PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS } from "./protocol-request-deadlines.js";
 
 const REPAIR_ENTRY = "runtime/worktree_repair";
 type CreateRepairRecord = (
@@ -79,6 +80,7 @@ export function createWorktreeRepairRunner(
       lcodeProtocolMethods.worktreePrepareRepair,
       params,
       worktreePrepareRepairResultSchema,
+      { timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
     );
     if (
       repair.parentSessionId !== parentSessionId ||
@@ -144,6 +146,7 @@ export function createWorktreeRepairRunner(
             lcodeProtocolMethods.worktreeCompleteRepair,
             params,
             worktreeCompleteRepairResultSchema,
+            { timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
           );
           await persist(result.status === "conflicted" ? "unresolved" : "completed");
         })

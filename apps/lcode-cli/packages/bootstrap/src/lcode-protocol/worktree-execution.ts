@@ -16,6 +16,10 @@ import {
 } from "@lcode/shared";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 import { buildWorkspaceRef } from "./workspace.js";
+import {
+  PROTOCOL_METADATA_REQUEST_TIMEOUT_MS,
+  PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS,
+} from "./protocol-request-deadlines.js";
 import { filesystemMcpRoots, remapFilesystemMcpServers } from "./worktree-mcp-scope.js";
 import { retainRuntimeEnvironmentSession } from "./runtime-environment-session.js";
 import {
@@ -99,6 +103,7 @@ export async function prepareProtocolExecution(
         ...(origin.workspaceIdentity ? { workspaceIdentity: origin.workspaceIdentity } : {}),
       },
       runtimeEnvironmentCapabilitiesResultSchema,
+      { timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
     );
     if (
       !capabilities.managedEnvironments ||
@@ -134,6 +139,7 @@ export async function prepareProtocolExecution(
           }),
     },
     worktreeExecutionBindingSchema,
+    { timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
   );
   assertReadyBinding(binding, existingBinding?.bindingOwnerTaskId ?? input.taskId, Boolean(existingBinding && !existingBinding.bindingOwnerTaskId));
   if (existingBinding && binding.id !== existingBinding.bindingId)
@@ -245,6 +251,7 @@ export async function restoreProtocolExecution(
         },
       },
       worktreeExecutionBindingSchema,
+      { timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
     );
   }
   const { binding } = await context.requestClient(
@@ -258,6 +265,7 @@ export async function restoreProtocolExecution(
       workspaceIdentity: reference.originWorkspaceIdentity,
     },
     worktreeGetBindingResultSchema,
+    { timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
   );
   // 独立树没有伪造根会话；自身 alias/真实父子链与独立 owner 必须一起对账。
   assertReadyBinding(binding, reference.bindingOwnerTaskId ?? input.taskId, reference.independentWorktree);

@@ -3,10 +3,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { Event } from "@lcode/rpc";
-import { lcodeProtocolMethods, type LCodeSessionWorktreeRebindParams } from "@lcode/shared";
+import { Emitter, Event } from "@lcode/rpc";
+import {
+  lcodeProtocolMethods,
+  type LCodeProtocolRequest,
+  type LCodeSessionWorktreeRebindParams,
+  type RuntimeConsumerReference,
+} from "@lcode/shared";
 import { helloMessageSchema } from "@lcode/shared/lcode-protocol-v4";
-import type { IRuntimeEnvironmentHostService } from "../runtime-environment/contract.js";
+import type {
+  IRuntimeEnvironmentHostService,
+  RuntimeEnvironmentConsumerAuthority,
+} from "../runtime-environment/contract.js";
+import type { IWorktreeService, WorktreeBinding } from "../worktree/contract.js";
 import { setDataBaseDir } from "../paths.js";
 import { createLCodeAgentService } from "./lcodeAgentService.js";
 import { LCodeAgentProcessManager } from "./lcodeAgentProcessManager.js";
@@ -114,3 +123,111 @@ test("production base hello reads actual runtime capability without starting an 
     false,
   );
 });
+
+for (const handlerFails of [false, true]) {
+  test(
+    `internal runtime ${handlerFails ? "error" : "result"} response write failure logs warn with request identity`,
+    { timeout: 5_000 },
+    async (t) => {
+      const dir = await mkdtemp(join(tmpdir(), "lcode-runtime-response-"));
+      setDataBaseDir(dir);
+      const requests = new Emitter<LCodeProtocolRequest>();
+      const logged = Promise.withResolvers<void>();
+      const warnings: unknown[][] = [];
+      t.mock.method(console, "warn", (...args: unknown[]) => {
+        if (args[1] === "运行环境响应发送失败") {
+          warnings.push(args);
+          logged.resolve();
+        }
+      });
+      const writes: string[] = [];
+      const client = {
+        isDisposed: false,
+        onNotification: Event.None,
+        onRequest: requests.event,
+        onClose: Event.None,
+        request: async () => ({ sessionIds: [] }),
+        respond: async () => {
+          writes.push("result");
+          throw new Error("fixture transport closed");
+        },
+        respondError: async () => {
+          writes.push("error");
+          throw new Error("fixture transport closed");
+        },
+      } as unknown as LCodeProtocolClient;
+      // 用假 client 接入真实 wireClient 分支，禁止启动 Agent 或应用进程。
+      t.mock.method(LCodeAgentProcessManager.prototype, "getClient", async () => client);
+      t.mock.method(LCodeAgentProcessManager.prototype, "getOwnedProcessOwner", () => ({
+        workspacePath: "/repo",
+        workspaceIdentity: "project-a",
+        runtimeInstanceId: "fixture-runtime",
+        runtimeGeneration: 1,
+        startedAt: 1,
+      }));
+      const binding = {
+        id: "binding-a",
+        workspacePath: "/checkout",
+        checkoutPath: "/checkout",
+        originalWorkspacePath: "/repo",
+        originalWorkspaceIdentity: "project-a",
+        status: "ready",
+        environmentRef: rebind.oldEnvironmentRef,
+      } as WorktreeBinding;
+      const service = createLCodeAgentService({
+        runtimeEnvironmentService: {} as IRuntimeEnvironmentHostService,
+        runtimeEnvironmentConsumers: {
+          acquire: async () => {
+            if (handlerFails) throw new Error("fixture acquire rejected");
+            return {
+              environmentId: rebind.oldEnvironmentRef.environmentId,
+              revision: rebind.oldEnvironmentRef.revision,
+              kind: "session",
+              id: "session",
+              ownerId: "binding:binding-a",
+              ownerGeneration: 1,
+              lease: "fixture-lease",
+              state: "active",
+              createdAt: "now",
+              updatedAt: "now",
+            } satisfies RuntimeConsumerReference;
+          },
+          release: async () => assert.fail("unexpected consumer release"),
+          releaseSessionsAfterDeletion: async () => assert.fail("unexpected session deletion"),
+        } satisfies RuntimeEnvironmentConsumerAuthority,
+        worktreeService: {
+          getBinding: async () => binding,
+        } as unknown as IWorktreeService,
+      });
+      t.after(async () => {
+        await service.disposeAllAndWait();
+        requests.dispose();
+        setDataBaseDir(null);
+        await rm(dir, { recursive: true, force: true });
+      });
+      await service.rebindWorktreeSessions({
+        workspacePath: "/repo",
+        workspaceIdentity: "project-a",
+        rebind,
+      });
+      requests.fire({
+        id: 31,
+        method: lcodeProtocolMethods.runtimeEnvironmentRetainSession,
+        params: {
+          sessionId: "session",
+          executionBindingId: binding.id,
+          workspacePath: binding.workspacePath,
+          environmentRef: rebind.oldEnvironmentRef,
+        },
+      });
+      await logged.promise;
+      assert.deepEqual(writes, [handlerFails ? "error" : "result"]);
+      assert.equal(warnings.length, 1);
+      assert.deepEqual(warnings[0]?.[2], {
+        method: lcodeProtocolMethods.runtimeEnvironmentRetainSession,
+        requestId: 31,
+        error: "fixture transport closed",
+      });
+    },
+  );
+}

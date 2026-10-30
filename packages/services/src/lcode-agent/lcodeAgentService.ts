@@ -2194,7 +2194,15 @@ export function createLCodeAgentService(
             });
             return;
           }
-          if (exitedWorktreeClients.has(client)) return;
+          // 中文：client 退出后也必须给出终态。静默 return 会让 CLI 的反向请求永久挂起，
+          // 只能靠命令 watchdog 回收整个进程树收场（2026-10-29 托管环境 v4/command 超时事故）。
+          if (exitedWorktreeClients.has(client)) {
+            client.respondError(request.id, {
+              code: -32603,
+              message: "Worktree client already exited",
+            });
+            return;
+          }
           let clientWorktree = worktreeLeases.get(client);
           if (!clientWorktree && options?.worktreeService) {
             clientWorktree = createWorktreeClientLeases(
@@ -2219,7 +2227,10 @@ export function createLCodeAgentService(
                 }),
             )
             .catch((error: unknown) =>
-              logger.debug(undefined, "工作树响应发送失败", {
+              // 中文：响应写不出去等于对端永久等待，必须 warn 落盘才能定位链路丢包。
+              logger.warn(undefined, "工作树响应发送失败", {
+                method: request.method,
+                requestId: request.id,
                 error: error instanceof Error ? error.message : String(error),
               }),
             );
@@ -2234,7 +2245,13 @@ export function createLCodeAgentService(
             });
             return;
           }
-          if (exitedWorktreeClients.has(client)) return;
+          if (exitedWorktreeClients.has(client)) {
+            client.respondError(request.id, {
+              code: -32603,
+              message: "Runtime environment client already exited",
+            });
+            return;
+          }
           if (isRuntimeEnvironmentPublicRequest(request.method)) {
             const publicService =
               options?.runtimeEnvironmentPublicService ??
@@ -2257,7 +2274,9 @@ export function createLCodeAgentService(
                   }),
               )
               .catch((error: unknown) =>
-                logger.debug(undefined, "运行环境管理响应发送失败", {
+                logger.warn(undefined, "运行环境管理响应发送失败", {
+                  method: request.method,
+                  requestId: request.id,
                   error: error instanceof Error ? error.message : String(error),
                 }),
               );
@@ -2302,7 +2321,10 @@ export function createLCodeAgentService(
                 }),
             )
             .catch((error: unknown) =>
-              logger.debug(undefined, "运行环境响应发送失败", {
+              // 根因：内部反向请求与管理请求共用响应链，debug 在生产不落盘，会漏掉丢包证据。
+              logger.warn(undefined, "运行环境响应发送失败", {
+                method: request.method,
+                requestId: request.id,
                 error: error instanceof Error ? error.message : String(error),
               }),
             );
