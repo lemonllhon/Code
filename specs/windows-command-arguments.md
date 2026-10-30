@@ -32,7 +32,7 @@ Bash 模型指引 → 已选 Shell → stdin / 脚本文件 → 外部 runtime
 - `scripts/` 是根工具链脚本，不新增业务模块或跨包依赖；复用已有 `spawn-command.mjs`，异步入口和两个同步入口共用参数编码。
 - Bash 描述及其测试属于现有 `lcode-cli` 模块的 core 工具层；不修改 execution adapter、权限准入、会话状态或协议。
 - 没有新增持久状态、队列或重试。失败不自动重跑命令，防止重复副作用。
-- 已使用固定参数调用 `resolveSpawnRuntimeOptions` 的其他构建入口不在本轮迁移范围；不声称已经审计所有外部或第三方 batch 脚本。
+- 2026-10-30 补齐桌面生产构建和 electron-builder 异步入口：统一走 `spawnCommand`，不再直接展开 `resolveSpawnRuntimeOptions` 到 Node spawn；详见[构建边界修复](desktop-build-pipeline-hardening.md)。不声称已经审计所有外部或第三方 batch 脚本。
 
 ## 验收
 

@@ -1,9 +1,8 @@
 import { rm } from "node:fs/promises";
 import process from "node:process";
-import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveSpawnRuntimeOptions } from "../../../scripts/spawn-command.mjs";
+import { spawnCommand } from "../../../scripts/spawn-command.mjs";
 import { resolveMiseTarget, validateMiseRuntimeAssets } from "./prepare-mise-runtime-assets.mjs";
 
 export function resolveDesktopBuildCwd() {
@@ -65,13 +64,13 @@ export function createDesktopProductionBuildPlan({ cwd, baseEnv = process.env })
   ];
 }
 
-function runCommandAsync(step) {
+export function runDesktopProductionBuildStep(step) {
   return new Promise((resolveRun, rejectRun) => {
-    const child = spawn(step.command, step.args, {
+    // 根因：spawn + shell:true 会把 argv 直接拼接给 CMD；统一编码保留参数边界并消除 DEP0190。
+    const child = spawnCommand(step.command, step.args, {
       cwd: step.cwd,
       env: step.env,
       stdio: "inherit",
-      ...resolveSpawnRuntimeOptions(step.command),
     });
 
     child.on("error", rejectRun);
@@ -97,11 +96,11 @@ export async function runDesktopProductionBuild({ cwd = resolveDesktopBuildCwd()
     if (step.parallel) {
       // 之前串行跑 tsup 和 vite，但两者分别写 main/preload/host 与 renderer 目录。
       // 这里并行执行平台无关构建，缩短 CI 关键路径，同时保持各自 cwd/env 一致以兼容 macOS/Windows/Linux runner。
-      await Promise.all(step.parallel.map(runCommandAsync));
+      await Promise.all(step.parallel.map(runDesktopProductionBuildStep));
       continue;
     }
 
-    await runCommandAsync(step);
+    await runDesktopProductionBuildStep(step);
   }
 }
 

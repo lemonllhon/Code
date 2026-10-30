@@ -75,5 +75,5 @@ sequenceDiagram
 - CLI 全量 `format:check` 报告其他模块的 9 个格式问题；本次搜索修改文件单独检查。未格式化或覆盖这些其他改动。
 - `pnpm architecture:check --changed`：baseline=0、new=0、violations=0。涉及既有 lcode-cli 模块（contracts/core/adapters/cli）及构建工具；搜索 owner、工具/turn 取消边界不迁移。
 - 本次代码与测试统计（不含文档/功能图、其他本地修改）：新增 1,146 行、删除 231 行，净增 915 行。
-- `node apps/lcode-cli/packages/cli/scripts/build.mjs --desktop-agent` 成功。保留开发态模块定位分支产生的一条 esbuild CJS import.meta warning；生产执行使用已定义的内嵌 Worker，不执行该开发分支。未构建完整安装包。
+- `node apps/lcode-cli/packages/cli/scripts/build.mjs --desktop-agent` 当时构建成功，并保留开发态模块定位分支的一条 esbuild CJS import.meta warning；生产执行使用内嵌 Worker。2026-10-30 的[构建边界修复](desktop-build-pipeline-hardening.md)进一步在该模块的 CJS 编译边界处理此警告，开发态 ESM 定位保持原语义。未构建完整安装包。
 - 开工基线 freshness 检查因远端 SSH 连接关闭未完成；未修改远端设置。macOS/Linux 原生进程、安装包和大仓库用户现场尚未实机验收，不能据本机夹具证明用户的 Agent 重启根因已被穷尽。

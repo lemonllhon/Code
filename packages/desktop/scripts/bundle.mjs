@@ -4,7 +4,6 @@
 // 该脚本聚合了打包入口、重试策略、计时与产物校验逻辑，短期内拆文件会影响 CI 稳定性。
 // 先保留集中实现，后续再按“参数解析/构建执行/产物校验”拆分模块。
 
-import { spawn } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -30,7 +29,7 @@ import {
   parseAsarListWithPackState,
 } from "./desktop-native-package-policy.mjs";
 import {
-  resolveSpawnRuntimeOptions,
+  spawnCommand,
   runCommand,
   runCommandAndReadStdout,
 } from "../../../scripts/spawn-command.mjs";
@@ -537,13 +536,11 @@ async function runElectronBuilderWithRetry(args, envPatch) {
       ...retryEnvPatch,
     };
     const result = await new Promise((resolvePromise) => {
-      const child = spawn(pnpmCommand, args, {
+      // 根因：此异步入口曾绕过统一 argv 编码，Windows 的 shell:true 会解释参数中的元字符。
+      const child = spawnCommand(pnpmCommand, args, {
         cwd: desktopRoot,
         env: mergedEnv,
         stdio: ["inherit", "pipe", "pipe"],
-        // spawn-command 已经不再导出 resolveSpawnCommand，也不希望这里把 pnpm 再改写成 *.cmd。
-        // 直接复用同一套 runtime 选项，让 Windows 仍通过 shell 解析 shim，避免 CI dry-run / 真打包在模块加载阶段崩掉。
-        ...resolveSpawnRuntimeOptions(pnpmCommand),
       });
 
       let outputBuffer = "";
@@ -802,6 +799,24 @@ function verifyPackagedRuntimeDependencies(os, arch) {
   }
 }
 
+export async function prepareDesktopBundleInputs({
+  skipPrepare,
+  skipBuild,
+  buildEnv,
+  miseTarget,
+  runBuildCommand = run,
+  validateMise = validateMiseRuntimeAssets,
+}) {
+  if (!skipPrepare) {
+    await runBuildCommand(pnpmCommand, ["prepare:runtime-assets"], buildEnv);
+  } else {
+    await validateMise({ desktopRoot, target: miseTarget });
+  }
+  // 根因：bundle 已准备一次资产，随后调用 build 又会完整重建 Agent。
+  // 单独的 package build 保留准备职责；此入口只编译，skipPrepare 也不再被内层 build 抵消。
+  if (!skipBuild) await runBuildCommand(pnpmCommand, ["run", "build:no-runtime-assets"], buildEnv);
+}
+
 async function main() {
   const { os, arch, libc, skipPrepare, skipBuild, dryRun } = parseArgs(process.argv.slice(2));
   const buildArgs = [
@@ -843,15 +858,7 @@ async function main() {
     process.exit(0);
   }
 
-  if (!skipPrepare) {
-    run(pnpmCommand, ["prepare:runtime-assets"], buildEnv);
-  } else {
-    await validateMiseRuntimeAssets({ desktopRoot, target: miseTarget });
-  }
-
-  if (!skipBuild) {
-    run(pnpmCommand, ["build"], buildEnv);
-  }
+  await prepareDesktopBundleInputs({ skipPrepare, skipBuild, buildEnv, miseTarget });
 
   if (buildEnv.LCODE_BUNDLE_REMOTE_ASSETS === "1") {
     await prepareBundledRemoteAssets({

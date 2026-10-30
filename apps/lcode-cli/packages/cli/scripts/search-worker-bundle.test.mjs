@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
-import { buildSearchWorkerSource } from "./search-worker-bundle.mjs";
+import { buildSearchWorkerSource, createSearchWorkerCjsPlugin } from "./search-worker-bundle.mjs";
 
 const exec = promisify(execFile);
 const cliDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -37,7 +37,7 @@ test("standalone search uses packaged Worker and absolute native resources outsi
   for (const file of [...included, ...excluded]) await writeFile(join(cwd, file), "needle\n");
   const source = await buildSearchWorkerSource(cliDirectory);
   assert.ok(source.length > 100_000, "WASM must be embedded, not imported from the user's project");
-  await build({
+  const engineBuild = await build({
     entryPoints: [resolve(cliDirectory, "../adapters/src/fs/ripgrep-worker.ts")],
     outfile: join(temporary, "engine.cjs"),
     bundle: true,
@@ -46,7 +46,13 @@ test("standalone search uses packaged Worker and absolute native resources outsi
     target: "node24",
     logLevel: "silent",
     define: { __LCODE_SEARCH_WORKER_SOURCE__: JSON.stringify(source) },
+    plugins: [createSearchWorkerCjsPlugin()],
   });
+  assert.deepEqual(
+    engineBuild.warnings,
+    [],
+    "search CJS compilation must not warn about import.meta",
+  );
   const driver = join(temporary, "driver.cjs");
   await writeFile(
     driver,
@@ -193,4 +199,20 @@ test("standalone search uses packaged Worker and absolute native resources outsi
       const { result } = await run(["--version"], { ...paths.at(-1), timeout: 0 });
       assert.equal(result.incompleteReason, "timeout");
     });
+});
+
+test("search CJS adaptation does not rewrite unrelated ESM module URLs", async (t) => {
+  const temporary = await mkdtemp(join(tmpdir(), "lcode-search-url-"));
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const entry = join(temporary, "unrelated.mjs");
+  await writeFile(entry, "export const moduleUrl = import.meta.url;");
+  const result = await build({
+    entryPoints: [entry],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    plugins: [createSearchWorkerCjsPlugin()],
+  });
+  assert.match(result.outputFiles[0].text, /import\.meta\.url/);
 });
