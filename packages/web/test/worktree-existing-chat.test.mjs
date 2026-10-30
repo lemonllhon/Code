@@ -18,6 +18,7 @@ test(
     await page.getByTestId("git-branch-row").filter({ hasText: "worktree/task" }).click();
     const branchTrigger = controls.getByTestId("git-branch-switcher-trigger");
     await branchTrigger.getByText("worktree/task", { exact: true }).waitFor();
+    assert.equal(await controls.getByTestId("project-execution-settings").count(), 0);
     assert.equal(await controls.getByTestId("draft-execution-mode").innerText(), "源目录");
     assert.equal(await controls.getByText(/共享文件|已有工作树|新会话复用所选工作树/).count(), 0);
     await controls.screenshot({ path: ".artifacts/worktree-existing-chat/selected.png" });
@@ -50,6 +51,7 @@ test(
     await branchTrigger.click();
     await page.getByTestId("git-branch-row").filter({ hasText: "L-GO" }).click();
     await branchTrigger.getByText("L-GO", { exact: true }).waitFor();
+    await controls.getByTestId("project-execution-settings").waitFor();
     assert.equal(
       (await page.evaluate(() => globalThis.__worktreeFixture.draft())).existingBinding,
       undefined,
@@ -96,6 +98,7 @@ test(
       await branchTrigger.click();
       await page.getByTestId("git-branch-row").filter({ hasText: "worktree/task" }).click();
       await branchTrigger.getByText("worktree/task", { exact: true }).waitFor();
+      assert.equal(await controls.getByTestId("project-execution-settings").count(), 0);
       assert.equal(await modeTrigger.innerText(), mobile ? "Source folders" : "源目录");
       assert.equal(
         await controls

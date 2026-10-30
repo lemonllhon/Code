@@ -549,3 +549,4 @@ nul
 !/packages/web/test/fixtures/execution-set-preparation.html
 !/packages/web/test/fixtures/execution-set-preparation.tsx
 !/packages/web/test/worktree-existing-chat.test.mjs
+!/packages/web/test/worktree-draft-settings.test.mjs

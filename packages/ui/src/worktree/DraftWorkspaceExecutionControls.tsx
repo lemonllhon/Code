@@ -191,25 +191,37 @@ export function DraftWorkspaceExecutionControls({
           />
         )}
       </div>
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="ml-auto shrink-0"
-            aria-label={intl.formatMessage({ id: "worktree.projectSettings" })}
-            data-testid="project-execution-settings"
+      {/* 复用已有绑定时继承其环境和冻结配置，不能显示会改写未来项目策略的入口。 */}
+      {!selection?.existingBinding && !selection?.executionSetId ? (
+        <Popover key={scope}>
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="ml-auto shrink-0"
+              aria-label={intl.formatMessage({ id: "worktree.projectSettings" })}
+              data-testid="project-execution-settings"
+            >
+              <Settings2Icon className="size-4" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            data-testid="draft-execution-settings-popover"
+            side="top"
+            align="center"
+            sideOffset={8}
+            collisionPadding={12}
+            className="w-80 max-w-[calc(100vw-1.5rem)] max-h-(--radix-popover-content-available-height) overflow-y-auto"
           >
-            <Settings2Icon className="size-4" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent side="top" align="start" className="w-96 max-w-[calc(100vw-2rem)]">
-          <ProjectExecutionPolicySettings
-            workspacePath={workspacePath}
-            workspaceIdentity={workspaceIdentity}
-          />
-        </PopoverContent>
-      </Popover>
+            <ProjectExecutionPolicySettings
+              workspacePath={workspacePath}
+              workspaceIdentity={workspaceIdentity}
+              compact
+              showEnvironmentPolicy={worktree}
+            />
+          </PopoverContent>
+        </Popover>
+      ) : null}
       {modeError?.scope === scope ? (
         <span role="alert" className="basis-full break-words text-ui-sm text-destructive">
           {modeError.message}

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { GitRepositorySummary } from "@lcode/shared";
 import { DraftWorkspaceExecutionControls } from "@/worktree/DraftWorkspaceExecutionControls.js";
 import { DraftWorktreeConversation } from "@/worktree/WorktreeConversationPreparation.js";
@@ -16,6 +16,7 @@ import {
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { GitActionMenu } from "@/GitActionMenu.js";
 import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
+import { useLCodeStore } from "@/store/StoreProvider.js";
 import { useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
 import { WorktreeSettingsSection } from "@/settings/WorktreeSettingsSection.js";
 import { FixtureReviewPreview } from "./review-preview.js";
@@ -35,6 +36,11 @@ export function WorktreeFixturePage({
   const [draftVisible, setDraftVisible] = useState(true);
   const [managementOpen, setManagementOpen] = useState(false);
   const [reviewProjectSelected, setReviewProjectSelected] = useState(false);
+  const setTheme = useLCodeStore((state) => state.setTheme);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.has("draftSettings")) setTheme(params.has("english") ? "zai-light" : "zai-dark");
+  }, [setTheme]);
   const { intl } = useLCodeIntl();
   const tabStore = useTabStoreApi();
   const settingsOpen = useTabStore(
@@ -129,7 +135,7 @@ export function WorktreeFixturePage({
       ) : null}
       {draftVisible ? (
         <div
-          className="flex min-w-0 flex-wrap items-center gap-0"
+          className={`flex min-w-0 flex-wrap items-center gap-0 ${new URLSearchParams(location.search).has("draftSettings") ? "fixed bottom-6 left-6 right-6 max-w-3xl rounded-xl border border-border bg-surface p-3" : ""}`}
           data-testid="draft-composer-header"
         >
           <button
