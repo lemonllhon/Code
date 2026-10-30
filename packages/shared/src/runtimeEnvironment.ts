@@ -687,6 +687,17 @@ export type DependencyReceipt = z.infer<typeof dependencyReceiptSchema>;
  * generation 随旧进程停止递增；PID 仅诊断，不独立授权停止。
  * running 必须有真实监听证据（URL + 探测时间）；stopped 必须有进程 owner 退出证明。
  */
+/** 服务进程树成员身份；无主代际核验停止的唯一授权依据（spec §12.1 2026-10-30）。 */
+export const managedServiceProcessIdentitySchema = z
+  .object({
+    parentPid: z.number().int().nonnegative(),
+    pid: z.number().int().positive(),
+    processGroupId: z.number().int().positive().optional(),
+    startTime: z.string().min(1).max(8192),
+  })
+  .strict();
+export type ManagedServiceProcessIdentity = z.infer<typeof managedServiceProcessIdentitySchema>;
+
 export const managedServiceReceiptSchema = z
   .object({
     environmentId,
@@ -697,6 +708,8 @@ export const managedServiceReceiptSchema = z
     /** 真实监听地址；running 时必须存在（真实 bind 证据，非探测候选）。 */
     urls: z.array(text),
     pid: z.number().int().positive().optional(),
+    /** 启动健康验证后采样的进程树身份；无主核验停止只按 (pid,startTime) 精确匹配，不接受裸 PID；不进公开投影（与 PID 同策略剥离）。 */
+    tree: z.array(managedServiceProcessIdentitySchema).max(32).optional(),
     startedAt: text,
     /** running 的健康证据：探测到实际监听的时间。 */
     healthCheckedAt: text.optional(),

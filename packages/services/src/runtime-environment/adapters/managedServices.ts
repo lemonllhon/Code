@@ -4,7 +4,9 @@ import {
   shouldSpawnInDetachedProcessGroup,
   terminateProcessTreeAndWait,
 } from "@lcode/services/process/processTreeTerminator";
+import { captureProcessTreeSnapshotAsync } from "#src/process/processTreeSnapshotAsync.js";
 import type { ServiceProcessPort } from "../app/ports.js";
+import { createOrphanedServiceTerminator } from "./orphanedServiceTerminator.js";
 import {
   createServiceOutput,
   managedProcessError,
@@ -23,6 +25,8 @@ export interface ManagedServiceProcessOptions {
   stopTimeoutMs?: number;
   /** 测试/组合根替换停止策略；只接收本 owner 的原 ChildProcess，不接收裸 PID。 */
   terminateTree?: (child: ChildProcess) => Promise<boolean>;
+  /** 测试注入无主代际核验停止；缺省用真实进程表实现（spec §12.1 2026-10-30）。 */
+  terminateOrphanedTree?: ServiceProcessPort["terminateOrphanedTree"];
 }
 type Key = Pick<
   Parameters<ServiceProcessPort["start"]>[0],
@@ -70,6 +74,9 @@ export function createManagedServiceProcesses(
   const waiting = new Map<string, Set<ExitCallback>>();
   const startupTimeout = options.startupTimeoutMs ?? 30_000;
   const stopTimeout = options.stopTimeoutMs ?? 8_000;
+  const terminateOrphanedTree =
+    options.terminateOrphanedTree ??
+    createOrphanedServiceTerminator({ stopTimeoutMs: stopTimeout });
   let disposing = false;
 
   function notify(entry: Entry) {
@@ -205,7 +212,17 @@ export function createManagedServiceProcesses(
         if (urls.length && (await Promise.all(urls.map(probeServiceListener))).every(Boolean)) {
           if (alive(entry) && !entry.cancelled && !output.bindFailed()) {
             output.clear();
-            return { pid: child.pid, urls };
+            // spec §12.1 2026-10-30：健康验证后采样一次进程树身份随收据持久化；
+            // 采样失败降级为空树，无主核验停止退化为 root 生命周期窗口核验。
+            const snapshot = await captureProcessTreeSnapshotAsync(child, {
+              ownedProcessStartedAtMs: entry.startedAt,
+              ownedProcessExitedAtMs: entry.exitedAt,
+              resolveOwnedProcessExitedAtMs: () => entry.exitedAt,
+            }).catch(() => undefined);
+            const tree = (snapshot?.identities ?? [])
+              .filter((identity) => identity.startTime.length <= 8192)
+              .slice(0, 32);
+            return { pid: child.pid, urls, tree };
           }
         }
         // 这是有界健康重试，不是靠超时伪造同步/退出事实；到期明确失败并停止原树。
@@ -265,9 +282,11 @@ export function createManagedServiceProcesses(
     async stop(params) {
       const entry = entries.get(baseKey(params));
       // 持久 PID 只用于诊断；跨 Host、旧代和未知 owner 都不能调用 terminator。
+      // 无主代际的核验终止是独立授权路径，见 terminateOrphanedTree（spec §12.1 2026-10-30）。
       if (!entry || entry.key.generation !== params.generation) return undefined;
       return stopEntry(entry);
     },
+    terminateOrphanedTree,
     onExit(key, callback) {
       const entry = entries.get(baseKey(key));
       if (entry && entry.key.generation === key.generation) {

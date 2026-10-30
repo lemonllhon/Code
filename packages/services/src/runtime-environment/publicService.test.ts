@@ -168,6 +168,36 @@ test("service actions keep exact request and generation while translating only a
   );
 });
 
+test("service action receipts keep the public contract valid without tree or pid", async () => {
+  const f = fixture();
+  f.owner.startService = async () => ({
+    status: "started",
+    receipt: {
+      environmentId: f.environmentId,
+      revision: 2,
+      serviceId: "web",
+      generation: 4,
+      state: "running",
+      urls: ["http://127.0.0.1:59829/"],
+      pid: 4242,
+      startedAt: "now",
+      tree: [{ parentPid: 1, pid: 4242, startTime: "windows-utc-us:13377314000000000" }],
+    },
+  });
+  const result = await f.service.startService({
+    ...f.execution,
+    environmentId: f.environmentId,
+    serviceId: "web",
+    requestId: "start-a",
+    expectedRevision: 2,
+  });
+  assert.equal(result.status, "started");
+  assert.equal(result.receipt?.pid, undefined);
+  assert.equal(result.receipt?.tree, undefined);
+  assert.deepEqual(result.receipt?.urls, ["http://127.0.0.1:59829/"]);
+  assert.equal(JSON.stringify(result).includes("4242"), false);
+});
+
 test("events only invalidate previously authorized environment IDs and never replay a projection", async () => {
   const f = fixture();
   const received: RuntimeEnvironmentEvent[] = [];

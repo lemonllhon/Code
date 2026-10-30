@@ -7,6 +7,7 @@ import {
   serviceUrlOrigin,
 } from "../domain/services.js";
 import type { ServiceProcessPort } from "./ports.js";
+import { settleOrphanedStop } from "./orphanedServiceStop.js";
 import {
   changedEnvironment,
   defaultProbe,
@@ -206,6 +207,7 @@ export async function startManagedService(
         urls: verified,
         pid: handle.pid,
         healthCheckedAt: context.stamp(),
+        ...(handle.tree?.length ? { tree: handle.tree.map((identity) => ({ ...identity })) } : {}),
       });
     });
     if (!running) throw failure("cancelled");
@@ -257,6 +259,10 @@ export async function stopManagedService(
           receipt: ManagedServiceReceipt;
           owner: Owner;
         }
+      | {
+          receipt: ManagedServiceReceipt;
+          orphan: true;
+        }
     > => {
       const environment = await store.readEnvironment(record.environmentId);
       const changed = changedEnvironment(environment, record);
@@ -274,7 +280,12 @@ export async function stopManagedService(
       if (!receipt || hasServiceExitProof(receipt))
         return { status: "notRunning", receipt: receipt ?? undefined };
       const owner = owned(context, receipt);
-      if (!owner) return markUnknown(receipt);
+      if (!owner) {
+        // spec §12.1 2026-10-30：无主代际按持久进程树身份核验停止；能力或身份缺失保持 unknown。
+        if (!context.processes?.terminateOrphanedTree || (!receipt.tree?.length && !receipt.pid))
+          return markUnknown(receipt);
+        return { receipt, orphan: true as const };
+      }
       owner.abort.abort();
       const stopping =
         receipt.state === "stopping"
@@ -289,6 +300,7 @@ export async function stopManagedService(
     },
   );
   if ("status" in admission) return admission;
+  if ("orphan" in admission) return settleOrphanedStop(context, record, admission.receipt);
   const { receipt, owner } = admission;
   owner.stop ??= (async (): Promise<ServiceStageResult> => {
     await owner.launch.promise;

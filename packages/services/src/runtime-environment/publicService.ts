@@ -83,6 +83,9 @@ const privateFields = new Set([
   "requestFingerprint",
   "detail",
   "pid",
+  // tree 是无主核验停止的授权证据（元素含 pid，spec §12.1 2026-10-30）；与 PID 同策略整体剥离，
+  // 否则 strict 收据 schema 因 tree 元素缺 pid 解析失败，服务动作全部误报 public contract 无效。
+  "tree",
 ]);
 function publicValue(value: unknown, field = ""): unknown {
   if (Array.isArray(value)) return value.map((item) => publicValue(item, field));

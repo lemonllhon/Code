@@ -3,6 +3,7 @@ import { acquireFileLock } from "@lcode/shared/node";
 import type {
   DependencyReceipt,
   FrozenManifest,
+  ManagedServiceProcessIdentity,
   ManagedServiceReceipt,
   RuntimeEnvironmentRecord,
   RuntimePreparationOperation,
@@ -120,7 +121,7 @@ export interface ServiceProcessPort {
     env?: Record<string, string>;
     signal?: AbortSignal;
     ports?: number[];
-  }): Promise<{ pid?: number; urls: string[] }>;
+  }): Promise<{ pid?: number; urls: string[]; tree?: readonly ManagedServiceProcessIdentity[] }>;
   /** 停止并等待退出证明；无确认返回 undefined（不伪造 stopped）。 */
   stop(params: {
     environmentId: string;
@@ -133,6 +134,18 @@ export interface ServiceProcessPort {
     key: { environmentId: string; serviceId: string; generation: number },
     callback: (exitCode: number) => Promise<void>,
   ): void;
+  /**
+   * 无主代际核验停止（spec §12.1 2026-10-30）：只按收据持久化的进程树身份核验终止，
+   * 不按裸 PID 授权；settled=true 表示原树已确认退出（含原本已全部退出）。
+   */
+  terminateOrphanedTree?(params: {
+    environmentId: string;
+    serviceId: string;
+    generation: number;
+    receipt: Pick<ManagedServiceReceipt, "pid" | "startedAt"> & {
+      tree?: ReadonlyArray<ManagedServiceProcessIdentity>;
+    };
+  }): Promise<{ settled: boolean; remainingPids?: number[]; reason?: string }>;
 }
 
 /** AGENTS.md 身份规则：去重/绑定/持久化一律按 identity key，不按原始路径拼写。 */

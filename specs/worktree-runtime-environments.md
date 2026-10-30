@@ -668,6 +668,42 @@ P0-05 核实记录（2026-10-05，HEAD 3c436cc）：web dev 端口 5173 硬编�
 
 2026-10-06 生产接线约束：start/stop 在 environmentId 短锁内检查 scope、expected revision/generation，登记 starting/stopping 后释放记录锁才调用真实进程 owner；完成后重读同代记录结算并推进环境 stateRevision。重复请求只返回同代收据；未知 owner 或无停止证明的 failed/unknown 收据不得重启或当作 notRunning。服务无地址、部分地址验证失败、进程退出、EADDRINUSE 均不能显示 running；收集实际启动日志及全部监听健康证据，并确认 ChildProcess 仍属于本次启动。停止复用既有进程树身份/退出验证，不接受裸 PID 作为授权；只有证明停止后清 URL、释放租约。可信定义来自已批准项目脚本与适配器，客户端只传 serviceId；本项目端口组注入一致的 LCODE_WEB_PORT/LCODE_SERVER_PORT 与私有数据根，其他未适配框架明确报告限制，不猜测 PORT。
 
+2026-10-30 无主代际的核验停止（用户确认的策略修订）：上一段"不擅自按 PID 停止孤儿进程"在 owner Host 硬退出后把服务永久卡在 unknown——UI 停止/重启全被拒，孤儿树无法收回（实际案例：dev:web 代际 3 的收据 root PID 已退出，cmd.exe 中间层与 vite/entry-http 监听器仍存活占用端口）。修订为：接管停止不按裸 PID 授权，只按启动时持久化的精确进程树身份核验后终止。
+
+- start 健康验证通过、标记 running 前，由进程 adapter 采样一次进程树身份快照（root+后代，含 parentPid/pid/processGroupId/startTime，≤32 条，超长 startTime 条目丢弃）并随 running 收据持久化为 tree；采样失败降级为空树，不阻塞 start。
+- tree 与 pid 同属 owner 内部核验证据：公开门面对动作结果/投影按既有 privateFields 策略整体剥离 tree，strict 公开合同不携带 tree（元素缺 pid 会导致解析失败，误报 public contract 无效）。
+- 无主 stop（本地无 owner）在环境锁外执行核验：重查进程表，仅 (pid,startTime[,pgid]) 完全匹配的进程视为原树残留并终止（Windows taskkill /T /F；POSIX 对核验成员 SIGKILL，仅组长身份附加组信号）。进程表查询失败（空表/CIM 不可用/ps 无法观察自身）一律 fail-closed 保持 stopFailed，不把查询失败当退出。
+- 无主 stop 附加收口：root PID 已不在进程表时，沿 PPID 链收集 root 生命周期窗口（创建时间 ≥收据 startedAt 且 < 当前）内的后代并同样核验终止，覆盖启动快照之后才 spawn 的后代；root 仍在表但没有可核对的持久身份（疑似 PID 复用）时不认领不终止。PID 复用叠加中间层复用导致误杀的残余风险被生命周期窗口与双重身份复核压到可接受，明确接受。
+- 接管前先按同代向 owner 路由 query：应答有效（同环境/服务/代际且非 blocked）说明原 owner 存活，不核验不终止，返回 unknown 交回既有 forwardResult 路由；路由失效才接管。接管并发幂等：杀同一树幂等，同代结算收敛。
+- 全部持久身份都不在 → 原树确认退出，锁内按同代结算 stopped+stoppedAt 并清 URL（等同退出证明，后续 start 正常进入新代）；终止复核仍有存活或代际变化 → stopFailed/needsRestart，不改持久事实。
+- 旧格式收据（无 tree）仅在 Windows（PPID 链在 POSIX 会重挂 init，无法追溯）且 root 已死时按生命周期窗口核验；其余保持 unknown 手动处理。
+- 旧 owner 路由文件无凭证不可删除，新代发布新 key 不受影响，死路由查询返回 undefined；路由 GC 超出本次范围。
+
+验收：带 tree 的 running 收据在 owner 缺失时点击停止，孤儿树被终止、收据结算 stopped、再次 start 进入新代；owner 路由存活时接管被拒绝并路由回 owner；无能力、进程表不可用、终止未确认、代际变化均保持阻塞且不伪造停止；legacy 收据在 Windows root 已死时同样可收回。app 层与终结器决策均有测试；typecheck、lint、architecture、格式检查通过。
+
+2026-10-30 代码审查修订（无主停止的观察与终止边界）：
+
+- 进程 adapter 的后代观察返回 `available + survivors` 或 `unavailable`。只有成功查询得到的空集合表示没有残留；查询失败、无效生命周期窗口不能折叠为空集合。Windows 后代收集复用同一份已确认可用的进程表；既有 snapshot 调用方仍保留原接口语义。
+- 持久树路径的 Windows root 查询或补充后代查询失败，同样返回未确认停止；POSIX 只核验持久身份，不使用已重挂的 PPID 链认领后代。
+- 每个终止动作之前重新查询该成员的完整身份。PID/startTime/进程组不匹配则跳过，不向复用 PID 发送信号；查询不可用立即保持阻塞。串行终止前一个成员后，后一个成员也必须重新核验。最后再核验残留，只有确认空集合才向环境 owner 返回停止证明。
+- 单元测试显式注入平台、进程观察和终止操作，在 Windows/macOS/Linux 分支均不访问真实进程；覆盖补充观察失败、已确认空集合、终止前 PID 复用、前一个成员终止后后一个 PID 复用及复核不可用。
+
+```mermaid
+sequenceDiagram
+    participant E as 环境 owner
+    participant A as 进程 adapter
+    participant P as 系统进程观察/终止
+    E->>A: 同代收据（owner 路由已失效）
+    A->>P: 观察持久身份及可用的后代集合
+    loop 每个待终止成员
+        A->>P: 重新核验完整身份
+        A->>P: 仅匹配时终止
+    end
+    A->>P: 复核残留
+    A-->>E: 空集合证明或未确认停止
+    E->>E: 环境锁内同代结算
+```
+
 ### 12.2 端口竞态
 
 1. 在实际 Host 上预留资源记录。

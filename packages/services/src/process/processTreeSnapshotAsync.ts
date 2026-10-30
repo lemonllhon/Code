@@ -127,8 +127,10 @@ function collectExitedRootDescendants(
 export async function captureExitedRootDescendantsSnapshotAsync(
   rootPid: number,
   options: ProcessTreeTerminatorOptions = {},
+  /** 无主停止复用已确认可用的 Windows 进程表，避免二次查询失败被误当成空树。 */
+  observedProcesses?: readonly ProcessIdentity[],
 ): Promise<ProcessTreeSnapshot | undefined> {
-  if (process.platform !== "win32") {
+  if (observedProcesses === undefined && process.platform !== "win32") {
     return captureExitedRootDescendantsSnapshot(rootPid, options);
   }
   const startedAtMs = options.ownedProcessStartedAtMs;
@@ -145,7 +147,7 @@ export async function captureExitedRootDescendantsSnapshotAsync(
   }
   const identities = collectExitedRootDescendants(
     rootPid,
-    await readWindowsProcessListAsync(options),
+    observedProcesses ?? (await readWindowsProcessListAsync(options)),
     startedAtMs,
     exitedAtMs,
   );
