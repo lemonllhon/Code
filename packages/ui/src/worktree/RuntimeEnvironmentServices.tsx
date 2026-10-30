@@ -92,36 +92,40 @@ export function RuntimeEnvironmentServices({
                   {text("restart")}
                 </Button>
               </div>
-              {receipt?.urls.map((url) => {
-                // 仅 Desktop 原生 browser 能力说明浏览器与本机 Host 同设备；Web openExternal 不是端口代理。
-                const reason = platform
-                  ? environmentPreviewAvailability(
-                      url,
-                      Boolean(platform.browserViewAttachGuest),
-                      remote,
-                    )
-                  : "host-unreachable";
-                return (
-                  <div key={url} className="min-w-0 space-y-1 text-ui-sm">
-                    <p className="break-all font-mono">{url}</p>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!running || Boolean(reason)}
-                      onClick={() => {
-                        if (!reason && running) platform?.openExternal(url);
-                      }}
-                    >
-                      {text("preview")}
-                    </Button>
-                    {reason ? (
-                      <p className="break-words text-foreground-subtle">
-                        {text(`preview.${reason}`)}
-                      </p>
-                    ) : null}
-                  </div>
-                );
-              })}
+              <div className="flex flex-wrap gap-2">
+                {receipt?.urls.map((url) => {
+                  // 仅 Desktop 原生 browser 能力说明浏览器与本机 Host 同设备；Web openExternal 不是端口代理。
+                  const reason = platform
+                    ? environmentPreviewAvailability(
+                        url,
+                        Boolean(platform.browserViewAttachGuest),
+                        remote,
+                      )
+                    : "host-unreachable";
+                  return (
+                    <div key={url} className="min-w-0 space-y-1 text-ui-sm">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <p className="min-w-0 break-all font-mono">{url}</p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!running || Boolean(reason)}
+                          onClick={() => {
+                            if (!reason && running) platform?.openExternal(url);
+                          }}
+                        >
+                          {text("preview")}
+                        </Button>
+                      </div>
+                      {reason ? (
+                        <p className="break-words text-foreground-subtle">
+                          {text(`preview.${reason}`)}
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </WorktreeDetailsRow>
         );
