@@ -553,3 +553,4 @@ nul
 !/packages/web/test/worktree-recovery.test.mjs
 !/packages/web/test/fixtures/worktree-recovery.html
 !/packages/web/test/fixtures/worktree-recovery.tsx
+!/packages/web/test/fixtures/worktree-capability-read.ts

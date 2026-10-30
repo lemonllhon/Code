@@ -612,6 +612,7 @@ nodes:
         projects may inherit it by original workspace identity/path."
       - "Legacy per-field overrides remain compatibility inputs until the project chooses a unified
         mode. Reading or saving settings does not generate drafts, commit, merge, or publish."
+      - "Composer quick settings align each label and selector in one row; full project settings keep their existing layout and setting owner."
   - id: capability.session-worktree
     # Current commit/merge presentation has its own seed below; lifecycle entrypoints stay independent.
     kind: capability
@@ -634,6 +635,8 @@ nodes:
         symbol: DraftWorkspaceExecutionControls
       - file: packages/ui/src/hooks/useDraftWorktreeSelection.ts
         symbol: useDraftWorktreeSelection
+      - file: packages/ui/src/hooks/useWorktreeCapabilities.ts
+        symbol: useWorktreeCapabilities
       - file: packages/ui/src/worktree/ProjectWorktreeManagementDialog.tsx
         symbol: ProjectWorktreeManagementDialog
       - file: packages/ui/src/worktree/WorktreeManagementActions.tsx
@@ -666,6 +669,7 @@ nodes:
         symbol: GroupedTaskRow
     invariants:
       - "Draft attachments upload without creating a session or worktree; first send alone admits the worktree create command."
+      - "Capability loading, read errors and confirmed unsupported results remain distinct; query scope/revision/service changes invalidate old observations before effects run, and warning copy precedes the trailing settings anchor."
       - "Original workspace scope owns project association and configuration; the registered execution scope owns filesystem operations."
       - "Side pane tabs are owned and filtered by the original workspace identity and conversation; execution paths and identities remain the scope of Git, file and terminal operations."
       - "Execution directory reads wait for the shared conversation subscription readiness and prefer its authoritative executionWorkspace; only legacy snapshots read the resident session service. Cold child history never creates an execution runtime. Recovery invalidates stale reads. Loading/errors retain the side pane frame and chrome, with explicit retry and no Git-refresh-driven invalidation."

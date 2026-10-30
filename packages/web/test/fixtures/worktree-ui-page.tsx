@@ -135,7 +135,13 @@ export function WorktreeFixturePage({
       ) : null}
       {draftVisible ? (
         <div
-          className={`flex min-w-0 flex-wrap items-center gap-0 ${new URLSearchParams(location.search).has("draftSettings") ? "fixed bottom-6 left-6 right-6 max-w-3xl rounded-xl border border-border bg-surface p-3" : ""}`}
+          className={`flex min-w-0 flex-wrap items-center gap-0 ${new URLSearchParams(location.search).has("draftSettings") ? "rounded-xl border border-border bg-surface p-3" : ""}`}
+          // 夹具不在 UI 的 Tailwind 扫描范围内，用真实容器尺寸验证，避免缺失定位类产生内容自适应宽度。
+          style={
+            new URLSearchParams(location.search).has("draftSettings")
+              ? { position: "fixed", bottom: 24, left: 24, right: 24, maxWidth: 768 }
+              : undefined
+          }
           data-testid="draft-composer-header"
         >
           <button

@@ -41,22 +41,31 @@ export function useWorktreeCapabilities(
   );
   const collaboration = (sourceFolderPaths?.length ?? 0) > 1;
   const scope = workspaceIdentity?.trim() || workspacePath;
-  const observationKey = JSON.stringify([scope, project?.id, project?.revision, sourceFolderPaths]);
+  const observationKey = JSON.stringify([
+    scope,
+    project?.id,
+    project?.revision,
+    sourceFolderPaths,
+    revision,
+  ]);
+  const observation = { scope, key: observationKey, worktreeService, projectExecutionSetService };
   const [state, setState] = useState<{
     scope: string;
     key: string;
+    worktreeService: typeof worktreeService;
+    projectExecutionSetService: typeof projectExecutionSetService;
     capabilities?: WorktreeCapabilities;
     repositories?: CollaborationRepositorySource[];
     error?: string;
     loading: boolean;
-  }>({ scope, key: observationKey, loading: true });
+  }>({ ...observation, loading: true });
   useEffect(() => {
     let current = true;
     if (!worktreeService) {
-      setState({ scope, key: observationKey, loading: false });
+      setState({ ...observation, loading: false });
       return;
     }
-    setState({ scope, key: observationKey, loading: true });
+    setState({ ...observation, loading: true });
     let repositories: CollaborationRepositorySource[] | undefined;
     const read = async () => {
       if (!collaboration)
@@ -118,12 +127,10 @@ export function useWorktreeCapabilities(
     };
     void read().then(
       (capabilities) => {
-        if (current)
-          setState({ scope, key: observationKey, capabilities, repositories, loading: false });
+        if (current) setState({ ...observation, capabilities, repositories, loading: false });
       },
       (error) => {
-        if (current)
-          setState({ scope, key: observationKey, error: getErrorMessage(error), loading: false });
+        if (current) setState({ ...observation, error: getErrorMessage(error), loading: false });
       },
     );
     return () => {
@@ -141,12 +148,17 @@ export function useWorktreeCapabilities(
     observationKey,
     members,
   ]);
+  // 新版本或新服务的首帧不能沿用旧读取的否定结论；effect 开始前也保持未知态。
+  const current =
+    state.key === observationKey &&
+    state.worktreeService === worktreeService &&
+    state.projectExecutionSetService === projectExecutionSetService;
   return {
     scope,
-    loading: state.key !== observationKey || state.loading,
-    capabilities: state.key === observationKey ? state.capabilities : undefined,
-    repositories: state.key === observationKey ? state.repositories : undefined,
-    error: state.key === observationKey ? state.error : undefined,
+    loading: !current || state.loading,
+    capabilities: current ? state.capabilities : undefined,
+    repositories: current ? state.repositories : undefined,
+    error: current ? state.error : undefined,
     collaboration,
     folderCount: sourceFolderPaths?.length ?? 1,
   };

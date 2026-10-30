@@ -3,6 +3,41 @@ import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+async function assertInlineSettingsRows(panel) {
+  await panel.evaluate(async (element) =>
+    Promise.all(element.getAnimations().map((animation) => animation.finished)),
+  );
+  const fields = await panel.locator("label").evaluateAll((labels) =>
+    labels.map((label) => {
+      const caption = label.firstElementChild.getBoundingClientRect();
+      const option = label.querySelector('[data-slot="select-trigger"]').getBoundingClientRect();
+      return {
+        caption: { x: caption.x, y: caption.y, width: caption.width, height: caption.height },
+        option: { x: option.x, y: option.y, height: option.height },
+      };
+    }),
+  );
+  assert.equal(fields.length, 2);
+  for (const field of fields) {
+    assert.ok(
+      field.option.x >= field.caption.x + field.caption.width,
+      "label stays to the left of its option",
+    );
+    assert.ok(
+      Math.abs(
+        field.caption.y + field.caption.height / 2 - field.option.y - field.option.height / 2,
+      ) < 2,
+      "label and option share a horizontal row",
+    );
+  }
+  assert.ok(Math.abs(fields[0].option.x - fields[1].option.x) < 1, "option columns align");
+  assert.equal(
+    await panel.evaluate((element) => element.scrollWidth <= element.clientWidth),
+    true,
+    "settings do not overflow their panel",
+  );
+}
+
 test(
   "draft settings are compact, centered over their trigger and bounded on mobile",
   { timeout: 120000 },
@@ -23,6 +58,9 @@ test(
       await trigger.click();
       const panel = page.getByTestId("draft-execution-settings-popover");
       await panel.waitFor();
+      await panel.evaluate(async (element) =>
+        Promise.all(element.getAnimations().map((animation) => animation.finished)),
+      );
       assert.equal(await panel.getByTestId("project-policy-gitCommitReviewMode").count(), 1);
       assert.equal(await panel.getByTestId("project-policy-environmentPolicy").count(), 0);
       assert.equal(
@@ -34,7 +72,7 @@ test(
         0,
       );
       const sourceBox = await panel.boundingBox();
-      assert.ok(sourceBox.width <= 321);
+      assert.ok(sourceBox.width <= 385);
       await page.keyboard.press("Escape");
       await controls.getByTestId("draft-execution-mode").click();
       await page
@@ -42,6 +80,7 @@ test(
         .click();
       await trigger.click();
       await panel.getByTestId("project-policy-environmentPolicy").waitFor();
+      await assertInlineSettingsRows(panel);
       const [anchor, box] = await Promise.all([trigger.boundingBox(), panel.boundingBox()]);
       assert.ok(box.y + box.height <= anchor.y, "the panel opens above the trigger");
       assert.ok(box.height < 260, "the compact panel has no repeated explanations");
@@ -91,6 +130,19 @@ test(
         await page.evaluate(() => document.documentElement.classList.contains("dark")),
         !mobile,
       );
+      await page.evaluate(() =>
+        document.documentElement.style.setProperty("--ui-font-size", "20px"),
+      );
+      await assertInlineSettingsRows(panel);
+      const largeBox = await panel.boundingBox();
+      assert.ok(largeBox.x >= 12 && largeBox.x + largeBox.width <= (mobile ? 378 : 1268));
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true,
+      );
+      await page.screenshot({
+        path: `.artifacts/worktree-draft-settings/${mobile ? "mobile-en" : "desktop-zh"}-large.png`,
+      });
       await page.close();
     }
   },
@@ -122,5 +174,106 @@ test(
       ).length,
       0,
     );
+  },
+);
+
+test(
+  "pending capability reads never show unsupported and keep the settings anchor stable",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const unsupported of [false, true]) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      page.setDefaultTimeout(10000);
+      page.setDefaultNavigationTimeout(45000);
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?draftSettings&holdCapabilities${unsupported ? "&unsupportedCapabilities" : ""}`,
+      );
+      await page.waitForFunction(() => globalThis.__worktreeCapabilityRead.pending().length > 0);
+      await page.evaluate(() =>
+        globalThis.__worktreeFixture.chooseDraft({ mode: "worktree", newWorktree: true }),
+      );
+      const controls = page.getByTestId("draft-execution-controls");
+      const warning = controls.getByText("当前目录不支持工作树", { exact: true });
+      assert.equal(await warning.count(), 0, "loading is not proof that worktrees are unsupported");
+      const trigger = controls.getByTestId("project-execution-settings");
+      await trigger.click();
+      const panel = page.getByTestId("draft-execution-settings-popover");
+      await panel.waitFor();
+      // 等打开动画完成再比较能力响应前后的坐标，避免把缩放动画误判成布局位移。
+      await panel.evaluate(async (element) =>
+        Promise.all(element.getAnimations().map((animation) => animation.finished)),
+      );
+      const [beforeTrigger, beforePanel] = await Promise.all([
+        trigger.boundingBox(),
+        panel.boundingBox(),
+      ]);
+      await page.evaluate(() => globalThis.__worktreeCapabilityRead.release());
+      if (unsupported) await warning.waitFor();
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-testid="draft-execution-controls"]')
+            .getAttribute("aria-busy") === "false",
+      );
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      const [afterTrigger, afterPanel] = await Promise.all([
+        trigger.boundingBox(),
+        panel.boundingBox(),
+      ]);
+      assert.ok(
+        Math.abs(beforeTrigger.x - afterTrigger.x) < 1,
+        `capability changes do not move the settings button: ${JSON.stringify({ unsupported, beforeTrigger, afterTrigger })}`,
+      );
+      assert.ok(Math.abs(beforeTrigger.y - afterTrigger.y) < 1);
+      assert.ok(Math.abs(beforePanel.x - afterPanel.x) < 1);
+      assert.ok(Math.abs(beforePanel.y - afterPanel.y) < 1);
+      assert.equal(await warning.count(), unsupported ? 1 : 0);
+      assert.equal(
+        (await page.evaluate(() => globalThis.__worktreeFixture.calls)).some((call) =>
+          ["prepare", "createWorkspace", "switchBranch"].includes(call.method),
+        ),
+        false,
+      );
+      await page.close();
+    }
+  },
+);
+
+test(
+  "late negative capability results cannot replace a different workspace identity",
+  { timeout: 90000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10000);
+    page.setDefaultNavigationTimeout(45000);
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?draftSettings&holdCapabilities&unsupportedCapabilities`,
+    );
+    await page.waitForFunction(() => globalThis.__worktreeCapabilityRead.pending().length > 0);
+    await page.evaluate(() => {
+      globalThis.__worktreeFixture.supported = true;
+      globalThis.__worktreeFixture.chooseScope("next-workspace-identity");
+    });
+    await page.waitForFunction(() =>
+      globalThis.__worktreeCapabilityRead.pending().includes("next-workspace-identity"),
+    );
+    await page.evaluate(() =>
+      globalThis.__worktreeCapabilityRead.release("next-workspace-identity"),
+    );
+    const controls = page.getByTestId("draft-execution-controls");
+    await controls.getByTestId("draft-execution-mode").click();
+    const option = page.getByRole("option", { name: "独立工作树", exact: true });
+    await option.click();
+    await page.evaluate(() => globalThis.__worktreeCapabilityRead.release());
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    assert.equal(await controls.getByText("当前目录不支持工作树", { exact: true }).count(), 0);
+    assert.equal(await controls.getByTestId("draft-execution-mode").innerText(), "独立工作树");
+    await page.close();
   },
 );

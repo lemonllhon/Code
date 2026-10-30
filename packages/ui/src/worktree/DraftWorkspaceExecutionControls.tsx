@@ -97,10 +97,19 @@ export function DraftWorkspaceExecutionControls({
     gitSummary.isRepository &&
     capability.capabilities?.supported === true &&
     capability.capabilities.create;
+  // 未知不等于不支持；以能力 owner 的明确结果显示提示，避免初次读取误报和按钮跳动。
+  const capabilityMessage = !capability.loading
+    ? (capability.error ??
+      (capability.capabilities &&
+      (capability.capabilities.supported === false || capability.capabilities.create === false)
+        ? intl.formatMessage({ id: "worktree.unavailable" })
+        : undefined))
+    : undefined;
   return (
     <div
       className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1"
       data-testid="draft-execution-controls"
+      aria-busy={capability.loading}
     >
       <div
         // 英文“本地目录”与放大字号会挤压分支图标；空间不足时换行，避免设置按钮遮住分支入口。
@@ -191,7 +200,16 @@ export function DraftWorkspaceExecutionControls({
           />
         )}
       </div>
-      {/* 复用已有绑定时继承其环境和冻结配置，不能显示会改写未来项目策略的入口。 */}
+      {worktree && capabilityMessage ? (
+        <span
+          role="alert"
+          title={capability.error ?? capability.capabilities?.reason ?? capabilityMessage}
+          className={`min-w-0 max-w-64 truncate text-ui-sm ${capability.error ? "text-destructive" : "text-warning"}`}
+        >
+          {capabilityMessage}
+        </span>
+      ) : null}
+      {/* 设置按钮必须排在提示之后；复用已有绑定时不显示修改未来策略的入口。 */}
       {!selection?.existingBinding && !selection?.executionSetId ? (
         <Popover key={scope}>
           <PopoverTrigger asChild>
@@ -211,7 +229,7 @@ export function DraftWorkspaceExecutionControls({
             align="center"
             sideOffset={8}
             collisionPadding={12}
-            className="w-80 max-w-[calc(100vw-1.5rem)] max-h-(--radix-popover-content-available-height) overflow-y-auto"
+            className="w-96 max-w-[calc(100vw-1.5rem)] max-h-(--radix-popover-content-available-height) overflow-y-auto"
           >
             <ProjectExecutionPolicySettings
               workspacePath={workspacePath}
@@ -225,11 +243,6 @@ export function DraftWorkspaceExecutionControls({
       {modeError?.scope === scope ? (
         <span role="alert" className="basis-full break-words text-ui-sm text-destructive">
           {modeError.message}
-        </span>
-      ) : null}
-      {worktree && !supportedRepository ? (
-        <span role="alert" className="text-ui-sm text-warning">
-          {intl.formatMessage({ id: "worktree.unavailable" })}
         </span>
       ) : null}
     </div>

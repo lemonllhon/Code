@@ -162,7 +162,7 @@ export function ProjectExecutionPolicySettings({
       <label
         className={
           compact
-            ? "flex min-w-0 flex-col gap-1.5 text-ui-sm"
+            ? "grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-x-3 text-ui-sm"
             : "flex min-w-0 flex-wrap items-center justify-between gap-2 text-ui-sm"
         }
       >
@@ -221,7 +221,7 @@ export function ProjectExecutionPolicySettings({
           <label
             className={
               compact
-                ? "flex min-w-0 flex-col gap-1.5 text-ui-sm"
+                ? "grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-x-3 text-ui-sm"
                 : "flex min-w-0 flex-wrap items-center justify-between gap-2 text-ui-sm"
             }
           >

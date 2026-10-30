@@ -2,6 +2,7 @@ import { createWorktreeCreationFixture } from "./worktree-creation-fixture.js";
 import { validateFixtureCandidate } from "./worktree-validation-fixture.js";
 import { createWorktreeBranchFixture } from "./worktree-branch-deletion.js";
 import { createWorktreeLifecycleFixture } from "./worktree-lifecycle-fixture.js";
+import { readFixtureWorktreeCapabilities } from "./worktree-capability-read.js";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, WorktreeBinding, WorktreeIntegration } from "@lcode/services";
@@ -104,7 +105,7 @@ const fixture = {
   failRead: false,
   holdRead: false,
   releaseRead: () => {},
-  supported: true,
+  supported: !new URLSearchParams(location.search).has("unsupportedCapabilities"),
   failPublication: false,
   failRemote: true,
   failIntegration: false,
@@ -261,16 +262,9 @@ const services = {
       if (fixture.failPublication) throw new Error("fixture-publication-response-lost");
       return structuredClone(operation);
     },
-    getCapabilities: async (params: unknown) => {
+    getCapabilities: async (params: { workspacePath: string; workspaceIdentity?: string }) => {
       calls.push({ method: "capabilities", params });
-      return {
-        supported: fixture.supported,
-        create: fixture.supported,
-        archive: true,
-        restore: true,
-        integrate: true,
-        head: "base",
-      };
+      return readFixtureWorktreeCapabilities(params, fixture.supported);
     },
     prepare: async (params: unknown) => {
       calls.push({ method: "prepare", params });
