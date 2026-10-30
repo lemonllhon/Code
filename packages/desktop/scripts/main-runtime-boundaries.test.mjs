@@ -4,6 +4,7 @@ import { resolve, join } from "node:path";
 import test from "node:test";
 import { EventEmitter } from "node:events";
 import "./host-process-diagnostics.test.mjs";
+import "./daily-log-retention.test.mjs";
 import {
   cleanupFixtureDirectory,
   desktopRoot,

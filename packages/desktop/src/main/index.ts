@@ -1113,10 +1113,11 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
     .catch((error) => {
       logger.error(`[app-quit] host process cleanup failed (${reason}):`, error);
     })
-    .finally(() => {
+    .finally(async () => {
       // before-quit 是同步事件。只发 Dispose 就继续退出 main 的话，
       // host 还没等到 agent 进程树的 SIGTERM/SIGKILL 兜底完成就被带走，lcode-cli 会被 init 接管成残留进程。
       // 这里先拦截第一次退出，等待 host 清理完成后再放行第二次 app.quit。
+      await logger.flush();
       hasPreparedAppQuit = true;
       appQuitPreparationInFlight = null;
     });

@@ -35,7 +35,6 @@ import {
 import { closeSessionStore, getSessionDbPath } from "./app/session-store.js";
 import { getCliStorageRoot, getModelIoDir } from "./app/paths.js";
 import { startProcessProviderRegistryRuntime } from "./app/process-provider-registry-runtime.js";
-import { scheduleStartupLogRetentionCleanup } from "./log-retention.js";
 import { StartupTimer, startupNow } from "./startup-logging.js";
 import { installLCodeProtocolAiSdkWarningLogger } from "./lcode-protocol/ai-sdk-warning-logger.js";
 import {
@@ -50,7 +49,10 @@ import {
 } from "@lcode/shared";
 import { LCodeProtocolAgentServer } from "./lcode-protocol/server.js";
 import { LCodeProtocolNdjsonConnection } from "./lcode-protocol/transport.js";
-import { cleanupProtocolRuntime } from "./lcode-protocol/runtime-cleanup.js";
+import {
+  cleanupProtocolRuntime,
+  finalizeProtocolRuntime,
+} from "./lcode-protocol/runtime-cleanup.js";
 import { resolveProtocolRuntimeSurface } from "./lcode-protocol/runtime-surface.js";
 import {
   applyProtocolPresentationSurface,
@@ -390,7 +392,6 @@ export async function runLCodeProtocolAgent(
       event: "lcode_protocol.startup.completed",
       stage: "total",
     });
-    scheduleStartupLogRetentionCleanup(loggerFactory, logger);
     await connection.waitForClose();
   } catch (error) {
     options.lifecycle?.requestShutdown(
@@ -403,14 +404,14 @@ export async function runLCodeProtocolAgent(
     throw error;
   } finally {
     options.lifecycle?.requestShutdown();
-    await cleanup();
-    logger.info("LCode Protocol agent shutdown completed", {
-      ...options.lifecycle?.shutdownContext,
-      phase: "retired",
-      ...traceContextToLogContext(traceContext),
-      event: "lcode_protocol.shutdown.completed",
-      module: "bootstrap.lcode_protocol",
-      status: "completed",
+    await finalizeProtocolRuntime({
+      cleanup,
+      logger,
+      loggerFactory,
+      context: {
+        ...options.lifecycle?.shutdownContext,
+        ...traceContextToLogContext(traceContext),
+      },
     });
   }
 }

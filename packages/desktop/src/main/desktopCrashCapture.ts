@@ -77,7 +77,14 @@ function resolveCrashReporterSourceDirs(
 function isStableCrashDump(path: string, nowMs: number): boolean {
   try {
     const stats = statSync(path);
-    return nowMs - stats.mtimeMs >= CRASH_DUMP_STABLE_AFTER_MS;
+    const now = new Date(nowMs);
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    // 启动恢复曾把昨天的 live dump 重新复制进归档；仅恢复当天已写稳的现场，避免旧诊断复活。
+    return (
+      stats.isFile() &&
+      stats.mtimeMs >= startOfToday &&
+      nowMs - stats.mtimeMs >= CRASH_DUMP_STABLE_AFTER_MS
+    );
   } catch {
     return false;
   }

@@ -35,7 +35,7 @@ export function isDevelopmentModelIOEnv(env: EnvRecord): boolean {
   return normalizeRuntimeEnv(env) === "development";
 }
 
-export function recordGenerateTextDebug(input: {
+export async function recordGenerateTextDebug(input: {
   attempt: number;
   debugDir?: string;
   error?: unknown;
@@ -50,7 +50,7 @@ export function recordGenerateTextDebug(input: {
   result?: AiSdkGenerateTextResult;
   startedAt: number;
   stream?: boolean;
-}): void {
+}): Promise<void> {
   if (!input.recordModelIO) {
     return;
   }
@@ -69,7 +69,7 @@ export function recordGenerateTextDebug(input: {
         })
       : undefined);
 
-  writeModelIODebugRecord(
+  await writeModelIODebugRecord(
     {
       completedAt: new Date(completedAt).toISOString(),
       durationMs: completedAt - input.startedAt,
@@ -178,7 +178,7 @@ export async function recordStreamTextDebug(input: {
       sources: aggregate?.sources,
     } as unknown as AiSdkGenerateTextResult;
 
-    writeModelIODebugRecord(
+    await writeModelIODebugRecord(
       {
         completedAt: new Date(completedAt).toISOString(),
         durationMs: completedAt - input.startedAt,

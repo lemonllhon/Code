@@ -10,8 +10,16 @@ async function fixture(t: TestContext) {
   t.after(() => rm(root, { recursive: true, force: true }));
   const dirs = [join(root, "debug"), join(root, "rollout")];
   for (const dir of dirs) {
-    writeModelIODebugRecord({ sessionId: "sess_owned", request: {}, response: {} }, dir, true);
-    writeModelIODebugRecord({ sessionId: "sess_other", request: {}, response: {} }, dir, true);
+    await writeModelIODebugRecord(
+      { sessionId: "sess_owned", request: {}, response: {} },
+      dir,
+      true,
+    );
+    await writeModelIODebugRecord(
+      { sessionId: "sess_other", request: {}, response: {} },
+      dir,
+      true,
+    );
   }
   return { root, dirs };
 }
@@ -24,7 +32,11 @@ test("permanent chat cleanup removes only its exact model-I/O files in both prof
     await assert.rejects(access(join(dir, "model-io-sess_owned.jsonl")), { code: "ENOENT" });
     await access(join(dir, "model-io-sess_other.jsonl"));
   }
-  writeModelIODebugRecord({ sessionId: "sess_owned", request: {}, response: {} }, f.dirs[0], true);
+  await writeModelIODebugRecord(
+    { sessionId: "sess_owned", request: {}, response: {} },
+    f.dirs[0],
+    true,
+  );
   const baseline = JSON.parse(
     (await readFile(join(f.dirs[0]!, "model-io-sess_owned.jsonl"), "utf8")).trim(),
   );

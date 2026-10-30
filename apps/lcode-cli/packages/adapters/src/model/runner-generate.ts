@@ -310,7 +310,7 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
       await attemptState.resolved.observeRoutingUsage?.(usage);
       const completedAt = Date.now();
 
-      recordGenerateTextDebug({
+      await recordGenerateTextDebug({
         stream: attemptState.resolved.generateTextTransport === "sse",
         modelIoFullRetentionEnabled: input.modelIoFullRetentionEnabled,
         attempt,

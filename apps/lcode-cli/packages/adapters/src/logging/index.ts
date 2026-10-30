@@ -2,14 +2,16 @@
 // Node logging adapter - JSONL file and optional stderr sink
 // ============================================================
 
-import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { appendFile, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { LogContext, LogEntry, Logger, LoggerFactory, LogRedactor } from "@lcode/contracts";
 import { LogLevel, LogLevelName } from "@lcode/contracts";
 import { LCODE_RUNTIME_ENV_KEY, normalizeLCodeRuntimeEnv } from "@lcode/shared";
+import { createDailyDiagnosticQueue } from "@lcode/shared/node";
 import {
   formatLocalLogDate,
+  cleanupLogRetention,
   scheduleLogRetentionCleanup as scheduleRetentionCleanup,
   type LogRetentionScheduleOptions,
   type LogRetentionTimer,
@@ -51,11 +53,12 @@ export interface NodeLoggerFactoryOptions {
 
 export type NodeLogRetentionScheduleOptions = Pick<
   LogRetentionScheduleOptions,
-  "delayMs" | "logger" | "now" | "retentionDays" | "setTimeout"
+  "delayMs" | "logger" | "now" | "setTimeout"
 >;
 
 export interface NodeLoggerFactory extends LoggerFactory {
   getLogDir(): string;
+  flush(): Promise<void>;
   scheduleLogRetentionCleanup(
     options?: NodeLogRetentionScheduleOptions,
   ): LogRetentionTimer | undefined;
@@ -69,6 +72,7 @@ export class NodeFileLogger implements Logger {
   private readonly consoleStream?: NodeJS.WritableStream;
   private readonly includeErrorStack: boolean;
   private readonly redactor: LogRedactor;
+  private readonly fileQueue: ReturnType<typeof createDailyDiagnosticQueue>;
 
   constructor(options: {
     category: string;
@@ -78,6 +82,7 @@ export class NodeFileLogger implements Logger {
     consoleStream?: NodeJS.WritableStream;
     includeErrorStack?: boolean;
     redactor: LogRedactor;
+    fileQueue?: ReturnType<typeof createDailyDiagnosticQueue>;
   }) {
     this.category = options.category;
     this.defaultContext = options.defaultContext ?? {};
@@ -86,6 +91,7 @@ export class NodeFileLogger implements Logger {
     this.consoleStream = options.consoleStream;
     this.includeErrorStack = options.includeErrorStack ?? false;
     this.redactor = options.redactor;
+    this.fileQueue = options.fileQueue ?? createLogFileQueue(this.logDir);
   }
 
   debug(message: string, context?: LogContext): void {
@@ -113,6 +119,7 @@ export class NodeFileLogger implements Logger {
       consoleStream: this.consoleStream,
       includeErrorStack: this.includeErrorStack,
       redactor: this.redactor,
+      fileQueue: this.fileQueue,
     });
   }
 
@@ -126,14 +133,18 @@ export class NodeFileLogger implements Logger {
     const serialized = toSerializableEntry(entry, this.redactor);
     const line = JSON.stringify(serialized);
 
-    try {
-      ensureLogDir(this.logDir);
-      const logPath = join(this.logDir, getLogFileName());
-      maybeThrowStorageFsFault({ operation: "appendFile", path: logPath });
-      appendFileSync(logPath, `${line}\n`, "utf8");
-    } catch {
-      // Logging must never break the agent execution path.
-    }
+    const logPath = join(this.logDir, getLogFileName(entry.timestamp));
+    // 旧的一分钟延迟清理可能晚于首写，也不会处理跨日；所有 child 共用先清后写队列。
+    void this.fileQueue
+      .run(async () => {
+        maybeThrowStorageFsFault({ operation: "mkdir", path: this.logDir });
+        await mkdir(this.logDir, { recursive: true });
+        maybeThrowStorageFsFault({ operation: "appendFile", path: logPath });
+        await appendFile(logPath, `${line}\n`, "utf8");
+      })
+      .catch(() => {
+        // Logging must never break the agent execution path.
+      });
 
     if (this.consoleStream) {
       this.consoleStream.write(`${formatConsoleLine(entry)}\n`);
@@ -178,6 +189,7 @@ export function createNodeLoggerFactory(options: NodeLoggerFactoryOptions = {}):
         ? process.stderr
         : undefined;
   const redactor = options.redactor ?? new DefaultLogRedactor();
+  const fileQueue = createLogFileQueue(logDir);
 
   const create = (category: string, defaultContext: LogContext = {}) =>
     new NodeFileLogger({
@@ -188,6 +200,7 @@ export function createNodeLoggerFactory(options: NodeLoggerFactoryOptions = {}):
       consoleStream,
       includeErrorStack: options.includeErrorStack,
       redactor,
+      fileQueue,
     });
 
   return {
@@ -203,6 +216,7 @@ export function createNodeLoggerFactory(options: NodeLoggerFactoryOptions = {}):
     getLogDir(): string {
       return logDir;
     },
+    flush: () => fileQueue.flush(),
     scheduleLogRetentionCleanup(scheduleOptions = {}): LogRetentionTimer | undefined {
       if (retentionCleanupScheduled) return undefined;
       retentionCleanupScheduled = true;
@@ -237,13 +251,15 @@ function isDevelopmentMode(env: NodeJS.ProcessEnv): boolean {
   return entrypoint.endsWith(".ts") && entrypoint.includes(`${join("packages", "cli", "src")}`);
 }
 
-function ensureLogDir(logDir: string): void {
-  if (!existsSync(logDir)) {
-    maybeThrowStorageFsFault({ operation: "mkdir", path: logDir });
-    mkdirSync(logDir, { recursive: true });
-  }
+function getLogFileName(date: Date): string {
+  return `lcode-${formatLocalLogDate(date)}.jsonl`;
 }
 
-function getLogFileName(): string {
-  return `lcode-${formatLocalLogDate(new Date())}.jsonl`;
+function createLogFileQueue(logDir: string) {
+  return createDailyDiagnosticQueue({
+    cleanup: async (now) => {
+      const result = await cleanupLogRetention({ logDir, now });
+      return result.status === "completed";
+    },
+  });
 }

@@ -220,7 +220,11 @@ export function createAppFacade(input: AppFacadeDeps): LCodeApp {
         try {
           providerModelRuntime.dispose();
         } finally {
-          await modelTelemetry.shutdown();
+          try {
+            await modelTelemetry.shutdown();
+          } finally {
+            await loggerFactory.flush?.();
+          }
         }
       }
     },

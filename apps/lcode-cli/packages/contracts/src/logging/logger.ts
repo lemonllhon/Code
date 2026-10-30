@@ -95,6 +95,8 @@ export interface LoggerFactory {
   createLogger(category: string): Logger;
   withContext(context: LogContext): Logger;
   setLevel(level: LogLevel): void;
+  /** 关闭进程前排空已接纳的异步文件日志；无持久化的 factory 可省略。 */
+  flush?(): Promise<void>;
 }
 
 export interface LogRedactor {

@@ -5,6 +5,12 @@
  */
 export { acquireFileLock } from "./node/atomicFileLock.js";
 export {
+  cleanupDiagnosticFiles,
+  createDailyDiagnosticQueue,
+  formatLocalDiagnosticDay,
+  type DiagnosticCleanupResult,
+} from "./node/dailyDiagnosticRetention.js";
+export {
   watchFileInvalidation,
   type FileInvalidationWatch,
 } from "./node/fileInvalidationWatcher.js";

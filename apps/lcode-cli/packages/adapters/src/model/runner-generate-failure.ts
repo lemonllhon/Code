@@ -109,7 +109,7 @@ export async function handleGenerateFailure(
   const canRetry = retryWithRepairedHistory || rotateApiKey || canRetryWithFailurePolicy;
 
   if (attemptState.options) {
-    recordGenerateTextDebug({
+    await recordGenerateTextDebug({
       stream: attemptState.resolved.generateTextTransport === "sse",
       modelIoFullRetentionEnabled: input.modelIoFullRetentionEnabled,
       attempt: attemptState.attempt,

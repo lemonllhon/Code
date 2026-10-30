@@ -1,4 +1,10 @@
-import type { Logger, McpPort, ProtocolShutdownContext } from "@lcode/contracts";
+import type {
+  LogContext,
+  Logger,
+  LoggerFactory,
+  McpPort,
+  ProtocolShutdownContext,
+} from "@lcode/contracts";
 import { redactTelemetryText } from "@lcode/shared";
 import type { McpConnectionPool, McpTelemetryTracker } from "@lcode/adapters/mcp";
 import type { SqliteSessionStore } from "@lcode/adapters/storage";
@@ -148,6 +154,27 @@ export async function cleanupProtocolRuntime(options: {
   });
   summary();
   if (storeResult.status === "failed") throw storeResult.error;
+}
+
+export async function finalizeProtocolRuntime(options: {
+  cleanup(): Promise<void>;
+  logger: Logger;
+  loggerFactory: Pick<LoggerFactory, "flush">;
+  context: LogContext;
+}): Promise<void> {
+  try {
+    await options.cleanup();
+    options.logger.info("LCode Protocol agent shutdown completed", {
+      ...options.context,
+      phase: "retired",
+      event: "lcode_protocol.shutdown.completed",
+      module: "bootstrap.lcode_protocol",
+      status: "completed",
+    });
+  } finally {
+    // 关闭失败的诊断同样已经异步入队，必须在进程出口前排空，不能只等待成功路径。
+    await options.loggerFactory.flush?.();
+  }
 }
 
 function cleanupCauses(error: unknown): string[] {

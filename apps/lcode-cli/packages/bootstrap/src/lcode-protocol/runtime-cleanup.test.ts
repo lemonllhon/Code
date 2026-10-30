@@ -2,7 +2,38 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { SqliteSessionStore } from "@lcode/adapters/storage";
 import type { Logger, LogContext } from "@lcode/contracts";
-import { cleanupProtocolRuntime } from "./runtime-cleanup.js";
+import { cleanupProtocolRuntime, finalizeProtocolRuntime } from "./runtime-cleanup.js";
+
+test("protocol finalization drains shutdown logs after cleanup and also on cleanup failure", async () => {
+  for (const failure of [false, true]) {
+    const events: string[] = [];
+    const logger: Logger = {
+      child: () => logger,
+      debug() {},
+      warn() {},
+      error() {},
+      info() {
+        events.push("completed");
+      },
+    };
+    const operation = finalizeProtocolRuntime({
+      cleanup: async () => {
+        events.push("cleanup");
+        if (failure) throw Error("cleanup failed");
+      },
+      logger,
+      loggerFactory: {
+        flush: async () => {
+          events.push("flush");
+        },
+      },
+      context: {},
+    });
+    if (failure) await assert.rejects(operation, /cleanup failed/);
+    else await operation;
+    assert.deepEqual(events, failure ? ["cleanup", "flush"] : ["cleanup", "completed", "flush"]);
+  }
+});
 
 test("cleanup reports bounded redacted causes and a summary correlated to the original fatal", async () => {
   const warnings: LogContext[] = [],

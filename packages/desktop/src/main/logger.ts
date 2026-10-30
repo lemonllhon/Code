@@ -1,7 +1,8 @@
-import { mkdirSync, appendFileSync } from "node:fs";
+import { mkdir, appendFile } from "node:fs/promises";
 import { join } from "node:path";
 import { formatTimestamp } from "@lcode/shared";
-import { cleanupExpiredLogFiles, LOG_RETENTION_DAYS } from "./logRetention.js";
+import { createDailyDiagnosticQueue, formatLocalDiagnosticDay } from "@lcode/shared/node";
+import { cleanupDesktopDiagnostics } from "./logRetention.js";
 import { getAppConfigDir, maybeThrowInjectedFsFault } from "@lcode/services/desktop-main";
 
 function getLogDir() {
@@ -13,18 +14,28 @@ function getLogDir() {
   return join(getAppConfigDir(), "logs");
 }
 
-// 启动时确保日志目录存在
-const LOG_DIR = getLogDir();
-mkdirSync(LOG_DIR, { recursive: true });
+const fileQueues = new Map<string, ReturnType<typeof createDailyDiagnosticQueue>>();
 
-const logRetentionResult = cleanupExpiredLogFiles(LOG_DIR);
-if (logRetentionResult.failedFiles.length > 0) {
-  safeConsoleWrite(
-    "warn",
-    `[log-retention] failed to delete expired logs from ${LOG_DIR}:`,
-    logRetentionResult.failedFiles,
-    `retentionDays=${LOG_RETENTION_DAYS}`,
-  );
+function getFileQueue(logDir: string, appConfigDir: string) {
+  const key = JSON.stringify([logDir, appConfigDir]);
+  let queue = fileQueues.get(key);
+  if (!queue) {
+    queue = createDailyDiagnosticQueue({
+      cleanup: async (now) => {
+        const result = await cleanupDesktopDiagnostics({ appConfigDir, logDir, now });
+        if (result.failedFiles.length) {
+          safeConsoleWrite(
+            "warn",
+            "[log-retention] failed to delete old diagnostic files:",
+            result.failedFiles,
+          );
+        }
+        return result.failedFiles.length === 0;
+      },
+    });
+    fileQueues.set(key, queue);
+  }
+  return queue;
 }
 
 type LogLevel = "debug" | "info" | "warn" | "error";
@@ -63,13 +74,6 @@ function safeConsoleWrite(level: LogLevel, ...args: unknown[]): void {
   }
 }
 
-function formatDate(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
 function write(level: LogLevel, source: string, ...args: unknown[]) {
   const now = new Date();
   const ts = formatTimestamp(now);
@@ -77,18 +81,21 @@ function write(level: LogLevel, source: string, ...args: unknown[]) {
   const message = args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ");
   const line = `[${ts}] [${level}] [pid:${pid}] [${source}] ${message}\n`;
   const logDir = getLogDir();
-  mkdirSync(logDir, { recursive: true });
-  const filePath = join(logDir, `${formatDate(now)}.log`);
+  const filePath = join(logDir, `${formatLocalDiagnosticDay(now)}.log`);
 
   // 同时保留 console 输出，方便开发调试；console 也加时间戳和 PID，与文件格式对齐
   safeConsoleWrite(level, `[${ts}] [pid:${pid}] [${source}]`, ...args);
 
-  try {
-    maybeThrowInjectedFsFault({ operation: "appendFile", path: filePath });
-    appendFileSync(filePath, line);
-  } catch {
-    // 日志写入失败不应影响应用运行
-  }
+  // 原来只在启动清理，长驻进程跨天会继续累积；首写和换日必须在同一个 IO 队列先清后写。
+  void getFileQueue(logDir, getAppConfigDir())
+    .run(async () => {
+      await mkdir(logDir, { recursive: true });
+      maybeThrowInjectedFsFault({ operation: "appendFile", path: filePath });
+      await appendFile(filePath, line);
+    })
+    .catch(() => {
+      // 日志写入失败不应影响应用运行
+    });
 }
 
 /**
@@ -96,6 +103,9 @@ function write(level: LogLevel, source: string, ...args: unknown[]) {
  * 同时保留 console 输出方便开发调试
  */
 export const logger = {
+  flush: async () => {
+    await Promise.all([...fileQueues.values()].map((queue) => queue.flush()));
+  },
   // 高频 browser/CDP 等协议细节只在本地开发记录，避免生产日志量与命令流同数量级。
   debug: (...args: unknown[]) => {
     if (process.env.NODE_ENV !== "production") {
