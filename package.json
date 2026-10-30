@@ -25,6 +25,7 @@
     "test:automatic-backup:native": "node --test packages/desktop/scripts/git-backup-large-json.e2e.test.mjs",
     "test:automatic-backup:ui": "node scripts/test-automatic-backup.mjs --ui",
     "test:remote-assets": "node --import tsx --test scripts/remote-release-assets.test.mjs scripts/remote-runtime-download.test.mjs packages/desktop/src/main/remoteCdn.test.ts packages/server/src/remote/remoteAssetCdn.test.ts packages/server/src/remote/serverBundleDeployCheck.test.ts",
+    "test:server-bundle": "node --test packages/server/tests/server-bundle-load.test.mjs",
     "dev:web": "concurrently -k -n server,web -c blue,green \"pnpm --filter @lcode/server dev\" \"pnpm --filter @lcode/web dev\"",
     "dev:desktop": "pnpm run dev:desktop:prod",
     "dev:desktop:test": "node scripts/dev-desktop-env.mjs test",

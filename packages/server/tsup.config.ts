@@ -49,6 +49,10 @@ export const SERVER_HTTP_EXTERNAL_DEPENDENCIES = [
   // 云内容 ZIP 解包链路引入 yauzl，其 CommonJS require("fs") 在 ESM
   // bundle 加载时崩溃；与 desktop 相同，外置后交给 Node 原生加载。
   "yauzl",
+  // 修复：provider-node 的 SOCKS 代理链路静态导入 socks，其 CommonJS 动态 require("events")
+  // 被内联进 ESM bundle 后，entry-http 启动即崩（托管环境 dev:web 因此无法验证 LCODE_SERVER_PORT）。
+  // 外置后由 Node 原生加载，调用方无需改动。
+  "socks",
 ];
 
 export default defineConfig({
