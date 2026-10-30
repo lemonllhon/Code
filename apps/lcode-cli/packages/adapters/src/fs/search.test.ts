@@ -31,7 +31,7 @@ test("file search preserves glob rules, VCS exclusion, ordering and pagination",
   assert.equal(second.truncated, false);
 });
 
-test("JavaScript search preserves count, matching context, multiline and head limits", async (t) => {
+test("legacy engine alias preserves count, matching context, multiline and head limits through isolated ripgrep", async (t) => {
   const directory = await fixtureDirectory(t);
   const path = join(directory, "example.ts");
   await writeFile(path, "before\nhello hello\nafter\nhello\n");
@@ -46,6 +46,13 @@ test("JavaScript search preserves count, matching context, multiline and head li
   });
   assert.deepEqual(count.entries, [{ path, count: 2 }]);
   assert.equal(count.numMatches, 2);
+  const intersection = await adapter.searchText({
+    path: directory,
+    pattern: "hello",
+    type: "ts",
+    glob: "*.txt",
+  });
+  assert.deepEqual(intersection.files, []);
   const context = await adapter.searchText({
     path,
     pattern: "hello",
@@ -97,6 +104,26 @@ test("JavaScript search preserves count, matching context, multiline and head li
     adapter.searchText({ path, pattern: "hello" }, { signal: AbortSignal.abort() }),
     hasCode("cancelled"),
   );
+});
+
+test("default and type searches honor ignore rules without skipping explicit files", async (t) => {
+  const directory = await fixtureDirectory(t);
+  await mkdir(join(directory, ".git"));
+  await mkdir(join(directory, "node_modules"));
+  await writeFile(join(directory, ".gitignore"), "node_modules/\n");
+  await writeFile(join(directory, ".ignore"), "*.generated.ts\n");
+  const source = join(directory, "source.ts");
+  const ignored = join(directory, "output.generated.ts");
+  await writeFile(source, "needle\n");
+  await writeFile(ignored, "needle\n");
+  await writeFile(join(directory, "node_modules", "dependency.ts"), "needle\n");
+  const adapter = createNodeFileSystemAdapter();
+  for (const type of [undefined, "ts"]) {
+    const result = await adapter.searchText({ path: directory, pattern: "needle", type });
+    assert.deepEqual(result.files, [source]);
+  }
+  const explicit = await adapter.searchText({ path: ignored, pattern: "needle" });
+  assert.deepEqual(explicit.files, [ignored]);
 });
 
 test("ripgrep worker keeps JSON parsing and count results through original test seams", async (t) => {
@@ -153,7 +180,7 @@ test("ripgrep worker keeps JSON parsing and count results through original test 
   assert.deepEqual(count.entries, [{ path, count: 2 }]);
 });
 
-test("ripgrep runtime errors fall back but timeout remains an error and terminates worker", async (t) => {
+test("ripgrep runtime failure never falls back to main-thread search; timeout returns incomplete results", async (t) => {
   const directory = await fixtureDirectory(t);
   const path = join(directory, "example.ts");
   await writeFile(path, "needle\n");
@@ -161,9 +188,9 @@ test("ripgrep runtime errors fall back but timeout remains an error and terminat
     throw new Error("worker unavailable");
   });
   try {
-    assert.deepEqual(
-      (await createNodeFileSystemAdapter().searchText({ path, pattern: "needle" })).files,
-      [path],
+    await assert.rejects(
+      createNodeFileSystemAdapter().searchText({ path, pattern: "needle" }),
+      /Isolated ripgrep failed/,
     );
   } finally {
     restoreFactory();
@@ -171,10 +198,9 @@ test("ripgrep runtime errors fall back but timeout remains an error and terminat
   const worker = new FakeWorker();
   t.after(setRipgrepWorkerFactoryForTests(() => worker));
   t.after(setRipgrepTimeoutMsForTests(1));
-  await assert.rejects(
-    createNodeFileSystemAdapter().searchText({ path, pattern: "needle" }),
-    /timed out/,
-  );
+  const incomplete = await createNodeFileSystemAdapter().searchText({ path, pattern: "needle" });
+  assert.equal(incomplete.incompleteReason, "timeout");
+  assert.equal(incomplete.truncated, true);
   assert.equal(worker.terminationCount, 1);
 });
 

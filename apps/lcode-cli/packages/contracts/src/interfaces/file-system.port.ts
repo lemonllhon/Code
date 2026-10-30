@@ -243,6 +243,7 @@ export interface FileSystemSearchFilesResult {
   files: string[];
   numFiles: number;
   truncated: boolean;
+  incompleteReason?: "timeout" | "output_limit" | "candidate_limit";
 }
 
 export type FileSystemTextSearchOutputMode = "content" | "files_with_matches" | "count";
@@ -285,6 +286,8 @@ export interface FileSystemSearchTextResult {
   truncated: boolean;
   appliedLimit?: number;
   appliedOffset?: number;
+  incompleteReason?: "timeout" | "output_limit" | "candidate_limit";
+  maxFileSizeBytes?: number;
 }
 
 export interface FileSystemOperationOptions {

@@ -37,21 +37,20 @@ import {
 import { readBinaryFile, readTextFile, readTextFileRange } from "./file-read.js";
 import { removeFile, writeTextFile } from "./file-write.js";
 import { NodeProjectMemory } from "./project-memory.js";
-import { searchFiles } from "./file-search.js";
-import { searchTextWithJavaScript } from "./text-search-javascript.js";
+import { searchFilesWithRipgrep as searchFiles } from "./ripgrep-file-search.js";
 import { searchTextWithRipgrep } from "./ripgrep-search.js";
-import { RipgrepRuntimeFailure } from "./ripgrep-worker.js";
 
 export { setRipgrepTimeoutMsForTests, setRipgrepWorkerFactoryForTests } from "./ripgrep-worker.js";
 
 export interface NodeFileSystemAdapterOptions {
+  /** @deprecated javascript is a compatibility alias for the isolated ripgrep backend. */
   textSearchEngine?: "ripgrep" | "javascript";
 }
 
 export class NodeFileSystemAdapter implements FileSystemPort {
   readonly projectMemory = new NodeProjectMemory();
 
-  constructor(private readonly adapterOptions: NodeFileSystemAdapterOptions = {}) {}
+  constructor(_options: NodeFileSystemAdapterOptions = {}) {}
 
   async createDirectory(
     request: FileSystemCreateDirectoryRequest,
@@ -174,16 +173,9 @@ export class NodeFileSystemAdapter implements FileSystemPort {
     const path = resolveAbsoluteRequestPath(request.path);
     const normalizedRequest = request.path === path ? request : { ...request, path };
 
-    if (this.adapterOptions.textSearchEngine === "javascript") {
-      return searchTextWithJavaScript(normalizedRequest, options?.signal);
-    }
-
     try {
       return await searchTextWithRipgrep(normalizedRequest, options?.signal);
     } catch (error) {
-      if (error instanceof RipgrepRuntimeFailure) {
-        return searchTextWithJavaScript(normalizedRequest, options?.signal);
-      }
       throw toFileSystemError(error, path);
     }
   }

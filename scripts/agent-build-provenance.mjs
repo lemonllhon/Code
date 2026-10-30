@@ -4,6 +4,19 @@ import { resolve } from "node:path";
 
 export const AGENT_CONTEXT_REVISION = "background-compaction-v2";
 export const AGENT_CONTEXT_SOURCE_FILES = [
+  "apps/lcode-cli/packages/cli/scripts/build.mjs",
+  "apps/lcode-cli/packages/cli/scripts/search-worker-bundle.mjs",
+  "apps/lcode-cli/packages/adapters/src/fs/index.ts",
+  "apps/lcode-cli/packages/adapters/src/fs/search-bounds.ts",
+  "apps/lcode-cli/packages/adapters/src/fs/ripgrep-worker.ts",
+  "apps/lcode-cli/packages/adapters/src/fs/ripgrep-worker-entry.ts",
+  "apps/lcode-cli/packages/adapters/src/fs/ripgrep-worker-runtime.ts",
+  "apps/lcode-cli/packages/adapters/src/fs/ripgrep-native.ts",
+  "apps/lcode-cli/packages/adapters/src/fs/ripgrep-search.ts",
+  "apps/lcode-cli/packages/adapters/src/fs/ripgrep-file-search.ts",
+  "apps/lcode-cli/packages/adapters/src/fs/text-search-output.ts",
+  "apps/lcode-cli/packages/core/src/tool/handlers/grep.ts",
+  "apps/lcode-cli/packages/core/src/tool/handlers/glob.ts",
   "apps/lcode-cli/packages/contracts/src/model/invocation-context.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/compact.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/compact-background.ts",

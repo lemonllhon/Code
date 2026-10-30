@@ -42,7 +42,7 @@ test("Agent provenance rejects old and stale bundles, independently of platform 
   await assert.rejects(verifyAgentBuildProvenance(root, bundle), /sources are stale/);
 });
 
-test("stream invocation, Runner and native decorator changes invalidate staged Agent provenance", async (t) => {
+test("invocation, model and isolated search build changes invalidate staged Agent provenance", async (t) => {
   const base = await realpath(tmpdir());
   const root = await mkdtemp(join(base, "lcode-context-provenance-"));
   t.after(async () => {
@@ -55,6 +55,10 @@ test("stream invocation, Runner and native decorator changes invalidate staged A
     "apps/lcode-cli/packages/contracts/src/model/invocation-context.ts",
     "apps/lcode-cli/packages/adapters/src/model/runner.ts",
     "apps/lcode-cli/packages/adapters/src/model/native-compaction-model.ts",
+    "apps/lcode-cli/packages/adapters/src/fs/ripgrep-worker.ts",
+    "apps/lcode-cli/packages/adapters/src/fs/ripgrep-worker-runtime.ts",
+    "apps/lcode-cli/packages/cli/scripts/search-worker-bundle.mjs",
+    "apps/lcode-cli/packages/cli/scripts/build.mjs",
   ]) {
     assert.ok(AGENT_CONTEXT_SOURCE_FILES.includes(path));
     const file = join(root, path);

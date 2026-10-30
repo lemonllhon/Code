@@ -29,6 +29,7 @@ const GREP_TOOL_DESCRIPTION = `Content search built on ripgrep. Prefer this over
 - Filter with \`glob\` (e.g. "**/*.tsx") or \`type\` (e.g. "js", "py", "rust").
 - \`output_mode\`: "content" (matching lines), "files_with_matches" (paths only, default), or "count".
 - Start in the affected module with about 60 lines/entries. Use explicit head_limit/offset to expand; do not repeat a repository-wide query to continue a page.
+- Directory searches honor ignore rules and exclude files above 8 MiB; use bounded Read ranges for larger files. Incomplete searches require a narrower path/glob, not pagination.
 - \`multiline: true\` for patterns that span lines.`;
 
 const grepHandler: ToolHandler = async (input, context) => {
@@ -119,6 +120,8 @@ const grepHandler: ToolHandler = async (input, context) => {
     truncated: result.truncated,
     appliedLimit: result.appliedLimit,
     appliedOffset: result.appliedOffset,
+    ...(result.incompleteReason ? { incompleteReason: result.incompleteReason } : {}),
+    ...(result.maxFileSizeBytes ? { maxFileSizeBytes: result.maxFileSizeBytes } : {}),
   };
 
   if (result.mode === "content") {
@@ -126,14 +129,14 @@ const grepHandler: ToolHandler = async (input, context) => {
       .map((entry) => formatContentEntry(entry, context.workingDirectory, showLineNumbers))
       .join("\n");
     output.numLines = result.entries.length;
-    output.numMatches = result.numMatches;
+    if (!result.incompleteReason) output.numMatches = result.numMatches;
   } else if (result.mode === "count") {
     output.content = result.entries
       .map((entry) => `${toDisplayPath(entry.path, context.workingDirectory)}:${entry.count ?? 0}`)
       .join("\n");
-    output.numMatches = result.numMatches;
+    if (!result.incompleteReason) output.numMatches = result.numMatches;
   } else {
-    output.numMatches = result.numMatches;
+    if (!result.incompleteReason) output.numMatches = result.numMatches;
   }
 
   return output;
@@ -202,6 +205,11 @@ export const grepToolEntry: ToolEntry = {
 
 function formatGrepModelContent(output: unknown): string {
   const result = output as GrepOutput;
+  if (result.incompleteReason) {
+    const retained =
+      result.mode === "files_with_matches" ? result.filenames.join("\n") : result.content;
+    return `[Search incomplete: ${result.incompleteReason}. Total matches are unknown. Narrow path/glob and retry.]\n\n${retained || "No results available from the scanned portion."}`;
+  }
   const text = formatGrepPageContent(result);
   if (!result.truncated) return text;
   const pageSize =

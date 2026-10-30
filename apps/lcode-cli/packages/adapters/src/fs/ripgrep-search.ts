@@ -14,6 +14,7 @@ import {
 } from "./file-system-common.js";
 import { fileTypeGlobPatterns, VCS_DIRECTORIES_TO_EXCLUDE } from "./file-search.js";
 import { runBundledRipgrep } from "./ripgrep-worker.js";
+import { SEARCH_MAX_CANDIDATES, SEARCH_MAX_FILE_BYTES } from "./search-bounds.js";
 import {
   finishTextSearchResult,
   parseRipgrepCountOutput,
@@ -59,6 +60,14 @@ export async function searchTextWithRipgrep(
     });
   }
 
+  if (rootInfo.isFile() && rootInfo.size > SEARCH_MAX_FILE_BYTES) {
+    throw createFileSystemError({
+      code: "io_error",
+      path,
+      message: "Grep file exceeds the 8 MiB search limit. Use bounded Read ranges for this file.",
+    });
+  }
+
   const mode = request.outputMode ?? "files_with_matches";
   const plan = createRipgrepSearchPlan(path, rootInfo, request, mode);
   const result = await runBundledRipgrep(plan.args, plan.preopens, { signal });
@@ -75,22 +84,33 @@ export async function searchTextWithRipgrep(
     });
   }
 
+  // glob 已在独立执行单元应用；主线程只保留安全的扩展名交集，不重复运行用户正则。
+  const parseRequest = { ...request, glob: undefined };
   const parsed =
     mode === "content"
-      ? parseRipgrepJsonOutput(result.stdout, plan.outputRoot, request)
-      : parseRipgrepCountOutput(result.stdout, plan.outputRoot, request);
-  const files = await sortPathsByMtime(parsed.files);
+      ? parseRipgrepJsonOutput(result.stdout, plan.outputRoot, parseRequest)
+      : parseRipgrepCountOutput(result.stdout, plan.outputRoot, parseRequest);
+  const candidateLimited =
+    parsed.files.length > SEARCH_MAX_CANDIDATES || parsed.entries.length > SEARCH_MAX_CANDIDATES;
+  const files = await sortPathsByMtime(parsed.files.slice(0, SEARCH_MAX_CANDIDATES), signal);
 
-  return finishTextSearchResult({
+  const output = finishTextSearchResult({
     path,
     pattern,
     mode,
     startedAt,
     request,
     files,
-    entries: mode === "files_with_matches" ? [] : parsed.entries,
+    entries: mode === "files_with_matches" ? [] : parsed.entries.slice(0, SEARCH_MAX_CANDIDATES),
     numMatches: parsed.numMatches,
   });
+  const incompleteReason =
+    result.incompleteReason ?? (candidateLimited ? "candidate_limit" : undefined);
+  return {
+    ...output,
+    maxFileSizeBytes: SEARCH_MAX_FILE_BYTES,
+    ...(incompleteReason ? { truncated: true, incompleteReason } : {}),
+  };
 }
 
 function createRipgrepSearchPlan(
@@ -108,13 +128,15 @@ function createRipgrepSearchPlan(
     "never",
     "--no-heading",
     "--with-filename",
+    "--max-filesize",
+    String(SEARCH_MAX_FILE_BYTES),
+    "--regex-size-limit",
+    "2M",
+    "--dfa-size-limit",
+    "8M",
     "--max-columns",
     "500",
   ];
-
-  for (const dir of VCS_DIRECTORIES_TO_EXCLUDE) {
-    args.push("--glob", `!${dir}`, "--glob", `!**/${dir}/**`);
-  }
 
   if (request.multiline) {
     args.push("-U", "--multiline-dotall");
@@ -139,6 +161,10 @@ function createRipgrepSearchPlan(
   }
   if (request.type) {
     addRipgrepTypeArgs(args, request.type);
+  }
+  // 排除放在用户包含模式之后，避免显式 glob 重新包含版本控制内部文件。
+  for (const dir of VCS_DIRECTORIES_TO_EXCLUDE) {
+    args.push("--glob", `!${dir}`, "--glob", `!**/${dir}/**`);
   }
 
   args.push("-e", request.pattern.trim(), "--", target);
@@ -182,9 +208,14 @@ function splitRipgrepGlobPatterns(glob: string): string[] {
 }
 
 function addRipgrepTypeArgs(args: RgArg[], type: string): void {
-  for (const pattern of fileTypeGlobPatterns(type)) {
-    args.push("--glob", pattern);
+  const patterns = fileTypeGlobPatterns(type);
+  if (!patterns.length)
+    throw createFileSystemError({ code: "invalid_pattern", message: "Invalid file type filter" });
+  for (const pattern of patterns) {
+    // 类型过滤不是用户显式包含规则；用 type 保持 .ignore 优先级，避免 -g 覆盖忽略文件。
+    args.push("--type-add", `lcodefilter:${pattern}`);
   }
+  args.push("--type", "lcodefilter");
 }
 
 function toRipgrepFileSystemError(stderr: string, path: string, pattern: string): Error {

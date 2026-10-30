@@ -6,6 +6,7 @@ import { ToolRegistryImpl } from "../registry.js";
 import { registerBuiltInTools } from "./index.js";
 import { globToolEntry } from "./glob.js";
 import { grepToolEntry } from "./grep.js";
+import { GrepOutputSchema, GlobOutputSchema } from "@lcode/contracts";
 
 test("both search tools report an explicit continuation without hiding empty results", () => {
   const glob = globToolEntry.formatModelContent!({
@@ -88,5 +89,46 @@ test("Glob pagination and Grep ranges go to the filesystem port without shell in
     assert.equal((requests[1] as { offset: number }).offset, 30);
     assert.equal((requests[2] as { headLimit: number }).headLimit, 60);
     assert.equal((requests[3] as { headLimit: number }).headLimit, 0);
+  }
+});
+
+test("incomplete searches never announce no matches, an exact count or offset continuation", async () => {
+  const fileSystemPort = {
+    searchText: async () => ({
+      mode: "count",
+      durationMs: 1,
+      files: [],
+      entries: [],
+      numMatches: 0,
+      truncated: true,
+      incompleteReason: "timeout",
+      maxFileSizeBytes: 8 * 1024 * 1024,
+    }),
+    searchFiles: async () => ({
+      durationMs: 1,
+      files: [],
+      truncated: true,
+      incompleteReason: "output_limit",
+    }),
+  } as unknown as FileSystemPort;
+  const context = {
+    workingDirectory: process.cwd(),
+    workspaceRoot: process.cwd(),
+    fileSystemPort,
+    abortSignal: new AbortController().signal,
+  } as ToolExecutionContext;
+  const grep = GrepOutputSchema.parse(
+    await grepToolEntry.handler({ pattern: "fixture", output_mode: "count" }, context),
+  );
+  assert.equal(grep.numMatches, undefined);
+  assert.equal(grep.maxFileSizeBytes, 8 * 1024 * 1024);
+  const glob = GlobOutputSchema.parse(await globToolEntry.handler({ pattern: "*.ts" }, context));
+  for (const text of [
+    grepToolEntry.formatModelContent!(grep),
+    globToolEntry.formatModelContent!(glob),
+  ]) {
+    assert.match(String(text), /^\[Search incomplete:/u);
+    assert.doesNotMatch(String(text), /No files found|No matches found|offset:|Found 0/iu);
+    assert.match(String(text), /Narrow/);
   }
 });

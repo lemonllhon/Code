@@ -10,6 +10,7 @@ import {
 import { basename, dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { buildSearchWorkerSource } from "./search-worker-bundle.mjs";
 import { stageBuiltinProviderConfig } from "../../../../../scripts/builtin-provider-config.mjs";
 
 const cliRoot = resolve(import.meta.dirname, "..");
@@ -240,6 +241,7 @@ export const buildCli = async ({
 } = {}) => {
   const cliVersion = await version;
   const provenance = await agentBuildProvenance(resolve(rootDirectory, "../.."));
+  const searchWorkerSource = await buildSearchWorkerSource(cliDirectory);
   const outfile = resolve(cliDirectory, "dist/lcode.cjs");
   const sourcemapFile = `${outfile}.map`;
   const notices = await readThirdPartyNotices(resolve(rootDirectory, "../.."));
@@ -260,6 +262,7 @@ export const buildCli = async ({
     define: {
       __CLI_VERSION__: JSON.stringify(cliVersion),
       __LCODE_AGENT_BUILD__: JSON.stringify(provenance),
+      __LCODE_SEARCH_WORKER_SOURCE__: JSON.stringify(searchWorkerSource),
     },
     entryPoints: [resolve(cliDirectory, "src/main.ts")],
     // Ink 7 and yoga-layout use top-level await, so the CJS CLI bundle loads the TUI

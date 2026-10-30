@@ -20,7 +20,7 @@ import type { ToolEntry, ToolHandler } from "../types.js";
 const DEFAULT_GLOB_RESULTS = 30;
 const MAX_GLOB_MODEL_BYTES = 100_000;
 const GLOB_TOOL_DESCRIPTION =
-  'Find candidate paths in a confirmed directory without shell wildcard expansion. Supports glob patterns like "**/*.js". Defaults to 30 paths, sorted by modification time. Continue with offset/limit when truncated; narrow the directory and pattern before expanding.';
+  'Find candidate paths in a confirmed directory without shell wildcard expansion. Supports glob patterns like "**/*.js" with ripgrep ignore rules and explicit glob precedence. Defaults to 30 paths, sorted by modification time. Continue with offset/limit for complete searches; incomplete results require a narrower directory/pattern.';
 
 const globHandler: ToolHandler = async (input, context) => {
   const {
@@ -86,6 +86,7 @@ const globHandler: ToolHandler = async (input, context) => {
     numFiles: filenames.length,
     filenames,
     truncated: result.truncated,
+    ...(result.incompleteReason ? { incompleteReason: result.incompleteReason } : {}),
   } satisfies GlobOutput;
 };
 
@@ -154,6 +155,9 @@ export const globToolEntry: ToolEntry = {
 function formatGlobModelContent(output: unknown): string {
   const result = output as GlobOutput;
   const filenames = result.filenames ?? [];
+  if (result.incompleteReason) {
+    return `[Search incomplete: ${result.incompleteReason}. Narrow path/pattern and retry.]\n\n${filenames.join("\n") || "No results available from the scanned portion."}`;
+  }
   if (filenames.length === 0) return "No files found";
 
   const lines = [...filenames];

@@ -9,6 +9,7 @@ import {
 } from "@lcode/contracts";
 import { createGlobMatcher, matchesFileType, toPosixRelative } from "./file-search.js";
 import { createOnlyMatchingEntries } from "./text-search-content.js";
+import { throwIfAborted } from "./file-system-common.js";
 
 const DEFAULT_GREP_HEAD_LIMIT = 250;
 
@@ -145,18 +146,26 @@ export function finishTextSearchResult(params: FinishTextSearchParams): FileSyst
   };
 }
 
-export async function sortPathsByMtime(paths: string[]): Promise<string[]> {
-  const withStats = await Promise.all(
-    [...new Set(paths)].map(async (path) => {
-      try {
-        const info = await stat(path);
-        return { path, mtimeMs: Number(info.mtimeMs) };
-      } catch {
-        return { path, mtimeMs: 0 };
-      }
-    }),
-  );
-
+export async function sortPathsByMtime(paths: string[], signal?: AbortSignal): Promise<string[]> {
+  const unique = [...new Set(paths)];
+  const withStats: Array<{ path: string; mtimeMs: number }> = [];
+  // 原因：海量匹配时同时 stat 会放大句柄和 Promise 峰值；保持原顺序但分批查询。
+  for (let start = 0; start < unique.length; start += 32) {
+    throwIfAborted(signal);
+    withStats.push(
+      ...(await Promise.all(
+        unique.slice(start, start + 32).map(async (path) => {
+          try {
+            const info = await stat(path);
+            return { path, mtimeMs: Number(info.mtimeMs) };
+          } catch {
+            return { path, mtimeMs: 0 };
+          }
+        }),
+      )),
+    );
+  }
+  throwIfAborted(signal);
   withStats.sort((left, right) => {
     const timeComparison = right.mtimeMs - left.mtimeMs;
     return timeComparison === 0 ? left.path.localeCompare(right.path) : timeComparison;
@@ -208,7 +217,7 @@ function createTextResultFilter(
   };
 }
 
-function resolveRipgrepOutputPath(root: string, rawPath: string): string {
+export function resolveRipgrepOutputPath(root: string, rawPath: string): string {
   if (isAbsolute(rawPath)) return normalize(rawPath);
   const withoutLeadingDot = rawPath.startsWith("./") ? rawPath.slice(2) : rawPath;
   return normalize(join(root, withoutLeadingDot));

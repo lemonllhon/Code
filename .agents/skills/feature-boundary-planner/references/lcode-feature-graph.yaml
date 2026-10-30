@@ -93,6 +93,10 @@ nodes:
         symbol: beginTurnModelRequest
       - file: apps/lcode-cli/packages/core/src/tool/handlers/glob.ts
         symbol: globToolEntry
+      - file: apps/lcode-cli/packages/adapters/src/fs/ripgrep-worker.ts
+        symbol: runBundledRipgrep
+      - file: apps/lcode-cli/packages/cli/scripts/search-worker-bundle.mjs
+        symbol: buildSearchWorkerSource
       - file: apps/lcode-cli/packages/core/src/tool/handlers/investigation-handoff.ts
         symbol: buildInvestigationHandoff
       - file: apps/lcode-cli/packages/adapters/src/exec/powershell-command.ts
@@ -104,6 +108,7 @@ nodes:
     invariants:
       - "Adaptive Read selects a coherent range within the same port read; explicit ranges/full requests, actual revision metadata and CAS remain authoritative. Read-budget review is a live projection, never accepted history or memory."
       - "Structured Glob/Grep remain subject to original tool restrictions and project routing; Shell strings are not rewritten into searches."
+      - "FileSystem owns bounded search execution: absolute native rg or self-contained Worker, never a main-thread scan fallback. Partial results require narrowing and carry no exact total or offset continuation."
       - "Handoff only borrows bounded prior read snapshots from the original target owner, without IO or child edit authorization."
       - "TurnStarted records adopted Shell facts; continuous deltas and replayable hydration drive the same optional projection. Supplier, reasoning and memory behavior remain unchanged."
   - id: capability.agent-execution-efficiency
