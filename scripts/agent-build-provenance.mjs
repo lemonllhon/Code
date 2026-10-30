@@ -4,6 +4,14 @@ import { resolve } from "node:path";
 
 export const AGENT_CONTEXT_REVISION = "background-compaction-v2";
 export const AGENT_CONTEXT_SOURCE_FILES = [
+  "packages/shared/src/node/runtimeMemoryBudget.ts",
+  "packages/shared/src/node/runtimeHeapOptions.ts",
+  "packages/shared/src/node/boundedWorker.ts",
+  "packages/shared/src/node/boundedWorkerBootstrap.mjs",
+  "packages/shared/src/node/runtimeMemoryTelemetry.ts",
+  "apps/lcode-cli/packages/cli/src/main.ts",
+  "apps/lcode-cli/packages/node-repl-host/src/server.ts",
+  "apps/lcode-cli/packages/adapters/src/fs/text-range-reader.ts",
   "apps/lcode-cli/packages/cli/scripts/build.mjs",
   "apps/lcode-cli/packages/cli/scripts/search-worker-bundle.mjs",
   "apps/lcode-cli/packages/adapters/src/fs/index.ts",

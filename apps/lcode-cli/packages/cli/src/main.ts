@@ -1,6 +1,10 @@
 import { homedir } from "node:os";
 import { LCODE_GIT_CREDENTIAL_HELPER_COMMAND } from "@lcode/shared";
-import { migrateHomeBrandDataRootSync, migrateWorkspaceBrandDirsSync } from "@lcode/shared/node";
+import {
+  migrateHomeBrandDataRootSync,
+  migrateWorkspaceBrandDirsSync,
+  installRuntimeMemoryTelemetry,
+} from "@lcode/shared/node";
 import { interceptTuiStderr, isTuiInvocation } from "./tui-stderr.js";
 import { interceptKnownRuntimeWarnings } from "./runtime-warnings.js";
 import { installStderrConsoleBoundary } from "./protocol-console.js";
@@ -40,6 +44,10 @@ async function main(): Promise<void> {
   const isProtocol = isProtocolServerInvocation(argv);
   const isTui = isTuiInvocation(argv);
   if (isProtocol) installProtocolStderrBoundary(process.stderr);
+  if (isProtocol && !argv.includes("--prepare-storage"))
+    installRuntimeMemoryTelemetry((line) => {
+      process.stderr.write(line);
+    });
   const lifecycle =
     isProtocol && !argv.includes("--prepare-storage")
       ? createProtocolProcessLifecycle()

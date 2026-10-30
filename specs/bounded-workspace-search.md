@@ -47,7 +47,7 @@ sequenceDiagram
 ## 有界资源与结果语义
 
 - 内部搜索 25 秒，早于既有工具 30 秒 deadline，为清理/解析保留时间；不得修改或触发父 turn 的取消信号。
-- 单次 stdout 最多 4 MiB，stderr 最多 64 KiB，排序/返回候选最多 20,000 个；Worker JS heap 上限 192 MiB（不代表整个 Agent/WASM 的 RSS 硬上限）。每个 Agent 最多同时执行两个搜索，超过时只返回当前调用的可恢复资源错误，不新增业务队列。
+- 单次 stdout 最多 4 MiB，stderr 最多 64 KiB，排序/返回候选最多 20,000 个；Worker old-space 默认 192 MiB、低内存 96 MiB，通过[独立有界进程](adaptive-runtime-memory.md)消除父 Agent flag 覆盖（不代表 Agent/WASM 的 RSS 硬上限）。每个 Agent 最多同时执行两个搜索，超过时只返回当前调用的可恢复资源错误，不新增业务队列。
 - 原生 rg 最多使用两个扫描线程，正则编译上限 2 MiB、DFA 缓存 8 MiB，避免按整机核心数放大并发内存。
 - 内容搜索默认只读取不超过 8 MiB 的文件；结果携带 maxFileSizeBytes，说明计数限定在该范围。明确指定的超限文件返回可恢复错误并指导使用范围 Read；不静默冒充完整全文搜索。
 - 输出预算或内部时间到达时，保留已取得的完整记录，丢弃不完整末行，返回 truncated=true 与 incompleteReason。无法完整计数时 Grep 不发布精确 numMatches；空的部分结果不能解释为“没有匹配”。

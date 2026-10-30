@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runtimeMemoryBudget } from "@lcode/shared/node";
+import { runtimeMemoryBudget, RUNTIME_MEMORY_SAMPLE_PREFIX } from "@lcode/shared/node";
 import { LCodeAgentProcessManager } from "./lcodeAgentProcessManager.js";
 
 const workspace = { workspacePath: process.cwd() };
@@ -8,6 +8,44 @@ const commandResolver = () => ({
   command: process.execPath,
   args: ["-e", "process.stdin.resume(); process.stdin.on('end', () => process.exit(0))"],
 });
+
+test(
+  "owned numeric samples update the original lease; root exit clears observed RSS before release",
+  { timeout: 10_000 },
+  async (t) => {
+    const sampled = Promise.withResolvers<void>();
+    const observations: number[] = [];
+    let released = 0;
+    t.mock.method(runtimeMemoryBudget, "acquire", async () => ({
+      heapMb: 512,
+      reservationBytes: 768 * 1024 * 1024,
+      observeRss(bytes: number) {
+        observations.push(bytes);
+        if (bytes > 0) sampled.resolve();
+      },
+      release() {
+        released++;
+      },
+    }));
+    const manager = new LCodeAgentProcessManager({
+      commandResolver: () => ({
+        command: process.execPath,
+        args: [
+          "-e",
+          `process.stderr.write(${JSON.stringify(RUNTIME_MEMORY_SAMPLE_PREFIX)}+JSON.stringify({version:1,pid:process.pid,at:Date.now(),rssBytes:123456,heapUsedBytes:123,heapLimitBytes:1000,externalBytes:0,arrayBufferBytes:0,sources:{readReturnedChars:0,readPeakChars:0,searchReturnedBytes:0,searchPeakBytes:0}})+"\\n");process.stdin.resume();process.stdin.on("end",()=>process.exit(0));`,
+        ],
+      }),
+    });
+    try {
+      await manager.getClient(workspace);
+      await sampled.promise;
+    } finally {
+      await manager.disposeAllAndWait();
+    }
+    assert.deepEqual(observations, [123456, 0]);
+    assert.equal(released, 1);
+  },
+);
 
 test("memory refusal never publishes a process owner", async (t) => {
   t.mock.method(runtimeMemoryBudget, "acquire", async () => {

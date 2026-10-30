@@ -11,6 +11,10 @@ import { basename, dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { buildSearchWorkerSource } from "./search-worker-bundle.mjs";
+import {
+  BOUNDED_WORKER_BOOTSTRAP,
+  BOUNDED_WORKER_COMMAND,
+} from "@lcode/shared/bounded-worker-bootstrap";
 import { stageBuiltinProviderConfig } from "../../../../../scripts/builtin-provider-config.mjs";
 
 const cliRoot = resolve(import.meta.dirname, "..");
@@ -255,7 +259,7 @@ export const buildCli = async ({
   await build({
     banner: {
       // SEA 与普通 CLI 共用入口；声明必须在 Agent 初始化和原生资源解压前可独立读取。
-      js: `#!/usr/bin/env node\n"use strict";\nif (process.argv.length === 3 && process.argv[2] === "--licenses") { const sea = require("node:sea"); const nodeNotice = sea.isSea() ? "\\n\\n## Bundled Node.js runtime\\n\\n" + sea.getAsset("lcode-node-license", "utf8") : ""; process.stdout.write(${JSON.stringify(notices.toString("utf8"))} + nodeNotice, () => process.exit(0)); } else {`,
+      js: `#!/usr/bin/env node\n"use strict";\nif ([process.argv[1], process.argv[2]].includes(${JSON.stringify(BOUNDED_WORKER_COMMAND)})) { ${BOUNDED_WORKER_BOOTSTRAP} } else if (process.argv.length === 3 && process.argv[2] === "--licenses") { const sea = require("node:sea"); const nodeNotice = sea.isSea() ? "\\n\\n## Bundled Node.js runtime\\n\\n" + sea.getAsset("lcode-node-license", "utf8") : ""; process.stdout.write(${JSON.stringify(notices.toString("utf8"))} + nodeNotice, () => process.exit(0)); } else {`,
     },
     footer: { js: "}" },
     bundle: true,

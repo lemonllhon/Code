@@ -21,7 +21,17 @@ export {
   RuntimeMemoryBudgetError,
   resolveRuntimeHeapMb,
   RUNTIME_MEMORY_SYSTEM_HEADROOM_BYTES,
+  runtimeMemoryHeadroom,
 } from "./node/runtimeMemoryBudget.js";
+export { createBoundedWorker, type BoundedWorkerOptions } from "./node/boundedWorker.js";
+export {
+  recordRuntimeMemoryCost,
+  collectRuntimeMemorySample,
+  parseRuntimeMemorySample,
+  installRuntimeMemoryTelemetry,
+  RUNTIME_MEMORY_SAMPLE_PREFIX,
+  type RuntimeMemorySample,
+} from "./node/runtimeMemoryTelemetry.js";
 export {
   resolveProjectMemoryRoot,
   prepareProjectMemoryStorage,

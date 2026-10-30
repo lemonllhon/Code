@@ -7,7 +7,12 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { Emitter } from "@lcode/rpc";
-import { runtimeMemoryBudget, withRuntimeHeapLimit } from "@lcode/shared/node";
+import {
+  runtimeMemoryBudget,
+  withRuntimeHeapLimit,
+  parseRuntimeMemorySample,
+  type RuntimeMemorySample,
+} from "@lcode/shared/node";
 import {
   parseLCodeProcessDiagnostic,
   LCODE_AGENT_LIFECYCLE_LOG_MARKER,
@@ -27,6 +32,7 @@ import {
 } from "../runtime-tools/providerRuntimeResolver.js";
 import { isEffectiveDevelopmentNodeEnv } from "#src/runtime-tools/nodeEnv.js";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
+import { createAgentStderrTail } from "./agentStderrTail.js";
 import { LCodeProtocolClient } from "./lcodeProtocolClient.js";
 import { LCodeStdioTransport } from "./lcodeStdioTransport.js";
 import { readLCodeStdioTapDevState } from "./lcodeStdioTapDevConfig.js";
@@ -108,6 +114,7 @@ export interface LCodeAgentProcessManagerOptions {
 }
 
 interface ManagedLCodeAgentProcess {
+  memorySample?: RuntimeMemorySample;
   releaseMemory?: () => void;
   client: LCodeProtocolClient;
   child: ChildProcessWithoutNullStreams;
@@ -269,32 +276,6 @@ const debugLog = (...args: unknown[]) => {
   }
   serviceLog.debug(undefined, ...args);
 };
-
-function createAgentStderrTail(): {
-  append(line: string): void;
-  snapshot(): { lineCount: number; tail: string[] };
-} {
-  const tail: string[] = [];
-  let lineCount = 0;
-
-  return {
-    append(line) {
-      lineCount += 1;
-      const redacted = redactAgentDiagnostic(line);
-      const bounded =
-        redacted.length > AGENT_STDERR_LINE_MAX_CHARS
-          ? `${redacted.slice(0, AGENT_STDERR_LINE_MAX_CHARS)}…[truncated]`
-          : redacted;
-      tail.push(bounded);
-      if (tail.length > AGENT_STDERR_TAIL_MAX_LINES) {
-        tail.shift();
-      }
-    },
-    snapshot() {
-      return { lineCount, tail: [...tail] };
-    },
-  };
-}
 
 function parseArgsJson(raw: string | undefined): string[] | undefined {
   const trimmed = raw?.trim();
@@ -1102,7 +1083,11 @@ export class LCodeAgentProcessManager {
     });
     const spawnRequestedAt = Date.now();
     // 内存预留必须由进程 owner 持有到整棵树完成回收；不能由超时或 UI 解绑提前释放。
-    const memoryLease = await runtimeMemoryBudget.acquire("agent");
+    const inheritedNodeOptions =
+      effectiveCommand.env?.NODE_OPTIONS ?? spawnEnv.NODE_OPTIONS ?? process.env.NODE_OPTIONS;
+    const memoryLease = await runtimeMemoryBudget.acquire("agent", {
+      nodeOptions: inheritedNodeOptions,
+    });
     try {
       // 预算探测包含异步 IO；期间 Helper admission 可能换代，spawn 前仍须通过原屏障。
       await this.waitForSpawnAdmission?.({ ...params, workspaceKey, signal: admissionSignal });
@@ -1130,10 +1115,7 @@ export class LCodeAgentProcessManager {
           [LCODE_RUNTIME_ENV_KEY]: runtimeEnv,
           ...spawnEnv,
           ...effectiveCommand.env,
-          NODE_OPTIONS: withRuntimeHeapLimit(
-            effectiveCommand.env?.NODE_OPTIONS ?? spawnEnv.NODE_OPTIONS ?? process.env.NODE_OPTIONS,
-            memoryLease.heapMb,
-          ),
+          NODE_OPTIONS: withRuntimeHeapLimit(inheritedNodeOptions, memoryLease.heapMb),
           // 身份/隔离语义使用 workspaceIdentity；cwd 继续使用 workspacePath。
           ...buildAgentWorkspaceIdentityEnv(params.workspaceIdentity),
           ...buildE2EAgentCoverageEnv(),
@@ -1148,9 +1130,30 @@ export class LCodeAgentProcessManager {
       throw error;
     }
     const startedAt = Date.now();
-    const stderrTail = createAgentStderrTail();
+    const stderrTail = createAgentStderrTail({
+      maxLines: AGENT_STDERR_TAIL_MAX_LINES,
+      maxLineChars: AGENT_STDERR_LINE_MAX_CHARS,
+      redact: redactAgentDiagnostic,
+    });
+    let memoryPressureReported = false;
+    log("LCode agent memory budget admitted", {
+      heapMb: memoryLease.heapMb,
+      reservationBytes: memoryLease.reservationBytes,
+      decision: memoryLease.decision,
+    });
     const transport = new LCodeStdioTransport(child, {
       onStderrLine: (line) => {
+        const memory = parseRuntimeMemorySample(line);
+        if (memory && memory.pid === child.pid) {
+          managed.memorySample = memory;
+          if (!managed.exited) memoryLease.observeRss?.(memory.rssBytes);
+          const pressure = memory.heapUsedBytes / Math.max(1, memory.heapLimitBytes);
+          if (!memoryPressureReported && pressure >= 0.85) {
+            memoryPressureReported = true;
+            warnLog("LCode agent heap pressure", { pid: child.pid, memory });
+          } else if (pressure < 0.7) memoryPressureReported = false;
+          return;
+        }
         const diagnostic = parseLCodeProcessDiagnostic(line);
         if (diagnostic && typeof child.pid === "number") {
           // 根因：只保存 exit tail 会漏掉存活 runtime 的异常；此旁路不依赖 debug 开关。
@@ -1314,6 +1317,8 @@ export class LCodeAgentProcessManager {
     });
     child.once("exit", async (code, signal) => {
       managed.exited = true;
+      // 根进程退出后 RSS 已被 OS 归还；树清理仍未完成时恢复完整预留，不能继续抵扣旧样本。
+      memoryLease.observeRss?.(0);
       this.clearIdleTimer(managed);
       const endedAt = Date.now();
       const terminationKind = managed.terminationIntent?.kind ?? "unexpected";
@@ -1332,6 +1337,7 @@ export class LCodeAgentProcessManager {
         signal,
         terminationKind,
         terminationReason,
+        ...(managed.memorySample ? { memory: managed.memorySample } : {}),
       };
       // 之前日志只有新的 "process started"，缺少旧 pid 的退出轨迹。
       // agent native crash 后 UI 只会看到 protocol close/Session is not active，无法判断是崩溃还是主动重启。

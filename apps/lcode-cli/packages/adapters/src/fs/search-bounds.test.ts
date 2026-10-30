@@ -74,6 +74,8 @@ test("invalid Worker payload, exit and errors fail only their search and release
       const first = runBundledRipgrep([], { ".": process.cwd() }, { signal: controller.signal });
       const cancelled = assert.rejects(first, { name: "AbortError" });
       const second = runBundledRipgrep([], { ".": process.cwd() });
+      // 预算探测包含异步 IO；须等待两个执行单元真的创建，再验证取消与名额重用。
+      while (workers.length < 2) await new Promise<void>((done) => setImmediate(done));
       await assert.rejects(
         runBundledRipgrep([], { ".": process.cwd() }),
         /Search capacity is busy/,
@@ -81,6 +83,7 @@ test("invalid Worker payload, exit and errors fail only their search and release
       controller.abort();
       await cancelled;
       const third = runBundledRipgrep([], { ".": process.cwd() });
+      while (workers.length < 3) await new Promise<void>((done) => setImmediate(done));
       for (const worker of workers.slice(1))
         worker.emit("message", { type: "result", result: { code: 0, stdout: "", stderr: "" } });
       await Promise.all([second, third]);
@@ -136,6 +139,27 @@ test("Worker sink bounds stdout/stderr even when an engine catches the write exc
     assert.equal(terminal.result.stderr, "erro");
     assert.equal(terminal.result.incompleteReason, "output_limit");
   }
+});
+
+test("progress messages clone only their increment rather than the cumulative backing buffer", async () => {
+  const messages: Array<{ type?: string; stdout?: Uint8Array }> = [];
+  const engine = (async (
+    _args: unknown,
+    options: { stdout: { write(bytes: Uint8Array): void } },
+  ) => {
+    for (let index = 0; index < 4; index++) options.stdout.write(Buffer.alloc(64 * 1024, 97));
+    return { code: 0 };
+  }) as unknown as Parameters<typeof executeRipgrepWorker>[0];
+  await executeRipgrepWorker(
+    engine,
+    { args: [], preopens: {}, maxOutputBytes: 512 * 1024, maxStderrBytes: 1024 },
+    { postMessage: (value) => messages.push(value as (typeof messages)[number]) },
+  );
+  const progress = messages.filter((message) => message.type === "progress");
+  assert.equal(progress.length, 4);
+  assert.ok(
+    progress.every((message) => message.stdout!.buffer.byteLength === message.stdout!.byteLength),
+  );
 });
 
 test("large explicit files reject with bounded Read guidance; candidate pages never pretend to be complete", async (t) => {

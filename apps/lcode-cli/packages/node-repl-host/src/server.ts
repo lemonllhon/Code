@@ -1,4 +1,3 @@
-import { Worker } from "node:worker_threads";
 import { INVALID_PARAMS, Server, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { JsInputJsonSchema } from "@lcode/contracts/tools/node-repl";
@@ -7,6 +6,7 @@ import {
   readRuntimeMemorySnapshot,
   RuntimeMemoryBudgetError,
   RUNTIME_MEMORY_SYSTEM_HEADROOM_BYTES,
+  createBoundedWorker,
 } from "@lcode/shared/node";
 import type { NodeReplRequestMeta, NodeReplRunResult } from "@lcode/core/repl";
 import {
@@ -192,7 +192,9 @@ export function createNodeReplMcpRuntime(
 
 async function executeJsInWorker(input: NodeReplExecuteInput): Promise<NodeReplRunResult> {
   if (input.signal.aborted) throw input.signal.reason;
-  const memoryLease = await runtimeMemoryBudget.acquire("repl-worker");
+  const memoryLease = await runtimeMemoryBudget.acquire("repl-worker", {
+    nodeOptions: process.env.NODE_OPTIONS,
+  });
   if (input.signal.aborted) {
     memoryLease.release();
     throw input.signal.reason;
@@ -203,16 +205,13 @@ async function executeJsInWorker(input: NodeReplExecuteInput): Promise<NodeReplR
     syncTimeoutMs: input.syncTimeoutMs,
     cuaBroker: input.cuaBroker,
   };
-  let worker: Worker;
+  let worker: ReturnType<typeof createBoundedWorker>;
   try {
-    worker = new Worker(new URL("./executor-worker.js", import.meta.url), {
-      workerData: data,
-      // 原来每个会话都能同时创建无上限 isolate，全部能力开启时会把 1 GiB 主机耗尽。
-      resourceLimits: {
-        maxOldGenerationSizeMb: memoryLease.heapMb,
-        maxYoungGenerationSizeMb: 16,
-        stackSizeMb: 4,
-      },
+    worker = createBoundedWorker({
+      moduleUrl: new URL("./executor-worker.js", import.meta.url).href,
+      data,
+      heapMb: memoryLease.heapMb,
+      maxMessageBytes: 40 * 1024 * 1024,
     });
   } catch (error) {
     memoryLease.release();

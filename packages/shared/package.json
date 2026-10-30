@@ -18,6 +18,7 @@
     "./network-proxy": "./src/networkProxy.ts",
     "./provider-routing": "./src/provider-routing.ts",
     "./node": "./src/node.ts",
+    "./bounded-worker-bootstrap": "./src/node/boundedWorkerBootstrap.mjs",
     "./lcodeEndpoint": "./src/lcodeEndpoint.ts",
     "./workspaceFileSearch": "./src/workspaceFileSearch.ts",
     "./workspaceFileEntriesCodec": "./src/workspaceFileEntriesCodec.ts",

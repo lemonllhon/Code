@@ -1,4 +1,4 @@
-import { Worker } from "node:worker_threads";
+import { createBoundedWorker, runtimeMemoryBudget } from "@lcode/shared/node";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import type { RgArg } from "ripgrep";
@@ -67,7 +67,11 @@ export async function runBundledRipgrep(
       "Search capacity is busy; use fewer parallel searches and retry with a narrower path.",
     );
   activeSearches++;
+  let memoryLease: Awaited<ReturnType<typeof runtimeMemoryBudget.acquire>> | undefined;
   try {
+    memoryLease = await runtimeMemoryBudget.acquire("search-worker", {
+      nodeOptions: process.env.NODE_OPTIONS,
+    });
     const timeoutMs = ripgrepTimeoutMsForTests ?? SEARCH_TIMEOUT_MS;
     if (!ripgrepWorkerFactoryForTests && !options.forceWorker) {
       const native = await runNativeRipgrep(args.map(String), preopens["."]!, {
@@ -85,15 +89,17 @@ export async function runBundledRipgrep(
       },
       options.signal,
       timeoutMs,
+      memoryLease.heapMb,
     );
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw error;
     throw new RipgrepRuntimeFailure(error);
   } finally {
+    memoryLease?.release();
     activeSearches--;
   }
 }
-function createWorker(data: RipgrepWorkerData): RipgrepWorker {
+function createWorker(data: RipgrepWorkerData, heapMb: number): RipgrepWorker {
   if (ripgrepWorkerFactoryForTests) return ripgrepWorkerFactoryForTests(data);
   let source: string;
   if (typeof __LCODE_SEARCH_WORKER_SOURCE__ !== "undefined")
@@ -109,20 +115,17 @@ function createWorker(data: RipgrepWorkerData): RipgrepWorker {
       executeRipgrepWorker.toString() +
       ")(ripgrep,workerData,parentPort)).catch(error=>parentPort.postMessage({type:'error',error:{name:error.name,message:error.message,code:error.code}}));";
   }
-  return new Worker(source, {
-    eval: true,
-    workerData: data,
-    execArgv: [],
-    resourceLimits: { maxOldGenerationSizeMb: 192 },
-  });
+  // 原因：Agent 的全局 old-space flag 会覆盖线程 resourceLimits，必须从干净执行进程启动。
+  return createBoundedWorker({ source, data, heapMb, maxMessageBytes: 32 * 1024 * 1024 });
 }
 function runWorker(
   data: RipgrepWorkerData,
   signal: AbortSignal | undefined,
   timeoutMs: number,
+  heapMb: number,
 ): Promise<SearchProcessResult> {
   if (signal?.aborted) return Promise.reject(searchAbortError());
-  const worker = createWorker(data);
+  const worker = createWorker(data, heapMb);
   return new Promise((resolve, reject) => {
     let settled = false,
       termination: Promise<unknown> | undefined,

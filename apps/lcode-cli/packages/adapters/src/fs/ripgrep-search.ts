@@ -15,6 +15,7 @@ import {
 import { fileTypeGlobPatterns, VCS_DIRECTORIES_TO_EXCLUDE } from "./file-search.js";
 import { runBundledRipgrep } from "./ripgrep-worker.js";
 import { SEARCH_MAX_CANDIDATES, SEARCH_MAX_FILE_BYTES } from "./search-bounds.js";
+import { recordRuntimeMemoryCost } from "@lcode/shared/node";
 import {
   finishTextSearchResult,
   parseRipgrepCountOutput,
@@ -71,6 +72,7 @@ export async function searchTextWithRipgrep(
   const mode = request.outputMode ?? "files_with_matches";
   const plan = createRipgrepSearchPlan(path, rootInfo, request, mode);
   const result = await runBundledRipgrep(plan.args, plan.preopens, { signal });
+  recordRuntimeMemoryCost("search", Buffer.byteLength(result.stdout));
   throwIfAborted(signal);
 
   if (result.code === 2) {

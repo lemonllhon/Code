@@ -34,7 +34,8 @@ export async function executeRipgrepWorker(
           if (bytes - progressBytes >= 64 * 1024) {
             port.postMessage({
               type: "progress",
-              stdout: Buffer.concat(stdout).subarray(progressBytes),
+              // 增量切片必须拥有自己的 backing buffer，避免把累计结果随每条消息反复克隆。
+              stdout: Buffer.from(Buffer.concat(stdout).subarray(progressBytes)),
             });
             progressBytes = bytes;
           }

@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { recordRuntimeMemoryCost } from "@lcode/shared/node";
 import { open, readFile } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import {
@@ -16,7 +17,10 @@ import {
   shouldNormalizeLineEndings,
 } from "./text-metadata.js";
 
-const FAST_PATH_MAX_BYTES = 10 * 1024 * 1024;
+const FAST_PATH_MAX_BYTES = 512 * 1024;
+const AUTO_ENCODING_MAX_BYTES = 10 * 1024 * 1024;
+const MAX_SELECTED_LINE_CHARS = 256 * 1024;
+const MAX_SELECTED_RANGE_CHARS = 2 * 1024 * 1024;
 const ENCODING_SAMPLE_BYTES = 4096;
 
 export async function readTextFileRangeFromNode(
@@ -27,7 +31,11 @@ export async function readTextFileRangeFromNode(
   throwIfAborted(signal);
   assertWithinMaxBytes(request.path, info.size, request.maxBytes);
 
-  if (info.size <= FAST_PATH_MAX_BYTES) {
+  // 未声明编码的旧范围沿用完整检测，避免 ASCII 文件头把后面的 GBK 误当成 UTF-8。
+  if (
+    info.size <= FAST_PATH_MAX_BYTES ||
+    (request.encoding === undefined && info.size <= AUTO_ENCODING_MAX_BYTES)
+  ) {
     return readRangeFast(request, info, signal);
   }
 
@@ -60,9 +68,29 @@ async function readRangeFast(
   const rawContent = decoded.content;
   const isText = shouldNormalizeLineEndings(encoding);
   const normalized = isText ? normalizeLineEndings(rawContent) : rawContent;
-  const lines = normalized.length === 0 ? [] : normalized.split("\n");
   const offsetLine = normalizeOffsetLine(request.offsetLine);
-  const selectedLines = selectLines(lines, offsetLine, request.limitLines);
+  const limitLines = normalizeLimitLines(request.limitLines);
+  const selectedLines: string[] = [];
+  let totalLines = 0,
+    characters = 0;
+  // 完整检测需要有界原文，但不能再为数百万空行额外构造全文件数组。
+  for (let start = 0; normalized.length > 0 && start <= normalized.length; ) {
+    const newline = normalized.indexOf("\n", start);
+    const end = newline < 0 ? normalized.length : newline;
+    if (shouldSelectLine(totalLines, offsetLine, limitLines, selectedLines.length)) {
+      characters += end - start + 1;
+      if (end - start > MAX_SELECTED_LINE_CHARS || characters > MAX_SELECTED_RANGE_CHARS)
+        throwRangeTooLarge(request.path);
+      selectedLines.push(normalized.slice(start, end));
+    }
+    totalLines++;
+    if (newline < 0) break;
+    start = newline + 1;
+  }
+  recordRuntimeMemoryCost(
+    "read",
+    selectedLines.reduce((sum, line) => sum + line.length, 0),
+  );
 
   return {
     path: request.path,
@@ -74,7 +102,7 @@ async function readRangeFast(
     truncated: false,
     startLine: offsetLine + 1,
     lineCount: selectedLines.length,
-    totalLines: lines.length,
+    totalLines,
     revision: {
       id: revisionId(info.mtimeMs, info.size),
       mtimeMs: info.mtimeMs,
@@ -93,12 +121,50 @@ async function readRangeStreaming(
   const selectedLines: string[] = [];
   const offsetLine = normalizeOffsetLine(request.offsetLine);
   const limitLines = normalizeLimitLines(request.limitLines);
-  let carry = "";
+  let selectedLine = "",
+    selectedCharacters = 0,
+    lastCharacter = "";
   let lineIndex = 0;
   let bytesRead = 0;
   let crlfCount = 0;
   let lfCount = 0;
   let sawAnyBytes = false;
+  const consumeText = (text: string) => {
+    let start = 0;
+    while (start < text.length) {
+      const newline = text.indexOf("\n", start);
+      const end = newline < 0 ? text.length : newline;
+      const fragment = text.slice(start, end);
+      const selected = shouldSelectLine(lineIndex, offsetLine, limitLines, selectedLines.length);
+      if (selected) {
+        // 原因：原 carry 拼接了未选中的整行；显式 limit 不能防止单行无限占用主堆。
+        if (
+          selectedLine.length + fragment.length > MAX_SELECTED_LINE_CHARS + 1 ||
+          selectedCharacters + fragment.length > MAX_SELECTED_RANGE_CHARS
+        )
+          throwRangeTooLarge(request.path);
+        selectedLine += fragment;
+        selectedCharacters += fragment.length;
+      }
+      if (fragment.length) lastCharacter = fragment.at(-1)!;
+      if (newline < 0) break;
+      if (lastCharacter === "\r") crlfCount++;
+      else lfCount++;
+      if (selected) {
+        const line = normalizeCompletedLine(selectedLine);
+        if (
+          line.length > MAX_SELECTED_LINE_CHARS ||
+          ++selectedCharacters > MAX_SELECTED_RANGE_CHARS
+        )
+          throwRangeTooLarge(request.path);
+        selectedLines.push(line);
+      }
+      selectedLine = "";
+      lastCharacter = "";
+      lineIndex++;
+      start = newline + 1;
+    }
+  };
 
   const stream = createReadStream(request.path);
   const abort = (): void => {
@@ -112,34 +178,23 @@ async function readRangeStreaming(
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       sawAnyBytes = sawAnyBytes || buffer.byteLength > 0;
       bytesRead += buffer.byteLength;
-      const text = decoder.write(buffer);
-      const parts = `${carry}${text}`.split("\n");
-      carry = parts.pop() ?? "";
-      for (const part of parts) {
-        const normalized = normalizeCompletedLine(part);
-        if (part.endsWith("\r")) crlfCount += 1;
-        else lfCount += 1;
-        if (shouldSelectLine(lineIndex, offsetLine, limitLines, selectedLines.length)) {
-          selectedLines.push(normalized);
-        }
-        lineIndex += 1;
-      }
+      consumeText(decoder.write(buffer));
     }
 
-    const finalText = decoder.end();
-    if (finalText.length > 0) {
-      carry += finalText;
-    }
+    consumeText(decoder.end());
     if (sawAnyBytes) {
-      const normalized = normalizeCompletedLine(carry);
+      const normalized = normalizeCompletedLine(selectedLine);
       if (shouldSelectLine(lineIndex, offsetLine, limitLines, selectedLines.length)) {
+        if (normalized.length > MAX_SELECTED_LINE_CHARS) throwRangeTooLarge(request.path);
         selectedLines.push(normalized);
       }
       lineIndex += 1;
     }
   } finally {
     signal?.removeEventListener("abort", abort);
+    stream.destroy();
   }
+  recordRuntimeMemoryCost("read", selectedCharacters);
 
   return {
     path: request.path,
@@ -158,6 +213,15 @@ async function readRangeStreaming(
       sizeBytes: info.size,
     },
   };
+}
+
+function throwRangeTooLarge(path: string): never {
+  throw createFileSystemError({
+    code: "too_large",
+    path,
+    message:
+      "Read range exceeds the memory safety budget (256 Ki characters per line, 2 Mi characters per range). Extract a bounded character/byte slice for long lines, or narrow the selected range.",
+  });
 }
 
 async function detectEncodingFromHead(
@@ -182,17 +246,6 @@ function normalizeOffsetLine(offsetLine: number | undefined): number {
 function normalizeLimitLines(limitLines: number | undefined): number | undefined {
   if (limitLines === undefined) return undefined;
   return Math.max(0, Math.trunc(limitLines));
-}
-
-function selectLines(
-  lines: string[],
-  offsetLine: number,
-  limitLines: number | undefined,
-): string[] {
-  const limit = normalizeLimitLines(limitLines);
-  return limit === undefined
-    ? lines.slice(offsetLine)
-    : lines.slice(offsetLine, offsetLine + limit);
 }
 
 function shouldSelectLine(

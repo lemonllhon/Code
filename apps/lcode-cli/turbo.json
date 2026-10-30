@@ -48,6 +48,18 @@
       "cache": false,
       "persistent": true
     },
+    "@lcode/node-repl-host#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/../../packages/shared/package.json",
+        "$TURBO_ROOT$/../../packages/shared/src/**",
+        "!dist/**",
+        "!.turbo/**"
+      ],
+      "outputs": ["dist/**"],
+      "cache": true
+    },
     "lint": {},
     "lint:fix": {},
     "typecheck": {

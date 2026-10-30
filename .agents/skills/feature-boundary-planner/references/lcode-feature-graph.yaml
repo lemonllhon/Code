@@ -270,6 +270,10 @@ nodes:
     codeSeeds:
       - file: packages/shared/src/node/runtimeMemoryBudget.ts
         symbol: runtimeMemoryBudget
+      - file: packages/shared/src/node/boundedWorker.ts
+        symbol: createBoundedWorker
+      - file: packages/shared/src/node/runtimeMemoryTelemetry.ts
+        symbol: installRuntimeMemoryTelemetry
       - file: packages/services/src/lcode-agent/lcodeAgentProcessManager.ts
         symbol: LCodeAgentProcessManager
       - file: packages/desktop/src/main/startupWorkspace.ts
@@ -285,6 +289,7 @@ nodes:
       - "Local startup prewarms only the visible valid local workspace; an explicit empty InitLocal list survives window/Host recovery without fallback."
       - "Plugin and MCP-status lanes retain independent queues and reclaim only after operations, reverse Host responses and storage preparation settle."
       - "Memory reservations belong to existing process/Worker owners until confirmed cleanup, and never become another accepted command queue."
+      - "Agent heap tiers and reservations share one admission decision; actual RSS discounts only its own lease. Tool Workers run in independently bounded processes, unaffected by the parent heap flags. Pressure observations do not recycle an Agent or change history/recall."
       - "Cached SSH transport does not retain an idle workspace Agent after its last logical owner; running tasks and reattach generations preserve existing release fences."
   - id: capability.remote-device-management
     kind: capability
