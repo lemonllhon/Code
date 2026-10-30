@@ -149,17 +149,27 @@ test("orphaned takeover stop settles an unowned receipt via persisted tree ident
   );
 });
 
-test("legacy receipt without a tree still reaches the verified takeover path", async () => {
+test("legacy receipt without a tree preserves its generation when the adapter cannot prove exit", async () => {
   await fixture(
     async (context, process) => {
       await context.store.saveServiceReceipt(seedStuckReceipt());
       const result = await stopManagedService(context, RECORD, DEFINITION.serviceId);
-      assert.equal(result.status, "stopped");
+      assert.equal(result.status, "stopFailed");
       assert.equal(process.calls.orphanTerminations, 1);
       assert.deepEqual(process.orphanReceipts[0]?.tree, undefined);
       assert.equal(process.orphanReceipts[0]?.pid, 25552);
+      const receipt = await latest(context);
+      assert.equal(receipt?.generation, 3);
+      assert.equal(receipt?.stoppedAt, undefined);
+      assert.equal((await startManagedService(context, RECORD, DEFINITION)).status, "blocked");
+      assert.equal(process.calls.starts, 0);
     },
-    { orphan: { settled: true } },
+    {
+      orphan: {
+        settled: false,
+        reason: "process-unknown: no verifiable process identity is persisted",
+      },
+    },
   );
 });
 

@@ -32,6 +32,7 @@ function createSharedDefines() {
 }
 
 export const SERVER_HTTP_EXTERNAL_DEPENDENCIES = [
+  "koffi",
   "ssh2",
   "node-pty",
   "undici",

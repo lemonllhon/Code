@@ -33,6 +33,8 @@ export function createDesktopNativePackagePrunePatterns(targetPlatformKey) {
     ...SUPPORTED_DESKTOP_PLATFORM_KEYS.filter((key) => key !== targetPlatformKey).map(
       (key) => `!node_modules/node-pty/prebuilds/${key}/**`,
     ),
+    // koffi 还带 FreeBSD/musl/ia32 等资产，不能只裁掉桌面支持表内的另外五种平台。
+    `!node_modules/koffi/build/koffi/!(${targetPlatformKey.replace("-", "_")})/**`,
   ];
 }
 
@@ -112,6 +114,12 @@ export function findDesktopNativePackageViolations(entries, targetPlatformKey) {
     const nodePtyPrebuildMatch = /^\/node_modules\/node-pty\/prebuilds\/([^/]+)/.exec(path);
     if (nodePtyPrebuildMatch && nodePtyPrebuildMatch[1] !== targetPlatformKey) {
       violations.push(`node-pty 包含非目标平台 prebuild: ${path}`);
+      continue;
+    }
+
+    const koffiMatch = /^\/node_modules\/koffi\/build\/koffi\/([^/]+)/.exec(path);
+    if (koffiMatch && koffiMatch[1] !== targetPlatformKey.replace("-", "_")) {
+      violations.push(`koffi 包含非目标平台 native: ${path}`);
       continue;
     }
 

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
+import { prepareWindowsJobObject, type PreparedWindowsJobObject } from "@lcode/shared/node";
 import {
   shouldSpawnInDetachedProcessGroup,
   terminateProcessTreeAndWait,
@@ -27,6 +28,8 @@ export interface ManagedServiceProcessOptions {
   terminateTree?: (child: ChildProcess) => Promise<boolean>;
   /** 测试注入无主代际核验停止；缺省用真实进程表实现（spec §12.1 2026-10-30）。 */
   terminateOrphanedTree?: ServiceProcessPort["terminateOrphanedTree"];
+  /** 测试替换原生归属准备；生产在 Windows spawn 前持有 kill-on-close Job。 */
+  prepareWindowsJob?: () => Promise<PreparedWindowsJobObject>;
 }
 type Key = Pick<
   Parameters<ServiceProcessPort["start"]>[0],
@@ -38,6 +41,7 @@ type ExitCallback = (exitCode: number) => Promise<void>;
 interface Entry {
   key: Key;
   child?: ChildProcess;
+  job?: PreparedWindowsJobObject;
   startedAt: number;
   exitedAt?: number;
   close: ReturnType<typeof Promise.withResolvers<Proof>>;
@@ -102,6 +106,7 @@ export function createManagedServiceProcesses(
     entry.stopping = (async () => {
       await entry.issued.promise;
       if (!entry.child) {
+        entry.job?.close();
         entry.proven = entry.closed ?? {};
         entry.dispose?.();
         notify(entry);
@@ -109,24 +114,32 @@ export function createManagedServiceProcesses(
       }
       let treeStopped: boolean;
       try {
-        treeStopped = options.terminateTree
-          ? (await withinBudget(options.terminateTree(entry.child), stopTimeout)) === true
-          : (
-              await terminateProcessTreeAndWait(entry.child, {
-                ownedProcessGroupId: process.platform === "win32" ? undefined : entry.child.pid,
-                ownedProcessStartedAtMs: entry.startedAt,
-                resolveOwnedProcessExitedAtMs: () => entry.exitedAt,
-                forceAfterMs: 1_000,
-                waitAfterForceMs: Math.max(1, stopTimeout - 1_000),
-                windowsCleanupDeadlineAtMs: Date.now() + stopTimeout,
-              })
-            ).remainingPids.length === 0;
+        if (entry.job) {
+          // 根因：Host/root 和中间层退出后 PPID 链会断；以 OS Job 成员为空证明退出，不能用空快照替代。
+          entry.job.terminate();
+          const deadline = Date.now() + stopTimeout;
+          while (entry.job.activeCount() > 0 && Date.now() < deadline) await delay(20);
+          treeStopped = entry.job.activeCount() === 0;
+        } else
+          treeStopped = options.terminateTree
+            ? (await withinBudget(options.terminateTree(entry.child), stopTimeout)) === true
+            : (
+                await terminateProcessTreeAndWait(entry.child, {
+                  ownedProcessGroupId: process.platform === "win32" ? undefined : entry.child.pid,
+                  ownedProcessStartedAtMs: entry.startedAt,
+                  resolveOwnedProcessExitedAtMs: () => entry.exitedAt,
+                  forceAfterMs: 1_000,
+                  waitAfterForceMs: Math.max(1, stopTimeout - 1_000),
+                  windowsCleanupDeadlineAtMs: Date.now() + stopTimeout,
+                })
+              ).remainingPids.length === 0;
       } catch {
         treeStopped = false;
       }
       // 根因：kill() 成功、remainingPids=[] 或 root exit 都不是原 child 的 stdio close 证明。
       const closed = entry.closed ?? (await withinBudget(entry.close.promise, stopTimeout));
       if (!treeStopped || !closed) return undefined;
+      entry.job?.close();
       entry.proven = closed;
       entry.dispose?.();
       notify(entry);
@@ -174,6 +187,9 @@ export function createManagedServiceProcesses(
       if (!command || /\.(cmd|bat)$/iu.test(command))
         throw managedProcessError("configuration-conflict");
       output = createServiceOutput(ports);
+      if (process.platform === "win32")
+        entry.job = await (options.prepareWindowsJob ?? prepareWindowsJobObject)();
+      if (params.signal?.aborted || entry.cancelled) throw managedProcessError("cancelled");
       entry.startedAt = Date.now();
       const child = spawn(command, argv, {
         cwd: params.cwd,
@@ -200,6 +216,16 @@ export function createManagedServiceProcesses(
         entry.close.resolve(entry.closed);
         if (!entry.stopping) void stopEntry(entry).catch(() => {});
       });
+      // 句柄先登记、监听先安装，再同步归入 Job；登记失败也由同一 stopEntry 保留清理责任。
+      if (entry.job && child.pid) {
+        try {
+          entry.job.assign(child.pid);
+        } catch (error) {
+          // 登记失败的 root 不在 Job 内，必须停止原 child，不能让启动失败留下未托管服务。
+          child.kill("SIGKILL");
+          throw error;
+        }
+      }
       entry.issued.resolve();
       if (params.signal?.aborted || entry.cancelled) abort();
       const deadline = Date.now() + startupTimeout;

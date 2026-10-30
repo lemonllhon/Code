@@ -676,10 +676,10 @@ P0-05 核实记录（2026-10-05，HEAD 3c436cc）：web dev 端口 5173 硬编�
 - 无主 stop 附加收口：root PID 已不在进程表时，沿 PPID 链收集 root 生命周期窗口（创建时间 ≥收据 startedAt 且 < 当前）内的后代并同样核验终止，覆盖启动快照之后才 spawn 的后代；root 仍在表但没有可核对的持久身份（疑似 PID 复用）时不认领不终止。PID 复用叠加中间层复用导致误杀的残余风险被生命周期窗口与双重身份复核压到可接受，明确接受。
 - 接管前先按同代向 owner 路由 query：应答有效（同环境/服务/代际且非 blocked）说明原 owner 存活，不核验不终止，返回 unknown 交回既有 forwardResult 路由；路由失效才接管。接管并发幂等：杀同一树幂等，同代结算收敛。
 - 全部持久身份都不在 → 原树确认退出，锁内按同代结算 stopped+stoppedAt 并清 URL（等同退出证明，后续 start 正常进入新代）；终止复核仍有存活或代际变化 → stopFailed/needsRestart，不改持久事实。
-- 旧格式收据（无 tree）仅在 Windows（PPID 链在 POSIX 会重挂 init，无法追溯）且 root 已死时按生命周期窗口核验；其余保持 unknown 手动处理。
+- 旧格式收据（无 tree）无法证明断链后代已经退出，保持 unknown，不生成停止证明；由下方 2026-10-31 修订取代旧的生命周期窗口结算规则。
 - 旧 owner 路由文件无凭证不可删除，新代发布新 key 不受影响，死路由查询返回 undefined；路由 GC 超出本次范围。
 
-验收：带 tree 的 running 收据在 owner 缺失时点击停止，孤儿树被终止、收据结算 stopped、再次 start 进入新代；owner 路由存活时接管被拒绝并路由回 owner；无能力、进程表不可用、终止未确认、代际变化均保持阻塞且不伪造停止；legacy 收据在 Windows root 已死时同样可收回。app 层与终结器决策均有测试；typecheck、lint、architecture、格式检查通过。
+验收：带 tree 的 running 收据在 owner 缺失时点击停止，孤儿树被终止、收据结算 stopped、再次 start 进入新代；owner 路由存活时接管被拒绝并路由回 owner；无能力、进程表不可用、终止未确认、代际变化均保持阻塞且不伪造停止；legacy 无 tree 收据保持 unknown，不能凭 root 已死结算（2026-10-31 修订）。app 层与终结器决策均有测试；typecheck、lint、architecture、格式检查通过。
 
 2026-10-30 代码审查修订（无主停止的观察与终止边界）：
 
@@ -703,6 +703,36 @@ sequenceDiagram
     A-->>E: 空集合证明或未确认停止
     E->>E: 环境锁内同代结算
 ```
+
+2026-10-31 托管服务进程归属与旧代停止证明修正：
+
+已确认原因：旧代 dev:web 的 Host 和中间父进程退出后，Vite 仍持有 checkout 的 cwd。legacy 无主停止只沿当前 PPID 链收集后代，把断链后的空集合误当整树退出，允许新 generation 覆盖旧收据；删除工作树随后反复遇到 EBUSY。启动时的一次进程表快照不能代替持续的 OS 进程归属。
+
+- 服务进程 adapter 继续是 ChildProcess/停止证明的唯一 owner；环境 owner 只在原 generation 收到证明后写 stopped、释放租约并允许下一代。
+- Windows 托管服务在 spawn 前准备 kill-on-close Job，spawn 后立即同步归入 Job；正常停止、root exit 和 Host dispose 均等待 Job 活跃成员为零与原 child close。准备或登记失败不得交付 running，核验失败保留原 owner/句柄供重试。Host 异常退出由 OS 关闭 Job 句柄并终止后代，避免服务脱离生命周期。
+- Windows Job 实现在 @lcode/shared/node，Bash/MCP 与托管服务复用同一适配器；不从 services 反向引用 CLI 实现。桌面 Host 将 koffi 作为直接外部运行依赖并携带仅目标平台的 unpacked native；CLI 保持既有 glm 原生资产路径。
+- POSIX 沿用独立进程组和现有身份核验。没有 Job 的旧代继续只终止持久身份明确匹配的成员；legacy 无 tree 的收据无法排除已经断链的后代，返回 process-unknown，不能凭 root 缺失/空表生成停止证明或覆盖旧代。不按 cwd、端口、命令名扫描认领陌生进程。
+- 不新增 UI 状态、业务队列、公开 RPC 或持久字段；desktop-continuous 与 web-remote-replayable 仍读取同一环境 owner 的 generation/stateRevision。
+
+```mermaid
+sequenceDiagram
+    participant E as 环境 owner
+    participant A as 服务进程 adapter
+    participant J as Windows Job / POSIX 进程组
+    E->>A: 启动原 generation
+    A->>J: 准备归属 → spawn → 登记 child
+    A-->>E: 健康证据与进程身份
+    E->>A: 停止（或 root exit / Host dispose）
+    A->>J: 终止所拥有的全部成员并核验退出
+    J-->>A: 无活跃成员，原 child 已 close
+    A-->>E: 原 generation 的停止证明
+    E->>E: stopped → 释放租约 → 才允许下一代
+    Note over A,J: Host 硬退出时 OS 关闭 Job，终止其全部成员
+```
+
+验收：真实托管 HTTP 后代在 root 提前退出及执行 Host 被强制终止后均退出、端口关闭、cwd 可删除；另一 owner 的服务保持存活；Job 准备失败不启动服务，成员核验失败不发布退出证明；旧代无 tree 即使进程观察为空也不标 stopped、不允许下一代。Windows 实机验证，其他平台的实测边界单独记录。
+
+验证记录：相关回归 78 项通过，包含真实多层后台 HTTP、Host 硬退出、工作树删除/残留恢复、Bash/预览隔离、六平台原生资源筛选、隔离 ASAR Host/Agent 和 Server ESM 加载。原版实现对照明确复现 root/Host 退出后监听器仍存活。根 typecheck/lint 与架构检查通过（baseline=0/new=0）；CLI lint 通过但有现存警告，CLI typecheck 被并行 privacy-model.test.ts 的 SessionStorePort 类型转换错误阻塞，未记为通过。另一个跨 Host 错误密钥用例在原版与修改版均失败，保留为独立问题。本次 Windows 实机验证，Linux/macOS 仅有原有平台分支模拟；未构建或替换桌面安装包。
 
 ### 12.2 端口竞态
 

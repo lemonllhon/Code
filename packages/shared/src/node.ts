@@ -3,6 +3,12 @@
  *
  * This subpath must not be imported by renderer/browser bundles.
  */
+export {
+  prepareWindowsJobObject,
+  attachProcessToWindowsJobObject,
+  type PreparedWindowsJobObject,
+  type WindowsJobObjectController,
+} from "./node/windowsJobObject.js";
 export { acquireFileLock } from "./node/atomicFileLock.js";
 export {
   cleanupDiagnosticFiles,

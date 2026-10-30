@@ -68,6 +68,8 @@
 
 桌面服务 prepare/runtime 继续复用原开发启动器，并以标准 npm_execpath 传递冻结 pnpm 的真实入口。native exe 直接执行，JS 入口使用冻结 Node，不强制选择系统 pnpm.cmd；没有托管环境的本机开发沿系统工具及 PATH。Windows package script 保留完整 onSuccess 参数；mise 原许可通过 Git 字节保护解决 CRLF checkout，不降低摘要校验。
 
+Windows 托管服务由进程 adapter 持有 kill-on-close Job，root exit/停止/dispose 等待全部 Job 成员和原 child close；Host 硬退出由 OS 回收成员。Job 原生适配器经 @lcode/shared/node 与 CLI 复用。legacy 无 tree 的无主收据不能用断链 PPID 空集合证明退出，必须保留 unknown/阻塞和原 generation。POSIX 保留现有进程组。详见规格 §12.1 的 2026-10-31 修订。
+
 ## 事件顺序与 fencing
 
 ### 准备/升级

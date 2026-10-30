@@ -115,6 +115,7 @@ function createSharedDefines() {
 
 const desktopNodeRuntimeExternals = [
   "electron",
+  "koffi",
   "node-pty",
   "ssh2",
   // SOCKS5 的 CommonJS require("events") 与 undici 一样不能内联进 ESM。

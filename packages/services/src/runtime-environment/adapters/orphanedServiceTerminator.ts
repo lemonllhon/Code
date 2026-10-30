@@ -40,8 +40,8 @@ const verificationUnavailable = {
 
 /**
  * spec §12.1 2026-10-30：无主代际核验停止的进程机制。
- * 只终止与收据持久身份 (pid,startTime[,pgid]) 完全匹配的进程；legacy 收据退化为
- * root 已死后的生命周期窗口 PPID 链后代。进程表查询失败或终止未确认一律 fail-closed，
+ * 只终止与收据持久身份 (pid,startTime[,pgid]) 完全匹配的进程；legacy 收据缺少身份时拒绝结算。
+ * 进程表查询失败或终止未确认一律 fail-closed，
  * 绝不把查询失败当退出，也不把裸 PID 当授权。
  */
 export function createOrphanedServiceTerminator(
@@ -137,59 +137,34 @@ export function createOrphanedServiceTerminator(
     const { receipt } = params;
     const persisted = (receipt.tree ?? []) as readonly ProcessIdentity[];
     const startedAtMs = Date.parse(receipt.startedAt);
-    const useLegacy = persisted.length === 0;
-    if (useLegacy && (!receipt.pid || !Number.isFinite(startedAtMs)))
+    // 旧 Host/中间父进程退出后 PPID 链可能断开，观察为空也不能证明 Vite 等后代已退出。
+    // 无持久身份的旧代保留证据和阻塞，不能结算 stopped 后让新代覆盖它。
+    if (persisted.length === 0)
       return {
         settled: false,
         reason: "process-unknown: no verifiable process identity is persisted",
       };
 
-    let targets: ProcessIdentity[];
-    if (useLegacy) {
-      // POSIX 孤儿会被重挂到 init，PPID 链不可追溯；legacy 窗口核验仅支持 Windows。
-      if (platform !== "win32")
-        return {
-          settled: false,
-          reason: "process-unknown: legacy orphaned tree requires Windows process observation",
-        };
-      const presence = await isRootPresent(receipt.pid!);
-      if (presence.kind === "unavailable")
-        return {
-          settled: false,
-          reason: "process-unknown: process table verification is unavailable",
-        };
-      // root 仍在进程表但没有可核对的持久身份：可能是复用 PID，不能认领也不能终止。
-      if (presence.kind === "present")
-        return {
-          settled: false,
-          reason: "process-unknown: recorded root exists without a verifiable identity",
-        };
-      const descendants = await captureExitedRootDescendants(receipt.pid!, startedAtMs);
-      if (descendants.kind === "unavailable") return verificationUnavailable;
-      targets = descendants.survivors;
-    } else {
-      const check = await verifyIdentities(persisted);
-      if (check.kind === "unavailable")
-        return {
-          settled: false,
-          reason: "process-unknown: process table verification is unavailable",
-        };
-      targets = [...check.survivors];
-      // root 已死时沿生命周期窗口收口快照后新 spawn 的后代；root 仍在表（可能是
-      // 复用 PID）时不做 PPID 链认领，存活成员由 taskkill /T 覆盖其后代。
-      const rootPid = receipt.pid;
-      if (rootPid && platform === "win32") {
-        const presence = await isRootPresent(rootPid);
-        if (presence.kind === "unavailable") return verificationUnavailable;
-        if (presence.kind === "absent") {
-          const stragglers = await captureExitedRootDescendants(rootPid, startedAtMs);
-          if (stragglers.kind === "unavailable") return verificationUnavailable;
-          const known = new Set(targets.map((identity) => identity.pid));
-          targets.push(...stragglers.survivors.filter((identity) => !known.has(identity.pid)));
-        }
+    const check = await verifyIdentities(persisted);
+    if (check.kind === "unavailable")
+      return {
+        settled: false,
+        reason: "process-unknown: process table verification is unavailable",
+      };
+    let targets = [...check.survivors];
+    // root 已死时沿生命周期窗口收口快照后新 spawn 的后代；root 仍在表（可能是
+    // 复用 PID）时不做 PPID 链认领，存活成员由 taskkill /T 覆盖其后代。
+    const rootPid = receipt.pid;
+    if (rootPid && platform === "win32") {
+      const presence = await isRootPresent(rootPid);
+      if (presence.kind === "unavailable") return verificationUnavailable;
+      if (presence.kind === "absent") {
+        const stragglers = await captureExitedRootDescendants(rootPid, startedAtMs);
+        if (stragglers.kind === "unavailable") return verificationUnavailable;
+        const known = new Set(targets.map((identity) => identity.pid));
+        targets.push(...stragglers.survivors.filter((identity) => !known.has(identity.pid)));
       }
     }
-
     const deadline = Date.now() + stopTimeoutMs;
     while (true) {
       if (targets.length === 0) return { settled: true };

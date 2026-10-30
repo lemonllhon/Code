@@ -125,7 +125,7 @@ test("process table verification failure stays blocked without killing", async (
   assert.deepEqual(kills, []);
 });
 
-test("legacy receipt settles via the exited-root window only when the root is absent", async () => {
+test("legacy descendants alone cannot prove that a disconnected service tree exited", async () => {
   const kills: number[] = [];
   let alive = [identity(20, "w1")];
   const terminator = createOrphanedServiceTerminator({
@@ -147,8 +147,9 @@ test("legacy receipt settles via the exited-root window only when the root is ab
     },
   });
   const outcome = await terminator(params({ pid: 25552, startedAt: "2026-10-29T16:44:19.000Z" }));
-  assert.equal(outcome.settled, true);
-  assert.deepEqual(kills, [20]);
+  assert.equal(outcome.settled, false);
+  assert.match(outcome.reason ?? "", /no verifiable process identity/);
+  assert.deepEqual(kills, []);
 });
 
 test("legacy receipt with a present root refuses takeover without a verifiable identity", async () => {
@@ -164,7 +165,7 @@ test("legacy receipt with a present root refuses takeover without a verifiable i
   });
   const outcome = await terminator(params({ pid: 25552, startedAt: "2026-10-29T16:44:19.000Z" }));
   assert.equal(outcome.settled, false);
-  assert.match(outcome.reason ?? "", /without a verifiable identity/);
+  assert.match(outcome.reason ?? "", /no verifiable process identity/);
   assert.deepEqual(kills, []);
 });
 
@@ -224,15 +225,18 @@ for (const tree of [undefined, [identity(10, "s1")]]) {
       params({ pid: 10, startedAt: "2026-10-30T00:00:00.000Z", tree }),
     );
     assert.equal(outcome.settled, false);
-    assert.match(outcome.reason ?? "", /verification is unavailable/);
+    assert.match(
+      outcome.reason ?? "",
+      tree ? /verification is unavailable/ : /no verifiable process identity/,
+    );
   });
 }
 
-test("an observed empty legacy descendant set proves exit", async () => {
+test("an empty legacy descendant set cannot prove exit after an intermediate parent disappeared", async () => {
   const terminator = createOrphanedServiceTerminator(noStragglers);
   assert.equal(
     (await terminator(params({ pid: 10, startedAt: "2026-10-30T00:00:00.000Z" }))).settled,
-    true,
+    false,
   );
 });
 
@@ -314,6 +318,6 @@ for (const platform of ["darwin", "linux"] as const) {
     const terminator = createOrphanedServiceTerminator({ platform });
     const result = await terminator(params({ pid: 10, startedAt: "2026-10-30T00:00:00.000Z" }));
     assert.equal(result.settled, false);
-    assert.match(result.reason ?? "", /requires Windows/);
+    assert.match(result.reason ?? "", /no verifiable process identity/);
   });
 }

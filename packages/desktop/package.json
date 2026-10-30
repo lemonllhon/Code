@@ -51,6 +51,7 @@
     "@opentelemetry/sdk-trace-base": "2.8.0",
     "builder-util-runtime": "9.7.0",
     "electron-updater": "^6.8.3",
+    "koffi": "2.15.6",
     "module-details-from-path": "^1.0.4",
     "node-forge": "^1.4.0",
     "node-pty": "^1.0.0",
