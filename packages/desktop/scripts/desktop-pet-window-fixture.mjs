@@ -107,7 +107,10 @@ export async function startPetWindowFixture(t, options = {}) {
     canvas.height = 1872;
     const context = canvas.getContext("2d");
     context.fillStyle = "#509678";
-    context.fillRect(0, 0, 128, 144);
+    // 每个动作帧都有同一透明边距，原生命中回归不能依赖只有待机首帧有像素的假精灵。
+    for (let row = 0; row < 9; row++)
+      for (let frame = 0; frame < 8; frame++)
+        context.fillRect(frame * 192 + 32, row * 208 + 32, 128, 144);
     return canvas.toDataURL("image/webp").split(",")[1];
   });
   await app.evaluate((_electron, base64) => {

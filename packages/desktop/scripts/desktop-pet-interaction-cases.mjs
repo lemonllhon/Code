@@ -94,7 +94,7 @@ export async function assertPetMenu(app, pet, owner) {
   await pet.waitForFunction(
     () => getComputedStyle(document.querySelector(".desktop-pet-status")).opacity === "0",
   );
-  await pet.getByTestId("desktop-pet-surface").hover();
+  await pet.getByTestId("desktop-pet-body").hover();
   await pet.waitForFunction(
     () => getComputedStyle(document.querySelector(".desktop-pet-status")).opacity === "1",
   );

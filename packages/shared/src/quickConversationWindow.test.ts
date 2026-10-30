@@ -7,6 +7,34 @@ import {
 
 const id = "f19cba07-9d8e-4927-8451-876055f46c49";
 
+test("宠物命中范围限定角色、有限坐标与矩形数量，空范围允许暂停命中", () => {
+  const input = {
+    id,
+    kind: "pet",
+    action: "input-regions",
+    regions: [{ x: 8, y: 12, width: 100, height: 40 }],
+    pointerInside: true,
+  };
+  assert.equal(quickConversationWindowControlSchema.safeParse(input).success, true);
+  assert.equal(
+    quickConversationWindowControlSchema.safeParse({ ...input, regions: [] }).success,
+    true,
+  );
+  for (const patch of [
+    { kind: "chat" },
+    { pointerInside: undefined },
+    { regions: [{ x: -1, y: 0, width: 1, height: 1 }] },
+    { regions: [{ x: 0, y: Infinity, width: 1, height: 1 }] },
+    { regions: [{ x: 0, y: 0, width: 0, height: 1 }] },
+    { regions: Array.from({ length: 257 }, () => input.regions[0]) },
+    { workspacePath: "/unexpected" },
+  ])
+    assert.equal(
+      quickConversationWindowControlSchema.safeParse({ ...input, ...patch }).success,
+      false,
+    );
+});
+
 test("宠物移动与菜单只允许 pet 角色和有界坐标", () => {
   assert.equal(
     quickConversationWindowControlSchema.safeParse({

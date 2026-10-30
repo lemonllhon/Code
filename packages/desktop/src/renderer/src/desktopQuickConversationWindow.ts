@@ -1,4 +1,8 @@
-import type { IPlatformService, QuickConversationWindowControl } from "@lcode/shared";
+import type {
+  IPlatformService,
+  QuickConversationWindowControl,
+  DesktopPetInputRegions,
+} from "@lcode/shared";
 
 export const openDesktopQuickConversationWindow: NonNullable<
   IPlatformService["openQuickConversationWindow"]
@@ -10,7 +14,7 @@ export const openDesktopQuickConversationWindow: NonNullable<
   );
   if (!child) return null;
   const control = (
-    action: Exclude<QuickConversationWindowControl["action"], "move" | "menu">,
+    action: Exclude<QuickConversationWindowControl["action"], "move" | "menu" | "input-regions">,
     value?: boolean,
   ) =>
     window.lcode.controlQuickConversationWindow(
@@ -25,6 +29,13 @@ export const openDesktopQuickConversationWindow: NonNullable<
     focusOwner: () => control("focus-owner"),
     ...(kind === "pet"
       ? {
+          setInputRegions: (input: DesktopPetInputRegions) =>
+            window.lcode.controlQuickConversationWindow({
+              id,
+              kind: "pet",
+              action: "input-regions",
+              ...input,
+            }),
           moveTo: (x: number, y: number) =>
             window.lcode.controlQuickConversationWindow({
               id,

@@ -20,6 +20,7 @@ import {
   createQuickConversationShortcutOwner,
   createQuickConversationTargets,
 } from "./quickConversationWindowPolicy.js";
+import { createDesktopPetInputController } from "./desktopPetInput.js";
 
 interface Owner {
   window: BrowserWindow;
@@ -31,6 +32,10 @@ const nativeWindows = new WeakSet<BrowserWindow>();
 const targets = createQuickConversationTargets();
 let latestOwner: number | null = null;
 let installed = false;
+const petInput = createDesktopPetInputController(
+  process.platform,
+  (window) => screen.getDisplayMatching(window.getBounds()).scaleFactor,
+);
 
 export function isQuickConversationWindow(window: BrowserWindow) {
   return nativeWindows.has(window);
@@ -96,6 +101,7 @@ function constrainWindow(window: BrowserWindow, kind: QuickConversationWindowKin
     Math.min(kind === "pet" ? DESKTOP_PET_WINDOW_SIZE.height / 2 : 320, area.height),
   );
   window.setBounds(clampQuickConversationBounds(bounds, area, kind, scale));
+  if (kind === "pet") petInput.refresh(window);
 }
 
 export function configureQuickConversationOwner(window: BrowserWindow) {
@@ -146,6 +152,14 @@ export function configureQuickConversationOwner(window: BrowserWindow) {
     if (!source || !entry || entry.id !== input.id || entry.window.isDestroyed())
       throw new Error("Quick conversation window owner unavailable");
     switch (input.action) {
+      case "input-regions": {
+        if (!targets.matches(event.sender.id, input.id)) throw Error("Pet target expired");
+        petInput.update(entry.window, {
+          regions: input.regions,
+          pointerInside: input.pointerInside,
+        });
+        break;
+      }
       case "move": {
         if (!targets.matches(event.sender.id, input.id)) throw Error("Pet target expired");
         const bounds = { ...entry.window.getBounds(), x: input.x, y: input.y };
@@ -309,11 +323,19 @@ export function attachQuickConversationWindow(
   }
   nativeWindows.add(window);
   owner.children[kind] = { id, window };
+  if (kind === "pet") petInput.begin(window);
   const saveBounds = () => {
     if (!window.isDestroyed()) owner.bounds[kind] = window.getBounds();
   };
-  window.on("move", saveBounds);
-  window.on("resize", saveBounds);
+  window.on("move", () => {
+    saveBounds();
+    // 形状按设备 DPI 落到原生窗口；跨屏后即使 CSS 尺寸相同也必须重新应用。
+    if (kind === "pet") petInput.refresh(window);
+  });
+  window.on("resize", () => {
+    saveBounds();
+    if (kind === "pet") petInput.refresh(window);
+  });
   window.on("focus", () => {
     latestOwner = ownerId;
     targets.focus(ownerId);

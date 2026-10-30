@@ -11,7 +11,8 @@ html[data-lcode-surface="desktop-pet"] body {
   transition: opacity 120ms;
 }
 .desktop-pet-surface[data-bubble-open="true"] .desktop-pet-status,
-.desktop-pet-surface:hover .desktop-pet-status,
+.desktop-pet-surface:has([data-testid="desktop-pet-body"]:hover) .desktop-pet-status,
+.desktop-pet-status:hover,
 .desktop-pet-surface:has(:focus-visible) .desktop-pet-status {
   opacity: 1;
   visibility: visible;
@@ -28,7 +29,8 @@ html[data-lcode-surface="desktop-pet"] body {
     transform: translateX(280%);
   }
 }
-.desktop-pet-surface[data-dragging="true"] button {
+.desktop-pet-surface[data-dragging="true"] button,
+.desktop-pet-surface[data-dragging="true"] .desktop-pet-status {
   cursor: grabbing;
 }
 @media (prefers-reduced-motion: reduce) {

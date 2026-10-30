@@ -4,6 +4,7 @@ import { useState, type DragEvent } from "react";
 import { useDesktopPetWindow } from "@/hooks/useDesktopPetWindow.js";
 import { usePetMarket } from "@/hooks/usePetMarket.js";
 import { useDesktopPetDrag } from "@/hooks/useDesktopPetDrag.js";
+import { useDesktopPetInputRegions } from "@/hooks/useDesktopPetInputRegions.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
 import { OwnerDocumentProvider } from "@/components/ui/owner-document.js";
@@ -47,7 +48,7 @@ function PetBody({
       {...drag.handlers}
       aria-label={intl.formatMessage({ id: "petMarket.talkTo" }, { name })}
       title={intl.formatMessage({ id: "petMarket.dragDesktop" })}
-      className="flex h-32 w-full shrink-0 items-center justify-center rounded-lg text-ui-sm focus-visible:outline-2 focus-visible:outline-brand [app-region:no-drag]"
+      className="flex h-32 w-28 shrink-0 items-center justify-center self-center rounded-lg text-ui-sm focus-visible:outline-2 focus-visible:outline-brand [app-region:no-drag]"
     >
       <PetSprite id={id} installed animated expression={status} action={action} size={112} />
     </button>
@@ -80,6 +81,13 @@ export function DesktopPetSurface({
   const native = useDesktopPetWindow({ id, ready, targetKey, enabled: Boolean(pet), suspended });
   const visible = native.visible && Boolean(native.session);
   const drag = useDesktopPetDrag(visible ? native.session?.handle : undefined);
+  const [surface, setSurface] = useState<HTMLElement | null>(null);
+  useDesktopPetInputRegions(
+    visible ? native.session?.handle : undefined,
+    surface,
+    drag.dragging,
+    activity.status === "running",
+  );
   const [marketOpen, setMarketOpen] = useState(false);
   const bubbleOpen =
     activity.status === "running" || activity.status === "needsInput" || drag.dragging;
@@ -113,6 +121,7 @@ export function DesktopPetSurface({
         ? createPortal(
             <OwnerDocumentProvider document={native.session.document}>
               <main
+                ref={setSurface}
                 data-testid="desktop-pet-surface"
                 aria-label={pet.name}
                 data-dragging={drag.dragging}
@@ -133,7 +142,12 @@ export function DesktopPetSurface({
                 onDragOverCapture={onDragOver}
                 onDropCapture={onDrop}
               >
-                <PetTaskBubble activity={activity} name={pet.name} shown={bubbleOpen} />
+                <PetTaskBubble
+                  activity={activity}
+                  name={pet.name}
+                  shown={bubbleOpen}
+                  dragHandlers={drag.handlers}
+                />
                 <PetBody
                   id={pet.id}
                   name={pet.name}

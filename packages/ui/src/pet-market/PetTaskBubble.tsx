@@ -12,15 +12,18 @@ import { useNowTicker } from "@/components/workflow-graph/use-now-ticker.js";
 import { formatConversationWorkDuration } from "@/v4/conversationWorkDuration.js";
 import { resolveConversationTurnWorkDurationMs } from "@/v4/conversationTurnWorkSegments.js";
 import type { PetSessionSummary } from "./currentSessionPetSummary.js";
+import type { useDesktopPetDrag } from "@/hooks/useDesktopPetDrag.js";
 
 export function PetTaskBubble({
   activity,
   name,
   shown,
+  dragHandlers,
 }: {
   activity: PetSessionSummary;
   name: string;
   shown: boolean;
+  dragHandlers?: ReturnType<typeof useDesktopPetDrag>["handlers"];
 }) {
   const { intl, locale } = useLCodeIntl();
   const { status, details } = activity;
@@ -64,8 +67,9 @@ export function PetTaskBubble({
     : undefined;
   return (
     <section
+      {...dragHandlers}
       data-testid="desktop-pet-bubble"
-      className="desktop-pet-status pet-task-bubble flex min-h-0 w-full shrink flex-col gap-1 rounded-xl border border-icon-blue/40 bg-popover/95 p-2.5 text-ui-xs text-foreground shadow-sm"
+      className="desktop-pet-status pet-task-bubble flex min-h-0 w-full shrink cursor-grab flex-col gap-1 rounded-xl border border-icon-blue/40 bg-popover/95 p-2.5 text-ui-xs text-foreground shadow-sm [app-region:no-drag]"
       aria-label={text("label")}
     >
       <div className="shrink-0 truncate font-medium" title={title}>

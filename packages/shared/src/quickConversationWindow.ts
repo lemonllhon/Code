@@ -8,7 +8,25 @@ export type QuickConversationWindowKind = "chat" | "pet";
 const kind = z.enum(["chat", "pet"]).default("chat");
 export const quickConversationTargetSchema = z.object({ id, available: z.boolean() }).strict();
 export type QuickConversationTarget = z.infer<typeof quickConversationTargetSchema>;
+const petInputRegionSchema = z
+  .object({
+    x: z.number().finite().min(0).max(4096),
+    y: z.number().finite().min(0).max(4096),
+    width: z.number().finite().positive().max(4096),
+    height: z.number().finite().positive().max(4096),
+  })
+  .strict();
+export const desktopPetInputRegionsSchema = z
+  .object({
+    regions: z.array(petInputRegionSchema).max(256),
+    pointerInside: z.boolean(),
+  })
+  .strict();
+export type DesktopPetInputRegions = z.infer<typeof desktopPetInputRegionsSchema>;
 export const quickConversationWindowControlSchema = z.discriminatedUnion("action", [
+  desktopPetInputRegionsSchema
+    .extend({ id, kind: z.literal("pet"), action: z.literal("input-regions") })
+    .strict(),
   z.object({ id, kind, action: z.enum(["show", "hide", "dispose", "focus-owner"]) }).strict(),
   z.object({ id, kind, action: z.literal("topmost"), value: z.boolean() }).strict(),
   z
@@ -49,6 +67,7 @@ export interface QuickConversationWindowHandle {
   setAlwaysOnTop(value: boolean): Promise<QuickConversationWindowState>;
   focusOwner(): Promise<QuickConversationWindowState>;
   moveTo?(x: number, y: number): Promise<QuickConversationWindowState>;
+  setInputRegions?(input: DesktopPetInputRegions): Promise<QuickConversationWindowState>;
   showMenu?(): Promise<QuickConversationWindowState>;
   onCloseRequested(handler: () => void): () => void;
 }
