@@ -2,6 +2,20 @@
 
 ## 产品规则
 
+### v3.23.3 运行中编辑隔离、空状态浮层与 Codex 指令迁移发行（2026-10-31）
+
+- 根 `package.json` 的桌面版本由 `3.23.2` 更新为 `3.23.3`（补丁版本）。
+- 发行包含 `v3.23.2` 之后的全部 4 个提交，按主题：
+  - **运行中编辑隔离**：`33665f47` 运行中编辑重发或重试在目标、正文、附件与引用校验通过后，先通过现有 `preemptActiveTurnAndWait` 停止并等待 Core 前台执行完全释放（含 execution ID 已释放但仍在 finalization 的阶段）再执行 workspace/conversation rewind；每轮 `TurnRequestState` 捕获 Runtime 的 `branchGeneration` 作为不可变写入资格，跨分支迟到的 assistant/tool result 不再追加到 canonical `MessageHistory` 或本轮 provider history，也不触发 capability exposure、checkpoint、follow-up 与结果广播；普通 Stop 不切分支时仍闭合全部 sibling tool results。更新 `specs/conversation-history-edit-model-selection.md`，新增 handler、真实 Bash 集成与结果分支测试。
+  - **空状态浮层**：`3a1b52e8` 无 Git 仓库、Git 摘要暂缺，且没有待办、目标、计划、活动工作与可打开历史目录时隐藏整个状态浮层，覆盖 none/auto/inline 布局与 auto/panel/mini 形态及桌面、手机 Web；隐藏只影响 DOM 展示，同 scope 的 `GitActionMenu` 控制器保持挂载，Git 恢复可用或出现其他内容后按当前布局恢复展示。新增 `specs/git-auto-commit-message.md` 空状态边界与浏览器回归。
+  - **冷恢复夹具**：`81cc9c66` 补齐 CLI 冷恢复项目记忆测试夹具（仅测试数据，2 行）。
+  - **Codex 指令迁移与侧栏可见性**：`aca3a9e3` 迁移第 5 步指令文件跟随会话来源：Claude 读 `~/.claude/CLAUDE.md`，Codex 读当前设备 `CODEX_HOME/AGENTS.md`（缺省 `~/.codex/AGENTS.md`），目标仍为 `~/.lcode/AGENTS.md`；检测、路径展示、缺失提示、覆盖确认与实际复制共用同一 provider，`SettingsSync` 新增通用检测/复制契约并保留旧 Claude 方法委托。导入时优先复用同一执行环境中唯一匹配的已有 LCode 项目并保留其名称、主目录、成员与生命周期，没有匹配时经 `SettingService.mutateProject` 创建来源名称与全部目录的项目；多个匹配或跨 Host 归属不明确时明确失败，不按名称猜测或覆写混合成员。迁移完成后先刷新设置快照、确保目标项目 tab，再按目标 identity/path 去重递增该 scope 的 `taskListVersion` 并失效原缓存，修复导入后侧栏不可见。同步 `specs/external-session-migration.md`、`specs/onboarding-flow.md`，新增项目解析、指令迁移、完成页与真实侧栏浏览器回归。
+- 库存根集合仍为 3039 项；`aca3a9e3` 已按生成器重建内嵌 OAuth Worker（2382151 字节，哈希 `091027da…`）与库存摘要，本版重生成未再改动该产物，差异仅根 `package.json` 摘要随版本字段变化。通知仍为 1203 包版本 / 32 复制组件 / 18 原生归档，19 项记录缺口保留。
+- 新建附注 tag `v3.23.3`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.23.2 Codex 会话扫描修正与迁移来源收敛发行（2026-10-31）
 
 - 根 `package.json` 的桌面版本由 `3.23.1` 更新为 `3.23.2`（补丁版本）。
