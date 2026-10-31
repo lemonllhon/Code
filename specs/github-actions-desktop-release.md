@@ -2,6 +2,21 @@
 
 ## 产品规则
 
+### v3.23.0 技能使用模式、远程执行边界与外部会话迁移发行（2026-10-31）
+
+- 根 `package.json` 的桌面版本由 `3.22.9` 更新为 `3.23.0`（次版本号）。
+- 发行包含 `v3.22.9` 之后的全部 5 个提交（含 1 个格式修正），按主题：
+  - **技能使用模式**：`cdc37221` 为技能新增 automatic / manual-only / disabled 三种使用模式，贯穿配置 schema、协议、服务解析、CLI 命令与设置界面，并补齐单元、UI 夹具与 `specs/skill-usage-modes.md`。
+  - **远程执行边界**：`90286ea3` 统一远程 Shell 与账号文件操作边界，修正 WSL/SSH/Docker 后端的身份与 shell 选择，新增原生身份测试与 `specs/remote-execution-user-and-shell.md`。
+  - **设置入口**：`6ee945d2` 移除返回项目配置的悬浮按钮，更新设置入口提示与混合项目设备回归。
+  - **外部会话迁移**：`9dc015d5` 支持 Codex 与 ChatGPT 历史会话迁移，新增外部会话解析、导入仓库与服务、迁移来源选择 UI 与协议字段，并补齐导入/服务/UI 测试与 `specs/external-session-migration.md`。
+  - **格式修正**：`b868935b` 用 oxfmt 修正 `specs/skill-usage-modes.md` 的表格对齐，不改变内容。
+- 库存根集合仍为 3039 项；本版重生成时发现 `cdc37221` 修改了内嵌到授权插件 Worker 的技能指南参考却未重新生成产物，因此 `worker-source.ts` 由 2381353 增至 2381963 字节（哈希 `34fe1562…` → `fa912c11…`），库存中该 Worker 的 `inputs` 条目与 10 处内嵌 `sha256` 引用同步更新；除此之外只允许根 manifest 摘要（版本字段与 `90286ea3` 新增脚本）变化。通知仍为 1203 包版本 / 32 复制组件 / 18 原生归档。
+- 新建附注 tag `v3.23.0`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.22.9 隐私推理回放、供应商作用域策略与创建器插件发行（2026-10-31）
 
 - 根 `package.json` 的桌面版本由 `3.22.8` 更新为 `3.22.9`（补丁版本）。

@@ -260,7 +260,7 @@
     "apps/lcode-cli/packages/tui/package.json": "9bccab985bfee3ee00f29398eacba80918cbd58dfded8aa7abb17cd008262279",
     "apps/lcode-cli/tools/prompt-trajectory/package.json": "adda451b1c3981fa364530ad0ce303f7f428c3180b8b20c3f4be47d35116a1e9",
     "apps/lcode-cli/tools/typescript/package.json": "2f33883fe33cc9d878a3d6d78a0d262eb0db134fc02042ed7563c3dc50d797f7",
-    "package.json": "a0d16bd9cc9aa4adfd1f39ec6f8c44a735e17ef61554ff579f0840f433d40ef0",
+    "package.json": "c44bda991a33827720efbbfd134f1bf98b08cfc80c474a9e2177b09a14803afc",
     "packages/client/package.json": "6cfcb57428c4728a98b7cf4504d29304cf6e9e547e136f0ab1edcef8f821b452",
     "packages/desktop/package.json": "7ac48bda1b4ced568c36b3cc12a17da348d8c1086d98bcaa856296e76886b8e4",
     "packages/desktop/src/renderer/public/material-icons/3d.svg": "9527b849f0fba57ca7640e2717b3a19cb5f5e046712cbbd8b75d73af338c68fb",
@@ -1502,7 +1502,7 @@
     "packages/provider-node/src/provider-auth/plugins/vendor-qoder-session-patch.mjs": "1b22b301a1fe0a530c882cc19b3b9619554ce291739dad05bd1b346cc9383e3b",
     "packages/provider-node/src/provider-auth/plugins/vendor-stream-followup.test.mjs": "50b901d64cfd53a4d149c875b65235b5ba86de8dbf1a119b2d747363a78cf3c3",
     "packages/provider-node/src/provider-auth/plugins/vendor-zed-organization-patch.mjs": "4d1a276d9b59fe872a20cc1fe9cd9446f842819252b5063df0d3b9a28b755af4",
-    "packages/provider-node/src/provider-auth/plugins/worker-source.ts": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e",
+    "packages/provider-node/src/provider-auth/plugins/worker-source.ts": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1",
     "packages/provider-node/src/provider-auth/plugins/zcode-local.mjs": "e036a86ddc1322cc155a3275d32e549c52b045417335f24e7a257f49ab375282",
     "packages/provider-node/src/provider-auth/vendor/cline/index.mjs.source": "8a1e717c699fa36a3d67328a155710e45ef57efc16df501c17da8472ae1929bb",
     "packages/provider-node/src/provider-auth/vendor/commandcode/index.mjs.source": "e59d7d315112b4eb4082eb24bc38d150c48760587bf9284cb1a6ca5156e26c56",
@@ -30718,7 +30718,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
@@ -30852,7 +30852,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
@@ -30881,7 +30881,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
@@ -30916,7 +30916,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
@@ -30956,7 +30956,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
@@ -31245,7 +31245,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
@@ -31275,7 +31275,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
@@ -31305,7 +31305,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
@@ -31339,7 +31339,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
@@ -31369,7 +31369,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
@@ -31399,7 +31399,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
@@ -31550,7 +31550,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
@@ -31619,7 +31619,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
+          "sha256": "fa912c11d1fba3860abc5afcd3f6bff6397bf1c200534e353bc81b81dbb4a6b1"
         }
       ]
     },
