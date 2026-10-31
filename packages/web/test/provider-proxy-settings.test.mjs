@@ -19,9 +19,15 @@ test(
       );
       await page.getByRole("button", { name: "Fixture OAuth pool", exact: true }).click();
       const oauth = page.getByTestId("oauth-provider-details");
-      const tabList = oauth.getByRole("tablist");
+      await oauth
+        .getByRole("tab", { name: locale === "zh-CN" ? "连接" : "Connections", exact: true })
+        .click();
+      const tabList = oauth.getByRole("tablist", {
+        name: locale === "zh-CN" ? "管理账号" : "Manage accounts",
+        exact: true,
+      });
       const tabs = tabList.getByRole("tab");
-      assert.equal(await tabs.count(), 3);
+      assert.equal(await tabs.count(), 2);
       for (const viewport of [
         { width: 1920, height: 1080 },
         { width: 390, height: 844 },
@@ -35,10 +41,10 @@ test(
           );
           const bounds = await tabList.boundingBox();
           assert.ok(bounds && bounds.width <= 384.5, "tab bar must not stretch across the panel");
-          for (let index = 0; index < 3; index++) {
+          for (let index = 0; index < 2; index++) {
             const tab = tabs.nth(index);
             const box = await tab.boundingBox();
-            assert.ok(box && box.width <= 128.5, "individual tabs remain compact");
+            assert.ok(box && box.width <= 192.5, "individual tabs remain compact");
             assert.ok(await tab.evaluate((element) => element.scrollWidth <= element.clientWidth));
             await tab.click();
             assert.equal(await tab.getAttribute("aria-selected"), "true");
@@ -67,7 +73,7 @@ test(
     await mkdir(".tmp/provider-proxy", { recursive: true });
     await page
       .getByTestId("oauth-provider-details")
-      .getByRole("tablist")
+      .getByRole("tablist", { name: "供应商", exact: true })
       .screenshot({ path: ".tmp/provider-proxy/oauth-compact-tabs.png" });
   },
 );
@@ -85,6 +91,7 @@ test(
       `http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?navigation=1&scroll=1`,
     );
     await page.getByRole("button", { name: "Fixture API 1", exact: true }).click();
+    await page.getByRole("tab", { name: "连接", exact: true }).click();
     const api = page.locator('[data-provider-proxy="scroll-api-1"]');
     await api.getByRole("combobox").click();
     await page.getByRole("option", { name: "使用专用代理", exact: true }).click();
@@ -120,17 +127,21 @@ test(
         "http://fixture%40user:fixture%3Ap%40ss%25@127.0.0.1:7891",
     );
     await page.getByRole("button", { name: "Fixture API 2", exact: true }).click();
+    await page.getByRole("tab", { name: "连接", exact: true }).click();
     assert.match(
       await page.locator('[data-provider-proxy="scroll-api-2"]').innerText(),
       /不使用代理/,
     );
     await page.getByRole("button", { name: "Fixture OAuth pool", exact: true }).click();
     const oauth = page.getByTestId("oauth-provider-details");
-    assert.deepEqual(await oauth.getByRole("tab").allTextContents(), [
-      "登录授权",
-      "模型配置",
-      "已登录账号",
-    ]);
+    await oauth.getByRole("tab", { name: "连接", exact: true }).click();
+    assert.deepEqual(
+      await oauth
+        .getByRole("tablist", { name: "管理账号", exact: true })
+        .getByRole("tab")
+        .allTextContents(),
+      ["登录授权", "已登录账号"],
+    );
     const route = oauth.locator("[data-provider-proxy]");
     assert.match(await route.getByRole("combobox").innerText(), /不使用代理/);
     await route.getByRole("combobox").click();
@@ -238,6 +249,7 @@ test(
     assert.equal((await library.innerText()).includes("secret"), false);
     await page.getByRole("button", { name: "模型设置", exact: true }).click();
     await page.getByRole("button", { name: "Fixture API 1", exact: true }).click();
+    await page.getByRole("tab", { name: "连接", exact: true }).click();
     const api = page.locator('[data-provider-proxy="scroll-api-1"]');
     await api.getByRole("combobox").click();
     await page.getByRole("option", { name: "HTTP proxy.example:7890", exact: true }).click();
@@ -266,6 +278,7 @@ test(
     await page.waitForFunction(() => window.__providerAccounts.proxyProfiles[0].name === "主代理");
     await page.getByRole("button", { name: "模型设置", exact: true }).click();
     await page.getByRole("button", { name: "Fixture API 1", exact: true }).click();
+    await page.getByRole("tab", { name: "连接", exact: true }).click();
     assert.match(await api.getByRole("combobox").innerText(), /主代理/);
     assert.equal(
       await page.evaluate(() => window.__providerAccounts.proxyNetworks["scroll-api-1"].profileId),

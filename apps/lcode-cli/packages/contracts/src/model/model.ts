@@ -56,6 +56,8 @@ export type ModelResult = ModelTextResult;
 export type ModelEvent = ModelStreamEvent;
 
 export interface Model {
+  readonly executionPolicy?: import("@lcode/shared").EffectiveProviderExecutionPolicy;
+  readonly privacyScope?: string;
   readonly nativeCompactionCapability?: NativeCompactionCapability;
   compact?(request: NativeCompactionRequest): Promise<NativeCompactionResult>;
   readonly providerId: ModelProviderId;

@@ -1,5 +1,6 @@
 /* oxlint-disable max-lines -- AppSettings schema 聚合历史迁移、默认值和 patch 校验，拆分会削弱设置迁移的单一入口。 */
 import { z } from "zod";
+import { providerExecutionPolicySchema } from "./provider-execution-policy.js";
 import { usageModelAliasesSchema } from "./usage-model-aliases.js";
 import {
   projectMetadataShape,
@@ -539,6 +540,8 @@ const appSettingsObjectSchema = z.object({
   nativeSearchEnhancementsEnabled: z.boolean().default(true),
   onboardingOccupation: appSettingsOccupationSchema.nullish(),
   proactiveSuggestionsEnabled: z.boolean().optional(),
+  providerExecutionPolicy: providerExecutionPolicySchema.optional(),
+  privacyProtectionEnabled: z.boolean().optional(),
   memoryEnabled: z.boolean().default(false),
   memoryStorageLocation: memoryStorageLocationSchema.default("profile"),
   memoryStorageRevision: memoryStorageRevisionSchema.default(0),
@@ -643,6 +646,8 @@ export const appSettingsPatchSchema = z.object({
     ])
     .nullish(),
   proactiveSuggestionsEnabled: z.boolean().optional(),
+  providerExecutionPolicy: providerExecutionPolicySchema.optional(),
+  privacyProtectionEnabled: z.boolean().optional(),
   memoryEnabled: z.boolean().optional(),
   memoryStorageLocation: memoryStorageLocationSchema.optional(),
   memoryStorageRevision: memoryStorageRevisionSchema.optional(),

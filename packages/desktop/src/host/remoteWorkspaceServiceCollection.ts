@@ -217,6 +217,13 @@ export function createRemoteWorkspaceServiceCollection(params: {
             resolution = {
               status: "resolved",
               preferences: {
+                // 全局执行策略不含本机路径；所有远程连接也沿原 authority 读取同一份设置。
+                ...(settings.providerExecutionPolicy
+                  ? { providerExecutionPolicy: settings.providerExecutionPolicy }
+                  : {}),
+                ...(settings.privacyProtectionEnabled !== undefined
+                  ? { privacyProtectionEnabled: settings.privacyProtectionEnabled }
+                  : {}),
                 ...(request.scope === "project-admission" && request.projectContext
                   ? {
                       projectContext: await prepareNativeProjectContext(

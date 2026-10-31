@@ -55,9 +55,11 @@ export function SessionContextTrendContent({
             <table className="w-full text-left text-ui-sm">
               <thead>
                 <tr className="text-foreground-subtle">
-                  {["time", "event", "model", "used", "capacity"].map((key) => (
+                  {["time", "event", "model", "used", "capacity", "threshold"].map((key) => (
                     <th key={key} className="whitespace-nowrap px-2 py-2 font-normal first:pl-0">
-                      {m(key)}
+                      {key === "threshold"
+                        ? intl.formatMessage({ id: "settings.providerManagement.threshold" })
+                        : m(key)}
                     </th>
                   ))}
                 </tr>
@@ -78,6 +80,13 @@ export function SessionContextTrendContent({
                     <td className="px-2 font-mono tabular-nums">{n(sample.usedTokens)}</td>
                     <td className="px-2 font-mono tabular-nums">
                       {sample.maxTokens === null ? m("unknown") : n(sample.maxTokens)}
+                    </td>
+                    <td className="px-2 font-mono tabular-nums">
+                      {sample.contextPolicy?.enabled === false
+                        ? intl.formatMessage({ id: "settings.providerManagement.disabled" })
+                        : sample.contextPolicy
+                          ? n(sample.contextPolicy.thresholdTokens)
+                          : m("unknown")}
                     </td>
                   </tr>
                 ))}

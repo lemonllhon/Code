@@ -140,6 +140,8 @@ export interface AgentRuntimeConfig {
   maxTurns?: number;
   permissionTimeoutMs?: number;
   compact?: AutoCompactPolicyConfig;
+  providerExecutionPolicy?: import("@lcode/shared").ProviderExecutionPolicy;
+  privacyProtectionEnabled?: boolean;
   targetCompletionVerification?: { enabled?: boolean };
   midConversationSystem?: {
     mode?: "auto" | "force";
@@ -340,6 +342,10 @@ export interface AgentRuntimeDeps {
   resolveGitContext?: (signal: AbortSignal) => Promise<import("@lcode/shared").GitAgentContext>;
   /** 由宿主解析当前 Shell；Runtime 只在独立任务执行边界读取，任务内保持固定。 */
   resolveSessionShellSelection?: (traceContext: TraceContext) => Promise<ExecutionShellSelection>;
+  resolveSessionProviderPolicy?: (traceContext: TraceContext) => Promise<{
+    policy?: import("@lcode/shared").ProviderExecutionPolicy;
+    privacyProtectionEnabled: boolean;
+  }>;
   /** 原 CommandInbox 接受后、真实执行前申请；直到本轮工具收尾才释放。 */
   checkoutExecutionPort?: {
     acquire(input: {
@@ -433,6 +439,16 @@ export interface AgentRuntimeDeps {
 }
 
 export interface RuntimeModelFactoryInput {
+  privacyProtectionEnabled?: () => boolean;
+  executionPolicyDefaults?: () => import("@lcode/shared").ProviderExecutionPolicy | undefined;
+  executionScope?: () => {
+    lifetime?: "request";
+    requestId?: string;
+    sessionId: string;
+    workspaceIdentity: string;
+    remoteSessionId?: string;
+    branchGeneration?: number;
+  };
   selection: ModelSelection;
   /** 只绑定到本次创建的 Model，不进入公共 ModelRequest 或 Session 持久化。 */
   requestDependencies?: ModelRequestDependencies;

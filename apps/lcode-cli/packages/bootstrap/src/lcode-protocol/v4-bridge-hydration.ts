@@ -53,12 +53,14 @@ export function sessionUsageSeedFromRuntimeContextUsage(
   contextUsage: LCodeSessionContextUsage | undefined,
   contextWindowOverride?: number,
   persistedMessages?: readonly MessageWithParts[],
+  contextEvents?: readonly import("@lcode/contracts").SessionEvent[],
+  contextSessionId?: string,
 ): SessionUsageSeed | null {
   const recoveredCumulative = persistedMessages
     ? cumulativeFromPersistedMessages(persistedMessages)
     : null;
   const contextTrend = persistedMessages
-    ? contextTrendFromPersistedMessages(persistedMessages)
+    ? contextTrendFromPersistedMessages(persistedMessages, contextEvents, contextSessionId)
     : undefined;
   if (!contextUsage || contextUsage.used <= 0) {
     return recoveredCumulative || contextTrend?.samples.length
@@ -200,6 +202,8 @@ export function createV4HydrationHost(
         await readSessionContextUsage(context, sessionId, source.messages),
         contextWindow,
         source.messages,
+        source.memoryEvents,
+        sessionId,
       );
       const merged = mergeColdConversationEvents({
         contextWindow,

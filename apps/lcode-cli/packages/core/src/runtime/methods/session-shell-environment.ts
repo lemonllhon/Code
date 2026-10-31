@@ -20,13 +20,16 @@ export async function refreshSessionShellEnvironmentForExecution(
   traceContext: TraceContext,
   signal?: AbortSignal,
 ): Promise<boolean> {
-  if (!runtime.resolveSessionShellSelection) return false;
+  if (!runtime.resolveSessionShellSelection && !runtime.resolveSessionProviderPolicy) return false;
   throwIfTurnAborted(signal);
   const owner = runtime.activeForegroundExecution;
   const preparationRevision = ++runtime.sessionShellPreparationRevision;
   const branchGeneration = runtime.branchGeneration;
   const turnNumber = runtime.turnNumber;
-  const selection = await runtime.resolveSessionShellSelection(traceContext);
+  const [selection, policy] = await Promise.all([
+    runtime.resolveSessionShellSelection?.(traceContext),
+    runtime.resolveSessionProviderPolicy?.(traceContext),
+  ]);
   throwIfTurnAborted(signal);
   // 设置读取是异步的；已关闭、换分支或失去前台所有权的结果不得覆盖后续任务。
   if (
@@ -38,6 +41,12 @@ export async function refreshSessionShellEnvironmentForExecution(
     runtime.turnNumber !== turnNumber
   )
     throw createTurnCancelledError("Shell execution boundary changed");
+  // 与 Shell 共用串行任务的安全边界及 stale guard；排队输入启动前也必须读到新策略。
+  if (runtime.resolveSessionProviderPolicy && policy) {
+    runtime.config.providerExecutionPolicy = policy.policy;
+    runtime.config.privacyProtectionEnabled = policy.privacyProtectionEnabled;
+  }
+  if (!selection) return false;
   const previous = getSessionShellSelection(runtime);
   if (sameExecutionShell(previous, selection)) return false;
   applySessionShellEnvironment(runtime, selection);

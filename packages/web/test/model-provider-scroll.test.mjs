@@ -6,6 +6,15 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 const navigationSelector = '[data-model-provider-navigation-scroll="true"]';
 const detailSelector = '[data-model-provider-detail-scroll="true"]';
 
+async function selectProvider(page, name) {
+  const button = page.locator(navigationSelector).getByRole("button", { name, exact: true });
+  if (await button.isVisible()) await button.click();
+  else {
+    await page.getByRole("combobox", { name: /^(供应商|Provider)$/u, exact: true }).click();
+    await page.getByRole("option", { name, exact: true }).click();
+  }
+}
+
 async function wheelInside(page, locator, delta) {
   const bounds = await locator.boundingBox();
   assert.ok(bounds);
@@ -73,6 +82,8 @@ test(
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
+    // 冷启动 Vite 的模块编译可能超过交互超时；导航单独等待网络加载完成。
+    page.setDefaultNavigationTimeout(30_000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     t.after(() => assert.deepEqual(errors, [], diagnostics()));
@@ -88,9 +99,11 @@ test(
       await page.goto(
         `http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?navigation=1&scroll=1&locale=${locale}&theme=${theme}`,
       );
-      const navigation = page.locator(navigationSelector);
       const details = page.locator(detailSelector);
-      await navigation.getByRole("button", { name: "Fixture API 1", exact: true }).click();
+      await selectProvider(page, "Fixture API 1");
+      await details
+        .getByRole("tab", { name: locale === "zh-CN" ? "模型" : "Models", exact: true })
+        .click();
       await details.getByText("scroll-model-24", { exact: true }).waitFor({ state: "attached" });
       const paneHeight = await page
         .locator("[data-model-provider-split-panel]")
@@ -111,9 +124,12 @@ test(
         await feedback.evaluate((element) => element.getBoundingClientRect().top),
         feedbackTop,
       );
-      await assertScrollIsolation(page, navigationSelector, detailSelector);
-      await navigation.getByRole("button", { name: "Fixture API 24", exact: true }).click();
-      await navigation.getByRole("button", { name: "Fixture OAuth pool", exact: true }).click();
+      if (width >= 768) await assertScrollIsolation(page, navigationSelector, detailSelector);
+      await selectProvider(page, "Fixture API 24");
+      await selectProvider(page, "Fixture OAuth pool");
+      await details
+        .getByRole("tab", { name: locale === "zh-CN" ? "连接" : "Connections", exact: true })
+        .click();
       await details
         .getByRole("tab", {
           name: locale === "zh-CN" ? "已登录账号" : "Connected accounts",

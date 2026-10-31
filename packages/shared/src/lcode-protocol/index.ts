@@ -1,3 +1,4 @@
+import { providerExecutionPolicySchema } from "../provider-execution-policy.js";
 import { legacySessionRecoveryPlanSchema } from "../legacy-session-recovery.js";
 import { capabilityExposureModeSchema } from "../capabilityExposure.js";
 import {
@@ -1827,6 +1828,8 @@ export type LCodeModelContextBudgetStrategy = z.infer<typeof lcodeModelContextBu
 
 export const lcodeSessionRuntimePreferencesResultSchema = z
   .object({
+    providerExecutionPolicy: providerExecutionPolicySchema.optional(),
+    privacyProtectionEnabled: z.boolean().optional(),
     projectContext: projectContextSnapshotSchema.nullable().optional(),
     nativeSearchEnhancementsEnabled: z.boolean(),
     memoryEnabled: z.boolean().default(false),

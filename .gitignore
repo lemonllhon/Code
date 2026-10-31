@@ -554,3 +554,8 @@ nul
 !/packages/web/test/fixtures/worktree-recovery.html
 !/packages/web/test/fixtures/worktree-recovery.tsx
 !/packages/web/test/fixtures/worktree-capability-read.ts
+
+# 全局供应商管理、上下文与隐私的永久交互回归。
+!/packages/web/test/provider-management.test.mjs
+!/packages/web/test/fixtures/provider-management.html
+!/packages/web/test/fixtures/provider-management.tsx

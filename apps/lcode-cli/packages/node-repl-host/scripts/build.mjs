@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
-const packageRoot = resolve(import.meta.dirname, "..");
+const defaultPackageRoot = resolve(import.meta.dirname, "..");
 
 // 见 browser-use-plugin/scripts/build.mjs 的同名修复：esbuild 的 esm 产物里
 // __require shim 在 ESM 作用域没有 require 可用，@lcode/core 拖进来的 CJS 依赖（yaml →
@@ -13,6 +13,7 @@ const nodeRequireBanner = `import { createRequire as __lcodeCreateRequire } from
 const require = __lcodeCreateRequire(import.meta.url);`;
 
 export const buildNodeReplHostBundle = async ({
+  packageRoot = defaultPackageRoot,
   outfile = resolve(packageRoot, "dist", "mcp", "server.js"),
 } = {}) => {
   const outputRoot = resolve(dirname(outfile));
@@ -28,7 +29,9 @@ export const buildNodeReplHostBundle = async ({
       // CLI 运行时从自身 node_modules 解析（CLI 是本 build 唯一携带 addon 的分发面）。
       // 见 specs/computer-use-open-replacement.md「打包接线约束」。
       // 保留模块边界：将动态执行器内联回 server 会破坏按需求值，并产生 Zod 初始化顺序错误。
-      external: ["@nut-tree-fork/nut-js", "./executor.js"],
+      // shared 的 Windows Job Object 使用延迟 Koffi；构建器仍会追踪动态导入并误打包所有平台 addon。
+      // 原生库由 Agent staging 单点提供，宿主保留模块边界，不把 .node 内联到 SDK/执行器。
+      external: ["@nut-tree-fork/nut-js", "koffi", "./executor.js"],
       format: "esm",
       legalComments: "none",
       outfile: name === "server" ? outfile : resolve(outputRoot, `${name}.js`),

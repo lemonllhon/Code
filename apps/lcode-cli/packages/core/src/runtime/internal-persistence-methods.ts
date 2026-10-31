@@ -43,6 +43,7 @@ export interface AgentRuntimePersistenceMethods {
       summaryMessageId?: MessageId;
       tailStartMessageId?: MessageId;
       truePostCompactTokenCount?: number;
+      compressionMethod?: "summary" | "native" | "tool-results";
     },
   ): CompactTimelinePayload;
   persistCompactTimeline(
@@ -132,6 +133,7 @@ export interface AgentRuntimePersistenceMethods {
           error?: { name: string; data?: Record<string, unknown> };
           finish?: string;
           tokens?: unknown;
+          metadata?: Record<string, unknown>;
         }
       | undefined,
     traceContext: TraceContext,

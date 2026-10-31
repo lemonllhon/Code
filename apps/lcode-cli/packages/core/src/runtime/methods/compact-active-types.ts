@@ -7,6 +7,7 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import { type RuntimeMessageEntry } from "../../agent/message-history.js";
 
 export interface CompactConversationAttempt {
+  policyIdentity?: string;
   activeEntries: readonly RuntimeMessageEntry[];
   attempt: number;
   compactModel: Model;

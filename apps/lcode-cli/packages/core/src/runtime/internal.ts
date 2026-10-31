@@ -108,6 +108,7 @@ export interface AgentRuntimeInternal
   resolveGitContext?: AgentRuntimeDeps["resolveGitContext"];
   resolveGitAccount?: AgentRuntimeDeps["resolveGitAccount"];
   resolveSessionShellSelection?: AgentRuntimeDeps["resolveSessionShellSelection"];
+  resolveSessionProviderPolicy?: AgentRuntimeDeps["resolveSessionProviderPolicy"];
   sessionShellPreparationRevision: number;
   modelRequestAdmission?: AgentRuntimeDeps["modelRequestAdmission"];
   sessionModelSelection: ModelSelection | undefined;

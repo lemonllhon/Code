@@ -8,6 +8,8 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { ModelProviderNavItem } from "./constants.js";
 import { InlineEditableProviderCard } from "./InlineEditableProviderCard.js";
 import { ProviderAccountsDetails } from "./ProviderAccountsContent.js";
+import { ProviderManagement } from "./ProviderManagement.js";
+import { ProviderPolicyPanel } from "./ProviderPolicyPanel.js";
 import type { TestProviderModelConnectivity } from "@/hooks/useModelProviders.js";
 import type { ProviderApiKeyProbeResult, ProviderSettingsView } from "@lcode/services";
 import type { SavePersonalModelDraftInput } from "@lcode/provider";
@@ -83,6 +85,23 @@ export function ModelProviderSectionDetail({
     settingsRevision: providerSettingsView?.revision,
   };
   const customProvider = selectedNavItem.provider;
+  const policy = <ProviderPolicyPanel />;
+  const models = (listModels = onListRemoteModels) => (
+    <InlineEditableProviderCard
+      provider={customProvider}
+      onSave={onSave}
+      {...modelEditingProps}
+      onListRemoteModels={listModels}
+      onTestModel={onTestModel}
+      onReorderModelIds={
+        onReorderProviderModels
+          ? (ids) => onReorderProviderModels(customProvider.providerId, ids)
+          : undefined
+      }
+      hideConnectionSettings
+      headerVisible={false}
+    />
+  );
   if (customProvider.config.access?.type === "oauth-account") {
     const channelId = customProvider.config.access.channelId;
     return (
@@ -90,22 +109,9 @@ export function ModelProviderSectionDetail({
         key={channelId}
         channelId={channelId}
         title={selectedNavItem.label}
-        modelEditor={(listModels) => (
-          <InlineEditableProviderCard
-            provider={customProvider}
-            onSave={onSave}
-            {...modelEditingProps}
-            onListRemoteModels={listModels}
-            onTestModel={onTestModel}
-            onReorderModelIds={
-              onReorderProviderModels
-                ? (ids) => onReorderProviderModels(customProvider.providerId, ids)
-                : undefined
-            }
-            hideConnectionSettings
-            readOnlyEndpoints
-            headerVisible={false}
-          />
+        modelEditor={(listModels) => models(async () => listModels())}
+        renderSections={(sections) => (
+          <ProviderManagement provider={customProvider} {...sections} policy={policy} />
         )}
       />
     );
@@ -114,27 +120,24 @@ export function ModelProviderSectionDetail({
     ? getProviderFormApiKeyManagementUrl(customProvider)
     : undefined;
   return (
-    // 仅展示预设模板声明的入口，不根据地址猜测自定义 Provider 的 Key 控制台。
-    <InlineEditableProviderCard
+    <ProviderManagement
+      key={customProvider.providerId}
       provider={customProvider}
-      onSave={onSave}
-      {...modelEditingProps}
-      onDelete={() => onDelete(customProvider)}
-      onReorderModelIds={
-        onReorderProviderModels
-          ? (modelIds) => onReorderProviderModels(customProvider.providerId, modelIds)
-          : undefined
-      }
-      onTestModel={onTestModel}
-      presetApiKeyUrl={customApiKeyUrl}
-      readOnlyEndpoints={false}
-      nameEditable
-      onOpenPresetApiKey={
-        customApiKeyUrl
-          ? () => {
-              onOpenApiKeyUrl(customApiKeyUrl);
-            }
-          : undefined
+      policy={policy}
+      models={models()}
+      connection={
+        <InlineEditableProviderCard
+          provider={customProvider}
+          onSave={onSave}
+          {...modelEditingProps}
+          hideModels
+          onDelete={() => onDelete(customProvider)}
+          onTestModel={onTestModel}
+          presetApiKeyUrl={customApiKeyUrl}
+          readOnlyEndpoints={false}
+          nameEditable
+          onOpenPresetApiKey={customApiKeyUrl ? () => onOpenApiKeyUrl(customApiKeyUrl) : undefined}
+        />
       }
     />
   );

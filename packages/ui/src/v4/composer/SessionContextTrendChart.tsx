@@ -6,11 +6,21 @@ import { formatCompactTokenNumber } from "@/lib/tokenNumberFormat.js";
 
 export function SessionContextTrendChart({
   trend,
+  disconnected = false,
 }: {
   trend: NonNullable<SessionUsageState["contextTrend"]>;
+  disconnected?: boolean;
 }) {
   const { intl, locale } = useLCodeIntl();
-  const data = trend.samples.map((sample, index) => ({ ...sample, index }));
+  const data = trend.samples.map((sample, index) => ({
+    ...sample,
+    index,
+    thresholdTokens:
+      sample.contextPolicy?.enabled === false
+        ? null
+        : (sample.contextPolicy?.thresholdTokens ?? null),
+  }));
+  const threshold = intl.formatMessage({ id: "settings.providerManagement.threshold" });
   const used = intl.formatMessage({ id: "chat.contextTrend.used" });
   const capacity = intl.formatMessage({ id: "chat.contextTrend.capacity" });
   return (
@@ -19,6 +29,7 @@ export function SessionContextTrendChart({
       config={{
         usedTokens: { label: used, color: "var(--color-usage-chart-2)" },
         maxTokens: { label: capacity, color: "var(--color-usage-chart-3)" },
+        thresholdTokens: { label: threshold, color: "var(--color-usage-chart-1)" },
       }}
     >
       <LineChart accessibilityLayer data={data} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
@@ -26,6 +37,13 @@ export function SessionContextTrendChart({
         <Legend
           content={
             <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-ui-xs text-foreground-subtle">
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="w-4 border-t-2 border-dashed"
+                  style={{ borderColor: "var(--color-usage-chart-1)" }}
+                />
+                {threshold}
+              </span>
               <span className="inline-flex items-center gap-1.5">
                 <span
                   className="w-4 border-t-2"
@@ -83,7 +101,18 @@ export function SessionContextTrendChart({
           dataKey="usedTokens"
           stroke="var(--color-usedTokens)"
           strokeWidth={2}
-          dot={false}
+          strokeOpacity={disconnected ? 0 : 1}
+          dot={disconnected ? { r: 3 } : false}
+          isAnimationActive={false}
+        />
+        <Line
+          type="stepAfter"
+          dataKey="thresholdTokens"
+          stroke="var(--color-thresholdTokens)"
+          strokeDasharray="2 3"
+          strokeOpacity={disconnected ? 0 : 1}
+          dot={disconnected ? { r: 2 } : false}
+          connectNulls={false}
           isAnimationActive={false}
         />
         <Line
@@ -91,6 +120,7 @@ export function SessionContextTrendChart({
           dataKey="maxTokens"
           stroke="var(--color-maxTokens)"
           strokeDasharray="4 4"
+          strokeOpacity={disconnected ? 0 : 1}
           dot={{ r: 3 }}
           connectNulls={false}
           isAnimationActive={false}

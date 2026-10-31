@@ -1,4 +1,8 @@
 import {
+  contextPolicyObservationSchema,
+  executionPolicyObservationSchema,
+} from "@lcode/shared/provider-execution-policy";
+import {
   SessionEventType,
   createModelUsageSummaryFromEvents,
   traceContextToLogContext,
@@ -117,7 +121,26 @@ export async function recordModelUsageFact(
       errorType: errorInfo.type,
       errorCode: errorInfo.code,
       errorMessage: errorInfo.message,
-      rawUsage: usage,
+      rawUsage: {
+        ...usage,
+        ...(contextPolicyObservationSchema.safeParse(input.result?.providerMetadata?.contextPolicy)
+          .success
+          ? {
+              contextPolicy: contextPolicyObservationSchema.parse(
+                input.result?.providerMetadata?.contextPolicy,
+              ),
+            }
+          : {}),
+        ...(executionPolicyObservationSchema.safeParse(
+          input.result?.providerMetadata?.executionPolicy,
+        ).success
+          ? {
+              privacy: executionPolicyObservationSchema.parse(
+                input.result?.providerMetadata?.executionPolicy,
+              ),
+            }
+          : {}),
+      },
       providerMetadata: input.result?.providerMetadata,
     });
   } catch (error) {

@@ -2,6 +2,27 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildLocalSessionRuntimePreferences } from "./sessionRuntimePreferences.js";
 
+test("global execution policy shares both original preference scopes and defaults keep optional wire fields absent", () => {
+  for (const scope of ["runtime-materialization", "user-execution"] as const) {
+    assert.equal(
+      Object.hasOwn(buildLocalSessionRuntimePreferences({}, scope), "privacyProtectionEnabled"),
+      false,
+    );
+    const policy = {
+      context: { mode: "custom" as const, targetTokens: 96000 },
+      privacy: { emails: true },
+    };
+    for (const enabled of [true, false]) {
+      const result = buildLocalSessionRuntimePreferences(
+        { privacyProtectionEnabled: enabled, providerExecutionPolicy: policy },
+        scope,
+      );
+      assert.equal(result.privacyProtectionEnabled, enabled);
+      assert.deepEqual(result.providerExecutionPolicy, policy);
+    }
+  }
+});
+
 test("local Host sends workspace storage explicitly but profile keeps the older wire shape", () => {
   for (const scope of ["runtime-materialization", "user-execution"] as const) {
     for (const memoryStorageLocation of [undefined, "profile"] as const)

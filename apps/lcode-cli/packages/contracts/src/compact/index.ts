@@ -94,6 +94,7 @@ export type CompactFailureReason = (typeof CompactFailureReason)[keyof typeof Co
 const compactTimelinePayloadInputSchema = z
   .object({
     operationId: z.string().min(1),
+    compressionMethod: z.enum(["summary", "native", "tool-results"]).optional(),
     messageId: z.string().min(1),
     partId: z.string().min(1).optional(),
     status: z.enum([
@@ -182,6 +183,7 @@ export const compactBoundaryPayloadSchema = z
   .object({
     nativeWindow: nativeCompactionWindowSchema.optional(),
     boundaryId: z.string().min(1),
+    compressionMethod: z.enum(["summary", "native", "tool-results"]).optional(),
     trigger: z.enum([
       CompactTrigger.Manual,
       CompactTrigger.Auto,

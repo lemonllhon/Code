@@ -25,6 +25,7 @@ import { applyProjectMutation } from "./projectMutations.js";
 import { applyRemoteDeviceMutation, migrateRemoteDeviceSettings } from "./remoteDeviceMutations.js";
 import { readProjectSettings } from "./projectSettingsRead.js";
 import { assertRegistryPatch } from "./settingRegistryPatch.js";
+import { mergeExecutionPreferencePatch } from "./executionPreferencePatch.js";
 import {
   migrateLegacyAccountConnectionSettings,
   needsLegacyAccountConnectionMigration,
@@ -351,18 +352,8 @@ export function createSettingServiceWithMigrations(): {
         const merged = appSettingsSchema.parse({
           ...current,
           ...validatedPatch,
-          // 中文依据：项目只提交本次 scope/字段补丁；在同一文件锁内重读合并，避免多个窗口互相覆盖配置。
-          projectExecutionPreferences: validatedPatch.projectExecutionPreferences
-            ? Object.fromEntries(
-                Object.entries({
-                  ...current.projectExecutionPreferences,
-                  ...validatedPatch.projectExecutionPreferences,
-                }).map(([scope, preference]) => [
-                  scope,
-                  { ...current.projectExecutionPreferences?.[scope], ...preference },
-                ]),
-              )
-            : current.projectExecutionPreferences,
+          // 全局分组与项目字段都在原队列内重读合并，避免窗口或表单互相覆盖。
+          ...mergeExecutionPreferencePatch(current, validatedPatch),
         });
 
         assertMemoryStorageTransition(current, merged, validatedPatch);

@@ -19,6 +19,7 @@ import type { RuntimeModelFactory } from "../types.js";
 import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-headers.js";
 import { recordModelUsageFact } from "./usage-observability.js";
 import { createRuntimeModel } from "./runtime-model.js";
+import { workspaceExecutionPolicy } from "./workspace-execution-policy.js";
 import { normalizeStreamError } from "../helpers/index.js";
 import { auxiliaryModelOptions } from "../../model/auxiliary-model-options.js";
 import { COMPOSER_PREDICTION_QUERY_SOURCE, type ComposerPredictionRequest } from "@lcode/shared";
@@ -66,6 +67,11 @@ export async function testModelConnectivity(
   options?: ModelConnectivityTestOptions,
 ): Promise<void> {
   const baseModel = createRuntimeModel(this, {
+    ...(await workspaceExecutionPolicy(
+      this,
+      options?.traceContext ?? this.rootTraceContext,
+      options?.abortSignal,
+    )),
     selection: input.selection,
     rawModelFactory: options?.rawModelFactory,
   });
@@ -177,7 +183,14 @@ async function generateWorkspaceTextImpl(
   assertWorkspaceModelInput(input);
   const requestedSelection = input.selection;
   const querySource = input.querySource.trim() || "workspace_generate_text";
-  const baseModel = createRuntimeModel(this, { selection: requestedSelection });
+  const baseModel = createRuntimeModel(this, {
+    selection: requestedSelection,
+    ...(await workspaceExecutionPolicy(
+      this,
+      options?.traceContext ?? this.rootTraceContext,
+      options?.abortSignal,
+    )),
+  });
   // 辅助请求需要的是最低公开档位，不是扫描 off/nothink 等名称后强制关闭。
   const model =
     querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE ||

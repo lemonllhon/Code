@@ -311,3 +311,62 @@ test("old-turn completions cannot enter the new turn trend and committed rewind 
     ["request:one", "request:three"],
   );
 });
+
+test("request policy observations and explicit tool-result compression survive cold recovery without foreign events", () => {
+  const policy = { enabled: true, thresholdTokens: 96000, workingTargetTokens: 96000 };
+  const privacy = {
+    revision: "a".repeat(64),
+    maskedValues: 1,
+    maskedPlaces: 2,
+    maskingMs: 3,
+    inputBytes: 100,
+    sentBytes: 90,
+  };
+  const message = assistant("observed", 100, 128000);
+  Object.assign(message.info, { anchor: { turnId: "turn" } });
+  Object.assign(message.info.metadata, { contextPolicy: policy, privacy });
+  const event = {
+    id: "micro",
+    sessionId: "session",
+    turnId: "turn",
+    traceId: "trace",
+    sequenceNumber: 2,
+    timestamp: new Date(200),
+    type: SessionEventType.MicrocompactBoundary,
+    payload: {
+      trigger: "token_pressure",
+      strategy: "local_tool_result_clear",
+      preMicrocompactTokenCount: 120,
+      postMicrocompactTokenCount: 80,
+      tokensSaved: 40,
+      clearedToolCallIds: ["call"],
+      keptToolCallIds: [],
+      clearedMessageCount: 1,
+      traceId: "trace",
+    },
+  };
+  const cold = contextTrendFromPersistedMessages(
+    [message] as never,
+    [
+      event,
+      { ...event, id: "foreign", sessionId: "foreign" },
+      { ...event, id: "old", turnId: "abandoned" },
+    ] as never,
+    "session",
+  );
+  assert.deepEqual(
+    cold.samples.map((v) => v.id),
+    ["request:observed", "micro:micro"],
+  );
+  assert.deepEqual(cold.samples[0]?.contextPolicy, policy);
+  assert.deepEqual(cold.samples[0]?.privacy, privacy);
+  assert.equal(cold.samples[1]?.compressionMethod, "tool-results");
+  const projection = new ProductProjection("session", "epoch");
+  const request = complete("observed", 1, 128000);
+  Object.assign(request, { turnId: "turn" });
+  Object.assign(request.payload.contextSample, { contextPolicy: policy, privacy });
+  projection.applyEvent(request as never);
+  projection.applyEvent(event as never);
+  const live = projection.getSnapshot().usage.contextTrend;
+  assert.deepEqual(live, cold);
+});

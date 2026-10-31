@@ -8,25 +8,29 @@ import { ProviderProxyEditor } from "@/settings/ProviderProxyEditor.js";
 import { ProviderRoutingEditor } from "@/settings/ProviderRoutingEditor.js";
 
 type ModelEditor = (listModels: () => Promise<readonly string[]>) => ReactNode;
+type RenderSections = (sections: { connection: ReactNode; models: ReactNode }) => ReactNode;
 
 /** 已添加供应商在右侧编辑；新增弹窗复用相同内容和账号服务。 */
 export function ProviderAccountsDetails({
   channelId,
   title,
   modelEditor,
+  renderSections,
 }: {
   channelId: string;
   title: string;
   modelEditor: ModelEditor;
+  renderSections?: RenderSections;
 }) {
   const accounts = useProviderAccounts();
   return (
     <section className="min-w-0 space-y-4" data-testid="oauth-provider-details">
-      <h2 className="text-ui-lg font-medium">{title}</h2>
+      {!renderSections ? <h2 className="text-ui-lg font-medium">{title}</h2> : null}
       <ProviderAccountsContent
         channelId={channelId}
         accounts={accounts}
         modelEditor={modelEditor}
+        renderSections={renderSections}
       />
     </section>
   );
@@ -36,10 +40,12 @@ export function ProviderAccountsContent({
   channelId,
   accounts,
   modelEditor,
+  renderSections,
 }: {
   channelId: string;
   accounts: ReturnType<typeof useProviderAccounts>;
   modelEditor?: ModelEditor;
+  renderSections?: RenderSections;
 }) {
   const { intl } = useLCodeIntl();
   const [tab, setTab] = useState("authorization");
@@ -70,6 +76,60 @@ export function ProviderAccountsContent({
       setRefreshingModels(false);
     }
   };
+  if (renderSections)
+    return renderSections({
+      connection: (
+        <div className="space-y-3">
+          <ProviderProxyEditor channelId={channelId} />
+          <ProviderRoutingEditor channelId={channelId} />
+          <Tabs
+            value={tab === "models" ? "accounts" : tab}
+            onValueChange={setTab}
+            className="gap-3"
+          >
+            <TabsList
+              className="grid h-auto w-full max-w-sm grid-cols-2"
+              aria-label={intl.formatMessage({ id: "settings.oauth.manageAccounts" })}
+            >
+              <TabsTrigger className="h-full min-w-0 whitespace-normal" value="authorization">
+                {intl.formatMessage({ id: "settings.oauth.authorizationTab" })}
+              </TabsTrigger>
+              <TabsTrigger className="h-full min-w-0 whitespace-normal" value="accounts">
+                {intl.formatMessage({ id: "settings.oauth.accounts" })}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="authorization" forceMount hidden={tab !== "authorization"}>
+              <ProviderLoginAuthorization channelId={channelId} accounts={accounts} />
+            </TabsContent>
+            <TabsContent value="accounts" forceMount hidden={tab !== "accounts"}>
+              <ProviderAccountManager channelId={channelId} accounts={accounts} />
+            </TabsContent>
+          </Tabs>
+        </div>
+      ),
+      models: (
+        <div className="space-y-3">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={
+              refreshingModels ||
+              accounts.busy !== null ||
+              !accounts.view?.accounts.some((account) => account.channelId === channelId)
+            }
+            onClick={() => void listModels().catch(() => undefined)}
+          >
+            {intl.formatMessage({ id: "settings.oauth.refreshModels" })}
+          </Button>
+          {accounts.error ? (
+            <p role="alert" className="text-ui-caption text-destructive">
+              {intl.formatMessage({ id: "settings.oauth.actionError" })}
+            </p>
+          ) : null}
+          {modelEditor?.(listModels)}
+        </div>
+      ),
+    });
   return (
     <div className="min-w-0 space-y-4">
       <ProviderProxyEditor channelId={channelId} />

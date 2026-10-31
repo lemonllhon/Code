@@ -30,6 +30,18 @@ export function createRuntimeModel(
     runtime,
     (input.rawModelFactory ?? runtime.modelFactory)({
       selection: input.selection,
+      executionPolicyDefaults:
+        input.executionPolicyDefaults ?? (() => runtime.config.providerExecutionPolicy),
+      privacyProtectionEnabled:
+        input.privacyProtectionEnabled ?? (() => runtime.config.privacyProtectionEnabled === true),
+      executionScope:
+        input.executionScope ??
+        (() => ({
+          sessionId: runtime.sessionId,
+          workspaceIdentity: runtime.config.workspaceIdentity?.trim() || runtime.workspaceRoot,
+          remoteSessionId: runtime.config.remoteSessionId,
+          branchGeneration: runtime.branchGeneration,
+        })),
       requestDependencies: input.requestDependencies,
     }),
   );
@@ -71,7 +83,15 @@ export function withModelInvocationContext(
   createContext: (request: ModelRequest) => ModelInvocationContext,
 ): Model {
   const wrapped: Model = {
-    nativeCompactionCapability: model.nativeCompactionCapability,
+    get nativeCompactionCapability() {
+      return model.nativeCompactionCapability;
+    },
+    get executionPolicy() {
+      return model.executionPolicy;
+    },
+    get privacyScope() {
+      return model.privacyScope;
+    },
     ...(model.compact
       ? {
           compact: (request: import("@lcode/contracts").NativeCompactionRequest) =>

@@ -1,3 +1,4 @@
+import { resolveModelCompactConfig } from "../../compact/execution-policy.js";
 import {
   CompactPhase,
   CompactReason,
@@ -43,7 +44,9 @@ export async function autoCompactIfNeeded(
   context: AutoCompactLoopContext,
 ): Promise<AutoCompactOutcome> {
   throwIfTurnAborted(abortSignal);
-  if (this.config.compact?.enabled === false) return "skipped";
+  // 全局关闭必须在候选激活和首次发送的容量分支之前裁决，否则旧候选仍可能提交。
+  if (resolveModelCompactConfig(this.config.compact, context.model).enabled === false)
+    return "skipped";
   const activated = await activateBackgroundCompact(
     this,
     context,
@@ -54,7 +57,7 @@ export async function autoCompactIfNeeded(
 
   const config: AutoCompactPolicyConfig = {
     contextWindow: context.model.properties.contextWindow,
-    ...this.config.compact,
+    ...resolveModelCompactConfig(this.config.compact, context.model),
     maxOutputTokens: resolveNormalRequestMaxOutputTokens({
       modelMaxOutputTokens: context.model.optionSpecs.maxOutputTokens.max,
     }),

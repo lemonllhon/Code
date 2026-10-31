@@ -101,7 +101,10 @@ export function onModelComplete(host: ModelCompleteHost, event: SessionEvent): C
             id: `request:${sample.assistantMessageId}`,
             timestamp: event.timestamp.getTime(),
             kind: "request",
+            tokenSource: "provider_usage",
             usedTokens: sampleTokens,
+            ...(sample.contextPolicy ? { contextPolicy: sample.contextPolicy } : {}),
+            ...(sample.privacy ? { privacy: sample.privacy } : {}),
             // payload 中的冻结窗口才是本次请求事实；不使用可能已切换的 projection 容量。
             maxTokens:
               payload.contextWindow &&
@@ -141,7 +144,11 @@ export function onModelComplete(host: ModelCompleteHost, event: SessionEvent): C
                 usedTokens,
                 maxTokens,
                 autoCompactThresholdTokens:
-                  host.snapshot.usage.contextWindow?.autoCompactThresholdTokens ?? null,
+                  sample?.contextPolicy?.enabled === false
+                    ? null
+                    : (sample?.contextPolicy?.thresholdTokens ??
+                      host.snapshot.usage.contextWindow?.autoCompactThresholdTokens ??
+                      null),
                 ...(payload.cacheHit ? { cache: payload.cacheHit } : {}),
                 ...(payload.contextUsageBreakdown && payload.contextUsageBreakdown.length > 0
                   ? { breakdown: payload.contextUsageBreakdown }

@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { usageModelAliasesSchema } from "./usage-model-aliases.js";
+import {
+  contextPolicyObservationSchema,
+  executionPolicyObservationSchema,
+} from "./provider-execution-policy.js";
 
 const count = z.number().int().nonnegative();
 const duration = z.number().finite().nonnegative().nullable();
@@ -7,6 +11,7 @@ export const PROVIDER_USAGE_RANGES = ["all", "24h", "7d", "30d"] as const;
 export const providerUsageRequestSchema = z
   .object({
     range: z.enum(PROVIDER_USAGE_RANGES),
+    connectionType: z.enum(["oauth", "api-key", "all"]).optional(),
     timeZone: z.string().max(100).optional(),
     modelAliases: usageModelAliasesSchema.optional(),
     providerId: z.string().min(1).max(200).optional(),
@@ -54,6 +59,10 @@ export const providerUsageGroupSchema = providerUsageMetricsSchema
 export type ProviderUsageGroup = z.infer<typeof providerUsageGroupSchema>;
 export const providerUsageRequestRecordSchema = z
   .object({
+    contextUsedTokens: count.nullable().optional(),
+    contextWindowTokens: count.nullable().optional(),
+    contextPolicy: contextPolicyObservationSchema.optional(),
+    privacy: executionPolicyObservationSchema.optional(),
     ...identity,
     id: z.string(),
     sessionId: z.string(),

@@ -6,6 +6,10 @@ export const nativeCompactionWindowSchema = z
   .object({
     protocol: z.enum(["openai-responses", "anthropic-messages"]),
     version: z.literal(1),
+    privacyScope: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/u)
+      .optional(),
     scopeKey: z.string().regex(/^[a-f0-9]{64}$/u),
     modelId: z.string().min(1),
     payload: z.string().min(2).max(8_000_000),

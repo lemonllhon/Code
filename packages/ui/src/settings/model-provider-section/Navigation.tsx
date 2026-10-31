@@ -18,6 +18,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Loader2Icon } from "lucide-react";
+import { Button } from "@/components/ui/button.js";
 import { ProviderStatusIndicator } from "./ProviderStatusIndicator.js";
 
 import { TID_MODEL_PROVIDER_NAV_ITEM, testId } from "@lcode/shared";
@@ -89,7 +90,8 @@ function ModelProviderNavigationButton({
 
   return (
     <ControlHintTooltip title={label} side="right">
-      <button
+      <Button
+        variant="ghost"
         type="button"
         disabled={isLoadingItem}
         aria-label={label}
@@ -117,7 +119,7 @@ function ModelProviderNavigationButton({
           <span className="min-w-0 truncate">{label}</span>
         </span>
         {"provider" in item ? <ProviderStatusIndicator provider={item.provider} /> : null}
-      </button>
+      </Button>
     </ControlHintTooltip>
   );
 }

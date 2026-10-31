@@ -265,3 +265,47 @@ test("calendar buckets honor caller timezone and retention does not create histo
     store.close();
   }
 });
+test("provider management includes API contexts only when requested, preserving OAuth defaults and safe metadata", async () => {
+  const { store, base, query } = await fixture();
+  try {
+    await store.recordModelUsage({
+      ...base,
+      id: "api-context",
+      logicalRequestId: "api-context",
+      providerId: "fixture-api",
+      authChannelId: undefined,
+      contextUsedTokens: 32000,
+      contextWindowTokens: 128000,
+      rawUsage: {
+        contextPolicy: { thresholdTokens: 96000, workingTargetTokens: 96000 },
+        privacy: {
+          revision: "a".repeat(64),
+          maskedValues: 1,
+          maskedPlaces: 2,
+          maskingMs: 1,
+          inputBytes: 100,
+          sentBytes: 90,
+        },
+        privateField: "must-not-project",
+      },
+    });
+    await store.recordModelUsage({
+      ...base,
+      id: "oauth-context",
+      logicalRequestId: "oauth-context",
+    });
+    const oauth = await store.queryProviderUsage(query);
+    assert.equal(oauth.summary.requestCount, 1);
+    const api = await store.queryProviderUsage({
+      ...query,
+      connectionType: "all",
+      providerId: "fixture-api",
+    });
+    assert.equal(api.requests.length, 1);
+    assert.equal(api.requests[0]!.contextUsedTokens, 32000);
+    assert.equal(api.requests[0]!.contextPolicy?.thresholdTokens, 96000);
+    assert.ok(!JSON.stringify(api).includes("must-not-project"));
+  } finally {
+    store.close();
+  }
+});

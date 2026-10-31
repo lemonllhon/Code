@@ -1,0 +1,171 @@
+import "@/styles.css";
+import { createRoot } from "react-dom/client";
+import { useState, type ReactNode } from "react";
+import {
+  appSettingsSchema,
+  providerUsageSnapshotSchema,
+  type IPlatformService,
+} from "@lcode/shared";
+import type { IServiceAccessor } from "@lcode/services";
+import { ServiceProvider } from "@/hooks/useServices.js";
+import { PlatformProvider } from "@/hooks/usePlatform.js";
+import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
+import { TooltipProvider } from "@/components/ui/tooltip.js";
+import { ModelProviderSection } from "@/settings/ModelProviderSection.js";
+import { applyTheme } from "@/useTheme.js";
+import { fixture, PROVIDER_ID } from "./model-provider-settings-service.js";
+
+const key = "lcode-test-provider-global-policy";
+let settings = appSettingsSchema.parse(JSON.parse(sessionStorage.getItem(key) ?? "{}"));
+let reads = 0;
+const metric = {
+  requestCount: 2,
+  successCount: 2,
+  errorCount: 0,
+  cancelledCount: 0,
+  retryCount: 0,
+  knownUsageRequests: 2,
+  totalTokens: 2000,
+  inputTokens: 1600,
+  outputTokens: 400,
+  reasoningTokens: 0,
+  cacheReadTokens: 800,
+  cacheWriteTokens: 0,
+  cacheHitRate: 0.5,
+  avgTimeToFirstTokenMs: 100,
+  avgDurationMs: 2000,
+};
+const services = {
+  providerSettingsService: fixture.service,
+  settingService: {
+    async get() {
+      return settings;
+    },
+    async update(patch: unknown) {
+      const next = patch as typeof settings;
+      settings = appSettingsSchema.parse({
+        ...settings,
+        ...next,
+        ...(next.providerExecutionPolicy
+          ? {
+              providerExecutionPolicy: {
+                context: {
+                  ...settings.providerExecutionPolicy?.context,
+                  ...next.providerExecutionPolicy.context,
+                },
+                privacy: {
+                  ...settings.providerExecutionPolicy?.privacy,
+                  ...next.providerExecutionPolicy.privacy,
+                },
+              },
+            }
+          : {}),
+      });
+      sessionStorage.setItem(key, JSON.stringify(settings));
+    },
+  },
+  broadcastService: { send: async () => {} },
+  lcodeAgentService: { syncAppRuntimePreferences: async () => {} },
+  usageStatsService: {
+    async getProviderUsageSnapshot(request: { range: "24h" | "7d" | "30d"; providerId?: string }) {
+      reads++;
+      const now = Date.now();
+      return providerUsageSnapshotSchema.parse({
+        source: "agent-db",
+        range: request.range,
+        generatedAt: now,
+        since: now - 86400000,
+        until: now,
+        timeZone: "Asia/Shanghai",
+        retentionDays: 30,
+        summary: metric,
+        daily: [],
+        providers: [],
+        accounts: [],
+        models: [],
+        offset: 0,
+        limit: 100,
+        totalRequests: 2,
+        requests: [0, 1].map((index) => ({
+          id: `fixture-request-${index}`,
+          sessionId: "fixture-context-session",
+          providerId: request.providerId ?? (index === 0 ? PROVIDER_ID : "oauth:fixture"),
+          modelId: "builtin-a",
+          authChannelId: null,
+          accountConnectionId: null,
+          querySource: "main_turn",
+          status: "completed",
+          startedAt: now - 2000 + index * 1000,
+          durationMs: 2000,
+          timeToFirstTokenMs: 100,
+          totalTokens: 1000,
+          inputTokens: 800,
+          outputTokens: 200,
+          retryCount: 0,
+          errorCode: null,
+          contextUsedTokens: 32000 + index * 8000,
+          contextWindowTokens: index === 0 ? null : 128000,
+          contextPolicy: { thresholdTokens: 96000, workingTargetTokens: 96000 },
+          privacy: {
+            revision: "a".repeat(64),
+            maskedValues: 1,
+            maskedPlaces: 2,
+            maskingMs: 3,
+            inputBytes: 1200,
+            sentBytes: 1100,
+          },
+        })),
+      });
+    },
+  },
+} as unknown as IServiceAccessor;
+Object.assign(window, {
+  __providerManagement: {
+    settings: () => settings,
+    view: () => fixture.service.getView(),
+    reads: () => reads,
+  },
+});
+const params = new URLSearchParams(location.search);
+const alternateServices = {
+  ...services,
+  settingService: {
+    async get() {
+      return appSettingsSchema.parse({
+        providerExecutionPolicy: { context: { mode: "custom", targetTokens: 64000 } },
+      });
+    },
+    async update() {
+      throw new Error("Alternate fixture owner must remain unchanged");
+    },
+  },
+} as IServiceAccessor;
+function HostServices({ children }: { children: ReactNode }) {
+  const [alternate, setAlternate] = useState(false);
+  Object.assign(window.__providerManagement, { switchSettingsHost: () => setAlternate((v) => !v) });
+  return (
+    <ServiceProvider services={alternate ? alternateServices : services}>
+      {children}
+    </ServiceProvider>
+  );
+}
+applyTheme((params.get("theme") ?? "zai-dark") as Parameters<typeof applyTheme>[0]);
+if (params.get("font"))
+  document.documentElement.style.setProperty("--ui-font-size", params.get("font")! + "px");
+createRoot(document.getElementById("root")!).render(
+  <PlatformProvider
+    platform={
+      { openExternal: async () => {}, syncAppSettings: () => {} } as unknown as IPlatformService
+    }
+  >
+    <HostServices>
+      <LCodeIntlProvider initialLocale={params.get("locale") === "en-US" ? "en-US" : "zh-CN"}>
+        <TooltipProvider>
+          <main className="h-dvh min-w-0 overflow-auto bg-background p-3 text-foreground">
+            <ModelProviderSection workspacePath="/fixture/provider-management" />
+          </main>
+        </TooltipProvider>
+      </LCodeIntlProvider>
+    </HostServices>
+  </PlatformProvider>,
+);

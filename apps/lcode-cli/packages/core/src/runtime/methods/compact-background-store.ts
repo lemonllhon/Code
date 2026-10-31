@@ -74,7 +74,8 @@ export async function persistBackgroundCompact(
     version: 1,
     scope: backgroundScope(runtime),
     branch: runtime.branchGeneration,
-    model: backgroundIdentity(runtime, model, context.activeEntries).model,
+    model:
+      context.policyIdentity ?? backgroundIdentity(runtime, model, context.activeEntries).model,
     prefixCount: context.activeEntries.length,
     prefixDigest: backgroundPrefixDigest(context.activeEntries),
     createdAt: Date.now(),

@@ -1,3 +1,7 @@
+import {
+  contextPolicyObservationSchema,
+  executionPolicyObservationSchema,
+} from "@lcode/shared/provider-execution-policy";
 import { persistAssistantContent } from "./assistant-content-persistence.js";
 import {
   CoreErrorType,
@@ -213,6 +217,21 @@ export async function commitModelStepResult(
       // 长程任务中输入栏会拿不到 context meter 的 size 而隐藏。
       ...(executionContextWindow !== undefined ? { contextWindow: executionContextWindow } : {}),
       contextSample: {
+        ...(contextPolicyObservationSchema.safeParse(result.providerMetadata?.contextPolicy).success
+          ? {
+              contextPolicy: contextPolicyObservationSchema.parse(
+                result.providerMetadata?.contextPolicy,
+              ),
+            }
+          : {}),
+        ...(executionPolicyObservationSchema.safeParse(result.providerMetadata?.executionPolicy)
+          .success
+          ? {
+              privacy: executionPolicyObservationSchema.parse(
+                result.providerMetadata?.executionPolicy,
+              ),
+            }
+          : {}),
         assistantMessageId,
         providerId: String(model.providerId),
         modelId: String(model.modelId),

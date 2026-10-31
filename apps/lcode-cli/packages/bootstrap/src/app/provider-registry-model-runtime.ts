@@ -30,6 +30,7 @@ export interface ProviderRegistryModelSource {
 type ApiProviderModelAdapter = Pick<AiSdkModelAdapter, "createModel">;
 
 interface ApiProviderModelRuntimeOptions {
+  readonly decorate?: (model: Model, target: Parameters<RuntimeModelFactory>[0]) => Model;
   readonly registry: ProviderRegistryModelSource;
   readonly modelAdapter: ApiProviderModelAdapter;
 }
@@ -40,11 +41,13 @@ interface ApiProviderModelRuntimeOptions {
 export class ApiProviderModelRuntime {
   readonly #registry: ProviderRegistryModelSource;
   readonly #modelAdapter: ApiProviderModelAdapter;
+  readonly #decorate?: ApiProviderModelRuntimeOptions["decorate"];
   #started = false;
 
   constructor(options: ApiProviderModelRuntimeOptions) {
     this.#registry = options.registry;
     this.#modelAdapter = options.modelAdapter;
+    this.#decorate = options.decorate;
   }
 
   readonly modelFactory: RuntimeModelFactory = (target): Model => {
@@ -109,7 +112,7 @@ export class ApiProviderModelRuntime {
     // 正式选择已通过 Registry 校验；临时选择来自本次完整解析，两者都显式带最低/所选档位。
     const normalReasoningLevel = target.selection.options!.reasoningLevel!;
     const speed = target.selection.options?.speed;
-    return this.#modelAdapter.createModel({
+    const model = this.#modelAdapter.createModel({
       providerId: provider.providerId,
       modelId: registryModel.modelId,
       providerConfig: provider.config,
@@ -121,6 +124,7 @@ export class ApiProviderModelRuntime {
         ...(speed ? { speed } : {}),
       },
     });
+    return this.#decorate?.(model, target) ?? model;
   }
 }
 

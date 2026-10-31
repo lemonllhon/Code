@@ -171,6 +171,7 @@ export function InlineEditableProviderCard({
   headerActionsVisible,
   settingsRevision,
   hideConnectionSettings = false,
+  hideModels = false,
 }: {
   provider: ProviderSettingsFormProvider;
   onSave: (config: ProviderSettingsFormProvider) => void | Promise<void>;
@@ -206,6 +207,7 @@ export function InlineEditableProviderCard({
   settingsRevision?: number;
   /** OAuth 的连接由账号池管理，模型编辑仍复用相同的完整编辑器。 */
   hideConnectionSettings?: boolean;
+  hideModels?: boolean;
 }) {
   const { intl } = useLCodeIntl();
   const { dismissFeedback, showFeedback } = useProviderDetailFeedback();
@@ -856,7 +858,7 @@ export function InlineEditableProviderCard({
       {statusSection}
 
       <div className="space-y-3">
-        {provider.config.access?.type !== "oauth-account" ? (
+        {!hideConnectionSettings && provider.config.access?.type !== "oauth-account" ? (
           <>
             <ProviderProxyEditor providerId={provider.providerId} />
             <ProviderRoutingEditor providerId={provider.providerId} />
@@ -894,23 +896,25 @@ export function InlineEditableProviderCard({
           />
         ) : null}
 
-        <ProviderModelsSection
-          // 不同 Provider 可以有同名模型；不能复用上一供应商的打开中草稿和版本。
-          key={provider.providerId}
-          providerId={provider.providerId}
-          providerName={getProviderFormLabel(provider)}
-          providerEnabled={provider.enabled}
-          providerAccess={provider.config.access}
-          models={models}
-          onTestModel={onTestModel ? handleTestModel : undefined}
-          onModelCommit={handleModelCommit}
-          onModelEnabledChange={handleModelEnabledChange}
-          onDeleteModel={handleDeleteModel}
-          onAddModel={handleAddModel}
-          onListRemoteModels={onListRemoteModels ? handleListRemoteModels : undefined}
-          onReorderModelIds={onReorderModelIds ? handleReorderModelIds : undefined}
-          settingsRevision={settingsRevision ?? 0}
-        />
+        {hideModels ? null : (
+          <ProviderModelsSection
+            // 不同 Provider 可以有同名模型；不能复用上一供应商的打开中草稿和版本。
+            key={provider.providerId}
+            providerId={provider.providerId}
+            providerName={getProviderFormLabel(provider)}
+            providerEnabled={provider.enabled}
+            providerAccess={provider.config.access}
+            models={models}
+            onTestModel={onTestModel ? handleTestModel : undefined}
+            onModelCommit={handleModelCommit}
+            onModelEnabledChange={handleModelEnabledChange}
+            onDeleteModel={handleDeleteModel}
+            onAddModel={handleAddModel}
+            onListRemoteModels={onListRemoteModels ? handleListRemoteModels : undefined}
+            onReorderModelIds={onReorderModelIds ? handleReorderModelIds : undefined}
+            settingsRevision={settingsRevision ?? 0}
+          />
+        )}
       </div>
     </div>
   );

@@ -96,6 +96,8 @@ export interface LCodeProtocolToolInputTransmissionState {
 export interface LCodeProtocolSessionRecord {
   preparationRepair?: import("@lcode/shared").WorktreeRepairContext;
   app: LCodeApp;
+  providerExecutionPolicy?: import("@lcode/shared").ProviderExecutionPolicy;
+  privacyProtectionEnabled?: boolean;
   memoryEnabled: boolean;
   memoryStorageLocation?: "profile" | "workspace";
   memoryStorageRevision?: number;

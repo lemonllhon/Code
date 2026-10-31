@@ -12,6 +12,8 @@ test(
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10_000);
+    // 冷启动 Vite 的模块编译可能超过交互超时；导航单独等待网络加载完成。
+    page.setDefaultNavigationTimeout(30_000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (entry) => {
@@ -85,6 +87,8 @@ test("OAuth picker is usable in English on a narrow screen", { timeout: 90_000 }
   const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(10_000);
+  // 冷启动 Vite 的模块编译可能超过交互超时；导航单独等待网络加载完成。
+  page.setDefaultNavigationTimeout(30_000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (entry) => {
@@ -116,6 +120,8 @@ test(
     const { browser, port } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(10_000);
+    // 冷启动 Vite 的模块编译可能超过交互超时；导航单独等待网络加载完成。
+    page.setDefaultNavigationTimeout(30_000);
     await page.goto(`http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?theme=light`);
     await page.getByRole("tab", { name: "OAuth", exact: true }).click();
     const trigger = page.getByTestId("oauth-channel-fixture");
@@ -156,6 +162,8 @@ test(
     const { browser, port } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
+    // 冷启动 Vite 的模块编译可能超过交互超时；导航单独等待网络加载完成。
+    page.setDefaultNavigationTimeout(30_000);
     await page.goto(`http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?sources=1`);
     await page.getByRole("tab", { name: "OAuth", exact: true }).click();
     await page.getByTestId("oauth-channel-fixture").click();
@@ -229,6 +237,8 @@ test(
     const { browser, port } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(10_000);
+    // 冷启动 Vite 的模块编译可能超过交互超时；导航单独等待网络加载完成。
+    page.setDefaultNavigationTimeout(30_000);
     await page.goto(
       `http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?sources=1&theme=light`,
     );
@@ -294,6 +304,8 @@ test(
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
+    // 冷启动 Vite 的模块编译可能超过交互超时；导航单独等待网络加载完成。
+    page.setDefaultNavigationTimeout(30_000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     t.after(() => assert.deepEqual(errors, [], diagnostics()));
@@ -336,6 +348,8 @@ test(
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
+    // 冷启动 Vite 的模块编译可能超过交互超时；导航单独等待网络加载完成。
+    page.setDefaultNavigationTimeout(30_000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     t.after(() => assert.deepEqual(errors, [], diagnostics()));

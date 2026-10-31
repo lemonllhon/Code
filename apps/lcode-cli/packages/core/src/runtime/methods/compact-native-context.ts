@@ -9,6 +9,7 @@ export function nativeModelScope(model: Model): string {
   return JSON.stringify([
     model.providerId,
     model.modelId,
+    model.privacyScope,
     model.options,
     model.nativeCompactionCapability?.scopeKey,
   ]);
@@ -42,7 +43,8 @@ export async function ensureNativeContextCompatible(
     model.compact &&
     model.nativeCompactionCapability?.status === "supported" &&
     model.nativeCompactionCapability.scopeKey === native.window.scopeKey &&
-    model.modelId === native.window.modelId
+    model.modelId === native.window.modelId &&
+    model.privacyScope === native.window.privacyScope
   )
     return;
   if (!runtime.sessionStore)

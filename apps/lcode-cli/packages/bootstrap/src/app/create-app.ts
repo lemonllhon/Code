@@ -1,4 +1,8 @@
 import { createNodeContextSourceAdapter } from "@lcode/adapters/context";
+import { ModelPrivacyOwner, withModelPrivacy } from "@lcode/adapters/model";
+import { prepareLCodeCredentialStore } from "@lcode/shared/node";
+import { resolveProviderExecutionPolicy } from "@lcode/shared/provider-execution-policy";
+import { join } from "node:path";
 import { createInMemorySessionEventStore } from "@lcode/adapters/storage";
 import { AgentRuntime, buildPluginReferenceCatalog } from "@lcode/core";
 import type { WorkflowJournalOwnerLease } from "@lcode/dynamic-workflow";
@@ -192,9 +196,38 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
     // 不再经 adapter 级 addStatusSink 喂信号：同一事件只能沿 ticket 喂一次。
     const workflowConcurrencyGovernor = getWorkflowConcurrencyGovernor();
     modelAdapter.setModelIoFullRetentionEnabled(options.modelIoFullRetentionEnabled ?? false);
+    let privacyCipher: ReturnType<typeof prepareLCodeCredentialStore> | undefined;
+    const privacyOwner = new ModelPrivacyOwner(
+      configuration.sessionStore,
+      () =>
+        (privacyCipher ??= prepareLCodeCredentialStore(
+          join(configuration.storageRoot, "credentials.json"),
+          { env: options.env },
+        )),
+    );
     providerModelRuntime = new ApiProviderModelRuntime({
       registry: options.providerRegistry,
       modelAdapter,
+      decorate: (model, target) =>
+        withModelPrivacy(model, {
+          owner: privacyOwner,
+          enabled: () =>
+            target.privacyProtectionEnabled?.() ?? runtimeConfig.privacyProtectionEnabled === true,
+          scope:
+            target.executionScope ??
+            (() => ({
+              sessionId,
+              workspaceIdentity: runtimeConfig.workspaceIdentity?.trim() || workingDirectory,
+              remoteSessionId: runtimeConfig.remoteSessionId,
+            })),
+          policy: () =>
+            resolveProviderExecutionPolicy(
+              // 调用快照显式缺席表示恢复全局默认，不能回落到旧会话配置。
+              target.executionPolicyDefaults
+                ? target.executionPolicyDefaults()
+                : runtimeConfig.providerExecutionPolicy,
+            ),
+        }),
     });
     providerModelRuntime.start();
     // model factory 提前到三条 workflow child 装配线之前构造：script workflow bridge、dwf actor
@@ -286,6 +319,7 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
       },
       resolveGitAccount: options.resolveGitAccount,
       resolveSessionShellSelection,
+      resolveSessionProviderPolicy: options.resolveProviderExecutionPolicy,
       permissionService,
       workflowPort: scriptWorkflowFacade.workflowPort,
       dynamicWorkflowRunPort,

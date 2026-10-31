@@ -34,22 +34,25 @@ export function useProviderUsageStats(
       loading: true,
       error: null,
     }));
-    void service.getProviderUsageSnapshot(JSON.parse(key) as ProviderUsageRequest).then(
-      (snapshot) => {
-        if (current) setState({ service, key, snapshot, loading: false, error: null });
-      },
-      (error: unknown) => {
-        if (!current) return;
-        const unavailable = error instanceof Error && error.message.includes("no_active_workspace");
-        setState({
-          service,
-          key,
-          snapshot: null,
-          loading: false,
-          error: unavailable ? "workspace" : "unavailable",
-        });
-      },
-    );
+    void Promise.resolve()
+      .then(() => service.getProviderUsageSnapshot(JSON.parse(key) as ProviderUsageRequest))
+      .then(
+        (snapshot) => {
+          if (current) setState({ service, key, snapshot, loading: false, error: null });
+        },
+        (error: unknown) => {
+          if (!current) return;
+          const unavailable =
+            error instanceof Error && error.message.includes("no_active_workspace");
+          setState({
+            service,
+            key,
+            snapshot: null,
+            loading: false,
+            error: unavailable ? "workspace" : "unavailable",
+          });
+        },
+      );
     return () => {
       current = false;
     };

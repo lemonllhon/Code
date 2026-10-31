@@ -1,3 +1,4 @@
+import { resolveModelCompactConfig } from "../../compact/execution-policy.js";
 import {
   CompactTrigger,
   CompactTimelineStatus,
@@ -47,6 +48,11 @@ export function scheduleBackgroundCompact(
   traceContext: TraceContext,
 ): Promise<void> | undefined {
   if (!backgroundCompactEligible(runtime)) return;
+  if (
+    model.executionPolicy?.context.background === false ||
+    model.executionPolicy?.context.enabled === false
+  )
+    return;
   const skip = (reason: string) =>
     runtime.logger?.info("Background compact skipped", {
       event: "compact.background.skipped",
@@ -60,14 +66,14 @@ export function scheduleBackgroundCompact(
   ];
   const messages = buildProviderRequestMessages({ entries, applyCacheControl: false }).messages;
   const config = {
-    ...runtime.config.compact,
+    ...resolveModelCompactConfig(runtime.config.compact, model),
     contextWindow: model.properties.contextWindow,
     maxOutputTokens: resolveNormalRequestMaxOutputTokens({
       modelMaxOutputTokens: model.optionSpecs.maxOutputTokens.max,
     }),
     workingContextTokens:
-      (runtime.config.compact?.workingContextTokens ?? DEFAULT_COMPACT_WORKING_CONTEXT_TOKENS) *
-      PREPARE_RATIO,
+      (resolveModelCompactConfig(runtime.config.compact, model).workingContextTokens ??
+        DEFAULT_COMPACT_WORKING_CONTEXT_TOKENS) * PREPARE_RATIO,
     modelContextBudgetStrategy: runtime.config.modelContextBudgetStrategy,
   };
   const decision = shouldAutoCompact({

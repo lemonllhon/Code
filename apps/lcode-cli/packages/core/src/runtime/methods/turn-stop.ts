@@ -1,3 +1,7 @@
+import {
+  contextPolicyObservationSchema,
+  executionPolicyObservationSchema,
+} from "@lcode/shared/provider-execution-policy";
 import { HookEventName, TurnMachineImpl, createMessageId, createPartId } from "../deps.js";
 import type { MessageId, Model, TraceContext } from "../deps.js";
 import { emptyTokenUsageInfo, toTokenUsageInfo } from "../helpers/index.js";
@@ -97,6 +101,25 @@ export async function persistCompletedAssistantStep(
       completed: Date.now(),
       finish: options.result.finishReason,
       tokens: persistedTokens,
+      metadata: {
+        ...(contextPolicyObservationSchema.safeParse(options.result.providerMetadata?.contextPolicy)
+          .success
+          ? {
+              contextPolicy: contextPolicyObservationSchema.parse(
+                options.result.providerMetadata?.contextPolicy,
+              ),
+            }
+          : {}),
+        ...(executionPolicyObservationSchema.safeParse(
+          options.result.providerMetadata?.executionPolicy,
+        ).success
+          ? {
+              privacy: executionPolicyObservationSchema.parse(
+                options.result.providerMetadata?.executionPolicy,
+              ),
+            }
+          : {}),
+      },
     },
     options.modelTraceContext,
     model,

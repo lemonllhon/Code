@@ -287,6 +287,10 @@ export function onCompactLifecycle(
                     id: `compact:${payload.operationId}`,
                     timestamp: payload.endedAt ?? ms(event),
                     kind: "compact",
+                    ...(payload.compressionMethod
+                      ? { compressionMethod: payload.compressionMethod }
+                      : {}),
+                    tokenSource: "estimate",
                     usedTokens: tokensAfter,
                     maxTokens: null,
                     ...(payload.preCompactTokenCount !== undefined

@@ -136,6 +136,7 @@ export class AgentRuntime {
   private resolveGitContext?: AgentRuntimeDeps["resolveGitContext"];
   private resolveGitAccount?: AgentRuntimeDeps["resolveGitAccount"];
   private resolveSessionShellSelection?: AgentRuntimeDeps["resolveSessionShellSelection"];
+  private resolveSessionProviderPolicy?: AgentRuntimeDeps["resolveSessionProviderPolicy"];
   private sessionShellPreparationRevision = 0;
   /** 模型请求准入端口；随每次模型请求进调用上下文。 */
   private modelRequestAdmission?: AgentRuntimeDeps["modelRequestAdmission"];
@@ -290,6 +291,7 @@ export class AgentRuntime {
     this.resolveGitContext = deps.resolveGitContext;
     this.resolveGitAccount = deps.resolveGitAccount;
     this.resolveSessionShellSelection = deps.resolveSessionShellSelection;
+    this.resolveSessionProviderPolicy = deps.resolveSessionProviderPolicy;
     this.modelRequestAdmission = deps.modelRequestAdmission;
     // 旧会话的选择缺失不能阻断历史恢复；不在这里制造默认模型。
     this.sessionModelSelection =

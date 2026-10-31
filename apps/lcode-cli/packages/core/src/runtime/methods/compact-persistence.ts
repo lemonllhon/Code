@@ -40,6 +40,7 @@ export function buildCompactTimelinePayload(
     summaryMessageId?: MessageId;
     tailStartMessageId?: MessageId;
     truePostCompactTokenCount?: number;
+    compressionMethod?: "summary" | "native" | "tool-results";
   },
 ): CompactTimelinePayload {
   const payload: CompactTimelinePayload = {
@@ -56,6 +57,7 @@ export function buildCompactTimelinePayload(
     startedAt: timeline.startedAt,
   };
   if (update.replace !== undefined) payload.replace = update.replace;
+  if (update.compressionMethod !== undefined) payload.compressionMethod = update.compressionMethod;
   if (update.reason !== undefined) payload.reason = update.reason;
   if (update.attempt !== undefined) payload.attempt = update.attempt;
   if (update.maxAttempts !== undefined) payload.maxAttempts = update.maxAttempts;
@@ -103,6 +105,7 @@ export async function persistCompactTimeline(
       preCompactTokenCount: payload.preCompactTokenCount,
       postCompactTokenCount: payload.postCompactTokenCount,
       truePostCompactTokenCount: payload.truePostCompactTokenCount,
+      compressionMethod: payload.compressionMethod,
       attempt: payload.attempt,
       maxAttempts: payload.maxAttempts,
       reason: payload.reason,

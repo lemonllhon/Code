@@ -50,6 +50,7 @@ export interface ContextCompactionTimelinePart extends TimelinePartBase {
   preCompactTokenCount?: number;
   postCompactTokenCount?: number;
   truePostCompactTokenCount?: number;
+  compressionMethod?: "summary" | "native" | "tool-results";
   attempt?: number;
   maxAttempts?: number;
   reason?: string;

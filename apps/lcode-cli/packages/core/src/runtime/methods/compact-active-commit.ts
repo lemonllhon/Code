@@ -166,6 +166,7 @@ export async function commitCompactConversationSummary(
         : undefined,
   });
   if (result.nativeWindow) compactBoundary.nativeWindow = result.nativeWindow;
+  compactBoundary.compressionMethod = result.nativeWindow ? "native" : "summary";
 
   throwIfTurnAborted(options.abortSignal);
   await this.persistCompactSummary(
@@ -191,6 +192,7 @@ export async function commitCompactConversationSummary(
   events.push(compactBoundaryEvent);
 
   const compactCompletedPayload = this.buildCompactTimelinePayload(compactTimeline, {
+    compressionMethod: compactBoundary.compressionMethod,
     ...(maxAttempts > 1 ? { attempt, maxAttempts } : {}),
     boundaryId: compactBoundary.boundaryId,
     endedAt: Date.now(),

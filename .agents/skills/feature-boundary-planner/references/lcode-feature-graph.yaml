@@ -42,6 +42,8 @@ nodes:
     codeSeeds:
       - file: apps/lcode-cli/packages/core/src/compact/working-budget.ts
         symbol: resolveCompactWorkingBudget
+      - file: apps/lcode-cli/packages/core/src/compact/policy.ts
+        symbol: shouldAutoCompact
       - file: apps/lcode-cli/packages/core/src/runtime/methods/microcompact.ts
         symbol: microcompactIfNeeded
       - file: apps/lcode-cli/packages/core/src/session-context/archived-tool-results.ts
@@ -599,6 +601,12 @@ nodes:
     codeSeeds:
       - file: packages/shared/src/lcode-protocol-v4/context-trend.ts
         symbol: mergeContextTrend
+      - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/session-context-trend.ts
+        symbol: contextTrendFromPersistedMessages
+      - file: packages/ui/src/v4/composer/SessionContextTrend.tsx
+        symbol: SessionContextTrend
+      - file: packages/ui/src/v4/composer/SessionContextTrendChart.tsx
+        symbol: SessionContextTrendChart
     invariants:
       - "Only same-session request and explicit compaction facts become bounded samples; historical unknown capacity stays null."
       - "Desktop continuous and mobile replayable use the same projection; inherited fork records are not new request samples."
@@ -1037,12 +1045,21 @@ nodes:
     codeSeeds:
       - file: packages/ui/src/settings/model-provider-section/SyncModelsDialog.tsx
         symbol: SyncModelsDialog
+      - file: packages/ui/src/settings/model-provider-section/ProviderManagement.tsx
+        symbol: ProviderManagement
+      - file: packages/ui/src/settings/model-provider-section/ProviderGlobalPolicyDialog.tsx
+        symbol: ProviderGlobalPolicyDialog
+      - file: packages/shared/src/provider-execution-policy.ts
+        symbol: resolveProviderExecutionPolicy
+      - file: apps/lcode-cli/packages/adapters/src/model/privacy-model.ts
+        symbol: withModelPrivacy
       - file: packages/ui/src/hooks/useModelProviders.ts
         symbol: useModelProviders
     invariants:
       - "Settings writes stay with the Local Host Provider Settings owner, not the active remote workspace."
       - "Temporary connectivity probes do not publish models; only successful results enter the existing provider mutation queue."
       - "Personal excludedModelIds records keep deleted inherited models absent until explicitly added again."
+      - "One global masking switch and one context/privacy policy cover every provider and API; selectors only filter observations."
   - id: service.provider-settings-owner
     kind: state-owner
     label: Provider settings and personal model membership owner

@@ -12,3 +12,5 @@ export * from "./ui-tars-action-codec.js";
 export * from "./ui-tars-model-executor.js";
 export { deleteModelIODebugRecords } from "./runner-debug-writer.js";
 export { deleteSessionRuntimeArtifacts } from "./session-runtime-artifacts.js";
+export { withModelPrivacy } from "./privacy-model.js";
+export { ModelPrivacyOwner, type PrivacyExecutionScope } from "./privacy-owner.js";

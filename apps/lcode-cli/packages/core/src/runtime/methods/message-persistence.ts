@@ -278,6 +278,7 @@ export async function persistAssistantMessage(
         error?: { name: string; data?: Record<string, unknown> };
         finish?: string;
         tokens?: ReturnType<typeof toTokenUsageInfo>;
+        metadata?: Record<string, unknown>;
       }
     | undefined,
   traceContext: TraceContext,
@@ -321,7 +322,7 @@ export async function persistAssistantMessage(
       tokens: update?.tokens ?? emptyTokenUsageInfo(),
       // 历史容量必须来自生成本条消息的冻结模型，不能在恢复时套用当前模型窗口。
       ...(model?.properties.contextWindow !== undefined
-        ? { metadata: { contextWindowTokens: model.properties.contextWindow } }
+        ? { metadata: { ...update?.metadata, contextWindowTokens: model.properties.contextWindow } }
         : {}),
       finish: update?.finish,
       semantics: {

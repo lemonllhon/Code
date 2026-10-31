@@ -5,12 +5,18 @@ import {
   type LCodeSessionRuntimePreferencesScope,
 } from "@lcode/shared";
 
-/** Called by the local Host; remote desktop authority deliberately keeps its existing wire shape. */
+/** 原 Host 偏好通道；未配置的新可选字段不改变默认报文形状。 */
 export function buildLocalSessionRuntimePreferences(
   settings: Partial<AppSettings>,
   scope: LCodeSessionRuntimePreferencesScope,
 ): LCodeSessionRuntimePreferencesResult {
   return {
+    ...(settings.providerExecutionPolicy
+      ? { providerExecutionPolicy: settings.providerExecutionPolicy }
+      : {}),
+    ...(settings.privacyProtectionEnabled !== undefined
+      ? { privacyProtectionEnabled: settings.privacyProtectionEnabled }
+      : {}),
     askUserQuestionAutoResolutionEnabled: settings.askUserQuestionAutoResolutionEnabled !== false,
     nativeSearchEnhancementsEnabled: settings.nativeSearchEnhancementsEnabled !== false,
     memoryEnabled: settings.memoryEnabled === true,
@@ -24,7 +30,7 @@ export function buildLocalSessionRuntimePreferences(
       ? { memoryStorageRevision: settings.memoryStorageRevision }
       : {}),
     modelContextBudgetStrategy: DEFAULT_LCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
-    // user-execution 只消费 Shell；不改变 runtime-materialization 的冻结上下文。
+    // Shell 仅在 user-execution 更新；全局执行策略由两个安全边界读取。
     ...(scope === "user-execution" && settings.integratedTerminalShell
       ? { integratedTerminalShell: settings.integratedTerminalShell }
       : {}),

@@ -74,6 +74,11 @@ test(
         memoryStorageLocation: "workspace",
         memoryStorageRevision: 1,
         memoryEnabled: true,
+        privacyProtectionEnabled: true,
+        providerExecutionPolicy: {
+          context: { mode: "custom", targetTokens: 96000 },
+          privacy: { emails: true },
+        },
       });
       assert.equal(
         (await collection.get(ISettingService).get()).memoryStorageLocation,
@@ -112,6 +117,11 @@ test(
           const result = await response;
           assert.ok(result.resolution.status === "resolved");
           assert.equal(result.resolution.preferences.memoryEnabled, true);
+          assert.equal(result.resolution.preferences.privacyProtectionEnabled, true);
+          assert.deepEqual(result.resolution.preferences.providerExecutionPolicy, {
+            context: { mode: "custom", targetTokens: 96000 },
+            privacy: { emails: true },
+          });
           assert.equal(
             Object.hasOwn(result.resolution.preferences, "memoryStorageLocation"),
             false,

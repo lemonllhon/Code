@@ -5,7 +5,8 @@ import {
 } from "./manual.js";
 import { groupByAssistantStartedRounds } from "./rounds.js";
 
-export const DEFAULT_COMPACT_WORKING_CONTEXT_TOKENS = 192_000;
+export { DEFAULT_CONTEXT_WORKING_TOKENS as DEFAULT_COMPACT_WORKING_CONTEXT_TOKENS } from "@lcode/shared/provider-execution-policy";
+import { DEFAULT_CONTEXT_WORKING_TOKENS as DEFAULT_COMPACT_WORKING_CONTEXT_TOKENS } from "@lcode/shared/provider-execution-policy";
 export const COMPACT_WORKING_HEADROOM_TOKENS = 32_000;
 export const MIN_COMPACT_RECLAIMABLE_TOKENS = 8_192;
 export const COMPACT_RECENT_ROUNDS_TO_PRESERVE = 2;

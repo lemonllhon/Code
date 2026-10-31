@@ -1,3 +1,4 @@
+import { providerManagementZhCN } from "./providerManagement.js";
 import { worktreeFlexibilityZhCN } from "./worktreeFlexibility.js";
 /** 中文翻译 */
 import { backupZhCN } from "./backup.js";
@@ -5,6 +6,7 @@ import { quickConversationZhCN } from "./quickConversation.js";
 import { petMarketZhCN } from "./petMarket.js";
 import { remoteDevicesZhCN } from "./remoteDevices.js";
 const zhCN: Record<string, string> = {
+  ...providerManagementZhCN,
   ...worktreeFlexibilityZhCN,
   ...backupZhCN,
   ...quickConversationZhCN,

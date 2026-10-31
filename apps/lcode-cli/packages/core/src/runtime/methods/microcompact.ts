@@ -1,3 +1,4 @@
+import { resolveModelCompactConfig } from "../../compact/execution-policy.js";
 import {
   CompactPhase,
   SessionEventType,
@@ -34,14 +35,14 @@ export async function microcompactIfNeeded(
     turnRequestState: TurnRequestState;
   },
 ): Promise<void> {
-  if (this.config.compact?.enabled === false) return;
+  if (resolveModelCompactConfig(this.config.compact, context.model).enabled === false) return;
   // 没有持久化原文所有者时不能默认清理，避免不可恢复的纯占位符。
   if (!this.sessionStore) return;
   throwIfTurnAborted(abortSignal);
 
   const autoConfig: AutoCompactPolicyConfig = {
     contextWindow: context.model.properties.contextWindow,
-    ...this.config.compact,
+    ...resolveModelCompactConfig(this.config.compact, context.model),
     maxOutputTokens: resolveNormalRequestMaxOutputTokens({
       modelMaxOutputTokens: context.model.optionSpecs.maxOutputTokens.max,
     }),

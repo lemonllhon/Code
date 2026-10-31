@@ -87,6 +87,7 @@ export type RevokeWorkspaceHookTrustInput =
 export type LCodeAppRuntimeConfigInput = AgentRuntimeConfig;
 
 export interface LCodeAppOptions {
+  resolveProviderExecutionPolicy?: AgentRuntimeDeps["resolveSessionProviderPolicy"];
   resolveGitContext?: AgentRuntimeDeps["resolveGitContext"];
   projectNativeCall?: AgentRuntimeDeps["projectNativeCall"];
   resolveGitAccount?: AgentRuntimeDeps["resolveGitAccount"];

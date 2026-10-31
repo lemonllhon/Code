@@ -10,6 +10,8 @@ test(
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10_000);
+    // 冷启动 Vite 的模块编译可能超过交互超时；导航单独等待网络加载完成。
+    page.setDefaultNavigationTimeout(30_000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     t.after(() => assert.deepEqual(errors, [], diagnostics()));
@@ -18,7 +20,7 @@ test(
     const accountDialog = page.getByTestId("oauth-provider-details");
     await accountDialog.waitFor();
     assert.equal(await page.getByRole("dialog").count(), 0);
-    await accountDialog.getByRole("tab", { name: "模型配置", exact: true }).click();
+    await accountDialog.getByRole("tab", { name: "模型", exact: true }).click();
     await accountDialog.getByRole("button", { name: "编辑模型配置", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "编辑模型配置", exact: true });
     await editor.getByLabel("上下文窗口", { exact: true }).fill("196608");
@@ -90,6 +92,7 @@ test(
     await editor.getByRole("button", { name: "取消", exact: true }).click();
     await editor.waitFor({ state: "detached" });
     await accountDialog.waitFor();
+    await accountDialog.getByRole("tab", { name: "连接", exact: true }).click();
     await accountDialog.getByRole("tab", { name: "已登录账号", exact: true }).click();
     assert.equal(await accountDialog.locator("[data-oauth-account]").count(), 2);
     const account = accountDialog.getByTestId("oauth-account-account-1");

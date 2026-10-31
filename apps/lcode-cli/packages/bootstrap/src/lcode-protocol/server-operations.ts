@@ -1,3 +1,4 @@
+import { requestSessionRuntimePreferences } from "./runtime-preferences.js";
 import { PROJECT_NATIVE_ROUTE_METHOD, projectNativeResultSchema } from "@lcode/shared";
 import { isReadOnlyChildTaskType, readChildInputFault } from "./child-session-policy.js";
 import {
@@ -43,7 +44,6 @@ import type { LCodeAgentMcpServer } from "@lcode/shared";
 import {
   DEFAULT_LCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
   DEFAULT_PROTOCOL_CAPABILITY_EXPOSURE_MODE,
-  LCODE_SESSION_RUNTIME_PREFERENCES_REQUEST_TIMEOUT_MS,
   getConversationMessageProjectionPolicy,
   lcodeProtocolErrorCodes,
   lcodeProtocolMethods,
@@ -58,7 +58,6 @@ import {
   lcodeSessionMessagesParamsSchema,
   lcodeSessionReadParamsSchema,
   lcodeSessionResumeParamsSchema,
-  lcodeSessionRuntimePreferencesResultSchema,
   lcodeSessionSendParamsSchema,
   lcodeSessionSetModeParamsSchema,
   lcodeSessionSetModelParamsSchema,
@@ -80,8 +79,6 @@ import {
   type LCodeSessionHistoryTarget,
   type LCodeSessionPersistence,
   type LCodeSessionResumeParams,
-  type LCodeSessionRuntimePreferencesResult,
-  type LCodeSessionRuntimePreferencesScope,
   type LCodeStateUpdatedNotification,
   type WorktreeRepairContext,
 } from "@lcode/shared";
@@ -170,6 +167,12 @@ type LCodeSessionRecordParams = (
 };
 
 interface SessionStartupPreferences {
+  privacyProtectionEnabled: boolean;
+  providerExecutionPolicy?: import("@lcode/shared").ProviderExecutionPolicy;
+  resolveProviderExecutionPolicy: (trace: TraceContext) => Promise<{
+    policy?: import("@lcode/shared").ProviderExecutionPolicy;
+    privacyProtectionEnabled: boolean;
+  }>;
   memoryEnabled: boolean;
   memoryStorageLocation: "profile" | "workspace";
   memoryStorageRevision: number;
@@ -1361,12 +1364,19 @@ async function createSessionWithProjection<T>(
   const recordStartedAt = Date.now();
   const record = await materializeSessionRecord(
     context,
-    { ...params, workspace, mcpServers: preparedExecution.mcpServers, preparedSessionTitle,
-      ...(preparedExecution.worktreeRepair ? {
-        worktreeRepair: preparedExecution.worktreeRepair, taskType: "worktree_repair",
-        titleGenerationEnabled: false,
-        toolAllowlist: ["Read", "Write", "Edit", "Bash", "Grep", "Glob"],
-      } : {}),
+    {
+      ...params,
+      workspace,
+      mcpServers: preparedExecution.mcpServers,
+      preparedSessionTitle,
+      ...(preparedExecution.worktreeRepair
+        ? {
+            worktreeRepair: preparedExecution.worktreeRepair,
+            taskType: "worktree_repair",
+            titleGenerationEnabled: false,
+            toolAllowlist: ["Read", "Write", "Edit", "Bash", "Grep", "Glob"],
+          }
+        : {}),
     },
     sessionId,
     false,
@@ -3311,82 +3321,6 @@ function resolveProtocolBashShellSelection(
   }).selection;
 }
 
-async function requestSessionRuntimePreferences(
-  context: LCodeProtocolAgentServerContext,
-  sessionId: SessionId,
-  scope: LCodeSessionRuntimePreferencesScope,
-  trace?: LCodeProtocolTrace,
-): Promise<LCodeSessionRuntimePreferencesResult> {
-  const startedAt = Date.now();
-  // LCodeProtocolTrace.traceId 是协议层的 string；LogContext 需要 branded TraceId，
-  // 按本文件既有惯例断言收口，避免多处日志构造重复转换。
-  const traceId = trace?.traceId as TraceId | undefined;
-  context.logger?.debug("LCode Protocol runtime preferences request started", {
-    event: "lcode_protocol.runtime_preferences.request_started",
-    module: "bootstrap.lcode_protocol",
-    scope,
-    sessionId,
-    traceId,
-  });
-  try {
-    const result = await context.requestClient(
-      lcodeProtocolMethods.sessionRequestRuntimePreferences,
-      { sessionId, scope },
-      lcodeSessionRuntimePreferencesResultSchema,
-      {
-        timeoutMs: LCODE_SESSION_RUNTIME_PREFERENCES_REQUEST_TIMEOUT_MS,
-        ...(trace ? { trace } : {}),
-      },
-    );
-    context.logger?.debug("LCode Protocol runtime preferences response received", {
-      durationMs: Math.max(0, Date.now() - startedAt),
-      event: "lcode_protocol.runtime_preferences.response_received",
-      module: "bootstrap.lcode_protocol",
-      scope,
-      sessionId,
-      traceId,
-    });
-    return result;
-  } catch (error) {
-    const errorCode = error instanceof ProtocolRequestError ? error.code : undefined;
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    const diagnostic = {
-      durationMs: Math.max(0, Date.now() - startedAt),
-      errorCode,
-      errorMessage,
-      event: "lcode_protocol.runtime_preferences.request_failed",
-      module: "bootstrap.lcode_protocol",
-      scope,
-      sessionId,
-      traceId,
-    };
-    if (errorCode === -32022) {
-      // 诊断：偏好请求超时发生在 runtime 注册前；记录 session/scope，区分
-      // “Host 没收到/没回包”和“恢复过程中其他阶段失败”。
-      context.logger?.warn("LCode Protocol runtime preferences request timed out", diagnostic);
-    } else if (errorCode !== -32601 && errorCode !== -32020) {
-      context.logger?.warn("LCode Protocol runtime preferences request failed", diagnostic);
-    } else {
-      context.logger?.debug(
-        "LCode Protocol runtime preferences compatibility fallback",
-        diagnostic,
-      );
-    }
-    if (error instanceof ProtocolRequestError && (error.code === -32601 || error.code === -32020)) {
-      // 兼容旧 Host 或无 Host 的纯 CLI 创建路径；Memory 服从产品默认关闭，
-      // 增强搜索维持原有默认开启，其他协议/传输错误仍阻止 runtime 创建。
-      return {
-        askUserQuestionAutoResolutionEnabled: true,
-        memoryEnabled: false,
-        modelContextBudgetStrategy: DEFAULT_LCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
-        nativeSearchEnhancementsEnabled: true,
-        sessionRecallEnabled: false,
-      };
-    }
-    throw error;
-  }
-}
-
 async function resolveSessionStartupPreferences(
   context: LCodeProtocolAgentServerContext,
   sessionId: SessionId,
@@ -3402,8 +3336,23 @@ async function resolveSessionStartupPreferences(
     );
     return resolveProtocolBashShellSelection(context, executionPreferences.integratedTerminalShell);
   };
+  const resolveProviderExecutionPolicy = async (trace: TraceContext) => {
+    const preferences = await requestSessionRuntimePreferences(
+      context,
+      sessionId,
+      "user-execution",
+      { traceId: trace.traceId },
+    );
+    return {
+      policy: preferences.providerExecutionPolicy,
+      privacyProtectionEnabled: preferences.privacyProtectionEnabled === true,
+    };
+  };
   if (source.kind === "inherit") {
     return {
+      providerExecutionPolicy: source.parent.providerExecutionPolicy,
+      privacyProtectionEnabled: source.parent.privacyProtectionEnabled === true,
+      resolveProviderExecutionPolicy,
       memoryEnabled: source.parent.memoryEnabled,
       memoryStorageLocation: source.parent.memoryStorageLocation ?? "profile",
       memoryStorageRevision: source.parent.memoryStorageRevision ?? 0,
@@ -3425,6 +3374,9 @@ async function resolveSessionStartupPreferences(
     runtimePreferences.askUserQuestionAutoResolutionEnabled,
   );
   return {
+    providerExecutionPolicy: runtimePreferences.providerExecutionPolicy,
+    privacyProtectionEnabled: runtimePreferences.privacyProtectionEnabled === true,
+    resolveProviderExecutionPolicy,
     memoryEnabled: runtimePreferences.memoryEnabled,
     memoryStorageLocation: runtimePreferences.memoryStorageLocation ?? "profile",
     memoryStorageRevision: runtimePreferences.memoryStorageRevision ?? 0,
@@ -3512,6 +3464,8 @@ async function createRecord(
       toolDisallowlist: "toolDenylist" in params ? params.toolDenylist : undefined,
       nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,
       modelContextBudgetStrategy: startupPreferences.modelContextBudgetStrategy,
+      providerExecutionPolicy: startupPreferences.providerExecutionPolicy,
+      privacyProtectionEnabled: startupPreferences.privacyProtectionEnabled,
       // Memory Settings 是现有 CLI features.memory/use 之外的总开关。只在关闭时
       // 写入 override，避免开启值反向覆盖用户已有的 CLI 禁用配置。
       memory: {
@@ -3585,6 +3539,7 @@ async function createRecord(
     // 只接入 Host 已开放的工具面；缺省不注入。复用现行异步工厂，
     // 不恢复旧 deferred ModelAdapter/Registry overlay，也不改变 Session Selection。
     resolveBashShellSelection: startupPreferences.resolveBashShellSelection,
+    resolveProviderExecutionPolicy: startupPreferences.resolveProviderExecutionPolicy,
     // browser-use：agent.browsers.* 经此把命令转成 interaction/browserExecute 反向请求。
     browserControlPort: context.browserControlPort,
     // Protocol server 是受信任的 Desktop/Web/Mobile Host；灰度开关由这里显式注入，
@@ -3609,10 +3564,14 @@ async function createRecord(
   try {
     const now = Date.now();
     const record: LCodeProtocolSessionRecord = {
-      ...(params.worktreeRepair && "kind" in params.worktreeRepair ? { preparationRepair: params.worktreeRepair } : {}),
+      ...(params.worktreeRepair && "kind" in params.worktreeRepair
+        ? { preparationRepair: params.worktreeRepair }
+        : {}),
       app,
       createdAt: now,
       eventStore,
+      providerExecutionPolicy: startupPreferences.providerExecutionPolicy,
+      privacyProtectionEnabled: startupPreferences.privacyProtectionEnabled,
       memoryEnabled: startupPreferences.memoryEnabled,
       memoryStorageLocation: startupPreferences.memoryStorageLocation,
       memoryStorageRevision: startupPreferences.memoryStorageRevision,

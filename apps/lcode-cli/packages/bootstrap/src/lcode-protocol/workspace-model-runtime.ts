@@ -1,3 +1,5 @@
+import { createSessionId } from "@lcode/contracts";
+import { requestSessionRuntimePreferences } from "./runtime-preferences.js";
 /* eslint-disable max-lines -- workspace 模型协议与兼容请求处理仍集中在本文件。 */
 import { createInMemorySessionEventStore } from "@lcode/adapters/storage";
 import type { ModelSelection } from "@lcode/contracts";
@@ -83,11 +85,27 @@ export async function createWorkspaceLCodeApp(
   workspace: LCodeWorkspaceRef,
   options: Omit<LCodeAppOptions, "providerRegistry">,
 ): Promise<LCodeApp> {
+  const sessionId = options.sessionId ?? createSessionId();
   const providerRuntimeHeadersPort =
     options.providerRuntimeHeadersPort ??
     createProviderRuntimeHeadersPort(context, originWorkspaceRef(workspace));
   return context.deps.createLCodeApp({
     ...options,
+    sessionId,
+    resolveProviderExecutionPolicy:
+      options.resolveProviderExecutionPolicy ??
+      (async (trace) => {
+        const preferences = await requestSessionRuntimePreferences(
+          context,
+          sessionId,
+          "user-execution",
+          { traceId: trace.traceId },
+        );
+        return {
+          policy: preferences.providerExecutionPolicy,
+          privacyProtectionEnabled: preferences.privacyProtectionEnabled === true,
+        };
+      }),
     withWorkflowRunOwner: options.sessionId
       ? context.createWorkflowRunOwnerRouter?.(options.sessionId, workspace)
       : undefined,

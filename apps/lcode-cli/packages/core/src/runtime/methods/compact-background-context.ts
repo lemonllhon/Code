@@ -34,6 +34,8 @@ export function backgroundIdentity(
       model.options,
       model.properties,
       model.nativeCompactionCapability,
+      model.executionPolicy,
+      model.privacyScope,
     ]),
     entries,
   };
@@ -86,6 +88,7 @@ export function backgroundAttempt(
 ): CompactConversationAttempt {
   const preCompactTokenCount = estimateRuntimeEntryTokens(entries);
   return {
+    policyIdentity: backgroundIdentity(runtime, model, entries).model,
     activeEntries: entries,
     compactModel: model,
     compactTools: [],

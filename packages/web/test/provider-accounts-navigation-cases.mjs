@@ -10,6 +10,8 @@ test(
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
+    // 冷启动 Vite 的模块编译可能超过交互超时；导航单独等待网络加载完成。
+    page.setDefaultNavigationTimeout(30_000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     t.after(() => assert.deepEqual(errors, [], diagnostics()));
@@ -52,6 +54,8 @@ test(
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10_000);
+    // 冷启动 Vite 的模块编译可能超过交互超时；导航单独等待网络加载完成。
+    page.setDefaultNavigationTimeout(30_000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (entry) => {
@@ -63,6 +67,7 @@ test(
     await provider.click();
     await page.getByTestId("oauth-provider-details").waitFor();
     assert.equal(await page.getByRole("dialog").count(), 0);
+    await page.getByRole("tab", { name: "连接", exact: true }).click();
     await page.getByRole("tab", { name: "已登录账号", exact: true }).click();
     await page.getByTestId("oauth-account-account-2").waitFor();
     assert.equal(await page.locator("[data-oauth-account]").count(), 2);

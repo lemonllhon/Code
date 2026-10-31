@@ -26,7 +26,9 @@
     "./workspace-hook-discovery": "./src/workspace-hook-discovery.ts",
     "./workspace-hook-mutation": "./src/workspace-hook-mutation.ts",
     "./workspace-hook-review-monotonicity": "./src/workspace-hook-review-monotonicity.ts",
-    "./workspace-hook-trust-store-file": "./src/workspace-hook-trust-store-file.ts"
+    "./workspace-hook-trust-store-file": "./src/workspace-hook-trust-store-file.ts",
+    "./provider-execution-policy": "./src/provider-execution-policy.ts",
+    "./privacy-rules": "./src/privacy-rules.ts"
   },
   "scripts": {
     "lint": "oxlint",

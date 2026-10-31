@@ -1,3 +1,6 @@
+import { shouldAutoCompact } from "../../compact/policy.js";
+import { resolveModelCompactConfig } from "../../compact/execution-policy.js";
+import { DEFAULT_CONTEXT_WORKING_TOKENS } from "@lcode/shared/provider-execution-policy";
 import { beginLocalTurnPreparation } from "@lcode/contracts";
 import { runWithModelInvocationContext, traceContextToLogContext } from "../deps.js";
 import {
@@ -23,6 +26,20 @@ export async function runModelTextRequest(
 ): Promise<RuntimeModelTextResult> {
   const finishAssembly = beginLocalTurnPreparation(options.traceContext, "request_assembly");
   const model = options.model;
+  const compactConfig = resolveModelCompactConfig(this.config.compact, model);
+  const decision = shouldAutoCompact({
+    messages: options.messages,
+    config: {
+      ...compactConfig,
+      contextWindow: model.properties.contextWindow,
+      maxOutputTokens: options.maxOutputTokens,
+    },
+  });
+  const contextPolicy = {
+    enabled: compactConfig.enabled !== false,
+    thresholdTokens: decision.threshold,
+    workingTargetTokens: compactConfig.workingContextTokens ?? DEFAULT_CONTEXT_WORKING_TOKENS,
+  };
   const executionModelSelection = {
     providerId: model.providerId,
     modelId: model.modelId,
@@ -142,12 +159,13 @@ export async function runModelTextRequest(
     });
     return {
       ...result,
+      providerMetadata: { ...result.providerMetadata, contextPolicy },
       ...(contextUsageBreakdown.length > 0 ? { contextUsageBreakdown } : {}),
       toolCalls: normalizedToolCalls,
     };
   }
 
-  return await consumeModelTextStream.call(this, options, {
+  const streamed = await consumeModelTextStream.call(this, options, {
     contextUsageBreakdown,
     executionModelSelection,
     finishAssembly,
@@ -155,4 +173,5 @@ export async function runModelTextRequest(
     modelInvocationContext,
     modelRequest,
   });
+  return { ...streamed, providerMetadata: { ...streamed.providerMetadata, contextPolicy } };
 }

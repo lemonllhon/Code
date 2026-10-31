@@ -1,3 +1,4 @@
+import { providerManagementEnUS } from "./providerManagement.js";
 import { worktreeFlexibilityEnUS } from "./worktreeFlexibility.js";
 /** English translations */
 import { backupEnUS } from "./backup.js";
@@ -5,6 +6,7 @@ import { quickConversationEnUS } from "./quickConversation.js";
 import { petMarketEnUS } from "./petMarket.js";
 import { remoteDevicesEnUS } from "./remoteDevices.js";
 const enUS: Record<string, string> = {
+  ...providerManagementEnUS,
   ...worktreeFlexibilityEnUS,
   ...backupEnUS,
   ...quickConversationEnUS,

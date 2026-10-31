@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import { contextPolicyObservationSchema, executionPolicyObservationSchema } from "@lcode/shared";
 import type { ProviderUsageQueryInput } from "@lcode/contracts";
 import {
   providerUsageRequestSchema,
@@ -112,7 +113,15 @@ export async function queryProviderUsage(
   );
   const modelExpression = "lcode_oauth_model_alias(model_id)";
   const clauses = [
-    "provider_id like 'oauth:%'",
+    ...(request.connectionType === "all"
+      ? ["provider_id != ''"]
+      : request.connectionType === "api-key"
+        ? [
+            "provider_id != ''",
+            "provider_id not like 'oauth:%'",
+            "provider_id not like 'account:%'",
+          ]
+        : ["provider_id like 'oauth:%'"]),
     "status != 'running'",
     "started_at >= ?",
     "started_at <= ?",
@@ -198,14 +207,29 @@ export async function queryProviderUsage(
     case when usage_known = 1 then computed_total_tokens else null end as totalTokens,
     case when usage_known = 1 then input_tokens else null end as inputTokens,
     case when usage_known = 1 then output_tokens else null end as outputTokens,
+    context_used_tokens as contextUsedTokens, context_window_tokens as contextWindowTokens,
+    raw_usage_json as policyMetadata,
     retry_count as retryCount, error_code as errorCode from model_usage where ${where}
     order by started_at desc, id desc limit ? offset ?`)
     .all(...values, request.limit, request.offset)
-    .map((row) => ({
-      ...row,
-      authChannelId: channel(row),
-      errorCode: errorCode(row.errorCode, row.status),
-    }));
+    .map(({ policyMetadata, ...row }) => {
+      let metadata: Record<string, unknown> = {};
+      try {
+        const parsed: unknown = JSON.parse(String(policyMetadata ?? "{}"));
+        if (parsed && typeof parsed === "object") metadata = parsed as Record<string, unknown>;
+      } catch {
+        /* 旧账本无合法 JSON 时保留未知，不回填当前策略。 */
+      }
+      const contextPolicy = contextPolicyObservationSchema.safeParse(metadata.contextPolicy);
+      const privacy = executionPolicyObservationSchema.safeParse(metadata.privacy);
+      return {
+        ...row,
+        ...(contextPolicy.success ? { contextPolicy: contextPolicy.data } : {}),
+        ...(privacy.success ? { privacy: privacy.data } : {}),
+        authChannelId: channel(row),
+        errorCode: errorCode(row.errorCode, row.status),
+      };
+    });
   return providerUsageSnapshotSchema.parse({
     source: "agent-db",
     range: request.range,

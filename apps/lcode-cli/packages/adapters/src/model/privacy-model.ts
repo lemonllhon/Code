@@ -1,0 +1,209 @@
+import { createHash } from "node:crypto";
+import type { Model, ModelRequest, ModelResult } from "@lcode/contracts";
+import type { EffectiveProviderExecutionPolicy, ExecutionPolicyObservation } from "@lcode/shared";
+import { PrivacyEngine, PrivacyTextRestorer } from "./privacy-engine.js";
+import { ModelPrivacyOwner, type PrivacyExecutionScope } from "./privacy-owner.js";
+
+export interface PrivacyModelOptions {
+  enabled?: () => boolean;
+  owner: ModelPrivacyOwner;
+  scope(): PrivacyExecutionScope;
+  policy(): EffectiveProviderExecutionPolicy;
+}
+function strings(value: unknown, convert: (text: string) => string, depth = 0): unknown {
+  if (depth > 64) throw new Error("Privacy value depth exceeded");
+  if (typeof value === "string") return convert(value);
+  if (Array.isArray(value)) return value.map((v) => strings(v, convert, depth + 1));
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, strings(v, convert, depth + 1)]),
+    );
+  return value;
+}
+function project(request: ModelRequest, engine: PrivacyEngine): ModelRequest {
+  return {
+    ...request,
+    messages: request.messages.map((message) => ({
+      ...message,
+      content:
+        typeof message.content === "string"
+          ? engine.mask(message.content)
+          : message.content.map((block) => {
+              if (block.type === "text") return { ...block, text: engine.mask(block.text) };
+              if (block.type === "file" && block.text !== undefined)
+                return { ...block, text: engine.mask(block.text) };
+              if (block.type === "reasoning" && engine.mask(block.text) !== block.text)
+                throw new Error(
+                  "Privacy cannot rewrite signed reasoning; start a portable context",
+                );
+              return block;
+            }),
+      ...(message.toolCalls
+        ? {
+            toolCalls: message.toolCalls.map((call) => ({
+              ...call,
+              input: strings(call.input, (t) => engine.mask(t)),
+            })),
+          }
+        : {}),
+    })),
+    tools: request.tools?.map((tool) => ({
+      ...tool,
+      ...(tool.description ? { description: engine.mask(tool.description) } : {}),
+    })),
+  };
+}
+function restoreResult(
+  result: ModelResult,
+  engine: PrivacyEngine,
+  observation: ExecutionPolicyObservation,
+): ModelResult {
+  return {
+    ...result,
+    text: engine.restore(result.text),
+    toolCalls: result.toolCalls?.map((call) => ({
+      ...call,
+      input: strings(call.input, (t) => engine.restore(t, true)),
+    })),
+    toolResults: result.toolResults?.map((call) => ({
+      ...call,
+      input: strings(call.input, (t) => engine.restore(t, true)),
+      output: strings(call.output, (t) => engine.restore(t)),
+    })),
+    providerMetadata: { ...result.providerMetadata, executionPolicy: observation },
+  };
+}
+
+/** 包装原模型而不发送请求；所有实际 IO、重试与结算仍在原 Runner 内。 */
+export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Model {
+  const key = () =>
+    options.owner.scopeKey(options.scope(), String(model.providerId), options.policy());
+  const prepare = async (request: ModelRequest) => {
+    const scope = options.scope(),
+      policy = options.policy();
+    const scopeKey = options.owner.scopeKey(scope, String(model.providerId), policy);
+    if (request.nativeContext && request.nativeContext.window.privacyScope !== scopeKey)
+      throw new Error("Native privacy scope changed; portable recovery required");
+    const engine = await options.owner.get(scope, scopeKey, policy);
+    request.abortSignal?.throwIfAborted();
+    const start = performance.now();
+    const projected = project(request, engine);
+    const sent = JSON.stringify({ messages: projected.messages, tools: projected.tools });
+    const issued = sent.match(/\{\{LCODE_[A-Z]+_[a-f0-9]{32}\}\}/gu) ?? [];
+    // 映射先落盘再发送：模型返回不透明原生窗口后，重启仍能还原它引用的占位符。
+    await options.owner.persist(scope, scopeKey, engine, request.abortSignal);
+    const observation: ExecutionPolicyObservation = {
+      revision: createHash("sha256").update(JSON.stringify(policy)).digest("hex"),
+      maskedValues: new Set(issued).size,
+      maskedPlaces: issued.length,
+      maskingMs: performance.now() - start,
+      inputBytes: Buffer.byteLength(
+        JSON.stringify({ messages: request.messages, tools: request.tools }),
+      ),
+      sentBytes: Buffer.byteLength(sent),
+    };
+    return { projected, engine, observation, scopeKey };
+  };
+  return {
+    ...model,
+    providerId: model.providerId,
+    modelId: model.modelId,
+    displayName: model.displayName,
+    properties: model.properties,
+    optionSpecs: model.optionSpecs,
+    options: model.options,
+    get executionPolicy() {
+      return options.policy();
+    },
+    get privacyScope() {
+      return options.enabled?.() === false ? undefined : key();
+    },
+    get nativeCompactionCapability() {
+      if (options.scope().lifetime === "request")
+        return { status: "unsupported" as const, reason: "request_scoped_privacy" };
+      return options.policy().context.native === "generic"
+        ? { status: "unsupported" as const, reason: "user_generic_policy" }
+        : model.nativeCompactionCapability;
+    },
+    bind(values) {
+      return withModelPrivacy(model.bind(values), options);
+    },
+    async generateText(request) {
+      if (options.enabled?.() === false) return model.generateText(request);
+      const { projected, engine, observation } = await prepare(request);
+      return restoreResult(await model.generateText(projected), engine, observation);
+    },
+    async *streamText(request) {
+      if (options.enabled?.() === false) {
+        yield* model.streamText(request);
+        return;
+      }
+      const { projected, engine, observation } = await prepare(request);
+      const text = new Map<string, PrivacyTextRestorer>(),
+        tools = new Map<string, PrivacyTextRestorer>();
+      const stream = (id: string, map: Map<string, PrivacyTextRestorer>, json = false) => {
+        let r = map.get(id);
+        if (!r) {
+          r = new PrivacyTextRestorer(engine, json);
+          map.set(id, r);
+        }
+        return r;
+      };
+      for await (const event of model.streamText(projected)) {
+        if (event.type === "text_delta") {
+          const restored = stream(event.id ?? "", text).push(event.text);
+          if (restored) yield { ...event, text: restored };
+        } else if (event.type === "text_end") {
+          // 各文本块可以交错；结束一个块不能提前清空另一个块尚未拼全的占位符。
+          for (const [id, r] of text) {
+            if (event.id !== undefined && event.id !== id) continue;
+            const tail = r.finish();
+            if (tail) yield { type: "text_delta", ...(id ? { id } : {}), text: tail };
+            text.delete(id);
+          }
+          yield event;
+        } else if (event.type === "tool_input_delta") {
+          const delta = stream(event.id, tools, true).push(event.delta);
+          if (delta) yield { ...event, delta };
+        } else if (event.type === "tool_input_end") {
+          const tail = tools.get(event.id)?.finish();
+          if (tail) yield { type: "tool_input_delta", id: event.id, delta: tail };
+          tools.delete(event.id);
+          yield event;
+        } else if (event.type === "tool_call")
+          yield {
+            ...event,
+            toolCall: {
+              ...event.toolCall,
+              input: strings(event.toolCall.input, (t) => engine.restore(t, true)),
+            },
+          };
+        else if (event.type === "finish") {
+          for (const [id, r] of text) {
+            const tail = r.finish();
+            if (tail) yield { type: "text_delta", ...(id ? { id } : {}), text: tail };
+          }
+          text.clear();
+          yield {
+            ...event,
+            providerMetadata: { ...event.providerMetadata, executionPolicy: observation },
+          };
+        } else yield event;
+      }
+    },
+    ...(model.compact
+      ? {
+          async compact(request: ModelRequest) {
+            if (options.scope().lifetime === "request")
+              throw new Error("Request-scoped privacy cannot produce a reusable native window");
+            if (options.enabled?.() === false) return model.compact!(request);
+            const { projected, scopeKey } = await prepare(request);
+            const result = await model.compact!(projected);
+            return result.status === "compacted"
+              ? { ...result, window: { ...result.window, privacyScope: scopeKey } }
+              : result;
+          },
+        }
+      : {}),
+  };
+}

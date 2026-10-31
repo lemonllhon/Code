@@ -367,3 +367,5 @@ export * from "./tool-artifact-uri.js";
 export * from "./usage-model-aliases.js";
 export * from "./quickConversationWindow.js";
 export * from "./worktreeCreation.js";
+export * from "./provider-execution-policy.js";
+export * from "./privacy-rules.js";
