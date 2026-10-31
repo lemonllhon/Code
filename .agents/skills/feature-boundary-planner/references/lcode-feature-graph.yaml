@@ -321,6 +321,21 @@ nodes:
       - "Removing a profile retains project history and active attachments; an address change creates another profile instead of retargeting existing members. Mixed members retain individual device identities; compatibility paths describe the origin only."
       - "Native Read/Write/Edit/Glob/Grep/Bash/Git choose the accepted primary or explicit projectMemberId before permission and execution. Ambiguous cross-device paths fail closed."
       - "The window Host signs frozen attachment generations; protocol native adapters own IO resources, not accepted inputs. Background reads/cancel retain the original target; remote reconnect groups freeze current saved profiles."
+  - id: boundary.remote-bootstrap-user-shell
+    kind: boundary
+    label: Remote bootstrap Shell and selected-user file IO
+    aliases: [远程启动Shell, WSL二次解析, root普通用户, 远程账号HOME]
+    codeSeeds:
+      - file: packages/server/src/remote/posixShell.ts
+        symbol: buildPosixShellArgs
+      - file: packages/server/src/remote/wsl-backend.ts
+        symbol: buildWslArgs
+      - file: packages/desktop/src/host/remoteWorkspaceServiceCollection.ts
+        symbol: createRemoteWorkspaceServiceCollection
+    invariants:
+      - "SSH, WSL and Docker bootstrap use non-login POSIX Shell semantics; WSL --exec preserves argv without a default-shell reparse."
+      - "WSL upload, exists, readFile and exec use the resolved distro/user; UNC default-user file access cannot bypass this owner."
+      - "Remote execution preferences exclude local integratedTerminalShell paths. Existing identity, lease and desktop/mobile delivery owners remain unchanged."
   - id: capability.ssh-settings-proxy
     kind: capability
     label: SSH proxy selection reuses the local Settings proxy library
@@ -2219,6 +2234,11 @@ nodes:
       - "Menus append editable drafts through the scoped existing receiver; only an explicit send admits context."
       - "Capsule IDs are independent typed references and never share URLs; the target store validates source history again."
 edges:
+  - from: capability.remote-device-management
+    to: boundary.remote-bootstrap-user-shell
+    type: connects-through
+    rank: must-inspect
+    condition: Connection bootstrap and file operations must preserve the selected execution identity.
   - from: capability.context-compression
     to: capability.conversation-runtime
     type: uses-existing-runtime-owner

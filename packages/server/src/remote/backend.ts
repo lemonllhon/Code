@@ -30,6 +30,8 @@ export interface RemoteUploadOptions {
 }
 
 export interface IRemoteBackend extends IDisposable {
+  // 身份边界：所有文件 IO 与 exec 必须使用同一个连接账号；bootstrap 固定非 login POSIX Shell。
+  // exec 的源码只由目标 Shell 解析一次，不能让中间默认 Shell 提前展开变量或命令替换。
   /** WSL 可选的运行时网络解析；其它远端类型保持未注入。 */
   resolveRuntimeProxy?(proxyUrl: string): Promise<string>;
   /** 等待当前 backend 自己创建的底层进程/连接完成回收；不允许扩大到共享运行时。 */

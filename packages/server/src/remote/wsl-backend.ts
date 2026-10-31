@@ -1,9 +1,9 @@
-/* oxlint-disable max-lines -- WSL backend 同时承载探测、路径解析、兼容 UNC 与可取消流式上传。 */
+/* oxlint-disable max-lines -- WSL backend 集中维护身份探测、可取消上传和所拥有子进程的释放屏障。 */
 import { spawn, execFile } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { access, copyFile, mkdir, readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
-import { dirname, posix } from "node:path";
+import { posix } from "node:path";
 import type { WSLConnectOptions } from "@lcode/shared";
 import type {
   IRemoteBackend,
@@ -12,6 +12,11 @@ import type {
   StdioStream,
 } from "@lcode/server/remote/backend.js";
 import { createCloseEventController } from "@lcode/server/remote/closeEvent.js";
+import {
+  buildPosixShellArgs,
+  quotePosixShellArg,
+  resolvePosixHomePath,
+} from "@lcode/server/remote/posixShell.js";
 import {
   normalizeRemoteArch,
   normalizeRemotePlatform,
@@ -42,10 +47,6 @@ export interface ResolvedWSLIdentity {
 
 const WSL_COMMAND = "wsl.exe";
 const WSL_EXEC_MAX_BUFFER = 8 * 1024 * 1024;
-
-function quotePosixShellArg(value: string): string {
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
-}
 
 function decodeWslOutput(buffer: Buffer): string {
   if (buffer.length === 0) {
@@ -79,42 +80,10 @@ export function buildWslArgs(
     args.push("-u", userName);
   }
 
-  args.push("--", ...commandArgs);
+  // `--` 仍经过发行版默认 Shell，会提前展开命令源码的 $()/变量并破坏引号。
+  // --exec 直接交付 argv，只有明确选择的 /bin/sh 解析一次源码。
+  args.push("--exec", ...commandArgs);
   return args;
-}
-
-function toWslUncCandidates(linuxPath: string, distroName: string): string[] {
-  const normalizedPath = linuxPath.replaceAll("\\", "/");
-  const pathSegments = normalizedPath.split("/").filter(Boolean);
-  const suffix = pathSegments.length > 0 ? `\\${pathSegments.join("\\")}` : "";
-  return [`\\\\wsl.localhost\\${distroName}${suffix}`, `\\\\wsl$\\${distroName}${suffix}`];
-}
-
-async function accessAnyPath(paths: string[]): Promise<string | null> {
-  for (const path of paths) {
-    try {
-      await access(path);
-      return path;
-    } catch {
-      // 继续尝试下一个候选路径。
-    }
-  }
-
-  return null;
-}
-
-async function copyFileToAnyPath(sourcePath: string, targetPaths: string[]): Promise<boolean> {
-  for (const targetPath of targetPaths) {
-    try {
-      await mkdir(dirname(targetPath), { recursive: true });
-      await copyFile(sourcePath, targetPath);
-      return true;
-    } catch {
-      // WSL 1 / 某些 Windows 版本可能不支持当前 UNC 前缀，继续回退。
-    }
-  }
-
-  return false;
 }
 
 export class WSLBackend implements IRemoteBackend {
@@ -203,65 +172,8 @@ export class WSLBackend implements IRemoteBackend {
     const resolvedInfo = await this.resolveInfo();
     const resolvedRemotePath = await this.resolveLinuxPath(remotePath, resolvedInfo);
 
-    if (options?.onProgress || options?.signal) {
-      await this.uploadViaExec(localPath, resolvedRemotePath, options);
-      return;
-    }
-
-    if (resolvedInfo.distroName) {
-      const copied = await copyFileToAnyPath(
-        localPath,
-        toWslUncCandidates(resolvedRemotePath, resolvedInfo.distroName),
-      );
-      if (copied) {
-        return;
-      }
-    }
-
-    // WSL 1 或默认 distro 名称解析失败时，UNC 路径可能不可用。
-    // 如果这里直接报错，remote deploy 会彻底失效；回退到 `cat > file` 的流式写入，
-    // 至少能保证 server/node/pty 仍可上传，只是速度慢一些。
-    const parentDir = posix.dirname(resolvedRemotePath);
-    const command = `mkdir -p ${quotePosixShellArg(parentDir)} && cat > ${quotePosixShellArg(resolvedRemotePath)}`;
-    const stream = await this.exec(command);
-
-    await new Promise<void>((resolve, reject) => {
-      const readStream = createReadStream(localPath);
-      const stdin = stream.stdin;
-      let settled = false;
-
-      const finishWithError = (error: Error) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        readStream.destroy();
-        const destroyableStdin = stdin as NodeJS.WritableStream & {
-          destroy?: (reason?: Error) => void;
-        };
-        if (typeof destroyableStdin.destroy === "function") {
-          destroyableStdin.destroy(error);
-        } else {
-          stdin.end();
-        }
-        reject(error);
-      };
-
-      readStream.on("error", (error) => finishWithError(error));
-      stdin.on("error", (error: Error) => finishWithError(error));
-      readStream.pipe(stdin);
-      stream.onClose((code) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        if (code !== 0) {
-          reject(new Error(`WSL upload failed with exit code ${code}`));
-          return;
-        }
-        resolve();
-      });
-    });
+    // UNC 使用发行版默认用户，可能与 -u 不同；所有上传都走当前账号，不能由进度/取消参数决定身份。
+    await this.uploadViaExec(localPath, resolvedRemotePath, options ?? {});
   }
 
   private async uploadViaExec(
@@ -282,11 +194,17 @@ export class WSLBackend implements IRemoteBackend {
       const readStream = createReadStream(localPath);
       const stdin = stream.stdin;
       let uploadedBytes = 0;
+      let stderrText = "";
       let settled = false;
+      const onStderr = (chunk: Buffer | string) => {
+        stderrText = `${stderrText}${chunk.toString()}`.slice(-2048);
+      };
+      stream.stderr.on("data", onStderr);
       const finishError = (error: Error) => {
         if (settled) return;
         settled = true;
         options.signal?.removeEventListener("abort", abort);
+        stream.stderr.removeListener("data", onStderr);
         readStream.destroy();
         const destroyable = stdin as NodeJS.WritableStream & {
           destroy?: (reason?: Error) => void;
@@ -299,19 +217,30 @@ export class WSLBackend implements IRemoteBackend {
         error.name = "AbortError";
         finishError(error);
       };
+      // 先接住销毁产生的 stream error，再观察取消；否则已取消的 exec 会触发未处理异常。
+      readStream.on("error", finishError);
+      stdin.on("error", finishError);
       options.signal?.addEventListener("abort", abort, { once: true });
+      // exec 的 await 期间也可能取消；注册后复查，避免错过事件并继续写入。
+      if (options.signal?.aborted) {
+        abort();
+        return;
+      }
       readStream.on("data", (chunk: Buffer) => {
         uploadedBytes += chunk.length;
         options.onProgress?.({ uploadedBytes, totalBytes });
       });
-      readStream.on("error", finishError);
-      stdin.on("error", finishError);
       stream.onClose((code) => {
         if (settled) return;
         settled = true;
         options.signal?.removeEventListener("abort", abort);
+        stream.stderr.removeListener("data", onStderr);
         if (code !== 0) {
-          reject(new Error(`WSL upload failed with exit code ${code}`));
+          // 保留权限错误，不能把普通用户写入失败只报成无来源的退出码。
+          const detail = stderrText.trim();
+          reject(
+            new Error(`WSL upload failed with exit code ${code}${detail ? `: ${detail}` : ""}`),
+          );
           return;
         }
         options.onProgress?.({ uploadedBytes: totalBytes, totalBytes });
@@ -332,7 +261,7 @@ export class WSLBackend implements IRemoteBackend {
     return new Promise((resolve, reject) => {
       const child = spawn(
         WSL_COMMAND,
-        buildWslArgs(["bash", "-lc", command], resolvedInfo.distroName, resolvedInfo.userName),
+        buildWslArgs(buildPosixShellArgs(command), resolvedInfo.distroName, resolvedInfo.userName),
         {
           stdio: "pipe",
           windowsHide: true,
@@ -382,15 +311,6 @@ export class WSLBackend implements IRemoteBackend {
     const resolvedInfo = await this.resolveInfo();
     const resolvedRemotePath = await this.resolveLinuxPath(remotePath, resolvedInfo);
 
-    if (resolvedInfo.distroName) {
-      const accessiblePath = await accessAnyPath(
-        toWslUncCandidates(resolvedRemotePath, resolvedInfo.distroName),
-      );
-      if (accessiblePath) {
-        return true;
-      }
-    }
-
     try {
       await this.execSimple(`test -f ${quotePosixShellArg(resolvedRemotePath)} && printf OK`);
       return true;
@@ -403,15 +323,6 @@ export class WSLBackend implements IRemoteBackend {
     await this.ensureAvailable();
     const resolvedInfo = await this.resolveInfo();
     const resolvedRemotePath = await this.resolveLinuxPath(remotePath, resolvedInfo);
-
-    if (resolvedInfo.distroName) {
-      const accessiblePath = await accessAnyPath(
-        toWslUncCandidates(resolvedRemotePath, resolvedInfo.distroName),
-      );
-      if (accessiblePath) {
-        return readFile(accessiblePath, "utf8");
-      }
-    }
 
     return normalizeWslOutput(
       await this.execSimple(`cat ${quotePosixShellArg(resolvedRemotePath)}`),
@@ -523,7 +434,7 @@ export class WSLBackend implements IRemoteBackend {
       const requestedUserName = this.options.user?.trim() || null;
       const identityOutput = normalizeWslOutput(
         await this.execDirect(
-          ["bash", "-lc", `printf '%s\\n' "$WSL_DISTRO_NAME"; id -un; printf %s "$HOME"`],
+          buildPosixShellArgs(`printf '%s\\n' "$WSL_DISTRO_NAME"; id -un; printf %s "$HOME"`),
           launchDistroName,
           requestedUserName,
         ),
@@ -536,6 +447,7 @@ export class WSLBackend implements IRemoteBackend {
       if (!homeDir) {
         throw new Error("无法解析 WSL 用户 HOME");
       }
+      resolvePosixHomePath("~", homeDir);
 
       return {
         distroName,
@@ -581,21 +493,13 @@ export class WSLBackend implements IRemoteBackend {
     remotePath: string,
     resolvedInfo: ResolvedWSLInfo,
   ): Promise<string> {
-    if (remotePath === "~") {
-      return resolvedInfo.homeDir;
-    }
-
-    if (remotePath.startsWith("~/")) {
-      return posix.join(resolvedInfo.homeDir, remotePath.slice(2));
-    }
-
-    return remotePath;
+    return resolvePosixHomePath(remotePath, resolvedInfo.homeDir);
   }
 
   private async execSimple(command: string): Promise<string> {
     const resolvedInfo = await this.resolveInfo();
     return this.execDirect(
-      ["bash", "-lc", command],
+      buildPosixShellArgs(command),
       resolvedInfo.distroName,
       resolvedInfo.userName,
     );

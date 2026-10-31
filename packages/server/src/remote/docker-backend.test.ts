@@ -4,7 +4,11 @@ import cp from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DockerBackend } from "./docker-backend.js";
+import { quotePosixShellArg } from "./posixShell.js";
 
 const fullId = "123456789abc" + "d".repeat(52);
 class Child extends EventEmitter {
@@ -18,7 +22,7 @@ class Child extends EventEmitter {
     return true;
   }
 }
-function fixture(t: TestContext) {
+function fixture(t: TestContext, homeDir = "/home/tester") {
   const calls: string[][] = [];
   const streams: Child[] = [];
   const commands: Child[] = [];
@@ -54,7 +58,7 @@ function fixture(t: TestContext) {
                   ? "Linux"
                   : args.at(-1)?.includes("uname -m")
                     ? "x86_64"
-                    : "/home/tester";
+                    : homeDir;
           callback(null, stdout, "");
           child.emit("close", 0);
         });
@@ -62,7 +66,8 @@ function fixture(t: TestContext) {
       return child;
     },
   );
-  mock.method(cp, "spawn", () => {
+  mock.method(cp, "spawn", (_command: string, args: string[]) => {
+    calls.push(args);
     const child = new Child();
     streams.push(child);
     queueMicrotask(() => child.emit("spawn"));
@@ -82,6 +87,42 @@ function fixture(t: TestContext) {
       holdCommands = true;
     },
   };
+}
+
+// 用户/HOME 是 transport fixture；真实 UID/文件 owner 由原生矩阵验收。
+for (const user of ["root", "tester"]) {
+  test(`Docker ${user}: bootstrap and file IO keep the container user without login or override`, async (t) => {
+    const home = user === "root" ? "/root" : "/home/tester space ' 中文";
+    const { calls, streams } = fixture(t, home);
+    const directory = await mkdtemp(join(tmpdir(), "lcode-docker-user-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const local = join(directory, "bytes");
+    const bytes = Buffer.from([0, 255, 10, 13, 39, 36]);
+    await writeFile(local, bytes);
+    const backend = new DockerBackend({ kind: "docker", container: "test-container" });
+    t.after(() => backend.disposeAndWait!({ graceTimeoutMs: 0, killWaitTimeoutMs: 0 }));
+    await backend.readFile("~/.lcode/server/data ' 中文");
+    await backend.exists("~/.lcode/server/data ' 中文");
+    const upload = backend.upload(local, "~/.lcode/server/data ' 中文");
+    while (!streams[0]) await new Promise<void>((resolve) => setImmediate(resolve));
+    const child = streams[0]!;
+    const chunks: Buffer[] = [];
+    child.stdin.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.stdin.on("finish", () => child.emit("close", 0));
+    await upload;
+    assert.deepEqual(Buffer.concat(chunks), bytes);
+    const execs = calls.filter((args) => args[0] === "exec");
+    assert.ok(execs.length > 3);
+    for (const args of execs) {
+      assert.deepEqual(args.slice(0, 5), ["exec", "-i", "test-container", "/bin/sh", "-c"]);
+      assert.equal(args.includes("--user"), false);
+    }
+    assert.ok(
+      execs.some(
+        (args) => args.at(-1) === `cat ${quotePosixShellArg(`${home}/.lcode/server/data ' 中文`)}`,
+      ),
+    );
+  });
 }
 
 test("Docker resolves names, full IDs and unique prefixes using full daemon IDs", async (t) => {

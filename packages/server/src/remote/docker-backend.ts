@@ -9,6 +9,11 @@ import type {
   StdioStream,
 } from "@lcode/server/remote/backend.js";
 import { createCloseEventController } from "@lcode/server/remote/closeEvent.js";
+import {
+  buildPosixShellArgs,
+  quotePosixShellArg,
+  resolvePosixHomePath,
+} from "@lcode/server/remote/posixShell.js";
 import { OwnedRemoteProcesses } from "./ownedRemoteProcesses.js";
 import {
   isDockerAvailable,
@@ -29,10 +34,6 @@ interface ResolvedDockerInfo {
 
 const DOCKER_EXEC_MAX_BUFFER = 8 * 1024 * 1024;
 const DOCKER_UPLOAD_MAX_STDERR_LENGTH = 2_048;
-
-function quotePosixShellArg(value: string): string {
-  return `'${value.replaceAll("'", `'"'"'`)}'`;
-}
 
 function normalizeDockerOutput(raw: string): string {
   return raw.replace(/\r/g, "");
@@ -177,7 +178,7 @@ export class DockerBackend implements IRemoteBackend {
     return new Promise((resolve, reject) => {
       const child = spawn(
         this.dockerCommand,
-        buildDockerExecArgs(resolvedInfo.containerName, ["sh", "-lc", command]),
+        buildDockerExecArgs(resolvedInfo.containerName, buildPosixShellArgs(command)),
         {
           stdio: "pipe",
           windowsHide: true,
@@ -264,8 +265,9 @@ export class DockerBackend implements IRemoteBackend {
     this.resolvedInfoPromise = (async () => {
       const container = await this.resolveContainer();
       const homeDir = normalizeDockerOutput(
-        await this.execDirect(["sh", "-lc", "printf %s ~"]),
+        await this.execDirect(buildPosixShellArgs('printf %s "$HOME"')),
       ).trim();
+      resolvePosixHomePath("~", homeDir);
 
       return {
         containerName: container.name,
@@ -305,15 +307,7 @@ export class DockerBackend implements IRemoteBackend {
   }
 
   private resolveLinuxPath(remotePath: string, homeDir: string): string {
-    if (remotePath === "~") {
-      return homeDir;
-    }
-
-    if (remotePath.startsWith("~/")) {
-      return `${homeDir.replace(/\/$/, "")}/${remotePath.slice(2)}`;
-    }
-
-    return remotePath;
+    return resolvePosixHomePath(remotePath, homeDir);
   }
 
   private dirname(remotePath: string): string {
@@ -327,7 +321,8 @@ export class DockerBackend implements IRemoteBackend {
   }
 
   private async execSimple(command: string): Promise<string> {
-    return this.execDirect(["sh", "-lc", command]);
+    // login profile 可能重写非 root 用户的 HOME/PATH；bootstrap 与账号环境保持同源。
+    return this.execDirect(buildPosixShellArgs(command));
   }
 
   private async readKernelOstype(): Promise<string> {

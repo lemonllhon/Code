@@ -435,7 +435,11 @@ export class SSHBackend implements IRemoteBackend {
       return this.homeDirPromise;
     }
 
-    this.homeDirPromise = this.execSimple('printf %s "$HOME"').then((homeDir) => homeDir.trim());
+    this.homeDirPromise = this.execSimple('printf %s "$HOME"').then((output) => {
+      const homeDir = output.trim();
+      resolvePosixHomePath("~", homeDir);
+      return homeDir;
+    });
     return this.homeDirPromise;
   }
 

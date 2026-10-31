@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { IRemoteBackend } from "@lcode/server/remote/backend.js";
 import {
-  buildRemoteExecutableReplaceCommand,
   buildRemoteMoveCommand,
   REMOTE_BASE,
   type DeployLoggers,
@@ -429,24 +428,12 @@ export async function deployDevelopmentLCodeAgentRuntime(
     buildWriteLiteralFileCommand(remoteDevVersionFile, devVersion),
     buildWriteLiteralFileCommand(params.remoteVersionFile, params.runtimeVersion),
   ];
-  let markerStream;
-  if (isWslBackend(backend)) {
-    await deployRemoteAgentWrapper({
-      backend,
-      content: wrapperContent,
-      remoteWrapperPath: params.remoteBinaryPath,
-    });
-    markerStream = await backend.exec(markerCommands.join(" && "));
-  } else {
-    const remoteWrapperTempPath = `${params.remoteBinaryPath}.new`;
-    markerStream = await backend.exec(
-      [
-        buildWriteLiteralFileCommand(remoteWrapperTempPath, wrapperContent),
-        buildRemoteExecutableReplaceCommand(remoteWrapperTempPath, params.remoteBinaryPath),
-        ...markerCommands,
-      ].join(" && "),
-    );
-  }
+  await deployRemoteAgentWrapper({
+    backend,
+    content: wrapperContent,
+    remoteWrapperPath: params.remoteBinaryPath,
+  });
+  const markerStream = await backend.exec(markerCommands.join(" && "));
   await waitForClose(markerStream);
   loggers.log(
     `[lcode-agent-deploy] ${LCODE_AGENT_PROVIDER}: 开发态部署完成 ${devVersion.slice(0, 12)}`,

@@ -15,6 +15,7 @@ Desktop Host 的 remote runtime-preferences bridge 将本机 `integratedTerminal
 - app-global 的提问、增强搜索、memoryEnabled、sessionRecall 和模型上下文预算继续由 Desktop Host 提供。
 - 不转换 Windows 路径、不跳过可执行性校验、不遇到失败后自动重发 prompt；不以超时或额外 fallback 掩盖错误。
 - 不新增远程 Shell 选择 UI、持久化字段或协议版本；现有可选字段和旧 Agent strict schema 兼容。
+- 连接探测、部署和 Server 启动属于独立的非 login POSIX bootstrap 协议，不使用此处的用户作业 Shell 偏好。WSL 的 `--exec` 与同账号文件 IO、root/普通用户矩阵见 [远程执行账号与启动 Shell 边界](remote-execution-user-and-shell.md)。
 
 ## 所有者、接口和事件顺序
 

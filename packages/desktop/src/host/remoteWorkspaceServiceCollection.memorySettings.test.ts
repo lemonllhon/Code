@@ -100,6 +100,13 @@ test(
           label: "zsh",
           path: "/opt/local-only/zsh",
         },
+        {
+          mode: "shell",
+          dialect: "custom",
+          id: "fixture-custom",
+          label: "Custom local Shell",
+          path: "C:\\Local Shell\\custom.exe",
+        },
         { mode: "auto" },
       ];
       for (const integratedTerminalShell of shells) {
