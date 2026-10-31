@@ -21,17 +21,7 @@ import type {
   SettingsSyncSourceRootSummary,
   SettingsSyncTaskImportResult,
 } from "@lcode/shared";
-import {
-  copyFile,
-  cp,
-  link,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { cp, link, lstat, mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -41,6 +31,7 @@ import type { ISettingService } from "../setting/setting.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 import { walkSkillMarkdownPaths } from "../skills/skillDiscoveryWalk.js";
 import type { ISettingsSyncService } from "./settingsSync.js";
+import { createAgentsFileMigration } from "./agentsFileMigration.js";
 
 const log = createServiceLogger("settings-sync");
 
@@ -451,14 +442,6 @@ function getUserLcodeCliConfigPath(): string {
 
 function getWorkspaceLcodeConfigPath(workspacePath: string): string {
   return join(workspacePath, ".lcode", "config.json");
-}
-
-function getClaudeUserAgentsFileSourcePath(): string {
-  return join(resolveUserHomeDir(), ".claude", "CLAUDE.md");
-}
-
-function getUserLcodeAgentsFilePath(): string {
-  return join(resolveUserHomeDir(), ".lcode", "AGENTS.md");
 }
 
 function resolveTargetRootForScope(
@@ -2202,64 +2185,10 @@ function shouldScanMcpServers(request: {
   return request.intent === "manualImport" && request.categories?.includes("mcpServers") === true;
 }
 
-async function getClaudeAgentsFileMigrationStatus(): Promise<SettingsSyncClaudeAgentsFileMigrationStatus> {
-  const sourcePath = getClaudeUserAgentsFileSourcePath();
-  const sourceExists = await pathExists(sourcePath);
-  const targetPath = getUserLcodeAgentsFilePath();
-  const targetExists = await pathExists(targetPath);
-
-  return {
-    sourcePath,
-    targetPath,
-    sourceExists,
-    targetExists,
-    supported: sourceExists,
-    ...(sourceExists ? {} : { unavailableReason: "missingSource" as const }),
-  };
-}
-
-async function copyClaudeAgentsFileToLcodeAgentsFile(params: {
-  overwrite?: boolean;
-}): Promise<SettingsSyncClaudeAgentsFileCopyResult> {
-  const sourcePath = getClaudeUserAgentsFileSourcePath();
-  const targetPath = getUserLcodeAgentsFilePath();
-  const sourceExists = await pathExists(sourcePath);
-  const targetExists = await pathExists(targetPath);
-
-  if (!sourceExists) {
-    return {
-      sourcePath,
-      targetPath,
-      status: "skipped",
-      overwritten: false,
-      skippedReason: "missingSource",
-    };
-  }
-
-  if (targetExists && params.overwrite !== true) {
-    return {
-      sourcePath,
-      targetPath,
-      status: "skipped",
-      overwritten: false,
-      skippedReason: "targetExists",
-    };
-  }
-
-  await mkdir(dirname(targetPath), { recursive: true });
-  await copyFile(sourcePath, targetPath);
-
-  return {
-    sourcePath,
-    targetPath,
-    status: "copied",
-    overwritten: targetExists,
-  };
-}
-
 export function createSettingsSyncService(
   dependencies: SettingsSyncServiceDependencies,
 ): ISettingsSyncService {
+  const agentsFileMigration = createAgentsFileMigration(resolveUserHomeDir);
   function buildEmptyDiscoveryResult(): SettingsSyncDiscoveryResult {
     return {
       agents: [],
@@ -2267,19 +2196,21 @@ export function createSettingsSyncService(
   }
 
   return {
+    ...agentsFileMigration,
     async getClaudeAgentsFileMigrationStatus(
       request,
     ): Promise<SettingsSyncClaudeAgentsFileMigrationStatus> {
       void request.workspaceIdentity;
       void request.workspacePath;
-      return getClaudeAgentsFileMigrationStatus();
+      return agentsFileMigration.getAgentsFileMigrationStatus({ ...request, provider: "claude" });
     },
 
     async copyClaudeAgentsFileToLcodeAgentsFile(
       request = {},
     ): Promise<SettingsSyncClaudeAgentsFileCopyResult> {
-      const result = await copyClaudeAgentsFileToLcodeAgentsFile({
-        overwrite: request.overwrite,
+      const result = await agentsFileMigration.copyAgentsFileToLcodeAgentsFile({
+        ...request,
+        provider: "claude",
       });
       log.info("[settings-sync] Claude AGENTS.md migration completed", {
         workspacePath: request.workspacePath,

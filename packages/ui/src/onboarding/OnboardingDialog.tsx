@@ -106,6 +106,7 @@ export function OnboardingDialog(props: {
     workspaceIdentity: props.workspaceIdentity,
   });
   const agentsFileMigration = useOnboardingAgentsFileMigration({
+    provider: sessionMigration.provider,
     enabled: view === "wizard" && wizardStep === "agents-file",
     workspacePath: props.workspacePath,
     workspaceIdentity: props.workspaceIdentity,
@@ -295,13 +296,15 @@ export function OnboardingDialog(props: {
 
   const handleBeginMigration = useCallback(async () => {
     if (agentsFileMigration.selected) {
+      const status = agentsFileMigration.status;
+      if (!status?.supported) return;
       const confirmed = await confirmDialog({
         title: intl.formatMessage({ id: "onboarding.agentsFile.confirmTitle" }),
         description: intl.formatMessage(
           { id: "onboarding.agentsFile.confirmDescription" },
           {
-            source: agentsFileMigration.status?.sourcePath ?? "~/.claude/CLAUDE.md",
-            target: agentsFileMigration.status?.targetPath ?? "~/.lcode/AGENTS.md",
+            source: status.sourcePath,
+            target: status.targetPath,
           },
         ),
         confirmLabel: intl.formatMessage({ id: "onboarding.agentsFile.confirmAction" }),

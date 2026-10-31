@@ -5414,12 +5414,12 @@ const enUS: Record<string, string> = {
   "onboarding.agentSettings.empty":
     "Nothing to import right now. Scan again or continue without migration.",
   "onboarding.agentSettings.categoryToggleAllAria": "Select or clear {category} for all agents",
-  "onboarding.agentsFile.copyTitle": "Copy CLAUDE.md to AGENTS.md",
+  "onboarding.agentsFile.copyTitle": "Copy {source} to AGENTS.md",
   "onboarding.agentsFile.sourceLabel": "Source",
   "onboarding.agentsFile.targetLabel": "Target",
   "onboarding.agentsFile.loading": "Checking...",
   "onboarding.agentsFile.missingSource":
-    "Could not find ~/.claude/CLAUDE.md, so Claude user memory cannot be migrated.",
+    "Could not find {source}. User instructions from this source cannot be migrated.",
   "onboarding.agentsFile.error": "Could not check AGENTS.md migration status: {error}",
   "onboarding.agentsFile.confirmTitle": "Overwrite default AGENTS.md?",
   "onboarding.agentsFile.confirmDescription":

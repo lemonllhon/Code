@@ -86,7 +86,7 @@ export interface LCodeTaskCreateResult extends LCodeTaskMeta {
 /** 外部历史来源，与当前会话的模型供应商和运行时解耦。 */
 export type LCodeImportSessionSourceProvider = "claude" | "codex";
 
-/** 来源项目只用于迁移选择；不能作为目标 workspaceIdentity。 */
+/** 来源项目用于迁移选择与目标项目解析；来源 ID 不能作为 workspaceIdentity。 */
 export interface LCodeImportSessionProject {
   id: string;
   name: string;
@@ -111,6 +111,8 @@ export interface LCodeImportedSessionResultItem {
   sessionId: string;
   taskId: string;
   workspacePath: string;
+  workspaceIdentity?: string;
+  project?: import("./projectDefinitions.js").ProjectDefinition;
 }
 
 export interface LCodeImportedSessionSkippedItem {

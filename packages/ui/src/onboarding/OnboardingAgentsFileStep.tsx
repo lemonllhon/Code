@@ -61,7 +61,10 @@ export function OnboardingAgentsFileStep(props: { migration: OnboardingAgentsFil
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <FileTextIcon className="size-4 shrink-0 text-foreground-subtle" />
               <div className="min-w-0 text-ui-base font-medium text-foreground">
-                {intl.formatMessage({ id: "onboarding.agentsFile.copyTitle" })}
+                {intl.formatMessage(
+                  { id: "onboarding.agentsFile.copyTitle" },
+                  { source: props.migration.provider === "codex" ? "AGENTS.md" : "CLAUDE.md" },
+                )}
               </div>
             </div>
           </div>
@@ -89,7 +92,18 @@ export function OnboardingAgentsFileStep(props: { migration: OnboardingAgentsFil
         {!supported && !props.migration.loading ? (
           <div className="flex gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-ui-base leading-6 text-foreground">
             <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
-            <span>{intl.formatMessage({ id: "onboarding.agentsFile.missingSource" })}</span>
+            <span>
+              {intl.formatMessage(
+                { id: "onboarding.agentsFile.missingSource" },
+                {
+                  source:
+                    status?.sourcePath ??
+                    (props.migration.provider === "codex"
+                      ? "~/.codex/AGENTS.md"
+                      : "~/.claude/CLAUDE.md"),
+                },
+              )}
+            </span>
           </div>
         ) : null}
       </button>

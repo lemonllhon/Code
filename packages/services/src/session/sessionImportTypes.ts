@@ -8,6 +8,7 @@ export interface ImportedSessionSource {
   provider: LCodeImportSessionSourceProvider;
   sessionId: string;
   workspacePath: string;
+  workspaceIdentity?: string;
   sourcePath: string;
   createdAt: number;
   updatedAt: number;

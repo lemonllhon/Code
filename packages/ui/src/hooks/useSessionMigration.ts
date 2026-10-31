@@ -5,6 +5,9 @@ import { logger } from "@/logger.js";
 import { useLCodeTaskService } from "@/hooks/useLCodeTaskService.js";
 import { useTabStoreApi } from "@/store/TabStoreProvider.js";
 import { invalidateTaskQueryCacheByScopes } from "@/store/taskQueryCacheStore.js";
+import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { useSettings } from "@/hooks/useSettingService.js";
+import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
 
 export type SessionMigrationRange = "all" | "7d" | "30d" | "90d";
 type SessionMigrationWorkspaceFilterMode = "all" | "current";
@@ -67,6 +70,8 @@ export function useSessionMigration(params: {
     params.workspaceIdentity,
   );
   const tabStoreApi = useTabStoreApi();
+  const baseServices = useBaseWorkspaceServices();
+  const { refresh: refreshSettings } = useSettings(baseServices);
   const [workspaceFilterModeState, setWorkspaceFilterModeState] =
     useState<SessionMigrationWorkspaceFilterMode>("all");
   const [range, setRange] = useState<SessionMigrationRange>("30d");
@@ -236,6 +241,11 @@ export function useSessionMigration(params: {
           sessionIds,
         });
         if (revision.current !== requestRevision) return result;
+        // 项目必须已进入设置快照再刷新侧栏；仅 ensure 原 cwd tab 会丢失多目录项目关系。
+        if (result.imported.some((item) => item.project)) {
+          await refreshSettings({ afterPending: true, throwOnError: true });
+          if (revision.current !== requestRevision) return result;
+        }
         setLastImportResult(result);
         const handledSessionIds = new Set([
           ...result.imported.map((item) => item.sessionId),
@@ -246,20 +256,32 @@ export function useSessionMigration(params: {
           previous.filter((sessionId) => !handledSessionIds.has(sessionId)),
         );
         if (result.imported.length > 0) {
-          const importedWorkspacePaths = new Set(result.imported.map((item) => item.workspacePath));
-          // Claude 导入之前通过 bumpTaskListVersion 让各处任务列表整轮重查，
-          // 但这里真正需要的只是把受影响 workspace 的查询结果失效并重新拉取。
-          // 改成局部失效后，仍然能让新导入任务出现在侧边栏，同时避免把无关 workspace 一起带着刷新。
+          // 当前侧栏读 Controller 的查询版本；仅失效旧缓存不会触发它重读，造成成功后侧栏仍为空。
           const importedWorkspaceScopes = result.imported.map((item) => ({
             workspacePath: item.workspacePath,
-            workspaceIdentity: effectiveWorkspaceIdentity,
+            workspaceIdentity: item.project
+              ? item.workspaceIdentity
+              : (item.workspaceIdentity ?? effectiveWorkspaceIdentity),
           }));
-          for (const workspacePath of importedWorkspacePaths) {
-            tabStoreApi
-              .getState()
-              .ensureWorkspaceTab(workspacePath, { workspaceIdentity: effectiveWorkspaceIdentity });
+          for (const [index, item] of result.imported.entries()) {
+            tabStoreApi.getState().ensureWorkspaceTab(item.workspacePath, {
+              workspaceIdentity: importedWorkspaceScopes[index]?.workspaceIdentity,
+              ...(item.project
+                ? { localProjectId: item.project.id, workspacePurpose: "project" as const }
+                : {}),
+            });
           }
           invalidateTaskQueryCacheByScopes(importedWorkspaceScopes);
+          for (const scope of new Map(
+            importedWorkspaceScopes.map((scope) => [
+              scope.workspaceIdentity?.trim() || scope.workspacePath,
+              scope,
+            ]),
+          ).values()) {
+            useLCodeSessionStore
+              .getState()
+              .bumpTaskListVersion(scope.workspacePath, scope.workspaceIdentity);
+          }
         }
         logger.info(
           `[Migration] 外部历史导入完成 workspaceFilter=${effectiveWorkspacePath ?? "all"} imported=${result.imported.length} skipped=${result.skipped.length} failed=${result.failed.length}`,
@@ -283,6 +305,7 @@ export function useSessionMigration(params: {
       effectiveWorkspacePath,
       supportState.supported,
       tabStoreApi,
+      refreshSettings,
     ],
   );
 

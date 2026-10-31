@@ -36,6 +36,11 @@ import { installSidebarExecutionSets } from "./sidebar-execution-set-service.js"
 import { installSidebarMenuServices } from "./worktree-sidebar-menu-service.js";
 import { installSidebarBasesFixture, SidebarBasesFixture } from "./sidebar-collaboration-bases.js";
 import "@/styles.css";
+import {
+  installMigrationCompletion,
+  MigrationCompletionFixture,
+  AgentsFileProbe,
+} from "./migration-completion.js";
 
 const noop = () => {};
 const subscribe = () => ({ dispose: noop });
@@ -52,6 +57,10 @@ let snapshot: SidebarOrganization =
   emptySidebarOrganization();
 if (params.has("empty")) {
   tasks = [];
+  bindings = [];
+}
+if (params.has("migration")) {
+  tasks = JSON.parse(localStorage.getItem("migration-fixture-tasks") || "[]");
   bindings = [];
 }
 if (params.has("project-lifecycle")) {
@@ -290,6 +299,9 @@ const executionSetFixtures = installSidebarExecutionSets(
 );
 const { localSet, remoteSet } = executionSetFixtures;
 tasks = executionSetFixtures.tasks;
+installMigrationCompletion(services, settings, origin, (next) => {
+  tasks = next;
+});
 const store = useRemoteWorkspaceSessionStore.getState();
 store.registerBaseServices(services);
 function registerRemote(sessionId = "remote") {
@@ -452,6 +464,8 @@ function Fixture({
   }, [api, setTheme]);
   return (
     <main className="flex h-dvh bg-background text-foreground">
+      {params.has("migration") ? <MigrationCompletionFixture origin={origin} /> : null}
+      {params.has("agents-probe") ? <AgentsFileProbe origin={origin} /> : null}
       {params.has("bases") ? <SidebarBasesFixture /> : null}
       {params.has("project-navigation") ? (
         <div>

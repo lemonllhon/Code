@@ -6,6 +6,7 @@ import {
   type SessionImportRequest,
   type LCodeImportSessionsResult,
   type LCodeTaskMeta,
+  type LCodeImportableSessionCandidate,
 } from "@lcode/shared";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
 import {
@@ -23,6 +24,7 @@ import {
   writeImportedClaudeTaskSnapshot,
 } from "#src/session/claude-native/persistImportedClaudeTask.js";
 import type { TaskIndexRepo } from "#src/session/taskIndexRepo.js";
+import type { SessionImportTarget } from "../contract.js";
 
 const logger = createServiceLogger("session-import");
 
@@ -57,6 +59,9 @@ export async function importClaudeNativeSessions(
     workspaceIdentity?: string;
     sessionIds: string[];
     createImportedSession?: (source: ImportedSessionSource) => Promise<LCodeTaskMeta>;
+    resolveImportTarget?: (
+      candidate: LCodeImportableSessionCandidate,
+    ) => Promise<SessionImportTarget>;
     onTaskImported: (meta: LCodeTaskMeta) => void;
   },
 ): Promise<LCodeImportSessionsResult> {
@@ -128,16 +133,7 @@ export async function importClaudeNativeSessions(
       }
 
       await requireImportWorkspace(importedWorkspacePath);
-      if (provider === "claude") {
-        const copiedArtifacts = await claudeNativeSessionImportRepo.copySessionFileToWorkspace({
-          workspacePath: importedWorkspacePath,
-          workspaceIdentity: params.workspacePath ? params.workspaceIdentity : undefined,
-          sourcePath: candidate.sourcePath,
-        });
-        createdOutputPaths = copiedArtifacts.createdOutputPaths;
-      }
-
-      const importedSource =
+      const source =
         provider === "codex"
           ? await readCodexImportSource(candidate)
           : await parseClaudeNativeSessionFile({
@@ -149,7 +145,28 @@ export async function importClaudeNativeSessions(
               fallbackUpdatedAt: candidate.updatedAt,
             });
 
-      const targetWorkspaceIdentity = params.workspacePath ? params.workspaceIdentity : undefined;
+      const target = params.resolveImportTarget
+        ? await params.resolveImportTarget({ ...candidate, provider })
+        : {
+            workspacePath: importedWorkspacePath,
+            workspaceIdentity: params.workspacePath ? params.workspaceIdentity : undefined,
+          };
+      await requireImportWorkspace(target.workspacePath);
+      const targetWorkspaceIdentity = target.workspaceIdentity;
+      if (provider === "claude") {
+        // 多目录项目复用后，原生备份与会话快照必须共用目标 scope，不能继续写来源 cwd 的哈希目录。
+        const copiedArtifacts = await claudeNativeSessionImportRepo.copySessionFileToWorkspace({
+          workspacePath: target.workspacePath,
+          workspaceIdentity: targetWorkspaceIdentity,
+          sourcePath: candidate.sourcePath,
+        });
+        createdOutputPaths = copiedArtifacts.createdOutputPaths;
+      }
+      const importedSource = {
+        ...source,
+        workspacePath: target.workspacePath,
+        workspaceIdentity: targetWorkspaceIdentity,
+      };
       let meta: LCodeTaskMeta;
       if (params.createImportedSession) {
         meta = await params.createImportedSession(importedSource);
@@ -196,6 +213,8 @@ export async function importClaudeNativeSessions(
         sessionId,
         taskId: meta.taskId,
         workspacePath: meta.workspacePath,
+        ...(meta.workspaceIdentity ? { workspaceIdentity: meta.workspaceIdentity } : {}),
+        ...(target.project ? { project: target.project } : {}),
       });
     } catch (error) {
       await cleanupCreatedArtifacts(createdOutputPaths);

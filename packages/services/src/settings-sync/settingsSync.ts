@@ -6,11 +6,21 @@ import type {
   SettingsSyncImportResult,
   SettingsSyncProgressEvent,
   SettingsSyncSelection,
+  SettingsSyncAgentsFileRequest,
+  SettingsSyncAgentsFileCopyRequest,
+  SettingsSyncAgentsFileMigrationStatus,
+  SettingsSyncAgentsFileCopyResult,
 } from "@lcode/shared";
 import { ServiceChannels } from "@lcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface ISettingsSyncService {
+  getAgentsFileMigrationStatus(
+    request: SettingsSyncAgentsFileRequest,
+  ): Promise<SettingsSyncAgentsFileMigrationStatus>;
+  copyAgentsFileToLcodeAgentsFile(
+    request: SettingsSyncAgentsFileCopyRequest,
+  ): Promise<SettingsSyncAgentsFileCopyResult>;
   getClaudeAgentsFileMigrationStatus(request: {
     workspacePath?: string;
     workspaceIdentity?: string;

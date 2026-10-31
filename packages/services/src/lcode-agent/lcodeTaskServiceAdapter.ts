@@ -169,6 +169,8 @@ import type { CuaProductMcpServerResolver } from "#src/cua-permission-broker/ind
 import { registerMemoryDiagnosticsProvider } from "#src/memoryDiagnostics.js";
 import { appendWorkspaceToFilesystemMcpServers } from "#src/session/mcpWorkspaceScope.js";
 
+import { resolveSessionImportProject } from "./sessionImportProject.js";
+
 interface TaskOverlay {
   archived?: boolean;
   deleted?: boolean;
@@ -183,7 +185,7 @@ interface CreateLCodeTaskServiceAdapterOptions {
   // syncer 现在持有 workspace emitter 和 broadcast 入口，adapter 必须共用同一实例，
   // 否则 desktop-continuous 路径和 task adapter 路径的事件订阅会分裂成两份，UI 收不全。
   taskIndexSyncer: LCodeTaskIndexSyncer;
-  settingService?: Pick<ISettingService, "get">;
+  settingService?: Pick<ISettingService, "get"> & Partial<Pick<ISettingService, "mutateProject">>;
   cuaProductMcpServerResolver?: CuaProductMcpServerResolver;
   resolveWorkspaceSourceFolders?: (
     workspacePath: string,
@@ -2652,10 +2654,21 @@ export function createLCodeTaskServiceAdapter(
         importClaudeNativeSessions({
           taskIndexRepo,
           ...params,
+          ...(options.settingService?.mutateProject
+            ? {
+                resolveImportTarget: (candidate) =>
+                  resolveSessionImportProject(
+                    {
+                      get: () => options.settingService!.get(),
+                      mutateProject: (request) => options.settingService!.mutateProject!(request),
+                    },
+                    candidate,
+                    params,
+                  ),
+              }
+            : {}),
           createImportedSession: async (source) => {
-            const targetWorkspaceIdentity = params.workspacePath
-              ? params.workspaceIdentity
-              : undefined;
+            const targetWorkspaceIdentity = source.workspaceIdentity;
             const snapshot = await options.lcodeAgentService.createSession({
               workspacePath: source.workspacePath,
               workspaceIdentity: targetWorkspaceIdentity,

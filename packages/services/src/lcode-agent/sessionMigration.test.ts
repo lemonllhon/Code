@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   LCODE_PROTOCOL_NAME,
   LCODE_PROTOCOL_VERSION,
   lcodeSessionStateSnapshotSchema,
+  appSettingsSchema,
   type LCodeSessionStateSnapshot,
 } from "@lcode/shared";
 import { writeCodexImportFixture } from "../session/sessionImportTestFixture.js";
@@ -15,6 +16,7 @@ import { getDataBaseDir, setDataBaseDir } from "../paths.js";
 import { createLCodeTaskServiceAdapter } from "./lcodeTaskServiceAdapter.js";
 import { createLCodeTaskIndexSyncer } from "./lcodeTaskIndexSyncer.js";
 import type { ILCodeAgentService } from "./lcodeAgent.js";
+import { createSettingService } from "../setting/settingService.js";
 
 type CreateParams = Parameters<ILCodeAgentService["createSession"]>[0];
 function importedSnapshot(params: CreateParams): LCodeSessionStateSnapshot {
@@ -176,6 +178,123 @@ test("migration serializes createSession and desktop/mobile recover the same ind
     setDataBaseDir(previousBase);
     if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = previousCodexHome;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("多目录来源项目保存后，全部会话进入同一目标列表且重载/重复导入仍可恢复", async () => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-migration-project-"));
+  const previousBase = getDataBaseDir();
+  const previousCodexHome = process.env.CODEX_HOME;
+  const previousSettingHome = process.env.LCODE_DESKTOP_HOME_DIR;
+  process.env.LCODE_DESKTOP_HOME_DIR = join(root, "destination");
+  setDataBaseDir(join(root, "destination"));
+  const repo = new TaskIndexRepo(join(root, "destination", "tasks.sqlite"));
+  const first = join(root, "front"),
+    second = join(root, "back");
+  const codexHome = join(root, "codex");
+  process.env.CODEX_HOME = codexHome;
+  const settingService = createSettingService();
+  const snapshots = new Map<string, LCodeSessionStateSnapshot>();
+  const calls: CreateParams[] = [];
+  const agent = {
+    createSession: async (params: CreateParams) => {
+      calls.push(params);
+      const snapshot = importedSnapshot(params);
+      snapshots.set(params.sessionId!, snapshot);
+      return snapshot;
+    },
+    resumeSession: async ({ sessionId }: { sessionId: string }) => snapshots.get(sessionId)!,
+    onAgentRuntimeLifecycle: () => ({ dispose() {} }),
+    getWorkspaceRuntimeIdentity: () => null,
+    disposeAll() {},
+  } as unknown as ILCodeAgentService;
+  const syncer = createLCodeTaskIndexSyncer({ agentService: agent, taskIndexRepo: repo });
+  const service = createLCodeTaskServiceAdapter({
+    lcodeAgentService: agent,
+    taskIndexRepo: repo,
+    taskIndexSyncer: syncer,
+    settingService,
+  });
+  try {
+    await Promise.all([mkdir(first), mkdir(second)]);
+    await writeCodexImportFixture(codexHome, first, ["front-1", "front-2"]);
+    await writeCodexImportFixture(codexHome, second, ["back-1"]);
+    await writeFile(
+      join(codexHome, ".codex-global-state.json"),
+      JSON.stringify({
+        "local-projects": {
+          product: {
+            id: "product",
+            name: "Imported multi-folder project",
+            rootPaths: [first, second],
+          },
+        },
+        "thread-project-assignments": Object.fromEntries(
+          ["front-1", "front-2", "back-1"].map((id) => [
+            id,
+            { projectKind: "local", projectId: "product" },
+          ]),
+        ),
+      }),
+    );
+    const request = { provider: "codex" as const, sessionIds: ["front-1", "front-2", "back-1"] };
+    const result = await service.importSessions(request);
+    assert.equal(result.imported.length, 3, JSON.stringify(result));
+    assert.ok(
+      result.imported.every(
+        (item) =>
+          item.workspacePath === first && item.project?.name === "Imported multi-folder project",
+      ),
+    );
+    assert.equal((await repo.listTaskMetas({ workspacePath: first })).length, 3);
+    assert.equal((await repo.listTaskMetas({ workspacePath: second })).length, 0);
+    assert.deepEqual(
+      (await createSettingService().get()).projectDefinitions?.projects[0]?.sourceFolderPaths,
+      [first, second],
+    );
+    const repeated = await service.importSessions(request);
+    assert.deepEqual(
+      repeated.imported.map((item) => item.taskId),
+      result.imported.map((item) => item.taskId),
+    );
+    assert.equal((await createSettingService().get()).projectDefinitions?.projects.length, 1);
+    const originalGet = settingService.get;
+    const originalMutate = settingService.mutateProject;
+    const createCount = calls.length;
+    try {
+      settingService.get = async () => appSettingsSchema.parse({});
+      settingService.mutateProject = async () => ({
+        status: "validation_failed",
+        project: null,
+        reason: "fixture project save failed",
+      });
+      const rejected = await service.importSessions(request);
+      assert.equal(rejected.imported.length, 0);
+      assert.equal(rejected.failed.length, 3);
+      assert.equal(calls.length, createCount, "项目提交失败不能先创建会话并宣告成功");
+    } finally {
+      settingService.get = originalGet;
+      settingService.mutateProject = originalMutate;
+    }
+    for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
+      const snapshot = await service.getTaskSnapshot({
+        taskId: result.imported[2]!.taskId,
+        workspacePath: first,
+        clientMode,
+      });
+      assert.deepEqual(
+        snapshot?.messages.map((message) => message.content),
+        ["question", "answer"],
+      );
+    }
+  } finally {
+    (service as typeof service & { disposeAll(): void }).disposeAll();
+    setDataBaseDir(previousBase);
+    if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previousCodexHome;
+    if (previousSettingHome === undefined) delete process.env.LCODE_DESKTOP_HOME_DIR;
+    else process.env.LCODE_DESKTOP_HOME_DIR = previousSettingHome;
     await rm(root, { recursive: true, force: true });
   }
 });

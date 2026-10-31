@@ -34,6 +34,8 @@ sequenceDiagram
 
 所有切换均由用户事件驱动，不使用延时协调；不改变 Host owner/lease、workspace identity、Desktop continuous 或手机 replayable 语义。迁移仍使用原 service/hook，不增加手机本机扫描能力。
 
+迁移第 5 步的指令文件跟随会话来源（Claude/Codex）；路径、缺失提示、覆盖确认和实际复制共用同一 provider。迁移完成前需先保存/复用项目并刷新项目设置与目标会话列表，详见 [外部历史会话迁移](./external-session-migration.md)。这不改变首次四步的顺序和自动打开迁移的条件。
+
 ## 步骤结构
 
 四步按顺序推进，序号类型与总步数唯一定义在 `packages/ui/src/onboarding/onboardingSteps.ts`，组件、进度指示器与遥测都从这里取，不再各写 `0 | 1 | 2 | 3` 字面量。

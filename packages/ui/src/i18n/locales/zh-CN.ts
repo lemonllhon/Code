@@ -5059,11 +5059,11 @@ const zhCN: Record<string, string> = {
   "onboarding.sessions.chooseWorkspace": "选择项目或工作目录",
   "onboarding.agentSettings.empty": "暂无可导入项。可重新扫描，或直接继续。",
   "onboarding.agentSettings.categoryToggleAllAria": "全选或清空各 Agent 的「{category}」",
-  "onboarding.agentsFile.copyTitle": "复制 CLAUDE.md 到 AGENTS.md",
+  "onboarding.agentsFile.copyTitle": "复制 {source} 到 AGENTS.md",
   "onboarding.agentsFile.sourceLabel": "来源",
   "onboarding.agentsFile.targetLabel": "目标",
   "onboarding.agentsFile.loading": "正在检测...",
-  "onboarding.agentsFile.missingSource": "未找到 ~/.claude/CLAUDE.md，无法迁移 Claude 用户记忆。",
+  "onboarding.agentsFile.missingSource": "未找到 {source}，无法迁移所选来源的用户指令。",
   "onboarding.agentsFile.error": "检测 AGENTS.md 迁移状态失败：{error}",
   "onboarding.agentsFile.confirmTitle": "覆盖默认 AGENTS.md？",
   "onboarding.agentsFile.confirmDescription":

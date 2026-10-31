@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { SESSION_IMPORT_PROVIDERS } from "./session-import.js";
+
 export type SettingsSyncAgent =
   | "zcode"
   | "claudeCode"
@@ -39,6 +42,14 @@ export interface SettingsSyncClaudeAgentsFileCopyResult {
   status: "copied" | "skipped";
   overwritten: boolean;
   skippedReason?: "missingSource" | "targetExists";
+}
+
+export interface SettingsSyncAgentsFileMigrationStatus extends SettingsSyncClaudeAgentsFileMigrationStatus {
+  provider: "claude" | "codex";
+}
+
+export interface SettingsSyncAgentsFileCopyResult extends SettingsSyncClaudeAgentsFileCopyResult {
+  provider: "claude" | "codex";
 }
 
 export type SettingsSyncSkillSkipReason = "targetExists" | "sameNameExists";
@@ -200,3 +211,15 @@ export interface SettingsSyncImportResult {
 export interface SettingsSyncFirstRunPromptState {
   handled: boolean;
 }
+export const settingsSyncAgentsFileRequestSchema = z.strictObject({
+  provider: z.enum(SESSION_IMPORT_PROVIDERS).default("claude"),
+  workspacePath: z.string().trim().min(1).optional(),
+  workspaceIdentity: z.string().trim().min(1).optional(),
+});
+export const settingsSyncAgentsFileCopyRequestSchema = settingsSyncAgentsFileRequestSchema.extend({
+  overwrite: z.boolean().optional(),
+});
+export type SettingsSyncAgentsFileRequest = z.input<typeof settingsSyncAgentsFileRequestSchema>;
+export type SettingsSyncAgentsFileCopyRequest = z.input<
+  typeof settingsSyncAgentsFileCopyRequestSchema
+>;
