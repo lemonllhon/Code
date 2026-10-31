@@ -2,6 +2,17 @@
 
 ## 产品规则
 
+### v3.23.2 Codex 会话扫描修正与迁移来源收敛发行（2026-10-31）
+
+- 根 `package.json` 的桌面版本由 `3.23.1` 更新为 `3.23.2`（补丁版本）。
+- 发行包含 `v3.23.1` 之后全部 1 个提交：
+  - **会话迁移**：`cce4cd1d` 修正 Codex 会话扫描并移除 ChatGPT 导入。Codex 改以只读的 `state_N.sqlite` 线程目录作为会话范围、`thread_history_N.sqlite` 的可见消息作为正文，兼容旧 rollout JSONL；缺少 rollout 但数据库仍有正文的会话不漏扫；没有状态库时回退到 `sessions`、`session_index.jsonl`，显式包含归档时再读 `archived_sessions`。默认只扫描未归档会话，可勾选「包含归档会话」；Codex 项目按 ID、名称与全部根目录分组，同项目多目录合为一个选择项，共用目录的不同项目不合并。移除 ChatGPT 导入的 UI、请求参数与解析器，持久化旧来源标记仅保留读取兼容；按每条会话原始 cwd 导入并归一化 Windows 命名空间路径，时间筛选使用来源索引时间。同提交更新共享请求/候选 schema，按生成器重建内嵌 OAuth Worker（2381932 字节，哈希 `e39881e8…`）与库存摘要，并更新 `specs/external-session-migration.md`、15 项解析/数据库测试与 1 项真实组件浏览器回归。
+- 库存根集合仍为 3039 项；本版重生成未再改动内嵌 Worker 产物（保持 2381932 字节、哈希 `e39881e8…`），库存差异仅根 `package.json` 摘要随版本字段变化。通知仍为 1203 包版本 / 32 复制组件 / 18 原生归档，19 项记录缺口保留。
+- 新建附注 tag `v3.23.2`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.23.1 跨版本直接升级、插件图标与欢迎入口发行（2026-10-31）
 
 - 根 `package.json` 的桌面版本由 `3.23.0` 更新为 `3.23.1`（补丁版本）。
