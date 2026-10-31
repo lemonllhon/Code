@@ -2,6 +2,21 @@
 
 ## 产品规则
 
+### v3.23.1 跨版本直接升级、插件图标与欢迎入口发行（2026-10-31）
+
+- 根 `package.json` 的桌面版本由 `3.23.0` 更新为 `3.23.1`（补丁版本）。
+- 发行包含 `v3.23.0` 之后的全部 5 个提交，按主题：
+  - **跨版本直接升级**：`f9d8dd93` 允许当前安装版本与通道最新版本之间跨任意主/次/补丁版本升级，客户端统一下载最新完整包并禁用差分，不依赖历史 Release 或 blockmap；Main `autoUpdater.ts` 继续唯一拥有检查 generation、通道、下载取消令牌与 ready 状态，后台轮询不再被 `update-available` 阻塞。新增 `specs/desktop-direct-update.md`、单测与 E2E。
+  - **插件生命周期**：`d6cd625b` 隐藏内置插件的全部卸载入口并补齐商店启停菜单；独立 `PluginStorePage` 补上 `onSetEnabled`，复用现有 store/service/CLI 写入与 pending、失败回滚，内置卸载的后端拒绝保留，个人插件卸载不变。
+  - **内置插件图标**：`2b86904c` 为 Browser Use、Computer Use、Skill Creator、LCode Guide、Lemon Workflow 五个可见内置插件补齐本地透明 SVG 图标；`pluginIconSource.ts` 仍是本地图标映射的唯一所有者，第三方图标与 Blocks 回退沿用原规则。新增 `specs/builtin-plugin-icons.md` 与图标 E2E。
+  - **欢迎入口**：`04a3c276` 统一欢迎入口并保留首次引导流程；首次使用仍直接进入四步引导，存量用户从设置侧栏/常规设置进入三选项欢迎页（开始使用、数据迁移向导、重新进行引导）；`useSettingsSync` 以请求序号丢弃迟到的自动检测结果，修复旧空检测关闭刚打开的迁移向导的竞态。新增 `onboarding-entry` 浏览器回归。
+  - **UI 清理与长会话历史**：`9b17f6a7` 移除自动化唤醒横幅、过期闲时说明以及新会话/快捷对话的固定推荐入口；长会话保留最新历史尾窗并按需倒序补页，已挂载轮次改用文档流避免动态测高滞后造成正文重叠。同步 `coding-plan-removal`、`conversation-timeline-update-loop`、`quick-conversation` 规格与浏览器回归。
+- 库存根集合仍为 3039 项；本版重生成未改动内嵌授权插件 Worker 产物（保持 2381963 字节、哈希不变），库存差异仅根 `package.json` 摘要随版本字段变化。通知仍为 1203 包版本 / 32 复制组件 / 18 原生归档，19 项记录缺口保留。
+- 新建附注 tag `v3.23.1`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.23.0 技能使用模式、远程执行边界与外部会话迁移发行（2026-10-31）
 
 - 根 `package.json` 的桌面版本由 `3.22.9` 更新为 `3.23.0`（次版本号）。
