@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseChatGPTExport, parseCodexSession } from "./externalSessionImportParser.js";
+import { parseCodexSession } from "./externalSessionImportParser.js";
 import { scanCodexSessions } from "./externalSessionImportRepo.js";
 import { buildImportedTaskId } from "./claude-native/buildImportedClaudeTaskFile.js";
 import { lcodeSessionImportHistorySchema } from "@lcode/shared";
@@ -28,30 +28,6 @@ const response = (role: string, text: string) => ({
     content: [{ type: role === "user" ? "input_text" : "output_text", text }],
   },
 });
-const node = (parent: string | null, role: string, text: string, extra = {}) => ({
-  parent,
-  message: {
-    author: { role },
-    create_time: 1_759_276_800,
-    content: { content_type: "text", parts: [text] },
-    ...extra,
-  },
-});
-const conversation = () => ({
-  id: "chat-1",
-  title: "Imported chat",
-  create_time: 1_759_276_800,
-  update_time: 1_759_276_900,
-  current_node: "a2",
-  mapping: {
-    root: { parent: null, message: null },
-    sys: node("root", "system", "secret"),
-    u1: node("sys", "user", "question"),
-    old: node("u1", "assistant", "old branch"),
-    a2: node("u1", "assistant", "chosen answer"),
-  },
-});
-
 test("Codex imports visible events once and ignores tool/system/reasoning records", () => {
   const source = parseCodexSession(
     [
@@ -104,36 +80,44 @@ test("Codex legacy response history and role-specific event fallback preserve vi
   );
 });
 
-test("ChatGPT follows only current branch and retains title/timestamps", () => {
-  const sources = parseChatGPTExport(JSON.stringify([conversation()]), "/fixture/target");
-  assert.equal(sources.length, 1);
-  assert.deepEqual(
-    sources[0]!.messages.map((m) => m.content),
-    ["question", "chosen answer"],
+test("Codex completed items preserve current visible messages without their response mirrors", () => {
+  const source = parseCodexSession(
+    [
+      meta(),
+      response("user", "question"),
+      response("assistant", "answer"),
+      {
+        type: "event_msg",
+        timestamp,
+        payload: {
+          type: "item_completed",
+          item: { type: "UserMessage", content: [{ type: "text", text: "question" }] },
+        },
+      },
+      {
+        type: "event_msg",
+        timestamp,
+        payload: {
+          type: "item_completed",
+          item: {
+            type: "AgentMessage",
+            content: [{ type: "text", text: "answer" }],
+            phase: "final",
+          },
+        },
+      },
+      {
+        type: "event_msg",
+        timestamp,
+        payload: { type: "item_completed", item: { type: "Reasoning", raw_content: ["private"] } },
+      },
+    ],
+    "fixture",
+    1,
   );
-  assert.equal(sources[0]!.title, "Imported chat");
-  assert.equal(sources[0]!.updatedAt, 1_759_276_900_000);
-  assert.equal(sources[0]!.workspacePath, "/fixture/target");
-  assert.throws(() => parseChatGPTExport("{}", "/fixture/target"));
-  assert.throws(() => parseChatGPTExport("broken", "/fixture/target"));
-});
-
-test("ChatGPT rejects ambiguous/broken branches, hidden/tool/reasoning and non-text content", () => {
-  const cyclic = conversation();
-  cyclic.mapping.a2.parent = "a2";
-  const missing = { ...conversation(), current_node: "missing" };
-  const noCurrent = { ...conversation(), current_node: null };
-  assert.equal(
-    parseChatGPTExport(JSON.stringify([cyclic, missing, noCurrent]), "/fixture").length,
-    0,
-  );
-  const hidden = conversation();
-  hidden.mapping.a2 = node("u1", "assistant", "hidden", {
-    metadata: { is_visually_hidden_from_conversation: true },
-  });
   assert.deepEqual(
-    parseChatGPTExport(JSON.stringify([hidden]), "/fixture")[0]!.messages.map((m) => m.content),
-    ["question"],
+    source.messages.map((m) => m.content),
+    ["question", "answer"],
   );
 });
 
@@ -160,10 +144,10 @@ test("Codex discovery handles archives, filtering, deduplication, malformed logs
 });
 
 test("migration IDs isolate sources and workspace identities, protocol accepts all sources", () => {
-  const ids = ["claude", "codex", "chatgpt"].map((provider) =>
+  const ids = ["claude", "codex"].map((provider) =>
     buildImportedTaskId({ provider, workspacePath: "/fixture", sessionId: "same" }),
   );
-  assert.equal(new Set(ids).size, 3);
+  assert.equal(new Set(ids).size, 2);
   assert.notEqual(
     buildImportedTaskId({
       provider: "codex",

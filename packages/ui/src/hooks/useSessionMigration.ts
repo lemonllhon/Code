@@ -98,28 +98,18 @@ export function useSessionMigration(params: {
     [],
   );
   const source = useSessionMigrationSource({
-    ...params,
     operation,
-    revision,
     resetCandidates,
-    setScanError,
   });
-  const { provider, exportFile, targetWorkspacePath, isReadingFile } = source;
+  const { provider, includeArchived } = source;
 
   const workspaceFilterMode = useMemo(
     () => normalizeWorkspaceFilterMode(workspaceFilterModeState, params.workspacePath),
     [workspaceFilterModeState, params.workspacePath],
   );
 
-  const effectiveWorkspacePath = useMemo(
-    () =>
-      provider === "chatgpt"
-        ? targetWorkspacePath.trim() || undefined
-        : workspaceFilterMode === "current"
-          ? (params.workspacePath ?? undefined)
-          : undefined,
-    [provider, targetWorkspacePath, workspaceFilterMode, params.workspacePath],
-  );
+  const effectiveWorkspacePath =
+    workspaceFilterMode === "current" ? (params.workspacePath ?? undefined) : undefined;
   const effectiveWorkspaceIdentity = useMemo(
     () =>
       effectiveWorkspacePath === params.workspacePath
@@ -129,7 +119,7 @@ export function useSessionMigration(params: {
   );
 
   const supportState = useMemo<SessionMigrationSupportState>(() => {
-    // 原生历史读取当前设备，文件导入复用同一 Host；手机仅恢复已导入的会话。
+    // 原生历史读取当前设备并复用同一 Host；手机仅恢复已导入的会话。
     if (!params.isDesktop) {
       return {
         supported: false,
@@ -186,7 +176,7 @@ export function useSessionMigration(params: {
       );
       const nextCandidates = await lcodeTaskService.scanImportableSessions({
         provider,
-        ...(provider === "chatgpt" ? { chatgptJson: exportFile?.json } : {}),
+        ...(provider === "codex" ? { includeArchived } : {}),
         workspacePath: effectiveWorkspacePath,
         ...(effectiveWorkspaceIdentity ? { workspaceIdentity: effectiveWorkspaceIdentity } : {}),
         modifiedSince: resolveModifiedSince(range),
@@ -215,7 +205,7 @@ export function useSessionMigration(params: {
   }, [
     lcodeTaskService,
     provider,
-    exportFile,
+    includeArchived,
     effectiveWorkspaceIdentity,
     effectiveWorkspacePath,
     range,
@@ -240,7 +230,7 @@ export function useSessionMigration(params: {
         );
         const result = await lcodeTaskService.importSessions({
           provider,
-          ...(provider === "chatgpt" ? { chatgptJson: exportFile?.json } : {}),
+          ...(provider === "codex" ? { includeArchived } : {}),
           workspacePath: effectiveWorkspacePath,
           ...(effectiveWorkspaceIdentity ? { workspaceIdentity: effectiveWorkspaceIdentity } : {}),
           sessionIds,
@@ -288,7 +278,7 @@ export function useSessionMigration(params: {
     [
       lcodeTaskService,
       provider,
-      exportFile,
+      includeArchived,
       effectiveWorkspaceIdentity,
       effectiveWorkspacePath,
       supportState.supported,
@@ -302,11 +292,8 @@ export function useSessionMigration(params: {
 
   return {
     ...source,
-    exportFileName: exportFile?.name,
-    isBusy: isScanning || isImporting || isReadingFile,
-    canScan:
-      supportState.supported &&
-      (provider !== "chatgpt" || Boolean(exportFile && effectiveWorkspacePath)),
+    isBusy: isScanning || isImporting,
+    canScan: supportState.supported,
     supportState,
     workspaceFilterMode,
     setWorkspaceFilterMode,

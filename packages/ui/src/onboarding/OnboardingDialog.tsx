@@ -5,7 +5,7 @@ import { useSessionMigration } from "@/hooks/useSessionMigration.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useSettingsSync } from "@/hooks/useSettingsSync.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { getPathLeaf } from "@/lib/path.js";
+import { groupSessionMigrationCandidates } from "@/onboarding/sessionMigrationGroups.js";
 import { logger } from "@/logger.js";
 import {
   getOnboardingStepMessageKey,
@@ -21,7 +21,6 @@ import {
   OnboardingSessionsStep,
   OnboardingWelcomeView,
   OnboardingFinishStep,
-  type OnboardingWorkspaceCandidate,
 } from "@/onboarding/OnboardingFlowParts.js";
 import { OnboardingAgentsFileStep } from "@/onboarding/OnboardingAgentsFileStep.js";
 import { useLCodeStore } from "@/store/StoreProvider.js";
@@ -68,7 +67,7 @@ export function OnboardingDialog(props: {
   const setNewUserOnboardingOpen = useLCodeStore((state) => state.setNewUserOnboardingOpen);
   const [view, setView] = useState<OnboardingView>("welcome");
   const [wizardStep, setWizardStep] = useState<OnboardingWizardStep>("session");
-  const [selectedWorkspacePaths, setSelectedWorkspacePaths] = useState<string[]>([]);
+  const [selectedGroupKeys, setSelectedGroupKeys] = useState<string[]>([]);
   const initializedWorkspaceSelectionRef = useRef(false);
   const autoScannedSessionStepRef = useRef(false);
 
@@ -112,25 +111,10 @@ export function OnboardingDialog(props: {
     workspaceIdentity: props.workspaceIdentity,
   });
 
-  const workspaceCandidates = useMemo<OnboardingWorkspaceCandidate[]>(() => {
-    const byWorkspace = new Map<string, OnboardingWorkspaceCandidate>();
-
-    for (const candidate of sessionMigration.candidates) {
-      const current = byWorkspace.get(candidate.workspacePath);
-      if (current) {
-        current.sessionCount += 1;
-        continue;
-      }
-
-      byWorkspace.set(candidate.workspacePath, {
-        workspacePath: candidate.workspacePath,
-        label: getPathLeaf(candidate.workspacePath),
-        sessionCount: 1,
-      });
-    }
-
-    return [...byWorkspace.values()].sort((left, right) => right.sessionCount - left.sessionCount);
-  }, [sessionMigration.candidates]);
+  const workspaceCandidates = useMemo(
+    () => groupSessionMigrationCandidates(sessionMigration.candidates),
+    [sessionMigration.candidates],
+  );
 
   const externalImportSelections = useMemo(
     () => [
@@ -147,7 +131,7 @@ export function OnboardingDialog(props: {
   const { finishExecution, resetFinishExecution } = useOnboardingMigration(
     view,
     wizardStep,
-    selectedWorkspacePaths,
+    selectedGroupKeys,
     externalImportSelections,
     sessionMigration,
     agentsFileMigration,
@@ -160,7 +144,7 @@ export function OnboardingDialog(props: {
     if (!settingsSync.state.open) {
       setView("welcome");
       setWizardStep("session");
-      setSelectedWorkspacePaths([]);
+      setSelectedGroupKeys([]);
       resetFinishExecution();
       initializedWorkspaceSelectionRef.current = false;
       autoScannedSessionStepRef.current = false;
@@ -219,10 +203,8 @@ export function OnboardingDialog(props: {
   ]);
 
   useEffect(() => {
-    setSelectedWorkspacePaths((previous) => {
-      const nextWorkspacePaths = [
-        ...new Set(sessionMigration.candidates.map((candidate) => candidate.workspacePath)),
-      ];
+    setSelectedGroupKeys((previous) => {
+      const nextWorkspacePaths = workspaceCandidates.map((group) => group.key);
 
       if (nextWorkspacePaths.length === 0) {
         initializedWorkspaceSelectionRef.current = false;
@@ -236,9 +218,9 @@ export function OnboardingDialog(props: {
 
       return previous.filter((workspacePath) => nextWorkspacePaths.includes(workspacePath));
     });
-  }, [sessionMigration.candidates]);
+  }, [workspaceCandidates]);
 
-  const selectedWorkspaceCount = selectedWorkspacePaths.length;
+  const selectedWorkspaceCount = selectedGroupKeys.length;
   /** 既无会话也无外部导入项时，禁止进入迁移步骤。 */
   const beginMigrationDisabled =
     selectedWorkspaceCount === 0 &&
@@ -279,7 +261,7 @@ export function OnboardingDialog(props: {
         : intl.formatMessage({ id: `onboarding.stepDescription.${stepMessageKey}` });
 
   const toggleWorkspaceSelection = (workspacePath: string) => {
-    setSelectedWorkspacePaths((previous) =>
+    setSelectedGroupKeys((previous) =>
       previous.includes(workspacePath)
         ? previous.filter((current) => current !== workspacePath)
         : [...previous, workspacePath],
@@ -287,11 +269,11 @@ export function OnboardingDialog(props: {
   };
 
   const clearWorkspaceSelection = () => {
-    setSelectedWorkspacePaths([]);
+    setSelectedGroupKeys([]);
   };
 
   const selectAllWorkspaces = () => {
-    setSelectedWorkspacePaths(workspaceCandidates.map((workspace) => workspace.workspacePath));
+    setSelectedGroupKeys(workspaceCandidates.map((workspace) => workspace.key));
   };
 
   const goToPreviousWizardStep = useCallback(() => {
@@ -395,7 +377,7 @@ export function OnboardingDialog(props: {
           <OnboardingSessionsStep
             migration={sessionMigration}
             workspaceCandidates={workspaceCandidates}
-            selectedWorkspacePaths={selectedWorkspacePaths}
+            selectedGroupKeys={selectedGroupKeys}
             onToggleWorkspace={toggleWorkspaceSelection}
             onSelectAll={selectAllWorkspaces}
             onClearSelection={clearWorkspaceSelection}

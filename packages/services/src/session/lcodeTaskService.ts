@@ -531,7 +531,7 @@ export interface ILCodeTaskService {
     feedback: LCodeAssistantMessageFeedback | null;
   }): Promise<LCodeSessionFile>;
 
-  /** 扫描外部历史候选；ChatGPT 需提供导出 JSON 与目标工作区。 */
+  /** 扫描 Claude Code / Codex 历史候选，保留来源项目与各自工作目录。 */
   scanImportableSessions(params: SessionImportScan): Promise<LCodeImportableSessionCandidate[]>;
 
   /** 重新校验候选并导入真实可续聊 session，逐项返回结果。 */

@@ -13,10 +13,8 @@ import {
   buildImportedTaskId,
 } from "#src/session/claude-native/buildImportedClaudeTaskFile.js";
 import type { ImportedSessionSource } from "#src/session/sessionImportTypes.js";
-import { readJsonLinesFile } from "./sessionHistoryJsonl.js";
-import { parseCodexSession } from "../externalSessionImportParser.js";
-import { scanCodexSessions } from "../externalSessionImportRepo.js";
-import { readChatGPTImportSources, requireImportWorkspace } from "../sessionImportSources.js";
+import { scanCodexSessions, readCodexImportSource } from "../externalSessionImportRepo.js";
+import { requireImportWorkspace } from "../sessionImportSources.js";
 import { claudeNativeSessionImportRepo } from "#src/session/claude-native/claudeNativeSessionImportRepo.js";
 import { parseClaudeNativeSessionFile } from "#src/session/claude-native/claudeNativeSessionImportParser.js";
 import {
@@ -66,12 +64,11 @@ export async function importClaudeNativeSessions(
     provider: params.provider,
     workspacePath: params.workspacePath,
     workspaceIdentity: params.workspaceIdentity,
-    chatgptJson: params.chatgptJson,
+    includeArchived: params.includeArchived,
     sessionIds: params.sessionIds,
   });
   params = { ...params, ...request };
   const provider = request.provider;
-  const chatgptSources = provider === "chatgpt" ? readChatGPTImportSources(request) : [];
   const codexCandidates = provider === "codex" ? await scanCodexSessions(request) : [];
   const normalizedSessionIds = [
     ...new Set(params.sessionIds.map((item) => item.trim()).filter(Boolean)),
@@ -89,14 +86,12 @@ export async function importClaudeNativeSessions(
     let importedWorkspacePath: string | undefined;
     try {
       const candidate =
-        provider === "chatgpt"
-          ? chatgptSources.find((source) => source.sessionId === sessionId)
-          : provider === "codex"
-            ? codexCandidates.find((source) => source.sessionId === sessionId)
-            : await claudeNativeSessionImportRepo.findImportableSession({
-                workspacePath: params.workspacePath,
-                sessionId,
-              });
+        provider === "codex"
+          ? codexCandidates.find((source) => source.sessionId === sessionId)
+          : await claudeNativeSessionImportRepo.findImportableSession({
+              workspacePath: params.workspacePath,
+              sessionId,
+            });
       if (!candidate) {
         result.skipped.push({
           provider,
@@ -143,22 +138,16 @@ export async function importClaudeNativeSessions(
       }
 
       const importedSource =
-        provider === "chatgpt"
-          ? chatgptSources.find((source) => source.sessionId === sessionId)!
-          : provider === "codex"
-            ? parseCodexSession(
-                await readJsonLinesFile(candidate.sourcePath),
-                candidate.sourcePath,
-                candidate.updatedAt,
-              )
-            : await parseClaudeNativeSessionFile({
-                filePath: candidate.sourcePath,
-                workspacePath: importedWorkspacePath,
-                sessionId,
-                sourcePath: candidate.sourcePath,
-                fallbackCreatedAt: candidate.createdAt,
-                fallbackUpdatedAt: candidate.updatedAt,
-              });
+        provider === "codex"
+          ? await readCodexImportSource(candidate)
+          : await parseClaudeNativeSessionFile({
+              filePath: candidate.sourcePath,
+              workspacePath: importedWorkspacePath,
+              sessionId,
+              sourcePath: candidate.sourcePath,
+              fallbackCreatedAt: candidate.createdAt,
+              fallbackUpdatedAt: candidate.updatedAt,
+            });
 
       const targetWorkspaceIdentity = params.workspacePath ? params.workspaceIdentity : undefined;
       let meta: LCodeTaskMeta;

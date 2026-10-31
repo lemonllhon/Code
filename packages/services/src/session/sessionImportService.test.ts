@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sessionImportRequestSchema } from "@lcode/shared";
+import { writeCodexImportFixture } from "./sessionImportTestFixture.js";
 import { TaskIndexRepo } from "./taskIndexRepo.js";
 import { importClaudeNativeSessions } from "./claude-native/claudeNativeSessionImportService.js";
 import {
@@ -14,45 +15,22 @@ import { parseClaudeNativeSessionFile } from "./claude-native/claudeNativeSessio
 import { scanExternalSessions } from "./sessionImportSources.js";
 import { getLegacyTaskSessionSnapshotPath, getDataBaseDir, setDataBaseDir } from "../paths.js";
 
-const conversation = (id: string) => ({
-  id,
-  title: id,
-  create_time: 1_759_276_800,
-  update_time: 1_759_276_900,
-  current_node: "a",
-  mapping: {
-    u: {
-      parent: null,
-      message: { author: { role: "user" }, content: { content_type: "text", parts: ["question"] } },
-    },
-    a: {
-      parent: "u",
-      message: {
-        author: { role: "assistant" },
-        content: { content_type: "text", parts: ["answer"] },
-      },
-    },
-  },
-});
-
-test("ChatGPT migration writes searchable history, isolates workspace identity, and continues after a failure", async () => {
+test("Codex migration writes searchable history, isolates workspace identity, and continues after a failure", async () => {
   const root = await mkdtemp(join(tmpdir(), "lcode-import-service-"));
   const previousBase = getDataBaseDir();
   setDataBaseDir(root);
   const repo = new TaskIndexRepo(join(root, "tasks.sqlite"));
   const workspacePath = join(root, "workspace");
   await mkdir(workspacePath);
-  const chatgptJson = JSON.stringify([
-    conversation("first"),
-    conversation("fail"),
-    conversation("last"),
-  ]);
+  const previousCodexHome = process.env.CODEX_HOME;
+  const codexHome = join(root, "codex");
+  process.env.CODEX_HOME = codexHome;
+  await writeCodexImportFixture(codexHome, workspacePath, ["first", "fail", "last"]);
   const importedIds: string[] = [];
   const request = {
-    provider: "chatgpt" as const,
+    provider: "codex" as const,
     workspacePath,
     workspaceIdentity: "remote-fixture",
-    chatgptJson,
     sessionIds: ["first", "fail", "unknown", "last", "first"],
   };
   try {
@@ -62,16 +40,14 @@ test("ChatGPT migration writes searchable history, isolates workspace identity, 
     } as never).catch(() => null);
     assert.equal(candidates, null, "unknown scan fields are rejected at the RPC boundary");
     assert.equal(
-      (await scanExternalSessions({ provider: "chatgpt", workspacePath, chatgptJson, limit: 1 }))
-        .length,
+      (await scanExternalSessions({ provider: "codex", workspacePath, limit: 1 })).length,
       1,
     );
     assert.equal(
       (
         await scanExternalSessions({
-          provider: "chatgpt",
+          provider: "codex",
           workspacePath,
-          chatgptJson,
           modifiedSince: Date.now(),
         })
       ).length,
@@ -100,7 +76,7 @@ test("ChatGPT migration writes searchable history, isolates workspace identity, 
       workspaceIdentity: request.workspaceIdentity,
     });
     assert.equal(rows.length, 2);
-    assert.ok(rows.every((row) => row.migrationSource === "chatgpt" && row.model === undefined));
+    assert.ok(rows.every((row) => row.migrationSource === "codex" && row.model === undefined));
     assert.equal((await repo.listTaskMetas({ workspacePath })).length, 0);
     const filePath = getLegacyTaskSessionSnapshotPath(
       workspacePath,
@@ -139,15 +115,15 @@ test("ChatGPT migration writes searchable history, isolates workspace identity, 
         ["workspace_path_missing", "session_not_found_or_workspace_mismatch"].includes(item.reason),
       ),
     );
-    await assert.rejects(
-      scanExternalSessions({ provider: "chatgpt", workspacePath, chatgptJson: "invalid" }),
-    );
+    await assert.rejects(scanExternalSessions({ provider: "chatgpt" } as never));
     assert.equal(
       sessionImportRequestSchema.safeParse({ provider: "other", sessionIds: ["first"] }).success,
       false,
     );
   } finally {
     repo.close();
+    if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previousCodexHome;
     setDataBaseDir(previousBase);
     await rm(root, { recursive: true, force: true });
   }

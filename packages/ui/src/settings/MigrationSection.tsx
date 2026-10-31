@@ -118,34 +118,32 @@ export function MigrationSection({
 
           <SessionMigrationSourceFields migration={migration} />
           <div className="grid gap-4 xl:grid-cols-3">
-            {migration.provider !== "chatgpt" ? (
-              <div className="space-y-2">
-                <div className="text-ui-base font-medium text-foreground">
-                  {intl.formatMessage({ id: "settings.migration.workspaceFilterLabel" })}
-                </div>
-                <Select
-                  value={workspaceFilterMode}
-                  disabled={!supportState.supported || isScanning || isImporting}
-                  onValueChange={(value) =>
-                    setWorkspaceFilterMode(value as (typeof WORKSPACE_FILTER_OPTIONS)[number])
-                  }
-                >
-                  <SelectTrigger size="lg" className="w-full justify-between">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">
-                      {intl.formatMessage({ id: "settings.migration.workspaceFilter.all" })}
-                    </SelectItem>
-                    {hasCurrentWorkspaceFilter ? (
-                      <SelectItem value="current">
-                        {intl.formatMessage({ id: "settings.migration.workspaceFilter.current" })}
-                      </SelectItem>
-                    ) : null}
-                  </SelectContent>
-                </Select>
+            <div className="space-y-2">
+              <div className="text-ui-base font-medium text-foreground">
+                {intl.formatMessage({ id: "settings.migration.workspaceFilterLabel" })}
               </div>
-            ) : null}
+              <Select
+                value={workspaceFilterMode}
+                disabled={!supportState.supported || isScanning || isImporting}
+                onValueChange={(value) =>
+                  setWorkspaceFilterMode(value as (typeof WORKSPACE_FILTER_OPTIONS)[number])
+                }
+              >
+                <SelectTrigger size="lg" className="w-full justify-between">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">
+                    {intl.formatMessage({ id: "settings.migration.workspaceFilter.all" })}
+                  </SelectItem>
+                  {hasCurrentWorkspaceFilter ? (
+                    <SelectItem value="current">
+                      {intl.formatMessage({ id: "settings.migration.workspaceFilter.current" })}
+                    </SelectItem>
+                  ) : null}
+                </SelectContent>
+              </Select>
+            </div>
 
             <div className="space-y-2">
               <div className="text-ui-base font-medium text-foreground">

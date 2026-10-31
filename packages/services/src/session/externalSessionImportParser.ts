@@ -1,5 +1,6 @@
 import type { LCodePersistedMessage } from "@lcode/shared";
 import type { ImportedSessionSource } from "./sessionImportTypes.js";
+import { normalizeCodexPath } from "./codexSessionMetadata.js";
 
 type RecordValue = Record<string, unknown>;
 function record(value: unknown): RecordValue {
@@ -26,7 +27,7 @@ export function readCodexSessionMeta(records: readonly unknown[]) {
   const line = records.map(record).find((r) => r.type === "session_meta");
   const payload = record(line?.payload);
   const sessionId = text(payload.id) || text(payload.session_id);
-  const workspacePath = text(payload.cwd);
+  const workspacePath = normalizeCodexPath(text(payload.cwd));
   const source = payload.source;
   if (
     !sessionId ||
@@ -38,6 +39,36 @@ export function readCodexSessionMeta(records: readonly unknown[]) {
   return { sessionId, workspacePath, createdAt: time(payload.timestamp ?? line?.timestamp, 0) };
 }
 
+function visibleCodexItem(value: unknown): { role: "user" | "assistant"; content: string } | null {
+  const item = record(value);
+  const role = ["userMessage", "UserMessage"].includes(String(item.type))
+    ? "user"
+    : ["agentMessage", "AgentMessage"].includes(String(item.type))
+      ? "assistant"
+      : null;
+  if (!role || item.phase === "analysis") return null;
+  const content =
+    text(item.text) ||
+    (Array.isArray(item.content) ? item.content : [])
+      .map(record)
+      .filter((part) => part.type === "text" || part.type === "Text")
+      .map((part) => text(part.text))
+      .filter(Boolean)
+      .join("\n");
+  return content ? { role, content } : null;
+}
+
+export function parseCodexHistoryItems(
+  items: readonly { json: string; timestamp: number }[],
+): LCodePersistedMessage[] {
+  const messages = items.flatMap((item) => {
+    const message = visibleCodexItem(JSON.parse(item.json));
+    return message ? [{ ...message, timestamp: item.timestamp }] : [];
+  });
+  if (!messages.length) throw new Error("Session contains no visible messages");
+  return messages;
+}
+
 function codexMessages(records: readonly unknown[], fallbackTime: number): LCodePersistedMessage[] {
   const messages: Array<{ event: boolean; message: LCodePersistedMessage }> = [];
   for (const item of records) {
@@ -45,7 +76,12 @@ function codexMessages(records: readonly unknown[], fallbackTime: number): LCode
     const payload = record(entry.payload);
     let role: "user" | "assistant";
     let content = "";
-    if (
+    if (entry.type === "event_msg" && payload.type === "item_completed") {
+      const item = visibleCodexItem(payload.item);
+      if (!item) continue;
+      role = item.role;
+      content = item.content;
+    } else if (
       entry.type === "event_msg" &&
       ["user_message", "agent_message"].includes(String(payload.type))
     ) {
@@ -111,75 +147,4 @@ export function readCodexSessionPreviewTitle(records: readonly unknown[]): strin
   return codexMessages(records, 0)
     .find((message) => message.role === "user")
     ?.content.slice(0, 100);
-}
-
-function chatGPTMessages(
-  conversation: RecordValue,
-  fallback: number,
-): LCodePersistedMessage[] | null {
-  const mapping = record(conversation.mapping);
-  let current = text(conversation.current_node);
-  if (!current) return null;
-  const visited = new Set<string>();
-  const branch: RecordValue[] = [];
-  while (current) {
-    if (visited.has(current) || !Object.hasOwn(mapping, current)) return null;
-    visited.add(current);
-    const entry = record(mapping[current]);
-    branch.push(record(entry.message));
-    if (entry.parent !== null && typeof entry.parent !== "string") return null;
-    current = text(entry.parent);
-  }
-  return branch.reverse().flatMap((message): LCodePersistedMessage[] => {
-    const role = record(message.author).role;
-    const metadata = record(message.metadata);
-    if (
-      (role !== "user" && role !== "assistant") ||
-      metadata.is_visually_hidden_from_conversation === true ||
-      message.channel === "analysis" ||
-      (message.recipient !== undefined && message.recipient !== "all")
-    )
-      return [];
-    const content = record(message.content);
-    if (content.content_type !== "text" && content.content_type !== "multimodal_text") return [];
-    const body = (Array.isArray(content.parts) ? content.parts : [])
-      .filter((part) => typeof part === "string")
-      .join("\n")
-      .trim();
-    return body ? [{ role, content: body, timestamp: time(message.create_time, fallback) }] : [];
-  });
-}
-
-export function parseChatGPTExport(json: string, workspacePath: string): ImportedSessionSource[] {
-  let input: unknown;
-  try {
-    input = JSON.parse(json.replace(/^\uFEFF/u, ""));
-  } catch {
-    throw new Error("Invalid ChatGPT conversations JSON");
-  }
-  if (!Array.isArray(input)) throw new Error("Expected a ChatGPT conversations JSON array");
-  const sources = new Map<string, ImportedSessionSource>();
-  for (const item of input) {
-    const conversation = record(item);
-    const sessionId = text(conversation.id) || text(conversation.conversation_id);
-    if (!sessionId || !Object.keys(record(conversation.mapping)).length) continue;
-    const createdAt = time(conversation.create_time, 0);
-    const messages = chatGPTMessages(conversation, createdAt);
-    if (!messages?.length) continue;
-    sources.set(sessionId, {
-      provider: "chatgpt",
-      sessionId,
-      workspacePath,
-      sourcePath: "conversations.json",
-      migrationSource: "chatgpt",
-      title: text(conversation.title) || messages[0]!.content.slice(0, 100),
-      createdAt: createdAt || messages[0]!.timestamp,
-      updatedAt: time(conversation.update_time, messages.at(-1)!.timestamp),
-      messages,
-    });
-  }
-  if (input.length > 0 && !input.some((item) => Object.keys(record(record(item).mapping)).length)) {
-    throw new Error("No ChatGPT conversation mapping found");
-  }
-  return [...sources.values()];
 }

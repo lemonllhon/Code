@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SettingsSyncSelection } from "@lcode/shared";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { getPathLeaf } from "@/lib/path.js";
+import { groupSessionMigrationCandidates } from "@/onboarding/sessionMigrationGroups.js";
 import type { useSessionMigration } from "@/hooks/useSessionMigration.js";
 import type { useSettingsSync } from "@/hooks/useSettingsSync.js";
 import {
@@ -31,30 +31,10 @@ export function shouldAutoScanOnboardingSessions(params: {
   );
 }
 
-function groupWorkspaceCandidates(
-  workspacePaths: string[],
-  allCandidates: ReturnType<typeof useSessionMigration>["candidates"],
-) {
-  return workspacePaths.flatMap((workspacePath) => {
-    const matches = allCandidates.filter((candidate) => candidate.workspacePath === workspacePath);
-    if (matches.length === 0) {
-      return [];
-    }
-
-    return [
-      {
-        workspacePath,
-        label: getPathLeaf(workspacePath),
-        sessionIds: matches.map((candidate) => candidate.sessionId),
-      },
-    ];
-  });
-}
-
 export function useOnboardingMigration(
   view: OnboardingView,
   wizardStep: OnboardingWizardStep,
-  selectedWorkspacePaths: string[],
+  selectedGroupKeys: string[],
   additionalSettingsSelections: SettingsSyncSelection[],
   sessionMigration: ReturnType<typeof useSessionMigration>,
   agentsFileMigration: OnboardingAgentsFileMigrationState,
@@ -73,10 +53,9 @@ export function useOnboardingMigration(
     }
 
     runningFinishRef.current = true;
-    const selectedWorkspaceGroups = groupWorkspaceCandidates(
-      selectedWorkspacePaths,
+    const selectedWorkspaceGroups = groupSessionMigrationCandidates(
       sessionMigration.candidates,
-    );
+    ).filter((group) => selectedGroupKeys.includes(group.key));
 
     setFinishExecution({
       started: true,
@@ -189,7 +168,7 @@ export function useOnboardingMigration(
     additionalSettingsSelections,
     agentsFileMigration,
     intl,
-    selectedWorkspacePaths,
+    selectedGroupKeys,
     sessionMigration,
     settingsSync.actions,
     settingsSync.selectedCount,

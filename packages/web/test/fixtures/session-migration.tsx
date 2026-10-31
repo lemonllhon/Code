@@ -13,6 +13,8 @@ import { TabStoreProvider } from "@/store/TabStoreProvider.js";
 import { MigrationSection } from "@/settings/MigrationSection.js";
 import { OnboardingSessionsStep } from "@/onboarding/OnboardingFlowParts.js";
 import { useSessionMigration } from "@/hooks/useSessionMigration.js";
+import { groupSessionMigrationCandidates } from "@/onboarding/sessionMigrationGroups.js";
+import { useOnboardingMigration } from "@/onboarding/useOnboardingMigration.js";
 import { Button } from "@/components/ui/button.js";
 import { applyTheme } from "@/useTheme.js";
 import { platform } from "./git-backup-platform.js";
@@ -33,7 +35,35 @@ const services = {
         await new Promise<void>((resolve) => {
           fixture.release = resolve;
         });
-      if (params.provider === "chatgpt") JSON.parse(params.chatgptJson!);
+      if (params.provider === "codex")
+        return [
+          ...["front", "back"].map((folder) => ({
+            provider: "codex",
+            sessionId: `codex-${folder}`,
+            workspacePath: `/fixture/${folder}`,
+            sourcePath: "fixture.jsonl",
+            previewTitle: `codex ${folder}`,
+            updatedAt: Date.now(),
+            sourceProject: {
+              id: "product",
+              name: "Fixture project",
+              workspacePaths: ["/fixture/front", "/fixture/back"],
+            },
+          })),
+          {
+            provider: "codex",
+            sessionId: "codex-other",
+            workspacePath: "/fixture/front",
+            sourcePath: "fixture.jsonl",
+            previewTitle: "codex other",
+            updatedAt: Date.now(),
+            sourceProject: {
+              id: "other",
+              name: "Other project",
+              workspacePaths: ["/fixture/front"],
+            },
+          },
+        ];
       return [
         {
           provider: params.provider,
@@ -66,31 +96,36 @@ const services = {
 function Onboarding({ workspacePath }: { workspacePath: string }) {
   const migration = useSessionMigration({ workspacePath, isDesktop: true });
   const [selected, setSelected] = useState<string[]>([]);
+  const groups = groupSessionMigrationCandidates(migration.candidates);
+  const [finishing, setFinishing] = useState(false);
+  const { finishExecution } = useOnboardingMigration(
+    "wizard",
+    finishing ? "migration" : "session",
+    selected,
+    [],
+    migration,
+    { selected: false } as Parameters<typeof useOnboardingMigration>[5],
+    { selectedCount: 0, actions: {} } as Parameters<typeof useOnboardingMigration>[6],
+    { includeSettingsSelections: false },
+  );
   return (
     <>
       <OnboardingSessionsStep
         migration={migration}
-        workspaceCandidates={migration.candidates.map((c) => ({
-          workspacePath: c.workspacePath,
-          label: "Fixture project",
-          sessionCount: 1,
-        }))}
-        selectedWorkspacePaths={selected}
-        onToggleWorkspace={(path) => setSelected(selected.includes(path) ? [] : [path])}
-        onSelectAll={() => setSelected(migration.candidates.map((c) => c.workspacePath))}
+        workspaceCandidates={groups}
+        selectedGroupKeys={selected}
+        onToggleWorkspace={(key) =>
+          setSelected((previous) =>
+            previous.includes(key) ? previous.filter((value) => value !== key) : [...previous, key],
+          )
+        }
+        onSelectAll={() => setSelected(groups.map((group) => group.key))}
         onClearSelection={() => setSelected([])}
       />
-      <Button
-        onClick={() => {
-          void migration.importSessions(
-            migration.candidates
-              .filter((c) => selected.includes(c.workspacePath))
-              .map((c) => c.sessionId),
-          );
-        }}
-      >
-        Import onboarding selection
-      </Button>
+      <Button onClick={() => setFinishing(true)}>Import onboarding selection</Button>
+      {finishExecution.finished ? (
+        <div data-testid="migration-finished">{finishExecution.sessionImportedCount}</div>
+      ) : null}
     </>
   );
 }

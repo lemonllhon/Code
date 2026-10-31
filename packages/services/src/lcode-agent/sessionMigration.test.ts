@@ -9,6 +9,7 @@ import {
   lcodeSessionStateSnapshotSchema,
   type LCodeSessionStateSnapshot,
 } from "@lcode/shared";
+import { writeCodexImportFixture } from "../session/sessionImportTestFixture.js";
 import { TaskIndexRepo } from "../session/taskIndexRepo.js";
 import { getDataBaseDir, setDataBaseDir } from "../paths.js";
 import { createLCodeTaskServiceAdapter } from "./lcodeTaskServiceAdapter.js";
@@ -126,38 +127,14 @@ test("migration serializes createSession and desktop/mobile recover the same ind
     taskIndexRepo: repo,
     taskIndexSyncer: syncer,
   });
+  const previousCodexHome = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = join(root, "codex");
+  await writeCodexImportFixture(process.env.CODEX_HOME, root, ["chat"]);
   const request = {
-    provider: "chatgpt" as const,
+    provider: "codex" as const,
     workspacePath: root,
     workspaceIdentity: " fixture-host ",
     sessionIds: ["chat"],
-    chatgptJson: JSON.stringify([
-      {
-        id: "chat",
-        title: "Imported history",
-        create_time: 1_759_276_800,
-        update_time: 1_759_276_900,
-        current_node: "a",
-        mapping: {
-          u: {
-            parent: null,
-            message: {
-              author: { role: "user" },
-              create_time: 1_759_276_800,
-              content: { content_type: "text", parts: ["question"] },
-            },
-          },
-          a: {
-            parent: "u",
-            message: {
-              author: { role: "assistant" },
-              create_time: 1_759_276_900,
-              content: { content_type: "text", parts: ["answer"] },
-            },
-          },
-        },
-      },
-    ]),
   };
   try {
     const first = service.importSessions(request);
@@ -186,7 +163,7 @@ test("migration serializes createSession and desktop/mobile recover the same ind
         snapshot!.messages.map((message) => message.content),
         ["question", "answer"],
       );
-      assert.equal(snapshot!.meta.migrationSource, "chatgpt");
+      assert.equal(snapshot!.meta.migrationSource, "codex");
       assert.equal(snapshot!.meta.updatedAt, 1_759_276_900_000);
     }
     assert.equal(
@@ -197,6 +174,8 @@ test("migration serializes createSession and desktop/mobile recover the same ind
     release();
     (service as typeof service & { disposeAll(): void }).disposeAll();
     setDataBaseDir(previousBase);
+    if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previousCodexHome;
     await rm(root, { recursive: true, force: true });
   }
 });

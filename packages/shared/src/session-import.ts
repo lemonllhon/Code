@@ -1,13 +1,12 @@
 import { z } from "zod";
 
-export const SESSION_IMPORT_PROVIDERS = ["claude", "codex", "chatgpt"] as const;
-export const SESSION_IMPORT_MAX_FILE_BYTES = 32 * 1024 * 1024;
+export const SESSION_IMPORT_PROVIDERS = ["claude", "codex"] as const;
 export const sessionImportSourceSchema = z
   .object({
     provider: z.enum(SESSION_IMPORT_PROVIDERS).default("claude"),
     workspacePath: z.string().trim().min(1).optional(),
     workspaceIdentity: z.string().trim().min(1).optional(),
-    chatgptJson: z.string().max(SESSION_IMPORT_MAX_FILE_BYTES).optional(),
+    includeArchived: z.boolean().optional(),
   })
   .strict();
 export const sessionImportScanSchema = sessionImportSourceSchema.extend({

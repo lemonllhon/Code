@@ -1,7 +1,6 @@
 import { useId } from "react";
 import { SESSION_IMPORT_PROVIDERS, type LCodeImportSessionSourceProvider } from "@lcode/shared";
-import { Input } from "@/components/ui/input.js";
-import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import {
   Select,
   SelectContent,
@@ -43,65 +42,21 @@ export function SessionMigrationSourceFields({
           <SelectContent>
             {SESSION_IMPORT_PROVIDERS.map((provider) => (
               <SelectItem key={provider} value={provider}>
-                {provider === "claude" ? "Claude Code" : provider === "codex" ? "Codex" : "ChatGPT"}
+                {provider === "claude" ? "Claude Code" : "Codex"}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
-      {migration.provider === "chatgpt" ? (
-        <>
-          <p className="text-ui-base text-foreground-subtle">
-            {intl.formatMessage({ id: "settings.migration.chatgptHint" })}
-          </p>
-          <div className="space-y-2">
-            <label htmlFor={`${id}-json`} className="text-ui-base font-medium text-foreground">
-              {intl.formatMessage({ id: "settings.migration.exportFile" })}
-            </label>
-            <Input
-              key={migration.provider}
-              id={`${id}-json`}
-              data-testid="session-migration-json"
-              type="file"
-              accept=".json,application/json"
-              disabled={disabled}
-              onChange={(event) => {
-                void migration.loadExportFile(event.target.files?.[0]);
-                event.target.value = "";
-              }}
-            />
-            {migration.exportFileName ? (
-              <p className="break-all text-ui-caption text-foreground-subtle">
-                {migration.exportFileName}
-              </p>
-            ) : null}
-          </div>
-          <div className="space-y-2">
-            <label htmlFor={`${id}-target`} className="text-ui-base font-medium text-foreground">
-              {intl.formatMessage({ id: "settings.migration.targetWorkspace" })}
-            </label>
-            <div className="flex min-w-0 gap-2">
-              <Input
-                id={`${id}-target`}
-                data-testid="session-migration-target"
-                value={migration.targetWorkspacePath}
-                disabled={disabled}
-                onChange={(event) => migration.setTargetWorkspacePath(event.target.value)}
-              />
-              {migration.chooseTargetWorkspace ? (
-                <Button
-                  variant="outline"
-                  disabled={disabled}
-                  onClick={() => {
-                    void migration.chooseTargetWorkspace?.();
-                  }}
-                >
-                  {intl.formatMessage({ id: "settings.migration.chooseDirectory" })}
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        </>
+      {migration.provider === "codex" ? (
+        <label className="flex items-center gap-2 text-ui-base text-foreground">
+          <Checkbox
+            checked={migration.includeArchived}
+            disabled={disabled}
+            onCheckedChange={(checked) => migration.setIncludeArchived(checked === true)}
+          />
+          {intl.formatMessage({ id: "settings.migration.includeArchived" })}
+        </label>
       ) : null}
     </div>
   );

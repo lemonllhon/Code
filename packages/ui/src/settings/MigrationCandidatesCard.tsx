@@ -104,7 +104,7 @@ export function MigrationCandidatesCard({
   return (
     <Card className="border border-border bg-card py-0 shadow-none">
       <CardHeader className="border-b border-border">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <CardTitle>
@@ -246,6 +246,9 @@ export function MigrationCandidatesCard({
                         <Badge variant="outline" className="font-mono">
                           {candidate.sessionId.slice(0, 8)}
                         </Badge>
+                        {candidate.sourceProject ? (
+                          <Badge variant="outline">{candidate.sourceProject.name}</Badge>
+                        ) : null}
                       </div>
                       <div className="grid gap-2 text-ui-base text-foreground-subtle grid-cols-[minmax(0,1fr)_auto] items-center">
                         <div className="min-w-0 space-y-1">

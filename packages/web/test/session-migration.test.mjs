@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
-  "settings and onboarding migrate Claude, Codex and uploaded ChatGPT history",
+  "settings and onboarding migrate native history with independent multi-root source projects",
   { timeout: 120000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
@@ -18,48 +18,32 @@ test(
       await page.getByRole("option", { name, exact: true }).click();
     };
     const scan = () => page.getByRole("button", { name: "扫描候选会话", exact: true }).click();
-    const upload = (json) =>
-      page.getByTestId("session-migration-json").setInputFiles({
-        name: "conversations.json",
-        mimeType: "application/json",
-        buffer: Buffer.from(json),
-      });
     const calls = () => page.evaluate(() => window.__sessionMigration.calls);
     await page.goto(url);
+    await page.getByTestId("session-migration-source").click();
+    assert.deepEqual(await page.getByRole("option").allTextContents(), ["Claude Code", "Codex"]);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator('input[type="file"]').count(), 0);
     await scan();
     await page.getByText("claude conversation", { exact: true }).waitFor();
     await choose("Codex");
     assert.equal(await page.getByText("claude conversation", { exact: true }).count(), 0);
     await scan();
-    await page.getByText("codex conversation", { exact: true }).click();
+    await page.getByText("codex front", { exact: true }).click();
     await page.getByRole("button", { name: "导入已选会话", exact: true }).click();
     await page.waitForFunction(() =>
       window.__sessionMigration.calls.some((c) => c.provider === "codex" && c.sessionIds),
     );
-    await choose("ChatGPT");
+    assert.equal((await calls()).find((c) => c.provider === "codex").includeArchived, false);
+    await page.getByRole("checkbox", { name: "包含归档会话" }).check();
+    assert.equal(await page.getByText("codex front", { exact: true }).count(), 0);
+    await scan();
+    await page.getByText("codex front", { exact: true }).waitFor();
     assert.equal(
-      await page.getByRole("button", { name: "扫描候选会话", exact: true }).isDisabled(),
+      (await calls()).filter((c) => c.provider === "codex" && !c.sessionIds).at(-1).includeArchived,
       true,
     );
-    await upload('[{"id":"chat-1"}]');
-    await page.getByRole("button", { name: "选择目录", exact: true }).click();
-    assert.equal(
-      await page.getByTestId("session-migration-target").inputValue(),
-      "/fixture/chosen",
-    );
-    await scan();
-    await page.getByText("chatgpt conversation", { exact: true }).click();
-    await page.getByRole("button", { name: "导入已选会话", exact: true }).click();
-    await page.waitForFunction(() =>
-      window.__sessionMigration.calls.some((c) => c.provider === "chatgpt" && c.sessionIds),
-    );
-    const imported = (await calls()).find((c) => c.provider === "chatgpt" && c.sessionIds);
-    assert.equal(imported.workspacePath, "/fixture/chosen");
-    assert.equal(imported.chatgptJson, '[{"id":"chat-1"}]');
-    await upload("invalid");
-    assert.equal(await page.getByText("chatgpt conversation", { exact: true }).count(), 0);
-    await scan();
-    await page.getByText(/读取历史会话失败/).waitFor();
+    await choose("Claude Code");
     await choose("Codex");
     await page.evaluate(() => {
       window.__sessionMigration.hold = true;
@@ -75,12 +59,13 @@ test(
       () => !document.querySelector('[data-testid="session-migration-source"]').disabled,
     );
     assert.equal(
-      await page.getByText("codex conversation", { exact: true }).count(),
+      await page.getByText("codex front", { exact: true }).count(),
       0,
       "stale scan must not populate a new workspace",
     );
     await page.setViewportSize({ width: 390, height: 844 });
-    await choose("ChatGPT");
+    await scan();
+    await page.getByText("codex front", { exact: true }).waitFor();
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,
@@ -98,11 +83,15 @@ test(
     await page.waitForFunction(() =>
       window.__sessionMigration.calls.some((c) => c.provider === "codex" && c.sessionIds),
     );
-    await choose("ChatGPT");
-    await upload("[]");
-    await page.getByTestId("session-migration-target").fill("/fixture/chatgpt");
-    await page.getByRole("button", { name: "Scan sessions", exact: true }).click();
-    await page.getByText("Fixture project", { exact: true }).waitFor();
+    const onboardingImport = (await calls()).find((c) => c.provider === "codex" && c.sessionIds);
+    assert.deepEqual(onboardingImport.sessionIds, ["codex-front", "codex-back"]);
+    await page.getByTestId("migration-finished").waitFor();
+    assert.equal(await page.getByTestId("migration-finished").textContent(), "2");
+    assert.equal(await page.getByText("Other project", { exact: true }).count(), 1);
+    assert.equal(await page.getByText("/fixture/back", { exact: true }).count(), 1);
+    await page.getByTestId("session-migration-source").click();
+    assert.deepEqual(await page.getByRole("option").allTextContents(), ["Claude Code", "Codex"]);
+    await page.keyboard.press("Escape");
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,

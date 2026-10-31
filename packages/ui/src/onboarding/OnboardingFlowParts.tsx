@@ -23,11 +23,8 @@ import {
 
 export { OnboardingWelcomeView } from "@/onboarding/OnboardingWelcomeView.js";
 
-export interface OnboardingWorkspaceCandidate {
-  workspacePath: string;
-  label: string;
-  sessionCount: number;
-}
+export type { SessionMigrationGroup as OnboardingWorkspaceCandidate } from "@/onboarding/sessionMigrationGroups.js";
+import type { SessionMigrationGroup as OnboardingWorkspaceCandidate } from "@/onboarding/sessionMigrationGroups.js";
 
 export interface FinishExecutionState {
   started: boolean;
@@ -70,13 +67,13 @@ export function createInitialFinishExecutionState(): FinishExecutionState {
 export function OnboardingSessionsStep(props: {
   migration: ReturnType<typeof useSessionMigration>;
   workspaceCandidates: OnboardingWorkspaceCandidate[];
-  selectedWorkspacePaths: string[];
-  onToggleWorkspace: (workspacePath: string) => void;
+  selectedGroupKeys: string[];
+  onToggleWorkspace: (groupKey: string) => void;
   onSelectAll: () => void;
   onClearSelection: () => void;
 }) {
   const { intl } = useLCodeIntl();
-  const selectedCount = props.selectedWorkspacePaths.length;
+  const selectedCount = props.selectedGroupKeys.length;
   const totalCount = props.workspaceCandidates.length;
   const allSelected = totalCount > 0 && selectedCount === totalCount;
 
@@ -182,13 +179,13 @@ export function OnboardingSessionsStep(props: {
         ) : (
           <div className="flex-1 min-h-0 flex flex-col gap-1 p-2 overflow-y-auto">
             {props.workspaceCandidates.map((workspace) => {
-              const checked = props.selectedWorkspacePaths.includes(workspace.workspacePath);
+              const checked = props.selectedGroupKeys.includes(workspace.key);
 
               return (
                 <button
-                  key={workspace.workspacePath}
+                  key={workspace.key}
                   type="button"
-                  onClick={() => props.onToggleWorkspace(workspace.workspacePath)}
+                  onClick={() => props.onToggleWorkspace(workspace.key)}
                   className="flex min-w-0 w-full items-start gap-3 rounded-lg bg-background p-3 pl-3 text-left transition-colors hover:bg-surface-hover/50"
                 >
                   <div className="flex size-5 shrink-0 items-center justify-center">
@@ -211,9 +208,15 @@ export function OnboardingSessionsStep(props: {
                       </Badge>
                     </div>
                     {/* 长路径是连续文本，父级 flex 子项如果不允许收缩，会把整张卡片横向撑出容器，所以这里补齐 min-w-0 让 truncate 真正生效。 */}
-                    <div className="w-full truncate text-ui-base text-foreground-subtlest">
-                      {workspace.workspacePath}
-                    </div>
+                    {workspace.workspacePaths.map((path) => (
+                      <div
+                        key={path}
+                        className="w-full truncate text-ui-base text-foreground-subtlest"
+                        title={path}
+                      >
+                        {path}
+                      </div>
+                    ))}
                   </div>
                 </button>
               );

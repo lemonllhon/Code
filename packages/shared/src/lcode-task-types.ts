@@ -84,7 +84,14 @@ export interface LCodeTaskCreateResult extends LCodeTaskMeta {
 }
 
 /** 外部历史来源，与当前会话的模型供应商和运行时解耦。 */
-export type LCodeImportSessionSourceProvider = "claude" | "codex" | "chatgpt";
+export type LCodeImportSessionSourceProvider = "claude" | "codex";
+
+/** 来源项目只用于迁移选择；不能作为目标 workspaceIdentity。 */
+export interface LCodeImportSessionProject {
+  id: string;
+  name: string;
+  workspacePaths: string[];
+}
 
 /** 外部原生 session 的导入候选。 */
 export interface LCodeImportableSessionCandidate {
@@ -95,6 +102,8 @@ export interface LCodeImportableSessionCandidate {
   updatedAt: number;
   createdAt?: number;
   previewTitle?: string;
+  sourceProject?: LCodeImportSessionProject;
+  archived?: boolean;
 }
 
 export interface LCodeImportedSessionResultItem {

@@ -1125,7 +1125,7 @@ const enUS: Record<string, string> = {
     "Generate a draft and open the review window automatically. Both generating modes consume model quota.",
   "occupationOnboarding.migration": "Migrate conversations",
   "occupationOnboarding.migrationDescription":
-    "Migrate conversation history from Claude Code, Codex, or ChatGPT",
+    "Migrate conversation history from Claude Code or Codex",
   "occupationOnboarding.memory": "Enable Workspace Memory",
   "occupationOnboarding.memoryDescription": "Let LCode remember your preferences and work context.",
   "occupationOnboarding.sessionRecall": "Enable automatic history recall",
@@ -3358,28 +3358,22 @@ const enUS: Record<string, string> = {
   "settings.migration.title": "Migration",
   "settings.migration.sectionTitle": "Conversation History Migration",
   "settings.migration.sectionDescription":
-    "Scan Claude Code or Codex history, or choose a ChatGPT export, then import selected conversations into LCode to continue chatting.",
+    "Scan Claude Code or Codex history, then import selected conversations into LCode to continue chatting.",
   "settings.migration.source": "Conversation source",
-  "settings.migration.exportFile": "ChatGPT export JSON",
-  "settings.migration.chatgptHint":
-    "Export your ChatGPT data, extract the ZIP, and choose conversations.json or a numbered conversation JSON (up to 32 MiB). Only text from the current branch is imported into the target directory.",
-  "settings.migration.targetWorkspace": "Target working directory",
-  "settings.migration.chooseDirectory": "Choose directory",
-  "settings.migration.fileTooLarge":
-    "File exceeds 32 MiB. Split the export or select a numbered conversation JSON.",
+  "settings.migration.includeArchived": "Include archived conversations",
   "settings.migration.reason.workspace_path_missing":
     "Target working directory is missing or is not a directory",
   "settings.migration.badge.localOnly": "External history",
   "settings.migration.badge.manualOnly": "Manual only",
   "settings.migration.currentWorkspace": "Current workspace",
   "settings.migration.currentWorkspaceDescription":
-    "This is an optional filter for native history. ChatGPT conversations require a target working directory.",
+    "This is an optional filter for native history.",
   "settings.migration.workspaceEmpty":
     "No active workspace on this page. You can still scan all records.",
   "settings.migration.sourceDirectory": "Source directory",
   "settings.migration.noticeTitle": "How migration works",
   "settings.migration.noticeDescription":
-    "Source files remain unchanged. Claude Code and Codex use their original working directories; ChatGPT uses the chosen target. Visible text is preserved; account settings, permissions, and attachment files are excluded.",
+    "Source files remain unchanged. Claude Code and Codex use each conversation's original working directory. Visible text is preserved; account settings, permissions, and attachment files are excluded.",
   "settings.migration.unsupported.title": "Migration is unavailable here",
   "settings.migration.unsupported.desktopOnly": "Migration is currently available on desktop only.",
   "settings.migration.filtersTitle": "Filters",
@@ -5401,7 +5395,7 @@ const enUS: Record<string, string> = {
   "onboarding.step.agentsFile": "AGENTS.md",
   "onboarding.step.migration": "Migration",
   "onboarding.stepDescription.session":
-    "Review what we found and choose sessions and workspaces to migrate.",
+    "Review sessions and select source projects or working directories to migrate.",
   "onboarding.stepDescription.skillsImport":
     "Import selected skills from external agents before the final migration.",
   "onboarding.stepDescription.mcpImport":
@@ -5413,10 +5407,10 @@ const enUS: Record<string, string> = {
   "onboarding.stepDescription.migration":
     "Start migration and wait while LCode imports your selections.",
   "onboarding.sessions.empty":
-    "No workspaces yet. Scan local history, then pick workspaces to migrate.",
+    "No sessions yet. Scan local history, then select source projects or working directories.",
   "onboarding.sessions.count": "{count} sessions",
   "onboarding.sessions.unlimited": "Unlimited",
-  "onboarding.sessions.chooseWorkspace": "Choose workspace",
+  "onboarding.sessions.chooseWorkspace": "Choose projects or directories",
   "onboarding.agentSettings.empty":
     "Nothing to import right now. Scan again or continue without migration.",
   "onboarding.agentSettings.categoryToggleAllAria": "Select or clear {category} for all agents",
@@ -5435,7 +5429,7 @@ const enUS: Record<string, string> = {
   "onboarding.finish.summary.label.skipped": "Skipped",
   "onboarding.finish.summary.label.failed": "Failed",
   "onboarding.footer.helper": "Skip anytime and resume migration from Settings later.",
-  "onboarding.footer.workspaceSelection": "{count} workspaces selected",
+  "onboarding.footer.workspaceSelection": "{count} projects or directories selected",
   "onboarding.action.continue": "Continue",
   "onboarding.action.beginMigration": "Begin migration",
   "onboarding.migration.progress": "Migrating... {progress}%",
