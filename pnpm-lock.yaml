@@ -496,6 +496,8 @@ importers:
 
   apps/lcode-cli/packages/lcode-cua-plugin: {}
 
+  apps/lcode-cli/packages/lcode-guide-plugin: {}
+
   apps/lcode-cli/packages/lemon-workflow-plugin: {}
 
   apps/lcode-cli/packages/node-repl-host:

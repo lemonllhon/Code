@@ -111,7 +111,7 @@ for (const file of [...packageFiles, "build/koffi/win32_x64/koffi.node"]) {
 
 async function prepareRepoFixture(root) {
   await copyAgentProvenanceInputs(root);
-  for (const plugin of ["lemon-workflow-plugin", "lcode-cua-plugin"]) {
+  for (const plugin of ["lemon-workflow-plugin", "lcode-cua-plugin", "lcode-guide-plugin"]) {
     await cp(
       join(repoRoot, "apps/lcode-cli/packages", plugin),
       join(root, "apps/lcode-cli/packages", plugin),

@@ -226,6 +226,11 @@ test("desktop dev bundle stages the plugin beside the agent", async () => {
     await cp(pluginRoot, tempPluginRoot, { recursive: true });
     // 完整 staging 同时需要自研 Computer Use；夹具不能只准备 lemon 或依赖用户缓存。
     await cp(
+      join(repoRoot, "apps/lcode-cli/packages/lcode-guide-plugin"),
+      join(tempRepoRoot, "apps/lcode-cli/packages/lcode-guide-plugin"),
+      { recursive: true },
+    );
+    await cp(
       join(repoRoot, "apps/lcode-cli/packages/lcode-cua-plugin"),
       join(tempRepoRoot, "apps/lcode-cli/packages/lcode-cua-plugin"),
       { recursive: true },

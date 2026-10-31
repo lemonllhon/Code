@@ -1,0 +1,13 @@
+{
+  "mcp": {
+    "servers": {
+      "local-tools": {
+        "type": "stdio",
+        "command": "node",
+        "args": ["./tools/mcp-server.mjs"],
+        "enabled": true,
+        "timeoutMs": 30000
+      }
+    }
+  }
+}

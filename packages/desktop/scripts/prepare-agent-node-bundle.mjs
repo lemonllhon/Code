@@ -89,6 +89,35 @@ const browserUseRequiredRuntimePaths = [
 ];
 const officialPluginPackages = [
   {
+    packageName: "@lcode/lcode-guide-plugin",
+    relativePath: "apps/lcode-cli/packages/lcode-guide-plugin",
+    requiresRuntime: false,
+    requiredSeedPaths: [
+      "README.md",
+      "NOTICE.md",
+      "LICENSE",
+      "commands/guide.md",
+      "skills/lcode-configuration-guide/SKILL.md",
+      "skills/diagnosing-lcode-mcp/SKILL.md",
+      "skills/diagnosing-lcode-commands/SKILL.md",
+      "skills/diagnosing-lcode-skills/SKILL.md",
+      "skills/diagnosing-lcode-hooks/SKILL.md",
+      "skills/diagnosing-lcode-plugins/SKILL.md",
+      "skills/lcode-configuration-guide/references/configuration.md",
+      "skills/lcode-configuration-guide/references/mcp.md",
+      "skills/lcode-configuration-guide/references/commands.md",
+      "skills/lcode-configuration-guide/references/skills.md",
+      "skills/lcode-configuration-guide/references/hooks.md",
+      "skills/lcode-configuration-guide/references/plugins.md",
+      "skills/lcode-configuration-guide/references/troubleshooting.md",
+      "skills/lcode-configuration-guide/examples/mcp-stdio.json",
+      "skills/lcode-configuration-guide/examples/mcp-http.json",
+      "skills/lcode-configuration-guide/examples/hooks-process.json",
+      "skills/lcode-configuration-guide/examples/plugin-state.json",
+    ],
+    stagedPath: "packages/lcode-guide-plugin",
+  },
+  {
     // browser-use 只携带自己的 client script 与 skill/docs；node_repl MCP runtime 归
     // @lcode/node-repl-host（见上方常量注释）。
     packageName: "@lcode/browser-use-plugin",

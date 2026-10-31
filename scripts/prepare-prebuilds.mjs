@@ -99,6 +99,12 @@ const browserUseRequiredRuntimePaths = [
   "skills/web-gui-tester/SKILL.md",
 ];
 const remoteOfficialPluginPackages = [
+  {
+    packageName: "@lcode/lcode-guide-plugin",
+    relativePath: "apps/lcode-cli/packages/lcode-guide-plugin",
+    requiresRuntime: false,
+    stagedPath: "packages/lcode-guide-plugin",
+  },
   // 44b25ed46c「remove bundled plugins except browser use and cua」删掉了其余
   // 内置插件源码，但漏改这份清单，bootstrap:with-remote 在 staging 第一个 manifest 就抛
   // missing。此处与 packages/desktop/scripts/prepare-agent-node-bundle.mjs 的桌面 seed
@@ -169,6 +175,28 @@ function shouldCopyOfficialPluginAsset(sourcePath) {
   return !excludedOfficialPluginAssetNames.has(name) && !name.endsWith(".pyc");
 }
 const remoteOfficialPluginRequiredPaths = [
+  "packages/lcode-guide-plugin/README.md",
+  "packages/lcode-guide-plugin/NOTICE.md",
+  "packages/lcode-guide-plugin/LICENSE",
+  "packages/lcode-guide-plugin/commands/guide.md",
+  "packages/lcode-guide-plugin/skills/lcode-configuration-guide/SKILL.md",
+  "packages/lcode-guide-plugin/skills/diagnosing-lcode-mcp/SKILL.md",
+  "packages/lcode-guide-plugin/skills/diagnosing-lcode-commands/SKILL.md",
+  "packages/lcode-guide-plugin/skills/diagnosing-lcode-skills/SKILL.md",
+  "packages/lcode-guide-plugin/skills/diagnosing-lcode-hooks/SKILL.md",
+  "packages/lcode-guide-plugin/skills/diagnosing-lcode-plugins/SKILL.md",
+  "packages/lcode-guide-plugin/skills/lcode-configuration-guide/references/configuration.md",
+  "packages/lcode-guide-plugin/skills/lcode-configuration-guide/references/mcp.md",
+  "packages/lcode-guide-plugin/skills/lcode-configuration-guide/references/commands.md",
+  "packages/lcode-guide-plugin/skills/lcode-configuration-guide/references/skills.md",
+  "packages/lcode-guide-plugin/skills/lcode-configuration-guide/references/hooks.md",
+  "packages/lcode-guide-plugin/skills/lcode-configuration-guide/references/plugins.md",
+  "packages/lcode-guide-plugin/skills/lcode-configuration-guide/references/troubleshooting.md",
+  "packages/lcode-guide-plugin/skills/lcode-configuration-guide/examples/mcp-stdio.json",
+  "packages/lcode-guide-plugin/skills/lcode-configuration-guide/examples/mcp-http.json",
+  "packages/lcode-guide-plugin/skills/lcode-configuration-guide/examples/hooks-process.json",
+  "packages/lcode-guide-plugin/skills/lcode-configuration-guide/examples/plugin-state.json",
+  "packages/lcode-guide-plugin/.lcode-plugin/plugin.json",
   "packages/browser-use-plugin/.lcode-plugin/plugin.json",
   "packages/node-repl-host/.lcode-plugin/plugin.json",
   "packages/node-repl-host/dist/mcp/server.js",

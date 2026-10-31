@@ -27,7 +27,7 @@ test("new agent bundle and corrected authoring guidance survive actual staging",
   await mkdir(dirname(bundleTarget), { recursive: true });
   await copyFile(resolve(repoRoot, sourceBundle), bundleTarget);
   await copyAgentProvenanceInputs(fixtureRoot);
-  for (const path of [lemon, cua])
+  for (const path of [lemon, cua, "apps/lcode-cli/packages/lcode-guide-plugin"])
     await cp(resolve(repoRoot, path), resolve(fixtureRoot, path), { recursive: true });
   const platformKey = `${process.platform}-${process.arch}`;
   const glm = resolve(fixtureRoot, "packages/desktop/bundled-agents", platformKey, "glm");

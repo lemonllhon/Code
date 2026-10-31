@@ -92,13 +92,29 @@ const OFFICIAL_CUA_REQUIRED_SEED_PATHS = [
   "skills/computer-use/SKILL.md",
 ] as const;
 
-// lcode-guide 原本没有 requiredSeedPaths，seed 丢文件时会静默装出一个
-// 没有 /workflow 命令的插件——症状是命令不存在，没有任何诊断。commands/ 与技能正文都钉住。
+// Lemon Guide 是配置/排障内容包；命令、技能、参考与示例必须完整，不能发布空壳或旧工作流正文。
 const OFFICIAL_LCODE_GUIDE_REQUIRED_SEED_PATHS = [
-  "commands/workflow.md",
-  "skills/dynamic-workflows/SKILL.md",
-  "skills/dynamic-workflows/examples.md",
-  "skills/dynamic-workflows/patterns.md",
+  "README.md",
+  "NOTICE.md",
+  "LICENSE",
+  "commands/guide.md",
+  "skills/lcode-configuration-guide/SKILL.md",
+  "skills/diagnosing-lcode-mcp/SKILL.md",
+  "skills/diagnosing-lcode-commands/SKILL.md",
+  "skills/diagnosing-lcode-skills/SKILL.md",
+  "skills/diagnosing-lcode-hooks/SKILL.md",
+  "skills/diagnosing-lcode-plugins/SKILL.md",
+  "skills/lcode-configuration-guide/references/configuration.md",
+  "skills/lcode-configuration-guide/references/mcp.md",
+  "skills/lcode-configuration-guide/references/commands.md",
+  "skills/lcode-configuration-guide/references/skills.md",
+  "skills/lcode-configuration-guide/references/hooks.md",
+  "skills/lcode-configuration-guide/references/plugins.md",
+  "skills/lcode-configuration-guide/references/troubleshooting.md",
+  "skills/lcode-configuration-guide/examples/mcp-stdio.json",
+  "skills/lcode-configuration-guide/examples/mcp-http.json",
+  "skills/lcode-configuration-guide/examples/hooks-process.json",
+  "skills/lcode-configuration-guide/examples/plugin-state.json",
 ] as const;
 
 const OFFICIAL_LEMON_WORKFLOW_REQUIRED_SEED_PATHS = [
@@ -350,14 +366,13 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
   },
   {
     // 纯内容型插件（只有 commands + skills，无 MCP / 无系统依赖），默认启用，
-    // 让用户/agent 开箱即用地拿到 LCode 配置指南、自诊断技能与 dynamic workflow 编写指南。
+    // 配置与诊断归 Lemon Guide；动态工作流继续由独立 Lemon Workflow 提供。
     defaultEnabled: true,
     listing: {
-      author: ZAI_AUTHOR,
+      author: LEMON_AUTHOR,
       category: "utilities",
       displayName: "LCode Guide",
       displayName_i18n: { "zh-CN": "LCode 使用指南" },
-      icon: `${OFFICIAL_PLUGIN_ASSETS_BASE_URL}/lcode-guide/icon.png`,
       description_i18n: {
         "zh-CN": "提供 LCode 配置指南与插件、技能、MCP、命令和钩子诊断。",
       },
@@ -372,12 +387,13 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     name: "lcode-guide",
     requiredSeedPaths: OFFICIAL_LCODE_GUIDE_REQUIRED_SEED_PATHS,
     rootCandidates: [
+      "apps/lcode-cli/packages/lcode-guide-plugin",
       "packages/lcode-guide-plugin",
       "../lcode-guide-plugin",
       "../../lcode-guide-plugin",
       "../../../lcode-guide-plugin",
     ],
-    version: "0.2.0",
+    version: "0.1.0",
   },
   {
     // Lemon 电脑控制缺省开启；配置里的显式 false / suppression 继续优先。

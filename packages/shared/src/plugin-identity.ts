@@ -12,10 +12,17 @@ export const LCODE_NODE_REPL_HOST_LEGACY_PLUGIN_IDS = [
   "node-repl-host@zcode-plugins-official",
 ] as const;
 
+export const LCODE_GUIDE_PLUGIN_ID = "lcode-guide@lcode-plugins-official";
+export const LCODE_GUIDE_LEGACY_PLUGIN_IDS = [
+  "lcode-guide@zcode-plugins-official",
+  "zcode-guide@zcode-plugins-official",
+] as const;
+
 const pluginIdentityGroups: readonly (readonly string[])[] = [
   [LCODE_CUA_OFFICIAL_PLUGIN_ID, ...LCODE_CUA_LEGACY_PLUGIN_IDS],
   [LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID, ...LCODE_BROWSER_USE_LEGACY_PLUGIN_IDS],
   [LCODE_NODE_REPL_HOST_PLUGIN_ID, ...LCODE_NODE_REPL_HOST_LEGACY_PLUGIN_IDS],
+  [LCODE_GUIDE_PLUGIN_ID, ...LCODE_GUIDE_LEGACY_PLUGIN_IDS],
 ];
 
 export function canonicalizeLCodePluginId(pluginId: string): string {

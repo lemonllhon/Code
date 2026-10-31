@@ -14,6 +14,11 @@ _Avoid_: "官方"泛指一切受信市场
 随应用包一起分发、启动时播种进官方市场的插件。是官方插件的子集。支持启用/停用，不能卸载或删除；UI 禁用卸载入口，CLI 也拒绝卸载。内部共用执行宿主不展示为用户插件卡片。
 _Avoid_: 预装插件、bundled plugin（口语可用，文档统一"内置"）
 
+**LCode Guide（LCode 使用指南）**:
+Lemon `0.1.0` 内置内容插件，身份 `lcode-guide@lcode-plugins-official`，默认启用。
+提供 `/guide`、配置导航和 MCP/命令/技能/Hooks/插件诊断技能；不提供执行宿主或工作流
+编排。只精确兼容旧 Guide 身份，不从旧市场或缓存发布；动态工作流归 Lemon Workflow。
+
 **CDN Plugin（CDN 插件）**:
 市场中通过 CDN 以 sha256 校验的 zip 包分发、按需下载安装的插件。只能来自用户显式配置的有效来源；旧 ZCode CDN 市场已停用，不作为默认目录或安装来源。
 _Avoid_: 网络插件、在线插件

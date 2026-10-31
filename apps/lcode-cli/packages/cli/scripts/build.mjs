@@ -185,6 +185,15 @@ export const resolveBuildAliases = ({
     rootDirectory,
     "../../packages/shared/src/provider-routing.ts",
   ),
+  // 策略与隐私契约通过公开子入口导入；遗漏精确 alias 会被根映射错拼成 index.ts/<子路径>。
+  "@lcode/shared/provider-execution-policy": resolve(
+    rootDirectory,
+    "../../packages/shared/src/provider-execution-policy.ts",
+  ),
+  "@lcode/shared/privacy-rules": resolve(
+    rootDirectory,
+    "../../packages/shared/src/privacy-rules.ts",
+  ),
   // 进程异常边界在 bootstrap 之前使用该轻量契约，不能落入 shared 的通用前缀 alias。
   "@lcode/shared/process-diagnostic": resolve(
     rootDirectory,

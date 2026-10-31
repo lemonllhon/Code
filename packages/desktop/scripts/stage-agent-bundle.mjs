@@ -25,6 +25,30 @@ const LEMON_PLUGIN_REQUIRED_PATHS = [
   "skills/dynamic-workflows/patterns.md",
 ];
 const CUA_PLUGIN_SOURCE_RELATIVE = "apps/lcode-cli/packages/lcode-cua-plugin";
+const GUIDE_PLUGIN_REQUIRED_PATHS = [
+  ".lcode-plugin/plugin.json",
+  "README.md",
+  "NOTICE.md",
+  "LICENSE",
+  "commands/guide.md",
+  "skills/lcode-configuration-guide/SKILL.md",
+  "skills/diagnosing-lcode-mcp/SKILL.md",
+  "skills/diagnosing-lcode-commands/SKILL.md",
+  "skills/diagnosing-lcode-skills/SKILL.md",
+  "skills/diagnosing-lcode-hooks/SKILL.md",
+  "skills/diagnosing-lcode-plugins/SKILL.md",
+  "skills/lcode-configuration-guide/references/configuration.md",
+  "skills/lcode-configuration-guide/references/mcp.md",
+  "skills/lcode-configuration-guide/references/commands.md",
+  "skills/lcode-configuration-guide/references/skills.md",
+  "skills/lcode-configuration-guide/references/hooks.md",
+  "skills/lcode-configuration-guide/references/plugins.md",
+  "skills/lcode-configuration-guide/references/troubleshooting.md",
+  "skills/lcode-configuration-guide/examples/mcp-stdio.json",
+  "skills/lcode-configuration-guide/examples/mcp-http.json",
+  "skills/lcode-configuration-guide/examples/hooks-process.json",
+  "skills/lcode-configuration-guide/examples/plugin-state.json",
+];
 const CUA_PLUGIN_REQUIRED_PATHS = [
   ".lcode-plugin/plugin.json",
   "docs/computer-use.md",
@@ -122,6 +146,14 @@ export async function stageAgentBundle({
     sourceRelative: CUA_PLUGIN_SOURCE_RELATIVE,
     stagedRelative: "packages/lcode-cua-plugin",
     requiredPaths: CUA_PLUGIN_REQUIRED_PATHS,
+  });
+  // Guide 也必须在共享 staging 点复制，否则 dev 清空 glm 后只剩发布定义，没有正文。
+  await stageContentPlugin({
+    glmDir,
+    repoRoot,
+    sourceRelative: "apps/lcode-cli/packages/lcode-guide-plugin",
+    stagedRelative: "packages/lcode-guide-plugin",
+    requiredPaths: GUIDE_PLUGIN_REQUIRED_PATHS,
   });
   // 修复依据：CLI external koffi，源码树的 hoisted 依赖掩盖了安装包 MODULE_NOT_FOUND。
   // 每次清空 glm 后都由同一 staging owner 补齐，Job / getsid 不借用插件或用户缓存。

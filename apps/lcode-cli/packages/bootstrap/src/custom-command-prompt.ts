@@ -18,8 +18,8 @@ interface ResolveLCodeCustomCommandPromptOptions extends ListLCodeCustomCommands
    * 本会话不可寻址的自定义命令名（小写）。与 `isReservedLCodeSlashCommandName` 是同一个
    * 概念的两个来源：那个是全局保留字，这个是调用方按会话下发的门禁，目前唯一使用者是
    * 动态工作流灰度关闭时的 `workflow`。
-   * 刻意按**命令名**而不是禁用路径表达：`workflow` 来自随 CLI 打包的 lcode-guide 插件，
-   * 其 SKILL/命令文件落在插件缓存目录，调用方拿不到稳定路径。
+   * 刻意按**命令名**而不是禁用路径表达：历史 workflow 命令可能落在插件缓存目录，
+   * 调用方拿不到稳定路径；当前 LCode Guide 只提供配置指南 /guide，不受此门禁影响。
    */
   disabledCommandNames?: readonly string[];
   executionPort?: ExecutionPort;

@@ -1,7 +1,11 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Logger } from "@lcode/contracts";
-import { canonicalizeLCodePluginId, LCODE_CUA_OFFICIAL_PLUGIN_ID } from "@lcode/shared";
+import {
+  canonicalizeLCodePluginId,
+  LCODE_CUA_OFFICIAL_PLUGIN_ID,
+  LCODE_GUIDE_PLUGIN_ID,
+} from "@lcode/shared";
 import {
   createOfficialPluginCacheRetryBudget,
   getOfficialPluginCacheRetryAttempts,
@@ -192,12 +196,13 @@ export function resolveOfficialPluginRoots(input: {
 
   const fallbackRoots = failedSeeds.flatMap((definition) => {
     // 能力插件的 SDK/docs/身份随当前发布升级；回退旧包会把历史发布内容接到新宿主。
-    // 当前 Browser Use 或 CUA 不完整时保持不可用，不能从旧缓存补出另一代能力。
+    // 当前能力插件或 Lemon Guide 不完整时保持不可用，不能从旧缓存补出另一代内容。
     const pluginId = canonicalizeLCodePluginId(`${definition.name}@${OFFICIAL_PLUGIN_MARKETPLACE}`);
     if (
       pluginId === LCODE_CUA_OFFICIAL_PLUGIN_ID ||
       pluginId === OFFICIAL_BROWSER_USE_PLUGIN_ID ||
-      pluginId === OFFICIAL_NODE_REPL_HOST_PLUGIN_ID
+      pluginId === OFFICIAL_NODE_REPL_HOST_PLUGIN_ID ||
+      pluginId === LCODE_GUIDE_PLUGIN_ID
     ) {
       return [];
     }

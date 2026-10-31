@@ -6,6 +6,7 @@ export const REMOTE_AGENT_OFFICIAL_PLUGIN_PACKAGE_NAMES = [
   "browser-use-plugin",
   "node-repl-host",
   "lemon-workflow-plugin",
+  "lcode-guide-plugin",
 ] as const;
 
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_INCLUDED_TOP_LEVEL_PATHS = [
@@ -30,6 +31,27 @@ export const REMOTE_AGENT_OFFICIAL_PLUGIN_INCLUDED_TOP_LEVEL_PATHS = [
 ] as const;
 
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS = [
+  "lcode-guide-plugin/README.md",
+  "lcode-guide-plugin/NOTICE.md",
+  "lcode-guide-plugin/LICENSE",
+  "lcode-guide-plugin/commands/guide.md",
+  "lcode-guide-plugin/skills/lcode-configuration-guide/SKILL.md",
+  "lcode-guide-plugin/skills/diagnosing-lcode-mcp/SKILL.md",
+  "lcode-guide-plugin/skills/diagnosing-lcode-commands/SKILL.md",
+  "lcode-guide-plugin/skills/diagnosing-lcode-skills/SKILL.md",
+  "lcode-guide-plugin/skills/diagnosing-lcode-hooks/SKILL.md",
+  "lcode-guide-plugin/skills/diagnosing-lcode-plugins/SKILL.md",
+  "lcode-guide-plugin/skills/lcode-configuration-guide/references/configuration.md",
+  "lcode-guide-plugin/skills/lcode-configuration-guide/references/mcp.md",
+  "lcode-guide-plugin/skills/lcode-configuration-guide/references/commands.md",
+  "lcode-guide-plugin/skills/lcode-configuration-guide/references/skills.md",
+  "lcode-guide-plugin/skills/lcode-configuration-guide/references/hooks.md",
+  "lcode-guide-plugin/skills/lcode-configuration-guide/references/plugins.md",
+  "lcode-guide-plugin/skills/lcode-configuration-guide/references/troubleshooting.md",
+  "lcode-guide-plugin/skills/lcode-configuration-guide/examples/mcp-stdio.json",
+  "lcode-guide-plugin/skills/lcode-configuration-guide/examples/mcp-http.json",
+  "lcode-guide-plugin/skills/lcode-configuration-guide/examples/hooks-process.json",
+  "lcode-guide-plugin/skills/lcode-configuration-guide/examples/plugin-state.json",
   ...REMOTE_AGENT_OFFICIAL_PLUGIN_PACKAGE_NAMES.map(
     (packageName) => `${packageName}/.lcode-plugin/plugin.json`,
   ),

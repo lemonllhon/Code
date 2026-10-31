@@ -2,6 +2,7 @@ import {
   LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID,
   LCODE_NODE_REPL_HOST_PLUGIN_ID,
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
+  LCODE_GUIDE_PLUGIN_ID,
 } from "./plugin-identity.js";
 
 export interface DefaultPluginMarketplace {
@@ -62,7 +63,7 @@ export const DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS: ReadonlySet<string> = new Set(
   "skill-creator@zcode-plugins-official",
   "plugin-creator@zcode-plugins-official",
   "lemon-workflow@zcode-plugins-official",
-  "zcode-guide@zcode-plugins-official",
+  LCODE_GUIDE_PLUGIN_ID,
   // 该集合必须与 official-plugin-definitions.ts 里标了 defaultEnabled 的插件逐一对应，
   // bootstrap 的「Settings 默认启用集合与 CLI 的官方插件声明一致」单测机械对照两者。
 ]);

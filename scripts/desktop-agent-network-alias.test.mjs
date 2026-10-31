@@ -3,6 +3,26 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { resolveBuildAliases } from "../apps/lcode-cli/packages/cli/scripts/build.mjs";
 
+test("CLI build resolves policy and privacy public subpaths instead of appending to index.ts", async () => {
+  const result = await build({
+    stdin: {
+      contents:
+        'export { resolveProviderExecutionPolicy } from "@lcode/shared/provider-execution-policy"; export { escapePrivacyLiteral } from "@lcode/shared/privacy-rules";',
+      resolveDir: process.cwd(),
+    },
+    alias: resolveBuildAliases(),
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    write: false,
+  });
+  const contract = await import(
+    `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`
+  );
+  assert.equal(typeof contract.resolveProviderExecutionPolicy, "function");
+  assert.equal(contract.escapePrivacyLiteral("a.b"), "a\\.b");
+});
+
 const requireFromCli = createRequire(
   new URL("../apps/lcode-cli/packages/cli/scripts/build.mjs", import.meta.url),
 );
