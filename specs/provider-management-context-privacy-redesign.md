@@ -81,6 +81,20 @@ sequenceDiagram
 5. 原账号/模型/代理/路由交互回归，桌面与 320px 手机、键盘、主题、语言、大字体无横向溢出。
 6. 实际执行目标单测、浏览器 E2E、根 typecheck/lint、CLI typecheck/lint 和架构检查；结果于交付时记录。
 
+## 隐私流式测试的构建兼容性（2026-10-31）
+
+`@lcode/adapters` 的构建包含 `src` 下的测试。隐私流式测试必须在仓库现有 TypeScript 配置下编译，不能依赖默认标准库未声明的 `Array.fromAsync`，也不能通过 `any` 或放宽编译选项绕过检查。
+
+测试通过现有 `Model.streamText(request): AsyncIterable<ModelEvent>` 接口，以 `for await...of` 按原顺序收集到测试局部的 `ModelEvent[]`，收集完成后执行断言。流迭代异常直接传播并使测试失败。`ModelPrivacyOwner` 继续唯一管理脱敏映射和还原状态；本次修复不涉及生产接口、状态迁移或桌面 continuous / 手机 replayable 链路。
+
+```text
+Model.streamText → 测试逐项 await → 局部 ModelEvent[] → 流结束后的原有断言
+```
+
+验收：跨 chunk 正文、JSON 工具参数与交错文本块还原的原有断言全部通过；adapters 类型检查和构建在现有配置下通过；执行根目录及 CLI 的类型检查、Lint 和架构检查。
+
+实际验证：使用 Node 24.21.0、pnpm 10.34.6，隐私模型和引擎测试 10/10 通过；adapters 类型检查通过；根类型检查和 Lint 通过；完整 CLI 类型检查 27/27 通过（包含本次实际执行的 adapters 构建与类型检查）；CLI Lint 14/14 通过，保留未修改文件中的两条既有警告。架构检查 baseline/new/violations 均为 0；测试文件与规格格式检查通过。Turbo 仍报告已有 workspace 锁文件闭包警告。未重跑 GitHub Actions 的跨平台打包。
+
 ## 已实现与实际验证记录
 
 2026-10-31 追加验收：通过真实 Registry、生产 App/model factory、原 Runner 和本地 HTTP 请求捕获，覆盖当前目录中的所有 API 模板、账号入口及三种兼容协议；同一开关/预算在流式与非流式路径生效。断言线上请求副本不含合成敏感值、认证材料不被替换、响应本地还原；切换全局预算后检查 Runtime 实际阈值与压缩调用。不开启总开关时正常发送原内容。供应商真实在线服务的可用性和账号权限与本地协议验证明确区分，不把本地通过写成所有厂商在线调用通过。

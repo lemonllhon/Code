@@ -147,7 +147,11 @@ test("streaming restores cross-chunk text and escaped JSON, final tool inputs re
     scope: () => scope,
     policy: () => resolveProviderExecutionPolicy(),
   });
-  const events = await Array.fromAsync(wrapped.streamText(request));
+  // 修复：默认标准库未声明 Array.fromAsync，沿用现有流测试的逐项收集以保留事件类型。
+  const events: ModelEvent[] = [];
+  for await (const event of wrapped.streamText(request)) {
+    events.push(event);
+  }
   assert.equal(
     events
       .filter((e) => e.type === "text_delta")
@@ -309,7 +313,11 @@ test("interleaved text blocks keep independent streaming restoration buffers", a
     scope: () => scope,
     policy: () => resolveProviderExecutionPolicy(),
   });
-  const events = await Array.fromAsync(wrapped.streamText(request));
+  // 修复：默认标准库未声明 Array.fromAsync，沿用现有流测试的逐项收集以保留事件类型。
+  const events: ModelEvent[] = [];
+  for await (const event of wrapped.streamText(request)) {
+    events.push(event);
+  }
   assert.equal(
     events.flatMap((e) => (e.type === "text_delta" && e.id === "one" ? [e.text] : [])).join(""),
     secret,
