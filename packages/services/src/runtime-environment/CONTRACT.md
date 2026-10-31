@@ -70,6 +70,8 @@
 
 Windows 托管服务由进程 adapter 持有 kill-on-close Job，root exit/停止/dispose 等待全部 Job 成员和原 child close；Host 硬退出由 OS 回收成员。Job 原生适配器经 @lcode/shared/node 与 CLI 复用。legacy 无 tree 的无主收据不能用断链 PPID 空集合证明退出，必须保留 unknown/阻塞和原 generation。POSIX 保留现有进程组。详见规格 §12.1 的 2026-10-31 修订。
 
+macOS/Linux 服务进程 adapter 通过内嵌 Node 守护组长持有独立 PGID 和专用父 IPC 管道；实际服务 root 退出、stop 或父管道 EOF 均回收该组。Host 在守护进程 close 后异步核实 PGID 无活动成员才交付同代退出证明，观察失败保留 owner 供重试。仅支持可信前台服务及继承托管 PGID 的后代，不支持自行 daemonize/setsid。脚本随现有 bundle 内嵌交付，无新业务 owner 或公开协议。
+
 ## 事件顺序与 fencing
 
 ### 准备/升级

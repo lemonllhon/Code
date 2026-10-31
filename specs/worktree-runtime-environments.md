@@ -734,6 +734,36 @@ sequenceDiagram
 
 验证记录：相关回归 78 项通过，包含真实多层后台 HTTP、Host 硬退出、工作树删除/残留恢复、Bash/预览隔离、六平台原生资源筛选、隔离 ASAR Host/Agent 和 Server ESM 加载。原版实现对照明确复现 root/Host 退出后监听器仍存活。根 typecheck/lint 与架构检查通过（baseline=0/new=0）；CLI lint 通过但有现存警告，CLI typecheck 被并行 privacy-model.test.ts 的 SessionStorePort 类型转换错误阻塞，未记为通过。另一个跨 Host 错误密钥用例在原版与修改版均失败，保留为独立问题。本次 Windows 实机验证，Linux/macOS 仅有原有平台分支模拟；未构建或替换桌面安装包。
 
+2026-10-31 macOS/Linux 托管进程组的父进程断开回收：
+
+已确认缺口：POSIX detached 仅建立独立 session/PGID，Host 硬退出不会自动终止该组。原直接启动器没有父进程断开回收路径；正常 stop 也依赖 root 仍可观察或已有快照，不能把 Windows Job 修复当作三平台完成。
+
+- 服务进程 adapter 在 macOS/Linux 通过同包的内嵌 Node 守护启动器启动可信前台 argv。守护进程是独立 session/PGID 的组长，实际服务及继承该组的后代在同组运行；该 PID/ChildProcess 是此代的 owner，环境 owner、lease、generation/stateRevision 不变。声明的服务必须保持前台运行，不支持自行 daemonize/setsid 逃离托管组。
+- 守护启动器持有专用父进程 IPC 管道；stop、实际服务 root 退出、SIGTERM/SIGINT/SIGHUP 或父管道 EOF 均幂等进入同一次组回收。先向自己仍持有的 PGID 发 SIGTERM；查询确认除自身及本次 ps 外无活动成员才退出。宽限到期向所属组发 SIGKILL（包含自身），避免忽略 TERM 的服务遗留；不按 cwd、端口、进程名或裸 PID 搜索其他服务。
+- Host 收到守护进程 close 后，再以异步 ps 查询确认该 PGID 没有非 zombie 成员，才发布停止证明。查询失败、空输出或无法观察当前 Host 不构成空组；保留 entry/原 generation，允许在同一 owner 上重试。守护进程本身的 exit/IPC 回执不能单独作为整组退出证明。
+- 私有 IPC 仅允许一次 start 和幂等 stop，按每次 spawn 的随机 nonce 校验；实际 root-exit 只关闭该 entry 的启动/存活判断。命令与 frozen env 经私有管道传入，不写入守护启动器 argv 或日志。内嵌脚本随 Desktop/Server 现有 bundle 交付，不新增 Agent、Local Host、公开 RPC、环境变量配置或外部资源包。
+- Windows 沿用 Job；旧版无主身份边界保持。Desktop continuous 与手机 replayable 共用同一进程 owner 的结算事实，不新增客户端状态。
+
+```mermaid
+sequenceDiagram
+    participant E as 环境 owner
+    participant H as Host 服务进程 adapter
+    participant G as POSIX 守护组长
+    participant S as 同 PGID 服务与后代
+    E->>H: 原 generation 启动
+    H->>G: detached + 私有 IPC start/nonce
+    G->>S: 同组启动可信前台 argv
+    H->>G: stop（Host 硬退出则 IPC EOF）
+    G->>S: SIGTERM；仍有成员则整组 SIGKILL
+    G-->>H: close
+    H->>H: 异步核验 PGID 无活动成员
+    H-->>E: 同代停止证明或保持阻塞
+```
+
+验收：macOS/Linux root 提前退出、Host SIGKILL、同组孙进程与中间层消失、TERM 被忽略、正常 dispose 均关闭监听器；另一 owner 保持存活；IPC nonce 不匹配/重复 start 不启动额外命令；ps 不可用或观察不完整不发布停止证明；所有脚本可从打包产物运行。当前 Windows 环境没有可用 WSL/Linux 或 macOS 实机，平台模拟与实机结果必须分别记录。
+
+验证记录：本次定向测试 49 passed / 0 failed / 1 skipped；包括 Linux/Darwin 守护脚本模拟、Host 退出核验失败重试、Windows 原生生命周期和隔离 ASAR/Server bundle 加载。根 typecheck、lint、架构（baseline=0/new=0）及目标格式检查通过。保留可在 macOS/Linux 原生运行的 root 提前退出、Host SIGKILL、忽略 TERM 的孙进程及另一 owner 保留用例；平台实测另行执行，不能将本机平台模拟记成 macOS/Linux 实机通过。
+
 ### 12.2 端口竞态
 
 1. 在实际 Host 上预留资源记录。

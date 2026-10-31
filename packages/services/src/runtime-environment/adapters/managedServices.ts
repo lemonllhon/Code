@@ -8,6 +8,7 @@ import {
 import { captureProcessTreeSnapshotAsync } from "#src/process/processTreeSnapshotAsync.js";
 import type { ServiceProcessPort } from "../app/ports.js";
 import { createOrphanedServiceTerminator } from "./orphanedServiceTerminator.js";
+import { spawnPosixServiceGuardian, type PosixServiceGuardian } from "./posixServiceGuardian.js";
 import {
   createServiceOutput,
   managedProcessError,
@@ -42,6 +43,7 @@ interface Entry {
   key: Key;
   child?: ChildProcess;
   job?: PreparedWindowsJobObject;
+  guardian?: PosixServiceGuardian;
   startedAt: number;
   exitedAt?: number;
   close: ReturnType<typeof Promise.withResolvers<Proof>>;
@@ -120,6 +122,9 @@ export function createManagedServiceProcesses(
           const deadline = Date.now() + stopTimeout;
           while (entry.job.activeCount() > 0 && Date.now() < deadline) await delay(20);
           treeStopped = entry.job.activeCount() === 0;
+        } else if (entry.guardian) {
+          entry.guardian.stop();
+          treeStopped = (await withinBudget(entry.guardian.confirmStopped(), stopTimeout)) === true;
         } else
           treeStopped = options.terminateTree
             ? (await withinBudget(options.terminateTree(entry.child), stopTimeout)) === true
@@ -191,14 +196,26 @@ export function createManagedServiceProcesses(
         entry.job = await (options.prepareWindowsJob ?? prepareWindowsJobObject)();
       if (params.signal?.aborted || entry.cancelled) throw managedProcessError("cancelled");
       entry.startedAt = Date.now();
-      const child = spawn(command, argv, {
-        cwd: params.cwd,
-        env,
-        shell: false,
-        windowsHide: true,
-        detached: shouldSpawnInDetachedProcessGroup(),
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      if (process.platform !== "win32")
+        entry.guardian = spawnPosixServiceGuardian({
+          argv: params.argv,
+          cwd: params.cwd,
+          env,
+          onRootExit() {
+            entry.cancelled = true;
+            void stopEntry(entry).catch(() => {});
+          },
+        });
+      const child =
+        entry.guardian?.child ??
+        spawn(command, argv, {
+          cwd: params.cwd,
+          env,
+          shell: false,
+          windowsHide: true,
+          detached: shouldSpawnInDetachedProcessGroup(),
+          stdio: ["ignore", "pipe", "pipe"],
+        });
       entry.child = child;
       let spawnFailed = false;
       child.stdout!.on("data", (chunk: Buffer) => output!.consume("stdout", chunk));
@@ -239,7 +256,7 @@ export function createManagedServiceProcesses(
           if (alive(entry) && !entry.cancelled && !output.bindFailed()) {
             output.clear();
             // spec §12.1 2026-10-30：健康验证后采样一次进程树身份随收据持久化；
-            // 采样失败降级为空树，无主核验停止退化为 root 生命周期窗口核验。
+            // 采样失败不构成退出证明；无主维护缺少身份时保持 unknown。
             const snapshot = await captureProcessTreeSnapshotAsync(child, {
               ownedProcessStartedAtMs: entry.startedAt,
               ownedProcessExitedAtMs: entry.exitedAt,

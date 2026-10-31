@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -17,6 +17,52 @@ const config = {
 const listener = `const s=require('node:http').createServer((req,res)=>{if(req.url==='/stop')res.on('finish',()=>process.exit(0));res.end('fixture');});s.listen(Number(process.env.LCODE_WEB_PORT),'127.0.0.1',()=>{const url='http://127.0.0.1:'+s.address().port;console.log('Listening '+url);process.send?.({url});});`;
 const bridge = `require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(listener)}],{stdio:['ignore','ignore','ignore','ipc'],detached:process.platform==='win32',windowsHide:true}).once('message',info=>process.send(info,()=>process.exit(0)));`;
 const command = `require('node:fs').watch('.',(_,name)=>{if(name==='exit-root')process.exit(0);});require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(bridge)}],{stdio:['ignore','ignore','ignore','ipc'],windowsHide:true}).once('message',info=>console.log('Listening '+info.url));`;
+
+test(
+  "POSIX stop force-reclaims TERM-resistant descendants while another owner remains alive",
+  {
+    skip: process.platform === "win32",
+    timeout: 20_000,
+  },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "lcode-posix-service-force-"));
+    const cwd = join(root, "owned");
+    const sibling = join(root, "sibling");
+    await Promise.all([mkdir(cwd), mkdir(sibling)]);
+    const owner = createManagedServiceProcesses(config);
+    const other = createManagedServiceProcesses(config);
+    const resistant = command.replace(
+      JSON.stringify(bridge),
+      JSON.stringify(
+        bridge.replace(
+          JSON.stringify(listener),
+          JSON.stringify(`process.on('SIGTERM',()=>{});${listener}`),
+        ),
+      ),
+    );
+    let ownedUrl: string | undefined;
+    let otherUrl: string | undefined;
+    try {
+      const a = await owner.start({ ...key, cwd, argv: [process.execPath, "-e", resistant] });
+      const b = await other.start({
+        ...key,
+        cwd: sibling,
+        argv: [process.execPath, "-e", listener],
+      });
+      ownedUrl = a.urls[0]!;
+      otherUrl = b.urls[0]!;
+      assert.ok(await owner.stop(key));
+      await waitForClosed(ownedUrl, t.signal);
+      assert.equal(await (await fetch(otherUrl)).text(), "fixture");
+      await rm(cwd, { recursive: true });
+    } finally {
+      if (ownedUrl) await fetch(`${ownedUrl}/stop`).catch(() => undefined);
+      if (otherUrl) await fetch(`${otherUrl}/stop`).catch(() => undefined);
+      await Promise.all([owner.disposeAndWait(), other.disposeAndWait()]);
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 async function waitForClosed(url: string, signal: AbortSignal) {
   while (true) {
@@ -59,9 +105,8 @@ test(
 );
 
 test(
-  "Windows Host hard exit closes the service job and its disconnected listener",
+  "Host hard exit reclaims the managed service group and its disconnected listener",
   {
-    skip: process.platform !== "win32",
     timeout: 20_000,
   },
   async (t) => {
