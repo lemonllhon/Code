@@ -203,7 +203,7 @@ test("创建器 canonical 与 legacy 身份使用同一本地图标，第三方�
     bundle: true,
     platform: "node",
     format: "cjs",
-    loader: { ".png": "dataurl" },
+    loader: { ".png": "dataurl", ".svg": "dataurl" },
     outfile,
   });
   const { resolvePluginIconSource } = createRequire(import.meta.url)(outfile);
