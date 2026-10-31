@@ -2,6 +2,18 @@
 
 ## 产品规则
 
+### v3.22.8 LCode Guide 内置插件与隐私流事件修复发行（2026-10-31）
+
+- 根 `package.json` 的桌面版本由 `3.22.7` 更新为 `3.22.8`（补丁版本）。
+- 发行包含 `v3.22.7` 之后的全部 2 个提交：
+  - **插件与诊断**：`19d6824e` 新增 `@lcode/lcode-guide-plugin` 内置内容包（公开身份 `lcode-guide@lcode-plugins-official`，默认启用），提供 `/guide` 命令与六个可独立发现的技能，更新官方插件定义、内置插件种子、SEA 资源与桌面 Agent 打包/暂存，并补齐单元与 e2e 验收。
+  - **供应商策略**：`87d35cf6` 改用非 `Array.fromAsync` 的方式收集隐私流事件，补充隐私模型测试与 spec 说明。
+- 库存根集合由 3030 增至 3031 项（新增 `lcode-guide-plugin/package.json` 受控输入）；`19d6824e` 已更新 `worker-source.ts` 与库存，重跑生成器后产物仍为 2380969 字节，只允许根 manifest 摘要（版本字段）变化；若出现其他漂移，先停下核对再提交。通知仍为 1203 包版本 / 31 复制组件 / 18 原生归档。
+- 新建附注 tag `v3.22.8`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.22.7 插件缓存隔离、供应商全局策略与托管服务收敛发行（2026-10-31）
 
 - 根 `package.json` 的桌面版本由 `3.22.6` 更新为 `3.22.7`（补丁版本）。
