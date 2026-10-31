@@ -1,3 +1,4 @@
+import { logger } from "@/logger.js";
 import type { ConversationSelectionReference } from "@/lib/conversationSelectionReference.js";
 
 const pendingCreations = new Map<string, Promise<string>>();
@@ -8,6 +9,7 @@ interface SelectionSideChatOpenerEntry {
   focused: boolean;
   referenceBlocked: boolean;
   open: SelectionSideChatOpener;
+  query?: () => Promise<void>;
 }
 const openers = new Map<string, Map<symbol, SelectionSideChatOpenerEntry>>();
 
@@ -70,10 +72,11 @@ export function registerSelectionSideChatOpener(
   opener: SelectionSideChatOpener,
   focused: boolean,
   referenceBlocked = false,
+  query?: () => Promise<void>,
 ): () => void {
   const token = Symbol(key);
   const scoped = openers.get(key) ?? new Map<symbol, SelectionSideChatOpenerEntry>();
-  scoped.set(token, { focused, open: opener, referenceBlocked });
+  scoped.set(token, { focused, open: opener, referenceBlocked, query });
   openers.set(key, scoped);
   emitChange();
 
@@ -106,6 +109,12 @@ export function requestSelectionSideChatOpen(
   if (reference) void target.open(reference);
   else void target.open();
   return true;
+}
+
+export function requestSelectionSideChatQuery(key: string): void {
+  void getSelectionSideChatOpener(key)
+    ?.query?.()
+    .catch((error) => logger.warn("[side-chat] 创建结果查询失败", error));
 }
 
 function emitChange(): void {

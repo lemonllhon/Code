@@ -1,3 +1,4 @@
+import { announceSelectionCreation, finishSelectionCreation } from "./pendingSelectionSideChat.js";
 // V4 已提交命令的 renderer 持久账本。
 // 它只保存客户端恢复线索，不参与 conversation projection，也绝不能据此自动重放。
 import type {
@@ -32,6 +33,7 @@ export interface PendingCommandEntry {
   clientContext?: PendingCommandClientContext;
   recovery?: PendingCommandRecoveryReason;
   recoveryDismissed?: boolean;
+  creationDismissed?: boolean;
 }
 
 interface PendingCommandReplayRequest {
@@ -132,6 +134,7 @@ class PendingCommandRegistry {
     };
     this.entries.set(key, entry);
     this.commit();
+    announceSelectionCreation(entry, "creating");
     return entry;
   }
 
@@ -165,6 +168,10 @@ class PendingCommandRegistry {
   applyAck(envelope: CommandEnvelope, ack: CommandAck): void {
     let entry = this.entries.get(keyOf(envelope.sessionId, envelope.commandId));
     if (!entry) return;
+    if (entry.replay.kind === "queryOnly") {
+      finishSelectionCreation(entry, ack, () => this.settle(entry!.sessionId, entry!.commandId));
+      return;
+    }
     if (entry.replay.kind === "sensitiveDigest") {
       // 交互答案不可重放；拿到确定 ACK 后其对账职责已结束。
       this.settle(entry.sessionId, entry.commandId);
@@ -190,6 +197,18 @@ class PendingCommandRegistry {
     for (const item of result.results) {
       let entry = this.entries.get(keyOf(item.key.sessionId, item.key.commandId));
       if (!entry) continue;
+      if (entry.replay.kind === "queryOnly") {
+        if (
+          item.result === "unknown" ||
+          item.result.reasonCode === "fault.command.queryUnavailable"
+        )
+          announceSelectionCreation(entry, "unconfirmed");
+        else
+          finishSelectionCreation(entry, item.result, () =>
+            this.settle(entry!.sessionId, entry!.commandId),
+          );
+        continue;
+      }
       if (item.result === "unknown") {
         // V4 初版把“权威事实未命中”提升成需要用户处理的错误横幅，导致正常的
         // App/CLI 生命周期切换也频繁打扰用户。unknown 没有可操作结论，renderer 静默清账。
@@ -253,11 +272,15 @@ class PendingCommandRegistry {
     if (changed) this.commit();
   }
 
-  reconcileSession(sessionId: string | null, query: QueryCommands): Promise<void> {
-    const inFlightKey = sessionId ?? "<global>";
+  reconcileSession(
+    sessionId: string | null,
+    query: QueryCommands,
+    workspaceKey?: string,
+  ): Promise<void> {
+    const inFlightKey = JSON.stringify([workspaceKey ?? null, sessionId]);
     const existing = this.reconcileInFlight.get(inFlightKey);
     if (existing) return existing;
-    const pending = this.runReconcile(sessionId, query).finally(() => {
+    const pending = this.runReconcile(sessionId, query, workspaceKey).finally(() => {
       if (this.reconcileInFlight.get(inFlightKey) === pending) {
         this.reconcileInFlight.delete(inFlightKey);
       }
@@ -286,8 +309,18 @@ class PendingCommandRegistry {
     return request;
   }
 
-  private async runReconcile(sessionId: string | null, query: QueryCommands): Promise<void> {
-    const entries = this.list(sessionId);
+  private async runReconcile(
+    sessionId: string | null,
+    query: QueryCommands,
+    workspaceKey?: string,
+  ): Promise<void> {
+    const entries = this.list(sessionId).filter(
+      (entry) =>
+        entry.replay.kind !== "queryOnly" ||
+        workspaceKey === undefined ||
+        (entry.clientContext?.workspace?.workspaceIdentity?.trim() ||
+          entry.clientContext?.workspace?.workspacePath) === workspaceKey,
+    );
     for (let offset = 0; offset < entries.length; offset += 64) {
       const batch = entries.slice(offset, offset + 64);
       const result = await query({
@@ -332,6 +365,46 @@ class PendingCommandRegistry {
     this.entries.set(keyOf(remapped.sessionId, remapped.commandId), remapped);
     this.commit();
     return remapped;
+  }
+
+  dismissSelectionCreation(sessionId: string, commandId: string): void {
+    const entry = this.entries.get(keyOf(sessionId, commandId));
+    if (!entry || entry.replay.kind !== "queryOnly") return;
+    this.entries.set(keyOf(sessionId, commandId), { ...entry, creationDismissed: true });
+    this.commit();
+  }
+
+  getSelectionCreation(
+    sessionId: string,
+    workspacePath: string,
+    workspaceIdentity?: string,
+  ): PendingCommandEntry | undefined {
+    const scope = workspaceIdentity?.trim() || workspacePath;
+    return this.list(sessionId).find(
+      (entry) =>
+        entry.replay.kind === "queryOnly" &&
+        !entry.creationDismissed &&
+        (entry.clientContext?.workspace?.workspaceIdentity?.trim() ||
+          entry.clientContext?.workspace?.workspacePath) === scope,
+    );
+  }
+
+  markCreationUnconfirmed(sessionId: string | null, commandId: string): void {
+    const entry = this.entries.get(keyOf(sessionId, commandId));
+    if (entry) announceSelectionCreation(entry, "unconfirmed");
+  }
+
+  markCreationFailed(sessionId: string | null, commandId: string): void {
+    const entry = this.entries.get(keyOf(sessionId, commandId));
+    if (entry) announceSelectionCreation(entry, "failed");
+  }
+
+  restoreSelectionCreations(): void {
+    for (const entry of this.entries.values())
+      if (entry.replay.kind === "queryOnly") {
+        if (!entry.creationDismissed) announceSelectionCreation(entry, "creating");
+        announceSelectionCreation(entry, "unconfirmed");
+      }
   }
 
   private load(): void {

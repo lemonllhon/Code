@@ -100,6 +100,11 @@ export interface SessionStorePort {
   ): Promise<SessionInfo>;
   /** V4 stable/compact-edit fork 的唯一事务入口。legacy workspace fork 不调用。 */
   commitForkBundle?(bundle: ForkCommitBundle): Promise<SessionInfo>;
+  /** 同一稳定版本复用清单；首次捕获原子冻结正文，不创建 runtime。 */
+  captureSelectionSideContext?(input: {
+    sessionID: SessionId;
+    activeTurnId?: string;
+  }): Promise<import("./session-store/session-transactions.js").SelectionSideContextSnapshot>;
   commitSharedContextImportBundle?(bundle: SharedContextImportCommitBundle): Promise<SessionInfo>;
   transitionSharedContextImport?(input: SharedContextImportTransition): Promise<boolean>;
   /** Independent provenance for an already accepted real-user turn; never writes shared_context. */
@@ -150,6 +155,7 @@ export interface SessionStorePort {
     sessionID: SessionId;
     messageID: MessageId;
   }): Promise<MessageWithParts | null>;
+  /** 完整逻辑历史包含 model-only 不可变继承上下文；UI bounded transcript 仅取 child 自身物理行。 */
   messages(input: { sessionID: SessionId }): Promise<MessageWithParts[]>;
   /**
    * Optional bounded, atomic transcript capability. Production SQLite hosts implement this while

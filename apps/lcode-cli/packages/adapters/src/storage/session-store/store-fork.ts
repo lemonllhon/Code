@@ -1,3 +1,8 @@
+import {
+  captureSelectionSideContext,
+  attachSelectionContext,
+} from "./repositories/selection-context.js";
+import { saveForkMessages } from "./repositories/fork-writer.js";
 import type {
   CreateSessionInput,
   ForkCommitBundle,
@@ -9,7 +14,6 @@ import type {
 import type { SqliteStoreAccess } from "./store-access.js";
 import * as sessionRepository from "./repositories/sessions.js";
 import * as sessionEntryRepository from "./repositories/session-entries.js";
-import * as messageRepository from "./repositories/messages.js";
 import * as sessionInputRepository from "./repositories/session-inputs.js";
 import { cloneSessionTargetForFork } from "../session-target.js";
 
@@ -133,6 +137,13 @@ function assertForkBundleChildLocal(bundle: ForkCommitBundle): void {
 }
 
 export const sessionForkMethods = {
+  async captureSelectionSideContext(
+    this: SqliteStoreAccess,
+    input: { sessionID: SessionId; activeTurnId?: string },
+  ) {
+    this.throwBeforeWrite();
+    return captureSelectionSideContext(this.db, input);
+  },
   async createForkedSessionWithMetadata(
     this: SqliteStoreAccess,
     input: CreateSessionInput,
@@ -241,22 +252,9 @@ export const sessionForkMethods = {
       assertForkBundleChildLocal(bundle);
       const persistedChild = sessionRepository.createSession(this.db, child);
       this.maybeThrowForkCommitFault("afterChild");
-      for (const message of bundle.messages) {
-        const messageSource = bundle.copySources?.messages[message.info.id];
-        await messageRepository.saveMessage(
-          this.db,
-          message.info,
-          messageSource ? { sessionID: child.parentID, id: messageSource } : undefined,
-        );
-        for (const part of message.parts) {
-          const partSource = bundle.copySources?.parts[part.id];
-          await messageRepository.savePart(
-            this.db,
-            part,
-            partSource ? { sessionID: child.parentID, id: partSource } : undefined,
-          );
-        }
-      }
+      if (bundle.inheritedContext)
+        attachSelectionContext(this.db, child, bundle.inheritedContext.snapshotId);
+      saveForkMessages(this.db, bundle);
       this.maybeThrowForkCommitFault("afterMessages");
       if (bundle.goal) {
         cloneSessionTargetForFork(this.db, {
@@ -271,7 +269,7 @@ export const sessionForkMethods = {
       }
       this.maybeThrowForkCommitFault("afterEntries");
       if (initialInput) {
-        await sessionInputRepository.saveSessionInput(this.db, initialInput);
+        sessionInputRepository.saveSessionInputSync(this.db, initialInput);
       }
       this.maybeThrowForkCommitFault("afterInput");
       const now = Date.now();

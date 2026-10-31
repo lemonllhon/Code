@@ -1733,6 +1733,14 @@ const enUS: Record<string, string> = {
   "sidePane.openTab": "Open tab",
   "sidePane.subagent": "Subagent",
   "sidePane.subagentDirectory": "Subagents",
+  "sidePane.creation.notReady":
+    "The main conversation is connecting. Try opening the side conversation again shortly.",
+  "sidePane.newSelectionChat": "New side conversation",
+  "sidePane.creation.creating": "Creating side conversation…",
+  "sidePane.creation.unconfirmed":
+    "The connection was interrupted. Check the result without creating another conversation.",
+  "sidePane.creation.failed": "The side conversation could not be created. Please try again.",
+  "sidePane.creation.check": "Check creation result",
   "sidePane.selectionChat": "Side conversation",
   "sidePane.workflowRun": "Workflow run",
   "sidePane.workflowDirectory": "Workflow runs",

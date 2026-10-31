@@ -145,3 +145,5 @@ export type {
   UsageStorePort,
 } from "./usage.js";
 export type { ProviderUsageQueryInput } from "./provider-usage.js";
+
+export type { SelectionSideContextSnapshot } from "./session-transactions.js";

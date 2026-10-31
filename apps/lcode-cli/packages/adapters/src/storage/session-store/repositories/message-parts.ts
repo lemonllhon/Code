@@ -15,7 +15,7 @@ const UPSERT_SQL = `insert into part (id,message_id,session_id,time_created,time
     sequence=case when part.message_id=excluded.message_id and part.session_id=excluded.session_id
       then part.sequence else excluded.sequence end`;
 
-function storedData(input: MessagePart): Record<string, unknown> {
+export function storedPartData(input: MessagePart): Record<string, unknown> {
   const { id: _id, sessionID: _sessionID, messageID: _messageID, ...data } = input;
   if (input.type === "timeline" && input.timelineType === "model_change") {
     const { fromModel, toModel, ...part } = data as typeof input;
@@ -66,10 +66,18 @@ export async function savePart(
   input: MessagePart,
   copyFrom?: Parameters<SessionStorePort["savePart"]>[1],
 ): Promise<void> {
+  savePartSync(db, input, copyFrom);
+}
+
+export function savePartSync(
+  db: DatabaseSync,
+  input: MessagePart,
+  copyFrom?: Parameters<SessionStorePort["savePart"]>[1],
+): void {
   const now = Date.now();
   prepareWriter(db, true)(
     input,
-    copyLegacyMembers(db, "part", storedData(input), copyFrom),
+    copyLegacyMembers(db, "part", storedPartData(input), copyFrom),
     0,
     now,
   );
@@ -80,6 +88,7 @@ export async function savePart(
 export function saveParts(
   db: DatabaseSync,
   input: Parameters<SessionStorePort["saveParts"]>[0],
+  materialize?: () => void,
 ): void {
   if (input.parts.length === 0) return;
   const ids = new Set<string>();
@@ -88,10 +97,11 @@ export function saveParts(
       throw new Error("Part batch owner mismatch");
     if (ids.has(part.id)) throw new Error("Duplicate part id in batch");
     ids.add(part.id);
-    return { part, data: storedData(part) };
+    return { part, data: storedPartData(part) };
   });
   db.exec("begin immediate");
   try {
+    materialize?.();
     if (
       !db
         .prepare("select id from message where id=? and session_id=?")

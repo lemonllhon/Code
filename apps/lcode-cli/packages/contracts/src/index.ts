@@ -109,3 +109,5 @@ export * from "./tracing/local-turn-preparation.js";
 
 export * from "./interfaces/permission-full-access.js";
 export type { ProtocolShutdownContext } from "./interfaces/protocol-shutdown.js";
+
+export { cloneMessageForFork, clonePartForFork } from "./fork-clone.js";

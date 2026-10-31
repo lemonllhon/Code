@@ -254,6 +254,7 @@ import { usePermissionModeSwitch } from "@/v4/composer/usePermissionModeSwitch.j
 import { recordV4CommandAck } from "@/v4/commandAckObservability.js";
 import { createCommandFailure } from "@/v4/commandFailure.js";
 import { pendingCommandRegistry } from "@/v4/pendingCommandRegistry.js";
+import { queryPendingSelectionSideChatResult } from "@/v4/pendingSelectionSideChat.js";
 import type {
   ChatSearchResultHighlightRequest,
   ChatViewSummaryPanelVariant,
@@ -1776,7 +1777,15 @@ export function SessionPane({
                 useLCodeSessionStore.getState().getWorkspaceState(workspacePath, workspaceIdentity)
                   .draftCreateSource,
             }
-          : undefined,
+          : type === "createSelectionSideSession"
+            ? {
+                workspace: {
+                  workspacePath,
+                  ...(workspaceIdentity ? { workspaceIdentity } : {}),
+                  ...(remoteSessionId ? { remoteSessionId } : {}),
+                },
+              }
+            : undefined,
       );
       if (lease?.store && type !== "createSession") {
         lease.store.markCommandPending({
@@ -1811,6 +1820,10 @@ export function SessionPane({
         else if (telemetrySeed?.localTtft)
           getLocalTtftObserver()?.ack(telemetrySeed.localTtft, ack.status, ack.ttftExcluded);
       } catch (error) {
+        // Host 在 admission 前明确拒绝时应显示失败；只有可能已提交的断连才保留待确认状态。
+        if (isProviderNotReadyError(error))
+          pendingCommandRegistry.markCreationFailed(envelope.sessionId, envelope.commandId);
+        else pendingCommandRegistry.markCreationUnconfirmed(envelope.sessionId, envelope.commandId);
         if (preparingWorktree)
           useDraftExecutionStore
             .getState()
@@ -1933,6 +1946,7 @@ export function SessionPane({
       conversationTelemetry,
       lease,
       provider,
+      remoteSessionId,
       sendCommand,
       sessionId,
       workspaceIdentity,
@@ -2766,6 +2780,7 @@ export function SessionPane({
       try {
         let targetChildSessionId = reference && !forceNew ? activeSelectionSideChatSessionId : null;
         let replacesChildSessionId: string | undefined;
+
         if (targetChildSessionId) {
           try {
             await lcodeSessionService.readSession({
@@ -2778,6 +2793,7 @@ export function SessionPane({
             if (!String(error).includes("sessionNotFound")) throw error;
             // 多开后 tab id 包含 child，旧单例实现依靠新 child 覆盖同一个父 tab
             // 来移除失效项已不成立。这里显式携带 replacesChildSessionId，让宿主原子删旧开新。
+
             replacesChildSessionId = targetChildSessionId;
             clearSelectionSideChat(targetChildSessionId);
             clearConversationSelectionReferenceScope(targetChildSessionId, workspaceKey);
@@ -2804,6 +2820,23 @@ export function SessionPane({
         }
 
         const childSessionId = await createSelectionSideChat(selectionSideChatKey, async () => {
+          const pending = pendingCommandRegistry.getSelectionCreation(
+            sessionId,
+            workspacePath,
+            workspaceIdentity,
+          );
+          if (pending) {
+            // 原因：旧的提前 return 会吞掉创建期间新增的引用；本地 single-flight 和查询恢复都必须返回原 child。
+            const recovered = await queryPendingSelectionSideChatResult(pending, () =>
+              pendingCommandRegistry.reconcileSession(
+                sessionId,
+                (params) => layer.queryCommands(params),
+                workspaceKey,
+              ),
+            );
+            if (recovered) return recovered;
+            throw new Error("Selection side conversation creation is still unconfirmed");
+          }
           const ack = await dispatchCommand("createSelectionSideSession", {}, sessionId);
           if (
             (ack.status !== "accepted" && ack.status !== "duplicate") ||
@@ -2813,14 +2846,16 @@ export function SessionPane({
           }
           return ack.result.sessionId;
         });
-        onOpenSelectionSideChat({
-          workspacePath,
-          ...(workspaceIdentity ? { workspaceIdentity } : {}),
-          ...(remoteSessionId ? { remoteSessionId } : {}),
-          parentSessionId: sessionId,
-          childSessionId,
-          ...(replacesChildSessionId ? { replacesChildSessionId } : {}),
-        });
+        if (replacesChildSessionId)
+          onOpenSelectionSideChat({
+            workspacePath,
+            workspaceIdentity,
+            remoteSessionId: remoteSessionId ?? undefined,
+            parentSessionId: sessionId,
+            childSessionId,
+            replacesChildSessionId,
+            preserveSelection: true,
+          });
         if (reference) {
           dispatchConversationSelectionAdd({
             targetSessionId: childSessionId,
@@ -2838,6 +2873,7 @@ export function SessionPane({
     },
     [
       activeSelectionSideChatSessionId,
+      layer,
       dispatchCommand,
       onOpenSelectionSideChat,
       remoteSessionId,
@@ -2865,7 +2901,7 @@ export function SessionPane({
       // 参数命令每次都是新 child；同一条文本在 ACK 未回时重试仍复用 pending，
       // 不同文本则不能与 bare `/side` 或另一条 prompt 合并。
       const pendingKey = `${selectionSideChatKey}\u0000prompt\u0000${text}`;
-      const childSessionId = await createSelectionSideChat(pendingKey, async () => {
+      await createSelectionSideChat(pendingKey, async () => {
         const ack = await dispatchCommand(
           "createSelectionSideSession",
           { firstInput: { text, ...(modelSelection ? { modelSelection } : {}) } },
@@ -2881,13 +2917,6 @@ export function SessionPane({
           throw new Error(ack.reasonCode ?? "createSelectionSideSession 被拒绝");
         }
         return ack.result.sessionId;
-      });
-      onOpenSelectionSideChat({
-        workspacePath,
-        ...(workspaceIdentity ? { workspaceIdentity } : {}),
-        ...(remoteSessionId ? { remoteSessionId } : {}),
-        parentSessionId: sessionId,
-        childSessionId,
       });
       return true;
     },
@@ -2922,12 +2951,20 @@ export function SessionPane({
       (reference) => handleOpenSelectionSideConversation(reference, !reference),
       focused,
       Boolean(blockingInteractionId) || selectionSideActionBlocked,
+      () =>
+        pendingCommandRegistry.reconcileSession(
+          sessionId,
+          (params) => layer.queryCommands(params),
+          workspaceKey,
+        ),
     );
   }, [
     blockingInteractionId,
     selectionSideActionBlocked,
     focused,
     handleOpenSelectionSideConversation,
+    layer,
+    workspaceKey,
     onOpenSelectionSideChat,
     readOnly,
     selectionSideChat,

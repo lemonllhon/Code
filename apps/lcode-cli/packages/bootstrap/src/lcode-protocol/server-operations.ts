@@ -2454,6 +2454,8 @@ export async function registerForkedSession(
       followupMode?: "queue" | "guide";
     };
     inheritLatestTarget: boolean;
+    /** V4 注册仅需 record，不能为了被丢弃的返回值构建整份旧快照。 */
+    includeSnapshot?: boolean;
     mcpServers?: LCodeAgentMcpServer[];
   },
 ) {
@@ -2522,7 +2524,9 @@ export async function registerForkedSession(
     targetMessageId: fork.targetMessageId,
     targetCheckpointId: fork.targetCheckpointId,
     response: fork.response,
-    snapshot: await snapshot(context, forkRecord, forkedSession),
+    ...(options.includeSnapshot !== false
+      ? { snapshot: await snapshot(context, forkRecord, forkedSession) }
+      : {}),
   };
 }
 

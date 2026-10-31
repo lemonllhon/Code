@@ -7,7 +7,7 @@ import type {
   SelectionSideChatCreateOptions,
   WorkspaceForkResult,
 } from "../types.js";
-import { stableForkError } from "./session-fork-common.js";
+import { stableForkError, resolveForkModelSelectionFromHistory } from "./session-fork-common.js";
 import { commitAtomicConversationFork } from "./session-fork-commit.js";
 import {
   selectionSideChatHistoryMessages,
@@ -39,6 +39,40 @@ export async function createSelectionSideConversation(
   }
   const parentSession = await this.sessionStore.getSession(this.sessionId);
   if (!parentSession) throw stableForkError(`Session not found: ${this.sessionId}`);
+  // 原因：空白副屏曾逐个复制父历史并二次水合。持久快照只冻结一次，后续 child 绑定同一不可变版本。
+  if (this.sessionStore.captureSelectionSideContext) {
+    const startedAt = performance.now();
+    const inherited = await this.sessionStore.captureSelectionSideContext({
+      sessionID: this.sessionId,
+      ...(this.activeTurn?.turnId ? { activeTurnId: String(this.activeTurn.turnId) } : {}),
+    });
+    const result = await commitAtomicConversationFork(this, {
+      modelSelection: resolveForkModelSelectionFromHistory(
+        this,
+        inherited.modelSelection,
+        options.modelSelection,
+      ),
+      goalBoundary: { kind: "none" },
+      kind: "selection_side_chat",
+      messages: [],
+      parentSession,
+      inheritedContext: { snapshotId: inherited.snapshotId },
+      revisionAtDecision: options.revisionAtDecision,
+      sourceCommandId: options.sourceCommandId,
+      targetMessageId: (inherited.targetMessageId as MessageId | undefined) ?? createMessageId(),
+      traceContext: options.traceContext ?? this.rootTraceContext,
+    });
+    this.logger?.info("Selection side context committed", {
+      event: "selection_side_chat.context_committed",
+      module: "core.runtime",
+      durationMs: Math.round(performance.now() - startedAt),
+      messageCount: inherited.messageCount,
+      partCount: inherited.partCount,
+      loadedDataBytes: inherited.loadedDataBytes,
+      reused: inherited.reused,
+    });
+    return { ...result, copiedMessageCount: inherited.messageCount };
+  }
   const parentMessages = await this.sessionStore.messages({ sessionID: this.sessionId });
   const activeMessages = forkSourceMessagesForSession(parentMessages, parentSession);
   const history = selectionSideChatHistoryMessages(activeMessages, this.activeTurn?.turnId);

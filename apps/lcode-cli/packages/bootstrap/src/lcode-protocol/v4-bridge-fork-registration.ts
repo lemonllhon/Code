@@ -107,7 +107,7 @@ export async function registerCommittedForkBestEffort(
 ): Promise<void> {
   const { commandId, ...registrationOptions } = options;
   try {
-    await register(context, record, fork, registrationOptions);
+    await register(context, record, fork, { ...registrationOptions, includeSnapshot: false });
   } catch (error) {
     const forkedSessionId = String(fork.forkedSessionId);
     const parentSessionId = String(fork.parentSessionId ?? record.app.sessionId);

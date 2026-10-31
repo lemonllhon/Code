@@ -5,6 +5,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
+    "test:side-chat": "node scripts/test-side-chat.mjs",
+    "benchmark:side-chat": "node scripts/test-side-chat.mjs --benchmark",
     "test:side-pane-windows": "node scripts/test-side-pane-windows.mjs",
     "test:desktop-memory": "node scripts/test-desktop-memory.mjs",
     "benchmark:desktop-memory": "node packages/desktop/scripts/benchmark-desktop-runtime.mjs",

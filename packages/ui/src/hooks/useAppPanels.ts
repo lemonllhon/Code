@@ -1,3 +1,8 @@
+import {
+  applySelectionSideChatCreation,
+  subscribeSelectionSideChatCreation,
+} from "@/lib/selectionSideChatCreation.js";
+import { pendingCommandRegistry } from "@/v4/pendingCommandRegistry.js";
 /* eslint-disable max-lines */
 import {
   useCallback,
@@ -1021,8 +1026,11 @@ export function useAppPanels(options: {
   const handleOpenSelectionSideChat = useCallback(
     (request: OpenSelectionSideChatRequest) => {
       const workspaceKey = request.workspaceIdentity?.trim() || request.workspacePath;
-      revealSidePaneForCurrentOwner();
-      commitOpenedSidePaneState((current) => {
+      const currentOwner =
+        activeWorkspaceKeyRef.current === workspaceKey &&
+        sidePaneOwnerIdRef.current === request.parentSessionId;
+      if (currentOwner && !request.preserveSelection) revealSidePaneForCurrentOwner();
+      commitSidePaneStateForWorkspace(workspaceKey, (current) => {
         const staleTab = request.replacesChildSessionId
           ? current?.tabs.find(
               (tab) =>
@@ -1033,10 +1041,13 @@ export function useAppPanels(options: {
             )
           : undefined;
         const withoutStale = staleTab ? closeSidePaneTab(current, staleTab.id) : current;
-        return openSelectionSideChatPane(withoutStale, {
+        const opened = openSelectionSideChatPane(withoutStale, {
           ...request,
           workspaceKey,
         });
+        return request.preserveSelection || !currentOwner
+          ? { ...opened, activeTabId: current?.activeTabId ?? opened.activeTabId }
+          : opened;
       });
       logger.debug("[App] 打开框选副屏会话", {
         childSessionId: request.childSessionId,
@@ -1044,8 +1055,86 @@ export function useAppPanels(options: {
         workspaceKey,
       });
     },
-    [commitOpenedSidePaneState, revealSidePaneForCurrentOwner],
+    [commitSidePaneStateForWorkspace, revealSidePaneForCurrentOwner],
   );
+
+  const creationServices = useRef(new Map<string, typeof lcodeSessionService>());
+  const closedCreationParents = useRef(new Set<string>());
+  useEffect(
+    () =>
+      subscribeTaskLifecycle((event) => {
+        closedCreationParents.current.add(`${event.workspaceKey}\0${event.taskId}`);
+        commitSidePaneStateForWorkspace(event.workspaceKey, (current) => {
+          let next = current;
+          for (const tab of current?.tabs ?? [])
+            if (
+              tab.type === "selection-side-chat-pending" &&
+              tab.parentSessionId === event.taskId
+            ) {
+              pendingCommandRegistry.dismissSelectionCreation(tab.parentSessionId, tab.commandId);
+              next = closeSidePaneTab(next, tab.id);
+            }
+          return next;
+        });
+      }),
+    [commitSidePaneStateForWorkspace],
+  );
+  useEffect(() => {
+    const unsubscribe = subscribeSelectionSideChatCreation((event) => {
+      const key = event.workspaceIdentity?.trim() || event.workspacePath;
+      const closedParent = closedCreationParents.current.has(`${key}\0${event.parentSessionId}`);
+      if (event.status === "creating" && !creationServices.current.has(event.commandId))
+        creationServices.current.set(event.commandId, lcodeSessionService);
+      const previous = readSidePaneStateForWorkspace(key);
+      const present = previous?.tabs.some(
+        (tab) => tab.id === `side-chat-create:${event.commandId}`,
+      );
+      if (event.status === "resolved" && event.childSessionId && (!present || closedParent)) {
+        const service = creationServices.current.get(event.commandId) ?? lcodeSessionService;
+        creationServices.current.delete(event.commandId);
+        if (!event.firstInput || closedParent) {
+          void service
+            .closeSession({
+              workspacePath: event.workspacePath,
+              workspaceIdentity: event.workspaceIdentity,
+              sessionId: event.childSessionId,
+            })
+            .catch((error) => logger.warn("[side-chat] 已关闭创建项的资源清理失败", error));
+        } else {
+          commitSidePaneStateForWorkspace(key, (current) => {
+            const opened = openSelectionSideChatPane(current, {
+              ...event,
+              workspaceKey: key,
+              childSessionId: event.childSessionId!,
+            });
+            return { ...opened, activeTabId: current?.activeTabId ?? opened.activeTabId };
+          });
+        }
+        return true;
+      }
+      if (closedParent) return true;
+      commitSidePaneStateForWorkspace(key, (current) =>
+        applySelectionSideChatCreation(current, event),
+      );
+      if (
+        event.status === "creating" &&
+        activeWorkspaceKeyRef.current === key &&
+        sidePaneOwnerIdRef.current === event.parentSessionId &&
+        !present
+      )
+        revealSidePaneForCurrentOwner();
+      if (event.status === "resolved" || event.status === "failed")
+        creationServices.current.delete(event.commandId);
+      return true;
+    });
+    pendingCommandRegistry.restoreSelectionCreations();
+    return unsubscribe;
+  }, [
+    commitSidePaneStateForWorkspace,
+    lcodeSessionService,
+    readSidePaneStateForWorkspace,
+    revealSidePaneForCurrentOwner,
+  ]);
 
   const handleOpenPlanDetail = useCallback(
     (request: OpenScopedPlanDetailSideTabRequest) => {
@@ -1498,7 +1587,10 @@ export function useAppPanels(options: {
   const rememberClosedSidePaneTabs = useCallback(
     (tabs: WorkspaceSidePaneTab[]) => {
       const restorableTabs = tabs.filter(
-        (tab) => tab.type !== "selection-side-chat" && tab.type !== "browser-use",
+        (tab) =>
+          tab.type !== "selection-side-chat" &&
+          tab.type !== "selection-side-chat-pending" &&
+          tab.type !== "browser-use",
       );
       if (restorableTabs.length === 0) {
         return;
@@ -1566,6 +1658,11 @@ export function useAppPanels(options: {
   const handleCloseSidePaneTab = useCallback(
     (tabId: string) => {
       const closingTab = getSidePaneTab(activeWorkspaceKey, tabId);
+      if (closingTab?.type === "selection-side-chat-pending")
+        pendingCommandRegistry.dismissSelectionCreation(
+          closingTab.parentSessionId,
+          closingTab.commandId,
+        );
       if (closingTab?.type === "selection-side-chat") {
         closeSelectionSideChatRuntime(closingTab);
       }
@@ -1621,6 +1718,8 @@ export function useAppPanels(options: {
       void closeBrowserTabsWithAuthority(closingTabs).then((authorized) => {
         if (!authorized) return;
         for (const tab of closingTabs) {
+          if (tab.type === "selection-side-chat-pending")
+            pendingCommandRegistry.dismissSelectionCreation(tab.parentSessionId, tab.commandId);
           if (tab.type === "selection-side-chat") closeSelectionSideChatRuntime(tab);
         }
         // 保活：批量关闭其他 tab 时，回收其中 terminal tab 的常驻 PTY/xterm。
@@ -1656,6 +1755,8 @@ export function useAppPanels(options: {
     void closeBrowserTabsWithAuthority(visibleTabs).then((authorized) => {
       if (!authorized) return;
       for (const tab of visibleTabs) {
+        if (tab.type === "selection-side-chat-pending")
+          pendingCommandRegistry.dismissSelectionCreation(tab.parentSessionId, tab.commandId);
         if (tab.type === "selection-side-chat") closeSelectionSideChatRuntime(tab);
       }
       // 保活：关闭全部 tab 时，回收其中 terminal tab 的常驻 PTY/xterm。

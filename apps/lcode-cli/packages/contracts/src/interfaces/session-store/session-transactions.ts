@@ -31,6 +31,8 @@ export type ForkCommandResult =
  */
 export interface ForkCommitBundle {
   child: CreateSessionInput;
+  /** 不可变继承正文只存一份；adapter 在 child namespace 中按需解析。 */
+  inheritedContext?: { snapshotId: string };
   messages: MessageWithParts[];
   entries: SessionEntryInfo[];
   /** 存储复制来源（目标 ID -> 父记录 ID）；只保留旧磁盘快照，不参与模型选择。 */
@@ -72,4 +74,14 @@ export interface SharedContextImportTransition {
   status: SharedContextImportStatus;
   /** queue/input identity or accepted user message identity for audit/recovery. */
   sourceId?: string;
+}
+
+export interface SelectionSideContextSnapshot {
+  modelSelection?: import("../../model/model.js").ModelSelection;
+  snapshotId: string;
+  targetMessageId?: string;
+  messageCount: number;
+  partCount: number;
+  loadedDataBytes: number;
+  reused: boolean;
 }

@@ -5,6 +5,7 @@ export interface PendingCommandClientContext {
   workspace?: {
     workspacePath: string;
     workspaceIdentity?: string;
+    remoteSessionId?: string;
   };
   groupedDraftTask?: GroupedDraftTaskState;
   sessionCreateSource?: SessionCreateSource;
@@ -13,7 +14,7 @@ export interface PendingCommandClientContext {
 interface WorkspaceScopedPendingCommand {
   clientContext?: PendingCommandClientContext;
   replay: {
-    kind: "input" | "sensitiveDigest";
+    kind: "input" | "sensitiveDigest" | "queryOnly";
     type: string;
     payload?: Record<string, unknown>;
   };

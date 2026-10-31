@@ -1,3 +1,4 @@
+import { Spinner } from "@/components/ui/spinner.js";
 /* oxlint-disable max-lines -- 侧栏 Tab trigger 集中维护拖拽、上下文菜单与各类图标；本次只增加 Browser 驻留态测试属性，不为行数拆散既有交互。 */
 import { useRef, type CSSProperties } from "react";
 import { useSortable } from "@dnd-kit/sortable";
@@ -102,6 +103,9 @@ export function SortableSidePaneTabTrigger({
         style={style}
         {...attributes}
         {...listeners}
+        role="tab"
+        aria-selected={isActive}
+        tabIndex={isActive ? 0 : -1}
         onPointerDown={(event) => {
           listeners?.onPointerDown?.(event);
           // side pane tab 里有独立关闭按钮，外层不能再渲染成 button。
@@ -138,7 +142,7 @@ export function SortableSidePaneTabTrigger({
         }}
         className={cn(
           "group relative inline-flex items-center gap-1",
-          "flex-[1_1_9.75rem] !h-7 min-w-15 max-w-39 justify-start overflow-hidden rounded-md border px-1.5 pr-2 text-ui-base font-medium whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring",
+          "flex-[1_1_9.75rem] min-h-7 h-auto min-w-15 max-w-39 justify-start overflow-hidden rounded-md border px-1.5 pr-2 text-ui-base font-medium whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring",
           "!border-transparent !bg-transparent text-foreground-subtle !rounded-lg",
           "hover:text-foreground",
           !isActive && "hover:!bg-hover",
@@ -293,7 +297,15 @@ export function SidePaneTabIcon({ tab }: { tab: WorkspaceSidePaneTab }) {
   if (tab.type === "workflow-artifact") {
     return <PackageIcon className="size-3.5" />;
   }
-  if (tab.type === "selection-side-chat") {
+  if (tab.type === "selection-side-chat-pending" && tab.status === "creating")
+    return (
+      <Spinner
+        aria-hidden="true"
+        role="presentation"
+        className="size-3.5 motion-reduce:animate-none"
+      />
+    );
+  if (tab.type === "selection-side-chat" || tab.type === "selection-side-chat-pending") {
     return <MessageSquareTextIcon className="size-3.5" />;
   }
   if (tab.type === "subagent-session") {
@@ -500,7 +512,7 @@ export function getSidePaneTabTitle(
       tab.title?.trim() || tab.artifactId || formatMessage({ id: "sidePane.workflowArtifact" })
     );
   }
-  if (tab.type === "selection-side-chat") {
+  if (tab.type === "selection-side-chat" || tab.type === "selection-side-chat-pending") {
     return `${formatMessage({ id: "sidePane.selectionChat" })} ${tab.ordinal}`;
   }
   if (tab.type === "subagent-session") {

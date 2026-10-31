@@ -1,3 +1,8 @@
+import {
+  mergeInheritedSelectionContext,
+  readInheritedSelectionContext,
+} from "./selection-context-read.js";
+import { excludeInheritedItem } from "./selection-context.js";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   MessageId,
@@ -105,10 +110,13 @@ export async function removeMessage(
   db: DatabaseSync,
   input: { sessionID: SessionId; messageID: MessageId },
 ): Promise<void> {
-  db.prepare("delete from message where id = ? and session_id = ?").run(
-    input.messageID,
-    input.sessionID,
-  );
+  removeTranscriptItem(db, () => {
+    excludeInheritedItem(db, input.sessionID, "message", input.messageID);
+    db.prepare("delete from message where id = ? and session_id = ?").run(
+      input.messageID,
+      input.sessionID,
+    );
+  });
 }
 
 export async function removePart(
@@ -119,11 +127,26 @@ export async function removePart(
     partID: PartId;
   },
 ): Promise<void> {
-  db.prepare("delete from part where id = ? and message_id = ? and session_id = ?").run(
-    input.partID,
-    input.messageID,
-    input.sessionID,
-  );
+  removeTranscriptItem(db, () => {
+    excludeInheritedItem(db, input.sessionID, "part", input.partID);
+    db.prepare("delete from part where id = ? and message_id = ? and session_id = ?").run(
+      input.partID,
+      input.messageID,
+      input.sessionID,
+    );
+  });
+}
+
+function removeTranscriptItem(db: DatabaseSync, remove: () => void): void {
+  // 遮罩与 child-local 覆盖必须一起删除，避免崩溃后物理覆盖把已删除内容重新带回。
+  db.exec("savepoint transcript_remove");
+  try {
+    remove();
+    db.exec("release savepoint transcript_remove");
+  } catch (error) {
+    db.exec("rollback to savepoint transcript_remove; release savepoint transcript_remove");
+    throw error;
+  }
 }
 
 export async function messages(
@@ -165,10 +188,14 @@ export function messagesSync(
     partsByMessage.set(row.message_id, list);
   }
 
-  return messageRows.map((row) => ({
-    info: decodeMessageRow(row),
-    parts: partsByMessage.get(row.id) ?? [],
-  }));
+  return mergeInheritedSelectionContext(
+    db,
+    input.sessionID,
+    messageRows.map((row) => ({
+      info: decodeMessageRow(row),
+      parts: partsByMessage.get(row.id) ?? [],
+    })),
+  );
 }
 
 export async function messageWithParts(
@@ -178,7 +205,12 @@ export async function messageWithParts(
   const messageRow = db
     .prepare("select * from message where id = ? and session_id = ?")
     .get(input.messageID, input.sessionID) as unknown as MessageRow | undefined;
-  if (!messageRow) return null;
+  if (!messageRow)
+    return (
+      readInheritedSelectionContext(db, input.sessionID).find(
+        (m) => m.info.id === input.messageID,
+      ) ?? null
+    );
 
   const partRows = db
     .prepare(
@@ -189,8 +221,12 @@ export async function messageWithParts(
       `,
     )
     .all(input.messageID, input.sessionID) as unknown as PartRow[];
-  return {
-    info: decodeMessageRow(messageRow),
-    parts: partRows.map(decodePartRow),
-  };
+  return (
+    mergeInheritedSelectionContext(db, input.sessionID, [
+      {
+        info: decodeMessageRow(messageRow),
+        parts: partRows.map(decodePartRow),
+      },
+    ]).find((m) => m.info.id === input.messageID) ?? null
+  );
 }

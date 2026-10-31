@@ -42,8 +42,8 @@ export function getSidePaneTabSearchHint(tab: WorkspaceSidePaneTab): string {
     // 产物 id 是脚本里写死的字面量，用户与排查者手里往往就是它。
     return `${tab.title ?? ""} ${tab.artifactId} ${tab.runId} ${tab.parentSessionId} workflow artifact deliverable`;
   }
-  if (tab.type === "selection-side-chat") {
-    return `${tab.parentSessionId} ${tab.childSessionId} ${tab.ordinal} selection side chat`;
+  if (tab.type === "selection-side-chat" || tab.type === "selection-side-chat-pending") {
+    return `${tab.parentSessionId} ${"childSessionId" in tab ? tab.childSessionId : tab.commandId} ${tab.ordinal} selection side chat`;
   }
   if (tab.type === "subagent-session") {
     return `${tab.title ?? ""} ${tab.subagentType} ${tab.parentSessionId} ${tab.childSessionId}`;
@@ -106,7 +106,8 @@ export function getSidePaneTabTypeLabel(
   if (tab.type === "workflow-actor-session") return labels.workflowActorTitle;
   if (tab.type === "workflow-workspace") return labels.workflowScriptTitle;
   if (tab.type === "workflow-artifact") return labels.workflowArtifactTitle;
-  if (tab.type === "selection-side-chat") return labels.selectionChatTitle;
+  if (tab.type === "selection-side-chat" || tab.type === "selection-side-chat-pending")
+    return labels.selectionChatTitle;
   if (tab.type === "subagent-session") {
     return tab.subagentType.trim() || labels.subagentTypeLabel;
   }

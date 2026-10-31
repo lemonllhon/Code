@@ -1,6 +1,7 @@
 import type { CommandEnvelope } from "@lcode/shared/lcode-protocol-v4";
 
 export type PendingCommandReplay =
+  | { kind: "queryOnly"; type: "createSelectionSideSession"; firstInput: boolean }
   | {
       kind: "input";
       type: "sendText" | "sendGoalCommand" | "compact" | "createSession";
@@ -19,6 +20,12 @@ export type PendingCommandReplay =
     };
 
 export function pendingCommandReplayFor(envelope: CommandEnvelope): PendingCommandReplay | null {
+  if (envelope.type === "createSelectionSideSession")
+    return {
+      kind: "queryOnly",
+      type: envelope.type,
+      firstInput: Boolean((envelope.payload as { firstInput?: unknown }).firstInput),
+    };
   if (
     envelope.type === "sendText" ||
     envelope.type === "sendGoalCommand" ||

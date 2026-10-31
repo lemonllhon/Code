@@ -24,7 +24,8 @@ test("Git 与计划互相关闭后，剩余内容保留原实例且位于可见�
     const gitControl = panel.getByRole("combobox", { includeHidden: true });
     await plan.waitFor();
     assert.equal(await tabs.count(), 2);
-    await page.getByTestId("side-pane-tool-git").click();
+    const planTabId = await tabs.last().getAttribute("data-side-pane-tab-id");
+    await tabs.first().click();
     await gitControl.waitFor();
     for (const survivor of [plan, gitControl]) {
       const element = await survivor.elementHandle();
@@ -54,7 +55,7 @@ test("Git 与计划互相关闭后，剩余内容保留原实例且位于可见�
         assert.match(await plan.innerText(), /Full plan body A/u);
         await page.getByRole("button", { name: "审查", exact: true }).click();
         await gitControl.waitFor();
-        await page.getByTestId("side-pane-tool-more").click();
+        await page.locator(`[data-side-pane-tab-id="${planTabId}"]`).click();
         await plan.waitFor();
       }
     }

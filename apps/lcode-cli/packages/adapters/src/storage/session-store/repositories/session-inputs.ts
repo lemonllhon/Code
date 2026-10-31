@@ -1,3 +1,4 @@
+import { decodePayload } from "./session-input-codec.js";
 // session_input 账本仓库。
 // 语义：admitted（已接受）→ promoted（与 user message/parts 同事务落 transcript）
 // / cancelled / discarded / failed。promotion 的原子性是硬要求：杜绝
@@ -33,6 +34,13 @@ interface SessionInputRow {
 
 export async function saveSessionInput(
   db: DatabaseSync,
+  input: Parameters<typeof saveSessionInputSync>[1],
+): Promise<void> {
+  saveSessionInputSync(db, input);
+}
+
+export function saveSessionInputSync(
+  db: DatabaseSync,
   input: {
     id: string;
     sessionID: SessionId;
@@ -40,7 +48,7 @@ export async function saveSessionInput(
     delivery: SessionInputDelivery;
     payload: { text: string; [key: string]: unknown };
   },
-): Promise<void> {
+): void {
   const now = Date.now();
   // admitted_sequence 按 session 内账本单调分配；同 id 重入会用 runtime 的实际
   // kind/delivery/payload 修正执行前预 admission，同时保留原序与状态（幂等）。
@@ -75,20 +83,6 @@ export async function saveSessionInput(
     now,
     now,
   );
-}
-
-function decodePayload(raw: string): { text: string; [key: string]: unknown } {
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? ({ text: "", ...(parsed as Record<string, unknown>) } as {
-          text: string;
-          [key: string]: unknown;
-        })
-      : { text: "" };
-  } catch {
-    return { text: "" };
-  }
 }
 
 interface SessionInputPatch {

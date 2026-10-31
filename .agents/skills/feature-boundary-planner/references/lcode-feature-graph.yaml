@@ -25,6 +25,28 @@ rules:
     - invariant-only
     - evidence-only
 nodes:
+  - id: capability.selection-side-chat
+    kind: capability
+    label: Side chat creation, immutable inherited context and resource navigation
+    aliases: [辅助对话, 侧边辅助会话, 副屏, selection side chat, createSelectionSideSession]
+    codeSeeds:
+      - file: packages/ui/src/hooks/useAppPanels.ts
+        symbol: useAppPanels
+      - file: packages/ui/src/lib/selectionSideChatCreation.ts
+        symbol: applySelectionSideChatCreation
+      - file: packages/ui/src/v4/pendingCommandRegistry.ts
+        symbol: pendingCommandRegistry
+      - file: packages/ui/src/app-shell/AnimatedSidePanePanel.tsx
+        symbol: AnimatedSidePanePanel
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/session-fork.ts
+        symbol: createSelectionSideConversation
+      - file: apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/selection-context.ts
+        symbol: captureSelectionSideContext
+    invariants:
+      - "useAppPanels owns one resource list and active target; creating tabs are client intent, not accepted sessions. Activation does not create another child."
+      - "The existing command registry records scoped query-only creation hints before transmission. Lost ACK queries the original command, never replays first input or interprets unknown as rejection."
+      - "SessionStore owns immutable source versions and snapshot attachments; child-local identities are remapped on logical reads. Parent mutation/deletion cannot alter a retained child context."
+      - "V4 registration skips the unused legacy snapshot. Bounded UI transcript reads child rows; full model reads include the inherited snapshot. Desktop continuous and mobile replayable retain their existing owner/lease boundaries."
   - id: capability.context-compression
     kind: capability
     label: Shared working context budget, archived tool results and continuation summaries

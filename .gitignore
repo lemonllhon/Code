@@ -573,3 +573,8 @@ nul
 !/packages/web/test/provider-management.test.mjs
 !/packages/web/test/fixtures/provider-management.html
 !/packages/web/test/fixtures/provider-management.tsx
+
+# 辅助对话创建/恢复与单层导航的永久源码和回归。
+!/packages/ui/src/lib/selectionSideChatCreation.ts
+!/packages/ui/src/lib/selectionSideChatCreation.test.ts
+!/packages/web/test/side-chat-navigation.test.mjs

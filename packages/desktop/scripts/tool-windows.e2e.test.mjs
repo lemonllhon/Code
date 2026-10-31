@@ -282,7 +282,7 @@ test(
     await popup.getByTestId("tool-window-owner").waitFor();
     await page.evaluate(() => window.toolOwnerFixture.switch("/fixture/project-b", "chat-b"));
     await page.getByRole("button", { name: "Open Git", exact: true }).click();
-    await page.getByTestId("side-pane-tool-git").waitFor();
+    await page.locator("[data-side-pane-tab-id][data-active]").waitFor();
     assert.equal(
       await popup.getByTestId("git-commit-message-input").inputValue(),
       "Project A2 draft",

@@ -1546,13 +1546,14 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       buildSelectionSideChatKey(workspaceKey, activeTaskId),
     );
     if (!requested) {
+      toast(intl.formatMessage({ id: "sidePane.creation.notReady" }));
       // 固定入口由当前主 SessionPane 承接命令；若 pane 尚未挂载，不允许壳层自行拼接远程身份或协议。
       logger.warn("[WorkspaceShell] 辅助对话入口没有可用的主会话控制器", {
         parentSessionId: activeTaskId,
         workspaceKey,
       });
     }
-  }, [activeTaskId, workspaceKey]);
+  }, [activeTaskId, intl, workspaceKey]);
   const renderSidePanePanel = () => (
     <AnimatedSidePanePanel
       services={services}

@@ -54,6 +54,7 @@ export async function commitAtomicConversationFork(
     target?: StableConversationForkTarget;
     traceContext: TraceContext;
     kind?: "fork" | "selection_side_chat";
+    inheritedContext?: { snapshotId: string };
     forkWorkspace?: {
       directory: string;
       path: string;
@@ -242,6 +243,7 @@ export async function commitAtomicConversationFork(
         : {}),
     },
     messages: copiedMessages,
+    ...(options.inheritedContext ? { inheritedContext: options.inheritedContext } : {}),
     copySources: {
       messages: Object.fromEntries(
         [...identities.messageIds].map(([source, target]) => [target, source]),

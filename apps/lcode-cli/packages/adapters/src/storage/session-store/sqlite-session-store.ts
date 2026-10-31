@@ -1,3 +1,4 @@
+import { clearSelectionContextCache } from "./repositories/selection-context-read.js";
 import { sessionInputMethods } from "./store-inputs.js";
 import type { LegacySessionRecoveryPlan } from "@lcode/shared";
 import { recoverLegacySessions } from "./legacy-recovery.js";
@@ -39,14 +40,10 @@ import {
   runSqliteSessionMigrationsAsync,
   type AsyncSqliteMigrationOptions,
 } from "./migration-runner.js";
-import type {
-  ForkCommitFaultStage,
-  SessionStoreDebugCounts,
-  SqliteSessionStoreOptions,
-} from "./options.js";
+import type { ForkCommitFaultStage, SqliteSessionStoreOptions } from "./options.js";
 import { ensureParentDir, getDefaultSessionDbPath } from "./paths.js";
 import { maybeThrowStorageFsFault } from "../fs-fault-injection.js";
-import * as debugRepository from "./repositories/debug.js";
+import { diagnosticStoreMethods } from "./store-diagnostics.js";
 import * as messageRepository from "./repositories/messages.js";
 import * as sessionEntryRepository from "./repositories/session-entries.js";
 import * as sessionRepository from "./repositories/sessions.js";
@@ -81,6 +78,7 @@ export class SqliteSessionStore
   declare saveParts: StoreMethods<typeof messagePartMethods>["saveParts"];
   // 方法由下方 descriptor 安装，declare 不生成实例字段；连接/缓存仍由本类独占。
   declare createForkedSessionWithMetadata: ForkMethods["createForkedSessionWithMetadata"];
+  declare captureSelectionSideContext: ForkMethods["captureSelectionSideContext"];
   declare commitForkBundle: ForkMethods["commitForkBundle"];
   declare commitSharedContextImportBundle: SharedContextMethods["commitSharedContextImportBundle"];
   declare transitionSharedContextImport: SharedContextMethods["transitionSharedContextImport"];
@@ -201,6 +199,7 @@ export class SqliteSessionStore
   }
 
   close(): void {
+    clearSelectionContextCache(this.db);
     this.db.close();
   }
 
@@ -359,18 +358,14 @@ export class SqliteSessionStore
     return sessionRepository.clearRevert(this.db, sessionID);
   }
 
-  debugMigrationIds(): string[] {
-    return debugRepository.debugMigrationIds(this.db);
-  }
-
-  debugCounts(sessionID?: SessionId): SessionStoreDebugCounts {
-    return debugRepository.debugCounts(this.db, sessionID);
-  }
+  declare debugMigrationIds: StoreMethods<typeof diagnosticStoreMethods>["debugMigrationIds"];
+  declare debugCounts: StoreMethods<typeof diagnosticStoreMethods>["debugCounts"];
 }
 
 // 保持既有 class prototype 方法描述符和调用 arity；拆出的职责借用同一实例，不复制连接/缓存。
 for (const methods of [
   sessionForkMethods,
+  diagnosticStoreMethods,
   sharedContextMethods,
   contextCapsuleMethods,
   sessionTargetMethods,

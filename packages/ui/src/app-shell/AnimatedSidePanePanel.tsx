@@ -1,3 +1,4 @@
+import { SidePaneToolNavigation } from "@/app-shell/SidePaneToolNavigation.js";
 import { SidePaneGitState } from "@/app-shell/SidePaneGitState.js";
 /* eslint-disable max-lines -- Side pane 当前集中承载 tabs、browser/git/code-viewer 内容；完整拆分需按 pane 功能边界继续推进。 */
 import { useSidePaneToolWindows } from "@/hooks/useSidePaneToolWindows.js";
@@ -42,7 +43,7 @@ import { HumanBrowserView } from "@/browser-use/HumanBrowserView.js";
 import { ScopedErrorBoundary } from "@/ErrorBoundary.js";
 import { GitPane } from "@/GitPane.js";
 import { GitReviewSidePane } from "@/app-shell/GitReviewSidePane.js";
-import { SidePaneToolNavigation } from "@/app-shell/SidePaneToolNavigation.js";
+import { SelectionSideChatPendingPane } from "@/app-shell/SelectionSideChatPendingPane.js";
 import { TreemappingPane } from "@/TreemappingPane.js";
 import { WhiteboardPane } from "@/WhiteboardPane.js";
 import { ModelTrajectoryPane } from "@/ModelTrajectoryPane.js";
@@ -553,7 +554,6 @@ export function AnimatedSidePanePanel({
         ),
     );
   const [hasRenderedSidePane, setHasRenderedSidePane] = useState(shouldMountContent);
-  const [isTabsOverflowing, setIsTabsOverflowing] = useState(false);
   const [tabsScrollMaskEdges, setTabsScrollMaskEdges] = useState<TabsScrollMaskEdges>({
     left: false,
     right: false,
@@ -590,6 +590,8 @@ export function AnimatedSidePanePanel({
     const paneRect = panelElementRef.current?.getBoundingClientRect();
     if (
       toolWindows.available &&
+      visibleTabs.find((tab) => tab.id === String(active.id))?.type !==
+        "selection-side-chat-pending" &&
       rect &&
       paneRect &&
       (rect.left + rect.width / 2 < paneRect.left - 24 ||
@@ -696,7 +698,6 @@ export function AnimatedSidePanePanel({
     const content = tabsScrollContentRef.current;
 
     if (!viewport || !content) {
-      setIsTabsOverflowing(false);
       // sidePaneState 为空或内容尚未挂载时 refs 会持续为空。
       // 这里不能每次写入新的 mask 对象，否则 effect 会在空 tabs 阶段反复触发更新。
       setTabsScrollMaskEdges((current) =>
@@ -720,8 +721,6 @@ export function AnimatedSidePanePanel({
         tabCount: visibleTabs.length,
         viewportWidth: viewport.clientWidth,
       });
-      // 新增按钮在 tabs 尚可等宽收缩时跟随末尾，只有达到 60px 下限仍溢出后才固定到右侧。
-      setIsTabsOverflowing(isOverflowing);
       // tabs 溢出时不能两侧一直显示渐变 mask：滚动到起点/终点也像还能继续滚。
       // 这里把 mask 和实际 scrollLeft 绑定，只提示仍可继续滚动的一侧。
       setTabsScrollMaskEdges((current) => {
@@ -846,7 +845,7 @@ export function AnimatedSidePanePanel({
             onSelect={onOpenSelectionSideConversation}
           >
             <MessageSquareTextIcon className="size-4" />
-            <span>{intl.formatMessage({ id: "sidePane.selectionChat" })}</span>
+            <span>{intl.formatMessage({ id: "sidePane.newSelectionChat" })}</span>
           </DropdownMenuItem>
         ) : null}
         {!isOfficeMode && !hasReviewTab ? (
@@ -907,7 +906,7 @@ export function AnimatedSidePanePanel({
   const openTabLauncherItemById: Record<OpenTabLauncherItemId, OpenTabLauncherItem> = {
     "selection-side-conversation": {
       id: "selection-side-conversation",
-      label: intl.formatMessage({ id: "sidePane.selectionChat" }),
+      label: intl.formatMessage({ id: "sidePane.newSelectionChat" }),
       icon: MessageSquareTextIcon,
       onOpen: onOpenSelectionSideConversation,
     },
@@ -955,52 +954,6 @@ export function AnimatedSidePanePanel({
         {showWindowControls && !executionState ? <DesktopWindowControls /> : null}
       </div>
     ) : null;
-  const openTabLauncher = (
-    <div className="side-pane-open-tab-shell flex h-full min-h-0 flex-col bg-background">
-      {
-        <div
-          className={cn(
-            "flex h-12 shrink-0 items-center justify-end px-2",
-            isDesktop && "[app-region:drag]",
-          )}
-          style={captionControlsStyle}
-        >
-          {closeSidePaneButton}
-        </div>
-      }
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-10">
-        <div className="side-pane-open-tab-content flex w-full max-w-[20rem] flex-col gap-5">
-          <div className="flex flex-col gap-2 text-center">
-            <h2 className="text-xl font-semibold leading-7 text-foreground">
-              {intl.formatMessage({ id: "sidePane.openTab" })}
-            </h2>
-            <p className="text-ui-base leading-5 text-foreground-subtle">
-              {intl.formatMessage({ id: "sidePane.openTabDescription" })}
-            </p>
-          </div>
-          <div className="side-pane-open-tab-list flex w-full flex-col gap-2">
-            {openTabLauncherItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-side-pane-open-tab-item={item.id}
-                  className="side-pane-open-tab-button flex h-12 min-w-0 items-center gap-3 rounded-xl bg-surface px-3 text-ui-base font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={item.onOpen}
-                >
-                  <Icon className="size-4 text-foreground-subtle" />
-                  <span className="side-pane-open-tab-button-label min-w-0 flex-1 truncate text-left">
-                    {item.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
   const sidePaneTabOverview = (
     <SidePaneTabOverview
       tabs={visibleTabs}
@@ -1048,6 +1001,54 @@ export function AnimatedSidePanePanel({
       onCloseTab={onCloseTab}
       onReopenClosedTab={onReopenClosedTab}
     />
+  );
+  const openTabLauncher = (
+    <div className="side-pane-open-tab-shell flex h-full min-h-0 flex-col bg-background">
+      {
+        <div
+          className={cn(
+            "flex min-h-9 shrink-0 items-center justify-end px-2",
+            isDesktop && "[app-region:drag]",
+          )}
+          style={captionControlsStyle}
+        >
+          {sidePaneTabOverview}
+          {addTabMenu}
+          {closeSidePaneButton}
+        </div>
+      }
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-10">
+        <div className="side-pane-open-tab-content flex w-full max-w-[20rem] flex-col gap-5">
+          <div className="flex flex-col gap-2 text-center">
+            <h2 className="text-ui-lg font-semibold text-foreground">
+              {intl.formatMessage({ id: "sidePane.openTab" })}
+            </h2>
+            <p className="text-ui-base leading-5 text-foreground-subtle">
+              {intl.formatMessage({ id: "sidePane.openTabDescription" })}
+            </p>
+          </div>
+          <div className="side-pane-open-tab-list flex w-full flex-col gap-2">
+            {openTabLauncherItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-side-pane-open-tab-item={item.id}
+                  className="side-pane-open-tab-button flex min-h-9 min-w-0 items-center gap-3 rounded-lg bg-surface px-3 text-ui-base font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={item.onOpen}
+                >
+                  <Icon className="size-4 text-foreground-subtle" />
+                  <span className="side-pane-open-tab-button-label min-w-0 flex-1 truncate text-left">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
   );
   const draggingTab = draggingTabId
     ? (visibleTabs.find((tab) => tab.id === draggingTabId) ?? null)
@@ -1167,6 +1168,8 @@ export function AnimatedSidePanePanel({
                   tab={tab}
                   onOpenSubagentSession={(request) => inOwner(() => onOpenSubagentSession(request))}
                 />
+              ) : tab.type === "selection-side-chat-pending" ? (
+                <SelectionSideChatPendingPane tab={tab} />
               ) : tab.type === "selection-side-chat" ? (
                 <SelectionSideChatPane
                   tab={tab}
@@ -1490,7 +1493,8 @@ export function AnimatedSidePanePanel({
         variant="panel"
         className="h-full"
       >
-        {executionState ? (
+        {executionState &&
+        !visibleTabs.some((tab) => tab.type === "selection-side-chat-pending") ? (
           <div className="flex h-full min-h-0 flex-col">
             <div
               className={cn(
@@ -1542,154 +1546,130 @@ export function AnimatedSidePanePanel({
                 onValueChange={onActivateTab}
                 className="relative h-full gap-0"
               >
-                <div className="@container/side-pane-tools flex h-9 shrink-0 items-center border-b border-border bg-panel px-1 [&_button]:[app-region:no-drag]">
-                  <SidePaneToolNavigation
-                    tabs={visibleTabs}
-                    activeTabId={visibleActiveTabId}
-                    onActivate={onActivateTab}
-                    onToolDragEnd={
-                      toolWindows.available
-                        ? (id, event) => {
-                            const rect = panelElementRef.current?.getBoundingClientRect();
-                            if (!rect || (!event.screenX && !event.screenY)) return;
-                            if (
-                              event.clientX < rect.left - 24 ||
-                              event.clientX > rect.right + 24 ||
-                              event.clientY < rect.top - 24 ||
-                              event.clientY > rect.bottom + 24
-                            ) {
-                              void toolWindows.detach(windowKey(id), {
-                                left: event.screenX - 100,
-                                top: event.screenY - 20,
-                              });
-                            }
-                          }
-                        : undefined
-                    }
-                  />
-                  <div className="flex shrink-0 items-center">
-                    {toolWindows.available && visibleActiveTabId ? (
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={intl.formatMessage({ id: "sidePane.detachWindow" })}
-                        title={intl.formatMessage({ id: "sidePane.detachWindow" })}
-                        onClick={() => {
-                          void toolWindows.detach(windowKey(visibleActiveTabId));
-                        }}
-                      >
-                        <ExternalLinkIcon className="size-4" />
-                      </Button>
-                    ) : null}
-                    {sidePaneTabOverview}
-                    {addTabMenu}
-                    {closeSidePaneButton}
-                  </div>
-                </div>
-                <TabsList
-                  style={captionControlsStyle}
-                  className={cn(
-                    "flex justify-start w-full rounded-none p-0 border-0 border-b border-border/50 bg-transparent shadow-none !h-12 overflow-hidden",
-                    // 独立面板将标签栏移至窗口顶部，需补充窗口拖拽区域；标签和按钮仍处理自身交互。
-                    isDesktop &&
-                      "[app-region:drag] [&_button]:[app-region:no-drag] [&_[data-side-pane-tab-id]]:[app-region:no-drag]",
-                    visibleTabs.find((tab) => tab.id === visibleActiveTabId)?.type === "git" &&
-                      "hidden",
-                  )}
+                <SidePaneToolNavigation
+                  tabs={visibleTabs}
+                  activeTabId={visibleActiveTabId}
+                  onActivate={onActivateTab}
                 >
-                  <div className="flex items-center justify-start flex-1 min-w-0">
-                    {/* 与 WorkspaceHeader 的 p-2 对齐，避免切换面板后左右操作区跳动。 */}
-                    <div className="flex h-full shrink-0 items-center p-2">
-                      {sidePaneTabOverview}
-                    </div>
-                    <DndContext
-                      sensors={tabDragSensors}
-                      collisionDetection={closestCenter}
-                      onDragStart={handleTabDragStart}
-                      onDragEnd={handleTabDragEnd}
-                      onDragCancel={handleTabDragCancel}
-                    >
-                      <div
-                        ref={tabsScrollViewportRef}
-                        data-side-pane-tabs-viewport=""
-                        className={cn(
-                          "min-w-0 flex-1 overflow-x-auto !scrollbar-hide h-12 items-center",
-                          tabsScrollMaskEdges.left &&
-                            tabsScrollMaskEdges.right &&
-                            "[mask-image:linear-gradient(to_right,transparent_0%,black_16px,black_calc(100%-16px),transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_16px,black_calc(100%-16px),transparent_100%)]",
-                          tabsScrollMaskEdges.left &&
-                            !tabsScrollMaskEdges.right &&
-                            "[mask-image:linear-gradient(to_right,transparent_0%,black_16px,black_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_16px,black_100%)]",
-                          !tabsScrollMaskEdges.left &&
-                            tabsScrollMaskEdges.right &&
-                            "[mask-image:linear-gradient(to_right,black_0%,black_calc(100%-16px),transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,black_0%,black_calc(100%-16px),transparent_100%)]",
-                        )}
-                      >
-                        {/* tab strip 固定占满滚动 viewport：每个 tab 先从 156px 等宽收缩到
-                            60px，只有最小宽度之和仍超出 viewport 时才产生横向滚动。 */}
-                        <div
-                          ref={tabsScrollContentRef}
-                          data-side-pane-tabs-content=""
-                          className="flex w-full gap-1 py-2.5"
-                        >
-                          <SortableContext
-                            items={visibleTabs.map((tab) => tab.id)}
-                            strategy={horizontalListSortingStrategy}
-                          >
-                            {visibleTabs.map((tab) => {
-                              const title = getSidePaneTabTitle(tab, intl.formatMessage);
-                              return (
-                                <SortableSidePaneTabTrigger
-                                  key={tab.id}
-                                  tab={tab}
-                                  title={title}
-                                  closeTabLabel={intl.formatMessage(
-                                    { id: "sidePane.closeTab" },
-                                    { title },
-                                  )}
-                                  closeTabMenuLabel={intl.formatMessage({
-                                    id: "sidePane.closeCurrentTab",
-                                  })}
-                                  closeOtherTabsLabel={intl.formatMessage({
-                                    id: "sidePane.closeOtherTabs",
-                                  })}
-                                  closeAllTabsLabel={intl.formatMessage({
-                                    id: "sidePane.closeAllTabs",
-                                  })}
-                                  diffBadgeLabel={intl.formatMessage({
-                                    id: "diff.title",
-                                  })}
-                                  isActive={tab.id === visibleActiveTabId}
-                                  onActivateTab={onActivateTab}
-                                  onCloseTab={onCloseTab}
-                                  onCloseOtherTabs={onCloseOtherTabs}
-                                  onCloseAllTabs={onCloseAllTabs}
-                                  canCloseOtherTabs={visibleTabs.length > 1}
-                                />
-                              );
-                            })}
-                          </SortableContext>
-                          {!isTabsOverflowing ? addTabMenu : null}
-                        </div>
+                  <TabsList
+                    data-testid="side-pane-resource-navigation"
+                    style={captionControlsStyle}
+                    className={cn(
+                      "flex justify-start w-full rounded-none p-0 border-0 border-b border-border/50 bg-transparent shadow-none min-h-9 overflow-hidden",
+                      // 独立面板将标签栏移至窗口顶部，需补充窗口拖拽区域；标签和按钮仍处理自身交互。
+                      isDesktop &&
+                        "[app-region:drag] [&_button]:[app-region:no-drag] [&_[data-side-pane-tab-id]]:[app-region:no-drag]",
+                    )}
+                  >
+                    <div className="flex items-center justify-start flex-1 min-w-0">
+                      {/* 与 WorkspaceHeader 的 p-2 对齐，避免切换面板后左右操作区跳动。 */}
+                      <div className="flex h-full shrink-0 items-center px-1">
+                        {sidePaneTabOverview}
                       </div>
-                      <DragOverlay dropAnimation={null}>
-                        {draggingTab ? (
-                          <SidePaneTabDragOverlay
-                            tab={draggingTab}
-                            title={getSidePaneTabTitle(draggingTab, intl.formatMessage)}
-                            diffBadgeLabel={intl.formatMessage({
-                              id: "diff.title",
-                            })}
-                          />
-                        ) : null}
-                      </DragOverlay>
-                    </DndContext>
+                      <DndContext
+                        sensors={tabDragSensors}
+                        collisionDetection={closestCenter}
+                        onDragStart={handleTabDragStart}
+                        onDragEnd={handleTabDragEnd}
+                        onDragCancel={handleTabDragCancel}
+                      >
+                        <div
+                          ref={tabsScrollViewportRef}
+                          data-side-pane-tabs-viewport=""
+                          className={cn(
+                            "min-w-0 flex-1 overflow-x-auto !scrollbar-hide min-h-9 items-center",
+                            tabsScrollMaskEdges.left &&
+                              tabsScrollMaskEdges.right &&
+                              "[mask-image:linear-gradient(to_right,transparent_0%,black_16px,black_calc(100%-16px),transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_16px,black_calc(100%-16px),transparent_100%)]",
+                            tabsScrollMaskEdges.left &&
+                              !tabsScrollMaskEdges.right &&
+                              "[mask-image:linear-gradient(to_right,transparent_0%,black_16px,black_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_16px,black_100%)]",
+                            !tabsScrollMaskEdges.left &&
+                              tabsScrollMaskEdges.right &&
+                              "[mask-image:linear-gradient(to_right,black_0%,black_calc(100%-16px),transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,black_0%,black_calc(100%-16px),transparent_100%)]",
+                          )}
+                        >
+                          {/* tab strip 固定占满滚动 viewport：每个 tab 先从 156px 等宽收缩到
+                            60px，只有最小宽度之和仍超出 viewport 时才产生横向滚动。 */}
+                          <div
+                            ref={tabsScrollContentRef}
+                            data-side-pane-tabs-content=""
+                            className="flex w-full gap-1 py-1"
+                          >
+                            <SortableContext
+                              items={visibleTabs.map((tab) => tab.id)}
+                              strategy={horizontalListSortingStrategy}
+                            >
+                              {visibleTabs.map((tab) => {
+                                const title = getSidePaneTabTitle(tab, intl.formatMessage);
+                                return (
+                                  <SortableSidePaneTabTrigger
+                                    key={tab.id}
+                                    tab={tab}
+                                    title={title}
+                                    closeTabLabel={intl.formatMessage(
+                                      { id: "sidePane.closeTab" },
+                                      { title },
+                                    )}
+                                    closeTabMenuLabel={intl.formatMessage({
+                                      id: "sidePane.closeCurrentTab",
+                                    })}
+                                    closeOtherTabsLabel={intl.formatMessage({
+                                      id: "sidePane.closeOtherTabs",
+                                    })}
+                                    closeAllTabsLabel={intl.formatMessage({
+                                      id: "sidePane.closeAllTabs",
+                                    })}
+                                    diffBadgeLabel={intl.formatMessage({
+                                      id: "diff.title",
+                                    })}
+                                    isActive={tab.id === visibleActiveTabId}
+                                    onActivateTab={onActivateTab}
+                                    onCloseTab={onCloseTab}
+                                    onCloseOtherTabs={onCloseOtherTabs}
+                                    onCloseAllTabs={onCloseAllTabs}
+                                    canCloseOtherTabs={visibleTabs.length > 1}
+                                  />
+                                );
+                              })}
+                            </SortableContext>
+                          </div>
+                        </div>
+                        <DragOverlay dropAnimation={null}>
+                          {draggingTab ? (
+                            <SidePaneTabDragOverlay
+                              tab={draggingTab}
+                              title={getSidePaneTabTitle(draggingTab, intl.formatMessage)}
+                              diffBadgeLabel={intl.formatMessage({
+                                id: "diff.title",
+                              })}
+                            />
+                          ) : null}
+                        </DragOverlay>
+                      </DndContext>
 
-                    <div className="ml-auto flex h-full shrink-0 items-center gap-1 px-2">
-                      {isTabsOverflowing ? addTabMenu : null}
+                      <div className="ml-auto flex h-full shrink-0 items-center gap-1 px-2">
+                        {toolWindows.available &&
+                        visibleActiveTabId &&
+                        visibleTabs.find((tab) => tab.id === visibleActiveTabId)?.type !==
+                          "selection-side-chat-pending" ? (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={intl.formatMessage({ id: "sidePane.detachWindow" })}
+                            title={intl.formatMessage({ id: "sidePane.detachWindow" })}
+                            onClick={() => {
+                              void toolWindows.detach(windowKey(visibleActiveTabId));
+                            }}
+                          >
+                            <ExternalLinkIcon className="size-4" />
+                          </Button>
+                        ) : null}
+                        {addTabMenu}
+                        {closeSidePaneButton}
+                      </div>
                     </div>
-                  </div>
-                  {/* Expand Panel 按钮按要求先注释保留，相关逻辑已删除。
+                    {/* Expand Panel 按钮按要求先注释保留，相关逻辑已删除。
                 <div className="flex h-full shrink-0 items-center pl-1.5 pr-2">
                   <ControlHintTooltip title="" side="bottom" align="end">
                     <Button type="button" variant="ghost" size="icon-sm" aria-label="">
@@ -1698,7 +1678,8 @@ export function AnimatedSidePanePanel({
                   </ControlHintTooltip>
                 </div>
                 */}
-                </TabsList>
+                  </TabsList>
+                </SidePaneToolNavigation>
 
                 <div className="relative min-h-0 flex-1 isolate">
                   <div ref={setDockSlot} className="h-full min-h-0" data-side-pane-dock-slot="" />

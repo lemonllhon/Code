@@ -1,3 +1,7 @@
+import { applyTheme } from "@/useTheme.js";
+import { THEME_OPTIONS } from "@/themeConfig.js";
+import { pendingCommandRegistry } from "@/v4/pendingCommandRegistry.js";
+import { publishSelectionSideChatCreation } from "@/lib/selectionSideChatCreation.js";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IBroadcastService, IServiceAccessor } from "@lcode/services";
@@ -33,10 +37,26 @@ let failSubscribe = query.has("fail-subscribe");
 let release: (() => void) | undefined;
 let earlyReads = 0;
 let subscribeAttempts = 0;
+let closedSideSessions = 0;
 const services: IServiceAccessor = {
   ...base,
+  clientConfigService: { getSnapshot: async () => ({ pluginStoreOrder: null }) },
+  lcodeTaskService: {
+    getTaskMeta: async ({ taskId }) => ({ taskId }),
+  } as IServiceAccessor["lcodeTaskService"],
+  subagentsService: {
+    list: async () => ({
+      agents: [],
+      userAgents: [],
+      pluginAgents: [],
+      capability: { userScopeAvailable: false },
+    }),
+  } as IServiceAccessor["subagentsService"],
   lcodeSessionService: {
     ...base.lcodeSessionService,
+    closeSession: async () => {
+      closedSideSessions++;
+    },
     readSession: async (params) => {
       if (!warm) {
         earlyReads++;
@@ -129,15 +149,64 @@ function Fixture() {
       },
       switchTask: setTask,
       refresh: () => setRefresh((value) => value + 1),
+      themes: THEME_OPTIONS.map((theme) => theme.id),
+      theme: applyTheme,
+      closeSide: (id: string) => panels.handleCloseSidePaneTab(`side-chat-create:${id}`),
+      settleSide: (id: string) => pendingCommandRegistry.settle(task, id),
+      createSide: (id: string) =>
+        pendingCommandRegistry.record(
+          {
+            commandId: id,
+            clientId: "fixture",
+            sessionId: task,
+            issuedAt: Date.now(),
+            type: "createSelectionSideSession",
+            payload: {},
+          },
+          { workspace: { workspacePath: origin } },
+        ),
+      uncertainSide: (id: string) => pendingCommandRegistry.markCreationUnconfirmed(task, id),
+      resolveSide: (id: string) =>
+        pendingCommandRegistry.applyAck(
+          {
+            commandId: id,
+            clientId: "fixture",
+            sessionId: task,
+            issuedAt: Date.now(),
+            type: "createSelectionSideSession",
+            payload: {},
+          },
+          {
+            commandId: id,
+            status: "accepted",
+            revisionAtDecision: 0,
+            result: { type: "createSelectionSideSession", sessionId: "child-fixture" },
+          },
+        ),
+      failSide: (id: string) =>
+        publishSelectionSideChatCreation({
+          workspacePath: origin,
+          parentSessionId: task,
+          commandId: id,
+          status: "failed",
+          firstInput: false,
+        }),
       metrics: () => ({
         ...metrics,
         subscribeAttempts,
+        closedSideSessions,
         earlyReads,
         task,
         open,
         pending: execution.pending,
         error: execution.error ?? null,
         path: execution.workspace?.workspacePath,
+        tabs: panels.sidePaneState?.tabs.map((tab) => ({
+          id: tab.id,
+          type: tab.type,
+          parent: "parentSessionId" in tab ? tab.parentSessionId : undefined,
+        })),
+        activeTab: panels.sidePaneState?.activeTabId,
       }),
     },
   });

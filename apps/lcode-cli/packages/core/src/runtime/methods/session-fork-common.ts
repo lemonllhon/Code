@@ -34,8 +34,16 @@ export function resolveForkModelSelection(
   messages: readonly MessageWithParts[],
   explicit?: ModelSelection,
 ): ModelSelection | undefined {
-  if (explicit) return cloneModelSelection(explicit);
   const historical = [...messages].reverse().map(modelSelectionFromMessage).find(Boolean);
+  return resolveForkModelSelectionFromHistory(runtime, historical, explicit);
+}
+
+export function resolveForkModelSelectionFromHistory(
+  runtime: AgentRuntimeInternal,
+  historical?: ModelSelection,
+  explicit?: ModelSelection,
+): ModelSelection | undefined {
+  if (explicit) return cloneModelSelection(explicit);
   const runtimeSelection = runtime.getSessionModelSelection();
   const identity = historical ?? runtimeSelection;
   if (!identity) return undefined;

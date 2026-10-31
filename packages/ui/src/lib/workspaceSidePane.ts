@@ -181,6 +181,16 @@ export interface SelectionSideChatPaneTab {
   ordinal: number;
 }
 
+export interface SelectionSideChatPendingTab extends Omit<
+  SelectionSideChatPaneTab,
+  "type" | "childSessionId"
+> {
+  type: "selection-side-chat-pending";
+  commandId: string;
+  firstInput: boolean;
+  status: "creating" | "unconfirmed" | "failed";
+}
+
 export interface PlanDetailSidePaneTab {
   id: string;
   type: "plan-detail";
@@ -484,6 +494,8 @@ export interface OpenSelectionSideChatRequest {
   childSessionId: string;
   /** active child 已确定不存在时，由宿主原子替换对应旧 tab。 */
   replacesChildSessionId?: string;
+  /** 后台恢复/替换只更新原 scope，不抢用户后来选择的资源。 */
+  preserveSelection?: boolean;
 }
 
 export interface OpenSubagentSideTabRequest {
@@ -531,6 +543,7 @@ export type WorkspaceSidePaneTab =
   | SubagentSessionSidePaneTab
   | SubagentDirectorySidePaneTab
   | SelectionSideChatPaneTab
+  | SelectionSideChatPendingTab
   | PlanDetailSidePaneTab
   | WorkflowRunSidePaneTab
   | WorkflowRunDirectorySidePaneTab
@@ -774,6 +787,7 @@ function createSelectionSideChatPaneTab(
       encodeSidePaneTabIdPart(options.childSessionId),
     ].join(":"),
     type: "selection-side-chat",
+    ownerTaskId: options.parentSessionId,
     openedAt: Date.now(),
     workspaceKey: options.workspaceKey,
     workspacePath: options.workspacePath,
@@ -1131,6 +1145,7 @@ function getVisibleSidePaneTabsByScope(
     }
     if (
       tab.type === "selection-side-chat" ||
+      tab.type === "selection-side-chat-pending" ||
       tab.type === "plan-detail" ||
       tab.type === "workflow-run" ||
       tab.type === "workflow-actor-session" ||
@@ -1748,7 +1763,10 @@ export function openSelectionSideChatPane(
       options.parentSessionId,
     );
   const nextTab = createSelectionSideChatPaneTab({ ...options, ordinal });
-  return activateSidePaneTab(current, existing ? { ...existing, ...nextTab } : nextTab);
+  return activateSidePaneTab(
+    current,
+    existing ? { ...existing, ...nextTab, id: existing.id } : nextTab,
+  );
 }
 
 function getNextSelectionSideChatOrdinal(
@@ -1953,6 +1971,7 @@ export function isSidePaneTabVisibleForParent(
   // 归属于某条对话（而非 workspace 全局）的 tab 按 parentSessionId 收窄。
   if (
     tab.type === "selection-side-chat" ||
+    tab.type === "selection-side-chat-pending" ||
     tab.type === "plan-detail" ||
     tab.type === "workflow-run" ||
     tab.type === "workflow-directory" ||
@@ -2017,6 +2036,7 @@ function selectSidePaneTabsForParent(
         tab.type === "subagent-session" ||
         tab.type === "subagent-directory" ||
         tab.type === "selection-side-chat" ||
+        tab.type === "selection-side-chat-pending" ||
         tab.type === "plan-detail" ||
         tab.type === "workflow-run" ||
         tab.type === "workflow-actor-session" ||
@@ -2061,7 +2081,13 @@ export function closeSidePaneTabForParent(
   parentSessionId: string | null,
   preferredTabId?: string | null,
 ): WorkspaceSidePaneState | null {
-  const next = closeSidePaneTab(current, tabId);
+  let next = closeSidePaneTab(current, tabId);
+  if (current?.activeTabId === tabId && next) {
+    const visible = getVisibleSidePaneTabs(current, parentSessionId);
+    const index = visible.findIndex((tab) => tab.id === tabId);
+    const neighbor = visible[index - 1] ?? visible[index + 1];
+    if (neighbor) next = { ...next, activeTabId: neighbor.id };
+  }
   return selectSidePaneTabsForParent(next, parentSessionId, preferredTabId);
 }
 
@@ -2090,7 +2116,7 @@ export function closeSidePaneTab(
     };
   }
 
-  const fallbackIndex = Math.min(closingIndex, nextTabs.length - 1);
+  const fallbackIndex = Math.max(0, closingIndex - 1);
   return {
     tabs: nextTabs,
     activeTabId: nextTabs[fallbackIndex]!.id,
