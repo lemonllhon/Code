@@ -1,15 +1,8 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginDiagnostic, PluginManifest } from "@lcode/contracts";
-import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@lcode/contracts";
 import { canonicalizeLCodePluginId } from "@lcode/shared";
-import {
-  directoryExists,
-  fileExists,
-  isNotFoundError,
-  isRecord,
-  throwIfAborted,
-} from "./helpers.js";
+import { directoryExists, fileExists, isRecord, throwIfAborted } from "./helpers.js";
 import { loadBundledOfficialPluginRootsSync } from "./official-marketplace.js";
 import type { LoadedPlugin, PluginAbortOptions, PluginCandidate } from "./types.js";
 
@@ -25,7 +18,7 @@ export const PLUGIN_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 
 export function scanOfficialCache(
   storageRoot: string,
-  diagnostics: PluginDiagnostic[],
+  _diagnostics: PluginDiagnostic[],
   options?: PluginAbortOptions,
 ): string[] {
   // 官方插件升级会保留旧版本缓存目录；若遍历全部目录再按插件 id
@@ -40,28 +33,8 @@ export function scanOfficialCache(
     return bundledRoots;
   }
 
-  const cacheRoot = join(storageRoot, "cache", LCODE_OFFICIAL_PLUGIN_MARKETPLACE);
-  try {
-    const roots: string[] = [];
-    for (const pluginEntry of readdirSync(cacheRoot, { withFileTypes: true })) {
-      throwIfAborted(options);
-      if (!pluginEntry.isDirectory()) continue;
-      const pluginDir = join(cacheRoot, pluginEntry.name);
-      for (const versionEntry of readdirSync(pluginDir, { withFileTypes: true })) {
-        if (versionEntry.isDirectory()) roots.push(join(pluginDir, versionEntry.name));
-      }
-    }
-    return roots;
-  } catch (error) {
-    if (isNotFoundError(error)) return [];
-    diagnostics.push({
-      code: "plugin_root_not_found",
-      message: error instanceof Error ? error.message : `Failed to scan ${cacheRoot}`,
-      path: cacheRoot,
-      severity: "warning",
-    });
-    return [];
-  }
+  // 磁盘残留不代表随包发布或用户安装；无权威清单时不得扫描旧缓存补出官方插件。
+  return [];
 }
 
 export function loadPlugin(

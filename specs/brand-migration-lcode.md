@@ -6,6 +6,15 @@
 
 ## 第 0 步决策（2026-09-28，执行者按报告默认选项确认）
 
+2026-10-31 插件隔离修订：品牌迁移继续复制会话、凭据、设置等业务数据，但不得复制
+`cli/plugins`（包括 cache、marketplaces、known/installed records 与插件 data）或根级
+`plugins` inventory；复制后的 `cli/config.json` / `config.json` 移除 `plugins` 字段，
+避免旧目录引用、开关或 extraKnownMarketplaces 再次引入 ZCode 插件。排除与配置裁剪必须
+在临时副本内完成并校验后原子提交，失败保留旧源且不发布半成品；已有目标不合并旧源。
+用户维护的工作区源码（包括插件源码）不属于安装缓存，仍按原工作区迁移契约保留。
+插件缓存清理与来源停用由 CLI adapter 持有，见 `computer-use-plugin-identity.md` 的
+2026-10-31 修订；不得把旧 ZCode 插件市场快照当作 LCode 的本地内置目录。
+
 2026-10-23 补充决策：仅电脑控制 ID 改为 `computer-use@lcode-plugins-official`；其他插件 ID、
 历史市场/缓存归属保留。旧官方 CDN 市场源停用，插件不删除，自建市场完成后再显式接入新源。
 规范化、配置优先级和迁移验收以 `specs/computer-use-plugin-identity.md` 为准。

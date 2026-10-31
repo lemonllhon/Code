@@ -25,7 +25,8 @@ export function resolveBuiltInNodeReplMcpServers(input: {
   workingDirectory: string;
 }): Record<string, McpServerConfig> {
   const browserUsePackage = input.pluginOutcome.plugins.find(
-    (plugin) => plugin.id === OFFICIAL_BROWSER_USE_PLUGIN_ID && plugin.enabled,
+    (plugin) =>
+      canonicalizeLCodePluginId(plugin.id) === OFFICIAL_BROWSER_USE_PLUGIN_ID && plugin.enabled,
   );
   const cuaPackage = input.pluginOutcome.plugins.find(
     (plugin) => canonicalizeLCodePluginId(plugin.id) === OFFICIAL_CUA_PLUGIN_ID && plugin.enabled,
@@ -34,7 +35,7 @@ export function resolveBuiltInNodeReplMcpServers(input: {
   // 宿主自己不参与启用判断：它没有 skill、不对用户露出，缺失就意味着没有宿主可跑，
   // 必须安全地不注册，而不是回退到某个插件包里的旧产物。
   const hostPackage = input.pluginOutcome.plugins.find(
-    (plugin) => plugin.id === OFFICIAL_NODE_REPL_HOST_PLUGIN_ID,
+    (plugin) => canonicalizeLCodePluginId(plugin.id) === OFFICIAL_NODE_REPL_HOST_PLUGIN_ID,
   );
   if (!hostPackage) return {};
 

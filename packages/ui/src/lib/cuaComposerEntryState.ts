@@ -12,7 +12,7 @@ import type { StatusDotTone } from "@/settings/StatusDot.js";
 /**
  * 对外 4 个 UI 态；内部细分状态只用于日志，不直接暴露给用户。
  *
- * 无 "disabled"（插件未启用）态：电脑控制默认关闭后，未启用
+ * 无 "disabled"（插件未启用）态：用户停用电脑控制后，未启用
  * 不再渲染成灰点拉新按钮，而是整个不渲染（见 isEntryVisible 的插件门），该态因此不可达。
  */
 type CuaComposerEntryUiState =
@@ -83,7 +83,7 @@ function isEntryVisible(inputs: CuaComposerEntryInputs): boolean {
   // 服务门：mac 的状态全部来自 Helper；服务缺失时按钮无法反映任何真值。
   // Windows 无 TCC、不读 Helper 权限，因此不受此门约束。
   if (inputs.macLocalDesktop && !inputs.permissionServiceAvailable) return false;
-  // 电脑控制插件未启用时不显示入口，避免默认关闭或用户手动关闭后，
+  // 电脑控制插件未启用时不显示入口，避免用户手动关闭后，
   // 输入框仍常驻一个用于推广的灰色按钮，让关闭状态难以辨认。
   // 例外是切换中：toggling 时 pluginEnabled 还是切换前的旧值，一并挡掉会让「开启中」
   // 的 spinner 消失成空档，用户从设置页切回会话时看不到任何进度。

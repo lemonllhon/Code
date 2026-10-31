@@ -1,5 +1,10 @@
 import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@lcode/contracts";
-import { canonicalizeLCodePluginId, LCODE_CUA_OFFICIAL_PLUGIN_ID } from "@lcode/shared";
+import {
+  canonicalizeLCodePluginId,
+  LCODE_CUA_OFFICIAL_PLUGIN_ID,
+  LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID,
+  LCODE_NODE_REPL_HOST_PLUGIN_ID,
+} from "@lcode/shared";
 
 // 内置插件的商店信息 seed（原样写入官方 marketplace.json 的条目 raw，键名与 CDN 目录
 // schema 一致：displayName_i18n / examplePrompts_i18n 等），解析复用 adapter 的
@@ -20,7 +25,7 @@ export interface OfficialPluginListingSeed {
 }
 
 const OFFICIAL_BROWSER_USE_PLUGIN_NAME = "browser-use";
-export const OFFICIAL_BROWSER_USE_PLUGIN_ID = `${OFFICIAL_BROWSER_USE_PLUGIN_NAME}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE}`;
+export const OFFICIAL_BROWSER_USE_PLUGIN_ID = LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID;
 /**
  * node_repl 宿主。它不是面向用户的插件：没有 skill、没有 listing、不进市场，唯一职责是
  * 携带 `dist/mcp/server.js` 这个 Browser Use 与 Computer Use 共用的运行时产物。
@@ -31,7 +36,7 @@ export const OFFICIAL_BROWSER_USE_PLUGIN_ID = `${OFFICIAL_BROWSER_USE_PLUGIN_NAM
  * 各自只贡献自己的领域资产，谁启用都能拿到同一个宿主。
  */
 export const OFFICIAL_NODE_REPL_HOST_PLUGIN_NAME = "node-repl-host";
-export const OFFICIAL_NODE_REPL_HOST_PLUGIN_ID = `${OFFICIAL_NODE_REPL_HOST_PLUGIN_NAME}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE}`;
+export const OFFICIAL_NODE_REPL_HOST_PLUGIN_ID = LCODE_NODE_REPL_HOST_PLUGIN_ID;
 const OFFICIAL_CUA_PLUGIN_NAME = "computer-use";
 export const OFFICIAL_CUA_PLUGIN_ID = LCODE_CUA_OFFICIAL_PLUGIN_ID;
 
@@ -60,12 +65,16 @@ const LEMON_AUTHOR = { name: "Lemon" } as const;
 const OFFICIAL_PLUGIN_ASSETS_BASE_URL = "https://cdn-zcode.z.ai/lcode/official-plugin/assets";
 
 const OFFICIAL_NODE_REPL_HOST_REQUIRED_SEED_PATHS = [
+  "NOTICE.md",
+  "LICENSE",
   "dist/mcp/server.js",
   "dist/mcp/executor.js",
   "dist/mcp/executor-worker.js",
 ] as const;
 
 export const OFFICIAL_BROWSER_USE_REQUIRED_SEED_PATHS = [
+  "NOTICE.md",
+  "LICENSE",
   "docs/api.json",
   "docs/documents.json",
   "docs/overview.md",
@@ -113,12 +122,14 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     name: OFFICIAL_NODE_REPL_HOST_PLUGIN_NAME,
     requiredSeedPaths: OFFICIAL_NODE_REPL_HOST_REQUIRED_SEED_PATHS,
     rootCandidates: [
+      // 仓库根启动也必须使用本仓库源码，不能依赖旧用户缓存掩盖 host 缺失。
+      "apps/lcode-cli/packages/node-repl-host",
       "packages/node-repl-host",
       "../node-repl-host",
       "../../node-repl-host",
       "../../../node-repl-host",
     ],
-    version: "0.6.0",
+    version: "0.1.0",
   },
   {
     listing: {
@@ -141,12 +152,12 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     version: "0.1.0",
   },
   {
-    // manifest 只声明 browser-use skill；宿主 node_repl MCP 独立注入，package 另外携带其 server/client
+    // Lemon 的 Browser Use 发布包只贡献自己的 SDK/docs/skills；宿主 node_repl 独立注入。
     // runtime 资产。默认启用仅控制「何时/如何用内置浏览器」的 skill 与 browser bridge。
     defaultEnabled: true,
     hostMcpServerNames: ["node_repl"],
     listing: {
-      author: ZAI_AUTHOR,
+      author: LEMON_AUTHOR,
       category: "productivity",
       displayName: "Browser Use",
       displayName_i18n: { "zh-CN": "浏览器操作" },
@@ -158,6 +169,8 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     name: OFFICIAL_BROWSER_USE_PLUGIN_NAME,
     requiredSeedPaths: OFFICIAL_BROWSER_USE_REQUIRED_SEED_PATHS,
     rootCandidates: [
+      // 与共用宿主一致，支持从仓库根直接 seed 当前 Lemon 发布物。
+      "apps/lcode-cli/packages/browser-use-plugin",
       "packages/browser-use-plugin",
       "../browser-use-plugin",
       "../../browser-use-plugin",
@@ -165,7 +178,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     ],
     // 插件 package/manifest 升版时遗漏官方 seed 版本，会继续加载旧缓存目录。
     // package、manifest、definition 三处版本应保持一致，避免发布内容和安装版本再次分叉。
-    version: "0.5.1",
+    version: "0.1.0",
   },
   ...(
     [
@@ -327,6 +340,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     name: "lemon-workflow",
     requiredSeedPaths: OFFICIAL_LEMON_WORKFLOW_REQUIRED_SEED_PATHS,
     rootCandidates: [
+      "apps/lcode-cli/packages/lemon-workflow-plugin",
       "packages/lemon-workflow-plugin",
       "../lemon-workflow-plugin",
       "../../lemon-workflow-plugin",
@@ -366,14 +380,9 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     version: "0.2.0",
   },
   {
-    // 产品决策：电脑控制回退为默认关闭，需用户在设置页显式开启。
-    // 因此这里不声明 defaultEnabled——computer-use 携带 MCP server 与系统 Helper 依赖，
-    // 默认开启意味着每个新用户首启即注入整套工具集并拉起 Helper。
-    // 「defaultEnabled 仅限内容型插件」的旧约定随之恢复完整。
-    // 判定式是 enabledPlugins[id] ?? defaultEnabled：曾在设置页手动开过的用户已落盘
-    // 显式 true，不受本次默认值变更影响。改回默认开启时，需同步
-    // packages/shared/src/plugin-marketplaces.ts 的名单（bootstrap 单测机械对照两者）
-    // 与输入框入口 hidden 默认值的联动语义；internal gate 只保留为开发 bypass。
+    // Lemon 电脑控制缺省开启；配置里的显式 false / suppression 继续优先。
+    // Helper 保持按需启动，不能把默认启用变成打开应用即驱动桌面或扩大权限。
+    defaultEnabled: true,
     name: OFFICIAL_CUA_PLUGIN_NAME,
     hostMcpServerNames: ["node_repl"],
     // 用户露出名统一为「Computer Use / 电脑控制」。公开内容包沿用 lcode-cua-plugin 路径，
@@ -413,8 +422,8 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
 // 注意: 任何解析 plugin 的入口 (CLI 子命令 resolveLCodePlugins、应用启动 resolveStartupPlugins)
 // 都必须把这个集合传给 discoverNodePluginsSync, 否则 defaultEnabled 不生效。
 export const DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS: ReadonlySet<string> = new Set(
-  OFFICIAL_PLUGIN_DEFINITIONS.filter((definition) => definition.defaultEnabled).map(
-    (definition) => `${definition.name}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE}`,
+  OFFICIAL_PLUGIN_DEFINITIONS.filter((definition) => definition.defaultEnabled).map((definition) =>
+    canonicalizeLCodePluginId(`${definition.name}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE}`),
   ),
 );
 

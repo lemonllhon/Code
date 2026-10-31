@@ -2,6 +2,10 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import type { ChromeBrowserDataImportResult } from "@lcode/shared";
+import {
+  LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID as OFFICIAL_BROWSER_USE_PLUGIN_ID,
+  canonicalizeLCodePluginId,
+} from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
   AlertDialog,
@@ -26,8 +30,6 @@ import { SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js"
 import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
 import { useSkillStore } from "@/store/skillStore.js";
 import { formatImportSummary } from "./browserImportSummary.js";
-
-const OFFICIAL_BROWSER_USE_PLUGIN_ID = "browser-use@zcode-plugins-official";
 
 interface BrowserSettingsSectionProps {
   isDesktop: boolean;
@@ -88,7 +90,9 @@ export function BrowserSettingsSection({
     workspaceIdentity,
   );
   const browserUsePlugin = usePluginManagementStore((state) =>
-    state.plugins.find((plugin) => plugin.id === OFFICIAL_BROWSER_USE_PLUGIN_ID),
+    state.plugins.find(
+      (plugin) => canonicalizeLCodePluginId(plugin.id) === OFFICIAL_BROWSER_USE_PLUGIN_ID,
+    ),
   );
   const loading = usePluginManagementStore((state) => state.loading);
   const pluginError = usePluginManagementStore((state) => state.error);
@@ -150,10 +154,16 @@ export function BrowserSettingsSection({
         trigger: "switch",
       });
       try {
-        await setPluginEnabled(OFFICIAL_BROWSER_USE_PLUGIN_ID, enabled, pluginManagementService);
+        await setPluginEnabled(
+          browserUsePlugin?.id ?? OFFICIAL_BROWSER_USE_PLUGIN_ID,
+          enabled,
+          pluginManagementService,
+        );
         const refreshedPlugin = usePluginManagementStore
           .getState()
-          .plugins.find((plugin) => plugin.id === OFFICIAL_BROWSER_USE_PLUGIN_ID);
+          .plugins.find(
+            (plugin) => canonicalizeLCodePluginId(plugin.id) === OFFICIAL_BROWSER_USE_PLUGIN_ID,
+          );
         if (refreshedPlugin?.enabled === enabled) {
           await refreshAfterPluginChange();
           toast(
@@ -173,7 +183,13 @@ export function BrowserSettingsSection({
         throw error;
       }
     },
-    [intl, pluginManagementService, refreshAfterPluginChange, setPluginEnabled],
+    [
+      browserUsePlugin?.id,
+      intl,
+      pluginManagementService,
+      refreshAfterPluginChange,
+      setPluginEnabled,
+    ],
   );
 
   const handleImport = useCallback(async () => {
@@ -238,7 +254,8 @@ export function BrowserSettingsSection({
     [intl, platform],
   );
 
-  const pluginTogglePending = togglingPluginId === OFFICIAL_BROWSER_USE_PLUGIN_ID;
+  const pluginTogglePending =
+    canonicalizeLCodePluginId(togglingPluginId ?? "") === OFFICIAL_BROWSER_USE_PLUGIN_ID;
   const pluginUnavailable = !workspacePath || loading || !browserUsePlugin;
   const operationDisabled = !nativeActionsAvailable;
 

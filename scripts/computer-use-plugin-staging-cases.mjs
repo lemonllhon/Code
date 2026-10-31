@@ -5,6 +5,10 @@ import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { stageAgentBundle } from "../packages/desktop/scripts/stage-agent-bundle.mjs";
+import {
+  copyAgentProvenanceInputs,
+  stampFixtureAgentBundle,
+} from "./agent-build-provenance.fixture.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pluginRoot = join(repoRoot, "apps/lcode-cli/packages/lcode-cua-plugin");
@@ -16,9 +20,11 @@ const requiredPluginAssets = [
 ];
 
 async function prepareDesktopStagingFixture(tempRepoRoot) {
+  await copyAgentProvenanceInputs(tempRepoRoot);
   const tempBundle = join(tempRepoRoot, "apps/lcode-cli/packages/cli/dist/lcode.cjs");
   await mkdir(dirname(tempBundle), { recursive: true });
   await writeFile(tempBundle, "// fixture bundle\n");
+  await stampFixtureAgentBundle(tempRepoRoot, tempBundle);
   // 完整 staging 的输入来自同一仓库，不借用用户 cache 或空 manifest 补齐自研插件。
   for (const packageName of ["lemon-workflow-plugin", "lcode-cua-plugin"]) {
     await cp(

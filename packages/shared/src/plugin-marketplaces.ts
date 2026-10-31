@@ -1,3 +1,9 @@
+import {
+  LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID,
+  LCODE_NODE_REPL_HOST_PLUGIN_ID,
+  LCODE_CUA_OFFICIAL_PLUGIN_ID,
+} from "./plugin-identity.js";
+
 export interface DefaultPluginMarketplace {
   id: string;
   source: string;
@@ -8,6 +14,15 @@ export interface DefaultPluginMarketplace {
 }
 
 export const LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID = "zcode-plugins-official";
+
+/** 物理缓存使用当前品牌；历史 marketplace/data key 仅作兼容，不决定缓存目录。 */
+export const LCODE_OFFICIAL_PLUGIN_CACHE_MARKETPLACE_ID = "lcode-plugins-official";
+
+export function resolveLCodePluginCacheMarketplaceId(marketplace: string): string {
+  return marketplace === LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID
+    ? LCODE_OFFICIAL_PLUGIN_CACHE_MARKETPLACE_ID
+    : marketplace;
+}
 
 /** 仅用于停用历史源，不作为默认联网地址。 */
 export function isRetiredOfficialPluginMarketplaceSource(source: unknown): boolean {
@@ -24,7 +39,7 @@ export function isRetiredOfficialPluginMarketplaceSource(source: unknown): boole
     const url = new URL(source.url);
     return (
       url.hostname.toLowerCase() === "cdn-zcode.z.ai" &&
-      url.pathname.replace(/\/+$/u, "") === "/lcode/official-plugin/marketplace.json"
+      /^\/(?:zcode|lcode)\/official-plugin\/marketplace\.json\/*$/u.test(url.pathname)
     );
   } catch {
     return false;
@@ -33,7 +48,8 @@ export function isRetiredOfficialPluginMarketplaceSource(source: unknown): boole
 
 /** Settings 三类资源发现共用；Bootstrap 单测与官方 definition 的 defaultEnabled 机械对照。 */
 export const DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS: ReadonlySet<string> = new Set([
-  "browser-use@zcode-plugins-official",
+  LCODE_BROWSER_USE_OFFICIAL_PLUGIN_ID,
+  LCODE_CUA_OFFICIAL_PLUGIN_ID,
   "image-search@zcode-plugins-official",
   "documents@zcode-plugins-official",
   "pdf@zcode-plugins-official",
@@ -42,12 +58,11 @@ export const DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS: ReadonlySet<string> = new Set(
   // node_repl 宿主：不进市场、不对用户露出，也不贡献任何 skill/command/subagent，但必须
   // 始终可用 —— node_repl 的注册门禁是「Browser Use 或 Computer Use 任一启用」，宿主自己
   // 不参与那个判断。Browser Use 默认开着，宿主若默认关就等于它上来就没有宿主。
-  "node-repl-host@zcode-plugins-official",
+  LCODE_NODE_REPL_HOST_PLUGIN_ID,
   "skill-creator@zcode-plugins-official",
   "plugin-creator@zcode-plugins-official",
   "lemon-workflow@zcode-plugins-official",
   "zcode-guide@zcode-plugins-official",
-  // 电脑控制回退为默认关闭，故 computer-use 不在此名单内。
   // 该集合必须与 official-plugin-definitions.ts 里标了 defaultEnabled 的插件逐一对应，
   // bootstrap 的「Settings 默认启用集合与 CLI 的官方插件声明一致」单测机械对照两者。
 ]);
@@ -57,8 +72,8 @@ export const DEFAULT_PLUGIN_MARKETPLACES: DefaultPluginMarketplace[] = [
     // 原市场仅保留本地目录归属；自建源尚未配置，不再自动订阅旧官方 CDN。
     id: LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
     source: "builtin",
-    name: LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
-    description: "Official LCode plugins marketplace: built-in and community plugins for LCode.",
+    name: "LCode Built-in Plugins",
+    description: "Plugins bundled with LCode. No remote marketplace is configured.",
     pluginCount: 0,
   },
 ];

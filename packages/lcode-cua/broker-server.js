@@ -1466,7 +1466,8 @@ export function isOfficialCuaPluginEnabledForWorkspace(options = {}) {
     const decision = readPluginEnabled(config);
     if (decision !== undefined) enabled = decision;
   }
-  return pluginSystemEnabled && enabled === true;
+  // 与 CLI 的 Lemon 默认启用策略一致；旧实现仅认显式 true，会让缺省会话被 Helper 拒绝。
+  return pluginSystemEnabled && (enabled ?? true);
 }
 
 function lcodeCuaArgLeaf(value) {

@@ -9,7 +9,11 @@ import {
   type OfficialPluginCacheRetryBudget,
   removeOfficialPluginCacheDirectory,
 } from "./official-plugin-cache-fs.js";
-import { type OfficialPluginDefinition } from "./official-plugin-definitions.js";
+import {
+  type OfficialPluginDefinition,
+  OFFICIAL_BROWSER_USE_PLUGIN_ID,
+  OFFICIAL_NODE_REPL_HOST_PLUGIN_ID,
+} from "./official-plugin-definitions.js";
 import { writeOfficialPluginRuntimeManifest } from "./official-plugin-runtime.js";
 import {
   isOfficialPluginSeedLockTimeoutError,
@@ -187,11 +191,13 @@ export function resolveOfficialPluginRoots(input: {
   });
 
   const fallbackRoots = failedSeeds.flatMap((definition) => {
-    // CUA 的 frame contract 随 wrapper 与 producer 原子升级。加载旧版本
-    // cache 会把旧 block 布局接到新 consumer 上；当前 cache 不可用时宁可不注册 CUA。
+    // 能力插件的 SDK/docs/身份随当前发布升级；回退旧包会把历史发布内容接到新宿主。
+    // 当前 Browser Use 或 CUA 不完整时保持不可用，不能从旧缓存补出另一代能力。
+    const pluginId = canonicalizeLCodePluginId(`${definition.name}@${OFFICIAL_PLUGIN_MARKETPLACE}`);
     if (
-      canonicalizeLCodePluginId(`${definition.name}@${OFFICIAL_PLUGIN_MARKETPLACE}`) ===
-      LCODE_CUA_OFFICIAL_PLUGIN_ID
+      pluginId === LCODE_CUA_OFFICIAL_PLUGIN_ID ||
+      pluginId === OFFICIAL_BROWSER_USE_PLUGIN_ID ||
+      pluginId === OFFICIAL_NODE_REPL_HOST_PLUGIN_ID
     ) {
       return [];
     }

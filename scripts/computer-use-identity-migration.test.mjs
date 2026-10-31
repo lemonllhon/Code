@@ -21,6 +21,7 @@ import {
   loadKnownMarketplacesSync,
   updateMarketplace,
   addMarketplace,
+  loadMarketplaceManifestSync,
 } from "../apps/lcode-cli/packages/adapters/src/plugins/index.ts";
 import { extractPluginReferences } from "../apps/lcode-cli/packages/core/src/plugin-reference/references.ts";
 import { findPluginReferenceCatalogEntry } from "../apps/lcode-cli/packages/core/src/plugin-reference/catalog.ts";
@@ -65,11 +66,7 @@ test("legacy enabled Computer Use becomes one canonical identity and reuses orig
   assert.equal(cua[0].marketplace, market);
   assert.equal(cua[0].enabled, true);
   assert.equal(cua[0].dataPath, data);
-  assert.ok(
-    outcome.plugins
-      .filter((plugin) => plugin.name !== "computer-use")
-      .every((plugin) => plugin.id.endsWith(`@${market}`)),
-  );
+  assert.ok(outcome.plugins.every((plugin) => plugin.marketplace === market));
   assert.equal(await readFile(join(data, "fixture.txt"), "utf8"), "retained");
   const overview = getLCodePluginsOverview(options);
   assert.equal(overview.marketplaces.find((item) => item.id === market).source.source, "builtin");
@@ -80,7 +77,7 @@ test("legacy enabled Computer Use becomes one canonical identity and reuses orig
   );
 });
 
-test("canonical and legacy management selectors preserve options, disable, uninstall and restore", async (t) => {
+test("canonical and legacy management selectors preserve options, disable and legacy restore; builtins cannot uninstall", async (t) => {
   const { options } = await fixture(t, {
     enabledPlugins: { [old]: true },
     options: { [old]: { retained: "fixture-value" } },
@@ -92,7 +89,15 @@ test("canonical and legacy management selectors preserve options, disable, unins
   assert.equal(old in saved.plugins.enabledPlugins, false);
   assert.deepEqual(saved.plugins.options[current], { retained: "fixture-value", newOption: true });
   assert.deepEqual(saved.unrelated, { retained: true });
-  await uninstallLCodeMarketplacePlugin({ ...options, pluginId: old, keepData: true });
+  await assert.rejects(
+    uninstallLCodeMarketplacePlugin({ ...options, pluginId: old, keepData: true }),
+    (error) => error.code === "BUILTIN_PLUGIN_UNINSTALL_FORBIDDEN",
+  );
+  // 恢复入口只兼容历史卸载状态；新版内置插件不能再写入此状态。
+  await writeFile(
+    options.userConfigPath,
+    JSON.stringify({ ...saved, plugins: { ...saved.plugins, suppressedBuiltins: [current] } }),
+  );
   assert.equal(
     resolveLCodePlugins(options).plugins.some((plugin) => plugin.id === current),
     false,
@@ -174,13 +179,15 @@ test("broker enablement and frozen runtime features use exactly the shared alias
   assert.equal(
     isOfficialCuaPluginEnabledForWorkspace({
       env: {},
-      userConfig: { plugins: { enabledPlugins: { "computer-use@personal": true } } },
+      userConfig: {
+        plugins: { enabledPlugins: { [current]: false, "computer-use@personal": true } },
+      },
     }),
     false,
   );
   assert.equal(
     canonicalizeLCodePluginId("browser-use@zcode-plugins-official"),
-    "browser-use@zcode-plugins-official",
+    "browser-use@lcode-plugins-official",
   );
   assert.equal(
     isPotentialLCodeCuaAgentMcpServer({
@@ -191,7 +198,7 @@ test("broker enablement and frozen runtime features use exactly the shared alias
   );
 });
 
-test("retiring the old source preserves installed state and cached catalog across refresh and restart", async (t) => {
+test("retiring the old source preserves explicit installed state but hides the legacy CDN catalog", async (t) => {
   const { options } = await fixture(t);
   const storageRoot = options.pluginStorageRoot;
   const catalogPath = join(storageRoot, "marketplaces", market, "marketplace.json");
@@ -244,6 +251,7 @@ test("retiring the old source preserves installed state and cached catalog acros
     { source: "builtin" },
   );
   assert.equal(await readFile(catalogPath, "utf8"), catalog);
+  assert.deepEqual(loadMarketplaceManifestSync(storageRoot, market).plugins, []);
   assert.equal(await readFile(join(storageRoot, "installed_plugins.json"), "utf8"), installed);
   assert.equal(
     (await readFile(join(storageRoot, "known_marketplaces.json"), "utf8")).includes(retiredUrl),

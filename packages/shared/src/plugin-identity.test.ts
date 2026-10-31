@@ -22,7 +22,7 @@ test("Computer Use aliases converge while other marketplace identities stay isol
   }
   for (const id of [
     "computer-use@personal",
-    "browser-use@zcode-plugins-official",
+    "browser-use@personal",
     "zcode-cua@lcode-plugins-official",
   ]) {
     assert.equal(canonicalizeLCodePluginId(id), id);

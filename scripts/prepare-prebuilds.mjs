@@ -86,6 +86,8 @@ const BROWSER_USE_PLUGIN_PACKAGE_NAME = "@lcode/browser-use-plugin";
 // build:macos:arm64 与 build:remote:assets 上以 "missing runtime" 挂掉两次。
 // 权威归属见 bootstrap/official-plugin-definitions.ts。
 const browserUseRequiredRuntimePaths = [
+  "NOTICE.md",
+  "LICENSE",
   "scripts/browser-client.mjs",
   "docs/api.json",
   "docs/documents.json",
@@ -119,6 +121,8 @@ const remoteOfficialPluginPackages = [
     relativePath: "apps/lcode-cli/packages/node-repl-host",
     requiresRuntime: true,
     requiredRuntimePaths: [
+      "NOTICE.md",
+      "LICENSE",
       "dist/mcp/server.js",
       "dist/mcp/executor.js",
       "dist/mcp/executor-worker.js",
@@ -139,6 +143,8 @@ const remoteOfficialPluginTopLevelPaths = new Set([
   ".mcp.json",
   ".lcode-plugin",
   "README.md",
+  "NOTICE.md",
+  "LICENSE",
   // 生产远程预构建有独立顶层白名单，遗漏 agents 会在上传前永久裁掉子代理。
   "agents",
   "commands",

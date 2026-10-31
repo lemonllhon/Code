@@ -20,6 +20,7 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
 import {
   canUpdatePluginItem,
+  canUninstallPluginItem,
   resolveItemDescription,
   resolveItemDisplayName,
   type StorePluginItem,
@@ -102,6 +103,7 @@ export function PluginStoreItemMenu({
   const updatePending = canUpdatePluginItem(item);
   const busy = isItemBusy(item, actions);
   const canToggleEnabled = Boolean(item.info && actions.onSetEnabled);
+  const canUninstall = canUninstallPluginItem(item);
   // 分隔线不应跟随 item.installed 无条件渲染；启停/更新/恢复配置都不出现时，
   // 菜单只剩「卸载」一项，上方却留下一条孤立横线。分隔线只在卸载前确有其他操作项时才有意义。
   const hasActionsBeforeUninstall =
@@ -172,7 +174,12 @@ export function PluginStoreItemMenu({
               data-testid="plugin-store-menu-uninstall"
               data-plugin-id={item.id}
               variant="destructive"
-              disabled={busy}
+              disabled={busy || !canUninstall}
+              title={
+                !canUninstall
+                  ? intl.formatMessage({ id: "settings.plugins.uninstall.builtinProtected" })
+                  : undefined
+              }
               onSelect={() => actions.onUninstall(item.id)}
             >
               <Trash2 className="size-4" aria-hidden="true" />

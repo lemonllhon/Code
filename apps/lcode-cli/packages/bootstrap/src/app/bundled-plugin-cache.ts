@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { writeBundledOfficialMarketplacePartitionSync } from "@lcode/adapters";
+import { resolveLCodePluginCacheMarketplaceId } from "@lcode/shared";
 import {
   type OfficialPluginCacheRetryBudget,
   removeOfficialPluginCacheDirectory,
@@ -216,7 +217,7 @@ export function officialPluginCacheRoot(
   return join(
     storageRoot,
     "cache",
-    OFFICIAL_PLUGIN_MARKETPLACE,
+    resolveLCodePluginCacheMarketplaceId(OFFICIAL_PLUGIN_MARKETPLACE),
     definition.name,
     definition.version,
   );

@@ -39,8 +39,11 @@ export {
 export {
   writeBundledOfficialMarketplacePartitionSync,
   writeCdnOfficialMarketplacePartitionSync,
+  isBundledOfficialPluginId,
 } from "./official-marketplace.js";
 export { getPluginSourceDiagnosticCode } from "./source-errors.js";
+export { retireLegacyZCodePluginInventory } from "./legacy-plugin-cleanup.js";
+export { completeOfficialPluginCacheMigration } from "./official-plugin-cache-migration.js";
 export {
   comparePluginUpdate,
   comparePluginVersions,

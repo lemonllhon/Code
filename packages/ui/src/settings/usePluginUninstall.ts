@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { LCodeInstalledPluginSummary, LCodePluginInfo } from "@lcode/shared";
 import type { IPluginManagementService } from "@lcode/services";
 import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { canUninstallPluginItem } from "@/settings/pluginStoreListing.js";
 
 interface UsePluginUninstallInput {
   pluginService: IPluginManagementService;
@@ -45,9 +46,19 @@ export function usePluginUninstall({
 
   const uninstalling = pendingId !== null && operationId === `plugin:uninstall:${pendingId}`;
 
-  const requestUninstall = useCallback((pluginId: string) => {
-    setPendingId(pluginId);
-  }, []);
+  const requestUninstall = useCallback(
+    (pluginId: string) => {
+      if (
+        !canUninstallPluginItem({
+          info: plugins.find((plugin) => plugin.id === pluginId),
+          restorable: false,
+        })
+      )
+        return;
+      setPendingId(pluginId);
+    },
+    [plugins],
+  );
 
   const cancelUninstall = useCallback(() => {
     setPendingId(null);
@@ -55,10 +66,17 @@ export function usePluginUninstall({
 
   const confirmUninstall = useCallback(async () => {
     if (!pendingId) return;
+    if (
+      !canUninstallPluginItem({
+        info: plugins.find((plugin) => plugin.id === pendingId),
+        restorable: false,
+      })
+    )
+      return;
     await uninstallPlugin(pendingId, pluginService);
     await onAfterUninstall();
     setPendingId(null);
-  }, [pluginService, onAfterUninstall, pendingId, uninstallPlugin]);
+  }, [pluginService, onAfterUninstall, pendingId, uninstallPlugin, plugins]);
 
   return { pendingPlugin, uninstalling, requestUninstall, cancelUninstall, confirmUninstall };
 }

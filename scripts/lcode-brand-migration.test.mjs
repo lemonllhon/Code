@@ -21,7 +21,7 @@ import {
   migrateWorkspaceBrandDirsSync,
 } from "../packages/shared/src/node/brandDataMigration.ts";
 
-test("home 数据根迁移：旧目录整体复制、凭据/设置旧键别名补写、源目录保留", async () => {
+test("home 数据根迁移：复制业务数据、凭据/设置旧键别名补写、源目录保留", async () => {
   const home = await mkdtemp(join(tmpdir(), "lcode-migr-home-"));
   try {
     const legacy = join(home, ".zcode");
@@ -60,6 +60,80 @@ test("home 数据根迁移：旧目录整体复制、凭据/设置旧键别名�
   } finally {
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test("品牌迁移排除 ZCode 插件 inventory 和配置，但保留其他业务字段", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lcode-migr-plugin-isolation-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const legacy = join(home, ".zcode");
+  for (const path of ["cli/plugins/cache/official/computer-use/0.6.4", "plugins/marketplaces"]) {
+    await mkdir(join(legacy, path), { recursive: true });
+    await writeFile(join(legacy, path, "legacy.json"), "{}");
+  }
+  const config = {
+    model: "fixture-model",
+    plugins: { dirs: ["/legacy/plugins"], extraKnownMarketplaces: { legacy: {} } },
+  };
+  await writeFile(join(legacy, "cli/config.json"), JSON.stringify(config));
+  await writeFile(join(legacy, "config.json"), JSON.stringify(config));
+  assert.equal(migrateHomeBrandDataRootSync(home).status, "migrated");
+  assert.equal(existsSync(join(home, ".lcode/cli/plugins")), false);
+  assert.equal(existsSync(join(home, ".lcode/plugins")), false);
+  for (const path of ["cli/config.json", "config.json"]) {
+    assert.deepEqual(JSON.parse(await readFile(join(home, ".lcode", path), "utf8")), {
+      model: "fixture-model",
+    });
+    assert.deepEqual(JSON.parse(await readFile(join(legacy, path), "utf8")), config);
+  }
+  assert.equal(
+    existsSync(join(legacy, "cli/plugins/cache/official/computer-use/0.6.4/legacy.json")),
+    true,
+  );
+});
+
+test("插件配置无法安全裁剪时不提交迁移副本", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lcode-migr-invalid-config-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(join(home, ".zcode/cli"), { recursive: true });
+  await writeFile(join(home, ".zcode/cli/config.json"), "invalid-json");
+  assert.equal(migrateHomeBrandDataRootSync(home).status, "failed");
+  assert.equal(existsSync(join(home, ".lcode")), false);
+  assert.equal(await readFile(join(home, ".zcode/cli/config.json"), "utf8"), "invalid-json");
+  assert.equal(
+    readdirSync(home).some((name) => name.includes(".migrating-")),
+    false,
+  );
+});
+
+test("插件配置链接转为本品牌文件，裁剪不修改旧源", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lcode-migr-config-link-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(join(home, ".zcode/cli"), { recursive: true });
+  const source = join(home, "source-config.json");
+  const config = JSON.stringify({ model: "fixture", plugins: { dirs: ["legacy"] } });
+  await writeFile(source, config);
+  symlinkSync(source, join(home, ".zcode/cli/config.json"), "file");
+  assert.equal(migrateHomeBrandDataRootSync(home).status, "migrated");
+  assert.equal(await readFile(source, "utf8"), config);
+  assert.equal(lstatSync(join(home, ".lcode/cli/config.json")).isSymbolicLink(), false);
+  assert.deepEqual(JSON.parse(await readFile(join(home, ".lcode/cli/config.json"), "utf8")), {
+    model: "fixture",
+  });
+});
+
+test("cli 目录链接不能绕过品牌插件隔离", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lcode-migr-cli-link-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const external = join(home, "external-cli");
+  await mkdir(join(external, "plugins"), { recursive: true });
+  await mkdir(join(home, ".zcode"));
+  await writeFile(join(external, "config.json"), JSON.stringify({ plugins: { enabled: true } }));
+  symlinkSync(external, join(home, ".zcode/cli"), "dir");
+  assert.equal(migrateHomeBrandDataRootSync(home).status, "failed");
+  assert.equal(existsSync(join(home, ".lcode")), false);
+  assert.deepEqual(JSON.parse(await readFile(join(external, "config.json"), "utf8")), {
+    plugins: { enabled: true },
+  });
 });
 
 test("home 数据根迁移幂等：二次调用 skipped 且不改动目标", async () => {

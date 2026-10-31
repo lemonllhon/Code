@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveLCodePluginStorageId } from "@lcode/shared";
+import { resolveLCodePluginCacheMarketplaceId, resolveLCodePluginStorageId } from "@lcode/shared";
 import { recoverAtomicTargetSync, writeFileAtomically } from "./atomic-directory.js";
 import { fileExists, resolveInside, sanitizePluginId } from "./helpers.js";
 
@@ -82,7 +82,7 @@ export function getPluginCacheDir(
   return join(
     storageRoot,
     "cache",
-    sanitizePluginId(marketplace),
+    sanitizePluginId(resolveLCodePluginCacheMarketplaceId(marketplace)),
     sanitizePluginId(name),
     sanitizePluginId(version),
   );

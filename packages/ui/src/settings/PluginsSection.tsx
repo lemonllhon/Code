@@ -69,6 +69,7 @@ import { usePluginUninstall } from "@/settings/usePluginUninstall.js";
 import {
   buildStoreItems,
   canUpdatePluginItem,
+  canUninstallPluginItem,
   resolveManagedPluginDisplay,
   resolvePluginDisplayName,
 } from "@/settings/pluginStoreListing.js";
@@ -603,7 +604,10 @@ function PluginList({
                   ) : null}
                   <DropdownMenuItem
                     variant="destructive"
-                    disabled={operationId !== null}
+                    disabled={
+                      operationId !== null ||
+                      !canUninstallPluginItem({ info: plugin, restorable: false })
+                    }
                     onSelect={() => uninstall.requestUninstall(plugin.id)}
                   >
                     <Trash2 className="size-4" aria-hidden="true" />

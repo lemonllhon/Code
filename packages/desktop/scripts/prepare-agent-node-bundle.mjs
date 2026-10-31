@@ -75,6 +75,8 @@ const glmDir = resolve(desktopRoot, "bundled-agents", platformKey, "glm");
 // 编译统一由 build-desktop-agent-cli.mjs 执行；这里登记的是目标安装包需要校验和复制的资产。
 // browser-use 不承担 node_repl/CUA 的入口，权威归属见 bootstrap/official-plugin-definitions.ts。
 const browserUseRequiredRuntimePaths = [
+  "NOTICE.md",
+  "LICENSE",
   "scripts/browser-client.mjs",
   "docs/api.json",
   "docs/documents.json",
@@ -103,7 +105,13 @@ const officialPluginPackages = [
     packageName: "@lcode/node-repl-host",
     relativePath: "apps/lcode-cli/packages/node-repl-host",
     requiresRuntime: true,
-    requiredRuntimePaths: ["dist/mcp/server.js"],
+    requiredRuntimePaths: [
+      "NOTICE.md",
+      "LICENSE",
+      "dist/mcp/server.js",
+      "dist/mcp/executor.js",
+      "dist/mcp/executor-worker.js",
+    ],
     stagedPath: "packages/node-repl-host",
   },
   {
@@ -140,6 +148,8 @@ const includedOfficialPluginTopLevelPaths = new Set([
   ".mcp.json",
   ".lcode-plugin",
   "README.md",
+  "NOTICE.md",
+  "LICENSE",
   // Electron 生产资源复制有独立白名单，遗漏 agents 会让首启 filesystem seed 永久缺少子代理。
   "agents",
   "commands",

@@ -12,6 +12,8 @@ export const REMOTE_AGENT_OFFICIAL_PLUGIN_INCLUDED_TOP_LEVEL_PATHS = [
   ".mcp.json",
   ".lcode-plugin",
   "README.md",
+  "NOTICE.md",
+  "LICENSE",
   // 开发态远程插件复制使用独立白名单，遗漏 agents 会只在远端丢失子代理。
   "agents",
   "commands",
@@ -39,9 +41,13 @@ export const REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS = [
   // 本清单里指向不存在的文件，会让远端资产校验对着幽灵路径报缺失。
   // 远端也必须更新独立宿主及执行器；只复制旧缓存的 server.js 会让按需首次调用缺少 Worker。
   "node-repl-host/dist/mcp/server.js",
+  "node-repl-host/NOTICE.md",
+  "node-repl-host/LICENSE",
   "node-repl-host/dist/mcp/executor.js",
   "node-repl-host/dist/mcp/executor-worker.js",
   "browser-use-plugin/docs/api.json",
+  "browser-use-plugin/NOTICE.md",
+  "browser-use-plugin/LICENSE",
   "browser-use-plugin/docs/documents.json",
   "browser-use-plugin/docs/overview.md",
   // 远端缓存若缺少 recording 正文，documents.json 仍会错误宣告该 lookup 可用。

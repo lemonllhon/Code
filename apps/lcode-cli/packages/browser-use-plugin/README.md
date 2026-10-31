@@ -1,6 +1,6 @@
 # Browser Use
 
-The official built-in LCode plugin for browser automation. It ships the browser-client bootstrap module, skills, and documentation/capability manifests; the `node_repl` MCP host that exposes the `js` tool lives in `@lcode/node-repl-host`.
+Lemon's Browser Use 0.1.0 for LCode, maintained from the existing ZCode/LCode implementation with upstream attribution retained in NOTICE.md. It ships the browser-client bootstrap module, skills, and documentation/capability manifests; the shared Lemon `node_repl` MCP host that exposes the `js` tool lives in `@lcode/node-repl-host`.
 
 ## What it provides
 

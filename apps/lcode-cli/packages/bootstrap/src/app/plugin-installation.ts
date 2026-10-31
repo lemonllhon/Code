@@ -1,14 +1,12 @@
-import { rm } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import {
-  addSuppressedBuiltinInFileConfig,
   enablePluginsByDefaultInFileConfig,
   removePluginFromFileConfig,
   removeSuppressedBuiltinInFileConfig,
 } from "@lcode/adapters/config";
 import {
   ensureDefaultPluginMarketplaces,
-  getPluginDataDir,
+  isBundledOfficialPluginId,
   installMarketplacePlugin,
   listInstalledPluginRecords,
   loadKnownMarketplacesSync,
@@ -213,68 +211,30 @@ export async function uninstallLCodeMarketplacePlugin(
   const { configResult, pluginStorageRoot, workingDirectory } = resolvePluginContext(options);
   return withPluginStorageLock(pluginStorageRoot, async () => {
     const pluginId = resolvePluginIdForMutation(options);
-
-    // 官方 CDN marketplace 与内置插件共享 zcode-plugins-official id 空间，且其缓存
-    // 也位于 official cache 下。若先看 runtime source="official"，会把已有
-    // installed_plugins.json 记录的 CDN 插件误判成内置插件，只写 suppression 却不删安装记录，
-    // 导致 UI 永远保持 installed、无法重装。持久化安装记录是 marketplace 所有权的权威证据，
-    // 必须优先于运行时来源分类；同时清掉可能遗留的错误 suppression，让状态自愈。
+    resolveLCodePlugins({ ...options, configResult, pluginStorageRoot, workingDirectory });
+    // 内置插件只能停用；先按当前随包目录验证身份，不能被旧安装记录或客户端绕过。
+    if (isBundledOfficialPluginId(pluginStorageRoot, pluginId)) {
+      throw Object.assign(
+        new Error("Built-in plugins cannot be uninstalled. Disable the plugin instead."),
+        {
+          code: "BUILTIN_PLUGIN_UNINSTALL_FORBIDDEN",
+        },
+      );
+    }
     const installedRecord = listInstalledPluginRecords(pluginStorageRoot).find(
       (record) => canonicalizeLCodePluginId(record.id) === pluginId,
     );
-    if (installedRecord) {
-      const removed = await uninstallMarketplacePlugin({
-        pluginId: resolveLCodePluginStorageId(pluginId),
-        // 卸载语义即彻底清除：除非调用方显式传 removeCache=false，否则连缓存与 data 目录一起删。
-        removeCache: options.removeCache ?? true,
-        keepData: options.keepData,
-        storageRoot: pluginStorageRoot,
-      });
-      if (!removed) return null;
-      await removePluginFromFileConfig(configResult.sources.user.path, removed.id);
-      await removeSuppressedBuiltinInFileConfig(configResult.sources.user.path, removed.id);
-      return toInstalledPluginData(removed, false);
-    }
-
-    // 内置（官方）插件不在 installed_plugins.json 里，无法走 marketplace 卸载路径。
-    // 卸载只改变 Runtime 抑制态并清理用户数据/config；Catalog 与不可变 cache 必须保留，
-    // 这样详情页仍能离线读取组件，且恢复动作不依赖重新下载或重新构造目录。
-    const outcome = resolveLCodePlugins({
-      ...options,
-      configResult,
-      pluginStorageRoot,
-      workingDirectory,
+    if (!installedRecord) return null;
+    const removed = await uninstallMarketplacePlugin({
+      pluginId: resolveLCodePluginStorageId(pluginId),
+      removeCache: options.removeCache ?? true,
+      keepData: options.keepData,
+      storageRoot: pluginStorageRoot,
     });
-    const builtin = outcome.plugins.find(
-      (plugin) => plugin.id === pluginId && plugin.source === "official",
-    );
-    if (builtin) {
-      await addSuppressedBuiltinInFileConfig(configResult.sources.user.path, pluginId);
-      // 先清掉 user config 里的 enabledPlugins[id] 与 options[id]，再删目录：抑制标记已是
-      // 唯一真相源（写入用原子 temp+rename），即使后续删除抛错，下次 resolve 也会跳过并补删
-      // 缓存；把 config 清理放在删除之前可保证「恢复时从干净状态开始」即便删除中途失败。
-      await removePluginFromFileConfig(configResult.sources.user.path, pluginId);
-      // 不删除官方 cache：它与 Marketplace Catalog 同属详情/恢复所需的只读资产。
-      if (options.keepData !== true) {
-        await rm(getPluginDataDir(pluginStorageRoot, pluginId), { force: true, recursive: true });
-      }
-      const now = new Date().toISOString();
-      return toInstalledPluginData(
-        {
-          id: builtin.id,
-          name: builtin.name,
-          marketplace: builtin.marketplace,
-          version: builtin.version ?? "",
-          installPath: builtin.rootPath,
-          installedAt: now,
-          updatedAt: now,
-          scope: "user",
-        },
-        false,
-      );
-    }
-
-    return null;
+    if (!removed) return null;
+    await removePluginFromFileConfig(configResult.sources.user.path, removed.id);
+    await removeSuppressedBuiltinInFileConfig(configResult.sources.user.path, removed.id);
+    return toInstalledPluginData(removed, false);
   });
 }
 

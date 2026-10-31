@@ -1,7 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@lcode/browser-use-plugin",
-  "version": "0.5.1",
+  "version": "0.1.0",
+  "author": "Lemon",
   "private": true,
   "description": "作为官方 LCode 内置插件发布的 Browser Use skill 与 client runtime；node_repl MCP server 由 @lcode/node-repl-host 提供。",
   "license": "Apache-2.0",

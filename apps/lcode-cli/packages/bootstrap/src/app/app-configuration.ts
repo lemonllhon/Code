@@ -1,5 +1,11 @@
 import { join } from "node:path";
 import { resolvePath } from "@lcode/adapters/config";
+import {
+  completeOfficialPluginCacheMigration,
+  retireLegacyZCodePluginInventory,
+} from "@lcode/adapters/plugins";
+import { OFFICIAL_PLUGIN_DEFINITIONS } from "./official-plugin-definitions.js";
+import { officialPluginCacheRoot } from "./bundled-plugin-cache.js";
 import { resolveLCodeRuntimeEnv } from "@lcode/shared";
 import { getCliStorageRoot, getModelIoDir, projectIdFromDirectory } from "./paths.js";
 import {
@@ -13,11 +19,21 @@ import { resolveBuiltInNodeReplMcpServers } from "./built-in-node-repl.js";
 import { loadPluginAgentProfiles, loadLCodeAgentProfiles } from "../subagents.js";
 import { resolveStartupPlugins } from "./startup-marks.js";
 import type { AppStartupContext } from "./app-startup-context.js";
+import { withPluginStorageLock } from "../lib/plugin-storage-lock.js";
 
 export async function prepareAppConfiguration(startup: AppStartupContext) {
   const { options, configResult, workingDirectory, logger, startupTimer } = startup;
   const storageRoot = resolvePath(configResult.config.storage.dir);
   const cliStorageRoot = getCliStorageRoot(storageRoot);
+  const pluginStorageRoot = options.pluginStorageRoot ?? join(cliStorageRoot, "plugins");
+  const retiredInventory = await withPluginStorageLock(pluginStorageRoot, () =>
+    retireLegacyZCodePluginInventory(pluginStorageRoot),
+  );
+  if (retiredInventory.length > 0) {
+    logger.info("Legacy ZCode plugin inventory retired", {
+      removedEntryCount: retiredInventory.length,
+    });
+  }
   const modelIoDir = getModelIoDir(
     cliStorageRoot,
     resolveLCodeRuntimeEnv(options.env ?? process.env) === "development",
@@ -37,6 +53,17 @@ export async function prepareAppConfiguration(startup: AppStartupContext) {
     startupTimer,
     workingDirectory,
   });
+  await withPluginStorageLock(pluginStorageRoot, () =>
+    completeOfficialPluginCacheMigration(
+      pluginStorageRoot,
+      OFFICIAL_PLUGIN_DEFINITIONS.map((definition) => ({
+        name: definition.name,
+        version: definition.version,
+        rootPath: officialPluginCacheRoot(pluginStorageRoot, definition),
+        requiredPaths: definition.requiredSeedPaths ?? [],
+      })),
+    ),
+  );
   const pluginSubagentProfiles = loadPluginAgentProfiles({
     logger,
     plugins: pluginOutcome.plugins,

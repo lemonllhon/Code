@@ -1,6 +1,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@lcode/contracts";
+import {
+  isRetiredOfficialPluginMarketplaceSource,
+  canonicalizeLCodePluginId,
+  resolveLCodePluginCacheMarketplaceId,
+} from "@lcode/shared";
+import { KNOWN_MARKETPLACES_FILE } from "./marketplace-files.js";
 
 const BUNDLED_PARTITION_FILE = "bundled-marketplace.json";
 const CDN_PARTITION_FILE = "cdn-marketplace.json";
@@ -36,7 +42,11 @@ export function loadBundledOfficialPluginRootsSync(storageRoot: string): string[
   const bundledPartition = readBundledPartition(storageRoot);
   if (!bundledPartition) return undefined;
 
-  const officialCacheRoot = resolve(storageRoot, "cache", LCODE_OFFICIAL_PLUGIN_MARKETPLACE);
+  const officialCacheRoot = resolve(
+    storageRoot,
+    "cache",
+    resolveLCodePluginCacheMarketplaceId(LCODE_OFFICIAL_PLUGIN_MARKETPLACE),
+  );
   return readPluginEntries(bundledPartition.manifest).flatMap((plugin) => {
     const name = readPluginName(plugin);
     const cachePath = typeof plugin.cachePath === "string" ? plugin.cachePath : undefined;
@@ -54,9 +64,53 @@ export function loadBundledOfficialPluginRootsSync(storageRoot: string): string[
   });
 }
 
+export function isLocalOfficialMarketplace(storageRoot: string): boolean {
+  const known = readJsonRecord(join(storageRoot, KNOWN_MARKETPLACES_FILE));
+  const records = Array.isArray(known?.marketplaces)
+    ? known.marketplaces
+    : isRecord(known?.marketplaces)
+      ? Object.values(known.marketplaces)
+      : [];
+  const record = records.find(
+    (value) => isRecord(value) && value.id === LCODE_OFFICIAL_PLUGIN_MARKETPLACE,
+  );
+  const source = isRecord(record) ? record.source : undefined;
+  return (
+    !isRecord(source) ||
+    source.source === "builtin" ||
+    isRetiredOfficialPluginMarketplaceSource(source)
+  );
+}
+
+export function loadLocalOfficialMarketplaceManifestSync(
+  storageRoot: string,
+): Record<string, unknown> {
+  return (
+    readBundledPartition(storageRoot)?.manifest ?? {
+      name: LCODE_OFFICIAL_PLUGIN_MARKETPLACE,
+      plugins: [],
+    }
+  );
+}
+
+/** 当前随包目录才是内置身份的权威，不按市场名、作者或缓存路径猜测。 */
+export function isBundledOfficialPluginId(storageRoot: string, pluginId: string): boolean {
+  const canonical = canonicalizeLCodePluginId(pluginId);
+  return readPluginEntries(readBundledPartition(storageRoot)?.manifest).some((entry) => {
+    const name = readPluginName(entry);
+    return (
+      name !== undefined &&
+      canonicalizeLCodePluginId(`${name}@${LCODE_OFFICIAL_PLUGIN_MARKETPLACE}`) === canonical
+    );
+  });
+}
+
 function rebuildOfficialMarketplaceSync(storageRoot: string): Record<string, unknown> {
   const bundledPartition = readBundledPartition(storageRoot);
-  const cdnManifest = readJsonRecord(partitionPath(storageRoot, CDN_PARTITION_FILE));
+  // 历史 CDN 快照不是本地 builtin 的资产；同名旧条目曾覆盖 Lemon 的当前版本。
+  const cdnManifest = isLocalOfficialMarketplace(storageRoot)
+    ? undefined
+    : readJsonRecord(partitionPath(storageRoot, CDN_PARTITION_FILE));
   const bundledManifest = bundledPartition?.manifest;
   const cdnPlugins = readPluginEntries(cdnManifest);
   const cdnPluginNames = new Set(cdnPlugins.map(readPluginName).filter(isDefined));
@@ -65,10 +119,7 @@ function rebuildOfficialMarketplaceSync(storageRoot: string): Record<string, unk
     return name !== undefined && !cdnPluginNames.has(name);
   });
 
-  // 内置插件与 CDN 插件曾使用两个 marketplace id，UI 会把内置市场当成
-  // 无 source 的独立市场并在刷新时报 not found。两个分片必须独立持久化后再合并，
-  // 否则应用启动时的 seed 会覆盖 CDN 目录，或 CDN 刷新会覆盖内置目录。同名时以
-  // 可刷新的 CDN 市场条目为准，但只过滤合并目录，不删除应用内置缓存。
+  // 只有显式配置的远程来源参与合并；builtin 只投影当前 bundled 清单。
   const merged = {
     ...bundledManifest,
     ...cdnManifest,

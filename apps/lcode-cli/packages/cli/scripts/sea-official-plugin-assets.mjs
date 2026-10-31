@@ -6,6 +6,8 @@ import { join, relative, resolve, sep } from "node:path";
 export const seaOfficialPluginAssetPrefix = "lcode-official-plugins/";
 const seaOfficialPluginManifestAssetKey = `${seaOfficialPluginAssetPrefix}manifest.json`;
 const browserUseRequiredRuntimePaths = [
+  "NOTICE.md",
+  "LICENSE",
   "scripts/browser-client.mjs",
   "docs/api.json",
   "docs/documents.json",
@@ -23,6 +25,7 @@ const officialSeaPlugins = [
     // （无 skill、无市场 listing）。它必须始终随发布物嵌入，否则任一能力启用时都没有宿主可跑。
     marketplace: "zcode-plugins-official",
     name: "node-repl-host",
+    requiredSeedPaths: ["NOTICE.md", "LICENSE"],
     packageName: "@lcode/node-repl-host",
     requiresRuntime: true,
     requiredRuntimePaths: [
@@ -31,11 +34,12 @@ const officialSeaPlugins = [
       "dist/mcp/executor-worker.js",
     ],
     rootPath: join("packages", "node-repl-host"),
-    version: "0.6.0",
+    version: "0.1.0",
   },
   {
     marketplace: "zcode-plugins-official",
     name: "browser-use",
+    requiredSeedPaths: ["NOTICE.md", "LICENSE"],
     packageName: "@lcode/browser-use-plugin",
     requiresRuntime: true,
     // Browser Use 的 runtime、client、API 文档和 skills 是同一发布单元；
@@ -44,7 +48,7 @@ const officialSeaPlugins = [
     rootPath: join("packages", "browser-use-plugin"),
     // SEA 清单仍指向旧版时，runtime 会与官方 definition 精确匹配失败，
     // 导致发布产物不 seed browser-use，进而无法装配宿主 node_repl MCP。
-    version: "0.5.1",
+    version: "0.1.0",
   },
   {
     marketplace: "zcode-plugins-official",
@@ -221,6 +225,8 @@ const includedTopLevelPaths = new Set([
   ".mcp.json",
   ".lcode-plugin",
   "README.md",
+  "NOTICE.md",
+  "LICENSE",
   // SEA 资源采集曾只允许 skills/commands，导致 document-skills 的 judge 子代理未进入可执行文件。
   "agents",
   "commands",

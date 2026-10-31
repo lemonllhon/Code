@@ -4951,7 +4951,9 @@ const enUS: Record<string, string> = {
   "settings.plugins.store.install": "Install",
   "settings.plugins.store.paidPlanBadge": "Coding Plan",
   "settings.plugins.store.requiresPaidPlan": "This plugin works better with a Coding Plan",
-  "settings.plugins.store.tryNow": "Try now",
+  "settings.plugins.store.tryNow": "Use now",
+  "settings.plugins.uninstall.builtinProtected":
+    "Built-in plugins can be disabled but cannot be uninstalled",
   "settings.plugins.store.sourceMissing":
     "Marketplace source is missing. This plugin remains usable, but updates are unavailable.",
   "settings.plugins.store.menu.label": "More actions",

@@ -95,7 +95,7 @@ export function PluginStoreDetailView({
   actions: PluginStoreActions;
   describeEntry?: PluginDescribeEntry;
   onRetryDescribe: () => void;
-  /** 试用：标准新建任务并预填 canonical Plugin 引用 + 示例提示词（不自动发送）；未安装时先引导安装。 */
+  /** 使用：标准新建任务并预填 canonical Plugin 引用 + 示例提示词（不自动发送）；未安装时先引导安装。 */
   onUsePrompt: (item: StorePluginItem, prompt: string) => void;
   /** 高级折叠区（rootPath/Hook 明细/配置项），仅已安装且有运行时信息时由父级注入。 */
   advanced?: ReactNode;
@@ -145,7 +145,7 @@ export function PluginStoreDetailView({
                   triggerVariant="outline"
                   triggerSize="icon-lg"
                 />
-                {/* 顶部试用与示例提示词共用同一 canonical 构造；空 prompt 表示只预填 Plugin mention。 */}
+                {/* 顶部使用与示例提示词共用同一 canonical 构造；空 prompt 表示只预填 Plugin mention。 */}
                 <Button
                   type="button"
                   variant="default"

@@ -7,15 +7,15 @@
 ### 市场与来源
 
 **Official Marketplace（官方市场）**:
-现有分发归属 id 为 `zcode-plugins-official`，保留内置插件和已缓存/已安装插件。旧官方网络源已停用，当前来源为本地 `builtin`；自建市场完成后再显式配置新来源。电脑控制身份为 `computer-use@lcode-plugins-official`，通过精确别名复用原市场缓存和数据，其他插件 ID 保持现状。市场是分发归属，不表示作者归属。
+历史存储归属 id 为 `zcode-plugins-official`，当前物理缓存固定为 `plugins/cache/lcode-plugins-official`；高级信息展示 Host 实际加载的根路径。当前 `builtin` 目录只展示 LCode 自身随包清单，不读取旧 ZCode CDN 快照或迁入的插件缓存。自建市场完成后由用户显式添加独立来源，不预置远程订阅。电脑控制、Browser Use 与共用 node-repl-host 均以 `@lcode-plugins-official` 身份发布 Lemon `0.1.0`，精确别名兼容历史配置；电脑控制默认启用，显式停用优先。市场是分发归属，不表示作者归属。
 _Avoid_: "官方"泛指一切受信市场
 
 **Builtin Plugin（内置插件）**:
-随应用包一起分发、启动时播种进官方市场的插件。是官方插件的子集。
+随应用包一起分发、启动时播种进官方市场的插件。是官方插件的子集。支持启用/停用，不能卸载或删除；UI 禁用卸载入口，CLI 也拒绝卸载。内部共用执行宿主不展示为用户插件卡片。
 _Avoid_: 预装插件、bundled plugin（口语可用，文档统一"内置"）
 
 **CDN Plugin（CDN 插件）**:
-官方市场中通过官方 CDN 以 sha256 校验的 zip 包分发、按需下载安装的插件。
+市场中通过 CDN 以 sha256 校验的 zip 包分发、按需下载安装的插件。只能来自用户显式配置的有效来源；旧 ZCode CDN 市场已停用，不作为默认目录或安装来源。
 _Avoid_: 网络插件、在线插件
 
 **Personal Source（个人来源）**:
@@ -23,7 +23,7 @@ _Avoid_: 网络插件、在线插件
 _Avoid_: 无
 
 **Catalog Auto-Refresh（目录自动刷新）**:
-进入商店页时对 Official Marketplace 目录的节流后台刷新，用户无感知；只覆盖官方市场。
+进入商店页时对有效目录的节流后台刷新。当前官方目录为本地 `builtin`，不发起网络刷新；不得借自动刷新恢复旧 ZCode 订阅。
 _Avoid_: 与 Manual Refresh 混用；把它称作"检查更新"（更新角标只是刷新的副产物）
 
 **Manual Refresh（手动刷新）**:
@@ -41,7 +41,7 @@ _Avoid_: 官方 tab、商店 tab
 _Avoid_: 第三方 tab、我的 tab
 
 **Featured（精选）**:
-公开分段顶部的策展区，名单由官方 CDN 目录的 `featured` 字段远程控制。仅存在于公开分段。
+公开分段顶部的策展区，名单来自当前有效目录的 `featured` 字段；`builtin` 只使用随包目录中的名单，不读取旧 CDN 快照。仅存在于公开分段。
 _Avoid_: 与 Recommended 混用
 
 **Installed Strip（已安装条）**:
@@ -73,7 +73,7 @@ _Avoid_: 快捷指令、prompt 模板、立即试用
 _Avoid_: 仅把“安装成功”称为完整生命周期
 
 **Restorable Builtin（可恢复内置插件）**:
-被用户卸载并进入持久化抑制状态的 Builtin Plugin。应用重启不得自动重新播种；它继续出现在 Public Segment，并通过“安装”入口执行干净恢复。
+旧版本卸载后进入持久化抑制状态的 Builtin Plugin。应用重启不得自动重新播种；它继续出现在 Public Segment，并通过“安装”入口执行干净恢复。新版不再允许内置卸载，不产生新的抑制状态。
 _Avoid_: 未安装 CDN 插件、临时禁用的内置插件
 
 **Orphaned Installed Plugin（孤立已安装插件）**:

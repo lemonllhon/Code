@@ -15,6 +15,8 @@ import {
   resolveLocalizedText,
   resolvePluginDisplayName,
   LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+  LCODE_NODE_REPL_HOST_PLUGIN_ID,
+  canonicalizeLCodePluginId,
 } from "@lcode/shared";
 import { pluginSearchMatches } from "@/settings/pluginSearch.js";
 
@@ -26,6 +28,11 @@ export {
 
 export { isTrustedImageUrl } from "@/lib/trustedImageUrl.js";
 export { isPublicStoreMarketplaceId };
+
+/** 共用宿主是内部执行基础设施；精确身份判断不能误伤第三方同名插件。 */
+export function isUserVisiblePluginId(pluginId: string): boolean {
+  return canonicalizeLCodePluginId(pluginId) !== LCODE_NODE_REPL_HOST_PLUGIN_ID;
+}
 
 /**
  * 仅在名称唯一时允许从目录条目回退解析 listing。
@@ -68,6 +75,12 @@ export interface StorePluginItem {
 }
 
 export type PluginUpdateStatus = NonNullable<LCodeInstalledPluginSummary["updateStatus"]>;
+
+export function canUninstallPluginItem(
+  item: Pick<StorePluginItem, "info" | "restorable"> | null | undefined,
+): boolean {
+  return Boolean(item && !item.restorable && item.info?.source !== "official");
+}
 
 export function isPluginUpdatePending(
   updateStatus: PluginUpdateStatus | undefined,
@@ -292,7 +305,8 @@ export function buildStoreItems(input: {
       ...(metaById.get(info.id) ? { installedMeta: metaById.get(info.id) } : {}),
     });
   }
-  return [...items.values()];
+  // 共用宿主仅是执行基础设施；新旧精确身份均不生成可安装/卸载的用户插件卡片。
+  return [...items.values()].filter((item) => isUserVisiblePluginId(item.id));
 }
 
 /** 公开分段：Featured（CDN featured 名单按序）+ 分类聚合（无分类归 other，排最后）。 */

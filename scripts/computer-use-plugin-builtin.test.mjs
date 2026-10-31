@@ -243,7 +243,7 @@ test("bootstrap resolver seeds computer-use from the repository instead of a pre
   const storageRoot = await mkdtemp(join(tmpdir(), "lcode-cua-resolver-"));
   try {
     resolveOfficialPluginRoots({ env: {}, storageRoot });
-    const seededRoot = join(storageRoot, "cache/zcode-plugins-official/computer-use/0.1.0");
+    const seededRoot = join(storageRoot, "cache/lcode-plugins-official/computer-use/0.1.0");
     for (const relativePath of requiredPluginAssets) {
       assert.equal(
         (await stat(join(seededRoot, ...relativePath.split("/")))).isFile(),
@@ -260,7 +260,7 @@ test("bootstrap resolver seeds computer-use from the repository instead of a pre
   }
 });
 
-test("computer-use stays discoverable and only explicit plugin config enables it", async () => {
+test("computer-use defaults enabled and preserves explicit disable", async () => {
   const storageRoot = await mkdtemp(join(tmpdir(), "lcode-cua-config-"));
   const userConfigPath = join(storageRoot, "config.json");
   const pluginStorageRoot = join(storageRoot, "plugins");
@@ -274,19 +274,19 @@ test("computer-use stays discoverable and only explicit plugin config enables it
 
   try {
     await writeFile(userConfigPath, JSON.stringify({ plugins: { enabledPlugins: {} } }));
-    const disabled = resolvePlugins().plugins.find(({ id }) => id === computerUsePluginId);
-    assert.ok(disabled, "computer-use must remain discoverable while default-disabled");
-    assert.equal(disabled.enabled, false);
+    const defaultPlugin = resolvePlugins().plugins.find(({ id }) => id === computerUsePluginId);
+    assert.ok(defaultPlugin);
+    assert.equal(defaultPlugin.enabled, true);
 
     await writeFile(
       userConfigPath,
       JSON.stringify({
-        plugins: { enabledPlugins: { [computerUsePluginId]: true } },
+        plugins: { enabledPlugins: { [computerUsePluginId]: false } },
       }),
     );
     const enabled = resolvePlugins().plugins.find(({ id }) => id === computerUsePluginId);
     assert.ok(enabled);
-    assert.equal(enabled.enabled, true);
+    assert.equal(enabled.enabled, false);
   } finally {
     await rm(storageRoot, { force: true, recursive: true });
   }

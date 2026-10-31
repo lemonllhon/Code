@@ -3,7 +3,7 @@
  *
  * 依据 specs/brand-migration-lcode.md 第 0 步决策与报告注意事项第 1 节的安全约束：
  * - 首次启动自动触发；以「新目录已存在」为完成标记，重复调用幂等跳过；
- * - 整目录复制到临时目录 → 校验 → 原子切换 → 保留源目录（回滚无损）；
+ * - 按品牌边界复制到临时目录 → 校验/裁剪插件配置 → 原子切换 → 保留源目录；
  * - 失败即清理临时目录并保持源数据原样，严禁删除或改写源目录；
  * - 不引入额外目录锁：并发迁移靠 rename 的 EEXIST 竞争裁决，输家清理临时目录，
  *   最坏情况只是重复一次复制工作量，结果仍一致。
@@ -11,14 +11,16 @@
  * 同步变体供启动最早期的引导路径使用（desktop 早期引导必须在读取 setting.json
  * 之前完成迁移，无法等待异步 IO）；异步变体只是同步实现的包装。
  */
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import {
   cpSync,
+  lstatSync,
   readFileSync,
   readdirSync,
   renameSync,
   rmSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 
@@ -57,7 +59,12 @@ function describeMismatch(source: Map<string, number>, copy: Map<string, number>
 export function migrateDirCopyStyleSync(
   sourceDir: string,
   targetDir: string,
+  options: { excludePluginInventory?: boolean } = {},
 ): BrandDirMigrationOutcome {
+  // 插件 inventory 属于当前品牌，整目录复制曾把 ZCode 缓存和市场订阅带入 LCode。
+  const excludedPaths = options.excludePluginInventory ? [join("cli", "plugins"), "plugins"] : [];
+  const includesPath = (path: string): boolean =>
+    !excludedPaths.some((excluded) => path === excluded || path.startsWith(`${excluded}${sep}`));
   const isDirectory = (path: string): boolean => {
     try {
       return statSync(path).isDirectory();
@@ -67,11 +74,16 @@ export function migrateDirCopyStyleSync(
   };
   const collectFileSizes = (root: string): Map<string, number> => {
     const sizes = new Map<string, number>();
-    for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
-      if (!entry.isFile()) continue;
-      const absolute = join(entry.parentPath, entry.name);
-      sizes.set(absolute.slice(root.length + 1), statSync(absolute).size);
-    }
+    const visit = (directory: string): void => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const absolute = join(directory, entry.name);
+        const path = relative(root, absolute);
+        if (!includesPath(path)) continue;
+        if (entry.isDirectory()) visit(absolute);
+        else if (entry.isFile()) sizes.set(path, statSync(absolute).size);
+      }
+    };
+    visit(root);
     return sizes;
   };
 
@@ -90,6 +102,18 @@ export function migrateDirCopyStyleSync(
       dereference: false,
       errorOnExist: true,
       force: false,
+      filter: (source) => {
+        const path = relative(sourceDir, source);
+        // 保留 cli 链接会让整个旧 inventory 穿透排除规则，后续裁剪还可能写回旧源。
+        if (
+          options.excludePluginInventory &&
+          path === "cli" &&
+          lstatSync(source).isSymbolicLink()
+        ) {
+          throw new Error("Cannot isolate plugin inventory through a linked cli directory");
+        }
+        return includesPath(path);
+      },
     });
     const sourceSizes = collectFileSizes(sourceDir);
     const copySizes = collectFileSizes(tempDir);
@@ -99,6 +123,7 @@ export function migrateDirCopyStyleSync(
     ) {
       throw new Error(`copy validation failed: ${describeMismatch(sourceSizes, copySizes)}`);
     }
+    if (options.excludePluginInventory) stripCopiedPluginConfig(tempDir);
     try {
       renameSync(tempDir, targetDir);
       return { source: sourceDir, target: targetDir, status: "migrated" };
@@ -117,6 +142,28 @@ export function migrateDirCopyStyleSync(
       status: "failed",
       error: error instanceof Error ? error.message : String(error),
     };
+  }
+}
+
+/** 启动最早期沿用同步迁移契约；只裁剪已校验的临时副本，失败不发布目标。 */
+function stripCopiedPluginConfig(root: string): void {
+  for (const configPath of [join(root, "cli", "config.json"), join(root, "config.json")]) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(readFileSync(configPath, "utf8"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    const linked = lstatSync(configPath).isSymbolicLink();
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && "plugins" in parsed) {
+      delete parsed.plugins;
+    } else if (!linked) {
+      continue;
+    }
+    // 只改临时副本；配置若是链接，先转为本品牌自己的普通文件，不能沿链接写回 ZCode。
+    if (linked) unlinkSync(configPath);
+    writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
   }
 }
 
@@ -151,6 +198,7 @@ export function migrateHomeBrandDataRootSync(homeDir: string): BrandDirMigration
   const outcome = migrateDirCopyStyleSync(
     join(homeDir, LEGACY_HOME_DATA_DIR),
     join(homeDir, HOME_DATA_DIR),
+    { excludePluginInventory: true },
   );
   if (outcome.status === "migrated") {
     // 旧键别名补写：凭据与设置读取端按新键取值（specs/brand-migration-lcode.md 兼容读取清单）。
@@ -171,6 +219,7 @@ export function migrateWorkspaceBrandDirsSync(workspacePath: string): BrandDataM
       migrateDirCopyStyleSync(
         join(workspacePath, LEGACY_HOME_DATA_DIR),
         join(workspacePath, HOME_DATA_DIR),
+        { excludePluginInventory: true },
       ),
       migrateDirCopyStyleSync(
         join(workspacePath, LEGACY_WORKSPACE_PLUGIN_DIR),

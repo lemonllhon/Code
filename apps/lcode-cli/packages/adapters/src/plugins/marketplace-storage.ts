@@ -21,6 +21,10 @@ import {
 } from "./marketplace-files.js";
 import { parseMarketplaceManifest } from "./marketplace-manifest.js";
 import { defaultMarketplaceSourceFromString } from "./marketplace-source-input.js";
+import {
+  isLocalOfficialMarketplace,
+  loadLocalOfficialMarketplaceManifestSync,
+} from "./official-marketplace.js";
 import type {
   KnownMarketplaceActivation,
   KnownMarketplaceRecord,
@@ -38,9 +42,14 @@ function retireLegacyOfficialSource(record: KnownMarketplaceRecord): KnownMarket
     !isRetiredOfficialPluginMarketplaceSource(record.source)
   )
     return record;
-  // 只撤销历史订阅；目录、cache、安装记录和插件开关均继续属于原 Host inventory。
+  // 只撤销历史订阅；builtin 的读取另由当前 bundled 清单限制，不能继续投影旧 CDN 条目。
   const { lastRefreshFailure: _failure, ...retained } = record;
-  return { ...retained, source: { source: "builtin" } };
+  const local = DEFAULT_PLUGIN_MARKETPLACES.find((item) => item.id === record.id);
+  return {
+    ...retained,
+    source: { source: "builtin" },
+    ...(local ? { name: local.name, description: local.description } : {}),
+  };
 }
 
 function loadStoredKnownMarketplacesSync(storageRoot: string): KnownMarketplaceRecord[] {
@@ -81,6 +90,12 @@ export function loadMarketplaceManifestSync(
   storageRoot: string,
   marketplace: string,
 ): PluginMarketplaceManifest | null {
+  if (
+    marketplace === LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID &&
+    isLocalOfficialMarketplace(storageRoot)
+  ) {
+    return parseMarketplaceManifest(loadLocalOfficialMarketplaceManifestSync(storageRoot));
+  }
   const manifestPath = getMarketplaceManifestPath(storageRoot, marketplace);
   // 崩溃残留先恢复；若 writer 仍活跃，则在权威 known state 落盘前读 backup，
   // 落盘后读新 target，避免 overview 看见跨代 manifest/summary。

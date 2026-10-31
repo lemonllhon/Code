@@ -1,5 +1,6 @@
 import {
   resolveManagedPluginDisplay,
+  isUserVisiblePluginId,
   type StorePluginItem,
 } from "@/settings/pluginStoreListing.js";
 import type {
@@ -78,7 +79,8 @@ export function selectPluginsForScope(
   // User / Workspace 已经由 plugins/list(configScope) 返回各自的配置投影。
   // 这里不能再按 enabledSource/rootSource 做“归属”过滤，否则 Workspace 会丢掉继承 User
   // 的 Host inventory，User 也会被当前 Workspace override 污染后的来源字段误删。
-  return [...plugins];
+  // 商店与管理页必须共用可见性规则，否则隐藏卡片后仍会在已安装管理中露出宿主。
+  return plugins.filter((plugin) => isUserVisiblePluginId(plugin.id));
 }
 
 export function selectSkillsForScope(

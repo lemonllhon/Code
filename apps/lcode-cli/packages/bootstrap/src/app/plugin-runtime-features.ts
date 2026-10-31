@@ -13,7 +13,8 @@ export function resolvePluginRuntimeFeatures(
   pluginOutcome: Pick<PluginLoadOutcome, "plugins">,
 ): RuntimeFeaturesConfig {
   const browserUsePlugin = pluginOutcome.plugins.find(
-    (plugin) => plugin.id === OFFICIAL_BROWSER_USE_PLUGIN_ID && plugin.enabled,
+    (plugin) =>
+      canonicalizeLCodePluginId(plugin.id) === OFFICIAL_BROWSER_USE_PLUGIN_ID && plugin.enabled,
   );
   const cuaPlugin = pluginOutcome.plugins.find(
     (plugin) => canonicalizeLCodePluginId(plugin.id) === OFFICIAL_CUA_PLUGIN_ID && plugin.enabled,
