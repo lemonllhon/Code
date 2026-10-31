@@ -35,6 +35,7 @@ import type {
 import { HYDRATION_TRACE_ID } from "../lcode-protocol-v4/projection-state.js";
 
 import { listSessionSubagents, readSessionContextUsage } from "./server-operations.js";
+import { selectionSideChatProjectionMessages } from "./selection-side-projection.js";
 
 import type {
   LCodeProtocolAgentServerContext,
@@ -177,13 +178,17 @@ export function createV4HydrationHost(
             }
           : {}),
       });
+      const projectionMessages = selectionSideChatProjectionMessages(
+        source.messages,
+        reader.stored,
+      );
       // live ModelComplete.fileChanges 只存在于内存事件；cold merge 以持久
       // transcript 为正文权威时会压掉该事件，而 transcript 本身没有文件摘要字段。
       // workspace checkpoint + artifact 才是跨进程持久事实，这里按 user messageId
       // 重建摘要，再交给 transcript hydration 合成同构 ModelComplete。
       const fileChangeSummariesByMessageId = await buildColdFileChangeSummaries({
         events: source.memoryEvents,
-        messageIds: source.messages.map((message) => String(message.info.id)),
+        messageIds: projectionMessages.map((message) => String(message.info.id)),
         readArtifact: async (snapshotRef) => reader.readArtifact(snapshotRef),
         onArtifactError: (messageId, error) =>
           context.logger?.warn("v4 cold file change artifact read failed", {
@@ -209,7 +214,7 @@ export function createV4HydrationHost(
         contextWindow,
         fileChangeSummariesByMessageId,
         memoryEvents: source.memoryEvents,
-        messages: source.messages,
+        messages: projectionMessages,
         sessionId,
         goalVerificationEntries: source.goalVerificationEntries,
         ...(Object.prototype.hasOwnProperty.call(source, "target")
@@ -239,7 +244,13 @@ export function createV4HydrationHost(
       const subagents =
         !reader.stored && record?.persistence === "deferred"
           ? { revision: record.stateRevision, childSessionIds: [], running: [] }
-          : await listSessionSubagents(context, { sessionId, endedLimit: 1 }, persistedMessages);
+          : await listSessionSubagents(
+              context,
+              { sessionId, endedLimit: 1 },
+              reader.stored?.taskType === "selection_side_chat"
+                ? projectionMessages
+                : persistedMessages,
+            );
       return {
         events: merged.events,
         configSeed: configuration.configSeed,

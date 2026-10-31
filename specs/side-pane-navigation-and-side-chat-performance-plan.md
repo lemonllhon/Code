@@ -371,3 +371,24 @@ flowchart LR
 验收：合成回退历史保留两条引用同一缺失 parent 的 assistant，创建多个 child；断言无原始输入正文泄露、只有一个结构锚点、所有 parent 为 child-local、冷恢复 ID 稳定、普通完整 parent 不受影响、旧清单无新字段也能恢复。另验证结构锚点不增加 provider 消息，且原严格 clone 仍拒绝未补全的普通 fork。
 
 本轮实际验证：新增回归先在旧读取代码下复现同一异常，修复后 `pnpm test:side-chat` 40/40 通过。以只读 SQLite 连接读取两个已受影响 child，均恢复为完整逻辑 transcript，缺失 parent 引用为 0；对其中一个真实历史进行模型水合，补锚点前后 269 条 runtime entries 深比较完全一致，未输出正文或改写真实数据库。根与 CLI 的 typecheck、lint 通过；CLI 保留既有两处警告。架构检查 baseline 0、新增 0、总计 0。变更属于 CLI adapters/core 测试、测试 runner 与本 spec；不变更 UI、wire 协议、owner/lease 或存储表结构。源码读取修复需要更新正在运行的 Agent 后生效。
+
+## 16. 继承通知不得成为辅助对话的界面事实（2026-11-01）
+
+截图及只读源验证：父会话两条 `background_task` 消息已经被标为 model-only，但保留了通知 source、正文和 fork provenance。V4 冷恢复允许 model-only 的后台任务消息生成通知轮，因此仅隐藏正文还不足以阻止辅助对话显示父任务标题。修复必须区分模型上下文与 child 自己的执行/界面事实，不能依据标题文本屏蔽，也不能全局关闭后台任务通知。
+
+持久消息及可见性所有者不变。V4 hydration host 在现有读取结果上生成一次派生的 projection messages：仅当当前持久 session 的 taskType 是 `selection_side_chat` 时，排除 `metadata.forkOrigin.sessionId` 为有效外部 session ID 的继承消息。自己的首条输入、回复、后台任务/工作流通知和创建边界保留；普通 fork 和主会话保留原投影规则。匹配依赖明确的类型与 provenance，不要求父 runtime 在线，也不回读父正文。
+
+界面合成、文件变更重建及子任务目录的历史发现使用该派生列表；模型读取、模型配置和上下文用量仍使用完整逻辑历史。旧物理复制 child 与新共享快照 child 都复用同一规则，无需 migration、改写真实库或给 UI 新增第二份状态。Desktop continuous、Web replayable 的重连/冷读取使用同一个 host 投影入口。
+
+```mermaid
+flowchart LR
+  Store[SessionStore 完整逻辑历史] --> Model[既有模型读取 配置和用量]
+  Store --> Owner[V4 hydration host 当前 session 类型与 fork provenance]
+  Owner --> Own[派生的 child 自身投影消息]
+  Own --> Projection[既有 V4 事件与 rows 投影]
+  Projection --> UI[辅助对话界面]
+```
+
+验收：继承的后台任务通知、工作流启动、模型变更与 assistant 历史不能生成 child rows；未发送自己的输入前为空。自己的输入/回复和通知继续可见。分别覆盖两种投递模式、resume 传入全量历史的复用路径、父 runtime 不在线、普通 fork 不受影响，并以实际受影响历史只读比较投影结果。测试数据使用合成标题，不保存真实通知正文。
+
+本轮验证：新增回归先在旧代码下出现继承通知和工作流 rows，修复后新增 6 项及既有只读历史/通知消费共 23/23 通过，完整 `pnpm test:side-chat` 46/46 通过，包含已有桌面/窄屏浏览器交互。三条实际受影响 child 只读投影均不再包含父通知标题；两条无自身输入的历史由 8 行变为 0 行，已有自身输入/回复的历史由 12 行变为 5 行，完整模型历史仍保留。根与 CLI 的 typecheck/lint 通过，CLI 保留既有两处警告；架构 baseline 0、新增 0、总计 0。本轮修改 5 个文件，净增约 240 行，归 bootstrap 投影与测试、测试 runner 和本 spec；新投影列表只在本次只读物化中派生，不成为持久业务状态。运行版本仍需更新 Agent 后重建投影。

@@ -51,6 +51,7 @@ try {
         "apps/lcode-cli/packages/adapters/src/storage/session-store/migration-runner.test.ts",
         "apps/lcode-cli/packages/core/src/runtime/methods/selection-side-context.test.ts",
         "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/selection-side-registration.test.ts",
+        "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/selection-side-projection.test.ts",
         "packages/ui/src/lib/selectionSideChatCreation.test.ts",
         "packages/ui/src/v4/selectionSideChatRecovery.test.ts",
         "packages/ui/src/app-shell/SidePaneToolNavigation.test.tsx",
