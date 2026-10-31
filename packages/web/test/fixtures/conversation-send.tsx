@@ -639,6 +639,13 @@ function TimelineDepthFixture() {
     return rows;
   }, []);
   const [visibleCount, setVisibleCount] = useState(60);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [pagination] = useState(() => ({
+    requests: [] as number[],
+    holdNext: false,
+    release: null as (() => void) | null,
+  }));
   const [session, setSession] = useState("first");
   const [mounted, setMounted] = useState(true);
   const [revision, setRevision] = useState(0);
@@ -646,6 +653,9 @@ function TimelineDepthFixture() {
   const rows = allRows.slice(-visibleCount).map((row) => ({
     ...row,
     ...(revision ? { createdAtSeq: revision } : {}),
+    ...(revision && row.kind === "assistantText"
+      ? { text: `${row.text}\n\nMeasurement growth ${"Long history paragraph. ".repeat(240)}` }
+      : {}),
   }));
   const rowContext = useMemo(
     () => ({
@@ -660,16 +670,33 @@ function TimelineDepthFixture() {
       setFindState({ matchCount: next.matchCount, activeIndex: next.activeIndex ?? -1 }),
     [],
   );
-  const handleLoadOlder = useCallback(
-    () => setVisibleCount((count) => Math.min(allRows.length, count + 60)),
-    [allRows.length],
-  );
-  const handleLoadAllOlder = useCallback(async () => {
-    setVisibleCount(allRows.length);
-    return { status: "hydrated" as const, logEpoch: "fixture" };
-  }, [allRows.length]);
+  const handleLoadOlder = useCallback(async () => {
+    pagination.requests.push(60);
+    setLoadingOlder(true);
+    if (pagination.holdNext) {
+      pagination.holdNext = false;
+      await new Promise<void>((resolve) => {
+        pagination.release = resolve;
+      });
+      pagination.release = null;
+    }
+    setVisibleCount((count) => Math.min(allRows.length, count + 60));
+    setLoadingOlder(false);
+  }, [allRows.length, pagination]);
   Object.assign(globalThis, {
     __timelineDepthFixture: {
+      state: () => ({ visibleCount, requests: pagination.requests.length, loadingOlder }),
+      pageSizes: () => pagination.requests,
+      holdNextPage: () => {
+        pagination.holdNext = true;
+      },
+      releasePage: () => pagination.release?.(),
+      findAll: () => setFindQuery("Question"),
+      resetHistory: () => {
+        setVisibleCount(60);
+        setFindQuery("");
+        pagination.requests.length = 0;
+      },
       loadOlder: () => setVisibleCount((count) => Math.min(allRows.length, count + 60)),
       loadAll: () => setVisibleCount(allRows.length),
       switchSession: () => setSession((current) => (current === "first" ? "second" : "first")),
@@ -691,9 +718,9 @@ function TimelineDepthFixture() {
           scrollMemoryKey={`timeline-depth:${session}`}
           rowContext={rowContext}
           canLoadOlder={visibleCount < allRows.length}
+          loadingOlder={loadingOlder}
           onLoadOlder={handleLoadOlder}
-          onLoadAllOlder={handleLoadAllOlder}
-          conversationFindQuery="Question"
+          conversationFindQuery={findQuery}
           conversationFindActiveIndex={findState.activeIndex}
           onConversationFindMatchStateChange={handleFindMatchStateChange}
           sessionPhase="completedSuccess"

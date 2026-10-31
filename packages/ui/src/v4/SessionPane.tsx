@@ -5567,13 +5567,14 @@ export function SessionPane({
           }}
         />
       ) : null}
-      {/* 办公模式显示主动任务推荐；编程模式保留原有小型场景入口。 */}
+      {/* 固定场景入口曾随共享 dock 同时出现在新会话和快捷对话；此处只挂载办公主动推荐。 */}
       {isDraft &&
       !showingWorktreePreparation &&
-      (!isOfficeMode || sharedSettings?.proactiveSuggestionsEnabled === true) ? (
+      isOfficeMode &&
+      sharedSettings?.proactiveSuggestionsEnabled === true ? (
         <ConversationDraftSuggestedPromptsContainer
-          className={isOfficeMode ? "mt-4" : "mt-6"}
-          proactive={isOfficeMode}
+          className="mt-4"
+          proactive
           onOpenAutomations={
             onOpenAutomationsMain
               ? (automationTab) => onOpenAutomationsMain(undefined, automationTab)
@@ -5841,8 +5842,6 @@ export function SessionPane({
               canLoadOlder={timelineSnapshot ? hasOlderRows(timelineSnapshot) : false}
               loadingOlder={timelineSnapshot ? state.loadingOlder : false}
               onLoadOlder={handleLoadOlder}
-              onLoadAllOlder={handleLoadAllOlder}
-              turnNavigatorDirectoryRevision={state.turnNavigatorDirectoryRevision}
               bottomDock={conversationBottomDock}
               hideTurnNavigator={shareActive && shareInSelectionStage}
               backgroundScrollLocked={resolveConversationShareBackgroundScrollLocked({

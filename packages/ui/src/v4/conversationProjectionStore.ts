@@ -1020,7 +1020,8 @@ export class ConversationProjectionStore {
   }
 
   /**
-   * 完整问题目录：沿既有 rows/range 游标把当前有效分支一次补齐。
+   * 显式分享的完整历史读取：沿既有 rows/range 游标把当前有效分支一次补齐。
+   * 普通时间线与问题导航只读取当前尾窗，不在挂载时调用此路径。
    *
    * 问题导航过去直接扫描 renderer 的 tail window，因此 1000 轮会话只显示
    * 已加载的几十轮。这里按协议上限分页读取，但等全部页成功后只换一次 snapshot，

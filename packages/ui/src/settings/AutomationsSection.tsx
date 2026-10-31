@@ -27,7 +27,6 @@ import { useServices } from "@/hooks/useServices.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useProviderSettingsView } from "@/hooks/useProviderSettingsView.js";
-import { useSettings } from "@/hooks/useSettingService.js";
 import { logger } from "@/logger.js";
 import {
   useAutomationManagementStore,
@@ -97,7 +96,6 @@ import {
 } from "@/settings/automationFormat.js";
 import { describeAutomationCardSchedule } from "@/settings/automationCardSchedule.js";
 import { AutomationScheduleBadge } from "@/settings/AutomationScheduleBadge.js";
-import { AutomationKeepAwakeNotice } from "@/settings/AutomationDesignPrimitives.js";
 import { resolveAutomationTemplateText } from "@/settings/automationTemplateCatalog.js";
 import { AutomationTemplateSkeletonGrid } from "@/settings/AutomationTemplateSkeletonGrid.js";
 
@@ -411,7 +409,6 @@ export function AutomationsSection({
   const providerSettingsRead = useProviderSettingsView();
   const providerSettingsView =
     providerSettingsRead.state.status === "ready" ? providerSettingsRead.state.view : null;
-  const { settings: sharedSettings, update: updateSharedSettings } = useSettings();
   const automations = useAutomationManagementStore((state) => state.automations);
   const automationCreateLimitReached = automations.length >= AUTOMATION_CREATE_LIMIT;
   const loading = useAutomationManagementStore((state) => state.loading);
@@ -1044,27 +1041,9 @@ export function AutomationsSection({
           <Spinner className="size-5" />
         </div>
       ) : (
-        <div
-          className={cn(
-            "flex flex-col gap-8",
-            // 列表态提示栏与 action row 旧间距为 16px，小于设计稿要求的 20px。
-            hasAnyTasks ? "mt-5" : "mt-8",
-          )}
-        >
+        <div className={cn("flex flex-col gap-8", hasAnyTasks ? "mt-5" : "mt-8")}>
           <div className="flex w-full flex-col gap-4">
-            {/* keep-awake 是全局开关（与设置页「常规」镜像），定时任务运行会话同样受益，
-                 在定时/闲时两个 tab 都展示。列表态放在任务卡之前，空态保持大空卡在前。 */}
-            {hasAnyTasks ? (
-              <AutomationKeepAwakeNotice
-                checked={sharedSettings?.keepAwakeWhileRunning ?? false}
-                onChange={(value) =>
-                  void updateSharedSettings({
-                    keepAwakeWhileRunning: value,
-                  })
-                }
-              />
-            ) : null}
-
+            {/* 闲时功能清理曾漏删引用失效翻译的唤醒栏；全局防休眠只通过设置页配置。 */}
             {/* 去掉 All 混排视图后两类任务不再共用统一 grid；保留该锚点标记任务区起点。 */}
             <div data-automations-task-grid className="contents">
               {null}
@@ -1264,7 +1243,7 @@ export function AutomationsSection({
                   )}
                 </section>
               ) : (
-                /* 空状态卡先于 Keep-awake，按钮组整体较卡片中心下移 8px。 */
+                /* 空状态按钮组整体较卡片中心下移 8px。 */
                 <div
                   data-automations-empty-state
                   className="flex h-[226px] w-full items-center justify-center rounded-2xl border border-card-border bg-background px-4"
@@ -1285,18 +1264,6 @@ export function AutomationsSection({
                 </div>
               )}
             </div>
-
-            {/* 空态保持唤醒提示条位于大空卡之后。 */}
-            {!hasAnyTasks ? (
-              <AutomationKeepAwakeNotice
-                checked={sharedSettings?.keepAwakeWhileRunning ?? false}
-                onChange={(value) =>
-                  void updateSharedSettings({
-                    keepAwakeWhileRunning: value,
-                  })
-                }
-              />
-            ) : null}
           </div>
 
           {/* 真实任务卡与模板不能只靠空白分区：需要分割线；

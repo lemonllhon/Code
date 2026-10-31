@@ -1444,6 +1444,8 @@ nodes:
     invariants:
       - Snapshots replace state; only contiguous deltas apply. Gaps require resync, and pending optimistic
         commands are not accepted runtime facts.
+      - Initial history keeps the protocol tail window. Older rows load in bounded reverse pages on
+        user demand; the turn navigator grows with loaded rows and never hydrates all history on mount.
   - id: capability.workspace-identity
     kind: capability
     label: Workspace identity and remote runtime isolation

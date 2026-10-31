@@ -7,8 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { AutomationSwitchToggle } from "@/settings/AutomationSwitchToggle.js";
-import { AutomationChevronDownIcon, AutomationInfoIcon } from "@/settings/AutomationIcons.js";
+import { AutomationChevronDownIcon } from "@/settings/AutomationIcons.js";
 import { Button } from "@/components/ui/button.js";
 import { SettingsSegmentedTabs } from "@/settings/SettingsSegmentedTabs.js";
 
@@ -65,38 +64,6 @@ export function AutomationSettingsHistoryTabs({
       ]}
       onValueChange={onValueChange}
     />
-  );
-}
-
-/** Keep-awake 提示条；开关值由调用方接入全局共享设置，而非页面级 mock store。 */
-export function AutomationKeepAwakeNotice({
-  checked,
-  onChange,
-}: {
-  checked: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  const { intl } = useLCodeIntl();
-  // 桌面断点曾清空提示栏的垂直内边距，导致实际样式偏离 12px 规格。
-  return (
-    <div
-      data-automations-keep-awake
-      className="flex min-h-11 w-full items-center gap-3 overflow-hidden rounded-[10px] bg-surface px-3 py-3 text-foreground-subtle"
-    >
-      <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
-        <AutomationInfoIcon className="size-4" />
-      </span>
-      <p className="min-w-0 flex-1 text-ui-base leading-5">
-        {intl.formatMessage({ id: "offPeak.keepAwakeBanner" })}
-      </p>
-      <AutomationSwitchToggle
-        checked={checked}
-        ariaLabel={intl.formatMessage({ id: "offPeak.keepAwakeBanner" })}
-        onChange={onChange}
-        color="blue"
-        size="sm"
-      />
-    </div>
   );
 }
 
