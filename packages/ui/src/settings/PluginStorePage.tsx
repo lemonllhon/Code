@@ -10,6 +10,8 @@ import { useServices } from "@/hooks/useServices.js";
 import { usePluginStoreOrder } from "@/hooks/usePluginStoreOrder.js";
 import { useLCodeSessionService } from "@/hooks/useLCodeSessionService.js";
 import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
+import { getWorkspaceState, hasRunningWorkspaceTask } from "@/store/lcodeSessionStoreSelectors.js";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/lcodeDraftSkillInvalidation.js";
 import { refreshSharedSkillStoreForWorkspace } from "@/lib/skillStoreRefresh.js";
@@ -34,7 +36,7 @@ import {
   resolvePluginDisplayName,
   type StorePluginItem,
 } from "@/settings/pluginStoreListing.js";
-import { LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID } from "@lcode/shared";
+import { LCODE_CUA_OFFICIAL_PLUGIN_ID, LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID } from "@lcode/shared";
 import { PluginUninstallConfirmDialog } from "@/settings/PluginUninstallConfirmDialog.js";
 import { usePluginUninstall } from "@/settings/usePluginUninstall.js";
 import { claimMarketplaceAutoRefresh } from "@/settings/officialMarketplaceAutoRefresh.js";
@@ -91,6 +93,13 @@ export function PluginStorePage({
   const describePlugin = usePluginManagementStore((state) => state.describePlugin);
   const updatePlugin = usePluginManagementStore((state) => state.updatePlugin);
   const restoreBuiltin = usePluginManagementStore((state) => state.restoreBuiltin);
+  const setEnabled = usePluginManagementStore((state) => state.setEnabled);
+  const togglingPluginId = usePluginManagementStore((state) => state.togglingPluginId);
+  const workspaceSessionBusy = useLCodeSessionStore((state) =>
+    workspacePath
+      ? hasRunningWorkspaceTask(getWorkspaceState(state, workspacePath, workspaceIdentity))
+      : false,
+  );
 
   const [view, setView] = useState<PluginStoreView>("store");
   const [detailPluginId, setDetailPluginId] = useState<string | null>(null);
@@ -275,6 +284,28 @@ export function PluginStorePage({
     },
   });
 
+  const handleSetEnabled = useCallback(
+    async (pluginId: string, enabled: boolean) => {
+      if (pluginId === LCODE_CUA_OFFICIAL_PLUGIN_ID && workspaceSessionBusy) {
+        toast(intl.formatMessage({ id: "chat.toolbar.computerUse.tooltip.sessionBusy" }), {
+          variant: "warning",
+        });
+        return;
+      }
+      const succeeded = await setEnabled(pluginId, enabled, pluginManagementService, "user");
+      if (!succeeded) {
+        toast(
+          usePluginManagementStore.getState().error ??
+            intl.formatMessage({ id: "settings.plugins.toggle.failed" }, { plugin: pluginId }),
+          { variant: "warning" },
+        );
+        return;
+      }
+      await refreshAfterPluginChange();
+    },
+    [intl, pluginManagementService, refreshAfterPluginChange, setEnabled, workspaceSessionBusy],
+  );
+
   const handleInstall = useCallback(
     async (item: StorePluginItem) => {
       if (item.restorable) {
@@ -365,11 +396,21 @@ export function PluginStorePage({
       onOpenDetail: openDetail,
       onInstall: (item) => void handleInstall(item),
       onUninstall: uninstall.requestUninstall,
+      // 独立商店漏传启停回调时，共用菜单会隐藏停用项；复用原 store 写入及 pending 状态。
+      onSetEnabled: (pluginId, enabled) => void handleSetEnabled(pluginId, enabled),
       onUpdate: (pluginId) => void handleUpdatePlugin(pluginId),
       operationId,
-      togglingPluginId: null,
+      togglingPluginId,
     }),
-    [handleInstall, handleUpdatePlugin, openDetail, operationId, uninstall.requestUninstall],
+    [
+      handleInstall,
+      handleSetEnabled,
+      handleUpdatePlugin,
+      openDetail,
+      operationId,
+      togglingPluginId,
+      uninstall.requestUninstall,
+    ],
   );
 
   if (!workspacePath) {

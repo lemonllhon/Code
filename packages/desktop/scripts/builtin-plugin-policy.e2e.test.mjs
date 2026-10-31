@@ -53,7 +53,7 @@ test(
       const actions={operationId:null,onInstall:()=>{},onUpdate:()=>{},onUninstall:id=>window.actions.push(['uninstall',id]),onSetEnabled:(id,value)=>window.actions.push(['enabled',id,value])};
       window.renderMenu=(personal=false)=>root.render(React.createElement(TooltipProvider,null,React.createElement(PluginStoreItemMenu,{item:personal?{...base,id:'computer-use@personal',info:{source:'marketplace',enabled:true}}:base,actions})));
       window.renderDetail=()=>root.render(React.createElement(TooltipProvider,null,React.createElement(PluginStoreDetailView,{
-        item:{...base,info:undefined,listing:{displayName:'电脑控制',examplePrompts:['打开计算器']}},actions,onRetryDescribe:()=>{},onUsePrompt:(item,prompt)=>window.actions.push(['use',item.id,prompt]),
+        item:{...base,listing:{displayName:'电脑控制',examplePrompts:['打开计算器']}},actions,onRetryDescribe:()=>{},onUsePrompt:(item,prompt)=>window.actions.push(['use',item.id,prompt]),
         advanced:React.createElement(PluginStoreAdvancedSection,null,React.createElement(PluginDetailRow,{label:'根路径',value:${JSON.stringify(plugin.rootPath)}}))
       })));
       window.renderMenu();
@@ -113,7 +113,7 @@ test(
       await page.goto(`http://127.0.0.1:${server.address().port}`);
       await page.getByTestId("plugin-store-item-menu").click();
       const uninstall = page.getByTestId("plugin-store-menu-uninstall");
-      assert.equal(await uninstall.getAttribute("aria-disabled"), "true");
+      assert.equal(await uninstall.count(), 0);
       assert.match(await page.getByTestId("plugin-store-menu-enabled").textContent(), /停用/);
       await page.getByTestId("plugin-store-menu-enabled").click();
       assert.deepEqual(await page.evaluate(() => window.actions), [["enabled", plugin.id, false]]);
@@ -129,6 +129,10 @@ test(
           throw new Error(JSON.stringify(errors));
         });
       assert.equal(await page.getByTestId("plugin-store-try-now").textContent(), "立即使用");
+      await page.getByTestId("plugin-store-item-menu").click();
+      assert.equal(await uninstall.count(), 0);
+      assert.match(await page.getByTestId("plugin-store-menu-enabled").textContent(), /停用/);
+      await page.keyboard.press("Escape");
       await page.getByTestId("plugin-store-try-now").click();
       await page.getByText("高级信息", { exact: true }).click();
       assert.equal(await page.getByTestId("plugin-store-advanced").getAttribute("open"), "");

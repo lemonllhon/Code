@@ -6,6 +6,7 @@ import {
   Monitor,
   MoreHorizontal,
   Plus,
+  Power,
   RefreshCw,
   RotateCcw,
   Trash2,
@@ -580,6 +581,23 @@ function PluginList({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    data-testid="plugin-settings-menu-enabled"
+                    data-plugin-id={plugin.id}
+                    disabled={
+                      operationId !== null ||
+                      togglingPluginId === plugin.id ||
+                      (plugin.id === LCODE_CUA_OFFICIAL_PLUGIN_ID && workspaceSessionBusy)
+                    }
+                    onSelect={() => void handleSetEnabled(plugin.id, !plugin.enabled)}
+                  >
+                    <Power className="size-4" aria-hidden="true" />
+                    {intl.formatMessage({
+                      id: plugin.enabled
+                        ? "settings.plugins.store.menu.disable"
+                        : "settings.plugins.store.menu.enable",
+                    })}
+                  </DropdownMenuItem>
                   {canUpdatePluginItem(storeItemById.get(plugin.id)) ? (
                     <DropdownMenuItem
                       disabled={operationId !== null}
@@ -602,19 +620,19 @@ function PluginList({
                       })}
                     </DropdownMenuItem>
                   ) : null}
-                  <DropdownMenuItem
-                    variant="destructive"
-                    disabled={
-                      operationId !== null ||
-                      !canUninstallPluginItem({ info: plugin, restorable: false })
-                    }
-                    onSelect={() => uninstall.requestUninstall(plugin.id)}
-                  >
-                    <Trash2 className="size-4" aria-hidden="true" />
-                    {intl.formatMessage({
-                      id: "settings.plugins.detail.uninstall",
-                    })}
-                  </DropdownMenuItem>
+                  {/* 管理列表沿用商店的来源策略，内置插件不显示卸载入口。 */}
+                  {canUninstallPluginItem({ info: plugin, restorable: false }) ? (
+                    <DropdownMenuItem
+                      variant="destructive"
+                      disabled={operationId !== null}
+                      onSelect={() => uninstall.requestUninstall(plugin.id)}
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                      {intl.formatMessage({
+                        id: "settings.plugins.detail.uninstall",
+                      })}
+                    </DropdownMenuItem>
+                  ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}

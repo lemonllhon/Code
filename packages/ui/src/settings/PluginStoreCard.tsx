@@ -167,19 +167,15 @@ export function PluginStoreItemMenu({
             {intl.formatMessage({ id: "settings.plugins.store.menu.resetConfig" })}
           </DropdownMenuItem>
         ) : null}
-        {item.installed ? (
+        {/* 内置插件不提供卸载；仅置灰仍会误导用户，因此按来源策略完全隐藏。 */}
+        {item.installed && canUninstall ? (
           <>
             {hasActionsBeforeUninstall ? <DropdownMenuSeparator /> : null}
             <DropdownMenuItem
               data-testid="plugin-store-menu-uninstall"
               data-plugin-id={item.id}
               variant="destructive"
-              disabled={busy || !canUninstall}
-              title={
-                !canUninstall
-                  ? intl.formatMessage({ id: "settings.plugins.uninstall.builtinProtected" })
-                  : undefined
-              }
+              disabled={busy}
               onSelect={() => actions.onUninstall(item.id)}
             >
               <Trash2 className="size-4" aria-hidden="true" />
