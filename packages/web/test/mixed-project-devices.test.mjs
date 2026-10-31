@@ -1,7 +1,79 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+
+test("Root leaves project return navigation to the shared settings page", async () => {
+  const source = await readFile(new URL("../../ui/src/Root.tsx", import.meta.url), "utf8");
+  // 原悬浮按钮挂在 Root，切换设置项也会残留；浏览器夹具之外同时约束真实入口。
+  assert.equal(/返回项目配置|Return to project setup/.test(source), false);
+});
+
+test(
+  "device settings switch sections without floating project return and restore the project draft",
+  { timeout: 180000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1200, 390]) {
+      for (const english of [false, true]) {
+        for (const theme of ["zai-dark", "zai-light"]) {
+          t.diagnostic(`${width}px ${english ? "en" : "zh"} ${theme}`);
+          const page = await browser.newPage({ viewport: { width, height: 900 } });
+          const errors = [];
+          page.on("pageerror", (error) => {
+            errors.push(error.message);
+            t.diagnostic(error.message);
+          });
+          await page.goto(
+            `http://127.0.0.1:${port}/test/fixtures/project-form.html?mixed&theme=${theme}${english ? "&english" : ""}`,
+          );
+          await page.evaluate(() =>
+            globalThis.__sidebarOrganization.selectCreationBatch(["/fixture/local"]),
+          );
+          await page
+            .getByRole("button", { name: english ? "New project" : "新建项目", exact: true })
+            .click();
+          const dialog = page.getByTestId("create-project-dialog");
+          await dialog.getByTestId("create-project-name").fill("Retained project draft");
+          await dialog.getByTestId("create-project-add-folder").click();
+          for (let visit = 0; visit < 2; visit++) {
+            await dialog.getByTestId("project-add-remote-folder").click();
+            await page
+              .getByTestId("remote-project-folder-picker")
+              .getByRole("button", { name: english ? /Manage remote devices/ : /管理远程设备/ })
+              .click();
+            const settings = page.getByTestId("mixed-device-settings");
+            await settings.getByTestId("remote-devices-settings").waitFor();
+            const floatingReturn = page.getByRole("button", {
+              name: /返回项目配置|Return to project setup/,
+            });
+            assert.equal(await floatingReturn.count(), 0);
+            for (const name of english ? ["Appearance", "Remote devices"] : ["外观", "远程设备"]) {
+              const section = settings
+                .getByRole("navigation")
+                .getByRole("button", { name, exact: true });
+              await section.click();
+              assert.equal(await section.getAttribute("aria-current"), "page");
+              assert.equal(await floatingReturn.count(), 0);
+            }
+            await settings.getByTestId("settings-back-button").click();
+            const picker = page.getByTestId("remote-project-folder-picker");
+            await picker
+              .getByRole("button", { name: english ? "Back" : "返回", exact: true })
+              .click();
+            assert.equal(
+              await dialog.getByTestId("create-project-name").inputValue(),
+              "Retained project draft",
+            );
+            assert.equal(await dialog.locator("[data-project-member]").count(), 1);
+          }
+          assert.deepEqual(errors, []);
+          await page.close();
+        }
+      }
+    }
+  },
+);
 
 test(
   "create mixed folders on two devices at the same path, preserve draft through settings, save and edit primary",
@@ -22,10 +94,7 @@ test(
       const picker = page.getByTestId("remote-project-folder-picker");
       if (id === "A") {
         await picker.getByRole("button", { name: /管理远程设备/ }).click();
-        await page
-          .getByTestId("mixed-device-settings")
-          .getByRole("button", { name: "返回项目配置" })
-          .click();
+        await page.getByTestId("mixed-device-settings").getByTestId("settings-back-button").click();
       }
       await picker.getByRole("combobox").click();
       await page.getByRole("option", { name: `Device ${id}`, exact: false }).click();

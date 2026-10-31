@@ -31,6 +31,31 @@ sequenceDiagram
     L-->>U: 设置内容；底层工作区实例和草稿保持
 ```
 
+## 远程设备入口不增加悬浮返回按钮（2026-10-31）
+
+- 无论直接打开设置，还是从项目配置的“管理远程设备”进入，设置顶部都不显示“返回项目配置 / Return to project setup”悬浮按钮；切换其它设置项、返回工作区后重新打开也不显示。
+- 项目入口仍通过 `setPendingSettingsSection("remoteDevices")` 和 TabStore 的 `openSettingsTab` 打开远程设备。返回沿用 SettingsPage 的“返回工作区”入口与原 `onBack`，不在 Root 保存另一份来源 tab ID。
+- TabStore 继续拥有导航状态，原工作区组件拥有项目表单草稿；打开设置只暂停表单交互，不卸载草稿。设备配置、连接、失败与重试仍归原设备管理和 Host owner，不因移除按钮改变。
+- 验收覆盖：项目名称和目录草稿 → 管理远程设备 → 切换其它设置项 → 原返回工作区入口 → 草稿完整保留；再次进入设置仍无悬浮返回按钮。浏览器覆盖桌面和 390px、中英文、明暗主题，连接仍使用受控夹具，不涉及真实设备。
+
+```mermaid
+sequenceDiagram
+    participant P as 原项目表单（草稿 owner）
+    participant T as TabStore（导航 owner）
+    participant S as SettingsPage（设置项 owner）
+    P->>T: 管理远程设备：原 pending section + openSettingsTab
+    T->>S: 打开远程设备，暂停原表单交互
+    S->>S: 切换其它设置项，无悬浮返回按钮
+    S->>T: 原“返回工作区”onBack
+    T-->>P: 激活原 workspace identity，恢复草稿
+```
+
+### 本次实现与验证
+
+- 已确认原因是 Root 保存来源 tab 后，为所有设置项渲染同一个悬浮按钮。删除该局部状态和按钮，生产改动仅属 ui 模块，新增 1 行、删除 15 行，净减 14 行；Web 侧仅更新测试和夹具。导航仍归 TabStore，不改变服务接口、连接 owner 或远程事件顺序。
+- 真实 Root 的旧按钮静态回归先失败、修改后通过；混合设备回归最终 4/4 通过，其中新增交互场景覆盖 8 种宽度/语言/主题组合，每种两次进入设置、切换设置项及返回后保留项目名称和目录草稿。夹具改用真实 LazySettingsPage 和 TabStore，原混合项目保存/编辑与手机目录取消回归也通过。
+- Node 24.21.0 下最终根 `pnpm typecheck`、`pnpm lint`、changed 架构检查、目标文件格式和 diff 检查通过；架构 violations / baseline / new 均为 0。首次类型检查遇到同时更新中的其它本地迁移文件错误，后续复查通过；保留这些与本次无关的改动。浏览器使用隔离服务夹具，未替换安装包或连接真实设备。
+
 ## 验收
 
 1. 真实 WorkspaceSidebar 在 1280px/390px、中英文、明暗主题中：新建任务悬停后没有空 tooltip，点击仍只创建一次；目录不可用时仍显示本地化原因且创建数保持 0。

@@ -1,8 +1,11 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { IServiceAccessor } from "@lcode/services";
 import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
 import { RemoteProjectDevicesProvider } from "@/hooks/useRemoteProjectDevices.js";
 import type { RemoteDevice } from "@/lib/remoteDevices.js";
+import { LazySettingsPage } from "@/root/LazySettingsPage.js";
+import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
+import { useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
 
 const directoryCalls: Array<{ deviceId: string; path: string; includeHidden?: boolean }> = [];
 const pendingDirectories = new Map<string, () => void>();
@@ -21,7 +24,10 @@ export function MixedProjectDevicesFixture({
   children: ReactNode;
 }) {
   const sessions = useRemoteWorkspaceSessionStore((state) => state.sessionsById);
-  const [managing, setManaging] = useState(false);
+  const tabStore = useTabStoreApi();
+  const managing = useTabStore(
+    (state) => state.tabs.find((tab) => tab.id === state.activeTabId)?.kind === "settings",
+  );
   const devices: RemoteDevice[] = ["A", "B"].map((id) => ({
     key: id,
     target: { kind: "ssh", host: `${id.toLowerCase()}.example.test`, username: "dev" },
@@ -81,30 +87,43 @@ export function MixedProjectDevicesFixture({
       services: targetServices,
     });
   };
+  const model = {
+    devices,
+    connectingKeys: [],
+    logs: {},
+    onNew() {},
+    onConfigure: connect,
+    onReconnect: connect,
+    onDisconnect: async (device: RemoteDevice) =>
+      useRemoteWorkspaceSessionStore.getState().unregisterSession(device.key),
+    onRemove: async () => {},
+    onOpenProject: async () => {},
+  };
   return (
     <RemoteProjectDevicesProvider
       value={{
         suspended: managing,
-        manage: () => setManaging(true),
-        model: {
-          devices,
-          connectingKeys: [],
-          logs: {},
-          onNew() {},
-          onConfigure: connect,
-          onReconnect: connect,
-          onDisconnect: async (device) =>
-            useRemoteWorkspaceSessionStore.getState().unregisterSession(device.key),
-          onRemove: async () => {},
-          onOpenProject: async () => {},
+        manage: () => {
+          setPendingSettingsSection("remoteDevices");
+          tabStore.getState().openSettingsTab();
         },
+        model,
       }}
     >
       {children}
       {managing ? (
-        <div data-testid="mixed-device-settings" className="fixed inset-0 z-50 bg-background p-8">
-          <p>远程设备</p>
-          <button onClick={() => setManaging(false)}>返回项目配置</button>
+        <div data-testid="mixed-device-settings" className="fixed inset-0 z-50 bg-background">
+          <LazySettingsPage
+            isDesktop
+            remoteDevices={model}
+            onBack={() => {
+              const state = tabStore.getState();
+              if (state.activeWorkspacePath)
+                state.activateTabByPath(state.activeWorkspacePath, {
+                  workspaceIdentity: state.activeWorkspaceIdentity ?? undefined,
+                });
+            }}
+          />
         </div>
       ) : null}
     </RemoteProjectDevicesProvider>

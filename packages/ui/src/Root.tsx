@@ -250,7 +250,6 @@ function RootInner({
     [services.modelSelectionService],
   );
   const [remoteConnectionDialogOpen, setRemoteConnectionDialogOpen] = useState(false);
-  const [projectReturnTabId, setProjectReturnTabId] = useState<string | null>(null);
   const [remoteConnectionOpenPreference, setRemoteConnectionOpenPreference] =
     useState<RemoteConnectionOpenPreference | null>(null);
   const [directoryBrowserOpen, setDirectoryBrowserOpen] = useState(false);
@@ -1185,26 +1184,13 @@ function RootInner({
         model: remoteDevices,
         suspended: isSettingsTabActive || remoteConnectionDialogOpen,
         manage: () => {
-          setProjectReturnTabId(tabStoreApi.getState().activeTabId);
+          // 设置页已有返回工作区入口；单独保存来源 tab 会让悬浮返回按钮残留到其它设置项。
           setPendingSettingsSection("remoteDevices");
           tabStoreApi.getState().openSettingsTab();
         },
       }}
     >
       <RootShell>
-        {projectReturnTabId && isSettingsTabActive ? (
-          <div className="absolute left-1/2 top-2 z-50 -translate-x-1/2">
-            <button
-              className="rounded-lg border border-border bg-surface px-3 py-1.5 text-ui-sm shadow-sm"
-              onClick={() => {
-                tabStoreApi.getState().activateTab(projectReturnTabId);
-                setProjectReturnTabId(null);
-              }}
-            >
-              {locale.startsWith("zh") ? "返回项目配置" : "Return to project setup"}
-            </button>
-          </div>
-        ) : null}
         {rootModelSelectionErrorNode}
         {remoteConnectionDialog}
         {directoryBrowserDialog}
