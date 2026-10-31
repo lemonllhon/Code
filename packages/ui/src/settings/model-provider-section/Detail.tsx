@@ -85,7 +85,7 @@ export function ModelProviderSectionDetail({
     settingsRevision: providerSettingsView?.revision,
   };
   const customProvider = selectedNavItem.provider;
-  const policy = <ProviderPolicyPanel />;
+  const policy = <ProviderPolicyPanel provider={customProvider} />;
   const models = (listModels = onListRemoteModels) => (
     <InlineEditableProviderCard
       provider={customProvider}

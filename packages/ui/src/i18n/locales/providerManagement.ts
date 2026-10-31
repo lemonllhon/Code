@@ -1,9 +1,21 @@
 const zh = {
   privacyProtection: "全局脱敏",
-  globalPrivacyHelp: "开启后自动保护所有供应商和 API，无需逐个配置。高级规则在全局面板设置。",
-  globalHelp: "一套全局策略，适用于所有供应商与 API。筛选只改变观察范围。",
+  globalPrivacyHelp:
+    "全局总开关；开启后所有供应商默认脱敏。供应商可在详情中细化规则，但不能绕过总开关。",
+  globalHelp: "全局策略是所有供应商的默认值；供应商详情可单独自定义上下文与脱敏。",
   protectionOn: "全局脱敏已开启",
   protectionOff: "全局脱敏已关闭",
+  globalMaster: "全局脱敏总开关",
+  providerPolicyHelp: "以下设置只作用于当前供应商；未自定义时继承全局策略。",
+  providerContextHelp: "此供应商的压缩策略；实际阈值仍受模型容量、输出预留和保护集约束。",
+  providerPrivacyHelp: "此供应商的脱敏规则；全局总开关关闭时不发送脱敏副本。",
+  providerCustomized: "当前使用供应商独立策略",
+  providerInherited: "当前继承全局策略",
+  customizeProvider: "自定义此供应商",
+  restoreGlobal: "恢复继承全局",
+  providerTrendHelp: "只观察当前供应商的请求；未知容量保持未知，不推断压缩事件。",
+  providerRequestTrend: "此供应商的请求上下文走势",
+  workingTarget: "工作目标",
   trend: "上下文走势",
   advanced: "高级规则",
   allProviders: "所有供应商与 API",
@@ -93,10 +105,26 @@ const zh = {
 const en: Record<keyof typeof zh, string> = {
   privacyProtection: "Global masking",
   globalPrivacyHelp:
-    "Protect all providers and APIs with one switch. Configure advanced rules in the global panel.",
-  globalHelp: "One policy for all providers and APIs. Filters only change observations.",
+    "Global master switch. When enabled, every provider is masked by default; provider details can refine rules but cannot bypass the switch.",
+  globalHelp:
+    "Global policy is the default for every provider; provider details can customize context and masking independently.",
   protectionOn: "Global masking enabled",
   protectionOff: "Global masking disabled",
+  globalMaster: "Global masking master switch",
+  providerPolicyHelp:
+    "These settings apply only to this provider. Without customization it inherits the global policy.",
+  providerContextHelp:
+    "Compression policy for this provider; the effective threshold still depends on model capacity, output reserve and protected context.",
+  providerPrivacyHelp:
+    "Masking rules for this provider. When the global master switch is off, no masked copy is sent.",
+  providerCustomized: "Using provider-specific policy",
+  providerInherited: "Inheriting the global policy",
+  customizeProvider: "Customize this provider",
+  restoreGlobal: "Restore global inheritance",
+  providerTrendHelp:
+    "Only this provider's requests are observed. Unknown capacity remains unknown and compression is never inferred.",
+  providerRequestTrend: "Request context history for this provider",
+  workingTarget: "Working target",
   trend: "Context history",
   advanced: "Advanced rules",
   allProviders: "All providers and APIs",

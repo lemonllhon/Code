@@ -3,22 +3,45 @@ import test from "node:test";
 import {
   providerExecutionPolicySchema,
   resolveProviderExecutionPolicy,
+  resolveProviderExecutionPolicyForProvider,
   isSafePrivacyPattern,
 } from "./provider-execution-policy.js";
 
-test("one global execution policy applies without provider or model overrides", () => {
+test("global policy is the default and provider overrides merge by section", () => {
   const global = {
     context: { targetTokens: 128_000, mode: "custom" as const },
     privacy: { emails: true, words: ["fixture"] },
+    providers: {
+      "provider-a": { context: { targetTokens: 64_000 } },
+      "provider-b": { privacy: { phones: true } },
+    },
   };
-  const result = resolveProviderExecutionPolicy(global);
-  assert.equal(result.context.targetTokens, 128_000);
-  assert.equal(result.context.mode, "custom");
-  assert.equal(result.privacy.secrets, true);
-  assert.equal(result.privacy.emails, true);
-  assert.deepEqual(result.privacy.words, ["fixture"]);
+  const inherited = resolveProviderExecutionPolicy(global);
+  assert.equal(inherited.context.targetTokens, 128_000);
+  assert.equal(inherited.context.mode, "custom");
+  assert.equal(inherited.privacy.secrets, true);
+  assert.equal(inherited.privacy.emails, true);
+  assert.deepEqual(inherited.privacy.words, ["fixture"]);
   assert.deepEqual(global.privacy.words, ["fixture"]);
   assert.equal(resolveProviderExecutionPolicy().context.targetTokens, 192_000);
+
+  const providerA = resolveProviderExecutionPolicyForProvider(global, "provider-a");
+  assert.equal(providerA.context.targetTokens, 64_000);
+  assert.equal(providerA.privacy.emails, true, "unspecified privacy inherits global");
+  assert.equal(providerA.privacy.phones, false);
+
+  const providerB = resolveProviderExecutionPolicyForProvider(global, "provider-b");
+  assert.equal(providerB.context.targetTokens, 128_000, "unspecified context inherits global");
+  assert.equal(providerB.privacy.phones, true);
+  assert.equal(providerB.privacy.emails, true);
+
+  const unknown = resolveProviderExecutionPolicyForProvider(global, "provider-c");
+  assert.deepEqual(unknown, inherited);
+  assert.deepEqual(
+    resolveProviderExecutionPolicyForProvider(global, undefined),
+    inherited,
+    "no provider scope keeps the global default",
+  );
 });
 test("invalid targets, oversized values and unsafe rules are rejected before save", () => {
   for (const targetTokens of [0, -1, 8_000_001, Infinity, 1.5])

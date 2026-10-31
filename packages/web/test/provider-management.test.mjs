@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
-  "one global policy saves, restores and covers all providers without touching their configuration",
+  "provider-scoped policy saves inline while global policy stays global",
   { timeout: 180000 },
   async (t) => {
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
@@ -17,6 +17,8 @@ test(
     const management = page.getByTestId("provider-management");
     await management.waitFor();
     const before = await page.evaluate(() => window.__providerManagement.view());
+    const providerId = await management.getAttribute("data-provider-id");
+    assert.ok(providerId);
     const control = page.getByTestId("global-privacy-control");
     const toggle = control.getByRole("switch");
     assert.equal(await toggle.getAttribute("aria-checked"), "false");
@@ -24,37 +26,59 @@ test(
     await page.waitForFunction(
       () => window.__providerManagement.settings().privacyProtectionEnabled === true,
     );
-    await page.getByRole("button", { name: "全局上下文与隐私", exact: true }).click();
-    const global = page.getByRole("dialog", { name: "全局上下文与隐私", exact: true });
-    const history = global.getByTestId("global-context-history");
-    await history.getByText("oauth:fixture · builtin-a", { exact: true }).waitFor();
-    await history.getByText("test · builtin-a", { exact: true }).waitFor();
-    const untouched = await page.evaluate(() => window.__providerManagement.settings());
-    await history.getByRole("combobox", { name: "选择会话", exact: true }).click();
-    await page.getByRole("option", { name: "fixture-context-session", exact: true }).click();
-    assert.deepEqual(
-      await page.evaluate(() => window.__providerManagement.settings()),
-      untouched,
-      "trend filters do not change settings",
+
+    // 供应商详情只展示当前供应商，不打开全局弹框。
+    await management.getByRole("tab", { name: "上下文与隐私", exact: true }).click();
+    const panel = management.getByTestId("provider-policy-panel");
+    await panel.waitFor();
+    const providerHistory = panel.getByTestId("provider-context-history");
+    await providerHistory.getByText("test · builtin-a", { exact: true }).first().waitFor();
+    assert.equal(
+      await providerHistory.getByText("oauth:fixture · builtin-a", { exact: true }).count(),
+      0,
+      "provider trend only observes this provider",
     );
-    await global.getByRole("tab", { name: "上下文压缩", exact: true }).click();
-    let editor = global.getByTestId("provider-policy-editor");
+    assert.equal(
+      await providerHistory.getByRole("combobox", { name: "供应商", exact: true }).count(),
+      0,
+      "provider trend has no provider filter",
+    );
+    assert.equal(
+      await page.getByRole("dialog", { name: "全局上下文与隐私", exact: true }).count(),
+      0,
+      "provider detail does not open the global dialog",
+    );
+
+    // 供应商压缩写入自己的覆盖，不修改全局分组。
+    const contextSection = panel.getByTestId("provider-policy-context");
+    await contextSection.getByRole("button", { name: "自定义此供应商", exact: true }).click();
+    let editor = contextSection.getByTestId("provider-policy-editor");
     await editor.getByRole("combobox", { name: "工作预算", exact: true }).click();
     await page.getByRole("option", { name: "自定义 Token", exact: true }).click();
     await editor.getByRole("textbox", { name: "目标 Token", exact: true }).fill("96000");
     await editor.getByRole("button", { name: "保存设置", exact: true }).click();
     await page.waitForFunction(
-      () =>
-        window.__providerManagement.settings().providerExecutionPolicy?.context?.targetTokens ===
-        96000,
+      (id) =>
+        window.__providerManagement.settings().providerExecutionPolicy?.providers?.[id]?.context
+          ?.targetTokens === 96000,
+      providerId,
     );
-    await global.getByRole("tab", { name: "专属脱敏", exact: true }).click();
-    editor = global.getByTestId("provider-policy-editor");
+    assert.equal(
+      (await page.evaluate(() => window.__providerManagement.settings())).providerExecutionPolicy
+        ?.context?.targetTokens,
+      undefined,
+      "provider customization does not write the global context",
+    );
+
+    // 供应商脱敏同样独立；本地预览不发起服务请求。
+    const privacySection = panel.getByTestId("provider-policy-privacy");
+    await privacySection.getByRole("button", { name: "自定义此供应商", exact: true }).click();
+    editor = privacySection.getByTestId("provider-policy-editor");
     await editor.getByRole("switch", { name: "电子邮箱", exact: true }).click();
     await editor.getByRole("button", { name: "高级规则", exact: true }).click();
     await editor.getByLabel("自定义词（每行一项）", { exact: true }).fill("fixture-project");
-    await editor.getByRole("button", { name: "本地预览", exact: true }).click();
     const reads = await page.evaluate(() => window.__providerManagement.reads());
+    await editor.getByRole("button", { name: "本地预览", exact: true }).click();
     await editor
       .getByRole("textbox", { name: "在此输入合成示例，内容只用于本地预览", exact: true })
       .fill(
@@ -73,14 +97,71 @@ test(
     );
     await editor.getByRole("button", { name: "保存设置", exact: true }).click();
     await page.waitForFunction(
+      (id) =>
+        window.__providerManagement.settings().providerExecutionPolicy?.providers?.[id]?.privacy
+          ?.emails === true,
+      providerId,
+    );
+    assert.equal(
+      (await page.evaluate(() => window.__providerManagement.settings())).providerExecutionPolicy
+        ?.privacy?.emails,
+      undefined,
+      "provider customization does not write the global privacy",
+    );
+
+    // 恢复继承只删除当前分组，保留另一分组覆盖。
+    await contextSection.getByRole("button", { name: "恢复继承全局", exact: true }).click();
+    await page.waitForFunction(
+      (id) =>
+        window.__providerManagement.settings().providerExecutionPolicy?.providers?.[id]?.context ===
+        undefined,
+      providerId,
+    );
+    assert.equal(
+      (await page.evaluate(() => window.__providerManagement.settings())).providerExecutionPolicy
+        ?.providers?.[providerId]?.privacy?.emails,
+      true,
+      "privacy override survives context restore",
+    );
+
+    // 全局入口仍只写全局分组，并保留供应商覆盖。
+    await page.getByRole("button", { name: "全局上下文与隐私", exact: true }).click();
+    const global = page.getByRole("dialog", { name: "全局上下文与隐私", exact: true });
+    const history = global.getByTestId("global-context-history");
+    await history.getByText("oauth:fixture · builtin-a", { exact: true }).waitFor();
+    await history.getByText("test · builtin-a", { exact: true }).waitFor();
+    const untouched = await page.evaluate(() => window.__providerManagement.settings());
+    await history.getByRole("combobox", { name: "选择会话", exact: true }).click();
+    await page.getByRole("option", { name: "fixture-context-session", exact: true }).click();
+    assert.deepEqual(
+      await page.evaluate(() => window.__providerManagement.settings()),
+      untouched,
+      "trend filters do not change settings",
+    );
+    await global.getByRole("tab", { name: "上下文压缩", exact: true }).click();
+    let globalEditor = global.getByTestId("provider-policy-editor");
+    await globalEditor.getByRole("combobox", { name: "工作预算", exact: true }).click();
+    await page.getByRole("option", { name: "自定义 Token", exact: true }).click();
+    await globalEditor.getByRole("textbox", { name: "目标 Token", exact: true }).fill("96000");
+    await globalEditor.getByRole("button", { name: "保存设置", exact: true }).click();
+    await page.waitForFunction(
+      () =>
+        window.__providerManagement.settings().providerExecutionPolicy?.context?.targetTokens ===
+        96000,
+    );
+    await global.getByRole("tab", { name: "专属脱敏", exact: true }).click();
+    globalEditor = global.getByTestId("provider-policy-editor");
+    await globalEditor.getByRole("switch", { name: "电子邮箱", exact: true }).click();
+    await globalEditor.getByRole("button", { name: "保存设置", exact: true }).click();
+    await page.waitForFunction(
       () =>
         window.__providerManagement.settings().providerExecutionPolicy?.privacy?.emails === true,
     );
     assert.equal(
       (await page.evaluate(() => window.__providerManagement.settings())).providerExecutionPolicy
-        .context.targetTokens,
-      96000,
-      "privacy save preserves global compression",
+        ?.providers?.[providerId]?.privacy?.emails,
+      true,
+      "global save preserves provider overrides",
     );
     assert.deepEqual(
       await page.evaluate(() => window.__providerManagement.view()),
@@ -89,20 +170,17 @@ test(
     );
     await page.keyboard.press("Escape");
     await global.waitFor({ state: "detached" });
-    await management.getByRole("tab", { name: "上下文与隐私", exact: true }).click();
-    assert.equal(
-      await management.getByTestId("provider-policy-editor").count(),
-      0,
-      "provider detail exposes no local policy editor",
-    );
     await mkdir(".tmp/provider-management", { recursive: true });
     await page.screenshot({ path: ".tmp/provider-management/policy-desktop.png" });
+
     await page.reload();
     await management.waitFor();
     const recovered = await page.evaluate(() => window.__providerManagement.settings());
     assert.equal(recovered.privacyProtectionEnabled, true);
     assert.equal(recovered.providerExecutionPolicy.context.targetTokens, 96000);
-    assert.deepEqual(recovered.providerExecutionPolicy.privacy.words, ["fixture-project"]);
+    assert.equal(recovered.providerExecutionPolicy.providers[providerId].privacy.emails, true);
+
+    // 缓存 Host 的全局草稿隔离仍由原全局面板承担。
     await page.getByRole("button", { name: "全局上下文与隐私", exact: true }).click();
     await global.getByRole("tab", { name: "上下文压缩", exact: true }).click();
     await page.evaluate(() => window.__providerManagement.switchSettingsHost());
@@ -121,6 +199,24 @@ test(
         .context.targetTokens,
       96000,
       "cached Host restores its own draft before a save",
+    );
+    await page.keyboard.press("Escape");
+    await global.waitFor({ state: "detached" });
+
+    // 删除供应商时，其策略覆盖经同一设置写队列清理。
+    // 重载后详情回到「概览」，而头部（含删除入口）只挂在 forceMount 的「连接」面板里。
+    await management.getByRole("tab", { name: "连接", exact: true }).click();
+    const detailScroll = page.locator("[data-model-provider-detail-scroll]");
+    await detailScroll.getByTestId("model-provider-header").waitFor();
+    await detailScroll.getByTestId("model-provider-actions-button").click();
+    await page.getByRole("menuitem", { name: "删除", exact: true }).click();
+    // 确认按钮的可访问名含 Enter 快捷键符号，按稳定 testid 定位。
+    await page.getByTestId("confirm-dialog-confirm").click();
+    await page.waitForFunction(
+      (id) =>
+        window.__providerManagement.settings().providerExecutionPolicy?.providers?.[id] ===
+        undefined,
+      providerId,
     );
   },
 );

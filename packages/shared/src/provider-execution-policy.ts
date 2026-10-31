@@ -48,13 +48,24 @@ export const privacyPolicySchema = z
     rules: z.array(privacyRuleSchema).max(20).optional(),
   })
   .strict();
-export const providerExecutionPolicySchema = z
+const providerExecutionPolicyOverrideSchema = z
   .object({
     context: contextPolicySchema.optional(),
     privacy: privacyPolicySchema.optional(),
   })
   .strict();
+export const providerExecutionPolicySchema = z
+  .object({
+    context: contextPolicySchema.optional(),
+    privacy: privacyPolicySchema.optional(),
+    // 供应商覆盖只细化全局默认；空对象表示恢复继承，由设置写队列删除。
+    providers: z
+      .record(z.string().trim().min(1).max(200), providerExecutionPolicyOverrideSchema)
+      .optional(),
+  })
+  .strict();
 export type ProviderExecutionPolicy = z.infer<typeof providerExecutionPolicySchema>;
+export type ProviderExecutionPolicyOverride = z.infer<typeof providerExecutionPolicyOverrideSchema>;
 export type PrivacyPolicy = z.infer<typeof privacyPolicySchema>;
 export type ContextPolicy = z.infer<typeof contextPolicySchema>;
 export const DEFAULT_PROVIDER_EXECUTION_POLICY = {
@@ -81,7 +92,7 @@ export type EffectiveProviderExecutionPolicy = {
   privacy: Required<PrivacyPolicy>;
 };
 
-/** 全局唯一策略；模型容量、输出预算和账号状态继续由原 owner 提供。 */
+/** 全局默认策略；模型容量、输出预算和账号状态继续由原 owner 提供。 */
 export function resolveProviderExecutionPolicy(
   raw?: ProviderExecutionPolicy | null,
 ): EffectiveProviderExecutionPolicy {
@@ -90,6 +101,23 @@ export function resolveProviderExecutionPolicy(
     context: { ...DEFAULT_PROVIDER_EXECUTION_POLICY.context, ...policy.context },
     privacy: { ...DEFAULT_PROVIDER_EXECUTION_POLICY.privacy, ...policy.privacy },
   };
+}
+
+/**
+ * 执行时按实际供应商合并全局默认与覆盖。
+ * 只按分组覆盖：自定义 context 不影响 privacy，反之亦然。
+ */
+export function resolveProviderExecutionPolicyForProvider(
+  raw: ProviderExecutionPolicy | null | undefined,
+  providerId: string | null | undefined,
+): EffectiveProviderExecutionPolicy {
+  const policy = providerExecutionPolicySchema.parse(raw ?? {});
+  const override = providerId ? policy.providers?.[providerId] : undefined;
+  if (!override) return resolveProviderExecutionPolicy(policy);
+  return resolveProviderExecutionPolicy({
+    context: { ...policy.context, ...override.context },
+    privacy: { ...policy.privacy, ...override.privacy },
+  });
 }
 
 export const executionPolicyObservationSchema = z

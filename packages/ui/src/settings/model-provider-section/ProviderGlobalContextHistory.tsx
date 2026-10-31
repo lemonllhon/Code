@@ -18,13 +18,23 @@ const Chart = lazy(() =>
   })),
 );
 
-/** 全局查询原账本；供应商和会话只是观察筛选，不写入执行设置。 */
-export function ProviderGlobalContextHistory() {
+/**
+ * 查询原账本。全局入口不传 providerId，可切换观察范围；
+ * 供应商详情传入 providerId 后只观察该供应商，不写入执行设置。
+ */
+export function ProviderGlobalContextHistory({
+  providerId,
+  providerName,
+}: {
+  providerId?: string;
+  providerName?: string;
+} = {}) {
   const m = useProviderManagementCopy(),
     { locale } = useLCodeIntl();
   const [range, setRange] = useState<"24h" | "7d" | "30d">("7d");
-  const [provider, setProvider] = useState("@all"),
+  const [selectedProvider, setSelectedProvider] = useState("@all"),
     [session, setSession] = useState("@all");
+  const provider = providerId ?? selectedProvider;
   const usage = useProviderUsageStats({
     connectionType: "all",
     range,
@@ -65,8 +75,14 @@ export function ProviderGlobalContextHistory() {
   const n = (v: number | null | undefined) =>
     v == null ? m("unknown") : new Intl.NumberFormat(locale).format(v);
   return (
-    <div className="space-y-3" data-testid="global-context-history">
-      <div className="grid min-w-0 grid-cols-1 gap-2 @min-[38rem]:grid-cols-3">
+    <div
+      className="space-y-3"
+      data-testid={providerId ? "provider-context-history" : "global-context-history"}
+      data-provider-id={providerId}
+    >
+      <div
+        className={`grid min-w-0 grid-cols-1 gap-2 ${providerId ? "@min-[38rem]:grid-cols-2" : "@min-[38rem]:grid-cols-3"}`}
+      >
         <Select value={range} onValueChange={(v) => setRange(v as typeof range)}>
           <SelectTrigger aria-label={m("range")} className="w-full">
             <SelectValue />
@@ -79,25 +95,27 @@ export function ProviderGlobalContextHistory() {
             ))}
           </SelectContent>
         </Select>
-        <Select
-          value={provider}
-          onValueChange={(v) => {
-            setProvider(v);
-            setSession("@all");
-          }}
-        >
-          <SelectTrigger aria-label={m("provider")} className="w-full min-w-0">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="@all">{m("allProviders")}</SelectItem>
-            {providers.map((id) => (
-              <SelectItem key={id} value={id}>
-                {id}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {providerId ? null : (
+          <Select
+            value={provider}
+            onValueChange={(v) => {
+              setSelectedProvider(v);
+              setSession("@all");
+            }}
+          >
+            <SelectTrigger aria-label={m("provider")} className="w-full min-w-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="@all">{m("allProviders")}</SelectItem>
+              {providers.map((id) => (
+                <SelectItem key={id} value={id}>
+                  {id}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         <Select value={selected} onValueChange={setSession}>
           <SelectTrigger aria-label={m("session")} className="w-full min-w-0">
             <SelectValue />
@@ -112,11 +130,17 @@ export function ProviderGlobalContextHistory() {
           </SelectContent>
         </Select>
       </div>
-      <p className="text-ui-caption text-foreground-subtle">{m("trendHelp")}</p>
+      <p className="text-ui-caption text-foreground-subtle">
+        {providerId
+          ? `${m("providerTrendHelp")}${providerName ? ` · ${providerName}` : ""}`
+          : m("trendHelp")}
+      </p>
       <Card size="sm" className="min-w-0">
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-ui-base font-medium">{m("requestTrend")}</h3>
+            <h3 className="text-ui-base font-medium">
+              {m(providerId ? "providerRequestTrend" : "requestTrend")}
+            </h3>
             <Button size="sm" variant="outline" disabled={usage.loading} onClick={usage.refresh}>
               {m("viewUsage")}
             </Button>

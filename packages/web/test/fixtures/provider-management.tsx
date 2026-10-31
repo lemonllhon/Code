@@ -12,6 +12,7 @@ import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { ModelProviderSection } from "@/settings/ModelProviderSection.js";
+import { ConfirmDialogHost } from "@/ConfirmDialog.js";
 import { applyTheme } from "@/useTheme.js";
 import { fixture, PROVIDER_ID } from "./model-provider-settings-service.js";
 
@@ -43,6 +44,14 @@ const services = {
     },
     async update(patch: unknown) {
       const next = patch as typeof settings;
+      const patchedProviders = next.providerExecutionPolicy?.providers ?? {};
+      const providers = {
+        ...settings.providerExecutionPolicy?.providers,
+        ...patchedProviders,
+      };
+      for (const [providerId, override] of Object.entries(patchedProviders)) {
+        if (!override.context && !override.privacy) delete providers[providerId];
+      }
       settings = appSettingsSchema.parse({
         ...settings,
         ...next,
@@ -57,6 +66,7 @@ const services = {
                   ...settings.providerExecutionPolicy?.privacy,
                   ...next.providerExecutionPolicy.privacy,
                 },
+                ...(Object.keys(providers).length ? { providers } : {}),
               },
             }
           : {}),
@@ -164,6 +174,7 @@ createRoot(document.getElementById("root")!).render(
           <main className="h-dvh min-w-0 overflow-auto bg-background p-3 text-foreground">
             <ModelProviderSection workspacePath="/fixture/provider-management" />
           </main>
+          <ConfirmDialogHost />
         </TooltipProvider>
       </LCodeIntlProvider>
     </HostServices>

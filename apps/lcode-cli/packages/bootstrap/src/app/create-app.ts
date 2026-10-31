@@ -1,7 +1,7 @@
 import { createNodeContextSourceAdapter } from "@lcode/adapters/context";
 import { ModelPrivacyOwner, withModelPrivacy } from "@lcode/adapters/model";
 import { prepareLCodeCredentialStore } from "@lcode/shared/node";
-import { resolveProviderExecutionPolicy } from "@lcode/shared/provider-execution-policy";
+import { resolveProviderExecutionPolicyForProvider } from "@lcode/shared/provider-execution-policy";
 import { join } from "node:path";
 import { createInMemorySessionEventStore } from "@lcode/adapters/storage";
 import { AgentRuntime, buildPluginReferenceCatalog } from "@lcode/core";
@@ -221,11 +221,13 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
               remoteSessionId: runtimeConfig.remoteSessionId,
             })),
           policy: () =>
-            resolveProviderExecutionPolicy(
+            resolveProviderExecutionPolicyForProvider(
               // 调用快照显式缺席表示恢复全局默认，不能回落到旧会话配置。
               target.executionPolicyDefaults
                 ? target.executionPolicyDefaults()
                 : runtimeConfig.providerExecutionPolicy,
+              // 压缩与脱敏共用同一份按供应商合并后的策略。
+              String(model.providerId),
             ),
         }),
     });

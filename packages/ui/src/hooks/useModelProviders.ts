@@ -37,7 +37,7 @@ export function useModelProviders(target: {
   /** 没有本地 workspace 时展示给用户的本地化错误文案。 */
   connectivityUnavailableMessage?: string;
 }) {
-  const { providerSettingsService } = useServices();
+  const { providerSettingsService, settingService } = useServices();
   const providerSettingsRead = useProviderSettingsServiceView(providerSettingsService);
   const providerSettingsView =
     providerSettingsRead.state.status === "ready" ? providerSettingsRead.state.view : null;
@@ -160,8 +160,20 @@ export function useModelProviders(target: {
         providerSettingsService,
       });
       commitProviderSettingsView(view);
+      // 删除供应商后其上下文/脱敏覆盖立即失效；经原设置写队列清理，避免遗留死数据。
+      try {
+        const settings = await settingService.get();
+        if (settings.providerExecutionPolicy?.providers?.[id]) {
+          await settingService.update({
+            providerExecutionPolicy: { providers: { [id]: {} } },
+          });
+        }
+      } catch (error) {
+        // 清理失败不阻塞删除：覆盖只是不再参与解析的死数据，留告警排查。
+        logger.warn("[useModelProviders] 清理已删除供应商的策略覆盖失败", error);
+      }
     },
-    [commitProviderSettingsView, providerSettingsService],
+    [commitProviderSettingsView, providerSettingsService, settingService],
   );
 
   const reorderProviderModels = useCallback(
