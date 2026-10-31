@@ -15,10 +15,17 @@ import { ModelProviderSection } from "@/settings/ModelProviderSection.js";
 import { ConfirmDialogHost } from "@/ConfirmDialog.js";
 import { applyTheme } from "@/useTheme.js";
 import { fixture, PROVIDER_ID } from "./model-provider-settings-service.js";
+import { privacyObservationRequests } from "./provider-privacy-observations.js";
 
 const key = "lcode-test-provider-global-policy";
 let settings = appSettingsSchema.parse(JSON.parse(sessionStorage.getItem(key) ?? "{}"));
 let reads = 0;
+let observationRevision = 0;
+const usageProviderQueries: string[] = [];
+const liveProviders = new URLSearchParams(location.search).has("liveProviders");
+let nextUsageGate: Promise<void> | undefined;
+let releaseUsage: (() => void) | undefined;
+const observations = new URLSearchParams(location.search).has("observations");
 const metric = {
   requestCount: 2,
   successCount: 2,
@@ -79,8 +86,14 @@ const services = {
   usageStatsService: {
     async getProviderUsageSnapshot(request: { range: "24h" | "7d" | "30d"; providerId?: string }) {
       reads++;
+      usageProviderQueries.push(request.providerId ?? "@all");
+      const gate = nextUsageGate;
+      nextUsageGate = undefined;
+      if (gate) await gate;
+      if (new URLSearchParams(location.search).has("usageUnavailable"))
+        throw new Error("fixture usage unavailable");
       const now = Date.now();
-      return providerUsageSnapshotSchema.parse({
+      const snapshot = providerUsageSnapshotSchema.parse({
         source: "agent-db",
         range: request.range,
         generatedAt: now,
@@ -95,37 +108,51 @@ const services = {
         models: [],
         offset: 0,
         limit: 100,
-        totalRequests: 2,
-        requests: [0, 1].map((index) => ({
-          id: `fixture-request-${index}`,
-          sessionId: "fixture-context-session",
-          providerId: request.providerId ?? (index === 0 ? PROVIDER_ID : "oauth:fixture"),
-          modelId: "builtin-a",
-          authChannelId: null,
-          accountConnectionId: null,
-          querySource: "main_turn",
-          status: "completed",
-          startedAt: now - 2000 + index * 1000,
-          durationMs: 2000,
-          timeToFirstTokenMs: 100,
-          totalTokens: 1000,
-          inputTokens: 800,
-          outputTokens: 200,
-          retryCount: 0,
-          errorCode: null,
-          contextUsedTokens: 32000 + index * 8000,
-          contextWindowTokens: index === 0 ? null : 128000,
-          contextPolicy: { thresholdTokens: 96000, workingTargetTokens: 96000 },
-          privacy: {
-            revision: "a".repeat(64),
-            maskedValues: 1,
-            maskedPlaces: 2,
-            maskingMs: 3,
-            inputBytes: 1200,
-            sentBytes: 1100,
-          },
-        })),
+        totalRequests: observations ? 6 : 2,
+        requests: observations
+          ? privacyObservationRequests(
+              request.providerId ?? PROVIDER_ID,
+              now,
+              observationRevision,
+              new URLSearchParams(location.search).has("unknownContext"),
+            )
+          : [0, 1].map((index) => ({
+              id: `fixture-request-${index}`,
+              sessionId: "fixture-context-session",
+              providerId:
+                (liveProviders ? undefined : request.providerId) ??
+                (index === 0 ? PROVIDER_ID : "oauth:fixture"),
+              modelId: "builtin-a",
+              authChannelId: null,
+              accountConnectionId: null,
+              querySource: "main_turn",
+              status: "completed",
+              startedAt: now - 2000 + index * 1000,
+              durationMs: 2000,
+              timeToFirstTokenMs: 100,
+              totalTokens: 1000,
+              inputTokens: 800,
+              outputTokens: 200,
+              retryCount: 0,
+              errorCode: null,
+              contextUsedTokens: 32000 + index * 8000,
+              contextWindowTokens: index === 0 ? null : 128000,
+              contextPolicy: { thresholdTokens: 96000, workingTargetTokens: 96000 },
+              privacy: {
+                revision: "a".repeat(64),
+                maskedValues: 1,
+                maskedPlaces: 2,
+                maskingMs: 3,
+                inputBytes: 1200,
+                sentBytes: 1100,
+              },
+            })),
       });
+      if (!liveProviders) return snapshot;
+      const requests = snapshot.requests.filter(
+        (row) => !request.providerId || row.providerId === request.providerId,
+      );
+      return { ...snapshot, requests, totalRequests: requests.length };
     },
   },
 } as unknown as IServiceAccessor;
@@ -134,6 +161,25 @@ Object.assign(window, {
     settings: () => settings,
     view: () => fixture.service.getView(),
     reads: () => reads,
+    advanceObservation: () => observationRevision++,
+    usageProviderQueries: () => [...usageProviderQueries],
+    createProvider: (providerName: string) =>
+      fixture.service.createPersonalProvider({ providerName }),
+    renameProvider: async (id: string, providerName: string) => {
+      const view = await fixture.service.getView();
+      const provider = view.providers.find((v) => v.providerId === id);
+      if (!provider) throw new Error("Fixture provider missing");
+      return fixture.service.savePersonalProviderOverlay(id, provider.personalConfig ?? {}, {
+        providerName,
+      });
+    },
+    deleteProvider: (id: string) => fixture.service.deletePersonalProvider(id),
+    deferNextUsage: () => {
+      nextUsageGate = new Promise<void>((done) => {
+        releaseUsage = done;
+      });
+    },
+    releaseUsage: () => releaseUsage?.(),
   },
 });
 const params = new URLSearchParams(location.search);

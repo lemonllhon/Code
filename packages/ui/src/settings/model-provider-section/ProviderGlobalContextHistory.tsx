@@ -1,4 +1,6 @@
-import { lazy, useState } from "react";
+import { lazy, useState, type ReactNode } from "react";
+import type { ProviderUsageSnapshot } from "@lcode/shared";
+import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
 import { useProviderUsageStats } from "@/hooks/useProviderUsageStats.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Card, CardContent } from "@/components/ui/card.js";
@@ -12,6 +14,7 @@ import {
 } from "@/components/ui/select.js";
 import { UsageChartLoadBoundary } from "@/settings/usage-stats/UsageChartLoadBoundary.js";
 import { useProviderManagementCopy } from "./providerManagementCopy.js";
+import { ProviderRequestObservationCard } from "./ProviderRequestObservationCard.js";
 const Chart = lazy(() =>
   import("@/v4/composer/SessionContextTrendChart.js").then((v) => ({
     default: v.SessionContextTrendChart,
@@ -25,16 +28,34 @@ const Chart = lazy(() =>
 export function ProviderGlobalContextHistory({
   providerId,
   providerName,
+  renderPolicy,
+  currentProviders,
 }: {
   providerId?: string;
   providerName?: string;
+  currentProviders?: readonly Pick<ProviderSettingsFormProvider, "providerId" | "providerName">[];
+  renderPolicy?: (
+    requests: ProviderUsageSnapshot["requests"],
+    loading: boolean,
+    error: boolean,
+  ) => ReactNode;
 } = {}) {
   const m = useProviderManagementCopy(),
     { locale } = useLCodeIntl();
   const [range, setRange] = useState<"24h" | "7d" | "30d">("7d");
   const [selectedProvider, setSelectedProvider] = useState("@all"),
     [session, setSession] = useState("@all");
-  const provider = providerId ?? selectedProvider;
+  const providers = currentProviders ?? [];
+  const provider =
+    providerId ??
+    (selectedProvider === "@all" || providers.some((v) => v.providerId === selectedProvider)
+      ? selectedProvider
+      : "@all");
+  // 历史账本不是当前目录；删除时同步退休选择，避免同 ID 重建后复活旧筛选或继续查询失效 ID。
+  if (!providerId && selectedProvider !== provider) {
+    setSelectedProvider("@all");
+    setSession("@all");
+  }
   const usage = useProviderUsageStats({
     connectionType: "all",
     range,
@@ -45,35 +66,52 @@ export function ProviderGlobalContextHistory({
   const records = (snapshot?.requests ?? []).filter(
     (v) =>
       ["main_turn", "subagent", "workflow_child"].includes(v.querySource) &&
-      v.status === "completed" &&
-      v.contextUsedTokens != null,
+      v.status === "completed",
   );
-  const sessions = [...new Set(records.map((v) => v.sessionId))];
-  const selected = sessions.includes(session) ? session : "@all";
+  // 只从同一批账本派生可读会话标识，不另查标题，也不把采样数冒充会话总请求量。
+  const sessionGroups = new Map<string, { id: string; count: number; latest: number }>();
+  for (const record of records) {
+    const group = sessionGroups.get(record.sessionId);
+    if (group) {
+      group.count++;
+      group.latest = Math.max(group.latest, record.startedAt);
+    } else
+      sessionGroups.set(record.sessionId, {
+        id: record.sessionId,
+        count: 1,
+        latest: record.startedAt,
+      });
+  }
+  const sessions = [...sessionGroups.values()].sort((a, b) => b.latest - a.latest);
+  const selected = sessionGroups.has(session) ? session : "@all";
+  const date = new Intl.DateTimeFormat(locale, {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  const numbers = new Intl.NumberFormat(locale);
+  const sessionLabel = (group: { latest: number; count: number }) =>
+    `${date.format(group.latest)} · ${numbers.format(group.count)} ${m("sampledRequests")}`;
   const requests = records
     .filter((v) => selected === "@all" || v.sessionId === selected)
     .sort((a, b) => a.startedAt - b.startedAt);
-  const samples = requests.map((v) => ({
-    id: v.id,
-    timestamp: v.startedAt,
-    kind: "request" as const,
-    tokenSource: "provider_usage" as const,
-    usedTokens: v.contextUsedTokens!,
-    maxTokens: v.contextWindowTokens ?? null,
-    modelId: v.modelId,
-    providerId: v.providerId,
-    ...(v.contextPolicy ? { contextPolicy: v.contextPolicy } : {}),
-    ...(v.privacy ? { privacy: v.privacy } : {}),
-  }));
-  const providers = [
-    ...new Set([
-      ...(snapshot?.providers ?? []).map((v) => v.providerId),
-      ...(snapshot?.requests ?? []).map((v) => v.providerId),
-      ...(provider !== "@all" ? [provider] : []),
-    ]),
-  ];
-  const n = (v: number | null | undefined) =>
-    v == null ? m("unknown") : new Intl.NumberFormat(locale).format(v);
+  const samples = requests
+    .filter((v) => v.contextUsedTokens != null)
+    .map((v) => ({
+      id: v.id,
+      timestamp: v.startedAt,
+      kind: "request" as const,
+      tokenSource: "provider_usage" as const,
+      usedTokens: v.contextUsedTokens!,
+      maxTokens: v.contextWindowTokens ?? null,
+      modelId: v.modelId,
+      providerId: v.providerId,
+      ...(v.contextPolicy ? { contextPolicy: v.contextPolicy } : {}),
+      ...(v.privacy ? { privacy: v.privacy } : {}),
+    }));
+  const n = (v: number | null | undefined) => (v == null ? m("unknown") : numbers.format(v));
   return (
     <div
       className="space-y-3"
@@ -104,13 +142,33 @@ export function ProviderGlobalContextHistory({
             }}
           >
             <SelectTrigger aria-label={m("provider")} className="w-full min-w-0">
-              <SelectValue />
+              <SelectValue>
+                <span className="truncate">
+                  {provider === "@all"
+                    ? m("allProviders")
+                    : providers.find((v) => v.providerId === provider)?.providerName?.trim() ||
+                      provider}
+                </span>
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="@all">{m("allProviders")}</SelectItem>
-              {providers.map((id) => (
-                <SelectItem key={id} value={id}>
-                  {id}
+              {providers.map((entry) => (
+                <SelectItem
+                  key={entry.providerId}
+                  value={entry.providerId}
+                  textValue={entry.providerName?.trim() || entry.providerId}
+                  data-provider-id={entry.providerId}
+                >
+                  <span className="block min-w-0 space-y-1">
+                    <span className="block">{entry.providerName?.trim() || entry.providerId}</span>
+                    {entry.providerName?.trim() &&
+                    entry.providerName.trim() !== entry.providerId ? (
+                      <span className="block break-all text-ui-xs text-foreground-subtle">
+                        {entry.providerId}
+                      </span>
+                    ) : null}
+                  </span>
                 </SelectItem>
               ))}
             </SelectContent>
@@ -118,13 +176,29 @@ export function ProviderGlobalContextHistory({
         )}
         <Select value={selected} onValueChange={setSession}>
           <SelectTrigger aria-label={m("session")} className="w-full min-w-0">
-            <SelectValue />
+            <SelectValue>
+              <span className="truncate">
+                {selected === "@all"
+                  ? m("allSessions")
+                  : sessionLabel(sessionGroups.get(selected)!)}
+              </span>
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="@all">{m("allSessions")}</SelectItem>
-            {sessions.map((id) => (
-              <SelectItem key={id} value={id}>
-                {id}
+            {sessions.map((group) => (
+              <SelectItem
+                key={group.id}
+                value={group.id}
+                textValue={sessionLabel(group)}
+                data-session-id={group.id}
+              >
+                <span className="block min-w-0 space-y-1">
+                  <span className="block">{sessionLabel(group)}</span>
+                  <span className="block break-all text-ui-xs text-foreground-subtle">
+                    {group.id}
+                  </span>
+                </span>
               </SelectItem>
             ))}
           </SelectContent>
@@ -135,6 +209,9 @@ export function ProviderGlobalContextHistory({
           ? `${m("providerTrendHelp")}${providerName ? ` · ${providerName}` : ""}`
           : m("trendHelp")}
       </p>
+      {!providerId ? (
+        <p className="text-ui-xs text-foreground-subtle">{m("providerCatalogHelp")}</p>
+      ) : null}
       <Card size="sm" className="min-w-0">
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -145,6 +222,21 @@ export function ProviderGlobalContextHistory({
               {m("viewUsage")}
             </Button>
           </div>
+          {snapshot ? (
+            <p
+              data-testid="provider-context-sample-summary"
+              className="text-ui-caption text-foreground-subtle"
+            >
+              {n(new Set(requests.map((v) => v.sessionId)).size)} {m("sampledSessions")} ·{" "}
+              {n(samples.length)} {m("plottedRequests")}
+              {requests.length > samples.length ? (
+                <>
+                  {" "}
+                  · {n(requests.length - samples.length)} {m("unknownContextRequests")}
+                </>
+              ) : null}
+            </p>
+          ) : null}
           {samples.length ? (
             <UsageChartLoadBoundary
               scope="global-context-history"
@@ -161,7 +253,13 @@ export function ProviderGlobalContextHistory({
             </UsageChartLoadBoundary>
           ) : (
             <p role="status" className="text-ui-caption text-foreground-subtle">
-              {usage.loading ? m("loading") : usage.error ? m("unavailable") : m("empty")}
+              {usage.loading
+                ? m("loading")
+                : usage.error
+                  ? m("unavailable")
+                  : requests.length
+                    ? m("noContextSamples")
+                    : m("empty")}
             </p>
           )}
           <p className="text-ui-xs text-foreground-subtle">
@@ -180,29 +278,15 @@ export function ProviderGlobalContextHistory({
             .slice(-6)
             .reverse()
             .map((v) => (
-              <Card key={v.id} size="sm" className="min-w-0">
-                <CardContent className="space-y-1 text-ui-caption">
-                  <p className="break-all font-medium">
-                    {v.providerId} · {v.modelId}
-                  </p>
-                  <p className="break-all text-foreground-subtle">
-                    {v.sessionId} · {new Date(v.startedAt).toLocaleString(locale)}
-                  </p>
-                  <p className="break-words font-mono">
-                    {m("requestTokens")}: {n(v.contextUsedTokens)} / {n(v.contextWindowTokens)}
-                  </p>
-                  <p>
-                    {m("threshold")}:{" "}
-                    {v.contextPolicy?.enabled === false
-                      ? m("disabled")
-                      : n(v.contextPolicy?.thresholdTokens)}
-                  </p>
-                </CardContent>
-              </Card>
+              <ProviderRequestObservationCard key={v.id} request={v} />
             ))}
         </div>
       ) : null}
+      {requests.length ? (
+        <p className="text-ui-xs text-foreground-subtle">{m("privacyObservationHelp")}</p>
+      ) : null}
       <p className="text-ui-xs text-foreground-subtle">{m("retention")}</p>
+      {renderPolicy?.([...requests].reverse(), usage.loading, Boolean(usage.error))}
     </div>
   );
 }

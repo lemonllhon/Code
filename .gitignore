@@ -123,6 +123,7 @@ nul
 !/packages/web/test/project-sidebar-removal.test.mjs
 !/packages/web/test/sidebar-context-menu-review.test.mjs
 !/packages/web/test/remote-directory-picker.test.mjs
+!/packages/web/test/provider-privacy-observations.test.mjs
 !/packages/web/test/fixtures/
 /packages/web/test/fixtures/*
 !/packages/web/test/fixtures/renderer-resource-warnings.html
@@ -135,6 +136,7 @@ nul
 !/packages/web/test/fixtures/task-handoff.tsx
 !/packages/web/test/fixtures/mixed-project-menu.tsx
 !/packages/web/test/fixtures/mixed-project-devices.tsx
+!/packages/web/test/fixtures/provider-privacy-observations.ts
 # 七色全局主题、生产 timeline 和独立窗口的永久品控回归。
 !/packages/web/test/sidebar-animation.test.mjs
 !/packages/web/test/fixtures/sidebar-animation.html

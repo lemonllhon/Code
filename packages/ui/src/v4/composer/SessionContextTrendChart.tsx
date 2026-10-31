@@ -23,6 +23,14 @@ export function SessionContextTrendChart({
   const threshold = intl.formatMessage({ id: "settings.providerManagement.threshold" });
   const used = intl.formatMessage({ id: "chat.contextTrend.used" });
   const capacity = intl.formatMessage({ id: "chat.contextTrend.capacity" });
+  // 独立采样只隐藏连线；Recharts 默认白色 Dot 还会继承零透明描边，必须单独设置主题色与不透明度。
+  const dot = (series: string) => ({
+    r: 3,
+    fill: `var(--color-${series})`,
+    stroke: `var(--color-${series})`,
+    strokeOpacity: 1,
+    fillOpacity: 1,
+  });
   return (
     <ChartContainer
       className="h-56 min-w-0 w-full max-w-full"
@@ -102,7 +110,8 @@ export function SessionContextTrendChart({
           stroke="var(--color-usedTokens)"
           strokeWidth={2}
           strokeOpacity={disconnected ? 0 : 1}
-          dot={disconnected ? { r: 3 } : false}
+          dot={dot("usedTokens")}
+          activeDot={{ ...dot("usedTokens"), r: 5 }}
           isAnimationActive={false}
         />
         <Line
@@ -111,7 +120,8 @@ export function SessionContextTrendChart({
           stroke="var(--color-thresholdTokens)"
           strokeDasharray="2 3"
           strokeOpacity={disconnected ? 0 : 1}
-          dot={disconnected ? { r: 2 } : false}
+          dot={dot("thresholdTokens")}
+          activeDot={{ ...dot("thresholdTokens"), r: 5 }}
           connectNulls={false}
           isAnimationActive={false}
         />
@@ -121,7 +131,8 @@ export function SessionContextTrendChart({
           stroke="var(--color-maxTokens)"
           strokeDasharray="4 4"
           strokeOpacity={disconnected ? 0 : 1}
-          dot={{ r: 3 }}
+          dot={dot("maxTokens")}
+          activeDot={{ ...dot("maxTokens"), r: 5 }}
           connectNulls={false}
           isAnimationActive={false}
         />

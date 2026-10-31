@@ -13,12 +13,15 @@ import { ProviderPolicyEditor } from "./ProviderPolicyEditor.js";
 import { ProviderPrivacyControl } from "./ProviderPrivacyControl.js";
 import { ProviderGlobalContextHistory } from "./ProviderGlobalContextHistory.js";
 import { useProviderManagementCopy } from "./providerManagementCopy.js";
+import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
 export function ProviderGlobalPolicyDialog({
   open,
   onOpenChange,
+  currentProviders,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  currentProviders: readonly Pick<ProviderSettingsFormProvider, "providerId" | "providerName">[];
 }) {
   const { settings, update } = useSettings();
   const { settingService } = useServices();
@@ -47,7 +50,7 @@ export function ProviderGlobalPolicyDialog({
             </TabsList>
           </div>
           <TabsContent value="trend" className="min-w-0">
-            <ProviderGlobalContextHistory />
+            <ProviderGlobalContextHistory currentProviders={currentProviders} />
           </TabsContent>
           {(["context", "privacy"] as const).map((section) => (
             <TabsContent key={section} value={section} className="min-w-0">

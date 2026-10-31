@@ -132,7 +132,7 @@ test(
     await history.getByText("test · builtin-a", { exact: true }).waitFor();
     const untouched = await page.evaluate(() => window.__providerManagement.settings());
     await history.getByRole("combobox", { name: "选择会话", exact: true }).click();
-    await page.getByRole("option", { name: "fixture-context-session", exact: true }).click();
+    await page.locator('[role="option"][data-session-id="fixture-context-session"]').click();
     assert.deepEqual(
       await page.evaluate(() => window.__providerManagement.settings()),
       untouched,
@@ -265,6 +265,20 @@ test(
       await tabs
         .getByRole("tab", { name: english ? "Context & privacy" : "上下文与隐私", exact: true })
         .click();
+      const dots = management.locator('[data-slot="chart"] .recharts-line-dots circle');
+      await dots.first().waitFor({ state: "attached" });
+      const colors = await dots.evaluateAll((values) =>
+        values.map((v) => ({
+          fill: getComputedStyle(v).fill,
+          opacity: getComputedStyle(v).strokeOpacity,
+        })),
+      );
+      assert.ok(
+        colors.every(
+          (v) => v.fill !== "rgb(255, 255, 255)" && v.fill !== "none" && v.opacity === "1",
+        ),
+        `${theme}: independent sample colors stay visible`,
+      );
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         `${theme}: page width`,

@@ -3,14 +3,15 @@ import {
   resolveProviderExecutionPolicyForProvider,
   type EffectiveProviderExecutionPolicy,
   type ProviderExecutionPolicyOverride,
+  type ProviderUsageSnapshot,
 } from "@lcode/shared";
 import { useSettings } from "@/hooks/useSettingService.js";
-import { useProviderUsageStats } from "@/hooks/useProviderUsageStats.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
 import { Button } from "@/components/ui/button.js";
 import { Card, CardContent } from "@/components/ui/card.js";
 import { ProviderGlobalContextHistory } from "./ProviderGlobalContextHistory.js";
+import { ProviderPrivacyObservation } from "./ProviderPrivacyObservation.js";
 import { ProviderPolicyEditor } from "./ProviderPolicyEditor.js";
 import { useProviderManagementCopy } from "./providerManagementCopy.js";
 
@@ -148,17 +149,22 @@ function ProviderPolicySection({
   );
 }
 
-function ContextObservation({
-  policy,
-}: {
-  policy: { enabled?: boolean; thresholdTokens: number; workingTargetTokens: number } | undefined;
-}) {
+function ContextObservation({ request }: { request?: ProviderUsageSnapshot["requests"][number] }) {
   const m = useProviderManagementCopy();
   const { locale } = useLCodeIntl();
   const n = (value: number) => new Intl.NumberFormat(locale).format(value);
+  const policy = request?.contextPolicy;
   return (
     <div className="space-y-1 border-t border-border pt-2">
       <p className="text-ui-caption text-foreground-subtle">{m("lastObservation")}</p>
+      {request ? (
+        <time
+          className="block text-ui-xs text-foreground-subtle"
+          dateTime={new Date(request.startedAt).toISOString()}
+        >
+          {new Date(request.startedAt).toLocaleString(locale)}
+        </time>
+      ) : null}
       {policy ? (
         <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 text-ui-caption @min-[32rem]:grid-cols-2">
           <dt className="text-foreground-subtle">{m("threshold")}</dt>
@@ -169,44 +175,27 @@ function ContextObservation({
           <dd className="font-mono">{n(policy.workingTargetTokens)}</dd>
         </dl>
       ) : (
-        <p className="text-ui-caption text-foreground-subtle">{m("noObservation")}</p>
+        <p className="text-ui-caption text-foreground-subtle">{m("contextUnobserved")}</p>
       )}
     </div>
   );
 }
 
-function PrivacyObservation({
-  observation,
-}: {
-  observation:
-    | {
-        maskedPlaces: number;
-        maskingMs: number;
-        inputBytes: number;
-        sentBytes: number;
-      }
-    | undefined;
-}) {
+function PrivacyObservation({ request }: { request?: ProviderUsageSnapshot["requests"][number] }) {
   const m = useProviderManagementCopy();
   const { locale } = useLCodeIntl();
-  const n = (value: number) => new Intl.NumberFormat(locale).format(value);
   return (
     <div className="space-y-1 border-t border-border pt-2">
       <p className="text-ui-caption text-foreground-subtle">{m("lastObservation")}</p>
-      {observation ? (
-        <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 text-ui-caption @min-[32rem]:grid-cols-2">
-          <dt className="text-foreground-subtle">{m("masked")}</dt>
-          <dd className="font-mono">{n(observation.maskedPlaces)}</dd>
-          <dt className="text-foreground-subtle">{m("maskingMs")}</dt>
-          <dd className="font-mono">{n(Math.round(observation.maskingMs))} ms</dd>
-          <dt className="text-foreground-subtle">{m("bytes")}</dt>
-          <dd className="break-words font-mono">
-            {n(observation.inputBytes)} / {n(observation.sentBytes)}
-          </dd>
-        </dl>
-      ) : (
-        <p className="text-ui-caption text-foreground-subtle">{m("noObservation")}</p>
-      )}
+      {request ? (
+        <time
+          className="block text-ui-xs text-foreground-subtle"
+          dateTime={new Date(request.startedAt).toISOString()}
+        >
+          {new Date(request.startedAt).toLocaleString(locale)}
+        </time>
+      ) : null}
+      <ProviderPrivacyObservation observation={request?.privacy} />
     </div>
   );
 }
@@ -214,14 +203,6 @@ function PrivacyObservation({
 /** 供应商详情：只展示和编辑当前供应商的作用域；全局设置在独立入口。 */
 export function ProviderPolicyPanel({ provider }: { provider: ProviderSettingsFormProvider }) {
   const m = useProviderManagementCopy();
-  const usage = useProviderUsageStats({
-    connectionType: "all",
-    providerId: provider.providerId,
-    range: "7d",
-    limit: 100,
-  });
-  const latestContext = usage.snapshot?.requests.find((v) => v.contextPolicy)?.contextPolicy;
-  const latestPrivacy = usage.snapshot?.requests.find((v) => v.privacy)?.privacy;
   return (
     <div
       className="min-w-0 space-y-3"
@@ -232,13 +213,26 @@ export function ProviderPolicyPanel({ provider }: { provider: ProviderSettingsFo
       <ProviderGlobalContextHistory
         providerId={provider.providerId}
         providerName={provider.providerName ?? provider.providerId}
+        // 辅助调用可能晚于主请求且零命中；摘要与卡片共用会话快照和刷新入口。
+        renderPolicy={(requests, loading, error) => (
+          <>
+            <ProviderPolicySection providerId={provider.providerId} section="context">
+              {loading || error ? (
+                <p role="status">{m(error ? "unavailable" : "loading")}</p>
+              ) : (
+                <ContextObservation request={requests.find((v) => v.contextPolicy)} />
+              )}
+            </ProviderPolicySection>
+            <ProviderPolicySection providerId={provider.providerId} section="privacy">
+              {loading || error ? (
+                <p role="status">{m(error ? "unavailable" : "loading")}</p>
+              ) : (
+                <PrivacyObservation request={requests.find((v) => v.privacy)} />
+              )}
+            </ProviderPolicySection>
+          </>
+        )}
       />
-      <ProviderPolicySection providerId={provider.providerId} section="context">
-        <ContextObservation policy={latestContext} />
-      </ProviderPolicySection>
-      <ProviderPolicySection providerId={provider.providerId} section="privacy">
-        <PrivacyObservation observation={latestPrivacy} />
-      </ProviderPolicySection>
     </div>
   );
 }

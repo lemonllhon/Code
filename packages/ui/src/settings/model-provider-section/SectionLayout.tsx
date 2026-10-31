@@ -99,7 +99,16 @@ export function ModelProviderSectionLayout({
         </div>
       </div>
       {globalOpen ? (
-        <ProviderGlobalPolicyDialog open={globalOpen} onOpenChange={setGlobalOpen} />
+        <ProviderGlobalPolicyDialog
+          open={globalOpen}
+          onOpenChange={setGlobalOpen}
+          currentProviders={navigationGroups.flatMap((group) =>
+            group.items.map((item) => ({
+              providerId: item.provider.providerId,
+              providerName: item.label,
+            })),
+          )}
+        />
       ) : null}
 
       <div className="overflow-clip rounded-xl border border-border bg-card">
