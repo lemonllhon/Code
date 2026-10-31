@@ -18,7 +18,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select.js";
-import { useClaudeSessionMigration } from "@/hooks/useClaudeSessionMigration.js";
+import { useSessionMigration } from "@/hooks/useSessionMigration.js";
+import { SessionMigrationSourceFields } from "@/settings/SessionMigrationSourceFields.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { MigrationCandidatesCard } from "@/settings/MigrationCandidatesCard.js";
 
@@ -35,6 +36,7 @@ export function MigrationSection({
   isDesktop?: boolean;
 }) {
   const { intl, locale } = useLCodeIntl();
+  const migration = useSessionMigration({ workspacePath, workspaceIdentity, isDesktop });
   const {
     supportState,
     workspaceFilterMode,
@@ -58,11 +60,7 @@ export function MigrationSection({
     toggleSessionSelection,
     selectAllSessions,
     clearSelectedSessions,
-  } = useClaudeSessionMigration({
-    workspacePath,
-    workspaceIdentity,
-    isDesktop,
-  });
+  } = migration;
 
   const dateTimeFormatter = useMemo(
     () =>
@@ -87,7 +85,7 @@ export function MigrationSection({
               type="button"
               size="sm"
               variant="outline"
-              disabled={!supportState.supported || isScanning}
+              disabled={!migration.canScan || migration.isBusy}
               onClick={() => {
                 void scan();
               }}
@@ -118,33 +116,36 @@ export function MigrationSection({
             </Alert>
           ) : null}
 
+          <SessionMigrationSourceFields migration={migration} />
           <div className="grid gap-4 xl:grid-cols-3">
-            <div className="space-y-2">
-              <div className="text-ui-base font-medium text-foreground">
-                {intl.formatMessage({ id: "settings.migration.workspaceFilterLabel" })}
-              </div>
-              <Select
-                value={workspaceFilterMode}
-                disabled={!supportState.supported || isScanning || isImporting}
-                onValueChange={(value) =>
-                  setWorkspaceFilterMode(value as (typeof WORKSPACE_FILTER_OPTIONS)[number])
-                }
-              >
-                <SelectTrigger size="lg" className="w-full justify-between">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">
-                    {intl.formatMessage({ id: "settings.migration.workspaceFilter.all" })}
-                  </SelectItem>
-                  {hasCurrentWorkspaceFilter ? (
-                    <SelectItem value="current">
-                      {intl.formatMessage({ id: "settings.migration.workspaceFilter.current" })}
+            {migration.provider !== "chatgpt" ? (
+              <div className="space-y-2">
+                <div className="text-ui-base font-medium text-foreground">
+                  {intl.formatMessage({ id: "settings.migration.workspaceFilterLabel" })}
+                </div>
+                <Select
+                  value={workspaceFilterMode}
+                  disabled={!supportState.supported || isScanning || isImporting}
+                  onValueChange={(value) =>
+                    setWorkspaceFilterMode(value as (typeof WORKSPACE_FILTER_OPTIONS)[number])
+                  }
+                >
+                  <SelectTrigger size="lg" className="w-full justify-between">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">
+                      {intl.formatMessage({ id: "settings.migration.workspaceFilter.all" })}
                     </SelectItem>
-                  ) : null}
-                </SelectContent>
-              </Select>
-            </div>
+                    {hasCurrentWorkspaceFilter ? (
+                      <SelectItem value="current">
+                        {intl.formatMessage({ id: "settings.migration.workspaceFilter.current" })}
+                      </SelectItem>
+                    ) : null}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
 
             <div className="space-y-2">
               <div className="text-ui-base font-medium text-foreground">
@@ -214,6 +215,7 @@ export function MigrationSection({
         importError={importError}
         lastImportResult={lastImportResult}
         isImporting={isImporting}
+        isScanning={isScanning}
         dateTimeFormatter={dateTimeFormatter}
         onToggleSelection={toggleSessionSelection}
         onSelectAll={selectAllSessions}

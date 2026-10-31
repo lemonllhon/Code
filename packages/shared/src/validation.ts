@@ -488,7 +488,7 @@ export const hostLogResponseSchema = z.object({
 
 export { lcodeProviderSchema };
 
-export const lcodeTaskMigrationSourceSchema = z.enum(["claudeCode"]);
+export const lcodeTaskMigrationSourceSchema = z.enum(["claudeCode", "codex", "chatgpt"]);
 
 export const hostAgentProcessSpawnedResponseSchema = z.object({
   agentEntrySha256: z

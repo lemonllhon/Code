@@ -1,24 +1,25 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LCodeImportSessionsResult, LCodeImportableSessionCandidate } from "@lcode/shared";
+import { useSessionMigrationSource } from "@/hooks/useSessionMigrationSource.js";
 import { logger } from "@/logger.js";
 import { useLCodeTaskService } from "@/hooks/useLCodeTaskService.js";
 import { useTabStoreApi } from "@/store/TabStoreProvider.js";
 import { invalidateTaskQueryCacheByScopes } from "@/store/taskQueryCacheStore.js";
 
-export type ClaudeMigrationRange = "all" | "7d" | "30d" | "90d";
-type ClaudeMigrationWorkspaceFilterMode = "all" | "current";
+export type SessionMigrationRange = "all" | "7d" | "30d" | "90d";
+type SessionMigrationWorkspaceFilterMode = "all" | "current";
 
 const DEFAULT_LIMIT = 100;
 const MAX_SCAN_LIMIT = 500;
 export const UNLIMITED_SCAN_LIMIT_INPUT = "unlimited";
 
-const RANGE_TO_DURATION_MS: Record<Exclude<ClaudeMigrationRange, "all">, number> = {
+const RANGE_TO_DURATION_MS: Record<Exclude<SessionMigrationRange, "all">, number> = {
   "7d": 7 * 24 * 60 * 60 * 1000,
   "30d": 30 * 24 * 60 * 60 * 1000,
   "90d": 90 * 24 * 60 * 60 * 1000,
 };
 
-function resolveModifiedSince(range: ClaudeMigrationRange): number | undefined {
+function resolveModifiedSince(range: SessionMigrationRange): number | undefined {
   if (range === "all") {
     return undefined;
   }
@@ -26,7 +27,7 @@ function resolveModifiedSince(range: ClaudeMigrationRange): number | undefined {
   return Date.now() - RANGE_TO_DURATION_MS[range];
 }
 
-function resolveClaudeMigrationScanLimit(limitInput: string): number | undefined {
+function resolveMigrationScanLimit(limitInput: string): number | undefined {
   if (limitInput === UNLIMITED_SCAN_LIMIT_INPUT) {
     return undefined;
   }
@@ -39,15 +40,15 @@ function resolveClaudeMigrationScanLimit(limitInput: string): number | undefined
   return Math.min(parsed, MAX_SCAN_LIMIT);
 }
 
-export interface ClaudeSessionMigrationSupportState {
+export interface SessionMigrationSupportState {
   supported: boolean;
   reason?: "desktopOnly";
 }
 
 function normalizeWorkspaceFilterMode(
-  mode: ClaudeMigrationWorkspaceFilterMode,
+  mode: SessionMigrationWorkspaceFilterMode,
   workspacePath: string | null,
-): ClaudeMigrationWorkspaceFilterMode {
+): SessionMigrationWorkspaceFilterMode {
   if (mode === "current" && !workspacePath) {
     return "all";
   }
@@ -55,7 +56,7 @@ function normalizeWorkspaceFilterMode(
   return mode;
 }
 
-export function useClaudeSessionMigration(params: {
+export function useSessionMigration(params: {
   workspacePath: string | null;
   workspaceIdentity?: string;
   isDesktop?: boolean;
@@ -67,8 +68,8 @@ export function useClaudeSessionMigration(params: {
   );
   const tabStoreApi = useTabStoreApi();
   const [workspaceFilterModeState, setWorkspaceFilterModeState] =
-    useState<ClaudeMigrationWorkspaceFilterMode>("all");
-  const [range, setRange] = useState<ClaudeMigrationRange>("30d");
+    useState<SessionMigrationWorkspaceFilterMode>("all");
+  const [range, setRange] = useState<SessionMigrationRange>("30d");
   const [limitInput, setLimitInput] = useState(String(DEFAULT_LIMIT));
   const [candidates, setCandidates] = useState<LCodeImportableSessionCandidate[]>([]);
   const [selectedSessionIds, setSelectedSessionIds] = useState<string[]>([]);
@@ -77,6 +78,33 @@ export function useClaudeSessionMigration(params: {
   const [lastImportResult, setLastImportResult] = useState<LCodeImportSessionsResult | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const revision = useRef(0);
+  const operation = useRef(false);
+  const resetCandidates = useCallback(() => {
+    revision.current += 1;
+    setCandidates([]);
+    setSelectedSessionIds([]);
+    setLastImportResult(null);
+    setScanError(null);
+    setImportError(null);
+  }, []);
+  useEffect(() => {
+    resetCandidates();
+  }, [lcodeTaskService, params.workspacePath, params.workspaceIdentity, resetCandidates]);
+  useEffect(
+    () => () => {
+      revision.current += 1;
+    },
+    [],
+  );
+  const source = useSessionMigrationSource({
+    ...params,
+    operation,
+    revision,
+    resetCandidates,
+    setScanError,
+  });
+  const { provider, exportFile, targetWorkspacePath, isReadingFile } = source;
 
   const workspaceFilterMode = useMemo(
     () => normalizeWorkspaceFilterMode(workspaceFilterModeState, params.workspacePath),
@@ -84,18 +112,24 @@ export function useClaudeSessionMigration(params: {
   );
 
   const effectiveWorkspacePath = useMemo(
-    () => (workspaceFilterMode === "current" ? (params.workspacePath ?? undefined) : undefined),
-    [workspaceFilterMode, params.workspacePath],
+    () =>
+      provider === "chatgpt"
+        ? targetWorkspacePath.trim() || undefined
+        : workspaceFilterMode === "current"
+          ? (params.workspacePath ?? undefined)
+          : undefined,
+    [provider, targetWorkspacePath, workspaceFilterMode, params.workspacePath],
   );
   const effectiveWorkspaceIdentity = useMemo(
     () =>
-      workspaceFilterMode === "current" ? params.workspaceIdentity?.trim() || undefined : undefined,
-    [params.workspaceIdentity, workspaceFilterMode],
+      effectiveWorkspacePath === params.workspacePath
+        ? params.workspaceIdentity?.trim() || undefined
+        : undefined,
+    [params.workspaceIdentity, params.workspacePath, effectiveWorkspacePath],
   );
 
-  const supportState = useMemo<ClaudeSessionMigrationSupportState>(() => {
-    // 关键业务逻辑：Claude 原生历史迁移读取的是“当前机器上的 ~/.claude/projects”。
-    // 因此这里只拦 web 场景；workspace 现在只是可选筛选条件，不再决定能力是否可用。
+  const supportState = useMemo<SessionMigrationSupportState>(() => {
+    // 原生历史读取当前设备，文件导入复用同一 Host；手机仅恢复已导入的会话。
     if (!params.isDesktop) {
       return {
         supported: false,
@@ -108,13 +142,14 @@ export function useClaudeSessionMigration(params: {
     };
   }, [params.isDesktop]);
 
-  const scanLimit = useMemo(() => resolveClaudeMigrationScanLimit(limitInput), [limitInput]);
+  const scanLimit = useMemo(() => resolveMigrationScanLimit(limitInput), [limitInput]);
 
   const setWorkspaceFilterMode = useCallback(
-    (mode: ClaudeMigrationWorkspaceFilterMode) => {
+    (mode: SessionMigrationWorkspaceFilterMode) => {
+      resetCandidates();
       setWorkspaceFilterModeState(normalizeWorkspaceFilterMode(mode, params.workspacePath));
     },
-    [params.workspacePath],
+    [params.workspacePath, resetCandidates],
   );
 
   const toggleSessionSelection = useCallback((sessionId: string) => {
@@ -136,23 +171,28 @@ export function useClaudeSessionMigration(params: {
   }, []);
 
   const scan = useCallback(async () => {
-    if (!supportState.supported) {
+    if (!supportState.supported || operation.current) {
       return;
     }
 
+    operation.current = true;
+    const requestRevision = ++revision.current;
     setIsScanning(true);
     setScanError(null);
 
     try {
       logger.info(
-        `[Migration] 开始扫描 Claude 原生历史 workspaceFilter=${effectiveWorkspacePath ?? "all"} range=${range} limit=${scanLimit ?? "unlimited"}`,
+        `[Migration] 开始扫描 外部历史 workspaceFilter=${effectiveWorkspacePath ?? "all"} range=${range} limit=${scanLimit ?? "unlimited"}`,
       );
-      const nextCandidates = await lcodeTaskService.scanImportableClaudeSessions({
+      const nextCandidates = await lcodeTaskService.scanImportableSessions({
+        provider,
+        ...(provider === "chatgpt" ? { chatgptJson: exportFile?.json } : {}),
         workspacePath: effectiveWorkspacePath,
         ...(effectiveWorkspaceIdentity ? { workspaceIdentity: effectiveWorkspaceIdentity } : {}),
         modifiedSince: resolveModifiedSince(range),
         ...(scanLimit === undefined ? {} : { limit: scanLimit }),
       });
+      if (revision.current !== requestRevision) return;
       setCandidates(nextCandidates);
       // 关键业务逻辑：重扫后只保留仍然可见的勾选项。
       // 这样用户调筛选条件或刷新结果时，不会把已经不在当前列表里的旧 session 混进导入请求。
@@ -162,17 +202,20 @@ export function useClaudeSessionMigration(params: {
         ),
       );
       logger.info(
-        `[Migration] Claude 原生历史扫描完成 workspaceFilter=${effectiveWorkspacePath ?? "all"} count=${nextCandidates.length}`,
+        `[Migration] 外部历史扫描完成 workspaceFilter=${effectiveWorkspacePath ?? "all"} count=${nextCandidates.length}`,
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      logger.error("[Migration] 扫描 Claude 原生历史失败", error);
-      setScanError(message);
+      logger.error("[Migration] 扫描 外部历史失败", error);
+      if (revision.current === requestRevision) setScanError(message);
     } finally {
+      operation.current = false;
       setIsScanning(false);
     }
   }, [
     lcodeTaskService,
+    provider,
+    exportFile,
     effectiveWorkspaceIdentity,
     effectiveWorkspacePath,
     range,
@@ -182,22 +225,27 @@ export function useClaudeSessionMigration(params: {
 
   const importSessions = useCallback(
     async (sessionIds: string[]) => {
-      if (!supportState.supported || sessionIds.length === 0) {
+      if (!supportState.supported || sessionIds.length === 0 || operation.current) {
         return null;
       }
 
+      operation.current = true;
+      const requestRevision = revision.current;
       setIsImporting(true);
       setImportError(null);
 
       try {
         logger.info(
-          `[Migration] 开始导入 Claude 原生历史 workspaceFilter=${effectiveWorkspacePath ?? "all"} selected=${sessionIds.length}`,
+          `[Migration] 开始导入 外部历史 workspaceFilter=${effectiveWorkspacePath ?? "all"} selected=${sessionIds.length}`,
         );
-        const result = await lcodeTaskService.importClaudeSessions({
+        const result = await lcodeTaskService.importSessions({
+          provider,
+          ...(provider === "chatgpt" ? { chatgptJson: exportFile?.json } : {}),
           workspacePath: effectiveWorkspacePath,
           ...(effectiveWorkspaceIdentity ? { workspaceIdentity: effectiveWorkspaceIdentity } : {}),
           sessionIds,
         });
+        if (revision.current !== requestRevision) return result;
         setLastImportResult(result);
         const handledSessionIds = new Set([
           ...result.imported.map((item) => item.sessionId),
@@ -214,27 +262,33 @@ export function useClaudeSessionMigration(params: {
           // 改成局部失效后，仍然能让新导入任务出现在侧边栏，同时避免把无关 workspace 一起带着刷新。
           const importedWorkspaceScopes = result.imported.map((item) => ({
             workspacePath: item.workspacePath,
+            workspaceIdentity: effectiveWorkspaceIdentity,
           }));
           for (const workspacePath of importedWorkspacePaths) {
-            tabStoreApi.getState().ensureWorkspaceTab(workspacePath);
+            tabStoreApi
+              .getState()
+              .ensureWorkspaceTab(workspacePath, { workspaceIdentity: effectiveWorkspaceIdentity });
           }
           invalidateTaskQueryCacheByScopes(importedWorkspaceScopes);
         }
         logger.info(
-          `[Migration] Claude 原生历史导入完成 workspaceFilter=${effectiveWorkspacePath ?? "all"} imported=${result.imported.length} skipped=${result.skipped.length} failed=${result.failed.length}`,
+          `[Migration] 外部历史导入完成 workspaceFilter=${effectiveWorkspacePath ?? "all"} imported=${result.imported.length} skipped=${result.skipped.length} failed=${result.failed.length}`,
         );
         return result;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        logger.error("[Migration] 导入 Claude 原生历史失败", error);
-        setImportError(message);
+        logger.error("[Migration] 导入 外部历史失败", error);
+        if (revision.current === requestRevision) setImportError(message);
         return null;
       } finally {
+        operation.current = false;
         setIsImporting(false);
       }
     },
     [
       lcodeTaskService,
+      provider,
+      exportFile,
       effectiveWorkspaceIdentity,
       effectiveWorkspacePath,
       supportState.supported,
@@ -247,6 +301,12 @@ export function useClaudeSessionMigration(params: {
   }, [importSessions, selectedSessionIds]);
 
   return {
+    ...source,
+    exportFileName: exportFile?.name,
+    isBusy: isScanning || isImporting || isReadingFile,
+    canScan:
+      supportState.supported &&
+      (provider !== "chatgpt" || Boolean(exportFile && effectiveWorkspacePath)),
     supportState,
     workspaceFilterMode,
     setWorkspaceFilterMode,

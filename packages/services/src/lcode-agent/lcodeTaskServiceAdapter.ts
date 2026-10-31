@@ -12,6 +12,7 @@ import {
 import {
   coalesceConsecutiveLCodeAssistants,
   createSessionTraceId,
+  sessionImportRequestSchema,
   decodeCustomModelValue,
   deriveLCodeTaskStatusFromSessionSnapshot,
   extractPlanStepsFromToolInput,
@@ -58,6 +59,8 @@ import {
   type LCodeGoalVerificationTimelineMeta,
   type LCodeImportSessionsResult,
   type LCodeImportableSessionCandidate,
+  type SessionImportScan,
+  type SessionImportRequest,
   type LCodeUsage,
   type LCodePersistedMessage,
   type LCodePersistedMessagePart,
@@ -145,9 +148,9 @@ import {
   createHostCommandEnvelope,
   sendHostCasCommandV4,
 } from "./lcodeV4HostCommand.js";
-import { claudeNativeSessionImportRepo } from "#src/session/claude-native/claudeNativeSessionImportRepo.js";
+import { scanExternalSessions } from "#src/session/sessionImportSources.js";
 import { importClaudeNativeSessions } from "#src/session/claude-native/claudeNativeSessionImportService.js";
-import { buildImportedClaudeTaskId } from "#src/session/claude-native/buildImportedClaudeTaskFile.js";
+import { buildImportedTaskId } from "#src/session/claude-native/buildImportedClaudeTaskFile.js";
 import {
   readLegacyImportedClaudeHistory,
   repairImportedClaudeSessionSnapshot,
@@ -1769,6 +1772,7 @@ export function createLCodeTaskServiceAdapter(
     agentService.disposeAll();
   }
 
+  let sessionImportQueue: Promise<void> = Promise.resolve();
   const service: ILCodeTaskService & {
     disposeAll(): void;
     disposeAllAndWait(): Promise<void>;
@@ -2625,14 +2629,7 @@ export function createLCodeTaskServiceAdapter(
       modifiedSince?: number;
       limit?: number;
     }): Promise<LCodeImportableSessionCandidate[]> {
-      // legacy ACP 下线后 scanImportableClaudeSessions 被留成空桩，迁移向导扫不到 ~/.claude/projects。
-      // workspaceIdentity 仅影响导入落盘目录，扫描仍按 jsonl 内 cwd 与可选 workspacePath 过滤。
-      void params.workspaceIdentity;
-      return claudeNativeSessionImportRepo.scanImportableSessions({
-        workspacePath: params.workspacePath,
-        modifiedSince: params.modifiedSince,
-        limit: params.limit,
-      });
+      return service.scanImportableSessions({ ...params, provider: "claude" });
     },
 
     async importClaudeSessions(params: {
@@ -2640,52 +2637,74 @@ export function createLCodeTaskServiceAdapter(
       workspaceIdentity?: string;
       sessionIds: string[];
     }): Promise<LCodeImportSessionsResult> {
-      return importClaudeNativeSessions({
-        taskIndexRepo,
-        workspacePath: params.workspacePath,
-        workspaceIdentity: params.workspaceIdentity,
-        sessionIds: params.sessionIds,
-        createImportedSession: async (source) => {
-          const targetWorkspaceIdentity = params.workspacePath
-            ? params.workspaceIdentity
-            : undefined;
-          const snapshot = await options.lcodeAgentService.createSession({
-            workspacePath: source.workspacePath,
-            workspaceIdentity: targetWorkspaceIdentity,
-            sessionId: buildImportedClaudeTaskId(source.workspacePath, source.sessionId),
-            sessionTraceId: createSessionTraceId(),
-            persistence: "immediate",
-            importedHistory: {
-              source: "claudeCode",
-              title: source.title,
-              createdAt: source.createdAt,
-              updatedAt: source.updatedAt,
-              messages: source.messages.map((message) => ({
-                role: message.role,
-                content: message.content,
-                timestamp: message.timestamp,
-              })),
-            },
-          });
-          const meta = await syncTaskIndexSnapshot(snapshot);
-          // 导入后的任务必须是真实 LCode session，setModel/sendPrompt 才能继续命中 runtime。
-          // 同时保留 migrationSource，避免任务列表把 Claude Code 迁移历史当成本地新会话。
-          return syncTaskIndexMeta({ ...meta, migrationSource: "claudeCode" });
-        },
-        onTaskImported: (meta) => {
-          rememberIndexedTaskMeta(meta);
-          emitWorkspaceTaskListChanged(
-            {
-              workspacePath: meta.workspacePath,
-              workspaceIdentity: meta.workspaceIdentity,
-              taskId: meta.taskId,
-            },
-            meta,
-            // 导入沿用 task_meta_changed 旧语义。
-            "task_meta_changed",
-          );
-        },
-      });
+      return service.importSessions({ ...params, provider: "claude" });
+    },
+
+    async scanImportableSessions(
+      params: SessionImportScan,
+    ): Promise<LCodeImportableSessionCandidate[]> {
+      return scanExternalSessions(params);
+    },
+
+    async importSessions(params: SessionImportRequest): Promise<LCodeImportSessionsResult> {
+      params = sessionImportRequestSchema.parse(params);
+      const operation = sessionImportQueue.then(() =>
+        importClaudeNativeSessions({
+          taskIndexRepo,
+          ...params,
+          createImportedSession: async (source) => {
+            const targetWorkspaceIdentity = params.workspacePath
+              ? params.workspaceIdentity
+              : undefined;
+            const snapshot = await options.lcodeAgentService.createSession({
+              workspacePath: source.workspacePath,
+              workspaceIdentity: targetWorkspaceIdentity,
+              sessionId: buildImportedTaskId({
+                ...source,
+                workspaceIdentity: targetWorkspaceIdentity,
+              }),
+              sessionTraceId: createSessionTraceId(),
+              persistence: "immediate",
+              importedHistory: {
+                source: source.provider === "claude" ? "claudeCode" : source.provider,
+                title: source.title,
+                createdAt: source.createdAt,
+                updatedAt: source.updatedAt,
+                messages: source.messages.map((message) => ({
+                  role: message.role,
+                  content: message.content,
+                  timestamp: message.timestamp,
+                })),
+              },
+            });
+            const meta = await syncTaskIndexSnapshot(snapshot);
+            // 导入后的任务必须是真实 LCode session，setModel/sendPrompt 才能继续命中 runtime。
+            // 同时保留 migrationSource，避免任务列表把 Claude Code 迁移历史当成本地新会话。
+            return syncTaskIndexMeta({
+              ...meta,
+              migrationSource: source.provider === "claude" ? "claudeCode" : source.provider,
+            });
+          },
+          onTaskImported: (meta) => {
+            rememberIndexedTaskMeta(meta);
+            emitWorkspaceTaskListChanged(
+              {
+                workspacePath: meta.workspacePath,
+                workspaceIdentity: meta.workspaceIdentity,
+                taskId: meta.taskId,
+              },
+              meta,
+              // 导入沿用 task_meta_changed 旧语义。
+              "task_meta_changed",
+            );
+          },
+        }),
+      );
+      sessionImportQueue = operation.then(
+        () => undefined,
+        () => undefined,
+      );
+      return operation;
     },
 
     async setMode(params): Promise<void> {

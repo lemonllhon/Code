@@ -9,11 +9,9 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import type {
-  ClaudeMigrationRange,
-  useClaudeSessionMigration,
-} from "@/hooks/useClaudeSessionMigration.js";
-import { UNLIMITED_SCAN_LIMIT_INPUT } from "@/hooks/useClaudeSessionMigration.js";
+import type { SessionMigrationRange, useSessionMigration } from "@/hooks/useSessionMigration.js";
+import { UNLIMITED_SCAN_LIMIT_INPUT } from "@/hooks/useSessionMigration.js";
+import { SessionMigrationSourceFields } from "@/settings/SessionMigrationSourceFields.js";
 import { SettingsSyncSelectionStep } from "@/settings-sync/SettingsSyncSelectionStep.js";
 import type { useSettingsSync } from "@/hooks/useSettingsSync.js";
 import { Badge } from "@/components/ui/badge.js";
@@ -70,7 +68,7 @@ export function createInitialFinishExecutionState(): FinishExecutionState {
 }
 
 export function OnboardingSessionsStep(props: {
-  migration: ReturnType<typeof useClaudeSessionMigration>;
+  migration: ReturnType<typeof useSessionMigration>;
   workspaceCandidates: OnboardingWorkspaceCandidate[];
   selectedWorkspacePaths: string[];
   onToggleWorkspace: (workspacePath: string) => void;
@@ -84,10 +82,12 @@ export function OnboardingSessionsStep(props: {
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col gap-6">
+      <SessionMigrationSourceFields migration={props.migration} />
       <div className="flex flex-wrap items-center gap-3">
         <Select
           value={props.migration.range}
-          onValueChange={(value) => props.migration.setRange(value as ClaudeMigrationRange)}
+          disabled={props.migration.isBusy}
+          onValueChange={(value) => props.migration.setRange(value as SessionMigrationRange)}
         >
           <SelectTrigger size="lg" className="h-9 justify-between text-ui-base">
             <SelectValue />
@@ -109,6 +109,7 @@ export function OnboardingSessionsStep(props: {
         </Select>
         <Select
           value={props.migration.limitInput}
+          disabled={props.migration.isBusy}
           onValueChange={(value) => {
             props.migration.setLimitInput(value);
           }}
@@ -131,7 +132,7 @@ export function OnboardingSessionsStep(props: {
           variant="secondary"
           size="lg"
           className="h-9 min-w-0 px-4 text-ui-base"
-          disabled={!props.migration.supportState.supported || props.migration.isScanning}
+          disabled={!props.migration.canScan || props.migration.isBusy}
           onClick={() => {
             void props.migration.scan();
           }}

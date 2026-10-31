@@ -1,7 +1,7 @@
 /* eslint-disable max-lines -- onboarding 弹窗集中编排欢迎页、会话迁移、外部导入和最终执行状态，拆开会增加跨步骤状态传递复杂度 */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog.js";
-import { useClaudeSessionMigration } from "@/hooks/useClaudeSessionMigration.js";
+import { useSessionMigration } from "@/hooks/useSessionMigration.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useSettingsSync } from "@/hooks/useSettingsSync.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -58,8 +58,9 @@ export function OnboardingDialog(props: {
     workspacePath: props.workspacePath,
     workspaceIdentity: props.workspaceIdentity,
   });
-  const sessionMigration = useClaudeSessionMigration({
+  const sessionMigration = useSessionMigration({
     workspacePath: props.workspacePath ?? null,
+    workspaceIdentity: props.workspaceIdentity,
     isDesktop: props.isDesktop,
   });
   const onboardingDialogRequested = useLCodeStore((state) => state.onboardingDialogRequested);
@@ -194,7 +195,7 @@ export function OnboardingDialog(props: {
       !shouldAutoScanOnboardingSessions({
         view,
         wizardStep,
-        supported: sessionMigration.supportState.supported,
+        supported: sessionMigration.canScan,
         isScanning: sessionMigration.isScanning,
         candidateCount: sessionMigration.candidates.length,
         scanError: sessionMigration.scanError,

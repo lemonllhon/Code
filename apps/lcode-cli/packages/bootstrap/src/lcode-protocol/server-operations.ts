@@ -1049,12 +1049,12 @@ async function persistImportedSessionHistory(params: {
   const now = Date.now();
   const createdAt =
     importedHistory.createdAt ??
-    (importedHistory.source === "claudeCode"
+    (importedHistory.source !== "sharedContext"
       ? importedHistory.messages[0]?.timestamp
       : undefined) ??
     now;
   const updatedAt =
-    importedHistory.source === "claudeCode"
+    importedHistory.source !== "sharedContext"
       ? (importedHistory.updatedAt ?? importedHistory.messages.at(-1)?.timestamp ?? createdAt)
       : createdAt;
   // 历史导入不执行模型；未绑定时保留消息内容，不能要求当前选择或伪造消息来源。

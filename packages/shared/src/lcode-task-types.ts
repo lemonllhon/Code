@@ -83,8 +83,8 @@ export interface LCodeTaskCreateResult extends LCodeTaskMeta {
   initialSlashCommands?: LCodeSlashCommand[];
 }
 
-/** 外部原生 session 导入的来源 provider；与 agent runtime 的 LCodeProvider 解耦，当前仅 Claude Code。 */
-export type LCodeImportSessionSourceProvider = "claude";
+/** 外部历史来源，与当前会话的模型供应商和运行时解耦。 */
+export type LCodeImportSessionSourceProvider = "claude" | "codex" | "chatgpt";
 
 /** 外部原生 session 的导入候选。 */
 export interface LCodeImportableSessionCandidate {

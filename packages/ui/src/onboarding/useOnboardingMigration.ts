@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SettingsSyncSelection } from "@lcode/shared";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { getPathLeaf } from "@/lib/path.js";
-import type { useClaudeSessionMigration } from "@/hooks/useClaudeSessionMigration.js";
+import type { useSessionMigration } from "@/hooks/useSessionMigration.js";
 import type { useSettingsSync } from "@/hooks/useSettingsSync.js";
 import {
   createInitialFinishExecutionState,
@@ -33,7 +33,7 @@ export function shouldAutoScanOnboardingSessions(params: {
 
 function groupWorkspaceCandidates(
   workspacePaths: string[],
-  allCandidates: ReturnType<typeof useClaudeSessionMigration>["candidates"],
+  allCandidates: ReturnType<typeof useSessionMigration>["candidates"],
 ) {
   return workspacePaths.flatMap((workspacePath) => {
     const matches = allCandidates.filter((candidate) => candidate.workspacePath === workspacePath);
@@ -56,7 +56,7 @@ export function useOnboardingMigration(
   wizardStep: OnboardingWizardStep,
   selectedWorkspacePaths: string[],
   additionalSettingsSelections: SettingsSyncSelection[],
-  sessionMigration: ReturnType<typeof useClaudeSessionMigration>,
+  sessionMigration: ReturnType<typeof useSessionMigration>,
   agentsFileMigration: OnboardingAgentsFileMigrationState,
   settingsSync: ReturnType<typeof useSettingsSync>,
   options: { includeSettingsSelections?: boolean } = {},

@@ -57,8 +57,8 @@ export interface LCodeGlmAgentModelStateUpdatePayload {
     tokens: number;
   };
 }
-/** 外部历史迁移来源。当前只落 Claude Code，后续其它来源继续在这里扩展。 */
-export type LCodeTaskMigrationSource = "claudeCode";
+/** 外部历史迁移来源。 */
+export type LCodeTaskMigrationSource = "claudeCode" | "codex" | "chatgpt";
 export type LCodeTaskGoalStatus = "active" | "paused" | "budget_limited" | "complete";
 export type LCodeTaskTargetChangedAction =
   | "set"
@@ -306,7 +306,7 @@ export interface LCodeTaskMeta {
   runtimeEpoch?: number;
   /** 创建此 task 时使用的 agent provider，缺省视为 "glm"（旧数据兼容） */
   provider?: LCodeProvider;
-  /** 迁移来源；普通新建任务为空，用于识别 Claude Code 原生历史导入。 */
+  /** 迁移来源；普通新建任务为空。 */
   migrationSource?: LCodeTaskMigrationSource;
   /**
    * cron 身份标记：该 session 属于哪条 automation。

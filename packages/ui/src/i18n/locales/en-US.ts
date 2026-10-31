@@ -1124,7 +1124,8 @@ const enUS: Record<string, string> = {
   "occupationOnboarding.reviewMode.draft-and-reviewDescription":
     "Generate a draft and open the review window automatically. Both generating modes consume model quota.",
   "occupationOnboarding.migration": "Migrate conversations",
-  "occupationOnboarding.migrationDescription": "Migrate conversation history from Claude Code",
+  "occupationOnboarding.migrationDescription":
+    "Migrate conversation history from Claude Code, Codex, or ChatGPT",
   "occupationOnboarding.memory": "Enable Workspace Memory",
   "occupationOnboarding.memoryDescription": "Let LCode remember your preferences and work context.",
   "occupationOnboarding.sessionRecall": "Enable automatic history recall",
@@ -3355,20 +3356,30 @@ const enUS: Record<string, string> = {
   "sidebar.settings.theme.inkpurple": "Ink Purple",
   "sidebar.settings.theme.cinnabar": "Cinnabar Red",
   "settings.migration.title": "Migration",
-  "settings.migration.sectionTitle": "Claude History Migration",
+  "settings.migration.sectionTitle": "Conversation History Migration",
   "settings.migration.sectionDescription":
-    "Scan native Claude Code history on this machine, optionally filter by workspace and activity window, then import the selected sessions into their matching LCode task lists.",
-  "settings.migration.badge.localOnly": "Local Claude records",
+    "Scan Claude Code or Codex history, or choose a ChatGPT export, then import selected conversations into LCode to continue chatting.",
+  "settings.migration.source": "Conversation source",
+  "settings.migration.exportFile": "ChatGPT export JSON",
+  "settings.migration.chatgptHint":
+    "Export your ChatGPT data, extract the ZIP, and choose conversations.json or a numbered conversation JSON (up to 32 MiB). Only text from the current branch is imported into the target directory.",
+  "settings.migration.targetWorkspace": "Target working directory",
+  "settings.migration.chooseDirectory": "Choose directory",
+  "settings.migration.fileTooLarge":
+    "File exceeds 32 MiB. Split the export or select a numbered conversation JSON.",
+  "settings.migration.reason.workspace_path_missing":
+    "Target working directory is missing or is not a directory",
+  "settings.migration.badge.localOnly": "External history",
   "settings.migration.badge.manualOnly": "Manual only",
   "settings.migration.currentWorkspace": "Current workspace",
   "settings.migration.currentWorkspaceDescription":
-    "This is only an optional filter. If you do not choose the current workspace, the scan covers all Claude records.",
+    "This is an optional filter for native history. ChatGPT conversations require a target working directory.",
   "settings.migration.workspaceEmpty":
     "No active workspace on this page. You can still scan all records.",
   "settings.migration.sourceDirectory": "Source directory",
   "settings.migration.noticeTitle": "How migration works",
   "settings.migration.noticeDescription":
-    "Migration copies the native jsonl files and generates minimal task snapshots. Without a workspace filter, the scan covers all Claude records and imports each session back into its own source workspace.",
+    "Source files remain unchanged. Claude Code and Codex use their original working directories; ChatGPT uses the chosen target. Visible text is preserved; account settings, permissions, and attachment files are excluded.",
   "settings.migration.unsupported.title": "Migration is unavailable here",
   "settings.migration.unsupported.desktopOnly": "Migration is currently available on desktop only.",
   "settings.migration.filtersTitle": "Filters",
@@ -3386,7 +3397,7 @@ const enUS: Record<string, string> = {
   "settings.migration.limitHint": "This scan will return up to {max} sessions.",
   "settings.migration.scan": "Scan sessions",
   "settings.migration.scanFailedTitle": "Scan failed",
-  "settings.migration.scanFailedDescription": "Failed to read Claude native history: {error}",
+  "settings.migration.scanFailedDescription": "Failed to read conversation history: {error}",
   "settings.migration.candidatesTitle": "Candidates",
   "settings.migration.candidatesDescription":
     "Select one or more sessions to import. Each imported session is written back into the task list for its own workspace.",

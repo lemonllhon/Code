@@ -4,7 +4,7 @@ import type {
   LCodeImportableSessionCandidate,
   LCodeImportedSessionSkippedItem,
 } from "@lcode/shared";
-import type { ClaudeSessionMigrationSupportState } from "@/hooks/useClaudeSessionMigration.js";
+import type { SessionMigrationSupportState } from "@/hooks/useSessionMigration.js";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert.js";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
@@ -21,6 +21,8 @@ function getKnownReasonLabel(
       id: "settings.migration.reason.session_not_found_or_workspace_mismatch",
     });
   }
+  if (reason === "workspace_path_missing")
+    return intl.formatMessage({ id: "settings.migration.reason.workspace_path_missing" });
 
   return reason;
 }
@@ -76,19 +78,21 @@ export function MigrationCandidatesCard({
   importError,
   lastImportResult,
   isImporting,
+  isScanning = false,
   dateTimeFormatter,
   onToggleSelection,
   onSelectAll,
   onClearSelection,
   onImportSelected,
 }: {
-  supportState: ClaudeSessionMigrationSupportState;
+  supportState: SessionMigrationSupportState;
   candidates: LCodeImportableSessionCandidate[];
   selectedSessionIds: string[];
   selectedCount: number;
   importError: string | null;
   lastImportResult: LCodeImportSessionsResult | null;
   isImporting: boolean;
+  isScanning?: boolean;
   dateTimeFormatter: Intl.DateTimeFormat;
   onToggleSelection: (sessionId: string) => void;
   onSelectAll: () => void;
@@ -128,7 +132,9 @@ export function MigrationCandidatesCard({
               type="button"
               size="sm"
               variant="outline"
-              disabled={!supportState.supported || candidates.length === 0 || isImporting}
+              disabled={
+                !supportState.supported || candidates.length === 0 || isImporting || isScanning
+              }
               onClick={onSelectAll}
             >
               {intl.formatMessage({ id: "settings.migration.selectAll" })}
@@ -137,7 +143,7 @@ export function MigrationCandidatesCard({
               type="button"
               size="sm"
               variant="outline"
-              disabled={selectedCount === 0 || isImporting}
+              disabled={selectedCount === 0 || isImporting || isScanning}
               onClick={onClearSelection}
             >
               {intl.formatMessage({ id: "settings.migration.clearSelection" })}
@@ -145,7 +151,7 @@ export function MigrationCandidatesCard({
             <Button
               type="button"
               size="sm"
-              disabled={!supportState.supported || selectedCount === 0 || isImporting}
+              disabled={!supportState.supported || selectedCount === 0 || isImporting || isScanning}
               onClick={onImportSelected}
             >
               {isImporting ? (
@@ -209,7 +215,8 @@ export function MigrationCandidatesCard({
                 <button
                   key={candidate.sessionId}
                   type="button"
-                  disabled={isImporting}
+                  disabled={isImporting || isScanning}
+                  aria-pressed={isSelected}
                   className={cn(
                     "w-full rounded-lg border px-3 py-3 text-left transition-colors",
                     isSelected

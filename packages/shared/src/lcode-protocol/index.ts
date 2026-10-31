@@ -840,7 +840,7 @@ export type LCodeSessionImportMessage = z.infer<typeof lcodeSessionImportMessage
 export const lcodeSessionImportHistorySchema = z.discriminatedUnion("source", [
   z
     .object({
-      source: z.literal("claudeCode"),
+      source: z.enum(["claudeCode", "codex", "chatgpt"]),
       title: z.string().optional(),
       createdAt: timestampMsSchema.optional(),
       updatedAt: timestampMsSchema.optional(),

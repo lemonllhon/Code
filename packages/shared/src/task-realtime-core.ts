@@ -25,6 +25,8 @@ const lcodeTaskModeRealtimeValues = [
 ] as const satisfies readonly LCodeTaskMode[];
 const lcodeTaskMigrationSourceRealtimeValues = [
   "claudeCode",
+  "codex",
+  "chatgpt",
 ] as const satisfies readonly LCodeTaskMigrationSource[];
 const lcodeTaskChangeSummaryRealtimeSchema = z
   .object({

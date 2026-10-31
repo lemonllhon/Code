@@ -125,8 +125,11 @@ nul
 !/packages/web/test/sidebar-context-menu-review.test.mjs
 !/packages/web/test/remote-directory-picker.test.mjs
 !/packages/web/test/provider-privacy-observations.test.mjs
+!/packages/web/test/session-migration.test.mjs
 !/packages/web/test/fixtures/
 /packages/web/test/fixtures/*
+!/packages/web/test/fixtures/session-migration.html
+!/packages/web/test/fixtures/session-migration.tsx
 !/packages/web/test/fixtures/renderer-resource-warnings.html
 !/packages/web/test/fixtures/renderer-resource-warnings.tsx
 !/packages/web/test/fixtures/skill-usage-modes.html

@@ -6,6 +6,8 @@ import { createServiceDescriptor } from "#src/descriptors.js";
 import type {
   LCodeImportSessionsResult,
   LCodeImportableSessionCandidate,
+  SessionImportScan,
+  SessionImportRequest,
   LCodeSessionCompactResult,
   LCodeSessionGoalAction,
   LCodeSessionGoalResult,
@@ -529,7 +531,13 @@ export interface ILCodeTaskService {
     feedback: LCodeAssistantMessageFeedback | null;
   }): Promise<LCodeSessionFile>;
 
-  /** 扫描可导入的 Claude 原生 session；可选按 workspace 过滤。 */
+  /** 扫描外部历史候选；ChatGPT 需提供导出 JSON 与目标工作区。 */
+  scanImportableSessions(params: SessionImportScan): Promise<LCodeImportableSessionCandidate[]>;
+
+  /** 重新校验候选并导入真实可续聊 session，逐项返回结果。 */
+  importSessions(params: SessionImportRequest): Promise<LCodeImportSessionsResult>;
+
+  /** 兼容 Claude 原生 session 扫描；新调用使用通用入口。 */
   scanImportableClaudeSessions(params: {
     workspacePath?: string;
     workspaceIdentity?: string;
