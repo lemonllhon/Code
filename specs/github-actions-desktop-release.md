@@ -2,6 +2,19 @@
 
 ## 产品规则
 
+### v3.23.4 单层资源导航与辅助对话创建性能发行（2026-10-31）
+
+- 根 `package.json` 的桌面版本由 `3.23.3` 更新为 `3.23.4`（补丁版本）。
+- 发行包含 `v3.23.3` 之后全部 1 个提交：
+  - **单层资源导航**：`d832b167` 将右侧面板的双层「类别 + 资源」导航收敛为单层资源标签，Git、辅助对话、文件、浏览器、终端等已打开资源直接并列，Git 激活不再隐藏资源栏；全部标签列表与「＋」各保留一处，辅助对话菜单明确为「新建辅助对话」，切换已有标签只激活对应资源、不创建会话。工具动作区、Windows/Linux 窗控与窗口拖拽区域保持固定位置；标签单行收缩、标题截断并横向滚动，当前项保持可见；390px 手机 Web 沿用同一语义与全部标签列表。以新方案替换 `specs/right-side-workbench-and-git-review.md` 的类别导航展示规则，Git 子页、独立窗口与冷恢复不变量继续沿用。
+  - **辅助对话创建性能**：点击后立即呈现创建占位，创建状态由既有 `pendingCommandRegistry` 的命令生命周期派生，并新增 `createSelectionSideSession` 的持久查询与恢复绑定；V4 创建走专用注册快路径，不再等待 legacy snapshot 构建。会话存储新增增量 migration `0026-selection-context`：继承历史按源 message/part 内容摘要保存为不可变快照，child 只保存一个快照 attachment 并做 child-local 身份重映射，同 revision 与稳定边界直接复用清单，首次冻结后 `loadedDataBytes=0`；`store-fork` 改为事务内批量写入，删除遮罩在同一 SQL 事务内推进 child revision；bounded transcript、历史发现与输入证据仍只读取 child 物理内容。源正文解码缓存归 SQLite store 所有，最多 4 个快照、64 MiB，store 关闭时清空。新增 `specs/side-pane-navigation-and-side-chat-performance-plan.md`。
+  - **验证与基准**：`pnpm test:side-pane-windows` 40/40、`pnpm test:side-chat` 36/36 通过；`pnpm benchmark:side-chat` 以 1500 条消息、6000 个 parts、13,447,560 字节合成正文测得 30 次创建 p95 由 301.17 ms 降至 51.09 ms（-83.0%），每个 child 的物理 part JSON 由 13,448,048 B 降至 488 B；1/5/10 child 的共享快照路径 heapUsed/RSS 均低于物理复制。feature graph 127 个节点与新增 6 个源码 seed 校验通过。根/CLI typecheck、lint、架构检查（baseline/new/violations 均为 0）与格式检查通过；本轮 62 个变更/新增文件，约 +3,500/-700 行。
+- 库存根集合仍为 3039 项；`d832b167` 已同步更新根 `package.json`（新增 `test:side-chat` 与 `benchmark:side-chat` 脚本）和 `packages/ui/src/styles.css` 的库存摘要，本版重生成未改动内嵌 Worker 产物（保持 2382151 字节、哈希 `091027da…`），差异仅根 `package.json` 摘要随版本字段变化。通知仍为 1203 包版本 / 32 复制组件 / 18 原生归档，19 项记录缺口保留。
+- 新建附注 tag `v3.23.4`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.23.3 运行中编辑隔离、空状态浮层与 Codex 指令迁移发行（2026-10-31）
 
 - 根 `package.json` 的桌面版本由 `3.23.2` 更新为 `3.23.3`（补丁版本）。
