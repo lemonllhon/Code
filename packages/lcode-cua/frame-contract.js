@@ -41,7 +41,6 @@ const FRAME_REF_KEYS = new Set([
 const FRAME_REF_MAX_TEXT_LENGTH = 4096;
 // 压缩官方帧时的模型侧尺寸上限（与 core HOST_NODE_REPL_MODEL_IMAGE_MAX_DIMENSION 同值，
 // 但独立定义：provider 2000px 上限的归属在各自层，避免倒置耦合）。
-const FRAME_MODEL_IMAGE_MAX_DIMENSION = 2000;
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -214,8 +213,11 @@ export function attestOfficialCuaFrameContent(content, expectedKind) {
 
 // 压缩超限的官方帧栅格：复用宿主注入的 imageProcessorPort（与 core 归一化同一端口形状），
 // 压缩失败/端口缺失时原样保留（保留路径的底线是块不被丢弃，不是尺寸必然达标）。
-async function compressFrameImage(port, base64, mimeType, signal) {
+async function compressFrameImage(port, base64, mimeType, signal, dimensions) {
   if (!isPlainObject(port) || typeof port.prepareForModel !== "function") return undefined;
+  const { width, height } = dimensions ?? {};
+  if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0)
+    return undefined;
   try {
     const prepared = await port.prepareForModel(
       {
@@ -223,7 +225,8 @@ async function compressFrameImage(port, base64, mimeType, signal) {
         maxBase64Bytes: OFFICIAL_CUA_IMAGE_INLINE_BASE64_BYTES,
         // 项目 ImageProcessorPort 的预算必须同时约束原始字节与 base64 字节；漏传会被真实端口拒绝。
         maxRawBytes: OFFICIAL_CUA_IMAGE_INLINE_RAW_BYTES,
-        maxDimension: FRAME_MODEL_IMAGE_MAX_DIMENSION,
+        maxDimension: Math.max(width, height),
+        preserveDimensions: true,
         mediaType: typeof mimeType === "string" && mimeType ? mimeType : "image/png",
       },
       { signal },
@@ -236,6 +239,9 @@ async function compressFrameImage(port, base64, mimeType, signal) {
     }
     if (!Number.isSafeInteger(prepared.width) || prepared.width <= 0) return undefined;
     if (!Number.isSafeInteger(prepared.height) || prepared.height <= 0) return undefined;
+    // 模型归一化发生在 SDK 返回后；Helper 无法获知缩放尺寸。拒绝旧端口忽略约束的候选，
+    // 保证模型看到的每个像素仍与原始 imageToDesktop 映射一致。
+    if (prepared.width !== width || prepared.height !== height) return undefined;
     return { data, mimeType: prepared.mediaType, width: prepared.width, height: prepared.height };
   } catch (error) {
     // 取消要继续上抛（与 core 归一化层同一语义）；普通压缩失败按「保留原图」处理。
@@ -244,8 +250,7 @@ async function compressFrameImage(port, base64, mimeType, signal) {
   }
 }
 
-// 压缩会改变栅格尺寸；引用文本携带的宽高是模型的坐标契约，必须同步改写，
-// 否则压缩后模型按旧坐标系出坐标、指针系统性偏移。改写失败原样返回旧引用。
+// 编码压缩保持栅格尺寸；MIME 与 PNG envelope 必须同步反映实际编码。
 function refWithRasterEnvelope(refText, width, height, mimeType) {
   if (!Number.isSafeInteger(width) || width <= 0) return refText;
   if (!Number.isSafeInteger(height) || height <= 0) return refText;
@@ -301,7 +306,13 @@ export async function preserveOfficialCuaFrameResult(result, options) {
     let nextImage = image;
     let nextRef = ref;
     if (Buffer.byteLength(image.data, "utf8") > OFFICIAL_CUA_IMAGE_INLINE_BASE64_BYTES) {
-      const compressed = await compressFrameImage(port, image.data, image.mimeType, signal);
+      const compressed = await compressFrameImage(
+        port,
+        image.data,
+        image.mimeType,
+        signal,
+        parseFrameRef(ref.text),
+      );
       if (compressed) {
         nextImage = { type: "image", data: compressed.data, mimeType: compressed.mimeType };
         nextRef = refWithRasterEnvelope(
@@ -322,7 +333,7 @@ export async function preserveOfficialCuaFrameResult(result, options) {
     if (nextImage !== image || nextRef !== ref) changed = true;
     index += 1;
   }
-  // official 路径只允许超限压缩；压缩改变栅格时，ref 与 integrity envelope 必须同步描述新栅格。
+  // official 路径只允许超限的等尺寸压缩，不改变 Helper 原生坐标映射。
   return changed
     ? { ...result, content: nextContent, ...(nextMeta === undefined ? {} : { _meta: nextMeta }) }
     : result;

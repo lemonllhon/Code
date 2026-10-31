@@ -3,8 +3,15 @@ export const BOUNDED_WORKER_COMMAND = "--lcode-bounded-worker";
 // 同时用于普通 Node/Electron Node 和 SEA 的早期入口。源码和 capability 只从私有 IPC 接收。
 export const BOUNDED_WORKER_BOOTSTRAP = String.raw`
 const { Worker } = require("node:worker_threads");
-let worker, started = false;
-const send = (value) => { if (process.connected) process.send(value, () => {}); };
+let worker, started = false, delivery = Promise.resolve();
+// 大结果尚在 IPC 队列时 Worker 已可正常退出；必须等待发送回调，不能丢掉结果或错误。
+const send = value => {
+  delivery = delivery.then(() => new Promise(resolve => {
+    if (!process.connected) { resolve(); return; }
+    try { process.send(value, () => resolve()); } catch { resolve(); }
+  }));
+  return delivery;
+};
 const failure = error => send({kind:"error",name:String(error.name || "Error").slice(0,128),message:String(error.message || "Execution failed").slice(0,2000),code:typeof error.code === "string" ? error.code.slice(0,128) : undefined});
 const fits = (root, limit) => {
   let bytes = 0, nodes = 0; const ancestors = new Set();
@@ -43,11 +50,11 @@ process.once("message", (input) => {
       try {
         fits(value, input.maxMessageBytes);
         send({ kind: "message", value });
-      } catch (error) { failure(error); stop(); }
+      } catch (error) { void failure(error).finally(stop); }
     });
     worker.once("error", failure);
-    worker.once("exit", code => { process.exitCode = code; if (process.connected) process.disconnect(); });
-  } catch (error) { failure(error); process.exitCode = 1; process.disconnect(); }
+    worker.once("exit", code => { void delivery.finally(() => { process.exitCode = code; if (process.connected) process.disconnect(); }); });
+  } catch (error) { void failure(error).finally(() => { process.exitCode = 1; if (process.connected) process.disconnect(); }); }
 });
 if (!process.send || !process.connected) process.exitCode = 1;
 else send({kind:"online"});

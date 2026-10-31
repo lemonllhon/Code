@@ -275,6 +275,70 @@ async function expectCode(promise, code) {
   });
 }
 
+test("后台事件输入聚焦同一窗口一次并复核；语义动作和观察不切换焦点", async () => {
+  const fixture = createFixture();
+  fixture.app.isForeground = false;
+  fixture.window.active = false;
+  fixture.window.focus = async () => {
+    fixture.log.push(["target.focus"]);
+    fixture.app.isForeground = true;
+    fixture.window.active = true;
+  };
+  const producer = fixture.createProducer();
+  await observe(producer, "session-a", { include_screenshot: true });
+  await producer.dispatch(
+    "left_click",
+    { app_ref: appRef(), target: 1, return_state: "none" },
+    context(),
+  );
+  assert.equal(
+    fixture.log.some(([kind]) => kind === "target.focus"),
+    false,
+  );
+  await producer.dispatch(
+    "left_click",
+    { app_ref: appRef(), target: [30, 30], return_state: "none" },
+    context(),
+  );
+  await producer.dispatch("key", { app_ref: appRef(), text: "A", return_state: "none" }, context());
+  assert.equal(fixture.log.filter(([kind]) => kind === "target.focus").length, 1);
+  assert.equal(fixture.log.filter(([kind]) => kind === "input.click").length, 1);
+  assert.equal(fixture.log.filter(([kind]) => kind === "input.press").length, 1);
+});
+
+for (const failure of ["denied", "ineffective", "geometry", "missing"]) {
+  test(`聚焦 ${failure} 时不发送原始输入、不重试或切换到其他窗口`, async () => {
+    const fixture = createFixture();
+    fixture.app.isForeground = false;
+    fixture.window.active = false;
+    let attempts = 0;
+    fixture.window.focus = async () => {
+      attempts++;
+      if (failure === "denied") throw namedError("PlatformError", "foreground lock");
+      if (failure === "ineffective") return;
+      fixture.app.isForeground = true;
+      fixture.window.active = true;
+      if (failure === "geometry") fixture.window.bounds = { ...fixture.window.bounds, x: 100 };
+      if (failure === "missing") fixture.app._windows = [];
+    };
+    const producer = fixture.createProducer();
+    await observe(producer, "session-a", { include_screenshot: true });
+    await assert.rejects(
+      producer.dispatch("left_click", { app_ref: appRef(), target: [30, 30] }, context()),
+      (error) => {
+        assert.ok(["FOREGROUND_REQUIRED", "STALE_STATE"].includes(error.code));
+        assert.equal(error.actionSent, false);
+        return true;
+      },
+    );
+    assert.equal(attempts, 1);
+    assert.equal(
+      fixture.log.some(([kind]) => kind.startsWith("input.")),
+      false,
+    );
+  });
+}
+
 test("exports the complete 0.1.0 method vocabulary", () => {
   assert.deepEqual(XA11Y_PRODUCER_METHODS, [
     "list_apps",

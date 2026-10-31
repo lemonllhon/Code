@@ -31,7 +31,7 @@ const root =
 const { join } = await import("node:path");
 const { pathToFileURL } = await import("node:url");
 const { setupComputerUseRuntime } = await import(
-  pathToFileURL(join(root, "scripts", "computer-use-client.mjs")).href,
+  pathToFileURL(join(root, "scripts", "computer-use-client.mjs")).href
 );
 await setupComputerUseRuntime({ globals: globalThis });
 ```
@@ -97,7 +97,9 @@ interface Target {
   getAXState(options?: StateOptions): Promise<string>;
   getScreenshot(options?: ObservationOptions): Promise<Uint8Array>;
   getAXStateAndScreenshot(options?: StateOptions): Promise<StateAndScreenshot>;
-  elements(): Promise<{ index: number; kind: string; title: string | null; value: string | null; actions: string[] }[]>;
+  elements(): Promise<
+    { index: number; kind: string; title: string | null; value: string | null; actions: string[] }[]
+  >;
 
   paste(text: string, options?: PasteOptions): Promise<void>;
   click(target: number | Vec2, options?: ClickOptions): Promise<void>;
@@ -196,6 +198,14 @@ Action methods display nothing.
 
 ## Coordinates
 
+Observations and semantic actions stay in the background. Before event input
+(coordinates, keyboard or paste), the Helper focuses the bound window once and
+checks its identity, foreground state and geometry again. If it reports
+`FOREGROUND_REQUIRED`, do not repeat focus/input in a loop: use a suitable semantic
+action or ask the user to select that window. On `STALE_STATE`, observe again.
+Bind a known `window_id` when the app has chat, media or dialog sibling windows;
+do not switch to an unbound app to work around a stale window.
+
 Choose `x` and `y` only by looking at the current returned raster, with
 `0 <= x < width` and `0 <= y < height` for that raster. Submit those integers
 unchanged; CUA binds the current raster internally and owns every transform from
@@ -279,9 +289,9 @@ arguments object — the names below are its keys, not positional parameters:
 `get_app_state({ app_ref: { bundle_id: "com.apple.Notes" }, include_screenshot: true })`.
 
 Name an app as the OS lists it (Windows: the Start-menu name, not a window title).
-Nothing takes the user's focus, except on Windows: launching a non-packaged app
-does, and `include_screenshot=true` un-minimizes — a minimized tree is fully
-usable, so keep the default.
+Event input may focus the bound window as described above. Launching or restoring
+a window can also affect focus; prefer the accessibility tree when pixels are not
+needed.
 
 ```
 list_apps({})

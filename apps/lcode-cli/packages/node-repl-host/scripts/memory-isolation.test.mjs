@@ -47,6 +47,20 @@ test(
     assert.match(JSON.stringify(first), /first-success/);
     const fresh = await js("nodeRepl.write(typeof marker);");
     assert.match(JSON.stringify(fresh), /undefined/);
+    const combined = await js(
+      'const screenshot=new Uint8Array(3*1024*1024).fill(7);nodeRepl.emitImage(screenshot);({state:"fixture",screenshot});',
+    );
+    assert.equal(combined.isError, undefined);
+    assert.equal(
+      Buffer.from(combined.content.find((block) => block.type === "image").data, "base64")
+        .byteLength,
+      3 * 1024 * 1024,
+    );
+    assert.ok(
+      combined.content
+        .filter((block) => block.type === "text")
+        .every((block) => block.text.length < 3000),
+    );
     const expectFailure = async (code, timeoutMs) => {
       try {
         const result = await js(code, timeoutMs);

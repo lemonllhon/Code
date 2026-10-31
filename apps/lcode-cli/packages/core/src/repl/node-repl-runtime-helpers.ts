@@ -48,7 +48,18 @@ export function stringifyReplResult(value: unknown): string | undefined {
     return inspect(value, { maxArrayLength: 100 });
   }
   try {
-    const json = JSON.stringify(value, null, 2);
+    // 组合截图是 {state, screenshot: Uint8Array}；只保护顶层图片会让嵌套字节展开成
+    // 数十 MiB 数字键 JSON。原始图片由 structured sink 投递，这里只保留有界摘要。
+    const json = JSON.stringify(
+      value,
+      function (this: Record<string, unknown>, key, serialized) {
+        const original = this[key];
+        return ArrayBuffer.isView(original) && !(original instanceof DataView)
+          ? inspect(original, { maxArrayLength: 100 })
+          : serialized;
+      },
+      2,
+    );
     return json === undefined ? String(value) : json;
   } catch {
     return String(value);

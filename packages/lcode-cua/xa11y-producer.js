@@ -1296,17 +1296,45 @@ export function createXa11yProducer(options = {}) {
     return { kind: "coordinate", nativeTarget: desktop, snapshot, resolved };
   }
 
-  function ensureForeground(resolved, appRef) {
-    if (!resolved.app.record.active) {
+  async function ensureForeground(resolved) {
+    if (resolved.app.record.active && resolved.window.record.focused) return;
+    const ref = canonicalAppRef(resolved.app.record, resolved.window.record);
+    if (!resolved.windowIdentityStable || ref.window_id === undefined) {
       throw producerError(
         "FOREGROUND_REQUIRED",
-        "event input requires the target app to be foreground",
+        "Select the target window and observe its stable window_id before event input",
       );
     }
-    if (appRef?.window_id !== undefined && !resolved.window.record.focused) {
+    // 会话证据：跨 cell 手工聚焦后仍会失焦。由同一 Helper 在输入前聚焦一次并复核，
+    // 不循环抢焦点，也不把 focus 受理当作已成功；任何失败都发生在原始输入发送前。
+    try {
+      await resolved.window.handle.focus();
+    } catch (error) {
+      const mapped = mapXa11yError(error, "FOREGROUND_REQUIRED");
+      if (mapped.code === "PERMISSION_DENIED") throw mapped;
       throw producerError(
         "FOREGROUND_REQUIRED",
-        "event input requires the target window to be focused",
+        `Window focus failed; select the bound target window and retry. ${mapped.message}`,
+        { details: { app_ref: ref, focusAttempted: true } },
+      );
+    }
+    const current = await resolveAppAndWindow(ref);
+    if (
+      current.targetKey !== resolved.targetKey ||
+      !current.windowIdentityStable ||
+      JSON.stringify(current.window.record.bounds) !== JSON.stringify(resolved.window.record.bounds)
+    ) {
+      throw producerError(
+        "STALE_STATE",
+        "Target window changed while focusing; observe again before input",
+        { retry: "reobserve" },
+      );
+    }
+    if (!current.app.record.active || !current.window.record.focused) {
+      throw producerError(
+        "FOREGROUND_REQUIRED",
+        "Target window is still not foreground after focus; select it manually before retrying input",
+        { details: { app_ref: ref, focusAttempted: true } },
       );
     }
   }
@@ -1395,7 +1423,7 @@ export function createXa11yProducer(options = {}) {
         throw producerError("ACTION_UNAVAILABLE", "element has no compatible press action");
       await invokeAction(() => target.nativeTarget.press(), "ACTION_UNAVAILABLE");
     } else {
-      ensureForeground(target.resolved, params.appRef);
+      await ensureForeground(target.resolved);
       const sim = await inputSim();
       await invokeAction(async () => {
         await prepareCoordinatePointer(sim, target);
@@ -1418,7 +1446,7 @@ export function createXa11yProducer(options = {}) {
         retry: "reobserve",
       });
     }
-    ensureForeground(from.resolved, params.appRef);
+    await ensureForeground(from.resolved);
     const sim = await inputSim();
     await invokeAction(async () => {
       if (motion.profile !== "smooth" || from.kind !== "coordinate" || to.kind !== "coordinate") {
@@ -1489,7 +1517,7 @@ export function createXa11yProducer(options = {}) {
         await invokeAction(() => target.nativeTarget.performAction(action), "ACTION_UNAVAILABLE");
       }
     } else if (params.amount > 0) {
-      ensureForeground(target.resolved, params.appRef);
+      await ensureForeground(target.resolved);
       const [dx, dy] = scrollDelta(target, params.direction, params.amount);
       const sim = await inputSim();
       await invokeAction(async () => {
@@ -1517,7 +1545,7 @@ export function createXa11yProducer(options = {}) {
       let resolved = target?.resolved;
       if (!resolved && params.appRef) resolved = await resolveAppAndWindow(params.appRef);
       if (!resolved) throw producerError("INVALID_APP", "event typing requires app_ref or target");
-      ensureForeground(resolved, params.appRef);
+      await ensureForeground(resolved);
       const sim = await inputSim();
       if (target) {
         if (target.kind === "element")
@@ -1570,7 +1598,7 @@ export function createXa11yProducer(options = {}) {
       targetResolution = await snapshotFor(undefined, context);
       resolved = targetResolution.resolved;
     }
-    ensureForeground(resolved, params.appRef);
+    await ensureForeground(resolved);
     const sim = await inputSim();
     for (let count = 0; count < params.repeat; count += 1) {
       if (params.holdSeconds > 0) {
@@ -1616,7 +1644,7 @@ export function createXa11yProducer(options = {}) {
       targetResolution = await snapshotFor(undefined, context);
       resolved = targetResolution.resolved;
     }
-    ensureForeground(resolved, params.appRef);
+    await ensureForeground(resolved);
     await invokeAction(
       () => options.paste({ text: params.text, format: params.format, context: context.raw }),
       "INTERNAL",

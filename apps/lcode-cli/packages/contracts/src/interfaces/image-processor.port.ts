@@ -62,6 +62,8 @@ export type ImageCompressionStrategy =
   | "jpeg-fallback";
 
 export interface ImagePrepareForModelRequest extends ImageResizeRequest {
+  /** 坐标关联帧只允许编码/质量压缩；不能满足预算时失败，不能改变栅格宽高。 */
+  preserveDimensions?: boolean;
   maxBase64Bytes: number;
   maxRawBytes: number;
   maxTokens?: number;

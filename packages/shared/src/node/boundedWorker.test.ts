@@ -52,6 +52,25 @@ async function run(options: BoundedWorkerOptions): Promise<unknown> {
 }
 const success = 'require("node:worker_threads").parentPort.postMessage(42);';
 
+test(
+  "Worker 即时结束也必须先交付大结果，不能以 exit 0 掩盖未 flush 的 IPC",
+  { timeout: 10_000 },
+  async () => {
+    const size = 34 * 1024 * 1024;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await run({
+        heapMb: 256,
+        maxMessageBytes: 40 * 1024 * 1024,
+        data: size,
+        source:
+          'const {parentPort,workerData}=require("node:worker_threads");parentPort.postMessage("x".repeat(workerData));',
+      });
+      assert.equal(typeof result, "string");
+      assert.equal((result as string).length, size);
+    }
+  },
+);
+
 test("Electron executes a bounded worker without probing an unavailable SEA module", async (t) => {
   const previous = Object.getOwnPropertyDescriptor(process.versions, "electron");
   Object.defineProperty(process.versions, "electron", { configurable: true, value: "fixture" });

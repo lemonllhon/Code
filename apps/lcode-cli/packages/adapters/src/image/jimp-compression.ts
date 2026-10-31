@@ -95,6 +95,7 @@ export async function prepareJimpImageForModel(
     budget,
     image,
     maxDimension: request.maxDimension,
+    preserveDimensions: request.preserveDimensions,
     signal: options.signal,
     sourceMediaType,
   });
@@ -118,12 +119,14 @@ async function findFirstFittingCandidate(input: {
   budget: ImageBudget;
   image: JimpImage;
   maxDimension: number;
+  preserveDimensions?: boolean;
   signal?: AbortSignal;
   sourceMediaType: string;
 }): Promise<ImageCandidate | undefined> {
   const originalWithinDimensions =
     input.image.bitmap.width <= input.maxDimension &&
     input.image.bitmap.height <= input.maxDimension;
+  if (input.preserveDimensions && !originalWithinDimensions) return undefined;
   // PNG 原尺寸优化失败后，旧策略会在每个缩放档重新尝试 PNG，导致较大尺寸 JPEG
   // 尚可满足预算时先命中低分辨率 PNG。PNG 只保留一次原尺寸无损优化机会；失败后单向转 JPEG。
   const preserveSourceFormatAfterInitialAttempt = input.sourceMediaType !== JimpMime.png;
@@ -138,6 +141,12 @@ async function findFirstFittingCandidate(input: {
     if (candidate) return candidate;
   }
 
+  // CUA 的原生映射仍绑定截图像素；编码无法满足预算时必须失败，不能缩放后继续输入。
+  if (input.preserveDimensions) {
+    return input.sourceMediaType === JimpMime.jpeg
+      ? undefined
+      : findJpegQualityCandidate(input.image, input.budget, input.signal);
+  }
   const boundedImage = resizeToMaxEdge(input.image, input.maxDimension);
   if (preserveSourceFormatAfterInitialAttempt && !sameDimensions(input.image, boundedImage)) {
     const candidate = await fitCandidate(

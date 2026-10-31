@@ -36,6 +36,21 @@ function framePair(base64 = "c2hvdA==", overrides = {}) {
   ];
 }
 
+test("官方帧拒绝会改变 Helper 坐标系的压缩候选", async () => {
+  const result = { content: framePair("A".repeat(OFFICIAL_CUA_IMAGE_INLINE_BASE64_BYTES + 1)) };
+  const preserved = await preserveOfficialCuaFrameResult(result, {
+    imageProcessorPort: {
+      prepareForModel: async () => ({
+        data: Buffer.from("resized"),
+        mediaType: "image/jpeg",
+        width: 1280,
+        height: 720,
+      }),
+    },
+  });
+  assert.equal(preserved === result, true);
+});
+
 test("引用文本：合法全真，逐字段严格", () => {
   assert.ok(isOfficialCuaImageRefText(frameRef()));
   assert.ok(isOfficialCuaImageRefText(frameRef({ appRef: { pid: 42, window_id: 7 } })));
@@ -156,19 +171,20 @@ test("保留路径：非官方帧结果原样返回（同一引用）", async ()
   assert.equal(await preserveOfficialCuaFrameResult(result, {}), result);
 });
 
-test("保留路径：超限栅格经 imageProcessorPort 压缩，引用宽高与 _meta 同步改写", async () => {
+test("保留路径：超限栅格只压缩编码，保持宽高并同步 _meta", async () => {
   const bigBase64 = "A".repeat(OFFICIAL_CUA_IMAGE_INLINE_BASE64_BYTES + 1);
   const port = {
     // imageProcessorPort 的契约返回原始字节（见 core 归一化层的用法），不是 base64 字符串
     prepareForModel: async (request) => {
       assert.equal(request.maxBase64Bytes, OFFICIAL_CUA_IMAGE_INLINE_BASE64_BYTES);
       assert.equal(request.maxRawBytes, 150 * 1024);
-      assert.equal(request.maxDimension, 2000);
+      assert.equal(request.maxDimension, 2560);
+      assert.equal(request.preserveDimensions, true);
       return {
         data: Buffer.from("small-png"),
         mediaType: "image/png",
-        width: 1280,
-        height: 720,
+        width: 2560,
+        height: 1440,
       };
     },
   };
@@ -187,7 +203,7 @@ test("保留路径：超限栅格经 imageProcessorPort 压缩，引用宽高与
   assert.deepEqual(preserved._meta, {
     [OFFICIAL_CUA_FRAME_INTEGRITY_META_KEY]: {
       contentProtection: OFFICIAL_CUA_FRAME_MODEL_CONTENT_PROTECTION,
-      envelopeAlgorithm: "png-raster-envelope-v1/1280x720",
+      envelopeAlgorithm: "png-raster-envelope-v1/2560x1440",
     },
   });
   assert.deepEqual(preserved.content[0], {
@@ -196,10 +212,10 @@ test("保留路径：超限栅格经 imageProcessorPort 压缩，引用宽高与
     mimeType: "image/png",
   });
   const ref = JSON.parse(preserved.content[1].text);
-  assert.equal(ref.width, 1280);
-  assert.equal(ref.height, 720);
+  assert.equal(ref.width, 2560);
+  assert.equal(ref.height, 1440);
   assert.equal(ref.frameId, "frame-1");
-  assert.equal(ref.envelopeAlgorithm, "png-raster-envelope-v1/1280x720");
+  assert.equal(ref.envelopeAlgorithm, "png-raster-envelope-v1/2560x1440");
   assert.ok(isOfficialCuaImageRefText(preserved.content[1].text));
   assert.ok(findOfficialCuaFrameContentPair(preserved.content));
 });
@@ -222,15 +238,15 @@ test("保留路径：PNG 转 JPEG 时同步 mime 并移除不再适用的 PNG en
       prepareForModel: async () => ({
         data: Buffer.from("small-jpeg"),
         mediaType: "image/jpeg",
-        width: 800,
-        height: 450,
+        width: 2560,
+        height: 1440,
       }),
     },
   });
   const ref = JSON.parse(preserved.content[1].text);
   assert.equal(ref.mimeType, "image/jpeg");
-  assert.equal(ref.width, 800);
-  assert.equal(ref.height, 450);
+  assert.equal(ref.width, 2560);
+  assert.equal(ref.height, 1440);
   assert.equal(ref.envelopeAlgorithm, undefined);
   assert.equal(preserved._meta[OFFICIAL_CUA_FRAME_INTEGRITY_META_KEY].envelopeAlgorithm, undefined);
   assert.ok(isOfficialCuaImageRefText(preserved.content[1].text));
@@ -266,8 +282,8 @@ test("保留路径：官方帧之后的普通内容不受影响，成对块一�
     prepareForModel: async () => ({
       data: Buffer.from("tiny"),
       mediaType: "image/png",
-      width: 10,
-      height: 10,
+      width: 2560,
+      height: 1440,
     }),
   };
   const result = {
