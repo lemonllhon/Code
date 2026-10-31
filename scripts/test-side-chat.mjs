@@ -46,6 +46,7 @@ try {
         "tsx",
         "--test",
         "apps/lcode-cli/packages/adapters/src/storage/session-store/selection-context.test.ts",
+        "apps/lcode-cli/packages/adapters/src/storage/session-store/selection-context-reference-parents.test.ts",
         "apps/lcode-cli/packages/adapters/src/storage/session-store/store-transactions.test.ts",
         "apps/lcode-cli/packages/adapters/src/storage/session-store/migration-runner.test.ts",
         "apps/lcode-cli/packages/core/src/runtime/methods/selection-side-context.test.ts",

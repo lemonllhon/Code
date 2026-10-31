@@ -350,3 +350,24 @@ p95 降低 83.0%。首次历史冻结单独为 154.06 ms，随后相同 revision
 | 10         | 317,614,200 / 1,033,719,808 B | 194,894,696 / 551,997,440 B |             134,480,480 / 4,880 B |
 
 剩余验证范围：安装版真实会话点击到可输入、真实模型首条发送/插件初始化、Host event-loop 峰值与长时间运行、强杀进程中断、macOS/Linux 原生窗控、真实手机软键盘及远端网络。上述合成耗时和桌面夹具不能替代这些现场数据；第 9、10 节未逐项实测的组合不宣称已全部达标。
+
+## 15. 回退历史的缺失 parent 引用（2026-11-01）
+
+现场只读确认：父会话的回退保留列表存在一条 assistant，其原 parent 用户消息仍在物理历史中，却不在活动分支内。共享快照按活动分支冻结，因此恢复 child 时严格 clone 拒绝映射该 parent。此前新增存储样本主要为 user 消息，没有覆盖这种历史形态；已提交 child 的注册和后续冷恢复都会受影响。
+
+本轮修复只调整 selection context 的逻辑读取。SQLite store 仍是唯一所有者：解码不可变快照后，在第一次引用缺失 parent 的 assistant 之前加入一个同源 ID 的合成 user 结构锚点，然后统一重映射到稳定 child-local ID。相同缺失 parent 只产生一个锚点，现有 parent 不替换；锚点无 parts、无原始正文、无原始 sourceCommandId/turn admission，标记为 model-only 且 UI/provider/transcript 均隐藏。provider 水合跳过其空内容，模型消息序列保持原样。普通 fork 的严格引用校验不放宽，也不把 assistant 重新挂到另一条用户输入上。
+
+旧快照和新快照走同一投影规则，不修改已冻结正文、attachment 或父分支，不查询并复活已排除输入；无需新增数据库 migration。旧 child 的确定身份与幂等命令事实保留，更新读取代码后可重试原 child 的恢复。
+
+```mermaid
+flowchart LR
+  Snapshot[SessionStore 不可变清单与正文] --> Decode[解码源历史]
+  Decode --> Reference[零正文隐藏 parent 锚点补全]
+  Reference --> Remap[严格 child-local 身份映射]
+  Remap --> Logical[同一 store 的逻辑 transcript]
+  Logical --> Hydrate[既有模型水合 跳过零正文锚点]
+```
+
+验收：合成回退历史保留两条引用同一缺失 parent 的 assistant，创建多个 child；断言无原始输入正文泄露、只有一个结构锚点、所有 parent 为 child-local、冷恢复 ID 稳定、普通完整 parent 不受影响、旧清单无新字段也能恢复。另验证结构锚点不增加 provider 消息，且原严格 clone 仍拒绝未补全的普通 fork。
+
+本轮实际验证：新增回归先在旧读取代码下复现同一异常，修复后 `pnpm test:side-chat` 40/40 通过。以只读 SQLite 连接读取两个已受影响 child，均恢复为完整逻辑 transcript，缺失 parent 引用为 0；对其中一个真实历史进行模型水合，补锚点前后 269 条 runtime entries 深比较完全一致，未输出正文或改写真实数据库。根与 CLI 的 typecheck、lint 通过；CLI 保留既有两处警告。架构检查 baseline 0、新增 0、总计 0。变更属于 CLI adapters/core 测试、测试 runner 与本 spec；不变更 UI、wire 协议、owner/lease 或存储表结构。源码读取修复需要更新正在运行的 Agent 后生效。

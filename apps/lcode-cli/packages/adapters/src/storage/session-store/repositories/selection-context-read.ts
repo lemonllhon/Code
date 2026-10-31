@@ -12,6 +12,7 @@ import {
 import { decodeMessageRow, decodePartRow } from "../codecs.js";
 import type { MessageRow, PartRow } from "../rows.js";
 import { selectionContextManifestSchema } from "./selection-context-schema.js";
+import { completeSelectionContextReferenceParents } from "./selection-context-reference-parents.js";
 
 const MAX_CONTEXT_CACHE_BYTES = 64 * 1024 * 1024;
 const MAX_CONTEXT_CACHE_ENTRIES = 4;
@@ -39,7 +40,7 @@ function sourceMessages(db: DatabaseSync, snapshotId: string): MessageWithParts[
     join selection_context_member m on m.blob_id=b.id where m.snapshot_id=?`)
     .all(snapshotId) as { id: string; data: string }[];
   const byId = new Map(blobs.map((b) => [b.id, b.data]));
-  const messages = manifest.messages.map((m): MessageWithParts => {
+  const decoded = manifest.messages.map((m): MessageWithParts => {
     const data = byId.get(m.info);
     if (!data) throw new Error("Selection context message missing");
     const info = decodeMessageRow({
@@ -65,6 +66,7 @@ function sourceMessages(db: DatabaseSync, snapshotId: string): MessageWithParts[
       }),
     };
   });
+  const messages = completeSelectionContextReferenceParents(decoded);
   // 只缓存不可变源版本，child 的 identity wrapper 不进入全局缓存；限制实际正文体量。
   for (const message of messages) freezeContent(message);
   const bytes = blobs.reduce((n, b) => n + Buffer.byteLength(b.data), 0);
@@ -169,7 +171,7 @@ export function readInheritedSelectionContext(
             kind: info.semantics?.kind ?? "system_reminder",
             ...(info.semantics?.source ? { source: info.semantics.source } : {}),
             uiVisibility: "hidden" as const,
-            providerVisibility: "visible" as const,
+            providerVisibility: info.semantics?.providerVisibility ?? "visible",
             transcriptVisibility: "hidden" as const,
           },
         },
