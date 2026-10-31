@@ -796,7 +796,8 @@ Windows 工作树开发补充（2026-10-12）：`third-party/mise/LICENSE.txt` �
    非法摘要/大小、下载大小或摘要不匹配都必须 fail-closed，并由 Main 的同一状态机保留取消、
    失败反馈和可重试入口，禁止回退到猜测 URL、另一格式或未校验下载。
    Windows 与 Linux 在统一准入后继续由 electron-updater 对同一文件重复执行摘要校验并按当前
-   安装格式接管；macOS 不把 Squirrel.Mac 的签名 staging 当作未签名更新前置条件，而是经
+   安装格式接管；客户端统一下载最新完整包并禁用差分，不依赖历史 Release/blockmap，
+   跨版本检查和缓存规则见 `desktop-direct-update.md`。macOS 不把 Squirrel.Mac 的签名 staging 当作未签名更新前置条件，而是经
    cfworker-remote 下载已准入 DMG，按同一 size/SHA-512 标准校验后，先完成退出准备并结束旧
    Main 进程，再由独立系统进程打开安装镜像。不能先打开 DMG 再调用 `app.quit()`：用户可在
    旧进程仍持有 ASAR 索引时替换应用包，导致旧索引读取新包字节，把 WASM 数据当作首页显示。

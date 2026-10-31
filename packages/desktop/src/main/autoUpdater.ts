@@ -215,7 +215,8 @@ function applyDevAutoUpdateRuntimeOverrides(): void {
 }
 
 function normalizeVersionForCompare(version: string): string | null {
-  return semver.valid(semver.coerce(version.trim()));
+  // 修复原因：coerce 会丢弃 prerelease，导致 preview.9 和 preview.1 被当成同一版本，无法替代旧 ready。
+  return semver.valid(version.trim());
 }
 
 function isVersionGreaterThan(candidateVersion: string, baselineVersion: string): boolean {
@@ -237,7 +238,13 @@ function shouldDownloadAvailableUpdate(version: string): boolean {
 }
 
 function canPollForUpdatesFromState(state: AutoUpdaterMenuState): boolean {
-  return state.kind === "idle" || state.kind === "update-downloaded";
+  // 下载开始到首条 progress 之间仍可能显示 available，互斥必须以真实下载令牌为准。
+  return (
+    !downloadCancellationToken &&
+    (state.kind === "idle" ||
+      state.kind === "update-available" ||
+      state.kind === "update-downloaded")
+  );
 }
 
 function getAutoUpdaterReleaseChannelForCurrentState(): ElectronReleaseChannel {
@@ -914,13 +921,13 @@ function shouldDiscardStalePendingReleaseNotes(
     return false;
   }
 
-  const pendingCoerced = semver.valid(semver.coerce(pending));
-  const appCoerced = semver.valid(semver.coerce(current));
-  if (!pendingCoerced || !appCoerced) {
+  const pendingVersionParsed = normalizeVersionForCompare(pending);
+  const appVersionParsed = normalizeVersionForCompare(current);
+  if (!pendingVersionParsed || !appVersionParsed) {
     return false;
   }
 
-  return semver.lt(pendingCoerced, appCoerced);
+  return semver.lt(pendingVersionParsed, appVersionParsed);
 }
 
 function isPendingReleaseNotesForFutureVersion(payload: PostUpdateReleaseNotesPayload): boolean {
@@ -1687,6 +1694,8 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
   // 再决定是否下载。若继续让 electron-updater 自动下载，它只会按当前 app 版本判断，
   // 导致 `3.1.2` 已 ready `3.1.3` 时每次轮询都可能重复下载 `3.1.3`。
   autoUpdater.autoDownload = false;
+  // 修复依据：发布资产不包含历史 blockmap；跨版本升级直接下载最新完整包，不能依赖旧版本资产。
+  autoUpdater.disableDifferentialDownload = true;
   // Windows/NSIS 在窗口关闭后会异步启动安装；如果用户紧接着关机，安装器可能被系统中断，
   // 留下半更新状态并导致下次启动失败，因此要求用户显式点更新。
   // macOS 由已校验 DMG 显式接管，禁止退出时又触发 Squirrel.Mac 的签名 staging。
@@ -1701,9 +1710,8 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
     }
 
     // 发布链路即使改成“安装包先、latest 后”，CDN 生效仍可能晚于客户端的轮询节奏。
-    // 如果 checking / downloading 阶段继续并发触发 checkForUpdates，会把同一轮更新流重复拉起，
-    // 造成无效请求、噪音日志，甚至把用户看到的菜单状态来回覆盖，所以自动轮询只在 idle 或
-    // update-downloaded 态进入；后者继续轮询是为了发现取代已下载版本的新版本。
+    // checking / downloading 不得并发检查；available 仍须轮询，否则长期运行的客户端会一直
+    // 缓存中间版本，只有安装它之后才能再发现最新版。ready 态继续轮询以发现可替代的新版本。
     if (reason === "poll" && !canPollForUpdatesFromState(menuState)) {
       logger.info(`[auto-update] skip ${reason}: state=${menuState.kind}`);
       return;
@@ -1997,23 +2005,15 @@ export function checkForUpdateMenuClick(originWindow?: BrowserWindow | null) {
     void quitAndInstallUpdate();
     return;
   }
-  if (menuState.kind === "download-progress") {
+  if (downloadCancellationToken || menuState.kind === "download-progress") {
     targetWindow.webContents.send(PlatformChannels.UpdateCheckResult, {
       kind: "already-downloading",
       version: downloadingUpdateVersion ?? readyUpdateVersion ?? "",
-      progress: menuState.progress,
+      progress: menuState.kind === "download-progress" ? menuState.progress : "0",
     } satisfies UpdateCheckResultPayload);
     return;
   }
-  if (menuState.kind === "update-available") {
-    targetWindow.webContents.send(PlatformChannels.UpdateCheckResult, {
-      kind: "available",
-      version: menuState.version,
-      ...(menuState.channel ? { channel: menuState.channel } : {}),
-      ...(menuState.releaseNotes ? { releaseNotes: menuState.releaseNotes } : {}),
-    } satisfies UpdateCheckResultPayload);
-    return;
-  }
+  // 修复原因：available 只是上次检查的缓存；手动检查必须重新读取最新清单，不能固定返回中间版本。
 
   if (checkForUpdatesInFlight) {
     logger.info("[auto-update] skip manual check: check already in flight");
