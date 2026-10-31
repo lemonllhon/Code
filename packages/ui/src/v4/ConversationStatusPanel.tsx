@@ -1955,12 +1955,6 @@ function ConversationStatusPanelImpl({
     <div
       className={cn(
         "pointer-events-none absolute top-0 z-20 pt-4",
-        // 干净仓库也有手动发布入口；不可用仓库仍只隐藏 shell，不卸载自动草稿控制器。
-        !model.hasContent &&
-          !canRenderEndedWorkflows &&
-          !canRenderEndedAgents &&
-          !canRenderGit &&
-          "hidden",
         // 旧 ChatView 的 inline 面板直接钉在右侧，正文列通过独立 translate 让位。
         // v4 若继续用 inset-x-0 + justify-end，会让面板容器宽铺满并改变宽屏下的横向对齐。
         layoutMode === "inline"
@@ -1969,6 +1963,13 @@ function ConversationStatusPanelImpl({
             ? "inset-x-0 flex justify-end px-4 @min-[1280px]/conversation:left-auto @min-[1280px]/conversation:right-4 @min-[1280px]/conversation:px-0"
             : "inset-x-0 flex justify-end px-4",
         className,
+        // 无内容时，前置 hidden 会被 cn 中后续布局的 flex 覆盖，留下只有内边距的空壳。
+        // 隐藏条件最后合并，保留同 scope 的自动草稿控制器；干净仓库仍有手动发布入口。
+        !model.hasContent &&
+          !canRenderEndedWorkflows &&
+          !canRenderEndedAgents &&
+          !canRenderGit &&
+          "hidden",
       )}
     >
       {/* 状态面板恢复旧 ChatView 的同 shell 收起/展开模型。

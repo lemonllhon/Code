@@ -22,19 +22,15 @@ test("mini 和环境区块收起时仍挂载自动提交弹窗控制器", () => 
   assert.equal(/variant === "mini"\s*\?\s*"hidden"/u.test(panelContent), true);
 });
 
-test("无行级统计时也挂载 Git 自动弹窗控制器", () => {
+test("无摘要或无行级统计时也挂载 Git 自动弹窗控制器", () => {
   // 交互回归约束：空文件或二进制文件可能是脏文件，但 added/removed 都是零。
-  assert.match(source, /const canMountGit = Boolean\(gitSummary && onRefreshGit\)/u);
+  assert.match(source, /const canMountGit = Boolean\(onRefreshGit\)/u);
   assert.match(source, /\{canMountGit \? \(\s*<GitStatusSection/u);
   assert.match(
     source,
     /const canRenderGit = Boolean\(\s*gitSummary\?\.isGitAvailable && gitSummary\.isRepository && canMountGit,?\s*\)/u,
   );
   assert.doesNotMatch(source, /<div className=\{cn\(!model\.git && "hidden"\)\}>/u);
-  assert.match(
-    source,
-    /!model\.hasContent && !canRenderEndedWorkflows && !canRenderEndedAgents && !canRenderGit && "hidden"/u,
-  );
   assert.match(
     source,
     /if \(!model\.hasContent && !canRenderEndedWorkflows && !canRenderEndedAgents && !canMountGit\) \{/u,

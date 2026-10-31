@@ -32,6 +32,7 @@ sequenceDiagram
 - 完成轮的 `active fileChanges` 是主轮次改动的直接证据；工作流 actor、子 Agent 或 Bash 改动可能不在主轮次摘要中，须以执行开始和结束时目标仓库的 Git 文件差异补足，不得把“主轮次摘要缺席”当作“任务未改文件”。
 - 自动流程生成提交信息草稿后，若 Git 状态指纹仍然匹配且模式为“生成并打开审核”，则自动打开当前 Git 提交弹窗并预填草稿；“仅生成草稿”保留草稿供手动打开。用户仍需在弹窗中检查并确认提交或发布。
 - 状态面板处于 mini 模式、Git 区块收起、仓库原本干净或 Git 文件行级增删数为零时，提交弹窗控制器仍须保持挂载；面板展示状态只能隐藏入口，不能阻断自动草稿的消费。
+- 无 Git 仓库、Git 摘要暂缺，且没有目标、计划、活动工作或可打开的历史目录时，整个状态浮层必须隐藏，不显示只有背景、边框或内边距的空白横条。该规则覆盖 none/auto/inline 布局与 auto/panel/mini 形态，以及 Desktop 和手机 Web；布局类不能覆盖隐藏条件。Git 恢复可用或出现其他内容后恢复展示，同 scope 的 `GitActionMenu` 仍保持原实例，保留人工配置和自动草稿消费能力。真正没有 sessionId 的草稿页沿用 `SessionPane` 不挂载状态面板的规则。
 - Git 摘要加载晚于会话 `running` 边沿时，仍须记录本次运行；完成后等到仓库状态确认可用再生成，不能因异步摘要暂缺丢失唯一完成边沿。
 - 后台结果进入父任务后，V4 必须移除对应 `backgroundWorks` 条目。结果在主 turn 内被消费、或多条结果合并启动 continuation，均须逐项结算；不能只更新工具卡或只消费批次代表任务。真实未消费的 `resultPending` 仍阻塞自动草稿。
 - 手动“生成/重新生成”与提交信息留空后生成继续复用现有 `IGitService.generateCommitMessage` 路径。
@@ -42,6 +43,32 @@ sequenceDiagram
 - 提交信息遵循现有 Conventional Commit、当前语言、当前模型与输出校验规则。
 - 不设文件数量上限。消息草稿与可提交审核独立：审核因内容/格式/证据无法完成时仍尝试生成当前范围的纪要并预填，同时显示审核原因且禁止审核提交。过期草稿仍不采用，不能把消息存在误当作审核授权。
 - 多会话共享文件的补丁拆分、AI 审核及冻结版本提交遵循 [多会话提交审核](git-session-commit-review.md)。文件路径与运行期 Git 差异只提供候选范围，不再被当作精确会话作者证明。
+
+## 空状态浮层的展示边界（2026-10-31）
+
+`ConversationStatusPanel` 根据现有 model、Git 可用性及历史目录入口派生可见性，不增加持久状态、定时器或服务调用。`GitActionMenu` 继续拥有同 scope 的发布控制器；隐藏仅影响 DOM 展示，不卸载控制器。接口、workspace identity、session/epoch、Host 写入与 Desktop continuous / 手机 replayable 语义均不变。
+
+```mermaid
+sequenceDiagram
+  participant P as 已有会话与 Git 投影
+  participant S as ConversationStatusPanel
+  participant G as 同 scope GitActionMenu
+  P->>S: Git 不可用或摘要暂缺，其他内容为空
+  S->>S: 派生隐藏整个浮层，隐藏类优先于布局类
+  Note over S,G: G 保持挂载，保留原发布配置与消费状态
+  P->>S: Git 摘要恢复或其他内容出现
+  S->>S: 按当前布局恢复展示
+  S->>G: 沿用原控制器与已有审核接口
+```
+
+验收场景：
+
+1. `gitSummary` 缺席或 `isRepository=false`，无其他内容，遍历 none/auto/inline 与 auto/panel/mini：1440px、390px 均无可见空壳；中英文与亮暗主题保持同义。
+2. 同一实例从可用仓库切到摘要缺席/非仓库再恢复：浮层隐藏再恢复，Git 入口 DOM 身份不变，干净仓库手动入口仍可用。
+3. 同一实例中，即使 Git 不可用，已有待办仍正常展示；待办清空后浮层隐藏。
+4. 既有真实状态面板的人工发布配置与完成态自动草稿回归继续通过；展示修复不改变自动审核或提交路径。
+
+浏览器回归入口：`packages/web/test/conversation-status-panel-empty.test.mjs`；人工配置/自动草稿沿用 `git-review-passive-entry-cases.mjs` 的现有测试入口。验证实际 DOM 可见性与实例保留，不以源码正则代替布局验收。
 
 ## 状态所有者与边界
 

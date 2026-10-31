@@ -266,6 +266,7 @@ nul
 
 # Git 刷新与会话/子智能体查看组合回归。
 !/packages/web/test/git-session-refresh.test.mjs
+!/packages/web/test/conversation-status-panel-empty.test.mjs
 !/packages/web/test/fixtures/git-session-refresh.html
 !/packages/web/test/fixtures/git-session-refresh.tsx
 !/packages/web/test/fixtures/git-session-refresh-runtime.ts
