@@ -65,6 +65,7 @@ export function OnboardingDialog(props: {
   });
   const onboardingDialogRequested = useLCodeStore((state) => state.onboardingDialogRequested);
   const clearOnboardingDialogRequest = useLCodeStore((state) => state.clearOnboardingDialogRequest);
+  const setNewUserOnboardingOpen = useLCodeStore((state) => state.setNewUserOnboardingOpen);
   const [view, setView] = useState<OnboardingView>("welcome");
   const [wizardStep, setWizardStep] = useState<OnboardingWizardStep>("session");
   const [selectedWorkspacePaths, setSelectedWorkspacePaths] = useState<string[]>([]);
@@ -480,6 +481,11 @@ export function OnboardingDialog(props: {
             onOpenMigration={() => {
               setView("wizard");
               setWizardStep("session");
+            }}
+            onOpenOnboarding={() => {
+              // 先关闭欢迎/迁移弹窗，再复用原四步入口，避免重做引导后残留旧弹窗。
+              settingsSync.actions.close();
+              setNewUserOnboardingOpen(true);
             }}
           />
         ) : (

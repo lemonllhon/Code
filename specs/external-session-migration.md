@@ -3,6 +3,7 @@
 ## 产品规则与范围
 
 - 设置中的「会话迁移」与引导中的「迁移会话数据」共用一个来源选择：Claude Code、Codex、ChatGPT。默认 Claude Code，保留原有入口和兼容方法。
+- 设置「引导」重开的欢迎页提供「开始使用 LCode」「数据迁移向导」「重新进行引导」。迁移入口直接打开现有迁移向导的会话步骤，不依赖偏好勾选；首次启动的原四步顺序及完成后自动打开迁移的条件保持不变，见 [onboarding-flow.md](./onboarding-flow.md#欢迎入口)。
 - Claude Code 沿用原生 projects 扫描；Codex 扫描当前连接设备的 `CODEX_HOME`（未设置时为用户目录下 `.codex`）中的 `sessions` 和 `archived_sessions`，识别 rollout JSONL 的 session_meta、event_msg、response_item；不扫描凭据、数据库或启动外部程序，排除子 Agent。
 - ChatGPT 选择已解压导出中的 `conversations.json`（也接受编号 JSON 文件），单文件上限 32 MiB；必须选择该设备上的目标工作目录。沿 current_node 的 parent 链还原当前分支，不拼接兄弟分支、不导入 system/developer/tool、隐藏消息、推理、附件二进制与账号配置。缺少 current_node、断链、循环或空正文的会话不作为候选。
 - Codex 优先采用用户可见 event_msg，避免与 response_item 重复；旧日志按角色回退到文本 response_item。只迁移可见用户与助手正文，工具、系统指令、凭据和模型运行态不迁移。

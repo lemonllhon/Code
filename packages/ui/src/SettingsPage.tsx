@@ -259,8 +259,8 @@ export function SettingsPage({
   const handleUsageTabSelect = useCallback((tab: UsageStatsSectionTab) => {
     setUsageActiveTab(tab);
   }, []);
-  const setNewUserOnboardingOpen = useLCodeStore((state) => state.setNewUserOnboardingOpen);
-  const requestOnboardingDialog = () => setNewUserOnboardingOpen(true);
+  // 设置入口先展示欢迎页，让存量用户直接选择迁移；首次四步引导仍由原触发器负责。
+  const requestOnboardingDialog = useLCodeStore((state) => state.requestOnboardingDialog);
   const setActiveSettingsSection = useCallback(
     (section: SettingsSectionId, fallbackSection: SettingsSectionId = activeSection) => {
       const resolvedSection = resolveSettingsSection(section, fallbackSection);

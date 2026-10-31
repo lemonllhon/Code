@@ -150,6 +150,8 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
     params.workspaceIdentity,
   );
   const runningImportRef = useRef(0);
+  // 首次状态检查/自动检测可能晚于手动重开或关闭返回；旧结果不能覆盖用户刚选择的入口。
+  const discoveryRevisionRef = useRef(0);
   const [state, setState] = useState<SettingsSyncUiState>(createInitialState);
 
   const loadDiscovery = useCallback(
@@ -157,6 +159,7 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
       if (!params.workspacePath) {
         return;
       }
+      const revision = ++discoveryRevisionRef.current;
 
       setState((current) => ({
         ...current,
@@ -169,6 +172,7 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
           workspacePath: params.workspacePath,
           workspaceIdentity: params.workspaceIdentity,
         });
+        if (revision !== discoveryRevisionRef.current) return;
         const discovery = normalizeDiscovery(rawDiscovery);
         if (discovery.agents.length === 0) {
           if (intent === "manual") {
@@ -193,6 +197,7 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
           // 去掉三方 agent 迁移后，首启检测会返回空结果。
           // 空结果不应打开一个没有可操作项的 onboarding 弹窗，应直接标记为已处理。
           await settingsSyncService.markFirstRunPromptHandled();
+          if (revision !== discoveryRevisionRef.current) return;
           setState(createInitialState());
           logger.info("[settings-sync] discovery empty, prompt handled", {
             workspacePath: params.workspacePath,
@@ -217,6 +222,7 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
           selectedCount: selectedKeys.length,
         });
       } catch (error) {
+        if (revision !== discoveryRevisionRef.current) return;
         const message = normalizeError(error);
         logger.error("[settings-sync] discovery failed", {
           workspacePath: params.workspacePath,
@@ -234,6 +240,7 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
   );
 
   useEffect(() => {
+    const revision = ++discoveryRevisionRef.current;
     if (!params.workspacePath) {
       setState(createInitialState());
       return;
@@ -241,10 +248,10 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
 
     if (FORCE_SHOW_ONBOARDING_ON_EVERY_REFRESH) {
       void loadDiscovery();
-      return;
+      return () => {
+        discoveryRevisionRef.current += 1;
+      };
     }
-
-    let cancelled = false;
 
     void (async () => {
       try {
@@ -252,7 +259,7 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
         // 之前调试阶段直接每次进入 workspace 都弹，用户一旦跳过仍会被重复打断。
         // 这里先读取 handled 状态，只在第一次尚未消费时才继续做检测和展示。
         const promptState = await settingsSyncService.getFirstRunPromptState();
-        if (cancelled) {
+        if (revision !== discoveryRevisionRef.current) {
           return;
         }
 
@@ -263,15 +270,12 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
 
         await loadDiscovery();
       } catch (error) {
+        if (revision !== discoveryRevisionRef.current) return;
         const message = normalizeError(error);
         logger.error("[settings-sync] first run prompt state failed", {
           workspacePath: params.workspacePath,
           error: message,
         });
-        if (cancelled) {
-          return;
-        }
-
         setState((current) => ({
           ...current,
           open: true,
@@ -282,7 +286,7 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
     })();
 
     return () => {
-      cancelled = true;
+      discoveryRevisionRef.current += 1;
     };
   }, [loadDiscovery, params.workspacePath, settingsSyncService]);
 
@@ -297,7 +301,8 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
 
   const close = useCallback(() => {
     runningImportRef.current += 1;
-    setState((current) => ({ ...current, open: false, importing: false }));
+    discoveryRevisionRef.current += 1;
+    setState((current) => ({ ...current, open: false, loading: false, importing: false }));
     if (FORCE_SHOW_ONBOARDING_ON_EVERY_REFRESH) {
       return;
     }
@@ -312,16 +317,11 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
   }, [params.workspacePath, settingsSyncService]);
 
   const reopen = useCallback(() => {
-    setState((current) => {
-      if (!current.discovery && !current.loading && params.workspacePath) {
-        // 设置页里的“重新打开 onboarding”可能发生在首启提示已处理之后。
-        // 这时本地状态已经回到初始态；如果只把 open 设成 true，用户会看到一个没有 discovery 数据的空弹窗。
-        // 这里在缺少数据时主动补一次检测，保证从设置页进入仍然能拿到完整可迁移内容。
-        void loadDiscovery("manual");
-      }
-      return { ...current, open: true };
-    });
-  }, [loadDiscovery, params.workspacePath]);
+    discoveryRevisionRef.current += 1;
+    setState((current) => ({ ...current, open: true, loading: false }));
+    // 手动重开取代尚未完成的首启检测，并在事件中启动 IO，避免 updater 重放重复检测。
+    if (!state.discovery && params.workspacePath) void loadDiscovery("manual");
+  }, [loadDiscovery, params.workspacePath, state.discovery]);
 
   const toggleSelection = useCallback((key: string) => {
     setState((current) => {

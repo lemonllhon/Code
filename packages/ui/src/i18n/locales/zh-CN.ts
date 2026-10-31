@@ -1530,7 +1530,7 @@ const zhCN: Record<string, string> = {
   "login.skip": "暂时跳过",
   "settings.onboarding": "引导",
   "settings.onboardingDescription":
-    "重新选择职业、界面模式和使用偏好。数据迁移可在迁移设置中操作。",
+    "打开欢迎页，迁移历史会话或重新选择工作方向、界面模式和使用偏好。",
   "settings.onboardingOpen": "打开引导",
 
   // 应用头部
@@ -5038,13 +5038,14 @@ const zhCN: Record<string, string> = {
   "settingsSync.discovery.error": "检测失败：{error}",
   "settingsSync.discovery.continue": "继续选择",
   "onboarding.dialog.title": "欢迎使用 LCode",
-  "onboarding.dialog.description": "选择如何开始第一次会话。",
+  "onboarding.dialog.description": "选择开始使用、迁移数据或重新进行引导。",
   "onboarding.wizard.label": "迁移向导",
-  "onboarding.welcome.eyebrow": "首次启动设置",
+  "onboarding.welcome.eyebrow": "欢迎与引导",
   "onboarding.welcome.title": "欢迎使用 LCode",
   "onboarding.welcome.start": "开始使用 LCode",
   "onboarding.welcome.migrate": "数据迁移向导",
-  "onboarding.welcome.helper": "可立即导入旧工具设置，或先跳过，稍后在设置中继续迁移。",
+  "onboarding.welcome.onboarding": "重新进行引导",
+  "onboarding.welcome.helper": "迁移历史会话或重新设置使用偏好，随时可以从设置中再次打开。",
   "onboarding.step.session": "会话",
   "onboarding.step.skillsImport": "Skills",
   "onboarding.step.mcpImport": "MCP 服务器",

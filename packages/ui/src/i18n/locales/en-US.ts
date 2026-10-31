@@ -1656,7 +1656,7 @@ const enUS: Record<string, string> = {
   "login.skip": "Skip for now",
   "settings.onboarding": "Onboard",
   "settings.onboardingDescription":
-    "Choose your role, interface mode, and preferences again. Use Migration settings to import data.",
+    "Open the welcome page to migrate conversations or choose your role, interface mode, and preferences again.",
   "settings.onboardingOpen": "Open onboarding",
 
   // App header
@@ -5384,14 +5384,15 @@ const enUS: Record<string, string> = {
   "settingsSync.discovery.error": "Scan failed: {error}",
   "settingsSync.discovery.continue": "Continue",
   "onboarding.dialog.title": "Welcome to LCode",
-  "onboarding.dialog.description": "Choose how to start your first session.",
+  "onboarding.dialog.description": "Start using LCode, migrate data, or restart onboarding.",
   "onboarding.wizard.label": "Migration guide",
-  "onboarding.welcome.eyebrow": "First run setup",
+  "onboarding.welcome.eyebrow": "Welcome and setup",
   "onboarding.welcome.title": "Welcome to LCode",
   "onboarding.welcome.start": "Start LCode",
   "onboarding.welcome.migrate": "Migration Guide",
+  "onboarding.welcome.onboarding": "Restart onboarding",
   "onboarding.welcome.helper":
-    "Import existing tool settings now, or skip and continue later from Settings.",
+    "Migrate conversations or revisit your preferences. You can reopen this page from Settings anytime.",
   "onboarding.step.session": "Sessions",
   "onboarding.step.skillsImport": "Skills",
   "onboarding.step.mcpImport": "MCP servers",
