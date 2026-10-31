@@ -50,7 +50,7 @@ test("内置插件可停用，卸载被后端拒绝，配置和实际根目录/d
     const manifest = JSON.parse(
       await readFile(join(plugin.rootPath, ".lcode-plugin/plugin.json"), "utf8"),
     );
-    assert.equal(manifest.version, "0.1.0");
+    assert.equal(manifest.version, plugin.name === "computer-use" ? "0.1.1" : "0.1.0");
     assert.equal(manifest.author.name, "Lemon");
     await access(plugin.rootPath);
   }

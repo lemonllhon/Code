@@ -352,7 +352,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     // 只进入独立 Helper 资源。这里保持空数组，避免把开发机依赖或 producer 产物带入缓存。
     runtimeTopLevelPaths: [],
     // 公开 plugin manifest、UI 展示、缓存路径和 SEA 清单必须使用同一版本。
-    version: "0.1.0",
+    version: "0.1.1",
   },
 ];
 

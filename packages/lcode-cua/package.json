@@ -1,6 +1,6 @@
 {
   "name": "@lcode/lcode-cua",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "LCode Computer Use runtime with a capability-authenticated Helper broker, xa11y application observation and input, official frame contracts, and fail-closed host integration.",
   "license": "Apache-2.0",

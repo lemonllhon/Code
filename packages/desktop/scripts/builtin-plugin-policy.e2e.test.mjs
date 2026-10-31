@@ -36,7 +36,7 @@ test(
     const manifest = JSON.parse(
       await readFile(join(plugin.rootPath, ".lcode-plugin/plugin.json"), "utf8"),
     );
-    assert.equal(manifest.version, "0.1.0");
+    assert.equal(manifest.version, "0.1.1");
     assert.equal(manifest.author.name, "Lemon");
     assert.ok(plugin.rootPath.includes(join("cache", "lcode-plugins-official")));
     await build({

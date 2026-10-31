@@ -48,15 +48,16 @@ test("真实插件根、索引与安装缓存统一使用 lcode-plugins-official
     join(storageRoot, "cache", "personal", "computer-use", "1.0.0"),
   );
   for (const name of ["computer-use", "browser-use", "node-repl-host"]) {
+    const version = name === "computer-use" ? "0.1.1" : "0.1.0";
     const plugin = outcome.plugins.find((p) => p.name === name);
     assert.equal(
       plugin.rootPath,
-      join(storageRoot, "cache", "lcode-plugins-official", name, "0.1.0"),
+      join(storageRoot, "cache", "lcode-plugins-official", name, version),
     );
     const manifest = JSON.parse(
       await readFile(join(plugin.rootPath, ".lcode-plugin/plugin.json"), "utf8"),
     );
-    assert.equal(manifest.version, "0.1.0");
+    assert.equal(manifest.version, version);
     assert.equal(manifest.author.name, "Lemon");
   }
   assert.equal(outcome.plugins.find((p) => p.name === "computer-use").enabled, false);
@@ -67,6 +68,16 @@ test("校验新资产后再清旧 seed，迁移安装记录且保留数据和停
   const cua = outcome.plugins.find((p) => p.name === "computer-use");
   const oldRoot = join(storageRoot, "cache", "zcode-plugins-official", "computer-use", "0.1.0");
   await cp(cua.rootPath, oldRoot, { recursive: true });
+  // 保留真实旧版夹具，证明升级更换版本根后仍复用原配置与 data。
+  for (const [path, field] of [
+    [".lcode-plugin/plugin.json", "version"],
+    [".lcode-plugin-seed.json", "pluginVersion"],
+  ]) {
+    const target = join(oldRoot, path);
+    const value = JSON.parse(await readFile(target, "utf8"));
+    value[field] = "0.1.0";
+    await writeFile(target, JSON.stringify(value));
+  }
   const record = {
     id: "computer-use@zcode-plugins-official",
     name: "computer-use",
@@ -84,7 +95,7 @@ test("校验新资产后再清旧 seed，迁移安装记录且保留数据和停
   assert.deepEqual(await completeOfficialPluginCacheMigration(storageRoot, targets), [oldRoot]);
   await assert.rejects(access(oldRoot));
   assert.deepEqual(JSON.parse(await readFile(recordsPath, "utf8")).plugins, [
-    { ...record, installPath: cua.rootPath },
+    { ...record, version: "0.1.1", installPath: cua.rootPath },
   ]);
   assert.equal(await readFile(userConfigPath, "utf8"), config);
   assert.equal(await readFile(join(cua.dataPath, "retained.txt"), "utf8"), "retained");

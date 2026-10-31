@@ -2,6 +2,27 @@
 
 ## 范围和产品规则
 
+2026-10-31 补丁版本发布：Lemon Computer Use 从 `0.1.0` 升级为 `0.1.1`，替代下文
+历史记录中的当前版本。内容包 package/manifest、配套 `@lcode/lcode-cua` runtime 与
+唯一 builtin definition 同步；filesystem/SEA、Desktop/Remote 分发沿既有清单读取。
+实际启用缓存为 `plugins/cache/lcode-plugins-official/computer-use/0.1.1`，身份仍为
+`computer-use@lcode-plugins-official`，默认开启与显式关闭、options、scope、data 的
+原有选择保持。版本号不参与数据身份，不改写其他插件版本或已有 14 方法 wire contract。
+该补丁包含 `computer-use-reliability.md` 已实现修复，不把版本升级描述为 macOS 真机
+验收完成；Desktop Helper 的安装 build identity 仍沿原桌面发行链独立维护。
+
+验收：现有版本/seed/SEA/UI/缓存及生命周期测试核对新版本，保留旧版迁移夹具；本机
+通过原插件 owner 生成和读取新缓存，核对启停/数据目录稳定；构建与类型/lint/架构检查。
+
+发布验证：相关回归 36/36（含 Desktop/手机版本展示、SEA、旧版缓存迁移、生命周期、
+真实共享 staging 与 worker 同步）。当前 CLI 已构建，隔离资料根的实际 `plugins list`
+返回 Lemon Computer Use `0.1.1`、enabled true；本机缓存也为 `0.1.1`，配置文件字节
+原样保留，data 继续复用既有兼容身份目录。根/完整 CLI typecheck、lint 均 exit 0，
+CLI 仍有既有 optional chaining/spread 警告与 Turbo lockfile 提示；架构 0 violations /
+0 baseline / 0 new。涉及既有 lcode-cli 与独立 lcode-cua 包，不新增状态 owner；本次
+版本升级 10 个文件净增 32 行（不计前序功能及生成产物）。安装版 Desktop 与
+常驻 Helper 未替换或重启；源码和缓存升级不等于运行中版本已切换。
+
 2026-10-31 缓存路径修订：当前官方插件缓存使用 `plugins/cache/lcode-plugins-official`，
 替代下文历史缓存路径保留规则；身份/data 兼容键继续保留。启动在新 seed 完整验证后
 移除旧缓存命名空间中的同一发布物，不从旧 ZCode 缓存复制发布内容；详见
