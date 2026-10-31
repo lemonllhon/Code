@@ -2,6 +2,20 @@
 
 ## 产品规则
 
+### v3.22.9 隐私推理回放、供应商作用域策略与创建器插件发行（2026-10-31）
+
+- 根 `package.json` 的桌面版本由 `3.22.8` 更新为 `3.22.9`（补丁版本）。
+- 发行包含 `v3.22.8` 之后的全部 6 个提交，按主题：
+  - **隐私与回放**：`ddbd721d` 保持推理内容完整性并恢复可移植回放，新增推理流与回放测试及 `specs/privacy-reasoning-replay.md`；`f3d4125f` 展示逐请求隐私观察、保留可见上下文样本，并按当前注册表派生供应商筛选，补齐刷新、作用域隔离、删除竞态、主题与移动端回归。
+  - **供应商作用域策略**：`073ba81b` 将上下文与掩码覆盖保存到 `providerExecutionPolicy.providers[providerId]`，供应商详情内联编辑、全局对话框继续编辑共享策略；设置写队列合并补丁，CLI 按 `model.providerId` 解析生效策略，删除供应商时经同一队列清理覆盖。
+  - **插件创建器**：`81a2189c` 新增 plugin-creator 与 skill-creator 两个内置插件及其命令、技能、脚手架脚本与 SEA 资源，更新官方插件定义、桌面暂存与库存，并写入 `specs/lemon-creator-plugins.md`。
+  - **Computer Use**：`43fcbd4b` 稳定截图、IPC 与焦点处理，改进 xa11y 帧契约与图像压缩尺寸保留，并写入 `specs/computer-use-reliability.md`；`68fb52f6` 发布 Lemon CUA v0.1.1 并同步内置插件缓存命名空间与身份验收。
+- 库存根集合由 3031 增至 3039 项（新增创建器插件包及其受控输入）；重跑生成器后 `worker-source.ts` 仍为 2381353 字节，库存只允许根 manifest 摘要（版本字段）变化；若出现其他漂移，先停下核对再提交。通知为 1203 包版本 / 32 复制组件 / 18 原生归档。
+- 新建附注 tag `v3.22.9`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.22.8 LCode Guide 内置插件与隐私流事件修复发行（2026-10-31）
 
 - 根 `package.json` 的桌面版本由 `3.22.7` 更新为 `3.22.8`（补丁版本）。
