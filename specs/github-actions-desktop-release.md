@@ -2,6 +2,20 @@
 
 ## 产品规则
 
+### v3.22.7 插件缓存隔离、供应商全局策略与托管服务收敛发行（2026-10-31）
+
+- 根 `package.json` 的桌面版本由 `3.22.6` 更新为 `3.22.7`（补丁版本）。
+- 发行包含 `v3.22.6` 之后的全部 5 个提交（含 1 个格式修正），按主题：
+  - **运行时环境**：`a329fa36` 将 Windows Job Object 收敛到 shared 原生模块并收紧托管服务后代，`321226f0` 在 Host 退出后回收 POSIX 服务组。
+  - **供应商策略**：`810f4fb6` 为所有供应商统一全局请求历史、隐私掩码开关与压缩策略，新增隐私引擎、模型与所有者及 v4 运行时偏好协议，重建供应商设置界面，并保持 node_repl 的 Koffi 原生模块外置。
+  - **插件与内置资源**：`1af27a5d` 隔离 Lemon 插件缓存命名空间、迁移官方插件缓存并保护内置插件，补齐 browser-use 与 node-repl-host 的 LICENSE/NOTICE 与生命周期验收。
+  - **格式修正**：`de9bae91` 用 oxfmt 重排 provider-management 夹具、插件 e2e 测试与隐私 spec，不改变行为。
+- 库存根集合仍为 3030 项；`1af27a5d` 已更新 `worker-source.ts` 哈希（`0483fdbb…` → `89a7bb94…`，产物由 2378313 增至 2380835 字节），重跑生成器后只允许根 manifest 摘要（版本字段）变化；若出现其他漂移，先停下核对再提交。通知仍为 1203 包版本 / 31 复制组件 / 18 原生归档。
+- 新建附注 tag `v3.22.7`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.22.6 Node 内置模块与桌面构建存活修复发行（2026-10-30）
 
 - 根 `package.json` 的桌面版本由 `3.22.5` 更新为 `3.22.6`（补丁版本）。
