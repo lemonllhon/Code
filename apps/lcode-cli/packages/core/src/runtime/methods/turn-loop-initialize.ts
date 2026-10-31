@@ -98,6 +98,7 @@ export function createRegularTurnLoopState(
     tokenCount: 0,
     toolCallCount: 0,
     turnRequestState: {
+      branchGeneration: this.branchGeneration,
       // Turn 只借一次 canonical 成员集合，之后由显式 commit 推进；entry 本身
       // 遵循 MessageHistory 的不可变约定。
       entries: [...this.messageHistory.borrowReadOnlyRuntimeEntries()],

@@ -60,6 +60,8 @@ export interface ReactiveCompactLoopContext {
 }
 
 export interface TurnRequestState {
+  /** 捕获的写入资格；Runtime 是代次唯一所有者，rewind 后旧轮不得回写新历史。 */
+  readonly branchGeneration: number;
   entries: readonly RuntimeMessageEntry[];
   outputTokenContinuationCount: number;
 }

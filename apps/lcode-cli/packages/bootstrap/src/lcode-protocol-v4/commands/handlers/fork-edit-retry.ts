@@ -136,12 +136,12 @@ async function editUserQuery(
   );
   // 附件映射在 rewind 前完成：引用失效要在截断历史之前暴露，避免半程失败。
   const attachments = await mapAttachmentRefsToTurnAttachments(record.app, attachmentRefs);
-  if (record.activeAbortController) {
-    await preemptActiveTurnAndWait(host, record, {
-      abortMessage: "v4 editUserQuery preempts active turn",
-      goalPausedMutationReason: "edit_user_query_goal_paused",
-    });
-  }
+  // 普通 prompt 已由 Core 持有执行权，不再设置 Bootstrap controller；
+  // 仅检查旧字段会先 rewind，再把迟到的 Bash 取消结果写进新分支历史。
+  await preemptActiveTurnAndWait(host, record, {
+    abortMessage: "v4 editUserQuery preempts active turn",
+    goalPausedMutationReason: "edit_user_query_goal_paused",
+  });
   let conversationRewindCommitted = false;
   if ((payload.workspaceMode ?? "preserve") === "rewind") {
     const turnMessageIds = resolution.messageIds ??
@@ -258,6 +258,11 @@ async function retryTurn(
   const attachmentRefs = stableAttachmentRefs(resolution.editTarget);
   const contextCapsuleRefs = await prepareHistoricalCapsuleRefs(record, resolution.editTarget);
   const attachments = await mapAttachmentRefsToTurnAttachments(record.app, attachmentRefs);
+  // retry 与 edit 共用 Core idle barrier，工具取消收尾必须发生在历史回退前。
+  await preemptActiveTurnAndWait(host, record, {
+    abortMessage: "v4 retryTurn preempts active turn",
+    goalPausedMutationReason: "retry_turn_goal_paused",
+  });
   await submitConversationRewind(host, record, resolution.messageId);
   await startCanonicalIntent(
     host,

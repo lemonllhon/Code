@@ -182,6 +182,7 @@ test("durable candidate survives SQLite reopen, preserves appended input and nev
   });
   const activationStartedAt = Date.now();
   const state = {
+    branchGeneration: cold.runtime.branchGeneration,
     entries: cold.runtime.messageHistory.borrowReadOnlyRuntimeEntries(),
     outputTokenContinuationCount: 0,
   };

@@ -23,7 +23,10 @@ import { completedToolPartMetadata, mcpToolPartMetadata } from "./tool-part-meta
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { recordToolUsageFromResult } from "./turn-tool-usage.js";
 import { createRuntimeToolResultEntry } from "../../agent/message-history.js";
-import { commitTurnRequestEntries } from "./turn-output-token-continuation.js";
+import {
+  assertTurnRequestBranch,
+  commitTurnRequestEntries,
+} from "./turn-output-token-continuation.js";
 
 export type ModelStepToolPart = {
   partID: ReturnType<typeof createPartId>;
@@ -47,7 +50,9 @@ export async function persistModelStepToolResults(
   this.logger?.debug("Injecting tool results", { resultCount: results.length });
   let deferredCheckpointCancellation: unknown;
   for (const result of results) {
+    assertTurnRequestBranch(this, state.turnRequestState);
     await recordToolUsageFromResult(this, result, options.modelTraceContext);
+    assertTurnRequestBranch(this, state.turnRequestState);
     const content = stringifyToolResultOutput(result);
     const isError = isErrorForToolResult(result);
     const projectedResultToolName = projectToolNameForNonEmptyBoundary(result.toolName);
@@ -67,6 +72,7 @@ export async function persistModelStepToolResults(
             turnId: state.turnId,
           })
         : undefined;
+      assertTurnRequestBranch(this, state.turnRequestState);
       await this.persistPart(
         {
           id: persisted.partID,
@@ -118,6 +124,8 @@ export async function persistModelStepToolResults(
         options.modelTraceContext,
       );
     }
+    // 持久化包含 await；期间若发生分支切换，不能继续展开能力、发 checkpoint 或回灌结果。
+    assertTurnRequestBranch(this, state.turnRequestState);
     // 只有原 tool part 成功写入后才推进下一请求视图；持久化失败不会留下已展开的内存事实。
     if (
       persisted &&
@@ -159,6 +167,7 @@ export async function persistModelStepToolResults(
       deferredCheckpointCancellation ??= error;
       continue;
     }
+    assertTurnRequestBranch(this, state.turnRequestState);
     const toolCall = toolCallById.get(result.toolCallId as ToolCallId);
     if (toolCall) {
       const resultPartId = persisted?.partID;
@@ -174,6 +183,7 @@ export async function persistModelStepToolResults(
         resultPartId,
         committedAt: result.completedAt,
       });
+      assertTurnRequestBranch(this, state.turnRequestState);
       await emitStreamingToolLedgerUpdate(this, state.events, options.modelTraceContext, {
         assistantMessageId: options.assistantMessageId,
         toolCall,
@@ -188,6 +198,7 @@ export async function persistModelStepToolResults(
         recoveryAnchorId,
       });
     }
+    assertTurnRequestBranch(this, state.turnRequestState);
     await enqueueFollowUpUserInputFromToolResult.call(
       this,
       state,
