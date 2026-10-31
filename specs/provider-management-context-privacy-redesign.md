@@ -89,21 +89,21 @@ sequenceDiagram
 
 验证环境：Node 24.21.0、pnpm 10.34.6。以下均实际执行：
 
-| 验证 | 结果 |
-| --- | --- |
-| 根目录 `pnpm typecheck` | 通过，Host 草稿隔离改动后的复核亦通过 |
-| 根目录 `pnpm lint` | 通过 |
-| `pnpm architecture:check --changed` | 通过，baseline 0、new 0、violations 0 |
-| CLI 各包独立类型检查：`pnpm exec turbo --skip-infer --cwd apps/lcode-cli run typecheck --only` | 16/16 通过 |
-| `pnpm --dir apps/lcode-cli lint` | 通过，14/14；原 `core/src/tool/registry.ts` 有一条未修改的 spread 警告 |
-| 脱敏、API 用量、全局边界与冷/热走势定向测试 | 29/29 通过 |
-| 压缩、原生窗口、后台候选与归档回查相关测试集 | 91/91 通过 |
-| 全局设置队列、项目设置兼容与 UsageStatsService | 8/8 通过 |
-| 本地/外部桌面偏好 authority 与跨机器路径隔离 | 5/5 通过 |
-| 新供应商管理 + 原账号、模型、代理和滚动浏览器回归 | 17/17 通过 |
-| 新增缓存 Host 草稿隔离后重跑供应商管理 E2E | 2/2 通过 |
-| 本任务文件集的根目录与 CLI `oxfmt --check` | 通过 |
-| `git diff --check` | 通过 |
+| 验证                                                                                           | 结果                                                                   |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 根目录 `pnpm typecheck`                                                                        | 通过，Host 草稿隔离改动后的复核亦通过                                  |
+| 根目录 `pnpm lint`                                                                             | 通过                                                                   |
+| `pnpm architecture:check --changed`                                                            | 通过，baseline 0、new 0、violations 0                                  |
+| CLI 各包独立类型检查：`pnpm exec turbo --skip-infer --cwd apps/lcode-cli run typecheck --only` | 16/16 通过                                                             |
+| `pnpm --dir apps/lcode-cli lint`                                                               | 通过，14/14；原 `core/src/tool/registry.ts` 有一条未修改的 spread 警告 |
+| 脱敏、API 用量、全局边界与冷/热走势定向测试                                                    | 29/29 通过                                                             |
+| 压缩、原生窗口、后台候选与归档回查相关测试集                                                   | 91/91 通过                                                             |
+| 全局设置队列、项目设置兼容与 UsageStatsService                                                 | 8/8 通过                                                               |
+| 本地/外部桌面偏好 authority 与跨机器路径隔离                                                   | 5/5 通过                                                               |
+| 新供应商管理 + 原账号、模型、代理和滚动浏览器回归                                              | 17/17 通过                                                             |
+| 新增缓存 Host 草稿隔离后重跑供应商管理 E2E                                                     | 2/2 通过                                                               |
+| 本任务文件集的根目录与 CLI `oxfmt --check`                                                     | 通过                                                                   |
+| `git diff --check`                                                                             | 通过                                                                   |
 
 浏览器场景包含全局开关与规则保存、刷新恢复、不改写供应商凭据/模型配置、本地预览零服务调用、全局 API/OAuth 走势、只读供应商策略、缓存 Host 间草稿隔离、键盘页签、320px 手机、桌面、大字体、两种语言与七种主题。已查看桌面和手机截图。
 
