@@ -88,6 +88,8 @@ test("cold resume reuses context initialization and registers the persisted work
     runtimeTaskRegistry: {},
     eventStore: { getEvents: async () => [] },
     executionFailoverPolicyPort: { reset: async () => {} },
+    // 冷恢复现在会读取会话模型选择；此记忆恢复夹具没有模型，需显式声明，避免缺方法导致提前失败。
+    getSessionModelSelection: () => undefined,
     recoverInterruptedCompactTimelines: async () => 0,
     discardPersistedPendingSteerInputs: async () => {},
     readSessionTodosForContext: async () => [],
