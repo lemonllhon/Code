@@ -24,11 +24,14 @@ import type {
   SkillsPromptContext,
   SkillsListResult,
   SkillsCapability,
+  SkillUsageMode,
 } from "@lcode/shared";
 import {
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
   canonicalizeLCodePluginId,
   canonicalizeLCodePluginConfigRecord,
+  resolveSkillUsageMode,
+  skillUsageModeSchema,
 } from "@lcode/shared";
 import type { ISkillsService } from "./skills.js";
 import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js";
@@ -547,37 +550,40 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function readSkillEnabledMapFromConfig(config: Record<string, unknown>): Record<string, boolean> {
-  const skillsConfig = isObjectRecord(config.skills) ? config.skills : {};
-  const result: Record<string, boolean> = {};
-  for (const [path, value] of Object.entries(skillsConfig)) {
-    if (isObjectRecord(value) && typeof value.enable === "boolean") {
-      result[normalizeSkillConfigPath(path)] = value.enable;
+function readSkillModeMapFromConfig(
+  config: Record<string, unknown>,
+): Record<string, SkillUsageMode> {
+  const result: Record<string, SkillUsageMode> = {};
+  // 与 CLI 解析顺序一致，复数 skills 覆盖旧单数 skill，避免设置页和运行态产生两份事实。
+  for (const source of [config.skill, config.skills]) {
+    if (!isObjectRecord(source)) continue;
+    for (const [path, value] of Object.entries(source)) {
+      if (!isAbsolute(path) || !isObjectRecord(value)) continue;
+      result[normalizeSkillConfigPath(path)] = resolveSkillUsageMode({
+        mode: value.mode === undefined ? undefined : skillUsageModeSchema.parse(value.mode),
+        enable: typeof value.enable === "boolean" ? value.enable : undefined,
+      });
     }
   }
   return result;
 }
 
-async function readSkillEnabledMap(): Promise<Record<string, boolean>> {
-  return readSkillEnabledMapFromConfig(await readCliConfigFile());
+async function readSkillModeMap(): Promise<Record<string, SkillUsageMode>> {
+  return readSkillModeMapFromConfig(await readCliConfigFile());
 }
 
-async function writeSkillEnabledMap(next: Record<string, boolean>): Promise<void> {
+async function writeSkillMode(path: string, mode: SkillUsageMode): Promise<void> {
   const config = await readCliConfigFile();
   const skillsConfig = isObjectRecord(config.skills) ? config.skills : {};
-  for (const [path, enable] of Object.entries(next).sort(([left], [right]) =>
-    left.localeCompare(right),
-  )) {
-    // 技能开关之前分散在 workspace/provider/context 状态文件，导致同一技能在不同入口表现不一致。
-    // 现在只按 SKILL.md 路径写入 CLI config 的 skills 字段，避免额外迁移或旧文件副作用。
-    const normalizedPath = normalizeSkillConfigPath(path);
-    if (enable) {
-      // 开启态是默认值，不应落盘成 `{ enable: true }`；删除 override 才能跟随插件/默认配置变化。
-      delete skillsConfig[normalizedPath];
-    } else {
-      skillsConfig[normalizedPath] = { enable };
+  const normalizedPath = normalizeSkillConfigPath(path);
+  // 清除同一路径的旧 enable 与单数覆盖，否则恢复 auto 后会再次落回旧停用值。
+  for (const source of [config.skill, skillsConfig]) {
+    if (!isObjectRecord(source)) continue;
+    for (const key of Object.keys(source)) {
+      if (normalizeSkillConfigPath(key) === normalizedPath) delete source[key];
     }
   }
+  if (mode !== "auto") skillsConfig[normalizedPath] = { mode };
   if (Object.keys(skillsConfig).length > 0) {
     config.skills = skillsConfig;
   } else {
@@ -1018,14 +1024,14 @@ function resolveCapabilities(options?: SkillsServiceOptions): SkillsCapability {
   return { userScopeAvailable: false, userScopeReason: "desktop_only" };
 }
 
-function attachEnabledState(
+function attachUsageMode(
   skills: SkillSummary[],
-  enabledByPath: Record<string, boolean>,
+  modeByPath: Record<string, SkillUsageMode>,
 ): SkillSummary[] {
-  return skills.map((skill) => ({
-    ...skill,
-    enabled: enabledByPath[normalizeSkillConfigPath(skill.path)] ?? true,
-  }));
+  return skills.map((skill) => {
+    const mode = modeByPath[normalizeSkillConfigPath(skill.path)] ?? "auto";
+    return { ...skill, mode, enabled: mode !== "disabled" };
+  });
 }
 
 export function createSkillsService(options?: SkillsServiceOptions): ISkillsService {
@@ -1045,9 +1051,9 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         includeUserSkills: capability.userScopeAvailable,
         provider,
       });
-      const enabledByPath = await readSkillEnabledMap();
+      const modeByPath = await readSkillModeMap();
       return {
-        skills: attachEnabledState(discovered, enabledByPath),
+        skills: attachUsageMode(discovered, modeByPath),
         capability,
         diagnostics,
       };
@@ -1061,6 +1067,11 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
       skillId: string;
       enabled: boolean;
     }): Promise<void> {
+      await this.setMode({ ...params, mode: params.enabled ? "auto" : "disabled" });
+    },
+
+    async setMode(params): Promise<void> {
+      const mode = skillUsageModeSchema.parse(params.mode);
       const runUpdate = async () => {
         const provider = "glm";
         const capability = resolveCapabilities(options);
@@ -1074,9 +1085,7 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         if (!skill) {
           throw new Error(`Skill not found: ${params.skillId}`);
         }
-        const enabledByPath = await readSkillEnabledMap();
-        enabledByPath[normalizeSkillConfigPath(skill.path)] = params.enabled;
-        await writeSkillEnabledMap(enabledByPath);
+        await writeSkillMode(skill.path, mode);
       };
 
       const queued = writeQueue.then(runUpdate, runUpdate);

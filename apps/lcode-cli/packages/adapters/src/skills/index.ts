@@ -39,10 +39,12 @@ export interface NodeSkillAdapterOptions extends SkillRootResolutionOptions {
   // 被禁用的 SKILL.md 绝对路径集合（来自 config.json 的 skill.<path>.enable=false）。
   // 命中的 skill 在发现阶段直接剔除，使 discover/load/inspect 全链路保持一致。
   disabledPaths?: Iterable<string>;
+  manualPaths?: Iterable<string>;
 }
 
 export class NodeSkillAdapter implements SkillPort {
   private readonly disabledPaths: ReadonlySet<string>;
+  private readonly manualPaths: ReadonlySet<string>;
   private readonly pluginNameBySkillRoot = new Map<string, Promise<string | undefined>>();
 
   constructor(private readonly options: NodeSkillAdapterOptions = {}) {
@@ -53,6 +55,13 @@ export class NodeSkillAdapter implements SkillPort {
         return canonicalPath && canonicalPath !== resolvedPath
           ? [resolvedPath, canonicalPath]
           : [resolvedPath];
+      }),
+    );
+    this.manualPaths = new Set(
+      Array.from(options.manualPaths ?? []).flatMap((path) => {
+        const resolvedPath = resolve(path);
+        const canonicalPath = safeRealpathSync(resolvedPath);
+        return canonicalPath ? [resolvedPath, canonicalPath] : [resolvedPath];
       }),
     );
   }
@@ -77,6 +86,13 @@ export class NodeSkillAdapter implements SkillPort {
         const parsed = await this.parseSkill(path, root, diagnostics);
         if (!parsed) continue;
         if (await this.isDisabledSkillPath(parsed.path)) continue;
+        // 仅手动技能仍属于可加载目录；只关闭默认提示词的隐式发现，不能复用停用过滤。
+        if (this.manualPaths.size > 0) {
+          const canonicalPath = await realpath(parsed.path).catch(() => parsed.path);
+          if (this.manualPaths.has(resolve(parsed.path)) || this.manualPaths.has(canonicalPath)) {
+            parsed.policy = { ...parsed.policy, allowImplicitInvocation: false };
+          }
+        }
         totalDiscovered++;
         // 同名技能可能来自不同技能生态或版本，不能只按 name 去重；路径才是安装项身份。
         if (selected.has(parsed.path)) {

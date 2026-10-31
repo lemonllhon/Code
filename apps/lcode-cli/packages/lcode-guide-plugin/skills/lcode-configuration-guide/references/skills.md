@@ -22,11 +22,17 @@ description: Review this project's changes when the user requests a code review,
 路径保留，不能照旧指南宣称“同名只发现一个”。按裸名称加载时仍先匹配发现顺序中的
 一个；插件技能优先使用 qualified name，并核对加载返回的实际路径和 plugin ID。
 
+设置页提供“自动使用、仅手动、停用”三种模式。自动使用会将名称、描述和路径加入默认
+提示词目录；仅手动不进入默认目录，仍能通过 `/`、`$` 或技能链接显式召回；停用同时
+移除目录并拒绝加载。模式更改对新对话生效，已有会话保留初始化快照。
+单技能覆盖存储在 CLI config 的 `skills[SKILL.md 绝对路径].mode`，可取 `auto`、
+`manual`、`disabled`；省略覆盖默认 auto，旧 `enable: false` 仍视为 disabled。
+
 诊断时区分三层：
 
 - **未发现**：目录不在根列表、文件名/格式错误、缺少名称/描述、读文件失败，或
   `features.skill` / `skills.enabled` 关闭。先修发现证据。
-- **发现但不可选/未加载**：检查文件路径对应的 `enable: false` override、当前上下文
+- **发现但不可选/未加载**：检查文件路径对应的模式或旧 `enable: false` override、当前上下文
   的技能列表与描述是否匹配任务。技能安装项的 UI 身份是路径，不只是目录名。
 - **已加载但任务失败**：先查技能引用的文件、可用工具和平台能力。不要把工具不存在、
   服务离线或权限失败都归为技能加载失败。

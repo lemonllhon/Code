@@ -83,7 +83,7 @@ export const skillToolEntry: ToolEntry = {
 
 When users ask you to perform tasks, check if any of the available skills match. Skills provide specialized capabilities and domain knowledge.
 
-When users reference a "slash command" or "/<something>", they are referring to a skill. Use this tool to invoke it.
+When users reference a "slash command", "/<something>", "$<skill-name>" or a skill link, use this tool to invoke the explicitly referenced skill.
 
 How to invoke:
 - Set \`skill\` to the exact name of an available skill (no leading slash). For plugin-namespaced skills use the fully qualified \`plugin:skill\` form.
@@ -91,7 +91,7 @@ How to invoke:
 
 Important:
 - Available skills are listed in system-reminder messages in the conversation
-- Only invoke a skill that appears in that list, or one the user explicitly typed as \`/<name>\` in their message. Never guess or invent a skill name from training data; otherwise do not call this tool
+- Only invoke a listed skill or one the user explicitly referenced with \`/<name>\`, \`$<name>\` or a skill link. Manual-only skills are omitted from the default catalog and remain explicitly loadable. Never guess or invent a skill name from training data
 - Required skills must be loaded before their applicable operation. A brief progress sentence may precede loading. Load stage-specific skills when approaching that stage; explicit user and skill prerequisite instructions take precedence
 - For browser/desktop skills, load immediately before their applicable operation, not during initial code location merely because later verification needs them. If the skill governs test design, load before test design. Do not front-load unrelated manuals; keep required common rules and topic references complete
 - NEVER mention a skill without actually calling this tool

@@ -102,6 +102,7 @@ nul
 !/packages/web/test/
 /packages/web/test/*
 !/packages/web/test/renderer-resource-warnings.test.mjs
+!/packages/web/test/skill-usage-modes.test.mjs
 !/packages/web/test/git-management.test.mjs
 !/packages/web/test/git-account-routing.test.mjs
 !/packages/web/test/git-project-registration.test.mjs
@@ -128,6 +129,8 @@ nul
 /packages/web/test/fixtures/*
 !/packages/web/test/fixtures/renderer-resource-warnings.html
 !/packages/web/test/fixtures/renderer-resource-warnings.tsx
+!/packages/web/test/fixtures/skill-usage-modes.html
+!/packages/web/test/fixtures/skill-usage-modes.tsx
 !/packages/web/test/fixtures/git-management-service.ts
 !/packages/web/test/fixtures/worktree-fixture-providers.tsx
 !/packages/web/test/fixtures/worktree-creation-fixture.ts

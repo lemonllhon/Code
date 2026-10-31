@@ -56,6 +56,7 @@ function toReferenceCatalogEntry(skill: SkillMetadata): LCodeSkillReferenceCatal
     path: skill.path,
     scope,
     enabled: true,
+    mode: skill.policy?.allowImplicitInvocation === false ? "manual" : "auto",
     ...(skill.pluginName ? { pluginName: skill.pluginName } : {}),
   };
 }

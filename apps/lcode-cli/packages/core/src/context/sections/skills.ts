@@ -15,12 +15,16 @@ interface SkillsSectionOptions {
 }
 
 export function buildSkillsSection(options: SkillsSectionOptions): ContextSection | null {
-  if (options.outcome.skills.length === 0) {
+  // 先按使用策略过滤再格式化，避免预算降级到 names-only 时泄漏仅手动技能名称和路径。
+  const skills = options.outcome.skills.filter(
+    (skill) => skill.policy?.allowImplicitInvocation !== false,
+  );
+  if (skills.length === 0) {
     return null;
   }
 
   const content = buildSkillsContent(
-    options.outcome.skills,
+    skills,
     options.metadataBudget ?? DEFAULT_SKILL_METADATA_BUDGET,
   );
 

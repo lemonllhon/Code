@@ -1,8 +1,19 @@
-import type { LCodeProvider, SkillsPromptContext, SkillsListResult } from "@lcode/shared";
+import type {
+  LCodeProvider,
+  SkillsPromptContext,
+  SkillsListResult,
+  SkillUsageMode,
+} from "@lcode/shared";
 import { ServiceChannels } from "@lcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface ISkillsService {
+  setMode(params: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    skillId: string;
+    mode: SkillUsageMode;
+  }): Promise<void>;
   list(params: {
     workspacePath: string;
     workspaceIdentity?: string;

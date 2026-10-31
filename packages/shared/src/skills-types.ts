@@ -1,3 +1,16 @@
+import { z } from "zod";
+
+export const SKILL_USAGE_MODES = ["auto", "manual", "disabled"] as const;
+export const skillUsageModeSchema = z.enum(SKILL_USAGE_MODES);
+export type SkillUsageMode = z.infer<typeof skillUsageModeSchema>;
+
+export function resolveSkillUsageMode(override?: {
+  mode?: SkillUsageMode;
+  enable?: boolean;
+}): SkillUsageMode {
+  return override?.mode ?? (override?.enable === false ? "disabled" : "auto");
+}
+
 export type SkillScope = "workspace" | "user" | "plugin";
 
 export interface SkillMetadata {
@@ -21,6 +34,8 @@ export interface SkillSummary {
   sourcePath?: string;
   scope: SkillScope;
   enabled: boolean;
+  /** 旧 payload 缺省时由 enabled 推导；manual 的 enabled 仍为 true。 */
+  mode?: SkillUsageMode;
   /** plugin scope 时为来源插件名；其它 scope 留空。 */
   pluginName?: string;
   /** plugin scope 时为来源插件完整 ID（name@marketplace）；旧 payload 可缺省。 */

@@ -63,7 +63,7 @@ export function buildSessionGuidanceSection(
 
   if (tools.has("Skill") && hasSkills) {
     lines.push(
-      "- When the user types `/<skill-name>`, invoke it via Skill. Only use skills listed in the user-invocable skills section \u2014 don't guess.",
+      "- When the user explicitly references a skill using `/<skill-name>`, `$<skill-name>` or a skill link, invoke it via Skill. Manual-only skills may be explicitly invoked even when omitted from the default catalog. Otherwise only use listed skills; never guess names.",
     );
   }
 

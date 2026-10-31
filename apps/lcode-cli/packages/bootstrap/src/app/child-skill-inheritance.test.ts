@@ -95,6 +95,21 @@ test("workflow actors inherit enabled plugin roots and disabled paths from the p
   assert.ok(catalog.skills.some((s) => s.qualifiedName === "browser-use:control-browser"));
   await child.closeBrowserSession();
 
+  const manual = createNodeSkillAdapter({ extraResolvedRoots: roots, manualPaths: [skillPath] });
+  const manualChild = createChild(manual);
+  const manualCatalog = await manualChild.getSkillCatalog(createRootTraceContext());
+  assert.equal(
+    manualCatalog.skills.find((s) => s.qualifiedName === "browser-use:control-browser")?.policy
+      ?.allowImplicitInvocation,
+    false,
+  );
+  assert.equal(
+    (await manual.loadSkill({ name: "browser-use:control-browser", workingDirectory: directory }))
+      .content,
+    "Browser instructions",
+  );
+  await manualChild.closeBrowserSession();
+
   const disabled = createNodeSkillAdapter({
     extraResolvedRoots: roots,
     disabledPaths: [skillPath],

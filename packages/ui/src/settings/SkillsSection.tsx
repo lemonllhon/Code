@@ -14,16 +14,17 @@ import {
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog.js";
-import { Switch } from "@/components/ui/switch.js";
+import { SkillUsageModeSelect } from "@/settings/SkillUsageModeSelect.js";
 import type {
   LCodeProvider,
   SkillDiagnostic,
   SkillDiagnosticCode,
   SkillSummary,
+  SkillUsageMode,
   SkillsCapability,
   RemoteTarget,
 } from "@lcode/shared";
-import { LCODE_AGENT_PROVIDER } from "@lcode/shared";
+import { LCODE_AGENT_PROVIDER, resolveSkillUsageMode } from "@lcode/shared";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { toast } from "@/components/ui/toast.js";
@@ -219,6 +220,7 @@ export function SkillsSection({
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [remoteSkillSyncOpen, setRemoteSkillSyncOpen] = useState(false);
+  const [modeChangePending, setModeChangePending] = useState(false);
   const latestRequestIdRef = useRef(0);
   const activeSkillTargetKey = activeWorkspaceIdentity?.trim() || activeWorkspacePath || "";
   const projectionMatchesTarget =
@@ -362,34 +364,31 @@ export function SkillsSection({
     });
   }, [activeWorkspaceIdentity, activeWorkspacePath, skillsService]);
 
-  const setEnabled = useCallback(
-    async (skillId: string, enabled: boolean) => {
+  const setMode = useCallback(
+    async (skillId: string, mode: SkillUsageMode) => {
       if (!activeWorkspacePath) {
         return;
       }
-      // 移除三方来源后，技能状态统一写入 LCode Agent 上下文，避免旧 provider 前缀带来分桶漂移。
-      const targetSkill = skills.find((skill) => skill.id === skillId);
-      const effectiveProvider: LCodeProvider = LCODE_AGENT_PROVIDER;
+      setModeChangePending(true);
+      setError(null);
       try {
-        await skillsService.setEnabled({
+        await skillsService.setMode({
           workspacePath: activeWorkspacePath,
           workspaceIdentity: activeWorkspaceIdentity,
-          provider: effectiveProvider,
-          scope: targetSkill?.scope,
           skillId,
-          enabled,
+          mode,
         });
         await invalidateDeferredDraftSessionForSkillChange({
           lcodeSessionService,
           workspacePath: activeWorkspacePath,
           workspaceIdentity: activeWorkspaceIdentity,
-          reason: "settings-skill-enabled",
+          reason: "settings-skill-mode",
         });
         await Promise.all([loadSkills(false), refreshSharedSkillStoreForCurrentWorkspace()]);
-      } catch (setEnabledError) {
-        setError(
-          setEnabledError instanceof Error ? setEnabledError.message : String(setEnabledError),
-        );
+      } catch (modeError) {
+        setError(modeError instanceof Error ? modeError.message : String(modeError));
+      } finally {
+        setModeChangePending(false);
       }
     },
     [
@@ -397,7 +396,6 @@ export function SkillsSection({
       activeWorkspacePath,
       loadSkills,
       refreshSharedSkillStoreForCurrentWorkspace,
-      skills,
       skillsService,
       lcodeSessionService,
     ],
@@ -618,14 +616,14 @@ export function SkillsSection({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <SkillUsageModeSelect
+            name={skill.name}
+            mode={resolveSkillUsageMode({ mode: skill.mode, enable: skill.enabled })}
+            disabled={modeChangePending}
+            onChange={(mode) => void setMode(skill.id, mode)}
+          />
           {skill.scope === "plugin" ? null : (
             <>
-              <Switch
-                checked={skill.enabled}
-                onCheckedChange={(checked) => {
-                  void setEnabled(skill.id, checked);
-                }}
-              />
               <Button
                 type="button"
                 variant="ghost"
@@ -788,6 +786,9 @@ export function SkillsSection({
         </div>
       ) : null}
 
+      <p className="text-ui-sm text-foreground-subtle">
+        {intl.formatMessage({ id: "settings.skills.mode.help" })}
+      </p>
       {!targetServiceResolution.rpcReady ? (
         <PluginLoadingState label={intl.formatMessage({ id: "common.connecting" })} />
       ) : loading || !projectionMatchesTarget ? (
@@ -905,15 +906,9 @@ export function SkillsSection({
                     label={intl.formatMessage({
                       id: "settings.skills.detail.status",
                     })}
-                    value={
-                      detailSkill.enabled
-                        ? intl.formatMessage({
-                            id: "settings.skills.detail.enabled",
-                          })
-                        : intl.formatMessage({
-                            id: "settings.skills.detail.disabled",
-                          })
-                    }
+                    value={intl.formatMessage({
+                      id: `settings.skills.mode.${resolveSkillUsageMode({ mode: detailSkill.mode, enable: detailSkill.enabled })}`,
+                    })}
                   />
                   <SkillDetailField
                     label={intl.formatMessage({

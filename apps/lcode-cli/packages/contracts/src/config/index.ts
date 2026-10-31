@@ -207,9 +207,11 @@ export interface ConfigSource {
 // ============================================================
 
 // 按绝对路径覆盖单个 skill / 命令是否可用。未列出的条目默认可用，
-// 只有显式 enable:false 才会在发现阶段被过滤掉。
+// 技能 mode:disabled 或旧 enable:false 会在发现阶段被过滤；manual 只隐藏默认目录。
 export interface SkillCommandOverride {
   enable?: boolean;
+  /** 单技能使用模式；mode 优先于旧 enable。 */
+  mode?: import("@lcode/shared").SkillUsageMode;
 }
 
 // ============================================================

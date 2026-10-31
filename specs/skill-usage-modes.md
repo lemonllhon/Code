@@ -1,0 +1,63 @@
+# 技能使用模式
+
+## 产品规则
+
+技能设置使用三选一控件，按“自动使用、仅手动、停用”排列，默认自动使用。
+
+| 模式 | 默认提示词技能目录 | `/`、`$` 手动选择与显式调用 | Skill 工具加载 |
+| --- | --- | --- | --- |
+| 自动使用 `auto` | 包含名称、描述、路径 | 可用 | 可用 |
+| 仅手动 `manual` | 不包含该技能的任何目录条目 | 可用 | 可用 |
+| 停用 `disabled` | 不包含 | 隐藏 | 拒绝 |
+
+默认目录过滤必须发生在名称、描述和路径格式化以及预算降级之前；仅手动技能既不能进入完整目录，也不能进入 names-only 目录。手动召回沿现有显式引用和 Skill 加载路径按需加载正文，不自动全量注入正文。不将自然语言中偶然出现技能名称视为自动启用。
+
+插件技能遵守同样的单技能模式；插件整体停用仍优先阻断其根目录，单技能模式不能重新启用插件。工作流的额外 disabledPaths、owner/lease、远程 attachment 路由和 stale run 边界保持原有约束。
+
+## 所有者、接口与兼容
+
+- 目标 Host 的 SkillsService 是设置写入唯一所有者，沿现有串行写队列更新 CLI config 的 `skills[SKILL.md 规范路径]`；Renderer 只展示服务结果，不创建第二份已接受状态。
+- 共享契约提供严格校验的 `SkillUsageMode`（`auto | manual | disabled`）与旧配置解析规则。新接口 `ISkillsService.setMode` 复用原写入路径；旧 `setEnabled(true/false)` 分别映射 auto/disabled。
+- 新模式覆盖只存 `mode`；auto 删除该路径覆盖。旧 `{ enable: false }` 读取为 disabled，旧 true 或无覆盖读取为 auto；同时存在时合法 mode 优先。修改模式不覆盖其它技能及全局 skills 配置。
+- 管理列表返回 mode，并从 mode 派生旧 enabled 字段（manual 仍为 true）。对话只读 catalog 继续包含 auto/manual，附加可选 mode 字段兼容旧 payload；disabled 不出现。
+- CLI config adapter 将单数 `skill` 和现有复数 `skills` 路径覆盖统一成同一运行态配置。NodeSkillAdapter 只排除 disabled，并通过现有 `policy.allowImplicitInvocation` 标记 manual。默认提示词 builder 仅消费允许隐式调用的投影，手动加载消费完整可用目录。
+- 保留 Session 首次初始化时的目录快照边界：模式变更使当前 workspace 预热草稿失效，新草稿/新运行时读取新配置；已运行 Session 不热替换快照，不撤回历史正文。UI 明示“更改在新对话中生效”。手机与 Desktop 都通过目标 Host 的同一服务与会话目录读取模式。
+- 非法模式在服务与配置/协议边界拒绝，不静默映射到 auto。写入失败保持原模式并展示错误，不发布成功失效通知。
+
+```mermaid
+sequenceDiagram
+    participant UI as Desktop / 手机设置 UI
+    participant S as 目标 Host SkillsService（设置所有者）
+    participant C as CLI config
+    participant R as Session Runtime（目录快照所有者）
+    UI->>S: setMode(workspaceIdentity, skillId, mode)
+    S->>S: 串行 admission，校验模式与技能路径
+    S->>C: 更新唯一 skills 路径覆盖
+    S-->>UI: 写入完成
+    UI->>UI: 使对应 workspace 预热草稿失效并刷新列表
+    R->>C: 新运行时初始化时读取覆盖
+    R->>R: 冻结 auto/manual 可用目录
+    R-->>UI: 手动召回 catalog（auto + manual）
+    Note over R: 默认提示词只投影 auto；显式加载可访问 auto/manual
+```
+
+不新增流、snapshot 或 queue 协议；desktop-continuous 与 web-remote-replayable 共用既有 Host 服务和 Session authority，模式设置不由 relay/Main 保存。
+
+## 验收与测试
+
+1. 同时安装 auto/manual/disabled 技能：默认提示词（含预算降级）仅含 auto；全 manual 时不生成空技能段。
+2. manual 出现在 workspace 与 session 的手动目录，Skill 工具能加载完整正文；disabled 从目录消失且显式加载失败。
+3. auto → manual → disabled → auto 持久化往返正确，重新读取配置仍一致；旧 enable 覆盖、单数/复数覆盖、符号链接规范路径均兼容。
+4. 配置非法模式失败；服务拒绝非法 mode；并发设置经原写队列保留不同路径覆盖。
+5. 使用真实设置组件和手动目录映射进行浏览器 E2E，验证桌面与窄屏上的模式选择、重载保留、手动选择和默认目录过滤；自动使用、仅手动、停用的中英文可访问标签齐备。
+6. 保留现有 Session 快照与工作流子运行时继承测试，验证 manual policy 不丢失；运行根目录及 CLI 的 typecheck、lint，以及架构检查。
+
+## 实施与验证记录（2026-10-31）
+
+已完成共享模式契约、Host 串行设置写入、CLI 配置解析和技能发现、默认目录过滤、手动目录协议投影、三模式设置控件及中英文说明。改动模块为 shared、services、ui、lcode-cli，Web 仅增加永久回归测试。设置仍由目标 Host SkillsService 唯一写入，Session Runtime 仍拥有冻结目录；事件顺序见上图。
+
+- 根目录 `pnpm typecheck`、`pnpm lint` 通过；CLI `pnpm --dir apps/lcode-cli typecheck`、`pnpm --dir apps/lcode-cli lint` 通过。CLI lint 仍报告原有的 `core/src/tool/registry.ts` 和 `bootstrap/integration-tests/background-compact-durable.integration.test.ts` 两条 warning，无新增 lint 错误。
+- 使用 Node 24.21.0 执行共享模式、配置文件、技能发现/加载、工作流子运行时继承及 `scripts/skill-usage-modes.test.mjs`，共 9 项通过。覆盖预算降级、仅手动全量目录为空、符号链接、旧配置、单复数覆盖优先级、CLI list/inspect、Session catalog 的严格协议校验、真实 Skill handler 加载和并发写入。
+- `node --import tsx --test packages/web/test/skill-usage-modes.test.mjs` 通过。使用真实 SkillsSection、模式选择器和手动引用 hook，在 1280px 中文及 390px 英文下验证模式往返、刷新持久化、显式引用、默认提示词和失败回退，并核对截图。浏览器夹具使用受控服务；未进行真实模型、手机真机或远端 Host 联调。
+- 本轮改动文件的根目录/CLI 格式检查通过；`pnpm architecture:check --changed` 为 violations 0、baseline 0、new 0。未刷新架构 baseline。
+- 本轮文件（不含本文）的净变化为 +625 行（新增 705、删除 80，包含测试和夹具）；统计排除同时存在的其它工作改动。

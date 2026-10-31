@@ -2871,6 +2871,7 @@ export const lcodeSkillReferenceCatalogEntrySchema = z
     path: nonEmptyString,
     scope: z.enum(["workspace", "user", "plugin"]),
     enabled: z.literal(true),
+    mode: z.enum(["auto", "manual"]).optional(),
     pluginName: nonEmptyString.optional(),
   })
   .strict();

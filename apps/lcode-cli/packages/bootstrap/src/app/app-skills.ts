@@ -1,7 +1,7 @@
 import { createNodeSkillAdapter } from "@lcode/adapters/skills";
 import type { LCodeAppOptions } from "./types.js";
 import { collectDynamicWorkflowDisabledSkillPaths } from "./dynamic-workflow-gate.js";
-import { collectDisabledPaths } from "../skill-command-overrides.js";
+import { collectDisabledPaths, collectManualPaths } from "../skill-command-overrides.js";
 import type { ConfigResult } from "@lcode/adapters/config";
 import type { PluginLoadOutcome } from "@lcode/contracts";
 import type { AgentRuntimeConfig } from "@lcode/core";
@@ -19,6 +19,7 @@ export function createAppSkillPort(input: {
         createNodeSkillAdapter({
           extraRoots: configResult.config.skills.roots,
           extraResolvedRoots: pluginOutcome.skillRoots,
+          manualPaths: collectManualPaths(configResult.config.skillOverrides),
           disabledPaths: [
             ...collectDisabledPaths(configResult.config.skillOverrides),
             ...(runtimeConfig.dynamicWorkflowEnabled === false

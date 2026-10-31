@@ -6,6 +6,7 @@ import {
   canonicalizeLCodePluginConfigRecord,
   lcodePluginIdAliases,
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
+  SKILL_USAGE_MODES,
 } from "@lcode/shared";
 
 const stringRecordSchema = z.record(z.string(), z.string());
@@ -197,12 +198,14 @@ export function pluginIdAliases(pluginId: string): readonly string[] {
 
 const skillToggleSchema = z.object({
   enable: z.boolean().optional(),
+  mode: z.enum(SKILL_USAGE_MODES).optional(),
 });
 
 // skill / command 可用性覆盖：key 为对应 .md 的绝对路径，enable:false 表示禁用
 const skillCommandOverrideSchema = z
   .object({
     enable: z.boolean().optional(),
+    mode: z.enum(SKILL_USAGE_MODES).optional(),
   })
   .passthrough();
 const skillCommandOverridesSchema = z.record(z.string(), skillCommandOverrideSchema);
@@ -319,7 +322,10 @@ export const LCodeConfigFileSchema = z
 
 export type LCodeConfigFile = z.infer<typeof LCodeConfigFileSchema>;
 
-type SkillCommandOverrideMap = Record<string, { enable?: boolean }>;
+type SkillCommandOverrideMap = Record<
+  string,
+  { enable?: boolean; mode?: import("@lcode/shared").SkillUsageMode }
+>;
 
 export type ConfigDiagnosticSeverity = "warning" | "error";
 export type ConfigDiagnosticCode =
@@ -550,7 +556,7 @@ function parseSkillOverridesFromPluralSkills(
     }
     // 设置页当前把单个 skill 开关写到 skills[SKILL.md 绝对路径]。
     // agent 运行态只消费 skillOverrides，所以这里在配置解析阶段统一映射，避免 UI 状态和 agent 实际加载分叉。
-    overrides[path] = { enable: value.enable };
+    overrides[path] = { ...value };
   }
   return Object.keys(overrides).length > 0 ? overrides : undefined;
 }
@@ -561,12 +567,14 @@ function mergeSkillCommandOverrides(
   const merged: SkillCommandOverrideMap = {};
   for (const overrides of overridesList) {
     if (!overrides) continue;
-    Object.assign(merged, overrides);
+    for (const [path, value] of Object.entries(overrides)) {
+      merged[path.replaceAll("\\", "/")] = value;
+    }
   }
   return Object.keys(merged).length > 0 ? merged : undefined;
 }
 
-function isSkillCommandOverrideValue(value: unknown): value is { enable?: boolean } {
+function isSkillCommandOverrideValue(value: unknown): value is SkillCommandOverrideMap[string] {
   return (
     typeof value === "object" &&
     value !== null &&
