@@ -118,7 +118,13 @@ test("Desktop 共享 staging 包含真实 Guide 内容，缺失 reference 时拒
   await mkdir(dirname(bundle), { recursive: true });
   await writeFile(bundle, "// isolated fixture bundle\n");
   await stampFixtureAgentBundle(root, bundle);
-  for (const name of ["lcode-guide-plugin", "lemon-workflow-plugin", "lcode-cua-plugin"]) {
+  for (const name of [
+    "lcode-guide-plugin",
+    "lemon-workflow-plugin",
+    "lcode-cua-plugin",
+    "plugin-creator-plugin",
+    "skill-creator-plugin",
+  ]) {
     await cp(
       join(repo, "apps/lcode-cli/packages", name),
       join(root, "apps/lcode-cli/packages", name),

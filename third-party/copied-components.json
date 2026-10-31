@@ -639,5 +639,43 @@
     ],
     "scope": "Upstream-informed protocol and scheduling rules; implementation and state ownership remain local.",
     "license": "MIT"
+  },
+  {
+    "id": "ZCode Plugin Creator adaptations",
+    "referenceRevision": "plugin-creator-plugin@0.1.1",
+    "source": "ZCode Plugin Creator 0.1.1 shipped distribution (package.json declares MIT); local reference retains MIT terms and project attribution, not an asserted original upstream LICENSE file.",
+    "file": "third-party/upstream/5c5c7ebc95ddeae49e0a80a7c49ad6782ace8d1762b5d44c087faeed1621775d.txt",
+    "sha256": "5c5c7ebc95ddeae49e0a80a7c49ad6782ace8d1762b5d44c087faeed1621775d",
+    "importRevision": "source-snapshot-sha256:6f70baf94b41f8429e768a1e50ba669e9571f8c669c40e8cb2353ceaf417b41b",
+    "provenance": "Adapted from the shipped version identified by these exact source byte hashes; no upstream Git revision is asserted. Current LCode changes and Lemon credits are recorded in the package NOTICE.md.",
+    "upstreamFiles": [
+      {
+        "file": "package.json",
+        "sha256": "7e7db2683cc32af47c7e51a59f6a1af45c20a5c743cfec11342971e062b84fab"
+      },
+      {
+        "file": "skills/plugin-creator/scripts/create-basic-plugin.mjs",
+        "sha256": "47e963c0be6a09157c68bfc32db6219704c706022e8737fb3b4f362f83c87f59"
+      },
+      {
+        "file": "skills/plugin-creator/scripts/marketplace-files.mjs",
+        "sha256": "9377b32206a8d74233beaf00f2f1171113dab297a7fdf1b62c21a8691e05cbb7"
+      },
+      {
+        "file": "skills/plugin-creator/scripts/scaffold-files.mjs",
+        "sha256": "9e0d0ad9e4dbb239bae05622eebbdb37b0960b73ee1221b99111daf152f45ea8"
+      },
+      {
+        "file": "skills/plugin-creator/scripts/upsert-dev-marketplace.mjs",
+        "sha256": "e96b2e81870f50faeca3b19c110e40a453ea32c154785180eae9cf7e233f10fe"
+      },
+      {
+        "file": "skills/plugin-creator/scripts/validate-plugin.mjs",
+        "sha256": "4dc9dda1b0b5450139910bf53ccb24ff41cb427a0118469d2f3c75bafe0cd31d"
+      }
+    ],
+    "roots": ["apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts"],
+    "scope": "Upstream-derived portions only; LCode-specific changes and new behavior are local adaptations. Generated user source is not treated as installed or capability-verified.",
+    "license": "MIT"
   }
 ]

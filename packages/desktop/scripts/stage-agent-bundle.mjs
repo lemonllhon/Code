@@ -14,6 +14,37 @@ import { resolve, relative, isAbsolute } from "node:path";
 import { stageKoffiIntoBundledAgents } from "./koffi-package-assets.mjs";
 
 const AGENT_BUNDLE_SOURCE_RELATIVE = "apps/lcode-cli/packages/cli/dist/lcode.cjs";
+const PLUGIN_CREATOR_REQUIRED_PATHS = [
+  ".lcode-plugin/plugin.json",
+  "README.md",
+  "NOTICE.md",
+  "LICENSE",
+  "commands/create-plugin.md",
+  "skills/plugin-creator/SKILL.md",
+  "skills/plugin-creator/scripts/create-basic-plugin.mjs",
+  "skills/plugin-creator/scripts/marketplace-files.mjs",
+  "skills/plugin-creator/scripts/scaffold-files.mjs",
+  "skills/plugin-creator/scripts/upsert-dev-marketplace.mjs",
+  "skills/plugin-creator/scripts/validate-plugin.mjs",
+  "skills/plugin-creator/references/plugin-json-spec.md",
+  "skills/plugin-creator/references/installing-and-updating.md",
+  "skills/plugin-creator/references/testing.md",
+];
+const SKILL_CREATOR_REQUIRED_PATHS = [
+  ".lcode-plugin/plugin.json",
+  "README.md",
+  "NOTICE.md",
+  "LICENSE",
+  "commands/create-skill.md",
+  "skills/skill-creator/SKILL.md",
+  "skills/skill-creator/scripts/skill-files.mjs",
+  "skills/skill-creator/scripts/init-skill.mjs",
+  "skills/skill-creator/scripts/skill-frontmatter.mjs",
+  "skills/skill-creator/scripts/validate-skill.mjs",
+  "skills/skill-creator/scripts/validate-evals.mjs",
+  "skills/skill-creator/references/authoring.md",
+  "skills/skill-creator/references/testing.md",
+];
 const LEMON_PLUGIN_SOURCE_RELATIVE = "apps/lcode-cli/packages/lemon-workflow-plugin";
 const LEMON_PLUGIN_REQUIRED_PATHS = [
   ".lcode-plugin/plugin.json",
@@ -154,6 +185,21 @@ export async function stageAgentBundle({
     sourceRelative: "apps/lcode-cli/packages/lcode-guide-plugin",
     stagedRelative: "packages/lcode-guide-plugin",
     requiredPaths: GUIDE_PLUGIN_REQUIRED_PATHS,
+  });
+  // 创建器脚本也是发布内容；共享 staging 必须携带完整文件，不能借用户 cache 补齐。
+  await stageContentPlugin({
+    glmDir,
+    repoRoot,
+    sourceRelative: "apps/lcode-cli/packages/plugin-creator-plugin",
+    stagedRelative: "packages/plugin-creator-plugin",
+    requiredPaths: PLUGIN_CREATOR_REQUIRED_PATHS,
+  });
+  await stageContentPlugin({
+    glmDir,
+    repoRoot,
+    sourceRelative: "apps/lcode-cli/packages/skill-creator-plugin",
+    stagedRelative: "packages/skill-creator-plugin",
+    requiredPaths: SKILL_CREATOR_REQUIRED_PATHS,
   });
   // 修复依据：CLI external koffi，源码树的 hoisted 依赖掩盖了安装包 MODULE_NOT_FOUND。
   // 每次清空 glm 后都由同一 staging owner 补齐，Job / getsid 不借用插件或用户缓存。

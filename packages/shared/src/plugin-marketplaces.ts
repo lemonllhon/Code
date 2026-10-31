@@ -3,6 +3,8 @@ import {
   LCODE_NODE_REPL_HOST_PLUGIN_ID,
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
   LCODE_GUIDE_PLUGIN_ID,
+  LCODE_PLUGIN_CREATOR_ID,
+  LCODE_SKILL_CREATOR_ID,
 } from "./plugin-identity.js";
 
 export interface DefaultPluginMarketplace {
@@ -60,8 +62,8 @@ export const DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS: ReadonlySet<string> = new Set(
   // 始终可用 —— node_repl 的注册门禁是「Browser Use 或 Computer Use 任一启用」，宿主自己
   // 不参与那个判断。Browser Use 默认开着，宿主若默认关就等于它上来就没有宿主。
   LCODE_NODE_REPL_HOST_PLUGIN_ID,
-  "skill-creator@zcode-plugins-official",
-  "plugin-creator@zcode-plugins-official",
+  LCODE_SKILL_CREATOR_ID,
+  LCODE_PLUGIN_CREATOR_ID,
   "lemon-workflow@zcode-plugins-official",
   LCODE_GUIDE_PLUGIN_ID,
   // 该集合必须与 official-plugin-definitions.ts 里标了 defaultEnabled 的插件逐一对应，

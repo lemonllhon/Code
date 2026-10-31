@@ -2512,6 +2512,8 @@ The original import revisions of copied components are not recorded in the curre
 
 - Magpie credit recovery review 2026-10-30 (MIT): packages/services/src/model-provider/providerAccountCreditRecovery.ts, packages/provider/src/routing/scheduler.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/1534474c8ee1f7e1d45e2574c463a8cb11bd466e/LICENSE. Original import revision: 1534474c8ee1f7e1d45e2574c463a8cb11bd466e.
 
+- ZCode Plugin Creator adaptations (MIT): apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts. License reference: ZCode Plugin Creator 0.1.1 shipped distribution (package.json declares MIT); local reference retains MIT terms and project attribution, not an asserted original upstream LICENSE file.. Original import revision: source-snapshot-sha256:6f70baf94b41f8429e768a1e50ba669e9571f8c669c40e8cb2353ceaf417b41b.
+
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
 
 ## Embedded native and WASM components
@@ -40290,6 +40292,38 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+````
+
+### Notice 5c5c7ebc95ddeae49e0a80a7c49ad6782ace8d1762b5d44c087faeed1621775d
+
+- ZCode Plugin Creator adaptations: ZCode Plugin Creator 0.1.1 shipped distribution (package.json declares MIT); local reference retains MIT terms and project attribution, not an asserted original upstream LICENSE file.
+
+
+
+````text
+MIT License
+
+Copyright (c) 2026 Z.AI Co., Ltd.
+Copyright (c) 2026 Lemon
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ````
 

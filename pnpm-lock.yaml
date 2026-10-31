@@ -540,6 +540,10 @@ importers:
         specifier: ^24.0.0
         version: 24.19.1
 
+  apps/lcode-cli/packages/plugin-creator-plugin: {}
+
+  apps/lcode-cli/packages/skill-creator-plugin: {}
+
   apps/lcode-cli/packages/swift-bridge: {}
 
   apps/lcode-cli/packages/telemetry:

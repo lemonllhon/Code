@@ -19,6 +19,12 @@ Lemon `0.1.0` 内置内容插件，身份 `lcode-guide@lcode-plugins-official`�
 提供 `/guide`、配置导航和 MCP/命令/技能/Hooks/插件诊断技能；不提供执行宿主或工作流
 编排。只精确兼容旧 Guide 身份，不从旧市场或缓存发布；动态工作流归 Lemon Workflow。
 
+**Lemon Creators（Lemon 创建器）**:
+Plugin Creator 与 Skill Creator 是默认启用的 Lemon `0.1.0` 内置插件，使用
+`@lcode-plugins-official` 身份。前者提供插件脚手架、预检和本地 dev catalog，后者
+提供技能创建、编辑及试用迭代。草稿/预检、来源添加、安装/更新和真实能力验证是
+不同阶段；安装状态仍由现有 CLI inventory/config 管理，创建器不直接改内部缓存。
+
 **CDN Plugin（CDN 插件）**:
 市场中通过 CDN 以 sha256 校验的 zip 包分发、按需下载安装的插件。只能来自用户显式配置的有效来源；旧 ZCode CDN 市场已停用，不作为默认目录或安装来源。
 _Avoid_: 网络插件、在线插件

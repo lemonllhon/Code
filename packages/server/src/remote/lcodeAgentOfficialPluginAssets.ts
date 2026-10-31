@@ -3,6 +3,8 @@ import { posix } from "node:path";
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_DIR_NAME = "packages";
 
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_PACKAGE_NAMES = [
+  "plugin-creator-plugin",
+  "skill-creator-plugin",
   "browser-use-plugin",
   "node-repl-host",
   "lemon-workflow-plugin",
@@ -31,6 +33,31 @@ export const REMOTE_AGENT_OFFICIAL_PLUGIN_INCLUDED_TOP_LEVEL_PATHS = [
 ] as const;
 
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS = [
+  "plugin-creator-plugin/README.md",
+  "plugin-creator-plugin/NOTICE.md",
+  "plugin-creator-plugin/LICENSE",
+  "plugin-creator-plugin/commands/create-plugin.md",
+  "plugin-creator-plugin/skills/plugin-creator/SKILL.md",
+  "plugin-creator-plugin/skills/plugin-creator/scripts/create-basic-plugin.mjs",
+  "plugin-creator-plugin/skills/plugin-creator/scripts/marketplace-files.mjs",
+  "plugin-creator-plugin/skills/plugin-creator/scripts/scaffold-files.mjs",
+  "plugin-creator-plugin/skills/plugin-creator/scripts/upsert-dev-marketplace.mjs",
+  "plugin-creator-plugin/skills/plugin-creator/scripts/validate-plugin.mjs",
+  "plugin-creator-plugin/skills/plugin-creator/references/plugin-json-spec.md",
+  "plugin-creator-plugin/skills/plugin-creator/references/installing-and-updating.md",
+  "plugin-creator-plugin/skills/plugin-creator/references/testing.md",
+  "skill-creator-plugin/README.md",
+  "skill-creator-plugin/NOTICE.md",
+  "skill-creator-plugin/LICENSE",
+  "skill-creator-plugin/commands/create-skill.md",
+  "skill-creator-plugin/skills/skill-creator/SKILL.md",
+  "skill-creator-plugin/skills/skill-creator/scripts/skill-files.mjs",
+  "skill-creator-plugin/skills/skill-creator/scripts/init-skill.mjs",
+  "skill-creator-plugin/skills/skill-creator/scripts/skill-frontmatter.mjs",
+  "skill-creator-plugin/skills/skill-creator/scripts/validate-skill.mjs",
+  "skill-creator-plugin/skills/skill-creator/scripts/validate-evals.mjs",
+  "skill-creator-plugin/skills/skill-creator/references/authoring.md",
+  "skill-creator-plugin/skills/skill-creator/references/testing.md",
   "lcode-guide-plugin/README.md",
   "lcode-guide-plugin/NOTICE.md",
   "lcode-guide-plugin/LICENSE",

@@ -5,12 +5,13 @@ import pluginCreatorIconUrl from "@/assets/plugin-icons/plugin-creator.png";
 import presentationsIconUrl from "@/assets/plugin-icons/presentations.png";
 import spreadsheetsIconUrl from "@/assets/plugin-icons/spreadsheets.png";
 import { isTrustedImageUrl } from "@/lib/trustedImageUrl.js";
+import { canonicalizeLCodePluginId, LCODE_PLUGIN_CREATOR_ID } from "@lcode/shared";
 
 const OFFICIAL_PLUGIN_ICON_BY_ID: Readonly<Record<string, string>> = {
   "documents@zcode-plugins-official": documentsIconUrl,
   "image-search@zcode-plugins-official": imageSearchIconUrl,
   "pdf@zcode-plugins-official": pdfIconUrl,
-  "plugin-creator@zcode-plugins-official": pluginCreatorIconUrl,
+  [LCODE_PLUGIN_CREATOR_ID]: pluginCreatorIconUrl,
   "presentations@zcode-plugins-official": presentationsIconUrl,
   "spreadsheets@zcode-plugins-official": spreadsheetsIconUrl,
 };
@@ -23,7 +24,7 @@ export function resolvePluginIconSource(
   icon?: string,
 ): string | undefined {
   if (pluginId) {
-    const bundledIcon = OFFICIAL_PLUGIN_ICON_BY_ID[pluginId];
+    const bundledIcon = OFFICIAL_PLUGIN_ICON_BY_ID[canonicalizeLCodePluginId(pluginId)];
     if (bundledIcon) return bundledIcon;
   }
   return isTrustedImageUrl(icon) ? icon : undefined;

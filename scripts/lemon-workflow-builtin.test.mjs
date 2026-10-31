@@ -225,6 +225,13 @@ test("desktop dev bundle stages the plugin beside the agent", async () => {
     await stampFixtureAgentBundle(tempRepoRoot, tempBundle);
     await cp(pluginRoot, tempPluginRoot, { recursive: true });
     // 完整 staging 同时需要自研 Computer Use；夹具不能只准备 lemon 或依赖用户缓存。
+    for (const creator of ["plugin-creator-plugin", "skill-creator-plugin"]) {
+      await cp(
+        join(repoRoot, "apps/lcode-cli/packages", creator),
+        join(tempRepoRoot, "apps/lcode-cli/packages", creator),
+        { recursive: true },
+      );
+    }
     await cp(
       join(repoRoot, "apps/lcode-cli/packages/lcode-guide-plugin"),
       join(tempRepoRoot, "apps/lcode-cli/packages/lcode-guide-plugin"),

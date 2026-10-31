@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "inputHashEncoding": "UTF-8 with CRLF normalized to LF; notice and source snapshot hashes remain byte-exact",
   "scope": "Production dependency union across current workspace projects, copied source/assets, native search tools and the bundled mise backend; not a per-installer SBOM or a certification of all licensing obligations.",
-  "noticesSha256": "1db93c61a8561624cf16e8d356898c0e1680b166a2e10afcf6669d67a90bc2be",
+  "noticesSha256": "4df3eaf96f4f7dd661c185a8acd4b3af91d6f0968e170c73d75512fa7ff11de4",
   "inputs": {
     ".agents/skills/agent-browser/references/authentication.md": "03776b640f377e030c419aa5ad53ec4de5babe69dc37b495d432cd318727ca03",
     ".agents/skills/agent-browser/references/commands.md": "532584b4c03bdbd47acde121edadbffd83a8f3a020f7750f923c6dd789302604",
@@ -246,7 +246,14 @@
     "apps/lcode-cli/packages/lemon-workflow-plugin/skills/ponytail/LICENSE": "fb1bc6909ac3ef82d5c22106e32ef682b0cff66788fa915fb9b53b15c9d2f3ab",
     "apps/lcode-cli/packages/lemon-workflow-plugin/skills/ponytail/SKILL.md": "1316a2f3f95741d2300b116fe0c2d81ce4a9568656ed0a62643f54aaf09957f2",
     "apps/lcode-cli/packages/node-repl-host/package.json": "738c5329d12488f0a6a81983603c02650d78a4612d4c43bb4b1d652a010a2f9b",
+    "apps/lcode-cli/packages/plugin-creator-plugin/package.json": "af8187860766a97a4892bf9460d673cee8fac913352448b0fa1a98b64c3667ba",
+    "apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts/create-basic-plugin.mjs": "21ff09ffb8bb7a49664dad08e091a8006667ea9548d1d2e41118bcd18ee7da74",
+    "apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts/marketplace-files.mjs": "a0baa4d49bf17d822df01abdd81ba518e2b52443e63747f9db55e49768196b63",
+    "apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts/scaffold-files.mjs": "047b48e974436580ca2bc0198ed1a3cc805881dc3ef61f99b505355fdd11a2fc",
+    "apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts/upsert-dev-marketplace.mjs": "1a6474ec0386bbf5d164f1b608cb268fe5065ad80758f24558b67ef99b377793",
+    "apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts/validate-plugin.mjs": "ad081bde30570ffd7f2bef102ce773b9ce0c149d0f159344cc36522ac272d7c9",
     "apps/lcode-cli/packages/shared-types/package.json": "df6a494ec434948909f996ca1f492bb6930698d8b5f4a7e3e80e9802b5dfc860",
+    "apps/lcode-cli/packages/skill-creator-plugin/package.json": "3e5a626ebaedbb8ba227d0bc4319357cd1ba07e24e71ade915242469ebcc844d",
     "apps/lcode-cli/packages/superpowers-plugin/LICENSE": "a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400",
     "apps/lcode-cli/packages/swift-bridge/package.json": "5eda163d5ab706842eb8928c9f65afeb478e26980d36852007992be6c593d207",
     "apps/lcode-cli/packages/telemetry/package.json": "71398b53636727146297ac3c89b5cab720381e5a24acf81041b035c6c7b10976",
@@ -1495,7 +1502,7 @@
     "packages/provider-node/src/provider-auth/plugins/vendor-qoder-session-patch.mjs": "1b22b301a1fe0a530c882cc19b3b9619554ce291739dad05bd1b346cc9383e3b",
     "packages/provider-node/src/provider-auth/plugins/vendor-stream-followup.test.mjs": "50b901d64cfd53a4d149c875b65235b5ba86de8dbf1a119b2d747363a78cf3c3",
     "packages/provider-node/src/provider-auth/plugins/vendor-zed-organization-patch.mjs": "4d1a276d9b59fe872a20cc1fe9cd9446f842819252b5063df0d3b9a28b755af4",
-    "packages/provider-node/src/provider-auth/plugins/worker-source.ts": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5",
+    "packages/provider-node/src/provider-auth/plugins/worker-source.ts": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e",
     "packages/provider-node/src/provider-auth/plugins/zcode-local.mjs": "e036a86ddc1322cc155a3275d32e549c52b045417335f24e7a257f49ab375282",
     "packages/provider-node/src/provider-auth/vendor/cline/index.mjs.source": "8a1e717c699fa36a3d67328a155710e45ef57efc16df501c17da8472ae1929bb",
     "packages/provider-node/src/provider-auth/vendor/commandcode/index.mjs.source": "e59d7d315112b4eb4082eb24bc38d150c48760587bf9284cb1a6ca5156e26c56",
@@ -2819,12 +2826,12 @@
     "patches/braces@3.0.3.patch": "86bfec1c34ab4b24710c0ca080d4b98d8c929990ae2c65ccb86192be43493a9b",
     "patches/node-forge@1.4.0.patch": "1ddd6eb75462781c8c67f8010e3c6fe3eb89972d1ac19b10ef54fa95639854fe",
     "patches/node-pty@1.1.0.patch": "43795a0952ae06fd69288025e3ee3a6a7644d1698ac048b00eaef51ccb18d81d",
-    "pnpm-lock.yaml": "b8dde3becede9b592091c84fcee93bc3327923ba1e2e46760bf486c61de286e6",
+    "pnpm-lock.yaml": "d03c5134021c1e86fa1736ef9bb342792a7db1bc9ec1cb9dbede0bffc100dee1",
     "pnpm-workspace.yaml": "572e76320cec1d92acba82cb0da66bd231f2ddff29a474395c3325e75468d5b7",
     "scripts/license-texts/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "scripts/native-search-tools-config.mjs": "a060f816ae023eab43a0409a8a81f20582a4ad101e391ae948ffb44956ede05e",
     "scripts/remote-native-search-tools-config.mjs": "95a525ddbaf4aeddb8ff03d841a86fad42af82c7a02a16afd6caba1171cd854a",
-    "third-party/copied-components.json": "01cf182b9e13096a88906771e2a78277c9d2567c64c0e2918f324d195830d8ef",
+    "third-party/copied-components.json": "d271db5752eb8c53f190112fced3737e3a123822244715bf82f154e8403749b3",
     "third-party/embedded-components.json": "9586ccca15897f56d4ca1d703dffe9e02880fedd766c1dff93f7ac1f52ea891a",
     "third-party/mise/LICENSE.txt": "4d22d6f9222adef0a45ef895bfdd6f71d6394b1784b1001a4bebb4298b8ddc69",
     "third-party/mise/sources.json": "b3e76df4dc8fa47b7324745c7bf740ffe8808f1baba793dfb1518aad3d50b074",
@@ -2983,6 +2990,7 @@
     "third-party/upstream/59c38e93a395817bc9d674d868af7c062fcea8b37468af8b3f6f075133eb1756.txt": "59c38e93a395817bc9d674d868af7c062fcea8b37468af8b3f6f075133eb1756",
     "third-party/upstream/5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f.txt": "5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f",
     "third-party/upstream/5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf.txt": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf",
+    "third-party/upstream/5c5c7ebc95ddeae49e0a80a7c49ad6782ace8d1762b5d44c087faeed1621775d.txt": "5c5c7ebc95ddeae49e0a80a7c49ad6782ace8d1762b5d44c087faeed1621775d",
     "third-party/upstream/5f745b8244890bde0a2258fe32342d60c577fad043e8601d923690a5bfe1b54f.txt": "5f745b8244890bde0a2258fe32342d60c577fad043e8601d923690a5bfe1b54f",
     "third-party/upstream/5f787c1dee3c56547f09ccc2906ab5f5293c4d8dd6c8654e573216c38e908dbd.txt": "5f787c1dee3c56547f09ccc2906ab5f5293c4d8dd6c8654e573216c38e908dbd",
     "third-party/upstream/66aa9feab8bb39aceebd69f2a357015d57ceab486d3c7a19ff8d3d4110a6d101.txt": "66aa9feab8bb39aceebd69f2a357015d57ceab486d3c7a19ff8d3d4110a6d101",
@@ -30710,7 +30718,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -30844,7 +30852,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -30873,7 +30881,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -30908,7 +30916,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -30948,7 +30956,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -31237,7 +31245,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -31267,7 +31275,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -31297,7 +31305,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -31331,7 +31339,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -31361,7 +31369,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -31391,7 +31399,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -31542,7 +31550,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -31611,7 +31619,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "c0166445da70ab5e88a360dfc3c17c62ddb28dd43d009eaa54b364ccfeeb12d5"
+          "sha256": "34fe1562549c887fcce95fed1e3cefd03f1940381eae29df63ecc0b03f8c6a6e"
         }
       ]
     },
@@ -31637,6 +31645,68 @@
         {
           "file": "packages/provider/src/routing/scheduler.ts",
           "sha256": "0b4fe47ccf3a0283399b697bc63aa8401a21d9b9dce8ecc97b2ba19947d9fc5e"
+        }
+      ]
+    },
+    {
+      "id": "ZCode Plugin Creator adaptations",
+      "referenceRevision": "plugin-creator-plugin@0.1.1",
+      "source": "ZCode Plugin Creator 0.1.1 shipped distribution (package.json declares MIT); local reference retains MIT terms and project attribution, not an asserted original upstream LICENSE file.",
+      "file": "third-party/upstream/5c5c7ebc95ddeae49e0a80a7c49ad6782ace8d1762b5d44c087faeed1621775d.txt",
+      "sha256": "5c5c7ebc95ddeae49e0a80a7c49ad6782ace8d1762b5d44c087faeed1621775d",
+      "importRevision": "source-snapshot-sha256:6f70baf94b41f8429e768a1e50ba669e9571f8c669c40e8cb2353ceaf417b41b",
+      "provenance": "Adapted from the shipped version identified by these exact source byte hashes; no upstream Git revision is asserted. Current LCode changes and Lemon credits are recorded in the package NOTICE.md.",
+      "upstreamFiles": [
+        {
+          "file": "package.json",
+          "sha256": "7e7db2683cc32af47c7e51a59f6a1af45c20a5c743cfec11342971e062b84fab"
+        },
+        {
+          "file": "skills/plugin-creator/scripts/create-basic-plugin.mjs",
+          "sha256": "47e963c0be6a09157c68bfc32db6219704c706022e8737fb3b4f362f83c87f59"
+        },
+        {
+          "file": "skills/plugin-creator/scripts/marketplace-files.mjs",
+          "sha256": "9377b32206a8d74233beaf00f2f1171113dab297a7fdf1b62c21a8691e05cbb7"
+        },
+        {
+          "file": "skills/plugin-creator/scripts/scaffold-files.mjs",
+          "sha256": "9e0d0ad9e4dbb239bae05622eebbdb37b0960b73ee1221b99111daf152f45ea8"
+        },
+        {
+          "file": "skills/plugin-creator/scripts/upsert-dev-marketplace.mjs",
+          "sha256": "e96b2e81870f50faeca3b19c110e40a453ea32c154785180eae9cf7e233f10fe"
+        },
+        {
+          "file": "skills/plugin-creator/scripts/validate-plugin.mjs",
+          "sha256": "4dc9dda1b0b5450139910bf53ccb24ff41cb427a0118469d2f3c75bafe0cd31d"
+        }
+      ],
+      "roots": [
+        "apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts"
+      ],
+      "scope": "Upstream-derived portions only; LCode-specific changes and new behavior are local adaptations. Generated user source is not treated as installed or capability-verified.",
+      "license": "MIT",
+      "files": [
+        {
+          "file": "apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts/create-basic-plugin.mjs",
+          "sha256": "21ff09ffb8bb7a49664dad08e091a8006667ea9548d1d2e41118bcd18ee7da74"
+        },
+        {
+          "file": "apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts/marketplace-files.mjs",
+          "sha256": "a0baa4d49bf17d822df01abdd81ba518e2b52443e63747f9db55e49768196b63"
+        },
+        {
+          "file": "apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts/scaffold-files.mjs",
+          "sha256": "047b48e974436580ca2bc0198ed1a3cc805881dc3ef61f99b505355fdd11a2fc"
+        },
+        {
+          "file": "apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts/upsert-dev-marketplace.mjs",
+          "sha256": "1a6474ec0386bbf5d164f1b608cb268fe5065ad80758f24558b67ef99b377793"
+        },
+        {
+          "file": "apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts/validate-plugin.mjs",
+          "sha256": "ad081bde30570ffd7f2bef102ce773b9ce0c149d0f159344cc36522ac272d7c9"
         }
       ]
     }

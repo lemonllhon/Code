@@ -26,7 +26,13 @@ async function prepareDesktopStagingFixture(tempRepoRoot) {
   await writeFile(tempBundle, "// fixture bundle\n");
   await stampFixtureAgentBundle(tempRepoRoot, tempBundle);
   // 完整 staging 的输入来自同一仓库，不借用用户 cache 或空 manifest 补齐自研插件。
-  for (const packageName of ["lemon-workflow-plugin", "lcode-cua-plugin", "lcode-guide-plugin"]) {
+  for (const packageName of [
+    "lemon-workflow-plugin",
+    "lcode-cua-plugin",
+    "lcode-guide-plugin",
+    "plugin-creator-plugin",
+    "skill-creator-plugin",
+  ]) {
     await cp(
       join(repoRoot, "apps/lcode-cli/packages", packageName),
       join(tempRepoRoot, "apps/lcode-cli/packages", packageName),

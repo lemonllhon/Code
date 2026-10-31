@@ -5,6 +5,8 @@ import {
   canonicalizeLCodePluginId,
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
   LCODE_GUIDE_PLUGIN_ID,
+  LCODE_PLUGIN_CREATOR_ID,
+  LCODE_SKILL_CREATOR_ID,
 } from "@lcode/shared";
 import {
   createOfficialPluginCacheRetryBudget,
@@ -202,7 +204,9 @@ export function resolveOfficialPluginRoots(input: {
       pluginId === LCODE_CUA_OFFICIAL_PLUGIN_ID ||
       pluginId === OFFICIAL_BROWSER_USE_PLUGIN_ID ||
       pluginId === OFFICIAL_NODE_REPL_HOST_PLUGIN_ID ||
-      pluginId === LCODE_GUIDE_PLUGIN_ID
+      pluginId === LCODE_GUIDE_PLUGIN_ID ||
+      pluginId === LCODE_PLUGIN_CREATOR_ID ||
+      pluginId === LCODE_SKILL_CREATOR_ID
     ) {
       return [];
     }

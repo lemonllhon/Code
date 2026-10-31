@@ -100,6 +100,18 @@ const browserUseRequiredRuntimePaths = [
 ];
 const remoteOfficialPluginPackages = [
   {
+    packageName: "@lcode/plugin-creator-plugin",
+    relativePath: "apps/lcode-cli/packages/plugin-creator-plugin",
+    requiresRuntime: false,
+    stagedPath: "packages/plugin-creator-plugin",
+  },
+  {
+    packageName: "@lcode/skill-creator-plugin",
+    relativePath: "apps/lcode-cli/packages/skill-creator-plugin",
+    requiresRuntime: false,
+    stagedPath: "packages/skill-creator-plugin",
+  },
+  {
     packageName: "@lcode/lcode-guide-plugin",
     relativePath: "apps/lcode-cli/packages/lcode-guide-plugin",
     requiresRuntime: false,
@@ -175,6 +187,33 @@ function shouldCopyOfficialPluginAsset(sourcePath) {
   return !excludedOfficialPluginAssetNames.has(name) && !name.endsWith(".pyc");
 }
 const remoteOfficialPluginRequiredPaths = [
+  "packages/plugin-creator-plugin/README.md",
+  "packages/plugin-creator-plugin/NOTICE.md",
+  "packages/plugin-creator-plugin/LICENSE",
+  "packages/plugin-creator-plugin/commands/create-plugin.md",
+  "packages/plugin-creator-plugin/skills/plugin-creator/SKILL.md",
+  "packages/plugin-creator-plugin/skills/plugin-creator/scripts/create-basic-plugin.mjs",
+  "packages/plugin-creator-plugin/skills/plugin-creator/scripts/marketplace-files.mjs",
+  "packages/plugin-creator-plugin/skills/plugin-creator/scripts/scaffold-files.mjs",
+  "packages/plugin-creator-plugin/skills/plugin-creator/scripts/upsert-dev-marketplace.mjs",
+  "packages/plugin-creator-plugin/skills/plugin-creator/scripts/validate-plugin.mjs",
+  "packages/plugin-creator-plugin/skills/plugin-creator/references/plugin-json-spec.md",
+  "packages/plugin-creator-plugin/skills/plugin-creator/references/installing-and-updating.md",
+  "packages/plugin-creator-plugin/skills/plugin-creator/references/testing.md",
+  "packages/plugin-creator-plugin/.lcode-plugin/plugin.json",
+  "packages/skill-creator-plugin/README.md",
+  "packages/skill-creator-plugin/NOTICE.md",
+  "packages/skill-creator-plugin/LICENSE",
+  "packages/skill-creator-plugin/commands/create-skill.md",
+  "packages/skill-creator-plugin/skills/skill-creator/SKILL.md",
+  "packages/skill-creator-plugin/skills/skill-creator/scripts/skill-files.mjs",
+  "packages/skill-creator-plugin/skills/skill-creator/scripts/init-skill.mjs",
+  "packages/skill-creator-plugin/skills/skill-creator/scripts/skill-frontmatter.mjs",
+  "packages/skill-creator-plugin/skills/skill-creator/scripts/validate-skill.mjs",
+  "packages/skill-creator-plugin/skills/skill-creator/scripts/validate-evals.mjs",
+  "packages/skill-creator-plugin/skills/skill-creator/references/authoring.md",
+  "packages/skill-creator-plugin/skills/skill-creator/references/testing.md",
+  "packages/skill-creator-plugin/.lcode-plugin/plugin.json",
   "packages/lcode-guide-plugin/README.md",
   "packages/lcode-guide-plugin/NOTICE.md",
   "packages/lcode-guide-plugin/LICENSE",
