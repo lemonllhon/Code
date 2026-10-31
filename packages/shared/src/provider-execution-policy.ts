@@ -100,6 +100,7 @@ export const executionPolicyObservationSchema = z
     maskingMs: z.number().nonnegative(),
     inputBytes: z.number().int().nonnegative(),
     sentBytes: z.number().int().nonnegative(),
+    portableReasoningBlocks: z.number().int().nonnegative().optional(),
   })
   .strict();
 export type ExecutionPolicyObservation = z.infer<typeof executionPolicyObservationSchema>;

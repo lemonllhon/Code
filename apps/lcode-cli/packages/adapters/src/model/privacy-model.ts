@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
-import type { Model, ModelRequest, ModelResult } from "@lcode/contracts";
+import type { Model, ModelRequest, ModelResult, ModelMessageContentBlock } from "@lcode/contracts";
 import type { EffectiveProviderExecutionPolicy, ExecutionPolicyObservation } from "@lcode/shared";
 import { PrivacyEngine, PrivacyTextRestorer } from "./privacy-engine.js";
 import { ModelPrivacyOwner, type PrivacyExecutionScope } from "./privacy-owner.js";
+import {
+  projectPrivacyReasoning,
+  restorePrivacyReasoning,
+  restorePrivacyReasoningStream,
+} from "./privacy-reasoning.js";
 
 export interface PrivacyModelOptions {
   enabled?: () => boolean;
@@ -20,33 +25,51 @@ function strings(value: unknown, convert: (text: string) => string, depth = 0): 
     );
   return value;
 }
-function project(request: ModelRequest, engine: PrivacyEngine): ModelRequest {
+function project(
+  request: ModelRequest,
+  engine: PrivacyEngine,
+  omitted: { count: number },
+): ModelRequest {
   return {
     ...request,
-    messages: request.messages.map((message) => ({
-      ...message,
-      content:
-        typeof message.content === "string"
-          ? engine.mask(message.content)
-          : message.content.map((block) => {
-              if (block.type === "text") return { ...block, text: engine.mask(block.text) };
-              if (block.type === "file" && block.text !== undefined)
-                return { ...block, text: engine.mask(block.text) };
-              if (block.type === "reasoning" && engine.mask(block.text) !== block.text)
-                throw new Error(
-                  "Privacy cannot rewrite signed reasoning; start a portable context",
-                );
-              return block;
-            }),
-      ...(message.toolCalls
-        ? {
-            toolCalls: message.toolCalls.map((call) => ({
-              ...call,
-              input: strings(call.input, (t) => engine.mask(t)),
-            })),
-          }
-        : {}),
-    })),
+    messages: request.messages
+      .map((message) => ({
+        ...message,
+        content:
+          typeof message.content === "string"
+            ? engine.mask(message.content)
+            : message.content.flatMap<ModelMessageContentBlock>((block) => {
+                if (block.type === "text") return [{ ...block, text: engine.mask(block.text) }];
+                if (block.type === "file" && block.text !== undefined)
+                  return [{ ...block, text: engine.mask(block.text) }];
+                if (block.type === "reasoning" && message.role === "assistant") {
+                  const projected = projectPrivacyReasoning(block, engine);
+                  if (!projected) {
+                    omitted.count++;
+                    return [];
+                  }
+                  return [projected];
+                }
+                if (block.type === "reasoning")
+                  return [{ ...block, text: engine.mask(block.text) }];
+                return [block];
+              }),
+        ...(message.toolCalls
+          ? {
+              toolCalls: message.toolCalls.map((call) => ({
+                ...call,
+                input: strings(call.input, (t) => engine.mask(t)),
+              })),
+            }
+          : {}),
+      }))
+      .filter(
+        (message) =>
+          message.role !== "assistant" ||
+          typeof message.content === "string" ||
+          message.content.length > 0 ||
+          (message.toolCalls?.length ?? 0) > 0,
+      ),
     tools: request.tools?.map((tool) => ({
       ...tool,
       ...(tool.description ? { description: engine.mask(tool.description) } : {}),
@@ -61,6 +84,7 @@ function restoreResult(
   return {
     ...result,
     text: engine.restore(result.text),
+    reasoning: result.reasoning?.map((block) => restorePrivacyReasoning(block, engine)),
     toolCalls: result.toolCalls?.map((call) => ({
       ...call,
       input: strings(call.input, (t) => engine.restore(t, true)),
@@ -87,7 +111,8 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
     const engine = await options.owner.get(scope, scopeKey, policy);
     request.abortSignal?.throwIfAborted();
     const start = performance.now();
-    const projected = project(request, engine);
+    const omitted = { count: 0 };
+    const projected = project(request, engine, omitted);
     const sent = JSON.stringify({ messages: projected.messages, tools: projected.tools });
     const issued = sent.match(/\{\{LCODE_[A-Z]+_[a-f0-9]{32}\}\}/gu) ?? [];
     // 映射先落盘再发送：模型返回不透明原生窗口后，重启仍能还原它引用的占位符。
@@ -101,6 +126,7 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
         JSON.stringify({ messages: request.messages, tools: request.tools }),
       ),
       sentBytes: Buffer.byteLength(sent),
+      ...(omitted.count ? { portableReasoningBlocks: omitted.count } : {}),
     };
     return { projected, engine, observation, scopeKey };
   };
@@ -149,7 +175,11 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
         }
         return r;
       };
-      for await (const event of model.streamText(projected)) {
+      for await (const event of restorePrivacyReasoningStream(
+        model.streamText(projected),
+        engine,
+        projected.abortSignal,
+      )) {
         if (event.type === "text_delta") {
           const restored = stream(event.id ?? "", text).push(event.text);
           if (restored) yield { ...event, text: restored };

@@ -102,6 +102,13 @@ export async function matrixFixture(t: TestContext, streaming: "on" | "off" = "o
     authorization: string | undefined;
     apiKey: string | undefined;
   }[] = [];
+  let replyOverride:
+    | ((
+        protocol: import("./global-policy-wire-response.js").Protocol,
+        text: string,
+        streaming: boolean,
+      ) => ReturnType<typeof wireReply>)
+    | undefined;
   const server = createServer(async (req, res) => {
     try {
       const bytes: Buffer[] = [];
@@ -123,7 +130,7 @@ export async function matrixFixture(t: TestContext, streaming: "on" | "off" = "o
         : req.url!.endsWith("/messages")
           ? "anthropic-messages"
           : "openai-chat-completions";
-      const reply = wireReply(protocol, text, json.stream === true);
+      const reply = (replyOverride ?? wireReply)(protocol, text, json.stream === true);
       res.writeHead(200, { "content-type": reply.type });
       res.end(reply.body);
     } catch {
@@ -305,6 +312,9 @@ export async function matrixFixture(t: TestContext, streaming: "on" | "off" = "o
     providers,
     requests,
     store,
+    setReply: (reply: typeof replyOverride) => {
+      replyOverride = reply;
+    },
     setAuthProtocol: (protocol: typeof authProtocol) => {
       authProtocol = protocol;
     },

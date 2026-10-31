@@ -11,7 +11,30 @@ export interface PrivacyEngineState {
 const PREFIX = "{{LCODE_";
 const TOKEN = /\{\{LCODE_[A-Z]+_[a-f0-9]{32}\}\}/gu;
 const MAX_BYTES = 8_000_000;
+const MAX_MATCHES = 20_000;
 type Span = { start: number; end: number; value: string; kind: string };
+type Placeholder = { start: number; end: number; token: string };
+
+function literalSpans(text: string, spans: Span[], placeholders: Placeholder[]): Span[] {
+  const result: Span[] = [];
+  let first = 0;
+  const add = (start: number, end: number, kind: string) => {
+    if (end <= start) return;
+    if (result.length >= MAX_MATCHES) throw new Error("Privacy match budget exceeded");
+    result.push({ start, end, kind, value: text.slice(start, end) });
+  };
+  for (const span of spans) {
+    while (first < placeholders.length && placeholders[first]!.end <= span.start) first++;
+    let start = span.start;
+    for (let i = first; i < placeholders.length && placeholders[i]!.start < span.end; i++) {
+      const token = placeholders[i]!;
+      add(start, Math.min(token.start, span.end), span.kind);
+      start = Math.max(start, token.end);
+    }
+    add(start, span.end, span.kind);
+  }
+  return result.sort((a, b) => a.start - b.start || b.end - a.end);
+}
 
 /** 单一作用域的纯内容引擎；IO 由外层 owner 串行持久化，任何失败都不允许明文继续。 */
 export class PrivacyEngine {
@@ -64,19 +87,57 @@ export class PrivacyEngine {
     if (this.bytes + size > MAX_BYTES) throw new Error("Privacy recovery budget exceeded");
     this.bytes += size;
   }
-  mask(text: string): string {
+  ownsPlaceholders(text: string): boolean {
     if (text.length > MAX_BYTES) throw new Error("Privacy text budget exceeded");
+    let count = 0;
+    for (const match of text.matchAll(TOKEN)) {
+      if (++count > MAX_MATCHES) throw new Error("Privacy match budget exceeded");
+      if (!this.values.has(match[0])) return false;
+    }
+    return true;
+  }
+  /** 旧 reasoning 即使不能回放，也不能借 portable 投影绕过显式阻止规则。 */
+  assertAllowed(text: string): void {
+    if (text.length > MAX_BYTES) throw new Error("Privacy text budget exceeded");
+    findPrivacyMatches(text, this.policy);
+  }
+  /** 不透明签名只能预览；不能为最终不会发送的正文注册映射或冻结历史前缀。 */
+  preview(text: string): string {
+    return this.project(text, false);
+  }
+  mask(text: string): string {
+    return this.project(text, true);
+  }
+  private project(text: string, commit: boolean): string {
+    if (text.length > MAX_BYTES) throw new Error("Privacy text budget exceeded");
+    const placeholders: Placeholder[] = [];
+    const expected = new Map<string, number>();
+    for (const match of text.matchAll(TOKEN)) {
+      if (!this.values.has(match[0])) throw new Error("Unknown privacy placeholder in input");
+      if (placeholders.length >= MAX_MATCHES) throw new Error("Privacy match budget exceeded");
+      placeholders.push({
+        start: match.index!,
+        end: match.index! + match[0].length,
+        token: match[0],
+      });
+      expected.set(match[0], (expected.get(match[0]) ?? 0) + 1);
+    }
     const sourceKey = createHmac("sha256", Buffer.from(this.seed, "hex"))
       .update(text)
       .digest("hex");
     if (this.sent.has(sourceKey)) {
       const prior = this.sent.get(sourceKey);
-      if (prior) this.hits += (prior.match(TOKEN) ?? []).length;
-      return prior ?? text;
-    }
-    if (text.includes(PREFIX)) {
-      for (const token of text.match(TOKEN) ?? [])
-        if (!this.values.has(token)) throw new Error("Unknown privacy placeholder in input");
+      const counts = new Map<string, number>();
+      for (const match of (prior ?? text).matchAll(TOKEN))
+        counts.set(match[0], (counts.get(match[0]) ?? 0) + 1);
+      // 旧投影会把 API_KEY={{已知占位符}} 的占位符前半截再次替换；只退休此类损坏缓存。
+      if (
+        [...expected].every(([token, count]) => (counts.get(token) ?? 0) >= count) &&
+        [...counts.keys()].every((token) => this.values.has(token))
+      ) {
+        if (commit && prior) this.hits += (prior.match(TOKEN) ?? []).length;
+        return prior ?? text;
+      }
     }
     const spans: Span[] = findPrivacyMatches(text, this.policy);
     if (this.tokens.size) {
@@ -95,13 +156,14 @@ export class PrivacyEngine {
           value: match[0],
           kind: "KNOWN",
         });
-        if (spans.length > 20000) throw new Error("Privacy match budget exceeded");
+        if (spans.length > MAX_MATCHES) throw new Error("Privacy match budget exceeded");
       }
     }
     spans.sort((a, b) => a.start - b.start || b.end - a.end);
     let end = 0,
       result = "";
-    for (const span of spans) {
+    // 占位符是协议原子，正则只能改写其外围明文；block 规则仍由上面的原规则检查。
+    for (const span of literalSpans(text, spans, placeholders)) {
       if (span.start < end) continue;
       const existing = this.tokens.get(span.value);
       const token =
@@ -110,19 +172,27 @@ export class PrivacyEngine {
       const collision = this.values.get(token);
       if (collision !== undefined && collision !== span.value)
         throw new Error("Privacy placeholder collision");
-      if (!existing) {
+      if (!existing && commit) {
         this.reserve(token, span.value);
         this.values.set(token, span.value);
         this.tokens.set(span.value, token);
       }
       result += text.slice(end, span.start) + token;
       end = span.end;
-      this.hits++;
+      if (commit) this.hits++;
     }
     result += text.slice(end);
     // 未命中只保存带密钥摘要，不复制原文；后续新发现也不能改写已发送历史前缀。
-    this.reserve(sourceKey, result === text ? "" : result);
-    this.sent.set(sourceKey, result === text ? null : result);
+    if (commit) {
+      const prior = this.sent.get(sourceKey);
+      const delta =
+        Buffer.byteLength(result === text ? "" : result) -
+        Buffer.byteLength(prior ?? "") +
+        (this.sent.has(sourceKey) ? 0 : Buffer.byteLength(sourceKey));
+      if (this.bytes + delta > MAX_BYTES) throw new Error("Privacy recovery budget exceeded");
+      this.bytes += delta;
+      this.sent.set(sourceKey, result === text ? null : result);
+    }
     return result;
   }
   restore(text: string, strict = false, json = false): string {
