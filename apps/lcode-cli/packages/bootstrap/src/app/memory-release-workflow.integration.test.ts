@@ -19,7 +19,7 @@ const USER_INPUT =
 const BEFORE = "# 项目发布流程\n\n禁止覆盖已有 tag。\n";
 const AFTER = `${BEFORE}\n发布前核对库存哈希；桌面 tag 推送后立即同步手机端。\n`;
 const FILE_NAME = "release-workflow.md";
-const REPORTED_OUTPUT = 5000;
+const REPORTED_OUTPUT = 9000;
 
 for (const accept of [true, false]) {
   test(`successful release turn automatically ${accept ? "updates" : "preserves rejected"} workflow without a remember request`, async (t) => {
@@ -148,12 +148,15 @@ for (const accept of [true, false]) {
         2,
         JSON.stringify(diagnostics.filter((d) => d.event === "memory.extraction.failed")),
       );
-      assert.ok(requests.every((r) => r.options!.maxOutputTokens === 4096));
+      assert.deepEqual(
+        requests.map((r) => r.options!.maxOutputTokens),
+        [8192, 4096],
+      );
       const warnings = diagnostics.filter((d) => d.event === "memory.extraction.budget_warning");
       assert.deepEqual(
         warnings.map((d) => [d.phase, d.actual, d.limit]),
         [
-          ["generation", REPORTED_OUTPUT, 4096],
+          ["generation", REPORTED_OUTPUT, 8192],
           ["verification", REPORTED_OUTPUT, 4096],
         ],
       );

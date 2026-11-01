@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { generateMemoryReviewDraft } from "./review-generation.js";
 import { verifyMemoryReviewDraft } from "./review-verification.js";
+import { memoryReviewProfile } from "./review-profile.js";
 import {
   oneReviewItem,
   reviewDecisionResponse,
@@ -22,25 +23,25 @@ function incremental() {
 test("incremental generation and verification reserve total output for reasoning and JSON without another request", async () => {
   const h = incremental();
   h.state.reply = (request) =>
-    request.options!.maxOutputTokens! < 3000
+    request.options!.maxOutputTokens! < 6000
       ? { text: "", finishReason: "length" }
       : {
           ...oneReviewItem(request),
-          usage: { inputTokens: 10, outputTokens: 2800, reasoningTokens: 2200 },
+          usage: { inputTokens: 10, outputTokens: 6000, reasoningTokens: 4500 },
         };
   const draft = await generateMemoryReviewDraft({ query: "Facts", context: h.context });
   h.state.reply = (request) =>
-    request.options!.maxOutputTokens! < 1500
+    request.options!.maxOutputTokens! < 3000
       ? { text: "", finishReason: "length" }
       : {
           ...reviewDecisionResponse(draft),
-          usage: { inputTokens: 10, outputTokens: 1400, reasoningTokens: 1000 },
+          usage: { inputTokens: 10, outputTokens: 3000, reasoningTokens: 2400 },
         };
   const result = await verifyMemoryReviewDraft({ draft, context: h.context });
   assert.equal(result.acceptedItemIds.length, 1);
   assert.deepEqual(
     h.requests.map((r) => r.options!.maxOutputTokens),
-    [4096, 2048],
+    [8192, 4096],
   );
   assert.ok(h.requests.every((r) => r.options!.reasoningLevel === "low" && r.tools?.length === 0));
   assert.equal(h.requests.length, 2);
@@ -56,6 +57,27 @@ test("model maximum remains authoritative and a truncated generation has a stabl
   });
   assert.equal(h.requests.length, 1);
   assert.equal(h.requests[0]!.options!.maxOutputTokens, 1024);
+});
+
+test("paged automatic evidence reserves generation and verification separately within model and context limits", () => {
+  const h = incremental();
+  h.store.readMemoryReviewEvidence = async () => {
+    throw new Error("profile must not perform IO");
+  };
+  assert.equal(memoryReviewProfile(h.context).generationOutputTokenLimit, 8192);
+  assert.equal(memoryReviewProfile(h.context).verificationOutputTokenLimit, 4096);
+  Object.assign(h.model.properties, { contextWindow: 8192 });
+  const small = memoryReviewProfile(h.context);
+  assert.equal(small.generationOutputTokenLimit, 1024);
+  assert.equal(small.verificationOutputTokenLimit, 1024);
+  assert.ok(small.requestTokenLimit + small.generationOutputTokenLimit < 8192);
+  h.model.optionSpecs.maxOutputTokens.max = 512;
+  assert.equal(memoryReviewProfile(h.context).generationOutputTokenLimit, 512);
+  assert.equal(memoryReviewProfile(h.context).verificationOutputTokenLimit, 512);
+  h.context.reviewMode = undefined;
+  h.model.optionSpecs.maxOutputTokens.max = 8192;
+  assert.equal(memoryReviewProfile(h.context).generationOutputTokenLimit, 4096);
+  assert.equal(memoryReviewProfile(h.context).verificationOutputTokenLimit, 2048);
 });
 
 test("truncated verification never accepts even a parseable partial decision and never retries", async () => {

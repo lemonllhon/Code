@@ -291,7 +291,10 @@ for (const scenario of [
         }),
       );
       if (scenario === "same-turn payload") assert.ok(requests.length > 2);
-      assert.ok(requests.every((r) => r.options!.maxOutputTokens === 4096));
+      for (const request of requests) {
+        const verification = Boolean(JSON.parse(String(request.messages[1]!.content)).items);
+        assert.equal(request.options!.maxOutputTokens, verification ? 4096 : 8192);
+      }
       assert.equal(await readFile(join(root, ".lcode", "memory", "testing.md"), "utf8"), FACT);
       assert.doesNotMatch(
         JSON.stringify(requests),

@@ -53,9 +53,9 @@ const INCREMENTAL_REVIEW_PROFILE: Readonly<MemoryReviewProfile> = Object.freeze(
   requestCharacterLimit: 20_000,
   requestTokenLimit: 6_000,
   itemLimit: 3,
-  // 原因：总输出可能包含推理，1536/768实盘可在JSON正文前耗尽；保留有界输入与两次请求。
-  generationOutputTokenLimit: FULL_REVIEW_PROFILE.generationOutputTokenLimit,
-  verificationOutputTokenLimit: FULL_REVIEW_PROFILE.verificationOutputTokenLimit,
+  // 原因：最低公开档位仍可能消耗 4096 推理 tokens、正文为空；给正文留空间且不增加请求次数。
+  generationOutputTokenLimit: 8_192,
+  verificationOutputTokenLimit: 4_096,
 });
 
 /** 档位只来自可信runtime上下文，不读取query、候选或模型响应中的预算覆盖。 */
@@ -69,7 +69,7 @@ export function memoryReviewProfile(context: ToolExecutionContext): Readonly<Mem
     const output = Math.max(
       1,
       Math.min(
-        REVIEW_OUTPUT_TOKEN_LIMIT,
+        INCREMENTAL_REVIEW_PROFILE.generationOutputTokenLimit,
         Math.floor(context.model.optionSpecs.maxOutputTokens.max),
         Math.floor(window / 8),
       ),
@@ -89,7 +89,10 @@ export function memoryReviewProfile(context: ToolExecutionContext): Readonly<Mem
       requestCharacterLimit: requestTokens * 4,
       requestTokenLimit: requestTokens,
       generationOutputTokenLimit: output,
-      verificationOutputTokenLimit: output,
+      verificationOutputTokenLimit: Math.min(
+        INCREMENTAL_REVIEW_PROFILE.verificationOutputTokenLimit,
+        output,
+      ),
     };
   }
   return context.reviewMode === "incremental" ? INCREMENTAL_REVIEW_PROFILE : FULL_REVIEW_PROFILE;
