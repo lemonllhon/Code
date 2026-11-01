@@ -87,6 +87,17 @@ export function logRetryDelayDecision(input: {
   responseHeaders: Record<string, string>;
   statusContext: ModelStatusContext;
 }): void {
+  // 原因：取消不会进入重试；保留低频诊断事实，但不能发布 warn/failed 的伪重试决策。
+  if (input.failure.reason === ModelFailureReason.Cancelled) {
+    input.logger?.debug("Model retry skipped for cancellation", {
+      ...modelStatusContextToLogContext(input.statusContext, input.attempt),
+      canRetry: false,
+      event: "model.retry.cancelled",
+      reason: input.failure.reason,
+      status: "cancelled",
+    });
+    return;
+  }
   // retry-after 可能在 header 保留、错误归一化或 delay 计算任一层断链；
   // 这里集中记录安全 header 摘要和最终等待时间，方便复现后直接定位。
   input.logger?.warn("Model retry delay decision inspected", {

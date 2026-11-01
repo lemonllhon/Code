@@ -1,5 +1,5 @@
 import type { LanguageModelUsage } from "ai";
-import type { Logger, ModelUsage } from "@lcode/contracts";
+import type { LogContext, Logger, ModelUsage } from "@lcode/contracts";
 import { ModelFailureReason as ModelFailureReasonValue } from "@lcode/contracts";
 import type { ClassifiedModelFailure } from "./failure-classifier.js";
 import { detectProviderBusinessFinishError } from "./provider-finish-business-error.js";
@@ -282,7 +282,9 @@ export function logStreamFailureDiagnostics(input: {
   logger?: Logger;
   statusContext: ModelStatusContext;
 }): void {
-  input.logger?.error("AI SDK stream failed", toLogError(input.error), {
+  // 原因：用户主动取消是正常终态，不得误报 SDK 故障或记录原始 abort 文本。
+  const cancelled = input.failure.reason === ModelFailureReasonValue.Cancelled;
+  const context: LogContext = {
     ...modelStatusContextToLogContext(input.statusContext, input.attempt),
     chunkCounts: input.diagnostics.chunkCounts,
     durationMs: input.durationMs,
@@ -291,7 +293,7 @@ export function logStreamFailureDiagnostics(input: {
     emittedRetryBoundaryEvent: input.emittedRetryBoundaryEvent,
     errorAfterFinish: input.diagnostics.finishReason !== undefined,
     errorChunkCount: input.diagnostics.errorChunkCount,
-    event: "model.sdk.stream.failed",
+    event: cancelled ? "model.sdk.stream.cancelled" : "model.sdk.stream.failed",
     finishReason: input.diagnostics.finishReason,
     lastChunkType: input.diagnostics.lastChunkType,
     module: "adapters.model",
@@ -299,13 +301,15 @@ export function logStreamFailureDiagnostics(input: {
     reason: input.failure.reason,
     reasoningDeltaChars: input.diagnostics.reasoningDeltaChars,
     retryable: input.canRetry,
-    status: input.failure.reason === ModelFailureReasonValue.Cancelled ? "cancelled" : "failed",
+    status: cancelled ? "cancelled" : "failed",
     statusCode: input.failure.statusCode,
     statusMessage: input.failure.message,
     textDeltaChars: input.diagnostics.textDeltaChars,
     toolCallCount: input.diagnostics.toolCallCount,
     usage: summarizeModelUsage(input.diagnostics.usage),
-  });
+  };
+  if (cancelled) input.logger?.info("AI SDK stream cancelled", context);
+  else input.logger?.error("AI SDK stream failed", toLogError(input.error), context);
 }
 
 export function logIgnoredStreamChunk(input: {

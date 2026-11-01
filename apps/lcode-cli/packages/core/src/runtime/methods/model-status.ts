@@ -98,19 +98,25 @@ export function logModelNetworkStatus(
       });
       return;
 
-    case "model_request_failed":
-      this.logger?.warn("Model network request failed", {
-        ...baseContext,
-        durationMs: statusEvent.durationMs,
-        event: "model.network.failed",
-        module: "core.runtime",
-        reason: statusEvent.reason,
-        retryable: statusEvent.retryable,
-        status: statusEvent.reason === "cancelled" ? "cancelled" : "failed",
-        statusCode: statusEvent.statusCode,
-        statusMessage: statusEvent.message,
-      });
+    case "model_request_failed": {
+      // 原因：同一主动取消已是正常生命周期事实，不能在 Core 再放大成网络故障。
+      const cancelled = statusEvent.reason === "cancelled";
+      this.logger?.[cancelled ? "info" : "warn"](
+        cancelled ? "Model network request cancelled" : "Model network request failed",
+        {
+          ...baseContext,
+          durationMs: statusEvent.durationMs,
+          event: cancelled ? "model.network.cancelled" : "model.network.failed",
+          module: "core.runtime",
+          reason: statusEvent.reason,
+          retryable: statusEvent.retryable,
+          status: statusEvent.reason === "cancelled" ? "cancelled" : "failed",
+          statusCode: statusEvent.statusCode,
+          statusMessage: statusEvent.message,
+        },
+      );
       return;
+    }
 
     case "model_retry_scheduled":
       this.logger?.warn("Model network retry scheduled", {

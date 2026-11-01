@@ -349,18 +349,24 @@ function logStatusEvent(event: ModelNetworkStatusEvent, logger?: Logger): void {
       });
       return;
 
-    case "model_request_failed":
-      logger?.warn("Model request attempt failed", {
-        ...modelStatusLogContext(event),
-        durationMs: event.durationMs,
-        event: "model.request.failed",
-        reason: event.reason,
-        retryable: event.retryable,
-        status: event.reason === ModelFailureReasonValue.Cancelled ? "cancelled" : "failed",
-        statusCode: event.statusCode,
-        statusMessage: event.message,
-      });
+    case "model_request_failed": {
+      // 原因：状态事件保留失败类型以完成原票据结算，日志必须按结构化 cancelled 区分正常取消。
+      const cancelled = event.reason === ModelFailureReasonValue.Cancelled;
+      logger?.[cancelled ? "info" : "warn"](
+        cancelled ? "Model request cancelled" : "Model request attempt failed",
+        {
+          ...modelStatusLogContext(event),
+          durationMs: event.durationMs,
+          event: cancelled ? "model.request.cancelled" : "model.request.failed",
+          reason: event.reason,
+          retryable: event.retryable,
+          status: event.reason === ModelFailureReasonValue.Cancelled ? "cancelled" : "failed",
+          statusCode: event.statusCode,
+          statusMessage: event.message,
+        },
+      );
       return;
+    }
 
     case "model_stream_stalled":
       logger?.warn("Model stream stalled", {

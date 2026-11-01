@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  type Logger,
+  type LogContext,
+  type SessionEvent,
+  type TraceContext,
+  SessionEventType,
+} from "@lcode/contracts";
+import type { AgentRuntimeInternal } from "../internal.js";
+import {
+  appendTurnOutcomeEvent,
+  createTurnCancelledError,
+  createTurnFailureError,
+} from "./turn-errors.js";
+import { logModelNetworkStatus } from "../methods/model-status.js";
+
+test("cancelled turn and network logs retain lifecycle facts without error severity or raw abort text", async () => {
+  const logs: { level: string; message: string; context?: LogContext }[] = [];
+  const record = (level: string) => (message: string, context?: LogContext) => {
+    logs.push({ level, message, context });
+  };
+  const logger: Logger = {
+    child: () => logger,
+    debug: record("debug"),
+    info: record("info"),
+    warn: record("warn"),
+    error: (message, _error, context) => record("error")(message, context),
+  };
+  const traceContext = { traceId: "trace-fixture", spanId: "span-fixture" } as TraceContext;
+  const runtime = {
+    logger,
+    createEvent: (type: SessionEvent["type"], payload: unknown) => ({ type, payload }),
+    appendEvent: async () => {},
+  } as unknown as AgentRuntimeInternal;
+  const events: SessionEvent[] = [];
+  const params = {
+    coreError: createTurnCancelledError(new Error("PRIVATE_ABORT_REASON")),
+    events,
+    durationMs: 12,
+    turnPhase: "processing_input",
+    traceContext,
+    fallbackMessage: "Turn failed",
+    logEvent: "turn.failed",
+    logLabel: "Turn",
+  };
+  await appendTurnOutcomeEvent(runtime, params);
+  assert.equal(events[0]?.type, SessionEventType.TurnComplete);
+  assert.equal((events[0]!.payload as { resultType: string }).resultType, "cancelled");
+  assert.equal(logs[0]?.level, "info");
+  assert.equal(logs[0]?.context?.event, "turn.cancelled");
+  assert.equal(logs[0]?.context?.status, "cancelled");
+  assert.ok(!JSON.stringify(logs).includes("PRIVATE_ABORT_REASON"));
+  await appendTurnOutcomeEvent(runtime, {
+    ...params,
+    coreError: createTurnFailureError(new Error("failure"), undefined, "Turn failed"),
+  });
+  assert.equal(events[1]?.type, SessionEventType.TurnError);
+  assert.equal(logs[1]?.level, "error");
+  assert.equal(logs[1]?.context?.event, "turn.failed");
+  for (const reason of ["cancelled", "network_error"] as const) {
+    logModelNetworkStatus.call(
+      runtime,
+      {
+        type: "model_request_failed",
+        reason,
+        retryable: false,
+        message: "Model request ended",
+        attempt: 1,
+        maxAttempts: 1,
+        timestamp: "2026-01-01T00:00:00Z",
+        requestId: "request-fixture",
+        providerId: "provider-fixture",
+        modelId: "model-fixture",
+        transport: "sse",
+      },
+      traceContext,
+    );
+  }
+  assert.equal(logs[2]?.level, "info");
+  assert.equal(logs[2]?.context?.event, "model.network.cancelled");
+  assert.equal(logs[3]?.level, "warn");
+  assert.equal(logs[3]?.context?.event, "model.network.failed");
+});

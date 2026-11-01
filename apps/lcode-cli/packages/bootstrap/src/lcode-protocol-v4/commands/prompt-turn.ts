@@ -3,7 +3,12 @@
 // Core admission 只负责接受输入并建立 session-scoped reservation；本文件不再拥有
 // activeAbortController，也不等待 projection commit。这样 TurnStarted 之后的任意 Core
 // starting/active 状态都会继续挡住同一 session 的第二次 start。
-import { type TurnBackgroundAttribution, type TurnInputIntentMetadata } from "@lcode/contracts";
+import {
+  CoreErrorType,
+  isCoreError,
+  type TurnBackgroundAttribution,
+  type TurnInputIntentMetadata,
+} from "@lcode/contracts";
 import type { TurnAttachment } from "@lcode/core";
 import type { SendInputOptions, SendInputResult } from "../../app/types.js";
 import { runWithSessionResidencyFinalization } from "../../lcode-protocol/session-residency.js";
@@ -155,11 +160,20 @@ export async function startPromptTurn(
     } catch (error) {
       mutationReason = "prompt_failed";
       await host.settlePreparationRepair?.(record.app.sessionId, false);
-      host.logger?.warn?.("v4 background turn failed", {
-        error: error instanceof Error ? error.message : String(error),
-        inputId: params.inputId,
-        sessionId: record.app.sessionId,
-      });
+      // 原因：Core 主动取消已按正常终态收尾，命令层不能再次把编辑/切模型抢占报为后台故障。
+      const cancelled = isCoreError(error) && error.type === CoreErrorType.TurnCancelled;
+      host.logger?.[cancelled ? "info" : "warn"]?.(
+        cancelled ? "v4 background turn cancelled" : "v4 background turn failed",
+        {
+          ...(cancelled
+            ? { event: "v4.prompt.cancelled", status: "cancelled" }
+            : {
+                error: error instanceof Error ? error.message : String(error),
+              }),
+          inputId: params.inputId,
+          sessionId: record.app.sessionId,
+        },
+      );
     } finally {
       clearPromptRecordState(record, previousAutomationId);
       await host.afterLegacyStateMutation?.(record, mutationReason);

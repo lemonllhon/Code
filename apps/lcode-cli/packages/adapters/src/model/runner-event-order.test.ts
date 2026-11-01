@@ -65,12 +65,18 @@ test("caller cancellation and HTTP/2 iterator cleanup failure do not trigger pro
   const controller = new AbortController();
   const statuses: ModelNetworkStatusEvent[] = [];
   const warnings: string[] = [];
+  const infos: string[] = [];
+  const errors: string[] = [];
   let calls = 0;
   const logger: Logger = {
     child: () => logger,
     debug() {},
-    info() {},
-    error() {},
+    info: (_message, context) => {
+      infos.push(String(context?.event));
+    },
+    error: (_message, _error, context) => {
+      errors.push(String(context?.event));
+    },
     warn: (_message, context) => {
       warnings.push(String(context?.event));
     },
@@ -117,6 +123,10 @@ test("caller cancellation and HTTP/2 iterator cleanup failure do not trigger pro
     false,
   );
   assert.ok(warnings.every((event) => !event.includes("retry_scheduled")));
+  assert.deepEqual(errors, []);
+  assert.ok(infos.includes("model.sdk.stream.cancelled"));
+  assert.ok(infos.includes("model.request.cancelled"));
+  assert.ok(!warnings.includes("model.retry.delay.resolved"));
 });
 
 function common(runtime: AiSdkModelRuntime, request: AiSdkModelTextRequest) {

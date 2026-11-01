@@ -206,6 +206,17 @@ export async function appendTurnOutcomeEvent(
   await runtime.appendEvent(outcomeEvent, traceContext);
   events.push(outcomeEvent);
 
+  // 原因：投影已用 TurnComplete(cancelled)，旧日志却仍记 turn.failed/error，导致正常抢占被重复报错。
+  if (cancelled) {
+    runtime.logger?.info(`${params.logLabel} cancelled`, {
+      ...traceContextToLogContext(traceContext),
+      event: params.logEvent.replace(/\.failed$/u, ".cancelled"),
+      module: "core.runtime",
+      status: "cancelled",
+      turnPhase,
+    });
+    return;
+  }
   runtime.logger?.error(`${params.logLabel} failed`, coreError, {
     ...traceContextToLogContext(traceContext),
     event: params.logEvent,
