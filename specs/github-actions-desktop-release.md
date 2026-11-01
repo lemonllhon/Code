@@ -2,6 +2,21 @@
 
 ## 产品规则
 
+### v3.23.5 计量证据、取消语义与辅助对话投影修复发行（2026-11-01）
+
+- 根 `package.json` 的桌面版本由 `3.23.4` 更新为 `3.23.5`（补丁版本）。
+- 发行包含 `v3.23.4` 之后全部 5 个提交，按主题：
+  - **辅助结果计量证据**：`cfe30fa7` 依据长会话只读调查新增 `specs/session-error-reliability.md`；`lcodeWorkspaceGenerateTextResultSchema` 严格接受同一结果的 `cacheReadTokensReported` / `cacheWriteTokensReported` 计量证据，缺失保持缺失、false 不等同于缓存命中为零、未知字段与错误类型仍拒绝，旧 CLI 不带新字段仍兼容，同一 Host 服务向 Desktop 与手机提供结果。6 份此前被协议拒绝的真实自动 Git 审核/纪要响应修复后全部通过协议与正文校验。
+  - **正常取消语义**：`5c65e875` Model adapter、Core network logger、turn outcome 与 V4 prompt 收尾对用户正常取消（编辑输入、立即切模型、立即发送等）记录 `info / status=cancelled`；取消的 retry 决策降为 `debug` 且不计作网络重试。真实模型故障仍 `warn/error`，iterator 清理的独立异常保留 `warn`；取消不重试、不吞异常。
+  - **自动记忆提取预算**：`4c9aa137` 自动 incremental profile 的生成/核验总输出上限提升为 8192/4096（全量手动 review 保持 4096/2048），页式证据窗口使用同档位并分别按模型输出上限与 `contextWindow/8` 截小，输入窗口按较大生成上限预留；最低公开推理档、两阶段验证、取消与 CAS 不变，不新增请求、不重试历史，`length` 即使含合法片段仍整体拒绝。
+  - **辅助对话快照恢复**：`5350229b` 回退历史中 parent 用户消息不在活动分支时，selection context 逻辑读取在首个引用缺失 parent 的 assistant 前插入同源 ID 的零正文隐藏 user 锚点，再统一重映射为 child-local 身份；相同缺失只产生一个锚点，已有 parent 不替换。不放宽普通 fork 的严格引用校验、不改冻结正文、无需 migration；两个真实受影响 child 只读恢复为完整 transcript 且缺失引用为 0。
+  - **继承通知与界面投影隔离**：`784102c1` V4 hydration host 仅当当前持久会话是 `selection_side_chat` 时，在现有读取结果上派生一次投影消息列表，排除 `metadata.forkOrigin.sessionId` 为有效外部 session 的继承消息；父任务通知不再生成辅助对话 rows，自己的输入/回复/通知与创建边界保留。模型读取、配置与用量仍用完整逻辑历史；普通 fork 与主会话投影规则不变，Desktop continuous 与手机 replayable 共用同一 host 投影入口。
+- 库存根集合仍为 3039 项；`cfe30fa7` 改动了内嵌进 OAuth Worker 的共享协议（`packages/shared/src/lcode-protocol/index.ts`）但提交时未重建产物，本版重生成按生成器补齐：Worker 由 2382151 字节更新为 2382198 字节（哈希 `091027da…` → `79d77ee9…`），库存同步更新该产物输入条目与 13 处内嵌 `sha256` 引用，并随版本字段更新根 `package.json` 摘要。通知仍为 1203 包版本 / 32 复制组件 / 18 原生归档，19 项记录缺口保留。
+- 新建附注 tag `v3.23.5`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.23.4 单层资源导航与辅助对话创建性能发行（2026-10-31）
 
 - 根 `package.json` 的桌面版本由 `3.23.3` 更新为 `3.23.4`（补丁版本）。
