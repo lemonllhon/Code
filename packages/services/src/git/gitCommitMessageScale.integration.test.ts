@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import test, { type TestContext } from "node:test";
+import { lcodeWorkspaceGenerateTextResultSchema } from "@lcode/shared";
 import { GitCommitMessageGenerator } from "./gitCommitMessageGenerator.js";
 import { createGitService } from "./gitService.js";
 
@@ -42,8 +43,16 @@ async function fixture(t: TestContext) {
         const groups = review
           ? (JSON.parse(params.prompt.split("\n").at(-1)!) as { groups: { id: string }[] }).groups
           : [];
-        return {
+        // 使用真实辅助协议边界，避免桩只返回 text 而遗漏 Adapter 的缓存报告字段漂移。
+        return lcodeWorkspaceGenerateTextResultSchema.parse({
           selection: params.selection,
+          finishReason: "stop",
+          usage: {
+            inputTokens: 50,
+            outputTokens: 20,
+            cacheReadTokensReported: false,
+            cacheWriteTokensReported: false,
+          },
           text: review
             ? JSON.stringify({
                 decision: "keep",
@@ -52,7 +61,7 @@ async function fixture(t: TestContext) {
                 mergedMessage: "feat: 完善工作流执行状态",
               })
             : "`feat: 完善工作流执行状态`\n\n保留已核对的工作流修改。",
-        };
+        });
       },
     },
   });

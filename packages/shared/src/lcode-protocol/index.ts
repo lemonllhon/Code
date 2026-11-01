@@ -2300,7 +2300,8 @@ export const lcodeWorkspaceGenerateTextResultSchema = z
         totalTokens: z.number().nonnegative().optional(),
         cacheReadTokens: z.number().nonnegative().optional(),
         cacheWriteTokens: z.number().nonnegative().optional(),
-        // Adapter 会附带该证据；遗漏会使真实辅助模型结果被 strict schema 拒绝。
+        // 原因：Adapter 同时返回缓存读/写报告证据；缺少读字段会把成功辅助响应误拒绝为请求失败。
+        cacheReadTokensReported: z.boolean().optional(),
         cacheWriteTokensReported: z.boolean().optional(),
         reasoningTokens: z.number().nonnegative().optional(),
         serverToolUse: z

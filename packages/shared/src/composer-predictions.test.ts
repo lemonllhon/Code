@@ -10,26 +10,40 @@ import {
   composerPredictionResponseSchema,
 } from "./composer-predictions.js";
 
-test("auxiliary results retain the adapter's cache-write reporting evidence with strict validation", () => {
+test("auxiliary results retain both cache reporting flags with strict validation and old-result compatibility", () => {
   const result = {
     text: "next input",
     selection: { providerId: "fixture", modelId: "model" },
     finishReason: "stop",
   };
-  for (const reported of [false, true]) {
+  assert.deepEqual(lcodeWorkspaceGenerateTextResultSchema.parse(result), result);
+  for (const [readReported, writeReported] of [
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ]) {
     const parsed = lcodeWorkspaceGenerateTextResultSchema.parse({
       ...result,
-      usage: { inputTokens: 50, outputTokens: 20, cacheWriteTokensReported: reported },
+      usage: {
+        inputTokens: 50,
+        outputTokens: 20,
+        cacheReadTokensReported: readReported,
+        cacheWriteTokensReported: writeReported,
+      },
     });
-    assert.equal(parsed.usage?.cacheWriteTokensReported, reported);
+    assert.equal(parsed.usage?.cacheReadTokensReported, readReported);
+    assert.equal(parsed.usage?.cacheWriteTokensReported, writeReported);
   }
-  assert.equal(
-    lcodeWorkspaceGenerateTextResultSchema.safeParse({
-      ...result,
-      usage: { cacheWriteTokensReported: "false" },
-    }).success,
-    false,
-  );
+  for (const field of ["cacheReadTokensReported", "cacheWriteTokensReported"]) {
+    assert.equal(
+      lcodeWorkspaceGenerateTextResultSchema.safeParse({
+        ...result,
+        usage: { [field]: "false" },
+      }).success,
+      false,
+    );
+  }
   assert.equal(
     lcodeWorkspaceGenerateTextResultSchema.safeParse({ ...result, usage: { unknownUsage: 1 } })
       .success,
