@@ -1,5 +1,6 @@
 .thought-level-panel {
   -webkit-app-region: no-drag;
+  isolation: isolate;
 }
 
 .thought-level-root {
@@ -43,6 +44,7 @@
 }
 
 .thought-level-panel[data-peak="true"] .thought-level-brain {
+  will-change: transform;
   animation: thought-level-brain-pulse 1.8s ease-in-out infinite;
   filter: drop-shadow(0 0 3px color-mix(in srgb, var(--color-brand) 60%, transparent));
 }
@@ -201,7 +203,8 @@
     transition: none !important;
   }
 
-  .thought-level-pixel-belt {
+  .thought-level-pixel-belt,
+  .thought-level-brain {
     will-change: auto;
   }
 }

@@ -169,7 +169,13 @@ export function ThoughtLevelSliderPopover({
               thumbValueText={currentLabel}
               thumbProps={{ "aria-invalid": index < 0 ? true : undefined }}
               thumbChildren={
-                <BrainIcon className="thought-level-brain size-5" aria-hidden="true" />
+                // 最高档的 SVG 缩放/滤镜与动画 AVIF 在 Windows 实机出现闪烁；将动效收敛到局部 HTML 层。
+                <span
+                  className="thought-level-brain inline-flex size-5 items-center justify-center"
+                  aria-hidden="true"
+                >
+                  <BrainIcon className="size-5" />
+                </span>
               }
               thumbSize={THUMB_SIZE}
               size={THUMB_SIZE / 2}

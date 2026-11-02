@@ -6,6 +6,7 @@ import type { WallpaperRecord, WallpaperImage } from "@/store/wallpaperStorage.j
 import { useWallpaperSlideshow } from "@/hooks/useWallpaperSlideshow.js";
 import type { WallpaperAppearance } from "@/store/wallpaperAppearance.js";
 import { releaseMediaDecoder } from "@/lib/releaseMediaDecoder.js";
+import { cn } from "@/components/lib/utils.js";
 
 function AemeathWallpaper({
   reduced,
@@ -164,7 +165,11 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
     <div
       ref={layer}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+      // Windows 动画 AVIF 与最高档滤镜动效叠加时会闪回底色；让可见壁纸保有独立合成边界。
+      className={cn(
+        "pointer-events-none absolute inset-0 -z-10 overflow-hidden",
+        enabled && "transform-gpu",
+      )}
       data-testid="workspace-wallpaper"
     >
       {enabled ? (
