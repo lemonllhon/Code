@@ -94,7 +94,9 @@ export function classifyProviderBusinessFailure(
   const message = providerBusinessMessage(error);
   const providerCode = resolveProviderBusinessCode(error);
   const effectiveStatusCode = resolveProviderBusinessStatusCode(error, statusCode);
-  const mappedFailure = providerCode ? getProviderBusinessCodeMapping(providerCode) : undefined;
+  const mappedFailure = providerCode
+    ? getProviderBusinessCodeMapping(providerCode, error.providerId)
+    : undefined;
   if (mappedFailure) {
     return {
       code: mappedFailure.code,

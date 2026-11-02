@@ -21,6 +21,9 @@ interface ProviderBusinessCodeMapping {
   retryable: boolean;
 }
 
+const WORKBUDDY_PROVIDER_ID = "oauth:workbuddy-ai";
+const WORKBUDDY_FREQUENCY_LIMIT_CODE = "6004";
+
 const TERMINAL_RATE_LIMIT_MAPPING: ProviderBusinessCodeMapping = {
   code: ModelErrorCode.ModelRateLimited,
   reason: ModelFailureReasonValue.RateLimited,
@@ -325,7 +328,11 @@ for (const code of ["engine_overloaded_error", "overloaded_error", "server_is_ov
 
 export function getProviderBusinessCodeMapping(
   providerCode: string,
+  providerId?: string,
 ): ProviderBusinessCodeMapping | undefined {
+  // 原因：WorkBuddy 6004 是周期限额，现场被通用 429 重试 11 次；仅消费该供应商的结构化业务码。
+  if (providerId === WORKBUDDY_PROVIDER_ID && providerCode === WORKBUDDY_FREQUENCY_LIMIT_CODE)
+    return TERMINAL_RATE_LIMIT_MAPPING;
   if (isContentRefusalCode(providerCode))
     return {
       code: ModelErrorCode.InvalidModelRequest,
