@@ -2,6 +2,19 @@
 
 ## 产品规则
 
+### v3.23.8 启动内存准入与壁纸幻灯片切换发行（2026-11-02）
+
+- 根 `package.json` 的桌面版本由 `3.23.7` 更新为 `3.23.8`（补丁版本）。
+- 发行包含 `v3.23.7` 之后全部 2 个提交，按主题：
+  - **启动准入与堆增长上限分离**：`a38d00ad` 修复 16 GiB Windows 上打开会话被 `RUNTIME_MEMORY_BUDGET_EXCEEDED` 提前阻断的问题。原策略把每个 Agent 的整个 old-space 上限加运行开销长期预留，且 plugin / mcp-status 与聊天使用同档；新策略区分 V8 安全上限、启动准入预留、当前 RSS 与增长余量，不把最大堆额度当作已承诺的物理内存。shared 预算单例继续唯一拥有串行 admission / lease，ProcessManager 持有原租约直到整树退出；主聊天使用 `agent`，plugin 与 mcp-status 通过同一入口使用 `auxiliary-agent`（默认 512 MiB，小于等于 2 GiB 主机为 256 MiB，可降至 256 MiB，不继承更大的堆选项）。主进程启动预留最多 704 MiB、辅助最多 448 MiB；有样本后按 `max(启动额度, RSS + 192 MiB)` 计费，RSS 下降按新样本结算、不累积永久峰值。一次性搜索/REPL Worker 保持完整堆预留与既有并发限制；系统/cgroup 探测、Host RSS 下限、系统余量、堆选项规范化、取消/代际保护不变。拒绝附带有界数值决策（系统上限/可用量、Host RSS、未兑现预留、已计费总额、容量、所需最小启动额及角色/拒绝类别），不记录 cwd、环境变量、消息或凭据。更新 `specs/adaptive-runtime-memory.md` 及辅助生命周期、桌面/远端内存规格。
+  - **壁纸幻灯片连续切换**：`9339e3fd` 修复自选壁纸自动翻页时旧媒体先卸载、出现空帧、背景激活属性短暂移除和 0 ms 过渡的问题。切换时保留已就绪旧图及背景激活状态，下一张加载并解码完成后用 600 ms 透明度动画覆盖；旧图全程保持不透明，`animationend` 后才卸载并撤销对象 URL，首张图片就绪后直接展示。`wallpaperStore` 继续唯一拥有来源、图集、当前目标 ID、轮播代次与持久化，`WallpaperImages` 只拥有展示层的已展示图片与加载/淡化进度；每个图片层通过 `useWallpaperMedia` 拥有其对象 URL，最多保留已展示图与当前目标图两层。快速换图只完成最新目标，晚到解码结果不能恢复已卸载层；新图加载失败保留旧图；关闭、清空、切换来源、后台、隐藏、启动阶段及卸载立即取消过渡并释放资源；减少动态效果时直接替换，过渡中改变偏好也会完成清理；GIF / 动画 AVIF 保留原始 Blob。更新 `specs/appearance-wallpaper.md`，新增 `wallpaper-transition` 8 项浏览器回归。
+  - 提交内验证记录：预算及 ProcessManager 18/18（真实 stdio 六个 workspace identity 冷启动与整树清理）、`test-adaptive-runtime-memory` 56/56、辅助空闲回收 5/5；壁纸新增回归 8/8（旧实现先失败）、既有外观 1/1、store 与 slideshow 18/18、思考强度 5/5；根 `typecheck`、`lint`、`fmt:check`、`verify:pre-push` 与架构检查（0 violations / 0 baseline / 0 new）通过。生产代码净增 64 行（runtime）与 90 行（ui）。16 GiB 为注入预算，未做安装包实机内存复测。
+- 库存根集合仍为 3042 项；本版重生成未改动内嵌 OAuth Worker 产物（保持 2,423,931 字节、哈希 `c7791f9c…`），差异仅根 `package.json` 摘要随版本字段变化。通知为 1203 包版本 / 34 复制组件 / 18 原生归档，19 项记录缺口保留。
+- 新建附注 tag `v3.23.8`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.23.7 OAuth 上游吸收与壁纸动画隔离发行（2026-11-02）
 
 - 根 `package.json` 的桌面版本由 `3.23.6` 更新为 `3.23.7`（补丁版本）。
