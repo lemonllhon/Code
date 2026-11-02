@@ -201,6 +201,17 @@ export function extract(key, raw) {
         );
       if (count(v?.usageLimitWithPrecision) > 0)
         out.push(quantities(count(v.currentUsageWithPrecision), count(v.usageLimitWithPrecision)));
+      // 上游按每个 allowance 追加其奖励；遗漏会把下一周期数字错写进当前奖励窗口。
+      for (const bonus of array(v?.bonuses)) {
+        const expires = count(bonus?.expiresAt);
+        if (
+          String(bonus?.status).toUpperCase() !== "ACTIVE" ||
+          !(count(bonus?.usageLimit) > 0) ||
+          (expires > 0 && expires * 1000 <= Date.now())
+        )
+          continue;
+        out.push(quantities(count(bonus.currentUsage), count(bonus.usageLimit)));
+      }
     }
     return out.map((v, index) => ({ ...v, index }));
   }

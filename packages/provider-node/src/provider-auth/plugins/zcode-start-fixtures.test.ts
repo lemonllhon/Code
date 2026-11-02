@@ -62,17 +62,17 @@ function grant(channel: string, state: Record<string, unknown> = {}) {
   };
 }
 
-test("ZCode 0.1.36 and WorkBuddy 0.2.1 remain pinned alongside the reviewed OAuth upgrades", async () => {
+test("ZCode 0.1.41 and WorkBuddy 0.2.11 use the reviewed per-package source", async () => {
   const manifest = JSON.parse(
     await readFile(new URL("../vendor/manifest.json", import.meta.url), "utf8"),
   );
   const zcode = manifest.packages.find((p: { directory: string }) => p.directory === "zcode");
-  assert.equal(zcode.version, "0.1.36");
-  assert.equal(zcode.revision, "f6412abc6f6cb4808fc380ef6a3a3f5e870790b1");
+  assert.equal(zcode.version, "0.1.41");
+  assert.equal(zcode.revision, "53d48137437a6793b798ae26ffab0c0e1d84851a");
   const workbuddy = manifest.packages.find(
     (p: { directory: string }) => p.directory === "workbuddy",
   );
-  assert.equal(workbuddy.version, "0.2.1");
+  assert.equal(workbuddy.version, "0.2.11");
   assert.equal(workbuddy.revision, zcode.revision);
   assert.equal(manifest.revision, "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a");
   assert.deepEqual(

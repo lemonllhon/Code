@@ -681,6 +681,23 @@ function sceneModels(listing) {
 // and "default" route inside Qoder and aren't one model. A site with its
 // own scene reads that scene's list; one that lists all models keeps the
 // disabled ones too (QwenWork's qwork scene carries its whole catalog).
+// freeView is whether a listing is the one Qoder gives a caller it doesn't
+// take for the account: every model that costs credits off, the free ones
+// on. Qoder CN's gateway answers a caller it doesn't know with that list
+// (2026-11-01: Qwen3.8-Flash on, Auto, Fast, Qwen3.8-Max, DeepSeek, GLM,
+// Kimi and MiniMax off, in every scene), and an enterprise qoder.com
+// account's stale job token was answered the same (plugins#484). A listing
+// with no model that costs credits, or with one of them on, isn't it.
+function freeView(entries) {
+  let off = false
+  for (const m of entries) {
+    if (!m || ["", "auto", "default"].includes(String(m.key ?? "").trim()) || freeOf(m)) continue
+    if (m.enable) return false
+    off = true
+  }
+  return off
+}
+
 function modelInfos(listing, site) {
   if (site?.modelScene) {
     return (Array.isArray(listing?.[site.modelScene]) ? listing[site.modelScene] : [])
@@ -1711,6 +1728,9 @@ async function* events(body, tools = []) {
     f.call ? { tool: { index: ++index, id: "call_" + hexID(), name: f.call.name, args: f.call.args } } : f.error ? { error: { status: 502, message: f.error } } : { text: f.text }
   let usage
   let fr = ""
+  // said: something of the answer has been given (text, reasoning or a
+  // call), which a client may already show
+  let said = false
   for await (const line of sseLines(body)) {
     if (!line.startsWith("data:")) continue
     const payload = line.slice(5).trim()
@@ -1733,13 +1753,17 @@ async function* events(body, tools = []) {
       continue
     }
     const delta = chunk?.choices?.[0]?.delta ?? {}
-    if (delta.reasoning_content) yield { reasoning: delta.reasoning_content }
+    if (delta.reasoning_content) {
+      said = true
+      yield { reasoning: delta.reasoning_content }
+    }
     if (typeof delta.content === "string")
       for (const f of a.feed(delta.content)) {
         if (!f.call && !f.error && !f.text) continue
         const e = piece(f)
         yield e
         if (e.error) return
+        said = true
       }
     // tool calls served the OpenAI way keep Qoder's id: a result answers it
     for (const tc of delta.tool_calls ?? []) {
@@ -1763,7 +1787,7 @@ async function* events(body, tools = []) {
           yield e
           if (e.error) return
         }
-        a.sawTool = true
+        a.sawTool = said = true
         call.index = ++index
         yield { tool: { index: call.index, id: call.id || "call_" + hexID(), name, args: call.args } }
       } else if (args) yield { args: { index: call.index, text: args } }
@@ -1786,13 +1810,30 @@ async function* events(body, tools = []) {
     const e = piece(f)
     yield e
     if (e.error) return
+    said = true
   }
-  if ([...native.values()].some((call) => call.index === undefined)) {
-    yield { error: { status: 502, message: "the model's native tool call has no name; it is not sent on as a tool" } }
+  // A native call the model began and never named is never given: a
+  // client keeps an unnamed tool in its history and other providers
+  // refuse it. Its arguments, held while it waited for the name, go
+  // nowhere, not into the text either. With nothing said before it, the
+  // reply is no answer: a 502 (nameless) that ask sends once more, then
+  // the gateway's to retry or fail over. After an answer began, the call
+  // is dropped and the answer ends as it would have without it, so the
+  // text, reasoning and named calls already given are kept: qoder-cn's
+  // qfmodel did this now and then, and the whole turn failed with an
+  // error the client didn't retry (plugins#579).
+  const nameless = [...native.values()].filter((call) => call.index === undefined).length
+  if (nameless && !said) {
+    yield { error: { status: 502, message: NAMELESS, nameless: true } }
     return
   }
+  if (nameless) console.warn(`qoder: dropped ${nameless} native tool call${nameless > 1 ? "s" : ""} the model never named (plugins#579)`)
   yield { stop: a.sawTool ? "tool_calls" : fr === "length" ? "length" : "stop", usage }
 }
+
+// NAMELESS is the error of a reply whose only answer was a native tool
+// call the model never named.
+const NAMELESS = "the model's native tool call has no name; it is not sent on as a tool"
 
 // answer turns Qoder's reply into the chat completion OpenAI's API gives.
 // A failure before the answer keeps its status; one after it ends the
@@ -2629,6 +2670,8 @@ const makePlugin = (site) => async ({ client }) => {
   // the ids Qoder serves: the site's shipped list and every key a listing
   // has named, on or off
   const served = new Set(site.models.map((m) => m.id))
+  // the job tokens a renewal gave that Qoder still listed the free view for
+  const stillFree = new Set()
   const knows = (id) => served.has(id)
   const models = async (cred, again = false) => {
     const key = listingKey(cred)
@@ -2641,6 +2684,7 @@ const makePlugin = (site) => async ({ client }) => {
         if (k) served.add(k)
       }
       l = modelInfos(listing, s)
+      if (!s.modelScene) l.freeView = freeView(sceneModels(listing))
       listings.set(key, l)
     }
     return l
@@ -2880,6 +2924,7 @@ const makePlugin = (site) => async ({ client }) => {
     asked.cred = cred
     let m
     let relogged = false
+    let renamed = false
     const listed = (ms) => ms.find((x) => x.key === chat.model)
     try {
       m = listed(await models(cred)) ?? listed(await models(cred, true))
@@ -2953,6 +2998,14 @@ const makePlugin = (site) => async ({ client }) => {
           cred = asked.cred = next
           continue
         }
+      }
+      // a reply whose only answer was a native tool call the model never
+      // named (plugins#579): nothing of it was given, so it is asked once
+      // more, under a new request_id; a second one is the gateway's 502 to
+      // retry or fail over
+      if (f?.nameless && !renamed) {
+        renamed = true
+        continue
       }
       // an answered call moves its task on, as Qoder's client moves it
       if (!f) task.answered = true
@@ -3150,7 +3203,29 @@ const makePlugin = (site) => async ({ client }) => {
         }
         if (renewals.has(cred)) unsaid.add(listingKey(cred))
         try {
-          const ms = await models(cred, true)
+          let ms = await models(cred, true)
+          // The free view (freeView) on a job token is what Qoder lists for
+          // a token it no longer takes in full: the token is renewed once,
+          // as a chat for a model the list has off renews it (plugins#484),
+          // and the list read again. Without it the account's list is the
+          // free model alone, and magpie's agents see only that one (Qoder
+          // CN, star21321321124_93024 on Discord, 2026-11-01). A token the
+          // free view came back on after a renewal is not renewed again for
+          // it: that account lists only the free models.
+          if (ms.freeView && !stillFree.has(cred.access)) {
+            let next
+            try {
+              next = await relogin(async () => auth, cred.access)
+            } catch (e) {
+              if (e?.expired) throw Object.assign(new Error(e.message), { signIn: "expired" })
+            }
+            if (next && next.access !== cred.access) {
+              if (renewals.has(next)) unsaid.add(listingKey(next))
+              cred = next
+              ms = await models(cred, true)
+              if (ms.freeView) stillFree.add(cred.access)
+            }
+          }
           if (!ms.length) return provider.models
           const s = siteOf(site, cred)
           return Object.fromEntries(
@@ -3227,4 +3302,4 @@ export async function QwenWorkEnterpriseAuthPlugin({ client }) {
 export const protocol = { makePlugin, deviceSignIn, openapi, siteOf }
 
 // for tests
-export const _internal = { maskPhone, phoneLabelOf, realEmailOf, chatHeaders, machineOS, machineHostname, cosyHeaders, typedUnions, Splitter, campaignRuntime, RUNTIMES, campaignPage, campaignTarget, vpcInstance, vpcSite, parseUsage, gfmt, when, failure, modelInfo, qoderBody, qoderMessages, cacheMarked, sessionOf, namedSession, taskOf, TASKS, TASK_MAX, TASK_IDLE, SESSION, SITES, decodeBody, events, QUEUE, queueState }
+export const _internal = { freeView, maskPhone, phoneLabelOf, realEmailOf, chatHeaders, machineOS, machineHostname, cosyHeaders, typedUnions, Splitter, campaignRuntime, RUNTIMES, campaignPage, campaignTarget, vpcInstance, vpcSite, parseUsage, gfmt, when, failure, modelInfo, qoderBody, qoderMessages, cacheMarked, sessionOf, namedSession, taskOf, TASKS, TASK_MAX, TASK_IDLE, SESSION, SITES, decodeBody, events, QUEUE, queueState }

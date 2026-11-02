@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from "node:crypto"
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 
 // Retention is process-local and optional. A lost owner rebuilds Chat history
 // on a fresh Run; it never resubmits a result to an uncertain native exec.
@@ -6,7 +8,20 @@ import { createHash, randomBytes } from "node:crypto"
 export const NATIVE_LIMITS = {
   resultWait: 120_000,
   lifetime: 15 * 60_000,
+  // How much of the lifetime a retained Run must have left to take a tool
+  // batch's results and go on; with less, the step starts on a fresh Run
+  // from the supplied history. One step can be a long answer: a Pi turn on
+  // grok-4.7 went on with 494 s left and was still answering at the
+  // deadline (plugins#616, yetone/magpie#4419). At most two thirds of the
+  // lifetime, so a short one set in a test still has room to continue.
+  continueReserve: 10 * 60_000,
   batchWait: 30_000,
+  // How long a stateless step whose calls came waits for Cursor's count of
+  // them (update 27) with nothing but heartbeats before it hands the calls
+  // that came to the caller (plugins#550). A count comes within ms of the
+  // step's last call; a Run that sent calls and then only heartbeats has
+  // stopped, and the caller's next request goes on from the calls' results.
+  countWait: 60_000,
   drain: 6000,
   replayWait: 120_000,
   blobBytes: 64 << 20,
@@ -53,7 +68,13 @@ const failureOf = (e) => ({ status: e?.status ?? 502, message: e?.message ?? Str
 
 // kindOf is what a frame of AgentServerMessage is, for Quiet: a heartbeat
 // alone, or what an error names as the last thing Cursor sent
-const UPDATES = { 1: "text", 4: "thinking", 14: "turn end", 27: "tool count" }
+// (names after cursor-agent's agent.v1 InteractionUpdate, 2026.10.01)
+const UPDATES = {
+  1: "text", 2: "tool call started", 3: "tool call completed", 4: "thinking", 5: "thinking done",
+  6: "user message", 7: "partial tool call", 8: "token count", 9: "summary", 10: "summary started",
+  11: "summary done", 12: "shell output", 14: "turn end", 15: "tool call delta", 16: "step started",
+  17: "step done", 27: "tool count",
+}
 const MESSAGES = { 2: "tool call", 3: "checkpoint", 4: "blob request" }
 function kindOf(f) {
   if (f.end) return "stream end"
@@ -75,8 +96,10 @@ function kindOf(f) {
 // reply then waited until the agent gave up (305 s, yetone/magpie#2672).
 // Only time spent waiting on Cursor's next frame counts: not this side
 // handling one, not a slow reader of the reply, not a paused Run.
+// meta names the Run for a wire trace (path, model); with the trace off it
+// is unused.
 export class Quiet {
-  constructor(limits, stop) {
+  constructor(limits, stop, meta = {}) {
     this.limits = limits
     this.stop = stop
     this.heard = 0 // ms waited since Cursor's last frame that wasn't a heartbeat
@@ -86,6 +109,14 @@ export class Quiet {
     this.paused = false
     this.waiting = false
     this.why = ""
+    // what the error says of a checkpoint (plugins#550): its number in the
+    // Run, which of its step's it was (step is 0 where the path doesn't
+    // count steps), and the kinds of the frames before it, run-length
+    this.checkpoints = 0
+    this.step = 0
+    this.stepCheckpoints = 0
+    this.trail = []
+    this.trace = WireTrace.open(meta)
   }
   arm() {
     clearTimeout(this.timer)
@@ -102,20 +133,47 @@ export class Quiet {
   fire() {
     const gap = Date.now() - this.since
     const what = this.heard + gap >= this.limits.quiet ? `${this.heartbeats} heartbeats and nothing else for ${Math.round((this.heard + gap) / 1000)} s` : `no message for ${Math.round(gap / 1000)} s`
-    this.why = `Cursor went quiet: ${what}${this.last ? ", its last message " + this.last : ""} (try again)`
+    this.why = `Cursor went quiet: ${what}${this.last ? ", its last message " + this.lastSaid() : ""} (try again)`
+    this.trace?.event("quiet", { heard: this.heard + gap, heartbeats: this.heartbeats })
     this.gone?.()
     this.stop({ status: 502, message: this.why })
+    this.failed({ status: 502, message: this.why })
+  }
+  // lastSaid is the last frame's kind as the error names it; a checkpoint
+  // with its number, its place in the step and what came before it
+  lastSaid() {
+    if (this.last !== "checkpoint") return this.last
+    const row = this.trail.at(-1)?.[1] ?? 1
+    const before = this.trail.slice(0, -1).map(([k, n]) => n > 1 ? `${k} ×${n}` : k).join(", ")
+    const nth = this.stepCheckpoints === 1 ? "the first" : `number ${this.stepCheckpoints}`
+    return `checkpoint #${this.checkpoints} of the Run`
+      + (this.step ? `, ${nth} of step ${this.step}` : "")
+      + (row > 1 ? `, ${row} in a row` : "")
+      + `, after ${before || "nothing else"}`
+  }
+  // nextStep is the Run's next model call (NativeSession counts them)
+  nextStep(n) {
+    this.step = n
+    this.stepCheckpoints = 0
+    this.trace?.event("step", { n })
+  }
+  // failed is how the Run ended, when it failed: a wire trace, if on, is
+  // written then (once)
+  failed(error) {
+    this.trace?.write(error, this)
   }
   // pause stops the clock while the Run waits on the caller's tool results;
   // resume starts it again from nothing, for Cursor's next model call
   pause() {
     this.waited()
     this.paused = true
+    this.trace?.event("pause")
   }
   resume() {
     this.paused = false
     this.heard = 0
     this.heartbeats = 0
+    this.trace?.event("resume")
     this.arm()
   }
   // frames passes on a Run's frames; once Cursor has gone quiet, the read
@@ -141,10 +199,25 @@ export class Quiet {
           this.waited()
         }
         if (this.why) throw Object.assign(new NativeSessionError(502, this.why), { quiet: true })
-        if (r.done) return
+        if (r.done) {
+          this.trace?.event("eof")
+          return
+        }
         const kind = kindOf(r.value)
+        this.trace?.frame("in", r.value, kind)
         if (kind == null) this.heartbeats++
-        else [this.heard, this.heartbeats, this.last] = [0, 0, kind]
+        else {
+          [this.heard, this.heartbeats, this.last] = [0, 0, kind]
+          if (kind === "checkpoint") {
+            this.checkpoints++
+            this.stepCheckpoints++
+          }
+          if (this.trail.at(-1)?.[0] === kind) this.trail.at(-1)[1]++
+          else {
+            this.trail.push([kind, 1])
+            if (this.trail.length > 4) this.trail.shift()
+          }
+        }
         yield r.value
       }
     } finally {
@@ -155,6 +228,141 @@ export class Quiet {
       // the Run before a sealed batch is read) must not wait behind it
       Promise.resolve(it.return?.()).catch(() => {})
     }
+  }
+}
+
+// The wire trace (plugins#550, off by default; the plugin's Wire trace
+// option): a failed Run's frames, in and out, written to a JSON file for a
+// bug report. A frame is kept as its kind, size, top-level field numbers
+// with their wire types and sizes, and those fields' own field numbers and
+// sizes one level down: the shape of the protocol, never its bytes. No
+// text, thinking, tool name or argument, blob or blob id, checkpoint
+// content, token, header, account or conversation id is read into it; the
+// error's message is scrubbed of anything shaped like an email, id or
+// token. traceDir is the folder, or "" while off, asked at each Run's start.
+let traceDir = () => ""
+export function setWireTrace(dir) {
+  traceDir = typeof dir === "function" ? dir : () => dir || ""
+}
+const TRACE_HEAD = 2000 // the Run's first frames, kept
+const TRACE_TAIL = 3000 // and its last, the ones in between counted only
+const TRACE_FILES = 20 // the newest traces kept in the folder
+// shape is a message's fields as [number, wire, size] (a varint's size 0),
+// with children: the fields' own fields, for a field that is a message
+function shape(data, children) {
+  return nativeFields(data).map((f) => {
+    const own = [f.num, f.wire, f.wire === 0 ? 0 : f.data.length]
+    if (!children || f.wire !== 2) return own
+    try {
+      return [...own, nativeFields(f.data).map((c) => [c.num, c.wire, c.wire === 0 ? 0 : c.data.length])]
+    } catch {
+      return own
+    }
+  })
+}
+export function scrub(s) {
+  return String(s ?? "")
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>")
+    .replace(/(auth0|user|google-oauth2|github)\|[\w-]+/gi, "<account>")
+    .replace(/[A-Za-z0-9_\-+/=.]{24,}/g, "<redacted>")
+    .slice(0, 2000)
+}
+// detail is what a trace keeps of an inbound frame past its shape, all of
+// it numbers of Cursor's protocol, never content (plugins#550): a tool
+// count's number, the kind of call (ToolCall's field) a call update is
+// of, and how many calls a checkpoint's state waits on
+function detail(data) {
+  const out = {}
+  for (const m of nativeFields(data)) {
+    if (m.num === 1) {
+      for (const u of nativeFields(m.data)) {
+        if (u.num === 27) out.count = num(nativeFields(u.data), 1)
+        else if (u.num === 2 || u.num === 3 || u.num === 7) {
+          const tc = field(nativeFields(u.data), 2)
+          const kind = tc && nativeFields(tc.data)[0]
+          if (kind) out.tool = kind.wire === 2 ? [kind.num, nativeFields(kind.data)[0]?.num ?? 0] : [kind.num]
+        }
+      }
+    } else if (m.num === 3) out.pending = pendingCalls(m.data)
+  }
+  return out
+}
+export class WireTrace {
+  static open(meta) {
+    let dir = ""
+    try { dir = traceDir() } catch {}
+    return dir ? new WireTrace(dir, meta) : null
+  }
+  constructor(dir, meta = {}) {
+    this.dir = dir
+    this.meta = { path: String(meta.path ?? ""), model: String(meta.model ?? "") }
+    // why a Run went stateless: the retention fallback's reason
+    if (meta.why) this.meta.why = String(meta.why)
+    this.started = Date.now()
+    this.head = []
+    this.tail = []
+    this.dropped = 0
+  }
+  push(entry) {
+    if (this.written) return
+    if (this.head.length < TRACE_HEAD) return void this.head.push(entry)
+    this.tail.push(entry)
+    if (this.tail.length > TRACE_TAIL) {
+      this.tail.shift()
+      this.dropped++
+    }
+  }
+  // frame is one frame of the Run: "in" from Cursor ({data} or {end, data}),
+  // "out" a message this side sent
+  frame(dir, f, kind) {
+    const t = Date.now() - this.started
+    const data = dir === "in" ? f.data : f
+    const entry = { t, dir, size: data?.length ?? 0 }
+    if (dir === "in") entry.kind = kind ?? "heartbeat"
+    if (dir === "in" && f.end) entry.end = true
+    else try { entry.fields = shape(data, true) } catch { entry.malformed = true }
+    if (dir === "in" && !f.end) try { Object.assign(entry, detail(data)) } catch {}
+    this.push(entry)
+  }
+  event(name, extra = {}) {
+    this.push({ t: Date.now() - this.started, event: name, ...extra })
+  }
+  // write saves the trace once, when the Run failed; a write that fails
+  // leaves the Run's error as it was
+  write(error, quiet) {
+    if (this.written) return
+    this.written = true
+    try {
+      const at = new Date(this.started).toISOString().replace(/[:.]/g, "-")
+      const body = {
+        trace: 1,
+        plugin: "@magpie-community/opencode-cursor-auth",
+        version: version(),
+        ...this.meta,
+        started: new Date(this.started).toISOString(),
+        ms: Date.now() - this.started,
+        error: { status: error?.status ?? 0, message: scrub(error?.message) },
+        quiet: quiet ? { last: quiet.last, checkpoints: quiet.checkpoints, step: quiet.step, stepCheckpoints: quiet.stepCheckpoints, heartbeats: quiet.heartbeats, heard: quiet.heard, trail: quiet.trail } : undefined,
+        frames: [...this.head, ...(this.dropped ? [{ dropped: this.dropped }] : []), ...this.tail],
+      }
+      mkdirSync(this.dir, { recursive: true })
+      const file = join(this.dir, `${at}-${randomBytes(3).toString("hex")}.json`)
+      writeFileSync(file + ".tmp", JSON.stringify(body) + "\n", { mode: 0o600 })
+      renameSync(file + ".tmp", file)
+      this.file = file
+      const old = readdirSync(this.dir).filter((n) => n.endsWith(".json")).sort()
+      for (const n of old.slice(0, Math.max(0, old.length - TRACE_FILES))) rmSync(join(this.dir, n), { force: true })
+    } catch {}
+    this.head = this.tail = []
+  }
+}
+// version is the package's, for a trace to say
+function version() {
+  try {
+    return JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version ?? ""
+  } catch {
+    return ""
   }
 }
 
@@ -271,6 +479,75 @@ export function nativeMcpArgs(input, limits = NATIVE_LIMITS) {
 const field = (fs, n) => fs.find((f) => f.num === n)
 const str = (fs, n) => field(fs, n)?.data.toString("utf8") ?? ""
 const num = (fs, n) => field(fs, n)?.n ?? 0
+
+// StepCalls is what Cursor says of a step's calls besides its execs
+// (plugins#550). InteractionUpdate 2 (tool_call_started), 3
+// (tool_call_completed) and 7 (partial_tool_call) each carry the call's
+// call_id (field 1). A call Cursor completed by itself, never started on
+// the client and never sent as an exec, is in tool_requests_listed's count
+// all the same, and no exec of it will come: 0.2.34 waited for it while
+// Cursor waited for the one call it had sent, 240 s, heartbeats only.
+// parse is the path's field reader.
+export class StepCalls {
+  constructor(parse) {
+    this.parse = parse
+    this.started = new Set()
+    this.execs = new Set() // the short strings of each exec's args: its tool_call_id among them
+    this.partial = new Set() // calls the model is writing in this step
+    this.byCursor = new Set()
+  }
+  // update takes an InteractionUpdate's own field (num) and its fields; it
+  // says whether a call was completed by Cursor: one this step wrote (7)
+  // and completed (3) with no start on the client (2) and no exec. A
+  // completion of an earlier step's call is never counted again.
+  update(n, uf) {
+    if (n !== 2 && n !== 3 && n !== 7) return false
+    const id = str(uf, 1)
+    if (!id) return false
+    if (n === 2) this.started.add(id)
+    if (n === 7) this.partial.add(id)
+    if (n !== 3) return false
+    if (!this.partial.has(id) || this.started.has(id) || this.execs.has(id) || this.byCursor.has(id)) return false
+    this.byCursor.add(id)
+    return true
+  }
+  // exec notes an exec's args, whatever its kind: each kind keeps its
+  // tool_call_id at a field of its own (ShellArgs 4, ReadArgs 2, McpArgs 3)
+  exec(data) {
+    try {
+      for (const e of this.parse(data)) {
+        if (e.wire !== 2 || e.num === 15 || e.num === 19) continue
+        for (const a of this.parse(e.data)) if (a.wire === 2 && a.data.length && a.data.length <= 512) this.execs.add(a.data.toString("utf8"))
+      }
+    } catch {}
+  }
+  get completed() {
+    return this.byCursor.size
+  }
+  // writing is how many calls the step wrote (7) that are neither started
+  // on the client, sent as an exec, nor completed by Cursor: a call of
+  // Cursor's own still running, or one still to be sent
+  get writing() {
+    let n = 0
+    for (const id of this.partial) if (!this.started.has(id) && !this.execs.has(id) && !this.byCursor.has(id)) n++
+    return n
+  }
+  // nextStep starts the next step's count
+  nextStep() {
+    this.partial.clear()
+    this.byCursor.clear()
+  }
+}
+// pendingCalls is how many calls a checkpoint (ConversationStateStructure)
+// says Cursor waits on: its pending_tool_calls, field 4; null when it
+// can't be read
+export function pendingCalls(data, parse = nativeFields) {
+  try {
+    return parse(data).filter((f) => f.num === 4).length
+  } catch {
+    return null
+  }
+}
 
 function argsOf(s) {
   try {
@@ -458,6 +735,13 @@ class Segment {
   }
 }
 
+// What a Run cut at its absolute deadline says. It most often lands
+// mid-answer, the 200 long sent, so the agent reads only these words; the
+// conversation is not lost (asked again, the history goes on a fresh Run),
+// and they say so in words agents retry on: "timed out" (Pi, magpie's
+// passingSaid) and "retry your request" (plugins#616, yetone/magpie#4419).
+export const LIFETIME_EXPIRED = "native Run lifetime expired: the Run timed out; retry your request"
+
 export class NativeSessionPool {
   constructor(limits = NATIVE_LIMITS) {
     this.limits = limits
@@ -499,7 +783,7 @@ export class NativeSessionPool {
         // A retained Run's absolute timer spans all tool roundtrips. Rebuild
         // near its deadline before writing this batch: otherwise a new Chat
         // segment can lose its transport after already exposing output.
-        const reserve = Math.min(60_000, owner.limits.lifetime / 10)
+        const reserve = Math.min(owner.limits.continueReserve, owner.limits.lifetime * 2 / 3)
         if (owner.expiresAt - Date.now() <= reserve) {
           owner.fail({ status: 410, message: "native Run retired before lifetime deadline" }, "expired")
           return fallback("owner near lifetime deadline")
@@ -571,6 +855,8 @@ class NativeSession {
     this.ac = new AbortController()
     this.execs = new Map()
     this.nativeCalls = new Map()
+    // what Cursor said of the step's calls besides its execs (plugins#550)
+    this.stepCalls = new StepCalls(nativeFields)
     this.blobs = new Map()
     this.knownHashes = new Set()
     this.blobSize = 0
@@ -587,14 +873,15 @@ class NativeSession {
     this.segment = new Segment(this, prepared.chat)
     this.retain(bytes(prepared.chat))
     this.expireIn(this.limits.lifetime)
-    this.quiet = new Quiet(this.limits, (e) => this.fail(e))
+    this.quiet = new Quiet(this.limits, (e) => this.fail(e), { path: "native", model: resolution?.id })
+    this.quiet.nextStep(this.steps)
   }
   // expireIn sets the Run's absolute deadline ms from now: from its start,
   // the whole lifetime; a test brings it in after the first answer
   expireIn(ms) {
     clearTimeout(this.lifetimeTimer)
     this.expiresAt = Date.now() + ms
-    this.lifetimeTimer = later(() => this.fail({ status: 410, message: "native Run lifetime expired" }, "expired"), ms)
+    this.lifetimeTimer = later(() => this.fail({ status: 410, message: LIFETIME_EXPIRED }, "expired"), ms)
   }
   retain(n) {
     if (this.retainedBytes + n > this.limits.outputBytes) invalid("native output/history retention limit reached", 503)
@@ -632,6 +919,8 @@ class NativeSession {
     if (this.error || this.state === "complete") return
     this.error = error
     this.state = state
+    // a cancelled Run is the caller's doing, not a failure to trace
+    if (state !== "cancelled") this.quiet.failed(error)
     this.segment.fail(error)
     for (const segment of this.batches ?? []) segment.detach?.()
     this.segment.detach?.()
@@ -671,6 +960,7 @@ class NativeSession {
   }
   send(message) {
     if (this.error || this.transportClosed) invalid("native transport is no longer writable", 410)
+    this.quiet.trace?.frame("out", message)
     this.transport.send(message)
   }
   // reply answers one of Cursor's KV requests once the outbound queue has
@@ -764,6 +1054,8 @@ class NativeSession {
   // caller's results, or after a step whose calls were all answered here.
   nextStep(estimate) {
     this.steps++
+    this.stepCalls.nextStep()
+    this.quiet.nextStep(this.steps)
     this.stepSaid = this.said
     if (estimate != null) this.stepEstimate = estimate
   }
@@ -780,7 +1072,7 @@ class NativeSession {
     this.batchTimer = later(() => {
       const s = this.segment
       if (s.expected == null && s.calls.length && !this.resultSubmitted) this.missingCount()
-      else this.fail({ status: 502, message: `Cursor did not complete its declared native tool batch: ${s.calls.length} of ${s.expected ?? "?"} calls came, ${s.answered} answered here, none since ${Date.now() - since} ms` })
+      else this.fail({ status: 502, message: `Cursor did not complete its declared native tool batch: ${s.calls.length} of ${s.expected ?? "?"} calls came, ${s.answered} answered here${this.stepCalls.completed ? `, ${this.stepCalls.completed} completed by Cursor` : ""}, none since ${Date.now() - since} ms` })
     }, this.limits.batchWait)
   }
   missingCount() {
@@ -794,6 +1086,23 @@ class NativeSession {
     if (this.terminal || this.state === "awaiting-results") return
     this.segment.answered++
     if (this.batchTimer) this.waitForBatch()
+    this.sealBatch()
+  }
+  // A call of the step Cursor completed by itself (plugins#550): in its
+  // count, and never sent as an exec.
+  completedByCursor() {
+    if (this.terminal || this.state === "awaiting-results") return
+    if (this.batchTimer) this.waitForBatch()
+    this.sealBatch()
+  }
+  // A checkpoint whose state waits on just the calls handed to the caller,
+  // after the step's count, is a step Cursor has finished: what more the
+  // count says will not come (plugins#550).
+  waitedOn(data) {
+    const s = this.segment
+    if (this.terminal || this.state === "awaiting-results" || s.closed || s.expected == null || !s.calls.length) return
+    if (pendingCalls(data) !== s.calls.length) return
+    s.waitedOn = true
     this.sealBatch()
   }
   listed(count) {
@@ -815,7 +1124,8 @@ class NativeSession {
     if (segment.expected == null) return
     const made = segment.calls.length + segment.answered
     if (made > segment.expected) invalid("native tool batch exceeded its declared count", 502)
-    if (made !== segment.expected || segment.closed) return
+    // the calls Cursor completed by itself make up the rest (plugins#550)
+    if ((made + this.stepCalls.completed < segment.expected && !segment.waitedOn) || segment.closed) return
     if (!segment.calls.length) {
       // Every call of the step was answered here: Cursor goes on with the
       // turn by itself, and its next step lists a count of its own.
@@ -1012,10 +1322,14 @@ class NativeSession {
                   if (this.error) return
                 } else if (u.num === 13) {
                   if (this.batchTimer && !this.terminal && this.state !== "awaiting-results") this.waitForBatch()
+                } else if ((u.num === 2 || u.num === 3 || u.num === 7) && this.stepCalls.update(u.num, uf)) {
+                  this.completedByCursor()
+                  if (this.error) return
                 }
               }
               break
             case 2: {
+              this.stepCalls.exec(m.data)
               const c = exec(m.data, this.chatTools, (b) => this.send(b), (id) => this.execClose(id), null, true)
               if (c) this.acceptCall(c)
               // request_context is Cursor asking for the environment, not a call
@@ -1024,6 +1338,7 @@ class NativeSession {
             }
             case 3:
               this.checkpointReceived(m.data)
+              this.waitedOn(m.data)
               break
             case 4: {
               const kv = nativeFields(m.data)

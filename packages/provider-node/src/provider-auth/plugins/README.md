@@ -1,5 +1,24 @@
 # Fixed provider compatibility
 
+## Reviewed upgrade (2026-11-02)
+
+Ten existing OAuth packages use exact Git bytes from plugins
+`53d48137437a6793b798ae26ffab0c0e1d84851a`: CommandCode 0.1.21,
+Cursor 0.2.37, Devin 0.1.32, Grok 0.2.3, Kiro 0.1.25, Qoder 0.2.52,
+Trae 0.2.26, WorkBuddy 0.2.11, ZCode 0.1.41 and Zed 0.1.14.
+`../vendor/manifest.json` is authoritative for each package; unchanged Cline,
+Factory, MiniMax and MiMo retain their previous pins. Zen Free is unchanged.
+
+WorkBuddy plan/gift windows and Kiro bonus windows retain their own quantities;
+Trae preserves the new DeepSeek/Responses cache counts, including explicit zero.
+Devin's Chat and Messages exits both cancel the underlying reader, and its
+background cache keepalive cannot run with a single-attempt permit. Qoder's new
+unnamed-tool retry and ZCode's moved busy helper preserve the same permit boundary.
+Cursor run handoff/grants and ZCode's banner claims/finite inactive recheck come
+from the pinned source. No extra account queue, external trace file or local
+usage ledger is enabled. See `specs/oauth-provider-upgrade-2026-11-02.md` and
+`specs/upstream-absorption-2026-11-02.md` for source review and validation.
+
 ## Quota semantics (2026-10-26)
 
 `quota-facts.mjs` retains bounded numeric and component outcomes within one existing

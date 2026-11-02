@@ -17,7 +17,7 @@ const groups = [
   ["packages/ui/src/settings/model-provider-section", /^providerApiKey(?:s|Import)\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/native",
-    /^(?:routing-single-attempt|copilot-auto.*|copilot-manual|google-refresh|google-tier-cache|openai-refresh|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
+    /^(?:routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-refresh|google-tier-cache|openai-refresh|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
   ],
   [
     "packages/services/src/lcode-agent",
@@ -27,7 +27,7 @@ const groups = [
   ["packages/services/src/plugins", /^pluginManagementService\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/plugins",
-    /^(?:authorization-progress|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-20261030-fixtures|kiro-image|checkin-reply|quota-.*|transport-(?:children|close))\.test\.(?:ts|mjs)$/u,
+    /^(?:authorization-progress|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}-fixtures|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close))\.test\.(?:ts|mjs)$/u,
   ],
   ["packages/provider-node/src", /^process-tree\.test\.ts$/u],
   [

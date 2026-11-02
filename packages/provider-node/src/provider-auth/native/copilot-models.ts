@@ -28,7 +28,8 @@ export function copilotCatalog(response: Json, base: string, tokenBased?: boolea
     if (
       !protocols.length ||
       /^(copilot-search|exec-agent|trajectory)|-(secondary|tertiary|4th|free-auto)$/.test(id) ||
-      item.vendor === "Experimental" ||
+      // 官方 picker 已明确开放的实验模型可用；厂商标签本身不能把它从目录删掉。
+      (item.vendor === "Experimental" && item.model_picker_enabled !== true) ||
       (item.model_picker_enabled !== true && !text(item.model_picker_category))
     )
       continue;

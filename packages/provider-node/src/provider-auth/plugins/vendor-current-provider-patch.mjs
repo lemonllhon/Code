@@ -45,7 +45,7 @@ export function patchCurrentProvider(path, source) {
     return replacePinned(
       source,
       "if (!cap || i >= BUSY_WAITS.length)",
-      "if (!cap || opts.routingSingleAttempt || i >= BUSY_WAITS.length)",
+      "if (!cap || o.routingSingleAttempt || i >= BUSY_WAITS.length)",
     );
   }
   if (path === "kiro/index.mjs") {
@@ -194,6 +194,12 @@ async function current(site, client, auth) {`,
     return source;
   }
   if (path !== "qoder/index.mjs") return undefined;
+  // 新版 nameless-call 回退会再发模型 POST；重试只能由原 Runner 统一准入。
+  source = replacePinned(
+    source,
+    "if (f?.nameless && !renamed) {",
+    "if (!init.routingSingleAttempt && f?.nameless && !renamed) {",
+  );
   // 组件名允许由厂商定制；关系标记来自已固定的同单位聚合分支，不能靠显示名推断。
   source = replacePinned(
     source,

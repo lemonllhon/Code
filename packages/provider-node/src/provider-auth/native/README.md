@@ -1,5 +1,15 @@
 # Native provider adapters: source and license
 
+The 2026-11-02 review adds Copilot catalog and authorization facts, using Magpie
+`541102eba26084476d7a2feba09b66279ef2af0b` (`internal/provider/account.go`,
+change `021a75762`) and plugins `53d48137437a6793b798ae26ffab0c0e1d84851a`
+(`packages/copilot/index.mjs`, `usage.mjs`). `copilot-models.ts` permits only
+officially selectable Experimental models through the existing endpoint/policy
+checks. `copilot-auth-facts.ts` reports only GitHub OAuth endpoint 401s as expired
+and a successful quota read as renewed through the original Host CAS. It does not
+interpret model refusals as OAuth revocation or retry inference. Original MIT
+attribution remains in `LICENSE.magpie` and `third-party/copied-components.json`.
+
 These Node/TypeScript adapters were written for LCode after consulting and adapting the provider protocols and behavior in [yetone/magpie](https://github.com/yetone/magpie/tree/93c5d846ca2b05ac8ca961956304104e5d112845), revision `93c5d846ca2b05ac8ca961956304104e5d112845`. The inspected upstream checkout was clean. They are a TypeScript adaptation, not an unmodified copy of the Go implementation and not a clean-room implementation.
 
 The upstream root [LICENSE](https://github.com/yetone/magpie/blob/93c5d846ca2b05ac8ca961956304104e5d112845/LICENSE) is MIT and identifies `Copyright (c) 2026 yetone`. Its complete original text is retained in [LICENSE.magpie](./LICENSE.magpie). This attribution covers upstream-derived protocol and behavioral portions. LCode-specific account context integration, Windows command resolution, process/stream ownership, tool ID isolation, and new fixtures are local work; their presence here does not attribute all local code to upstream.

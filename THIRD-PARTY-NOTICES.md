@@ -2512,6 +2512,10 @@ The original import revisions of copied components are not recorded in the curre
 
 - Magpie credit recovery review 2026-10-30 (MIT): packages/services/src/model-provider/providerAccountCreditRecovery.ts, packages/provider/src/routing/scheduler.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/1534474c8ee1f7e1d45e2574c463a8cb11bd466e/LICENSE. Original import revision: 1534474c8ee1f7e1d45e2574c463a8cb11bd466e.
 
+- Magpie OAuth provider upgrades 2026-11-02 (MIT): packages/provider-node/src/provider-auth/vendor/commandcode, packages/provider-node/src/provider-auth/vendor/cursor, packages/provider-node/src/provider-auth/vendor/devin, packages/provider-node/src/provider-auth/vendor/grok, packages/provider-node/src/provider-auth/vendor/kiro, packages/provider-node/src/provider-auth/vendor/qoder, packages/provider-node/src/provider-auth/vendor/trae, packages/provider-node/src/provider-auth/vendor/workbuddy, packages/provider-node/src/provider-auth/vendor/zcode, packages/provider-node/src/provider-auth/vendor/zed, packages/provider-node/src/provider-auth/plugins/vendor-current-provider-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-oauth-20261030-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-cache-usage-patch.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/magpie-community/plugins/53d48137437a6793b798ae26ffab0c0e1d84851a/LICENSE. Original import revision: 53d48137437a6793b798ae26ffab0c0e1d84851a.
+
+- Magpie Copilot protocol review 2026-11-02 (MIT): packages/provider-node/src/provider-auth/native/copilot-models.ts, packages/provider-node/src/provider-auth/native/copilot-auth-facts.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/541102eba26084476d7a2feba09b66279ef2af0b/LICENSE. Original import revision: 541102eba26084476d7a2feba09b66279ef2af0b.
+
 - ZCode Plugin Creator adaptations (MIT): apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts. License reference: ZCode Plugin Creator 0.1.1 shipped distribution (package.json declares MIT); local reference retains MIT terms and project attribution, not an asserted original upstream LICENSE file.. Original import revision: source-snapshot-sha256:6f70baf94b41f8429e768a1e50ba669e9571f8c669c40e8cb2353ceaf417b41b.
 
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
@@ -40122,6 +40126,8 @@ SOFTWARE.
 
 - Magpie credit recovery review 2026-10-30: https://raw.githubusercontent.com/yetone/magpie/1534474c8ee1f7e1d45e2574c463a8cb11bd466e/LICENSE
 
+- Magpie Copilot protocol review 2026-11-02: https://raw.githubusercontent.com/yetone/magpie/541102eba26084476d7a2feba09b66279ef2af0b/LICENSE
+
 
 
 ````text
@@ -40174,6 +40180,8 @@ SOFTWARE.
 - Magpie OAuth provider upgrades 2026-10-30: https://raw.githubusercontent.com/magpie-community/plugins/8ebbaa58809057ec8f0955403c3bb9be55267017/LICENSE
 
 - Magpie OAuth incremental upgrades 2026-10-30: https://raw.githubusercontent.com/magpie-community/plugins/f6412abc6f6cb4808fc380ef6a3a3f5e870790b1/LICENSE
+
+- Magpie OAuth provider upgrades 2026-11-02: https://raw.githubusercontent.com/magpie-community/plugins/53d48137437a6793b798ae26ffab0c0e1d84851a/LICENSE
 
 
 

@@ -231,6 +231,14 @@ test("Copilot catalogue filters internal policies and ranks safe manual fallback
           id: "experimental",
           vendor: "Experimental",
           model_picker_enabled: true,
+          supported_endpoints: ["/responses"],
+          capabilities: { type: "chat" },
+        },
+        {
+          id: "experimental-hidden",
+          vendor: "Experimental",
+          model_picker_category: "versatile",
+          policy: { state: "enabled" },
           capabilities: { type: "chat" },
         },
         {
@@ -257,9 +265,10 @@ test("Copilot catalogue filters internal policies and ranks safe manual fallback
   );
   assert.deepEqual(
     catalog.models.map((model) => model.id),
-    ["auto", "terms", "premium", "gpt-4.1"],
+    ["auto", "experimental", "terms", "premium", "gpt-4.1"],
   );
   assert.equal(catalog.manual[0]!.id, "gpt-4.1");
   assert.ok(catalog.policies.has("terms"));
-  assert.deepEqual(catalog.models[1]!.reasoningEfforts, ["low", "high"]);
+  assert.equal(catalog.models[1]!.protocol, "openai-responses");
+  assert.deepEqual(catalog.models[2]!.reasoningEfforts, ["low", "high"]);
 });

@@ -11,6 +11,7 @@ import { defaultLocalIO, type LocalIO } from "./local-io.js";
 import { accountIdentity, safeDisplay } from "./identity.js";
 import { CopilotAutoRouter } from "./copilot-auto.js";
 import { copilotCatalog } from "./copilot-models.js";
+import { readCopilotAuthFacts } from "./copilot-auth-facts.js";
 import { prepareToolSchemas } from "./tool-schema.js";
 import {
   checkEndpoint,
@@ -215,10 +216,15 @@ export class CopilotAuthDriver implements AuthDriver {
     )
       return grant;
     if (grant.copilotMode === "cli") {
-      const user = await json(this.request, site(text(grant.host)).api + "/copilot_internal/user", {
-        headers: { authorization: `token ${grant.access}`, accept: "application/json" },
-        signal: joinedSignal(context.signal, this.lifetime.signal),
-      });
+      const user = await readCopilotAuthFacts(
+        this.request,
+        context,
+        site(text(grant.host)).api + "/copilot_internal/user",
+        {
+          headers: { authorization: `token ${grant.access}`, accept: "application/json" },
+          signal: joinedSignal(context.signal, this.lifetime.signal),
+        },
+      );
       const next = {
         ...grant,
         sessionToken: grant.access,
@@ -229,8 +235,9 @@ export class CopilotAuthDriver implements AuthDriver {
       await context.write(next);
       return next;
     }
-    const data = await json(
+    const data = await readCopilotAuthFacts(
       this.request,
+      context,
       site(text(grant.host)).api + "/copilot_internal/v2/token",
       {
         headers: { ...HEADERS, authorization: `token ${grant.access}`, accept: "application/json" },
@@ -385,10 +392,16 @@ export class CopilotAuthDriver implements AuthDriver {
       this.localIO,
       joinedSignal(context.signal, this.lifetime.signal),
     );
-    return json(this.request, site(text(grant.host)).api + "/copilot_internal/user", {
-      headers: { ...HEADERS, authorization: `token ${grant.access}`, accept: "application/json" },
-      signal: joinedSignal(context.signal, this.lifetime.signal),
-    });
+    return readCopilotAuthFacts(
+      this.request,
+      context,
+      site(text(grant.host)).api + "/copilot_internal/user",
+      {
+        headers: { ...HEADERS, authorization: `token ${grant.access}`, accept: "application/json" },
+        signal: joinedSignal(context.signal, this.lifetime.signal),
+      },
+      true,
+    );
   }
   dispose(): void {
     this.lifetime.abort();

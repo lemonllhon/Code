@@ -9,15 +9,24 @@ import { record } from "../native/common.js";
 for (const channel of ["qoder", "qoder-cn", "trae-cn", "trae-global"])
   for (const streaming of [false, true])
     for (const write of [30, 0, undefined])
-      for (const raw of [false, true])
-        test(`${channel} bundled transport ${streaming ? "stream" : "generate"} ${raw ? "raw" : "details"} preserves cache write ${write ?? "unknown"}`, async (t) => {
+      for (const variant of channel.startsWith("trae")
+        ? ["details", "raw", "deepseek", "responses", "bare"]
+        : ["details", "raw"])
+        test(`${channel} bundled transport ${streaming ? "stream" : "generate"} ${variant} preserves cache write ${write ?? "unknown"}`, async (t) => {
+          const raw = variant !== "details";
           const usage = {
             prompt_tokens: 100,
             completion_tokens: 5,
             total_tokens: 105,
             ...(raw
               ? {
-                  cache_read_input_tokens: 40,
+                  ...(variant === "raw"
+                    ? { cache_read_input_tokens: 40 }
+                    : variant === "deepseek"
+                      ? { prompt_cache_hit_tokens: 40 }
+                      : variant === "responses"
+                        ? { input_tokens_details: { cached_tokens: 0 } }
+                        : { cached_tokens: 0 }),
                   ...(write === undefined ? {} : { cache_creation_input_tokens: write }),
                 }
               : {
@@ -117,7 +126,12 @@ for (const channel of ["qoder", "qoder-cn", "trae-cn", "trae-global"])
             : record(await output.json()).usage;
           if (raw) {
             assert.equal(data.cache_creation_input_tokens, write);
-            assert.equal(data.cache_read_input_tokens, 40);
+            if (variant === "raw") assert.equal(data.cache_read_input_tokens, 40);
+            else
+              assert.equal(
+                data.prompt_tokens_details.cached_tokens,
+                variant === "deepseek" ? 40 : 0,
+              );
           } else {
             assert.equal(data.prompt_tokens_details.cache_write_tokens, write);
             assert.equal(data.prompt_tokens_details.cached_tokens, 40);

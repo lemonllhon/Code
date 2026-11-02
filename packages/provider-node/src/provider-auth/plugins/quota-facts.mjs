@@ -118,6 +118,25 @@ export function createQuotaFacts(channel, signal) {
           : result;
       }
       const pending = patches(observed);
+      // 新版已把续期套餐与一次性赠额分组；旧汇总只能校验完整性，不能覆盖分组数值。
+      if (
+        ["workbuddy", "workbuddy-ai"].includes(channel) &&
+        result.windows.some((v) => v.name === "Extra credits")
+      ) {
+        const at = pending.findIndex((v) => v.name === "Credits");
+        if (at >= 0) {
+          const aggregate = pending.splice(at, 1)[0];
+          if (aggregate.amount === undefined || aggregate.limit === undefined)
+            for (const name of ["Credits", "Extra credits"])
+              pending.push({
+                name,
+                used: undefined,
+                amount: undefined,
+                limit: undefined,
+                clearDisplay: true,
+              });
+        }
+      }
       const windows = result.windows.map((window, index) => {
         const at = pending.findIndex((p) =>
           p.index !== undefined ? p.index === index : p.name === window.name,

@@ -54,8 +54,8 @@ const GZIP_AT = 8 << 10`,
     );
     source = replacePinned(
       source,
-      "const body = frame(build(chat, uid, key))",
-      "const { body } = await encodeConnectRequest(build(chat, uid, key))",
+      "const body = frame(msg)",
+      "const { body } = await encodeConnectRequest(msg)",
     );
     source = replacePinned(
       source,
@@ -79,20 +79,31 @@ const GZIP_AT = 8 << 10`,
     try { yield head.value; yield* source }
     finally { await source.return?.(); await fr.return?.() }
   })()
-  return { it, cancel: () => fr.return?.() }
+  return { it: keep ? keptAfter(it, keep, { key, server, msg }) : it, cancel: () => fr.return?.() }
 }
 
 `,
     );
-    source = replacePinned(
-      source,
-      "    cancel() {\n      it.return?.()\n    },",
-      "    async cancel() {\n      await rt.cancel?.()\n      await it.return?.()\n    },",
-    );
+    // 新版 Chat 与 Messages 各有一个流出口，二者均须先取消原 reader 再归还迭代器。
+    for (const [original, replacement] of [
+      [
+        "    cancel() {\n      it.return?.()\n    },",
+        "    async cancel() {\n      await rt.cancel?.()\n      await it.return?.()\n    },",
+      ],
+      [
+        "        ctl.close()\n      }\n    },",
+        "        await rt.cancel?.()\n        await it.return?.()\n        ctl.close()\n      }\n    },",
+      ],
+    ]) {
+      if (source.split(original).length !== 3)
+        throw new Error("Pinned Devin stream exits no longer match");
+      source = source.replaceAll(original, replacement);
+    }
+    // 后台 cache ping 也是模型请求；路由单次派发不能由插件选项绕过。
     return replacePinned(
       source,
-      "        ctl.close()\n      }\n    },",
-      "        await rt.cancel?.()\n        await it.return?.()\n        ctl.close()\n      }\n    },",
+      "const on = keepOn()",
+      "const on = !init.routingSingleAttempt && keepOn()",
     );
   }
   if (path === "zed/index.mjs") {

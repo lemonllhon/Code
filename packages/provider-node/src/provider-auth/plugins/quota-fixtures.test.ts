@@ -154,6 +154,34 @@ test("actual fixed quota hooks preserve missing values across all affected regio
 });
 
 for (const channel of ["workbuddy", "workbuddy-ai"])
+  test(`${channel} bundled quota preserves independent plan and gift quantities`, async (t) => {
+    const f = await fixture((path) => {
+      if (path === "/billing/meter/get-user-resource-summary")
+        return {
+          code: 0,
+          data: {
+            SubscriptionPackageCode: "fixture-plan",
+            Packages: [
+              { PackageCode: "fixture-plan", CycleTotalCapacity: 1000, CycleUsedCapacity: 100 },
+              { PackageCode: "fixture-gift", CycleTotalCapacity: 9000, CycleUsedCapacity: 9000 },
+            ],
+          },
+        };
+      if (path.endsWith("-packages")) return { code: 0, data: { Accounts: [], TotalCount: 0 } };
+      if (path === "/v3/config") return { code: 0, data: {} };
+    });
+    t.after(() => f.close());
+    const result = (await f.driver(channel).quota!(context(oauth))) as Quota;
+    const [plan, gift] = result.windows!;
+    assert.equal(result.error, undefined);
+    assert.equal(plan!.name, "Credits");
+    assert.equal(plan!.amount! / plan!.limit!, 0.1);
+    assert.equal(gift!.name, "Extra credits");
+    assert.equal(gift!.amount! / gift!.limit!, 1);
+    assert.ok(f.calls.every((path) => !path.includes("/chat") && !path.includes("/messages")));
+  });
+
+for (const channel of ["workbuddy", "workbuddy-ai"])
   test(`actual fixed ${channel} hook retains partial personal quantities and all package totals`, async (t) => {
     const packages: { CycleTotalCapacity: string; CycleUsedCapacity?: string }[] = [
       { CycleTotalCapacity: "100" },

@@ -18,43 +18,43 @@
     {
       "directory": "commandcode",
       "name": "@magpie-community/opencode-commandcode-auth",
-      "version": "0.1.19",
-      "revision": "8ebbaa58809057ec8f0955403c3bb9be55267017",
+      "version": "0.1.21",
+      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "e59d7d315112b4eb4082eb24bc38d150c48760587bf9284cb1a6ca5156e26c56"
+          "sha256": "35855002977fb32191210d13225b67e090b61149d113c0f35ccc3e85bfcffeac"
         }
       ]
     },
     {
       "directory": "cursor",
       "name": "@magpie-community/opencode-cursor-auth",
-      "version": "0.2.32",
-      "revision": "8ebbaa58809057ec8f0955403c3bb9be55267017",
+      "version": "0.2.37",
+      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "9a4b5d18524186ca8620c024e4d4a37dcb871cc75950b1ab3950e2e455180c41"
+          "sha256": "bd8f7f8672b4659a8b2b15ce01fcef895b319a3e58da66ed6f0a4722dccb5d86"
         },
         {
           "file": "native-session.mjs.source",
-          "sha256": "0fb04b22ea9e22000e1f5c6fdf47e0d98e51bfb614955d2cfa1f93d670d54ee4"
+          "sha256": "a4d3b50bbe5fcc5e72722044fa316f4c5f44e7d1327e69da42328939ed6d7add"
         }
       ]
     },
     {
       "directory": "devin",
       "name": "@magpie-community/opencode-devin-auth",
-      "version": "0.1.26",
-      "revision": "8ebbaa58809057ec8f0955403c3bb9be55267017",
+      "version": "0.1.32",
+      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "88439a0a9ffc2d9b5b7f0e1da267b4b5a2e1a40d05709250a483ffc51d105dea"
+          "sha256": "7255ae3d2c77365a191bfae0bcf06036033c367619541508ce1df2a15da03698"
         }
       ]
     },
@@ -78,26 +78,26 @@
     {
       "directory": "grok",
       "name": "@magpie-community/opencode-grok-auth",
-      "version": "0.2.2",
-      "revision": "8ebbaa58809057ec8f0955403c3bb9be55267017",
+      "version": "0.2.3",
+      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "3a40b69ec7e35562742647ea489d6c3b480418e0243b095b9930179a2b748147"
+          "sha256": "35277fce6d7ab5213caa91c955d4dcd6dbf073aa824e9f76f0f925c3fdb65703"
         }
       ]
     },
     {
       "directory": "kiro",
       "name": "@magpie-community/opencode-kiro-auth",
-      "version": "0.1.20",
-      "revision": "8ebbaa58809057ec8f0955403c3bb9be55267017",
+      "version": "0.1.25",
+      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "e5b2ef95bbf0b0e177dfff96075e730b129b9da0f77e9922c3b0ce349894f0fa"
+          "sha256": "335f48461aade7df9ad8af17f26c442bf74777301871bd1793a947bb7b703c40"
         }
       ]
     },
@@ -130,52 +130,52 @@
     {
       "directory": "qoder",
       "name": "@magpie-community/opencode-qoder-auth",
-      "version": "0.2.50",
-      "revision": "8ebbaa58809057ec8f0955403c3bb9be55267017",
+      "version": "0.2.52",
+      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "46ec0063a632dd76d0df221385a73ffb12bc99584089d5660a98bd9898626f51"
+          "sha256": "063c54510a964047e4d21648553f4d2844123a0f43bb2b25004aade840ee0597"
         }
       ]
     },
     {
       "directory": "trae",
       "name": "@magpie-community/opencode-trae-auth",
-      "version": "0.2.25",
-      "revision": "8ebbaa58809057ec8f0955403c3bb9be55267017",
+      "version": "0.2.26",
+      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "a0204814c0a3889421ef5446d9236ca28b2bc8b4909581340e410370c1536218"
+          "sha256": "df2eb4515bd4dd3a863006023385038a8c79eb09d1efe849fd14af979b810d1d"
         }
       ]
     },
     {
       "directory": "workbuddy",
       "name": "@magpie-community/opencode-workbuddy-auth",
-      "version": "0.2.1",
-      "revision": "f6412abc6f6cb4808fc380ef6a3a3f5e870790b1",
+      "version": "0.2.11",
+      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "ccfe7a3163d197f1dc222b6735b9ee4d3be6fe6ddc76e79b1bf35e861f0b3385"
+          "sha256": "e96bdfb39faac4c975aa1020b1d5340d1265614864a731d58dbfbfc0c721ed96"
         }
       ]
     },
     {
       "directory": "zcode",
       "name": "@magpie-community/opencode-zcode-auth",
-      "version": "0.1.36",
-      "revision": "f6412abc6f6cb4808fc380ef6a3a3f5e870790b1",
+      "version": "0.1.41",
+      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "f31c2784d7177f86f91a79c6bab11a8f797d8d53e9c25592053285c727be85c9"
+          "sha256": "393007e5987d01de3e0c65095e168906616e25243c8477ed1a39feb642e241f2"
         },
         {
           "file": "prompt.mjs.source",
@@ -186,13 +186,13 @@
     {
       "directory": "zed",
       "name": "@magpie-community/opencode-zed-auth",
-      "version": "0.1.11",
-      "revision": "8ebbaa58809057ec8f0955403c3bb9be55267017",
+      "version": "0.1.14",
+      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "d6c1f630e037ec7a2b24a65487685ead98738a9f39a81fb84a4e491fa7397ea3"
+          "sha256": "9daaa4593ed94b81e45ae603be5dafefee05ab6c9c9569edfa36a49c506ef005"
         }
       ]
     },

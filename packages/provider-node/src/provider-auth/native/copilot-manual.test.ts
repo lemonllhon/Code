@@ -9,6 +9,7 @@ const cases = [
   ["gemini-3.7-flash", "/chat/completions"],
   ["gemini-4-argon", "/chat/completions"],
   ["gpt-6.1-sol", "/responses"],
+  ["mai-code-2-flash", "/responses"],
 ] as const;
 for (const [model, path] of cases)
   test(`${model} cold account honors catalog endpoint and activates policy without replacing identity`, async () => {
@@ -29,6 +30,7 @@ for (const [model, path] of cases)
           data: [
             {
               id: model,
+              ...(model === "mai-code-2-flash" ? { vendor: "Experimental" } : {}),
               model_picker_enabled: true,
               supported_endpoints: [path],
               policy: { state: "disabled", terms: "Enable" },
