@@ -12,6 +12,7 @@ import {
   type CommitReviewModelInput,
 } from "./commitReviewModel.js";
 import { validateGeneratedGitCommitMessage } from "./gitCommitMessageValidation.js";
+import { commitReviewFailureDiagnostic } from "./gitCommitReviewDiagnostics.js";
 
 const MAX_FILE_SUMMARY_CHARS = 12_000;
 const MAX_DIFF_FILES = 8;
@@ -66,11 +67,21 @@ export class GitCommitMessageGenerator {
       selection,
       prompt: buildCommitReviewPrompt(params),
     });
-    return {
-      ...parseCommitReviewModelOutput(raw, params.groups),
-      providerId: selection.providerId,
-      model: selection.modelId,
-    };
+    try {
+      return {
+        ...parseCommitReviewModelOutput(raw, params.groups),
+        providerId: selection.providerId,
+        model: selection.modelId,
+      };
+    } catch (error) {
+      // 原始响应会轮转；记录安全的校验坐标，避免只有 ZodError 却无法定位，且不复制模型正文。
+      this.options.logger?.warn(
+        undefined,
+        "Git 审核响应未通过校验",
+        commitReviewFailureDiagnostic(error),
+      );
+      throw error;
+    }
   }
 
   async generate(params: {
