@@ -2,6 +2,20 @@
 
 ## 产品规则
 
+### v3.23.7 OAuth 上游吸收与壁纸动画隔离发行（2026-11-02）
+
+- 根 `package.json` 的桌面版本由 `3.23.6` 更新为 `3.23.7`（补丁版本）。
+- 发行包含 `v3.23.6` 之后全部 3 个提交，按主题：
+  - **上游吸收流程**：`11a4ae53` 新增 `.agents/skills/upstream-absorption` 技能、执行标准与轮次模板，覆盖 Magpie/plugins 增量审阅、落点映射、回归验证与自动提交边界，并在 `AGENTS.md` 链接该流程；纯文档，不改产品行为。
+  - **壁纸与思考动画隔离**：`7e60881d` 将工作区壁纸与峰值思考动画分层隔离（`WorkspaceWallpaper`、`ThoughtLevelSliderPopover`、`thoughtLevelSlider.css`），壁纸不参与思考滑块的动画/遮罩层叠；补充 `specs/appearance-wallpaper.md`、`specs/composer-thought-slider.md`，并新增 297 行 `wallpaper-thought-interaction` 浏览器回归与夹具，`.gitignore` 纳入对应测试文件。
+  - **OAuth 供应商吸收**：`3616a79a` 按 `specs/upstream-absorption-2026-11-02.md` 吸收 Magpie `541102eb` 与 plugins `53d48137` 的成熟改进：升级 CommandCode 0.1.21、Cursor 0.2.37、Devin 0.1.32、Grok 0.2.3、Kiro 0.1.25、Qoder 0.2.52、Trae 0.2.26、WorkBuddy 0.2.11、ZCode 0.1.41、Zed 0.1.14 共 10 个 OAuth 插件，Cline/Factory/MiniMax/MiMo 保持原 pin；Copilot 适配官方可选 Experimental 与 OAuth 失效/恢复事实。原 Host/Runner/Quotas/Recovery/Registry 仍是准入、重试与结算的唯一 owner，每次物理 attempt 仍只发送一次模型请求：WorkBuddy 双窗口 credits 不再被旧汇总覆盖，Kiro bonus 按源顺序参与校正，Trae 按字段存在性合并，Devin 保留 Messages/cache 边界与取消，Qoder nameless 重试交回 Runner，ZCode inactive 有限重查交回签到 owner。未接入新供应商、后台推理 keepalive、磁盘 wire trace 或新的付费路径；Zen Free 等暂缓项留待下一轮。新增 `specs/oauth-provider-upgrade-2026-11-02.md` 与日期式 fixtures，并纳入 `pnpm test:provider-routing`。
+  - 提交内验证记录：原生适配 163/163、`pnpm test:remote-providers` 21/21、隐私 54/54、新 OAuth Worker fixtures 9/9、`pnpm test:provider-routing` 1544/1544、全部插件测试 489/489 通过；根 `typecheck`、`lint`、`fmt:check` 与架构检查（0 violations / 0 baseline / 0 new）通过。Worker 构建为 2,423,931 字节，notices 为 1203 包版本 / 34 复制组件 / 18 原生归档，库存 3042 项。未执行真实厂商账号在线调用或安装包 UI 验收。
+- 库存根集合由 3039 项增至 3042 项（本轮新增复制组件与 vendor 输入）；`3616a79a` 已按生成器重建内嵌 OAuth Worker（2,423,931 字节，哈希 `c7791f9c…`）并同步更新库存、`THIRD-PARTY-NOTICES.md` 与 `third-party/copied-components.json`，本版重生成未再改动该产物，差异仅根 `package.json` 摘要随版本字段变化。通知为 1203 包版本 / 34 复制组件 / 18 原生归档，19 项记录缺口保留。
+- 新建附注 tag `v3.23.7`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.23.6 会话可靠性修复、隐私恢复边界与文件范围发行（2026-11-02）
 
 - 根 `package.json` 的桌面版本由 `3.23.5` 更新为 `3.23.6`（补丁版本）。
