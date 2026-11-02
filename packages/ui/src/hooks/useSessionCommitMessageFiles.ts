@@ -15,7 +15,6 @@ export function useSessionCommitMessageFiles(options: {
   originWorkspaceIdentity?: string;
   remoteSessionId?: string | null;
   candidatePathsKey: string;
-  childSessionIdsKey: string;
   refreshKey: string;
 }): string[] {
   const {
@@ -28,7 +27,6 @@ export function useSessionCommitMessageFiles(options: {
     originWorkspacePath,
     originWorkspaceIdentity,
     candidatePathsKey,
-    childSessionIdsKey,
     refreshKey,
   } = options;
   const { gitService, lcodeAgentService } = useServices();
@@ -42,19 +40,21 @@ export function useSessionCommitMessageFiles(options: {
     let alive = true;
     void (async () => {
       const candidates = new Set<string>(JSON.parse(candidatePathsKey) as string[]);
-      const children = new Set<string>(JSON.parse(childSessionIdsKey) as string[]);
       if (rowsRange) {
-        // 工作流主会话常没有 fileChanges，读取宿主确认的子任务目录补足，不能扩大成整个仓库。
+        // actor ID 可能仅预分配而未持久化；文件谱系只认 Host 的父子关系，不能合并 UI 历史 ID。
         const directory = await lcodeAgentService.listSessionSubagents({
           workspacePath: originWorkspacePath ?? workspacePath,
           workspaceIdentity: originWorkspaceIdentity ?? workspaceIdentity,
           sessionId,
+          includeFileScope: true,
           remoteSessionId: remoteSessionId ?? undefined,
         });
-        for (const id of directory.childSessionIds) children.add(id);
+        if (!directory.fileScopeSessionIds?.includes(sessionId)) {
+          throw new Error("Host does not provide authoritative session file scope");
+        }
         const paths = await collectSessionCommitFilePaths(
           { rowsRange, fileChanges },
-          [sessionId, ...children],
+          directory.fileScopeSessionIds,
           () => alive,
         );
         for (const path of paths) candidates.add(path);
@@ -91,7 +91,8 @@ export function useSessionCommitMessageFiles(options: {
     workspaceIdentity,
     remoteSessionId,
     candidatePathsKey,
-    childSessionIdsKey,
+    originWorkspacePath,
+    originWorkspaceIdentity,
     refreshKey,
     rowsRange,
     fileChanges,

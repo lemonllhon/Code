@@ -3825,6 +3825,7 @@ export function createLCodeAgentService(
         lcodeProtocolMethods.sessionSubagents,
         {
           sessionId: params.sessionId,
+          ...(params.includeFileScope ? { includeFileScope: true } : {}),
           endedCursor: params.endedCursor,
           endedLimit: params.endedLimit ?? 20,
         },

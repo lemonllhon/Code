@@ -123,6 +123,8 @@ export interface SessionRevert {
 }
 
 export interface ListSessionsInput {
+  /** 持久化父子关系的精确读取；不把 actor 的预分配 ID 当成已存在会话。 */
+  parentID?: SessionId;
   /** 原项目列表包含已绑定工作树的会话；仅用于展示，执行路径不会改写。 */
   includeWorktreeOrigins?: boolean;
   projectID?: ProjectId;

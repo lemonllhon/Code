@@ -216,6 +216,7 @@ export interface LCodeAgentListSessionsParams extends LCodeAgentWorkspaceTarget 
 }
 
 export interface LCodeAgentListSessionSubagentsParams extends LCodeAgentSessionTarget {
+  includeFileScope?: boolean;
   endedCursor?: string;
   endedLimit?: number;
   /** 远程 workspace 的宿主连接身份；只用于选择现有 Host，不进入 CLI wire query。 */

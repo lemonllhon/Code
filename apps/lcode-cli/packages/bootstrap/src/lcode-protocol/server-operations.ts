@@ -133,8 +133,13 @@ import {
   gitCredentialResultSchema,
 } from "@lcode/shared";
 import { createProtocolCheckoutExecutionPort } from "./checkout-execution-port.js";
-import { conversationReadScopeFault } from "./conversation-read-workspace.js";
+import {
+  conversationReadScopeFault,
+  conversationWorkspaceKey,
+  resolveConversationReadWorkspace,
+} from "./conversation-read-workspace.js";
 import { originWorkspaceRef } from "./workspace.js";
+import { collectSessionFileScope } from "./session-file-scope.js";
 import {
   WORKTREE_BINDING_ENTRY,
   WorktreePreparationError,
@@ -1900,7 +1905,12 @@ export async function listSessionSubagents(
   const childEntries = await Promise.all(
     childSessionIds.map(async (childSessionId) => {
       const childSession = await store.getSession(childSessionId as SessionId);
-      if (!childSession || childSession.taskType !== "subagent_child") return null;
+      if (
+        !childSession ||
+        childSession.taskType !== "subagent_child" ||
+        childSession.parentID !== parentSession.id
+      )
+        return null;
       const childMessages = await store.messages({
         sessionID: childSession.id,
       });
@@ -1942,6 +1952,18 @@ export async function listSessionSubagents(
   return {
     revision: projection.revision,
     childSessionIds: persistedChildren.map((entry) => entry.childSessionId),
+    ...(params.includeFileScope
+      ? {
+          fileScopeSessionIds: await collectSessionFileScope(
+            store,
+            parentSession,
+            async (session) =>
+              conversationWorkspaceKey(
+                await resolveConversationReadWorkspace(context, session.id, session),
+              ),
+          ),
+        }
+      : {}),
     running: projection.running,
     ended: {
       total: projection.ended.length,

@@ -10,7 +10,7 @@ export interface SessionCommitFileReader {
   fileChanges(params: V4ConversationFileChangesParams): Promise<V4ConversationFileChangesResult>;
 }
 
-/** 读取有效分支的历史，不从 AI 文案猜路径；子会话 id 必须来自宿主目录/投影。 */
+/** 读取有效分支的历史，不从 AI 文案猜路径；会话谱系只来自宿主持久化目录。 */
 export async function collectSessionCommitFilePaths(
   reader: SessionCommitFileReader,
   sessionIds: readonly string[],

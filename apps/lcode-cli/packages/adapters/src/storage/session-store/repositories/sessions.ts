@@ -164,6 +164,11 @@ export async function listSessions(
   const clauses: string[] = [];
   const values: SQLInputValue[] = [];
 
+  if (input.parentID !== undefined) {
+    clauses.push("parent_id = ?");
+    values.push(input.parentID);
+  }
+
   if (input.projectID) {
     clauses.push("project_id = ?");
     values.push(input.projectID);

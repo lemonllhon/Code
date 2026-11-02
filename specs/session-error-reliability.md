@@ -67,6 +67,7 @@ sequenceDiagram
 - Git 审核、冻结/真实临时仓库提交、大规模文件与文件范围 helper 共 27 项通过。新的浏览器 E2E 为 5 项（父场景及四个尺寸/路由子场景），验证失效 actor 不被读取、嵌套文件保留、真实读取失败和旧 Host 能力缺失均关闭入口。
 - 根 `pnpm typecheck`、`pnpm lint`、`pnpm fmt:check` 通过；CLI `typecheck` 27 任务、`lint` 14 任务通过。CLI 保留既有 registry spread 与 background compact 可选链两条 warning，Turbo 仍提示既有 lockfile workspace 闭包问题。实际执行 Node 为 24.21.0。
 - 架构检查 0 violations / 0 baseline / 0 new；涉及 `lcode-cli`、`shared`、`services`、`ui`。变更文件格式与 whitespace 检查通过。未修改数据库表、用户历史、隐私映射或安装版，未执行 macOS/Linux 或手机实机回归。
+- `pnpm verify:pre-push` 首次发现内嵌 OAuth worker 随共享协议变化而过期；按原构建链重新生成 worker 与 notices inventory 后，发行输入、7 项 worker 同步测试、Lint 与架构门禁均通过。`provider-node` 仅同步生成文件，`web` 仅增加回归夹具；生产源码 27 文件净增 423 行（新增 609、移除 186，不含测试、spec、生成 worker 和 inventory）。
 - 追加的子智能体空白截图尚未在当前源码复现：生产 gateway 的两种交付模式都能在中途打开后读取前序正文、后续增量与具体工具结果，且不创建新 runtime。该两项回归属于上述 48 项；需要对应现场会话和版本继续关联，不能把基本链路通过写成截图故障已经修复。
 
 ## 2026-11-01：只读调查结论

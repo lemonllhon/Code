@@ -1662,6 +1662,8 @@ export const lcodeSessionSubagentsResultSchema = z
   .object({
     revision: z.number().int().nonnegative(),
     childSessionIds: z.array(nonEmptyString),
+    /** Host 确认的父会话文件修改谱系，含 root；旧 Host 可缺失，不能用 UI actor ID 补齐。 */
+    fileScopeSessionIds: z.array(nonEmptyString).optional(),
     running: z.array(lcodeSessionRunningSubagentSchema),
     ended: z
       .object({
@@ -1730,6 +1732,7 @@ export type LCodeSessionListParams = z.infer<typeof lcodeSessionListParamsSchema
 
 export const lcodeSessionSubagentsParamsSchema = z
   .object({
+    includeFileScope: z.boolean().optional(),
     sessionId: nonEmptyString,
     endedCursor: nonEmptyString.optional(),
     endedLimit: z.number().int().positive().max(100).default(20),

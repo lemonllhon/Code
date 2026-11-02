@@ -104,6 +104,7 @@ nul
 !/packages/web/test/renderer-resource-warnings.test.mjs
 !/packages/web/test/skill-usage-modes.test.mjs
 !/packages/web/test/git-management.test.mjs
+!/packages/web/test/session-commit-scope.test.mjs
 !/packages/web/test/git-account-routing.test.mjs
 !/packages/web/test/git-project-registration.test.mjs
 !/packages/web/test/git-repository-wizard.test.mjs
@@ -130,6 +131,8 @@ nul
 !/packages/web/test/onboarding-entry.test.mjs
 !/packages/web/test/fixtures/
 /packages/web/test/fixtures/*
+!/packages/web/test/fixtures/session-commit-scope.html
+!/packages/web/test/fixtures/session-commit-scope.tsx
 !/packages/web/test/fixtures/session-migration.html
 !/packages/web/test/fixtures/session-migration.tsx
 !/packages/web/test/fixtures/migration-completion.tsx
