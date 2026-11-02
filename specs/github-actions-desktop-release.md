@@ -2,6 +2,18 @@
 
 ## 产品规则
 
+### v3.23.9 SSH 主机可回收 cgroup 内存计入预算发行（2026-11-02）
+
+- 根 `package.json` 的桌面版本由 `3.23.8` 更新为 `3.23.9`（补丁版本）。
+- 发行包含 `v3.23.8` 之后全部 1 个提交，按主题：
+  - **SSH 主机可回收 cgroup 内存计入预算**：`67e48d9f` 修复受限 Linux cgroup 下远端 server 误判内存压力而拒绝 Agent 冷启动的问题。原 shared 探测直接以 `memory.current` 扣减，未区分其中的文件缓存；新策略只将 `max(0, inactive_file - dirty - writeback)` 作为保守缓存候选且不超过同层实际用量，不计入 active file、匿名页、shmem、slab 或交换空间。Node 24 的 Linux 可用量在受限 cgroup 下按 `limit/current` 估算，与宿主 `MemAvailable`、各层 `max(0, limit - current + 本层缓存候选)` 取最小值，最终不超过受限总量；各层缓存不相加，父层高用量或高水位不能被子层缓存绕过，未知/损坏/不可读字段不授予缓存额度，返回 0 仍表示真实压力不得用 `freemem()` 覆盖。Windows/macOS 不读取 Linux 文件，不改变其余量和预算规则；原 shared 探测仍唯一入口，原启动窗口、Worker 全额预留、串行 admission、owner/lease 与整树退出结算不变。更新 `specs/adaptive-runtime-memory.md`、`specs/remote-runtime-memory-budget.md` 并新增 183 行 `runtimeMemorySnapshot.test.ts` 与 `scripts/test-adaptive-runtime-memory.mjs` 注入夹具。
+  - 提交内验证记录：完整内存/工具入口 66/66（含 16GiB、多进程、Worker OOM 后恢复及取消/退出保护），新增 10 项 Linux/cgroup 与跨平台探测回归先确认旧探测失败再以新入口验证；根 `typecheck`、`lint`、`fmt:check`、架构检查（0 violations / 0 baseline / 0 new）与提交前检查通过，CLI `typecheck` 27/27（25 项缓存）。本轮只修改 shared 探测路径，生产代码净增约 60 行，无新增架构违规。未执行真实 SSH 远端 server 制品部署后的在线消息验收。
+- 库存根集合仍为 3042 项；本版重生成未改动内嵌 OAuth Worker 产物（保持 2,423,931 字节、哈希 `c7791f9c…`），差异仅根 `package.json` 摘要随版本字段变化。通知为 1203 包版本 / 34 复制组件 / 18 原生归档，19 项记录缺口保留。
+- 新建附注 tag `v3.23.9`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.23.8 启动内存准入与壁纸幻灯片切换发行（2026-11-02）
 
 - 根 `package.json` 的桌面版本由 `3.23.7` 更新为 `3.23.8`（补丁版本）。
