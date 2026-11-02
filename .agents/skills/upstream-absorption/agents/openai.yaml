@@ -1,0 +1,4 @@
+interface:
+  display_name: "上游更新与增强"
+  short_description: "Review and absorb Magpie and plugins updates into zcode-full"
+  default_prompt: "使用 $upstream-absorption 按仓库统一标准审阅 Magpie 和 plugins 的变化，在授权范围内完成 zcode-full 的吸收、回归验证和提交。"
