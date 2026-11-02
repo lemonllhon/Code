@@ -2,6 +2,24 @@
 
 ## 产品规则
 
+### v3.23.6 会话可靠性修复、隐私恢复边界与文件范围发行（2026-11-02）
+
+- 根 `package.json` 的桌面版本由 `3.23.5` 更新为 `3.23.6`（补丁版本）。
+- 发行包含 `v3.23.5` 之后全部 7 个提交，按主题：
+  - **会话可靠性边界**：`208d9b3c` 在 `specs/session-error-reliability.md` 新增 2026-11-02 根因与实施边界表，逐项区分已确认根因与证据边界（隐私恢复预算、reasoning 缓冲、未知占位符、长周期 429、MCP `isError`、失效子会话、Git 审核 `ZodError`、`cargo ENOENT`），明确只修可由当前源码复现的缺陷，编译/网络探测非零退出、未读/过期写等保护性拒绝继续保留；同步修正 `specs/privacy-reasoning-replay.md` 的缓冲边界描述。
+  - **隐私恢复边界**：`377449e9` 稳定前缀改为有界稀疏替换记录（`privacy-prefix.ts`），不再为每份命中文本保存完整投影；旧快照可读、旧完整投影无损压缩，不删除映射、不跨 scope 恢复。合法已知映射还原出的字面前缀不再二次解释，真正未知/畸形工具占位符仍拒绝。Reasoning 缓冲改为按 UTF-8 编码不超过 8 MB 的分段存储（`privacy-reasoning-buffer.ts`），不再以 20000 个 provider 分片作为硬停止；保留晚到签名、原事件顺序、取消与 iterator 清理语义。
+  - **长周期限额**：`b80fb1da` 仅在已确认 WorkBuddy 身份下把供应商业务码 6004 归为本次请求不可重试（terminal），不再走通用 429 重试；其他供应商同码、普通 429 与瞬时过载保持原策略。
+  - **MCP 返回失败**：`311a2ddb` 用 ToolEntry 的可信 `outputError` 解释返回值，executor 只执行一次 failure hook 并发出 `success=false` 的 `ToolCallResult`，沿既有结果序列化、artifact 与媒体持久化通道保留错误内容、图像与结构化信息，不重复执行工具；冷恢复的 error tool part 可带原媒体附件布局，模型 `isError`、用量状态与 V4 投影一致，无数据库表变更。
+  - **Git 审核诊断**：`b8e2daf4` 新增有界、脱敏的 schema code/path 诊断（`gitCommitReviewDiagnostics.ts`），未知字段与候选校验保持严格，不增加模型重试。
+  - **子智能体中途输出**：`a7a13fd3` 新增中途订阅回归（97 行），验证生产 gateway 两种交付模式下打开前正文、打开后增量与具体工具结果连续可读，且不创建新 runtime；`specs/subagent-history-and-resume-ownership.md` 明确截图现场尚未复现，不把基础链路通过写成故障已修复。
+  - **会话文件范围**：`0ff216bb` Host 从 SessionStore 的 `parentID` 关系枚举同一 workspace identity 的实际执行后代（含已归档但仍持久化的 Agent / workflow / nested workflow），返回可选 `fileScopeSessionIds`；UI 不再合并历史投影或预分配 actor ID，改由 `useSessionCommitMessageFiles` 按持久化谱系读取各会话 `rowsRange` 与 `fileChanges`（revision/logEpoch、回滚过滤），再与当前 Git dirty 文件相交。selection side chat、fork 与其他 workspace 排除；真实读取错误仍失败关闭；旧 Host 缺少能力时明确禁用该范围。同步 shared `server-operations` 协议与 `specs/session-error-reliability.md`，新增文件范围单测、父过滤测试与 5 项浏览器 E2E。
+- 提交内验证记录：模型与隐私回归 99 项、执行器/MCP/冷恢复与 stale branch 112 项、生产 App/Runner/隐私矩阵/子会话/Host 文件谱系 48 项、Git 审核与提交 helper 27 项、新增浏览器 E2E 5 项通过；根 `typecheck`、`lint`、`fmt:check` 与架构检查（0 violations / 0 baseline / 0 new）通过，CLI `typecheck` 27 任务、`lint` 14 任务通过。扩展执行集合另有 8 项通过、3 项失败（`deps.getMode is not a function`），该失败链与 HEAD 一致，未记为通过。未执行 macOS/Linux 或手机实机回归。
+- 库存根集合仍为 3039 项；`0ff216bb` 已按生成器重建内嵌 OAuth Worker（2382280 字节，哈希 `79d77ee9…` → `0b81622b…`）并同步更新库存中该产物输入条目与 13 处内嵌 `sha256` 引用，本版重生成未再改动该产物，差异仅根 `package.json` 摘要随版本字段变化。通知仍为 1203 包版本 / 32 复制组件 / 18 原生归档，19 项记录缺口保留。
+- 新建附注 tag `v3.23.6`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.23.5 计量证据、取消语义与辅助对话投影修复发行（2026-11-01）
 
 - 根 `package.json` 的桌面版本由 `3.23.4` 更新为 `3.23.5`（补丁版本）。
