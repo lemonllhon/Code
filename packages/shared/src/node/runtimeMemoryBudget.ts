@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { availableParallelism, freemem, totalmem } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { posix } from "node:path";
 import { configuredRuntimeHeapMb, normalizeRuntimeHeapOptions } from "./runtimeHeapOptions.js";
 
 export const MIB = 1024 * 1024;
@@ -83,34 +83,94 @@ export class RuntimeMemoryBudgetError extends Error {
   }
 }
 
-/** Node 的 availableMemory 在部分系统只反映宿主；Linux 还须逐级读取真实 cgroup 余量。 */
-export async function readRuntimeMemorySnapshot(): Promise<RuntimeMemorySnapshot> {
-  const constrained = process.constrainedMemory?.() ?? 0;
-  let limitBytes = constrained > 0 ? Math.min(totalmem(), constrained) : totalmem();
-  let availableBytes = process.availableMemory?.() || freemem();
-  if (process.platform === "linux") {
-    const meminfo = await readFile("/proc/meminfo", "utf8").catch(() => "");
-    const available = /^MemAvailable:\s+(\d+) kB/m.exec(meminfo);
-    if (available) availableBytes = Math.min(availableBytes, Number(available[1]) * 1024);
-    const membership = await readFile("/proc/self/cgroup", "utf8").catch(() => "");
-    const relative = /^0::(.*)$/m.exec(membership)?.[1];
-    const root = "/sys/fs/cgroup";
+interface RuntimeMemoryProbe {
+  platform: NodeJS.Platform;
+  totalBytes: number;
+  constrainedBytes: number;
+  availableBytes: number | undefined;
+  freeBytes: number;
+  readText(path: string): Promise<string>;
+}
+
+function byteCount(text: string): number | undefined {
+  if (!/^\d+$/.test(text.trim())) return undefined;
+  const value = Number(text.trim());
+  return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function cleanInactiveFile(stat: string, v1: boolean): number {
+  const prefix = v1 && /^total_inactive_file[\t ]/m.test(stat) ? "total_" : "";
+  const keys = v1
+    ? [`${prefix}inactive_file`, `${prefix}dirty`, `${prefix}writeback`]
+    : ["inactive_file", "file_dirty", "file_writeback"];
+  const values = keys.map((key) =>
+    byteCount(new RegExp(`^${key}[\\t ]+([^\\r\\n]+)`, "m").exec(stat)?.[1] ?? ""),
+  );
+  if (values.some((value) => value === undefined)) return 0;
+  // cgroup.current 包含文件缓存；只抵扣干净的非活动文件页，脏页/回写和未知统计不授予额度。
+  return Math.max(0, values[0]! - values[1]! - values[2]!);
+}
+
+/** 仅默认探测执行机器；显式依赖用于跨平台、离线验证同一条探测路径。 */
+export async function readRuntimeMemorySnapshot(
+  probe?: RuntimeMemoryProbe,
+): Promise<RuntimeMemorySnapshot> {
+  const runtime = probe ?? {
+    platform: process.platform,
+    totalBytes: totalmem(),
+    constrainedBytes: process.constrainedMemory?.() ?? 0,
+    availableBytes: process.availableMemory?.(),
+    freeBytes: freemem(),
+    readText: (path: string) => readFile(path, "utf8"),
+  };
+  let limitBytes =
+    runtime.constrainedBytes > 0
+      ? Math.min(runtime.totalBytes, runtime.constrainedBytes)
+      : runtime.totalBytes;
+  // 0 是有效的压力结果，不能回退为宿主 freemem 后绕过进程限制。
+  let availableBytes = runtime.availableBytes ?? runtime.freeBytes;
+  if (runtime.platform === "linux") {
+    const read = (path: string) => runtime.readText(path).catch(() => "");
+    const [meminfo, membership] = await Promise.all([
+      read("/proc/meminfo"),
+      read("/proc/self/cgroup"),
+    ]);
+    const hostKb = byteCount(/^MemAvailable:[\t ]+(\d+) kB/m.exec(meminfo)?.[1] ?? "");
+    const hostAvailable = hostKb === undefined ? Infinity : hostKb * 1024;
+    availableBytes = Math.min(availableBytes, hostAvailable);
+    const legacy = [...membership.matchAll(/^\d+:([^:\r\n]+):(\/[^\r\n]*)/gm)].find((match) =>
+      match[1]!.split(",").includes("memory"),
+    );
+    const relative = legacy?.[2] ?? /^0::(\/[^\r\n]*)/m.exec(membership)?.[1];
+    const root = legacy ? "/sys/fs/cgroup/memory" : "/sys/fs/cgroup";
+    const bounds: number[] = [];
+    let credit = 0,
+      leaf = true;
     if (relative !== undefined) {
-      let directory = resolve(root, "." + relative);
+      let directory = posix.resolve(root, "." + relative);
       while (directory === root || directory.startsWith(root + "/")) {
-        const [max, current] = await Promise.all([
-          readFile(join(directory, "memory.max"), "utf8").catch(() => "max"),
-          readFile(join(directory, "memory.current"), "utf8").catch(() => "0"),
+        const [max, high, currentText, stat] = await Promise.all([
+          read(posix.join(directory, legacy ? "memory.limit_in_bytes" : "memory.max")),
+          read(posix.join(directory, legacy ? "memory.soft_limit_in_bytes" : "memory.high")),
+          read(posix.join(directory, legacy ? "memory.usage_in_bytes" : "memory.current")),
+          read(posix.join(directory, "memory.stat")),
         ]);
-        const maximum = Number(max.trim());
-        if (Number.isFinite(maximum) && maximum > 0) {
+        const current = byteCount(currentText);
+        const reclaimable =
+          current === undefined ? 0 : Math.min(current, cleanInactiveFile(stat, !!legacy));
+        if (leaf) credit = reclaimable;
+        const limits = [byteCount(max), byteCount(high)].filter((value) => value !== undefined);
+        for (const maximum of limits) {
           limitBytes = Math.min(limitBytes, maximum);
-          availableBytes = Math.min(availableBytes, Math.max(0, maximum - Number(current.trim())));
+          if (current !== undefined) bounds.push(Math.max(0, maximum - current + reclaimable));
         }
         if (directory === root) break;
-        directory = dirname(directory);
+        directory = posix.dirname(directory);
+        leaf = false;
       }
     }
+    // Node 的 cgroup 可用量可能把缓存全计为占用；叶节点只计一次，所有父级及宿主仍共同收口。
+    availableBytes = Math.min(availableBytes + credit, hostAvailable, ...bounds);
   }
   return { limitBytes, availableBytes: Math.min(limitBytes, availableBytes) };
 }

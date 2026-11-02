@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 // 只使用离线夹具；真实 OOM 限于一次性执行进程，不接触用户会话或供应商。
 const tests = [
   "packages/shared/src/node/runtimeMemoryBudget.test.ts",
+  "packages/shared/src/node/runtimeMemorySnapshot.test.ts",
   "packages/shared/src/node/boundedWorker.test.ts",
   "packages/shared/src/node/runtimeMemoryTelemetry.test.ts",
   "packages/services/src/lcode-agent/lcodeAgentMemoryBudget.test.ts",

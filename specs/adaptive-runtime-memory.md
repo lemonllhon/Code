@@ -1,5 +1,39 @@
 # Agent 自适应内存预算与工具执行隔离
 
+## SSH / Linux cgroup 文件缓存准入（2026-11-02）
+
+- 已核验公开 v3.23.8 远端 server 制品的 SHA-256（`52e049ac0b558b745df7a979fe7a8e3c2c2aa40ecdeab4e3325ec2cc0a1a888e`），其中确有启动窗口和辅助档位修复。部署已有版本/SHA 校验，本轮不以“用户没有更新”或“必然旧包”解释 SSH 报错。
+- 对该制品的探测函数注入 Linux 夹具：cgroup 上限 8192MiB、用量 8000MiB、干净 inactive file 4096MiB，返回可用 192MiB 并拒绝 Agent。这是已复现的探测缺陷；用户故障服务器的实际 cgroup/系统快照尚未提供，不能把夹具数值当作现场事实。
+- Node 24 的 Linux 可用量在受限 cgroup 下按 limit/current 估算；原探测继续直接减 memory.current，未区分其中的文件缓存。依据 [Node 24.21 libuv 实现](https://github.com/nodejs/node/blob/v24.21.0/deps/uv/src/unix/linux.c)与 [Linux memory.stat](https://docs.kernel.org/admin-guide/cgroup-v2.html)，只将 `max(0, inactive_file - dirty - writeback)` 作为保守缓存候选，且不能超过同层实际用量；不计 active file、匿名页、shmem、slab 或交换空间。
+- 原 shared 探测是唯一入口。Linux v2 读取 memory.max / memory.high / memory.current / memory.stat；v1 memory 控制器读取 limit / soft*limit / usage / stat，优先使用 total*\* 层级计数。逐级检查到控制器根，保持最紧祖先限制；路径不得逃出控制器根。
+- Node 原可用量只加叶节点缓存候选一次，再与宿主 MemAvailable、各层 `max(0, limit - current + 本层缓存候选)` 取最小值；最终不超过受限总量。各层缓存不相加，父层高用量或高水位不能被子层缓存绕过。未知、损坏或不可读字段不授予缓存额度，保留原 Node 保守值及可读约束。
+- Node 返回 0 表示真实压力，不得用 `|| freemem()` 覆盖；仅在 API 不存在时回退。Windows/macOS 不读取 Linux 文件，不改变其余量和预算规则。保留原启动窗口、Worker 全额预留、串行 admission、owner/lease 和整树退出结算。
+- 探测允许显式注入平台、数值和异步文本读取，仅用于离线验证；默认始终读取执行机器，不新增产品配置、远程状态 owner 或共享队列。SSH 的 server 执行原预算，Desktop continuous 和 mobile replayable 继续指向同一 Agent。
+
+```mermaid
+sequenceDiagram
+  participant D as Desktop / 手机呈现
+  participant H as SSH 远端 server / ProcessManager
+  participant P as 原 shared 探测
+  participant B as 原预算单例
+  participant A as 原远端 Agent
+  D->>H: 首次发送 / 打开会话
+  H->>P: 探测执行机器
+  P->>P: Node + MemAvailable + cgroup 各层用量/干净非活动缓存
+  P-->>B: 受限总量与受所有约束的可用量
+  B-->>H: 原串行启动预算租约 / 明确资源拒绝
+  H->>A: 原 single-flight spawn，既有 owner/代际
+```
+
+验收：已发布探测误拒绝的缓存夹具在修复后可启动；dirty/writeback 不计为可用；父层/高水位/真实零可用仍拒绝；v1/hybrid、缺失/损坏统计、路径边界、跨平台、启动并发及 Worker OOM 隔离均覆盖。远端资源使用当前源码正常重建与原 SHA 部署链，不修改已发布 Release，不删除远端用户配置或强杀既有任务。
+
+本轮验证：
+
+- 新增 10 项 Linux/cgroup 与跨平台探测回归，先确认旧探测失败，再通过新入口验证。4GiB / 2GiB / 1GiB 预算分别允许有足够干净缓存的冷启动；同一批缓存改为脏页后仍明确拒绝。完整内存/工具入口 66/66，通过原 16GiB、多进程、Worker OOM 后恢复及取消/退出保护。
+- 根 typecheck、lint、格式、架构与提交前检查均通过；CLI typecheck 27/27 成功（25 项缓存）。本次只修改 shared 的探测路径，生产代码净增 60 行，原预算单例、进程 owner、协议与部署身份规则保持；无新增架构违规。
+- 公共 Release 仅下载约 2.8MiB 的 server 制品并验 SHA，随后在无网络/无真实文件 IO 的 VM 中只评估探测函数。Windows 上的 Linux、1/2/4GiB 数据均为注入夹具，不冒充故障服务器实测。实际 SSH 发消息仍需新版远端 server 资源构建发布后验收。
+- 基线 fetch 因 Git 远端关闭连接未完成；基于缓存 refs 的 `--no-fetch` 检查为 ahead 0 / behind 0。沙箱内 tsx 初始化用户信息曾报 `uv_os_get_passwd ENOMEM`，同一离线命令在允许的宿主环境通过，不将该权限环境错误当作应用 OOM 证据。
+
 ## 启动准入与堆增长上限分离（2026-11-02）
 
 - 用户报告 Windows / 16G 会话打开被 `RUNTIME_MEMORY_BUDGET_EXCEEDED` 阻断。受控复现：16GiB、初始可用 8GiB、每个 Agent RSS 200MiB，原策略在第三个之后拒绝，仍有约 7.4GiB 可用。提交的 Agent 诊断含 246 个 RSS 样本，最大约 310MiB；没有 Host 拒绝时的系统快照，不能据此断言现场总内存充足或排除其它进程压力。

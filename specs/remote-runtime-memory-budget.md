@@ -17,6 +17,7 @@
 - `onDemandTools` 是宿主内存字段，不持久化；公共 MCP 配置严格 schema 继续拒绝。已注册但未连接的服务状态为 disconnected，toolCount 为可信描述数量，不能伪报 connected。显式 connect/刷新仍可真实建连。
 - 首次启动失败后保留真实 failed 状态；新会话发现时仍可读取可信静态目录，下一次显式工具调用重试建连，不在后台循环重启。
 - 资源探测与预算规则：shared 的独立 Node 入口，读取物理/受限内存及可用内存。常量集中声明；可用内存必须保留系统余量。小于等于 2 GiB 的主机使用低内存配置；Node 堆限额是防护上限，不冒充 RSS 硬限制。生产无需 root/cgroup 权限。
+- SSH / Linux 的 cgroup 可用量需区分干净非活动文件缓存与真实占用；宿主 MemAvailable、叶节点一次缓存候选及全部祖先余量共同约束，dirty/writeback 与未知统计不授予额度，Node 的零可用量不得被宿主 freemem 覆盖。规则与受控复现见 `adaptive-runtime-memory.md` 的 SSH 补充。
 - 当前预算改用[自适应运行时规则](adaptive-runtime-memory.md)：Agent 按受限/可用内存选择堆上限，启动/RSS 增长预留与最大堆分离，辅助泳道使用独立档位。工具保留独立的 96/192 MiB old-space 上限及完整堆与执行开销预留。一次性 Worker 位于独立有界进程，避免父 Agent flag 覆盖。低内存宿主仍只允许一个 REPL 执行单元。堆外内存每 100 ms 监测可用量并中止工具执行；任意瞬时原生大分配的硬隔离仍由操作系统 cgroup 提供，不把采样称为 RSS 硬上限。
 - Host 内多个工作区的并发启动共享预算预留，不能各自看到相同空闲量后同时启动。已有运行任务不因资源压力被随意杀死；不足时在 spawn 前拒绝，释放后可重试。
 - spawn/stdio 写入失败时，请求的发送与响应等待必须同时被观察；transport close 不能在 send 仍未完成时制造 unhandled rejection，导致 Host 本身退出。预算拒绝和进程启动失败都不发布假 runtime-ready。
