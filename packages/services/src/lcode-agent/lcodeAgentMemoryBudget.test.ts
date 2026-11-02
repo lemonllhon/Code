@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runtimeMemoryBudget, RUNTIME_MEMORY_SAMPLE_PREFIX } from "@lcode/shared/node";
+import {
+  createRuntimeMemoryBudget,
+  runtimeMemoryBudget,
+  RUNTIME_MEMORY_SAMPLE_PREFIX,
+} from "@lcode/shared/node";
 import { LCodeAgentProcessManager } from "./lcodeAgentProcessManager.js";
 
 const workspace = { workspacePath: process.cwd() };
@@ -56,6 +60,113 @@ test("memory refusal never publishes a process owner", async (t) => {
   assert.deepEqual(manager.listOwnedWorkspaceTargets(), []);
   await manager.disposeAllAndWait();
 });
+
+test("plugin and MCP status admission use the auxiliary role while chat retains its own role", async (t) => {
+  const roles: string[] = [];
+  t.mock.method(
+    runtimeMemoryBudget,
+    "acquire",
+    async (role: Parameters<typeof runtimeMemoryBudget.acquire>[0]) => {
+      roles.push(role);
+      throw new Error("fixture memory refusal");
+    },
+  );
+  for (const lane of [undefined, "plugin", "mcp-status"] as const) {
+    const manager = new LCodeAgentProcessManager({ commandResolver, lane });
+    try {
+      await assert.rejects(manager.getClient(workspace), /fixture memory refusal/);
+      assert.deepEqual(manager.listOwnedWorkspaceTargets(), []);
+    } finally {
+      await manager.disposeAllAndWait();
+    }
+  }
+  assert.deepEqual(roles, ["agent", "auxiliary-agent", "auxiliary-agent"]);
+});
+
+test(
+  "six cold workspace clients keep working under the simulated 16 GiB budget",
+  { timeout: 30_000 },
+  async (t) => {
+    const mib = 1024 * 1024;
+    let availableBytes = 8192 * mib;
+    const budget = createRuntimeMemoryBudget(async () => ({
+      limitBytes: 16384 * mib,
+      availableBytes,
+    }));
+    let owned = 0;
+    t.mock.method(
+      runtimeMemoryBudget,
+      "acquire",
+      async (...[role, options]: Parameters<typeof runtimeMemoryBudget.acquire>) => {
+        const lease = await budget.acquire(role, options);
+        owned++;
+        let observed = 0;
+        return {
+          ...lease,
+          observeRss(bytes: number) {
+            availableBytes += observed - bytes;
+            observed = bytes;
+            lease.observeRss!(bytes);
+          },
+          release() {
+            availableBytes += observed;
+            observed = 0;
+            owned--;
+            lease.release();
+          },
+        };
+      },
+    );
+    const sample = {
+      version: 1,
+      rssBytes: 200 * mib,
+      heapUsedBytes: 100 * mib,
+      heapLimitBytes: 2048 * mib,
+      externalBytes: 0,
+      arrayBufferBytes: 0,
+      sources: {
+        readReturnedChars: 0,
+        readPeakChars: 0,
+        searchReturnedBytes: 0,
+        searchPeakBytes: 0,
+      },
+    };
+    const script = `
+    process.stderr.write(${JSON.stringify(RUNTIME_MEMORY_SAMPLE_PREFIX)} + JSON.stringify({ ...${JSON.stringify(sample)}, pid: process.pid, at: Date.now() }) + '\\n');
+    const lines = require('node:readline').createInterface({ input: process.stdin });
+    lines.on('line', line => {
+      const request = JSON.parse(line);
+      if (request.method) process.stdout.write(JSON.stringify({ id: request.id, result: { pid: process.pid, heapLimit: require('node:v8').getHeapStatistics().heap_size_limit } }) + '\\n');
+    });
+    lines.on('close', () => process.exit(0));`;
+    const manager = new LCodeAgentProcessManager({
+      commandResolver: () => ({ command: process.execPath, args: ["-e", script] }),
+    });
+    try {
+      const clients = await Promise.all(
+        Array.from({ length: 6 }, (_, index) =>
+          manager.getClient({
+            ...workspace,
+            workspaceIdentity: `memory-workspace-${index}`,
+          }),
+        ),
+      );
+      const results = await Promise.all(
+        clients.map((client) =>
+          client.request<{ pid: number; heapLimit: number }>("runtime/capabilities", {}),
+        ),
+      );
+      assert.equal(new Set(results.map((result) => result.pid)).size, 6);
+      assert.ok(results.every((result) => result.heapLimit >= 2048 * mib));
+      assert.equal(owned, 6);
+      assert.equal(manager.listOwnedWorkspaceTargets().length, 6);
+    } finally {
+      await manager.disposeAllAndWait();
+    }
+    assert.equal(owned, 0);
+    assert.equal(availableBytes, 8192 * mib);
+  },
+);
 
 test("dispose during memory admission releases the reservation without spawning", async (t) => {
   const admission = Promise.withResolvers<{ heapMb: number; release(): void }>();

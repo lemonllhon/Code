@@ -64,7 +64,7 @@ E04 属于当前依赖实现的事实，实施时还须核对锁文件解析版�
 
 - 远端空白草稿不预热 Agent；内置 REPL 工具描述可先发现、执行时再启动。
 - REPL 一次性执行 Worker 在真实退出后归还预算；已有并发、堆和可用内存保护。
-- [自适应 Agent/Worker 预算](adaptive-runtime-memory.md)中的预留是 admission 账目，包含所选 heap 和运行开销，不是启动时预分配的物理内存。
+- [自适应 Agent/Worker 预算](adaptive-runtime-memory.md)中的预留是 admission 账目，不是启动时预分配的物理内存。Agent 的堆增长上限与启动/RSS 增长窗口分离，辅助泳道使用独立档位；一次性 Worker 仍预留完整 heap 与执行开销。
 - 同窗口的本地 workspace 共用一个 Local Host；远端连接由窗口内注册表管理。
 - taskSidePaneMemory 已有 50 条上限，timelineRowHeightCache 已有 4000 条上限，不能重复提出“首次给它们加上限”。
 - 壁纸已有可见性判断、卸载时的媒体释放；自选图片对象 URL 已在相应 effect 清理中 revoke。

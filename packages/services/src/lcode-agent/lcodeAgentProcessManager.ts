@@ -9,6 +9,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { Emitter } from "@lcode/rpc";
 import {
   runtimeMemoryBudget,
+  RuntimeMemoryBudgetError,
   withRuntimeHeapLimit,
   parseRuntimeMemorySample,
   type RuntimeMemorySample,
@@ -1104,9 +1105,24 @@ export class LCodeAgentProcessManager {
     // 内存预留必须由进程 owner 持有到整棵树完成回收；不能由超时或 UI 解绑提前释放。
     const inheritedNodeOptions =
       effectiveCommand.env?.NODE_OPTIONS ?? spawnEnv.NODE_OPTIONS ?? process.env.NODE_OPTIONS;
-    const memoryLease = await runtimeMemoryBudget.acquire("agent", {
-      nodeOptions: inheritedNodeOptions,
-    });
+    // 管理泳道不执行聊天回合；共享高档堆预留会抢占打开真实会话所需的启动容量。
+    const memoryRole = this.lane ? "auxiliary-agent" : "agent";
+    const memoryLease = await runtimeMemoryBudget
+      .acquire(memoryRole, {
+        nodeOptions: inheritedNodeOptions,
+      })
+      .catch((error: unknown) => {
+        if (error instanceof RuntimeMemoryBudgetError) {
+          // 原错误仅有建议重试的文案，无法区分系统压力与未兑现预留；只记录有界数值。
+          warnLog("LCode agent memory budget refused", {
+            role: memoryRole,
+            lane: this.lane ?? "primary",
+            reason: error.reason,
+            decision: error.decision,
+          });
+        }
+        throw error;
+      });
     try {
       // 预算探测包含异步 IO；期间 Helper admission 可能换代，spawn 前仍须通过原屏障。
       await this.waitForSpawnAdmission?.({ ...params, workspaceKey, signal: admissionSignal });
@@ -1156,6 +1172,8 @@ export class LCodeAgentProcessManager {
     });
     let memoryPressureReported = false;
     log("LCode agent memory budget admitted", {
+      role: memoryRole,
+      lane: this.lane ?? "primary",
       heapMb: memoryLease.heapMb,
       reservationBytes: memoryLease.reservationBytes,
       decision: memoryLease.decision,
@@ -1336,7 +1354,7 @@ export class LCodeAgentProcessManager {
     });
     child.once("exit", async (code, signal) => {
       managed.exited = true;
-      // 根进程退出后 RSS 已被 OS 归还；树清理仍未完成时恢复完整预留，不能继续抵扣旧样本。
+      // 根进程退出后 RSS 已被 OS 归还；树清理仍未完成时恢复启动预留，不能继续抵扣旧样本。
       memoryLease.observeRss?.(0);
       this.clearIdleTimer(managed);
       const endedAt = Date.now();

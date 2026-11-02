@@ -34,6 +34,7 @@ export {
   resolveRuntimeHeapMb,
   RUNTIME_MEMORY_SYSTEM_HEADROOM_BYTES,
   runtimeMemoryHeadroom,
+  type RuntimeMemoryDecision,
 } from "./node/runtimeMemoryBudget.js";
 export { createBoundedWorker, type BoundedWorkerOptions } from "./node/boundedWorker.js";
 export {

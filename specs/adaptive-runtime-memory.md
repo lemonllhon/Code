@@ -1,5 +1,42 @@
 # Agent 自适应内存预算与工具执行隔离
 
+## 启动准入与堆增长上限分离（2026-11-02）
+
+- 用户报告 Windows / 16G 会话打开被 `RUNTIME_MEMORY_BUDGET_EXCEEDED` 阻断。受控复现：16GiB、初始可用 8GiB、每个 Agent RSS 200MiB，原策略在第三个之后拒绝，仍有约 7.4GiB 可用。提交的 Agent 诊断含 246 个 RSS 样本，最大约 310MiB；没有 Host 拒绝时的系统快照，不能据此断言现场总内存充足或排除其它进程压力。
+- 原策略把各进程整个 old-space 上限加开销长期预留，且 plugin / mcp-status 与聊天使用同档，未兑现额度积累即可挡住冷订阅。修复区分 V8 安全上限、启动准入预留、当前 RSS 和增长余量，不把最大堆额度当作已承诺的物理内存。
+- shared 原预算单例继续唯一拥有串行 admission / lease；ProcessManager 持有原租约直到整树退出。主聊天使用 `agent`；plugin 和 mcp-status 通过同一入口使用 `auxiliary-agent`，不合并进程或协议队列。
+- 主 Agent 保留既有默认堆档及显式较小值、单进程安全上限。辅助 Agent 默认 512MiB（小于等于 2GiB 主机为 256MiB），允许下降至 256MiB；继承的较大堆选项不能放大辅助档位。
+- 堆档仍须在本次实际系统可用量扣除系统余量后容纳其完整堆与运行开销；跨进程准入只累加启动/增长预留。主进程启动预留最多 704MiB，辅助最多 448MiB，均不超过所选档位的原完整预留。没有样本时保留启动额度；有样本后计费为 `max(启动额度, RSS + 192MiB)`。实际 RSS 增长减少后续准入能力，下降后按新样本结算；不累积永久峰值，不以 UI 显隐释放资格。
+- 一次性搜索/REPL Worker 保持完整堆预留和既有并发限制。系统/cgroup 探测、Host RSS 下限、系统余量、堆选项规范化、取消/代际保护不变；预算本身不是 OS RSS 硬隔离，也不保证所有存活 Agent 可同时增长到各自最大堆。
+- 拒绝附带有界数值决策：系统上限/可用量、Host RSS、未兑现预留、已计费总额、容量、所需最小启动额及角色/拒绝类别。ProcessManager 在原服务日志记录此决策，不记录 cwd、环境变量、消息或凭据。原错误码保留，不新增业务重试队列或计时器。
+- 已接受任务继续运行，辅助泳道继续原有空闲回收合同。Desktop continuous / mobile replayable 使用同一 runtime / owner；远端仍在实际执行机器探测，不新增远端进程或跨 Host 预算状态。
+
+```mermaid
+sequenceDiagram
+  participant P as 原 ProcessManager / lane
+  participant B as shared 预算唯一 owner
+  participant A as 原 Agent
+  P->>B: 串行 acquire(agent / auxiliary-agent)
+  B->>B: 探测系统余量，选择可容纳堆档，预留启动窗口
+  B-->>P: 堆上限 + 原租约 / 带数值决策的拒绝
+  P->>A: 原 single-flight spawn
+  A-->>P: 同代 PID 的 RSS 样本
+  P->>B: observeRss，更新启动/增长账目
+  Note over B,A: 实际增长约束后续准入；现有任务保留
+  P->>A: 既有退出/整树清理
+  P->>B: 完成后 release，幂等且忽略迟到样本
+```
+
+验收：16GiB 多工作区冷启动不被未使用的完整堆配额提前拒绝；辅助泳道使用独立角色；没有样本的并发启动仍有界；真实系统压力、RSS 增长、Worker 并发、显式更小堆、根退出到树清理之间的预留及失败后重入仍受保护。实际执行预算/ProcessManager 回归、工具隔离回归、根 typecheck/lint/格式与架构检查。用户构建安装包后实机验证。
+
+本轮验证记录：
+
+- Windows / Node 24.21.0：预算及 ProcessManager 18/18，通过真实 stdio 验证六个独立 workspace identity 冷启动、RPC、保留 2GiB 堆上限与整树清理后全部归还；16GiB 为注入预算，不能称为 16G 实机测量。混合聊天/辅助泳道仍可保留聊天堆档，未观测的并发启动仍有界。
+- `pnpm exec node scripts/test-adaptive-runtime-memory.mjs`：56/56，通过真实隔离 Worker OOM 后恢复、取消/诊断管道、读取预算、REPL 与打包入口回归。
+- 辅助空闲回收与后台进程回归 5/5：长 RPC / 反向 Host 请求保护、失败后重入、identity 隔离与物理退出边界保持。
+- 根 `pnpm typecheck`、`pnpm lint`、`pnpm fmt:check`、`pnpm verify:pre-push` 通过；CLI typecheck 27/27 任务成功（25 个命中缓存）。架构 0 baseline / 0 new / 0 violations。
+- 涉及 shared / services 两个非托管模块；唯一预算和进程 owner 保持，生产代码净增 64 行。没有调用真实供应商、构建或替换安装包；安装版实际内存余量和会话可用性由用户构建后复测。
+
 2026-10-30：用户授权完整实施自适应预算、预留与观测协调、Worker 限额覆盖修复、大对象入口治理。先规格、代码优先、最后集中测试。供应商、推理、项目记忆、自动历史召回和 Agent 生命周期保持不变；不调用真实 API，不自动回收或重启 Agent。
 
 ## 已确认问题与边界
@@ -45,8 +82,8 @@ Desktop continuous 和 mobile replayable 继续复用同一运行时及原结果
 
 - Agent 默认 old-space 档位：受限总量小于 4 GiB 为 256 MiB；4/8/16/32 GiB 起分别为 512/1024/2048/4096 MiB。可用量不足时下降档位；不把 heap 上限当作启动即分配的 RSS。
 - 显式更小的 heap 约束保留。显式更大值可以在可用预算和单进程安全上限内生效；安全上限最多 8 GiB 且不超过受限总量四分之一。百分比与 max-heap-size 也必须纳入同一次决策，规范化后不能绕过租约。
-- 系统余量按受限总量分级，低内存至少 128 MiB，普通机器至少 256 MiB，最大 2 GiB。Agent 预留包含选定 heap、年轻代/运行时/工具开销；工具预算包含 heap 和执行进程开销。
-- 预留账目采用 `max(预留 - 已观测RSS, 0)` 扣减当前可用量，避免已驻留内存既进入 OS free 又被重复扣减。实际 RSS 超过预留时不产生负债抵扣，不释放旧 owner，后续 admission 继续受可用量约束。没有样本时保守保留全部预留；根进程退出立即清零抵扣，忽略迟到样本，直到整棵树清理后才归还租约。
+- 系统余量按受限总量分级，低内存至少 128 MiB，普通机器至少 256 MiB，最大 2 GiB。Agent 使用上文启动/增长预留；工具预算继续包含完整 heap 和执行进程开销。
+- 预留账目采用 `max(当前计费 - 已观测RSS, 0)` 扣减当前可用量，避免已驻留内存既进入 OS free 又被重复扣减。Agent 的 RSS 加增长窗口参与当前计费；Worker 实际 RSS 超过预留时不产生负债抵扣。没有样本时保留启动额度；根进程退出立即清零抵扣，忽略迟到样本，直到整棵树清理后才归还租约。
 - 同一预算 owner 的并发 acquire 沿用串行 admission。失败、取消、spawn 失败、退出/清理后幂等释放；不因 UI 解绑或请求 timeout 猜测实际退出。
 
 ## Worker 限额修复

@@ -14,18 +14,27 @@ export interface RuntimeMemorySnapshot {
 export interface RuntimeMemoryLease {
   heapMb: number;
   reservationBytes?: number;
-  decision?: {
-    limitBytes: number;
-    availableBytes: number;
-    pendingBytes: number;
-    headroomBytes: number;
-    requestedHeapMb: number;
-  };
+  decision?: RuntimeMemoryDecision;
   observeRss?(bytes: number): void;
   release(): void;
 }
-export type RuntimeMemoryRole = "agent" | "repl-worker" | "search-worker";
+export interface RuntimeMemoryDecision {
+  limitBytes: number;
+  availableBytes: number;
+  hostRssBytes: number;
+  pendingBytes: number;
+  reservedBytes: number;
+  headroomBytes: number;
+  capacityBytes: number;
+  requestedHeapMb: number;
+  minimumReservationBytes: number;
+}
+export type RuntimeMemoryRole = "agent" | "auxiliary-agent" | "repl-worker" | "search-worker";
+function isAgentRole(role: RuntimeMemoryRole): boolean {
+  return role === "agent" || role === "auxiliary-agent";
+}
 export function resolveRuntimeHeapMb(role: RuntimeMemoryRole, limitBytes: number): number {
+  if (role === "auxiliary-agent") return limitBytes <= LOW_MEMORY_LIMIT ? 256 : 512;
   if (role !== "agent") return limitBytes <= LOW_MEMORY_LIMIT ? 96 : 192;
   for (const [gib, heap] of [
     [32, 4096],
@@ -44,15 +53,29 @@ export function runtimeMemoryHeadroom(limitBytes: number): number {
     : Math.max(256 * MIB, Math.min(2048 * MIB, limitBytes / 16));
 }
 
-function reservationBytes(role: RuntimeMemoryRole, heapMb: number): number {
+function fullReservationBytes(role: RuntimeMemoryRole, heapMb: number): number {
   // 预留还必须覆盖 young-space、Node/WASM 和执行单元开销，不能只把 old-space 当 RSS。
-  const overhead = role === "agent" ? Math.max(192, Math.min(1024, heapMb / 2)) : 128;
+  const overhead = isAgentRole(role) ? Math.max(192, Math.min(1024, heapMb / 2)) : 128;
   return (heapMb + overhead) * MIB;
+}
+
+function startupReservationBytes(role: RuntimeMemoryRole, heapMb: number): number {
+  const full = fullReservationBytes(role, heapMb);
+  // 根因：把每个存活 Agent 的最大堆长期占满账目，会在 RSS 很低时挡住整个会话。
+  // 堆上限仍检查实际余量；串行准入只预留启动窗口，观测后继续覆盖真实 RSS 与增长余量。
+  return isAgentRole(role) ? Math.min(full, (role === "agent" ? 704 : 448) * MIB) : full;
 }
 
 export class RuntimeMemoryBudgetError extends Error {
   readonly code = "RUNTIME_MEMORY_BUDGET_EXCEEDED";
-  constructor(role: RuntimeMemoryRole) {
+  constructor(
+    role: RuntimeMemoryRole,
+    readonly reason:
+      | "system-pressure"
+      | "startup-reservations"
+      | "worker-concurrency" = "system-pressure",
+    readonly decision?: RuntimeMemoryDecision,
+  ) {
     super(
       `Runtime memory budget is insufficient for ${role}. Close an unused workspace or retry after the current operation completes.`,
     );
@@ -108,23 +131,28 @@ export function createRuntimeMemoryBudget(probe = readRuntimeMemorySnapshot) {
       try {
         const snapshot = await probe();
         const lowMemory = snapshot.limitBytes <= LOW_MEMORY_LIMIT;
-        const pending = [...leases.values()].reduce(
-          (sum, lease) => sum + Math.max(0, lease.bytes - lease.observed),
-          0,
-        );
-        const reserved = [...leases.values()].reduce(
-          (sum, lease) => sum + Math.max(lease.bytes, lease.observed),
-          0,
-        );
+        let pending = 0,
+          reserved = 0;
+        for (const lease of leases.values()) {
+          const charged = Math.max(
+            lease.bytes,
+            lease.observed + (isAgentRole(lease.role) ? 192 * MIB : 0),
+          );
+          pending += Math.max(0, charged - lease.observed);
+          reserved += charged;
+        }
         const workers = [...leases.values()].filter((lease) => lease.role === "repl-worker").length;
         const maxWorkers = lowMemory ? 1 : Math.max(1, Math.min(4, availableParallelism() - 1));
         const headroom = runtimeMemoryHeadroom(snapshot.limitBytes);
+        const hostRss = process.memoryUsage.rss();
+        const actualCapacity = Math.min(
+          snapshot.availableBytes - headroom,
+          snapshot.limitBytes - headroom - hostRss,
+        );
         const capacity = Math.min(
           snapshot.availableBytes - headroom - pending,
-          snapshot.limitBytes - headroom - process.memoryUsage.rss() - reserved,
+          snapshot.limitBytes - headroom - hostRss - reserved,
         );
-        if (role === "repl-worker" && workers >= maxWorkers)
-          throw new RuntimeMemoryBudgetError(role);
         const configured = configuredRuntimeHeapMb(options.nodeOptions, snapshot.availableBytes);
         const defaultHeap = resolveRuntimeHeapMb(role, snapshot.limitBytes);
         const safetyMaximum =
@@ -134,7 +162,7 @@ export function createRuntimeMemoryBudget(probe = readRuntimeMemorySnapshot) {
         const wanted = Math.floor(
           Math.min(safetyMaximum, Number.isFinite(configured) ? configured : defaultHeap),
         );
-        const minimum = Math.min(wanted, role === "agent" ? 256 : defaultHeap);
+        const minimum = Math.min(wanted, isAgentRole(role) ? 256 : defaultHeap);
         const candidates = [
           ...new Set([
             wanted,
@@ -143,23 +171,40 @@ export function createRuntimeMemoryBudget(probe = readRuntimeMemorySnapshot) {
             ),
           ]),
         ];
+        const decision: RuntimeMemoryDecision = {
+          limitBytes: snapshot.limitBytes,
+          availableBytes: snapshot.availableBytes,
+          hostRssBytes: hostRss,
+          pendingBytes: pending,
+          reservedBytes: reserved,
+          headroomBytes: headroom,
+          capacityBytes: capacity,
+          requestedHeapMb: wanted,
+          minimumReservationBytes: startupReservationBytes(role, minimum),
+        };
+        if (role === "repl-worker" && workers >= maxWorkers)
+          throw new RuntimeMemoryBudgetError(role, "worker-concurrency", decision);
         const heapMb = candidates.find(
-          (value) => value > 0 && reservationBytes(role, value) <= capacity,
+          (value) =>
+            value > 0 &&
+            fullReservationBytes(role, value) <= actualCapacity &&
+            startupReservationBytes(role, value) <= capacity,
         );
-        if (heapMb === undefined) throw new RuntimeMemoryBudgetError(role);
-        const bytes = reservationBytes(role, heapMb);
+        if (heapMb === undefined)
+          throw new RuntimeMemoryBudgetError(
+            role,
+            fullReservationBytes(role, minimum) > actualCapacity
+              ? "system-pressure"
+              : "startup-reservations",
+            decision,
+          );
+        const bytes = startupReservationBytes(role, heapMb);
         const token = Symbol(role);
         const lease = { role, bytes, observed: 0 };
         leases.set(token, lease);
         return {
           heapMb,
-          decision: {
-            limitBytes: snapshot.limitBytes,
-            availableBytes: snapshot.availableBytes,
-            pendingBytes: pending,
-            headroomBytes: headroom,
-            requestedHeapMb: wanted,
-          },
+          decision,
           reservationBytes: bytes,
           observeRss: (bytes) => {
             if (leases.has(token) && Number.isSafeInteger(bytes) && bytes >= 0)
