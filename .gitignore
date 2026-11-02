@@ -523,6 +523,9 @@ nul
 !/packages/web/test/appearance-wallpaper.test.mjs
 !/packages/web/test/fixtures/appearance-wallpaper.html
 !/packages/web/test/fixtures/appearance-wallpaper.tsx
+!/packages/web/test/wallpaper-transition.test.mjs
+!/packages/web/test/fixtures/wallpaper-transition.html
+!/packages/web/test/fixtures/wallpaper-transition.tsx
 !/packages/web/test/fixtures/backup-remote-service.ts
 !/packages/ui/src/lib/remoteTaskExecutionState.ts
 !/packages/ui/src/lib/remoteTaskExecutionState.test.ts

@@ -32,3 +32,17 @@
 .lcode-wallpaper-scope [data-wallpaper-tint="true"] {
   background-color: var(--color-background);
 }
+
+/* 旧图保持完整覆盖；仅淡入已解码的新图，避免交叉淡出时露出主题底色。 */
+.wallpaper-crossfade {
+  animation: wallpaper-crossfade 600ms ease-in-out;
+}
+
+@keyframes wallpaper-crossfade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

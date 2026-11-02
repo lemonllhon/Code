@@ -85,6 +85,11 @@ app.whenReady().then(() => {
               `http://127.0.0.1:${port}/test/fixtures/wallpaper-thought-interaction.html${dark ? "?dark" : ""}`,
             );
             await page.locator('[data-wallpaper-active="true"]').waitFor();
+            // 同一 Electron 窗口会先恢复上组 AVIF；等初始 32px 夹具完成换图后再操作。
+            await page.waitForFunction(() => {
+              const images = document.querySelectorAll('[data-testid="wallpaper-image"]');
+              return images.length === 1 && images[0].naturalWidth === 32;
+            });
             const previous = await page.getByTestId("wallpaper-image").getAttribute("src");
             assert.equal(
               await page.evaluate(

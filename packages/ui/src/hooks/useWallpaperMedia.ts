@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { WallpaperImage } from "@/store/wallpaperStorage.js";
 
-/** 自选图片只持有当前 Blob 的对象 URL，切换或卸载时释放。 */
+/** 每个已挂载图片层持有其 Blob URL；旧图在交叉淡化结束卸载时释放。 */
 export function useWallpaperMedia(image?: WallpaperImage) {
   const [still, setStill] = useState<{ image: Blob; url: string }>();
   useEffect(() => {

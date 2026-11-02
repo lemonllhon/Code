@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useWallpaper } from "@/hooks/useWallpaper.js";
-import { useWallpaperMedia } from "@/hooks/useWallpaperMedia.js";
+import { WallpaperImages } from "./WallpaperImages.js";
 import { useAemeathWallpaper } from "@/hooks/useAemeathWallpaper.js";
 import type { WallpaperRecord, WallpaperImage } from "@/store/wallpaperStorage.js";
 import { useWallpaperSlideshow } from "@/hooks/useWallpaperSlideshow.js";
@@ -34,7 +34,6 @@ function WallpaperMedia({
   reduced: boolean;
   onReady(value: boolean): void;
 }) {
-  const still = useWallpaperMedia(record.source === "custom" ? image : undefined);
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const element = video.current;
@@ -55,6 +54,8 @@ function WallpaperMedia({
       }
     };
   }, [record.source, url]);
+  if (record.source === "custom" && image)
+    return <WallpaperImages image={image} fill={fill} reduced={reduced} onReady={onReady} />;
   if (record.source === "aemeath" && url)
     return <AemeathWallpaper reduced={reduced} onReady={onReady} />;
   if (record.source === "baili" && url)
@@ -73,27 +74,7 @@ function WallpaperMedia({
         onError={() => onReady(false)}
       />
     );
-  return still ? (
-    <div
-      className="h-full w-full"
-      data-testid="wallpaper-static"
-      style={{
-        backgroundImage: `url("${still}")`,
-        backgroundPosition: "center",
-        backgroundSize: fill === "cover" || fill === "contain" ? fill : "auto",
-        backgroundRepeat: fill === "tile" ? "repeat" : "no-repeat",
-      }}
-    >
-      <img
-        src={still}
-        alt=""
-        className="h-full w-full opacity-0"
-        data-testid="wallpaper-image"
-        onLoad={() => onReady(true)}
-        onError={() => onReady(false)}
-      />
-    </div>
-  ) : null;
+  return null;
 }
 
 export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
@@ -113,6 +94,7 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
       typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
   const [ready, setReady] = useState(false);
+  const hasCustomImage = record.source === "custom" && Boolean(image);
   const enabled =
     supported && active && visible && foreground && !starting && record.source !== "none";
   useWallpaperSlideshow(enabled && !reduced);
@@ -155,7 +137,7 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
   }, [supported, appearance.panelOpacity]);
   useEffect(() => {
     setReady(false);
-  }, [record.source, image?.id, enabled]);
+  }, [record.source, hasCustomImage, enabled]);
   if (!supported) return null;
   const url =
     record.source === "baili" || record.source === "aemeath"
@@ -179,7 +161,7 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
           style={{ filter: appearance.blur ? `blur(${appearance.blur}px)` : undefined }}
         >
           <WallpaperMedia
-            key={record.source === "custom" ? image?.id : record.source}
+            key={record.source}
             record={record}
             image={image}
             fill={appearance.fill}
