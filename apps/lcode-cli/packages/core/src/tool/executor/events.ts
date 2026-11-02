@@ -69,6 +69,7 @@ export async function emitToolCallResult(
   perf: ToolExecutionTelemetry | undefined,
   skillMetadata: SkillTelemetryMetadata | undefined,
   rawOutput?: unknown,
+  outputError?: ToolExecutionResult["error"],
 ): Promise<void> {
   await deps.emitEvent({
     id: crypto.randomUUID() as any,
@@ -82,7 +83,8 @@ export async function emitToolCallResult(
       toolCallId: toolCall.id,
       ...(skillMetadata ? { skillMetadata } : {}),
       result: {
-        success: true,
+        success: !outputError,
+        ...(outputError ? { error: outputError } : {}),
         content: serialization.content,
         display,
         perf,

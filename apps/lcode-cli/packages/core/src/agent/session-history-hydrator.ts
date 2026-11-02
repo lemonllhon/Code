@@ -185,12 +185,26 @@ export async function hydrateMessageHistoryFromSession(input: {
 
         if (part.state.status === "error") {
           const persistedModelContent = part.state.metadata?.modelContent;
+          const attachmentBlocks = await Promise.all(
+            (part.state.attachments ?? []).map((attachment) =>
+              filePartToContentBlock(attachment, input.artifactStore),
+            ),
+          );
+          const media = attachmentBlocks.length
+            ? projectPersistedToolMediaContent(
+                part.state.metadata?.modelContentLayout,
+                attachmentBlocks,
+              )
+            : undefined;
           // 实时链路使用 ToolExecutionResult.modelContent，但旧恢复逻辑只重放
           // 面向 UI / 日志的 state.error；优先使用持久化字符串并兼容旧 session。
           input.history.addToolResult(
             part.callID,
             providerToolName,
-            typeof persistedModelContent === "string" ? persistedModelContent : part.state.error,
+            media ??
+              (typeof persistedModelContent === "string"
+                ? persistedModelContent
+                : part.state.error),
             false,
           );
           continue;

@@ -158,6 +158,8 @@ export interface ToolEntry extends ToolContractDeclaration {
   executionMode?: ToolExecutionMode;
   providerNative?: ProviderNativeToolSpec;
   handler: ToolHandler;
+  /** 可信注册边界解释返回值；失败仍复用原序列化通道保留结构化内容与媒体。 */
+  outputError?: (output: unknown) => ToolExecutionResult["error"];
   /** 当前 turn 模型能力对 provider descriptor 与 executor schema 的同源投影。 */
   resolveModelContract?: (context: ToolExecutionModelContext) => {
     description?: string;

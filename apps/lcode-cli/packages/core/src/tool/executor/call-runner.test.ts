@@ -55,6 +55,35 @@ function executor(entry: Partial<ToolEntry>, options: Partial<ToolExecutorOption
   };
 }
 
+test("a returned-failure hook exception cannot invoke the failure hook or handler twice", async () => {
+  let calls = 0,
+    hooks = 0;
+  const setup = executor(
+    {
+      handler: async () => {
+        calls++;
+        return { failed: true };
+      },
+      outputError: () => ({ type: "tool_execution_failed", message: "fixture returned failure" }),
+    },
+    {
+      hookRunner: {
+        run: async (input: { hookEventName: string }) => {
+          if (input.hookEventName === "PostToolUseFailure") {
+            hooks++;
+            throw new Error("fixture hook failed");
+          }
+          return { additionalContexts: [] };
+        },
+      } as never,
+    },
+  );
+  const result = await setup.executor.execute({ id: "fixture-error", name: "TestTool", input: {} });
+  assert.equal(result.success, false);
+  assert.equal(calls, 1);
+  assert.equal(hooks, 1);
+});
+
 test("MCP-owned projectMemberId reaches its own handler unchanged and never enters native routing", async () => {
   for (const routed of [false, true]) {
     let routeCalls = 0;

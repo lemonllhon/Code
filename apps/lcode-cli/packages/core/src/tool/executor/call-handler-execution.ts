@@ -16,18 +16,9 @@ import {
 import type { HookRunResult } from "../../hooks/types.js";
 import type { ExecutableToolCall, ToolEntry, ToolExecutionResult } from "../types.js";
 import type { BackgroundTaskTracker } from "./background-tasks.js";
-import {
-  createErrorResult,
-  createToolHandlerFailureError,
-  isToolHandlerFailure,
-  isToolHandlerFailureError,
-} from "./errors.js";
-import { emitToolCallError, emitToolCallResult, emitToolCallStarted } from "./events.js";
-import {
-  formatHookAdditionalContexts,
-  runPostToolUseFailureHooks,
-  runPostToolUseHooks,
-} from "./hook-flow.js";
+import { createToolHandlerFailureError, isToolHandlerFailure } from "./errors.js";
+import { emitToolCallResult, emitToolCallStarted } from "./events.js";
+import { runPostToolUseFailureHooks, runPostToolUseHooks } from "./hook-flow.js";
 import { resolveToolCallCapabilityFlags } from "./permission-capability.js";
 import { createMcpToolDisplay, createToolResultDisplay } from "./result-display.js";
 import { appendHookAdditionalContexts, serializeOutput } from "./result-serialization.js";
@@ -38,7 +29,7 @@ import {
   observeToolAdmissionClock,
   resolveTimeoutMs,
 } from "./timeout.js";
-import { withAutomationCreateLimitTurnStop, withTerminalToolTurnStop } from "./turn-control.js";
+import { withTerminalToolTurnStop } from "./turn-control.js";
 import { mergeToolExecutionTelemetry, readToolExecutionTelemetry } from "../handlers/tool-perf.js";
 import type { ToolExecuteOptions, ToolExecutorDeps } from "./types.js";
 import { validateOutput } from "./validation.js";
@@ -48,6 +39,8 @@ import {
   acquireAuthorizedToolResources,
   type ToolAuthorization,
 } from "./permission-execution-admission.js";
+
+import { finishHandlerFailure } from "./call-handler-failure.js";
 
 export interface ToolHandlerExecutionInput {
   deps: ToolExecutorDeps;
@@ -108,6 +101,7 @@ export async function executeAdmittedToolHandler(
   let capabilityDiscovery: ToolExecutionResult["capabilityDiscovery"];
   let failureStage: "handler" | "serialize" | "post_hook" = "handler";
   let skillTelemetryMetadata: SkillTelemetryMetadata | undefined;
+  let failureHookInvoked = false;
 
   try {
     // 准入早于 started 事件；handler 超时返回后仍可能在清理，锁必须由真实 handler 的 finally 释放。
@@ -238,6 +232,7 @@ export async function executeAdmittedToolHandler(
       throw createToolHandlerFailureError(canonicalToolCall, output);
     }
     validateOutput(output, entry);
+    const outputError = entry.outputError?.(output);
     // node_repl 同时承载 Browser Use 与 CUA，不能在注册时把整个 server 标成 official。
     // CUA SDK 结果带 producer integrity metadata 时，才为本次序列化临时打开原子帧保护；
     // 否则通用 resultBudget 会截断/重排 image_ref，或非 authority 路径会把引用剥掉。
@@ -252,15 +247,31 @@ export async function executeAdmittedToolHandler(
       executionAbortController.signal,
     );
     failureStage = "post_hook";
-    const postToolHookResult = await runPostToolUseHooks(
-      deps,
-      canonicalToolCall,
-      executionInput,
-      output,
-      serialization.artifactPath,
-      traceContext,
-      options?.signal,
-    );
+    let postToolHookResult: HookRunResult;
+    if (outputError) {
+      // 失败 Hook 自身异常也不能再次触发同一 Hook，避免重复副作用与丢失终态。
+      failureHookInvoked = true;
+      postToolHookResult = await runPostToolUseFailureHooks(
+        deps,
+        canonicalToolCall,
+        executionInput,
+        createCoreError(CoreErrorType.ToolExecutionFailed, outputError.message, {
+          recoverable: true,
+        }),
+        traceContext,
+        options?.signal,
+      );
+    } else {
+      postToolHookResult = await runPostToolUseHooks(
+        deps,
+        canonicalToolCall,
+        executionInput,
+        output,
+        serialization.artifactPath,
+        traceContext,
+        options?.signal,
+      );
+    }
     serialization = appendHookAdditionalContexts(
       serialization,
       [...preToolHookResult.additionalContexts, ...postToolHookResult.additionalContexts],
@@ -298,7 +309,8 @@ export async function executeAdmittedToolHandler(
       {
         toolCallId: canonicalToolCall.id,
         toolName: canonicalToolCall.name,
-        success: true,
+        success: !outputError,
+        ...(outputError ? { error: outputError } : {}),
         output,
         display,
         modelContent: finalModelContent,
@@ -324,100 +336,51 @@ export async function executeAdmittedToolHandler(
       perf,
       skillTelemetryMetadata,
       output,
+      outputError,
     );
 
-    await backgroundTasks.trackBackgroundTask(canonicalToolCall, output, traceContext, turnId);
+    if (!outputError)
+      await backgroundTasks.trackBackgroundTask(canonicalToolCall, output, traceContext, turnId);
 
-    deps.logger?.info("Tool call completed", {
-      ...traceContextToLogContext(traceContext),
-      durationMs,
-      event: "tool.call.completed",
-      module: "core.tool.executor",
-      status: "completed",
-      toolCallId: canonicalToolCall.id,
-      toolName: canonicalToolCall.name,
-    });
-
-    telemetry?.setOutputBytes(serialization.returnedBytes);
-    telemetry?.setOutputTruncated(serialization.truncated);
-    telemetry?.finishCompleted();
-    return result;
-  } catch (error) {
-    const durationMs = Date.now() - startTime;
-    const failureHookResult = await runPostToolUseFailureHooks(
-      deps,
-      canonicalToolCall,
-      executionInput,
-      error,
-      traceContext,
-      options?.signal,
-    );
-    let result = createErrorResult(
-      canonicalToolCall,
-      error instanceof Error ? error : new Error(String(error)),
-      durationMs,
-    );
-    const baseModelContent = result.error
-      ? isToolHandlerFailureError(error) && typeof result.modelContent === "string"
-        ? result.modelContent
-        : result.error.message
-      : undefined;
-    if (failureHookResult.additionalContexts.length > 0 && baseModelContent) {
-      result.modelContent = [
-        baseModelContent,
-        formatHookAdditionalContexts([
-          ...preToolHookResult.additionalContexts,
-          ...failureHookResult.additionalContexts,
-        ]),
-      ].join("\n\n");
-    } else if (preToolHookResult.additionalContexts.length > 0 && baseModelContent) {
-      result.modelContent = [
-        baseModelContent,
-        formatHookAdditionalContexts(preToolHookResult.additionalContexts),
-      ].join("\n\n");
-    }
-    result = withAutomationCreateLimitTurnStop(result, {
-      error,
-      toolName: canonicalToolCall.name,
-    });
-
-    // Skill 已解析成功后，serialize/post_hook 仍可能失败；错误事件也要保留
-    // resolved metadata，否则失败的 Skill agent_step 无法归因到具体 skill。
-    await emitToolCallError(
-      deps,
-      canonicalToolCall.id,
-      traceContext,
-      turnId,
-      result.error,
-      skillTelemetryMetadata,
-    );
-
-    deps.logger?.error(
-      "Tool call failed",
-      error instanceof Error ? error : new Error(String(error)),
+    deps.logger?.[outputError ? "warn" : "info"](
+      outputError ? "Tool call returned failure" : "Tool call completed",
       {
         ...traceContextToLogContext(traceContext),
         durationMs,
-        event: "tool.call.failed",
+        event: outputError ? "tool.call.failed" : "tool.call.completed",
         module: "core.tool.executor",
-        status: "failed",
+        status: outputError ? "failed" : "completed",
         toolCallId: canonicalToolCall.id,
         toolName: canonicalToolCall.name,
       },
     );
 
-    if (options?.signal?.aborted || result.error?.type === CoreErrorType.ToolCancelled) {
-      telemetry?.finishCancelled("abort_signal");
-    } else {
+    telemetry?.setOutputBytes(serialization.returnedBytes);
+    telemetry?.setOutputTruncated(serialization.truncated);
+    if (outputError)
       telemetry?.finishFailed(
-        failureStage,
-        errorCategoryForToolError(result.error?.type),
-        // 原始异常只交给 Telemetry 做受控脱敏；result.error 是面向业务协议重新包装后的错误，
-        // 不能覆盖 Trace 中用于定位根因的 source message/type/code。
-        error,
+        "handler",
+        errorCategoryForToolError(outputError.type),
+        new Error(outputError.message),
       );
-    }
+    else telemetry?.finishCompleted();
     return result;
+  } catch (error) {
+    return finishHandlerFailure({
+      deps,
+      canonicalToolCall,
+      executionInput,
+      error,
+      traceContext,
+      turnId,
+      signal: options?.signal,
+      startTime,
+      preToolHookResult,
+      skillTelemetryMetadata,
+      telemetry,
+      failureStage,
+      failureHookInvoked,
+    });
   } finally {
     if (!handlerStarted) {
       releaseExecution?.();

@@ -2,6 +2,7 @@ import { formatMcpToolResult } from "./result-content.js";
 // MCP tool bridge - projects MCP descriptors into core tool entries
 
 import {
+  CoreErrorType,
   type JsonSchema,
   type McpPort,
   type McpToolDescriptor,
@@ -244,6 +245,15 @@ function createMcpToolEntry(
       });
     },
     formatModelContent: (output) => formatMcpToolResult(output),
+    // MCP 的业务失败不会抛异常；必须在注册边界传递事实，不能让 executor 猜测错误文字。
+    outputError: (output) =>
+      output && typeof output === "object" && "isError" in output && output.isError === true
+        ? {
+            type: CoreErrorType.ToolExecutionFailed,
+            code: "mcp_tool_error",
+            message: "MCP tool returned an error.",
+          }
+        : undefined,
   };
 }
 

@@ -1,5 +1,4 @@
 import {
-  modelMessageContentToText,
   LCODE_MCP_ERROR_PRESENTATION_MESSAGE_ONLY,
   LCODE_MCP_ERROR_PRESENTATION_META_KEY,
   type McpToolCallResult,
@@ -39,7 +38,9 @@ export function formatMcpToolResult(output: unknown): ModelMessageContent {
   return typeof errorPresentation === "string" &&
     errorPresentation === LCODE_MCP_ERROR_PRESENTATION_MESSAGE_ONLY
     ? content
-    : `MCP tool returned an error:\n${modelMessageContentToText(content)}`;
+    : typeof content === "string"
+      ? `MCP tool returned an error:\n${content}`
+      : [{ type: "text", text: "MCP tool returned an error:" }, ...content];
 }
 
 function formatContentBlock(block: Record<string, unknown>): ModelMessageContentBlock[] {

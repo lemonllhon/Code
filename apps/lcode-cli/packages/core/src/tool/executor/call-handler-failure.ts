@@ -1,0 +1,124 @@
+import {
+  CoreErrorType,
+  traceContextToLogContext,
+  type TraceContext,
+  type TurnId,
+  type SkillTelemetryMetadata,
+  type ToolExecutionSpanWriter,
+} from "@lcode/contracts";
+import type { ExecutableToolCall, ToolExecutionResult } from "../types.js";
+import type { ToolExecutorDeps } from "./types.js";
+import type { HookRunResult } from "../../hooks/types.js";
+import { createErrorResult, isToolHandlerFailureError } from "./errors.js";
+import { runPostToolUseFailureHooks, formatHookAdditionalContexts } from "./hook-flow.js";
+import { emitToolCallError } from "./events.js";
+import { withAutomationCreateLimitTurnStop } from "./turn-control.js";
+import { errorCategoryForToolError } from "./call-result-policy.js";
+
+export async function finishHandlerFailure(input: {
+  deps: ToolExecutorDeps;
+  canonicalToolCall: ExecutableToolCall;
+  executionInput: unknown;
+  error: unknown;
+  traceContext: TraceContext;
+  turnId: TurnId | undefined;
+  signal: AbortSignal | undefined;
+  startTime: number;
+  preToolHookResult: HookRunResult;
+  skillTelemetryMetadata: SkillTelemetryMetadata | undefined;
+  telemetry: ToolExecutionSpanWriter | undefined;
+  failureStage: "handler" | "serialize" | "post_hook";
+  failureHookInvoked: boolean;
+}): Promise<ToolExecutionResult> {
+  const {
+    deps,
+    canonicalToolCall,
+    executionInput,
+    error,
+    traceContext,
+    turnId,
+    signal,
+    startTime,
+    preToolHookResult,
+    skillTelemetryMetadata,
+    telemetry,
+    failureStage,
+  } = input;
+  const durationMs = Date.now() - startTime;
+  const failureHookResult = input.failureHookInvoked
+    ? { additionalContexts: [] }
+    : await runPostToolUseFailureHooks(
+        deps,
+        canonicalToolCall,
+        executionInput,
+        error,
+        traceContext,
+        signal,
+      );
+  let result = createErrorResult(
+    canonicalToolCall,
+    error instanceof Error ? error : new Error(String(error)),
+    durationMs,
+  );
+  const baseModelContent = result.error
+    ? isToolHandlerFailureError(error) && typeof result.modelContent === "string"
+      ? result.modelContent
+      : result.error.message
+    : undefined;
+  if (failureHookResult.additionalContexts.length > 0 && baseModelContent) {
+    result.modelContent = [
+      baseModelContent,
+      formatHookAdditionalContexts([
+        ...preToolHookResult.additionalContexts,
+        ...failureHookResult.additionalContexts,
+      ]),
+    ].join("\n\n");
+  } else if (preToolHookResult.additionalContexts.length > 0 && baseModelContent) {
+    result.modelContent = [
+      baseModelContent,
+      formatHookAdditionalContexts(preToolHookResult.additionalContexts),
+    ].join("\n\n");
+  }
+  result = withAutomationCreateLimitTurnStop(result, {
+    error,
+    toolName: canonicalToolCall.name,
+  });
+
+  // Skill 已解析成功后，serialize/post_hook 仍可能失败；错误事件也要保留
+  // resolved metadata，否则失败的 Skill agent_step 无法归因到具体 skill。
+  await emitToolCallError(
+    deps,
+    canonicalToolCall.id,
+    traceContext,
+    turnId,
+    result.error,
+    skillTelemetryMetadata,
+  );
+
+  deps.logger?.error(
+    "Tool call failed",
+    error instanceof Error ? error : new Error(String(error)),
+    {
+      ...traceContextToLogContext(traceContext),
+      durationMs,
+      event: "tool.call.failed",
+      module: "core.tool.executor",
+      status: "failed",
+      toolCallId: canonicalToolCall.id,
+      toolName: canonicalToolCall.name,
+    },
+  );
+
+  if (signal?.aborted || result.error?.type === CoreErrorType.ToolCancelled) {
+    telemetry?.finishCancelled("abort_signal");
+  } else {
+    telemetry?.finishFailed(
+      failureStage,
+      errorCategoryForToolError(result.error?.type),
+      // 原始异常只交给 Telemetry 做受控脱敏；result.error 是面向业务协议重新包装后的错误，
+      // 不能覆盖 Trace 中用于定位根因的 source message/type/code。
+      error,
+    );
+  }
+  return result;
+}

@@ -36,6 +36,8 @@ export interface ToolStateError {
   input: Record<string, unknown>;
   error: string;
   metadata?: Record<string, unknown>;
+  /** 已返回业务错误仍可能包含模型可见媒体；复用成功结果的 artifact/layout。 */
+  attachments?: FilePart[];
   time: {
     start: number;
     end: number;

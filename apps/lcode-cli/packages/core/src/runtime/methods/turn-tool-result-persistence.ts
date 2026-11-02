@@ -58,20 +58,18 @@ export async function persistModelStepToolResults(
     const projectedResultToolName = projectToolNameForNonEmptyBoundary(result.toolName);
     const persisted = toolParts.get(result.toolCallId);
     if (persisted) {
-      const mediaPersistence = result.success
-        ? await persistToolResultMediaAttachments({
-            artifactStore: this.artifactStore,
-            assistantMessageId: options.assistantMessageId,
-            content: modelContentForToolResult(result),
-            sessionId: this.sessionId,
-            sessionStore: this.sessionStore,
-            signal: state.turnAbortSignal,
-            toolCallId: result.toolCallId,
-            toolName: result.toolName,
-            traceContext: options.modelTraceContext,
-            turnId: state.turnId,
-          })
-        : undefined;
+      const mediaPersistence = await persistToolResultMediaAttachments({
+        artifactStore: this.artifactStore,
+        assistantMessageId: options.assistantMessageId,
+        content: modelContentForToolResult(result),
+        sessionId: this.sessionId,
+        sessionStore: this.sessionStore,
+        signal: state.turnAbortSignal,
+        toolCallId: result.toolCallId,
+        toolName: result.toolName,
+        traceContext: options.modelTraceContext,
+        turnId: state.turnId,
+      });
       assertTurnRequestBranch(this, state.turnRequestState);
       await this.persistPart(
         {
@@ -105,16 +103,17 @@ export async function persistModelStepToolResults(
                 status: "error",
                 input: persisted.input,
                 error: result.error?.message ?? content,
-                // state.error 面向 UI / 日志，可能比模型实际收到的
-                // modelContent 更笼统；仅附加保存 string 内容供冷恢复精确重放。
+                // 返回失败也可能携带结构化内容和媒体；冷恢复必须保留同一反馈，不能只剩通用错误。
                 metadata: {
                   ...mcpToolPartMetadata(
                     this.registry.getMetadata(result.toolName)?.mcpPresentation,
                   ),
-                  ...(typeof result.modelContent === "string"
-                    ? { modelContent: result.modelContent }
+                  modelContent: content,
+                  ...(mediaPersistence
+                    ? { modelContentLayout: mediaPersistence.modelContentLayout }
                     : {}),
                 },
+                ...(mediaPersistence ? { attachments: mediaPersistence.attachments } : {}),
                 time: {
                   start: result.startedAt.getTime(),
                   end: result.completedAt.getTime(),
