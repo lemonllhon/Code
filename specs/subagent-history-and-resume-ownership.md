@@ -1,5 +1,11 @@
 # 子会话历史读取与恢复所有权
 
+## 2026-11-02：子智能体具体输出的追加调查
+
+用户截图显示只读 child tab 有输入和工作中状态，但没有具体输出。截图不能证明模型没有产出，也不能证明历史恢复失败；当前源码已有 raw child event 转发，需通过生产 gateway 的中途订阅回归和现场 session/version 区分。验收包含：打开前正文和打开后增量连续、工具调度/结果内容可读、Desktop continuous 与手机 replayable 均沿父 Runtime 的同一 eventStore/topic，关闭再打开不另起 runtime。不能靠重复启动子智能体或定时刷新伪装修复；保留 workspace identity、attachment 与 stale run 校验。
+
+当前两种交付模式的生产 gateway 中途订阅测试均通过，能连续读取正文和具体工具结果，无新 runtime；这只是基础路径验证，截图对应现场尚未复现，未宣称已经修复。等待对应父会话和应用版本继续关联。
+
 ## 产品规则
 
 打开 live/cold subagent_child 或 workflow_child 详情只重建投影，不创建 app/runtime、Browser scope、模型请求或 workflow run。publisher 和历史 metadata 不代表执行权限。根交互会话经原 READY 单飞恢复，候选未就绪时不能接受执行命令。
