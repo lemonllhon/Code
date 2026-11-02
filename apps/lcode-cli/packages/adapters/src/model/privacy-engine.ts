@@ -1,12 +1,20 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { findPrivacyMatches, escapePrivacyLiteral } from "@lcode/shared/privacy-rules";
 import type { EffectiveProviderExecutionPolicy } from "@lcode/shared/provider-execution-policy";
+import {
+  compactPrivacyPrefix,
+  loadPrivacyPrefix,
+  privacyPrefixBytes,
+  readPrivacyPrefix,
+  type PrivacyEdit,
+  type PrivacyPrefix,
+} from "./privacy-prefix.js";
 
 type Policy = EffectiveProviderExecutionPolicy["privacy"];
 export interface PrivacyEngineState {
   seed: string;
   values: [string, string][];
-  sent: [string, string | null][];
+  sent: [string, PrivacyPrefix][];
 }
 const PREFIX = "{{LCODE_";
 const TOKEN = /\{\{LCODE_[A-Z]+_[a-f0-9]{32}\}\}/gu;
@@ -41,7 +49,7 @@ export class PrivacyEngine {
   readonly policy: Policy;
   readonly seed: string;
   private values = new Map<string, string>();
-  private sent = new Map<string, string | null>();
+  private sent = new Map<string, PrivacyPrefix>();
   private tokens = new Map<string, string>();
   private bytes = 0;
   hits = 0;
@@ -65,25 +73,31 @@ export class PrivacyEngine {
       engine.tokens.set(value, token);
     }
     for (const [source, target] of state.sent) {
+      if (typeof source !== "string" || !/^[a-f0-9]{64}$/u.test(source))
+        throw new Error("Invalid privacy prefix recovery");
+      const prefix = loadPrivacyPrefix(target);
       if (
-        typeof source !== "string" ||
-        !/^[a-f0-9]{64}$/u.test(source) ||
-        (target !== null && typeof target !== "string")
+        prefix &&
+        typeof prefix === "object" &&
+        "edits" in prefix &&
+        prefix.edits.some(([, , token]) => !engine.values.has(token))
       )
         throw new Error("Invalid privacy prefix recovery");
-      engine.reserve(source, target ?? "");
-      engine.sent.set(source, target);
+      engine.reserveBytes(Buffer.byteLength(source) + privacyPrefixBytes(prefix));
+      engine.sent.set(source, prefix);
     }
     return engine;
   }
   snapshot(): PrivacyEngineState {
-    return { seed: this.seed, values: [...this.values], sent: [...this.sent] };
+    return { seed: this.seed, values: [...this.values], sent: structuredClone([...this.sent]) };
   }
   get distinct(): number {
     return this.values.size;
   }
   private reserve(a: string, b: string) {
-    const size = Buffer.byteLength(a) + Buffer.byteLength(b);
+    this.reserveBytes(Buffer.byteLength(a) + Buffer.byteLength(b));
+  }
+  private reserveBytes(size: number) {
     if (this.bytes + size > MAX_BYTES) throw new Error("Privacy recovery budget exceeded");
     this.bytes += size;
   }
@@ -126,17 +140,26 @@ export class PrivacyEngine {
       .update(text)
       .digest("hex");
     if (this.sent.has(sourceKey)) {
-      const prior = this.sent.get(sourceKey);
+      const cached = this.sent.get(sourceKey)!;
+      const prior = readPrivacyPrefix(cached, text);
       const counts = new Map<string, number>();
-      for (const match of (prior ?? text).matchAll(TOKEN))
+      for (const match of prior.matchAll(TOKEN))
         counts.set(match[0], (counts.get(match[0]) ?? 0) + 1);
       // 旧投影会把 API_KEY={{已知占位符}} 的占位符前半截再次替换；只退休此类损坏缓存。
       if (
         [...expected].every(([token, count]) => (counts.get(token) ?? 0) >= count) &&
         [...counts.keys()].every((token) => this.values.has(token))
       ) {
-        if (commit && prior) this.hits += (prior.match(TOKEN) ?? []).length;
-        return prior ?? text;
+        if (commit) {
+          this.hits += (prior.match(TOKEN) ?? []).length;
+          // 原因：旧缓存复制整份输出会在长会话耗尽恢复预算；只转换可无损重放的前缀。
+          const compact = compactPrivacyPrefix(text, prior, this.values);
+          if (compact !== undefined && privacyPrefixBytes(compact) <= privacyPrefixBytes(cached)) {
+            this.bytes += privacyPrefixBytes(compact) - privacyPrefixBytes(cached);
+            this.sent.set(sourceKey, compact);
+          }
+        }
+        return prior;
       }
     }
     const spans: Span[] = findPrivacyMatches(text, this.policy);
@@ -163,6 +186,7 @@ export class PrivacyEngine {
     let end = 0,
       result = "";
     // 占位符是协议原子，正则只能改写其外围明文；block 规则仍由上面的原规则检查。
+    const edits: PrivacyEdit[] = [];
     for (const span of literalSpans(text, spans, placeholders)) {
       if (span.start < end) continue;
       const existing = this.tokens.get(span.value);
@@ -178,6 +202,7 @@ export class PrivacyEngine {
         this.tokens.set(span.value, token);
       }
       result += text.slice(end, span.start) + token;
+      edits.push([span.start, span.end, token]);
       end = span.end;
       if (commit) this.hits++;
     }
@@ -185,17 +210,21 @@ export class PrivacyEngine {
     // 未命中只保存带密钥摘要，不复制原文；后续新发现也不能改写已发送历史前缀。
     if (commit) {
       const prior = this.sent.get(sourceKey);
+      const prefix: PrivacyPrefix = result === text ? null : { edits };
       const delta =
-        Buffer.byteLength(result === text ? "" : result) -
-        Buffer.byteLength(prior ?? "") +
+        privacyPrefixBytes(prefix) -
+        privacyPrefixBytes(prior ?? null) +
         (this.sent.has(sourceKey) ? 0 : Buffer.byteLength(sourceKey));
       if (this.bytes + delta > MAX_BYTES) throw new Error("Privacy recovery budget exceeded");
       this.bytes += delta;
-      this.sent.set(sourceKey, result === text ? null : result);
+      this.sent.set(sourceKey, prefix);
     }
     return result;
   }
   restore(text: string, strict = false, json = false): string {
+    // 原因：已知映射的真实值可以含字面 LCODE 前缀；只验证模型给出的语法，不二次解释还原后的明文。
+    if (strict && text.replace(TOKEN, "").includes(PREFIX))
+      throw new Error("Unknown privacy placeholder");
     const restored = text.replace(TOKEN, (token) => {
       const value = this.values.get(token);
       if (value === undefined) {
@@ -204,7 +233,6 @@ export class PrivacyEngine {
       }
       return json ? JSON.stringify(value).slice(1, -1) : value;
     });
-    if (strict && restored.includes(PREFIX)) throw new Error("Unknown privacy placeholder");
     return restored;
   }
 }

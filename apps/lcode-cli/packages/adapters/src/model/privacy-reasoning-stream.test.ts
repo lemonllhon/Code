@@ -163,25 +163,56 @@ test("cancellation discards unresolved reasoning and closes the original iterato
   assert.equal(closed, true);
 });
 
-for (const budget of ["bytes", "events"])
-  test(`reasoning ${budget} budget is bounded and retires its original iterator`, async (t) => {
+test("reasoning byte budget is bounded and retires its original iterator", async (t) => {
+  const f = await replayFixture(t);
+  let closed = false;
+  f.reply.stream = async function* () {
+    try {
+      yield { type: "reasoning_start", id: "r" };
+      yield { type: "reasoning_delta", id: "r", text: "x".repeat(8_000_001) };
+    } finally {
+      closed = true;
+    }
+  };
+  await assert.rejects(
+    collect(f.wrap().streamText(request)),
+    /Privacy reasoning buffer budget exceeded/u,
+  );
+  assert.equal(closed, true);
+});
+
+for (const signed of [false, true])
+  test(`more than 20000 small reasoning chunks retain their exact order (${signed ? "signed" : "unsigned"})`, async (t) => {
     const f = await replayFixture(t);
-    let closed = false;
+    const chunks = 22_000;
     f.reply.stream = async function* () {
-      try {
-        yield { type: "reasoning_start", id: "r" };
-        if (budget === "bytes")
-          yield { type: "reasoning_delta", id: "r", text: "x".repeat(8_000_001) };
-        else for (let i = 0; i < 20_001; i++) yield { type: "reasoning_delta", id: "r", text: "x" };
-      } finally {
-        closed = true;
-      }
+      yield { type: "reasoning_start", id: "long" };
+      for (let index = 0; index < chunks; index++)
+        yield { type: "reasoning_delta", id: "long", text: "x" };
+      yield {
+        type: "reasoning_end",
+        id: "long",
+        ...(signed ? { providerMetadata: { anthropic: { signature: "fixture-signature" } } } : {}),
+      };
+      yield { type: "finish", finishReason: "stop", usage: { outputTokens: chunks } };
     };
-    await assert.rejects(
-      collect(f.wrap().streamText(request)),
-      /Privacy reasoning buffer budget exceeded/u,
+    const events = await collect(f.wrap().streamText(request));
+    assert.equal(events.length, chunks + 3);
+    assert.equal(events[0]?.type, "reasoning_start");
+    assert.equal(events.at(-1)?.type, "finish");
+    assert.equal(
+      events
+        .filter((e) => e.type === "reasoning_delta")
+        .map((e) => (e.type === "reasoning_delta" ? e.text : ""))
+        .join(""),
+      "x".repeat(chunks),
     );
-    assert.equal(closed, true);
+    if (signed)
+      assert.deepEqual(events.at(-2), {
+        type: "reasoning_end",
+        id: "long",
+        providerMetadata: { anthropic: { signature: "fixture-signature" } },
+      });
   });
 
 test("a provider exception cannot flush unfinished reasoning as restored history", async (t) => {
