@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Logger, ModelStreamEvent } from "@lcode/contracts";
 import { normalizeModelToolInput } from "./tool-input-normalization.js";
-import { normalizeToolCalls, normalizeToolResults } from "./runner-normalization.js";
+import {
+  normalizeToolCalls,
+  normalizeToolResults,
+  toModelStreamEvent,
+} from "./runner-normalization.js";
 import { runStreamText } from "./runner-stream.js";
 import type { AiSdkModelRuntime, ResolvedAiSdkModel } from "./runner-runtime.js";
 
@@ -149,3 +153,21 @@ for (const finishReason of ["error", "length"]) {
     assert.doesNotMatch(JSON.stringify(parseWarnings), /private fixture content|fixture\.txt/);
   });
 }
+
+test("only provider-executed image results enter the model stream", () => {
+  const chunk = {
+    type: "tool-result",
+    toolCallId: "generated",
+    toolName: "image_generation",
+    providerExecuted: true,
+    input: {},
+    output: { result: "fixture" },
+  } as const;
+  assert.deepEqual(toModelStreamEvent(chunk), {
+    type: "provider_image_result",
+    id: "generated",
+    output: chunk.output,
+  });
+  assert.equal(toModelStreamEvent({ ...chunk, providerExecuted: false }), undefined);
+  assert.equal(toModelStreamEvent({ ...chunk, toolName: "web_search" }), undefined);
+});

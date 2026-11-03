@@ -115,6 +115,11 @@ export type ModelStreamEvent =
       id: string;
     }
   | {
+      type: "provider_image_result";
+      id: string;
+      output: unknown;
+    }
+  | {
       type: "tool_call";
       toolCall: ModelToolCall;
     }

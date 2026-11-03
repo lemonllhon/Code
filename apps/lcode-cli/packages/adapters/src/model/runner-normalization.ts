@@ -163,6 +163,11 @@ export function toModelStreamEvent(chunk: TextStreamPart<ToolSet>): ModelStreamE
         id: chunk.id,
       };
 
+    case "tool-result":
+      return chunk.providerExecuted && chunk.toolName === "image_generation"
+        ? { type: "provider_image_result", id: chunk.toolCallId, output: chunk.output }
+        : undefined;
+
     case "tool-call": {
       return {
         type: "tool_call",

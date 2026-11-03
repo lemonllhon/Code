@@ -8,6 +8,8 @@ import { getOrCreateReasoningBlock } from "./reasoning-stream.js";
 import type { Model, ModelInvocationContext, ModelRequest } from "../deps.js";
 import { validateModelStreamResult } from "./model-stream-result.js";
 
+import { GENERATED_IMAGE_TOOL, persistGeneratedImages } from "./provider-generated-images.js";
+
 const TOOL_INPUT_STREAM_DELTA_FALLBACK_FLUSH_CHARS = 4096;
 
 function hasToolInputLineBreak(value: string): boolean {
@@ -46,6 +48,9 @@ export async function consumeModelTextStream(
   const reasoningById = new Map<string, ModelReasoningContentBlock>();
   const toolCalls: ModelToolCall[] = [];
   const toolCallIds = new Set<string>();
+  const generatedImageInputIds = new Set<string>();
+  const generatedImageCallIds = new Set<string>();
+  const generatedImageResults = new Map<string, unknown>();
   const toolInputDeltaBuffers = new Map<ToolCallId, string>();
   const publishStreamSnapshot = () => options.onStreamSnapshot?.({ reasoning, text });
   const streamingEventQueue = createModelStreamingEventQueue({
@@ -214,6 +219,11 @@ export async function consumeModelTextStream(
 
         case "tool_input_start": {
           const toolCallId = event.id as ToolCallId;
+          // 提供商图片没有本地工具终态，直接展示附件可避免留下误报失败的工具卡片。
+          if (event.providerExecuted && event.toolName === GENERATED_IMAGE_TOOL) {
+            generatedImageInputIds.add(toolCallId);
+            break;
+          }
           toolInputDeltaBuffers.delete(toolCallId);
           this.logger?.debug("Model streaming tool input started", {
             ...traceContextToLogContext(options.traceContext),
@@ -236,11 +246,14 @@ export async function consumeModelTextStream(
         }
 
         case "tool_input_delta": {
-          await appendToolInputDelta(event.id as ToolCallId, event.delta);
+          if (!generatedImageInputIds.has(event.id)) {
+            await appendToolInputDelta(event.id as ToolCallId, event.delta);
+          }
           break;
         }
 
         case "tool_input_end": {
+          if (generatedImageInputIds.has(event.id)) break;
           await flushToolInputDelta(event.id as ToolCallId);
           this.logger?.debug("Model streaming tool input ended", {
             ...traceContextToLogContext(options.traceContext),
@@ -290,6 +303,11 @@ export async function consumeModelTextStream(
             toolCallId: toolCall.id,
             toolName: toolCall.name,
           });
+          if (toolCall.providerExecuted && toolCall.name === GENERATED_IMAGE_TOOL) {
+            generatedImageCallIds.add(toolCall.id);
+            options.onStreamToolCall?.(toolCall);
+            break;
+          }
           await enqueueStreamingEventAndDrain({
             assistantMessageId: options.assistantMessageId,
             delta: "",
@@ -303,10 +321,34 @@ export async function consumeModelTextStream(
           break;
         }
 
+        case "provider_image_result": {
+          generatedImageResults.set(event.id, event.output);
+          break;
+        }
+
         case "finish": {
           finishReason = event.finishReason;
           usage = event.usage;
           providerMetadata = event.providerMetadata;
+          if (generatedImageResults.size > 0) {
+            const images = await persistGeneratedImages(
+              this,
+              options,
+              generatedImageCallIds,
+              generatedImageResults,
+            );
+            if (images.length > 0) {
+              const delta = (text ? "\n\n" : "") + images.join("\n\n");
+              text += delta;
+              publishStreamSnapshot();
+              await enqueueStreamingEvent({
+                assistantMessageId: options.assistantMessageId,
+                delta,
+                done: false,
+                kind: "text_delta",
+              });
+            }
+          }
           await flushAllToolInputDeltas();
           await enqueueStreamingEventAndDrain({
             assistantMessageId: options.assistantMessageId,

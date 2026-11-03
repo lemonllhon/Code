@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { createNodeToolArtifactStore } from "@lcode/adapters/storage";
 import {
   createTraceId,
+  SessionEventType,
+  type SessionEvent,
   type FilePart,
   type MessageId,
   type PartId,
@@ -13,6 +15,7 @@ import {
   type MessageWithParts,
 } from "@lcode/contracts";
 import {
+  createToolArtifactUri,
   extractMarkdownArtifactImageRefs,
   rewriteMarkdownArtifactImageSources,
   decodeMarkdownArtifactImageSource,
@@ -129,4 +132,39 @@ test("legacy artifact reads, stats, snapshots and Markdown retain session author
   );
   assert.ok(resolveReadableMediaAttachment(publisher, sessionId, uri));
   assert.equal(resolveReadableMediaAttachment(publisher, "other-session", uri), null);
+});
+
+test("generated image references reach continuous clients and reconnecting replayable clients", () => {
+  const sessionId = "fixture";
+  const publisher = new ConversationTopicPublisher(sessionId, "epoch");
+  const ref = createToolArtifactUri(sessionId, "tool-result-generated");
+  let sequenceNumber = 0;
+  const ingest = (type: SessionEvent["type"], payload: unknown) => {
+    sequenceNumber += 1;
+    publisher.ingest({
+      id: `event-${sequenceNumber}`,
+      sessionId,
+      turnId: "turn",
+      traceId: "trace",
+      timestamp: new Date(sequenceNumber * 10),
+      sequenceNumber,
+      type,
+      payload,
+    } as SessionEvent);
+  };
+  ingest(SessionEventType.TurnStarted, { turnNumber: 1, messageId: "user", input: "Draw" });
+  const base = { logEpoch: "epoch", seq: publisher.getSnapshot().seq };
+  const markdown = `![Image](${ref})`;
+  ingest(SessionEventType.ModelStreaming, {
+    assistantMessageId: "assistant",
+    kind: "text_delta",
+    delta: markdown,
+    done: false,
+  });
+  for (const deliveryProfile of ["continuous", "replayable"] as const) {
+    const result = publisher.subscribe({ connectionId: deliveryProfile, deliveryProfile, base });
+    assert.ok(result.frame);
+    assert.ok(JSON.stringify(result.frame).includes(markdown));
+  }
+  assert.ok(resolveReadableMediaAttachment(publisher, sessionId, ref));
 });
