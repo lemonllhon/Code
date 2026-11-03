@@ -315,3 +315,14 @@ sequenceDiagram
 - 文件 dispatch 必须携带原 provider gate handle，不能删除该字段绕过 provider 限流。迁移记录中的旧 handle 可用于保守对账，不能获得新的派发授权。
 
 - provider 与 pool 两个 handle 以 poolKey/leaseId 哈希绑定，不能拼接两个合法句柄取得另一预留的派发授权；所有新句柄反馈也先验证绑定。
+
+### 模型响应断流与纯文案过载
+
+SDK 的 HTTP 200 错误可能包裹 HTTP/2 对端断连。Adapter 从异常 cause 链识别明确断连信号，并识别服务商的明确过载文案。未知的 terminated、解析错误、鉴权错误和取消保留原分类。
+
+```text
+传输异常 → Adapter 归类 → 未越界由 Runner 按预算重试
+                        └→ 已越界由 Core 从安全锚点恢复 → 会话流 / 重放
+```
+
+Runner 继续受现有单次请求预算和提交边界约束。Core 负责恢复已接纳的工具结果及持久化锚点，恢复不得重复执行已提交的工具。桌面实时流与手机重放继续消费同一会话事件。验收覆盖 HTTP 200 断连、纯文案过载、取消、无明确断连信号以及提交前后的重试决策。

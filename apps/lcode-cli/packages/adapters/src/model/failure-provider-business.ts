@@ -94,9 +94,13 @@ export function classifyProviderBusinessFailure(
   const message = providerBusinessMessage(error);
   const providerCode = resolveProviderBusinessCode(error);
   const effectiveStatusCode = resolveProviderBusinessStatusCode(error, statusCode);
-  const mappedFailure = providerCode
-    ? getProviderBusinessCodeMapping(providerCode, error.providerId)
-    : undefined;
+  const mappedFailure =
+    (providerCode ? getProviderBusinessCodeMapping(providerCode, error.providerId) : undefined) ??
+    // 有些兼容网关仅返回明确过载文案；复用现有过载分类和重试预算。
+    ((effectiveStatusCode === undefined || effectiveStatusCode === 200) &&
+    message === "Our servers are currently overloaded. Please try again later."
+      ? getProviderBusinessCodeMapping("server_is_overloaded")
+      : undefined);
   if (mappedFailure) {
     return {
       code: mappedFailure.code,

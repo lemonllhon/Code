@@ -274,6 +274,17 @@ export function isNetworkFailure(code?: string): boolean {
   );
 }
 
+export function isHttp2PeerDisconnect(error: unknown): boolean {
+  const seen = new WeakSet<object>();
+  let current = error;
+  while (current && !markSeen(current, seen)) {
+    const record = asRecord(current);
+    if (record.message === "HTTP/2 peer closed the connection") return true;
+    current = record.cause;
+  }
+  return false;
+}
+
 export function isProviderMarkedRetryable(error: unknown): boolean {
   if (APICallError.isInstance(error)) {
     return error.isRetryable;

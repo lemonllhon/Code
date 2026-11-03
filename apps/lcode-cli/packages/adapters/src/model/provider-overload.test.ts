@@ -17,6 +17,15 @@ const overloaded = {
 for (const [name, error] of [
   ["SSE parsed error", overloaded],
   [
+    "message-only provider overload",
+    new ProviderBusinessError({
+      providerId: "fixture-oauth",
+      providerKind: "openai",
+      providerMessage: "Our servers are currently overloaded. Please try again later.",
+      responseStatus: 200,
+    }),
+  ],
+  [
     "SDK successful HTTP response wrapper",
     new APICallError({
       message: "Failed to process successful response",
@@ -73,4 +82,39 @@ test("E05 connection refusal retains the existing retry budget and delay sequenc
     Array.from({ length: 10 }, (_, i) => calculateRetryDelay(retry, i + 1)),
     [2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000, 60000, 60000],
   );
+});
+
+test("a successful HTTP status does not hide an HTTP/2 peer disconnect", () => {
+  const wrap = (cause: Error) =>
+    new APICallError({
+      message: "Failed to process successful response",
+      url: "https://example.test/responses",
+      requestBodyValues: {},
+      statusCode: 200,
+      cause,
+    });
+  const error = wrap(
+    new TypeError("terminated", {
+      cause: new Error("HTTP/2 peer closed the connection"),
+    }),
+  );
+  const failure = classifyModelFailure(error);
+  assert.equal(failure.reason, "network_error");
+  assert.equal(failure.retryable, true);
+  assert.equal(failure.statusCode, 200);
+  for (const committed of [false, true]) {
+    assert.equal(
+      resolveStreamFailureDecision({
+        attempt: 1,
+        maxAttempts: 3,
+        emittedRetryBoundaryEvent: committed,
+        error,
+        failure,
+        responseHeaders: {},
+      }).canRetry,
+      !committed,
+    );
+  }
+  assert.equal(classifyModelFailure(wrap(new TypeError("terminated"))).retryable, false);
+  assert.equal(classifyModelFailure(error, AbortSignal.abort()).reason, "cancelled");
 });
