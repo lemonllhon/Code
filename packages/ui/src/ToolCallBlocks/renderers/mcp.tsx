@@ -172,6 +172,10 @@ export function McpToolCallBlock(context: ToolCallBlockRenderContext) {
   const descriptionLabel = intl.formatMessage({ id: "chat.toolCall.mcp.description" });
   const parametersLabel = intl.formatMessage({ id: "chat.toolCall.mcp.parameters" });
   const hasCallDetails = Boolean(presentation?.description || toolCall.input !== undefined);
+  const durationMs =
+    toolCall.startedAt !== undefined && toolCall.endedAt !== undefined
+      ? Math.max(0, toolCall.endedAt - toolCall.startedAt)
+      : undefined;
   const resultText = stringifyMcpResult(toolCall.output);
   const visibleError =
     toolCall.status === "failed" ? (toolCall.error ?? context.errorText) : undefined;
@@ -201,10 +205,11 @@ export function McpToolCallBlock(context: ToolCallBlockRenderContext) {
           <section className="space-y-1.5">
             <h4 className="text-ui-base font-medium text-destructive">{resultLabel}</h4>
             <p
-              className="whitespace-pre-wrap break-words rounded-lg bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
+              className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
               data-testid="mcp-error-surface"
             >
               {visibleError}
+              {resultText && resultText.trim() !== visibleError.trim() ? `\n\n${resultText}` : null}
             </p>
           </section>
         ) : resultText && isCompactResult(resultText) ? (
@@ -254,6 +259,11 @@ export function McpToolCallBlock(context: ToolCallBlockRenderContext) {
           // 用户无法判断当前阶段。这里沿用 summary 的国际化状态，不另造生命周期文案。
           <p className="text-ui-base text-foreground-subtle">{context.statusLabel}</p>
         )}
+        {durationMs !== undefined ? (
+          <p className="text-ui-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "chat.toolCall.mcp.duration" }, { duration: durationMs })}
+          </p>
+        ) : null}
         {hasCallDetails ? (
           <Collapsible className="group/details">
             <CollapsibleTrigger asChild>
@@ -312,6 +322,8 @@ export function McpToolCallBlock(context: ToolCallBlockRenderContext) {
       copyResultLabel,
       context,
       descriptionLabel,
+      durationMs,
+      intl,
       handleLoadFullToolCallFields,
       hasCallDetails,
       hasPrimaryResult,

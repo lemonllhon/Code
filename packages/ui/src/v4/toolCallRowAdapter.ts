@@ -122,6 +122,7 @@ export function toolCallRowToLegacyNode(row: ToolCallRow): TaskChatToolCallTreeN
         streamingRawInputLength: inputPreview.streamingRawInputLength,
       },
       startedAt: typeof row.startedAt === "number" ? row.startedAt : undefined,
+      endedAt: typeof row.endedAt === "number" ? row.endedAt : undefined,
     },
     // subagent 不内嵌 child rows；v4 工具行没有子树，嵌套工具在旧形态里也
     // 由独立 row（subagent/toolCall）表达。

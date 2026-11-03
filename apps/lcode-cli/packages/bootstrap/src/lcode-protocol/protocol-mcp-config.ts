@@ -10,8 +10,15 @@ export function protocolMcpServersToRuntimeMcpConfig(
 
   const runtimeServers: Record<string, McpServerConfig> = {};
   for (const server of servers) {
+    const { startupTimeoutMs, enabledTools, disabledTools } = server;
+    const policy = {
+      ...(startupTimeoutMs !== undefined ? { startupTimeoutMs } : {}),
+      ...(enabledTools !== undefined ? { enabledTools } : {}),
+      ...(disabledTools !== undefined ? { disabledTools } : {}),
+    };
     if ("command" in server) {
       runtimeServers[server.name] = {
+        ...policy,
         type: "stdio",
         command: server.command,
         args: server.args,
@@ -27,6 +34,7 @@ export function protocolMcpServersToRuntimeMcpConfig(
       continue;
     }
     runtimeServers[server.name] = {
+      ...policy,
       type: server.type,
       url: server.url,
       headers: Object.fromEntries(server.headers.map(({ name, value }) => [name, value])),

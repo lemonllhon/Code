@@ -62,6 +62,9 @@ const mcpServerBaseSchema = {
   protocolVersion: z.enum(["auto", "legacy", "2026-07-28"]).optional(),
   enabled: z.boolean().optional(),
   timeoutMs: positiveNumberSchema.optional(),
+  startupTimeoutMs: z.number().int().positive().optional(),
+  enabledTools: z.array(z.string().min(1)).optional(),
+  disabledTools: z.array(z.string().min(1)).optional(),
 };
 
 const mcpOAuthSchema = z.union([

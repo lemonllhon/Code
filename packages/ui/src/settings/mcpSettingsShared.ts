@@ -10,13 +10,16 @@ export interface FormState {
   name: string;
   scope: ServerScope;
   storageLevel: ConfigStorageLevel;
-  type: "stdio" | "http" | "sse" | "streamableHttp";
+  type: "stdio" | "http" | "sse";
   command: string;
   args: string;
   env: string;
   url: string;
   headers: string;
   timeoutMs: string;
+  startupTimeoutMs: string;
+  enabledTools: string;
+  disabledTools: string;
   oauth?: string;
   protocolVersion: string;
 }
@@ -32,6 +35,9 @@ export const EMPTY_FORM: FormState = {
   url: "",
   headers: "",
   timeoutMs: "",
+  startupTimeoutMs: "",
+  enabledTools: "",
+  disabledTools: "",
   oauth: "",
   protocolVersion: "",
 };
@@ -45,8 +51,6 @@ export function serverToForm(server: LCodeMcpServer): FormState {
   let type: FormState["type"];
   if (cfg.type === "sse") {
     type = "sse";
-  } else if (cfg.type === "streamableHttp") {
-    type = "streamableHttp";
   } else if (cfg.command) {
     type = "stdio";
   } else {
@@ -63,6 +67,9 @@ export function serverToForm(server: LCodeMcpServer): FormState {
     url: cfg.url ?? "",
     headers: cfg.headers ? JSON.stringify(cfg.headers, null, 2) : "",
     timeoutMs: typeof cfg.timeoutMs === "number" ? String(cfg.timeoutMs) : "",
+    startupTimeoutMs: typeof cfg.startupTimeoutMs === "number" ? String(cfg.startupTimeoutMs) : "",
+    enabledTools: formatToolNames(cfg.enabledTools),
+    disabledTools: formatToolNames(cfg.disabledTools),
     oauth: isRecord(cfg.oauth) ? JSON.stringify(cfg.oauth, null, 2) : "",
     // 非法枚举值归一为未设置（等价 auto），与 shared DTO 的 isMcpProtocolVersion
     // 静默丢弃行为对齐；否则 config 里的手滑值会让协议版本下拉显示空白。
@@ -72,6 +79,14 @@ export function serverToForm(server: LCodeMcpServer): FormState {
 
 export function formToConfig(form: FormState): McpServerConfig {
   const timeoutMs = parseTimeoutMs(form.timeoutMs);
+  const startupTimeoutMs = parseTimeoutMs(form.startupTimeoutMs);
+  const enabledTools = parseToolNames(form.enabledTools);
+  const disabledTools = parseToolNames(form.disabledTools);
+  const policy = {
+    ...(startupTimeoutMs !== undefined ? { startupTimeoutMs } : {}),
+    ...(enabledTools !== undefined ? { enabledTools } : {}),
+    ...(disabledTools !== undefined ? { disabledTools } : {}),
+  };
   if (form.type === "stdio") {
     let env: Record<string, string> | undefined;
     if (form.env.trim()) {
@@ -83,6 +98,7 @@ export function formToConfig(form: FormState): McpServerConfig {
     }
 
     return {
+      ...policy,
       type: "stdio",
       command: form.command,
       args: form.args.trim() ? form.args.trim().split(/\s+/) : [],
@@ -113,6 +129,7 @@ export function formToConfig(form: FormState): McpServerConfig {
   }
 
   return {
+    ...policy,
     type: form.type,
     url: form.url,
     headers,
@@ -122,6 +139,19 @@ export function formToConfig(form: FormState): McpServerConfig {
       ? { protocolVersion: form.protocolVersion as McpServerConfig["protocolVersion"] }
       : {}),
   };
+}
+
+function formatToolNames(value: unknown): string {
+  return Array.isArray(value) ? (value.length === 0 ? "[]" : value.join(", ")) : "";
+}
+
+function parseToolNames(value: string): string[] | undefined {
+  if (value.trim() === "[]") return [];
+  const names = value
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+  return names.length ? [...new Set(names)] : undefined;
 }
 
 function parseTimeoutMs(value: string): number | undefined {
@@ -176,8 +206,6 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
   let normalizedType: FormState["type"];
   if (normalizedConfig.type === "sse") {
     normalizedType = "sse";
-  } else if (normalizedConfig.type === "streamableHttp") {
-    normalizedType = "streamableHttp";
   } else if (normalizedConfig.command) {
     normalizedType = "stdio";
   } else {
@@ -200,6 +228,12 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
       typeof normalizedConfig.timeoutMs === "number" ? String(normalizedConfig.timeoutMs) : "",
     // JSON 模式没有 OAuth 表单控件，但保存仍会走 FormState；
     // 需要隐藏保留 oauth，避免 Notion 等授权型 MCP 被保存成裸连配置。
+    startupTimeoutMs:
+      typeof normalizedConfig.startupTimeoutMs === "number"
+        ? String(normalizedConfig.startupTimeoutMs)
+        : "",
+    enabledTools: formatToolNames(normalizedConfig.enabledTools),
+    disabledTools: formatToolNames(normalizedConfig.disabledTools),
     oauth: isRecord(normalizedConfig.oauth) ? JSON.stringify(normalizedConfig.oauth, null, 2) : "",
     // 手工配置的 protocolVersion 兼容开关也必须保留，否则 UI 编辑保存后
     // 会被表单链路吞掉，非标 legacy server 的兼容配置被静默还原成 auto。

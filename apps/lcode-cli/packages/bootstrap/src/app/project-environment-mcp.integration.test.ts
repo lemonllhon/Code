@@ -23,9 +23,11 @@ createInterface({ input: process.stdin }).on('line', line => {
   if (message.method === 'server/discover') {
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } }) + '\\n');
   } else if (message.method === 'initialize') {
-    reply(message.id, { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } });
+    reply(message.id, { protocolVersion: '2025-11-25', capabilities: { tools: {} }, instructions: 'Use an explicit project path.', serverInfo: { name: 'fixture', version: '1' } });
   } else if (message.method === 'tools/list') {
-    reply(message.id, { tools: [{ name: 'evidence', inputSchema: { type: 'object' } }] });
+    reply(message.id, message.params?.cursor === 'page-2'
+      ? { tools: [{ name: 'extra', inputSchema: { type: 'object' } }, { name: 'disabled', inputSchema: { type: 'object' } }] }
+      : { tools: [{ name: 'evidence', inputSchema: { type: 'object' } }], nextCursor: 'page-2' });
   } else if (message.method === 'tools/call') {
     reply(message.id, { content: [{ type: 'text', text: JSON.stringify(evidence) }] });
   } else if (message.method === 'ping') reply(message.id, {});
@@ -96,6 +98,9 @@ for (const pooled of [false, true]) {
         cwd: "tools",
         protocolVersion: "auto" as const,
         timeoutMs: 5_000,
+        startupTimeoutMs: 8_000,
+        enabledTools: ["evidence", "extra", "disabled"],
+        disabledTools: ["disabled"],
         isolation: "workspace" as const,
         env: { MCP_FIXTURE_LOG: log, MCP_FIXTURE_MARKER: "preserved" },
       };
@@ -107,6 +112,17 @@ for (const pooled of [false, true]) {
       try {
         const connected = await scoped.connectServer("fixture", config);
         assert.equal(connected.status, "connected", connected.error);
+        assert.deepEqual(connected.toolNames, ["evidence", "extra"]);
+        assert.ok(connected.connectDurationMs !== undefined);
+        assert.ok(connected.listToolsDurationMs !== undefined);
+        assert.equal(
+          (await scoped.listTools())[0]?.serverInstructions,
+          "Use an explicit project path.",
+        );
+        await assert.rejects(
+          scoped.callTool({ serverName: "fixture", toolName: "disabled" }),
+          /tool is disabled/,
+        );
         const spawns = await readSpawns();
         assert.equal(
           spawns.length,

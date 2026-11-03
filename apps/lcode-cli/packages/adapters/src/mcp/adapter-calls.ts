@@ -5,6 +5,7 @@ import type {
   McpServerConfig,
   McpToolCallResult,
 } from "@lcode/contracts";
+import { isMcpToolAllowed } from "./descriptor.js";
 import { LCODE_MCP_SERVER_REQUEST_ID_META_KEY } from "@lcode/contracts";
 import { DEFAULT_MCP_TIMEOUT_MS, type McpClient, type McpServerRecord } from "./adapter-types.js";
 import {
@@ -43,6 +44,10 @@ export async function callTool(
   options: McpCallToolOptions = {},
 ): Promise<McpToolCallResult> {
   const initialRecord = this.records.get(request.serverName);
+  // 目录过滤不足以限制旧目录或直接调用；在发送前按当前连接配置复核。
+  if (initialRecord && !isMcpToolAllowed(initialRecord.config, request.toolName)) {
+    throw new Error(`MCP tool is disabled: ${request.serverName}/${request.toolName}`);
+  }
   const timeoutMs = options.timeoutMs ?? initialRecord?.config.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS;
   const deadline = createMcpDeadline(timeoutMs);
   const timeoutMessage = `MCP tool ${request.serverName}/${request.toolName} timed out after ${timeoutMs}ms`;
@@ -139,6 +144,10 @@ export async function callToolOnClient(
   timeoutMs: number,
   signal: AbortSignal | undefined,
 ): Promise<McpToolCallResult> {
+  const config = this.records.get(request.serverName)?.config;
+  if (config && !isMcpToolAllowed(config, request.toolName)) {
+    throw new Error(`MCP tool is disabled: ${request.serverName}/${request.toolName}`);
+  }
   // 工具调用此前完全无日志：超时时既看不到预算是多少，也无法区分"服务端慢"与
   // "客户端预算太小"。这里记录预算与耗时，但只记参数的 key（值可能是用户输入）。
   const logBase = {

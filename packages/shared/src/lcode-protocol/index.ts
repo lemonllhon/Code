@@ -741,6 +741,9 @@ export const lcodeProtocolMcpServerSchema = z.union([
       isolation: z.enum(["session", "workspace"]).optional(),
       protocolVersion: z.enum(["legacy", "auto", "2026-07-28"]).optional(),
       timeoutMs: z.number().int().positive().optional(),
+      startupTimeoutMs: z.number().int().positive().optional(),
+      enabledTools: z.array(nonEmptyString).optional(),
+      disabledTools: z.array(nonEmptyString).optional(),
     })
     .strict(),
   z
@@ -753,6 +756,9 @@ export const lcodeProtocolMcpServerSchema = z.union([
       isolation: z.enum(["session", "workspace"]).optional(),
       protocolVersion: z.enum(["legacy", "auto", "2026-07-28"]).optional(),
       timeoutMs: z.number().int().positive().optional(),
+      startupTimeoutMs: z.number().int().positive().optional(),
+      enabledTools: z.array(nonEmptyString).optional(),
+      disabledTools: z.array(nonEmptyString).optional(),
     })
     .strict(),
 ]);
@@ -794,6 +800,9 @@ export const lcodeMcpServerStatusSnapshotSchema = z
     status: lcodeMcpServerStatusKindSchema,
     transport: z.enum(["stdio", "http", "sse"]),
     toolCount: z.number().int().nonnegative(),
+    toolNames: z.array(nonEmptyString).optional(),
+    connectDurationMs: z.number().nonnegative().optional(),
+    listToolsDurationMs: z.number().nonnegative().optional(),
     updatedAt: nonEmptyString,
     error: z.string().optional(),
     failureKind: mcpServerFailureKindSchema.optional(),

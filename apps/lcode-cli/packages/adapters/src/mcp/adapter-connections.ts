@@ -11,7 +11,7 @@ import {
   type McpServerRecord,
 } from "./adapter-types.js";
 import { isPeerAnsweredError } from "./adapter-protocol.js";
-import { normalizeMcpToolDescriptor } from "./descriptor.js";
+import { isMcpToolAllowed, normalizeMcpToolDescriptor } from "./descriptor.js";
 
 import type { McpAdapterOwner } from "./adapter-owner.js";
 
@@ -114,9 +114,11 @@ export async function connectServer(
     config.onDemandTools &&
     config.enabled !== false
   ) {
-    const tools = config.onDemandTools.map((tool) =>
-      normalizeMcpToolDescriptor(name, { ...tool, name: tool.toolName }, config.timeoutMs),
-    );
+    const tools = config.onDemandTools
+      .filter((tool) => isMcpToolAllowed(config, tool.toolName))
+      .map((tool) =>
+        normalizeMcpToolDescriptor(name, { ...tool, name: tool.toolName }, config.timeoutMs),
+      );
     if (existing && isDeepStrictEqual(existing.config, config)) {
       // 按需进程启动失败后，新会话仍需发现可信工具，才能通过下一次显式调用恢复；状态保留真实失败。
       if (existing.status.status === "failed" || existing.status.status === "disconnected") {
@@ -133,7 +135,7 @@ export async function connectServer(
     this.records.set(name, { config, status, tools });
     return status;
   }
-  const timeoutMs = config.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS;
+  const timeoutMs = config.startupTimeoutMs ?? config.timeoutMs ?? 10_000;
   const generation = this.nextConnectionGeneration(name);
   this.lastOfficialAuthKind.delete(name);
   this.connectionDiagnosticByServer.delete(name);

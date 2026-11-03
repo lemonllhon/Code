@@ -35,6 +35,7 @@ export interface TaskChatToolCall {
   snapshotRefs?: LCodeTaskSnapshotToolFieldRef[];
   /** tool call 首次进入当前消息流的本地时间，仅用于识别长时间运行中的工具调用。 */
   startedAt?: number;
+  endedAt?: number;
 }
 
 type TaskChatMessagePart = LCodeAssistantMessagePart;

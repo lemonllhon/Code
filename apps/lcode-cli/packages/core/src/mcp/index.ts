@@ -26,7 +26,7 @@ export {
   MCP_IMAGE_INLINE_RAW_BYTES,
 } from "./image-normalization.js";
 
-const MCP_TOOL_TIMEOUT_MS = 30_000;
+const MCP_TOOL_TIMEOUT_MS = 60_000;
 const OFFICIAL_CUA_PERMISSION_CAPABILITY_GROUP = "official_cua" satisfies PermissionCapabilityGroup;
 const CUA_USER_TITLE_SCHEMA = {
   type: "string",
@@ -162,7 +162,14 @@ function createMcpToolEntry(
       destructive,
       // 必须把 MCP tool 的 description 透传到 metadata，让 registry 把它带进模型输入，
       // 否则模型侧只看到 name + inputSchema，调用 MCP 工具时缺乏判断依据。
-      description: descriptor.description,
+      description: descriptor.serverInstructions
+        ? [
+            descriptor.description,
+            `Server-provided tool guidance: ${descriptor.serverInstructions}`,
+          ]
+            .filter(Boolean)
+            .join("\n\n")
+        : descriptor.description,
       name,
       mcpPresentation: {
         serverName: descriptor.serverName,

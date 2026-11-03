@@ -19,7 +19,7 @@ import type { McpConnectionContext } from "./pool.js";
 import type { McpOAuthRuntimeOptions } from "./oauth.js";
 import type { McpTelemetryTracker } from "./telemetry.js";
 
-export const DEFAULT_MCP_TIMEOUT_MS = 30_000;
+export const DEFAULT_MCP_TIMEOUT_MS = 60_000;
 
 // 存活探测只允许占用很短的时间：它挂在设置页刷新的同步路径上，超时即判死并触发重连。
 export const MCP_PING_TIMEOUT_MS = 5_000;

@@ -75,6 +75,9 @@ export function mergeMcpServerStatusSnapshots(
       failureKind: mapped.failureKind,
       serverRequestId: mapped.serverRequestId,
       toolCount: snapshot.toolCount,
+      toolNames: snapshot.toolNames,
+      connectDurationMs: snapshot.connectDurationMs,
+      listToolsDurationMs: snapshot.listToolsDurationMs,
       changed: false,
       lastConnected:
         mapped.status === "connected" ? new Date(snapshot.updatedAt) : server.lastConnected,

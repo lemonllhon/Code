@@ -122,6 +122,9 @@ export interface LCodeMcpServer {
   failureKind?: McpServerFailureKind;
   serverRequestId?: string;
   toolCount?: number;
+  toolNames?: string[];
+  connectDurationMs?: number;
+  listToolsDurationMs?: number;
   authorization?: {
     type: "oauth_authorization_code";
     authorizationUrl: string;
@@ -172,6 +175,9 @@ export type LCodeAgentMcpServer =
       isolation?: "session" | "workspace";
       protocolVersion?: "legacy" | "auto" | "2026-07-28";
       timeoutMs?: number;
+      startupTimeoutMs?: number;
+      enabledTools?: string[];
+      disabledTools?: string[];
     }
   | {
       name: string;
@@ -182,6 +188,9 @@ export type LCodeAgentMcpServer =
       headers: Array<{ name: string; value: string }>;
       oauth?: McpOAuthConfig;
       timeoutMs?: number;
+      startupTimeoutMs?: number;
+      enabledTools?: string[];
+      disabledTools?: string[];
     };
 
 export interface McpClientCredentialsOAuthConfig {
@@ -308,6 +317,11 @@ export function convertToLCodeAgentMcpServer(
       // MCP 设置页会把 timeoutMs 写入 config；session/create 走协议 DTO 时
       // 只能透传正整数，否则 strict protocol schema 会把存量非法配置从“忽略”变成“创建失败”。
       ...(isValidMcpTimeoutMs(config.timeoutMs) ? { timeoutMs: config.timeoutMs } : {}),
+      ...(isValidMcpTimeoutMs(config.startupTimeoutMs)
+        ? { startupTimeoutMs: config.startupTimeoutMs }
+        : {}),
+      ...(isMcpToolNames(config.enabledTools) ? { enabledTools: config.enabledTools } : {}),
+      ...(isMcpToolNames(config.disabledTools) ? { disabledTools: config.disabledTools } : {}),
       ...(isMcpIsolation(config.isolation) ? { isolation: config.isolation } : {}),
       ...(isMcpProtocolVersion(config.protocolVersion)
         ? { protocolVersion: config.protocolVersion }
@@ -329,6 +343,11 @@ export function convertToLCodeAgentMcpServer(
       ...(isValidMcpOAuthConfig(config.oauth) ? { oauth: config.oauth } : {}),
       // HTTP/SSE MCP 与 stdio 一样需要保留超时配置，避免 UI 保存后真实 session 丢字段。
       ...(isValidMcpTimeoutMs(config.timeoutMs) ? { timeoutMs: config.timeoutMs } : {}),
+      ...(isValidMcpTimeoutMs(config.startupTimeoutMs)
+        ? { startupTimeoutMs: config.startupTimeoutMs }
+        : {}),
+      ...(isMcpToolNames(config.enabledTools) ? { enabledTools: config.enabledTools } : {}),
+      ...(isMcpToolNames(config.disabledTools) ? { disabledTools: config.disabledTools } : {}),
       ...(isMcpIsolation(config.isolation) ? { isolation: config.isolation } : {}),
       ...(isMcpProtocolVersion(config.protocolVersion)
         ? { protocolVersion: config.protocolVersion }
@@ -336,6 +355,10 @@ export function convertToLCodeAgentMcpServer(
     };
   }
   return null;
+}
+
+function isMcpToolNames(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((name) => typeof name === "string" && name.length > 0);
 }
 
 function isValidMcpTimeoutMs(value: unknown): value is number {

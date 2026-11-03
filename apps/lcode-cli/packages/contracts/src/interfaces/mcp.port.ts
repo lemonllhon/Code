@@ -23,6 +23,9 @@ export interface McpServerConfigBase {
   /** 仅可信宿主附加的静态工具目录；公共配置 schema 禁止注入，发现阶段无需启动进程。 */
   onDemandTools?: Array<Omit<McpToolDescriptor, "serverName" | "name">>;
   timeoutMs?: number;
+  startupTimeoutMs?: number;
+  enabledTools?: string[];
+  disabledTools?: string[];
 }
 
 export interface McpClientCredentialsOAuthConfig {
@@ -130,6 +133,9 @@ export interface McpServerStatus {
   status: McpServerStatusKind;
   transport: McpServerTransportType;
   toolCount: number;
+  toolNames?: string[];
+  connectDurationMs?: number;
+  listToolsDurationMs?: number;
   updatedAt: string;
   error?: string;
   failureKind?: McpServerFailureKind;
@@ -176,6 +182,7 @@ export const LCODE_MCP_NODE_REPL_CUA_APP_META_KEY = "lcode/nodeReplCuaApp";
 export const LCODE_MCP_SERVER_REQUEST_ID_META_KEY = "lcode/officialMcpServerRequestId";
 
 export interface McpToolDescriptor {
+  serverInstructions?: string;
   serverName: string;
   toolName: string;
   name?: string;

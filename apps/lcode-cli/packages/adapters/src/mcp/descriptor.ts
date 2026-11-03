@@ -1,14 +1,31 @@
-import type { JsonSchema, McpToolAnnotations, McpToolDescriptor } from "@lcode/contracts";
+import type {
+  JsonSchema,
+  McpServerConfigBase,
+  McpToolAnnotations,
+  McpToolDescriptor,
+} from "@lcode/contracts";
+
+export function isMcpToolAllowed(
+  config: Pick<McpServerConfigBase, "enabledTools" | "disabledTools">,
+  toolName: string,
+): boolean {
+  return (
+    (config.enabledTools?.includes(toolName) ?? true) && !config.disabledTools?.includes(toolName)
+  );
+}
 
 export function normalizeMcpToolDescriptor(
   serverName: string,
   tool: unknown,
   timeoutMs?: number,
   official?: boolean,
+  instructions?: string,
 ): McpToolDescriptor {
   const record = isRecord(tool) ? tool : {};
   const toolName = typeof record.name === "string" ? record.name : "unknown";
+  const serverInstructions = instructions?.trim().slice(0, 512);
   return {
+    ...(serverInstructions ? { serverInstructions } : {}),
     serverName,
     toolName,
     name: `mcp__${sanitizeMcpName(serverName)}__${sanitizeMcpName(toolName)}`,

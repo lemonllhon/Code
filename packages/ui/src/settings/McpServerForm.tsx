@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { McpServerPolicyFields } from "./McpServerPolicyFields.js";
 import { PluginScopeMenu } from "@/settings/PluginScopeMenu.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { SettingsFormTextarea } from "@/settings/SettingsFormTextarea.js";
@@ -277,11 +278,7 @@ export function McpServerForm({
                 <SelectItem value="stdio">
                   {intl.formatMessage({ id: "settings.mcp.form.type.stdio" })}
                 </SelectItem>
-                <SelectItem value="http">HTTP</SelectItem>
-                {/*
-                  Streamable HTTP 传输类型未启用。
-                  <SelectItem value="streamableHttp">Streamable HTTP</SelectItem>
-                */}
+                <SelectItem value="http">Streamable HTTP</SelectItem>
                 <SelectItem value="sse">
                   {intl.formatMessage({ id: "settings.mcp.form.type.sse" })}
                 </SelectItem>
@@ -289,20 +286,7 @@ export function McpServerForm({
             </Select>
           </div>
 
-          <div className="w-full space-y-1.5 md:w-48">
-            <McpFormFieldLabel>
-              {intl.formatMessage({ id: "settings.mcp.form.timeoutMs" })}
-            </McpFormFieldLabel>
-            <Input
-              size="lg"
-              type="number"
-              min={1}
-              inputMode="numeric"
-              placeholder="30000"
-              value={form.timeoutMs}
-              onChange={(e) => update({ timeoutMs: e.target.value })}
-            />
-          </div>
+          <McpServerPolicyFields form={form} update={update} />
 
           {/*
             sse 形态不渲染该字段：deprecated SSE transport 固定走 legacy 协商，

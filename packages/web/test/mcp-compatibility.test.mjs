@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+
+test(
+  "MCP form saves separate budgets and policies, and failed calls show server details",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 390, height: 840 } });
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/mcp-compatibility.html`, {
+      timeout: 60000,
+    });
+    await page
+      .getByTestId("mcp-error-surface")
+      .filter({ hasText: "IDE project is not open" })
+      .waitFor();
+    await page.getByText("调用耗时 78 毫秒", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "查看调用详情" }).click();
+    await page.getByText("/fixture", { exact: false }).first().waitFor();
+    await page.getByPlaceholder("10000").fill("12000");
+    await page.getByPlaceholder("60000").fill("90000");
+    const filters = page.getByPlaceholder("用逗号分隔工具名。允许名单填 [] 表示全部关闭。");
+    await filters.nth(0).fill("list_directory_tree, build_project");
+    await filters.nth(1).fill("build_project");
+    await page.getByPlaceholder("my-mcp-server").fill("idea");
+    await page.getByPlaceholder("npx", { exact: true }).fill("idea");
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    const output = page.getByTestId("mcp-saved");
+    await output.filter({ hasText: "12000" }).waitFor();
+    const config = JSON.parse(await output.textContent());
+    assert.equal(config.startupTimeoutMs, 12000);
+    assert.equal(config.timeoutMs, 90000);
+    assert.deepEqual(config.enabledTools, ["list_directory_tree", "build_project"]);
+    assert.deepEqual(config.disabledTools, ["build_project"]);
+  },
+);

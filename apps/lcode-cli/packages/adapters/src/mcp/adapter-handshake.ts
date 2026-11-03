@@ -1,10 +1,15 @@
 import { Client } from "@modelcontextprotocol/client";
 import type { McpServerConfig, McpServerStatus } from "@lcode/contracts";
 import { LCODE_OFFICIAL_MCP_AUTH_TYPE, type McpServerFailureKind } from "@lcode/shared";
-import { normalizeMcpToolDescriptor } from "./descriptor.js";
+import { isMcpToolAllowed, normalizeMcpToolDescriptor } from "./descriptor.js";
 import { classifyInteractiveAuthorizationTrigger } from "./oauth-errors.js";
 import { OfficialMcpAuthError } from "./official-auth.js";
-import { McpTimeoutError, withTimeout } from "./timeout.js";
+import {
+  createMcpDeadline,
+  McpTimeoutError,
+  remainingMcpDeadlineMs,
+  withTimeout,
+} from "./timeout.js";
 import {
   formatVersionNegotiationMode,
   isProtocolNegotiationFailure,
@@ -109,35 +114,59 @@ export async function openServerConnection(
 
     failureKind = "tool_list_failed";
     const listToolsStartedAt = Date.now();
-    const listed = await withTimeout(
-      client.listTools(),
-      timeoutMs,
-      `MCP server ${name} tool listing timed out after ${timeoutMs}ms`,
-      signal,
-    );
+    const listDeadline = createMcpDeadline(timeoutMs);
+    const listTimeout = `MCP server ${name} tool listing timed out after ${timeoutMs}ms`;
+    const advertisedTools: Awaited<ReturnType<McpClient["listTools"]>>["tools"] = [];
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const remaining = remainingMcpDeadlineMs(listDeadline, listTimeout);
+      const page = await withTimeout(
+        client.listTools(cursor ? { cursor } : undefined),
+        remaining,
+        listTimeout,
+        signal,
+      );
+      advertisedTools.push(...page.tools);
+      cursor = page.nextCursor;
+      if (cursor) {
+        if (seenCursors.has(cursor))
+          throw new Error("MCP tool listing repeated its pagination cursor");
+        seenCursors.add(cursor);
+      }
+    } while (cursor);
     listToolsDurationMs = Date.now() - listToolsStartedAt;
-    const tools = listed.tools.map((tool) =>
-      normalizeMcpToolDescriptor(
-        name,
-        tool,
-        config.timeoutMs,
-        // 只有 http 形态置位。这个标记的用途是**信任结果里的结构化标识**
-        // （额度耗尽 / 无套餐），因此判据必须是"结果由谁产出"：
-        //   - http：结果来自 LCode 后端。fetch wrapper 对每次请求校验 origin；登录态只在
-        //     tools/call 解析，缺失时由同一可信后端返回结构化 coding_plan_required；
-        //   - stdio：结果由插件进程自己产出，可以任意伪造 `{"error_code":"quota_exceeded"}`，
-        //     从而在用户输入框上方弹出"额度用完 / 请开通 Coding Plan"的误导提示。
-        // 原判据是 `type !== "sse"`，把 stdio 一起放了进来，等于这道门槛在 stdio 上为零。
-        // 注意这不是在挡凭证外泄（那由 origin 校验负责），而是在挡**结果伪造**。
-        config.type === "http" && config.auth?.type === LCODE_OFFICIAL_MCP_AUTH_TYPE,
-      ),
-    );
+    const instructions = client.getInstructions();
+    const tools = advertisedTools
+      .filter((tool) => isMcpToolAllowed(config, tool.name))
+      .map((tool) =>
+        normalizeMcpToolDescriptor(
+          name,
+          tool,
+          config.timeoutMs,
+          // 只有 http 形态置位。这个标记的用途是**信任结果里的结构化标识**
+          // （额度耗尽 / 无套餐），因此判据必须是"结果由谁产出"：
+          //   - http：结果来自 LCode 后端。fetch wrapper 对每次请求校验 origin；登录态只在
+          //     tools/call 解析，缺失时由同一可信后端返回结构化 coding_plan_required；
+          //   - stdio：结果由插件进程自己产出，可以任意伪造 `{"error_code":"quota_exceeded"}`，
+          //     从而在用户输入框上方弹出"额度用完 / 请开通 Coding Plan"的误导提示。
+          // 原判据是 `type !== "sse"`，把 stdio 一起放了进来，等于这道门槛在 stdio 上为零。
+          // 注意这不是在挡凭证外泄（那由 origin 校验负责），而是在挡**结果伪造**。
+          config.type === "http" && config.auth?.type === LCODE_OFFICIAL_MCP_AUTH_TYPE,
+          instructions,
+        ),
+      );
     const negotiatedProtocolEra = client.getProtocolEra();
     const negotiatedProtocolVersion = client.getNegotiatedProtocolVersion();
-    const status = this.createStatus(config, "connected", {
-      protocolEra: negotiatedProtocolEra,
-      toolCount: tools.length,
-    });
+    const status = {
+      ...this.createStatus(config, "connected", {
+        protocolEra: negotiatedProtocolEra,
+        toolCount: tools.length,
+      }),
+      toolNames: tools.map((tool) => tool.toolName),
+      connectDurationMs,
+      listToolsDurationMs,
+    };
     if (!this.isCurrentConnection(name, generation)) {
       await this.closeClientAndTransport(name, client, transport);
       return this.records.get(name)?.status ?? status;

@@ -141,3 +141,28 @@ test("MCP result projection keeps media order and explicit message-only errors",
     "denied",
   );
 });
+
+test("MCP server guidance reaches the model without replacing the original tool description", () => {
+  const registry = new ToolRegistryImpl();
+  const [name] = registerMcpTools(
+    registry,
+    {} as McpPort,
+    [
+      {
+        ...descriptor,
+        serverName: "idea",
+        toolName: "build_project",
+        description: "Build project files.",
+        serverInstructions: "Select an open project first.",
+      },
+    ],
+    {},
+  );
+  const entry = registry.get(name!);
+  assert.match(
+    entry?.metadata.description ?? "",
+    /Build project files\.[\s\S]*Select an open project first\./,
+  );
+  assert.equal(entry?.metadata.mcpPresentation?.description, "Build project files.");
+  assert.equal(entry?.permission.needsApproval, true);
+});

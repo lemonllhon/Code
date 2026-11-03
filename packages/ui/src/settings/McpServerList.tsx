@@ -133,6 +133,26 @@ function McpServerItem({
           )}
         </div>
         <div className="mt-1 truncate text-ui-sm text-foreground-subtle">{description}</div>
+        {!hideMetadata && server.status === "connected" ? (
+          <>
+            {server.toolNames?.length ? (
+              <p className="mt-1 break-words text-ui-sm text-foreground-subtle">
+                {server.toolNames.join(", ")}
+              </p>
+            ) : null}
+            {server.connectDurationMs !== undefined && server.listToolsDurationMs !== undefined ? (
+              <p className="mt-1 text-ui-sm text-foreground-subtle">
+                {intl.formatMessage(
+                  { id: "settings.mcp.status.stageTiming" },
+                  {
+                    connect: server.connectDurationMs,
+                    discover: server.listToolsDurationMs,
+                  },
+                )}
+              </p>
+            ) : null}
+          </>
+        ) : null}
         {server.status === "error" ? (
           <McpFailurePresentation error={server.error} failureKind={server.failureKind} />
         ) : null}
