@@ -90,6 +90,24 @@ test("legacy artifact reads, stats, snapshots and Markdown retain session author
     assert.equal(Buffer.from((await facade.readPromptAttachment(input)).bytes).toString(), "fake");
     assert.equal((await facade.statPromptAttachment(input)).totalBytes, saved.bytes);
   }
+  assert.ok(store.writeToolResultBinaryArtifact);
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2sAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const binary = await store.writeToolResultBinaryArtifact({
+    sessionId,
+    toolCallId: "generated",
+    toolName: "image_generation",
+    content: png,
+    contentType: "image/png",
+  });
+  const readImage = (maxBytes: number) =>
+    facade.readPromptAttachment({ ref: binary.uri, mime: "image/*", maxBytes });
+  const image = await readImage(png.length);
+  assert.equal(image.mediaType, "image/png");
+  assert.deepEqual(Buffer.from(image.bytes), png);
+  await assert.rejects(() => readImage(png.length - 1), /previewTooLarge/u);
   const mapped = await mapSnapshotMessages(facade, [message]);
   const mappedPart = mapped[0]?.parts[0];
   assert.ok(mappedPart?.type === "file");

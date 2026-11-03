@@ -1,4 +1,4 @@
-import { isToolArtifactUri } from "@lcode/contracts";
+import { detectImageMediaType, isToolArtifactUri } from "@lcode/contracts";
 import { isAbsolute } from "node:path";
 import { type TraceContext, type MessageId } from "@lcode/contracts";
 import {
@@ -16,7 +16,10 @@ import type {
 export interface AppAttachmentReadDeps {
   artifactStore: Pick<
     ToolArtifactStorePort,
-    "readToolResultArtifact" | "statToolResultArtifact" | "ensureMediaAttachmentPath"
+    | "readToolResultArtifact"
+    | "readToolResultBinaryArtifact"
+    | "statToolResultArtifact"
+    | "ensureMediaAttachmentPath"
   >;
   fileSystemPort: Pick<FileSystemPort, "readBinaryFile" | "stat">;
   sessionStore: Pick<SessionStorePort, "messageWithParts">;
@@ -82,6 +85,26 @@ export function createAppAttachmentReadFacade(
       // 读取必须留在 session runtime 内：artifact 走 session store，路径走当前
       // FileSystemPort，SSH/WSL/Docker 才会命中正确的远端文件系统。
       if (isToolArtifactUri(ref)) {
+        if (artifactStore.readToolResultBinaryArtifact) {
+          // 生图产物保存的是原始图片字节。旧附件则保存 Data URL 文本，两种格式共用同一次读取。
+          const artifact = await artifactStore.readToolResultBinaryArtifact({
+            uri: ref,
+            trace: traceContext,
+          });
+          const imageType = detectImageMediaType(artifact.bytes);
+          if (imageType) {
+            if (artifact.bytes.byteLength > input.maxBytes) {
+              throw new Error("fault.attachment.previewTooLarge");
+            }
+            return { bytes: artifact.bytes, mediaType: imageType };
+          }
+          const content = Buffer.from(
+            artifact.bytes.buffer,
+            artifact.bytes.byteOffset,
+            artifact.bytes.byteLength,
+          ).toString("utf8");
+          return decodePromptAttachmentDataUrl(content, mediaType, input.maxBytes);
+        }
         const artifact = await artifactStore.readToolResultArtifact({
           uri: ref,
           trace: traceContext,
