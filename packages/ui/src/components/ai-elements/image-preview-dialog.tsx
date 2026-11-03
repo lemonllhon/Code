@@ -6,10 +6,12 @@ import {
   DownloadIcon,
   MinusIcon,
   PlusIcon,
+  PencilIcon,
   XIcon,
 } from "lucide-react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useEffect, useRef, useState } from "react";
+import { ImageMarkup } from "./image-markup.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog.js";
@@ -170,6 +172,7 @@ export function ImagePreviewDialog({
   const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [previewScale, setPreviewScale] = useState(1);
   const [previewOffset, setPreviewOffset] = useState(defaultPreviewOffset);
+  const [markupOpen, setMarkupOpen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [videoState, setVideoState] = useState<"loading" | "ready" | "unsupported">("loading");
   const previewViewportRef = useRef<HTMLDivElement>(null);
@@ -183,6 +186,9 @@ export function ImagePreviewDialog({
   const pinchStartRef = useRef<{ distance: number; scale: number } | null>(null);
   const activeItem = items[activeIndex];
   const activeItemIsVideo = activeItem?.mediaType?.startsWith("video/") === true;
+  const canAnnotate =
+    !activeItemIsVideo && !!activeItem?.src && /^(?:blob:|data:image\/)/iu.test(activeItem.src);
+  const annotating = markupOpen && canAnnotate;
   const hasMultiple = items.length > 1;
 
   const resetPreviewTransform = () => {
@@ -204,12 +210,14 @@ export function ImagePreviewDialog({
   const navigate = (direction: -1 | 1) => {
     if (items.length <= 1) return;
     const next = (activeIndex + direction + items.length) % items.length;
+    setMarkupOpen(false);
     setActiveIndex(next);
     onActiveIndexChange?.(next);
     resetPreviewTransform();
   };
 
   useEffect(() => {
+    setMarkupOpen(false);
     if (!open) return;
     setActiveIndex(Math.min(Math.max(initialIndex, 0), Math.max(items.length - 1, 0)));
     resetPreviewTransform();
@@ -326,13 +334,13 @@ export function ImagePreviewDialog({
       : null;
   };
 
-  const downloadActiveImage = async () => {
+  const downloadActiveImage = async (annotated?: Blob) => {
     if (!activeItem?.src || activeItemIsVideo || isDownloading) return;
     setIsDownloading(true);
     // Web 新增字节下载能力并不支持原生路径与 sourceUrl；图片必须保留原有浏览器 fallback。
     const saveNativeFile = platform?.canSelectFilePath ? platform.saveFile : undefined;
     try {
-      if (saveNativeFile && isHttpSource(activeItem.src)) {
+      if (!annotated && saveNativeFile && isHttpSource(activeItem.src)) {
         const result = await saveNativeFile({
           sourceUrl: activeItem.src,
           suggestedName: `${safeDownloadBaseName(activeItem)}.png`,
@@ -345,7 +353,7 @@ export function ImagePreviewDialog({
 
       let blob: Blob;
       try {
-        blob = await readBoundedImageBlob(activeItem.src);
+        blob = annotated ?? (await readBoundedImageBlob(activeItem.src));
       } catch (error) {
         if (
           !saveNativeFile &&
@@ -360,7 +368,7 @@ export function ImagePreviewDialog({
         throw error;
       }
       const extension = imageExtensionByMediaType[blob.type.toLowerCase()] ?? "png";
-      const filename = `${safeDownloadBaseName(activeItem)}.${extension}`;
+      const filename = `${safeDownloadBaseName(activeItem)}${annotated ? "-annotated" : ""}.${extension}`;
       if (saveNativeFile) {
         const result = await saveNativeFile({
           data: await blob.arrayBuffer(),
@@ -405,13 +413,26 @@ export function ImagePreviewDialog({
           {activeItem?.alt || intl.formatMessage({ id: "chat.attachments.preview.title" })}
         </DialogTitle>
         <div className="pointer-events-auto absolute right-4 top-4 z-20 flex items-center gap-2 [app-region:no-drag] platform-mac-desktop:top-12 platform-linux-desktop:right-6 platform-linux-desktop:top-4 platform-windows-desktop:right-6 platform-windows-desktop:top-[calc(env(titlebar-area-height,48px)_+_0.5rem)]">
+          {canAnnotate ? (
+            <Button
+              type="button"
+              aria-label={intl.formatMessage({ id: "markdownImage.annotate" })}
+              aria-pressed={annotating}
+              className="rounded-full border border-border bg-background text-foreground shadow-md hover:bg-background/80 aria-pressed:bg-secondary"
+              onClick={() => setMarkupOpen(!annotating)}
+              size="icon-md"
+              variant="ghost"
+            >
+              <PencilIcon />
+            </Button>
+          ) : null}
           {!activeItemIsVideo ? (
             <Button
               type="button"
               aria-label={intl.formatMessage({ id: "markdownImage.download" })}
               className="rounded-full border border-border bg-background text-foreground shadow-md hover:bg-background/80"
               disabled={!activeItem?.src || isDownloading}
-              onClick={downloadActiveImage}
+              onClick={() => void downloadActiveImage()}
               size="icon-md"
               variant="ghost"
             >
@@ -506,6 +527,13 @@ export function ImagePreviewDialog({
                 </p>
               ) : null}
             </div>
+          ) : annotating && activeItem.src ? (
+            <ImageMarkup
+              key={activeItem.src}
+              src={activeItem.src}
+              onSave={downloadActiveImage}
+              saving={isDownloading}
+            />
           ) : activeItem.src ? (
             <div
               className="flex size-full min-h-0 min-w-0 touch-none cursor-grab items-center justify-center overflow-hidden active:cursor-grabbing"
@@ -531,7 +559,7 @@ export function ImagePreviewDialog({
             </div>
           ) : null
         ) : null}
-        {!activeItemIsVideo ? (
+        {!activeItemIsVideo && !annotating ? (
           <div className="pointer-events-auto absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-popover-border bg-popover/95 p-1 shadow-md [app-region:no-drag]">
             <Button
               type="button"
