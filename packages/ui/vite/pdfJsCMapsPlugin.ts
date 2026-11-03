@@ -5,6 +5,7 @@ import type { Plugin } from "vite";
 
 const require = createRequire(import.meta.url);
 const PDFJS_CMAP_OUTPUT_DIRECTORY = "pdfjs/cmaps";
+const PDFJS_WORKER_IMPORT = "pdfjs-dist/build/pdf.worker.min.mjs";
 
 export interface PdfJsCMapAsset {
   fileName: string;
@@ -31,6 +32,26 @@ export async function listPdfJsCMapAssets(): Promise<PdfJsCMapAsset[]> {
 export function pdfJsCMapsPlugin(): Plugin {
   return {
     name: "lcode:pdfjs-cmaps",
+    config() {
+      return {
+        // Worker 由 PDF.js 在独立上下文加载，Vite 需要把 ?url 保留为资源导入。
+        optimizeDeps: { exclude: [`${PDFJS_WORKER_IMPORT}?url`] },
+        resolve: {
+          alias: [
+            // 旧版 WebKit 缺少现代 PDF.js 直接调用的 Promise.withResolvers。
+            // react-pdf 内部引用包根入口，主线程与 worker 都需要加载同版本兼容构建。
+            {
+              find: /^pdfjs-dist$/,
+              replacement: require.resolve("pdfjs-dist/legacy/build/pdf.mjs"),
+            },
+            {
+              find: /^pdfjs-dist\/build\/pdf\.worker\.min\.mjs(?=\?|$)/,
+              replacement: require.resolve("pdfjs-dist/legacy/build/pdf.worker.min.mjs"),
+            },
+          ],
+        },
+      };
+    },
     // buildStart 在 Vite serve 也会执行，但开发态不支持 emitFile。
     // CMap 产物只在 generateBundle 输出，开发态继续由下方中间件提供。
     async generateBundle() {
