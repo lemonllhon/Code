@@ -1,4 +1,3 @@
-import { useId } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
@@ -15,7 +14,6 @@ export function GeneratedImagePlaceholder({
   generating?: boolean;
 }) {
   const { intl } = useLCodeIntl();
-  const patternId = useId();
   return (
     <span
       className={cn(generatedImageSurfaceClassName, "block", className)}
@@ -32,31 +30,21 @@ export function GeneratedImagePlaceholder({
           : undefined
       }
     >
-      <svg
-        viewBox="0 0 256 256"
-        className="size-full text-foreground motion-safe:animate-pulse"
-        aria-hidden="true"
-      >
-        <defs>
-          <pattern id={patternId} width="64" height="64" patternUnits="userSpaceOnUse">
-            {[
-              0.34, 0.16, 0.11, 0.23, 0.12, 0.27, 0.16, 0.09, 0.22, 0.11, 0.31, 0.17, 0.09, 0.2,
-              0.13, 0.29,
-            ].map((opacity, index) => (
-              <rect
-                key={index}
-                x={(index % 4) * 16 + 4}
-                y={Math.floor(index / 4) * 16 + 4}
-                width={8}
-                height={8}
-                rx={2}
-                fill="currentColor"
-                opacity={opacity}
-              />
-            ))}
-          </pattern>
-        </defs>
-        <rect width="256" height="256" fill={`url(#${patternId})`} />
+      <svg viewBox="0 0 256 256" className="size-full text-foreground" aria-hidden="true">
+        {Array.from({ length: 144 }, (_, index) => (
+          <rect
+            key={index}
+            x={(index % 12) * 20 + 15}
+            y={Math.floor(index / 12) * 20 + 15}
+            width={6}
+            height={6}
+            rx={2}
+            fill="currentColor"
+            opacity={0.14}
+            className={active ? "generated-image-cell" : undefined}
+            style={{ animationDelay: `${-((index * 137 + Math.floor(index / 12) * 83) % 2400)}ms` }}
+          />
+        ))}
       </svg>
     </span>
   );

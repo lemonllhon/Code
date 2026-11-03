@@ -31,6 +31,7 @@ export { clampImagePreviewOffset as clampMarkdownImagePreviewOffset } from "@/co
 
 export type MarkdownImageProps = ComponentProps<"img"> & {
   node?: unknown;
+  revealArtifact?: boolean;
   workspacePath?: string;
   workspaceHomePath?: string;
   sessionId?: string;
@@ -150,6 +151,7 @@ export function MarkdownImage({
   onError,
   onLoad,
   readAttachment,
+  revealArtifact = false,
   sessionId,
   src,
   workspacePath,
@@ -160,6 +162,7 @@ export function MarkdownImage({
   const services = useOptionalServices();
   const resolvedSrc = typeof src === "string" ? src : "";
   const artifactRef = useMemo(() => decodeMarkdownArtifactImageSource(resolvedSrc), [resolvedSrc]);
+  const revealImage = Boolean(artifactRef && revealArtifact);
   const localImageLink = useMemo(() => {
     const fileLink = resolveMarkdownFileLink(workspacePath, resolvedSrc, {
       homePath: workspaceHomePath,
@@ -261,7 +264,7 @@ export function MarkdownImage({
   if (!resolvedSrc) return null;
   if ((artifactRef || localImageLink) && !displaySrc) {
     const failed = artifactRef ? artifactImageFailed : localImageFailed;
-    if (artifactRef && !failed) return <GeneratedImagePlaceholder className="my-4" />;
+    if (revealImage && !failed) return <GeneratedImagePlaceholder className="my-4" />;
     return (
       <div
         aria-label={failed ? intl.formatMessage({ id: "codeViewer.imageUnavailable" }) : undefined}
@@ -347,7 +350,7 @@ export function MarkdownImage({
         onClick={!artifactRef || effectiveImageStatus === "loaded" ? openPreview : undefined}
         title={localImageLink?.path}
       >
-        {artifactRef ? (
+        {revealImage ? (
           <GeneratedImagePlaceholder
             active={effectiveImageStatus === "loading"}
             className="generated-image-grid pointer-events-none absolute inset-0 z-10 size-full max-w-none rounded-none border-0"
@@ -404,7 +407,7 @@ export function MarkdownImage({
           src={displaySrc ?? undefined}
           {...props}
         />
-        {artifactRef ? (
+        {revealImage ? (
           <canvas
             key={`mosaic:${displaySrc}`}
             ref={mosaicRef}

@@ -338,7 +338,7 @@ function App() {
                 rowId: messages.length + 2,
                 turnId: `turn-${messages.length - 1}`,
                 createdAt: messages.length,
-                state: "streaming",
+                state: activity.phase === "running" ? "streaming" : "complete",
                 text: "![Image](lcode-artifact://existing-session/fixture-image)",
               },
             ]

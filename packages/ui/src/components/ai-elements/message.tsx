@@ -1520,6 +1520,7 @@ export const MessageResponse = memo(
             workspaceHomePath={workspaceHomePath}
             sessionId={sessionId}
             readAttachment={readAttachment}
+            revealArtifact={renderStreaming}
           />
         ),
         p: MarkdownImageParagraph,

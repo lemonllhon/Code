@@ -37,6 +37,14 @@ test("普通会话选择生图模型并提交本轮正文", { timeout: 120_000 }
       await waiting.waitFor({ state: "detached" });
       await page.evaluate(() => globalThis.__sendFixture.activity("running"));
       await waiting.waitFor();
+      const cells = await waiting.locator("svg rect").evaluateAll((elements) =>
+        elements.slice(0, 2).map((cell) => {
+          const { animationName, animationDelay } = getComputedStyle(cell);
+          return { animationName, animationDelay };
+        }),
+      );
+      assert.equal(cells[0].animationName, width === 390 ? "none" : "generated-image-cell");
+      if (width === 1280) assert.notEqual(cells[0].animationDelay, cells[1].animationDelay);
       const waitingWidth = (await waiting.boundingBox()).width;
       await page.evaluate(() => globalThis.__sendFixture.publishGeneratedImage());
       await waiting.waitFor({ state: "detached" });
@@ -64,6 +72,18 @@ test("普通会话选择生图模型并提交本轮正文", { timeout: 120_000 }
       assert.equal(
         await mosaic.evaluate((element) => getComputedStyle(element).display === "none"),
         width === 390,
+      );
+      await page.evaluate(() => {
+        globalThis.__sendFixture.activity("completedSuccess");
+        globalThis.__sendFixture.selectSession("history-session");
+      });
+      await page.getByTestId("session-list").getByText("history-session").waitFor();
+      await page.locator("[data-markdown-image]").waitFor();
+      assert.equal(
+        await page
+          .locator("[data-generated-image-placeholder], [data-generated-image-mosaic]")
+          .count(),
+        0,
       );
     } catch (error) {
       throw new Error([error.message, ...errors, diagnostics().slice(-4000)].join("\n"), {

@@ -1448,6 +1448,10 @@ textarea:autofill:focus {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .generated-image-cell {
+    animation: generated-image-cell 2.4s ease-in-out infinite alternate;
+  }
+
   .generated-image-grid {
     transition:
       opacity 180ms ease-out,
@@ -1456,6 +1460,15 @@ textarea:autofill:focus {
 
   .generated-image-mosaic[data-generated-image-mosaic="ready"] {
     animation: generated-image-reveal 650ms ease-out both;
+  }
+}
+
+@keyframes generated-image-cell {
+  from {
+    opacity: 0.08;
+  }
+  to {
+    opacity: 0.26;
   }
 }
 
