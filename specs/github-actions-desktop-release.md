@@ -2,6 +2,21 @@
 
 ## 产品规则
 
+### v3.24.2 MCP 每工具审批、PDF 预览兼容与 CLI 断连恢复发行（2026-11-03）
+
+- 根 `package.json` 的桌面版本由 `3.24.1` 更新为 `3.24.2`（补丁版本）。
+- 发行包含 `v3.24.1` 之后、尚未推送到 `origin/main` 的全部 7 个提交，按主题：
+  - **MCP 每工具审批与策略治理**：`ee4ada21` 配置 MCP 每工具审批；`307a4895` 对齐服务策略与启动就绪度；`bb464920` 改进工具发现、策略与调用诊断，新增 `McpToolApprovalsEditor`、`McpServerPolicyFields`、`mcpSettingsShared` 与 `mcpStore`/`mcpStoreStatusList` 调整；`850d361b` 在指南中解释每工具审批。补齐 i18n、`mcpSettingsShared.test.ts` 与 `specs/mcp-client-compatibility.md`。
+  - **PDF 预览兼容**：`1629cde0` 修复缺少现代 PDF.js API 的浏览器上的 PDF 预览，新增 `pdfJsCMapsPlugin`、`packages/web/test/pdf-preview-compatibility.*` 夹具与 `specs/pdf-preview.md`。
+  - **CLI 模型响应断连恢复**：`3731b255` 在模型响应断连与过载时恢复，更新 `specs/provider-routing-hardening.md` 与相关路由逻辑。
+  - **Lemon Video Studio 图标**：`8b17c04b` 为 Lemon Video Studio 新增内置图标，更新 `pluginIconSource`、`builtin-plugin-icons.md` 与 `lcode-guide-builtin-plugin.md`。
+  - 提交内验证：上述各提交均带对应单测/夹具并通过；根 `typecheck`、`lint`、`fmt:check`、架构检查与提交前检查通过，无新增架构违规；未连接用户真实 SSH 主机做在线验收。
+- 内嵌 OAuth Worker 产物由 `2,453,737` 字节（`3C402E77…`）更新为 `2,454,735` 字节（`C2408FBD…`）：差异来自构建工具链（esbuild 版本）的 minify 输出漂移，被内嵌进 Worker 的 vendor 参考文件、兼容性/缓存补丁、`worker.mjs` 与构建脚本自 v3.24.1 起均未改动（pinned `sha256` 校验通过、相关 patch 提交历史为空），仅压缩后的 bundle 字节变化，15 处内嵌 `sha256` 引用（源自 vendor 源）保持不变；库存同步更新该产物输入条目，其余包版本／复制组件／原生归档计数不变（保持 1203 包版本 / 34 复制组件 / 18 原生归档）。根 manifest 摘要随版本字段变化，库存输入总数仍为 3046。
+- 新建附注 tag `v3.24.2`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.24.1 聊天生图与 Lemon Video Studio 插件打包发行（2026-11-03）
 
 - 根 `package.json` 的桌面版本由 `3.24.0` 更新为 `3.24.1`（补丁版本）。
