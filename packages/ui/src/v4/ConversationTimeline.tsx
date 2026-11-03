@@ -16,7 +16,11 @@ import {
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownIcon } from "lucide-react";
-import { TID_V4_TIMELINE, TID_V4_TIMELINE_BOTTOM } from "@lcode/shared";
+import {
+  extractMarkdownArtifactImageRefs,
+  TID_V4_TIMELINE,
+  TID_V4_TIMELINE_BOTTOM,
+} from "@lcode/shared";
 import type {
   ApiRetryState,
   AttachmentRef,
@@ -37,6 +41,7 @@ import type { AssistantFeedbackHandler } from "@/v4/ConversationRowView.js";
 import { ConversationTurnNavigator } from "@/v4/ConversationTurnNavigator.js";
 import { syncConversationShareSelectionPanelLayout } from "@/v4/conversationShareSelectionPanelLayout.js";
 import type { ConversationRowRenderContext } from "@/v4/conversationRowContext.js";
+import { GeneratedImagePlaceholder } from "@/components/ai-elements/generated-image-placeholder.js";
 import { splitConversationTimelineLiveTail } from "@/v4/conversationTimelineLiveTail.js";
 import {
   getConversationContentWidthClassName,
@@ -310,6 +315,7 @@ interface ConversationTimelineProps {
   searchResultHighlightRequest?: ChatSearchResultHighlightRequest | null;
   onSearchResultHighlightDone?: (requestId: number) => void;
   sessionPhase?: SessionPhase;
+  imageGenerationPending?: boolean;
   /** 宿主可调用的一次性“滚动到底部”动作；不持有 conversation 或跨 renderer 状态。 */
   scrollToBottomActionRef?: { current: (() => void) | null };
   /** 宿主可调用的一次性 query 定位动作；不改变分享面板 view。 */
@@ -371,6 +377,7 @@ function ConversationTimelineImpl({
   searchResultHighlightRequest,
   onSearchResultHighlightDone,
   sessionPhase,
+  imageGenerationPending = false,
   scrollToBottomActionRef,
   scrollToQueryActionRef,
   selectionActions,
@@ -1771,6 +1778,14 @@ function ConversationTimelineImpl({
                     onEdit={onEdit}
                     shareSelection={shareSelection}
                   />
+                  {imageGenerationPending &&
+                  !liveUnit.assistantTextRows.some(
+                    (row) => extractMarkdownArtifactImageRefs(row.text).length > 0,
+                  ) ? (
+                    <div className="px-4 pb-5 @md/conversation:px-6">
+                      <GeneratedImagePlaceholder generating />
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
               {pendingGuides.length > 0 ? (

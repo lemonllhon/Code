@@ -288,6 +288,8 @@ function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+  const [imageReady, setImageReady] = useState(false);
+  Object.assign(fixture, { publishGeneratedImage: () => setImageReady(true) });
   const [messages, setMessages] = useState<string[]>([]);
   const [draft, setDraft] = useState<V4ComposerDraft>({
     text: "",
@@ -307,23 +309,59 @@ function App() {
   const preparing = !sessionId && hasDraftWorktreePreparation(executionDraft);
   const rows = useMemo(
     () =>
-      messages.map((text, index) => ({
-        kind: "userInput",
-        rowId: index + 1,
-        turnId: `turn-${index}`,
-        text,
-        createdAt: index,
-        origin: "realUser",
-      })) as ConversationRow[],
-    [messages],
+      [
+        ...messages.map((text, index) => ({
+          kind: "userInput",
+          rowId: index + 1,
+          turnId: `turn-${index}`,
+          text,
+          createdAt: index,
+          origin: "realUser",
+        })),
+        ...(imageGeneration && messages.length
+          ? [
+              {
+                kind: "turnHeader",
+                rowId: messages.length + 1,
+                turnId: `turn-${messages.length - 1}`,
+                origin: "userInput",
+                state: activity.phase,
+                startedAt: messages.length,
+                createdAt: messages.length,
+              },
+            ]
+          : []),
+        ...(imageReady
+          ? [
+              {
+                kind: "assistantText",
+                rowId: messages.length + 2,
+                turnId: `turn-${messages.length - 1}`,
+                createdAt: messages.length,
+                state: "streaming",
+                text: "![Image](lcode-artifact://existing-session/fixture-image)",
+              },
+            ]
+          : []),
+      ] as ConversationRow[],
+    [activity.phase, imageReady, messages],
   );
   const rowContext = useMemo(
     () => ({
       workspacePath,
       theme: "system" as const,
       codePreviewSettings: DEFAULT_CODE_PREVIEW_SETTINGS,
+      ...(imageGeneration && sessionId
+        ? {
+            sessionId,
+            readAttachment: async () => ({
+              mediaType: "image/png",
+              url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4kaIBAANMAVWFo0XSAAAAAElFTkSuQmCC",
+            }),
+          }
+        : {}),
     }),
-    [],
+    [sessionId],
   );
   const initialSlot = useMemo(
     () =>
@@ -572,6 +610,12 @@ function App() {
           totalCount={rows.length}
           sessionKey={sessionId ?? "draft"}
           rowContext={rowContext}
+          sessionPhase={imageGeneration ? activity.phase : undefined}
+          imageGenerationPending={
+            imageGeneration &&
+            activity.phase === "running" &&
+            draft.modelSelection?.modelId === "gpt-image-2"
+          }
           canLoadOlder={hasOlder}
           bottomDock={
             query.has("quick") ? (

@@ -5,7 +5,10 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 test("普通会话选择生图模型并提交本轮正文", { timeout: 120_000 }, async (t) => {
   const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
   for (const width of [1280, 390]) {
-    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    const page = await browser.newPage({
+      viewport: { width, height: 800 },
+      reducedMotion: width === 390 ? "reduce" : "no-preference",
+    });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.setDefaultTimeout(15_000);
@@ -27,6 +30,41 @@ test("普通会话选择生图模型并提交本轮正文", { timeout: 120_000 }
       );
       assert.equal(selection.providerId, "custom");
       assert.equal(selection.modelId, "gpt-image-2");
+      await page.evaluate(() => globalThis.__sendFixture.activity("running"));
+      const waiting = page.locator('[data-generated-image-placeholder="generating"]');
+      await waiting.waitFor();
+      await page.evaluate(() => globalThis.__sendFixture.activity("completedInterrupted"));
+      await waiting.waitFor({ state: "detached" });
+      await page.evaluate(() => globalThis.__sendFixture.activity("running"));
+      await waiting.waitFor();
+      const waitingWidth = (await waiting.boundingBox()).width;
+      await page.evaluate(() => globalThis.__sendFixture.publishGeneratedImage());
+      await waiting.waitFor({ state: "detached" });
+      await page.locator("[data-markdown-image]").waitFor();
+      const finalWidth = (await page.locator("[data-markdown-image-trigger]").boundingBox()).width;
+      assert.ok(
+        Math.abs(finalWidth - waitingWidth) <= 1,
+        `preview width ${waitingWidth} → ${finalWidth}`,
+      );
+      const mosaic = page.locator("[data-generated-image-mosaic]");
+      assert.equal(await mosaic.getAttribute("data-generated-image-mosaic"), "ready");
+      if (width === 1280) {
+        assert.deepEqual(
+          await mosaic.evaluate((canvas) =>
+            Array.from(canvas.getContext("2d").getImageData(0, 0, 1, 1).data),
+          ),
+          [200, 100, 40, 255],
+        );
+        await page.waitForFunction(
+          () =>
+            getComputedStyle(document.querySelector("[data-generated-image-mosaic]")).opacity ===
+            "0",
+        );
+      }
+      assert.equal(
+        await mosaic.evaluate((element) => getComputedStyle(element).display === "none"),
+        width === 390,
+      );
     } catch (error) {
       throw new Error([error.message, ...errors, diagnostics().slice(-4000)].join("\n"), {
         cause: error,

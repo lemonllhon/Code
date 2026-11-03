@@ -16,6 +16,10 @@ import {
   imageThumbnailClassName,
   imageThumbnailTriggerClassName,
 } from "@/components/ai-elements/image-thumbnail-gallery.js";
+import {
+  GeneratedImagePlaceholder,
+  generatedImageSurfaceClassName,
+} from "@/components/ai-elements/generated-image-placeholder.js";
 import { cn } from "@/components/lib/utils.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -173,6 +177,7 @@ export function MarkdownImage({
     source: string;
     status: "loading" | "loaded" | "error";
   }>({ source: "", status: "loading" });
+  const mosaicRef = useRef<HTMLCanvasElement>(null);
   const previewTriggerRef = useRef<HTMLButtonElement | null>(null);
   const focusTimerRef = useRef<number | null>(null);
 
@@ -256,6 +261,7 @@ export function MarkdownImage({
   if (!resolvedSrc) return null;
   if ((artifactRef || localImageLink) && !displaySrc) {
     const failed = artifactRef ? artifactImageFailed : localImageFailed;
+    if (artifactRef && !failed) return <GeneratedImagePlaceholder className="my-4" />;
     return (
       <div
         aria-label={failed ? intl.formatMessage({ id: "codeViewer.imageUnavailable" }) : undefined}
@@ -329,17 +335,24 @@ export function MarkdownImage({
         aria-label={intl.formatMessage({ id: "chat.attachments.preview.open" })}
         className={cn(
           imageThumbnailTriggerClassName,
-          effectiveImageStatus === "loading" &&
+          artifactRef && generatedImageSurfaceClassName,
+          !artifactRef &&
+            effectiveImageStatus === "loading" &&
             // 画廊父级的响应式 w-auto/h-44 选择器优先级高于普通尺寸类，
             // 加载态内部又是绝对定位，导致按钮宽度塌缩；仅在加载期间强制固定方形。
             "relative !h-44 !w-44 !max-w-full cursor-default",
         )}
         data-image-thumbnail-trigger=""
         data-markdown-image-trigger=""
-        onClick={openPreview}
+        onClick={!artifactRef || effectiveImageStatus === "loaded" ? openPreview : undefined}
         title={localImageLink?.path}
       >
-        {effectiveImageStatus === "loading" ? (
+        {artifactRef ? (
+          <GeneratedImagePlaceholder
+            active={effectiveImageStatus === "loading"}
+            className="generated-image-grid pointer-events-none absolute inset-0 z-10 size-full max-w-none rounded-none border-0"
+          />
+        ) : effectiveImageStatus === "loading" ? (
           <span
             aria-label={intl.formatMessage({ id: "common.loading" })}
             className="markdown-image-loading-shimmer absolute inset-0 flex size-full items-center justify-center text-foreground-subtle"
@@ -356,6 +369,7 @@ export function MarkdownImage({
           alt={imageAlt}
           className={cn(
             imageThumbnailClassName,
+            artifactRef && "size-full max-h-none rounded-none border-0 object-contain",
             effectiveImageStatus === "loading" && "invisible",
             className,
           )}
@@ -373,12 +387,32 @@ export function MarkdownImage({
             onError?.(event);
           }}
           onLoad={(event) => {
+            const canvas = mosaicRef.current;
+            const image = event.currentTarget;
+            if (canvas && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+              const context = canvas.getContext("2d");
+              if (context) {
+                const scale = 16 / Math.max(image.naturalWidth, image.naturalHeight);
+                canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+                canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+                context.drawImage(image, 0, 0, canvas.width, canvas.height);
+              }
+            }
             setBrowserImageState({ source: displaySrc ?? "", status: "loaded" });
             onLoad?.(event);
           }}
           src={displaySrc ?? undefined}
           {...props}
         />
+        {artifactRef ? (
+          <canvas
+            key={`mosaic:${displaySrc}`}
+            ref={mosaicRef}
+            aria-hidden="true"
+            className="generated-image-mosaic pointer-events-none absolute inset-0 size-full object-contain motion-reduce:hidden"
+            data-generated-image-mosaic={effectiveImageStatus === "loaded" ? "ready" : "waiting"}
+          />
+        ) : null}
       </button>
       <ImagePreviewDialog
         initialIndex={previewIndex}

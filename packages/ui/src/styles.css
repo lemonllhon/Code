@@ -1437,6 +1437,38 @@ textarea:autofill:focus {
   }
 }
 
+.generated-image-grid[aria-hidden="true"] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.generated-image-mosaic {
+  image-rendering: pixelated;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .generated-image-grid {
+    transition:
+      opacity 180ms ease-out,
+      visibility 180ms;
+  }
+
+  .generated-image-mosaic[data-generated-image-mosaic="ready"] {
+    animation: generated-image-reveal 650ms ease-out both;
+  }
+}
+
+@keyframes generated-image-reveal {
+  0%,
+  28% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 @keyframes markdown-image-loading-shimmer {
   from {
     background-position: 100% 0;
