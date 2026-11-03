@@ -2,6 +2,21 @@
 
 ## 产品规则
 
+### v3.24.1 聊天生图与 Lemon Video Studio 插件打包发行（2026-11-03）
+
+- 根 `package.json` 的桌面版本由 `3.24.0` 更新为 `3.24.1`（补丁版本）。
+- 发行包含 `v3.24.0` 之后全部 4 个提交，按主题：
+  - **聊天生图显式模型选择**：`74aef615` 在聊天中支持从显式选择的模型生成图片，新增 `images-turn-model.ts` 与模型执行/请求链路（`model-execution`、`runner-model-request`、`runner`、`turn-loop*`、契约 `invocation-context`、共享 `model-config` 与 CLI core 类型）；UI 通过 `modelSelectionGroups` 与 `V4ComposerToolbar` 暴露入口，补齐 i18n 与 `composer-image-generation` 回归。
+  - **生成图片渐进展示**：`2c983f26` 让助手回复中的生成图片经 `generated-image-placeholder.tsx` 与 `markdown-image.tsx` 逐步显现，新增 `ConversationTimeline` / `SessionPane` 的渐进渲染与 `styles.css` 动画，补齐 i18n 与 Web 夹具；更新 `specs/provider-generated-images.md`。
+  - **拒绝仅图片模型发起聊天**：`f5589e47` 在聊天请求前拦截仅支持图片生成的模型，避免无效请求，新增 `model-speed-request` 夹具并登记到 `specs/provider-generated-images.md`。
+  - **打包 Lemon Video Studio 插件**：`062652d5` 将 Lemon Video Studio 创建器插件纳入官方插件定义、SEA 官方资源、桌面 Agent 打包与暂存（`official-creator-plugin-definitions`、`sea-official-plugin-assets`、`prepare-agent-node-bundle`、`stage-agent-bundle`、`plugin-identity`、`pluginStoreListing`），新增插件 `package.json` / `plugin.json` / 命令 / 技能与 158 行 `lemon-video-studio.test.mjs`，同步 `pnpm-lock.yaml` 与 `specs/lemon-video-studio.md`、`specs/upstream-absorption-2026-11-03-video-studio.md`。
+  - 提交内验证：上述各提交均带对应单测/夹具并通过；根 `typecheck`、`lint`、`fmt:check`、架构检查（0 violations / 0 baseline / 0 new）与提交前检查通过，无新增架构违规；未连接用户真实 SSH 主机做在线验收。
+- 内嵌 OAuth Worker 产物由 `2,423,931` 字节（`c7791f9c…`）更新为 `2,424,021` 字节（`7bbbcd16…`）：更早的提交改动了被内嵌进 Worker 产物的参考文件却未重建产物，本版重生成按生成器补齐，库存同步更新该产物输入条目与 15 处内嵌 `sha256` 引用，其余包版本／复制组件／原生归档计数不变（保持 1203 包版本 / 34 复制组件 / 18 原生归档）。根 manifest 摘要随版本字段变化。
+- 新建附注 tag `v3.24.1`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.24.0 会话图片标注与 SSH 上传断连结算发行（2026-11-03）
 
 - 根 `package.json` 的桌面版本由 `3.23.9` 更新为 `3.24.0`（次版本）。
