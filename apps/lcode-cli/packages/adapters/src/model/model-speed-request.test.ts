@@ -7,9 +7,12 @@ import {
   ProviderApiConfig,
   ProviderConfig,
   parseLCodeBuiltinModelConfigRules,
+  type RegistryModelConfig,
   type RegistryProviderConfig,
 } from "@lcode/provider";
 import { AiSdkModelExecution } from "./model-execution.js";
+import { AiSdkModelAdapter } from "./runner.js";
+import { classifyModelFailure } from "./failure-classifier.js";
 
 const source = JSON.parse(
   await readFile(resolve(process.cwd(), "config/provider/lcode-builtin.json"), "utf8"),
@@ -284,4 +287,60 @@ test("Groq limits performance to supported models and OpenAI excludes fine-tunin
       .optionSpecs?.speed?.values,
     ["standard"],
   );
+});
+
+test("Images-only models reject both chat request entry points before SDK execution", async () => {
+  let sdkCalls = 0;
+  const adapter = new AiSdkModelAdapter({
+    runtime: {
+      async generateText() {
+        sdkCalls++;
+        throw new Error("SDK called");
+      },
+      streamText() {
+        sdkCalls++;
+        throw new Error("SDK called");
+      },
+    },
+    retry: { maxAttempts: 3, baseDelayMs: 0 },
+  });
+  const isLocalRejection = (error: unknown) => {
+    const failure = classifyModelFailure(error);
+    assert.equal(failure.code, "invalid_model_request");
+    assert.equal(failure.reason, "invalid_request");
+    assert.equal(failure.retryable, false);
+    assert.match(failure.message, /switch to a chat model.*image_generation/iu);
+    return true;
+  };
+  for (const apiType of ["openai-chat-completions", "openai-responses"] as const) {
+    const providerConfig = new ProviderConfig({
+      group: "standard-personal",
+      access: new ApiKeyAccessConfig({ apiKey: "test-only-key" }),
+      api: new ProviderApiConfig({ type: apiType, baseUrl: "https://example.test/v1" }),
+    }) as RegistryProviderConfig;
+    for (const id of ["gpt-image-2", "gpt-image-2.5", "gpt-image-1.5", "openai/gpt-image-1-mini"]) {
+      const config = modelConfig(apiType, id) as RegistryModelConfig;
+      const model = adapter.createModel({
+        providerId: "user-custom-provider",
+        modelId: id,
+        providerConfig,
+        modelConfig: config,
+      });
+      const request = {
+        messages: [],
+        options: {
+          maxOutputTokens: 256,
+          reasoningLevel: config.optionSpecs.reasoningLevel.values[0],
+          speed: config.optionSpecs.speed?.values[0],
+        },
+      };
+      await assert.rejects(() => model.generateText(request), isLocalRejection);
+      await assert.rejects(async () => {
+        for await (const event of model.streamText(request)) {
+          assert.fail(`Unexpected model stream event: ${event.type}`);
+        }
+      }, isLocalRejection);
+    }
+  }
+  assert.equal(sdkCalls, 0);
 });

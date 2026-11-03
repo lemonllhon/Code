@@ -34,6 +34,7 @@ import {
   requireMaxOutputTokens,
   hasRequestAuth,
   assertSameBoundModel,
+  assertTextModelEndpoint,
   projectRequestHistory,
 } from "./runner-model-request.js";
 import {
@@ -185,6 +186,7 @@ export class AiSdkModelAdapter {
     };
     const optionSpecs = options.modelConfig.optionSpecs;
     const toLegacyRequest = (request: ModelExecutionRequest): AiSdkModelTextRequest => {
+      assertTextModelEndpoint(resolved);
       const context = getCurrentModelInvocationContext();
       const {
         refreshRuntimeHeadersBeforeAttempt: contextRefreshRuntimeHeadersBeforeAttempt,

@@ -21,3 +21,10 @@ Desktop continuous / 手机 replayable → V4 会话授权 → CLI 附件读端 
 
 - 会话授权继续匹配助手回复中的附件引用。读端识别仓库里的二进制图片并返回实际 MIME，沿用原预览字节上限。历史 Data URL 附件继续由同一读端解码。
 - 验收用实际附件仓库写入 PNG 后通过会话预览读取，检查字节、MIME、超限拒绝和旧格式兼容。先前写入成功的二进制图片在重新打开会话后可预览。
+
+## Images 专用模型的会话请求校验
+
+- OpenAI Chat Completions 与 Responses 的文本请求中，已知仅接受 Images 接口的 GPT Image 模型必须在 SDK 发送前拒绝。已有会话仍可打开和切换模型。
+- CLI 模型 adapter 是校验所有者。文本生成和流式生成共用校验，返回现有的 `invalid_model_request`，携带 runtime / invalid_request 和不可重试语义。提示切换到支持 `image_generation` 的聊天模型。真实网络 503 继续沿用既有重试策略。
+- 用户选择 → CLI 文本请求校验 → 无效模型返回会话错误 / 合法模型进入原请求流程。桌面和手机沿用同一会话终态与重放，协议和持久化沿用现有错误字段。
+- 验收以已配置的 `gpt-image-2`、`gpt-image-2.5`、`gpt-image-1.5` 及正常聊天模型覆盖 Chat Completions 和 Responses，断言两个文本入口均没有发送非法请求。
