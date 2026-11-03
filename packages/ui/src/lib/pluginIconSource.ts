@@ -9,6 +9,7 @@ import spreadsheetsIconUrl from "@/assets/plugin-icons/spreadsheets.png";
 import skillCreatorIconUrl from "@/assets/plugin-icons/skill-creator.svg";
 import lcodeGuideIconUrl from "@/assets/plugin-icons/lcode-guide.svg";
 import lemonWorkflowIconUrl from "@/assets/plugin-icons/lemon-workflow.svg";
+import lemonVideoStudioIconUrl from "@/assets/plugin-icons/lemon-video-studio.svg";
 import { isTrustedImageUrl } from "@/lib/trustedImageUrl.js";
 import {
   canonicalizeLCodePluginId,
@@ -25,6 +26,7 @@ const OFFICIAL_PLUGIN_ICON_BY_ID: Readonly<Record<string, string>> = {
   [LCODE_CUA_OFFICIAL_PLUGIN_ID]: computerUseIconUrl,
   [LCODE_GUIDE_PLUGIN_ID]: lcodeGuideIconUrl,
   [LCODE_SKILL_CREATOR_ID]: skillCreatorIconUrl,
+  "lemon-video-studio@lcode-plugins-official": lemonVideoStudioIconUrl,
   "lemon-workflow@zcode-plugins-official": lemonWorkflowIconUrl,
   "documents@zcode-plugins-official": documentsIconUrl,
   "image-search@zcode-plugins-official": imageSearchIconUrl,

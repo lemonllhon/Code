@@ -12,7 +12,14 @@ const require = createRequire(import.meta.url);
 const { build } = createRequire(require.resolve("tsup"))("esbuild");
 const uiRoot = resolve(desktopRoot, "../ui");
 const source = (path) => JSON.stringify(join(uiRoot, "src", path).replaceAll("\\", "/"));
-const newIcons = ["browser-use", "computer-use", "skill-creator", "lcode-guide", "lemon-workflow"];
+const newIcons = [
+  "browser-use",
+  "computer-use",
+  "skill-creator",
+  "lcode-guide",
+  "lemon-workflow",
+  "lemon-video-studio",
+];
 
 test(
   "内置图标随包加载，完整身份隔离，商店与引用在桌面/手机及七种主题中一致",
@@ -38,8 +45,8 @@ test(
       import {buildSessionPluginIconMap} from ${source("v4/pluginReferenceIconProjection.ts")};
       import {THEME_OPTIONS} from ${source("themeConfig.ts")};
       import {DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,LCODE_NODE_REPL_HOST_PLUGIN_ID,lcodePluginIdAliases} from '@lcode/shared';
-      const names={'browser-use':'浏览器操作','computer-use':'电脑控制','skill-creator':'技能创建器','lcode-guide':'LCode 使用指南','lemon-workflow':'Lemon 工作流','plugin-creator':'插件创建器','documents':'文档','pdf':'PDF','presentations':'演示文档','spreadsheets':'电子表格','image-search':'搜图'};
-      const rows=[...DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS].filter(id=>id!==LCODE_NODE_REPL_HOST_PLUGIN_ID).map(id=>({id,name:id.split('@')[0],listing:{icon:'https://example.invalid/unexpected.png'}}));
+      const names={'browser-use':'浏览器操作','computer-use':'电脑控制','skill-creator':'技能创建器','lcode-guide':'LCode 使用指南','lemon-workflow':'Lemon 工作流','lemon-video-studio':'Lemon 视频工坊','plugin-creator':'插件创建器','documents':'文档','pdf':'PDF','presentations':'演示文档','spreadsheets':'电子表格','image-search':'搜图'};
+      const rows=[...DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,'lemon-video-studio@lcode-plugins-official'].filter(id=>id!==LCODE_NODE_REPL_HOST_PLUGIN_ID).map(id=>({id,name:id.split('@')[0],listing:{icon:'https://example.invalid/unexpected.png'}}));
       const sessionIcons=buildSessionPluginIconMap('session',rows.map(row=>({pluginId:row.id})));
       window.fixture={rows,resolvePluginIconSource,isTrustedPluginIconSource,lcodePluginIdAliases,sessionIcons,themes:THEME_OPTIONS.filter(t=>t.base!=='dynamic'),workspaceIcons:buildSessionPluginIconMap('workspace',rows.map(row=>({pluginId:row.id})))};
       createRoot(document.getElementById('root')).render(React.createElement('main',{className:'grid grid-cols-2 gap-4 p-6 sm:grid-cols-3 lg:grid-cols-6'},...rows.map(item=>React.createElement('article',{'data-plugin-id':item.id,key:item.id,className:'flex flex-col items-center gap-4 rounded-xl bg-card p-4'},React.createElement(PluginStoreAvatar,{item,className:'size-16'}),React.createElement('span',{className:'text-ui-base font-medium'},names[item.name]),React.createElement('div',{className:'flex items-center gap-3'},React.createElement(PluginStoreAvatar,{item,className:'size-9'}),React.createElement(PluginIcon,{pluginId:item.id,src:sessionIcons.get(item.id),className:'size-6'}))))));
@@ -109,10 +116,10 @@ test(
         };
       }, newIcons);
       for (const src of facts.newSources) assert.match(src ?? "", /^data:image\/svg\+xml/u);
-      assert.equal(new Set(facts.newSources).size, 5);
+      assert.equal(new Set(facts.newSources).size, newIcons.length);
       assert.equal(facts.aliasesMatch, true);
-      assert.deepEqual(facts.personalMatches, Array(5).fill(null));
-      assert.equal(facts.sessionCount, 11);
+      assert.deepEqual(facts.personalMatches, Array(newIcons.length).fill(null));
+      assert.equal(facts.sessionCount, 12);
       assert.equal(facts.workspaceCount, 0);
       assert.equal(facts.unsafeAllowed, false);
       assert.equal(
@@ -132,10 +139,10 @@ test(
         );
         await page.waitForFunction(
           () =>
-            document.images.length === 33 &&
+            document.images.length === 36 &&
             [...document.images].every((img) => img.complete && img.naturalWidth > 0),
         );
-        assert.equal(await page.locator("article img").count(), 33);
+        assert.equal(await page.locator("article img").count(), 36);
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
           false,
@@ -151,7 +158,8 @@ test(
           for (const row of document.querySelectorAll("article")) {
             if (!names.includes(row.dataset.pluginId.split("@")[0])) row.remove();
           }
-          document.querySelector("main").style.gridTemplateColumns = "repeat(5,minmax(0,1fr))";
+          document.querySelector("main").style.gridTemplateColumns =
+            "repeat(" + names.length + ",minmax(0,1fr))";
         }, newIcons);
         await page.locator("main").screenshot({ path: join(artifacts, "new-icons.png") });
       }
