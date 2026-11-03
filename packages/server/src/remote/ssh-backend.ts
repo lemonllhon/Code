@@ -176,6 +176,7 @@ export class SSHBackend implements IRemoteBackend {
     if (this.disposed) {
       throw new Error("SSH backend 已释放，无法重新建立连接");
     }
+    this.connectionAbort.signal.throwIfAborted();
   }
 
   private async ensureConnected(): Promise<void> {
@@ -265,6 +266,8 @@ export class SSHBackend implements IRemoteBackend {
     }
 
     this.disconnectReported = true;
+    // 断线后 ssh2 不保证 SFTP 回调结算。终止本代操作，也阻止旧部署的清理重新拨号。
+    this.connectionAbort.abort(error ?? new Error(`SSH 连接已断开 (${reason})`));
     this.disconnectEmitter.fire(error ? { reason, error } : { reason });
   }
 
@@ -481,11 +484,34 @@ export class SSHBackend implements IRemoteBackend {
       options?.onProgress?.({ uploadedBytes, totalBytes: totalBytes ?? 0 });
     };
 
+    const lifetime = this.connectionAbort.signal;
+    const signal = options?.signal ? AbortSignal.any([lifetime, options.signal]) : lifetime;
     return new Promise((resolve, reject) => {
+      let settled = false;
+      let stop: (() => void) | undefined;
+      const settle = () => {
+        settled = true;
+        signal.removeEventListener("abort", abortOnce);
+      };
+      const abortOnce = () => {
+        settle();
+        stop?.();
+        reject(lifetime.aborted ? lifetime.reason : createUploadAbortError());
+      };
+      if (signal.aborted) {
+        abortOnce();
+        return;
+      }
+      signal.addEventListener("abort", abortOnce, { once: true });
       this.client.sftp((err, sftp) => {
+        if (settled) {
+          sftp?.end();
+          return;
+        }
         if (err) {
           // session/write 失败会由 upload() 统一降级并记录一次 warn；这里若先记 error，
           // 同一个可恢复事件会同时出现 error + warn，误导为部署失败。
+          settle();
           reject(markSSHUploadFailure(err, "sftp-session", "Failed to open SFTP session"));
           return;
         }
@@ -494,17 +520,30 @@ export class SSHBackend implements IRemoteBackend {
         );
 
         const readStream = createReadStream(localPath);
-        const writeStream = sftp.createWriteStream(resolvedRemotePath);
+        // ssh2 的自动关闭可能先于 finish。显式在完成写入后关闭，等待远端确认关闭句柄。
+        const writeStream = sftp.createWriteStream(resolvedRemotePath, { autoClose: false });
         let transferredBytes = 0;
-        let settled = false;
-        let suppressFollowupStreamErrors = false;
+        let finished = false;
+        stop = () => {
+          readStream.unpipe(writeStream);
+          readStream.destroy();
+          writeStream.destroy();
+          sftp.end();
+        };
 
         const resolveOnce = () => {
           if (settled) {
             return;
           }
-          settled = true;
-          options?.signal?.removeEventListener("abort", abortOnce);
+          if (!finished) {
+            rejectOnce(
+              new Error("SFTP write stream closed before finishing"),
+              "sftp-write",
+              "SFTP upload interrupted",
+            );
+            return;
+          }
+          settle();
           reportProgress(transferredBytes, true);
           console.log(`[ssh] upload: completed via sftp for ${uploadLabel}`);
           sftp.end();
@@ -515,33 +554,14 @@ export class SSHBackend implements IRemoteBackend {
           if (settled) {
             return;
           }
-          settled = true;
-          options?.signal?.removeEventListener("abort", abortOnce);
-          suppressFollowupStreamErrors = true;
+          settle();
           // SFTP 失败后如果不立刻停掉本地 read stream，它仍会继续把文件读到 100%，
           // UI 就会在已经切到 exec pipe 之后还刷出一串虚假的 `[sftp] upload progress`。
           // 这里在失败瞬间主动停掉两端 stream，保证第一种上传方式的进度日志立即停止。
           // 注意不要把原始 error 再次喂给 destroy，否则清理路径本身会再冒出一轮重复 error 日志。
-          readStream.unpipe(writeStream);
-          readStream.destroy();
-          const destroyableWriteStream = writeStream as NodeJS.WritableStream & {
-            destroy?: (error?: Error) => void;
-          };
-          if (typeof destroyableWriteStream.destroy === "function") {
-            destroyableWriteStream.destroy();
-          }
-          sftp.end();
+          stop?.();
           reject(markSSHUploadFailure(error, kind, message));
         };
-
-        const abortOnce = () => {
-          rejectOnce(createUploadAbortError(), "aborted", "Remote upload canceled");
-        };
-        if (options?.signal?.aborted) {
-          abortOnce();
-          return;
-        }
-        options?.signal?.addEventListener("abort", abortOnce, { once: true });
 
         readStream.on("data", (chunk: Buffer) => {
           if (settled) {
@@ -550,15 +570,20 @@ export class SSHBackend implements IRemoteBackend {
           transferredBytes += chunk.length;
           reportProgress(transferredBytes, false);
         });
+        writeStream.on("finish", () => {
+          finished = true;
+          writeStream.destroy();
+        });
         writeStream.on("close", resolveOnce);
+        sftp.on("error", (error: Error) => rejectOnce(error, "sftp-write", "SFTP session failed"));
+        sftp.on("close", () =>
+          rejectOnce(new Error("SFTP session closed"), "sftp-write", "SFTP upload interrupted"),
+        );
         writeStream.on("error", (error: Error) => {
-          if (settled || suppressFollowupStreamErrors) {
-            return;
-          }
           rejectOnce(error, "sftp-write", `Failed to write ${resolvedRemotePath} over SFTP`);
         });
         readStream.on("error", (error: Error) => {
-          if (settled || suppressFollowupStreamErrors) {
+          if (settled) {
             return;
           }
           console.error(
@@ -590,6 +615,8 @@ export class SSHBackend implements IRemoteBackend {
       `[ssh] upload: started via exec pipe for ${uploadLabel} (${localPath} -> ${resolvedRemotePath})`,
     );
     const stream = await this.exec(command);
+    const lifetime = this.connectionAbort.signal;
+    const signal = options?.signal ? AbortSignal.any([lifetime, options.signal]) : lifetime;
 
     await new Promise<void>((resolve, reject) => {
       const readStream = createReadStream(localPath);
@@ -602,28 +629,30 @@ export class SSHBackend implements IRemoteBackend {
           return;
         }
         settled = true;
-        options?.signal?.removeEventListener("abort", abortOnce);
+        signal.removeEventListener("abort", abortOnce);
         readStream.destroy();
         const destroyableStdin = stdin as NodeJS.WritableStream & {
           destroy?: (reason?: Error) => void;
         };
         if (typeof destroyableStdin.destroy === "function") {
-          destroyableStdin.destroy(error);
+          destroyableStdin.destroy();
         } else {
           stdin.end();
         }
         reject(error);
       };
 
-      const abortOnce = () => finishWithError(createUploadAbortError());
-      if (options?.signal?.aborted) {
+      const abortOnce = () =>
+        finishWithError(lifetime.aborted ? lifetime.reason : createUploadAbortError());
+      if (signal.aborted) {
         abortOnce();
         return;
       }
-      options?.signal?.addEventListener("abort", abortOnce, { once: true });
+      signal.addEventListener("abort", abortOnce, { once: true });
 
       readStream.on("error", (error) => finishWithError(error));
       readStream.on("data", (chunk: Buffer) => {
+        if (settled) return;
         transferredBytes += chunk.length;
         reportProgress(transferredBytes, false);
       });
@@ -634,7 +663,7 @@ export class SSHBackend implements IRemoteBackend {
           return;
         }
         settled = true;
-        options?.signal?.removeEventListener("abort", abortOnce);
+        signal.removeEventListener("abort", abortOnce);
         reportProgress(transferredBytes, true);
         if (code !== 0) {
           console.error(`[ssh] upload: exec pipe failed for ${uploadLabel}: exit code ${code}`);
@@ -657,7 +686,7 @@ export class SSHBackend implements IRemoteBackend {
       return;
     }
     this.disposed = true;
-    this.connectionAbort.abort();
+    this.connectionAbort.abort(createUploadAbortError());
     this.proxySocket?.destroy();
     // 首次握手失败后，ssh2 可能在 socket end/close 之后继续发出 error。
     // dispose 后保留 onClientError 作为 no-op sink，不能按 end/close 事件时序提前移除，

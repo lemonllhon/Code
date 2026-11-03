@@ -117,3 +117,23 @@ sequenceDiagram
     Host->>SSH: 按 manifest 下载、校验和安装
   end
 ```
+
+## SSH 上传中途断线
+
+SSHBackend 持有本次连接及上传生命周期。认证后的 transport error、end 或 close 必须立即结算等待中的 SFTP 打开和写入，停止本地读取及进度，保留首次断线错误。用户重新连接由现有连接注册表创建新 backend，旧部署及其清理不得重新拨号。仅存活连接上的 SFTP 能力或写入失败可走原 exec fallback。文件写流须完成写入并关闭才能成功，提前关闭视为失败，原 staging、校验与发布规则继续适用。
+
+```mermaid
+sequenceDiagram
+    participant T as SSH transport
+    participant B as SSHBackend
+    participant U as 上传流
+    participant C as connectRemote
+    T->>B: error / end / close
+    B->>U: 以首次错误终止本次上传
+    U-->>C: 拒绝部署
+    C->>B: 释放本次 backend
+```
+
+验收使用回环 SSH 在写入途中注入 ECONNRESET，验证原错误返回、进度停止、旧 backend 拒绝后续操作及新连接可成功上传。
+
+Windows 回环验证中，旧实现收到 ECONNRESET 后仍等待，触发测试的 10 秒上限。修复后，断线、重新上传、原 exec fallback 和部署锁共 7 项回归通过。生产改动在 server 模块，净增 29 行。typecheck、lint、格式及架构检查通过，架构新增违规为 0。基线使用缓存 refs 检查，沙箱阻止了 fetch 写入 FETCH_HEAD。故障主机的重置来源需由该端日志核对。
