@@ -169,6 +169,19 @@ export async function stageAgentBundle({
     stagedRelative: "packages/lemon-workflow-plugin",
     requiredPaths: LEMON_PLUGIN_REQUIRED_PATHS,
   });
+  // dev staging 会清空 Agent 目录，视频工坊需要从当前源码重新装入。
+  await stageContentPlugin({
+    glmDir,
+    repoRoot,
+    sourceRelative: "apps/lcode-cli/packages/lemon-video-studio-plugin",
+    stagedRelative: "packages/lemon-video-studio-plugin",
+    requiredPaths: [
+      ".lcode-plugin/plugin.json",
+      "commands/video-studio.md",
+      "skills/video-studio/SKILL.md",
+      "scripts/video-studio.mjs",
+    ],
+  });
   // Bug 修复：Computer Use 过去只存在于开发机用户 cache，clean checkout 的 dev bundle
   // 先清空 glm 后没有任何 seed source。与 Lemon 共用 staging owner，确保 dev/release 同源。
   await stageContentPlugin({

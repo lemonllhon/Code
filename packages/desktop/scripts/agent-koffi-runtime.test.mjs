@@ -113,6 +113,7 @@ async function prepareRepoFixture(root) {
   await copyAgentProvenanceInputs(root);
   for (const plugin of [
     "lemon-workflow-plugin",
+    "lemon-video-studio-plugin",
     "lcode-cua-plugin",
     "lcode-guide-plugin",
     "plugin-creator-plugin",

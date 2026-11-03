@@ -28,6 +28,7 @@ const pluginIdentityGroups: readonly (readonly string[])[] = [
   [LCODE_GUIDE_PLUGIN_ID, ...LCODE_GUIDE_LEGACY_PLUGIN_IDS],
   [LCODE_PLUGIN_CREATOR_ID, "plugin-creator@zcode-plugins-official"],
   [LCODE_SKILL_CREATOR_ID, "skill-creator@zcode-plugins-official"],
+  ["lemon-video-studio@lcode-plugins-official", "lemon-video-studio@zcode-plugins-official"],
 ];
 
 export function canonicalizeLCodePluginId(pluginId: string): string {

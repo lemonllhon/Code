@@ -29,6 +29,7 @@ test("new agent bundle and corrected authoring guidance survive actual staging",
   await copyAgentProvenanceInputs(fixtureRoot);
   for (const path of [
     lemon,
+    "apps/lcode-cli/packages/lemon-video-studio-plugin",
     cua,
     "apps/lcode-cli/packages/lcode-guide-plugin",
     "apps/lcode-cli/packages/plugin-creator-plugin",

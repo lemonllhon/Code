@@ -121,6 +121,7 @@ test("Desktop 共享 staging 包含真实 Guide 内容，缺失 reference 时拒
   for (const name of [
     "lcode-guide-plugin",
     "lemon-workflow-plugin",
+    "lemon-video-studio-plugin",
     "lcode-cua-plugin",
     "plugin-creator-plugin",
     "skill-creator-plugin",

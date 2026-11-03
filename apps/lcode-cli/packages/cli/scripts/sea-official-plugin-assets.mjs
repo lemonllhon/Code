@@ -128,6 +128,19 @@ const officialSeaPlugins = [
   },
   {
     marketplace: "zcode-plugins-official",
+    name: "lemon-video-studio",
+    packageName: "@lcode/lemon-video-studio-plugin",
+    requiresRuntime: false,
+    requiredSeedPaths: [
+      "commands/video-studio.md",
+      "skills/video-studio/SKILL.md",
+      "scripts/video-studio.mjs",
+    ],
+    rootPath: join("packages", "lemon-video-studio-plugin"),
+    version: "0.1.0",
+  },
+  {
+    marketplace: "zcode-plugins-official",
     name: "lemon-workflow",
     packageName: "@lcode/lemon-workflow-plugin",
     requiresRuntime: false,

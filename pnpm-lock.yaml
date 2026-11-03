@@ -498,6 +498,8 @@ importers:
 
   apps/lcode-cli/packages/lcode-guide-plugin: {}
 
+  apps/lcode-cli/packages/lemon-video-studio-plugin: {}
+
   apps/lcode-cli/packages/lemon-workflow-plugin: {}
 
   apps/lcode-cli/packages/node-repl-host:

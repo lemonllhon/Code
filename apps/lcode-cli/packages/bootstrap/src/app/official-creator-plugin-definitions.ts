@@ -3,6 +3,30 @@ import type { OfficialPluginDefinition } from "./official-plugin-contracts.js";
 /** Lemon 创建器必须从当前随包内容发布；旧作者、缓存或 CDN 不是发布输入。 */
 export const OFFICIAL_CREATOR_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = [
   {
+    defaultEnabled: false,
+    name: "lemon-video-studio",
+    version: "0.1.0",
+    listing: {
+      author: { name: "Lemon" },
+      category: "creator-tools",
+      displayName: "Lemon Video Studio",
+      displayName_i18n: { "zh-CN": "Lemon 视频工坊" },
+      description_i18n: { "zh-CN": "探测、裁剪、拼接工作区素材，并渲染短片。" },
+    },
+    rootCandidates: [
+      "apps/lcode-cli/packages/lemon-video-studio-plugin",
+      "packages/lemon-video-studio-plugin",
+      "../lemon-video-studio-plugin",
+      "../../lemon-video-studio-plugin",
+      "../../../lemon-video-studio-plugin",
+    ],
+    requiredSeedPaths: [
+      "commands/video-studio.md",
+      "skills/video-studio/SKILL.md",
+      "scripts/video-studio.mjs",
+    ],
+  },
+  {
     defaultEnabled: true,
     name: "plugin-creator",
     version: "0.1.0",

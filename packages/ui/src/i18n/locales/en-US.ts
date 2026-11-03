@@ -4958,6 +4958,7 @@ const enUS: Record<string, string> = {
   "settings.plugins.store.segment.personal": "Personal",
   "settings.plugins.store.featured": "Featured",
   "settings.plugins.store.category.developerTools": "Developer Tools",
+  "settings.plugins.store.category.creatorTools": "Creator Tools",
   "settings.plugins.store.category.productivity": "Productivity",
   "settings.plugins.store.category.utilities": "Utilities",
   "settings.plugins.store.category.legal": "Legal",

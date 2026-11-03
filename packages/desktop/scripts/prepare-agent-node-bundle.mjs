@@ -185,6 +185,17 @@ const officialPluginPackages = [
     stagedPath: "packages/node-repl-host",
   },
   {
+    packageName: "@lcode/lemon-video-studio-plugin",
+    relativePath: "apps/lcode-cli/packages/lemon-video-studio-plugin",
+    requiresRuntime: false,
+    requiredSeedPaths: [
+      "commands/video-studio.md",
+      "skills/video-studio/SKILL.md",
+      "scripts/video-studio.mjs",
+    ],
+    stagedPath: "packages/lemon-video-studio-plugin",
+  },
+  {
     // Bug 修复：只在源码树注册内容插件会让 dev 可见、安装包缺失。生产资源必须把同一份
     // /lemon 命令与技能复制到 lcode.cjs 同级的 packages/，首启才能完成 filesystem seed。
     packageName: "@lcode/lemon-workflow-plugin",

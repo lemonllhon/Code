@@ -153,6 +153,7 @@ test("两个创建器的 links、SEA、Remote 和共享 staging 完整，缺脚�
   await stampFixtureAgentBundle(root, bundle);
   for (const name of [
     "lemon-workflow",
+    "lemon-video-studio",
     "lcode-cua",
     "lcode-guide",
     "plugin-creator",

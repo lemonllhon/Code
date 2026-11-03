@@ -140,6 +140,7 @@ export function resolveManagedPluginDisplay(
 
 /** 已知分类的 i18n 映射；未知分类原样展示。无分类 → "other" 区块（排最后）。 */
 export const KNOWN_CATEGORY_LABEL_IDS: Record<string, string> = {
+  "creator-tools": "settings.plugins.store.category.creatorTools",
   "developer-tools": "settings.plugins.store.category.developerTools",
   productivity: "settings.plugins.store.category.productivity",
   utilities: "settings.plugins.store.category.utilities",
