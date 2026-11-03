@@ -5,9 +5,10 @@
 ### v3.24.1 聊天生图与 Lemon Video Studio 插件打包发行（2026-11-03）
 
 - 根 `package.json` 的桌面版本由 `3.24.0` 更新为 `3.24.1`（补丁版本）。
-- 发行包含 `v3.24.0` 之后全部 4 个提交，按主题：
+- 发行包含 `v3.24.0` 之后全部 5 个提交，按主题：
   - **聊天生图显式模型选择**：`74aef615` 在聊天中支持从显式选择的模型生成图片，新增 `images-turn-model.ts` 与模型执行/请求链路（`model-execution`、`runner-model-request`、`runner`、`turn-loop*`、契约 `invocation-context`、共享 `model-config` 与 CLI core 类型）；UI 通过 `modelSelectionGroups` 与 `V4ComposerToolbar` 暴露入口，补齐 i18n 与 `composer-image-generation` 回归。
   - **生成图片渐进展示**：`2c983f26` 让助手回复中的生成图片经 `generated-image-placeholder.tsx` 与 `markdown-image.tsx` 逐步显现，新增 `ConversationTimeline` / `SessionPane` 的渐进渲染与 `styles.css` 动画，补齐 i18n 与 Web 夹具；更新 `specs/provider-generated-images.md`。
+  - **减弱动效时隐藏图片网格**：`b0899d3d` 在用户偏好减弱动效时隐藏生成图片的网格展示，避免逐图入场动画与无障碍设置冲突，更新 `generated-image-placeholder.tsx` 与 `specs/provider-generated-images.md` 及 Web 夹具。
   - **拒绝仅图片模型发起聊天**：`f5589e47` 在聊天请求前拦截仅支持图片生成的模型，避免无效请求，新增 `model-speed-request` 夹具并登记到 `specs/provider-generated-images.md`。
   - **打包 Lemon Video Studio 插件**：`062652d5` 将 Lemon Video Studio 创建器插件纳入官方插件定义、SEA 官方资源、桌面 Agent 打包与暂存（`official-creator-plugin-definitions`、`sea-official-plugin-assets`、`prepare-agent-node-bundle`、`stage-agent-bundle`、`plugin-identity`、`pluginStoreListing`），新增插件 `package.json` / `plugin.json` / 命令 / 技能与 158 行 `lemon-video-studio.test.mjs`，同步 `pnpm-lock.yaml` 与 `specs/lemon-video-studio.md`、`specs/upstream-absorption-2026-11-03-video-studio.md`。
   - 提交内验证：上述各提交均带对应单测/夹具并通过；根 `typecheck`、`lint`、`fmt:check`、架构检查（0 violations / 0 baseline / 0 new）与提交前检查通过，无新增架构违规；未连接用户真实 SSH 主机做在线验收。
