@@ -20,3 +20,13 @@ test("MCP settings preserve both budgets and an explicit empty allow list", () =
     "[]",
   );
 });
+
+test("MCP approvals save all modes for user scope and only restrictions for workspace", () => {
+  const form = {
+    ...EMPTY_FORM,
+    command: "idea",
+    toolApprovals: { list: "allow", build: "ask", edit: "deny" } as const,
+  };
+  assert.deepEqual(formToConfig(form, true).toolApprovals, form.toolApprovals);
+  assert.deepEqual(formToConfig(form, false).toolApprovals, { build: "ask", edit: "deny" });
+});

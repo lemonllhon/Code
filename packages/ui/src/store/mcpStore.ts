@@ -619,7 +619,11 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
 
       const result: LCodeAgentMcpServer[] = [];
       for (const server of candidates.values()) {
-        const lcodeAgentServer = convertToLCodeAgentMcpServer(server.name, server.config);
+        const lcodeAgentServer = convertToLCodeAgentMcpServer(
+          server.name,
+          server.config,
+          server.scope === "user",
+        );
         if (lcodeAgentServer) result.push(lcodeAgentServer);
       }
       return result;

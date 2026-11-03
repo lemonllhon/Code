@@ -20,12 +20,16 @@ export function normalizeMcpToolDescriptor(
   timeoutMs?: number,
   official?: boolean,
   instructions?: string,
+  toolApprovals?: McpServerConfigBase["toolApprovals"],
 ): McpToolDescriptor {
   const record = isRecord(tool) ? tool : {};
   const toolName = typeof record.name === "string" ? record.name : "unknown";
   const serverInstructions = instructions?.trim().slice(0, 512);
   return {
     ...(serverInstructions ? { serverInstructions } : {}),
+    ...(toolApprovals && Object.hasOwn(toolApprovals, toolName)
+      ? { approval: toolApprovals[toolName] }
+      : {}),
     serverName,
     toolName,
     name: `mcp__${sanitizeMcpName(serverName)}__${sanitizeMcpName(toolName)}`,

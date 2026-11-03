@@ -10,11 +10,12 @@ export function protocolMcpServersToRuntimeMcpConfig(
 
   const runtimeServers: Record<string, McpServerConfig> = {};
   for (const server of servers) {
-    const { startupTimeoutMs, enabledTools, disabledTools } = server;
+    const { startupTimeoutMs, enabledTools, disabledTools, toolApprovals } = server;
     const policy = {
       ...(startupTimeoutMs !== undefined ? { startupTimeoutMs } : {}),
       ...(enabledTools !== undefined ? { enabledTools } : {}),
       ...(disabledTools !== undefined ? { disabledTools } : {}),
+      ...(toolApprovals !== undefined ? { toolApprovals } : {}),
     };
     if ("command" in server) {
       runtimeServers[server.name] = {

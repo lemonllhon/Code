@@ -3,7 +3,12 @@
 import type { JsonSchema } from "../model/index.js";
 import type { TraceContext } from "../tracing/tracer.js";
 import type { ExecutionEnvOverlay } from "./execution.port.js";
-import type { McpServerFailureKind, OfficialMcpAuthPortFailureReason } from "@lcode/shared";
+import type {
+  McpToolApproval,
+  McpToolApprovals,
+  McpServerFailureKind,
+  OfficialMcpAuthPortFailureReason,
+} from "@lcode/shared";
 
 export type McpServerTransportType = "stdio" | "http" | "sse";
 export type McpProtocolVersion = "legacy" | "auto" | "2026-07-28";
@@ -26,6 +31,7 @@ export interface McpServerConfigBase {
   startupTimeoutMs?: number;
   enabledTools?: string[];
   disabledTools?: string[];
+  toolApprovals?: McpToolApprovals;
 }
 
 export interface McpClientCredentialsOAuthConfig {
@@ -182,6 +188,7 @@ export const LCODE_MCP_NODE_REPL_CUA_APP_META_KEY = "lcode/nodeReplCuaApp";
 export const LCODE_MCP_SERVER_REQUEST_ID_META_KEY = "lcode/officialMcpServerRequestId";
 
 export interface McpToolDescriptor {
+  approval?: McpToolApproval;
   serverInstructions?: string;
   serverName: string;
   toolName: string;

@@ -333,7 +333,11 @@ function buildMcpOAuthAuthorizationStatusRefreshServers(
     if (!hasPendingAuthorization || seenNames.has(server.name)) {
       continue;
     }
-    const lcodeAgentServer = convertToLCodeAgentMcpServer(server.name, server.config);
+    const lcodeAgentServer = convertToLCodeAgentMcpServer(
+      server.name,
+      server.config,
+      server.scope === "user",
+    );
     if (!lcodeAgentServer) {
       continue;
     }
@@ -1255,7 +1259,7 @@ export function McpSettingsSection({
       return;
     }
     const config = {
-      ...formToConfig(form),
+      ...formToConfig(form, formScopeKey === "user"),
       ...(prev?.enabled === false ? { enable: false } : {}),
     };
     // 表单 Scope 可以独立于父页面切换，不能继续读取可能仍属于旧目标的

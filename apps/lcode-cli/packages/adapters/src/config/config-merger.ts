@@ -1,3 +1,4 @@
+import { readMcpToolApprovals } from "@lcode/shared";
 // Config Merger - Merge configs by priority
 
 import type {
@@ -72,7 +73,15 @@ export function mergeConfigs(...configs: PrioritizedConfig[]): RuntimeConfigPatc
         ...config.mcp,
         servers: {
           ...result.mcp?.servers,
-          ...config.mcp.servers,
+          ...Object.fromEntries(
+            Object.entries(config.mcp.servers ?? {}).map(([name, server]) => [
+              name,
+              // 项目文件可收紧审批，不能替用户给第三方工具授予免确认。
+              scope === ConfigScope.Project && server.toolApprovals
+                ? { ...server, toolApprovals: readMcpToolApprovals(server.toolApprovals, false) }
+                : server,
+            ]),
+          ),
         },
       };
     }

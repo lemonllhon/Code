@@ -85,11 +85,13 @@ test("Streamable HTTP keeps server guidance, IDEA-shaped arguments and tool fail
       startupTimeoutMs: 2000,
       timeoutMs: 4000,
       disabledTools: ["build_project"],
+      toolApprovals: { list_directory_tree: "ask", build_project: "allow" },
     });
     assert.equal(status.status, "connected", status.error);
     assert.deepEqual(status.toolNames, ["list_directory_tree"]);
     const [tool] = await adapter.listTools();
     assert.equal(tool?.serverInstructions, "Use the open project path.");
+    assert.equal(tool?.approval, "ask");
     const args = { projectPath: "/fixture", directoryPath: "src", maxDepth: 1, timeout: 3000 };
     const result = await adapter.callTool({
       serverName: "idea",

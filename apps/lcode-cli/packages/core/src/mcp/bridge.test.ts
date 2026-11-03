@@ -12,6 +12,7 @@ import {
   OFFICIAL_CUA_PERMISSION_RULE_TOOL_NAME,
 } from "@lcode/shared";
 import { PermissionService } from "../permission/service.js";
+import { createToolExecutor } from "../tool/executor/impl.js";
 import { ToolRegistryImpl } from "../tool/registry.js";
 import type { ToolExecutionContext } from "../tool/types.js";
 import { registerMcpTools, toMcpToolName } from "./index.js";
@@ -165,4 +166,86 @@ test("MCP server guidance reaches the model without replacing the original tool 
   );
   assert.equal(entry?.metadata.mcpPresentation?.description, "Build project files.");
   assert.equal(entry?.permission.needsApproval, true);
+});
+
+test("MCP per-tool decisions preserve explicit denies, prompts and plan safety", () => {
+  const registry = new ToolRegistryImpl();
+  const modes = ["allow", "ask", "deny"] as const;
+  const names = registerMcpTools(
+    registry,
+    {} as McpPort,
+    modes.map((approval) => ({
+      ...descriptor,
+      serverName: "idea",
+      toolName: approval,
+      approval,
+      annotations: { destructiveHint: approval === "allow" },
+    })),
+    {},
+  );
+  const service = new PermissionService();
+  const check = (index: number, mode: "build" | "yolo" | "plan", deny = false) => {
+    const toolName = names[index]!;
+    const entry = registry.get(toolName)!;
+    return service.checkPermission(
+      { toolName, input: {}, mode, riskLevel: "medium" },
+      { ...entry.metadata, permission: entry.permission },
+      deny ? { version: 1, deny: [{ toolName }] } : undefined,
+    );
+  };
+  assert.equal(check(0, "build").decision, "allow");
+  assert.equal(check(0, "yolo", true).decision, "deny");
+  assert.equal(check(0, "plan").decision, "deny");
+  assert.equal(check(1, "yolo").decision, "ask");
+  assert.equal(check(1, "yolo").approvalSource, "user");
+  assert.equal(check(1, "yolo", true).decision, "deny");
+  assert.equal(check(2, "yolo").decision, "deny");
+});
+
+test("MCP approvals gate calls in desktop and remote replayable delivery", async () => {
+  for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as const) {
+    const registry = new ToolRegistryImpl();
+    const calls: string[] = [];
+    const approvals: string[] = [];
+    const modes = ["allow", "ask", "deny"] as const;
+    const names = registerMcpTools(
+      registry,
+      {
+        async callTool(request: { toolName: string }) {
+          calls.push(request.toolName);
+          return { content: [{ type: "text", text: "ok" }] };
+        },
+      } as McpPort,
+      modes.map((approval) => ({
+        ...descriptor,
+        serverName: "idea",
+        toolName: approval,
+        approval,
+      })),
+      {},
+    );
+    const executor = createToolExecutor({
+      registry,
+      permissionService: new PermissionService(),
+      permissionBroker: {
+        async requestPermission(request) {
+          approvals.push(request.toolName);
+          return { decision: "allow" };
+        },
+      },
+      emitEvent: async () => {},
+      sessionId: "approval-fixture",
+      getWorkingDirectory: () => process.cwd(),
+      getWorkspaceRoot: () => process.cwd(),
+      getMode: () => "yolo",
+      clientMode: deliveryKind,
+      deliveryKind,
+    });
+    for (const [i, name] of names.entries()) {
+      const result = await executor.execute({ id: name, name, input: {} });
+      assert.equal(result.success, modes[i] !== "deny", JSON.stringify(result.error));
+    }
+    assert.deepEqual(calls, ["allow", "ask"]);
+    assert.deepEqual(approvals, [names[1]]);
+  }
 });

@@ -286,7 +286,12 @@ export function McpServerForm({
             </Select>
           </div>
 
-          <McpServerPolicyFields form={form} update={update} />
+          <McpServerPolicyFields
+            form={form}
+            update={update}
+            toolNames={initial?.toolNames}
+            allowToolGrants={scopeKey === "user"}
+          />
 
           {/*
             sse 形态不渲染该字段：deprecated SSE transport 固定走 legacy 协商，

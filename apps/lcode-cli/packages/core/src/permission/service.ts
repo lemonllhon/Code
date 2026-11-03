@@ -56,12 +56,23 @@ export class PermissionService {
     const capability = resolveCapability(context, toolCapability, (name, capability) =>
       this.getRiskLevel(name, capability),
     );
+    const mcpApproval =
+      capability.permissionName === "mcp" ? toolCapability?.permission?.mcpApproval : undefined;
     const planModeTransition = resolvePlanModeTransitionPermission(context);
 
     if (planModeTransition) {
       return planModeTransition.behavior === "allow"
         ? this.allow(context, capability, planModeTransition.ruleId, planModeTransition.reason)
         : this.deny(context, capability, planModeTransition.ruleId, planModeTransition.reason);
+    }
+
+    if (mcpApproval === "deny") {
+      return this.deny(
+        context,
+        capability,
+        "rule.mcp.deny",
+        `MCP tool ${context.toolName} is explicitly denied`,
+      );
     }
 
     if (capability.requiresUserInteraction) {
@@ -88,7 +99,7 @@ export class PermissionService {
     }
 
     const planEnabled = context.planEnabled ?? context.mode === "plan";
-    if (context.mode === "yolo" && !planEnabled) {
+    if (context.mode === "yolo" && !planEnabled && !mcpApproval) {
       return this.allow(context, capability, "mode.yolo", "Yolo mode bypasses permission prompts");
     }
 
@@ -132,12 +143,17 @@ export class PermissionService {
       return this.checkPlanMode(context, capability);
     }
 
-    if (matchesProjectRules(projectRules, "allow", context, capability, rulePolicy)) {
+    if (
+      mcpApproval === "allow" ||
+      matchesProjectRules(projectRules, "allow", context, capability, rulePolicy)
+    ) {
       return this.allow(
         context,
         capability,
-        "rule.project.allow",
-        `Tool ${context.toolName} is allowed by project permission rules`,
+        mcpApproval === "allow" ? "rule.mcp.allow" : "rule.project.allow",
+        mcpApproval === "allow"
+          ? `MCP tool ${context.toolName} is explicitly allowed`
+          : `Tool ${context.toolName} is allowed by project permission rules`,
       );
     }
 
@@ -285,7 +301,7 @@ export class PermissionService {
       );
     }
 
-    if (this.isMcpToolCapability(capability) && !capability.destructive) {
+    if (capability.permissionName === "mcp" && !capability.destructive) {
       return this.allow(
         context,
         capability,
@@ -314,10 +330,6 @@ export class PermissionService {
       "mode.plan.nonReadOnly",
       "Plan mode only allows read-only, non-destructive tools",
     );
-  }
-
-  private isMcpToolCapability(capability: ResolvedPermissionCapability): boolean {
-    return capability.permissionName === "mcp";
   }
 
   private checkBuildMode(

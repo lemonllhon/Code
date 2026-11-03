@@ -1,3 +1,4 @@
+import { mcpToolApprovalsSchema } from "../mcp-approval.js";
 import { providerExecutionPolicySchema } from "../provider-execution-policy.js";
 import { legacySessionRecoveryPlanSchema } from "../legacy-session-recovery.js";
 import { capabilityExposureModeSchema } from "../capabilityExposure.js";
@@ -744,6 +745,7 @@ export const lcodeProtocolMcpServerSchema = z.union([
       startupTimeoutMs: z.number().int().positive().optional(),
       enabledTools: z.array(nonEmptyString).optional(),
       disabledTools: z.array(nonEmptyString).optional(),
+      toolApprovals: mcpToolApprovalsSchema.optional(),
     })
     .strict(),
   z
@@ -759,6 +761,7 @@ export const lcodeProtocolMcpServerSchema = z.union([
       startupTimeoutMs: z.number().int().positive().optional(),
       enabledTools: z.array(nonEmptyString).optional(),
       disabledTools: z.array(nonEmptyString).optional(),
+      toolApprovals: mcpToolApprovalsSchema.optional(),
     })
     .strict(),
 ]);

@@ -1,3 +1,4 @@
+import { McpToolApprovalsEditor } from "./McpToolApprovalsEditor.js";
 import { Input } from "@/components/ui/input.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { FormState } from "./mcpSettingsShared.js";
@@ -5,8 +6,12 @@ import type { FormState } from "./mcpSettingsShared.js";
 export function McpServerPolicyFields({
   form,
   update,
+  toolNames,
+  allowToolGrants,
 }: {
   form: FormState;
+  toolNames?: readonly string[];
+  allowToolGrants: boolean;
   update: (patch: Partial<FormState>) => void;
 }) {
   const { intl } = useLCodeIntl();
@@ -48,6 +53,12 @@ export function McpServerPolicyFields({
           />
         </label>
       ))}
+      <McpToolApprovalsEditor
+        names={toolNames}
+        value={form.toolApprovals}
+        allowToolGrants={allowToolGrants}
+        onChange={(toolApprovals) => update({ toolApprovals })}
+      />
     </>
   );
 }

@@ -3,6 +3,8 @@
  * Based on the original Tauri implementation
  */
 
+import { readMcpToolApprovals, type McpToolApprovals } from "./mcp-approval.js";
+export * from "./mcp-approval.js";
 import type { SettingsDirectoryLocation } from "./settings-source.js";
 import type { McpServerFailureKind } from "./lcode-protocol/index.js";
 
@@ -178,6 +180,7 @@ export type LCodeAgentMcpServer =
       startupTimeoutMs?: number;
       enabledTools?: string[];
       disabledTools?: string[];
+      toolApprovals?: McpToolApprovals;
     }
   | {
       name: string;
@@ -191,6 +194,7 @@ export type LCodeAgentMcpServer =
       startupTimeoutMs?: number;
       enabledTools?: string[];
       disabledTools?: string[];
+      toolApprovals?: McpToolApprovals;
     };
 
 export interface McpClientCredentialsOAuthConfig {
@@ -276,7 +280,10 @@ export function isLCodeCuaMcpPackageArg(value: string): boolean {
 export function convertToLCodeAgentMcpServer(
   name: string,
   config: McpServerConfig,
+  allowToolGrants = false,
 ): LCodeAgentMcpServer | null {
+  const toolApprovals = readMcpToolApprovals(config.toolApprovals, allowToolGrants);
+  const approvalPolicy = Object.keys(toolApprovals).length ? { toolApprovals } : {};
   let inferredType = config.type;
   if (!inferredType) {
     if (config.command) inferredType = "stdio";
@@ -322,6 +329,7 @@ export function convertToLCodeAgentMcpServer(
         : {}),
       ...(isMcpToolNames(config.enabledTools) ? { enabledTools: config.enabledTools } : {}),
       ...(isMcpToolNames(config.disabledTools) ? { disabledTools: config.disabledTools } : {}),
+      ...approvalPolicy,
       ...(isMcpIsolation(config.isolation) ? { isolation: config.isolation } : {}),
       ...(isMcpProtocolVersion(config.protocolVersion)
         ? { protocolVersion: config.protocolVersion }
@@ -348,6 +356,7 @@ export function convertToLCodeAgentMcpServer(
         : {}),
       ...(isMcpToolNames(config.enabledTools) ? { enabledTools: config.enabledTools } : {}),
       ...(isMcpToolNames(config.disabledTools) ? { disabledTools: config.disabledTools } : {}),
+      ...approvalPolicy,
       ...(isMcpIsolation(config.isolation) ? { isolation: config.isolation } : {}),
       ...(isMcpProtocolVersion(config.protocolVersion)
         ? { protocolVersion: config.protocolVersion }

@@ -186,6 +186,10 @@ function createMcpToolEntry(
     },
     permission: {
       permission: "mcp",
+      ...(descriptor.approval ? { mcpApproval: descriptor.approval } : {}),
+      ...(descriptor.approval === "ask"
+        ? { approvalSource: "user" as const, askOptions: { allowAlways: false as const } }
+        : {}),
       reason: `MCP tool ${descriptor.serverName}/${descriptor.toolName} executes through an external server`,
       riskLevel,
       sideEffectScope,

@@ -1,3 +1,4 @@
+import type { McpToolApproval } from "@lcode/shared";
 // ============================================================
 // Tool Contract - shared tool declaration surface
 // ============================================================
@@ -80,6 +81,7 @@ export interface ProviderNativeToolSpec {
 }
 
 export interface ToolPermissionSpec {
+  mcpApproval?: McpToolApproval;
   permission: string;
   reason: string;
   riskLevel: RiskLevel;

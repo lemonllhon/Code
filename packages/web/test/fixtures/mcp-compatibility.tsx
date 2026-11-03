@@ -13,6 +13,15 @@ function Fixture() {
     <LCodeIntlProvider initialLocale="zh-CN">
       <TooltipProvider>
         <McpServerForm
+          initial={{
+            id: "idea",
+            name: "idea",
+            source: "zcodeagentmcp",
+            scope: "user",
+            enabled: true,
+            config: { command: "idea" },
+            toolNames: ["list_directory_tree", "build_project", "edit_file"],
+          }}
           editorMode="form"
           scopeKey="user"
           workspaceTabs={[]}

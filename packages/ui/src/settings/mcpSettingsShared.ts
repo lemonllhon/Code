@@ -1,4 +1,9 @@
-import type { McpServerConfig, LCodeMcpServer } from "@lcode/shared";
+import {
+  readMcpToolApprovals,
+  type McpToolApprovals,
+  type McpServerConfig,
+  type LCodeMcpServer,
+} from "@lcode/shared";
 
 const MCP_SECTIONS = ["zcodeagentmcp"] as const;
 
@@ -20,6 +25,7 @@ export interface FormState {
   startupTimeoutMs: string;
   enabledTools: string;
   disabledTools: string;
+  toolApprovals: McpToolApprovals;
   oauth?: string;
   protocolVersion: string;
 }
@@ -38,6 +44,7 @@ export const EMPTY_FORM: FormState = {
   startupTimeoutMs: "",
   enabledTools: "",
   disabledTools: "",
+  toolApprovals: {},
   oauth: "",
   protocolVersion: "",
 };
@@ -70,6 +77,7 @@ export function serverToForm(server: LCodeMcpServer): FormState {
     startupTimeoutMs: typeof cfg.startupTimeoutMs === "number" ? String(cfg.startupTimeoutMs) : "",
     enabledTools: formatToolNames(cfg.enabledTools),
     disabledTools: formatToolNames(cfg.disabledTools),
+    toolApprovals: readMcpToolApprovals(cfg.toolApprovals, server.scope === "user"),
     oauth: isRecord(cfg.oauth) ? JSON.stringify(cfg.oauth, null, 2) : "",
     // 非法枚举值归一为未设置（等价 auto），与 shared DTO 的 isMcpProtocolVersion
     // 静默丢弃行为对齐；否则 config 里的手滑值会让协议版本下拉显示空白。
@@ -77,12 +85,17 @@ export function serverToForm(server: LCodeMcpServer): FormState {
   };
 }
 
-export function formToConfig(form: FormState): McpServerConfig {
+export function formToConfig(
+  form: FormState,
+  allowToolGrants = form.storageLevel === "user",
+): McpServerConfig {
   const timeoutMs = parseTimeoutMs(form.timeoutMs);
   const startupTimeoutMs = parseTimeoutMs(form.startupTimeoutMs);
   const enabledTools = parseToolNames(form.enabledTools);
   const disabledTools = parseToolNames(form.disabledTools);
+  const toolApprovals = readMcpToolApprovals(form.toolApprovals, allowToolGrants);
   const policy = {
+    ...(Object.keys(toolApprovals).length ? { toolApprovals } : {}),
     ...(startupTimeoutMs !== undefined ? { startupTimeoutMs } : {}),
     ...(enabledTools !== undefined ? { enabledTools } : {}),
     ...(disabledTools !== undefined ? { disabledTools } : {}),
@@ -163,7 +176,7 @@ function parseTimeoutMs(value: string): number | undefined {
 
 export function formToJsonDraft(form: FormState): string {
   const fallbackName = form.name.trim() || "my-mcp-server";
-  return JSON.stringify({ [fallbackName]: formToConfig(form) }, null, 2);
+  return JSON.stringify({ [fallbackName]: formToConfig(form, true) }, null, 2);
 }
 
 export function jsonDraftToForm(jsonText: string, fallback: FormState): FormState {
@@ -234,6 +247,7 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
         : "",
     enabledTools: formatToolNames(normalizedConfig.enabledTools),
     disabledTools: formatToolNames(normalizedConfig.disabledTools),
+    toolApprovals: readMcpToolApprovals(normalizedConfig.toolApprovals, true),
     oauth: isRecord(normalizedConfig.oauth) ? JSON.stringify(normalizedConfig.oauth, null, 2) : "",
     // 手工配置的 protocolVersion 兼容开关也必须保留，否则 UI 编辑保存后
     // 会被表单链路吞掉，非标 legacy server 的兼容配置被静默还原成 auto。

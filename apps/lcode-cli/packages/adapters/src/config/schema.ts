@@ -7,6 +7,7 @@ import {
   lcodePluginIdAliases,
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
   SKILL_USAGE_MODES,
+  mcpToolApprovalsSchema,
 } from "@lcode/shared";
 
 const stringRecordSchema = z.record(z.string(), z.string());
@@ -65,6 +66,7 @@ const mcpServerBaseSchema = {
   startupTimeoutMs: z.number().int().positive().optional(),
   enabledTools: z.array(z.string().min(1)).optional(),
   disabledTools: z.array(z.string().min(1)).optional(),
+  toolApprovals: mcpToolApprovalsSchema.optional(),
 };
 
 const mcpOAuthSchema = z.union([

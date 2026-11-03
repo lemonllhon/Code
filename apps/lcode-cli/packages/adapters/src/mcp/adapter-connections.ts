@@ -117,7 +117,14 @@ export async function connectServer(
     const tools = config.onDemandTools
       .filter((tool) => isMcpToolAllowed(config, tool.toolName))
       .map((tool) =>
-        normalizeMcpToolDescriptor(name, { ...tool, name: tool.toolName }, config.timeoutMs),
+        normalizeMcpToolDescriptor(
+          name,
+          { ...tool, name: tool.toolName },
+          config.timeoutMs,
+          undefined,
+          undefined,
+          config.toolApprovals,
+        ),
       );
     if (existing && isDeepStrictEqual(existing.config, config)) {
       // 按需进程启动失败后，新会话仍需发现可信工具，才能通过下一次显式调用恢复；状态保留真实失败。
