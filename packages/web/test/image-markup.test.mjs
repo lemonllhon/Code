@@ -52,6 +52,26 @@ test(
         await toggle.click();
         await canvas.waitFor({ state: "visible" });
         assert.ok((await canvas.evaluate((element) => element.toDataURL())) === before);
+        await draw();
+        const annotated = await canvas.evaluate((element) => element.toDataURL());
+        await page.getByRole("button", { name: "Add to conversation" }).click();
+        await page.getByRole("dialog").waitFor({ state: "hidden" });
+        const draft = page.getByRole("img", { name: "Fixture-annotated.png" });
+        await draft.waitFor();
+        assert.ok(
+          await draft.evaluate(async (img, expected) => {
+            await img.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            canvas.getContext("2d").drawImage(img, 0, 0);
+            return canvas.toDataURL() === expected;
+          }, annotated),
+        );
+        assert.equal(
+          await page.getByRole("textbox", { name: "Draft" }).inputValue(),
+          "Keep this draft",
+        );
       } finally {
         await page.close();
       }

@@ -22,12 +22,14 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useImperativeHandle,
   useRef,
   useState,
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
+import type { ImageDraftAttachmentTarget } from "@/components/ai-elements/image-draft-attachment-context.js";
 import { cn } from "@/components/lib/utils.js";
 import { useTokenUsageStatusBarSettings } from "@/hooks/useTokenUsageStatusBarSettings.js";
 import {
@@ -386,6 +388,7 @@ function arePromptHistoryEntriesEqual(left: readonly string[], right: readonly s
 }
 
 interface ConversationComposerProps {
+  imageDraftAttachmentTarget?: ImageDraftAttachmentTarget;
   predictionLiveUpdate?: boolean;
   snapshot: ConversationSnapshot | null;
   /** 草稿 scope（sessionId；draft 态 null → "__draft__" scope）。 */
@@ -527,6 +530,7 @@ function formatAttachmentLineCount(attachment: ChatComposerAttachment, locale: s
 }
 
 function ConversationComposerImpl({
+  imageDraftAttachmentTarget,
   predictionLiveUpdate = false,
   snapshot,
   sessionId = null,
@@ -976,6 +980,12 @@ function ConversationComposerImpl({
     disabled,
     listenAddToChatEvents: listenAddToChatEvents && !disabled,
   });
+  const { addAttachmentFiles } = attachmentsApi;
+  useImperativeHandle(
+    disabled ? null : imageDraftAttachmentTarget,
+    () => (file: File) => addAttachmentFiles([file]) === 1,
+    [addAttachmentFiles, attachmentSessionId, remoteSessionId],
+  );
   // 对齐旧版 useChatComposer：窗口级 dragover 会在指针进入 ChatView 前预先点亮
   // 整个聊天区与桌面草稿标题栏；workspace payload 的文案优先于系统附件。
   const { externalFileDragging, workspaceFileDragging } = usePromptEditorDragState({

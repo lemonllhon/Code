@@ -84,7 +84,7 @@ interface ComposerAttachmentsApi {
   attachmentInputRef: React.RefObject<HTMLInputElement | null>;
   openAttachmentPicker: () => void;
   /** 已由调用方校验用途的 File 列表；仍复用普通 composer 的上传、限额与去重事务。 */
-  addAttachmentFiles: (files: readonly File[]) => void;
+  addAttachmentFiles: (files: readonly File[]) => number;
   handleAttachmentInputChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
   handlePaste: (event: ChatComposerPasteEvent) => void;
   handleDragOverComposer: (event: React.DragEvent<HTMLElement>) => void;
@@ -647,13 +647,13 @@ export function useComposerAttachments(
 
   const addPreparedAttachments = useCallback(
     (selectedAttachments: ChatComposerAttachment[]) => {
-      if (selectedAttachments.length === 0) return;
+      if (selectedAttachments.length === 0) return 0;
       const current = readComposerAttachmentScope(scopeKey);
       const remainingSlots = MAX_CHAT_ATTACHMENTS - current.length;
       if (remainingSlots <= 0) {
         selectedAttachments.forEach(revokeChatComposerAttachment);
         showAttachmentLimitWarning();
-        return;
+        return 0;
       }
       const accepted = selectedAttachments.slice(0, remainingSlots);
       selectedAttachments.slice(remainingSlots).forEach(revokeChatComposerAttachment);
@@ -697,12 +697,13 @@ export function useComposerAttachments(
       for (const item of items) {
         if (item.uploadStatus === "queued") enqueueUpload(scopeKey, item.id);
       }
+      return items.length;
     },
     [commitScope, enqueueUpload, scopeKey, setAttachmentError, showAttachmentLimitWarning],
   );
 
   const addAttachmentFiles = useCallback(
-    (selectedFiles: readonly File[]) => {
+    (selectedFiles: readonly File[]) =>
       addPreparedAttachments(
         selectedFiles.map((file) => {
           let localPath: string | undefined;
@@ -715,8 +716,7 @@ export function useComposerAttachments(
           }
           return createChatComposerAttachment(file, localPath);
         }),
-      );
-    },
+      ),
     [addPreparedAttachments, platform],
   );
 

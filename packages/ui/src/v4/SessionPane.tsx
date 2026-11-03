@@ -40,6 +40,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { ImageDraftAttachmentContext } from "@/components/ai-elements/image-draft-attachment-context.js";
 import { Hand } from "lucide-react";
 import {
   buildCustomSupplierKey,
@@ -5376,9 +5377,11 @@ export function SessionPane({
   // 若仍创建 composer，会让用户误以为可以直接向 child session 继续输入。
   const pendingGuideProjection = snapshot ? projectPendingGuideQueue(snapshot.queue) : null;
   const hasVisibleQueue = Boolean(sessionId && pendingGuideProjection?.visibleQueue.items.length);
+  const imageDraftAttachmentTarget = useRef<((file: File) => boolean) | null>(null);
   const composerNode = readOnly ? null : (
     <ConversationComposer
       key="conversation-composer"
+      imageDraftAttachmentTarget={imageDraftAttachmentTarget}
       executionWorkspacePath={executionWorkspacePath}
       executionWorkspaceIdentity={executionWorkspaceIdentity}
       executionSourceFolderPaths={
@@ -5647,7 +5650,7 @@ export function SessionPane({
     </QuickConversationSurface>
   ) : null;
 
-  return (
+  const content = (
     <div
       ref={conversationDropTargetRef}
       data-testid={testId(TID_V4_SESSION_PANE, paneId)}
@@ -5956,5 +5959,10 @@ export function SessionPane({
         )}
       </div>
     </div>
+  );
+  return (
+    <ImageDraftAttachmentContext value={readOnly ? null : imageDraftAttachmentTarget}>
+      {content}
+    </ImageDraftAttachmentContext>
   );
 }

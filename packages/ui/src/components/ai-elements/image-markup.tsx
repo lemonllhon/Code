@@ -1,4 +1,4 @@
-import { ClipboardCopyIcon, DownloadIcon, Undo2Icon } from "lucide-react";
+import { ClipboardCopyIcon, DownloadIcon, PaperclipIcon, Undo2Icon } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
@@ -39,10 +39,12 @@ function encodePng(canvas: HTMLCanvasElement): Promise<Blob> {
 export function ImageMarkup({
   src,
   onSave,
+  onAttach,
   saving,
 }: {
   src: string;
   onSave: (blob: Blob) => Promise<void>;
+  onAttach?: (encode: () => Promise<Blob>) => Promise<void>;
   saving: boolean;
 }) {
   const { intl } = useLCodeIntl();
@@ -129,17 +131,22 @@ export function ImageMarkup({
     }
   };
 
-  const exportImage = async (copy: boolean) => {
+  const exportImage = async (action: "copy" | "save" | "attach") => {
     const canvas = canvasRef.current;
     if (!canvas || active.current || busy || saving) return;
     setBusy(true);
     try {
-      const png = encodePng(canvas);
-      if (copy) {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      if (action === "attach") {
+        await onAttach?.(async () => {
+          const png = await encodePng(canvas);
+          if (!canvas.isConnected) throw new Error("Image preview closed");
+          return png;
+        });
+      } else if (action === "copy") {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": encodePng(canvas) })]);
         toast(intl.formatMessage({ id: "markdownImage.markupCopied" }));
       } else {
-        await onSave(await png);
+        await onSave(await encodePng(canvas));
       }
     } catch {
       toast(intl.formatMessage({ id: "markdownImage.markupExportFailed" }));
@@ -169,7 +176,7 @@ export function ImageMarkup({
           </p>
         ) : null}
       </div>
-      <div className="flex shrink-0 gap-2 rounded-full border border-popover-border bg-popover p-1 shadow-md">
+      <div className="flex max-w-full shrink-0 flex-wrap justify-center gap-2 rounded-full border border-popover-border bg-popover p-1 shadow-md">
         <Button
           type="button"
           size="icon-md"
@@ -192,7 +199,7 @@ export function ImageMarkup({
             variant="ghost"
             aria-label={intl.formatMessage({ id: "markdownImage.markupCopy" })}
             disabled={actionsDisabled}
-            onClick={() => void exportImage(true)}
+            onClick={() => void exportImage("copy")}
           >
             <ClipboardCopyIcon />
           </Button>
@@ -203,10 +210,22 @@ export function ImageMarkup({
           variant="ghost"
           aria-label={intl.formatMessage({ id: "markdownImage.markupSave" })}
           disabled={actionsDisabled}
-          onClick={() => void exportImage(false)}
+          onClick={() => void exportImage("save")}
         >
           <DownloadIcon />
         </Button>
+        {onAttach ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={actionsDisabled}
+            onClick={() => void exportImage("attach")}
+          >
+            <PaperclipIcon />
+            {intl.formatMessage({ id: "markdownImage.markupAttach" })}
+          </Button>
+        ) : null}
       </div>
     </div>
   );

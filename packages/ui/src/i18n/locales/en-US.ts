@@ -6756,6 +6756,7 @@ const enUS: Record<string, string> = {
   "markdownImage.markupDraw": "Draw on image",
   "markdownImage.markupUndo": "Undo stroke",
   "markdownImage.markupCopy": "Copy annotated image",
+  "markdownImage.markupAttach": "Add to conversation",
   "markdownImage.markupSave": "Save annotated image",
   "markdownImage.markupCopied": "Annotated image copied",
   "markdownImage.markupExportFailed": "Could not export annotated image",

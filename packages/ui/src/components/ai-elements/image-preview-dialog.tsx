@@ -10,7 +10,8 @@ import {
   XIcon,
 } from "lucide-react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { ImageDraftAttachmentContext } from "./image-draft-attachment-context.js";
 import { ImageMarkup } from "./image-markup.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
@@ -169,6 +170,7 @@ export function ImagePreviewDialog({
 }) {
   const { intl } = useLCodeIntl();
   const platform = useOptionalPlatform();
+  const attachmentTarget = useContext(ImageDraftAttachmentContext);
   const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [previewScale, setPreviewScale] = useState(1);
   const [previewOffset, setPreviewOffset] = useState(defaultPreviewOffset);
@@ -188,7 +190,7 @@ export function ImagePreviewDialog({
   const activeItemIsVideo = activeItem?.mediaType?.startsWith("video/") === true;
   const canAnnotate =
     !activeItemIsVideo && !!activeItem?.src && /^(?:blob:|data:image\/)/iu.test(activeItem.src);
-  const annotating = markupOpen && canAnnotate;
+  const annotating = open && markupOpen && canAnnotate;
   const hasMultiple = items.length > 1;
 
   const resetPreviewTransform = () => {
@@ -532,6 +534,21 @@ export function ImagePreviewDialog({
               key={activeItem.src}
               src={activeItem.src}
               onSave={downloadActiveImage}
+              onAttach={
+                attachmentTarget
+                  ? async (encode) => {
+                      const addFile = attachmentTarget.current;
+                      const png = await encode();
+                      if (!addFile || attachmentTarget.current !== addFile) {
+                        throw new Error("Conversation attachment target changed");
+                      }
+                      const name = `${safeDownloadBaseName(activeItem)}-annotated.png`;
+                      if (addFile(new File([png], name, { type: "image/png" }))) {
+                        onOpenChange(false);
+                      }
+                    }
+                  : undefined
+              }
               saving={isDownloading}
             />
           ) : activeItem.src ? (

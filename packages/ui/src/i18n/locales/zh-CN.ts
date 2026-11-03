@@ -6435,6 +6435,7 @@ const zhCN: Record<string, string> = {
   "markdownImage.markupDraw": "在图片上绘制",
   "markdownImage.markupUndo": "撤销笔画",
   "markdownImage.markupCopy": "复制标注图片",
+  "markdownImage.markupAttach": "添加到会话",
   "markdownImage.markupSave": "保存标注图片",
   "markdownImage.markupCopied": "已复制标注图片",
   "markdownImage.markupExportFailed": "无法导出标注图片",
