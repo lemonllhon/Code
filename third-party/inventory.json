@@ -1594,7 +1594,7 @@
     "packages/ui/src/components/ai-elements/conversation.tsx": "b31e60c84ae740b6d3ecc9ea3537d30f6a223c033f9756e1a4cf463e03555c49",
     "packages/ui/src/components/ai-elements/diagram-preview-dialog.tsx": "d07c5b8872fa3328b747a836eaf7de172fee7e3c7ecdb5193d24f8ab9e8ddc37",
     "packages/ui/src/components/ai-elements/edge.tsx": "ae9887130a408ec2ef3e17248532b7a373fe7561160e0fff4a242630c3a4e57e",
-    "packages/ui/src/components/ai-elements/generated-image-placeholder.tsx": "03733eed76ac4e0be75efd075704d161f72333ddf6a6fc656147983abd56a2a4",
+    "packages/ui/src/components/ai-elements/generated-image-placeholder.tsx": "042cd5b2c398c8a8bc38ab79327ec9157a53a0d0f339c5b3b849ad6904a3f47c",
     "packages/ui/src/components/ai-elements/image-draft-attachment-context.ts": "e4ce4ab92175bc74e46c54a1e1dad9d67bf99763bbec9cf792f14d6b2be0b119",
     "packages/ui/src/components/ai-elements/image-markup.tsx": "37783249c94aa2739271dcb356d865f8f20c8932e12c3bcb5983455927c74e81",
     "packages/ui/src/components/ai-elements/image-preview-dialog.tsx": "c0ac4dc289235f2f9e16804b9b3361b9e6c5dad91b0fbfe706fa25faceb25eb3",
@@ -19975,7 +19975,7 @@
         },
         {
           "file": "packages/ui/src/components/ai-elements/generated-image-placeholder.tsx",
-          "sha256": "03733eed76ac4e0be75efd075704d161f72333ddf6a6fc656147983abd56a2a4"
+          "sha256": "042cd5b2c398c8a8bc38ab79327ec9157a53a0d0f339c5b3b849ad6904a3f47c"
         },
         {
           "file": "packages/ui/src/components/ai-elements/image-draft-attachment-context.ts",

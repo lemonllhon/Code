@@ -37,7 +37,11 @@ test("普通会话选择生图模型并提交本轮正文", { timeout: 120_000 }
       await waiting.waitFor({ state: "detached" });
       await page.evaluate(() => globalThis.__sendFixture.activity("running"));
       await waiting.waitFor();
-      const cells = await waiting.locator("svg rect").evaluateAll((elements) =>
+      const grid = waiting.locator("svg");
+      const status = waiting.getByText("正在生成图片", { exact: true });
+      await grid.waitFor({ state: width === 390 ? "hidden" : "visible" });
+      await status.waitFor({ state: width === 390 ? "visible" : "hidden" });
+      const cells = await grid.locator("rect").evaluateAll((elements) =>
         elements.slice(0, 2).map((cell) => {
           const { animationName, animationDelay } = getComputedStyle(cell);
           return { animationName, animationDelay };

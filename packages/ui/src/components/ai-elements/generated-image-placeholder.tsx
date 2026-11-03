@@ -14,6 +14,9 @@ export function GeneratedImagePlaceholder({
   generating?: boolean;
 }) {
   const { intl } = useLCodeIntl();
+  const status = intl.formatMessage({
+    id: generating ? "chat.imageGeneration.generating" : "common.loading",
+  });
   return (
     <span
       className={cn(generatedImageSurfaceClassName, "block", className)}
@@ -22,15 +25,19 @@ export function GeneratedImagePlaceholder({
       }
       role={active ? "status" : undefined}
       aria-hidden={active ? undefined : true}
-      aria-label={
-        active
-          ? intl.formatMessage({
-              id: generating ? "chat.imageGeneration.generating" : "common.loading",
-            })
-          : undefined
-      }
+      aria-label={active ? status : undefined}
     >
-      <svg viewBox="0 0 256 256" className="size-full text-foreground" aria-hidden="true">
+      <span
+        className="absolute inset-0 hidden items-center justify-center text-ui-sm text-foreground-subtle motion-reduce:flex"
+        aria-hidden="true"
+      >
+        {status}
+      </span>
+      <svg
+        viewBox="0 0 256 256"
+        className="size-full text-foreground motion-reduce:hidden"
+        aria-hidden="true"
+      >
         {Array.from({ length: 144 }, (_, index) => (
           <rect
             key={index}
