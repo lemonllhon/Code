@@ -247,8 +247,15 @@ async function runModelBackedTurnStepImpl(
   const switchRequest = createModelSwitchRequest(this, state);
   try {
     switchRequest.signal.throwIfAborted();
+    const imageGenerationPrompt =
+      querySource === "main_turn" && modelStepIndex === 0 && state.imageGeneration?.model === model
+        ? state.imageGeneration.prompt
+        : undefined;
+    // 本轮生图意图只交付一次，流恢复不能重复发出可能已计费的请求。
+    if (imageGenerationPrompt) state.imageGeneration = undefined;
     result = await this.runModelTextRequest({
       abortSignal: switchRequest.signal,
+      imageGenerationPrompt,
       assistantMessageId,
       events: state.events,
       maxOutputTokens: requestMaxOutputTokens,

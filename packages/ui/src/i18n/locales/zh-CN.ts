@@ -5447,6 +5447,7 @@ const zhCN: Record<string, string> = {
   "chat.toolbar.model.label": "选择模型",
   "chat.toolbar.draftConfigWriteFailed": "配置修改失败，请重试",
   "chat.toolbar.model.description": "选择当前任务使用的模型。快捷键只打开模型菜单。",
+  "chat.toolbar.model.imageGeneration": "生图",
   "chat.toolbar.model.manageModels": "管理模型",
   "chat.toolbar.model.searchPlaceholder": "搜索模型...",
   "chat.toolbar.model.empty": "未找到匹配模型",

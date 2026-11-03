@@ -18,6 +18,8 @@ import type {
  * Runtime 只在统一模型调用边界设置，Adapter 在同一异步调用链内读取。
  */
 export interface ModelInvocationContext {
+  /** Visible prompt of an explicitly selected, foreground Images turn. */
+  imageGenerationPrompt?: string;
   metadata?: Record<string, unknown>;
   modelCall?: ModelApiCallObservation;
   modelRequestSessionType?: ModelRequestSessionType;

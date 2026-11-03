@@ -71,6 +71,26 @@ test("a regular turn captures the current branch generation before asynchronous 
   assert.equal(state.turnRequestState.branchGeneration, 6);
 });
 
+test("only a visible text submission captures the selected image model and prompt", () => {
+  const { runtime, model } = createMockRuntime();
+  const selected = { ...model, modelId: "gpt-image-2" };
+  const build = (overrides: Record<string, unknown> = {}) =>
+    createRegularTurnLoopState.call(runtime, {
+      admittedModel: model,
+      submissionModel: selected,
+      displayInput: "Draw a puppy",
+      events: [],
+      input: "Draw a puppy with runtime context",
+      ...overrides,
+    } as never);
+
+  assert.deepEqual(build().imageGeneration, { model: selected, prompt: "Draw a puppy" });
+  assert.equal(build({ hasAttachments: true }).imageGeneration, undefined);
+  assert.equal(build({ options: { inputVisibility: "model-only" } }).imageGeneration, undefined);
+  assert.equal(build({ options: { automationId: "fixture" } }).imageGeneration, undefined);
+  assert.equal(build({ submissionModel: undefined }).imageGeneration, undefined);
+});
+
 test("late cancelled Bash result cannot enter either history after branch rewind", async () => {
   const f = fixture();
   f.controller.abort();

@@ -1,4 +1,6 @@
 import { isLCodeAgentProvider, type LCodeProvider } from "@lcode/shared";
+import { isGptImageModelId } from "@lcode/shared/model-config";
+import { isApiKeyAccess } from "@lcode/provider";
 import type { ModelSelectionView } from "@lcode/services";
 import type { ModelSelectGroup } from "@/ModelConfigSelect.js";
 import { decodeCustomModelValue, encodeCustomModelValue } from "@/lib/lcodeCustomModelValue.js";
@@ -7,6 +9,7 @@ import { shouldShowModelVisionBadge } from "@/lib/modelVisionBadge.js";
 export interface ModelProviderGroupLabelOptions {
   apiKeyLabel?: string;
   apiKeyBadgeLabel?: string;
+  imageGenerationLabel?: string;
 }
 
 function supportsRegistryApiFormat(
@@ -21,7 +24,7 @@ function supportsRegistryApiFormat(
 export function buildRegistryModelSelectGroups(
   selectedProvider: LCodeProvider,
   view: ModelSelectionView,
-  _labels: ModelProviderGroupLabelOptions = {},
+  labels: ModelProviderGroupLabelOptions = {},
 ): ModelSelectGroup[] {
   return view.providers.flatMap((provider) => {
     if (
@@ -30,6 +33,12 @@ export function buildRegistryModelSelectGroups(
     ) {
       return [];
     }
+    const apiType = provider.config.api?.type;
+    const imageLabel =
+      isApiKeyAccess(provider.config.access) &&
+      (apiType === "openai-responses" || apiType === "openai-chat-completions")
+        ? labels.imageGenerationLabel
+        : undefined;
     return [
       {
         key: `registry-provider:${provider.providerId}`,
@@ -37,7 +46,10 @@ export function buildRegistryModelSelectGroups(
         items: provider.models.map(({ modelId, config, catalog }) => ({
           key: `registry-provider:${provider.providerId}:${modelId}`,
           value: encodeCustomModelValue(provider.providerId, modelId),
-          name: catalog?.name || modelId,
+          name:
+            imageLabel && isGptImageModelId(modelId)
+              ? `${imageLabel} · ${catalog?.name || modelId}`
+              : catalog?.name || modelId,
           modelId,
           ...(catalog?.billing ? { billing: catalog.billing } : {}),
           ...(shouldShowModelVisionBadge(

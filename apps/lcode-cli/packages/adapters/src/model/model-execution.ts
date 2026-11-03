@@ -24,6 +24,7 @@ import {
 } from "@lcode/contracts";
 import {
   resolveProviderNetworkConfig,
+  isApiKeyAccess,
   readContentRefusalCode,
   isContentRefusalCode,
   type ProviderApiKey,
@@ -31,6 +32,8 @@ import {
   type RoutingRequest,
 } from "@lcode/provider";
 import { routingFailureInfoSchema, withOpenRouterAttributionHeaders } from "@lcode/shared";
+import { isGptImageModelId } from "@lcode/shared/model-config";
+import { createImagesTurnModel } from "./images-turn-model.js";
 import { createAnthropicCompatFetch } from "./anthropic-stream-compat.js";
 import { createNativeCompactionFetch } from "./native-compaction-wire.js";
 import { createRequestByteBudgetFetch } from "./request-byte-budget.js";
@@ -527,6 +530,18 @@ export class AiSdkModelExecution {
           })
         : fetch;
 
+    const withImages =
+      (text: LanguageModelFactory): LanguageModelFactory =>
+      (modelId) => {
+        if (!isApiKeyAccess(providerConfig.access) || !isGptImageModelId(modelId))
+          return text(modelId);
+        const images = createOpenAI({ apiKey, baseURL: providerConfig.baseURL, fetch, headers });
+        return createImagesTurnModel(images.imageModel(modelId), {
+          modelId: modelId as ModelId,
+          providerId: providerId as ModelProviderId,
+          providerKind: providerConfig.kind,
+        });
+      };
     switch (providerConfig.kind) {
       case "openai": {
         const provider = createOpenAI({
@@ -535,7 +550,7 @@ export class AiSdkModelExecution {
           fetch: createOpenAIResponsesJsonCompatFetch(optionFetch),
           headers,
         });
-        return provider.responses as LanguageModelFactory;
+        return withImages(provider.responses as LanguageModelFactory);
       }
 
       case "anthropic": {
@@ -561,7 +576,7 @@ export class AiSdkModelExecution {
           // 使用 binding 冻结的模型事实，不按供应商或实时 Registry 另查一套能力。
           supportsStructuredOutputs: supportsJsonSchemaOutput,
         });
-        return provider as LanguageModelFactory;
+        return withImages(provider as LanguageModelFactory);
       }
     }
   }

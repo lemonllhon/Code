@@ -18,9 +18,14 @@ import type {
 import {
   ModelErrorCode,
   ModelProtocolError,
+  ModelRetryBudget,
   getCurrentModelInvocationContext,
 } from "@lcode/contracts";
-import type { RegistryModelConfig, RegistryProviderConfig } from "@lcode/provider";
+import {
+  isApiKeyAccess,
+  type RegistryModelConfig,
+  type RegistryProviderConfig,
+} from "@lcode/provider";
 import {
   AiSdkModelExecution,
   type AiSdkModelExecutionConfig,
@@ -186,7 +191,6 @@ export class AiSdkModelAdapter {
     };
     const optionSpecs = options.modelConfig.optionSpecs;
     const toLegacyRequest = (request: ModelExecutionRequest): AiSdkModelTextRequest => {
-      assertTextModelEndpoint(resolved);
       const context = getCurrentModelInvocationContext();
       const {
         refreshRuntimeHeadersBeforeAttempt: contextRefreshRuntimeHeadersBeforeAttempt,
@@ -305,6 +309,7 @@ export class AiSdkModelAdapter {
         options: options.options,
         executor: {
           generateText: (request) => {
+            assertTextModelEndpoint(resolved);
             const legacyRequest = toLegacyRequest(request);
             return this.generateTextWithResolved(
               legacyRequest,
@@ -313,6 +318,12 @@ export class AiSdkModelAdapter {
             );
           },
           streamText: (request) => {
+            if (
+              !isApiKeyAccess(options.providerConfig.access) ||
+              !getCurrentModelInvocationContext()?.imageGenerationPrompt
+            ) {
+              assertTextModelEndpoint(resolved);
+            }
             const legacyRequest = toLegacyRequest(request);
             return this.streamTextWithResolved(
               legacyRequest,
@@ -356,11 +367,14 @@ export class AiSdkModelAdapter {
     resolveModel: () => ResolvedAiSdkModel,
   ): AsyncGenerator<ModelStreamEvent> {
     const projectedRequest = projectRequestHistory(request, resolved);
+    // Images 是一次性请求，连接或读取超时也不能触发 adapter 层重放。
     yield* runStreamText({
       debugDir: this.debugDir,
       env: this.env,
       logger: this.logger,
-      request: projectedRequest,
+      request: getCurrentModelInvocationContext()?.imageGenerationPrompt
+        ? { ...projectedRequest, modelRetryBudget: ModelRetryBudget.SingleAttempt }
+        : projectedRequest,
       resolveModel,
       resolved,
       retry: this.retry,

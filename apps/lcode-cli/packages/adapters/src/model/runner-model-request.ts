@@ -5,6 +5,7 @@ import {
   type ModelOptions,
   type ModelRequestAuth,
 } from "@lcode/contracts";
+import { isGptImageModelId } from "@lcode/shared/model-config";
 import type { AiSdkResolvedModel } from "./model-execution.js";
 import type { AiSdkModelTextRequest, ResolvedAiSdkModel } from "./runner-runtime.js";
 import { normalizeReasoningHistory } from "./reasoning-history-normalization.js";
@@ -14,7 +15,7 @@ export function assertTextModelEndpoint(
 ): void {
   if (
     (model.providerKind === "openai" || model.providerKind === "openai-compatible") &&
-    /^(?:openai\/)?gpt-image-\d+(?:\.\d+)?(?:-[a-z0-9]+)*$/iu.test(model.modelId)
+    isGptImageModelId(model.modelId)
   ) {
     // Images 专用模型在文本接口可能被网关包装成 503，进入重试前按本地请求错误收口。
     throw new ModelProtocolError(

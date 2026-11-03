@@ -56,6 +56,7 @@ const previewTheme = query.get("theme");
 if (isThemeValue(previewTheme)) applyTheme(previewTheme);
 const previewWidth = Number(query.get("previewWidth"));
 const remoteProviders = query.has("remoteProviders");
+const imageGeneration = query.has("imageGeneration");
 const modelEmphasis = query.has("modelEmphasis");
 const remoteAttachments = query.has("remoteAttachments");
 const existing = query.has("existing");
@@ -87,8 +88,14 @@ const baseView = {
     {
       providerId: "custom",
       providerName: "Fixture",
-      config: { api: { type: "anthropic" } },
-      models: (modelEmphasis ? ["demo", "gpt-6.1-sol", "gpt-6-luna"] : ["demo"]).map((modelId) => ({
+      config: imageGeneration
+        ? { api: { type: "openai-chat-completions" }, access: { type: "api-key" } }
+        : { api: { type: "anthropic" } },
+      models: [
+        "demo",
+        ...(imageGeneration ? ["gpt-image-2"] : []),
+        ...(modelEmphasis ? ["gpt-6.1-sol", "gpt-6-luna"] : []),
+      ].map((modelId) => ({
         modelId,
         config: {
           optionSpecs: {
@@ -478,7 +485,7 @@ function App() {
         fixture.stops++;
       }}
       onSelectModel={(providerId, modelId) => {
-        if (remoteProviders || modelEmphasis)
+        if (remoteProviders || modelEmphasis || imageGeneration)
           setDraft((current) => ({
             ...current,
             modelSelection: { ...current.modelSelection!, providerId, modelId },

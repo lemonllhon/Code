@@ -1,3 +1,4 @@
+import { isGptImageModelId } from "@lcode/shared/model-config";
 import type { MessageId, Model, SessionEvent, TraceContext, TraceId, TurnId } from "../deps.js";
 import { TurnMachineImpl } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
@@ -15,6 +16,7 @@ export function createRegularTurnLoopState(
     admittedModel: Model | undefined;
     admittedOutputStyle: AgentRuntimeInternal["config"]["outputStyle"];
     displayInput: string;
+    hasAttachments?: boolean;
     events: SessionEvent[];
     input: string;
     options: ExecuteTurnOptions | undefined;
@@ -68,6 +70,9 @@ export function createRegularTurnLoopState(
     executionFailoverAutomaticTransitionCount: 0,
     executionFailoverUnsafePolicies: new Set(),
     input,
+    ...(isGptImageModelId(loopModel.modelId) && turnRecallQuery && !context.hasAttachments
+      ? { imageGeneration: { prompt: displayInput, model: loopModel } }
+      : {}),
     memoryRecallAttempted: false,
     sessionHistoryRecallAttempted: false,
     ...(turnRecallQuery ? { turnRecallQuery } : {}),

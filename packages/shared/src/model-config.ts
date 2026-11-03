@@ -2,6 +2,10 @@ import { z } from "zod";
 import { compileModelOptionMap } from "@lcode/model-option-map";
 import { sparseShape } from "./config-schema.js";
 
+export function isGptImageModelId(modelId: string): boolean {
+  return /^(?:openai\/)?gpt-image-\d+(?:\.\d+)?(?:-[a-z0-9]+)*$/iu.test(modelId);
+}
+
 function optionMapSchema(variableName: "reasoningLevel" | "maxOutputTokens" | "speed") {
   return z
     .string()

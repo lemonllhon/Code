@@ -24,7 +24,23 @@ Desktop continuous / 手机 replayable → V4 会话授权 → CLI 附件读端 
 
 ## Images 专用模型的会话请求校验
 
-- OpenAI Chat Completions 与 Responses 的文本请求中，已知仅接受 Images 接口的 GPT Image 模型必须在 SDK 发送前拒绝。已有会话仍可打开和切换模型。
+- OpenAI Chat Completions 与 Responses 的文本请求中，无生图意图时，已知仅接受 Images 接口的 GPT Image 模型必须在 SDK 发送前拒绝。已有会话仍可打开和切换模型。
 - CLI 模型 adapter 是校验所有者。文本生成和流式生成共用校验，返回现有的 `invalid_model_request`，携带 runtime / invalid_request 和不可重试语义。提示切换到支持 `image_generation` 的聊天模型。真实网络 503 继续沿用既有重试策略。
 - 用户选择 → CLI 文本请求校验 → 无效模型返回会话错误 / 合法模型进入原请求流程。桌面和手机沿用同一会话终态与重放，协议和持久化沿用现有错误字段。
 - 验收以已配置的 `gpt-image-2`、`gpt-image-2.5`、`gpt-image-1.5` 及正常聊天模型覆盖 Chat Completions 和 Responses，断言两个文本入口均没有发送非法请求。
+
+## 普通聊天的显式生图模型
+
+```text
+模型选择与本轮正文 → 会话 Runtime 冻结并消费一次意图 → Adapter 请求 Images API
+                                                       ↓
+                  会话附件和回复 ← Runtime 校验提供商结果
+                            ├─ Desktop continuous
+                            └─ 手机 replayable
+```
+
+- 在普通会话的模型选择器中，符合条件的 API Key 提供商的 GPT Image 项显示「生图 · 模型」。选择该项并发送一条纯文本消息，即为本轮生图意图。切换回聊天模型继续普通聊天。
+- Runtime 从前台用户本轮冻结的模型和可见正文派生单次生图意图。子任务、自动化、系统调用、文本辅助任务、后续步骤及重放无法发起生图。含附件的轮次继续使用支持生图工具的聊天模型。
+- Adapter 在同一提供商的鉴权、代理与请求准入边界内，向 Images generations 发送一张图的请求。只有本轮正文进入 Images 请求，跳过历史压缩。用现有 provider 图片结果事件、会话二进制附件和预览权限交付；桌面和手机共享原会话事实。
+- 生图物理调用开始后遇到错误或结果不明，显示终态错误并由用户决定是否再次发送。中止后拒绝迟到结果。不替用户追加付费调用或自动切换供应商重放。
+- 验收覆盖实际请求路径、无历史泄漏、单次失败、生成结果到会话以及普通聊天提供商生图链路。

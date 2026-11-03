@@ -94,6 +94,7 @@ export interface RegularTurnLoopState {
   /** 工具执行结果不确定时，只封锁对应 source command + target 身份。 */
   executionFailoverUnsafePolicies: Set<string>;
   input: string;
+  imageGeneration?: { prompt: string; model: Model };
   /** 当前真实用户 query 的 Project Memory recall 最多尝试一次。 */
   memoryRecallAttempted: boolean;
   /** Frozen actual attachment refs, never memory text or query. */

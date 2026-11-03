@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import { runWithModelInvocationContext, type ModelStreamEvent } from "@lcode/contracts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -13,6 +15,9 @@ import {
 import { AiSdkModelExecution } from "./model-execution.js";
 import { AiSdkModelAdapter } from "./runner.js";
 import { classifyModelFailure } from "./failure-classifier.js";
+
+const fixturePng =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2sAAAAASUVORK5CYII=";
 
 const source = JSON.parse(
   await readFile(resolve(process.cwd(), "config/provider/lcode-builtin.json"), "utf8"),
@@ -343,4 +348,68 @@ test("Images-only models reject both chat request entry points before SDK execut
     }
   }
   assert.equal(sdkCalls, 0);
+});
+
+test("explicit GPT Image turn sends only its prompt to Images and returns an image result", async (t) => {
+  const requests: { url: string | undefined; body: unknown }[] = [];
+  let fail = false;
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    requests.push({ url: request.url, body: JSON.parse(Buffer.concat(chunks).toString()) });
+    response.setHeader("content-type", "application/json");
+    if (fail) {
+      response.statusCode = 503;
+      response.end(JSON.stringify({ error: { message: "Unavailable" } }));
+      return;
+    }
+    response.end(JSON.stringify({ created: 1, data: [{ b64_json: fixturePng }] }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const apiType = "openai-chat-completions";
+  const config = modelConfig(apiType, "gpt-image-2") as RegistryModelConfig;
+  const adapter = new AiSdkModelAdapter({ retry: { maxAttempts: 3, baseDelayMs: 0 } });
+  const model = adapter.createModel({
+    providerId: "user-custom-provider",
+    modelId: "gpt-image-2",
+    modelConfig: config,
+    providerConfig: new ProviderConfig({
+      group: "standard-personal",
+      access: new ApiKeyAccessConfig({ apiKey: "test-only-key" }),
+      api: new ProviderApiConfig({
+        type: apiType,
+        baseUrl: `http://127.0.0.1:${address.port}/v1`,
+      }),
+    }) as RegistryProviderConfig,
+  });
+  const request = {
+    messages: [{ role: "user" as const, content: "private conversation history" }],
+    options: {
+      maxOutputTokens: 256,
+      reasoningLevel: config.optionSpecs.reasoningLevel.values[0],
+      speed: config.optionSpecs.speed?.values[0],
+    },
+  };
+  const generateImage = () =>
+    runWithModelInvocationContext({ imageGenerationPrompt: "Draw a puppy" }, async () => {
+      const result: ModelStreamEvent[] = [];
+      for await (const event of model.streamText(request)) result.push(event);
+      return result;
+    });
+  const events = await generateImage();
+  assert.deepEqual(requests, [
+    {
+      url: "/v1/images/generations",
+      body: { model: "gpt-image-2", prompt: "Draw a puppy", n: 1 },
+    },
+  ]);
+  const image = events.find((event) => event.type === "provider_image_result");
+  assert.deepEqual(image?.output, { result: fixturePng });
+
+  fail = true;
+  await assert.rejects(generateImage, /Image generation could not be confirmed/);
+  assert.equal(requests.length, 2);
 });

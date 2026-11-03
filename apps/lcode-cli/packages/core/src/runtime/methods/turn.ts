@@ -280,6 +280,7 @@ export async function executeTurnCommand(
           admittedModel,
           admittedOutputStyle,
           displayInput,
+          hasAttachments: Boolean(attachments?.length),
           events,
           input,
           options,

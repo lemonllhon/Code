@@ -225,6 +225,7 @@ function V4ComposerModelControlsImpl({
   const modelSelectGroups = useMemo<ModelSelectGroup[]>(() => {
     if (!modelSelectionView) return [];
     return buildRegistryModelSelectGroups(displayProvider, modelSelectionView, {
+      imageGenerationLabel: intl.formatMessage({ id: "chat.toolbar.model.imageGeneration" }),
       apiKeyLabel: intl.formatMessage({ id: "settings.modelProvider.apiKey" }),
       apiKeyBadgeLabel: intl.formatMessage({
         id: "settings.modelProvider.connectionMode.apiKeyBadge",
