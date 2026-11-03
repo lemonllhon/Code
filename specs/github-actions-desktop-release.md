@@ -2,6 +2,23 @@
 
 ## 产品规则
 
+### v3.24.0 会话图片标注与 SSH 上传断连结算发行（2026-11-03）
+
+- 根 `package.json` 的桌面版本由 `3.23.9` 更新为 `3.24.0`（次版本）。
+- 发行包含 `v3.23.9` 之后全部 4 个提交，按主题：
+  - **SSH 上传断连结算**：`6057498e` 修复 SSHBackend 在认证后 transport `error/end/close` 时仍挂起等待 SFTP 写入的问题。新规则要求首次断线错误立即结算等待中的打开/写入、停止本地读取与进度、保留首次错误，由现有连接注册表创建新 backend；仅存活连接上的 SFTP 能力或写入失败可走原 exec fallback，文件写流未完成视为失败。回环 SSH 注入 ECONNRESET 的 7 项回归通过，server 模块净增 29 行。详见 `specs/local-build-remote-assets.md`「SSH 上传中途断线」。
+  - **提供商生成图片在聊天展示**：`38bae22f` 将模型响应里的 `image_generation` 结果按调用 ID 与 `providerExecuted` 关联，CLI 运行时去重后写入既有会话附件仓库，再以 Markdown 图片引用提交助手回复；跳过本地工具卡片与执行器，二进制采用 PNG/JPEG/WebP，缺图或写入失败不发布不可打开引用。新增 99 行 `provider-generated-images.ts` 与回归。详见 `specs/provider-generated-images.md`。
+  - **附件预览读取二进制图片**：`1c805d6a` 修复附件预览读端对仓库内二进制图片（含此前写入成功的 PNG）的读取，返回实际 MIME 并沿用字节上限与旧格式兼容。详见 `specs/provider-generated-images.md`「图片预览读取」。
+  - **会话内图片标注（feat）**：`9f6442b6` 新增图片预览标注模式，支持鼠标/触控/触控笔画线、逐笔撤销、复制 PNG 到剪贴板与另存 PNG；标注草稿由当前预览的图片编辑器持有，关闭预览/退出标注/切换图片时清空，原图与消息不变。新增 213 行 `image-markup.tsx`、i18n zh-CN/en-US 各 8 行与 60 行回归夹具，更新 40 行 `image-preview-dialog.tsx`。详见 `specs/conversation-image-markup.md`。
+  - 提交内验证：上述各提交均带对应单测/夹具并通过；根 `typecheck`、`lint`、`fmt:check`、架构检查（0 violations / 0 baseline / 0 new）与提交前检查通过，无新增架构违规；未修改内嵌 OAuth Worker 产物，未连接用户真实 SSH 主机做在线验收。
+  - 另含一个独立格式修正提交 `96866d41`（`style: format conversation-image-markup spec`），仅调整 `specs/conversation-image-markup.md` 的换行，不计入上述 4 个功能提交的功能范围，发行门禁 `fmt:check` 在修正前因该文件暴露格式问题、修正后全仓通过。
+- 库存根集合新增 `image-markup.tsx` 一个输入并随 `image-preview-dialog.tsx` 哈希更新；本版重生成未改动内嵌 OAuth Worker 产物（保持 2,423,931 字节、哈希 `c7791f9c…`），差异仅根 `package.json` 摘要随版本字段变化及新增源文件条目。通知为 1203 包版本 / 34 复制组件 / 18 原生归档，记录缺口随新增参考文件相应调整。
+- 注：上一版 `v3.23.9` 的 tag 已推送 `lemonllhon/Code`，但其分支因 SSH 链路中断未推送至 `origin`（git.lemon.vin）。本版分支推送 `L-GO:main` 将一并把 `v3.23.9` 发行提交（`20ebc63f`）与本次 4 个提交送到 `origin/main`，与 `lemonllhon/Code` 的 tag 解引用保持一致。
+- 新建附注 tag `v3.24.0`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemon-casino/LemonCode` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.23.9 SSH 主机可回收 cgroup 内存计入预算发行（2026-11-02）
 
 - 根 `package.json` 的桌面版本由 `3.23.8` 更新为 `3.23.9`（补丁版本）。
