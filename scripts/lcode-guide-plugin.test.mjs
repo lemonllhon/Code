@@ -248,7 +248,7 @@ test("指南配置示例通过实际 schema，MCP User 覆盖与项目 Hook 待�
   project.mcp = {
     servers: {
       "local-tools": { ...user.mcp.servers["local-tools"], args: ["project.mjs"] },
-      "project-tools": { type: "stdio", command: "node", args: ["./tools/project.mjs"] },
+      "project-tools": { ...user.mcp.servers["local-tools"], args: ["./tools/project.mjs"] },
     },
   };
   await writeFile(options.userConfigPath, JSON.stringify(user));
@@ -260,6 +260,15 @@ test("指南配置示例通过实际 schema，MCP User 覆盖与项目 Hook 待�
     user.mcp.servers["local-tools"].args,
   );
   assert.equal(result.sources.mcp.serverSources["local-tools"], "user");
+  assert.deepEqual(result.config.mcp.servers["local-tools"].toolApprovals, {
+    list_files: "allow",
+    build_project: "ask",
+    delete_file: "deny",
+  });
+  assert.deepEqual(result.config.mcp.servers["project-tools"].toolApprovals, {
+    build_project: "ask",
+    delete_file: "deny",
+  });
   assert.equal(result.config.mcp.servers["project-tools"].cwd, root);
   assert.equal(
     result.sources.project.diagnostics.some((d) => d.code === "config_project_hooks_pending_trust"),
