@@ -18,6 +18,7 @@ import { SettingsFormActions } from "@/settings/SettingsFormActions.js";
 import { ChevronDown, ChevronUpIcon as ChevronUp, Trash2 } from "lucide-react";
 import {
   EMPTY_FORM,
+  hasValidMcpCredentialReferences,
   formToJsonDraft,
   jsonDraftToForm,
   serverToForm,
@@ -168,7 +169,9 @@ export function McpServerForm({
   const canSave = (() => {
     if (editorMode !== "json") {
       return Boolean(
-        form.name.trim() && (form.type === "stdio" ? form.command.trim() : form.url.trim()),
+        form.name.trim() &&
+        (form.type === "stdio" ? form.command.trim() : form.url.trim()) &&
+        hasValidMcpCredentialReferences(form),
       );
     }
     if (!jsonDraft.trim()) return false;
@@ -176,7 +179,8 @@ export function McpServerForm({
       const parsedForm = jsonDraftToForm(jsonDraft, form);
       return Boolean(
         parsedForm.name.trim() &&
-        (parsedForm.type === "stdio" ? parsedForm.command.trim() : parsedForm.url.trim()),
+        (parsedForm.type === "stdio" ? parsedForm.command.trim() : parsedForm.url.trim()) &&
+        hasValidMcpCredentialReferences(parsedForm),
       );
     } catch {
       return false;
@@ -271,7 +275,11 @@ export function McpServerForm({
               value={form.type}
               onValueChange={(v) => update({ type: v as FormState["type"] })}
             >
-              <SelectTrigger size="lg" className="w-48">
+              <SelectTrigger
+                size="lg"
+                className="w-48"
+                aria-label={intl.formatMessage({ id: "settings.mcp.form.type" })}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

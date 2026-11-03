@@ -116,6 +116,7 @@ export async function runRegularTurnLoop(
       signal: state.turnAbortSignal,
       ensureActive: () => throwIfTurnAborted(state.turnAbortSignal),
       steps: [
+        ["mcp", () => this.initializeMcp(state.turnTraceContext)],
         [
           "compaction",
           // Images 请求只用本轮正文；压缩历史会误用只支持生图的模型。
@@ -127,7 +128,6 @@ export async function runRegularTurnLoop(
         ],
         ["project_memory", () => appendProjectMemoryRecallForTurn(this, state)],
         ["session_history", () => appendSessionHistoryRecallForTurn(this, state)],
-        ["mcp", () => this.initializeMcp(state.turnTraceContext)],
       ],
       ...(observePreparation
         ? {

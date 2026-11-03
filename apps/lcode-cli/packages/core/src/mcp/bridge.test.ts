@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   LCODE_MCP_ERROR_PRESENTATION_MESSAGE_ONLY,
   LCODE_MCP_ERROR_PRESENTATION_META_KEY,
+  HookEventName,
   PermissionCapabilityGroup,
   type McpPort,
   type McpToolDescriptor,
@@ -12,8 +13,12 @@ import {
   OFFICIAL_CUA_PERMISSION_RULE_TOOL_NAME,
 } from "@lcode/shared";
 import { PermissionService } from "../permission/service.js";
+import { createInMemoryHookRunner } from "../hooks/runner.js";
 import { createToolExecutor } from "../tool/executor/impl.js";
 import { ToolRegistryImpl } from "../tool/registry.js";
+import { ToolScheduler } from "../tool/scheduler.js";
+import { scheduleTools } from "../runtime/methods/tools.js";
+import type { AgentRuntimeInternal } from "../runtime/internal.js";
 import type { ToolExecutionContext } from "../tool/types.js";
 import { registerMcpTools, toMcpToolName } from "./index.js";
 
@@ -200,6 +205,67 @@ test("MCP per-tool decisions preserve explicit denies, prompts and plan safety",
   assert.equal(check(1, "yolo").approvalSource, "user");
   assert.equal(check(1, "yolo", true).decision, "deny");
   assert.equal(check(2, "yolo").decision, "deny");
+});
+
+test("server concurrency groups only safe calls which pass the existing permission check", async () => {
+  const registry = new ToolRegistryImpl();
+  const names = registerMcpTools(registry, {} as McpPort, [
+    ...["one", "two"].map((toolName) => ({
+      ...descriptor,
+      serverName: "parallel",
+      toolName,
+      supportsParallelToolCalls: true,
+      approval: "allow" as const,
+    })),
+    {
+      ...descriptor,
+      serverName: "parallel",
+      toolName: "ask",
+      supportsParallelToolCalls: true,
+      approval: "ask",
+    },
+    {
+      ...descriptor,
+      serverName: "serial",
+      toolName: "read",
+      supportsParallelToolCalls: false,
+      annotations: { readOnlyHint: true },
+    },
+  ]);
+  const runtime = {
+    registry,
+    config: {
+      mcp: {
+        servers: {
+          parallel: { supportsParallelToolCalls: true },
+          serial: { supportsParallelToolCalls: false },
+        },
+      },
+    },
+    toolScheduler: new ToolScheduler(),
+    hookRunner: createInMemoryHookRunner(),
+    permissionService: new PermissionService(),
+    workingDirectory: "/fixture",
+    getMode: () => "build",
+    getPlanEnabled: () => false,
+  };
+  runtime.hookRunner.register({
+    event: HookEventName.PostToolUse,
+    callback: async () => undefined,
+    source: "test",
+  });
+  const schedule = () =>
+    scheduleTools.call(
+      runtime as unknown as AgentRuntimeInternal,
+      names.map((name, index) => ({ id: String(index), name, input: {} })),
+    );
+  assert.deepEqual((await schedule()).parallelGroups, [["0", "1"], ["2"], ["3"]]);
+  runtime.hookRunner.register({
+    event: HookEventName.PreToolUse,
+    callback: async () => undefined,
+    source: "test",
+  });
+  assert.deepEqual((await schedule()).parallelGroups, [["0"], ["1"], ["2"], ["3"]]);
 });
 
 test("MCP approvals gate calls in desktop and remote replayable delivery", async () => {

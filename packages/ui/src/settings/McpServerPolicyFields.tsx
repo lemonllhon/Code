@@ -1,7 +1,14 @@
 import { McpToolApprovalsEditor } from "./McpToolApprovalsEditor.js";
 import { Input } from "@/components/ui/input.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import type { FormState } from "./mcpSettingsShared.js";
+import { hasValidMcpCredentialReferences, type FormState } from "./mcpSettingsShared.js";
 
 export function McpServerPolicyFields({
   form,
@@ -15,6 +22,44 @@ export function McpServerPolicyFields({
   update: (patch: Partial<FormState>) => void;
 }) {
   const { intl } = useLCodeIntl();
+  const approval = form.defaultToolsApprovalMode ?? "auto";
+  const choices = [
+    {
+      key: "defaultApproval",
+      value: allowToolGrants || approval === "auto" ? approval : "prompt",
+      options: allowToolGrants ? ["auto", "prompt", "writes", "approve"] : ["auto", "prompt"],
+      change: (value: string) =>
+        update({ defaultToolsApprovalMode: value as FormState["defaultToolsApprovalMode"] }),
+    },
+    {
+      key: "required",
+      value: form.required ? "requiredOption" : "optional",
+      options: ["optional", "requiredOption"],
+      change: (value: string) =>
+        update({ required: value === "requiredOption" ? true : undefined }),
+    },
+    {
+      key: "readiness",
+      value: form.startupReadiness ?? "connection",
+      options: ["connection", "catalog"],
+      change: (value: string) =>
+        update({ startupReadiness: value === "catalog" ? "catalog" : undefined }),
+    },
+    {
+      key: "parallel",
+      value:
+        form.supportsParallelToolCalls === undefined
+          ? "auto"
+          : form.supportsParallelToolCalls
+            ? "parallelOption"
+            : "serial",
+      options: ["auto", "serial", "parallelOption"],
+      change: (value: string) =>
+        update({
+          supportsParallelToolCalls: value === "auto" ? undefined : value === "parallelOption",
+        }),
+    },
+  ];
   return (
     <>
       {(
@@ -53,6 +98,55 @@ export function McpServerPolicyFields({
           />
         </label>
       ))}
+      <div className="grid w-full gap-2 sm:grid-cols-2">
+        {choices.map(({ key, value, options, change }) => {
+          const label = intl.formatMessage({ id: `settings.mcp.policy.${key}` });
+          return (
+            <div
+              key={key}
+              className="min-w-0 space-y-1.5 text-ui-base font-medium text-foreground-subtle"
+            >
+              <span>{label}</span>
+              <Select value={value} onValueChange={change}>
+                <SelectTrigger aria-label={label} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {options.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {intl.formatMessage({ id: `settings.mcp.policy.${option}` })}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          );
+        })}
+      </div>
+      {form.type !== "stdio" && allowToolGrants && (
+        <div className="w-full space-y-2">
+          {(["bearerTokenEnvVar", "envHttpHeadersJson"] as const).map((key) => (
+            <label
+              key={key}
+              className="block space-y-1.5 text-ui-base font-medium text-foreground-subtle"
+            >
+              <span>{intl.formatMessage({ id: `settings.mcp.policy.${key}` })}</span>
+              <Input
+                value={form[key]}
+                placeholder={
+                  key === "bearerTokenEnvVar" ? "MCP_TOKEN" : '{"X-Tenant":"MCP_TENANT"}'
+                }
+                onChange={(event) => update({ [key]: event.target.value })}
+              />
+            </label>
+          ))}
+          {!hasValidMcpCredentialReferences(form) && (
+            <p role="alert" className="text-ui-sm text-destructive">
+              {intl.formatMessage({ id: "settings.mcp.policy.invalidCredentials" })}
+            </p>
+          )}
+        </div>
+      )}
       <McpToolApprovalsEditor
         names={toolNames}
         value={form.toolApprovals}

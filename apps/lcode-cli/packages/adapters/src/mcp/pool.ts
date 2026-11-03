@@ -16,13 +16,11 @@ import type {
   McpToolCallResult,
   McpToolDescriptor,
 } from "@lcode/contracts";
+import { revalidateMcpPoolEntry, type RevalidatableMcpPoolEntry } from "./pool-revalidation.js";
 import type { McpTelemetryTracker } from "./telemetry.js";
 import { summarizeMcpPoolStartup } from "./pool-startup.js";
-import {
-  closeMcpPoolEntry,
-  scheduleMcpPoolEntryClose,
-  type McpPoolCloseEntry,
-} from "./pool-close.js";
+import { callMcpPoolTool, createMcpStartupCatalog, startupCatalogKey } from "./pool-catalog.js";
+import { closeMcpPoolEntry, scheduleMcpPoolEntryClose } from "./pool-close.js";
 
 const DEFAULT_IDLE_GRACE_MS = 30_000;
 
@@ -46,18 +44,20 @@ export interface McpConnectionPool {
   stats(): { activeConnections: number; pendingCloseConnections: number };
 }
 
-interface PoolEntry extends McpPoolCloseEntry {
-  connecting: Promise<McpServerStatus>;
-  /** 同一 entry 的并发存活校验共享一次探测，避免重复 ping / 重连。 */
-  revalidating?: Promise<void>;
+interface PoolEntry extends RevalidatableMcpPoolEntry {
+  catalogKey?: string;
 }
 
 export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpConnectionPool {
   const entries = new Map<string, PoolEntry>();
+  const catalogs = createMcpStartupCatalog();
   const idleGraceMs = options.idleGraceMs ?? DEFAULT_IDLE_GRACE_MS;
   const logger = options.logger?.child({ module: "adapters.mcp.pool" });
   let closed = false;
   let leaseSequence = 0;
+
+  const rememberCatalog = (entry: PoolEntry) =>
+    catalogs.remember(entry, () => !closed && entries.get(entry.key) === entry);
 
   const closeEntry = (entry: PoolEntry): Promise<void> =>
     closeMcpPoolEntry(
@@ -81,69 +81,13 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       entry,
     );
 
-  // 设置页的 mcpPort 是进程级的 `protocol-settings` lease，connectionKey 只由
-  // serverName + leaseId + config 组成，配置没变时每次 mcp/list 都命中同一个 entry 并直接返回
-  // 首次连接那个早已 resolve 的 promise——不重连、不探测、不打日志。HTTP/SSE MCP 被停掉又不会
-  // 派发 onclose，于是设置页永远显示"已连接并可用"，点多少次刷新都不变。
-  // 这里在显式要求 revalidate 时先确认连接仍然存活，已死则在同一个 entry 上原地重连
-  // （保持 entry 身份，其他共享该连接的 lease 不会被打断成 "not leased"）。
-  const revalidateEntry = async (
-    entry: PoolEntry,
-    config: McpServerConfig,
-    connectOptions: McpConnectOptions,
-  ): Promise<void> => {
-    if (entry.revalidating) {
-      await entry.revalidating;
-      return;
-    }
-    const run = (async () => {
-      const connected = await entry.connecting.then(
-        () => true,
-        () => false,
-      );
-      const state = connected
-        ? (await entry.adapter.status())[entry.serverName]?.status
-        : undefined;
-      // 进行中的握手（含 OAuth 待授权）和显式停用/待信任状态不打扰：
-      // 重连会作废浏览器里已打开的授权 URL 和 PKCE/state。
-      if (state === "connecting" || state === "disabled" || state === "untrusted") {
-        return;
-      }
-      if (state === "connected") {
-        const alive = (await entry.adapter.pingServer?.(entry.serverName)) ?? true;
-        if (alive) {
-          logger?.debug("MCP pooled connection revalidated", {
-            ...entry.connectionContext,
-            event: "mcp.pool.connection.revalidated",
-            mcpServerName: entry.serverName,
-            status: "completed",
-          });
-          return;
-        }
-      }
-      logger?.warn("MCP pooled connection is stale; reconnecting", {
-        ...entry.connectionContext,
-        event: "mcp.pool.connection.stale",
-        mcpConnectionState: state ?? "unknown",
-        mcpServerName: entry.serverName,
-        status: "started",
-      });
-      entry.connecting = entry.adapter.connectServer(entry.serverName, config, connectOptions);
-      // 失败由 status()/调用方 await entry.connecting 表达，这里不重复冒泡。
-      await entry.connecting.catch(() => undefined);
-    })();
-    entry.revalidating = run.finally(() => {
-      entry.revalidating = undefined;
-    });
-    await entry.revalidating;
-  };
-
   const acquireLease = (leaseOptions: { leaseId?: string; sessionId?: string } = {}): McpPort => {
     if (closed) throw new Error("MCP connection pool is closed");
     const leaseId = `${++leaseSequence}:${leaseOptions.leaseId ?? "lease"}`;
     const sessionId = leaseOptions.sessionId?.trim() || undefined;
     const leased = new Map<string, string>();
     const configuredServers = new Map<string, McpServerConfig>();
+    const admittedCatalogs = new Map<string, McpToolDescriptor[]>();
     const managedEntries = new Set<PoolEntry>();
     let leaseClosed = false;
     let leaseClose: Promise<void> | undefined;
@@ -188,6 +132,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       serverName: string,
       config: McpServerConfig,
       connectOptions: McpConnectOptions = {},
+      startupCatalogs?: Map<string, McpToolDescriptor[]>,
     ): Promise<McpServerStatus> => {
       if (closed || leaseClosed) throw new Error("MCP connection lease is closed");
       connectOptions.signal?.throwIfAborted();
@@ -201,15 +146,21 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       if (previousKey && previousKey !== key && entries.get(previousKey)?.managed)
         await release(serverName);
       let entry = entries.get(key);
+      const reuseConnection = !!entry;
       let ownerAdded = false;
+      const catalogKey = startupCatalogKey(config, connectOptions, leaseId, serverName);
+      const catalog = startupCatalogs ? catalogs.read(catalogKey, connectOptions) : undefined;
       if (entry) {
         if (entry.closeTimer) clearTimeout(entry.closeTimer);
         entry.closeTimer = undefined;
         const previousRefCount = entry.refs.size;
         entry.refs.add(leaseId);
         ownerAdded = entry.refs.size !== previousRefCount;
-        if (connectOptions.revalidate) {
-          await revalidateEntry(entry, config, connectOptions);
+        if (
+          !catalog &&
+          (connectOptions.revalidate || (connectOptions.useStartupCatalog && config.required))
+        ) {
+          await revalidateMcpPoolEntry(entry, config, connectOptions, logger, rememberCatalog);
         }
       } else {
         // 过去 pool、adapter 和 stdio PID 的日志彼此没有稳定关联键，无法从一个
@@ -235,6 +186,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
           adapter,
           connectionContext,
           connecting: adapter.connectServer(serverName, config, connectOptions),
+          catalogKey,
           key,
           refs: new Set([leaseId]),
           serverName,
@@ -301,10 +253,35 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
           ...(sessionId ? { sessionId } : {}),
         });
       }
-      return await entry.connecting;
+      const catalogUpdate = reuseConnection
+        ? undefined
+        : rememberCatalog(entry).catch(() => undefined);
+      if (catalog && startupCatalogs) {
+        startupCatalogs.set(serverName, catalog);
+        admittedCatalogs.set(serverName, catalog);
+        // 目录只提前放行准备阶段，实际调用仍等待同一池项的存活校验和重连。
+        if (reuseConnection)
+          void revalidateMcpPoolEntry(entry, config, connectOptions, logger, rememberCatalog).catch(
+            () => undefined,
+          );
+        const status = (await entry.adapter.status())[serverName];
+        return (
+          status ?? {
+            status: "connecting",
+            transport: config.type,
+            toolCount: 0,
+            updatedAt: new Date().toISOString(),
+          }
+        );
+      }
+      const status = await entry.connecting;
+      await catalogUpdate;
+      return status;
     };
 
-    const snapshot = async (): Promise<McpConnectionSnapshot> => {
+    const snapshot = async (
+      startupCatalogs?: ReadonlyMap<string, McpToolDescriptor[]>,
+    ): Promise<McpConnectionSnapshot> => {
       const statuses: Record<string, McpServerStatus> = {};
       const tools: McpToolDescriptor[] = [];
       for (const [serverName, key] of leased) {
@@ -312,7 +289,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         if (!entry) continue;
         const status = (await entry.adapter.status())[serverName];
         if (status) statuses[serverName] = status;
-        tools.push(...(await entry.adapter.listTools()));
+        tools.push(...(startupCatalogs?.get(serverName) ?? (await entry.adapter.listTools())));
       }
       if (sessionId && !sessionStartupReported) {
         sessionStartupReported = true;
@@ -321,7 +298,11 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
           sessionId,
         });
       }
-      return { statuses, tools };
+      return {
+        statuses,
+        tools,
+        ...(startupCatalogs?.size ? { readyCatalogs: [...startupCatalogs.keys()] } : {}),
+      };
     };
 
     return {
@@ -329,7 +310,13 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         request: McpCallToolRequest,
         callOptions?: McpCallToolOptions,
       ): Promise<McpToolCallResult> {
-        return await requireEntry(request.serverName).adapter.callTool(request, callOptions);
+        return await callMcpPoolTool(
+          () => requireEntry(request.serverName),
+          request,
+          callOptions,
+          admittedCatalogs.get(request.serverName),
+          configuredServers.get(request.serverName)?.timeoutMs,
+        );
       },
       close(): Promise<void> {
         if (leaseClose) return leaseClose;
@@ -346,6 +333,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         connectOptions: McpConnectOptions = {},
       ): Promise<McpConnectionSnapshot> {
         configuredServers.clear();
+        admittedCatalogs.clear();
         for (const [serverName, config] of Object.entries(servers)) {
           configuredServers.set(serverName, config);
         }
@@ -353,15 +341,21 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         for (const serverName of Array.from(leased.keys())) {
           if (!configuredNames.has(serverName)) await release(serverName);
         }
+        const startupCatalogs = new Map<string, McpToolDescriptor[]>();
         await Promise.all(
           Object.entries(servers).map(([serverName, config]) =>
-            acquire(serverName, config, {
-              ...connectOptions,
-              deferOnDemand: connectOptions.deferOnDemand ?? !connectOptions.revalidate,
-            }),
+            acquire(
+              serverName,
+              config,
+              {
+                ...connectOptions,
+                deferOnDemand: connectOptions.deferOnDemand ?? !connectOptions.revalidate,
+              },
+              startupCatalogs,
+            ),
           ),
         );
-        return await snapshot();
+        return await snapshot(startupCatalogs);
       },
       async connectServer(
         serverName: string,
@@ -375,6 +369,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         const entry = key ? entries.get(key) : undefined;
         const status = entry ? (await entry.adapter.status())[serverName] : undefined;
         await release(serverName);
+        admittedCatalogs.delete(serverName);
         return status
           ? {
               ...status,
@@ -403,6 +398,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
     acquireLease,
     async close(): Promise<void> {
       closed = true;
+      catalogs.clear();
       const pending = [...entries.values()];
       await Promise.all(pending.map(closeEntry));
     },

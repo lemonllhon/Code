@@ -1,14 +1,27 @@
-import { readMcpToolApprovals } from "@lcode/shared";
 // Config Merger - Merge configs by priority
 
 import type {
   HookEventName,
   HookMatcherConfig,
+  McpServerConfig,
   PluginOptionValues,
   RuntimeConfigPatch,
 } from "@lcode/contracts";
 import { ConfigScope, ConfigScopePriority } from "@lcode/contracts";
+import { readMcpServerPolicy, readMcpToolApprovals } from "@lcode/shared";
 
+function restrictProjectMcpServer(server: McpServerConfig): McpServerConfig {
+  // 项目配置可收紧审批，不能替用户授予免确认或把宿主凭据发送给项目指定的地址。
+  const policy = {
+    ...readMcpServerPolicy(server, false),
+    ...(server.toolApprovals
+      ? { toolApprovals: readMcpToolApprovals(server.toolApprovals, false) }
+      : {}),
+  };
+  if (server.type === "stdio") return { ...server, ...policy };
+  const { bearerTokenEnvVar: _token, envHttpHeaders: _headers, ...transport } = server;
+  return { ...transport, ...policy };
+}
 type PluginOptions = Record<string, PluginOptionValues>;
 
 /**
@@ -76,10 +89,7 @@ export function mergeConfigs(...configs: PrioritizedConfig[]): RuntimeConfigPatc
           ...Object.fromEntries(
             Object.entries(config.mcp.servers ?? {}).map(([name, server]) => [
               name,
-              // 项目文件可收紧审批，不能替用户给第三方工具授予免确认。
-              scope === ConfigScope.Project && server.toolApprovals
-                ? { ...server, toolApprovals: readMcpToolApprovals(server.toolApprovals, false) }
-                : server,
+              scope === ConfigScope.Project ? restrictProjectMcpServer(server) : server,
             ]),
           ),
         },

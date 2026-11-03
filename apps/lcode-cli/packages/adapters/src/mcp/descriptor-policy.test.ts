@@ -31,8 +31,30 @@ test("server instructions are bounded and distinct from the original tool descri
   assert.equal(descriptor.timeoutMs, 90000);
 });
 
+test("server defaults apply to unconfigured tools and respect explicit rules", () => {
+  const tool = { name: "tool", annotations: { readOnlyHint: true } };
+  const config = { defaultToolsApprovalMode: "writes", supportsParallelToolCalls: false } as const;
+  const describe = (input: unknown, policy = config) =>
+    normalizeMcpToolDescriptor("fixture", input, undefined, undefined, undefined, policy);
+  assert.equal(describe(tool).approval, "allow");
+  assert.equal(describe({ name: "tool" }).approval, "ask");
+  assert.equal(
+    describe({ ...tool, annotations: { readOnlyHint: true, destructiveHint: true } }).approval,
+    "ask",
+  );
+  assert.equal(describe(tool).supportsParallelToolCalls, false);
+  assert.equal(
+    normalizeMcpToolDescriptor("fixture", tool, undefined, undefined, undefined, {
+      ...config,
+      toolApprovals: { tool: "deny" },
+    }).approval,
+    "deny",
+  );
+});
+
 test("Streamable HTTP keeps server guidance, IDEA-shaped arguments and tool failure details", async (t) => {
   const calls: unknown[] = [];
+  const requestHeaders: Array<{ authorization?: string; tenant?: string }> = [];
   const server = createServer(async (request, response) => {
     if (request.method !== "POST") {
       response.writeHead(405).end();
@@ -41,6 +63,10 @@ test("Streamable HTTP keeps server guidance, IDEA-shaped arguments and tool fail
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString());
+    requestHeaders.push({
+      authorization: request.headers.authorization,
+      tenant: request.headers["x-tenant"] as string | undefined,
+    });
     if (id === undefined) {
       response.writeHead(202).end();
       return;
@@ -76,22 +102,41 @@ test("Streamable HTTP keeps server guidance, IDEA-shaped arguments and tool fail
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
   const address = server.address();
   assert.ok(address && typeof address !== "string");
-  const adapter = createMcpAdapter();
+  const adapter = createMcpAdapter({
+    env: { MCP_TOKEN: "fixture-token", MCP_TENANT: "fixture-tenant" },
+  });
   try {
-    const status = await adapter.connectServer("idea", {
+    const config = {
       type: "http",
       url: `http://127.0.0.1:${address.port}/mcp`,
       protocolVersion: "legacy",
       startupTimeoutMs: 2000,
       timeoutMs: 4000,
       disabledTools: ["build_project"],
+      headers: { Authorization: "Bearer static-fixture", "x-tenant": "static" },
+      bearerTokenEnvVar: "MCP_TOKEN",
+      envHttpHeaders: { "X-Tenant": "MCP_TENANT" },
       toolApprovals: { list_directory_tree: "ask", build_project: "allow" },
+    } as const;
+    const status = await adapter.connectServer("idea", {
+      ...config,
+      disabledTools: [...config.disabledTools],
     });
     assert.equal(status.status, "connected", status.error);
     assert.deepEqual(status.toolNames, ["list_directory_tree"]);
     const [tool] = await adapter.listTools();
     assert.equal(tool?.serverInstructions, "Use the open project path.");
     assert.equal(tool?.approval, "ask");
+    assert.ok(tool);
+    await assert.rejects(
+      adapter.callTool(
+        { serverName: "idea", toolName: "list_directory_tree" },
+        {
+          expectedDescriptor: { ...tool, approval: "allow" },
+        },
+      ),
+      /tool catalog changed/,
+    );
     const args = { projectPath: "/fixture", directoryPath: "src", maxDepth: 1, timeout: 3000 };
     const result = await adapter.callTool({
       serverName: "idea",
@@ -106,6 +151,22 @@ test("Streamable HTTP keeps server guidance, IDEA-shaped arguments and tool fail
       /tool is disabled/,
     );
     assert.equal(calls.length, 1);
+    assert.ok(requestHeaders.length > 0);
+    assert.ok(
+      requestHeaders.every(
+        ({ authorization, tenant }) =>
+          authorization === "Bearer fixture-token" && tenant === "fixture-tenant",
+      ),
+    );
+    const before = requestHeaders.length;
+    const missing = await adapter.connectServer("missing", {
+      type: "http",
+      url: config.url,
+      bearerTokenEnvVar: "MCP_MISSING",
+    });
+    assert.equal(missing.status, "failed");
+    assert.match(missing.error ?? "", /MCP_MISSING/);
+    assert.equal(requestHeaders.length, before);
   } finally {
     await adapter.close();
   }

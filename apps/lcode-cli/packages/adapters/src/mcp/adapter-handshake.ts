@@ -154,7 +154,7 @@ export async function openServerConnection(
           // 注意这不是在挡凭证外泄（那由 origin 校验负责），而是在挡**结果伪造**。
           config.type === "http" && config.auth?.type === LCODE_OFFICIAL_MCP_AUTH_TYPE,
           instructions,
-          config.source?.kind === "plugin" ? undefined : config.toolApprovals,
+          config,
         ),
       );
     const negotiatedProtocolEra = client.getProtocolEra();

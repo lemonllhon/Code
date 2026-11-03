@@ -25,6 +25,15 @@ test(
     await filters.nth(1).fill("build_project");
     await page.getByPlaceholder("my-mcp-server").fill("idea");
     await page.getByPlaceholder("npx", { exact: true }).fill("idea");
+    for (const [label, option] of [
+      ["服务器默认审批", "仅写操作询问"],
+      ["启动要求", "必须就绪"],
+      ["启动就绪方式", "可复用工具目录"],
+      ["工具并发", "串行"],
+    ]) {
+      await page.getByRole("combobox", { name: label }).click();
+      await page.getByRole("option", { name: option, exact: true }).click();
+    }
     for (const [tool, decision] of [
       ["list_directory_tree", "允许"],
       ["build_project", "询问"],
@@ -39,6 +48,10 @@ test(
     const config = JSON.parse(await output.textContent());
     assert.equal(config.startupTimeoutMs, 12000);
     assert.equal(config.timeoutMs, 90000);
+    assert.equal(config.defaultToolsApprovalMode, "writes");
+    assert.equal(config.required, true);
+    assert.equal(config.startupReadiness, "catalog");
+    assert.equal(config.supportsParallelToolCalls, false);
     assert.deepEqual(config.enabledTools, ["list_directory_tree", "build_project"]);
     assert.deepEqual(config.disabledTools, ["build_project"]);
     assert.deepEqual(config.toolApprovals, {
@@ -46,5 +59,18 @@ test(
       build_project: "ask",
       edit_file: "deny",
     });
+    await page.getByRole("combobox", { name: "类型", exact: true }).click();
+    await page.getByRole("option", { name: "Streamable HTTP" }).click();
+    await page.getByPlaceholder("https://mcp.example.com/mcp").fill("https://fixture.test/mcp");
+    await page.getByLabel("Bearer Token 环境变量").fill("invalid token");
+    const save = page.getByRole("button", { name: "保存", exact: true });
+    assert.equal(await save.isDisabled(), true);
+    await page.getByLabel("Bearer Token 环境变量").fill("MCP_TOKEN");
+    await page.getByLabel("HTTP 请求头环境变量（JSON）").fill('{"X-Tenant":"MCP_TENANT"}');
+    await save.click();
+    await output.filter({ hasText: "MCP_TOKEN" }).waitFor();
+    const http = JSON.parse(await output.textContent());
+    assert.equal(http.bearerTokenEnvVar, "MCP_TOKEN");
+    assert.deepEqual(http.envHttpHeaders, { "X-Tenant": "MCP_TENANT" });
   },
 );

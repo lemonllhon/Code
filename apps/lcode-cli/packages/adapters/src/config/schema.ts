@@ -8,6 +8,8 @@ import {
   LCODE_CUA_OFFICIAL_PLUGIN_ID,
   SKILL_USAGE_MODES,
   mcpToolApprovalsSchema,
+  mcpServerPolicyFields,
+  mcpCredentialReferenceFields,
 } from "@lcode/shared";
 
 const stringRecordSchema = z.record(z.string(), z.string());
@@ -59,6 +61,7 @@ const sessionRecallSchema = z.object({
 });
 
 const mcpServerBaseSchema = {
+  isolation: z.enum(["session", "workspace"]).optional(),
   // 设置页和 MCP adapter 已支持协议选择；配置入口漏掉该字段会因 strict 校验丢弃整个 server。
   protocolVersion: z.enum(["auto", "legacy", "2026-07-28"]).optional(),
   enabled: z.boolean().optional(),
@@ -67,6 +70,7 @@ const mcpServerBaseSchema = {
   enabledTools: z.array(z.string().min(1)).optional(),
   disabledTools: z.array(z.string().min(1)).optional(),
   toolApprovals: mcpToolApprovalsSchema.optional(),
+  ...mcpServerPolicyFields,
 };
 
 const mcpOAuthSchema = z.union([
@@ -108,6 +112,7 @@ const mcpHttpServerSchema = z
     type: z.literal("http"),
     url: z.string().min(1),
     headers: stringRecordSchema.optional(),
+    ...mcpCredentialReferenceFields,
     oauth: mcpOAuthSchema.optional(),
   })
   .strict();
@@ -118,6 +123,7 @@ const mcpSseServerSchema = z
     type: z.literal("sse"),
     url: z.string().min(1),
     headers: stringRecordSchema.optional(),
+    ...mcpCredentialReferenceFields,
     oauth: mcpOAuthSchema.optional(),
   })
   .strict();

@@ -12,7 +12,7 @@ import { applyPermissionUpdates } from "./permission-rules.js";
 import type { ToolExecutorDeps } from "./types.js";
 
 export async function loadProjectPermissionRuleset(
-  deps: ToolExecutorDeps,
+  deps: Pick<ToolExecutorDeps, "sessionStore" | "sessionId">,
 ): Promise<PermissionRuleset | null> {
   if (!deps.sessionStore) return null;
   const projectId = await resolveProjectId(deps);
@@ -61,7 +61,9 @@ export async function persistProjectPermissionUpdates(
   });
 }
 
-async function resolveProjectId(deps: ToolExecutorDeps): Promise<ProjectId | undefined> {
+async function resolveProjectId(
+  deps: Pick<ToolExecutorDeps, "sessionStore" | "sessionId">,
+): Promise<ProjectId | undefined> {
   const session = await deps.sessionStore?.getSession(deps.sessionId);
   return session?.projectID;
 }

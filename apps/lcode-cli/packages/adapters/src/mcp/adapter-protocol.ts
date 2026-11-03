@@ -113,6 +113,7 @@ export function resolveAuthorizationCodeOAuthConfig(
   // 下面的 authorization_code 兜底，导致 401 时弹出 MCP 授权 UI —— 而官方鉴权失败
   // 只能由 LCode 自身的登录/套餐解决，不可能由目标 MCP 的 OAuth 授权解决。
   if (isOfficialAuthConfig(config)) return undefined;
+  if (config.bearerTokenEnvVar || hasAuthorizationHeader(config.envHttpHeaders)) return undefined;
   if (config.oauth?.type === "authorization_code") return config.oauth;
   if (config.oauth?.type === "client_credentials") return undefined;
   if (hasAuthorizationHeader(config.headers)) return undefined;

@@ -1,4 +1,8 @@
-import { mcpToolApprovalsSchema } from "../mcp-approval.js";
+import {
+  mcpToolApprovalsSchema,
+  mcpServerPolicyFields,
+  mcpCredentialReferenceFields,
+} from "../mcp-approval.js";
 import { providerExecutionPolicySchema } from "../provider-execution-policy.js";
 import { legacySessionRecoveryPlanSchema } from "../legacy-session-recovery.js";
 import { capabilityExposureModeSchema } from "../capabilityExposure.js";
@@ -746,12 +750,14 @@ export const lcodeProtocolMcpServerSchema = z.union([
       enabledTools: z.array(nonEmptyString).optional(),
       disabledTools: z.array(nonEmptyString).optional(),
       toolApprovals: mcpToolApprovalsSchema.optional(),
+      ...mcpServerPolicyFields,
     })
     .strict(),
   z
     .object({
       name: nonEmptyString,
       type: z.enum(["http", "sse"]),
+      ...mcpCredentialReferenceFields,
       url: nonEmptyString,
       headers: z.array(lcodeProtocolMcpEntrySchema),
       oauth: lcodeProtocolMcpOAuthSchema.optional(),
@@ -762,6 +768,7 @@ export const lcodeProtocolMcpServerSchema = z.union([
       enabledTools: z.array(nonEmptyString).optional(),
       disabledTools: z.array(nonEmptyString).optional(),
       toolApprovals: mcpToolApprovalsSchema.optional(),
+      ...mcpServerPolicyFields,
     })
     .strict(),
 ]);

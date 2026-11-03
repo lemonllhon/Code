@@ -6,6 +6,8 @@ import type { ExecutionEnvOverlay } from "./execution.port.js";
 import type {
   McpToolApproval,
   McpToolApprovals,
+  McpServerPolicy,
+  McpCredentialReferences,
   McpServerFailureKind,
   OfficialMcpAuthPortFailureReason,
 } from "@lcode/shared";
@@ -19,7 +21,7 @@ export interface McpServerRuntimeSource {
   kind: "builtin" | "plugin";
 }
 
-export interface McpServerConfigBase {
+export interface McpServerConfigBase extends McpServerPolicy {
   enabled?: boolean;
   isolation?: McpServerIsolation;
   protocolVersion?: McpProtocolVersion;
@@ -108,7 +110,7 @@ export interface McpStdioServerConfig extends McpServerConfigBase {
   official?: McpOfficialProvenance;
 }
 
-export interface McpHttpServerConfig extends McpServerConfigBase {
+export interface McpHttpServerConfig extends McpServerConfigBase, McpCredentialReferences {
   type: "http";
   url: string;
   headers?: Record<string, string>;
@@ -118,7 +120,7 @@ export interface McpHttpServerConfig extends McpServerConfigBase {
   official?: McpOfficialProvenance;
 }
 
-export interface McpSseServerConfig extends McpServerConfigBase {
+export interface McpSseServerConfig extends McpServerConfigBase, McpCredentialReferences {
   type: "sse";
   url: string;
   headers?: Record<string, string>;
@@ -188,6 +190,7 @@ export const LCODE_MCP_NODE_REPL_CUA_APP_META_KEY = "lcode/nodeReplCuaApp";
 export const LCODE_MCP_SERVER_REQUEST_ID_META_KEY = "lcode/officialMcpServerRequestId";
 
 export interface McpToolDescriptor {
+  supportsParallelToolCalls?: boolean;
   approval?: McpToolApproval;
   serverInstructions?: string;
   serverName: string;
@@ -225,11 +228,13 @@ export interface McpToolCallResult {
 }
 
 export interface McpConnectionSnapshot {
+  readyCatalogs?: string[];
   statuses: Record<string, McpServerStatus>;
   tools: McpToolDescriptor[];
 }
 
 export interface McpConnectOptions {
+  useStartupCatalog?: boolean;
   /** 宿主初始化目录时允许延迟内置工具进程；显式 connect/工具调用仍实际建连。 */
   deferOnDemand?: boolean;
   /**
@@ -273,6 +278,8 @@ export interface McpCallToolRequest {
 }
 
 export interface McpCallToolOptions {
+  /** 通过启动目录登记时，发送前用实际连接的描述符核对。 */
+  expectedDescriptor?: McpToolDescriptor;
   signal?: AbortSignal;
   timeoutMs?: number;
 }

@@ -1,5 +1,9 @@
 import {
   readMcpToolApprovals,
+  readMcpServerPolicy,
+  readMcpCredentialReferences,
+  mcpCredentialReferenceFields,
+  type McpServerPolicy,
   type McpToolApprovals,
   type McpServerConfig,
   type LCodeMcpServer,
@@ -11,7 +15,7 @@ export type ServerScope = (typeof MCP_SECTIONS)[number];
 type ConfigStorageLevel = "user" | "workspace";
 export type McpEditorMode = "form" | "json";
 
-export interface FormState {
+export interface FormState extends McpServerPolicy {
   name: string;
   scope: ServerScope;
   storageLevel: ConfigStorageLevel;
@@ -21,6 +25,8 @@ export interface FormState {
   env: string;
   url: string;
   headers: string;
+  bearerTokenEnvVar: string;
+  envHttpHeadersJson: string;
   timeoutMs: string;
   startupTimeoutMs: string;
   enabledTools: string;
@@ -40,6 +46,8 @@ export const EMPTY_FORM: FormState = {
   env: "",
   url: "",
   headers: "",
+  bearerTokenEnvVar: "",
+  envHttpHeadersJson: "",
   timeoutMs: "",
   startupTimeoutMs: "",
   enabledTools: "",
@@ -73,6 +81,8 @@ export function serverToForm(server: LCodeMcpServer): FormState {
     env: cfg.env ? JSON.stringify(cfg.env, null, 2) : "",
     url: cfg.url ?? "",
     headers: cfg.headers ? JSON.stringify(cfg.headers, null, 2) : "",
+    ...readMcpServerPolicy(cfg, server.scope === "user"),
+    ...credentialReferencesToForm(cfg, server.scope === "user"),
     timeoutMs: typeof cfg.timeoutMs === "number" ? String(cfg.timeoutMs) : "",
     startupTimeoutMs: typeof cfg.startupTimeoutMs === "number" ? String(cfg.startupTimeoutMs) : "",
     enabledTools: formatToolNames(cfg.enabledTools),
@@ -95,6 +105,7 @@ export function formToConfig(
   const disabledTools = parseToolNames(form.disabledTools);
   const toolApprovals = readMcpToolApprovals(form.toolApprovals, allowToolGrants);
   const policy = {
+    ...readMcpServerPolicy(form, allowToolGrants),
     ...(Object.keys(toolApprovals).length ? { toolApprovals } : {}),
     ...(startupTimeoutMs !== undefined ? { startupTimeoutMs } : {}),
     ...(enabledTools !== undefined ? { enabledTools } : {}),
@@ -146,6 +157,7 @@ export function formToConfig(
     type: form.type,
     url: form.url,
     headers,
+    ...readMcpCredentialReferences(credentialReferenceDraft(form) ?? {}, allowToolGrants),
     ...(oauth !== undefined ? { oauth } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(form.protocolVersion
@@ -224,6 +236,16 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
   } else {
     normalizedType = "http";
   }
+  if (normalizedType !== "stdio" && fallback.storageLevel === "user") {
+    if (
+      !mcpCredentialReferenceFields.bearerTokenEnvVar.safeParse(normalizedConfig.bearerTokenEnvVar)
+        .success ||
+      !mcpCredentialReferenceFields.envHttpHeaders.safeParse(normalizedConfig.envHttpHeaders)
+        .success
+    ) {
+      throw new Error("Invalid MCP environment credential references");
+    }
+  }
 
   return {
     name: serverName,
@@ -235,6 +257,8 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
     env: normalizedConfig.env ? JSON.stringify(normalizedConfig.env, null, 2) : "",
     url: normalizedConfig.url ?? "",
     headers: normalizedConfig.headers ? JSON.stringify(normalizedConfig.headers, null, 2) : "",
+    ...readMcpServerPolicy(normalizedConfig, true),
+    ...credentialReferencesToForm(normalizedConfig, fallback.storageLevel === "user"),
     // JSON 模式会先转成 FormState 再保存；这里必须保留 timeoutMs，
     // 否则用户粘贴的 MCP tool 超时配置会被表单保存链路吞掉。
     timeoutMs:
@@ -256,6 +280,40 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
       ? normalizedConfig.protocolVersion
       : "",
   };
+}
+
+function credentialReferencesToForm(config: McpServerConfig, allowReferences: boolean) {
+  return {
+    bearerTokenEnvVar:
+      allowReferences && typeof config.bearerTokenEnvVar === "string"
+        ? config.bearerTokenEnvVar
+        : "",
+    envHttpHeadersJson:
+      allowReferences && config.envHttpHeaders ? JSON.stringify(config.envHttpHeaders) : "",
+  };
+}
+
+function credentialReferenceDraft(form: FormState): Record<string, unknown> | undefined {
+  try {
+    return {
+      bearerTokenEnvVar: form.bearerTokenEnvVar.trim() || undefined,
+      envHttpHeaders: form.envHttpHeadersJson.trim()
+        ? JSON.parse(form.envHttpHeadersJson)
+        : undefined,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export function hasValidMcpCredentialReferences(form: FormState): boolean {
+  if (form.type === "stdio" || form.storageLevel !== "user") return true;
+  const draft = credentialReferenceDraft(form);
+  return (
+    !!draft &&
+    mcpCredentialReferenceFields.bearerTokenEnvVar.safeParse(draft.bearerTokenEnvVar).success &&
+    mcpCredentialReferenceFields.envHttpHeaders.safeParse(draft.envHttpHeaders).success
+  );
 }
 
 // 与 shared 层 convertToLCodeAgentMcpServer 的 isMcpProtocolVersion 守卫保持同一语义：

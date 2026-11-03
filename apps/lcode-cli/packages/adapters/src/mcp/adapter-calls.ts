@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type {
   McpCallToolOptions,
   McpCallToolRequest,
@@ -83,6 +84,7 @@ export async function callTool(
   if (!record?.client || record.status.status !== "connected") {
     throw new Error(`MCP server is not connected: ${request.serverName}`);
   }
+  assertCurrentCatalogTool(record, request, options.expectedDescriptor);
 
   try {
     return await this.callToolOnClient(
@@ -104,6 +106,7 @@ export async function callTool(
         deadline,
         timeoutMessage,
         trigger,
+        expectedDescriptor: options.expectedDescriptor,
         ...(options.signal ? { signal: options.signal } : {}),
       });
     }
@@ -128,11 +131,27 @@ export async function callTool(
     }
     const revived = this.records.get(request.serverName);
     if (!revived?.client || revived.status.status !== "connected") throw error;
+    assertCurrentCatalogTool(revived, request, options.expectedDescriptor);
     return await this.callToolOnClient(
       revived.client,
       request,
       remainingMcpDeadlineMs(deadline, timeoutMessage),
       options.signal,
+    );
+  }
+}
+
+function assertCurrentCatalogTool(
+  record: McpServerRecord,
+  request: McpCallToolRequest,
+  expected: McpCallToolOptions["expectedDescriptor"],
+): void {
+  if (!expected) return;
+  const current = record.tools.find((tool) => tool.toolName === request.toolName);
+  // 缓存中的旧 schema 或只读声明不能继续授权重连后能力已变化的工具。
+  if (!isDeepStrictEqual(expected, current)) {
+    throw new Error(
+      `MCP tool catalog changed or is unavailable: ${request.serverName}/${request.toolName}`,
     );
   }
 }
@@ -273,6 +292,7 @@ export async function recoverToolCallAuthorization(
   input: {
     deadline: McpDeadline;
     error: unknown;
+    expectedDescriptor?: McpCallToolOptions["expectedDescriptor"];
     record: McpServerRecord;
     request: McpCallToolRequest;
     signal?: AbortSignal;
@@ -313,6 +333,7 @@ export async function recoverToolCallAuthorization(
 
   const revived = this.records.get(request.serverName);
   if (!revived?.client || revived.status.status !== "connected") throw input.error;
+  assertCurrentCatalogTool(revived, request, input.expectedDescriptor);
   return await this.callToolOnClient(
     revived.client,
     request,

@@ -1,5 +1,9 @@
 import type { McpServerConfig } from "@lcode/contracts";
-import type { LCodeProtocolMcpServer } from "@lcode/shared";
+import {
+  readMcpCredentialReferences,
+  readMcpServerPolicy,
+  type LCodeProtocolMcpServer,
+} from "@lcode/shared";
 
 export function protocolMcpServersToRuntimeMcpConfig(
   servers: LCodeProtocolMcpServer[] | undefined,
@@ -12,6 +16,7 @@ export function protocolMcpServersToRuntimeMcpConfig(
   for (const server of servers) {
     const { startupTimeoutMs, enabledTools, disabledTools, toolApprovals } = server;
     const policy = {
+      ...readMcpServerPolicy(server, true),
       ...(startupTimeoutMs !== undefined ? { startupTimeoutMs } : {}),
       ...(enabledTools !== undefined ? { enabledTools } : {}),
       ...(disabledTools !== undefined ? { disabledTools } : {}),
@@ -37,6 +42,7 @@ export function protocolMcpServersToRuntimeMcpConfig(
     runtimeServers[server.name] = {
       ...policy,
       type: server.type,
+      ...readMcpCredentialReferences(server, true),
       url: server.url,
       headers: Object.fromEntries(server.headers.map(({ name, value }) => [name, value])),
       ...(server.oauth !== undefined ? { oauth: server.oauth } : {}),

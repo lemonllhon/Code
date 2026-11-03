@@ -89,27 +89,78 @@ export async function createTransport(
     };
   }
 
-  const fetch = this.networkFetch;
+  const url = new URL(config.url);
+  const fetch = protectMcpEnvironmentHeaders(config, url.origin, this.networkFetch);
+  const requestInit = resolveMcpRequestInit(config, this.env ?? process.env);
   if (config.type === "http") {
     const officialAuthFetch = this.createOfficialAuthFetch(config, serverName, generation);
     return {
-      transport: new StreamableHTTPClientTransport(new URL(config.url), {
+      transport: new StreamableHTTPClientTransport(url, {
         // 官方鉴权路径下 authProvider 必为 undefined：不落 OAuth 凭据、
         // 不起 localhost 回调 server、401/403 不转授权流程。
         authProvider: this.createOAuthClientProvider(serverName, config),
         fetch: officialAuthFetch ?? fetch,
-        requestInit: config.headers ? { headers: config.headers } : undefined,
+        requestInit,
       }),
     };
   }
 
   return {
-    transport: new SSEClientTransport(new URL(config.url), {
+    transport: new SSEClientTransport(url, {
       authProvider: this.createOAuthClientProvider(serverName, config),
       fetch,
-      requestInit: config.headers ? { headers: config.headers } : undefined,
+      requestInit,
     }),
   };
+}
+
+function protectMcpEnvironmentHeaders(
+  config: Exclude<McpServerConfig, { type: "stdio" }>,
+  origin: string,
+  baseFetch: typeof globalThis.fetch | undefined,
+): typeof globalThis.fetch | undefined {
+  const names = Object.keys(config.envHttpHeaders ?? {});
+  if (config.bearerTokenEnvVar) names.push("authorization");
+  if (!names.length) return baseFetch;
+  const fetch = baseFetch ?? globalThis.fetch;
+  return (input, init) => {
+    const requestUrl = new URL(input instanceof Request ? input.url : input);
+    if (requestUrl.origin === origin) return fetch(input, { ...init, redirect: "error" });
+    // SDK 的 OAuth metadata/token 查询也可能复用 transport 的 RequestInit。
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    );
+    for (const name of names) headers.delete(name);
+    return fetch(input, { ...init, headers });
+  };
+}
+
+function resolveMcpRequestInit(
+  config: Exclude<McpServerConfig, { type: "stdio" }>,
+  env: NodeJS.ProcessEnv,
+): RequestInit | undefined {
+  const { bearerTokenEnvVar, envHttpHeaders } = config;
+  if (!bearerTokenEnvVar && !Object.keys(envHttpHeaders ?? {}).length) {
+    return config.headers ? { headers: config.headers } : undefined;
+  }
+  if (config.source?.kind === "plugin" || isOfficialAuthConfig(config)) {
+    throw new Error("MCP environment credential references require user configuration");
+  }
+  const read = (name: string): string => {
+    const value = Object.hasOwn(env, name) ? env[name] : undefined;
+    // eslint-disable-next-line no-control-regex -- HTTP 请求头拒绝控制字符，同时错误中只保留变量名。
+    if (!value?.trim() || /[^\x09\x20-\x7e\xa0-\xff]/.test(value)) {
+      throw new Error(`MCP environment variable ${name} is missing or invalid for an HTTP header`);
+    }
+    return value;
+  };
+  const headers = new Headers(config.headers);
+  for (const [header, variable] of Object.entries(envHttpHeaders ?? {})) {
+    headers.set(header, read(variable));
+  }
+  if (bearerTokenEnvVar) headers.set("Authorization", `Bearer ${read(bearerTokenEnvVar)}`);
+  // 自定义请求头不会像 Authorization 一样由 fetch 在跨源重定向时自动移除。
+  return { headers, redirect: "error" };
 }
 
 /**
@@ -129,6 +180,13 @@ export function createOAuthClientProvider(
   config: McpServerConfig,
 ): AuthProvider | OAuthClientProvider | undefined {
   if (config.type === "stdio") return undefined;
+  if (
+    config.bearerTokenEnvVar ||
+    Object.keys(config.envHttpHeaders ?? {}).some(
+      (header) => header.toLowerCase() === "authorization",
+    )
+  )
+    return undefined;
   // 官方鉴权与 OAuth 互斥：官方 MCP 的失败只能由 LCode 登录/套餐解决，
   // 交出任何 authProvider 都会让 401 误转成 MCP 授权流程。
   if (isOfficialAuthConfig(config)) return undefined;

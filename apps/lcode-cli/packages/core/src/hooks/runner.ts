@@ -8,6 +8,7 @@ import {
   SessionEventType,
   isCoreError,
   traceContextToLogContext,
+  type HookEventName,
   type HookExecutionDescriptor,
   type HookInput,
   type Logger,
@@ -45,6 +46,10 @@ export class InMemoryHookRunner implements HookRunner {
 
   register(hook: HookRegistration): void {
     this.hooks.push(hook);
+  }
+
+  hasHooksFor(event: HookEventName): boolean {
+    return this.hooks.some((hook) => hook.event === event);
   }
 
   async run(input: HookInput, options: HookRunOptions = {}): Promise<HookRunResult> {

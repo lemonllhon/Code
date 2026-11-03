@@ -1,4 +1,6 @@
 import { createMcpToolDisplay } from "../../tool/executor/result-display.js";
+import { loadProjectPermissionRuleset } from "../../tool/executor/permission-rules-persistence.js";
+import { resolveRuntimePermissionCapability } from "../../tool/executor/permission-capability.js";
 import type {
   ExecutableToolCall,
   MessageId,
@@ -12,6 +14,7 @@ import type {
   TraceContext,
 } from "../deps.js";
 import {
+  HookEventName,
   RewindScope,
   SessionEventType,
   getCurrentTraceContext,
@@ -39,10 +42,43 @@ export async function scheduleTools(
   this: AgentRuntimeInternal,
   toolCalls: ToolCall[],
 ): Promise<ToolSchedule> {
-  const dependencies: ToolDependency[] = toolCalls.map((tc) => {
-    const entry = this.registry.get(tc.name);
+  const entries = toolCalls.map((call) => this.registry.get(call.name));
+  const parallelMcp = entries.map((entry) => {
+    const serverName = entry?.metadata.mcpPresentation?.serverName;
+    return (
+      !!serverName && this.config?.mcp?.servers?.[serverName]?.supportsParallelToolCalls === true
+    );
+  });
+  // MCP 元数据保留执行所需的审批标记。只有现有权限服务判定可直接执行时才放入并行组，
+  // 真实执行仍会按当时的模式与规则重新审批；有工具钩子时保留原串行调度。
+  const preToolHooksPossible =
+    this.hookRunner && this.hookRunner.hasHooksFor?.(HookEventName.PreToolUse) !== false;
+  const rules =
+    !preToolHooksPossible && parallelMcp.some(Boolean)
+      ? await loadProjectPermissionRuleset(this).catch(() => undefined)
+      : undefined;
+  const dependencies: ToolDependency[] = toolCalls.map((tc, index) => {
+    const entry = entries[index];
     const metadata = entry?.metadata;
     const sideEffectScope = entry?.permission?.sideEffectScope ?? metadata?.sideEffectScope;
+    const canSkipPrompt =
+      rules !== undefined &&
+      parallelMcp[index] &&
+      entry &&
+      this.permissionService.checkPermission(
+        {
+          toolName: tc.name,
+          input: tc.input,
+          mode: this.getMode(),
+          planEnabled: this.getPlanEnabled(),
+          riskLevel: entry.metadata.riskLevel,
+          workingDirectory: this.workingDirectory,
+        },
+        resolveRuntimePermissionCapability(entry, tc.input, {
+          workingDirectory: this.workingDirectory,
+        }),
+        rules,
+      ).decision === "allow";
     return {
       toolCallId: tc.id as ToolCallId,
       toolName: tc.name,
@@ -53,7 +89,9 @@ export async function scheduleTools(
           : metadata.readOnly && sideEffectScope === "none",
       destructive: metadata?.destructive,
       concurrentSafe: metadata?.concurrentSafe,
-      needsApproval: entry?.permission?.needsApproval ?? metadata?.needsApproval,
+      needsApproval: canSkipPrompt
+        ? false
+        : (entry?.permission?.needsApproval ?? metadata?.needsApproval),
       alwaysAsk: entry?.permission?.alwaysAsk,
       requiresUserInteraction: entry?.requiresUserInteraction ?? metadata?.requiresUserInteraction,
       stopTurnOnSuccess: metadata?.stopTurnOnSuccess,

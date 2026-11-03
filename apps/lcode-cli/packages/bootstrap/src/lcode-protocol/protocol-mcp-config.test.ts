@@ -9,6 +9,10 @@ test("MCP policy survives workspace DTO conversion for both transports", () => {
     timeoutMs: 90000,
     enabledTools: [],
     disabledTools: ["build_project"],
+    defaultToolsApprovalMode: "prompt" as const,
+    supportsParallelToolCalls: false,
+    required: true,
+    startupReadiness: "catalog" as const,
   };
   for (const transport of [
     { command: "idea" },
@@ -22,6 +26,26 @@ test("MCP policy survives workspace DTO conversion for both transports", () => {
     for (const [key, value] of Object.entries(policy)) {
       assert.deepEqual(runtime[key as keyof typeof policy], value);
     }
+  }
+});
+
+test("HTTP credential references cross the wire only from user configuration", () => {
+  const config = {
+    type: "http",
+    url: "https://example.test/mcp",
+    bearerTokenEnvVar: "TEST_MCP_TOKEN",
+    envHttpHeaders: { "X-Tenant": "TEST_MCP_TENANT" },
+    defaultToolsApprovalMode: "writes" as const,
+  };
+  for (const user of [true, false]) {
+    const wire = lcodeProtocolMcpServerSchema.parse(
+      convertToLCodeAgentMcpServer("fixture", config, user),
+    );
+    const runtime = protocolMcpServersToRuntimeMcpConfig([wire])?.servers.fixture;
+    assert.ok(runtime?.type === "http");
+    assert.equal(runtime.bearerTokenEnvVar, user ? "TEST_MCP_TOKEN" : undefined);
+    assert.deepEqual(runtime.envHttpHeaders, user ? config.envHttpHeaders : undefined);
+    assert.equal(runtime.defaultToolsApprovalMode, user ? "writes" : "prompt");
   }
 });
 

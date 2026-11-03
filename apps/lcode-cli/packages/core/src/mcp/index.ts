@@ -158,7 +158,9 @@ function createMcpToolEntry(
     inputSchema: createModelFacingMcpInputSchema(descriptor, isCuaAppObservation),
     outputSchema: McpToolOutputJsonSchema,
     metadata: {
-      concurrentSafe: readOnly || descriptor.annotations?.idempotentHint === true,
+      concurrentSafe:
+        descriptor.supportsParallelToolCalls ??
+        (readOnly || descriptor.annotations?.idempotentHint === true),
       destructive,
       // 必须把 MCP tool 的 description 透传到 metadata，让 registry 把它带进模型输入，
       // 否则模型侧只看到 name + inputSchema，调用 MCP 工具时缺乏判断依据。

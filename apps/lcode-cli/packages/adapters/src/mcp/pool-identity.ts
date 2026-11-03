@@ -35,12 +35,14 @@ export function connectionKey(input: {
   connectOptions: McpConnectOptions;
   leaseId: string;
   serverName: string;
+  forStartupCatalog?: boolean;
 }): string {
   // 默认 session isolation；只有明确声明 workspace 的无状态 server 才允许跨 session 复用。
   const managed = input.config.type === "stdio" && input.config.projectEnvironment !== undefined;
   let scope =
-    !managed && input.config.isolation === "workspace"
-      ? (resolveWorkspaceKey(input.connectOptions) ?? "")
+    !managed && (input.config.isolation === "workspace" || input.forStartupCatalog)
+      ? (resolveWorkspaceKey(input.connectOptions) ??
+        (input.forStartupCatalog ? input.leaseId : ""))
       : input.leaseId;
   const environmentRef =
     input.connectOptions.environmentRef ??

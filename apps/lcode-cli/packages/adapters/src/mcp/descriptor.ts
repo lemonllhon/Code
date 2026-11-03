@@ -20,15 +20,21 @@ export function normalizeMcpToolDescriptor(
   timeoutMs?: number,
   official?: boolean,
   instructions?: string,
-  toolApprovals?: McpServerConfigBase["toolApprovals"],
+  policy?: Pick<
+    McpServerConfigBase,
+    "source" | "toolApprovals" | "defaultToolsApprovalMode" | "supportsParallelToolCalls"
+  >,
 ): McpToolDescriptor {
   const record = isRecord(tool) ? tool : {};
   const toolName = typeof record.name === "string" ? record.name : "unknown";
   const serverInstructions = instructions?.trim().slice(0, 512);
+  const annotations = normalizeAnnotations(record.annotations);
+  const approval = resolveToolApproval(policy, toolName, annotations);
   return {
     ...(serverInstructions ? { serverInstructions } : {}),
-    ...(toolApprovals && Object.hasOwn(toolApprovals, toolName)
-      ? { approval: toolApprovals[toolName] }
+    ...(approval ? { approval } : {}),
+    ...(policy?.supportsParallelToolCalls !== undefined
+      ? { supportsParallelToolCalls: policy.supportsParallelToolCalls }
       : {}),
     serverName,
     toolName,
@@ -37,11 +43,34 @@ export function normalizeMcpToolDescriptor(
     timeoutMs,
     inputSchema: normalizeInputSchema(record.inputSchema),
     outputSchema: isRecord(record.outputSchema) ? (record.outputSchema as JsonSchema) : undefined,
-    annotations: normalizeAnnotations(record.annotations),
+    annotations,
     // 只有 http 官方 MCP 的 tool error 标识才被信任——那种形态的响应来自已校验 origin 的
     // LCode 后端，插件伪造不了（判据与代价见 mcp.port.ts 的 official 字段说明）。
     ...(official ? { official: true } : {}),
   };
+}
+
+function resolveToolApproval(
+  policy: Parameters<typeof normalizeMcpToolDescriptor>[5],
+  toolName: string,
+  annotations: McpToolAnnotations | undefined,
+): McpToolDescriptor["approval"] {
+  if (!policy || policy.source?.kind === "plugin") return undefined;
+  if (policy.toolApprovals && Object.hasOwn(policy.toolApprovals, toolName)) {
+    return policy.toolApprovals[toolName];
+  }
+  switch (policy.defaultToolsApprovalMode) {
+    case "prompt":
+      return "ask";
+    case "approve":
+      return "allow";
+    case "writes":
+      return annotations?.readOnlyHint === true && annotations.destructiveHint !== true
+        ? "allow"
+        : "ask";
+    default:
+      return undefined;
+  }
 }
 
 function normalizeInputSchema(schema: unknown): JsonSchema {

@@ -73,6 +73,7 @@ export function startMcpStartup(
       // authorization_code MCP 无人完成浏览器授权时，session 启动过去会等默认 5 分钟，
       // 导致模型请求迟迟不发出；session 只等 15s，授权入口由设置页 mcp/list 展示。
       oauthAuthorizationTimeoutMs: MCP_SESSION_OAUTH_AUTHORIZATION_TIMEOUT_MS,
+      useStartupCatalog: true,
       trace: traceContext,
       workingDirectory: this.workingDirectory,
       workspaceIdentity: this.config.workspaceIdentity?.toString(),
@@ -138,8 +139,26 @@ export async function initializeMcp(
   }
   const serverCount = Object.keys(this.config.mcp?.servers ?? {}).length;
 
+  const snapshot = await startup;
+  const requiredUnavailable = Object.entries(this.config.mcp?.servers ?? {})
+    .filter(
+      ([name, server]) =>
+        server.enabled !== false &&
+        server.required &&
+        snapshot.statuses[name]?.status !== "connected" &&
+        !(server.startupReadiness === "catalog" && snapshot.readyCatalogs?.includes(name)),
+    )
+    .map(([name]) => name);
+  if (requiredUnavailable.length) {
+    // 启动失败的快照只属于本轮。后续输入重新连接，不复用失败的启动任务。
+    if (this.mcpStartupPromise === startup) {
+      this.mcpInitialized = false;
+      this.mcpStartupPromise = undefined;
+    }
+    throw new Error(`Required MCP servers are unavailable: ${requiredUnavailable.join(", ")}`);
+  }
+
   try {
-    const snapshot = await startup;
     const registered = registerMcpTools(this.registry, mcpPort, snapshot.tools, {
       allowedTools: this.config.toolAllowlist,
       disallowedTools: this.config.toolDisallowlist,

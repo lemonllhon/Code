@@ -82,6 +82,7 @@ export interface HookRunResult {
 }
 
 export interface HookRunner {
+  hasHooksFor?(event: HookEventName): boolean;
   run(input: HookInput, options?: HookRunOptions): Promise<HookRunResult>;
 }
 

@@ -110,6 +110,7 @@ export async function connectServer(
   }
   if (
     options.deferOnDemand &&
+    config.required !== true &&
     config.source?.kind === "builtin" &&
     config.onDemandTools &&
     config.enabled !== false
@@ -123,7 +124,7 @@ export async function connectServer(
           config.timeoutMs,
           undefined,
           undefined,
-          config.toolApprovals,
+          config,
         ),
       );
     if (existing && isDeepStrictEqual(existing.config, config)) {

@@ -97,6 +97,7 @@ export interface McpAdapterOwner extends McpPort {
   recoverToolCallAuthorization(input: {
     deadline: McpDeadline;
     error: unknown;
+    expectedDescriptor?: McpCallToolOptions["expectedDescriptor"];
     record: McpServerRecord;
     request: McpCallToolRequest;
     signal?: AbortSignal;

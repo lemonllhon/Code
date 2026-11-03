@@ -105,6 +105,103 @@ test("workspace identity shares leases while session isolation and distinct iden
   }
 });
 
+test("cached startup catalog is identity scoped and calls wait for revalidation", async (t) => {
+  const { promise: ping, resolve: resolvePing } = Promise.withResolvers<boolean>();
+  const { promise: pingStarted, resolve: startPing } = Promise.withResolvers<void>();
+  let sent = 0;
+  const tool = { serverName: "shared", toolName: "read", inputSchema: { type: "object" } };
+  const pool = createMcpConnectionPool({
+    idleGraceMs: 0,
+    createAdapter: ({ connectionContext, serverName }) => {
+      const fake = fakeAdapter(serverName);
+      if (connectionContext.workspaceKey === "remote:one") {
+        fake.setPing(() => {
+          startPing();
+          return ping;
+        });
+      }
+      fake.adapter.listTools = async () => [tool];
+      fake.adapter.callTool = async () => {
+        sent += 1;
+        return { content: [] };
+      };
+      return fake.adapter;
+    },
+  });
+  t.after(async () => {
+    resolvePing(true);
+    await pool.close();
+  });
+  const servers = { shared: { ...config, required: true, startupReadiness: "catalog" as const } };
+  const options = { workspaceIdentity: "remote:one", useStartupCatalog: true };
+  const first = pool.acquireLease();
+  assert.equal((await first.connectConfiguredServers(servers, options)).readyCatalogs, undefined);
+  const second = pool.acquireLease();
+  const warm = await second.connectConfiguredServers(servers, options);
+  assert.deepEqual(warm.readyCatalogs, ["shared"]);
+  assert.deepEqual(warm.tools, [tool]);
+  await pingStarted;
+  const call = second.callTool({ serverName: "shared", toolName: "read" });
+  assert.equal(sent, 0);
+  const unrelated = await pool.acquireLease().connectConfiguredServers(servers, {
+    ...options,
+    workspaceIdentity: "remote:two",
+  });
+  assert.equal(unrelated.readyCatalogs, undefined);
+  assert.equal(sent, 0);
+  resolvePing(true);
+  await call;
+  assert.equal(sent, 1);
+});
+
+test("session-isolated connections reuse discovery without sharing the live connection", async (t) => {
+  const { promise: connect, resolve: finishConnect } = Promise.withResolvers<void>();
+  let created = 0;
+  let sent = 0;
+  const tool = { serverName: "shared", toolName: "read", inputSchema: { type: "object" } };
+  const pool = createMcpConnectionPool({
+    idleGraceMs: 0,
+    createAdapter: ({ serverName }) => {
+      const { adapter } = fakeAdapter(serverName);
+      const original = adapter.connectServer;
+      if (++created === 2) {
+        adapter.connectServer = async (...args) => {
+          await connect;
+          return original(...args);
+        };
+      }
+      adapter.listTools = async () => [tool];
+      adapter.callTool = async (_, options) => {
+        assert.deepEqual(options?.expectedDescriptor, tool);
+        sent += 1;
+        return { content: [] };
+      };
+      return adapter;
+    },
+  });
+  t.after(async () => {
+    finishConnect();
+    await pool.close();
+  });
+  const servers = {
+    shared: { ...config, isolation: "session" as const, startupReadiness: "catalog" as const },
+  };
+  const options = { workspaceIdentity: "remote:one", useStartupCatalog: true };
+  const first = pool.acquireLease();
+  await first.connectConfiguredServers(servers, options);
+  await first.close();
+  const second = pool.acquireLease();
+  assert.deepEqual((await second.connectConfiguredServers(servers, options)).readyCatalogs, [
+    "shared",
+  ]);
+  assert.equal(created, 2);
+  const call = second.callTool({ serverName: "shared", toolName: "read" });
+  assert.equal(sent, 0);
+  finishConnect();
+  await call;
+  assert.equal(sent, 1);
+});
+
 test("concurrent revalidation pings and reconnects once without replacing the leased entry", async () => {
   const fake = fakeAdapter("shared");
   const pool = createMcpConnectionPool({ createAdapter: () => fake.adapter, idleGraceMs: 0 });

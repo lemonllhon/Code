@@ -3,7 +3,14 @@
  * Based on the original Tauri implementation
  */
 
-import { readMcpToolApprovals, type McpToolApprovals } from "./mcp-approval.js";
+import {
+  readMcpToolApprovals,
+  readMcpServerPolicy,
+  readMcpCredentialReferences,
+  type McpToolApprovals,
+  type McpServerPolicy,
+  type McpCredentialReferences,
+} from "./mcp-approval.js";
 export * from "./mcp-approval.js";
 import type { SettingsDirectoryLocation } from "./settings-source.js";
 import type { McpServerFailureKind } from "./lcode-protocol/index.js";
@@ -23,7 +30,7 @@ export type McpScope = "common" | "user" | "workspace";
 export type McpFileFormat = "json";
 
 // Single MCP server configuration
-export interface McpServerConfig {
+export interface McpServerConfig extends McpServerPolicy, McpCredentialReferences {
   type?: string; // Supports stdio, http, sse, streamableHttp, etc.
   url?: string; // HTTP/SSE server URL
   command?: string; // stdio server command
@@ -168,34 +175,36 @@ export interface McpTestResult {
   response_time?: number;
 }
 
-export type LCodeAgentMcpServer =
-  | {
-      name: string;
-      command: string;
-      args: string[];
-      env: Array<{ name: string; value: string }>;
-      isolation?: "session" | "workspace";
-      protocolVersion?: "legacy" | "auto" | "2026-07-28";
-      timeoutMs?: number;
-      startupTimeoutMs?: number;
-      enabledTools?: string[];
-      disabledTools?: string[];
-      toolApprovals?: McpToolApprovals;
-    }
-  | {
-      name: string;
-      type: "http" | "sse";
-      url: string;
-      isolation?: "session" | "workspace";
-      protocolVersion?: "legacy" | "auto" | "2026-07-28";
-      headers: Array<{ name: string; value: string }>;
-      oauth?: McpOAuthConfig;
-      timeoutMs?: number;
-      startupTimeoutMs?: number;
-      enabledTools?: string[];
-      disabledTools?: string[];
-      toolApprovals?: McpToolApprovals;
-    };
+export type LCodeAgentMcpServer = McpServerPolicy &
+  (
+    | {
+        name: string;
+        command: string;
+        args: string[];
+        env: Array<{ name: string; value: string }>;
+        isolation?: "session" | "workspace";
+        protocolVersion?: "legacy" | "auto" | "2026-07-28";
+        timeoutMs?: number;
+        startupTimeoutMs?: number;
+        enabledTools?: string[];
+        disabledTools?: string[];
+        toolApprovals?: McpToolApprovals;
+      }
+    | ({
+        name: string;
+        type: "http" | "sse";
+        url: string;
+        isolation?: "session" | "workspace";
+        protocolVersion?: "legacy" | "auto" | "2026-07-28";
+        headers: Array<{ name: string; value: string }>;
+        oauth?: McpOAuthConfig;
+        timeoutMs?: number;
+        startupTimeoutMs?: number;
+        enabledTools?: string[];
+        disabledTools?: string[];
+        toolApprovals?: McpToolApprovals;
+      } & McpCredentialReferences)
+  );
 
 export interface McpClientCredentialsOAuthConfig {
   type: "client_credentials";
@@ -283,7 +292,10 @@ export function convertToLCodeAgentMcpServer(
   allowToolGrants = false,
 ): LCodeAgentMcpServer | null {
   const toolApprovals = readMcpToolApprovals(config.toolApprovals, allowToolGrants);
-  const approvalPolicy = Object.keys(toolApprovals).length ? { toolApprovals } : {};
+  const policy = {
+    ...readMcpServerPolicy(config, allowToolGrants),
+    ...(Object.keys(toolApprovals).length ? { toolApprovals } : {}),
+  };
   let inferredType = config.type;
   if (!inferredType) {
     if (config.command) inferredType = "stdio";
@@ -329,7 +341,7 @@ export function convertToLCodeAgentMcpServer(
         : {}),
       ...(isMcpToolNames(config.enabledTools) ? { enabledTools: config.enabledTools } : {}),
       ...(isMcpToolNames(config.disabledTools) ? { disabledTools: config.disabledTools } : {}),
-      ...approvalPolicy,
+      ...policy,
       ...(isMcpIsolation(config.isolation) ? { isolation: config.isolation } : {}),
       ...(isMcpProtocolVersion(config.protocolVersion)
         ? { protocolVersion: config.protocolVersion }
@@ -341,6 +353,7 @@ export function convertToLCodeAgentMcpServer(
     return {
       name,
       type: normalizedType,
+      ...readMcpCredentialReferences(config, allowToolGrants),
       url: config.url,
       headers: headers
         ? Object.entries(headers).map(([key, value]) => ({
@@ -356,7 +369,7 @@ export function convertToLCodeAgentMcpServer(
         : {}),
       ...(isMcpToolNames(config.enabledTools) ? { enabledTools: config.enabledTools } : {}),
       ...(isMcpToolNames(config.disabledTools) ? { disabledTools: config.disabledTools } : {}),
-      ...approvalPolicy,
+      ...policy,
       ...(isMcpIsolation(config.isolation) ? { isolation: config.isolation } : {}),
       ...(isMcpProtocolVersion(config.protocolVersion)
         ? { protocolVersion: config.protocolVersion }
