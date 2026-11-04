@@ -143,22 +143,24 @@ function collectSources(value: unknown): WebSearchSource[] {
 }
 
 function dedupeResults(results: WebSearchResultItem[]): WebSearchResultItem[] {
-  const seen = new Set<string>();
-  return results.filter((result) => {
-    const key = result.url.toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  return dedupeSources(results);
 }
 
-function dedupeSources(sources: WebSearchSource[]): WebSearchSource[] {
+function dedupeSources<T extends WebSearchSource>(sources: T[]): T[] {
   const seen = new Set<string>();
-  return sources.filter((source) => {
-    const key = source.url.toLowerCase();
-    if (seen.has(key)) return false;
+  return sources.flatMap((source) => {
+    let url: URL;
+    try {
+      url = new URL(source.url);
+    } catch {
+      return [];
+    }
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return [];
+    // host 由 URL 规范化；整个链接转小写会丢掉大小写敏感的文档路径与查询出处。
+    const key = url.href;
+    if (seen.has(key)) return [];
     seen.add(key);
-    return true;
+    return [{ ...source, url: key }];
   });
 }
 
