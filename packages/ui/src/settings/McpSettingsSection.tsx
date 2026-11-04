@@ -30,6 +30,9 @@ import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { logger } from "@/logger.js";
 import { McpServerForm } from "@/settings/McpServerForm.js";
 import { McpServerList, McpStatusDot } from "@/settings/McpServerList.js";
+import { McpServerGearButton } from "@/settings/McpServerGearButton.js";
+import { PluginMcpEditor } from "@/settings/PluginMcpEditor.js";
+import { settingsResourceRowInteraction } from "@/settings/settingsResourceRowInteraction.js";
 import {
   formToConfig,
   type FormState,
@@ -420,10 +423,12 @@ function PluginMcpServerList({
   items,
   pluginListingById,
   onOpenAuthorization,
+  onEdit,
 }: {
   items: PluginMcpServerItem[];
   pluginListingById: ReadonlyMap<string, LCodeAvailablePluginSummary["listing"]>;
   onOpenAuthorization?: (item: PluginMcpServerItem) => void;
+  onEdit: (item: PluginMcpServerItem) => void;
 }) {
   const { intl } = useLCodeIntl();
   const openAuthorizationLabel = intl.formatMessage({
@@ -486,10 +491,12 @@ function PluginMcpServerList({
             data-mcp-status={item.status ?? ""}
             data-mcp-tool-count={item.toolCount}
             data-testid={testId(TID_PLUGIN_MCP_SERVER_ROW, item.runtimeServerName)}
+            {...settingsResourceRowInteraction(() => onEdit(item))}
           >
             <div className="relative size-9 shrink-0" data-mcp-status-dot-placement="icon-corner">
               <PluginStoreAvatar
                 item={{
+                  id: item.pluginId,
                   name: item.pluginName,
                   listing: pluginListingById.get(item.pluginId),
                 }}
@@ -514,8 +521,8 @@ function PluginMcpServerList({
                 </div>
               )}
             </div>
-            {item.authorization?.authorizationUrl ? (
-              <div className="flex min-w-0 max-w-full shrink-0 items-center gap-2">
+            <div className="flex min-w-0 max-w-full shrink-0 items-center gap-2">
+              {item.authorization?.authorizationUrl ? (
                 <Button
                   variant="link"
                   size="sm"
@@ -528,8 +535,9 @@ function PluginMcpServerList({
                   <ExternalLink className="size-4" aria-hidden="true" />
                   <span className="hidden sm:inline">{openAuthorizationLabel}</span>
                 </Button>
-              </div>
-            ) : null}
+              ) : null}
+              <McpServerGearButton name={item.name} onClick={() => onEdit(item)} />
+            </div>
           </div>
         );
       }}
@@ -590,6 +598,8 @@ export function McpSettingsSection({
   const pluginStoreWorkspaceIdentity = usePluginManagementStore((state) => state.workspaceIdentity);
   const pluginConfigScope = usePluginManagementStore((state) => state.configScope);
   const initializePlugins = usePluginManagementStore((state) => state.initialize);
+  const configurePlugin = usePluginManagementStore((state) => state.configurePlugin);
+  const pluginOperationId = usePluginManagementStore((state) => state.operationId);
   const currentProjectPath = useMcpStore((s) => s.currentProjectPath);
   const currentWorkspaceIdentity = useMcpStore((s) => s.currentWorkspaceIdentity);
   const storeActiveWorkspacePath = useTabStore((s) => s.activeWorkspacePath);
@@ -619,6 +629,19 @@ export function McpSettingsSection({
   const [showForm, setShowForm] = useState(false);
   const [formScopeKey, setFormScopeKey] = useState(parentScopeKey);
   const [editingServer, setEditingServer] = useState<LCodeMcpServer | null>(null);
+  const [pluginEditor, setPluginEditor] = useState<{
+    item: PluginMcpServerItem;
+    workspaceKey: string;
+    scope: typeof scopeFilter;
+  } | null>(null);
+  const pluginEditorIsCurrent =
+    pluginEditor?.workspaceKey === activeWorkspaceKey &&
+    pluginEditor.scope === scopeFilter &&
+    pluginConfigScope === scopeFilter &&
+    (pluginStoreWorkspaceIdentity?.trim() || pluginStoreWorkspacePath || "") === activeWorkspaceKey;
+  const editingPlugin = pluginEditorIsCurrent
+    ? plugins.find((plugin) => plugin.id === pluginEditor.item.pluginId)
+    : undefined;
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [remoteMcpSyncOpen, setRemoteMcpSyncOpen] = useState(false);
   const query = searchQuery;
@@ -628,7 +651,10 @@ export function McpSettingsSection({
     useState<McpOAuthAuthorizationFollowupRefresh | null>(null);
   const [mcpStatusOnlyUnsupported, setMcpStatusOnlyUnsupported] = useState(false);
   const mcpStatusOnlyUnsupportedRef = useRef(false);
-  const isFormView = showForm || editingServer !== null;
+  const isFormView = showForm || editingServer !== null || editingPlugin !== undefined;
+  useEffect(() => {
+    setPluginEditor(null);
+  }, [activeWorkspaceKey, scopeFilter]);
   useEffect(() => {
     onEditorOpenChange?.(isFormView);
   }, [isFormView, onEditorOpenChange]);
@@ -1339,6 +1365,42 @@ export function McpSettingsSection({
     platform.openExternal(authorizationUrl);
   }
 
+  if (pluginEditor && editingPlugin) {
+    const closePluginEditor = () => setPluginEditor(null);
+    return (
+      <>
+        <SettingsBreadcrumbReporter
+          items={[{ label: pluginEditor.item.name }]}
+          onSectionSelect={closePluginEditor}
+        />
+        <PluginMcpEditor
+          key={pluginEditor.item.id}
+          item={
+            pluginMcpServers.find((item) => item.id === pluginEditor.item.id) ?? pluginEditor.item
+          }
+          plugin={editingPlugin}
+          scope={pluginEditor.scope}
+          operationId={pluginOperationId}
+          onBack={closePluginEditor}
+          onSave={async ({ options, clearOptionKeys }) => {
+            const store = usePluginManagementStore.getState();
+            const storeKey = store.workspaceIdentity?.trim() || store.workspacePath || "";
+            // 异步切换时只允许原 Host 和范围写入，防止旧草稿跟随全局 store 写到另一工作区。
+            if (storeKey !== pluginEditor.workspaceKey || store.configScope !== pluginEditor.scope)
+              return false;
+            return await configurePlugin(
+              editingPlugin.id,
+              options,
+              services.pluginManagementService,
+              pluginEditor.scope,
+              clearOptionKeys,
+            );
+          }}
+        />
+      </>
+    );
+  }
+
   if (isFormView) {
     const closeFormView = () => {
       setShowForm(false);
@@ -1554,6 +1616,9 @@ export function McpSettingsSection({
               items={group.items}
               pluginListingById={pluginListingById}
               onOpenAuthorization={handleOpenPluginAuthorization}
+              onEdit={(item) =>
+                setPluginEditor({ item, workspaceKey: activeWorkspaceKey, scope: scopeFilter })
+              }
             />
           </section>
         ))}

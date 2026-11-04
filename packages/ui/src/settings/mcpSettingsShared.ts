@@ -15,14 +15,25 @@ export type ServerScope = (typeof MCP_SECTIONS)[number];
 type ConfigStorageLevel = "user" | "workspace";
 export type McpEditorMode = "form" | "json";
 
+export interface McpValueRow {
+  id: number;
+  value: string;
+}
+
+export interface McpEnvRow extends McpValueRow {
+  name: string;
+}
+
 export interface FormState extends McpServerPolicy {
   name: string;
   scope: ServerScope;
   storageLevel: ConfigStorageLevel;
   type: "stdio" | "http" | "sse";
   command: string;
-  args: string;
-  env: string;
+  args: McpValueRow[];
+  env: McpEnvRow[];
+  cwd?: string;
+  isolation?: "session" | "workspace";
   url: string;
   headers: string;
   bearerTokenEnvVar: string;
@@ -42,8 +53,8 @@ export const EMPTY_FORM: FormState = {
   storageLevel: "user",
   type: "stdio",
   command: "",
-  args: "",
-  env: "",
+  args: [],
+  env: [],
   url: "",
   headers: "",
   bearerTokenEnvVar: "",
@@ -77,8 +88,8 @@ export function serverToForm(server: LCodeMcpServer): FormState {
     storageLevel: server.scope === "workspace" ? "workspace" : "user",
     type,
     command: cfg.command ?? "",
-    args: (cfg.args ?? []).join(" "),
-    env: cfg.env ? JSON.stringify(cfg.env, null, 2) : "",
+    ...stdioFields(cfg),
+    isolation: readIsolation(cfg.isolation),
     url: cfg.url ?? "",
     headers: cfg.headers ? JSON.stringify(cfg.headers, null, 2) : "",
     ...readMcpServerPolicy(cfg, server.scope === "user"),
@@ -112,21 +123,17 @@ export function formToConfig(
     ...(disabledTools !== undefined ? { disabledTools } : {}),
   };
   if (form.type === "stdio") {
-    let env: Record<string, string> | undefined;
-    if (form.env.trim()) {
-      try {
-        env = JSON.parse(form.env) as Record<string, string>;
-      } catch {
-        // ignore invalid json until save validation
-      }
-    }
-
     return {
       ...policy,
       type: "stdio",
       command: form.command,
-      args: form.args.trim() ? form.args.trim().split(/\s+/) : [],
-      env,
+      // 参数中的空格和显式空串都属于该参数，不能通过拼接或 split 重建。
+      args: form.args.map(({ value }) => value),
+      ...(form.env.length
+        ? { env: Object.fromEntries(form.env.map(({ name, value }) => [name, value])) }
+        : {}),
+      ...(form.cwd !== undefined ? { cwd: form.cwd } : {}),
+      ...(form.isolation !== undefined ? { isolation: form.isolation } : {}),
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       ...(form.protocolVersion
         ? { protocolVersion: form.protocolVersion as McpServerConfig["protocolVersion"] }
@@ -155,6 +162,7 @@ export function formToConfig(
   return {
     ...policy,
     type: form.type,
+    ...(form.isolation !== undefined ? { isolation: form.isolation } : {}),
     url: form.url,
     headers,
     ...readMcpCredentialReferences(credentialReferenceDraft(form) ?? {}, allowToolGrants),
@@ -164,6 +172,35 @@ export function formToConfig(
       ? { protocolVersion: form.protocolVersion as McpServerConfig["protocolVersion"] }
       : {}),
   };
+}
+
+function stdioFields(config: McpServerConfig): Pick<FormState, "args" | "env" | "cwd"> {
+  return {
+    args: (config.args ?? []).map((value, id) => ({ id, value })),
+    env: Object.entries(config.env ?? {}).map(([name, value], id) => ({ id, name, value })),
+    cwd: typeof config.cwd === "string" ? config.cwd : undefined,
+  };
+}
+
+function readIsolation(value: unknown): FormState["isolation"] {
+  return value === "session" || value === "workspace" ? value : undefined;
+}
+
+export function hasValidMcpStdioFields(form: FormState): boolean {
+  if (form.type !== "stdio") return true;
+  const names = new Set<string>();
+  for (const { name, value } of form.env) {
+    if (
+      !name.trim() ||
+      name.includes("=") ||
+      name.includes("\0") ||
+      value.includes("\0") ||
+      names.has(name)
+    )
+      return false;
+    names.add(name);
+  }
+  return form.args.every(({ value }) => !value.includes("\0"));
 }
 
 function formatToolNames(value: unknown): string {
@@ -236,6 +273,17 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
   } else {
     normalizedType = "http";
   }
+  if (
+    normalizedType === "stdio" &&
+    ((normalizedConfig.args !== undefined &&
+      (!Array.isArray(normalizedConfig.args) ||
+        normalizedConfig.args.some((arg) => typeof arg !== "string"))) ||
+      (normalizedConfig.env !== undefined &&
+        (!isRecord(normalizedConfig.env) ||
+          Object.values(normalizedConfig.env).some((value) => typeof value !== "string"))))
+  ) {
+    throw new Error("MCP args / env");
+  }
   if (normalizedType !== "stdio" && fallback.storageLevel === "user") {
     if (
       !mcpCredentialReferenceFields.bearerTokenEnvVar.safeParse(normalizedConfig.bearerTokenEnvVar)
@@ -253,8 +301,8 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
     storageLevel: fallback.storageLevel,
     type: normalizedType,
     command: normalizedConfig.command ?? "",
-    args: Array.isArray(normalizedConfig.args) ? normalizedConfig.args.join(" ") : "",
-    env: normalizedConfig.env ? JSON.stringify(normalizedConfig.env, null, 2) : "",
+    ...stdioFields(normalizedConfig),
+    isolation: readIsolation(normalizedConfig.isolation),
     url: normalizedConfig.url ?? "",
     headers: normalizedConfig.headers ? JSON.stringify(normalizedConfig.headers, null, 2) : "",
     ...readMcpServerPolicy(normalizedConfig, true),

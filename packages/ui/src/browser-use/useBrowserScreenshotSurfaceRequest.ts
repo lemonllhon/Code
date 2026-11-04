@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type {
   BrowserViewScreenshotSurfacePreparePayload,
   BrowserViewScreenshotSurfaceReleasePayload,
@@ -81,40 +81,17 @@ export function findScreenshotSurfaceTabForRender(
 }
 
 /**
- * prepare 接收匹配：严格 scope 命中优先；跨进程恢复的 tab 其 registry scope 元数据
- * 停留在旧进程值（见 matchesTabLoose 注释），必须降级匹配才能收到 prepare。
- */
-function findScreenshotSurfaceTabForPrepare(
-  tabs: readonly WorkspaceSidePaneTab[],
-  payload: BrowserViewScreenshotSurfacePreparePayload,
-): BrowserUseSidePaneTab | undefined {
-  return findScreenshotSurfaceTabForRender(tabs, payload);
-}
-
-/**
- * 只保存已经匹配到当前 renderer tab registry 的瞬时准备请求。请求不进入 workspace store，
- * 从而不会把桌面合成同步扩散到 remote/replayable 的 task 状态。
+ * prepare IPC 可能先于标签投影到达。先保留 main 的瞬时请求，匹配标签后才创建截图表面。
+ * release 即使先于标签到达也会清除请求，避免迟到的标签复活已结束的截图。
  */
 export function useBrowserScreenshotSurfaceRequest(
   tabs: readonly WorkspaceSidePaneTab[],
 ): BrowserViewScreenshotSurfacePreparePayload | null {
   const platform = usePlatform();
   const [request, setRequest] = useState<BrowserViewScreenshotSurfacePreparePayload | null>(null);
-  const tabsRef = useRef(tabs);
-  tabsRef.current = tabs;
 
   useEffect(() => {
     const disposePrepare = platform.onBrowserViewScreenshotSurfacePrepare?.((payload) => {
-      // browser-use operation 会更新 tab registry；旧 effect 以 tabs 为依赖，
-      // command 与 React effect cleanup 同时发生时会短暂移除 IPC listener，prepare 消息因此
-      // 永久丢失并让后台截图等满 30 秒。listener 只随 platform 生命周期注册，匹配时读取最新 tabs。
-      if (!findScreenshotSurfaceTabForPrepare(tabsRef.current, payload)) {
-        logger.debug("[browser-use] 忽略非当前 renderer tab 的截图 surface prepare", {
-          requestId: payload.requestId,
-          tabId: payload.tabId,
-        });
-        return;
-      }
       logger.debug("[browser-use] 接收截图 surface prepare", {
         requestId: payload.requestId,
         tabId: payload.tabId,
@@ -145,5 +122,5 @@ export function useBrowserScreenshotSurfaceRequest(
     };
   }, [platform]);
 
-  return request;
+  return request && findScreenshotSurfaceTabForRender(tabs, request) ? request : null;
 }

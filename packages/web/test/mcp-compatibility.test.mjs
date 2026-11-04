@@ -18,6 +18,29 @@ test(
     await page.getByText("调用耗时 78 毫秒", { exact: true }).waitFor();
     await page.getByRole("button", { name: "查看调用详情" }).click();
     await page.getByText("/fixture", { exact: false }).first().waitFor();
+    await page
+      .getByText("browser screenshot surface preparation timed out after 3000ms", { exact: true })
+      .waitFor();
+    await page.getByRole("button", { name: "编辑 idea", exact: true }).click();
+    assert.equal(
+      await page.getByRole("textbox", { name: "参数 1", exact: true }).inputValue(),
+      "C:/Program Files/IDE",
+    );
+    await page.getByRole("button", { name: "添加参数" }).click();
+    await page.getByRole("textbox", { name: "参数 2", exact: true }).fill("--old");
+    await page.getByRole("button", { name: "添加参数" }).click();
+    await page.getByRole("textbox", { name: "参数 3", exact: true }).fill("--with spaces");
+    await page.getByRole("button", { name: "删除参数 2" }).click();
+    await page.getByRole("button", { name: "添加环境变量" }).click();
+    await page.getByLabel("环境变量 2 名称").fill("EMPTY");
+    assert.equal(await page.getByRole("button", { name: "保存", exact: true }).isDisabled(), true);
+    await page.getByLabel("环境变量 2 名称").fill("TOKEN");
+    await page.getByLabel("环境变量 2 值").fill("fixture token");
+    await page.getByRole("button", { name: "添加环境变量" }).click();
+    await page.getByRole("button", { name: "删除环境变量 3" }).click();
+    await page.getByRole("button", { name: "Switch editor" }).click();
+    await page.getByRole("button", { name: "Switch editor" }).click();
+    await page.getByRole("textbox", { name: "参数 2", exact: true }).waitFor();
     await page.getByPlaceholder("10000").fill("12000");
     await page.getByPlaceholder("60000").fill("90000");
     const filters = page.getByPlaceholder("用逗号分隔工具名。允许名单填 [] 表示全部关闭。");
@@ -48,6 +71,8 @@ test(
     const config = JSON.parse(await output.textContent());
     assert.equal(config.startupTimeoutMs, 12000);
     assert.equal(config.timeoutMs, 90000);
+    assert.deepEqual(config.args, ["C:/Program Files/IDE", "--with spaces"]);
+    assert.deepEqual(config.env, { EMPTY: "", TOKEN: "fixture token" });
     assert.equal(config.defaultToolsApprovalMode, "writes");
     assert.equal(config.required, true);
     assert.equal(config.startupReadiness, "catalog");
@@ -72,5 +97,30 @@ test(
     const http = JSON.parse(await output.textContent());
     assert.equal(http.bearerTokenEnvVar, "MCP_TOKEN");
     assert.deepEqual(http.envHttpHeaders, { "X-Tenant": "MCP_TENANT" });
+    await page.getByRole("button", { name: "编辑 fixture", exact: true }).click();
+    await page.locator('[data-config-key="mode"]').fill("changed");
+    await page.getByRole("button", { name: "保存配置" }).click();
+    const pluginOutput = page.getByTestId("plugin-mcp-saved");
+    await pluginOutput.filter({ hasText: "changed" }).waitFor();
+    assert.deepEqual(JSON.parse(await pluginOutput.textContent()), {
+      options: { mode: "changed" },
+      clearOptionKeys: [],
+    });
+    await page.getByRole("button", { name: "编辑 node_repl", exact: true }).click();
+    await page.getByText("该服务器由内置宿主管理。").waitFor();
+    assert.equal(await page.getByRole("button", { name: "保存配置" }).count(), 0);
+    const request = page.getByTestId("screenshot-prepare-request");
+    await page.getByRole("button", { name: "Prepare screenshot" }).click();
+    await page.getByRole("button", { name: "Show foreign tab" }).click();
+    assert.equal(await request.textContent(), "none");
+    await page.getByRole("button", { name: "Show owner tab" }).click();
+    assert.equal(await request.textContent(), "prepare-fixture");
+    await page.getByRole("button", { name: "Release screenshot" }).click();
+    assert.equal(await request.textContent(), "none");
+    await page.getByRole("button", { name: "Show foreign tab" }).click();
+    await page.getByRole("button", { name: "Prepare screenshot" }).click();
+    await page.getByRole("button", { name: "Release screenshot" }).click();
+    await page.getByRole("button", { name: "Show owner tab" }).click();
+    assert.equal(await request.textContent(), "none");
   },
 );

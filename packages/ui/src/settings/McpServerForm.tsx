@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { McpStdioFields } from "./McpStdioFields.js";
 import { McpServerPolicyFields } from "./McpServerPolicyFields.js";
 import { PluginScopeMenu } from "@/settings/PluginScopeMenu.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
@@ -19,6 +20,7 @@ import { ChevronDown, ChevronUpIcon as ChevronUp, Trash2 } from "lucide-react";
 import {
   EMPTY_FORM,
   hasValidMcpCredentialReferences,
+  hasValidMcpStdioFields,
   formToJsonDraft,
   jsonDraftToForm,
   serverToForm,
@@ -114,6 +116,10 @@ export function McpServerForm({
     }
 
     if (editorMode === "json") {
+      if (!hasValidMcpStdioFields(formRef.current)) {
+        onEditorModeChange(previousMode);
+        return;
+      }
       setJsonDraft(formToJsonDraft(formRef.current));
       setJsonError(null);
       previousEditorModeRef.current = editorMode;
@@ -171,6 +177,7 @@ export function McpServerForm({
       return Boolean(
         form.name.trim() &&
         (form.type === "stdio" ? form.command.trim() : form.url.trim()) &&
+        hasValidMcpStdioFields(form) &&
         hasValidMcpCredentialReferences(form),
       );
     }
@@ -180,6 +187,7 @@ export function McpServerForm({
       return Boolean(
         parsedForm.name.trim() &&
         (parsedForm.type === "stdio" ? parsedForm.command.trim() : parsedForm.url.trim()) &&
+        hasValidMcpStdioFields(parsedForm) &&
         hasValidMcpCredentialReferences(parsedForm),
       );
     } catch {
@@ -187,17 +195,6 @@ export function McpServerForm({
     }
   })();
 
-  const envToggleLabel =
-    form.type === "stdio"
-      ? intl.formatMessage({ id: "settings.mcp.form.envOptional" })
-      : intl.formatMessage({ id: "settings.mcp.form.headersOptional" });
-  const envValue = form.type === "stdio" ? form.env : form.headers;
-  const envPlaceholder =
-    form.type === "stdio"
-      ? '{\n  "MY_API_KEY": "your-key"\n}'
-      : '{\n  "Authorization": "Bearer your-token"\n}';
-  const updateEnvValue = (value: string) =>
-    update(form.type === "stdio" ? { env: value } : { headers: value });
   // Radix Select 不接受空串 value；用 "auto" 作为哨兵值：表单里空串 = 未设置 = auto
   // （配置文件不落多余字段），用户显式选 auto 时同样写回空串。
   const updateProtocolVersion = (value: string) =>
@@ -343,17 +340,7 @@ export function McpServerForm({
                   onChange={(e) => update({ command: e.target.value })}
                 />
               </div>
-              <div className="space-y-1.5">
-                <McpFormFieldLabel>
-                  {intl.formatMessage({ id: "settings.mcp.form.args" })}
-                </McpFormFieldLabel>
-                <Input
-                  size="lg"
-                  placeholder="-y @modelcontextprotocol/server-memory"
-                  value={form.args}
-                  onChange={(e) => update({ args: e.target.value })}
-                />
-              </div>
+              <McpStdioFields form={form} update={update} />
             </>
           ) : (
             <div className="space-y-1.5">
@@ -367,27 +354,33 @@ export function McpServerForm({
             </div>
           )}
 
-          <div>
-            <button
-              type="button"
-              className="flex items-center gap-1 text-ui-base text-foreground-subtle hover:text-foreground"
-              onClick={() => setShowEnv((v) => !v)}
-            >
-              {showEnv ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-              {envToggleLabel}
-            </button>
-            {showEnv && (
-              <div className="mt-2 space-y-1.5">
-                <SettingsFormTextarea
-                  rows={4}
-                  className="font-mono text-ui-base"
-                  placeholder={envPlaceholder}
-                  value={envValue}
-                  onChange={(e) => updateEnvValue(e.target.value)}
-                />
-              </div>
-            )}
-          </div>
+          {form.type !== "stdio" ? (
+            <div>
+              <button
+                type="button"
+                className="flex items-center gap-1 text-ui-base text-foreground-subtle hover:text-foreground"
+                onClick={() => setShowEnv((v) => !v)}
+              >
+                {showEnv ? (
+                  <ChevronUp className="size-3.5" />
+                ) : (
+                  <ChevronDown className="size-3.5" />
+                )}
+                {intl.formatMessage({ id: "settings.mcp.form.headersOptional" })}
+              </button>
+              {showEnv && (
+                <div className="mt-2 space-y-1.5">
+                  <SettingsFormTextarea
+                    rows={4}
+                    className="font-mono text-ui-base"
+                    placeholder={'{\n  "Authorization": "Bearer your-token"\n}'}
+                    value={form.headers}
+                    onChange={(e) => update({ headers: e.target.value })}
+                  />
+                </div>
+              )}
+            </div>
+          ) : null}
         </div>
       )}
 

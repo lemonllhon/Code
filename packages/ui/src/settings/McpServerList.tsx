@@ -16,6 +16,7 @@ import {
   resolveMcpFailureMessageId,
 } from "@/settings/McpFailurePresentation.js";
 import { SettingsResourceList } from "@/settings/SettingsResourceGroup.js";
+import { McpServerGearButton } from "@/settings/McpServerGearButton.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
 import { CircleIcon, Cable, Loader2Icon, ExternalLink, Plus } from "lucide-react";
 
@@ -179,6 +180,7 @@ function McpServerItem({
             <span className="hidden sm:inline">{openAuthorizationLabel}</span>
           </Button>
         )}
+        {canEdit ? <McpServerGearButton name={server.name} onClick={() => onEdit(server)} /> : null}
         <Switch checked={server.enabled} onCheckedChange={(v) => onToggle(server.id, v)} />
       </div>
     </div>

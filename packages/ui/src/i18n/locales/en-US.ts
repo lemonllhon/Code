@@ -3892,6 +3892,22 @@ const enUS: Record<string, string> = {
   "settings.mcp.deleteConfirmDescription":
     "This action cannot be undone. The server configuration will be removed from the file.",
   "settings.mcp.deleteConfirmAction": "Delete server",
+  "settings.mcp.editServer": "Edit {name}",
+  "settings.mcp.form.argRow": "Argument {index}",
+  "settings.mcp.form.removeArg": "Remove argument {index}",
+  "settings.mcp.form.addArg": "Add argument",
+  "settings.mcp.form.envName": "Environment variable {index} name",
+  "settings.mcp.form.envValue": "Environment variable {index} value",
+  "settings.mcp.form.removeEnv": "Remove environment variable {index}",
+  "settings.mcp.form.addEnv": "Add environment variable",
+  "settings.mcp.form.invalidStdio":
+    "Enter valid, unique environment variable names. Arguments and values cannot contain null characters.",
+  "settings.mcp.plugin.managedBy":
+    "Provided by {name}. Saved options also apply to related capabilities from this plugin.",
+  "settings.mcp.plugin.noOptions": "This plugin does not declare any editable options.",
+  "settings.mcp.plugin.hostManaged": "This server is managed by the built-in host.",
+  "settings.mcp.plugin.saveFailed":
+    "Could not save plugin settings. Check the current target and try again.",
   "settings.mcp.form.backToList": "Back",
   "settings.mcp.form.createTitle": "New MCP server",
   "settings.mcp.form.editTitle": "Edit MCP server",
@@ -3948,7 +3964,7 @@ const enUS: Record<string, string> = {
   "settings.mcp.form.type.stdio": "stdio (local command)",
   "settings.mcp.form.type.sse": "SSE (Server-Sent Events)",
   "settings.mcp.form.command": "Command",
-  "settings.mcp.form.args": "Arguments (space separated)",
+  "settings.mcp.form.args": "Arguments",
   "settings.mcp.form.add": "Add",
   "settings.mcpServers.import.open": "Import MCP servers from external agents",
   "settings.mcpServers.import.title": "Import external agent MCP servers",

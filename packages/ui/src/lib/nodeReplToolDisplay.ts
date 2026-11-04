@@ -406,6 +406,16 @@ export function buildNodeReplDisplayModel(toolCall: ChatToolCall): NodeReplDispl
       images.length > 0,
     ),
   );
+  const reportedError = extractError(toolCall.error);
+  const isGenericMcpError = (error: NodeReplDisplayError | undefined) =>
+    /^MCP tool returned an error[.:]?$/.test(error?.summary ?? "");
+  const outputError =
+    toolCall.status === "failed"
+      ? (outputCandidates
+          .map((candidate) => extractError(candidate))
+          .find((error) => error && !isGenericMcpError(error)) ??
+        extractError(projectedText?.replace(/^MCP tool returned an error[:.]\s*/u, "")))
+      : undefined;
 
   return {
     operation: resolveOperation(toolCall),
@@ -417,11 +427,10 @@ export function buildNodeReplDisplayModel(toolCall: ChatToolCall): NodeReplDispl
       ? { displaySource: "browser_turn_end" as const }
       : {}),
     ...(app ? { app } : {}),
-    error:
-      extractError(toolCall.error) ??
-      (toolCall.status === "failed"
-        ? outputCandidates.map((candidate) => extractError(candidate)).find(Boolean)
-        : undefined),
+    // 运行时的通用 MCP 标题会盖住浏览器返回的超时原因，导致用户只能看到执行代码。
+    error: isGenericMcpError(reportedError)
+      ? (outputError ?? reportedError)
+      : (reportedError ?? outputError),
     images,
   };
 }
