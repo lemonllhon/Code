@@ -2,6 +2,24 @@
 
 ## 产品规则
 
+### v3.24.3 账户登录修正、MCP 服务编辑器与媒体/搜索增强发行（2026-11-04）
+
+- 根 `package.json` 的桌面版本由 `3.24.2` 更新为 `3.24.3`（补丁版本）。
+- 发行包含 `v3.24.2` 之后、尚未推送到 `origin/main` 的全部 9 个提交，按主题：
+  - **运行时拒收媒体请求恢复**：`6a79dff8` 在用户描述触发拒收媒体请求时恢复流程，更新运行时媒体处理与回归。
+  - **模型路由与钱包拒绝处理**：`41288124` 将表头结果推迟到最终路由反馈；`c513aec0` 一致处理钱包请求拒绝。
+  - **账户登录与上游协议吸收**：`62be4ce2` 区分 CLI 前置条件与正确登录方式；`2a3b9d71` 吸收上游协议并稳定账户身份，涉及 `provider-auth` 的 native 与 plugins（含 `worker.mjs` 与 `vendor` 多个 `.mjs.source`：qoder +586、zen-free provider +1179、workbuddy +381、zcode +274、devin +211 等）并把 `worker-source.ts` 一并重生成。
+  - **工作流离线洞察与可验证媒体投递**：`33dc743a` 新增离线洞察与可验证媒体投递。
+  - **搜索保留大小写敏感来源链接**：`2321ff8d` 保留可信的大小写敏感来源链接。
+  - **MCP 服务编辑器与浏览器截图准备恢复**：`74a22b52` 新增 MCP 服务编辑器并恢复浏览器截图准备。
+  - **上游变更评审与吸收规划**：`9a41c63a` 评审上游变更并规划 LCode 吸收（文档）。
+  - 提交内验证：上述各提交均带对应单测/夹具并通过；根 `typecheck`、`lint`、`fmt:check`、架构检查与提交前检查通过，无新增架构违规；未连接用户真实 SSH 主机做在线验收。
+- 内嵌 OAuth Worker 产物：`worker-source.ts` 已在上述 9 个提交中随 vendor 认证源更新重生成，本次发行重生成脚本产出与已提交内容逐字节一致（仅 CRLF/LF 归一化差异），不另行改动 Worker 字节；库存 `worker-source.ts` 输入条目与既有内嵌 `sha256` 引用保持不变。库存复制组件由 34 增至 35（9 个提交新增 1 个复制组件），包版本 1203、原生归档 18 不变；根 manifest 摘要随版本字段变化，库存输入总数随新增复制组件相应变化。
+- 新建附注 tag `v3.24.3`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.24.2 MCP 每工具审批、PDF 预览兼容与 CLI 断连恢复发行（2026-11-03）
 
 - 根 `package.json` 的桌面版本由 `3.24.1` 更新为 `3.24.2`（补丁版本）。
