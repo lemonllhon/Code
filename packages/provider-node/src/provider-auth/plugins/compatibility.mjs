@@ -1,6 +1,7 @@
 import {
   factoryImportMethod,
   methodDetails,
+  methodPrompts,
   promptApplies,
   promptField,
 } from "./method-details.mjs";
@@ -15,7 +16,7 @@ export function methodsFor(hooks, channel) {
       index !== (channel === "zai" ? 0 : 1)
     )
       return [];
-    const fields = (method.prompts ?? [])
+    const fields = methodPrompts(channel, method)
       .filter((p) => !((channel === "zai" || channel === "bigmodel") && p.key === "site"))
       .map(promptField);
     if (method.type === "api" && !method.authorize)
@@ -42,9 +43,10 @@ export async function authorize(hooks, channel, methodId, supplied) {
   if (!methodsFor(hooks, channel).some((m) => m.id === methodId))
     throw new Error("Unknown authentication method");
   const method = hooks.auth.methods[Number(methodId)];
+  const prompts = methodPrompts(channel, method);
   const inputs = {
     ...Object.fromEntries(
-      (method.prompts ?? []).flatMap((p) =>
+      prompts.flatMap((p) =>
         typeof (p.defaultValue ?? p.default) === "string"
           ? [[p.key, p.defaultValue ?? p.default]]
           : [],
@@ -53,7 +55,7 @@ export async function authorize(hooks, channel, methodId, supplied) {
     ...supplied,
     ...(["zai", "bigmodel"].includes(channel) ? { site: channel } : {}),
   };
-  for (const prompt of method.prompts ?? []) {
+  for (const prompt of prompts) {
     if (!promptApplies(prompt, inputs)) continue;
     const value = string(inputs[prompt.key]);
     if (!value && prompt.optional) continue;

@@ -1,4 +1,7 @@
-import { projectFixtureAuthorizationDiagnostic } from "./provider-authorization-diagnostic-fixture.js";
+import {
+  projectFixtureAuthorizationDiagnostic,
+  createFixtureAttempt,
+} from "./provider-authorization-diagnostic-fixture.js";
 import type { ProxyProfile } from "@lcode/shared";
 import { applyProxyFixtureView, createProxyFixtureMethods } from "./provider-proxy-fixture.js";
 import { fixtureAuthorizationChannels } from "./provider-authorization-catalog.js";
@@ -34,6 +37,7 @@ export const fixture = {
   failNextPoll: false,
   completeOnPoll: false,
   startFailure: null as string | null,
+  authorizationStartResult: null as ProviderAuthorization | null,
   completionFailure: null as string | null,
   authorizationInstructions: null as string | null,
   authorizationMethod: "code" as "code" | "auto",
@@ -97,21 +101,18 @@ export const service: IProviderAccountService = {
   }),
   async startAuthorization({ channelId, methodId, inputs }) {
     fixture.starts.push({ channelId, methodId, inputs });
+    if (fixture.authorizationStartResult) {
+      const result = fixture.authorizationStartResult;
+      fixture.authorizationStartResult = null;
+      attempts.set(result.attemptId, result);
+      return result;
+    }
     if (fixture.startFailure) {
       const error = fixture.startFailure;
       fixture.startFailure = null;
       throw new Error(error);
     }
-    const attempt: ProviderAuthorization = {
-      attemptId: `attempt-${++attemptNumber}`,
-      channelId,
-      methodId,
-      status: "pending",
-      method: fixture.authorizationMethod,
-      diagnostic: fixture.authorizationDiagnostic,
-      url: "https://example.test/authorize",
-      instructions: fixture.authorizationInstructions ?? "Fixture browser authorization",
-    };
+    const attempt = createFixtureAttempt(++attemptNumber, { channelId, methodId }, fixture);
     attempts.set(attempt.attemptId, attempt);
     if (methodId === "file") {
       fixture.importReads++;

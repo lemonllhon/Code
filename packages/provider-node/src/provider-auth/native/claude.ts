@@ -49,6 +49,8 @@ export class ClaudeAuthDriver implements AuthDriver {
         label: "Claude Code browser login (CLI required)",
         type: "oauth",
         kind: "browser",
+        description:
+          "Requires Claude Code CLI on this Host to complete browser sign-in in an isolated account profile.",
       },
       {
         id: "local",
@@ -71,6 +73,8 @@ export class ClaudeAuthDriver implements AuthDriver {
         label: "Import Claude Code credential JSON",
         type: "oauth",
         kind: "credentials",
+        description:
+          "Requires Claude Code CLI on this Host to verify and use the imported credential.",
         fields: [
           {
             key: "credentials",

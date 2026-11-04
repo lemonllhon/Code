@@ -1,5 +1,7 @@
 # OAuth 供应商接入
 
+2026-11-04 的 CLI 准备条件、Kiro 条件字段、方法语义与缺依赖提示修复以 [授权准备与方式契约](oauth-authorization-readiness-2026-11-04.md) 为准；CLI 依赖继续保留，缺少 CLI 不展示为通用授权失败。
+
 后续阶段已于 2026-10-11 获用户授权：按账号用量分析和会话上下文走势转入 `oauth-usage-context-trends.md` 实施；下文“后续范围”描述的是首轮交付边界。
 
 2026-10-17 的首次配置与授权终态修复以 [Provider 完成规格](provider-completion-2026-10-17.md) 为准：API 独立首次检测、安全阶段诊断、凭据 commit 后状态与各渠道受控单次派发。

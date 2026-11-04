@@ -18,6 +18,42 @@ const intl = (messages) => ({
 });
 const chinese = /[\u3400-\u9fff]/u;
 
+for (const id of ["bigmodel", "zai", "grok", "qoder", "qoder-cn"])
+  test(`${id} actual method labels distinguish the real authorization contracts`, async () => {
+    const driver = await createAuthDriver(id);
+    try {
+      const source = { id, name: id, methods: await driver.methods() };
+      const localized = localizeAuthorizationChannel(source, "zh-CN", intl(zhCN));
+      if (["bigmodel", "zai"].includes(id))
+        assert.match(
+          source.methods.find((method) => method.id === "4").label,
+          /team/i,
+          "the canonical team ID must still refer to the upstream team method",
+        );
+      assert.equal(new Set(localized.methods.map((m) => m.label)).size, source.methods.length);
+      for (const method of localized.methods) {
+        const keys = method.fields?.map((f) => f.key) ?? [];
+        if (keys.includes("pat")) {
+          assert.match(method.label, /PAT/);
+          assert.equal(method.kind, "credentials");
+        }
+        if (keys.includes("vpc")) assert.match(method.label, /VPC/);
+        if (keys.includes("dedicated")) assert.match(method.label, /专属域/);
+        if (id === "grok" && keys.includes("path")) {
+          assert.match(source.methods.find((raw) => raw.id === method.id).label, /CPA/);
+          assert.match(method.label, /CPA/);
+          assert.doesNotMatch(method.label, /设备码/);
+          assert.equal(method.kind, "credentials");
+        }
+        if (id === "grok") assert.match(method.description, /Grok Build CLI/);
+        if (["bigmodel", "zai"].includes(id) && method.id === "4")
+          assert.match(method.label, /团队/);
+      }
+    } finally {
+      await driver.dispose?.();
+    }
+  });
+
 test("Codex device method has distinct Chinese copy and preserves the displayed code", () => {
   const channel = {
     id: "codex",

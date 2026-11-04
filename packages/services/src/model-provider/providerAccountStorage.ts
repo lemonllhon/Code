@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readAuthorizationDependency } from "@lcode/provider-node";
 import {
   watchFileInvalidation,
   withFileLock,
@@ -69,10 +70,5 @@ export function watchProviderAccountStorage(
 }
 
 export function authorizationFailureMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : "";
-  if (/claude/iu.test(message) && /install|required|not found|enoent|dependency/iu.test(message))
-    return "OAUTH_CLAUDE_CLI_REQUIRED";
-  if (/grok/iu.test(message) && /install|required|not found|enoent|dependency/iu.test(message))
-    return "OAUTH_GROK_CLI_REQUIRED";
-  return "OAUTH_AUTHORIZATION_FAILED";
+  return readAuthorizationDependency(error) ?? "OAUTH_AUTHORIZATION_FAILED";
 }

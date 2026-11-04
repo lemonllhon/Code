@@ -4,6 +4,7 @@ import { createOwnedAuthDriver } from "./owned-driver.js";
 import { AuthAuthorizationTracker } from "./authorization-tracker.js";
 export * from "./driver.js";
 export { readAuthorizationDiagnostic } from "./authorization-diagnostics.js";
+export { readAuthorizationDependency } from "./authorization-dependency.js";
 export { createAuthModelOptionSpecs } from "./model-options.js";
 export async function createAuthDriver(
   channelId: string,

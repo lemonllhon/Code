@@ -8,7 +8,8 @@ export function getProviderAccountDependencyError(
       : cause && typeof cause === "object" && "message" in cause
         ? cause.message
         : undefined;
-  if (value === "OAUTH_CLAUDE_CLI_REQUIRED") return "claudeCliRequired";
-  if (value === "OAUTH_GROK_CLI_REQUIRED") return "grokCliRequired";
+  if (value === "OAUTH_CLAUDE_CLI_REQUIRED" || value === "claudeCliRequired")
+    return "claudeCliRequired";
+  if (value === "OAUTH_GROK_CLI_REQUIRED" || value === "grokCliRequired") return "grokCliRequired";
   return null;
 }

@@ -78,7 +78,10 @@ export function ProviderLoginAuthorization({
       {channel ? (
         <section className="space-y-3" aria-label={channel.name}>
           {channel.error ? (
-            <p role="alert" className="break-words text-ui-base text-destructive">
+            <p
+              role={getProviderAccountDependencyError(channel.error) ? "status" : "alert"}
+              className={`break-words text-ui-base ${getProviderAccountDependencyError(channel.error) ? "text-foreground-subtle" : "text-destructive"}`}
+            >
               {message(getProviderAccountDependencyError(channel.error) ?? "channelUnavailable")}
             </p>
           ) : null}
@@ -151,8 +154,13 @@ function ProviderAccountsStatus({
       ) : null}
       {accounts.error ? (
         <div
-          role="alert"
-          className="flex flex-wrap items-center gap-2 text-ui-base text-destructive"
+          role={getProviderAccountDependencyError(accounts.error) ? "status" : "alert"}
+          data-testid={
+            getProviderAccountDependencyError(accounts.error)
+              ? "oauth-accounts-dependency"
+              : "oauth-accounts-error"
+          }
+          className={`flex flex-wrap items-center gap-2 text-ui-base ${getProviderAccountDependencyError(accounts.error) ? "text-foreground-subtle" : "text-destructive"}`}
         >
           <span>
             {message(
@@ -163,9 +171,16 @@ function ProviderAccountsStatus({
                   : accounts.error,
             )}
           </span>
-          <Button type="button" variant="outline" size="sm" onClick={() => void accounts.refresh()}>
-            {message("retry")}
-          </Button>
+          {!getProviderAccountDependencyError(accounts.error) ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void accounts.refresh()}
+            >
+              {message("retry")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {accounts.loading && !accounts.view ? (

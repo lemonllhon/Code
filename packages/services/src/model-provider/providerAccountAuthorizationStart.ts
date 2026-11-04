@@ -94,7 +94,12 @@ export async function startProviderAccountAuthorization(
     if (challenge.method === "auto") attempt.completion = host.complete(attempt);
     return { ...attempt.view };
   } catch (error) {
-    progress.view.status = "failed";
+    // challenge 创建前也必须带安全错误码；漏掉 error 会把缺 CLI 误报为普通授权失败。
+    progress.view = {
+      ...progress.view,
+      status: "failed",
+      error: authorizationFailureMessage(error),
+    };
     failAuthorizationProgress(progress, error, progress.view.diagnostic?.phase ?? "preparing");
     if (owned) {
       owned.controller.abort();

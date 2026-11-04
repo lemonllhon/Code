@@ -28,7 +28,7 @@ const groups = [
   ["packages/services/src/plugins", /^pluginManagementService\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/plugins",
-    /^(?:catalog-initialization|authorization-progress|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-pending-plan|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}-fixtures|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close|preload))\.test\.(?:ts|mjs)$/u,
+    /^(?:catalog-initialization|authorization-(?:progress|method-contract)|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-pending-plan|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}-fixtures|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close|preload))\.test\.(?:ts|mjs)$/u,
   ],
   ["packages/provider-node/src", /^process-tree\.test\.ts$/u],
   [
@@ -44,6 +44,7 @@ const files = process.argv.includes("--ui")
   ? [
       "packages/web/test/provider-routing.test.mjs",
       "packages/web/test/provider-authorization-diagnostics.test.mjs",
+      "packages/web/test/provider-authorization-readiness.test.mjs",
       "packages/web/test/provider-codex-device.test.mjs",
       "packages/web/test/routing-recovery-error.test.mjs",
       "packages/web/test/routing-retry-sessions.test.mjs",
@@ -83,6 +84,7 @@ const files = process.argv.includes("--ui")
         "scripts/provider-oauth-upgrade.test.mjs",
         "scripts/provider-oauth-20261030.test.mjs",
         "scripts/provider-routing-test-groups.test.mjs",
+        "packages/ui/src/settings/model-provider-section/providerAuthorizationCopy.test.mjs",
         "scripts/skill-generated-directories.test.mjs",
         "apps/lcode-cli/packages/adapters/src/plugins/atomic-upgrade.test.ts",
         "scripts/provider-quota-completeness.test.mjs",

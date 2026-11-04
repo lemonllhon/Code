@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { register } from "tsx/esm/api";
+import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+
+register();
+const { createAuthDriver } = await import("../../provider-node/src/index.ts");
+const channels = [];
+for (const id of ["grok", "claude", "kiro", "bigmodel", "zai", "qoder", "qoder-cn"]) {
+  const driver = await createAuthDriver(id);
+  try {
+    channels.push({ id, name: id, methods: await driver.methods() });
+  } finally {
+    await driver.dispose?.();
+  }
+}
+const artifacts = new URL("../../../.artifacts/oauth-readiness/", import.meta.url);
+
+for (const [width, locale] of [
+  [1280, "zh-CN"],
+  [320, "en-US"],
+])
+  test(
+    `authorization prerequisites, conditional inputs and method semantics (${width}/${locale})`,
+    { timeout: 90000 },
+    async (t) => {
+      const { browser, port } = await startWorkflowProgressBrowser(t);
+      const page = await browser.newPage({ viewport: { width, height: 960 } });
+      page.setDefaultTimeout(7000);
+      // 冷启动编译的导航等待与交互分开，沿用现有授权 E2E 的导航预算。
+      page.setDefaultNavigationTimeout(30000);
+      await page.addInitScript((c) => {
+        window.__providerAuthorizationChannels = c;
+      }, channels);
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?locale=${locale}`,
+      );
+      await page.getByRole("tab", { name: "OAuth", exact: true }).click();
+      const methodLabel = locale === "zh-CN" ? "授权方式" : "Authorization method";
+      const startLabel = locale === "zh-CN" ? "开始授权" : "Start authorization";
+      for (const channel of ["grok", "claude"]) {
+        await page.getByTestId("oauth-channel-" + channel).click();
+        const dialog = page.getByRole("dialog");
+        const error = channel === "grok" ? "OAUTH_GROK_CLI_REQUIRED" : "OAUTH_CLAUDE_CLI_REQUIRED";
+        await page.evaluate(
+          ({ channel, error }) => {
+            window.__providerAccounts.authorizationStartResult = {
+              attemptId: "fixture-" + channel,
+              channelId: channel,
+              methodId: channel === "grok" ? "0" : "browser",
+              method: "auto",
+              status: "failed",
+              error,
+              diagnostic: {
+                phase: "preparing",
+                code: "dependency",
+                retryable: false,
+                credentialsSaved: false,
+              },
+            };
+          },
+          { channel, error },
+        );
+        await dialog.getByRole("button", { name: startLabel, exact: true }).click();
+        const notice = dialog.getByTestId("oauth-authorization-dependency");
+        await notice.waitFor();
+        assert.equal(await notice.getAttribute("role"), "status");
+        assert.match(
+          await notice.innerText(),
+          channel === "grok" ? /Grok Build CLI/ : /Claude Code CLI/,
+        );
+        assert.doesNotMatch(await dialog.innerText(), /授权失败|Authorization failed/i);
+        assert.equal(
+          await notice.evaluate((el) => el.classList.contains("text-destructive")),
+          false,
+        );
+        await mkdir(artifacts, { recursive: true });
+        await page.screenshot({
+          path: fileURLToPath(new URL(`${channel}-missing-cli-${width}.png`, artifacts)),
+          fullPage: true,
+        });
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+      }
+      // RPC 直接返回固定错误码时也使用同一个准备提示，不提供无效的刷新重试按钮。
+      await page.getByTestId("oauth-channel-grok").click();
+      let dialog = page.getByRole("dialog");
+      await page.evaluate(() => {
+        window.__providerAccounts.startFailure = "OAUTH_GROK_CLI_REQUIRED";
+      });
+      await dialog.getByRole("button", { name: startLabel, exact: true }).click();
+      const rpcNotice = dialog
+        .getByTestId("provider-login-authorization")
+        .getByTestId("oauth-accounts-dependency");
+      await rpcNotice.waitFor();
+      assert.equal(await rpcNotice.getAttribute("role"), "status");
+      assert.match(await rpcNotice.innerText(), /Grok Build CLI/);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+
+      await page.getByTestId("oauth-channel-kiro").click();
+      dialog = page.getByRole("dialog");
+      for (const [choice, value] of [
+        ["AWS Builder ID", "builderid"],
+        ["IAM Identity Center (organization Start URL)", "enterprise"],
+        ["Kiro sign-in page", "portal"],
+      ]) {
+        await dialog.getByRole("combobox").nth(1).click();
+        await page.getByRole("option").filter({ hasText: choice }).first().click();
+        const fields = dialog.locator('input[type="text"]');
+        assert.equal(await fields.count(), value === "enterprise" ? 2 : 0);
+        if (value === "enterprise") {
+          assert.equal(
+            await dialog.getByRole("button", { name: startLabel, exact: true }).isEnabled(),
+            false,
+          );
+          await fields.nth(0).fill("https://d-fixture.awsapps.com/start");
+          assert.equal(await fields.nth(1).getAttribute("required"), null);
+          assert.equal(await fields.nth(1).inputValue(), "");
+        }
+        assert.equal(
+          await dialog.getByRole("button", { name: startLabel, exact: true }).isEnabled(),
+          true,
+        );
+        if (value === "builderid")
+          await page.screenshot({
+            path: fileURLToPath(new URL(`kiro-ready-${width}.png`, artifacts)),
+            fullPage: true,
+          });
+        await dialog.getByRole("button", { name: startLabel, exact: true }).click();
+        await dialog.getByTestId("oauth-authorization-pending").waitFor();
+        const sent = await page.evaluate(() => window.__providerAccounts.starts.at(-1));
+        assert.deepEqual(sent, {
+          channelId: "kiro",
+          methodId: "0",
+          inputs: {
+            loginMethod: value,
+            ...(value === "enterprise"
+              ? { startUrl: "https://d-fixture.awsapps.com/start", region: "" }
+              : {}),
+          },
+        });
+        await dialog
+          .getByRole("button", {
+            name: locale === "zh-CN" ? "取消授权" : "Cancel authorization",
+            exact: true,
+          })
+          .click();
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      for (const id of ["grok", "bigmodel", "zai", "qoder", "qoder-cn"]) {
+        await page.getByTestId("oauth-channel-" + id).click();
+        dialog = page.getByRole("dialog");
+        await dialog.getByLabel(methodLabel, { exact: true }).click();
+        const labels = await page.getByRole("option").allTextContents();
+        assert.equal(new Set(labels).size, labels.length, id);
+        if (id === "grok") assert.match(labels[2], /CPA/);
+        if (id === "qoder-cn") {
+          assert.match(labels[1], /PAT/);
+          assert.match(labels[2], /VPC/);
+          assert.match(labels[3], locale === "zh-CN" ? /专属域/ : /dedicated/i);
+        }
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+      }
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true,
+      );
+    },
+  );

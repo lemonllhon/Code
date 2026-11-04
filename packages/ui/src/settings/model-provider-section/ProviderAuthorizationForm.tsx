@@ -48,6 +48,7 @@ export function ProviderAuthorizationForm({
     ) ?? [];
   const attempt = accounts.authorization?.channelId === channel.id ? accounts.authorization : null;
   const pending = attempt?.status === "pending";
+  const dependency = getProviderAccountDependencyError(attempt?.error);
   const instructions = localizeAuthorizationInstructions(
     channel.id,
     displayChannel.methods.find((item) => item.id === attempt?.methodId),
@@ -221,8 +222,12 @@ export function ProviderAuthorizationForm({
         </p>
       ) : null}
       {attempt?.status === "failed" ? (
-        <p role="alert" className="break-words text-ui-base text-destructive">
-          {message(getProviderAccountDependencyError(attempt.error) ?? "authorizationFailed")}
+        <p
+          role={dependency ? "status" : "alert"}
+          data-testid={dependency ? "oauth-authorization-dependency" : "oauth-authorization-error"}
+          className={`break-words text-ui-base ${dependency ? "text-foreground-subtle" : "text-destructive"}`}
+        >
+          {message(dependency ?? "authorizationFailed")}
         </p>
       ) : null}
       {attempt?.methodId === methodId && attempt.results ? (

@@ -813,6 +813,21 @@ const zhCN: Record<string, string> = {
   "settings.oauth.readLocal": "读取客户端登录",
   "settings.oauth.copy.browser": "通过 {provider} 浏览器授权",
   "settings.oauth.copy.deviceBrowser": "通过 {provider} 设备码授权",
+  "settings.oauth.copy.personalBrowser": "通过 {provider} 个人账号授权",
+  "settings.oauth.copy.teamBrowser": "通过 {provider} 团队账号授权",
+  "settings.oauth.copy.patAuthorization": "通过 {provider} PAT 授权",
+  "settings.oauth.copy.cpaFile": "导入 Grok CPA 账号文件",
+  "settings.oauth.copy.description.pat": "使用厂商颁发的个人访问令牌（PAT），需以 pt- 开头。",
+  "settings.oauth.copy.description.grokBrowser":
+    "需要当前执行环境中的 Grok Build CLI，由 CLI 完成设备码登录和凭据续期。",
+  "settings.oauth.copy.description.grokClient":
+    "读取 Grok Build 客户端登录。需要当前执行环境中的 Grok Build CLI，客户端需保持登录。",
+  "settings.oauth.copy.description.grokCPA":
+    "读取当前执行环境中的 CPA 账号 JSON 文件路径。需要 Grok Build CLI 维护授权；导入后请停止在 CPA 中使用同一账号，以免刷新令牌冲突。",
+  "settings.oauth.copy.description.claudeBrowser":
+    "需要当前执行环境中的 Claude Code CLI，由 CLI 在独立账号配置中完成浏览器登录。",
+  "settings.oauth.copy.description.claudeCredential":
+    "通过 Claude Code CLI 校验并使用导入的凭据，需要当前执行环境已安装该 CLI。",
   "settings.oauth.copy.claudeBrowser": "通过 Claude Code 浏览器授权（需安装 CLI）",
   "settings.oauth.copy.kiroBrowser": "通过 Kiro 浏览器授权（Google、GitHub 或 AWS）",
   "settings.oauth.copy.vpcBrowser": "通过 Qoder CN 企业版（VPC）授权",
@@ -945,9 +960,9 @@ const zhCN: Record<string, string> = {
   "settings.oauth.failure.unknown": "当前步骤失败",
   "settings.oauth.authorizationFailed": "授权失败，请重试。",
   "settings.oauth.claudeCliRequired":
-    "当前执行环境未找到可用的 Claude Code。请安装 Claude Code CLI，或通过 LCODE_CLAUDE_BIN 指定程序路径，然后重试。",
+    "缺少 Claude Code CLI。请在当前执行环境安装 CLI，或通过 LCODE_CLAUDE_BIN 指定已安装的程序路径，再开始授权。",
   "settings.oauth.grokCliRequired":
-    "当前执行环境未找到可用的 Grok Build。请安装 Grok Build CLI 后重试。",
+    "缺少 Grok Build CLI。请在当前执行环境安装 CLI，或通过 GROK_BIN_DIR 指定已安装程序所在目录，再开始授权。",
   "settings.oauth.channelUnavailable": "当前授权渠道不可用，请重试。",
   "settings.oauth.modelCatalogError": "无法读取此账号的模型目录，请刷新模型或重新授权。",
   "worktree.preflight.loading": "正在检查来源提交与目标分支…",

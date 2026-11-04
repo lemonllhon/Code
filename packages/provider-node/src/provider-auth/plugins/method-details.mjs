@@ -10,16 +10,48 @@ const local = {
   zai: { index: 2, source: "ZCode app's Z.AI account", fallback: true },
 };
 export function methodDetails(channel, index, method) {
+  const has = (key) => method.prompts?.some((prompt) => prompt.key === key);
+  if (channel === "grok" && has("path"))
+    return {
+      kind: "credentials",
+      description:
+        "Imports a CPA account file from this Host. Requires Grok Build CLI to maintain the sign-in. Stop using this account in CPA after import because its refresh token rotates.",
+    };
+  if (["qoder", "qoder-cn"].includes(channel) && has("pat"))
+    return {
+      kind: "credentials",
+      description: "Uses a personal access token (PAT) issued by Qoder, beginning with pt-.",
+    };
   const entry = local[channel];
   if (entry?.index === index)
     return {
       kind: "local",
-      description: `Follows ${entry.source} on this Host. ${["bigmodel", "zai"].includes(channel) ? "Only the same account and team credentials are renewed; detect again after switching account, organization or project. " : ""}${entry.fallback ? "Keeps the imported snapshot if the source signs out." : "The source must remain signed in."}${entry.writeback ? " Refreshed credentials are written back to the source." : ""}`,
+      description: `Follows ${entry.source} on this Host. ${channel === "grok" ? "Requires Grok Build CLI. " : ""}${["bigmodel", "zai"].includes(channel) ? "Only the same account and team credentials are renewed; detect again after switching account, organization or project. " : ""}${entry.fallback ? "Keeps the imported snapshot if the source signs out." : "The source must remain signed in."}${entry.writeback ? " Refreshed credentials are written back to the source." : ""}`,
     };
   return {
     kind: method.type === "api" ? "credentials" : "browser",
-    ...(typeof method.description === "string" ? { description: method.description } : {}),
+    ...(channel === "grok"
+      ? {
+          description:
+            "Requires Grok Build CLI on this Host. The CLI handles device-code sign-in and credential renewal.",
+        }
+      : typeof method.description === "string"
+        ? { description: method.description }
+        : {}),
   };
+}
+
+/** Kiro 的函数条件无法跨 Worker；目录与授权校验共用显式的可序列化规则。 */
+export function methodPrompts(channel, method) {
+  return (method.prompts ?? []).map((prompt) =>
+    channel === "kiro" && ["startUrl", "region"].includes(prompt.key)
+      ? {
+          ...prompt,
+          condition: { key: "loginMethod", value: "enterprise" },
+          ...(prompt.key === "region" ? { optional: true } : {}),
+        }
+      : prompt,
+  );
 }
 export const factoryImportMethod = {
   id: "import-files",

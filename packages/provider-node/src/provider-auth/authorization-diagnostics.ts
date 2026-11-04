@@ -2,6 +2,7 @@ import {
   providerAuthorizationDiagnosticSchema,
   type ProviderAuthorizationDiagnostic,
 } from "@lcode/shared";
+import { readAuthorizationDependency } from "./authorization-dependency.js";
 
 /** 只输出固定字段；原始 cause 仅供分类，不能把 token、URL 或响应片段发给 UI/日志。 */
 export function readAuthorizationDiagnostic(
@@ -9,6 +10,13 @@ export function readAuthorizationDiagnostic(
   phase: ProviderAuthorizationDiagnostic["phase"],
   credentialsSaved = false,
 ): ProviderAuthorizationDiagnostic {
+  if (readAuthorizationDependency(error))
+    return {
+      phase: credentialsSaved ? phase : "preparing",
+      code: "dependency",
+      credentialsSaved,
+      retryable: false,
+    };
   let current = error;
   let code: ProviderAuthorizationDiagnostic["code"] =
     phase === "persisting" ? "storage" : "unknown";

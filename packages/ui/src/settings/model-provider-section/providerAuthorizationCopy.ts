@@ -59,7 +59,7 @@ const localDescriptions: Readonly<Record<string, string>> = {
   devin: "snapshot",
   kiro: "kiro",
   cursor: "client",
-  grok: "client",
+  grok: "grokClient",
   workbuddy: "client",
   "workbuddy-ai": "client",
 };
@@ -113,7 +113,14 @@ export function localizeAuthorizationChannel(
       const source = sources[channel.id] ?? provider;
       let label = method.label;
       let description = method.description;
-      if (method.kind === "local") {
+      const has = (key: string) => method.fields?.some((field) => field.key === key);
+      if (channel.id === "grok" && has("path")) {
+        label = copy(intl, "cpaFile");
+        description = copy(intl, "description.grokCPA");
+      } else if (["qoder", "qoder-cn"].includes(channel.id) && has("pat")) {
+        label = copy(intl, "patAuthorization", { provider });
+        description = copy(intl, "description.pat");
+      } else if (method.kind === "local") {
         label = copy(intl, "local", { source });
         description = copy(intl, `description.${localDescriptions[channel.id] ?? "client"}`, {
           source,
@@ -129,23 +136,30 @@ export function localizeAuthorizationChannel(
           method.type === "api" ? "api" : channel.id === "copilot" ? "githubToken" : "json",
           { provider },
         );
+        if (channel.id === "claude") description = copy(intl, "description.claudeCredential");
       } else if (method.kind === "browser") {
         const key =
           channel.id === "claude"
             ? "claudeBrowser"
             : channel.id === "kiro"
               ? "kiroBrowser"
-              : channel.id === "qoder-cn" && method.id === "1"
-                ? "vpcBrowser"
-                : channel.id === "qoder-cn" && method.id === "2"
-                  ? "dedicatedBrowser"
-                  : ["factory", "grok", "copilot"].includes(channel.id) ||
-                      (channel.id === "codex" && method.id === "device")
-                    ? "deviceBrowser"
-                    : "browser";
+              : ["bigmodel", "zai"].includes(channel.id)
+                ? method.id === "4"
+                  ? "teamBrowser"
+                  : "personalBrowser"
+                : channel.id === "qoder-cn" && has("vpc")
+                  ? "vpcBrowser"
+                  : channel.id === "qoder-cn" && has("dedicated")
+                    ? "dedicatedBrowser"
+                    : ["factory", "grok", "copilot"].includes(channel.id) ||
+                        (channel.id === "codex" && method.id === "device")
+                      ? "deviceBrowser"
+                      : "browser";
         label = copy(intl, key, { provider });
         if (["workbuddy", "workbuddy-ai"].includes(channel.id))
           description = copy(intl, "description.workbuddyBrowser", { provider });
+        if (channel.id === "grok") description = copy(intl, "description.grokBrowser");
+        if (channel.id === "claude") description = copy(intl, "description.claudeBrowser");
       }
       return {
         ...method,

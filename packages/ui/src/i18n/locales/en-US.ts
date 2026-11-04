@@ -995,9 +995,9 @@ const enUS: Record<string, string> = {
   "settings.oauth.failure.unknown": "This step failed",
   "settings.oauth.authorizationFailed": "Authorization failed. Please retry.",
   "settings.oauth.claudeCliRequired":
-    "Claude Code is unavailable in this execution environment. Install the Claude Code CLI or set LCODE_CLAUDE_BIN to its executable path, then retry.",
+    "Missing Claude Code CLI. Install it in this execution environment or set LCODE_CLAUDE_BIN to its existing executable path, then start authorization again.",
   "settings.oauth.grokCliRequired":
-    "Grok Build is unavailable in this execution environment. Install the Grok Build CLI, then retry.",
+    "Missing Grok Build CLI. Install it in this execution environment or set GROK_BIN_DIR to its existing binary directory, then start authorization again.",
   "settings.oauth.channelUnavailable": "This authorization channel is unavailable. Please retry.",
   "settings.oauth.modelCatalogError":
     "Unable to load this account's models. Refresh models or authorize the account again.",

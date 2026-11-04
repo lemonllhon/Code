@@ -361,11 +361,12 @@ test(
     });
     await page.getByRole("tab", { name: "登录授权", exact: true }).click();
     await page.getByRole("button", { name: "开始授权", exact: true }).click();
-    await page.getByRole("alert").waitFor();
-    assert.match(
-      await page.getByRole("alert").textContent(),
-      /请安装 Claude Code CLI.*LCODE_CLAUDE_BIN/u,
-    );
+    const dependency = page
+      .getByTestId("provider-login-authorization")
+      .getByTestId("oauth-accounts-dependency");
+    await dependency.waitFor();
+    assert.equal(await dependency.getAttribute("role"), "status");
+    assert.match(await dependency.textContent(), /缺少 Claude Code CLI.*LCODE_CLAUDE_BIN/u);
     assert.doesNotMatch(await page.locator("body").textContent(), /OAUTH_CLAUDE_CLI_REQUIRED/u);
 
     await page.goto(`http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?locale=en-US`);
@@ -380,12 +381,20 @@ test(
       await start.click();
       await page.getByLabel("Authorization code", { exact: true }).fill("fixture-code");
       await complete.click();
-      await page.getByRole("alert").waitFor();
-      const content = await page.getByRole("alert").textContent();
+      const notice =
+        error === "OAUTH_GROK_CLI_REQUIRED"
+          ? page.getByTestId("oauth-authorization-dependency")
+          : page.getByRole("alert");
+      await notice.waitFor();
+      assert.equal(
+        await notice.getAttribute("role"),
+        error === "OAUTH_GROK_CLI_REQUIRED" ? "status" : "alert",
+      );
+      const content = await notice.textContent();
       assert.match(
         content,
         error === "OAUTH_GROK_CLI_REQUIRED"
-          ? /Install the Grok Build CLI/u
+          ? /Missing Grok Build CLI.*GROK_BIN_DIR/u
           : /Authorization failed/u,
       );
       assert.equal((await page.locator("body").textContent()).includes(error), false);
