@@ -1,0 +1,77 @@
+2595d48900dbb2744813a7e9ee9761d9e20a5115	registry: Qoder's listing names Qoder 中国版 (qoder.cn) as a subscription of its own
+581ca13db64ca9671810413a783b9b044c15ed5e	devin 0.1.33: a permission check whose history grew replaces its keepalive pings (#620)
+b48f2e754f90127bafeb9a7209f401dd7f2219ce	agnes: add the international Agnes AI provider with browser sign-in, usage and balance (#619)
+3944e53b8c4bc7058003a136c5967b9803f10ab7	registry: list Window Warmup (窗口预热) page plugin (#622, YangHonghang)
+63cd0e4bf92e482cc338a606dea4e208bc20cdb7	chat: send an EPUB's text with chat messages (#621, ninondev)
+4c801e5756fb61aac4ae129e88ae36a71458a99c	devin 0.1.34: keepalive pings timed from when the request was sent; magpie's session header keys them (#626, #620)
+1080b81c7da3068e538c171f035bc4bf091cc671	zen-free 0.1.22: tool names Zen refuses go under other names (#624)
+f12daf6f9bd66584921f3cf343c9563046fb73c0	workbuddy 0.2.12: the China build reports the free model's window too (#625)
+31675313369d5643aff1c360475532da55ccb5d9	workbuddy 0.2.13: the free window's ledger read is linear in its rows, not their square
+0793242b6b0def89ceba8c977fa3bef8b3bfd12b	zen-free 0.1.23: DSH's tools Zen refuses by name go under other names (#632)
+75a1937e23a4335fd23299e319391a6963a04408	chat: rank MCP tools using the typed question (#631)
+bcd60af045464b0acc92e0569b0258d92ddb3fd3	registry: Window Warmup's summaries carry the words people search it by (#629)
+731277004a8ddb8d46e370f875066177df787675	qoder 0.2.53: Qoder CN signs in to an enterprise dedicated domain (企业版专属域)
+b820704803768c4869a7a1969edb160a84266dbb	zcode 0.1.42: a plain GLM model spends a live ZCode gift first, by default (sgfvdsg86265 on X)
+32d58dd511c9336ac082bdf29d5c758db85406c4	respire-memory 0.3.15: every --parent must be shown first, --clear-parent is refused (#633)
+48d0cecaf808ddfc001a945c58e955ced99b2d29	zed 0.1.15: only compact_20260112 reaches Zed in context_management (nllay, #636)
+fa144e4c9e6fb172c0508b46ffc5bcd34d12ef83	qoder 0.2.54: a request's model_config is built as Qoder's client builds it, not sent as the listing entry (#638, square-235)
+eea8c9bcf0adcb7ac90ec7aaa39b17394aa674ff	workbuddy 0.2.14: the free model's ledger estimate is shown, not routed on (#641, XiaoFeiyu9)
+87561b3fc37c59edda0475ca0a4d15257dc184e7	agent-office 0.3.0: library, cyberlab, greenhouse, arctic and rainy night scenes (#637)
+fa46c0764f972cd696dd9ecf2e3000391fd7501a	agent-office 0.3.1: README says eleven scenes
+38ef0502045910a557d891d89b3d3417d871646d	commandcode 0.1.22: Beam is sent each earlier reply's reasoning back (EDwinpzy)
+8d8b108e67ccabe1f64cd42ff33dcf0b162e0863	fix(workbuddy): omit default reasoning effort when max_tokens <= 256
+d51bd50cf6cb8950e427dfc1be6fad03ac5e163f	workbuddy 0.2.15: no default effort for a chat whose max_tokens is 1024 or less (#643, itspig)
+58adeadfaceec40aff1b4cd7e91e6fc32936497a	qoder 0.2.55: a request whose max_tokens is 1024 or less does not think at the default (#643)
+036fb6ed433d23bbfaa07c75628b844d7f92ac38	zcode 0.1.43: a block page holds zcode.z.ai off three minutes, for every account (#649, frank6com)
+85a6fd5485e82ee9d819892865c085edc9d15d98	chat 0.1.11: attachments reach the model, saves serialized, tool history by round (#645)
+52fff4d7d731c3d109a6d7ba732c7c1dda2bfc60	workbuddy 0.2.16: Extra credits are every kind but the plan's base, as WorkBuddy's own panel and CreditGroups say (Jiabubu)
+a16adb3025b9414ffeab5e22abbcaa6b8972d343	qoder 0.2.56: Qoder CN signs in to a Lingma 1.0 dedicated domain with Qoder CN IDE's account (Milktea)
+d40a074828a576b24ea3aba7787273264700cb0e	qoder 0.2.57: QwenWork's gateway calls name the client, and a biz account refreshes for its team (tnt1223)
+e08e420581fd99b34cd8243e691fb87ed01bf74f	check: accept quota-only providers without model transport (#654)
+da94c2768af9edfa24e87b2ac77dcdb4e8f2c9e3	workbuddy 0.2.17: extra credits only the detail lists have are their own window
+17e5ef7457bf9aa1bd5c30eabfa6c2062d97bfc2	all: load on OpenCode 2.x through a default {id, setup} (#657)
+33bb5fb2eff4c4f500a3884350ffa417f9edadf8	workbuddy 0.2.19: the China build's windows are named after their model and say they are estimates (#663)
+a48f39692a3a059a337346fe47d2790f3c2bdf2d	astudio 0.1.3, agnes-code 0.1.2: the desktop sign-in links the official site and waits instead of showing a key box (#658)
+81c7db08691fde0b241c9cdc34587e2400e5f2a5	agnes-code: the README's link to the agnes package is relative to its own folder
+1ab8238adec85d73808399e544e76652a52a1d43	window-warmup 0.1.0: a page that sends a short message after a quota window resets, daily or every few hours (#661)
+d0e3d76b1f1f3a60f69bb19b8d61233f8bf0a583	README: window-warmup's row says it reads magpie's providers.json and model cache
+4586f8623b94db75a8cf11dedc5cf8d94716bca4	gcp-ai 0.1.4: a sign-in waiting on a lock its holder just let go takes it, instead of failing with ENOENT (#650)
+1984cf65dd03f4842b159e2220f060ea2096b88e	qoder 0.2.59: usage carries each pool's count and the plan's refresh, as Qoder's own panel shows them (jzing.draw)
+311d62867c14947c0d03496959aa08e7b0aa6946	workbuddy 0.2.20: extra credits only the detail lists have say when they lapse on the window routing reads (Kayphoon)
+a064cf15e17e10573629b36db79fb06d49318133	devin 0.1.35: Claude's thinking keeps its signature and goes back with it (#665)
+b8ec8275794a600ba82f327a9017ea2738e7a5b4	cursor: the Claude Cursor hides from an account is listed once per context size (jiaohanying, #634)
+023631774ead43256a791d5cde0e70c26f855e81	cursor 0.2.39: release the catalog's Claude listing (jiaohanying, #634)
+0e072cdf096c027bcabb32305194cd2624a95bf0	minimax: a redirect to MiniMax's other site says so, not that the sign-in was refused (#666)
+d119f4f789c60f6f2ef5727bd60c19ee43f05453	minimax: a site without the membership API shows its credits and no plan (#666)
+067f4503ceb23df29b4a06ca2cf7d01d87342710	minimax 0.1.9: MiniMax's redirect to its other site is named, and a site without the membership API shows its credits (#666)
+48a5f218351254820e5117cac17de8a27d5df666	gcp-ai 0.1.5: credits read per Chrome profile, per project's billing account and in yen, and a translated Console says so (kidchen94, #667)
+add66fc9543d5e18732b0c8ba3a295e754c3bddd	gcp-ai: the usage-options test asks no gcloud before the options are read (#667)
+95f37f46fa1ef573cf8e5a6d62a1a426b732f0fd	minimax 0.2.0: MiniMax web search and Matrix media tools (#671)
+1d2edbbf2e4e845e56c0a08ff1952282d7058b73	aelios: link the Aelios-project organization after the transfer (#674)
+4f3eddc25641f303fb1e881168993cb5700ac8df	cursor 0.2.40: a new user turn whose old native calls are all answered gets a retained Run (#672)
+1ed2f5544e19718511dec039e6a6e3805d82dd8b	minimax 0.2.1: a tool with no account named takes magpie's default account
+1dfdec29dcebb304e50ea723fc2060accdbc1b36	orcaterm 0.1.4: renew the WeChat token 90 minutes before it expires (#675)
+0b8cc01937b71eda1655eb1e19619bdc71bb32a6	codearts 0.3.2: a dated model keeps the name CodeArts gives it (#677)
+017a7ee3b2d60a3f48c12cd7970745c6fa3ee0bf	zcode 0.1.45: the daily claim reads the feed as the current client does (#678)
+8fc12a38b3770e5e86dba4f6bdaf28533b299086	zcode 0.1.46: sign in as ZCode 3.17.2 and take a Start Plan that starts later
+7ea611975a40675a6b8e70cb26bba2b4525304d0	tabbit: Tabbit (web.tabbit.com) as a provider, with live catalog, check-in and cycle usage (#673)
+5d679712f0d604196c2e513e915798fb62e5efd3	catpaw 0.1.3: models the vendor adds appear without a release (LongCat 2.5)
+6a75bbd43c56c7a1f92a814eea6c324966137428	zcode 0.1.47: a gift model goes out under ZCode's registry spelling, and a rested model says why
+7e3713233fc90867a6f603f32b209f2c38231b97	zcode 0.1.47: the Start Plan's prompt texts are ZCode 3.17.2's
+75cd0de91c60e2fea11b4327ab3d683a1de6a62b	catpaw 0.1.4: live models carry the client's multiplier and free badge
+97e9c2380448b17cc3c40dbb470c9f80499c834a	zcode 0.1.48: publish #682's 3.17.2 prompt texts (jinpy666) with 0.1.47's wire model spelling
+36a017ac9e151dbe215033d2e48efee49d9bbe16	zcode 0.1.49: a free-first refusal no longer answers the -Trial entry a local "quota exhausted" 429; free first gets a switch in magpie's provider editor
+d951674164fdf0118c8ed6860216cf45137b9d3d	agentcompass 0.1.0: intent, capability and quota routing as a gateway middleware (#670)
+016a86906202c57a215a3aa7146b6242ab03eaad	orcaterm 0.1.5: a refused renewal doesn't sign out a token that still has life (#675)
+fae4bc2e13b1aa37e9d181f5e9725ba9be422f36	codearts: tell the host the reasoning levels, and honour the caller's (#680)
+1820255222dead8dacffcf8814c905add63d9738	codearts 0.3.4: kimi-k3.1-pro takes medium (#683)
+f9f4bd2663dec8e5300e55f9f5bb29e4702bbf5d	registry: providers-hub adds AutoClaw (international and China) (#652)
+3b249dedac89f2fdb5868c97dad203bcc5429e55	registry: providers-hub lists Loomy (WeChat QR sign-in) at 0.10.0 (#687)
+f1421352d27f5ca425671d3d10667d467328f9e0	chat: the epub reader test retries a slow browser start instead of one 15s race (#684)
+3ec42d48d1c26eac41c52b36782ae1b76cf83861	README: the search hook, a template for a web search API from a plugin
+bf2dbd28f06cb5e8944d13d0aed61cb8a21b282b	zen-free: ZCode 3.17.2 workflow tool pairs go under other names (#694)
+c10862171862dadf8063e8c7e0c726fd451af7ba	sensenova 0.1.2: grant balance as a figure, expiry on until (#695)
+1865969e1fd7863541fc2c9dc4c38d8a91a70c33	zen-free 0.1.25: ZCode 3.17.2 workflow tool pairs go under other names (#693)
+c1a625d0d5310d8988bc07139ac2487bf4086e1c	qoder 0.2.60: a 429 with no quota in it shows Qoder's status, code and own reply (QwenWork flash through dsh: "All models failed")
+1a99e2c48b6f39c06c46ac1eb1152be57d66e750	qoder 0.2.60: the business record names the model (plugins#692, #638)
+f7e87877e0692b669a05125d21348178c40d0240	qoder 0.2.61: publishes 1a99e2c's business.model_key (#692, #638)

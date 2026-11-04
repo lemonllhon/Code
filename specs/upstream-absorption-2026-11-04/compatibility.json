@@ -1,0 +1,116 @@
+{
+  "scope": "String transforms only; no target vendor files, workers or product behavior changed. A match is not semantic or bundle verification.",
+  "target": "f7e87877e0692b669a05125d21348178c40d0240",
+  "results": [
+    {
+      "path": "cline/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "commandcode/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "cursor/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "cursor/native-session.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "devin/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "factory/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "factory/anthropic-tools.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "grok/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "kiro/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "minimax/index.mjs",
+      "baseline": "matched",
+      "target": "Pinned provider compatibility patch no longer matches"
+    },
+    {
+      "path": "mimo/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "qoder/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "trae/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "workbuddy/index.mjs",
+      "baseline": "matched",
+      "target": "Pinned provider compatibility patch no longer matches"
+    },
+    {
+      "path": "zcode/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "zcode/prompt.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "zed/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "zen-free/index.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "zen-free/provider.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "zen-free/models.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "zen-free/stream.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    },
+    {
+      "path": "zen-free/tool-response.mjs",
+      "baseline": "matched",
+      "target": "matched"
+    }
+  ]
+}
