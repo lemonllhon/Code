@@ -25,6 +25,11 @@ const pluginRoot = join(repoRoot, "apps/lcode-cli/packages/lemon-workflow-plugin
 const requiredPluginAssets = [
   ".lcode-plugin/plugin.json",
   "commands/lemon.md",
+  "commands/insights.md",
+  "skills/verifiable-delivery/SKILL.md",
+  "scripts/lcode-insights.mjs",
+  "scripts/insight-evaluation.mjs",
+  "scripts/insight-evidence.mjs",
   "skills/ponytail/SKILL.md",
   "skills/caveman/SKILL.md",
   "skills/dynamic-workflows/SKILL.md",
@@ -196,7 +201,7 @@ test("SEA embeds a complete lemon workflow content plugin", async () => {
       stagingDirectory,
     });
     const lemon = manifest.plugins.find((plugin) => plugin.name === "lemon-workflow");
-    assert.equal(lemon?.version, "0.1.0");
+    assert.equal(lemon?.version, "0.1.1");
     for (const relativePath of requiredPluginAssets) {
       assert.equal(
         lemon.files.some((file) => file.path === relativePath),
@@ -205,7 +210,7 @@ test("SEA embeds a complete lemon workflow content plugin", async () => {
       );
       assert.ok(
         assets[
-          `${seaOfficialPluginAssetPrefix}zcode-plugins-official/lemon-workflow/0.1.0/${relativePath}`
+          `${seaOfficialPluginAssetPrefix}zcode-plugins-official/lemon-workflow/0.1.1/${relativePath}`
         ],
       );
     }

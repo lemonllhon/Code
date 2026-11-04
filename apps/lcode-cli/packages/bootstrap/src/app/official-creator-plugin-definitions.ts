@@ -5,7 +5,7 @@ export const OFFICIAL_CREATOR_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinit
   {
     defaultEnabled: false,
     name: "lemon-video-studio",
-    version: "0.1.0",
+    version: "0.1.1",
     listing: {
       author: { name: "Lemon" },
       category: "creator-tools",

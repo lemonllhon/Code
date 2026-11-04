@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { link, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
@@ -61,7 +63,7 @@ async function probe(path, cwd) {
       "-format_whitelist",
       formatWhitelist,
       "-show_entries",
-      "format=duration:stream=codec_type,codec_name,width,height",
+      "format=duration:stream=codec_type,codec_name,width,height,r_frame_rate",
       "-of",
       "json",
       path,
@@ -111,14 +113,70 @@ function readTimeline(data) {
   return { size: sizes[data.aspect], frames, clips };
 }
 
+async function timelineAt(root, name) {
+  const file = await inputFile(root, name);
+  if ((await stat(file)).size > 64 * 1024) throw new Error("Timeline file is too large");
+  return readTimeline(JSON.parse(await readFile(file, "utf8")));
+}
+
+async function verifyMedia(path, cwd, expected) {
+  const before = await stat(path, { bigint: true });
+  const facts = await probe(path, cwd);
+  const [rate, denominator] = String(facts.video.r_frame_rate).split("/").map(Number);
+  const validSize = (expected ? [expected.size] : Object.values(sizes)).some(
+    ([width, height]) => width === facts.video.width && height === facts.video.height,
+  );
+  if (
+    !validSize ||
+    facts.video.codec_name !== "h264" ||
+    facts.audio?.codec_name !== "aac" ||
+    rate / denominator !== fps ||
+    facts.duration === null ||
+    facts.duration <= 0 ||
+    facts.duration > maxDuration + 0.15 ||
+    (expected && Math.abs(facts.duration - expected.frames / fps) > 0.15)
+  )
+    throw new Error("Rendered MP4 failed size, codec or duration validation");
+  // 探测元数据不能证明帧可解码；提交前和独立 QC 均完整解码，坏帧不能带着成功标记交付。
+  await run(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-nostdin",
+      "-xerror",
+      "-err_detect",
+      "explode",
+      "-protocol_whitelist",
+      "file,pipe",
+      "-format_whitelist",
+      formatWhitelist,
+      "-i",
+      path,
+      "-map",
+      "0:v:0",
+      "-map",
+      "0:a:0",
+      "-f",
+      "null",
+      "-",
+    ],
+    cwd,
+  );
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  const after = await stat(path, { bigint: true });
+  if (before.ino !== after.ino || before.size !== after.size || before.mtimeNs !== after.mtimeNs)
+    throw new Error("Media changed during validation");
+  return { verified: true, ...facts, bytes: Number(after.size), sha256: hash.digest("hex") };
+}
+
 async function render(root, timelineName, outputName) {
-  const timelineFile = await inputFile(root, timelineName);
-  if ((await stat(timelineFile)).size > 64 * 1024) throw new Error("Timeline file is too large");
   const {
     size: [width, height],
     frames,
     clips,
-  } = readTimeline(JSON.parse(await readFile(timelineFile, "utf8")));
+  } = await timelineAt(root, timelineName);
   const output = workspacePath(root, outputName);
   const outputDir = await realpath(dirname(output));
   assertWithinWorkspace(root, outputDir);
@@ -226,17 +284,7 @@ async function render(root, timelineName, outputName) {
       scratch,
     );
     const verified = join(scratch, "verified.mp4");
-    const facts = await probe(verified, scratch);
-    if (
-      facts.video.width !== width ||
-      facts.video.height !== height ||
-      facts.video.codec_name !== "h264" ||
-      facts.audio?.codec_name !== "aac" ||
-      facts.duration === null ||
-      Math.abs(facts.duration - frames / fps) > 0.15
-    ) {
-      throw new Error("Rendered MP4 failed size, codec or duration validation");
-    }
+    const facts = await verifyMedia(verified, scratch, { size: [width, height], frames });
     // 同一目录使用独占硬链接提交，避免并发渲染覆盖用户已有文件。
     await link(verified, join(outputDir, basename(output)));
     return { output: relative(root, output), ...facts };
@@ -253,9 +301,15 @@ try {
     result = await probe(await inputFile(root, first), root);
   } else if (command === "render" && first && second && !rest.length) {
     result = await render(root, first, second);
+  } else if (command === "verify" && first && !rest.length) {
+    result = await verifyMedia(
+      await inputFile(root, first),
+      root,
+      second ? await timelineAt(root, second) : undefined,
+    );
   } else {
     throw new Error(
-      "Usage: video-studio.mjs inspect <media> | render <timeline.json> <output.mp4>",
+      "Usage: video-studio.mjs inspect <media> | render <timeline.json> <output.mp4> | verify <media.mp4> [timeline.json]",
     );
   }
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");

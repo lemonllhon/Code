@@ -91,6 +91,11 @@ const OFFICIAL_LCODE_GUIDE_REQUIRED_SEED_PATHS = [
 
 const OFFICIAL_LEMON_WORKFLOW_REQUIRED_SEED_PATHS = [
   "commands/lemon.md",
+  "commands/insights.md",
+  "skills/verifiable-delivery/SKILL.md",
+  "scripts/lcode-insights.mjs",
+  "scripts/insight-evaluation.mjs",
+  "scripts/insight-evidence.mjs",
   "skills/ponytail/SKILL.md",
   "skills/caveman/SKILL.md",
   "skills/dynamic-workflows/SKILL.md",
@@ -285,7 +290,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../lemon-workflow-plugin",
       "../../../lemon-workflow-plugin",
     ],
-    version: "0.1.0",
+    version: "0.1.1",
   },
   {
     // 纯内容型插件（只有 commands + skills，无 MCP / 无系统依赖），默认启用，

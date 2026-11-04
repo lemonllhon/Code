@@ -137,7 +137,7 @@ const officialSeaPlugins = [
       "scripts/video-studio.mjs",
     ],
     rootPath: join("packages", "lemon-video-studio-plugin"),
-    version: "0.1.0",
+    version: "0.1.1",
   },
   {
     marketplace: "zcode-plugins-official",
@@ -146,6 +146,11 @@ const officialSeaPlugins = [
     requiresRuntime: false,
     requiredSeedPaths: [
       "commands/lemon.md",
+      "commands/insights.md",
+      "skills/verifiable-delivery/SKILL.md",
+      "scripts/lcode-insights.mjs",
+      "scripts/insight-evaluation.mjs",
+      "scripts/insight-evidence.mjs",
       "skills/ponytail/SKILL.md",
       "skills/caveman/SKILL.md",
       "skills/dynamic-workflows/SKILL.md",
@@ -153,7 +158,7 @@ const officialSeaPlugins = [
       "skills/dynamic-workflows/patterns.md",
     ],
     rootPath: join("packages", "lemon-workflow-plugin"),
-    version: "0.1.0",
+    version: "0.1.1",
   },
   {
     marketplace: "zcode-plugins-official",

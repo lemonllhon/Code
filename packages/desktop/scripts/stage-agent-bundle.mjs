@@ -49,6 +49,11 @@ const LEMON_PLUGIN_SOURCE_RELATIVE = "apps/lcode-cli/packages/lemon-workflow-plu
 const LEMON_PLUGIN_REQUIRED_PATHS = [
   ".lcode-plugin/plugin.json",
   "commands/lemon.md",
+  "commands/insights.md",
+  "skills/verifiable-delivery/SKILL.md",
+  "scripts/lcode-insights.mjs",
+  "scripts/insight-evaluation.mjs",
+  "scripts/insight-evidence.mjs",
   "skills/ponytail/SKILL.md",
   "skills/caveman/SKILL.md",
   "skills/dynamic-workflows/SKILL.md",

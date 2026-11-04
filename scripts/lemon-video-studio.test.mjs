@@ -77,7 +77,7 @@ test("SEA stages the video studio command, skill and renderer together", async (
     stagingDirectory,
   });
   const video = manifest.plugins.find((entry) => entry.name === "lemon-video-studio");
-  assert.equal(video?.version, "0.1.0");
+  assert.equal(video?.version, "0.1.1");
   for (const path of [
     "commands/video-studio.md",
     "skills/video-studio/SKILL.md",
@@ -152,6 +152,23 @@ test(
     assert.equal(result.audio.codec_name, "aac");
     assert.ok(Math.abs(result.duration - 1) < 0.1);
     const original = await readFile(join(cwd, "output.mp4"));
+    const verified = run(cwd, "verify", "output.mp4", "timeline.json");
+    assert.equal(verified.verified, true);
+    assert.equal(verified.bytes, original.length);
+    assert.match(verified.sha256, /^[a-f0-9]{64}$/);
+    const corrupted = Buffer.from(original);
+    const mdat = corrupted.indexOf(Buffer.from("mdat"));
+    assert.ok(mdat > 4);
+    const end = mdat - 4 + corrupted.readUInt32BE(mdat - 4);
+    corrupted.fill(255, end - Math.min(128, Math.floor((end - mdat - 4) / 4)), end);
+    await writeFile(join(cwd, "corrupted.mp4"), corrupted);
+    assert.equal(run(cwd, "inspect", "corrupted.mp4").video.width, 720);
+    assert.throws(() => run(cwd, "verify", "corrupted.mp4", "timeline.json"), /ffmpeg failed/);
+    await writeFile(
+      join(cwd, "wrong-timeline.json"),
+      JSON.stringify({ aspect: "16:9", clips: [{ source: "clip.mp4", duration: 1 }] }),
+    );
+    assert.throws(() => run(cwd, "verify", "output.mp4", "wrong-timeline.json"), /validation/);
     assert.throws(() => run(cwd, "render", "timeline.json", "output.mp4"), /exists/u);
     assert.deepEqual(await readFile(join(cwd, "output.mp4")), original);
   },
