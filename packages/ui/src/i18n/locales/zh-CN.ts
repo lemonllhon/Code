@@ -6799,6 +6799,8 @@ const zhCN: Record<string, string> = {
   "lcode.error.providerBusiness.3006": "当前模型不在可用范围内，请切换到允许的模型后重试。",
   "lcode.error.providerBusiness.3002": "请求过于频繁，请稍后重试。",
   "lcode.error.providerBusiness.3001": "请求参数错误，请检查输入后重试。",
+  "lcode.error.providerBusiness.walletRequestNotSupported":
+    "供应商拒绝了当前请求（wallet_request_not_supported）。请检查供应商通道配置，或切换通道后继续。",
   "lcode.error.providerBusiness.3007": "请求被网关安全校验拒绝，请稍后重试或联系支持。",
   "lcode.error.providerBusiness.3008": "当前系统繁忙，请切换模型、升级账户，或稍后再试。",
   "lcode.error.providerBusiness.3009": "当前系统繁忙，请切换模型、升级账户，或稍后再试。",

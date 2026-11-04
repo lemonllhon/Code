@@ -1,6 +1,7 @@
 import { getApiCallErrorData, getResponseHeaders, getStatusCode } from "./failure-inspection.js";
 import { getProviderBusinessCodeMapping } from "./failure-provider-business-codes.js";
 import { ProviderBusinessError } from "./model-execution.js";
+import { readWalletRequestRejection } from "./provider-request-rejection.js";
 
 const MAX_SAFE_PROVIDER_FIELD_CHARS = 1_000;
 
@@ -11,12 +12,14 @@ export function readMappedAiSdkProviderBusinessError(
   error: unknown,
 ): ProviderBusinessError | undefined {
   const data = asRecord(getApiCallErrorData(error));
+  const walletRejection = readWalletRequestRejection(data ?? error);
   const errorData = asRecord(data?.error) ?? asRecord(error);
   if (!errorData) return undefined;
 
   // OpenAI-compatible schema 的 code 比 type 更具体；例如 type 可能统一为
   // insufficient_quota，而 code 才区分余额或组织/项目消费上限。
   const providerCode = [
+    walletRejection?.providerCode,
     normalizeProviderCode(errorData.code),
     normalizeProviderCode(errorData.type),
   ].find(
@@ -30,12 +33,14 @@ export function readMappedAiSdkProviderBusinessError(
     providerCode,
     providerId: "unknown",
     providerKind: "openai-compatible",
-    providerMessage: stringValue(errorData.message),
+    providerMessage: walletRejection?.providerMessage ?? stringValue(errorData.message),
     providerRequestId: readProviderRequestId(data, errorData),
     responseBodySummary: summarizeAiSdkErrorData(data, errorData),
     responseHeaders: getResponseHeaders(error),
     responseStatus: statusCode,
-    statusCode,
+    // SSE 的 HTTP 200 是传输事实；业务拒绝仍按 400 分类，原状态单独保留。
+    statusCode:
+      walletRejection && (statusCode === undefined || statusCode < 400) ? 400 : statusCode,
   });
 }
 

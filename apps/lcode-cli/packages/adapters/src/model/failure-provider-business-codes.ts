@@ -8,6 +8,7 @@ import {
 } from "@lcode/contracts";
 
 import { isContentRefusalCode } from "@lcode/provider";
+import { WALLET_REQUEST_NOT_SUPPORTED } from "./provider-request-rejection.js";
 export {
   isRetryableProviderBusinessNetworkFailure,
   isRetryableProviderBusinessTimeoutFailure,
@@ -330,6 +331,14 @@ export function getProviderBusinessCodeMapping(
   providerCode: string,
   providerId?: string,
 ): ProviderBusinessCodeMapping | undefined {
+  // 这是供应商对请求的明确拒绝，不能在 HTTP 200 SSE 中落为 unknown 后被 workflow 无限重试。
+  if (providerCode === WALLET_REQUEST_NOT_SUPPORTED)
+    return {
+      code: ModelErrorCode.InvalidModelRequest,
+      reason: ModelFailureReasonValue.InvalidRequest,
+      retryReason: ModelRetryReasonValue.NetworkError,
+      retryable: false,
+    };
   // 原因：WorkBuddy 6004 是周期限额，现场被通用 429 重试 11 次；仅消费该供应商的结构化业务码。
   if (providerId === WORKBUDDY_PROVIDER_ID && providerCode === WORKBUDDY_FREQUENCY_LIMIT_CODE)
     return TERMINAL_RATE_LIMIT_MAPPING;

@@ -7107,6 +7107,8 @@ const enUS: Record<string, string> = {
     "The current model is not included in this plan. Switch to an allowed model and try again.",
   "lcode.error.providerBusiness.3002":
     "You're sending requests too quickly. Please try again later.",
+  "lcode.error.providerBusiness.walletRequestNotSupported":
+    "The provider rejected this request (wallet_request_not_supported). Check the provider connection configuration or switch connections before continuing.",
   "lcode.error.providerBusiness.3001":
     "The request parameters are invalid. Check the input and try again.",
   "lcode.error.providerBusiness.3007":

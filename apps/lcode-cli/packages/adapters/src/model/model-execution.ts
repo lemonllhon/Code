@@ -52,6 +52,7 @@ import { routingUsage } from "./routing-usage.js";
 import { createRoutingFeedback, routingFailure } from "./routing-feedback.js";
 import { sniffModelSseResponse } from "./model-sse-sniff.js";
 import { createApiKeyFailoverFetch, withApiKeyLease } from "./api-key-fetch.js";
+import { readWalletRequestRejection } from "./provider-request-rejection.js";
 export { createApiKeyFailoverFetch } from "./api-key-fetch.js";
 export type { ApiKeyFailoverState } from "./api-key-fetch.js";
 
@@ -974,6 +975,14 @@ export function readProviderBusinessFailureFromBody(body: unknown):
       providerCode: refusal,
       providerMessage: readProviderMessage(asRecord(record.response) ?? record),
       responseBodySummary: { error: { code: refusal } },
+      statusCode: 400,
+    };
+  const walletRejection = readWalletRequestRejection(record);
+  if (walletRejection)
+    return {
+      ...walletRejection,
+      providerRequestId: readProviderRequestId(record),
+      responseBodySummary: summarizeProviderBusinessBody(record),
       statusCode: 400,
     };
   const errorRecord = asRecord(record.error);

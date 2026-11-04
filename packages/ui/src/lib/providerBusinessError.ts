@@ -1,4 +1,9 @@
+import type { LCodeUiError } from "./lcodeUiError.js";
+
+const WALLET_REQUEST_NOT_SUPPORTED = "wallet_request_not_supported";
+
 const PROVIDER_BUSINESS_ERROR_CODES = [
+  WALLET_REQUEST_NOT_SUPPORTED,
   "1006",
   "1005",
   "3006",
@@ -23,6 +28,7 @@ export type ProviderBusinessErrorUiAction =
   | "upgrade";
 
 const PROVIDER_BUSINESS_ERROR_MESSAGE_IDS: Record<ProviderBusinessErrorCode, string> = {
+  [WALLET_REQUEST_NOT_SUPPORTED]: "lcode.error.providerBusiness.walletRequestNotSupported",
   "1006": "lcode.error.providerBusiness.1006",
   "1005": "lcode.error.providerBusiness.1005",
   "3006": "lcode.error.providerBusiness.3006",
@@ -41,6 +47,7 @@ const PROVIDER_BUSINESS_ERROR_UI_ACTIONS: Record<
   ProviderBusinessErrorCode,
   ProviderBusinessErrorUiAction | null
 > = {
+  [WALLET_REQUEST_NOT_SUPPORTED]: "switch-model",
   "1006": "login",
   "1005": "refresh-quota",
   "3006": "switch-model",
@@ -56,6 +63,31 @@ const PROVIDER_BUSINESS_ERROR_UI_ACTIONS: Record<
   "2007": "retry-later",
   "429": "retry-later",
 };
+
+export function resolveProviderBusinessErrorCode(error: LCodeUiError): string | undefined {
+  if (
+    error.code === WALLET_REQUEST_NOT_SUPPORTED ||
+    error.attribution?.providerErrorCode === WALLET_REQUEST_NOT_SUPPORTED ||
+    error.message.trim() === WALLET_REQUEST_NOT_SUPPORTED
+  )
+    return WALLET_REQUEST_NOT_SUPPORTED;
+  // 旧快照只有 `400: {JSON}`；仅在展示层读取完整错误信封，不能让文本推断影响执行重试。
+  const legacy = /^400:\s*(\{.*\})$/su.exec(error.message.trim());
+  if (legacy?.[1]) {
+    try {
+      const body = JSON.parse(legacy[1]);
+      const detail = body?.error ?? body;
+      if (
+        detail?.type === "invalid_request_error" &&
+        detail.message === WALLET_REQUEST_NOT_SUPPORTED
+      )
+        return WALLET_REQUEST_NOT_SUPPORTED;
+    } catch {
+      // 非 JSON 原样保留，不能让错误提示自身抛出解析异常。
+    }
+  }
+  return error.code;
+}
 
 export function isProviderBusinessErrorCode(
   code: string | undefined,

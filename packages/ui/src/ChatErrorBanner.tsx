@@ -26,7 +26,10 @@ import {
 import { cn } from "./components/lib/utils.js";
 import { toast } from "./components/ui/toast.js";
 import { useFeedbackStore } from "@/feedback/feedbackStore.js";
-import { getProviderBusinessErrorMessageId } from "@/lib/providerBusinessError.js";
+import {
+  getProviderBusinessErrorMessageId,
+  resolveProviderBusinessErrorCode,
+} from "@/lib/providerBusinessError.js";
 import { buildErrorFeedbackDescription } from "@/lib/errorFeedbackDraft.js";
 import { isSuspiciousEmptyModelResultMessage } from "@/lib/providerBusinessError.js";
 import type { LCodeUiError } from "@/lib/lcodeUiError.js";
@@ -75,7 +78,7 @@ export function resolveChatErrorBannerDisplayMessage(
   const routingMessage = formatRoutingErrorMessage(error, intl);
   if (routingMessage) return routingMessage;
 
-  const providerBusinessCode = error.code;
+  const providerBusinessCode = resolveProviderBusinessErrorCode(error);
   const providerBusinessMessageId = getProviderBusinessErrorMessageId(providerBusinessCode);
   if (providerBusinessMessageId) {
     return intl.formatMessage({ id: providerBusinessMessageId });
@@ -122,10 +125,17 @@ export function ChatErrorBanner({
   const actionButtonClassName = "shrink-0";
   const iconButtonClassName = "shrink-0";
   const modelConfigMissing = isModelConfigMissingError(error);
+  const walletRejected = resolveProviderBusinessErrorCode(error) === "wallet_request_not_supported";
   // 路由归因只是补充事实；不能覆盖明确的配置缺失错误，须与显示消息解析入口保持同一优先级。
   const routingMessage = modelConfigMissing ? undefined : formatRoutingErrorMessage(error, intl);
   const localizedErrorMessage = routingMessage ?? resolveChatErrorBannerDisplayMessage(error, intl);
-  const errorDetail = routingErrorDetail(error);
+  const originalDetail = routingErrorDetail(error);
+  // 本地化后仍需保留现场固定标识和原响应，否则复制提示无法继续关联供应商诊断。
+  const errorDetail = walletRejected
+    ? [error.message, "provider_code=wallet_request_not_supported", originalDetail]
+        .filter(Boolean)
+        .join("\n\n")
+    : originalDetail;
   const hookBlocked = error.code === "fault.runtime.hookBlocked";
   if (shouldSuppressChatErrorBanner(error)) {
     return null;
@@ -195,7 +205,8 @@ export function ChatErrorBanner({
         <div
           className={cn(
             "flex min-w-0 flex-1 items-center gap-2 text-ui-base text-foreground",
-            routingMessage && "basis-full",
+            // 长拒绝说明独占一行，避免手机上的操作按钮把正文挤成逐字换行。
+            (routingMessage || walletRejected) && "basis-full",
           )}
         >
           {hookBlocked ? (
@@ -210,7 +221,7 @@ export function ChatErrorBanner({
           <div
             className={cn(
               "min-w-0 font-medium",
-              routingMessage ? "whitespace-normal break-words" : "truncate",
+              routingMessage || walletRejected ? "whitespace-normal break-words" : "truncate",
             )}
             title={localizedErrorMessage}
           >
@@ -218,9 +229,8 @@ export function ChatErrorBanner({
           </div>
         </div>
 
-        {modelConfigMissing ? (
-          // OAuth 授权登录移除后，「开通编程套餐/升级」入口随之下线：
-          // 横幅只保留「配置模型」引导（specs/model-availability-banner.md）。
+        {modelConfigMissing || (walletRejected && onOpenModelSettings) ? (
+          // 配置缺失与通道拒绝都复用原模型设置入口，不另建会话配置写入路径。
           <Button
             type="button"
             variant="outline"
