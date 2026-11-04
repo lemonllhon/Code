@@ -902,6 +902,8 @@ export interface ProviderContextUsageSnapshot {
 }
 
 export interface RunModelTextRequestOptions {
+  /** 仅用于当前 step 的恢复判定；来自实际发出前的能力及预算投影。 */
+  onProviderMediaCount?: (count: number) => void;
   imageGenerationPrompt?: string;
   abortSignal?: AbortSignal;
   assistantMessageId: MessageId;

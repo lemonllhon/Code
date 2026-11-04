@@ -58,7 +58,7 @@ export async function closeRetryYieldRecoveryStepIfNeeded(
     assistantCreatedAt: number;
     assistantMessageId: MessageId;
     failedStepClosed: boolean;
-    finish?: "user_model_switch_recovered";
+    finish?: "user_model_switch_recovered" | "user_media_input_recovered";
     model: RegularTurnLoopState["model"];
     modelTraceContext: RegularTurnLoopState["turnTraceContext"];
   },

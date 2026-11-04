@@ -1321,7 +1321,11 @@ export const lcodeTurnStartedEventPayloadSchema = z
     attachments: z.array(jsonObjectSchema).optional(),
   })
   .strict();
-const lcodeTurnSteerSourceSchema = z.enum(["plan_approval_feedback", "workflow_refine_feedback"]);
+const lcodeTurnSteerSourceSchema = z.enum([
+  "plan_approval_feedback",
+  "workflow_refine_feedback",
+  "media_recovery_feedback",
+]);
 const lcodeTurnSteerCommandKindSchema = z.enum(["sendText", "sendGoalCommand", "compact"]);
 const lcodeTurnSteerDeliverySchema = z.enum(["queue", "guide"]);
 

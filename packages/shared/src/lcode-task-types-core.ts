@@ -430,7 +430,10 @@ export type LCodeStreamEvent = (
   | TaskStreamMirrorBatch
   | LCodeTaskSnapshotUpdated
 ) & { inputId?: InputId };
-export type LCodeTurnSteerSource = "plan_approval_feedback" | "workflow_refine_feedback";
+export type LCodeTurnSteerSource =
+  | "plan_approval_feedback"
+  | "workflow_refine_feedback"
+  | "media_recovery_feedback";
 export type LCodeTurnSteerCommandKind = "sendText" | "sendGoalCommand" | "compact";
 export interface LCodeTurnSteerQueued {
   type: "turn_steer_queued";

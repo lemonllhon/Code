@@ -63,6 +63,7 @@ export async function runModelTextRequest(
   const mediaProjection = projectMessagesForMediaBudget(capabilityProjection.messages, {
     latestRealUserMessageIndex: options.latestRealUserMessageIndex,
   });
+  options.onProviderMediaCount?.(mediaProjection.retainedMediaCount);
   logMediaBudgetProjection(this.logger, options.traceContext, mediaProjection, {
     event: "model.request.media_projection",
     message: "Model request media budget projection",

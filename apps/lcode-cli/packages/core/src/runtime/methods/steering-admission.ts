@@ -92,7 +92,12 @@ export async function steerTurn(
     currentScope && currentScope.kind !== "attachment" ? currentScope.message.content : undefined;
   const nextScopeText = request.intent?.projectContext
     ? formatProjectContextSnapshot(request.intent.projectContext)
-    : undefined;
+    : // 媒体恢复是当前 interaction 的文字反馈，不是重新选择项目范围的 Submission。
+      request.source === "media_recovery_feedback" &&
+        !request.intent &&
+        !request.attachments?.length
+      ? currentScopeText
+      : undefined;
   // 中文依据：guide 沿用当前轮工具权限；项目目录变更必须排队到下一轮，不能在执行中切换协作范围。
   const changedScope =
     (request.delivery ?? request.intent?.admittedDelivery) === "guide" &&

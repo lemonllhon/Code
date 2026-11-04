@@ -19,6 +19,7 @@ export type ModelStepOptions = {
 };
 
 export interface ModelStepExecution {
+  requestMediaCount?: number;
   assistantCreatedAt: number;
   assistantMessageId: MessageId;
   assistantPersistenceAnchor: ReturnType<typeof captureAssistantPersistenceAnchor>;

@@ -35,6 +35,7 @@ import {
   retainRetryYieldContinuation,
 } from "./turn-model-step-failover.js";
 import { recoverModelStepAfterContextExceeded } from "./turn-model-step-compact.js";
+import { tryWalletMediaRecovery } from "./wallet-media-recovery.js";
 
 export async function recoverFailedModelStep(
   this: AgentRuntimeInternal,
@@ -227,6 +228,24 @@ export async function recoverFailedModelStep(
     modelTraceContext,
     model,
   );
+  if (
+    await tryWalletMediaRecovery(this, state, execution, {
+      error: finalError,
+      partialText: latestStreamSnapshot.text,
+      safe: streamRecovery.failoverSafe,
+      failedRequestId,
+    })
+  ) {
+    await closeRetryYieldRecoveryStepIfNeeded.call(this, state, {
+      assistantCreatedAt,
+      assistantMessageId,
+      failedStepClosed: false,
+      finish: "user_media_input_recovered",
+      model,
+      modelTraceContext,
+    });
+    return "continue";
+  }
   if (isModelContextExceededError(finalError)) {
     if (
       await recoverModelStepAfterContextExceeded.call(
