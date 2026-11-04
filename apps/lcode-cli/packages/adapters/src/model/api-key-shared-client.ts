@@ -128,7 +128,9 @@ export class ApiKeySharedQuotaClient {
           if (status >= 400) {
             const hint = readRateLimitHint(headers);
             const feedback = {
-              outcome: "failed" as const,
+              // 响应头只证明 HTTP 状态，Runner 尚未提交最终结果。提前 failed 会让
+              // 超过 TTL 的租约在 end 后退休，随后 observeUsage 错报 owner-stale。
+              outcome: "unknown" as const,
               statusCode: status,
               retryAfterMs: hint.delayMs,
               ...(hint.resetAt === undefined ? {} : { quotaResetAt: hint.resetAt }),

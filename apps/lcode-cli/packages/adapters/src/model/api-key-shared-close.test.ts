@@ -36,6 +36,51 @@ const request = (attemptId: string, createdAt: number): SharedQuotaInput => ({
   ],
 });
 
+for (const status of [502, 429])
+  for (const physicalFirst of [true, false])
+    test(`HTTP ${status} header feedback and long request finalization physicalFirst=${physicalFirst}`, async (t) => {
+      const directory = await mkdtemp(join(tmpdir(), "lcode-shared-header-"));
+      t.after(() => rm(directory, { recursive: true, force: true }));
+      let now = 0;
+      const owner = new FileSharedQuotaCoordinator(directory, { now: () => now });
+      const client = new ApiKeySharedQuotaClient(owner);
+      const lease = await client.prepare("fixture", {
+        key: { id: "fixture", apiKey: "synthetic" },
+        sharedQuotaInput: request("long-error", now),
+        observe() {},
+        release() {},
+        end() {},
+        observeUsage() {},
+      } as unknown as ApiKeyLease);
+      await lease.admit!();
+      now = LONG_REQUEST_MS;
+      lease.observe(status, new Headers({ "retry-after": "1", "x-ratelimit-scope": "provider" }));
+      await lease.flushRouting!();
+      await assert.rejects(owner.reserve(request("early-retry", now)), /route-cooling/);
+      const report = () =>
+        lease.observeUsage!({
+          outcome: "failed",
+          statusCode: status,
+          retryAfterMs: PROBE_RETRY_DELAY_MS,
+          rateLimitScope: "provider",
+        });
+      if (physicalFirst) lease.end!(false);
+      else report();
+      await lease.flushRouting!();
+      if (physicalFirst) report();
+      else lease.end!(false);
+      lease.release();
+      await lease.flushRouting!();
+      await client.drain();
+      assert.equal(client.diagnostics().failedLeases, 0);
+      const view = await owner.inspect("fixture", "team");
+      assert.equal(view.inFlight, 0);
+      assert.equal(view.resources[0]!.available, 90, "failed unknown usage is not refunded");
+      now += PROBE_RETRY_DELAY_MS;
+      const retry = await owner.reserve(request("explicit-retry", now));
+      await owner.cancel(retry);
+    });
+
 for (const scope of ["provider", "model"] as const)
   for (const physicalFirst of [false, true])
     for (const feedback of ["runner", "release"] as const)
