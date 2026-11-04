@@ -22,9 +22,9 @@ const COMMON = [
 const CHANNEL_FIELDS: Record<string, string[]> = {
   codex: ["clientId", "modelInstructions"],
   "chatgpt-api": ["clientId"],
-  copilot: ["apiBase", "copilotMode", "host", "sessionToken", "sessionExpires"],
-  gemini: ["projectId", "projectReady", "paidTier", "tier"],
-  antigravity: ["projectId", "projectReady", "paidTier", "tier"],
+  copilot: ["nativeSubjectId", "apiBase", "copilotMode", "host", "sessionToken", "sessionExpires"],
+  gemini: ["nativeSubjectId", "projectId", "projectReady", "paidTier", "tier"],
+  antigravity: ["nativeSubjectId", "projectId", "projectReady", "paidTier", "tier"],
   claude: ["claudeCredentials"],
 };
 /** 本地路径与设备身份不能作为可移植授权；未声明渠道只恢复账号信息并要求重新授权。 */

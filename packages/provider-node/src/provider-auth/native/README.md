@@ -1,5 +1,11 @@
 # Native provider adapters: source and license
 
+The 2026-11-04 review adapts Codex device authorization from Magpie
+`e17b6cefc7b25c19d1e522f9e8a9626bf68912d9`,
+`internal/provider/codex_device_signin.go` (change `12599e9cd`).
+`openai-device.ts` uses the existing Host authorization attempt and credential
+commit path; cancellation, single-flight completion and fixtures are LCode work.
+
 The 2026-11-02 review adds Copilot catalog and authorization facts, using Magpie
 `541102eba26084476d7a2feba09b66279ef2af0b` (`internal/provider/account.go`,
 change `021a75762`) and plugins `53d48137437a6793b798ae26ffab0c0e1d84851a`

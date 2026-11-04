@@ -139,7 +139,11 @@ async function current(site, client, auth) {`,
       'const hostTurn = headers.get("x-lcode-workbuddy-turn") || ""\n            headers.delete("x-lcode-workbuddy-turn")\n            let ids = attendChat(headers, chat, session, who, hostTurn)',
     );
     // 不读取 Magpie 的外部账本；本地观测只由 Host 的既有 usage 服务提供。
-    source = replacePinned(source, "const rows = freeWindowRows(account)", "const rows = null");
+    source = replacePinned(
+      source,
+      "const rows = freeWindowRows(account, Date.now(), process.cwd(), process.env, homedir(), win)",
+      "const rows = null",
+    );
     source = replacePinned(
       source,
       'import { gzipSync } from "node:zlib"',

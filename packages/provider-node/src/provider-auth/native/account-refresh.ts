@@ -15,6 +15,7 @@ export class NativeAccountRefresh {
     private readonly options: {
       lifetime: AbortSignal;
       localIO: LocalIO;
+      verifyLocal?(grant: AuthGrant, signal: AbortSignal): Promise<AuthGrant>;
       isFresh(grant: AuthGrant): boolean;
       missingRefreshMessage: string;
       exchange(grant: AuthGrant, signal: AbortSignal): Promise<AuthGrant>;
@@ -39,7 +40,12 @@ export class NativeAccountRefresh {
       return current;
     };
     if (bound && this.flight) return join();
-    const grant = await followLocal(await requireGrant(context), this.options.localIO, caller);
+    const grant = await followLocal(
+      await requireGrant(context),
+      this.options.localIO,
+      caller,
+      this.options.verifyLocal,
+    );
     caller.throwIfAborted();
     if (bound && this.flight) return join();
     if (!force && this.options.isFresh(grant)) return grant;

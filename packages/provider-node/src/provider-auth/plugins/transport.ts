@@ -42,6 +42,8 @@ export class PluginWorkerTransport {
       dependencies.worker ??
       new Worker(PLUGIN_WORKER_SOURCE, {
         eval: true,
+        // 完整 JS bundle 不需要宿主 loader；继承 tsx/preload 会重复启动编译器，甚至执行宿主专用代码。
+        execArgv: [],
         workerData: {
           channel,
           ...(fixtureOrigin ? { fixtureOrigin, fixtureH2Origin, fixtureLocalHome } : {}),
@@ -104,6 +106,7 @@ export class PluginWorkerTransport {
             body,
           },
           requestSessionKey: context?.requestSessionKey,
+          requestWorkspaceKey: context?.requestWorkspaceKey,
           requestTurnKey: context?.requestTurnKey,
         },
         context,

@@ -183,8 +183,19 @@ for (const channel of ["qoder", "qoder-cn"])
 for (const outcome of [0, 1003, 3007, "malformed"])
   test(`ZCode gift claim ${outcome} keeps strict side effects without inventing reward`, async (t) => {
     const f = await fixture(t, "zai", ({ path, body }) =>
-      path.includes("/billing/preview")
-        ? { json: { code: 0, data: { plans: [{ plan_id: "first" }, { plan_id: "second" }] } } }
+      path.includes("/marketing/touch")
+        ? {
+            json: {
+              code: 0,
+              data: {
+                deliveries: ["first", "second"].map((id) => ({
+                  banner: {
+                    buttons: [{ action: { type: "claim_zcode_plan", args: { plan_id: id } } }],
+                  },
+                })),
+              },
+            },
+          }
         : path.includes("/billing/claim")
           ? JSON.parse(body).plan_id === "first"
             ? { json: { code: 0 } }

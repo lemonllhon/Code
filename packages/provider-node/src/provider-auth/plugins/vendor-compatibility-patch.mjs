@@ -3,10 +3,14 @@ import { patchMiniMaxCheckin } from "./vendor-minimax-checkin-patch.mjs";
 import { patchCurrentProvider } from "./vendor-current-provider-patch.mjs";
 import { patchMiMoQuotaBillingPath } from "./vendor-quota-semantics-patch.mjs";
 import { patchOctoberProvider } from "./vendor-oauth-20261030-patch.mjs";
+import { patchNovemberProvider } from "./vendor-november-patch.mjs";
+import { patchZenWorkspace } from "./vendor-zen-workspace-patch.mjs";
 
 /** 固定源码先验证哈希；新版已吸收的 schema/images/prompt 修复不再注入旧分支。 */
 export function applyProviderCompatibility(path, source) {
   source = source.replaceAll("\r\n", "\n");
+  source = patchNovemberProvider(path, source);
+  source = patchZenWorkspace(path, source);
   if (path === "minimax/index.mjs") return patchMiniMaxCheckin(source);
   if (path === "mimo/index.mjs") return patchMiMoQuotaBillingPath(source);
   const october = patchOctoberProvider(path, source);

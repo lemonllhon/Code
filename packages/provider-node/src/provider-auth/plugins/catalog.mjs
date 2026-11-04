@@ -1,21 +1,10 @@
-import { ClinePlugin } from "../vendor/cline/index.mjs.source";
-import { CommandCodePlugin } from "../vendor/commandcode/index.mjs.source";
-import { CursorAuthPlugin } from "../vendor/cursor/index.mjs.source";
-import { DevinAuthPlugin } from "../vendor/devin/index.mjs.source";
-import { FactoryAuthPlugin } from "../vendor/factory/index.mjs.source";
-import { GrokAuthPlugin } from "../vendor/grok/index.mjs.source";
-import { KiroAuthPlugin } from "../vendor/kiro/index.mjs.source";
-import {
-  MiniMaxCodeAuthPlugin,
-  MiniMaxCodeGlobalAuthPlugin,
-} from "../vendor/minimax/index.mjs.source";
-import { MimoAuthPlugin } from "../vendor/mimo/index.mjs.source";
-import { QoderAuthPlugin, QoderCNAuthPlugin } from "../vendor/qoder/index.mjs.source";
-import { TraeCNAuthPlugin, TraeGlobalAuthPlugin } from "../vendor/trae/index.mjs.source";
-import { WorkBuddyAuthPlugin, WorkBuddyAIAuthPlugin } from "../vendor/workbuddy/index.mjs.source";
 import { ZCodeAuthPlugin, _internal as zcodeInternal } from "../vendor/zcode/index.mjs.source";
-import { ZedAuthPlugin } from "../vendor/zed/index.mjs.source";
-import { ZenFreePlugin } from "../vendor/zen-free/index.mjs.source";
+
+// 一个账号只初始化自己的供应商；完整静态 bundle 不等于要执行所有 vendor 的模块副作用。
+const lazy =
+  (load, name) =>
+  async (...args) =>
+    (await load())[name](...args);
 
 async function zcodePlugin(options) {
   const hooks = await ZCodeAuthPlugin(options);
@@ -26,26 +15,35 @@ async function zcodePlugin(options) {
 }
 
 export const plugins = {
-  cline: ClinePlugin,
-  "commandcode-plan": CommandCodePlugin,
-  cursor: CursorAuthPlugin,
-  devin: DevinAuthPlugin,
-  factory: FactoryAuthPlugin,
-  grok: GrokAuthPlugin,
-  kiro: KiroAuthPlugin,
-  "minimax-code": MiniMaxCodeAuthPlugin,
-  "minimax-code-global": MiniMaxCodeGlobalAuthPlugin,
-  "mimo-app": MimoAuthPlugin,
-  qoder: QoderAuthPlugin,
-  "qoder-cn": QoderCNAuthPlugin,
-  "trae-cn": TraeCNAuthPlugin,
-  "trae-global": TraeGlobalAuthPlugin,
-  workbuddy: WorkBuddyAuthPlugin,
-  "workbuddy-ai": WorkBuddyAIAuthPlugin,
+  cline: lazy(() => import("../vendor/cline/index.mjs.source"), "ClinePlugin"),
+  "commandcode-plan": lazy(
+    () => import("../vendor/commandcode/index.mjs.source"),
+    "CommandCodePlugin",
+  ),
+  cursor: lazy(() => import("../vendor/cursor/index.mjs.source"), "CursorAuthPlugin"),
+  devin: lazy(() => import("../vendor/devin/index.mjs.source"), "DevinAuthPlugin"),
+  factory: lazy(() => import("../vendor/factory/index.mjs.source"), "FactoryAuthPlugin"),
+  grok: lazy(() => import("../vendor/grok/index.mjs.source"), "GrokAuthPlugin"),
+  kiro: lazy(() => import("../vendor/kiro/index.mjs.source"), "KiroAuthPlugin"),
+  "minimax-code": lazy(() => import("../vendor/minimax/index.mjs.source"), "MiniMaxCodeAuthPlugin"),
+  "minimax-code-global": lazy(
+    () => import("../vendor/minimax/index.mjs.source"),
+    "MiniMaxCodeGlobalAuthPlugin",
+  ),
+  "mimo-app": lazy(() => import("../vendor/mimo/index.mjs.source"), "MimoAuthPlugin"),
+  qoder: lazy(() => import("../vendor/qoder/index.mjs.source"), "QoderAuthPlugin"),
+  "qoder-cn": lazy(() => import("../vendor/qoder/index.mjs.source"), "QoderCNAuthPlugin"),
+  "trae-cn": lazy(() => import("../vendor/trae/index.mjs.source"), "TraeCNAuthPlugin"),
+  "trae-global": lazy(() => import("../vendor/trae/index.mjs.source"), "TraeGlobalAuthPlugin"),
+  workbuddy: lazy(() => import("../vendor/workbuddy/index.mjs.source"), "WorkBuddyAuthPlugin"),
+  "workbuddy-ai": lazy(
+    () => import("../vendor/workbuddy/index.mjs.source"),
+    "WorkBuddyAIAuthPlugin",
+  ),
   bigmodel: zcodePlugin,
   zai: zcodePlugin,
-  zed: ZedAuthPlugin,
-  "opencode-zen-free": ZenFreePlugin,
+  zed: lazy(() => import("../vendor/zed/index.mjs.source"), "ZedAuthPlugin"),
+  "opencode-zen-free": lazy(() => import("../vendor/zen-free/index.mjs.source"), "ZenFreePlugin"),
 };
 
 export function assertGrantChannel(channel, grant) {

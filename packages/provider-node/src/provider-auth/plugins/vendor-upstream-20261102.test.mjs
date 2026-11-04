@@ -65,10 +65,11 @@ test("Cursor free grants distinguish CLI, expired and model-scoped credits", asy
   assert.equal(result.windows[0].aside, true);
 });
 
-test("ZCode empty preview and banner claims are different from unreadable lists", async () => {
-  const m = await load("zcode/index.mjs", ["previewPlans", "touchPlans"]);
-  assert.deepEqual(m.previewPlans(undefined), []);
-  assert.equal(m.previewPlans({ plans: "invalid" }), null);
+test("ZCode empty marketing feeds differ from unreadable lists and banner claims", async () => {
+  // 3.17.2 只读营销 feed；保留空/未知/可领取的行为断言，移除已撤销的 preview 端点假设。
+  const m = await load("zcode/index.mjs", ["touchPlans"]);
+  assert.deepEqual(m.touchPlans(undefined), []);
+  assert.equal(m.touchPlans({ deliveries: "invalid" }), null);
   assert.deepEqual(
     m.touchPlans({
       deliveries: [

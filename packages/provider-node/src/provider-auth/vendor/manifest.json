@@ -18,43 +18,43 @@
     {
       "directory": "commandcode",
       "name": "@magpie-community/opencode-commandcode-auth",
-      "version": "0.1.21",
-      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
+      "version": "0.1.23",
+      "revision": "f7e87877e0692b669a05125d21348178c40d0240",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "35855002977fb32191210d13225b67e090b61149d113c0f35ccc3e85bfcffeac"
+          "sha256": "7fc55b44eadfcc624c120e85fe7c9318eba71efbf217b73299674d35481bd614"
         }
       ]
     },
     {
       "directory": "cursor",
       "name": "@magpie-community/opencode-cursor-auth",
-      "version": "0.2.37",
-      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
+      "version": "0.2.40",
+      "revision": "f7e87877e0692b669a05125d21348178c40d0240",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "bd8f7f8672b4659a8b2b15ce01fcef895b319a3e58da66ed6f0a4722dccb5d86"
+          "sha256": "83c87cfdd1f12fd5eb942b69318c0010e6bd9652523df322cff0ec772e9daad1"
         },
         {
           "file": "native-session.mjs.source",
-          "sha256": "a4d3b50bbe5fcc5e72722044fa316f4c5f44e7d1327e69da42328939ed6d7add"
+          "sha256": "3a9325c8d2a127f58b22d9d12ac9777cde0ed194ffa850b7d681b7bdd9fad74b"
         }
       ]
     },
     {
       "directory": "devin",
       "name": "@magpie-community/opencode-devin-auth",
-      "version": "0.1.32",
-      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
+      "version": "0.1.35",
+      "revision": "f7e87877e0692b669a05125d21348178c40d0240",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "7255ae3d2c77365a191bfae0bcf06036033c367619541508ce1df2a15da03698"
+          "sha256": "655c2ee36d8e8e2ae7af31e41d489f938d9f2d3f5b6e7b0e9da605d1b1b2adce"
         }
       ]
     },
@@ -104,13 +104,13 @@
     {
       "directory": "minimax",
       "name": "@magpie-community/opencode-minimax-auth",
-      "version": "0.1.7",
-      "revision": "8ebbaa58809057ec8f0955403c3bb9be55267017",
+      "version": "0.1.9",
+      "revision": "067f4503ceb23df29b4a06ca2cf7d01d87342710",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "89f9b8b19cf6fd1afb84d3131661d29de85ff74bf8613d3b73ee0db356a65b70"
+          "sha256": "73c1f95674c0e0e64cce1fb9806ad6a4ec03e3513bf2eb25f800a10cfb8ef0b8"
         }
       ]
     },
@@ -130,13 +130,13 @@
     {
       "directory": "qoder",
       "name": "@magpie-community/opencode-qoder-auth",
-      "version": "0.2.52",
-      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
+      "version": "0.2.61",
+      "revision": "f7e87877e0692b669a05125d21348178c40d0240",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "063c54510a964047e4d21648553f4d2844123a0f43bb2b25004aade840ee0597"
+          "sha256": "232a269dbb2728407b6578fe65a9d1c29d9febfdf9419e42621b34368579d06f"
         }
       ]
     },
@@ -156,71 +156,72 @@
     {
       "directory": "workbuddy",
       "name": "@magpie-community/opencode-workbuddy-auth",
-      "version": "0.2.11",
-      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
+      "version": "0.2.20",
+      "revision": "f7e87877e0692b669a05125d21348178c40d0240",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "e96bdfb39faac4c975aa1020b1d5340d1265614864a731d58dbfbfc0c721ed96"
+          "sha256": "01d415568a83fe66caa6155fd693b8b80ab39015051285d97e9dd1fa5dd93723"
         }
       ]
     },
     {
       "directory": "zcode",
       "name": "@magpie-community/opencode-zcode-auth",
-      "version": "0.1.41",
-      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
+      "version": "0.1.49",
+      "revision": "f7e87877e0692b669a05125d21348178c40d0240",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "393007e5987d01de3e0c65095e168906616e25243c8477ed1a39feb642e241f2"
+          "sha256": "0347df88346dc888fb426437f57dc5d068f81b632be118244315bc7722a57929"
         },
         {
           "file": "prompt.mjs.source",
-          "sha256": "d33385ed84db77b7fc9fec59c9779d8dc4663be678fc3f6eef884d026d5df2ca"
+          "sha256": "d0032db8a3560bfba3ecce34ed8513268dc6d3ad9192f50775285da1fc26b527"
         }
       ]
     },
     {
       "directory": "zed",
       "name": "@magpie-community/opencode-zed-auth",
-      "version": "0.1.14",
-      "revision": "53d48137437a6793b798ae26ffab0c0e1d84851a",
+      "version": "0.1.16",
+      "revision": "f7e87877e0692b669a05125d21348178c40d0240",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "9daaa4593ed94b81e45ae603be5dafefee05ab6c9c9569edfa36a49c506ef005"
+          "sha256": "5bd06a05eb650b9466503fa547921c109ab0e1bb02965ac90aac7d6f13cae370"
         }
       ]
     },
     {
       "directory": "zen-free",
       "name": "@magpie-community/opencode-zen-free-auth",
-      "version": "0.1.7",
+      "version": "0.1.25",
+      "revision": "f7e87877e0692b669a05125d21348178c40d0240",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "8ceef8ac0261046d9f04cf384ec96ac3c6d3afe35a7d0a67d9d94202e5c0e4b6"
+          "sha256": "6adb7ddc2634f97447abaf78d2f121e280cbf51fe19d33a261d48b90c0d7432f"
         },
         {
           "file": "provider.mjs.source",
-          "sha256": "536e9d505e247e65f01869e2128bd32f8bc027a0f9d1cac8a339e80c3d330d11"
+          "sha256": "ff841c9277ee328168b8d70d2d3960880f17e1fa02606e0074ceee43c533c5af"
         },
         {
           "file": "models.mjs.source",
-          "sha256": "599ae877e6df506ed223c0070c1b2b881047cc545663bd4c2492b9694e551c3f"
+          "sha256": "94a2617c67c34f41161fb0f742efc5726ca48b2c1bf430aeb5ccc2cb34ef56a1"
         },
         {
           "file": "stream.mjs.source",
-          "sha256": "954fc3f48fb8098f0e80b4d77a2ffdb5a41f868cb7e329166a1de7ee8edda827"
+          "sha256": "d55af1d15b7f1481c4ab3df65b79e25020dcdfbbe26d9751d1ccdbbdd52c107f"
         },
         {
           "file": "tool-response.mjs.source",
-          "sha256": "01a683a350a4c186bdabcaa42758303bbc430a07d5f11c8d164bc64147445275"
+          "sha256": "93f37e4a1819667b15a093946708b799bb1c7fe4d6aadaacd757a305825cb891"
         }
       ]
     }

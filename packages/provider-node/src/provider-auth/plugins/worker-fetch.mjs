@@ -1,6 +1,6 @@
 import { geminiRequest, codeAssistResponse } from "../native/google-wire.ts";
 import { prepareToolSchemas } from "../native/tool-schema.ts";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 export async function fetchPluginModel({
   channel,
@@ -10,6 +10,7 @@ export async function fetchPluginModel({
   model,
   request: r,
   requestSessionKey,
+  requestWorkspaceKey,
   requestTurnKey,
   signal,
   singleAttempt,
@@ -48,6 +49,23 @@ export async function fetchPluginModel({
   }
   const sessionID = headers.get("x-lcode-session-id");
   headers.delete("x-lcode-session-id");
+  if (channel === "opencode-zen-free") {
+    // 厂商项目和会话只接受原 Host 的身份事实，调用者 header 不能探测或借用其他工作区。
+    for (const key of [
+      "x-opencode-project",
+      "x-opencode-session",
+      "x-opencode-session-id",
+      "x-session-affinity",
+      "x-session-id",
+    ])
+      headers.delete(key);
+    headers.set(
+      "x-opencode-project",
+      createHash("sha256")
+        .update(requestWorkspaceKey?.trim() || randomUUID())
+        .digest("hex"),
+    );
+  }
   // 使用 Host 原会话事实，不能按首条提示词把不同 workspace/session 合成同一厂商会话。
   if ((channel === "qoder" || channel === "qoder-cn") && requestSessionKey?.trim()) {
     payload.prompt_cache_key = requestSessionKey;
@@ -82,11 +100,14 @@ export async function fetchPluginModel({
     "trae-global",
     "workbuddy",
     "workbuddy-ai",
+    "opencode-zen-free",
   ].includes(channel);
   const providerSession =
     scopedChannel && requestSessionKey?.trim()
       ? createHash("sha256").update(requestSessionKey).digest("hex")
-      : sessionID;
+      : channel === "opencode-zen-free"
+        ? randomUUID()
+        : sessionID;
   if (providerSession && hooks["chat.headers"]) {
     const output = { headers: {} };
     await hooks["chat.headers"](

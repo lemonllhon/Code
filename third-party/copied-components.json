@@ -372,11 +372,11 @@
   },
   {
     "id": "Magpie Zen Free plugin original notice",
-    "referenceRevision": "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a",
-    "source": "https://raw.githubusercontent.com/magpie-community/plugins/5d5d86e2251169e0f5c0fd7a884957ac2dbe184a/packages/zen-free/LICENSE",
+    "referenceRevision": "f7e87877e0692b669a05125d21348178c40d0240",
+    "source": "https://raw.githubusercontent.com/magpie-community/plugins/f7e87877e0692b669a05125d21348178c40d0240/packages/zen-free/LICENSE",
     "file": "packages/provider-node/src/provider-auth/vendor/zen-free/LICENSE",
-    "sha256": "170ca82fa4255729a826c5eb9abf3f0e0d2e3dde84f024accb5b806473c4ba68",
-    "importRevision": "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a",
+    "sha256": "6b2b358f765653fcbc0fe30c0f185bed7d59c7831af1f1359a6780c2beac67ec",
+    "importRevision": "f7e87877e0692b669a05125d21348178c40d0240",
     "provenance": "Package-specific MIT notice copied from the pinned plugins repository, retaining its original xiaozhou26 attribution.",
     "roots": ["packages/provider-node/src/provider-auth/vendor/zen-free"],
     "scope": "Vendored Zen Free runtime modules and the corresponding portions of the generated worker.",
@@ -718,6 +718,18 @@
     ],
     "roots": ["apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts"],
     "scope": "Upstream-derived portions only; LCode-specific changes and new behavior are local adaptations. Generated user source is not treated as installed or capability-verified.",
+    "license": "MIT"
+  },
+  {
+    "id": "Magpie Codex device authorization 2026-11-04",
+    "referenceRevision": "e17b6cefc7b25c19d1e522f9e8a9626bf68912d9",
+    "importRevision": "e17b6cefc7b25c19d1e522f9e8a9626bf68912d9",
+    "source": "https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/native/LICENSE.magpie",
+    "sha256": "79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572",
+    "roots": ["packages/provider-node/src/provider-auth/native/openai-device.ts"],
+    "provenance": "TypeScript protocol adaptation from internal/provider/codex_device_signin.go (12599e9cd); Host attempt ownership, cancellation, single-flight completion and regression fixtures are local implementations.",
+    "scope": "Codex device authorization protocol only; no gateway, credential store or independent session runtime is imported.",
     "license": "MIT"
   }
 ]

@@ -74,6 +74,9 @@ const copy = (intl: IntlInstance, key: string, values?: Record<string, string | 
   intl.formatMessage({ id: `settings.oauth.copy.${key}` }, values);
 
 function localizeField(field: ProviderAccountField, intl: IntlInstance): ProviderAccountField {
+  // CPA 的文件路径说明还包含轮换约束，不能只翻译方法名而遗失导入后的使用边界。
+  if (field.key === "path" && field.label.startsWith("Path to the CPA xAI account JSON."))
+    return { ...field, label: copy(intl, "cpaPath") };
   const labels: Readonly<Record<string, string>> = {
     key: "key",
     credentials: "credentials",
@@ -81,6 +84,11 @@ function localizeField(field: ProviderAccountField, intl: IntlInstance): Provide
     host: "host",
     projectId: "project",
     vpc: "vpc",
+    loginMethod: "loginMethod",
+    startUrl: "startUrl",
+    region: "region",
+    pat: "pat",
+    dedicated: "dedicated",
   };
   const label = labels[field.key];
   if (!label) return field;
@@ -129,9 +137,12 @@ export function localizeAuthorizationChannel(
               ? "kiroBrowser"
               : channel.id === "qoder-cn" && method.id === "1"
                 ? "vpcBrowser"
-                : ["factory", "grok", "copilot"].includes(channel.id)
-                  ? "deviceBrowser"
-                  : "browser";
+                : channel.id === "qoder-cn" && method.id === "2"
+                  ? "dedicatedBrowser"
+                  : ["factory", "grok", "copilot"].includes(channel.id) ||
+                      (channel.id === "codex" && method.id === "device")
+                    ? "deviceBrowser"
+                    : "browser";
         label = copy(intl, key, { provider });
         if (["workbuddy", "workbuddy-ai"].includes(channel.id))
           description = copy(intl, "description.workbuddyBrowser", { provider });
@@ -178,6 +189,7 @@ export function localizeAuthorizationInstructions(
   }
   // 验证码来自本次challenge；仅匹配固定上游模板，保留完整值，未知格式继续显示原步骤。
   const codePatterns: Readonly<Record<string, RegExp>> = {
+    codex: /^Enter code: (.+)$/u,
     copilot: /^Enter code: (.+)$/u,
     factory: /^Confirm the code (.+) on Factory's page$/u,
     cline: /^Approve the sign-in in the browser — the code is (.+)\.$/u,

@@ -1,5 +1,7 @@
 import { prepareResponses } from "./openai-request.js";
 import { OpenAIRefresh } from "./openai-refresh.js";
+import { tokenGrant, type OpenAIChannel } from "./openai-grant.js";
+import { codexDeviceChallenge } from "./openai-device.js";
 export { prepareResponses } from "./openai-request.js";
 import { randomBytes } from "node:crypto";
 import type {
@@ -17,7 +19,6 @@ import { defaultLocalIO, type LocalIO } from "./local-io.js";
 import { openAIIdentity } from "./identity.js";
 import {
   checkEndpoint,
-  expires,
   importedGrant,
   joinedSignal,
   json,
@@ -29,7 +30,6 @@ import {
   sseData,
   text,
   type Fetcher,
-  type Json,
 } from "./common.js";
 
 const CODEX_CLIENT = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -37,7 +37,6 @@ const CODEX_BASE = "https://chatgpt.com/backend-api/codex";
 const API_BASE = "https://api.openai.com/v1";
 const AUTH = "https://auth.openai.com";
 const VERSION = "0.159.0";
-type OpenAIChannel = "codex" | "chatgpt-api";
 
 export class OpenAIAuthDriver implements AuthDriver {
   readonly routingSingleAttempt = true;
@@ -74,6 +73,12 @@ export class OpenAIAuthDriver implements AuthDriver {
       ...(this.channel === "codex"
         ? [
             {
+              id: "device",
+              label: "Sign in with a device code",
+              type: "oauth" as const,
+              kind: "browser" as const,
+            },
+            {
               id: "files",
               label: "Import accounts from files",
               type: "oauth" as const,
@@ -108,6 +113,8 @@ export class OpenAIAuthDriver implements AuthDriver {
     signal: AbortSignal,
   ): Promise<AuthChallenge> {
     signal = joinedSignal(signal, this.lifetime.signal);
+    if (method === "device" && this.channel === "codex")
+      return codexDeviceChallenge(this.request, signal, CODEX_CLIENT, this.clientHeaders());
     if (method === "local" && this.channel === "codex")
       return {
         method: "auto" as const,
@@ -371,26 +378,4 @@ export class OpenAIAuthDriver implements AuthDriver {
     this.lifetime.abort();
     await this.refreshOwner.drain();
   }
-}
-
-function tokenGrant(token: Json, previous: AuthGrant, channel: OpenAIChannel = "codex"): AuthGrant {
-  const access = text(token.access_token);
-  if (!access) throw new Error("The provider returned no access token");
-  const identity = jwt(text(token.id_token));
-  const auth = record(identity["https://api.openai.com/auth"]);
-  return openAIIdentity(
-    {
-      ...previous,
-      type: "oauth",
-      access,
-      refresh: text(token.refresh_token) || previous.refresh,
-      expires: expires(token),
-      accountId:
-        text(auth.chatgpt_account_id) || previous.accountId || text(identity.sub) || undefined,
-      email: text(identity.email) || previous.email,
-      plan: text(auth.chatgpt_plan_type) || previous.plan,
-    },
-    text(token.id_token) || text(previous.idToken),
-    channel,
-  );
 }

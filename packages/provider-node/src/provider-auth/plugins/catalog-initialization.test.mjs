@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+test("selecting a reviewed provider does not initialize unrelated vendor modules", async () => {
+  const names = [
+    "ClinePlugin",
+    "CommandCodePlugin",
+    "CursorAuthPlugin",
+    "DevinAuthPlugin",
+    "FactoryAuthPlugin",
+    "GrokAuthPlugin",
+    "KiroAuthPlugin",
+    "MiniMaxCodeAuthPlugin",
+    "MiniMaxCodeGlobalAuthPlugin",
+    "MimoAuthPlugin",
+    "QoderAuthPlugin",
+    "QoderCNAuthPlugin",
+    "TraeCNAuthPlugin",
+    "TraeGlobalAuthPlugin",
+    "WorkBuddyAuthPlugin",
+    "WorkBuddyAIAuthPlugin",
+    "ZCodeAuthPlugin",
+    "ZedAuthPlugin",
+    "ZenFreePlugin",
+  ];
+  const result = await build({
+    entryPoints: [fileURLToPath(new URL("./catalog.mjs", import.meta.url))],
+    bundle: true,
+    write: false,
+    platform: "node",
+    format: "cjs",
+    plugins: [
+      {
+        name: "vendor-initialization-boundary",
+        setup(builder) {
+          builder.onLoad({ filter: /\.mjs\.source$/ }, ({ path }) => ({
+            loader: "js",
+            contents:
+              (/[\\/](qoder|zcode)[\\/]/.test(path)
+                ? ""
+                : 'throw new Error("Unselected vendor initialized");') +
+              'const factory = async () => ({auth:{methods:[{label:"fixture-selected"}]}});' +
+              names.map((name) => `export const ${name} = factory;`).join("\n") +
+              'export const _internal = {ownSignIn:()=>({site:"zai"})};',
+          }));
+        },
+      },
+    ],
+  });
+  const module = { exports: {} };
+  Function("module", "exports", result.outputFiles[0].text)(module, module.exports);
+  const catalog = module.exports;
+  assert.equal((await catalog.plugins.qoder({})).auth.methods[0].label, "fixture-selected");
+  assert.throws(
+    () => catalog.assertGrantChannel("zai", { type: "api", metadata: { site: "bigmodel" } }),
+    /matching channel/,
+  );
+});

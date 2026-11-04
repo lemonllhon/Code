@@ -62,17 +62,17 @@ function grant(channel: string, state: Record<string, unknown> = {}) {
   };
 }
 
-test("ZCode 0.1.41 and WorkBuddy 0.2.11 use the reviewed per-package source", async () => {
+test("ZCode and WorkBuddy use the November reviewed per-package source", async () => {
   const manifest = JSON.parse(
     await readFile(new URL("../vendor/manifest.json", import.meta.url), "utf8"),
   );
   const zcode = manifest.packages.find((p: { directory: string }) => p.directory === "zcode");
-  assert.equal(zcode.version, "0.1.41");
-  assert.equal(zcode.revision, "53d48137437a6793b798ae26ffab0c0e1d84851a");
+  assert.equal(zcode.version, "0.1.49");
+  assert.equal(zcode.revision, "f7e87877e0692b669a05125d21348178c40d0240");
   const workbuddy = manifest.packages.find(
     (p: { directory: string }) => p.directory === "workbuddy",
   );
-  assert.equal(workbuddy.version, "0.2.11");
+  assert.equal(workbuddy.version, "0.2.20");
   assert.equal(workbuddy.revision, zcode.revision);
   assert.equal(manifest.revision, "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a");
   assert.deepEqual(
@@ -95,6 +95,7 @@ test("ZCode 0.1.41 and WorkBuddy 0.2.11 use the reviewed per-package source", as
       "workbuddy",
       "zcode",
       "zed",
+      "zen-free",
     ],
   );
 });
@@ -126,7 +127,7 @@ for (const channel of ["zai", "bigmodel"]) {
       assert.equal(sent.path, "/api/v1/zcode-plan/anthropic/v1/messages");
       assert.equal(sent.headers["x-fixture-upstream"], "https://zcode.z.ai");
       assert.equal(sent.headers.authorization, "Bearer fixture-jwt");
-      assert.equal(sent.headers["x-zcode-app-version"], "3.16.3");
+      assert.equal(sent.headers["x-zcode-app-version"], "3.17.2");
       assert.equal(sent.headers["x-zcode-query-source"], "main_turn");
       assert.equal(sent.headers["anthropic-beta"], undefined);
       assert.equal(sent.headers["x-stainless-lang"], undefined);

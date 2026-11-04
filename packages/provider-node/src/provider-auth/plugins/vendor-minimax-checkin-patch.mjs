@@ -40,8 +40,8 @@ async function accountText(res) {
   );
   source = replacePinned(
     source,
-    "if (!res.ok) throw new Error(`${what}: HTTP ${res.status}`)",
-    "if (!res.ok) { await res.body?.cancel().catch(() => {}); throw new Error(`${what}: HTTP ${res.status}`) }",
+    "if (!res.ok) throw Object.assign(new Error(`${what}: HTTP ${res.status}`), { status: res.status })",
+    "if (!res.ok) { await res.body?.cancel().catch(() => {}); throw Object.assign(new Error(`${what}: HTTP ${res.status}`), { status: res.status }) }",
   );
   source = replacePinned(
     source,

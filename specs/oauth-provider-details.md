@@ -1,5 +1,14 @@
 # OAuth 供应商细节与 Magpie 对齐
 
+## Codex 设备码授权（2026-11-04）
+
+- Codex 增加显式“设备码授权”方式；浏览器授权、导入和本机跟随继续可用。ChatGPT API 的 client/resource 注册仍独立，不使用 Codex device flow。
+- 原目标 Host 发出 usercode 请求，设备码与固定厂商验证地址通过现有 AuthChallenge 返回。用户可在手机浏览器完成确认，不创建手机 Agent/Host，不监听 localhost 回调端口。
+- 原 ProviderAccounts 独占 attempt、加密提交和取消。driver 仅轮询该 device_auth_id，以厂商 interval 为准，有 15 分钟上限；403/404 是该轮询端点的 pending，不能推广为其他接口的成功或失效规则。其他失败显示安全错误，不输出 token 或原始响应。
+- complete 单飞；取消、替换、driver 释放或过期后停止轮询，并在每个异步边界拒绝迟到 token。完成后沿原 tokenGrant、身份隔离和 Host CAS 提交。代码换令牌使用 deviceauth/callback，不写本机外部客户端凭据。
+- 中英文方法名和验证码说明由原 UI 显示投影处理，保留方法 ID、验证码与请求字段。Desktop continuous 与手机 replayable 共用原授权事实，不新建恢复状态。
+- 验收覆盖能力枚举、pending 后成功、字段校验、取消/释放、并发 complete、过期/拒绝、无私密响应泄漏、目标 Host 与手机授权 UI；真实厂商调用单列。
+
 ## 中文授权方式与登录操作（2026-10-12）
 
 - 当前25个注册渠道的授权方式名称、来源说明、字段标签/占位提示及授权过程说明，在中文模式下使用UI翻译；品牌、CLI命令、文件名、域名、设备验证码和用户输入保留原值。英文模式保留驱动原文。以当前驱动返回的方法ID及kind为边界，不因翻译新增或隐藏供应商能力。

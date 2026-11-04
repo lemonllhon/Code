@@ -18,6 +18,39 @@ const intl = (messages) => ({
 });
 const chinese = /[\u3400-\u9fff]/u;
 
+test("Codex device method has distinct Chinese copy and preserves the displayed code", () => {
+  const channel = {
+    id: "codex",
+    name: "Codex",
+    methods: [
+      { id: "browser", type: "oauth", kind: "browser", label: "Browser" },
+      { id: "device", type: "oauth", kind: "browser", label: "Device" },
+    ],
+  };
+  const result = localizeAuthorizationChannel(channel, "zh-CN", intl(zhCN));
+  assert.notEqual(result.methods[0].label, result.methods[1].label);
+  assert.match(
+    localizeAuthorizationInstructions(
+      "codex",
+      channel.methods[1],
+      "Enter code: ABCD-EFGH",
+      "zh-CN",
+      intl(zhCN),
+    ),
+    /ABCD-EFGH/,
+  );
+  assert.match(
+    localizeAuthorizationInstructions(
+      "codex",
+      channel.methods[1],
+      "Enter code: ABCD-EFGH",
+      "zh-CN",
+      intl(zhCN),
+    ),
+    chinese,
+  );
+});
+
 test("all registered methods have Chinese copy without changing submission contracts", async () => {
   assert.equal(PROVIDER_AUTH_CHANNELS.length, 25);
   for (const source of PROVIDER_AUTH_CHANNELS) {

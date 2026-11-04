@@ -9,21 +9,23 @@ import { fileURLToPath } from "node:url";
 const revision = "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a";
 const oauthRevision = "8ebbaa58809057ec8f0955403c3bb9be55267017";
 const reviewedRevision = "53d48137437a6793b798ae26ffab0c0e1d84851a";
+const novemberRevision = "f7e87877e0692b669a05125d21348178c40d0240";
 const overrides = {
   cline: { revision: oauthRevision, version: "0.1.11" },
-  commandcode: { revision: reviewedRevision, version: "0.1.21" },
-  cursor: { revision: reviewedRevision, version: "0.2.37" },
-  devin: { revision: reviewedRevision, version: "0.1.32" },
+  commandcode: { revision: novemberRevision, version: "0.1.23" },
+  cursor: { revision: novemberRevision, version: "0.2.40" },
+  devin: { revision: novemberRevision, version: "0.1.35" },
   factory: { revision: oauthRevision, version: "0.1.41" },
   grok: { revision: reviewedRevision, version: "0.2.3" },
   kiro: { revision: reviewedRevision, version: "0.1.25" },
-  minimax: { revision: oauthRevision, version: "0.1.7" },
+  minimax: { revision: "067f4503ceb23df29b4a06ca2cf7d01d87342710", version: "0.1.9" },
   mimo: { revision: oauthRevision, version: "0.1.9" },
-  qoder: { revision: reviewedRevision, version: "0.2.52" },
+  qoder: { revision: novemberRevision, version: "0.2.61" },
   trae: { revision: reviewedRevision, version: "0.2.26" },
-  workbuddy: { revision: reviewedRevision, version: "0.2.11" },
-  zcode: { revision: reviewedRevision, version: "0.1.41" },
-  zed: { revision: reviewedRevision, version: "0.1.14" },
+  workbuddy: { revision: novemberRevision, version: "0.2.20" },
+  zcode: { revision: novemberRevision, version: "0.1.49" },
+  zed: { revision: novemberRevision, version: "0.1.16" },
+  "zen-free": { revision: novemberRevision, version: "0.1.25" },
 };
 const names = [
   "cline",

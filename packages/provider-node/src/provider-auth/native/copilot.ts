@@ -7,8 +7,9 @@ import type {
   AuthModel,
 } from "../driver.js";
 import { followLocal, localAccount } from "./local.js";
+import { verifyLocalNativeIdentity } from "./local-native-identity.js";
 import { defaultLocalIO, type LocalIO } from "./local-io.js";
-import { accountIdentity, safeDisplay } from "./identity.js";
+import { copilotUserIdentity } from "./identity.js";
 import { CopilotAutoRouter } from "./copilot-auto.js";
 import { copilotCatalog } from "./copilot-models.js";
 import { readCopilotAuthFacts } from "./copilot-auth-facts.js";
@@ -147,10 +148,7 @@ export class CopilotAuthDriver implements AuthDriver {
         type: "oauth",
         access: token,
         host,
-        accountId: String(user.id ?? user.login ?? ""),
-        username: text(user.login),
-        identityKey: accountIdentity("copilot", text(user.login), host || "github.com"),
-        displayName: safeDisplay(user.login) + (host ? `@${host}` : ""),
+        ...copilotUserIdentity(user, host),
       };
     };
     if (method === "import")
@@ -208,6 +206,7 @@ export class CopilotAuthDriver implements AuthDriver {
       await requireGrant(context),
       this.localIO,
       joinedSignal(context.signal, this.lifetime.signal),
+      verifyLocalNativeIdentity(this.request),
     );
     if (
       !force &&
@@ -391,6 +390,7 @@ export class CopilotAuthDriver implements AuthDriver {
       await requireGrant(context),
       this.localIO,
       joinedSignal(context.signal, this.lifetime.signal),
+      verifyLocalNativeIdentity(this.request),
     );
     return readCopilotAuthFacts(
       this.request,

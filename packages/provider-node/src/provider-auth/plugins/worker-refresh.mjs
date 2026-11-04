@@ -6,7 +6,7 @@ export function createWorkerRefresh({ channel, scopes, credential, send }) {
   return {
     async before(input, init) {
       const scope = scopes.getStore();
-      if (!scope || !isPluginRefreshRequest(channel, input, init)) {
+      if (!scope || !isPluginRefreshRequest(channel, input, init, scope.refreshAuthority)) {
         scope?.controller.signal.throwIfAborted();
         return undefined;
       }

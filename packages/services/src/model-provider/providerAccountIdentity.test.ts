@@ -8,6 +8,88 @@ import { ProviderAccountStorage } from "./providerAccountStorage.js";
 import { ProviderAccounts } from "./providerAccounts.js";
 import type { StoredAccount } from "./providerAccountStoreSchema.js";
 
+for (const channelId of ["gemini", "antigravity", "copilot"])
+  test(`${channelId} migrates legacy subject IDs without alias reuse or cross-host merging`, () => {
+    const channel = { id: channelId, name: channelId },
+      accounts: StoredAccount[] = [];
+    const old = {
+      type: "oauth" as const,
+      accountId: "12345",
+      email: "old@example.test",
+      username: "old-login",
+      identityKey: JSON.stringify([channelId, "old@example.test", ""]),
+      refresh: "fixture-old",
+      host: channelId === "copilot" ? "github.com" : undefined,
+    };
+    const first = admitProviderAccount(accounts, channel, old);
+    accounts[0]!.displayName = "My alias";
+    accounts[0]!.enabled = false;
+    const renamed = admitProviderAccount(accounts, channel, {
+      ...old,
+      nativeSubjectId: "12345",
+      email: "new@example.test",
+      username: "new-login",
+      identityKey: JSON.stringify([
+        channelId,
+        "subject",
+        "12345",
+        channelId === "copilot" ? "github.com" : "",
+      ]),
+      refresh: "fixture-new",
+    });
+    assert.equal(renamed.connectionId, first.connectionId);
+    assert.equal(renamed.status, "updated");
+    assert.equal(accounts[0]!.displayName, "My alias");
+    assert.equal(accounts[0]!.enabled, false);
+    assert.equal(
+      admitProviderAccount(accounts, channel, {
+        ...old,
+        accountId: "67890",
+        nativeSubjectId: "67890",
+      }).status,
+      "added",
+    );
+    if (channelId === "copilot")
+      assert.equal(
+        admitProviderAccount(accounts, channel, { ...old, host: "other.ghe.com" }).status,
+        "added",
+      );
+  });
+
+test("Qoder dedicated domains and organizations isolate the same uid while aliases remain editable", () => {
+  const accounts: StoredAccount[] = [],
+    channel = { id: "qoder-cn", name: "Qoder CN" };
+  const grant = {
+    type: "oauth" as const,
+    uid: "fixture-user",
+    orgId: "fixture-org",
+    dedicated: "one.example.test",
+    accountId: "fixture-old-label",
+    refresh: "fixture-refresh",
+  };
+  const first = admitProviderAccount(accounts, channel, grant);
+  accounts[0]!.displayName = "Saved alias";
+  accounts[0]!.enabled = false;
+  const renamed = admitProviderAccount(accounts, channel, {
+    ...grant,
+    accountId: "fixture-new-label",
+    refresh: "fixture-renewed",
+  });
+  assert.equal(renamed.connectionId, first.connectionId);
+  assert.equal(renamed.status, "updated");
+  assert.equal(accounts[0]!.enabled, false);
+  assert.equal(accounts[0]!.displayName, "Saved alias");
+  assert.equal(
+    admitProviderAccount(accounts, channel, { ...grant, dedicated: "two.example.test" }).status,
+    "added",
+  );
+  assert.equal(
+    admitProviderAccount(accounts, channel, { ...grant, orgId: "other-org" }).status,
+    "added",
+  );
+  assert.equal(accounts.length, 3);
+});
+
 test("Kiro keeps one email's login providers separate and reauthorizes only the same identity", () => {
   const accounts: StoredAccount[] = [];
   const channel = { id: "kiro", name: "Kiro" };

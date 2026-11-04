@@ -60,6 +60,31 @@ const cases = [
     { grant_type: "refresh_token", refreshToken: "fixture" },
   ],
 ];
+
+test("Qoder dedicated renewal requires the current account's exact endpoint authority", () => {
+  const init = { method: "POST", body: JSON.stringify({ refresh_token: "fixture" }) };
+  const url = "https://one-openapi.example.test/api/v1/deviceToken/refresh";
+  assert.equal(isPluginRefreshRequest("qoder-cn", url, init), false);
+  assert.equal(
+    isPluginRefreshRequest("qoder-cn", url, init, { dedicated: "one.example.test" }),
+    true,
+  );
+  assert.equal(
+    isPluginRefreshRequest("qoder-cn", url, init, { dedicated: "two.example.test" }),
+    false,
+  );
+  assert.equal(
+    isPluginRefreshRequest("qoder-cn", url + "/chat", init, { dedicated: "one.example.test" }),
+    false,
+  );
+  for (const port of [8443, 9443])
+    assert.equal(
+      isPluginRefreshRequest("qoder-cn", url.replace(".test/", `.test:${port}/`), init, {
+        dedicated: "one.example.test:8443",
+      }),
+      port === 8443,
+    );
+});
 for (const [channel, url, data] of cases)
   test(`${channel}: only the fixed token purpose can retain completion`, () => {
     const init = {

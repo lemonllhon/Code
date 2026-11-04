@@ -1,7 +1,13 @@
 import { isAbsolute, join } from "node:path";
 import type { AuthGrant } from "../driver.js";
 import { digest, jwt, record, text, type Json } from "./common.js";
-import { accountIdentity, claudeIdentity, openAIIdentity, safeDisplay } from "./identity.js";
+import {
+  accountIdentity,
+  claudeIdentity,
+  openAIIdentity,
+  safeDisplay,
+  stableNativeAccountIdentity,
+} from "./identity.js";
 import { defaultLocalIO, type LocalIO } from "./local-io.js";
 import { parseLocalJSON } from "./local-json.js";
 
@@ -253,18 +259,43 @@ export async function localAccount(
         ? gemini(io)
         : copilot(io, signal));
   signal.throwIfAborted();
+  if (channel === "gemini" || channel === "copilot")
+    grant.localSource = {
+      ...record(grant.localSource),
+      identityKey: grant.identityKey,
+      credentialVersion: digest(JSON.stringify([grant.access, grant.refresh])),
+    };
   return grant;
 }
 export async function followLocal(
   grant: AuthGrant,
   io: LocalIO = defaultLocalIO,
   signal: AbortSignal = new AbortController().signal,
+  verify?: (fresh: AuthGrant, signal: AbortSignal) => Promise<AuthGrant>,
 ): Promise<AuthGrant> {
   const channel = text(record(grant.localSource).channel) as LocalChannel;
   if (!channel) return grant;
-  const fresh = await localAccount(channel, io, signal);
+  let fresh = await localAccount(channel, io, signal);
+  const stable = stableNativeAccountIdentity(channel, grant);
   // 应用切号不能悄悄重用旧connectionId，否则实际调用和统计会归入另一账号。
-  if (!grant.identityKey || fresh.identityKey !== grant.identityKey) throw changed();
+  if (stable) {
+    const subject = text(grant.nativeSubjectId).trim() || grant.accountId;
+    // 本地别名 key 与 Host subject key 不同；先限制 realm，避免把令牌送往另一企业。
+    if (stableNativeAccountIdentity(channel, { ...fresh, nativeSubjectId: subject }) !== stable)
+      throw changed();
+    const previous = record(grant.localSource),
+      current = record(fresh.localSource);
+    const sameSource =
+      current.identityKey === previous.identityKey &&
+      current.credentialVersion === previous.credentialVersion;
+    if (!sameSource) {
+      if (!verify) throw changed();
+      fresh = await verify(fresh, signal);
+      signal.throwIfAborted();
+      if (stableNativeAccountIdentity(channel, fresh) !== stable) throw changed();
+    }
+    fresh = { ...fresh, nativeSubjectId: subject, accountId: grant.accountId, identityKey: stable };
+  } else if (!grant.identityKey || fresh.identityKey !== grant.identityKey) throw changed();
   // Gemini本机文件是只读来源；同一文件快照不能覆盖本连接刚续期的access token或已解析project。
   if (channel === "gemini" && fresh.localVersion === grant.localVersion) return grant;
   const rotated = fresh.access !== grant.access || fresh.refresh !== grant.refresh;

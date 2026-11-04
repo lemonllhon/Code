@@ -40,7 +40,9 @@ export function installWorkerNetwork({ scopes, check, workerData, refresh }) {
     const method = init.method ?? (input instanceof Request ? input.method : "GET");
     const auxiliary = isPluginAuxiliaryRequest(workerData.channel, input, init);
     const inference =
-      scope?.singleAttempt && !auxiliary && !isPluginRefreshRequest(workerData.channel, input, init)
+      scope?.singleAttempt &&
+      !auxiliary &&
+      !isPluginRefreshRequest(workerData.channel, input, init, scope.refreshAuthority)
         ? scope.singleAttempt.claim(method, new URL(originalUrl).pathname)
         : false;
     if (inference) init = { ...init, redirect: "error" };

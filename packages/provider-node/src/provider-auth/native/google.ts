@@ -10,8 +10,9 @@ import { browserChallenge } from "./browser.js";
 import { GoogleModels, resolveGoogleProject } from "./google-models.js";
 import { importChallenge, singleImport } from "./imports.js";
 import { localAccount } from "./local.js";
+import { verifyLocalNativeIdentity } from "./local-native-identity.js";
 import { defaultLocalIO, type LocalIO } from "./local-io.js";
-import { accountIdentity, safeDisplay } from "./identity.js";
+import { accountIdentity, safeDisplay, stableNativeAccountIdentity } from "./identity.js";
 import {
   checkEndpoint,
   expires,
@@ -57,6 +58,7 @@ export class GoogleAuthDriver implements AuthDriver {
     this.refreshOwner = new NativeAccountRefresh({
       lifetime: this.lifetime.signal,
       localIO: this.localIO,
+      verifyLocal: verifyLocalNativeIdentity(this.request),
       isFresh: (grant) => Boolean(grant.access && (grant.expires ?? 0) > Date.now() + 120_000),
       missingRefreshMessage: "Google sign-in expired; sign in again",
       // Google 明确的 invalid_grant 才说明授权已撤销；代理和暂时拒绝不能使账号退出。
@@ -179,7 +181,10 @@ export class GoogleAuthDriver implements AuthDriver {
           ...grant,
           email,
           accountId: text(user.id) || email,
-          identityKey: accountIdentity(this.channel, email),
+          nativeSubjectId: text(user.id) || undefined,
+          identityKey:
+            stableNativeAccountIdentity(this.channel, { nativeSubjectId: text(user.id) }) ||
+            accountIdentity(this.channel, email),
           displayName: safeDisplay(email),
         };
         return this.project(context);
@@ -240,8 +245,11 @@ export class GoogleAuthDriver implements AuthDriver {
           refresh: text(token.refresh_token),
           expires: expires(token),
           accountId: text(user.id),
+          nativeSubjectId: text(user.id) || undefined,
           email: text(user.email),
-          identityKey: accountIdentity(this.channel, text(user.email) || text(user.id)),
+          identityKey:
+            stableNativeAccountIdentity(this.channel, { nativeSubjectId: text(user.id) }) ||
+            accountIdentity(this.channel, text(user.email)),
           displayName: safeDisplay(user.email),
           projectId,
         };

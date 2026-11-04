@@ -1,5 +1,21 @@
 # Fixed provider compatibility
 
+## Reviewed upgrade (2026-11-04)
+
+The current package pins supersede the historical versions below. Plugins
+`f7e87877e0692b669a05125d21348178c40d0240` supplies CommandCode 0.1.23,
+Cursor 0.2.40, Devin 0.1.35, Qoder 0.2.61, WorkBuddy 0.2.20, ZCode 0.1.49,
+Zed 0.1.16 and Zen Free 0.1.25. MiniMax uses the auth-only 0.1.9 snapshot
+`067f4503ceb23df29b4a06ca2cf7d01d87342710`; the manifest retains other pins.
+The original Zen MIT notice is retained byte-for-byte at its new revision.
+
+The November build-copy patches preserve one physical inference attempt,
+explicit ZCode free-first, Devin signatures and Host-owned Zen workspace/session
+facts without filesystem discovery. Qoder dedicated renewal authority comes
+only from the current Host grant. The raw vendor sources are never rewritten.
+See `specs/oauth-provider-upgrade-2026-11-04.md` and
+`specs/zen-free-workspace-compatibility.md` for local contracts and evidence.
+
 ## Reviewed upgrade (2026-11-02)
 
 Ten existing OAuth packages use exact Git bytes from plugins

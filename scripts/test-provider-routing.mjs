@@ -1,6 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { providerRoutingTestGroups } from "./provider-routing-test-groups.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const groups = [
@@ -10,14 +11,14 @@ const groups = [
   ],
   [
     "packages/services/src/model-provider",
-    /^(?:providerAccounts?.*|providerProxyPersistence|providerRuntimeLargeKeys|providerSettingsLargeKeys)\.test\.ts$/u,
+    /^(?:providerAccounts?.*|providerNativeIdentity|providerProxyPersistence|providerRuntimeLargeKeys|providerSettingsLargeKeys)\.test\.ts$/u,
   ],
   ["apps/lcode-cli/packages/adapters/src/model", /^api-key-.*\.test\.ts$/u],
   ["apps/lcode-cli/packages/bootstrap/src", /^model-config-routing\.test\.ts$/u],
   ["packages/ui/src/settings/model-provider-section", /^providerApiKey(?:s|Import)\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/native",
-    /^(?:routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-refresh|google-tier-cache|openai-refresh|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
+    /^(?:local-native-identity|routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-refresh|google-tier-cache|openai-(?:refresh|device)|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
   ],
   [
     "packages/services/src/lcode-agent",
@@ -27,7 +28,7 @@ const groups = [
   ["packages/services/src/plugins", /^pluginManagementService\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/plugins",
-    /^(?:authorization-progress|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}-fixtures|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close))\.test\.(?:ts|mjs)$/u,
+    /^(?:catalog-initialization|authorization-progress|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-pending-plan|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}-fixtures|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close|preload))\.test\.(?:ts|mjs)$/u,
   ],
   ["packages/provider-node/src", /^process-tree\.test\.ts$/u],
   [
@@ -43,6 +44,7 @@ const files = process.argv.includes("--ui")
   ? [
       "packages/web/test/provider-routing.test.mjs",
       "packages/web/test/provider-authorization-diagnostics.test.mjs",
+      "packages/web/test/provider-codex-device.test.mjs",
       "packages/web/test/routing-recovery-error.test.mjs",
       "packages/web/test/routing-retry-sessions.test.mjs",
       "packages/web/test/model-speed.test.mjs",
@@ -80,6 +82,7 @@ const files = process.argv.includes("--ui")
         "scripts/workbuddy-quota-routing.test.mjs",
         "scripts/provider-oauth-upgrade.test.mjs",
         "scripts/provider-oauth-20261030.test.mjs",
+        "scripts/provider-routing-test-groups.test.mjs",
         "scripts/skill-generated-directories.test.mjs",
         "apps/lcode-cli/packages/adapters/src/plugins/atomic-upgrade.test.ts",
         "scripts/provider-quota-completeness.test.mjs",
@@ -99,14 +102,18 @@ const files = process.argv.includes("--ui")
         "packages/shared/src/lcode-protocol-v4/routing-recovery-error.test.ts",
       )
       .sort();
-const child = spawn(
-  process.execPath,
-  ["--import", "tsx", "--test", "--test-concurrency=4", ...files],
-  { cwd: root, windowsHide: true, stdio: "inherit" },
-);
-child.once("error", (error) => {
-  throw error;
-});
-child.once("exit", (code) => {
-  process.exitCode = code ?? 1;
-});
+for (const group of providerRoutingTestGroups(files, process.argv.includes("--serial"))) {
+  process.stdout.write(`Provider routing ${group.label}: ${group.files.length} files\n`);
+  const code = await new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", "--test", `--test-concurrency=${group.concurrency}`, ...group.files],
+      { cwd: root, windowsHide: true, stdio: "inherit" },
+    );
+    child.once("error", reject);
+    child.once("exit", (result) => resolve(result ?? 1));
+  });
+  if (code) {
+    process.exitCode = code;
+  }
+}

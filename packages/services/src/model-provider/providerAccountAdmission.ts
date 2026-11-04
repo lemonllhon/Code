@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AuthGrant } from "@lcode/provider-node";
+import { stableNativeAccountIdentity, type AuthGrant } from "@lcode/provider-node";
 import type { ProviderAccountImportResult } from "@lcode/shared";
 import type { StoredAccount } from "./providerAccountStoreSchema.js";
 import { checkinRequiresAction } from "./providerAccountCheckinPolicy.js";
@@ -17,6 +17,19 @@ export function safeAccountLabel(value: unknown): string | undefined {
     : undefined;
 }
 const explicitIdentity = (grant: AuthGrant, channel: string) => {
+  const subject = stableNativeAccountIdentity(channel, grant);
+  if (subject) return subject;
+  // 企业域的显示名和邮箱会变；同 uid 也不能跨组织或专属域合并凭据。
+  if (
+    (channel === "qoder" || channel === "qoder-cn") &&
+    typeof grant.uid === "string" &&
+    grant.uid.trim()
+  ) {
+    const realm = ["dedicated", "enterpriseHost", "vpc"].find(
+      (key) => typeof grant[key] === "string" && grant[key].trim(),
+    );
+    return `${channel}:${JSON.stringify([grant.uid.trim(), typeof grant.orgId === "string" ? grant.orgId.trim() : "", realm ?? "public", realm ? String(grant[realm]).trim().toLowerCase() : ""])}`;
+  }
   // WorkBuddy 的 accountId 是可变昵称；个人与企业令牌必须按稳定 uid/企业隔离，旧记录同样推导。
   if (
     (channel === "workbuddy" || channel === "workbuddy-ai") &&
@@ -50,10 +63,28 @@ export function admitProviderAccount(
 ): Pick<ProviderAccountImportResult, "status" | "connectionId"> {
   const key = explicitIdentity(grant, channel.id);
   const workbuddy = channel.id === "workbuddy" || channel.id === "workbuddy-ai";
+  const native = ["gemini", "antigravity", "copilot"].includes(channel.id);
   const matches = accounts.filter((account) => {
     if (account.channelId !== channel.id) return false;
     const stored = account.grant as AuthGrant;
     const storedKey = explicitIdentity(stored, channel.id);
+    if (native) {
+      const incomingSubject = stableNativeAccountIdentity(channel.id, grant);
+      const storedSubject = stableNativeAccountIdentity(channel.id, stored);
+      if (incomingSubject || storedSubject) {
+        if (incomingSubject && storedSubject) return incomingSubject === storedSubject;
+        // 旧邮箱或 login 可能被重新分配；只有同一私有凭据和同一 realm 才能补全旧身份。
+        const proven = incomingSubject ? grant : stored,
+          partial = incomingSubject ? stored : grant;
+        return (
+          sameCredential(grant, stored) &&
+          stableNativeAccountIdentity(channel.id, {
+            ...partial,
+            nativeSubjectId: proven.nativeSubjectId ?? proven.accountId,
+          }) === (incomingSubject ?? storedSubject)
+        );
+      }
+    }
     // 旧accountId不是新的账号+组织复合key；只凭同一私有凭据升级，双方明确不同组织则不可合并。
     if (key && storedKey) return key === storedKey;
     if (workbuddy) {
@@ -71,14 +102,23 @@ export function admitProviderAccount(
     if (grant.accountId && stored.accountId && grant.accountId !== stored.accountId) return false;
     return sameCredential(grant, stored);
   });
-  const existing = workbuddy && matches.length !== 1 ? undefined : matches[0];
+  const existing = (workbuddy || native) && matches.length !== 1 ? undefined : matches[0];
   if (existing) {
     const next = { ...grant };
     // 手工key重登可能不返回身份；同一凭据已确认的稳定身份不能因此丢失，造成下次轮换重复建号。
     for (const field of ["identityKey", "accountId"] as const)
       if (next[field] === undefined && typeof existing.grant[field] === "string")
         next[field] = existing.grant[field];
-    if (key) next.identityKey = key;
+    if (
+      native &&
+      stableNativeAccountIdentity(channel.id, existing.grant) &&
+      !stableNativeAccountIdentity(channel.id, next)
+    ) {
+      next.nativeSubjectId = existing.grant.nativeSubjectId ?? existing.grant.accountId;
+      if (typeof existing.grant.accountId === "string") next.accountId = existing.grant.accountId;
+    }
+    const nextKey = explicitIdentity(next, channel.id);
+    if (nextKey) next.identityKey = nextKey;
     // 同凭据的旧登录返回不完整元数据时，不能擦掉已经确认的登录方式。
     if (channel.id === "kiro" && next.loginProvider === undefined)
       next.loginProvider = existing.grant.loginProvider;

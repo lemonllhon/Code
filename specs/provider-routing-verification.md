@@ -320,3 +320,7 @@ API 首次同步先复现 provider-not-ready 循环依赖；授权 commit 后刷
 本机没有安装实际 Claude CLI；真实 Node fixture 子进程验证了 relay 边界，但没有认证任意 CLI 版本，也没有使用真实供应商账号发起计费调用。用户 Ubuntu 的实际授权重试、Linux/macOS、跨主机/网络文件系统和七天真实墙钟浸泡未执行。真实厂商价格、缓存命中、TTL 和切换成本仍依赖受信事实；未知保持 unknown。主规格更完整的共享资源未来需求分配/经济收益回放不在本次已经完成的评分模型范围内。
 
 本机轨迹为 .tmp/provider-completion-\*.log；最终证据包括 routing-final、auth-all、ui3、typecheck-final、lint-final、cli3-typecheck、cli3-lint、architecture 与 shared-io-isolated。red/green 文件保留实际失败和修复后的结果；没有将初次失败写成通过。
+
+## 验证负载隔离
+
+路由矩阵使用同一完整文件集，先单文件执行 performance 与渠道冷启动检查，再对其余文件四路并发。资源受限环境可运行 `pnpm test:provider-routing -- --serial`，逐文件执行。分组回归验证每个输入只执行一次，不跳过用例、不放宽性能阈值或超时。渠道功能协商在原 15 秒总期限内采用四路子测试，与生产渠道枚举的独立并发语义一致；不会把串行启动 25 个 Worker 的累计耗时误作协议断言。性能/冷启动结果避免与许可证扫描、CLI 构建或浏览器 E2E 并行竞争 CPU 与磁盘。

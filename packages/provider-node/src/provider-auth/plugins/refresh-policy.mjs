@@ -1,14 +1,42 @@
 const BODY_LIMIT = 64 * 1024;
 
+function qoderRefreshOrigin(authority) {
+  const domain = authority?.dedicated || authority?.enterpriseHost;
+  if (typeof domain !== "string" || !domain) return undefined;
+  try {
+    const origin = new URL("https://" + domain);
+    if (
+      origin.username ||
+      origin.password ||
+      origin.pathname !== "/" ||
+      origin.search ||
+      origin.hash
+    )
+      return undefined;
+    const at = origin.hostname.indexOf(".");
+    if (
+      authority?.dedicated &&
+      at > 0 &&
+      !/^[\d.]+$/.test(origin.hostname) &&
+      !origin.hostname.includes(":")
+    )
+      origin.hostname = origin.hostname.slice(0, at) + "-openapi" + origin.hostname.slice(at);
+    return origin.origin;
+  } catch {
+    return undefined;
+  }
+}
+
 /** 固定源码中的令牌端点；用途由原始 URL/POST/刷新参数共同确定，不按错误文本猜测。 */
-export function isPluginRefreshRequest(channel, input, init = {}) {
+export function isPluginRefreshRequest(channel, input, init = {}, authority) {
   const url = new URL(input instanceof Request ? input.url : String(input));
   const method = init.method ?? (input instanceof Request ? input.method : "GET");
+  const accountOrigin = channel === "qoder-cn" ? qoderRefreshOrigin(authority) : undefined;
   if (
     url.protocol !== "https:" ||
     url.username ||
     url.password ||
-    url.port ||
+    (url.port && url.origin !== accountOrigin) ||
     method.toUpperCase() !== "POST"
   )
     return false;
@@ -58,7 +86,11 @@ export function isPluginRefreshRequest(channel, input, init = {}) {
       channel === "qoder"
         ? host === "openapi.qoder.sh"
         : host === "openapi.qoder.com.cn" || /^[a-z0-9-]+-openapi\.vpc\.qoder\.com\.cn$/.test(host);
-    return expected && ["/api/v1/jobToken/refresh", "/api/v1/deviceToken/refresh"].includes(path);
+    // 专属域只从当前 Host grant 的安全投影扩展，不信任请求 header/正文自报的域。
+    return (
+      (expected || url.origin === accountOrigin) &&
+      ["/api/v1/jobToken/refresh", "/api/v1/deviceToken/refresh"].includes(path)
+    );
   }
   if (channel === "trae-cn" || channel === "trae-global")
     return (

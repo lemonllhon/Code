@@ -2482,7 +2482,7 @@ The original import revisions of copied components are not recorded in the curre
 
 - CLIProxyAPI portions retained by Magpie Qoder plugin (MIT): packages/provider-node/src/provider-auth/vendor/qoder. License reference: https://raw.githubusercontent.com/magpie-community/plugins/421117ef7504bfd62de44c95924fbabb53a03e47/packages/qoder/LICENSE-CLIProxyAPI. Original import revision: 421117ef7504bfd62de44c95924fbabb53a03e47.
 
-- Magpie Zen Free plugin original notice (MIT): packages/provider-node/src/provider-auth/vendor/zen-free. License reference: https://raw.githubusercontent.com/magpie-community/plugins/5d5d86e2251169e0f5c0fd7a884957ac2dbe184a/packages/zen-free/LICENSE. Original import revision: 5d5d86e2251169e0f5c0fd7a884957ac2dbe184a.
+- Magpie Zen Free plugin original notice (MIT): packages/provider-node/src/provider-auth/vendor/zen-free. License reference: https://raw.githubusercontent.com/magpie-community/plugins/f7e87877e0692b669a05125d21348178c40d0240/packages/zen-free/LICENSE. Original import revision: f7e87877e0692b669a05125d21348178c40d0240.
 
 - Magpie provider brand icon assets (MIT): packages/ui/src/assets/provider-icons/model-provider-copilot.svg, packages/ui/src/assets/provider-icons/model-provider-gemini-cli.svg, packages/ui/src/assets/provider-icons/model-provider-antigravity.svg, packages/ui/src/assets/provider-icons/model-provider-cline.svg, packages/ui/src/assets/provider-icons/model-provider-commandcode.svg, packages/ui/src/assets/provider-icons/model-provider-cursor.svg, packages/ui/src/assets/provider-icons/model-provider-devin.svg, packages/ui/src/assets/provider-icons/model-provider-factory.svg, packages/ui/src/assets/provider-icons/model-provider-kiro.svg, packages/ui/src/assets/provider-icons/model-provider-qoder.svg, packages/ui/src/assets/provider-icons/model-provider-trae.svg, packages/ui/src/assets/provider-icons/model-provider-workbuddy.svg, packages/ui/src/assets/provider-icons/model-provider-zed.svg. License reference: https://raw.githubusercontent.com/yetone/magpie/93c5d846ca2b05ac8ca961956304104e5d112845/LICENSE. Original import revision: 93c5d846ca2b05ac8ca961956304104e5d112845.
 
@@ -2517,6 +2517,8 @@ The original import revisions of copied components are not recorded in the curre
 - Magpie Copilot protocol review 2026-11-02 (MIT): packages/provider-node/src/provider-auth/native/copilot-models.ts, packages/provider-node/src/provider-auth/native/copilot-auth-facts.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/541102eba26084476d7a2feba09b66279ef2af0b/LICENSE. Original import revision: 541102eba26084476d7a2feba09b66279ef2af0b.
 
 - ZCode Plugin Creator adaptations (MIT): apps/lcode-cli/packages/plugin-creator-plugin/skills/plugin-creator/scripts. License reference: ZCode Plugin Creator 0.1.1 shipped distribution (package.json declares MIT); local reference retains MIT terms and project attribution, not an asserted original upstream LICENSE file.. Original import revision: source-snapshot-sha256:6f70baf94b41f8429e768a1e50ba669e9571f8c669c40e8cb2353ceaf417b41b.
+
+- Magpie Codex device authorization 2026-11-04 (MIT): packages/provider-node/src/provider-auth/native/openai-device.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE. Original import revision: e17b6cefc7b25c19d1e522f9e8a9626bf68912d9.
 
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
 
@@ -40128,6 +40130,8 @@ SOFTWARE.
 
 - Magpie Copilot protocol review 2026-11-02: https://raw.githubusercontent.com/yetone/magpie/541102eba26084476d7a2feba09b66279ef2af0b/LICENSE
 
+- Magpie Codex device authorization 2026-11-04: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE
+
 
 
 ````text
@@ -40241,9 +40245,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Notice 170ca82fa4255729a826c5eb9abf3f0e0d2e3dde84f024accb5b806473c4ba68
+### Notice 6b2b358f765653fcbc0fe30c0f185bed7d59c7831af1f1359a6780c2beac67ec
 
-- Magpie Zen Free plugin original notice: https://raw.githubusercontent.com/magpie-community/plugins/5d5d86e2251169e0f5c0fd7a884957ac2dbe184a/packages/zen-free/LICENSE
+- Magpie Zen Free plugin original notice: https://raw.githubusercontent.com/magpie-community/plugins/f7e87877e0692b669a05125d21348178c40d0240/packages/zen-free/LICENSE
 
 
 

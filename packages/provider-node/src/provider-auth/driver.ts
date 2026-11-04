@@ -58,6 +58,8 @@ export interface AuthDriverContext {
    * @example { ...accountContext, requestSessionKey: JSON.stringify([workspaceKey, remoteSessionId, sessionId]) }
    */
   readonly requestSessionKey?: string;
+  /** 已校验的 workspaceIdentity.trim() || workspacePath；只用于供应商项目隔离。 */
+  readonly requestWorkspaceKey?: string;
   /** Host 已冻结的 turn 事实，仅用于供应商任务关联，不参与凭据身份。 */
   readonly requestTurnKey?: string;
   read(): Promise<AuthGrant | null>;

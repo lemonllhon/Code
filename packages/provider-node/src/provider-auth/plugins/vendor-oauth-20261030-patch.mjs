@@ -79,7 +79,8 @@ const GZIP_AT = 8 << 10`,
     try { yield head.value; yield* source }
     finally { await source.return?.(); await fr.return?.() }
   })()
-  return { it: keep ? keptAfter(it, keep, { key, server, msg }) : it, cancel: () => fr.return?.() }
+  // 新版以 uid 判断 Claude 签名，并以 sentAt 计算缓存时间；旧兼容替换不能丢掉这些事实。
+  return { it: keep ? keptAfter(it, keep, { key, server, msg, sentAt }) : it, uid, cancel: () => fr.return?.() }
 }
 
 `,

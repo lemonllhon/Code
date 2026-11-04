@@ -36,6 +36,7 @@ export const fixture = {
   startFailure: null as string | null,
   completionFailure: null as string | null,
   authorizationInstructions: null as string | null,
+  authorizationMethod: "code" as "code" | "auto",
   authorizationDiagnostic: undefined as ProviderAuthorization["diagnostic"],
   starts: [] as StartProviderAuthorization[],
   localReads: 0,
@@ -106,7 +107,7 @@ export const service: IProviderAccountService = {
       channelId,
       methodId,
       status: "pending",
-      method: "code",
+      method: fixture.authorizationMethod,
       diagnostic: fixture.authorizationDiagnostic,
       url: "https://example.test/authorize",
       instructions: fixture.authorizationInstructions ?? "Fixture browser authorization",
@@ -188,24 +189,21 @@ export const service: IProviderAccountService = {
       return failed;
     }
     const connectionId = `account-${++accountNumber}`;
-    fixture.accounts = [
-      ...fixture.accounts,
-      {
-        connectionId,
-        channelId: attempt.channelId,
-        displayName: `Fixture Account ${accountNumber}`,
-        enabled: true,
-        status: "ready",
-        models: [
-          {
-            id: "fixture-model",
-            name: "Fixture Model",
-            protocol: "openai-responses",
-            contextWindow: 128000,
-          },
-        ],
-      },
-    ];
+    fixture.accounts.push({
+      connectionId,
+      channelId: attempt.channelId,
+      displayName: `Fixture Account ${accountNumber}`,
+      enabled: true,
+      status: "ready",
+      models: [
+        {
+          id: "fixture-model",
+          name: "Fixture Model",
+          protocol: "openai-responses",
+          contextWindow: 128000,
+        },
+      ],
+    });
     const completed = {
       ...attempt,
       diagnostic: fixture.authorizationDiagnostic,

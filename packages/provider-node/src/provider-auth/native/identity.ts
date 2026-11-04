@@ -1,6 +1,42 @@
 import type { AuthGrant } from "../driver.js";
 import { jwt, record, text, type Json } from "./common.js";
 
+/** 仅原生已证明的 subject，或旧版保留的数字 accountId；显示名不得升级为身份。 */
+export function stableNativeAccountIdentity(
+  channel: string,
+  grant: Partial<AuthGrant>,
+): string | undefined {
+  if (!["gemini", "antigravity", "copilot"].includes(channel)) return undefined;
+  const proven = text(grant.nativeSubjectId).trim();
+  const legacy = text(grant.accountId).trim();
+  const subject = proven || (/^\d+$/.test(legacy) ? legacy : "");
+  if (
+    !subject ||
+    subject.length > 255 ||
+    /[\p{Cc}\s]/u.test(subject) ||
+    (channel === "copilot" && !/^\d+$/.test(subject))
+  )
+    return undefined;
+  const realm = channel === "copilot" ? text(grant.host).trim().toLowerCase() || "github.com" : "";
+  if (channel === "copilot" && realm !== "github.com" && !/^[a-z0-9-]+\.ghe\.com$/.test(realm))
+    return undefined;
+  return JSON.stringify([channel, "subject", subject, realm]);
+}
+
+export function copilotUserIdentity(user: Json, host: string): Partial<AuthGrant> {
+  const id =
+    typeof user.id === "number" && !Number.isSafeInteger(user.id) ? "" : String(user.id ?? "");
+  return {
+    accountId: id || text(user.login),
+    nativeSubjectId: id || undefined,
+    username: text(user.login),
+    identityKey:
+      stableNativeAccountIdentity("copilot", { nativeSubjectId: id, host }) ||
+      accountIdentity("copilot", text(user.login), host || "github.com"),
+    displayName: safeDisplay(user.login) + (host ? `@${host}` : ""),
+  };
+}
+
 export function accountIdentity(
   channel: string,
   user: string,

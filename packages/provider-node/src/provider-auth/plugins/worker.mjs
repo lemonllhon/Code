@@ -1,8 +1,8 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createQuotaFacts } from "./quota-facts.mjs";
-import childProcess from "node:child_process";
-import http from "node:http";
+import { trackWorkerResources } from "./worker-resources.mjs";
+
 import { plugins, assertGrantChannel } from "./catalog.mjs";
 import { checkinWithLoader } from "./checkin.mjs";
 import { discoverCatalog } from "./catalog-operation.mjs";
@@ -44,65 +44,17 @@ const check = () => {
   (scope?.rotation?.signal ?? scope?.controller.signal)?.throwIfAborted();
 };
 
-// Each account runs in a disposable worker. Track vendor-owned callback servers
-// and CLI children so cancellation cannot leave a login process running.
-for (const method of ["spawn", "execFile"]) {
-  const original = childProcess[method];
-  childProcess[method] = (...args) => {
-    check();
-    scopes.getStore()?.controller.signal.throwIfAborted();
-    const network = scopes.getStore()?.network;
-    if (network) {
-      const index = Array.isArray(args[1]) ? 2 : 1;
-      const originalOptions = args[index] && typeof args[index] === "object" ? args[index] : {};
-      const env = {
-        ...process.env,
-        ...originalOptions.env,
-        HTTP_PROXY: network.httpProxy ?? "",
-        HTTPS_PROXY: network.httpProxy ?? "",
-        ALL_PROXY: "",
-        http_proxy: network.httpProxy ?? "",
-        https_proxy: network.httpProxy ?? "",
-        all_proxy: "",
-        NO_PROXY: network.noProxy ?? "",
-        no_proxy: network.noProxy ?? "",
-        ...(network.caCertPath ? { NODE_EXTRA_CA_CERTS: network.caCertPath } : {}),
-      };
-      // 插件的 CLI 授权同样属于选中供应商出口；不能继承 Host 的另一代理。
-      if (args[index] && typeof args[index] !== "object") args.splice(index, 0, { env });
-      else args[index] = { ...originalOptions, env };
-    }
-    const child = original(...args);
-    children.add(child);
-    // 只报告实际创建的进程；父 transport 独占清理账本，异常退出也能回收孙进程。
-    if (child.pid) send({ kind: "child-start", id: child.pid });
-    child.once("close", () => {
-      children.delete(child);
-      if (child.pid) send({ kind: "child-exit", id: child.pid });
-    });
-    return child;
-  };
-}
-const createServer = http.createServer;
-http.createServer = (...args) => {
-  check();
-  scopes.getStore()?.controller.signal.throwIfAborted();
-  const server = createServer(...args);
-  servers.add(server);
-  server.once("close", () => servers.delete(server));
-  return server;
-};
+trackWorkerResources({ check, scopes, children, servers, send });
 const credentials = createWorkerCredentials({
   scopes,
   check,
   send,
   committed: (scope) => workerRefresh.committed(scope),
 });
-const credential = (action, grant) => credentials.call(action, grant);
 const workerRefresh = createWorkerRefresh({
   channel: workerData.channel,
   scopes,
-  credential,
+  credential: (action, grant) => credentials.call(action, grant),
   send,
 });
 const networkTransport = installWorkerNetwork({
@@ -122,7 +74,7 @@ const hooksPromise = (async () => {
         if (path?.id !== hooks.auth.provider)
           throw new Error("Plugin attempted another provider's credential write");
         assertGrantChannel(workerData.channel, body);
-        await credential("write", body);
+        await credentials.call("write", body);
       },
     },
     app: { log: async () => {} },
@@ -132,16 +84,20 @@ const hooksPromise = (async () => {
   return create({ client, directory: "", worktree: "", serverUrl: new URL("http://127.0.0.1") });
 })();
 
-async function providerOf(hooks) {
-  if (!listing) listing = await buildPluginProvider(hooks);
-  return listing;
-}
-
 async function currentGrant() {
-  const grant = await resolveZCodeLocal(workerData.channel, await credential("read"), localFixture);
+  const grant = await resolveZCodeLocal(
+    workerData.channel,
+    await credentials.call("read"),
+    localFixture,
+  );
   check();
   if (!grant) throw new Error("Provider account is not connected");
   assertGrantChannel(workerData.channel, grant);
+  // 只保留本次账号已证明的端点事实；凭据仍由原 Host 读取/写入通道独占。
+  scopes.getStore().refreshAuthority = {
+    dedicated: grant.dedicated,
+    enterpriseHost: grant.enterpriseHost,
+  };
   return grant;
 }
 
@@ -168,8 +124,8 @@ async function fresh(hooks) {
     const changes = await hooks.auth.refresh(current, hooks.auth.provider);
     check();
     if (changes) {
-      await credential("write", { ...(await currentGrant()), ...changes });
-      await credential("signin", "renewed");
+      await credentials.call("write", { ...(await currentGrant()), ...changes });
+      await credentials.call("signin", "renewed");
     }
   });
   refreshTail = run.catch(() => {});
@@ -221,7 +177,7 @@ async function call(message, scope) {
     return result;
   }
   await fresh(hooks);
-  const provider = await providerOf(hooks);
+  const provider = await (listing ??= buildPluginProvider(hooks));
   if (message.operation === "quota") {
     // Zen Free 的 hook 只返回静态套餐名称，没有额度接口；不能把它当作尚未获取。
     if (workerData.channel === "opencode-zen-free" || !hooks.auth.usage)
@@ -229,7 +185,7 @@ async function call(message, scope) {
     scope.quotaFacts = createQuotaFacts(workerData.channel, scope.controller.signal);
     const result = await hooks.auth.usage(currentGrant, provider);
     if (["expired", "kept", "renewed"].includes(result?.signIn))
-      await credential("signin", result.signIn);
+      await credentials.call("signin", result.signIn);
     return scope.quotaFacts ? scope.quotaFacts.apply(result) : result;
   }
   const loader = await hooks.auth.loader(currentGrant, provider);
@@ -241,7 +197,7 @@ async function call(message, scope) {
     check();
     // 签到与 quota 复用同一账号事实通道；内部 signIn 不进入公开的严格 Reply。
     const { signIn, ...reply } = result;
-    if (["expired", "kept", "renewed"].includes(signIn)) await credential("signin", signIn);
+    if (["expired", "kept", "renewed"].includes(signIn)) await credentials.call("signin", signIn);
     return normalizePluginCheckinReply({ ...reply, signIn });
   }
   if (message.operation === "models" || message.operation === "modelCatalog") {
@@ -280,13 +236,14 @@ async function call(message, scope) {
     model,
     request: r,
     requestSessionKey: message.requestSessionKey,
+    requestWorkspaceKey: message.requestWorkspaceKey,
     requestTurnKey: message.requestTurnKey,
     signal: scope.controller.signal,
     singleAttempt: scope.singleAttempt,
   });
   if (response.body) scope.reader = response.body.getReader();
   check();
-  if (["expired", "kept", "renewed"].includes(signIn)) await credential("signin", signIn);
+  if (["expired", "kept", "renewed"].includes(signIn)) await credentials.call("signin", signIn);
   const responseHeaders = [...response.headers];
   // Fetch decompresses upstream bytes. Forwarding the old content encoding or
   // content length over the worker transport would corrupt the response.
@@ -409,7 +366,7 @@ parentPort.on("message", (message) => {
         !scope.controller.signal.aborted &&
         ["expired", "kept", "renewed"].includes(error?.signIn)
       )
-        await credential("signin", error.signIn).catch(() => {});
+        await credentials.call("signin", error.signIn).catch(() => {});
       send({
         kind: "error",
         id: message.id,
