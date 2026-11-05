@@ -2,6 +2,19 @@
 
 ## 产品规则
 
+### v3.24.4 壁纸最小化保持与 OAuth 目录/能力对齐发行（2026-11-05）
+
+- 根 `package.json` 的桌面版本由 `3.24.3` 更新为 `3.24.4`（补丁版本）。
+- 发行包含 `v3.24.3` 之后、尚未推送到 `origin/main` 的全部 2 个提交，按主题：
+  - **壁纸在窗口最小化/恢复后保持**：`dd14da23` 修复窗口最小化再恢复后壁纸丢失的问题，更新 `WallpaperImages.tsx`、`WorkspaceWallpaper.tsx` 与 Web 夹具（`wallpaper-visibility-electron.cjs`、`wallpaper-visibility.test.mjs`、`wallpaper-transition.tsx`），同步 `specs/appearance-wallpaper.md`。
+  - **OAuth 提供商目录与客户能力对齐**：`7a6f697e` 对齐各提供商目录与客户能力，新增 `native/antigravity-client-version.ts`、`native/catalog-capabilities.ts`、`native/google-capabilities.ts`、`native/catalog-metadata.ts` 及对应单测，更新 `google-models.ts`/`google-wire.ts`/`google.ts` 与 `import-drivers`/`quota-http` 夹具；插件侧更新 `checkin-reply.mjs`、`compatibility.mjs`、`model-details.mjs` 与 `oauth-upgrade` 夹具，并在 `worker.mjs` 的签到回复归一化中补传 `workerData.channel`（同步重生成 `worker-source.ts`）。更新 `scripts/test-provider-routing.mjs`、`specs/oauth-catalog-consistency-2026-11-05.md`、`specs/oauth-provider-integration.md` 与上游吸收记录 `specs/upstream-absorption-2026-11-05-oauth-catalogs.md`。
+  - 提交内验证：上述各提交均带对应单测/夹具并通过；根 `typecheck`、`lint`、`fmt:check`、架构检查与提交前检查通过，无新增架构违规；未连接用户真实 SSH 主机做在线验收。
+- 内嵌 OAuth Worker 产物：`worker.mjs` 补传 `workerData.channel` 后已在提交 `7a6f697e` 重生成 `worker-source.ts`（字节由 `2,507,701` 增至 `2,508,563`，仅签到回复归一化入参变化），本次发行重生成脚本产出与已提交内容逐字节一致（仅 CRLF/LF 归一化差异），库存 `worker-source.ts` 输入条目与内嵌 `sha256` 引用保持不变。库存复制组件由 35 增至 36（2 个提交新增 1 个复制组件），包版本 1203、原生归档 18 不变；根 manifest 摘要随版本字段变化，库存输入总数由 3051 增至 3055。
+- 新建附注 tag `v3.24.4`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.24.3 账户登录修正、MCP 服务编辑器与媒体/搜索增强发行（2026-11-04）
 
 - 根 `package.json` 的桌面版本由 `3.24.2` 更新为 `3.24.3`（补丁版本）。
