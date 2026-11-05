@@ -12,7 +12,11 @@ import {
   digest,
 } from "./common.js";
 import { PublicCatalog } from "./catalog-metadata.js";
-import { collapseGoogleModels, googleMetadata } from "./google-capabilities.js";
+import {
+  collapseGoogleModels,
+  googleMetadata,
+  normalizeGoogleModelNames,
+} from "./google-capabilities.js";
 type Channel = "gemini" | "antigravity";
 type Call = (method: string, body: Json, signal: AbortSignal, base?: string) => Promise<Json>;
 type AccountCall = (
@@ -55,6 +59,7 @@ export async function resolveGoogleProject(
   channel: Channel,
   call: Call,
   signal: AbortSignal,
+  antigravityVersion = "2.29.0",
 ): Promise<AuthGrant> {
   const ag = channel === "antigravity",
     want = text(grant.projectId);
@@ -99,7 +104,11 @@ export async function resolveGoogleProject(
     const body = ag
       ? {
           tier_id: tier,
-          metadata: { ide_type: "ANTIGRAVITY", ide_name: "antigravity", ide_version: "1.20.6" },
+          metadata: {
+            ide_type: "ANTIGRAVITY",
+            ide_name: "antigravity",
+            ide_version: antigravityVersion,
+          },
         }
       : {
           tierId: tier,
@@ -262,6 +271,7 @@ export class GoogleModels {
           baseURL: this.baseURL,
           ...googleMetadata(id, this.channel, metadata),
           images: true,
+          inputModalities: ["text", "image"],
         }));
     }
     const raw = await this.available(grant, signal);
@@ -291,21 +301,26 @@ export class GoogleModels {
         baseURL: this.baseURL,
         ...googleMetadata(id, this.channel, metadata),
         images: !id.startsWith("gpt-oss"),
+        inputModalities: id.startsWith("gpt-oss") ? ["text"] : ["text", "image"],
       }));
     }
+    const names = normalizeGoogleModelNames(entries, metadata);
     const models: AuthModel[] = entries.map(([id, value]) => {
       const m = record(value);
+      const images =
+        typeof m.supportsImages === "boolean" ? m.supportsImages : !id.startsWith("gpt-oss");
       return {
         id,
-        name: text(m.displayName) || agFallback.find(([known]) => known === id)?.[1] || id,
+        name: names.get(id) || agFallback.find(([known]) => known === id)?.[1] || id,
         protocol: "anthropic-messages",
         baseURL: this.baseURL,
         ...googleMetadata(id, this.channel, metadata),
         contextWindow: (number(m.maxTokens) ?? 0) > 0 ? number(m.maxTokens) : undefined,
         maxOutputTokens:
           (number(m.maxOutputTokens) ?? 0) > 0 ? number(m.maxOutputTokens) : undefined,
-        images:
-          typeof m.supportsImages === "boolean" ? m.supportsImages : !id.startsWith("gpt-oss"),
+        images,
+        // 公开模型可能支持音视频/PDF，但当前 Messages adapter 只实现 text/image 编码。
+        inputModalities: images ? ["text", "image"] : ["text"],
       };
     });
     const collapsed = collapseGoogleModels(models);

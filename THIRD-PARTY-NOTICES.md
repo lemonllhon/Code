@@ -2520,6 +2520,8 @@ The original import revisions of copied components are not recorded in the curre
 
 - Magpie Codex device authorization 2026-11-04 (MIT): packages/provider-node/src/provider-auth/native/openai-device.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE. Original import revision: e17b6cefc7b25c19d1e522f9e8a9626bf68912d9.
 
+- Magpie Antigravity catalog consistency 2026-11-05 (MIT): packages/provider-node/src/provider-auth/native/antigravity-client-version.ts, packages/provider-node/src/provider-auth/native/google.ts, packages/provider-node/src/provider-auth/native/google-models.ts, packages/provider-node/src/provider-auth/native/google-capabilities.ts, packages/provider-node/src/provider-auth/native/google-wire.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE. Original import revision: e17b6cefc7b25c19d1e522f9e8a9626bf68912d9.
+
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
 
 ## Embedded native and WASM components
@@ -40131,6 +40133,8 @@ SOFTWARE.
 - Magpie Copilot protocol review 2026-11-02: https://raw.githubusercontent.com/yetone/magpie/541102eba26084476d7a2feba09b66279ef2af0b/LICENSE
 
 - Magpie Codex device authorization 2026-11-04: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE
+
+- Magpie Antigravity catalog consistency 2026-11-05: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE
 
 
 

@@ -198,7 +198,7 @@ async function call(message, scope) {
     // 签到与 quota 复用同一账号事实通道；内部 signIn 不进入公开的严格 Reply。
     const { signIn, ...reply } = result;
     if (["expired", "kept", "renewed"].includes(signIn)) await credentials.call("signin", signIn);
-    return normalizePluginCheckinReply({ ...reply, signIn });
+    return normalizePluginCheckinReply({ ...reply, signIn }, workerData.channel);
   }
   if (message.operation === "models" || message.operation === "modelCatalog") {
     const catalog = await discoverCatalog({

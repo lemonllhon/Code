@@ -1,5 +1,14 @@
 # Native provider adapters: source and license
 
+The 2026-11-05 Antigravity catalog correction adapts client version discovery,
+model name validation and Code Assist thinking-budget constraints from Magpie
+`e17b6cefc7b25c19d1e522f9e8a9626bf68912d9`, `internal/provider/google.go`,
+`internal/provider/antigravity_models.go` and `internal/gateway/codeassist.go`.
+The driver-owned single-flight reader, bounded public manifest handling,
+cancellation, shared capability-to-wire checks and regression fixtures are LCode
+implementations. MIT attribution is retained in `LICENSE.magpie` and the copied
+component inventory; vendor plugin pins are unchanged.
+
 The 2026-11-04 review adapts Codex device authorization from Magpie
 `e17b6cefc7b25c19d1e522f9e8a9626bf68912d9`,
 `internal/provider/codex_device_signin.go` (change `12599e9cd`).

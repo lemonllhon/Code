@@ -142,7 +142,7 @@ test("MiniMax temporary device poll failure retries the same PKCE authorization"
 });
 
 for (const channel of ["qoder", "qoder-cn"])
-  test(`${channel} actual native campaign deadline crosses the strict Worker reply`, async (t) => {
+  test(`${channel} actual native check-in preserves its runtime prerequisite or campaign deadline`, async (t) => {
     const end = Date.now() + 23 * 3600_000;
     const f = await fixture(t, channel, () => ({
       json: {
@@ -167,6 +167,15 @@ for (const channel of ["qoder", "qoder-cn"])
       machineId: "fixture-machine",
     });
     const value = await f.driver.checkin(a.context);
+    if (
+      channel === "qoder" &&
+      value.outcome === "failed" &&
+      value.error === "dependency_required"
+    ) {
+      // 国际版先读取原生设备身份；测试环境没有安装时必须明确依赖且不发活动请求。
+      assert.equal(f.calls.length, 0);
+      return;
+    }
     assert.equal(value.outcome, "done");
     assert.ok(Date.parse(value.validUntil) >= end);
     assert.equal(value.until, undefined);

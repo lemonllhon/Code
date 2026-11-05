@@ -43,16 +43,19 @@ export function catalogMetadata(model: Json): Partial<AuthModel> {
   );
   const budget = options.some((o) => o.type === "budget_tokens");
   const toggle = options.some((o) => o.type === "toggle");
-  const variants = levels.length
-    ? reasoningVariants(levels)
-    : budget
-      ? reasoningVariants(["low", "medium", "high"], true)
-      : toggle
-        ? [
-            { id: "off", options: { thinking: { type: "disabled" } } },
-            { id: "on", options: { thinking: { type: "enabled" } } },
-          ]
-        : [];
+  const variants =
+    model.reasoning === false
+      ? []
+      : levels.length
+        ? reasoningVariants(levels)
+        : budget
+          ? reasoningVariants(["low", "medium", "high"], true)
+          : toggle
+            ? [
+                { id: "off", options: { thinking: { type: "disabled" } } },
+                { id: "on", options: { thinking: { type: "enabled" } } },
+              ]
+            : [];
   return {
     contextWindow: (number(limits.context) ?? 0) > 0 ? number(limits.context) : undefined,
     maxOutputTokens: (number(limits.output) ?? 0) > 0 ? number(limits.output) : undefined,
@@ -64,7 +67,8 @@ export function catalogMetadata(model: Json): Partial<AuthModel> {
         )
       : undefined,
     toolCall: model.tool_call !== false,
-    reasoning: variants.length > 0,
+    // 能思考但不允许调档的模型仍是 reasoning；显式禁用优先于过期的选项。
+    reasoning: model.reasoning === true || (model.reasoning !== false && variants.length > 0),
     reasoningVariants: variants,
   };
 }

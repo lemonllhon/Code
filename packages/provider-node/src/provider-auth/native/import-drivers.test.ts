@@ -48,6 +48,10 @@ test("Google import verifies its OAuth client, identity and Code Assist project 
   const urls: string[] = [];
   const driver = new GoogleAuthDriver("antigravity", async (input, init) => {
     const url = String(input);
+    if (url.endsWith(".yml")) {
+      assert.equal(new Headers(init?.headers).has("authorization"), false);
+      return new Response("version: 2.29.0\n");
+    }
     urls.push(url);
     if (url.endsWith("/token")) {
       assert.match(String(init?.body), /1071006060591/);
@@ -80,6 +84,53 @@ test("Google import verifies its OAuth client, identity and Code Assist project 
   assert.equal(urls.length, 3);
   driver.dispose();
 });
+
+for (const channel of ["gemini", "antigravity"] as const)
+  test(`${channel} import binds each token to Google's proven subject despite a shared project and asserted email`, async () => {
+    const driver = new GoogleAuthDriver(channel, async (input, init) => {
+      const url = String(input);
+      if (url.endsWith(".yml")) return new Response("version: 2.29.0\n");
+      if (url.endsWith("/token"))
+        return Response.json({
+          access_token: new URLSearchParams(String(init?.body)).get("refresh_token"),
+          expires_in: 3600,
+        });
+      if (url.includes("userinfo"))
+        return Response.json({
+          id: new Headers(init?.headers).get("authorization")!.endsWith("first")
+            ? "111111111111111111"
+            : "222222222222222222",
+          email: "verified@example.test",
+        });
+      return Response.json({
+        cloudaicompanionProject: "shared-project",
+        currentTier: { id: "standard-tier" },
+      });
+    });
+    try {
+      const challenge = await driver.authorize(
+        "files",
+        files(
+          ["first", "second"].map((refresh) => ({
+            refresh_token: refresh,
+            email: "asserted@example.test",
+            account_id: "same-asserted-user",
+            project_id: "shared-project",
+          })),
+        ),
+        new AbortController().signal,
+      );
+      const entries = await challenge.completeMany!();
+      assert.ok(entries.every((e) => e.status === "ready"));
+      const grants = entries.flatMap((e) => (e.status === "ready" ? [e.grant] : []));
+      assert.equal(grants.length, 2);
+      assert.notEqual(grants[0]!.identityKey, grants[1]!.identityKey);
+      assert.equal(grants[0]!.projectId, grants[1]!.projectId);
+      assert.ok(grants.every((g) => g.email === "verified@example.test"));
+    } finally {
+      await driver.dispose();
+    }
+  });
 
 test("Claude import keeps explicit identity and defers token refresh to CLI without external HTTP", async () => {
   const driver = new ClaudeAuthDriver(async () => {

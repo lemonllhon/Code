@@ -18,7 +18,7 @@ const groups = [
   ["packages/ui/src/settings/model-provider-section", /^providerApiKey(?:s|Import)\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/native",
-    /^(?:local-native-identity|routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-refresh|google-tier-cache|openai-(?:refresh|device)|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
+    /^(?:local-native-identity|routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-(?:refresh|tier-cache|catalog-consistency)|antigravity-client-version|catalog-capabilities|openai-(?:refresh|device)|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
   ],
   [
     "packages/services/src/lcode-agent",
@@ -28,7 +28,7 @@ const groups = [
   ["packages/services/src/plugins", /^pluginManagementService\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/plugins",
-    /^(?:catalog-initialization|authorization-(?:progress|method-contract)|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-pending-plan|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}-fixtures|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close|preload))\.test\.(?:ts|mjs)$/u,
+    /^(?:catalog-initialization|model-catalog-consistency|authorization-(?:progress|method-contract)|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-pending-plan|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}-fixtures|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close|preload))\.test\.(?:ts|mjs)$/u,
   ],
   ["packages/provider-node/src", /^process-tree\.test\.ts$/u],
   [
@@ -45,6 +45,7 @@ const files = process.argv.includes("--ui")
       "packages/web/test/provider-routing.test.mjs",
       "packages/web/test/provider-authorization-diagnostics.test.mjs",
       "packages/web/test/provider-authorization-readiness.test.mjs",
+      "packages/web/test/oauth-billing-checkin.test.mjs",
       "packages/web/test/provider-codex-device.test.mjs",
       "packages/web/test/routing-recovery-error.test.mjs",
       "packages/web/test/routing-retry-sessions.test.mjs",

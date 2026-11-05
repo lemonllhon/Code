@@ -5,6 +5,10 @@ const words = (list) =>
         ...new Set(list.filter((x) => typeof x === "string" && /^[a-z0-9_-]{1,40}$/i.test(x))),
       ].slice(0, 32)
     : [];
+export function modelReasoning(model) {
+  const declared = model.capabilities?.reasoning ?? model.reasoning;
+  return typeof declared === "boolean" ? declared : Object.keys(model.variants ?? {}).length > 0;
+}
 function variantOptions(value) {
   const out = {};
   if (!value || typeof value !== "object") return out;
@@ -29,18 +33,31 @@ function variantOptions(value) {
 }
 export function modelDetails(model) {
   const knownModalities = ["text", "image", "video", "audio", "pdf"];
-  const modalities = Array.isArray(model.modalities?.input)
+  const previous = Array.isArray(model.modalities?.input)
     ? model.modalities.input.filter((item) => knownModalities.includes(item))
-    : model.capabilities?.input && typeof model.capabilities.input === "object"
-      ? knownModalities.filter((item) => model.capabilities.input[item] === true)
-      : undefined;
-  const variants = Object.entries(model.variants ?? {})
+    : undefined;
+  const input = model.capabilities?.input;
+  // Host 优先读取 modalities；必须在同一投影里应用 SDK 的逐字段禁用事实。
+  const modalities =
+    input && typeof input === "object"
+      ? knownModalities.filter((item) =>
+          typeof input[item] === "boolean"
+            ? input[item]
+            : previous
+              ? previous.includes(item)
+              : item === "text",
+        )
+      : previous;
+  // 动态目录明确禁用推理时，旧 variants 不得重新打开能力或留下无效档位。
+  const variants = Object.entries(modelReasoning(model) ? (model.variants ?? {}) : {})
     .slice(0, 32)
     .flatMap(([id, value]) => {
       const options = variantOptions(value);
       return words([id]).length && Object.keys(options).length ? [{ id, options }] : [];
     });
-  const efforts = words(model.reasoningEfforts ?? variants.map((v) => v.id));
+  const efforts = modelReasoning(model)
+    ? words(model.reasoningEfforts ?? variants.map((v) => v.id))
+    : [];
   const tiers = words(model.serviceTiers ?? (model.fast === true ? ["default", "priority"] : []));
   const toolCall = model.capabilities?.toolcall ?? model.tool_call;
   return {

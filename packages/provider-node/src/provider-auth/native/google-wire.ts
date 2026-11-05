@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { digest, joinedSignal, list, number, record, sseData, text, type Json } from "./common.js";
 import { googleToolSchema } from "./google-schema.js";
+import { googleThinkingLevels } from "./google-capabilities.js";
 
 /** Anthropic Messages payload to the Gemini payload shared by Code Assist and plugin transports. */
 export function geminiRequest(body: Json): Json {
@@ -103,23 +104,26 @@ export function geminiRequest(body: Json): Json {
   ])
     if (from && to && body[from] !== undefined) generationConfig[to] = body[from];
   const thinking = record(body.thinking);
-  const levelModel = /^gemini-(?:3|pro-agent)/u.test(text(body.model));
   const effort = text(record(body.output_config).effort);
-  const level =
-    effort === "low" || effort === "off" || effort === "none"
+  const levels = googleThinkingLevels(text(body.model));
+  const levelModel = levels.length > 0;
+  // Gemini 4 已移除 budget 协议；不能把用户的预算偷偷改成一个无上限的档位。
+  if (Number(/^gemini-(\d+)/u.exec(text(body.model))?.[1]) >= 4 && thinking.type === "enabled")
+    throw new Error(
+      "This Gemini model requires a reasoning level (low, medium or high), not a thinking budget",
+    );
+  const level = levels.includes(effort)
+    ? effort
+    : (effort === "off" || effort === "none") && levels.includes("low")
       ? "low"
-      : effort === "medium" && text(body.model).includes("flash")
-        ? "medium"
-        : effort === "minimal" &&
-            /-(?:minimal|extra-low)$/u.test(text(body.model)) &&
-            text(body.model).includes("flash")
-          ? "minimal"
-          : "high";
+      : "high";
   if (thinking.type === "disabled")
     // Gemini 3不接受budget=0；其最低合法档为low。2.5仍以零预算明确关闭。
     generationConfig.thinkingConfig = {
       includeThoughts: false,
-      ...(levelModel ? { thinkingLevel: "low" } : { thinkingBudget: 0 }),
+      ...(levelModel
+        ? { thinkingLevel: levels.includes("low") ? "low" : "high" }
+        : { thinkingBudget: 0 }),
     };
   if (thinking.type === "enabled")
     generationConfig.thinkingConfig = {
@@ -151,6 +155,18 @@ export function geminiRequest(body: Json): Json {
     (text(body.model).startsWith("claude-") && !text(body.model).includes("thinking"))
   )
     delete generationConfig.thinkingConfig;
+  const configured = record(generationConfig.thinkingConfig);
+  const maximum = number(body.max_tokens);
+  if (
+    text(body.model).startsWith("claude-") &&
+    maximum &&
+    maximum > 0 &&
+    (number(configured.thinkingBudget) ?? 0) >= maximum
+  ) {
+    // Claude 要求思考预算小于输出上限且至少 1024；短请求不能带来必然的 400。
+    if (maximum <= 1024) delete generationConfig.thinkingConfig;
+    else configured.thinkingBudget = maximum - 1;
+  }
   const out: Json = { contents, generationConfig };
   if (body.system)
     out.systemInstruction = {

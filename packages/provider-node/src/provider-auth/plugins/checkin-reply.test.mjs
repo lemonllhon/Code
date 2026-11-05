@@ -17,3 +17,23 @@ test("native campaign deadline maps to the strict shared reply without native di
 test("malformed deadline is not silently converted into a successful all-day cache", () => {
   assert.throws(() => normalizePluginCheckinReply({ outcome: "done", until: "invalid" }));
 });
+
+test("Qoder missing native runtime is a dependency problem without leaking its native diagnostic", () => {
+  assert.deepEqual(
+    normalizePluginCheckinReply(
+      {
+        outcome: "ineligible",
+        message: "Qoder check-in: device identity runtime not found. fixture-private-path",
+      },
+      "qoder",
+    ),
+    { outcome: "failed", error: "dependency_required" },
+  );
+  assert.deepEqual(
+    normalizePluginCheckinReply(
+      { outcome: "ineligible", message: "No campaign for this device" },
+      "qoder",
+    ),
+    { outcome: "ineligible" },
+  );
+});

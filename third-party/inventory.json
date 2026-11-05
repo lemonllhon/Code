@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "inputHashEncoding": "UTF-8 with CRLF normalized to LF; notice and source snapshot hashes remain byte-exact",
   "scope": "Production dependency union across current workspace projects, copied source/assets, native search tools and the bundled mise backend; not a per-installer SBOM or a certification of all licensing obligations.",
-  "noticesSha256": "55f95e156e0a1de5a8a1e20894189b122b073aca14c5718234c64cb6cd1878df",
+  "noticesSha256": "93880488b520c40566b49cdfd5c67f651d47d5adaeb87f0ff1f95d7678312c3b",
   "inputs": {
     ".agents/skills/agent-browser/references/authentication.md": "03776b640f377e030c419aa5ad53ec4de5babe69dc37b495d432cd318727ca03",
     ".agents/skills/agent-browser/references/commands.md": "532584b4c03bdbd47acde121edadbffd83a8f3a020f7750f923c6dd789302604",
@@ -1420,9 +1420,12 @@
     "packages/provider-node/src/provider-auth/native/absorption-20261024.test.ts": "097f5214dbe35b6fc92a15f8b938107fc8d1657c1a91973e383277b4ce094858",
     "packages/provider-node/src/provider-auth/native/account-refresh.test.ts": "2f77ffc4c332802cff0b7dbb762c52fd0fdd95e8ff053f72cf23612ca72db67d",
     "packages/provider-node/src/provider-auth/native/account-refresh.ts": "dc341d7272e8eb50cfd3da2220287af6016d25f806a4761d56db8cd0b541e9fb",
+    "packages/provider-node/src/provider-auth/native/antigravity-client-version.test.ts": "cff3af3e88f7a04131cc5ba93c4e23b26baaf2ec3de7af128483e7bfae0813b3",
+    "packages/provider-node/src/provider-auth/native/antigravity-client-version.ts": "97f0162473207152dfcf68a5a500a14648cc0bcec45f6747a0a460db672ec8be",
     "packages/provider-node/src/provider-auth/native/authorization-diagnostics.test.ts": "19c2ba2abad7e7c414c5ece8d29bc6221ebc9c257348735b0ee8bdb901b2d01a",
     "packages/provider-node/src/provider-auth/native/browser.ts": "c665cec23a21eeeb6372ae15f704ee5ef5cbd7cf7c98185f245b85c24125d584",
-    "packages/provider-node/src/provider-auth/native/catalog-metadata.ts": "4b2316ad44760b87327d3efe04437bbda74f5a6ab27c5f30de4aca74576058c6",
+    "packages/provider-node/src/provider-auth/native/catalog-capabilities.test.ts": "a9af17d71503a346c633d5f51203ab96b00c4e82c59a9674b0b171abef0f4b78",
+    "packages/provider-node/src/provider-auth/native/catalog-metadata.ts": "283161a32bfe27c8f275c65962b35ec16dd02fb94883fac11f80e82054f2c188",
     "packages/provider-node/src/provider-auth/native/claude-account.ts": "b65277319e2ab64aa1359114015dc53726a6c1590eb1f50819bb9b057920bec4",
     "packages/provider-node/src/provider-auth/native/claude-auth.ts": "4170257a0045b9ca092ec0f9a059c1181d4670dcb480f6d45be6fecc483a4e3b",
     "packages/provider-node/src/provider-auth/native/claude-close.test.ts": "1587c8fc7f8797f9d588f3e13d79ed2a86214488ecf00fc2f3252a89a02d3fb9",
@@ -1459,18 +1462,19 @@
     "packages/provider-node/src/provider-auth/native/copilot-signin-facts.test.ts": "0fb9bddce005a61dc76f67e0b3d64d51b15b01676643e3047516d18c077e9669",
     "packages/provider-node/src/provider-auth/native/copilot-version.test.ts": "f467bf65a112df45f4d50abd97d9428c5e03c8e321b40a7a11adc24f71823e26",
     "packages/provider-node/src/provider-auth/native/copilot.ts": "132d61f9c648501add465e0955bd0bb9c7c5909fe39be16831c183a2affdab13",
-    "packages/provider-node/src/provider-auth/native/google-capabilities.ts": "2a2704048ca2dca9a07b6eeecf8e94699bc8699f6fe74f98d1036c3bcdbf2edc",
-    "packages/provider-node/src/provider-auth/native/google-models.ts": "4d65809d05563ccd0baa7e463d854098c89cc177134ff1e39121190f3d471051",
+    "packages/provider-node/src/provider-auth/native/google-capabilities.ts": "d339b2b0ce2d3f17a9cce7f8aba0132eb2dd940f7a3bd81ec7d5fb4951d53589",
+    "packages/provider-node/src/provider-auth/native/google-catalog-consistency.test.ts": "9322988eff073fc76f3073fe674711b0fdc51ecc0ba6a57ccc41d9f5d398d5ec",
+    "packages/provider-node/src/provider-auth/native/google-models.ts": "cf12157c0f3e0e847c882d3080d87a618bcd041ce72432b4fb92092fce3414a1",
     "packages/provider-node/src/provider-auth/native/google-quota-error.test.ts": "079caf80e39beb94b59002243b70de2cf787671b45ebd8773a98c9507c4a2d4d",
     "packages/provider-node/src/provider-auth/native/google-quota-error.ts": "b626fa93c0c943c44612dbc0ed2b42ec478e86d5166dc36d8ea9aad3975884f4",
-    "packages/provider-node/src/provider-auth/native/google-refresh.test.ts": "12c4166d1e30920542fbf8f51ca85fdfc7cfa4dab8e20eda5592f8b00df2c3dd",
+    "packages/provider-node/src/provider-auth/native/google-refresh.test.ts": "58ff61b0fad718696818832e7788bbefe9a1d96987a0223cf2e61723943849e9",
     "packages/provider-node/src/provider-auth/native/google-schema.test.ts": "fa6ad0ba1b7dfc9a4225b952bd5ba16d78faac7b774cee48e951f02f7cee06ad",
     "packages/provider-node/src/provider-auth/native/google-schema.ts": "994c7b84697832b8c3493479c1ee2ec1dca71361ee8f624a44aa90a39cfdfcb8",
     "packages/provider-node/src/provider-auth/native/google-tier-cache.test.ts": "d35235d42d3d0fbf6ad6ef43269b46314931ed47fc21440cd8869cc062259713",
-    "packages/provider-node/src/provider-auth/native/google-wire.ts": "3157e88acc8e132b539ba18bedaf1f7b098031265cc299b68504e10ffe203301",
-    "packages/provider-node/src/provider-auth/native/google.ts": "855e2c5fce929c2c6dcb0585e836f678ebb531a9d5537dbe329378f3d5b85dc0",
+    "packages/provider-node/src/provider-auth/native/google-wire.ts": "990f3d1e0247be4bf28b65461f94dbbd707fc130473cb2bf8595967e38d0808d",
+    "packages/provider-node/src/provider-auth/native/google.ts": "d086feca2d580289f3149b344747c58a2a46d14e2a38bf72df880948c8bd3be3",
     "packages/provider-node/src/provider-auth/native/identity.ts": "386e1a2de60b2bd7c26c21cfd9704b5518739d3a6e2dae28063ca465c050a8e0",
-    "packages/provider-node/src/provider-auth/native/import-drivers.test.ts": "4d2753863c6bb7ea4e298ee298b3d63adae014180050f2bf5fecb2ec850096e8",
+    "packages/provider-node/src/provider-auth/native/import-drivers.test.ts": "6c46b73c94d2cd5c2d9f81125c95b38c99eb63f7189ce7406d928edc54a12e6a",
     "packages/provider-node/src/provider-auth/native/imports.test.ts": "2fdda6c179c417bb7b6a381f2adabe96df87f86637394d9683fa5e101d336903",
     "packages/provider-node/src/provider-auth/native/imports.ts": "baa22565d21ff15705b39a820b7be416774a56cdefe22ccb6483cf1521b5795e",
     "packages/provider-node/src/provider-auth/native/LICENSE.magpie": "79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572",
@@ -1489,8 +1493,8 @@
     "packages/provider-node/src/provider-auth/native/openai-request.ts": "53d037e16e78a08ccd4df22a3b85cc7cf0ef52d6fc1ab2bd4f53eac1104d1c70",
     "packages/provider-node/src/provider-auth/native/openai.ts": "2fd3dca7ef9f200ae4e9638c5efea76e72d828771d3687d375e3fab33577377e",
     "packages/provider-node/src/provider-auth/native/parity.test.ts": "1fc486cffa012399a0081fd94c7417f6110c0bae9b5a22bc7d14a954e111774c",
-    "packages/provider-node/src/provider-auth/native/quota-http.test.ts": "ed55595a17bc3497a6dc34d2587be35bb25f594b3210fbaaad60f6e25ec66ea5",
-    "packages/provider-node/src/provider-auth/native/README.md": "4627ed5643430ed9886ec0fad605c12629e5a490d57573da78371d2793eb95c8",
+    "packages/provider-node/src/provider-auth/native/quota-http.test.ts": "39c0e3f913af9eadc755b37b5f1309b78e46648b324b8fe5aabf513c744f86d0",
+    "packages/provider-node/src/provider-auth/native/README.md": "da885b4d8a05cfd1198b256926110b6a807af6bd026558100ef12673dddb7dd5",
     "packages/provider-node/src/provider-auth/native/routing-single-attempt.test.ts": "9b1fbcde80f6514d198cbdeb8deea9f0da763bc989d513c65977b6a39c6fe4e7",
     "packages/provider-node/src/provider-auth/native/tool-schema.test.ts": "12cd4fe1441cfd16113eecb4b79432dbe835b9b7cfc10d59ae0eed7076898dc9",
     "packages/provider-node/src/provider-auth/native/tool-schema.ts": "7320a8a343f4fd047b1cf107ae86dae8e7b6a6c1e791e76f48bd3056d291e2bd",
@@ -1511,7 +1515,7 @@
     "packages/provider-node/src/provider-auth/plugins/vendor-qoder-session-patch.mjs": "1b22b301a1fe0a530c882cc19b3b9619554ce291739dad05bd1b346cc9383e3b",
     "packages/provider-node/src/provider-auth/plugins/vendor-stream-followup.test.mjs": "50b901d64cfd53a4d149c875b65235b5ba86de8dbf1a119b2d747363a78cf3c3",
     "packages/provider-node/src/provider-auth/plugins/vendor-zed-organization-patch.mjs": "4d1a276d9b59fe872a20cc1fe9cd9446f842819252b5063df0d3b9a28b755af4",
-    "packages/provider-node/src/provider-auth/plugins/worker-source.ts": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60",
+    "packages/provider-node/src/provider-auth/plugins/worker-source.ts": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b",
     "packages/provider-node/src/provider-auth/plugins/zcode-local.mjs": "e036a86ddc1322cc155a3275d32e549c52b045417335f24e7a257f49ab375282",
     "packages/provider-node/src/provider-auth/vendor/cline/index.mjs.source": "8a1e717c699fa36a3d67328a155710e45ef57efc16df501c17da8472ae1929bb",
     "packages/provider-node/src/provider-auth/vendor/commandcode/index.mjs.source": "7fc55b44eadfcc624c120e85fe7c9318eba71efbf217b73299674d35481bd614",
@@ -2843,7 +2847,7 @@
     "scripts/license-texts/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "scripts/native-search-tools-config.mjs": "a060f816ae023eab43a0409a8a81f20582a4ad101e391ae948ffb44956ede05e",
     "scripts/remote-native-search-tools-config.mjs": "95a525ddbaf4aeddb8ff03d841a86fad42af82c7a02a16afd6caba1171cd854a",
-    "third-party/copied-components.json": "94ab136eb6eadfe756872b1ac99e9efefbb8b6b8b0fabb7dc2a2959bb8c8bc84",
+    "third-party/copied-components.json": "2c8226eec1dc8390fa6418fd5903cfb064f43267ab66c4dbf1865473086eabf1",
     "third-party/embedded-components.json": "9586ccca15897f56d4ca1d703dffe9e02880fedd766c1dff93f7ac1f52ea891a",
     "third-party/mise/LICENSE.txt": "4d22d6f9222adef0a45ef895bfdd6f71d6394b1784b1001a4bebb4298b8ddc69",
     "third-party/mise/sources.json": "b3e76df4dc8fa47b7324745c7bf740ffe8808f1baba793dfb1518aad3d50b074",
@@ -30446,7 +30450,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/README.md",
-          "sha256": "4627ed5643430ed9886ec0fad605c12629e5a490d57573da78371d2793eb95c8"
+          "sha256": "da885b4d8a05cfd1198b256926110b6a807af6bd026558100ef12673dddb7dd5"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/absorption-20261024.test.ts",
@@ -30461,6 +30465,14 @@
           "sha256": "dc341d7272e8eb50cfd3da2220287af6016d25f806a4761d56db8cd0b541e9fb"
         },
         {
+          "file": "packages/provider-node/src/provider-auth/native/antigravity-client-version.test.ts",
+          "sha256": "cff3af3e88f7a04131cc5ba93c4e23b26baaf2ec3de7af128483e7bfae0813b3"
+        },
+        {
+          "file": "packages/provider-node/src/provider-auth/native/antigravity-client-version.ts",
+          "sha256": "97f0162473207152dfcf68a5a500a14648cc0bcec45f6747a0a460db672ec8be"
+        },
+        {
           "file": "packages/provider-node/src/provider-auth/native/authorization-diagnostics.test.ts",
           "sha256": "19c2ba2abad7e7c414c5ece8d29bc6221ebc9c257348735b0ee8bdb901b2d01a"
         },
@@ -30469,8 +30481,12 @@
           "sha256": "c665cec23a21eeeb6372ae15f704ee5ef5cbd7cf7c98185f245b85c24125d584"
         },
         {
+          "file": "packages/provider-node/src/provider-auth/native/catalog-capabilities.test.ts",
+          "sha256": "a9af17d71503a346c633d5f51203ab96b00c4e82c59a9674b0b171abef0f4b78"
+        },
+        {
           "file": "packages/provider-node/src/provider-auth/native/catalog-metadata.ts",
-          "sha256": "4b2316ad44760b87327d3efe04437bbda74f5a6ab27c5f30de4aca74576058c6"
+          "sha256": "283161a32bfe27c8f275c65962b35ec16dd02fb94883fac11f80e82054f2c188"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/claude-account.ts",
@@ -30618,11 +30634,15 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-capabilities.ts",
-          "sha256": "2a2704048ca2dca9a07b6eeecf8e94699bc8699f6fe74f98d1036c3bcdbf2edc"
+          "sha256": "d339b2b0ce2d3f17a9cce7f8aba0132eb2dd940f7a3bd81ec7d5fb4951d53589"
+        },
+        {
+          "file": "packages/provider-node/src/provider-auth/native/google-catalog-consistency.test.ts",
+          "sha256": "9322988eff073fc76f3073fe674711b0fdc51ecc0ba6a57ccc41d9f5d398d5ec"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-models.ts",
-          "sha256": "4d65809d05563ccd0baa7e463d854098c89cc177134ff1e39121190f3d471051"
+          "sha256": "cf12157c0f3e0e847c882d3080d87a618bcd041ce72432b4fb92092fce3414a1"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-quota-error.test.ts",
@@ -30634,7 +30654,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-refresh.test.ts",
-          "sha256": "12c4166d1e30920542fbf8f51ca85fdfc7cfa4dab8e20eda5592f8b00df2c3dd"
+          "sha256": "58ff61b0fad718696818832e7788bbefe9a1d96987a0223cf2e61723943849e9"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-schema.test.ts",
@@ -30650,11 +30670,11 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-wire.ts",
-          "sha256": "3157e88acc8e132b539ba18bedaf1f7b098031265cc299b68504e10ffe203301"
+          "sha256": "990f3d1e0247be4bf28b65461f94dbbd707fc130473cb2bf8595967e38d0808d"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google.ts",
-          "sha256": "855e2c5fce929c2c6dcb0585e836f678ebb531a9d5537dbe329378f3d5b85dc0"
+          "sha256": "d086feca2d580289f3149b344747c58a2a46d14e2a38bf72df880948c8bd3be3"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/identity.ts",
@@ -30662,7 +30682,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/import-drivers.test.ts",
-          "sha256": "4d2753863c6bb7ea4e298ee298b3d63adae014180050f2bf5fecb2ec850096e8"
+          "sha256": "6c46b73c94d2cd5c2d9f81125c95b38c99eb63f7189ce7406d928edc54a12e6a"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/imports.test.ts",
@@ -30734,7 +30754,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/quota-http.test.ts",
-          "sha256": "ed55595a17bc3497a6dc34d2587be35bb25f594b3210fbaaad60f6e25ec66ea5"
+          "sha256": "39c0e3f913af9eadc755b37b5f1309b78e46648b324b8fe5aabf513c744f86d0"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/routing-single-attempt.test.ts",
@@ -30770,7 +30790,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -30904,7 +30924,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -30933,7 +30953,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -30968,7 +30988,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -31008,7 +31028,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -31297,7 +31317,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -31327,7 +31347,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -31357,7 +31377,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -31391,7 +31411,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -31421,7 +31441,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -31451,7 +31471,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -31474,7 +31494,7 @@
       "files": [
         {
           "file": "packages/provider-node/src/provider-auth/native/google-models.ts",
-          "sha256": "4d65809d05563ccd0baa7e463d854098c89cc177134ff1e39121190f3d471051"
+          "sha256": "cf12157c0f3e0e847c882d3080d87a618bcd041ce72432b4fb92092fce3414a1"
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/openai-request.ts",
@@ -31602,7 +31622,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -31632,7 +31652,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/native/google-models.ts",
-          "sha256": "4d65809d05563ccd0baa7e463d854098c89cc177134ff1e39121190f3d471051"
+          "sha256": "cf12157c0f3e0e847c882d3080d87a618bcd041ce72432b4fb92092fce3414a1"
         }
       ]
     },
@@ -31671,7 +31691,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -31793,7 +31813,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "7b6433c53ec0ca37c05679611bb2dd150a48db955fc69c28a4df467bc5775e60"
+          "sha256": "04c8e88fad0cef7b713a4ec742c8b10417c4bc231daf5b9bfd4b0971bfcab65b"
         }
       ]
     },
@@ -31901,6 +31921,46 @@
         {
           "file": "packages/provider-node/src/provider-auth/native/openai-device.ts",
           "sha256": "b50be893681aeeaf554b8c3498b3993869185d103bc2e16f360ff27fcf970e03"
+        }
+      ]
+    },
+    {
+      "id": "Magpie Antigravity catalog consistency 2026-11-05",
+      "referenceRevision": "e17b6cefc7b25c19d1e522f9e8a9626bf68912d9",
+      "importRevision": "e17b6cefc7b25c19d1e522f9e8a9626bf68912d9",
+      "source": "https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE",
+      "file": "packages/provider-node/src/provider-auth/native/LICENSE.magpie",
+      "sha256": "79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572",
+      "roots": [
+        "packages/provider-node/src/provider-auth/native/antigravity-client-version.ts",
+        "packages/provider-node/src/provider-auth/native/google.ts",
+        "packages/provider-node/src/provider-auth/native/google-models.ts",
+        "packages/provider-node/src/provider-auth/native/google-capabilities.ts",
+        "packages/provider-node/src/provider-auth/native/google-wire.ts"
+      ],
+      "provenance": "Protocol and behavior adapted from internal/provider/google.go, internal/provider/antigravity_models.go and internal/gateway/codeassist.go. Driver-owned single-flight, bounded manifest IO, cancellation, identity investigation and fixtures are local work.",
+      "scope": "Antigravity client version discovery, proven model-name correction and Code Assist thinking constraints only; account storage, routing and remote delivery ownership remain in LCode.",
+      "license": "MIT",
+      "files": [
+        {
+          "file": "packages/provider-node/src/provider-auth/native/antigravity-client-version.ts",
+          "sha256": "97f0162473207152dfcf68a5a500a14648cc0bcec45f6747a0a460db672ec8be"
+        },
+        {
+          "file": "packages/provider-node/src/provider-auth/native/google.ts",
+          "sha256": "d086feca2d580289f3149b344747c58a2a46d14e2a38bf72df880948c8bd3be3"
+        },
+        {
+          "file": "packages/provider-node/src/provider-auth/native/google-models.ts",
+          "sha256": "cf12157c0f3e0e847c882d3080d87a618bcd041ce72432b4fb92092fce3414a1"
+        },
+        {
+          "file": "packages/provider-node/src/provider-auth/native/google-capabilities.ts",
+          "sha256": "d339b2b0ce2d3f17a9cce7f8aba0132eb2dd940f7a3bd81ec7d5fb4951d53589"
+        },
+        {
+          "file": "packages/provider-node/src/provider-auth/native/google-wire.ts",
+          "sha256": "990f3d1e0247be4bf28b65461f94dbbd707fc130473cb2bf8595967e38d0808d"
         }
       ]
     }

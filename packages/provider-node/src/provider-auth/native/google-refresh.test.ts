@@ -45,6 +45,10 @@ for (const channel of ["gemini", "antigravity"] as const)
     const retained: Promise<unknown>[] = [];
     const caller = new AbortController();
     const driver = new GoogleAuthDriver(channel, async (input, init) => {
+      if (String(input).endsWith(".yml")) {
+        assert.equal(new Headers(init?.headers).has("authorization"), false);
+        return new Response("version: 2.29.0\n");
+      }
       if (String(input).includes("oauth2.googleapis.com/token")) {
         exchanges++;
         entered.resolve();

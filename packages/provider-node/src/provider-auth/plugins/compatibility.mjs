@@ -5,7 +5,7 @@ import {
   promptApplies,
   promptField,
 } from "./method-details.mjs";
-import { modelDetails } from "./model-details.mjs";
+import { modelDetails, modelReasoning } from "./model-details.mjs";
 const string = (value) => (typeof value === "string" ? value.trim() : "");
 
 export function methodsFor(hooks, channel) {
@@ -107,6 +107,7 @@ export function modelList(provider, models) {
     const npm = model.api?.npm ?? model.provider?.npm ?? provider.npm;
     const baseURL = model.api?.url ?? model.provider?.api ?? provider.api;
     if (!string(baseURL)) throw new Error(`Provider gave no endpoint for ${id}`);
+    const details = modelDetails(model);
     return {
       id,
       name: string(model.name) || id,
@@ -114,15 +115,12 @@ export function modelList(provider, models) {
       baseURL,
       ...(model.limit?.context > 0 ? { contextWindow: model.limit.context } : {}),
       ...(model.limit?.output > 0 ? { maxOutputTokens: model.limit.output } : {}),
-      images:
-        model.attachment === true ||
-        model.capabilities?.input?.image === true ||
-        model.modalities?.input?.includes("image") === true,
-      reasoning:
-        model.reasoning === true ||
-        model.capabilities?.reasoning === true ||
-        Object.keys(model.variants ?? {}).length > 0,
-      ...modelDetails(model),
+      // 附件提示是旧兜底，不能盖过当前目录明确声明的输入能力。
+      images: details.inputModalities
+        ? details.inputModalities.includes("image")
+        : model.attachment === true,
+      reasoning: modelReasoning(model),
+      ...details,
     };
   });
 }

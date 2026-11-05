@@ -60,6 +60,10 @@ test("Google quota preserves plan and keeps independently successful Antigravity
   for (const mode of ["both", "models", "summary", "neither"] as const) {
     const paths: string[] = [];
     const driver = new GoogleAuthDriver("antigravity", async (input, init) => {
+      if (String(input).endsWith(".yml")) {
+        assert.equal(new Headers(init?.headers).has("authorization"), false);
+        return new Response("version: 2.29.0\n");
+      }
       const request = new Request(input, init);
       paths.push(request.url);
       const models = request.url.endsWith(":fetchAvailableModels");
