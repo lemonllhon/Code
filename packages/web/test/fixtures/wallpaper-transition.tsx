@@ -37,7 +37,7 @@ const ready = web
 function Fixture() {
   const [active, setActive] = useState(true);
   Object.assign(window, {
-    __wallpaperTransition: { ready, store: useWallpaperStore, visible: setActive },
+    __wallpaperTransition: { ready, store: useWallpaperStore, visible: setActive, platform },
   });
   return (
     <PlatformProvider platform={platform}>

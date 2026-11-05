@@ -8,12 +8,21 @@ interface ImageLayerProps {
   image: WallpaperImage;
   fill: WallpaperAppearance["fill"];
   reduced: boolean;
+  paused: boolean;
   entering: boolean;
   onReady(value: boolean): void;
   onSettled(image: WallpaperImage): void;
 }
 
-function ImageLayer({ image, fill, reduced, entering, onReady, onSettled }: ImageLayerProps) {
+function ImageLayer({
+  image,
+  fill,
+  reduced,
+  paused,
+  entering,
+  onReady,
+  onSettled,
+}: ImageLayerProps) {
   const url = useWallpaperMedia(image);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
@@ -29,6 +38,8 @@ function ImageLayer({ image, fill, reduced, entering, onReady, onSettled }: Imag
       data-wallpaper-entering={entering ? "true" : undefined}
       style={{
         opacity: entering && !loaded ? 0 : 1,
+        // 后台保留同一次淡入和旧图，不用卸载或减少动态效果的直接替换来代替暂停。
+        animationPlayState: paused ? "paused" : undefined,
         // 留白和透明像素也随新层淡入，避免旧图在动画结束时从这些区域突然消失。
         backgroundColor: "var(--color-background)",
         backgroundImage: `url("${url}")`,
@@ -67,6 +78,7 @@ export function WallpaperImages({
   image,
   fill,
   reduced,
+  paused,
   onReady,
 }: Omit<ImageLayerProps, "entering" | "onSettled">) {
   const [displayed, setDisplayed] = useState<WallpaperImage>();
@@ -86,6 +98,7 @@ export function WallpaperImages({
       image={item}
       fill={fill}
       reduced={reduced}
+      paused={paused}
       entering={Boolean(displayed && item.id !== displayed.id)}
       onReady={reportReady}
       onSettled={settle}

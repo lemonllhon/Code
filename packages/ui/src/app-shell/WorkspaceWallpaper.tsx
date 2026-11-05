@@ -23,6 +23,7 @@ function WallpaperMedia({
   record,
   url,
   reduced,
+  paused,
   onReady,
   fill,
   image,
@@ -32,6 +33,7 @@ function WallpaperMedia({
   fill: WallpaperAppearance["fill"];
   url?: string;
   reduced: boolean;
+  paused: boolean;
   onReady(value: boolean): void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -39,12 +41,12 @@ function WallpaperMedia({
     const element = video.current;
     if (!element) return;
     if (url && element.getAttribute("src") !== url) element.setAttribute("src", url);
-    if (reduced) element.pause();
+    if (reduced || paused) element.pause();
     else
       void element.play().catch(() => {
         /* 自动播放拒绝时保留已解码静帧。 */
       });
-  }, [reduced, url]);
+  }, [reduced, paused, url]);
   useEffect(() => {
     const element = video.current;
     if (element && url && element.getAttribute("src") !== url) element.setAttribute("src", url);
@@ -55,8 +57,17 @@ function WallpaperMedia({
     };
   }, [record.source, url]);
   if (record.source === "custom" && image)
-    return <WallpaperImages image={image} fill={fill} reduced={reduced} onReady={onReady} />;
+    return (
+      <WallpaperImages
+        image={image}
+        fill={fill}
+        reduced={reduced}
+        paused={paused}
+        onReady={onReady}
+      />
+    );
   if (record.source === "aemeath" && url)
+    // Canvas 展示器已有后台停钟/恢复续播；不能把后台并入 reduced 而重绘睁眼静帧。
     return <AemeathWallpaper reduced={reduced} onReady={onReady} />;
   if (record.source === "baili" && url)
     return (
@@ -95,9 +106,9 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
   );
   const [ready, setReady] = useState(false);
   const hasCustomImage = record.source === "custom" && Boolean(image);
-  const enabled =
-    supported && active && visible && foreground && !starting && record.source !== "none";
-  useWallpaperSlideshow(enabled && !reduced);
+  // 最小化曾卸载壁纸并清空 ready，恢复解码前右侧会露出主题底色；后台只暂停，保留展示实例。
+  const enabled = supported && active && visible && !starting && record.source !== "none";
+  useWallpaperSlideshow(enabled && foreground && !reduced);
   useEffect(() => {
     if (!supported || !layer.current) return;
     const shell = layer.current.parentElement!;
@@ -167,6 +178,7 @@ export function WorkspaceWallpaper({ active = true }: { active?: boolean }) {
             fill={appearance.fill}
             url={url}
             reduced={reduced}
+            paused={!foreground}
             onReady={setReady}
           />
         </div>

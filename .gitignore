@@ -106,6 +106,8 @@ nul
 !/packages/web/test/git-management.test.mjs
 !/packages/web/test/session-commit-scope.test.mjs
 !/packages/web/test/wallpaper-thought-interaction.test.mjs
+!/packages/web/test/wallpaper-visibility.test.mjs
+!/packages/web/test/wallpaper-visibility-electron.cjs
 !/packages/web/test/git-account-routing.test.mjs
 !/packages/web/test/git-project-registration.test.mjs
 !/packages/web/test/git-repository-wizard.test.mjs
