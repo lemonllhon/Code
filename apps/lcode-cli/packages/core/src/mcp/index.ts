@@ -1,4 +1,4 @@
-import { formatMcpToolResult } from "./result-content.js";
+import { formatMcpToolResult, mcpToolErrorMessage } from "./result-content.js";
 // MCP tool bridge - projects MCP descriptors into core tool entries
 
 import {
@@ -264,7 +264,7 @@ function createMcpToolEntry(
         ? {
             type: CoreErrorType.ToolExecutionFailed,
             code: "mcp_tool_error",
-            message: "MCP tool returned an error.",
+            message: mcpToolErrorMessage(output),
           }
         : undefined,
   };

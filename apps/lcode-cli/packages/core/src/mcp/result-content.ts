@@ -7,6 +7,27 @@ import {
 } from "@lcode/contracts";
 import { asDataUrl, base64PayloadFromMcpImageData } from "./image-normalization.js";
 
+const MAX_ERROR_SUMMARY_CHARS = 400;
+
+export function mcpToolErrorMessage(output: unknown): string {
+  const fallback = "MCP tool returned an error.";
+  if (!isMcpToolCallResult(output)) return fallback;
+  const text = output.content
+    .filter((block) => block.type === "text" && typeof block.text === "string")
+    .map((block) => block.text as string)
+    .join("\n")
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (!text) return fallback;
+  // 远端命令的真实失败常在输出末尾；仅给通用错误或截取开头都会丢失退出原因。
+  // 摘要有界且保留首尾；完整正文和媒体仍由原 format/serialize/artifact 通道交付。
+  const summary =
+    text.length > MAX_ERROR_SUMMARY_CHARS
+      ? `${text.slice(0, MAX_ERROR_SUMMARY_CHARS / 2)} … ${text.slice(-MAX_ERROR_SUMMARY_CHARS / 2)}`
+      : text;
+  return `MCP tool returned an error: ${summary}`;
+}
+
 function hasInformativeStructuredContent(value: unknown): boolean {
   if (value === null || value === undefined) return false;
   if (Array.isArray(value)) return value.length > 0;

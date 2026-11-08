@@ -110,3 +110,87 @@ for (const mode of ["non-streaming", "end-of-stream", "during-stream"] as const)
     );
   });
 }
+
+for (const mode of ["non-streaming", "end-of-stream", "during-stream"] as const) {
+  test(`${mode} repairs only malformed arguments without replaying a successful sibling`, async () => {
+    const actions: string[] = [];
+    let requests = 0;
+    const { runtime, model } = createMockRuntime({
+      modelStreaming: mode === "non-streaming" ? "off" : "on",
+      streamingToolExecution: mode === "during-stream" ? "readOnly" : "off",
+      toolAllowlist: [toolName],
+    });
+    runtime.registry.register({
+      metadata: {
+        name: toolName,
+        readOnly: true,
+        concurrentSafe: true,
+        destructive: false,
+        needsApproval: false,
+        riskLevel: "low",
+        sideEffectScope: "none",
+      },
+      inputSchema: {
+        type: "object",
+        required: ["command"],
+        properties: { command: { type: "string" } },
+      },
+      outputSchema: { type: "object" },
+      handler: async (input: unknown) => {
+        actions.push((input as { command: string }).command);
+        return {};
+      },
+    } as ToolEntry);
+    function next(request: ModelTextRequest): ModelTextResult {
+      requests++;
+      assert.ok(requests <= 3);
+      if (requests === 1)
+        return {
+          text: "",
+          finishReason: "tool-calls",
+          usage: {},
+          toolCalls: [
+            { id: "successful-sibling", name: toolName, input: { command: "sibling" } },
+            {
+              id: "bad-json",
+              name: toolName,
+              input: {},
+              inputError: { code: "invalid_json", inputLength: 2 },
+            },
+          ],
+        };
+      if (requests === 2) {
+        assert.deepEqual(actions, ["sibling"]);
+        const feedback = request.messages.find(
+          (m) => m.role === "tool" && m.toolCallId === "bad-json",
+        );
+        assert.ok(feedback?.isError);
+        assert.match(
+          JSON.stringify(feedback.content),
+          /Required top-level fields.*command.*string/,
+        );
+        assert.match(JSON.stringify(feedback.content), /already completed/);
+        return {
+          text: "",
+          finishReason: "tool-calls",
+          usage: {},
+          toolCalls: [{ id: "fixed-json", name: toolName, input: { command: "corrected" } }],
+        };
+      }
+      return { text: "recovered", finishReason: "stop", usage: {} };
+    }
+    model.generateText = async (request) => next(request);
+    model.streamText = async function* (request) {
+      const result = next(request);
+      for (const toolCall of result.toolCalls ?? []) yield { type: "tool_call", toolCall };
+      if (result.text) yield { type: "text_delta", text: result.text };
+      yield { type: "finish", finishReason: result.finishReason, usage: result.usage };
+    };
+    assert.equal(
+      (await executeTurnCommand.call(runtime, "fixture", undefined)).response,
+      "recovered",
+    );
+    assert.equal(requests, 3);
+    assert.deepEqual(actions, ["sibling", "corrected"]);
+  });
+}

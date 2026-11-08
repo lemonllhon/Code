@@ -7,7 +7,7 @@ import type {
   McpToolCallResult,
 } from "@lcode/contracts";
 import { isMcpToolAllowed } from "./descriptor.js";
-import { LCODE_MCP_SERVER_REQUEST_ID_META_KEY } from "@lcode/contracts";
+import { CoreErrorType, isCoreError, LCODE_MCP_SERVER_REQUEST_ID_META_KEY } from "@lcode/contracts";
 import { DEFAULT_MCP_TIMEOUT_MS, type McpClient, type McpServerRecord } from "./adapter-types.js";
 import {
   isRecord,
@@ -240,23 +240,35 @@ export async function callToolOnClient(
     const message = error instanceof Error ? error.message : String(error);
     // 判定是否为超时：SDK 超时会抛 MCP error code -32001 (RequestTimeout)，
     // 底层 fetch abort 抛 AbortError。两者都要能一眼认出，否则只能看到裸 message。
+    // AbortError 既可能来自 SDK deadline，也可能来自用户停止。旧逻辑一律记 timeout，
+    // 造成正常取消被误报为 MCP 故障；父 executor 的明确 timeout reason 仍必须保留。
+    const reason: unknown = signal?.reason;
+    const timeoutReason =
+      (isCoreError(reason) && reason.type === CoreErrorType.ToolTimeout) ||
+      (reason instanceof Error && reason.name === "TimeoutError");
     const timedOut =
-      /timed?\s*out|timeout/i.test(message) ||
-      (error instanceof Error && error.name === "AbortError");
+      timeoutReason ||
+      (!signal?.aborted &&
+        (/timed?\s*out|timeout/i.test(message) ||
+          (error instanceof Error && error.name === "AbortError")));
+    const cancelled = signal?.aborted === true && !timedOut;
     // 传输级失败也带上：4xx/5xx 时 SDK 抛出的 message 里没有 request id。
     const serverRequestId = this.takeServerRequestId(request.trace?.spanId);
-    this.logger?.warn("MCP tool call failed", {
-      ...logBase,
-      argumentKeys,
-      durationMs,
-      error: message,
-      ...(serverRequestId ? { serverRequestId } : {}),
-      errorName: error instanceof Error ? error.name : "unknown",
-      status: "failed",
-      timedOut,
-      // 耗时贴着预算 ⇒ 是我们掐断的；远小于预算 ⇒ 是对端或网络断的。
-      ...(timedOut ? { budgetExhausted: durationMs >= timeoutMs * 0.9 } : {}),
-    });
+    this.logger?.[cancelled ? "info" : "warn"](
+      cancelled ? "MCP tool call cancelled" : "MCP tool call failed",
+      {
+        ...logBase,
+        argumentKeys,
+        durationMs,
+        error: message,
+        ...(serverRequestId ? { serverRequestId } : {}),
+        errorName: error instanceof Error ? error.name : "unknown",
+        status: cancelled ? "cancelled" : "failed",
+        timedOut,
+        // 耗时贴着预算 ⇒ 是我们掐断的；远小于预算 ⇒ 是对端或网络断的。
+        ...(timedOut ? { budgetExhausted: durationMs >= timeoutMs * 0.9 } : {}),
+      },
+    );
     throw error;
   }
 }

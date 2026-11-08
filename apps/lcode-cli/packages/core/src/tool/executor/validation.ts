@@ -8,6 +8,7 @@ import type { RuntimeInputValidationIssue } from "../input-normalization.js";
 import { createInitialInputValidationModelContent } from "../input-validation-model-content.js";
 import { validateJsonSchemaValue } from "../json-schema.js";
 import type { ToolEntry } from "../types.js";
+import { malformedInputSchemaGuidance } from "../malformed-input-guidance.js";
 
 const INITIAL_INPUT_VALIDATION_MODEL_CONTENT_KEY = "initialInputValidationModelContent";
 
@@ -95,7 +96,8 @@ export function validateInitialModelToolInput(
       : parsed.data.code === "null_input"
         ? "Tool arguments must be a JSON object, but received null."
         : "Tool arguments contain invalid or incomplete JSON.";
-    const message = `InputValidationError: ${entry.metadata.name} failed: ${reason} No tool action was performed. Retry this tool call with a complete JSON object; split large content into smaller calls if necessary.`;
+    const guidance = parsed.success ? malformedInputSchemaGuidance(entry.inputSchema) : "";
+    const message = `InputValidationError: ${entry.metadata.name} failed: ${reason} No tool action was performed.${guidance} Retry only this tool call with a complete JSON object; do not repeat already completed calls. Split large content into smaller calls if necessary.`;
     return createInputValidationError(
       entry,
       [reason],

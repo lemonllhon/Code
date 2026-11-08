@@ -2,6 +2,7 @@ import {
   CoreErrorType,
   traceContextToLogContext,
   type TraceContext,
+  type LogContext,
   type TurnId,
   type SkillTelemetryMetadata,
   type ToolExecutionSpanWriter,
@@ -95,19 +96,25 @@ export async function finishHandlerFailure(input: {
     skillTelemetryMetadata,
   );
 
-  deps.logger?.error(
-    "Tool call failed",
-    error instanceof Error ? error : new Error(String(error)),
-    {
-      ...traceContextToLogContext(traceContext),
-      durationMs,
-      event: "tool.call.failed",
-      module: "core.tool.executor",
-      status: "failed",
-      toolCallId: canonicalToolCall.id,
-      toolName: canonicalToolCall.name,
-    },
-  );
+  const cancelled = result.error?.type === CoreErrorType.ToolCancelled;
+  const logContext: LogContext = {
+    ...traceContextToLogContext(traceContext),
+    durationMs,
+    event: cancelled ? "tool.call.cancelled" : "tool.call.failed",
+    module: "core.tool.executor",
+    status: cancelled ? "cancelled" : "failed",
+    toolCallId: canonicalToolCall.id,
+    toolName: canonicalToolCall.name,
+  };
+  // 主动停止是正常终态；旧路径虽然 telemetry 标为 cancelled，却统一写 error，
+  // 将正常 WebFetch 取消误报为工具故障。超时也会 abort signal，故以实际错误类型裁决日志。
+  if (cancelled) deps.logger?.info("Tool call cancelled", logContext);
+  else
+    deps.logger?.error(
+      "Tool call failed",
+      error instanceof Error ? error : new Error(String(error)),
+      logContext,
+    );
 
   if (signal?.aborted || result.error?.type === CoreErrorType.ToolCancelled) {
     telemetry?.finishCancelled("abort_signal");

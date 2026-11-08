@@ -55,6 +55,62 @@ function executor(entry: Partial<ToolEntry>, options: Partial<ToolExecutorOption
   };
 }
 
+test("active cancellation closes once and is logged as cancellation rather than tool failure", async () => {
+  const controller = new AbortController();
+  const logs: Array<{ level: string; args: unknown[] }> = [];
+  const setup = executor(
+    {
+      handler: async () => {
+        controller.abort();
+        return {};
+      },
+    },
+    {
+      logger: {
+        info: (...args: unknown[]) => logs.push({ level: "info", args }),
+        error: (...args: unknown[]) => logs.push({ level: "error", args }),
+        warn() {},
+        debug() {},
+      } as never,
+    },
+  );
+  const result = await setup.executor.execute(
+    { id: "cancel-fixture", name: "TestTool", input: {} },
+    { signal: controller.signal },
+  );
+  assert.equal(result.error?.type, "tool_cancelled");
+  assert.equal(setup.events.filter((e) => e.type === SessionEventType.ToolCallError).length, 1);
+  assert.equal(logs.filter((l) => l.level === "error").length, 0);
+  assert.match(JSON.stringify(logs), /tool.call.cancelled/);
+});
+
+test("tool timeout remains a timeout and failure even though it also aborts the handler", async () => {
+  const logs: unknown[] = [];
+  const setup = executor(
+    {
+      handler: async () => new Promise(() => {}),
+      timeout: { defaultMs: 5, allowCallOverride: false },
+    },
+    {
+      logger: {
+        info() {},
+        warn() {},
+        debug() {},
+        error: (...args: unknown[]) => logs.push(args),
+      } as never,
+    },
+  );
+  const result = await setup.executor.execute({
+    id: "timeout-fixture",
+    name: "TestTool",
+    input: {},
+  });
+  assert.equal(result.error?.type, "tool_timeout");
+  assert.equal(logs.length, 1);
+  assert.match(JSON.stringify(logs), /tool.call.failed/);
+  assert.doesNotMatch(JSON.stringify(logs), /tool.call.cancelled/);
+});
+
 test("a returned-failure hook exception cannot invoke the failure hook or handler twice", async () => {
   let calls = 0,
     hooks = 0;

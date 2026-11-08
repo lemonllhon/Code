@@ -1,5 +1,7 @@
 # 工具参数校验反馈
 
+非法 JSON 的有界 schema 指引与成功 sibling 不重放验收见 [工具失败恢复](tool-failure-recovery.md)。
+
 ## 字符串判别联合的缺参提示（2026-10-25）
 
 已确认 Git inspect 在缺少必填 `url` 时被正确拒绝，模型补齐后继续 inspect/bind/push 并正常完成；问题是模型面 JSON Schema 的根 `oneOf` 错误展开所有动作分支，掩盖了当前 inspect 的真实缺参。Git 的常驻说明也必须明确 inspect/bind 的 URL 来源，避免把 inspect 误读成无参数仓库概览。

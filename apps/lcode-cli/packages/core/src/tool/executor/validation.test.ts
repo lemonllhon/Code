@@ -3,6 +3,28 @@ import test from "node:test";
 import { createWorkflowToolEntry } from "../handlers/create-workflow.js";
 import { normalizeToolExecutionInput } from "../input-normalization.js";
 import { validateInitialModelToolInput, validateInput } from "./validation.js";
+import { getInitialInputValidationModelContent } from "./validation.js";
+import type { ToolEntry } from "../types.js";
+
+test("malformed Bash JSON returns schema guidance without inventing missing arguments", () => {
+  const entry = {
+    metadata: { name: "Bash" },
+    inputSchema: {
+      type: "object",
+      required: ["command"],
+      properties: { command: { type: "string", description: "private fixture description" } },
+    },
+  } as unknown as ToolEntry;
+  const error = validateInitialModelToolInput({}, entry, undefined, {
+    code: "invalid_json",
+    inputLength: 2,
+  });
+  const feedback = getInitialInputValidationModelContent(error!);
+  assert.match(feedback!, /invalid or incomplete JSON/);
+  assert.match(feedback!, /Required top-level fields.*command.*string/);
+  assert.match(feedback!, /already completed/);
+  assert.doesNotMatch(feedback!, /private fixture|missing required parameter/);
+});
 
 const approvedInput = {
   script: 'return await agent("executor").ask("fixture task");',

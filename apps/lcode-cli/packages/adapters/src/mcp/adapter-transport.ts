@@ -13,6 +13,7 @@ import {
   type SharedLCodeCredentialStore,
 } from "../auth/shared-credentials.js";
 import { buildMcpStdioEnv } from "./network.js";
+import { createMcpCallRecoveryFetch } from "./call-recovery-fetch.js";
 import { createCredentialKeyPrefix, type McpOAuthRuntimeOptions } from "./oauth.js";
 import { createMcpOAuthTokenProvider } from "./oauth-provider.js";
 import { ProcessTreeStdioClientTransport } from "./stdio-transport.js";
@@ -99,7 +100,10 @@ export async function createTransport(
         // 官方鉴权路径下 authProvider 必为 undefined：不落 OAuth 凭据、
         // 不起 localhost 回调 server、401/403 不转授权流程。
         authProvider: this.createOAuthClientProvider(serverName, config),
-        fetch: officialAuthFetch ?? fetch,
+        fetch: createMcpCallRecoveryFetch(officialAuthFetch ?? fetch ?? globalThis.fetch, {
+          logger: this.logger,
+          serverName,
+        }),
         requestInit,
       }),
     };
@@ -108,7 +112,10 @@ export async function createTransport(
   return {
     transport: new SSEClientTransport(url, {
       authProvider: this.createOAuthClientProvider(serverName, config),
-      fetch,
+      fetch: createMcpCallRecoveryFetch(fetch ?? globalThis.fetch, {
+        logger: this.logger,
+        serverName,
+      }),
       requestInit,
     }),
   };

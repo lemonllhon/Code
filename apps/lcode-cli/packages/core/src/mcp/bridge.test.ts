@@ -148,6 +148,26 @@ test("MCP result projection keeps media order and explicit message-only errors",
   );
 });
 
+test("MCP failure summary retains both server context and the final exit reason", () => {
+  const { entry } = register(false);
+  const text =
+    "fixture installer started\n" +
+    "progress\n".repeat(200) +
+    "ERROR: outbound route blocked\n[exit status 1]";
+  const output = { content: [{ type: "text", text }], isError: true };
+  const error = entry.outputError!(output);
+  assert.match(error?.message ?? "", /fixture installer started/);
+  assert.match(error?.message ?? "", /outbound route blocked/);
+  assert.match(error?.message ?? "", /exit status 1/);
+  assert.ok(error!.message.length <= 500);
+  assert.equal(entry.formatModelContent!(output), `MCP tool returned an error:\n${text}`);
+  assert.equal(entry.outputError!({ content: [], isError: false }), undefined);
+  assert.match(
+    entry.outputError!({ content: [], isError: true })!.message,
+    /MCP tool returned an error/,
+  );
+});
+
 test("MCP server guidance reaches the model without replacing the original tool description", () => {
   const registry = new ToolRegistryImpl();
   const [name] = registerMcpTools(
