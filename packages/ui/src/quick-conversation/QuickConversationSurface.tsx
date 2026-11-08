@@ -65,7 +65,6 @@ export function QuickConversationSurface({
   const [openedTarget, setOpenedTarget] = useState<string | null>(null);
   const open = enabled && openedTarget === targetKey;
   const placements = petDisplaySurfaces(display.mode, open);
-  const hasConversationPet = hasPet && display.ready && placements.conversation;
   const showQuickPet = hasPet && display.ready && placements.quick;
   const hidePetBar = hasPet && display.ready && display.mode === "all" && open;
   const close = useCallback(() => setOpenedTarget(null), []);
@@ -144,6 +143,7 @@ export function QuickConversationSurface({
           hidden={hidePetBar}
           className={`group/pet-bar min-w-0 items-center gap-1 px-2 pb-1 ${hidePetBar ? "hidden" : "flex"}`}
         >
+          {/* 主会话不呈现宠物；保留空白拖拽区，投递文件仍唤起快捷对话。 */}
           <div
             className="min-w-0 flex-1"
             onDragOverCapture={dropHandlers.onDragOverCapture}
@@ -152,25 +152,8 @@ export function QuickConversationSurface({
               event.stopPropagation();
               start();
             }}
-          >
-            {hasConversationPet ? (
-              <PetCompanion
-                status={petActivity.status}
-                onActivate={() => {
-                  start();
-                  host.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
-                }}
-              />
-            ) : null}
-          </div>
-          <div
-            data-testid="pet-runway-controls"
-            className={
-              hasConversationPet
-                ? "flex shrink-0 flex-col items-center gap-1 opacity-0 transition-opacity group-hover/pet-bar:opacity-100 group-focus-within/pet-bar:opacity-100"
-                : "flex shrink-0 items-center gap-1"
-            }
-          >
+          />
+          <div data-testid="pet-runway-controls" className="flex shrink-0 items-center gap-1">
             <DesktopPetSurface
               id={native.id}
               ready={native.ready}
@@ -190,20 +173,18 @@ export function QuickConversationSurface({
               }}
             />
             {display.mode !== "off" ? <PetMarketLauncher compact /> : null}
-            {!hasConversationPet ? (
-              <Button
-                data-testid="quick-conversation-open"
-                variant="ghost"
-                size="sm"
-                className="gap-1 text-ui-sm text-foreground-subtle"
-                onClick={start}
-                aria-expanded={open}
-                title={native.available ? shortcutLabel : undefined}
-              >
-                <MessageSquare className="size-3.5" />
-                {intl.formatMessage({ id: "quickConversation.title" })}
-              </Button>
-            ) : null}
+            <Button
+              data-testid="quick-conversation-open"
+              variant="ghost"
+              size="sm"
+              className="gap-1 text-ui-sm text-foreground-subtle"
+              onClick={start}
+              aria-expanded={open}
+              title={native.available ? shortcutLabel : undefined}
+            >
+              <MessageSquare className="size-3.5" />
+              {intl.formatMessage({ id: "quickConversation.title" })}
+            </Button>
           </div>
         </div>
       ) : null}

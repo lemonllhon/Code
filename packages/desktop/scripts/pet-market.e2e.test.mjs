@@ -109,11 +109,8 @@ test(
     );
     await dialog.locator('[data-slot="dialog-close"]').click();
     assert.equal(await editor.innerText(), "换宠物不清空草稿");
-    const companion = page.getByTestId("pet-companion");
-    await companion.locator('[data-media="ready"]').waitFor();
-    await companion.hover({ force: true });
     const popupEvent = app.waitForEvent("window");
-    await companion.click();
+    await page.getByTestId("quick-conversation-open").click();
     const popup = await popupEvent;
     popup.setDefaultTimeout(15000);
     await popup.getByTestId("quick-conversation-native").waitFor();
@@ -135,18 +132,23 @@ test(
     });
     await page.locator("#pet-drop-file").setInputFiles(file);
     const originalEditor = await editor.elementHandle();
-    await companion.evaluate((node) => {
-      const input = document.getElementById("pet-drop-file");
-      const data = new DataTransfer();
-      data.items.add(input.files[0]);
-      input.remove();
-      node.dispatchEvent(
-        new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: data }),
-      );
-      node.dispatchEvent(
-        new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }),
-      );
-    });
+    // 主会话不呈现宠物；投递宠物栏空白区仍唤起快捷对话并携带附件。
+    await page
+      .getByTestId("conversation-pet-bar")
+      .locator("div")
+      .first()
+      .evaluate((node) => {
+        const input = document.getElementById("pet-drop-file");
+        const data = new DataTransfer();
+        data.items.add(input.files[0]);
+        input.remove();
+        node.dispatchEvent(
+          new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: data }),
+        );
+        node.dispatchEvent(
+          new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }),
+        );
+      });
     await popup.getByText("给宠物.txt", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => globalThis.__sendFixture.calls.length), 0);
     assert.equal(await originalEditor.evaluate((node) => node.ownerDocument !== document), true);
@@ -161,16 +163,21 @@ test(
     await app.evaluate(() => {
       globalThis.offline = true;
     });
+    const restoredPetEvent = app.waitForEvent("window", {
+      predicate: (target) =>
+        target.evaluate(() => window.name.startsWith("lcode-pet-")).catch(() => false),
+    });
     await page.reload();
-    await page
-      .getByTestId("pet-companion")
-      .locator('[data-media="ready"]')
+    const restoredPet = await restoredPetEvent;
+    await restoredPet
+      .locator('[data-testid="pet-sprite"][data-media="ready"]')
+      .first()
       .waitFor()
       .catch(async (error) => {
         t.diagnostic(
           JSON.stringify({
             library: await page.evaluate(() => window.lcode.petLibraryCommand({ action: "list" })),
-            sprites: await page.locator('[data-testid="pet-sprite"]').evaluateAll((nodes) =>
+            sprites: await restoredPet.locator('[data-testid="pet-sprite"]').evaluateAll((nodes) =>
               nodes.map((node) => ({
                 id: node.getAttribute("data-pet-id"),
                 media: node.getAttribute("data-media"),

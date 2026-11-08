@@ -48,36 +48,30 @@ test("五种宠物显示位置、无占位、实时切换与刷新恢复", { tim
     );
     assert.equal(await petNative.evaluate((win) => win.isVisible()), present);
   }
-  for (const [label, main, quick, desk] of [
-    ["关闭", false, false, false],
-    ["仅会话", true, false, false],
-    ["仅快捷对话", false, true, false],
-    ["仅桌面", false, false, true],
-    ["全部", true, true, true],
+  for (const [label, quick, desk] of [
+    ["关闭", false, false],
+    ["仅快捷对话", true, false],
+    ["仅桌面", false, true],
+    ["全部", true, true],
   ]) {
     t.diagnostic(`显示位置：${label}`);
     await select(label);
-    await visible(page, main);
     await desktop(desk);
-    if (!main)
-      assert.ok(
-        (await page.getByTestId("conversation-pet-bar").boundingBox()).height < 80,
-        "不应预留宠物高度",
-      );
+    assert.ok(
+      (await page.getByTestId("conversation-pet-bar").boundingBox()).height < 80,
+      "主会话不呈现宠物，不应预留宠物高度",
+    );
     const next = chat
       ? null
       : app.waitForEvent("window", {
           predicate: (target) =>
             target.evaluate(() => window.name.startsWith("lcode-quick-")).catch(() => false),
         });
-    if (main) {
-      await page.getByTestId("pet-companion").hover({ force: true });
-      await page.getByTestId("pet-companion").click();
-    } else await page.getByTestId("quick-conversation-open").click();
+    await page.getByTestId("quick-conversation-open").click();
     chat ??= await next;
     await chat.getByTestId("v4-composer-input").waitFor();
     await visible(chat, quick);
-    await visible(page, label === "全部" ? false : main);
+    await visible(page, false);
     await desktop(label === "全部" ? false : desk);
     if (label === "全部") {
       await chat.getByTestId("v4-composer-input").fill("切换显示位置保留草稿");

@@ -1,11 +1,15 @@
 import { z } from "zod";
 
-export const petDisplayModeSchema = z.enum(["all", "conversation", "quick", "desktop", "off"]);
+export const petDisplayModeSchema = z.enum(["all", "quick", "desktop", "off"]);
 export type PetDisplayMode = z.infer<typeof petDisplayModeSchema>;
-/** 显示策略只派生呈现位置；全部模式交接，单位置模式不迁移。 */
+/** 仅会话位置已移除；旧持久化值在设置边界冷读迁移为 off，不点亮用户未选择的呈现位置。 */
+export const petDisplayModeSettingSchema = z.preprocess(
+  (value) => (value === "conversation" ? "off" : value),
+  petDisplayModeSchema,
+);
+/** 显示策略只派生快捷对话与独立桌宠的呈现位置；全部模式交接，单位置模式不迁移。 */
 export function petDisplaySurfaces(mode: PetDisplayMode, quickOpen: boolean) {
   return {
-    conversation: mode === "conversation" || (mode === "all" && !quickOpen),
     quick: quickOpen && (mode === "quick" || mode === "all"),
     desktop: mode === "desktop" || (mode === "all" && !quickOpen),
   };

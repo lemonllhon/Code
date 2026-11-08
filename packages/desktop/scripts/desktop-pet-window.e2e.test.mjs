@@ -38,8 +38,6 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
   await pet.getByTestId("desktop-pet-surface").waitFor();
   await pet.locator('[data-media="ready"]').waitFor();
   assert.equal(await page.evaluate(() => document.hasFocus()), true, "自动显示不能抢焦点");
-  await assertPetRunway(page);
-  await assertPetRunwayTaskStates(page, page);
   await assertDesktopPetRest(page, pet);
   // 进入新草稿不能继承上一会话 running，另一会话的快照则独立决定动作。
   for (const [sessionId, phase, expected] of [
@@ -58,11 +56,6 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
         globalThis.__sendFixture.activity(phase);
       },
       [sessionId, phase],
-    );
-    await page.waitForFunction(
-      (expected) =>
-        document.querySelector('[data-testid="pet-companion"]')?.dataset.status === expected,
-      expected,
     );
     pet = await nextPetEvent;
     pet.setDefaultTimeout(15000);
@@ -180,7 +173,7 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
   chat.setDefaultTimeout(15000);
   await chat.getByTestId("v4-composer-input").waitFor();
   await assertQuickPetExclusive(app, page, pet, chat);
-  await assertPetRunway(chat, true, page);
+  await assertPetRunway(chat, page);
   await assertPetRunwayTaskStates(page, chat);
   assert.equal(await chat.getByTestId("v4-composer-input").innerText(), "独立宠物保留同一草稿");
   await chat.getByTestId("pet-companion").hover({ force: true });
@@ -193,7 +186,6 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
   await chat.getByTestId("quick-conversation-hide").evaluate((button) => button.click());
   await editor.waitFor();
   await pet.getByTestId("desktop-pet-surface").waitFor();
-  await page.getByTestId("pet-companion").waitFor();
   assert.equal(await editor.evaluate((node) => node === globalThis.petEditor), true);
   await assertPetDismissalPreserved(app, page, pet, chat);
   const file = join(directory, "宠物投递.txt");

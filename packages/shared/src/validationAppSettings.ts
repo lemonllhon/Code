@@ -35,7 +35,7 @@ import {
 } from "./browser-use/command-metadata.js";
 import { providerFamilyConnectionSelectionSettingsSchema } from "./provider-family-connection-selection.js";
 import { startupAnimationSettingsSchema } from "./startupAnimation.js";
-import { petDisplayModeSchema } from "./petMarket.js";
+import { petDisplayModeSettingSchema } from "./petMarket.js";
 import {
   remoteDeviceRegistrySchema,
   remoteDeviceMutationReceiptsSchema,
@@ -513,7 +513,7 @@ const appSettingsObjectSchema = z.object({
   keepAwakeWhileRunning: z.boolean().default(false),
   desktopZoomLevel: desktopZoomLevelSchema.optional(),
   desktopStartupAnimation: startupAnimationSettingsSchema.optional(),
-  desktopPetDisplayMode: petDisplayModeSchema.default("all"),
+  desktopPetDisplayMode: petDisplayModeSettingSchema.default("all"),
   desktopWindowSize: desktopWindowSizeSchema.optional(),
   desktopChromiumHardwareAccelerationEnabled: z.boolean().default(true),
   messageStreamShowReasoning: z.boolean().default(true),
@@ -602,7 +602,7 @@ export const appSettingsPatchSchema = z.object({
   closeToTrayOnWindowsMigrationInitialized: z.boolean().optional(),
   desktopZoomLevel: desktopZoomLevelSchema.optional(),
   desktopStartupAnimation: startupAnimationSettingsSchema.optional(),
-  desktopPetDisplayMode: petDisplayModeSchema.optional(),
+  desktopPetDisplayMode: petDisplayModeSettingSchema.optional(),
   desktopWindowSize: desktopWindowSizeSchema.optional(),
   desktopChromiumHardwareAccelerationEnabled: z.boolean().optional(),
   messageStreamShowReasoning: z.boolean().optional(),

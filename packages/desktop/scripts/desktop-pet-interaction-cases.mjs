@@ -26,17 +26,17 @@ export async function assertPetActionFrames(preview) {
     );
 }
 
-export async function assertPetRunway(page, compact = false, owner = page) {
+export async function assertPetRunway(surface, owner = surface) {
   // 当前会话不在近期列表，列表仍有等待和完成未读任务，不能盖住当前 running。
   await owner.evaluate(() => globalThis.__sendFixture.activity("running"));
-  const companion = page.getByTestId("pet-companion");
-  const runner = page.getByTestId("pet-patrol-runner");
+  const companion = surface.getByTestId("pet-companion");
+  const runner = surface.getByTestId("pet-patrol-runner");
   await runner.waitFor();
-  await page.waitForFunction(
+  await surface.waitForFunction(
     () => document.querySelector('[data-testid="pet-companion"]')?.dataset.status === "running",
   );
-  await page.mouse.move(0, 0);
-  await page.waitForFunction(
+  await surface.mouse.move(0, 0);
+  await surface.waitForFunction(
     () =>
       getComputedStyle(document.querySelector('[data-testid="pet-patrol-runner"]'))
         .animationPlayState === "running",
@@ -46,7 +46,7 @@ export async function assertPetRunway(page, compact = false, owner = page) {
     animation.currentTime = 4000;
   });
   await companion.hover({ force: true });
-  await page.waitForFunction(
+  await surface.waitForFunction(
     () =>
       document
         .querySelector('[data-testid="pet-companion"] [data-action]')
@@ -57,12 +57,12 @@ export async function assertPetRunway(page, compact = false, owner = page) {
     "paused",
   );
   const progress = (await runner.boundingBox()).x;
-  await page.evaluate(
+  await surface.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
   assert.ok(Math.abs((await runner.boundingBox()).x - progress) <= 2);
-  await page.mouse.move(0, 0);
-  await page.waitForFunction(
+  await surface.mouse.move(0, 0);
+  await surface.waitForFunction(
     () =>
       document
         .querySelector('[data-testid="pet-companion"] [data-action]')
@@ -74,18 +74,12 @@ export async function assertPetRunway(page, compact = false, owner = page) {
     // 不调用 WAAPI play/pause，避免覆盖真实 CSS 悬停暂停策略。
     node.dispatchEvent(new AnimationEvent("animationiteration", { bubbles: true, elapsedTime: 8 }));
   });
-  await page.waitForFunction(
+  await surface.waitForFunction(
     () =>
       document
         .querySelector('[data-testid="pet-companion"] [data-action]')
         .getAttribute("data-action") === "runningLeft",
   );
-  if (!compact) {
-    assert.equal(await page.getByTestId("quick-conversation-open").count(), 0);
-    await page.getByTestId("conversation-pet-bar").hover();
-    const icons = page.getByTestId("pet-runway-controls");
-    assert.equal(await icons.evaluate((node) => getComputedStyle(node).flexDirection), "column");
-  }
 }
 
 export async function assertPetMenu(app, pet, owner) {
@@ -160,10 +154,6 @@ export async function assertDesktopPetRest(owner, pet) {
   await owner.evaluate(() => globalThis.__sendFixture.activity("running", true));
   await owner.mouse.move(0, 0);
   await pet.mouse.move(0, 0);
-  await owner.waitForFunction(() => {
-    const pet = document.querySelector('[data-testid="pet-companion"] [data-action]');
-    return pet?.dataset.action === "idle";
-  });
   await pet.waitForFunction(
     () =>
       document.querySelector('[data-testid="desktop-pet-body"] [data-action]')?.dataset.action ===
@@ -280,8 +270,7 @@ export async function assertPetDismissalPreserved(app, owner, pet, chat) {
   await owner.getByTestId("conversation-pet-bar").hover();
   await owner.getByTestId("desktop-pet-toggle").click();
   await pet.getByTestId("desktop-pet-surface").waitFor({ state: "hidden" });
-  await owner.getByTestId("pet-companion").hover({ force: true });
-  await owner.getByTestId("pet-companion").click();
+  await owner.getByTestId("quick-conversation-open").click();
   await chat.getByTestId("v4-composer-input").waitFor();
   await assertQuickPetExclusive(app, owner, pet, chat);
   await chat.getByTestId("quick-conversation-hide").click();
