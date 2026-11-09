@@ -2,6 +2,20 @@
 
 ## 产品规则
 
+### v3.24.5 11 月上游 OAuth 吸收、桌面宠物收敛与 MCP 预连接恢复发行（2026-11-09）
+
+- 根 `package.json` 的桌面版本由 `3.24.4` 更新为 `3.24.5`（补丁版本）。
+- 发行包含 `v3.24.4` 之后、尚未推送到 `origin/main` 的全部 3 个提交，按主题：
+  - **11 月上游 OAuth 吸收**：`354ab400` 吸收 11 月上游提供商更新，更新 `provider-auth/vendor` 下多家 `.mjs.source`（cline、cursor、devin、grok、kiro、qoder、trae、workbuddy、zcode、zed、zen-free）与 `vendor-november-patch.mjs`/`vendor-current-provider-patch.mjs` 等补丁、native 侧 `google-wire.ts`/`google-schema.ts` 与兼容补丁，并同步重生成 `worker-source.ts`；新增上游吸收记录 `specs/upstream-absorption-2026-11-09-lcode.md`、Magpie/plugins 提交与文件清单（`.tsv`）及 `package-pins.tsv`、`specs/oauth-provider-upgrade-2026-11-09.md`。
+  - **桌面宠物收敛到桌面端与快捷对话**：`3e6da694` 将桌面宠物仅保留在桌面端与快捷对话，更新 `shared/src/petMarket.ts`、`shared/src/petDisplay.ts`、`services/src/setting/petDisplay.test.ts`、`ui/src/i18n/locales/petMarket.ts` 与 `QuickConversationSurface.tsx`，同步 `specs/desktop-pet-window.md`、`specs/desktop-pet-task-bubble.md`、`specs/pet-display-preferences.md`、`specs/pet-market-codex-source.md`、`specs/quick-conversation-native-window.md` 及对应 e2e。
+  - **MCP 预连接失败恢复与工具结果保留**：`51f5fd2a` 恢复 MCP 预连接失败并重试、保留工具产出与错误反馈，更新 `packages/adapters/src/mcp/*`（`adapter-calls.ts`、`adapter-transport.ts`、`call-recovery-fetch.ts`）、`apps/lcode-cli/packages/core/src/mcp/*`（`index.ts`、`result-content.ts`）、工具执行器（`call-handler-failure.ts`、`validation.ts`、`malformed-input-guidance.ts`）与 `specs/mcp-client-compatibility.md`、`specs/tool-failure-recovery.md`、`specs/tool-input-validation-feedback.md` 及对应单测。
+  - 提交内验证：上述各提交均带对应单测/夹具并通过；根 `typecheck`、`lint`、`fmt:check`、架构检查与提交前检查通过，无新增架构违规；未连接用户真实 SSH 主机做在线验收。
+- 内嵌 OAuth Worker 产物：已在提交 `354ab400` 随 11 月 vendor 认证源更新重生成 `worker-source.ts`（字节由 `2,508,563` 增至 `2,522,698`，来自多家提供商 vendor 源与兼容补丁的更新），本次发行重生成脚本产出与已提交内容逐字节一致（仅 CRLF/LF 归一化差异），库存 `worker-source.ts` 输入条目随内容变化、内嵌 `sha256` 引用随 vendor 源一并更新。库存复制组件由 36 增至 38（+2），包版本 1203、原生归档 18 不变；根 manifest 摘要随版本字段变化，库存输入总数由 3055 增至 3057。
+- 新建附注 tag `v3.24.5`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.24.4 壁纸最小化保持与 OAuth 目录/能力对齐发行（2026-11-05）
 
 - 根 `package.json` 的桌面版本由 `3.24.3` 更新为 `3.24.4`（补丁版本）。
