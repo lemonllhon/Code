@@ -2,6 +2,19 @@
 
 ## 产品规则
 
+### v3.24.6 MCP 工具发现与提供商策略遵从、对话内宠物控件清理发行（2026-11-09）
+
+- 根 `package.json` 的桌面版本由 `3.24.5` 更新为 `3.24.6`（补丁版本）。
+- 发行包含 `v3.24.5` 之后、尚未推送到 `origin/main` 的全部 2 个提交，按主题：
+  - **MCP 工具发现与提供商策略遵从**：`fc9b6897` 在上下文运行时发现 MCP 工具并遵从提供商策略，更新 `adapters/src/logging`（`serialize.ts` 与用量序列化测试）、`contracts/src/tools/capability-discovery.ts`、`core/src/runtime/*`（capability-exposure、capability-groups、turn-loop、compact、subagent、embedded-search-branch、runtime-tools）、`core/src/tool/*`（capability-mcp 测试、tool-search）、`ui/src/settings/model-provider-section/ProviderPolicyPanel.tsx`、`ui/src/i18n/locales/providerManagement.ts` 与 `web` 夹具/测试（`provider-context-policy.test.mjs`、`provider-management.tsx`），同步 `specs/context-compression-and-provider-errors.md`、`specs/on-demand-capability-recall-plan.md`、`specs/provider-management-context-privacy-redesign.md`。
+  - **对话内宠物控件清理**：`652ec389` 移除对话中遗留的桌面宠物控件，更新 `desktop/scripts/*`（宠物窗口/市场 e2e 夹具）、`ui/src/hooks/useDesktopPetWindow.ts`、`ui/src/i18n/locales/petMarket.ts`、`ui/src/pet-market/*`（`DesktopPetSurface.tsx`、`PetMarketDialog.tsx`）、`ui/src/quick-conversation/QuickConversationSurface.tsx` 与 `web` 夹具/测试、对应 e2e，同步 `specs/desktop-pet-window.md`、`specs/pet-display-preferences.md`、`specs/pet-market*.md`、`specs/quick-conversation*.md`。
+  - 提交内验证：上述各提交均带对应单测/夹具并通过；根 `typecheck`、`lint`、`fmt:check`、架构检查与提交前检查通过，无新增架构违规；未连接用户真实 SSH 主机做在线验收。
+- 内嵌 OAuth Worker 产物：`v3.24.5` 已重生成（`worker-source.ts` 字节 `2,522,698`），本次发行重生成脚本产出与已提交内容逐字节一致（仅 CRLF/LF 归一化差异），库存 `worker-source.ts` 输入条目与内嵌 `sha256` 引用均不变。库存复制组件 38、包版本 1203、原生归档 18 均不变；根 manifest 摘要随版本字段变化，库存输入总数保持 3057。
+- 新建附注 tag `v3.24.6`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.24.5 11 月上游 OAuth 吸收、桌面宠物收敛与 MCP 预连接恢复发行（2026-11-09）
 
 - 根 `package.json` 的桌面版本由 `3.24.4` 更新为 `3.24.5`（补丁版本）。
