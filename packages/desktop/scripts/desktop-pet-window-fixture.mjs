@@ -53,6 +53,7 @@ export async function startPetWindowFixture(t, options = {}) {
       contents: `
  import {app,BrowserWindow,nativeImage} from 'electron';
  import {configureDesktopToolWindows} from ${source("src/main/desktopToolWindows.ts")};
+ import {requestQuickConversation} from ${source("src/main/desktopQuickConversationWindows.ts")};
  import {registerPetMarketIpc} from ${source("src/main/pet-market/petMarketIpc.ts")};
  import {makePetZip} from ${source("src/main/pet-market/petPackageFixture.ts")};
  app.setPath('userData',${JSON.stringify(join(directory, "profile"))});app.disableHardwareAcceleration();
@@ -73,7 +74,7 @@ export async function startPetWindowFixture(t, options = {}) {
   const logger={info:(message,detail)=>globalThis.petMarketEvents.push({level:'info',message,detail}),warn:(message,detail)=>globalThis.petMarketEvents.push({level:'warn',message,detail})};
   registerPetMarketIpc({codexRoot:()=>${JSON.stringify(join(directory, "codex-pets"))},root:()=>${JSON.stringify(options.libraryRoot ?? join(directory, "pets"))},fetcher:${options.libraryRoot ? "undefined" : "fetcher"},logger});
   const owner=new BrowserWindow({show:true,width:1100,height:850,webPreferences:{preload:${JSON.stringify(join(directory, "preload.cjs"))},contextIsolation:true,nodeIntegration:false}});
-  configureDesktopToolWindows(owner,()=>{});globalThis.owner=owner;
+  configureDesktopToolWindows(owner,()=>{});globalThis.owner=owner;globalThis.wake=requestQuickConversation;
   globalThis.configurePetOwner=window=>configureDesktopToolWindows(window,()=>{});globalThis.fixturePreload=${JSON.stringify(join(directory, "preload.cjs"))};
   await owner.loadURL('http://127.0.0.1:${port}/test/fixtures/conversation-send.html?quick&nativeQuick&petMarket&existing&theme=zai-dark${options.showPetSettings ? "&petDisplaySettings" : ""}');
  });app.on('window-all-closed',()=>app.quit());

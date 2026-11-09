@@ -121,7 +121,7 @@ test("原生悬浮快捷对话复用 Composer、原生文件与任务状态", { 
     globalThis.__nativeQuickEditor = node;
   });
   let popupEvent = electron.waitForEvent("window");
-  await page.getByTestId("quick-conversation-open").click();
+  await electron.evaluate(() => globalThis.wake());
   const popup = await popupEvent;
   popup.setDefaultTimeout(12_000);
   watch(popup);
@@ -386,7 +386,7 @@ test("原生悬浮快捷对话复用 Composer、原生文件与任务状态", { 
   await closed;
   await assertControlDenied(page, nativeId);
   const reloadedPopupEvent = electron.waitForEvent("window");
-  await page.getByTestId("quick-conversation-open").click();
+  await electron.evaluate(() => globalThis.wake());
   const reloadedPopup = await reloadedPopupEvent;
   await reloadedPopup.getByTestId("v4-composer-input").waitFor();
   const reloadClosed = reloadedPopup.waitForEvent("close");

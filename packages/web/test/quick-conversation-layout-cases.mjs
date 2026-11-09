@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 
+export async function wakeQuickConversation(page) {
+  await page.waitForFunction(() => typeof globalThis.__quickWake === "function");
+  await page.evaluate(() => globalThis.__quickWake());
+}
+
 export async function assertQuickComposerBottom(page, surfaceId) {
   const geometry = await page.getByTestId(surfaceId).evaluate((surface) => {
     const slot = surface.querySelector('[data-testid="quick-conversation-composer"]');

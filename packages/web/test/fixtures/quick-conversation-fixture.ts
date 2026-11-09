@@ -3,6 +3,26 @@ import type {
   WindowHostControllerTaskListItem,
   WindowHostControllerFrame,
 } from "@lcode/services";
+import type { IPlatformService } from "@lcode/shared";
+
+/** 无原生窗口时，经原平台登记回调验证 Mini 降级，不在产品中保留测试入口。 */
+export function installInlineQuickConversationPlatform(
+  platform: IPlatformService,
+): IPlatformService {
+  const fixture = globalThis as typeof globalThis & { __quickWake?: () => void };
+  return {
+    ...platform,
+    registerQuickConversationTarget: (_id, onWake) => {
+      fixture.__quickWake = onWake;
+      return {
+        ready: Promise.resolve(),
+        dispose: async () => {
+          if (fixture.__quickWake === onWake) delete fixture.__quickWake;
+        },
+      };
+    },
+  };
+}
 
 export function installQuickConversationFixture(
   services: IServiceAccessor,

@@ -59,6 +59,10 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
     );
     pet = await nextPetEvent;
     pet.setDefaultTimeout(15000);
+    assert.equal(await page.getByTestId("conversation-pet-bar").count(), 0);
+    assert.equal(await page.getByTestId("quick-conversation-open").count(), 0);
+    assert.equal(await page.getByTestId("pet-market-open").count(), 0);
+    assert.equal(await page.getByTestId("desktop-pet-toggle").count(), 0);
     await pet.waitForFunction(
       (expected) =>
         document.querySelector('[data-testid="desktop-pet-body"]')?.dataset.status === expected,
@@ -187,7 +191,6 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
   await editor.waitFor();
   await pet.getByTestId("desktop-pet-surface").waitFor();
   assert.equal(await editor.evaluate((node) => node === globalThis.petEditor), true);
-  await assertPetDismissalPreserved(app, page, pet, chat);
   const file = join(directory, "宠物投递.txt");
   await writeFile(file, "pet attachment");
   await pet.evaluate(() => {
@@ -242,24 +245,6 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
       .evaluate((node) => getComputedStyle(node).animationName),
     "none",
   );
-  await pet.getByTestId("desktop-pet-body").press("Escape");
-  await pet.getByTestId("desktop-pet-surface").waitFor({ state: "hidden" });
-  await page.getByTestId("desktop-pet-toggle").click();
-  await pet.getByTestId("desktop-pet-surface").waitFor();
-  await app.evaluate(async ({ BrowserWindow }) => {
-    for (const win of BrowserWindow.getAllWindows())
-      if (
-        win !== globalThis.owner &&
-        (await win.webContents.executeJavaScript("window.name")).startsWith("lcode-pet-")
-      ) {
-        win.close();
-        return;
-      }
-  });
-  await pet.getByTestId("desktop-pet-surface").waitFor({ state: "hidden" });
-  assert.equal(await page.evaluate(() => globalThis.__sendFixture.stops), 0);
-  await page.getByTestId("desktop-pet-toggle").click();
-  await pet.getByTestId("desktop-pet-surface").waitFor();
   const denied = await app.evaluate(async ({ BrowserWindow }, id) => {
     const other = new BrowserWindow({
       show: false,
@@ -305,6 +290,19 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
     omitBackground: true,
     animations: "disabled",
   });
+  await assertPetDismissalPreserved(app, page, pet, chat);
+  await app.evaluate(async ({ BrowserWindow }) => {
+    for (const win of BrowserWindow.getAllWindows())
+      if (
+        win !== globalThis.owner &&
+        (await win.webContents.executeJavaScript("window.name")).startsWith("lcode-pet-")
+      ) {
+        win.close();
+        return;
+      }
+  });
+  await pet.getByTestId("desktop-pet-surface").waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => globalThis.__sendFixture.stops), 0);
   const restoredEvent = app.waitForEvent("window", {
     predicate: (target) =>
       target.evaluate(() => window.name.startsWith("lcode-pet-")).catch(() => false),

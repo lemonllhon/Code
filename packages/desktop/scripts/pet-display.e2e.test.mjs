@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { startPetWindowFixture } from "./desktop-pet-window-fixture.mjs";
 import { desktopRoot } from "./main-runtime-test-fixture.mjs";
 
-test("五种宠物显示位置、无占位、实时切换与刷新恢复", { timeout: 180000 }, async (t) => {
+test("四种宠物显示位置、会话无操作栏、实时切换与刷新恢复", { timeout: 180000 }, async (t) => {
   const { app, page } = await startPetWindowFixture(t, { showPetSettings: true });
   const picker = page.getByTestId("pet-display-mode");
   await picker.waitFor();
@@ -57,9 +57,14 @@ test("五种宠物显示位置、无占位、实时切换与刷新恢复", { tim
     t.diagnostic(`显示位置：${label}`);
     await select(label);
     await desktop(desk);
-    assert.ok(
-      (await page.getByTestId("conversation-pet-bar").boundingBox()).height < 80,
-      "主会话不呈现宠物，不应预留宠物高度",
+    assert.equal(
+      await page
+        .locator(
+          '[data-testid="conversation-pet-bar"], [data-testid="desktop-pet-toggle"], [data-testid="quick-conversation-open"]',
+        )
+        .count(),
+      0,
+      "主会话必须删除整条操作栏和按钮",
     );
     const next = chat
       ? null
@@ -67,7 +72,7 @@ test("五种宠物显示位置、无占位、实时切换与刷新恢复", { tim
           predicate: (target) =>
             target.evaluate(() => window.name.startsWith("lcode-quick-")).catch(() => false),
         });
-    await page.getByTestId("quick-conversation-open").click();
+    await app.evaluate(() => globalThis.wake());
     chat ??= await next;
     await chat.getByTestId("v4-composer-input").waitFor();
     await visible(chat, quick);

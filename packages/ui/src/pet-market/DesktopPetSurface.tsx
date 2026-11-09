@@ -1,12 +1,10 @@
 import { createPortal } from "react-dom";
-import { Eye, EyeOff } from "lucide-react";
 import { useState, type DragEvent } from "react";
 import { useDesktopPetWindow } from "@/hooks/useDesktopPetWindow.js";
 import { usePetMarket } from "@/hooks/usePetMarket.js";
 import { useDesktopPetDrag } from "@/hooks/useDesktopPetDrag.js";
 import { useDesktopPetInputRegions } from "@/hooks/useDesktopPetInputRegions.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { Button } from "@/components/ui/button.js";
 import { OwnerDocumentProvider } from "@/components/ui/owner-document.js";
 import { PetSprite, type PetExpression } from "./PetSprite.js";
 import { PetMarketDialog } from "./PetMarketDialog.js";
@@ -58,7 +56,6 @@ export function DesktopPetSurface({
   id,
   ready,
   suspended,
-  showToggle = true,
   targetKey,
   activity,
   onActivate,
@@ -68,14 +65,12 @@ export function DesktopPetSurface({
   id: string;
   ready: boolean;
   suspended: boolean;
-  showToggle?: boolean;
   targetKey: string;
   activity: PetSessionSummary;
   onActivate: () => void;
   onDrop: (event: DragEvent<HTMLElement>) => void;
   onDragOver: (event: DragEvent<HTMLElement>) => void;
 }) {
-  const { intl } = useLCodeIntl();
   const { library } = usePetMarket();
   const pet = library.items.find((item) => item.id === library.activeId);
   const native = useDesktopPetWindow({ id, ready, targetKey, enabled: Boolean(pet), suspended });
@@ -91,32 +86,10 @@ export function DesktopPetSurface({
   const [marketOpen, setMarketOpen] = useState(false);
   const bubbleOpen =
     activity.status === "running" || activity.status === "needsInput" || drag.dragging;
-  const label = intl.formatMessage({
-    id: visible ? "petMarket.hideDesktop" : "petMarket.showDesktop",
-  });
   if (!pet || !native.available) return null;
   return (
     <>
       {marketOpen ? <PetMarketDialog open onOpenChange={setMarketOpen} /> : null}
-      {showToggle ? (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          data-testid="desktop-pet-toggle"
-          disabled={!ready}
-          aria-pressed={visible}
-          aria-label={label}
-          title={label}
-          onClick={() => (visible ? native.hide() : native.show())}
-        >
-          {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-        </Button>
-      ) : null}
-      {showToggle && native.failed ? (
-        <span role="alert" className="text-ui-xs text-destructive">
-          {intl.formatMessage({ id: "petMarket.windowFailed" })}
-        </span>
-      ) : null}
       {visible && native.session
         ? createPortal(
             <OwnerDocumentProvider document={native.session.document}>

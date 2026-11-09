@@ -44,7 +44,10 @@ import { PermissionModeFixture } from "./permission-mode-switch.js";
 import { RoutingRetrySessionsFixture } from "./routing-retry-sessions.js";
 import { applyTheme, isThemeValue } from "@/useTheme.js";
 import { QuickConversationSurface } from "@/quick-conversation/QuickConversationSurface.js";
-import { installQuickConversationFixture } from "./quick-conversation-fixture.js";
+import {
+  installInlineQuickConversationPlatform,
+  installQuickConversationFixture,
+} from "./quick-conversation-fixture.js";
 import { installNativeQuickConversationPlatform } from "./quick-conversation-native-platform.js";
 import { PetSettingsSection } from "@/settings/PetSettingsSection.js";
 import { RemoteBrowserNavigationScopeContext } from "@/hooks/useRemoteBrowserNavigationPersistence.js";
@@ -162,7 +165,9 @@ const attachmentPlatform = remoteAttachments
   : platform;
 const composerPlatform = query.has("nativeQuick")
   ? installNativeQuickConversationPlatform(attachmentPlatform)
-  : attachmentPlatform;
+  : query.has("quick")
+    ? installInlineQuickConversationPlatform(attachmentPlatform)
+    : attachmentPlatform;
 if (query.has("quick"))
   installQuickConversationFixture(services, {
     workspacePath,

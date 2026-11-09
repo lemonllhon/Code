@@ -129,14 +129,6 @@ export async function assertPetMenu(app, pet, owner) {
       assert.ok(geometry.labels.includes("管理宠物"));
     }
     await app.evaluate(() => {
-      globalThis.petMenuChoice = "关闭";
-    });
-    await pet.getByTestId("desktop-pet-body").click({ button: "right" });
-    await pet.getByTestId("desktop-pet-surface").waitFor({ state: "hidden" });
-    await owner.getByTestId("conversation-pet-bar").hover();
-    await owner.getByTestId("desktop-pet-toggle").click();
-    await pet.getByTestId("desktop-pet-surface").waitFor();
-    await app.evaluate(() => {
       globalThis.petMenuChoice = "管理宠物";
     });
     await pet.getByTestId("desktop-pet-body").click({ button: "right" });
@@ -259,7 +251,7 @@ export async function assertPetRunwayTaskStates(owner, surface) {
 
 export async function assertQuickPetExclusive(app, owner, pet, chat) {
   await pet.getByTestId("desktop-pet-surface").waitFor({ state: "hidden" });
-  await owner.getByTestId("conversation-pet-bar").waitFor({ state: "hidden" });
+  assert.equal(await owner.getByTestId("conversation-pet-bar").count(), 0);
   assert.equal(await owner.getByTestId("pet-companion").count(), 0);
   assert.equal(await chat.getByTestId("pet-companion").count(), 1);
   const window = await app.browserWindow(pet);
@@ -267,10 +259,9 @@ export async function assertQuickPetExclusive(app, owner, pet, chat) {
 }
 
 export async function assertPetDismissalPreserved(app, owner, pet, chat) {
-  await owner.getByTestId("conversation-pet-bar").hover();
-  await owner.getByTestId("desktop-pet-toggle").click();
+  await pet.getByTestId("desktop-pet-body").press("Escape");
   await pet.getByTestId("desktop-pet-surface").waitFor({ state: "hidden" });
-  await owner.getByTestId("quick-conversation-open").click();
+  await app.evaluate(() => globalThis.wake());
   await chat.getByTestId("v4-composer-input").waitFor();
   await assertQuickPetExclusive(app, owner, pet, chat);
   await chat.getByTestId("quick-conversation-hide").click();
@@ -282,7 +273,4 @@ export async function assertPetDismissalPreserved(app, owner, pet, chat) {
     false,
     "临时暂停不能重置用户隐藏偏好",
   );
-  await owner.getByTestId("conversation-pet-bar").hover();
-  await owner.getByTestId("desktop-pet-toggle").click();
-  await pet.getByTestId("desktop-pet-surface").waitFor();
 }

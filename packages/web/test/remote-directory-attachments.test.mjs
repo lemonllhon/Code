@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { wakeQuickConversation } from "./quick-conversation-layout-cases.mjs";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -91,7 +92,7 @@ test(
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 844 });
         await page.goto(url);
-        if (quick) await page.getByTestId("quick-conversation-open").click();
+        if (quick) await wakeQuickConversation(page);
         await page.getByTestId("v4-composer-input").fill("Inspect this folder");
         await dropFolder();
         await page.waitForFunction(
@@ -116,7 +117,7 @@ test(
     }
     hold = true;
     await page.goto(url);
-    await page.getByTestId("quick-conversation-open").click();
+    await wakeQuickConversation(page);
     await page.getByTestId("v4-composer-input").fill("Pending folder");
     await dropFolder();
     await page.locator("[data-composer-attachment-remove]").waitFor();
@@ -129,7 +130,7 @@ test(
     hold = false;
     fail = true;
     await page.goto(url);
-    await page.getByTestId("quick-conversation-open").click();
+    await wakeQuickConversation(page);
     await dropFolder();
     await page.locator('[data-upload-status="failed"]').waitFor();
     assert.ok(

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { MessageSquare, Pin, PinOff, X } from "lucide-react";
+import { Pin, PinOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog.js";
 import { OwnerDocumentProvider } from "@/components/ui/owner-document.js";
@@ -11,7 +11,6 @@ import { prepareEditorOwnerDocumentMove } from "@/prompt-editor/editorOwnerDocum
 import { PetCompanion } from "@/pet-market/PetCompanion.js";
 import type { PetSessionSummary } from "@/pet-market/currentSessionPetSummary.js";
 import { DesktopPetSurface } from "@/pet-market/DesktopPetSurface.js";
-import { PetMarketLauncher } from "@/pet-market/PetMarketDialog.js";
 import { usePetMarket } from "@/hooks/usePetMarket.js";
 import { usePetDisplaySettings } from "@/hooks/usePetDisplaySettings.js";
 import { petDisplaySurfaces } from "@lcode/shared";
@@ -66,7 +65,6 @@ export function QuickConversationSurface({
   const open = enabled && openedTarget === targetKey;
   const placements = petDisplaySurfaces(display.mode, open);
   const showQuickPet = hasPet && display.ready && placements.quick;
-  const hidePetBar = hasPet && display.ready && display.mode === "all" && open;
   const close = useCallback(() => setOpenedTarget(null), []);
   const native = useQuickConversationWindow({ enabled, targetKey, onWake: start, onHide: close });
   function start() {
@@ -138,55 +136,24 @@ export function QuickConversationSurface({
   return (
     <>
       {enabled ? (
-        <div
-          data-testid="conversation-pet-bar"
-          hidden={hidePetBar}
-          className={`group/pet-bar min-w-0 items-center gap-1 px-2 pb-1 ${hidePetBar ? "hidden" : "flex"}`}
-        >
-          {/* 主会话不呈现宠物；保留空白拖拽区，投递文件仍唤起快捷对话。 */}
-          <div
-            className="min-w-0 flex-1"
-            onDragOverCapture={dropHandlers.onDragOverCapture}
-            onDropCapture={(event) => {
-              dropController?.onDrop(event);
-              event.stopPropagation();
-              start();
-            }}
-          />
-          <div data-testid="pet-runway-controls" className="flex shrink-0 items-center gap-1">
-            <DesktopPetSurface
-              id={native.id}
-              ready={native.ready}
-              suspended={!display.ready || !placements.desktop}
-              showToggle={display.ready && (display.mode === "all" || display.mode === "desktop")}
-              targetKey={targetKey}
-              activity={petActivity}
-              onActivate={() => {
-                start();
-                host.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
-              }}
-              onDragOver={dropHandlers.onDragOverCapture}
-              onDrop={(event) => {
-                dropController?.onDrop(event);
-                event.stopPropagation();
-                start();
-              }}
-            />
-            {display.mode !== "off" ? <PetMarketLauncher compact /> : null}
-            <Button
-              data-testid="quick-conversation-open"
-              variant="ghost"
-              size="sm"
-              className="gap-1 text-ui-sm text-foreground-subtle"
-              onClick={start}
-              aria-expanded={open}
-              title={native.available ? shortcutLabel : undefined}
-            >
-              <MessageSquare className="size-3.5" />
-              {intl.formatMessage({ id: "quickConversation.title" })}
-            </Button>
-          </div>
-        </div>
+        // 只移除宠物形象仍会留下会话入口与占位；原生 portal 须独立于整条操作栏挂载。
+        <DesktopPetSurface
+          id={native.id}
+          ready={native.ready}
+          suspended={!display.ready || !placements.desktop}
+          targetKey={targetKey}
+          activity={petActivity}
+          onActivate={() => {
+            start();
+            host.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
+          }}
+          onDragOver={dropHandlers.onDragOverCapture}
+          onDrop={(event) => {
+            dropController?.onDrop(event);
+            event.stopPropagation();
+            start();
+          }}
+        />
       ) : null}
       <div ref={home} data-quick-conversation-home="true" className="w-full min-w-0" />
       <OwnerDocumentProvider document={ownerDocument}>

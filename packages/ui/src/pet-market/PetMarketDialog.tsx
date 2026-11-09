@@ -312,14 +312,14 @@ export function PetMarketDialog({
   );
 }
 
-export function PetMarketLauncher({ compact = false }: { compact?: boolean }) {
+export function PetMarketLauncher() {
   const [open, setOpen] = useState(false);
   const { intl } = useLCodeIntl();
   const label = intl.formatMessage({ id: "petMarket.title" });
   return (
     <>
       <Button
-        size={compact ? "icon-sm" : "sm"}
+        size="sm"
         variant="ghost"
         data-testid="pet-market-open"
         aria-label={label}
@@ -327,7 +327,7 @@ export function PetMarketLauncher({ compact = false }: { compact?: boolean }) {
         onClick={() => setOpen(true)}
       >
         <PawPrint className="size-4" />
-        {compact ? null : label}
+        {label}
       </Button>
       {open ? <PetMarketDialog open onOpenChange={setOpen} /> : null}
     </>

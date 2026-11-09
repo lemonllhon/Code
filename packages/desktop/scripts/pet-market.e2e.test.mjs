@@ -10,7 +10,7 @@ test(
   "Codex Pets 市场预览、真实磁盘安装、启用、离线恢复与宠物投递",
   { timeout: 180000 },
   async (t) => {
-    const { app, page, directory } = await startPetWindowFixture(t);
+    const { app, page, directory } = await startPetWindowFixture(t, { showPetSettings: true });
     await app.evaluate(({ app, BrowserWindow }) => {
       app.on("web-contents-created", (_event, contents) => {
         const execute = contents.executeJavaScript.bind(contents);
@@ -110,7 +110,7 @@ test(
     await dialog.locator('[data-slot="dialog-close"]').click();
     assert.equal(await editor.innerText(), "换宠物不清空草稿");
     const popupEvent = app.waitForEvent("window");
-    await page.getByTestId("quick-conversation-open").click();
+    await app.evaluate(() => globalThis.wake());
     const popup = await popupEvent;
     popup.setDefaultTimeout(15000);
     await popup.getByTestId("quick-conversation-native").waitFor();
@@ -124,31 +124,28 @@ test(
     await editor.waitFor();
     const file = join(directory, "给宠物.txt");
     await writeFile(file, "pet drop");
-    await page.evaluate(() => {
+    await petWindow.getByTestId("desktop-pet-surface").waitFor();
+    await petWindow.evaluate(() => {
       const input = document.createElement("input");
       input.type = "file";
       input.id = "pet-drop-file";
       document.body.append(input);
     });
-    await page.locator("#pet-drop-file").setInputFiles(file);
+    await petWindow.locator("#pet-drop-file").setInputFiles(file);
     const originalEditor = await editor.elementHandle();
-    // 主会话不呈现宠物；投递宠物栏空白区仍唤起快捷对话并携带附件。
-    await page
-      .getByTestId("conversation-pet-bar")
-      .locator("div")
-      .first()
-      .evaluate((node) => {
-        const input = document.getElementById("pet-drop-file");
-        const data = new DataTransfer();
-        data.items.add(input.files[0]);
-        input.remove();
-        node.dispatchEvent(
-          new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: data }),
-        );
-        node.dispatchEvent(
-          new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }),
-        );
-      });
+    // 会话入口栏已删除；独立桌宠仍沿原附件路径唤起同一 Composer。
+    await petWindow.getByTestId("desktop-pet-body").evaluate((node) => {
+      const input = document.getElementById("pet-drop-file");
+      const data = new DataTransfer();
+      data.items.add(input.files[0]);
+      input.remove();
+      node.dispatchEvent(
+        new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: data }),
+      );
+      node.dispatchEvent(
+        new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }),
+      );
+    });
     await popup.getByText("给宠物.txt", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => globalThis.__sendFixture.calls.length), 0);
     assert.equal(await originalEditor.evaluate((node) => node.ownerDocument !== document), true);
@@ -222,7 +219,10 @@ test(
       Buffer.from(await app.evaluate(() => Array.from(globalThis.validSpriteBytes))),
     );
     await app.evaluate(() => globalThis.owner.setBounds({ width: 1100, height: 850 }));
-    await page.goto(page.url() + "&petSettings");
+    const settingsUrl = new URL(page.url());
+    settingsUrl.searchParams.delete("petDisplaySettings");
+    settingsUrl.searchParams.set("petSettings", "");
+    await page.goto(settingsUrl.href);
     const settings = page.getByTestId("pet-settings");
     await settings.waitFor();
     const heading = await settings
