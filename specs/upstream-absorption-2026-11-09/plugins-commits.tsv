@@ -1,0 +1,157 @@
+commit	subject
+f379bf907cc2226b9b04bfc1e33482fd64a0e619	doubao-work 0.1.2: say at once that an open Doubao must be quit
+e918aa6c4b7c469e24fed7ed7416c88822212160	doubao-work 0.1.1: plain model names, text-only input
+29ceed20c9cdfcac53e2695681302caec574c68d	doubao-work: test the sign-in and the app start on every OS
+c1ed1b511ec30f5f3387192508e1d793d70ebe28	doubao-work 0.1.0: 豆包工作 as a provider, by driving the Doubao desktop app
+b228cc6a683c4d9e03fb78ee6a251a146fe205ae	sap-aicore 0.3.2: accept session metadata, forward context_management with its beta (caikn, #851)
+46fef953c8bdeb7ce2f09854c19d7ae575a3ae90	catpaw 0.2.1: the credits' refresh time is the window's reset, so Smart routing ranks the account (#867)
+9b41df15075b770e87d428fc2d650c4a14d79b3f	kiro 0.1.33: an account in Kiro IDE's CreateResponse experiment is asked at /v1/responses, as the IDE asks it (#842, #848)
+e7af7856e521aa9fb3c9c77d5c70edca4d67a8eb	inkstone 0.1.4: strict fake /keys, refused-key cleanup test, injectable probe backoff (#841)
+7e01fa8118892c947a64304060f9b689efb5c1be	workbuddy 0.2.26: the declared list gives each model the config's reply limit
+93dacd738f2c35981cf0364ad1bfbfe7b427a78a	zcode 0.1.57: the busy hold's answer arms no quota rest (#859)
+5db645541a79db17558f7a245e88efbd74b7c56d	fingerprint 0.2.3: History expands saved runs in place, an About tab, and a launcher fallback address (#858)
+03ab6d66f41303dc5df79fb9925602a35de418c0	agy-cli 0.1.2: list what agy acp offers before the first request (#854)
+ae5188363494f137184aafcb05802d5b45380d01	grok 0.2.6: a stream cut before its first byte is asked again (#852)
+ecab839688cb9dd656e2646f4b4a3a86b269f72f	agy-cli 0.1.1: sign in to Google from magpie, through agy's own `agy acp --login`
+d7adec8f746b04d78183701923a94572b32ac286	gcp-ai: the fake gcloud in the ADC consent test exits only after its ADC write lands
+966cf71764f44cdfb94a9905a753d1425eabae2f	kiro: a 429 throttle is waited out and tried again, as the Kiro IDE does (0.1.32)
+04f1db9ea83ef12260b078125c0dbf05340537cd	output-strategy: credit manjughosa as the author (#849)
+31080df37d26d08cc970e6936834fcee73f0af7e	agents: add the Eta agent plugin (#845)
+7d84184c327c0564cf8aa78e8a04b595348cab8d	tabbit 0.1.2: send a fresh unique-uuid on every call, so web.tabbit.ai's sign-in gate lets chat turns through (#837)
+49d4042e5b40dbb3892c973378fea6ffaf83654b	workbuddy 0.2.25: Hide DeepSeek Harness's name leaves the user's words and paths alone (liby233)
+087c36123dc01f6035acbf371647da192a292eda	inkstone 0.1.3: image-caps preflight, a zero-prompt browser sign-in, key calls on the session cookie (#832)
+d34785ae883ebbdcf62655c552300c812d3abb23	privacy-gate 0.3.1: guide prompts name a coarse media class, never the raw media_type (#838)
+1df427773bcd6e1711f9b85f95ec90c47bbdfd53	autoclaw 0.2.18: the README reads like a manual, and the sign-in's non-2xx guard gets its tests (#836)
+b81000019fb6c8d684af6ef7c1d1624dbfdd3c79	kiro 0.1.31: reasoning sent with its signature in one event keeps it; chat as the Kiro IDE
+1d3b537c0d55b8fe3c1a3d33564a1fb555c63fa7	kiro: chat calls go as the Kiro IDE 1.4.121 sends them, not as kiro-cli
+0f0c4ec68f8dbf376a595f0a7a8487b76dc3a69b	agy-cli: Antigravity on the local agy CLI over ACP (#785)
+50bb3f5ad2ebb2b330099c384196b6598bd02c39	tabbit 0.1.1: international accounts are served by web.tabbit.ai (#833)
+5ed1ac6d3d49bca38fea4acbeb7d80a2b5463ed5	minimax-design 0.1.0: MiniMax Design as an agent, Windows only (Purfeather, #799)
+a313a003066803f7236eb077fb6d490e7e46ff37	zcode 0.1.56: the Start Plan goes three at a time and re-asks a cap twice, as ZCode's client does
+589fb123345fc6cf2a62fd72ca9c3277dcc7bc5e	sap-aicore 0.3.1: image content in tool results (#830)
+32bf0e68f9213d2f3faeb2b8b33f92789087a078	opendesign 0.1.10: a model keeps the seed's input kinds and limits the live catalog leaves out (#829)
+3b41dda9fd61b19562010e6aff3b5ec9079bed4d	cowork 0.1.1: seed magpie's reasoning levels as extras.thinkingEfforts
+44df5f0505fd2a7c340a58a2c53aa54ec8242784	kiro 0.1.30: an account's request rate (USER_REQUEST_RATE_EXCEEDED) says whose limit it is, and isn't re-asked at 1/2/4s
+bf0a37f6ea358c4dd3aff5183d3ccecf357c649d	inkstone 0.1.2: read the console token magpie saves under metadata
+02aae692bc0b37260ee8235e60d6054f606870ee	inkstone 0.1.1: the fake-browser test deletes its 59 MB build, and the wait test fails when the title is read off Windows
+3ae528f03118bc4c4c7b4fc59c5b7a03ded8c2c2	inkstone 0.1.1: with no Chromium browser the browser sign-in fails at authorize and names the other sign-ins
+4200fed0993b1fbbe144b7135724e70f5cfd3205	kiro 0.1.29: what Kiro's meteringEvents say a request cost goes on as usage.credit (#823)
+e7004d93548c309294de21a7749b5c7a5e82cae1	inkstone 0.1.0: Intern InkStone (书生·端砚) Token Plan, browser sign-in, credit card and ink-* key chat (#775)
+fa310fa9c3200c2b34a44824bba2bd6d0466614c	cline 0.1.14: the own-routing test runs with the pin on; the pin is turned on by plugin option, not magpie's tick
+ea9904d54c7ff68f9cfd34ab2b8c6a52174ae183	zcode 0.1.55: no claim while ZCode asks its security check; the desktop's X-Title and a per-turn x-query-id
+e7cb9dc54cd77850014cd8cc18b85b0fe1680fa2	kiro 0.1.28: an Identity Center account's two credit regions, each with its overage cap (#820)
+978bb42bce9369a8e4529f40446578aebb3b91ed	qoder 0.2.63: max_tokens never goes above the model's ceiling (#822)
+107ab442b89882b0ad3187d1787c49a76d745693	registry: magpie-search-mix is listed under its package name; zh summary says 混合搜索 (#809)
+090b46ba4f04d8945b0b19b571ee566d9872560b	agent-nowledge-mem 0.1.0: pick Nowledge Mem's Default, AI Now and Background models in magpie (#821)
+b475f331876ea35172c9e10607414c0aa8756bb7	autoclaw 0.2.17: name the campaign points on the card, and stop the check-in from signing out healthy accounts (#774)
+049295f500728d19f17cc39319ff8e4a1d79a411	autoclaw: the rot-away test sets the first dump's write time apart
+09a27bef0139fd984d2d6b14c742f80854d8ac43	zcode 0.1.54: a busy hold also stops requests already in flight (#801)
+1d6aa50e90f06db81db6b7da70718d3dcd13e5ba	autoclaw: the 406 dump tests make their temp folder under tmpdir, not beside it
+0469390a89a25b0cfc6b7ac7b8b183969fc1fae9	autoclaw 0.2.16: two more identity lines rewritten, and an opt-in 406 dump of the system prompt
+39f59971c013e75cb2a1e3acb280f0709bc877ea	cline 0.1.13: no default DeepSeek pin; a refused providerOptions pin says how to turn it off (#819)
+5bbdb82660503d512570f7bb6b969999b8ab598d	grok 0.2.5: a 401 that isn't Grok judging the token, on one Grok Build left good, is a 503 that passes, not "add the account again" (#818)
+367edb503c7d43509da250b05db0a16fb7af45dc	zcode 0.1.53: a spent bucket's 200 says 429 on the plain path too (#817)
+006e96ef03a6f258f4f4835531e6741077218cb8	output-strategy 0.2.1: finish #814's review follow-ups (#815)
+081c67acaa0ff200c675184eebcf4bcff9000185	output-strategy 0.2.0: composable output-style middleware (#814)
+da8b8d71f392e631aa6d8540be8a5b904d9c4478	privacy-gate: release 0.3.0 with branded bilingual docs (#798)
+ab0d3fe54a4b451b372d1e337de7cf05e158d834	kiro 0.1.27: Kiro's wait before asking again goes on as Retry-After
+1975c937d6458e216c4040a13f23492625885b87	qoder: a streamed request Qoder queues waits up to Qoder's hour, kept alive with comments (#807)
+7a2599bdae4d10969c4da8428ea72316b1e306c2	loomy 0.1.4: DeepSeek-V4.1-Flash keeps its image_url parts (#811)
+1d4edc39b70fb342ebd43f5751b5a8262da8259d	registry: add DeepAI Code (magpie-deepaicode)
+e0769e8e20de1e008bd3424b06fc408383b89657	zcode 0.1.52: hold a rate-limited account in the plugin until ZCode's wait is over (#503)
+8163be365f1261ded6148ba37f29ffa9e319f0e4	zcode: test the system shape zcode.z.ai lets through (plugins#348)
+f3178ffc26002b087b56ff9e73f39dbea8035530	registry: providers-hub lists Qiniu MaaS (hub-qiniu) (#806)
+0daaf15b6ea30c3f18755ddf48c741ce393f622e	registry: list magpie-search-mix, a web search API that mixes several (#803)
+35ddd0d9bc92ee12fef33bf5d1731fc47ce21184	astudio 0.2.0: browser sign-in, one pool slot per account (#781)
+86778e664631c434bb10af4355be9944f532e21a	agent-console 1.3.7: auto-detect unlabelled code blocks, html-only sanitize, Windows desktop reconnect through Magpie's Try again (#792)
+1eb9473f5bc4e9363b1e553d7ecbb955a3e443ca	cursor 0.2.43: read per-step ModelCallCompletedUpdate usage (#796)
+28108ddeece41b4287b716ef006582519684ff57	privacy-gate 0.1.0: ShyPie Privacy Gate, a gateway middleware that keeps binary parts and blobs local (#685)
+6549b6335d6031ad589801a14552330740a84b09	opendesign 0.1.9: the plan's own credit multipliers, and V4.1 Flash Eco (#794)
+cfa41e595678996bd8895195835dd297c5164f5e	gcp-ai 0.2.2: retry a 401 without buffering every body (#739)
+654d3bea1c9c976b02fc58fba6ca46c909a4beb5	agent-console 1.3.6: keep chat pinned to the bottom on tall virtualized replies (#787)
+484b870266081e86e2c289c570e41895e36a680d	cursor 0.2.42: a mid-batch checkpoint after a count sent first no longer seals a parallel tool batch (#788)
+c9bbfd89ff30f535586c7600282110fd78e8701d	raccoon 0.1.8: read grant bills with type=income so a busy account keeps its Credits window (#789)
+54a55b8b67b9a514438035d0423b2359c4bf7f3f	warp 0.1.0: Warp AI credits through the Warp app's sign-in (#57)
+925d6a253f1ab61df839b0498ad59e6db7ae5611	trae 0.2.32: a conversation keeps its session_id when the plugin restarts
+6de02a0ab3234e542efdd71ebeb20560a5893fde	agentcompass 0.1.4: canonicalModel resolves a multi-prefix model id by its last segment (#751)
+856ad934a2a1e68433d96c355d25ed681430d3cc	agent-console 1.3.5: Windows reconnect, per-provider model refresh, Magpie per-agent filter (#786)
+749e9dd12a5401cc11a701b7598c7ce32fcd7259	raccoon 0.1.7: the balance comes from setting_info when points/v1/balance answers 403 (#520)
+4578b11de27494fbbdf0d9928f94cf4468866700	trae 0.2.31: a token_usage counting 0 read and 0 written is unknown, not a 0% miss
+39f54274205471337e3cca92df3f8ceed06b1d5b	agent-console 1.3.4: Stop ends the turn at once on ACP, Claude and Codex (#768)
+beb6343586f41833d190a108c67c4240c5a44809	aelios 0.1.1: skip DS Bot background memory reviews (#779)
+89ddfb9cb378e98c972fe995e063f7b8e4a62650	agent-office 0.3.4: Settings pickers read their value and stay open on overscroll (#778)
+133cd351079687e72170575eb1a5d5e0580ec316	agent-office: Settings pickers read their value, keep open on overscroll, and the page's scrollbars are magpie's thin thumb (#778)
+367e879cab27f1b76ebcfc08ddbcf605c582b1d2	mclaw 0.5.2: China Mobile Cloud's MClaw agent (ai.yun.139.com), with a browser sign-in (#746)
+76ea55d3eb88ff8eb144174116cc9826d35704c8	think-tags 0.1.2: strip also takes a leading <thinking> or <thought> block, each ended by its own close tag (#777)
+10a61c2efa42423a3649007ced96ba2dbd00510f	agentcompass 0.1.3: :minimal and :ultra are efforts; ultra reads as the model's Max, minimal sits below its Low (#750)
+42331f64d8ce6a0bad0aa6d821952ed65491af89	agent-office 0.3.3: Settings pickers are app menus (#771)
+1301724420f5b0dcf70933976dc9bdc86458cd97	agent-office: Settings' Language, Scene and Quality pickers are app menus, not native <select> (#771)
+f58fa9d95dcce2dd9d9222d231779e6e3c682e08	autoclaw: the ledger-key test's comment gets back its first line
+6fa3f487be238d0a991e63526673bee5e6b8f5e1	autoclaw 0.2.15: campaign rewards need the desktop client's user-info, not task-complete (#769)
+39d4456ff8a2a53abd85aac9418732a9b379a792	devin 0.1.37: the declared list is Devin's of 2026-11-05, with SWE-2 Flash (#767)
+2b7eb23d77a0a98453a97389d6f7c3c3a0cebef1	registry: magpie-websearch lists its 19 search APIs (#766)
+2598c5355a9e18129c8db008f8ca3ac674231bad	fovea 0.2.5: Gemini support, harness blocks are not the user's words, legacy function role (#763)
+15f4fa80c2ff81fe06bddd1cf9ee78070de7cd92	agentcompass: concise English README and registry summary (#765)
+41e90a18d3affc7487460d032b0cdc5e09b20ebb	agent-console 1.3.3: reconnect on return, sidebar dots, permission-wait, chat icon (#760)
+5026f6362ec51f4679c0c1a8995604aaad509e5f	workbuddy 0.2.24: plan and extra credits stop the account together (ferock on Discord)
+4912c6088b64e3687fcd0f8ef98e346730dad4f1	workbuddy 0.2.23: hide DeepSeek Harness's name, on by default
+7e70a23ca3f927e91792298b47c34caf879cae1f	agent-console 1.3.2: Codex's picker lists model_catalog_json's models (#758)
+808f7a184d3a88db69691f4838deee46f64560b1	page-usage-tree 0.1.0: usage as provider → account → model (CHENZUDE, #575)
+29a36b1ecf76b98fd07ae54527ef0544606d7074	sensenova 0.2.1: localized labels for the provider options (#738)
+8765cf8f9c7953c1f52449f3d214856a923c8f79	atomcode 0.3.0: AtomGit CodingPlan provider plugin (LILEOO, #716)
+24da52b8cae573bf8c31f562cc9ae6ceac974b2c	minimax 0.2.3: a China-site account call agent.minimaxi.com can't be reached goes once to agent.minimax.cn (#757)
+36fc59a79a62f1d837c9f6e511e64618030aa403	workbuddy 0.2.22: extra credits only the detail lists have keep the account going once the plan's are spent (ferock)
+549e41d89ec82d41038703c80355b102d806b65e	fovea 0.2.4: a state marker counts only at the head of an assistant's text (#756)
+bf959aa60e2aba3d520c6cfb758731e5a2b89976	agentcompass 0.1.2: sync AgentCompass v0.3.8 scoring (floors, origin, frontier headroom, curves, work-kind inference) (#749)
+8e4105dd3dff4ff45a47d792fb1c637ee73369a3	fovea: docs say a cut result is kept by the length guard, not the marker
+1e9f14248ebd411d01d995a0869f5c1e0716b800	fovea 0.2.3: a forged marker no longer exempts old content from cutting (#755)
+ba4b7b05458c80e63e454fbe2ff359e21f28fd34	window-warmup 0.1.3: a task's editor opens under its own row, and the footer link no longer restyles the editor's buttons (#752)
+f2dc68c17e40c1dbb2044c1590a123a9d0a01b62	cursor 0.2.41: new input past a parent awaiting results gets a retained Run that takes no reservation (#706)
+2c4e76dbba06f306ee6ecbcf5cc21b97901cec91	agent-console 1.3.1: 全部自动同意 (Auto-approve all), split out of #727 (#747)
+20b893893f0333dbf7e560a09b57a1b0448d28d7	agentcompass 0.1.1: the decision provider registers again (#742)
+ba442a62a577c742f65f0c31516588e77696729f	registry: list @vshulcz/magpie-deja, deja-vu's project-scoped gateway recall hook (#611)
+a90b7aa41d6a5d186a625ecff0959c12de900c19	workbuddy 0.2.21: the sign-in page opens at the desktop's version, so 企业微信 shows (shenyebuwu)
+c96d04bb6b8d936ca31ff12d8c248798868177f3	zcode 0.1.51: a gift-only account lists only the models its balance names (young02036)
+5703c9f18ad1c9f798cf1d7866d7fff33a347ddc	agent-console 1.3: reviewed features from #727 and timeline polish (#733)
+74cdf0de97fd45ff2eb827308e731915b84d1f1b	pig 0.1.1: the Agents row picks the model PiG starts on (str_)
+13371a3e521ac4562e4d6b50aa12b2fe1d3919ac	trae 0.2.30: a Trae CN check-in goes on a 15-digit device id (#709)
+73362966e7e8f431d4001f0127c2dd98f4a9ded4	agent-office: 0.3.2, with a guard that the hook keeps only local requests
+5150142eb271a7588b03d0f5f5e6aa6d4c5f7fa6	agent-office: a Settings switch for agents from other computers and gateway keys (#741)
+845fcfea4e2b8581b6b380466128bac8c2ce7399	agent-office: draw the Settings and picker chevrons as SVG (#740)
+1ad712d96344763ba7bc52243de16b3963f41786	registry: a package that declares magpie.agent is listed as an agent, with a main or without (#737)
+6a0d9e5b7a7d97ee2c87afa819296afa34daf501	sensenova 0.2.0: browser sign-in, plan-filtered models and credit-pool isolation (#730)
+5112465ca15d70eb5acad7788b3bd27892e72c6f	gcp-ai 0.2.1: Gemini's history rules before Vertex, no 400 "Requests ending with a model turn" (#734)
+8fcc592e8bc9f027f78bff410a324dbe4e0632c5	zcode: say what the feed's seq is, ZCode's count of its requests, not a page (#676)
+00642d4c6b47bd99eda09909a9a3314a8337265a	kimi-work 0.1.17: Work's fast output speed, as K3.1 Pro Fast and a Fast switch (#728)
+3920b745d9953b2263ef22d320bb56ad89e07922	zed 0.1.18: name each request's thread and prompt, as Zed's editor does (#731)
+4c7f1c15e70ba6afb742166a6c38e3f23d882727	gcp-ai 0.2.0: cache access tokens per account, probe the endpoint in the background (Yaka88, #725)
+81df3381169080e7764f8543b9123fd7c13c5885	zcode 0.1.50: a claim's code 1004 is ineligible, read again in half an hour (kongbai01203, #729)
+0bd00f0c72f828bfb540db033c62fc09ebdd9173	window-warmup 0.1.2: effort-variant caches keep their public models, and Report a problem carries anonymized diagnostics (YangHonghang, #726)
+0daf0c74211ac92f93bbfcf317da57abb42f56ab	sap-aicore 0.3.0: a new provider for SAP AI Core's GPT Responses and Claude Messages deployments (caikn, #651)
+9bba5fedc2a9aa3aeeaa5571f0052ea1c89dac9c	registry: list @guotree/magpie-websearch, seven web search APIs (guotree, #724)
+16769b21dc4b2a23a1a164f199c9282c9d2bb215	joycode 0.2.7: an empty or unterminated Responses stream is an error, not a silent success (liangmouse, #720)
+d677c436d30b3682508d2170bda70572a6c06aa8	trae 0.2.29: a 9074 with no client here is claimed once more as client-less tools send it (#709, #722)
+ebdd4fd24722966607d64ededbbf8b491b899638	history-trim 0.1.1: declare compressToolResults and preserveSystemPrompt, two regression cases (manjughosa, #681)
+d9a6c45c64b69632615cda28e8cfe0d9b9f930e9	minimax: the China-site test reads 401 as a word, not inside the fake's port
+aaacefdea84bf02673f95f6330f40adbc3ac2e33	gcp-ai 0.1.6: release #723
+a4fbe854bee441fa5ee7aaf2adedfe771c3c4f79	gcp-ai: a sign-in without an email stops with a clear error, and a 0.1.1 staging dir is not an account (NGshiyu, #723)
+f9b7a1ab248533f6d79c84995c93b30c8caa9f0d	astudio 0.1.4: check-in sends the desktop's clientType and studioVersion, and reads a pending daily reward popup as done (jinyue806, #721)
+d4eeba449383e3f6241369957b6fbcc4123502ba	fovea 0.2.2: a new middleware, old history to head and tail on a cache-stable boundary (webkubor, #640)
+82b254f2dc69c52c5ad1802a26ea8dac6eb39305	registry: list magpie-plugin-codar 0.1.1 (Codar 科搭) (#715)
+3e24e228377ed17a9e5991c4e715dfde0244a1ea	window-warmup 0.1.1: models hidden by a routing group are sent, not called missing (#712)
+0ef2261681077384fc8fec515a773df2972e7231	minimax 0.2.2: the plan's windows and name from the console's own replies, within magpie's 20s (#705)
+fec25163ab08dba63e677b90c03318da86498eda	joycode 0.2.6: verified 900k context for GPT-6.1 Sol and GLM-5.3 (#711)
+29555323441137d4efecd8989cb91fd4a24bd156	joycode 0.2.5: verified Astra and DeepSeek context windows from the account catalogue (#707)
+aa44cc3edb49b9a0b0c113609ac2903cdb3edba7	zed 0.1.17: an Anthropic thinking.display Zed has no variant for is left out (#708)
+1a342edfae311e87c7e9f4af5a261ac7a60eb610	devin 0.1.36: another model's reasoning goes back as its thinking (#703)
+73c56ec3c76e655a850a3ee9fee5f215e7446802	catpaw 0.2.0: tools over the flattened prompt, parsed back into tool_calls, one forced retry (#697)
+54633128a18f970313b8da9faeb8820b5d789ec9	zen-free 0.1.26: a tool named run_code goes as exec_program (#704)
+abefa04ff9ac0de7b6a7c15121eef4f408a26738	orcaterm: refresh-token test holds one expiry for its tokens (#675)
+f6fdf8fee14dd375eb97b6d088df4da70614e318	joycode 0.2.4: plan expiry, and one retry when gray access is denied (#701)
+075cd237e21a97b0bd03db69ac984bf0c17c6f13	reasonix-desktop 0.1.0: Reasonix 1.x in Discover → Agents (#700)
+db307844e73f026355c6742614ea21cc1dd6d08b	orcaterm 0.1.6: keep the WeChat sign-in's refresh token and renew from it (#675)
+ef673b2b59ede65fcb4a5627fdb0abcf4b674082	trae 0.2.28: a model's rate comes from display_contact_config (#690)
+270b228a964dc4f7fb55b211e23f7a2c7b7329f6	agent-console 1.2.0: Preview tab, chat links, file chips, font size/width settings, live magpie theme (#582)
+1a763307bf830495fad848ef84435c0ce7640adf	registry: providers-hub adds MonkeyCode and MonkeyCode intl (#688)
+5f78bb0089f993814b61b5372d338ba42f440b8b	codearts 0.3.5: OfficeAce models carry their cost coefficient as rate (#689)
+0ca5ef59aaed41769048e8db11524b5ed1191549	sensenova 0.1.3: the grants' expiry back beside the figure

@@ -749,5 +749,37 @@
     "provenance": "Protocol and behavior adapted from internal/provider/google.go, internal/provider/antigravity_models.go and internal/gateway/codeassist.go. Driver-owned single-flight, bounded manifest IO, cancellation, identity investigation and fixtures are local work.",
     "scope": "Antigravity client version discovery, proven model-name correction and Code Assist thinking constraints only; account storage, routing and remote delivery ownership remain in LCode.",
     "license": "MIT"
+  },
+  {
+    "id": "Magpie Google send-copy compatibility 2026-11-09",
+    "referenceRevision": "8935abcf5482868a58212a1b416b8088aef2b2d5",
+    "importRevision": "8935abcf5482868a58212a1b416b8088aef2b2d5",
+    "source": "https://raw.githubusercontent.com/yetone/magpie/8935abcf5482868a58212a1b416b8088aef2b2d5/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/native/LICENSE.magpie",
+    "sha256": "79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572",
+    "roots": [
+      "packages/provider-node/src/provider-auth/native/google-schema.ts",
+      "packages/provider-node/src/provider-auth/native/google-wire.ts"
+    ],
+    "provenance": "Blank string enum filtering (2d04fe73d) and inline image standard Base64 (b657a2121), adapted from internal/gateway/codeassist.go and base64_input.go. Original history, signatures and local schema validation remain owned by LCode.",
+    "scope": "Send-copy compatibility only; no upstream gateway or account store.",
+    "license": "MIT"
+  },
+  {
+    "id": "plugins existing OAuth upgrade 2026-11-09",
+    "referenceRevision": "f379bf907cc2226b9b04bfc1e33482fd64a0e619",
+    "importRevision": "f379bf907cc2226b9b04bfc1e33482fd64a0e619",
+    "source": "https://raw.githubusercontent.com/magpie-community/plugins/f379bf907cc2226b9b04bfc1e33482fd64a0e619/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/vendor/LICENSE",
+    "sha256": "bebc3d1ec74f197b010ed6f6b6743dbae73fe4865d71bd0670b0a4e203056679",
+    "roots": [
+      "packages/provider-node/src/provider-auth/vendor",
+      "packages/provider-node/src/provider-auth/plugins/vendor-current-provider-patch.mjs",
+      "packages/provider-node/src/provider-auth/plugins/vendor-november-patch.mjs",
+      "packages/provider-node/src/provider-auth/plugins/worker-source.ts"
+    ],
+    "provenance": "Thirteen existing packages upgraded at per-package pins and original-byte hashes in vendor/manifest.json. CommandCode and auth-only MiniMax retain their earlier sources. Local build-copy adaptations keep single physical POST, Host CAS, explicit free-first and stable quota resource identities.",
+    "scope": "Existing OAuth adapters only; no new suppliers, tools, state owner or services.",
+    "license": "MIT"
   }
 ]

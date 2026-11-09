@@ -1,5 +1,12 @@
 # Native provider adapters: source and license
 
+The 2026-11-09 Google send-copy fixes adapt blank enum filtering and standard
+inline image Base64 from Magpie `8935abcf5482868a58212a1b416b8088aef2b2d5`,
+`internal/gateway/codeassist.go` and `internal/gateway/base64_input.go` (changes
+`2d04fe73d` and `b657a2121`). Local TypeScript validation retains original
+history, opaque signatures and tool pairing. Attribution remains MIT under
+`LICENSE.magpie`; no additional gateway or state owner is imported.
+
 The 2026-11-05 Antigravity catalog correction adapts client version discovery,
 model name validation and Code Assist thinking-budget constraints from Magpie
 `e17b6cefc7b25c19d1e522f9e8a9626bf68912d9`, `internal/provider/google.go`,

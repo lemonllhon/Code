@@ -33,10 +33,13 @@ export function patchNovemberProvider(path, source) {
                 return new Response(text, { status: failure.status < 400 ? 429 : failure.status, headers: failure.headers })
               }`,
   );
-  const replay = "return done(kept(await replayOnPlan()))";
+  const replay = "return done(kept(await spentSaid(await replayOnPlan())))";
   if (source.split(replay).length !== 4)
     throw new Error("Pinned ZCode gift fallback branches no longer match");
-  source = source.replaceAll(replay, "return done(kept(await replayOnPlan(res, text)))");
+  source = source.replaceAll(
+    replay,
+    "return done(kept(await spentSaid(await replayOnPlan(res, text))))",
+  );
   source = replacePinned(
     source,
     'if (!freeGift || opts.signal?.aborted || e?.name === "AbortError") throw e',
@@ -45,17 +48,33 @@ export function patchNovemberProvider(path, source) {
   // 一个 Worker 无法证明下次解析的代理出口相同；原 Recovery 才拥有跨请求冷却。
   source = replacePinned(
     source,
-    "!alone && !edgeHeld() && freeFirst",
-    "!alone && (opts.routingSingleAttempt || !edgeHeld()) && freeFirst",
+    "!alone && !edgeHeld() && !busyHeld() && !startFull(gateKey) && freeFirst",
+    "!alone && (opts.routingSingleAttempt || (!edgeHeld() && !busyHeld() && !startFull(gateKey))) && freeFirst",
   );
   source = replacePinned(
     source,
     "if (start && edgeHeld())",
     "if (!opts.routingSingleAttempt && start && edgeHeld())",
   );
-  return replacePinned(
+  source = replacePinned(
     source,
     "if (EDGE_PAGE.test(text)) edge.until",
     "if (!opts.routingSingleAttempt && EDGE_PAGE.test(text)) edge.until",
+  );
+  // 排队、全局 busy hold 和中止其他请求的权限属于 Host，不能由账号 Worker 夺取。
+  source = replacePinned(
+    source,
+    "if (start && busyHeld())",
+    "if (!opts.routingSingleAttempt && start && busyHeld())",
+  );
+  source = replacePinned(
+    source,
+    "if (start) {\n              own.slot",
+    "if (start && !opts.routingSingleAttempt) {\n              own.slot",
+  );
+  return replacePinned(
+    source,
+    "start ? busyCap : undefined",
+    "!opts.routingSingleAttempt && start ? busyCap : undefined",
   );
 }

@@ -99,8 +99,10 @@ export function googleToolSchema(root: Json): Json {
       schema.enum.length &&
       schema.enum.every((item) => typeof item === "string")
     )
-      out.enum = [...schema.enum];
-    if (typeof schema.const === "string") out.enum = [schema.const];
+      // Antigravity 拒绝空白枚举；原始工具输入仍由本地 schema 校验。
+      if (schema.enum.some((value) => value.trim()))
+        out.enum = schema.enum.filter((value) => value.trim());
+    if (typeof schema.const === "string" && schema.const.trim()) out.enum = [schema.const];
     for (const [exclusive, inclusive, bound] of [
       ["exclusiveMinimum", "minimum", Math.max],
       ["exclusiveMaximum", "maximum", Math.min],

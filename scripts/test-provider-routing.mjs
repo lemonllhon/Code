@@ -18,7 +18,7 @@ const groups = [
   ["packages/ui/src/settings/model-provider-section", /^providerApiKey(?:s|Import)\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/native",
-    /^(?:local-native-identity|routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-(?:refresh|tier-cache|catalog-consistency)|antigravity-client-version|catalog-capabilities|openai-(?:refresh|device)|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
+    /^(?:local-native-identity|routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-(?:refresh|tier-cache|catalog-consistency|upstream-\d{8})|antigravity-client-version|catalog-capabilities|openai-(?:refresh|device)|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
   ],
   [
     "packages/services/src/lcode-agent",

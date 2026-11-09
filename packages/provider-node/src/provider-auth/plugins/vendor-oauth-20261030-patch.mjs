@@ -4,12 +4,8 @@ import { patchDevinFrames } from "./vendor-devin-empty-patch.mjs";
 /** 新 pin 已含图片/schema/prompt 修复；这里只保留 LCode 的提交、取消及单次推理边界。 */
 export function patchOctoberProvider(path, source) {
   if (path === "factory/index.mjs") return source;
-  if (path === "cline/index.mjs")
-    return replacePinned(
-      source,
-      "if (!res.ok && fallback) {",
-      "if (!init?.routingSingleAttempt && !res.ok && fallback) {",
-    );
+  // 0.1.14 已移除默认 pin 与 unpin 重发，删除被上游替代的旧补丁。
+  if (path === "cline/index.mjs") return source;
   if (path === "cursor/index.mjs") {
     source = replacePinned(
       source,

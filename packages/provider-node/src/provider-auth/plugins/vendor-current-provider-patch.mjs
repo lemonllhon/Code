@@ -49,6 +49,46 @@ export function patchCurrentProvider(path, source) {
     );
   }
   if (path === "kiro/index.mjs") {
+    // CreateResponse 也沿用上游 paced/区域回退；必须在等待、刷新和第二次 POST 前归还原失败。
+    for (const [before, after] of [
+      [
+        "async function paced(a, body, signal) {",
+        "async function paced(a, body, signal, singleAttempt = false) {",
+      ],
+      [
+        "if (res.status !== 429 || n >= TRIES) return res",
+        "if (singleAttempt || res.status !== 429 || n >= TRIES) return res",
+      ],
+      [
+        "async function generate(creds, auth, req, signal, conversation) {",
+        "async function generate(creds, auth, req, signal, conversation, singleAttempt = false) {",
+      ],
+      [
+        "const first = await ask(creds, auth, req, model, budget, signal, conversation)",
+        "const first = await ask(creds, auth, req, model, budget, signal, conversation, singleAttempt)",
+      ],
+      [
+        "async function ask(creds, auth, req, model, budget, signal, conversation) {",
+        "async function ask(creds, auth, req, model, budget, signal, conversation, singleAttempt = false) {",
+      ],
+      [
+        "    res = await paced(a, await kiroBody(req, model, a.profile, budget, conversation), signal)\n  } catch",
+        "    res = await paced(a, await kiroBody(req, model, a.profile, budget, conversation), signal, singleAttempt)\n  } catch",
+      ],
+      [
+        "  if (res.status === 403) {\n    await res.body?.cancel()",
+        "  if (!singleAttempt && res.status === 403) {\n    await res.body?.cancel()",
+      ],
+      [
+        "    creds.spend(a.key, a.region)",
+        "    creds.spend(a.key, a.region)\n    if (singleAttempt) return f",
+      ],
+      [
+        "return generate(creds, (await getAuth()) ?? auth, req, init.signal, sessionOf(input, init))",
+        "return generate(creds, (await getAuth()) ?? auth, req, init.signal, sessionOf(input, init), init.routingSingleAttempt === true)",
+      ],
+    ])
+      source = replacePinned(source, before, after);
     // 新 pin 已包含旧 API Key 修复；Node 图片能力由 worker 注入，不伪装成 Bun。
     source = replacePinned(
       source,
@@ -192,10 +232,28 @@ async function current(site, client, auth) {`,
   if (path === "grok/index.mjs") {
     source = replacePinned(
       source,
-      "await res.body?.cancel().catch(() => {})\n              await remember(auth, c)",
-      "await remember(auth, c)\n              if (init?.routingSingleAttempt) return kept(res)\n              await res.body?.cancel().catch(() => {})",
+      "await remember(auth, c)\n              res = await send(c.key)",
+      "await remember(auth, c)\n              if (init?.routingSingleAttempt) return kept(new Response(said, { status: res.status, headers: res.headers }))\n              res = await send(c.key)",
     );
-    return source;
+    // 首字节失败要成为原 Runner 的 502，而不是空 200 或插件内第二次模型 POST。
+    source = replacePinned(
+      source,
+      "function ended(res) {",
+      'function ended(res, singleAttempt = false) {\n  if (singleAttempt) return new Response(JSON.stringify({ error: { type: "server_error", code: "upstream_response_incomplete", message: "Grok response ended before its first byte" } }), { status: 502, headers: { "content-type": "application/json" } })',
+    );
+    source = replacePinned(
+      source,
+      "async function cutRetry(res, again, { tries = STREAM_TRIES } = {}) {",
+      "async function cutRetry(res, again, { tries = STREAM_TRIES, singleAttempt = false } = {}) {\n  if (singleAttempt) tries = 1",
+    );
+    source = source
+      .replaceAll("return ended(res)", "return ended(res, singleAttempt)")
+      .replaceAll("return ended(current)", "return ended(current, singleAttempt)");
+    return replacePinned(
+      source,
+      "return next\n            }))",
+      "return next\n            }, { singleAttempt: init?.routingSingleAttempt === true }))",
+    );
   }
   if (path !== "qoder/index.mjs") return undefined;
   // 新版 nameless-call 回退会再发模型 POST；重试只能由原 Runner 统一准入。
@@ -242,10 +300,19 @@ async function current(site, client, auth) {`,
     "if (!f?.queue || waited >= QUEUE.recoveries || fallback)",
     "if (init.routingSingleAttempt || !f?.queue || waited >= QUEUE.recoveries || fallback)",
   );
-  source = replacePinned(
-    source,
-    "cred = asked.cred = next\n          continue",
-    "cred = asked.cred = next\n          if (init.routingSingleAttempt) return errorResponse(f)\n          continue",
+  const renewed = "cred = asked.cred = next\n            continue";
+  if (source.split(renewed).length !== 3)
+    throw new Error("Pinned Qoder refresh branches no longer match");
+  source = source.replaceAll(
+    renewed,
+    "cred = asked.cred = next\n            if (init.routingSingleAttempt) return errorResponse(f)\n            continue",
+  );
+  // 学习到上限供下次准入使用；本次许可不能借 reclamp 隐藏重发。
+  if (source.split("if (!reclamped && reclamp(f, body, m))").length !== 3)
+    throw new Error("Pinned Qoder reclamp branches no longer match");
+  source = source.replaceAll(
+    "if (!reclamped && reclamp(f, body, m)) {",
+    "if (!reclamped && reclamp(f, body, m)) {\n          if (init.routingSingleAttempt) return errorResponse(f)",
   );
   return source;
 }

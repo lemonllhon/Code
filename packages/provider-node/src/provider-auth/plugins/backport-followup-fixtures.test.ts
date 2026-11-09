@@ -72,6 +72,8 @@ test("Kiro cold bundled API key does not spend model permit on optional GetProfi
   const f = await fixture(t, "kiro", ({ path, headers, body }) => {
     if (headers["x-amz-target"] === "AmazonCodeWhispererService.GetProfile")
       return { status: 400, json: {} };
+    // 新客户端先读取只读 API 实验配置；它不能占用原模型 POST 许可。
+    if (path.startsWith("/featureConfiguration?")) return { json: { configuration: {} } };
     assert.equal(path, "/generateAssistantResponse");
     assert.equal(JSON.parse(body).profileArn, undefined);
     return { status: 500, json: { message: "fixture runtime error" } };

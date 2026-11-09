@@ -18,7 +18,7 @@ export function applyProviderCompatibility(path, source) {
   const current = patchCurrentProvider(path, source);
   if (current !== undefined) return current;
   if (path !== "zen-free/tool-response.mjs") return source;
-  // Zen Free 本轮不升级；空 function 分片和 ID 占位仍需保留已有修复。
+  // Zen Free 的工具重命名已升级；空 function 分片和 ID 占位仍需保留已有修复。
   source = replacePinned(
     source,
     'if (key === "name" || key === "arguments") {',

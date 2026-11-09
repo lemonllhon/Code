@@ -15,10 +15,16 @@ test("WorkBuddy keeps renewable plan credits apart from spent gifts", async () =
     "Pro",
     { ai: true },
   );
-  assert.equal(result.windows.length, 2);
+  // 两个明细都只作展示，账户执行门槛由总额度负责，避免赠额被明细误阻断。
+  assert.equal(result.windows.length, 3);
   assert.equal(result.windows[0].amount / result.windows[0].limit, 0.1);
   assert.equal(result.windows[1].name, "Extra credits");
   assert.equal(result.windows[1].aside, true);
+  assert.equal(result.windows[0].aside, true);
+  assert.equal(result.windows[2].name, "Total credits");
+  assert.equal(result.windows[2].amount, 9100);
+  assert.equal(result.windows[2].limit, 10000);
+  assert.notEqual(result.windows[2].aside, true);
 });
 
 test("Kiro bonus credits preserve an exhausted plan's remaining executable path", async () => {

@@ -3,6 +3,15 @@ import { digest, joinedSignal, list, number, record, sseData, text, type Json } 
 import { googleToolSchema } from "./google-schema.js";
 import { googleThinkingLevels } from "./google-capabilities.js";
 
+function imageBase64(value: unknown): string {
+  const data = text(value).replace(/\s/gu, "");
+  if (!/^[A-Za-z0-9+/_-]*={0,2}$/u.test(data) || data.replace(/=+$/u, "").length % 4 === 1)
+    throw new Error("Invalid base64 image data");
+  // URL-safe/省略 padding 的图片只在发送副本规范化，不能改写签名或历史文本。
+  const normalized = data.replace(/-/gu, "+").replace(/_/gu, "/");
+  return normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+}
+
 /** Anthropic Messages payload to the Gemini payload shared by Code Assist and plugin transports. */
 export function geminiRequest(body: Json): Json {
   const toolNames = new Map<string, string>();
@@ -28,7 +37,7 @@ export function geminiRequest(body: Json): Json {
           const source = record(block.source);
           if (source.type === "base64")
             parts.push({
-              inlineData: { mimeType: text(source.media_type), data: text(source.data) },
+              inlineData: { mimeType: text(source.media_type), data: imageBase64(source.data) },
             });
           else if (source.type === "url") parts.push({ fileData: { fileUri: text(source.url) } });
           else throw new Error("Unsupported Google image source");
@@ -70,7 +79,7 @@ export function geminiRequest(body: Json): Json {
             const source = record(item.source);
             if (item.type === "image" && source.type === "base64")
               parts.push({
-                inlineData: { mimeType: text(source.media_type), data: text(source.data) },
+                inlineData: { mimeType: text(source.media_type), data: imageBase64(source.data) },
               });
             if (item.type === "image" && source.type === "url")
               parts.push({ fileData: { fileUri: text(source.url) } });

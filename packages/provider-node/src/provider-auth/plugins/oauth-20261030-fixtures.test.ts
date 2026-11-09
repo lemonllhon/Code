@@ -13,7 +13,7 @@ const grant = {
   expires: Date.now() + 3600_000,
 };
 
-test("Cline's default DeepSeek upstream pin cannot retry a model POST inside a Runner permit", async (t) => {
+test("Cline default routing omits upstream pin and cannot retry inside a Runner permit", async (t) => {
   const f = await fixture(t, "cline", () => ({
     status: 503,
     json: { error: { message: "no matching upstream" } },
@@ -32,7 +32,8 @@ test("Cline's default DeepSeek upstream pin cannot retry a model POST inside a R
   await response.text();
   const posts = f.calls.filter((call) => call.path.endsWith("/chat/completions"));
   assert.equal(posts.length, 1);
-  assert.deepEqual(JSON.parse(posts[0]!.body).providerOptions.gateway.only, ["deepseek"]);
+  // Cline 已撤回被服务端拒绝的默认 pin；仍验证真正的请求体及单 POST 边界。
+  assert.equal(JSON.parse(posts[0]!.body).providerOptions, undefined);
 });
 
 test("WorkBuddy model default effort fills only an absent setting", async () => {

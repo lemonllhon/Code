@@ -1,8 +1,20 @@
 # Fixed provider compatibility
 
-## Reviewed upgrade (2026-11-04)
+## Reviewed upgrade (2026-11-09)
 
-The current package pins supersede the historical versions below. Plugins
+The 2026-11-09 round reviews plugins through
+`f379bf907cc2226b9b04bfc1e33482fd64a0e619` and upgrades 13 existing packages.
+`vendor/manifest.json` is authoritative for individual versions and revisions;
+CommandCode and the auth-only MiniMax snapshot keep their earlier pins.
+Cline's obsolete default-pin workaround is removed. Kiro's CreateResponse arm,
+Grok's before-first-byte failure, Qoder's two renewal/reclamp paths and ZCode's
+new busy/capacity gates are adapted in the build copy. Runner retains retries,
+region changes, cancellation and dispatch ownership; vendor bytes stay original.
+See `specs/upstream-absorption-2026-11-09-lcode.md` and its regression evidence.
+
+## Historical upgrade (2026-11-04)
+
+The November 4 review adopted these historical pins. Plugins
 `f7e87877e0692b669a05125d21348178c40d0240` supplies CommandCode 0.1.23,
 Cursor 0.2.40, Devin 0.1.35, Qoder 0.2.61, WorkBuddy 0.2.20, ZCode 0.1.49,
 Zed 0.1.16 and Zen Free 0.1.25. MiniMax uses the auth-only 0.1.9 snapshot
