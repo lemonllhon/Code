@@ -10,6 +10,7 @@ export const CAPABILITY_GROUPS = [
   "web",
   "video",
   "repl",
+  "mcp",
 ] as const;
 export const TOOL_SEARCH_DEFAULT_LIMIT = 4;
 export const TOOL_SEARCH_MAX_LIMIT = 8;

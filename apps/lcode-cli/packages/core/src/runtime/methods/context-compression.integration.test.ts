@@ -233,6 +233,57 @@ test("C06 persisted summary cold-restores the exact bounded live window and reta
       config: runtime.config,
     }),
   );
+  for (let round = 0; round < 3; round++) {
+    for (const role of ["user", "assistant"] as const) {
+      const id = createMessageId();
+      records.set(id, {
+        info: { id, role, sessionID: sessionId, time: { created: Date.now() } },
+        parts: [
+          {
+            id: `part-${id}`,
+            type: "text",
+            messageID: id,
+            sessionID: sessionId,
+            text: `new-${round}-${role}`,
+          },
+        ],
+      } as unknown as MessageWithParts);
+    }
+    runtime.messageHistory.init();
+    await hydrateMessageHistoryFromSession({
+      history: runtime.messageHistory,
+      messages: [...records.values()],
+    });
+    runtime.latestConversationMessageId = [...records.values()].at(-1)!.info.id;
+    await compactActiveConversation.call(runtime, undefined, runtime.rootTraceContext, [], {
+      model,
+      trigger: CompactTrigger.Auto,
+    });
+    restored.init();
+    await hydrateMessageHistoryFromSession({ history: restored, messages: [...records.values()] });
+    const cold = buildProviderRequestMessages({
+      entries: restored.borrowReadOnlyRuntimeEntries(),
+    }).messages;
+    const live = buildProviderRequestMessages({
+      entries: runtime.messageHistory.borrowReadOnlyRuntimeEntries(),
+    }).messages;
+    const shape = (messages: typeof live) =>
+      messages.map((m) => ({
+        role: m.role,
+        length: JSON.stringify(m).length,
+        preview: typeof m.content === "string" ? m.content.slice(0, 48) : "blocks",
+      }));
+    assert.deepEqual(
+      shape(cold),
+      shape(live),
+      `successive compact ${round} has the same live and cold-restored tail`,
+    );
+    assert.equal(JSON.stringify(cold) === JSON.stringify(live), true);
+  }
+  assert.ok(
+    !JSON.stringify(restored.borrowReadOnlyRuntimeEntries()).includes("evidence-6:"),
+    "older preserved rounds rotate out",
+  );
   const turnRequestState = {
     entries: restored.borrowReadOnlyRuntimeEntries(),
     outputTokenContinuationCount: 0,

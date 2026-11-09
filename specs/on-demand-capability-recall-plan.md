@@ -1,10 +1,44 @@
 # 工具能力按需暴露：实施规格
 
+## 外部 MCP 按工具发现（2026-11-09）
+
+状态：已实现并完成本地验证；不代表安装版已经更新或真实供应商效果已验证。
+
+- grouped 请求中，具有注册表 `mcpPresentation` 来源的 MCP 工具进入发现目录；未使用的完整 schema 不再常驻。现有 repl 分组保持原规则，未知非 MCP 扩展不改变行为，不凭名称前缀识别来源。
+- ToolRegistry 唯一拥有完整契约和权限；CapabilityExposure 只拥有当前 turn 的派生选集。外部 MCP 按命中工具展开，不能因一个命中展开整个 server。搜索覆盖 canonical 名称、原始 tool 名、server 名和描述，沿用最多 8 项/160 字符摘要预算；输出新增 `mcp` 分组。
+- 精确 canonical 工具名及最近成功调用可预选该工具；宽泛任务文本、server 名及结果正文不展开整服。新 turn 重算，恢复仅接受当前契约指纹匹配的结构化 hint。
+- 结果持久化成功后展开下一请求；同批越界无副作用。allow/deny、别名、注册变更、取消和 retry 门禁保持。full/shadow 和缺少 ToolSearch 时保留完整路径。
+- grouped 父会话派生的 subagent/workflow child 也按工具发现外部 MCP；子代理继承父策略。子任务原内置工具集合保持 full，只隐藏有可信注册来源的外部 MCP，不把主会话的 workflow/协作分组策略强加给 child。显式禁用 ToolSearch 的 allow/deny 仍优先；内部 model-only/摘要请求和自定义主提示的原路径不改变。
+- 首发容量预检与实际请求共用同一经过原禁用过滤的工具投影，不再估算完整 registry 的隐藏 MCP schema，避免裁剪后仍被误判需要前台压缩。
+- 验收：66 个合成 MCP 工具在无关首轮全部隐藏；limit=1 只展开一个 MCP；描述和 server 查询可发现；原 schema/权限透传；同批拒绝、下一请求可调用；新 turn 清空；指纹失效和过滤不复活；desktop-continuous/web-remote-replayable、流式/非流式一致。
+
+```mermaid
+sequenceDiagram
+  participant R as Runtime / ToolRegistry
+  participant P as Turn CapabilityExposure
+  participant M as Model
+  participant S as SessionStore
+  R->>P: 当前 eligible 工具与来源
+  P->>M: 基础工具与 ToolSearch
+  M->>R: ToolSearch 查询 MCP 能力
+  R->>P: 搜索当前有效目录
+  P-->>R: 有界命中摘要及 hint
+  R->>S: 提交结果及契约指纹 hint
+  S-->>R: 持久化成功
+  R->>P: commit 展开
+  P->>M: 下一请求携带结果及命中工具原 schema
+  M->>R: 沿原权限与来源门禁调用
+```
+
+本轮验收：CLI 14 个定向测试文件共 75 项通过，涵盖 66 个未用 MCP 的隐藏、按命中工具展开、指纹/过滤/别名、同批拒绝、持久化失败、主对话/子代理/workflow child、两种 delivery kind 与流式/非流式。首发预检使用实际选集的回归通过。原 full/shadow 与缺少发现入口的回归通过。
+
+改动归属：lcode-cli 拥有目录、选集和压缩；UI/Web 只展示策略与请求观测，原 SettingService 继续拥有设置。未新增 Host/Main 业务状态、数据库或同步链路。架构检查 baseline/new/violations 均为 0。
+
 状态：运行时第一阶段和协议会话默认启用链路均已实现并完成离线验证。按用户最新决定不增加桌面开关；新版协议会话默认 grouped，纯 CLI/SDK 保持 full。真实 API 效果验证仍需用户确认。
 
 ## 目标与范围
 
-保留完整 ToolRegistry，只改变普通主对话每次模型请求的工具投影。普通文件读写、搜索和显式高级任务不增加分类模型请求。技能目录、技能正文加载、供应商配置、Agent 生命周期和 MCP 连接时机保持原行为。
+保留完整 ToolRegistry，普通主对话按组投影内置能力；grouped 派生子任务只按需投影外部 MCP。普通文件读写、搜索和显式高级任务不增加分类模型请求。技能目录、技能正文加载、供应商配置、Agent 生命周期和 MCP 连接时机保持原行为。
 
 首试延迟两个组，共八个工具：
 
@@ -26,7 +60,7 @@
 
 ## 适用性与选集
 
-仅默认系统提示、无父会话的普通主对话适用。子代理、workflow actor、自动化、model-only 和内部摘要等入口保留 full。ToolSearch 未注册或被禁止时保留完整路径，不隐藏能力。
+内置能力按组裁剪仅适用于默认系统提示、无父会话的普通主对话。grouped 子代理和 workflow child 的内置能力保持原集合，外部 MCP 采用上文的按工具发现。自动化、model-only、内部摘要和自定义主提示保留原路径。ToolSearch 未注册或被禁止时保留完整路径，不隐藏能力。
 
 基础集合来自原 getTools(model) 经本轮禁用过滤后的结果，减去上述延迟组。后续已批准的 focused-investigation-and-shell.md 将 Glob/Grep 恢复为跨 Shell 的结构化搜索基础工具，仍服从 allowlist/disallowlist；embedded search 的执行封装继续保留。精确工具名、中文/英文组别名和关键词直接预选整个组。新用户 turn 重算；同一 turn 单调展开，busy/guide 仍按原 CommandInbox 顺序进入。
 

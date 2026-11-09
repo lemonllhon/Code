@@ -6,6 +6,7 @@ import {
   buildManualCompactBoundary,
   createCompactBoundaryId,
   getUsageTotalTokens,
+  traceContextToLogContext,
 } from "../deps.js";
 import {
   buildPostCompactReadStateReminderEntries,
@@ -223,6 +224,17 @@ export async function commitCompactConversationSummary(
   );
   this.readFileState.clear();
   this.nativeCompactFallbackRequired = false;
+  // 保留两轮不代表固定字节数；成功提交后记录派生数量，区分大新轮次与旧尾部累加。
+  this.logger?.info("Compact tail committed", {
+    ...traceContextToLogContext(turnTraceContext),
+    event: "compact.tail.committed",
+    module: "core.runtime",
+    groupsPreserved: currentSelection.groupsPreserved,
+    preservedEntryCount: preservedEntries.length,
+    keptMessageCount: preservation.keptMessageCount,
+    preservedTokenCount: estimateRuntimeEntryTokens(preservedEntries, { useMidConversationSystem }),
+    truePostCompactTokenCount,
+  });
   return {
     displayText: "Compacted",
     entries: postCompactEntries,

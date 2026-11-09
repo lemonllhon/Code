@@ -79,7 +79,7 @@ export async function autoCompactIfNeeded(
   });
   if (activated || (context.modelStepIndex === 0 && context.phase === CompactPhase.PreRequest)) {
     const toolSize = structuralSize(
-      this.getTools(context.model).map((tool) => ({
+      (context.requestTools ?? this.getTools(context.model)).map((tool) => ({
         name: tool.name,
         description: tool.description,
         inputSchema: tool.inputSchema,
@@ -263,7 +263,9 @@ export async function reactiveCompactAfterContextExceeded(
 ): Promise<CompactAttemptOutcome> {
   throwIfTurnAborted(abortSignal);
 
-  if (this.config.compact?.enabled === false) {
+  // 原因：被动超窗恢复只检查旧开关，会绕过全局或当前供应商已禁用的策略。
+  // 与 auto/micro 共用当前请求模型的有效配置，手动 /compact 仍走独立入口。
+  if (resolveModelCompactConfig(this.config.compact, context.model).enabled === false) {
     this.logger?.warn("Reactive compact skipped because compact is disabled", {
       ...traceContextToLogContext(turnTraceContext),
       errorMessage: originalError instanceof Error ? originalError.message : String(originalError),

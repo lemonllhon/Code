@@ -14,6 +14,7 @@ import type { ToolRegistry } from "./registry.js";
 import type { ToolEntry } from "./types.js";
 import {
   CAPABILITY_TOOL_GROUPS,
+  PRESELECT_QUERY_MAX_CHARACTERS,
   capabilityGroupOf,
   preselectCapabilityGroups,
 } from "./capability-groups.js";
@@ -60,6 +61,15 @@ export function capabilityExposureApplicable(config: {
   );
 }
 
+export function capabilityDiscoveryApplicable(
+  config: Parameters<typeof capabilityExposureApplicable>[0],
+): boolean {
+  return (
+    capabilityExposureApplicable(config) ||
+    ["subagent_child", "workflow_child", "nested_workflow_child"].includes(config.taskType ?? "")
+  );
+}
+
 /** Turn-owned derived state. It never changes the executable registry or permission policy. */
 export class CapabilityExposure {
   private readonly expanded = new Map<string, string>();
@@ -70,7 +80,11 @@ export class CapabilityExposure {
     if (!parsed.success) return;
     for (const ref of parsed.data.references) {
       const entry = this.registry.get(ref.name);
-      if (entry && capabilityGroupOf(ref.name) && fingerprint(entry) === ref.fingerprint) {
+      if (
+        entry &&
+        capabilityGroupOf(ref.name, entry.metadata.mcpPresentation) &&
+        fingerprint(entry) === ref.fingerprint
+      ) {
         this.expanded.set(ref.name, ref.fingerprint);
       }
     }
@@ -81,15 +95,29 @@ export class CapabilityExposure {
     query: string,
     mode: CapabilityExposureMode,
     contextTools: readonly string[] = [],
+    scope: "all" | "mcp" = "all",
   ): CapabilityRequestSnapshot {
     const groups = preselectCapabilityGroups(query, contextTools);
-    const records = eligible.map((tool) => ({
-      tool,
-      entry: this.registry.get(tool.name),
-      group: capabilityGroupOf(tool.name),
-    }));
+    const namedTools = new Set(
+      query
+        .slice(0, PRESELECT_QUERY_MAX_CHARACTERS)
+        .toLowerCase()
+        .match(/[a-z0-9_-]+/gu),
+    );
+    const recentTools = new Set(contextTools);
+    const records = eligible.map((tool) => {
+      const entry = this.registry.get(tool.name);
+      const group = capabilityGroupOf(tool.name, entry?.metadata.mcpPresentation);
+      return { tool, entry, group: scope === "mcp" && group !== "mcp" ? undefined : group };
+    });
     for (const record of records) {
-      if (record.entry && record.group && groups.has(record.group))
+      if (
+        record.entry &&
+        record.group &&
+        (record.group === "mcp"
+          ? namedTools.has(record.tool.name.toLowerCase()) || recentTools.has(record.tool.name)
+          : groups.has(record.group))
+      )
         this.expanded.set(record.tool.name, fingerprint(record.entry));
     }
     const selected = records.filter(
@@ -135,7 +163,8 @@ export class CapabilityExposure {
               const score =
                 normalized === name
                   ? 100
-                  : CAPABILITY_TOOL_GROUPS[record.group!].terms.test(input.query) ||
+                  : (record.group !== "mcp" &&
+                        CAPABILITY_TOOL_GROUPS[record.group!].terms.test(input.query)) ||
                       normalized === record.group
                     ? 50
                     : words.reduce(
@@ -143,7 +172,11 @@ export class CapabilityExposure {
                           sum +
                           (name.includes(word)
                             ? 10
-                            : (record.tool.description ?? "").toLowerCase().includes(word)
+                            : [
+                                  record.tool.description,
+                                  record.entry?.metadata.mcpPresentation?.serverName,
+                                  record.entry?.metadata.mcpPresentation?.toolName,
+                                ].some((value) => value?.toLowerCase().includes(word))
                               ? 1
                               : 0),
                         0,
@@ -153,9 +186,20 @@ export class CapabilityExposure {
             .filter((hit) => hit.score > 0)
             .sort((a, b) => b.score - a.score)
             .slice(0, input.limit ?? TOOL_SEARCH_DEFAULT_LIMIT);
-          const matchedGroups = new Set(hits.map((hit) => hit.group));
+          // 固定内置组保持整组展开；MCP 只展开有界命中，避免一个结果加载整服 schema。
+          const matchedGroups = new Set(
+            hits.filter((hit) => hit.group !== "mcp").map((hit) => hit.group),
+          );
+          const matchedTools = new Set(hits.map((hit) => hit.tool.name));
           const references = records
-            .filter((record) => record.group && record.entry && matchedGroups.has(record.group))
+            .filter(
+              (record) =>
+                record.group &&
+                record.entry &&
+                (record.group === "mcp"
+                  ? matchedTools.has(record.tool.name)
+                  : matchedGroups.has(record.group)),
+            )
             .map((record) => ({ name: record.tool.name, fingerprint: fingerprint(record.entry!) }));
           return {
             output: {
@@ -166,8 +210,8 @@ export class CapabilityExposure {
                 visible: declared.has(hit.tool.name),
               })),
               message: hits.length
-                ? "Matched groups will be available after this result is committed, in the next model request. Use the original tool names and schemas; approval is still required where applicable."
-                : "No matching currently available capability. Try a tool name or workflow, automation, collaboration, planning, web, video, repl.",
+                ? "Matched MCP tools or built-in groups will be available after this result is committed, in the next model request. Use the original tool names and schemas; approval is still required where applicable."
+                : "No matching currently available capability. Try a tool name, MCP server or description, or workflow, automation, collaboration, planning, web, video, repl.",
             },
             hint: { version: 1, references },
           };

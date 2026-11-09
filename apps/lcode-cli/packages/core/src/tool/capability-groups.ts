@@ -1,7 +1,8 @@
 import type { ToolSearchOutput } from "@lcode/contracts";
 
 export type CapabilityGroup = ToolSearchOutput["matches"][number]["group"];
-const PRESELECT_QUERY_MAX_CHARACTERS = 8_192;
+type BuiltinCapabilityGroup = Exclude<CapabilityGroup, "mcp">;
+export const PRESELECT_QUERY_MAX_CHARACTERS = 8_192;
 
 /** Explicitly bounded catalog: foundational, memory/history and unknown tools stay eligible. */
 export const CAPABILITY_TOOL_GROUPS = {
@@ -44,17 +45,21 @@ export const CAPABILITY_TOOL_GROUPS = {
     names: ["mcp__node_repl__js"],
     terms: /repl|javascript|\bjs\b|browser|calculat|spreadsheet|浏览器|计算|统计|绘图|电子表格/iu,
   },
-} as const satisfies Record<CapabilityGroup, { names: readonly string[]; terms: RegExp }>;
+} as const satisfies Record<BuiltinCapabilityGroup, { names: readonly string[]; terms: RegExp }>;
 
-const groups = Object.keys(CAPABILITY_TOOL_GROUPS) as CapabilityGroup[];
+const groups = Object.keys(CAPABILITY_TOOL_GROUPS) as BuiltinCapabilityGroup[];
 const groupsByName = new Map<string, CapabilityGroup>(
   groups.flatMap((group) =>
     CAPABILITY_TOOL_GROUPS[group].names.map((name) => [name, group] as const),
   ),
 );
 
-export function capabilityGroupOf(name: string): CapabilityGroup | undefined {
-  return groupsByName.get(name);
+export function capabilityGroupOf(
+  name: string,
+  mcp?: { serverName: string },
+): CapabilityGroup | undefined {
+  // 外部 MCP 过去作为未知工具常驻；只按注册来源进入发现，不能凭名称隐藏普通扩展。
+  return groupsByName.get(name) ?? (mcp ? "mcp" : undefined);
 }
 
 export function preselectCapabilityGroups(

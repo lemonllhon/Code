@@ -277,6 +277,8 @@ export function createDefaultSubagentPort(
               // finally 清理，快照不会成为可恢复的 session 配置。
               modelSelection: cloneModelSelection(childSelection),
               modelContextBudgetStrategy: this.config.modelContextBudgetStrategy,
+              // 未继承会退回 full，使父会话隐藏的外部 MCP schema 在 child 再次全部常驻。
+              capabilityExposure: this.config.capabilityExposure,
               workingDirectory: request.workingDirectory,
               // 子 Agent 的 cwd 可随 Bash cd 改变，不能再把它落成工作区身份；
               // 继承父绑定，保证历史订阅、远端隔离和 worktree origin 仍指向同一事实。

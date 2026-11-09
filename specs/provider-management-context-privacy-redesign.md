@@ -1,5 +1,38 @@
 # 全局供应商管理、脱敏与上下文策略
 
+## 配置生效核验（2026-11-09）
+
+- SettingService 是全局默认与 providerId 覆盖的唯一持久化所有者；请求沿现有安全边界读取快照，重试冻结，下一安全执行边界读取新设置。未覆盖分组继承全局，恢复继承删除覆盖。
+- 工作目标不等于模型容量。custom 272000 配合 200000 模型窗口时，实际阈值仍受输出预留与安全缓冲限制；设置页必须清楚解释夹取，并以原请求观测展示实际阈值。不能用工作预算扩大供应商登记容量。
+- 核验全局/单供应商的 mode、targetTokens、enabled、background、native 从保存、继承到真实 Runtime 请求和压缩判定，覆盖供应商切换与已有会话下一次执行；修复已复现的链路遗漏，不从截图推断具体已保存值。
+- 已复现：Reactive overflow 路径只读取旧 compact.enabled，绕过有效供应商 enabled=false；统一沿当前 Model 快照解析。禁用时保留原超窗错误，不发起摘要；显式手动压缩不受此自动开关影响。
+- 验收包含设置保存/恢复继承浏览器交互、不同供应商独立覆盖、目标高于/低于硬容量、压缩禁用、后台和原生门禁、stale 异步读取，以及桌面 continuous/手机 replayable 使用同一个 Runtime owner。
+
+```mermaid
+sequenceDiagram
+  participant U as 全局或供应商设置
+  participant S as SettingService
+  participant R as 原 Runtime
+  participant M as 请求模型快照
+  U->>S: 原设置队列保存全局/覆盖
+  R->>S: 安全执行边界读取当前设置
+  S-->>R: 当前全局和 providerId 覆盖
+  R->>M: 按实际供应商合并并冻结
+  M-->>R: 模型容量及有效策略
+  R->>R: 工作目标与硬容量/保护集计算实际阈值
+  R-->>U: 原请求观测显示阈值和工作目标
+```
+
+本轮实际验证：
+
+- SettingService 写队列、供应商覆盖/恢复继承与 shared 解析共 4 项通过；生产 App 原有/新补集成覆盖 50 个目录身份、三协议、流式/非流式，以及同一现有会话切换供应商、预算与覆盖。目录矩阵使用本地 HTTP fixture，流式和非流式各捕获 300 次 POST，不访问真实供应商。
+- 修复前全局禁用、供应商禁用的 Reactive 场景均仍调用摘要；修复后不调用且保留原历史。高于模型容量的工作目标保持原值，实际阈值按硬容量夹取。
+- 供应商与全局设置保存/冷刷新/恢复继承、桌面中文深色/手机英文浅色，以及大字体七主题浏览器回归共 4 项通过。新增观测并列显示实际阈值、请求工作目标、登记容量，超容量提示已截图核验。
+- CLI 定向测试 75/75、设置存储/解析 4/4、浏览器 4/4；根 typecheck/lint、根 fmt:check、CLI typecheck 27/27 与 lint 14/14 通过；contracts/adapters/core/bootstrap 另外用 Node 24.21.0 直接类型检查通过。CLI 的原嵌套 pnpm 启动仍报告 Node 版本/锁图警告，Lint 留有两条未修改文件的既有警告。
+- 本轮 20 个 CLI 改动文件格式检查通过；CLI 全量 format:check 仍有 10 个未修改文件的既有格式失败（oauth-codex-credit-runner、routing-feedback、atomic-upgrade、protocol-execution-set、worktree 环境/执行测试及实现、browser-use-plugin/node-repl-host package.json），未做无关格式修改。根格式和 git diff --check 通过，架构检查零违规。
+
+未调用真实供应商 API，未更新正在运行的安装包，也未改写用户的本机设置；原样本的 usage 跳变仍需新日志或受控原始计数验证。
+
 日期：2026-10-31。用户已授权完整实现和验证。
 
 ## 产品规则

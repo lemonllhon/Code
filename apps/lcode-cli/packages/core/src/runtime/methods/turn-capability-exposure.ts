@@ -8,12 +8,25 @@ import {
 import {
   CapabilityExposure,
   capabilityExposureApplicable,
+  capabilityDiscoveryApplicable,
 } from "../../tool/capability-exposure.js";
 import { toolSearchToolEntry } from "../../tool/handlers/tool-search.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
-import { isAutomationMutationRestrictedTurn } from "./turn-loop-state.js";
+import { buildTurnDisallowedTools, isAutomationMutationRestrictedTurn } from "./turn-loop-state.js";
 import { turnCapabilityContextTools } from "./turn-capability-context.js";
+
+/** 容量预检与实际请求共用同一工具投影，不能把隐藏的 MCP schema 算进首发预算。 */
+export function projectTurnRequestTools(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+): ModelToolContract[] {
+  const disallowed = buildTurnDisallowedTools(state);
+  const eligible = state.automationCreateLimitReached
+    ? []
+    : runtime.getTools(state.model).filter((tool) => !disallowed?.has(tool.name));
+  return projectTurnCapabilities(runtime, state, eligible);
+}
 
 export function projectTurnCapabilities(
   runtime: AgentRuntimeInternal,
@@ -25,8 +38,12 @@ export function projectTurnCapabilities(
     state.capabilityRequest = undefined;
     return eligible;
   }
+  const mcpOnly =
+    !capabilityExposureApplicable(runtime.config) &&
+    capabilityDiscoveryApplicable(runtime.config) &&
+    eligible.some((tool) => runtime.registry.get(tool.name)?.metadata.mcpPresentation);
   if (
-    !capabilityExposureApplicable(runtime.config) ||
+    (!capabilityExposureApplicable(runtime.config) && !mcpOnly) ||
     isAutomationMutationRestrictedTurn(state) ||
     state.capabilityExposureExcluded
   ) {
@@ -77,11 +94,13 @@ export function projectTurnCapabilities(
       latestUser && latestUser.kind !== "attachment"
         ? modelMessageContentToText(latestUser.message.content)
         : (state.turnRecallQuery ?? state.input);
+    const firstProjection = !state.capabilityRequest;
     state.capabilityRequest = state.capabilityExposure.project(
       eligible,
       query,
       mode,
       turnCapabilityContextTools(runtime, state),
+      mcpOnly ? "mcp" : "all",
     );
     const diagnostic = {
       event: "capability.exposure.projected",
@@ -90,7 +109,7 @@ export function projectTurnCapabilities(
       candidateCount: state.capabilityRequest.candidateCount,
       exposedCount: state.capabilityRequest.tools.length,
     };
-    if (state.modelStepCount === 0)
+    if (state.modelStepCount === 0 && firstProjection)
       runtime.logger?.info("Capability request projection", diagnostic);
     else runtime.logger?.debug("Capability request projection", diagnostic);
     return state.capabilityRequest.tools;

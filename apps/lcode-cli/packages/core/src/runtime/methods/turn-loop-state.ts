@@ -43,6 +43,7 @@ export type CompactAttemptOutcome = "skipped" | "compacted" | "failed";
 export type AutoCompactOutcome = CompactAttemptOutcome | "rapid_refill_blocked";
 
 export interface AutoCompactLoopContext {
+  requestTools?: import("../deps.js").ModelToolContract[];
   compactReason: CompactReason;
   modelStepIndex: number;
   phase: CompactPhase;

@@ -23,7 +23,6 @@ import {
 import type { AgentRuntimeInternal } from "../internal.js";
 import { runModelBackedTurnStep } from "./turn-model-step.js";
 import {
-  buildTurnDisallowedTools,
   evaluateRapidRefill,
   MAX_CONSECUTIVE_RAPID_REFILLS,
   RAPID_REFILL_TOOL_TURN_THRESHOLD,
@@ -45,7 +44,7 @@ import {
 } from "../../memory/effect-observation.js";
 import { appendSessionHistoryRecallForTurn } from "./turn-session-history-recall.js";
 import { runTimedTurnPreparation } from "./turn-preparation-timing.js";
-import { projectTurnCapabilities } from "./turn-capability-exposure.js";
+import { projectTurnRequestTools } from "./turn-capability-exposure.js";
 import { observeModelRequestStarted } from "./turn-context-statistics.js";
 import { beginTurnModelRequest } from "./turn-request-projection.js";
 import { ensureNativeContextCompatible } from "./compact-native-context.js";
@@ -142,16 +141,10 @@ export async function runRegularTurnLoop(
         : {}),
     });
     const finishTools = beginLocalTurnPreparation(state.turnTraceContext, "tools");
-    const turnDisallowedTools = buildTurnDisallowedTools(state);
     // automation 派发到已 active 会话或重试恢复时，入口 metadata 可能没有带到
     // loop state；但 queryId 仍是 automation-*。provider 请求边界必须按 queryId 再硬过滤
     // 创建/修改工具；删除自身的权限由 handler 根据本轮可信身份校验。
-    const eligibleTools = state.automationCreateLimitReached
-      ? []
-      : turnDisallowedTools
-        ? this.getTools(state.model).filter((tool) => !turnDisallowedTools.has(tool.name))
-        : this.getTools(state.model);
-    const tools = projectTurnCapabilities(this, state, eligibleTools);
+    const tools = projectTurnRequestTools(this, state);
     finishTools();
     if (!outputTokenRecoveryActive && this.needsPlanModeExitReminder) {
       this.needsPlanModeExitReminder = false;
@@ -287,6 +280,7 @@ export async function compactTurnRequestBeforeModelStep(
         phase: compactPhase,
         rapidRefill,
         model: state.model,
+        requestTools: projectTurnRequestTools(runtime, state),
         turnRequestState: state.turnRequestState,
       },
     );

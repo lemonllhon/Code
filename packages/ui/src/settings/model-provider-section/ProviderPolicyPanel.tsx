@@ -173,10 +173,21 @@ function ContextObservation({ request }: { request?: ProviderUsageSnapshot["requ
           </dd>
           <dt className="text-foreground-subtle">{m("workingTarget")}</dt>
           <dd className="font-mono">{n(policy.workingTargetTokens)}</dd>
+          <dt className="text-foreground-subtle">{m("modelCapacity")}</dt>
+          <dd className="font-mono">
+            {request?.contextWindowTokens == null ? m("unknown") : n(request.contextWindowTokens)}
+          </dd>
         </dl>
       ) : (
         <p className="text-ui-caption text-foreground-subtle">{m("contextUnobserved")}</p>
       )}
+      {policy &&
+      request?.contextWindowTokens != null &&
+      policy.workingTargetTokens > request.contextWindowTokens ? (
+        <p data-testid="context-capacity-limit" className="text-ui-caption text-foreground-subtle">
+          {m("contextCapacityLimit")}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -16,6 +16,9 @@ const zh = {
   providerTrendHelp: "只观察当前供应商的请求；未知容量保持未知，不推断压缩事件。",
   providerRequestTrend: "此供应商的请求上下文走势",
   workingTarget: "工作目标",
+  modelCapacity: "模型登记容量",
+  contextCapacityLimit:
+    "此请求的工作目标高于模型容量，实际压缩阈值受安全容量限制。提高目标 Token 不会扩大模型窗口，请在模型配置中核对上下文容量。",
   trend: "上下文走势",
   advanced: "高级规则",
   allProviders: "所有供应商与 API",
@@ -72,7 +75,8 @@ const zh = {
   usage: "本地用量",
   quota: "厂商额度",
   retention: "调用记录保留最近 30 天；未知用量不计为零。",
-  contextHelp: "工作预算独立于模型容量。实际阈值还受输出预留、保护集和安全缓冲约束。",
+  contextHelp:
+    "目标 Token 不会扩大模型容量；实际阈值受模型容量、输出预留、保护集和安全缓冲约束。供应商独立策略会覆盖全局默认。",
   privacyHelp: "发送前使用稳定占位符，回复正文与工具参数在本地还原。签名、密文和图片不做文字替换。",
   ruleHelp: "只支持简单有界表达式，不支持环视、反向引用或量化分组。",
   nextBoundary: "正在执行的请求保持已冻结策略；新策略在下一安全边界应用。",
@@ -139,6 +143,9 @@ const en: Record<keyof typeof zh, string> = {
     "Only this provider's requests are observed. Unknown capacity remains unknown and compression is never inferred.",
   providerRequestTrend: "Request context history for this provider",
   workingTarget: "Working target",
+  modelCapacity: "Registered model capacity",
+  contextCapacityLimit:
+    "This request's working target exceeds model capacity, so the effective compression threshold is limited by safe capacity. Raising target tokens does not enlarge the model window; check context capacity in model configuration.",
   trend: "Context history",
   advanced: "Advanced rules",
   allProviders: "All providers and APIs",
@@ -198,7 +205,7 @@ const en: Record<keyof typeof zh, string> = {
   quota: "Provider quota",
   retention: "Request records retain the last 30 days. Unknown usage is not zero.",
   contextHelp:
-    "The working budget is independent of model capacity. Output reserve, protected context and safety buffers constrain the effective threshold.",
+    "Target tokens do not enlarge model capacity. Model capacity, output reserve, protected context and safety buffers constrain the effective threshold. Provider-specific policies override global defaults.",
   privacyHelp:
     "Stable placeholders are sent; reply text and tool inputs are restored locally. Signed blocks, ciphertext and images are not rewritten.",
   ruleHelp:

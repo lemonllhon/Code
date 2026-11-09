@@ -136,8 +136,14 @@ const services = {
               retryCount: 0,
               errorCode: null,
               contextUsedTokens: 32000 + index * 8000,
-              contextWindowTokens: index === 0 ? null : 128000,
-              contextPolicy: { thresholdTokens: 96000, workingTargetTokens: 96000 },
+              contextWindowTokens: new URLSearchParams(location.search).has("contextClamped")
+                ? 200000
+                : index === 0
+                  ? null
+                  : 128000,
+              contextPolicy: new URLSearchParams(location.search).has("contextClamped")
+                ? { thresholdTokens: 166000, workingTargetTokens: 272000 }
+                : { thresholdTokens: 96000, workingTargetTokens: 96000 },
               privacy: {
                 revision: "a".repeat(64),
                 maskedValues: 1,

@@ -12,6 +12,29 @@ export interface SerializedLogError {
 
 export type SerializableLogEntry = Record<string, unknown>;
 
+// token 同时指凭据和用量；诊断计数只放行明确字段的有限非负数字，不放行字符串或未知字段。
+const CONTEXT_USAGE_COUNTER_KEYS = new Set([
+  "usageInputTokens",
+  "usageOutputTokens",
+  "usageTotalTokens",
+  "usageReasoningTokens",
+  "usageCacheReadTokens",
+  "usageCacheWriteTokens",
+  "protectedTokens",
+  "estimatedTokenCount",
+  "inputBudgetTokens",
+  "outputReserveTokens",
+  "providerBaseTokenCount",
+  "providerCacheReadTokens",
+  "providerCacheWriteTokens",
+  "providerContextUsageTokenCount",
+  "providerIncrementalTokenCount",
+  "providerOutputTokens",
+  "postCompactTokenCount",
+  "truePostCompactTokenCount",
+  "preservedTokenCount",
+]);
+
 export class DefaultLogRedactor implements LogRedactor {
   private readonly usageCounterPattern =
     /^(?:input|output|total|reasoning|cacheRead|cacheWrite|maxOutput|contextWindow)Tokens$|^(?:input|output|total|reasoning|cache_read_input|cache_creation_input)_tokens$|^(?:tokenCount|preCompactTokenCount)$/;
@@ -44,7 +67,7 @@ export class DefaultLogRedactor implements LogRedactor {
         entryValue !== undefined &&
         this.sensitiveKeyPattern.test(key) &&
         !(
-          this.usageCounterPattern.test(key) &&
+          (this.usageCounterPattern.test(key) || CONTEXT_USAGE_COUNTER_KEYS.has(key)) &&
           typeof entryValue === "number" &&
           Number.isFinite(entryValue) &&
           entryValue >= 0
