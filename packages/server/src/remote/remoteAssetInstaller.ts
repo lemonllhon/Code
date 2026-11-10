@@ -26,7 +26,6 @@ import {
 import {
   ensureRemoteReleaseDirFromCdn,
   buildRemoteAssetManifestFileCandidates,
-  createRemoteAssetManifestRequestSignal,
   parseRemoteAssetManifestFromResponse,
   resolveRemoteAssetComponentCacheVersion,
   selectRemoteAssetManifestComponents,
@@ -45,6 +44,7 @@ import {
   resolveRemoteAssetFetch,
   type RemoteAssetNetworkPort,
 } from "@lcode/server/remote/remoteAssetNetwork.js";
+import { requestRemoteManifest } from "./remoteManifestRequest.js";
 
 export interface RemoteAssetInstaller {
   readonly mode: RemoteAssetInstallMode;
@@ -972,46 +972,16 @@ async function fetchRemoteDownloadManifestInternal(
     releaseBaseCandidates,
     buildRemoteAssetManifestFileCandidates(options.platformArch),
   );
-  const candidateErrors: string[] = [];
-
-  for (const url of manifestUrls) {
-    loggers.log(`[remote-assets] downloading manifest ${url}`);
-    const signal = createRemoteAssetManifestRequestSignal(options.manifestRequestTimeoutMs);
-    let response: Response;
-    try {
-      response = await resolveRemoteAssetFetch(options.remoteAssetNetwork)(url, {
-        signal,
-      });
-    } catch (error) {
-      candidateErrors.push(`${url} -> ${String(error)}`);
-      loggers.logWarn(`[remote-assets] manifest candidate failed ${url}: ${String(error)}`);
-      continue;
-    }
-    if (!response.ok) {
-      if (response.status !== 404) {
-        candidateErrors.push(`${url} -> HTTP ${response.status}`);
-      }
-      continue;
-    }
-
-    let manifest: RemoteAssetManifest;
-    try {
-      manifest = await parseRemoteAssetManifestFromResponse(
-        response,
-        url,
-        options.version,
-        options.platformArch,
-      );
-    } catch (error) {
-      if (!signal.aborted) {
-        throw error;
-      }
-      // manifest 响应头成功不代表响应体会结束；body 超时后必须
-      // 取消当前请求并尝试下一个 CDN，避免 remote-download 初始化永久挂起。
-      loggers.logWarn(`[remote-assets] manifest candidate failed ${url}: ${String(error)}`);
-      candidateErrors.push(`${url} -> ${String(error)}`);
-      continue;
-    }
+  const result = await requestRemoteManifest({
+    candidates: manifestUrls,
+    requestTimeoutMs: options.manifestRequestTimeoutMs,
+    network: options.remoteAssetNetwork,
+    loggers,
+    read: (response, url) =>
+      parseRemoteAssetManifestFromResponse(response, url, options.version, options.platformArch),
+  });
+  if (result) {
+    const { manifest, url } = result;
     const manifestReleaseBase = resolveReleaseBaseByAssetUrl(url, releaseBaseCandidates);
     return {
       manifest,
@@ -1024,13 +994,6 @@ async function fetchRemoteDownloadManifestInternal(
     };
   }
 
-  if (candidateErrors.length > 0) {
-    // remote-download 过去丢弃每个 CDN 候选的 timeout/HTTP 诊断，
-    // 最终只报 manifest not found，无法区分资源未发布与响应体半开。
-    throw new Error(
-      `[remote-assets] failed to fetch manifest for ${options.platformArch}: ${candidateErrors.join("; ")}`,
-    );
-  }
   throw new Error(`[remote-assets] manifest not found for ${options.platformArch}`);
 }
 

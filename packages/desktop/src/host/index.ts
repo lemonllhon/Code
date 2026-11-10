@@ -1311,7 +1311,7 @@ async function createWindowRemoteConnectionHandle(params: {
   const connection = await setupRemoteConnection(
     params.target,
     params.remoteAssets,
-    { fetch: requireActiveHostApiNetworkTransport().fetch },
+    requireActiveHostApiNetworkTransport(),
     await resolveDesktopRemoteRuntimeNetwork(params.target),
     (exitCode) => notifyClose({ exitCode, signal: null }),
     // WSL/Docker 之前丢弃 signal，取消只结束 UI 等待却继续探测和部署。

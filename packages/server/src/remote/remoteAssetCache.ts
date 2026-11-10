@@ -37,6 +37,10 @@ import {
   remoteAssetReadLog,
   type RemoteAssetNetworkPort,
 } from "@lcode/server/remote/remoteAssetNetwork.js";
+import {
+  DEFAULT_MANIFEST_REQUEST_TIMEOUT_MS,
+  requestRemoteManifest,
+} from "./remoteManifestRequest.js";
 
 const MANIFEST_FILE_NAME_PREFIX = "manifest-";
 const REMOTE_ASSET_READY_MARKER = ".ready";
@@ -50,7 +54,6 @@ const remoteAssetManifestRefreshLocks = new Map<
 >();
 const remoteAssetComponentLocks = new Map<string, Promise<string>>();
 const remoteAssetReleaseMaterializeLocks = new Map<string, Promise<void>>();
-const DEFAULT_REMOTE_ASSET_MANIFEST_REQUEST_TIMEOUT_MS = 10_000;
 const REMOTE_ASSET_PROGRESS_INTERVAL_MS = 1_000;
 const REMOTE_ASSET_PROGRESS_PERCENT_STEP = 5;
 const CONTENT_ADDRESSED_COMPONENT_RELEASE_DIRS: Record<string, string> = {
@@ -153,7 +156,7 @@ export interface EnsureRemoteReleaseDirOptions {
 }
 
 export function createRemoteAssetManifestRequestSignal(
-  timeoutMs = DEFAULT_REMOTE_ASSET_MANIFEST_REQUEST_TIMEOUT_MS,
+  timeoutMs = DEFAULT_MANIFEST_REQUEST_TIMEOUT_MS,
 ): AbortSignal {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) {
     throw new Error(
@@ -549,13 +552,13 @@ async function fetchRemoteAssetManifestInternal(
   },
   loggers: RemoteAssetCacheLoggers,
 ): Promise<RemoteAssetManifestFetchResult | null> {
-  const manifestFetchResult = await fetchFirstAvailableManifestOrNullWhenNotFound({
+  const manifestFetchResult = await requestRemoteManifest({
     candidates: options.manifestUrlCandidates,
-    fileLabel: options.manifestFileName,
-    version: options.version,
-    platformArch: options.platformArch,
-    manifestRequestTimeoutMs: options.manifestRequestTimeoutMs,
-    fetch: resolveRemoteAssetFetch(options.remoteAssetNetwork),
+    requestTimeoutMs: options.manifestRequestTimeoutMs,
+    network: options.remoteAssetNetwork,
+    loggers,
+    read: (response, url) =>
+      parseRemoteAssetManifestFromResponse(response, url, options.version, options.platformArch),
   });
   if (!manifestFetchResult) {
     return null;
@@ -1191,59 +1194,6 @@ async function fetchFirstAvailableUrl(
   }
 
   throw new Error(`[remote-assets] failed to fetch ${fileLabel}: ${errors.join("; ")}`);
-}
-
-async function fetchFirstAvailableManifestOrNullWhenNotFound(options: {
-  candidates: string[];
-  fileLabel: string;
-  version: string;
-  platformArch: string;
-  manifestRequestTimeoutMs?: number;
-  fetch: typeof globalThis.fetch;
-}): Promise<{ manifest: RemoteAssetManifest; url: string } | null> {
-  const errors: string[] = [];
-
-  for (const candidate of options.candidates) {
-    const signal = createRemoteAssetManifestRequestSignal(options.manifestRequestTimeoutMs);
-    let response: Response;
-    try {
-      response = await options.fetch(candidate, { signal });
-    } catch (error) {
-      errors.push(`${candidate} -> ${String(error)}`);
-      continue;
-    }
-    if (response.status === 404) {
-      continue;
-    }
-    if (!response.ok) {
-      errors.push(`${candidate} -> HTTP ${response.status}`);
-      continue;
-    }
-
-    try {
-      return {
-        manifest: await parseRemoteAssetManifestFromResponse(
-          response,
-          candidate,
-          options.version,
-          options.platformArch,
-        ),
-        url: candidate,
-      };
-    } catch (error) {
-      if (!signal.aborted) {
-        throw error;
-      }
-      // fetch 在收到响应头后已经完成，但 response body 仍可能半开；
-      // body 超时也属于候选 CDN 的网络失败，应继续尝试下一个候选而不是永久等待。
-      errors.push(`${candidate} -> ${String(error)}`);
-    }
-  }
-
-  if (errors.length > 0) {
-    throw new Error(`[remote-assets] failed to fetch ${options.fileLabel}: ${errors.join("; ")}`);
-  }
-  return null;
 }
 
 export async function parseRemoteAssetManifestFromResponse(

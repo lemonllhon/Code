@@ -1,5 +1,15 @@
 export interface RemoteAssetNetworkPort {
   fetch: typeof globalThis.fetch;
+  fetchWithDiagnostics?: (
+    input: string,
+    init: RequestInit,
+    observe: (event: {
+      stage: "settings" | "route";
+      route?: "direct" | "proxy" | "invalid";
+      noProxyMatched?: boolean;
+      customCa?: boolean;
+    }) => void,
+  ) => Promise<Response>;
   readonly source?: "bundled";
 }
 

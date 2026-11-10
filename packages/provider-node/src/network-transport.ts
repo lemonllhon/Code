@@ -24,9 +24,21 @@ export interface HostApiNetworkOptions {
 
 export interface HostApiNetworkTransport {
   fetch: typeof fetch;
+  fetchWithDiagnostics(
+    input: string,
+    init: RequestInit,
+    observe: (event: HostNetworkRouteDiagnostic) => void,
+  ): Promise<Response>;
   readonly activeRequestCount: number;
   dispose(): void;
   disposeAndWait(): Promise<void>;
+}
+
+export interface HostNetworkRouteDiagnostic {
+  stage: "settings" | "route";
+  route?: "direct" | "proxy" | "invalid";
+  noProxyMatched?: boolean;
+  customCa?: boolean;
 }
 
 type HostProxyRoute =
@@ -164,7 +176,11 @@ export function createHostApiNetworkTransport(
     }
   };
 
-  const fetch: typeof globalThis.fetch = async (input, init) => {
+  const fetch = async (
+    input: Parameters<typeof globalThis.fetch>[0],
+    init?: RequestInit,
+    observe?: (event: HostNetworkRouteDiagnostic) => void,
+  ): Promise<Response> => {
     if (disposed) {
       throw new DOMException("Host API network transport has been disposed", "AbortError");
     }
@@ -191,12 +207,20 @@ export function createHostApiNetworkTransport(
     const observation = observeProviderNetworkPreparation();
     try {
       const requestGeneration = generation;
+      observe?.({ stage: "settings" });
       const options = await waitForNetworkResult(resolveOptions(), lease.controller.signal);
       if (disposed || generation !== requestGeneration) {
         throw new DOMException("Host API network transport has been disposed", "AbortError");
       }
       const requestUrl = request.url;
       const route = resolveHostProxyForUrl(requestUrl, options);
+      // 诊断必须来自实际派发使用的同一设置快照；仅暴露路由类别，避免泄露代理凭据和 CA 路径。
+      observe?.({
+        stage: "route",
+        route: route.kind,
+        noProxyMatched: route.kind === "direct" && Boolean(route.noProxyMatched),
+        customCa: Boolean(options.caCertPath),
+      });
       if (route.kind === "invalid") {
         throw new Error(route.reason);
       }
@@ -347,6 +371,7 @@ export function createHostApiNetworkTransport(
 
   return {
     fetch,
+    fetchWithDiagnostics: fetch,
     get activeRequestCount() {
       return requests.size;
     },

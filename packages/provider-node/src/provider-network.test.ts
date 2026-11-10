@@ -39,6 +39,43 @@ test("API and OAuth share provider network precedence without leaking global byp
   );
 });
 
+test("request diagnostics report the actual route without proxy credentials or CA paths", async () => {
+  let options: HostApiNetworkOptions = {
+    httpProxy: "http://secret:password@proxy.invalid:1234",
+    caCertPath: "private-ca.pem",
+  };
+  const events: unknown[] = [];
+  const transport = createHostApiNetworkTransport(async () => options, {
+    createDispatcher: async () => ({ destroy: async () => {}, close: async () => {} }) as never,
+    fetchWithDispatcher: async () => new Response("fixture"),
+  });
+  try {
+    assert.equal(
+      await (
+        await transport.fetchWithDiagnostics("https://asset.invalid/manifest.json", {}, (event) =>
+          events.push(event),
+        )
+      ).text(),
+      "fixture",
+    );
+    options = { ...options, noProxy: "asset.invalid" };
+    await (
+      await transport.fetchWithDiagnostics("https://asset.invalid/manifest.json", {}, (event) =>
+        events.push(event),
+      )
+    ).text();
+    assert.deepEqual(events, [
+      { stage: "settings" },
+      { stage: "route", route: "proxy", noProxyMatched: false, customCa: true },
+      { stage: "settings" },
+      { stage: "route", route: "direct", noProxyMatched: true, customCa: true },
+    ]);
+    assert.doesNotMatch(JSON.stringify(events), /secret|password|proxy\.invalid|private-ca/);
+  } finally {
+    await transport.disposeAndWait();
+  }
+});
+
 test("live provider requests use separate CONNECT proxies, accept Node Request and return to direct", async (t) => {
   const connections = new Set<import("node:stream").Duplex>();
   const target = createServer(async (req, res) => {
