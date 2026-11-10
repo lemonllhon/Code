@@ -75,7 +75,7 @@ export function normalizeSSHConnectError(error: unknown): Error {
     "level" in error &&
     (error as { level?: string }).level === "client-authentication"
   ) {
-    return new Error("SSH 认证失败：请检查用户名、密码或私钥配置");
+    return new Error("SSH 认证失败：请检查用户名、密码或私钥配置", { cause: error });
   }
 
   if (
@@ -86,10 +86,18 @@ export function normalizeSSHConnectError(error: unknown): Error {
   ) {
     return new Error(
       `SSH 连接握手超时：未能在 ${SSH_READY_TIMEOUT_MS / 1000} 秒内建立 SSH 会话，请检查网络、服务器 SSH 服务或终端 SSH 配置差异`,
+      { cause: error },
     );
   }
 
   if (error instanceof Error) {
+    if (/Connection lost before handshake/i.test(error.message)) {
+      // 终端可连接并不证明 ssh2 使用了相同的 OpenSSH 配置；握手前关闭不能误报为密码错误。
+      return new Error(
+        "SSH 握手完成前连接被关闭：请对比终端使用的目标端口、代理及 SSH 配置，并查看连接阶段日志",
+        { cause: error },
+      );
+    }
     // ssh2 对不同私钥格式（OpenSSH 旧/新格式、PPK）会返回不同文案。
     // 之前仅匹配单一字符串，导致部分“缺少口令/口令错误”场景泄露底层错误文本，用户难以判断应输入哪种凭据。
     // 这里改为模式化归一化，把同类错误稳定映射成产品语义提示，便于用户直接修正输入。

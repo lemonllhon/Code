@@ -1024,7 +1024,11 @@ function RootInner({
 
   const remoteConnectionDialog = allowRemoteWorkspace ? (
     <SSHDialog
-      onConnect={handleConnectRemote}
+      onConnect={(target, requestId) => {
+        const deviceId = remoteConnectionOpenPreference?.deviceIntent?.deviceId;
+        if (deviceId && requestId) remoteDevices.beginConnectionAttempt(deviceId, requestId);
+        return handleConnectRemote(target, requestId);
+      }}
       onSelectProject={handleSelectRemoteProject}
       onCancelSession={handleCancelRemoteProject}
       onDeviceConnected={

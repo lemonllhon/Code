@@ -106,6 +106,8 @@ export class SSHBackend implements IRemoteBackend {
   private connectionInFlight: Promise<void> | undefined;
   private readonly connectionAbort = new AbortController();
   private proxySocket: Socket | undefined;
+  private connectionStage = "transport";
+  private connectionStartedAt = 0;
   private readonly disconnectEmitter = new Emitter<RemoteDisconnectEvent>();
   readonly onDidDisconnect = this.disconnectEmitter.event;
 
@@ -119,7 +121,7 @@ export class SSHBackend implements IRemoteBackend {
     // ready 之后如果底层连接抖动，ssh2 仍会发出 "error" 事件。
     // 若没有常驻监听，Node 会把它当成未捕获异常直接抛出，可能导致 host 进程崩溃。
     // 这里先记录错误详情再上报断连；上层收到断连后会退出 host，反过来会丢掉真实 error 文案。
-    console.error("[ssh] client error:", normalizedError);
+    if (this.hasEverConnected) this.logConnectionFailure(error);
     this.reportDisconnect("error", normalizedError);
   };
 
@@ -136,6 +138,11 @@ export class SSHBackend implements IRemoteBackend {
     this.client.on("error", this.onClientError);
     this.client.on("close", this.onClientClose);
     this.client.on("end", this.onClientEnd);
+    this.client.on("handshake", () => {
+      if (this.connected || this.disposed) return;
+      this.connectionStage = "authentication";
+      console.log(`[ssh] stage=authentication elapsedMs=${Date.now() - this.connectionStartedAt}`);
+    });
     this.config = buildSSHConnectConfig({
       host: options.host,
       port: options.port,
@@ -185,13 +192,37 @@ export class SSHBackend implements IRemoteBackend {
     this.assertNotDisposed();
     if (this.connected) return;
     if (this.connectionInFlight) return this.connectionInFlight;
-    this.connectionInFlight = this.connectOnce().finally(() => {
-      this.connectionInFlight = undefined;
-    });
+    this.connectionInFlight = this.connectOnce()
+      .catch((error: unknown) => {
+        if (!this.disposed) this.logConnectionFailure(error);
+        throw normalizeSSHConnectError(error);
+      })
+      .finally(() => {
+        this.connectionInFlight = undefined;
+      });
     return this.connectionInFlight;
   }
 
+  private logConnectionFailure(error: unknown): void {
+    const details = error as {
+      code?: unknown;
+      level?: unknown;
+      cause?: { code?: unknown; level?: unknown };
+    } | null;
+    const safe = (value: unknown) =>
+      typeof value === "string" && /^[\w-]{1,64}$/.test(value) ? value : "unknown";
+    // ssh2 的原始错误不足以区分代理、握手与认证；生产仅记录阶段/code，不输出目标、凭据或协议数据。
+    console.error(
+      `[ssh] connection failed stage=${this.connectionStage} code=${safe(details?.code ?? details?.cause?.code)} level=${safe(details?.level ?? details?.cause?.level)} elapsedMs=${Date.now() - this.connectionStartedAt}`,
+    );
+  }
+
   private async connectOnce(): Promise<void> {
+    this.connectionStage = "transport";
+    this.connectionStartedAt = Date.now();
+    console.log(
+      `[ssh] stage=transport route=${this.options.openSocket ? "proxy" : "direct"} readyTimeoutMs=${this.config.readyTimeout}`,
+    );
     if (this.options.openSocket) {
       const socket = await this.options.openSocket(
         { host: this.config.host!, port: this.config.port ?? 22 },
@@ -230,6 +261,8 @@ export class SSHBackend implements IRemoteBackend {
         this.connected = true;
         this.hasEverConnected = true;
         this.disconnectReported = false;
+        this.connectionStage = "ready";
+        console.log(`[ssh] stage=ready elapsedMs=${Date.now() - this.connectionStartedAt}`);
         resolve();
       };
       const handleConnectError = (error: unknown) => {
@@ -241,6 +274,8 @@ export class SSHBackend implements IRemoteBackend {
       this.client.once("close", handleConnectClosed);
       this.connectionAbort.signal.addEventListener("abort", handleAbort, { once: true });
       try {
+        this.connectionStage = "handshake";
+        console.log(`[ssh] stage=handshake elapsedMs=${Date.now() - this.connectionStartedAt}`);
         this.client.connect({
           ...this.config,
           ...(this.proxySocket ? { sock: this.proxySocket } : {}),

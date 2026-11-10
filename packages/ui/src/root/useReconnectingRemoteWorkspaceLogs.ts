@@ -12,11 +12,13 @@ const RECONNECT_RUNTIME_LOG_LIMIT = 50;
 export function useReconnectingRemoteWorkspaceLogs({
   platform,
   reconnectingWorkspaceKeys,
+  workspaceKeys,
   resolveWorkspaceTargetByKey,
   resolveWorkspaceRequestIdByKey,
 }: {
   platform: IPlatformService;
   reconnectingWorkspaceKeys: string[];
+  workspaceKeys?: string[];
   resolveWorkspaceTargetByKey: (
     workspaceKey: string,
   ) => import("@lcode/shared").RemoteWorkspaceSessionEntry["target"] | null;
@@ -29,17 +31,22 @@ export function useReconnectingRemoteWorkspaceLogs({
 
   useEffect(() => {
     reconnectingWorkspaceKeysRef.current = reconnectingWorkspaceKeys;
-    const reconnectingWorkspaceKeySet = new Set(reconnectingWorkspaceKeys);
+  }, [reconnectingWorkspaceKeys]);
+
+  useEffect(() => {
+    if (!workspaceKeys) return;
+    // 失败结束不应清空刚收到的诊断；仅项目移除或下一次显式尝试时清理对应记录。
+    const workspaceKeySet = new Set(workspaceKeys);
     setLogsByWorkspaceKey((current) => {
       const nextEntries = Object.entries(current).filter(([workspaceKey]) =>
-        reconnectingWorkspaceKeySet.has(workspaceKey),
+        workspaceKeySet.has(workspaceKey),
       );
       if (nextEntries.length === Object.keys(current).length) {
         return current;
       }
       return Object.fromEntries(nextEntries);
     });
-  }, [reconnectingWorkspaceKeys]);
+  }, [workspaceKeys]);
 
   useEffect(() => {
     const unsubscribe = platform.onRemoteConnectionLog((entry) => {

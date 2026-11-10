@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   buildRemoteWorkspaceIdentity,
@@ -25,9 +25,22 @@ import {
 } from "@/lib/remoteWorkspaceHistory.js";
 import { services as defaults } from "./sidebar-file-tree-service.js";
 import { platform } from "./git-backup-platform.js";
+import { useReconnectingRemoteWorkspaceLogs } from "@/root/useReconnectingRemoteWorkspaceLogs.js";
 import "@/styles.css";
 
 const params = new URLSearchParams(location.search);
+const logListeners = new Set<(entry: import("@lcode/shared").RemoteConnectionRuntimeLog) => void>();
+const fixturePlatform = {
+  ...platform,
+  onRemoteConnectionLog: (
+    listener: (entry: import("@lcode/shared").RemoteConnectionRuntimeLog) => void,
+  ) => {
+    logListeners.add(listener);
+    return () => {
+      logListeners.delete(listener);
+    };
+  },
+};
 const credentials = new Map<string, string>();
 const receipts = new Map<string, RemoteDeviceMutationResult>();
 let loseNextDeviceResponse = false;
@@ -169,6 +182,15 @@ Object.assign(globalThis, {
 });
 function Fixture() {
   const tabs = useTabStoreApi();
+  const [connecting, setConnecting] = useState<string[]>([]);
+  const projectKey = buildWorkspaceSessionKey(history[0]!);
+  const projectLogs = useReconnectingRemoteWorkspaceLogs({
+    platform: fixturePlatform,
+    reconnectingWorkspaceKeys: connecting,
+    workspaceKeys: [projectKey],
+    resolveWorkspaceTargetByKey: () => history[0]!.target,
+    resolveWorkspaceRequestIdByKey: () => "project-attempt",
+  });
   useEffect(() => {
     for (const entry of history.slice(0, 2))
       tabs.getState().addTab(entry.workspacePath, {
@@ -230,6 +252,20 @@ function Fixture() {
   Object.assign(
     (globalThis as typeof globalThis & { __remoteDevicesFixture: object }).__remoteDevicesFixture,
     {
+      beginAttempt: management.beginConnectionAttempt,
+      projectConnecting: (value: boolean) => setConnecting(value ? [projectKey] : []),
+      projectIsConnecting: () => connecting.length > 0,
+      projectLogs: () => projectLogs.logsByWorkspaceKey,
+      emitLog: (requestId: string, message: string) => {
+        for (const listener of logListeners)
+          listener({
+            requestId,
+            message,
+            label: "remote-workspace-fixture",
+            timestamp: "12:00:00",
+            level: "error",
+          });
+      },
       saveFixtureDevice: async (reconnectOnly = false) => {
         const target: RemoteTarget = {
           kind: "ssh",
@@ -280,7 +316,7 @@ const dark = !params.has("light");
 if (params.has("settings")) setPendingSettingsSection("remoteDevices");
 document.documentElement.className = dark ? "dark theme-zai-dark" : "theme-zai-light";
 createRoot(document.getElementById("root")!).render(
-  <PlatformProvider platform={platform}>
+  <PlatformProvider platform={fixturePlatform}>
     <ServiceProvider services={services}>
       <StoreProvider broadcastService={services.broadcastService}>
         <TabStoreProvider>

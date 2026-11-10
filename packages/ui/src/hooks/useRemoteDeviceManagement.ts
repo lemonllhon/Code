@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RemoteTarget, RemoteWorkspaceSessionEntry } from "@lcode/shared";
 import { buildRemoteDevices, type RemoteDevice } from "@/lib/remoteDevices.js";
 import {
@@ -12,12 +12,18 @@ import {
   type RemoteDeviceConnectionIntent,
 } from "./useRemoteDeviceProfiles.js";
 import { useBaseWorkspaceServices } from "./useWorkspaceServices.js";
-import type { RemoteConnectionLogEntry } from "./useRemoteConnectionLogs.js";
+import {
+  appendRemoteConnectionRuntimeLog,
+  normalizeRemoteConnectionLogMessage,
+  type RemoteConnectionLogEntry,
+} from "./useRemoteConnectionLogs.js";
+import { usePlatform } from "./usePlatform.js";
 
 export interface RemoteDeviceManagement {
   devices: RemoteDevice[];
   connectingKeys: string[];
   logs: Record<string, RemoteConnectionLogEntry[]>;
+  logsByDeviceId?: Record<string, RemoteConnectionLogEntry[]>;
   onNew(): void;
   onConfigure(device: RemoteDevice): Promise<void>;
   onReconnect(device: RemoteDevice): Promise<void>;
@@ -48,12 +54,39 @@ export function useRemoteDeviceManagement(options: {
   openProject(key: string): Promise<void>;
   retain(sessionId: string): void;
 }): RemoteDeviceManagement & {
+  beginConnectionAttempt(deviceId: string, requestId: string): void;
   saveConnected(
     sessionId: string,
     target: RemoteTarget,
     intent: RemoteDeviceConnectionIntent,
   ): Promise<void>;
 } {
+  const platform = usePlatform();
+  const attempts = useRef(new Map<string, string>());
+  const [logsByDeviceId, setLogsByDeviceId] = useState<Record<string, RemoteConnectionLogEntry[]>>(
+    {},
+  );
+  useEffect(
+    () =>
+      platform.onRemoteConnectionLog((entry) => {
+        if (!entry.requestId) return;
+        const deviceId = [...attempts.current].find(
+          ([, requestId]) => requestId === entry.requestId,
+        )?.[0];
+        const message = normalizeRemoteConnectionLogMessage(entry.message);
+        if (!deviceId || !message) return;
+        setLogsByDeviceId((current) => ({
+          ...current,
+          [deviceId]: appendRemoteConnectionRuntimeLog(current[deviceId] ?? [], {
+            id: `${entry.requestId}-${entry.timestamp}-${current[deviceId]?.length ?? 0}`,
+            level: entry.level,
+            message,
+            timestamp: entry.timestamp,
+          }).slice(-50),
+        }));
+      }),
+    [platform],
+  );
   const sessions = useRemoteWorkspaceSessionStore((state) => state.sessionsById);
   const services = useBaseWorkspaceServices();
   const profiles = useRemoteDeviceProfiles();
@@ -115,6 +148,12 @@ export function useRemoteDeviceManagement(options: {
     devices,
     connectingKeys: options.connectingKeys,
     logs: options.logs,
+    logsByDeviceId,
+    beginConnectionAttempt(deviceId, requestId) {
+      // 设备连接不一定有项目 key；派发前同步绑定 requestId，失败结束后保留日志并拒绝旧尝试事件。
+      attempts.current.set(deviceId, requestId);
+      setLogsByDeviceId((current) => ({ ...current, [deviceId]: [] }));
+    },
     onNew: () => options.open({ deviceIntent: { deviceId: crypto.randomUUID() } }),
     onConfigure: (device) => configure(device),
     onReconnect: async (device) => {

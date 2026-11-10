@@ -683,6 +683,7 @@ export function useRemoteWorkspaceHistory({
   } = useReconnectingRemoteWorkspaceLogs({
     platform,
     reconnectingWorkspaceKeys: reconnectingRemoteWorkspaceKeys,
+    workspaceKeys: remoteWorkspaceSessions.map(buildWorkspaceSessionKey),
     resolveWorkspaceTargetByKey: (workspaceKey) =>
       remoteWorkspaceSessionsRef.current.find(
         (entry) => buildWorkspaceSessionKey(entry) === workspaceKey,

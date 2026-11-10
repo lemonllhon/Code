@@ -1,5 +1,27 @@
 # 远程连接表单与设备管理
 
+## 连接失败诊断（2026-11-10）
+
+- 系统 SSH 成功而 ssh2 在握手前断开，尚不能确定为认证失败。应用不隐式读取 OpenSSH 的 ProxyJump/ProxyCommand/Host 别名配置，不降低算法或切换凭据重试；日志区分 transport、handshake、authentication、ready，记录直连/显式代理和安全错误 code。
+- window-scoped Host 保持连接及 requestId 的唯一所有者。UI 最近日志只是有界投影，每个设备/项目最多 50 条；连接结束保留最后一次尝试，新的尝试重置对应记录，迟到的旧 requestId 不能串入新尝试。
+- 设备配置流程按稳定 deviceId + requestId 关联日志，零项目设备同样可查看；项目重连继续按 workspace identity key 关联。设备页优先显示其最新设备尝试，未尝试时显示项目日志。不持久化日志、凭据或修改在线事实。
+- 验收：真实 socket 在握手前断开有阶段诊断；正常 SSH 仍可认证执行；项目重连结束日志保留；设备两次尝试清旧记录、拒绝旧事件，零项目设备也有记录。
+- 验证：真实本地 SSH 关闭、SFTP 重置后新连接恢复、认证执行及显式代理设置测试通过；设备浏览器 4 项回归通过，包含零项目设备日志、旧 requestId 丢弃和项目失败后记录保留。根 typecheck/lint 及 changed architecture 通过。用户真实 SSH 中断原因仍需主机端日志或 OpenSSH 配置差异确认，本次修复不宣称恢复该主机的握手。
+
+```mermaid
+sequenceDiagram
+    participant UI as 连接流程 / 日志投影
+    participant Host as window Host requestId owner
+    participant SSH as ssh2 backend
+    UI->>UI: 同步关联 deviceId + requestId，重置本设备记录
+    UI->>Host: connect(target, requestId)
+    Host->>SSH: 显式配置和代理建连
+    SSH-->>Host: 阶段 / 安全错误 code
+    Host-->>UI: requestId 进度
+    Host-->>UI: 完成或失败
+    UI->>UI: 保留记录；下一尝试拒绝旧 requestId
+```
+
 ## 产品规则
 
 - 新建连接直接显示配置，顶部以可键盘操作的 SSH / WSL / Docker 切换按钮选择方式；WSL 仅 Windows 桌面提供。切换保留各方式草稿，不发起连接。移除四步编号导航和“下一步”；配置页底部为取消与连接。

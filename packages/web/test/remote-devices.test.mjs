@@ -4,6 +4,50 @@ import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "latest device logs survive failure, reject stale attempts and support devices without projects",
+  { timeout: 60000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/remote-devices.html`);
+    await page.getByTestId("remote-device-card").first().waitFor();
+    await page.evaluate(async () => {
+      const fixture = globalThis.__remoteDevicesFixture;
+      await fixture.saveFixtureDevice();
+      fixture.beginAttempt("fixture-zero", "attempt-one");
+      fixture.emitLog("attempt-one", "stage=handshake first failure");
+    });
+    const card = page.getByTestId("remote-device-card").filter({ hasText: "zero.invalid" });
+    await card.locator("details").last().locator("summary").click();
+    await card.getByText(/stage=handshake first failure/).waitFor();
+    await page.evaluate(() => {
+      const fixture = globalThis.__remoteDevicesFixture;
+      fixture.beginAttempt("fixture-zero", "attempt-two");
+      fixture.emitLog("attempt-one", "stale attempt");
+      fixture.emitLog("attempt-two", "stage=authentication second failure");
+    });
+    await card.getByText(/stage=authentication second failure/).waitFor();
+    assert.equal(await card.getByText(/first failure|stale attempt/).count(), 0);
+    await page.evaluate(() => globalThis.__remoteDevicesFixture.projectConnecting(true));
+    await page.waitForFunction(() => globalThis.__remoteDevicesFixture.projectIsConnecting());
+    await page.evaluate(() =>
+      globalThis.__remoteDevicesFixture.emitLog("project-attempt", "project failure"),
+    );
+    await page.waitForFunction(
+      () => Object.values(globalThis.__remoteDevicesFixture.projectLogs()).flat().length === 1,
+    );
+    await page.evaluate(() => globalThis.__remoteDevicesFixture.projectConnecting(false));
+    assert.equal(
+      await page.evaluate(
+        () => Object.values(globalThis.__remoteDevicesFixture.projectLogs()).flat().length,
+      ),
+      1,
+    );
+    await page.close();
+  },
+);
+
+test(
   "zero-project device saving keeps secrets in credentials and replays a lost response",
   { timeout: 60000 },
   async (t) => {

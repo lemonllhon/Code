@@ -120,7 +120,9 @@ export function RemoteDevicesSection({ management }: { management?: RemoteDevice
                   ? device.target.container
                   : formatRemoteWorkspaceHeaderHostLabel(device.target));
             const disabled = busy.includes(device.key);
-            const logs = keys.flatMap((key) => management!.logs[key] ?? []);
+            const logs =
+              (device.profile && management!.logsByDeviceId?.[device.profile.id]) ??
+              keys.flatMap((key) => management!.logs[key] ?? []);
             return (
               <article
                 key={device.key}
