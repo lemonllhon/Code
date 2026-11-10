@@ -128,7 +128,19 @@ test(
       await page.getByText("local.ts", { exact: true }).waitFor();
       assert.equal(
         (await page.evaluate(() => globalThis.__sidebarFiles.calls)).at(-1).path,
-        "/fixture/file-checkout",
+        "/fixture/file-project/.lcode/worktrees/checkouts/fixture",
+      );
+      await page.getByRole("button", { name: "返回任务", exact: true }).click();
+      const checkout = "/fixture/file-project/.lcode/worktrees/checkouts/fixture";
+      await page.evaluate(
+        (workspacePath) => globalThis.__sidebarFiles.open({ workspacePath }),
+        checkout,
+      );
+      await page.getByText("local.ts", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "刷新文件树", exact: true }).click();
+      assert.equal(
+        (await page.evaluate(() => globalThis.__sidebarFiles.calls)).at(-1).path,
+        checkout,
       );
       await page.getByRole("button", { name: "返回任务", exact: true }).click();
       await page.close();

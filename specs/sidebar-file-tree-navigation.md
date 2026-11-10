@@ -1,5 +1,13 @@
 # 侧栏文件树不依赖当前会话恢复（2026-10-10）
 
+## 仓库内工作树映射幂等（2026-11-10）
+
+- WorktreeService 的 binding 仍是唯一目录事实；文件目标转换是无 IO 的派生计算，不创建或迁移 checkout。
+- checkout 可以位于 repositoryRoot 内部。转换前先识别 checkout 边界，已映射的根目录、子目录和 revealPath 保持原值；重复转换结果相同，不得再次拼接 `.lcode/worktrees/checkouts`。
+- 原仓库目标继续按相对路径映射。Windows 忽略盘符路径大小写并兼容两种分隔符；POSIX 区分大小写。路径判断使用完整目录边界，拒绝显式 `.` / `..`，保持不同远端 identity 隔离。
+- 验收：Linux/macOS/Windows 的内嵌 checkout 根、子目录及 reveal 重复转换；不同 authority 和外部目录不变；浏览器从原目录及已映射目录打开、刷新文件树均只访问同一个 checkout。
+- 验证：新增回归先复现重复拼接，修复后 5 项单测通过；文件树浏览器回归 6 项通过，覆盖 1280px / 390px、目录打开及刷新。根 typecheck、lint、changed architecture、格式及差异检查通过。
+
 ## 产品规则与状态所有者
 
 - 「查看文件」是显式目录浏览意图。只要侧栏已有文件目标，就挂载现有 WorkspaceFileTree；当前聊天会话执行目录 pending、读取失败或没有活动 runtime，不能阻止文件面板、加载/错误提示和「返回任务」入口出现。

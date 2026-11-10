@@ -11,8 +11,8 @@ export function resolveWorktreeFileTarget<
   )
     return target;
   const normal = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "");
-  const root = normal(binding.repositoryRoot);
-  const relative = (path: string) => {
+  const relative = (path: string, base = binding.repositoryRoot) => {
+    const root = normal(base);
     const value = normal(path);
     const comparableRoot = /^[A-Za-z]:/.test(root) ? root.toLowerCase() : root;
     const comparableValue = /^[A-Za-z]:/.test(root) ? value.toLowerCase() : value;
@@ -21,10 +21,13 @@ export function resolveWorktreeFileTarget<
     const suffix = value.slice(root.length).replace(/^\//, "");
     return suffix.split("/").some((segment) => segment === ".." || segment === ".") ? null : suffix;
   };
+  // checkout 可放在仓库内部；先识别执行目录，避免侧栏重复解析时把同一相对后缀再次拼接。
+  if (relative(target.workspacePath, binding.checkoutPath) !== null) return target;
   const suffix = relative(target.workspacePath);
   if (suffix === null) return target;
   const mapPath = (path?: string) => {
     if (!path) return path;
+    if (relative(path, binding.checkoutPath) !== null) return path;
     const child = relative(path);
     return child === null ? path : joinFilePath(binding.checkoutPath, child);
   };
