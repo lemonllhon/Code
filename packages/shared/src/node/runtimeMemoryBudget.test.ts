@@ -8,6 +8,111 @@ import {
   withRuntimeHeapLimit,
 } from "./runtimeMemoryBudget.js";
 
+test("search workers use larger heaps with full aggregate reservations and preserve smaller overrides", async () => {
+  assert.equal(resolveRuntimeHeapMb("search-worker", 2048 * MIB), 192);
+  assert.equal(resolveRuntimeHeapMb("search-worker", 8192 * MIB), 384);
+  assert.equal(resolveRuntimeHeapMb("repl-worker", 2048 * MIB), 96);
+  assert.equal(resolveRuntimeHeapMb("repl-worker", 8192 * MIB), 192);
+  const budget = createRuntimeMemoryBudget(async () => ({
+    limitBytes: 16384 * MIB,
+    availableBytes: 12288 * MIB,
+  }));
+  const searches = await Promise.all(
+    Array.from({ length: 4 }, () => budget.acquire("search-worker")),
+  );
+  assert.ok(searches.every((lease) => lease.heapMb === 384));
+  assert.equal(
+    searches.reduce((total, lease) => total + lease.reservationBytes!, 0),
+    2048 * MIB,
+  );
+  for (const lease of searches) lease.release();
+  const smaller = await budget.acquire("search-worker", {
+    nodeOptions: "--max-old-space-size=128",
+  });
+  assert.equal(smaller.heapMb, 128);
+  assert.equal(smaller.reservationBytes, 256 * MIB);
+  smaller.release();
+  const constrained = createRuntimeMemoryBudget(async () => ({
+    limitBytes: 2048 * MIB,
+    availableBytes: 1500 * MIB,
+  }));
+  const low = await constrained.acquire("search-worker");
+  assert.equal(low.heapMb, 192);
+  assert.equal(low.reservationBytes, 320 * MIB);
+  low.release();
+});
+
+test("ample machine memory admits many observed small agents beyond their former fixed startup allowances", async () => {
+  let availableBytes = 12288 * MIB;
+  const budget = createRuntimeMemoryBudget(async () => ({
+    limitBytes: 16384 * MIB,
+    availableBytes,
+  }));
+  const leases = [];
+  try {
+    for (let index = 0; index < 40; index++) {
+      const lease = await budget.acquire("agent");
+      leases.push(lease);
+      assert.equal(lease.heapMb, 2048, "ample actual headroom preserves the requested heap tier");
+      availableBytes -= 100 * MIB;
+      lease.observeRss!(100 * MIB);
+    }
+    const final = await budget.acquire("agent");
+    assert.equal(final.decision?.observedAgentCount, 40);
+    assert.ok(final.decision!.agentGrowthReserveBytes < 40 * 192 * MIB);
+    final.release();
+  } finally {
+    for (const lease of leases) lease.release();
+  }
+});
+
+test("observed growth reservations shrink and recover with actual headroom without changing ownership", async () => {
+  let availableBytes = 8192 * MIB;
+  const budget = createRuntimeMemoryBudget(async () => ({
+    limitBytes: 16384 * MIB,
+    availableBytes,
+  }));
+  const first = await budget.acquire("agent");
+  first.observeRss!(100 * MIB);
+  const ample = await budget.acquire("agent");
+  assert.equal(ample.decision?.pendingBytes, 192 * MIB);
+  assert.equal(ample.decision?.reservedBytes, 292 * MIB);
+  ample.release();
+  availableBytes = 1800 * MIB;
+  const tight = await budget.acquire("agent");
+  assert.equal(tight.heapMb, 256);
+  assert.equal(tight.decision?.agentGrowthReserveBytes, 164 * MIB);
+  tight.release();
+  availableBytes = 8192 * MIB;
+  const restored = await budget.acquire("agent");
+  assert.equal(restored.decision?.agentGrowthReserveBytes, 192 * MIB);
+  restored.release();
+  first.observeRss!(0);
+  first.observeRss!(-1);
+  first.observeRss!(Number.NaN);
+  const unknown = await budget.acquire("agent");
+  assert.equal(unknown.decision?.pendingBytes, 704 * MIB);
+  assert.equal(unknown.decision?.observedAgentCount, 0);
+  unknown.release();
+  first.release();
+});
+
+test("larger search heaps cannot bypass real pressure or retain released reservations", async () => {
+  let availableBytes = 8000 * MIB;
+  const budget = createRuntimeMemoryBudget(async () => ({
+    limitBytes: 16384 * MIB,
+    availableBytes,
+  }));
+  const first = await budget.acquire("search-worker");
+  availableBytes = 2000 * MIB;
+  await assert.rejects(budget.acquire("search-worker"), RuntimeMemoryBudgetError);
+  first.release();
+  first.release();
+  const next = await budget.acquire("search-worker");
+  assert.equal(next.heapMb, 384);
+  next.release();
+});
+
 test("1 GiB admission reserves aggregate agent capacity and releases idempotently", async () => {
   const budget = createRuntimeMemoryBudget(async () => ({
     limitBytes: 1024 * MIB,

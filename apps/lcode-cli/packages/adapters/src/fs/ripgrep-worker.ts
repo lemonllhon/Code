@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import type { RgArg } from "ripgrep";
 import { executeRipgrepWorker } from "./ripgrep-worker-runtime.js";
 import { runNativeRipgrep } from "./ripgrep-native.js";
+import { SearchCapacity } from "./search-capacity.js";
 import {
   SEARCH_TIMEOUT_MS,
   SEARCH_STDOUT_BYTES,
@@ -30,7 +31,13 @@ interface RipgrepWorkerData {
 type RipgrepWorkerFactory = (data: RipgrepWorkerData) => RipgrepWorker;
 let ripgrepWorkerFactoryForTests: RipgrepWorkerFactory | undefined;
 let ripgrepTimeoutMsForTests: number | undefined;
-let activeSearches = 0;
+const searchCapacity = new SearchCapacity();
+const timeoutResult = (): SearchProcessResult => ({
+  code: 0,
+  stdout: "",
+  stderr: "",
+  incompleteReason: "timeout",
+});
 export function setRipgrepWorkerFactoryForTests(
   factory: RipgrepWorkerFactory | undefined,
 ): () => void {
@@ -61,18 +68,23 @@ export async function runBundledRipgrep(
   options: { signal?: AbortSignal; forceWorker?: boolean } = {},
 ): Promise<SearchProcessResult> {
   if (options.signal?.aborted) throw searchAbortError();
-  // 搜索执行单元自身限流，不建立第二条业务队列；满载仅失败当前工具。
-  if (activeSearches >= 2)
-    throw new Error(
-      "Search capacity is busy; use fewer parallel searches and retry with a narrower path.",
-    );
-  activeSearches++;
+  const deadline = Date.now() + (ripgrepTimeoutMsForTests ?? SEARCH_TIMEOUT_MS);
+  // 根因：只读工具可并行调度，第三个搜索却立即拒绝，正常短暂竞争被误报为 IO 故障。
+  // 在原资源 owner 等待名额；取消与等待计入同一预算，不为等待者额外启动执行单元或预留内存。
+  const releaseCapacity = await searchCapacity.acquire(options.signal, deadline - Date.now());
+  if (!releaseCapacity) {
+    if (options.signal?.aborted) throw searchAbortError();
+    return timeoutResult();
+  }
   let memoryLease: Awaited<ReturnType<typeof runtimeMemoryBudget.acquire>> | undefined;
   try {
+    if (options.signal?.aborted) throw searchAbortError();
     memoryLease = await runtimeMemoryBudget.acquire("search-worker", {
       nodeOptions: process.env.NODE_OPTIONS,
     });
-    const timeoutMs = ripgrepTimeoutMsForTests ?? SEARCH_TIMEOUT_MS;
+    if (options.signal?.aborted) throw searchAbortError();
+    const timeoutMs = deadline - Date.now();
+    if (timeoutMs <= 0) return timeoutResult();
     if (!ripgrepWorkerFactoryForTests && !options.forceWorker) {
       const native = await runNativeRipgrep(args.map(String), preopens["."]!, {
         signal: options.signal,
@@ -80,6 +92,9 @@ export async function runBundledRipgrep(
       });
       if (native) return native;
     }
+    if (options.signal?.aborted) throw searchAbortError();
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) return timeoutResult();
     return await runWorker(
       {
         args: args.map(String),
@@ -88,7 +103,7 @@ export async function runBundledRipgrep(
         maxStderrBytes: SEARCH_STDERR_BYTES,
       },
       options.signal,
-      timeoutMs,
+      remainingMs,
       memoryLease.heapMb,
     );
   } catch (error) {
@@ -96,7 +111,7 @@ export async function runBundledRipgrep(
     throw new RipgrepRuntimeFailure(error);
   } finally {
     memoryLease?.release();
-    activeSearches--;
+    releaseCapacity();
   }
 }
 function createWorker(data: RipgrepWorkerData, heapMb: number): RipgrepWorker {

@@ -11,7 +11,11 @@ import {
   setRipgrepTimeoutMsForTests,
   setRipgrepWorkerFactoryForTests,
 } from "./ripgrep-worker.js";
-import { SEARCH_MAX_CANDIDATES, SEARCH_MAX_FILE_BYTES } from "./search-bounds.js";
+import {
+  SEARCH_MAX_CANDIDATES,
+  SEARCH_MAX_FILE_BYTES,
+  SEARCH_MAX_CONCURRENT,
+} from "./search-bounds.js";
 
 class ControlledWorker extends EventEmitter {
   terminations = 0;
@@ -60,7 +64,7 @@ test("invalid Worker payload, exit and errors fail only their search and release
     assert.equal(worker.terminations, 1);
   }
   await t.test(
-    "capacity rejects locally; cancellation waits for termination before reuse",
+    "capacity waits locally; cancellation waits for termination before reuse",
     async (t) => {
       const workers: ControlledWorker[] = [];
       t.after(
@@ -73,20 +77,22 @@ test("invalid Worker payload, exit and errors fail only their search and release
       const controller = new AbortController();
       const first = runBundledRipgrep([], { ".": process.cwd() }, { signal: controller.signal });
       const cancelled = assert.rejects(first, { name: "AbortError" });
-      const second = runBundledRipgrep([], { ".": process.cwd() });
-      // 预算探测包含异步 IO；须等待两个执行单元真的创建，再验证取消与名额重用。
-      while (workers.length < 2) await new Promise<void>((done) => setImmediate(done));
-      await assert.rejects(
+      const others = Array.from({ length: SEARCH_MAX_CONCURRENT - 1 }, () =>
         runBundledRipgrep([], { ".": process.cwd() }),
-        /Search capacity is busy/,
       );
+      // 预算探测包含异步 IO；须等待两个执行单元真的创建，再验证取消与名额重用。
+      while (workers.length < SEARCH_MAX_CONCURRENT)
+        await new Promise<void>((done) => setImmediate(done));
+      const third = runBundledRipgrep([], { ".": process.cwd() });
+      await new Promise<void>((done) => setImmediate(done));
+      assert.equal(workers.length, SEARCH_MAX_CONCURRENT);
       controller.abort();
       await cancelled;
-      const third = runBundledRipgrep([], { ".": process.cwd() });
-      while (workers.length < 3) await new Promise<void>((done) => setImmediate(done));
+      while (workers.length < SEARCH_MAX_CONCURRENT + 1)
+        await new Promise<void>((done) => setImmediate(done));
       for (const worker of workers.slice(1))
         worker.emit("message", { type: "result", result: { code: 0, stdout: "", stderr: "" } });
-      await Promise.all([second, third]);
+      await Promise.all([...others, third]);
       assert.ok(workers.every((worker) => worker.terminations === 1));
     },
   );

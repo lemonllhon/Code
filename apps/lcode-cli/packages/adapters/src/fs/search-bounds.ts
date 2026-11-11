@@ -1,4 +1,6 @@
 export const SEARCH_TIMEOUT_MS = 25_000;
+export const SEARCH_MAX_CONCURRENT = 4;
+export const SEARCH_MAX_WAITING = 32;
 export const SEARCH_STDOUT_BYTES = 4 * 1024 * 1024;
 export const SEARCH_STDERR_BYTES = 64 * 1024;
 export const SEARCH_MAX_CANDIDATES = 20_000;

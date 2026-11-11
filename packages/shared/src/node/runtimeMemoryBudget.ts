@@ -28,6 +28,8 @@ export interface RuntimeMemoryDecision {
   capacityBytes: number;
   requestedHeapMb: number;
   minimumReservationBytes: number;
+  observedAgentCount: number;
+  agentGrowthReserveBytes: number;
 }
 export type RuntimeMemoryRole = "agent" | "auxiliary-agent" | "repl-worker" | "search-worker";
 function isAgentRole(role: RuntimeMemoryRole): boolean {
@@ -35,6 +37,7 @@ function isAgentRole(role: RuntimeMemoryRole): boolean {
 }
 export function resolveRuntimeHeapMb(role: RuntimeMemoryRole, limitBytes: number): number {
   if (role === "auxiliary-agent") return limitBytes <= LOW_MEMORY_LIMIT ? 256 : 512;
+  if (role === "search-worker") return limitBytes <= LOW_MEMORY_LIMIT ? 192 : 384;
   if (role !== "agent") return limitBytes <= LOW_MEMORY_LIMIT ? 96 : 192;
   for (const [gib, heap] of [
     [32, 4096],
@@ -191,16 +194,6 @@ export function createRuntimeMemoryBudget(probe = readRuntimeMemorySnapshot) {
       try {
         const snapshot = await probe();
         const lowMemory = snapshot.limitBytes <= LOW_MEMORY_LIMIT;
-        let pending = 0,
-          reserved = 0;
-        for (const lease of leases.values()) {
-          const charged = Math.max(
-            lease.bytes,
-            lease.observed + (isAgentRole(lease.role) ? 192 * MIB : 0),
-          );
-          pending += Math.max(0, charged - lease.observed);
-          reserved += charged;
-        }
         const workers = [...leases.values()].filter((lease) => lease.role === "repl-worker").length;
         const maxWorkers = lowMemory ? 1 : Math.max(1, Math.min(4, availableParallelism() - 1));
         const headroom = runtimeMemoryHeadroom(snapshot.limitBytes);
@@ -208,10 +201,6 @@ export function createRuntimeMemoryBudget(probe = readRuntimeMemorySnapshot) {
         const actualCapacity = Math.min(
           snapshot.availableBytes - headroom,
           snapshot.limitBytes - headroom - hostRss,
-        );
-        const capacity = Math.min(
-          snapshot.availableBytes - headroom - pending,
-          snapshot.limitBytes - headroom - hostRss - reserved,
         );
         const configured = configuredRuntimeHeapMb(options.nodeOptions, snapshot.availableBytes);
         const defaultHeap = resolveRuntimeHeapMb(role, snapshot.limitBytes);
@@ -223,6 +212,34 @@ export function createRuntimeMemoryBudget(probe = readRuntimeMemorySnapshot) {
           Math.min(safetyMaximum, Number.isFinite(configured) ? configured : defaultHeap),
         );
         const minimum = Math.min(wanted, isAgentRole(role) ? 256 : defaultHeap);
+        const minimumReservationBytes = startupReservationBytes(role, minimum);
+        let pending = 0,
+          reserved = 0,
+          observedAgentCount = 0;
+        for (const lease of leases.values()) {
+          // 根因：已有正数 RSS 的低占用进程仍永久保留启动下限，导致机器有余量却账面满额。
+          // 未观测/零 RSS 的进程与一次性 Worker 保留完整承诺；仅已观测 Agent 动态结算。
+          const observedAgent = isAgentRole(lease.role) && lease.observed > 0;
+          const charged = observedAgent ? lease.observed : Math.max(lease.bytes, lease.observed);
+          if (observedAgent) observedAgentCount++;
+          pending += Math.max(0, charged - lease.observed);
+          reserved += charged;
+        }
+        const unallocated = Math.min(
+          snapshot.availableBytes - headroom - pending,
+          snapshot.limitBytes - headroom - hostRss - reserved,
+        );
+        // 增长池随本次真实余量收缩/恢复，不能先占满额度再拒绝可容纳的最小启动。
+        const agentGrowthReserveBytes = Math.min(
+          observedAgentCount * 192 * MIB,
+          Math.floor(Math.max(0, unallocated - minimumReservationBytes) / 2),
+        );
+        pending += agentGrowthReserveBytes;
+        reserved += agentGrowthReserveBytes;
+        const capacity = Math.min(
+          snapshot.availableBytes - headroom - pending,
+          snapshot.limitBytes - headroom - hostRss - reserved,
+        );
         const candidates = [
           ...new Set([
             wanted,
@@ -240,7 +257,9 @@ export function createRuntimeMemoryBudget(probe = readRuntimeMemorySnapshot) {
           headroomBytes: headroom,
           capacityBytes: capacity,
           requestedHeapMb: wanted,
-          minimumReservationBytes: startupReservationBytes(role, minimum),
+          minimumReservationBytes,
+          observedAgentCount,
+          agentGrowthReserveBytes,
         };
         if (role === "repl-worker" && workers >= maxWorkers)
           throw new RuntimeMemoryBudgetError(role, "worker-concurrency", decision);
