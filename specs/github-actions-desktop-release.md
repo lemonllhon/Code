@@ -2,6 +2,20 @@
 
 ## 产品规则
 
+### v3.25.0 工作树偏好暴露与侧边栏子项重排发行（2026-11-11）
+
+- 根 `package.json` 的桌面版本由 `3.24.9` 更新为 `3.25.0`（次版本）。
+- 发行包含 `v3.24.9` 之后、尚未推送到 `origin/main` 的全部 3 个提交，按主题：
+  - **发行门禁 lint 修正**：`875ce2e7` 修正 `packages/web/test/fixtures/worktree-ui.tsx` 在 `688f24ec` 增至 401 行触发的 `oxlint max-lines`（上限 400；`.oxlintrc.json` 仅豁免 `*.test.ts(x)`/`*.spec.ts(x)` 与 i18n locales，不含 fixtures）。沿用同目录 `sidebar-organization.tsx` 的既有做法，加文件级 `/* eslint-disable max-lines -- ... */` 注释（中文说明原因），单独提交、不放宽业务代码行数约束。该夹具不是库存输入，修正不影响库存哈希。
+  - **工作树创建/删除/命名偏好暴露**：`688f24ec` 暴露工作树创建、缺失目录删除与命名语言偏好，更新 `bootstrap/src/lcode-protocol/worktree-task-name.ts`（及测试）、`services/src/lcode-agent/worktreeRequests.ts`（及测试）、`services/src/worktree/*`（CONTRACT 与 `worktreeMissingRemoval.integration.test.ts`）、`shared/src/lcode-protocol/index.ts`、`shared/src/worktreeExecution.ts`/`worktreeManagement.ts`、UI（`WorktreeSidebarRow.tsx`、`useOpenWorktreeSettings.ts`、`i18n/locales/worktreeFlexibility.ts`、`WorktreeGeneralSettings.tsx`、`WorktreeSettingsProject.tsx`、`WorktreeSettingsSection.tsx`、`worktreeSidebarStore.ts`）、`web` 工作树夹具与 `worktree-management-usability.test.mjs`、`sidebar-child-sorting.test.mjs`，同步 `specs/worktree-management-usability.md` 与 `.agents/skills/feature-boundary-planner/references/lcode-feature-graph.yaml`（+7 行）；并重生成 `worker-source.ts`、同步 `third-party/inventory.json`。
+  - **项目与工作树聊天可重排**：`bfce049b` 允许在侧边栏重排项目与工作树聊天，更新 `services/src/sidebar-organization/CONTRACT.md`、UI（`TaskList.tsx`、`TaskListItem.tsx`、`SidebarEntryInteraction.tsx`、`SidebarProjectEntry.tsx`、`UnifiedSidebarTree.tsx`、`sidebarChildTimeline.ts`、`useUnifiedSidebarProjection.tsx`、`WorkspaceSidebarItem.tsx`、`WorkspaceTimelineTasksSection.tsx`）、`lib/sidebarChildOrder.ts`（及测试）与 `sidebarOrganization.ts`、`web` 侧边栏夹具与 `sidebar-child-sorting.test.mjs`，同步 `specs/sidebar-sorting.md`。
+  - 提交内验证：2 个功能提交均带对应单测/夹具并通过；发行门禁首轮 `lint` 因 `worktree-ui.tsx` 越界失败，按既有约定以单独提交 `875ce2e7` 修正后重跑全部门禁通过（`lint` 0 warnings / 0 errors、架构检查 0/0/0、`fmt:check` 全通过、`typecheck` 通过、`test:release` 202 通过 / 0 失败 / 3 跳过）；无新增架构违规；未连接用户真实 SSH 主机做在线验收。
+- 内嵌 OAuth Worker 产物：`688f24ec` 改动了被内嵌进 Worker 的参考文件 `lcode-feature-graph.yaml`（+7 行），该提交已重生成 `worker-source.ts`（字节由 `2,522,862` 增至 `2,522,993`），本次发行重生成脚本产出与已提交内容逐字节一致（仅 CRLF/LF 归一化差异）。对应 `third-party/inventory.json` 已在该提交同步：`worker-source.ts` 输入哈希由 `bbaee466…` 更新为 `e04656e3…`，并同步更新 15 处内嵌 `sha256` 引用（共 16 组差异），其余包版本／复制组件／原生归档计数保持不变（1203 / 38 / 18）。按「额外差异须定位到具体产物与内嵌引用」的规则核对：差异只落在受影响的 Worker 产物与其内嵌引用上，属合法补重生成。本次发行重生成库存仅再叠加根 manifest 的版本摘要变化（`package.json` 哈希 `80bf233e… → 6ab62db6…`），库存输入总数保持 3057。
+- 新建附注 tag `v3.25.0`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.24.9 侧边栏聚焦视图排序稳定性发行（2026-11-11）
 
 - 根 `package.json` 的桌面版本由 `3.24.8` 更新为 `3.24.9`（补丁版本）。
