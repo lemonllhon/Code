@@ -2,6 +2,18 @@
 
 ## 产品规则
 
+### v3.25.1 同主机跨项目会话引用发行（2026-11-11）
+
+- 根 `package.json` 的桌面版本由 `3.25.0` 更新为 `3.25.1`（补丁版本）。
+- 发行包含 `v3.25.0` 之后、尚未推送到 `origin/main` 的全部 1 个提交：`c341d2d8 fix(session-reference): allow explicit cross-project references on the same host`，允许同一 Host 下显式跨项目引用会话，更新 `apps/lcode-cli/packages/core/src/session-context/`（`context-capsule.ts`、新增 `referenced-session-read.ts` 与 218 行单测）、`tool/handlers/read-session-context.ts`、UI（`TaskListItem.tsx`、`v4/sessionReferenceDragDrop.ts` 与测试）、`web` 会话引用拖拽夹具（新增 `session-reference-drag.ts`、`session-reference-drag.test.mjs`，调整 `conversation-send.tsx`），同步 `specs/session-context-workspace-isolation.md` 与 `specs/session-reference-drag.md`，`.gitignore` 新增 2 条反向放行规则以纳入新测试与夹具。共 13 文件、+581/-63。
+- 提交内验证：该提交带对应单测／夹具并通过；发行门禁依次通过（`lint` 0 warnings / 0 errors、架构检查 `--changed` 0/0/0、`fmt:check` 全库 5539 文件通过、`typecheck` 通过、`test:release` 205 项中 202 通过 / 0 失败 / 3 跳过）；无新增架构违规；未连接用户真实 SSH 主机做在线验收。
+- 工作区存在并行会话留下的未跟踪／未提交改动（搜索容量准入与运行时内存预算相关），与本次发行无关，不纳入发行提交与 tag；按既有约定单独对发行相关文件核对格式，其余门禁照常执行。
+- 内嵌 OAuth Worker 产物：本版提交未触及任何库存输入，也未改动被内嵌进 Worker 的参考文件。重生成 `worker-source.ts` 产出与已提交内容一致（无 git diff）；`third-party/inventory.json` 唯一差异为根 manifest 的版本摘要变化（`package.json` 哈希 `6ab62db6… → 4d194ece…`），`worker-source.ts` 输入哈希与内嵌 `sha256` 引用不变，包版本／复制组件／原生归档计数保持 1203 / 38 / 18，库存输入总数保持 3057；`THIRD-PARTY-NOTICES.md` 无变化。发行前 `node scripts/verify-release-inputs.mjs --source=HEAD` 已覆盖 3057 个输入、保留 19 项已登记材料缺口。
+- 新建附注 tag `v3.25.1`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.25.0 工作树偏好暴露与侧边栏子项重排发行（2026-11-11）
 
 - 根 `package.json` 的桌面版本由 `3.24.9` 更新为 `3.25.0`（次版本）。
