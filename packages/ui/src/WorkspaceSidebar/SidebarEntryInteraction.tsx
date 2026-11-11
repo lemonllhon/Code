@@ -4,19 +4,26 @@ import { sidebarEntryKey, sidebarEntryRefSchema, type SidebarEntryRef } from "@l
 import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
 import { useSidebarText } from "./sidebarText.js";
 import { sidebarInsertionIndex } from "@/lib/sidebarOrganization.js";
+import { sidebarChildReorder } from "@/lib/sidebarChildOrder.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 
 export function SidebarEntryInteraction({
   entry,
   children,
   asChild = false,
+  naturalParent,
 }: {
   entry: SidebarEntryRef;
   children: ReactNode;
   asChild?: boolean;
+  naturalParent?: SidebarEntryRef;
 }) {
   const organization = useSidebarOrganization();
-  const [over, setOver] = useState(false);
+  const [over, setOver] = useState<"before" | "after" | null>(null);
+  const edgeAt = (event: { clientY: number; currentTarget: EventTarget & HTMLElement }) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return event.clientY > rect.top + rect.height / 2 ? ("after" as const) : ("before" as const);
+  };
   const text = useSidebarText();
   const selected = organization?.selected.some(
     (item) => sidebarEntryKey(item) === sidebarEntryKey(entry),
@@ -24,7 +31,7 @@ export function SidebarEntryInteraction({
   const Comp = asChild ? Slot.Root : "div";
   return (
     <Comp
-      className={`${asChild ? "" : "relative flex min-w-0 items-start rounded-lg"} ${selected ? "bg-selected" : ""} ${over ? "border-t-2 border-brand" : ""}`}
+      className={`${asChild ? "" : "relative flex min-w-0 items-start rounded-lg"} ${selected ? "bg-selected" : ""} ${over === "before" ? "border-t-2 border-brand" : over === "after" ? "border-b-2 border-brand" : ""}`}
       data-sidebar-entry={asChild ? undefined : sidebarEntryKey(entry)}
       data-sidebar-ref={JSON.stringify(entry)}
       onClickCapture={(event) => {
@@ -54,12 +61,12 @@ export function SidebarEntryInteraction({
         if (event.dataTransfer.types.includes("application/x-lcode-sidebar-entry")) {
           event.preventDefault();
           event.stopPropagation();
-          setOver(true);
+          setOver(edgeAt(event));
         }
       }}
-      onDragLeave={() => setOver(false)}
+      onDragLeave={() => setOver(null)}
       onDrop={(event) => {
-        setOver(false);
+        setOver(null);
         const raw = event.dataTransfer.getData("application/x-lcode-sidebar-entry");
         if (!raw || !organization?.writable) return;
         event.preventDefault();
@@ -68,12 +75,25 @@ export function SidebarEntryInteraction({
           const entries = (JSON.parse(raw) as unknown[]).map((item) =>
             sidebarEntryRefSchema.parse(item),
           );
+          const edge = edgeAt(event);
+          if (naturalParent) {
+            const mutation = sidebarChildReorder(
+              organization.snapshot,
+              organization.catalog,
+              naturalParent,
+              entries,
+              entry,
+              edge,
+            );
+            if (mutation) void organization.run([mutation]);
+            return;
+          }
           const section = organization.snapshot.sections.find(
             (item) => item.id === organization.sectionFor(entry),
           );
           if (section) {
             // index 必须按移除拖动项后的列表计算；沿用旧索引会把“放在目标前”错误插到目标后。
-            const index = sidebarInsertionIndex(section.entries, entries, entry);
+            const index = sidebarInsertionIndex(section.entries, entries, entry, edge);
             if (index === null) return;
             void organization.run([
               {
@@ -100,7 +120,11 @@ export function SidebarEntryInteraction({
               (item) => sidebarEntryKey(item) === sidebarEntryKey(entry),
             );
             const sameKind = entries.filter((item) => item.kind === entry.kind);
-            rest.splice(index < 0 ? rest.length : index, 0, ...sameKind);
+            rest.splice(
+              index < 0 ? rest.length : index + (edge === "after" ? 1 : 0),
+              0,
+              ...sameKind,
+            );
             void organization.run([
               { type: "move", entries, sectionId: null },
               { type: "reorderRoot", kind: entry.kind, entries: rest },

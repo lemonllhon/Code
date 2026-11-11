@@ -1,4 +1,4 @@
-import { sidebarEntryKey } from "@lcode/shared";
+import { sidebarEntryKey, type SidebarEntryRef } from "@lcode/shared";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu.js";
 import { SidebarPlacementItems } from "@/WorkspaceSidebar/SidebarPlacementItems.js";
@@ -73,6 +73,7 @@ type TaskListItemIntl = {
 
 interface TaskListItemProps {
   sidebarInsertionTarget?: boolean;
+  sidebarNaturalParent?: SidebarEntryRef;
   workspacePath: string;
   remoteSessionId?: string;
   task: LCodeTaskMeta;
@@ -133,6 +134,8 @@ function areTaskListItemTaskFieldsEqual(left: LCodeTaskMeta, right: LCodeTaskMet
 function areTaskListItemPropsEqual(left: TaskListItemProps, right: TaskListItemProps) {
   return (
     left.sidebarInsertionTarget === right.sidebarInsertionTarget &&
+    (left.sidebarNaturalParent ? sidebarEntryKey(left.sidebarNaturalParent) : undefined) ===
+      (right.sidebarNaturalParent ? sidebarEntryKey(right.sidebarNaturalParent) : undefined) &&
     left.workspacePath === right.workspacePath &&
     left.remoteSessionId === right.remoteSessionId &&
     areTaskListItemTaskFieldsEqual(left.task, right.task) &&
@@ -160,6 +163,7 @@ function areTaskListItemPropsEqual(left: TaskListItemProps, right: TaskListItemP
 
 export const MemoTaskItem = memo(function TaskListItem({
   sidebarInsertionTarget = false,
+  sidebarNaturalParent,
   workspacePath,
   remoteSessionId,
   task,
@@ -901,8 +905,12 @@ export const MemoTaskItem = memo(function TaskListItem({
     </li>
   );
   // 中文依据：插入落点必须落到实际 li，不能在 ul 中额外套 div 或重复处理会话选择与右键。
-  return sidebarInsertionTarget ? (
-    <SidebarEntryInteraction entry={taskSidebarRef(task)} asChild>
+  return sidebarInsertionTarget || sidebarNaturalParent ? (
+    <SidebarEntryInteraction
+      entry={taskSidebarRef(task)}
+      naturalParent={sidebarNaturalParent}
+      asChild
+    >
       {row}
     </SidebarEntryInteraction>
   ) : (

@@ -3,6 +3,9 @@
 唯一 owner 是 profile 配置目录下的组织服务。公开 getSnapshot、apply、onDidChange。
 仅保存稳定对象引用、分区和位置；不会保存连接、任务、Git 或展开状态。
 
+`rootOrders` 的 task 引用也可表达自然父容器内的会话顺序：UI 以完整 identity 与自然父筛选只读投影，
+使用既有 `reorderRoot(kind=task)` 提交，保留其它父容器与不可读引用；此操作不会把 task 移出业务容器或修改显式分区位置。
+
 apply 在跨进程锁内读取文件，先校验 operationId，再比较 revision，原子写入结构和去重记录。
 同一 operationId 携带不同内容会拒绝。冲突返回当前快照。所有 mutation 同时成功或均不生效。
 editSection 原子提交名称、完整成员顺序和可选默认目标；不会使用过滤后的投影替代成员。

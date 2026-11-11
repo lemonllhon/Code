@@ -56,6 +56,7 @@ let { tasks, bindings, tabs, facts } = createSidebarFixtureData(
   identity,
   target,
   params.has("sorting"),
+  params.has("child-sorting"),
 );
 let snapshot: SidebarOrganization =
   JSON.parse(localStorage.getItem("sidebar-fixture-organization") || "null") ??
@@ -360,6 +361,18 @@ Object.assign(globalThis, {
     projectTaskSnapshot: () => structuredClone(tasks),
     menuControl,
     tasks: () => structuredClone(tasks),
+    touchTask: (taskId: string) => {
+      tasks = tasks.map((task) =>
+        task.taskId === taskId
+          ? { ...task, updatedAt: Date.now() + 60000, title: `${task.title}（活动更新）` }
+          : task,
+      );
+      const task = tasks.find((task) => task.taskId === taskId);
+      if (task)
+        useLCodeSessionStore
+          .getState()
+          .bumpTaskListVersion(task.workspacePath, task.workspaceIdentity);
+    },
     facts,
     calls,
     snapshot: () => snapshot,

@@ -8,6 +8,7 @@ export function createSidebarFixtureData(
   identity: string,
   target: Parameters<typeof buildRemoteWorkspaceIdentity>[1],
   variedTimes = false,
+  childSorting = false,
 ) {
   const now = Date.now();
   const tasks = [
@@ -41,6 +42,14 @@ export function createSidebarFixtureData(
     traceId: `fixture-${task.taskId}`,
     ...task,
   })) as SidebarFixtureTask[];
+  if (childSorting) {
+    tasks.push({
+      ...tasks.find((task) => task.taskId === "remote-tree")!,
+      taskId: "remote-tree-child",
+      title: "远程工作树子会话",
+      updatedAt: now + 1000,
+    });
+  }
   const bindings: WorktreeBinding[] = [
     {
       ...template,

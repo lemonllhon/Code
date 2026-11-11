@@ -8,6 +8,7 @@ import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { WorkspaceSidebarItem } from "@/WorkspaceSidebarItem.js";
 import { isWorktreeSidebarTask } from "@/lib/worktreeSidebar.js";
 import { taskSidebarRef } from "@/lib/sidebarOrganization.js";
+import { orderSidebarChildTasks } from "@/lib/sidebarChildOrder.js";
 import { SidebarEntryInteraction } from "./SidebarEntryInteraction.js";
 import { scopeKey, projectRef } from "./sidebarReferences.js";
 import type { UnifiedSidebarTreeProps } from "./UnifiedSidebarTree.js";
@@ -61,11 +62,19 @@ export function SidebarProjectEntry({
   const hasSets = sets.entries.some(
     (entry) => scopeKey(entry.origin) === scope && entry.snapshot.status !== "archived",
   );
-  const children = tasks.filter(
-    (task) =>
-      scopeKey(task) === scope &&
-      !isWorktreeSidebarTask(task, bindings) &&
-      !placement.has(sidebarEntryKey(taskSidebarRef(task))),
+  const children = orderSidebarChildTasks(
+    tasks.filter(
+      (task) =>
+        scopeKey(task) === scope &&
+        !isWorktreeSidebarTask(task, bindings) &&
+        !placement.has(sidebarEntryKey(taskSidebarRef(task))),
+    ),
+    organization.snapshot.rootOrders,
+  );
+  const manual = children.some((task) =>
+    organization.snapshot.rootOrders.some(
+      (ref) => sidebarEntryKey(ref) === sidebarEntryKey(taskSidebarRef(task)),
+    ),
   );
   const blockedReason = projectRemovalBlockedReason({
     hasExecutionSets: hasSets,
@@ -125,8 +134,9 @@ export function SidebarProjectEntry({
             void sets.refresh(scope);
           }}
           onOpenFileTree={props.onOpenFileTree}
-          groupByDate={dates}
-          taskSortBy={sortBy}
+          groupByDate={dates && !manual}
+          taskSortBy={manual ? "manual" : sortBy}
+          sidebarNaturalParent={ref}
           preserveOrigin={Boolean(blockedReason)}
           removalBlockedReason={blockedReason ? text(blockedReason) : undefined}
         />

@@ -170,6 +170,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   onRefreshSource,
   groupByDate = false,
   taskSortBy = "updated",
+  sidebarNaturalParent,
   itemRef,
   itemStyle,
   sortableBindings,
@@ -205,7 +206,8 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   sourceRefreshing?: boolean;
   onRefreshSource?: () => void;
   groupByDate?: boolean;
-  taskSortBy?: "created" | "updated";
+  taskSortBy?: "manual" | "created" | "updated";
+  sidebarNaturalParent?: import("@lcode/shared").SidebarEntryRef;
   taskListHasMore: boolean;
   taskListHasUnread?: boolean;
   /** 组内在跑的工作流 run 数；项目收起时在未读点旁画脉冲灯（>1 带数量）。 */
@@ -1266,6 +1268,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
               tasks={taskItems}
               groupByDate={groupByDate}
               sortBy={taskSortBy}
+              sidebarNaturalParent={sidebarNaturalParent}
               pinnedTasks={EMPTY_PINNED_TASKS}
               activeTaskId={isActiveWorkspace ? activeTaskId : null}
               onSelectTask={handleSelectTask}

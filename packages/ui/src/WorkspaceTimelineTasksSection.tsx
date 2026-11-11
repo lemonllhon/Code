@@ -37,6 +37,7 @@ interface TimelineTaskItemHandlers {
 }
 
 export interface SidebarTimelineGroup {
+  naturalParent?: SidebarEntryRef;
   directEntry?: SidebarEntryRef;
   contextSectionId?: string;
   indent?: boolean;
@@ -670,6 +671,7 @@ export function WorkspaceTimelineTasksSection({
                         <MemoTaskItem
                           key={itemKey}
                           sidebarInsertionTarget={Boolean(group.directEntry)}
+                          sidebarNaturalParent={group.naturalParent}
                           workspacePath={item.workspacePath}
                           remoteSessionId={workspaceServices.remoteSessionId}
                           task={item}

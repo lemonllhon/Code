@@ -128,6 +128,7 @@ nul
 !/packages/web/test/project-sidebar-removal.test.mjs
 !/packages/web/test/sidebar-context-menu-review.test.mjs
 !/packages/web/test/sidebar-sorting.test.mjs
+!/packages/web/test/sidebar-child-sorting.test.mjs
 !/packages/web/test/sidebar-sorting-mobile.test.mjs
 !/packages/web/test/remote-directory-picker.test.mjs
 !/packages/web/test/provider-privacy-observations.test.mjs
@@ -339,6 +340,8 @@ nul
 # OAuth 安全错误投影属于 UI 源码，仅覆盖用户全局 lib/ 忽略中的这一文件。
 !/packages/ui/src/lib/
 /packages/ui/src/lib/*
+!/packages/ui/src/lib/sidebarChildOrder.ts
+!/packages/ui/src/lib/sidebarChildOrder.test.ts
 !/packages/ui/src/lib/fileDisplayHelpers.test.ts
 !/packages/ui/src/lib/providerAccountErrors.ts
 !/packages/ui/src/lib/sidebarOrganization.ts

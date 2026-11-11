@@ -24,6 +24,7 @@ import type { UnifiedSidebarTreeProps } from "./UnifiedSidebarTree.js";
 import type { SidebarContentFocus } from "@/lib/sidebarTaskPreferences.js";
 import { projectSidebarFocus } from "./sidebarFocusProjection.js";
 import { sidebarSectionTimeline } from "./sidebarSectionTimeline.js";
+import { sidebarChildTimeline } from "./sidebarChildTimeline.js";
 import { SidebarFocusEmpty } from "./SidebarFocusEmpty.js";
 import { useSidebarSystemActions } from "./useSidebarSystemActions.js";
 import { SidebarProjectEntry } from "./SidebarProjectEntry.js";
@@ -123,6 +124,14 @@ export function useUnifiedSidebarProjection({
       sortBy,
     );
     const visibleSectionIds = projected.sections.map((section) => section.id);
+    const unavailable = (ref: SidebarEntryRef, fallback: string) =>
+      groups.push(
+        unavailableSidebarGroup(
+          ref,
+          catalog.find((item) => sidebarEntryKey(item.ref) === sidebarEntryKey(ref))?.label ||
+            fallback,
+        ),
+      );
     const header = (
       id: string,
       title: string,
@@ -157,13 +166,7 @@ export function useUnifiedSidebarProjection({
       if (ref.kind === "project") {
         const tab = projects.find((item) => sidebarEntryKey(projectRef(item)) === key);
         if (tab) groups.push({ key, label: null, items: [], header: renderProject(tab, tasks) });
-        else
-          groups.push(
-            unavailableSidebarGroup(
-              ref,
-              catalog.find((item) => sidebarEntryKey(item.ref) === key)?.label || ref.workspacePath,
-            ),
-          );
+        else unavailable(ref, ref.workspacePath);
       } else if (ref.kind === "worktree") {
         const entry = trees.entries.find((item) => sidebarEntryKey(treeRef(item)) === key);
         if (entry) {
@@ -208,15 +211,17 @@ export function useUnifiedSidebarProjection({
                 />
               </SidebarEntryInteraction>
             ),
-            items: dates ? [] : items.slice(0, limits[key] ?? 20),
+            items: [],
           });
-          if (dates && isOpen(key))
+          if (focus === "all" && isOpen(key))
             groups.push(
-              ...groupTaskTimelineItems(items.slice(0, limits[key] ?? 20), {
+              ...sidebarChildTimeline(items, ref, organization.snapshot.rootOrders, {
+                limit: limits[key] ?? 20,
+                dates,
                 sortBy,
                 now: Date.now(),
                 locale,
-              }).map((group) => ({ ...group, key: `${key}:${group.key}`, indent: true })),
+              }),
             );
           if (isOpen(key) && items.length > (limits[key] ?? 20))
             groups.push({
@@ -235,16 +240,10 @@ export function useUnifiedSidebarProjection({
                 </Button>
               ),
             });
-        } else
-          groups.push(
-            unavailableSidebarGroup(
-              ref,
-              catalog.find((item) => sidebarEntryKey(item.ref) === key)?.label || ref.bindingId,
-            ),
-          );
+        } else unavailable(ref, ref.bindingId);
       } else if (ref.kind === "executionSet") {
         const entry = sets.entries.find((entry) => sidebarEntryKey(executionSetRef(entry)) === key);
-        if (entry && entry.snapshot.status !== "archived")
+        if (entry && entry.snapshot.status !== "archived") {
           groups.push({
             key,
             label: null,
@@ -261,26 +260,23 @@ export function useUnifiedSidebarProjection({
                 />
               </SidebarEntryInteraction>
             ),
-            items:
-              focus === "all"
-                ? tasks
-                    .filter(
-                      (task) =>
-                        task.executionSetRef?.executionSetId === entry.snapshot.id &&
-                        scopeKey(task.executionSetRef.origin) === scopeKey(entry.origin) &&
-                        !placement.has(sidebarEntryKey(taskSidebarRef(task))),
-                    )
-                    .slice(0, limits[key] ?? 20)
-                : [],
+            items: [],
           });
-        else if (!entry)
-          groups.push(
-            unavailableSidebarGroup(
-              ref,
-              catalog.find((item) => sidebarEntryKey(item.ref) === key)?.label ||
-                ref.executionSetId,
-            ),
-          );
+          if (focus === "all" && isOpen(key))
+            groups.push(
+              ...sidebarChildTimeline(
+                tasks.filter(
+                  (task) =>
+                    task.executionSetRef?.executionSetId === entry.snapshot.id &&
+                    scopeKey(task.executionSetRef.origin) === scopeKey(entry.origin) &&
+                    !placement.has(sidebarEntryKey(taskSidebarRef(task))),
+                ),
+                ref,
+                organization.snapshot.rootOrders,
+                { limit: limits[key] ?? 20, dates, sortBy, now: Date.now(), locale },
+              ),
+            );
+        } else if (!entry) unavailable(ref, ref.executionSetId);
       } else {
         const task = tasks.find((item) => sidebarEntryKey(taskSidebarRef(item)) === key);
         if (task)
@@ -291,12 +287,7 @@ export function useUnifiedSidebarProjection({
             directEntry: placement.has(key) ? ref : undefined,
           });
         else if (explicit && !trees.lookup.has(scopeKey(ref.workspace)))
-          groups.push(
-            unavailableSidebarGroup(
-              ref,
-              catalog.find((item) => sidebarEntryKey(item.ref) === key)?.label || ref.taskId,
-            ),
-          );
+          unavailable(ref, ref.taskId);
       }
     };
     const taskByKey = new Map(tasks.map((task) => [sidebarEntryKey(taskSidebarRef(task)), task]));

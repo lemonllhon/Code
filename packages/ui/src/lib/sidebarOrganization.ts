@@ -86,13 +86,14 @@ export function sidebarInsertionIndex(
   current: SidebarEntryRef[],
   moving: SidebarEntryRef[],
   target: SidebarEntryRef,
+  edge: "before" | "after" = "before",
 ): number | null {
   const keys = new Set(moving.map(sidebarEntryKey));
   if (keys.has(sidebarEntryKey(target))) return null;
   const index = current
     .filter((entry) => !keys.has(sidebarEntryKey(entry)))
     .findIndex((entry) => sidebarEntryKey(entry) === sidebarEntryKey(target));
-  return index < 0 ? null : index;
+  return index < 0 ? null : index + (edge === "after" ? 1 : 0);
 }
 
 export function sidebarSectionMoveIndex(
