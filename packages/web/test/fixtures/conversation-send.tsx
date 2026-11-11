@@ -53,6 +53,7 @@ import { PetSettingsSection } from "@/settings/PetSettingsSection.js";
 import { RemoteBrowserNavigationScopeContext } from "@/hooks/useRemoteBrowserNavigationPersistence.js";
 import { petDisplayModeSchema, type AppSettings } from "@lcode/shared";
 import { shouldIgnoreEscapeForStopGeneration } from "@/v4/composer/escapeStop.js";
+import { useSessionReferenceDragFixture } from "./session-reference-drag.js";
 
 const query = new URLSearchParams(location.search);
 const previewTheme = query.get("theme");
@@ -264,6 +265,8 @@ function snapshot(sessionId: string): ConversationSnapshot {
 
 function App() {
   const [dropTarget, setDropTarget] = useState<ConversationDropTargetController | null>(null);
+  const referenceDrag = query.has("sessionReference");
+  useSessionReferenceDragFixture(referenceDrag, dropTarget);
   Object.assign(fixture, {
     newTask: () =>
       useLCodeSessionStore
@@ -302,6 +305,7 @@ function App() {
     mode: "build",
     modelSelection,
   });
+  Object.assign(fixture, { referenceDraft: () => draft });
   const [error, setError] = useState<string | null>(null);
   const [hasOlder, setHasOlder] = useState(false);
   fixture.hideStart = () => setHasOlder(true);
@@ -443,8 +447,9 @@ function App() {
       workspacePath={workspacePath}
       workspaceIdentity={remoteAttachments ? "remote-fixture-folder" : undefined}
       remoteSessionId={remoteAttachments ? "remote-folder-session" : undefined}
+      sessionReferenceDropEnabled={referenceDrag}
       onDropTargetControllerChange={
-        remoteAttachments || query.has("quick") ? setDropTarget : undefined
+        remoteAttachments || query.has("quick") || referenceDrag ? setDropTarget : undefined
       }
       executionWorkspacePath={worktree ? "/fixture/worktrees/task" : workspacePath}
       executionSourceFolderPaths={worktree ? ["/fixture/worktrees/task"] : [workspacePath]}
@@ -557,6 +562,7 @@ function App() {
   );
   return (
     <main
+      data-session-reference-phase={referenceDrag ? (dropTarget?.phase ?? "idle") : undefined}
       className="@container/conversation flex h-dvh max-w-full flex-col bg-background text-foreground"
       onDragOver={dropTarget?.onDragOver}
       onDragLeave={dropTarget?.onDragLeave}

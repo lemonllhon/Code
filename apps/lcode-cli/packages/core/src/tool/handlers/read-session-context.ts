@@ -18,6 +18,7 @@ import {
 } from "../../session-context/read-session-context.js";
 import { buildReadSessionContextOutput } from "../../session-context/read-session-context-output.js";
 import { loadScopedSessionContextSnapshot } from "../../session-context/read-session-context-snapshot.js";
+import { resolveReferencedSessionWorkspace } from "../../session-context/referenced-session-read.js";
 import {
   finishScopedSessionContext,
   readCapsuleToolOutput,
@@ -56,6 +57,19 @@ const readSessionContextHandler: ToolHandler = async (input, context) => {
       workspace: context,
       stableCompleted: parsed.strategy === "handoff",
     });
+    if (!snapshot) {
+      const workspace = await resolveReferencedSessionWorkspace(
+        context,
+        parsed.sessionId as SessionId,
+      );
+      if (workspace)
+        snapshot = await loadScopedSessionContextSnapshot({
+          sessionId: parsed.sessionId as SessionId,
+          sessionStore: context.sessionStore,
+          workspace,
+          stableCompleted: parsed.strategy === "handoff",
+        });
+    }
     if (!snapshot) {
       return formatLocalSessionNotFound({
         query: parsed.query,

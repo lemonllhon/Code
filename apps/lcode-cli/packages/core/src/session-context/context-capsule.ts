@@ -60,12 +60,21 @@ export async function finishScopedSessionContext(input: {
 }): Promise<ReadSessionContextOutput> {
   const { context, parsed, snapshot, output } = input;
   if (parsed.strategy !== "handoff") return output;
+  if (parsed.persistCapsule && !canReadSessionContextFromWorkspace(snapshot.session, context))
+    return unavailableContextOutput(
+      parsed,
+      "Persisted context capsules require the same workspace.",
+    );
   assertNotCancelled(context);
   if (
     !(await scopedContextSnapshotStillCurrent({
       snapshot,
       sessionStore: context.sessionStore!,
-      workspace: context,
+      // 明确引用允许跨项目摘要；复核冻结的来源 scope，而不是接收方项目。
+      workspace: {
+        workspaceIdentity: snapshot.session.workspaceID,
+        workspaceRoot: snapshot.session.path || snapshot.session.directory,
+      },
     }))
   )
     return unavailableContextOutput(

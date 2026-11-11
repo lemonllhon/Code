@@ -2,7 +2,13 @@
 
 ## Behavior
 
-`ReadSessionContext` may read only a persisted session belonging to the current runtime workspace. The guard runs after `getSession` and before `messages`, so a rejected target cannot leak transcript content or trigger expensive reads.
+`ReadSessionContext` normally reads persisted sessions belonging to the current runtime workspace. An explicit session reference in the current accepted real-user turn also permits reading that exact session from the same Host's SessionStore, across projects and worktrees. The guard runs after metadata lookup and before source `messages`, so rejected targets cannot leak transcript content or trigger expensive source reads.
+
+The exception is derived from the current session's active persisted transcript, scoped to `ToolExecutionContext.turnId` and `anchor.origin = realUser`. Only non-synthetic user text with canonical `#sess_id` references grants access; assistant/tool text, prior turns and discarded rewind branches do not. No model/tool input flag can enable cross-workspace access, and no authorization cache is introduced. Missing `turnId` retains the default workspace guard.
+
+Compaction does not revoke the original accepted input's references within its current turn. Authorization uses the active rewind branch before compact projection; summary text itself never grants access.
+
+For an authorized reference, freeze the source workspace from its metadata, then reuse the existing scoped snapshot read and metadata refresh. Scope changes still fail closed. Non-persistent handoff summaries revalidate against that frozen source scope; persisted capsules retain their existing same-workspace boundary. Automatic history search, recall and memory review use the unchanged workspace guard.
 
 ## Authority and matching
 
@@ -52,4 +58,11 @@ discarded branch text must not reappear in an explicit deep read or in `SessionH
 
 ## Out of scope
 
-Cross-workspace user-authorized import uses the existing shared-context/import flow and is not implemented by weakening this read tool. Session discovery and automatic recall are separate features.
+Cross-Host references and cross-workspace capsule import are outside this change. Session discovery and automatic recall remain workspace-scoped. Desktop continuous and mobile replayable delivery use the same accepted turn and SessionStore owner.
+
+## Explicit-reference acceptance
+
+- A current real-user turn referencing `#sess_target` can read that session across local projects/worktrees or identities stored on the same Host.
+- An unreferenced target, a reference in a different turn, synthetic/assistant/tool text, missing turn identity, or a discarded branch cannot grant cross-workspace access.
+- Source scope is checked before and after transcript loading; concurrent rewind still projects the refreshed branch.
+- Normal reads and non-persistent summaries remain bounded; persisted cross-workspace capsules are rejected without a write.

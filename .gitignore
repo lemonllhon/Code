@@ -105,6 +105,7 @@ nul
 !/packages/web/test/skill-usage-modes.test.mjs
 !/packages/web/test/git-management.test.mjs
 !/packages/web/test/session-commit-scope.test.mjs
+!/packages/web/test/session-reference-drag.test.mjs
 !/packages/web/test/wallpaper-thought-interaction.test.mjs
 !/packages/web/test/wallpaper-visibility.test.mjs
 !/packages/web/test/wallpaper-visibility-electron.cjs
@@ -139,6 +140,7 @@ nul
 /packages/web/test/fixtures/*
 !/packages/web/test/fixtures/session-commit-scope.html
 !/packages/web/test/fixtures/session-commit-scope.tsx
+!/packages/web/test/fixtures/session-reference-drag.ts
 !/packages/web/test/fixtures/wallpaper-thought-interaction.html
 !/packages/web/test/fixtures/wallpaper-thought-interaction.tsx
 !/packages/web/test/fixtures/session-migration.html

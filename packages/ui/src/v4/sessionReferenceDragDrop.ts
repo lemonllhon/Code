@@ -276,24 +276,18 @@ export function canAcceptSessionReference(
   if (payload.rendererAuthority !== SESSION_REFERENCE_RENDERER_AUTHORITY) return false;
   if (!SESSION_ID_PATTERN.test(payload.sessionId)) return false;
   if (target.sessionId && target.sessionId === payload.sessionId) return false;
-
   const sourceWorkspaceIdentity = payload.source.workspaceIdentity?.trim() || null;
   const targetWorkspaceIdentity = target.workspaceIdentity?.trim() || null;
   const sourceRemote = payload.source.remoteSessionId?.trim() || null;
   const targetRemote = target.remoteSessionId?.trim() || null;
-  if (sourceRemote || targetRemote || sourceWorkspaceIdentity || targetWorkspaceIdentity) {
-    // endpoint 才是 Agent service authority；workspace identity 仍必须成对携带，
-    // 但同一 remote Host 可按现有 # mention 规则跨 workspace 读取 session index。
-    return Boolean(
-      sourceRemote &&
-      targetRemote &&
-      sourceWorkspaceIdentity &&
-      targetWorkspaceIdentity &&
-      sourceRemote === targetRemote,
-    );
+  if (sourceRemote || targetRemote) {
+    if (!sourceRemote || !targetRemote || !sourceWorkspaceIdentity || !targetWorkspaceIdentity) {
+      return false;
+    }
+    if (sourceRemote !== targetRemote) return false;
   }
 
-  // 没有 identity/remote route 表示同一本地 Agent service；本地会话允许跨 workspace 引用。
+  // 本地 identity 是工作区身份，不代表远程连接；同一 Host 上各项目／工作树可互相引用。
   return true;
 }
 

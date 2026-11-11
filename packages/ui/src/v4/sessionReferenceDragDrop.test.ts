@@ -129,6 +129,38 @@ test("authority gate rejects self and mismatched remote sessions", () => {
   );
 });
 
+test("local workspace identities do not require a remote route or matching project", () => {
+  for (const sourceIdentity of [undefined, "project-a"]) {
+    const payload = createSessionReferenceDragPayload({
+      sessionId: "sess_source",
+      workspacePath: "C:/project-a",
+      workspaceIdentity: sourceIdentity,
+    })!;
+    for (const target of [
+      { workspacePath: "C:/project-a" },
+      { workspacePath: "C:/project-b", workspaceIdentity: "project-b" },
+      { workspacePath: "C:/worktrees/other" },
+    ]) {
+      assert.equal(
+        canAcceptSessionReference(payload, { ...target, sessionId: "sess_target" }),
+        true,
+      );
+      assert.equal(
+        canAcceptSessionReference(payload, { ...target, sessionId: payload.sessionId }),
+        false,
+      );
+    }
+    assert.equal(
+      canAcceptSessionReference(payload, {
+        workspacePath: "/remote/project",
+        workspaceIdentity: "remote-project",
+        remoteSessionId: "remote-1",
+      }),
+      false,
+    );
+  }
+});
+
 test("dragover may prewarm from the active payload while drop parsing stays strict", () => {
   const payload = createSessionReferenceDragPayload({
     sessionId: "sess_pointer",

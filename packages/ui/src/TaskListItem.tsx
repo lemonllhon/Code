@@ -265,7 +265,7 @@ export const MemoTaskItem = memo(function TaskListItem({
     Boolean(task.taskId) &&
     splitPaneEntryEnabled &&
     !isHoverNone &&
-    Boolean(task.workspaceIdentity?.trim()) === Boolean(remoteSessionId);
+    (!remoteSessionId || Boolean(task.workspaceIdentity?.trim()));
 
   // V4 runtime/interaction 已由 sessions-index 投影，旧 Zustand map 不再接收
   // 后台会话 delta。row 直接消费随列表条目到达的 activity sidecar，避免 spinner/attention 假静止。
