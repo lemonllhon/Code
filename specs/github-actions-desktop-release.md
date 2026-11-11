@@ -2,6 +2,18 @@
 
 ## 产品规则
 
+### v3.24.8 失败编辑依据新鲜读取证据恢复发行（2026-11-10）
+
+- 根 `package.json` 的桌面版本由 `3.24.7` 更新为 `3.24.8`（补丁版本）。
+- 发行包含 `v3.24.7` 之后、尚未推送到 `origin/main` 的全部 1 个提交：
+  - **失败编辑依据新鲜读取证据恢复**：`55469cbc` 在编辑失败时用最新读取状态恢复，更新 `bootstrap/src/lcode-protocol`（`message-mapper.ts` 与 `edit-recovery-metadata.test.ts`）、`core/src/agent/read-file-state-hydrator.ts`、`core/src/runtime/methods/*`（`resume.ts`、`rewind-message.ts`、`turn-tool-result-persistence.ts`、`edit-read-recovery.test.ts`）、`core/src/tool/*`（`read-file-state.ts`、`read-file-state-invalidation.ts`、`execution-context.ts`、`types.ts`）、`core/src/tool/executor/*`（`call-execution-context.ts`、`call-handler-execution.ts`、`call-handler-failure.ts`）与 `core/src/tool/handlers/*`（新增 `edit-read-recovery.ts` 及测试/测试支撑，更新 `edit-replacements.ts`、`edit.ts`），同步 `specs/edit-read-recovery.md`。
+  - 提交内验证：该提交带对应单测/夹具并通过；根 `typecheck`、`lint`、`fmt:check`、架构检查与提交前检查通过，无新增架构违规；未连接用户真实 SSH 主机做在线验收。
+- 内嵌 OAuth Worker 产物：`v3.24.7` 已重生成（`worker-source.ts` 字节 `2,522,862`），本次发行重生成脚本产出与已提交内容逐字节一致（仅 CRLF/LF 归一化差异），库存 `worker-source.ts` 输入条目与内嵌 `sha256` 引用均不变（本提交未触及 `provider-node`/`network-transport`/vendor 认证源）。库存复制组件 38、包版本 1203、原生归档 18 均不变；根 manifest 摘要随版本字段变化，库存输入总数保持 3057（`inventory.json` 唯一差异即 `package.json` 哈希行）。
+- 新建附注 tag `v3.24.8`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：`node scripts/verify-release-inputs.mjs --source=HEAD` 必须覆盖全部库存输入，本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.24.7 远程连接诊断、清单重试边界与嵌套签出幂等发行（2026-11-09）
 
 - 根 `package.json` 的桌面版本由 `3.24.6` 更新为 `3.24.7`（补丁版本）。
