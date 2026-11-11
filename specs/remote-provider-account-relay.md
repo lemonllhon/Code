@@ -17,6 +17,7 @@
 - Server stdio 复用同一 SocketProtocol 的双向 ChannelClient/ChannelServer。客户端收到服务端 Initialize 后才发送反向 Initialize，防止服务端初始化期间丢失握手帧。
 - 每条物理连接创建独立 relay source，requestId 为 UUID，只可在该连接内 open/read/cancel。open 先登记 AbortController，再等待本机鉴权和响应头；read 最多返回 64 KiB，逐块 pull 实现背压；请求最多 32 MiB。只转发模型协议允许的头，临时票据不进入远端 RPC、日志或厂商网络。
 - 会话归属沿用请求中的 workspace identity key 与 sessionId；请求 ticket 沿用原 Pool/generation/file lock。远端请求取消、transport 关闭或 Host dispose 会撤销本连接所有请求和票据；迟到 open/read 不能复活已撤销请求。模型流不在 reconnect 后重播。
+- 远端驻留服务允许 relay attachment 换代；新请求使用最新在线连接，旧连接释放不得摘除新连接，多窗口仍在线时回退到前一连接。没有连接时，尚未发送的模型 POST 等待重新挂接并保留取消；已经开始的模型流及 usage 绑定原 relay，不跨连接重放。
 - Desktop continuous 和手机 replayable 的会话事件语义保持原有差异；relay 只承接模型 HTTP 字节流，不拥有 CommandInbox、会话快照或 accepted 队列。
 - 启动标志只由可信 Desktop Host 注入。旧 server 不支持 relay 时明确拒绝发布远程 attachment，提示更新远端资源；普通不启用 relay 的 Server/CLI 继续使用其自身账号。
 

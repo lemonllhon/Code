@@ -27,6 +27,8 @@ const BACKEND_DISCONNECT_EXIT_CODE = -1;
 export interface ConnectOptions extends DeployOptions {
   /** 当前物理连接私有的本机 OAuth owner 代理；释放连接时同步撤销其模型流。 */
   providerAccountRelay?: { service: ProviderAccountRelayService; dispose(): void };
+  /** Stable Desktop identity; reconnect attaches to its existing remote service owner. */
+  remoteHostId?: string;
   /** Client identifier for handshake */
   clientId?: string;
   /** Handshake timeout in ms (default: 10000) */
@@ -212,6 +214,9 @@ async function connectRemoteUnchecked(
   const { hello, remaining } = await performHandshake(stream, clientId, options?.handshakeTimeout);
   throwIfRemoteConnectAborted(options?.signal);
   log("handshake done, server version:", hello.version);
+  if (options?.remoteHostId && !hello.capabilities?.remoteTaskContinuation) {
+    throw new Error("远端 Server 不支持任务断连续跑，请发布匹配的远端资源后重连");
+  }
   if (options?.providerAccountRelay && !hello.capabilities?.providerAccountRelay) {
     throw new Error("远端 Server 不支持 OAuth 供应商调用，请重新构建并发布远程资源后重连");
   }
@@ -285,7 +290,8 @@ async function connectRemoteUnchecked(
     relayServer?.dispose();
     options?.providerAccountRelay?.dispose();
     protocol.dispose();
-    // stdin.end 必须在任何 await 之前同步触发，让远端 stdio server 立即收到 EOF。
+    // stdin.end 必须在任何 await 之前同步触发，让远端 attachment 立即收到 EOF。
+    // 持久模式只结束桥接进程，远端服务及其任务继续运行。
     socket.dispose();
   };
   const disposeBackend = () => {
@@ -414,5 +420,7 @@ function buildRemoteServerCommand(
       );
     }
   }
-  return `${envParts.join(" ")} ~/.lcode/server/node ~/.lcode/server/lcode-server.cjs`;
+  if (options?.remoteHostId)
+    envParts.push(`LCODE_REMOTE_HOST_ID=${quotePosixShellArg(options.remoteHostId)}`);
+  return `${envParts.join(" ")} ~/.lcode/server/node ~/.lcode/server/lcode-server.cjs${options?.remoteHostId ? " --remote-host-stdio" : ""}`;
 }

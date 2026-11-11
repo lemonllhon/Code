@@ -7,12 +7,17 @@ import {
 import {
   LCODE_VERSION,
   SERVICE_AUTHORITY_MODE_ENV,
+  PROVIDER_ACCOUNT_RELAY_ENV,
   formatLogPrefix,
   formatZodError,
   helloAckMessageSchema,
 } from "@lcode/shared";
 import type { HelloMessage, HelloAckMessage } from "@lcode/shared";
-import { createStdioServer } from "./stdio.js";
+import { createStdioServer, wrapStdio } from "./stdio.js";
+import { prepareRemoteHostEndpoint } from "./remoteHostEndpoint.js";
+import { attachRemoteHost, bridgeRemoteHost, launchRemoteHost } from "./remoteHostBridge.js";
+import { startRemoteHost } from "./remoteHost.js";
+import { acceptRemoteHostAttachment } from "./remoteHostAttachment.js";
 import { registerStdioProcessLifecycle } from "./stdio-lifecycle.js";
 import { createStdioServices } from "./stdioServices.js";
 import { ensureRemoteServerDeviceMid } from "./stdioDeviceMid.js";
@@ -59,6 +64,25 @@ async function main() {
   const ack = await waitForAck();
   log(`client connected: ${ack.clientId} (v${ack.version})`);
 
+  const services = await initializeServices();
+  const stdioServer = createStdioServer(services);
+  registerStdioProcessLifecycle({
+    stdin: process.stdin,
+    signalSource: process,
+    log,
+    stopRpc: () => stdioServer.stop(),
+    // Desktop Host 已经会等待 disposeServiceResourcesAndWait，远端 stdio
+    // entry 却仍直接 process.exit，导致其托管的 workspace Agent 来不及完成进程树清理。
+    // 远端 server 也是 ServiceCollection owner，退出前必须遵守同一异步回收契约。
+    dispose: () => disposeServiceResourcesAndWait(services),
+    exit: (code) => process.exit(code),
+  });
+  // ready 日志必须在退出监听注册之后；否则 SSH 恰好在 ready 后断开时，
+  // SIGHUP/SIGTERM 仍可能落入 Node 默认处理并绕过 Agent cleanup。
+  log("stdio mode ready");
+}
+
+async function initializeServices() {
   // 远端主机没有 Desktop main，没人写 telemetry-state.json，services 发往 LCode endpoint
   // 的请求缺 X-Device-Mid，Start Plan 的 billing/balance 被拒。远端 server 是本机设备身份的
   // 生命周期所有者，必须在 services 创建前确保 deviceMid 存在（详见 stdioDeviceMid.ts）。
@@ -78,21 +102,76 @@ async function main() {
       `${SERVICE_AUTHORITY_MODE_ENV}=${authorityModeParseResult.invalidRawValue} 非法，按默认本机 Environment 权威模式启动`,
     );
   }
-  const stdioServer = createStdioServer(services);
-  registerStdioProcessLifecycle({
-    stdin: process.stdin,
-    signalSource: process,
-    log,
-    stopRpc: () => stdioServer.stop(),
-    // Desktop Host 已经会等待 disposeServiceResourcesAndWait，远端 stdio
-    // entry 却仍直接 process.exit，导致其托管的 workspace Agent 来不及完成进程树清理。
-    // 远端 server 也是 ServiceCollection owner，退出前必须遵守同一异步回收契约。
-    dispose: () => disposeServiceResourcesAndWait(services),
-    exit: (code) => process.exit(code),
+  return services;
+}
+
+async function runPersistentRemoteHost() {
+  migrateHomeBrandDataRootSync(getDataBaseDir());
+  const endpoint = await prepareRemoteHostEndpoint({
+    dataRoot: getAppConfigDir(),
+    hostId: process.env.LCODE_REMOTE_HOST_ID ?? "",
+    environment: JSON.stringify([
+      process.env.LCODE_ENV,
+      process.env.LCODE_ENDPOINT_ORIGIN,
+      process.env.LCODE_BASE_URL,
+      process.env[PROVIDER_ACCOUNT_RELAY_ENV],
+    ]),
   });
-  // ready 日志必须在退出监听注册之后；否则 SSH 恰好在 ready 后断开时，
-  // SIGHUP/SIGTERM 仍可能落入 Node 默认处理并绕过 Agent cleanup。
-  log("stdio mode ready");
+  if (!process.argv.includes("--remote-host-daemon")) {
+    const abort = new AbortController();
+    const detach = () => abort.abort(new Error("Remote attachment detached"));
+    process.stdin.once("end", detach);
+    process.stdin.once("error", detach);
+    for (const signal of ["SIGHUP", "SIGTERM", "SIGINT"] as const) process.once(signal, detach);
+    const socket = await attachRemoteHost({
+      endpoint,
+      signal: abort.signal,
+      launch: () => launchRemoteHost(endpoint),
+    });
+    abort.signal.addEventListener("abort", () => socket.destroy(), { once: true });
+    if (abort.signal.aborted) socket.destroy();
+    await bridgeRemoteHost(process.stdin, process.stdout, socket);
+    return;
+  }
+  const owner = await startRemoteHost({
+    endpoint,
+    onError: (error) => log("remote attachment error", error),
+    createRuntime: async () => {
+      const services = await initializeServices();
+      return {
+        async attach(socket) {
+          await acceptRemoteHostAttachment(socket, {
+            type: "lcode-hello",
+            version: LCODE_VERSION,
+            platform: process.platform,
+            arch: process.arch,
+            pid: process.pid,
+            capabilities: { providerAccountRelay: true, remoteTaskContinuation: true },
+          });
+          const server = createStdioServer(services, wrapStdio(socket, socket));
+          socket.resume();
+          return server;
+        },
+        dispose: () => disposeServiceResourcesAndWait(services),
+      };
+    },
+  });
+  let stopping = false;
+  for (const signal of ["SIGTERM", "SIGINT"] as const)
+    process.once(signal, () => {
+      if (stopping) return;
+      stopping = true;
+      void owner.close().then(
+        () => process.exit(0),
+        (error) => {
+          log("Host shutdown failed", error);
+          process.exit(1);
+        },
+      );
+    });
+  // A transport or SSH shell hangup cannot terminate the execution owner.
+  process.on("SIGHUP", () => {});
+  log("persistent remote Host ready");
 }
 
 function waitForAck(): Promise<HelloAckMessage> {
@@ -135,7 +214,9 @@ function waitForAck(): Promise<HelloAckMessage> {
   });
 }
 
-main().catch((err) => {
+const persistent =
+  process.argv.includes("--remote-host-stdio") || process.argv.includes("--remote-host-daemon");
+(persistent ? runPersistentRemoteHost() : main()).catch((err) => {
   log("fatal:", err);
   process.exit(1);
 });

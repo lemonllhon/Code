@@ -65,6 +65,32 @@ Desktop 保持 `desktop-continuous`，手机 attachment 保持 `web-remote-repla
 
 无持久化 schema 或公开远程协议变更，不迁移历史 identity，不改变连接权限、凭据来源或支持平台。测试必须先复现问题，再验证修复；运行根目录 typecheck、lint 与 changed architecture check。真实 SSH/WSL/Docker 环境和 E2E fixture 分开报告。
 
+## 断连后继续执行及重新挂接（2026-11-11）
+
+用户明确选择：任务运行中断连，远端继续执行，重连挂回原任务。断连只退休本次 attachment/传输资源，不能把远端服务或 Agent 当作连接资源关闭。之前只在桌面增加 dispose 屏障的方案会终止任务，已由以下规则取代。
+
+外部远端日志确认：同一会话在北京时间 18:31 完成最后一轮，18:32:58 至 18:38:45 的 13 次冷恢复均返回 `owner_active`；旧 Agent 直到 18:49:13 才收到 stdin EOF。该日志没有桌面 Host 断连事件，不能据此断定当时只有一个窗口，不能强占存活执行者。
+
+- Desktop 通过稳定的本机设备身份派生摘要连接远端同用户、同数据目录、同后端环境的服务；同一来源重连复用同一服务进程和 Agent。不同 Desktop 身份不共享 OAuth relay，不删除 workflow owner。
+- 新远端入口分为驻留服务和 stdio attachment。只有驻留服务创建原 ServiceCollection；attachment 只转发原握手/RPC 字节，EOF/SSH 信号仅关闭 attachment。驻留服务不依赖 SSH stdin，不另建任务队列、执行器或恢复快照。
+- 服务端点只允许当前 OS 用户访问；启动通过原跨进程文件锁串行化。只有持有服务锁才能移除失效 socket；活跃服务不因版本变化或连接失败被强杀。部署能力检查确保使用支持重新挂接的 server 制品。
+- 断连清理仍由 registry 登记唯一 Promise；同设备下一次 attachment 等待本次清理，取消等待不创建 backend。已脱离在线索引的清理仍由窗口关闭等待，失败保留上报。此清理只结束桥接进程，不结束驻留执行者。
+- 每次 attachment 使用原 connection scope；掉线退订该连接，保留 Agent 和既有 task-index 摄入。重连重新订阅既有会话，展示其最新进度/终态，不重放 prompt，不重新执行已接受操作。
+- OAuth 目录与调用通道可换代重新绑定，旧 attachment 的迟到释放不能摘除新通道；正在进行的请求及其 usage 仍绑定原 relay。尚未发送的模型 POST 可等待重连后继续，等待可取消；已经开始的流不会重放。远端 API 请求和命令不因客户端断连被取消；依赖 Desktop OAuth、浏览器或跨设备原生 IO 的操作仍受真实通道可用性约束，不伪造离线成功或复制 Desktop 凭据。
+- 驻留服务仅显式终止或 OS 退出时走原 ServiceCollection/Agent 清理。显式资源释放及进程回收继续归既有 owner，运行任务不会因 attachment 数变为零而被回收。首次升级前已由旧 stdio server 持有的任务无法无损迁移进新进程，不以强杀方式消除 `owner_active`。
+
+验收使用真实 socket/进程证明任务在 detach 后继续推进，重连 PID/执行计数不变，完成结果可读；同时验证并发连接只创建一个服务、损坏/跨用户端点拒绝、旧释放隔离、OAuth 重新绑定、取消连接和原 owner fencing。真实 SSH 网络分区未实测时单独注明。
+
+## 断连继续执行验证（2026-11-11）
+
+- `pnpm test:remote-control`：220 项，219 通过，1 项 POSIX 文件系统边界在 Windows 跳过。新增真实 socket、独立后台服务和任务子进程验证；stdio EOF 后任务继续推进，重连读取同一 PID 与执行次数，任务完成结果可读。
+- `pnpm test:remote-providers`：28 项通过，包含 relay 重新绑定、多窗口回退、旧连接释放隔离、离线待发请求继续与取消、usage 归属原请求通道。
+- `pnpm test:remote-assets`：44 项通过，包括同版本旧 server 缺少断连续跑能力时重新部署/拒绝不匹配资源。
+- workflow journal、跨进程 owner、原任务路由及真实 Protocol 回归：30 项通过，活跃 owner 仍禁止第二个执行者抢占。
+- 使用正式 `entry-stdio.ts` 和 remote CJS 打包参数构建隔离临时制品，执行完整服务初始化及两次握手；首个 stdio EOF 后重连复用同一服务 PID。未 staging 或发布安装资源。
+- `pnpm typecheck`、`pnpm verify:pre-push`（生成物一致性、lint、架构检查，0 违规）与修改文件格式检查通过。握手能力变更后已重新生成内嵌 OAuth worker 与 NOTICE inventory，依赖及许可正文未变化。
+- 使用 Node 24.21.0 / pnpm 10.34.6。此次未连接真实 SSH 主机、WSL 发行版或 Docker 容器；POSIX 用户/权限/符号链接检查在 Windows 无法运行。旧 stdio owner 不支持接入新 IPC 服务，首次升级须待原任务结束后应用新链路。
+
 ## 本次验证记录（2026-10-11）
 
 使用 mise.toml 对应的 Node 24.21.0，通过 `volta run --node 24.21.0 pnpm ...` 运行。

@@ -17,17 +17,20 @@ import { resolveProviderAccountRoutes } from "./providerAccountRouting.js";
 export class RemoteProviderAccounts implements IProviderAccountService {
   readonly #emitter = new Emitter<ProviderAccountView>();
   readonly onDidChange = this.#emitter.event;
-  readonly #ready: Promise<ProviderAccountRelayService>;
+  #ready!: Promise<ProviderAccountRelayService>;
   #resolve!: (service: ProviderAccountRelayService) => void;
   #reject!: (error: Error) => void;
-  #subscription?: IDisposable;
-  #attached = false;
+  readonly #attachments = new Map<ProviderAccountRelayService, IDisposable>();
+  #relay?: ProviderAccountRelayService;
   #disposed = false;
   readonly #channelNames = new Map<string, string>();
-  readonly #routingRequests = new WeakMap<object, string>();
+  readonly #routingRequests = new WeakMap<
+    object,
+    { relay: ProviderAccountRelayService; requestId: string }
+  >();
   readonly #transport = new ProviderAccountTransport(
     async (ticket, request) => {
-      const relay = await this.#ready;
+      const relay = await this.#waitForRelay(request.signal);
       const requestId = randomUUID();
       const cancel = () => {
         void relay.cancel(requestId).catch(() => {});
@@ -55,7 +58,8 @@ export class RemoteProviderAccounts implements IProviderAccountService {
             headers,
           }),
         );
-        if (head.headers["x-zcode-routing-strategy"]) this.#routingRequests.set(ticket, requestId);
+        if (head.headers["x-zcode-routing-strategy"])
+          this.#routingRequests.set(ticket, { relay, requestId });
         request.signal.throwIfAborted();
         if ([204, 205, 304].includes(head.status)) {
           cleanup();
@@ -90,12 +94,11 @@ export class RemoteProviderAccounts implements IProviderAccountService {
       }
     },
     async (ticket, usage) => {
-      const id = this.#routingRequests.get(ticket);
+      const original = this.#routingRequests.get(ticket);
       if (this.#disposed) throw new Error("owner-stale");
-      if (!id) return;
-      const relay = await this.#ready;
-      if (!relay.observeRoutingUsage) throw new Error("routing-capability-required");
-      await relay.observeRoutingUsage(id, usage);
+      if (!original) return;
+      if (!original.relay.observeRoutingUsage) throw new Error("routing-capability-required");
+      await original.relay.observeRoutingUsage(original.requestId, usage);
     },
   );
   constructor(
@@ -103,19 +106,62 @@ export class RemoteProviderAccounts implements IProviderAccountService {
       readRouting?: (channel: string) => Promise<ProviderRoutingPolicy | null | undefined>;
     } = {},
   ) {
+    this.#resetReady();
+  }
+  #waitForRelay(signal: AbortSignal): Promise<ProviderAccountRelayService> {
+    return new Promise((resolve, reject) => {
+      const abort = () => {
+        signal.removeEventListener("abort", abort);
+        reject(signal.reason);
+      };
+      signal.addEventListener("abort", abort, { once: true });
+      if (signal.aborted) abort();
+      void this.#ready.then(
+        (relay) => {
+          signal.removeEventListener("abort", abort);
+          resolve(relay);
+        },
+        (error: unknown) => {
+          signal.removeEventListener("abort", abort);
+          reject(error);
+        },
+      );
+    });
+  }
+  #resetReady(): void {
     this.#ready = new Promise((resolve, reject) => {
       this.#resolve = resolve;
       this.#reject = reject;
     });
     void this.#ready.catch(() => {});
   }
-  attach(service: ProviderAccountRelayService): void {
-    if (this.#attached || this.#disposed) throw new Error("OAuth relay attachment unavailable");
-    this.#attached = true;
-    this.#subscription = service.onDidChange((view) => {
-      if (!this.#disposed) this.#emitter.fire(view);
-    });
+  attach(service: ProviderAccountRelayService): () => void {
+    if (this.#disposed || this.#attachments.has(service))
+      throw new Error("OAuth relay attachment unavailable");
+    this.#attachments.set(
+      service,
+      service.onDidChange((view) => {
+        if (!this.#disposed && this.#relay === service) this.#emitter.fire(view);
+      }),
+    );
+    this.#useRelay(service);
+    return () => {
+      this.#attachments.get(service)?.dispose();
+      this.#attachments.delete(service);
+      if (this.#relay !== service || this.#disposed) return;
+      const remaining = [...this.#attachments.keys()].at(-1);
+      if (remaining) this.#useRelay(remaining);
+      else {
+        this.#relay = undefined;
+        this.#resetReady();
+      }
+    };
+  }
+  #useRelay(service: ProviderAccountRelayService): void {
+    this.#relay = service;
+    // New operations use the latest attachment; open streams retain their owner.
     this.#resolve(service);
+    this.#ready = Promise.resolve(service);
   }
   async getView() {
     const view = await (await this.#ready).getView();
@@ -192,7 +238,9 @@ export class RemoteProviderAccounts implements IProviderAccountService {
     if (this.#disposed) return;
     this.#disposed = true;
     this.#reject(new Error("OAuth relay closed"));
-    this.#subscription?.dispose();
+    for (const subscription of this.#attachments.values()) subscription.dispose();
+    this.#attachments.clear();
+    this.#relay = undefined;
     this.#transport.dispose();
     this.#emitter.dispose();
   }

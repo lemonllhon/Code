@@ -130,7 +130,7 @@ async function fixture(
   const proxy = ProxyChannel.toService<ProviderAccountRelayService>(
     remoteClient.getChannel(PROVIDER_ACCOUNT_RELAY_CHANNEL),
   );
-  remote.attach(proxy);
+  const detachProxy = remote.attach(proxy);
   t.after(async () => {
     remote.dispose();
     source.dispose();
@@ -143,7 +143,7 @@ async function fixture(
     toRemote.dispose();
     await rm(directory, { recursive: true, force: true });
   });
-  return { local, remote, source, proxy, saved, frames, calls };
+  return { local, remote, source, proxy, detachProxy, saved, frames, calls };
 }
 
 test("remote WorkBuddy local usage provenance roundtrips from the original Host and does not change vendor limits", async (t) => {
@@ -408,12 +408,26 @@ test("enhanced relay negotiates capabilities, returns the actual strategy and se
   assert.equal(response.status, 200);
   await response.text();
   assert.equal(response.headers.get("x-zcode-routing-strategy"), "share-rotation");
+  let replacementFeedback = 0;
+  const detachReplacement = f.remote.attach({
+    ...f.source.service,
+    observeRoutingUsage: async () => {
+      replacementFeedback++;
+      throw new Error("wrong attempt owner");
+    },
+  });
+  t.after(detachReplacement);
   const feedback = await fetch(auth.baseURL + "/routing/usage", {
     method: "POST",
     headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
     body: JSON.stringify({ workUnits: 7 }),
   });
   assert.equal(feedback.status, 204);
+  assert.equal(
+    replacementFeedback,
+    0,
+    "usage stays with the original request relay after reattach",
+  );
   assert.equal(f.calls.length, 1);
   assert.equal(
     f.frames.some((frame) => Buffer.from(frame.buffer).includes(Buffer.from("secret-"))),
@@ -837,3 +851,88 @@ function resolveAuth(
     args[4] ?? routingContext(),
   );
 }
+
+test("remote OAuth attachments can reconnect without replacing the account transport", async (t) => {
+  const f = await fixture(t);
+  f.detachProxy();
+  const first = f.remote.attach(f.source.service);
+  const original = await f.remote.getView();
+  const replacement = { ...f.source.service };
+  const second = f.remote.attach(replacement);
+  first();
+  assert.deepEqual(await f.remote.getView(), original, "old detach cannot remove the replacement");
+  second();
+  let ready = false;
+  const waiting = f.remote.getView().then((view) => {
+    ready = true;
+    return view;
+  });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(ready, false, "offline future calls wait for the relay attachment");
+  f.remote.attach(f.source.service);
+  assert.deepEqual(await waiting, original);
+});
+
+test("closing the newest OAuth attachment falls back to the other live window", async (t) => {
+  const f = await fixture(t);
+  const newest = f.remote.attach(f.source.service);
+  newest();
+  assert.deepEqual(await f.remote.getView(), await f.proxy.getView());
+});
+
+test(
+  "a model request waiting offline resumes on the new attachment without replaying it",
+  { timeout: 10_000 },
+  async (t) => {
+    let requests = 0;
+    const f = await fixture(t, async () => {
+      requests++;
+      return new Response("reattached");
+    });
+    await loginCodex(f.local);
+    const auth = await resolveAuth(f.remote, "codex", "fixture-model");
+    f.detachProxy();
+    const pending = fetch(`${auth.baseURL}/messages`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: "fixture-model" }),
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    assert.equal(requests, 0);
+    f.remote.attach(f.source.service);
+    const response = await pending;
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "reattached");
+    assert.equal(requests, 1);
+  },
+);
+
+test(
+  "a model request waiting for reconnection can still be cancelled",
+  { timeout: 10_000 },
+  async (t) => {
+    let requests = 0;
+    const f = await fixture(t, async () => {
+      requests++;
+      return new Response("must not run");
+    });
+    await loginCodex(f.local);
+    const auth = await resolveAuth(f.remote, "codex", "fixture-model");
+    f.detachProxy();
+    const controller = new AbortController();
+    const pending = fetch(`${auth.baseURL}/messages`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: "fixture-model" }),
+      signal: controller.signal,
+    });
+    const rejected = assert.rejects(pending, { name: "AbortError" });
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    controller.abort();
+    await rejected;
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    f.remote.attach(f.source.service);
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    assert.equal(requests, 0, "cancelled wait cannot issue a model POST after reconnect");
+  },
+);

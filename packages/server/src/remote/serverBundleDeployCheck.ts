@@ -3,6 +3,8 @@ import { quotePosixPathArg, quotePosixShellArg } from "@lcode/server/remote/posi
 import { PROJECT_NATIVE_SERVER_MARKERS } from "./remoteBundleCapabilityCheck.js";
 
 const REQUIRED_SERVER_BUNDLE_MARKERS = [
+  "--remote-host-stdio",
+  "remoteTaskContinuation",
   "skill-sync",
   "mcp-sync",
   "plugin-sync",

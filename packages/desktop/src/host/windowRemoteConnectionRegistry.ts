@@ -167,6 +167,9 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
   wslIdleTtlMs?: number;
 }) {
   const entriesByKey = new Map<string, ConnectionEntry<TServices, TCapabilities>>();
+  // Entries leave the online index before disposal finishes. Retain their original
+  // cleanup promises so reconnect and window shutdown cannot lose that boundary.
+  const disposalsByKey = new Map<string, Set<Promise<void>>>();
   const sessionsById = new Map<string, LogicalSession<TServices, TCapabilities>>();
   const pendingSessionsByRequestId = new Map<string, LogicalSession<TServices, TCapabilities>>();
   const catalogChanged = new Emitter<void>();
@@ -369,7 +372,7 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
     }, wslIdleTtlMs);
   }
 
-  async function disposeEntry(entry: ConnectionEntry<TServices, TCapabilities>): Promise<void> {
+  function disposeEntry(entry: ConnectionEntry<TServices, TCapabilities>): Promise<void> {
     if (entry.disposePromise) {
       return entry.disposePromise;
     }
@@ -391,6 +394,19 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
         { name: "remote-connection-handle", run: () => entry.handle?.dispose() },
       ]),
     );
+    const pending = disposalsByKey.get(entry.key) ?? new Set<Promise<void>>();
+    disposalsByKey.set(entry.key, pending);
+    pending.add(entry.disposePromise);
+    void entry.disposePromise.then(
+      () => {
+        pending.delete(entry.disposePromise!);
+        if (pending.size === 0 && disposalsByKey.get(entry.key) === pending) {
+          disposalsByKey.delete(entry.key);
+        }
+      },
+      // Failed cleanup must still block replacement and be reported at shutdown.
+      () => undefined,
+    );
     return entry.disposePromise;
   }
 
@@ -407,9 +423,7 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
     }
     entry.state = "disconnected";
     clearIdleTimer(entry);
-    if (entriesByKey.get(entry.key) === entry) {
-      entriesByKey.delete(entry.key);
-    }
+    const closedSessions: string[] = [];
     for (const remoteSessionId of entry.sessions) {
       const session = sessionsById.get(remoteSessionId);
       if (!session) {
@@ -417,6 +431,11 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
       }
       session.state = "disconnected";
       session.sourceAvailability = "offline";
+      closedSessions.push(remoteSessionId);
+    }
+    // Register disposal before notifications: a listener may reconnect synchronously.
+    disposeEntryInBackground(entry);
+    for (const remoteSessionId of closedSessions) {
       options.onSessionClosed?.({ remoteSessionId, ...event });
     }
     catalogChanged.fire();
@@ -441,12 +460,21 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
       runningTaskCountByWorkspaceKey: new Map(),
       workspaceRuntimeByKey: new Map(),
     };
-    entry.ready = options
-      .connect({
+    const connect = () => {
+      if (entry.disposed || abortController.signal.aborted) {
+        throw new WindowRemoteConnectCancelledError();
+      }
+      return options.connect({
         target: params.target,
         remoteAssets: params.remoteAssets,
         signal: abortController.signal,
-      })
+      });
+    };
+    const previousDisposals = disposalsByKey.get(params.key);
+    const connecting = previousDisposals?.size
+      ? Promise.all(Array.from(previousDisposals)).then(connect)
+      : connect();
+    entry.ready = connecting
       .then(async (handle) => {
         if (entry.disposed) {
           // disposeEntry 可能在 handle 尚未产生时已完成；不能复用其空 disposePromise
@@ -572,6 +600,9 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
       await Promise.race([prepareWorkspaceRuntime(session), cancellation]);
       if (session.cancelled || !sessionsById.has(remoteSessionId)) {
         throw new WindowRemoteConnectCancelledError();
+      }
+      if (entry.disposed || entry.state !== "online") {
+        throw new WindowRemoteConnectionUnavailableError(remoteSessionId);
       }
       session.state = "online";
       session.sourceAvailability = "online";
@@ -874,7 +905,11 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
       catalogChanged.fire();
       catalogChanged.dispose();
       // Promise.all 会在首个失败时提前退出，留下其它连接清理未完成。
-      disposePromise = Promise.allSettled(Array.from(entries, disposeEntry)).then((results) => {
+      const cleanups = new Set(Array.from(entries, disposeEntry));
+      for (const pending of disposalsByKey.values()) {
+        for (const cleanup of pending) cleanups.add(cleanup);
+      }
+      disposePromise = Promise.allSettled(Array.from(cleanups)).then((results) => {
         const failures = results
           .filter((result) => result.status === "rejected")
           .map((result) => result.reason);

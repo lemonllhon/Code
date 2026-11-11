@@ -15,7 +15,7 @@ import type { IRemoteBackend } from "./backend.js";
 import { connectRemote } from "./connect.js";
 import { wrapStdioStream } from "./stdio-socket.js";
 
-function fixture(t: test.TestContext, supportsRelay = true) {
+function fixture(t: test.TestContext, supportsRelay = true, supportsContinuation = false) {
   const stdin = new PassThrough();
   const stdout = new PassThrough();
   const stderr = new PassThrough();
@@ -69,7 +69,10 @@ function fixture(t: test.TestContext, supportsRelay = true) {
             platform: "linux",
             arch: "x64",
             pid: 1,
-            ...(supportsRelay ? { capabilities: { providerAccountRelay: true } } : {}),
+            capabilities: {
+              providerAccountRelay: supportsRelay,
+              remoteTaskContinuation: supportsContinuation,
+            },
           }) + "\n",
         ),
       );
@@ -100,6 +103,7 @@ function fixture(t: test.TestContext, supportsRelay = true) {
     relay,
     commands,
     close,
+    stdin,
     disposed: () => disposed,
     relayDisposed: () => relayDisposed,
   };
@@ -148,6 +152,24 @@ test("ordinary remote clients remain compatible without the OAuth relay startup 
   connection.dispose();
 });
 
+test(
+  "remote disposal sends stdin EOF before waiting and shares the original close barrier",
+  { timeout: 5000 },
+  async (t) => {
+    const f = fixture(t, false);
+    const connection = await connectRemote(f.backend, { skipDeploy: true });
+    const closing = connection.disposeAndWait({ timeoutMs: 1000 });
+    assert.equal(f.stdin.writableEnded, true);
+    assert.equal(f.disposed(), 0, "keep the transport alive until the remote stdio server exits");
+    assert.equal(connection.disposeAndWait(), closing);
+    f.close.fire(0);
+    await closing;
+    assert.equal(f.disposed(), 1);
+    connection.dispose();
+    assert.equal(f.disposed(), 1);
+  },
+);
+
 test("connect cancelled before detect releases its private relay source", async (t) => {
   const f = fixture(t);
   const controller = new AbortController();
@@ -161,4 +183,24 @@ test("connect cancelled before detect releases its private relay source", async 
   );
   assert.equal(f.disposed(), 1);
   assert.equal(f.relayDisposed(), 1);
+});
+
+test("stable Desktop identity requests a persistent attachment and requires its capability", async (t) => {
+  const f = fixture(t, true, true);
+  const connection = await connectRemote(f.backend, {
+    skipDeploy: true,
+    remoteHostId: "fixture-device",
+  });
+  assert.match(f.commands[0]!, /LCODE_REMOTE_HOST_ID='fixture-device'/);
+  assert.match(f.commands[0]!, / --remote-host-stdio$/);
+  connection.dispose();
+});
+
+test("legacy servers cannot silently terminate running tasks on a persistent reconnect", async (t) => {
+  const f = fixture(t);
+  await assert.rejects(
+    connectRemote(f.backend, { skipDeploy: true, remoteHostId: "fixture-device" }),
+    /任务断连续跑/,
+  );
+  assert.equal(f.disposed(), 1);
 });

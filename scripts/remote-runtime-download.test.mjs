@@ -142,6 +142,8 @@ test("bundled source survives startup validation and deploys to a fixture SSH ho
   await writeFile(
     join(sources("server-bundle"), "lcode-server.cjs"),
     [
+      "--remote-host-stdio",
+      "remoteTaskContinuation",
       "skill-sync",
       "mcp-sync",
       "plugin-sync",

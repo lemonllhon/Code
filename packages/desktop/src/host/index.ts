@@ -54,6 +54,7 @@ import {
   createPublicRuntimeEnvironmentService,
   createServiceLogger,
   createSettingServiceWithMigrations,
+  ensureDeviceMid,
   disposeResourceSteps,
   disposeServiceResources,
   disposeServiceResourcesAndWait,
@@ -63,6 +64,7 @@ import {
   HostMessageTypes,
   HostResponseTypes,
   LCODE_VERSION,
+  LCODE_ENV,
   buildRemoteEnvironmentKey,
   buildRemoteWorkspaceIdentity,
   createWindowWorkspaceCatalogTarget,
@@ -87,7 +89,7 @@ import {
   type WindowWorkspaceCatalogEntry,
   type WindowWorkspaceScope,
 } from "@lcode/shared";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createBrowserControlMainBridge } from "./browserControlMainBridge.js";
 import { materializeBrowserRecordingArtifact } from "./browserRecordingArtifactMaterializer.js";
 import { createHostDatabaseStartup } from "./hostDatabaseStartup.js";
@@ -2786,9 +2788,13 @@ async function setupRemoteConnection(
     }
     return activeServices.get(ISettingService).get();
   });
+  const remoteHostId = createHash("sha256")
+    .update(`remote-host:${LCODE_ENV}:${await ensureDeviceMid()}`)
+    .digest("hex");
   signal?.throwIfAborted();
   const backend = await createRemoteBackend(target, { sshProxy });
   const connection = await connectRemote(backend, {
+    remoteHostId,
     providerAccountRelay: activeServices
       ? getProviderAccountRelaySource(activeServices)
       : undefined,

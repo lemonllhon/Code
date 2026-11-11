@@ -1,5 +1,5 @@
 export interface HelloMessage {
-  capabilities?: { providerAccountRelay?: boolean };
+  capabilities?: { providerAccountRelay?: boolean; remoteTaskContinuation?: boolean };
   type: "lcode-hello";
   version: string;
   platform: string;

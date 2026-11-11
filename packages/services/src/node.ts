@@ -650,8 +650,8 @@ export function getProviderAccountRelaySource(services: ServiceCollection) {
 export function attachProviderAccountRelay(
   services: ServiceCollection,
   relay: ProviderAccountRelayService,
-): void {
-  remoteProviderAccountRelays.get(services)?.attach(relay);
+): () => void {
+  return remoteProviderAccountRelays.get(services)?.attach(relay) ?? (() => {});
 }
 
 /** Local Host 进程内能力；不会随 ServiceCollection 暴露到通用 RPC Channel。 */

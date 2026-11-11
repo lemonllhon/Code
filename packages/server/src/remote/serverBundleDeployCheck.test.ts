@@ -13,6 +13,8 @@ import {
 } from "./remoteBundleCapabilityCheck.js";
 
 const legacy = [
+  "--remote-host-stdio",
+  "remoteTaskContinuation",
   "skill-sync",
   "mcp-sync",
   "plugin-sync",
@@ -79,10 +81,10 @@ test(
       `#!/bin/sh\nexec ${quotePosixShellArg(process.execPath.replaceAll("\\", "/"))} "$@"\n`,
     );
     await chmod(nodePath, 0o755);
-    for (const missing of native) {
+    for (const missing of [...native, "--remote-host-stdio", "remoteTaskContinuation"]) {
       await writeFile(
         serverPath,
-        [...legacy, ...native.filter((marker) => marker !== missing)].join("\n"),
+        [...legacy, ...native].filter((marker) => marker !== missing).join("\n"),
       );
       const decision = await checkServerBundleRequiredMarkers(backend, nodePath, serverPath);
       assert.equal(decision.shouldDeploy, true, missing);

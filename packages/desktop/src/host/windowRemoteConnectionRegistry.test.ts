@@ -2,12 +2,146 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { RemoteTarget } from "@lcode/shared";
 import { createWindowRemoteConnectionRegistry } from "./windowRemoteConnectionRegistry.js";
+import type { WindowRemoteConnectionCloseEvent } from "./windowRemoteConnectionRegistry.js";
 
 const targets: RemoteTarget[] = [
   { kind: "ssh", host: "example.invalid", username: "tester" },
   { kind: "wsl", distro: "TestDistro", user: "tester" },
   { kind: "docker", container: "test-container" },
 ];
+
+function disconnectedFixture() {
+  const closing = Promise.withResolvers<void>();
+  const attempts: {
+    close: (event: WindowRemoteConnectionCloseEvent) => void;
+    disposals: number;
+  }[] = [];
+  const disposeErrors: unknown[] = [];
+  let id = 0;
+  const registry = createWindowRemoteConnectionRegistry({
+    createId: () => `disconnected-${++id}`,
+    onConnectionDisposeError: (error) => disposeErrors.push(error),
+    connect: async () => {
+      const attempt = { close: (_event: WindowRemoteConnectionCloseEvent) => {}, disposals: 0 };
+      attempts.push(attempt);
+      return {
+        services: {},
+        onDidClose: (listener: typeof attempt.close) => {
+          attempt.close = listener;
+          return { dispose() {} };
+        },
+        dispose() {
+          attempt.disposals++;
+          return attempts[0] === attempt ? closing.promise : Promise.resolve();
+        },
+      };
+    },
+  });
+  const connect = (requestId: string, target = targets[0]!) =>
+    registry.connect({ requestId, target, remoteAssets: {} });
+  return { registry, attempts, closing, connect, disposeErrors };
+}
+
+const disconnected = { exitCode: -1, signal: null };
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+test("a disconnected transport is disposed immediately and same-device reconnect waits for it", async () => {
+  const f = disconnectedFixture();
+  const original = await f.connect("first");
+  f.attempts[0]!.close(disconnected);
+  assert.equal(f.registry.getSession(original.remoteSessionId)?.state, "disconnected");
+  const next = f.connect("next");
+  await flush();
+  assert.equal(f.attempts[0]!.disposals, 1, "the old handle cannot wait for window shutdown");
+  assert.equal(f.attempts.length, 1, "no new backend before old cleanup completes");
+  await f.connect("other-device", targets[1]!);
+  assert.equal(f.attempts.length, 2, "another device is independent");
+  f.closing.resolve();
+  const replacement = await next;
+  f.attempts[0]!.close(disconnected);
+  assert.equal(f.registry.getSession(replacement.remoteSessionId)?.state, "online");
+  await f.registry.dispose();
+  assert.deepEqual(
+    f.attempts.map((attempt) => attempt.disposals),
+    [1, 1, 1],
+  );
+});
+
+test("failed disconnected cleanup blocks replacement and remains visible at window shutdown", async () => {
+  const f = disconnectedFixture();
+  await f.connect("first");
+  f.attempts[0]!.close(disconnected);
+  const next = assert.rejects(f.connect("next"), /Resource cleanup failed/);
+  f.closing.reject(new Error("remote drain failed"));
+  await next;
+  assert.equal(f.attempts.length, 1);
+  assert.equal(f.disposeErrors.length, 1);
+  await assert.rejects(f.connect("retry"), /Resource cleanup failed/);
+  await assert.rejects(f.registry.dispose(), /Remote connection cleanup failed/);
+  assert.equal(f.attempts[0]!.disposals, 1);
+});
+
+test("cancelling a replacement waiting for transport cleanup never starts its backend", async () => {
+  const f = disconnectedFixture();
+  await f.connect("first");
+  f.attempts[0]!.close(disconnected);
+  const next = assert.rejects(f.connect("next"), /已取消/);
+  f.registry.cancelConnect("next");
+  await next;
+  f.closing.resolve();
+  await flush();
+  assert.equal(f.attempts.length, 1);
+  await f.registry.dispose();
+});
+
+test("window shutdown waits for disconnected cleanup after its logical session is removed", async () => {
+  const f = disconnectedFixture();
+  const original = await f.connect("first");
+  f.attempts[0]!.close(disconnected);
+  const removing = f.registry.disposeSession(original.remoteSessionId);
+  let stopped = false;
+  const stopping = f.registry.dispose().then(() => {
+    stopped = true;
+  });
+  await flush();
+  assert.equal(stopped, false);
+  f.closing.resolve();
+  await Promise.all([removing, stopping]);
+  assert.equal(f.attempts[0]!.disposals, 1);
+});
+
+test("a synchronous reconnect from the close notification waits for original disposal", async () => {
+  const gate = Promise.withResolvers<void>();
+  let listener: (event: WindowRemoteConnectionCloseEvent) => void = () => {};
+  let attempts = 0;
+  let id = 0;
+  let replacement: Promise<unknown> | undefined;
+  const registry = createWindowRemoteConnectionRegistry({
+    createId: () => `sync-${++id}`,
+    onSessionClosed: () => {
+      replacement = registry.connect({ requestId: "next", target: targets[0]!, remoteAssets: {} });
+    },
+    connect: async () => {
+      const first = ++attempts === 1;
+      return {
+        services: {},
+        onDidClose: (callback: typeof listener) => {
+          listener = callback;
+          return { dispose() {} };
+        },
+        dispose: () => (first ? gate.promise : Promise.resolve()),
+      };
+    },
+  });
+  await registry.connect({ requestId: "first", target: targets[0]!, remoteAssets: {} });
+  listener(disconnected);
+  await flush();
+  assert.equal(attempts, 1);
+  gate.resolve();
+  await replacement;
+  assert.equal(attempts, 2);
+  await registry.dispose();
+});
 
 test("workspace lookup preserves explicit logical sessions without weakening ambiguous legacy routing", async (t) => {
   for (const target of targets) {

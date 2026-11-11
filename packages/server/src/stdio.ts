@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Readable, Writable } from "node:stream";
 import {
   Emitter,
   VSBuffer,
@@ -26,19 +27,22 @@ import { PROVIDER_ACCOUNT_RELAY_CHANNEL } from "@lcode/shared";
  * In stdio mode, stdout is reserved exclusively for RPC data.
  * All logging must go through stderr.
  */
-export function wrapStdio(): ISocket {
+export function wrapStdio(
+  input: Readable = process.stdin,
+  output: Writable = process.stdout,
+): ISocket {
   const onData = new Emitter<VSBuffer>();
   const onClose = new Emitter<void>();
   const onEnd = new Emitter<void>();
 
-  process.stdin.on("data", (chunk: Buffer) => {
+  input.on("data", (chunk: Buffer) => {
     onData.fire(VSBuffer.wrap(new Uint8Array(chunk)));
   });
-  process.stdin.on("end", () => {
+  input.on("end", () => {
     onClose.fire();
     onEnd.fire();
   });
-  process.stdin.on("error", () => {
+  input.on("error", () => {
     onClose.fire();
     onEnd.fire();
   });
@@ -48,32 +52,31 @@ export function wrapStdio(): ISocket {
     onClose: onClose.event,
     onEnd: onEnd.event,
     write(buffer: VSBuffer) {
-      process.stdout.write(Buffer.from(buffer.buffer));
+      output.write(Buffer.from(buffer.buffer));
     },
     end() {
-      process.stdout.end();
+      output.end();
     },
     drain() {
       return new Promise<void>((resolve) => {
-        if (process.stdout.writableNeedDrain) {
-          process.stdout.once("drain", resolve);
+        if (output.writableNeedDrain) {
+          output.once("drain", resolve);
         } else {
           resolve();
         }
       });
     },
     dispose() {
-      process.stdin.destroy();
+      input.destroy();
     },
   };
 }
 
-export function createStdioServer(services: ServiceCollection) {
-  const socket = wrapStdio();
+export function createStdioServer(services: ServiceCollection, socket: ISocket = wrapStdio()) {
   const protocol = new SocketProtocol(socket);
   // 修复：反向 client 必须先监听，Desktop 在收到正向 Initialize 后才宣布 relay 就绪。
   const relayClient = new ChannelClient(protocol);
-  attachProviderAccountRelay(
+  const detachRelay = attachProviderAccountRelay(
     services,
     ProxyChannel.toService<ProviderAccountRelayService>(
       relayClient.getChannel(PROVIDER_ACCOUNT_RELAY_CHANNEL),
@@ -108,18 +111,20 @@ export function createStdioServer(services: ServiceCollection) {
     // 先同步摘掉 protocol listener，保证从这一刻起不再接收新的 service RPC；
     // connection scope 的异步退订完成后再关闭底层 stdio。
     channelServer.dispose();
+    detachRelay();
     relayClient.dispose();
     stopPromise = (async () => {
       try {
         await connectionScope?.dispose();
       } finally {
+        protocol.dispose();
         socket.dispose();
       }
     })();
     return stopPromise;
   };
   socket.onClose(() => {
-    void stop();
+    void stop().catch((error) => console.error("remote attachment cleanup failed", error));
   });
   return { stop };
 }
