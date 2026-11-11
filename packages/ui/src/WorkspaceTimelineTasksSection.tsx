@@ -1,7 +1,7 @@
 /* eslint-disable max-lines -- timeline 同时承载 Controller 列表查询与 scoped 任务操作分发，先集中保持链路清晰。 */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
-import type { LCodeTaskMeta } from "@lcode/shared";
+import type { LCodeTaskMeta, SidebarEntryRef } from "@lcode/shared";
 import { toast } from "@/components/ui/toast.js";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu.js";
 import { useGlobalTaskList } from "@/hooks/useGlobalTaskList.js";
@@ -37,6 +37,7 @@ interface TimelineTaskItemHandlers {
 }
 
 export interface SidebarTimelineGroup {
+  directEntry?: SidebarEntryRef;
   contextSectionId?: string;
   indent?: boolean;
   key: string;
@@ -668,6 +669,7 @@ export function WorkspaceTimelineTasksSection({
                       return (
                         <MemoTaskItem
                           key={itemKey}
+                          sidebarInsertionTarget={Boolean(group.directEntry)}
                           workspacePath={item.workspacePath}
                           remoteSessionId={workspaceServices.remoteSessionId}
                           task={item}

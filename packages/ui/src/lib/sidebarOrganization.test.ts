@@ -11,6 +11,7 @@ import {
   invertSidebarMutations,
   normalizeSidebarSelection,
   sidebarInsertionIndex,
+  sidebarSectionMoveIndex,
 } from "./sidebarOrganization.js";
 
 const project: SidebarEntryRef = { kind: "project", workspacePath: "/repo" };
@@ -92,4 +93,32 @@ test("dropping an earlier item before a later item uses the order after removing
   assert.equal(sidebarInsertionIndex(entries, [project], chat), 1);
   assert.equal(sidebarInsertionIndex(entries, [chat], project), 0);
   assert.equal(sidebarInsertionIndex(entries, [project], project), null);
+});
+
+test("focused section moves use visible neighbors while preserving hidden sections", () => {
+  const sections = ["hidden-first", "a", "hidden-middle", "b", "hidden-last"].map((id) => ({ id }));
+  assert.equal(sidebarSectionMoveIndex(sections, ["a", "b"], "b", "up"), 1);
+  assert.equal(sidebarSectionMoveIndex(sections, ["a", "b"], "a", "down"), 3);
+  assert.equal(sidebarSectionMoveIndex(sections, ["a", "b"], "b", "top"), 1);
+  assert.equal(sidebarSectionMoveIndex(sections, ["a", "b"], "a", "bottom"), 3);
+  for (const direction of ["up", "down", "top", "bottom"] as const)
+    assert.equal(sidebarSectionMoveIndex(sections, ["b"], "b", direction), null);
+  assert.equal(sidebarSectionMoveIndex(sections, ["a", "b"], "a", "up"), null);
+  assert.equal(sidebarSectionMoveIndex(sections, ["a", "b"], "b", "down"), null);
+  assert.equal(sidebarSectionMoveIndex(sections, ["a", "b"], "hidden-middle", "up"), null);
+  const before = {
+    ...emptySidebarOrganization(),
+    sections: sections.map((section) => ({ ...section, title: section.id, entries: [] })),
+  };
+  const after = applySidebarMutations(before, [
+    {
+      type: "reorder",
+      sectionId: "b",
+      index: sidebarSectionMoveIndex(sections, ["a", "b"], "b", "up")!,
+    },
+  ]);
+  assert.deepEqual(
+    after.sections.map((section) => section.id),
+    ["hidden-first", "b", "a", "hidden-middle", "hidden-last"],
+  );
 });

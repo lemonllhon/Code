@@ -37,10 +37,12 @@ export function SidebarOrganizeChoices(props: SidebarOrganizeChoicesProps) {
     </>
   ) : (
     <>
+      <div className="px-2 py-1 text-ui-xs text-foreground-subtle">{text("chatSort")}</div>
       {(["updated", "created"] as const).map((value) =>
         choice(text(value), props.sortBy === value, () => props.setSortBy(value)),
       )}
       <div role="separator" className="my-1 border-t border-border" />
+      <div className="px-2 py-1 text-ui-xs text-foreground-subtle">{text("chatLayout")}</div>
       {([false, true] as const).map((value) =>
         choice(text(value ? "dates" : "compact"), props.dates === value, () =>
           props.setDates(value),

@@ -10,6 +10,8 @@ import {
 import { taskSidebarRef } from "@/lib/sidebarOrganization.js";
 import { projectSidebarFocus, sidebarTaskSourceLabels } from "./sidebarFocusProjection.js";
 import type { SidebarCatalogItem } from "@/hooks/useSidebarOrganization.js";
+import { attachTaskListRowActivity } from "@/v4/taskListRowActivity.js";
+import { sidebarSectionTimeline } from "./sidebarSectionTimeline.js";
 
 test("focus inherits container chats once, respects explicit placement and keeps original snapshot", () => {
   const origin = { workspacePath: "/fixture/repo" };
@@ -83,4 +85,115 @@ test("focus inherits container chats once, respects explicit placement and keeps
     { ref: tree, label: "远程修复", detail: "远程工作树" },
   ]);
   assert.equal(labels.get(sidebarEntryKey(taskSidebarRef(tasks[2]!))), "远程修复 · 远程工作树");
+});
+
+test("chat focus sorts inherited slots across containers while direct tasks keep manual positions", () => {
+  const origin = { workspacePath: "/fixture/repo" };
+  const remote = {
+    ...origin,
+    workspaceIdentity: buildRemoteWorkspaceIdentity(origin.workspacePath, {
+      kind: "ssh",
+      host: "example.invalid",
+      username: "fixture",
+      port: 22,
+    }),
+  };
+  const project: SidebarEntryRef = { kind: "project", ...origin };
+  const tree: SidebarEntryRef = { kind: "worktree", origin: remote, bindingId: "tree" };
+  const tasks = [
+    { ...origin, taskId: "same", createdAt: 40, updatedAt: 10 },
+    { ...origin, taskId: "anchor", createdAt: 50, updatedAt: 50 },
+    { ...remote, taskId: "same", createdAt: 10, updatedAt: 40 },
+    { ...origin, taskId: "second-anchor", createdAt: 60, updatedAt: 60 },
+  ] as LCodeTaskMeta[];
+  const catalog = tasks.map((task) => ({
+    ref: taskSidebarRef(task),
+    label: task.taskId,
+    detail: "fixture",
+    naturalParent: task.workspaceIdentity ? tree : project,
+  }));
+  const snapshot = {
+    ...emptySidebarOrganization(),
+    sections: [
+      {
+        id: "mixed",
+        title: "Mixed",
+        entries: [project, taskSidebarRef(tasks[1]!), tree, taskSidebarRef(tasks[3]!)],
+      },
+    ],
+  };
+  const before = structuredClone(snapshot);
+  const updated = projectSidebarFocus("chats", snapshot, catalog, tasks, undefined, "updated");
+  assert.deepEqual(updated.sections[0]!.entries, [
+    taskSidebarRef(tasks[2]!),
+    taskSidebarRef(tasks[1]!),
+    taskSidebarRef(tasks[0]!),
+    taskSidebarRef(tasks[3]!),
+  ]);
+  const created = projectSidebarFocus("chats", snapshot, catalog, tasks, undefined, "created");
+  assert.deepEqual(created.sections[0]!.entries, [
+    taskSidebarRef(tasks[0]!),
+    taskSidebarRef(tasks[1]!),
+    taskSidebarRef(tasks[2]!),
+    taskSidebarRef(tasks[3]!),
+  ]);
+  const running = tasks.map((task, index) =>
+    index === 0
+      ? attachTaskListRowActivity(task, {
+          phase: "running",
+          lastActivityAt: 10,
+          hasBackgroundWork: false,
+        })
+      : task,
+  );
+  assert.deepEqual(
+    projectSidebarFocus("chats", snapshot, catalog, running, undefined, "updated").sections[0]!
+      .entries,
+    created.sections[0]!.entries,
+  );
+  assert.deepEqual(
+    snapshot,
+    before,
+    "projection must never write time order into manual placement",
+  );
+  assert.deepEqual(updated.chats, [], "same task id on different identities must stay distinct");
+});
+
+test("date groups respect direct chat anchors and retain unique keys across repeated date buckets", () => {
+  const now = new Date(2026, 10, 11, 12).getTime();
+  const tasks = ["first", "direct", "second", "older"].map((taskId, index) => ({
+    taskId,
+    workspacePath: "/fixture/repo",
+    createdAt: now,
+    updatedAt: index === 3 ? now - 86400000 : now,
+  })) as LCodeTaskMeta[];
+  const refs = tasks.map(taskSidebarRef);
+  const section = { id: "mixed", title: "Mixed", entries: refs };
+  const byKey = new Map(tasks.map((task) => [sidebarEntryKey(taskSidebarRef(task)), task]));
+  const placement = new Set([sidebarEntryKey(refs[1]!)]);
+  const groups = sidebarSectionTimeline(section, byKey, placement, {
+    dates: true,
+    sortBy: "updated",
+    locale: "zh-CN",
+    now,
+  });
+  assert.deepEqual(
+    groups.flatMap((group) => ("ref" in group ? [group.ref] : group.items.map(taskSidebarRef))),
+    refs,
+  );
+  assert.deepEqual(
+    groups.flatMap((group) => ("ref" in group ? [] : [group.label?.kind])),
+    ["today", "today", "yesterday"],
+  );
+  const keys = groups.flatMap((group) => ("ref" in group ? [] : [group.key]));
+  assert.equal(new Set(keys).size, keys.length);
+  assert.deepEqual(
+    sidebarSectionTimeline(section, byKey, placement, {
+      dates: false,
+      sortBy: "created",
+      locale: "en-US",
+      now,
+    }).map((group) => ("ref" in group ? "anchor" : group.items.map((task) => task.taskId))),
+    [["first"], "anchor", ["second", "older"]],
+  );
 });

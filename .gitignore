@@ -127,6 +127,8 @@ nul
 !/packages/web/test/project-delete-archive.test.mjs
 !/packages/web/test/project-sidebar-removal.test.mjs
 !/packages/web/test/sidebar-context-menu-review.test.mjs
+!/packages/web/test/sidebar-sorting.test.mjs
+!/packages/web/test/sidebar-sorting-mobile.test.mjs
 !/packages/web/test/remote-directory-picker.test.mjs
 !/packages/web/test/provider-privacy-observations.test.mjs
 !/packages/web/test/session-migration.test.mjs

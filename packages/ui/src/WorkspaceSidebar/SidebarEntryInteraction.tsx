@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { Slot } from "radix-ui";
 import { sidebarEntryKey, sidebarEntryRefSchema, type SidebarEntryRef } from "@lcode/shared";
 import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
 import { useSidebarText } from "./sidebarText.js";
@@ -8,9 +9,11 @@ import { Checkbox } from "@/components/ui/checkbox.js";
 export function SidebarEntryInteraction({
   entry,
   children,
+  asChild = false,
 }: {
   entry: SidebarEntryRef;
   children: ReactNode;
+  asChild?: boolean;
 }) {
   const organization = useSidebarOrganization();
   const [over, setOver] = useState(false);
@@ -18,10 +21,11 @@ export function SidebarEntryInteraction({
   const selected = organization?.selected.some(
     (item) => sidebarEntryKey(item) === sidebarEntryKey(entry),
   );
+  const Comp = asChild ? Slot.Root : "div";
   return (
-    <div
-      className={`relative flex min-w-0 items-start rounded-lg ${selected ? "bg-selected" : ""} ${over ? "border-t-2 border-brand" : ""}`}
-      data-sidebar-entry={sidebarEntryKey(entry)}
+    <Comp
+      className={`${asChild ? "" : "relative flex min-w-0 items-start rounded-lg"} ${selected ? "bg-selected" : ""} ${over ? "border-t-2 border-brand" : ""}`}
+      data-sidebar-entry={asChild ? undefined : sidebarEntryKey(entry)}
       data-sidebar-ref={JSON.stringify(entry)}
       onClickCapture={(event) => {
         if (
@@ -107,15 +111,22 @@ export function SidebarEntryInteraction({
         }
       }}
     >
-      {organization?.batch ? (
-        <Checkbox
-          aria-label={`${text("selected")} ${organization.catalog.find((item) => sidebarEntryKey(item.ref) === sidebarEntryKey(entry))?.label ?? ""}`}
-          checked={Boolean(selected)}
-          onCheckedChange={() => organization.select(entry)}
-          className="ml-2 mt-2 size-3.5 shrink-0"
-        />
-      ) : null}
-      <div className="min-w-0 flex-1">{children}</div>
-    </div>
+      {/* 会话行已有选择与拖出 owner；这里只补同一 move 命令的插入落点，避免重复复选框。 */}
+      {asChild ? (
+        children
+      ) : (
+        <>
+          {organization?.batch ? (
+            <Checkbox
+              aria-label={`${text("selected")} ${organization.catalog.find((item) => sidebarEntryKey(item.ref) === sidebarEntryKey(entry))?.label ?? ""}`}
+              checked={Boolean(selected)}
+              onCheckedChange={() => organization.select(entry)}
+              className="ml-2 mt-2 size-3.5 shrink-0"
+            />
+          ) : null}
+          <div className="min-w-0 flex-1">{children}</div>
+        </>
+      )}
+    </Comp>
   );
 }

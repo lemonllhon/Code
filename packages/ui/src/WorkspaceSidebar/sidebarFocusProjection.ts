@@ -2,6 +2,7 @@ import { sidebarEntryKey, type LCodeTaskMeta, type SidebarOrganization } from "@
 import type { SidebarCatalogItem } from "@/hooks/useSidebarOrganization.js";
 import type { SidebarContentFocus } from "@/lib/sidebarTaskPreferences.js";
 import { taskSidebarRef } from "@/lib/sidebarOrganization.js";
+import { compareLCodeTaskListItems } from "@/lib/taskListOrdering.js";
 
 /** 专注只投影导航，独立会话引用优先于容器继承，不能重复出现或写回组织事实。 */
 export function projectSidebarFocus(
@@ -10,6 +11,7 @@ export function projectSidebarFocus(
   catalog: SidebarCatalogItem[],
   tasks: LCodeTaskMeta[],
   inactiveScopes?: ReadonlySet<string>,
+  sortBy: "created" | "updated" = "updated",
 ) {
   const explicit = new Set(
     snapshot.sections.flatMap((section) => section.entries.map(sidebarEntryKey)),
@@ -42,6 +44,22 @@ export function projectSidebarFocus(
       }),
     }))
     .filter((section) => focus === "all" || section.entries.length > 0);
+  if (focus === "chats") {
+    for (const section of sections) {
+      // 中文依据：按容器 flatMap 会把较新的另一来源排在后面；只重排继承槽位，显式会话保留手动位置。
+      const inherited = section.entries
+        .filter((ref) => !explicit.has(sidebarEntryKey(ref)))
+        .sort((left, right) => {
+          const a = uniqueTasks.get(sidebarEntryKey(left));
+          const b = uniqueTasks.get(sidebarEntryKey(right));
+          return a && b ? compareLCodeTaskListItems(a, b, sortBy) : 0;
+        });
+      let index = 0;
+      section.entries = section.entries.map((ref) =>
+        explicit.has(sidebarEntryKey(ref)) ? ref : inherited[index++]!,
+      );
+    }
+  }
   const placed = new Set(sections.flatMap((section) => section.entries.map(sidebarEntryKey)));
   return {
     sections,

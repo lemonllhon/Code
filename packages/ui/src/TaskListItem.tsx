@@ -2,6 +2,7 @@ import { sidebarEntryKey } from "@lcode/shared";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu.js";
 import { SidebarPlacementItems } from "@/WorkspaceSidebar/SidebarPlacementItems.js";
+import { SidebarEntryInteraction } from "@/WorkspaceSidebar/SidebarEntryInteraction.js";
 import { taskSidebarRef } from "@/lib/sidebarOrganization.js";
 import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
 /* eslint-disable max-lines -- task item 同时承载默认列表和 timeline 两行布局的共享交互，先保持动作链路集中避免归档/置顶回归。 */
@@ -71,6 +72,7 @@ type TaskListItemIntl = {
 };
 
 interface TaskListItemProps {
+  sidebarInsertionTarget?: boolean;
   workspacePath: string;
   remoteSessionId?: string;
   task: LCodeTaskMeta;
@@ -130,6 +132,7 @@ function areTaskListItemTaskFieldsEqual(left: LCodeTaskMeta, right: LCodeTaskMet
 
 function areTaskListItemPropsEqual(left: TaskListItemProps, right: TaskListItemProps) {
   return (
+    left.sidebarInsertionTarget === right.sidebarInsertionTarget &&
     left.workspacePath === right.workspacePath &&
     left.remoteSessionId === right.remoteSessionId &&
     areTaskListItemTaskFieldsEqual(left.task, right.task) &&
@@ -156,6 +159,7 @@ function areTaskListItemPropsEqual(left: TaskListItemProps, right: TaskListItemP
 }
 
 export const MemoTaskItem = memo(function TaskListItem({
+  sidebarInsertionTarget = false,
   workspacePath,
   remoteSessionId,
   task,
@@ -293,11 +297,12 @@ export const MemoTaskItem = memo(function TaskListItem({
   }, [onSelectTask, task.taskId]);
   const handleDragStart = useCallback(
     (event: React.DragEvent<HTMLLIElement>) => {
-      if (!canDragToWorkbench && !canDragToSessionReference) {
+      // 中文依据：只有侧栏组织能力时也必须允许拖动；不能被工作台/引用能力门禁提前取消。
+      if (!canDragToWorkbench && !canDragToSessionReference && !organization?.writable) {
         event.preventDefault();
         return;
       }
-      event.dataTransfer.effectAllowed = "copy";
+      event.dataTransfer.effectAllowed = organization?.writable ? "copyMove" : "copy";
       clearActiveWorkbenchSessionDragPayload();
       const workbenchPayload = {
         kind: "lcode/session" as const,
@@ -353,6 +358,7 @@ export const MemoTaskItem = memo(function TaskListItem({
     [
       canDragToSessionReference,
       canDragToWorkbench,
+      organization?.writable,
       remoteSessionId,
       task.taskId,
       task.workspaceIdentity,
@@ -593,7 +599,7 @@ export const MemoTaskItem = memo(function TaskListItem({
   // 触屏端的错误、未读和 loading 状态会被 Pin 永久替换。
   const shouldRenderPinAction =
     showPinAction && (showPinnedState || shouldSuppressWorkspaceTaskMetadata);
-  return (
+  const row = (
     <li
       ref={itemRef}
       data-testid={testId(TID_TASK_ITEM, task.taskId)}
@@ -893,6 +899,14 @@ export const MemoTaskItem = memo(function TaskListItem({
         </div>
       )}
     </li>
+  );
+  // 中文依据：插入落点必须落到实际 li，不能在 ul 中额外套 div 或重复处理会话选择与右键。
+  return sidebarInsertionTarget ? (
+    <SidebarEntryInteraction entry={taskSidebarRef(task)} asChild>
+      {row}
+    </SidebarEntryInteraction>
+  ) : (
+    row
   );
 }, areTaskListItemPropsEqual);
 

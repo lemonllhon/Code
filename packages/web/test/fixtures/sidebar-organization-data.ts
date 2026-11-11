@@ -7,6 +7,7 @@ export function createSidebarFixtureData(
   origin: string,
   identity: string,
   target: Parameters<typeof buildRemoteWorkspaceIdentity>[1],
+  variedTimes = false,
 ) {
   const now = Date.now();
   const tasks = [
@@ -30,13 +31,13 @@ export function createSidebarFixtureData(
     },
     { taskId: "pinned", title: "置顶会话", pinnedAt: now },
     { taskId: "independent", title: "独立讨论", workspacePath: "/fixture/conversations" },
-  ].map((task) => ({
+  ].map((task, index) => ({
     workspacePath: origin,
     provider: "glm",
     mode: "edit",
     status: "completed",
-    createdAt: now - 86400000,
-    updatedAt: now,
+    createdAt: now - 86400000 - (variedTimes ? index * 1000 : 0),
+    updatedAt: now - (variedTimes ? (10 - index) * 1000 : 0),
     traceId: `fixture-${task.taskId}`,
     ...task,
   })) as SidebarFixtureTask[];

@@ -215,8 +215,19 @@ export function useSidebarWorktrees(tabs: WorkspaceTabState[]): SidebarWorktrees
         const loadingScopeKeys = previous.loadingScopeKeys.filter(
           (key) => currentKeys.has(key) && !updatedKeys.has(key),
         );
+        // 中文依据：局部刷新先保留其它来源再追加结果会让未手排的树换位；
+        // 按完整身份保留已有投影槽位，仅把新 binding 追加，删除仍以 owner 结果为准。
+        const orderedEntries = previous.entries.flatMap((entry) => {
+          const key = JSON.stringify([
+            entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath,
+            entry.binding.id,
+          ]);
+          const next = entries.get(key);
+          entries.delete(key);
+          return next ? [next] : [];
+        });
         return {
-          entries: [...entries.values()],
+          entries: [...orderedEntries, ...entries.values()],
           loading: loadingScopeKeys.length > 0,
           loadingScopeKeys,
           failures,

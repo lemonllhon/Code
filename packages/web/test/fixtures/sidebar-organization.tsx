@@ -51,7 +51,12 @@ const target = params.has("wsl")
   : { kind: "ssh" as const, host: "example.invalid", username: "fixture", port: 22 };
 const identity = buildRemoteWorkspaceIdentity(origin, target);
 const savedHistory = params.has("saved-history");
-let { tasks, bindings, tabs, facts } = createSidebarFixtureData(origin, identity, target);
+let { tasks, bindings, tabs, facts } = createSidebarFixtureData(
+  origin,
+  identity,
+  target,
+  params.has("sorting"),
+);
 let snapshot: SidebarOrganization =
   JSON.parse(localStorage.getItem("sidebar-fixture-organization") || "null") ??
   emptySidebarOrganization();

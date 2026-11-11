@@ -94,3 +94,26 @@ export function sidebarInsertionIndex(
     .findIndex((entry) => sidebarEntryKey(entry) === sidebarEntryKey(target));
   return index < 0 ? null : index;
 }
+
+export function sidebarSectionMoveIndex(
+  sections: readonly { id: string }[],
+  visibleIds: readonly string[],
+  sectionId: string,
+  direction: "up" | "down" | "top" | "bottom",
+): number | null {
+  const visible = new Set(visibleIds);
+  const neighbors = sections.filter((section) => visible.has(section.id));
+  const index = neighbors.findIndex((section) => section.id === sectionId);
+  if (index < 0) return null;
+  const target =
+    direction === "up"
+      ? index - 1
+      : direction === "down"
+        ? index + 1
+        : direction === "top"
+          ? 0
+          : neighbors.length - 1;
+  if (target < 0 || target >= neighbors.length || target === index) return null;
+  // 中文依据：专注隐藏分区仍占完整索引；以可见邻居换算目标，不能回写过滤后的分区数组。
+  return sections.findIndex((section) => section.id === neighbors[target]!.id);
+}

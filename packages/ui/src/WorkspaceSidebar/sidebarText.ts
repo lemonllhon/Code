@@ -125,6 +125,8 @@ const labels = {
   newSection: ["新建分区", "New section"],
   batch: ["批量整理", "Organize multiple items"],
   filter: ["筛选和排序", "Filter and sort"],
+  chatSort: ["会话排序", "Chat order"],
+  chatLayout: ["会话排列", "Chat layout"],
   updated: ["最近更新", "Recently updated"],
   created: ["最近创建", "Recently created"],
   compact: ["紧凑列表", "Compact list"],

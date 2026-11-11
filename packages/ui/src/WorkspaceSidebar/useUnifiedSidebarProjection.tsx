@@ -14,7 +14,7 @@ import { taskSidebarRef } from "@/lib/sidebarOrganization.js";
 import { groupTaskTimelineItems } from "@/lib/taskTimelineGroups.js";
 import { SidebarEntryInteraction } from "./SidebarEntryInteraction.js";
 import { SidebarSectionHeader } from "./SidebarSectionHeader.js";
-import { SidebarUnavailableEntry, unavailableSidebarGroup } from "./SidebarUnavailableEntry.js";
+import { unavailableSidebarGroup } from "./SidebarUnavailableEntry.js";
 import { WorktreeSidebarRow } from "./WorktreeSidebarRow.js";
 import { Button } from "@/components/ui/button.js";
 import { useSidebarText } from "./sidebarText.js";
@@ -23,6 +23,8 @@ import { ExecutionSetSidebarRow } from "./ExecutionSetSidebarRow.js";
 import type { UnifiedSidebarTreeProps } from "./UnifiedSidebarTree.js";
 import type { SidebarContentFocus } from "@/lib/sidebarTaskPreferences.js";
 import { projectSidebarFocus } from "./sidebarFocusProjection.js";
+import { sidebarSectionTimeline } from "./sidebarSectionTimeline.js";
+import { SidebarFocusEmpty } from "./SidebarFocusEmpty.js";
 import { useSidebarSystemActions } from "./useSidebarSystemActions.js";
 import { SidebarProjectEntry } from "./SidebarProjectEntry.js";
 import type { SidebarExecutionSetsResult } from "@/hooks/useSidebarExecutionSets.js";
@@ -105,14 +107,22 @@ export function useUnifiedSidebarProjection({
       />
     );
   };
-  const rootIndex = (ref: SidebarEntryRef) => {
-    const index = organization.snapshot.rootOrders.findIndex(
-      (item) => sidebarEntryKey(item) === sidebarEntryKey(ref),
-    );
-    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
-  };
+  const rootIndexes = new Map(
+    organization.snapshot.rootOrders.map((ref, index) => [sidebarEntryKey(ref), index]),
+  );
+  const rootIndex = (ref: SidebarEntryRef) =>
+    rootIndexes.get(sidebarEntryKey(ref)) ?? Number.MAX_SAFE_INTEGER;
   const buildGroups = (tasks: LCodeTaskMeta[]): SidebarTimelineGroup[] => {
     const groups: SidebarTimelineGroup[] = [];
+    const projected = projectSidebarFocus(
+      focus,
+      organization.snapshot,
+      catalog,
+      tasks,
+      inactiveScopes,
+      sortBy,
+    );
+    const visibleSectionIds = projected.sections.map((section) => section.id);
     const header = (
       id: string,
       title: string,
@@ -129,6 +139,7 @@ export function useUnifiedSidebarProjection({
             open={isOpen(id)}
             toggle={() => toggle(id)}
             section={section}
+            visibleSectionIds={visibleSectionIds}
             actions={actions}
             testId={
               id === "projects"
@@ -272,38 +283,39 @@ export function useUnifiedSidebarProjection({
           );
       } else {
         const task = tasks.find((item) => sidebarEntryKey(taskSidebarRef(item)) === key);
-        if (task) groups.push({ key, label: null, items: [task] });
-        else if (explicit && !trees.lookup.has(scopeKey(ref.workspace)))
+        if (task)
           groups.push({
             key,
             label: null,
-            items: [],
-            header: (
-              <SidebarUnavailableEntry
-                entry={ref}
-                label={
-                  catalog.find((item) => sidebarEntryKey(item.ref) === key)?.label || ref.taskId
-                }
-              />
-            ),
+            items: [task],
+            directEntry: placement.has(key) ? ref : undefined,
           });
+        else if (explicit && !trees.lookup.has(scopeKey(ref.workspace)))
+          groups.push(
+            unavailableSidebarGroup(
+              ref,
+              catalog.find((item) => sidebarEntryKey(item.ref) === key)?.label || ref.taskId,
+            ),
+          );
       }
     };
-    const projected = projectSidebarFocus(
-      focus,
-      organization.snapshot,
-      catalog,
-      tasks,
-      inactiveScopes,
-    );
+    const taskByKey = new Map(tasks.map((task) => [sidebarEntryKey(taskSidebarRef(task)), task]));
     for (const section of projected.sections) {
       const first = groups.length;
-      header(
-        section.id,
-        section.title,
-        organization.snapshot.sections.find((item) => item.id === section.id),
-      );
-      if (isOpen(section.id)) for (const ref of section.entries) addEntry(ref, true);
+      const original = organization.snapshot.sections.find((item) => item.id === section.id);
+      header(section.id, section.title, original);
+      if (isOpen(section.id)) {
+        if (focus === "chats") {
+          for (const item of sidebarSectionTimeline(section, taskByKey, placement, {
+            dates,
+            sortBy,
+            now: Date.now(),
+            locale,
+          }))
+            if ("ref" in item) addEntry(item.ref, true);
+            else groups.push(item);
+        } else for (const ref of section.entries) addEntry(ref, true);
+      }
       for (const group of groups.slice(first)) group.contextSectionId = section.id;
     }
     const rootProjects = projects
@@ -381,17 +393,7 @@ export function useUnifiedSidebarProjection({
         key: "focus-empty",
         label: null,
         items: [],
-        header: (
-          <div
-            role="status"
-            className="flex flex-col items-center gap-2 px-3 py-6 text-ui-sm text-foreground-subtle"
-          >
-            <p>{text("noItems")}</p>
-            <Button variant="ghost" size="sm" onClick={() => setFocus("all")}>
-              {text("showAll")}
-            </Button>
-          </div>
-        ),
+        header: <SidebarFocusEmpty showAll={() => setFocus("all")} />,
       });
     return groups;
   };

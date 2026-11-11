@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu.js";
 import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
 import { useSidebarText } from "./sidebarText.js";
+import { sidebarSectionMoveIndex } from "@/lib/sidebarOrganization.js";
 
 export interface SidebarHeaderAction {
   label: string;
@@ -70,6 +71,7 @@ export function SidebarSectionHeader({
   open,
   toggle,
   section,
+  visibleSectionIds,
   actions = [],
   children,
   testId,
@@ -78,6 +80,7 @@ export function SidebarSectionHeader({
   open: boolean;
   toggle(): void;
   section?: SidebarSection;
+  visibleSectionIds?: readonly string[];
   actions?: SidebarHeaderAction[];
   children?: ReactNode;
   testId?: string;
@@ -85,8 +88,15 @@ export function SidebarSectionHeader({
   const organization = useSidebarOrganization();
   const text = useSidebarText();
   const [drop, setDrop] = useState(false);
-  const index = organization?.snapshot.sections.findIndex((item) => item.id === section?.id) ?? 0;
-  const total = organization?.snapshot.sections.length ?? 0;
+  const sections = organization?.snapshot.sections ?? [];
+  const visibleIds = visibleSectionIds ?? sections.map((item) => item.id);
+  const moveIndex = (direction: "up" | "down" | "top" | "bottom") =>
+    section ? sidebarSectionMoveIndex(sections, visibleIds, section.id, direction) : null;
+  const move = (direction: "up" | "down" | "top" | "bottom") => {
+    const index = moveIndex(direction);
+    if (section && index !== null)
+      void organization?.run([{ type: "reorder", sectionId: section.id, index }]);
+  };
   const writable = organization?.writable;
   const items: SidebarHeaderAction[] =
     section && organization
@@ -120,27 +130,23 @@ export function SidebarSectionHeader({
           {
             label: text("up"),
             separator: true,
-            disabled: !writable || index === 0,
-            run: () =>
-              void organization.run([{ type: "reorder", sectionId: section.id, index: index - 1 }]),
+            disabled: !writable || moveIndex("up") === null,
+            run: () => move("up"),
           },
           {
             label: text("down"),
-            disabled: !writable || index === total - 1,
-            run: () =>
-              void organization.run([{ type: "reorder", sectionId: section.id, index: index + 1 }]),
+            disabled: !writable || moveIndex("down") === null,
+            run: () => move("down"),
           },
           {
             label: text("top"),
-            disabled: !writable || index === 0,
-            run: () =>
-              void organization.run([{ type: "reorder", sectionId: section.id, index: 0 }]),
+            disabled: !writable || moveIndex("top") === null,
+            run: () => move("top"),
           },
           {
             label: text("bottom"),
-            disabled: !writable || index === total - 1,
-            run: () =>
-              void organization.run([{ type: "reorder", sectionId: section.id, index: total - 1 }]),
+            disabled: !writable || moveIndex("bottom") === null,
+            run: () => move("bottom"),
           },
           ...(section.entries.length
             ? [

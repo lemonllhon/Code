@@ -25,6 +25,7 @@ export function SidebarSortContextMenu({
       <ContextMenuSub>
         <ContextMenuSubTrigger>{text("filter")}</ContextMenuSubTrigger>
         <ContextMenuSubContent>
+          <div className="px-2 py-1 text-ui-xs text-foreground-subtle">{text("chatSort")}</div>
           {(["updated", "created"] as const).map((value) => (
             <ContextMenuItem key={value} onSelect={() => setSortBy(value)}>
               <Check className={`size-3 ${sortBy === value ? "" : "invisible"}`} />
@@ -32,6 +33,7 @@ export function SidebarSortContextMenu({
             </ContextMenuItem>
           ))}
           <ContextMenuSeparator />
+          <div className="px-2 py-1 text-ui-xs text-foreground-subtle">{text("chatLayout")}</div>
           {([false, true] as const).map((value) => (
             <ContextMenuItem key={String(value)} onSelect={() => setDates(value)}>
               <Check className={`size-3 ${dates === value ? "" : "invisible"}`} />
