@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- 工作树 UI 夹具集中维护创建、删除、命名与侧边栏重排场景，保持真实 Root hook 的状态流转路径。 */
 import {
   createWorktreeCreationFixture,
   createWorktreeManagementFixture,
