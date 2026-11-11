@@ -1,4 +1,7 @@
-import { createWorktreeCreationFixture } from "./worktree-creation-fixture.js";
+import {
+  createWorktreeCreationFixture,
+  createWorktreeManagementFixture,
+} from "./worktree-creation-fixture.js";
 import { validateFixtureCandidate } from "./worktree-validation-fixture.js";
 import { createWorktreeBranchFixture } from "./worktree-branch-deletion.js";
 import { createWorktreeLifecycleFixture } from "./worktree-lifecycle-fixture.js";
@@ -7,7 +10,6 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, WorktreeBinding, WorktreeIntegration } from "@lcode/services";
 import type { AppSettings, GitRepositorySummary } from "@lcode/shared";
-import { DEFAULT_WORKTREE_MANAGEMENT_SETTINGS } from "@lcode/shared";
 import { WorktreeBadge } from "@/worktree/WorktreeBadge.js";
 import { WorktreeFixtureProviders } from "./worktree-fixture-providers.js";
 import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
@@ -64,6 +66,10 @@ const binding: WorktreeBinding = {
   updatedAt: "2026-01-01",
 };
 const calls: { method: string; params: unknown }[] = [];
+if (new URLSearchParams(location.search).has("missingCheckout")) {
+  binding.status = "missing";
+  binding.health = { kind: "missing", message: "Checkout removed outside LCode" };
+}
 const creationService = createWorktreeCreationFixture(binding, calls);
 const candidate = "c".repeat(40);
 const createFixtureIntegration = (): WorktreeIntegration => ({
@@ -118,6 +124,7 @@ const fixture = {
   chooseScope: (_identity?: string) => {},
   chooseTask: (_task: string | null) => {},
   hideDraft: () => {},
+  openSettings: (_action?: "create" | "delete") => {},
   settings: () => settings,
   chooseDraft: (intent: { mode?: "local" | "worktree"; baseRef?: string }) =>
     useDraftExecutionStore.getState().choose(origin, intent),
@@ -221,7 +228,7 @@ const services = {
   },
   worktreeService: {
     ...creationService,
-    getManagementSettings: async () => ({ ...DEFAULT_WORKTREE_MANAGEMENT_SETTINGS }),
+    ...createWorktreeManagementFixture(calls),
     getIntegration: async () => structuredClone(operation),
     integrate: async (params: {
       requestId: string;

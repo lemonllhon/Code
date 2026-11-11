@@ -1,6 +1,8 @@
 # Worktree service
 
 Independent `createWorkspace` and `attachWorkspace` share this owner and durable binding store.
+Management nameLanguage is an optional additive zh/en preference (default zh), inherited by scope.
+Only CLI naming metadata requests receive it; existing bindings and explicit names stay frozen.
 Standalone bindings use a worktree owner, never a synthetic session. Session admission registers
 its own alias before execution. External attachments are explicitly excluded from managed
 archive, deletion and retention. Creation options, health projection and scoped retention

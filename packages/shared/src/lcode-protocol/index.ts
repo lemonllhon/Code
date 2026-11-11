@@ -3755,6 +3755,7 @@ export const lcodeProtocolMethods = {
   executionSetResolveExecution: "executionSet/resolveExecution",
   worktreePrepareRepair: "worktree/prepareRepair",
   worktreeCompleteRepair: "worktree/completeRepair",
+  // includeNameLanguage 请求仅附带目标 Host 的命名偏好；既有绑定/identity 语义不变。
   worktreeGetBinding: "worktree/getBinding",
   checkoutAcquireWriter: "checkout/acquireWriter",
   checkoutReleaseWriter: "checkout/releaseWriter",

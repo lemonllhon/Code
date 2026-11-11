@@ -1,4 +1,7 @@
 export const worktreeFlexibilityZhCN: Record<string, string> = {
+  "settings.worktrees.nameLanguage": "自动生成工作树名称",
+  "settings.worktrees.nameLanguageDescription":
+    "选择以后自动生成名称的语言；已有分支和手动名称保持不变。",
   "worktree.flex.create": "新建工作树",
   "worktree.flex.attach": "接入已有工作树",
   "worktree.flex.kind": "创建方式",
@@ -51,6 +54,9 @@ export const worktreeFlexibilityZhCN: Record<string, string> = {
   "worktree.health.unavailable": "工作树检查失败，请查看原因并重试。",
 };
 export const worktreeFlexibilityEnUS: Record<string, string> = {
+  "settings.worktrees.nameLanguage": "Generated worktree name language",
+  "settings.worktrees.nameLanguageDescription":
+    "Language for future generated names. Existing branches and manual names stay unchanged.",
   "worktree.flex.create": "Create worktree",
   "worktree.flex.attach": "Attach existing worktree",
   "worktree.flex.kind": "Creation method",

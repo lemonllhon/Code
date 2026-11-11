@@ -1,4 +1,24 @@
 import type { WorktreeBinding } from "@lcode/services";
+import {
+  DEFAULT_WORKTREE_MANAGEMENT_SETTINGS,
+  type WorktreeManagementSettings,
+} from "@lcode/shared";
+
+export function createWorktreeManagementFixture(calls: { method: string; params: unknown }[]) {
+  let settings: WorktreeManagementSettings = {
+    ...DEFAULT_WORKTREE_MANAGEMENT_SETTINGS,
+    ...JSON.parse(localStorage.getItem("worktree-fixture-management") || "{}"),
+  };
+  return {
+    getManagementSettings: async () => structuredClone(settings),
+    updateManagementSettings: async (patch: Partial<WorktreeManagementSettings>) => {
+      calls.push({ method: "updateManagementSettings", params: patch });
+      settings = { ...settings, ...patch };
+      localStorage.setItem("worktree-fixture-management", JSON.stringify(settings));
+      return structuredClone(settings);
+    },
+  };
+}
 export function createWorktreeCreationFixture(
   binding: WorktreeBinding,
   calls: { method: string; params: unknown }[],

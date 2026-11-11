@@ -19,6 +19,8 @@ export const useWorktreeSidebarStore = create(
 );
 
 export interface WorktreeSettingsTarget {
+  action?: "create" | "delete";
+  requestId?: string;
   workspacePath: string;
   workspaceIdentity?: string;
   bindingId?: string;

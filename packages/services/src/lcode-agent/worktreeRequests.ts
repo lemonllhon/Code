@@ -3,6 +3,7 @@ import {
   checkoutAcquireWriterParamsSchema,
   checkoutReleaseWriterParamsSchema,
   worktreeGetBindingParamsSchema,
+  worktreeGetBindingResultSchema,
   worktreePrepareExecutionParamsSchema,
   worktreeExecutionBindingSchema,
   worktreePrepareRepairParamsSchema,
@@ -214,7 +215,13 @@ export async function handleWorktreeRequest(
     const request = worktreeGetBindingParamsSchema.parse(params);
     requireScope(request);
     const binding = await service.getBinding(request);
-    return { binding: binding ? worktreeExecutionBindingSchema.parse(binding) : null };
+    const settings = request.includeNameLanguage
+      ? await service.getManagementSettings(originScope)
+      : undefined;
+    return worktreeGetBindingResultSchema.parse({
+      binding: binding ?? null,
+      ...(settings?.nameLanguage ? { nameLanguage: settings.nameLanguage } : {}),
+    });
   }
   const originKey = workspace.workspaceIdentity?.trim() || workspace.workspacePath;
   if (method === "worktree/prepareRepair" || method === "worktree/completeRepair") {

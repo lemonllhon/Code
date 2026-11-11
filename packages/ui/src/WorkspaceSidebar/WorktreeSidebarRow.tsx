@@ -15,6 +15,7 @@ import {
   MoreHorizontal,
   Plus,
   Settings2,
+  Trash2,
 } from "lucide-react";
 import type { LCodeTaskMeta } from "@lcode/shared";
 import { replaceRemoteWorkspaceIdentityPath } from "@lcode/shared";
@@ -179,6 +180,24 @@ export function WorktreeSidebarRow({
       icon: Copy,
       disabled: !binding.checkoutPath,
       action: () => void copyAbsolutePath({ path: binding.checkoutPath, kind: "directory" }),
+    },
+    {
+      id: "worktree.flex.create",
+      icon: Plus,
+      disabled: !available || readOnly,
+      action: () =>
+        openSettings({ ...target, bindingId: undefined, sessionId: undefined, action: "create" }),
+    },
+    // 目录缺失不代表绑定失效；删除入口按 Host 可用性开放，由既有 discard owner 核验并清理分支与会话。
+    {
+      id: "worktree.discard",
+      icon: Trash2,
+      disabled:
+        !available ||
+        readOnly ||
+        binding.external === true ||
+        binding.ownerRef?.kind === "executionSet",
+      action: () => openSettings({ ...target, action: "delete" }),
     },
     { id: "worktree.manage", icon: Settings2, disabled: false, action: () => openSettings(target) },
   ];

@@ -6,6 +6,51 @@ import type { IWorktreeService } from "../worktree/contract.js";
 import { worktreeGetBindingParamsSchema } from "@lcode/shared";
 
 const workspace = { workspacePath: "/project", workspaceIdentity: "host-a" };
+test("worktree naming metadata is opt-in, validated and restricted to the attachment scope", async () => {
+  const reads: unknown[] = [];
+  const service = {
+    getBinding: async () => null,
+    getManagementSettings: async (scope: unknown) => {
+      reads.push(scope);
+      return { nameLanguage: "en" };
+    },
+  };
+  const request = { ...workspace, taskId: "task" };
+  assert.deepEqual(
+    await handleWorktreeRequest("worktree/getBinding", request, workspace, service as never),
+    { binding: null },
+  );
+  assert.equal(reads.length, 0);
+  assert.deepEqual(
+    await handleWorktreeRequest(
+      "worktree/getBinding",
+      { ...request, includeNameLanguage: true },
+      workspace,
+      service as never,
+    ),
+    { binding: null, nameLanguage: "en" },
+  );
+  assert.deepEqual(reads, [workspace]);
+  await assert.rejects(
+    handleWorktreeRequest(
+      "worktree/getBinding",
+      { ...request, workspaceIdentity: "host-b", includeNameLanguage: true },
+      workspace,
+      service as never,
+    ),
+    /scope/i,
+  );
+  assert.equal(reads.length, 1);
+  service.getManagementSettings = async () => ({ nameLanguage: "invalid" });
+  await assert.rejects(
+    handleWorktreeRequest(
+      "worktree/getBinding",
+      { ...request, includeNameLanguage: true },
+      workspace,
+      service as never,
+    ),
+  );
+});
 test("worktree requests reject malformed and cross-environment input before service IO", async () => {
   let called = false;
   const service = {

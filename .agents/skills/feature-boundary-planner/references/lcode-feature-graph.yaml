@@ -696,6 +696,12 @@ nodes:
         symbol: ProjectWorktreeManagementDialog
       - file: packages/ui/src/worktree/WorktreeManagementActions.tsx
         symbol: WorktreeManagementActions
+      - file: packages/ui/src/worktree/WorktreeCreationPanel.tsx
+        symbol: WorktreeCreationPanel
+      - file: packages/ui/src/settings/WorktreeGeneralSettings.tsx
+        symbol: WorktreeGeneralSettings
+      - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/worktree-task-name.ts
+        symbol: summarizeWorktreeTaskName
       - file: packages/ui/src/hooks/useCommitReviewNavigation.ts
         symbol: useCommitReviewNavigation
       - file: packages/ui/src/git-action-menu/commitMergeState.ts
@@ -730,6 +736,7 @@ nodes:
       - "Execution directory reads wait for the shared conversation subscription readiness and prefer its authoritative executionWorkspace; only legacy snapshots read the resident session service. Cold child history never creates an execution runtime. Recovery invalidates stale reads. Loading/errors retain the side pane frame and chrome, with explicit retry and no Git-refresh-driven invalidation."
       - "Worktree management owns lifecycle UI only. A scoped window navigation request opens the existing session commit controller; terminal integration records do not lock new source commits."
       - "Preparation is idempotent before session materialization; missing or archived bindings cannot silently resume in the original checkout."
+      - "Missing checkout deletion uses the existing permanent-discard owner and session/branch guards. Explicit manual creation has no synthetic session; generated-name language is a scoped Host setting consumed only by CLI naming."
       - "The composer has only source/new-worktree modes; existing-worktree reuse remains draft-only under the source label with its selected branch and no shared-files hint. Selecting an occupied managed branch reuses its scoped ready binding; a successful source branch change clears reuse. Frozen admission intent cannot change; choosing a mode never prepares a worktree."
       - "The Worktrees sidebar view owns the worktree management/delete entry using the original project's attachment services; project menus navigate to that view. Classification derives from owner bindings and actual session executionBindingId; ordinary group membership is preserved."
       - "Preparation progress and cancellation are durable Host facts. Same-directory forks share their root binding; isolated forks snapshot the current source under its writer permit and atomically persist a new child binding."

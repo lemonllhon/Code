@@ -72,7 +72,10 @@ export function WorktreeSettingsSection({
   const selected =
     requestedKey === key
       ? bindings.find(
-          (binding) => binding.id === target?.bindingId || binding.taskId === target?.sessionId,
+          // 独立树没有 taskId；两个 undefined 不能代表用户选中，否则无法返回列表或编辑通用设置。
+          (binding) =>
+            (Boolean(target?.bindingId) && binding.id === target?.bindingId) ||
+            (Boolean(target?.sessionId) && binding.taskId === target?.sessionId),
         )
       : undefined;
   const text = (key: string) => intl.formatMessage({ id: `settings.worktrees.${key}` });
@@ -138,6 +141,7 @@ export function WorktreeSettingsSection({
             section={section}
             bindings={bindings}
             selected={selected}
+            navigationTarget={target ?? undefined}
             project={project}
             canSelectDirectory={Boolean(isDesktop && !resolved?.isRemoteWorkspace)}
             loading={trees.loading}

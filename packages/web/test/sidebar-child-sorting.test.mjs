@@ -128,3 +128,55 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test(
+  "standalone worktree aliases and execution-set child chats preserve manual order",
+  { timeout: 150000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const query of ["standalone", "sets"]) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 1100 } });
+      page.setDefaultTimeout(10000);
+      page.setDefaultNavigationTimeout(45000);
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html?sorting&child-sorting&${query}`,
+      );
+      const ids = query === "sets" ? [`chat-${"a".repeat(32)}`, "set-child"] : ["root-a", "child"];
+      const row = (id) => page.locator(`[data-task-item-key$=":${id}"]`);
+      await row(ids[0]).waitFor();
+      await row(ids[1]).waitFor();
+      const waitOrder = (expected) =>
+        page.waitForFunction((ids) => {
+          const actual = [...document.querySelectorAll("[data-task-item-key]")]
+            .filter((node) => node.getClientRects().length)
+            .map((node) => node.getAttribute("data-task-item-key").split(":").at(-1))
+            .filter((id) => ids.includes(id));
+          return JSON.stringify(actual) === JSON.stringify(ids);
+        }, expected);
+      const ownership = (tasks) =>
+        tasks.map((task) => [
+          task.taskId,
+          task.workspacePath,
+          task.workspaceIdentity,
+          task.executionBindingId,
+          task.executionSetRef?.executionSetId,
+        ]);
+      const tasks = ownership(await page.evaluate(() => globalThis.__sidebarOrganization.tasks()));
+      for (const edge of ["after", "before"]) {
+        const box = await row(ids[1]).boundingBox();
+        await row(ids[0]).dragTo(row(ids[1]), {
+          targetPosition: { x: 25, y: edge === "after" ? box.height - 3 : 3 },
+        });
+        await waitOrder(edge === "after" ? [ids[1], ids[0]] : ids);
+      }
+      await page.reload();
+      await row(ids[0]).waitFor();
+      await waitOrder(ids);
+      assert.deepEqual(
+        ownership(await page.evaluate(() => globalThis.__sidebarOrganization.tasks())),
+        tasks,
+      );
+      await page.close();
+    }
+  },
+);

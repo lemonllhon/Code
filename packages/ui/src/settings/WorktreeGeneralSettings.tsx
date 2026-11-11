@@ -41,6 +41,25 @@ export function WorktreeGeneralSettings({
       <h3 className="text-ui-lg font-medium">{text("general")}</h3>
       <div className="overflow-hidden rounded-xl border border-border">
         <SettingsRow
+          label={text("nameLanguage")}
+          description={text("nameLanguageDescription")}
+          control={
+            <Select
+              value={settings.nameLanguage ?? "zh"}
+              disabled={pending}
+              onValueChange={(value) => void save({ nameLanguage: value as "zh" | "en" })}
+            >
+              <SelectTrigger aria-label={text("nameLanguage")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="zh">中文</SelectItem>
+                <SelectItem value="en">English</SelectItem>
+              </SelectContent>
+            </Select>
+          }
+        />
+        <SettingsRow
           label={text("autoDelete")}
           description={text("autoDeleteDescription")}
           control={

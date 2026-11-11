@@ -19,6 +19,7 @@ import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
 import { useLCodeStore } from "@/store/StoreProvider.js";
 import { useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
 import { WorktreeSettingsSection } from "@/settings/WorktreeSettingsSection.js";
+import { useOpenWorktreeSettings } from "@/hooks/useOpenWorktreeSettings.js";
 import { FixtureReviewPreview } from "./review-preview.js";
 
 export function WorktreeFixturePage({
@@ -29,7 +30,11 @@ export function WorktreeFixturePage({
 }: {
   workspacePath: string;
   gitSummary: GitRepositorySummary;
-  controller: { chooseScope: (identity?: string) => void; hideDraft: () => void };
+  controller: {
+    chooseScope: (identity?: string) => void;
+    hideDraft: () => void;
+    openSettings: (action?: "create" | "delete") => void;
+  };
   children: ReactNode;
 }) {
   const [identity, setIdentity] = useState<string | undefined>();
@@ -43,6 +48,7 @@ export function WorktreeFixturePage({
   }, [setTheme]);
   const { intl } = useLCodeIntl();
   const tabStore = useTabStoreApi();
+  const openSettings = useOpenWorktreeSettings();
   const settingsOpen = useTabStore(
     (state) => state.tabs.find((tab) => tab.id === state.activeTabId)?.kind === "settings",
   );
@@ -63,6 +69,13 @@ export function WorktreeFixturePage({
   );
   controller.chooseScope = setIdentity;
   controller.hideDraft = () => setDraftVisible(false);
+  controller.openSettings = (action) =>
+    openSettings({
+      workspacePath,
+      workspaceIdentity: identity,
+      bindingId: action === "create" ? undefined : "binding",
+      action,
+    });
   if (settingsOpen)
     return (
       <main className="max-w-3xl p-4">

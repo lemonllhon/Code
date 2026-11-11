@@ -23,6 +23,7 @@ function fixture(
     model?: string;
     error?: Error;
     toolCalls?: unknown[];
+    nameLanguage?: "zh" | "en";
   } = {},
 ) {
   const calls: { method: string; params: any; options?: any }[] = [];
@@ -53,7 +54,7 @@ function fixture(
     },
     requestClient: async (method: string, params: unknown) => {
       calls.push({ method, params });
-      return { binding: options.binding ?? null };
+      return { binding: options.binding ?? null, nameLanguage: options.nameLanguage };
     },
   } as unknown as LCodeProtocolAgentServerContext;
   const run = (input = text, modelSelection?: typeof selection, fallbackName?: string) =>
@@ -78,6 +79,7 @@ test("long multiline tasks are summarized before Git naming using frozen source 
     workspacePath: workspace.workspacePath,
     workspaceIdentity: workspace.workspaceIdentity,
     taskId,
+    includeNameLanguage: true,
   });
   const request = f.calls[2];
   assert.deepEqual(request.params.selection, selection);
@@ -94,12 +96,60 @@ test("long multiline tasks are summarized before Git naming using frozen source 
   assert.equal(f.closed(), 1);
 });
 
-test("short names and empty inputs need no model or workspace resources", async () => {
+test("selected language translates short source and controls model-failure fallback", async () => {
+  const english = fixture({
+    nameLanguage: "en",
+    result: JSON.stringify({ title: "Fix model switching" }),
+  });
+  assert.equal(await english.run("修复模型切换"), "Fix model switching");
+  const request = english.calls.find((call) => call.method === "generate");
+  assert.match(request?.params.messages[0].content, /English/);
+  const failed = fixture({ nameLanguage: "en", result: "invalid" });
+  assert.equal(await failed.run("修复模型切换"), "New conversation");
+  const frozen = fixture({ nameLanguage: "en", binding: { taskId, status: "ready" } });
+  assert.equal(await frozen.run("修复模型切换"), undefined);
+  const chinese = fixture({
+    nameLanguage: "zh",
+    result: JSON.stringify({ title: "修复模型切换" }),
+  });
+  assert.equal(await chinese.run("Fix models"), "修复模型切换");
+  assert.match(
+    chinese.calls.find((call) => call.method === "generate")?.params.messages[0].content,
+    /Chinese/,
+  );
+  const wrongLanguage = fixture({
+    nameLanguage: "en",
+    result: JSON.stringify({ title: "修复模型切换" }),
+  });
+  assert.equal(await wrongLanguage.run("修复模型切换"), "New conversation");
+});
+
+test("legacy Host retries only unknown preference parameters and still respects frozen bindings", async () => {
+  const f = fixture();
+  const original = f.context.requestClient;
+  f.context.requestClient = (async (method, params, ...rest) => {
+    if ((params as { includeNameLanguage?: boolean }).includeNameLanguage) {
+      f.calls.push({ method, params });
+      throw new Error("Unrecognized key: includeNameLanguage");
+    }
+    return original(method, params, ...rest);
+  }) as typeof original;
+  assert.equal(await f.run("修复模型切换"), "修复模型切换");
+  assert.equal(f.calls.length, 2);
+  assert.equal("includeNameLanguage" in f.calls[1].params, false);
+  const unavailable = fixture();
+  unavailable.context.requestClient = async () => {
+    throw new Error("offline");
+  };
+  await assert.rejects(unavailable.run(), /offline/);
+  assert.equal(unavailable.calls.length, 0);
+});
+test("short names and empty inputs read preferences without creating model resources", async () => {
   const f = fixture();
   assert.equal(await f.run("修复模型切换"), "修复模型切换");
   assert.equal(await f.run(""), "新会话");
   assert.equal(await f.run("  ", selection, "分叉会话"), "分叉会话");
-  assert.equal(f.calls.length, 0);
+  assert.equal(f.calls.length, 3);
 });
 
 test("only successfully prepared names are offered as session title seeds", async () => {
@@ -130,7 +180,7 @@ test("only successfully prepared names are offered as session title seeds", asyn
     },
   });
   assert.equal(short, "修复任务标题");
-  assert.equal(f.calls.length, 0);
+  assert.equal(f.calls.length, 1);
 });
 
 test("existing bindings skip generation regardless of lifecycle status or renamed input", async () => {

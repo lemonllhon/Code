@@ -46,6 +46,8 @@ test(
           isolated,
           "打开工作树文件夹",
           "复制工作树路径",
+          "新建工作树",
+          "删除工作树",
           "工作树管理",
         ]);
         await page.waitForFunction(() => {

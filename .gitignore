@@ -595,3 +595,6 @@ nul
 !/packages/ui/src/lib/selectionSideChatCreation.ts
 !/packages/ui/src/lib/selectionSideChatCreation.test.ts
 !/packages/web/test/side-chat-navigation.test.mjs
+
+# 工作树手动创建、缺失目录删除及命名语言的永久交互回归。
+!/packages/web/test/worktree-management-usability.test.mjs

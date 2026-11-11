@@ -47,28 +47,53 @@ export async function summarizeWorktreeTaskName(
   input: WorktreeTaskNameInput,
 ): Promise<string | undefined> {
   const source = input.text.trim();
-  const fallback = input.fallbackName ?? DEFAULT_TASK_NAME;
-  if (!source) return fallback;
-  if (Array.from(source).length <= SHORT_TASK_NAME_CHARS && /^[\p{L}\p{N} _-]+$/u.test(source)) {
-    input.onPreparedTitle?.(source);
-    return source;
-  }
 
   // 原因：原逻辑截取首发前 24 字，既丢失后续对象，也会留下半句话。
   // 先查 Host 的冻结绑定，失败重试不得重新概括或改写已保留的 Git 分支。
-  const { binding } = await context.requestClient(
-    lcodeProtocolMethods.worktreeGetBinding,
-    {
-      workspacePath: input.workspace.workspacePath,
-      workspaceIdentity: input.workspace.workspaceIdentity,
-      taskId: input.taskId,
-    },
-    worktreeGetBindingResultSchema,
-    { timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
-  );
+  const lookup = (includeNameLanguage: boolean) =>
+    context.requestClient(
+      lcodeProtocolMethods.worktreeGetBinding,
+      {
+        workspacePath: input.workspace.workspacePath,
+        workspaceIdentity: input.workspace.workspaceIdentity,
+        taskId: input.taskId,
+        ...(includeNameLanguage ? { includeNameLanguage: true } : {}),
+      },
+      worktreeGetBindingResultSchema,
+      { timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
+    );
+  let metadata;
+  try {
+    metadata = await lookup(true);
+  } catch (error) {
+    // 旧 Host 的严格参数校验尚不认识语言请求；只对该字段不兼容退回原绑定查询，其它读取失败继续阻止命名。
+    if (!/unrecognized/i.test(String(error)) || !String(error).includes("includeNameLanguage"))
+      throw error;
+    metadata = await lookup(false);
+  }
+  const { binding, nameLanguage } = metadata;
   if (binding) {
     if (binding.taskId !== input.taskId) throw new Error("Worktree naming binding owner mismatch");
     return undefined;
+  }
+  const fallback =
+    nameLanguage === "en"
+      ? "New conversation"
+      : nameLanguage === "zh"
+        ? DEFAULT_TASK_NAME
+        : (input.fallbackName ?? DEFAULT_TASK_NAME);
+  if (!source) return fallback;
+  // 语言偏好也约束短输入；否则短中文会绕过模型，生成与英文选项相反的分支名。
+  const matchesLanguage =
+    !nameLanguage ||
+    (nameLanguage === "en" ? /^[\x20-\x7E]+$/.test(source) : /\p{Script=Han}/u.test(source));
+  if (
+    matchesLanguage &&
+    Array.from(source).length <= SHORT_TASK_NAME_CHARS &&
+    /^[\p{L}\p{N} _-]+$/u.test(source)
+  ) {
+    input.onPreparedTitle?.(source);
+    return source;
   }
 
   const traceContext = createProtocolRootTraceContext(input.taskId);
@@ -91,14 +116,27 @@ export async function summarizeWorktreeTaskName(
         querySource: TASK_NAME_QUERY_SOURCE,
         tools: [],
         messages: [
-          { role: "system", content: TASK_NAME_SYSTEM_PROMPT },
+          {
+            role: "system",
+            content: nameLanguage
+              ? TASK_NAME_SYSTEM_PROMPT.replace(
+                  "Use the user's language.",
+                  `Use ${nameLanguage === "en" ? "English only" : "Chinese"} for the task name regardless of the source language.`,
+                )
+              : TASK_NAME_SYSTEM_PROMPT,
+          },
           { role: "user", content: Array.from(source).slice(0, MAX_TASK_SOURCE_CHARS).join("") },
         ],
       },
       { abortSignal: AbortSignal.timeout(TASK_NAME_TIMEOUT_MS), traceContext },
     );
     const parsed = taskNameResultSchema.safeParse(JSON.parse(result.text));
-    if (result.toolCalls?.length || !parsed.success) {
+    if (
+      result.toolCalls?.length ||
+      !parsed.success ||
+      (nameLanguage === "en" && !/^[\x20-\x7E]+$/.test(parsed.data.title)) ||
+      (nameLanguage === "zh" && !/\p{Script=Han}/u.test(parsed.data.title))
+    ) {
       context.logger?.warn("Worktree task name unavailable", {
         event: "worktree.task_name.invalid",
         taskId: input.taskId,

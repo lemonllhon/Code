@@ -1,5 +1,6 @@
 import { WorktreeNameEditor, EnvironmentPolicySettings } from "./WorktreeSettingsEditors.js";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { WorktreeSettingsTarget } from "@/store/worktreeSidebarStore.js";
 import { WorktreeTaskActions } from "@/worktree/WorktreeTaskActions.js";
 import { ArrowLeft, Plus, RefreshCw } from "lucide-react";
 import type { WorktreeBinding } from "@lcode/services";
@@ -38,6 +39,7 @@ export function WorktreeSettingsProject({
   section,
   bindings,
   selected,
+  navigationTarget,
   project,
   canSelectDirectory,
   loading,
@@ -49,6 +51,7 @@ export function WorktreeSettingsProject({
   section: "worktrees" | "environments";
   bindings: WorktreeBinding[];
   selected?: WorktreeBinding;
+  navigationTarget?: WorktreeSettingsTarget;
   project?: WorkspaceTabState;
   canSelectDirectory: boolean;
   loading: boolean;
@@ -62,6 +65,9 @@ export function WorktreeSettingsProject({
   const flex = (key: string) => intl.formatMessage({ id: `worktree.flex.${key}` });
   const [hostScope, setHostScope] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  useEffect(() => {
+    if (navigationTarget?.action === "create") setCreateOpen(true);
+  }, [navigationTarget]);
   const management = useWorktreeManagement(
     project?.workspacePath ?? "",
     project?.workspaceIdentity,
@@ -155,19 +161,21 @@ export function WorktreeSettingsProject({
               ? (selected.displayName ?? selected.branch)
               : text(section === "worktrees" ? "list" : "linkedEnvironments")}
           </h3>
-          {!selected && section === "worktrees" ? (
+          {section === "worktrees" ? (
             <>
               <Button variant="outline" disabled={!project} onClick={() => setCreateOpen(true)}>
                 <Plus className="size-3.5" />
                 {flex("create")}
               </Button>
-              <Button
-                variant="ghost"
-                disabled={management.pending}
-                onClick={() => void management.previewCleanup()}
-              >
-                {text("cleanup")}
-              </Button>
+              {!selected ? (
+                <Button
+                  variant="ghost"
+                  disabled={management.pending}
+                  onClick={() => void management.previewCleanup()}
+                >
+                  {text("cleanup")}
+                </Button>
+              ) : null}
             </>
           ) : null}
           <Button
@@ -260,6 +268,8 @@ export function WorktreeSettingsProject({
                   />
                 ) : null}
                 <WorktreeManagementActions
+                  key={`${selected.id}:${navigationTarget?.requestId ?? ""}`}
+                  defaultDeleteOpen={navigationTarget?.action === "delete"}
                   workspacePath={project.workspacePath}
                   workspaceIdentity={project.workspaceIdentity}
                   workspaceRemoteSessionId={project.remoteSessionId}

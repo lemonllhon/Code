@@ -358,6 +358,7 @@ export const worktreePrepareExecutionParamsSchema = z
 export const worktreeGetBindingParamsSchema = z
   .object({
     ...scope,
+    includeNameLanguage: z.boolean().optional(),
     taskId: text.optional(),
     requestId: text.optional(),
     bindingId: text.optional(),
@@ -371,7 +372,10 @@ export const worktreeGetBindingParamsSchema = z
     "Choose a task/preparation request or a binding id",
   );
 export const worktreeGetBindingResultSchema = z
-  .object({ binding: worktreeExecutionBindingSchema.nullable() })
+  .object({
+    binding: worktreeExecutionBindingSchema.nullable(),
+    nameLanguage: z.enum(["zh", "en"]).optional(),
+  })
   .strict();
 export const checkoutAcquireWriterParamsSchema = z
   .object({

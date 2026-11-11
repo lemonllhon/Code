@@ -6,6 +6,7 @@ export const worktreeManagementSettingsSchema = z
     retainedCount: z.number().int().min(1).max(1000),
     rootLocation: z.enum(["default", "custom", "project"]),
     rootDirectory: z.string().trim().max(4096),
+    nameLanguage: z.enum(["zh", "en"]).optional(),
   })
   .strict();
 export type WorktreeManagementSettings = z.infer<typeof worktreeManagementSettingsSchema>;
@@ -14,6 +15,7 @@ export const DEFAULT_WORKTREE_MANAGEMENT_SETTINGS: WorktreeManagementSettings = 
   retainedCount: 10,
   rootLocation: "default",
   rootDirectory: "",
+  nameLanguage: "zh",
 };
 export interface WorktreeCleanupResult {
   archivedIds: string[];

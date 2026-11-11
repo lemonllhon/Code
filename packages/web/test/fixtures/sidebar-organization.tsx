@@ -27,6 +27,7 @@ import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
 import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
 import { createProjectWorkspacePreparation } from "@/hooks/useProjectWorkspacePreparation.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
+import { useWorktreeSettingsNavigation } from "@/store/worktreeSidebarStore.js";
 import { ConfirmDialogHost } from "@/ConfirmDialog.js";
 import { platform } from "./git-backup-platform.js";
 import { services as defaults } from "./sidebar-file-tree-service.js";
@@ -58,6 +59,13 @@ let { tasks, bindings, tabs, facts } = createSidebarFixtureData(
   params.has("sorting"),
   params.has("child-sorting"),
 );
+if (params.has("standalone")) {
+  bindings[0] = {
+    ...bindings[0]!,
+    taskId: undefined,
+    ownerRef: { kind: "worktree", worktreeId: "tree-a" },
+  };
+}
 let snapshot: SidebarOrganization =
   JSON.parse(localStorage.getItem("sidebar-fixture-organization") || "null") ??
   emptySidebarOrganization();
@@ -305,6 +313,15 @@ const executionSetFixtures = installSidebarExecutionSets(
 );
 const { localSet, remoteSet } = executionSetFixtures;
 tasks = executionSetFixtures.tasks;
+if (params.has("sets") && params.has("child-sorting")) {
+  const parent = tasks.find((task) => task.title === "协作工作集会话")!;
+  tasks.push({
+    ...parent,
+    taskId: "set-child",
+    title: "协作工作集子会话",
+    updatedAt: Date.now() + 1000,
+  });
+}
 installMigrationCompletion(services, settings, origin, (next) => {
   tasks = next;
 });
@@ -358,6 +375,7 @@ if (params.has("prepare-project"))
   useRemoteWorkspaceSessionStore.getState().unregisterSession("remote");
 Object.assign(globalThis, {
   __sidebarOrganization: {
+    settingsTarget: () => useWorktreeSettingsNavigation.getState().target,
     projectTaskSnapshot: () => structuredClone(tasks),
     menuControl,
     tasks: () => structuredClone(tasks),
