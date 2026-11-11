@@ -66,22 +66,13 @@ export function planEditReplacements(
       const match = findEditMatch({ content: staged, search, replaceAll: replacement.replace_all });
       matchAttempts++;
       if (match.status === "not_found")
-        return fail(
-          EditErrorCode.OLD_STRING_NOT_FOUND,
-          `String to replace not found in file.\nString: ${replacement.old_string}`,
-        );
+        return fail(EditErrorCode.OLD_STRING_NOT_FOUND, "String to replace not found in file.");
       if (match.status === "ambiguous")
-        return fail(
-          EditErrorCode.AMBIGUOUS_REPLACE,
-          ambiguousMessage(match.candidateCount, replacement.old_string),
-        );
+        return fail(EditErrorCode.AMBIGUOUS_REPLACE, ambiguousMessage(match.candidateCount));
       actualOld = match.actualString;
       const count = countOccurrences(staged, actualOld);
       if (!replacement.replace_all && count > 1)
-        return fail(
-          EditErrorCode.AMBIGUOUS_REPLACE,
-          ambiguousMessage(count, replacement.old_string),
-        );
+        return fail(EditErrorCode.AMBIGUOUS_REPLACE, ambiguousMessage(count));
       actualNew = preserveQuoteStyle(
         search,
         actualOld,
@@ -137,8 +128,9 @@ function applyReplacement(
     : content.replace(search, () => newString);
 }
 
-function ambiguousMessage(count: number, oldString: string): string {
+function ambiguousMessage(count: number): string {
+  // 原始补丁已经在配对工具输入中；错误会进入生产日志，不再重复回显用户源码。
   return count > 0
-    ? `Found ${count} matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.\nString: ${oldString}`
+    ? `Found ${count} matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.`
     : "old_string is not unique in the file. Provide more surrounding context or set replace_all to true.";
 }

@@ -98,6 +98,7 @@ export async function executeAdmittedToolHandler(
           await deps.emitEvent(event);
         };
   let readFileStateMetadata: ToolExecutionResult["readFileStateMetadata"];
+  let readFileStateInvalidation: ToolExecutionResult["readFileStateInvalidation"];
   let capabilityDiscovery: ToolExecutionResult["capabilityDiscovery"];
   let failureStage: "handler" | "serialize" | "post_hook" = "handler";
   let skillTelemetryMetadata: SkillTelemetryMetadata | undefined;
@@ -200,6 +201,9 @@ export async function executeAdmittedToolHandler(
       options,
       recordReadFileStateMetadata: (metadata) => {
         readFileStateMetadata = metadata;
+      },
+      recordReadFileStateInvalidation: (metadata) => {
+        if (canonicalToolCall.name === "Edit") readFileStateInvalidation = metadata;
       },
       recordCapabilityDiscovery: (hint) => {
         if (canonicalToolCall.name === "ToolSearch") capabilityDiscovery = hint;
@@ -380,6 +384,7 @@ export async function executeAdmittedToolHandler(
       telemetry,
       failureStage,
       failureHookInvoked,
+      readFileStateInvalidation,
     });
   } finally {
     if (!handlerStarted) {

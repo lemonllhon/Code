@@ -37,6 +37,7 @@ import type {
 } from "@lcode/contracts";
 import type { RuntimeTaskRegistry } from "../runtime-task/registry.js";
 import type { PersistedReadFileStateMetadata } from "./read-file-state-metadata.js";
+import type { PersistedReadFileStateInvalidation } from "./read-file-state-invalidation.js";
 
 export type ToolRuntimeScope = "main" | "subagent";
 
@@ -141,6 +142,8 @@ export interface ToolExecutionContext {
   runtimeTaskRegistry?: RuntimeTaskRegistry;
   readFileState?: ReadFileStateMap;
   recordReadFileStateMetadata?: (metadata: PersistedReadFileStateMetadata) => void;
+  /** 只记录当前已授权工具撤销的读取证据，随原失败结果持久化。 */
+  recordReadFileStateInvalidation?: (metadata: PersistedReadFileStateInvalidation) => void;
   /** 记录 Skill resolved metadata；仅用于 telemetry，不改变模型可见结果。 */
   recordSkillTelemetryMetadata?: (metadata: SkillTelemetryMetadata) => void;
   bashShellSelection?: ExecutionShellSelection;

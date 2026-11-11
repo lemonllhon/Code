@@ -30,6 +30,7 @@ export async function finishHandlerFailure(input: {
   telemetry: ToolExecutionSpanWriter | undefined;
   failureStage: "handler" | "serialize" | "post_hook";
   failureHookInvoked: boolean;
+  readFileStateInvalidation?: ToolExecutionResult["readFileStateInvalidation"];
 }): Promise<ToolExecutionResult> {
   const {
     deps,
@@ -84,6 +85,9 @@ export async function finishHandlerFailure(input: {
     error,
     toolName: canonicalToolCall.name,
   });
+  if (input.readFileStateInvalidation) {
+    result.readFileStateInvalidation = input.readFileStateInvalidation;
+  }
 
   // Skill 已解析成功后，serialize/post_hook 仍可能失败；错误事件也要保留
   // resolved metadata，否则失败的 Skill agent_step 无法归因到具体 skill。
@@ -105,6 +109,12 @@ export async function finishHandlerFailure(input: {
     status: cancelled ? "cancelled" : "failed",
     toolCallId: canonicalToolCall.id,
     toolName: canonicalToolCall.name,
+    ...(input.readFileStateInvalidation
+      ? {
+          readRecoveryReason: input.readFileStateInvalidation.reason,
+          invalidatedReadEntries: input.readFileStateInvalidation.invalidatedEntries,
+        }
+      : {}),
   };
   // 主动停止是正常终态；旧路径虽然 telemetry 标为 cancelled，却统一写 error，
   // 将正常 WebFetch 取消误报为工具故障。超时也会 abort signal，故以实际错误类型裁决日志。

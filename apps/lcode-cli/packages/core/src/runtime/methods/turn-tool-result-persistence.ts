@@ -109,6 +109,9 @@ export async function persistModelStepToolResults(
                     this.registry.getMetadata(result.toolName)?.mcpPresentation,
                   ),
                   modelContent: content,
+                  ...(result.readFileStateInvalidation
+                    ? { readFileStateInvalidation: result.readFileStateInvalidation }
+                    : {}),
                   ...(mediaPersistence
                     ? { modelContentLayout: mediaPersistence.modelContentLayout }
                     : {}),

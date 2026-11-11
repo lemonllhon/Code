@@ -1,0 +1,203 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { join } from "node:path";
+import { EditErrorCode } from "@lcode/contracts";
+import { PermissionService } from "../../permission/service.js";
+import { createToolExecutor } from "../executor/impl.js";
+import { createToolRegistry } from "../registry.js";
+import { createReadFileStateKey, invalidateReadFileState } from "../read-file-state.js";
+import type { ReadFileStateMap } from "../types.js";
+import { recoveryFile } from "./edit-read-recovery.test-support.js";
+import { editToolEntry } from "./edit.js";
+import { readToolEntry } from "./read.js";
+
+function fixture(initial?: string, denyEdits = false) {
+  const f = recoveryFile(initial);
+  const readFileState: ReadFileStateMap = new Map();
+  const memberReads: ReadFileStateMap = new Map();
+  const logs: unknown[] = [];
+  const registry = createToolRegistry();
+  registry.register(readToolEntry);
+  registry.register(
+    denyEdits
+      ? {
+          ...editToolEntry,
+          permission: { ...editToolEntry.permission!, alwaysAsk: true },
+        }
+      : editToolEntry,
+  );
+  const executor = createToolExecutor({
+    registry,
+    permissionService: new PermissionService(),
+    sessionId: "fixture" as never,
+    getWorkingDirectory: () => f.root,
+    getWorkspaceRoot: () => f.root,
+    getMode: () => "yolo",
+    readFileState,
+    resolveProjectToolScope: (_name, input) =>
+      input.projectMemberId === "other"
+        ? {
+            readFileState: memberReads,
+            workspaceIdentity: "other-member-identity",
+          }
+        : undefined,
+    fileSystemPort: f.port,
+    emitEvent: async () => {},
+    logger: {
+      debug() {},
+      warn() {},
+      info: (...args: unknown[]) => logs.push(args),
+      error: (...args: unknown[]) => logs.push(args),
+    } as never,
+  });
+  let ordinal = 0;
+  const read = (extra: Record<string, unknown> = {}) =>
+    executor.execute({
+      id: `read-${ordinal++}`,
+      name: "Read",
+      input: { file_path: f.file, ...extra },
+    });
+  const edit = (extra: Record<string, unknown> = {}) =>
+    executor.execute({
+      id: `edit-${ordinal++}`,
+      name: "Edit",
+      input: { file_path: f.file, old_string: "alpha", new_string: "ALPHA", ...extra },
+    });
+  return { ...f, readFileState, memberReads, logs, read, edit, executor };
+}
+
+test("a routed member with the same file path cannot invalidate the primary member's observations", async () => {
+  const f = fixture();
+  assert.equal((await f.read()).success, true);
+  assert.equal((await f.read({ projectMemberId: "other" })).success, true);
+  const failure = await f.edit({ projectMemberId: "other", old_string: "missing" });
+  assert.equal(failure.error?.code, String(EditErrorCode.OLD_STRING_NOT_FOUND));
+  assert.equal(failure.readFileStateInvalidation?.workspaceKey, "other-member-identity");
+  assert.equal(f.memberReads.size, 0);
+  assert.equal(f.readFileState.size, 1);
+  assert.equal((await f.edit()).success, true);
+});
+
+test("permission denial leaves read evidence and cache intact", async () => {
+  const f = fixture(undefined, true);
+  await f.read();
+  const failure = await f.edit();
+  assert.equal(failure.success, false);
+  assert.equal(failure.readFileStateInvalidation, undefined);
+  assert.equal(f.readFileState.size, 1);
+  assert.equal((await f.read()).output && f.reads(), 1);
+  assert.equal(f.writes.length, 0);
+});
+
+test("unread Edit gives actionable paired failure without granting read access or writing", async () => {
+  const f = fixture();
+  const result = await f.edit();
+  assert.equal(result.error?.code, String(EditErrorCode.FILE_NOT_READ));
+  assert.match(String(result.modelContent), /missing_read/);
+  assert.match(String(result.modelContent), /Read.*same file_path.*offset 1.*limit 200/s);
+  assert.equal(result.readFileStateInvalidation?.reason, "missing_read");
+  assert.equal(f.readFileState.size, 0);
+  assert.equal(f.writes.length, 0);
+  await f.read();
+  assert.equal((await f.edit()).success, true);
+  assert.equal(f.writes.length, 1);
+  // 成功提交继续作为读取证据，不强制额外 Read。
+  assert.equal((await f.edit({ old_string: "ALPHA", new_string: "Alpha" })).success, true);
+  assert.equal(f.reads(), 1);
+});
+
+test("mismatch evicts all same-file ranges, blocks blind retries and makes identical Read return text", async () => {
+  const f = fixture();
+  await f.read();
+  await f.read({ offset: 2, limit: 1 });
+  const other = join(f.root, "other.ts");
+  const observation = [...f.readFileState.values()][0]!;
+  f.readFileState.set(createReadFileStateKey(other, 1, undefined), { ...observation, path: other });
+  const result = await f.edit({ old_string: "private-obsolete-patch" });
+  assert.equal(result.error?.code, String(EditErrorCode.OLD_STRING_NOT_FOUND));
+  assert.equal(result.readFileStateInvalidation?.invalidatedEntries, 2);
+  assert.deepEqual(
+    [...f.readFileState.values()].map((entry) => entry.path),
+    [other],
+  );
+  assert.equal((await f.edit()).error?.code, String(EditErrorCode.FILE_NOT_READ));
+  assert.equal(f.writes.length, 0);
+  const fresh = await f.read();
+  assert.equal((fresh.output as { type: string }).type, "text");
+  assert.match(String(fresh.modelContent), /alpha/);
+  assert.equal((await f.edit()).success, true);
+  assert.equal(f.writes.length, 1);
+  assert.doesNotMatch(JSON.stringify(f.logs), /private-obsolete-patch/);
+  const diagnostic = f.logs.find((entry) =>
+    JSON.stringify(entry).includes('"readRecoveryReason":"old_string_not_found"'),
+  );
+  assert.ok(diagnostic);
+  assert.doesNotMatch(JSON.stringify(diagnostic), /source\.ts/);
+});
+
+test("same-stat external changes invalidate cached reads before stale recovery", async () => {
+  const f = fixture();
+  await f.read();
+  f.externalSameStat();
+  const result = await f.edit();
+  assert.equal(result.error?.code, String(EditErrorCode.STALE_FILE));
+  assert.equal(result.readFileStateInvalidation?.reason, "stale_read");
+  const fresh = await f.read();
+  assert.equal((fresh.output as { type: string }).type, "text");
+  assert.match(String(fresh.modelContent), /omega/);
+  assert.equal((await f.edit({ old_string: "omega" })).success, true);
+  assert.equal(f.writes.length, 1);
+});
+
+test("token partial and ambiguous matches have distinct recovery reasons and zero writes", async () => {
+  for (const partial of [true, false]) {
+    const f = fixture(partial ? "x".repeat(150_000) : "alpha\nalpha\n");
+    await f.read();
+    const result = await f.edit();
+    assert.equal(
+      result.readFileStateInvalidation?.reason,
+      partial ? "partial_read" : "ambiguous_old_string",
+    );
+    assert.equal(f.writes.length, 0);
+    assert.equal(f.readFileState.size, 0);
+  }
+});
+
+test("later batch mismatch publishes no staged prefix and cancellation leaves read evidence intact", async () => {
+  const f = fixture();
+  await f.read();
+  const result = await f.edit({ additional_edits: [{ old_string: "missing", new_string: "new" }] });
+  assert.equal(result.error?.code, String(EditErrorCode.OLD_STRING_NOT_FOUND));
+  assert.match(String(result.modelContent), /entire.*batch.*unchanged/s);
+  assert.equal(f.text(), "alpha\nbeta\n");
+  assert.equal(f.writes.length, 0);
+  await f.read();
+  const cancelled = await f.executor.execute(
+    {
+      id: "cancelled",
+      name: "Edit",
+      input: { file_path: f.file, old_string: "alpha", new_string: "ALPHA" },
+    },
+    { signal: AbortSignal.abort() },
+  );
+  assert.equal(cancelled.success, false);
+  assert.equal(cancelled.readFileStateInvalidation, undefined);
+  assert.equal(f.readFileState.size, 1);
+});
+
+test("path invalidation uses existing Windows aliases and keeps POSIX case distinctions", () => {
+  for (const [platform, original, alias] of [
+    ["win32", "C:\\work\\file.ts", "/c/work/file.ts"],
+    ["linux", "/work/file.ts", "/work/./file.ts"],
+  ] as const) {
+    const map: ReadFileStateMap = new Map([
+      ["one", { path: original, content: "", isPartialView: false, readAt: new Date() }],
+      [
+        "two",
+        { path: original.toUpperCase(), content: "", isPartialView: false, readAt: new Date() },
+      ],
+    ]);
+    assert.equal(invalidateReadFileState(map, alias, platform), 1);
+    assert.equal(map.size, 1);
+  }
+});

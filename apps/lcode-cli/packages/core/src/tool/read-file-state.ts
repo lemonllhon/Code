@@ -54,6 +54,22 @@ export function normalizeReadFileStateMtimeMs(mtimeMs: number | undefined): numb
   return Math.floor(mtimeMs);
 }
 
+export function invalidateReadFileState(
+  state: ReadFileStateMap | undefined,
+  filePath: string,
+  platform: ReadFileStatePlatform = currentPlatform,
+): number {
+  if (!state) return 0;
+  const pathKey = createReadFileStatePathKey(filePath, platform);
+  let removed = 0;
+  for (const [key, entry] of state) {
+    if (createReadFileStatePathKey(entry.path, platform) !== pathKey) continue;
+    state.delete(key);
+    removed++;
+  }
+  return removed;
+}
+
 function findLatestReadFileStateByPath(
   readFileState: ReadFileStateMap,
   filePath: string,

@@ -21,6 +21,7 @@ import {
 import { editFailure, planEditReplacements } from "./edit-replacements.js";
 import { writeEditResult } from "./edit-commit.js";
 import { COMMITTED_FILE_READ_NOTICE } from "../file-freshness-guidance.js";
+import { recoverEditReadFailure } from "./edit-read-recovery.js";
 const MAX_EDIT_FILE_SIZE_BYTES = 1024 * 1024 * 1024;
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -114,11 +115,11 @@ const editHandler: ToolHandler = async (input, context) => {
     );
   if (read) {
     const failure = getEditableReadStateFailure(filePath, read, context.readFileState);
-    if (failure) return failure;
+    if (failure) return recoverEditReadFailure(failure, filePath, context);
   }
   const matchStartedAt = Date.now();
   const planned = planEditReplacements(content, replacements);
-  if (!planned.result) return planned;
+  if (!planned.result) return recoverEditReadFailure(planned, filePath, context);
   context.abortSignal?.throwIfAborted();
   return writeEditResult({
     context,

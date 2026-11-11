@@ -3,7 +3,12 @@ import {
   parseReadFileStateMetadata,
   type PersistedReadFileStateTool,
 } from "../tool/read-file-state-metadata.js";
-import { createReadFileStateKey, normalizeReadFileStateMtimeMs } from "../tool/read-file-state.js";
+import {
+  createReadFileStateKey,
+  invalidateReadFileState,
+  normalizeReadFileStateMtimeMs,
+} from "../tool/read-file-state.js";
+import { parseReadFileStateInvalidation } from "../tool/read-file-state-invalidation.js";
 import type { ReadFileStateMap } from "../tool/types.js";
 import { activeSessionMessages } from "./session-history-hydrator.js";
 
@@ -29,6 +34,7 @@ export async function hydrateReadFileStateFromSession(input: {
   rewindTargetMessageId?: MessageId;
   workingDirectory: string;
   workspaceRoot: string;
+  workspaceIdentity?: string;
 }): Promise<ReadFileStateHydrationResult> {
   input.readFileState.clear();
   const activeMessages = activeSessionMessages(input.messages, {
@@ -49,6 +55,15 @@ export async function hydrateReadFileStateFromSession(input: {
     if (message.info.role !== "assistant") continue;
 
     for (const part of dedupeParts(message.parts)) {
+      if (part.type === "tool" && part.tool === "Edit" && part.state.status === "error") {
+        // 失败后撤销的缓存必须按分支顺序重放，不能在 resume 时复活此前成功 Read 的旧授权。
+        const invalidation = parseReadFileStateInvalidation(part.state.metadata);
+        if (
+          invalidation?.workspaceKey === (input.workspaceIdentity?.trim() || input.workspaceRoot)
+        ) {
+          invalidateReadFileState(input.readFileState, invalidation.path);
+        }
+      }
       if (!isCompletedToolPart(part)) continue;
 
       if (part.tool === "Read") {

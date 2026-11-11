@@ -252,13 +252,19 @@ function mapToolState(state: ToolState): LCodeToolState {
 function mapToolStateMetadata(
   metadata: Record<string, unknown> | undefined,
 ): Record<string, unknown> | undefined {
-  if (!metadata || !Object.prototype.hasOwnProperty.call(metadata, "readFileState")) {
+  if (
+    !metadata ||
+    (!Object.hasOwn(metadata, "readFileState") &&
+      !Object.hasOwn(metadata, "readFileStateInvalidation"))
+  ) {
     return metadata;
   }
   const protocolMetadata = { ...metadata };
   // readFileState 携带完整文件快照，只用于 agent resume 内部恢复；
   // app/remote protocol 只需要展示 metadata，不能把文件内容藏在 tool state metadata 里透出。
   delete protocolMetadata.readFileState;
+  // 读取失效同属内部恢复证据，不能把路由身份和文件路径额外送入 App/remote metadata。
+  delete protocolMetadata.readFileStateInvalidation;
   return protocolMetadata;
 }
 

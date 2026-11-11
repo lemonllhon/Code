@@ -30,6 +30,7 @@ import type {
   ToolExecutionTelemetry,
 } from "@lcode/contracts";
 import type { PersistedReadFileStateMetadata } from "./read-file-state-metadata.js";
+import type { PersistedReadFileStateInvalidation } from "./read-file-state-invalidation.js";
 import type { RuntimeTaskRegistry } from "../runtime-task/registry.js";
 
 // -----------------------------------------------
@@ -279,6 +280,7 @@ export interface ToolExecutionResult {
   display?: ToolResultDisplayPayload;
   modelContent?: ModelMessageContent;
   readFileStateMetadata?: PersistedReadFileStateMetadata;
+  readFileStateInvalidation?: PersistedReadFileStateInvalidation;
   capabilityDiscovery?: import("@lcode/contracts").CapabilityDiscoveryHint;
   serialization?: ToolResultSerialization;
   /** Executor 汇总后的内部性能事实；不进入模型可见 Tool Output。 */

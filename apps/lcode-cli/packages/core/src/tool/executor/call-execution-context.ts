@@ -15,6 +15,7 @@ export function createToolExecutionContext(input: {
   telemetry: ToolExecutionSpanWriter | undefined;
   options: ToolExecuteOptions | undefined;
   recordReadFileStateMetadata: ToolExecutionContext["recordReadFileStateMetadata"];
+  recordReadFileStateInvalidation?: ToolExecutionContext["recordReadFileStateInvalidation"];
   recordSkillTelemetryMetadata: ToolExecutionContext["recordSkillTelemetryMetadata"];
   recordCapabilityDiscovery: ToolExecutionContext["recordCapabilityDiscovery"];
 }): ToolExecutionContext {
@@ -29,6 +30,7 @@ export function createToolExecutionContext(input: {
     telemetry,
     options,
     recordReadFileStateMetadata,
+    recordReadFileStateInvalidation,
     recordSkillTelemetryMetadata,
   } = input;
   const model = options?.model ?? deps.model;
@@ -103,6 +105,7 @@ export function createToolExecutionContext(input: {
       };
     },
     recordReadFileStateMetadata,
+    recordReadFileStateInvalidation,
     recordSkillTelemetryMetadata,
     bashShellSelection,
     setWorkingDirectory: deps.setWorkingDirectory,

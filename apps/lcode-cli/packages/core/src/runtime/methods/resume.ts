@@ -151,6 +151,7 @@ export async function resumeFromStore(
     branchCutAfterMessageId,
     messages,
     readFileState: this.readFileState,
+    workspaceIdentity: this.config.workspaceIdentity?.toString(),
     rewindCreatedMessageId,
     rewindKeptMessageIds,
     rewindTargetMessageId,
