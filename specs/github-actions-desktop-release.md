@@ -2,6 +2,24 @@
 
 ## 产品规则
 
+### v3.25.2 远端重连归属保持与大批量调用栈安全发行（2026-11-11）
+
+- 根 `package.json` 的桌面版本由 `3.25.1` 更新为 `3.25.2`（补丁版本）。
+- 发行包含 `v3.25.1` 之后、尚未推送到 `origin/main` 的全部 5 个提交（范围合计 46 文件、+2348/-141），按主题：
+  - **搜索容量与运行时内存准入**：`613d2a12` 扩大搜索容量并按运行时内存自适应 Agent 准入（10 文件、+564/-35），同步 `specs/adaptive-runtime-memory.md` 与 `specs/search-capacity-admission.md`。
+  - **远端重连归属保持**：`80f76818` 在重连后保留 task owner，新增远端 Host 连接注册与附件路由（26 文件、+1268/-85），改动 `packages/shared/src/handshake.ts`、`validation.ts` 与 Desktop/Server/UI 多处，同步 `specs/remote-provider-account-relay.md` 与 `specs/remote-workspace-connection-lifecycle.md`；该提交同步重生成 `worker-source.ts` 与库存。
+  - **关闭边界与 relay 状态刷新**：`236a111b` 为远端关闭过程加边界并在重连时刷新 relay 状态（8 文件、+210/-9）。
+  - **大批量 diff 与会话恢复调用栈安全**：`430f3e55` 避免大型 diff 与会话恢复时的调用栈溢出（9 文件、+190/-16），同步 `specs/large-batch-call-stack-safety.md`。
+  - **在线历史水合回归**：`abe4ac60` 用实时历史水合验证上述调用栈修复（3 文件、+121/-1）。
+  - `.gitignore` 在范围内新增 3 行放行规则。
+- 提交内验证：上述各提交均带对应单测／夹具并通过；发行门禁依次通过（`lint` 0 warnings / 0 errors、架构检查 `--changed` 0/0/0、`fmt:check` 全库 5548 文件通过、`typecheck` 通过、`test:release` 205 项中 202 通过 / 0 失败 / 3 跳过、`verify:pre-push` 退出码 0）；无新增架构违规；未连接用户真实 SSH 主机做在线验收。
+- 工作区本次干净，无并行会话未提交改动，`fmt:check` 全库通过。
+- 内嵌 OAuth Worker 产物与库存（case 1 补重生成，已由 `80f76818` 提交）：`80f76818` 改动了被内嵌进 Worker 的共享握手／校验依赖（`handshake.ts`、`validation.ts`），重生成 `worker-source.ts`（字节由 `2,522,993` 增至 `2,523,039`，+46），并同步 `third-party/inventory.json`：`worker-source.ts` 输入哈希 `e04656e3… → 6293fb57…`，以及 15 处内嵌 `sha256` 引用（共 16 组差异）。本版重生成 Worker 产出 `2,523,039` 字节、与已提交内容逐字节一致（无 git diff），`.agents/skills/feature-boundary-planner/references/` 下参考文件自 `v3.25.1` 起无变化。按「额外差异须定位到具体产物与内嵌引用」的规则核对：已提交差异只落在受影响的 Worker 产物与其内嵌引用上，属合法补重生成；其余包版本／复制组件／原生归档计数保持 1203 / 38 / 18，库存输入总数保持 3057。本版库存仅再叠加根 manifest 的版本摘要变化（`package.json` 哈希 `4d194ece… → f358c5f6…`），`THIRD-PARTY-NOTICES.md` 无变化；发行前 `node scripts/verify-release-inputs.mjs --source=HEAD` 已覆盖 3057 个输入、保留 19 项已登记材料缺口。
+- 新建附注 tag `v3.25.2`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.25.1 同主机跨项目会话引用发行（2026-11-11）
 
 - 根 `package.json` 的桌面版本由 `3.25.0` 更新为 `3.25.1`（补丁版本）。
