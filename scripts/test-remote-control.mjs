@@ -6,6 +6,7 @@ const files = [
   "scripts/project-native-admission.test.ts",
   "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/transport-project-native.test.ts",
   "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/workflow-run-owner-protocol.integration.test.ts",
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/v4-hydration-large-history.test.ts",
   "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/cold-event-boundaries.test.ts",
   "scripts/remote-control-persistence.test.mjs",
   "packages/server/src/remoteHost.test.ts",
