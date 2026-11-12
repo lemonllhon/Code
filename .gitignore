@@ -600,3 +600,6 @@ nul
 
 # 工作树手动创建、缺失目录删除及命名语言的永久交互回归。
 !/packages/web/test/worktree-management-usability.test.mjs
+
+# 大文件编辑预览的调用栈回归。
+!/packages/ui/src/lib/toolDiffPreview.test.ts

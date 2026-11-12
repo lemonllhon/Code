@@ -54,7 +54,7 @@ function readDisplayStructuredPatch(display: Record<string, unknown>, fileLabel:
     const newLines = typeof hunk.newLines === "number" ? hunk.newLines : 1;
     const lines = hunk.lines.filter((line): line is string => typeof line === "string");
     hunks.push(`@@ -${oldStart},${oldLines} +${newStart},${newLines} @@`);
-    hunks.push(...lines);
+    for (const line of lines) hunks.push(line);
   }
 
   return hunks.length > 0

@@ -127,7 +127,8 @@ function appendLinesWithPrefix(
   prefix: " " | "+" | "-",
   lines: readonly string[],
 ): void {
-  patchLines.push(...lines.map((line) => `${prefix}${line}`));
+  // Large files can exceed the engine argument limit even when the text fits in memory.
+  for (const line of lines) patchLines.push(`${prefix}${line}`);
 }
 
 function collectUniqueLineMatches(
@@ -386,20 +387,20 @@ export function buildUnifiedDiff(
   // 之前即使只看 3 行上下文，也会先把整份 shared prefix/suffix 塞进 patch 再 trim，
   // 大文件（如 1500+ 行 Dockerfile）点展开时会在主线程做大量无效字符串拼接，导致界面卡死。
   // 这里先按 context 截断前后公共区，再交给 trimPatchContext 做最终 hunk 规整。
-  patchLines.push(
-    ...beforeLines
-      .slice(sharedPrefixCount - limitedPrefixCount, sharedPrefixCount)
-      .map((line) => ` ${line}`),
+  appendLinesWithPrefix(
+    patchLines,
+    " ",
+    beforeLines.slice(sharedPrefixCount - limitedPrefixCount, sharedPrefixCount),
   );
   appendDiffBody(patchLines, beforeMiddle, afterMiddle);
   if (limitedSuffixCount > 0) {
-    patchLines.push(
-      ...beforeLines
-        .slice(
-          beforeLines.length - sharedSuffixCount,
-          beforeLines.length - sharedSuffixCount + limitedSuffixCount,
-        )
-        .map((line) => ` ${line}`),
+    appendLinesWithPrefix(
+      patchLines,
+      " ",
+      beforeLines.slice(
+        beforeLines.length - sharedSuffixCount,
+        beforeLines.length - sharedSuffixCount + limitedSuffixCount,
+      ),
     );
   }
 

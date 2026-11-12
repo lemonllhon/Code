@@ -123,10 +123,11 @@ export function insertAtDurableTurnBoundaries(input: {
 
   const merged: SessionEvent[] = [];
   input.durableEvents.forEach((event, index) => {
-    merged.push(...(beforeIndex.get(index) ?? []));
+    for (const prefix of beforeIndex.get(index) ?? []) merged.push(prefix);
     merged.push(event);
-    merged.push(...(afterIndex.get(index) ?? []));
+    for (const tail of afterIndex.get(index) ?? []) merged.push(tail);
   });
-  merged.push(...input.trailingEvents);
+  // Recovery must not depend on the engine argument limit for a long history.
+  for (const event of input.trailingEvents) merged.push(event);
   return merged;
 }
