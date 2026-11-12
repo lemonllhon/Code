@@ -314,3 +314,52 @@ test(
     assert.equal(await readFile(endpoint.socketPath, "utf8"), "preserve me");
   },
 );
+
+test("owner shutdown disposes the runtime even when attachment cleanup is stuck", async (t) => {
+  const { endpoint } = await endpointFixture(t);
+  let enterStop!: () => void;
+  let releaseStop!: () => void;
+  const stopEntered = new Promise<void>((resolve) => {
+    enterStop = resolve;
+  });
+  const stopGate = new Promise<void>((resolve) => {
+    releaseStop = resolve;
+  });
+  let disposed = 0;
+  const owner = await startRemoteHost({
+    endpoint,
+    onError: () => {},
+    attachmentStopTimeoutMs: 10,
+    createRuntime: async () => ({
+      attach: async () => ({
+        stop: async () => {
+          enterStop();
+          await stopGate;
+        },
+      }),
+      dispose: async () => {
+        disposed++;
+      },
+    }),
+  });
+  t.after(async () => {
+    releaseStop();
+    await owner.close();
+  });
+  const socket = await connectRemoteHost(endpoint.socketPath);
+  await delay(5);
+  socket.destroy();
+  await stopEntered;
+  const closing = owner.close();
+  try {
+    await delay(50);
+    assert.equal(
+      disposed,
+      1,
+      "explicit owner shutdown must reach Agent disposal despite a stuck RPC cleanup",
+    );
+  } finally {
+    releaseStop();
+    await closing;
+  }
+});

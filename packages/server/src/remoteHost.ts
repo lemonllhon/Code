@@ -13,6 +13,7 @@ export async function startRemoteHost(options: {
   endpoint: RemoteHostEndpoint;
   createRuntime(): Promise<RemoteHostRuntime>;
   onError(error: unknown): void;
+  attachmentStopTimeoutMs?: number;
 }) {
   const release = await acquireFileLock(options.endpoint.lockPath, [25, 50, 100], 1000, 2000);
   let runtime: RemoteHostRuntime | undefined;
@@ -76,11 +77,27 @@ export async function startRemoteHost(options: {
         const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
         for (const socket of attachments.keys()) socket.destroy();
         await stopped;
-        await Promise.allSettled(cleanups);
+        let timeout: ReturnType<typeof setTimeout> | undefined;
         try {
-          await runtime!.dispose();
+          const result = await Promise.race([
+            Promise.allSettled(cleanups).then(() => "stopped" as const),
+            new Promise<"timed-out">((resolve) => {
+              timeout = setTimeout(
+                () => resolve("timed-out"),
+                Math.max(0, options.attachmentStopTimeoutMs ?? 1000),
+              );
+            }),
+          ]);
+          if (result === "timed-out")
+            options.onError(new Error("Remote Host attachment shutdown timed out"));
         } finally {
-          await release();
+          if (timeout) clearTimeout(timeout);
+          // A stuck connection must not prevent the owner from closing its Agent processes.
+          try {
+            await runtime!.dispose();
+          } finally {
+            await release();
+          }
         }
       })();
       return closing;

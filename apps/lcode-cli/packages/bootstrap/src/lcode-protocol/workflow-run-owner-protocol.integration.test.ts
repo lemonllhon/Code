@@ -181,7 +181,7 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
         schema.parse({ memoryEnabled: false, nativeSearchEnhancementsEnabled: true });
       await activateSessionForResume(context, { sessionId: callerId });
       const gateway = context.v4Gateway!;
-      await gateway.subscribe({
+      const subscription = await gateway.subscribe({
         topic: `conversation/${callerId}`,
         connectionId: "fixture-connection",
         clientMode,
@@ -204,6 +204,25 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
       assert.equal(duplicate.status, "duplicate");
       assert.deepEqual({ ...duplicate, status: "accepted" }, accepted);
       assert.equal(reads, 1);
+      gateway.setConnectionFlowState({ connectionId: "fixture-connection", state: "closed" });
+      gateway.unsubscribe({
+        topic: `conversation/${callerId}`,
+        subscriptionId: subscription.ack.subscriptionId,
+        connectionId: "fixture-connection",
+      });
+      assert.equal(
+        ports.get(originalId)!.countLiveRuns(),
+        1,
+        "detaching cannot cancel the original execution",
+      );
+      const reattached = await gateway.subscribe({
+        topic: `conversation/${callerId}`,
+        connectionId: "replacement-connection",
+        clientMode,
+      });
+      assert.equal(reattached.ack.openTiming?.sessionRuntimeState, "warm");
+      assert.equal(created.get(originalId), 1, "reconnect must not create another workflow owner");
+      assert.equal(reads, 1, "reconnect must not replay the accepted operation");
       const refused = commandAckSchema.parse(
         await gateway.handleCommand({
           ...envelope,

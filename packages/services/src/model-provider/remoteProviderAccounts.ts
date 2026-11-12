@@ -22,6 +22,8 @@ export class RemoteProviderAccounts implements IProviderAccountService {
   #reject!: (error: Error) => void;
   readonly #attachments = new Map<ProviderAccountRelayService, IDisposable>();
   #relay?: ProviderAccountRelayService;
+  #relayGeneration = 0;
+  #viewEpoch = 0;
   #disposed = false;
   readonly #channelNames = new Map<string, string>();
   readonly #routingRequests = new WeakMap<
@@ -141,11 +143,14 @@ export class RemoteProviderAccounts implements IProviderAccountService {
     this.#attachments.set(
       service,
       service.onDidChange((view) => {
-        if (!this.#disposed && this.#relay === service) this.#emitter.fire(view);
+        if (!this.#disposed && this.#relay === service) this.#publishView(view);
       }),
     );
     this.#useRelay(service);
+    let attached = true;
     return () => {
+      if (!attached) return;
+      attached = false;
       this.#attachments.get(service)?.dispose();
       this.#attachments.delete(service);
       if (this.#relay !== service || this.#disposed) return;
@@ -153,21 +158,56 @@ export class RemoteProviderAccounts implements IProviderAccountService {
       if (remaining) this.#useRelay(remaining);
       else {
         this.#relay = undefined;
+        this.#relayGeneration++;
         this.#resetReady();
       }
     };
   }
   #useRelay(service: ProviderAccountRelayService): void {
     this.#relay = service;
+    const generation = ++this.#relayGeneration;
+    const epoch = this.#viewEpoch;
     // New operations use the latest attachment; open streams retain their owner.
     this.#resolve(service);
     this.#ready = Promise.resolve(service);
+    // A fresh subscription does not replay account changes made while offline.
+    void Promise.resolve()
+      .then(() => service.getView())
+      .then((view) => {
+        if (!this.#disposed && this.#relayGeneration === generation && this.#viewEpoch === epoch)
+          this.#publishView(view);
+      })
+      .catch(() => {});
   }
-  async getView() {
-    const view = await (await this.#ready).getView();
-    if (this.#disposed) throw new Error("OAuth relay closed");
+  #rememberChannels(view: ProviderAccountView): void {
+    this.#channelNames.clear();
     for (const channel of view.channels) this.#channelNames.set(channel.id, channel.name);
-    return view;
+  }
+  #publishView(view: ProviderAccountView): void {
+    this.#viewEpoch++;
+    this.#rememberChannels(view);
+    this.#emitter.fire(view);
+  }
+  async getView(): Promise<ProviderAccountView> {
+    for (;;) {
+      if (this.#disposed) throw new Error("OAuth relay closed");
+      const service = await this.#ready;
+      const generation = this.#relayGeneration;
+      const epoch = this.#viewEpoch;
+      if (this.#disposed) throw new Error("OAuth relay closed");
+      if (service !== this.#relay) continue;
+      let view: ProviderAccountView;
+      try {
+        view = await service.getView();
+      } catch (error) {
+        if (!this.#disposed && generation !== this.#relayGeneration) continue;
+        throw error;
+      }
+      if (this.#disposed) throw new Error("OAuth relay closed");
+      if (generation !== this.#relayGeneration || epoch !== this.#viewEpoch) continue;
+      this.#rememberChannels(view);
+      return view;
+    }
   }
   startAuthorization: IProviderAccountService["startAuthorization"] = async (input) =>
     (await this.#ready).startAuthorization(input);

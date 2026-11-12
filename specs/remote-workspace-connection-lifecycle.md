@@ -91,6 +91,13 @@ Desktop 保持 `desktop-continuous`，手机 attachment 保持 `web-remote-repla
 - `pnpm typecheck`、`pnpm verify:pre-push`（生成物一致性、lint、架构检查，0 违规）与修改文件格式检查通过。握手能力变更后已重新生成内嵌 OAuth worker 与 NOTICE inventory，依赖及许可正文未变化。
 - 使用 Node 24.21.0 / pnpm 10.34.6。此次未连接真实 SSH 主机、WSL 发行版或 Docker 容器；POSIX 用户/权限/符号链接检查在 Windows 无法运行。旧 stdio owner 不支持接入新 IPC 服务，首次升级须待原任务结束后应用新链路。
 
+## 后续复查（2026-11-12）
+
+- 显式关闭驻留服务时，单条 attachment 退订可能永久等待原 Agent RPC；现为 attachment 清理设置 1 秒等待上限，到期仍进入原 ServiceCollection/Agent 的资源释放，再释放服务锁。此上限仅作用于显式 owner shutdown，正常断连仍保持任务执行。
+- 修复 relay 重连缺少初始目录通知、旧通道慢读取覆盖当前目录、旧 detach 重复调用摘掉同一 service 新绑定三个问题。重连/回退主动读取并发布目录，按 attachment 代次及变更事件顺序拒绝迟到快照；释放函数幂等。
+- 新增 5 个定向回归，其中 4 个根因用例已确认修复前失败；并扩展真实 Protocol 测试，验证两种 clientMode 在运行中断订、重连仍为 warm，会话 owner 与操作次数不变，最终正常完成。真实 Protocol 用例已纳入 `test:remote-control`。
+- 验证：`test:remote-control` 共 223 项，222 通过、1 项 POSIX 文件系统检查在 Windows 跳过；`test:remote-providers` 32 项通过；内存预算与搜索容量定向回归 28 项通过。根项目 `typecheck`、CLI `check`（27 个任务）、`verify:pre-push` 及修改文件格式检查通过。本次未连接真实 SSH、WSL 或 Docker 环境。
+
 ## 本次验证记录（2026-10-11）
 
 使用 mise.toml 对应的 Node 24.21.0，通过 `volta run --node 24.21.0 pnpm ...` 运行。

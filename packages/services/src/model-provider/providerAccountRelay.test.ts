@@ -936,3 +936,70 @@ test(
     assert.equal(requests, 0, "cancelled wait cannot issue a model POST after reconnect");
   },
 );
+
+test("reattachment publishes account changes that happened while offline", async (t) => {
+  const f = await fixture(t);
+  const original = await f.remote.getView();
+  f.detachProxy();
+  const expected = { ...original, revision: original.revision + 1 };
+  const changes: number[] = [];
+  const subscription = f.remote.onDidChange((view) => changes.push(view.revision));
+  t.after(() => subscription.dispose());
+  f.remote.attach({ ...f.source.service, getView: async () => expected });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.ok(
+    changes.includes(expected.revision),
+    "the existing Registry must refresh after reconnect",
+  );
+});
+
+test("a slow account read from a replaced attachment cannot overwrite the new directory", async (t) => {
+  const f = await fixture(t);
+  const original = await f.remote.getView();
+  const oldRead = Promise.withResolvers<typeof original>();
+  f.detachProxy();
+  f.remote.attach({ ...f.source.service, getView: () => oldRead.promise });
+  const pending = f.remote.getView();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const expected = { ...original, revision: original.revision + 1 };
+  f.remote.attach({ ...f.source.service, getView: async () => expected });
+  oldRead.resolve(original);
+  assert.deepEqual(await pending, expected);
+});
+
+test("a repeated old detach cannot remove a newer attachment of the same relay", async (t) => {
+  const f = await fixture(t);
+  f.detachProxy();
+  const first = f.remote.attach(f.source.service);
+  first();
+  f.remote.attach(f.source.service);
+  first();
+  const result = await Promise.race([
+    f.remote.getView().then(() => "ready"),
+    new Promise<string>((resolve) => setTimeout(() => resolve("blocked"), 50)),
+  ]);
+  assert.equal(result, "ready");
+});
+
+test("a delayed reconnect snapshot cannot roll back a newer account change event", async (t) => {
+  const f = await fixture(t);
+  const original = await f.remote.getView();
+  f.detachProxy();
+  const snapshot = Promise.withResolvers<typeof original>();
+  const changes = new Emitter<typeof original>();
+  t.after(() => changes.dispose());
+  const revisions: number[] = [];
+  const subscription = f.remote.onDidChange((view) => revisions.push(view.revision));
+  t.after(() => subscription.dispose());
+  f.remote.attach({
+    ...f.source.service,
+    onDidChange: changes.event,
+    getView: () => snapshot.promise,
+  });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const latest = { ...original, revision: original.revision + 2 };
+  changes.fire(latest);
+  snapshot.resolve(original);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(revisions, [latest.revision]);
+});

@@ -5,6 +5,7 @@ const root = resolve(import.meta.dirname, "..");
 const files = [
   "scripts/project-native-admission.test.ts",
   "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/transport-project-native.test.ts",
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/workflow-run-owner-protocol.integration.test.ts",
   "scripts/remote-control-persistence.test.mjs",
   "packages/server/src/remoteHost.test.ts",
   "packages/rpc/test/channelServer.test.ts",
