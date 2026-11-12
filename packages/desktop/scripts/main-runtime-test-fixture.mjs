@@ -80,7 +80,10 @@ export function loadMacUpdateRuntime(t, stubs = {}) {
   const updateElectronStub = `
     import {EventEmitter} from 'node:events';
     export const events=[], controls={handoffFailure:false};
-    export const updater=Object.assign(new EventEmitter(),{setFeedURL(){},checkForUpdates:async()=>null});
+    export const updater=Object.assign(new EventEmitter(),{
+      setFeedURL(){},async checkForUpdates(){if(controls.info)this.emit('update-available',controls.info)}
+    });
+    updater.on('update-available',info=>{controls.info=info});
     export const handlers=new Map();
     export const ipcMain={handle:(name,handler)=>handlers.set(name,handler),on(){}};
     export const BrowserWindow={getAllWindows:()=>[]};

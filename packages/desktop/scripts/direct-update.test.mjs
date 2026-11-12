@@ -19,7 +19,7 @@ test("实际更新器允许跨主版本直升，同版本和较新版本不降�
   }
 });
 
-async function loadRuntime(t) {
+async function loadRuntime(t, options = {}) {
   let poll;
   t.mock.method(globalThis, "setInterval", (callback) => {
     poll = callback;
@@ -28,14 +28,20 @@ async function loadRuntime(t) {
   const runtime = await loadMacUpdateRuntime(t, {
     electron: `
       import {EventEmitter} from 'node:events';
-      export const events=[], controls={version:'3.19.0',checks:0};
+      export const events=[], controls={version:'3.19.0',checks:0,downloads:[]};
       export const win={isDestroyed:()=>false,webContents:{id:1,send:(channel,payload)=>events.push({channel,payload})}};
       export const updater=Object.assign(new EventEmitter(),{
         setFeedURL(options){controls.feed=options},
         async checkForUpdates(){
           controls.checks++; this.emit('checking-for-update');
+          const version=controls.versions?.shift()??controls.version;
+          const channel=controls.channel??await controls.feed.resolveReleaseChannel();
           await controls.barrier;
-          this.emit('update-available',{version:controls.version});
+          if(controls.failure){if(controls.emitError)this.emit('error',controls.failure);throw controls.failure;}
+          this.emit(controls.unavailable?'update-not-available':'update-available',{
+            version,releaseNotes:'Notes '+version,lcodeReleaseChannel:channel
+          });
+          await controls.requestCompletion;
         }
       });
       export const handlers=new Map();
@@ -46,12 +52,13 @@ async function loadRuntime(t) {
     `,
     "./verifiedUpdateArtifact.js": `
       import {controls} from 'electron';
-      export const selectVerifiedUpdateArtifact=()=>({url:'https://fixture.invalid/LCode.dmg',fileName:'LCode.dmg',size:3,sha512:'fixture'});
-      export const downloadVerifiedUpdateArtifact=async()=>{await controls.downloadBarrier;return '/fixture/verified-LCode.dmg'};
+      export const selectVerifiedUpdateArtifact=info=>{if(controls.invalidArtifact)throw Error('invalid artifact');return {url:'https://fixture.invalid/'+info.version+'.dmg',fileName:info.version+'.dmg',size:3,sha512:'fixture'}};
+      export const downloadVerifiedUpdateArtifact=async({artifact})=>{controls.downloads.push(artifact);await controls.downloadBarrier;return '/fixture/verified-LCode.dmg'};
     `,
   });
   t.after(() => runtime.initAutoUpdater({ enabled: false }));
-  await runtime.initAutoUpdater({});
+  if (options.configure) options.configure(runtime.testElectron.controls);
+  await runtime.initAutoUpdater(options);
   await flush();
   return { ...runtime, poll: () => poll() };
 }
@@ -84,21 +91,23 @@ test("已有更新提示继续轮询，checking 和 downloading 保持互斥", a
   let releaseDownload;
   controls.downloadBarrier = new Promise((resolve) => (releaseDownload = resolve));
   handlers.get("lcode:download-update")();
+  await flush();
   assert.equal(runtime.getAutoUpdaterState().kind, "update-available");
   runtime.poll();
   runtime.checkForUpdateMenuClick(win);
-  assert.equal(controls.checks, 2);
+  assert.equal(controls.checks, 3);
   updater.emit("download-progress", { percent: 10 });
   runtime.poll();
-  assert.equal(controls.checks, 2);
+  assert.equal(controls.checks, 3);
   releaseDownload();
   await flush();
 });
 
 test("preview ready 保留完整 SemVer 顺序，后续 preview 与正式版可直接替代", async (t) => {
   const runtime = await loadRuntime(t);
-  const { updater, handlers } = runtime.testElectron;
+  const { updater, handlers, controls } = runtime.testElectron;
   for (const version of ["4.0.0-preview.1", "4.0.0-preview.9", "4.0.0"]) {
+    controls.version = version;
     updater.emit("update-available", { version });
     await flush();
     assert.equal(runtime.getAutoUpdaterState().kind, "update-available");
@@ -115,6 +124,123 @@ test("preview ready 保留完整 SemVer 顺序，后续 preview 与正式版可�
     assert.equal(runtime.getAutoUpdaterState().version, "4.0.0");
   }
 });
+
+test("点击下载先核实清单，连点只核实一次并下载最新目标及说明", async (t) => {
+  const runtime = await loadRuntime(t);
+  const { controls, handlers } = runtime.testElectron;
+  controls.version = "3.25.2";
+  let release;
+  controls.barrier = new Promise((resolve) => (release = resolve));
+  handlers.get("lcode:download-update")();
+  handlers.get("lcode:download-update")();
+  await flush();
+  assert.equal(controls.checks, 2);
+  assert.deepEqual(controls.downloads, []);
+  assert.equal(runtime.getAutoUpdaterState().enabled, false);
+  release();
+  await flush();
+  assert.deepEqual(
+    controls.downloads.map((artifact) => artifact.fileName),
+    ["3.25.2.dmg"],
+  );
+  assert.equal(runtime.getAutoUpdaterState().version, "3.25.2");
+  assert.equal(runtime.getAutoUpdaterState().releaseNotes.markdown, "Notes 3.25.2");
+});
+
+test("自动下载等待发现请求完成，再独立核实一次，不递归检查", async (t) => {
+  let release;
+  const runtime = await loadRuntime(t, {
+    configure(controls) {
+      controls.versions = ["3.25.1", "3.25.2"];
+      controls.requestCompletion = new Promise((resolve) => (release = resolve));
+    },
+    settingService: { get: async () => ({ autoDownloadAndInstallUpdates: true }) },
+  });
+  const { controls } = runtime.testElectron;
+  assert.equal(controls.checks, 1);
+  assert.deepEqual(controls.downloads, []);
+  release();
+  await flush();
+  assert.equal(controls.checks, 2);
+  assert.deepEqual(
+    controls.downloads.map((artifact) => artifact.fileName),
+    ["3.25.2.dmg"],
+  );
+  assert.equal(runtime.getAutoUpdaterState().kind, "update-downloaded");
+});
+
+test("核实期间关闭自动下载偏好后停止，不循环核实且恢复入口", async (t) => {
+  const settings = { autoDownloadAndInstallUpdates: true };
+  let release;
+  const runtime = await loadRuntime(t, {
+    configure(controls) {
+      controls.requestCompletion = new Promise((resolve) => (release = resolve));
+    },
+    settingService: { get: async () => settings },
+  });
+  settings.autoDownloadAndInstallUpdates = false;
+  release();
+  await flush();
+  assert.equal(runtime.testElectron.controls.checks, 2);
+  assert.deepEqual(runtime.testElectron.controls.downloads, []);
+  assert.equal(runtime.getAutoUpdaterState().enabled, true);
+  assert.equal(runtime.getAutoUpdaterState().kind, "update-available");
+});
+
+for (const failure of ["network", "artifact", "event-and-promise"])
+  test(`下载前核实 ${failure} 失败不下载缓存目标，重试重新核实`, async (t) => {
+    const runtime = await loadRuntime(t);
+    const { controls, handlers } = runtime.testElectron;
+    if (failure === "artifact") controls.invalidArtifact = true;
+    else controls.failure = new Error("manifest unavailable");
+    controls.emitError = failure === "event-and-promise";
+    handlers.get("lcode:download-update")({ sender: { id: 1 } });
+    await flush();
+    assert.deepEqual(controls.downloads, []);
+    assert.equal(runtime.getAutoUpdaterState().kind, "update-available");
+    assert.equal(runtime.getAutoUpdaterState().enabled, true);
+    assert.ok(runtime.testElectron.events.some(({ payload }) => payload.kind === "error"));
+    controls.failure = null;
+    controls.invalidArtifact = false;
+    controls.version = "3.25.2";
+    handlers.get("lcode:download-update")();
+    await flush();
+    assert.equal(controls.checks, 3);
+    assert.equal(runtime.getAutoUpdaterState().version, "3.25.2");
+  });
+
+for (const outcome of ["unavailable", "skipped", "channel-change"]) {
+  test(`下载前核实遇到 ${outcome}，不得下载旧目标`, async (t) => {
+    const settings = { receivePreviewUpdates: false };
+    const runtime = await loadRuntime(t, { settingService: { get: async () => settings } });
+    const { controls, handlers } = runtime.testElectron;
+    controls.version = "3.25.2";
+    controls.unavailable = outcome === "unavailable";
+    if (outcome === "skipped") settings.skippedElectronUpdateVersions = { stable: "3.25.2" };
+    let release;
+    controls.barrier = new Promise((resolve) => (release = resolve));
+    handlers.get("lcode:download-update")();
+    await flush();
+    if (outcome === "channel-change") {
+      settings.receivePreviewUpdates = true;
+      controls.version = "4.0.0-preview.1";
+      runtime.refreshAutoUpdaterReleaseChannel(true);
+    }
+    release();
+    await flush();
+    if (outcome === "channel-change") {
+      assert.equal(controls.checks, 4);
+      assert.deepEqual(
+        controls.downloads.map((artifact) => artifact.fileName),
+        ["4.0.0-preview.1.dmg"],
+      );
+      assert.equal(runtime.getAutoUpdaterState().channel, "preview");
+    } else {
+      assert.deepEqual(controls.downloads, []);
+      assert.equal(runtime.getAutoUpdaterState().kind, "idle");
+    }
+  });
+}
 
 test("跨 preview 升级后丢弃旧说明，尚未安装的新 preview 仍可恢复", async (t) => {
   const runtime = await loadRuntime(t);

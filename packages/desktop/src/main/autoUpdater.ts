@@ -50,6 +50,13 @@ let autoUpdateCheckGeneration = 0;
 let activeAutoUpdateCheckId: number | null = null;
 let activeAutoUpdateCheckChannel: ElectronReleaseChannel | null = null;
 let settlingAutoUpdateCheckId: number | null = null;
+let autoUpdateCheckRequestFinished = false;
+let pendingUpdateDownload: {
+  reason: string;
+  checkId: number | null;
+  approved: boolean;
+  webContentsId?: number;
+} | null = null;
 let availableUpdateReleaseNotes: PostUpdateReleaseNotesPayload | null = null;
 let availableUpdateChannel: ElectronReleaseChannel = "stable";
 let downloadingUpdateVersion: string | null = null;
@@ -270,6 +277,7 @@ function readUpdateInfoReleaseChannel(
 
 function beginAutoUpdateCheck(): number {
   checkForUpdatesInFlight = true;
+  autoUpdateCheckRequestFinished = false;
   autoUpdateCheckGeneration += 1;
   activeAutoUpdateCheckId = autoUpdateCheckGeneration;
   activeAutoUpdateCheckChannel = availableUpdateChannel;
@@ -282,24 +290,44 @@ function completeAutoUpdateCheck(reason: string, checkId: number | null): void {
     return;
   }
 
+  settlingAutoUpdateCheckId = null;
+  // 修复原因：结果事件先于 checkForUpdates Promise 收口；此时再次检查会复用旧在途请求。
+  // 必须同时等待 HTTP 请求和异步结果处理，再核实下载目标或开始下载。
+  if (!autoUpdateCheckRequestFinished) return;
+
   checkForUpdatesInFlight = false;
   activeAutoUpdateCheckId = null;
   activeAutoUpdateCheckChannel = null;
-  settlingAutoUpdateCheckId = null;
 
   const pendingChannel = pendingManifestReleaseChannelRefresh;
-  if (!pendingChannel) {
-    return;
+  if (pendingChannel) {
+    pendingManifestReleaseChannelRefresh = null;
+    if (pendingUpdateDownload) {
+      pendingUpdateDownload.checkId = null;
+      pendingUpdateDownload.approved = false;
+    }
+    refreshAutoUpdaterReleaseChannel(
+      pendingChannel === "preview",
+      `${reason} pending release channel refresh`,
+    );
+    if (checkForUpdatesInFlight) return;
   }
 
-  pendingManifestReleaseChannelRefresh = null;
-  refreshAutoUpdaterReleaseChannel(
-    pendingChannel === "preview",
-    `${reason} pending release channel refresh`,
-  );
+  const download = pendingUpdateDownload;
+  if (download?.checkId === checkId) {
+    pendingUpdateDownload = null;
+    if (download.approved) startAvailableUpdateDownload(download.reason);
+    else if (menuState.kind === "update-available") {
+      setAutoUpdaterMenuState({ ...menuState, enabled: true });
+    }
+  } else if (download) {
+    checkLatestBeforeDownload();
+  }
 }
 
 function finishAutoUpdateCheck(reason: string, checkId: number | null): void {
+  if (checkId !== activeAutoUpdateCheckId) return;
+  autoUpdateCheckRequestFinished = true;
   if (
     checkId !== null &&
     activeAutoUpdateCheckId === checkId &&
@@ -316,22 +344,20 @@ function settleAutoUpdateCheckResult(
   work: () => Promise<void> | void,
 ): Promise<void> {
   const checkId = activeAutoUpdateCheckId;
-  if (!checkForUpdatesInFlight || checkId === null) {
-    return Promise.resolve(work());
-  }
-
-  settlingAutoUpdateCheckId = checkId;
-  try {
-    return Promise.resolve(work()).finally(() => {
+  const ownsCheck = checkForUpdatesInFlight && checkId !== null;
+  if (ownsCheck) settlingAutoUpdateCheckId = checkId;
+  return Promise.resolve()
+    .then(work)
+    .catch((error) => {
+      // 准入失败须在释放核实意图之前处理，才能保留可重试入口，且不能下载旧包。
+      handleAutoUpdateFailure(error, `${reason} failed`);
+    })
+    .finally(() => {
       // electron-updater 的 checkForUpdates() Promise 只代表请求返回，
       // 不会等待 update-available 里读取设置、跳过版本、自动下载等异步状态处理。
       // 这里让一次 check 的互斥范围覆盖“请求 + 结果处理”，避免通道刷新或手动检查抢在旧结果写状态前启动。
-      completeAutoUpdateCheck(reason, checkId);
+      if (ownsCheck) completeAutoUpdateCheck(reason, checkId);
     });
-  } catch (error) {
-    completeAutoUpdateCheck(reason, checkId);
-    return Promise.reject(error);
-  }
 }
 
 function shouldIgnoreStaleAvailableUpdate(infoChannel: ElectronReleaseChannel | null): boolean {
@@ -1052,13 +1078,17 @@ function shouldIgnoreCancelledDownloadError(error: unknown): boolean {
 
 function handleAutoUpdateFailure(error: unknown, source: string) {
   const message = error instanceof Error ? error.message : String(error);
+  const downloadTarget = pendingUpdateDownload?.webContentsId;
+  const failedPreflight = pendingUpdateDownload && menuState.kind === "update-available";
+  pendingUpdateDownload = null;
   const failedDownload =
-    menuState.kind === "download-progress"
+    menuState.kind === "download-progress" ||
+    (failedPreflight && menuState.kind === "update-available")
       ? {
           version: downloadingUpdateVersion ?? menuState.version,
           releaseNotes: downloadingUpdateReleaseNotes ?? menuState.releaseNotes ?? null,
           channel: downloadingUpdateChannel ?? menuState.channel ?? availableUpdateChannel,
-          updateArtifact: downloadingUpdateArtifact,
+          updateArtifact: downloadingUpdateArtifact ?? availableUpdateArtifact,
         }
       : downloadCancellationToken && downloadingUpdateVersion
         ? {
@@ -1120,6 +1150,12 @@ function handleAutoUpdateFailure(error: unknown, source: string) {
   }
   notifyForceAutoUpdate({ kind: "error", message });
   sendManualCheckResult({ kind: "error", message });
+  if (downloadTarget != null) {
+    findLiveWindowByWebContentsId(downloadTarget)?.webContents.send(
+      PlatformChannels.UpdateCheckResult,
+      { kind: "error", message } satisfies UpdateCheckResultPayload,
+    );
+  }
 }
 
 async function isSkippedUpdateVersion(
@@ -1165,6 +1201,7 @@ async function skipAvailableUpdateVersion(
   version: string,
   settingService: SettingServiceLike | undefined,
 ): Promise<void> {
+  if (pendingUpdateDownload) return;
   if (activeForceAutoUpdateListener) {
     logger.info(`[auto-update] ignore skip version=${version}: force update active`);
     return;
@@ -1345,7 +1382,48 @@ function downloadVerifiedMacUpdate(
   });
 }
 
-function downloadAvailableUpdate(reason = "renderer") {
+function downloadAvailableUpdate(reason = "renderer", webContentsId?: number) {
+  if (
+    !canUseAutoUpdaterInCurrentRuntime() ||
+    autoUpdaterDisabledForProductFlavor ||
+    downloadCancellationToken ||
+    pendingUpdateDownload ||
+    menuState.kind !== "update-available"
+  ) {
+    return;
+  }
+
+  // 修复原因：发现提示只是旧清单的投影，手动、自动、强更下载都必须先核实最新目标。
+  pendingUpdateDownload = { reason, checkId: null, approved: false, webContentsId };
+  setAutoUpdaterMenuState({ ...menuState, enabled: false });
+  if (!checkForUpdatesInFlight) checkLatestBeforeDownload();
+}
+
+function checkLatestBeforeDownload() {
+  const download = pendingUpdateDownload;
+  if (!download || checkForUpdatesInFlight || autoUpdaterDisabledForProductFlavor) return;
+  const checkId = beginAutoUpdateCheck();
+  download.checkId = checkId;
+  download.approved = false;
+  logger.info(`[auto-update] ${download.reason}: check latest manifest before download`);
+  void (async () => {
+    await syncAutoUpdateCheckChannelFromSettings(
+      checkId,
+      autoUpdaterSettingService,
+      "before download",
+    );
+    await autoUpdater.checkForUpdates();
+  })()
+    .catch((error) => {
+      // error 事件可能已经处理同一失败，不能再次清掉恢复好的可重试入口。
+      if (pendingUpdateDownload === download) {
+        handleAutoUpdateFailure(error, "check latest before download failed");
+      }
+    })
+    .finally(() => finishAutoUpdateCheck("before download", checkId));
+}
+
+function startAvailableUpdateDownload(reason: string) {
   if (!canUseAutoUpdaterInCurrentRuntime()) {
     logger.info(`[auto-update] skip ${reason} download: not packaged`);
     return;
@@ -1647,6 +1725,7 @@ export async function acknowledgePostUpdateReleaseNotes(
 export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Promise<void> {
   if (options.enabled === false) {
     autoUpdaterDisabledForProductFlavor = true;
+    pendingUpdateDownload = null;
     if (autoUpdatePollTimer) {
       clearInterval(autoUpdatePollTimer);
       autoUpdatePollTimer = null;
@@ -1671,6 +1750,7 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
   activeAutoUpdateCheckId = null;
   activeAutoUpdateCheckChannel = null;
   settlingAutoUpdateCheckId = null;
+  pendingUpdateDownload = null;
   pendingManifestReleaseChannelRefresh = null;
   devAutoUpdateVersionOverride = null;
   availableUpdateChannel = "stable";
@@ -1738,7 +1818,12 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
 
   autoUpdater.on("checking-for-update", () => {
     logger.info("[auto-update] checking for update...");
-    setAutoUpdaterMenuState({ kind: "checking", enabled: false });
+    // 下载前核实保留旧提示的投影，防止独立更新窗口或顶部入口因版本暂缺而卸载。
+    setAutoUpdaterMenuState(
+      pendingUpdateDownload && menuState.kind === "update-available"
+        ? { ...menuState, enabled: false }
+        : { kind: "checking", enabled: false },
+    );
   });
 
   autoUpdater.on("update-available", (info: UpdateDownloadedInfoLike) => {
@@ -1754,6 +1839,11 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
     }
 
     void settleAutoUpdateCheckResult("update available", async () => {
+      const download = pendingUpdateDownload;
+      const isDownloadPreflight =
+        download != null &&
+        download.checkId !== null &&
+        download.checkId === activeAutoUpdateCheckId;
       if (!shouldDownloadAvailableUpdate(info.version)) {
         const readyVersion = readyUpdateVersion ?? info.version;
         logger.info(
@@ -1788,10 +1878,23 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
         // 重新 downloadUpdate，让缓存命中/重新下载后的 update-downloaded 建立真实安装上下文。
         clearReadyUpdateState();
       }
-      setAutoUpdaterMenuState(
-        buildUpdateAvailableState(info.version, availableUpdateReleaseNotes, channel),
-      );
+      setAutoUpdaterMenuState({
+        ...buildUpdateAvailableState(info.version, availableUpdateReleaseNotes, channel),
+        enabled: !pendingUpdateDownload,
+      });
 
+      if (isDownloadPreflight) {
+        download.approved =
+          activeForceAutoUpdateListener !== null ||
+          download.reason !== "auto-download" ||
+          (await shouldAutoDownloadAndInstallUpdates(options.settingService));
+        if (!download.approved) {
+          setAutoUpdaterMenuState(
+            buildUpdateAvailableState(info.version, availableUpdateReleaseNotes, channel),
+          );
+        }
+        return;
+      }
       if (activeForceAutoUpdateListener) {
         downloadAvailableUpdate("force-update");
         return;
@@ -1810,8 +1913,6 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
         channel,
         ...(availableUpdateReleaseNotes ? { releaseNotes: availableUpdateReleaseNotes } : {}),
       });
-    }).catch((error) => {
-      handleAutoUpdateFailure(error, "update available failed");
     });
   });
 
@@ -1870,8 +1971,8 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
   ipcMain.on(PlatformChannels.QuitAndInstallUpdate, () => {
     void quitAndInstallUpdate();
   });
-  ipcMain.handle(PlatformChannels.DownloadUpdate, () => {
-    downloadAvailableUpdate("renderer");
+  ipcMain.handle(PlatformChannels.DownloadUpdate, (event) => {
+    downloadAvailableUpdate("renderer", event?.sender.id);
   });
   ipcMain.handle(PlatformChannels.CancelUpdateDownload, () => {
     cancelDownloadingUpdate("renderer");

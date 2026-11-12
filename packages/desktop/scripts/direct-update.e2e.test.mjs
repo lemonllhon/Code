@@ -21,11 +21,18 @@ test(
     const bytes = Buffer.from("fixture full installer; never execute this file");
     const sha512 = createHash("sha512").update(bytes).digest("base64");
     let latest = "4.0.0";
+    let advanceAfterDiscovery = false;
+    let manifestGate;
+    let manifestEntered;
     const requests = [];
-    const server = createServer((request, response) => {
+    const server = createServer(async (request, response) => {
       const url = new URL(request.url, "http://localhost");
       requests.push({ path: url.pathname, range: request.headers.range });
       if (url.pathname === "/manifest") {
+        if (requests.filter(({ path }) => path === "/manifest").length > 1) {
+          manifestEntered();
+          await manifestGate;
+        }
         response.setHeader("content-type", "application/json");
         response.end(
           JSON.stringify({
@@ -33,6 +40,10 @@ test(
             files: [{ url: `/LCode-${latest}-win-x64.exe`, sha512, size: bytes.length }],
           }),
         );
+        if (advanceAfterDiscovery) {
+          advanceAfterDiscovery = false;
+          latest = "8.12.3";
+        }
       } else if (url.pathname === `/LCode-${latest}-win-x64.exe`) {
         response.setHeader("content-length", bytes.length);
         response.end(bytes);
@@ -71,8 +82,51 @@ test(
               namespace: "fixture",
             }));
             builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
-              contents: "export const logger={info(){},debug(){},warn(){},error(){}};",
+              contents:
+                "globalThis.updateLogs=[];export const logger=Object.fromEntries(['info','debug','warn','error'].map(level=>[level,(...args)=>globalThis.updateLogs.push({level,args:args.map(x=>x instanceof Error?x.stack:x)})]));",
               loader: "js",
+            }));
+          },
+        },
+      ],
+    });
+    await build({
+      stdin: {
+        contents: `import {createRoot} from 'react-dom/client';
+          import {useState,useEffect} from 'react';
+          import {UpdateStatusDialogController} from ${JSON.stringify(resolve(desktopRoot, "../ui/src/UpdateStatusDialogController.tsx"))};
+          import {LCodeIntlProvider} from ${JSON.stringify(resolve(desktopRoot, "../ui/src/i18n/IntlProvider.tsx"))};
+          const platform={
+            getUpdateState:()=>window.fixture.state(),
+            onUpdateStateChanged:callback=>window.fixture.onState(callback),
+            onUpdateReady:()=>()=>{},
+            getAutoUpdatePreferences:()=>window.fixture.preferences(),
+            setAutoDownloadAndInstallUpdates:enabled=>window.fixture.setPreferences(enabled),
+            downloadUpdate:()=>window.fixture.download()
+          };
+          function Fixture(){
+            const [state,setState]=useState(null);
+            useEffect(()=>{const dispose=platform.onUpdateStateChanged(setState);platform.getUpdateState().then(setState);return dispose},[]);
+            return <LCodeIntlProvider initialLocale="zh-CN"><UpdateStatusDialogController
+              platform={platform} version={null} updateState={state} open={true}
+              onOpenChange={()=>{}} edgeToEdge/></LCodeIntlProvider>;
+          }
+          createRoot(document.querySelector('#root')).render(<Fixture/>);`,
+        resolveDir: desktopRoot,
+        loader: "tsx",
+      },
+      outfile: join(directory, "renderer.js"),
+      bundle: true,
+      format: "esm",
+      platform: "browser",
+      tsconfig: resolve(desktopRoot, "../ui/tsconfig.json"),
+      loader: { ".svg": "dataurl", ".png": "dataurl", ".gif": "dataurl" },
+      plugins: [
+        {
+          name: "workspace-shared",
+          setup(builder) {
+            builder.onResolve({ filter: /^@lcode\/shared$/ }, () => ({
+              path: resolve(desktopRoot, "../shared/src/index.ts"),
             }));
           },
         },
@@ -88,21 +142,35 @@ test(
       `const {contextBridge,ipcRenderer}=require('electron');
        contextBridge.exposeInMainWorld('fixture',{
          check:()=>ipcRenderer.invoke('fixture:check'),
-         download:()=>ipcRenderer.invoke('lcode:download-update')
+         download:()=>ipcRenderer.invoke('lcode:download-update'),
+         state:()=>ipcRenderer.invoke('fixture:state'),
+         preferences:()=>ipcRenderer.invoke('fixture:preferences'),
+         setPreferences:enabled=>ipcRenderer.invoke('fixture:set-preferences',enabled),
+         onState:callback=>{const listener=(_event,state)=>callback(state);ipcRenderer.on('lcode:update-state-changed',listener);return()=>ipcRenderer.removeListener('lcode:update-state-changed',listener)}
        });`,
     );
     await writeFile(
       join(directory, "index.html"),
       `<!doctype html><meta charset="utf-8">
-       <button id="check">检查更新</button><button id="download">下载更新</button>
+       <div id="root"></div>
        <script>
-         document.querySelector('#check').onclick=()=>window.fixture.check();
-         document.querySelector('#download').onclick=()=>window.fixture.download();
-       </script>`,
+         window.fixtureErrors=[];window.addEventListener('error',event=>window.fixtureErrors.push(event.message));
+         window.fixture.onState(state=>{window.updateState=state});
+       </script><script type="module" src="./renderer.js"></script>`,
     );
-    for (const version of ["1.0.0", "3.18.6", "3.22.9"]) {
-      await t.test(`${version} → 8.12.3`, async (t) => {
+    for (const [version, mode] of [
+      ["1.0.0", "manual"],
+      ["3.18.6", "manual"],
+      ["3.22.9", "automatic"],
+      ["3.25.0", "enable-automatic"],
+    ]) {
+      const automatic = mode === "automatic";
+      await t.test(`${version} → 8.12.3 (${mode} 下载前核实)`, async (t) => {
         latest = "4.0.0";
+        advanceAfterDiscovery = automatic;
+        let releaseManifest;
+        manifestGate = new Promise((resolve) => (releaseManifest = resolve));
+        const preflightEntered = new Promise((resolve) => (manifestEntered = resolve));
         requests.length = 0;
         const profile = join(directory, version);
         await mkdir(profile);
@@ -120,15 +188,21 @@ test(
            app.disableHardwareAcceleration();
            Object.defineProperty(app,'isPackaged',{value:true});
            const nativeUpdater=require('electron-updater').autoUpdater;
+           globalThis.nativeUpdater=nativeUpdater;
            nativeUpdater.updateConfigPath=${JSON.stringify(join(profile, "app-update.yml"))};
            const update=require(${JSON.stringify(join(directory, "updater.cjs"))});
            globalThis.update=update;
+           let autoDownloads=${automatic};
            app.whenReady().then(async()=>{
              const win=new BrowserWindow({show:false,webPreferences:{contextIsolation:true,sandbox:true,
                preload:${JSON.stringify(join(directory, "preload.cjs"))}}});
              ipcMain.handle('fixture:check',()=>update.checkForUpdateMenuClick(win));
+             ipcMain.handle('fixture:state',()=>update.getAutoUpdaterState());
+             ipcMain.handle('fixture:preferences',()=>({autoDownloadAndInstallUpdates:autoDownloads}));
+             ipcMain.handle('fixture:set-preferences',(_event,enabled)=>{autoDownloads=enabled});
              await win.loadFile(${JSON.stringify(join(directory, "index.html"))});
-             await update.initAutoUpdater({updateFeedSource:{url:${JSON.stringify(manifestUrl)}}});
+             await update.initAutoUpdater({updateFeedSource:{url:${JSON.stringify(manifestUrl)}},
+               settingService:{get:async()=>({autoDownloadAndInstallUpdates:autoDownloads}),update:async()=>{}}});
            });`,
         );
         const env = { ...process.env, LOCALAPPDATA: join(profile, "local-appdata") };
@@ -143,29 +217,70 @@ test(
         t.after(() => electron.close());
         assert.equal(await electron.evaluate(({ app }) => app.getVersion()), version);
         const page = await electron.firstWindow();
+        await page
+          .locator("#root button")
+          .first()
+          .waitFor({ timeout: 5_000 })
+          .catch(async (error) => {
+            throw new Error(
+              JSON.stringify(
+                await page.evaluate(() => ({
+                  errors: window.fixtureErrors,
+                  text: document.body.innerText,
+                })),
+              ),
+              { cause: error },
+            );
+          });
         const waitForState = async (kind, target) => {
           await page.waitForFunction(
-            async ([kind, version]) => {
-              const state = await window.fixtureState();
-              return state.kind === kind && state.version === version;
+            ([kind, version]) => {
+              return window.updateState?.kind === kind && window.updateState.version === version;
             },
             [kind, target],
           );
         };
-        await page.exposeFunction("fixtureState", () =>
-          electron.evaluate(() => globalThis.update.getAutoUpdaterState()),
+        if (!automatic) {
+          await waitForState("update-available", "4.0.0");
+          latest = "8.12.3";
+          // 直接点击下载，不先手动检查；旧提示必须在发出安装包请求之前被替换。
+          if (mode === "enable-automatic") await page.getByRole("checkbox").click();
+          else await page.getByRole("button", { name: "下载更新", exact: true }).click();
+        }
+        await preflightEntered;
+        await page.waitForFunction(() => window.updateState?.enabled === false);
+        // IPC 状态先到，React 提交随后完成；等待真实按钮状态，不能把收到广播当成已渲染。
+        await page.waitForFunction(() => {
+          const buttons = [...document.querySelectorAll("#root button")].filter((button) =>
+            ["下载更新", "跳过此版本"].includes(button.textContent?.trim()),
+          );
+          return buttons.length === 2 && buttons.every((button) => button.disabled);
+        });
+        assert.equal(
+          await page.getByRole("button", { name: "下载更新", exact: true }).isDisabled(),
+          true,
         );
-        await waitForState("update-available", "4.0.0");
-        latest = "8.12.3";
-        await page.locator("#check").click();
-        await waitForState("update-available", "8.12.3");
-        await page.locator("#download").click();
+        assert.equal(
+          await page.getByRole("button", { name: "跳过此版本", exact: true }).isDisabled(),
+          true,
+        );
+        assert.equal(requests.filter(({ path }) => path !== "/manifest").length, 0);
+        releaseManifest();
         await waitForState("update-downloaded", "8.12.3");
+        assert.equal(requests.filter(({ path }) => path === "/manifest").length, 2);
         const downloads = requests.filter(({ path }) => path !== "/manifest");
         assert.deepEqual(downloads, [{ path: "/LCode-8.12.3-win-x64.exe", range: undefined }]);
-        const downloaded = join(
-          profile,
-          "local-appdata/fixture-updater/pending/LCode-8.12.3-win-x64.exe",
+        const downloaded = await electron.evaluate(() => globalThis.nativeUpdater.installerPath);
+        assert.ok(
+          downloaded?.startsWith(profile),
+          JSON.stringify(
+            await electron.evaluate(() => ({
+              downloaded: globalThis.nativeUpdater.installerPath,
+              logs: globalThis.updateLogs,
+            })),
+            null,
+            2,
+          ),
         );
         assert.deepEqual(await readFile(downloaded), bytes);
       });

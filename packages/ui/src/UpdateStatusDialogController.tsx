@@ -280,13 +280,17 @@ export function UpdateStatusDialogController({
     ? intl.formatMessage({ id: "updateDialog.releaseDate" }, { date: restoredReleaseDate })
     : null;
 
+  // 下载前核实由 Main 持有互斥；不能等本地按钮锁超时后重新放行下载或跳过操作。
   return (
     <UpdateStatusDialog
       autoDownloadAndInstallUpdates={autoDownloadAndInstallUpdates}
       displayVersion={displayVersion}
       edgeToEdge={edgeToEdge}
       intl={intl}
-      isUpdateActionPending={updateActionInFlight !== null}
+      isUpdateActionPending={
+        updateActionInFlight !== null ||
+        (updateState?.kind === "update-available" && !updateState.enabled)
+      }
       localizedUpdateReleaseNotes={visibleUpdateReleaseNotes}
       onAutoDownloadAndInstallUpdatesChange={handleAutoDownloadAndInstallUpdatesChange}
       onCancelDownload={handleCancelDownload}
