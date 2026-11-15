@@ -8,6 +8,11 @@ import {
   type McpServerConfig,
   type LCodeMcpServer,
 } from "@lcode/shared";
+import {
+  readMcpVersionProbeTimeout,
+  parseMcpVersionProbeTimeout,
+} from "./mcpVersionProbeTimeout.js";
+export { hasValidMcpVersionProbeTimeout } from "./mcpVersionProbeTimeout.js";
 
 const MCP_SECTIONS = ["zcodeagentmcp"] as const;
 
@@ -40,6 +45,7 @@ export interface FormState extends McpServerPolicy {
   envHttpHeadersJson: string;
   timeoutMs: string;
   startupTimeoutMs: string;
+  versionProbeTimeoutMs: string;
   enabledTools: string;
   disabledTools: string;
   toolApprovals: McpToolApprovals;
@@ -61,6 +67,7 @@ export const EMPTY_FORM: FormState = {
   envHttpHeadersJson: "",
   timeoutMs: "",
   startupTimeoutMs: "",
+  versionProbeTimeoutMs: "",
   enabledTools: "",
   disabledTools: "",
   toolApprovals: {},
@@ -96,6 +103,7 @@ export function serverToForm(server: LCodeMcpServer): FormState {
     ...credentialReferencesToForm(cfg, server.scope === "user"),
     timeoutMs: typeof cfg.timeoutMs === "number" ? String(cfg.timeoutMs) : "",
     startupTimeoutMs: typeof cfg.startupTimeoutMs === "number" ? String(cfg.startupTimeoutMs) : "",
+    versionProbeTimeoutMs: readMcpVersionProbeTimeout(cfg.versionProbeTimeoutMs),
     enabledTools: formatToolNames(cfg.enabledTools),
     disabledTools: formatToolNames(cfg.disabledTools),
     toolApprovals: readMcpToolApprovals(cfg.toolApprovals, server.scope === "user"),
@@ -112,6 +120,7 @@ export function formToConfig(
 ): McpServerConfig {
   const timeoutMs = parseTimeoutMs(form.timeoutMs);
   const startupTimeoutMs = parseTimeoutMs(form.startupTimeoutMs);
+  const versionProbeTimeoutMs = parseMcpVersionProbeTimeout(form.versionProbeTimeoutMs);
   const enabledTools = parseToolNames(form.enabledTools);
   const disabledTools = parseToolNames(form.disabledTools);
   const toolApprovals = readMcpToolApprovals(form.toolApprovals, allowToolGrants);
@@ -119,6 +128,7 @@ export function formToConfig(
     ...readMcpServerPolicy(form, allowToolGrants),
     ...(Object.keys(toolApprovals).length ? { toolApprovals } : {}),
     ...(startupTimeoutMs !== undefined ? { startupTimeoutMs } : {}),
+    ...(versionProbeTimeoutMs !== undefined ? { versionProbeTimeoutMs } : {}),
     ...(enabledTools !== undefined ? { enabledTools } : {}),
     ...(disabledTools !== undefined ? { disabledTools } : {}),
   };
@@ -318,6 +328,7 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
         ? String(normalizedConfig.startupTimeoutMs)
         : "",
     enabledTools: formatToolNames(normalizedConfig.enabledTools),
+    versionProbeTimeoutMs: readMcpVersionProbeTimeout(normalizedConfig.versionProbeTimeoutMs),
     disabledTools: formatToolNames(normalizedConfig.disabledTools),
     toolApprovals: readMcpToolApprovals(normalizedConfig.toolApprovals, true),
     oauth: isRecord(normalizedConfig.oauth) ? JSON.stringify(normalizedConfig.oauth, null, 2) : "",

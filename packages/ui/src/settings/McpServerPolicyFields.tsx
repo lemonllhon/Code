@@ -8,7 +8,11 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { hasValidMcpCredentialReferences, type FormState } from "./mcpSettingsShared.js";
+import {
+  hasValidMcpCredentialReferences,
+  hasValidMcpVersionProbeTimeout,
+  type FormState,
+} from "./mcpSettingsShared.js";
 
 export function McpServerPolicyFields({
   form,
@@ -66,6 +70,10 @@ export function McpServerPolicyFields({
         [
           ["timeoutMs", "60000"],
           ["startupTimeoutMs", "10000"],
+          [
+            "versionProbeTimeoutMs",
+            intl.formatMessage({ id: "settings.mcp.form.versionProbeTimeoutMs.default" }),
+          ],
         ] as const
       ).map(([key, placeholder]) => (
         <label
@@ -77,6 +85,16 @@ export function McpServerPolicyFields({
             size="lg"
             type="number"
             min={1}
+            step={1}
+            disabled={
+              key === "versionProbeTimeoutMs" &&
+              (form.type === "sse" || form.protocolVersion === "legacy")
+            }
+            aria-invalid={
+              key === "versionProbeTimeoutMs" && !hasValidMcpVersionProbeTimeout(form)
+                ? true
+                : undefined
+            }
             inputMode="numeric"
             placeholder={placeholder}
             value={form[key]}
@@ -84,6 +102,14 @@ export function McpServerPolicyFields({
           />
         </label>
       ))}
+      <p className="text-ui-sm text-foreground-subtle">
+        {intl.formatMessage({ id: "settings.mcp.form.versionProbeTimeoutMs.hint" })}
+      </p>
+      {!hasValidMcpVersionProbeTimeout(form) && (
+        <p role="alert" className="text-ui-sm text-destructive">
+          {intl.formatMessage({ id: "settings.mcp.form.versionProbeTimeoutMs.invalid" })}
+        </p>
+      )}
       {(["enabledTools", "disabledTools"] as const).map((key) => (
         <label
           key={key}

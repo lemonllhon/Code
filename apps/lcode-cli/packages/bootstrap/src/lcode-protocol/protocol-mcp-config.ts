@@ -14,10 +14,12 @@ export function protocolMcpServersToRuntimeMcpConfig(
 
   const runtimeServers: Record<string, McpServerConfig> = {};
   for (const server of servers) {
-    const { startupTimeoutMs, enabledTools, disabledTools, toolApprovals } = server;
+    const { startupTimeoutMs, versionProbeTimeoutMs, enabledTools, disabledTools, toolApprovals } =
+      server;
     const policy = {
       ...readMcpServerPolicy(server, true),
       ...(startupTimeoutMs !== undefined ? { startupTimeoutMs } : {}),
+      ...(versionProbeTimeoutMs !== undefined ? { versionProbeTimeoutMs } : {}),
       ...(enabledTools !== undefined ? { enabledTools } : {}),
       ...(disabledTools !== undefined ? { disabledTools } : {}),
       ...(toolApprovals !== undefined ? { toolApprovals } : {}),

@@ -10,7 +10,7 @@ import type { McpCallToolRequest, McpServerConfig, McpServerStatus } from "@lcod
 import type { McpOAuthAuthorizationContext } from "./oauth.js";
 import type { AuthorizationCodeOAuthConfig } from "./adapter-types.js";
 
-export const MAX_MCP_VERSION_PROBE_TIMEOUT_MS = 5_000;
+const DEFAULT_MCP_VERSION_PROBE_TIMEOUT_MS = 5_000;
 
 export function mcpRequestMeta(request: McpCallToolRequest): Record<string, unknown> {
   // nodeRepl.requestMeta 暴露。LCode 所有 MCP server 都可忽略这些扩展键；node_repl browser
@@ -77,12 +77,17 @@ export function resolveVersionNegotiation(
   const mode = resolveVersionNegotiationMode(config);
   if (mode === "legacy") return { mode };
 
-  // pin 没有 legacy fallback，probe 就是唯一 initialize 路径；沿用 auto 的 5 秒
-  // 保护上限会无视 server 的长连接预算，把冷启动正常但超过 5 秒的 node_repl 静默移出工具池。
-  const probeTimeoutMs =
-    typeof mode === "object"
-      ? Math.max(1, Math.floor(timeoutMs))
-      : Math.min(MAX_MCP_VERSION_PROBE_TIMEOUT_MS, Math.max(1, Math.floor(timeoutMs / 2)));
+  // 原因：固定 5 秒会提前终止慢启动服务的协商。显式上限来自同一服务器配置；
+  // auto 仍为 legacy initialize 留一半预算，pin 没有回退，默认可使用完整启动预算。
+  const startupBudgetMs = Math.max(1, Math.floor(timeoutMs));
+  const probeBudgetMs =
+    typeof mode === "object" ? startupBudgetMs : Math.max(1, Math.floor(timeoutMs / 2));
+  const defaultProbeTimeoutMs =
+    typeof mode === "object" ? startupBudgetMs : DEFAULT_MCP_VERSION_PROBE_TIMEOUT_MS;
+  const probeTimeoutMs = Math.min(
+    config.versionProbeTimeoutMs ?? defaultProbeTimeoutMs,
+    probeBudgetMs,
+  );
 
   return {
     mode,

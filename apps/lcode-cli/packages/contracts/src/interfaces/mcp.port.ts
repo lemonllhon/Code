@@ -31,6 +31,8 @@ export interface McpServerConfigBase extends McpServerPolicy {
   onDemandTools?: Array<Omit<McpToolDescriptor, "serverName" | "name">>;
   timeoutMs?: number;
   startupTimeoutMs?: number;
+  /** 版本协商探测上限（毫秒）；auto 同时受启动预算的一半约束，legacy/SSE 不探测。 */
+  versionProbeTimeoutMs?: number;
   enabledTools?: string[];
   disabledTools?: string[];
   toolApprovals?: McpToolApprovals;

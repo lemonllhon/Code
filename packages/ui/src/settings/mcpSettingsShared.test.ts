@@ -5,6 +5,7 @@ import {
   formToConfig,
   formToJsonDraft,
   hasValidMcpStdioFields,
+  hasValidMcpVersionProbeTimeout,
   jsonDraftToForm,
   serverToForm,
 } from "./mcpSettingsShared.js";
@@ -26,6 +27,49 @@ test("MCP settings preserve both budgets and an explicit empty allow list", () =
     serverToForm({ name: "fixture", config } as Parameters<typeof serverToForm>[0]).enabledTools,
     "[]",
   );
+});
+
+test("MCP probe timeout survives form, JSON and saved server round trips", () => {
+  for (const type of ["stdio", "http", "sse"] as const) {
+    const form = {
+      ...EMPTY_FORM,
+      type,
+      name: "fixture",
+      command: "fixture",
+      url: "https://fixture.test/mcp",
+      versionProbeTimeoutMs: "20000",
+    };
+    const config = formToConfig(form);
+    assert.equal(config.versionProbeTimeoutMs, 20000);
+    const reopened = serverToForm({ name: "fixture", config } as Parameters<
+      typeof serverToForm
+    >[0]);
+    assert.equal(reopened.versionProbeTimeoutMs, "20000");
+    assert.equal(jsonDraftToForm(formToJsonDraft(form), EMPTY_FORM).versionProbeTimeoutMs, "20000");
+    assert.equal(
+      formToConfig({ ...form, versionProbeTimeoutMs: "" }).versionProbeTimeoutMs,
+      undefined,
+    );
+  }
+});
+
+test("MCP probe timeout rejects invalid form and JSON values without rounding", () => {
+  for (const value of ["0", "-1", "1.5", "Infinity", "NaN", "1e100"]) {
+    assert.equal(
+      hasValidMcpVersionProbeTimeout({ ...EMPTY_FORM, versionProbeTimeoutMs: value }),
+      false,
+    );
+    assert.throws(() => formToConfig({ ...EMPTY_FORM, versionProbeTimeoutMs: value }));
+  }
+  for (const value of [0, -1, 1.5, "20000", null, 1e100]) {
+    assert.throws(() =>
+      jsonDraftToForm(
+        JSON.stringify({ fixture: { command: "fixture", versionProbeTimeoutMs: value } }),
+        EMPTY_FORM,
+      ),
+    );
+  }
+  assert.equal(hasValidMcpVersionProbeTimeout(EMPTY_FORM), true);
 });
 
 test("stdio editor round trips argument boundaries and empty environment values", () => {

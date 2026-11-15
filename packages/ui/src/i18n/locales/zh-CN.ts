@@ -3705,6 +3705,11 @@ const zhCN: Record<string, string> = {
   "settings.mcp.approval.workspaceHint":
     "工作区设置可要求询问或拒绝。免确认的「允许」请在用户设置中配置。",
   "settings.mcp.form.startupTimeoutMs": "启动超时（毫秒）",
+  "settings.mcp.form.versionProbeTimeoutMs": "版本协商探测超时（毫秒）",
+  "settings.mcp.form.versionProbeTimeoutMs.default": "默认",
+  "settings.mcp.form.versionProbeTimeoutMs.hint":
+    "留空使用默认值：自动协商最多探测 5 秒，且不超过启动预算的一半；固定 v2 默认使用完整启动预算。需要更长探测时，请同时调大启动超时。兼容旧版及 SSE 不执行探测。",
+  "settings.mcp.form.versionProbeTimeoutMs.invalid": "探测超时必须是正整数毫秒，或留空使用默认值。",
   "settings.mcp.form.enabledTools": "允许的工具",
   "settings.mcp.form.disabledTools": "禁用的工具",
   "settings.mcp.form.toolNamesPlaceholder": "用逗号分隔工具名。允许名单填 [] 表示全部关闭。",

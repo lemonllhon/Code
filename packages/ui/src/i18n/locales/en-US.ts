@@ -3953,6 +3953,12 @@ const enUS: Record<string, string> = {
   "settings.mcp.approval.workspaceHint":
     "Workspace settings can require approval or deny a tool. Set Allow in user settings.",
   "settings.mcp.form.startupTimeoutMs": "Startup timeout (ms)",
+  "settings.mcp.form.versionProbeTimeoutMs": "Version negotiation probe timeout (ms)",
+  "settings.mcp.form.versionProbeTimeoutMs.default": "Default",
+  "settings.mcp.form.versionProbeTimeoutMs.hint":
+    "Leave blank for defaults: auto probes for up to 5 seconds, capped at half the startup budget; pinned v2 uses the full startup budget. Increase the startup timeout too when a longer probe is needed. Legacy and SSE do not probe.",
+  "settings.mcp.form.versionProbeTimeoutMs.invalid":
+    "Enter a positive integer in milliseconds, or leave blank for the default.",
   "settings.mcp.form.enabledTools": "Allowed tools",
   "settings.mcp.form.disabledTools": "Disabled tools",
   "settings.mcp.form.toolNamesPlaceholder": "Separate tool names with commas. [] allows none.",

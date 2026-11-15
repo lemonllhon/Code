@@ -67,6 +67,7 @@ const mcpServerBaseSchema = {
   enabled: z.boolean().optional(),
   timeoutMs: positiveNumberSchema.optional(),
   startupTimeoutMs: z.number().int().positive().optional(),
+  versionProbeTimeoutMs: z.number().int().positive().optional(),
   enabledTools: z.array(z.string().min(1)).optional(),
   disabledTools: z.array(z.string().min(1)).optional(),
   toolApprovals: mcpToolApprovalsSchema.optional(),

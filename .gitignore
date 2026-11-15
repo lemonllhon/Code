@@ -136,8 +136,11 @@ nul
 !/packages/web/test/session-migration.test.mjs
 !/packages/web/test/migration-completion.test.mjs
 !/packages/web/test/onboarding-entry.test.mjs
+!/packages/web/test/mcp-version-probe.test.mjs
 !/packages/web/test/fixtures/
 /packages/web/test/fixtures/*
+!/packages/web/test/fixtures/mcp-version-probe.html
+!/packages/web/test/fixtures/mcp-version-probe.tsx
 !/packages/web/test/fixtures/session-commit-scope.html
 !/packages/web/test/fixtures/session-commit-scope.tsx
 !/packages/web/test/fixtures/session-reference-drag.ts

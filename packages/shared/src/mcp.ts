@@ -39,6 +39,7 @@ export interface McpServerConfig extends McpServerPolicy, McpCredentialReference
   headers?: Record<string, string>; // HTTP/SSE server request headers
   http_headers?: Record<string, string>; // 兼容旧配置字段，历史 BigModel MCP 配置会把鉴权头写在这里
   oauth?: McpOAuthConfig; // HTTP/SSE OAuth 机器凭据配置
+  versionProbeTimeoutMs?: number; // 版本协商探测上限（毫秒），省略时沿用默认预算
   // Linear specific fields
   apiKey?: string;
   projectId?: string;
@@ -186,6 +187,7 @@ export type LCodeAgentMcpServer = McpServerPolicy &
         protocolVersion?: "legacy" | "auto" | "2026-07-28";
         timeoutMs?: number;
         startupTimeoutMs?: number;
+        versionProbeTimeoutMs?: number;
         enabledTools?: string[];
         disabledTools?: string[];
         toolApprovals?: McpToolApprovals;
@@ -200,6 +202,7 @@ export type LCodeAgentMcpServer = McpServerPolicy &
         oauth?: McpOAuthConfig;
         timeoutMs?: number;
         startupTimeoutMs?: number;
+        versionProbeTimeoutMs?: number;
         enabledTools?: string[];
         disabledTools?: string[];
         toolApprovals?: McpToolApprovals;
@@ -339,6 +342,9 @@ export function convertToLCodeAgentMcpServer(
       ...(isValidMcpTimeoutMs(config.startupTimeoutMs)
         ? { startupTimeoutMs: config.startupTimeoutMs }
         : {}),
+      ...(isValidMcpTimeoutMs(config.versionProbeTimeoutMs)
+        ? { versionProbeTimeoutMs: config.versionProbeTimeoutMs }
+        : {}),
       ...(isMcpToolNames(config.enabledTools) ? { enabledTools: config.enabledTools } : {}),
       ...(isMcpToolNames(config.disabledTools) ? { disabledTools: config.disabledTools } : {}),
       ...policy,
@@ -366,6 +372,9 @@ export function convertToLCodeAgentMcpServer(
       ...(isValidMcpTimeoutMs(config.timeoutMs) ? { timeoutMs: config.timeoutMs } : {}),
       ...(isValidMcpTimeoutMs(config.startupTimeoutMs)
         ? { startupTimeoutMs: config.startupTimeoutMs }
+        : {}),
+      ...(isValidMcpTimeoutMs(config.versionProbeTimeoutMs)
+        ? { versionProbeTimeoutMs: config.versionProbeTimeoutMs }
         : {}),
       ...(isMcpToolNames(config.enabledTools) ? { enabledTools: config.enabledTools } : {}),
       ...(isMcpToolNames(config.disabledTools) ? { disabledTools: config.disabledTools } : {}),

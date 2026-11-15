@@ -21,6 +21,7 @@ import {
   EMPTY_FORM,
   hasValidMcpCredentialReferences,
   hasValidMcpStdioFields,
+  hasValidMcpVersionProbeTimeout,
   formToJsonDraft,
   jsonDraftToForm,
   serverToForm,
@@ -116,7 +117,10 @@ export function McpServerForm({
     }
 
     if (editorMode === "json") {
-      if (!hasValidMcpStdioFields(formRef.current)) {
+      if (
+        !hasValidMcpStdioFields(formRef.current) ||
+        !hasValidMcpVersionProbeTimeout(formRef.current)
+      ) {
         onEditorModeChange(previousMode);
         return;
       }
@@ -178,6 +182,7 @@ export function McpServerForm({
         form.name.trim() &&
         (form.type === "stdio" ? form.command.trim() : form.url.trim()) &&
         hasValidMcpStdioFields(form) &&
+        hasValidMcpVersionProbeTimeout(form) &&
         hasValidMcpCredentialReferences(form),
       );
     }
@@ -188,6 +193,7 @@ export function McpServerForm({
         parsedForm.name.trim() &&
         (parsedForm.type === "stdio" ? parsedForm.command.trim() : parsedForm.url.trim()) &&
         hasValidMcpStdioFields(parsedForm) &&
+        hasValidMcpVersionProbeTimeout(parsedForm) &&
         hasValidMcpCredentialReferences(parsedForm),
       );
     } catch {

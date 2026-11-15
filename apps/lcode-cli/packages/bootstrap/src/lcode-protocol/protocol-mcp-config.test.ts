@@ -6,6 +6,7 @@ import { protocolMcpServersToRuntimeMcpConfig } from "./protocol-mcp-config.js";
 test("MCP policy survives workspace DTO conversion for both transports", () => {
   const policy = {
     startupTimeoutMs: 12000,
+    versionProbeTimeoutMs: 7000,
     timeoutMs: 90000,
     enabledTools: [],
     disabledTools: ["build_project"],
@@ -17,6 +18,7 @@ test("MCP policy survives workspace DTO conversion for both transports", () => {
   for (const transport of [
     { command: "idea" },
     { type: "http", url: "http://localhost:1234/mcp" },
+    { type: "sse", url: "http://localhost:1234/sse" },
   ]) {
     const server = lcodeProtocolMcpServerSchema.parse(
       convertToLCodeAgentMcpServer("idea", { ...transport, ...policy }),
