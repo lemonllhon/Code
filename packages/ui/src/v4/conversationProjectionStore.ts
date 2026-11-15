@@ -290,13 +290,15 @@ export class ConversationProjectionStore {
   // 订阅代际：并发 connect 只认最新一代，过期结果立即退订防服务端悬挂。
   private generation = 0;
   // 首次订阅尚未拿到 ACK 时，runtime available 只是当前启动流程的正常完成信号；
-  // 记录在途数量，避免生命周期通知再次启动 connect，制造同 topic 的订阅替换竞态。
-  private connectInFlight = 0;
+  // 只记录当前代，旧连接永久 pending 不得挡住下一代的 available。
+  private connectInFlight: number | null = null;
+  private cancelPendingSubscribe: (() => void) | null = null;
   /**
    * subscribe ACK mode 持久到该代首个 logical frame；不能只依赖同步 activate 栈，
    * 因为 notification 可在 ACK Promise resolve 后异步到达。
    */
   private awaitingInitial: { subscriptionId: string; mode: "snapshot" | "resume" } | null = null;
+  private initialFrameDeadline: ReturnType<typeof setTimeout> | null = null;
   /** 当前 subscription 是否已由旧 applied base 或本代 logical frame 证明水位有效。 */
   private subscriptionHasAppliedBase = false;
   private recovery: {
@@ -402,6 +404,48 @@ export class ConversationProjectionStore {
     for (const listener of this.listeners) listener();
   }
 
+  private subscribeWithDeadline(
+    params: Parameters<ConversationTransport["subscribe"]>[0],
+  ): ReturnType<ConversationTransport["subscribe"]> {
+    return new Promise((resolve, reject) => {
+      let pending = true;
+      const finish = (): boolean => {
+        if (!pending) return false;
+        pending = false;
+        clearTimeout(timer);
+        if (this.cancelPendingSubscribe === cancel) this.cancelPendingSubscribe = null;
+        return true;
+      };
+      const cancel = () => {
+        if (finish()) reject(new Error("fault.subscription.connectSuperseded"));
+      };
+      const timer = setTimeout(() => {
+        if (finish()) reject(new Error("fault.subscription.subscribeAckTimedOut"));
+      }, PROTOCOL_V4_LIMITS.logicalFrameAssemblyTimeoutMs);
+      this.cancelPendingSubscribe = cancel;
+      // 只结束本地等待，不取消 CLI 中的任务。迟到 ACK 的无人消费订阅须释放。
+      try {
+        void this.transport.subscribe(params).then(
+          (result) => {
+            if (finish()) resolve(result);
+            else {
+              void this.transport.unsubscribe(result.ack.subscriptionId).catch((error) => {
+                logger.warn(
+                  `[v4-store] late subscribe cleanup ${this.topic} 失败: ${String(error)}`,
+                );
+              });
+            }
+          },
+          (error) => {
+            if (finish()) reject(error);
+          },
+        );
+      } catch (error) {
+        if (finish()) reject(error);
+      }
+    });
+  }
+
   /**
    * 发起/重发订阅。base 取自当前 snapshot 水位（水位不变量：仅当真持有该时刻
    * 一致状态才携带）；forceSnapshot 用于 resume 续传帧仍断档的兜底，丢 base 要全量。
@@ -415,7 +459,9 @@ export class ConversationProjectionStore {
   ): Promise<void> {
     if (this.closed) return;
     const generation = ++this.generation;
+    this.cancelPendingSubscribe?.();
     this.discardRecovery();
+    this.discardInitial();
     const snapshot = options.forceSnapshot ? null : this.state.snapshot;
     const connectStartedAt = options.rendererPrepareStartedAt ?? monotonicNow();
     const subscribeStartedAt = monotonicNow();
@@ -431,10 +477,10 @@ export class ConversationProjectionStore {
       rendererPrepareMs: roundedDuration(connectStartedAt, subscribeStartedAt),
     };
     this.initialSubscribeAckAt = null;
-    this.connectInFlight += 1;
+    this.connectInFlight = generation;
     this.setState({ status: "connecting", rendererTiming: this.sessionOpenRendererTiming });
     try {
-      const result = await this.transport.subscribe({
+      const result = await this.subscribeWithDeadline({
         topic: this.topic,
         base: snapshot ? { logEpoch: snapshot.logEpoch, seq: snapshot.seq } : undefined,
       });
@@ -449,7 +495,9 @@ export class ConversationProjectionStore {
           subscriptionId: result.ack.subscriptionId,
           topic: this.topic,
         });
-        void this.transport.unsubscribe(result.ack.subscriptionId);
+        void this.transport.unsubscribe(result.ack.subscriptionId).catch((error) => {
+          logger.warn(`[v4-store] stale subscribe cleanup ${this.topic} 失败: ${String(error)}`);
+        });
         return;
       }
       // 线上 fault.subscription.notOwned 卡死的根因：connect() 只在发起时
@@ -469,6 +517,12 @@ export class ConversationProjectionStore {
         subscriptionId: result.ack.subscriptionId,
         mode: result.ack.mode,
       };
+      this.initialFrameDeadline = setTimeout(() => {
+        this.initialFrameDeadline = null;
+        if (this.closed || generation !== this.generation || !this.awaitingInitial) return;
+        logger.warn(`[v4-store] initial ${this.topic} 超时，发起 same-sub recovery`);
+        this.requestRecovery();
+      }, PROTOCOL_V4_LIMITS.logicalFrameAssemblyTimeoutMs);
       this.setState({
         status: "live",
         subscriptionId: result.ack.subscriptionId,
@@ -490,7 +544,7 @@ export class ConversationProjectionStore {
     } catch (error) {
       if (generation !== this.generation || this.closed) return;
       const message = error instanceof Error ? error.message : String(error);
-      this.awaitingInitial = null;
+      this.discardInitial();
       this.subscriptionHasAppliedBase = false;
       if (
         message.includes("fault.subscription.initialFrameStagingOverflow") &&
@@ -526,7 +580,7 @@ export class ConversationProjectionStore {
       logger.warn(`[v4-store] subscribe ${this.topic} 失败: ${message}`);
       this.setState({ status: "error", lastError: message });
     } finally {
-      this.connectInFlight -= 1;
+      if (this.connectInFlight === generation) this.connectInFlight = null;
     }
   }
 
@@ -534,6 +588,12 @@ export class ConversationProjectionStore {
     if (this.runtimeRecycleRetryTimer === null) return;
     clearTimeout(this.runtimeRecycleRetryTimer);
     this.runtimeRecycleRetryTimer = null;
+  }
+
+  private discardInitial(): void {
+    if (this.initialFrameDeadline !== null) clearTimeout(this.initialFrameDeadline);
+    this.initialFrameDeadline = null;
+    this.awaitingInitial = null;
   }
 
   /**
@@ -571,9 +631,10 @@ export class ConversationProjectionStore {
     if (this.closed) return;
     this.clearRuntimeRecycleRetry();
     this.discardRecovery();
-    this.awaitingInitial = null;
+    this.discardInitial();
     this.subscriptionHasAppliedBase = false;
     this.generation += 1;
+    this.cancelPendingSubscribe?.();
     // 旧 subscriptionId 属于已死 runtime，不得再 unsubscribe（host 侧 owner 已失效）。
     this.setState({ status: "connecting", subscriptionId: null });
     // 不能只 dormant 等 available：agent 懒启动，dispose 后无人拉起时该信号永不到达，
@@ -589,7 +650,7 @@ export class ConversationProjectionStore {
     if (this.closed) return;
     this.clearRuntimeRecycleRetry();
     this.runtimeRecycleRetryAttempt = 0;
-    if (this.connectInFlight > 0) {
+    if (this.connectInFlight === this.generation) {
       // 冷启动 spawn 会在首次 subscribe ACK
       // 返回前广播 available。若这里立即再 connect，服务端会按同一 connection/topic
       // 替换旧订阅；旧 ACK 随即被本地代际防护退订，首帧交接存在竞态，面板可能永久无快照。
@@ -628,7 +689,7 @@ export class ConversationProjectionStore {
     // original subscribe gap 而换新 subId。迟到 online duplicate 不得消费任何闸门。
     const initial = deliveryKind === "initial" ? awaitingInitial : null;
     if (initial || (deliveryKind === "recovery" && awaitingInitial)) {
-      this.awaitingInitial = null;
+      this.discardInitial();
     }
     if (deliveryKind === "online" && this.recovery && frame.payload.kind === "snapshot") {
       // online overflow snapshot 本身是完整权威状态，可建立 applied base；但它不冒充
@@ -793,7 +854,7 @@ export class ConversationProjectionStore {
       this.awaitingInitial?.subscriptionId === subscriptionId &&
       (deliveryKind === "initial" || deliveryKind === "recovery" || deliveryKind === undefined)
     ) {
-      this.awaitingInitial = null;
+      this.discardInitial();
     }
     // 缺失/伪 deliveryKind 会以 undefined typed fault 到达；若 recovery 已在途，
     // 必须 fail closed/升级，不能把坏 recovery 当普通 burst 后永远等待。
@@ -841,6 +902,8 @@ export class ConversationProjectionStore {
       postRecoveryGapPending: false,
       frameDeadline: null,
     };
+    // recovery 接管 initial 等待，避免两个 deadline 对同一订阅重复发起恢复。
+    this.discardInitial();
     this.recovery = recovery;
     this.setState({});
     this.issueRecovery(recovery, false);
@@ -860,6 +923,12 @@ export class ConversationProjectionStore {
     recovery.validFrameSeen = false;
     recovery.forceSnapshot = effectiveForceSnapshot;
     recovery.postRecoveryGapPending = false;
+    // resync RPC 本身也可能因断连一直 pending；首帧超时不能转成第二个无期限等待。
+    recovery.frameDeadline = setTimeout(() => {
+      recovery.frameDeadline = null;
+      if (this.closed || this.recovery !== recovery) return;
+      this.failRecovery("fault.subscription.recoveryAckTimedOut");
+    }, PROTOCOL_V4_LIMITS.logicalFrameAssemblyTimeoutMs);
     void this.transport
       .resync({
         subscriptionId: recovery.subscriptionId,
@@ -871,6 +940,7 @@ export class ConversationProjectionStore {
       })
       .then((result) => {
         if (this.closed || this.recovery !== recovery) return;
+        this.clearRecoveryDeadline(recovery);
         if (result.ack.subscriptionId !== recovery.subscriptionId) {
           throw new Error("fault.subscription.resyncGenerationMismatch");
         }
@@ -960,8 +1030,9 @@ export class ConversationProjectionStore {
     // transport 已先失效旧 ownership/assembler；旧 transport/runtime subId 不得再 unsubscribe，
     // 直接 fresh subscribe，保留旧 snapshot 直到新 snapshot 原子替换。
     this.generation += 1;
+    this.cancelPendingSubscribe?.();
     this.discardRecovery();
-    this.awaitingInitial = null;
+    this.discardInitial();
     this.subscriptionHasAppliedBase = false;
     this.setState({ status: "connecting", subscriptionId: null });
     // proxy handoff 不等于 CLI runtime 重启；强制 snapshot 会把用户已加载的
@@ -1346,9 +1417,10 @@ export class ConversationProjectionStore {
     this.acceptedInputProjectionTimers.clear();
     this.modelTransitionListeners.clear();
     this.discardRecovery();
-    this.awaitingInitial = null;
+    this.discardInitial();
     this.subscriptionHasAppliedBase = false;
     this.generation++;
+    this.cancelPendingSubscribe?.();
     const { subscriptionId } = this.state;
     // 已关闭 store 可能仍被异步退订/旧组件引用；原先只改 status 会保留整段大历史。
     // snapshot 是可恢复投影，立即释放，不影响 CLI 中的任务、队列和持久历史。

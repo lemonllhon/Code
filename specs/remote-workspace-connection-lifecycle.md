@@ -98,6 +98,20 @@ Desktop 保持 `desktop-continuous`，手机 attachment 保持 `web-remote-repla
 - 新增 5 个定向回归，其中 4 个根因用例已确认修复前失败；并扩展真实 Protocol 测试，验证两种 clientMode 在运行中断订、重连仍为 warm，会话 owner 与操作次数不变，最终正常完成。真实 Protocol 用例已纳入 `test:remote-control`。
 - 验证：`test:remote-control` 共 223 项，222 通过、1 项 POSIX 文件系统检查在 Windows 跳过；`test:remote-providers` 32 项通过；内存预算与搜索容量定向回归 28 项通过。根项目 `typecheck`、CLI `check`（27 个任务）、`verify:pre-push` 及修改文件格式检查通过。本次未连接真实 SSH、WSL 或 Docker 环境。
 
+## 重连后会话持续同步修复（2026-11-15）
+
+反馈来自其他用户，本机日志不能用来确认对方现场。通过真实 conversation publisher 与 Renderer store/replaceable transport 组合复现了以下代码问题：
+
+- 原 publisher 在 `base.seq === current.seq` 时只返回 resume ACK，不发送 initial；store 的同步闸门必须等待 initial，因此远端任务暂时没有新输出时会一直同步。现在即使水位对齐也预留、发送空 initial delta，仍遵循 physical batch admission 后 commit，以及失败回滚旧订阅的规则。
+- ACK 后首帧完全缺失时，assembler 无分片可计时，store 原先也没有等待上限。现在 30 秒后进入同一订阅的 recovery：保留有效水位，未应用本代 base 时强制 snapshot。恢复 ACK 与恢复帧各有 30 秒等待上限；失败进入既有错误及重新连接入口。
+- subscribe ACK 本身永久 pending 时，现在 30 秒结束本地等待；切换代际和关闭视图立即结束旧等待，迟到 ACK 仅释放其无人消费的订阅。当前 connect 以代际标识，旧连接的 pending 不再挡住新 runtime 的 available。
+
+上述恢复只读取投影、管理订阅，不发送 stop/restart 或任务执行命令，远端任务继续由原 owner 执行。服务端与客户端均保持现有 wire schema；新客户端遇到省略空 initial 的旧服务端可经 watchdog 的 same-sub recovery 收口。
+
+新增 12 个定向场景，覆盖 continuous/replayable 水位对齐重连、首帧完全丢失、旧服务端行为、subscribe/recovery ACK 超时、恢复帧超时、迟到结果隔离、代际切换与关闭清理，以及空 initial 的回滚和后续在线水位。会话重连与 publisher 契约回归已加入 `test:remote-control`。
+
+验证：V4 publisher/store 相关测试 340 项全部通过；`test:remote-control` 共 259 项，258 通过、1 项 POSIX 检查在 Windows 跳过。首次同时运行多组检查时，远端子进程测试出现一次 hello 握手超时；结束其他检查后完整重跑通过。根项目 `typecheck`、CLI `check`（27 个任务）、`verify:pre-push` 均通过。本次未连接反馈者的设备或真实 SSH/WSL/Docker 网络，不能凭截图断言现场只有上述原因。
+
 ## 本次验证记录（2026-10-11）
 
 使用 mise.toml 对应的 Node 24.21.0，通过 `volta run --node 24.21.0 pnpm ...` 运行。

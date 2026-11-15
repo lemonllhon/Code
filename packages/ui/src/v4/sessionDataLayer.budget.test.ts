@@ -10,6 +10,10 @@ function transport(): ConversationTransport {
       ack: { subscriptionId: `sub-${++next}`, mode: "snapshot", logEpoch: "epoch" },
     }),
     activate() {},
+    // 生命周期 fixture 不投递内容，但恢复也必须遵守 ACK-only transport 契约。
+    resync: async ({ subscriptionId }: Parameters<ConversationTransport["resync"]>[0]) => ({
+      ack: { subscriptionId, mode: "snapshot", logEpoch: "epoch" },
+    }),
     unsubscribe: async () => {},
     onFrame: () => () => {},
     onAssemblyFault: () => () => {},

@@ -4,10 +4,12 @@ import { resolve } from "node:path";
 const root = resolve(import.meta.dirname, "..");
 const files = [
   "scripts/project-native-admission.test.ts",
+  "scripts/conversation-reconnect.test.ts",
   "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/transport-project-native.test.ts",
   "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/workflow-run-owner-protocol.integration.test.ts",
   "apps/lcode-cli/packages/bootstrap/src/lcode-protocol/v4-hydration-large-history.test.ts",
   "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/cold-event-boundaries.test.ts",
+  "apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/conversation-topic-contract.test.ts",
   "scripts/remote-control-persistence.test.mjs",
   "packages/server/src/remoteHost.test.ts",
   "packages/rpc/test/channelServer.test.ts",
@@ -33,6 +35,7 @@ const files = [
   "packages/services/src/git/gitReviewWorkspaceState.test.ts",
   "packages/services/src/cua-permission-broker/cuaPipSessionService.test.ts",
   "packages/ui/src/lib/toolDiffPreview.test.ts",
+  "packages/ui/src/v4/conversationProjectionStore.workflowSync.test.ts",
   "packages/ui/src/ToolCallBlocks/fileSummaries.test.ts",
   "packages/ui/src/hooks/groupedWorkspaceService.test.ts",
   "packages/ui/src/hooks/remoteBrowserWorkspaceCatalog.test.ts",

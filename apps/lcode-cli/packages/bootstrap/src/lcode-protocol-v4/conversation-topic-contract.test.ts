@@ -57,6 +57,34 @@ test("publisher preserves every public callable arity", () => {
 });
 
 for (const deliveryProfile of ["continuous", "replayable"] as const) {
+  test(`${deliveryProfile}: aligned resume reserves an initial frame and supports rollback`, () => {
+    const publisher = new ConversationTopicPublisher("session-one", "epoch-one");
+    publisher.ingest(title(1));
+    const initial = publisher.subscribe({ connectionId: "connection-one", deliveryProfile });
+    const params = {
+      connectionId: "connection-one",
+      deliveryProfile,
+      base: { logEpoch: "epoch-one", seq: 1 },
+    };
+    const replacement = publisher.subscribeReserved(params);
+    assert.equal(replacement.ack.mode, "resume");
+    assert.ok(replacement.reservation);
+    assert.equal(replacement.reservation.deliveryKind, "initial");
+    assert.equal(replacement.reservation.frame.fromSeq, 1);
+    assert.equal(replacement.reservation.frame.toSeq, 1);
+    assert.deepEqual(replacement.reservation.frame.payload, { kind: "deltas", deltas: [] });
+    assert.equal(replacement.rollback(), true);
+    assert.equal(replacement.reservation.commit(), false);
+    assert.equal(publisher.hasSubscription(initial.ack.subscriptionId, "connection-one"), true);
+    const resumed = publisher.subscribeReserved(params);
+    publisher.ingest(title(2));
+    assert.equal(resumed.reservation?.commit(), true);
+    assert.equal(resumed.rollback(), false, "admitted initial cannot restore stale ownership");
+    const online = publisher.flush(resumed.ack.subscriptionId);
+    assert.equal(online?.fromSeq, 1);
+    assert.equal(online?.toSeq, 2);
+  });
+
   test(`${deliveryProfile}: replacement rollback and recovery supersede preserve reservations`, () => {
     const publisher = new ConversationTopicPublisher("session-one", "epoch-one");
     const initial = publisher.subscribeReserved({

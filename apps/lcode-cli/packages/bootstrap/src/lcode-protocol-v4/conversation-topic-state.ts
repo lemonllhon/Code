@@ -44,7 +44,7 @@ export interface ConversationSubscribeResult {
   reservation: TopicFrameReservation<ConversationTopicFrame> | null;
   /** initial encode 失败且 ACK 未 admission 时，原子恢复被替换的旧 subscription。 */
   rollback(): boolean;
-  /** snapshot 帧或 resume 的续传帧；resume 且无新增时为 null（客户端水位已对齐）。 */
+  /** snapshot 帧或 resume 的续传帧；水位已对齐时仍提供空 initial delta 帧。 */
   readonly frame: ConversationTopicFrame | null;
 }
 

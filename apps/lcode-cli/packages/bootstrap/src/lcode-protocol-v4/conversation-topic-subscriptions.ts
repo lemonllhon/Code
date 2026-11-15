@@ -127,10 +127,8 @@ export function subscribeReserved(
       profile,
     ),
   );
-  if (base.seq === state.projection.getSnapshot().seq) {
-    subscription.sentSeq = base.seq;
-    return subscribeResult(ackFor(state, subscription, "resume"), null, () => false);
-  }
+  // 水位已对齐也发送空 initial：ACK 只确认 ownership，客户端仍需该帧收口同步闸门。
+  // 复用 reservation 保证 ACK admission 失败时仍可回滚被替换的旧订阅。
   subscription.sentSeq = base.seq;
   const reservation = reserveFrame(
     state,
