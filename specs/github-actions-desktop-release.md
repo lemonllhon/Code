@@ -2,6 +2,23 @@
 
 ## 产品规则
 
+### v3.25.3 MCP 版本探测超时可配置与远端重连会话收敛发行（2026-11-11）
+
+- 根 `package.json` 的桌面版本由 `3.25.2` 更新为 `3.25.3`（补丁版本）。
+- 发行包含 `v3.25.2` 之后、尚未推送到 `origin/main` 的全部 4 个提交（范围合计 44 文件、+1479/-121），按主题：
+  - **更新器下载前复核最新版本**：`ee83e2ad` 在下载前重新核对最新 Release（6 文件、+450/-66），同步 `specs/desktop-direct-update.md`。
+  - **远端重连后会话同步收敛**：`5ac091e9` 让会话同步在重连后收敛（8 文件、+480/-18），同步 `specs/remote-workspace-connection-lifecycle.md`。
+  - **MCP 版本协商探测超时可配置**：`5ef30fae` 新增 `versionProbeTimeoutMs` 配置（23 文件、+465/-10），改动 `packages/shared/src/mcp.ts`、`packages/shared/src/lcode-protocol/index.ts` 与 CLI 协议层（`protocol-mcp-config.ts` 等），同步 `specs/mcp-client-compatibility.md`。
+  - **MCP 超时配置文档**：`ec264820` 补充版本探测超时配置说明（8 文件、+88/-31），同步 `specs/lcode-guide-builtin-plugin.md`。
+  - `.gitignore` 在范围内新增 3 行反向放行规则（`mcp-version-probe` 相关测试与夹具）。
+- 提交内验证：上述各提交均带对应单测／夹具并通过。发行门禁按 lint、架构检查（`--changed`）、格式检查、typecheck（8 GiB 堆）、发行回归的顺序实跑，全部通过：`pnpm lint`（0 warning / 0 error，4785 文件）、`pnpm architecture:check --changed`（编辑前后各一次，均 `violations: 0` / `baseline: 0` / `new: 0`）、`pnpm fmt:check`（5553 文件全部格式正确）、`pnpm typecheck`（exit 0）、`pnpm test:release`（214 项，211 通过 / 0 失败 / 3 跳过）、`pnpm verify:pre-push`（exit 0，其中 `--source=HEAD` 为 `3057 inputs verified; 19 recorded material gaps retained`、desktop-agent-sync 7/7、lint 0/0、架构 0 违规）。架构无新增违规；本机无 `gh` CLI、WebFetch 未暴露，未连接用户真实 SSH 主机做在线验收。
+- 本版内嵌 OAuth Worker 产物补重生成（case 1）：`5ef30fae` 改动了被内嵌进 Worker 的共享协议 schema（`packages/shared/src/mcp.ts` +9 行、`packages/shared/src/lcode-protocol/index.ts` +2 行），新增 `versionProbeTimeoutMs` 字段，但没有同步重生成 `worker-source.ts`。本版重生成后 Worker 产物字节由 `2,523,039` 增至 `2,523,161`（+122），`worker-source.ts` 文件长度 `2,553,219 → 2,553,341`；逐字符比对确认差异仅为新增的 `versionProbeTimeoutMs` schema 字段；连跑两次重生成，产物 SHA-256 均为 `176cd5b8…`，确定性成立。vendor `manifest.json`、patch、`worker.mjs`、构建脚本与锁文件自 `v3.25.2` 起均无变化，排除构建工具链 minify 差异。按「生成产物应重建、勿手改」的硬规则，重生成的 `worker-source.ts` 随本版发行提交一并提交。库存生成器同步更新 `worker-source.ts` 输入哈希 `6293fb57… → 176cd5b8…` 与 15 处内嵌 `sha256` 引用（共 16 组差异），差异只落在受影响的 Worker 产物与其内嵌引用上；其余包版本／复制组件／原生归档计数保持 1203 / 38 / 18，`THIRD-PARTY-NOTICES.md` 无变化，库存输入总数保持 3057。本版库存再叠加根 manifest 的版本摘要变化（`package.json` 哈希 `f358c5f6… → d4779eef…`，仅随版本字段更新）。
+- 工作区本次干净，无并行会话未提交改动，`fmt:check` 全库通过。
+- 新建附注 tag `v3.25.3`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.25.2 远端重连归属保持与大批量调用栈安全发行（2026-11-11）
 
 - 根 `package.json` 的桌面版本由 `3.25.1` 更新为 `3.25.2`（补丁版本）。
