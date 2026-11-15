@@ -6,6 +6,9 @@
         "command": "node",
         "args": ["./tools/mcp-server.mjs"],
         "enabled": true,
+        "protocolVersion": "auto",
+        "startupTimeoutMs": 40000,
+        "versionProbeTimeoutMs": 15000,
         "timeoutMs": 30000,
         "toolApprovals": {
           "list_files": "allow",

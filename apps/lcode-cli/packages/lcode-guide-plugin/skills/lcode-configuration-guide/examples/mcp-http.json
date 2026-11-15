@@ -5,6 +5,9 @@
         "type": "http",
         "url": "https://mcp.example.com/mcp",
         "enabled": true,
+        "protocolVersion": "auto",
+        "startupTimeoutMs": 40000,
+        "versionProbeTimeoutMs": 15000,
         "timeoutMs": 30000
       }
     }

@@ -11,6 +11,7 @@ Lemon 维护的 LCode 内置配置与排障指南，版本 `0.1.0`。
 展示当前 Host 的真实路径。旧指南身份只用于精确兼容，不接入旧插件市场或缓存。
 
 - [配置导航](skills/lcode-configuration-guide/SKILL.md)
+- [MCP 超时与版本协商](skills/lcode-configuration-guide/references/mcp.md#超时与版本协商)：启动、版本探测和工具调用超时的区别及 stdio/HTTP 示例。
 - [排障方法](skills/lcode-configuration-guide/references/troubleshooting.md)
 - [归属与适配说明](NOTICE.md)
 
