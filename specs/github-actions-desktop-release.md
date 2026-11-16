@@ -2,6 +2,24 @@
 
 ## 产品规则
 
+### v3.25.6 工作树项目管理、草稿分支拆分与项目成员同步发行（2026-11-17）
+
+- 根 `package.json` 的桌面版本由 `3.25.4` 更新为 `3.25.6`（补丁版本）。基线时工作区存在并行会话留下的 `3.25.5` 版本升级草稿（仅改 `package.json` 与本发行 spec），`v3.25.5` 从未打 tag 或推送、不构成已发布版本；按用户明确要求直接升至 `3.25.6`。
+- 发行包含 `v3.25.4` 之后、尚未推送到 `origin/main` 的全部 5 个提交（范围合计 79 文件、+3215/-361），按主题：
+  - **拆分草稿 base refs 与新分支名**：`4645221f` 分离草稿基线引用与新分支命名（31 文件、+706/-102），同步 `specs/worktree-branch-naming.md`、`specs/worktree-explicit-draft-branch.md`。
+  - **输入准入时同步新增项目成员**：`d39b496b` 在输入准入阶段同步新增的项目成员（32 文件、+1051/-37），同步 `specs/execution-set-project-sync.md`、`specs/sidebar-project-collaboration-enhancement.md`；`.gitignore` 新增 1 行放行 `!/packages/web/test/sidebar-execution-set-sync.test.mjs`。
+  - **编辑输入时刷新项目 scope**：`78f2b1fa` 编辑输入时刷新项目作用域（5 文件、+132/-5），同步 `specs/execution-set-project-sync.md`。
+  - **管理已保存项目与协作工作树**：`b626e0e8` 管理已保存项目与协作工作树（22 文件、+1309/-200），同步 `specs/worktree-management-projects.md`、`specs/worktree-management-settings.md`；`.gitignore` 新增 4 行放行 `worktree-management-projects` 测试、`worktree-management-audit` 夹具与 `worktreeManagementProjects` 源码／测试。
+  - **同步内嵌 OAuth Worker 与库存**：`6a7f0bb6` 提交重生成的 `worker-source.ts` 与 `third-party/inventory.json`（2 文件、+18/-18），内嵌字节 `2626839 → 2628223`、`sha256` 引用 `0d13c17e… → ed61344a…`。
+  - `.gitignore` 在范围内合计新增 5 行反向放行规则。
+- 提交内验证：`pnpm lint` 0 warning/0 error；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5586 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）214 项中 211 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过，`verify:release-inputs --source=HEAD` 为 `3078 inputs verified; 19 recorded material gaps retained`、desktop-agent-sync 7/7、lint 0/0、architecture 0 violation。
+- 内嵌 OAuth Worker 已在前序提交 `6a7f0bb6` 同步：本版连续两次重建均得到 `Embedded plugin worker: 2628223 bytes`、`worker-source.ts` SHA-256 `ed61344a…`，与 HEAD 已提交产物一致且工作树保持干净，确认「Worker 输入变化本身不等于产物漂移」，本版无需再单独提交 `worker-source.ts`。发行前基线 `node scripts/verify-release-inputs.mjs --source=HEAD` 为 `3078 inputs verified; 19 recorded material gaps retained`。
+- 版本升级后库存差异只应为根 manifest 摘要随版本字段变化（`package.json` 哈希 `9ea4879d… → 4287b450…`）；库存条目数、Worker 产物哈希与其余包版本／复制组件／原生归档计数保持不变，超出此范围的差异须停下核对。
+- 新建附注 tag `v3.25.6`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.25.4 OAuth 供应商升级、DuMate 接入与隐私强化发行（2026-11-16）
 
 - 根 `package.json` 的桌面版本由 `3.25.3` 更新为 `3.25.4`（补丁版本）。
