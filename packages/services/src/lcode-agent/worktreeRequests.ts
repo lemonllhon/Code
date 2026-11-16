@@ -165,12 +165,14 @@ export async function handleWorktreeRequest(
           projectContext: request.projectContext,
           recoveryVersion: request.recoveryVersion,
           baseRefs: request.baseRefs,
+          branchNames: request.branchNames,
         });
       }
     } else if (!request.executionSetId) {
       if (
         snapshot.preparationName !== request.name ||
-        JSON.stringify(snapshot.baseRefs) !== JSON.stringify(request.baseRefs)
+        JSON.stringify(snapshot.baseRefs) !== JSON.stringify(request.baseRefs) ||
+        JSON.stringify(snapshot.branchNames) !== JSON.stringify(request.branchNames)
       )
         throw new Error("Execution set preparation differs from its original request");
       if (

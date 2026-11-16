@@ -472,7 +472,7 @@ nodes:
   - id: capability.project-collaboration
     kind: capability
     label: Project editing, frozen multi-folder scope and same-Host repository execution sets
-    aliases: [编辑项目, 编辑分区, 多目录协作, 前后端协作, 协作工作集, executionSet]
+    aliases: [编辑项目, 编辑分区, 多目录协作, 前后端协作, 协作工作集, executionSet, 协作新分支名称]
     codeSeeds:
       - file: packages/shared/src/projectDefinitions.ts
         symbol: projectMutationRequestSchema
@@ -502,6 +502,7 @@ nodes:
       - "The target Host's execution-set owner persists repository plans; WorktreeService owns real bindings and durable set/session consumers without synthetic sessions."
       - "All repositories must be ready before execution. Checkout permits are acquired in stable order; partial acquisition releases only its own permits."
       - "Explicit set retry forwards setup admission to the original bindings. Draft preparation logs use the scope-checked bindings query and never replay installation."
+      - "New-chat branchNames are separate from baseRefs, frozen per member/repository and passed to WorktreeService's existing name reservation. Same-repository members share one name; omitted names retain automatic naming."
       - "Archive requires stop proof and preserves its journal; restore reuses original bindings. Different target identities never fall back to local services."
   - id: capability.oauth-provider-details
     kind: capability

@@ -1,8 +1,25 @@
 import { z } from "zod";
 
 const text = z.string().trim().min(1).max(4096);
+/** 显式新分支不能解释为起点或 Git 的 @{-1} 快捷引用；Host 创建时仍重验占用。 */
+export const worktreeBranchNameSchema = text.refine(
+  (name) =>
+    name !== "HEAD" &&
+    name !== "@" &&
+    !name.startsWith("-") &&
+    !Array.from(name).some((char) => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127) &&
+    !/[~^:?*[\\]/.test(name) &&
+    !name.includes("..") &&
+    !name.includes("@{") &&
+    !name.endsWith(".") &&
+    name.split("/").every((part) => part && !part.startsWith(".") && !part.endsWith(".lock")),
+  "Invalid new worktree branch name",
+);
+export const worktreeBranchNamesSchema = z
+  .record(z.string().min(1).max(200), worktreeBranchNameSchema)
+  .refine((names) => Object.keys(names).length <= 20);
 export const worktreeCreationOptionsShape = {
-  branchName: text.optional(),
+  branchName: worktreeBranchNameSchema.optional(),
   rootDirectory: text.optional(),
   directoryName: z
     .string()

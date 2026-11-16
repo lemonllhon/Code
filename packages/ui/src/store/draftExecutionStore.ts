@@ -5,6 +5,8 @@ export interface DraftExecutionSelection {
   mode?: "local" | "worktree";
   baseRef?: string;
   baseRefs?: Record<string, string>;
+  branchName?: string;
+  branchNames?: Record<string, string>;
   existingBinding?: { bindingId: string; bindingOwnerTaskId?: string };
   worktreeLabel?: string;
   newWorktree?: boolean;
@@ -26,6 +28,8 @@ interface DraftExecutionStore {
       | "mode"
       | "baseRef"
       | "baseRefs"
+      | "branchName"
+      | "branchNames"
       | "existingBinding"
       | "worktreeLabel"
       | "newWorktree"
@@ -36,7 +40,10 @@ interface DraftExecutionStore {
     scope: string,
     requestId: string,
     attachmentPreparation?: boolean,
-    intent?: Pick<DraftExecutionSelection, "mode" | "baseRef" | "baseRefs">,
+    intent?: Pick<
+      DraftExecutionSelection,
+      "mode" | "baseRef" | "baseRefs" | "branchName" | "branchNames"
+    >,
     creationEnvelope?: CommandEnvelope,
   ): void;
   settle(scope: string, requestId: string, error?: string): void;

@@ -152,10 +152,12 @@ export function DraftWorkspaceExecutionControls({
           <CollaborationBasePicker
             repositories={capability.repositories ?? []}
             baseRefs={selection?.baseRefs}
+            branchNames={selection?.branchNames}
             frozen={Boolean(frozen)}
             supported={Boolean(supportedRepository)}
             remoteSessionId={workspaceRemoteSessionId}
             onChoose={(baseRefs) => choose(scope, { baseRefs })}
+            onChooseBranchNames={(branchNames) => choose(scope, { branchNames })}
             onRefreshGit={onRefreshGit}
           />
         ) : worktree && selection?.executionSetId ? (
@@ -173,10 +175,12 @@ export function DraftWorkspaceExecutionControls({
             workspaceIdentity={workspaceIdentity}
             workspaceRemoteSessionId={workspaceRemoteSessionId}
             baseRef={selection?.baseRef}
+            branchName={selection?.branchName}
             currentBranchName={gitSummary.branchName}
             frozen={Boolean(frozen)}
             supported={supportedRepository}
             onChoose={(baseRef) => choose(scope, { baseRef })}
+            onChooseBranchName={(branchName) => choose(scope, { branchName })}
             onRefreshGit={onRefreshGit}
           />
         ) : (

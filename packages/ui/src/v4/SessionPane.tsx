@@ -1600,6 +1600,20 @@ export function SessionPane({
     mode: executionPolicy.executionMode,
     environmentPolicy: executionPolicy.environmentPolicy,
     baseRef: collaborationProject ? undefined : draftExecution?.baseRef,
+    branchName:
+      !collaborationProject &&
+      executionPolicy.executionMode === "worktree" &&
+      !draftExecution?.existingBinding &&
+      !draftExecution?.executionSetId
+        ? draftExecution?.branchName
+        : undefined,
+    branchNames:
+      collaborationProject &&
+      executionPolicy.executionMode === "worktree" &&
+      !draftExecution?.existingBinding &&
+      !draftExecution?.executionSetId
+        ? draftExecution?.branchNames
+        : undefined,
     baseRefs:
       collaborationProject && !draftExecution?.executionSetId && !draftExecution?.existingBinding
         ? draftExecution?.baseRefs
@@ -1619,6 +1633,20 @@ export function SessionPane({
     mode: executionPolicy.executionMode,
     environmentPolicy: executionPolicy.environmentPolicy,
     baseRef: collaborationProject ? undefined : draftExecution?.baseRef,
+    branchName:
+      !collaborationProject &&
+      executionPolicy.executionMode === "worktree" &&
+      !draftExecution?.existingBinding &&
+      !draftExecution?.executionSetId
+        ? draftExecution?.branchName
+        : undefined,
+    branchNames:
+      collaborationProject &&
+      executionPolicy.executionMode === "worktree" &&
+      !draftExecution?.existingBinding &&
+      !draftExecution?.executionSetId
+        ? draftExecution?.branchNames
+        : undefined,
     baseRefs:
       collaborationProject && !draftExecution?.executionSetId && !draftExecution?.existingBinding
         ? draftExecution?.baseRefs
@@ -1756,6 +1784,11 @@ export function SessionPane({
             baseRef: (envelope.payload as { execution?: { baseRef?: string } }).execution?.baseRef,
             baseRefs: (envelope.payload as { execution?: { baseRefs?: Record<string, string> } })
               .execution?.baseRefs,
+            branchName: (envelope.payload as { execution?: { branchName?: string } }).execution
+              ?.branchName,
+            branchNames: (
+              envelope.payload as { execution?: { branchNames?: Record<string, string> } }
+            ).execution?.branchNames,
           },
           envelope,
         );

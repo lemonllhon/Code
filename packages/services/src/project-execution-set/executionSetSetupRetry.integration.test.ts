@@ -44,7 +44,11 @@ test("explicit set retry resumes failed dependency setup after restart without r
       { workspacePath: f.repositories[0]! },
     ),
   };
-  const failed = await owner.prepare(input);
+  const branchNames = Object.fromEntries(
+    input.projectContext.members.map((member, index) => [member.memberId, index ? "cc" : "xx"]),
+  );
+  const namedInput = { ...input, branchNames };
+  const failed = await owner.prepare(namedInput);
   const target = { ...failed.origin, executionSetId: failed.id };
   assert.equal(failed.status, "failed");
   assert.deepEqual(
@@ -64,7 +68,7 @@ test("explicit set retry resumes failed dependency setup after restart without r
     ...options,
     worktrees: createWorktreeService(worktreeOptions),
   });
-  assert.equal((await restarted.prepare(input)).status, "failed");
+  assert.equal((await restarted.prepare(namedInput)).status, "failed");
   assert.equal(calls.length, 2, "ordinary replay cannot authorize setup retry");
   await assert.rejects(restarted.retry({ ...target, operationId: "different" }), /original/);
   await assert.rejects(
@@ -89,6 +93,11 @@ test("explicit set retry resumes failed dependency setup after restart without r
     failed.repositories.map((repo) => repo.baseRef),
   );
   assert.ok(after.every((view) => view.binding?.status === "ready" && !view.binding.error));
+  assert.deepEqual(
+    after.map((view) => view.binding?.branch),
+    before.map((view) => view.binding?.branch),
+  );
+  assert.deepEqual(new Set(after.map((view) => view.binding?.branch)), new Set(["xx", "cc"]));
   assert.equal(
     (await restarted.attachSession({ ...target, sessionId: "chat", operationId: "attach" }))
       .bindings.length,

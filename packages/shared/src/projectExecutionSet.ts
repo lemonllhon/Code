@@ -1,6 +1,7 @@
 import { replaceRemoteWorkspaceIdentityPath } from "./remote-workspace-identity.js";
 import { z } from "zod";
 import { projectContextSnapshotSchema } from "./projectContext.js";
+import { worktreeBranchNameSchema, worktreeBranchNamesSchema } from "./worktreeCreation.js";
 const text = z.string().trim().min(1).max(32768);
 const id = z.string().regex(/^[a-f0-9]{32}$/);
 export const executionSetScopeSchema = z.strictObject({
@@ -29,6 +30,7 @@ export const executionSetRepositorySchema = z.strictObject({
   repositoryRoot: text,
   commonDirectory: text,
   baseRef: text,
+  branchName: worktreeBranchNameSchema.optional(),
   memberIds: z.array(text).min(1).max(20),
   status: z.enum(["planned", "preparing", "ready", "failed", "archived"]),
   bindingId: id.optional(),
@@ -83,6 +85,7 @@ export const executionSetSnapshotSchema = z.strictObject({
   archiveStopReceipt: z.strictObject({ operationId: text, sessionIds: z.array(text) }).optional(),
   restoreOperationId: text.optional(),
   baseRefs: z.record(z.string(), text).optional(),
+  branchNames: worktreeBranchNamesSchema.optional(),
   preflightFailure: z.strictObject({ memberId: text, sourcePath: text, error: text }).optional(),
   preflightFailures: z
     .array(z.strictObject({ memberId: text, sourcePath: text, error: text }))
@@ -101,6 +104,7 @@ export const executionSetPrepareRequestSchema = z
     name: z.string().trim().min(1).max(120),
     projectContext: projectContextSnapshotSchema,
     baseRefs: z.record(z.string(), text).optional(),
+    branchNames: worktreeBranchNamesSchema.optional(),
     forkSource: executionSetRefSchema.optional(),
   })
   .superRefine((request, context) => {
@@ -128,6 +132,7 @@ export const executionSetPrepareExecutionParamsSchema = executionSetScopeSchema.
   projectContext: projectContextSnapshotSchema.optional(),
   executionSetId: id.optional(),
   baseRefs: z.record(z.string(), text).optional(),
+  branchNames: worktreeBranchNamesSchema.optional(),
   forkSource: z.strictObject({ executionSetId: id, sessionId: text }).optional(),
 });
 export const executionSetResolveExecutionParamsSchema = executionSetScopeSchema.extend({

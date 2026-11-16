@@ -3,11 +3,30 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 export async function runWorktreeFlexibilityCases({ t, page, url, calls }) {
+  await t.test("工作树完整管理：新分支名与起点分别保存且仅改变草稿", async () => {
+    await page.goto(url, { waitUntil: "networkidle", timeout: 45000 });
+    await page.getByTestId("draft-execution-mode").click();
+    await page.getByRole("option", { name: "独立工作树", exact: true }).click();
+    await page.getByTestId("worktree-base-trigger").click();
+    const picker = page.locator('[data-testid="worktree-base-picker"][data-state="open"]');
+    await picker.getByText("L-GO", { exact: true }).click();
+    await page.getByTestId("worktree-base-trigger").click();
+    await picker.getByTestId("worktree-new-branch").fill("xx");
+    await picker.getByTestId("worktree-new-branch").press("Enter");
+    assert.match(await page.getByTestId("worktree-base-trigger").innerText(), /L-GO.*xx/);
+    assert.equal(
+      (await calls()).some((call) =>
+        ["prepare", "switchBranch", "createBranch"].includes(call.method),
+      ),
+      false,
+    );
+  });
   await t.test("工作树完整管理：输入标签基线并回车仅改变草稿", async () => {
     await page.goto(url, { waitUntil: "networkidle", timeout: 45000 });
     await page.getByTestId("draft-execution-mode").click();
     await page.getByRole("option", { name: "独立工作树", exact: true }).click();
     await page.getByTestId("worktree-base-trigger").click();
+    await page.getByTestId("worktree-custom-base").click();
     await page.getByTestId("worktree-base-ref").fill("refs/tags/v1");
     await page.getByTestId("worktree-base-ref").press("Enter");
     assert.match(await page.getByTestId("worktree-base-trigger").innerText(), /refs\/tags\/v1/);

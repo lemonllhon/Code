@@ -10,6 +10,10 @@ only after every required binding is ready and its session consumer is durable. 
 the original request, scope, base refs and successful bindings. Failure returns each repository's
 reason and does not reroute to original directories. One set does not imply atomic multi-repo Git.
 
+The optional branchNames map is bound to frozen member/repository IDs independently of baseRefs.
+Same-repository members must agree on one name; unknown keys fail. The immutable plan forwards
+each name to WorktreeService's existing reservation path; missing names retain automatic naming.
+
 Explicit retry forwards setup retry admission to the same owned bindings and resumes only unfinished
 commands; ordinary prepare replay does not authorize failed commands to run again. Preparation logs
 are read from those bindings through the existing scope-checked `bindings` query, including failed

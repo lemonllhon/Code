@@ -80,6 +80,8 @@ import {
 } from "../runtimeEnvironment.js";
 export * from "../worktreeExecution.js";
 export * from "../worktreeCreation.js";
+// 新会话命名沿 executionIntentSchema / executionSetPrepareExecutionParamsSchema 严格校验，
+// baseRef(s) 始终是起点，branchName(s) 只指定待创建分支；旧端缺省继续自动命名。
 export * from "../worktreeIntegration.js";
 // 审核编辑状态由 Host Git RPC 所有；共享严格校验，不进入 Agent 会话队列。
 export * from "../gitReviewWorkspace.js";

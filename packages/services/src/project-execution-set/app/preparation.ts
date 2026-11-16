@@ -73,6 +73,7 @@ export function createExecutionSetPreparation(
                 repositoryRoot: info.root,
                 commonDirectory: info.commonDirectory,
                 baseRef: head,
+                branchName: frozen?.branchName ?? snapshot.branchNames?.[id],
                 memberIds: [],
                 status: "planned",
               };
@@ -114,6 +115,20 @@ export function createExecutionSetPreparation(
             });
           }
         }
+        for (const repository of repositories.values()) {
+          const names = new Set(
+            [
+              repository.branchName,
+              ...repository.memberIds.map((id) => snapshot.branchNames?.[id]),
+            ].filter((name): name is string => Boolean(name)),
+          );
+          // 同库只有一个分支；在逐库 checkout 之前统一校验，恢复模式也不能为矛盾选择创建半棵树。
+          if (names.size > 1)
+            throw new Error(
+              `${repository.repositoryRoot}: members of one repository must use one new branch name`,
+            );
+          repository.branchName = [...names][0];
+        }
         const known = new Set(
           [...repositories.values()].flatMap((repository) => [
             repository.id,
@@ -124,6 +139,8 @@ export function createExecutionSetPreparation(
           for (const member of snapshot.projectContext.members) known.add(member.memberId);
         if (Object.keys(snapshot.baseRefs ?? {}).some((key) => !known.has(key)))
           throw new Error("A requested base ref does not belong to this execution set");
+        if (Object.keys(snapshot.branchNames ?? {}).some((key) => !known.has(key)))
+          throw new Error("A requested branch name does not belong to this execution set");
         snapshot = await save({
           ...snapshot,
           repositories: [...repositories.values()].sort((a, b) => a.id.localeCompare(b.id)),
@@ -176,6 +193,7 @@ export function createExecutionSetPreparation(
             projectId: snapshot.projectContext.projectId,
             taskName: snapshot.preparationName,
             baseRef: repository.baseRef,
+            branchName: repository.branchName,
             ...(snapshot.forkSource
               ? {
                   forkSource: (() => {
@@ -256,6 +274,7 @@ export function createExecutionSetPreparation(
             origin: input.projectContext.origin,
             projectContext: input.projectContext,
             baseRefs: input.baseRefs,
+            branchNames: input.branchNames,
             forkSource: input.forkSource,
             status: "preflighting",
             repositories: [],

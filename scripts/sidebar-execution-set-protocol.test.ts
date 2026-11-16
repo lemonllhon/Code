@@ -72,6 +72,9 @@ test("CLI preparation and cold restore reuse the target Host's complete remote e
       baseRefs: Object.fromEntries(
         projectContext.members.map((member, index) => [member.memberId, bases[index]]),
       ),
+      branchNames: Object.fromEntries(
+        projectContext.members.map((member, index) => [member.memberId, index ? "cc" : "xx"]),
+      ),
     }),
   });
   assert.equal(prepared.workspace.executionSetRef?.bindings.length, 2);
@@ -87,6 +90,14 @@ test("CLI preparation and cold restore reuse the target Host's complete remote e
   for (const repository of saved.repositories) {
     const index = f.repositories.indexOf(repository.repositoryRoot);
     assert.equal(repository.baseRef, commits[index]);
+    assert.equal(repository.branchName, index ? "cc" : "xx");
+    const binding = (await owner.bindings({ ...origin, executionSetId: saved.id })).find(
+      (view) => view.repositoryId === repository.id,
+    )!.binding!;
+    assert.equal(
+      await f.command(binding.checkoutPath, "symbolic-ref", "--short", "HEAD"),
+      index ? "cc" : "xx",
+    );
     assert.notEqual(
       await f.command(repository.repositoryRoot, "rev-parse", "HEAD"),
       commits[index],

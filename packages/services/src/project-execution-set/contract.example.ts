@@ -8,6 +8,9 @@ export async function prepareCollaboration(
     operationId: "example-request",
     name: "Frontend and backend",
     projectContext,
+    branchNames: Object.fromEntries(
+      projectContext.members.map((member) => [member.memberId, "feature/example"]),
+    ),
   });
   if (set.status !== "ready") throw new Error(set.error ?? "A repository could not be prepared");
   return service.attachSession({

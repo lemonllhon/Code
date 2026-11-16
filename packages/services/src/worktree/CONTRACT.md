@@ -1,6 +1,9 @@
 # Worktree service
 
 Independent `createWorkspace` and `attachWorkspace` share this owner and durable binding store.
+New-chat explicit branchName reuses the same common-dir name reservation and Git creation path;
+it remains distinct from baseRef. Conflicts fail without suffixing or adopting another branch.
+Owned execution-set preparation accepts the same optional name; replay freezes the original name.
 Management nameLanguage is an optional additive zh/en preference (default zh), inherited by scope.
 Only CLI naming metadata requests receive it; existing bindings and explicit names stay frozen.
 Standalone bindings use a worktree owner, never a synthetic session. Session admission registers

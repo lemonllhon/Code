@@ -44,6 +44,7 @@ export async function prepareProtocolExecutionSet(
       ...(projectContext ? { projectContext } : {}),
       ...(input.execution.executionSetId ? { executionSetId: input.execution.executionSetId } : {}),
       ...(input.forkSource ? { forkSource: input.forkSource } : {}),
+      ...(input.execution.branchNames ? { branchNames: input.execution.branchNames } : {}),
       ...(input.execution.baseRefs
         ? { baseRefs: input.execution.baseRefs }
         : input.execution.baseRef && projectContext

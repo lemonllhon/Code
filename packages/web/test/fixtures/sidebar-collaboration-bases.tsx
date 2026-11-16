@@ -96,21 +96,30 @@ export function SidebarBasesFixture() {
   const draft = useDraftExecutionStore((state) => state.drafts[scope]);
   return (
     <div
-      className="fixed bottom-8 left-84 right-4 rounded-xl bg-surface p-4 max-sm:left-4"
+      className="fixed bottom-8 left-84 right-4 z-10 rounded-xl bg-surface p-4 max-sm:left-4"
       data-testid="sidebar-bases-harness"
     >
       <CollaborationBasePicker
         repositories={capability.repositories ?? []}
         baseRefs={draft?.baseRefs}
+        branchNames={draft?.branchNames}
         frozen={Boolean(draft?.frozen)}
         supported={Boolean(capability.capabilities?.create)}
         onChoose={(baseRefs) => useDraftExecutionStore.getState().choose(scope, { baseRefs })}
+        onChooseBranchNames={(branchNames) =>
+          useDraftExecutionStore.getState().choose(scope, { branchNames })
+        }
         onRefreshGit={() => {}}
       />
       <Button onClick={() => useDraftExecutionStore.getState().begin(scope, "submitted")}>
         冻结选择
       </Button>
-      <output data-testid="base-selection">{JSON.stringify(draft?.baseRefs ?? {})}</output>
+      <output data-testid="base-selection" className="block break-all text-ui-xs">
+        {JSON.stringify(draft?.baseRefs ?? {})}
+      </output>
+      <output data-testid="branch-selection" className="block break-all text-ui-xs">
+        {JSON.stringify(draft?.branchNames ?? {})}
+      </output>
       <Button
         onClick={() => {
           useDraftExecutionStore.getState().reset(scope);

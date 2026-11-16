@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { worktreeRecoverySchema, worktreePreparationRepairSchema } from "./worktreeRecovery.js";
+import { worktreeRecoverySchema } from "./worktreeRecovery.js";
 import {
   worktreeRepairScopeSchema,
   worktreePreparationRepairScopeSchema,
@@ -7,7 +7,7 @@ import {
 export * from "./worktreeRepair.js";
 import { worktreeCreationOptionsShape, worktreeCreateRequestSchema } from "./worktreeCreation.js";
 import { executionSetRefSchema } from "./projectExecutionSet.js";
-import { sessionExecutionModeSchema, runtimeEnvironmentPolicySchema } from "./worktreePolicy.js";
+import { runtimeEnvironmentPolicySchema } from "./worktreePolicy.js";
 import { runtimeEnvironmentErrorSchema } from "./runtimeEnvironment.js";
 import {
   runtimeEnvironmentBindingReferenceSchema,
@@ -52,66 +52,7 @@ export const worktreeConsumerRefSchema = z.strictObject({
   owner: bindingOwnerRefSchema,
   operationId: text,
 });
-export const executionIntentSchema = z
-  .object({
-    mode: sessionExecutionModeSchema,
-    /** additive；旧端缺省 = 不请求托管，不能把 inherit 解释成 managed。 */
-    environmentPolicy: runtimeEnvironmentPolicySchema.optional(),
-    preparationRepair: worktreePreparationRepairSchema.optional(),
-    recoveryVersion: z.literal(1).optional(),
-    taskName: z.string().max(256).optional(),
-    existingBinding: z
-      .object({ bindingId: text, bindingOwnerTaskId: text.optional() })
-      .strict()
-      .optional(),
-    executionSetId: z
-      .string()
-      .regex(/^[a-f0-9]{32}$/)
-      .optional(),
-    collaboration: z.literal(true).optional(),
-    baseRef: text.optional(),
-    /** 仅未创建的协作工作集使用；按冻结成员 id 绑定，不能以第一库分支替代其它仓库。 */
-    baseRefs: z
-      .record(z.string().min(1).max(200), text)
-      .refine((refs) => Object.keys(refs).length <= 20)
-      .optional(),
-    originWorkspacePath: text.optional(),
-    originWorkspaceIdentity: text.optional(),
-    projectId: text.optional(),
-    setupCommands: z.array(text).optional(),
-    copyIgnoredPaths: z.array(text).optional(),
-    retrySetup: z.boolean().optional(),
-  })
-  .strict()
-  .refine(
-    (intent) =>
-      !intent.preparationRepair ||
-      (intent.mode === "worktree" &&
-        !intent.existingBinding &&
-        !intent.executionSetId &&
-        !intent.collaboration),
-    {
-      message: "Preparation repair requires its own worktree-only admission",
-      path: ["preparationRepair"],
-    },
-  )
-  .refine((intent) => !intent.existingBinding || intent.mode === "worktree", {
-    message: "Existing binding requires worktree execution mode",
-    path: ["existingBinding"],
-  })
-  .refine(
-    (intent) =>
-      !intent.baseRefs ||
-      (intent.collaboration === true &&
-        intent.mode === "worktree" &&
-        !intent.existingBinding &&
-        !intent.executionSetId),
-    {
-      message: "Per-repository bases require a new collaboration execution set",
-      path: ["baseRefs"],
-    },
-  );
-export type ExecutionIntent = z.infer<typeof executionIntentSchema>;
+export { executionIntentSchema, type ExecutionIntent } from "./executionIntent.js";
 
 export const worktreeSnapshotSchema = z
   .object({

@@ -63,6 +63,8 @@ export async function createTaskWorktree(service: IWorktreeService, workspacePat
     taskId: "task-example",
     requestId: "create-example",
     taskName: "修复模型切换",
+    baseRef: "main",
+    branchName: "feature/model-switch",
   });
 }
 

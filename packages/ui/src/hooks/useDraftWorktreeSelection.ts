@@ -38,6 +38,8 @@ export function useDraftWorktreeSelection(workspacePath: string, workspaceIdenti
       worktreeLabel: binding.displayName || binding.branch,
       baseRef: undefined,
       baseRefs: undefined,
+      branchName: undefined,
+      branchNames: undefined,
     });
   };
   const selectOccupiedBranch = async (branch: GitLocalBranch): Promise<boolean> => {

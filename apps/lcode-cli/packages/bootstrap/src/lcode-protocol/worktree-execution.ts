@@ -132,6 +132,7 @@ export async function prepareProtocolExecution(
         : {
             environmentPolicy: input.execution.environmentPolicy,
             baseRef: input.execution.baseRef,
+            branchName: input.execution.branchName,
             setupCommands: input.execution.setupCommands,
             copyIgnoredPaths: input.execution.copyIgnoredPaths,
             retrySetup: input.execution.retrySetup,

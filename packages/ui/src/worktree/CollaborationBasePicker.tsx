@@ -10,18 +10,22 @@ import { WorktreeBaseBranchPicker } from "./WorktreeBaseBranchPicker.js";
 export function CollaborationBasePicker({
   repositories,
   baseRefs,
+  branchNames,
   frozen,
   supported,
   remoteSessionId,
   onChoose,
+  onChooseBranchNames,
   onRefreshGit,
 }: {
   repositories: CollaborationRepositorySource[];
   baseRefs?: Record<string, string>;
+  branchNames?: Record<string, string>;
   frozen: boolean;
   supported: boolean;
   remoteSessionId?: string;
   onChoose(refs: Record<string, string> | undefined): void;
+  onChooseBranchNames(names: Record<string, string> | undefined): void;
   onRefreshGit(): void;
 }) {
   const text = useSidebarText();
@@ -70,10 +74,19 @@ export function CollaborationBasePicker({
                 workspaceIdentity={repository.workspaceIdentity}
                 workspaceRemoteSessionId={remoteSessionId}
                 baseRef={baseRefs?.[repository.memberIds[0]!]}
+                branchName={branchNames?.[repository.memberIds[0]!]}
                 currentBranchName={repository.currentBranch}
                 frozen={frozen}
                 supported={supported}
                 onRefreshGit={onRefreshGit}
+                onChooseBranchName={(name) => {
+                  const next = { ...branchNames };
+                  for (const memberId of repository.memberIds) {
+                    if (name) next[memberId] = name;
+                    else delete next[memberId];
+                  }
+                  onChooseBranchNames(Object.keys(next).length ? next : undefined);
+                }}
                 onChoose={(ref) => {
                   // 中文依据：同一仓库只建一棵树，不能为 frontend/contracts 提交互相矛盾的基线。
                   const next = { ...baseRefs };

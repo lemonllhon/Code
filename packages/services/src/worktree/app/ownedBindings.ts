@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { bindingOwnerRefSchema, runtimeEnvironmentPolicySchema } from "@lcode/shared";
+import {
+  bindingOwnerRefSchema,
+  runtimeEnvironmentPolicySchema,
+  worktreeBranchNameSchema,
+} from "@lcode/shared";
 import type {
   WorktreeOwnedBindings,
   WorktreeOwnedPrepareRequest,
@@ -25,6 +29,7 @@ const prepareSchema = z.strictObject({
     .optional(),
   projectId: text.optional(),
   baseRef: text.optional(),
+  branchName: worktreeBranchNameSchema.optional(),
   sourceFolderPaths: z.array(text).max(20).optional(),
   setupCommands: z.array(text).max(64).optional(),
   copyIgnoredPaths: z.array(text).optional(),

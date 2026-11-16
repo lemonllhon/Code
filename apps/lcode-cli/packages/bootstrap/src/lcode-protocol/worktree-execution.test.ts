@@ -6,6 +6,22 @@ import { prepareProtocolExecution, restoreProtocolExecution } from "./worktree-e
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 
 const taskId = createSessionId("fixture");
+test("single-repository protocol keeps explicit branch name separate from its base", async () => {
+  let request: unknown;
+  const context = {
+    requestClient: async (_method: string, params: unknown) => {
+      request = params;
+      return { ...binding, branch: "xx" };
+    },
+  } as unknown as LCodeProtocolAgentServerContext;
+  await prepareProtocolExecution(context, {
+    workspace: { workspaceKey: binding.originalWorkspacePath, workspacePath: binding.originalWorkspacePath, workspaceIdentity: binding.originalWorkspaceIdentity },
+    taskId, requestId: "named",
+    execution: { mode: "worktree", baseRef: "main", branchName: "xx" },
+  });
+  assert.equal((request as { baseRef: string }).baseRef, "main");
+  assert.equal((request as { branchName: string }).branchName, "xx");
+});
 const binding: WorktreeExecutionBinding & { taskId: string } = {
   id: "binding",
   taskId,
