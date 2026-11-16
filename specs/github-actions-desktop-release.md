@@ -2,6 +2,22 @@
 
 ## 产品规则
 
+### v3.25.4 OAuth 供应商升级、DuMate 接入与隐私强化发行（2026-11-16）
+
+- 根 `package.json` 的桌面版本由 `3.25.3` 更新为 `3.25.4`（补丁版本）。
+- 发行包含 `v3.25.3` 之后、尚未推送到 `origin/main` 的全部 4 个提交（范围合计 116 文件、+17538/-716），按主题：
+  - **吸收上游审阅后的 OAuth 改进**：`1c713956` 升级并修复现有 OAuth 供应商（55 文件、+12395/-609），同步 `specs/oauth-provider-upgrade-2026-11-16.md`、`specs/upstream-absorption-2026-11-16-lcode.md` 与 `specs/upstream-absorption-2026-11-16/` 下的提交／文件／包固定清单。
+  - **接入社区百度 DuMate 认证**：`c200fb3d` 新增 DuMate 供应商（39 文件、+3163/-41），同步 `specs/dumate-provider-2026-11-16.md`；`.gitignore` 新增 1 行放行 `!/packages/web/test/provider-dumate.test.mjs`。
+  - **Magpie 脱敏改进评估**：`4567903d` 记录下一轮上游隐私审阅（1 文件、+186），同步 `specs/upstream-absorption-2026-11-16-privacy-review.md`。
+  - **强化秘密检测与媒体控件**：`235a0ae4` 加强隐私处理（33 文件、+1842/-114），同步 `specs/privacy-enhancement-2026-11-16.md`、`specs/privacy-reasoning-replay.md`、`specs/provider-management-context-privacy-redesign.md` 与 `specs/upstream-absorption-2026-11-16-privacy-review.md`。
+- 提交内验证：上述各提交均带对应单测／夹具并通过。发行门禁按 lint、架构检查（`--changed`）、格式检查、typecheck（8 GiB 堆）、发行回归的顺序实跑，全部通过：`pnpm lint`（0 warning / 0 error，4798 文件）、`pnpm architecture:check --changed`（编辑前后各一次，均 `violations: 0` / `baseline: 0` / `new: 0`）、`pnpm fmt:check`（5571 文件全部格式正确）、`pnpm typecheck`（exit 0）、`pnpm test:release`（214 项，211 通过 / 0 失败 / 3 跳过）、`pnpm verify:pre-push`（exit 0，其中 `--source=HEAD` 为 `3078 inputs verified; 19 recorded material gaps retained`、desktop-agent-sync 7/7、lint 0/0、架构 0 违规）。架构无新增违规；本机无 `gh` CLI、WebFetch 未暴露，未连接用户真实 SSH 主机做在线验收。
+- 内嵌 OAuth Worker 产物已在本范围内重生成（非漏生成）：`1c713956`／`c200fb3d` 改动了被内嵌进 Worker 的 `worker.mjs`、`manifest.json`、`vendor/*` 源与 `dumate` 新增包，并同步提交了 `worker-source.ts`、`third-party/inventory.json`、`THIRD-PARTY-NOTICES.md`、`third-party/copied-components.json`。本版重生成前连续两次构建均得到 `Embedded plugin worker: 2626839 bytes`、`worker-source.ts` SHA-256 `0d13c17e…`，与 HEAD 已提交产物完全一致，重生成后工作区无差异，确认确定性且无遗漏；Worker 内嵌字节由 `v3.25.3` 的 `2523161` 增至 `2626839`。按「生成产物应重建、勿手改」的硬规则，无需再改动 Worker。基线 `--source=HEAD` 为 `3078 inputs verified; 19 recorded material gaps retained`，许可证检查通过（`1714` 个实装包、构建依赖复核 26 项）。
+- 工作区本次干净，无并行会话未提交改动；因本版提交已完整重生成库存输入与 Worker，版本升级后重生成库存应只在根 manifest 摘要随版本字段变化（`package.json` 哈希 `d4779eef…` → 新值），库存条目数、`worker-source` 哈希与其他计数保持不变；实跑确认库存仅 1 行变化（`package.json` 哈希 `d4779eef… → 9ea4879d…`），证书声明 `1205` 包版本／`43` 复制组件／`18` 原生归档、`2038769 bytes` 无变化；若出现额外差异先停下核对。
+- 新建附注 tag `v3.25.4`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.25.3 MCP 版本探测超时可配置与远端重连会话收敛发行（2026-11-11）
 
 - 根 `package.json` 的桌面版本由 `3.25.2` 更新为 `3.25.3`（补丁版本）。
