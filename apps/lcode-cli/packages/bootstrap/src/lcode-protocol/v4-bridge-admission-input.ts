@@ -179,7 +179,10 @@ export function resolveInputCommandForAdmission(
     ...(canonical.intent.requestedDelivery
       ? { requestedDelivery: canonical.intent.requestedDelivery }
       : {}),
-    ...(canonical.intent.projectContext ? { projectContext: canonical.intent.projectContext } : {}),
+    // 原因：编辑重发是新输入，继承历史快照会跳过 admission 同步；仅原轮次重试保留冻结范围。
+    ...(envelope.type === "retryTurn" && canonical.intent.projectContext
+      ? { projectContext: canonical.intent.projectContext }
+      : {}),
     ...(canonical.intent.admittedDelivery
       ? { admittedDelivery: canonical.intent.admittedDelivery }
       : {}),

@@ -61,6 +61,8 @@ async function fixture(taskType = "root") {
     deps: { sessionStore: store },
     sessions: new Map([[sessionId, record]]),
     notify: () => {},
+    // 该夹具没有配置项目；真实 admission 仍必须经过 Host 偏好接口，而非跳过 scope 固定。
+    requestClient: async () => ({ projectContext: null }),
   } as unknown as LCodeProtocolAgentServerContext;
   const gateway = createConversationV4Gateway(context);
   context.v4Gateway = gateway;

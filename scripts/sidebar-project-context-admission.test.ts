@@ -7,6 +7,7 @@ import {
   inputIntentMetadataFromQueueItem,
 } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/commands/input-intent.js";
 import { buildPersistedConversationInputIntent } from "../apps/lcode-cli/packages/core/src/runtime/methods/input-intent-persistence.js";
+import { createV4AdmissionHost } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/v4-bridge-admission-host.js";
 
 test("admitted project revision survives queue persistence and promotion after project editing", async () => {
   const workspace = { workspacePath: "/web", workspaceKey: "/web" };
@@ -58,4 +59,112 @@ test("admitted project revision survives queue persistence and promotion after p
     ),
     /does not support/,
   );
+});
+
+test("editing a historical input freezes current project members while retry keeps its original scope", async () => {
+  const old = projectContextForDefinition(
+    {
+      id: "shop",
+      name: "Shop",
+      revision: 1,
+      primaryFolderPath: "/web",
+      sourceFolderPaths: ["/web", "/api"],
+    },
+    { workspacePath: "/web" },
+  );
+  const latest = projectContextForDefinition(
+    {
+      id: "shop",
+      name: "Shop",
+      revision: 2,
+      primaryFolderPath: "/web",
+      sourceFolderPaths: ["/web", "/api", "/edge"],
+    },
+    { workspacePath: "/web" },
+  );
+  let requests = 0;
+  let failRead = false;
+  const saved: any[] = [];
+  const canonical = {
+    intent: {
+      sourceCommandId: "original",
+      kind: "sendText",
+      text: "list members",
+      projectContext: old,
+    },
+  };
+  const context = {
+    deps: {
+      sessionStore: {
+        saveSessionInput: async (value: unknown) => {
+          saved.push(structuredClone(value));
+        },
+      },
+    },
+    sessions: new Map([
+      [
+        "chat",
+        {
+          persistence: "immediate",
+          workspace: { workspacePath: "/web", workspaceKey: "/web" },
+          traceContext: {},
+        },
+      ],
+    ]),
+    v4Gateway: {
+      resolveRowActionTarget: () => ({ ok: true, editTarget: canonical }),
+      getInputRoutingMode: () => "startNow",
+    },
+    requestClient: async () => {
+      requests++;
+      if (failRead) throw new Error("project-read-failed");
+      return { projectContext: structuredClone(latest) };
+    },
+  };
+  const host = createV4AdmissionHost(context as never);
+  for (const type of ["editUserQuery", "retryTurn"] as const) {
+    const admission = {
+      queueItemId: `queue_${type}`,
+      admissionSeq: saved.length + 1,
+      admittedAt: 123,
+    };
+    await host.admitInputCommand!(
+      {
+        commandId: type,
+        clientId: "desktop",
+        type,
+        sessionId: "chat",
+        payload: { target: { rowId: 1, entityId: "message" }, newText: "list members now" },
+      } as never,
+      "chat",
+      admission as never,
+    );
+    const persisted = saved.at(-1).payload;
+    const expected = type === "editUserQuery" ? latest : old;
+    assert.deepEqual(persisted.intent.projectContext, expected);
+    assert.deepEqual(persisted.conversationInputIntent.projectContext, expected);
+    assert.equal(persisted.conversationInputIntent.provenance.sourceCommandId, "original");
+  }
+  assert.equal(requests, 1, "only a new edited input reads current project settings");
+  assert.equal(
+    canonical.intent.projectContext.members.length,
+    2,
+    "historical scope remains immutable",
+  );
+  failRead = true;
+  await assert.rejects(
+    host.admitInputCommand!(
+      {
+        commandId: "failed-edit",
+        clientId: "mobile",
+        type: "editUserQuery",
+        sessionId: "chat",
+        payload: { target: { rowId: 1, entityId: "message" }, newText: "list members" },
+      } as never,
+      "chat",
+      { queueItemId: "queue_failed", admissionSeq: 3, admittedAt: 124 } as never,
+    ),
+    /project-read-failed/,
+  );
+  assert.equal(saved.length, 2, "failure cannot admit or mutate a historical input");
 });

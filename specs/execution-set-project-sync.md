@@ -8,6 +8,8 @@
 
 已接受输入的项目快照不可变。正在运行、排队输入和后台任务不读取后来的项目配置；后续新输入才使用扩展后的范围。归档/恢复中的工作集不扩展，删除项目后历史工作集保留原范围。
 
+编辑历史消息并发送（`editUserQuery`）属于一次新输入：保留原消息来源、附件与允许的摘要引用，在新的 admission 读取并物化最新项目范围，成功后冻结新快照。读取或同步失败不接纳新输入，也不先截断历史。原历史记录不被修改。`retryTurn` 是原轮次重试，继续使用原冻结范围；队列晋升与重连重放同样不重新取项目定义。两种客户端均沿原 V4 admission 路径执行。
+
 ## 状态所有者与时序
 
 SettingService 持有最新项目定义；目标 Host ProjectExecutionSetService 独占工作集同步日志、计划与发布；WorktreeService 继续独占真实 checkout、消费者和许可。CLI CommandInbox 接纳输入并冻结结果。UI 不保存另一份工作集事实，不增加确认弹窗。
@@ -48,5 +50,6 @@ Desktop continuous 与手机 Web replayable 使用同一 Host owner 和输入收
 4. 新目录不在 Git、同库子目录不在冻结基线、混合 Host、换既有成员路径均明确失败，旧发布范围和改动不变；修复后重发恢复，丢失新增创建 ACK 不生成重复树。
 5. 归档/恢复覆盖候选资源；幂等重放、较旧项目快照不能回退已发布版本；项目被移除保留冻结历史范围。
 6. Desktop 和远端 identity 的协议测试覆盖原 admission 自动返回最新范围；交互 E2E 验证候选资源进度、失败路径及既有重试入口，涵盖桌面与手机。正常路径不新增确认操作。
+7. 同一历史消息的编辑重发读到新增第三成员；持久输入与本次 admission 均为新版，历史输入仍为旧版；原轮次 retry 维持旧版且不重复读取。项目读取失败不写入编辑输入账本。
 
 验证命令以当前入口为准：新增真实 Git 集成测试、`scripts/sidebar-execution-set-protocol.test.ts`、项目上下文与 admission 测试；最后执行 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`。

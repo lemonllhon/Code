@@ -73,7 +73,8 @@ for (const delivery of ["startNow", "queue", "guide"] as const) {
 }
 
 for (const type of ["retryTurn", "editUserQuery"] as const) {
-  test(`${type}: historical canonical scope wins over later project admission configuration`, () => {
+  test(`${type}: retry preserves historical scope while edits use the newly admitted scope`, () => {
+    const latest = { ...structuredClone(accepted), revision: accepted.revision + 1 };
     const restored = JSON.parse(
       JSON.stringify({
         kind: "sendText",
@@ -96,13 +97,22 @@ for (const type of ["retryTurn", "editUserQuery"] as const) {
       () => ({ ok: true, editTarget: { intent: restored } }) as never,
     );
     assert.ok(resolved);
-    assert.deepEqual(resolved.projectContext, accepted);
+    assert.deepEqual(resolved.projectContext, type === "retryTurn" ? accepted : undefined);
+    const admittedEnvelope = {
+      ...envelope,
+      __v4Admission: {
+        admissionSeq: 4,
+        admittedAt: 2,
+        queueItemId: "edited-queue",
+        projectContext: latest,
+      },
+    };
     const intent = inputIntentMetadataFromCanonical(
-      envelope,
+      admittedEnvelope,
       resolved as never,
       resolved.text ?? "",
     );
-    assert.deepEqual(intent.projectContext, accepted);
+    assert.deepEqual(intent.projectContext, type === "retryTurn" ? accepted : latest);
     assert.equal(intent.provenance?.sourceCommandId, "original-command");
   });
 }
