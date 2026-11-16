@@ -151,7 +151,7 @@ test(
         window.__providerManagement.settings().providerExecutionPolicy?.context?.targetTokens ===
         96000,
     );
-    await global.getByRole("tab", { name: "专属脱敏", exact: true }).click();
+    await global.getByRole("tab", { name: "脱敏", exact: true }).click();
     globalEditor = global.getByTestId("provider-policy-editor");
     await globalEditor.getByRole("switch", { name: "电子邮箱", exact: true }).click();
     await globalEditor.getByRole("combobox", { name: "媒体外发", exact: true }).click();
@@ -332,9 +332,7 @@ test(
         name: english ? "Global context & privacy" : "全局上下文与隐私",
         exact: true,
       });
-      await global
-        .getByRole("tab", { name: english ? "Private masking" : "专属脱敏", exact: true })
-        .click();
+      await global.getByRole("tab", { name: english ? "Masking" : "脱敏", exact: true }).click();
       const media = global.getByRole("combobox", {
         name: english ? "Media sharing" : "媒体外发",
         exact: true,
