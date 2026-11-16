@@ -7,6 +7,7 @@ import { TabStoreProvider } from "@/store/TabStoreProvider.js";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { platform } from "./git-backup-platform.js";
+import { ConfirmDialogHost } from "@/ConfirmDialog.js";
 const broadcast = { send: async () => {}, onMessage: () => ({ dispose() {} }) };
 export function WorktreeFixtureProviders({
   services,
@@ -23,7 +24,10 @@ export function WorktreeFixtureProviders({
             <LCodeIntlProvider
               initialLocale={location.search.includes("english") ? "en-US" : "zh-CN"}
             >
-              <TooltipProvider>{children}</TooltipProvider>
+              <TooltipProvider>
+                {children}
+                <ConfirmDialogHost />
+              </TooltipProvider>
             </LCodeIntlProvider>
           </TabStoreProvider>
         </StoreProvider>

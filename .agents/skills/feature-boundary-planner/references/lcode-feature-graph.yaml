@@ -497,6 +497,8 @@ nodes:
         symbol: projectContextSnapshotSchema
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/admission-project-context.ts
         symbol: resolveAdmissionProjectContext
+      - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/v4-bridge-admission-input.ts
+        symbol: resolveInputCommandForAdmission
       - file: apps/lcode-cli/packages/core/src/runtime/methods/turn-project-context.ts
         symbol: prepareTurnProjectContext
       - file: packages/services/src/project-execution-set/contract.ts
@@ -512,6 +514,7 @@ nodes:
     invariants:
       - "Profile SettingService owns project CAS and operation receipts; localProjects is a compatibility projection after migration."
       - "CLI admission freezes each input's project revision. Native context and explicit filesystem MCP roots use those same materialized paths."
+      - "Editing a historical query admits fresh input against current materialized project scope before history truncation. Retry and already accepted inputs preserve their original frozen scope."
       - "The target Host's execution-set owner persists repository plans; WorktreeService owns real bindings and durable set/session consumers without synthetic sessions."
       - "All repositories must be ready before execution. Checkout permits are acquired in stable order; partial acquisition releases only its own permits."
       - "Explicit set retry forwards setup admission to the original bindings. Draft preparation logs use the scope-checked bindings query and never replay installation."
@@ -687,7 +690,7 @@ nodes:
     # Current commit/merge presentation has its own seed below; lifecycle entrypoints stay independent.
     kind: capability
     label: Session execution in a managed Git worktree
-    aliases: [worktree, git worktree, 工作树, 工作树分组, 会话执行目录]
+    aliases: [worktree, git worktree, 工作树, 工作树分组, 会话执行目录, 工作树管理项目选择]
     codeSeeds:
       - file: packages/shared/src/worktreeExecution.ts
         symbol: worktreeExecutionBindingSchema
@@ -715,6 +718,10 @@ nodes:
         symbol: WorktreeCreationPanel
       - file: packages/ui/src/settings/WorktreeGeneralSettings.tsx
         symbol: WorktreeGeneralSettings
+      - file: packages/ui/src/settings/WorktreeSettingsSection.tsx
+        symbol: WorktreeSettingsSection
+      - file: packages/ui/src/lib/worktreeManagementProjects.ts
+        symbol: resolveWorktreeManagementProjects
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/worktree-task-name.ts
         symbol: summarizeWorktreeTaskName
       - file: packages/ui/src/hooks/useCommitReviewNavigation.ts
@@ -750,6 +757,7 @@ nodes:
       - "Side pane tabs are owned and filtered by the original workspace identity and conversation; execution paths and identities remain the scope of Git, file and terminal operations."
       - "Execution directory reads wait for the shared conversation subscription readiness and prefer its authoritative executionWorkspace; only legacy snapshots read the resident session service. Cold child history never creates an execution runtime. Recovery invalidates stale reads. Loading/errors retain the side pane frame and chrome, with explicit retry and no Git-refresh-driven invalidation."
       - "Worktree management owns lifecycle UI only. A scoped window navigation request opens the existing session commit controller; terminal integration records do not lock new source commits."
+      - "Management selects saved logical projects and lists all member directories including execution-set bindings. Configuration/create scope remains an explicit original directory; details require explicit bindingId or a defined taskId. Whole-set lifecycle stays with its original execution-set owner. Late configuration responses cannot cross scope."
       - "Preparation is idempotent before session materialization; missing or archived bindings cannot silently resume in the original checkout."
       - "Missing checkout deletion uses the existing permanent-discard owner and session/branch guards. Explicit manual creation has no synthetic session; generated-name language is a scoped Host setting consumed only by CLI naming."
       - "The composer has only source/new-worktree modes; existing-worktree reuse remains draft-only under the source label with its selected branch and no shared-files hint. Selecting an occupied managed branch reuses its scoped ready binding; a successful source branch change clears reuse. Frozen admission intent cannot change; choosing a mode never prepares a worktree."

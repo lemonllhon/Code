@@ -29,7 +29,10 @@ export interface SidebarWorktreesResult {
 }
 
 /** 工作树列表只读投影；每个身份使用已有 Host attachment，断连不查询本机。 */
-export function useSidebarWorktrees(tabs: WorkspaceTabState[]): SidebarWorktreesResult {
+export function useSidebarWorktrees(
+  tabs: WorkspaceTabState[],
+  includeExecutionSets = false,
+): SidebarWorktreesResult {
   const base = useBaseWorkspaceServices();
   const sessionsById = useRemoteWorkspaceSessionStore((s) => s.sessionsById);
   const sessionIdByWorkspaceIdentity = useRemoteWorkspaceSessionStore(
@@ -111,7 +114,10 @@ export function useSidebarWorktrees(tabs: WorkspaceTabState[]): SidebarWorktrees
               token,
               unavailable: false,
               entries: bindings
-                .filter((binding) => binding.ownerRef?.kind !== "executionSet")
+                // 原因：侧栏按协作组展示，管理页则必须能读取每个仓库的真实 binding。
+                .filter(
+                  (binding) => includeExecutionSets || binding.ownerRef?.kind !== "executionSet",
+                )
                 .map((binding) => {
                   const originKey =
                     binding.originalWorkspaceIdentity?.trim() || binding.originalWorkspacePath;
@@ -237,7 +243,7 @@ export function useSidebarWorktrees(tabs: WorkspaceTabState[]): SidebarWorktrees
         };
       });
     },
-    [tabs, lookup],
+    [tabs, lookup, includeExecutionSets],
   );
   useEffect(() => {
     void refresh();

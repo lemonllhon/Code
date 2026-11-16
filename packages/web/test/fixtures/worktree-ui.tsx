@@ -28,6 +28,7 @@ import {
   beginFixtureDraftExecution,
 } from "./worktree-fork-preparation.js";
 import { createReviewWorkspaceFixture } from "./review-workspace-service.js";
+import { installWorktreeManagementAudit } from "./worktree-management-audit.js";
 import "@/styles.css";
 
 const origin = "/fixture/repo";
@@ -375,6 +376,7 @@ function ActiveExecution() {
     </section>
   );
 }
+installWorktreeManagementAudit(services, binding, settings, calls);
 function Fixture() {
   return (
     <WorktreeFixturePage workspacePath={origin} gitSummary={summary} controller={fixture}>

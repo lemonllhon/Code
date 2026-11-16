@@ -18,66 +18,90 @@ export function useWorktreeManagement(
   const [settings, setSettings] = useState<WorktreeManagementSettings | null>(null);
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [cleanupResult, setCleanupResult] = useState<WorktreeCleanupResult>();
   const [cleanupPlan, setCleanupPlan] = useState<WorktreeCleanupPlan>();
   const admission = useRef(false);
+  const scope = JSON.stringify([workspaceIdentity?.trim() || workspacePath, hostScope]);
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
+  const generation = useRef(0);
   const live = useRef(true);
+  const refresh = useCallback(async () => {
+    const token = ++generation.current;
+    if (!worktreeService || (!hostScope && !workspacePath)) return;
+    setLoading(true);
+    setError(undefined);
+    try {
+      const value = await worktreeService.getManagementSettings(
+        hostScope ? undefined : { workspacePath, workspaceIdentity },
+      );
+      if (live.current && currentScope.current === scope && token === generation.current)
+        setSettings(value);
+    } catch (reason) {
+      if (live.current && currentScope.current === scope && token === generation.current)
+        setError(getErrorMessage(reason));
+    } finally {
+      if (live.current && currentScope.current === scope && token === generation.current)
+        setLoading(false);
+    }
+  }, [worktreeService, workspacePath, workspaceIdentity, hostScope, scope]);
   useEffect(() => {
     live.current = true;
-    let current = true;
-    // 范围切换后不能拿旧项目的设置编辑新范围；等待该 scope 的服务事实。
     setSettings(null);
-    setError(undefined);
     setCleanupPlan(undefined);
     setCleanupResult(undefined);
-    void worktreeService
-      ?.getManagementSettings(hostScope ? undefined : { workspacePath, workspaceIdentity })
-      .then((value) => {
-        if (current) setSettings(value);
-      })
-      .catch((reason) => {
-        if (current) setError(getErrorMessage(reason));
-      });
+    void refresh();
     return () => {
-      current = false;
       live.current = false;
+      generation.current++;
     };
-  }, [worktreeService, workspacePath, workspaceIdentity, hostScope]);
+  }, [refresh]);
   const perform = useCallback(
-    async (action: () => Promise<void>) => {
+    async (action: (isCurrent: () => boolean) => Promise<void>) => {
       if (admission.current || !worktreeService) return false;
       admission.current = true;
+      const token = ++generation.current;
+      const ownScope = scope;
+      const isCurrent = () =>
+        live.current && currentScope.current === ownScope && generation.current === token;
+      setLoading(false);
       setPending(true);
       setError(undefined);
       try {
-        await action();
+        await action(isCurrent);
         useWorktreeLifecycleStore.getState().invalidate(workspacePath, workspaceIdentity);
         return true;
       } catch (reason) {
-        if (live.current) setError(getErrorMessage(reason));
+        if (isCurrent()) setError(getErrorMessage(reason));
         return false;
       } finally {
         admission.current = false;
         if (live.current) setPending(false);
       }
     },
-    [worktreeService, workspacePath, workspaceIdentity],
+    [worktreeService, workspacePath, workspaceIdentity, scope],
   );
   return {
     settings,
     error,
     pending,
+    loading,
+    refresh,
     cleanupResult,
     cleanupPlan,
     clearCleanupPlan: () => setCleanupPlan(undefined),
     save: (patch: Partial<WorktreeManagementSettings>) =>
-      perform(async () => {
+      perform(async (isCurrent) => {
         const next = await worktreeService!.updateManagementSettings(
           patch,
           hostScope ? undefined : { workspacePath, workspaceIdentity },
         );
-        if (live.current) setSettings(next);
-        setCleanupPlan(undefined);
+        // 原因：Host/project 切换时旧保存仍会完成；结果只能写回发起动作的范围。
+        if (isCurrent()) {
+          setSettings(next);
+          setCleanupPlan(undefined);
+        }
       }),
     rename: (bindingId: string, displayName: string) =>
       perform(async () => {
@@ -88,20 +112,20 @@ export function useWorktreeManagement(
         await worktreeService!.setProtection({ bindingId, protected: value });
       }),
     previewCleanup: () =>
-      perform(async () => {
+      perform(async (isCurrent) => {
         const result = await worktreeService!.previewCleanup({
           scope: hostScope ? undefined : { workspacePath, workspaceIdentity },
         });
-        if (live.current) setCleanupPlan(result);
+        if (isCurrent()) setCleanupPlan(result);
       }),
     cleanup: () =>
-      perform(async () => {
+      perform(async (isCurrent) => {
         if (!cleanupPlan) return;
         const result = await worktreeService!.cleanup({
           scope: hostScope ? undefined : { workspacePath, workspaceIdentity },
           planToken: cleanupPlan.token,
         });
-        if (live.current) {
+        if (isCurrent()) {
           setCleanupResult(result);
           setCleanupPlan(undefined);
         }

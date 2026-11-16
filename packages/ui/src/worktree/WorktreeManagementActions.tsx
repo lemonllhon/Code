@@ -78,7 +78,8 @@ export function WorktreeManagementActions({
     workspaceIdentity,
     sessionId ?? null,
     `${revision ?? ""}/${lifecycleRevision}/${sharedReview.snapshot.fieldRevisions.integrationId}/${sharedReview.snapshot.fieldRevisions.worktreeView}`,
-    sessionId ? undefined : bindingId,
+    // 管理详情显式指定 binding 时优先精确读取，不能再按会话别名推导另一份绑定。
+    bindingId,
   );
   const [, setOpen] = useState(defaultOpen);
   const [acknowledged, setAcknowledged] = useState(false);
@@ -164,19 +165,23 @@ export function WorktreeManagementActions({
           {intl.formatMessage({ id: "worktree.discardSuccess" })}
         </p>
       ) : null}
-      <Button
-        type="button"
-        variant="outline"
-        data-testid="worktree-open-commit-review"
-        disabled={task.pending || binding.status !== "ready" || sessionAvailability !== "available"}
-        onClick={() => {
-          navigation.clearReturn();
-          hide();
-          openReview();
-        }}
-      >
-        {intl.formatMessage({ id: "git.commitWorkflow.worktree.title" })}
-      </Button>
+      {!ownedBySet ? (
+        <Button
+          type="button"
+          variant="outline"
+          data-testid="worktree-open-commit-review"
+          disabled={
+            task.pending || binding.status !== "ready" || sessionAvailability !== "available"
+          }
+          onClick={() => {
+            navigation.clearReturn();
+            hide();
+            openReview();
+          }}
+        >
+          {intl.formatMessage({ id: "git.commitWorkflow.worktree.title" })}
+        </Button>
+      ) : null}
       {sessionAvailability === "missing" ? (
         <p className="text-foreground-subtle" data-testid="worktree-session-missing">
           {intl.formatMessage({ id: "worktree.sessionMissing" })}
@@ -231,7 +236,8 @@ export function WorktreeManagementActions({
         </WorktreeDetailsTable>
       ) : null}
       {/* 恢复失败保留 restoring journal；只判断 archived 会让用户永远失去重试入口。 */}
-      {deleted || binding.external || binding.status === "deleting" ? null : [
+      {/* 协作生命周期由整组 owner 管理，重复的禁用单树按钮会掩盖实际可用入口。 */}
+      {ownedBySet || deleted || binding.external || binding.status === "deleting" ? null : [
           "archived",
           "restoring",
         ].includes(binding.status) ? (
@@ -268,7 +274,7 @@ export function WorktreeManagementActions({
           }
         />
       )}
-      {!deleted && !binding.external ? (
+      {!ownedBySet && !deleted && !binding.external ? (
         <WorktreeDiscardControl
           defaultOpen={defaultDeleteOpen}
           binding={binding}

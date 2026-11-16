@@ -37,10 +37,10 @@ export const worktreeFlexibilityZhCN: Record<string, string> = {
   "worktree.flex.done": "返回列表",
   "worktree.flex.continueRestore": "继续恢复",
   "worktree.flex.scope": "设置与清理范围",
-  "worktree.flex.scope.project": "当前项目",
+  "worktree.flex.scope.project": "当前目录",
   "worktree.flex.scope.host": "此 Host 的全部项目",
   "worktree.flex.scopeHint":
-    "项目设置覆盖 Host 默认值。保存设置不会立即清理；自动归档只处理新建工作树所属项目。",
+    "当前目录的设置覆盖 Host 默认值；列表展示项目所有目录的工作树。保存不会立即清理，清理按所选范围执行。",
   "worktree.flex.cleanupPreview": "归档清理预览",
   "worktree.flex.noCandidates": "此范围没有需要清理的工作树。",
   "worktree.flex.cleanupHint":
@@ -98,10 +98,10 @@ export const worktreeFlexibilityEnUS: Record<string, string> = {
   "worktree.flex.done": "Back to list",
   "worktree.flex.continueRestore": "Continue restore",
   "worktree.flex.scope": "Settings and cleanup scope",
-  "worktree.flex.scope.project": "Current project",
+  "worktree.flex.scope.project": "Current directory",
   "worktree.flex.scope.host": "All projects on this Host",
   "worktree.flex.scopeHint":
-    "Project settings override Host defaults. Saving does not clean up immediately; automatic archiving only affects the project of the new worktree.",
+    "Directory settings override Host defaults. The list shows all project directories. Saving does not clean up immediately; cleanup uses the selected scope.",
   "worktree.flex.cleanupPreview": "Archive cleanup preview",
   "worktree.flex.noCandidates": "No worktrees need cleanup in this scope.",
   "worktree.flex.cleanupHint":

@@ -14,7 +14,7 @@ import { useWorkspaceTaskNavigation } from "@/app-shell/useWorkspaceTaskNavigati
 import { useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
 import { usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
 import { Button } from "@/components/ui/button.js";
-import { Input } from "@/components/ui/input.js";
+import { WorktreeSettingsList } from "./WorktreeSettingsList.js";
 import {
   Select,
   SelectTrigger,
@@ -25,19 +25,16 @@ import {
 import { WorktreeManagementActions } from "@/worktree/WorktreeManagementActions.js";
 import { RuntimeEnvironmentDetails } from "@/worktree/RuntimeEnvironmentDetails.js";
 import { WorktreeGeneralSettings } from "./WorktreeGeneralSettings.js";
-import { WorktreeCreationPanel } from "@/worktree/WorktreeCreationPanel.js";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  DialogHeader,
-} from "@/components/ui/dialog.js";
+import { WorktreeSettingsCreation } from "./WorktreeSettingsCreation.js";
 import { Switch } from "@/components/ui/switch.js";
+import type { SidebarExecutionSetsResult } from "@/hooks/useSidebarExecutionSets.js";
+import { WorktreeExecutionSetManagement } from "./WorktreeExecutionSetManagement.js";
+import { executionSetRepositoryPlans } from "@lcode/shared";
 
 export function WorktreeSettingsProject({
   section,
   bindings,
+  executionSets,
   selected,
   navigationTarget,
   project,
@@ -50,6 +47,7 @@ export function WorktreeSettingsProject({
 }: {
   section: "worktrees" | "environments";
   bindings: WorktreeBinding[];
+  executionSets: SidebarExecutionSetsResult;
   selected?: WorktreeBinding;
   navigationTarget?: WorktreeSettingsTarget;
   project?: WorkspaceTabState;
@@ -87,12 +85,20 @@ export function WorktreeSettingsProject({
   });
   const deleted = useWorktreeDeletionProjection();
   const [search, setSearch] = useState("");
-  const filtered = bindings.filter((binding) =>
-    `${binding.displayName ?? ""} ${binding.branch} ${binding.checkoutPath}`
-      .toLocaleLowerCase()
-      .includes(search.toLocaleLowerCase()),
-  );
   const openEnvironment = () => onSectionChange("environments");
+  const selectedOwner = selected?.ownerRef;
+  const executionSet =
+    selected && selectedOwner?.kind === "executionSet"
+      ? executionSets.entries.find(
+          (entry) =>
+            entry.snapshot.id === selectedOwner.executionSetId &&
+            executionSetRepositoryPlans(entry.snapshot).some(
+              (repository) =>
+                repository.bindingId === selected.id &&
+                repository.commonDirectory === selected.commonDirectory,
+            ),
+        )
+      : undefined;
   return (
     <div className="min-w-0 space-y-6">
       {!selected && section === "worktrees" ? (
@@ -181,9 +187,9 @@ export function WorktreeSettingsProject({
           <Button
             variant="ghost"
             size="icon-sm"
-            disabled={loading}
+            disabled={loading || management.loading || management.pending}
             aria-label={intl.formatMessage({ id: "worktree.refresh" })}
-            onClick={() => void refresh()}
+            onClick={() => void Promise.all([refresh(), management.refresh()])}
           >
             <RefreshCw className="size-4" />
           </Button>
@@ -230,24 +236,24 @@ export function WorktreeSettingsProject({
             {section === "worktrees" ? (
               <>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    disabled={
-                      selected.status !== "ready" || selected.ownerRef?.kind === "executionSet"
-                    }
-                    onClick={() =>
-                      onCreateTask({
-                        targetWorkspace: project,
-                        createSource: "project",
-                        worktree: {
-                          bindingId: selected.id,
-                          bindingOwnerTaskId: selected.taskId,
-                          label: selected.displayName ?? selected.branch,
-                        },
-                      })
-                    }
-                  >
-                    {flex("newChat")}
-                  </Button>
+                  {selected.ownerRef?.kind !== "executionSet" ? (
+                    <Button
+                      disabled={selected.status !== "ready"}
+                      onClick={() =>
+                        onCreateTask({
+                          targetWorkspace: project,
+                          createSource: "project",
+                          worktree: {
+                            bindingId: selected.id,
+                            bindingOwnerTaskId: selected.taskId,
+                            label: selected.displayName ?? selected.branch,
+                          },
+                        })
+                      }
+                    >
+                      {flex("newChat")}
+                    </Button>
+                  ) : null}
                   <label className="flex items-center gap-2 text-ui-sm">
                     <Switch
                       aria-label={flex("protect")}
@@ -258,6 +264,18 @@ export function WorktreeSettingsProject({
                     {flex("protect")}
                   </label>
                 </div>
+                {executionSet ? (
+                  <WorktreeExecutionSetManagement
+                    key={executionSet.snapshot.id}
+                    entry={executionSet}
+                    sets={executionSets}
+                    onCreateTask={onCreateTask}
+                  />
+                ) : selectedOwner?.kind === "executionSet" ? (
+                  <p role="status" className="text-ui-sm text-foreground-subtle">
+                    {text("executionSetUnavailable")}
+                  </p>
+                ) : null}
                 {selected.ownerRef?.kind === "executionSet" ? (
                   <WorktreeTaskActions
                     workspacePath={selected.originalWorkspacePath}
@@ -312,84 +330,23 @@ export function WorktreeSettingsProject({
             )}
           </div>
         ) : (
-          <>
-            <Input
-              aria-label={text("search")}
-              placeholder={text("search")}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-            {loading ? (
-              <p role="status" className="text-ui-sm text-foreground-subtle">
-                {intl.formatMessage({ id: "worktree.loading" })}
-              </p>
-            ) : null}
-            <ul className="divide-y divide-border" data-testid="worktree-settings-list">
-              {filtered.map((binding) => (
-                <li key={binding.id}>
-                  <button
-                    type="button"
-                    className="flex w-full min-w-0 flex-wrap items-center gap-2 rounded-md px-2 py-3 text-left hover:bg-surface-hover"
-                    onClick={() => onSelect(binding)}
-                  >
-                    <span className="min-w-0 flex-1 basis-40">
-                      <span className="block truncate text-ui-base" title={binding.branch}>
-                        {binding.displayName ?? binding.branch}
-                      </span>
-                      <span
-                        className="block truncate text-ui-sm text-foreground-subtle"
-                        title={binding.checkoutPath}
-                      >
-                        {binding.checkoutPath}
-                      </span>
-                    </span>
-                    <span className="text-ui-sm text-foreground-subtle">
-                      {section === "environments"
-                        ? intl.formatMessage({
-                            id: `runtimeEnvironment.policy.${binding.environmentRef ? "managed" : "local"}`,
-                          })
-                        : intl.formatMessage({ id: `worktree.binding.${binding.status}` })}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {!loading && !filtered.length ? (
-              <p className="text-ui-sm text-foreground-subtle">
-                {intl.formatMessage({ id: "worktree.noWorktrees" })}
-              </p>
-            ) : null}
-          </>
+          <WorktreeSettingsList
+            bindings={bindings}
+            search={search}
+            onSearch={setSearch}
+            loading={loading}
+            section={section}
+            onSelect={(binding) => onSelect(binding)}
+          />
         )}
       </section>
       {project ? (
-        <Dialog
+        <WorktreeSettingsCreation
+          project={project}
           open={createOpen}
-          onOpenChange={(open) => {
-            setCreateOpen(open);
-            if (!open) void refresh();
-          }}
-        >
-          <DialogContent
-            className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"
-            onInteractOutside={(event) => event.preventDefault()}
-          >
-            <DialogHeader>
-              <DialogTitle>{flex("create")}</DialogTitle>
-              <DialogDescription className="break-all">{project.workspacePath}</DialogDescription>
-            </DialogHeader>
-            {createOpen ? (
-              <WorktreeCreationPanel
-                workspacePath={project.workspacePath}
-                workspaceIdentity={project.workspaceIdentity}
-                onDone={() => {
-                  setCreateOpen(false);
-                  void refresh();
-                }}
-              />
-            ) : null}
-          </DialogContent>
-        </Dialog>
+          onOpenChange={setCreateOpen}
+          refresh={refresh}
+        />
       ) : null}
     </div>
   );

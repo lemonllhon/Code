@@ -18,6 +18,7 @@ const backend = [
   "packages/ui/src/WorkspaceSidebar/sidebarFocusProjection.test.ts",
   "packages/ui/src/WorkspaceSidebar/projectRemovalPolicy.test.ts",
   "packages/ui/src/hooks/projectDeletionServices.test.ts",
+  "packages/ui/src/lib/worktreeManagementProjects.test.ts",
   "scripts/sidebar-project-context-admission.test.ts",
   "scripts/sidebar-execution-set-protocol.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/project-filesystem-mcp.test.ts",
@@ -45,6 +46,7 @@ const browser = [
   "sidebar-collaboration-completion",
   "sidebar-execution-sets",
   "sidebar-execution-set-sync",
+  "worktree-management-projects",
 ].map((name) => `packages/web/test/${name}.test.mjs`);
 async function run(args, env = {}) {
   const child = spawn(process.execPath, args, {

@@ -1,0 +1,84 @@
+import {
+  projectMemberIsInOrigin,
+  projectMemberWorkspaceIdentity,
+  type AppSettings,
+  type ProjectDefinition,
+} from "@lcode/shared";
+import type { WorkspaceTabState } from "@/store/tabStore.js";
+import { resolveSessionConfigurationProjects } from "@/hooks/useSessionConfigurationProjects.js";
+import type { SidebarWorktreeEntry } from "@/hooks/useSidebarWorktrees.js";
+
+export interface WorktreeManagementProject extends WorkspaceTabState {
+  members: WorkspaceTabState[];
+}
+
+/** 复用配置页的项目来源；工作树管理额外保留各成员的原目录身份。 */
+export function resolveWorktreeManagementProjects(
+  settings: AppSettings | null,
+  tabs: WorkspaceTabState[],
+  entries: SidebarWorktreeEntry[] = [],
+  remote: Parameters<typeof resolveSessionConfigurationProjects>[0] = {
+    settings,
+    workspaceTabs: tabs,
+    worktreeEntries: entries,
+    sessionsById: {},
+    sessionIdByWorkspaceIdentity: {},
+  },
+): WorktreeManagementProject[] {
+  const key = (scope: { workspacePath: string; workspaceIdentity?: string }) =>
+    scope.workspaceIdentity?.trim() || scope.workspacePath;
+  const definitions: readonly ProjectDefinition[] =
+    settings?.projectDefinitions?.projects ?? settings?.localProjects ?? [];
+  const projects = resolveSessionConfigurationProjects({
+    ...remote,
+    settings,
+    workspaceTabs: tabs,
+    worktreeEntries: entries,
+  }).map((project) => {
+    const original = tabs.find((tab) => key(tab) === key(project));
+    const root: WorkspaceTabState = {
+      ...original,
+      ...project,
+      kind: "workspace",
+      id: original?.id ?? key(project),
+    };
+    const definition = definitions.find((item) => item.id === project.localProjectId);
+    const members = definition
+      ? (definition.members ?? definition.sourceFolderPaths.map((path) => ({ path }))).map(
+          (member): WorkspaceTabState => {
+            const identity = projectMemberWorkspaceIdentity(member, definition.workspaceIdentity);
+            const saved = tabs.find((tab) => key(tab) === (identity?.trim() || member.path));
+            return {
+              ...saved,
+              kind: "workspace",
+              id: saved?.id ?? (identity || member.path),
+              workspacePath: member.path,
+              workspaceIdentity: identity,
+              label: member.path.replace(/\\/gu, "/").split("/").at(-1) || member.path,
+              remoteSessionId:
+                saved?.remoteSessionId ??
+                (projectMemberIsInOrigin(member, definition.workspaceIdentity)
+                  ? root.remoteSessionId
+                  : undefined),
+              localProjectId: definition.id,
+            };
+          },
+        )
+      : [root];
+    return { ...root, members };
+  });
+  // 项目成员可来自列表回读；其原目录属于已保存逻辑项目，不再复制为第二个项目选项。
+  const unique = new Map<string, WorktreeManagementProject>();
+  for (const project of projects) {
+    const id = project.localProjectId ? `project:${project.localProjectId}` : key(project);
+    if (!unique.has(id)) unique.set(id, project);
+  }
+  return [...unique.values()].filter(
+    (project) =>
+      project.localProjectId ||
+      !projects.some(
+        (owner) =>
+          owner.localProjectId && owner.members.some((member) => key(member) === key(project)),
+      ),
+  );
+}

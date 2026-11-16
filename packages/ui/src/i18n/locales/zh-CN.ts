@@ -7811,6 +7811,12 @@ const zhCN: Record<string, string> = {
   "settings.worktrees.rootPlaceholder": "留空使用默认位置",
   "settings.worktrees.browse": "选择目录",
   "settings.worktrees.project": "项目",
+  "settings.worktrees.memberDirectory": "配置与新建工作树的目录",
+  "settings.worktrees.noMatches": "没有匹配的工作树，请调整搜索条件。",
+  "settings.worktrees.executionSetHint":
+    "此工作树属于协作工作集。归档和恢复会作用于整组仓库；下方详情对应当前选中的工作树。",
+  "settings.worktrees.executionSetUnavailable":
+    "正在读取所属协作工作集；读取失败或断连时可刷新重试。",
   "settings.worktrees.list": "工作树",
   "settings.worktrees.linkedEnvironments": "工作树环境",
   "settings.worktrees.create": "新建工作树任务",

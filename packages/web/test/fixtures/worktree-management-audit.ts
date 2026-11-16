@@ -1,0 +1,183 @@
+import type { IServiceAccessor, WorktreeBinding } from "@lcode/services";
+import {
+  DEFAULT_WORKTREE_MANAGEMENT_SETTINGS,
+  executionSetSnapshotSchema,
+  executionSetRepositoryViewsSchema,
+  worktreeExecutionBindingSchema,
+  projectContextForDefinition,
+  type AppSettings,
+  type ExecutionSetSnapshot,
+  type WorktreeManagementSettings,
+} from "@lcode/shared";
+
+/** 多目录设置审阅夹具：真实 UI/hooks，隔离用户 checkout 与配置。 */
+export function installWorktreeManagementAudit(
+  services: IServiceAccessor,
+  binding: WorktreeBinding,
+  settings: AppSettings,
+  calls: { method: string; params: unknown }[],
+) {
+  if (!new URLSearchParams(location.search).has("managementAudit")) return;
+  const paths = ["/fixture/repo", "/fixture/api", "/fixture/edge"];
+  settings.projectDefinitions = {
+    version: 1,
+    projects: [
+      { id: "atlas", name: "Atlas suite", primaryFolderPath: paths[0]!, sourceFolderPaths: paths },
+      {
+        id: "saved",
+        name: "Saved project",
+        primaryFolderPath: "/fixture/saved",
+        sourceFolderPaths: ["/fixture/saved"],
+      },
+    ],
+  };
+  binding.displayName = "Renamed checkout";
+  const bindings = [
+    binding,
+    ...paths.map((path, index) => ({
+      ...binding,
+      id: `${index + 4}`.repeat(32),
+      taskId: undefined,
+      originalWorkspacePath: path,
+      repositoryRoot: path,
+      commonDirectory: `${path}/.git`,
+      checkoutPath: `${path}/.lcode/worktrees/task`,
+      workspacePath: `${path}/.lcode/worktrees/task`,
+      branch: `feature/member-${index}`,
+      displayName: `Collaborative ${index}`,
+      ownerRef: {
+        kind: "executionSet" as const,
+        executionSetId: "e".repeat(32),
+        repositoryId: `${index + 1}`.repeat(32),
+      },
+    })),
+  ].map((item) => worktreeExecutionBindingSchema.parse(item));
+  const controller = {
+    failSettings: new URLSearchParams(location.search).has("settingsReadFailure"),
+    failPath: "",
+    holdSettings: false,
+    releaseSettings: () => {},
+    holdSave: false,
+    releaseSave: () => {},
+    settings: new Map<string, WorktreeManagementSettings>(),
+  };
+  Object.assign(globalThis, { __worktreeManagementAudit: controller });
+  let snapshot = executionSetSnapshotSchema.parse({
+    version: 1,
+    id: "e".repeat(32),
+    name: "Atlas collaboration",
+    preparationName: "Atlas collaboration",
+    revision: 1,
+    requestId: "prepare-atlas",
+    fingerprint: "atlas",
+    origin: { workspacePath: paths[0] },
+    projectContext: projectContextForDefinition(settings.projectDefinitions.projects[0]!, {
+      workspacePath: paths[0]!,
+    }),
+    status: "ready",
+    repositories: bindings.slice(1).map((item, index) => ({
+      id: `${index + 1}`.repeat(32),
+      repositoryRoot: item.repositoryRoot,
+      commonDirectory: item.commonDirectory,
+      baseRef: "HEAD",
+      memberIds: [`legacy-${index}`],
+      status: "ready",
+      bindingId: item.id,
+    })),
+    sessions: [{ sessionId: "orphan", operationId: "fixture", status: "attached" }],
+    createdAt: "2026-01-01",
+    updatedAt: "2026-01-01",
+  });
+  const listeners = new Set<(snapshot: ExecutionSetSnapshot) => void>();
+  const publish = (status: ExecutionSetSnapshot["status"]) => {
+    snapshot = { ...snapshot, status, revision: snapshot.revision + 1 };
+    for (const item of bindings.slice(1))
+      item.status = status === "archived" ? "archived" : "ready";
+    listeners.forEach((listener) => listener(structuredClone(snapshot)));
+    return structuredClone(snapshot);
+  };
+  services.projectExecutionSetService = {
+    capabilities: async () => ({ protocolVersion: 1, multiRepository: true }),
+    get: async () => structuredClone(snapshot),
+    list: async (scope) => (scope.workspacePath === paths[0] ? [structuredClone(snapshot)] : []),
+    bindings: async () =>
+      executionSetRepositoryViewsSchema.parse(
+        snapshot.repositories.map((repository) => ({
+          repositoryId: repository.id,
+          binding: structuredClone(bindings.find((item) => item.id === repository.bindingId)!),
+        })),
+      ),
+    rename: async (request) => {
+      calls.push({ method: "set.rename", params: request });
+      snapshot.name = request.name;
+      return publish(snapshot.status);
+    },
+    archive: async (request) => {
+      calls.push({ method: "set.archive", params: request });
+      return publish("archived");
+    },
+    restore: async (request) => {
+      calls.push({ method: "set.restore", params: request });
+      return publish("ready");
+    },
+    retry: async () => publish("ready"),
+    onDidChange: (listener) => {
+      listeners.add(listener);
+      return {
+        dispose: () => {
+          listeners.delete(listener);
+        },
+      };
+    },
+  };
+  const defaults = (scope?: { workspacePath: string }) => ({
+    ...DEFAULT_WORKTREE_MANAGEMENT_SETTINGS,
+    retainedCount: scope ? 2 : 9,
+  });
+  Object.assign(services.worktreeService!, {
+    list: async (scope: { workspacePath: string }) => {
+      calls.push({ method: "list", params: scope });
+      if (scope.workspacePath === controller.failPath)
+        throw new Error("fixture-member-unavailable");
+      return structuredClone(
+        bindings.filter(
+          (item) => item.originalWorkspacePath === scope.workspacePath && item.status !== "deleted",
+        ),
+      );
+    },
+    getBinding: async (scope: { bindingId?: string; taskId?: string }) => {
+      calls.push({ method: "getBinding", params: scope });
+      return structuredClone(
+        bindings.find((item) =>
+          scope.bindingId ? item.id === scope.bindingId : item.taskId === scope.taskId,
+        ) ?? null,
+      );
+    },
+    getManagementSettings: async (scope?: { workspacePath: string }) => {
+      calls.push({ method: "getManagementSettings", params: scope });
+      const value = structuredClone(
+        controller.settings.get(scope?.workspacePath ?? "host") ?? defaults(scope),
+      );
+      if (controller.holdSettings)
+        await new Promise<void>((resolve) => {
+          controller.releaseSettings = resolve;
+        });
+      if (controller.failSettings) throw new Error("fixture-settings-unavailable");
+      return value;
+    },
+    updateManagementSettings: async (
+      patch: Partial<WorktreeManagementSettings>,
+      scope?: { workspacePath: string },
+    ) => {
+      calls.push({ method: "updateManagementSettings", params: { patch, scope } });
+      const key = scope?.workspacePath ?? "host";
+      const next = { ...(controller.settings.get(key) ?? defaults(scope)), ...patch };
+      controller.settings.set(key, next);
+      if (controller.holdSave)
+        await new Promise<void>((resolve) => {
+          controller.releaseSave = resolve;
+        });
+      return structuredClone(next);
+    },
+  });
+}
