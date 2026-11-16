@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { executionSetRepositoryViewsSchema, type ExecutionSetRepositoryView } from "@lcode/shared";
+import {
+  executionSetRepositoryViewsSchema,
+  executionSetRepositoryPlans,
+  type ExecutionSetRepositoryView,
+} from "@lcode/shared";
 import type {
   SidebarExecutionSetEntry,
   SidebarExecutionSetsResult,
@@ -18,7 +22,7 @@ export function useExecutionSetDetails(
   const lifecycleRevision = useWorktreeLifecycleStore((state) =>
     [
       scopeKey(origin),
-      ...snapshot.repositories.map((repository) =>
+      ...executionSetRepositoryPlans(snapshot).map((repository) =>
         origin.workspaceIdentity
           ? (replaceRemoteWorkspaceIdentityPath(
               origin.workspaceIdentity,

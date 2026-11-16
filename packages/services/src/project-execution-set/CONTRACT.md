@@ -1,8 +1,17 @@
 # Project execution set
 
-Target Host owns a durable immutable repository plan and progress. Profile Settings owns project
+Target Host owns a durable repository plan and progress. Profile Settings owns project
 definitions; only trusted CLI admission may provide its versioned snapshot. Public RPC exposes
 queries and explicit retry/rename/archive/restore, never prepare, consumer release or checkout permissions.
+
+Trusted input admission may synchronize additive project members through `synchronizeProject`.
+The owner journals a candidate projectUpdate under the set lock, prepares only new repositories,
+attaches existing session consumers, then atomically publishes the complete expanded scope.
+Existing binding paths, branches and files never change. Failed candidates remain resumable and
+never become executable scope. Already accepted inputs retain their frozen context. Historical
+references remain valid only when every old binding exactly matches a current binding in the
+same set/project/origin; acquisition covers all published repositories. See
+specs/execution-set-project-sync.md for additive, retry and archive boundaries.
 
 Prepare persists the plan before creating a checkout. Same repository members share one binding;
 different repositories receive explicit set/repository owners. First input admission is allowed

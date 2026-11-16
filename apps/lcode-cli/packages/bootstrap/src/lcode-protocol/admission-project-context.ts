@@ -6,6 +6,7 @@ import {
   type LCodeWorkspaceRef,
 } from "@lcode/shared";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
+import { PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS } from "./protocol-request-deadlines.js";
 
 /** CLI admission 调用 Host 项目 owner；结果只随该 input 固定，不保存在 renderer 或第二个接受队列。 */
 export async function resolveAdmissionProjectContext(
@@ -36,7 +37,8 @@ export async function requestProjectContextForWorkspace(
     },
     lcodeSessionRuntimePreferencesResultSchema,
     {
-      timeoutMs: LCODE_SESSION_RUNTIME_PREFERENCES_REQUEST_TIMEOUT_MS,
+      // 工作集新增成员需要真实 checkout/setup；使用已有准备截止时间，普通偏好读取仍维持原边界。
+      timeoutMs: workspace.executionSetRef ? PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS : LCODE_SESSION_RUNTIME_PREFERENCES_REQUEST_TIMEOUT_MS,
       ...(traceId ? { trace: { traceId } } : {}),
     },
   );

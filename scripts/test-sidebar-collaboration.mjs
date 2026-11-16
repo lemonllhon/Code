@@ -5,6 +5,7 @@ const backend = [
   "packages/services/src/project-execution-set/executionSet.integration.test.ts",
   "packages/services/src/project-execution-set/executionSetRecovery.integration.test.ts",
   "packages/services/src/project-execution-set/executionSetPublication.integration.test.ts",
+  "packages/services/src/project-execution-set/executionSetProjectSync.integration.test.ts",
   "packages/services/src/setting/projectMutations.test.ts",
   "packages/services/src/setting/projectLifecycle.test.ts",
   "packages/services/src/setting/projectCustomRole.test.ts",
@@ -43,6 +44,7 @@ const browser = [
   "project-folders",
   "sidebar-collaboration-completion",
   "sidebar-execution-sets",
+  "sidebar-execution-set-sync",
 ].map((name) => `packages/web/test/${name}.test.mjs`);
 async function run(args, env = {}) {
   const child = spawn(process.execPath, args, {

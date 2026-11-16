@@ -28,6 +28,30 @@ test("primary execution member is frozen separately from the historical project 
     "/anchor",
   );
 });
+
+test("execution set sessions resolve latest settings through their original project scope", () => {
+  const project = {
+    id: "p",
+    name: "Project",
+    revision: 2,
+    primaryFolderPath: "/project",
+    sourceFolderPaths: ["/project", "/api", "/edge"],
+  };
+  const context = buildProjectContextSnapshot(
+    { localProjects: [project] },
+    {
+      workspacePath: "/project/.lcode/worktree",
+      executionSetRef: { origin: { workspacePath: "/project" } },
+    },
+  );
+  assert.equal(context?.revision, 2);
+  assert.equal(context?.members.length, 3);
+  assert.equal(context?.origin.workspacePath, "/project");
+  assert.match(
+    formatProjectContextSnapshot(context!),
+    /Earlier conversation and summaries may describe an older project scope/,
+  );
+});
 test("project scope is explicit without MCP and does not confuse same-path remote projects", () => {
   const local = {
     id: "local",

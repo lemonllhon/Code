@@ -23,7 +23,8 @@ export function createExecutionSetStore(dataDir: string): ExecutionSetStore {
   };
   return {
     key: (value) => createHash("sha256").update(value).digest("hex").slice(0, 32),
-    lock: (id, action) => withFileLock(`${filename(id)}.lock`, action, { lockMaxWaitMs: 30000 }),
+    lock: (id, action, waitMs = 30000) =>
+      withFileLock(`${filename(id)}.lock`, action, { lockMaxWaitMs: waitMs }),
     read,
     write: async (snapshot: ExecutionSetSnapshot) =>
       atomicWritePrivateTextFile(

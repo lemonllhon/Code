@@ -5,6 +5,7 @@ import {
   projectContextSnapshotSchema,
   replaceRemoteWorkspaceIdentityPath,
   resolveWorkspaceKey,
+  isExecutionSetReferenceExtension,
   type LCodeWorkspaceRef,
   type ProjectContextSnapshot,
 } from "@lcode/shared";
@@ -34,7 +35,7 @@ export async function authorizeProjectContextRequest(
       sessionId,
     });
     if (
-      JSON.stringify(current.reference) !== JSON.stringify(workspace.executionSetRef) ||
+      !isExecutionSetReferenceExtension(workspace.executionSetRef, current.reference) ||
       resolveWorkspaceKey(current.context.execution) !== resolveWorkspaceKey(workspace)
     )
       throw new Error("scope-mismatch: execution set reference changed");
@@ -73,6 +74,14 @@ export async function materializeProjectContext(
 ): Promise<ProjectContextSnapshot | null> {
   if (workspace.executionSetRef) {
     if (!executionSets) throw new Error("Execution set context capability is unavailable");
+    // 原因：旧工作集一直覆盖最新项目定义，新增仓库永远进不了会话。准入时由原 owner 增量准备后再冻结。
+    if (snapshot)
+      await executionSets.synchronizeProject({
+        ...workspace.executionSetRef.origin,
+        executionSetId: workspace.executionSetRef.executionSetId,
+        sessionId,
+        projectContext: snapshot,
+      });
     snapshot = (
       await executionSets.resolveContext({
         ...workspace.executionSetRef.origin,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { ExecutionSetSnapshot } from "@lcode/shared";
+import { executionSetRepositoryPlans, type ExecutionSetSnapshot } from "@lcode/shared";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -78,7 +78,7 @@ export function ExecutionSetPreparationDetails({ snapshot }: { snapshot: Executi
             </p>
           ) : null}
           {state.available && !state.pending && !state.error
-            ? snapshot.repositories.map((repository) => {
+            ? executionSetRepositoryPlans(snapshot).map((repository) => {
                 const view = state.views.find((item) => item.repositoryId === repository.id);
                 const binding = view?.binding;
                 return (

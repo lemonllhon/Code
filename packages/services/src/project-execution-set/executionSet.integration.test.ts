@@ -53,6 +53,7 @@ test("two real repositories prepare durable bindings, one scope and all checkout
   for (const lease of leases)
     await f.worktrees.releaseCheckout({ token: lease.token, ownerId: lease.ownerId });
   assert.equal("prepare" in createPublicProjectExecutionSetService(restarted), false);
+  assert.equal("synchronizeProject" in createPublicProjectExecutionSetService(restarted), false);
   const archived = await restarted.archive({
     ...set.origin,
     executionSetId: set.id,

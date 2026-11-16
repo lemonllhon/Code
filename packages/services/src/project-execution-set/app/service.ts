@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   executionSetScopeSchema,
+  projectContextSnapshotSchema,
   resolveWorkspaceKey,
   type ExecutionSetSnapshot,
 } from "@lcode/shared";
@@ -10,11 +11,13 @@ import {
   assertExecutionSetScope,
   executionSetOwner,
   executionSetMemberScope,
+  executionSetRepositories,
 } from "../domain/identity.js";
 import { createExecutionSetPreparation } from "./preparation.js";
 import { acquireExecutionSetPermits, resolveExecutionSetContext } from "./execution.js";
 import { archiveExecutionSet } from "./archive.js";
 import { restoreExecutionSet } from "./restoration.js";
+import { synchronizeExecutionSetProject } from "./projectSync.js";
 const text = z.string().trim().min(1).max(32768);
 const target = executionSetScopeSchema.extend({
   executionSetId: z.string().regex(/^[a-f0-9]{32}$/),
@@ -40,6 +43,26 @@ export function createExecutionSetApplication(
   return {
     capabilities: async () => ({ protocolVersion: 1, multiRepository: true }),
     prepare: preparation.prepare,
+    async synchronizeProject(raw) {
+      const input = sessionTarget
+        .extend({ projectContext: projectContextSnapshotSchema })
+        .parse(raw);
+      return store.lock(
+        input.executionSetId,
+        async () => {
+          const snapshot = await requireSet(input);
+          if (
+            !snapshot.sessions.some(
+              (session) => session.sessionId === input.sessionId && session.status === "attached",
+            )
+          )
+            throw new Error("Session is not attached to this execution set");
+          return synchronizeExecutionSetProject(ports, snapshot, input.projectContext, save);
+        },
+        // 并发输入等待同一 owner 的准备事务，普通元数据命令保留原有锁等待上限。
+        15 * 60_000,
+      );
+    },
     async getPreparation(raw) {
       const input = executionSetScopeSchema.extend({ operationId: text }).parse(raw);
       const snapshot = await store.read(
@@ -68,7 +91,7 @@ export function createExecutionSetApplication(
     async bindings(raw) {
       const snapshot = await requireSet(target.parse(raw));
       return Promise.all(
-        snapshot.repositories.map(async (repository) => {
+        executionSetRepositories(snapshot).map(async (repository) => {
           try {
             const binding = await worktrees.getOwnedBinding({
               ...executionSetMemberScope(snapshot, repository.repositoryRoot),
@@ -115,6 +138,14 @@ export function createExecutionSetApplication(
         const snapshot = await requireSet(input);
         if (snapshot.requestId !== input.operationId)
           throw new Error("Retry must use the original preparation operationId");
+        if (snapshot.projectUpdate)
+          return synchronizeExecutionSetProject(
+            ports,
+            snapshot,
+            snapshot.projectUpdate.projectContext,
+            save,
+            true,
+          );
         return preparation.continuePreparation(snapshot, true);
       });
     },

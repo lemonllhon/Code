@@ -25,6 +25,32 @@ export const executionSetRefSchema = z.strictObject({
     .max(20),
 });
 export type ExecutionSetRef = z.infer<typeof executionSetRefSchema>;
+/** 扩展只可追加 binding；历史会话引用不能授权替换路径或跨项目/设备访问。 */
+export function isExecutionSetReferenceExtension(
+  previous: ExecutionSetRef,
+  current: ExecutionSetRef,
+) {
+  const key = (scope: { workspacePath: string; workspaceIdentity?: string }) =>
+    scope.workspaceIdentity?.trim() || scope.workspacePath;
+  return (
+    previous.executionSetId === current.executionSetId &&
+    previous.projectId === current.projectId &&
+    previous.origin.workspacePath === current.origin.workspacePath &&
+    key(previous.origin) === key(current.origin) &&
+    previous.bindings.length > 0 &&
+    new Set(previous.bindings.map((binding) => binding.repositoryId)).size ===
+      previous.bindings.length &&
+    previous.bindings.every((binding) =>
+      current.bindings.some(
+        (next) =>
+          binding.repositoryId === next.repositoryId &&
+          binding.bindingId === next.bindingId &&
+          binding.workspacePath === next.workspacePath &&
+          key(binding) === key(next),
+      ),
+    )
+  );
+}
 export const executionSetRepositorySchema = z.strictObject({
   id,
   repositoryRoot: text,
@@ -69,6 +95,21 @@ export const executionSetSnapshotSchema = z.strictObject({
     "restoring",
   ]),
   repositories: z.array(executionSetRepositorySchema).max(20),
+  projectUpdate: z
+    .strictObject({
+      projectContext: projectContextSnapshotSchema,
+      repositories: z.array(executionSetRepositorySchema).max(20),
+      status: z.enum(["preflighting", "preparing", "ready", "failed"]),
+      error: z.string().max(65536).optional(),
+      preflightFailure: z
+        .strictObject({ memberId: text, sourcePath: text, error: text })
+        .optional(),
+      preflightFailures: z
+        .array(z.strictObject({ memberId: text, sourcePath: text, error: text }))
+        .max(20)
+        .optional(),
+    })
+    .optional(),
   error: z.string().max(65536).optional(),
   sessions: z
     .array(
@@ -97,6 +138,15 @@ export const executionSetSnapshotSchema = z.strictObject({
   updatedAt: text,
 });
 export type ExecutionSetSnapshot = z.infer<typeof executionSetSnapshotSchema>;
+/** 已发布资源与新增候选的联合视图；候选存在不代表可执行范围已经扩大。 */
+export function executionSetRepositoryPlans(snapshot: ExecutionSetSnapshot) {
+  return [
+    ...snapshot.repositories,
+    ...(snapshot.projectUpdate?.repositories.filter(
+      (repository) => !snapshot.repositories.some((current) => current.id === repository.id),
+    ) ?? []),
+  ];
+}
 export const executionSetPrepareRequestSchema = z
   .strictObject({
     operationId: text,

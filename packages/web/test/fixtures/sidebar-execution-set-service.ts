@@ -2,6 +2,7 @@ import {
   executionSetSnapshotSchema,
   projectContextForDefinition,
   replaceRemoteWorkspaceIdentityPath,
+  executionSetRepositoryPlans,
   type ExecutionSetSnapshot,
 } from "@lcode/shared";
 import type { IServiceAccessor, WorktreeBinding } from "@lcode/services";
@@ -60,7 +61,7 @@ export function sidebarExecutionSetFixture(
     return structuredClone(snapshot);
   };
   const bindings = () =>
-    snapshot.repositories.map((repository): WorktreeBinding => {
+    executionSetRepositoryPlans(snapshot).map((repository): WorktreeBinding => {
       const checkoutPath = `/fixture/sets/${id}/${repository.id}`;
       const workspaceIdentity = identity
         ? (replaceRemoteWorkspaceIdentityPath(identity, checkoutPath) ?? undefined)
@@ -83,7 +84,12 @@ export function sidebarExecutionSetFixture(
         baseCommit: "head",
         targetBranch: "main",
         sourceFolderPaths: [checkoutPath],
-        status: snapshot.status === "archived" ? "archived" : "ready",
+        status:
+          snapshot.status === "archived"
+            ? "archived"
+            : repository.status === "failed"
+              ? "failed"
+              : "ready",
         createdAt: snapshot.createdAt,
         updatedAt: snapshot.updatedAt,
       };
@@ -105,7 +111,7 @@ export function sidebarExecutionSetFixture(
     bindings: async (request) => {
       check(request);
       calls.push({ method: identity ? "remoteSetBindings" : "localSetBindings", params: request });
-      return snapshot.repositories.map((repository, index) => ({
+      return executionSetRepositoryPlans(snapshot).map((repository, index) => ({
         repositoryId: repository.id,
         binding: bindings()[index]!,
         integration: {
@@ -129,7 +135,9 @@ export function sidebarExecutionSetFixture(
       return publish({
         status: "ready",
         error: undefined,
-        repositories: snapshot.repositories.map((repository) => ({
+        projectContext: snapshot.projectUpdate?.projectContext ?? snapshot.projectContext,
+        projectUpdate: undefined,
+        repositories: executionSetRepositoryPlans(snapshot).map((repository) => ({
           ...repository,
           status: "ready",
           error: undefined,
@@ -164,6 +172,41 @@ export function sidebarExecutionSetFixture(
     service,
     bindings,
     snapshot: () => snapshot,
+    updateProject: () => {
+      const path = "/fixture/edgetunnel";
+      const projectContext = projectContextForDefinition(
+        {
+          id: context.projectId,
+          name: context.name,
+          primaryFolderPath: origin,
+          sourceFolderPaths: [...sourcePaths, path],
+          revision: 2,
+          ...(identity ? { workspaceIdentity: identity } : {}),
+        },
+        scope,
+      );
+      return publish({
+        error: `${path}: dependency preparation failed`,
+        projectUpdate: {
+          projectContext,
+          status: "failed",
+          error: `${path}: dependency preparation failed`,
+          repositories: [
+            ...snapshot.repositories,
+            {
+              id: "9".repeat(32),
+              bindingId: "c".repeat(32),
+              repositoryRoot: path,
+              commonDirectory: `${path}/.git`,
+              baseRef: "HEAD",
+              memberIds: [projectContext.members[2]!.memberId],
+              status: "failed",
+              error: `${path}: dependency preparation failed`,
+            },
+          ],
+        },
+      });
+    },
     fail: () =>
       publish({
         status: "failed",

@@ -15,10 +15,11 @@ export function createExecutionSetPreparation(
   async function continuePreparation(
     snapshot: ExecutionSetSnapshot,
     retrySetup = false,
+    options?: { replan?: boolean; preserveReady?: boolean },
   ): Promise<ExecutionSetSnapshot> {
     if (["archived", "archiving", "restoring"].includes(snapshot.status))
       throw new Error("Finish the execution set archive/restore operation before preparing");
-    if (!snapshot.repositories.length || snapshot.preflightFailures?.length) {
+    if (options?.replan || !snapshot.repositories.length || snapshot.preflightFailures?.length) {
       let inspecting: (typeof snapshot.projectContext.members)[number] | undefined;
       const failures: NonNullable<ExecutionSetSnapshot["preflightFailures"]> = [];
       try {
@@ -69,13 +70,14 @@ export function createExecutionSetPreparation(
                       ).head
                     : info.head);
               repository = {
+                ...(options?.preserveReady ? frozen : {}),
                 id,
                 repositoryRoot: info.root,
                 commonDirectory: info.commonDirectory,
                 baseRef: head,
                 branchName: frozen?.branchName ?? snapshot.branchNames?.[id],
                 memberIds: [],
-                status: "planned",
+                status: options?.preserveReady && frozen?.status === "ready" ? "ready" : "planned",
               };
               repositories.set(info.commonDirectory, repository);
             }
@@ -176,6 +178,15 @@ export function createExecutionSetPreparation(
           const info = await worktrees.inspectOwnedRepository(scope);
           if (info.commonDirectory !== repository.commonDirectory)
             throw new Error("Repository identity changed after planning");
+          // 项目追加成员时原 binding 的创建指纹和文件必须保持原样，只读验证后复用。
+          if (options?.preserveReady && repository.status === "ready") {
+            const binding = await worktrees.getOwnedBinding({ ...scope, ownerRef });
+            if (!binding || binding.id !== repository.bindingId || binding.status !== "ready")
+              throw new Error(`${repository.repositoryRoot}: worktree is no longer ready`);
+            repository.environmentStatus = binding.recovery?.environmentStatus;
+            repository.error = undefined;
+            continue;
+          }
           if (repository.status !== "ready") {
             repository.status = "preparing";
             repository.error = undefined;
@@ -283,7 +294,8 @@ export function createExecutionSetPreparation(
             updatedAt: now,
           });
         }
-        return continuePreparation(snapshot);
+        // 创建重放只对账既有已发布计划；后续成员扩展拥有独立候选日志。
+        return continuePreparation(snapshot, false, { preserveReady: snapshot.status === "ready" });
       });
     },
   };

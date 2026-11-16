@@ -1,5 +1,6 @@
 import {
   executionSetExecutionResultSchema,
+  isExecutionSetReferenceExtension,
   type ExecutionIntent,
   type LCodeAgentMcpServer,
   type LCodeWorkspaceRef,
@@ -93,7 +94,7 @@ export async function restoreProtocolExecutionSet(
     mcpServers,
   });
   if (
-    JSON.stringify(resolved.workspace.executionSetRef) !== JSON.stringify(ref) ||
+    !isExecutionSetReferenceExtension(ref,resolved.workspace.executionSetRef!) ||
     resolved.workspace.workspacePath !== persisted.workspacePath ||
     resolved.workspace.workspaceIdentity !== persisted.workspaceIdentity
   )

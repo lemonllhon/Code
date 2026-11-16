@@ -2,7 +2,7 @@ import type { ExecutionSetSnapshot } from "@lcode/shared";
 import type { IWorktreeHostService } from "../../worktree/contract.js";
 export interface ExecutionSetStore {
   key(value: string): string;
-  lock<T>(id: string, action: () => Promise<T>): Promise<T>;
+  lock<T>(id: string, action: () => Promise<T>, waitMs?: number): Promise<T>;
   read(id: string): Promise<ExecutionSetSnapshot | null>;
   write(snapshot: ExecutionSetSnapshot): Promise<void>;
   list(): Promise<ExecutionSetSnapshot[]>;

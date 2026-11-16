@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { executionSetRepositoryPlans } from "@lcode/shared";
 import {
   Archive,
   ChevronRight,
@@ -70,6 +71,13 @@ export function ExecutionSetSidebarRow({
   const ready = details.available && snapshot.status === "ready" && !details.pending;
   const archived = snapshot.status === "archived";
   const error = details.error || snapshot.error;
+  const repositories = executionSetRepositoryPlans(snapshot);
+  const displayedStatus =
+    snapshot.status === "ready" && snapshot.projectUpdate
+      ? snapshot.projectUpdate.error || snapshot.projectUpdate.status === "failed"
+        ? "failed"
+        : "preparing"
+      : snapshot.status;
   const create = () => {
     if (ready)
       props.onCreateTask({
@@ -139,7 +147,8 @@ export function ExecutionSetSidebarRow({
       <Separator />
       {snapshot.status === "failed" ||
       snapshot.status === "preparing" ||
-      snapshot.status === "preflighting" ? (
+      snapshot.status === "preflighting" ||
+      snapshot.projectUpdate ? (
         <Item
           disabled={!details.available || details.pending}
           onSelect={() => void details.run("retry")}
@@ -188,9 +197,9 @@ export function ExecutionSetSidebarRow({
               <span className="min-w-0">
                 <span className="block truncate text-ui-base">{snapshot.name}</span>
                 <span className="block truncate text-ui-xs text-foreground-subtlest">
-                  {origin.label} · {snapshot.repositories.length} {text("repositories")} ·{" "}
+                  {origin.label} · {repositories.length} {text("repositories")} ·{" "}
                   {details.available
-                    ? text(`executionSetStatus_${snapshot.status}`)
+                    ? text(`executionSetStatus_${displayedStatus}`)
                     : text("offline")}
                 </span>
               </span>
@@ -244,8 +253,8 @@ export function ExecutionSetSidebarRow({
       </ContextMenu>
       {open ? (
         <div data-testid="execution-set-directories">
-          <ExecutionSetProgress views={details.views} total={snapshot.repositories.length} />
-          {snapshot.repositories.map((repository) => (
+          <ExecutionSetProgress views={details.views} total={repositories.length} />
+          {repositories.map((repository) => (
             <ExecutionSetRepositoryRow
               key={repository.id}
               entry={entry}

@@ -11,6 +11,13 @@ export interface ProjectExecutionSetHostActions {
     request: WorktreeScope & { operationId: string },
   ): Promise<ExecutionSetSnapshot | null>;
   prepare(request: ExecutionSetPrepareRequest): Promise<ExecutionSetSnapshot>;
+  synchronizeProject(
+    request: WorktreeScope & {
+      executionSetId: string;
+      sessionId: string;
+      projectContext: ProjectContextSnapshot;
+    },
+  ): Promise<ExecutionSetSnapshot>;
   attachSession(
     request: WorktreeScope & { executionSetId: string; sessionId: string; operationId: string },
   ): Promise<ExecutionSetRef>;

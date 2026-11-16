@@ -18,6 +18,8 @@ import {
   executionSetPrepareExecutionParamsSchema,
   executionSetResolveExecutionParamsSchema,
   resolveWorkspaceKey,
+  isExecutionSetReferenceExtension,
+  executionSetRepositoryPlans,
 } from "@lcode/shared";
 
 export function isWorktreeRequest(method: string): boolean {
@@ -81,7 +83,7 @@ export async function handleWorktreeRequest(
       const bindings = await executionSets?.list(originScope);
       if (
         !bindings?.some((set) =>
-          set.repositories.some((repo) => repo.bindingId === request.bindingId),
+          executionSetRepositoryPlans(set).some((repo) => repo.bindingId === request.bindingId),
         )
       )
         throw new Error("Preparation repair is outside the Agent workspace");
@@ -269,7 +271,7 @@ export async function handleWorktreeRequest(
       };
       const current = await executionSets.resolveContext(target);
       if (
-        JSON.stringify(current.reference) !== JSON.stringify(request.executionSetRef) ||
+        !isExecutionSetReferenceExtension(request.executionSetRef, current.reference) ||
         !sameScope(request, current.context.execution)
       )
         throw new Error("Execution set checkout reference has changed");
@@ -296,7 +298,9 @@ export async function handleWorktreeRequest(
         const repairBindingId = request.repair.bindingId;
         const sets = await executionSets?.list(originScope);
         if (
-          !sets?.some((set) => set.repositories.some((repo) => repo.bindingId === repairBindingId))
+          !sets?.some((set) =>
+            executionSetRepositoryPlans(set).some((repo) => repo.bindingId === repairBindingId),
+          )
         )
           throw new Error("Preparation repair writer is outside the Agent workspace");
       }

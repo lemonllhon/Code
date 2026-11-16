@@ -434,6 +434,7 @@ Object.assign(globalThis, {
     isProjectSaveHeld: projectCommands.pending,
     executionSets: () => [localSet.snapshot(), remoteSet.snapshot()],
     failExecutionSet: () => localSet.fail(),
+    updateExecutionSetProject: () => localSet.updateProject(),
     setReadError: (remote: boolean, error: string | null, refresh = true) => {
       const key = remote ? identity : origin;
       if (error) readFailures.set(key, error);

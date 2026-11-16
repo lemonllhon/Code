@@ -59,10 +59,12 @@ export function buildProjectContextSnapshot(
     originWorkspacePath?: string;
     originWorkspaceIdentity?: string;
     executionBindingId?: string;
+    executionSetRef?: { origin: { workspacePath: string; workspaceIdentity?: string } };
   },
 ): ProjectContextSnapshot | null {
   const origin =
-    workspace.executionBindingId && workspace.originWorkspacePath
+    workspace.executionSetRef?.origin ??
+    (workspace.executionBindingId && workspace.originWorkspacePath
       ? {
           workspacePath: workspace.originWorkspacePath,
           ...(workspace.originWorkspaceIdentity
@@ -74,7 +76,7 @@ export function buildProjectContextSnapshot(
           ...(workspace.workspaceIdentity
             ? { workspaceIdentity: workspace.workspaceIdentity }
             : {}),
-        };
+        });
   const project = findProjectDefinition(
     settings.projectDefinitions?.projects ?? settings.localProjects,
     origin.workspacePath,
@@ -145,6 +147,7 @@ export function projectContextForDefinition(
 export function formatProjectContextSnapshot(snapshot: ProjectContextSnapshot): string {
   return [
     "Project collaboration scope (frozen when this input was accepted):",
+    "Use this revision's member list for the current input. Earlier conversation and summaries may describe an older project scope.",
     JSON.stringify(
       {
         ...snapshot,

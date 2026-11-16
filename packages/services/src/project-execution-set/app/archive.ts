@@ -1,6 +1,10 @@
 import type { ExecutionSetSnapshot } from "@lcode/shared";
 import type { ExecutionSetPorts } from "./ports.js";
-import { executionSetOwner, executionSetMemberScope } from "../domain/identity.js";
+import {
+  executionSetOwner,
+  executionSetMemberScope,
+  executionSetRepositories,
+} from "../domain/identity.js";
 export async function archiveExecutionSet(
   ports: ExecutionSetPorts,
   initial: ExecutionSetSnapshot,
@@ -40,7 +44,7 @@ export async function archiveExecutionSet(
     }
     if (snapshot.archiveStopReceipt?.operationId !== originalOperation)
       throw new Error("Execution set stop receipt differs from archive operation");
-    for (const repository of snapshot.repositories) {
+    for (const repository of executionSetRepositories(snapshot)) {
       if (repository.status === "archived") continue;
       if (!repository.bindingId) {
         // 中文依据：创建成功而 ACK 丢失时，消费者先于工作集收据落盘；按稳定 owner 对账，不能漏掉这棵树。
