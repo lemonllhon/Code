@@ -30,8 +30,12 @@ export class ModelPrivacyOwner {
     providerId: string,
     policy: EffectiveProviderExecutionPolicy,
   ): string {
+    // 默认 allow 不改变既有作用域摘要，旧加密映射与原生窗口仍可读取。
+    const { media, ...legacyPrivacy } = policy.privacy;
     return createHash("sha256")
-      .update(JSON.stringify([scope, providerId, policy.privacy]))
+      .update(
+        JSON.stringify([scope, providerId, media === "allow" ? legacyPrivacy : policy.privacy]),
+      )
       .digest("hex");
   }
   async get(

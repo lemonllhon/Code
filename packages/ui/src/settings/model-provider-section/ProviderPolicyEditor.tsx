@@ -184,6 +184,23 @@ export function ProviderPolicyEditor({
               {toggle("secrets")}
               {toggle("emails")}
               {toggle("phones")}
+              <Row label={m("media")}>
+                <Select
+                  value={draft.privacy.media}
+                  disabled={disabled}
+                  onValueChange={(v) => privacy({ media: v as typeof draft.privacy.media })}
+                >
+                  <SelectTrigger aria-label={m("media")} className="w-full sm:w-52">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="allow">{m("mediaAllow")}</SelectItem>
+                    <SelectItem value="block">{m("mediaBlock")}</SelectItem>
+                    <SelectItem value="guide">{m("mediaGuide")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Row>
+              <p className="text-ui-xs text-foreground-subtle">{m("mediaHelp")}</p>
               <p className="text-ui-xs text-foreground-subtle">{m("restoreHelp")}</p>
             </CardContent>
           </Card>

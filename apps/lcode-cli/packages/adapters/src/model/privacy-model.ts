@@ -3,6 +3,8 @@ import type { Model, ModelRequest, ModelResult, ModelMessageContentBlock } from 
 import type { EffectiveProviderExecutionPolicy, ExecutionPolicyObservation } from "@lcode/shared";
 import { PrivacyEngine, PrivacyTextRestorer } from "./privacy-engine.js";
 import { ModelPrivacyOwner, type PrivacyExecutionScope } from "./privacy-owner.js";
+import { privacyBusinessValues as strings, privacyToolText } from "./privacy-business-values.js";
+import { projectPrivacyMedia } from "./privacy-media.js";
 import {
   projectPrivacyReasoning,
   restorePrivacyReasoning,
@@ -15,21 +17,18 @@ export interface PrivacyModelOptions {
   scope(): PrivacyExecutionScope;
   policy(): EffectiveProviderExecutionPolicy;
 }
-function strings(value: unknown, convert: (text: string) => string, depth = 0): unknown {
-  if (depth > 64) throw new Error("Privacy value depth exceeded");
-  if (typeof value === "string") return convert(value);
-  if (Array.isArray(value)) return value.map((v) => strings(v, convert, depth + 1));
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, strings(v, convert, depth + 1)]),
-    );
-  return value;
-}
 function project(
   request: ModelRequest,
   engine: PrivacyEngine,
   omitted: { count: number },
 ): ModelRequest {
+  const businessText = (text: string) =>
+    privacyToolText(
+      text,
+      (t, field) => engine.mask(t, field),
+      (t) => engine.assertAllowed(t),
+      (value) => engine.maskArray(value),
+    );
   return {
     ...request,
     messages: request.messages
@@ -37,11 +36,30 @@ function project(
         ...message,
         content:
           typeof message.content === "string"
-            ? engine.mask(message.content)
+            ? message.role === "tool"
+              ? businessText(message.content)
+              : engine.mask(message.content)
             : message.content.flatMap<ModelMessageContentBlock>((block) => {
-                if (block.type === "text") return [{ ...block, text: engine.mask(block.text) }];
+                if (block.type === "text")
+                  return [
+                    {
+                      ...block,
+                      text:
+                        message.role === "tool"
+                          ? businessText(block.text)
+                          : engine.mask(block.text),
+                    },
+                  ];
                 if (block.type === "file" && block.text !== undefined)
-                  return [{ ...block, text: engine.mask(block.text) }];
+                  return [
+                    {
+                      ...block,
+                      text:
+                        message.role === "tool"
+                          ? businessText(block.text)
+                          : engine.mask(block.text),
+                    },
+                  ];
                 if (block.type === "reasoning" && message.role === "assistant") {
                   const projected = projectPrivacyReasoning(block, engine);
                   if (!projected) {
@@ -58,7 +76,11 @@ function project(
           ? {
               toolCalls: message.toolCalls.map((call) => ({
                 ...call,
-                input: strings(call.input, (t) => engine.mask(t)),
+                input: strings(
+                  call.input,
+                  (t, field) => engine.mask(t, field),
+                  (value) => engine.maskArray(value),
+                ),
               })),
             }
           : {}),
@@ -87,12 +109,12 @@ function restoreResult(
     reasoning: result.reasoning?.map((block) => restorePrivacyReasoning(block, engine)),
     toolCalls: result.toolCalls?.map((call) => ({
       ...call,
-      input: strings(call.input, (t) => engine.restore(t, true)),
+      input: strings(call.input, (t) => engine.restoreValue(t, true)),
     })),
     toolResults: result.toolResults?.map((call) => ({
       ...call,
-      input: strings(call.input, (t) => engine.restore(t, true)),
-      output: strings(call.output, (t) => engine.restore(t)),
+      input: strings(call.input, (t) => engine.restoreValue(t, true)),
+      output: strings(call.output, (t) => engine.restoreValue(t)),
     })),
     providerMetadata: { ...result.providerMetadata, executionPolicy: observation },
   };
@@ -112,7 +134,7 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
     request.abortSignal?.throwIfAborted();
     const start = performance.now();
     const omitted = { count: 0 };
-    const projected = project(request, engine, omitted);
+    const projected = project(projectPrivacyMedia(request, policy.privacy.media), engine, omitted);
     const sent = JSON.stringify({ messages: projected.messages, tools: projected.tools });
     const issued = sent.match(/\{\{LCODE_[A-Z]+_[a-f0-9]{32}\}\}/gu) ?? [];
     // 映射先落盘再发送：模型返回不透明原生窗口后，重启仍能还原它引用的占位符。
@@ -205,7 +227,7 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
             ...event,
             toolCall: {
               ...event.toolCall,
-              input: strings(event.toolCall.input, (t) => engine.restore(t, true)),
+              input: strings(event.toolCall.input, (t) => engine.restoreValue(t, true)),
             },
           };
         else if (event.type === "finish") {
@@ -219,6 +241,12 @@ export function withModelPrivacy(model: Model, options: PrivacyModelOptions): Mo
             providerMetadata: { ...event.providerMetadata, executionPolicy: observation },
           };
         } else yield event;
+      }
+      // 原因：部分 SDK 正常 EOF 没有 finish/text_end，不能丢弃有界恢复缓冲区中的正文。
+      projected.abortSignal?.throwIfAborted();
+      for (const [id, r] of text) {
+        const tail = r.finish();
+        if (tail) yield { type: "text_delta", ...(id ? { id } : {}), text: tail };
       }
     },
     ...(model.compact

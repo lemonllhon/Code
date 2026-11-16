@@ -36,6 +36,8 @@
   },
   "dependencies": {
     "@lcode/model-option-map": "workspace:*",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
     "koffi": "2.15.6",
     "zod": "4.6.5"
   },

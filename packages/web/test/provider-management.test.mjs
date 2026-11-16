@@ -75,6 +75,8 @@ test(
     await privacySection.getByRole("button", { name: "自定义此供应商", exact: true }).click();
     editor = privacySection.getByTestId("provider-policy-editor");
     await editor.getByRole("switch", { name: "电子邮箱", exact: true }).click();
+    await editor.getByRole("combobox", { name: "媒体外发", exact: true }).click();
+    await page.getByRole("option", { name: "允许原媒体（默认）", exact: true }).click();
     await editor.getByRole("button", { name: "高级规则", exact: true }).click();
     await editor.getByLabel("自定义词（每行一项）", { exact: true }).fill("fixture-project");
     const reads = await page.evaluate(() => window.__providerManagement.reads());
@@ -152,10 +154,25 @@ test(
     await global.getByRole("tab", { name: "专属脱敏", exact: true }).click();
     globalEditor = global.getByTestId("provider-policy-editor");
     await globalEditor.getByRole("switch", { name: "电子邮箱", exact: true }).click();
+    await globalEditor.getByRole("combobox", { name: "媒体外发", exact: true }).click();
+    await page.getByRole("option", { name: "仅发送提取提示", exact: true }).focus();
+    await page.keyboard.press("Enter");
     await globalEditor.getByRole("button", { name: "保存设置", exact: true }).click();
     await page.waitForFunction(
       () =>
         window.__providerManagement.settings().providerExecutionPolicy?.privacy?.emails === true,
+    );
+    assert.equal(
+      (await page.evaluate(() => window.__providerManagement.settings())).providerExecutionPolicy
+        .privacy.media,
+      "guide",
+      "keyboard selects global extraction guidance",
+    );
+    assert.equal(
+      (await page.evaluate(() => window.__providerManagement.settings())).providerExecutionPolicy
+        .providers[providerId].privacy.media,
+      "allow",
+      "provider explicitly retains media permission",
     );
     assert.equal(
       (await page.evaluate(() => window.__providerManagement.settings())).providerExecutionPolicy
@@ -178,6 +195,8 @@ test(
     const recovered = await page.evaluate(() => window.__providerManagement.settings());
     assert.equal(recovered.privacyProtectionEnabled, true);
     assert.equal(recovered.providerExecutionPolicy.context.targetTokens, 96000);
+    assert.equal(recovered.providerExecutionPolicy.privacy.media, "guide");
+    assert.equal(recovered.providerExecutionPolicy.providers[providerId].privacy.media, "allow");
     assert.equal(recovered.providerExecutionPolicy.providers[providerId].privacy.emails, true);
 
     // 缓存 Host 的全局草稿隔离仍由原全局面板承担。
@@ -316,6 +335,22 @@ test(
       await global
         .getByRole("tab", { name: english ? "Private masking" : "专属脱敏", exact: true })
         .click();
+      const media = global.getByRole("combobox", {
+        name: english ? "Media sharing" : "媒体外发",
+        exact: true,
+      });
+      await media.click();
+      await page
+        .getByRole("option", { name: english ? "Block media" : "阻止媒体发送", exact: true })
+        .click();
+      await global
+        .getByRole("button", { name: english ? "Save settings" : "保存设置", exact: true })
+        .click();
+      await page.waitForFunction(
+        () =>
+          window.__providerManagement.settings().providerExecutionPolicy?.privacy?.media ===
+          "block",
+      );
       await global
         .getByRole("button", { name: english ? "Advanced rules" : "高级规则", exact: true })
         .click();
@@ -326,6 +361,7 @@ test(
       assert.ok(!(await global.innerText()).includes("settings.providerManagement."));
       if (mobile) {
         await mkdir(".tmp/provider-management", { recursive: true });
+        await media.scrollIntoViewIfNeeded();
         await page.screenshot({ path: `.tmp/provider-management/policy-${theme}-mobile.png` });
       }
     }

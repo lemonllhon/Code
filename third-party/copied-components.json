@@ -828,5 +828,34 @@
     ],
     "scope": "Fixed upstream runtime modules and reference model metadata; locally adapted login, model import and reasoning integration. DuMate trademarks and artwork remain with their owners; no artwork copied.",
     "license": "MIT"
+  },
+  {
+    "id": "magpie-privacy-enhancement-2026-11-16",
+    "referenceRevision": "023a5637350bfc21020d486c7703fc2a23be366e",
+    "importRevision": "023a5637350bfc21020d486c7703fc2a23be366e",
+    "source": "https://raw.githubusercontent.com/yetone/magpie/023a5637350bfc21020d486c7703fc2a23be366e/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/native/LICENSE.magpie",
+    "sha256": "79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572",
+    "provenance": "Native TypeScript adaptation of internal/redact/{json.go,fieldvalue.go,phone.go,crypto.go,redact.go,restore_test.go,writer.go}. Shared field and wallet rules plus bounded known-token restoration; no upstream gateway or model runtime copied.",
+    "roots": [
+      "packages/shared/src/privacy-secret-fields.ts",
+      "packages/shared/src/privacy-wallet-rules.ts",
+      "packages/shared/src/privacy-rules.ts",
+      "apps/lcode-cli/packages/adapters/src/model/privacy-restoration.ts"
+    ],
+    "scope": "Upstream-derived rules and validation algorithms only; LCode retains its original privacy owner, encrypted scope and model dispatch path.",
+    "license": "MIT"
+  },
+  {
+    "id": "bip39-english-privacy-wordlist",
+    "referenceRevision": "f3348b32217d2bacf7438f5c40e8da4653887c70",
+    "importRevision": "023a5637350bfc21020d486c7703fc2a23be366e",
+    "source": "https://raw.githubusercontent.com/trezor/python-mnemonic/f3348b32217d2bacf7438f5c40e8da4653887c70/LICENSE",
+    "file": "third-party/upstream/d5e3c7c62a84e80073201e2f6e5130e9e6804fa05f8ac4f8b26a13c7d3969697.txt",
+    "sha256": "d5e3c7c62a84e80073201e2f6e5130e9e6804fa05f8ac4f8b26a13c7d3969697",
+    "provenance": "BIP-0039 English wordlist copied from Magpie internal/redact/bip39english.txt at 023a5637350bfc21020d486c7703fc2a23be366e. SHA256 of original wordlist: 2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda. BIP-0039 links trezor/python-mnemonic as its reference implementation. Local representation is a browser-compatible Set; no filesystem IO or model dependency.",
+    "roots": ["packages/shared/src/privacy-bip39-english.ts"],
+    "scope": "The 2048 English BIP-0039 words only. Copyright (c) 2013-2016 Pavol Rusnak. Magpie integration is MIT copyright (c) 2026 yetone.",
+    "license": "MIT"
   }
 ]

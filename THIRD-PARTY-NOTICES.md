@@ -408,6 +408,10 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - @napi-rs/canvas@0.1.100 — MIT
 
+- @noble/curves@2.4.0 — MIT
+
+- @noble/hashes@2.4.0 — MIT
+
 - @nodelib/fs.scandir@2.1.5 — MIT
 
 - @nodelib/fs.stat@2.0.5 — MIT
@@ -2531,6 +2535,10 @@ The original import revisions of copied components are not recorded in the curre
 - Magpie Google array enum send-copy 2026-11-16 (MIT): packages/provider-node/src/provider-auth/native/google-schema.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3/LICENSE. Original import revision: 65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3.
 
 - dumate-community-provider-20261116 (MIT): packages/provider-node/src/provider-auth/vendor/dumate, packages/provider-node/src/provider-auth/plugins/dumate.mjs, packages/provider-node/src/provider-auth/plugins/dumate-local.mjs. License reference: https://raw.githubusercontent.com/R227BOUT/magpie-dumate/1d950b324b971fa162183d8114ce38a9ea411559/LICENSE. Original import revision: 1d950b324b971fa162183d8114ce38a9ea411559.
+
+- magpie-privacy-enhancement-2026-11-16 (MIT): packages/shared/src/privacy-secret-fields.ts, packages/shared/src/privacy-wallet-rules.ts, packages/shared/src/privacy-rules.ts, apps/lcode-cli/packages/adapters/src/model/privacy-restoration.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/023a5637350bfc21020d486c7703fc2a23be366e/LICENSE. Original import revision: 023a5637350bfc21020d486c7703fc2a23be366e.
+
+- bip39-english-privacy-wordlist (MIT): packages/shared/src/privacy-bip39-english.ts. License reference: https://raw.githubusercontent.com/trezor/python-mnemonic/f3348b32217d2bacf7438f5c40e8da4653887c70/LICENSE. Original import revision: 023a5637350bfc21020d486c7703fc2a23be366e.
 
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
 
@@ -5209,6 +5217,57 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+````
+
+### Notice 4f221aee6e072336700c408c68ab3b96a3fc09f6aebe6f48f1bd99e5ef13faec
+
+- @noble/curves@2.4.0: LICENSE
+
+- @noble/hashes@2.4.0: LICENSE
+
+
+
+````text
+The MIT License (MIT)
+
+Copyright (c) 2022 Paul Miller (https://paulmillr.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the “Software”), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+````
+
+### Notice 7b306feca513554815797ea7164cc1eb3657566b50a8d5ff38613dc8196336b3
+
+- @noble/curves@2.4.0: README.md (license section)
+
+- @noble/hashes@2.4.0: README.md (license section)
+
+
+
+````text
+## License
+
+The MIT License (MIT)
+
+Copyright (c) 2022 Paul Miller [(https://paulmillr.com)](https://paulmillr.com)
+
+See LICENSE file.
 
 ````
 
@@ -40150,6 +40209,8 @@ SOFTWARE.
 
 - Magpie Google array enum send-copy 2026-11-16: https://raw.githubusercontent.com/yetone/magpie/65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3/LICENSE
 
+- magpie-privacy-enhancement-2026-11-16: https://raw.githubusercontent.com/yetone/magpie/023a5637350bfc21020d486c7703fc2a23be366e/LICENSE
+
 
 
 ````text
@@ -40371,6 +40432,37 @@ THE SOFTWARE.
 MIT License
 
 Copyright (c) 2026 magpie-plugin-dumate contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+````
+
+### Notice d5e3c7c62a84e80073201e2f6e5130e9e6804fa05f8ac4f8b26a13c7d3969697
+
+- bip39-english-privacy-wordlist: https://raw.githubusercontent.com/trezor/python-mnemonic/f3348b32217d2bacf7438f5c40e8da4653887c70/LICENSE
+
+
+
+````text
+The MIT License (MIT)
+
+Copyright (c) 2013-2016 Pavol Rusnak
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

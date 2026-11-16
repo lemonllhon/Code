@@ -93,7 +93,11 @@ export async function inventory(): Promise<MatrixProvider[]> {
   }));
   return [...api, ...accounts, ...oauth, ...custom] as MatrixProvider[];
 }
-export async function matrixFixture(t: TestContext, streaming: "on" | "off" = "off") {
+export async function matrixFixture(
+  t: TestContext,
+  streaming: "on" | "off" = "off",
+  tools: string[] = [],
+) {
   const dir = await mkdtemp(join(tmpdir(), "lcode-global-wire-")),
     providers = await inventory();
   const requests: {
@@ -271,7 +275,7 @@ export async function matrixFixture(t: TestContext, streaming: "on" | "off" = "o
         options: { reasoningLevel: "off" },
       },
       modelStreaming: streaming,
-      toolAllowlist: [],
+      toolAllowlist: tools,
       memory: { enabled: false },
       mcp: { enabled: false },
       subagents: { enabled: false },
@@ -309,6 +313,7 @@ export async function matrixFixture(t: TestContext, streaming: "on" | "off" = "o
   });
   return {
     app,
+    dir,
     providers,
     requests,
     store,

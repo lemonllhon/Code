@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { lcodeSessionRuntimePreferencesResultSchema } from "./lcode-protocol/index.js";
 import {
   providerExecutionPolicySchema,
   resolveProviderExecutionPolicy,
@@ -44,6 +45,18 @@ test("global policy is the default and provider overrides merge by section", () 
   );
 });
 test("invalid targets, oversized values and unsafe rules are rejected before save", () => {
+  assert.equal(resolveProviderExecutionPolicy().privacy.media, "allow");
+  assert.equal(
+    providerExecutionPolicySchema.safeParse({ privacy: { media: "silent" } }).success,
+    false,
+  );
+  assert.equal(
+    resolveProviderExecutionPolicyForProvider(
+      { privacy: { media: "block" }, providers: { fixture: { privacy: { media: "allow" } } } },
+      "fixture",
+    ).privacy.media,
+    "allow",
+  );
   for (const targetTokens of [0, -1, 8_000_001, Infinity, 1.5])
     assert.equal(
       providerExecutionPolicySchema.safeParse({ context: { targetTokens } }).success,
@@ -54,6 +67,29 @@ test("invalid targets, oversized values and unsafe rules are rejected before sav
   assert.equal(isSafePrivacyPattern("fixture-[A-Z0-9]{8,20}"), true);
   assert.equal(
     providerExecutionPolicySchema.safeParse({ privacy: { words: ["x".repeat(257)] } }).success,
+    false,
+  );
+});
+
+test("media policy survives original runtime preferences wire while omitted fields remain compatible", () => {
+  for (const media of [undefined, "allow", "block", "guide"] as const) {
+    const input = {
+      nativeSearchEnhancementsEnabled: true,
+      providerExecutionPolicy: { privacy: media ? { media } : {} },
+    };
+    const parsed = lcodeSessionRuntimePreferencesResultSchema.parse(
+      JSON.parse(JSON.stringify(input)),
+    );
+    assert.equal(
+      resolveProviderExecutionPolicy(parsed.providerExecutionPolicy).privacy.media,
+      media ?? "allow",
+    );
+  }
+  assert.equal(
+    lcodeSessionRuntimePreferencesResultSchema.safeParse({
+      nativeSearchEnhancementsEnabled: true,
+      providerExecutionPolicy: { privacy: { media: "silent" } },
+    }).success,
     false,
   );
 });

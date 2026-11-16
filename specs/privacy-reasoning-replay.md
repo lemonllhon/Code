@@ -22,6 +22,8 @@
 
 普通 reasoning 与正文一样，在本地还原已知占位符后交给原 Runtime 保存。签名/加密 reasoning 的正文和 metadata 保持原始字节与事件；不能还原正文却保留原签名。
 
+2026-11-16 增强的[有限恢复契约](privacy-enhancement-2026-11-16.md)允许已知 hash 的大小写、花括号和内侧水平空白变体；保留整词边界、未知工具 token 拒绝与外国作用域隔离。普通文本在正常 EOF 刷出有界尾部；异常或取消不补发。此容错不适用于不透明 reasoning。
+
 流式 provider 的签名可能直到 reasoning_end 才出现。当前响应使用有界的事件转换缓冲，等待 reasoning 完整 metadata，再决定是否还原；期间交错的正文、工具与 reasoning 事件保持原顺序。每块使用独立还原器，支持跨 chunk 占位符、无 start 的 delta、空签名、多个交错块和重复使用的 block id。
 
 缓冲按 UTF-8 编码不超过 8 MB，使用分段编码保存事件，不再用 provider 分片数量作为硬停止条件。真实 finish 可结束没有显式 end 的 reasoning；普通 EOF 下未完成块保持原样，不猜测签名。异常/取消丢弃未确认缓冲并关闭原迭代器，不在取消后补发事件。不能用计时器猜测签名完成。

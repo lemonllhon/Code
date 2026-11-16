@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
+import { restorePrivacyTokens, PrivacyStreamingRestorer } from "./privacy-restoration.js";
 import { findPrivacyMatches, escapePrivacyLiteral } from "@lcode/shared/privacy-rules";
 import type { EffectiveProviderExecutionPolicy } from "@lcode/shared/provider-execution-policy";
 import {
@@ -16,7 +17,6 @@ export interface PrivacyEngineState {
   values: [string, string][];
   sent: [string, PrivacyPrefix][];
 }
-const PREFIX = "{{LCODE_";
 const TOKEN = /\{\{LCODE_[A-Z]+_[a-f0-9]{32}\}\}/gu;
 const MAX_BYTES = 8_000_000;
 const MAX_MATCHES = 20_000;
@@ -70,7 +70,7 @@ export class PrivacyEngine {
         throw new Error("Invalid privacy recovery mapping");
       engine.reserve(token, value);
       engine.values.set(token, value);
-      engine.tokens.set(value, token);
+      if (!token.startsWith("{{LCODE_WALLETARRAY_")) engine.tokens.set(value, token);
     }
     for (const [source, target] of state.sent) {
       if (typeof source !== "string" || !/^[a-f0-9]{64}$/u.test(source))
@@ -119,10 +119,37 @@ export class PrivacyEngine {
   preview(text: string): string {
     return this.project(text, false);
   }
-  mask(text: string): string {
-    return this.project(text, true);
+  mask(text: string, field?: string): string {
+    return this.project(text, true, field);
   }
-  private project(text: string, commit: boolean): string {
+  maskArray(value: number[]): unknown {
+    const raw = JSON.stringify(value);
+    const match = findPrivacyMatches(raw, this.policy).find(
+      (span) => span.kind === "WALLET" && span.start === 0 && span.end === raw.length,
+    );
+    if (!match) return value;
+    // 数字数组不能通过普通字符串 token 恢复，否则工具参数会改变类型；独立类型域仍用原加密映射表。
+    const token = `{{LCODE_WALLETARRAY_${createHmac("sha256", Buffer.from(this.seed, "hex"))
+      .update("array\0" + raw)
+      .digest("hex")
+      .slice(0, 32)}}}`;
+    if (!this.values.has(token)) {
+      this.reserve(token, raw);
+      this.values.set(token, raw);
+    }
+    this.hits++;
+    return token;
+  }
+  restoreValue(text: string, strict = false): unknown {
+    const restored = this.restore(text, strict);
+    return restored !== text &&
+      /^(?:\{{1,2}[\t ]{0,8})?LCODE_WALLETARRAY_[a-f0-9]{32}(?:[\t ]{0,8}\}{1,2})?$/iu.test(
+        text.trim(),
+      )
+      ? JSON.parse(restored)
+      : restored;
+  }
+  private project(text: string, commit: boolean, field?: string): string {
     if (text.length > MAX_BYTES) throw new Error("Privacy text budget exceeded");
     const placeholders: Placeholder[] = [];
     const expected = new Map<string, number>();
@@ -137,7 +164,14 @@ export class PrivacyEngine {
       expected.set(match[0], (expected.get(match[0]) ?? 0) + 1);
     }
     const sourceKey = createHmac("sha256", Buffer.from(this.seed, "hex"))
-      .update(text)
+      // 原因：普通文本的零命中缓存不能让同值秘密字段绕过检查；无字段时保留旧摘要兼容。
+      .update(
+        field === undefined
+          ? text
+          : createHmac("sha256", Buffer.from(this.seed, "hex"))
+              .update("privacy-field\0" + JSON.stringify([field, text]))
+              .digest(),
+      )
       .digest("hex");
     if (this.sent.has(sourceKey)) {
       const cached = this.sent.get(sourceKey)!;
@@ -145,10 +179,12 @@ export class PrivacyEngine {
       const counts = new Map<string, number>();
       for (const match of prior.matchAll(TOKEN))
         counts.set(match[0], (counts.get(match[0]) ?? 0) + 1);
-      // 旧投影会把 API_KEY={{已知占位符}} 的占位符前半截再次替换；只退休此类损坏缓存。
+      // 旧投影可能损坏占位符或漏扫秘密；只复用完整且已通过当前规则的缓存。
       if (
         [...expected].every(([token, count]) => (counts.get(token) ?? 0) >= count) &&
-        [...counts.keys()].every((token) => this.values.has(token))
+        [...counts.keys()].every((token) => this.values.has(token)) &&
+        // 原因：升级前的零命中/部分漏扫前缀会绕过新规则；已知原子留空，重新检查其余明文。
+        findPrivacyMatches(prior.replace(TOKEN, " "), this.policy, field).length === 0
       ) {
         if (commit) {
           this.hits += (prior.match(TOKEN) ?? []).length;
@@ -162,7 +198,7 @@ export class PrivacyEngine {
         return prior;
       }
     }
-    const spans: Span[] = findPrivacyMatches(text, this.policy);
+    const spans: Span[] = findPrivacyMatches(text, this.policy, field);
     if (this.tokens.size) {
       const re = new RegExp(
         [...this.tokens.keys()]
@@ -207,7 +243,7 @@ export class PrivacyEngine {
       if (commit) this.hits++;
     }
     result += text.slice(end);
-    // 未命中只保存带密钥摘要，不复制原文；后续新发现也不能改写已发送历史前缀。
+    // 未命中只保存带密钥摘要，不复制原文；已验证安全的历史前缀继续稳定复用。
     if (commit) {
       const prior = this.sent.get(sourceKey);
       const prefix: PrivacyPrefix = result === text ? null : { edits };
@@ -223,43 +259,12 @@ export class PrivacyEngine {
   }
   restore(text: string, strict = false, json = false): string {
     // 原因：已知映射的真实值可以含字面 LCODE 前缀；只验证模型给出的语法，不二次解释还原后的明文。
-    if (strict && text.replace(TOKEN, "").includes(PREFIX))
-      throw new Error("Unknown privacy placeholder");
-    const restored = text.replace(TOKEN, (token) => {
-      const value = this.values.get(token);
-      if (value === undefined) {
-        if (strict) throw new Error("Unknown privacy placeholder");
-        return token;
-      }
-      return json ? JSON.stringify(value).slice(1, -1) : value;
-    });
-    return restored;
+    return restorePrivacyTokens(text, this.values, strict, json);
   }
 }
 
-export class PrivacyTextRestorer {
-  private tail = "";
-  constructor(
-    private engine: PrivacyEngine,
-    private json = false,
-  ) {}
-  push(text: string): string {
-    const value = this.tail + text;
-    const start = value.lastIndexOf("{{");
-    let cut = value.length;
-    if (start >= 0 && !value.slice(start).includes("}}") && value.length - start < 128) cut = start;
-    else
-      for (let n = Math.min(PREFIX.length - 1, value.length); n > 0; n--)
-        if (PREFIX.startsWith(value.slice(-n))) {
-          cut = value.length - n;
-          break;
-        }
-    this.tail = value.slice(cut);
-    return this.engine.restore(value.slice(0, cut), false, this.json);
-  }
-  finish(): string {
-    const value = this.tail;
-    this.tail = "";
-    return this.engine.restore(value, false, this.json);
+export class PrivacyTextRestorer extends PrivacyStreamingRestorer {
+  constructor(engine: PrivacyEngine, json = false) {
+    super((text) => engine.restore(text, false, json));
   }
 }

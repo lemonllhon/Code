@@ -28,7 +28,7 @@ for (const streaming of ["off", "on"] as const)
               background: false,
               native: "generic",
             },
-            privacy: { secrets: true },
+            privacy: { secrets: true, media: "guide" },
           },
         });
         for (const provider of f.providers) {
@@ -43,12 +43,16 @@ for (const streaming of ["off", "on"] as const)
               { providerId: provider.id, modelId: "fixture", options: { reasoningLevel: "off" } },
               { transient: true },
             );
-            await f.app.submitPrompt(`api_key=${syntheticSecret}`, {
-              onEvent: (event) => {
-                if (event.type === SessionEventType.ModelComplete)
-                  events.push(event.payload as ModelCompletePayload);
+            const extraSecret = "fixture enhanced password with spaces";
+            await f.app.submitPrompt(
+              `api_key=${syntheticSecret}\npassword="${extraSecret}"\nAuthorization: Bearer fixture-bearer-material\nredis://:fixture-cache-password@cache.example.test`,
+              {
+                onEvent: (event) => {
+                  if (event.type === SessionEventType.ModelComplete)
+                    events.push(event.payload as ModelCompletePayload);
+                },
               },
-            });
+            );
             assert.equal(
               f.requests.length,
               before + 1,
@@ -63,6 +67,12 @@ for (const streaming of ["off", "on"] as const)
               `${provider.id}/${protocol}/${phase}: wire masking`,
             );
             assert.equal(wire.body.includes("{{LCODE_"), enabled);
+            for (const value of [extraSecret, "fixture-bearer-material", "fixture-cache-password"])
+              assert.equal(
+                wire.body.includes(value),
+                !enabled,
+                `${provider.id}/${protocol}: enhanced rules on actual wire`,
+              );
             assert.ok(
               wire.authorization === "Bearer synthetic-auth-fixture" ||
                 wire.apiKey === "synthetic-auth-fixture",
@@ -96,12 +106,14 @@ for (const streaming of ["off", "on"] as const)
         }
       }
       assert.equal(ids.size, f.providers.length);
-      assert.equal(
-        f.providers.length,
-        50,
-        "current 20 API templates, 2 account entries, 25 OAuth channels and 3 custom protocols",
+      // 新渠道已进入真实注册表；固定旧数量会在完整遍历成功后误报，覆盖数按原目录派生。
+      const variantsPerPhase = f.providers.reduce(
+        (sum, provider) =>
+          sum + (provider.config.access?.type === "oauth-account" ? protocols.length : 1),
+        0,
       );
-      assert.equal(calls, 300);
+      assert.ok(f.providers.some((provider) => provider.id === "oauth:dumate"));
+      assert.equal(calls, variantsPerPhase * 3);
       t.diagnostic(
         `validated ${ids.size} catalog identities; ${calls} real HTTP POSTs across all three protocols`,
       );

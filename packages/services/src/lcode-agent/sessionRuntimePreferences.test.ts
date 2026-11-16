@@ -10,7 +10,7 @@ test("global execution policy shares both original preference scopes and default
     );
     const policy = {
       context: { mode: "custom" as const, targetTokens: 96000 },
-      privacy: { emails: true },
+      privacy: { emails: true, media: "block" as const },
     };
     for (const enabled of [true, false]) {
       const result = buildLocalSessionRuntimePreferences(

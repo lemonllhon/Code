@@ -1,8 +1,8 @@
-# 上游吸收轮次：2026-11-16 / 脱敏专项评估
+# 上游吸收轮次：2026-11-16 / 脱敏评估与成熟项实施
 
 ## 任务与基线
 
-结论：有值得实施的新一轮增强，优先修复字段语义丢失、文本秘密漏扫与代码误脱敏，再考虑恢复容错和可选媒体外发门禁。本轮是分析交付，只新增评估记录，不修改产品规则、实现、默认值、插件 pin 或用户数据。下表的“建议”均未实施。
+最初结论：有值得实施的新一轮增强，优先修复字段语义丢失、文本秘密漏扫与代码误脱敏，再考虑恢复容错和可选媒体外发门禁。以下保留分析阶段的证据与建议；该阶段已独立提交为 `4567903d`。用户随后授权“全部实现”，并确认“先完成成熟项，探索项保留记录”；R01–R06 的最终实施与验证见文末“实施续轮”，以续轮处置覆盖原建议状态。
 
 - zcode-full：分支 `L-GO`，起始 HEAD `c200fb3dd9975a950564271dfd4b1bac274aed55`；工作区与暂存区干净。freshness 通过，origin/main ahead 2 / behind 0。
 - `mise.toml` 要求 Node 24.21.0 / pnpm 10.34.6。默认终端 Node 是 24.14.1；本轮运行探针与检查时显式使用已安装的 24.21.0，pnpm 10.34.6。
@@ -154,7 +154,7 @@ sequenceDiagram
 
 验收必须覆盖 generate/stream、tool arguments/完整工具续轮、取消/EOF/异常/晚到签名、原历史不变、加密先于发送、冷恢复与切 provider/策略。R01–R05 用真实 App/Runner 的本地 HTTP 夹具检查 wire 中秘密缺席、工具配对和精确 POST 数；新增界面/策略时还需桌面与 320px 手机 E2E、主题、语言、键盘及刷新。不得以这些场景已在旧功能通过，声称新行为已经验证。
 
-## 实际验证
+## 分析阶段实际验证
 
 | 层次                         | 实际命令 / 场景                                                                          | 本轮结果 / 限制                                                                                            |
 | ---------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -177,10 +177,66 @@ sequenceDiagram
 - `apps/lcode-cli/packages/adapters/src/model/privacy-upstream-corpus.test.ts`
 - `apps/lcode-cli/packages/bootstrap/src/app/privacy-replay-wire.test.ts`
 
-## 提交、交付与下一轮
+## 分析阶段提交、交付与下一轮
 
 本轮只增加此记录，手写产品实现、测试、vendor 与生成文件净变更均为 0。上游仅 fetch，未改变两个检出的 main HEAD；zcode-full 的插件 pin 和现有兼容补丁保持。按根指令完成适用文档检查后创建独立文档 commit，不推送、不合并、不发布。
 
 提交前快照仅包含本记录 1 个文件。根 typecheck/lint/格式、13 个相对链接与 index release inputs 均已验证；文档更新验证结果后重新格式化并校验暂存快照。commit SHA 随交付回复报告，避免在记录自身写入自引用哈希。
 
 下一轮保留 R01–R07、R10–R11；R08 以已具备处理，R09 的对应网关架构不采用。R01/R02/R04 已具备明确本地复现，适合作为首批；其他项的重审条件分别是校验语料、恢复与工具安全回归、媒体产品规则、跨策略授权语义和本地模型依赖/性能证据。本轮没有完成任何缺口修复。
+
+## 实施续轮：授权、基线与最终处置
+
+2026-11-16，用户明确授权 R01–R06；探索项保留。实施起点为 `4567903d`，分支 `L-GO`，工作区和暂存区干净；freshness 通过，ahead 3 / behind 0。使用 Node 24.21.0 / pnpm 10.34.6，先完成架构检查和 lcode-cli/shared/ui 受控上下文，再更新[行为 spec](privacy-enhancement-2026-11-16.md)，补失败回归后实现。services 只扩展原 preferences 的测试，亦读取其受控上下文。
+
+两个上游仍使用上表的固定目标 revision；本次没有再次拉取、快进两个检出或升级 vendor。最新增量与此前遗留的审阅边界不变。R06 原生实现 privacy-gate 的媒体检查原则，不安装它的 middleware，不复制网关、超时放行或新的状态所有者。
+
+| 候选 | 最终处置与落点                                                                                            | 验收要点                                                                                                                          |
+| ---- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| R01  | 已实现：`privacy-business-values.ts` 传递业务字段；工具结果 JSON 先解码再按值投影；字段上下文参与缓存摘要 | 普通值先出现不能绕过秘密字段；结构 ID、schema、配对与原历史不变；JSON 引号/反斜杠可准确恢复                                       |
+| R02  | 已实现：共享 `privacy-secret-fields.ts` / `privacy-rules.ts`                                              | 完整带空格/转义密码、含点字面量、私有/访问 key、AWS、认证文本、Cloudflare、Redis 空用户名；真实 HTTP 授权头原样                   |
+| R03  | 已实现：共享 `privacy-wallet-rules.ts` / BIP39 英文词表；结构化 Solana 数组用独立 WALLETARRAY 类型域      | WIF/BIP32 checksum、Solana seed-public、Stellar CRC 和明确私有格式；公钥/hash/签名反例；冷恢复后数字数组类型不变                  |
+| R04  | 已实现：共享字段/值语义和手机号边界                                                                       | 空字段、公开代码成员/环境引用、路径、版本、非电话 ID 保持；带引号及业务字段中的含点秘密仍遮蔽；ACCOUNT_API_KEY 不被 count 误排除  |
+| R05  | 已实现：`privacy-restoration.ts` 的有界同 scope 已知变体恢复及正常 EOF 尾部输出                           | 大小写/花括号/空格、逐切分点、长文本/相邻原子、JSON 转义；未知/畸形工具 token 拒绝，异常/取消不补发；签名 reasoning 保字节        |
+| R06  | 已实现：原 ModelRequest 投影的 `privacy-media.ts`；共享可选 media schema 与原设置 UI                      | 默认 allow；block 零 POST；guide 固定类别提示/一次 POST；提取文本剥离媒体元数据；编码 blob/超预算拒绝；总开关与 provider 覆盖有效 |
+| R07  | 按用户选择暂缓                                                                                            | 跨策略保留旧前缀需先定义授权、撤销、成本及缓存迁移；保持原 scope 隔离                                                             |
+| R08  | 已有能力保留                                                                                              | 继续使用原 observation，不增加统计或存储 owner                                                                                    |
+| R09  | 继续不采用对应网关架构                                                                                    | 原 App/ModelPrivacyOwner 是唯一投影者；Host/relay/账号调度和一次物理派发边界不变                                                  |
+| R10  | 按用户选择暂缓                                                                                            | 本地 NER、下载/CPU/CoreML 运行时及调度仍无准确率、资源预算和产品契约；本轮仅测新增确定性规则开销                                  |
+| R11  | 按用户选择暂缓                                                                                            | 不自动扩充个人类别或使用伪同形 key；需独立产品设计与工具恢复证据                                                                  |
+
+原 owner、接口、事件顺序及 Desktop continuous / 手机 replayable 边界见新行为 spec 的时序图。无新协议命令、持久化字段、外发服务或下载行为；沿原 Settings、有效策略、ModelPrivacyOwner 和加密 values/sent 表。默认 media=allow 的 scope 摘要保持旧值，严格模式独立 scope。旧缓存会重新检查占位符之外的明文，避免增强规则被历史零命中或部分漏扫前缀绕过；保留旧映射及安全前缀，不做 R07 的跨策略迁移。
+
+### 依赖、来源、插件与生成物
+
+- 新增浏览器兼容 `@noble/curves` 2.4.0 / `@noble/hashes` 2.4.0；分别承担 Ed25519 关系与 SHA256，不手写密码原语。BIP39 是静态 2048 英文词表，不新增模型运行时。不存在自动安装或模型下载流程。
+- 原生规则/恢复适配固定 Magpie `023a5637350bfc21020d486c7703fc2a23be366e`；词表的 Magpie 原字节 SHA256 为 `2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda`。原 python-mnemonic MIT 许可固定 `f3348b32217d2bacf7438f5c40e8da4653887c70`，版权及本地改写归属登记在原 copied-components 入口与声明产物。
+- 16 个 vendor 包的 pin、原字节及兼容补丁全部保留；公共检测不在各 OAuth adapter 重复实现。共享 schema 改动后重新生成 `worker-source.ts` 和许可/inventory；Worker 为 2,626,839 字节。
+- 浏览器规则独立 minified ESM bundle：原 1,960 字节，本次 55,558 字节（含密码库/词表）；不是完整应用体积差。91,000 字符普通文本，预热后 50 次平均约 5.12ms，仅为本机合成规则探针，不代表 NER 或线上延迟。节点、深度、字符、匹配和尾部预算有拒绝回归。
+
+### 实施实际验证
+
+先行回归实际出现过完整取值、业务字段、钱包、媒体和变体恢复的失败；边界复核又复现了 ACCOUNT_API_KEY 被 count 子串误排除、含点密码误判代码，以及完整原子跨 chunk 误切。修复后保留用例，不降低断言。完整工具轮次使用合成文件与 loopback HTTP，不读取真实会话或凭据。
+
+| 验证               | 实际入口 / 场景                                                                                                                                                        | 结果                                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 共享策略与引擎     | `node --import tsx --test`，shared policy 与 adapters 的 engine/capacity/model/replay/reasoning-stream/upstream-corpus/enhancement/wallet/media 十个文件               | 123/123 通过；旧缓存漏扫先红后绿                                                                                   |
+| API/OAuth 公共入口 | `global-execution-policy.integration.test.ts`，从当前注册表派生 51 个身份，generate/stream 与支持协议                                                                  | 6/6 通过；两矩阵各 309 次 HTTP POST，共 618 次；全局开关、完整凭据与预算断言通过                                   |
+| 完整工具轮次与媒体 | `privacy-tool-wire.test.ts`，真实 App/Runner/SDK，三协议 × generate/stream                                                                                             | 9/9 通过；工具输入恢复后实际 Read 成功，下一 POST 中秘密缺席/配对保留；block 零派发、guide 单派发                  |
+| 原 wire 回放       | `privacy-replay-wire.test.ts`                                                                                                                                          | 4/4 通过；上述三个 wire 文件合计 19/19                                                                             |
+| 远端/恢复          | 指定 UI tsconfig 的 `conversation-reconnect.test.ts`、`cold-event-boundaries.test.ts`、`sessionRuntimePreferences.test.ts`、`windowWorkspaceReconnectOwner.test.ts`    | 23/23 通过；live/replay、身份、旧 handler、迟到 ACK 与原 preferences 传递                                          |
+| 生产 UI E2E        | `node --test packages/web/test/provider-management.test.mjs`                                                                                                           | 2/2 通过；全局/供应商保存刷新、键盘、中文/英文、1280px/320px、四主题；已查看桌面、zai-dark 与 sepia-light 手机截图 |
+| 根检查             | `pnpm typecheck`、`pnpm lint`                                                                                                                                          | 通过                                                                                                               |
+| 完整 CLI           | `pnpm --dir apps/lcode-cli typecheck` / `lint`                                                                                                                         | typecheck 27/27 tasks、lint 14/14 tasks 通过；lint 保留两个其他文件既有 warning，非零警告不冒充零警告              |
+| 架构               | `pnpm architecture:check --changed`，开工及实现后                                                                                                                      | 通过，baseline/new/total 均 0                                                                                      |
+| Web 生产构建       | `pnpm --filter @lcode/web build`                                                                                                                                       | 通过；保留现有大 chunk、静态与动态重复导入提示，不调整阈值                                                         |
+| Worker 与许可      | `node scripts/build-auth-plugin-worker.mjs`、`node scripts/licenses.mjs notices`、`node --test scripts/desktop-agent-sync.test.mjs`、`node scripts/licenses.mjs check` | 生成成功；同步 7/7 通过；许可/新鲜度通过，19 项已登记材料债务继续保留                                              |
+| 格式与文档         | `pnpm fmt:check` 及显式覆盖 CLI 新文件的 oxfmt；相对链接检查                                                                                                           | 通过；CLI 新文件均在 400 行内；17 个相对链接存在                                                                   |
+
+真实厂商账号推理、macOS/Linux 原生打包及已安装应用替换未执行；本次是源码、生成 Worker、CLI 依赖包构建与浏览器验收，不声称完成线上或安装包验证。
+
+### 延续项与提交
+
+本次采用 6 项，保留已有 1 项，不采用架构 1 项，按用户选择暂缓 3 项（R07/R10/R11）；来源、价值与重审条件见原候选表及本节。相邻领域 M07 的其他上下文能力继续由前轮记录跟踪。实施提交只包含本任务的代码、测试、必要生成物、归属材料和 spec；自动创建功能 commit，不推送、不合并、不发布。
+
+待提交快照共 33 个文件：手写生产 13 个（+569/-74，净 +495，涉及 lcode-cli/shared/ui，原 owner 不变），测试/夹具 9 个（+884/-14），依赖 2 个（+16/-0），生成物 3 个（+207/-22），spec 4 个，归属/许可原文 2 个。vendor 原字节净变更 0。`verify-release-inputs --source=index` 已通过，3078 个输入有效、19 项既有材料缺口保留；cached diff 无空白错误。提交 SHA 随交付回复报告。
