@@ -20,7 +20,10 @@ export function quotaGrant(channel) {
     refresh: "fixture-only",
     expires: Date.parse("2100-01-01T00:00:00Z"),
     ...(channel === "kiro"
-      ? { profileArn: "arn:aws:codewhisperer:us-east-1:fixture:profile/test", method: "social" }
+      ? {
+          profileArn: "arn:aws:codewhisperer:us-east-1:123456789012:profile/test",
+          method: "social",
+        }
       : {}),
   };
 }
@@ -53,6 +56,13 @@ export async function pluginQuotaFixture(t, channel, route, grant = quotaGrant(c
   });
   return {
     calls,
+    models: () =>
+      driver.models({
+        read: async () => grant,
+        write: async (next) => {
+          grant = next;
+        },
+      }),
     fetch: (request) =>
       driver.fetch(request, {
         read: async () => grant,

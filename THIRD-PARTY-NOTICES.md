@@ -2526,6 +2526,10 @@ The original import revisions of copied components are not recorded in the curre
 
 - plugins existing OAuth upgrade 2026-11-09 (MIT): packages/provider-node/src/provider-auth/vendor, packages/provider-node/src/provider-auth/plugins/vendor-current-provider-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-november-patch.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/magpie-community/plugins/f379bf907cc2226b9b04bfc1e33482fd64a0e619/LICENSE. Original import revision: f379bf907cc2226b9b04bfc1e33482fd64a0e619.
 
+- plugins existing OAuth upgrade 2026-11-16 (MIT): packages/provider-node/src/provider-auth/vendor, packages/provider-node/src/provider-auth/plugins/vendor-current-provider-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-november-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-minimax-checkin-patch.mjs, packages/provider-node/src/provider-auth/plugins/vendor-oauth-20261030-patch.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/magpie-community/plugins/b35d4b35b2446bd929896ddeb58f3cb299e9e2d1/LICENSE. Original import revision: b35d4b35b2446bd929896ddeb58f3cb299e9e2d1.
+
+- Magpie Google array enum send-copy 2026-11-16 (MIT): packages/provider-node/src/provider-auth/native/google-schema.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3/LICENSE. Original import revision: 65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3.
+
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
 
 ## Embedded native and WASM components
@@ -40142,6 +40146,8 @@ SOFTWARE.
 
 - Magpie Google send-copy compatibility 2026-11-09: https://raw.githubusercontent.com/yetone/magpie/8935abcf5482868a58212a1b416b8088aef2b2d5/LICENSE
 
+- Magpie Google array enum send-copy 2026-11-16: https://raw.githubusercontent.com/yetone/magpie/65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3/LICENSE
+
 
 
 ````text
@@ -40198,6 +40204,8 @@ SOFTWARE.
 - Magpie OAuth provider upgrades 2026-11-02: https://raw.githubusercontent.com/magpie-community/plugins/53d48137437a6793b798ae26ffab0c0e1d84851a/LICENSE
 
 - plugins existing OAuth upgrade 2026-11-09: https://raw.githubusercontent.com/magpie-community/plugins/f379bf907cc2226b9b04bfc1e33482fd64a0e619/LICENSE
+
+- plugins existing OAuth upgrade 2026-11-16: https://raw.githubusercontent.com/magpie-community/plugins/b35d4b35b2446bd929896ddeb58f3cb299e9e2d1/LICENSE
 
 
 

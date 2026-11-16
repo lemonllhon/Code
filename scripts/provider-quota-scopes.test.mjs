@@ -117,6 +117,8 @@ for (const protocol of ["openai-chat-completions", "openai-responses", "anthropi
           },
         };
     });
+    // 新版 quota 不等待慢目录；本用例验证已知免费模型的作用域，先完成真实目录加载。
+    await plugin.models();
     host.setQuota(plugin.quota);
     assert.equal((await host.send("free-first")).status, 200);
     assert.equal((await host.send("free-second")).status, 200);

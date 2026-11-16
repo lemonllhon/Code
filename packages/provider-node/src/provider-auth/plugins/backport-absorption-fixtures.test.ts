@@ -210,7 +210,7 @@ test("Trae preserves model-specific effort names and Command Code sends off only
   const levels = m.levelsOf({
     reasoning_effort_config: { options: ["light", "high", "extra_high"] },
   });
-  assert.deepEqual(Object.keys(m.variantsOf(levels)), ["low", "high", "xhigh"]);
+  assert.deepEqual(Object.keys(m.variantsOf(levels)), ["low", "high", "xhigh", "max"]);
   const req = (effort: string) => ({
     model: "fixture",
     messages: [user],
@@ -222,6 +222,10 @@ test("Trae preserves model-specific effort names and Command Code sends off only
   );
   assert.equal(
     m.chatBody(req("xhigh"), "chat_v3", "", 0, null, "s", false, levels).reasoning_effort,
+    "extra_high",
+  );
+  assert.equal(
+    m.chatBody(req("max"), "chat_v3", "", 0, null, "s", false, levels).reasoning_effort,
     "extra_high",
   );
   assert.equal(

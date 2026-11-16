@@ -103,6 +103,13 @@ export function googleToolSchema(root: Json): Json {
       if (schema.enum.some((value) => value.trim()))
         out.enum = schema.enum.filter((value) => value.trim());
     if (typeof schema.const === "string" && schema.const.trim()) out.enum = [schema.const];
+    // Magpie 65cb76ca2：Google 的 enum 只能约束字符串，数组枚举放入发送副本的 items。
+    if (out.type === "array" && out.enum) {
+      const items = record(out.items);
+      if (out.items && items.enum === undefined && (!items.type || items.type === "string"))
+        out.items = { ...items, type: "string", enum: out.enum };
+      delete out.enum;
+    }
     for (const [exclusive, inclusive, bound] of [
       ["exclusiveMinimum", "minimum", Math.max],
       ["exclusiveMaximum", "maximum", Math.min],

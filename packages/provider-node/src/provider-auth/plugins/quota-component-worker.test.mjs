@@ -208,6 +208,26 @@ for (const channel of ["minimax-code", "minimax-code-global"]) {
   });
 }
 
+test("MiniMax CN Worker fallback clears only the recovered membership component", async (t) => {
+  let membershipCalls = 0;
+  const f = await fixture(t, "minimax-code", (path) => {
+    if (path.startsWith("/matrix/api/v1/user/get_user_extra_info"))
+      return ok({ workspaces: [{ workspace_type: 0, workspace_id: 7 }] });
+    if (path.startsWith("/matrix/api/v1/commerce/get_membership_info")) {
+      membershipCalls++;
+      return membershipCalls === 1
+        ? { disconnect: true }
+        : ok({ has_token_plan: false, opcredit_balance: "10" });
+    }
+    return failed(404);
+  });
+  const result = await f.quota();
+  assert.equal(membershipCalls, 2);
+  assert.equal(result.error, undefined);
+  assert.equal(result.partial, undefined);
+  assert.equal(result.balance, "10 credits");
+});
+
 test("MiMo independent Token Plan detail failure is optional on a healthy App path", async (t) => {
   const f = await fixture(t, "mimo-app", (path) => {
     if (path === "/api/user/xiaomi/subscription/self")

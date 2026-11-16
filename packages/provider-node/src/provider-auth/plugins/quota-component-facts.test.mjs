@@ -6,6 +6,85 @@ const cline = "https://api.cline.bot/api/v1/users/";
 const app = "https://mimo-server-sgp.xiaomimimo.com/api/user/";
 const platform = "https://platform.xiaomimimo.com/api/v1/tokenPlan/";
 const exhausted = { windows: [{ name: "Weekly", used: 100 }] };
+
+test("MiniMax consumed bounded reader resolves the CN fallback component", async () => {
+  const facts = createQuotaFacts("minimax-code");
+  facts.reject("https://agent.minimaxi.com/matrix/api/v1/commerce/get_membership_info");
+  const response = facts.observe(
+    "https://agent.minimax.cn/matrix/api/v1/commerce/get_membership_info",
+    Response.json({ has_token_plan: true }),
+  );
+  const reader = response.body.getReader();
+  while (!(await reader.read()).done) {
+    /* Consume the original stream as the vendor does. */
+  }
+  assert.equal((await reader.read()).done, true);
+  reader.releaseLock();
+  assert.equal(facts.apply(exhausted).partial, undefined);
+});
+
+test("cancelled quota reader retains failure without extra reads or clones", async () => {
+  const facts = createQuotaFacts("minimax-code");
+  let cancelled = 0;
+  const response = new Response(
+    new ReadableStream({
+      cancel() {
+        cancelled++;
+      },
+    }),
+  );
+  const wrapped = facts.observe(
+    "https://agent.minimax.cn/matrix/api/v1/commerce/get_membership_info",
+    response,
+  );
+  const reader = wrapped.body.getReader();
+  await reader.cancel();
+  reader.releaseLock();
+  assert.equal(cancelled, 1);
+  assert.equal(wrapped, response);
+  assert.equal(facts.apply(exhausted).partial, true);
+});
+
+test("quota reader overflow stays partial and late EOF cannot mutate a closed operation", async () => {
+  const url = "https://agent.minimax.cn/matrix/api/v1/commerce/get_membership_info";
+  const oversized = createQuotaFacts("minimax-code");
+  const reader = oversized
+    .observe(url, Response.json({ padding: "x".repeat(2 * 1024 * 1024) }))
+    .body.getReader();
+  while (!(await reader.read()).done) {
+    /* Overflow keeps bytes unchanged but drops the observation. */
+  }
+  reader.releaseLock();
+  assert.equal(oversized.apply(exhausted).partial, true);
+
+  const late = createQuotaFacts("minimax-code");
+  late.reject(url);
+  const pending = late.observe(url, Response.json({ has_token_plan: true })).body.getReader();
+  const result = late.apply(exhausted);
+  while (!(await pending.read()).done) {
+    /* This operation has already returned. */
+  }
+  pending.releaseLock();
+  assert.equal(result.partial, true);
+});
+
+test("MiniMax reader business failure stays partial and unrelated host cannot resolve it", async () => {
+  const facts = createQuotaFacts("minimax-code");
+  const url = "https://agent.minimaxi.com/matrix/api/v1/commerce/get_membership_info";
+  const response = facts.observe(url, Response.json({ statusInfo: { code: 7 } }));
+  const reader = response.body.getReader();
+  while (!(await reader.read()).done) {
+    /* Keep failure evidence from consumed JSON. */
+  }
+  reader.releaseLock();
+  await facts
+    .observe(
+      "https://agent.minimax.io/matrix/api/v1/commerce/get_membership_info",
+      Response.json({}),
+    )
+    .text();
+  assert.equal(facts.apply(exhausted).partial, true);
+});
 async function read(facts, url, body, status = 200) {
   return facts.observe(url, Response.json(body, { status })).text();
 }

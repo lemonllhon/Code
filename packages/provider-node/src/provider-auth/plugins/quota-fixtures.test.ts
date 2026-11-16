@@ -126,7 +126,7 @@ test("actual fixed quota hooks preserve missing values across all affected regio
     },
     kiro: {
       ...oauth,
-      profileArn: "arn:aws:codewhisperer:us-east-1:fixture:profile/test",
+      profileArn: "arn:aws:codewhisperer:us-east-1:123456789012:profile/test",
       method: "social",
     },
     workbuddy: oauth,

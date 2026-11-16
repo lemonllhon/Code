@@ -61,7 +61,7 @@ test("Kiro hosted search is rejected before an unbudgeted model loop", async (t)
     }),
     account({
       ...grant,
-      profileArn: "arn:aws:codewhisperer:us-east-1:fixture:profile/test",
+      profileArn: "arn:aws:codewhisperer:us-east-1:123456789012:profile/test",
       method: "social",
     }).context,
   );

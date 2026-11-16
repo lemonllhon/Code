@@ -61,8 +61,8 @@ const GZIP_AT = 8 << 10`,
     source = replacePinnedRegion(
       source,
       "  // 先等到实际内容或错误",
-      "// complete answers",
-      `  const source = events(prepend(first.value, fr))
+      "// TOO_LONG_AT is",
+      `  const source = events(prepend(first.value, fr), uid)
   let head
   try { head = await source.next() }
   catch (e) { await fr.return?.(); return { status: 502, message: "the reply broke off: " + e.message } }
@@ -75,11 +75,22 @@ const GZIP_AT = 8 << 10`,
     try { yield head.value; yield* source }
     finally { await source.return?.(); await fr.return?.() }
   })()
-  // 新版以 uid 判断 Claude 签名，并以 sentAt 计算缓存时间；旧兼容替换不能丢掉这些事实。
-  return { it: keep ? keptAfter(it, keep, { key, server, msg, sentAt }) : it, uid, cancel: () => fr.return?.() }
+  return { it, sentAt, cancel: () => fr.return?.() }
 }
 
 `,
+    );
+    // 0.1.44 将窗口诊断从单次流函数分离；保留 helpers 与取消句柄，签名失败交回 Host。
+    source = replacePinnedRegion(
+      source,
+      '  if (r.code === "invalid_argument" && sentOf.get(msg)?.signed && !signal?.aborted) {',
+      '  if (r.code === "invalid_argument") r = tooLongFor',
+      "",
+    );
+    source = replacePinned(
+      source,
+      "return { it: keep ? keptAfter(r.it, keep, { key, server, msg, sentAt: r.sentAt }) : r.it, uid }",
+      "return { it: keep ? keptAfter(r.it, keep, { key, server, msg, sentAt: r.sentAt }) : r.it, uid, cancel: r.cancel }",
     );
     // 新版 Chat 与 Messages 各有一个流出口，二者均须先取消原 reader 再归还迭代器。
     for (const [original, replacement] of [

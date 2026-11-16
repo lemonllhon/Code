@@ -1,6 +1,32 @@
 # Fixed provider compatibility
 
-## Reviewed upgrade (2026-11-09)
+## Reviewed upgrade (2026-11-16)
+
+Fourteen existing packages use immutable per-package source at plugins
+`b35d4b35b2446bd929896ddeb58f3cb299e9e2d1`; unchanged MiMo retains its earlier
+pin. `vendor/manifest.json` gives the exact versions, files and original-byte hashes.
+The MiniMax snapshot now includes its complete local dependency closure and static
+Matrix JSON. Its build-copy projection removes media/search/tool hooks and external
+Magpie credentials; only the existing auth provider enters the Worker. This closes
+the previous auth-only upgrade gap without installing a second tool runtime.
+
+MiniMax boosted plan windows keep real totals, unlimited is explicit, read-only
+CN account calls can use the verified alternate host, and a lost check-in claim is
+never replayed there. Its chat requests disable response compression; refresh
+retains the original refusal until Runner grants another model attempt. WorkBuddy
+keeps enterprise import and model changes without automatic growth/report telemetry.
+Kiro's new send closure, ZCode's gift cache/requeue and Devin's separated stream/
+context helpers preserve one physical model POST, original reader cancellation,
+future-plan empty catalogs and stable quota identities. Raw vendor sources stay
+unchanged; compatibility patches still fail closed on an unmatched source.
+
+Quota facts now observe consumed bounded readers as well as text/json methods,
+with no clone/tee and no more than 2 MiB of transient input. CN fallback membership
+success resolves its own operation-local component; foreign hosts and incomplete
+readers do not. See `specs/oauth-provider-upgrade-2026-11-16.md` and
+`specs/upstream-absorption-2026-11-16-lcode.md` for behavior and actual evidence.
+
+## Historical upgrade (2026-11-09)
 
 The 2026-11-09 round reviews plugins through
 `f379bf907cc2226b9b04bfc1e33482fd64a0e619` and upgrades 13 existing packages.

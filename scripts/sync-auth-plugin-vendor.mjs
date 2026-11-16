@@ -7,24 +7,24 @@ import { fileURLToPath } from "node:url";
 
 // Explicit maintenance command; never runs while a user signs in.
 const revision = "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a";
-const novemberRevision = "f7e87877e0692b669a05125d21348178c40d0240";
 const novemberNextRevision = "f379bf907cc2226b9b04bfc1e33482fd64a0e619";
+const reviewedRevision = "b35d4b35b2446bd929896ddeb58f3cb299e9e2d1";
 const overrides = {
-  cline: { revision: novemberNextRevision, version: "0.1.14" },
-  commandcode: { revision: novemberRevision, version: "0.1.23" },
-  cursor: { revision: novemberNextRevision, version: "0.2.43" },
-  devin: { revision: novemberNextRevision, version: "0.1.37" },
-  factory: { revision: novemberNextRevision, version: "0.1.42" },
-  grok: { revision: novemberNextRevision, version: "0.2.6" },
-  kiro: { revision: novemberNextRevision, version: "0.1.33" },
-  minimax: { revision: "067f4503ceb23df29b4a06ca2cf7d01d87342710", version: "0.1.9" },
+  cline: { revision: reviewedRevision, version: "0.1.15" },
+  commandcode: { revision: reviewedRevision, version: "0.1.24" },
+  cursor: { revision: reviewedRevision, version: "0.2.48" },
+  devin: { revision: reviewedRevision, version: "0.1.44" },
+  factory: { revision: reviewedRevision, version: "0.1.47" },
+  grok: { revision: reviewedRevision, version: "0.2.7" },
+  kiro: { revision: reviewedRevision, version: "0.1.40" },
+  minimax: { revision: reviewedRevision, version: "0.2.9" },
   mimo: { revision: novemberNextRevision, version: "0.1.10" },
-  qoder: { revision: novemberNextRevision, version: "0.2.63" },
-  trae: { revision: novemberNextRevision, version: "0.2.32" },
-  workbuddy: { revision: novemberNextRevision, version: "0.2.26" },
-  zcode: { revision: novemberNextRevision, version: "0.1.57" },
-  zed: { revision: novemberNextRevision, version: "0.1.18" },
-  "zen-free": { revision: novemberNextRevision, version: "0.1.26" },
+  qoder: { revision: reviewedRevision, version: "0.2.68" },
+  trae: { revision: reviewedRevision, version: "0.2.38" },
+  workbuddy: { revision: reviewedRevision, version: "0.2.35" },
+  zcode: { revision: reviewedRevision, version: "0.1.66" },
+  zed: { revision: reviewedRevision, version: "0.1.19" },
+  "zen-free": { revision: reviewedRevision, version: "0.1.27" },
 };
 const names = [
   "cline",
@@ -88,6 +88,11 @@ for (const name of names) {
     for (const match of content.matchAll(/(?:from\s*|import\s*)["'](\.\/[^"']+)["']/g)) {
       if (match[1].endsWith(".mjs")) files.add(match[1].slice(2));
     }
+    // 部分固定模块以 import.meta.url 读取静态 schema，也属于可复现源码闭包。
+    for (const match of content.matchAll(
+      /new URL\(["']\.\/([A-Za-z0-9_.-]+\.json)["'],\s*import\.meta\.url\)/g,
+    ))
+      files.add(match[1]);
   }
   const copied = [];
   for (const file of files) {

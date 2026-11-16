@@ -20,8 +20,13 @@ export function patchNovemberProvider(path, source) {
   // 新版允许未来计划完成登录，但目录的静态 fallback 仍会误报可用；同一次余额事实即可发布确定的空目录。
   source = replacePinned(
     source,
-    "const gift = start ? await startPlan(s.jwt, s.device).catch(() => null) : known",
-    "const gift = start ? await startPlan(s.jwt, s.device, true).catch(() => null) : known\n        if (start && gift?.coming) return {}",
+    "async function aloneGift(s) {\n  let gift\n  try {\n    gift = await startPlan(s.jwt, s.device)",
+    "async function aloneGift(s, coming = false) {\n  let gift\n  try {\n    gift = await startPlan(s.jwt, s.device, coming)",
+  );
+  source = replacePinned(
+    source,
+    "const gift = start ? await aloneGift(s) : known",
+    "const gift = start ? await aloneGift(s, true) : known\n        if (start && gift?.coming) return {}",
   );
   // 首次失败的正文已读完；返回同一物理结果，恢复交给 Runner 重新准入。
   source = replacePinned(
@@ -72,9 +77,14 @@ export function patchNovemberProvider(path, source) {
     "if (start) {\n              own.slot",
     "if (start && !opts.routingSingleAttempt) {\n              own.slot",
   );
+  source = replacePinned(
+    source,
+    "start ? () => busyCap(gateKey) : undefined",
+    "!opts.routingSingleAttempt && start ? () => busyCap(gateKey) : undefined",
+  );
   return replacePinned(
     source,
-    "start ? busyCap : undefined",
-    "!opts.routingSingleAttempt && start ? busyCap : undefined",
+    "let turn = 0; res.requeue && !freeGift && turn < REQUEUE_MAX; turn++",
+    "let turn = 0; !opts.routingSingleAttempt && res.requeue && !freeGift && turn < REQUEUE_MAX; turn++",
   );
 }

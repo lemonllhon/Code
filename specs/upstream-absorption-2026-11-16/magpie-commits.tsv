@@ -1,0 +1,1472 @@
+commit	subject
+3b643f3978b209dfba3022fb74ef656962fea5d6	provider: a Claude sign-in read mid-write on Windows is no sign-out
+7bdda04509d375f88d6c7743feef43857a302bae	settings: Update source's menu button shows its whole name (jiangshangmuyun on X)
+58f24cc23527776b5f1958cfd4a8092a659bdfb5	provider: a Gemini id's -trial is priced as its model (ownsh1p on X)
+35face90f3b48cd4efb8b6d8e2cb565cb1f5f58f	gateway: thinking.display goes to a Claude only (StudyingPython on X)
+28236ad2d542d87768a90dfc737e2d59f06577e3	LESSONS: a red only CI's OS shows is probed there with the suspect toggled
+d46af794b1cbebeacff74de3e71295104869ba95	dirent: a folder renamed in whole under a watched one's name is read again
+0522bf84f84ac74f90b332f569610f6470231b16	dirent: watch without FSEvents' WatchRoot, which left files EBADF (#6368, #6785)
+421d5ce000d85e2defbd5391e146af6257257955	proc: a context that ends a running command says so off macOS too (#5967)
+881497507c0aeeb2756f61b590b76a77131cedcf	lessons: the one-suite-per-machine lesson is listed as moved
+ff5a7dfc037b0f9421444051c9f80662f2cbaedc	lessons: one full suite per machine moves into the code standards
+ada012530318d69607592817bd48cfa7d7823f89	providers: Antigravity's accounts move to agy-cli in one click (@tongzhenbao on X)
+64c426158293f36b30da05ad17141ba521fbece4	sessions: search what was said in every agent's sessions, from the page and an MCP server
+103eff4d44e3303156817e7982b872b989622bc0	routing: a group's model is dragged by its row, not only by its number (NovaStudiosss on X)
+65e3dfa9578ca956cc21c46335ea1aae63cce0db	LESSONS: a byte-for-byte stream check allows SSE comments, and its message counts against what it compared
+fff0755b581debb5373a43364e882e770cd15e28	gateway: TestPassthroughResponsesBigLastEvent leaves a held stream's keepalive out of its comparison
+e34228669caf4b41841d16b86d16c5cfc532eb59	library: agy's GEMINI.md is no longer emptied by Antigravity's app switched off
+e47abdf468519dd681cb1e4897144e6fa011a2b7	usage: the allowances' trend takes any last N days; a curve's hover reads the exact numbers
+d597b4d01090a7ba6d7616cfad543bba05ebab0e	usage: a priced cost without "≈", at least two decimals; cache hit rate to two
+fc41381d60e2bab5c8d4709390b9c4e9921a5c5b	LESSONS: a docs page change left llms-full.txt stale a second time (256910f17)
+25ad34f425f363eb5a036725b5bbdd113965c468	site: llms-full.txt carries 256910f17's Antigravity line
+d6ca7d8225bd37b0ac2c2b4490aa381482c6dab6	edit: the big-TOML ratio test gives both sizes the same CPU (#4109)
+2d106b5c1a3ec1e67eb40ea57b252939afec73bf	LESSONS: a gone check that looks past made-up text moves into the code standards
+8765ca17583b9800014cb4e71dcbb303e87e26fe	redact: TestMoreKinds' gone check looks past the made-up user name (#4345)
+dd77094ca269d6e3a8d1fd34b1b146cd96313309	gui: on Windows the header is the window's title bar (258a14 on X)
+256910f1746212fae17cbd97a03fca65e5d1f994	plugin: Antigravity's plugin keeps serving whoever has it, and is given to nobody new
+ff6f6337f1b7618c56b9f9be12ae746288d88bfa	sessions: the kept parses are written binary, not JSON
+500f39886ef68eff4246d67dd944eb5e4fd22555	testenv: a package's own run fails on a package-level regexp it compiles at launch
+022ffd09ecf9deb68e236f5c8773bc7c8126cc26	provider: Qianfan's cURL cookie patterns compile when first used (TestNoEagerPackageRegexps)
+52e83f7b58922a0aa3435c1555fdf158d6e8aa62	provider: Devin's plugin is at least 0.1.44, for long conversations
+8f3f7a46af2f34f74ae1878142a6ef59a3e30200	provider: Baidu Qianfan's Token Plan Personal shows its month through a console sign-in (yuushabu_buyinn on X, #5860)
+8df7885d48502c7c571f3bf220dc7e96b0577f05	gui: an agent's current model, lifted to the top of its picker, says whose it is when another provider lists a model by the same name
+9e627c50799e9fac38f51898173e942b5a707b7d	claudetui tests: a deadline case cut off before its screen was drawn runs again (#5429)
+f3a758b73426d693eef9c24b8e3185b1d05eb187	claudetui tests: a deadline case run before Claude Code was up runs again with twice the time
+3173c4f41e29871bfdfbb887b98ea930bf83eb5b	gui test: a route the CLI's list doesn't name fails internal/gui too
+ec5b96c44fc020486689d4d970fbb8c51637a3c0	cli test: POST /api/quit/disconnect is the window's own (#6786)
+f9807c5e844bac93908fb44ffb92efafdf34391b	LESSONS: a red claimed and left a month (#2903) is unowned
+b26f16ee24c399e4ff2bbb60d1b97ceac4643c63	agent: Alma has one magpie provider, whichever side turned it on
+0ffb21f833b31af7ff35212e6e895fa0077019b1	lessons: a request the page sends on its own is looked for in every GUI test that counts requests (#6709)
+38e60d7449e094a90b7731be06198522f2b245b3	gui tests: a page's page-away beacon is left out of the writes they count, as update/using is (#6709)
+47ce008da8efc709ebb3cee98d79d0b73a16984c	gui: Settings asks for HTTPS only while its rows can show (#6709)
+261f482260da435ecfa35004649955a5a2f749e9	gui: Disconnect and quit puts the agents back for the next start, which connects them again (jtbbtnt54249 on X)
+99a54fa874c6807c6b2c500340c869b0783252a1	agent: agy's own /model pick no longer costs settings.json its model, and each thinking level is a model in agy (LolingVerse on X)
+139a6be2bb7fb22864b9107bbfab5b5c31825bde	gui: a pin in the title bar keeps the main window on top (NovaStudiosss on X)
+a80a920f560b77ecbf9f804758a61a208f33f490	gateway: a turn on a Codex WebSocket says where its time went
+2a8e1b4448279d0a6034470ab0fa004bb67a63b7	LESSONS: a host outliving its test's HOME, a review's case argued away, Test's colour
+75ab21af4de3ed11c318b6535494e589cc91f75d	plugin: a test binary takes no Bun from PATH (#6761, #6764)
+248edad80c4d6150e19cd14be7eeeab8a0c9ce00	provider: a plugin host ends with the test whose HOME it started in (#6761)
+9bcdcfb7d1c362b4f297a93a4ef6b5444f999da5	provider: Antigravity's Orchestrator ids are priced as the Gemini model each is
+e99307fb860c18dc0dba4f9ea46489d13a199b61	usage: a file read anew forgets when the last one was written or pruned (#6760)
+30de93e9e9d5bf6a013b1773010700d8eaa707f0	plugins: a request whose Bun is still downloading fails at once and fails over (#6735)
+d7cda856ad681ccb0936906784716efcab279a14	library: MCP servers turned off fold away below the ones on (hzlxb on X)
+923cc8747fd09dddd0e6f9e227cf62bdb522d1b5	routing: filtering groups reuses indexed lookups and cards (liu-kan, #6744)
+1f04ed2193996ecbce278df0e299af9f1e6f0dd0	gui: a form's name and its control share a line in every editor
+2bc25a2d6ea684caa83dda074f031bceaf0417c1	claude: a reply's thinking is never told to a Claude Code run as words (#6623)
+343920464f49cbad23272cea2d79fa11b53ad695	routing: Fast keeps the provider's extra-body Ultrafast; a relay's GPT model can go Ultrafast (KoiLx0 on X)
+338eae3c201ff4d05be58dcf79d5f5eaafe70a36	provider: a remote magpie's new routing group is offered beside picks that left a model out (KoiLx0 on X)
+4f40a1061e683bffbc6cb4c1c405ad08dea03eda	sessions: a turn of a long Claude session reads none of its copies again (shangyuan0818 on X)
+4a4424ea842608e9bcd564bca731aefb11345dc8	codex: the takeover note names the phone connection the Codex app loses, beside Keep on ChatGPT (Mugenrikka on X)
+b0d634b85025de8e83dae505fb0e09e7f9677a08	routing: Expand picks how far the stage opens, models or accounts (ipsikent on X)
+2649d5d72718bf799e9fba322898b1c3bcf8bcc8	agents: Dim alpha (dima) is an agent, started on magpie's gateway (T_t__biu on X)
+574b7b96f7909f69f4f8b74787b9da330221c1f2	gui: beside an app's version the update pill says it updates the CLI (roger1huh on X)
+993c8a726704199878677918e2d2eaf15a458817	gateway: a group's classifier asks on the group's accounts (AWilsonPeng on X)
+bf14062def12ca1adf13e104bd5975826236efde	plugins: a dist package Bun can't copy is unpacked from the verified tarball
+c00c491bca82f98a5ec9742ebe2add7f9d0f1b6c	contributors: luo173176 fixed plugins#1176's cookie scan and user-text rewrite
+b4968d444580629646c3c71dca3c871cf674142a	contributors: luo173176 reviewed with extra care (plugins#1176 reads browser cookie jars and rewrites user text to evade Perch's checks)
+5bccfb4ef2ab8a09ab91c865534a62fb1a2d3f0f	usage: a table's provider with several accounts is one folded row; an empty Account column is left out (#6740, jay68xu on X)
+d9976207527ff16206a0fce9d49b8c655f614336	lessons: a Usage guard red 14 days behind a layout change's chosen GUI files (#6003)
+bbe5c952f108cc563e854ec55bc8aca2af1d1f8a	settings: Update source moves from Network to About, under Download source (WeltAn_X on X)
+3f7e52bbb7555fff2ec47e95e312014e930ba403	gui tests: usage-fold wheels a fold above Scroll to top's floater (#6003)
+02f1cee79405cc4ba78e9163fbc157408e22ac9d	plugin: a plugin installs the vendor CLI it signs in through (niuniu_8964 on X)
+60ebaea03391794ddcf583ec0ec7a04b513dfeab	claude: the newest Claude Code on the machine runs, and an old one's sign-in says it is too old (zi_xiang5806 on X)
+8f2136fab652bff0a9f0f5c87ea3b132bf1cb599	lessons: a "seen again" is still not work on it (#5052, #6003)
+17d230d65f80f9bb2942f5017ade5fe1fba08dec	gui tests: account-eye reads an eye again when a re-render replaced its card (#5052)
+c2c3e0c6f61c12f69e3d944a641b9d66e176fa63	provider: Devin's mover min is 0.1.42, which keeps the picked models when Devin's list can't be read
+2e1c0a377b66c53fc65b8e74152d3294cb98222a	usage: a single-account card folds to its figures, and folded cards are one size (PILIHU2023 on X)
+45185710e4bb4c1d3fbff4a0c5c134dcf6054f88	codex: Lite requests go without added instructions, and a turn's state stays with its account
+96d1b93b232ce68bc2a811ab7f5d708f329081db	plugin: a dist add is judged by the copy Bun leaves, tried again over a broken one
+8bf9cb99d466543cb27f4730e1e815fcf0677a7a	codex: an account with bought credits goes on on them, heard as Codex hears them
+79b10c5a9a26f5d5685e5e51412e4d7426a31468	LESSONS: coreScriptBudget rose 29 times in 3.5 days (#2710)
+b466aa2803f0c3503fdecfe03d0c97f762221636	update: a Daily channel, one release a day that passed its tests, for the app and Docker (fishmagic80 on X)
+ec1a1a7a55e305d836c63a2b2ab71a7b7b700da6	library: import the slash commands the agents already have
+dd89f12556e7c55316ed8cc97bc25f02cc956e4b	gui: the no-activate hook's handle is swapped atomically, and the Windows exit doc says what the unhook leaves to endProcess (#6705)
+7ce93508f0d792794e8c691af1ea98ddf390905f	gui: unhook noActivateHook before process exit on Windows (#6705)
+028b07b4bd9b27483476f6a6848fbce1ae396f57	routing: a folded fold of accounts on one plan shows its bar in the app (Sdsi134a on X)
+72e06980ebd15e97009f2681b8ee8e1e3e585429	LESSONS: a new API route runs internal/cli's parity tests (#6724)
+72418591f01288de44fd2dd7d01f32334492c3d7	cli tests: POST /api/warm-all is named with warm-now, as stage 3 (#6724)
+62ced98ccd9f6ff833727bfde34e70c05f71ed76	gateway: a Gemini 3+ on an Anthropic or Chat relay is asked a thinking level, never a budget (Mamba_asr on X)
+870f16265b4861685a1a6b766b09aa571e26d600	gui: Antigravity's and WorkBuddy's icons are sharp in WebKit (no SVG filter)
+049073c979a16bf2928390f0ea74a3c71a889a2d	gui: Settings' update check interval says it is about updates, so "更新" finds it
+7f832b2f2bfb7683dfe3c6820ad73af2905c6904	gui: the every-release update channel is 尝鲜版 in Chinese, 搶先版 in zh-TW, 先行版 in Japanese
+e7fc1bba4ca698da66ab7f000ee975dd14b43ea0	gui tests: settings-search leaves the window's in-use post out of what it calls a write (#6133)
+9cd5f3652150f6e51454e611517014d688b0dde4	antigravity: retired, the built-in and its plugin both ask Google nothing; Antigravity is served by your own agy (agy-cli)
+f362d3b9afb5a933d6c266a07fd0b7eabcf9e6c2	routing: Hide plans folds the groups' quota lines, kept across restarts
+862660144e8b8d50c0e542e6e2b692630412d0eb	gui: a page's tabs in the sidebar fold from its own row, with a disclosure chevron (hkwok06 on X)
+38a90a34ce081d9d719b75bfffcd94d1c6feda16	plugins: a dist add failed by another package, unnamed in Bun's last lines, is done (CHENGJIAHEGOXIS on X)
+c12ca5e3b788a05f5c4e5b0137d084a40b22c20d	usage: a Mythos no catalog prices is priced as its Fable (shangyuan0818 on X)
+5bd41301b9406665a0424a9b41a268d69773855d	warm-up: All accounts warms every account in use at one press (CoderMaurice on X)
+aecf27efbc93e56bc55221fd8279fd0194255330	LESSONS: a quiet go test log is not a hang until a package's time says so (#5267)
+ab3bcdb14522b970b33833e52284ef77b242727e	plugin tests: the slow-recall fixture renames its output into place (#6019)
+705d67efc78f72cdc63973318ecaaaa661c1e04e	ci: the Test step has a 75-minute cap (#5267)
+01f307091bb70f52af5f388e67655f3c0c64ad10	routing: a group's routing changed counts at a conversation's next turn (#6708)
+98fb140869096b6e2299e79edf28025d7af87a9b	routing: a Remote magpie signed in to a free plan is spent first by Free quota by expiry (#6708)
+97e6ac36c9704455e2505d58f673308c0611edad	catalog: a provider's model list names each model once (#6582)
+87a0af212602236d77897bd22149cac5a33e1eef	LESSONS: a change to which tests share a process checks the state they leave (#6717)
+6e0b8113dd781bd5c0759a70b3910dce63f53305	gateway tests: a rest one test records is let go when it ends (#6717)
+6af327e2b37eb7f77bd0f1f6f9d00ca77d8e7841	provider: TestWalletCapHolds holds its clock at local noon (#6474)
+0dbdc7481cf169253c3503d483d8270d864872fb	ci: Test runs internal/gateway in chunks, one process per core, as Race does (#2191)
+a5e3972a713bbf3dc07f0d6efe5f05e526fd8ae3	agent: the Codex account the user keeps Codex on is never taken over when held, so the app shows it, not "magpie" (davezfr on X)
+1296b2a86561208182c36c7fae7deb5f47a0adfa	provider: Antigravity's plugin min is 0.1.18 (plugins#1169)
+6e6a18edac1bc90fd1ee91fe3447a09527bb4fc4	gateway: a Code Assist variant at xhigh is asked at xhigh (plugins#1169)
+ca64168d3ebba031a6f5a971881a51929e21e011	library: a skill beside itself folds back on read; GitHub by git address is one repo
+ab7cb553718bb1e2787ee8c42e3db3d9c087a1cc	plugin: a page-only plugin's options are set under plugins.json's lock too (#4666)
+5aa365349a8733964878f63f56953383c4d6e20d	plugin: a plugins.json change one magpie makes keeps what another saved meanwhile (#4666)
+dac251b5f576d4d56ad9fdee30c648c807b4a96d	gateway: a client's own whole replay is asked once more without the ids another resource refuses
+c747ecfa68eb095a2269771f1b6382205e9facbd	gateway: a sealed subagent task is never downgraded to a translation (#5198)
+72d3692e5f6a47765e52ff2f2a9bb4f91df9a859	codex relay: a browser extension's call while magpie is quit is told to open magpie
+f1c9014cd942a9b8eb2d9fe26814afb158c6123b	wsl, masking: a hung WSL or a slow local model no longer holds requests
+c0cf352a8d1c3a3e897f0f2ff60b4f10b544eae7	gateway: a group member's reply that ends with nothing in it goes to the next member (#6712)
+369ec0418cac2528f274a15627108e1210d336a0	provider: a Codex account's hold ends at its window's reset, so Codex back on it shows the account, not "magpie" (davezfr on X)
+dcb0f3dcd1bf75511dd22723f1cfc3ba8d19b557	lessons: a red filed as "red on main" is bisected before anyone ships past it
+a2a49c204f7f4a3d7fb45bed06e689391ed77bfd	providers: a curl pasted into a keyed provider's Base URL takes no key unseen again (#6424)
+f038695208be3d3ecc7101b0d846158aa665c1a1	gateway: Smart and Use before expiry weigh a Remote magpie by its cards (#6708, zzh11223311 on X)
+b754cb0958925c1625acd752577fb8a73987ae28	settings: text size gets 115% and 120% between 110% and 125%
+eee217712b9b0e7b8b7711e0d2c8e819e9b47f7f	library: a grouped git repository's skills go in under their own names
+142994b21c31d1b064eca9c27b80d87a03da4e9b	web: `magpie web` reaps the processes it adopts, as `magpie serve` does (swang20201 on X)
+b70c45048939c25478eeff2d5cb3a7b0bd5b4082	site: the docs can be searched, in each language (WeltAn_X on X)
+219ab501909222ec9364c6b3fed5ab659989d6a2	settings: Download source says what a mirror is and links the docs' Mirrors page (WeltAn_X on X)
+4aa64500f7f723f9e6de60430c80cc92364bfedb	lessons: a new value in a looped-over list meets every test that loops it
+2f5e75515e61bb687540818350a19cd6beddd44f	gateway: the reservation test reads an account window it can cross (#6706)
+ab08a9e7c1b8da9ecca7776ba77d664048fb38b3	plugins: an add from the dist branch drops a leftover too (CHENGJIAHEGOXIS on X)
+6256d9956a943edc5856ae3ed864ab89001cc744	gateway keys: a limit can follow a subscription account's own window (ljayic on X)
+1ac137e1000de5ef72e9c150c912f0dd1a31d534	update: a version found is downloaded at once, not when Update is clicked
+ec8125e680db26efe4b69e4c699edcffe03e8bd0	agent: Kimi Code's thinking level is picked in Agents
+ea4ab919064dead0f44bafccb3da20f503bb3394	gateway: a recording a tool returns reaches Gemini as inlineData (Parlevent_ on X)
+ec97a4d7bb0b8ccdd8310f45262dfcb51226173c	plugins: a dependency no plugin needs no longer fails another's install
+fdf42299e9fb0c01daff6bd958f4196eabfde6ad	lessons: a -run of new tests is not a run of the package
+93762f968af29574a4581e1790bca7b5e5712187	usage: small, idle clients fold into one Other row
+d50ae6fcb1fed8ef054029009b2b53c77709f4e9	usage: an agent group says when its last call was
+9afec644cc580d159cb1a7d94be56e75604aa271	sync: Claude Code's own plugins go with the library (AXmake110 on X)
+becc1ef15a814719ad1718a64c3e181ac346b612	library: bili's install finds the agent's CLI magpie found (fwxkogaia on X)
+07dfd0bb8f92f60163cc775c28a6f94ade88b781	update: a magpie stuck in its exit on Windows no longer holds the restarted one (BESTLJP0412 on X)
+442964d70c32c31ad078245954adae569dfb82e5	catalog: OpenRouter's image models come from /models?output_modalities=image, free variants too (AllenH__ on X)
+dd9cd59a17cdd80c1b6ae0856e5ba5e8161b67af	routing: an account whose usage read failed says so, the reason on hover (X @iamforu_)
+0968cc68a46adcb3dc0a0d4ebc1e3fbefef904c4	gateway: the chat page's regexps compile when first used
+57bc8eabf4ae6d51df594354df6bc4fbef7562d1	gateway: a Gemini relay's thought signature goes back to it, whatever its host (Mamba_asr on X)
+6f264030afed0b4e496d8113bacb0a98accb4e31	gateway: OpenRouter's agentic-harness 403 rests nothing, and a test says why
+51eb1ae4b68e7b32ca380207628b95de25251545	panel: an allowance card says its booster's balance under its rings
+22f8db6c904415159236d40bd7d4fd172c85b3c7	gateway: Chat input_audio reaches the upstream as audio
+df4578438eda03c1e77667089439fbf774c0c718	models: a model listed bare takes what models.dev says, audio too
+4e93ff9fce2e2e1036a8098df08ee88201a37093	netproxy: Auto takes the login shell's *_PROXY when the system has none
+04ca2afab2870a0f58b34153b97c0b0e23956e77	netproxy: Auto reads a Linux desktop's proxy, GNOME's and KDE's (#4147)
+1edebf0500da29510dee6e4dd92a27b9c591e2d7	tray: a card with more than two windows shows them all, in columns of two (jen_celeus on X)
+e513cba54a47eabfb59b75b362b63c30968c213c	search: the ChatGPT backend's image search gives as many images as asked (LBM_OASIG on X)
+677034e1a2b8366ab29535fdbdddca55a39a980f	gateway: a held request's report says where the request itself stood
+5a7ce7ee9f91d2bfe1ff61e34fee4359ce5a0161	LESSONS: a new route meets every route guard; a filed red still needs an owner
+4c86b0ab4761d12c1aefd676743d2095d6f33287	cli tests: POST /api/providers/delete is `magpie provider rm` (#6677)
+91d27452b70ec9cfbb161b07a9f9b398d7168281	library: slash commands, written into each agent's own command folder
+cd030691a36a164f7d2493127e3b0d653d035bda	gateway: the chat page's turn is held to its key's MaxConcurrency (#6688)
+e9fcc62294b9d13e45e15bd49ea452063b0df89b	tui: "permission mode" has its Chinese
+da29171a4e148e1815a608ed999023efcca7e2cf	library: a plugin hook that reads CLAUDE_PLUGIN_ROOT itself gets the folder
+411769e9c7798692331086e5335ca1f543364171	library: GitHub Copilot gets the Library's instructions with VS Code or JetBrains alone
+a4dd893af4245850920fc464dbe8246546a830d1	gateway: test that a classifier group keeps its member's pinned account
+217e933dd9eb35cfbe70da6b0bc8064cbcf4fbd3	LESSONS: 11-14 afternoon, 14 tags with no green CI run behind them
+3ffac60480591664690234a2a17f454b070e17e4	docs: the management API's routing groups and the app's switch for it (#6307)
+1cfa53b67831d893974f6e96eafa9744c28bd638	gui: a gateway key's management level is switched from its menu, under Advanced (#6307)
+261b84ba38c7fcfd138c9075d0ec34554541ece4	gui: the management API serves the Routing page's groups (#6307, ljayic on X)
+221c91fae3ef70328ad115c445034de1cea40aa1	gui: the gateway card opens the chat page
+6bdeedc6fb790ec74c09d9757f4c1f55e1b8fca7	gateway: serve DeepSeek's chat page with magpie's models
+cd75e3ca80093f494d00fc547a4c725e18912294	gateway: a held text block's citations go after its start
+058119705920b96056c22593febd111b35d2a9d0	usage: a table's account cell has its name above its address
+47684ef176c2b0858736506753232f48d4f59337	usage: a table column is what its windows are of, not their names
+2a6ab83d8ae4b3f43c25d04969773204c4461735	usage: each account of a provider's card is a card of its own; the ⋯ keeps its room
+cfd70c60c2b47660c11d8ac6ab82c7c44ca87060	update: the old pill quiet ran through 0.1.4181, not 0.1.4179
+3f09b9ffc6b1b4450a994a5b7e17637032e36695	update: the header's Update pill shows a waiting update at once; only its x holds it, for 3 days (visamzh, normalcoder_ on X)
+1106a33a89f343899266f1505b1861e36f469ed3	routing: every account row in Accounts and keys shows all its windows
+af62d3d646d3201fe4df16e8d0e5fd9d00bfa68f	routing: a try's answer in the caption is figures in fixed places
+171fce511a6a890bfc75b68f59f0bd989917d563	gateway: Google's suspension of an Antigravity or agy-cli plugin account rests it as restricted (plugins#1148)
+0b8c4bfc3466f3b34dc273c70273a81b777a7c44	agent: Claude Code's permission mode is set in magpie and kept (EricChenChannel on X)
+aa358555ff3c5e27e7e82eacd4c4977762a2eb6d	LESSONS: 11-14, two sessions fixed TestInfoSaysMCPHub at once
+49f49c41c1da342a07f5ab0d911ce7d7c13ddabb	gateway: its end waits for the MCP hub's pruner, which reads MCPHub
+90efddabae4e1ac9bb97ab9beb9f5296133caba1	gui: providers can be picked and removed together (eiyuuzaki2333 on X)
+e6e0585bd3d92a79dab08f0955789a5801382b71	antigravity: reword Hermes', OpenCode's, Codex CLI's and pi's identity lines, which Google refuses since 11-14 evening
+e0ed2c4d814041c2d3b8ff065ebdd668f7100ba4	gateway: model ids without the provider can be listed alone, in place of provider/model
+3dbbb173ed3eb58d15349ce7755e77c9815ab868	gateway: spawn_agent names every model for a Codex an app-server host runs under its own name
+bc9ea912a57c30a98a32115177c1f8b67e4c56b1	contributors: 11-14 two of ggbdpq's patches needed the review again (#5452, #5197)
+7a9c40413b40a978f8b06f2bdd876c8b0f84d21f	gateway: only a PDF goes as a translated file, with a filename (#5452)
+fee33668db8addc2165db5a16bc54aa8bf6d72fd	gateway: a PDF survives translation (#5452)
+131037e2baa6e3620f54f5a225afe7553789b268	gateway: preserve Codex model-list OAuth alongside gateway keys
+a49f3745eb358df119e55de031a5cf319bea0ee5	claudetui: use a conpty folder beside the executable before Windows' own ConPTY
+8769a5819aba95f0ec541782e471cc5de4560519	gateway: a rest ends at the time it shows, after the Mac slept (plugins#1126)
+42cc5570153b9f3cd347a29abe8b603bad48a285	library: an agent's profile id (claude#magpie-desktop) is an agent's id on every route
+1ab2c39843a0364e463889a0e9219a78ff0d2b31	tray: the menu bar and panel leave out what Usage's Overview hides (onkashiko on X)
+534b1a334e81d6659d132cfe36897251013c5606	lessons: 11-14 two changes pushed before their own suite, at a coordinator's ask
+61e2035d39a2b90dac63944f177125ae391494b1	gui: a Windows start no one can answer is never asked where to install, so the gateway comes up (v0.1.4160-4166 release check)
+ee6352b638c9ebfb85256a3ec72b008187a35e8d	gui: black's dark page is #000000, and a dark colour darkens the page in its hue (CHENGJIAHEGOXIS on X)
+106a24b95e5f8d489f8afe3599efc9a5b4da0a43	library: skills from GitHub and git update by themselves when switched on
+32c830fc161079c0622c05fe125dae8c32faeaae	tui: speaks the language picked in Settings, Simplified Chinese first
+21f8ef61c4beb805402f15d51160d97b008e292b	provider: a complete Qwen AI platform sign-in is taken, and no sign-in error quotes a token (@imthe99galaxy on X)
+7a69f455cb391a6b0674c8f4a70f9b76f12e85ea	lessons: 11-14 the updater shipped on chosen packages while both run boxes were busy
+39e33f46f7501f185c85c7726a7fa24edc686db9	provider: ZCode's mover min is 0.1.66, which keeps a gift-only account's requests on its free quota (bg5eau on X)
+ed82d8fab1f8f838ec385d9f47ce30293d4880ac	agent: a plugin's connect is given magpie's decision models as decisionModels
+659ca3f026189388bc3b76f1e15692c089384b46	gateway: through a Remote magpie the log records the tier the other magpie sent (JackyFill on X)
+9f4e1120f3e668215f2a91940e68a1dc0d35c49b	agent: a Codex not connected is never pointed at magpie for account failover
+fc7941ca60518da6b34cf2ff03009e5b14e61c58	antigravity: Gemini 4's late INVALID_ARGUMENT is asked again, and says it isn't a region block; min 0.1.14 (Lawson0112 on X)
+943404477394951e6e4b00c64b63d03f380fd704	update: Restart to update puts in the version already downloaded, with downloads on a click too
+14807bcf20826c6fe16eca4ddeff77e116d4a4d7	update: a Windows download kept outside Downloads asks to install too
+a63923e3dd5477c3f6c3016356ed6e1749ac2472	lessons: 11-14 a third guard left red by chosen packages (80a315a70, route parity)
+dbac411b2e422560704a146d739a93ca2e4d4c12	gui: TestRestartedWindowIsDrawn puts the other app in front as the user would
+ffb14c82604e9ac2c92bff21f45e3f95db647b77	gui: a restart by itself asks Windows for no attention (shangyuan0818 on X)
+a71aa25d221e95e54d7fb2b34cc4341d058f9fbc	routing: a session's Avg. speed says the wait for the first token is left out, and gives the speed with it counted
+ee4a4c74323cdac64861a47f1fbea67f7627ceea	gui tests: reasoning-speed leaves WebKit's cut-off fetch out of its page errors (#1350)
+683265e867a191676a888b34d5b11b2b03b27812	gateway: spawn_agent names every model in Codex 0.169's Lite and catalog requests
+69946f43c4577e4cbd6cc010b71866a5d96c1f06	cli: POST /api/page-away is named as the window's own, so the route parity test is green
+81825ed81dac5b66f6a44902507f5a7e51c3792f	agent: fx gets each model's reasoning levels through magpie (@beillusyn on X)
+75f872ef19aea3230659761ad1580300319856d4	sessions: a page gone from view lets the parsed session files go in 30 s, not 3 minutes
+3932d01acf3665b2534cbaed7ab0cc1551b7443d	provider: ZCode's mover min is 0.1.64, which queues a Start Plan request refused beside the account's others (JJLIN070414 on X)
+b592c1fde11ab4523ec85308133f166e4e31f1df	masking: the page counts each agent's requests looked over, nothing masked in them or not
+d987cc7d5a50577cd2d7738afa9987c2a6fe8b89	provider: Devin's mover min is 0.1.41, which sends a Gemini reply's thought signature back
+8334f1e6e0fc6d879f6e29dcb5d2887c80607c09	lessons: 11-14 a sixth budget raise; 11ddf076b ran chosen packages and left the eager-regexp guard red
+c41fa8e478ce79a5828a22d003e20b420093c72c	sessions: an OpenMausBot conversation can be shown (@qingqingdilaiP on X)
+80a315a70a67115b775cefc9d310875ddbd45cc7	gui: a closed or hidden page lets its Sessions and Usage caches go in 30 s
+09aa60d4ae5ac0160f34506a68eb48cacf62be2d	gateway: a test that Claude Code on a Codex account is asked as Codex asks
+05d25d8dcb8288e760ca484cd8914db7b54db4f4	provider: the Qwen sign-in's status words are compiled when first read (TestNoEagerPackageRegexps)
+0fa221b6ec879c8a84272385148057ce448f1b89	vision: a describer whose every account has to sign in again is not magpie's first pick
+4739ec92cc85e582957d10018806735d25984d5d	lessons: the counts of the 11-14 no-green stretch, measured (81 commits, 51 releases)
+5e7ce5d91ddb7ef9f30c1c823e8a39c285bdccf3	lessons: 11-14 a fifth budget raise; 11 hours with no Test run finished green
+07a62b3739f4417cec850e0fc430bc6b9dcf7300	providers: Copy all keys, and magpie provider keys, carry a provider's keys to another magpie
+debc80271fb488a17197ebf0bd87e3fff57c592b	lessons: 11-14 a fourth budget raise; vendored yaml.v3 left a guard red (fc75d90af)
+11ddf076b46a5fcb7ed80b58bba052c07a102fdb	usage: a Qwen AI platform Token Plan is read through a sign-in to the platform (@imthe99galaxy on X, #5829)
+fc75d90af73c021af228719bc5b4aa7eb9a6d189	yaml.v3: its two regexps are compiled on first use, not at launch
+b507b5f6928b6af938a8a26e435f3f1fd388b3ae	sessions: OpenMausBot's conversations are read (@qingqingdilaiP on X)
+79a30eb9cc12b956dada7833ce919c917fd6c983	perf: the remote-magpie follower reads providers.json's kept parse
+c8d47121b44c0879151d4030b6d7a829e08fa7c9	perf: a TOML key's dotted name is built in one reused buffer
+5a0258447609c10be970890fe99e3895441fcec8	perf: a TOML file is parsed from its own bytes, not a joined copy
+ea6470cb75e26128f6d33dfdf0868afa40c1e7b9	gui tests: i18n-keys leaves vendored third_party code out
+01c3efc4f7139c91bc98e5fa56f506379372e131	library: billion-context's compression markers can be switched off (@JamesYu32 on X)
+df2b819c6784dad093500be27bd015ddea734ebd	library: Antigravity and Crush get copies of skills on Windows (#6610, #5107)
+8e1d3095a2c1aba7a4672fe2d8ebca87c7abcda3	lessons: 11-14 yaml.v3 vendored for an allocation cut (0caa09b3d)
+be7d22eddaa88e813d56714b7f9f9208f289f021	gateway: a pi 1.x run of the Claude bridge starts in pi's own folder
+3e38e4ba213d49bc6d45e1b45721addd45d83487	antigravity: Codex's GPT-5 line goes reworded in a user's turn too
+13cb07fde7792bd008c0195b70a7bcd9c10354c3	codexcat: an OpenAI model is compacted where Codex's own catalog holds it, GPT-6.1 Terra at 500K (@flower__daisy on X)
+0caa09b3d9e3f4b8220c4639a4b89e9ef0d6d841	perf: yaml's event queue, TOMLWithout's buffer and the catalog's hash stop holding whole documents
+73ecef0b36cd8a3467eb70fbdd9799ea98db9b7d	memory: each memory is a Markdown file of its own
+50d88f17ce9c581d20e2056666e0d250c334b3f8	sessions: the Claude subscription bridge's own runs are not local sessions
+7ea1e6a4b354d36828563af543075234e7328182	usage: the tray panel and the TUI leave out what the Usage page hides
+667ac8bd6f724669e3476621b14ceefa661aadc1	settings: a look at one setting takes the shared settings, not a copy
+8a59e7616520d1df2e408cb181ee45795707623a	memory: candidates and set-aside memories don't stay forever
+90ad90646a8d4eef3e984ade3df6d5d5b6f935ca	gui: black draws a black dark theme, not Graphite's grey (CHENGJIAHEGOXIS on X)
+fc896a9f6f9050dddba3188ea1dd450a6f954c73	redact: a Bilibili BV id, an av number or a YouTube link's id goes as written, whatever the local model takes it for (jimlee0824v2 on X)
+1248dc16c71a1685e44303170c304c4fb75d8f8d	gateway: Gemini's own tools (Google Search, URL context, code execution) reach Gemini (daoche_wuzui on X)
+6cc70b2b3c85259743787c79f3802e135bcc95af	agent: deskCatalog cleans an absolute /-spelled path too (#4785)
+f62e93b8aa90fa3fb45b9af6c07889528a460885	agent: Claude's Unwire gives up the stashed model in every case (#4258)
+f12a1f79d81b638652d83e59dfb0d29bc63aa2d5	agent: ownCatalog cleans an absolute /-spelled catalog path on Windows (#4785)
+8cd8cf31bc951315aa5f4ed230f3ed1eb3f19917	claude: a saved account's directory sign-in older than the saved one is not taken over it (#6391)
+1dbd3bb07c2e52fdf27be8191e22eed5a92834b5	agent: a Disconnect whose restore write fails leaves the originals stashed
+4082f6d00ea78130839f0398ea3305fe066856ad	davsync: a part re-enabled on a state with no Off mark joins again
+284b2217274aab9cb7b0e4b3014dcb87764bc9f1	claude: a forget waits for runs in the account's directory (#3254)
+aba6aeac22c1fb943c27308a531f36a5fe1a2e4e	lessons: the third raise landed by 13:00, not 11:00
+2a8e77f99d3d0ccb644cc74284e488dacfe1c364	lessons: 11-14 a third core budget raise (27c998aba)
+015860f2da6c78e9f9d2cf1fde9a240681776486	provider: the balance history is parsed once while the file is unchanged
+8f4ef16ea38f941291ce6d5bd2f412275033d3e9	gui: a tray logo is masked once, when the cells come, not on every draw
+27c998aba0a730be431aa8addb5f2c9bba6869eb	usage: the tray panel's and Requests' costs follow each provider's currency
+7d5475769b60205d0c10d527dab3344c9cc41c1c	gui: the page's files are typed from magpie's own table, not the system's
+15d4acbadf0992dcee98280a91de19e438e3d471	lessons: 11-14 a second core budget raise (dc85a7ca5)
+6ad734802eea8ba4291ca682c10dfeb9287ce3ea	plugin sign-in: a login page that carries the sign-in page in its address can be finished from a pasted address (plugins#1090)
+c51b0ca9fab9f1afc86d3098dfd1202ebbe673b3	sessions: the Antigravity app connected to WSL has its usage read from the distro (@guyng35955 on X)
+c8290df25991865d0b9eed60937aeb73ab7fa255	provider: Devin's Adaptive and Fusion picks are no longer served
+74c94b5db0e9cb70dadca6a251fd1f7685f632a1	gui: a picked accent tints the theme's grounds (CHENGJIAHEGOXIS on X)
+e36541ddf29f356e6de4e406f84a31010854306c	site: llms-full.txt names AIGoCode with the other preset relays
+dc85a7ca5971b76ee9b59097d0a25d9e2bf249ee	providers: AIGoCode is a preset that takes a key (MindfulReturn on X)
+b005d1a473a0e6863647cfea54f755f5a78b4255	update: a fresh install of Stable's version stays on Stable (fishmagic80 on X)
+60ad579979c9507afbe61d495676b96836622283	site: show Stable's version and offer its downloads (fishmagic80 on X)
+24effac0ecffa56040660531675c746dc8127eee	gui: the tray keeps the words it asked for, not a language's whole table
+7b002b6be8d078ca3949cbc810a637c2d5ee00ad	library: an MCP command's %USERPROFILE%, $USERPROFILE and ~\ are the home on every system (0xBCD18E on X)
+8df4239a8b7e3ab31370c6c2592f2cb2fe3d7c01	lessons: 11-14 core budget raised again for one line (c5b40bf89)
+a4937f8ff9fb9050b79d619bb4a46fcd01ed2da3	gateway: the effort tests' fake upstream answers only the turns
+6d8fcb93a75b7819ed4eb132e2e80fde1d836074	memdistill: switched off, the background read asks no model
+6333ee5586749021740a458086cee0bc0ae5a0ae	filememo: a parse unread for five minutes is let go
+b76016676ff6f3a7b0dd630baf694b66fcdf720c	provider: Gemini's and Antigravity's offered models are kept per stamp, so the tray's usage read lets the catalog go
+90932ed1fa9d49dac052841006a77e90a249bb9a	gateway: Claude Code's model discovery is shown every model by an id it keeps
+c5b40bf8983692e7f4218d2577ac92854aaa641b	claude-desktop: after Use Claude Magpie the lit row is Claude Magpie, and its Code tab's row says it is on magpie (xMopf7RF on X)
+b325718f0a680241cf00bf9631c7d894029bb383	antigravity: turned-away lines go reworded, not broken up; Antigravity min 0.1.12 (#1118)
+71a806749dfae88f6ca5cbc3cb1bc19329d01f06	sessions: a paginated Codex rollout moves to a longer provider id by its row (@xMopf7RF on X)
+a83fe2325291546a30f1891e59f4368e90f9e22b	gui: a picked accent tints the chosen thumb too (CHENGJIAHEGOXIS on X)
+e0889719c8cbb08a63edabc8d48727ec65e45e4c	gateway: a Responses WebSocket turn streams without the HTTP stream field (#5291)
+8ed2ae030c99110f0bbc013d8977451405907bab	claudetui: an image goes into the interactive mode on Windows 10 as a long paste, not -p (ok123now on X, #5061)
+925bc7188b926243505973de26e2c71429b48c33	usage: the Requests card's up arrow opens what the bytes sent upstream were made of
+27e43ed26cf6f2e04e30eda47f925815e71645e9	LESSONS: 11-14, a budget guard left out before a push, a red fixed twice, a clock read twice
+d6cb404754a68bfdfedff322dbd17eeab5e8d3d4	gateway: the live reasoning fixture allows the time its first event really took
+14f0046e7d13ee199ad7f7b479bea74728e2f792	agent: Pi's offered thinking levels are kept per stamp, as the model lists are
+f1f34d624f473a1e3ab45d56c2464f7527fac565	gui: a model's key tag is drawn from keyrates.js, back under the core budget
+8ce32d7008474052ad9f4cbe47c05e19b6e4be33	agent: the window's drift poll remembers which values are magpie's per stamp
+ed63a5be5e3876d13aa524602b07b7ea1787cfe6	gui: a picked accent colours what is chosen (CHENGJIAHEGOXIS on X)
+6c88d61f0d913691ba81a25f2fe3866def61cbe3	mobile-web: drop the Claude Code mode row exemption 98cff4b0d left stale
+2c0d203156d1d4f985aef12ba71e2ed3a2d8173b	i18n: zh drops the "Also sync" that 459d668b3 left behind
+57dc64ba1292c53b02e0af5df53ff58a9c2e26de	usage: the Overview's lists rank by tokens, cost, calls or name (onducoder on X)
+2a75aafc16583808031cccf477b2b4a0dc6fbb5d	provider: Antigravity's mover min is 0.1.11, which says omp's RFC 2119 line as "key words" (eric_li8983 on X)
+0b64846bf73f4d1be2affd53c4cc398196c0db8a	gateway: Antigravity's cloak says omp's RFC 2119 line as "key words", and finds every turned-away line in any white space
+92e760f3d1825f643b57c53b19f1692928ab4183	providers: a model says which keys list it when not all of them do (cliddO11 on X)
+4e770f733a363bfe376cc8d729c2fedc0c653371	library: subagents imported from a repository
+eb1b8300049212e71617167498d349792625c07c	gateway: Cindy is told each model by its name with its provider's (cdredfox on X)
+9366957788a36b4f6171326a8af29535088bdb18	gateway: a resent conversation shares the bytes a kept turn holds
+f53c4a1a1451a10a589b9ff02fa29ff33fa9b501	usage: three tests hold the clock, so midnight never falls between a call and Today (#6486)
+783b69b8cfd7d26960a18bf4d578c94b5f98fa1c	gateway: a Chat request's call ids and messages are read without copying them
+830177ae53797b8a105cd55802efb255898f9346	update: a restart on Windows waits for the old magpie's WebView2 to end (vsoullai on X)
+e730a14dc7de79115c1e735107400b88ef31f7cc	gateway: a Chat request's tool pairs are checked without decoding it
+a8fa771a63d1b337d52c5376544c4ea11236da76	gateway: the rest of the body checks look for the rarest byte too
+63c91cae5fa4c550727c1923f35005396f8e70c6	gateway: the body's key checks look for the needle's rarest byte
+08f77528f4483e3e4e0a04a18e07f06449a702db	usage: the serials sourceDigest met go when idle
+a532b646ebcf77f8dc1c6a42369a45675b4a62fe	usage: the set of listed session paths is not kept on the index
+39a00e6f3853a09eb0f897e7b065801904c6c40f	gui: the panel's Usage tells all providers' calls apart by model too (OHHHHHH05 on X)
+7670295019898371a4f065f95516664e0476c3ed	copilot: list each model's long-context tier, as Copilot Chat asks /models (gtliuu on X)
+ab4b1cf38f3483ab3f6474fd38bc56c9fb4af604	sessions: a long Codex rollout is read on after a restart, not read again whole
+7b50e1f2c61ee4bc4d336b32ae188a6234c8c505	provider: Claude Code's version-2 model catalog lists an account's models too (#6418)
+58629a0f8e2b3694f48390aa7a1715f9d7348af7	usage: a trim that lets most chunks go gives back the map's table
+71079b69f53ba2c1f4ce0b5b4c7f1f7f5c287cfc	gui tests: old-webkit knows appearance.js is imported lazily (#6467)
+70bd270ae26c995b4538b3259e008c7a5883575d	agents: Antigravity says how its own sign-in's models come back on magpie (T_t__biu on X)
+331057743db4d983eb8fef983b5e397ec7d87892	agents: a provider an agent's visibility keeps is in its model list, off, and ticked is shown it (whysugarsweet on X)
+48f97640279b0f0044b73af62bf82d552330eb00	plugins: a model served on more APIs keeps the client's (gaubeebangeel on X)
+db9d6507bb1a38a9e24678d09a4c523b11095fe0	dsh: a thinking level set on magpie's route by hand is what its sessions start on
+ea9f2639b9edd9e5b66fdedf73e3ef274dd86e73	LESSONS: a docs edit left llms-full.txt stale, unseen behind cancelled runs
+3d88600100dcf05c59cc851e1e5a731cccb58a0f	site: llms-full.txt carries the sync page's pick, preview and undo
+640304a16538895c3499db5a788b23a8dac08f4d	edit: a TOML file's table names are let go after 5 minutes unlisted
+82512bb64052e816a5003df67a795636d8c4f31e	usage: the probe chunk is let go when the pages rest and after warm-up
+6112dd37c14fb6c66d021c8a761f6fa7c9419485	agents: Use Claude Magpie shows with Claude Magpie made too, and the row names it (xMopf7RF on X)
+d5585933f105206b7d44993b6641cb8486622c81	usage: heat-digests.bin is read mapped, not copied into the heap
+65f745dd4c660c5d37fbbca2e6f00b98e6a1dfbc	plugins: Installed is narrowed by Discover's kinds and origins
+b3d1334458d5277e611dcfb3b42ae1f64c635c38	providers: the Add sheet's search shows its hint whole
+36126daeff617c9b658d9b93416076fafb32c3d2	gui: the scroll buttons don't watch the room kept under a held click
+25e4d19c04746c1c5ca1d730df37c459433d37c1	providers: an editor closed before its certificate rows load draws none (#6216)
+a82bae2bd345c07220ffef4b1ed196d0e79005b0	routing: a request's row says the service tier it went at (Anotiaww on X)
+1730c75b97c83272fb08a229ce960c17d8480a45	library: Claude Magpie is an agent of its own (xMopf7RF on X)
+d0fb3c00847273d57548391d1dad7297bb160321	provider: Claude accounts can be set not to spend extra usage (baksili_ on X)
+ce2ce86ab43a185688556b5887efab6f1670c58b	gui: windows drawn again when the screen comes back, WebView2 without occlusion tracking (aquaarboraurum on X)
+6f2d1a5ac0ad10ee01442088e5fc17a60b8612ec	gui: a read under a tight GC runs on four Ps
+5b0572ae3b8b414b5788ebf8f042ae5856538112	agents: Use Claude Magpie is its own button beside Claude Desktop's switch (xMopf7RF on X)
+55327848bbb47c4ba1336177279dc0bed9fe6e32	LESSONS: a budget raise that cut a menu item, and a move out (23457a51f, 817d35ffa)
+6e03b746beb3f2ed8924fe26a74b3fc380a0f98c	gui: plugin pages load on Windows again, their sandboxed frame kept in the window's process (Mute06162 on X)
+817d35ffa9769a8d22270f42e7db43ae8cf62b4d	usage: a window's whole follows the tokens pick's With cache (Anotiaww on X)
+23457a51f30119f7cc6bda4e94a9d80f9fce570e	gui: an image or video model's chip says what it makes from its right-click
+34916c9fde25beb1ca0c5af46e6e017046fbe3d0	catalog: a model whose id names videos is no image model; xAI's own grok-imagine-video makes videos
+077421733dae3a56ba6f718e9a3fa67002fc8898	gui: a plugin page's one-tone sidebar mark is drawn in the sidebar's ink (shannnnnks on X)
+aff11e042dde439ff9b80fefdce75c670bc3c303	LESSONS: the core budget met by packing again, 3 bytes left (5211fd3ba)
+a97c8191bc3b61dfd17a90596e94b7cfe455fbd2	workbuddy: with the provider left out of the names, a model's id is its name (elis_pina on X)
+5211fd3ba2d26a88f0478d3e8c19334b690daa0b	usage: a currency "By provider" shows each provider's costs in what it sells in
+ac0b5c287f8f0a193de46b4f35297e1cb39f117e	pii: a strict request goes once only what an earlier one sent unread is left (gaubeebangeel on X)
+533f351085d5565debe36d0f0d5990ccba1cabb0	library: billion-context.json syncs, its settings change from its tab, running bilis reload
+00517810444931e38c4c06e9dd69f8c435ff0d14	claude-desktop: a new Claude Magpie leaves the original alone, its own Claude Code folder included (xMopf7RF on X)
+7af7a3abad688ec2421b6096dddb6fba8cfbd2b7	LESSONS: a launch-agent fix that also mended installed ones (#2961)
+e8001f73a38c4922f97d512bcd806e80d804fdce	providers: a model named at an effort is priced as its model, for every provider (stockAAAAA on X)
+9a82192375f717916bf4edda8fbd753169f7ee0f	agents: Pi's row picks the protocol magpie's models are asked on (xiaomanweiman on X)
+f798b4eb7a86532d146a068b038bf77e0d53a2ad	sessions: keeping a file's calls trims the revision windows only when it holds one
+58ea9cade8fb3bf41a6a06a89dbf68a1a706f14e	daemon: a launch agent written as Background is mended to Standard (#2961)
+873a5caa2f551bfb85109dd5a1d9963cb0dccc19	daemon: the macOS gateway runs as Standard, not Background (#2961)
+bda69db0eed6fd3ac2b2589ade010a434ef5ba58	awake: the gateway's process keeps macOS from App Napping it (#6261)
+459d668b352c204b6ad8f92f9dcf49a0c9cafd36	sync: pick what syncs, preview a sync, undo the last one (#6428)
+7eecbcc56b8e8d2b037e1c71e4fb328c95a3e717	routing: a wider window never shows a request on more lines, nor cut off
+52c9880cbbfa5757ebcd1d8a66509b92a294edc8	providers: a setup pasted into Providers' own search opens the provider too (WJaunita45604 on X)
+ea03a5651825324e3dd6bb60f4a5c96213f7ce90	update: a restart goes into the version its own check just downloaded
+9e3b269c51e4a5e92c82328d5370c1865d228dcc	lessons: the eager-regexp guard red a third time on 11-13 (d21cb563e)
+49ebd63578fc3c642df80f880317b4ae1ae929ee	codex: the app's app-server is not ended under a turn still running
+36c5ee1e6ceb51d48b0565e51dfcaaedecc86eb4	claude: a run that ends during a turn keeps its session for the answer, retry or summary after (#6528)
+48e394146bc7ad313ba93e14f4f40eacd4dbf5b2	davsync: the setup text's body regexp is compiled when first used (#6534)
+f46a37f50914ef7eda69f789fb30295c1408c5f2	gui: a WebView2 process that fails is logged and the window comes back by itself
+b3395ffdaff5c7ba093e73e29c576132dea8b3bc	usage: a models.dev change no call of the user's names keeps the request index
+e5994a0159e88dbcfbb04f8b587b8b7fee3a9c19	gateway tests: a fake upstream judges only what the gateway sent it (#6535)
+d628a1c803c8c012ce1d9b232c0fe78d1e1dd392	settings: Automatic updates' hover card says why an update can be trusted
+b05a525a33d8beb5366bb3609c5f3c1de71fa205	update: Restart to update goes into the download waiting when downloads are automatic
+f9ad4122bb40c7223509ad77cf5377f4809abc7a	providers: Compact at's size chips set several models at once (Yanzhongixuy on X)
+414517ccf50507acce9ba2e994712e8714fd044d	gateway: a plugin's 4xx turning the agent's prompt away asks the next member (plugins#1094)
+24cdfb5460d4045b02d250fde18271a493597018	lessons: #6482 closed on one green release while the 403 came back
+f5553d71030e64d23829e91355b77b2262f5b7b0	sessions: a Pi subagent's calls are its lead session's, on its own model (nzvzbmz78932 on X)
+9205ee109c6f2bd76729b37b8d4b8e121f64185b	agent: the Claude Code magpie downloaded keeps ~/.claude from reading as "CLI not found"
+6fad0d046538dca4726a87dc51594d6542496094	gateway: a run waiting a minute on its subagents gives its Claude Code place to one that needs it
+6fc8fdae41fee3d2b209595220f1f98ca0f765d6	cli: the Usage page's switched-off check-ins route is named (wxkwxk666 on X)
+e5b8f381dcd027ebd77a5b3861e2536e51068c0f	provider: a Gemini provider saved as a bare host reads its Host without building a URL (#6479)
+880da8c17e76406f3b9f332c07b43eda1fc8024f	agent: ZCode is told a model takes video, so a video it attaches reaches it (Flandern1211 on X, #5098)
+7758da0770c9ddcb50f2621b1b8e48bd50adf0e0	agent: Crush is told which models take images (Novello42 on X, #6515)
+ea3edd4b1369bf0f665dec6ade3c5e54cd7792ca	routing: an account's share names its window when more than one counts the model (Wing8Aqua on X)
+ba60e2e7f4ef94001abb0346afb44c37e3830f9c	sessions: de and ja name the uninstalled agent once, as the English does
+baffcb65dd6ef4d498d72049becd397194a27064	provider: Host asks a saved Gemini base without building a string again
+456b5c6c740c4c3ea14c2ea63119cf529aa32d2c	alibaba: a RAM user's NotAuthorised names the grants Token Plan needs (#6506)
+dc1f17c1c83dbe03086c4e74925da9cc94782051	library: RTK's chart says its top number is the busiest day, not a total (jasonchia58 on X)
+d21cb563e95167815ebbab067d8f2f3010ee1b72	sync: Copy setup gives the sync setup as text, sealed with the passphrase (WJaunita45604 on X)
+a44da380b920166b0e398b17e9f9ffbc449358ce	providers: a vendor's setup pasted in any form fills the custom provider (WJaunita45604 on X)
+49d7adef74a00c45aaed9cfbd2b2eeae8cf529e3	lessons: 5b25d7e9e tagged with the core budget red; packing lines is not a move
+e4ea31321556bc34e366ba8eac27b1c4f450d2e4	context: the last-cache fix fits the core script budget again
+f07c5de1f06ea93152d78ede31d7fde7847d602e	wsl: a distro whose vEthernet path to Windows is firewalled reaches magpie at Windows' LAN address (H1_B1_K1 on X)
+2f22cc7e80ed4f9650739cef86d02a63a5257459	redact: Settings › Privacy's masking rules are imported in bulk and copied out (hgk0x on X)
+f9678cebe262baba683f8feda03ce3a2a2213c0d	gui: Routing's quota bars are Usage's, and every account in a Usage card has a line over it
+5b25d7e9e854262711d6b497cfac6807f232b9fb	context: a request under way in a long session shows the last cache, not "—" (shenggxhz on X)
+83b8910388f9f6293e6af44ce2556a61165a628c	gateway: TestRetriedRequestCountsOnce holds Failed to d370bef98's rule (#6466)
+80c22eecbadceac5b835baf4bf049ca396afb729	agents: Codex leaves a model unchecked in its provider's list (JNDliuliuM on X)
+f4a73672efc76aeaf811e63191da5a8c07004134	routing: a ChatGPT API account is weighed by its Codex twin's reading, and its story lines wear its own logo
+2f1759c96c843a2e82c31c25ee5a976d5e7bdfd7	usage, catalog: the same catalog fetched again keeps the usage index
+cc42ec1d7e2c7a17e94928d0a39d0c9bcd949787	agent: an api set by hand in Pi's models.json stays (xiaomanweiman on X)
+37e3d4d45fa7e64e73184388cbeaaa95443bc325	LESSONS: a95a7a1cd is the ninth core budget raise on 11-13
+5d54a990d4a0c935e2a0973aeead4e33d9db3459	usage: switched-off providers' accounts can be checked in, and Check in all (wxkwxk666 on X)
+0fda3a1c122dda67046a3f99baaf4f06395c0c81	cli: provider set resolve.<host>=…, the editor's Connect to from the CLI (quantum_lsfc on X)
+a4cd61f77fc9dc3194e2a241d2b7bdbb8b224367	claude: a turn refused for the account's limit keeps its session till the reset (#6292)
+9572a2b4cc407eef00cc5bb42d59c8bca4451370	LESSONS: three more core budget raises on 11-13, eight in all
+a95a7a1cd83987a3f804513e8b3ea349c20b4218	providers: each API key can bill at a price rate of its own (tnt12231 on X)
+287a1ffa26f40880298a8770bf1574351276c04d	gui: Hermes's other profiles are picked on the one Hermes row again (Norethcy on X)
+51b98b1a85629a5a8ecd51e8f9e3b4d03ca361fd	model efforts: a relay listing no levels says where magpie's come from, and a set that changes nothing says so
+5a2d0ff478f7688a0089cebb8b589611f760a09a	claude-desktop: Use Claude Magpie, a twin on magpie in one click (xMopf7RF on X)
+6bc0d1e2032a4043296a17c0e08a4f53784e9d7d	claude-desktop: Claude Magpie's Code tab on a Claude Code folder of its own (#6459)
+daaa11cb538b00dacf9b05466897e8e05d7bcc41	update: the clock's check leaves a waiting download alone (iiiiiimone on X)
+1c6dc247ed579e4b2857a8796ae18dc4912dd00e	codex: the Codex app restarts once for magpie's list named after it started (not_4O4 on X)
+11be6acd4d0acaca97245a5bebd1fd688fa0c679	LESSONS: the advisor route skipped a key's models (db9a5ec7c, 0b38eb21c)
+16b8c300fe3b12bf07969c1d8280a8a36f56d7c3	provider: a Gemini compatible URL saved as a bare host is asked at its /v1beta (equinox0253 on X)
+0af0aa14898e3059e58d66ef38686652b62f87da	catalog: a relay's refusal that names the entry protocol (入口协议) sends the model to the next API (equinox0253 on X)
+0b38eb21c3ff24b4973313e506011aa3ebf2eb7d	gateway: Claude Code's advisor is held to the calling key's models
+92bce5c724bcc857474a7ba5c135f0d36efecd31	remote magpie: a request under way takes the address saved now
+db9a5ec7c42da4aa14730616c6b0146f1582a3ac	gateway: Claude Code's advisor runs in magpie for a model whose upstream can't (Awad_Yoo on X)
+e5c793ebb14405ed42928aedfa36e391aef2c47a	provider: the workbuddy mover's min is 0.2.33 and cursor's 0.2.46
+507d6123401342df1d53ffafa4f5b8421b9f5fea	mcpauth: an MCP server's sign-in page is opened only when it is a web page
+5a48a4251cd98477c0e9fc073898dc6f2e45a275	edit: a TOML file's kept table names share one buffer (#2278)
+a814ee9907f841fa33a3b2d9ea72da3d6eb5b5c9	provider: Devin's plugin min is 0.1.40, with an API key sign-in (wuxudongxd on X)
+f3ad175fb237eb9bdab903dcc51440b4dfe4e375	library: an MCP server's sign-in keeps to its link when Settings say so (hkxhkxhkx on X)
+18b46f5c250105b2017fe1ec5e88a39709592d05	sessions: the Kimi desktop app's Work calls reach Usage
+15500d4378ed1c8e4721e8dcb4e912e2e4f66462	gateway: Gemini 4 Hydrogen keeps xhigh on Gemini's own API
+51c3ecc573ef7739be28e34e5ff7a3498653fd43	vertex: Gemini 4 Carbon and Hydrogen in the preset, and Gemini 4 at us and eu (#6452)
+96558cfde6cf49c5fd907eeacc4757e0e4b4dc88	agent: Codex thread tables are written only for ids magpie can own
+01f33495b3b82a75004840c4805e10b4998de7e5	gateway: Mistral's oldest images go ten at a time, so the prompt prefix holds
+59f1bcf98bf9a7da040a7d84d7b63cdcc262e0dd	LESSONS: d06d2383a met the core script budget by moving code out
+25ac5a6f65b772a1e380a6359ca4a53c26c8d922	catalog: a relay's 404 "不支持当前入口协议" is a wrong endpoint, so the model goes to the next API (equinox0253 on X)
+4af0f05cff82f064d3bcd0161b31084d78b3ab2b	gateway: a tool_reference an Anthropic-compatible endpoint refuses goes as text (emilochen on X)
+11ab58c5874268d2607ff43f6ce13abb366c518b	sessions: a kept folder listing is one array (#2278)
+d06d2383a451b9b9dd78d39d143e7fc5ec27bae8	gui: connect addresses' save and the typed certificate move into tlscerts.js, within the core script budget (quantum_lsfc on X)
+c49c04241d533a2d6219e122150e1613d2238276	docs: providers-accounts: connect addresses (Resolve)
+40d0ab62ce492f933a09b22b78eebade3ef9c055	gui: Advanced › Connect to, a provider's connect addresses (quantum_lsfc on X)
+4b93d391ca4f53e17b293d580f7ab02ca11e4765	gui: the provider editor's connect addresses are saved and shown (quantum_lsfc on X)
+97bc02df0dbf4a9b6e42623837b76f8a0ca0b1a8	provider: Resolve, per-host connect addresses on a provider's own base URLs (quantum_lsfc on X)
+44363f54b24095f1f8cfc493b1626f572453d831	netproxy: per-host connect rules, as curl --resolve (quantum_lsfc on X)
+d370bef982923e0b9ea710c3942ce49f5efb1b1f	usage: Failed lists the requests a fallback answered, as Routing shows their tries failed (maohy915 on X)
+a96d88effa09df7b786827d9a281eba75ddee121	claude-desktop: a model picked for two tiers no longer shows twice in the menu (yanghonghang on X)
+dea131174d263a8d5533accaf82eaa1c95b894ee	catalog: strings and lists the models repeat are held once (#2278)
+93906ba75534147e2e91206887dcb833974316e9	gui: a second launch on Windows hands over at once, not after 30s (shangyuan0818 on X)
+633ab58e9ba19b0c3abd95c00f7b5d336a4f6c26	gui: every page says it draws a dark theme, so browsers don't repaint it (xjp on X)
+6bcdc6468dc5bdbd4da56c24800548b9064838a7	sessions: agy's own calls name the model its conversation database names (DvnT662 on X)
+a65dade2e39d15c2fa004f915485fb91f8252e8d	gui: an accent colour of your own and a picture behind the pages (CHENGJIAHEGOXIS on X)
+2f2a0afa596552c1055b3dcae3087709c570e294	memory: the no-project line doesn't say the sessions plugin's "No folder" (#6422)
+fa3ee5a7eaaef1ee89d988b439710975f71ce9ed	readme: ModelGo takes the free README seat
+d813cf0e4ba112bf413aab3e077a882a344e049f	site: llms-full.txt carries the Cherry Studio image models and the MCP server's other command
+741d502d2acc366c6d53ed59e369ed7c5009c46c	library: a synced MCP server can run its own command on this computer (jinpwng on X, #6426)
+406ad72f1ad2229aa1f7d4ff6043bdadac173e46	gui: a gateway's provider editor keeps its warm-up and check-ins (wolfing88, magpie-community/plugins#1065)
+04776ec6cbb8709a6d06478a16eb3477ac35a644	providers: a plugin subscription imports accounts from a file through its own auth.import, WorkBuddy's from 0.2.32 (marchen_cc on X)
+ac1702c330f029c5b707af92ff0909babf0e628a	library: the first part of a skill group opens below its heading, not over it (jinpwng on X)
+3f6b1b0c944e7d95cbbd32d363ba9733bfb818af	agent: omp's advisor turns on with its model, and its review, wait and call-back are set in magpie (#6408, Awad_Yoo on X)
+af17d66b73a9e3e11fbcc285e8838f2bfaa3dcac	lessons: 11-13 budget raises total +2,145, not +1,355
+701785e27b4c7c9ec492240ff78d18881cbf2971	lessons: 11-13, two more coreScriptBudget raises
+4545790de674aeebc812da16c874793b1962a606	provider: Open Design's deepseek-v4.1-flash-eco is priced as DeepSeek V4.1 Flash (Winnie7572 on X, #6352)
+acced814185781628b5a5a7bea89c2b189f68bc8	usage: Codex effort read back shares its model and effort names (#2278)
+7693cf26344d5bbd019ee9ba0195812dedaf6c2f	agent: a folder holding only magpie's sign-in file is no agent (jiangshangmuyun on X)
+870a9e0fe146451e563d34b3c95e3360c6748f52	gui: the Windows tray panel stays where it opened, no jump left (jiangshangmuyun on X)
+cbc9dd7f003f32155e1f7bb8d0fd89c232882be3	gateway: Mistral's num_cached_tokens counts as the cache it read (daoche_wuzui on X)
+b942a872ba74be62f1e10d299d2e05a014845ea8	caps: a lone capped Codex account says its turns go to the fallbacks (not_4O4 on X)
+743001128d90430b8c5b88d157c975f4dd0a5b98	usage: chunk digests in use are named by serial, read from the kept list (#2278)
+c2a1d80fc226737b027a0fc0d6e426faa0d5e367	routing: In turn says each message you send goes round, and draws it (Wing8Aqua on X)
+1cc7b7267ddcb2061c3578aa06780b6550e70bc2	gui: the Gateway list says a model takes video or audio (pingqipai3 on X)
+f1ac93aa54557879e3f23d9dc3ccc3b5fb86bf59	codex: Ultra on every other vendor's model that reasons (pingqipai3 on X)
+15e1d65bcd487785eb4389f28b798f93ac73f0ad	gateway: Cherry Studio's model list has magpie's image and video models (pingqipai3 on X)
+d6a6865b1f246743383dbdcafd22b2787e229946	update: a file from usemagpie.ai has its attestation from usemagpie.ai, GitHub's API after (ArcticLampyrid on X)
+21ed46106cdc924f86522e3faa8298991a70491d	lessons: 11-13, a reset --soft onto fresh main undid 45 files
+436d507f0ee01e7e027460630b4878c3fc86fa17	usage: a ChatGPT card's image row tells the window its replies' headers say, not a 15-minute guess (#6412, Green14964 on X)
+5eac086aec15ebe72a59519ebb18d3abb6c1799a	usage: an account's reading cut short keeps the account's name, so it joins its provider's card (#5310)
+72facf72e2ff87c481a6728de5a35dfccd59ffdf	memory: a search or save can name its project, and every answer says whose and where (Norethcy on X, #6392)
+e39b9d5df7931a2ef56809206f5b410626105ed6	cli: magpie tool reads an event-stream answer and names its folder (Norethcy on X, #6049, #6392)
+e630c003cd4f8a46c4d6c27d1576e37a9ceb989d	usage: Devin CLI's own calls are read from its sessions (aohan0905 on X)
+54b6d4d3976f33d9ab8f57f020ec595a995f302d	gui tests: editor-thumbs-batched checks the thumbs shown, then Advanced opened (#5886)
+6bba0572d602c557ead741c66a58ce44af63ba4e	gui: an open editor's readings redraw its accounts list, not the page (#5310)
+468102b721d692771551a6bccb7ba81461c9faa4	gui: a move's done line, a sign-in page's open and the other-ways row each written once
+c2fd48782b63bcc0d2b9cf6030ecdaf26d86fd3e	Put back what 1f05c311d took out of main by mistake
+1f05c311d96a4e6149b1b0b36895984dd2e31874	library: an open memory holds still while the Memory tab polls (Nietzsche_Li on X)
+c1312ac151623ce93d183dbbcedd71cced82ab63	lessons: 11-13, the eager-regexp guard red twice more
+6a506e2834caff7a4998ca07414d3336c52a22cd	agent: pi-magpie's source pattern compiles on first use (TestNoEagerPackageRegexps)
+5e51e241c26761dc314fd4547f1f2d10779a124f	site: a release's attestations are asked of GitHub once, not once a file (ArcticLampyrid on X)
+70f4593e623e0847fcc2d869240565ce5f73a67a	provider: a key's typed balance can refill each day (Kelen_Yc on X)
+a095e40279639de7ccf461964faee395cc9eef5b	usage: a start doesn't hash every session file's rows again for the heatmap's key (#2278)
+c5adcbaab53b12b85f63a2cfcc0bf5e0602eeacb	site: llms-full.txt carries the ccswitch:// import line
+728f3de40764cea023762be6725c48d63fdff3ef	site: a release the feed named for one run still gets its attestations on R2 (ArcticLampyrid on X)
+4431e31f7c4141687902c56b60c9159623372062	library: a project gets subagents of its own, per agent (jinpwng on X)
+889758605f09d47378cadb04ffcf4aaf68c73b94	import: open CC Switch's ccswitch:// provider links (coder_shaun on X)
+48afb27b0fb4a92dc3232bb2c01246d041573dd4	library: Claude plugin rows show counts, the dialog keeps its width and folds the parts (jinpwng on X, #6309)
+610ae1f541b4f1025f1d81ba27ce26af8a882cdf	library: handing skills over turns off the all-in-~/.agents/skills setting and takes magpie's links out (ConatusMoon2222 on X)
+52830b077b42b66dea3411bda1b14f767260eced	site: the build attestations are kept on R2 beside the release files (ArcticLampyrid on X)
+d9a2277ea79a111eba5f1e6332714ce4e50dba69	LESSONS: 11-13, a budget raised by what was over and records that point elsewhere
+e979553ba139e6fa7e81b693f0242ba1de6ba271	sessions: a start doesn't read Claude Code forks' uuids again to judge them (#2278)
+dc356402abe1b792640e06a0e6ac9eba8cb75949	memory: Codex's earlier agent memories (kept as codex-mcp-client) are still found (#6392)
+8f82e08b4f165daff653432b5b3ba107524cebd2	memory: Codex over HTTP is known as Codex (Norethcy on X, #6392)
+4f72725e396c8cb80f9414a809e65c766431ab2b	gateway: a drawn SVG is served under a CSP that runs nothing
+dd9b2bcef51b04ffe13e53bf75dd23b56d1f2749	gui: the new sign-in row and sentences within the core script budget, +296 (Wing8Aqua on X)
+4b3402035428daed336db376a3023e409fd12d87	gui: shorter Japanese cap toggle label, so it stays on its line at 420px (Wing8Aqua on X)
+2f34649a6ef0cb010534085f109f11916ed55ca1	gui: Claude and Codex accounts get "Sign in on another computer…", the link alone (Wing8Aqua on X)
+de0a2376936751c5a13684d94b2c227aebfba3bf	gui: Smart routing says it is not load balancing and where to pick it (Wing8Aqua on X)
+0ae77bad59d6a489538a37f57d7519487f8fb894	gui: the cap toggle says what it does: off, fallbacks take over at the cap (Wing8Aqua on X)
+861a0442c1a49fbfcd310c07c7cb4b14f817f334	agent: Codex in a running WSL distro is connected once Codex on Windows is (@not_4O4 on X)
+092a86ad22a73a2e0e222f749298678cba8f8e9f	gateway: Mistral's API gets a stable per-session x-affinity (daoche_wuzui on X)
+cba704d5f0ddcdeed0186cec00ca46e251f85a86	library: with the skill router on, the page says when no skill is listed for an agent and when its own skills stay in its prompt (ConatusMoon2222 on X)
+5d93f6b3d907b976d49a770a6cbad7004a4dae79	gateway: a day's history is gzipped a route at a time and capped in size (tsingchao on X)
+364e4946aebd90c0a94986e88a3568fc60040e8b	LESSONS: 11-13, a patch on #5948 waited three days until CI went red on it
+ff865b47a17902d7b54a7509463f729e10453d35	gateway: the TTFT and reasoning speed tests wait until the agent has each event (#5948)
+46e338923be062e1337afde2a208f013822934bd	copilot gemini: unions fold to one object, $ref branches resolve, a nullable keeps no type, a bare array gets items (Novello42 on X)
+d52e2feafff083c959c35ba5961b952fd549c450	pi: with the pi-magpie extension installed, magpie's models.json block goes (KenyonCode on X)
+b2ccfe25ddfe8f2483993f8bc28381c06325a52d	gateway: a drawn image is kept on disk for its hour, and the reply it came in is let go (tnt12231 on X)
+2abfe2b6444bbdbb9b50c0cf0c6e8f80de32f92d	codex: the editor extension's bundled Codex version is read, so the threshold is written (HermanHongbb on X)
+382c8c0bdfdcedadbfa35ce1df7bd34f583ec17b	proc: `magpie serve` reaps the processes it adopts (Kling__Lab on X)
+422f90e80b0bde786d1ae3090d7088d8afeb9696	davsync: WebDAV answers a Digest challenge, MD5 and SHA-256 (caelum1990 on X)
+efc3e1e56b10ce1c0fe1bfad689fdaf92f39996d	remote quotas: a Remote with no picks tells every card, a usage-only provider's included (fcooji on X)
+e6eaf4d69c2ff74491c141538226b6469f4a3c89	site: a mirrors page in en, zh and ja
+2ae8e61a4ffb1b9709f34045eda6ea140d62a243	usage: an upgrade reads session files again only when the code of their rows changed (#2278)
+1f4f1874b5cd31ca6a6b8c4e6e11aadd4140c238	site: a sync page in en, zh and ja
+dbb2e5dd29da929d84d9c9bc8dcf1eb1f3c1c4c2	site: an OpenCode Go and ClinePass page in en, zh and ja
+363adb352806f4b2a52673672a83b62f89313daa	plugin: the auth-lock test checks the loop ran while the lock was held, not how often a timer ticked (#5271)
+6af6ae98853b91ddb6f2b7453fddc50bc7d6c796	usage: a log of MCP calls and probes keeps its blocks on disk too (#2278)
+1e2ce24631c6d8088cd914a8127f00bc3db0e492	site: a free models page in en, zh and ja
+235ed22eb1b3670e9a7bdc424b02031040e07cb6	LESSONS: 11-13, a budget's pass recorded at a tree it wasn't run at
+5a44051eb5a3f6393aba24c95e0c263f347543d7	gui: Discover's long-list hook moves into plugingrid.js, and the core budget carries the rest
+390dd407b9daed8defb005c38ab7038de9ca754a	site: a Fireworks and Fireworks Nexus page in en, zh and ja
+abacab7207f097b2d0f8931939aca9539ed87e12	provider: a model's listing providers share one copy of each provider
+f28787b39626ad8dfc3eb806b0937f6feead84df	site: an API relay page in en, zh and ja
+61be687ffae858e029f027ba076c8d45724b81b7	claudetui: /usage's saved figures are not told when the refreshed panel's redraw stalls (#6376)
+482653868b3973b4a20736112df417a8d40d67b2	gui: a provider row's read-once test measures the row's own work apart (#6375)
+e9e63c6d7780e6f8ab4fb3442669dad44b5e3059	site: an NVIDIA NIM page in en, zh and ja
+aa3fe0c79b191520803ff7f76a57f8bef7018d72	site: a Vercel AI Gateway page in en, zh and ja
+5a0e0378c0872a484fafe674a4c9ad5538de8a66	plugins: Discover draws only the cards near the view in a long list
+7583ed65ce53bd707c2386e7d49a90f5ab91cfda	site: a Groq page in en, zh and ja
+aa84b568d6be3c160dfe5d531df3610566274cd0	claudetui: the undrawn-Claude test leaves its fake room to start
+5f5307ab6dfa6cf2878c977bf40bf8fbc4e91fae	gui: each embedded file is hashed once, not on every load
+a8b0e80f65cb329a14ce534ce0f8b75d4ebe53d7	usage: the request page's probes are made into a chunk once per change
+e6184b368a9623197543f0125f611655be87455d	provider: a provider's models.dev models are read, not copied three times
+ac15036ab4526e6bb745615867e7542d387e3c51	provider: a catalog entry points at its provider instead of copying it
+0fa15db1cab653b4c5f1db0ebfe66664d0c9d955	site: an Azure OpenAI page in en, zh and ja
+66f98d9d650985fb179c015565bcfaefa72ac367	gui: the add sheet's tools show in the title bar once scrolled out of sight
+046a13130471146a7e8b38dad449e5225b7c3f8e	gui: an agent's Long conversations is one row, and its context window is picked
+be8e352a2070ffae97990aa1d0f8395c44be601d	editor: Proxy takes no room unless Custom is picked
+c21683cbf283d7a5d62a086fb45ef25ed68602f3	editor: Export accounts is the last account row, with an export glyph
+8f7ddb9e06ecb098728539e5292b8b207a32185e	editor: Routing, Rate limited and Stays fold under Advanced
+62044305e3cc2bf2ee37fded63a5191425622c2e	editor: a check-in or warm-up row holds its hidden line, so the dialog grows no second scrollbar
+2d2333cfa11512c3f72b50b8ed75ed4e6d510870	site: an Amazon Bedrock page in en, zh and ja
+909cd5c758d4de29f5a0cb524f9b8d350284c8ae	gateway tests: TestSearchQueueKeepsCodexAlive's hard cap starts at the headers
+f9bc297a5e1884d6ce601c47de41bb2cfe1de3c9	gui tests: TestPluginPageReadsWhatItDeclared's limiter check passes on every -count round
+3d4c8edcea4afbaf5cc0b736f15ae744772585d1	gui: Open the Codex app is in Codex's row menu, not a button on its row
+dbaf9d68cc82047c5635132164a1c6267b32fc6a	edit: TOMLTables' list is kept with the file's other answers
+1281046a021a8e799e4044bf575b5f9fa1549b1d	gui: the Library's Variables tab is called Environment variables
+32d6be0d05d6eec8805ad123f38893630e2931c0	gui: Memory has a brain of its own, in the sidebar and on its requests
+ff8b437117aa535a682ae786fe387db0d2c25a05	gui tests: library-loading's tab lists include Claude plugins (#6204)
+0e181b6f88a4edd274400572c5ab28dc2daaba6c	gui: the saved-proxy form's fields are the app's own, and no field falls back to the browser's
+af7edcc02a4dafcc14648a7a407247a0b694ff0c	gui: the Library's project section is titled by what it holds
+1729e1193a5a5f0d5afebb62637ca9850b7224d6	site: a Google Vertex AI page in en, zh and ja
+5c00da3b257bb1bbb0455fa5588b7f372af83e31	gui: a group's note says it is optional
+109559913aa48f01b89784c38d024483cb9fdcea	gui: a group's gateway keys and masking sit under Advanced
+fa7e466acd0ea8f58ec383655ec98b3c61e287e4	gui: Settings' gateway row is titled a port when a port is what it takes
+648cd3fdbb719d6375bce70dbeb67c69208fb037	gateway: the management API leaves other keys that manage magpie alone
+2bcbae35ef7eff20dd80601962dfbbe348cad57b	gui: Partners' heading in the Add sheet ends in "Become a sponsor"
+1f9d2c36c66f75256ef94113cc551c13ef921d9b	edit: the YAML looks keep a slim tree, not yaml.v3's nodes
+f0571d7da5898f4c4380ff75c4ba7dc57256ff20	site: a usage page in en, zh and ja
+9c33839deedf131e96ec810f637cb3cfd61b1e6d	site: an images page in en, zh and ja
+d85ee9e53f4b18a4f41145c4029487803490c454	usage: the probes are kept in packed blocks, as the gateway rows are
+f8a00a3beed2dfe0ff9a3f6b891f14a55516e1cb	site: a quota page in en, zh and ja
+9eda623406a03257d84b33c8c0ae92732af48331	docs: lessons: a script Settings loads runs in the panel too (#6139)
+41e330bdf8b21376c4a382a06fe57d4e9aef99e1	gui: an agent's settings sheet opens from the panel again (#6139)
+5f1a642b420022536ba631a639ee68f338ae1632	docs: a commit's tree is origin/main plus its own change, in the code standards
+19fd0dfb87d64524021e66ba55f4bbd38df44e69	catalog: mmddSnapshot compiles on first use
+b552740c4b53c0fd5e76ba0534f71370a70606c3	cli: name POST /api/settings/codex-client and codex-open as not yet a command
+926b1e7dfb51d017cb898eaead5d55194b5b6e6a	provider, gui: put back what 8c7328f3a took out of main by mistake (35aaaa4b9, 2fa79aef3, 797a23cad)
+f1f512c1ec09dfee002f87f222678e3651cae28f	library: a repository's heading folds an agent's profiles into one chip, and a row's profiles chip lines up with the hand (Yanzhongixuy on X)
+625f3db114d4b3d53d775017178e4e1fd1fd3c15	site: a routing groups page in en, zh and ja
+8c7328f3a6c47c0931cfc43510b2eae79b5a8b7c	remote quotas: a Remote set to Select none still tells its cards (@LOYSoLuI4PG4WlN on X)
+797a23cade5aa013a85b52cadc317fcc7f0c1c11	gui: the tray holds its page words in one language, not all four
+2fa79aef3596aa93c037f435fdd8156922362122	provider: a save of the bytes the file already holds changes nothing (#6289) (KdhsiiKshshhs on X)
+35aaaa4b94a139cf879d1d165655a96c61612ce3	codex: a setting for which client the requests to ChatGPT say they come from, CLI or Codex Desktop (ouhthuo on X)
+b4821050a80bbcf7b93b0cf7f9fc5713a93a5d2f	lessons: a commit's stat names only the files its change touched (76ceff87c)
+0f0f391e675b10c329a0ba050fb36312d2e1832e	site: a web search page in en, zh and ja
+227171f69b7292a07bfc533662f871c4112601ea	tests: the tallies fixtures key a seat with a plan as the gateway does (RayYanOnline on X)
+1488762daeb328bbfd7c91986231da2ff46aa256	settings: MCP server addresses get the This computer / Local network switch (xzhih on X)
+8097860ab14a264d8d4755fdcfe7a2a5fa3c6b40	gui: put back what 76ceff87c took out of main by mistake
+1ca2c62c49ae58592393fef45628b6992176b2e9	catalog: a relay's deepseek-v4.1-flash is priced at DeepSeek's, whose entry names it by a dated canonical id (Winnie7572 on X, #4811, #5622)
+76ceff87c9c51f07fa2dd4120a76fc76f07069e6	usage: a number of hours the reader sets, beside the calendar (eachg0 on X)
+d6b5f24db5d077ab0a611404f6ed88775647e6e4	routing: Codex seats of one name are not folded into one account card (RayYanOnline on X)
+7c37424fcf3922f4daed4bb2af625065bf506e9e	gui: the Linux app draws without backdrop blur, which WebKitGTK repaints on the CPU each frame (Lsheng2012 on X)
+65f1fdd1d17d2ea9ae54ff862b774eb6e680743d	gui: the history's warm-up starts with the app's page, not at start
+ad623e303bf625b34fb7fba655fe4c50822a15ca	site: an agent drift troubleshooting page in en, zh and ja
+6acf5ee5c38865eae2fe47e879905120b2ca272c	providers: StepFun's logo is the current mark, five squares in a circle (zzstar101 on X)
+ee1553913d1839b2cf6329d0208d56ef7cb6d251	gui: Codex's Agents row has an Open button, for the app or the terminal by a setting (Yink88564391 on X)
+118765663a0403b3627797e12742157cf262829f	lessons: a test that breaks a shared file puts its bytes back (aa744b9ed)
+aa744b9ed2ee602264aa44e4bdf7456585e1e31c	gateway: TestFetchPrivateEntries puts settings.json's bytes back, not a Save over "{not json"
+bbce1fc1ab02e14a0e78b54c617a43b43c1a0a74	update: the updater checks a download's GitHub build attestation too (ArcticLampyrid on X)
+248240025b4a910f8f330cbbe4baa83ad1658c3a	site: a Kiro Crew docs page in en, zh and ja
+6edf7a69e5e37c6ad197d3e8d7719b2d6a41aedc	usage: hide and show single quota rows of an Overview card (wangshaowei39 on X)
+a5e5f539ad4868636d57c256e645a36ff441c8b7	settings: a MiniMax key kept for images can be picked in Settings → Images (netube99 on X)
+8cacbaa7d48393593c3c276af37c42313b36cf20	library: REA's MCP shows rea.tools' own logo, not its owner's avatar (_meouwu on X)
+8c9676c98dad112e17db17487b08f8b7642fc363	gui: the Mac's main window is made when first shown, on a hidden start
+f76a850c2117c780ce1634ff379dc2fbfb975e83	site: a JetBrains Copilot docs page in en, zh and ja
+8c0c2e8b6b3894a09f54fac3b2fa79fbf64b2be5	gateway: Antigravity tool names, malformed calls and empty-reply retries (fwxkogaia on X)
+f4f104d1ccf85b5b569395ede371a086e4985aba	gui: a sign-in kept to its link shows Copy link with Open in browser beside it (Yink88564391 on X)
+e18aca1038989bd6cacae1028c267f764b781952	agents: an agent's own context window, and a routing group's own Compact at (ul3140773077392, NovaStudiosss on X)
+836d074f1a6299e7b13ce6ea0ba36c97839deb18	providers: a model's maker logo is found for every catalog a preset names, StepFun's included (zzstar101 on X)
+4e0026661c692a1c09acac5f4652ca6d85147d89	gateway: CodeArts's "request param is invalid" is the request's, nobody rests (Abandon332 on X, #6342)
+74881f4d6ac977e2a77c7489535d0aa7b477dbbe	site: an OpenMausBot docs page in en, zh and ja
+477bbb7a15138e614bfc10f4a423608264da3e0a	usage: GET /v1/magpie/usage/requests?cursor= reads requests as changes, with stable ids (rdsaltbo on X, #6060)
+182803ea7d49fa95ffa5c1f0de2a907848626394	gui: the Mac's tray panel is made the first time it is opened
+9192b78323f0f475187e5a6cd6cf7e0dd0b1d7f9	provider: a model's name that says its window is the window when nothing else does (maohy915 on X)
+15dd9ecad260c0f00fb1fe81411870730edf6431	minimax: MiniMax-H3-Image and -Highspeed are offered and draw (netube99 on X)
+59c9887f65c8555e835d07fb4b447869a2ffc4e3	search: web_search takes sites, recency and images; the ChatGPT backend gets them as its own fields (LBM_OASIG on X)
+7dbfc9f2feafa5491b3602ec40ba84ca2ac269c2	usage: FlowDown and Bob are clients drawn with their own app icons (shannnnnks on X)
+c96f33d6599f6fef649d9ba531c94d6ce4c94a71	agent: Hermes is one entry in the Agents list and the model pickers; its profiles are not rows (geekbb on X)
+3bbd8ceaaa1a937e5d7cd28a13f3dcf6b15c9683	routing: Least used first counts a small check-in reward about to lapse (kudi3699 on X)
+f57da2b5b9db906e2e68cc28bdc6416ad05b5cf0	gui: a test posted with an account is sent to that account or key (tmr11235 on X)
+b6043b8be30b075997e00644730c4e5896cec4c8	site: a Mistral Vibe docs page in en, zh and ja
+873b4987e97328071d4aeabd21996a3a8fcfab24	gateway: a relayed Chat stream's tool calls are numbered from 0 in the order they start (hixonchan on X)
+10a27651f047accb27d7e2848a0ffd920e8d1576	usage: a window's whole is kept across its reset until the new one tells its own (Musikrv77852 on X)
+b3b331e72fdb1ecd1395a344bb15a534361b2ccb	provider: ZCode's mover min is 0.1.61, which drops a reset past its end from the reset cards (nathan_ift_us on X)
+e2afa3931aba559e699c8f0b0fa004a7cab8e396	site: a Pencil docs page in en, zh and ja
+ea3a00adc59fa75474075092cf323e6a1b7a04a7	lessons: a commit message file is made fresh, and its subject read back
+55792628ac0da90801d2c565bdb5012a1ac9d51e	cli: magpie <agent> --help names the form that gives a tier its own model (KoiLx0 on X)
+cd6ab6137023370cd7f899420ba223d72debc40f	provider: a local Ollama model's window is its Modelfile's num_ctx (maohy915 on X)
+e5ee1141153bfc3c101acc8346fb0f79f7d5a919	site: a WorkBuddy docs page in en, zh and ja
+f5bd8710ac56a217b0c849eca5f062fa5bba13a5	provider: Qoder's mover min is 0.2.67, whose total credits renew with the plan's (@tnt12231 on X)
+93e8e225ce54608359ff3b5705b09089d124864f	lessons: 11-12, the eager-regexp guard red again, with the route guard
+f97415bc0c5ed81a3179262ac7f0c94334bf7830	gui: Report a problem's version line compiles on first use, and its route is named
+a687f6b040a7cb3a9b019f651d401cd0850fd65a	agent: a Hermes profile named in Chinese reads as its name, not u64cd-u4f5c (geekbb on X)
+5a1348268233af402f34902612d69dd07293c371	agent: dsh's settings section is compared as a tree, not as two Marshals
+5d23ae86075bdd2bde86c815389d025997cbdc09	site: a VS Code docs page in en, zh and ja
+d0a4e0be6fb9de00c7ade3809f1d4eb14b4c819b	lessons: a size budget is met, not raised, moves into the code standards
+11a7e50bd4da98d5f3d67d11f680c43701ecd115	gui: Add magpie for Cindy and the other apps opens their link on the host (Jealousy_Du on X)
+e9250203ae98bb69836e6e9bc54136b27842fca3	site: a Claude Science docs page in en, zh and ja
+09e2eef0d214661ec82c506286de3a97663f83fa	gui: the core script budget carries withScheme's 113 bytes (eachg0 on X)
+6055f626e849993cb66bd5087edfd6cdab85ff9b	address: a scheme already typed is kept once, in any letter case (eachg0 on X)
+7199afbb662c5ae29dd951f1a1968a9f3f9af53a	lessons: 11-12, the eager-regexp guard red a fourth day
+10e783080aeb699f84914f25b4a89007e2860de7	update: the urgent-release line compiles on first use
+17345f684fb16ee9058ea29688f200a7994fb887	agent: Spotlight is asked once for every desktop app, and a stale answer never waits
+a2feeb11a086493540d941b07e5ff8827bc7d72f	update: pick the update source by hand, Automatic, usemagpie.ai only or GitHub only (RootSir, Sakugar_ on X)
+d99ebb371c3ce11ba3a47b832239b556e84e4c5d	gui: a provider's row says its accounts to test on, so "Test on account…" shows (tmr11235 on X)
+fd9033cbfd4cf525bdf73356b4cb267b93441f75	library: a synced skill keeps its library group (ConatusMoon2222 on X)
+ab98228cc16f7dfc354911afcea4366f722266a6	redact: Cloudflare's tokens and keys are masked by default (eiyuuzaki2333 on X)
+4519eea711565d81b5b6f8de37506a61418254ee	gui: Settings › About has Report a problem, which copies the details and opens the feedback post (River_WLan on X)
+05cadcafd4e09807f3d496920c823a4ae545aeba	sync: a provider can stay only on this device (treydtw on X)
+96f8726ed190b63dd0168bfef90d80a0e40c235b	docs: how to verify a download's GitHub Actions attestation (ArcticLampyrid on X)
+f6c882ad77d109e1b079f4a74a72832eaabac586	site: a mu docs page in en, zh and ja
+5e933e153a87c4017a19502e1d2e87aa714572b9	agent: ZCode gets a Restart when magpie's models change while it runs (Flandern1211 on X, #5662)
+e2114780ab62d9933576994a4c68c4b0f51de8c1	lessons: a test never swaps time.Local
+af212c9454d08a642b54bc74610b090ea772f8e6	tests: memory's date test holds its own zone, not time.Local
+45dfdd99857e29bd6a4c10429f7c76b03dcd785d	gateway: a conversation stays with who answered it for 30 days, 4096 kept (npikng161274 on X)
+461149e048e306aa2290b27a2fd25962e1afc6d4	build: the macOS release gives freed heap back to Activity Monitor's Memory
+900d1673d30952851ca04e8de38b456e7e3f3fb7	claude-desktop: a model listed by its 1M id runs to 1M, not the 272K working window (henglu486729 on X)
+5a3d73039a198f76fc9f7ac3f6df9acb76b58501	sessions: a conversation opens in a sheet with turn, top and bottom navigation (Wing8Aqua on X)
+c1d9391120a3313c4683b18447a94bb5576977f9	site: a Mister Morph docs page in en, zh and ja
+65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3	gateway: Copilot's Gemini gets tool schemas of six shapes it took as 400 (ProgCZ, tmhyt1 on X)
+67f61bd78922e20053e131f42f018814f5f1cdde	gateway: a Claude account's plain rate limit on one model rests that model, not the account (kaitokiku on X)
+5241308212b466afcdb668bd94271fe78656f8ba	settings: a day can start at 0 to 6 o'clock (ssharpcc on X)
+c5b9e448a8bc9bc2a1bf6704e5d8bb3384d084a6	gui: Codex's settings lines say less and say what a choice does (siantgirl on X)
+32412db6556f16e3ed453f0063b48a63b36849a7	site: a Grok App docs page in en, zh and ja
+d9640314123d0c74a7b9c1e3a3cdaab0997ea3cc	provider: a model's test can be sent to one chosen account or key (tmr11235 on X)
+2e92d71aab355deb70815b973fc35ffa03943ea4	gateway: Anthropic's message_stop and a Responses upstream's completed end a translated read too (#5936, ggbdpq and polaris-yhl on X)
+48875e580aa5703a0ef183415a28f2dc8d99ec25	gateway: a Chat upstream's [DONE] ends a translated reply's read, not its hangup (#5936)
+36eebea13675cfafbb79de573f533ed0e7b8f4af	update: the header's Update pill waits until it is news (certhon520, jkd6688, Yuyuaneth, milianxinqi on X)
+2a1111cbabb3bd4244814b32b3a1fc06e7e34437	library: an agent's profiles are one chip on a row, picked in the app menu (Yanzhongixuy on X)
+409581c053fcbc5091ba30d33c61d20d49871010	routing: Least used first spends credits about to lapse first (kudi3699 on X)
+727e23637881fe8dddd7f564f7407c3dea1674f5	gateway: a management API for providers, accounts and gateway keys, for a key set to manage (ljayic on X)
+3f743d2cd720a776a1e46c12f491f9eb6c9f1ec7	site: an fx docs page in en, zh and ja
+4a5e58a04fb28492de655d67dbf738b511d4c9a1	gateway: one account held only by Codex credits being off is sent at once, not queued (tmr11235 on X)
+4718943432a7de0f703e19c068995409adfcff8e	gateway: a small reply limit sent to Tencent's DeepSeek has room to think above it (WaiooT on X)
+e0b67f342b5a5ef2bd6498cca9736565012dfaf3	gui: times follow the system's 12 or 24 hour clock (iXerol on X)
+ed08a0379375b4d53e451bb4ef4a4c5f6d8766f2	provider: moving only when accounts were last seen builds no catalog anew
+cfd3367df879ca753b2a7ea13716ed07da188d8f	usage: a request's details show its service tier (JackyFill on X)
+65e1422c4a0492265462668f336a74a149c755e2	update: fall back to the GitHub release when usemagpie.ai can't be reached (ssharpcc on X)
+0d3bba882e819f208491124174b34aca859d6580	tests: the search queue's fake upstream ends when its client fails first (#5666)
+4940aed1d8de42080cd4fedf8c12dd22ba65ae48	gui: times follow the system's region, not the webview's (iXerol on X)
+c1a91b5a52e13a0b084ca58c1acb937706477b57	agents: Mistral Vibe is an agent, and a Library target (alterxyz4 on X)
+ffe0dc49a3ba62dafb74c6e70d3e17fbd5b33cc4	site: an Aside docs page in en, zh and ja
+db9048829b49a98b981720e7440d48eda3c073dc	provider: a vendor's 400 whose message is only "Bad Request" shows its type, code and param (FjTxw0Mz8wxBuye on X)
+8d5bcf18b02b270a7cdd5b237ae33f3ed5bb8a4a	gateway: a request to Mistral keeps its newest 20 images (regain4125 on X)
+da5d54e2e3b79f7968ef0a989be73f93e158e212	catalog: Mistral's DeepSeek V4.1 Flash takes images (regain4125 on X)
+327da691aec6f01802081ac036e95b8a4479e2dd	gateway: the Codex app's list stands on Codex's cache while the backend can't be reached (not_4O4 on X)
+c4f7ba9d3a06d53156ee5186f72773a25b9d1f73	update: only a release whose SHA256SUMS carries the release key's signature is installed (danny0dong on X)
+19a698d0f9078e2ae2580f8970f808a28eecdfda	Plain wording for the held-compaction error and the account-switch hint (ccw1942796 on X)
+1b884225ad9bd543ba5ff36ee2c0d57321d7b981	gateway: agy's own /effort or --effort level beats the Agents row's pick (haohaolee on X)
+a5c3ea1aca3198294d13922374a4bb4fe669a936	site: an Ante docs page in en, zh and ja
+531b2778365c1301b45ecb7f053c21eb9b6019c9	claude: an idle run's session survives a restart, so the next turn resumes it (recih on X, #6292)
+4b283e4f2c92d7aa8df96233386112f4c62cfecf	gateway: a Claude refusal for one model's limit rests that model, not the account (YsiCing on X)
+8a705a5e5f68febde70c93950220a277e03e0c39	tray: the menu bar's counts follow Settings' 万/亿 units (jipairamen on X)
+223b57ffa3267e86f2efc42d78f2c44f996636e0	gateway: a turn waiting for its account's turn near a usage cap says queued, not routing (tmr11235 on X)
+b883b11c8a258d4b8b6698e4404f9eccf39d9995	gateway: a test holds Copilot's Gemini and Grok tool schemas on every client route (Novello42 on X, #3931, #4374)
+4121bebea6ef057b176f526c47f7d64a66b5fe07	site: an omp docs page in en, zh and ja
+4028687b8c3fe913c008fcb996e3fb618a397874	memory: dates in memory_search and the dream's notes are the user's local time, with the hour and offset (Norethcy on X)
+b21eefadac99812ab0cf2ad3faab90117acf9760	gui: a provider's models leave out the listed window, reply limit and merge name that equal what is in use
+169ec91651948f7b0039ddc8c7c373256fa2f6f1	gateway: a relay's Chinese "未知请求字段：prompt_cache_retention" is read as a refusal of that field, and the request is asked again without it (ldl123292 on X)
+f38ef9821b17cd08af1bca60081d03b00d6970dc	site: a StepCode docs page in en, zh and ja
+2cf09b19408e50bca2eeb98732c709190c1718f5	site: an Avibe docs page in en, zh and ja
+b43c4eda805af9c68f29d702df3aa46025f9f6e2	provider: a plugin's kept icon found on disk isn't looked for again for a minute
+5dd63727ce81c2872c4f87700568ea846b9c1742	gui: a state sends each option once, its lists as indexes into them
+a168d4dd9609d07393ce0f793fabfdfbc3e80830	gateway: a sub-agent's report delivered as a system message reaches the Claude bridge (#6277) (recih on X)
+9892f68fefbd67e342ca0c1f10855c8d56f4f5c0	site: a MothX docs page in en, zh and ja
+4f38882c4cccdb636357fcdc44b112e886b5a5d1	copilot: the window is the prompt Copilot takes, and Codex's entries say effective_context_window_percent (codealc on X)
+28b8244d47b1a102616ce65b33546094e3055e96	gateway: a Chat reply with only a usage frame is an empty reply, asked again (codealc on X)
+b4b82e585762b54e697fd4b820f93a3495b4ffa5	agents: Codex's profile list drops a deleted provider's models (JNDliuliuM on X)
+647071f2b9021e1a33435dc269269d7616d83d10	gui: a state shares the option lists that differ only in their own agent's fastFor
+57443ac5f57c1f45d3f175e7db22f8f5d04b37c6	gui: a state sends each fields' option list once
+446d025192a500294a46120ec12698e7b88bbe9a	gateway: a turn's effort is never outranked by one made of the budget, through a remote magpie (DIYgod on X)
+613e177b6b870110217a8ed7c35ea544ce6736f0	site: a PenguinHarness docs page in en, zh and ja
+e28d3affafc18fe2c269bf4556cb789686d072f3	readme: APINEBULA's README seat ended 11-12 and is taken down
+ffc1d64e5e50d8681763268b5e2df080c8954a19	usage: a call recorded under magpie's alias id is the gateway's, not a direct one (CrazyJal on X)
+a326e4850322efed248a2d57c65f71fa74ded215	site: a Paimon docs page in en, zh and ja
+d91720d406d95804d8e7c1273fb071d145d97714	gateway: a Claude Desktop turn's run keeps Claude Code's hour of cache, not the 5 minutes its marks name (DIYgod on X)
+1272015d22b9505d1a12438842a301917f93dff5	LESSONS: a wip commit reached main and left a test red for 35 minutes
+0af73f42b4e6281eb340abadfbb3c3d523f1fab8	gateway: an app update asks its own background service to restart, and the page no longer calls it another program (Norethcy on X)
+cc0d9c8b04291a119bcdb1c1abb0882b3ad933c2	provider: a Gemini base typed without a version is kept as typed (JNDliuliuM on X)
+9d47b441e15c1af14e3ffc68f4f99cd57609c6c2	gateway: a Claude Code run shows its thinking, and a turn's own effort beats the budget beside it (DIYgod on X, #5379)
+f1e6705c528d8c711e9112a9e93385f472441ff9	wip
+6cd6b376512c95c3f33760c6281db08d7c3b018e	site: a Muse Code docs page in en, zh and ja
+810cc21a5ebfeecf8c1527bc49e924c37eed94c8	LESSONS: d31988c95 undid Mistral's cache key too; state for one provider is keyed by it
+2858566a13d8c7f9f8600f5031636e9c6da110c7	gateway: bring back Mistral's prompt_cache_key, which d31988c95 undid
+04e38e604546a0a6271c87d80b8b2685bba6fb7b	gateway: a reorder moves only its own provider's conversations, and tests forget it (#6249, #6262)
+3297243184451ff3aa515768343347555019b072	gateway: Antigravity gets DeepSeek Harness's @-path paragraph reworded (plugins#1028)
+d31988c957b1412eea86fd77d45cd8383e6fbe08	gui: the Mac's plain title bar is done as the main window is first shown, not at start (eating_dream on X)
+95eab9a66b67ad3f5292122a18bf4c68b7f7868a	gateway: Mistral's key is written ahead of the body's members, not through a re-encode (daoche_wuzui on X)
+1648fcfe27ca0fbe4fce0f87dafd0ac20d75b919	gateway: Mistral requests carry a prompt_cache_key of their conversation (daoche_wuzui on X)
+5ad873fabee3c6af6311a55b50412546e036f977	site: an OpenPencil docs page in en, zh and ja
+70836f732bf34c1a7f5ded22256241f36f378868	gateway: Codex's image call goes over the pool, not to the account it is signed in to (Richyisaflower on X)
+52b516da6d375da50fb155c8a253c05d96cd454d	agents: a model of no known window is told the default under the longest context too (ul3140773077392 on X, #6259)
+138d806f7a04559015f5591e9540522c917829bf	codex: "applies to" waits while Codex is routed through magpie by the base URL too (kakzyanaba on X)
+f80cd3360a1948b0ea51662b3c6cf1251f7c3b3d	sessions: the Context tab names a ZCode session as the Sessions page does (Flandern1211 on X)
+5ba92aaf86ba6de1c27574a130acf72ddc58e288	provider: a typed base that serves chat is never given a /v1 (JNDliuliuM on X)
+5b86ca641715da0f42ac1db34a646e82c7adb411	site: an Alma docs page in en, zh and ja
+47b51c8225a66e753dd249cb782472b0dcbee6c4	plugin: an OAuth sign-in with no refresh token is kept, and one with nothing to keep fails (plugins#998)
+805e5c29a33540a4e968613a0ef41682c43f423f	provider: six more plugins' sign-ins rotate before the host list is read (plugins #1027)
+8a650a62f9b94757bf111d52d0c344da1dcad91c	site: a Kun docs page in en, zh and ja
+b70563ec6b7da50e0f91443ed656ac75c9628567	gateway: a reorder of the pool counts at a conversation's next turn (Richyisaflower on X)
+32c592d3fb25f3bc5fb2f39033d0c8d1ce37f707	usage: a 5-hour window draws its current cycle only, not a comb of drops (@xxxxxthhh on X)
+1e2857730afa9118b2495a57c56d6e52686787f8	routing: a group's right-click menu has Remove (jimlee0824v2 on X)
+19166bc4a0a00ca46f10f5c0e26c9ae11797fee7	site: an OpenHanako docs page in en, zh and ja
+80dcd34729b2444d516ed56f691cdd4fdfe833b7	codex: connect Codex through `codex -p magpie` alone (hpnjstar on X)
+0587f1da90a715ae9d21b199aa74fc8df7efcbdc	gui: the visibility test counts a hiding only once magpie's signal is in (#6203)
+59b411b56d24dabc272a4261e0f5d09b946d6075	LESSONS: a commit's file list is checked against its goal (698ed4adb undid two commits)
+8ea5f67417516c80316dbe95de0df302f426b833	gui: an opened picker turns its chevron only, not the effort bars beside it (xMopf7RF on X)
+c14fa0ce930d550635ee98eb291415bf87b3c773	Bring back 919780414 and 88d2962e0, which 698ed4adb undid
+db0c1b039d2e3056123414226d01aa7845059dae	sessions: a ZCode session the CLI database lacks is named from the app's task index (Flandern1211 on X)
+a7662a416fa0ab987ef267bc3cb892146ccd1b38	site: a Prime Agent docs page in en, zh and ja
+9c9812ace743d02170560429409e090903156b7a	remote magpie: a list wait behind Cloudflare is held, not asked once a second (y0ngb1n on X)
+698ed4adb5d9342e1b991819fffae336821459d5	gateway: a busy port names the program holding it, and Tailscale's serve gets its fix (pluoki on X)
+88d2962e0c81dfde7e1956596549b69519b5180b	sessions: a file's head and prefix hashes are kept as 16 bytes, not hex (#2278)
+9197804144c15c7765c0e8b13376981264dc02a2	gui: Usage allowances can be shown as a table beside the cards (zysicyj on X)
+848269fcffa284a0d2153667d5e18b0e2ea693b8	gateway: a reply limit filled in stays within the window; OpenRouter's "maximum context length" refusal is read (H1_B1_K1 on X)
+1ad0f4cc407e4eac2cfd4ebf37f3f8080fcc80e7	site: a DS Bot docs page in en, zh and ja
+763fd63543d89af97b78ce2d9010c08c3f299245	site: a Tuanjie Cowork docs page in en, zh and ja
+67d2df72d9c7cc69572543e2b3a6ffef3f9a3e5d	sessions: a range's stats are aliased once, as made, and kept aliased (#2278)
+908c9986cd129958fa11640a3494ffaaa0dbfa74	templates: routing recipes — Plan first, Fastest first, Spread evenly (qhyqhy1s on X)
+47128ffa595cfa768ae82e1826d9bdaad48fe310	gateway: a remote client's effort reaches Claude Code from every route (amhcwushuang on X)
+3af8fe9cf72fb24b5cc19ebcb56884e55987ca07	gateway: a Claude account's Fable week used up rests Fable on it, not the account (kaitokiku on X)
+96c65e3e7d1fca815876e138b6c996b283420c71	provider: WorkBuddy's mover min is 0.2.29 (plugins #1022, #1015)
+5d7adafed372bea10fbe6835914f4d43f514e2a3	site: an OpenBot docs page in en, zh and ja
+7b5c069c3a4675bc8dc04f77738116cc4445879f	gateway: Vertex AI gets a tool's image in a user turn of its own, no "Requests ending with a model turn" after view_image (Voo_Ler on X)
+040debfb1e90bd7ccabc3bda6656cab919467245	sessions: the kept parses' file is mapped, not read onto the heap (#2278)
+21c1813fb2ae0ea01f5a7679567ca9b640206fea	site: a miniQ docs page in en, zh and ja
+972f69fdc7ee854af580c2a7a856212c9fe2679c	dsh: a start's first round goes by the last magpie's record (#2278)
+9520dbbd53a966d3f7546a2114339578ba698730	site: an Empryo docs page in en, zh and ja
+a535bbf3cf5f020fb460db42ca2e15901b22559f	gateway: a Claude TUI test's unanswered call ends with its test
+152734cd124d9d41b1f04b1cbf9636ac97da961b	dirent: one probe vouches for every folder a poll watches (#2278)
+84683e44205eb6c0798118b1bc9a3a99ef799fa3	site: a Lody docs page in en, zh and ja
+4ae833f84a70ccd566ca7fc2c51dc846ba85e0eb	site: a Cindy docs page in en, zh and ja
+390341f9ed5157eea2ac31dfccf6d8d9a4ecf223	appdir: the homes look tells folders apart by inode, not EvalSymlinks (#2278)
+f8248ccd701cd9afc59e960c560840ea4d4d2952	sessions: an unchanged folder's look allocates nothing (#2278)
+57855191f0be91e8eb35cbaf23b103d7eeb17443	provider: a price looks its provider up without copying them all (#2278)
+e787e7b5c30cc9d22d59537949e7762ecf2acd60	site: a Shelley docs page in en, zh and ja
+10c3315312365888098b60e55dff802be4aa53e2	sessions: an unchanged listing is the last one, not a new list (#2278)
+0cff3429face5af9802b0f74b748b08b729297dd	site: an AtomCode docs page in en, zh and ja
+729664580b77c710fd22da2c6accefeea8b21f54	gateway: the Grok balance rest test waits for its narrowWhenRead
+e0a1ab0a47db60795f7115a738c6b1f9b4730047	agent: RenameLegacy reads no thinking level as a model
+380bd71b969106791227efa3b1a1a1f51e998cc5	site: a Reasonix Studio docs page in en, zh and ja
+40c8d0c81aeba506e40dae078e7f0029b93f2a73	routing: an account whose windows are all set aside shows what the Usage page read, not "not known" (@apple_test_src on X)
+0781d22143bf8b18c514978cd8e0f7ed2fa72280	site: a Paseo docs page in en, zh and ja
+f590987e7327f7cdbca5cc58b13a9f60d35150ad	dirent: a probe's wait removes its file and folder, not RemoveAll
+76c7742cf365509b75d6404ad39ec5aed53fbdeb	provider: the ZCode mover's min is 0.1.60 (plugins#1020)
+0d0a1a567804d8f73ab7f3a004a754b2ad6ea3eb	balance probe: kept across restarts, Auto-detect switch, Detect again, not-detected line in the editor (#3146, Niapyaya on X)
+6a3f162f00955ffb3919853637942097a37a3f4d	site: a jcode docs page in en, zh and ja
+2e9ddf05dddad431ca9752c7a7e808551d82744c	lessons: a new route left the parity guard red a second day (60fde6fb1)
+5a36e46d67d0bcd4149e62e78cd2ca1e66fe4c34	cli: name POST /api/library/mcp-account as not yet a command
+8dfc75afd266b81801a016cf670ebd869ce4727d	testenv: tests on WSL leave the Windows drives off PATH
+5d5d57cbbb54bd61b842ef2aff5b09c11c636eaa	library: Variables are carried in backups and sync, keys only with keys (onducoder on X)
+4b29709ecae56a045dfe338208543af400296a1c	gui: Standard speed is one word, in the core strings; the routing plugin's copy is gone (#6206)
+facc092d0083edeefe05c8c3381534d04565cc2f	sessions: a ZCode name poll stamps a copy, not the kept file list
+4b002184edabb2969fbef2dc122111b05244e55c	site: a Zoo Code docs page in en, zh and ja
+0b4b249e542e6e0ad690339d7a12d0ef0ab2038f	sessions: an unchanged Sessions poll keeps the last file list
+c75a1a0f83ce89fc61a1b54f048ae2ef5c338d2b	agent: dsh's bili route asks sharedModels for the catalog, as every reader of the list does (TestModelReadersShareTheList)
+a1a3b6fadb5aa9ce426018e8c336e68775c77e0f	library: DeepSeek Harness folds its context with billion-context through its /bili/ prefix (VantH_off on X)
+dba8e99f4075bd0813008df6a754551ecef93851	LESSONS: 11-12, a package-level regexp added beside a run of chosen packages (4847a087f)
+4847a087fb5253cd545bae8856d6f60adb1b123e	provider, library: two package-level regexps compile on first use
+e7980ed9553a4508a6dfe43d135b2d63ff5a2655	gateway: a summary that arrives while the reply streams still branches from the run's session (recih on X, #6128)
+e6bf4adf1f3f87001335828ca52f7985e6b3eeb7	usage: Claude Code's helper requests are labelled, the largest cache write is one click away (recih on X, #6199)
+e174b551507f0605ad9d3119f9d5c3992b7ecfaa	library: a Variables tab gives environment variables to Claude Code and Codex (paopao_baobao on X)
+86d303b8d66bbb743d2270755fc455288694ba85	site: a QwenPaw docs page in en, zh and ja
+a5e805f574cf48067db800d3f45902b8dab6c972	Codex: Ultrafast beside Fast in a group member, and a Fast/Ultrafast setting per model (kdajenks on X)
+6f3e76626c1607a8a283cd006b94d9696cd78cbd	sessions: an unchanged session folder isn't listed again on each poll (macOS)
+a6d84e13a9eeb7cdc07cc97fd2aa777d7690f0ad	agent: Claude Desktop can use this computer's LAN HTTPS address for SSH remote sessions (zyc-bit on X, #4546)
+b34e9f553f3d43735096b2c8af7712120a81ad70	site: an AionUi docs page in en, zh and ja
+fc615339f0e1ecdc97f51ead8ce3ab4eeca4a20e	provider: Alibaba Cloud Token Plan quota read with the account's AccessKey; intl Token Plan preset (pppMathew on X, #2940)
+319753d892dc535f8fcc9174aa3256323cb0ab5a	gateway: a key can follow, force on or force off masking (y0ngb1n on X)
+db58a88a83b1ad46007ba9c0ad64d26cb275ae0a	gateway: a request masked by another build with the same settings is not masked again (Luxzinw on X)
+60fde6fb1a15c91585548bad80351721ca74a25a	library: an MCP server holds several accounts, one in use, switched in place (Elorynth on X)
+fc051192aa0297c40efe0a9a21b0f2e684d19900	site: an AstrBot docs page in en, zh and ja
+2bb2011621a54a656635bb0abace98059c2bd15a	gui: env lines pasted into the Add sheet or a key box open a provider (WJaunita45604 on X)
+4b1f3eca4a6b1baa57ce61addc9bda45e0f87e81	usage: a ZCode call magpie routed is not counted again as a local session's (nori_tsukiji on X)
+8bc46b407aedc9a943ffde1a9551f1d05230be65	gateway: tests that an overloaded Codex account fails over to the next, by every door (Coordinate_siwu on X)
+12610cf2ffc3578f5dd8202d701cd803b99390ec	sessions: the Usage page's list leaves out sessions taken off the list of an uninstalled agent (_SekiBetu_ on X)
+7e3e0fec4f35338199b7e7e3593b88e47b88ada4	gui: put agents back as they were when magpie quits, connect them again at start (tudjam17795 on X)
+1751eeaf1955641edfc29522b2a9f04d8c9accc5	LESSONS: 11-11's reds from a shared list, a process-wide byte count and -run of a package's own tests (#6165, #6178, #6187)
+7e8214d60a3c2765121da04f138c8a877f922eec	tests: four reds on main from 85e6ec540, 5a475f90c and 0706d7a35 (#6187, #4457)
+7b9ae7cf9cc51a07746d98edf88fbf63bd9b3244	agent tests: Pi's group entry counts the group look-ups, not the process's bytes (#6178)
+e7fc84e96436079bb92c8f5f808b751aa543e4ae	site: a nanobot docs page in en, zh and ja
+fe20e4dbd8ebda5b2eef139440d6eda8058a8bc4	sessions: an uninstalled agent's sessions can be deleted and are not offered Resume (_SekiBetu_ on X)
+535f0dd95f2ea8c8545834822416c8db3c45397c	gateway tests: reservations crossing a window skip total, which has no boundary (#6165)
+af3334533dee4587ba97e10b69f58e3a7fc7e430	catalog: a Gemini models.dev doesn't list yet takes its generation's window (stockAAAAA on X)
+d3aecfe9581a0e543a8e13cfcd423e109c7c3062	test models: a plugin model its vendor queued answers OK, saying the queue (Mr7Faith on X)
+c433147923e1eeeef2bccf23b6515545fddffa05	site: an OpenChamber docs page in en, zh and ja
+60559ee73accdbe7167f1df5665382c4abc10d94	lessons: 85e6ec540 pushed a stale index over six commits
+7d8b3f7f1fe00e2ad0581a80e6ceb4f593e628f9	site: a Craft Agents docs page in en, zh and ja
+b52c711142a662fe18fedf5a80cb1e4aa94bce62	Restore what 85e6ec540 reverted: it was committed on a stale index and took out b587eb306's and earlier work (webview2, library skills, opencode endpoints, quotas); this puts the tree at b587eb306 plus the Paseo agent only
+85e6ec5406034f2cdbb347615ef92929ae784747	agent: Paseo's Claude model picker lists magpie's models (@TheMist016 on X)
+b587eb30690046a8cd3955e7cca01949af776a21	claude: a summary request branches before its call's line is read (#6128, recih on X)
+12cd456f2c1de7aec845ee39d8f66063699ccf5d	library: Skills > New skill makes a skill of the user's own (josephBenchap on X)
+fb6b4de0a90a27292442fb23b92604d0a269e576	gui: a WebView2 that doesn't come up waits for the old profile lock, then starts again (@ljlwlcz on X)
+5a475f90c3f2f74bae2653088a88d2040aa8e1cb	opencode go: each API goes to the endpoint Go's docs name, Gemini at /inference/go/google/v1beta (@jd04063221 on X)
+93b855d90ef3e71df6b733ea31f155813e33fe0f	remote quotas: a card is wanted by its whole provider path, not its first part (748975219 on X)
+628f8fd8408b4985e31cb7a9837180daa4d41715	gui: a plugin page's script hash is of the bytes served, not of the body (zhangly1 on X)
+bbfa8501fb8e46941edaed9df63a4386551269a9	lessons: 16ed1a952 shipped a feature under another commit's message (#6162)
+1c95c87c25916cd8f8f368d9239142e21731a17c	cli: POST /api/plugin-pages/arrange is named as the window's own (#6162)
+e6fe481b3da77eb3a32581bc0e071557b7617c8e	site: a T3 Code docs page in en, zh and ja
+9fcf6f1fa1fa27a60f6d753cdc3a8aa84500253c	gui tests: the Sessions files take the speed note, the in-use ping and the agent menu (#5947)
+efdca11be3398b6d369ca1d24fc54ea03cb9b592	agent: Pi's group entry keeps whether a member speaks Messages across polls
+7cd8bfc56f5e9b3c7f91ce7ec1f027b184e03986	sessions: a page with no session's speed asks /api/speeds every 5s, not every second
+7a606eecdcdb6db57b9548f79f1c94812d7622a8	site: an Obsidian docs page in en, zh and ja
+0706d7a35af4f9d2e084f758688a253bd7c04850	usage: a ChatGPT card has an image row: used up until the refusal's reset, else unknown (#6160, hqqqqqqqh on X)
+da169135a01fa5340b469a13d12745386bc046a0	usage: an empty page says session files aren't read yet, and allows them (simonzyzy on X)
+f5124ea1792e1e82e627d5ee51b5d6c41fe8d9f2	library: a computer that follows the server says its changes are replaced (JiuLiaowkvn on X)
+0983bccc90d2256132369191a970446db4e0bd01	LESSONS: 11-11, a red on main fed with comment cuts instead of owned (#5918)
+6cc182339add1772de9a6ed8c490220e029c2a4b	gui: the core's budget counts code, not comments (#5918)
+7a1414f0cf889aba9d20302ad2f3bc1bdd387fe0	site: a CodeBuddy docs page in en, zh and ja
+8016205e3f927c5cd23433b223fd12f656177e2f	provider: trust a self-signed server's certificate by fingerprint, for Remote magpie and any https address of your own (Zhangzhangi on X)
+fe5a0cf6d3bbffc4541ec55cf54210071b1f3495	gui: the nav's groups and masking tabs fly with the rest as the layouts trade places (#5434, invzhi on X, patch by ggbdpq)
+466cd4809f4eb5591d1f801fe9978335e866dc7e	gui: a plugin page's Copy picture works where navigator.clipboard is missing (nivekxft on X)
+f3cdb03c8a8282c295f360a26838f4de637740f1	agents: a Claude Code kept in another config folder is a row of its own (BieJian21872 on X)
+19782923c59f563c012060dc5a3aff7934d7877d	codex: the compaction magpie makes can go on a model of its own (0neB1aze on X)
+a3f4aab12e8b7028fe43bd7174af666853bce497	routing: a Claude Code request's row says whether it ran in the TUI or as claude -p (Anotiaww on X)
+98cff4b0d663d3020f974b82503f72404c48a30a	gui: Claude Code's mode is one row, and it switches in magpie web too (Anotiaww on X)
+9786dd507ce0fbdcb1f9edc52a8eda28723b6229	site: StepFun and LongCat docs pages in en, zh and ja
+c9b1a708dbbd22491a66be479f972e338b447c80	provider: a test that Kimi Code's month ranks keys whose 5h and 7d tie (0xBCD18E on X)
+949d705048612932c35c7c6920801db1e88736b4	lessons: 11-11, a -run of a package's own tests left its guards red
+16ed1a952486e890ca14e143675a74de881c112f	gui: a setting's hint card starts at the pointer, not at the row's name (mmmg_btc on X)
+ab5824aeeaca1ca9a6a138cba16e0b49607324ae	gateway keys: a limit in total never resets by the period, only by Reset usage (Cyrus_4433 on X)
+d1a2e92e897204abba92889f65247707898dd235	gui: a setting's hint card starts at the pointer, not at the row's name (mmmg_btc on X)
+f5492028084afe111eb057ce78da78b439e00745	gui: resetClock's comment cut to one line, the core script budget back under at main
+52041e6bc53c1f001df55942660bc222b21c18b6	gateway: a Team workspace's third-party refusal ("draw from extra usage", no "your") is redone as claude -p too (#5645, pidal20 on X)
+2d12e827405bfa207df1b8770e15196912080a47	site: Huawei Cloud MaaS and Xiaomi MiMo docs pages in en, zh and ja
+24123d47ad9b714931a29133ce863d930764ef43	gateway: the Grok reasoning test says which requests it got (#6154)
+fcf1a8c0552b9aebb8dc784508467c504d2e24ed	gateway: the listening test waits for the note, not just the socket
+50ce30d56e55cd458785ec0fcb8746cfc811ac28	gui: times follow the system's 12 or 24 hour clock (iXerol on X)
+3f81fbf9a83ca6e386b2b2ed15f34e58aa8a4835	gui: plugin page inlining compiles its regexps on first use (#6145)
+ac6db89339a9e83fd42f02ba9740090ddbf6185c	gateway: a Grok "usage balance exhausted" 402 rests to the spent window's reset, not 30 minutes (@justacati on X)
+7bcb1619380117726af200733c4e06a9a4ef91a7	gateway: the MCP router gives Alma's Node fetch magpie-image: Sec-Fetch-Mode alone is not a web page (chang_lochuan on X)
+de10c667667613e2df718ffbed072204ada2d630	gui: plugin page inlining compiles its regexps on first use (#6145)
+817ccb56f9799c2d052adce34e81f240ee86dcca	site: SiliconFlow and ModelScope docs pages in en, zh and ja
+f94ece2ffa184e424f363b65ec7af308fdaf0e41	catalog: a relay's 404 "no channel for this model" on one API sends the model to the next too (equinox0253 on X)
+b1f5806cb3da12b2eeb4713d60560eab0c112bbe	gateway: Copilot's Gemini keeps a nullable union untyped, its Grok gets namespaces flat (yuushabu_buyinn on X, #4374)
+6b45130829e0098da261ac7db2d7dce609bc7dab	sync: a plugin removed on one computer is removed on the others (dolacmeo on X)
+a99abe694b101b8c663b12c9e4058420c53f962b	claude: a summary request without its pending call branches off the waiting run's session (#6128, recih on X)
+b4fc29a6e4e89b128df9254f4e5f5824553eb133	gateway: a video reaches a model that takes one, on every API, and a group takes its members' kinds (#6135)
+a913464427c89f46c029ab1a9bc30f21e4c24db7	gui: a page's asset call lives in pageshare.js, not the core (core budget)
+55dff77b4d96a5197eef072003f8224b5e5658e0	gui: plugin pages load behind a proxy that signs in by cookie (xuanwo on X)
+c4a9856dfb15ff61c8c81355a3590ad42bd46a04	site: Tencent Cloud and Baidu Qianfan docs pages in en, zh and ja
+20676472f379605d45249a65948337e596629794	gui: a card that cannot be read keeps its reason in the tooltip after a refresh (FangChangBDG on X)
+16e4957dd2ac9c9bf8f37f624b7cbd337e3d1e32	site: a Volcengine Ark docs page in en, zh and ja
+307b16b406b0b43afe73a925f235cd6e59583716	lessons: a pool fix keeps its siblings past a collection (#5990); a release step waiting on Apple has its own limit
+3d8510f324cbe31b074e80fc6998154938021584	gateway: an image Gemini doesn't read goes as PNG or a note, not a refused turn (fwxkogaia on X)
+80e4856803cec26dd11419d337cd4f482c22c81b	agent: an agent's command in ~/.local/bin is found on Linux and macOS too (Xuanwo on X)
+d3c33f7dfd526dd5a3922937abcc68d14b708eed	site: a JetBrains Air docs page in en, zh and ja
+6b31147b63ede1c5d78d5237914d6f94eddd889e	dirent: getattrlistbulk's read buffers are kept past a collection, not in a sync.Pool (#5990)
+de13afbf6f1eb652264fc40b3d56731df02728d4	gui: Test models draws with a provider's ticked image models (AlphaChatFun on X)
+fb437c68cace481815c4129901b70a1407ed01c9	gateway: Copilot's Gemini gets tool schemas it accepts (yuushabu_buyinn on X)
+d924a0cbe702e03a4b3e10a4ee4d7fe48f18484b	site: a Snow CLI docs page in en, zh and ja
+f978d0bee4830b28235257b8e0bd539b29d0d2ae	library: two Windows-only reds' tests take Windows's own folder and fake (#4115)
+e3e774be7a011da92e1e8c8dcad66fb273c6f2cb	agents: Claude Code's Co-Authored-By commit signature on or off from its settings (9_bishi on X)
+967fefcec6243fd9b689162b422376e5996c5a31	gateway: a key can be set to a service tier (JackyFill on X)
+4cc20f93c02790ef936dd5c0284b2060475bb3e5	routing: a group says whether its requests are masked (1dwsdqwd2 on X)
+c36202ae5d37560b9c82617f79e1047ba3441001	routing: removing every found group turns found groups off, so no new one comes back (xwang_sh on X)
+b0b995e085982f29338bf99b31fe387a4a5333be	sessions: a ZCode session is named as the ZCode app names it, from its task index (Flandern1211 on X)
+f10c546dbe9e0cd19c425b97cf472f4bd2cebc1c	site: an Antigravity docs page in en, zh and ja
+1d60b165c30a16bbdfb7fc9933187b3d33f539ee	gui: the connected Hermes row draws no control for its other profiles; each is its own row hermes#<name> (Norethcy on X)
+745d209dcf5f4d9b7feee416e1848e33502834e6	usage:day takes a from: a week, a month or all time in one read (HeheLi29136651 on X)
+a94468ea5ee2ec9d88d70612673f489b489ee8e4	gui: a plugin page behind a proxy that keeps no Host still loads its scripts (xuanwo on X)
+22f2759d71f7b7220e14e8fb4ba7834f4da934ef	gui: Settings › General › Sidebar pages leaves pages out of the sidebar for this browser (youimark on X)
+772d502ffd02b703abbd348ed4e8c7ffb1219bec	library: updating a skill from GitHub spins its button and says updated, already up to date, or the error (zhexuanliuoutl1 on X)
+bee9a7200f34ccf958a333075d0def521ec068ca	lessons: compare paths with links followed on both sides; a test's path in its file's encoding
+ff11275ae28b22faa3b28b133b34fb12c925da71	library: the plugin test expects ${CLAUDE_PLUGIN_ROOT} replaced as written, JSON-escaped (#6065)
+5710283da5c7cf05a65bfc56a5e83580c43fc9d0	settings: a hint card's text lines up with the row's name (mmmg_btc on X)
+8718e0427db8fcc3faab7326aa35e1f8a259745b	settings: app updates get their own proxy choice (moonlityu on X)
+a1961f5ca11aac16d9127f36f8d479f197b7b719	library: winget's record folder is compared with its links followed, as the rtk path is (#6127)
+961427f1226b9a10b2afd272df1bdc799a7518fe	codex: the ChatGPT app left on "hit a snag" after a switch off a used-up account is reopened without the Restart tick (RealZeroP27 on X)
+508bf39eaaae67ba6d03604afcf6acea1d98a66a	site: a Cursor Private Inference docs page in en, zh and ja
+65924a8927dcada978fef051c7f0fc52cb076d70	gateway: Codex's commit message and PR text come back in the shape its schema asks for (makenxis on X)
+473681412c061a36dfc3c9659130086b9b2a6124	site, update: a Range of a release file gets a real Content-Range, and a bad one is not a failed update (JohnnyN70389377 on X)
+8af7c27fff2295dd78a45e14798c7974e3f7c6be	library: mcp add takes header=, env= and timeout= as settings, mcp set and mcp show (Abandon332 on X, #6111)
+52a37b75f7fc7b589fac2e2f2d16ad933b767a4e	gateway: a Muse subscription draws with Muse Image on the Responses API (ljlwlcz on X)
+aebcfb93f7b324f2e9c9ddf1c913c27130ab08e1	providers: GMI Cloud is a preset (aiandcloud on X)
+90e7b37fb4c744e599a1411a2aff5c6178178843	update: the updater trusts roots named in SSL_CERT_FILE, SSL_CERT_DIR and NODE_EXTRA_CA_CERTS (CuteOmega123 on X)
+7050da0a4c7282e360909e2ead6972a081c5b9ce	hermes: each other profile is an agent row with its own skills and MCP servers (Norethcy on X)
+df376aadbfb4cae2b4affac7e9b9e556553e05cd	site: a Pi docs page in en, zh and ja
+31f75dddacab4b7066c0f7036f374337612e12fd	i18n: de and ja say a placeholder once where their English key does
+cc588e7829c18f992b0e3b667348ecc53b4a0306	keys: a typed balance may be below 0, as a key the vendor let overdraw reads (AlanWang1027713 on X)
+ea7afbe989f90655f3992f2218eebcf65ebe7040	lessons: a new route or field runs the guard tests that list them; a second fixed allocation bar
+164826d8b69500b19f025d82ba578f716a664260	agent tests: a settled dsh round's allocations are held to the same round over fewer models (#6118)
+4999cef657284508b2288321cb608116ef45ed86	cli, gui tests: context-cap's usage line lines up, and ContextCapAll is kept (#6103, #6104)
+dd884058e7fb8fe64098c30f8a0269d2e69e3727	plugins: a Discover plugin's README comes from the copy usemagpie.ai keeps, before npm or GitHub (River_WLan on X)
+5c02be05b87719baaa84d569cbc2930fa5943fdd	agent: agy moves onto the community agent-agy plugin
+ce0960b4ab12d6117a53a3c4dce4c5d55b975e1a	usage: a first Requests build reads with four workers, not eight
+8fe720453b9b4a6d45ed69b6d53297269bcd808f	pages: a read of storage the sandbox has none of no longer breaks a plugin page (nivekxft on X)
+fe8c05e0c847ebb8c089ab930d0f9007d48dc23e	agent: Claude's model variables hold Anthropic's own ids on Claude Code's own subscription, so Desktop's Code tab stops failing WebFetch (iryan_sun on X)
+2270eb0bdcc08ae6be894db01a058c0bbbc5002d	site: a Kimi Code docs page in en, zh and ja
+5a9b5720da200a988c5b94b8e4344b3c0a5a23f7	library: a Remote magpie's skills and prompts can be used on the client (KoiLx0 on X)
+6c95722da6a0db1f82156d44054c3c4176da4317	agents: OpenMausBot's row draws its real logo, not a black square (HulaSup on X)
+2c05df52b1ff57e88d8df4d36690ee3d52f63142	gateway: a relay's 503 "no available channel" on one API sends the model to the next (equinox0253 on X)
+852b5da5addc15054461868bfa434585f6716445	gui: Claude's short prompt switch stays on one line, and a row's card shows at its row in the editor (Xia5ai on X)
+150646bd0df2305bdbeda0fb673a766a0960c4e9	cli tests: context-cap-mode and the memory review routes are named
+a3900e46f1e65128329e6be14a156ade49e9377b	pages: a read the sandbox shuts out, or an extension's error, no longer breaks a plugin page (onducoder on X)
+3bb9575dc36926954a343a1cb9bb7f141a918b89	library: an rtk.exe in winget's folder that winget doesn't list is upgraded from rtk's release (netube99 on X)
+7a8346099cf283e43bcbe6cab6b42913a9fef5a3	cli tests: Settings › Models' Quick check route is named in notYet, as proxy/check is
+3886b13d52089d130903118e8e50cdd403ecd75d	site: a Qwen Code docs page in en, zh and ja
+b72d63adb7660455247d73274db90e3768a7e40f	site: put back the worker 14be7f69d overwrote with an older copy
+612dc1956fc70ca9d1e001cc77e53b0e6fd4f412	agent: BUN_INSTALL is an agent folder variable; TestGrokInstalled's fake is not an MZ file (#3548)
+e48753f7f4ff9330153f72c7ab8c04e4c0759efc	gui: a right-click menu opens at the pointer, not at the row's handle (mmmg_btc on X)
+2c644da04084b4efad0f314fb57cdd8cb50c181e	settings: a Quick check tests image, speech, transcription and search with one real call (EV_John_Liu on X)
+7b97e69eb39b1428cbbd6acad940be038d01050d	sessions: a Codex Desktop chat folder is a draft session, in the same group as ZCode's (Flandern1211 on X, #5769)
+82f09e3248e72f621debdd6cfb15006fbf0151da	sessions: Codex's leftover review threads are no rows, and its one-session folders are one group
+e0cadc3124350f3bfc2a17744555325574b97bb1	memory: goes with backups and sync, and suggests what holds everywhere or is a skill (P5)
+14be7f69df604fcfc9fc137b7269d58cf274ec15	plugins: Discover's list comes from a file CI builds, not GitHub from each desktop (River_WLan on X)
+bd6a016156b968f08caa2f2f5933c01c6b9752cc	gui tests: the key models menu offers an empty provider whole
+a6e5abaeb6a5fdb70312051fb44692264f5d8f3b	gui: a gateway key can be allowed a provider whole even while it serves no model (CoderCCz on X)
+bc59aefd096c0d11ea0a8bdd9ac47349030ec718	LESSONS: 11-11 — a cache key that rounds a field, a context a stopped timer keeps, a fixed allocation bar
+c1b8010a2ce1b37fc1165652d03ac6b579c089dc	gateway: searcherModel's allocations are held to its own 4-model count, not a fixed 50 (#5123)
+8b2fb6b082663d3672578d527d0a7bbc394f2223	budget: a kept window is reused only for a limit that starts when it did (TestGatewayKeyLimitCLI)
+cfd49e36aeba5d4ac0e4f712807b620bafea5046	remote quotas: a Remote's cards follow its enabled models, one reading per account, loops dropped (748975219 on X)
+fc095a384e069e9a3c5da48c53380ba8398235f3	site: a Copilot CLI docs page in en, zh and ja
+d78d853a4e97b677138ccfa2a965748430e2b316	agent: telemetry off for Crush, Kimi Code, Goose, Pi and Cline too (daoche_wuzui on X)
+9f7728284b6784532adf40171a24c1cedb182f0c	gui: the warm-up reads both ranges' stats in one pass
+0c44b9ece4fdfebfc9a2f5996b39fe6a837e5d7d	agent: a dsh round builds the provider catalog once
+1ccacad63281094de8a3372d5a507d38f9969e5c	agent: Obsidian is listed only when a vault has Copilot (iEthan333 on X)
+e1a22264057dd68087a56703bfe6cbb468af2a21	library: EverMe Memory and Nowledge Mem are offered in the market as memory sources, added in one step (OipsAnthony on X)
+d62220d43eab49cbf3781dd042320930afd2935b	gui: a proxy's web page regexps compile when first used (TestNoEagerPackageRegexps)
+f5e1b109138120eeb4683dffd51c74d10b6bc91b	settings: longest context can hold a model's own window too (WJaunita45604 on X)
+032340056e2347dc5e5684cd04135078aec27a46	gateway: a context kept after its handler returns no longer reaches the request's body (#5250)
+69453574d7e16441c98b40124c06189626faa135	docs: a key's usage cap (@wanggenjidev on X)
+a46c90e7c366a08c2a645a6fbee62ea4a8804482	providers: a key's usage cap is set from its row, as an account's is (@wanggenjidev on X)
+4a7d222dc85208d40f439db23832532f4c2e846f	providers: an OpenCode Go key takes the usage cap an account does (@wanggenjidev on X)
+08a852a369fd241c76d503c9a167a4f78739cd8c	provider: a model off for an agent stays off while the vendor's list lacks it; zcode min 0.1.59 (WJaunita45604 on X)
+198ac57401e65691a7931e88731f361804f17221	site: a Raycast docs page in en, zh and ja
+d936be763920589e789eb0c098af71d3394d827c	usage: Claude's card shows the extra-usage cap and its spend (Shinji_Zl on X)
+0052c860e0426d26be1318391003a97e81705dd9	library: billion-context installed with bun is found on Windows (Zerenjie on X)
+465e9f721f71b8cc31b1e3f62bf237f1a212fccc	gui: library-bili waits for the sidebar's sections before it picks a tab by place
+29d37b4a6cba2ac94f8125e22df7a60a9799966c	gui: Library's sidebar list is in sections: every agent, one agent, magpie (@ConatusMoon2222 on X)
+ce0cbff6168c909130862f30f4e921ded0901654	netproxy: an IPv6-only host is not stuck on IPv4 after one IPv6 failure (ZeHeaton23141 on X)
+d8b6a2f555553aa3cf7470187fb074cea1651dbc	site: a Crush docs page in en, zh and ja
+61a04f42a2f84f282fdc93d14ee5f6fbb888b92c	library: a project's Skills menu groups the skills by source, a heading ticks the whole group (Elorynth on X)
+aa2ea5c906317715d219aff58b4f239c8ea7c6ce	agent: Claude's main model is written as a tier alias, so Claude Desktop on a subscription no longer sends magpie's prefixed id (iryan_sun on X)
+b39a793c98977ef4ec72efd64e886fea49f218b3	codex: the Codex app, left showing fewer projects after a switch while it ran, says to quit and reopen it (linsm66 on X)
+4ddc150c664c574eb15a287bfd4068df3ea36c02	gui: a hover hint beside the account switch says how it works and why it is the agent's own use
+e31625f641e5e14b2bad456285a74b4c3944ec21	gui: one helper builds a lib-switch button, one a button that opens a menu
+fc24a891834c40842282b5c13103484b0c6ed3d2	gui: switching the agent's account is a switch of its own
+8a3dbf0232f19f700615fcb2f92872cdbaf16a98	gui: the accounts list says what magpie does with the agent's sign-in
+ec7596581ed40408b99881d373673987506341bd	site: a Zed docs page in en, zh and ja
+1315ac7d99bff81b4d34c87d0b4e5853f2f98bdf	update: the first update finds a magpie without gateway.json, and a restart waits a bounded time (ljlwlcz on X)
+059d995d569eb87824fe3e7c574d571ff89704f1	gateway keys: the list reads the ledger once for all keys, and a proxy's web page is said by its title (aiandcloud on X)
+1ae22415387b832b200dc489b764c4b22c0f4bd9	gateway keys: the model picker offers image and video models (aipha2025 on X)
+a3d2a85dd3803a3b8208d40fe5f61e8e63712e62	site: a Droid docs page in en, zh and ja
+b42383e6ca7c9ad7e2c33088b23133e310dfc93e	lessons: a new route or setting runs the packages whose guards list them
+dd3c9042c5fd9068e5a01bc0e51bbf0b3ae9435c	tests: the saved proxies' routes and settings are named in the guards
+61a93b531fce9a7bd4c08f90f55cbe30314942da	gui: the core's scripts back under their budget, by a comment cut
+c1a0726369d0f446a58d8f8fd4ca91d55eeb8fa7	tests: context-cap and the catalog's model list are named in the route and settings guards
+58fb070953ab8b5e542aacbf90cc601e710ddeec	settings: named proxies, chosen as inherit, direct or a saved one anywhere a proxy is (@tsingchao on X)
+d7978141bbea9c86a81d4a28002211adacb9cf8c	sessions: WSL sessions go when the last agent in a distro is uninstalled (_SekiBetu_ on X)
+245f07b19e44c33df99acdce5653d38b168342bf	agent: the pages that poll name rows from a list built once a while
+5399c337280c4a4785f5a8e9ad8368ded0acd9d1	healthcheck, update and status find the running gateway by its own record (ljlwlcz on X)
+156861b3a2b6ba2b082dd40bb048e6495306317d	site: a Goose docs page in en, zh and ja
+cc659c7559c2d915b043ca7a5ea87ebdac7f8db7	library: Instructions reach MiniMax Code and WorkBuddy (lysyscy8 on X)
+a982f3413076830b9f755ac9652ea9885da04b93	plugins: async gateway hooks get the request's kind, subagent or not (ahwulv on X, #4655)
+4df5256db8ba5bfd2c0536017cb5003a13159d9a	plugins: a plugin's page shows its README in the UI's language (ahwulv on X)
+8aae124b0257a2b9c22085f9c7171574281ec48b	gateway: Claude Code's tool-list notices after a result are not the user's message, so a steer sent with them reaches the model (magicalaciw18 on X)
+914fcf59b03a182de4bb28239b11b3a3ee9c7a8f	gui: Sessions' Settings › no longer scrolls the whole window (kalicyh on X)
+d1b4eff5aa21500525f984e2a2e961c2d47fbc99	agent: version detection and updates for agents installed in WSL distros (mewcoder on X)
+6d15f63d52146fcadccef30c9777e45051bcd11c	site: a Cline docs page in en, zh and ja
+7476328901e9c9236446640e9fbd33fe67930a6d	settings: one longest context for every model (WJaunita45604 on X)
+eb56de0b590bd93b56e2fa2c12d9eab713a9c073	gui: a model's Same as can be picked from models.dev's list, filtered (timfang4162 on X)
+0378c101876818dee2e47ec32ecef5aec7a30ec7	lessons: a patch on an open red issue is reviewed when posted (#5433)
+855b97a4076fccb90b5b8ba0969bd7723cb30b53	library: an MCP call's stream is open before its request reaches the server (#5433)
+2f7bc20e0e499de94667ba4868d3a65b71e2076c	site: a Hermes Agent docs page in en, zh and ja
+1f99f6f0b54a0627be425c09af31260705c16857	provider, gateway: a backend that only streams is tested and served (Cyrus_4433 on X: claude-relay-service "400 · Stream must be set to true")
+0cc91af3dbeb06e7b90bc338e4bbba4854baa5eb	agy: magpie's models go in a settings file of its own, so agy's remote control works (baysonfox on X)
+9cdeb485bb452249849e9b371a2019df1628f8d1	gateway: a limit that names one model rests that model, not the whole key (WJaunita45604 on X)
+89f66966d9aeca6b8e431470e1a3d49398e9a634	release builds: the UI's files are packed into one zip, ~5.7 MB off each binary (@ZhangXiaof48473 on X)
+90a028d2c12e0cbd47aaea38390cce4d6664b8b6	air: JetBrains IDEs get a Magpie agent for each running WSL distro (yanghonghang on X)
+5c05ac41b9e6680779998e563287dc85c9d7f2da	web: a LazyCat sign-in takes no peer on a public address; the manifest lists /magpie-ca.crt (forgetable024 on X, #5987)
+4d9b798d5046229836e89973722c81dbcbf26a4b	web: a LazyCat box's administrators open the page with the box's sign-in (MAGPIE_WEB_SIGN_IN=lazycat) (#5987)
+db4da33bc6ba403d674bc55d6932156c768ff0fc	gateway: a LazyCat box's X-HC-* headers go on only to a provider whose PassHeaders names them (#5987)
+83145e8d1d1a94be626f71ae7e5a1cb69c2affe7	site: an OpenClaw docs page in en, zh and ja
+88c417392e68d6e33f5149be2eac615088a23075	usage: a sortable model speed ranking on the Requests tab (@flying_crp on X)
+bd60473c5235c2baeb8b1524d40449221a2afcea	gateway: the MCP relay gives up a request body that stops moving over HTTP/2
+e430e2750045fe5a0012f6c57bdc5bf22d5cd93b	gui tests: agent-bulk-visibility and agent-disconnect-preview leave the window's in-use signal out of the writes they count (#5982)
+28ac12bc90b3300654aa0d55c2fdc7b4987ea0a6	sessions: a pass's prices build the providers once, not once a model
+f6c24c6809dada7ba20cd205515a7918eaa5c1e0	gateway: a request body that stops moving is given up on, and its connection dropped (@imty42 on X)
+71a68639b0c936746192c8041292af3af1b958b2	sessions: every Claude folder's files are listed into a slice made at their size
+2901df6eef7650aa475012a80ceac51586831886	site: a Claude Desktop docs page in en, zh and ja
+d5f61591093f9db23a4f54dc62184db658e6399b	usage: a test that a failed stat keeps the log's last read (f2039c13f)
+9cd4ef6a19163d8274bc2dec43ccf43ba13053ca	sessions: an aliased range is named once per change, not on every 10 s read
+296a9292c79ddba493ee8b46e03a332ea8fa658b	claude usage: a first reading that failed is tried again after the wait (@simonzyzy on X)
+f2039c13fc7ecbc0b8847082228779d21250fd98	usage: a log that can't be read but for being absent keeps its last read (@simonzyzy on X)
+58e541faa9f393002f6efb70e6650d7e1a8f546d	sessions: a session file whose stat fails for any reason but absence keeps its last size and time (@simonzyzy on X)
+c8f6076796cc4caf6b6744cdf74c938c7bd346a2	site: a Cherry Studio docs page in en, zh and ja
+76d6296edf668e8a10e2abe02ee01ae502a4de65	gateway: the key-slot keepalive test skips SSE comments before the first chunk
+28a79bc33a1b0b9beb40addf34809be63eab7841	gui: the gateway-mode stats test holds its clock at a local 00:30 (#5690)
+e12244aca4ec269a02e768285dc18193b64bba6d	sessions: a folder that can't be read keeps its last listing, not none (@simonzyzy on X)
+328dc97e28d5f7016d2991364d2fbcfdb920c538	dirent: Each lists a folder with nothing made an entry; Codex's idle check uses it
+68d1fda92b93eb73c5de59ae992efa01a9ccc0bd	providers: GPUStack, a self-hosted model server, in the Add sheet (tayedexuanfeng on X)
+ae449f8e4ffea750d05123389a672ea9fbed9538	gui: the sidebar's tab lists give each tab a mark of its own
+f4873c8f6524c2c342391f08a0ab5b67345ea233	provider: WorkBuddy's plugin min 0.2.27, check-in rewards say when they lapse (cdredfox on X)
+b5adaa8bd96c644d928e7708ddfff4375a1f4c39	provider: Codex's idle check reads a sessions folder in one listing
+32d65bac7ce0c35641740c23ef2d09505cd5a9ce	middleware: gofmt points.go
+92c798aac5f5507c3e485450c911e535ddb45889	agent: dsh's models are built again every 30 minutes at rest, not 5
+4167419abf721ab1f68f633e998d1da43ab6d0b7	site: breadcrumbs in every docs page's structured data
+9212185a73e850d846be1c7ee48ba537f5f3d7d5	gateway keys: Model names is a row of name and a picked model, not a textarea (tsingchao on X)
+bf0a1252fab5e7a2086ad26d3ed87d0085599ece	codex: the chat open in the Codex app follows a provider switch (hubo31377762 on X)
+26d1c5619a62cbe633dcbd96f9ee4c7253302345	sessions: every Claude Code folder is read, not only one (@fivesmallq on X)
+9f2537f26f28eb0110e06fcff8be16dcef4eb487	middleware: the onUsage queue holds a pointer a row, not the row
+b50910fee5bafd5d0ba019270ad412a725431afb	LESSONS: a new file's name is checked against the tree first (8fa91a852, 1c3056a2e)
+1c3056a2eed64d2fc20c7c0fa3ba3e2d12cbdbdb	agent: dsh_idle_test.go's stream idle tests are back
+8fa91a852048de02b1d61b41d1321e8a51a55848	agent: dsh's parsed entries and patch lists go when idle
+d02bb81788113518bb7deda0f3cb8cb619ae3854	usage: Codex's effort before the last few days goes when idle too
+c8bb0f2f26c84f08be687bd5d3d8d45dd8880ab0	LESSONS: prove an access list's containment per pair of entry kinds (08cca7311)
+08cca7311413b7f51185296490da5c35c8480c79	gateway keys: an issuer's re: pattern never covers a glob it can't hold
+0d0462d4a27f8963c2f5c05fe217c74b564aa42f	gui: a Presets menu in a provider's Headers fills in what a common client sends (l3123109756 on X)
+ce5e5964db7c9893d4d8d1ee402f6b931bd5adb0	gateway keys: model search box, re: patterns and Model names in the key editor (tsingchao on X)
+bf4d8f3e5df90b1e297a8b0d3181d049208c83d7	gateway keys: a model may be a re: pattern, and a key may rename a model (tsingchao on X)
+8d68b5f219dc22b803885db838ef8ef8edc3e36d	usage: Codex's model and effort answers go with the chunks' caches when idle
+0bb991b0dabadbc6920ae3425e7b104536fc5a06	sessions: Claude Code's copied-session ids are kept as 16 bytes, and folder listings go with the idle parses
+2b825f69da893171957c0a06c5c62ec190032e16	catalog: the loaded catalog goes after two idle minutes, and the shipped copy is not kept unpacked
+edbc700dc3836eb5d6c03e079a063ea6f1ca22cf	agent: dsh's round keeps the sum of magpie's models, not the list
+d681ad016e05381b947d7f7f6f68220c10a06546	site: docs titles say what each page is for
+d401c259510ea2237b5e413dd992b925a7ef70c6	usage: the found-group names hold the catalog, so a usage ask no longer builds it again (#5978)
+9522288b13d7cd68542c7b261bc2d722e082ccfe	groups: WorkBuddy AI's deepseek-v4.1-flash-sg merges with WorkBuddy's deepseek-v4.1-flash (Kts6M2fwWN43967 on X)
+87dfc0d0b8f97a2ff540308007658c428b79584b	lessons: 11-10's package-level regexps ran past the root package's guard (#6020)
+a68f114d9e29db03c2a015dab8dbd8e5a24c6a4c	lazyre: the plugin name and export file name regexps compile on first use (#6020)
+d2a80b31731c6efbc9554c73d0b3e714d2d004e9	site: docs pages for ChatGPT in Claude Code and fixing common errors
+5068e46fb617919363d1858b8cd5e63af0985ff7	provider: raise ZCode's plugin min to 0.1.58; a coding plan's 1310 leaves the trials (plugins#438)
+966ddff2091ea78609c6abc4cdfba878d025a48f	cli tests: Discover's plugin counts and likes routes are named in notYet
+91d4eaa70ac51cd50e9212e8044e459a9f370f3e	cli tests: plugins/probe and Bark's two routes are named in notYet
+13a9f1263a982be90b06c812bba49cdc8eb60be8	plugins: Discover counts who uses and likes each plugin
+6873638126aa8a0f1097e59c277e65cda1ddc924	lessons: wait for the state a test checks (#6016); a WIP body is rewritten before the push (b9f8548d2)
+6fa02550afcb698421b6757ed22a352d8ce3c98c	gateway: TestServingGatesTools waits for the gate, not the listener (#6016)
+51da6f1f5cdde8097a6499751cc43f5fc5195582	gui tests: the settings-keep test sets Bark's server, key and daily time, which have their own route
+796f759e20e5057fa9d2f02a859e3e8e9da9a6d8	gui tests: library-bar-more leaves the window's in-use signal out of what the page posted (#5982)
+d77eb6d2367dde6adb65b5c7eeeeea050da263d7	memory: search by meaning, on a small model on this computer
+5d6935b11aebe937518a5e6ba1b07f9d50780e40	provider: the catalog the last request built goes once its time is past
+47e30d0e97d6311bd0d7399b71f3a12b61327898	gui: the Mac's title bar drags while a dialog is open, and the bar's middle does everywhere (ssuuuuooo on X)
+36b02474e029e61d3c990eb7d1aef6de8f4acb03	cli: the parity table names POST /api/signin/export
+b9f8548d2204d937a7afecf888533eb4495b1302	accounts: export ChatGPT and Claude accounts as Sub2API or CLIProxyAPI files (heyiwei5 and Rk1ngggg on X)
+3ebb1ba2cb420a5efd4b8d940a005ae8d464795d	gateway: Antigravity's refused lines get two zero-width spaces a word, not one after the first letter (shzutbi1 on X)
+696556e26cc91aaa4418141452488bfd17f12199	provider: Google Vertex AI takes an API key (express mode) and a base URL (Langanpaibian on X)
+faffb1e95b3fa07cddc5293ffbe2c31310b3c54c	library: antigravity leaves noLibrary, it has a target now (xuanwo on X)
+076ead5773f60bb8b2436c61c45ee95d9f1cb262	library: the Antigravity app is a Library target, MCP servers and skills reach it as they reach agy (xuanwo on X)
+0a4c2b29a52a6b990aed77a518ac25846b0a5cc8	gateway: a translated reply's reader takes its keepalive interval from the request (#5973)
+71c4ef2d071d9c837ae2ddcc6e26ba596d92ec66	gui: Bark push target for every alert, and a daily spend summary (EV_John_Liu on X)
+6d7862769337d07d28464cbb64e02f3936b4826e	gateway: an empty reply on two accounts of a model ends the request there (vhjjkkhg on X)
+72f2deebee170828b14ab8a1b5f8c60a648bd48c	provider: raise Grok's plugin min to 0.2.7, speech to text through xAI's /v1/stt (CoderCCz on X)
+6af54dc9a941131778705f6ae9204ed8b89ea36e	library: Claude Code plugins kept as one item, with a Claude plugins tab (FakeshadowzZ on X)
+036b691542b84b8f36766357b13a9bcc8ea04c35	agent: a kept model list past its minute is let go, not kept for good
+5df062f0f2f07c597e5db6837e7affde8d51960a	provider, gui: a Claude account with its provider switched off shows its last reading, or says it is switched off, not "No allowance reported" (Kunlin03 on X)
+1d41799f2a05c2580aa82ec366c17347769a30ff	agent: turn off every agent's telemetry from Settings › Privacy (OipsAnthony on X)
+6a81a3c62a264531c94d9999328dc01a5be7191f	masking: its head's Settings link is a link, and the head wraps before it squeezes the title
+418bb6c9e11b5e1e4d93495b38b63c3d12265cb7	codex: Show Codex's own models off leaves them out of Codex's own picker (iiiiiimone on X)
+5048a48d5c50be0a9cda2311ffaeb285d40a13fa	gui: a plugin's README renderer moves out of the core, to pluginmd.js
+e369bf77b4487755516d93de7c2eecb16aa25dee	plugins: Install is a thin ring round body-coloured text, with its arrow
+fd568caf7dd12eef783f47c8bd294c4b15d0fd35	plugins: Discover is one market, with this week's picks on top
+459405960b111414c6360c2f0f91be5962216ea2	lessons: look for a declined vendor where every agent can
+90f9f01a248ce8b77b377594790885ebefca8955	lessons: a route has three guards; a declined vendor comes back (11-11)
+6b11914dfb2cc3be5c9745300f1b5f67fe2583b2	gateway: name magpie's CA route for the one-port page and read-only keys
+c68b0726539060067893864339185c85c4ecb4e2	contributors: name plugins#601's author by their GitHub login
+c4da9a97dd542ea9434bf45fc98462db2e0ceb12	gui: the window drags from the title bar strip while a dialog is open (ssuuuuooo on X)
+a54dddd9671a0646708df01364882c38cbb2decf	usage: the request page's chunks go once it has gone unasked for 7 minutes
+40fbec7053ff0bcf7b3ff3e29fa8060a8e93f9db	contributors: review blackEvil217 with extra care (plugins#601)
+025123431c140a4988efc3d5c44546e8d73d16d3	library: add and remove a project's skills from the CLI (Sephiro_Lan on X, #5193)
+5b28e85999e9052959718c5272bf373783cc65c3	gui: the open-source licenses text takes the dialog's whole width (JiuLiaowkvn on X)
+db0f2f20d4dda003c153922a94932ab8d212d96f	lessons: a -run filter skips the route guard (11-10)
+20aff50d4f287178ec5d6a65a1e6aeee578b6fc5	cli: name the join and HTTPS settings routes
+4623f54190d8547dc4191f91e4ec23011c87fd4e	gateway: HTTPS for other computers, from magpie's CA or an imported certificate (zhangly1 on X)
+6c3f113cee0e47b917537a01b0ee156d52790481	routing: a rule's hours over give the conversation back; looser times (MinglunZhu on X)
+3a3d161fa02b432fc8188e56c24af5864cacc475	agent: Claude Desktop uninstalled on Windows is no longer listed (alien_jambob on X)
+b96847c3d9fc53280522f87a3c1b508c6d8aa157	gui tests: provider-find leaves the window's in-use signal out of what the page posted
+72e804d2b5a9be7e44c44c5553c3795763553f80	gateway: a provider set Never a fallback takes no other model's request (sonnnnnnnnnnnna on X)
+40cd70d54e65de5bda16b63dfa16a34fa7905937	agent: an agent behind billion-context's /bili/ lane still goes through magpie (33sczf on X)
+ee818e8bcefd393ef6fc8d9a6ba5b02eac8089b8	gateway: a Claude run reads its flags, so Message Threads stop re-sending every image (nylesssssssss on X, #5963)
+e053c337aa6a9111ba88c91016684554c0918ff2	gateway: join a shared magpie with a password (EV_John_Liu on X)
+87b3af7653a762868a8d2ac5e3c9e6be5a1ff349	library: a project turns a global MCP server or skill off, out of git, and its worktrees follow (WhyULose0 on X)
+b2b83d4f90da88a3a7cd9d5c1fce066e0c90615e	lessons: a timing margin that the host's start eats, fixed one test at a time (11-10)
+53db4fda65ebed111495af839f286ce83476a299	gateway: test a plugin's models through a Remote magpie (eachg0 on X)
+0659dc66fa20c46342e3c40c6215f12dde1f8725	plugin: the default-budget hook test starts the host before it measures
+c6bdce26fe267a01b70be68f87363e22f641bdf4	agent: auto mode works on every model; its check is turned off unless each model gets Anthropic's results back (JoyYoung2Lucky on X)
+065ca02c283feb5587d29b328dcd92aee5d60b67	provider: Fireworks Nexus preset, Nexus Auto on all three APIs (CNSA0422 on X)
+7e1858515b7255da2b0f0da6a5529b1ca70ace31	remote magpie: name its models by the provider serving them there (lcc580 on X)
+b9a1b4aa1d9f3ed0962806f8da43c66ab830a879	copilot: each account's own models, listed together and routed only to the accounts that have them (applemacssma on X)
+6bac8f8a59339bbc225cd905a9f1e4c8e210710e	gui: magpie web on a phone has a tab bar with More (geraldpppppp on X)
+0baa223ec9038f03a179744981bdcd5c68147b92	agent: Kun, magpie as a provider connection through its runtime API (zhongxingyuyes on X)
+388ca9ad45105a97d5d6718746c7f61a614cd94f	agent: Claude Desktop says how to go on with the signed-in chats on magpie (Jacky_yyyyyyyy on X)
+6a450c49827d08965d5fe164d94ce502587d1571	agent: Shelley, magpie's models as its custom models (on X, tweet 2120109384315658393)
+ca7a3929199bcc767759d514c780adcee8fea28e	gateway: MiniMax's image-01 draws on its own image_generation API (rocbomb123 on X)
+a1ba92ad8cd54480ac29fd97df4cc9c3d54b9019	library: a market of Pi's packages, installed and removed by pi itself (nineruiing on X)
+10c4dc109a7b17e1dad5193d5d907b592552cfbf	update: a restart by itself waits while magpie's window is in use (BESTLJP0412 on X)
+71075af726fe0bc9fc212d358b53a8d26e9b675d	codex: "subagents on any model" tells Codex V1 for a relay of the ChatGPT backend too (brethhbbm on X)
+10bef5fe095e9e06126d28daa19fa593f7610650	codex: every account shares one list of the Codex app's projects, removals remembered (Michael25651150 on X)
+c2c2c82ca8f38b3dc3edc408e684e42f4f369e49	agent: Tuanjie Cowork, a magpie provider and model in its Custom Models (Charles24209792 on X)
+d4202898f64efdf325fa07d7ef1fa4a90b2a3802	lessons: the guards went red three more times the same night (11-10)
+a1181b4dfeb12adf98c0d0d3d772fb3234d9e7c9	cli: name /api/speeds with the Sessions routes
+399010bef483b40df0084937e52de1c2b8c751d4	library: Avibe and Obsidian have no Library place yet (#5897)
+016763f237c4e5736695b36636407b84116bf4cf	plugins: host.js passes a usage window's pool and family on, so Antigravity's card shows its pools (plugins#935)
+ad2be8dbb06bf8c1423871e8138197aacffbb75f	settings: Disabled models takes several at once, and Enable all (char1es_lu on X)
+e6f151507f3c70f483d4bd476fa69faef155fe8c	sessions: each session's output speed, a curve of its last two minutes
+8a76daf3b2d1842d4bf0ab170afd136460ae3e0b	library: a row's controls share one centre line, the switch too
+6886da1ca94077ec272ba6d22dda3fd20bbc8217	provider: Antigravity moves onto @magpie-community/opencode-antigravity-auth
+f92c0a2bdd4acc8c669d975b02e216989186b6c5	plugins: a plugin is told the effort asked, and its usage windows keep their pool and family
+4a9142ccd477c89a21511bad2d9ed6ca7c9f2e69	agent: Obsidian, magpie's models in Copilot for Obsidian (shirotokiren on X)
+4d95d81eae1255cb05f3f8eed9c3659d16a2e71a	providers: Custom provider beside the add sheet's search (jackutan on X)
+4eeee52158ddf0ce286220cce6a5538eea06ba22	lessons: the route guard a fourth time, and a row found by a word in it (11-10)
+db9f0652a8fba9a916efcaebb74ba85cf35f6212	cli: name /api/gateway/pause with the gateway's restart and take-over
+e7a08dcea0292a9ead0e823639d0eedad0180d3f	usage: a long plan name gives its room up, and ChatGPT's self_serve_business_prolite reads Business (visamzh on X)
+18c932385e24b7eb4d99fbb90c0224acb41dce60	claude: a Claude model Claude Code doesn't know is run to 1M, so Codex compacts on Fable 5.2 (magicalaciw18 on X)
+5e3f14f21f724d2e41751ca7e808606e029043b7	agent: Paimon, magpie's models through its litellm provider (ditangongyuan on X)
+e115b964111e818b8f878e2642a554582bde6f86	plugin: an api sign-in whose prompts ask the key asks no second key
+9c39edb92cab08eae43602f6a839baa4fc892b95	agent: Avibe, magpie as a model source through its Model Hub (alex_metacraft on X)
+e8fbee60ea84c3646de7f1d0cf591aa036657f29	gui: pause the gateway without quitting magpie (me2seeks on X)
+ea310a8c9062888446db640c14668c3478416233	cli: the Vertex show test reads the "as" row by its label
+40118730018fe48db225f13ff56b8ec2f1d75fa4	catalog: models.dev unreachable falls back to the last copy or a shipped one, retried in minutes (creeksuen on X)
+d4b4a188ef2557ca8a8b33a70960bfa5fa0b28ef	site: zh subscriptions page says "任意 Agent", not "任意编程 Agent"
+d657e182a725d29c85ba6ac1e9ec492caae7a5da	site: regenerate llms-full.txt for the routing rule's system-prompt example
+5673eab0baa5c37dd06d2ed06a5442ac8660210e	redact: mask crypto wallet keys, seed phrases and exchange passphrases (#4025, rexzh0u on X)
+b46f23ffa534d3b105850ec4fe10fb055ed28d2f	docs: the model list's provider ticks and a provider's billing
+07af9f86a64a05454691b831c1fd43a8b099045c	providers: mark a provider and a routing group on a plan or pay as you go (EV_John_Liu on X)
+79f5c15e91baa06509fce9c9239c1f58cd0b1eea	agents: tick or clear a provider's models from the model list's rail (coolAndyHe on X)
+a16da55d39a726525f81eba1021f92b4c5829648	gateway: only an image message beside tool results carries the turn; the user's words still begin one (#5767, nylesssssssss on X)
+800c7c188459ac0475ac83ba10468e91626ecb03	gateway: an image beside its tool result carries the turn (#5767)
+543eb39b94e1375ecec2765a310ec97c2e859aa4	gateway, claudetui: an interactive run asked another effort goes on in its run, the conversation read from the cache
+901e641f27de0784a6e9250cbc1785eb08c3529a	cli: name /api/model-price and /api/remote's routes
+99b080e2eeb9247a849146645483184f747bb375	agents: an agent can have its own Provider in model names (KillTry27355 on X)
+6b7b0f1872e8cc3d12d640256260444f43ea416a	gui: the Agents page's Manage agents dialog loads when Manage is pressed
+4ca0befb8ebec06442f1d2a36e19c0023eb2412c	site: docs pages for Anthropic and OpenAI API keys in every agent
+ccc96b4a73ffe153e6983f7c34e8bdf0a2df08d0	sessions: Codex's identities, rollout listings and folder listings go with the idle parses
+327fb57659a61fda4e759009deb843c0244ad36c	redact: Never mask holds from the next text on, earlier turns stay masked (NicoleS76448271 on X)
+c0c96f6c98b5d76dd41fc4c753aade3c358f216f	gui tests: routing-intent-entry counts the add-a-rule buttons besides the example rule (#5392)
+82962db79a99ca04aa198d0f2a21e2b717e259d3	routing: a rule can match the system prompt or the last user message, by words or a regex, with no model asked (SucroseMoE on X)
+021a6e1fd96f49ada2cbb64722767133423a42ad	readme: sponsor logos at 200x50, up from 144x36
+b358677305f1b560d78268089014c2658e491e8f	gui: open a server's magpie in a window of the app (xuanwo on X)
+f03ec97b8fef357a4f8baa45987ffee83151ae05	proc: a PATH folder that doesn't answer is left out of every look (ifccod7391564 on X)
+b2509b9a81a48b7d9f72fefd4ee99625e3698896	claudetui: the Mac's ptmx is read blocking, outside Go's poller (#4834, ifccod7391564 on X)
+b45d21d5fb39ca0590e653ca33d6f72bb65d117b	release: the dispatch to magpie-releases waits out the API rate limit
+248268ce4c0f10d1cfbcdb09dd49175ea2840246	codex: a switch of the preferred account leaves the Codex app running unless asked (Michael25651150 and ykj5353 on X)
+bc0d9e87397c807a11448a0907ebe274937fe597	agent: magpie's own Claude work folder isn't Claude Code bypassing magpie (ifccod7391564 on X)
+980a4b981fa55b5defb56f9ab41b4fb1217aca5e	provider: an answer naming only five_hour keeps the week kept on disk (ifccod7391564 on X)
+0f94acc994a9fa9af0a5f8bbafa6bb74e7692b96	provider: Kiro's mover min is 0.1.36, the overage against its own cap (wizcheu on X)
+617200a320ad43e192ac7a54b7b3c22e41055e0d	providers: Vercel AI Gateway is a preset (Archie627 on X)
+8cc4bd7e3c9814ef1ceed35cba147a0a34fba85c	agent: Craft Agents, through a keyless connection at the gateway (springg1998 on X)
+2fbead79832068705bfdd65d8f8b3954ed704387	provider: a relay URL typed without its /v1 (CRS's …/openai) is tested, detected and listed under it (Cyrus_4433 on X)
+185ee6d5c183372fe7ef07e22309a8b512d3150e	gui: an auto restart brings a minimised main window back minimised on Windows (#3495, realLemonawa on X)
+f1996e7e5d77233053a975280da7931c4a9ec97e	gateway: a provider named past its usage cap is not sent on to a group (Anotiaww on X)
+6b92824ff55f19c0c01852725cc26d06559d8caf	usage: a window's whole also at base rates, without long-context premiums (#5861, Norethcy on X)
+4921bf5a97166533216ae5d43a8ec7e1eec2e158	usage, sessions: one model option for a found routing group's two ids (#5892, Norethcy on X)
+44732325e7bbd0dcbd8d9975ab55d26fb52bab4c	gateway: test that OpenCode Go's keys take over at its usage limit (MelWoutersgghi on X)
+208b89422dbcdf411d6db31f6685829f8784df23	routing: a group carries a note of its own (ConatusMoon2222 on X)
+40ca0c88de8ed0aa2d83baed38c359ce0b22aca2	gui: a model's price is set from the Usage page (soilzhu80 on X)
+35fb5ad1bd03fc394971d2bae81fad1a73584314	gui: Model settings searches and expands a long list (soilzhu80 on X)
+b9e5f856f754fd6037d7fd701de35a3be4d6e216	lessons: two more guard tests red on main from untouched packages (11-10)
+e39ecfec8d24265f0fe28ffc6c4d0fedebb1b889	plugin: the hook-chain test leaves the first hook room for the host's start
+2d922218800d901d9046a3ecb0f82da717fbb295	site: APINEBULA's card takes the copy APINEBULA sent
+25c36e862a35272e7ac173f21aa89b52c9b1d7b5	gateway: a relay's pooled refusal of one model rests that model, not the key (Jray05343207 on X)
+68cb92e8e6906d4b1e7a5a2c7affe0e9b9fa5c01	library: name miniQ among the agents not looked at for the Library
+7869a454cc229e5f0ffc733ecea12c4090157f07	library: the market's docker volume name is compiled on first use
+987eac0aaee7cac09c68c4b9992b2ca53c045dd4	gateway: a reported call keeps the model asked for and the one that answered (req, served) (#3534, realLemonawa on X)
+720200092eee7a36c59a151d9167ef23362a420f	agent: turn off an agent's own telemetry from its settings (OipsAnthony on X)
+7c41060c2cf8b1f32dd3b846781655baf84ec3d7	provider: Qoder's mover min is 0.2.65 (plugins#930)
+1ad9d157fe250e5385f3fda76a5738e7069e5a79	gateway: a compaction a ChatGPT-account relay refuses as system asks again with the roles as sent (#5067, acui145 on X)
+15acba53471626a8f9b737a65127484df5b86d4d	codex: the Codex app's projects follow an account switch, and the app isn't quit unasked (Michael25651150 on X)
+fbc1808f285285d42d7e91e4edb663f3fe337266	gui: an omp role is one line, its thinking level the step after its model (hongzaitou on X)
+5a347ca8c683c80390f7c16833e41a3ce8102a46	lessons: two sub-second guards red on main eight times on 11-10
+488d0f9fc27d0f63f2ba71b55648536b45121135	cli: name /api/memory/status with the Memory tab's routes
+ece12b370d580f578e8fb432a9be4ebac59245c3	search: TinyFish is a built-in search API (Niapyaya on X)
+d109ec8da8adf153251c88b68086eaf5a3222be6	agent: miniQ, its provider on magpie's gateway (xiancrong on X)
+3b261932e13169bf2e572296c05bf273b8f029d8	usage: what is kept of each chunk by its serial is let go after three idle minutes
+77035a44291887314d4212ed003067f33bff96f3	antigravity: a model read as its group's week is the group's, not a pool of its own (stacofman on X)
+f2b9ec354a2ec96a449d2f79652c91d343a08c0d	gateway: Codex's auto-review goes on where its conversation does when the sign-in is out (riverleaf88 on X)
+286e3b6d5fd7bc25bba5ca7affdad95ff567fe27	gui: the tray panel's Usage tab puts a vendor's account first from its count (RealZeroP27 on X)
+55b0d7c24ecb3ea01dad930e7a4eccdf48539fe5	gateway: a test that agy on magpie's Antigravity uses every account that is on (leoooeth on X)
+662546e78d9d18722ff835f8460787654b0210d6	usage: a cache hit rate reads 100% only when all of the prompt was cached (ZhangXiaof48473 on X)
+5a02bf8c143ec235c9316ba7781295bd6ded236d	agent: mu, Pi with a judgment kernel, wired in ~/.mu/agent (xteam3301 on X)
+4c5b89489177963fe61ee756d3778bc26483e6ab	lessons: a size budget that counts comments is met by deleting them (#5918)
+1b2ad557fb93cf30a68518a7d5927b9ae9ddafb3	agent: Alma or OpenHanako uninstalled is turned off without opening it first (aooo_han on X)
+00e8242e85523ad0410ba20c8a3cbe87e207eb93	library: Hermes folds its context with billion-context through its /bili/ prefix (Duckb7si on X)
+d3f8623408aac41f14afdab35e22024e9ef360c4	library: a market docker server's options stay inside the container
+cec267f902fcdc36b2fcea4ce472def828156879	gui: a field's long explanation shows on asking, in the editor and Routing groups (yujezhang on X)
+6a253f8af7537e17007f39f959f55932fceaf05d	memory: pick several memories and keep, archive or delete them at once (RealZeroP27 on X)
+93a33d8174048c5493b3ecceeb4def857d37cee5	agent: OpenBot's icon, its requests named its own, its skills in the Library (SSNQT on X)
+2219fdd49e9e14e36fda617adfe5e151997e8244	lessons: a searched-for word a port or id can spell, seen again (#5616)
+902237b3252c62bfc9ccac69c3c62163aaa77ff1	gateway: TestSearchAPIFailureKeepsNoURL's comment names the route_id too (#5616)
+17b9b5b031af129fbfa0f2c9e2550166b69be5e8	gateway: TestSearchAPIFailureKeepsNoURL's query has no number a port can hold (#5616)
+6fa9ff83588efc1b8abcd688924beeabc8ecb9b8	library: billion-context's version is read past the warnings bili prints first
+97fcbe3540116351aea96aaa122490920215d6bf	library: billion-context's card shows the tokens it saved (Scott__D on X)
+eff7f9f62a653d253376425af7be9779f6cc7194	library: a market server starts the way its registry entry says (fwxkogaia on X)
+0ecba163b682bd027856eb0586e2e2666e1bc4dc	gui: the core scripts back under their budget after d374168d0
+710a290e266ea1fbbfba2df2902025c1e4c3072f	sessions: every session file's parse is let go three minutes after its last read
+d374168d04f2980a84cea805fd2ac70da98373fb	gui: Settings stays where it was clicked in the sidebar (jen_celeus on X)
+8417ae6da175b84034c0d7fb81995cad1186036d	cli: the Codex service tier route is named in notYet
+281a7e024fc1d864d27ff33cbe668735038bb23e	sync: a computer can follow the server, taking its setup and sending none (Ramon317317 on X)
+86825005e26412ab05533de668b654942b226b98	plugin: a gateway hook given more than 10s gets up to 30s (#5890)
+add0dadd4f1e2be0670618967469f1a4f399c4f0	codex: a service tier set in Codex's settings goes on every request of Codex's (JackyFill on X)
+03a800ac698445234c2a996bf0298fd6677d3ba0	agent: OpenCode 2's config in its own words (kaising00 on X)
+89f40e54058b074568d6fe7c84d61d4cfa279195	edit: a config's whole parse is let go a minute after its last use
+e7fe52fdc30fde5740a51c94790b0130946d5965	minimax: follow the data folder MiniMax Code Desktop moved, not ~/.minimax (YujunT46308 on X)
+71fbb33a79c0aba563a71242f8c2d1d976e940d4	cli: name /api/memory/distill/stop with the Memory tab's routes
+efb75ad1f0fb6c06b0d95b0340d8d975900cff6d	gateway: client certificates (mTLS), and Remote Magpie can show one (hhdaxia on X, #5596)
+031938ca9774917d218306886c5ff2ceb4036618	antigravity: 2.30 reads its gateway from ~/.gemini/config/config.json; magpie writes both (YujunT46308 on X)
+350856f512d9b8df1bf96a9e34c28a060262d502	memory: read a backlog of conversations at once, with progress and a Stop (RealZeroP27 on X)
+53280aa08e1481c9a6fcb27c5540431c02a23ec5	sessions: the stats caches are let go two minutes after the page stops asking
+bb4dd867904487826ee4c190a40f174d49a39cb8	appdir: magpie's files and cache move to another disk, a link left where they were (CHENGJIAHEGOXIS and buhaodeshiyehao on X)
+5426c43cca9b90be809d51edebc5c926929e9f6c	gateway: DSH's compaction leaves a provider out of its limit for the same model elsewhere (qtwaiter on X)
+0a44c1c8456d229a7855e15eaec90b1c95959a7f	usage: a dragged card moves alone, a slot shows where it lands, and it lands there (jen_celeus on X)
+a45dd9c6573ab19cf19afd621501c9aef2e3f462	gateway: a relayed collaboration call with a sealed message says it is sealed (brethhbbm on X, #3183)
+6d70fcb1da4addc58941658461b12d24f0207985	gateway: dsh's model discovery names each model with its provider, so two providers' models of one name read apart (LeiWang_2000 on X)
+772f936272f860ce0dc61cbcdd5b8d58439fa118	perf: jsonschema's metaschemas are compiled on first use, not at launch
+5d9e298143b7d8027037c483b4a88a3b76aa265f	test: a package-level regexp compiled at launch fails a test
+f37ce81501359b2e65e286983b8fcb1409427e1b	gui tests: the 560px fit waits for the resize to be handled
+9e51c5c2a8eb1c005571d05fdd9616b1a10a5a7b	gateway keys: account groups a key may use or keep out (LeiWang_2000 on X)
+6287385f912aec95de201b748d9db70c04afbd27	perf: Codex's bundled instructions and the WSL probe are built on first use
+a79d16c6843051ee75088949d6f8f611ea868dd8	routing: a rule can match on conditions: effort, subagent, message content, agent (aipha2025 on X)
+c4a542466726da63aeb221745ea190269bd0ad47	claude: Fetch models fetches models.dev's list first when it is old, so Fable 5.2 shows (hhdaxia on X)
+5e6fb2770252dbc28398b07950c16aea6abf39ec	perf(gui): the page's mime types are added when a page is served, not at launch
+0791c91c5aa6fee0f991df75c84bf6404c96b526	gateway: text that isn't UTF-8 in a request body reaches the vendor as U+FFFD (laincatx on X)
+e4197144a8a7711c5067035137375eccefab5b9b	perf: every package's package-level regexps compile on first use
+59d9f5c7d9a279b46c7a270199c920cb7908464a	gateway, redact: compile their 275 package-level regexps on first use, not at every start
+273b9f5a99dac6af73b31758a2d3bcd173bd81d2	deps: modernc sqlite v1.61.0 / libc v1.79.0, so /etc/services is parsed on use, not at every start
+ef0d589ed7ed2bd577a08afe2645baaf86cedb9b	library: a project's skills are picked from its menu, its card lists only those it has (POM_JUMPING on X)
+84a6d6a8131ee58d7b921d408cf7ebfd52197ce0	usage: Cursor calls made outside magpie are counted on the Usage page (WaiooT on X)
+0e684558638fab32743c0c67e9315e966fbef0d3	memory: pick how far back conversations are read, and the model's reasoning level (RealZeroP27 on X)
+e697e7ddf6f1ba37056ed0d65be7d669859d623e	tray: a plugin's menu bar card draws its stored picture, not its name's letter (#5772, guoxudong_ on X)
+8287e24c79334aebf4e1a15f906418f81fc38959	usage: a card is as tall as what it holds, none stretched to the tallest (jen_celeus on X)
+add47afd82bc73efa067ac13a3302fe741dbb156	usage: a card's ⋯ opens its menu, Hide from Overview where it is seen (jen_celeus on X)
+4bfac126832ffc81ede0e2a4ec36b9edae58c40e	plugins: downloads take a proxy of their own, apart from the vendors' (JonahFu on X)
+b596da773ad372f3fddb0a1415730e42b3e8b0cd	gui: the core back in its budget after the check-in time (times_ang on X)
+c0c5a4a892d4ba7bebc1b44d47c7b814424c7979	gui tests: the Library's tab strip has Memory second and billion-context after RTK (#5850)
+1cfea01695b4066c27fb69c7be64bfceb038aaa6	sessions: Codex's per-poll name and twin sets are kept from poll to poll (#2278)
+6ce663c0ce2bee03b912cf7621a49b56c0b263ca	check-in: a time of day every daily check-in waits for (times_ang on X)
+ef73a0b1caf34ef296cbb516d350d3d3048f137c	claude bridge: a tool whose schema has a oneOf at its root reaches the model (Lee931018 on X)
+60f0433d1b1d500a9939eced3dfe6c54232051af	dsh: a model of its own for DeepSeek Harness's compaction (Musikrv77852 on X, #5395)
+0842bc517e87027f1a34c76d722dee16ee1c0225	gateway keys: a key may keep some accounts out and use every other, later ones too (LeiWang_2000 on X)
+7c0a103eb1c4975343456ad4906b21f01fa741f5	sessions: a file's modification time is unix nanoseconds, 80 bytes a file (#2278)
+b922e5168583a29bb8a1895eb8c3da81cad2c064	agents: nanobot gets magpie as a provider of its own (Niapyaya on X)
+4869d0c9665e1a815fee3a1a4d67a575e0baab93	library: an MCP server switches off for every agent and app, and on again as it was (swang20201 on X)
+2545bce6e775d4259513e01db5d936959cbc5cbd	gui: an update keeps the Mac's menu bar icon where the user put it (imty42 on X, #3873)
+217d77848188092ec3d606b1fd3d681633d00ee5	dirent: each folder keeps its listing before last as room for its next (#2278)
+0549e5301a119b8abe7be0e3c6f61817c61ae52e	masking: Send requests unmasked is found from Settings › Privacy and holds on every route (CrazyMouse_TT on X)
+9309e28ced524032a02addb0d2f0188b02d83b29	plugins: a plugin's provider in front of a vendor's API is that vendor to the gateway (songlairui on X, #5462, #5464)
+b75aff1073a4b5c1d381eaf9ceb4059a4442a17e	library: billion-context for Zed through its /bili/ prefix (CoMi6818 on X)
+ffc69f0244b56e31bde3d18ac3b020438149ffa4	codex: an account can keep its access token only, never renewed (EastonXvii on X)
+3aa55065a359f67f014b158067eacf76befc28e6	library: Claude Code keeps its auto-compaction beside billion-context (Kling__Lab on X)
+9430c530939e03ae8d62cca6531c0125db5ebd48	docs: the host's own renewal backoff and held refused lists (JZGiVvkSOA75376 on X)
+16dcfa504aaf6402fe6a8873d63cf710f049a60b	plugin: a models hook that refused a sign-in isn't asked again for it at once (JZGiVvkSOA75376 on X)
+6e2dcc4a10e3c22c1184d3c657d3cff512833fc3	plugin: a sign-in that won't renew is asked again later and later, not at once (JZGiVvkSOA75376 on X)
+1b078d404b38faa0bcc0cc625e56e2a915bd0389	gui: a state poll encodes into buffers kept from the last one, and Codex's own models are read without a copy
+f90414f884de6434be19b24842c1dbf182178a8f	usage: the chart tests know the Traffic metric (ca5e537ec)
+47f70a077fb0c5fe222de758c6332bc1219652fb	perf: the allow list and state read settings without a copy of their own
+1d6d263ee05003e28e6a4de2ec0fbd5f2b8fc872	gateway: a hop to a Remote magpie masks once and isn't retried over the remote's own retries (YeYaka88 on X)
+65f93ac27dff510543c5ab565e1e83d3886165ea	routing: a group's member may be pinned to one account, tried in the group's order (EastonXvii on X)
+40d39e117669b5bc8e7fdc0a59447472f01d507c	provider: Codex's account is read every 30 minutes while Codex sits idle
+079da3a78502227c555ae6f22f62ae7dd093bceb	perf: a state poll lists dsh profiles once, and skips work for Codex's models and gateway base
+5c47d59b561f187ebc5ba3ed8a85b3d27c4242d4	gui tests: settings-groups waits for a pill's thumb to be refitted (#5839)
+62a9ab743f4fe685984dc910bb2508107d22e30c	update: Stable's "Up to date" names the newest version out (ylspcm on X)
+3cfbc19b05270cd569f86ee6ca4d4ea3408d5ea2	gui: the wheel over a short model list scrolls the provider editor on
+216ac6f850c71b9a5b2361d63e8c416164065fcd	edit, agent: Grok Build's own model tables are read in one pass with nothing built, and its efforts read the shared list
+ca5e537ecb770c66cd228451b3b7afe0f6f40bb9	usage: traffic over time in Requests' chart, and how fast it flows now (songlairui on X)
+e364d27fce90b4562ac9d80f3ba5c5e29c68ef3e	agent, provider, profile: a state poll builds no agents per profile, keys dsh entries without joining them, and works out renames once a change
+16a2dfac9c2a7b1c000ee4a3a6fc18d5ecec47de	lan: a LazyCat app offers the box's LAN address, or says how to forward the port
+ab084fdf2523caaa5b5538c66a78b71ee5863e16	gateway: a model's own system prompt, added after the agent's on every route (liucl on X)
+fdc96dfe4da094e5f7d7688bef1dc1736494341f	library: a billion-context tab switches its plugin on per agent and restores each file exactly
+5e1a6a20bdcfcad3c79fd198ba7caa3cb9f13626	agent: Grok Build's model list keeps magpie's rows and reads models_cache.json once a change
+e99993fcac14097e102e16725b32b67391cc5cc7	gui, provider: a page builds the agents once a request, and preset hosts are gathered once
+b03a3747638ce23a1140d5b5a6add440a413f540	gui: a subscription's resets, warm-up, check-in and Claude run are its editor's own fields under Advanced
+da8480326fec57a8a943cf55787b88f9c20821a4	agent: detection's remaining stats make no os.FileInfo on darwin and linux
+783cd0f840583957733657ebc53a2ac9696165be	agent: OpenClaw's file is made plain JSON once a change for a look
+ce6ae593c564e99a5afff0912eae47caf3c1b710	agent: applied.json is parsed once a change for drift
+e3ab7f3bf7e178d240d8d1454f05c1e6092b7d7e	agent: isDir, isFile and Taken make no os.FileInfo on unix
+b93dd124419c9aa09f41806d04d0589816cdfb3e	github: bug and feature issue templates, with a known-issues link
+91fb441843e803d5c7970bdbbbe93ec51eda2da6	antigravity: effort stays selectable in the app's own picker
+8d9254729a027550bb140e3d6bcad2cbbba18404	agent: dsh's patch lists are parsed once a change for a look
+b27b6604672b8dddab21860048d032c067548cd2	provider: Fable 5.2 counts in the Claude card's Fable week
+6fe754cb20e0072375c846c1692ae4e2eab4473e	claude: Fable 5.2 on Vertex, Bedrock, Desktop's fable tier and Anthropic's fast mode
+b681b036d2128a285cad93950519d5e7a609b1e2	site: Mistral and Ollama pages in en, zh and ja
+53b2773d77adfc0d875c77dbe0b48a40777a6ec9	providers: each model priced once, on catalogs worked out once per provider
+98c4b2e8141c6d9491a2ead00294ae97b14b611b	usage: a request opens on a page of its own
+68865032c305f8032a12e490c93970c9a9879d4f	usage: a gateway row keeps the address its request came from, on this computer only
+4894332d790ea7b27db5876725b0225918b23a46	gui: the core scripts back under their budget after b3a57b3d8
+f3d8a09d24dcb3061871b833cbfb9b1af2569de3	providers: another vendor's base isn't parsed to look for Tencent or OpenCode Go
+682a1e39250401fde35b73f8a1764aa2383fde51	site: Gemini and Grok pages in en, zh and ja
+954977d1a425141d90bc3e8c77358920215777cb	provider: the workspace-switch test's fake counts its asks under a lock (#5819)
+b3a57b3d8f742e84f09dafb008d5fca773e6e249	codex: turning the takeover off restarts the Codex app, so its ChatGPT projects come back
+547585cd9c92a0f27eee5f0d52d337f40738b63b	gateway: memory answers the agents on this computer alone
+795cab91ff011d7ac899679ee470d3416ebae94b	site: OpenRouter and GitHub Copilot pages in en, zh and ja
+d3fc6f2bfada18e6ae7887b79ed1e4c650ca37e1	provider: FileError and groupsKeeping read providers.json's kept parse
+fda52fe5dd4d05a0ec7007cffcc49d15d76ae3e5	providers: the page finds each routing group's members once
+0ec28be0d449810650e5749c7c5964ec046534e5	provider: a look at the accounts for sign-in alerts is held, built once
+b3791e8a6a593c3d46ba3f3880ac9bf73af6cf13	providers: the page's model, provider, preset and group-member lists are made at their size
+7c1dc198d11f3de36dc2c93c2179078c45f9a298	usage: a turn over the Responses WebSocket counts what the socket was sent, and says so
+b4a0a2a1abd4efb0e7743762d98e964ebecdf0b1	cli: the Memory tab's routes wait for the library's stage of #4745
+eebb8789775aaf889176d2c37a71bf02bec3ffea	cli: TestGroupSetID expects a renamed group's old id to find it
+2c2bd15d715cf6518fc311d7316f32bf118d45b9	memory: Tidy up every night, a switch in the Memory tab
+408db02bf28b3103813b999c7fb5537e3d4989f5	memory: the automatic model's empty note uses the core "No models"
+8c4c313eb72262335575470f42f9b1aaecee216f	memdistill: a nightly tidy of memory (Dreaming), undone in one step
+0a08c370804daff49b9ef5ce0bf981b8a79eb9ba	memory: Tidy merges and sets aside, Untidy undoes it
+3445d8384ee6f4fdb409210277616a6e551859c4	memdistill: a proposal stands on words the user wrote
+4d12d441631613e30affc23e89a03a9a4ae6b7df	memory: Learn from conversations, a switch in the Memory tab
+60cd7367c2291116ba7a71b9f5ae87ff3a017d3a	memdistill: finished conversations proposed as memories to review
+d61171d24539d6cb6c3c4f0b7e326f58e33a92c6	memory: a distilled memory the user threw away isn't proposed again
+2b2ee49dedaa0cc6f2cc939fe3dadfe470888137	gui: the Library's Memory tab
+a28744c32586e15bb565e72caa6b8661233d3e54	gateway: memory is an MCP server every agent can mount
+79decfe71a415dcf584dd4e4dce994c5b80cffc1	library: the agents ticked for instructions are given memory's digest
+4f0c58730634f8adc8e8360f07f291b047a23686	memory: a store of what agents learn about the user, shared by every agent
+e369d587c34d414e125f9bed8e9ba30f6265149b	dsh: a round hashes dsh's files through a buffer, not read whole
+c02a491e8768232ce384917c17dc70ab11929cda	provider: a Codex auth.json is parsed once for its bytes, not on every look
+9d4c338a67a5051d6ba0fb26e9d05f0194c9d2ab	gui: magpie web on a phone no longer scrolls sideways or keeps a band at its foot (#4943)
+198c16d0c4a09f1d87cb68748786b63c5f82a372	gui: a window set aside, counted of a total, takes a new cap of its own
+c3f91f44963b70ba8f659d4a15784876e7858573	i18n: de's fixed-amount cap tooltip names {window} as often as English does
+f2341e232aaa85a11d884471c7a7b4601a639951	providers: the page says when subscription accounts are off, and leads to the switch
+0d99261dccd4c71c8e7d98d9a1419852324d2991	sessions: the page leads to Settings › Privacy's session history
+8016b9fcadc2b2328c81e8c6e01ed9f620b20b70	providers: the page counts the catalog instead of copying it
+8295db7d10f315808963beb2d4d3539b22c03afe	providers: hostOf shares hostnameOf's parsed URLs
+a1f2c37ea821c746c4e19b09844bac67f2079c29	gateway: a key's limit editor says Key limits is off and turns it on
+a09e967f53a7776f3139b71dfb2e740bba755bfb	providers: with no account removed, Hidden makes no account
+e9b8b1c83e9213ae4208a2bb1f4abfaed396c39d	gui: the core scripts back under their budget after b72256b59
+b72256b59911b53b648f77f9e618226d8cdd2a5c	gui: a Back in the title bar after a link into a setting, and a lit row keeps its corners
+1eebd1ff3c3b52f682e3fd7a1d2453a92d599458	providers: a known maker price is answered without garbage too
+b53f4e7c4952cc354ed6884ae3ce0d1425f5c00c	providers: a known price and a known hostname are answered without garbage
+a8aeb2cad2f69f8e672c8f13b4f66a9fe21634f2	usage: picked days can start and end at a minute
+f5a2edfd1c9d895624dcf76e635c4ba9abf79dfd	gui tests: a found group's old id reaches the group it was renamed to
+117f56c7077c7d35efd107b5814cb6db3a8c2d2a	gui: a provider editor of many accounts opens without a layout an account (#5310)
+ab3710de3aab172e0c293e07fdd7fb1835b68b87	hooks: onSignIn tells a request hook of an account to sign in again
+769a62554839ba39526ee717f0097a2c2571aae3	gateway: its own settings sit under a Settings head, apart from the calls
+3d49ac069ebb2bd994ba650bcc062c4e495a6f0f	usage: a 24 hours period, and the period picked is kept
+be2d2db5c3f33a24c7c1ea3fb62308fc4b4612e0	gui tests: gateway mode's hidden alerts are read through their Alerts list
+446579d05ca59389a5fb0db1bf6d0e71951340ba	site: verify usemagpie.ai in Bing Webmaster Tools
+835439ebf7e8c3549597b05392eb00524294ea8f	gateway: a parallel call sent on an earlier call's index gets one of its own
+4c331696ec76d40e2132f832868ff44588a74976	gui: an overview is summed once per stats and filters
+822817679fb329613c5f08cf799b61f67684dcbc	gui: the steady GC test waits for the heap's own GOGC, not Go's 100
+00af08e7b89c876f67a4acb32e00c5aa31c0c9a4	routing: a renamed group still answers to its old id until a new group takes it
+37c247d1fc1ca174bb386c0a1ceee64967c6ffb7	gui: the heap grows by a quarter between reads, 16 MB at least
+803d7747e7eb4599b21b84e9e035071f22ad19df	gateway: an account rate limited till a time its vendor named is not asked again before it (hsjzg58958 on X)
+7db34782758d40d265cc73ba48bb51eea124d3ad	agent tests: LAZYCAT_APP_DOMAIN is listed as not an agent's folder
+7e5cebb86c92ce754b50d475ff461575d98b6a23	usage: a model list fetched again unchanged keeps the usage index
+80161247a034e58d83a6db5f5e43a6e6968e8cb3	gui: the core scripts back under their budget after ecc16fe97
+e21b401402e55bc85b9a0982335f67b7937c6796	gui tests: group-editor-fits waits for the fold's label column to settle
+c6331b427c9db80632b3005f699362eca60b5348	routing: a group bound to gateway keys is theirs alone (Xerxes754)
+ecc16fe979f3e1799b21f68ad32d407900db5586	usage: the quick panel and the Usage page word unpriced calls alike
+ac4af582301a4e8a29245dbba767eba31334ddf9	gateway: a LazyCat app is shared at its own domain, and a cgroup v2 container is known
+fdd38154b80821faaa8f5be95f5155a48113aea1	docs: the Usage, Video generation and sign-in links to their settings
+3b550a99c7a524d016d5637bc7bca424360762ca	providers: a sign-in kept to its link leads to the setting that kept it
+cedacf1aeac910bf0788e4ef46694490d471aa7c	settings: Video generation's how-to leads to the Providers page
+8607a7a029079bcee1eb5577871fc697788a6896	library: a skill GitHub's limit left unchecked leads to the token's row
+fc9ce34d86ce116b1ccec797e7e1007bc1822c34	usage: hashRows reuses its scratch, within sizes its rows exactly
+3a5e4b62d0bef7ac6344deaa804eea44c8d4fbef	usage: TestRowTokensAndZoneKept compares the zone by name and offset
+92be1d779bd28b74f2d6f3d8f50d26f1553b8675	usage: the allowances' head opens Settings › Allowances
+f37de8cc4ed1f21239bbbdef417f8931aa28cc8a	provider: the saved Claude accounts' files are listed once per request
+623e797fde54e6b2c9138df3cab9cba47c44ae22	plugin pages: read a day's usage and share a picture they drew
+bc8b01d60302622209ff00635effa5ef4a6aa7e8	claude: the short system prompt is set in the Claude Code editor, not Settings › Replies
+8f72f953045d561a80efbe3209858f0f460fa2e6	provider: a group's lookup copies the group found, not every group
+a6e4cf7635c453f4863dec484c106b1e80d37317	settings: what routing does sits under Models › Routing, and the Routing page opens it
+7d177985f674d0b278167ed405e3f1c0614662f6	settings › allowances: the alerts under an Alerts heading, and no empty Menu bar cost row in magpie web
+ddd6c649b3695aa6e8d610078532d4467a50e9a4	draw: a plugin's model that says it gives images alone is an image model
+92e8edd7fc809e5d7b2f17b9958cca2bee78cb91	windows: magpie is listed in Installed apps, and its Uninstall puts every agent back
+39569d56047496d63f677a9261fb9b05a077e3c3	claude desktop: an optional Claude Magpie app beside your own Claude (#5671)
+fdabddeb410310e3346debaaf17b57d01d9e888f	catalog: a list fetched again as it was tells no agent
+be9dbce02cc4d2e2278cd11f19ea0c86b66ac9f6	settings search: built-ins are found too, off or on, and Open goes to their row
+07a06617e1a2cea389a5d79e268109bc0ced414d	quota: an early reset starts the Cycle chart though the card's reset has milliseconds
+89d8b4d5f97065775cd28ce6ca3b5a0d124c2936	settings search: a provider's settings are found only while that provider is added
+4064c103621deb5e85ce0d70b528149208579158	routing groups: on while Routing is off, their Built-in row says their page went with it
+7cb437ee1682b4cfa22acc3d91d978578b7772d5	masking: its alert sits with its other settings, and its Built-in row says when nothing is masked
+17a94a1b001a58df81287ae4c05423850c5e0a6e	gateway: its keys show for a web page listed in Settings, and Settings links to them
+88b541a25cbd3e3787ee32b2e101b1cc8b930c71	images: every pointer names Settings › Models › Images, where the page is
+4ddd01fe5baf9126505c65651719981147c20a8f	gateway page: its own settings draw nothing while the page isn't drawn
+dae104bfac827a9d1713ea5593e7eb8e5d31fac8	capre: a length check, not an unrolled repeat, holds nine patterns
+ffbc45eac5b81203e8b1222d438ad615bc17a804	usage: a breakdown row's second line wraps at every width, not cut at 180px
+8d80f6bc0a3798ad9f6e9fa069774678c90218ec	sessions: the kept stats and listing hold an untitled id once, not a map entry
+67d06c24ea1f2c9214fa0978e34152b6a38b887f	sessions: a file's state fits the 416-byte size class, not 448
+cd0ba05c216c924ef7f962c25111c0293814b45b	sessions: each day's usage and active rows are made to size
+46a615fb241b335262fc1c9806cd46c2af83ac78	edit: a config's kept parse holds none of the file's text and no slack
+195d79939e215828c8b1cca73650b1d5c5cb8318	dirent: a listing's entry keeps its time as nanoseconds, 40 bytes not 56
+331f4a1393c481e8abe8793597332e14dfe3e07e	gui tests: a comment line doesn't say a plugin's words (#5332, #5327, #5426, #5482)
+c9a1c557d05cdf4178b07e9420e0ced900e975cf	plugins: every built-in's row leads to where it is used, and the Gateway page holds its own setting
+cdd99c55783f7597da006862ede10643646f3d4b	routing: a re: pattern with a lookahead saves and matches as its preview showed
+e3f1efdaac97790611d514e7a35173c04d4f735e	usage: a message id's pairing key is 16 bytes, not 24
+cf24e59065c095b17a89c806c3c6f12466dc834e	gui: the stats answer test builds Active's hours through JSON (#5806)
+1f1d210156499df49cc80897798d0bd8387d25e9	quotas: a wallet's counted spend goes out on /v1/magpie/quotas too (#5770)
+a06872dec825114cdc8cae74faffeef1d250c068	caps: a wallet window's spend is counted, so a cap holds it (#5770)
+36ddd576193fdb9acfdebe1c35ddc165cedbed20	sessions: the overview's active hours keep only the hours with time
+7000b23b88cd5f838949d99326187e16b6184962	gui: a reset's time is said by a formatter kept per language, not made each call (#5310)
+f8186c691540d767e4ce762fda57987fe908d11f	sessions: a day keeps only the hours it has time in
+22ffd4db69ec905c4ef6d4d79461111453fa86e1	plugin: a provider's models come from the plugin that serves it
+7a2a05c7a3081608203ccacafcdad2963ea4ae1b	routing: Accounts and keys keeps each provider's heading while it says the same
+74017e0b879f64dfd174a93d60cad2d3abb383f1	gui: a card of many accounts is laid out once a render, not once an account (#5310)
+fc8e98ba4777198cb8086711cbf3fd0a4ab00adb	edit: Codex's thousands of [projects] tables are left out of the reads that don't want them (#2278)
+00e9a27582db7848b50ecd1714d295dd3921672c	site: /favicon.ico goes to /favicon.png
+c056b7c8c33f87f5a70952833219f7be1294eb35	provider: a Responses provider's turns may go over the Responses WebSocket (#5781)
+7cabf0da98ab8a8b5481ca9c898db01fd44ed399	sessions: one place says which ids a ZCode request names, and drafts are one group (#5754)
+a39b63e886c9073f8b6d1aff6ed90a9446ce24c0	sessions: a ZCode session is listed once, and its draft folders are one group
+0eac4e6aa872d791cb4bcbea4a03262f8952a9df	gui: the core is back in its script budget, the account-cap comments cut (#5795)
+2b8ad61468ea943d6a4826e4aed83df9abdf8123	routing: a group's header counts its members on, not who one request was held to
+4da0aa0272d6985976abc1545d161d57892ee569	provider: Kiro's mover min is 0.1.35, its sign-in words in magpie's languages
+b62117287bde29d7ace790c9f91705222ffc0d2f	gui: a moved plugin's first question offers its other ways, the API key among them
+5611e7274e22689be60c24280772bde3cda321b2	plugin: a plugin's sign-in words show in the window's language when it gives them
+2a48974e82da96ee76606aaf22b529c82900f7d9	gui: a redraw with no copy of the pressed element marks the focus it gives, as before 9dd7aabca
+40cbdaa7e8634bbc157701ff4f721e9b9d6f991a	provider: an account's window can be capped at a fixed amount of its unit
+3245b730d23e37f92d904a2b784f1f457cc34a76	gateway: the tool-loop notice is written in the conversation's language
+0024660445ab8ac64a381cda3ce8f63c6932bc6f	gateway: a key's slot is taken before an account's turn near its cap
+8cecbcec9b289a08259290d2f928a478b01b4cdf	gateway tests: nearCapAccounts waits for a reading of its own
+2b8ff0fbebf4d3b6a4fefb60b7c438234cba4284	routing: an account's model list older than the model is unknown, not a plan without it
+f5f68b4335e74384163049cfddf95c946deef176	routing: with routing groups switched off, their sidebar tab goes
+b8270850dfe004038ef2765f91c8fae4d52a87a0	sessions: a kept parse's rarely set fields live in a StateMore made only when one is set (#2278)
+ff7d84b9b2336b7437eccb23f76ae63a2588b693	gui: a built-in's switch, settings and page lead to each other (netube99 on X)
+f2ac9ae357353098b3865f4c52cac26a3508f7f6	gui: web search's three places say what each does and point to the others (netube99 on X)
+922c5f4b584d7636ca890d82361a59bcc5c86147	site: llms-full.txt carries the OTLP export's gateway key name (#5788)
+2b22425b45188237e808cd7c8f3b65613c79b8cd	agent: Claude Science in a WSL distro is found and run on magpie from Windows
+9dd7aabca8af76c9467039979076e58d59d3f03b	gui: an account's refresh stays where it was pressed, and a sheet held low rises as it scrolls
+a6a99717e0707ece77319fad6c40cc60a46e6fae	gateway: thinking with no signature never goes to Claude
+40cfae5d3b7c7f62d58b8694fa226ff5388991a7	provider: Kiro's mover needs opencode-kiro-auth 0.1.34, which gives each model Kiro's credit multiplier as its rate
+4314f4b776f7abe4e4d69a35fa0f071e9b7547c6	otel: export the gateway key's name as magpie.gateway_key.name (#5751)
+136178803bea0e61fa6e4255ed0fe86f368c67e4	gui: Escape closes a plugin's details dialog on Discover (#3779)
+2d1b7c1b6c0bd6d1a64f641913dd5e71c8019423	codex: a workspace sharing Codex's sign-in reads and sends as its own workspace
+9a00bfed14ee3aa56f7cfe78c5b90ad88b5f3757	deps: moejs v0.1.0
+93bbcc8bfbc29e52d344f821e65f8d0b8e6aac03	gateway: a Responses conversation another resource made goes whole, without its item ids
+b475004d52a78acedc9c85d5a155f4eae97ccef4	library: Pi's extensions and packages, switched and copied between Pis
+608c1543e86bed9e6a7ad67a5bbee37129176bcf	gateway: a bare model name goes to the asking agent's own subscription first
+c7ebb6f8d91693b80f863f9667879060d18820f4	settings: Video generation picks the model Magpie Image makes videos with
+c630d9a29cf32e5577204922ab33b7063fab4eac	gateway: the key page's Claude Code setup keeps each tier on its own family
+bceeabd93a9ea55c925efe4ecaddd31829c3aa2f	gui: a subscription's warm-up, check-in and resets are in its provider's editor
+2f947ef65c13533939af660ed2f0a40755ba6aa6	site: llms.txt points to llms-full.txt
+22076f201d5141c0acbc7103fad4e2c7659c0a1d	site: /llms-full.txt holds every English docs page as Markdown
+c81065ca7249f0bb761ff92290b4d779ecc91bba	providers: System One for a custom provider and Ark's pay as you go
+77076eef47fdbb6f182e911965a6f5cde7d56a19	agent: an npm update on Windows lets go of magpie's own claude and codex first
+9edc6506e0d976ce3c2a780af63d7856de0bb43f	routing: a group's editor folds what few change under Advanced
+041afc6b016c20629e8e4998218ad1c6ee8549e7	gui: a Save that leaves only a sliver of the page above the room keeps no room
+08a42c40ff6552b9c01bfdfe0f8b2d2c05ca3cf1	provider: a Remote magpie's cards are passed on down a chain of magpies
+e0f6eda641b73019aebfa98d3474b2ef6e0c0afd	gateway: a probe's reply that thinks its 16 tokens and ends unsaid is answered (plugins#827)
+802f03e684217162f9e5605b74f068a7cd93afb1	site: Qwen and MiniMax provider pages in en, zh and ja
+b68218f43e25d8da8738b377a6dd319999b9ee1c	gateway: a Responses reply to a client that isn't Codex carries only the Responses enum's events (#4482)
+44d6dd75d18aa1c387fa23e4a59d226389951fc8	gateway: a subscription's capped or spent turn goes on to the user's group with it in
+602f746f4256291a5d61cf880e8951c0c3e11260	release: a copied release is Latest only when no published one here is higher
+8a7f77cb716da80d48767b1dcd03bbe8629eec1d	provider, plugin: a sign-in whose refresh token rotates is never carried (#5583)
+3480f822c52c7fb55a5e6b9d813c4806f8588c18	library: an apply over a library that lost its instructions leaves the agents' parts alone (#5709)
+f411bd304ccdeb7528b6021492caf6ccc84947d1	davsync: a part the server file holds nothing in never empties a joining computer (#5642)
+c9d253e4a2e7add1e31578244eda52bfdce11258	gateway: an agent's compaction is recorded as Compaction, not a plain turn
+25eec8f6cbdb7566ee683c31ed9f8651d5cda10d	site: provider pages for DeepSeek, Kimi and GLM (docs/deepseek, kimi, glm; zh, ja)
+e2afbfc153b6198405dc851b56070001eb7468c9	gateway: an image model the user marked draws at the images API first
+dc098c1e82d19bdceeecbaaa7a72744592781031	library: a skill from a folder follows GitHub once installed from there (biubiu8802 on X)
+8a58c0e307bceb13f521e6281cfa9817312911a9	site: a fair comparison of magpie, CC Switch and Claude Code Router (docs/alternatives, zh, ja)
+3cabaab54fa2d6c77bbc491942d2ada9e2535577	update: the install-folder check removes only folders it made, and refuses a folder it can't look at
+80ccaba6413488b1354b7753644e0062870e8cfe	site: guide to other models and subscriptions in OpenCode (en, zh, ja)
+64ecd0f6934726adc4189ffc15b8e7740adf087b	provider: Qoder's mover min is 0.2.64 (plugins#880, #879)
+8544d5fdb51bea24dece530e7272210de3e0f519	settings: Download source says usemagpie.ai first, GitHub when it fails
+0ac8e6634deba01d7c379a298ea7f4fd288a3d75	site: guide to local models in Claude Code and Codex (en, zh, ja)
+a912cdc369bf599cb1b09a4a97117b2a74729ac3	routing: the groups page's Select and New group no longer touch
+4fac4c863bdb948f6ee21323ef4200692d1ca9e6	library: a long "In your agents" list shows its first 5 rows

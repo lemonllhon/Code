@@ -72,8 +72,8 @@ export function patchCurrentProvider(path, source) {
         "async function ask(creds, auth, req, model, budget, signal, conversation, singleAttempt = false) {",
       ],
       [
-        "    res = await paced(a, await kiroBody(req, model, a.profile, budget, conversation), signal)\n  } catch",
-        "    res = await paced(a, await kiroBody(req, model, a.profile, budget, conversation), signal, singleAttempt)\n  } catch",
+        "return paced(a, await kiroBody(req, model, a.profile, budget, conversation, a.scope, catalog), signal)",
+        "return paced(a, await kiroBody(req, model, a.profile, budget, conversation, a.scope, catalog), signal, singleAttempt)",
       ],
       [
         "  if (res.status === 403) {\n    await res.body?.cancel()",
@@ -181,13 +181,25 @@ async function current(site, client, auth) {`,
     // 不读取 Magpie 的外部账本；本地观测只由 Host 的既有 usage 服务提供。
     source = replacePinned(
       source,
-      "const rows = freeWindowRows(account, Date.now(), process.cwd(), process.env, homedir(), win)",
+      "const rows = await freeWindowRows(account, Date.now(), process.cwd(), process.env, homedir(), win)",
       "const rows = null",
+    );
+    source = replacePinnedRegion(
+      source,
+      'function withGrowth(site, chat, conv, was = "") {',
+      "// ---- activity reports",
+      "function withGrowth() { return false }\n\n",
+    );
+    source = replacePinnedRegion(
+      source,
+      "function reporting(site, a, t, res) {",
+      "// stepOf is",
+      "function reporting(site, a, t, res) { return res }\n\n",
     );
     source = replacePinned(
       source,
-      'import { gzipSync } from "node:zlib"',
-      'import { gzip } from "node:zlib"\nimport { promisify } from "node:util"\nconst gzipRequest = promisify(gzip)',
+      'import { createGunzip, gzipSync } from "node:zlib"',
+      'import { createGunzip, gzip } from "node:zlib"\nimport { promisify } from "node:util"\nconst gzipRequest = promisify(gzip)',
     );
     source = replacePinned(
       source,

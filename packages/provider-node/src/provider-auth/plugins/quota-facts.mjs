@@ -68,6 +68,62 @@ export function createQuotaFacts(channel, signal) {
           observed.set(key, extract(key, value));
       };
       const decorate = (res) => {
+        // 固定插件的有界读取也消费原 body；观察同一 reader，不能 tee 出第二份无界缓冲。
+        if (res.body) {
+          const getReader = res.body.getReader.bind(res.body);
+          res.body.getReader = (...args) => {
+            const reader = getReader(...args),
+              read = reader.read.bind(reader);
+            const cancel = reader.cancel.bind(reader),
+              release = reader.releaseLock.bind(reader);
+            const decoder = new TextDecoder();
+            let bytes = 0,
+              body = "",
+              overflow = false,
+              settled = false;
+            const incomplete = () => {
+              if (!settled) failed(component);
+              settled = true;
+              body = "";
+            };
+            reader.cancel = (...input) => {
+              incomplete();
+              return cancel(...input);
+            };
+            reader.releaseLock = () => {
+              incomplete();
+              return release();
+            };
+            reader.read = async (...input) => {
+              try {
+                const part = await read(...input);
+                if (!live() || overflow || settled) return part;
+                if (part.done) {
+                  try {
+                    remember(JSON.parse(body + decoder.decode()));
+                  } catch {
+                    failed(component);
+                  }
+                  settled = true;
+                  body = "";
+                } else {
+                  bytes += part.value.byteLength;
+                  if (bytes > 2 * 1024 * 1024) {
+                    overflow = true;
+                    body = "";
+                    if (key) unreadable = true;
+                    failed(component);
+                  } else body += decoder.decode(part.value, { stream: true });
+                }
+                return part;
+              } catch (error) {
+                incomplete();
+                throw error;
+              }
+            };
+            return reader;
+          };
+        }
         const text = res.text.bind(res),
           json = res.json.bind(res),
           clone = res.clone.bind(res);

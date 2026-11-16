@@ -23,7 +23,10 @@ export function quotaComponentEndpoint(channel, input) {
       : channel === "minimax-code-global"
         ? "agent.minimax.io"
         : undefined;
-  if (url.hostname === miniMaxHost) {
+  if (
+    url.hostname === miniMaxHost ||
+    (channel === "minimax-code" && url.hostname === "agent.minimax.cn")
+  ) {
     // workspace 只是会员来源候选；后续会员成功可恢复候选失败，反向不能吞掉会员读取失败。
     if (path === "/matrix/api/v1/user/get_user_extra_info")
       return { key: "minimax-membership", contract: "minimax-workspace" };

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { account, fixture } from "./backport-test-support.js";
 
-const profile = "arn:aws:codewhisperer:us-east-1:fixture:profile/test";
+const profile = "arn:aws:codewhisperer:us-east-1:123456789012:profile/test";
 const key = createHash("sha256")
   .update("kiro-feature-config-key-salt-3e9b1d7a" + "create_response_api")
   .digest("hex");
