@@ -17,6 +17,7 @@ const channels = new Set([
   "commandcode-plan",
   "cursor",
   "devin",
+  "dumate",
   "factory",
   "grok",
   "kiro",
@@ -154,6 +155,7 @@ function createDriver(
     fetch: (request, context) => worker.fetch(request, context),
     quota: (context) => worker.call<unknown>("quota", {}, context),
     ...([
+      "dumate",
       "workbuddy",
       "trae-cn",
       "minimax-code",

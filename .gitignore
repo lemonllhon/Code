@@ -101,6 +101,7 @@ nul
 # 永久页面回归测试桩需覆盖用户全局 test/ 忽略，其他测试目录保持原规则。
 !/packages/web/test/
 /packages/web/test/*
+!/packages/web/test/provider-dumate.test.mjs
 !/packages/web/test/renderer-resource-warnings.test.mjs
 !/packages/web/test/skill-usage-modes.test.mjs
 !/packages/web/test/git-management.test.mjs

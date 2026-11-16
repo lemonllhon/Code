@@ -28,7 +28,7 @@ const groups = [
   ["packages/services/src/plugins", /^pluginManagementService\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/plugins",
-    /^(?:catalog-initialization|model-catalog-consistency|authorization-(?:progress|method-contract)|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-pending-plan|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}-fixtures|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close|preload))\.test\.(?:ts|mjs)$/u,
+    /^(?:catalog-initialization|model-catalog-consistency|authorization-(?:progress|method-contract)|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-pending-plan|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}(?:-dumate)?-fixtures|dumate-local|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close|preload))\.test\.(?:ts|mjs)$/u,
   ],
   ["packages/provider-node/src", /^process-tree\.test\.ts$/u],
   [
@@ -45,6 +45,7 @@ const files = process.argv.includes("--ui")
       "packages/web/test/provider-routing.test.mjs",
       "packages/web/test/provider-authorization-diagnostics.test.mjs",
       "packages/web/test/provider-authorization-readiness.test.mjs",
+      "packages/web/test/provider-dumate.test.mjs",
       "packages/web/test/oauth-billing-checkin.test.mjs",
       "packages/web/test/provider-codex-device.test.mjs",
       "packages/web/test/routing-recovery-error.test.mjs",
@@ -82,6 +83,7 @@ const files = process.argv.includes("--ui")
         "apps/lcode-cli/packages/adapters/src/model/oauth-codex-credit-runner.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/oauth-routing-http-production.test.ts",
         "scripts/workbuddy-quota-routing.test.mjs",
+        "scripts/provider-dumate-host.test.mjs",
         "scripts/provider-oauth-upgrade.test.mjs",
         "scripts/provider-oauth-20261030.test.mjs",
         "scripts/provider-routing-test-groups.test.mjs",

@@ -9,6 +9,7 @@ test("selecting a reviewed provider does not initialize unrelated vendor modules
     "CommandCodePlugin",
     "CursorAuthPlugin",
     "DevinAuthPlugin",
+    "DuMatePlugin",
     "FactoryAuthPlugin",
     "GrokAuthPlugin",
     "KiroAuthPlugin",
@@ -35,6 +36,7 @@ test("selecting a reviewed provider does not initialize unrelated vendor modules
       {
         name: "vendor-initialization-boundary",
         setup(builder) {
+          builder.onLoad({ filter: /\.json\.source$/ }, () => ({ loader: "json", contents: "{}" }));
           builder.onLoad({ filter: /\.mjs\.source$/ }, ({ path }) => ({
             loader: "js",
             contents:

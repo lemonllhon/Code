@@ -19,6 +19,7 @@ const providers: Readonly<Record<string, string>> = {
   "commandcode-plan": "Command Code",
   cursor: "Cursor",
   devin: "Devin",
+  dumate: "百度搭子 DuMate",
   factory: "Factory",
   grok: "Grok Build",
   kiro: "Kiro",
@@ -114,6 +115,12 @@ export function localizeAuthorizationChannel(
       let label = method.label;
       let description = method.description;
       const has = (key: string) => method.fields?.some((field) => field.key === key);
+      if (channel.id === "dumate")
+        return {
+          ...method,
+          label: copy(intl, `dumate.${method.id}.label`),
+          description: copy(intl, `dumate.${method.id}.description`),
+        };
       if (channel.id === "grok" && has("path")) {
         label = copy(intl, "cpaFile");
         description = copy(intl, "description.grokCPA");
@@ -182,6 +189,11 @@ export function localizeAuthorizationInstructions(
 ): string | undefined {
   const provider = providers[channelId];
   if (locale !== "zh-CN" || !provider || !instructions) return instructions;
+  if (channelId === "dumate")
+    return copy(
+      intl,
+      method?.id === "0" ? "dumate.localInstructions" : "dumate.cookieInstructions",
+    );
   if (method?.kind === "local") {
     const path = /^Uses the account in (.+)\.$/u.exec(instructions)?.[1];
     if (path)

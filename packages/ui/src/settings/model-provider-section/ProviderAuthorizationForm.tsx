@@ -187,9 +187,10 @@ export function ProviderAuthorizationForm({
               }}
             >
               <label className="block space-y-1.5 text-ui-base">
-                <span>{message("code")}</span>
+                <span>{message(channel.id === "dumate" ? "cookie" : "code")}</span>
                 <Input
-                  aria-label={message("code")}
+                  type={channel.id === "dumate" ? "password" : "text"}
+                  aria-label={message(channel.id === "dumate" ? "cookie" : "code")}
                   value={code}
                   onChange={(event) => setCode(event.target.value)}
                   autoComplete="off"

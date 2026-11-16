@@ -45,7 +45,9 @@ export function installWorkerNetwork({ scopes, check, workerData, refresh }) {
       !isPluginRefreshRequest(workerData.channel, input, init, scope.refreshAuthority)
         ? scope.singleAttempt.claim(method, new URL(originalUrl).pathname)
         : false;
-    if (inference) init = { ...init, redirect: "error" };
+    // DuMate 要读取原始 3xx 才能报告登录失效；manual 同样禁止跟随，不能泄漏 gateway token。
+    if (inference)
+      init = { ...init, redirect: workerData.channel === "dumate" ? "manual" : "error" };
     const rotationSignal = await refresh?.before(input, init);
     check();
     const requestSignal = init.signal ?? (input instanceof Request ? input.signal : undefined);

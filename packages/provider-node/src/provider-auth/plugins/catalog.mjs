@@ -22,6 +22,7 @@ export const plugins = {
   ),
   cursor: lazy(() => import("../vendor/cursor/index.mjs.source"), "CursorAuthPlugin"),
   devin: lazy(() => import("../vendor/devin/index.mjs.source"), "DevinAuthPlugin"),
+  dumate: lazy(() => import("./dumate.mjs"), "createDuMatePlugin"),
   factory: lazy(() => import("../vendor/factory/index.mjs.source"), "FactoryAuthPlugin"),
   grok: lazy(() => import("../vendor/grok/index.mjs.source"), "GrokAuthPlugin"),
   kiro: lazy(() => import("../vendor/kiro/index.mjs.source"), "KiroAuthPlugin"),

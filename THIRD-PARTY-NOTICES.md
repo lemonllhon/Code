@@ -2530,6 +2530,8 @@ The original import revisions of copied components are not recorded in the curre
 
 - Magpie Google array enum send-copy 2026-11-16 (MIT): packages/provider-node/src/provider-auth/native/google-schema.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3/LICENSE. Original import revision: 65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3.
 
+- dumate-community-provider-20261116 (MIT): packages/provider-node/src/provider-auth/vendor/dumate, packages/provider-node/src/provider-auth/plugins/dumate.mjs, packages/provider-node/src/provider-auth/plugins/dumate-local.mjs. License reference: https://raw.githubusercontent.com/R227BOUT/magpie-dumate/1d950b324b971fa162183d8114ce38a9ea411559/LICENSE. Original import revision: 1d950b324b971fa162183d8114ce38a9ea411559.
+
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
 
 ## Embedded native and WASM components
@@ -40356,6 +40358,37 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+````
+
+### Notice 15e71d65a558ff77c6167fb527c09da883b7c5842c6979d0835227cb790f6ba8
+
+- dumate-community-provider-20261116: https://raw.githubusercontent.com/R227BOUT/magpie-dumate/1d950b324b971fa162183d8114ce38a9ea411559/LICENSE
+
+
+
+````text
+MIT License
+
+Copyright (c) 2026 magpie-plugin-dumate contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ````
 

@@ -124,5 +124,10 @@ for (const name of names) {
     files: copied,
   });
 }
+// 社区独立仓库由其固定同步入口维护，主仓同步不能抹掉已审阅采用点。
+const existing = JSON.parse(await readFile(join(destination, "manifest.json"), "utf8"));
+manifest.packages.push(
+  ...existing.packages.filter((pkg) => pkg.repository && pkg.repository !== manifest.repository),
+);
 await writeSnapshot(join(destination, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
 process.stdout.write(`Vendored ${manifest.packages.length} provider packages at ${revision}\n`);

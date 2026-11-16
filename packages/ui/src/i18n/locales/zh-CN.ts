@@ -8079,6 +8079,20 @@ const zhCN: Record<string, string> = {
   "settings.routing.help": "{strategy}：策略说明",
   "settings.routing.saving": "正在保存…",
   "automations.scheduledTab": "定时任务",
+  "settings.oauth.cookie": "请求头 Cookie",
+  "settings.oauth.copy.dumate.0.label": "读取百度搭子桌面登录态",
+  "settings.oauth.copy.dumate.1.label": "浏览器登录后复制 Cookie",
+  "settings.oauth.copy.dumate.2.label": "粘贴请求头 Cookie",
+  "settings.oauth.copy.dumate.0.description":
+    "只读导入当前 Host 上百度搭子的登录态。也可使用浏览器或 Cookie 登录，无需客户端或 CLI。",
+  "settings.oauth.copy.dumate.1.description":
+    "登录百度账号后，从浏览器开发者工具中手动复制完整的请求头 Cookie。无需客户端或 CLI。",
+  "settings.oauth.copy.dumate.2.description":
+    "粘贴 console.bce.baidu.com 的完整请求头 Cookie，必须包含 bce-sessionid。无需客户端或 CLI。",
+  "settings.oauth.copy.dumate.localInstructions":
+    "只读导入当前 Host 上百度搭子的登录态，不修改桌面文件，无需 CLI。",
+  "settings.oauth.copy.dumate.cookieInstructions":
+    "在 console.bce.baidu.com 完成登录，打开开发者工具 → 网络（Network），刷新页面，复制请求标头中 Cookie 的完整值并粘贴。不要使用 document.cookie，它无法读取必需的 httpOnly 登录字段。",
 };
 
 export default zhCN;

@@ -8495,6 +8495,20 @@ const enUS: Record<string, string> = {
   "settings.routing.help": "About {strategy}",
   "settings.routing.saving": "Saving…",
   "automations.scheduledTab": "Scheduled",
+  "settings.oauth.cookie": "Request-header Cookie",
+  "settings.oauth.copy.dumate.0.label": "Import DuMate desktop sign-in",
+  "settings.oauth.copy.dumate.1.label": "Browser sign-in, then paste Cookie",
+  "settings.oauth.copy.dumate.2.label": "Paste request-header Cookie",
+  "settings.oauth.copy.dumate.0.description":
+    "Read-only import from DuMate desktop on this Host. Browser/Cookie sign-in works without the desktop app or CLI.",
+  "settings.oauth.copy.dumate.1.description":
+    "Sign in to Baidu, then manually copy the full Cookie request header from browser DevTools. No desktop app or CLI is required.",
+  "settings.oauth.copy.dumate.2.description":
+    "Paste the full Cookie request header from console.bce.baidu.com, including bce-sessionid. No desktop app or CLI is required.",
+  "settings.oauth.copy.dumate.localInstructions":
+    "Read the signed-in DuMate account on this Host. Desktop files are read-only. No CLI is required.",
+  "settings.oauth.copy.dumate.cookieInstructions":
+    "Sign in at console.bce.baidu.com. In browser DevTools > Network, copy the complete Cookie request header and paste it here. Do not use document.cookie: it omits required httpOnly cookies.",
 };
 
 export default enUS;

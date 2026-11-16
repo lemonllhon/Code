@@ -248,6 +248,36 @@
           "sha256": "2ee596c69a09a8ae0adafb1907a10e5d10f9ab80bb4cb425bad352dc15dbb8ad"
         }
       ]
+    },
+    {
+      "directory": "dumate",
+      "name": "magpie-dumate",
+      "version": "0.3.0",
+      "repository": "https://github.com/R227BOUT/magpie-dumate",
+      "revision": "1d950b324b971fa162183d8114ce38a9ea411559",
+      "license": "MIT",
+      "files": [
+        {
+          "file": "index.mjs.source",
+          "sha256": "775825686482e3063e1e3f460794fa3473fccbe3a37e5189378a3a6303c55dfb"
+        },
+        {
+          "file": "paths.mjs.source",
+          "sha256": "95b799ec05462857be40091da023bfb0d08cf45e13fbb4315d48ed281d171ec3"
+        },
+        {
+          "file": "models.mjs.source",
+          "sha256": "9d38191d2bada8dc92581a99eeee4ee1c1064af404ae41304862888ac2fb549b"
+        },
+        {
+          "file": "reasoning.mjs.source",
+          "sha256": "dfe3d0948b2cd95fa7b543c9b8cad3d85b37086e88ebeca14a01145788a4a6d9"
+        },
+        {
+          "file": "models.default.json.source",
+          "sha256": "785eb0ccdaed52c12c6e39e5971e6958d19774c18d3cd2918a7f30e67e83c0a9"
+        }
+      ]
     }
   ]
 }

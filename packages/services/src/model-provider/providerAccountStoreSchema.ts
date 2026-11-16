@@ -42,6 +42,7 @@ export const PROVIDER_AUTH_CHANNELS = [
   ["commandcode-plan", "Command Code"],
   ["cursor", "Cursor"],
   ["devin", "Devin"],
+  ["dumate", "Baidu DuMate"],
   ["factory", "Factory"],
   ["grok", "Grok"],
   ["kiro", "Kiro"],

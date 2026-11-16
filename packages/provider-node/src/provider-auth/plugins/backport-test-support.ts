@@ -21,6 +21,7 @@ export async function fixture(
   t: TestContext,
   channel: string,
   route: (call: Call) => Reply | Promise<Reply>,
+  localHome?: string,
 ) {
   const calls: Call[] = [];
   const server = createServer(async (req, res) => {
@@ -37,6 +38,8 @@ export async function fixture(
   const driver = createPluginAuthFixtureDriver(
     channel,
     `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    undefined,
+    localHome,
   )!;
   t.after(async () => {
     await driver.dispose?.();

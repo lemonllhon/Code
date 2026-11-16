@@ -85,6 +85,7 @@ test("ZCode and WorkBuddy use the November reviewed per-package source", async (
       "commandcode",
       "cursor",
       "devin",
+      "dumate",
       "factory",
       "grok",
       "kiro",

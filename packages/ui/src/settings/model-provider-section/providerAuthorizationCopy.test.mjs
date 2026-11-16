@@ -88,7 +88,7 @@ test("Codex device method has distinct Chinese copy and preserves the displayed 
 });
 
 test("all registered methods have Chinese copy without changing submission contracts", async () => {
-  assert.equal(PROVIDER_AUTH_CHANNELS.length, 25);
+  assert.equal(PROVIDER_AUTH_CHANNELS.length, 26);
   for (const source of PROVIDER_AUTH_CHANNELS) {
     const driver = await createAuthDriver(source.id);
     try {

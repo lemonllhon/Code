@@ -812,5 +812,21 @@
     "provenance": "Array-level string enums move to compatible items in the Google send copy, adapted from internal/gateway/codeassist.go at 65cb76ca2. Existing item constraints and original local validation/history are preserved.",
     "scope": "Send-copy compatibility only; no upstream gateway or account store.",
     "license": "MIT"
+  },
+  {
+    "id": "dumate-community-provider-20261116",
+    "referenceRevision": "1d950b324b971fa162183d8114ce38a9ea411559",
+    "source": "https://raw.githubusercontent.com/R227BOUT/magpie-dumate/1d950b324b971fa162183d8114ce38a9ea411559/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/vendor/dumate/LICENSE",
+    "sha256": "15e71d65a558ff77c6167fb527c09da883b7c5842c6979d0835227cb790f6ba8",
+    "importRevision": "1d950b324b971fa162183d8114ce38a9ea411559",
+    "provenance": "Pinned magpie-dumate 0.3.0 includes the cross-platform paths, metadata-only catalog and reasoning contributions from RanceLee233/dumate-rance 0.3.1 at 9d58daa23abd41dac769fa557810757c3c622f37 (same MIT notice). Both repositories reviewed; LCode replaces synchronous desktop reads and Magpie global snapshots with asynchronous Host reads and the existing per-account credential owner.",
+    "roots": [
+      "packages/provider-node/src/provider-auth/vendor/dumate",
+      "packages/provider-node/src/provider-auth/plugins/dumate.mjs",
+      "packages/provider-node/src/provider-auth/plugins/dumate-local.mjs"
+    ],
+    "scope": "Fixed upstream runtime modules and reference model metadata; locally adapted login, model import and reasoning integration. DuMate trademarks and artwork remain with their owners; no artwork copied.",
+    "license": "MIT"
   }
 ]

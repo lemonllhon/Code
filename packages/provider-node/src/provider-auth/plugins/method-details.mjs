@@ -10,6 +10,14 @@ const local = {
   zai: { index: 2, source: "ZCode app's Z.AI account", fallback: true },
 };
 export function methodDetails(channel, index, method) {
+  if (channel === "dumate")
+    return {
+      kind: index === 0 ? "local" : index === 1 ? "browser" : "credentials",
+      description:
+        index === 0
+          ? "Read-only import from DuMate desktop on this Host. Missing sign-in can use browser/Cookie instead; no CLI is required."
+          : "Manually paste the full Cookie request header after signing in to Baidu. Required httpOnly cookies are absent from document.cookie. No desktop app or CLI is required.",
+    };
   const has = (key) => method.prompts?.some((prompt) => prompt.key === key);
   if (channel === "grok" && has("path"))
     return {

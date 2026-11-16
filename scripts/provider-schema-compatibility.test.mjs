@@ -223,7 +223,8 @@ test("Qoder final vendor body retains every Git action and Factory keeps its sym
       messages: [{ role: "user", content: "fixture" }],
       tools: [{ type: "function", function: { name: "Git", parameters: projected } }],
     },
-    { id: "dfmodel", config: {} },
+    // 上游现在强制模型 key；夹具需提供真实目录形态，才能继续验证 Git schema 的完整转发。
+    { id: "dfmodel", key: "dfmodel", config: {} },
   );
   complete(wire.tools[0].function.parameters);
   const factory = await import(await vendorModule("factory/anthropic-tools.mjs"));

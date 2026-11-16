@@ -81,7 +81,13 @@ const hooksPromise = (async () => {
     tui: { showToast: async () => {} },
     config: { get: async () => ({ data: {} }) },
   };
-  return create({ client, directory: "", worktree: "", serverUrl: new URL("http://127.0.0.1") });
+  return create({
+    client,
+    directory: "",
+    worktree: "",
+    serverUrl: new URL("http://127.0.0.1"),
+    ...(localFixture ? { dumateDirectory: localFixture.home } : {}),
+  });
 })();
 
 async function currentGrant() {
