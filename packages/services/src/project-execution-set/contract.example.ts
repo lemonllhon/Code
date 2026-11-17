@@ -40,3 +40,17 @@ export async function deleteEmptyArchivedPlan(
   if (snapshot)
     await service.deleteEmpty!({ ...origin, executionSetId, expectedRevision: snapshot.revision });
 }
+
+export async function deleteConfirmedWorkset(
+  service: ProjectExecutionSetHostService,
+  snapshot: import("@lcode/shared").ExecutionSetSnapshot,
+  operationId: string,
+) {
+  if (!(await service.capabilities()).deletion) throw new Error("Workset deletion is unavailable");
+  await service.delete!({
+    ...snapshot.origin,
+    executionSetId: snapshot.id,
+    expectedRevision: snapshot.revision,
+    operationId: snapshot.deletion?.operationId ?? operationId,
+  });
+}

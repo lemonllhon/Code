@@ -64,6 +64,18 @@ test("query does not hydrate; collect closes matching resident chats before phys
   assert.deepEqual(f.calls.slice(-2), ["purge", "diagnostics"]);
 });
 
+test("workset cleanup forwards trusted group ownership through the existing cleanup protocol", async () => {
+  const f = fixture();
+  let observed: unknown;
+  f.context.deps.sessionStore!.worktreeCleanup = async (input) => {
+    observed = input;
+    return { sessionIds: [] };
+  };
+  await cleanupWorktreeSessions(f.context, { ...params, executionSetId: "set-owner" });
+  assert.equal((observed as { executionSetId: string }).executionSetId, "set-owner");
+  await assert.rejects(cleanupWorktreeSessions(f.context, { ...params, executionSetId: "" }));
+});
+
 test("update in a shared Agent waits for exact app shutdown and keeps sibling resident and durable chats", async () => {
   const f = fixture();
   const target = f.sessions.get("root")!;

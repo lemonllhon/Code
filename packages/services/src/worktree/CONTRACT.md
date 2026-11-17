@@ -27,6 +27,11 @@ Host-only getOwnedBinding metadataOnly reads verify the original owner and persi
 without asserting checkout health. This mode authorizes project synchronization after external
 deletion; execution and lifecycle callers retain readiness checks by default.
 
+Permanent discard passes a binding's trusted executionSet owner ID to the existing session
+cleanup protocol. CLI storage matches the exact resource in executionSetRef, its entry origin
+and actual execution identity, including primary-scope descendants. Ordinary single-binding
+cleanup retains its existing scope checks. See specs/execution-set-deletion.md and worktree-discard.md.
+
 Git absence is a typed `LCODE_GIT_NOT_AVAILABLE` dependency failure. Checkout permit
 canonicalization alone may recover it by resolving the actual directory and nearest
 `.git` file/directory ancestor, preserving the same repository lock domain for nested

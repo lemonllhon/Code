@@ -5,6 +5,7 @@ import {
   resolveWorktreeManagementProjects,
   resolveWorktreeManagementScopes,
   filterManagementExecutionSets,
+  findWorktreeManagementProject,
 } from "./worktreeManagementProjects.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import type { WorktreeBinding } from "@lcode/services";
@@ -16,6 +17,44 @@ const tab: WorkspaceTabState = {
   workspacePath: "/repo",
   label: "repo",
 };
+test("explicit project IDs survive overlapping directories without crossing environment identity", () => {
+  const root = {
+    ...tab,
+    localProjectId: "suite",
+    members: [
+      { ...tab, localProjectId: "suite" },
+      { ...tab, workspacePath: "/api", localProjectId: "suite" },
+    ],
+  };
+  const independent = {
+    ...tab,
+    workspacePath: "/api",
+    localProjectId: "api",
+    members: [{ ...tab, workspacePath: "/api", localProjectId: "api" }],
+  };
+  const projects = [root, independent];
+  assert.equal(findWorktreeManagementProject(projects, independent.members[0]!), independent);
+  assert.equal(
+    findWorktreeManagementProject(projects, {
+      ...independent.members[0]!,
+      workspaceIdentity: "other-host",
+    }),
+    undefined,
+  );
+  assert.equal(
+    findWorktreeManagementProject(projects, {
+      ...independent.members[0]!,
+      localProjectId: "removed",
+    }),
+    undefined,
+  );
+  const entry = {
+    origin: root,
+    snapshot: { projectContext: { projectId: "suite", members: [{ sourcePath: "/api" }] } },
+  } as unknown as SidebarExecutionSetEntry;
+  assert.deepEqual(filterManagementExecutionSets([entry], independent, false), []);
+  assert.deepEqual(filterManagementExecutionSets([entry], independent, true), [entry]);
+});
 test("workset management filters plans independently of bindings and preserves member identities", () => {
   const local = {
     origin: tab,

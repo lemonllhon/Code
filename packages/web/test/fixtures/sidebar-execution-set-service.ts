@@ -99,10 +99,10 @@ export function sidebarExecutionSetFixture(
       throw new Error("Fixture execution set scope mismatch");
   };
   const service: NonNullable<IServiceAccessor["projectExecutionSetService"]> = {
-    capabilities: async () => ({ protocolVersion: 1, multiRepository: true }),
+    capabilities: async () => ({ protocolVersion: 1, multiRepository: true, deletion: true }),
     list: async (request) => {
       check(request);
-      return [structuredClone(snapshot)];
+      return snapshot.deletedAt ? [] : [structuredClone(snapshot)];
     },
     get: async (request) => {
       check(request);
@@ -157,6 +157,13 @@ export function sidebarExecutionSetFixture(
         status: "archived",
         sessions: snapshot.sessions.map((session) => ({ ...session, status: "released" })),
       });
+    },
+    delete: async (request) => {
+      check(request);
+      calls.push({ method: "deleteSet", params: request });
+      if (request.executionSetId !== id || request.expectedRevision !== snapshot.revision)
+        throw new Error("Concurrent deletion");
+      publish({ status: "archived", repositories: [], sessions: [], deletedAt: "now" });
     },
     restore: async (request) => {
       check(request);

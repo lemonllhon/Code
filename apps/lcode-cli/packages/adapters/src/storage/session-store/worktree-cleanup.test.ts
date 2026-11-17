@@ -4,6 +4,101 @@ import type { CreateSessionInput, SessionId, ProjectId, MessageId, PartId } from
 import { createSqliteSessionStore } from "../session-store.js";
 import type { SqliteStoreAccess } from "./store-access.js";
 
+test("collaboration cleanup resolves member references in the actual primary execution scope", async () => {
+  const store = createSqliteSessionStore({ dbPath: ":memory:" });
+  const scope = {
+    executionBindingId: "back",
+    executionSetId: "set",
+    originWorkspacePath: "/backend-origin",
+    workspacePath: "/backend-tree",
+  };
+  const create = async (id: string, parent?: string, identity?: string, foreign = false) => {
+    await store.createSession({
+      id: id as SessionId,
+      parentID: parent as SessionId,
+      projectID: "suite" as ProjectId,
+      slug: id,
+      title: id,
+      directory: "/tree",
+      path: "/tree",
+      version: "test",
+      workspaceID: identity as never,
+      initialEntries:
+        parent && !foreign
+          ? []
+          : [
+              {
+                id: `ref-${id}`,
+                sessionID: id as SessionId,
+                type: "runtime/worktree_binding",
+                time: { created: 1, updated: 1 },
+                touchSession: false,
+                data: {
+                  workspacePath: "/tree",
+                  workspaceIdentity: identity,
+                  originWorkspacePath: foreign ? "/other-origin" : "/origin",
+                  originWorkspaceIdentity: identity,
+                  executionSetRef: {
+                    executionSetId: "set",
+                    projectId: "suite",
+                    origin: { workspacePath: "/origin", workspaceIdentity: identity },
+                    bindings: [
+                      { bindingId: "front", workspacePath: "/tree", workspaceIdentity: identity },
+                      {
+                        bindingId: "back",
+                        workspacePath: "/backend-tree",
+                        workspaceIdentity: identity,
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+    });
+    await store.saveMessage({
+      id: `msg-${id}` as MessageId,
+      sessionID: id as SessionId,
+      role: "user",
+      time: { created: 1 },
+      agent: "agent",
+    });
+    await store.savePart({
+      id: `part-${id}` as PartId,
+      messageID: `msg-${id}` as MessageId,
+      sessionID: id as SessionId,
+      type: "text",
+      text: "private",
+    });
+  };
+  try {
+    await create("root");
+    await create("child", "root");
+    await create("other-origin", undefined, undefined, true);
+    await create("remote", undefined, "other-host");
+    await create("foreign-child", "root", undefined, true);
+    assert.deepEqual((await store.worktreeCleanup(scope)).sessionIds, ["child", "root"]);
+    assert.deepEqual(
+      (await store.worktreeCleanup({ ...scope, executionSetId: undefined })).sessionIds,
+      [],
+    );
+    assert.deepEqual(
+      (await store.worktreeCleanup({ ...scope, executionSetId: "other-set" })).sessionIds,
+      [],
+    );
+    await assert.rejects(store.worktreeCleanup({ ...scope, seedSessionIds: ["remote"] }), /scope/);
+    await store.worktreeCleanup({ ...scope, sessionIds: ["root", "child"] });
+    await store.worktreeCleanup({ ...scope, sessionIds: ["root", "child"] });
+    for (const id of ["root", "child"]) {
+      assert.equal(await store.getSession(id as SessionId), null);
+      assert.equal(store.debugCounts(id as SessionId).parts, 0);
+    }
+    for (const id of ["other-origin", "remote", "foreign-child"])
+      assert.ok(await store.getSession(id as SessionId));
+  } finally {
+    store.close();
+  }
+});
+
 test("worktree cleanup deletes shared/hidden chats and leaves independent or same-path remote chats", async () => {
   const store = createSqliteSessionStore({ dbPath: ":memory:" });
   const scope = {

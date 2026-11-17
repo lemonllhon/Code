@@ -5,6 +5,86 @@ import { join } from "node:path";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "settings permanently delete nonempty worksets with cancel and retry",
+  { timeout: 90000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      const english = width === 390;
+      const page = await browser.newPage({ viewport: { width, height: 850 } });
+      page.setDefaultTimeout(10000);
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?managementAudit&draftSettings${english ? "&english" : ""}`,
+      );
+      await page.evaluate(() => globalThis.__worktreeFixture.openSettings());
+      await page
+        .getByRole("button", { name: english ? "Back to list" : "返回列表", exact: true })
+        .click();
+      const deleteLabel = english ? "Delete collaboration set…" : "删除整个工作集…";
+      const member = page
+        .getByTestId("worktree-settings-list")
+        .getByRole("button", { name: /Collaborative 0/ });
+      await member.click({ button: "right" });
+      await page.getByRole("menuitem", { name: deleteLabel, exact: true }).click();
+      await page
+        .getByTestId("execution-set-delete-confirm")
+        .getByRole("button", { name: english ? "Cancel" : "取消", exact: true })
+        .click();
+      await page
+        .getByTestId("worktree-settings-execution-sets")
+        .getByRole("button", { name: /Atlas collaboration/ })
+        .click();
+      const remove = page.getByRole("button", { name: deleteLabel, exact: true });
+      await remove.click();
+      let dialog = page.getByTestId("execution-set-delete-confirm");
+      await dialog.evaluate(async (element) => {
+        await Promise.all(
+          element.getAnimations({ subtree: true }).map((animation) => animation.finished),
+        );
+      });
+      await mkdir(".artifacts/worktree-set-deletion", { recursive: true });
+      await page.screenshot({ path: `.artifacts/worktree-set-deletion/confirmation-${width}.png` });
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true,
+      );
+      await dialog.getByRole("button", { name: english ? "Cancel" : "取消", exact: true }).click();
+      assert.equal(
+        await page.evaluate(
+          () => globalThis.__worktreeFixture.calls.filter((c) => c.method === "set.delete").length,
+        ),
+        0,
+      );
+      await page.evaluate(() => {
+        globalThis.__worktreeManagementAudit.failDeletion = true;
+      });
+      await remove.click();
+      await dialog.getByTestId("confirm-dialog-confirm").click();
+      await page.getByRole("alert").filter({ hasText: "fixture-set-delete-failed" }).waitFor();
+      await page.evaluate(() => {
+        globalThis.__worktreeManagementAudit.failDeletion = false;
+      });
+      await remove.click();
+      await dialog.getByTestId("confirm-dialog-confirm").click();
+      await page.getByTestId("worktree-settings-set-details").waitFor({ state: "detached" });
+      assert.equal(await page.getByTestId("worktree-settings-execution-sets").count(), 0);
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-testid="worktree-settings-list"]')
+            ?.querySelectorAll("button").length === 1,
+      );
+      const calls = await page.evaluate(() =>
+        globalThis.__worktreeFixture.calls.filter((c) => c.method === "set.delete"),
+      );
+      assert.equal(calls[0].params.operationId, calls[1].params.operationId);
+      assert.equal(calls[1].params.workspacePath, "/fixture/repo");
+      await page.close();
+    }
+  },
+);
+
+test(
   "empty archived worksets are visible, searchable and removable independently of bindings",
   { timeout: 120000 },
   async (t) => {

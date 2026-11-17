@@ -139,6 +139,13 @@ export const executionSetSnapshotSchema = z
     createdAt: text,
     updatedAt: text,
     deletedAt: text.optional(),
+    deletion: z
+      .strictObject({
+        operationId: text,
+        expectedRevision: z.number().int().nonnegative(),
+        stopped: z.literal(true).optional(),
+      })
+      .optional(),
   })
   .superRefine((snapshot, context) => {
     if (

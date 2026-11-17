@@ -4,7 +4,20 @@ import type { ExecutionSetSnapshot } from "@lcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IProjectExecutionSetService {
-  capabilities(): Promise<{ protocolVersion: 1; multiRepository: true; emptyDeletion?: true }>;
+  capabilities(): Promise<{
+    protocolVersion: 1;
+    multiRepository: true;
+    emptyDeletion?: true;
+    deletion?: true;
+  }>;
+  /** 经工作集 owner 停止消费者，再复用 WorktreeService discard；失败保留同操作 journal。 */
+  delete?(
+    request: WorktreeScope & {
+      executionSetId: string;
+      expectedRevision: number;
+      operationId: string;
+    },
+  ): Promise<void>;
   /** 只移除已归档且无资源/会话的计划，保留拒绝旧请求的墓碑；不删除用户文件。 */
   deleteEmpty?(
     request: WorktreeScope & { executionSetId: string; expectedRevision: number },

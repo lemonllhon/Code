@@ -125,6 +125,7 @@ export function WorktreeSidebarRow({
           ? LoaderCircle
           : CircleAlert;
   const target = {
+    localProjectId: origin.localProjectId,
     workspacePath: origin.workspacePath,
     workspaceIdentity: origin.workspaceIdentity,
     bindingId: binding.id,

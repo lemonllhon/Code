@@ -2,12 +2,18 @@
 
 Target Host owns a durable repository plan and progress. Profile Settings owns project
 definitions; only trusted CLI admission may provide its versioned snapshot. Public RPC exposes
-queries and explicit retry/rename/archive/restore and capability-gated deleteEmpty, never prepare,
-consumer release or checkout permissions. deleteEmpty only tombstones archived records without
+queries, explicit retry/rename/archive/restore and the deletion commands below, never prepare,
+consumer release or checkout permissions.
+Capability-gated delete uses scope/revision/operation admission and a durable deletion journal.
+It stops sessions before releasing consumers, delegates resource deletion to WorktreeService
+discard, then deletes associated chats and commits an empty tombstone. Failed operations retain
+their journal for same-operation retry and reject new execution or restore. See
+specs/execution-set-deletion.md. Existing capability-gated deleteEmpty semantics remain unchanged:
+it only tombstones archived records without
 repository plans (including candidates), sessions or hidden owned bindings, under the set lock
 with scope and revision checks. deletedAt is a durable rejection of old preparation requests;
-list/get omit tombstones while onDidChange publishes them for projection removal. No files,
-Git branches or chat records are deleted. See specs/execution-set-empty-management.md.
+list/get omit tombstones while onDidChange publishes them for projection removal. deleteEmpty
+does not delete files, Git branches or chat records. See specs/execution-set-empty-management.md.
 
 Trusted input admission synchronizes additions and removals through `synchronizeProject`.
 The owner journals a candidate projectUpdate under the set lock, prepares only new repositories,

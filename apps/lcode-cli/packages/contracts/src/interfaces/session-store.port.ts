@@ -83,7 +83,9 @@ export interface SessionStorePort {
   ): Promise<LCodeSessionWorktreeRebindResult>;
   /** 受信 Host 的工作树删除维护接口；查询和永久删除均校验绑定及源/执行身份。 */
   worktreeCleanup?(input: {
+    /** 匹配单树 binding 或协作引用中的同 ID/path/identity 资源，并核验原目录归属。 */
     executionBindingId: string;
+    executionSetId?: string;
     originWorkspacePath: string;
     originWorkspaceIdentity?: string;
     workspacePath: string;

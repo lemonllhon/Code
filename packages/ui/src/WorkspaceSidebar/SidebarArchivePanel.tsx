@@ -27,6 +27,7 @@ import type { UnifiedSidebarTreeProps } from "./UnifiedSidebarTree.js";
 import { useSidebarText } from "./sidebarText.js";
 import { ExecutionSetSidebarRow } from "./ExecutionSetSidebarRow.js";
 import type { SidebarExecutionSetsResult } from "@/hooks/useSidebarExecutionSets.js";
+import { useDeleteExecutionSets } from "@/hooks/useDeleteExecutionSets.js";
 
 export function SidebarArchivePanel({
   props,
@@ -44,12 +45,13 @@ export function SidebarArchivePanel({
   projects: ProjectDefinition[];
 }) {
   const text = useSidebarText();
+  const setDeletion = useDeleteExecutionSets(sets);
   const [source, setSource] = useState("all");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const archivedSets = sets.entries.filter(
     (entry) => entry.snapshot.status === "archived" || entry.snapshot.status === "restoring",
   );
-  const [deletion, setDeletion] = useState<{ run(): void; enabled: boolean } | null>(null);
+  const [deletion, setChatDeletion] = useState<{ run(): void; enabled: boolean } | null>(null);
   const [refresh, setRefresh] = useState<(() => Promise<void>) | null>(null);
   const onRefresh = useCallback(
     (action: (() => Promise<void>) | null) => setRefresh(() => action),
@@ -67,7 +69,7 @@ export function SidebarArchivePanel({
   ) => (
     <>
       <Item
-        disabled={!refresh}
+        disabled={!refresh && !sets.supported.length}
         onSelect={() => {
           void refresh?.();
           void sets.refresh();
@@ -77,10 +79,31 @@ export function SidebarArchivePanel({
         {text("refreshArchive")}
       </Item>
       <Separator />
-      <Item variant="destructive" disabled={!deletion?.enabled} onSelect={() => deletion?.run()}>
-        <Trash2 className="size-3.5" />
-        {text("deleteArchiveScope")}
-      </Item>
+      {source !== "executionSets" ? (
+        <Item variant="destructive" disabled={!deletion?.enabled} onSelect={() => deletion?.run()}>
+          <Trash2 className="size-3.5" />
+          {text("deleteArchiveScope")}
+        </Item>
+      ) : null}
+      {(source === "all" || source === "executionSets") && archivedSets.length ? (
+        <Item
+          variant="destructive"
+          disabled={
+            setDeletion.pending ||
+            !archivedSets.some(
+              (entry) => entry.snapshot.status === "archived" && setDeletion.available(entry),
+            )
+          }
+          onSelect={() =>
+            void setDeletion.run(
+              archivedSets.filter((entry) => entry.snapshot.status === "archived"),
+            )
+          }
+        >
+          <Trash2 className="size-3.5" />
+          {text("deleteArchivedSets")}
+        </Item>
+      ) : null}
     </>
   );
   return (
@@ -167,7 +190,7 @@ export function SidebarArchivePanel({
             : null}
           {source !== "executionSets" ? (
             <WorkspaceArchivedTasksFlatSection
-              onDeleteActionChange={setDeletion}
+              onDeleteActionChange={setChatDeletion}
               onRefreshActionChange={onRefresh}
               workspaceTabs={queryTabs}
               activeWorkspacePath={props.workspacePath}
@@ -178,6 +201,16 @@ export function SidebarArchivePanel({
               taskFilter={filter}
               onSelectTask={props.onSelectTask}
             />
+          ) : null}
+          {setDeletion.result ? (
+            <p role="status" className="text-ui-sm text-foreground-subtle">
+              {setDeletion.result}
+            </p>
+          ) : null}
+          {setDeletion.error ? (
+            <p role="alert" className="whitespace-pre-line break-words text-ui-sm text-destructive">
+              {setDeletion.error}
+            </p>
           ) : null}
         </section>
       </ContextMenuTrigger>

@@ -4,7 +4,7 @@
 
 - 工作集计划属于 ProjectExecutionSetService，工作树列表属于 WorktreeService。准备在预检阶段失败、随后归档的工作集可以没有任何仓库 binding；管理页不能只从 binding 反推工作集。
 - 工作树管理在“工作树”面板独立列出当前范围的工作集，包括无仓库、准备失败和已归档记录。目录范围包含 origin 相符、或所选目录属于该计划的工作集；Host 范围仅查询同一已连接 attachment。搜索可匹配工作集名与 origin，读取失败可刷新，不回退本机。
-- 空工作集沿原组件管理：查看状态、原准备错误、重试、归档和恢复。删除仅用于已归档、无任何仓库计划（含待发布候选）、无会话的记录。含绑定或会话的工作集不获得此删除权限，不实现整组文件/会话永久删除。
+- 空工作集沿原组件管理：查看状态、原准备错误、重试、归档和恢复。`deleteEmpty` 仅用于已归档、无任何仓库计划（含待发布候选）、无会话的记录。含绑定或会话的工作集不获得此命令权限；整组文件/会话永久删除通过独立的 capability-gated `delete`，见 `execution-set-deletion.md`。
 - 用户点击“删除空工作集记录”后确认；UI 只发原 origin、executionSetId 与 expectedRevision。Host 在原工作集锁内重新校验 archived、无资源/候选/会话、无同 owner 的丢失 ACK 绑定，检查 revision；不依赖 UI 判断授权。
 - 删除只保存 deletedAt 墓碑并广播新 revision，不执行 Git、不删除 checkout、分支、快照、用户目录或会话。墓碑阻止旧准备请求复活同一 ID；命令响应丢失后重复请求幂等，跨 identity 与过期 revision 拒绝。
 - 删除后的工作集不再出现在 list/get、管理页、侧栏和新会话选择器；事件更新失效当前 scope 的旧列表请求。保留墓碑用于拒绝旧请求，无数据库迁移。

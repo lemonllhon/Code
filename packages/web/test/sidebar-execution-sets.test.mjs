@@ -4,6 +4,78 @@ import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "workset and member menus delete through the group owner; archived scope excludes live sets",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 1000 } });
+      page.setDefaultTimeout(12000);
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html?sets`);
+      const local = page.getByTestId("sidebar-execution-set").filter({ hasText: "前后端登录联调" });
+      await local.click({ button: "right" });
+      await page.getByRole("menuitem", { name: "删除整个工作集…", exact: true }).click();
+      const dialog = page.getByTestId("execution-set-delete-confirm");
+      await dialog.getByRole("button", { name: "取消", exact: true }).click();
+      assert.equal(
+        await page.evaluate(
+          () =>
+            globalThis.__sidebarOrganization.calls.filter((c) => c.method === "deleteSet").length,
+        ),
+        0,
+      );
+      if (
+        (await local
+          .getByRole("button", { name: "前后端登录联调", exact: true })
+          .getAttribute("aria-expanded")) !== "true"
+      )
+        await local.getByRole("button", { name: "前后端登录联调", exact: true }).click();
+      await page.getByTestId("execution-set-repository").first().click({ button: "right" });
+      await page.getByRole("menuitem", { name: "删除整个工作集…", exact: true }).click();
+      await dialog.getByTestId("confirm-dialog-confirm").click();
+      await local.waitFor({ state: "detached" });
+      await page.getByTestId("sidebar-execution-set").filter({ hasText: "远程登录联调" }).waitFor();
+      let calls = await page.evaluate(() =>
+        globalThis.__sidebarOrganization.calls.filter((c) => c.method === "deleteSet"),
+      );
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].params.workspaceIdentity, undefined);
+      // 独立页面覆盖归档来源切换，不能调用已卸载会话列表的旧删除闭包。
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html?sets`);
+      await local.click({ button: "right" });
+      await page.getByRole("menuitem", { name: "归档整个工作集…", exact: true }).click();
+      await page
+        .getByTestId("execution-set-archive-confirm")
+        .getByTestId("confirm-dialog-confirm")
+        .click();
+      await local.waitFor({ state: "detached" });
+      await page.getByTestId("sidebar-archive-toggle").click();
+      await local.waitFor();
+      const panel = page.getByTestId("sidebar-archive-panel");
+      await panel.getByRole("button", { name: "全部", exact: true }).click();
+      await page.getByRole("menuitemradio", { name: "协作工作集", exact: true }).click();
+      await panel.getByRole("button", { name: "归档 · 更多操作", exact: true }).click();
+      assert.equal(
+        await page.getByRole("menuitem", { name: "删除当前范围的归档会话…", exact: true }).count(),
+        0,
+      );
+      await page.getByRole("menuitem", { name: "删除当前范围的归档工作集…", exact: true }).click();
+      assert.match(await dialog.innerText(), /前后端登录联调/);
+      assert.doesNotMatch(await dialog.innerText(), /远程登录联调/);
+      await dialog.getByTestId("confirm-dialog-confirm").click();
+      await local.waitFor({ state: "detached" });
+      calls = await page.evaluate(() =>
+        globalThis.__sidebarOrganization.calls.filter((c) => c.method === "deleteSet"),
+      );
+      assert.equal(calls.length, 1);
+      await page.getByRole("button", { name: "返回工作空间", exact: true }).click();
+      await page.getByTestId("sidebar-execution-set").filter({ hasText: "远程登录联调" }).waitFor();
+      await page.close();
+    }
+  },
+);
+
+test(
   "collaboration sets expose scoped repository menus, stable retries, archive/restore and remote isolation",
   { timeout: 180000 },
   async (t) => {

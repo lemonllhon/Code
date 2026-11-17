@@ -10,12 +10,14 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Trash2,
 } from "lucide-react";
 import type {
   SidebarExecutionSetEntry,
   SidebarExecutionSetsResult,
 } from "@/hooks/useSidebarExecutionSets.js";
 import { useExecutionSetDetails } from "@/hooks/useExecutionSetDetails.js";
+import { useDeleteExecutionSets } from "@/hooks/useDeleteExecutionSets.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
@@ -65,12 +67,19 @@ export function ExecutionSetSidebarRow({
   const text = useSidebarText(),
     confirm = useConfirmDialog();
   const details = useExecutionSetDetails(entry, sets, open);
+  const deletion = useDeleteExecutionSets(sets);
   const { snapshot, origin } = entry;
   const [renaming, setRenaming] = useState(false),
     [name, setName] = useState(snapshot.name);
-  const ready = details.available && snapshot.status === "ready" && !details.pending;
+  const ready =
+    details.available &&
+    snapshot.status === "ready" &&
+    !details.pending &&
+    !snapshot.deletion &&
+    !deletion.pending;
   const archived = snapshot.status === "archived";
-  const error = details.error || snapshot.error;
+  const lifecycleBlocked = details.pending || deletion.pending || Boolean(snapshot.deletion);
+  const error = deletion.error || details.error || snapshot.error;
   const repositories = executionSetRepositoryPlans(snapshot);
   const displayedStatus =
     snapshot.status === "ready" && snapshot.projectUpdate
@@ -124,7 +133,7 @@ export function ExecutionSetSidebarRow({
         {text("viewExecutionSet")}
       </Item>
       <Item
-        disabled={!details.available || details.pending}
+        disabled={!details.available || lifecycleBlocked}
         onSelect={() => {
           setName(snapshot.name);
           setRenaming(true);
@@ -144,13 +153,23 @@ export function ExecutionSetSidebarRow({
         {text("reread")}
       </Item>
       <SidebarPlacementItems entry={executionSetRef(entry)} Item={Item} Separator={Separator} />
+      {deletion.available(entry) ? (
+        <Item
+          variant="destructive"
+          disabled={details.pending || deletion.pending}
+          onSelect={() => void deletion.run([entry])}
+        >
+          <Trash2 className="size-3.5" />
+          {text("deleteExecutionSet")}
+        </Item>
+      ) : null}
       <Separator />
       {snapshot.status === "failed" ||
       snapshot.status === "preparing" ||
       snapshot.status === "preflighting" ||
       snapshot.projectUpdate ? (
         <Item
-          disabled={!details.available || details.pending}
+          disabled={!details.available || lifecycleBlocked}
           onSelect={() => void details.run("retry")}
         >
           <RotateCcw className="size-3.5" />
@@ -159,14 +178,14 @@ export function ExecutionSetSidebarRow({
       ) : null}
       {archived || snapshot.status === "restoring" ? (
         <Item
-          disabled={!details.available || details.pending}
+          disabled={!details.available || lifecycleBlocked}
           onSelect={() => void details.run("restore")}
         >
           <RotateCcw className="size-3.5" />
           {text("restoreExecutionSet")}
         </Item>
       ) : (
-        <Item disabled={!details.available || details.pending} onSelect={() => void archive()}>
+        <Item disabled={!details.available || lifecycleBlocked} onSelect={() => void archive()}>
           <Archive className="size-3.5" />
           {text("archiveExecutionSet")}
         </Item>
@@ -199,7 +218,9 @@ export function ExecutionSetSidebarRow({
                 <span className="block truncate text-ui-xs text-foreground-subtlest">
                   {origin.label} · {repositories.length} {text("repositories")} ·{" "}
                   {details.available
-                    ? text(`executionSetStatus_${displayedStatus}`)
+                    ? snapshot.deletion
+                      ? text("executionSetDeleting")
+                      : text(`executionSetStatus_${displayedStatus}`)
                     : text("offline")}
                 </span>
               </span>
@@ -261,6 +282,7 @@ export function ExecutionSetSidebarRow({
               repository={repository}
               view={details.views.find((view) => view.repositoryId === repository.id)}
               available={details.available}
+              onDelete={deletion.available(entry) ? () => void deletion.run([entry]) : undefined}
               onRefresh={() => void details.refresh()}
               onOpenFileTree={props.onOpenFileTree}
             />

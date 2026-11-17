@@ -318,6 +318,12 @@ sequenceDiagram
 
 验证入口：`worktreeDiscardSessions.integration.test.ts`、CLI `worktree-cleanup.test.ts` / `worktree-session-cleanup.test.ts`、`taskIndexHistoryDeletion.test.ts`、真实 Electron utility Host 的 `worktree-physical-removal.test.mjs`，以及 Web `worktree-ui.test.mjs` 的 deletion 场景（1280 / 390 宽度）。不需要构建桌面包。
 
+### 工作集会话的正文清理（2026-11-17）
+
+协作会话的最新 `runtime/worktree_binding` 保存 executionSetRef，而不是单树 executionBindingId。原清理入口增加由可信 Worktree owner 提供的可选 executionSetId，识别 reference.bindings 中 ID、路径、identity 精确匹配的资源，继续校验 reference.origin 与 entry.origin 一致以及会话实际执行身份；成员原仓库允许不同于工作集 origin，不能仅因会话同目录就纳入。子会话沿已确认根的实际 directory/identity 收集，带其它绑定的后代不删除。查询、停止、事务删除和 diagnostics 继续走已有 worktree cleanup，完整 ID 集合先由 WorktreeService deletion journal 持久化，ACK/正文删除后失败仍可用原 IDs 重试。无数据库结构变更；旧单树调用不传新增字段，保持既有语义。
+
+验收：从工作集任一成员绑定清理，能找到主目录中的协作会话及无绑定的同范围后代；独立树、同路径另一远端、不同 origin、不同 binding 和外来 seed 拒绝或保留；正文、parts、input history 均清理，重复请求幂等。
+
 ## Host 重启后遗留执行引用（2026-10-09）
 
 已确认：本次删除绑定保留了有完整 owner 收据的 process 引用；对应旧 Agent 根进程已不存在，旧 Host 却未保存整棵进程树的退出确认。旧版无收据迁移不能处理它，因此每次删除都在 stop 阶段报 `execution owner has not confirmed exit`。当前本机没有 mise 进程，不能将此故障归因于 mise 常驻。

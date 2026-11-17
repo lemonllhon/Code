@@ -14,7 +14,7 @@ import { useWorkspaceTaskNavigation } from "@/app-shell/useWorkspaceTaskNavigati
 import { useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
 import { usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
 import { Button } from "@/components/ui/button.js";
-import { WorktreeSettingsList } from "./WorktreeSettingsList.js";
+import { WorktreeSettingsResources } from "./WorktreeSettingsResources.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { WorktreeManagementActions } from "@/worktree/WorktreeManagementActions.js";
 import { RuntimeEnvironmentDetails } from "@/worktree/RuntimeEnvironmentDetails.js";
@@ -24,7 +24,6 @@ import { Switch } from "@/components/ui/switch.js";
 import type { SidebarExecutionSetsResult } from "@/hooks/useSidebarExecutionSets.js";
 import { WorktreeExecutionSetManagement } from "./WorktreeExecutionSetManagement.js";
 import { executionSetRepositoryPlans } from "@lcode/shared";
-import { filterManagementExecutionSets } from "@/lib/worktreeManagementProjects.js";
 
 export function WorktreeSettingsProject({
   section,
@@ -96,7 +95,6 @@ export function WorktreeSettingsProject({
         (navigationTarget.workspaceIdentity?.trim() || navigationTarget.workspacePath),
   );
   const activeView = selected || selectedSet || section === "environments" ? "worktrees" : view;
-  const scopedSets = filterManagementExecutionSets(executionSets.entries, project, hostScope);
   const executionSet =
     selected && selectedOwner?.kind === "executionSet"
       ? executionSets.entries.find(
@@ -374,14 +372,16 @@ export function WorktreeSettingsProject({
             )}
           </div>
         ) : (
-          <WorktreeSettingsList
+          <WorktreeSettingsResources
             bindings={bindings}
             search={search}
             onSearch={setSearch}
             loading={loading}
             section={section}
-            onSelect={(binding) => onSelect(binding)}
-            executionSets={section === "worktrees" ? scopedSets : []}
+            project={project}
+            hostScope={hostScope}
+            onSelect={onSelect}
+            executionSets={executionSets}
             onSelectExecutionSet={onSelectExecutionSet}
           />
         )}

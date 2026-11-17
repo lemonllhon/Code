@@ -16,4 +16,5 @@ export interface ExecutionSetPorts {
   stopSessions(snapshot: ExecutionSetSnapshot): Promise<{ stopped: true; sessionIds: string[] }>;
   selectArchiveSessions?(snapshot: ExecutionSetSnapshot): Promise<string[]>;
   setSessionsArchived?(snapshot: ExecutionSetSnapshot, archived: boolean): Promise<void>;
+  deleteSessions?(snapshot: ExecutionSetSnapshot): Promise<void>;
 }

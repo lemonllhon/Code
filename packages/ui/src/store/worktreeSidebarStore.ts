@@ -23,6 +23,7 @@ export interface WorktreeSettingsTarget {
   requestId?: string;
   workspacePath: string;
   workspaceIdentity?: string;
+  localProjectId?: string;
   bindingId?: string;
   executionSetId?: string;
   sessionId?: string;

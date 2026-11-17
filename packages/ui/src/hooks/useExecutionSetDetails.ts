@@ -77,6 +77,7 @@ export function useExecutionSetDetails(
     acknowledgeIgnoredFiles?: boolean,
   ) => {
     if (!service || !available || admission.current) return false;
+    if (snapshot.deletion) return false;
     if (
       kind === "deleteEmpty" &&
       (!sets.emptyDeletion.includes(scopeKey(origin)) || !service.deleteEmpty)

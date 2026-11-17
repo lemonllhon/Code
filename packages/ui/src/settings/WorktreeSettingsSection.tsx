@@ -10,6 +10,7 @@ import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionSt
 import {
   resolveWorktreeManagementProjects,
   resolveWorktreeManagementScopes,
+  findWorktreeManagementProject,
 } from "@/lib/worktreeManagementProjects.js";
 import { buildWorkspaceServiceLookup } from "@/lib/workspaceServiceResolver.js";
 import { WorktreeSettingsContext } from "./WorktreeSettingsContext.js";
@@ -65,10 +66,9 @@ export function WorktreeSettingsSection({
     ? target.workspaceIdentity?.trim() || target.workspacePath
     : activeWorkspaceIdentity?.trim() || activeWorkspacePath;
   const source =
-    sources.find((project) =>
-      project.members.some(
-        (member) => (member.workspaceIdentity?.trim() || member.workspacePath) === requestedKey,
-      ),
+    findWorktreeManagementProject(
+      sources,
+      target ?? { workspacePath: activeWorkspacePath, workspaceIdentity: activeWorkspaceIdentity },
     ) ?? (target ? undefined : sources[0]);
   const projectScopes = useMemo(
     () =>
@@ -150,10 +150,9 @@ export function WorktreeSettingsSection({
     [settings, workspaceTabs, trees.entries, sessionsById, sessionIdByWorkspaceIdentity],
   );
   const group =
-    projects.find((item) =>
-      item.members.some(
-        (member) => (member.workspaceIdentity?.trim() || member.workspacePath) === requestedKey,
-      ),
+    findWorktreeManagementProject(
+      projects,
+      target ?? { workspacePath: activeWorkspacePath, workspaceIdentity: activeWorkspaceIdentity },
     ) ?? (target ? undefined : projects[0]);
   const project =
     group?.members.find(
@@ -170,7 +169,15 @@ export function WorktreeSettingsSection({
           (entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath),
       ),
     )
-    .map((entry) => entry.binding);
+    .map((entry) => entry.binding)
+    // 同一物理仓库可被多个逻辑项目引用；当前目录不能混入有明确其它 projectId 的工作树。
+    .filter(
+      (binding) =>
+        hostScope ||
+        !project?.localProjectId ||
+        !binding.projectId ||
+        binding.projectId === project.localProjectId,
+    );
   const selected = group
     ? bindings.find(
         // 协作/独立树没有 taskId，两个 undefined 不能判定选中；显式 bindingId 优先。
@@ -246,7 +253,7 @@ export function WorktreeSettingsSection({
       {services ? (
         <ServiceProvider services={services}>
           <WorktreeSettingsProject
-            key={`${key}:${section}`}
+            key={`${group?.localProjectId}:${key}:${section}`}
             section={section}
             hostScope={section === "worktrees" && hostScope}
             view={view}
@@ -278,6 +285,16 @@ export function WorktreeSettingsSection({
                   binding
                     ? {
                         ...project,
+                        localProjectId:
+                          binding.projectId ??
+                          (group?.members.some(
+                            (member) =>
+                              (member.workspaceIdentity?.trim() || member.workspacePath) ===
+                              (binding.originalWorkspaceIdentity?.trim() ||
+                                binding.originalWorkspacePath),
+                          )
+                            ? project.localProjectId
+                            : undefined),
                         workspacePath: binding.originalWorkspacePath,
                         workspaceIdentity: binding.originalWorkspaceIdentity,
                         bindingId: binding.id,
@@ -287,7 +304,11 @@ export function WorktreeSettingsSection({
             }}
             onSelectExecutionSet={(entry) => {
               setView("worktrees");
-              select({ ...entry.origin, executionSetId: entry.snapshot.id });
+              select({
+                ...entry.origin,
+                localProjectId: entry.snapshot.projectContext.projectId,
+                executionSetId: entry.snapshot.id,
+              });
             }}
             onSectionChange={onSectionChange}
             onCreateTask={(request) => {

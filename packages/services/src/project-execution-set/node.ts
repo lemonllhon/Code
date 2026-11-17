@@ -13,6 +13,7 @@ export function createProjectExecutionSetService(options: {
   ) => Promise<{ stopped: true; sessionIds: string[] }>;
   selectArchiveSessions?: ExecutionSetPorts["selectArchiveSessions"];
   setSessionsArchived?: ExecutionSetPorts["setSessionsArchived"];
+  deleteSessions?: ExecutionSetPorts["deleteSessions"];
 }): ProjectExecutionSetHostService {
   const store = createExecutionSetStore(options.dataDir);
   const events = executionSetEvents(options.dataDir, store);
@@ -21,6 +22,7 @@ export function createProjectExecutionSetService(options: {
     worktrees: options.worktrees,
     selectArchiveSessions: options.selectArchiveSessions,
     setSessionsArchived: options.setSessionsArchived,
+    deleteSessions: options.deleteSessions,
     changed: events.publish,
     now: () => new Date().toISOString(),
     stopSessions:
@@ -37,6 +39,7 @@ export function createPublicProjectExecutionSetService(
   return {
     capabilities: () => host.capabilities(),
     deleteEmpty: (request) => host.deleteEmpty!(request),
+    delete: (request) => host.delete!(request),
     get: (request) => host.get(request),
     list: (request) => host.list(request),
     bindings: (request) => host.bindings(request),

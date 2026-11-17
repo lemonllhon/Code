@@ -2027,6 +2027,8 @@ export function createLocalServices(options: {
         workspaceIdentity: binding.originalWorkspaceIdentity,
         cleanup: {
           executionBindingId: binding.id,
+          executionSetId:
+            binding.ownerRef?.kind === "executionSet" ? binding.ownerRef.executionSetId : undefined,
           originWorkspacePath: binding.originalWorkspacePath,
           originWorkspaceIdentity: binding.originalWorkspaceIdentity,
           workspacePath: binding.workspacePath,
@@ -2043,6 +2045,8 @@ export function createLocalServices(options: {
         workspaceIdentity: binding.originalWorkspaceIdentity,
         cleanup: {
           executionBindingId: binding.id,
+          executionSetId:
+            binding.ownerRef?.kind === "executionSet" ? binding.ownerRef.executionSetId : undefined,
           originWorkspacePath: binding.originalWorkspacePath,
           originWorkspaceIdentity: binding.originalWorkspaceIdentity,
           workspacePath: binding.workspacePath,
@@ -2118,6 +2122,16 @@ export function createLocalServices(options: {
         if (!(await lcodeTaskService.getTaskMeta({ ...snapshot.origin, taskId }))) continue;
         if (archived) await lcodeTaskService.archiveTask({ ...snapshot.origin, taskId });
         else await lcodeTaskService.unarchiveTask({ ...snapshot.origin, taskId });
+      }
+    },
+    deleteSessions: async (snapshot) => {
+      const taskIds = new Set([
+        ...snapshot.sessions.map((session) => session.sessionId),
+        ...(snapshot.archiveSessionIds ?? []),
+      ]);
+      for (const taskId of taskIds) {
+        // 原有 binding discard 可能已删除会话；归属来自 owner 持久化的 scoped session journal，原始 task-index 不含 executionSetRef。
+        await lcodeTaskService.deleteTask({ ...snapshot.origin, taskId, purgeHistory: true });
       }
     },
     stopSessions: async (snapshot) => {

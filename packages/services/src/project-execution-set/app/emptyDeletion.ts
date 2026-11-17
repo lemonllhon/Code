@@ -17,6 +17,7 @@ export async function deleteEmptyExecutionSet(
     if (!snapshot) throw new Error("Execution set not found");
     assertExecutionSetScope(snapshot, input);
     if (snapshot.deletedAt) return;
+    if (snapshot.deletion) throw new Error("Retry the original execution set deletion operation");
     if (snapshot.revision !== input.expectedRevision)
       throw new Error("Execution set revision changed; refresh before deleting");
     if (

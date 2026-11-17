@@ -6,6 +6,7 @@ import type {
   SidebarExecutionSetsResult,
 } from "@/hooks/useSidebarExecutionSets.js";
 import { useExecutionSetDetails } from "@/hooks/useExecutionSetDetails.js";
+import { useDeleteExecutionSets } from "@/hooks/useDeleteExecutionSets.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
@@ -25,11 +26,13 @@ export function WorktreeExecutionSetManagement({
 }) {
   const { snapshot, origin } = entry;
   const details = useExecutionSetDetails(entry, sets, true);
+  const deletion = useDeleteExecutionSets(sets);
   const confirm = useConfirmDialog();
   const text = useSidebarText();
   const { intl } = useLCodeIntl();
   const [name, setName] = useState(snapshot.name);
-  const unavailable = !details.available || details.pending;
+  const unavailable =
+    !details.available || details.pending || deletion.pending || Boolean(snapshot.deletion);
   const emptyArchived =
     snapshot.status === "archived" &&
     !snapshot.repositories.length &&
@@ -94,6 +97,15 @@ export function WorktreeExecutionSetManagement({
         />
       </label>
       <div className="flex flex-wrap gap-2">
+        {deletion.available(entry) ? (
+          <Button
+            variant="destructive"
+            disabled={details.pending || deletion.pending}
+            onClick={() => void deletion.run([entry])}
+          >
+            {text("deleteExecutionSet")}
+          </Button>
+        ) : null}
         <Button
           variant="outline"
           disabled={unavailable || !name.trim() || name.trim() === snapshot.name}
@@ -143,11 +155,18 @@ export function WorktreeExecutionSetManagement({
         ) : null}
       </div>
       <p className="text-ui-sm" role="status">
-        {text(`executionSetStatus_${snapshot.status}`)}
+        {snapshot.deletion
+          ? text("executionSetDeleting")
+          : text(`executionSetStatus_${snapshot.status}`)}
       </p>
       {details.error || snapshot.error ? (
         <p role="alert" className="break-words text-ui-sm text-destructive">
           {details.error || snapshot.error}
+        </p>
+      ) : null}
+      {deletion.error ? (
+        <p role="alert" className="whitespace-pre-line break-words text-ui-sm text-destructive">
+          {deletion.error}
         </p>
       ) : null}
       {(

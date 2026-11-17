@@ -2148,7 +2148,10 @@ export const lcodeSessionCloseResultSchema = z
 export type LCodeSessionCloseResult = z.infer<typeof lcodeSessionCloseResultSchema>;
 export const lcodeSessionWorktreeCleanupParamsSchema = z
   .object({
+    /** 同时匹配最新单树 binding 或 executionSetRef.bindings 中的精确资源；不能按裸路径删除。 */
     executionBindingId: nonEmptyString,
+    /** 可信 Worktree owner 提供；协作成员的原仓库可不同于工作集 origin。 */
+    executionSetId: nonEmptyString.optional(),
     originWorkspacePath: nonEmptyString,
     originWorkspaceIdentity: nonEmptyString.optional(),
     workspacePath: nonEmptyString,

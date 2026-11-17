@@ -24,6 +24,12 @@ export function installWorktreeManagementAudit(
     projects: [
       { id: "atlas", name: "Atlas suite", primaryFolderPath: paths[0]!, sourceFolderPaths: paths },
       {
+        id: "edge",
+        name: "Edge independent",
+        primaryFolderPath: paths[2]!,
+        sourceFolderPaths: [paths[2]!],
+      },
+      {
         id: "saved",
         name: "Saved project",
         primaryFolderPath: "/fixture/saved",
@@ -50,10 +56,15 @@ export function installWorktreeManagementAudit(
         executionSetId: "e".repeat(32),
         repositoryId: `${index + 1}`.repeat(32),
       },
+      projectId: "atlas",
     })),
   ].map((item) => worktreeExecutionBindingSchema.parse(item));
   const controller = {
     failEmptyDeletion: false,
+    failDeletion: false,
+    holdDeletion: false,
+    deletionCompleted: false,
+    releaseDeletion: () => {},
     failSettings: new URLSearchParams(location.search).has("settingsReadFailure"),
     failPath: "",
     holdSettings: false,
@@ -119,13 +130,62 @@ export function installWorktreeManagementAudit(
       multiRepository: true,
       ...(new URLSearchParams(location.search).has("legacySetHost")
         ? {}
-        : { emptyDeletion: true as const }),
+        : { emptyDeletion: true as const, deletion: true as const }),
     }),
     get: async () => structuredClone(snapshot),
     list: async (scope) =>
       scope.workspacePath === paths[0]
-        ? structuredClone([snapshot, ...(emptySet && !emptySet.deletedAt ? [emptySet] : [])])
-        : [],
+        ? structuredClone([
+            ...(!snapshot.deletedAt ? [snapshot] : []),
+            ...(emptySet && !emptySet.deletedAt ? [emptySet] : []),
+          ])
+        : scope.workspacePath === "/fixture/saved" &&
+            new URLSearchParams(location.search).has("lateDeletion")
+          ? [
+              {
+                ...structuredClone(snapshot),
+                deletedAt: undefined,
+                id: "9".repeat(32),
+                name: "Saved workset",
+                origin: { workspacePath: "/fixture/saved" },
+                projectContext: projectContextForDefinition(
+                  settings.projectDefinitions!.projects.find((project) => project.id === "saved")!,
+                  { workspacePath: "/fixture/saved" },
+                ),
+                status: "archived",
+                repositories: [],
+                sessions: [],
+              },
+            ]
+          : [],
+    delete: async (request) => {
+      calls.push({ method: "set.delete", params: request });
+      if (controller.holdDeletion)
+        await new Promise<void>((resolve) => {
+          controller.releaseDeletion = () => {
+            controller.holdDeletion = false;
+            resolve();
+          };
+        });
+      if (controller.failDeletion) throw new Error("fixture-set-delete-failed");
+      if (
+        request.workspacePath !== paths[0] ||
+        request.executionSetId !== snapshot.id ||
+        request.expectedRevision !== snapshot.revision
+      )
+        throw new Error("Set revision changed");
+      snapshot = {
+        ...snapshot,
+        status: "archived",
+        repositories: [],
+        sessions: [],
+        revision: snapshot.revision + 1,
+        deletedAt: "now",
+      };
+      for (const item of bindings.slice(1)) item.status = "deleted";
+      listeners.forEach((listener) => listener(structuredClone(snapshot)));
+      controller.deletionCompleted = true;
+    },
     deleteEmpty: async (request) => {
       calls.push({ method: "set.deleteEmpty", params: request });
       if (controller.failEmptyDeletion) throw new Error("fixture-empty-delete-failed");

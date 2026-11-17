@@ -23,6 +23,7 @@ export function useSidebarExecutionSets(
   const [loading, setLoading] = useState<string[]>([]);
   const [supported, setSupported] = useState<string[]>([]);
   const [emptyDeletion, setEmptyDeletion] = useState<string[]>([]);
+  const [deletion, setDeletion] = useState<string[]>([]);
   const [deletedReferences, setDeletedReferences] = useState<SidebarEntryRef[]>([]);
   const revisions = useWorktreeLifecycleStore((state) => state.revisions);
   const tickets = useRef(new Map<string, number>());
@@ -54,11 +55,13 @@ export function useSidebarExecutionSets(
             let reason: string | undefined;
             let available = false;
             let canDeleteEmpty = false;
+            let canDelete = false;
             try {
               const capabilities = await service?.capabilities();
               if (service && capabilities?.protocolVersion === 1) {
                 available = true;
                 canDeleteEmpty = capabilities.emptyDeletion === true;
+                canDelete = capabilities.deletion === true;
                 snapshots = (
                   await service.list({
                     workspacePath: origin.workspacePath,
@@ -78,6 +81,10 @@ export function useSidebarExecutionSets(
             setEmptyDeletion((previous) => [
               ...previous.filter((item) => current.has(item) && item !== key),
               ...(canDeleteEmpty ? [key] : []),
+            ]);
+            setDeletion((previous) => [
+              ...previous.filter((item) => current.has(item) && item !== key),
+              ...(canDelete ? [key] : []),
             ]);
             setSupported((previous) => [
               ...previous.filter((item) => current.has(item) && item !== key),
@@ -125,6 +132,10 @@ export function useSidebarExecutionSets(
           setEmptyDeletion((previous) => [
             ...previous.filter((item) => item !== key),
             ...(capabilities.emptyDeletion ? [key] : []),
+          ]);
+          setDeletion((previous) => [
+            ...previous.filter((item) => item !== key),
+            ...(capabilities.deletion ? [key] : []),
           ]);
           subscriptions.push(
             service.onDidChange((raw) => {
@@ -199,6 +210,7 @@ export function useSidebarExecutionSets(
     loading,
     supported: currentSupported,
     emptyDeletion: emptyDeletion.filter((key) => currentSupported.includes(key)),
+    deletion: deletion.filter((key) => currentSupported.includes(key)),
     deletedReferences,
     refresh,
     lookup,

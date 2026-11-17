@@ -19,6 +19,7 @@ import { archiveExecutionSet } from "./archive.js";
 import { restoreExecutionSet } from "./restoration.js";
 import { synchronizeExecutionSetProject } from "./projectSync.js";
 import { deleteEmptyExecutionSet } from "./emptyDeletion.js";
+import { deleteExecutionSet } from "./deletion.js";
 const text = z.string().trim().min(1).max(32768);
 const target = executionSetScopeSchema.extend({
   executionSetId: z.string().regex(/^[a-f0-9]{32}$/),
@@ -39,11 +40,24 @@ export function createExecutionSetApplication(
     if (!snapshot) throw new Error("Execution set not found");
     assertExecutionSetScope(snapshot, request);
     if (snapshot.deletedAt) throw new Error("Execution set was deleted");
+    if (snapshot.deletion)
+      throw new Error("Execution set deletion is in progress; retry its deletion operation");
     return snapshot;
   };
   const preparation = createExecutionSetPreparation(ports, save);
   return {
-    capabilities: async () => ({ protocolVersion: 1, multiRepository: true, emptyDeletion: true }),
+    capabilities: async () => ({
+      protocolVersion: 1,
+      multiRepository: true,
+      emptyDeletion: true,
+      deletion: true,
+    }),
+    async delete(raw) {
+      const input = target
+        .extend({ expectedRevision: z.number().int().nonnegative(), operationId: text })
+        .parse(raw);
+      await deleteExecutionSet(ports, input, save);
+    },
     async deleteEmpty(raw) {
       const input = target.extend({ expectedRevision: z.number().int().nonnegative() }).parse(raw);
       await deleteEmptyExecutionSet(ports, input, save);

@@ -18,14 +18,31 @@ export function filterManagementExecutionSets(
   return entries.filter(
     (entry) =>
       hostScope ||
-      (entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath) === key ||
-      entry.snapshot.projectContext.members.some(
-        (member) => (member.workspaceIdentity?.trim() || member.sourcePath) === key,
-      ),
+      ((!project?.localProjectId ||
+        entry.snapshot.projectContext.projectId === project.localProjectId) &&
+        ((entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath) === key ||
+          entry.snapshot.projectContext.members.some(
+            (member) => (member.workspaceIdentity?.trim() || member.sourcePath) === key,
+          ))),
   );
 }
 export interface WorktreeManagementProject extends WorkspaceTabState {
   members: WorkspaceTabState[];
+}
+
+export function findWorktreeManagementProject(
+  projects: WorktreeManagementProject[],
+  target: { localProjectId?: string; workspacePath?: string | null; workspaceIdentity?: string },
+) {
+  const key = target.workspaceIdentity?.trim() || target.workspacePath;
+  // 共用目录不能决定逻辑项目归属；显式选择必须同时匹配项目 ID 和完整执行身份。
+  return projects.find(
+    (project) =>
+      (!target.localProjectId || project.localProjectId === target.localProjectId) &&
+      project.members.some(
+        (member) => (member.workspaceIdentity?.trim() || member.workspacePath) === key,
+      ),
+  );
 }
 
 /** 同一 Host 范围只能扩展到同一个已解析 attachment，不能按路径借用其它远端。 */

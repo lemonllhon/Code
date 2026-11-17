@@ -1,4 +1,4 @@
-import { GitBranch, FolderOpen, Copy, Settings2 } from "lucide-react";
+import { GitBranch, FolderOpen, Copy, Settings2, Trash2 } from "lucide-react";
 import type { ExecutionSetSnapshot, ExecutionSetRepositoryView } from "@lcode/shared";
 import { replaceRemoteWorkspaceIdentityPath } from "@lcode/shared";
 import type { SidebarExecutionSetEntry } from "@/hooks/useSidebarExecutionSets.js";
@@ -23,6 +23,7 @@ export function ExecutionSetRepositoryRow({
   available,
   onRefresh,
   onOpenFileTree,
+  onDelete,
 }: {
   entry: SidebarExecutionSetEntry;
   repository: ExecutionSetSnapshot["repositories"][number];
@@ -30,6 +31,7 @@ export function ExecutionSetRepositoryRow({
   available: boolean;
   onRefresh(): void;
   onOpenFileTree?(target: WorktreeFileTarget): void;
+  onDelete?(): void;
 }) {
   const text = useSidebarText(),
     openSettings = useOpenWorktreeSettings();
@@ -39,6 +41,7 @@ export function ExecutionSetRepositoryRow({
   const name =
     repository.repositoryRoot.split(/[\\/]/).filter(Boolean).at(-1) || repository.repositoryRoot;
   const scope = {
+    localProjectId: entry.snapshot.projectContext.projectId,
     workspacePath: repository.repositoryRoot,
     workspaceIdentity: entry.origin.workspaceIdentity
       ? (replaceRemoteWorkspaceIdentityPath(
@@ -128,6 +131,12 @@ export function ExecutionSetRepositoryRow({
           {text("manage")}
         </ContextMenuItem>
         <ContextMenuItem disabled>{text("ownedBySet")}</ContextMenuItem>
+        {onDelete ? (
+          <ContextMenuItem variant="destructive" onSelect={onDelete}>
+            <Trash2 className="size-3.5" />
+            {text("deleteExecutionSet")}
+          </ContextMenuItem>
+        ) : null}
       </ContextMenuContent>
     </ContextMenu>
   );

@@ -8209,6 +8209,7 @@ const enUS: Record<string, string> = {
   "settings.worktrees.executionSetHint":
     "Worksets retain their own collaboration plan. Archive and restore apply to every repository. Records without worktrees can also be managed here.",
   "settings.worktrees.deleteEmptySet": "Delete empty workset record",
+  "worktree.set.deletionResult": "Deleted {deleted} worksets; {failed} failed.",
   "settings.worktrees.deleteEmptySetHint":
     "Delete the empty archived record “{name}”? It has no repositories or chats. No files will be deleted. This record cannot be restored.",
   "settings.worktrees.executionSetUnavailable":

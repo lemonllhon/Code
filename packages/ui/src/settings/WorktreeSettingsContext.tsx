@@ -11,6 +11,8 @@ import {
 
 const scopeKey = (scope: WorkspaceTabState) =>
   scope.workspaceIdentity?.trim() || scope.workspacePath;
+const projectKey = (project: WorktreeManagementProject) =>
+  JSON.stringify([project.localProjectId, scopeKey(project)]);
 
 export function WorktreeSettingsContext({
   projects,
@@ -43,9 +45,9 @@ export function WorktreeSettingsContext({
         </span>
       ) : (
         <Select
-          value={group ? scopeKey(group) : ""}
+          value={group ? projectKey(group) : ""}
           onValueChange={(value) => {
-            const member = projects.find((item) => scopeKey(item) === value)?.members[0];
+            const member = projects.find((item) => projectKey(item) === value)?.members[0];
             if (member) onSelect(member);
           }}
         >
@@ -59,7 +61,7 @@ export function WorktreeSettingsContext({
           </SelectTrigger>
           <SelectContent>
             {projects.map((item) => (
-              <SelectItem key={scopeKey(item)} value={scopeKey(item)}>
+              <SelectItem key={projectKey(item)} value={projectKey(item)}>
                 {item.label}
               </SelectItem>
             ))}
