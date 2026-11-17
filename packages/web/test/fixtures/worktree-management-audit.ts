@@ -134,13 +134,41 @@ export function installWorktreeManagementAudit(
     ...DEFAULT_WORKTREE_MANAGEMENT_SETTINGS,
     retainedCount: scope ? 2 : 9,
   });
+  const extraBindings = new URLSearchParams(location.search).has("longList")
+    ? Array.from({ length: 35 }, (_, index) => ({
+        ...binding,
+        id: (index + 10).toString(16).padStart(32, "0"),
+        taskId: undefined,
+        displayName: `Retained checkout ${index}`,
+        checkoutPath: `/fixture/worktrees/retained-${index}`,
+        workspacePath: `/fixture/worktrees/retained-${index}`,
+      }))
+    : [];
   Object.assign(services.worktreeService!, {
     list: async (scope: { workspacePath: string }) => {
       calls.push({ method: "list", params: scope });
       if (scope.workspacePath === controller.failPath)
         throw new Error("fixture-member-unavailable");
       return structuredClone(
-        bindings.filter(
+        [
+          ...bindings,
+          ...extraBindings,
+          ...(new URLSearchParams(location.search).has("linkedFilters")
+            ? [
+                {
+                  ...binding,
+                  id: "9".repeat(32),
+                  taskId: undefined,
+                  originalWorkspacePath: "/fixture/saved",
+                  repositoryRoot: "/fixture/saved",
+                  commonDirectory: "/fixture/saved/.git",
+                  checkoutPath: "/fixture/saved/.lcode/worktrees/saved",
+                  workspacePath: "/fixture/saved/.lcode/worktrees/saved",
+                  displayName: "Saved checkout",
+                },
+              ]
+            : []),
+        ].filter(
           (item) => item.originalWorkspacePath === scope.workspacePath && item.status !== "deleted",
         ),
       );

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { appSettingsSchema, buildRemoteWorkspaceIdentity } from "@lcode/shared";
-import { resolveWorktreeManagementProjects } from "./worktreeManagementProjects.js";
+import {
+  resolveWorktreeManagementProjects,
+  resolveWorktreeManagementScopes,
+} from "./worktreeManagementProjects.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import type { WorktreeBinding } from "@lcode/services";
 
@@ -103,4 +106,36 @@ test("member identities and detached worktree origins never collapse into the sa
   assert.equal(projects[1]!.members[0]!.remoteSessionId, "attachment");
   assert.ok(projects[1]!.members[1]!.workspaceIdentity?.includes("/api"));
   assert.equal(projects[1]!.members[1]!.remoteSessionId, "attachment");
+});
+
+test("directory and Host filters share the exact connected attachment and deduplicate members", () => {
+  const local = {};
+  const remote = {};
+  const members = [
+    tab,
+    { ...tab, workspacePath: "/api", id: "api" },
+    { ...tab, workspacePath: "/saved", id: "saved" },
+    { ...tab, workspaceIdentity: "remote-repo", id: "remote" },
+    { ...tab, workspacePath: "/remote-api", workspaceIdentity: "remote-api", id: "remote-api" },
+    { ...tab, workspaceIdentity: "offline-repo", id: "offline" },
+  ];
+  const lookup = new Map([
+    ["/repo", { services: local }],
+    ["/api", { services: local }],
+    ["/saved", { services: local }],
+    ["remote-repo", { services: remote }],
+    ["remote-api", { services: remote }],
+  ]);
+  assert.deepEqual(resolveWorktreeManagementScopes(members, tab, false, lookup), [tab]);
+  assert.deepEqual(
+    resolveWorktreeManagementScopes([...members, tab], tab, true, lookup),
+    members.slice(0, 3),
+  );
+  assert.deepEqual(
+    resolveWorktreeManagementScopes(members, members[3], true, lookup),
+    members.slice(3, 5),
+  );
+  assert.deepEqual(resolveWorktreeManagementScopes(members, members[5], true, lookup), [
+    members[5],
+  ]);
 });

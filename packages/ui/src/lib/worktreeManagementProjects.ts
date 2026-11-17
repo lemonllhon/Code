@@ -12,6 +12,27 @@ export interface WorktreeManagementProject extends WorkspaceTabState {
   members: WorkspaceTabState[];
 }
 
+/** 同一 Host 范围只能扩展到同一个已解析 attachment，不能按路径借用其它远端。 */
+export function resolveWorktreeManagementScopes<TServices>(
+  members: WorkspaceTabState[],
+  selected: WorkspaceTabState | undefined,
+  hostScope: boolean,
+  lookup: ReadonlyMap<string, { services: TServices }>,
+): WorkspaceTabState[] {
+  if (!selected) return [];
+  const key = (member: WorkspaceTabState) =>
+    member.workspaceIdentity?.trim() || member.workspacePath;
+  const owner = lookup.get(key(selected));
+  if (!hostScope || !owner) return [selected];
+  return [
+    ...new Map(
+      members
+        .filter((member) => lookup.get(key(member))?.services === owner.services)
+        .map((member) => [key(member), member]),
+    ).values(),
+  ];
+}
+
 /** 复用配置页的项目来源；工作树管理额外保留各成员的原目录身份。 */
 export function resolveWorktreeManagementProjects(
   settings: AppSettings | null,

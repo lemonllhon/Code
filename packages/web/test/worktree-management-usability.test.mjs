@@ -41,6 +41,7 @@ test(
       );
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "返回列表", exact: true }).click();
+      await page.getByRole("tab", { name: "常规", exact: true }).click();
       const language = page.getByRole("combobox", { name: "自动生成工作树名称", exact: true });
       await language.click();
       await page.getByRole("option", { name: "English", exact: true }).click();
@@ -53,6 +54,7 @@ test(
       await page.evaluate(() => globalThis.__worktreeFixture.openSettings("create"));
       await page.getByTestId("worktree-create-branch").waitFor();
       await page.keyboard.press("Escape");
+      await page.getByRole("tab", { name: "常规", exact: true }).click();
       assert.equal(await language.innerText(), "English");
       await language.click();
       await page.getByRole("option", { name: "中文", exact: true }).click();

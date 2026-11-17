@@ -1,5 +1,5 @@
 import { WorktreeSettingsProject } from "./WorktreeSettingsProject.js";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -7,17 +7,15 @@ import { useSidebarWorktrees } from "@/hooks/useSidebarWorktrees.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { resolveWorktreeManagementProjects } from "@/lib/worktreeManagementProjects.js";
+import {
+  resolveWorktreeManagementProjects,
+  resolveWorktreeManagementScopes,
+} from "@/lib/worktreeManagementProjects.js";
+import { buildWorkspaceServiceLookup } from "@/lib/workspaceServiceResolver.js";
+import { WorktreeSettingsContext } from "./WorktreeSettingsContext.js";
 import { useSidebarExecutionSets } from "@/hooks/useSidebarExecutionSets.js";
 import { useWorktreeSettingsNavigation } from "@/store/worktreeSidebarStore.js";
 import { ServiceProvider } from "@/hooks/useServices.js";
-import {
-  Select,
-  SelectTrigger,
-  SelectContent,
-  SelectItem,
-  SelectValue,
-} from "@/components/ui/select.js";
 
 export function WorktreeSettingsSection({
   section,
@@ -39,11 +37,16 @@ export function WorktreeSettingsSection({
   onSectionChange: (section: "worktrees" | "environments") => void;
 }) {
   const { intl } = useLCodeIntl();
+  const [hostScope, setHostScope] = useState(false);
+  const [view, setView] = useState<"general" | "worktrees">("worktrees");
   const base = useBaseWorkspaceServices();
   const { settings, error: settingsError } = useSettings(base);
   const sessionsById = useRemoteWorkspaceSessionStore((state) => state.sessionsById);
   const sessionIdByWorkspaceIdentity = useRemoteWorkspaceSessionStore(
     (state) => state.sessionIdByWorkspaceIdentity,
+  );
+  const sessionIdByWorkspacePath = useRemoteWorkspaceSessionStore(
+    (state) => state.sessionIdByWorkspacePath,
   );
   const target = useWorktreeSettingsNavigation((state) => state.target);
   const select = useWorktreeSettingsNavigation((state) => state.select);
@@ -67,8 +70,7 @@ export function WorktreeSettingsSection({
         (member) => (member.workspaceIdentity?.trim() || member.workspacePath) === requestedKey,
       ),
     ) ?? (target ? undefined : sources[0]);
-  // 管理保存项目不要求打开标签；只读取当前项目，不能为选择器遍历每个远端/磁盘仓库。
-  const scopes = useMemo(
+  const projectScopes = useMemo(
     () =>
       source?.members ??
       (target
@@ -83,8 +85,48 @@ export function WorktreeSettingsSection({
         : []),
     [source, target, requestedKey],
   );
+  const current =
+    projectScopes.find(
+      (item) => (item.workspaceIdentity?.trim() || item.workspacePath) === requestedKey,
+    ) ?? projectScopes[0];
+  const scopes = useMemo(() => {
+    if (section === "environments") return projectScopes;
+    const members = sources.flatMap((project) => project.members);
+    // 依据：原选择器只改配置，列表未联动。先解析 attachment，再派生同 Host 范围，不遍历其它远端。
+    const lookup = buildWorkspaceServiceLookup(members, base, {
+      sessionsById,
+      sessionIdByWorkspaceIdentity,
+      sessionIdByWorkspacePath,
+    });
+    return resolveWorktreeManagementScopes(
+      members,
+      current,
+      section === "worktrees" && hostScope,
+      lookup,
+    );
+  }, [
+    sources,
+    current,
+    section,
+    projectScopes,
+    hostScope,
+    base,
+    sessionsById,
+    sessionIdByWorkspaceIdentity,
+    sessionIdByWorkspacePath,
+  ]);
   const trees = useSidebarWorktrees(scopes, true);
-  const executionSets = useSidebarExecutionSets(scopes, trees.lookup);
+  // 单目录列表仍需读取所属逻辑项目的协作 owner，不能因隐藏其它成员丢失整组操作。
+  const executionLookup = useMemo(
+    () =>
+      buildWorkspaceServiceLookup(projectScopes, base, {
+        sessionsById,
+        sessionIdByWorkspaceIdentity,
+        sessionIdByWorkspacePath,
+      }),
+    [projectScopes, base, sessionsById, sessionIdByWorkspaceIdentity, sessionIdByWorkspacePath],
+  );
+  const executionSets = useSidebarExecutionSets(projectScopes, executionLookup);
   const projects = useMemo(
     () =>
       resolveWorktreeManagementProjects(settings, workspaceTabs, trees.entries, {
@@ -111,7 +153,7 @@ export function WorktreeSettingsSection({
   const services = project ? resolved?.services : target ? undefined : base;
   const bindings = trees.entries
     .filter((entry) =>
-      group?.members.some(
+      scopes.some(
         (member) =>
           (member.workspaceIdentity?.trim() || member.workspacePath) ===
           (entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath),
@@ -128,94 +170,25 @@ export function WorktreeSettingsSection({
             : Boolean(target?.sessionId) && binding.taskId === target?.sessionId),
       )
     : undefined;
-  const text = (key: string) => intl.formatMessage({ id: `settings.worktrees.${key}` });
   return (
     <div className="min-w-0 space-y-4" data-testid={`settings-${section}-section`}>
       {projects.length ? (
-        <div
-          className="flex min-w-0 items-center gap-2 text-ui-sm"
-          data-testid="coding-project-context"
-        >
-          <span className="shrink-0 text-foreground-subtle">{text("project")}</span>
-          {projects.length === 1 ? (
-            <span
-              className="min-w-0 truncate font-medium"
-              title={project?.workspacePath ?? target?.workspacePath}
-            >
-              {group?.label ?? target?.workspacePath}
-            </span>
-          ) : (
-            <Select
-              value={group?.workspaceIdentity?.trim() || group?.workspacePath || ""}
-              onValueChange={(value) => {
-                const project = projects.find(
-                  (item) => (item.workspaceIdentity?.trim() || item.workspacePath) === value,
-                );
-                if (project) select(project.members[0]!);
-              }}
-            >
-              <SelectTrigger
-                variant="ghost"
-                size="sm"
-                className="max-w-64 text-ui-sm"
-                aria-label={text("project")}
-                title={project?.workspacePath}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {projects.map((project) => (
-                  <SelectItem
-                    key={project.workspaceIdentity?.trim() || project.workspacePath}
-                    value={project.workspaceIdentity?.trim() || project.workspacePath}
-                  >
-                    <span className="block truncate" title={project.workspacePath}>
-                      {project.label}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </div>
-      ) : null}
-      {group && group.members.length > 1 ? (
-        <Select
-          value={key}
-          onValueChange={(value) => {
-            const member = group.members.find(
-              (item) => (item.workspaceIdentity?.trim() || item.workspacePath) === value,
-            );
-            if (member) select(member);
-          }}
-        >
-          <SelectTrigger
-            aria-label={text("memberDirectory")}
-            className="w-full min-w-0"
-            title={project?.workspacePath}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {group.members.map((member) => (
-              <SelectItem
-                key={member.workspaceIdentity?.trim() || member.workspacePath}
-                value={member.workspaceIdentity?.trim() || member.workspacePath}
-              >
-                <span className="block truncate" title={member.workspacePath}>
-                  {member.workspacePath}
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <WorktreeSettingsContext
+          projects={projects}
+          group={group}
+          project={project}
+          hostScope={hostScope}
+          showScope={section === "worktrees"}
+          onSelect={select}
+          onHostScopeChange={setHostScope}
+        />
       ) : null}
       {settingsError ? (
         <p role="alert" className="break-words text-ui-sm text-destructive">
           {String(settingsError)}
         </p>
       ) : null}
-      {group?.members.flatMap((member) => {
+      {scopes.flatMap((member) => {
         const error = trees.failures[member.workspaceIdentity?.trim() || member.workspacePath];
         return error
           ? [
@@ -229,7 +202,7 @@ export function WorktreeSettingsSection({
             ]
           : [];
       })}
-      {group?.members
+      {scopes
         .filter(
           (member) =>
             trees.unavailableScopeKeys.includes(
@@ -259,6 +232,12 @@ export function WorktreeSettingsSection({
           <WorktreeSettingsProject
             key={`${key}:${section}`}
             section={section}
+            hostScope={section === "worktrees" && hostScope}
+            view={view}
+            onViewChange={(value) => {
+              setView(value);
+              if (selected && project) select(project);
+            }}
             bindings={bindings}
             executionSets={executionSets}
             selected={selected}
@@ -266,7 +245,7 @@ export function WorktreeSettingsSection({
             project={project}
             canSelectDirectory={Boolean(isDesktop && !resolved?.isRemoteWorkspace)}
             loading={Boolean(
-              group?.members.some((member) =>
+              scopes.some((member) =>
                 trees.loadingScopeKeys.includes(
                   member.workspaceIdentity?.trim() || member.workspacePath,
                 ),
@@ -275,19 +254,20 @@ export function WorktreeSettingsSection({
             refresh={async () => {
               await Promise.all([trees.refresh(), executionSets.refresh()]);
             }}
-            onSelect={(binding) =>
-              project &&
-              select(
-                binding
-                  ? {
-                      ...project,
-                      workspacePath: binding.originalWorkspacePath,
-                      workspaceIdentity: binding.originalWorkspaceIdentity,
-                      bindingId: binding.id,
-                    }
-                  : project,
-              )
-            }
+            onSelect={(binding) => {
+              setView("worktrees");
+              if (project)
+                select(
+                  binding
+                    ? {
+                        ...project,
+                        workspacePath: binding.originalWorkspacePath,
+                        workspaceIdentity: binding.originalWorkspaceIdentity,
+                        bindingId: binding.id,
+                      }
+                    : project,
+                );
+            }}
             onSectionChange={onSectionChange}
             onCreateTask={(request) => {
               onBack?.();

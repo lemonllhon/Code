@@ -36,11 +36,11 @@ export const worktreeFlexibilityZhCN: Record<string, string> = {
   "worktree.flex.created": "工作树已就绪，可从列表或侧栏新建会话。",
   "worktree.flex.done": "返回列表",
   "worktree.flex.continueRestore": "继续恢复",
-  "worktree.flex.scope": "设置与清理范围",
+  "worktree.flex.scope": "管理范围",
   "worktree.flex.scope.project": "当前目录",
   "worktree.flex.scope.host": "此 Host 的全部项目",
   "worktree.flex.scopeHint":
-    "当前目录的设置覆盖 Host 默认值；列表展示项目所有目录的工作树。保存不会立即清理，清理按所选范围执行。",
+    "列表、设置和清理使用所选范围，新建工作树使用所选目录。目录设置覆盖 Host 默认值；保存不会立即清理。",
   "worktree.flex.cleanupPreview": "归档清理预览",
   "worktree.flex.noCandidates": "此范围没有需要清理的工作树。",
   "worktree.flex.cleanupHint":
@@ -97,11 +97,11 @@ export const worktreeFlexibilityEnUS: Record<string, string> = {
   "worktree.flex.created": "Worktree ready. Start a chat from the list or sidebar.",
   "worktree.flex.done": "Back to list",
   "worktree.flex.continueRestore": "Continue restore",
-  "worktree.flex.scope": "Settings and cleanup scope",
+  "worktree.flex.scope": "Management scope",
   "worktree.flex.scope.project": "Current directory",
   "worktree.flex.scope.host": "All projects on this Host",
   "worktree.flex.scopeHint":
-    "Directory settings override Host defaults. The list shows all project directories. Saving does not clean up immediately; cleanup uses the selected scope.",
+    "The list, settings and cleanup use the selected scope. New worktrees use the selected directory. Directory settings override Host defaults; saving does not clean up immediately.",
   "worktree.flex.cleanupPreview": "Archive cleanup preview",
   "worktree.flex.noCandidates": "No worktrees need cleanup in this scope.",
   "worktree.flex.cleanupHint":

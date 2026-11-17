@@ -15,13 +15,7 @@ import { useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
 import { usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
 import { Button } from "@/components/ui/button.js";
 import { WorktreeSettingsList } from "./WorktreeSettingsList.js";
-import {
-  Select,
-  SelectTrigger,
-  SelectContent,
-  SelectItem,
-  SelectValue,
-} from "@/components/ui/select.js";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { WorktreeManagementActions } from "@/worktree/WorktreeManagementActions.js";
 import { RuntimeEnvironmentDetails } from "@/worktree/RuntimeEnvironmentDetails.js";
 import { WorktreeGeneralSettings } from "./WorktreeGeneralSettings.js";
@@ -33,6 +27,9 @@ import { executionSetRepositoryPlans } from "@lcode/shared";
 
 export function WorktreeSettingsProject({
   section,
+  hostScope,
+  view,
+  onViewChange,
   bindings,
   executionSets,
   selected,
@@ -46,6 +43,9 @@ export function WorktreeSettingsProject({
   onCreateTask,
 }: {
   section: "worktrees" | "environments";
+  hostScope: boolean;
+  view: "general" | "worktrees";
+  onViewChange(view: "general" | "worktrees"): void;
   bindings: WorktreeBinding[];
   executionSets: SidebarExecutionSetsResult;
   selected?: WorktreeBinding;
@@ -61,7 +61,6 @@ export function WorktreeSettingsProject({
   const { intl } = useLCodeIntl();
   const text = (key: string) => intl.formatMessage({ id: `settings.worktrees.${key}` });
   const flex = (key: string) => intl.formatMessage({ id: `worktree.flex.${key}` });
-  const [hostScope, setHostScope] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   useEffect(() => {
     if (navigationTarget?.action === "create") setCreateOpen(true);
@@ -87,6 +86,7 @@ export function WorktreeSettingsProject({
   const [search, setSearch] = useState("");
   const openEnvironment = () => onSectionChange("environments");
   const selectedOwner = selected?.ownerRef;
+  const activeView = selected || section === "environments" ? "worktrees" : view;
   const executionSet =
     selected && selectedOwner?.kind === "executionSet"
       ? executionSets.entries.find(
@@ -100,33 +100,46 @@ export function WorktreeSettingsProject({
         )
       : undefined;
   return (
-    <div className="min-w-0 space-y-6">
-      {!selected && section === "worktrees" ? (
-        <div className="space-y-2">
-          <Select
-            value={hostScope ? "host" : "project"}
-            disabled={management.pending}
-            onValueChange={(value) => setHostScope(value === "host")}
-          >
-            <SelectTrigger aria-label={flex("scope")} data-testid="worktree-management-scope">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="project">{flex("scope.project")}</SelectItem>
-              <SelectItem value="host">{flex("scope.host")}</SelectItem>
-            </SelectContent>
-          </Select>
-          <p className="text-ui-sm text-foreground-subtle">{flex("scopeHint")}</p>
-        </div>
+    <Tabs
+      value={activeView}
+      onValueChange={(value) => onViewChange(value as "general" | "worktrees")}
+      className="min-w-0 gap-4"
+    >
+      {section === "worktrees" ? (
+        <TabsList aria-label={text("title")} className="sticky top-0 z-10 shrink-0">
+          <TabsTrigger value="general">{text("general")}</TabsTrigger>
+          <TabsTrigger value="worktrees">{text("list")}</TabsTrigger>
+        </TabsList>
       ) : null}
-      {!selected && section === "worktrees" && management.settings ? (
-        <WorktreeGeneralSettings
-          key={JSON.stringify(management.settings)}
-          settings={management.settings}
-          pending={management.pending}
-          save={management.save}
-          canSelectDirectory={canSelectDirectory}
-        />
+      {!selected && section === "worktrees" ? (
+        <TabsContent
+          value="general"
+          forceMount
+          hidden={activeView !== "general"}
+          className="min-w-0 space-y-3"
+        >
+          <div className="flex min-w-0 items-start gap-2">
+            <p className="min-w-0 flex-1 text-ui-sm text-foreground-subtle">{flex("scopeHint")}</p>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              disabled={management.loading || management.pending}
+              aria-label={intl.formatMessage({ id: "worktree.refresh" })}
+              onClick={() => void Promise.all([refresh(), management.refresh()])}
+            >
+              <RefreshCw className="size-4" />
+            </Button>
+          </div>
+          {management.settings ? (
+            <WorktreeGeneralSettings
+              key={JSON.stringify(management.settings)}
+              settings={management.settings}
+              pending={management.pending}
+              save={management.save}
+              canSelectDirectory={canSelectDirectory}
+            />
+          ) : null}
+        </TabsContent>
       ) : null}
       {!selected && section === "environments" && project ? (
         <EnvironmentPolicySettings project={project} />
@@ -157,16 +170,24 @@ export function WorktreeSettingsProject({
           ))}
         </div>
       ) : null}
-      <section className="min-w-0 space-y-3" aria-label={text("list")}>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h3
-            className="min-w-0 flex-1 truncate text-ui-lg font-medium"
-            title={selected?.displayName ?? selected?.branch}
-          >
-            {selected
-              ? (selected.displayName ?? selected.branch)
-              : text(section === "worktrees" ? "list" : "linkedEnvironments")}
-          </h3>
+      <TabsContent
+        value="worktrees"
+        forceMount
+        hidden={activeView !== "worktrees"}
+        className="min-w-0 space-y-3"
+        aria-label={text("list")}
+      >
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+          {selected || section === "environments" ? (
+            <h3
+              className="min-w-0 flex-1 truncate text-ui-lg font-medium"
+              title={selected?.displayName ?? selected?.branch}
+            >
+              {selected
+                ? (selected.displayName ?? selected.branch)
+                : text(section === "worktrees" ? "list" : "linkedEnvironments")}
+            </h3>
+          ) : null}
           {section === "worktrees" ? (
             <>
               <Button variant="outline" disabled={!project} onClick={() => setCreateOpen(true)}>
@@ -339,7 +360,7 @@ export function WorktreeSettingsProject({
             onSelect={(binding) => onSelect(binding)}
           />
         )}
-      </section>
+      </TabsContent>
       {project ? (
         <WorktreeSettingsCreation
           project={project}
@@ -348,6 +369,6 @@ export function WorktreeSettingsProject({
           refresh={refresh}
         />
       ) : null}
-    </div>
+    </Tabs>
   );
 }

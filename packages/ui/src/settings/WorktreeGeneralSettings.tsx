@@ -38,7 +38,6 @@ export function WorktreeGeneralSettings({
       className="min-w-0 space-y-3"
       data-testid="worktree-general-settings"
     >
-      <h3 className="text-ui-lg font-medium">{text("general")}</h3>
       <div className="overflow-hidden rounded-xl border border-border">
         <SettingsRow
           label={text("nameLanguage")}

@@ -8201,7 +8201,7 @@ const enUS: Record<string, string> = {
   "settings.worktrees.rootPlaceholder": "Leave blank for the default location",
   "settings.worktrees.browse": "Choose directory",
   "settings.worktrees.project": "Project",
-  "settings.worktrees.memberDirectory": "Directory for settings and new worktrees",
+  "settings.worktrees.memberDirectory": "Working directory",
   "settings.worktrees.noMatches": "No matching worktrees. Try another search.",
   "settings.worktrees.executionSetHint":
     "This worktree belongs to a collaborative set. Archive and restore apply to every repository in the set. The details below describe the selected worktree.",

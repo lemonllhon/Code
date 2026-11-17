@@ -690,7 +690,17 @@ nodes:
     # Current commit/merge presentation has its own seed below; lifecycle entrypoints stay independent.
     kind: capability
     label: Session execution in a managed Git worktree
-    aliases: [worktree, git worktree, 工作树, 工作树分组, 会话执行目录, 工作树管理项目选择]
+    aliases:
+      [
+        worktree,
+        git worktree,
+        工作树,
+        工作树分组,
+        会话执行目录,
+        工作树管理项目选择,
+        工作树管理选项卡,
+        工作树管理范围联动,
+      ]
     codeSeeds:
       - file: packages/shared/src/worktreeExecution.ts
         symbol: worktreeExecutionBindingSchema
@@ -720,8 +730,14 @@ nodes:
         symbol: WorktreeGeneralSettings
       - file: packages/ui/src/settings/WorktreeSettingsSection.tsx
         symbol: WorktreeSettingsSection
+      - file: packages/ui/src/settings/WorktreeSettingsContext.tsx
+        symbol: WorktreeSettingsContext
+      - file: packages/ui/src/settings/WorktreeSettingsProject.tsx
+        symbol: WorktreeSettingsProject
       - file: packages/ui/src/lib/worktreeManagementProjects.ts
         symbol: resolveWorktreeManagementProjects
+      - file: packages/ui/src/lib/worktreeManagementProjects.ts
+        symbol: resolveWorktreeManagementScopes
       - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/worktree-task-name.ts
         symbol: summarizeWorktreeTaskName
       - file: packages/ui/src/hooks/useCommitReviewNavigation.ts

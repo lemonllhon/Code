@@ -173,6 +173,7 @@ test(
         .getByText("普通原项目", { exact: true })
         .waitFor();
       await details.getByRole("button", { name: "返回列表", exact: true }).click();
+      await settings.getByRole("tab", { name: "常规", exact: true }).click();
       await general.getByRole("switch", { name: "自动归档旧工作树" }).click();
       await page.waitForFunction(
         () => !globalThis.__worktreeSidebar.facts().managementSettings.autoDeleteEnabled,
@@ -188,6 +189,7 @@ test(
       await page.waitForFunction(
         () => globalThis.__worktreeSidebar.facts().managementSettings.retainedCount === 3,
       );
+      await settings.getByRole("tab", { name: "工作树", exact: true }).click();
       await settings.getByRole("button", { name: "清理旧工作树", exact: true }).click();
       await settings.getByTestId("worktree-cleanup-preview").waitFor();
       assert.equal(
@@ -223,6 +225,7 @@ test(
         undefined,
       );
       await settings.getByRole("button", { name: "取消", exact: true }).click();
+      await settings.getByRole("tab", { name: "常规", exact: true }).click();
       await general.getByRole("combobox", { name: "工作树根目录", exact: true }).click();
       await page.getByRole("option", { name: "项目内 .lcode", exact: true }).click();
       await page.waitForFunction(
@@ -251,6 +254,7 @@ test(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         "settings do not overflow horizontally",
       );
+      await settings.getByRole("tab", { name: "工作树", exact: true }).click();
       await settings.getByTestId("worktree-settings-list").getByRole("button").first().click();
       await details.getByRole("rowheader", { name: "分支", exact: true }).waitFor();
       await details.getByRole("switch", { name: "保留此工作树，跳过清理" }).click();
