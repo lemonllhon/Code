@@ -1,5 +1,5 @@
 import type { WorktreeBinding } from "@lcode/services";
-import { executionSetRepositoryPlans } from "@lcode/shared";
+import { executionSetResourcePlans } from "@lcode/shared";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import type {
   SidebarExecutionSetEntry,
@@ -9,6 +9,9 @@ import { useDeleteExecutionSets } from "@/hooks/useDeleteExecutionSets.js";
 import { useOpenWorktreeSettings } from "@/hooks/useOpenWorktreeSettings.js";
 import { filterManagementExecutionSets } from "@/lib/worktreeManagementProjects.js";
 import { WorktreeSettingsList } from "./WorktreeSettingsList.js";
+import type { useWorktreeManagement } from "@/hooks/useWorktreeManagement.js";
+import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { Button } from "@/components/ui/button.js";
 
 /** 列表操作通过原生命周期 owner 执行，成员工作树的删除统一转交整个工作集。 */
 export function WorktreeSettingsResources(props: {
@@ -20,6 +23,7 @@ export function WorktreeSettingsResources(props: {
   onSearch(value: string): void;
   loading: boolean;
   section: "worktrees" | "environments";
+  resourceView: "worktrees" | "executionSets";
   onSelect(binding: WorktreeBinding): void;
   onSelectExecutionSet(entry: SidebarExecutionSetEntry): void;
 }) {
@@ -32,7 +36,7 @@ export function WorktreeSettingsResources(props: {
       ? executionSets.entries.find(
           (entry) =>
             entry.snapshot.id === owner.executionSetId &&
-            executionSetRepositoryPlans(entry.snapshot).some(
+            executionSetResourcePlans(entry.snapshot).some(
               (plan) =>
                 plan.bindingId === binding.id && plan.commonDirectory === binding.commonDirectory,
             ),
@@ -53,6 +57,9 @@ export function WorktreeSettingsResources(props: {
       ) : null}
       <WorktreeSettingsList
         {...props}
+        bindings={props.resourceView === "executionSets" ? [] : props.bindings}
+        ownerSet={ownerSet}
+        showExecutionSets={props.resourceView === "executionSets"}
         executionSets={
           section === "worktrees"
             ? filterManagementExecutionSets(executionSets.entries, project, hostScope)
@@ -61,12 +68,8 @@ export function WorktreeSettingsResources(props: {
         canDeleteExecutionSet={(entry) => !deletion.pending && deletion.available(entry)}
         onDeleteExecutionSet={(entry) => void deletion.run([entry])}
         canDeleteBinding={(binding) => {
-          const owner = ownerSet(binding);
           return (
-            !deletion.pending &&
-            !binding.external &&
-            (binding.ownerRef?.kind !== "executionSet" ||
-              Boolean(owner && deletion.available(owner)))
+            !deletion.pending && !binding.external && binding.ownerRef?.kind !== "executionSet"
           );
         }}
         onDeleteBinding={(binding) => {
@@ -83,5 +86,49 @@ export function WorktreeSettingsResources(props: {
         }}
       />
     </>
+  );
+}
+
+export function WorktreeCleanupPreview({
+  management,
+  hostScope,
+  refresh,
+}: {
+  management: ReturnType<typeof useWorktreeManagement>;
+  hostScope: boolean;
+  refresh(): Promise<void>;
+}) {
+  const { intl } = useLCodeIntl();
+  const flex = (key: string) => intl.formatMessage({ id: `worktree.flex.${key}` });
+  const plan = management.cleanupPlan;
+  if (!plan) return null;
+  return (
+    <section
+      className="space-y-2 rounded-xl border border-border p-3 text-ui-sm"
+      data-testid="worktree-cleanup-preview"
+    >
+      <p className="font-medium">{flex("cleanupPreview")}</p>
+      <p>{flex(hostScope ? "scope.host" : "scope.project")}</p>
+      <ul>
+        {plan.candidates.map((item) => (
+          <li key={item.id} className="break-all">
+            {item.displayName} · {item.workspacePath}
+          </li>
+        ))}
+      </ul>
+      {!plan.candidates.length ? <p>{flex("noCandidates")}</p> : null}
+      <p>{flex("cleanupHint")}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          disabled={management.pending || !plan.candidates.length}
+          onClick={() => void management.cleanup().then(refresh)}
+        >
+          {flex("confirmCleanup")}
+        </Button>
+        <Button variant="ghost" disabled={management.pending} onClick={management.clearCleanupPlan}>
+          {flex("cancel")}
+        </Button>
+      </div>
+    </section>
   );
 }

@@ -4,6 +4,7 @@ import { useConfirmDialog } from "./useConfirmDialog.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
 import { scopeKey } from "@/WorkspaceSidebar/sidebarReferences.js";
+import { executionSetManagementSessions } from "@/lib/executionSetManagement.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
 import type {
   SidebarExecutionSetEntry,
@@ -38,7 +39,7 @@ export function useDeleteExecutionSets(sets: SidebarExecutionSetsResult) {
       if (
         !(await confirm({
           title: text("deleteExecutionSet"),
-          description: `${entries.map((entry) => entry.snapshot.name).join("\n")}\n${text("deleteSetHint")}`,
+          description: `${entries.map(({ snapshot }) => `${snapshot.name} · ${intl.formatMessage({ id: "worktree.set.chatCount" }, { count: executionSetManagementSessions(snapshot).length })}`).join("\n")}\n${text("deleteSetHint")}`,
           confirmLabel: `${text("deleteExecutionSet")} (${entries.length})`,
           cancelLabel: text("cancel"),
           confirmVariant: "destructive",

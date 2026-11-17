@@ -17,6 +17,8 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SelectGroup,
+  SelectLabel,
 } from "@/components/ui/select.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { ProjectExecutionPolicySettings } from "./ExecutionPolicySettings.js";
@@ -43,16 +45,18 @@ export function DraftWorkspaceExecutionControls({
   const scope = workspaceIdentity?.trim() || workspacePath;
   const selection = useDraftExecutionStore((store) => store.drafts[scope]);
   const choose = useDraftExecutionStore((store) => store.choose);
+  const [modeOpen, setModeOpen] = useState(false);
   const sets = useDraftExecutionSets(workspacePath, workspaceIdentity);
   const existing = useProjectWorktrees(
     workspacePath,
     workspaceIdentity,
-    Boolean(selection?.existingBinding),
+    modeOpen || Boolean(selection?.existingBinding),
   );
   const selectedBranch =
     existing.bindings.find((binding) => binding.id === selection?.existingBinding?.bindingId)
       ?.branch ?? selection?.worktreeLabel;
   const reuse = useDraftWorktreeSelection(workspacePath, workspaceIdentity);
+  const reusable = existing.bindings.filter(reuse.selectable);
   const { policy, loading, update } = useProjectExecutionPolicy(
     workspacePath,
     workspaceIdentity,
@@ -146,9 +150,21 @@ export function DraftWorkspaceExecutionControls({
         data-testid="draft-execution-location"
       >
         <Select
-          value={displayMode}
+          value={
+            selection?.existingBinding
+              ? `binding:${selection.existingBinding.bindingId}`
+              : displayMode
+          }
+          onOpenChange={setModeOpen}
           disabled={frozen || loading || savingMode}
-          onValueChange={(mode) => void saveMode(mode as "local" | "worktree" | "executionSet")}
+          onValueChange={(mode) => {
+            if (mode.startsWith("binding:")) {
+              setModeError(null);
+              void reuse
+                .selectExistingById(mode.slice(8))
+                .catch((reason) => setModeError({ scope, message: getErrorMessage(reason) }));
+            } else void saveMode(mode as "local" | "worktree" | "executionSet");
+          }}
         >
           <SelectTrigger
             data-testid="draft-execution-mode"
@@ -158,7 +174,15 @@ export function DraftWorkspaceExecutionControls({
           >
             <SelectValue>{intl.formatMessage({ id: `worktree.mode.${displayMode}` })}</SelectValue>
           </SelectTrigger>
-          <SelectContent align="start" className="max-w-[calc(100vw-2rem)]">
+          {/* 选中项对齐会覆盖按钮并改变弹出方向；显式锚定上方，与项目/分支菜单一致。 */}
+          <SelectContent
+            position="popper"
+            side="top"
+            align="start"
+            sideOffset={8}
+            collisionPadding={12}
+            className="max-w-[calc(100vw-2rem)]"
+          >
             <div className="max-w-72 space-y-1 px-2 py-1.5 text-ui-sm text-foreground-subtle">
               <p>{intl.formatMessage({ id: "worktree.executionModeDescription" })}</p>
               <p data-testid="draft-execution-mode-source">
@@ -177,6 +201,23 @@ export function DraftWorkspaceExecutionControls({
               {intl.formatMessage({ id: "worktree.mode.worktree" })}
             </SelectItem>
             {/* 中文依据：没有可复用工作集时应隐藏入口，不能把缺少资源呈现成灰色操作或空说明。 */}
+            {reusable.length ? (
+              <SelectGroup>
+                <SelectLabel>
+                  {intl.formatMessage({ id: "worktree.flex.existingWorktrees" })}
+                </SelectLabel>
+                {reusable.map((binding) => (
+                  <SelectItem
+                    key={binding.id}
+                    value={`binding:${binding.id}`}
+                    title={binding.checkoutPath}
+                  >
+                    {binding.branch}
+                    {binding.displayName ? ` · ${binding.displayName}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            ) : null}
             {!sets.loading && sets.ready.length > 0 ? (
               <SelectItem value="executionSet">
                 {intl.formatMessage({ id: "worktree.mode.executionSet" })}

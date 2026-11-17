@@ -39,7 +39,7 @@ export function WorktreeSettingsSection({
 }) {
   const { intl } = useLCodeIntl();
   const [hostScope, setHostScope] = useState(false);
-  const [view, setView] = useState<"general" | "worktrees">("worktrees");
+  const [view, setView] = useState<"general" | "worktrees" | "executionSets">("worktrees");
   const base = useBaseWorkspaceServices();
   const { settings, error: settingsError } = useSettings(base);
   const sessionsById = useRemoteWorkspaceSessionStore((state) => state.sessionsById);
@@ -279,7 +279,7 @@ export function WorktreeSettingsSection({
               await Promise.all([trees.refresh(), executionSets.refresh()]);
             }}
             onSelect={(binding) => {
-              setView("worktrees");
+              setView(!binding && target?.executionSetId ? "executionSets" : "worktrees");
               if (project)
                 select(
                   binding
@@ -303,11 +303,17 @@ export function WorktreeSettingsSection({
                 );
             }}
             onSelectExecutionSet={(entry) => {
-              setView("worktrees");
+              setView("executionSets");
               select({
-                ...entry.origin,
+                ...(project && project.localProjectId === entry.snapshot.projectContext.projectId
+                  ? {
+                      workspacePath: project.workspacePath,
+                      workspaceIdentity: project.workspaceIdentity,
+                    }
+                  : entry.origin),
                 localProjectId: entry.snapshot.projectContext.projectId,
                 executionSetId: entry.snapshot.id,
+                executionSetOrigin: entry.origin,
               });
             }}
             onSectionChange={onSectionChange}

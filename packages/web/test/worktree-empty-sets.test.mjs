@@ -25,14 +25,8 @@ test(
         .getByTestId("worktree-settings-list")
         .getByRole("button", { name: /Collaborative 0/ });
       await member.click({ button: "right" });
-      await page.getByRole("menuitem", { name: deleteLabel, exact: true }).click();
       await page
-        .getByTestId("execution-set-delete-confirm")
-        .getByRole("button", { name: english ? "Cancel" : "取消", exact: true })
-        .click();
-      await page
-        .getByTestId("worktree-settings-execution-sets")
-        .getByRole("button", { name: /Atlas collaboration/ })
+        .getByRole("menuitem", { name: english ? "Manage workset" : "管理所属工作集", exact: true })
         .click();
       const remove = page.getByRole("button", { name: deleteLabel, exact: true });
       await remove.click();
@@ -68,6 +62,7 @@ test(
       await dialog.getByTestId("confirm-dialog-confirm").click();
       await page.getByTestId("worktree-settings-set-details").waitFor({ state: "detached" });
       assert.equal(await page.getByTestId("worktree-settings-execution-sets").count(), 0);
+      await page.getByRole("tab", { name: english ? "Worktrees" : "工作树", exact: true }).click();
       await page.waitForFunction(
         () =>
           document
@@ -102,10 +97,11 @@ test(
         .getByRole("button", { name: english ? "Back to list" : "返回列表", exact: true })
         .click();
       const sets = page.getByTestId("worktree-settings-execution-sets");
+      await page.getByRole("tab", { name: english ? "Worksets" : "工作集", exact: true }).click();
       const row = sets.getByRole("button", { name: /实现简单问候交互/ });
       await row.waitFor();
       await page
-        .getByRole("textbox", { name: english ? "Search worktrees" : "搜索工作树", exact: true })
+        .getByRole("textbox", { name: english ? "Worksets" : "工作集", exact: true })
         .fill("实现简单");
       assert.equal(await sets.getByRole("button").count(), 1);
       assert.equal(await page.getByTestId("worktree-settings-list").getByRole("button").count(), 0);
@@ -180,6 +176,7 @@ test(
     await page.evaluate(() => globalThis.__worktreeFixture.openSettings());
     await page.getByTestId("worktree-settings-details").waitFor();
     await page.getByRole("button", { name: "返回列表", exact: true }).click();
+    await page.getByRole("tab", { name: "工作集", exact: true }).click();
     await page
       .getByTestId("worktree-settings-execution-sets")
       .getByRole("button", { name: /实现简单问候交互/ })

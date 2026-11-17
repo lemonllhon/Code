@@ -26,6 +26,7 @@ export interface WorktreeSettingsTarget {
   localProjectId?: string;
   bindingId?: string;
   executionSetId?: string;
+  executionSetOrigin?: { workspacePath: string; workspaceIdentity?: string };
   sessionId?: string;
 }
 export const useWorktreeSettingsNavigation = create<{

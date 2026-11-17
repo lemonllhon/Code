@@ -44,7 +44,8 @@ export function WorktreeFixturePage({
   const setTheme = useLCodeStore((state) => state.setTheme);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (params.has("draftSettings")) setTheme(params.has("english") ? "zai-light" : "zai-dark");
+    if (params.has("draftSettings") || params.has("managementAudit"))
+      setTheme(params.has("english") ? "zai-light" : "zai-dark");
   }, [setTheme]);
   const { intl } = useLCodeIntl();
   const tabStore = useTabStoreApi();

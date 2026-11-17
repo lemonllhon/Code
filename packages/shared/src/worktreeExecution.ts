@@ -229,6 +229,7 @@ export const worktreeExecutionBindingSchema = z
         requestId: text,
         branchHead: text.optional(),
         sessionIds: z.array(text).optional(),
+        repositoryMissing: z.literal(true).optional(),
       })
       .strict()
       .optional(),

@@ -10,6 +10,7 @@ import { cleanupTemporaryTarget } from "./temporaryTarget.js";
 import { removeManagedCheckout } from "./removeCheckout.js";
 import { releaseBindingRuntime } from "./runtimeEnvironment.js";
 import { retryConfirmedWorktreeOperation } from "./transientRetry.js";
+import { assertDiscardResourcesAbsent, inspectDiscardRepository } from "./discardRepository.js";
 
 /** 永久删除由生命周期 owner 收口；先阻止新消费者、停止真实进程，最后提交删除墓碑。 */
 export function createWorktreeDiscard(
@@ -32,7 +33,7 @@ export function createWorktreeDiscard(
       params.discard.checkoutPath !== value.checkoutPath
     )
       throw new Error("Worktree deletion confirmation does not match its binding");
-    await store.assertManagedPath(value.checkoutPath);
+    await store.assertManagedPath(value.checkoutPath, { allowMissing: true });
     if (
       value.checkoutPath !== store.checkout(value.id, value.checkoutRoot, value.checkoutName) ||
       (value.ownedBranch !== true &&
@@ -53,24 +54,26 @@ export function createWorktreeDiscard(
         ["preparing", "committing-source", "validating", "publishing"].includes(operation.status)
       )
         throw new Error("Worktree integration is running; stop it before deleting");
-      const repository = await git.inspect(value.repositoryRoot);
+      const repository = await inspectDiscardRepository(context, value, operation);
       if (
-        repository.root !== value.repositoryRoot ||
-        repository.commonDirectory !== value.commonDirectory
+        repository &&
+        (repository.root !== value.repositoryRoot ||
+          repository.commonDirectory !== value.commonDirectory)
       )
         throw new Error("Worktree repository ownership has changed");
-      if (repository.branch === value.branch)
+      if (repository?.branch === value.branch)
         throw new Error(
           "Task branch is checked out in the original project; switch branches before deleting",
         );
       const exists = await store.exists(value.checkoutPath);
-      const registered = await git.registered(value.repositoryRoot, value.checkoutPath);
+      const registered =
+        repository && (await git.registered(value.repositoryRoot, value.checkoutPath));
       if (exists) {
         if (!registered && !value.deletion && !value.snapshot)
           throw new Error("Worktree ownership is missing; preserve the existing directory");
         if (registered) await ready(value);
       }
-      if (operation) {
+      if (operation && repository) {
         await store.assertManagedPath(operation.checkoutPath);
         if (operation.checkoutPath !== store.checkout(operation.id))
           throw new Error("Integration checkout path does not match its record");
@@ -87,24 +90,35 @@ export function createWorktreeDiscard(
         }
       }
       const ref = `refs/heads/${value.branch}`;
-      const branchHead = await git.command(value.repositoryRoot, [
-        "for-each-ref",
-        "--format=%(objectname)",
-        "--",
-        ref,
-      ]);
+      const branchHead = repository
+        ? await git.command(value.repositoryRoot, [
+            "for-each-ref",
+            "--format=%(objectname)",
+            "--",
+            ref,
+          ])
+        : "";
       if (value.deletion && branchHead && branchHead !== value.deletion.branchHead)
         throw new Error("Task branch changed during deletion; preserve the newer work");
       if (!value.deletion) {
         value = {
           ...value,
           status: "deleting",
-          deletion: { requestId: params.requestId, branchHead: branchHead || undefined },
+          deletion: {
+            requestId: params.requestId,
+            branchHead: branchHead || undefined,
+            ...(!repository ? { repositoryMissing: true as const } : {}),
+          },
           updatedAt: new Date().toISOString(),
         };
         await store.saveBinding(value);
       }
       const requestId = value.deletion!.requestId;
+      if (!repository && !value.deletion!.repositoryMissing) {
+        // journal 创建后源仓库仍可能被外部移除；冻结缺失模式，拒绝后来出现的新 Git 仓库。
+        value = { ...value, deletion: { ...value.deletion!, repositoryMissing: true } };
+        await store.saveBinding(value);
+      }
       let lease: CheckoutLease | undefined;
       let integrationLease: CheckoutLease | undefined;
       try {
@@ -152,10 +166,19 @@ export function createWorktreeDiscard(
         lease = await coordinator.acquire({
           workspacePath: (await store.exists(value.checkoutPath))
             ? value.checkoutPath
-            : value.repositoryRoot,
+            : repository
+              ? value.repositoryRoot
+              : value.checkoutPath,
+          ...(!repository
+            ? {
+                missingRepository: { commonDirectory: value.commonDirectory },
+                resource: "repository-checkout" as const,
+              }
+            : {}),
           ownerId: `discard:${requestId}`,
           waitMs: 250,
         });
+        if (!repository) await assertDiscardResourcesAbsent(context, value, operation);
         if (
           (await store.exists(value.checkoutPath)) &&
           (await git.registered(value.repositoryRoot, value.checkoutPath))
@@ -167,12 +190,14 @@ export function createWorktreeDiscard(
             ownerId: `discard-integration:${requestId}`,
             waitMs: 250,
           });
-        const checkedHead = await git.command(value.repositoryRoot, [
-          "for-each-ref",
-          "--format=%(objectname)",
-          "--",
-          ref,
-        ]);
+        const checkedHead = repository
+          ? await git.command(value.repositoryRoot, [
+              "for-each-ref",
+              "--format=%(objectname)",
+              "--",
+              ref,
+            ])
+          : "";
         if (checkedHead && checkedHead !== value.deletion!.branchHead)
           throw new Error("Task branch changed during deletion; preserve the newer work");
         // 先持久删除精确 entry/聊天，再删除文件。purge 失败时用户文件仍可恢复；回复丢失只重入已 journal 的 IDs。
@@ -184,7 +209,8 @@ export function createWorktreeDiscard(
             writer: lease,
           });
         await context.fault("discard.after-sessions");
-        if (operation) {
+        if (!repository) await assertDiscardResourcesAbsent(context, value, operation);
+        if (operation && repository) {
           if (!["published", "up-to-date", "cancelled", "failed"].includes(operation.status))
             await store.saveOperation({
               ...operation,
@@ -209,19 +235,21 @@ export function createWorktreeDiscard(
             repositoryRoot: value.repositoryRoot,
           });
         }
-        await removeManagedCheckout(context, value);
+        if (repository) await removeManagedCheckout(context, value);
         await context.fault("discard.after-remove");
-        const currentHead = await git.command(value.repositoryRoot, [
-          "for-each-ref",
-          "--format=%(objectname)",
-          "--",
-          ref,
-        ]);
+        const currentHead = repository
+          ? await git.command(value.repositoryRoot, [
+              "for-each-ref",
+              "--format=%(objectname)",
+              "--",
+              ref,
+            ])
+          : "";
         if (currentHead && currentHead !== value.deletion!.branchHead)
           throw new Error("Task branch changed during deletion; preserve the newer work");
         if (currentHead)
           await git.command(value.repositoryRoot, ["branch", "-D", "--", value.branch]);
-        for (const kind of ["worktree-snapshots", "worktree-indexes"])
+        for (const kind of repository ? ["worktree-snapshots", "worktree-indexes"] : [])
           await git.command(value.repositoryRoot, [
             "update-ref",
             "-d",
@@ -233,6 +261,7 @@ export function createWorktreeDiscard(
             await releaseBindingRuntime(context, value, requestId, "discard", phase, operation);
           await releaseBindingRuntime(context, value, requestId, "discard", phase);
         }
+        if (!repository) await assertDiscardResourcesAbsent(context, value, operation);
         value = {
           ...value,
           status: "deleted",

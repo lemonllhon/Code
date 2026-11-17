@@ -7,7 +7,11 @@ consumer release or checkout permissions.
 Capability-gated delete uses scope/revision/operation admission and a durable deletion journal.
 It stops sessions before releasing consumers, delegates resource deletion to WorktreeService
 discard, then deletes associated chats and commits an empty tombstone. Failed operations retain
-their journal for same-operation retry and reject new execution or restore. See
+their journal for same-operation retry and reject new execution or restore.
+Bindings queries remain read-only during deletion and include retired resource plans via
+metadataOnly, so absent original Git metadata does not hide partial deletion progress.
+All associated sessions belong to the set rather than to an individual member; stopping
+one chat is never proof that the whole set can be deleted. See
 specs/execution-set-deletion.md. Existing capability-gated deleteEmpty semantics remain unchanged:
 it only tombstones archived records without
 repository plans (including candidates), sessions or hidden owned bindings, under the set lock

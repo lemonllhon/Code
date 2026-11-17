@@ -3,6 +3,20 @@ import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+async function assertMenuAbove(page, trigger) {
+  const menu = page.getByRole("listbox");
+  await menu.waitFor();
+  const [buttonBox, menuBox] = await Promise.all([trigger.boundingBox(), menu.boundingBox()]);
+  assert.ok(menuBox.y + menuBox.height <= buttonBox.y + 1, "menu opens above its button");
+  const viewport = page.viewportSize();
+  assert.ok(menuBox.y >= 0 && menuBox.x >= 0 && menuBox.x + menuBox.width <= viewport.width);
+  await mkdir(".artifacts/draft-execution-set", { recursive: true });
+  await page.screenshot({
+    path: `.artifacts/draft-execution-set/menu-${await trigger.getAttribute("data-testid")}-${viewport.width}.png`,
+    animations: "disabled",
+  });
+}
+
 test(
   "empty and loading workset modes stay hidden and reappear when ready",
   { timeout: 90000 },
@@ -23,7 +37,12 @@ test(
         globalThis.__worktreeFixture.invalidate();
       });
       await option.waitFor({ state: "detached" });
-      assert.equal(await page.getByRole("option").count(), 2);
+      assert.equal(
+        await page
+          .getByRole("option", { name: mobile ? "Workset" : "工作集", exact: true })
+          .count(),
+        0,
+      );
       await page.evaluate(() => {
         globalThis.__worktreeFixture.setListMode = "empty";
         globalThis.__worktreeFixture.holdSetList = false;
@@ -91,6 +110,7 @@ test(
       const mode = page.getByTestId("draft-execution-mode");
       const selectMode = async (name) => {
         await mode.click();
+        await assertMenuAbove(page, mode);
         await page.getByRole("option", { name, exact: true }).click();
       };
       await selectMode(mobile ? "Workset" : "工作集");
@@ -101,6 +121,7 @@ test(
         path: `.artifacts/draft-execution-set/${mobile ? "mobile-en" : "desktop-zh"}.png`,
       });
       await sets.click();
+      await assertMenuAbove(page, sets);
       assert.equal(
         await page.getByRole("option", { name: "Other project", exact: true }).count(),
         0,

@@ -39,7 +39,15 @@ export function DraftExecutionSetPicker({
           <span className="truncate">{name}</span>
         </SelectValue>
       </SelectTrigger>
-      <SelectContent align="start" className="max-w-[calc(100vw-2rem)]">
+      {/* 工作集与工作位置使用相同上方锚点，避免 item-aligned 菜单遮住当前选择。 */}
+      <SelectContent
+        position="popper"
+        side="top"
+        align="start"
+        sideOffset={8}
+        collisionPadding={12}
+        className="max-w-[calc(100vw-2rem)]"
+      >
         <p
           className="max-w-72 px-2 py-1.5 text-ui-sm text-foreground-subtle"
           data-testid="draft-execution-shared-files"

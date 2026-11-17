@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   executionSetRepositoryViewsSchema,
   executionSetRepositoryPlans,
+  executionSetResourcePlans,
   type ExecutionSetRepositoryView,
 } from "@lcode/shared";
 import type {
@@ -128,7 +129,10 @@ export function useExecutionSetDetails(
   };
   // 成员移除事件先于详情刷新时，不能继续把退休目录的旧收据算进合入进度。
   const activeIds = new Set(
-    executionSetRepositoryPlans(snapshot).map((repository) => repository.id),
+    (snapshot.deletion
+      ? executionSetResourcePlans(snapshot)
+      : executionSetRepositoryPlans(snapshot)
+    ).map((repository) => repository.id),
   );
   return {
     views: views.filter((view) => activeIds.has(view.repositoryId)),

@@ -96,10 +96,30 @@ export function installWorktreeManagementAudit(
       status: "ready",
       bindingId: item.id,
     })),
-    sessions: [{ sessionId: "orphan", operationId: "fixture", status: "attached" }],
+    sessions: new URLSearchParams(location.search).has("multiChats")
+      ? [
+          { sessionId: "chat-first", operationId: "fixture-a", status: "attached" },
+          { sessionId: "chat-second", operationId: "fixture-b", status: "attached" },
+          { sessionId: "chat-released", operationId: "fixture-c", status: "released" },
+        ]
+      : [{ sessionId: "orphan", operationId: "fixture", status: "attached" }],
+    ...(new URLSearchParams(location.search).has("multiChats")
+      ? { archiveSessionIds: ["chat-released", "chat-archived"] }
+      : {}),
     createdAt: "2026-01-01",
     updatedAt: "2026-01-01",
   });
+  if (new URLSearchParams(location.search).has("deletingSet")) {
+    snapshot = executionSetSnapshotSchema.parse({
+      ...snapshot,
+      status: "archived",
+      revision: 5,
+      deletion: { operationId: "original-delete", expectedRevision: 1, stopped: true },
+      error: "fixture-missing-repository",
+    });
+    bindings[1]!.status = "deleted";
+    bindings[2]!.status = "deleting";
+  }
   const listeners = new Set<(snapshot: ExecutionSetSnapshot) => void>();
   let emptySet = new URLSearchParams(location.search).has("emptySet")
     ? executionSetSnapshotSchema.parse({

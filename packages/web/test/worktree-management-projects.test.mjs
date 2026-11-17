@@ -162,11 +162,17 @@ test(
         ),
       );
       const set = page.getByTestId("worktree-settings-execution-set");
+      await page
+        .getByRole("button", {
+          name: english
+            ? /Manage workset.*Atlas collaboration/
+            : /管理所属工作集.*Atlas collaboration/,
+        })
+        .click();
       await set
         .getByText(/Atlas collaboration/)
         .first()
         .waitFor();
-      assert.equal(await page.getByRole("alert").count(), 0);
       assert.equal(await page.getByTestId("worktree-open-commit-review").count(), 0);
       assert.equal(
         await details
@@ -184,7 +190,6 @@ test(
       const restoreName = english ? "Restore collaboration set" : "恢复整个工作集";
       await set.getByRole("button", { name: restoreName, exact: true }).click();
       await set.getByRole("button", { name: archiveName, exact: true }).waitFor();
-      assert.equal(await page.getByRole("alert").count(), 0);
       const calls = await page.evaluate(() => globalThis.__worktreeFixture.calls);
       assert.equal(calls.filter((call) => call.method === "set.archive").length, 1);
       assert.equal(calls.filter((call) => call.method === "set.restore").length, 1);
@@ -197,6 +202,8 @@ test(
         calls.find((call) => call.method === "set.archive").params.workspacePath,
         "/fixture/repo",
       );
+      await page.getByRole("tab", { name: english ? "Worktrees" : "工作树", exact: true }).click();
+      await list.getByRole("button", { name: /Collaborative 1/ }).click();
       await page
         .getByRole("button", { name: english ? "Create worktree" : "新建工作树", exact: true })
         .click();

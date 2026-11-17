@@ -32,6 +32,12 @@ cleanup protocol. CLI storage matches the exact resource in executionSetRef, its
 and actual execution identity, including primary-scope descendants. Ordinary single-binding
 cleanup retains its existing scope checks. See specs/execution-set-deletion.md and worktree-discard.md.
 
+When both the frozen Git common directory and original .git marker are gone, discard may
+finish metadata/session cleanup only if all owned checkout and temporary integration paths
+are absent. The same owner journal and stop/session/environment ports remain mandatory.
+A Host-only missing-checkout permit locks frozen paths without invoking Git on a non-repository;
+absence is rechecked under the writer and reappearing resources are preserved.
+
 Git absence is a typed `LCODE_GIT_NOT_AVAILABLE` dependency failure. Checkout permit
 canonicalization alone may recover it by resolving the actual directory and nearest
 `.git` file/directory ancestor, preserving the same repository lock domain for nested

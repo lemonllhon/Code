@@ -5,6 +5,7 @@ import { isGitUnavailableError } from "@lcode/shared";
 import type { WorktreeBinding } from "../contract.js";
 import type { WorktreeGitPort } from "../nodeTypes.js";
 import type { WorktreeGit } from "../app/ports.js";
+import { canonicalMissingPath } from "./missingPath.js";
 
 export function createWorktreeGit(port: WorktreeGitPort): WorktreeGit {
   async function command(
@@ -206,8 +207,16 @@ export function createWorktreeGit(port: WorktreeGitPort): WorktreeGit {
 export async function canonicalCheckoutPath(
   git: WorktreeGitPort,
   workspacePath: string,
+  allowMissing = false,
 ): Promise<string> {
-  const candidate = await realpath(workspacePath);
+  let candidate: string;
+  try {
+    candidate = await realpath(workspacePath);
+  } catch (error) {
+    if (allowMissing && (error as NodeJS.ErrnoException).code === "ENOENT")
+      return canonicalMissingPath(workspacePath);
+    throw error;
+  }
   let root: string;
   try {
     const result = await git.run({ cwd: candidate, args: ["rev-parse", "--show-toplevel"] });

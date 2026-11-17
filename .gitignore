@@ -609,10 +609,13 @@ nul
 !/packages/web/test/worktree-management-usability.test.mjs
 !/packages/web/test/worktree-management-projects.test.mjs
 !/packages/web/test/worktree-management-identity.test.mjs
+!/packages/web/test/worktree-management-worksets.test.mjs
 !/packages/web/test/worktree-empty-sets.test.mjs
 !/packages/web/test/fixtures/worktree-management-audit.ts
 !/packages/ui/src/lib/worktreeManagementProjects.ts
 !/packages/ui/src/lib/worktreeManagementProjects.test.ts
+!/packages/ui/src/lib/executionSetManagement.ts
+!/packages/ui/src/lib/executionSetManagement.test.ts
 
 # 大文件编辑预览的调用栈回归。
 !/packages/ui/src/lib/toolDiffPreview.test.ts

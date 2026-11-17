@@ -2,8 +2,10 @@ import type { WorktreeBinding } from "@lcode/services";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Input } from "@/components/ui/input.js";
 import type { SidebarExecutionSetEntry } from "@/hooks/useSidebarExecutionSets.js";
-import { executionSetRepositoryPlans } from "@lcode/shared";
+import { executionSetRepositoryPlans, executionSetResourcePlans } from "@lcode/shared";
 import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
+import { Badge } from "@/components/ui/badge.js";
+import { executionSetManagementSessions } from "@/lib/executionSetManagement.js";
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -24,6 +26,8 @@ export function WorktreeSettingsList({
   onDeleteExecutionSet,
   canDeleteExecutionSet,
   canDeleteBinding,
+  ownerSet,
+  showExecutionSets = true,
 }: {
   bindings: WorktreeBinding[];
   search: string;
@@ -37,6 +41,8 @@ export function WorktreeSettingsList({
   onDeleteExecutionSet?(entry: SidebarExecutionSetEntry): void;
   canDeleteExecutionSet?(entry: SidebarExecutionSetEntry): boolean;
   canDeleteBinding?(binding: WorktreeBinding): boolean;
+  ownerSet?(binding: WorktreeBinding): SidebarExecutionSetEntry | undefined;
+  showExecutionSets?: boolean;
 }) {
   const { intl } = useLCodeIntl();
   const sidebarText = useSidebarText();
@@ -46,7 +52,7 @@ export function WorktreeSettingsList({
       .toLocaleLowerCase()
       .includes(search.trim().toLocaleLowerCase()),
   );
-  const filteredSets = executionSets.filter(({ snapshot, origin }) =>
+  const filteredSets = (showExecutionSets ? executionSets : []).filter(({ snapshot, origin }) =>
     `${snapshot.name} ${origin.workspacePath}`
       .toLocaleLowerCase()
       .includes(search.trim().toLocaleLowerCase()),
@@ -54,8 +60,8 @@ export function WorktreeSettingsList({
   return (
     <>
       <Input
-        aria-label={text("search")}
-        placeholder={text("search")}
+        aria-label={showExecutionSets ? sidebarText("worksets") : text("search")}
+        placeholder={showExecutionSets ? sidebarText("worksets") : text("search")}
         value={search}
         onChange={(event) => onSearch(event.target.value)}
       />
@@ -79,19 +85,36 @@ export function WorktreeSettingsList({
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-ui-base" title={entry.snapshot.name}>
-                        {entry.snapshot.name}
+                        <Badge variant="secondary" className="mr-2">
+                          {sidebarText("worksetLabel")}
+                        </Badge>
+                        <span>{entry.snapshot.name}</span>
                       </span>
                       <span
                         className="block truncate text-ui-sm text-foreground-subtle"
                         title={entry.origin.workspacePath}
                       >
                         {sidebarText("executionSet")} ·{" "}
-                        {executionSetRepositoryPlans(entry.snapshot).length}{" "}
-                        {sidebarText("repositories")} · {entry.origin.workspacePath}
+                        {
+                          (entry.snapshot.deletion
+                            ? executionSetResourcePlans(entry.snapshot)
+                            : executionSetRepositoryPlans(entry.snapshot)
+                          ).length
+                        }{" "}
+                        {sidebarText("repositories")} ·{" "}
+                        {intl.formatMessage(
+                          { id: "worktree.set.chatCount" },
+                          { count: executionSetManagementSessions(entry.snapshot).length },
+                        )}{" "}
+                        · {entry.origin.workspacePath}
                       </span>
                     </span>
                     <span className="shrink-0 text-ui-sm text-foreground-subtle">
-                      {sidebarText(`executionSetStatus_${entry.snapshot.status}`)}
+                      {entry.snapshot.deletion
+                        ? sidebarText(
+                            entry.snapshot.error ? "deletionIncomplete" : "executionSetDeleting",
+                          )
+                        : sidebarText(`executionSetStatus_${entry.snapshot.status}`)}
                     </span>
                   </button>
                 </ContextMenuTrigger>
@@ -127,6 +150,15 @@ export function WorktreeSettingsList({
                 >
                   <span className="min-w-0 flex-1 basis-40">
                     <span className="block truncate text-ui-base" title={binding.branch}>
+                      <Badge variant="outline" className="mr-2">
+                        {sidebarText(
+                          binding.external
+                            ? "externalWorktree"
+                            : binding.ownerRef?.kind === "executionSet"
+                              ? "worktreeMember"
+                              : "independentWorktree",
+                        )}
+                      </Badge>
                       {binding.displayName ?? binding.branch}
                     </span>
                     <span
@@ -141,6 +173,24 @@ export function WorktreeSettingsList({
                     >
                       {binding.originalWorkspacePath}
                     </span>
+                    {binding.ownerRef?.kind === "executionSet" ? (
+                      <span className="flex min-w-0 flex-wrap gap-x-2 text-ui-xs text-foreground-subtle">
+                        <span className="min-w-0 truncate">
+                          {ownerSet?.(binding)?.snapshot.name ?? binding.ownerRef.executionSetId}
+                        </span>
+                        {ownerSet?.(binding) ? (
+                          <span>
+                            {intl.formatMessage(
+                              { id: "worktree.set.chatCount" },
+                              {
+                                count: executionSetManagementSessions(ownerSet(binding)!.snapshot)
+                                  .length,
+                              },
+                            )}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="text-ui-sm text-foreground-subtle">
                     {section === "environments"
@@ -155,6 +205,11 @@ export function WorktreeSettingsList({
                 <ContextMenuItem onSelect={() => onSelect(binding)}>
                   {sidebarText("manage")}
                 </ContextMenuItem>
+                {ownerSet?.(binding) ? (
+                  <ContextMenuItem onSelect={() => onSelectExecutionSet?.(ownerSet(binding)!)}>
+                    {sidebarText("manageWorkset")}
+                  </ContextMenuItem>
+                ) : null}
                 {canDeleteBinding?.(binding) && onDeleteBinding ? (
                   <ContextMenuItem variant="destructive" onSelect={() => onDeleteBinding(binding)}>
                     {binding.ownerRef?.kind === "executionSet"

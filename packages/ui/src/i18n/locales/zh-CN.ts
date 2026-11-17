@@ -7819,6 +7819,8 @@ const zhCN: Record<string, string> = {
     "工作集独立保存协作计划，归档和恢复操作整组仓库；没有创建工作树的记录也可以在这里管理。",
   "settings.worktrees.deleteEmptySet": "删除空工作集记录",
   "worktree.set.deletionResult": "已删除 {deleted} 个工作集，失败 {failed} 个。",
+  "worktree.set.chatCount": "{count} 个会话",
+  "worktree.flex.existingWorktrees": "复用已有工作树",
   "settings.worktrees.deleteEmptySetHint":
     "删除“{name}”这条已归档的空记录？它没有仓库或会话，不会删除文件。删除后无法恢复此记录。",
   "settings.worktrees.executionSetUnavailable":

@@ -532,6 +532,8 @@ nodes:
         symbol: DraftExecutionSetPreparation
       - file: packages/ui/src/hooks/useDraftExecutionSets.ts
         symbol: useDraftExecutionSets
+      - file: packages/ui/src/hooks/useDraftWorktreeSelection.ts
+        symbol: useDraftWorktreeSelection
       - file: packages/ui/src/worktree/DraftExecutionSetPicker.tsx
         symbol: DraftExecutionSetPicker
       - file: packages/ui/src/worktree/DraftWorkspaceExecutionControls.tsx
@@ -552,6 +554,7 @@ nodes:
       - "New-chat execution modes show the workset option only after the scoped list has a ready choice; empty/loading lists leave no disabled placeholder or empty hint. Menu instructions and project-source labels stay concise in both locales."
       - "Worktree management lists execution-set records independently of bindings. Capability-gated deleteEmpty only tombstones empty archived plans after scope, revision, session and owned-binding checks; no files or chats are deleted. Queries omit tombstones, events remove projections, and stale preparation cannot revive a deleted plan."
       - "Explicit management project IDs distinguish overlapping member paths. Capability-gated whole-set delete journals scope/revision/operation admission, stops sessions before detaching consumers, delegates resource deletion to WorktreeService discard and removes associated chats before tombstoning. Same-operation retries resume; archive menus separate chat deletion from workset deletion."
+      - "Management separates general settings, bindings and worksets, showing deduplicated associated chats and member ownership. Deletion bindings queries remain metadata-only and readable during partial cleanup. Physically absent Git and managed resources reconcile through the same journal and exclusive frozen-path leases; remaining or reappearing resources block cleanup. New-chat location menus open above their trigger and can reuse healthy independent bindings without allocating another checkout."
   - id: capability.oauth-provider-details
     kind: capability
     label: OAuth provider details, account imports and shared model configuration

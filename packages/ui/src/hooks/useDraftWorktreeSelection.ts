@@ -12,6 +12,7 @@ export function useDraftWorktreeSelection(workspacePath: string, workspaceIdenti
     [scope, workspacePath, worktreeService],
   );
   const current = useRef<typeof context | null>(context);
+  const lookup = useRef(0);
   current.current = context;
   useEffect(() => {
     current.current = context;
@@ -21,6 +22,7 @@ export function useDraftWorktreeSelection(workspacePath: string, workspaceIdenti
   }, [context]);
   const selectable = (binding: WorktreeBinding) =>
     binding.status === "ready" &&
+    !binding.external &&
     binding.ownerRef?.kind !== "executionSet" &&
     (binding.originalWorkspaceIdentity?.trim() || binding.originalWorkspacePath) === scope;
   const selectExisting = (binding: WorktreeBinding) => {
@@ -44,10 +46,19 @@ export function useDraftWorktreeSelection(workspacePath: string, workspaceIdenti
   };
   const selectOccupiedBranch = async (branch: GitLocalBranch): Promise<boolean> => {
     if (!worktreeService || !branch.checkedOutPath || branch.isCurrent) return false;
+    const ticket = ++lookup.current;
+    const draftBefore = useDraftExecutionStore.getState().drafts[scope];
     const bindings = await worktreeService.list({ workspacePath, workspaceIdentity });
     const draft = useDraftExecutionStore.getState().drafts[scope];
     // 源目录分支入口曾直接 git switch 已占用分支；仅当前未提交草稿可改为复用同来源的真实绑定。
-    if (current.current !== context || draft?.frozen || draft?.requestId) return true;
+    if (
+      ticket !== lookup.current ||
+      current.current !== context ||
+      draft !== draftBefore ||
+      draft?.frozen ||
+      draft?.requestId
+    )
+      return true;
     const pathKey = (path: string) => {
       const value = path.replaceAll("\\", "/").replace(/\/+$/, "");
       return /^[a-z]:/i.test(value) ? value.toLowerCase() : value;
@@ -62,5 +73,22 @@ export function useDraftWorktreeSelection(workspacePath: string, workspaceIdenti
     selectExisting(binding);
     return true;
   };
-  return { selectOccupiedBranch };
+  const selectExistingById = async (bindingId: string) => {
+    if (!worktreeService) throw new Error("Worktree service is unavailable");
+    const ticket = ++lookup.current;
+    const draftBefore = useDraftExecutionStore.getState().drafts[scope];
+    const bindings = await worktreeService.list({ workspacePath, workspaceIdentity });
+    // 用户切换源目录/分支或冻结首发后，旧候选读取不能覆盖较新的草稿意图。
+    if (
+      ticket !== lookup.current ||
+      current.current !== context ||
+      useDraftExecutionStore.getState().drafts[scope] !== draftBefore
+    )
+      return;
+    const binding = bindings.find((item) => item.id === bindingId && selectable(item));
+    if (!binding)
+      throw new Error("Selected worktree is no longer available; refresh and choose again");
+    selectExisting(binding);
+  };
+  return { selectOccupiedBranch, selectExistingById, selectable };
 }

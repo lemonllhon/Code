@@ -36,6 +36,8 @@ export interface CheckoutCoordinator {
       /** Host-only；RPC acquireCheckout 不接收此字段。common → checkout 固定顺序。 */
       resource?: "checkout" | "repository" | "repository-checkout";
       allowReservationKey?: string;
+      /** Host-only：已证明整个仓库资源被外部移除；仍锁定原 common-dir 和 checkout。 */
+      missingRepository?: { commonDirectory: string };
     },
   ): Promise<CheckoutLease>;
   release(params: { token: string; ownerId: string }): Promise<void>;

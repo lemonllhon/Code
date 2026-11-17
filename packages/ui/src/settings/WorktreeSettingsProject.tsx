@@ -14,7 +14,7 @@ import { useWorkspaceTaskNavigation } from "@/app-shell/useWorkspaceTaskNavigati
 import { useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
 import { usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
 import { Button } from "@/components/ui/button.js";
-import { WorktreeSettingsResources } from "./WorktreeSettingsResources.js";
+import { WorktreeSettingsResources, WorktreeCleanupPreview } from "./WorktreeSettingsResources.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { WorktreeManagementActions } from "@/worktree/WorktreeManagementActions.js";
 import { RuntimeEnvironmentDetails } from "@/worktree/RuntimeEnvironmentDetails.js";
@@ -23,7 +23,8 @@ import { WorktreeSettingsCreation } from "./WorktreeSettingsCreation.js";
 import { Switch } from "@/components/ui/switch.js";
 import type { SidebarExecutionSetsResult } from "@/hooks/useSidebarExecutionSets.js";
 import { WorktreeExecutionSetManagement } from "./WorktreeExecutionSetManagement.js";
-import { executionSetRepositoryPlans } from "@lcode/shared";
+import { executionSetResourcePlans } from "@lcode/shared";
+import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
 
 export function WorktreeSettingsProject({
   section,
@@ -45,8 +46,8 @@ export function WorktreeSettingsProject({
 }: {
   section: "worktrees" | "environments";
   hostScope: boolean;
-  view: "general" | "worktrees";
-  onViewChange(view: "general" | "worktrees"): void;
+  view: "general" | "worktrees" | "executionSets";
+  onViewChange(view: "general" | "worktrees" | "executionSets"): void;
   bindings: WorktreeBinding[];
   executionSets: SidebarExecutionSetsResult;
   selected?: WorktreeBinding;
@@ -61,6 +62,7 @@ export function WorktreeSettingsProject({
   onCreateTask(request: CreateTaskRequest): void;
 }) {
   const { intl } = useLCodeIntl();
+  const sidebarText = useSidebarText();
   const text = (key: string) => intl.formatMessage({ id: `settings.worktrees.${key}` });
   const flex = (key: string) => intl.formatMessage({ id: `worktree.flex.${key}` });
   const [createOpen, setCreateOpen] = useState(false);
@@ -88,35 +90,56 @@ export function WorktreeSettingsProject({
   const [search, setSearch] = useState("");
   const openEnvironment = () => onSectionChange("environments");
   const selectedOwner = selected?.ownerRef;
+  const setOrigin = navigationTarget?.executionSetOrigin ?? navigationTarget;
   const selectedSet = executionSets.entries.find(
     (entry) =>
       entry.snapshot.id === navigationTarget?.executionSetId &&
       (entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath) ===
-        (navigationTarget.workspaceIdentity?.trim() || navigationTarget.workspacePath),
+        (setOrigin?.workspaceIdentity?.trim() || setOrigin?.workspacePath),
   );
-  const activeView = selected || selectedSet || section === "environments" ? "worktrees" : view;
+  const activeView = selectedSet
+    ? "executionSets"
+    : selected || section === "environments"
+      ? "worktrees"
+      : view;
   const executionSet =
     selected && selectedOwner?.kind === "executionSet"
       ? executionSets.entries.find(
           (entry) =>
             entry.snapshot.id === selectedOwner.executionSetId &&
-            executionSetRepositoryPlans(entry.snapshot).some(
+            executionSetResourcePlans(entry.snapshot).some(
               (repository) =>
                 repository.bindingId === selected.id &&
                 repository.commonDirectory === selected.commonDirectory,
             ),
         )
       : undefined;
+  const resources = (resourceView: "worktrees" | "executionSets") => (
+    <WorktreeSettingsResources
+      bindings={bindings}
+      search={search}
+      onSearch={setSearch}
+      loading={loading}
+      section={section}
+      project={project}
+      hostScope={hostScope}
+      onSelect={onSelect}
+      executionSets={executionSets}
+      onSelectExecutionSet={onSelectExecutionSet}
+      resourceView={resourceView}
+    />
+  );
   return (
     <Tabs
       value={activeView}
-      onValueChange={(value) => onViewChange(value as "general" | "worktrees")}
+      onValueChange={(value) => onViewChange(value as typeof view)}
       className="min-w-0 gap-4"
     >
       {section === "worktrees" ? (
         <TabsList aria-label={text("title")} className="sticky top-0 z-10 shrink-0">
           <TabsTrigger value="general">{text("general")}</TabsTrigger>
           <TabsTrigger value="worktrees">{text("list")}</TabsTrigger>
+          <TabsTrigger value="executionSets">{sidebarText("worksets")}</TabsTrigger>
         </TabsList>
       ) : null}
       {!selected && !selectedSet && section === "worktrees" ? (
@@ -223,53 +246,10 @@ export function WorktreeSettingsProject({
             <RefreshCw className="size-4" />
           </Button>
         </div>
-        {management.cleanupPlan && !selected ? (
-          <section
-            className="space-y-2 rounded-xl border border-border p-3 text-ui-sm"
-            data-testid="worktree-cleanup-preview"
-          >
-            <p className="font-medium">{flex("cleanupPreview")}</p>
-            <p>{flex(hostScope ? "scope.host" : "scope.project")}</p>
-            <ul>
-              {management.cleanupPlan.candidates.map((item) => (
-                <li key={item.id} className="break-all">
-                  {item.displayName} · {item.workspacePath}
-                </li>
-              ))}
-            </ul>
-            {!management.cleanupPlan.candidates.length ? <p>{flex("noCandidates")}</p> : null}
-            <p>{flex("cleanupHint")}</p>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                disabled={management.pending || !management.cleanupPlan.candidates.length}
-                onClick={() => void management.cleanup().then(() => refresh())}
-              >
-                {flex("confirmCleanup")}
-              </Button>
-              <Button
-                variant="ghost"
-                disabled={management.pending}
-                onClick={management.clearCleanupPlan}
-              >
-                {flex("cancel")}
-              </Button>
-            </div>
-          </section>
+        {!selected ? (
+          <WorktreeCleanupPreview management={management} hostScope={hostScope} refresh={refresh} />
         ) : null}
-        {selectedSet && section === "worktrees" ? (
-          <div className="min-w-0 space-y-3" data-testid="worktree-settings-set-details">
-            <Button variant="ghost" onClick={() => onSelect()}>
-              <ArrowLeft className="size-3.5" />
-              {text("backToList")}
-            </Button>
-            <WorktreeExecutionSetManagement
-              key={selectedSet.snapshot.id}
-              entry={selectedSet}
-              sets={executionSets}
-              onCreateTask={onCreateTask}
-            />
-          </div>
-        ) : selected && project ? (
+        {selected && project ? (
           <div className="min-w-0 space-y-3" data-testid="worktree-settings-details">
             <Button variant="ghost" onClick={() => onSelect()}>
               <ArrowLeft className="size-3.5" />
@@ -307,12 +287,9 @@ export function WorktreeSettingsProject({
                   </label>
                 </div>
                 {executionSet ? (
-                  <WorktreeExecutionSetManagement
-                    key={executionSet.snapshot.id}
-                    entry={executionSet}
-                    sets={executionSets}
-                    onCreateTask={onCreateTask}
-                  />
+                  <Button variant="outline" onClick={() => onSelectExecutionSet(executionSet)}>
+                    {sidebarText("manageWorkset")} · {executionSet.snapshot.name}
+                  </Button>
                 ) : selectedOwner?.kind === "executionSet" ? (
                   <p role="status" className="text-ui-sm text-foreground-subtle">
                     {text("executionSetUnavailable")}
@@ -371,21 +348,30 @@ export function WorktreeSettingsProject({
               />
             )}
           </div>
-        ) : (
-          <WorktreeSettingsResources
-            bindings={bindings}
-            search={search}
-            onSearch={setSearch}
-            loading={loading}
-            section={section}
-            project={project}
-            hostScope={hostScope}
-            onSelect={onSelect}
-            executionSets={executionSets}
-            onSelectExecutionSet={onSelectExecutionSet}
-          />
-        )}
+        ) : activeView !== "executionSets" ? (
+          resources("worktrees")
+        ) : null}
       </TabsContent>
+      {section === "worktrees" && activeView === "executionSets" ? (
+        <TabsContent value="executionSets" className="min-w-0 space-y-3">
+          {selectedSet ? (
+            <div className="min-w-0 space-y-3" data-testid="worktree-settings-set-details">
+              <Button variant="ghost" onClick={() => onSelect()}>
+                <ArrowLeft className="size-3.5" />
+                {text("backToList")}
+              </Button>
+              <WorktreeExecutionSetManagement
+                key={selectedSet.snapshot.id}
+                entry={selectedSet}
+                sets={executionSets}
+                onCreateTask={onCreateTask}
+              />
+            </div>
+          ) : (
+            resources("executionSets")
+          )}
+        </TabsContent>
+      ) : null}
       {project ? (
         <WorktreeSettingsCreation
           project={project}

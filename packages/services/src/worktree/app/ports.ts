@@ -51,7 +51,7 @@ export interface WorktreeStore {
   ): Promise<WorktreeBinding | null>;
   readOperation(id: string): Promise<WorktreeIntegration | null>;
   saveOperation(operation: WorktreeIntegration): Promise<void>;
-  assertManagedPath(path: string): Promise<void>;
+  assertManagedPath(path: string, options?: { allowMissing?: true }): Promise<void>;
   removeCheckout(path: string): Promise<void>;
   exists(path: string): Promise<boolean>;
   readAlias(id: string): Promise<WorktreeSessionAlias | null>;

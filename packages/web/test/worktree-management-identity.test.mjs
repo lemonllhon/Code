@@ -14,6 +14,7 @@ test(
     );
     await page.evaluate(() => globalThis.__worktreeFixture.openSettings());
     await page.getByRole("button", { name: "返回列表", exact: true }).click();
+    await page.getByRole("tab", { name: "工作集", exact: true }).click();
     await page.evaluate(() => {
       globalThis.__worktreeManagementAudit.holdDeletion = true;
     });
@@ -33,7 +34,6 @@ test(
     await project.click();
     await page.getByRole("option", { name: "Saved project", exact: true }).click();
     const list = page.getByTestId("worktree-settings-list");
-    await list.getByRole("button", { name: /Saved checkout/ }).waitFor();
     await page
       .getByTestId("worktree-settings-execution-sets")
       .getByRole("button", { name: /Saved workset/ })
@@ -41,8 +41,10 @@ test(
     await page.evaluate(() => globalThis.__worktreeManagementAudit.releaseDeletion());
     await page.waitForFunction(() => globalThis.__worktreeManagementAudit.deletionCompleted);
     assert.equal(await project.innerText(), "Saved project");
+    await page.getByRole("tab", { name: "工作树", exact: true }).click();
     await list.getByRole("button", { name: /Saved checkout/ }).waitFor();
     assert.equal(await list.getByRole("button").count(), 1);
+    await page.getByRole("tab", { name: "工作集", exact: true }).click();
     await page
       .getByTestId("worktree-settings-execution-sets")
       .getByRole("button", { name: /Saved workset/ })
@@ -75,6 +77,7 @@ test(
       const scope = page.getByRole("combobox", { name: "管理范围", exact: true });
       await scope.click();
       await page.getByRole("option", { name: "此 Host 的全部项目", exact: true }).click();
+      await page.getByRole("tab", { name: "工作集", exact: true }).click();
       await page
         .getByTestId("worktree-settings-execution-sets")
         .getByText("Atlas collaboration", { exact: true })

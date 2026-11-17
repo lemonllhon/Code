@@ -82,6 +82,31 @@ test("standalone creation freezes options, permits aliases and never invents a s
     parentBinding: { bindingId: binding.id, parentTaskId: "real-chat" },
   });
   assert.equal(child.id, binding.id);
+  assert.equal(child.checkoutPath, alias.checkoutPath);
+  const first = await f.service.acquireCheckout({
+    workspacePath: alias.checkoutPath,
+    ownerId: "real-chat",
+    mode: "shared",
+  });
+  const second = await f.service.acquireCheckout({
+    workspacePath: child.checkoutPath,
+    ownerId: "fork-child",
+    mode: "shared",
+  });
+  try {
+    await assert.rejects(
+      f.service.acquireCheckout({
+        workspacePath: binding.checkoutPath,
+        ownerId: "writer",
+        waitMs: 1,
+      }),
+      /busy/i,
+    );
+    assert.equal((await f.service.list({ workspacePath: f.repo })).length, 1);
+  } finally {
+    await f.service.releaseCheckout({ token: first.token, ownerId: first.ownerId });
+    await f.service.releaseCheckout({ token: second.token, ownerId: second.ownerId });
+  }
   await assert.rejects(
     f.service.prepare({
       workspacePath: f.repo,

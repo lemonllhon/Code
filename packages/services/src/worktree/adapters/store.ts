@@ -5,7 +5,7 @@ import {
   bindingOwnerRefSchema,
   worktreeCreateRequestSchema,
 } from "@lcode/shared";
-import { access, lstat, mkdir, readFile, readdir, realpath, rm } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, realpath, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { atomicWritePrivateTextFile, withFileLock } from "@lcode/shared/node";
 import type { WorktreeBinding, WorktreeIntegration } from "../contract.js";
@@ -15,6 +15,7 @@ import { createWorktreeAliases } from "./aliases.js";
 import { isOwnedCheckoutScope } from "./checkoutScope.js";
 import { createWorktreeManagementSettings } from "./managementSettings.js";
 import { ignoreNestedCheckoutRoot } from "./checkoutIgnore.js";
+import { canonicalMissingPath } from "./missingPath.js";
 
 export function createWorktreeStore(
   dataDir: string,
@@ -39,7 +40,7 @@ export function createWorktreeStore(
   async function write(kind: string, id: string, value: unknown) {
     await atomicWritePrivateTextFile(recordPath(kind, id), `${JSON.stringify(value)}\n`);
   }
-  async function assertManagedPath(path: string) {
+  async function assertManagedPath(path: string, options?: { allowMissing?: true }) {
     const normalized = resolve(path);
     let managedRoot = checkouts;
     if (dirname(normalized) !== checkouts || !/^[a-f0-9]{32}$/.test(basename(normalized))) {
@@ -69,7 +70,17 @@ export function createWorktreeStore(
     ) {
       throw new Error("Worktree path is outside the managed checkout root");
     }
-    await mkdir(managedRoot, { recursive: true });
+    if (options?.allowMissing) {
+      // 删除对账只验证冻结位置；mkdir 会复活用户已移除的原仓库父目录。
+      if ((await canonicalMissingPath(managedRoot)) !== managedRoot)
+        throw new Error("Managed checkout root has been redirected");
+      try {
+        await lstat(managedRoot);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+        throw error;
+      }
+    } else await mkdir(managedRoot, { recursive: true });
     if (
       (await lstat(managedRoot)).isSymbolicLink() ||
       resolve(await realpath(managedRoot)) !== managedRoot
@@ -276,7 +287,8 @@ export function createWorktreeStore(
     },
     async exists(path) {
       try {
-        await access(path);
+        // 断开的链接仍是实际资源，不能把 access 的 ENOENT 当作用户已移除文件。
+        await lstat(path);
         return true;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;

@@ -6,6 +6,7 @@ import { isGitUnavailableError } from "@lcode/shared";
 import type { CheckoutCoordinator, WorktreeGitPort } from "../nodeTypes.js";
 import type { CheckoutLease } from "../contract.js";
 import { canonicalCheckoutPath } from "./git.js";
+import { canonicalMissingPath } from "./missingPath.js";
 import { createCheckoutReservations } from "./reservations.js";
 
 export class CheckoutBusyError extends Error {
@@ -26,7 +27,11 @@ export function createCheckoutCoordinator(options: {
     clearReservation: reservations.clearReservation,
     assertAdmission: (params) => reservations.assertAdmission(params),
     async acquire(params) {
-      const workspacePath = await canonicalCheckoutPath(options.git, params.workspacePath);
+      const workspacePath = await canonicalCheckoutPath(
+        options.git,
+        params.workspacePath,
+        Boolean(params.missingRepository),
+      );
       const key = createHash("sha256")
         .update(process.platform === "win32" ? workspacePath.toLowerCase() : workspacePath)
         .digest("hex");
@@ -37,6 +42,7 @@ export function createCheckoutCoordinator(options: {
         params.mode ?? "exclusive",
         resource,
         params.allowReservationKey,
+        params.missingRepository?.commonDirectory,
       ]);
       const existing = pending.get(ownerKey);
       if (existing) return existing;
@@ -60,14 +66,18 @@ export function createCheckoutCoordinator(options: {
           if (resource !== "checkout" || params.mode !== "shared") {
             let common: string | null = null;
             try {
-              const result = await options.git.run({
-                cwd: workspacePath,
-                args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-              });
-              if (result.timedOut || result.outputTruncated)
-                throw new Error("Cannot resolve Git common directory");
-              if (result.exitCode === 0) common = await realpath(result.stdout.trim());
-              else if (resource !== "checkout") throw new Error("Git repository is unavailable");
+              if (params.missingRepository) {
+                common = await canonicalMissingPath(params.missingRepository.commonDirectory);
+              } else {
+                const result = await options.git.run({
+                  cwd: workspacePath,
+                  args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+                });
+                if (result.timedOut || result.outputTruncated)
+                  throw new Error("Cannot resolve Git common directory");
+                if (result.exitCode === 0) common = await realpath(result.stdout.trim());
+                else if (resource !== "checkout") throw new Error("Git repository is unavailable");
+              }
             } catch (error) {
               if (resource !== "checkout" || !isGitUnavailableError(error)) throw error;
             }

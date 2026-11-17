@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   executionSetScopeSchema,
   executionSetRepositoryPlans,
+  executionSetResourcePlans,
   projectContextSnapshotSchema,
   resolveWorkspaceKey,
   type ExecutionSetSnapshot,
@@ -35,12 +36,12 @@ export function createExecutionSetApplication(
     ports.changed(structuredClone(next));
     return next;
   };
-  const requireSet = async (request: z.infer<typeof target>) => {
+  const requireSet = async (request: z.infer<typeof target>, deletionRead = false) => {
     const snapshot = await store.read(request.executionSetId);
     if (!snapshot) throw new Error("Execution set not found");
     assertExecutionSetScope(snapshot, request);
     if (snapshot.deletedAt) throw new Error("Execution set was deleted");
-    if (snapshot.deletion)
+    if (snapshot.deletion && !deletionRead)
       throw new Error("Execution set deletion is in progress; retry its deletion operation");
     return snapshot;
   };
@@ -106,17 +107,23 @@ export function createExecutionSetApplication(
       });
     },
     async bindings(raw) {
-      const snapshot = await requireSet(target.parse(raw));
+      // 删除失败后详情仍须读取原 journal；只有事实查询可越过删除 fence，不能重新 admission。
+      const snapshot = await requireSet(target.parse(raw), true);
       return Promise.all(
-        executionSetRepositoryPlans(snapshot).map(async (repository) => {
+        (snapshot.deletion
+          ? executionSetResourcePlans(snapshot)
+          : executionSetRepositoryPlans(snapshot)
+        ).map(async (repository) => {
           try {
             const binding = await worktrees.getOwnedBinding({
               ...executionSetMemberScope(snapshot, repository.repositoryRoot),
               ownerRef: executionSetOwner(snapshot.id, repository.id),
+              ...(snapshot.deletion ? { metadataOnly: true as const } : {}),
             });
-            const operation = binding?.latestIntegrationId
-              ? await worktrees.getIntegration({ operationId: binding.latestIntegrationId })
-              : null;
+            const operation =
+              !snapshot.deletion && binding?.latestIntegrationId
+                ? await worktrees.getIntegration({ operationId: binding.latestIntegrationId })
+                : null;
             // 中文依据：收据必须属于实际成员 binding，禁止拼接其它仓库结果或在刷新时重发发布。
             if (operation && operation.bindingId !== binding!.id)
               throw new Error("Integration receipt belongs to a different binding");
