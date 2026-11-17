@@ -93,6 +93,7 @@ import {
   resolveBrowserOperationTabId,
 } from "./browserView/browserOperationIndicator.js";
 import { installBrowserRestoreBootstrapProtocol } from "./browserView/browserRestoreBootstrapProtocol.js";
+import { resolveBrowserOwnerWorkspaceKey } from "./browserView/browserWorkspaceScope.js";
 import { createDesktopBrowserScreenshotSurfaceCoordinator } from "./browserView/browserScreenshotSurfaceCoordinatorWiring.js";
 import { createElectronBrowserWebmRecorder } from "./browserView/electronBrowserWebmRecorder.js";
 import { logWindowsBundledRuntimeIntegrityDiagnostic } from "./bundledRuntimeDiagnostic.js";
@@ -481,11 +482,7 @@ async function runBrowserCommandOnView(params: {
   const endDialogAutomation = embeddedBrowserDialogController.beginAutomation(params.win.id);
   const command = params.command as { method?: string; tabId?: unknown } | null;
   const method = command?.method ?? "?";
-  const workspaceKey =
-    params.workspaceIdentity?.trim() ||
-    params.workspaceKey ||
-    params.workspacePath ||
-    params.sessionId;
+  const workspaceKey = resolveBrowserOwnerWorkspaceKey(params);
   const requestedTabId = resolveBrowserOperationTabId(command);
   const resetsResizeBaseline = browserOperationResetsResizeBaseline(command);
   const sendOperation = (tabId: string) => {

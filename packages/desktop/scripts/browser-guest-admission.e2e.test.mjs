@@ -1,0 +1,203 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { _electron } from "playwright-core";
+import { startWorkflowProgressBrowser } from "../../web/test/workflow-execution-progress-browser.mjs";
+import { cleanupFixtureDirectory, desktopRoot } from "./main-runtime-test-fixture.mjs";
+
+const require = createRequire(import.meta.url);
+const { build } = createRequire(require.resolve("tsup"))("esbuild");
+
+test(
+  "worktree Agent newTab mounts and attaches through the real side pane",
+  { timeout: 120_000 },
+  async (t) => {
+    const { port } = await startWorkflowProgressBrowser(t);
+    const cache = join(desktopRoot, "node_modules/.cache");
+    await mkdir(cache, { recursive: true });
+    const directory = await mkdtemp(join(cache, "guest-admission-"));
+    let electron;
+    t.after(async () => {
+      if (electron) {
+        await electron
+          .evaluate(({ BrowserWindow }) => {
+            globalThis.manager?.disposeAll();
+            for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.destroy();
+          })
+          .catch(() => {});
+        await electron.close();
+      }
+      await cleanupFixtureDirectory(directory);
+    });
+    await writeFile(
+      join(directory, "preload.cjs"),
+      `
+    const {contextBridge,ipcRenderer}=require('electron');
+    const api={browserViewAttachGuest:p=>ipcRenderer.invoke('fixture:attach',p),browserViewDetachGuest:p=>ipcRenderer.invoke('fixture:detach',p),browserViewCloseTab:p=>ipcRenderer.invoke('fixture:close',p)};
+    for(const name of ['Ready','Operation','Visibility','CloseTab','ViewportChanged','GuestAttached','Suspend','Restore'])api['onBrowserView'+name]=callback=>{const handler=(_,p)=>callback(p);ipcRenderer.on(name,handler);return()=>ipcRenderer.removeListener(name,handler)};
+    for(const name of ['ReportResidency','SuspendReady','EnsureResident','UpdateViewport'])api['browserView'+name]=async()=>{};
+    contextBridge.exposeInMainWorld('lcode',api);
+  `,
+    );
+    const source = JSON.stringify(
+      resolve(desktopRoot, "src/main/browserView/browserGuestManager.ts").replaceAll("\\", "/"),
+    );
+    const sharedExports = JSON.parse(
+      await readFile(resolve(desktopRoot, "../shared/package.json"), "utf8"),
+    ).exports;
+    await build({
+      stdin: {
+        resolveDir: desktopRoot,
+        contents: `
+        import {app,BrowserWindow,ipcMain} from 'electron';
+        import {BrowserGuestManager} from ${source};
+        import {resolveBrowserOwnerWorkspaceKey} from ${JSON.stringify(resolve(desktopRoot, "src/main/browserView/browserWorkspaceScope.ts").replaceAll("\\", "/"))};
+        import {createBrowserControlMainBridge} from ${JSON.stringify(resolve(desktopRoot, "src/host/browserControlMainBridge.ts").replaceAll("\\", "/"))};
+        import {createProtocolBrowserControlBroker} from ${JSON.stringify(resolve(desktopRoot, "../../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/browser-control-broker.ts").replaceAll("\\", "/"))};
+        import {lcodeBrowserExecuteParamsSchema,hostBrowserExecuteRequestResponseSchema} from '@lcode/shared';
+        process.on('uncaughtException',error=>{console.error(error);app.exit(1)});
+        process.on('unhandledRejection',error=>{console.error(error);app.exit(1)});
+        app.setPath('userData',${JSON.stringify(join(directory, "profile"))});app.disableHardwareAcceleration();
+        globalThis.events=[];
+        const send=(name,tabId,owner)=>{globalThis.events.push({name,tabId,owner});globalThis.owner.webContents.send(name,{...owner,tabId})};
+        globalThis.manager=new BrowserGuestManager(m=>globalThis.events.push(m),10000,(id,o)=>send('CloseTab',id,o),(id,o)=>send('Ready',id,o),undefined,(viewport,owner,tabId)=>globalThis.owner.webContents.send('ViewportChanged',{...owner,tabId,viewport}));
+        const bridge=createBrowserControlMainBridge({postToMain:message=>{
+          const params=hostBrowserExecuteRequestResponseSchema.parse(message);
+          globalThis.manager.execute({...params,windowId:globalThis.owner.id,workspaceKey:resolveBrowserOwnerWorkspaceKey(params)},params.command).then(result=>bridge.handleResult({requestId:params.requestId,result}));
+        }});
+        const sessions=new Map(['parent','background'].map(id=>[id,{workspace:{workspacePath:'/fixture/checkouts/'+id,originWorkspacePath:'/fixture/repo',...(id==='background'?{workspaceIdentity:'remote-execution',remoteSessionId:'fixture-attachment'}:{})},deliveryKind:id==='background'?'web-remote-replayable':'desktop-continuous'}]));
+        const broker=createProtocolBrowserControlBroker({sessions,requestClient:async(_method,params,schema)=>schema.parse(await bridge.execute(lcodeBrowserExecuteParamsSchema.parse(params)))});
+        globalThis.browserCommand=async(sessionId,command)=>{const [backend]=await bridge.list();return broker.execute({sessionId,browserId:backend.id,browserGeneration:backend.generation,command})};
+        ipcMain.handle('fixture:attach',(_e,p)=>globalThis.manager.attachGuest(p.key,p.webContentsId,{...p,windowId:globalThis.owner.id}));
+        ipcMain.handle('fixture:detach',(_e,p)=>globalThis.manager.detachGuestBeforeReplacement(p.key,p.webContentsId,globalThis.owner.id));
+        ipcMain.handle('fixture:close',(_e,p)=>globalThis.manager.closeTabFromRenderer({...p,windowId:globalThis.owner.id}));
+        app.whenReady().then(async()=>{const win=new BrowserWindow({show:false,width:1280,height:820,webPreferences:{preload:${JSON.stringify(join(directory, "preload.cjs"))},webviewTag:true,contextIsolation:true,nodeIntegration:false}});globalThis.owner=win;win.webContents.on('did-attach-webview',(_,g)=>{globalThis.events.push({name:'native-attached',id:g.id});win.webContents.send('GuestAttached',{webContentsId:g.id})});await win.loadURL('http://127.0.0.1:${port}/test/fixtures/side-pane-recovery.html?browser-guest&worktree');});
+        app.on('before-quit',()=>globalThis.manager.disposeAll());app.on('window-all-closed',()=>app.quit());
+      `,
+      },
+      outfile: join(directory, "main.mjs"),
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      packages: "external",
+      external: ["electron"],
+      logLevel: "silent",
+      plugins: [
+        {
+          name: "workspace-entries",
+          setup(builder) {
+            builder.onResolve({ filter: /(?:^|\/)logger\.js$/ }, () => ({
+              path: "logger",
+              namespace: "log-port",
+            }));
+            builder.onLoad({ filter: /.*/, namespace: "log-port" }, () => ({
+              contents: "export const logger={info(){},warn(){},debug(){},error(){}};",
+              loader: "js",
+            }));
+            builder.onResolve({ filter: /^@lcode\/shared(?:\/.*)?$/ }, (args) => ({
+              path: resolve(
+                desktopRoot,
+                "../shared",
+                sharedExports[args.path.replace("@lcode/shared", ".")],
+              ),
+            }));
+            builder.onResolve({ filter: /^@lcode\/model-option-map$/ }, () => ({
+              path: resolve(desktopRoot, "../model-option-map/src/index.ts"),
+            }));
+            builder.onResolve({ filter: /^@lcode\/contracts$/ }, () => ({
+              path: resolve(desktopRoot, "../../apps/lcode-cli/packages/contracts/src/index.ts"),
+            }));
+          },
+        },
+      ],
+    });
+    const env = { ...process.env };
+    delete env.ELECTRON_RUN_AS_NODE;
+    delete env.NODE_OPTIONS;
+    delete env.NODE_TEST_CONTEXT;
+    electron = await _electron.launch({
+      executablePath: require("electron"),
+      args: [join(directory, "main.mjs")],
+      env,
+      timeout: 20_000,
+    });
+    const page = await electron.firstWindow();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.waitForFunction(() => window.__sideRecovery?.metrics().subscribeAttempts === 1);
+    await page.evaluate(() => window.__sideRecovery.ready());
+    await page.waitForFunction(() => window.__sideRecovery.metrics().path);
+    const result = await electron.evaluate(() =>
+      globalThis.browserCommand("parent", { method: "newTab" }),
+    );
+    const diagnostic = {
+      result,
+      errors,
+      events: await electron.evaluate(() => globalThis.events),
+      metrics: await page.evaluate(() => window.__sideRecovery.metrics()),
+      webviews: await page.locator("webview").count(),
+    };
+    assert.equal(result.ok, true, JSON.stringify(diagnostic));
+    assert.equal(await page.locator("webview").count(), 1);
+    const tabId = result.tab.tabId;
+    const navigation = await electron.evaluate(
+      (_, { id, url }) =>
+        globalThis.browserCommand("parent", {
+          method: "navigate",
+          tabId: id,
+          url,
+        }),
+      {
+        id: tabId,
+        url: `http://127.0.0.1:${port}/test/fixtures/browser-guest-probe.html#guest-admission`,
+      },
+    );
+    assert.equal(navigation.ok, true, JSON.stringify(navigation));
+    const evaluation = await electron.evaluate(
+      (_, id) =>
+        globalThis.browserCommand("parent", {
+          method: "evaluate",
+          tabId: id,
+          expression: "location.hash",
+        }),
+      tabId,
+    );
+    assert.equal(evaluation.ok, true, JSON.stringify(evaluation));
+    assert.equal(evaluation.value, "#guest-admission");
+    await page.waitForFunction(() => window.__sideRecovery.metrics().open);
+    const activeTab = await page.evaluate(() => window.__sideRecovery.metrics().activeTab);
+    await page.evaluate(() => window.__sideRecovery.collapse());
+    await page.waitForFunction(() => !window.__sideRecovery.metrics().open);
+    const background = await electron.evaluate(() =>
+      globalThis.browserCommand("background", { method: "newTab" }),
+    );
+    assert.equal(background.ok, true, JSON.stringify(background));
+    await page.waitForFunction(() => document.querySelectorAll("webview").length === 2);
+    assert.deepEqual(
+      await page.evaluate(() => ({
+        open: window.__sideRecovery.metrics().open,
+        active: window.__sideRecovery.metrics().activeTab,
+      })),
+      { open: false, active: activeTab },
+    );
+    const hiddenEvaluation = await electron.evaluate(
+      (_, id) =>
+        globalThis.browserCommand("background", {
+          method: "evaluate",
+          tabId: id,
+          expression: "40+2",
+        }),
+      background.tab.tabId,
+    );
+    assert.equal(hiddenEvaluation.value, 42, JSON.stringify(hiddenEvaluation));
+    await electron.evaluate(() => {
+      const event = globalThis.events.findLast((e) => e.name === "Ready");
+      globalThis.owner.webContents.send("Ready", { ...event.owner, tabId: event.tabId });
+    });
+    await page.waitForFunction(() => window.__sideRecovery.metrics().tabs.length === 2);
+    assert.equal(await page.locator("webview").count(), 2);
+    assert.deepEqual(errors, []);
+  },
+);

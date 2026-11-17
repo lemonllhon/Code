@@ -26,10 +26,18 @@ import { useAnimatedResizablePanel } from "@/app-shell/useAnimatedResizablePanel
 import { acquireWorkspaceConnection } from "@/v4/workspaceConnectionRegistry.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
 import { services as base, metrics, origin } from "./git-session-refresh-runtime.js";
-import { platform } from "./git-backup-platform.js";
+import { platform as basePlatform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";
 
 const query = new URLSearchParams(location.search);
+const browserGuestFixture = query.has("browser-guest");
+const platform = browserGuestFixture
+  ? {
+      ...basePlatform,
+      ...(await import("../../../desktop/src/renderer/src/desktopBrowserPlatformBridge.js"))
+        .desktopBrowserPlatformBridge,
+    }
+  : basePlatform;
 const noop = () => {};
 let warm = false;
 let failRead = query.has("fail-read");
@@ -90,7 +98,7 @@ function Fixture() {
     workspaceAbsPath: origin,
     activeTaskId: task,
     sidePaneOwnerId: task,
-    isDesktop: false,
+    isDesktop: browserGuestFixture,
     isNarrowWebLayout: narrow,
     defaultWhiteboardNamePrefix: "Fixture",
     platform,
@@ -148,6 +156,7 @@ function Fixture() {
         useWorktreeLifecycleStore.getState().invalidate(origin);
       },
       switchTask: setTask,
+      collapse: () => panels.setIsSidePaneCollapsed(true),
       refresh: () => setRefresh((value) => value + 1),
       themes: THEME_OPTIONS.map((theme) => theme.id),
       theme: applyTheme,
@@ -268,7 +277,7 @@ function Fixture() {
         </ResizablePanel>
         <AnimatedSidePanePanel
           services={services}
-          isDesktop={false}
+          isDesktop={browserGuestFixture}
           isVisible={narrow ? open : side.isVisible}
           isNarrowWebLayout={narrow}
           sidePaneState={panels.sidePaneState}
@@ -279,7 +288,7 @@ function Fixture() {
           }
           recentClosedSidePaneTabs={panels.recentClosedSidePaneTabs}
           isBrowserOpen={false}
-          supportsEmbeddedBrowser={false}
+          supportsEmbeddedBrowser={browserGuestFixture}
           ownerWorkspaceKey={origin}
           ownerWorkspacePath={origin}
           workspaceAbsPath={execution.workspace?.workspacePath ?? origin}

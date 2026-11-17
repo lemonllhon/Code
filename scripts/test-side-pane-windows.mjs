@@ -18,6 +18,8 @@ const child = spawn(
     "packages/ui/src/hooks/useDetachedBrowserScreenshotRequest.test.ts",
     "packages/desktop/scripts/tool-windows.e2e.test.mjs",
     "packages/desktop/scripts/tool-window-browser.e2e.test.mjs",
+    "packages/desktop/scripts/browser-guest-admission.e2e.test.mjs",
+    "packages/desktop/src/main/browserView/browserWorkspaceScope.test.ts",
     "packages/desktop/src/main/browserView/browserScreenshotSurfaceIdentity.test.ts",
     "packages/web/test/side-pane-recovery.test.mjs",
     "packages/web/test/side-chat-navigation.test.mjs",

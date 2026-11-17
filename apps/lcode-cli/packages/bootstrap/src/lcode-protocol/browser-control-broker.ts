@@ -27,6 +27,7 @@ import {
   type BrowserCleanupTarget,
   type BrowserRequestRoute,
 } from "./browser-control-lifecycle.js";
+import { originWorkspaceRef } from "./workspace.js";
 
 interface BrowserScope {
   sessionId: string;
@@ -351,12 +352,14 @@ function buildRoute(
   const workspaceIdentity = record.workspace.workspaceIdentity?.trim() || undefined;
   const remoteSessionId = record.workspace.remoteSessionId?.trim() || undefined;
   const workspacePath = record.workspace.workspacePath;
+  // Browser shell 按原项目挂载；执行 checkout 只用于文件输出，否则 ready 被侧栏过滤后永远没有 guest。
+  const owner = originWorkspaceRef(record.workspace);
   const turnId = input.turnId ?? input.traceContext?.turnId;
   return {
     requestId: randomUUID(),
     sessionId: input.sessionId,
     ...(turnId ? { turnId: String(turnId) } : {}),
-    workspaceKey: workspaceIdentity ?? workspacePath,
+    workspaceKey: owner.workspaceIdentity?.trim() || owner.workspacePath,
     workspacePath,
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
     ...(remoteSessionId ? { remoteSessionId } : {}),
@@ -369,6 +372,8 @@ function routingKey(record: LCodeProtocolSessionRecord): string {
   return [
     route.workspaceKey,
     route.workspacePath,
+    route.workspaceIdentity ?? "",
+    record.workspace.originWorkspacePath ?? "",
     route.remoteSessionId ?? "",
     route.clientMode,
   ].join("\u0000");

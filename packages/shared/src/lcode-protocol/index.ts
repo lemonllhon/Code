@@ -2533,6 +2533,7 @@ export const lcodeBrowserListParamsSchema = z
     requestId: nonEmptyString,
     sessionId: nonEmptyString,
     turnId: nonEmptyString.optional(),
+    /** Browser UI owner：原项目 identity/path；workspacePath/Identity 仍描述执行目录。 */
     workspaceKey: nonEmptyString,
     workspacePath: nonEmptyString,
     workspaceIdentity: nonEmptyString.optional(),
@@ -2554,6 +2555,7 @@ export const lcodeBrowserExecuteParamsSchema = z
     turnId: nonEmptyString.optional(),
     browserId: nonEmptyString.optional(),
     browserGeneration: z.number().int().nonnegative().optional(),
+    /** Browser UI owner key；与用于文件输出的 execution workspacePath/Identity 分离。 */
     workspaceKey: nonEmptyString.optional(),
     workspacePath: nonEmptyString.optional(),
     workspaceIdentity: nonEmptyString.optional(),
