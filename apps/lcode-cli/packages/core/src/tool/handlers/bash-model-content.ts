@@ -77,11 +77,15 @@ function formatStdoutContentForModel(result: BashOutput): string {
   const persistedOutputPath =
     result.status === "backgrounded"
       ? undefined
-      : (result.persistedOutputPath ?? result.rawOutputPath);
-  if (persistedOutputPath) {
+      : (result.stdoutPersistedOutputPath ?? result.persistedOutputPath ?? result.rawOutputPath);
+  // 中文依据：Git 总是归档输出；文件存在不代表超限，不能给几十字节 stderr 制造空的“大输出”预览。
+  if (persistedOutputPath && result.stdoutTruncated && processedStdout) {
     processedStdout = formatBashPersistedOutputContent({
       content: processedStdout,
-      originalBytes: observedOutputBytes(result),
+      originalBytes:
+        result.stdoutBytes ??
+        result.stdoutPersistedOutputSize ??
+        Buffer.byteLength(result.stdout, "utf8"),
       persistedPath: persistedOutputPath,
     });
   }
@@ -144,20 +148,6 @@ function formatBackgroundOutputPaths(result: BashOutput): string {
 
 function stripTrailingPeriod(value: string): string {
   return value.endsWith(".") ? value.slice(0, -1) : value;
-}
-
-function observedOutputBytes(result: BashOutput): number {
-  if (typeof result.persistedOutputSize === "number") return result.persistedOutputSize;
-  if (
-    typeof result.stdoutPersistedOutputSize === "number" ||
-    typeof result.stderrPersistedOutputSize === "number"
-  ) {
-    return (result.stdoutPersistedOutputSize ?? 0) + (result.stderrPersistedOutputSize ?? 0);
-  }
-  return (
-    (result.stdoutBytes ?? Buffer.byteLength(result.stdout, "utf8")) +
-    (result.stderrBytes ?? Buffer.byteLength(result.stderr, "utf8"))
-  );
 }
 
 function formatBashPersistedOutputContent(input: {

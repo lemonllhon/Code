@@ -71,6 +71,8 @@ nodes:
         symbol: formatRuntimeModelContext
       - file: apps/lcode-cli/packages/core/src/runtime/helpers/provider-request-messages.ts
         symbol: buildProviderRequestMessages
+      - file: apps/lcode-cli/packages/core/src/runtime/helpers/provider-assistant-history.ts
+        symbol: projectHistoricalAssistantReplies
       - file: apps/lcode-cli/packages/core/src/runtime/methods/microcompact.ts
         symbol: microcompactIfNeeded
       - file: apps/lcode-cli/packages/core/src/session-context/archived-tool-results.ts
@@ -106,6 +108,7 @@ nodes:
     invariants:
       - "Original Runtime owns compaction; working budgets do not rewrite model capacity, reasoning, provider configuration or recall rules."
       - "Current execution routing comes only from the step Model. Trusted summary provenance adds historical framing in request projection without rewriting originals or native opaque windows; compact omits incidental assistant identity claims while retaining explicit user constraints and necessary scoped evidence."
+      - "Request-only historical prose attribution and exact long-paragraph folding never rewrite canonical history, current-turn messages, user/tool evidence, code, typed media, signed reasoning or native windows. Prior assistant claims do not establish the contents of current recall."
       - "Archived tool outputs retain persisted originals, workspace/branch scope and exact hashes; batch retrieval does not invoke a summary model."
       - "Summary validation and persistence precede canonical replacement. Network-unreachable feedback uses existing projection facts and keeps Runner retry policy."
       - "Cold resume restores one validated local candidate before returning; idle model preparation yields to foreground and never changes accepted history. Safe first sends defer soft-budget summaries even without a candidate."
@@ -1019,6 +1022,8 @@ nodes:
         symbol: createGitToolEntry
       - file: apps/lcode-cli/packages/core/src/tool/handlers/bash-git-result-policy.ts
         symbol: assertGitNetworkResultVisible
+      - file: apps/lcode-cli/packages/core/src/tool/handlers/bash-model-content.ts
+        symbol: formatBashModelContent
     invariants:
       - "One Host owns encrypted configuration; CAS updates never expose stored tokens through snapshots, normal settings, URLs or command arguments."
       - "The repository wizard passes account ID/revision only; Host validates protocol, server and path before acquisition and preserves existing write coordination and recovery."
@@ -1029,6 +1034,7 @@ nodes:
       - "Fetch and Push resolve profile bindings per canonical Git common-dir, normalized workspace identity and actual remote URL. Linked worktrees share repository choices while independent clones and remote authorities stay isolated. Multiple push URLs resolve separately; stale accounts never silently switch identities. Explicit automatic selection suppresses the legacy clone binding."
       - "UI Git and Agent execution reuse one Host credential resolver and provider-node private helper. Agent requests retain current runtime/worktree authorization; helpers expose no credentials to model events, argv, persistent config or logs, and never replay Git writes. Standalone external terminals remain separately owned."
       - "System credential pending receipts follow the command and Host owner lifetime. Network failure, cancellation and legacy unfinished records never imply bad credentials; only the issued Git erase receipt persists rejection. Approve/reject/release settle the exact receipt; foreground/background process completion closes only that command's helper."
+      - "Live pending returns credential-busy; confirmed rejection returns credential-blocked and takes precedence. Archived small output is shown inline; only actual stdout truncation uses an oversized preview. Bind conflicts require fresh inspect, not automatic rebinding or network retries."
       - "Private git/context remains a compatible explicit read; ordinary model preparation never probes Git or accounts and clears stale request-only overlays. Explicit inspect/bind and execution authenticate against the Host owner; memory stores adopted conventions, never live bindings or approval state."
       - "User-approved remembered account preferences use Git inspect/bind and private git/account to reach the original Host CAS owner. Same-target HTTP Fetch/Push share a consistent username hint and binding; conflicting explicit hints stay isolated. Independent argv network operations preserve actual errors/exit codes and never replay writes."
   - id: capability.git-network-operations
@@ -2144,6 +2150,20 @@ nodes:
     codeSeeds:
       - file: apps/lcode-cli/packages/core/src/runtime/methods/turn-model-step.ts
         symbol: runModelBackedTurnStep
+  - id: capability.release-state-verification
+    kind: capability
+    label: Read-only staged release verification report
+    aliases: [发布核对, verify release state, annotated tag verification]
+    codeSeeds:
+      - file: scripts/verify-release-state.mjs
+        symbol: verifyReleaseState
+      - file: scripts/verify-release-inputs.mjs
+        symbol: verifyReleaseInputs
+      - file: scripts/verify-release-version.mjs
+        symbol: verifyReleaseVersion
+    invariants:
+      - "One invocation derives JSON stages from local immutable Git objects. Failure records the original exit code and skips dependent stages; no index, tag, version, network or publication writes."
+      - "Committed package version, annotated tag target and release inventory refer to the inspected HEAD; worktree bytes cannot prove release completeness."
   - id: capability.desktop-software-update
     kind: capability
     label: Desktop software update

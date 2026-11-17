@@ -48,5 +48,5 @@ async function request(url,transport,operation){
   child.on('error',()=>{process.stderr.write('git-account-ssh-unavailable\n');process.exitCode=1});
   child.on('exit',code=>{process.exitCode=code??1});
  }else throw 0;
-})().catch(error=>{const code=/^git-[a-z-]+$/.test(error?.message)?error.message:'git-account-helper-unavailable';process.stderr.write(code+'\n'+(code==='git-account-system-credential-blocked'?'Repair system credentials, then reselect or save the system account before explicitly retrying. Refresh does not unblock failed credentials.':'Select or reload the repository account in Git > Remotes, then explicitly retry the Git operation.')+'\n');process.exitCode=1});
+})().catch(error=>{const code=/^git-[a-z-]+$/.test(error?.message)?error.message:'git-account-helper-unavailable';process.stderr.write(code+'\n'+(code==='git-account-system-credential-busy'?'Another Git operation is using these system credentials. Wait for that operation to finish before explicitly retrying; this does not mean the credentials were rejected.':code==='git-account-system-credential-blocked'?'Repair system credentials, then reselect or save the system account before explicitly retrying. Refresh does not unblock failed credentials.':'Select or reload the repository account in Git > Remotes, then explicitly retry the Git operation.')+'\n');process.exitCode=1});
 `;

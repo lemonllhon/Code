@@ -9,6 +9,53 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import type { GitCredentialResolver } from "./git-credential-helper.js";
+import { gitCredentialHelperSource } from "./git-credential-helper-source.js";
+
+test("helper distinguishes live credential occupancy from rejected credentials without leaking secrets", async () => {
+  for (const error of [
+    "git-account-system-credential-busy",
+    "git-account-system-credential-blocked",
+  ]) {
+    const helper = createGitCredentialHelper(async () => ({ kind: "error", error }));
+    try {
+      const env = await helper.environment();
+      const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>(
+        (done, reject) => {
+          const child = spawn(
+            process.execPath,
+            ["-e", gitCredentialHelperSource, "helper.cjs", "http", "get"],
+            {
+              env: { ...process.env, ...env },
+              windowsHide: true,
+              stdio: ["pipe", "pipe", "pipe"],
+            },
+          );
+          let stdout = "",
+            stderr = "";
+          child.stdout.on("data", (value) => {
+            stdout += value;
+          });
+          child.stderr.on("data", (value) => {
+            stderr += value;
+          });
+          child.on("error", reject);
+          child.on("exit", (code) => done({ code, stdout, stderr }));
+          child.stdin.end("protocol=https\nhost=example.invalid\npath=fixture.git\n\n");
+        },
+      );
+      assert.equal(result.code, 1);
+      assert.equal(result.stdout, "");
+      assert.ok(result.stderr.startsWith(error));
+      if (error.endsWith("busy")) {
+        assert.match(result.stderr, /Wait for that operation/);
+        assert.doesNotMatch(result.stderr, /Repair system credentials/);
+      } else assert.match(result.stderr, /Repair system credentials/);
+      assert.ok(!result.stderr.includes(env.LCODE_GIT_HELPER_CAPABILITY!));
+    } finally {
+      await helper.close();
+    }
+  }
+});
 
 test("Only issued system credentials can report success; erase revokes their receipt without forwarding secrets", async () => {
   const calls: Parameters<GitCredentialResolver>[0][] = [],

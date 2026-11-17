@@ -2,6 +2,8 @@
 
 ## 问题与产品规则
 
+2026-11-17：活跃系统凭证占用返回 `git-account-system-credential-busy`，等待原操作结束；只有明确拒绝返回 `git-account-system-credential-blocked`，拒绝优先。丢失 scope 不应冒充凭证失效。绑定冲突要求重新 inspect 当前 revision；公开仓库的只读查询成功不证明推送授权。既有精确 receipt 结算与 Host owner 不变。验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
+
 2026-10-25：普通对话不预读账号/远端摘要。需要当前账号依据时按需 inspect；同一次 inspect/bind 的公开仓库投影由该操作已有的有效 authentication snapshot 派生，避免重复发现系统账号。每次新的操作与实际网络认证仍重新核验，不能跨操作缓存或跳过 CAS。
 
 ### 账号约定落地与网络操作结果（2026-10-22）

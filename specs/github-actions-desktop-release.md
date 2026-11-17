@@ -2,6 +2,10 @@
 
 ## 产品规则
 
+### 只读发布核对（2026-11-17）
+
+`pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
+
 ### v3.25.9 Git 凭证结算与陈旧运行时上下文修复发行（2026-11-17）
 
 - 根 `package.json` 的桌面版本由 `3.25.8` 更新为 `3.25.9`（补丁版本）。

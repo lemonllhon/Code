@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { verifyReleaseInputs } from "./verify-release-inputs.mjs";
+import { verifyReleaseState } from "./verify-release-state.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const controls = [
@@ -87,6 +88,62 @@ test("ignored local input cannot hide missing HEAD or index; staging does not re
   await assert.rejects(verifyReleaseInputs({ root: f.root, source: "HEAD" }), expected);
   await f.git(["commit", "--quiet", "-m", "include missing material"]);
   assert.equal((await verifyReleaseInputs({ root: f.root, source: "HEAD" })).source, "HEAD");
+});
+
+test("release report checks annotated tag against immutable HEAD and leaves dirty files and index alone", async (t) => {
+  const f = await fixture(t);
+  await f.git(["tag", "-a", "v1.2.3", "-m", "fixture"]);
+  await f.put("package.json", '{"version":"9.9.9"}\n');
+  const before = (await f.git(["status", "--porcelain=v1"])).stdout;
+  const report = await verifyReleaseState({
+    root: f.root,
+    tag: "v1.2.3",
+    expectedVersion: "1.2.3",
+  });
+  assert.equal(report.ok, true);
+  assert.equal(report.stages.find((s) => s.name === "version").details.version, "1.2.3");
+  assert.equal(report.stages.find((s) => s.name === "inputs").details.inputCount, 1);
+  assert.equal((await f.git(["status", "--porcelain=v1"])).stdout, before);
+});
+
+test("missing tag keeps the actual failed stage and skips dependent checks", async (t) => {
+  const f = await fixture(t);
+  const report = await verifyReleaseState({ root: f.root, tag: "v1.2.3" });
+  assert.equal(report.ok, false);
+  const stage = report.stages.find((s) => s.name === "tag-object");
+  assert.equal(stage.status, "failed");
+  assert.ok(stage.exitCode > 0);
+  assert.equal(report.stages.find((s) => s.name === "tag-target").status, "skipped");
+  assert.equal(report.stages.find((s) => s.name === "inputs").status, "skipped");
+  assert.equal((await f.git(["rev-parse", "--verify", "HEAD"])).stdout.length, 41);
+});
+
+test("lightweight tags, stale tag targets, and wrong versions cannot pass a release report", async (t) => {
+  const f = await fixture(t);
+  await f.git(["tag", "v1.2.3"]);
+  let report = await verifyReleaseState({ root: f.root, tag: "v1.2.3" });
+  assert.equal(report.stages.find((s) => s.name === "tag-object").status, "failed");
+  await f.git(["tag", "-d", "v1.2.3"]);
+  await f.git(["tag", "-a", "v1.2.3", "-m", "fixture"]);
+  await f.git(["commit", "--allow-empty", "-m", "next fixture"]);
+  report = await verifyReleaseState({ root: f.root, tag: "v1.2.3" });
+  assert.equal(report.stages.find((s) => s.name === "tag-target").status, "failed");
+  report = await verifyReleaseState({ root: f.root, tag: "v9.9.9" });
+  assert.equal(report.stages.find((s) => s.name === "version").status, "failed");
+  report = await verifyReleaseState({ root: f.root, expectedVersion: "9.9.9" });
+  assert.equal(report.ok, false);
+});
+
+test("release inventory can verify a pinned commit even after HEAD changes", async (t) => {
+  const f = await fixture(t);
+  const source = (await f.git(["rev-parse", "HEAD"])).stdout.trim();
+  await f.put(f.input, "changed committed contents");
+  await f.git(["add", "--", f.input]);
+  await f.git(["commit", "-m", "invalid later inventory"]);
+  assert.equal((await verifyReleaseInputs({ root: f.root, source })).inputCount, 1);
+  const report = await verifyReleaseState({ root: f.root });
+  assert.equal(report.ok, false);
+  assert.equal(report.stages.find((s) => s.name === "inputs").status, "failed");
 });
 
 test("snapshot verification handles large UTF-8 paths and CRLF without reading dirty worktree bytes", async (t) => {

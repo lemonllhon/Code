@@ -12,6 +12,7 @@ import {
 import type { ModelMessageContent, ModelMessageContentBlock } from "@lcode/contracts";
 import type { ModelInputMessage, RuntimeMessageEntry } from "../../agent/message-history.js";
 import { COMPACT_SUMMARY_HISTORY_NOTICE } from "../../compact/prompt.js";
+import { projectHistoricalAssistantReplies } from "./provider-assistant-history.js";
 import {
   cloneModelInputMessage,
   cloneModelMessageContent,
@@ -64,7 +65,10 @@ export function buildProviderRequestMessages(input: {
   // media-budget 在 provider-clean messages 上运行，必须在剥离 metadata 前记录
   // latest real user 的 projection 后索引，避免用户 literal system-reminder 被误当成 meta。
   const latestRealUserMessageIndex = findLatestRealUserEntryIndex(projectedEntries, origins);
-  const renderedMessages = projectedEntries.map(renderProjectedEntryToModelMessage);
+  const renderedMessages = projectHistoricalAssistantReplies(
+    projectedEntries.map(renderProjectedEntryToModelMessage),
+    latestRealUserMessageIndex,
+  );
   const mergeResult = ENABLE_MCS_ADJACENT_USER_MERGE
     ? mergeAdjacentUserMessages(renderedMessages)
     : skipAdjacentUserMessageMerge(renderedMessages);

@@ -43,6 +43,8 @@ test("main and child environment derive current routing from Model, never an old
       assert.match(content, /routing metadata/);
       assert.match(content, /not current runtime state/);
       assert.match(content, /user asks|user explicitly asks/);
+      assert.match(content, /prior assistant claim does not prove/);
+      assert.match(content, /Handle routine ignored instructions silently/);
     }
   }
 });

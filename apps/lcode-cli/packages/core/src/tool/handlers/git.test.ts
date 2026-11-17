@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGitToolEntry } from "./git.js";
+import { createGitToolEntry, gitToolInputSchema } from "./git.js";
 import { assertGitNetworkResultVisible } from "./bash-git-result-policy.js";
 import type { ToolExecutionContext } from "../types.js";
 
@@ -68,4 +68,36 @@ test("Git tool forwards one argv operation and preserves the actual exit and ful
     stderrPersistedOutputPath: "/fixture/full-stderr.log",
   });
   assert.match(String(formatted), /Full stderr: \/fixture\/full-stderr.log/);
+});
+
+test("bind conflict requests current facts without implying an immutable account or retrying writes", async () => {
+  let calls = 0;
+  const context = {
+    workingDirectory: process.cwd(),
+    workspaceRoot: process.cwd(),
+    abortSignal: new AbortController().signal,
+    resolveProjectGitAccount: async () => {
+      calls++;
+      return { status: "error", error: "git-account-binding-conflict" };
+    },
+  } as unknown as ToolExecutionContext;
+  const result = await createGitToolEntry().handler(
+    {
+      action: "bind",
+      url: "https://example.invalid/fixture.git",
+      username: "fixture",
+      expectedRevision: "old",
+    },
+    context,
+  );
+  assert.equal(calls, 1);
+  assert.match(JSON.stringify(result), /Inspect this exact URL again/);
+  assert.equal(
+    gitToolInputSchema.safeParse({
+      action: "inspect",
+      url: "https://example.invalid/fixture.git",
+      timeout: 1,
+    }).success,
+    false,
+  );
 });

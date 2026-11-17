@@ -75,7 +75,7 @@ test("System admission persists before fill and survives concurrency, other repo
   assert.equal(f.calls(), 1);
   await assert.rejects(
     f.create().read(f.command, "/first", url, "alice"),
-    /system-credential-blocked/,
+    /system-credential-busy/,
   );
   assert.equal(f.calls(), 1);
   assert.ok(!JSON.stringify(f.state()).includes("fixture-private"));
@@ -90,12 +90,12 @@ test("Only a matching success releases admission; stale completion cannot releas
   assert.ok(first.attemptId);
   await guard.approve(url, "bob", first.attemptId!);
   await guard.approve(url, "alice", randomUUID());
-  await assert.rejects(guard.read(f.command, "/repo", url, "alice"), /system-credential-blocked/);
+  await assert.rejects(guard.read(f.command, "/repo", url, "alice"), /system-credential-busy/);
   await guard.approve(url, "alice", first.attemptId!);
   const second = await guard.read(f.command, "/repo", url, "alice");
   if (second.kind !== "http") throw new Error("expected HTTP");
   await guard.approve(url, "alice", first.attemptId!);
-  await assert.rejects(guard.read(f.command, "/repo", url, "alice"), /system-credential-blocked/);
+  await assert.rejects(guard.read(f.command, "/repo", url, "alice"), /system-credential-busy/);
   await guard.approve(url, "alice", second.attemptId!);
   await guard.read(f.command, "/repo", url, "alice");
 });
@@ -104,14 +104,14 @@ test("Unknown identity is mutually exclusive; reset is explicit and scoped to se
   const f = fixture(),
     guard = f.create();
   await guard.read(f.command, "/repo", url);
-  await assert.rejects(guard.read(f.command, "/repo", url, "bob"), /system-credential-blocked/);
+  await assert.rejects(guard.read(f.command, "/repo", url, "bob"), /system-credential-busy/);
   resetSystemGitCredentialAttempts(f.state(), url, "alice");
   await guard.read(f.command, "/repo", url, "alice");
   await guard.read(f.command, "/repo", url, "bob");
   await guard.read(f.command, "/repo", "https://other.example.invalid/repo.git", "alice");
-  await assert.rejects(guard.read(f.command, "/repo", url), /system-credential-blocked/);
+  await assert.rejects(guard.read(f.command, "/repo", url), /system-credential-busy/);
   resetSystemGitCredentialAttempts(f.state(), url, "bob");
-  await assert.rejects(guard.read(f.command, "/repo", url, "alice"), /system-credential-blocked/);
+  await assert.rejects(guard.read(f.command, "/repo", url, "alice"), /system-credential-busy/);
 });
 
 test("Persistence failure never reaches the credential helper; fill failure releases pending admission", async () => {
@@ -137,7 +137,7 @@ test("A URL username is enforced even without a saved account", async () => {
     guard = f.create();
   const result = await guard.read(f.command, "/repo", url.replace("https://", "https://bob@"));
   assert.equal(result.kind === "http" && result.username, "bob");
-  await assert.rejects(guard.read(f.command, "/other", url, "BOB"), /system-credential-blocked/);
+  await assert.rejects(guard.read(f.command, "/other", url, "BOB"), /system-credential-busy/);
 });
 
 test("Legacy unfinished receipts recover without changing accounts; live owners remain exclusive", async () => {
@@ -150,7 +150,7 @@ test("Legacy unfinished receipts recover without changing accounts; live owners 
   const first = f.create();
   await first.read(f.command, "/repo", url, "alice");
   const next = f.create();
-  await assert.rejects(next.read(f.command, "/repo", url, "alice"), /system-credential-blocked/);
+  await assert.rejects(next.read(f.command, "/repo", url, "alice"), /system-credential-busy/);
   first.dispose();
   await next.read(f.command, "/repo", url, "alice");
   assert.equal(f.calls(), 2);
@@ -199,4 +199,18 @@ test("Network completion releases pending receipts, while explicit rejection sur
     /system-credential-blocked/,
   );
   assert.equal(f.state().systemCredentialAttempts[0]!.status, "rejected");
+});
+
+test("explicit rejection takes precedence over a matching live unknown-identity pending receipt", async () => {
+  const f = fixture(),
+    guard = f.create();
+  await guard.read(f.command, "/repo", url, "alice");
+  f.state().systemCredentialAttempts.push({
+    server: new URL(url).origin,
+    username: "",
+    id: randomUUID(),
+    status: "rejected",
+  });
+  await assert.rejects(guard.read(f.command, "/repo", url, "alice"), /system-credential-blocked/);
+  assert.equal(f.calls(), 1);
 });

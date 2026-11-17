@@ -60,6 +60,7 @@ export function createGitToolEntry(
         "Use this tool for Git fetch, push and ls-remote. Each call executes one argv command and preserves full errors and its exit code; never verify a failed fetch by retrying a push.",
         "inspect and bind require url: the exact remote URL, not a remote name or a repository overview. If unknown, read it with Bash git remote get-url --all <remote> (add --push for push targets); inspect each actual target URL. Never guess it. bind also requires username and the current expectedRevision from inspect.",
         "Before network operations, use inspect when current account facts are needed to compare user-approved preferences from project memory; ordinary model steps do not preload Git accounts. Inspect returns current URL candidates/revision; bind the specified username/auth with that revision when necessary. A remembered preference is intent, not credentials or write approval. Execution authenticates again. Do not guess from repository owner/author, switch helpers, or silently replace a stale account.",
+        "A binding conflict requires a fresh inspect; it does not mean an existing account cannot be reselected. Only fetch, push and ls-remote accept timeout. A successful public ls-remote proves read access only, not authenticated push permission. A local helper refusal is not evidence that a network authentication failure has recovered.",
         "Fetch/Push for the same target share the Host binding. Distinct repositories and multi-remote targets remain separate. No shell pipelines, truncation, forced push or automatic retry.",
       ].join("\n"),
     },
@@ -119,7 +120,14 @@ export function createGitToolEntry(
           ),
         );
         if (result.status === "error")
-          return { result: false, errorCode: 1, message: result.error };
+          return {
+            result: false,
+            errorCode: 1,
+            message:
+              result.error === "git-account-binding-conflict"
+                ? `${result.error}: Inspect this exact URL again to obtain its current revision and candidates; do not infer that an existing binding cannot be changed or automatically retry a network write.`
+                : result.error,
+          };
         return {
           stdout: JSON.stringify(result),
           stderr: "",

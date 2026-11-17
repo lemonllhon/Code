@@ -110,14 +110,15 @@ export function createSystemGitCredentialGuard(options: {
                 ? activeOwners.has(attempt.owner.id)
                 : processAlive(attempt.owner.pid))),
         );
-        if (
-          state.systemCredentialAttempts.some(
-            (a) =>
-              a.server === key.server &&
-              (!a.username || !key.username || a.username === key.username),
-          )
-        )
+        const matching = state.systemCredentialAttempts.filter(
+          (a) =>
+            a.server === key.server &&
+            (!a.username || !key.username || a.username === key.username),
+        );
+        // 中文依据：活跃占用不能证明凭证失效；只有明确 reject 才提示修复凭证，且拒绝优先于占用。
+        if (matching.some((a) => a.status === "rejected"))
           throw new Error("git-account-system-credential-blocked");
+        if (matching.length) throw new Error("git-account-system-credential-busy");
         state.systemCredentialAttempts.push({ ...key, id, status: "pending", owner });
       });
       try {
@@ -126,7 +127,7 @@ export function createSystemGitCredentialGuard(options: {
         await options.change((state) => {
           const attempt = state.systemCredentialAttempts.find((a) => a.id === id);
           if (!attempt || !activeOwners.has(owner.id))
-            throw new Error("git-account-system-credential-blocked");
+            throw new Error("git-account-scope-unavailable");
           attempt.confirmedUsername = credential.username.toLowerCase();
         });
         return { ...credential, attemptId: id };

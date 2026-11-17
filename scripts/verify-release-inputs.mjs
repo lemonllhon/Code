@@ -50,7 +50,7 @@ async function snapshotEntries(root, source) {
   const args =
     source === "index"
       ? ["ls-files", "--stage", "--full-name", "-z"]
-      : ["ls-tree", "-r", "-z", "--full-tree", "HEAD"];
+      : ["ls-tree", "-r", "-z", "--full-tree", source];
   const output = await git(root, args);
   const entries = new Map();
   for (const line of output.toString("utf8").split("\0").filter(Boolean)) {
@@ -127,7 +127,8 @@ function inventoryInputs(manifest) {
 }
 
 export async function verifyReleaseInputs({ root = repositoryRoot, source = "index" } = {}) {
-  if (!["index", "HEAD"].includes(source)) throw new Error(`Unsupported Git source: ${source}`);
+  if (!["index", "HEAD"].includes(source) && !/^(?:[a-f\d]{40}|[a-f\d]{64})$/u.test(source))
+    throw new Error(`Unsupported Git source: ${source}`);
   root = resolve(root);
   const entries = await snapshotEntries(root, source);
   const cache = new Map();
