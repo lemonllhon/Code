@@ -6,6 +6,7 @@ import { useProjectExecutionPolicy } from "@/hooks/useProjectExecutionPolicy.js"
 import { useWorktreeCapabilities } from "@/hooks/useWorktreeCapabilities.js";
 import { useProjectWorktrees } from "@/hooks/useProjectWorktrees.js";
 import { useDraftWorktreeSelection } from "@/hooks/useDraftWorktreeSelection.js";
+import { useDraftExecutionSets } from "@/hooks/useDraftExecutionSets.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
@@ -20,8 +21,8 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { ProjectExecutionPolicySettings } from "./ExecutionPolicySettings.js";
 import { WorktreeBaseBranchPicker } from "./WorktreeBaseBranchPicker.js";
-import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
 import { CollaborationBasePicker } from "./CollaborationBasePicker.js";
+import { DraftExecutionSetPicker } from "./DraftExecutionSetPicker.js";
 
 export function DraftWorkspaceExecutionControls({
   workspacePath,
@@ -39,10 +40,10 @@ export function DraftWorkspaceExecutionControls({
   onRefreshGit: () => void;
 }) {
   const { intl } = useLCodeIntl();
-  const text = useSidebarText();
   const scope = workspaceIdentity?.trim() || workspacePath;
   const selection = useDraftExecutionStore((store) => store.drafts[scope]);
   const choose = useDraftExecutionStore((store) => store.choose);
+  const sets = useDraftExecutionSets(workspacePath, workspaceIdentity);
   const existing = useProjectWorktrees(
     workspacePath,
     workspaceIdentity,
@@ -64,7 +65,14 @@ export function DraftWorkspaceExecutionControls({
   );
   const [savingMode, setSavingMode] = useState(false);
   const [modeError, setModeError] = useState<{ scope: string; message: string } | null>(null);
-  const saveMode = async (mode: "local" | "worktree") => {
+  const saveMode = async (mode: "local" | "worktree" | "executionSet") => {
+    if (savingMode || selection?.frozen || selection?.requestId) return;
+    if (mode === "executionSet") {
+      const target =
+        sets.ready.find((snapshot) => snapshot.id === selection?.executionSetId) ?? sets.ready[0];
+      if (target) selectSet(target.id);
+      return;
+    }
     setSavingMode(true);
     setModeError(null);
     try {
@@ -75,6 +83,11 @@ export function DraftWorkspaceExecutionControls({
         newWorktree: false,
         existingBinding: undefined,
         worktreeLabel: undefined,
+        executionSetId: undefined,
+        baseRef: undefined,
+        baseRefs: undefined,
+        branchName: undefined,
+        branchNames: undefined,
       });
     } catch (reason) {
       setModeError({ scope, message: getErrorMessage(reason) });
@@ -82,11 +95,27 @@ export function DraftWorkspaceExecutionControls({
       setSavingMode(false);
     }
   };
+  const selectSet = (executionSetId: string) => {
+    if (savingMode || !sets.ready.some((snapshot) => snapshot.id === executionSetId)) return;
+    setModeError(null);
+    choose(scope, {
+      mode: "worktree",
+      executionSetId,
+      existingBinding: undefined,
+      worktreeLabel: undefined,
+      newWorktree: false,
+      baseRef: undefined,
+      baseRefs: undefined,
+      branchName: undefined,
+      branchNames: undefined,
+    });
+  };
   const pending = Boolean(selection?.requestId);
-  const frozen = pending || selection?.frozen || Boolean(selection?.executionSetId);
+  // 中文依据：侧栏预选工作集只是草稿默认值，首次发送冻结后才禁止切换执行位置。
+  const frozen = pending || selection?.frozen;
   // 复用工作树仍属于用户选择的“源目录 + 分支”；existingBinding 继续决定首次发送的真实执行目录。
   const worktree = !selection?.existingBinding && policy.executionMode === "worktree";
-  const displayMode = worktree ? "worktree" : "local";
+  const displayMode = selection?.executionSetId ? "executionSet" : worktree ? "worktree" : "local";
   const capability = useWorktreeCapabilities(
     workspacePath,
     workspaceIdentity,
@@ -119,7 +148,7 @@ export function DraftWorkspaceExecutionControls({
         <Select
           value={displayMode}
           disabled={frozen || loading || savingMode}
-          onValueChange={(mode) => void saveMode(mode as "local" | "worktree")}
+          onValueChange={(mode) => void saveMode(mode as "local" | "worktree" | "executionSet")}
         >
           <SelectTrigger
             data-testid="draft-execution-mode"
@@ -134,9 +163,10 @@ export function DraftWorkspaceExecutionControls({
               <p>{intl.formatMessage({ id: "worktree.executionModeDescription" })}</p>
               <p data-testid="draft-execution-mode-source">
                 {intl.formatMessage({
-                  id: selection?.existingBinding
-                    ? "worktree.flex.currentDraft"
-                    : `worktree.draftModeSource.${policy.sources.executionMode}`,
+                  id:
+                    selection?.existingBinding || selection?.executionSetId
+                      ? "worktree.flex.currentDraft"
+                      : `worktree.draftModeSource.${policy.sources.executionMode}`,
                 })}
               </p>
             </div>
@@ -146,9 +176,27 @@ export function DraftWorkspaceExecutionControls({
             <SelectItem value="worktree" disabled={!supportedRepository}>
               {intl.formatMessage({ id: "worktree.mode.worktree" })}
             </SelectItem>
+            <SelectItem value="executionSet" disabled={sets.loading || !sets.ready.length}>
+              {intl.formatMessage({ id: "worktree.mode.executionSet" })}
+            </SelectItem>
+            {!sets.ready.length ? (
+              <p className="max-w-72 px-2 py-1.5 text-ui-sm text-foreground-subtle">
+                {intl.formatMessage({
+                  id: sets.loading ? "worktree.set.loading" : "worktree.set.empty",
+                })}
+              </p>
+            ) : null}
           </SelectContent>
         </Select>
-        {worktree && capability.collaboration && !selection?.executionSetId ? (
+        {selection?.executionSetId ? (
+          <DraftExecutionSetPicker
+            id={selection.executionSetId}
+            snapshots={sets.snapshots}
+            ready={sets.ready}
+            disabled={Boolean(frozen) || sets.loading || savingMode}
+            onSelect={selectSet}
+          />
+        ) : worktree && capability.collaboration ? (
           <CollaborationBasePicker
             repositories={capability.repositories ?? []}
             baseRefs={selection?.baseRefs}
@@ -160,14 +208,6 @@ export function DraftWorkspaceExecutionControls({
             onChooseBranchNames={(branchNames) => choose(scope, { branchNames })}
             onRefreshGit={onRefreshGit}
           />
-        ) : worktree && selection?.executionSetId ? (
-          <span
-            className="min-w-0 truncate text-ui-sm text-foreground-subtle"
-            title={text("executionSetSharedHint")}
-            data-testid="draft-execution-shared-files"
-          >
-            {text("executionSet")} · {text("sharedFiles")}
-          </span>
         ) : worktree ? (
           <WorktreeBaseBranchPicker
             key={scope}
@@ -204,7 +244,21 @@ export function DraftWorkspaceExecutionControls({
           />
         )}
       </div>
-      {worktree && capabilityMessage ? (
+      {sets.error ? (
+        <span role="alert" className="basis-full text-ui-sm text-destructive">
+          {sets.error}{" "}
+          <Button variant="ghost" size="sm" onClick={() => void sets.refresh()}>
+            {intl.formatMessage({ id: "worktree.retry" })}
+          </Button>
+        </span>
+      ) : selection?.executionSetId &&
+        !sets.loading &&
+        !sets.ready.some((snapshot) => snapshot.id === selection.executionSetId) ? (
+        <span role="alert" className="basis-full text-ui-sm text-warning">
+          {intl.formatMessage({ id: "worktree.set.unavailable" })}
+        </span>
+      ) : null}
+      {worktree && !selection?.executionSetId && capabilityMessage ? (
         <span
           role="alert"
           title={capability.error ?? capability.capabilities?.reason ?? capabilityMessage}

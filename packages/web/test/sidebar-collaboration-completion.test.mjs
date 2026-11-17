@@ -149,6 +149,9 @@ test(
       await page.getByRole("button", { name: "冻结选择", exact: true }).click();
       assert.equal(await page.getByTestId("collaboration-base-trigger").isDisabled(), true);
       await page.getByRole("button", { name: "使用已有工作集", exact: true }).click();
+      assert.equal(await page.getByTestId("draft-execution-mode").isEnabled(), true);
+      await page.keyboard.press("Escape");
+      await page.getByTestId("draft-execution-set").click();
       const shared = page.getByTestId("draft-execution-shared-files");
       await shared.waitFor();
       assert.match(await shared.innerText(), /共享文件/);

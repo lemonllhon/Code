@@ -70,7 +70,7 @@ test(
 );
 
 test(
-  "source mode keeps two options and an inline branch while reusing a worktree",
+  "source mode keeps execution options and an inline branch while reusing a worktree",
   { timeout: 90000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
@@ -86,7 +86,7 @@ test(
       const controls = page.getByTestId("draft-execution-controls");
       const modeTrigger = controls.getByTestId("draft-execution-mode");
       await modeTrigger.click();
-      assert.equal(await page.getByRole("option").count(), 2);
+      assert.equal(await page.getByRole("option").count(), 3);
       assert.equal(
         await page
           .getByRole("option", { name: mobile ? "Existing worktree" : "已有工作树", exact: true })

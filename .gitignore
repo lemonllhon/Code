@@ -125,6 +125,7 @@ nul
 !/packages/web/test/task-handoff-cases.mjs
 !/packages/web/test/context-capsule-composer.test.mjs
 !/packages/web/test/mixed-project-menu.test.mjs
+!/packages/web/test/draft-execution-set-selection.test.mjs
 !/packages/web/test/mixed-project-devices.test.mjs
 !/packages/web/test/project-delete-archive.test.mjs
 !/packages/web/test/project-sidebar-removal.test.mjs

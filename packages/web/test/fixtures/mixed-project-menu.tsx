@@ -2,6 +2,7 @@ import { useState } from "react";
 import { buildRemoteWorkspaceIdentity, type ProjectDefinition } from "@lcode/shared";
 import { ChatEmptyWorkspacePreviewMenu } from "@/ChatEmptyState.js";
 import { Input } from "@/components/ui/input.js";
+import type { ChatEmptyWorkspaceMenuTab } from "@/ChatEmptyState.js";
 
 const workspaceIdentity = buildRemoteWorkspaceIdentity("/srv/remote-folder", {
   kind: "ssh",
@@ -38,6 +39,11 @@ const initial: ProjectDefinition = {
 };
 
 export function MixedProjectMenuFixture() {
+  if (new URLSearchParams(location.search).has("overlap")) return <OverlappingProjectMenuFixture />;
+  return <MixedProjectMenu />;
+}
+
+function MixedProjectMenu() {
   const [project, setProject] = useState(initial);
   const [selected, setSelected] = useState("");
   const [detached, setDetached] = useState(false);
@@ -78,5 +84,40 @@ export function MixedProjectMenuFixture() {
         {selected}
       </output>
     </main>
+  );
+}
+
+function OverlappingProjectMenuFixture() {
+  const [selected, setSelected] = useState<ChatEmptyWorkspaceMenuTab>({
+    workspacePath: "/fixture/edge",
+    label: "edgetunnel",
+    localProjectId: "edge",
+  });
+  const projects: ProjectDefinition[] = [
+    {
+      id: "suite",
+      name: "respan-x",
+      primaryFolderPath: "/fixture/gateway",
+      sourceFolderPaths: ["/fixture/gateway", "/fixture/edge"],
+    },
+    {
+      id: "edge",
+      name: "edgetunnel",
+      primaryFolderPath: "/fixture/edge",
+      sourceFolderPaths: ["/fixture/edge"],
+    },
+  ];
+  return (
+    <ChatEmptyWorkspacePreviewMenu
+      workspacePath={selected.workspacePath}
+      localProjects={projects}
+      workspaceTabs={[{ ...selected, workspacePurpose: "project" }]}
+      onSelectWorkspace={setSelected}
+      onSelectConversationWorkspace={() => {}}
+      allowOpenWorkspace={false}
+      onConnectRemote={async () => "attachment"}
+      onSelectRemoteProject={async () => {}}
+      onCancelRemoteProject={async () => {}}
+    />
   );
 }

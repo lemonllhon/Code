@@ -483,6 +483,7 @@ nodes:
         协作新分支名称,
         工作集无感同步,
         新增项目成员,
+        新会话工作集选择,
       ]
     codeSeeds:
       - file: packages/shared/src/projectDefinitions.ts
@@ -515,6 +516,10 @@ nodes:
         symbol: ExecutionSetSidebarRow
       - file: packages/ui/src/worktree/DraftExecutionSetPreparation.tsx
         symbol: DraftExecutionSetPreparation
+      - file: packages/ui/src/hooks/useDraftExecutionSets.ts
+        symbol: useDraftExecutionSets
+      - file: packages/ui/src/worktree/DraftExecutionSetPicker.tsx
+        symbol: DraftExecutionSetPicker
     invariants:
       - "Profile SettingService owns project CAS and operation receipts; localProjects is a compatibility projection after migration."
       - "CLI admission freezes each input's project revision. Native context and explicit filesystem MCP roots use those same materialized paths."
@@ -525,6 +530,7 @@ nodes:
       - "Trusted input admission journals additions and removals before active readiness checks. activeMemberIds owns the active projection; historical binding proofs and accepted input contexts remain fixed. Frozen input permits cover their original members. Pending resources participate in retry/archive/restore; retired directories are preserved without blocking execution or lifecycle."
       - "New-chat branchNames are separate from baseRefs, frozen per member/repository and passed to WorktreeService's existing name reservation. Same-repository members share one name; omitted names retain automatic naming."
       - "Archive requires stop proof and preserves its journal; restore reuses original bindings. Different target identities never fall back to local services."
+      - "A new-chat workset choice reuses the scoped Host list and existing executionSetId admission. Sidebar creation only presets that mutable draft; first send freezes it. Selection never prepares bindings or writes project defaults. Explicit project IDs take precedence over overlapping member paths within the same environment."
   - id: capability.oauth-provider-details
     kind: capability
     label: OAuth provider details, account imports and shared model configuration
@@ -780,7 +786,7 @@ nodes:
       - "Management selects saved logical projects and lists all member directories including execution-set bindings. Configuration/create scope remains an explicit original directory; details require explicit bindingId or a defined taskId. Whole-set lifecycle stays with its original execution-set owner. Late configuration responses cannot cross scope."
       - "Preparation is idempotent before session materialization; missing or archived bindings cannot silently resume in the original checkout."
       - "Missing checkout deletion uses the existing permanent-discard owner and session/branch guards. Explicit manual creation has no synthetic session; generated-name language is a scoped Host setting consumed only by CLI naming."
-      - "The composer has only source/new-worktree modes; existing-worktree reuse remains draft-only under the source label with its selected branch and no shared-files hint. Selecting an occupied managed branch reuses its scoped ready binding; a successful source branch change clears reuse. Frozen admission intent cannot change; choosing a mode never prepares a worktree."
+      - "The composer offers source/new-worktree/workset modes; existing single-worktree reuse remains draft-only under the source label with its selected branch and no shared-files hint. Selecting an occupied managed branch reuses its scoped ready binding; changing execution mode clears incompatible reuse. Frozen admission intent cannot change; choosing a mode never prepares a worktree."
       - "The Worktrees sidebar view owns the worktree management/delete entry using the original project's attachment services; project menus navigate to that view. Classification derives from owner bindings and actual session executionBindingId; ordinary group membership is preserved."
       - "Preparation progress and cancellation are durable Host facts. Same-directory forks share their root binding; isolated forks snapshot the current source under its writer permit and atomically persist a new child binding."
       - "Preparation is shown in the chat stream below the frozen first-input preview. After materialization, actual rows replace the preview and ready details follow the initial real input; composer controls never own preparation progress."
@@ -1545,6 +1551,7 @@ nodes:
       - 多文件夹项目
       - 源文件夹
       - 项目内 Git 仓库
+      - 重叠项目目录
     codeSeeds:
       - file: packages/ui/src/ChatEmptyState.tsx
         symbol: ChatEmptyWorkspacePreviewMenu
@@ -1554,12 +1561,15 @@ nodes:
         symbol: ProjectSourceFolders
       - file: packages/services/src/session/mcpWorkspaceScope.ts
         symbol: appendWorkspaceToFilesystemMcpServers
+      - file: packages/ui/src/localProjectLifecycle.ts
+        symbol: isWorkspaceReferenceForLocalProject
     invariants:
       - AppSettings.projectDefinitions is the writable registry; localProjects is its same-commit
         compatibility projection, and a workspace tab stores only the selected localProjectId.
       - workspacePath remains the primary folder for execution, Git, display, and workspace-key
         fallback; secondary folders only extend project-scoped discovery and filesystem access.
       - "New-project drafts can choose one primary folder; editing retains the historical primary identity. Repository creation only appends a deduplicated source folder until the original project save command."
+      - "Within the same environment, an explicit localProjectId matches only that project; overlapping member paths cannot relabel a separately selected project. Legacy references without IDs retain path matching."
   - id: persistence.local-project-registry
     kind: persistence
     label: Local multi-folder project registry in AppSettings

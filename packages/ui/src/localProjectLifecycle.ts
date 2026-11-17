@@ -23,7 +23,8 @@ export function isWorkspaceReferenceForLocalProject(
     return false;
   if (!project.workspaceIdentity && (reference.remoteSessionId || reference.remoteTarget))
     return false;
-  if (reference.localProjectId?.trim() === project.id) return true;
+  // 中文依据：成员目录可同时是独立项目；显式 ID 不匹配时不能再按目录误归属其他项目。
+  if (reference.localProjectId?.trim()) return reference.localProjectId.trim() === project.id;
   return project.sourceFolderPaths.some((path) =>
     isSameLocalProjectPath(path, reference.workspacePath),
   );

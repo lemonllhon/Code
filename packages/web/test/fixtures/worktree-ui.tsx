@@ -8,6 +8,7 @@ import { createWorktreeBranchFixture } from "./worktree-branch-deletion.js";
 import { createWorktreeLifecycleFixture } from "./worktree-lifecycle-fixture.js";
 import { readFixtureWorktreeCapabilities } from "./worktree-capability-read.js";
 import { useState } from "react";
+import { sidebarExecutionSetFixture } from "./sidebar-execution-set-service.js";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, WorktreeBinding, WorktreeIntegration } from "@lcode/services";
 import type { AppSettings, GitRepositorySummary } from "@lcode/shared";
@@ -110,6 +111,10 @@ const fixture = {
   sessionMissing: false,
   holdList: false,
   releaseList: () => {},
+  setListMode: "ready" as "ready" | "empty" | "failed",
+  holdSetList: false,
+  releaseSetList: () => {},
+  archiveSet: async () => {},
   failRead: false,
   holdRead: false,
   releaseRead: () => {},
@@ -320,6 +325,51 @@ const services = {
     },
   },
 } as unknown as IServiceAccessor;
+if (new URLSearchParams(location.search).has("executionSets")) {
+  const entry = sidebarExecutionSetFixture(origin, undefined, calls);
+  const first = entry.snapshot();
+  fixture.archiveSet = async () => {
+    await entry.service.archive({
+      workspacePath: origin,
+      executionSetId: first.id,
+      operationId: "archive-from-outside",
+    });
+  };
+  settings.projectDefinitions = {
+    version: 1,
+    projects: [
+      {
+        id: "project",
+        name: "Fixture project",
+        primaryFolderPath: origin,
+        sourceFolderPaths: [origin, "/fixture/backend"],
+      },
+    ],
+  };
+  services.projectExecutionSetService = {
+    ...entry.service,
+    list: async (request) => {
+      calls.push({ method: "sets.list", params: request });
+      if (fixture.holdSetList && !request.workspaceIdentity)
+        await new Promise<void>((resolve) => {
+          fixture.releaseSetList = resolve;
+        });
+      if (fixture.setListMode === "failed") throw new Error("fixture-set-list-failed");
+      if (fixture.setListMode === "empty" || request.workspaceIdentity) return [];
+      return [
+        first,
+        { ...first, id: "c".repeat(32), name: "Second set" },
+        { ...first, id: "d".repeat(32), name: "Archived set", status: "archived" },
+        {
+          ...first,
+          id: "e".repeat(32),
+          name: "Other project",
+          projectContext: { ...first.projectContext, projectId: "other" },
+        },
+      ];
+    },
+  };
+}
 installForkPreparationFixture(services, calls, binding);
 services.lcodeTaskService.getTaskMeta = async () =>
   fixture.sessionMissing

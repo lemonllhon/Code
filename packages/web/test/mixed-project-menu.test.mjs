@@ -5,6 +5,36 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 import { buildRemoteWorkspaceIdentity } from "../../shared/src/remote-workspace-identity.ts";
 
 test(
+  "overlapping project directories keep the selected project's name and checkmark",
+  { timeout: 60000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      page.setDefaultTimeout(10000);
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/project-form.html?mixedMenu&overlap`);
+      const trigger = page.getByTestId("composer-workspace-trigger");
+      await trigger.getByText("edgetunnel", { exact: true }).waitFor();
+      await trigger.click();
+      assert.equal(
+        await page
+          .getByRole("menuitemcheckbox", { name: /edgetunnel/ })
+          .getAttribute("aria-checked"),
+        "true",
+      );
+      await page.getByRole("menuitemcheckbox", { name: /respan-x/ }).click();
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await trigger.getByText("respan-x", { exact: true }).waitFor();
+      await trigger.click();
+      await page.getByRole("menuitemcheckbox", { name: /edgetunnel/ }).click();
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await trigger.getByText("edgetunnel", { exact: true }).waitFor();
+      await page.close();
+    }
+  },
+);
+
+test(
   "double-clicking a sidebar project opens exactly one draft while single-click only expands",
   { timeout: 60000 },
   async (t) => {

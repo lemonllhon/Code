@@ -29,6 +29,34 @@ test("legacy workspace paths still identify their local project", () => {
   );
 });
 
+test("an explicit project ID keeps an overlapping directory in its selected project", () => {
+  const reference = { workspacePath: "C:\\work\\docs", localProjectId: "standalone" };
+  assert.equal(isWorkspaceReferenceForLocalProject(project, reference), false);
+  assert.equal(
+    isWorkspaceReferenceForLocalProject({ ...project, id: "standalone" }, reference),
+    true,
+  );
+});
+
+test("project IDs never cross local and remote environments", () => {
+  assert.equal(
+    isWorkspaceReferenceForLocalProject(project, {
+      workspacePath: project.primaryFolderPath,
+      localProjectId: project.id,
+      workspaceIdentity: "remote:test",
+    }),
+    false,
+  );
+  assert.equal(
+    isWorkspaceReferenceForLocalProject(project, {
+      workspacePath: project.primaryFolderPath,
+      localProjectId: project.id,
+      remoteSessionId: "attachment",
+    }),
+    false,
+  );
+});
+
 test("removal by legacy path cleans project, recents, and persisted local sessions", () => {
   const patch = buildLocalProjectRemovalPatch(
     settings({
