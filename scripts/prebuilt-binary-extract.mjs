@@ -45,7 +45,9 @@ function extractPrebuiltArchive({ archivePath, archiveExt, extractDir, cwd }) {
         "-ExecutionPolicy",
         "Bypass",
         "-Command",
-        `Expand-Archive -LiteralPath '${archivePath.replaceAll("'", "''")}' -DestinationPath '${extractDir.replaceAll("'", "''")}' -Force`,
+        // 原因：pwsh runner 的模块路径会让 Windows PowerShell 误载 PS7 Archive 模块，
+        // 其三参数解压重载不兼容 .NET Framework；直接使用两参接口并让异常终止进程。
+        `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory('${archivePath.replaceAll("'", "''")}', '${extractDir.replaceAll("'", "''")}')`,
       ]);
       return;
     }

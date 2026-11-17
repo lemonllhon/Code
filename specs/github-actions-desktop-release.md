@@ -2,6 +2,15 @@
 
 ## 产品规则
 
+### Windows ZIP 解压与 PowerShell 模块隔离（2026-11-17）
+
+- 已确认 `v3.25.6` 的 `win-arm64` job 在准备原生搜索工具时失败：`powershell.exe` 继承 runner 的 PowerShell 7 模块路径，`Expand-Archive` 加载了 PowerShell 7 的 Archive 模块并调用 .NET Framework 不支持的三参数解压重载；非终止错误后继续报找不到 `ugrep.exe`。日志来自 Actions run `43920158310`、job `133487066192`。
+- `scripts/prebuilt-binary-extract.mjs` 是预编译归档校验、临时解压、目标二进制验证和最终复制的唯一入口。Windows ZIP 不依赖自动发现的 Archive 模块，改用系统 PowerShell 可用的 .NET `ZipFile` 双参数解压接口；解压异常必须使子进程非零退出，保留原始解压错误，不再伪装为二进制缺失。
+- 继续先检查固定归档 SHA-256，在唯一临时目录解压，验证目标架构成功后才覆盖正式文件；路径按 PowerShell 字符串字面量转义。不改变 Unix unzip/tar 路径、发布矩阵、原生工具版本及归档。失败不覆盖原目标文件；清理失败不掩盖主错误。
+- 验收：注入不兼容的高版本 Archive 模块后仍正确解压包含空格、中文、单引号的 ZIP 路径；损坏 ZIP 返回原解压失败并保留已有目标；验证拒绝不覆盖目标；用仓库内真实 win32-arm64 ugrep/ripgrep 归档完成 SHA 和 PE 架构验证。回归进入 `test:release`。
+- 本轮只修复源码与本地提交；既有 tag 的重跑仍使用原提交，不自动修改 tag、发布版本或重新调度发行。
+- 验证记录：注入不兼容 Archive 模块的专项修改前失败、修改后 4/4 通过；真实 Windows ARM64 两个归档通过 SHA 与 PE 校验。`pnpm test:release` 218 项中 215 通过、0 失败、3 因宿主平台跳过；根 `pnpm typecheck`、`pnpm lint`、本次格式与架构检查通过（baseline/new 均 0）。未在远端 runner 重跑整包，不能把本地通过等同于 GitHub 六平台发布完成。
+
 ### v3.25.6 工作树项目管理、草稿分支拆分与项目成员同步发行（2026-11-17）
 
 - 根 `package.json` 的桌面版本由 `3.25.4` 更新为 `3.25.6`（补丁版本）。基线时工作区存在并行会话留下的 `3.25.5` 版本升级草稿（仅改 `package.json` 与本发行 spec），`v3.25.5` 从未打 tag 或推送、不构成已发布版本；按用户明确要求直接升至 `3.25.6`。
