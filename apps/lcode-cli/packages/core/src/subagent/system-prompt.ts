@@ -1,5 +1,6 @@
 import type { EnvInfo, Model } from "@lcode/contracts";
 import { isEnvInfoGitRepository } from "../context/sections/env-info.js";
+import { formatRuntimeModelContext } from "../context/runtime-model-context.js";
 
 export interface SubagentEnvironmentContextOptions {
   agentPrompt: string;
@@ -22,10 +23,6 @@ export function buildSubagentEnvironmentContext(
   options: SubagentEnvironmentContextOptions,
 ): string {
   const { envInfo, model } = options;
-  const modelLine = model
-    ? [`You are powered by the model named ${model.providerId}/${model.modelId}.`]
-    : [];
-
   return [
     "Here is useful information about the environment you are running in:",
     "<env>",
@@ -35,6 +32,6 @@ export function buildSubagentEnvironmentContext(
     `Shell: ${envInfo.shell}`,
     `OS Version: ${envInfo.osVersion}`,
     "</env>",
-    ...modelLine,
+    formatRuntimeModelContext(model),
   ].join("\n");
 }

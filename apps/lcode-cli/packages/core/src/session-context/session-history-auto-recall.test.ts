@@ -26,6 +26,8 @@ test("large escaped previews keep source identities and conditional read guidanc
   assert.doesNotMatch(text, /<system-reminder>/);
   for (const index of [0, 1, 2]) assert.ok(text.includes(`sess_fixture_${index}`));
   assert.match(text, /silently/);
+  assert.match(text, /not current runtime facts or verified incidents/);
+  assert.match(text, /user's question or active investigation/);
   assert.ok(
     text.endsWith(
       "ReadSessionContext with a focused query before relying on details beyond these previews.",

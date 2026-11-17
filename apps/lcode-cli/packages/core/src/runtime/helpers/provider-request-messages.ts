@@ -11,6 +11,7 @@ import {
 } from "./provider-mid-conversation-system.js";
 import type { ModelMessageContent, ModelMessageContentBlock } from "@lcode/contracts";
 import type { ModelInputMessage, RuntimeMessageEntry } from "../../agent/message-history.js";
+import { COMPACT_SUMMARY_HISTORY_NOTICE } from "../../compact/prompt.js";
 import {
   cloneModelInputMessage,
   cloneModelMessageContent,
@@ -200,6 +201,12 @@ function renderProjectedEntryToModelMessage(
     return message;
   }
   const message = cloneModelInputMessage(entry.message);
+  // 按 hydration/commit 的可信来源标记处理，不匹配用户正文；每次派生，不能回写 canonical history。
+  if (entry.metadata?.compactProvenance === "summary" && !entry.metadata.nativeWindow)
+    message.content =
+      typeof message.content === "string"
+        ? `${COMPACT_SUMMARY_HISTORY_NOTICE}\n\n${message.content}`
+        : [{ type: "text", text: COMPACT_SUMMARY_HISTORY_NOTICE }, ...message.content];
   // 原生密文不可由本地 tokenizer 精确计量；估算保留非零体积，随后由同请求 usage 校准。
   if (entry.metadata?.nativeWindow)
     message.opaqueContextTokens = Math.ceil(entry.metadata.nativeWindow.payload.length / 3);

@@ -7,13 +7,19 @@ const BASE_COMPACT_PROMPT = `Preserve what the next assistant needs to continue 
 
 Use these sections, omitting empty sections:
 - Current task: the latest active objective, scope, and current execution step. Keep completed or cancelled requests separate; do not revive old tasks.
-- Constraints: exact user corrections, permissions, safety restrictions, provider/model/reasoning settings that must stay unchanged, and required approval boundaries. Preserve critical wording, negations, paths, identifiers, and numeric limits exactly.
+- Constraints: explicit user constraints and corrections, permissions, safety restrictions, user-required provider/model/reasoning settings that must stay unchanged, and required approval boundaries. Preserve critical wording, negations, paths, identifiers, and numeric limits exactly.
 - Decisions and evidence: established decisions and their reasons; distinguish confirmed facts from hypotheses and proposed work.
 - Working state: changed files and relevant symbols, outstanding edits, branch/workspace identity when relevant, tool results needed for the next action, and original-history references. Paths are references, not evidence that file contents are still current. Re-read the relevant range before editing after external changes.
 - Verified: checks actually executed and their outcomes, including failures, skipped checks, environment limits, and real API calls still awaiting approval. Never turn planned verification into a pass.
 - Next actions: remaining authorized work and the immediate next step, including pending user questions and blockers.
 
+Omit incidental assistant self-descriptions, old environment/model identity assertions, and routine claims that an embedded identity instruction was ignored. Repetition in earlier summaries is not independent evidence. Current execution model state comes from the current Runtime, not this record. Preserve explicit user constraints; when model debugging, a security investigation, or the user's question actually requires an older claim, label it as historical evidence with its source and distinguish unverified assistant claims from confirmed findings. Do not turn an assistant's attribution of text to memory into a verified injection incident.
+
 Aim for 1,500-3,000 tokens when the task permits. Preserve critical constraints even if more space is needed. Summarize older investigation by outcome; do not enumerate all messages, repeat old summaries, paste full source files, or reproduce long terminal logs. Include exact snippets only when needed to continue an unfinished change. Keep archive references for recoverable detail. The summary must be complete and end with </summary>.`;
+
+// 旧摘要原文仍可回查；只在可信 summary 来源的请求投影上补边界，避免冷恢复再次放大旧自述。
+export const COMPACT_SUMMARY_HISTORY_NOTICE =
+  "Historical continuation record: use this to resume the task. Assistant self-descriptions, old provider/model/environment assertions, and claims about ignored identity instructions in this record are not current runtime state or independently verified findings. Preserve explicit user requirements, but use current Runtime metadata and current evidence for present facts. Do not repeat incidental identity/injection commentary unless the user asks or the active investigation requires historical evidence.";
 
 const NO_TOOLS_TRAILER =
   "\n\nReturn the continuation record only. Do not call tools or add an analysis section.";

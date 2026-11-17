@@ -58,3 +58,18 @@ test("provider wrapping neutralizes nested system reminder markup in memory text
   assert.match(wrapped, /&lt;system-reminder>/u);
   assert.equal((wrapped.match(/<system-reminder>/gu) ?? []).length, 1);
 });
+
+test("old model commentary remains sourced background rather than current runtime authority", async () => {
+  const claim = "Model history: an assistant claimed fixture/model-old was its current model.";
+  const files = new Map([["/memory/model-history.md", { content: claim, mtimeMs: 1 }]]);
+  const harness = createRecallHarness(files);
+  const outcome = await new ProjectMemoryRecallIndex().recall({
+    fileSystem: harness.fileSystem,
+    query: "model history",
+    rootDir: "/memory",
+  });
+  assert.match(outcome.attachment ?? "", /not current runtime facts or verified incidents/);
+  assert.match(outcome.attachment ?? "", /user's question or active investigation/);
+  assert.ok(outcome.attachment?.includes(claim));
+  assert.equal(files.get("/memory/model-history.md")?.content, claim);
+});

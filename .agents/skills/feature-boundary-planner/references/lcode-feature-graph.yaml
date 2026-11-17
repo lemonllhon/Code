@@ -60,12 +60,17 @@ nodes:
         原生压缩,
         后台候选摘要,
         缓存覆盖度,
+        历史模型描述反复传播,
       ]
     codeSeeds:
       - file: apps/lcode-cli/packages/core/src/compact/working-budget.ts
         symbol: resolveCompactWorkingBudget
       - file: apps/lcode-cli/packages/core/src/compact/policy.ts
         symbol: shouldAutoCompact
+      - file: apps/lcode-cli/packages/core/src/context/runtime-model-context.ts
+        symbol: formatRuntimeModelContext
+      - file: apps/lcode-cli/packages/core/src/runtime/helpers/provider-request-messages.ts
+        symbol: buildProviderRequestMessages
       - file: apps/lcode-cli/packages/core/src/runtime/methods/microcompact.ts
         symbol: microcompactIfNeeded
       - file: apps/lcode-cli/packages/core/src/session-context/archived-tool-results.ts
@@ -100,6 +105,7 @@ nodes:
         symbol: ChatApiRetryStatus
     invariants:
       - "Original Runtime owns compaction; working budgets do not rewrite model capacity, reasoning, provider configuration or recall rules."
+      - "Current execution routing comes only from the step Model. Trusted summary provenance adds historical framing in request projection without rewriting originals or native opaque windows; compact omits incidental assistant identity claims while retaining explicit user constraints and necessary scoped evidence."
       - "Archived tool outputs retain persisted originals, workspace/branch scope and exact hashes; batch retrieval does not invoke a summary model."
       - "Summary validation and persistence precede canonical replacement. Network-unreachable feedback uses existing projection facts and keeps Runner retry policy."
       - "Cold resume restores one validated local candidate before returning; idle model preparation yields to foreground and never changes accepted history. Safe first sends defer soft-budget summaries even without a candidate."
@@ -1647,11 +1653,16 @@ nodes:
         symbol: appendProjectMemoryRecallForTurn
       - file: apps/lcode-cli/packages/core/src/memory/recall/excerpt.ts
         symbol: selectMemoryExcerpt
+      - file: apps/lcode-cli/packages/core/src/memory/review-generation.ts
+        symbol: generateMemoryReviewDraft
+      - file: apps/lcode-cli/packages/core/src/memory/review-verification.ts
+        symbol: verifyMemoryReviewDraft
     invariants:
       - "Project Memory files are the durable fact source; runtime caches and turn overlays are
         derived views and cannot become additional writers."
       - "Reference excerpts use a soft presentation budget within unchanged hard caps; only exact
         same-source/version/metadata excerpts deduplicate. Distinct constraints and sources remain."
+      - "Recall treats old assistant model/identity assertions as historical background. Memory generation and independent verification do not promote repeated self-descriptions into durable current facts; explicit user preferences and verified scoped lessons remain eligible."
   - id: persistence.project-memory-files
     kind: persistence
     label: Workspace-scoped Project Memory Markdown files

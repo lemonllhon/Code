@@ -6,6 +6,40 @@
 
 ## 1. 已知证据与待验证原因
 
+### 2026-11-17：历史模型描述反复传播修复
+
+已确认同一长会话在模型切换后，助手仍多次复述旧模型标识，且该描述进入连续压缩摘要。当前摘要要求保留 provider/model/reasoning 设置，却未区分用户明确约束与助手对当时运行环境的自述；历史召回的静默使用规则也未明确这些自述的时效。源码环境段已经读取本步骤 Model，不能把历史自述当作实际模型未切换的证据。记忆中存在身份指令的说法本身也只是助手报告，未核实前不升级为安全事件事实。
+
+本次产品规则、所有者与接口：
+
+- 当前模型信息唯一来源为原 Runtime 当前步骤持有的 Model。环境段和子代理使用相同格式化函数，标识只是 provider/model 路由信息，不据此断言供应商底层模型身份；没有 Model 时不从历史、配置快照或摘要猜测。
+- 已持久化的原始消息、模型调用记录、记忆 Markdown 仍归原 owner；不删改正文、不更改选型、reasoning、账号、召回排序或开关。用户明确提出的模型偏好和设置约束继续保留。
+- 通用前台、后台摘要共同使用原 compact prompt：不继承无关的助手身份/运行环境自述和“忽略了某注入”的例行说明。只在当前任务确实涉及模型排错、安全调查或用户要求时，保留必要且明确标为历史/待验证的证据，不能把旧助手结论升级为当前配置或已确认事实。
+- provider request projection 在 `compactProvenance=summary` 的可信内部来源上添加历史边界，覆盖新摘要、旧摘要冷恢复与 fork；不靠文本匹配判断来源，不移除或改写历史内容，也不把用户真实输入误当摘要。每次投影从 canonical entries 派生，反复投影不累计包装。工具调用/结果、媒体、顺序及原生密文保持原规则。
+- 项目记忆和历史会话预览明确时效与静默边界；原独立记忆生成/核验共同排除把助手自述学习为当前运行身份。用户偏好与明确排错证据仍可按原审核与 writer 接口学习。
+- Desktop continuous 和手机 replayable 继续共享同 Runtime；没有新增接受队列、持久字段或数据库迁移。旧摘要无需重新压缩即可在下次请求得到历史边界，新 compact 按新规则提炼。
+
+```mermaid
+sequenceDiagram
+  participant C as Desktop continuous / Web replayable
+  participant R as 原 Runtime
+  participant S as 原 SessionStore / Memory 文件
+  participant P as 请求投影
+  participant M as 本步骤 Model
+  C->>R: 恢复 / 发送 / 已授权切换
+  R->>S: 读取原历史与摘要
+  R->>P: 当前 Model 环境段 + canonical entries
+  P->>P: 只为已标记摘要添加历史边界（不回写）
+  P->>M: 当前运行事实 + 有来源的历史材料
+  R->>M: 原 compact prompt，排除无关自述与重复说明
+  M-->>R: 有任务依据的接续摘要
+  R->>S: 原校验与提交路径
+```
+
+验收：先补回归证明旧摘要仍有原文但不再冒充当前运行事实；当前 A→B 选择只在当前环境报告 B，旧 A 原始调用可回查；缺少 Model 不猜测；相同请求反复投影只加一份边界；真实用户对模型/身份的明确问题与偏好、历史错误/工具结果/媒体不丢；前台/后台摘要、冷恢复/分叉标记、记忆生成/独立核验及两种消息投影语义覆盖。本地确定性模型夹具只证明接线与指令边界，不能冒充真实供应商已消除全部重复输出。
+
+### 2026-10-23：原请求上下文重复说明调查
+
 本机只读样本覆盖两轮、48 条模型 IO 记录。第一轮 25 次独立请求中，17 条输出提到账号或绑定；第二轮 23 次中只有 1 条。每次请求的项目记忆和 Git 摘要均各一份，两轮内的记忆片段各自保持不变；第一轮没有模型重试记录，重复文字可以在不同的原始响应与持久化消息中对应。因此已确认是模型重复生成，未发现 UI 重复渲染、重试重放或 overlay 不断堆积。
 
 当前 Git 摘要每个模型步骤刷新并替换；格式化正文同时携带事实和账号核对等行为提示。项目记忆含长期流程及账号偏好，两者又会参与请求尾部的 mid-conversation system / system-reminder 投影。这是需要对照验证的触发机制，不等于已经证明单一根因。不同模型、用户输入和请求序列都会影响重复程度。其它用户目前只有截图，不能据此认定同一根因。
@@ -171,3 +205,13 @@ sequenceDiagram
 - 架构检查 0 违规；功能图谱 118 个节点、180 条关系的 YAML、唯一 ID、端点、rank 与源码路径/符号校验通过。状态所有者及事件顺序仍见第 4 节。
 - 只对本次文件执行格式检查；仓库整体既有格式问题不作为本次通过项。根与 CLI 的定向格式及 diff whitespace 检查通过。
 - 已安装 `D:\LCode\LCode.exe` 尚未替换；本次没有发布、安装或启动新的客户端。
+
+## 10. 2026-11-17 历史描述传播修复验证
+
+- 新增回归先验证失败，再实现当前 Model 环境段和可信摘要投影。旧正文完整可查，摘要边界不回写，反复请求不累积；主/子环境、缺少 Model、两种 MCS 语义、冷恢复/fork、真实用户文字、工具/媒体、带签名 reasoning 与原生密文均有确定性断言。
+- `node scripts/test-context-compression.mjs`：192/192 通过，已接入新增历史描述、记忆回顾、召回呈现和历史预览测试；包括前台/后台摘要、SQLite 冷恢复与原生压缩回归。
+- CLI 内 `node --import tsx --test --test-concurrency=4` 的 memory review、recall presentation、session history auto recall、请求质量/summary transcript/tail、working budget 与 env demand 定向集合：122/122 通过。该集合与压缩入口有重叠，不合并宣称独立用例数。
+- 根 `pnpm typecheck` / `pnpm lint`、CLI `pnpm --dir apps/lcode-cli typecheck`（27 任务）/ `lint`（14 任务）通过；CLI 有既有 lockfile workspace 提示，及 `registry.ts`、`background-compact-durable.integration.test.ts` 两条既有 Lint warning，没有新增 error。四个新增/修改测试文件另经严格独立 TypeScript 检查通过。
+- `pnpm architecture:check --changed`：0 违规、0 baseline、0 new；仅修改 CLI core 请求与提示边界，没有新状态 owner 或跨包实现依赖。图谱 127 个唯一节点、191 条关系端点/rank 及两个变更节点全部 source seeds 校验通过；全图 tracked-path 扫描发现既有 `cfworker-remote/site/build.mjs` 非受跟踪 seed，本次不恢复或改动其功能。
+- freshness 在线检查因 SSH 连接失败未完成；`--no-fetch` 仅确认本地已知基线。定向格式和 whitespace 检查通过；原有其它本地改动不包含在本次提交。
+- 本轮没有真实供应商模型对照、macOS/Linux 实机、桌面/手机 UI 或新安装包验证。此修复需部署包含本次 Agent 代码的应用后生效；上文第 8 节的旧模型对照不是本次修复的质量证据。
