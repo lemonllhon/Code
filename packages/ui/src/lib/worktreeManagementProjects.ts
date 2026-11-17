@@ -5,9 +5,25 @@ import {
   type ProjectDefinition,
 } from "@lcode/shared";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
+import type { SidebarExecutionSetEntry } from "@/hooks/useSidebarExecutionSets.js";
 import { resolveSessionConfigurationProjects } from "@/hooks/useSessionConfigurationProjects.js";
 import type { SidebarWorktreeEntry } from "@/hooks/useSidebarWorktrees.js";
 
+export function filterManagementExecutionSets(
+  entries: SidebarExecutionSetEntry[],
+  project: WorkspaceTabState | undefined,
+  hostScope: boolean,
+) {
+  const key = project?.workspaceIdentity?.trim() || project?.workspacePath;
+  return entries.filter(
+    (entry) =>
+      hostScope ||
+      (entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath) === key ||
+      entry.snapshot.projectContext.members.some(
+        (member) => (member.workspaceIdentity?.trim() || member.sourcePath) === key,
+      ),
+  );
+}
 export interface WorktreeManagementProject extends WorkspaceTabState {
   members: WorkspaceTabState[];
 }

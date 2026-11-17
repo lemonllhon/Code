@@ -30,6 +30,29 @@ export function WorktreeExecutionSetManagement({
   const { intl } = useLCodeIntl();
   const [name, setName] = useState(snapshot.name);
   const unavailable = !details.available || details.pending;
+  const emptyArchived =
+    snapshot.status === "archived" &&
+    !snapshot.repositories.length &&
+    !snapshot.projectUpdate &&
+    !snapshot.sessions.length &&
+    !snapshot.archiveSessionIds?.length;
+  const deleteEmpty = async () => {
+    if (
+      await confirm({
+        title: intl.formatMessage({ id: "settings.worktrees.deleteEmptySet" }),
+        description: intl.formatMessage(
+          { id: "settings.worktrees.deleteEmptySetHint" },
+          { name: snapshot.name },
+        ),
+        confirmLabel: intl.formatMessage({ id: "settings.worktrees.deleteEmptySet" }),
+        cancelLabel: text("cancel"),
+        confirmVariant: "destructive",
+        showKeyboardHints: false,
+        testId: "execution-set-delete-empty-confirm",
+      })
+    )
+      await details.run("deleteEmpty");
+  };
   const archive = async () => {
     let acknowledgeIgnoredFiles = false;
     if (
@@ -113,6 +136,11 @@ export function WorktreeExecutionSetManagement({
             {text("archiveExecutionSet")}
           </Button>
         )}
+        {emptyArchived && details.canDeleteEmpty ? (
+          <Button variant="destructive" disabled={unavailable} onClick={() => void deleteEmpty()}>
+            {intl.formatMessage({ id: "settings.worktrees.deleteEmptySet" })}
+          </Button>
+        ) : null}
       </div>
       <p className="text-ui-sm" role="status">
         {text(`executionSetStatus_${snapshot.status}`)}
@@ -122,6 +150,17 @@ export function WorktreeExecutionSetManagement({
           {details.error || snapshot.error}
         </p>
       ) : null}
+      {(
+        snapshot.preflightFailures ?? (snapshot.preflightFailure ? [snapshot.preflightFailure] : [])
+      ).map((failure) => (
+        <p
+          key={`${failure.memberId}:${failure.sourcePath}`}
+          role="alert"
+          className="break-words text-ui-sm text-destructive"
+        >
+          {failure.sourcePath}: {failure.error}
+        </p>
+      ))}
       <ExecutionSetPreparationDetails snapshot={snapshot} />
     </section>
   );

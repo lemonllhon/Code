@@ -5,7 +5,7 @@
 - 新会话的执行方式提供源目录、独立工作树、工作集。选择工作集后，后一个控件列出当前项目、当前 Host 下已有的工作集，显示名称并说明共享实际文件。
 - 从侧栏工作集“在此新建会话”进入只预选该工作集；首次发送前可以改选其他工作集或切回源目录、独立工作树。已有会话不改变执行位置。
 - 工作集没有项目级默认值。切到工作集不写入项目设置；切回源目录或独立工作树继续沿原设置保存路径，并清除 executionSetId、已有单树绑定和旧基线/分支意图。工作集选择不创建工作树、不运行安装、不切换分支。
-- 工作集列表复用 useSidebarExecutionSets 的能力协商、订阅和代际校验，通过当前 ServiceProvider 访问目标 Host。仅展示同 origin identity 和同项目 ID 的快照；只有 ready 且无待处理项目更新的工作集可新选。没有可用工作集时禁用该选项并说明原因，查询错误提供原范围重试。
+- 工作集列表复用 useSidebarExecutionSets 的能力协商、订阅和代际校验，通过当前 ServiceProvider 访问目标 Host。仅展示同 origin identity 和同项目 ID 的未归档快照；已归档工作集只在管理页展示。只有 ready 且无待处理项目更新的工作集可新选。没有可用工作集时禁用该选项并说明原因，查询错误提供原范围重试。
 - 预选工作集不可用、归档或被移除时仍保留明确选择并提示，不静默回退或新建。首次发送继续由现有 CLI/Host 的 executionSetId 接纳核验决定结果，不添加协议或另一个执行事实源。
 - 草稿 store 是未提交选择的唯一所有者；按 workspaceIdentity?.trim() || workspacePath 隔离。requestId/frozen 才锁定选择，executionSetId 本身不代表已发送。跨项目、身份或连接切换时旧列表响应不得覆盖新范围。
 - 复用已有工作集仍隐藏创建设置，保留已有环境与共享文件语义。桌面和手机使用同一控件与 owner，分别保留 desktop-continuous 和 web-remote-replayable 语义。

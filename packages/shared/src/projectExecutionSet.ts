@@ -138,8 +138,22 @@ export const executionSetSnapshotSchema = z
     metadataOperation: z.strictObject({ operationId: text, name: text }).optional(),
     createdAt: text,
     updatedAt: text,
+    deletedAt: text.optional(),
   })
   .superRefine((snapshot, context) => {
+    if (
+      snapshot.deletedAt &&
+      (snapshot.status !== "archived" ||
+        snapshot.repositories.length ||
+        snapshot.projectUpdate ||
+        snapshot.sessions.length ||
+        snapshot.archiveSessionIds?.length)
+    )
+      context.addIssue({
+        code: "custom",
+        path: ["deletedAt"],
+        message: "Only empty archived execution sets may have a deletion tombstone",
+      });
     if (
       snapshot.activeMemberIds &&
       (new Set(snapshot.activeMemberIds).size !== snapshot.activeMemberIds.length ||

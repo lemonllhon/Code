@@ -72,11 +72,16 @@ export function useExecutionSetDetails(
     };
   }, [expanded, refresh, snapshot.revision, lifecycleRevision]);
   const run = async (
-    kind: "retry" | "archive" | "restore" | "rename",
+    kind: "retry" | "archive" | "restore" | "rename" | "deleteEmpty",
     name?: string,
     acknowledgeIgnoredFiles?: boolean,
   ) => {
     if (!service || !available || admission.current) return false;
+    if (
+      kind === "deleteEmpty" &&
+      (!sets.emptyDeletion.includes(scopeKey(origin)) || !service.deleteEmpty)
+    )
+      return false;
     admission.current = true;
     setPending(true);
     setError("");
@@ -92,7 +97,9 @@ export function useExecutionSetDetails(
             : (operations.current.get(key) ?? crypto.randomUUID());
     operations.current.set(key, operationId);
     try {
-      if (kind === "rename")
+      if (kind === "deleteEmpty")
+        await service.deleteEmpty!({ ...request, expectedRevision: snapshot.revision });
+      else if (kind === "rename")
         await service.rename({
           ...request,
           operationId,
@@ -127,6 +134,7 @@ export function useExecutionSetDetails(
     error,
     pending,
     available,
+    canDeleteEmpty: available && sets.emptyDeletion.includes(scopeKey(origin)),
     refresh,
     run,
   };

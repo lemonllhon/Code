@@ -18,6 +18,7 @@ import { acquireExecutionSetPermits, resolveExecutionSetContext } from "./execut
 import { archiveExecutionSet } from "./archive.js";
 import { restoreExecutionSet } from "./restoration.js";
 import { synchronizeExecutionSetProject } from "./projectSync.js";
+import { deleteEmptyExecutionSet } from "./emptyDeletion.js";
 const text = z.string().trim().min(1).max(32768);
 const target = executionSetScopeSchema.extend({
   executionSetId: z.string().regex(/^[a-f0-9]{32}$/),
@@ -37,11 +38,16 @@ export function createExecutionSetApplication(
     const snapshot = await store.read(request.executionSetId);
     if (!snapshot) throw new Error("Execution set not found");
     assertExecutionSetScope(snapshot, request);
+    if (snapshot.deletedAt) throw new Error("Execution set was deleted");
     return snapshot;
   };
   const preparation = createExecutionSetPreparation(ports, save);
   return {
-    capabilities: async () => ({ protocolVersion: 1, multiRepository: true }),
+    capabilities: async () => ({ protocolVersion: 1, multiRepository: true, emptyDeletion: true }),
+    async deleteEmpty(raw) {
+      const input = target.extend({ expectedRevision: z.number().int().nonnegative() }).parse(raw);
+      await deleteEmptyExecutionSet(ports, input, save);
+    },
     prepare: preparation.prepare,
     async synchronizeProject(raw) {
       const input = sessionTarget
@@ -65,17 +71,18 @@ export function createExecutionSetApplication(
         store.key(JSON.stringify([resolveWorkspaceKey(input), input.operationId])),
       );
       if (snapshot) assertExecutionSetScope(snapshot, input);
-      return snapshot;
+      return snapshot?.deletedAt ? null : snapshot;
     },
     async get(raw) {
       const input = target.parse(raw);
       const snapshot = await store.read(input.executionSetId);
       if (snapshot) assertExecutionSetScope(snapshot, input);
-      return snapshot;
+      return snapshot?.deletedAt ? null : snapshot;
     },
     async list(raw) {
       const scope = executionSetScopeSchema.parse(raw);
       return (await store.list()).filter((snapshot) => {
+        if (snapshot.deletedAt) return false;
         try {
           assertExecutionSetScope(snapshot, scope);
           return true;

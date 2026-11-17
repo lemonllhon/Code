@@ -8210,7 +8210,10 @@ const enUS: Record<string, string> = {
   "settings.worktrees.memberDirectory": "Working directory",
   "settings.worktrees.noMatches": "No matching worktrees. Try another search.",
   "settings.worktrees.executionSetHint":
-    "This worktree belongs to a collaborative set. Archive and restore apply to every repository in the set. The details below describe the selected worktree.",
+    "Worksets retain their own collaboration plan. Archive and restore apply to every repository. Records without worktrees can also be managed here.",
+  "settings.worktrees.deleteEmptySet": "Delete empty workset record",
+  "settings.worktrees.deleteEmptySetHint":
+    "Delete the empty archived record “{name}”? It has no repositories or chats. No files will be deleted. This record cannot be restored.",
   "settings.worktrees.executionSetUnavailable":
     "Loading the owning execution set. Refresh to retry if disconnected or unavailable.",
   "settings.worktrees.list": "Worktrees",

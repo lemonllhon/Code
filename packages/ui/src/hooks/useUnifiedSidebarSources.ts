@@ -84,18 +84,6 @@ export function useUnifiedSidebarSources() {
     ...allTrees,
     entries: activeTreeEntries,
   };
-  useEffect(() => {
-    if (!organization.writable) return;
-    const confirmed = trees.deletedReferences.filter(
-      (ref) =>
-        organization.sectionFor(ref) ||
-        organization.snapshot.rootOrders.some(
-          (item) => sidebarEntryKey(item) === sidebarEntryKey(ref),
-        ),
-    );
-    if (confirmed.length)
-      void organization.run([{ type: "forget", entries: confirmed }], false, true);
-  }, [trees.deletedReferences, organization]);
   const bindings = useMemo(
     () => allTrees.entries.map((entry) => entry.binding),
     [allTrees.entries],
@@ -110,6 +98,18 @@ export function useUnifiedSidebarSources() {
   );
   useSidebarLegacyMigration(queryTabs, bindings, trees.loading);
   const archiveSets = useSidebarExecutionSets(projects, trees.lookup);
+  useEffect(() => {
+    if (!organization.writable) return;
+    const confirmed = [...trees.deletedReferences, ...archiveSets.deletedReferences].filter(
+      (ref) =>
+        organization.sectionFor(ref) ||
+        organization.snapshot.rootOrders.some(
+          (item) => sidebarEntryKey(item) === sidebarEntryKey(ref),
+        ),
+    );
+    if (confirmed.length)
+      void organization.run([{ type: "forget", entries: confirmed }], false, true);
+  }, [trees.deletedReferences, archiveSets.deletedReferences, organization]);
   const activeSetEntries = useMemo(
     () => archiveSets.entries.filter((entry) => !inactiveScopes.has(scopeKey(entry.origin))),
     [archiveSets.entries, inactiveScopes],

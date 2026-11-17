@@ -608,6 +608,7 @@ nul
 # 工作树手动创建、缺失目录删除及命名语言的永久交互回归。
 !/packages/web/test/worktree-management-usability.test.mjs
 !/packages/web/test/worktree-management-projects.test.mjs
+!/packages/web/test/worktree-empty-sets.test.mjs
 !/packages/web/test/fixtures/worktree-management-audit.ts
 !/packages/ui/src/lib/worktreeManagementProjects.ts
 !/packages/ui/src/lib/worktreeManagementProjects.test.ts

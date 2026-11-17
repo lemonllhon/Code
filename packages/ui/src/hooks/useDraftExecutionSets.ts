@@ -25,11 +25,12 @@ export function useDraftExecutionSets(workspacePath: string, workspaceIdentity?:
     [scope, services, workspaceIdentity],
   );
   const query = useSidebarExecutionSets(projects, lookup);
-  // 中文依据：同路径可出现在多个逻辑项目；查询返回值仍需核对当前项目与身份，不能串用旧投影。
+  // 中文依据：同路径可出现在多个逻辑项目；核对当前项目与身份，已归档计划仅在管理页保留。
   const snapshots = query.entries
     .filter(
       (entry) =>
         !projectLoading &&
+        entry.snapshot.status !== "archived" &&
         (entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath) === scope &&
         query.supported.includes(scope) &&
         (entry.snapshot.origin.workspaceIdentity?.trim() || entry.snapshot.origin.workspacePath) ===

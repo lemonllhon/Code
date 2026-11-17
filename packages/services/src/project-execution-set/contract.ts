@@ -4,7 +4,11 @@ import type { ExecutionSetSnapshot } from "@lcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IProjectExecutionSetService {
-  capabilities(): Promise<{ protocolVersion: 1; multiRepository: true }>;
+  capabilities(): Promise<{ protocolVersion: 1; multiRepository: true; emptyDeletion?: true }>;
+  /** 只移除已归档且无资源/会话的计划，保留拒绝旧请求的墓碑；不删除用户文件。 */
+  deleteEmpty?(
+    request: WorktreeScope & { executionSetId: string; expectedRevision: number },
+  ): Promise<void>;
   get(request: WorktreeScope & { executionSetId: string }): Promise<ExecutionSetSnapshot | null>;
   list(request: WorktreeScope): Promise<ExecutionSetSnapshot[]>;
   bindings(

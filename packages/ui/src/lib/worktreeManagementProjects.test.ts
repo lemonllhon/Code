@@ -4,9 +4,11 @@ import { appSettingsSchema, buildRemoteWorkspaceIdentity } from "@lcode/shared";
 import {
   resolveWorktreeManagementProjects,
   resolveWorktreeManagementScopes,
+  filterManagementExecutionSets,
 } from "./worktreeManagementProjects.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import type { WorktreeBinding } from "@lcode/services";
+import type { SidebarExecutionSetEntry } from "@/hooks/useSidebarExecutionSets.js";
 
 const tab: WorkspaceTabState = {
   id: "repo",
@@ -14,6 +16,32 @@ const tab: WorkspaceTabState = {
   workspacePath: "/repo",
   label: "repo",
 };
+test("workset management filters plans independently of bindings and preserves member identities", () => {
+  const local = {
+    origin: tab,
+    snapshot: { projectContext: { members: [{ sourcePath: "/api" }] } },
+  } as SidebarExecutionSetEntry;
+  const remote = {
+    origin: { ...tab, workspaceIdentity: "remote:repo" },
+    snapshot: {
+      projectContext: { members: [{ sourcePath: "/api", workspaceIdentity: "remote:api" }] },
+    },
+  } as SidebarExecutionSetEntry;
+  assert.deepEqual(filterManagementExecutionSets([local, remote], tab, false), [local]);
+  assert.deepEqual(
+    filterManagementExecutionSets([local, remote], { ...tab, workspacePath: "/api" }, false),
+    [local],
+  );
+  assert.deepEqual(
+    filterManagementExecutionSets(
+      [local, remote],
+      { ...tab, workspacePath: "/api", workspaceIdentity: "remote:api" },
+      false,
+    ),
+    [remote],
+  );
+  assert.deepEqual(filterManagementExecutionSets([local, remote], tab, true), [local, remote]);
+});
 test("saved multi-directory projects are selectable without open tabs or worktrees", () => {
   const settings = appSettingsSchema.parse({
     projectDefinitions: {

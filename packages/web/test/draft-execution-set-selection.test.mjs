@@ -32,8 +32,8 @@ test(
         0,
       );
       assert.equal(
-        await page.getByRole("option", { name: "Archived set", exact: true }).isEnabled(),
-        false,
+        await page.getByRole("option", { name: "Archived set", exact: true }).count(),
+        0,
       );
       await page.getByRole("option", { name: "Second set", exact: true }).focus();
       await page.keyboard.press("Enter");
@@ -98,6 +98,12 @@ test(
       (await page.evaluate(() => globalThis.__worktreeFixture.draft())).executionSetId,
       "a".repeat(32),
     );
+    await page.getByTestId("draft-execution-set").click();
+    assert.equal(
+      await page.getByRole("option", { name: "前后端登录联调", exact: true }).count(),
+      0,
+    );
+    await page.keyboard.press("Escape");
     await page.evaluate(() => {
       globalThis.__worktreeFixture.setListMode = "failed";
       globalThis.__worktreeFixture.invalidate();

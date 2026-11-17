@@ -24,6 +24,7 @@ import { Switch } from "@/components/ui/switch.js";
 import type { SidebarExecutionSetsResult } from "@/hooks/useSidebarExecutionSets.js";
 import { WorktreeExecutionSetManagement } from "./WorktreeExecutionSetManagement.js";
 import { executionSetRepositoryPlans } from "@lcode/shared";
+import { filterManagementExecutionSets } from "@/lib/worktreeManagementProjects.js";
 
 export function WorktreeSettingsProject({
   section,
@@ -39,6 +40,7 @@ export function WorktreeSettingsProject({
   loading,
   refresh,
   onSelect,
+  onSelectExecutionSet,
   onSectionChange,
   onCreateTask,
 }: {
@@ -55,6 +57,7 @@ export function WorktreeSettingsProject({
   loading: boolean;
   refresh(): Promise<void>;
   onSelect(binding?: WorktreeBinding): void;
+  onSelectExecutionSet(entry: SidebarExecutionSetsResult["entries"][number]): void;
   onSectionChange(section: "worktrees" | "environments"): void;
   onCreateTask(request: CreateTaskRequest): void;
 }) {
@@ -86,7 +89,14 @@ export function WorktreeSettingsProject({
   const [search, setSearch] = useState("");
   const openEnvironment = () => onSectionChange("environments");
   const selectedOwner = selected?.ownerRef;
-  const activeView = selected || section === "environments" ? "worktrees" : view;
+  const selectedSet = executionSets.entries.find(
+    (entry) =>
+      entry.snapshot.id === navigationTarget?.executionSetId &&
+      (entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath) ===
+        (navigationTarget.workspaceIdentity?.trim() || navigationTarget.workspacePath),
+  );
+  const activeView = selected || selectedSet || section === "environments" ? "worktrees" : view;
+  const scopedSets = filterManagementExecutionSets(executionSets.entries, project, hostScope);
   const executionSet =
     selected && selectedOwner?.kind === "executionSet"
       ? executionSets.entries.find(
@@ -111,7 +121,7 @@ export function WorktreeSettingsProject({
           <TabsTrigger value="worktrees">{text("list")}</TabsTrigger>
         </TabsList>
       ) : null}
-      {!selected && section === "worktrees" ? (
+      {!selected && !selectedSet && section === "worktrees" ? (
         <TabsContent
           value="general"
           forceMount
@@ -248,7 +258,20 @@ export function WorktreeSettingsProject({
             </div>
           </section>
         ) : null}
-        {selected && project ? (
+        {selectedSet && section === "worktrees" ? (
+          <div className="min-w-0 space-y-3" data-testid="worktree-settings-set-details">
+            <Button variant="ghost" onClick={() => onSelect()}>
+              <ArrowLeft className="size-3.5" />
+              {text("backToList")}
+            </Button>
+            <WorktreeExecutionSetManagement
+              key={selectedSet.snapshot.id}
+              entry={selectedSet}
+              sets={executionSets}
+              onCreateTask={onCreateTask}
+            />
+          </div>
+        ) : selected && project ? (
           <div className="min-w-0 space-y-3" data-testid="worktree-settings-details">
             <Button variant="ghost" onClick={() => onSelect()}>
               <ArrowLeft className="size-3.5" />
@@ -358,6 +381,8 @@ export function WorktreeSettingsProject({
             loading={loading}
             section={section}
             onSelect={(binding) => onSelect(binding)}
+            executionSets={section === "worktrees" ? scopedSets : []}
+            onSelectExecutionSet={onSelectExecutionSet}
           />
         )}
       </TabsContent>

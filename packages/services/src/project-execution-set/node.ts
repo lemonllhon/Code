@@ -36,6 +36,7 @@ export function createPublicProjectExecutionSetService(
 ): IProjectExecutionSetService {
   return {
     capabilities: () => host.capabilities(),
+    deleteEmpty: (request) => host.deleteEmpty!(request),
     get: (request) => host.get(request),
     list: (request) => host.list(request),
     bindings: (request) => host.bindings(request),

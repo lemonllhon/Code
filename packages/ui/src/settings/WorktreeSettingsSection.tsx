@@ -119,14 +119,25 @@ export function WorktreeSettingsSection({
   // 单目录列表仍需读取所属逻辑项目的协作 owner，不能因隐藏其它成员丢失整组操作。
   const executionLookup = useMemo(
     () =>
-      buildWorkspaceServiceLookup(projectScopes, base, {
+      buildWorkspaceServiceLookup(hostScope ? scopes : projectScopes, base, {
         sessionsById,
         sessionIdByWorkspaceIdentity,
         sessionIdByWorkspacePath,
       }),
-    [projectScopes, base, sessionsById, sessionIdByWorkspaceIdentity, sessionIdByWorkspacePath],
+    [
+      hostScope,
+      scopes,
+      projectScopes,
+      base,
+      sessionsById,
+      sessionIdByWorkspaceIdentity,
+      sessionIdByWorkspacePath,
+    ],
   );
-  const executionSets = useSidebarExecutionSets(projectScopes, executionLookup);
+  const executionSets = useSidebarExecutionSets(
+    hostScope ? scopes : projectScopes,
+    executionLookup,
+  );
   const projects = useMemo(
     () =>
       resolveWorktreeManagementProjects(settings, workspaceTabs, trees.entries, {
@@ -188,6 +199,11 @@ export function WorktreeSettingsSection({
           {String(settingsError)}
         </p>
       ) : null}
+      {Object.entries(executionSets.failures).map(([scope, error]) => (
+        <p key={scope} role="alert" className="break-all text-ui-sm text-destructive">
+          {scope}: {error}
+        </p>
+      ))}
       {scopes.flatMap((member) => {
         const error = trees.failures[member.workspaceIdentity?.trim() || member.workspacePath];
         return error
@@ -236,7 +252,7 @@ export function WorktreeSettingsSection({
             view={view}
             onViewChange={(value) => {
               setView(value);
-              if (selected && project) select(project);
+              if ((selected || target?.executionSetId) && project) select(project);
             }}
             bindings={bindings}
             executionSets={executionSets}
@@ -245,6 +261,7 @@ export function WorktreeSettingsSection({
             project={project}
             canSelectDirectory={Boolean(isDesktop && !resolved?.isRemoteWorkspace)}
             loading={Boolean(
+              executionSets.loading.length ||
               scopes.some((member) =>
                 trees.loadingScopeKeys.includes(
                   member.workspaceIdentity?.trim() || member.workspacePath,
@@ -267,6 +284,10 @@ export function WorktreeSettingsSection({
                       }
                     : project,
                 );
+            }}
+            onSelectExecutionSet={(entry) => {
+              setView("worktrees");
+              select({ ...entry.origin, executionSetId: entry.snapshot.id });
             }}
             onSectionChange={onSectionChange}
             onCreateTask={(request) => {

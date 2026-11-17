@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { executionSetSnapshotSchema, type ExecutionSetSnapshot } from "@lcode/shared";
+import {
+  executionSetSnapshotSchema,
+  sidebarEntryKey,
+  type ExecutionSetSnapshot,
+  type SidebarEntryRef,
+} from "@lcode/shared";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import type { SidebarWorktreesResult } from "./useSidebarWorktrees.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
-import { scopeKey } from "@/WorkspaceSidebar/sidebarReferences.js";
+import { scopeKey, executionSetRef } from "@/WorkspaceSidebar/sidebarReferences.js";
 import type { IServiceAccessor } from "@lcode/services";
 export interface SidebarExecutionSetEntry {
   snapshot: ExecutionSetSnapshot;
@@ -17,11 +22,14 @@ export function useSidebarExecutionSets(
   const [failures, setFailures] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState<string[]>([]);
   const [supported, setSupported] = useState<string[]>([]);
+  const [emptyDeletion, setEmptyDeletion] = useState<string[]>([]);
+  const [deletedReferences, setDeletedReferences] = useState<SidebarEntryRef[]>([]);
   const revisions = useWorktreeLifecycleStore((state) => state.revisions);
   const tickets = useRef(new Map<string, number>());
   const capabilityOwners = useRef(
     new Map<string, IServiceAccessor["projectExecutionSetService"]>(),
   );
+  const observed = useRef(new WeakMap<object, Map<string, number>>());
   const refresh = useCallback(
     async (scope?: string) => {
       const current = new Set(projects.map(scopeKey));
@@ -45,15 +53,20 @@ export function useSidebarExecutionSets(
             let snapshots: ExecutionSetSnapshot[] | undefined;
             let reason: string | undefined;
             let available = false;
+            let canDeleteEmpty = false;
             try {
-              if (service && (await service.capabilities()).protocolVersion === 1) {
+              const capabilities = await service?.capabilities();
+              if (service && capabilities?.protocolVersion === 1) {
                 available = true;
+                canDeleteEmpty = capabilities.emptyDeletion === true;
                 snapshots = (
                   await service.list({
                     workspacePath: origin.workspacePath,
                     workspaceIdentity: origin.workspaceIdentity,
                   })
-                ).map((snapshot) => executionSetSnapshotSchema.parse(snapshot));
+                )
+                  .map((snapshot) => executionSetSnapshotSchema.parse(snapshot))
+                  .filter((snapshot) => !snapshot.deletedAt);
               }
             } catch (error) {
               // 中文依据：旧 Host 不支持能力协商属于不可用，已协商成功后的读取失败才归属具体项目。
@@ -62,6 +75,10 @@ export function useSidebarExecutionSets(
             if (tickets.current.get(key) !== token) return;
             if (available) capabilityOwners.current.set(key, service);
             else capabilityOwners.current.delete(key);
+            setEmptyDeletion((previous) => [
+              ...previous.filter((item) => current.has(item) && item !== key),
+              ...(canDeleteEmpty ? [key] : []),
+            ]);
             setSupported((previous) => [
               ...previous.filter((item) => current.has(item) && item !== key),
               ...(available ? [key] : []),
@@ -101,13 +118,35 @@ export function useSidebarExecutionSets(
       if (!service) continue;
       void service
         .capabilities()
-        .then(() => {
-          if (!active) return;
+        .then((capabilities) => {
+          if (!active || capabilities.protocolVersion !== 1) return;
+          // 中文依据：首次订阅回放可先于 list 返回并使其失效，删除能力不能依赖那次列表成功写回。
+          const key = scopeKey(origin);
+          setEmptyDeletion((previous) => [
+            ...previous.filter((item) => item !== key),
+            ...(capabilities.emptyDeletion ? [key] : []),
+          ]);
           subscriptions.push(
             service.onDidChange((raw) => {
               const parsed = executionSetSnapshotSchema.safeParse(raw);
               if (!active || !parsed.success || scopeKey(parsed.data.origin) !== scopeKey(origin))
                 return;
+              let seen = observed.current.get(service);
+              if (!seen) {
+                seen = new Map();
+                observed.current.set(service, seen);
+              }
+              const revisionKey = `${scopeKey(origin)}\0${parsed.data.id}`;
+              // 中文依据：移除行后仍保留该服务的已见 revision，防止迟到的旧订阅快照复活删除墓碑。
+              if ((seen.get(revisionKey) ?? -1) >= parsed.data.revision) return;
+              seen.set(revisionKey, parsed.data.revision);
+              if (parsed.data.deletedAt) {
+                const ref = executionSetRef({ snapshot: parsed.data, origin });
+                setDeletedReferences((previous) => [
+                  ...previous.filter((item) => sidebarEntryKey(item) !== sidebarEntryKey(ref)),
+                  ref,
+                ]);
+              }
               // 中文依据：订阅事件可能早于较旧 list 的响应；递增同来源代际，防止旧列表覆盖新准备进度。
               const key = scopeKey(origin);
               tickets.current.set(key, (tickets.current.get(key) ?? 0) + 1);
@@ -128,7 +167,7 @@ export function useSidebarExecutionSets(
                 if (current && current.snapshot.revision > parsed.data.revision) return previous;
                 return [
                   ...previous.filter((entry) => entry !== current),
-                  { snapshot: parsed.data, origin },
+                  ...(parsed.data.deletedAt ? [] : [{ snapshot: parsed.data, origin }]),
                 ];
               });
             }),
@@ -159,6 +198,8 @@ export function useSidebarExecutionSets(
     failures,
     loading,
     supported: currentSupported,
+    emptyDeletion: emptyDeletion.filter((key) => currentSupported.includes(key)),
+    deletedReferences,
     refresh,
     lookup,
   };

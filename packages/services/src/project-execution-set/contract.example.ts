@@ -28,3 +28,15 @@ export async function prepareCollaboration(
   });
   return reference;
 }
+
+export async function deleteEmptyArchivedPlan(
+  service: ProjectExecutionSetHostService,
+  executionSetId: string,
+  origin: { workspacePath: string; workspaceIdentity?: string },
+) {
+  if (!(await service.capabilities()).emptyDeletion)
+    throw new Error("Empty deletion is unavailable");
+  const snapshot = await service.get({ ...origin, executionSetId });
+  if (snapshot)
+    await service.deleteEmpty!({ ...origin, executionSetId, expectedRevision: snapshot.revision });
+}

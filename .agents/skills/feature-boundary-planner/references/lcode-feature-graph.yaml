@@ -484,6 +484,7 @@ nodes:
         工作集无感同步,
         新增项目成员,
         新会话工作集选择,
+        空工作集删除,
       ]
     codeSeeds:
       - file: packages/shared/src/projectDefinitions.ts
@@ -520,6 +521,8 @@ nodes:
         symbol: useDraftExecutionSets
       - file: packages/ui/src/worktree/DraftExecutionSetPicker.tsx
         symbol: DraftExecutionSetPicker
+      - file: packages/services/src/project-execution-set/app/emptyDeletion.ts
+        symbol: deleteEmptyExecutionSet
     invariants:
       - "Profile SettingService owns project CAS and operation receipts; localProjects is a compatibility projection after migration."
       - "CLI admission freezes each input's project revision. Native context and explicit filesystem MCP roots use those same materialized paths."
@@ -530,7 +533,8 @@ nodes:
       - "Trusted input admission journals additions and removals before active readiness checks. activeMemberIds owns the active projection; historical binding proofs and accepted input contexts remain fixed. Frozen input permits cover their original members. Pending resources participate in retry/archive/restore; retired directories are preserved without blocking execution or lifecycle."
       - "New-chat branchNames are separate from baseRefs, frozen per member/repository and passed to WorktreeService's existing name reservation. Same-repository members share one name; omitted names retain automatic naming."
       - "Archive requires stop proof and preserves its journal; restore reuses original bindings. Different target identities never fall back to local services."
-      - "A new-chat workset choice reuses the scoped Host list and existing executionSetId admission. Sidebar creation only presets that mutable draft; first send freezes it. Selection never prepares bindings or writes project defaults. Explicit project IDs take precedence over overlapping member paths within the same environment."
+      - "A new-chat workset choice reuses the scoped Host list and existing executionSetId admission. Archived sets remain in management but are omitted from new-chat choices. Sidebar creation only presets that mutable draft; first send freezes it. Selection never prepares bindings or writes project defaults. Explicit project IDs take precedence over overlapping member paths within the same environment."
+      - "Worktree management lists execution-set records independently of bindings. Capability-gated deleteEmpty only tombstones empty archived plans after scope, revision, session and owned-binding checks; no files or chats are deleted. Queries omit tombstones, events remove projections, and stale preparation cannot revive a deleted plan."
   - id: capability.oauth-provider-details
     kind: capability
     label: OAuth provider details, account imports and shared model configuration

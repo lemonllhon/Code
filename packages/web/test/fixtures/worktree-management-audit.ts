@@ -53,6 +53,7 @@ export function installWorktreeManagementAudit(
     })),
   ].map((item) => worktreeExecutionBindingSchema.parse(item));
   const controller = {
+    failEmptyDeletion: false,
     failSettings: new URLSearchParams(location.search).has("settingsReadFailure"),
     failPath: "",
     holdSettings: false,
@@ -89,6 +90,22 @@ export function installWorktreeManagementAudit(
     updatedAt: "2026-01-01",
   });
   const listeners = new Set<(snapshot: ExecutionSetSnapshot) => void>();
+  let emptySet = new URLSearchParams(location.search).has("emptySet")
+    ? executionSetSnapshotSchema.parse({
+        ...snapshot,
+        id: "f".repeat(32),
+        name: "实现简单问候交互",
+        repositories: [],
+        sessions: [],
+        status: "archived",
+      })
+    : undefined;
+  const oldEmptySet = emptySet;
+  Object.assign(controller, {
+    replayEmptySet: () => {
+      if (oldEmptySet) listeners.forEach((listener) => listener(structuredClone(oldEmptySet)));
+    },
+  });
   const publish = (status: ExecutionSetSnapshot["status"]) => {
     snapshot = { ...snapshot, status, revision: snapshot.revision + 1 };
     for (const item of bindings.slice(1))
@@ -97,9 +114,30 @@ export function installWorktreeManagementAudit(
     return structuredClone(snapshot);
   };
   services.projectExecutionSetService = {
-    capabilities: async () => ({ protocolVersion: 1, multiRepository: true }),
+    capabilities: async () => ({
+      protocolVersion: 1,
+      multiRepository: true,
+      ...(new URLSearchParams(location.search).has("legacySetHost")
+        ? {}
+        : { emptyDeletion: true as const }),
+    }),
     get: async () => structuredClone(snapshot),
-    list: async (scope) => (scope.workspacePath === paths[0] ? [structuredClone(snapshot)] : []),
+    list: async (scope) =>
+      scope.workspacePath === paths[0]
+        ? structuredClone([snapshot, ...(emptySet && !emptySet.deletedAt ? [emptySet] : [])])
+        : [],
+    deleteEmpty: async (request) => {
+      calls.push({ method: "set.deleteEmpty", params: request });
+      if (controller.failEmptyDeletion) throw new Error("fixture-empty-delete-failed");
+      if (
+        !emptySet ||
+        request.executionSetId !== emptySet.id ||
+        request.expectedRevision !== emptySet.revision
+      )
+        throw new Error("Empty set revision changed");
+      emptySet = { ...emptySet, deletedAt: "now", revision: emptySet.revision + 1 };
+      listeners.forEach((listener) => listener(structuredClone(emptySet!)));
+    },
     bindings: async () =>
       executionSetRepositoryViewsSchema.parse(
         snapshot.repositories.map((repository) => ({
@@ -123,6 +161,7 @@ export function installWorktreeManagementAudit(
     retry: async () => publish("ready"),
     onDidChange: (listener) => {
       listeners.add(listener);
+      if (emptySet) queueMicrotask(() => listener(structuredClone(emptySet!)));
       return {
         dispose: () => {
           listeners.delete(listener);

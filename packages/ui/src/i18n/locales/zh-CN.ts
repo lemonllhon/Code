@@ -7819,7 +7819,10 @@ const zhCN: Record<string, string> = {
   "settings.worktrees.memberDirectory": "工作目录",
   "settings.worktrees.noMatches": "没有匹配的工作树，请调整搜索条件。",
   "settings.worktrees.executionSetHint":
-    "此工作树属于协作工作集。归档和恢复会作用于整组仓库；下方详情对应当前选中的工作树。",
+    "工作集独立保存协作计划，归档和恢复操作整组仓库；没有创建工作树的记录也可以在这里管理。",
+  "settings.worktrees.deleteEmptySet": "删除空工作集记录",
+  "settings.worktrees.deleteEmptySetHint":
+    "删除“{name}”这条已归档的空记录？它没有仓库或会话，不会删除文件。删除后无法恢复此记录。",
   "settings.worktrees.executionSetUnavailable":
     "正在读取所属协作工作集；读取失败或断连时可刷新重试。",
   "settings.worktrees.list": "工作树",

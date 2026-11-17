@@ -17,6 +17,7 @@ export function createExecutionSetPreparation(
     retrySetup = false,
     options?: { replan?: boolean; preserveReady?: boolean },
   ): Promise<ExecutionSetSnapshot> {
+    if (snapshot.deletedAt) throw new Error("Execution set was deleted");
     if (["archived", "archiving", "restoring"].includes(snapshot.status))
       throw new Error("Finish the execution set archive/restore operation before preparing");
     if (options?.replan || !snapshot.repositories.length || snapshot.preflightFailures?.length) {
