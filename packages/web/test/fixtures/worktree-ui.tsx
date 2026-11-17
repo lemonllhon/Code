@@ -111,7 +111,7 @@ const fixture = {
   sessionMissing: false,
   holdList: false,
   releaseList: () => {},
-  setListMode: "ready" as "ready" | "empty" | "failed",
+  setListMode: "ready" as "ready" | "empty" | "failed" | "archived",
   holdSetList: false,
   releaseSetList: () => {},
   archiveSet: async () => {},
@@ -356,6 +356,7 @@ if (new URLSearchParams(location.search).has("executionSets")) {
         });
       if (fixture.setListMode === "failed") throw new Error("fixture-set-list-failed");
       if (fixture.setListMode === "empty" || request.workspaceIdentity) return [];
+      if (fixture.setListMode === "archived") return [{ ...first, status: "archived" }];
       return [
         first,
         { ...first, id: "c".repeat(32), name: "Second set" },

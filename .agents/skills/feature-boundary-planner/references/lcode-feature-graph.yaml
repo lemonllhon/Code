@@ -530,6 +530,8 @@ nodes:
         symbol: useDraftExecutionSets
       - file: packages/ui/src/worktree/DraftExecutionSetPicker.tsx
         symbol: DraftExecutionSetPicker
+      - file: packages/ui/src/worktree/DraftWorkspaceExecutionControls.tsx
+        symbol: DraftWorkspaceExecutionControls
       - file: packages/services/src/project-execution-set/app/emptyDeletion.ts
         symbol: deleteEmptyExecutionSet
     invariants:
@@ -543,6 +545,7 @@ nodes:
       - "New-chat branchNames are separate from baseRefs, frozen per member/repository and passed to WorktreeService's existing name reservation. Same-repository members share one name; omitted names retain automatic naming."
       - "Archive requires stop proof and preserves its journal; restore reuses original bindings. Different target identities never fall back to local services."
       - "A new-chat workset choice reuses the scoped Host list and existing executionSetId admission. Archived sets remain in management but are omitted from new-chat choices. Sidebar creation only presets that mutable draft; first send freezes it. Selection never prepares bindings or writes project defaults. Explicit project IDs take precedence over overlapping member paths within the same environment."
+      - "New-chat execution modes show the workset option only after the scoped list has a ready choice; empty/loading lists leave no disabled placeholder or empty hint. Menu instructions and project-source labels stay concise in both locales."
       - "Worktree management lists execution-set records independently of bindings. Capability-gated deleteEmpty only tombstones empty archived plans after scope, revision, session and owned-binding checks; no files or chats are deleted. Queries omit tombstones, events remove projections, and stale preparation cannot revive a deleted plan."
   - id: capability.oauth-provider-details
     kind: capability

@@ -8077,18 +8077,15 @@ const enUS: Record<string, string> = {
   "worktree.mode.worktree": "Worktree",
   "worktree.mode.executionSet": "Workset",
   "worktree.set.choose": "Choose a workset",
-  "worktree.set.loading": "Loading this project's worksets…",
-  "worktree.set.empty": "No worksets are available for this project.",
   "worktree.set.unavailable":
     "The selected workset is unavailable. Choose another workset or execution mode.",
   "worktree.mode.inherit": "Inherit global",
   "worktree.mode.enabled": "Enabled",
   "worktree.mode.disabled": "Disabled",
   "worktree.executionMode": "Execution location",
-  "worktree.executionModeDescription":
-    "Choose source folders, a new worktree, or a shared workset. Reuse applies only to this new chat and can change before the first send. Existing chats keep their execution location.",
+  "worktree.executionModeDescription": "Choose where the new chat runs. Change it before sending.",
   "worktree.draftModeSource.global": "Following the global default",
-  "worktree.draftModeSource.project": "Using the project's saved choice",
+  "worktree.draftModeSource.project": "Using project defaults",
   "worktree.draftModeSource.session": "This new chat's execution location is fixed",
   "worktree.base": "Base",
   "worktree.baseDescription":

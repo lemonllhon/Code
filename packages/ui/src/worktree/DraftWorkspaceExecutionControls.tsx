@@ -176,15 +176,11 @@ export function DraftWorkspaceExecutionControls({
             <SelectItem value="worktree" disabled={!supportedRepository}>
               {intl.formatMessage({ id: "worktree.mode.worktree" })}
             </SelectItem>
-            <SelectItem value="executionSet" disabled={sets.loading || !sets.ready.length}>
-              {intl.formatMessage({ id: "worktree.mode.executionSet" })}
-            </SelectItem>
-            {!sets.ready.length ? (
-              <p className="max-w-72 px-2 py-1.5 text-ui-sm text-foreground-subtle">
-                {intl.formatMessage({
-                  id: sets.loading ? "worktree.set.loading" : "worktree.set.empty",
-                })}
-              </p>
+            {/* 中文依据：没有可复用工作集时应隐藏入口，不能把缺少资源呈现成灰色操作或空说明。 */}
+            {!sets.loading && sets.ready.length > 0 ? (
+              <SelectItem value="executionSet">
+                {intl.formatMessage({ id: "worktree.mode.executionSet" })}
+              </SelectItem>
             ) : null}
           </SelectContent>
         </Select>

@@ -4,6 +4,80 @@ import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "empty and loading workset modes stay hidden and reappear when ready",
+  { timeout: 90000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const mobile of [false, true]) {
+      const page = await browser.newPage({ viewport: { width: mobile ? 390 : 1280, height: 850 } });
+      page.setDefaultTimeout(10000);
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?draftSettings&executionSets${mobile ? "&english" : ""}`,
+      );
+      const mode = page.getByTestId("draft-execution-mode");
+      await mode.click();
+      const option = page.getByRole("option", { name: mobile ? "Workset" : "工作集", exact: true });
+      await option.waitFor();
+      await page.evaluate(() => {
+        globalThis.__worktreeFixture.holdSetList = true;
+        globalThis.__worktreeFixture.invalidate();
+      });
+      await option.waitFor({ state: "detached" });
+      assert.equal(await page.getByRole("option").count(), 2);
+      await page.evaluate(() => {
+        globalThis.__worktreeFixture.setListMode = "empty";
+        globalThis.__worktreeFixture.holdSetList = false;
+        globalThis.__worktreeFixture.releaseSetList();
+      });
+      await page.keyboard.press("Escape");
+      await mode.click();
+      assert.equal(await option.count(), 0);
+      assert.equal(
+        await page
+          .getByText(
+            mobile ? "No worksets are available for this project." : "当前项目没有可用工作集。",
+            { exact: true },
+          )
+          .count(),
+        0,
+      );
+      await mkdir(".artifacts/draft-execution-set", { recursive: true });
+      await page.screenshot({
+        path: `.artifacts/draft-execution-set/empty-mode-${mobile ? "mobile-en" : "desktop-zh"}.png`,
+      });
+      await page.evaluate(() => {
+        globalThis.__worktreeFixture.setListMode = "archived";
+        globalThis.__worktreeFixture.invalidate();
+      });
+      await page.keyboard.press("Escape");
+      await mode.click();
+      assert.equal(await option.count(), 0, "archived-only projects have no workset mode");
+      await page.evaluate(() => {
+        globalThis.__worktreeFixture.setListMode = "ready";
+        globalThis.__worktreeFixture.invalidate();
+      });
+      await option.waitFor();
+      assert.equal(await option.getAttribute("aria-disabled"), null);
+      assert.equal(
+        await page.evaluate(() => globalThis.__worktreeFixture.draft()?.executionSetId),
+        undefined,
+      );
+      assert.equal(
+        (await page.evaluate(() => globalThis.__worktreeFixture.calls)).filter((call) =>
+          ["prepare", "settings.update", "switchBranch"].includes(call.method),
+        ).length,
+        0,
+      );
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true,
+      );
+      await page.close();
+    }
+  },
+);
+
+test(
   "new chat can select and leave a shared execution set before admission",
   { timeout: 90000 },
   async (t) => {
@@ -49,6 +123,20 @@ test(
         0,
       );
       await selectMode(mobile ? "Source folders" : "源目录");
+      await mode.click();
+      await page
+        .getByText(
+          mobile
+            ? "Choose where the new chat runs. Change it before sending."
+            : "选择新会话的工作位置，发送前可更改。",
+          { exact: true },
+        )
+        .waitFor();
+      assert.equal(
+        await page.getByTestId("draft-execution-mode-source").innerText(),
+        mobile ? "Using project defaults" : "使用项目默认设置",
+      );
+      await page.keyboard.press("Escape");
       assert.equal(
         (await page.evaluate(() => globalThis.__worktreeFixture.draft())).executionSetId,
         undefined,
@@ -116,11 +204,8 @@ test(
     await error.getByRole("button", { name: "重试", exact: true }).click();
     await error.waitFor({ state: "detached" });
     await mode.click();
-    assert.equal(
-      await page.getByRole("option", { name: "工作集", exact: true }).getAttribute("aria-disabled"),
-      "true",
-    );
-    await page.getByText("当前项目没有可用工作集。", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("option", { name: "工作集", exact: true }).count(), 0);
+    assert.equal(await page.getByText("当前项目没有可用工作集。", { exact: true }).count(), 0);
     await page.getByRole("option", { name: "源目录", exact: true }).click();
     assert.equal(
       (await page.evaluate(() => globalThis.__worktreeFixture.draft())).executionSetId,
@@ -159,10 +244,7 @@ test(
     );
     await page.evaluate(() => globalThis.__worktreeFixture.releaseSetList());
     await page.getByTestId("draft-execution-mode").click();
-    assert.equal(
-      await page.getByRole("option", { name: "工作集", exact: true }).getAttribute("aria-disabled"),
-      "true",
-    );
+    assert.equal(await page.getByRole("option", { name: "工作集", exact: true }).count(), 0);
     assert.equal(await page.getByTestId("draft-execution-set").count(), 0);
     assert.equal(
       await page.evaluate(() => globalThis.__worktreeFixture.draft("remote:test")),
