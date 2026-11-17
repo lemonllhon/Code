@@ -2,6 +2,18 @@
 
 ## 产品规则
 
+### v3.25.7 Windows 原生归档解压修复发行（2026-11-17）
+
+- 根 `package.json` 的桌面版本由 `3.25.6` 更新为 `3.25.7`（补丁版本）。
+- 发行包含 `v3.25.6` 之后、尚未推送到 `origin/main` 的唯一 1 个提交（范围合计 4 文件、+143/-1）：`7faf9ab4` 隔离 Windows ZIP 解压与 PowerShell 模块（4 文件、+143/-1），修复 win-arm64 job 中 `Expand-Archive` 误加载 PowerShell 7 Archive 模块导致原生搜索工具准备失败；详见下方「Windows ZIP 解压与 PowerShell 模块隔离」段落。
+- 提交内验证：`pnpm lint` 0 warning/0 error；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5587 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）218 项中 215 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过，`verify:release-inputs --source=HEAD` 为 `3078 inputs verified; 19 recorded material gaps retained`、desktop-agent-sync 7/7、lint 0/0、architecture 0 violation。
+- 内嵌 OAuth Worker 已在前序提交同步且本版未变：连续两次重建均得到 `Embedded plugin worker: 2628223 bytes`、`worker-source.ts` SHA-256 `ed61344a…`，与 HEAD 已提交产物一致且工作树保持干净，本版无需单独提交 `worker-source.ts`。发行前基线 `node scripts/verify-release-inputs.mjs --source=HEAD` 为 `3078 inputs verified; 19 recorded material gaps retained`。
+- 版本升级后库存差异只应为根 manifest 摘要随版本字段变化（`package.json` 哈希 `4287b450… → 14069456…`）；库存条目数、Worker 产物哈希与其余包版本／复制组件／原生归档计数保持不变，超出此范围的差异须停下核对。
+- 新建附注 tag `v3.25.7`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### Windows ZIP 解压与 PowerShell 模块隔离（2026-11-17）
 
 - 已确认 `v3.25.6` 的 `win-arm64` job 在准备原生搜索工具时失败：`powershell.exe` 继承 runner 的 PowerShell 7 模块路径，`Expand-Archive` 加载了 PowerShell 7 的 Archive 模块并调用 .NET Framework 不支持的三参数解压重载；非终止错误后继续报找不到 `ugrep.exe`。日志来自 Actions run `43920158310`、job `133487066192`。
