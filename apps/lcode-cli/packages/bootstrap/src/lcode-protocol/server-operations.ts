@@ -169,6 +169,7 @@ type LCodeSessionRecordParams = (
   taskType?: SessionTaskType;
   worktreeRepair?: WorktreeRepairContext;
   preparedSessionTitle?: PreparedSessionTitle;
+  restoredProjectContext?: import("@lcode/shared").ProjectContextSnapshot;
 };
 
 interface SessionStartupPreferences {
@@ -1614,6 +1615,7 @@ async function materializeSessionForResume(
       taskType: session.taskType,
       workspace,
       mcpServers: restoredExecution.mcpServers,
+      restoredProjectContext: restoredExecution.projectContext,
     },
     params.sessionId as SessionId,
     true,
@@ -3517,7 +3519,8 @@ async function createRecord(
         params.titleGenerationEnabled === false
           ? { enabled: false }
           : { preparedTitle: params.preparedSessionTitle },
-      workingDirectory: workspace.workspacePath,
+      workingDirectory:
+        params.restoredProjectContext?.execution.workspacePath ?? workspace.workspacePath,
       // 身份隔离与路径执行分开：core 只把 identity 写入 session.workspace_id，
       // workingDirectory 仍是远端机器上的实际路径；本地 workspace 保持 undefined。
       workspaceIdentity: workspace.workspaceIdentity as WorkspaceId | undefined,
@@ -3561,6 +3564,7 @@ async function createRecord(
       workspace,
       params.worktreeRepair,
     ),
+    resumeProjectContext: params.restoredProjectContext,
     automationPort: createProtocolAutomationPort(context, () => ownSessionRecord),
     // 只接入 Host 已开放的工具面；缺省不注入。复用现行异步工厂，
     // 不恢复旧 deferred ModelAdapter/Registry overlay，也不改变 Session Selection。

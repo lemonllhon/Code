@@ -118,5 +118,16 @@ export function useExecutionSetDetails(
       setPending(false);
     }
   };
-  return { views, error, pending, available, refresh, run };
+  // 成员移除事件先于详情刷新时，不能继续把退休目录的旧收据算进合入进度。
+  const activeIds = new Set(
+    executionSetRepositoryPlans(snapshot).map((repository) => repository.id),
+  );
+  return {
+    views: views.filter((view) => activeIds.has(view.repositoryId)),
+    error,
+    pending,
+    available,
+    refresh,
+    run,
+  };
 }

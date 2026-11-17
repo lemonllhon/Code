@@ -3,6 +3,8 @@ import {
   replaceRemoteWorkspaceIdentityPath,
   type ExecutionSetSnapshot,
   type ExecutionSetRef,
+  type ProjectContextSnapshot,
+  resolveWorkspaceKey,
 } from "@lcode/shared";
 import type { CheckoutLease, IWorktreeHostService } from "../../worktree/contract.js";
 import type { ExecutionSetPorts } from "./ports.js";
@@ -11,25 +13,56 @@ import { executionSetMemberScope, executionSetOwner } from "../domain/identity.j
 export async function resolveExecutionSetContext(
   ports: ExecutionSetPorts,
   snapshot: ExecutionSetSnapshot,
+  options?: { metadataOnly?: true; projectContext?: ProjectContextSnapshot },
 ) {
   if (snapshot.status !== "ready" || !snapshot.repositories.length)
     throw new Error(snapshot.error ?? "All execution set repositories must be ready");
-  const context = structuredClone(snapshot.projectContext);
+  const context = structuredClone(options?.projectContext ?? snapshot.projectContext);
+  if (!options?.projectContext && !options?.metadataOnly && snapshot.activeMemberIds)
+    context.members = context.members.filter((member) =>
+      snapshot.activeMemberIds!.includes(member.memberId),
+    );
+  if (
+    context.projectId !== snapshot.projectContext.projectId ||
+    (context.executionSetId && context.executionSetId !== snapshot.id) ||
+    context.origin.workspacePath !== snapshot.origin.workspacePath ||
+    new Set(context.members.map((member) => member.memberId)).size !== context.members.length ||
+    resolveWorkspaceKey(context.origin) !== resolveWorkspaceKey(snapshot.origin)
+  )
+    throw new Error("scope-mismatch: frozen project context belongs to another execution set");
   const reference: ExecutionSetRef = {
     executionSetId: snapshot.id,
     projectId: context.projectId,
     origin: snapshot.origin,
     bindings: [],
   };
+  const mapped = new Set<string>();
   for (const repository of snapshot.repositories) {
     if (repository.status !== "ready" || !repository.bindingId)
       throw new Error(`${repository.repositoryRoot}: repository is not ready`);
     const binding = await ports.worktrees.getOwnedBinding({
       ...executionSetMemberScope(snapshot, repository.repositoryRoot),
       ownerRef: executionSetOwner(snapshot.id, repository.id),
+      metadataOnly: true,
     });
-    if (!binding || binding.id !== repository.bindingId || binding.status !== "ready")
+    if (!binding || binding.id !== repository.bindingId)
       throw new Error(`${repository.repositoryRoot}: worktree is no longer ready`);
+    const required = context.members.some((member) =>
+      repository.memberIds.includes(member.memberId),
+    );
+    if (required && !options?.metadataOnly) {
+      try {
+        if (binding.status !== "ready") throw new Error(`Worktree is ${binding.status}`);
+        await ports.worktrees.getOwnedBinding({
+          ...executionSetMemberScope(snapshot, repository.repositoryRoot),
+          ownerRef: executionSetOwner(snapshot.id, repository.id),
+        });
+      } catch (error) {
+        throw new Error(
+          `${repository.repositoryRoot} (${binding.checkoutPath}): worktree is missing or unavailable; restore the worktree, or remove this directory from the project before sending again. ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     reference.bindings.push({
       repositoryId: repository.id,
       bindingId: binding.id,
@@ -39,10 +72,29 @@ export async function resolveExecutionSetContext(
     for (const member of context.members.filter((member) =>
       repository.memberIds.includes(member.memberId),
     )) {
+      if (
+        snapshot.projectContext.members.find((known) => known.memberId === member.memberId)
+          ?.sourcePath !== member.sourcePath
+      )
+        throw new Error("scope-mismatch: frozen project member source mapping changed");
       const child = relative(repository.repositoryRoot, resolve(member.sourcePath));
       if (child === ".." || child.startsWith(`..${sep}`) || isAbsolute(child))
         throw new Error(`${member.sourcePath}: member moved outside its repository`);
-      member.workspacePath = resolve(binding.checkoutPath, child);
+      const mappedPath = resolve(binding.checkoutPath, child);
+      const mappedIdentity = snapshot.origin.workspaceIdentity
+        ? (replaceRemoteWorkspaceIdentityPath(snapshot.origin.workspaceIdentity, mappedPath) ??
+          undefined)
+        : undefined;
+      if (
+        options?.projectContext &&
+        (member.bindingId !== binding.id ||
+          member.repositoryId !== repository.id ||
+          member.workspacePath !== mappedPath ||
+          (member.workspaceIdentity?.trim() || mappedPath) !==
+            (mappedIdentity?.trim() || mappedPath))
+      )
+        throw new Error("scope-mismatch: frozen project member binding mapping changed");
+      member.workspacePath = mappedPath;
       member.workspaceIdentity = snapshot.origin.workspaceIdentity
         ? (replaceRemoteWorkspaceIdentityPath(
             snapshot.origin.workspaceIdentity,
@@ -51,9 +103,10 @@ export async function resolveExecutionSetContext(
         : undefined;
       member.bindingId = binding.id;
       member.repositoryId = repository.id;
+      mapped.add(member.memberId);
     }
   }
-  if (context.members.some((member) => !member.bindingId))
+  if (context.members.some((member) => !mapped.has(member.memberId)))
     throw new Error("An execution set member has no repository binding");
   const primary =
     context.members.find((member) => member.sourcePath === context.origin.workspacePath) ??
@@ -71,13 +124,17 @@ export async function acquireExecutionSetPermits(
   snapshot: ExecutionSetSnapshot,
   ownerId: string,
   permits: Pick<IWorktreeHostService, "acquireCheckout" | "releaseCheckout">,
+  projectContext?: ProjectContextSnapshot,
 ) {
-  const { reference } = await resolveExecutionSetContext(ports, snapshot);
+  const { reference, context } = await resolveExecutionSetContext(ports, snapshot, {
+    projectContext,
+  });
+  const required = new Set(context.members.map((member) => member.repositoryId));
   const leases: CheckoutLease[] = [];
   try {
-    for (const binding of [...reference.bindings].sort((a, b) =>
-      a.workspacePath.localeCompare(b.workspacePath),
-    ))
+    for (const binding of reference.bindings
+      .filter((binding) => required.has(binding.repositoryId))
+      .sort((a, b) => a.workspacePath.localeCompare(b.workspacePath)))
       leases.push(
         await permits.acquireCheckout({
           workspacePath: binding.workspacePath,

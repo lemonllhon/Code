@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   executionSetScopeSchema,
+  executionSetRepositoryPlans,
   projectContextSnapshotSchema,
   resolveWorkspaceKey,
   type ExecutionSetSnapshot,
@@ -11,7 +12,6 @@ import {
   assertExecutionSetScope,
   executionSetOwner,
   executionSetMemberScope,
-  executionSetRepositories,
 } from "../domain/identity.js";
 import { createExecutionSetPreparation } from "./preparation.js";
 import { acquireExecutionSetPermits, resolveExecutionSetContext } from "./execution.js";
@@ -51,11 +51,7 @@ export function createExecutionSetApplication(
         input.executionSetId,
         async () => {
           const snapshot = await requireSet(input);
-          if (
-            !snapshot.sessions.some(
-              (session) => session.sessionId === input.sessionId && session.status === "attached",
-            )
-          )
+          if (!snapshot.sessions.some((session) => session.sessionId === input.sessionId))
             throw new Error("Session is not attached to this execution set");
           return synchronizeExecutionSetProject(ports, snapshot, input.projectContext, save);
         },
@@ -91,7 +87,7 @@ export function createExecutionSetApplication(
     async bindings(raw) {
       const snapshot = await requireSet(target.parse(raw));
       return Promise.all(
-        executionSetRepositories(snapshot).map(async (repository) => {
+        executionSetRepositoryPlans(snapshot).map(async (repository) => {
           try {
             const binding = await worktrees.getOwnedBinding({
               ...executionSetMemberScope(snapshot, repository.repositoryRoot),
@@ -174,9 +170,19 @@ export function createExecutionSetApplication(
       });
     },
     async attachSession(raw) {
-      const input = sessionTarget.extend({ operationId: text }).parse(raw);
+      const input = sessionTarget
+        .extend({ operationId: text, projectContext: projectContextSnapshotSchema.optional() })
+        .parse(raw);
       return store.lock(input.executionSetId, async () => {
         let snapshot = await requireSet(input);
+        // 已删除的旧成员不能先于最新项目配置阻断恢复；只由可信准备入口提供新快照。
+        if (input.projectContext)
+          snapshot = await synchronizeExecutionSetProject(
+            ports,
+            snapshot,
+            input.projectContext,
+            save,
+          );
         const resolved = await resolveExecutionSetContext(ports, snapshot);
         if (
           snapshot.sessions.find((session) => session.sessionId === input.sessionId)?.status ===
@@ -198,7 +204,11 @@ export function createExecutionSetApplication(
               session.sessionId === input.sessionId ? { ...session, status: "attaching" } : session,
             ),
           });
-        for (const repository of snapshot.repositories)
+        for (const repository of snapshot.repositories.filter(
+          (repo) =>
+            !snapshot.activeMemberIds ||
+            repo.memberIds.some((id) => snapshot.activeMemberIds!.includes(id)),
+        ))
           await worktrees.attachBindingConsumer({
             bindingId: repository.bindingId!,
             owner: { kind: "session", sessionId: input.sessionId },
@@ -214,18 +224,22 @@ export function createExecutionSetApplication(
       });
     },
     async resolveContext(raw) {
-      const input = sessionTarget.parse(raw);
+      const input = sessionTarget.extend({ metadataOnly: z.literal(true).optional() }).parse(raw);
       const snapshot = await requireSet(input);
       if (
         !snapshot.sessions.some(
-          (session) => session.sessionId === input.sessionId && session.status === "attached",
+          (session) =>
+            session.sessionId === input.sessionId &&
+            (input.metadataOnly || session.status === "attached"),
         )
       )
         throw new Error("Session is not attached to this execution set");
-      return resolveExecutionSetContext(ports, snapshot);
+      return resolveExecutionSetContext(ports, snapshot, { metadataOnly: input.metadataOnly });
     },
     async acquireExecution(raw, permits = worktrees) {
-      const input = sessionTarget.extend({ ownerId: text }).parse(raw);
+      const input = sessionTarget
+        .extend({ ownerId: text, projectContext: projectContextSnapshotSchema.optional() })
+        .parse(raw);
       const snapshot = await requireSet(input);
       if (
         !snapshot.sessions.some(
@@ -233,7 +247,13 @@ export function createExecutionSetApplication(
         )
       )
         throw new Error("Session is not attached to this execution set");
-      return acquireExecutionSetPermits(ports, snapshot, input.ownerId, permits);
+      return acquireExecutionSetPermits(
+        ports,
+        snapshot,
+        input.ownerId,
+        permits,
+        input.projectContext,
+      );
     },
     async archive(raw) {
       const input = target

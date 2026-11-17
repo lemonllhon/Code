@@ -151,7 +151,12 @@ export async function handleWorktreeRequest(
         snapshot = await executionSets.prepare({
           operationId: request.requestId,
           name: request.name,
-          projectContext: source.projectContext,
+          projectContext: {
+            ...source.projectContext,
+            members: source.projectContext.members.filter((member) =>
+              resolved.context.members.some((active) => active.memberId === member.memberId),
+            ),
+          },
           recoveryVersion: request.recoveryVersion,
           forkSource: resolved.reference,
         });
@@ -196,6 +201,9 @@ export async function handleWorktreeRequest(
       executionSetId: snapshot.id,
       sessionId: request.sessionId,
       operationId: request.requestId,
+      ...(request.executionSetId && request.projectContext
+        ? { projectContext: request.projectContext }
+        : {}),
     });
     return executionSets.resolveContext({
       ...originScope,
@@ -269,15 +277,21 @@ export async function handleWorktreeRequest(
         executionSetId: request.executionSetRef.executionSetId,
         sessionId: request.sessionId,
       };
-      const current = await executionSets.resolveContext(target);
+      const current = await executionSets.resolveContext({ ...target, metadataOnly: true });
       if (
         !isExecutionSetReferenceExtension(request.executionSetRef, current.reference) ||
-        !sameScope(request, current.context.execution)
+        ![...current.reference.bindings, ...current.context.members].some((binding) =>
+          sameScope(request, binding),
+        )
       )
         throw new Error("Execution set checkout reference has changed");
       try {
         const leases = await executionSets.acquireExecution(
-          { ...target, ownerId: `${originKey}:${request.sessionId}` },
+          {
+            ...target,
+            ownerId: `${originKey}:${request.sessionId}`,
+            projectContext: request.projectContext,
+          },
           service,
         );
         return {

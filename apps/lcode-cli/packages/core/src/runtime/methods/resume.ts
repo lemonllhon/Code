@@ -35,6 +35,7 @@ import {
 } from "./workspace-checkpoint-persistence.js";
 import { mainTurnCacheHitAggregateFromMessages } from "./turn-model-step-usage.js";
 import { acquireCheckoutExecutionLease } from "./checkout-execution-lease.js";
+import { prepareTurnProjectContext } from "./turn-project-context.js";
 import { restoreMicrocompactRuntimeEntries } from "../helpers/compact.js";
 import {
   syncPersistedSessionTitleForResume,
@@ -129,9 +130,10 @@ export async function resumeFromStore(
     traceContext,
   });
 
-  this.workingDirectory = session.directory;
+  // 主目录被移除时，恢复 Hook 必须使用原 Host 刚物化的剩余 checkout；历史 path 仍只用于身份。
+  this.workingDirectory = this.resumeProjectContext?.execution.workspacePath ?? session.directory;
   // 原因：path保留协议工作区边界，不能让context的执行cwd重设项目记忆归属。
-  // 旧记录缺path或空字符串时兼容directory，不改变workingDirectory的恢复。
+  // 旧记录缺 path 时兼容 directory；当前执行 cwd 与历史归属分别恢复。
   this.workspaceRoot = session.path || session.directory;
   this.config.workspaceIdentity = session.workspaceID;
   this.config.taskType = session.taskType;
@@ -278,6 +280,15 @@ export async function resumeFromStore(
   );
   await this.appendEvent(resumedEvent, traceContext);
   // 冷恢复 Hook 早于第一轮执行，也可能写文件，必须与普通 turn 共用 checkout writer。
+  if (this.resumeProjectContext) {
+    await prepareTurnProjectContext(
+      this,
+      { projectContext: this.resumeProjectContext },
+      options?.abortSignal ?? new AbortController().signal,
+      traceContext,
+    );
+    this.resumeProjectContext = undefined;
+  }
   const checkoutLease = await acquireCheckoutExecutionLease(
     this,
     `resume:${traceContext.traceId}`,

@@ -1,12 +1,19 @@
 import { isTerminalRuntimeTask } from "../../runtime-task/registry.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import type { ProjectContextSnapshot } from "@lcode/shared";
 
 type CheckoutRuntime = Pick<
   AgentRuntimeInternal,
-  "checkoutExecutionPort" | "runtimeTaskRegistry" | "sessionId" | "logger"
+  | "checkoutExecutionPort"
+  | "runtimeTaskRegistry"
+  | "sessionId"
+  | "logger"
+  | "projectContextForTools"
+  | "inheritedProjectContext"
 >;
 interface LeaseState {
-  lease: { release(): Promise<void> };
+  held: Array<{ release(): Promise<void> }>;
+  scopes: Set<string>;
   active: number;
   drain?: Promise<void>;
   releasing?: Promise<void>;
@@ -29,7 +36,7 @@ function pendingWriters(runtime: CheckoutRuntime): string[] {
 }
 
 async function releaseWhenSettled(runtime: CheckoutRuntime, state: LeaseState): Promise<void> {
-  if (state.active > 0 || leases.get(runtime) !== state) return;
+  if (state.active > 0 || acquisitions.has(runtime) || leases.get(runtime) !== state) return;
   const pending = pendingWriters(runtime);
   if (pending.length) {
     if (!state.drain) {
@@ -51,7 +58,7 @@ async function releaseWhenSettled(runtime: CheckoutRuntime, state: LeaseState): 
     }
     return;
   }
-  state.releasing ??= state.lease.release().then(() => {
+  state.releasing ??= Promise.all(state.held.map((lease) => lease.release())).then(() => {
     if (leases.get(runtime) === state) leases.delete(runtime);
   });
   await state.releasing;
@@ -61,6 +68,8 @@ export async function acquireCheckoutExecutionLease(
   runtime: CheckoutRuntime,
   turnId: string,
   signal: AbortSignal,
+  projectContext: ProjectContextSnapshot | undefined = runtime.projectContextForTools ??
+    runtime.inheritedProjectContext,
 ): Promise<{ release(): Promise<void> } | undefined> {
   if (!runtime.checkoutExecutionPort) return undefined;
   signal.throwIfAborted();
@@ -70,13 +79,38 @@ export async function acquireCheckoutExecutionLease(
     signal.throwIfAborted();
     state = leases.get(runtime);
   }
-  if (!state) {
+  const scope = JSON.stringify(
+    projectContext
+      ? [
+          projectContext.projectId,
+          projectContext.executionSetId,
+          projectContext.origin.workspaceIdentity?.trim() || projectContext.origin.workspacePath,
+          projectContext.members
+            .map((member) => [
+              member.memberId,
+              member.bindingId,
+              member.repositoryId,
+              member.workspacePath,
+              member.workspaceIdentity?.trim() || member.workspacePath,
+            ])
+            .sort(),
+        ]
+      : null,
+  );
+  while (!state?.scopes.has(scope)) {
     let pending = acquisitions.get(runtime);
     if (!pending) {
       pending = runtime.checkoutExecutionPort
-        .acquire({ sessionId: runtime.sessionId, turnId, signal })
+        .acquire({ sessionId: runtime.sessionId, turnId, signal, projectContext })
         .then((lease) => {
-          const acquired = { lease, active: 0 };
+          // 项目成员变化不能借用后台任务持有的旧许可；补齐本轮许可，旧许可仍等写入者结束。
+          const acquired = leases.get(runtime) ?? {
+            held: [],
+            scopes: new Set<string>(),
+            active: 0,
+          };
+          acquired.held.push(lease);
+          acquired.scopes.add(scope);
           leases.set(runtime, acquired);
           return acquired;
         })
@@ -85,7 +119,13 @@ export async function acquireCheckoutExecutionLease(
         });
       acquisitions.set(runtime, pending);
     }
-    state = await pending;
+    try {
+      state = await pending;
+    } catch (error) {
+      const retained = leases.get(runtime);
+      if (retained) await releaseWhenSettled(runtime, retained);
+      throw error;
+    }
   }
   state.active += 1;
   if (signal.aborted) {

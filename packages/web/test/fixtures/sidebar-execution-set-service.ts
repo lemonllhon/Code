@@ -172,6 +172,8 @@ export function sidebarExecutionSetFixture(
     service,
     bindings,
     snapshot: () => snapshot,
+    removeMember: () =>
+      publish({ activeMemberIds: [snapshot.projectContext.members[0]!.memberId] }),
     updateProject: () => {
       const path = "/fixture/edgetunnel";
       const projectContext = projectContextForDefinition(

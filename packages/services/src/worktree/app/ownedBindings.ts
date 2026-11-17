@@ -106,13 +106,15 @@ export function createOwnedBindings(
           workspacePath: text,
           workspaceIdentity: text.optional(),
           ownerRef: setOwner,
+          metadataOnly: z.literal(true).optional(),
         })
         .parse(request);
       const binding = await store.readBinding(bindingKey(context, input));
       if (!binding) return null;
       if (!binding.ownerRef || ownerKey(binding.ownerRef) !== ownerKey(input.ownerRef))
         throw new Error("Worktree binding owner differs");
-      if (binding.status === "ready") await ready(binding);
+      // 外部删除后先允许原 owner 对账成员；执行读取仍默认要求目录健康。
+      if (!input.metadataOnly && binding.status === "ready") await ready(binding);
       return binding;
     },
     async attachBindingConsumer(request) {

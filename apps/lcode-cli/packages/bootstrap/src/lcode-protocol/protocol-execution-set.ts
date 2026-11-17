@@ -22,25 +22,28 @@ export async function prepareProtocolExecutionSet(
     forkSource?: { executionSetId: string; sessionId: string };
   },
 ) {
-  // 复用读取工作集自身的冻结环境；新项目默认不能阻断或升级已有工作集。
+  // 复用保持冻结环境，但先读取最新成员，避免恢复时被已经移除的缺失目录阻断。
   if (input.execution.environmentPolicy === "managed" && !input.execution.executionSetId)
     throw new Error(
       "Collaboration execution sets currently require the target Host's local environment; managed environments must be prepared per repository before enabling this mode",
     );
-  const projectContext =
-    input.execution.executionSetId || input.forkSource
-      ? undefined
-      : await requestProjectContextForWorkspace(context, input.workspace, input.taskId);
+  const projectContext = input.forkSource
+    ? undefined
+    : await requestProjectContextForWorkspace(context, input.workspace, input.taskId);
   if (!projectContext && !input.execution.executionSetId && !input.forkSource)
     throw new Error("Save a project definition before creating a collaboration execution set");
   const resolved = await context.requestClient(
     "executionSet/prepareExecution",
     {
-      workspacePath: input.workspace.workspacePath,
-      workspaceIdentity: input.workspace.workspaceIdentity,
+      ...(input.workspace.executionSetRef?.origin ?? {
+        workspacePath: input.workspace.workspacePath,
+        workspaceIdentity: input.workspace.workspaceIdentity,
+      }),
       sessionId: input.taskId,
       requestId: input.requestId,
-      ...(input.execution.recoveryVersion ? { recoveryVersion: input.execution.recoveryVersion } : {}),
+      ...(input.execution.recoveryVersion
+        ? { recoveryVersion: input.execution.recoveryVersion }
+        : {}),
       name: input.execution.taskName || projectContext?.name || "Collaboration",
       ...(projectContext ? { projectContext } : {}),
       ...(input.execution.executionSetId ? { executionSetId: input.execution.executionSetId } : {}),
@@ -72,6 +75,7 @@ export async function prepareProtocolExecutionSet(
   };
   return {
     workspace,
+    projectContext: resolved.context,
     mcpServers: scopeProjectFilesystemMcpServers(
       input.mcpServers,
       resolved.context.members.map((member) => member.workspacePath),
@@ -87,17 +91,26 @@ export async function restoreProtocolExecutionSet(
 ) {
   const ref = reference.executionSetRef!;
   const resolved = await prepareProtocolExecutionSet(context, {
-    workspace: { ...buildWorkspaceRef(ref.origin), remoteSessionId: reference.remoteSessionId },
+    workspace: reference,
     taskId,
     requestId: `restore:${taskId}`,
     execution: { mode: "worktree", executionSetId: ref.executionSetId },
     mcpServers,
   });
   if (
-    !isExecutionSetReferenceExtension(ref,resolved.workspace.executionSetRef!) ||
-    resolved.workspace.workspacePath !== persisted.workspacePath ||
-    resolved.workspace.workspaceIdentity !== persisted.workspaceIdentity
+    !isExecutionSetReferenceExtension(ref, resolved.workspace.executionSetRef!) ||
+    reference.workspacePath !== persisted.workspacePath ||
+    reference.workspaceIdentity !== persisted.workspaceIdentity
   )
     throw new Error("Persisted collaboration execution paths or bindings differ from the owner");
-  return resolved;
+  // cwd 随本轮活动成员变化，持久 session 身份仍固定在原 checkout，避免历史记录迁移。
+  return {
+    ...resolved,
+    workspace: {
+      ...resolved.workspace,
+      workspacePath: persisted.workspacePath,
+      workspaceIdentity: persisted.workspaceIdentity,
+      workspaceKey: persisted.workspaceKey,
+    },
+  };
 }

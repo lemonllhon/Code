@@ -60,7 +60,11 @@ function assertReadyBinding(
   taskId: string,
   independent = false,
 ): asserts binding is WorktreeExecutionBinding {
-  if (!binding || (independent ? binding.ownerRef?.kind !== "worktree" : binding.taskId !== taskId) || binding.status !== "ready") {
+  if (
+    !binding ||
+    (independent ? binding.ownerRef?.kind !== "worktree" : binding.taskId !== taskId) ||
+    binding.status !== "ready"
+  ) {
     throw new Error(
       `Worktree execution binding is unavailable: ${binding?.error ?? binding?.status ?? "missing"}`,
     );
@@ -76,12 +80,17 @@ export async function prepareProtocolExecution(
     requestId: string;
     mcpServers?: LCodeAgentMcpServer[];
   },
-): Promise<{ workspace: LCodeWorkspaceRef; mcpServers?: LCodeAgentMcpServer[]; worktreeRepair?: WorktreeRepairContext }> {
+): Promise<{
+  workspace: LCodeWorkspaceRef;
+  mcpServers?: LCodeAgentMcpServer[];
+  worktreeRepair?: WorktreeRepairContext;
+}> {
   if (input.execution?.mode !== "worktree")
     return { workspace: input.workspace, mcpServers: input.mcpServers };
   if (input.execution.preparationRepair)
     return prepareRepairExecution(context, { ...input, execution: input.execution });
-  if (input.execution.recoveryVersion) await negotiatePreparationDecisions(context, input.workspace);
+  if (input.execution.recoveryVersion)
+    await negotiatePreparationDecisions(context, input.workspace);
   if (input.execution.collaboration || input.execution.executionSetId)
     return prepareProtocolExecutionSet(context, { ...input, execution: input.execution });
   const origin = input.workspace;
@@ -94,7 +103,11 @@ export async function prepareProtocolExecution(
   ) {
     throw new Error("Worktree execution origin does not match the requested workspace");
   }
-  if (!existingBinding && input.execution.environmentPolicy === "managed" && !input.execution.recoveryVersion) {
+  if (
+    !existingBinding &&
+    input.execution.environmentPolicy === "managed" &&
+    !input.execution.recoveryVersion
+  ) {
     // 托管能力属于 Host，不是 CLI；先协商再产生 checkout 副作用，缺方法/动作不能降级。
     const { capabilities } = await context.requestClient(
       lcodeProtocolMethods.runtimeEnvironmentCapabilities,
@@ -118,7 +131,9 @@ export async function prepareProtocolExecution(
     lcodeProtocolMethods.worktreePrepareExecution,
     {
       taskId: input.taskId,
-      ...(input.execution.recoveryVersion ? { recoveryVersion: input.execution.recoveryVersion } : {}),
+      ...(input.execution.recoveryVersion
+        ? { recoveryVersion: input.execution.recoveryVersion }
+        : {}),
       taskName: input.execution.taskName,
       requestId: input.requestId,
       workspacePath: origin.workspacePath,
@@ -142,7 +157,11 @@ export async function prepareProtocolExecution(
     worktreeExecutionBindingSchema,
     { timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
   );
-  assertReadyBinding(binding, existingBinding?.bindingOwnerTaskId ?? input.taskId, Boolean(existingBinding && !existingBinding.bindingOwnerTaskId));
+  assertReadyBinding(
+    binding,
+    existingBinding?.bindingOwnerTaskId ?? input.taskId,
+    Boolean(existingBinding && !existingBinding.bindingOwnerTaskId),
+  );
   if (existingBinding && binding.id !== existingBinding.bindingId)
     throw new Error("Existing worktree binding mismatch");
   if (
@@ -159,7 +178,11 @@ export async function prepareProtocolExecution(
   const workspace = {
     ...bindingWorkspace(binding),
     ...(existingBinding
-      ? { bindingOwnerTaskId: binding.taskId, bindingReuse: "existing" as const, ...(binding.ownerRef?.kind === "worktree" ? { independentWorktree: true } : {}) }
+      ? {
+          bindingOwnerTaskId: binding.taskId,
+          bindingReuse: "existing" as const,
+          ...(binding.ownerRef?.kind === "worktree" ? { independentWorktree: true } : {}),
+        }
       : {}),
     ...(origin.remoteSessionId ? { remoteSessionId: origin.remoteSessionId } : {}),
   };
@@ -179,7 +202,11 @@ export async function restoreProtocolExecution(
     mcpServers?: LCodeAgentMcpServer[];
     ancestorTaskIds?: readonly string[];
   },
-): Promise<{ workspace: LCodeWorkspaceRef; mcpServers?: LCodeAgentMcpServer[] }> {
+): Promise<{
+  workspace: LCodeWorkspaceRef;
+  mcpServers?: LCodeAgentMcpServer[];
+  projectContext?: import("@lcode/shared").ProjectContextSnapshot;
+}> {
   const entries = await context.deps.sessionStore?.sessionEntries?.({
     sessionID: input.taskId as SessionId,
     type: WORKTREE_BINDING_ENTRY,
@@ -247,7 +274,9 @@ export async function restoreProtocolExecution(
         workspaceIdentity: reference.originWorkspaceIdentity,
         parentBinding: {
           bindingId: reference.executionBindingId,
-          bindingOwnerTaskId: reference.independentWorktree ? undefined : reference.bindingOwnerTaskId,
+          bindingOwnerTaskId: reference.independentWorktree
+            ? undefined
+            : reference.bindingOwnerTaskId,
           parentTaskId: child.parentID,
         },
       },
@@ -269,7 +298,11 @@ export async function restoreProtocolExecution(
     { timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
   );
   // 独立树没有伪造根会话；自身 alias/真实父子链与独立 owner 必须一起对账。
-  assertReadyBinding(binding, reference.bindingOwnerTaskId ?? input.taskId, reference.independentWorktree);
+  assertReadyBinding(
+    binding,
+    reference.bindingOwnerTaskId ?? input.taskId,
+    reference.independentWorktree,
+  );
   if (
     binding.id !== reference.executionBindingId ||
     binding.originalWorkspacePath !== reference.originWorkspacePath ||

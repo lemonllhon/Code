@@ -1,7 +1,7 @@
 import {
   replaceRemoteWorkspaceIdentityPath,
   resolveWorkspaceKey,
-  executionSetRepositoryPlans,
+  executionSetResourcePlans,
   type ExecutionSetSnapshot,
 } from "@lcode/shared";
 export function executionSetMemberScope(snapshot: ExecutionSetSnapshot, sourcePath: string) {
@@ -24,5 +24,5 @@ export function executionSetOwner(executionSetId: string, repositoryId: string) 
 }
 /** 生命周期与只读状态也必须覆盖已分配但尚未发布的候选资源。 */
 export function executionSetRepositories(snapshot: ExecutionSetSnapshot) {
-  return executionSetRepositoryPlans(snapshot);
+  return executionSetResourcePlans(snapshot);
 }

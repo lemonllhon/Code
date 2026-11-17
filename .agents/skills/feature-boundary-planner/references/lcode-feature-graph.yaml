@@ -507,6 +507,10 @@ nodes:
         symbol: createProjectExecutionSetService
       - file: packages/services/src/project-execution-set/app/projectSync.ts
         symbol: synchronizeExecutionSetProject
+      - file: packages/shared/src/projectExecutionSet.ts
+        symbol: executionSetRepositoryPlans
+      - file: packages/services/src/project-execution-set/app/execution.ts
+        symbol: resolveExecutionSetContext
       - file: packages/ui/src/WorkspaceSidebar/ExecutionSetSidebarRow.tsx
         symbol: ExecutionSetSidebarRow
       - file: packages/ui/src/worktree/DraftExecutionSetPreparation.tsx
@@ -518,7 +522,7 @@ nodes:
       - "The target Host's execution-set owner persists repository plans; WorktreeService owns real bindings and durable set/session consumers without synthetic sessions."
       - "All repositories must be ready before execution. Checkout permits are acquired in stable order; partial acquisition releases only its own permits."
       - "Explicit set retry forwards setup admission to the original bindings. Draft preparation logs use the scope-checked bindings query and never replay installation."
-      - "Trusted input admission automatically journals and prepares additive project members, registers session consumers and atomically expands published scope. Existing paths and accepted input contexts remain fixed; historical references must preserve every old binding. Pending resources participate in retry/archive/restore and UI progress."
+      - "Trusted input admission journals additions and removals before active readiness checks. activeMemberIds owns the active projection; historical binding proofs and accepted input contexts remain fixed. Frozen input permits cover their original members. Pending resources participate in retry/archive/restore; retired directories are preserved without blocking execution or lifecycle."
       - "New-chat branchNames are separate from baseRefs, frozen per member/repository and passed to WorktreeService's existing name reservation. Same-repository members share one name; omitted names retain automatic naming."
       - "Archive requires stop proof and preserves its journal; restore reuses original bindings. Different target identities never fall back to local services."
   - id: capability.oauth-provider-details

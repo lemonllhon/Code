@@ -33,10 +33,15 @@ export async function authorizeProjectContextRequest(
       ...workspace.executionSetRef.origin,
       executionSetId: workspace.executionSetRef.executionSetId,
       sessionId,
+      metadataOnly: true,
     });
     if (
       !isExecutionSetReferenceExtension(workspace.executionSetRef, current.reference) ||
-      resolveWorkspaceKey(current.context.execution) !== resolveWorkspaceKey(workspace)
+      ![...current.reference.bindings, ...current.context.members].some(
+        (binding) =>
+          binding.workspacePath === workspace.workspacePath &&
+          resolveWorkspaceKey(binding) === resolveWorkspaceKey(workspace),
+      )
     )
       throw new Error("scope-mismatch: execution set reference changed");
     return;
@@ -74,14 +79,14 @@ export async function materializeProjectContext(
 ): Promise<ProjectContextSnapshot | null> {
   if (workspace.executionSetRef) {
     if (!executionSets) throw new Error("Execution set context capability is unavailable");
-    // 原因：旧工作集一直覆盖最新项目定义，新增仓库永远进不了会话。准入时由原 owner 增量准备后再冻结。
-    if (snapshot)
-      await executionSets.synchronizeProject({
-        ...workspace.executionSetRef.origin,
-        executionSetId: workspace.executionSetRef.executionSetId,
-        sessionId,
-        projectContext: snapshot,
-      });
+    // 先同步最新成员并对账会话消费者；已恢复的工作集不能因旧会话处于 released 而在重新附着前失败。
+    await executionSets.attachSession({
+      ...workspace.executionSetRef.origin,
+      executionSetId: workspace.executionSetRef.executionSetId,
+      sessionId,
+      operationId: `project-admission:${sessionId}`,
+      ...(snapshot ? { projectContext: snapshot } : {}),
+    });
     snapshot = (
       await executionSets.resolveContext({
         ...workspace.executionSetRef.origin,
@@ -144,15 +149,12 @@ export async function materializeProjectContext(
   }
   // 中文依据：历史身份路径仅负责会话隔离，普通输入的默认 cwd 必须来自本次 admission 固定的主要成员。
   // 工作树/工作集保留原执行绑定，不能因后来编辑项目而切回源目录。
-  next.execution =
-    !workspace.executionBindingId && !workspace.executionSetRef
-      ? next.execution
-      : {
-          workspacePath: workspace.workspacePath,
-          ...(workspace.workspaceIdentity
-            ? { workspaceIdentity: workspace.workspaceIdentity }
-            : {}),
-        };
+  next.execution = !workspace.executionBindingId
+    ? next.execution
+    : {
+        workspacePath: workspace.workspacePath,
+        ...(workspace.workspaceIdentity ? { workspaceIdentity: workspace.workspaceIdentity } : {}),
+      };
   const routed = await prepareNativeProjectContext(next);
   if (routed?.members.every((member) => member.routeToken)) return routed;
   // 中文依据：新增/排队输入固定范围前检查目标 Host 的真实目录；缺失成员必须明确失败，不静默降成主目录。

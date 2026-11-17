@@ -202,6 +202,34 @@ test(
     await touch.screenshot({
       path: ".artifacts/sidebar-collaboration/execution-set-mobile-menu.png",
     });
+    await page.evaluate(() => globalThis.__sidebarOrganization.removeExecutionSetMember());
+    if (
+      (await renamed
+        .getByRole("button", { name: "订单联调", exact: true })
+        .getAttribute("aria-expanded")) !== "true"
+    )
+      await renamed.getByRole("button", { name: "订单联调", exact: true }).click();
+    await renamed.getByText(/1 仓库/).waitFor();
+    const remaining = renamed.locator(
+      'xpath=following-sibling::*[1][@data-testid="execution-set-directories"]',
+    );
+    await remaining.getByTestId("execution-set-repository").first().waitFor();
+    assert.equal(await remaining.getByTestId("execution-set-repository").count(), 1);
+    assert.doesNotMatch(await remaining.innerText(), /\/fixture\/backend/);
+    await touch.keyboard.press("Escape");
+    await touch.evaluate(() => globalThis.__sidebarOrganization.removeExecutionSetMember());
+    if (
+      (await touchSet
+        .getByRole("button", { name: "前后端登录联调", exact: true })
+        .getAttribute("aria-expanded")) !== "true"
+    )
+      await touchSet.getByRole("button", { name: "前后端登录联调", exact: true }).tap();
+    await touchSet.getByText(/1 repositories/).waitFor();
+    const touchRemaining = touchSet.locator(
+      'xpath=following-sibling::*[1][@data-testid="execution-set-directories"]',
+    );
+    await touchRemaining.getByTestId("execution-set-repository").first().waitFor();
+    assert.equal(await touchRemaining.getByTestId("execution-set-repository").count(), 1);
     assert.deepEqual(errors, []);
   },
 );

@@ -29,6 +29,51 @@ test("primary execution member is frozen separately from the historical project 
   );
 });
 
+test("execution sets retain project identity after removing the historical primary, without crossing Hosts", () => {
+  const origin = { workspacePath: "/old" };
+  const project = {
+    id: "p",
+    name: "Project",
+    revision: 3,
+    primaryFolderPath: "/kept",
+    sourceFolderPaths: ["/kept"],
+  };
+  const workspace = { workspacePath: "/old/checkout", executionSetRef: { projectId: "p", origin } };
+  const current = buildProjectContextSnapshot({ localProjects: [project] }, workspace)!;
+  assert.equal(current.origin.workspacePath, "/old");
+  assert.equal(current.execution.workspacePath, "/kept");
+  assert.equal(current.members.length, 1);
+  assert.equal(
+    buildProjectContextSnapshot(
+      {
+        localProjects: [],
+        projectDefinitions: {
+          version: 1,
+          projects: [
+            {
+              ...project,
+              workspaceIdentity: buildRemoteWorkspaceIdentity("/kept", {
+                kind: "ssh",
+                host: "other.invalid",
+                username: "fixture",
+              }),
+            },
+          ],
+        },
+      },
+      workspace,
+    ),
+    null,
+  );
+  assert.equal(
+    buildProjectContextSnapshot(
+      { localProjects: [project] },
+      { ...workspace, executionSetRef: { ...workspace.executionSetRef, projectId: "another" } },
+    ),
+    null,
+  );
+});
+
 test("execution set sessions resolve latest settings through their original project scope", () => {
   const project = {
     id: "p",

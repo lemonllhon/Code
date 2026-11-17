@@ -133,6 +133,7 @@ export class AgentRuntime {
   private browserControlPort?: AgentRuntimeDeps["browserControlPort"];
   private checkoutExecutionPort?: AgentRuntimeDeps["checkoutExecutionPort"];
   private inheritedProjectContext?: AgentRuntimeDeps["inheritedProjectContext"];
+  private resumeProjectContext?: AgentRuntimeDeps["resumeProjectContext"];
   private resolveGitContext?: AgentRuntimeDeps["resolveGitContext"];
   private resolveGitAccount?: AgentRuntimeDeps["resolveGitAccount"];
   private resolveSessionShellSelection?: AgentRuntimeDeps["resolveSessionShellSelection"];
@@ -288,6 +289,7 @@ export class AgentRuntime {
     this.browserControlPort = deps.browserControlPort;
     this.checkoutExecutionPort = deps.checkoutExecutionPort;
     this.inheritedProjectContext = deps.inheritedProjectContext;
+    this.resumeProjectContext = deps.resumeProjectContext;
     this.resolveGitContext = deps.resolveGitContext;
     this.resolveGitAccount = deps.resolveGitAccount;
     this.resolveSessionShellSelection = deps.resolveSessionShellSelection;

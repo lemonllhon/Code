@@ -11,6 +11,7 @@ import { createV4SessionHost } from "./v4-bridge-session-host.js";
 import { V4CommandExecutor } from "../lcode-protocol-v4/commands/executor.js";
 import type { V4CommandCoreHost } from "../lcode-protocol-v4/commands/types.js";
 import type { CommandEnvelope } from "@lcode/shared/lcode-protocol-v4";
+import { projectContextForDefinition, type ProjectContextSnapshot } from "@lcode/shared";
 
 function fixture() {
   const { context } = browserFixture();
@@ -22,6 +23,7 @@ function fixture() {
   let wait: Promise<void> | undefined;
   let subscriptionFailure = false;
   const runtimeConfigs: AgentRuntimeConfig[] = [];
+  const restoredScopes: Array<ProjectContextSnapshot | undefined> = [];
   context.appRuntimePreferences = {} as LCodeProtocolAgentServerContext["appRuntimePreferences"];
   context.v4Interactions = {
     initializeAskUserQuestionAutoResolutionEnabled: async () => {},
@@ -47,9 +49,14 @@ function fixture() {
       messages: async () => [],
     },
     createSessionEventStore: () => ({ deleteSession: async () => {} }),
-    createLCodeApp: async (options: { sessionId: string; runtimeConfig: AgentRuntimeConfig }) => {
+    createLCodeApp: async (options: {
+      sessionId: string;
+      runtimeConfig: AgentRuntimeConfig;
+      resumeProjectContext?: ProjectContextSnapshot;
+    }) => {
       created++;
       runtimeConfigs.push(options.runtimeConfig);
+      restoredScopes.push(options.resumeProjectContext);
       return {
         sessionId: options.sessionId,
         runtime: {
@@ -75,6 +82,7 @@ function fixture() {
   return {
     context,
     runtimeConfigs,
+    restoredScopes,
     failSubscription: () => {
       subscriptionFailure = true;
     },
@@ -107,6 +115,59 @@ test("cold resume defaults to grouped and accepts explicit internal full/shadow 
     });
     assert.equal(f.runtimeConfigs[0]?.capabilityExposure, mode ?? "grouped");
   }
+});
+
+test("cold execution-set resume passes current scope before app construction while retaining persisted identity", async () => {
+  const f = fixture();
+  f.succeed();
+  const reference = {
+    executionSetId: "a".repeat(32),
+    projectId: "p",
+    origin: { workspacePath: "fixture" },
+    bindings: [
+      { repositoryId: "b".repeat(32), bindingId: "c".repeat(32), workspacePath: "fixture" },
+      { repositoryId: "d".repeat(32), bindingId: "e".repeat(32), workspacePath: "/remaining" },
+    ],
+  };
+  const scope = {
+    ...projectContextForDefinition(
+      {
+        id: "p",
+        name: "Project",
+        primaryFolderPath: "/remaining",
+        sourceFolderPaths: ["/remaining"],
+      },
+      reference.origin,
+    ),
+    executionSetId: reference.executionSetId,
+  };
+  f.context.deps.sessionStore!.sessionEntries = async () =>
+    [
+      {
+        type: "runtime/worktree_binding",
+        data: {
+          workspacePath: "fixture",
+          workspaceKey: "fixture",
+          workspaceIdentity: "fixture",
+          executionSetRef: reference,
+        },
+      },
+    ] as never;
+  const original = f.context.requestClient;
+  f.context.requestClient = (method, params, schema, options) =>
+    method === "executionSet/prepareExecution"
+      ? Promise.resolve(schema.parse({ reference, context: scope }))
+      : method === "session/requestRuntimePreferences" &&
+          (params as { scope?: string }).scope === "project-admission"
+        ? Promise.resolve(
+            schema.parse({ projectContext: scope, nativeSearchEnhancementsEnabled: true }),
+          )
+        : original(method, params, schema, options);
+  await activateSessionForResume(f.context, { sessionId: "recover" });
+  assert.equal(f.runtimeConfigs[0]!.workingDirectory, "/remaining");
+  assert.equal(f.runtimeConfigs[0]!.workspacePath, "fixture");
+  assert.equal(f.runtimeConfigs[0]!.workspaceIdentity, "fixture");
+  assert.deepEqual(f.restoredScopes[0], scope);
 });
 
 test("V4 command, handler and session host preserve the internal strategy through real materialization", async () => {

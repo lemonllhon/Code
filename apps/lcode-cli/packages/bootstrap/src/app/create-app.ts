@@ -314,6 +314,7 @@ export async function createLCodeApp(options: LCodeAppOptions): Promise<LCodeApp
         isRemoteWorkspaceIdentity(runtimeConfig.memory?.workspaceIdentity ?? ""),
       permissionBroker: options.permissionBroker,
       checkoutExecutionPort: options.checkoutExecutionPort,
+      resumeProjectContext: options.resumeProjectContext,
       resolveGitContext: options.resolveGitContext,
       projectNativeCall,
       onProjectExecutionPortReady: (port) => {

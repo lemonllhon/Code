@@ -109,7 +109,14 @@ export async function executeTurnCommand(
       const executionStartedAt = performance.timeOrigin + performance.now();
       beginLocalTurnPreparation(turnTraceContext, "execution")();
       throwIfTurnAborted(turnAbortSignal);
-      checkoutLease = await acquireCheckoutExecutionLease(this, String(turnId), turnAbortSignal);
+      checkoutLease = await acquireCheckoutExecutionLease(
+        this,
+        String(turnId),
+        turnAbortSignal,
+        options?.intent?.projectContext ??
+          this.inheritedProjectContext ??
+          (options?.inputVisibility === "model-only" ? this.projectContextForTools : undefined),
+      );
       throwIfTurnAborted(turnAbortSignal);
       const admittedModel = await prepareTurnExecutionModel.call(
         this,

@@ -144,6 +144,7 @@ export interface AgentRuntimeInternal
   executionPort?: ExecutionPort;
   fileSystemPort?: FileSystemPort;
   inheritedProjectContext?: import("@lcode/shared").ProjectContextSnapshot;
+  resumeProjectContext?: import("@lcode/shared").ProjectContextSnapshot;
   resolveProjectToolScope?: import("../tool/executor/types.js").ToolExecutorOptions["resolveProjectToolScope"];
   projectContextForTools?: import("@lcode/shared").ProjectContextSnapshot;
   imageProcessorPort?: ImageProcessorPort;

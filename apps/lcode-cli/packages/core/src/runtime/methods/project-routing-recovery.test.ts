@@ -132,6 +132,59 @@ test("child inherits the frozen cross-device scope while a cold resumed root wai
   );
 });
 
+test("Host-validated cold resume scope supplies remaining cwd and writer permits before hooks", async () => {
+  const f = fixture();
+  const original = scope();
+  const current = {
+    ...original,
+    revision: 3,
+    execution: { workspacePath: original.members[1]!.workspacePath },
+    members: [original.members[1]!],
+  };
+  f.runtime.resumeProjectContext = current;
+  f.runtime.sessionStore = {
+    getSession: async () => ({
+      id: f.runtime.sessionId,
+      directory: original.origin.workspacePath,
+      path: original.origin.workspacePath,
+      workspaceID: "synthetic-resumed",
+      taskType: "interactive",
+      title: "",
+      time: { created: 1, updated: 2 },
+    }),
+    messages: async () => [],
+  } as never;
+  let acquired = false,
+    released = false;
+  f.runtime.checkoutExecutionPort = {
+    acquire: async (request) => {
+      assert.deepEqual(request.projectContext, current);
+      acquired = true;
+      return {
+        release: async () => {
+          released = true;
+        },
+      };
+    },
+  };
+  f.runtime.runSessionStartHooks = async () => {
+    assert.equal(acquired, true);
+    assert.equal(f.runtime.workingDirectory, current.execution.workspacePath);
+    assert.equal(f.runtime.workspaceRoot, original.origin.workspacePath);
+    return { additionalContexts: [] } as never;
+  };
+  await resumeFromStore.call(f.runtime);
+  assert.equal(released, true);
+  assert.equal(f.runtime.resumeProjectContext, undefined);
+  assert.equal(
+    f.runtime.inheritedProjectContext,
+    undefined,
+    "restored root scope never becomes a default for future user inputs",
+  );
+  await prepareTurnProjectContext(f.runtime, undefined, new AbortController().signal);
+  assert.equal(f.runtime.projectContextForTools, undefined);
+});
+
 test("cancellation during the final directory probe cannot publish a late project scope or cwd", async () => {
   const f = fixture();
   const entered = Promise.withResolvers<void>();

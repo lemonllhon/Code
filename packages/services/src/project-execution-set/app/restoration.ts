@@ -1,6 +1,6 @@
-import type { ExecutionSetSnapshot } from "@lcode/shared";
+import { executionSetRepositoryPlans, type ExecutionSetSnapshot } from "@lcode/shared";
 import type { ExecutionSetPorts } from "./ports.js";
-import { executionSetOwner, executionSetRepositories } from "../domain/identity.js";
+import { executionSetOwner } from "../domain/identity.js";
 export async function restoreExecutionSet(
   ports: ExecutionSetPorts,
   initial: ExecutionSetSnapshot,
@@ -17,7 +17,7 @@ export async function restoreExecutionSet(
     error: undefined,
   });
   try {
-    for (const repository of executionSetRepositories(snapshot)) {
+    for (const repository of executionSetRepositoryPlans(snapshot)) {
       if (
         !repository.bindingId &&
         !snapshot.repositories.some((current) => current.id === repository.id)

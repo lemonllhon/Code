@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { projectContextSnapshotSchema } from "./projectContext.js";
 import { worktreeRecoverySchema } from "./worktreeRecovery.js";
 import {
   worktreeRepairScopeSchema,
@@ -325,6 +326,7 @@ export const checkoutAcquireWriterParamsSchema = z
     sessionId: text,
     repair: z.union([worktreeRepairScopeSchema, worktreePreparationRepairScopeSchema]).optional(),
     executionSetRef: executionSetRefSchema.optional(),
+    projectContext: projectContextSnapshotSchema.optional(),
   })
   .strict();
 export const checkoutAcquireWriterResultSchema = z.union([

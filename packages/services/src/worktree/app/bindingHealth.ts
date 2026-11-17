@@ -11,9 +11,13 @@ export class WorktreeHealthError extends Error {
 }
 export function createBindingReadiness({ store, git }: WorktreeContext) {
   return async (binding: WorktreeBinding) => {
-    if (!binding.external) await store.assertManagedPath(binding.checkoutPath);
     if (!(await store.exists(binding.checkoutPath)))
-      throw new WorktreeHealthError("missing", "Worktree directory is missing");
+      throw new WorktreeHealthError(
+        "missing",
+        `${binding.originalWorkspacePath} (${binding.checkoutPath}): Worktree directory is missing; restore the worktree, or remove this directory from the project before sending again`,
+      );
+    // 先识别外部删除，避免 managed-root 验证为只读健康检查重新创建已删除的父目录。
+    if (!binding.external) await store.assertManagedPath(binding.checkoutPath);
     if (!(await git.registered(binding.repositoryRoot, binding.checkoutPath)))
       throw new WorktreeHealthError(
         "ownership-changed",

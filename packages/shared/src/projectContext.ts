@@ -8,6 +8,7 @@ import {
   type ProjectMember,
 } from "./projectDefinitions.js";
 import type { AppSettings } from "./protocol.js";
+import { replaceRemoteWorkspaceIdentityPath } from "./remote-workspace-identity.js";
 import {
   projectMemberSourceSchema,
   projectMemberWorkspaceIdentity,
@@ -59,7 +60,10 @@ export function buildProjectContextSnapshot(
     originWorkspacePath?: string;
     originWorkspaceIdentity?: string;
     executionBindingId?: string;
-    executionSetRef?: { origin: { workspacePath: string; workspaceIdentity?: string } };
+    executionSetRef?: {
+      projectId?: string;
+      origin: { workspacePath: string; workspaceIdentity?: string };
+    };
   },
 ): ProjectContextSnapshot | null {
   const origin =
@@ -77,11 +81,18 @@ export function buildProjectContextSnapshot(
             ? { workspaceIdentity: workspace.workspaceIdentity }
             : {}),
         });
-  const project = findProjectDefinition(
-    settings.projectDefinitions?.projects ?? settings.localProjects,
-    origin.workspacePath,
-    origin.workspaceIdentity,
-  );
+  const projects: readonly ProjectDefinition[] =
+    settings.projectDefinitions?.projects ?? settings.localProjects;
+  const environment = (identity?: string) =>
+    identity ? (replaceRemoteWorkspaceIdentityPath(identity, "/") ?? identity) : "local";
+  // 工作集的原主目录被移除后仍按已校验的项目 ID 查找，身份隔离继续限制在原 Host。
+  const project = workspace.executionSetRef?.projectId
+    ? projects.find(
+        (candidate) =>
+          candidate.id === workspace.executionSetRef!.projectId &&
+          environment(candidate.workspaceIdentity) === environment(origin.workspaceIdentity),
+      )
+    : findProjectDefinition(projects, origin.workspacePath, origin.workspaceIdentity);
   if (!project) return null;
   return projectContextForDefinition(project, origin);
 }

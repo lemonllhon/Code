@@ -29,7 +29,10 @@ export interface WorktreeOwnedBindings {
   }>;
   prepareOwnedBinding(request: WorktreeOwnedPrepareRequest): Promise<WorktreeBinding>;
   getOwnedBinding(
-    request: WorktreeScope & { ownerRef: Extract<BindingOwnerRef, { kind: "executionSet" }> },
+    request: WorktreeScope & {
+      ownerRef: Extract<BindingOwnerRef, { kind: "executionSet" }>;
+      metadataOnly?: true;
+    },
   ): Promise<WorktreeBinding | null>;
   attachBindingConsumer(request: {
     bindingId: string;

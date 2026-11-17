@@ -1,4 +1,4 @@
-import type { ExecutionSetSnapshot } from "@lcode/shared";
+import { executionSetRepositoryPlans, type ExecutionSetSnapshot } from "@lcode/shared";
 import type { ExecutionSetPorts } from "./ports.js";
 import {
   executionSetOwner,
@@ -22,6 +22,7 @@ export async function archiveExecutionSet(
     archiveIgnoredAcknowledged: initial.archiveIgnoredAcknowledged || acknowledgeIgnoredFiles,
   });
   const originalOperation = snapshot.archiveOperationId!;
+  const active = new Set(executionSetRepositoryPlans(snapshot).map((repository) => repository.id));
   try {
     if (!snapshot.archiveSessionIds)
       snapshot = await save({
@@ -51,6 +52,7 @@ export async function archiveExecutionSet(
         const binding = await ports.worktrees.getOwnedBinding({
           ...executionSetMemberScope(snapshot, repository.repositoryRoot),
           ownerRef: executionSetOwner(snapshot.id, repository.id),
+          metadataOnly: true,
         });
         if (!binding) continue;
         repository.bindingId = binding.id;
@@ -70,6 +72,8 @@ export async function archiveExecutionSet(
           operationId: originalOperation,
           stopReceipt: { stopped: true, operationId: originalOperation },
         });
+      // 移除成员只释放已经停止的消费者；保留其文件和历史证明，不读取或重建用户删除的目录。
+      if (!active.has(repository.id)) continue;
       await ports.worktrees.archive({
         bindingId: repository.bindingId,
         requestId: originalOperation,

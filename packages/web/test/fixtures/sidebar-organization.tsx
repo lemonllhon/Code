@@ -435,6 +435,7 @@ Object.assign(globalThis, {
     executionSets: () => [localSet.snapshot(), remoteSet.snapshot()],
     failExecutionSet: () => localSet.fail(),
     updateExecutionSetProject: () => localSet.updateProject(),
+    removeExecutionSetMember: () => localSet.removeMember(),
     setReadError: (remote: boolean, error: string | null, refresh = true) => {
       const key = remote ? identity : origin;
       if (error) readFailures.set(key, error);

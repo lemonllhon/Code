@@ -4,14 +4,18 @@ Target Host owns a durable repository plan and progress. Profile Settings owns p
 definitions; only trusted CLI admission may provide its versioned snapshot. Public RPC exposes
 queries and explicit retry/rename/archive/restore, never prepare, consumer release or checkout permissions.
 
-Trusted input admission may synchronize additive project members through `synchronizeProject`.
+Trusted input admission synchronizes additions and removals through `synchronizeProject`.
 The owner journals a candidate projectUpdate under the set lock, prepares only new repositories,
 attaches existing session consumers, then atomically publishes the complete expanded scope.
+Removed repositories leave the active projection through activeMemberIds but retain durable plans, bindings,
+consumers and files. Missing removed checkouts do not block subsequent admissions. Metadata-only
+reference authorization precedes synchronization; active readiness remains mandatory. Frozen
+inputs request permits for their validated member bindings, including retired resources when needed.
 Existing binding paths, branches and files never change. Failed candidates remain resumable and
 never become executable scope. Already accepted inputs retain their frozen context. Historical
 references remain valid only when every old binding exactly matches a current binding in the
-same set/project/origin; acquisition covers all published repositories. See
-specs/execution-set-project-sync.md for additive, retry and archive boundaries.
+same set/project/origin; acquisition covers the frozen input's repositories. See
+specs/execution-set-project-sync.md for membership, retry and archive boundaries.
 
 Prepare persists the plan before creating a checkout. Same repository members share one binding;
 different repositories receive explicit set/repository owners. First input admission is allowed
@@ -38,6 +42,9 @@ stores references and progress. Execution leases use the existing checkout coord
 order and release already-acquired permits after failure. Archive first obtains trusted session
 stop receipts, then releases consumers and archives each binding with the original operation ID.
 No timeout or lost connection is stop evidence. Partial archive is retained and retryable.
+Retired resources release consumers only after stop proof; their files and binding history remain
+untouched. Restore processes active and pending repositories, so externally deleted retired
+directories do not obstruct lifecycle operations.
 
 Concurrent chats intentionally share the same files and take shared execution permits. Integration,
 archive and lifecycle changes remain exclusive; a shared execution permit does not serialize AI

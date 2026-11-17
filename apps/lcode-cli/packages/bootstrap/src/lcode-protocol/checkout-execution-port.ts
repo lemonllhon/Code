@@ -16,7 +16,7 @@ export function createProtocolCheckoutExecutionPort(
   repair?: WorktreeRepairScope | WorktreePreparationRepairScope,
 ): NonNullable<AgentRuntimeDeps["checkoutExecutionPort"]> {
   return {
-    async acquire({ sessionId, turnId, signal }) {
+    async acquire({ sessionId, turnId, signal, projectContext }) {
       signal.throwIfAborted();
       let permitId: string;
       let additionalPermitIds: string[] | undefined;
@@ -50,6 +50,7 @@ export function createProtocolCheckoutExecutionPort(
                   }
                 : {}),
               ...(workspace.executionSetRef ? { executionSetRef: workspace.executionSetRef } : {}),
+              ...(workspace.executionSetRef && projectContext ? { projectContext } : {}),
             },
             checkoutAcquireWriterResultSchema,
           );

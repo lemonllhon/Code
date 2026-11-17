@@ -2,6 +2,44 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createProtocolCheckoutExecutionPort } from "./checkout-execution-port.js";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
+import { projectContextForDefinition } from "@lcode/shared";
+
+test("execution sets forward the frozen input scope and release all granted permits", async () => {
+  const projectContext = projectContextForDefinition(
+    { id: "p", name: "Project", primaryFolderPath: "/tree", sourceFolderPaths: ["/tree"] },
+    { workspacePath: "/tree" },
+  );
+  const ref = {
+    executionSetId: "a".repeat(32),
+    projectId: "p",
+    origin: { workspacePath: "/source" },
+    bindings: [{ repositoryId: "b".repeat(32), bindingId: "c".repeat(32), workspacePath: "/tree" }],
+  };
+  const calls: Array<{ method: string; params: unknown }> = [];
+  const context = {
+    requestClient: async (method: string, params: unknown) => {
+      calls.push({ method, params });
+      return method.includes("acquire")
+        ? { permitId: "one", additionalPermitIds: ["two"] }
+        : { released: true };
+    },
+  } as unknown as LCodeProtocolAgentServerContext;
+  const lease = await createProtocolCheckoutExecutionPort(context, {
+    workspacePath: "/tree",
+    workspaceKey: "/tree",
+    executionSetRef: ref,
+  }).acquire({ sessionId: "s", turnId: "t", signal: new AbortController().signal, projectContext });
+  assert.deepEqual(
+    (calls[0]!.params as { projectContext: unknown }).projectContext,
+    projectContext,
+  );
+  await lease.release();
+  assert.deepEqual(calls[1]!.params, {
+    sessionId: "s",
+    permitId: "one",
+    additionalPermitIds: ["two"],
+  });
+});
 
 test("checkout permit uses actual path and releases once after owner acknowledgment", async () => {
   const calls: { method: string; params: unknown }[] = [];

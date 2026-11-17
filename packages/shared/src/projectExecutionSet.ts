@@ -74,72 +74,100 @@ export const executionSetRepositorySchema = z.strictObject({
     .optional(),
   error: z.string().max(65536).optional(),
 });
-export const executionSetSnapshotSchema = z.strictObject({
-  version: z.literal(1),
-  recoveryVersion: z.literal(1).optional(),
-  id,
-  name: z.string().trim().min(1).max(120),
-  revision: z.number().int().nonnegative(),
-  requestId: text,
-  fingerprint: text,
-  preparationName: z.string().trim().min(1).max(120),
-  origin: executionSetScopeSchema,
-  projectContext: projectContextSnapshotSchema,
-  status: z.enum([
-    "preflighting",
-    "preparing",
-    "ready",
-    "failed",
-    "archiving",
-    "archived",
-    "restoring",
-  ]),
-  repositories: z.array(executionSetRepositorySchema).max(20),
-  projectUpdate: z
-    .strictObject({
-      projectContext: projectContextSnapshotSchema,
-      repositories: z.array(executionSetRepositorySchema).max(20),
-      status: z.enum(["preflighting", "preparing", "ready", "failed"]),
-      error: z.string().max(65536).optional(),
-      preflightFailure: z
-        .strictObject({ memberId: text, sourcePath: text, error: text })
-        .optional(),
-      preflightFailures: z
-        .array(z.strictObject({ memberId: text, sourcePath: text, error: text }))
-        .max(20)
-        .optional(),
-    })
-    .optional(),
-  error: z.string().max(65536).optional(),
-  sessions: z
-    .array(
-      z.strictObject({
-        sessionId: text,
-        operationId: text,
-        status: z.enum(["attaching", "attached", "released"]),
-      }),
+export const executionSetSnapshotSchema = z
+  .strictObject({
+    version: z.literal(1),
+    recoveryVersion: z.literal(1).optional(),
+    id,
+    name: z.string().trim().min(1).max(120),
+    revision: z.number().int().nonnegative(),
+    requestId: text,
+    fingerprint: text,
+    preparationName: z.string().trim().min(1).max(120),
+    origin: executionSetScopeSchema,
+    projectContext: projectContextSnapshotSchema,
+    status: z.enum([
+      "preflighting",
+      "preparing",
+      "ready",
+      "failed",
+      "archiving",
+      "archived",
+      "restoring",
+    ]),
+    repositories: z.array(executionSetRepositorySchema).max(20),
+    activeMemberIds: z.array(text).min(1).max(20).optional(),
+    projectUpdate: z
+      .strictObject({
+        projectContext: projectContextSnapshotSchema,
+        repositories: z.array(executionSetRepositorySchema).max(20),
+        status: z.enum(["preflighting", "preparing", "ready", "failed"]),
+        error: z.string().max(65536).optional(),
+        preflightFailure: z
+          .strictObject({ memberId: text, sourcePath: text, error: text })
+          .optional(),
+        preflightFailures: z
+          .array(z.strictObject({ memberId: text, sourcePath: text, error: text }))
+          .max(20)
+          .optional(),
+      })
+      .optional(),
+    error: z.string().max(65536).optional(),
+    sessions: z
+      .array(
+        z.strictObject({
+          sessionId: text,
+          operationId: text,
+          status: z.enum(["attaching", "attached", "released"]),
+        }),
+      )
+      .max(10000),
+    archiveOperationId: text.optional(),
+    archiveIgnoredAcknowledged: z.boolean().optional(),
+    archiveSessionIds: z.array(text).max(10000).optional(),
+    archiveStopReceipt: z.strictObject({ operationId: text, sessionIds: z.array(text) }).optional(),
+    restoreOperationId: text.optional(),
+    baseRefs: z.record(z.string(), text).optional(),
+    branchNames: worktreeBranchNamesSchema.optional(),
+    preflightFailure: z.strictObject({ memberId: text, sourcePath: text, error: text }).optional(),
+    preflightFailures: z
+      .array(z.strictObject({ memberId: text, sourcePath: text, error: text }))
+      .max(20)
+      .optional(),
+    forkSource: executionSetRefSchema.optional(),
+    metadataOperation: z.strictObject({ operationId: text, name: text }).optional(),
+    createdAt: text,
+    updatedAt: text,
+  })
+  .superRefine((snapshot, context) => {
+    if (
+      snapshot.activeMemberIds &&
+      (new Set(snapshot.activeMemberIds).size !== snapshot.activeMemberIds.length ||
+        snapshot.activeMemberIds.some(
+          (id) => !snapshot.projectContext.members.some((member) => member.memberId === id),
+        ))
     )
-    .max(10000),
-  archiveOperationId: text.optional(),
-  archiveIgnoredAcknowledged: z.boolean().optional(),
-  archiveSessionIds: z.array(text).max(10000).optional(),
-  archiveStopReceipt: z.strictObject({ operationId: text, sessionIds: z.array(text) }).optional(),
-  restoreOperationId: text.optional(),
-  baseRefs: z.record(z.string(), text).optional(),
-  branchNames: worktreeBranchNamesSchema.optional(),
-  preflightFailure: z.strictObject({ memberId: text, sourcePath: text, error: text }).optional(),
-  preflightFailures: z
-    .array(z.strictObject({ memberId: text, sourcePath: text, error: text }))
-    .max(20)
-    .optional(),
-  forkSource: executionSetRefSchema.optional(),
-  metadataOperation: z.strictObject({ operationId: text, name: text }).optional(),
-  createdAt: text,
-  updatedAt: text,
-});
+      context.addIssue({
+        code: "custom",
+        path: ["activeMemberIds"],
+        message: "Active members must uniquely reference the execution set's historical members",
+      });
+  });
 export type ExecutionSetSnapshot = z.infer<typeof executionSetSnapshotSchema>;
 /** 已发布资源与新增候选的联合视图；候选存在不代表可执行范围已经扩大。 */
 export function executionSetRepositoryPlans(snapshot: ExecutionSetSnapshot) {
+  const active =
+    snapshot.activeMemberIds ?? snapshot.projectContext.members.map((member) => member.memberId);
+  return executionSetResourcePlans(snapshot).filter((repository) =>
+    repository.memberIds.some(
+      (id) =>
+        active.includes(id) ||
+        snapshot.projectUpdate?.projectContext.members.some((member) => member.memberId === id),
+    ),
+  );
+}
+/** 生命周期对账保留已移除资源；活动列表不能把历史目录重新算入执行范围。 */
+export function executionSetResourcePlans(snapshot: ExecutionSetSnapshot) {
   return [
     ...snapshot.repositories,
     ...(snapshot.projectUpdate?.repositories.filter(

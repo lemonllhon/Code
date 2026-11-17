@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { writeFile } from "node:fs/promises";
+import { writeFile, rm, access } from "node:fs/promises";
 import test from "node:test";
 import { buildRemoteWorkspaceIdentity } from "../packages/shared/src/remote-workspace-identity.js";
 import {
@@ -46,6 +46,10 @@ test("CLI preparation and cold restore reuse the target Host's complete remote e
   const owner = createProjectExecutionSetService({
     dataDir: join(f.root, "sets"),
     worktrees: f.worktrees,
+    stopSessions: async (set) => ({
+      stopped: true,
+      sessionIds: set.sessions.map((session) => session.sessionId),
+    }),
   });
   const bases = ["frontend-base", "backend-base"];
   const commits = await Promise.all(
@@ -213,7 +217,7 @@ test("CLI preparation and cold restore reuse the target Host's complete remote e
     requestId: "new-before-sync",
     execution: { mode: "worktree", executionSetId: saved.id },
   });
-  assert.equal(freshBeforeSync.workspace.executionSetRef?.bindings.length, 2);
+  assert.equal(freshBeforeSync.workspace.executionSetRef?.bindings.length, 3);
   const firstInput = await requestProjectContextForWorkspace(
     context,
     freshBeforeSync.workspace,
@@ -300,5 +304,105 @@ test("CLI preparation and cold restore reuse the target Host's complete remote e
       owner,
     ),
     /reference/,
+  );
+  const retired = admitted!.members.find((member) => member.sourcePath === f.repositories[1])!;
+  assert.ok(retired.workspacePath.startsWith(f.root));
+  await rm(retired.workspacePath, { recursive: true, force: true });
+  await assert.rejects(
+    requestProjectContextForWorkspace(context, prepared.workspace, "chat"),
+    /restore.*remove/,
+  );
+  latestContext = {
+    ...latest,
+    revision: 3,
+    members: latest.members.filter((member) => member.sourcePath !== retired.sourcePath),
+  };
+  const afterDelete = await restoreProtocolExecutionSet(
+    context,
+    prepared.workspace,
+    "chat",
+    prepared.workspace,
+  );
+  assert.equal(afterDelete.workspace.workspacePath, prepared.workspace.workspacePath);
+  const narrowed = await requestProjectContextForWorkspace(context, prepared.workspace, "chat");
+  assert.equal(narrowed!.members.length, 2);
+  assert.equal(
+    narrowed!.members.some((member) => member.sourcePath === retired.sourcePath),
+    false,
+  );
+  const afterDeleteChild = await prepareProtocolExecutionSet(context, {
+    workspace,
+    taskId: "after-delete",
+    requestId: "after-delete",
+    execution: { mode: "worktree", executionSetId: saved.id },
+  });
+  assert.equal(
+    (await requestProjectContextForWorkspace(context, afterDeleteChild.workspace, "after-delete"))!
+      .members.length,
+    2,
+  );
+  const narrowedPermits = (await handleWorktreeRequest(
+    "checkout/acquireWriter",
+    {
+      workspacePath: prepared.workspace.workspacePath,
+      workspaceIdentity: prepared.workspace.workspaceIdentity,
+      sessionId: "chat",
+      requestId: "narrowed",
+      executionSetRef: prepared.workspace.executionSetRef,
+      projectContext: narrowed,
+    },
+    origin,
+    f.worktrees,
+    owner,
+  )) as typeof permits;
+  assert.equal(narrowedPermits.additionalPermitIds.length, 1);
+  await handleWorktreeRequest(
+    "checkout/releaseWriter",
+    { ...narrowedPermits, sessionId: "chat" },
+    origin,
+    f.worktrees,
+    owner,
+  );
+  await assert.rejects(
+    handleWorktreeRequest(
+      "checkout/acquireWriter",
+      {
+        workspacePath: prepared.workspace.workspacePath,
+        workspaceIdentity: prepared.workspace.workspaceIdentity,
+        sessionId: "chat",
+        requestId: "frozen-old",
+        executionSetRef: prepared.workspace.executionSetRef,
+        projectContext: admitted,
+      },
+      origin,
+      f.worktrees,
+      owner,
+    ),
+    /missing/,
+  );
+  await assert.rejects(access(retired.workspacePath), /ENOENT/);
+  const archived = await owner.archive({
+    ...origin,
+    executionSetId: saved.id,
+    operationId: "archive-narrowed",
+  });
+  assert.equal(archived.status, "archived", archived.error);
+  assert.equal(
+    (await owner.restore({ ...origin, executionSetId: saved.id, operationId: "restore-narrowed" }))
+      .status,
+    "ready",
+  );
+  const resumedAfterArchive = await restoreProtocolExecutionSet(
+    context,
+    prepared.workspace,
+    "chat",
+    prepared.workspace,
+  );
+  assert.equal(resumedAfterArchive.projectContext.members.length, 2);
+  assert.equal(
+    (await owner.get({ ...origin, executionSetId: saved.id }))!.sessions.find(
+      (session) => session.sessionId === "chat",
+    )!.status,
+    "attached",
   );
 });

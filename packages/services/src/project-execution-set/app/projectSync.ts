@@ -2,7 +2,6 @@ import {
   executionSetPrepareRequestSchema,
   projectContextSnapshotSchema,
   resolveWorkspaceKey,
-  executionSetRepositoryPlans,
   type ExecutionSetSnapshot,
   type ProjectContextSnapshot,
 } from "@lcode/shared";
@@ -10,7 +9,7 @@ import type { ExecutionSetPorts } from "./ports.js";
 import { createExecutionSetPreparation } from "./preparation.js";
 import { resolveExecutionSetContext } from "./execution.js";
 import { executionSetOwner, executionSetMemberScope } from "../domain/identity.js";
-import { relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 
 /** 调用方持有工作集锁；候选进度先落盘，全部就绪才替换已发布范围。 */
 export async function synchronizeExecutionSetProject(
@@ -58,6 +57,7 @@ export async function synchronizeExecutionSetProject(
           (await ports.worktrees.getOwnedBinding({
             ...executionSetMemberScope(snapshot, repo.repositoryRoot),
             ownerRef: executionSetOwner(snapshot.id, repo.id),
+            metadataOnly: true,
           }))
         )
           allocated = true;
@@ -67,14 +67,8 @@ export async function synchronizeExecutionSetProject(
     let update = snapshot.projectUpdate;
     if (!update) {
       if (latest.revision <= current.revision) break;
-      const members = [
-        ...current.members.map(
-          (member) => latest.members.find((next) => next.memberId === member.memberId) ?? member,
-        ),
-        ...latest.members.filter(
-          (member) => !current.members.some((old) => old.memberId === member.memberId),
-        ),
-      ].map(
+      // 旧逻辑把已移除目录并回候选，外部删除后永远无法准入；仅准备当前成员，历史映射在发布时保留。
+      const members = latest.members.map(
         ({ routeToken: _token, bindingId: _binding, repositoryId: _repo, ...member }) => member,
       );
       const projectContext = projectContextSnapshotSchema.parse({
@@ -90,7 +84,11 @@ export async function synchronizeExecutionSetProject(
       });
       update = {
         projectContext,
-        repositories: structuredClone(snapshot.repositories),
+        repositories: structuredClone(
+          snapshot.repositories.filter((repo) =>
+            repo.memberIds.some((id) => latest.members.some((member) => member.memberId === id)),
+          ),
+        ),
         status: "preflighting",
       };
       snapshot = await save({ ...snapshot, projectUpdate: update });
@@ -119,6 +117,18 @@ export async function synchronizeExecutionSetProject(
       update.status === "preflighting" ||
       Boolean(update.preflightFailure) ||
       Boolean(update.preflightFailures?.length);
+    const active = update.projectContext.members;
+    const known = new Set([
+      ...active.map((member) => member.memberId),
+      ...snapshot.repositories
+        .filter((repo) =>
+          active.some((member) => {
+            const child = relative(repo.repositoryRoot, resolve(member.sourcePath));
+            return !isAbsolute(child) && child !== ".." && !child.startsWith(`..${sep}`);
+          }),
+        )
+        .map((repo) => repo.id),
+    ]);
     const candidate = await createExecutionSetPreparation(
       ports,
       persistCandidate,
@@ -126,16 +136,23 @@ export async function synchronizeExecutionSetProject(
       {
         ...snapshot,
         ...update,
-        repositories: replan ? executionSetRepositoryPlans(snapshot) : update.repositories,
+        projectContext: { ...update.projectContext, members: active },
+        activeMemberIds: undefined,
+        repositories: replan ? snapshot.repositories : update.repositories,
         // 原来的 main/tag 可能已前进；追加成员只复用冻结 commit，不能按旧符号重新选基线。
-        baseRefs: {
-          ...snapshot.baseRefs,
-          ...Object.fromEntries(
-            snapshot.repositories.flatMap((repository) =>
-              [repository.id, ...repository.memberIds].map((id) => [id, repository.baseRef]),
+        baseRefs: Object.fromEntries(
+          Object.entries({
+            ...snapshot.baseRefs,
+            ...Object.fromEntries(
+              snapshot.repositories.flatMap((repository) =>
+                [repository.id, ...repository.memberIds].map((id) => [id, repository.baseRef]),
+              ),
             ),
-          ),
-        },
+          }).filter(([id]) => known.has(id)),
+        ),
+        branchNames: Object.fromEntries(
+          Object.entries(snapshot.branchNames ?? {}).filter(([id]) => known.has(id)),
+        ),
         projectUpdate: undefined,
         forkSource: undefined,
       },
@@ -174,8 +191,31 @@ export async function synchronizeExecutionSetProject(
           });
       snapshot = await save({
         ...snapshot,
-        projectContext: candidate.projectContext,
-        repositories: candidate.repositories,
+        projectContext: {
+          ...candidate.projectContext,
+          members: [
+            ...candidate.projectContext.members,
+            ...snapshot.projectContext.members.filter(
+              (member) =>
+                !candidate.projectContext.members.some((next) => next.memberId === member.memberId),
+            ),
+          ],
+        },
+        activeMemberIds: candidate.projectContext.members.map((member) => member.memberId),
+        repositories: [
+          ...candidate.repositories.map((repo) => ({
+            ...repo,
+            memberIds: [
+              ...new Set([
+                ...repo.memberIds,
+                ...(snapshot.repositories.find((old) => old.id === repo.id)?.memberIds ?? []),
+              ]),
+            ],
+          })),
+          ...snapshot.repositories.filter(
+            (repo) => !candidate.repositories.some((next) => next.id === repo.id),
+          ),
+        ],
         projectUpdate: undefined,
         error: undefined,
       });

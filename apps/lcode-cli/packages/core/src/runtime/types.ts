@@ -333,6 +333,8 @@ export interface AgentRuntimeDeps {
   onProjectExecutionPortReady?: (port: ExecutionPort) => void;
   /** 派生 actor 只继承父轮已固定的范围，不读取项目最新定义。 */
   inheritedProjectContext?: import("@lcode/shared").ProjectContextSnapshot;
+  /** 原 Host 冷恢复物化范围，仅用于恢复 Hook；后续用户输入仍重新准入。 */
+  resumeProjectContext?: import("@lcode/shared").ProjectContextSnapshot;
   projectNativeCall?: (request: ProjectNativeRequest) => Promise<ProjectNativeResult>;
   resolveGitAccount?: (
     operation: import("@lcode/shared").GitAccountOperation,
@@ -352,6 +354,7 @@ export interface AgentRuntimeDeps {
       sessionId: string;
       turnId: string;
       signal: AbortSignal;
+      projectContext?: import("@lcode/shared").ProjectContextSnapshot;
     }): Promise<{ release(): Promise<void> }>;
   };
   agentTelemetry?: AgentExecutionTelemetryPort;

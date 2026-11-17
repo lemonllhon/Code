@@ -157,6 +157,7 @@ export interface LCodeAppOptions {
   mcpPortFactory?: (input: { workingDirectory?: string }) => McpPort;
   permissionBroker?: PermissionBrokerPort;
   checkoutExecutionPort?: AgentRuntimeDeps["checkoutExecutionPort"];
+  resumeProjectContext?: AgentRuntimeDeps["resumeProjectContext"];
   eventSink?: SessionEventSink;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform | string;

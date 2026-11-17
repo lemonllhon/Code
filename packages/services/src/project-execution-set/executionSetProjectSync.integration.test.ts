@@ -2,80 +2,10 @@ import assert from "node:assert/strict";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { projectContextForDefinition } from "@lcode/shared";
-import { executionSetFixture } from "./adapters/testFixture.js";
+import { executionSetRepositoryPlans } from "@lcode/shared";
+import { setupProjectSync as setup } from "./adapters/projectSyncFixture.js";
 import { createProjectExecutionSetService } from "./node.js";
 import { createWorktreeService } from "../worktree/node.js";
-
-async function setup(
-  t: Parameters<typeof executionSetFixture>[0],
-  beforePrepare?: (f: Awaited<ReturnType<typeof executionSetFixture>>) => Promise<void>,
-) {
-  const f = await executionSetFixture(t);
-  await beforePrepare?.(f);
-  const origin = { workspacePath: f.repositories[0]! };
-  const context = (paths = f.repositories, revision = 1) =>
-    projectContextForDefinition(
-      {
-        id: "project",
-        name: "Project",
-        revision,
-        primaryFolderPath: origin.workspacePath,
-        sourceFolderPaths: paths,
-        members: paths.map((path, i) => ({
-          id: `member-${i}`,
-          path,
-          label: "",
-          description: "",
-          role: "",
-          enabled: true,
-        })),
-      },
-      origin,
-    );
-  const options = {
-    dataDir: join(f.root, "sets"),
-    worktrees: f.worktrees,
-    stopSessions: async (s: { sessions: Array<{ sessionId: string }> }) => ({
-      stopped: true as const,
-      sessionIds: s.sessions.map((s) => s.sessionId),
-    }),
-  };
-  const owner = createProjectExecutionSetService(options);
-  const set = await owner.prepare({
-    operationId: "create",
-    name: "Feature",
-    projectContext: context(),
-    baseRefs: Object.fromEntries(context().members.map((member) => [member.memberId, "main"])),
-  });
-  assert.equal(set.status, "ready", set.error);
-  const target = { ...origin, executionSetId: set.id, sessionId: "old" };
-  const scope = { ...origin, executionSetId: set.id };
-  await owner.attachSession({ ...target, operationId: "old" });
-  await owner.attachSession({ ...target, sessionId: "sibling", operationId: "sibling" });
-  const addRepository = async () => {
-    await f.command(f.root, "init", "--initial-branch=main", "edge");
-    const edge = join(f.root, "edge");
-    await f.command(edge, "config", "user.name", "Fixture");
-    await f.command(edge, "config", "user.email", "fixture@example.invalid");
-    await writeFile(join(edge, "edge.txt"), "edge");
-    await f.command(edge, "add", ".");
-    await f.command(edge, "commit", "-m", "edge");
-    return edge;
-  };
-  return {
-    ...f,
-    worktreeOptions: f.options,
-    origin,
-    context,
-    options,
-    owner,
-    set,
-    target,
-    scope,
-    addRepository,
-  };
-}
 
 test("old and new chats transparently gain a third worktree without touching existing edits", async (t) => {
   const f = await setup(t);
@@ -208,7 +138,7 @@ test("same-repository additions reuse binding and missing or changed members nev
   assert.ok(member);
 });
 
-test("tracked subfolder additions reuse original worktree and project removal does not drop prior members", async (t) => {
+test("tracked subfolders share a binding and removed members leave the active plan", async (t) => {
   const f = await setup(t, async (f) => {
     const repo = f.repositories[0]!;
     await mkdir(join(repo, "shared"));
@@ -232,10 +162,11 @@ test("tracked subfolder additions reuse original worktree and project removal do
     ...f.target,
     projectContext: f.context([f.repositories[0]!], 3),
   });
-  assert.equal(removed.projectContext.members.length, 3);
+  assert.equal(removed.activeMemberIds?.length, 1);
+  assert.equal((await f.owner.resolveContext(f.target)).context.members.length, 1);
   assert.deepEqual(
-    removed.repositories.map((r) => r.bindingId),
-    next.repositories.map((r) => r.bindingId),
+    executionSetRepositoryPlans(removed).map((r) => r.bindingId),
+    next.repositories.filter((r) => r.repositoryRoot === f.repositories[0]).map((r) => r.bindingId),
   );
   const mixed = f.context([...f.repositories, child], 4);
   mixed.members[2]!.workspaceIdentity = "foreign-device";

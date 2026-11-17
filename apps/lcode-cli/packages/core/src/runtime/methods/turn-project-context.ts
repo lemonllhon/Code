@@ -8,7 +8,7 @@ import { prepareProjectFilesystemMcp } from "./project-filesystem-mcp.js";
 /** 原生工具只使用 admission 固定的范围，历史 workspaceRoot 与本轮默认 cwd 分离。 */
 export async function prepareTurnProjectContext(
   runtime: AgentRuntimeInternal,
-  intent: TurnInputIntentMetadata | undefined,
+  intent: Pick<TurnInputIntentMetadata, "projectContext"> | undefined,
   signal: AbortSignal,
   traceContext?: TraceContext,
   options?: { preserveCurrentScope?: boolean },

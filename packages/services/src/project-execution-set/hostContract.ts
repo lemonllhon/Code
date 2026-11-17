@@ -19,13 +19,23 @@ export interface ProjectExecutionSetHostActions {
     },
   ): Promise<ExecutionSetSnapshot>;
   attachSession(
-    request: WorktreeScope & { executionSetId: string; sessionId: string; operationId: string },
+    request: WorktreeScope & {
+      executionSetId: string;
+      sessionId: string;
+      operationId: string;
+      projectContext?: ProjectContextSnapshot;
+    },
   ): Promise<ExecutionSetRef>;
   resolveContext(
-    request: WorktreeScope & { executionSetId: string; sessionId: string },
+    request: WorktreeScope & { executionSetId: string; sessionId: string; metadataOnly?: true },
   ): Promise<{ reference: ExecutionSetRef; context: ProjectContextSnapshot }>;
   acquireExecution(
-    request: WorktreeScope & { executionSetId: string; sessionId: string; ownerId: string },
+    request: WorktreeScope & {
+      executionSetId: string;
+      sessionId: string;
+      ownerId: string;
+      projectContext?: ProjectContextSnapshot;
+    },
     permits?: Pick<IWorktreeHostService, "acquireCheckout" | "releaseCheckout">,
   ): Promise<CheckoutLease[]>;
 }

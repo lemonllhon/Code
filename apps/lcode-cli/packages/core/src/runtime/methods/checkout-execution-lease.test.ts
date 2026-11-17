@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SessionId } from "@lcode/contracts";
+import { projectContextForDefinition, type ProjectContextSnapshot } from "@lcode/shared";
 import { InMemoryRuntimeTaskRegistry } from "../../runtime-task/registry.js";
 import { acquireCheckoutExecutionLease } from "./checkout-execution-lease.js";
 
@@ -42,6 +43,51 @@ test("checkout lease remains held for background writers and is reused by the ne
   assert.equal(released, 0);
   await next?.release();
   assert.equal(released, 1);
+});
+
+test("changed frozen scopes acquire their own permits while previous background writers retain theirs", async () => {
+  const initial = projectContextForDefinition(
+    { id: "p", name: "Project", primaryFolderPath: "/a", sourceFolderPaths: ["/a", "/b"] },
+    { workspacePath: "/a" },
+  );
+  const requests: ProjectContextSnapshot[] = [];
+  let released = 0;
+  const registry = new InMemoryRuntimeTaskRegistry();
+  const runtime = {
+    sessionId: "s" as SessionId,
+    runtimeTaskRegistry: registry,
+    projectContextForTools: initial,
+    checkoutExecutionPort: {
+      acquire: async (request: { projectContext?: ProjectContextSnapshot }) => {
+        requests.push(request.projectContext!);
+        return {
+          release: async () => {
+            released++;
+          },
+        };
+      },
+    },
+  };
+  const old = await acquireCheckoutExecutionLease(runtime, "old", new AbortController().signal);
+  registry.register({ taskId: "background", type: "local_agent", status: "running" } as never);
+  await old?.release();
+  const nextScope = { ...initial, revision: 2, members: [initial.members[0]!] };
+  const next = await acquireCheckoutExecutionLease(
+    runtime,
+    "next",
+    new AbortController().signal,
+    nextScope,
+  );
+  assert.deepEqual(
+    requests,
+    [initial, nextScope],
+    "use the input snapshot rather than previous runtime tool scope",
+  );
+  await next?.release();
+  assert.equal(released, 0);
+  registry.update("background", (task) => ({ ...task, status: "completed" }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(released, 2);
 });
 
 test("checkout lease releases when the last background writer settles without another turn", async () => {

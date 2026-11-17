@@ -23,6 +23,9 @@ lifecycle, checkout coordinator and store. Durable consumer receipts prevent arc
 until the trusted execution-set owner supplies stop evidence. Legacy session preparation,
 alias lookup and the public RPC whitelist retain their boundaries; independent worktree owners
 may register chat aliases, while execution-set bindings cannot be adopted through parentBinding.
+Host-only getOwnedBinding metadataOnly reads verify the original owner and persisted mapping
+without asserting checkout health. This mode authorizes project synchronization after external
+deletion; execution and lifecycle callers retain readiness checks by default.
 
 Git absence is a typed `LCODE_GIT_NOT_AVAILABLE` dependency failure. Checkout permit
 canonicalization alone may recover it by resolving the actual directory and nearest
