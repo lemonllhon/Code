@@ -8,6 +8,7 @@ export async function createGitHttpFixture(
   binary: string,
   directory: string,
   authorization: string,
+  options?: { disconnectAfterAuthentication?(): boolean },
 ) {
   const requests: { path: string; authorization: string | undefined }[] = [];
   const server = createServer(async (req, res) => {
@@ -16,6 +17,10 @@ export async function createGitHttpFixture(
     if (req.headers.authorization !== authorization) {
       res.writeHead(401, { "WWW-Authenticate": "Basic realm=fixture" });
       res.end();
+      return;
+    }
+    if (options?.disconnectAfterAuthentication?.()) {
+      req.socket.destroy();
       return;
     }
     const chunks: Buffer[] = [];

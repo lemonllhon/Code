@@ -139,3 +139,139 @@ test("Real UI/Agent Git sends a rejected system credential once, survives Host r
   assert.equal(JSON.parse(values.get("git-management:v1")!).systemCredentialAttempts.length, 0);
   assert.ok(!JSON.stringify(await owner.getSnapshot()).includes("attemptId"));
 });
+
+test("Real Git push recovers from legacy pending receipts and authenticated network resets without rebinding", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lcode-git-network-recovery-"));
+  const raw = createGitCommandProvider(),
+    values = new Map<string, string>();
+  const git = async (args: string[]) => {
+    const result = await raw.run({ cwd: home, args });
+    assert.equal(result.exitCode, 0, result.stderr);
+    return result;
+  };
+  await git(["init", "--bare", "--template=", "--initial-branch=main", "remote.git"]);
+  await git(["--git-dir=remote.git", "config", "http.receivepack", "true"]);
+  await git(["init", "--template=", "--initial-branch=main"]);
+  await writeFile(join(home, "example.txt"), "fixture\n");
+  await git(["add", "-f", "example.txt"]);
+  await git([
+    "-c",
+    "user.name=Fixture",
+    "-c",
+    "user.email=fixture@example.invalid",
+    "commit",
+    "-m",
+    "fixture",
+  ]);
+  let disconnected = true;
+  const expected = "Basic " + Buffer.from("fixture:fixture-correct").toString("base64");
+  const server = await createGitHttpFixture((await raw.resolveGitBinary())!, home, expected, {
+    disconnectAfterAuthentication: () => disconnected,
+  });
+  t.after(() => server.close());
+  const url = server.url + "/remote.git";
+  await git(["remote", "add", "origin", url]);
+  const script = join(home, "credential.cjs"),
+    globalConfig = join(home, "gitconfig");
+  await writeFile(
+    script,
+    "if(process.argv.at(-1)==='get')process.stdout.write('username=fixture\\npassword=fixture-correct\\n\\n')",
+  );
+  const quote = (value: string) => "'" + value.replaceAll("\\", "/").replaceAll("'", "'\\''") + "'";
+  await git([
+    "config",
+    "--file",
+    globalConfig,
+    "credential.helper",
+    `!${quote(process.execPath)} ${quote(script)}`,
+  ]);
+  const previous = {
+    global: process.env.GIT_CONFIG_GLOBAL,
+    system: process.env.GIT_CONFIG_NOSYSTEM,
+  };
+  process.env.GIT_CONFIG_GLOBAL = globalConfig;
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
+  t.after(() => {
+    if (previous.global === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = previous.global;
+    if (previous.system === undefined) delete process.env.GIT_CONFIG_NOSYSTEM;
+    else process.env.GIT_CONFIG_NOSYSTEM = previous.system;
+  });
+  const owner = createGitManagementService({
+    home,
+    lockPath: join(home, "profile"),
+    detectionCommand: null,
+    credentialMetadataRunner: null,
+    credentials: {
+      load: async (key) => values.get(key) ?? null,
+      save: async (key, value) => {
+        values.set(key, value);
+      },
+      delete: async (key) => {
+        values.delete(key);
+      },
+    },
+  });
+  t.after(() => owner.dispose());
+  const profile = await owner.mutate({
+    type: "save",
+    expectedRevision: "empty",
+    account: {
+      name: "Fixture",
+      provider: "server",
+      serverUrl: server.url,
+      username: "fixture",
+      auth: "system",
+      privateKeyPath: "",
+    },
+  });
+  const legacy = JSON.parse(values.get("git-management:v1")!);
+  legacy.systemCredentialAttempts = [
+    { server: server.url, username: "fixture", id: "00000000-0000-4000-8000-000000000001" },
+  ];
+  values.set("git-management:v1", JSON.stringify(legacy));
+  const managed = () =>
+    createManagedGitCommand(owner).run({
+      cwd: home,
+      args: ["push", "--", "origin", "HEAD:refs/heads/main"],
+    });
+  const resolver = createHostGitCredentialResolver(owner, async () => [home]);
+  const agent = async () => {
+    const helper = createGitCredentialHelper((input) =>
+      resolver(
+        { workspacePath: home, workspaceKey: home },
+        { ...input, workspace: { workspacePath: home, workspaceKey: home }, sessionId: "fixture" },
+      ),
+    );
+    try {
+      const env = await helper.environment(process.env);
+      return await raw.run({ cwd: home, args: ["push", "origin", "HEAD:refs/heads/main"], env });
+    } finally {
+      await helper.close();
+    }
+  };
+  for (const run of [managed, agent]) {
+    disconnected = true;
+    const before = server.requests.length;
+    const failed = await run();
+    assert.notEqual(failed.exitCode, 0);
+    assert.ok(
+      server.requests.slice(before).some((request) => request.authorization === expected),
+      "Credentials reached the isolated server before its simulated network reset",
+    );
+    assert.equal(JSON.parse(values.get("git-management:v1")!).systemCredentialAttempts.length, 0);
+    disconnected = false;
+    const success = await run();
+    assert.equal(success.exitCode, 0, success.stderr);
+    assert.ok(!JSON.stringify(success).includes("fixture-correct"));
+    assert.equal(
+      (await owner.getSnapshot()).revision,
+      profile.revision,
+      "No account save/bind is needed to recover",
+    );
+  }
+  assert.equal(
+    (await git(["--git-dir=remote.git", "rev-parse", "main"])).stdout.trim(),
+    (await git(["rev-parse", "HEAD"])).stdout.trim(),
+  );
+});

@@ -75,3 +75,59 @@ test("Malformed private requests and unavailable capabilities do not invoke auth
     "error",
   );
 });
+
+test("Settlement validates receipts and stale credential delivery releases only its own pending receipt", async () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const seen: string[] = [];
+  let active = true;
+  for (const operation of ["approve", "reject", "release"]) {
+    const options = {
+      isActive: () => true,
+      resolve: async () => {
+        seen.push(operation);
+        return { kind: "ack" as const };
+      },
+    };
+    assert.equal(
+      (await handleGitCredentialRequest({ ...request, operation }, workspace, options)).kind,
+      "error",
+    );
+    assert.equal(
+      (
+        await handleGitCredentialRequest(
+          { ...request, operation, attemptId: id, transport: "ssh" },
+          workspace,
+          options,
+        )
+      ).kind,
+      "error",
+    );
+    assert.equal(
+      (
+        await handleGitCredentialRequest(
+          { ...request, operation, attemptId: id },
+          workspace,
+          options,
+        )
+      ).kind,
+      "ack",
+    );
+  }
+  assert.deepEqual(seen, ["approve", "reject", "release"]);
+  const result = await handleGitCredentialRequest(request, workspace, {
+    isActive: () => active,
+    resolve: async (_scope, input) => {
+      if (input.operation === "release") {
+        assert.equal(input.attemptId, id);
+        assert.equal(new URL(input.url).username, "fixture");
+        seen.push("stale-release");
+        return { kind: "ack" };
+      }
+      active = false;
+      return { kind: "http", username: "fixture", password: "fixture-private", attemptId: id };
+    },
+  });
+  assert.equal(result.kind, "error");
+  assert.equal(seen.at(-1), "stale-release");
+  assert.ok(!JSON.stringify(result).includes("fixture-private"));
+});

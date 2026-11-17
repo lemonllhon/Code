@@ -60,12 +60,14 @@ export const gitCredentialRequestSchema = z
     cwd: z.string().min(1).max(8192),
     url,
     transport: z.enum(["http", "ssh"]),
-    operation: z.enum(["get", "approve"]).optional(),
+    operation: z.enum(["get", "approve", "reject", "release"]).optional(),
     attemptId: z.string().uuid().optional(),
   })
   .strict()
   .refine((v) =>
-    v.operation === "approve" ? v.transport === "http" && Boolean(v.attemptId) : !v.attemptId,
+    v.operation && v.operation !== "get"
+      ? v.transport === "http" && Boolean(v.attemptId)
+      : !v.attemptId,
   );
 const privateText = z
   .string()

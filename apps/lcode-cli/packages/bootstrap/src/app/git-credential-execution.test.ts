@@ -59,9 +59,11 @@ test("Git in argv, shell and git -C uses the private helper without exposing cre
 
 test("Helper capabilities, teardown and background execution preserve their boundaries", async () => {
   const calls: ExecutionRequest[] = [];
+  let inspect: ((request: ExecutionRequest) => Promise<void>) | undefined;
   const base = {
     run: async (request: ExecutionRequest) => {
       calls.push(request);
+      await inspect?.(request);
       return {};
     },
     close: async () => {
@@ -69,7 +71,7 @@ test("Helper capabilities, teardown and background execution preserve their boun
     },
     runBashWithBackgroundLifecycle: async (request: ExecutionRequest) => {
       calls.push(request);
-      return {};
+      return { kind: "foreground", result: {} };
     },
     getBackgroundTask: async () => undefined,
     cancelBackgroundTask: async () => undefined,
@@ -79,22 +81,33 @@ test("Helper capabilities, teardown and background execution preserve their boun
     lookups++;
     return { kind: "error", error: "git-account-selection-required" };
   });
+  inspect = async (request) => {
+    const env = request.env!.set!,
+      endpoint = env.LCODE_GIT_HELPER_ENDPOINT!;
+    assert.equal(lookups, 0);
+    const denied = await fetch(endpoint, { method: "POST", body: "{}" });
+    assert.equal(denied.status, 403);
+    const result = await fetch(endpoint, {
+      method: "POST",
+      headers: { authorization: "Bearer " + env.LCODE_GIT_HELPER_CAPABILITY },
+      body: JSON.stringify({
+        cwd: process.cwd(),
+        url: "https://example.invalid/repo.git",
+        transport: "http",
+      }),
+    });
+    assert.deepEqual(await result.json(), {
+      kind: "error",
+      error: "git-account-selection-required",
+    });
+    const helperPath = env.GIT_CONFIG_VALUE_1!.match(/'([^']+helper\.cjs)'/)?.[1];
+    assert.ok(helperPath);
+    const source = await readFile(helperPath, "utf8");
+    assert.ok(!source.includes(env.LCODE_GIT_HELPER_CAPABILITY!));
+  };
   await port.run({ cwd: process.cwd(), command: { mode: "argv", file: "git", args: ["status"] } });
-  const env = calls[0]!.env!.set!,
-    endpoint = env.LCODE_GIT_HELPER_ENDPOINT!;
-  assert.equal(lookups, 0);
-  const denied = await fetch(endpoint, { method: "POST", body: "{}" });
-  assert.equal(denied.status, 403);
-  const result = await fetch(endpoint, {
-    method: "POST",
-    headers: { authorization: "Bearer " + env.LCODE_GIT_HELPER_CAPABILITY },
-    body: JSON.stringify({
-      cwd: process.cwd(),
-      url: "https://example.invalid/repo.git",
-      transport: "http",
-    }),
-  });
-  assert.deepEqual(await result.json(), { kind: "error", error: "git-account-selection-required" });
+  const endpoint = calls[0]!.env!.set!.LCODE_GIT_HELPER_ENDPOINT!;
+  await assert.rejects(fetch(endpoint, { method: "POST" }));
   assert.ok(
     port.runBashWithBackgroundLifecycle && port.getBackgroundTask && port.cancelBackgroundTask,
   );
@@ -103,15 +116,90 @@ test("Helper capabilities, teardown and background execution preserve their boun
     { mode: "foreground" } as never,
   );
   assert.equal(calls.length, 2);
-  assert.equal(calls[1]!.env!.set!.LCODE_GIT_HELPER_ENDPOINT, endpoint);
-  const helperCommand = env.GIT_CONFIG_VALUE_1!;
-  const helperPath = helperCommand.match(/'([^']+helper\.cjs)'/)?.[1];
-  assert.ok(helperPath);
-  const source = await readFile(helperPath, "utf8");
-  assert.ok(!source.includes(env.LCODE_GIT_HELPER_CAPABILITY!));
+  assert.notEqual(calls[1]!.env!.set!.LCODE_GIT_HELPER_ENDPOINT, endpoint);
   await assert.rejects(port.close!(), /fixture-close-failed/);
   await assert.rejects(fetch(endpoint, { method: "POST" }));
   await assert.rejects(port.run(calls[0]!));
+});
+
+test("Pending credentials settle per command and background cancellation waits for process completion", async () => {
+  const calls: string[] = [];
+  let environment: Record<string, string> = {};
+  let complete!: (snapshot: unknown) => void;
+  const completion = new Promise((resolve) => {
+    complete = resolve;
+  });
+  const issue = async (request: ExecutionRequest) => {
+    environment = request.env!.set!;
+    const response = await fetch(environment.LCODE_GIT_HELPER_ENDPOINT!, {
+      method: "POST",
+      headers: { authorization: "Bearer " + environment.LCODE_GIT_HELPER_CAPABILITY },
+      body: JSON.stringify({
+        cwd: request.cwd,
+        url: "https://fixture@example.invalid/repo.git",
+        transport: "http",
+      }),
+    });
+    assert.equal((await response.json()).kind, "http");
+  };
+  const base = {
+    run: async (request: ExecutionRequest) => {
+      await issue(request);
+      throw new Error("fixture-connection-reset");
+    },
+    start: async (request: ExecutionRequest) => {
+      await issue(request);
+      return { taskId: "background", status: "running", startedAt: new Date() };
+    },
+    waitForBackgroundTask: () => completion,
+    cancelBackgroundTask: async () => ({
+      taskId: "background",
+      status: "cancelled",
+      startedAt: new Date(),
+    }),
+    getBackgroundTask: async () => ({
+      taskId: "background",
+      status: "cancelled",
+      startedAt: new Date(),
+    }),
+    close: async () => {},
+  } as unknown as ExecutionPort;
+  const port = createGitCredentialExecutionPort(base, async (input) => {
+    calls.push(input.operation ?? "get");
+    return input.operation === "release"
+      ? { kind: "ack" }
+      : {
+          kind: "http",
+          username: "fixture",
+          password: "fixture-only",
+          attemptId: "00000000-0000-4000-8000-000000000001",
+        };
+  });
+  try {
+    const request: ExecutionRequest = {
+      cwd: process.cwd(),
+      command: { mode: "argv", file: "git", args: ["fetch"] },
+    };
+    await assert.rejects(port.run(request), /fixture-connection-reset/);
+    assert.deepEqual(calls, ["get", "release"]);
+    await port.start!(request);
+    const endpoint = environment.LCODE_GIT_HELPER_ENDPOINT!;
+    await port.cancelBackgroundTask!("background");
+    await port.getBackgroundTask!("background");
+    assert.deepEqual(calls, ["get", "release", "get"]);
+    assert.equal((await fetch(endpoint, { method: "POST" })).status, 403);
+    complete({
+      taskId: "background",
+      status: "cancelled",
+      startedAt: new Date(),
+      result: { exitCode: 130, stdout: "", stderr: "", durationMs: 1 },
+    });
+    await port.waitForBackgroundTask!("background");
+    assert.deepEqual(calls, ["get", "release", "get", "release"]);
+    await assert.rejects(fetch(endpoint, { method: "POST" }));
+  } finally {
+    await port.close!();
+  }
 });
 
 test("SSH routes the actual host/port/path and preserves custom commands with quoted key paths", async (t) => {

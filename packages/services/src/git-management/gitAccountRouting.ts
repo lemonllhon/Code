@@ -371,11 +371,12 @@ export function createGitAccountRouting(options: {
       lifecycle: GitCredentialLifecycle = {},
     ): Promise<GitCredentialResult> {
       const url = gitAuthenticationUrl(value);
-      if (lifecycle.operation === "approve")
-        return options.systemCredentials.approve(
+      if (lifecycle.operation && lifecycle.operation !== "get")
+        return options.systemCredentials.settle(
           value,
           decodeURIComponent(url.username),
           lifecycle.attemptId ?? "",
+          lifecycle.operation,
         );
       const auth = lifecycle.authentication
         ? await options.authenticate(value, lifecycle.authentication)

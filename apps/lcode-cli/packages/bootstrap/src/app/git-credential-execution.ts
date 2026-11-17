@@ -1,17 +1,36 @@
-import type { ExecutionPort, ExecutionRequest } from "@lcode/contracts";
+import type {
+  ExecutionPort,
+  ExecutionRequest,
+  BackgroundExecutionSnapshot,
+} from "@lcode/contracts";
 import { createGitCredentialHelper, type GitCredentialResolver } from "@lcode/provider-node/git";
 export type { GitCredentialResolver } from "@lcode/provider-node/git";
 
-/** 仅适配原执行端口的子进程，不新增 writer、命令改写或重试。 */
+/** 仅适配原执行端口；每条命令独占 helper，生命周期跟随真实进程而非整个 Agent。 */
 export function createGitCredentialExecutionPort(
   base: ExecutionPort,
   resolve: GitCredentialResolver,
   processEnv: NodeJS.ProcessEnv = process.env,
 ): ExecutionPort {
-  const helper = createGitCredentialHelper(resolve);
+  type Helper = ReturnType<typeof createGitCredentialHelper>;
+  const helpers = new Set<Helper>();
+  const background = new Map<string, Helper>();
   let closing = false,
     closePromise: Promise<void> | undefined;
-  const prepare = async (request: ExecutionRequest) => {
+  const create = () => {
+    if (closing) throw new Error("Git authentication execution port is closing");
+    const helper = createGitCredentialHelper(resolve);
+    helpers.add(helper);
+    return helper;
+  };
+  const release = async (helper: Helper) => {
+    try {
+      await helper.close();
+    } finally {
+      helpers.delete(helper);
+    }
+  };
+  const prepare = async (request: ExecutionRequest, helper: Helper) => {
     if (closing) throw new Error("Git authentication execution port is closing");
     const source: NodeJS.ProcessEnv = request.env?.base === "empty" ? {} : { ...processEnv };
     for (const key of request.env?.unset ?? []) delete source[key];
@@ -33,45 +52,113 @@ export function createGitCredentialExecutionPort(
       },
     };
   };
+  const settleBackground = async (
+    id: string,
+    snapshot: BackgroundExecutionSnapshot | undefined,
+  ) => {
+    // 原执行器会先标 cancelled 再中止进程；只有实际结果才能证明该命令不再使用认证通道。
+    if (!snapshot?.result) return;
+    const helper = background.get(id);
+    if (!helper) return;
+    await release(helper);
+    if (background.get(id) === helper) background.delete(id);
+  };
+  const track = (id: string, helper: Helper) => {
+    background.set(id, helper);
+    // 中文依据：转后台不是结束；按原执行器的完成证明结算认证，不用超时猜测，也不依赖用户轮询。
+    if (base.waitForBackgroundTask)
+      void base
+        .waitForBackgroundTask(id)
+        .then(
+          (snapshot) => settleBackground(id, snapshot),
+          () => {},
+        )
+        .catch(() => {});
+  };
   const port: ExecutionPort = {
     async run(request, options) {
       options?.signal?.throwIfAborted();
-      const next = await prepare(request);
-      options?.signal?.throwIfAborted();
-      return base.run(next, options);
+      const helper = create();
+      try {
+        const next = await prepare(request, helper);
+        options?.signal?.throwIfAborted();
+        const result = await base.run(next, options);
+        await release(helper);
+        return result;
+      } catch (error) {
+        await release(helper).catch(() => {});
+        throw error;
+      }
     },
     close() {
       if (closePromise) return closePromise;
       closing = true;
       return (closePromise = (async () => {
+        let baseFailure: { error: unknown } | undefined;
         try {
           await base.close?.();
-        } finally {
-          // 原执行器关闭异常也必须撤销认证通道，同时保留原异常供恢复边界处理。
-          await helper.close();
+        } catch (error) {
+          baseFailure = { error };
         }
+        // 先等原执行器关闭进程；结算失败也不能遗留其它通道，原关闭异常仍保留。
+        const results = await Promise.allSettled([...helpers].map(release));
+        background.clear();
+        if (baseFailure) throw baseFailure.error;
+        const failure = results.find((result) => result.status === "rejected");
+        if (failure?.status === "rejected") throw failure.reason;
       })());
     },
   };
   if (base.start)
     port.start = async (request, options) => {
       options?.signal?.throwIfAborted();
-      const next = await prepare(request);
-      options?.signal?.throwIfAborted();
-      return base.start!(next, options);
+      const helper = create();
+      try {
+        const next = await prepare(request, helper);
+        options?.signal?.throwIfAborted();
+        const task = await base.start!(next, options);
+        track(task.taskId, helper);
+        return task;
+      } catch (error) {
+        await release(helper).catch(() => {});
+        throw error;
+      }
     };
   if (base.runBashWithBackgroundLifecycle)
     port.runBashWithBackgroundLifecycle = async (request, lifecycle, options) => {
       options?.signal?.throwIfAborted();
-      const next = await prepare(request);
-      options?.signal?.throwIfAborted();
-      return base.runBashWithBackgroundLifecycle!(next, lifecycle, options);
+      const helper = create();
+      try {
+        const next = await prepare(request, helper);
+        options?.signal?.throwIfAborted();
+        const result = await base.runBashWithBackgroundLifecycle!(next, lifecycle, options);
+        if (result.kind === "backgrounded") track(result.task.taskId, helper);
+        else await release(helper);
+        return result;
+      } catch (error) {
+        await release(helper).catch(() => {});
+        throw error;
+      }
     };
-  if (base.getBackgroundTask) port.getBackgroundTask = (id) => base.getBackgroundTask!(id);
+  if (base.getBackgroundTask)
+    port.getBackgroundTask = async (id) => {
+      const snapshot = await base.getBackgroundTask!(id);
+      await settleBackground(id, snapshot);
+      return snapshot;
+    };
   if (base.waitForBackgroundTask)
-    port.waitForBackgroundTask = (id, options) => base.waitForBackgroundTask!(id, options);
+    port.waitForBackgroundTask = async (id, options) => {
+      const snapshot = await base.waitForBackgroundTask!(id, options);
+      await settleBackground(id, snapshot);
+      return snapshot;
+    };
   if (base.readBackgroundBashOutput)
     port.readBackgroundBashOutput = (id, session) => base.readBackgroundBashOutput!(id, session);
-  if (base.cancelBackgroundTask) port.cancelBackgroundTask = (id) => base.cancelBackgroundTask!(id);
+  if (base.cancelBackgroundTask)
+    port.cancelBackgroundTask = async (id) => {
+      const snapshot = await base.cancelBackgroundTask!(id);
+      await settleBackground(id, snapshot);
+      return snapshot;
+    };
   return port;
 }

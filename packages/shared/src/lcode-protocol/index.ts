@@ -3765,6 +3765,7 @@ export const lcodeProtocolMethods = {
   worktreeGetBinding: "worktree/getBinding",
   checkoutAcquireWriter: "checkout/acquireWriter",
   checkoutReleaseWriter: "checkout/releaseWriter",
+  // 私有 HTTP 凭证的 approve/reject/release 均携带原尝试编号，结算不能泄漏秘密或重放 Git。
   gitCredential: "git/credential",
   gitContext: "git/context",
   gitAccount: "git/account",

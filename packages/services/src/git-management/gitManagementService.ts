@@ -196,6 +196,7 @@ export function createGitManagementService(options: {
         await routing.getRepositoryContextSnapshot(request),
       ),
     dispose: () => {
+      systemCredentials.dispose();
       authorization.dispose();
       oauthNetwork?.dispose();
     },

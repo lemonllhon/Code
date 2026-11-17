@@ -42,6 +42,7 @@ export function createGitCredentialHelper(
         file: string;
         endpoint: string;
         capability: string;
+        release(): Promise<void>;
       }>
     | undefined;
   const start = () =>
@@ -52,85 +53,94 @@ export function createGitCredentialHelper(
       await writeFile(file, gitCredentialHelperSource, { mode: 0o600, flag: "wx" });
       // 只保存本桥实际发出的尝试编号；Git 的 store 不能伪造另一个账号的成功回报。
       const issued = new Map<string, { attemptId: string; cwd: string; url: string }>();
+      const requests = new Set<Promise<void>>();
       const credentialKey = (value: string) => {
         const url = new URL(value);
         url.username = decodeURIComponent(url.username).toLowerCase();
         url.password = "";
         return url.href;
       };
-      const server = createServer(async (req, res) => {
-        res.setHeader("cache-control", "no-store");
-        const expected = Buffer.from("Bearer " + capability),
-          actual = Buffer.from(req.headers.authorization ?? "");
-        if (
-          req.method !== "POST" ||
-          req.url !== "/credential" ||
-          req.headers.origin ||
-          actual.length !== expected.length ||
-          !timingSafeEqual(actual, expected)
-        ) {
-          res.writeHead(403).end();
-          return;
-        }
-        try {
-          let text = "";
-          for await (const chunk of req) {
-            text += chunk;
-            if (text.length > 32768) throw new Error("git-account-helper-unavailable");
-          }
-          const input = JSON.parse(text);
+      const server = createServer((req, res) => {
+        const task = (async () => {
+          res.setHeader("cache-control", "no-store");
+          const expected = Buffer.from("Bearer " + capability),
+            actual = Buffer.from(req.headers.authorization ?? "");
           if (
-            typeof input.cwd !== "string" ||
-            input.cwd.length > 8192 ||
-            typeof input.url !== "string" ||
-            input.url.length > 8192 ||
-            !["http", "ssh"].includes(input.transport) ||
-            [...input.url].some((char) => char.charCodeAt(0) < 32)
-          )
-            throw new Error("git-account-helper-unavailable");
-          if (input.operation === "approve" || input.operation === "reject") {
-            if (input.transport !== "http") throw new Error("git-account-helper-unavailable");
-            const key = credentialKey(input.url),
-              attempt = issued.get(key);
-            const result =
-              attempt && input.operation === "approve"
-                ? gitCredentialResultSchema.parse(
-                    await resolve({ ...attempt, transport: "http", operation: "approve" }),
-                  )
-                : { kind: "ack" as const };
-            if (result.kind === "ack") issued.delete(key);
-            res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
+            closing ||
+            req.method !== "POST" ||
+            req.url !== "/credential" ||
+            req.headers.origin ||
+            actual.length !== expected.length ||
+            !timingSafeEqual(actual, expected)
+          ) {
+            res.writeHead(403).end();
             return;
           }
-          if (input.operation !== undefined && input.operation !== "get")
-            throw new Error("git-account-helper-unavailable");
-          const result = gitCredentialResultSchema.parse(
-            await resolve({ cwd: input.cwd, url: input.url, transport: input.transport }),
-          );
-          if (result.kind === "http" && result.attemptId) {
-            const url = new URL(input.url);
-            url.username = result.username;
-            const key = credentialKey(url.href);
-            if (!issued.has(key) && issued.size >= 2000)
+          try {
+            let text = "";
+            for await (const chunk of req) {
+              text += chunk;
+              if (text.length > 32768) throw new Error("git-account-helper-unavailable");
+            }
+            const input = JSON.parse(text);
+            if (
+              typeof input.cwd !== "string" ||
+              input.cwd.length > 8192 ||
+              typeof input.url !== "string" ||
+              input.url.length > 8192 ||
+              !["http", "ssh"].includes(input.transport) ||
+              [...input.url].some((char) => char.charCodeAt(0) < 32)
+            )
               throw new Error("git-account-helper-unavailable");
-            issued.set(key, {
-              cwd: input.cwd,
-              url: url.href,
-              attemptId: result.attemptId,
-            });
+            if (input.operation === "approve" || input.operation === "reject") {
+              if (input.transport !== "http") throw new Error("git-account-helper-unavailable");
+              const key = credentialKey(input.url),
+                attempt = issued.get(key);
+              // 中文依据：erase 是 Git 明确拒绝，必须通知 owner；即使回报失败，关闭也不能误释放该尝试。
+              if (input.operation === "reject") issued.delete(key);
+              const result = attempt
+                ? gitCredentialResultSchema.parse(
+                    await resolve({ ...attempt, transport: "http", operation: input.operation }),
+                  )
+                : { kind: "ack" as const };
+              if (result.kind === "ack") issued.delete(key);
+              res
+                .writeHead(200, { "content-type": "application/json" })
+                .end(JSON.stringify(result));
+              return;
+            }
+            if (input.operation !== undefined && input.operation !== "get")
+              throw new Error("git-account-helper-unavailable");
+            const result = gitCredentialResultSchema.parse(
+              await resolve({ cwd: input.cwd, url: input.url, transport: input.transport }),
+            );
+            if (result.kind === "http" && result.attemptId) {
+              const url = new URL(input.url);
+              url.username = result.username;
+              const key = credentialKey(url.href);
+              if (!issued.has(key) && issued.size >= 2000)
+                throw new Error("git-account-helper-unavailable");
+              issued.set(key, {
+                cwd: input.cwd,
+                url: url.href,
+                attemptId: result.attemptId,
+              });
+            }
+            res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "";
+            res.writeHead(200, { "content-type": "application/json" }).end(
+              JSON.stringify({
+                kind: "error",
+                error: /^git-account-[a-z-]+$/.test(message)
+                  ? message
+                  : "git-account-credential-unavailable",
+              }),
+            );
           }
-          res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
-        } catch (error) {
-          const message = error instanceof Error ? error.message : "";
-          res.writeHead(200, { "content-type": "application/json" }).end(
-            JSON.stringify({
-              kind: "error",
-              error: /^git-account-[a-z-]+$/.test(message)
-                ? message
-                : "git-account-credential-unavailable",
-            }),
-          );
-        }
+        })();
+        requests.add(task);
+        void task.finally(() => requests.delete(task)).catch(() => {});
       });
       server.requestTimeout = 65000;
       server.headersTimeout = 5000;
@@ -157,6 +167,21 @@ export function createGitCredentialHelper(
         file,
         endpoint: `http://127.0.0.1:${address.port}/credential`,
         capability,
+        async release() {
+          // 中文依据：网络断开没有 store/erase，原命令结束后只释放本桥实际发出的 pending，绝不重跑 Git。
+          await Promise.allSettled(requests);
+          const pending = [...issued.values()];
+          issued.clear();
+          const results = await Promise.allSettled(
+            pending.map(async (attempt) => {
+              const result = await resolve({ ...attempt, transport: "http", operation: "release" });
+              if (result.kind !== "ack")
+                throw new Error("git-account-credential-release-unavailable");
+            }),
+          );
+          const failure = results.find((result) => result.status === "rejected");
+          if (failure?.status === "rejected") throw failure.reason;
+        },
       };
     })());
   const environment = async (sourceEnv: NodeJS.ProcessEnv = {}) => {
@@ -220,8 +245,12 @@ export function createGitCredentialHelper(
         await new Promise<void>((done, reject) =>
           helper.server.close((error) => (error ? reject(error) : done())),
         );
-        await unlink(helper.file);
-        await rmdir(helper.directory);
+        try {
+          await helper.release();
+        } finally {
+          await unlink(helper.file);
+          await rmdir(helper.directory);
+        }
       })());
     },
   };

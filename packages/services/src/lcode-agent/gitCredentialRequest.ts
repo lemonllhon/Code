@@ -31,8 +31,23 @@ export async function handleGitCredentialRequest(
     const result = gitCredentialResultSchema.parse(
       await options.resolve(request.workspace, request),
     );
-    // 中文依据：退出/换代后迟到的认证响应也不得把凭据交给旧运行实例。
-    return options.isActive() ? result : { kind: "error", error: "git-account-scope-unavailable" };
+    // 中文依据：换代后不交付秘密，但已取出凭据仍需按原收据结算，否则旧运行会留下永久 pending。
+    if (!options.isActive()) {
+      if (result.kind === "http" && result.attemptId) {
+        const url = new URL(request.url);
+        url.username = result.username;
+        await options
+          .resolve(request.workspace, {
+            ...request,
+            url: url.href,
+            operation: "release",
+            attemptId: result.attemptId,
+          })
+          .catch(() => {});
+      }
+      return { kind: "error", error: "git-account-scope-unavailable" };
+    }
+    return result;
   } catch {
     return { kind: "error", error: "git-account-scope-unavailable" };
   }

@@ -49,12 +49,49 @@ sequenceDiagram
 
 ### 系统凭据防重复提交（2026-10-22）
 
+#### 网络故障与认证拒绝隔离修复（2026-11-17）
+
+- 已确认问题：旧版把每次 `credential fill` 前的未决记录永久当成坏密码。网络重置、取消或进程退出未收到 `store` 时，后续会话一直被阻断，而终端手动推送仍正常。
+- 原 Host/profile/文件锁继续是唯一认证 owner。记录区分 `pending` 与 `rejected`；只有本桥实际发出的尝试收到 Git `erase` 才成为持久拒绝。`store` 成功和命令结束的 `release` 只结算原尝试编号，重复/迟到回报不能删除或改变其它尝试。
+- `pending` 仅用于真实在途互斥，不代表凭证失效。私有 helper 随单次前台/后台命令生存，原执行器确认进程完成后关闭 helper 并释放未决记录；取消请求本身不是进程已结束证明，后台快照必须具有实际 `ExecutionResult`，不能仅凭提前写入的 `cancelled` 状态结算。关闭失败仍撤销通道，保留原执行异常，不自动重跑 Git。
+- 未决记录携带 Host 进程与 owner 标识。已退出进程、已释放的本进程 owner 可在原锁内清理；不靠冷却超时解锁。旧记录没有明确拒绝证据，按未决遗留兼容清理，保留账号、绑定、账号 revision 和用户 Git 配置。新版已确认拒绝在重启、取消和 helper 关闭后仍保留，沿原明确保存/重选恢复。
+- 私有 `git/credential` 增加 `reject`/`release`，均为 HTTP 且必须携带已发出的 attemptId。不携带密码，不进入公开 RPC/会话事件；原 session/identity/cwd 授权及 stale-runtime 检查保持。旧 Host 不支持新结算时失败关闭，需更新同 Host 才获得修复。
+- Desktop continuous 与手机 replayable 都复用原 Host credential owner；不修改队列、lease、Git 写入 admission、账号选择或网络重试策略。
+
+```mermaid
+sequenceDiagram
+  participant X as 原执行器（前台/后台）
+  participant B as 单命令私有 helper
+  participant H as Host/profile 锁
+  X->>B: 启动原 Git 命令
+  B->>H: get，创建 pending(owner,pid,id)
+  H-->>B: 指定账号凭据（仅私有通道）
+  alt Git 明确拒绝
+    B->>H: reject(id)，持久化 rejected
+  else Git 确认成功
+    B->>H: approve(id)，移除 pending
+  end
+  X->>X: 进程完成（包括网络失败、取消、超时）
+  X->>B: close
+  B->>H: release(剩余 id)，仅移除 pending
+  Note over H: 后续显式 Git 可正常使用，rejected 仍保留
+```
+
+验收：真实隔离 HTTP Git 在取出凭据后断开连接，下一次显式请求成功；同 helper 连续调用/前台、后台完成与取消按真实生命周期释放；401 拒绝仅发送一次并跨 owner 保留；旧未决记录无须重新绑定恢复；并发活 owner 不抢占、死 owner 清理、迟到 approve/release 不移除 rejected；认证编号和秘密不进入工具结果，原 scope/SSH/token/OAuth 回归。
+
+本次验证（Windows，Node 24.21.0）：
+
+- Guard、Host 请求、provider helper、CLI 执行器、账号路由/加密存储、托管 Git 与真实隔离 HTTP Git 共 54 项通过。随后按原适配器的实际 `cancelled` 提前投影补强后台取消场景，CLI 的 4 项再次通过；未把重复运行累计为新增用例。
+- 根目录 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed` 通过；架构基线/新增违规均为 0。CLI 全工作区类型检查、修改后的 bootstrap 类型检查与 lint 通过；bootstrap lint 留有未修改的 `background-compact-durable.integration.test.ts:213` 可选链告警。
+- 两套格式化器分别检查根仓与 CLI 的修改文件；功能图谱 127 个节点、191 条边及 Git 能力的 27 个源码入口校验通过。
+- 未修改用户系统凭据、账号绑定或 Git 配置；真实 push 仅发生在本机隔离测试仓库。未构建/安装桌面与 SEA 发行包，也未验证 macOS/Linux 真机；已安装客户端需更新 Host 与 Agent 后生效。
+
 - 系统凭据读取和网络子进程关闭 GCM Windows 集成认证（`credential.allowWindowsAuth=false` / `GCM_ALLOW_WINDOWSAUTH=false`），保留非交互和秘密隔离。只对本产品子进程生效，不改全局 Git、Windows 账号或系统凭据。显式系统账号克隆也走原私有 helper，不绕过统一 admission。
 - `GitManagementService` 是认证尝试唯一 owner。在原加密 profile 和文件锁内，先持久化一次性尝试编号，再调用系统 helper。服务器 origin 与不区分大小写的用户名共享 admission，跨仓库、worktree、窗口、桌面 UI 与手机/Agent 生效；未指定用户名的尝试对该服务器保守互斥。workspace/identity/session/真实 URL 的原授权检查仍先执行。
-- 同一系统身份仅允许一个尚未确认成功的尝试；读取失败、服务器拒绝、取消、断连和结果不明均保留占用，后续请求在再次调用系统 helper 前返回 `git-account-system-credential-blocked`。无冷却时间、自动重试、检测解锁或重启解锁。持久化失败时不提供凭据。
-- Git 的 `store` 成功通知经固定 helper 回传 Host，携带仅内部可见的尝试编号；只有相同服务器、用户名和编号可释放占用。`erase` 不释放、不删除系统凭据。桥接只为自己实际发出的凭据转交成功通知，不传密码；迟到或重放通知不能释放新尝试。HTTP 认证的多次成功通知幂等。
+- 同一系统身份仅允许一个真实在途尝试。明确服务器拒绝保留 `rejected`；读取失败、取消、断连或进程结束释放未决占用，不能据此认定凭据无效。持久拒绝无冷却时间、自动重试、检测解锁或重启解锁。持久化失败时不提供凭据。
+- Git 的 `store`/`erase` 通知经固定 helper 回传 Host，携带仅内部可见的尝试编号；相同服务器、用户名和编号才可结算原记录。`erase` 只标记拒绝、不删除系统凭据；`release` 只移除未决记录。迟到或重放通知不能释放新尝试或已确认拒绝。
 - 用户修复系统凭据后，通过原 CAS 明确重新选择系统账号（已选账号可先切换自动再选回）或保存该系统账号，清除该服务器/账号的阻断，下一次 Git 操作仍需显式发起。普通快照、刷新、检测和无账号的自动匹配不清除阻断。账号/绑定 revision 不因内部尝试变化，旧 profile 缺少尝试字段按空集合读取。
-- 私有 `git/credential` 请求增加可选成功确认字段；HTTP 私有响应可含尝试编号，成功确认返回无秘密 ack。字段严格校验，旧 get 请求兼容；旧执行端缺少成功回报时保守保留阻断。编号不进入 Git stdout、工具输出、Renderer 或公开 RPC。
+- 私有 `git/credential` 请求包含可选结算字段；HTTP 私有响应可含尝试编号，结算返回无秘密 ack。字段严格校验，旧 get 请求兼容；新版命令使用单命令 helper，旧未决记录可恢复。编号不进入 Git stdout、工具输出、Renderer 或公开 RPC。
 
 ```mermaid
 sequenceDiagram
@@ -73,12 +110,16 @@ sequenceDiagram
     G->>B: store
     B->>H: approve（原作用域 + attemptId，无密码）
     H->>P: 仅匹配编号时释放
-  else 拒绝/取消/结果不明
-    P->>P: 保留占用；后续请求失败关闭
+  else Git 明确拒绝
+    B->>H: reject（原作用域 + attemptId）
+    H->>P: 保留 rejected；后续请求失败关闭
+  else 取消/网络失败/结束
+    B->>H: release（原作用域 + attemptId）
+    H->>P: 仅释放 pending
   end
 ```
 
-验收：实际隔离 HTTP Git 连续拒绝只提交一次错误凭据；并发请求、跨仓库及 Host 重建不再读取系统凭据；成功 store 后可再次执行；没有 store、读取失败及存储失败保守阻断；明确修复/重选可恢复且旧成功通知无效；用户名/服务器隔离与未知用户名互斥；显式系统克隆与 Agent 共用边界；WIA 禁用不受继承配置覆盖；现有 token/OAuth/SSH、授权和无秘密协议回归。
+验收：实际隔离 HTTP Git 连续拒绝只提交一次错误凭据；并发请求和跨仓库保留真实在途互斥，确认拒绝跨 Host 重建保留；成功 store 后可再次执行；没有 store 的结束/读取失败释放 pending，存储失败不提供凭据；明确修复/重选可恢复且旧成功通知无效；用户名/服务器隔离与未知用户名互斥；显式系统克隆与 Agent 共用边界；WIA 禁用不受继承配置覆盖；现有 token/OAuth/SSH、授权和无秘密协议回归。
 
 Git 与项目记忆的联动遵循 [Git 实时上下文与项目记忆联动](git-project-memory-integration.md)：无秘密摘要是只读派生信息，账号绑定、凭据、审批与恢复的 owner 不变。
 

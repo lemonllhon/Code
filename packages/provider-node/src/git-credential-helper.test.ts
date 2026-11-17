@@ -15,7 +15,7 @@ test("Only issued system credentials can report success; erase revokes their rec
     id = randomUUID();
   const helper = createGitCredentialHelper(async (input) => {
     calls.push(input);
-    return input.operation === "approve"
+    return input.operation && input.operation !== "get"
       ? { kind: "ack" }
       : { kind: "http", username: "fixture", password: "fixture-private", attemptId: id };
   });
@@ -46,7 +46,9 @@ test("Only issued system credentials can report success; erase revokes their rec
     await request();
     await request("reject");
     await request("approve");
-    assert.equal(calls.length, 3, "Rejected credentials must not later be approved");
+    assert.equal(calls.length, 4, "Rejected credentials must not later be approved");
+    assert.equal(calls[3]!.operation, "reject");
+    assert.equal(calls[3]!.attemptId, id);
   } finally {
     await helper.close();
   }
