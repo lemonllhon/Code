@@ -29,6 +29,8 @@ is never granted by a member alias. See specs/worktree-member-reuse.md.
 Member-only chats retain their source project's sidebar parent. Their persisted member owner
 reference flows through live/cold sessions-index metadata; navigation does not infer ownership
 from the presence of a binding ID or from successful checkout-list reads.
+Task-index reads and Controller validation preserve the same member/whole-set references;
+cold summaries publish only in their persisted origin identity, never a second checkout bucket.
 Host-only getOwnedBinding metadataOnly reads verify the original owner and persisted mapping
 without asserting checkout health. This mode authorizes project synchronization after external
 deletion; execution and lifecycle callers retain readiness checks by default.

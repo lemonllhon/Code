@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createV4SessionIndexHost } from "./v4-bridge-session-index.js";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
+import { buildRemoteWorkspaceIdentity } from "@lcode/shared";
 
 test("cold index recovers actual worktree binding metadata while legacy local rows remain compatible", async () => {
   const context = {
@@ -65,4 +66,44 @@ test("live index projects the same member owner as the cold index", () => {
   } as unknown as LCodeProtocolAgentServerContext;
   const host = createV4SessionIndexHost(context);
   assert.deepEqual(host.getSessionIndexMeta!("live")?.executionSetMember, executionSetMember);
+});
+
+test("cold index publishes bound sessions only in the persisted origin bucket", async () => {
+  for (const remote of [false, true]) {
+    const target = { kind: "docker", container: "host-a" } as const;
+    const originIdentity = remote ? buildRemoteWorkspaceIdentity("/origin", target) : undefined;
+    const executionIdentity = remote ? buildRemoteWorkspaceIdentity("/tree", target) : undefined;
+    const context = {
+      sessions: new Map(),
+      deps: {
+        sessionStore: {
+          listSessions: async () => [{ id: "bound", title: "Bound" }],
+          sessionEntries: async () => [
+            {
+              data: {
+                workspacePath: "/tree",
+                workspaceKey: executionIdentity ?? "/tree",
+                workspaceIdentity: executionIdentity,
+                originWorkspacePath: "/origin",
+                originWorkspaceIdentity: originIdentity,
+                executionBindingId: "binding",
+              },
+            },
+          ],
+        },
+      },
+    } as unknown as LCodeProtocolAgentServerContext;
+    const host = createV4SessionIndexHost(context);
+    assert.equal((await host.getStoredSessionSummaries!(originIdentity ?? "/origin")).length, 1);
+    assert.deepEqual(await host.getStoredSessionSummaries!(executionIdentity ?? "/tree"), []);
+    if (remote) {
+      assert.deepEqual(await host.getStoredSessionSummaries!("/origin"), []);
+      assert.deepEqual(
+        await host.getStoredSessionSummaries!(
+          buildRemoteWorkspaceIdentity("/origin", { kind: "docker", container: "host-b" }),
+        ),
+        [],
+      );
+    }
+  }
 });

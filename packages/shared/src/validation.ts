@@ -18,6 +18,7 @@ import { lcodeAgentProviderSchema } from "./lcode-agent-policy.js";
 import { modelSelectionSchema } from "./model-selection.js";
 import { providerProvisioningTriggerSchema } from "./provider-provisioning.js";
 import { providerProvisioningFailureSchema } from "./provider-provisioning-diagnostics.js";
+import { executionSetRefSchema, executionSetMemberRefSchema } from "./projectExecutionSet.js";
 import {
   lcodeMcpTelemetryEventSchema,
   lcodeMcpResourceSamplesSchema,
@@ -1145,10 +1146,11 @@ export const lcodeTaskMetaSchema = z.object({
   provider: lcodeAgentProviderSchema.optional(),
   migrationSource: lcodeTaskMigrationSourceSchema.optional(),
   forkedFromTaskId: nonEmptyStringSchema.optional(),
-  // 会话 owner 的执行绑定。tasks-index 的 meta_json 不持久化该字段，但 sessions-index
-  // 下发它，且 Controller 覆盖层要透传到侧栏行。zod 默认剥离未声明字段，这里必须显式声明，
-  // 否则「工作树」分类在 Controller 视图（时间线/工作树）读不到绑定而漏显。
+  // 原因：meta_json 已保存执行引用，但读取和 Controller 校验共用的 z.object 会剥离未声明字段。
+  // 仅保留 bindingId 会把成员会话误判为未读取工作树；成员与整组引用必须一起通过该边界。
   executionBindingId: nonEmptyStringSchema.optional(),
+  executionSetRef: executionSetRefSchema.optional(),
+  executionSetMember: executionSetMemberRefSchema.optional(),
   // cron automation 身份：随 meta_json 一起持久化（单一来源），同时在写入时投影到 tasks 表
   // cron_automation_id 索引列，供按 automation 反查 session。runId 属于 automation_runs /
   // 投递 metadata，不属于 task 表。

@@ -54,6 +54,28 @@ sequenceDiagram
 
 验收补充：同一仓库同时属于多目录项目和独立项目，成员会话只在独立项目下出现一次；重新读取失败、冷刷新、手机和桌面均不误报 unresolved。普通独立树/全组会话维持原分类。成员标记变更产生 index delta，普通摘要明确清除旧标记，异 identity 不能覆盖会话。
 
+### 持久列表校验与来源分桶补充
+
+任务索引的 meta_json 读取、Controller task row 和 realtime 是同一执行引用的不同校验边界，均须保留 executionBindingId、executionSetRef 和 executionSetMember。成员引用使用共享 schema，不允许数据库已有字段在列表读取时被 z.object 静默剥离；从 SQLite 重新打开后仍可分类，不能只以手工构造的 UI meta 作为验收。
+
+CLI 冷索引按持久绑定的原项目 identity 分桶，与 live 的 getSessionWorkspaceId 一致。查询 checkout 范围时不返回属于另一原项目的已绑定会话，避免首次基线在执行目录重新 seed 出重复任务行。旧错放行仍由已有 reconcileWorktreeTaskScope 在会话读取时按完整来源/执行身份收敛，不直接改写用户数据库；没有绑定的历史本地会话保持兼容。
+
+```mermaid
+sequenceDiagram
+  participant CLI as CLI 持久会话 owner
+  participant Repo as tasks-index / SQLite
+  participant Controller as 列表协议校验
+  participant UI as 侧栏
+  CLI->>CLI: 按绑定来源筛选冷索引（checkout 不重复发布）
+  CLI->>Repo: 原项目 summary / snapshot 执行引用
+  Repo->>Repo: meta_json 写入并经 lcodeTaskMetaSchema 读取
+  Repo->>Controller: 保留成员/整组引用与完整 identity
+  Controller->>UI: Desktop continuous / Web replayable
+  UI->>UI: 唯一源项目会话；仍在成员树执行
+```
+
+验收：真实 SQLite 写入、关闭重开、Controller row 校验及浏览器夹具串联覆盖成员与整组引用；冷索引覆盖原项目/checkout、本地与同路径不同远端，确认无跨身份合并与重复 seed。
+
 ## 验证记录
 
 2026-11-18，Windows / Node 24.21.0：
@@ -72,3 +94,11 @@ sequenceDiagram
 - 浏览器侧栏交互回归 5/5；成员定位专项在桌面和手机尺寸验证项目重名目录、点击定位、owner 读取失败与刷新恢复，并检查截图。
 - 根类型检查、根 Lint、CLI 27 个类型检查任务、CLI 改动文件 Lint 和架构检查通过；测试均使用隔离数据。
 - 暂存区发布输入核验与 pnpm verify:pre-push 通过；功能图 128 个节点、191 条关系的唯一性、端点与等级校验通过。
+
+持久列表边界补充验证（同日）：
+
+- 新增真实 SQLite 与原项目冷分桶回归均先复现失败，再通过修复；服务回归 6/6，包含关闭重开、Controller row 校验及 ACK 前 initial 帧静默补齐。
+- CLI 回归 6/6，包含本地/远端原项目发布、拒绝 checkout 重复发布、同路径不同 Host 与原执行恢复；UI 单元回归 17/17。
+- 浏览器回归 5/5，成员夹具先经过生产 task-meta schema，再验证桌面/手机项目归属、点击、owner 读取失败与刷新，检查截图。
+- 根类型、根 Lint、CLI 27 个类型检查任务、CLI 改动文件 Lint 与架构检查通过；功能图 128 个节点、191 条关系和 23 个源码种子通过校验。
+- 只读核对指定真实会话的索引与持久 owner，修复后 schema 保留成员引用且分类为源项目会话；未改写用户数据库或安装包。

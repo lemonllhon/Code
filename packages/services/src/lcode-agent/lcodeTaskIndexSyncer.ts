@@ -219,6 +219,10 @@ function buildBaselineMetaFromSummary(
   const status = taskStatusFromSummaryPhase(summary.phase);
   return {
     taskId: summary.sessionId,
+    // 冷种子也要保留 owner 引用，不能等打开完整快照后才能正确分类成员/整组会话。
+    ...(summary.executionBindingId ? { executionBindingId: summary.executionBindingId } : {}),
+    ...(summary.executionSetRef ? { executionSetRef: summary.executionSetRef } : {}),
+    ...(summary.executionSetMember ? { executionSetMember: summary.executionSetMember } : {}),
     traceId: generateTraceId(summary.sessionId),
     title: summary.title,
     ...(summary.titleSource === "custom" ? { titleOverridden: true } : {}),

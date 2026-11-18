@@ -1,4 +1,4 @@
-import type { AppSettings } from "@lcode/shared";
+import { lcodeTaskMetaSchema, type AppSettings } from "@lcode/shared";
 import type { WorktreeBinding, IServiceAccessor } from "@lcode/services";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import type { SidebarFixtureTask } from "./worktree-sidebar-menu-service.js";
@@ -32,18 +32,21 @@ export function installMemberReuseFixture(
     label: "Edge standalone",
     workspacePath: source,
   });
-  tasks.push({
-    ...tasks[0]!,
-    taskId: "member-chat",
-    title: "Member checkout chat",
-    workspacePath: source,
-    executionBindingId: member.id,
-    executionSetMember:
-      member.ownerRef?.kind === "executionSet"
-        ? {
-            executionSetId: member.ownerRef.executionSetId,
-            repositoryId: member.ownerRef.repositoryId,
-          }
-        : undefined,
-  });
+  // 生产任务列表从 meta_json 经共享 schema 读取，夹具同样经过该边界，不能只传手工对象。
+  tasks.push(
+    lcodeTaskMetaSchema.parse({
+      ...tasks[0]!,
+      taskId: "member-chat",
+      title: "Member checkout chat",
+      workspacePath: source,
+      executionBindingId: member.id,
+      executionSetMember:
+        member.ownerRef?.kind === "executionSet"
+          ? {
+              executionSetId: member.ownerRef.executionSetId,
+              repositoryId: member.ownerRef.repositoryId,
+            }
+          : undefined,
+    }),
+  );
 }

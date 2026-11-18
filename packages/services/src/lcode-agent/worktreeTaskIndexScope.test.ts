@@ -17,6 +17,12 @@ import { TaskIndexRepo } from "#src/session/taskIndexRepo.js";
 import { createLCodeTaskIndexSyncer } from "./lcodeTaskIndexSyncer.js";
 import { createLCodeTaskServiceAdapter } from "./lcodeTaskServiceAdapter.js";
 import type { ILCodeAgentService } from "./lcodeAgent.js";
+import {
+  windowHostControllerTaskRowSchema,
+  V4_WIRE_PROTOCOL_VERSION,
+  type SessionsIndexTopicWireCandidate,
+} from "@lcode/shared/lcode-protocol-v4";
+import { Emitter } from "@lcode/rpc";
 
 const source = { workspacePath: "/checkouts/task" };
 const origin = { workspacePath: "/project" };
@@ -37,6 +43,127 @@ const meta: LCodeTaskMeta = {
   createdAt: 1,
   updatedAt: 2,
 };
+
+test("真实 SQLite 重开及 Controller 校验均保留成员与整组引用", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "lcode-member-meta-"));
+  const path = join(dir, "tasks.sqlite");
+  let repo = new TaskIndexRepo(path);
+  const executionSetMember = { executionSetId: "a".repeat(32), repositoryId: "b".repeat(32) };
+  const executionSetRef = {
+    executionSetId: executionSetMember.executionSetId,
+    projectId: "project",
+    origin,
+    bindings: [
+      { repositoryId: executionSetMember.repositoryId, bindingId: "c".repeat(32), ...source },
+    ],
+  };
+  const rows: LCodeTaskMeta[] = [
+    { ...meta, ...origin, taskId: "member", executionBindingId: "binding", executionSetMember },
+    { ...meta, ...origin, taskId: "set", executionBindingId: "binding", executionSetRef },
+  ];
+  const verify = (actual: LCodeTaskMeta | null, expected: LCodeTaskMeta) => {
+    assert.ok(actual);
+    assert.deepEqual(actual.executionSetMember, expected.executionSetMember);
+    assert.deepEqual(actual.executionSetRef, expected.executionSetRef);
+    const row = windowHostControllerTaskRowSchema.parse({
+      address: { ...origin, taskId: actual.taskId },
+      meta: actual,
+      membership: { pinned: false, archived: false, active: true },
+      sourceAvailability: "online",
+      liveStatus: "completed",
+    });
+    assert.deepEqual(row.meta.executionSetMember, expected.executionSetMember);
+    assert.deepEqual(row.meta.executionSetRef, expected.executionSetRef);
+    assert.equal(row.meta.executionBindingId, "binding");
+  };
+  try {
+    for (const row of rows) verify(await repo.syncTaskMeta({ meta: row }), row);
+    repo.close();
+    repo = new TaskIndexRepo(path);
+    for (const row of rows) verify(await repo.getTaskMeta(row), row);
+  } finally {
+    repo.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("首次冷索引无需读取完整会话便保存成员标记", { timeout: 5000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "lcode-member-seed-"));
+  const repo = new TaskIndexRepo(join(dir, "tasks.sqlite"));
+  const frames = new Emitter<SessionsIndexTopicWireCandidate>();
+  const seeded = Promise.withResolvers<void>();
+  const seed = repo.seedTaskMetaIfMissing.bind(repo);
+  repo.seedTaskMetaIfMissing = async (input) => {
+    const result = await seed(input);
+    seeded.resolve();
+    return result;
+  };
+  const executionSetMember = { executionSetId: "a".repeat(32), repositoryId: "b".repeat(32) };
+  const agentService = {
+    onDynamicSessionsIndexFrame: () => frames.event,
+    onDynamicWorkspaceConfigFrame: () => () => ({ dispose() {} }),
+    async subscribeSessionsIndexV4() {
+      const topic = `sessions-index/${origin.workspacePath}`;
+      frames.fire({
+        wireVersion: V4_WIRE_PROTOCOL_VERSION,
+        kind: "complete",
+        deliveryKind: "initial",
+        logicalFrameId: "initial",
+        logicalFrameOrdinal: 1,
+        topic,
+        subscriptionId: "index",
+        frame: {
+          topic,
+          subscriptionId: "index",
+          fromSeq: 0,
+          toSeq: 1,
+          sentAt: 1,
+          payload: {
+            kind: "snapshot",
+            snapshot: {
+              protocolVersion: 1,
+              workspaceId: origin.workspacePath,
+              logEpoch: "epoch",
+              sessions: [
+                {
+                  sessionId: meta.taskId,
+                  workspaceId: origin.workspacePath,
+                  title: meta.title,
+                  phase: "completedSuccess",
+                  sessionEnded: true,
+                  hasBackgroundWork: false,
+                  createdAt: 1,
+                  lastActivityAt: 2,
+                  executionBindingId: "binding",
+                  executionSetMember,
+                },
+              ],
+            },
+          },
+        },
+      });
+      return { ack: { subscriptionId: "index", mode: "snapshot", logEpoch: "epoch" } };
+    },
+    async subscribeWorkspaceConfigV4() {
+      return { ack: { subscriptionId: "config", mode: "snapshot", logEpoch: "epoch" } };
+    },
+    async unsubscribeSessionsIndexV4() {},
+    async unsubscribeWorkspaceConfigV4() {},
+  } as unknown as ILCodeAgentService;
+  const syncer = createLCodeTaskIndexSyncer({ agentService, taskIndexRepo: repo });
+  try {
+    syncer.ensureWorkspaceSubscription(origin);
+    await seeded.promise;
+    const stored = await repo.getTaskMeta({ ...origin, taskId: meta.taskId });
+    assert.deepEqual(stored?.executionSetMember, executionSetMember);
+    assert.equal(stored?.executionBindingId, "binding");
+  } finally {
+    syncer.disposeAll();
+    frames.dispose();
+    repo.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("项目归属只使用已绑定的来源，独立保留远端 identity", () => {
   assert.deepEqual(resolveWorktreeProjectScope(workspace), origin);

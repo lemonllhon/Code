@@ -10,7 +10,11 @@ import type { V4GatewayHost } from "../lcode-protocol-v4/v4-gateway.js";
 //
 // 不做桥接：依赖方向只允许 旧目录 → v4 目录。
 // 本文件在旧目录，import v4 executor 合法；v4 目录禁止反向 import 本目录任何模块。
-import { parseRemoteWorkspaceIdentity, lcodeWorkspaceRefSchema } from "@lcode/shared";
+import {
+  parseRemoteWorkspaceIdentity,
+  lcodeWorkspaceRefSchema,
+  resolveWorktreeProjectScope,
+} from "@lcode/shared";
 
 import { type SessionSummary } from "@lcode/shared/lcode-protocol-v4";
 
@@ -225,7 +229,7 @@ function createStoredSessionSummaryReader(context: LCodeProtocolAgentServerConte
         taskTypes: [...TASK_LIST_SESSION_TYPES],
         workspaceID: parsedRemote ? (workspaceId as WorkspaceId) : null,
       });
-      return await Promise.all(
+      const summaries = await Promise.all(
         stored.map(async (session) => {
           const entries =
             (await context.deps.sessionStore!.sessionEntries?.({
@@ -233,6 +237,12 @@ function createStoredSessionSummaryReader(context: LCodeProtocolAgentServerConte
               type: "runtime/worktree_binding",
             })) ?? [];
           const binding = lcodeWorkspaceRefSchema.safeParse(entries.at(-1)?.data);
+          if (binding.success && binding.data.originWorkspacePath) {
+            const scope = resolveWorktreeProjectScope(binding.data);
+            // 原因：执行目录也能查到该会话，冷种子曾在 checkout 反复创建重复行；分桶须与 live 来源一致。
+            if ((scope.workspaceIdentity?.trim() || scope.workspacePath) !== workspaceId)
+              return null;
+          }
           return {
             sessionId: String(session.id),
             workspaceId,
@@ -256,6 +266,7 @@ function createStoredSessionSummaryReader(context: LCodeProtocolAgentServerConte
           };
         }),
       );
+      return summaries.filter((summary) => summary !== null);
     } catch (error) {
       context.logger?.warn("sessions-index stored summaries failed", {
         error: error instanceof Error ? error.message : String(error),
