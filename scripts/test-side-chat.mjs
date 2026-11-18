@@ -55,7 +55,9 @@ try {
         "packages/ui/src/lib/selectionSideChatCreation.test.ts",
         "packages/ui/src/v4/selectionSideChatRecovery.test.ts",
         "packages/ui/src/app-shell/SidePaneToolNavigation.test.tsx",
+        "packages/ui/src/app-shell/sidePaneTabDescription.test.ts",
         "packages/web/test/side-chat-navigation.test.mjs",
+        "packages/web/test/side-pane-tab-usability.test.mjs",
       ],
       { TSX_TSCONFIG_PATH: "packages/ui/tsconfig.json" },
     );

@@ -8,10 +8,12 @@ export function SidePaneTabTitleTooltip({
   children,
   isDragging,
   title,
+  description,
 }: {
   children: ReactNode;
   isDragging: boolean;
   title: string;
+  description?: string;
 }) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -26,6 +28,7 @@ export function SidePaneTabTitleTooltip({
     <TooltipProvider delayDuration={SIDE_PANE_TAB_TOOLTIP_DELAY_MS} skipDelayDuration={0}>
       <ControlHintTooltip
         title={title}
+        description={description}
         side="bottom"
         // ControlHintTooltip 默认给普通按钮加 shrink-0；side tab 必须保留等宽收缩能力。
         triggerClassName="shrink"

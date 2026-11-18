@@ -157,9 +157,18 @@ function Fixture() {
       },
       switchTask: setTask,
       collapse: () => panels.setIsSidePaneCollapsed(true),
+      toggle: panels.handleToggleSidePaneCollapse,
       refresh: () => setRefresh((value) => value + 1),
       themes: THEME_OPTIONS.map((theme) => theme.id),
       theme: applyTheme,
+      openFile: (path: string) =>
+        panels.handleOpenCodeViewer({
+          type: "text",
+          title: "fixture.txt",
+          path,
+          content: "Preview content",
+          language: "text",
+        }),
       closeSide: (id: string) => panels.handleCloseSidePaneTab(`side-chat-create:${id}`),
       settleSide: (id: string) => pendingCommandRegistry.settle(task, id),
       createSide: (id: string) =>

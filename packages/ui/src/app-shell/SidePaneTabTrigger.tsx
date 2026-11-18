@@ -35,6 +35,8 @@ import { Button } from "@/components/ui/button.js";
 import { BrowserUseTabIcon } from "@/app-shell/BrowserUseTabIcon.js";
 import { BrowserTabFavicon } from "@/app-shell/BrowserTabFavicon.js";
 import { SidePaneTabTitleTooltip } from "@/app-shell/SidePaneTabTitleTooltip.js";
+import { getSidePaneTabDescription } from "@/app-shell/sidePaneTabDescription.js";
+import { SIDE_PANE_ACTIVE_TAB_MIN_WIDTH_PX } from "@/app-shell/sidePaneLayout.js";
 
 // tab 默认按 156px 等宽排列；空间不足时以相同 grow/shrink 参数平均收缩到 60px，
 // 之后由外层滚动容器承接溢出，避免标题长度改变每个 tab 的宽度。
@@ -86,6 +88,8 @@ export function SortableSidePaneTabTrigger({
     transition,
     zIndex: isDragging ? 10 : undefined,
     opacity: isDragging ? 0.85 : 1,
+    // 拥挤时优先保留当前项标题；100cqw 绑定标签视口，极窄面板仍能完整显示该项。
+    minWidth: isActive ? `min(${SIDE_PANE_ACTIVE_TAB_MIN_WIDTH_PX}px, 100cqw)` : undefined,
   };
 
   if (isDragging) {
@@ -142,7 +146,7 @@ export function SortableSidePaneTabTrigger({
         }}
         className={cn(
           "group relative inline-flex items-center gap-1",
-          "flex-[1_1_9.75rem] min-h-7 h-auto min-w-15 max-w-39 justify-start overflow-hidden rounded-md border px-1.5 pr-2 text-ui-base font-medium whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring",
+          "flex-[1_1_9.75rem] min-h-7 h-auto min-w-15 max-w-39 justify-start overflow-hidden rounded-md border px-1.5 pr-2 text-ui-base font-medium whitespace-nowrap transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring",
           "!border-transparent !bg-transparent text-foreground-subtle !rounded-lg",
           "hover:text-foreground",
           !isActive && "hover:!bg-hover",
@@ -187,7 +191,11 @@ export function SortableSidePaneTabTrigger({
 
   return (
     <ContextMenu>
-      <SidePaneTabTitleTooltip isDragging={isDragging} title={title}>
+      <SidePaneTabTitleTooltip
+        isDragging={isDragging}
+        title={title}
+        description={getSidePaneTabDescription(tab)}
+      >
         <ContextMenuTrigger asChild>{tabTrigger}</ContextMenuTrigger>
       </SidePaneTabTitleTooltip>
       <ContextMenuContent className="w-44">

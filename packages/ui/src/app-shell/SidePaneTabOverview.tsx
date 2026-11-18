@@ -17,6 +17,7 @@ import {
   normalizeSearchQuery,
 } from "@/app-shell/sidePaneTabSearch.js";
 import { SidePaneTabIcon } from "@/app-shell/SidePaneTabTrigger.js";
+import { getSidePaneTabDescription } from "@/app-shell/sidePaneTabDescription.js";
 import {
   getLocalizedSidePaneTabTitle,
   getSidePaneTabSearchHint,
@@ -61,27 +62,17 @@ export function SidePaneTabOverview({
         const title = getLocalizedSidePaneTabTitle(tab, labels);
         const hint = getSidePaneTabSearchHint(tab);
         const typeLabel = getSidePaneTabTypeLabel(tab, labels);
+        const description = getSidePaneTabDescription(tab);
         return {
           tab,
           title,
           hint,
+          description,
           openedAtLabel: labels.relativeTime(tab.openedAt ?? currentTime),
-          searchFields: buildSearchFields(title, hint, typeLabel),
+          searchFields: buildSearchFields(title, `${hint} ${description}`, typeLabel),
         };
       }),
-    [
-      currentTime,
-      labels.browserTitle,
-      labels.codeViewerTitle,
-      labels.relativeTime,
-      labels.reviewTitle,
-      labels.treemappingTitle,
-      labels.whiteboardTitle,
-      labels.developerToolsTitle,
-      labels.terminalTitle,
-      labels.subagentTypeLabel,
-      tabs,
-    ],
+    [currentTime, labels, tabs],
   );
   const recentClosedItems = useMemo(
     () =>
@@ -89,27 +80,17 @@ export function SidePaneTabOverview({
         const title = getLocalizedSidePaneTabTitle(item.tab, labels);
         const hint = getSidePaneTabSearchHint(item.tab);
         const typeLabel = getSidePaneTabTypeLabel(item.tab, labels);
+        const description = getSidePaneTabDescription(item.tab);
         return {
           item,
           title,
           hint,
+          description,
           closedAtLabel: labels.relativeTime(item.closedAt),
-          searchFields: buildSearchFields(title, hint, typeLabel),
+          searchFields: buildSearchFields(title, `${hint} ${description}`, typeLabel),
         };
       }),
-    [
-      currentTime,
-      labels.browserTitle,
-      labels.codeViewerTitle,
-      labels.relativeTime,
-      labels.reviewTitle,
-      labels.treemappingTitle,
-      labels.whiteboardTitle,
-      labels.developerToolsTitle,
-      labels.terminalTitle,
-      labels.subagentTypeLabel,
-      recentClosedTabs,
-    ],
+    [currentTime, labels, recentClosedTabs],
   );
   const filteredTabItems = useMemo(
     () => filterAndRankSearchItems(tabItems, queryParts),
@@ -182,12 +163,14 @@ export function SidePaneTabOverview({
                 heading={labels.openTabs}
                 className="border-border border-b p-1 last:border-b-0 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-2 **:[[cmdk-group-heading]]:text-ui-base **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-foreground-subtle"
               >
-                {filteredTabItems.map(({ tab, title, openedAtLabel }) => {
+                {filteredTabItems.map(({ tab, title, description, openedAtLabel }) => {
                   const isActive = tab.id === activeTabId;
                   return (
                     <CommandItem
                       key={tab.id}
-                      value={title}
+                      // 同名标题曾让 cmdk 同时选中多行；显示文案不能作为资源身份。
+                      value={`open:${tab.id}`}
+                      title={description ? `${title}\n${description}` : title}
                       className={cn(
                         "mb-0.5 min-h-8 cursor-pointer gap-2 px-2 text-ui-base last:mb-0",
                         isActive && "bg-selected data-selected:bg-selected",
@@ -200,8 +183,15 @@ export function SidePaneTabOverview({
                       <span className="flex size-5 shrink-0 items-center justify-center text-foreground-subtle">
                         <SidePaneTabIcon tab={tab} />
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
-                        {title}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-ui-base font-medium text-foreground">
+                          {title}
+                        </span>
+                        {description ? (
+                          <span className="block truncate text-ui-caption text-foreground-subtle">
+                            {description}
+                          </span>
+                        ) : null}
                       </span>
                       <span className="mr-0.5 shrink-0 text-ui-base text-foreground-subtle">
                         {openedAtLabel}
@@ -235,10 +225,11 @@ export function SidePaneTabOverview({
                 heading={labels.recentlyClosedTabs}
                 className="border-border border-b p-1 last:border-b-0 **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-2 **:[[cmdk-group-heading]]:text-ui-base **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-foreground-subtle"
               >
-                {filteredRecentClosedItems.map(({ item, title, closedAtLabel }) => (
+                {filteredRecentClosedItems.map(({ item, title, description, closedAtLabel }) => (
                   <CommandItem
                     key={item.tab.id}
-                    value={title}
+                    value={`closed:${item.tab.id}`}
+                    title={description ? `${title}\n${description}` : title}
                     className="mb-0.5 min-h-8 cursor-pointer gap-2 px-2 text-ui-base last:mb-0"
                     onSelect={() => {
                       onReopenClosedTab(item.tab.id);
@@ -248,8 +239,15 @@ export function SidePaneTabOverview({
                     <span className="flex size-5 shrink-0 items-center justify-center text-foreground-subtle">
                       <SidePaneTabIcon tab={item.tab} />
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
-                      {title}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-ui-base font-medium text-foreground">
+                        {title}
+                      </span>
+                      {description ? (
+                        <span className="block truncate text-ui-caption text-foreground-subtle">
+                          {description}
+                        </span>
+                      ) : null}
                     </span>
                     <span className="mr-0.5 shrink-0 text-ui-base text-foreground-subtle">
                       {closedAtLabel}

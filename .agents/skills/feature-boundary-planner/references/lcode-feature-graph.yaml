@@ -38,12 +38,17 @@ nodes:
         symbol: pendingCommandRegistry
       - file: packages/ui/src/app-shell/AnimatedSidePanePanel.tsx
         symbol: AnimatedSidePanePanel
+      - file: packages/ui/src/app-shell/SidePaneTabOverview.tsx
+        symbol: SidePaneTabOverview
+      - file: packages/ui/src/app-shell/sidePaneTabDescription.ts
+        symbol: getSidePaneTabDescription
       - file: apps/lcode-cli/packages/core/src/runtime/methods/session-fork.ts
         symbol: createSelectionSideConversation
       - file: apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/selection-context.ts
         symbol: captureSelectionSideContext
     invariants:
       - "useAppPanels owns one resource list and active target; creating tabs are client intent, not accepted sessions. Activation does not create another child."
+      - "Resource overview selection uses namespaced tab IDs, not display titles. Existing metadata supplies source hints; the mounted tab viewport alone owns geometry, resize visibility and scroll masks. Manual scrolling does not change the active resource."
       - "The existing command registry records scoped query-only creation hints before transmission. Lost ACK queries the original command, never replays first input or interprets unknown as rejection."
       - "SessionStore owns immutable source versions and snapshot attachments; child-local identities are remapped on logical reads. Parent mutation/deletion cannot alter a retained child context."
       - "V4 registration skips the unused legacy snapshot. Bounded UI transcript reads child rows; full model reads include the inherited snapshot. Desktop continuous and mobile replayable retain their existing owner/lease boundaries."

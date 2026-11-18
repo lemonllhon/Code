@@ -538,8 +538,10 @@ export function AnimatedSidePanePanel({
     ? activeTabId
     : (visibleTabs.at(-1)?.id ?? "");
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
-  const tabsScrollViewportRef = useRef<HTMLDivElement | null>(null);
-  const tabsScrollContentRef = useRef<HTMLDivElement | null>(null);
+  // 标签条可能晚于外层 effect 通过 portal 挂载；普通 ref 不会触发监听器重新绑定。
+  // 以真实 DOM 节点驱动同一尺寸 effect，替换/重新展开时自动清理旧监听并观察新视口。
+  const [tabsScrollViewport, setTabsScrollViewport] = useState<HTMLDivElement | null>(null);
+  const [tabsScrollContent, setTabsScrollContent] = useState<HTMLDivElement | null>(null);
   const [lockedContentWidthPx, setLockedContentWidthPx] = useState<number | null>(null);
   // 自动独立窗口必须先在折叠面板中注册原 DOM；不能通过展开侧栏来触发挂载。
   const shouldMountContent =
@@ -694,8 +696,8 @@ export function AnimatedSidePanePanel({
       : undefined;
 
   useEffect(() => {
-    const viewport = tabsScrollViewportRef.current;
-    const content = tabsScrollContentRef.current;
+    const viewport = tabsScrollViewport;
+    const content = tabsScrollContent;
 
     if (!viewport || !content) {
       // sidePaneState 为空或内容尚未挂载时 refs 会持续为空。
@@ -737,18 +739,34 @@ export function AnimatedSidePanePanel({
       });
     };
 
-    // RAF-based debounce to coalesce resize events
+    const revealActiveTab = () => {
+      if (viewport.clientWidth === 0) return;
+      const activeTab = Array.from(
+        content.querySelectorAll<HTMLElement>("[data-side-pane-tab-id]"),
+      ).find((element) => element.dataset.sidePaneTabId === visibleActiveTabId);
+      if (!activeTab) return;
+
+      // 旧逻辑只在 active ID 变化时滚动，拖窄面板后当前项会留在视口外。
+      // 激活与尺寸变化共用真实边界；用户手动滚动只更新 mask，不强制拉回。
+      const bounds = viewport.getBoundingClientRect();
+      const rect = activeTab.getBoundingClientRect();
+      const delta =
+        rect.left < bounds.left ? rect.left - bounds.left : Math.max(0, rect.right - bounds.right);
+      if (delta !== 0) viewport.scrollBy({ left: delta, behavior: "instant" });
+    };
+
+    // 合并同帧的激活、重排与尺寸变化，避免读取半完成的布局或重复滚动。
     let rafId: number | null = null;
-    let latestCallback = updateOverflowState;
     const debouncedUpdate = () => {
       if (rafId !== null) return;
       rafId = requestAnimationFrame(() => {
         rafId = null;
-        latestCallback();
+        revealActiveTab();
+        updateOverflowState();
       });
     };
 
-    updateOverflowState();
+    debouncedUpdate();
     viewport.addEventListener("scroll", updateOverflowState, {
       passive: true,
     });
@@ -762,10 +780,7 @@ export function AnimatedSidePanePanel({
       };
     }
 
-    const resizeObserver = new ResizeObserver(() => {
-      latestCallback = updateOverflowState;
-      debouncedUpdate();
-    });
+    const resizeObserver = new ResizeObserver(debouncedUpdate);
     resizeObserver.observe(viewport);
     resizeObserver.observe(content);
     window.addEventListener("resize", debouncedUpdate);
@@ -776,50 +791,7 @@ export function AnimatedSidePanePanel({
       window.removeEventListener("resize", debouncedUpdate);
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [visibleTabs]);
-
-  useEffect(() => {
-    const viewport = tabsScrollViewportRef.current;
-    const content = tabsScrollContentRef.current;
-
-    if (!visibleActiveTabId || !viewport || !content) {
-      return;
-    }
-
-    let frameId: number | null = requestAnimationFrame(() => {
-      frameId = null;
-      const activeTab = Array.from(
-        content.querySelectorAll<HTMLElement>("[data-side-pane-tab-id]"),
-      ).find((element) => element.dataset.sidePaneTabId === visibleActiveTabId);
-
-      if (!activeTab) {
-        return;
-      }
-
-      const viewportRect = viewport.getBoundingClientRect();
-      const activeTabRect = activeTab.getBoundingClientRect();
-      const leftOverflow = activeTabRect.left - viewportRect.left;
-      const rightOverflow = activeTabRect.right - viewportRect.right;
-
-      if (leftOverflow < 0) {
-        // 从外部激活 tab（例如打开文件或切回旧 Browser）时，
-        // active tab 可能已经被横向滚动区域遮住。这里按真实 DOM 宽度滚回可视区，
-        // 避免使用固定宽度估算导致长标题 / favicon tab 对不齐。
-        viewport.scrollBy({ left: leftOverflow, behavior: "smooth" });
-        return;
-      }
-
-      if (rightOverflow > 0) {
-        viewport.scrollBy({ left: rightOverflow, behavior: "smooth" });
-      }
-    });
-
-    return () => {
-      if (frameId !== null) {
-        cancelAnimationFrame(frameId);
-      }
-    };
-  }, [visibleActiveTabId, visibleTabs]);
+  }, [tabsScrollViewport, tabsScrollContent, visibleActiveTabId, visibleTabs]);
 
   const addTabMenu = (
     <DropdownMenu open={isAddMenuOpen} onOpenChange={setIsAddMenuOpen}>
@@ -1574,10 +1546,10 @@ export function AnimatedSidePanePanel({
                         onDragCancel={handleTabDragCancel}
                       >
                         <div
-                          ref={tabsScrollViewportRef}
+                          ref={setTabsScrollViewport}
                           data-side-pane-tabs-viewport=""
                           className={cn(
-                            "min-w-0 flex-1 overflow-x-auto !scrollbar-hide min-h-9 items-center",
+                            "min-w-0 flex-1 overflow-x-auto !scrollbar-hide min-h-9 items-center [container-type:inline-size]",
                             tabsScrollMaskEdges.left &&
                               tabsScrollMaskEdges.right &&
                               "[mask-image:linear-gradient(to_right,transparent_0%,black_16px,black_calc(100%-16px),transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_16px,black_calc(100%-16px),transparent_100%)]",
@@ -1589,10 +1561,9 @@ export function AnimatedSidePanePanel({
                               "[mask-image:linear-gradient(to_right,black_0%,black_calc(100%-16px),transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,black_0%,black_calc(100%-16px),transparent_100%)]",
                           )}
                         >
-                          {/* tab strip 固定占满滚动 viewport：每个 tab 先从 156px 等宽收缩到
-                            60px，只有最小宽度之和仍超出 viewport 时才产生横向滚动。 */}
+                          {/* 当前项优先保留 120px，其余项可收缩至 60px，超过预算再横向滚动。 */}
                           <div
-                            ref={tabsScrollContentRef}
+                            ref={setTabsScrollContent}
                             data-side-pane-tabs-content=""
                             className="flex w-full gap-1 py-1"
                           >
