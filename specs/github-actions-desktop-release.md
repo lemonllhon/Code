@@ -6,6 +6,25 @@
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v3.26.2 Antigravity CLI 供应商升级发行（2026-11-18）
+
+- 根 `package.json` 的桌面版本由 `3.26.1` 更新为 `3.26.2`（补丁版本）。
+- 发行包含 `v3.26.1` 之后、尚未推送到 `origin/main` 的全部 7 个提交（范围合计 166 文件、+18768/-1674），按主题：
+  - **改进侧边栏标签导航与可见性**：`10ed3ccf` 改进侧边栏标签导航与可见性（13 文件、+437/-101）。
+  - **吸收上游更新并加入本地 agy CLI**：`c52f4703` 吸收上游供应商更新并新增本地 agy CLI（76 文件、+15678/-258）。
+  - **读取 Linux agy 登录态并诊断 keyring 前置条件**：`4bc53508` 读取 Linux 端 agy 登录信息并诊断 keyring 前置条件（17 文件、+464/-44）。
+  - **桌面各平台以 Node 模式启动 agy MCP**：`01674144` 在桌面各平台以 Node 模式启动 agy MCP（18 文件、+314/-30）。
+  - **移除旧 Antigravity HTTP 通道**：`b664e505` 移除遗留的 Antigravity HTTP 通道（60 文件、+643/-1283）。
+  - **agy-cli 改名为 antigravity-cli**：`9cda728a` 将 agy-cli 重命名为 antigravity-cli（54 文件、+1379/-159）。
+  - **桌面 agent 解析 provider auth 身份**：`caefb1e4` 修复桌面 agent 中 provider auth 身份的解析（3 文件、+54/-0）。
+- 提交内验证：`pnpm lint` 0 warning/0 error（4859 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5649 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）223 项中 220 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过，`verify:release-inputs --source=HEAD` 与 `--source=index` 均为 `3099 inputs verified; 19 recorded material gaps retained`（因新增 agy-cli vendor 输入，输入数由 `3078` 增至 `3099`）。
+- 内嵌 OAuth Worker 产物已在本版范围内由前序提交同步，无需本版单独提交：本版范围确实改动了 Worker 输入（`worker.mjs`、agy-cli vendor 源、多个 patch），但前序提交已重新生成产物；连续两次重建均得到 `Embedded plugin worker: 2869034 bytes`、git blob `68fd1b96…`、SHA-256 `79f8f7bf…`，与 HEAD 已提交产物逐字节一致，工作树保持干净。范围内 `worker-source.ts` 哈希已由 `8f35fb43…` 更新为 `68fd1b96…`，库存中 16 处内嵌 `sha256` 引用同步更新；符合「Worker 输入变化不等于产物漂移，前序提交已同步生成 Worker」的处理规则。
+- 版本升级后库存差异只应为根 manifest 摘要随版本字段变化（`package.json` 哈希 `e48b17f8… → 41106378…`）；本版前序提交另已同步新增 agy-cli vendor 输入、复制组件数由 `43` 增至 `45`、`THIRD-PARTY-NOTICES.md` 由 `2038769` 增至 `2040837` 字节，这些均在范围内提交中完成，版本升级本身只改根 manifest 摘要；超出此范围的差异须停下核对。
+- 新建附注 tag `v3.26.2`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。本版分支推送携带 `v3.26.1` 发行提交 `460433d6` 之后的 7 个提交；不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。上一版 `v3.26.1` 的 tag 与分支均已推送并远端核对一致，cfworker-remote 的 `main` 亦已核对。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.26.1 工作集成员复用与侧边栏仓库预览发行（2026-11-18）
 
 - 根 `package.json` 的桌面版本由 `3.26.0` 更新为 `3.26.1`（补丁版本）。
