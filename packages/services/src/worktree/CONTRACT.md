@@ -22,7 +22,10 @@ and have no synthetic task/session ID. The Host-only owned-binding contract reus
 lifecycle, checkout coordinator and store. Durable consumer receipts prevent archive/discard
 until the trusted execution-set owner supplies stop evidence. Legacy session preparation,
 alias lookup and the public RPC whitelist retain their boundaries; independent worktree owners
-may register chat aliases, while execution-set bindings cannot be adopted through parentBinding.
+may register chat aliases. Execution-set member aliases use the injected Host-only member reuse
+admission under the original set lock before alias/binding locks, preserving their source scope.
+The set journals those member sessions for lifecycle stop/archive/delete; whole-set execution
+is never granted by a member alias. See specs/worktree-member-reuse.md.
 Host-only getOwnedBinding metadataOnly reads verify the original owner and persisted mapping
 without asserting checkout health. This mode authorizes project synchronization after external
 deletion; execution and lifecycle callers retain readiness checks by default.

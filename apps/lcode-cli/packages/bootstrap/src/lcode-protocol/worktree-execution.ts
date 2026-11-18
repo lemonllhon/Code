@@ -59,10 +59,17 @@ function assertReadyBinding(
   binding: WorktreeExecutionBinding | null,
   taskId: string,
   independent = false,
+  member?: LCodeWorkspaceRef["executionSetMember"],
 ): asserts binding is WorktreeExecutionBinding {
   if (
     !binding ||
-    (independent ? binding.ownerRef?.kind !== "worktree" : binding.taskId !== taskId) ||
+    (member
+      ? binding.ownerRef?.kind !== "executionSet" ||
+        binding.ownerRef.executionSetId !== member.executionSetId ||
+        binding.ownerRef.repositoryId !== member.repositoryId
+      : independent
+        ? binding.ownerRef?.kind !== "worktree"
+        : binding.taskId !== taskId) ||
     binding.status !== "ready"
   ) {
     throw new Error(
@@ -161,6 +168,7 @@ export async function prepareProtocolExecution(
     binding,
     existingBinding?.bindingOwnerTaskId ?? input.taskId,
     Boolean(existingBinding && !existingBinding.bindingOwnerTaskId),
+    existingBinding && binding.ownerRef?.kind === "executionSet" ? binding.ownerRef : undefined,
   );
   if (existingBinding && binding.id !== existingBinding.bindingId)
     throw new Error("Existing worktree binding mismatch");
@@ -182,6 +190,14 @@ export async function prepareProtocolExecution(
           bindingOwnerTaskId: binding.taskId,
           bindingReuse: "existing" as const,
           ...(binding.ownerRef?.kind === "worktree" ? { independentWorktree: true } : {}),
+          ...(binding.ownerRef?.kind === "executionSet"
+            ? {
+                executionSetMember: {
+                  executionSetId: binding.ownerRef.executionSetId,
+                  repositoryId: binding.ownerRef.repositoryId,
+                },
+              }
+            : {}),
         }
       : {}),
     ...(origin.remoteSessionId ? { remoteSessionId: origin.remoteSessionId } : {}),
@@ -228,8 +244,28 @@ export async function restoreProtocolExecution(
     );
   if (!reference.executionBindingId || !reference.originWorkspacePath)
     throw new Error("Invalid persisted worktree binding reference");
-  if (reference.bindingReuse && !reference.bindingOwnerTaskId && !reference.independentWorktree)
+  if (
+    reference.bindingReuse &&
+    !reference.bindingOwnerTaskId &&
+    !reference.independentWorktree &&
+    !reference.executionSetMember
+  )
     throw new Error("Existing worktree reference has no binding owner");
+  if (reference.bindingReuse && reference.executionSetMember) {
+    // 成员 alias 的冷恢复必须重新进入原工作集 admission，不能只凭树仍为 ready 绕过整组 fence。
+    await context.requestClient(
+      lcodeProtocolMethods.worktreePrepareExecution,
+      {
+        taskId: input.taskId,
+        requestId: `reuse:${input.taskId}`,
+        workspacePath: reference.originWorkspacePath,
+        workspaceIdentity: reference.originWorkspaceIdentity,
+        parentBinding: { bindingId: reference.executionBindingId },
+      },
+      worktreeExecutionBindingSchema,
+      { timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
+    );
+  }
   if (reference.bindingOwnerTaskId && !reference.bindingReuse) {
     if (input.ancestorTaskIds?.includes(input.taskId))
       throw new Error("Inherited worktree binding parent cycle");
@@ -274,9 +310,10 @@ export async function restoreProtocolExecution(
         workspaceIdentity: reference.originWorkspaceIdentity,
         parentBinding: {
           bindingId: reference.executionBindingId,
-          bindingOwnerTaskId: reference.independentWorktree
-            ? undefined
-            : reference.bindingOwnerTaskId,
+          bindingOwnerTaskId:
+            reference.independentWorktree || reference.executionSetMember
+              ? undefined
+              : reference.bindingOwnerTaskId,
           parentTaskId: child.parentID,
         },
       },
@@ -302,6 +339,7 @@ export async function restoreProtocolExecution(
     binding,
     reference.bindingOwnerTaskId ?? input.taskId,
     reference.independentWorktree,
+    reference.executionSetMember,
   );
   if (
     binding.id !== reference.executionBindingId ||
@@ -338,6 +376,7 @@ export async function restoreProtocolExecution(
     ...(reference.bindingOwnerTaskId ? { bindingOwnerTaskId: reference.bindingOwnerTaskId } : {}),
     ...(reference.bindingReuse ? { bindingReuse: reference.bindingReuse } : {}),
     ...(reference.independentWorktree ? { independentWorktree: true } : {}),
+    ...(reference.executionSetMember ? { executionSetMember: reference.executionSetMember } : {}),
     ...(reference.remoteSessionId ? { remoteSessionId: reference.remoteSessionId } : {}),
   };
   await retainRuntimeEnvironmentSession(context, workspace, input.taskId);

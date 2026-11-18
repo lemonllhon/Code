@@ -40,6 +40,9 @@ export const lcodeWorkspaceRefSchema = z
     executionSetRef: executionSetRefSchema.optional(),
     bindingOwnerTaskId: nonEmptyString.optional(),
     independentWorktree: z.boolean().optional(),
+    executionSetMember: z
+      .strictObject({ executionSetId: nonEmptyString, repositoryId: nonEmptyString })
+      .optional(),
     /** 空白同树会话；恢复须以自身 taskId 核对 Host alias，不依赖父会话历史。 */
     bindingReuse: z.literal("existing").optional(),
     originWorkspacePath: nonEmptyString.optional(),

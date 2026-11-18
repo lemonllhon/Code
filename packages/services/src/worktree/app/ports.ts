@@ -88,6 +88,7 @@ export interface WorktreeGit extends WorktreeGitPort {
   matchesSnapshot(binding: WorktreeBinding, checkIgnored?: boolean): Promise<boolean>;
 }
 export interface WorktreeContext extends WorktreeRuntimePorts {
+  memberReuse?: import("../contract.js").WorktreeMemberReuse;
   transientRetryWait?: import("../nodeTypes.js").WorktreeTransientRetryWait;
   collectDiscardSessions?: (binding: WorktreeBinding) => Promise<string[]>;
   discardSessions?: (

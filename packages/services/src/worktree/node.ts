@@ -35,6 +35,7 @@ export function createWorktreeService(options: WorktreeServiceOptions): IWorktre
     {
       store,
       git,
+      memberReuse: options.memberReuse,
       fault: options.fault ?? (async () => {}),
       transientRetryWait: options.transientRetryWait ?? createWorktreeTransientRetryWait(),
       commitSource: options.commitSource,

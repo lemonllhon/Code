@@ -53,6 +53,7 @@ export interface CheckoutReservation {
     | "integration";
 }
 export interface WorktreeServiceOptions extends WorktreeRuntimePorts {
+  memberReuse?: import("./contract.js").WorktreeMemberReuse;
   /** 可信 Host 的等待/观察 port；只控制既有确认归档/删除的退避，不授予新的操作范围。 */
   transientRetryWait?: WorktreeTransientRetryWait;
   /** 宿主物理文件系统删除；Store 校验受管路径之后才允许调用。 */

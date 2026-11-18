@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createMemberReuse } from "./memberReuse.js";
 import {
   executionSetScopeSchema,
   executionSetRepositoryPlans,
@@ -46,7 +47,10 @@ export function createExecutionSetApplication(
     return snapshot;
   };
   const preparation = createExecutionSetPreparation(ports, save);
+  const memberReuse = createMemberReuse(ports, save);
   return {
+    admitMemberSession: memberReuse.admit,
+    assertMemberExecution: memberReuse.assert,
     capabilities: async () => ({
       protocolVersion: 1,
       multiRepository: true,
@@ -72,7 +76,11 @@ export function createExecutionSetApplication(
         input.executionSetId,
         async () => {
           const snapshot = await requireSet(input);
-          if (!snapshot.sessions.some((session) => session.sessionId === input.sessionId))
+          if (
+            !snapshot.sessions.some(
+              (session) => session.sessionId === input.sessionId && !session.memberBindingId,
+            )
+          )
             throw new Error("Session is not attached to this execution set");
           return synchronizeExecutionSetProject(ports, snapshot, input.projectContext, save);
         },
@@ -203,6 +211,12 @@ export function createExecutionSetApplication(
         .parse(raw);
       return store.lock(input.executionSetId, async () => {
         let snapshot = await requireSet(input);
+        if (
+          snapshot.sessions.some(
+            (session) => session.sessionId === input.sessionId && session.memberBindingId,
+          )
+        )
+          throw new Error("Member session cannot attach as a full execution set session");
         // 已删除的旧成员不能先于最新项目配置阻断恢复；只由可信准备入口提供新快照。
         if (input.projectContext)
           snapshot = await synchronizeExecutionSetProject(
@@ -258,6 +272,7 @@ export function createExecutionSetApplication(
         !snapshot.sessions.some(
           (session) =>
             session.sessionId === input.sessionId &&
+            !session.memberBindingId &&
             (input.metadataOnly || session.status === "attached"),
         )
       )
@@ -271,7 +286,10 @@ export function createExecutionSetApplication(
       const snapshot = await requireSet(input);
       if (
         !snapshot.sessions.some(
-          (session) => session.sessionId === input.sessionId && session.status === "attached",
+          (session) =>
+            session.sessionId === input.sessionId &&
+            !session.memberBindingId &&
+            session.status === "attached",
         )
       )
         throw new Error("Session is not attached to this execution set");

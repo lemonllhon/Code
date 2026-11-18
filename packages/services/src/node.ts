@@ -1960,7 +1960,12 @@ export function createLocalServices(options: {
     assertWatchAllowed: (path) => worktreeService.assertFileWatchAdmission(path),
   });
   const worktreeResourceLogger = createServiceLogger("worktree-resources");
-  const worktreeService = createWorktreeService({
+  const worktreeService: ReturnType<typeof createWorktreeService> = createWorktreeService({
+    memberReuse: {
+      admit: (request, binding, register) =>
+        projectExecutionSetService.admitMemberSession(request, binding, register),
+      assert: (binding) => projectExecutionSetService.assertMemberExecution(binding),
+    },
     ...worktreeOptions,
     coordinator: checkoutCoordinator,
     ...createWorktreeRuntimePorts({
@@ -2100,58 +2105,68 @@ export function createLocalServices(options: {
         }),
     },
   );
-  const projectExecutionSetService = createProjectExecutionSetService({
-    dataDir: join(resolveAppConfigDir(), "project-execution-sets"),
-    worktrees: worktreeService,
-    selectArchiveSessions: async (snapshot) => {
-      const ids: string[] = [];
-      const archived = new Set(
-        (await lcodeTaskService.listArchivedTasks(snapshot.origin)).map((task) => task.taskId),
-      );
-      for (const session of snapshot.sessions) {
-        const meta = await lcodeTaskService.getTaskMeta({
-          ...snapshot.origin,
-          taskId: session.sessionId,
-        });
-        if (meta && !archived.has(session.sessionId)) ids.push(session.sessionId);
-      }
-      return ids;
-    },
-    setSessionsArchived: async (snapshot, archived) => {
-      for (const taskId of snapshot.archiveSessionIds ?? []) {
-        if (!(await lcodeTaskService.getTaskMeta({ ...snapshot.origin, taskId }))) continue;
-        if (archived) await lcodeTaskService.archiveTask({ ...snapshot.origin, taskId });
-        else await lcodeTaskService.unarchiveTask({ ...snapshot.origin, taskId });
-      }
-    },
-    deleteSessions: async (snapshot) => {
-      const taskIds = new Set([
-        ...snapshot.sessions.map((session) => session.sessionId),
-        ...(snapshot.archiveSessionIds ?? []),
-      ]);
-      for (const taskId of taskIds) {
-        // 原有 binding discard 可能已删除会话；归属来自 owner 持久化的 scoped session journal，原始 task-index 不含 executionSetRef。
-        await lcodeTaskService.deleteTask({ ...snapshot.origin, taskId, purgeHistory: true });
-      }
-    },
-    stopSessions: async (snapshot) => {
-      const sessionIds = snapshot.sessions
-        .filter((session) => session.status !== "released")
-        .map((session) => session.sessionId);
-      for (const sessionId of sessionIds) {
-        // 中文依据：close 的 false 表示未取得停止证明，不能先释放多仓库目录再让后台执行继续写入。
-        if (
-          !(await lcodeAgentService.closeSession({
-            ...snapshot.origin,
-            sessionId,
-            resourceRelease: true,
-          }))
-        )
-          throw new Error(`Session did not confirm closure: ${sessionId}`);
-      }
-      return { stopped: true, sessionIds };
-    },
-  });
+  const projectExecutionSetService: ReturnType<typeof createProjectExecutionSetService> =
+    createProjectExecutionSetService({
+      dataDir: join(resolveAppConfigDir(), "project-execution-sets"),
+      worktrees: worktreeService,
+      selectArchiveSessions: async (snapshot) => {
+        const ids: string[] = [];
+        for (const session of snapshot.sessions) {
+          // 成员复用会话保留独立项目来源，不能按整组主目录查询或修改其可见性。
+          const scope = session.memberScope ?? snapshot.origin;
+          const archived = new Set(
+            (await lcodeTaskService.listArchivedTasks(scope)).map((task) => task.taskId),
+          );
+          const meta = await lcodeTaskService.getTaskMeta({
+            ...scope,
+            taskId: session.sessionId,
+          });
+          if (meta && !archived.has(session.sessionId)) ids.push(session.sessionId);
+        }
+        return ids;
+      },
+      setSessionsArchived: async (snapshot, archived) => {
+        for (const taskId of snapshot.archiveSessionIds ?? []) {
+          const scope =
+            snapshot.sessions.find((session) => session.sessionId === taskId)?.memberScope ??
+            snapshot.origin;
+          if (!(await lcodeTaskService.getTaskMeta({ ...scope, taskId }))) continue;
+          if (archived) await lcodeTaskService.archiveTask({ ...scope, taskId });
+          else await lcodeTaskService.unarchiveTask({ ...scope, taskId });
+        }
+      },
+      deleteSessions: async (snapshot) => {
+        const taskIds = new Set([
+          ...snapshot.sessions.map((session) => session.sessionId),
+          ...(snapshot.archiveSessionIds ?? []),
+        ]);
+        for (const taskId of taskIds) {
+          // 原有 binding discard 可能已删除会话；归属来自 owner 持久化的 scoped session journal，原始 task-index 不含 executionSetRef。
+          const scope =
+            snapshot.sessions.find((session) => session.sessionId === taskId)?.memberScope ??
+            snapshot.origin;
+          await lcodeTaskService.deleteTask({ ...scope, taskId, purgeHistory: true });
+        }
+      },
+      stopSessions: async (snapshot) => {
+        const sessionIds = snapshot.sessions
+          .filter((session) => session.status !== "released")
+          .map((session) => session.sessionId);
+        for (const sessionId of sessionIds) {
+          // 中文依据：close 的 false 表示未取得停止证明，不能先释放多仓库目录再让后台执行继续写入。
+          if (
+            !(await lcodeAgentService.closeSession({
+              ...(snapshot.sessions.find((session) => session.sessionId === sessionId)
+                ?.memberScope ?? snapshot.origin),
+              sessionId,
+              resourceRelease: true,
+            }))
+          )
+            throw new Error(`Session did not confirm closure: ${sessionId}`);
+        }
+        return { stopped: true, sessionIds };
+      },
+    });
   const gitSourceDirectories: Parameters<typeof createHostGitCredentialResolver>[1] = async (
     scope,
     sessionId,

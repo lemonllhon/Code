@@ -1,5 +1,11 @@
 # Project execution set
 
+Member-only reuse keeps the new chat's source project and maps only the selected binding.
+Host-only member admission holds the set lock before calling WorktreeService alias registration,
+journals memberBindingId/memberScope on the same sessions collection and retains its consumer.
+Lifecycle operations stop and modify member chats through that stored scope. Whole-set context
+and permits reject member-only sessions. See specs/worktree-member-reuse.md.
+
 Target Host owns a durable repository plan and progress. Profile Settings owns project
 definitions; only trusted CLI admission may provide its versioned snapshot. Public RPC exposes
 queries, explicit retry/rename/archive/restore and the deletion commands below, never prepare,

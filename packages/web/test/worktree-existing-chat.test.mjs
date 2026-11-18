@@ -4,6 +4,37 @@ import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "a separate project reuses an occupied workset member branch without switching source",
+  { timeout: 90000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?occupiedBranch&memberReuse${width === 390 ? "&english" : ""}`,
+      );
+      const controls = page.getByTestId("draft-execution-controls");
+      await controls.getByTestId("git-branch-switcher-trigger").click();
+      await page.getByTestId("git-branch-row").filter({ hasText: "worktree/task" }).click();
+      await controls
+        .getByTestId("git-branch-switcher-trigger")
+        .getByText("worktree/task", { exact: true })
+        .waitFor();
+      const draft = await page.evaluate(() => globalThis.__worktreeFixture.draft());
+      assert.deepEqual(draft.existingBinding, { bindingId: "binding" });
+      assert.equal(draft.executionSetId, undefined);
+      assert.equal(
+        (await page.evaluate(() => globalThis.__worktreeFixture.calls)).some((call) =>
+          ["switchBranch", "createWorkspace", "settings.update"].includes(call.method),
+        ),
+        false,
+      );
+      await page.close();
+    }
+  },
+);
+
+test(
   "location menu directly reuses a managed worktree without changing project defaults or creating files",
   { timeout: 90000 },
   async (t) => {

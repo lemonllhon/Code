@@ -1,6 +1,16 @@
 import type { RuntimeEnvironmentBindingReference, WorktreeExecutionBinding } from "@lcode/shared";
 import type { WorktreeOwnedBindings } from "./ownedBindingContract.js";
 
+/** Host 注入；工作集锁先于 alias/binding 锁，不接受公开请求提供 owner。 */
+export interface WorktreeMemberReuse {
+  admit(
+    request: import("./contract.js").WorktreePrepareRequest,
+    binding: WorktreeExecutionBinding,
+    register: () => Promise<WorktreeExecutionBinding>,
+  ): Promise<WorktreeExecutionBinding>;
+  assert(binding: WorktreeExecutionBinding): Promise<void>;
+}
+
 /** 可信 Host 组合根使用；公开 RPC 必须经 createPublicWorktreeService 白名单。 */
 export interface WorktreeHostActions extends WorktreeOwnedBindings {
   assertExecutionAdmission(scope: import("./contract.js").WorktreeScope): Promise<void>;

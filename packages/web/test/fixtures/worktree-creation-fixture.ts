@@ -23,6 +23,14 @@ export function createWorktreeCreationFixture(
   binding: WorktreeBinding,
   calls: { method: string; params: unknown }[],
 ) {
+  if (new URLSearchParams(location.search).has("memberReuse")) {
+    binding.taskId = undefined;
+    binding.ownerRef = {
+      kind: "executionSet",
+      executionSetId: "a".repeat(32),
+      repositoryId: "b".repeat(32),
+    };
+  }
   if (new URLSearchParams(location.search).has("independentReady")) {
     binding.ownerRef = { kind: "worktree", worktreeId: "standalone" };
     binding.taskId = undefined;

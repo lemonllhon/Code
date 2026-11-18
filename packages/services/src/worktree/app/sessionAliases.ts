@@ -29,8 +29,7 @@ export async function registerWorktreeSessionAlias(
       if (
         !binding ||
         binding.status !== "ready" ||
-        binding.ownerRef?.kind === "executionSet" ||
-        (binding.ownerRef?.kind === "worktree"
+        (["worktree", "executionSet"].includes(binding.ownerRef?.kind ?? "")
           ? Boolean(parent.bindingOwnerTaskId)
           : binding.taskId !== parent.bindingOwnerTaskId) ||
         (binding.originalWorkspaceIdentity?.trim() || resolve(binding.originalWorkspacePath)) !==
@@ -44,7 +43,8 @@ export async function registerWorktreeSessionAlias(
         (alias) => alias.taskId === parent.parentTaskId && alias.originalKey === scopeKey,
       );
       if (
-        (binding.ownerRef?.kind !== "worktree" || parent.parentTaskId) &&
+        (!["worktree", "executionSet"].includes(binding.ownerRef?.kind ?? "") ||
+          parent.parentTaskId) &&
         parent.parentTaskId !== binding.taskId &&
         parentAlias?.bindingId !== binding.id
       )

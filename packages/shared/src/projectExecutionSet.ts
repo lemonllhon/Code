@@ -119,6 +119,8 @@ export const executionSetSnapshotSchema = z
           sessionId: text,
           operationId: text,
           status: z.enum(["attaching", "attached", "released"]),
+          memberBindingId: id.optional(),
+          memberScope: executionSetScopeSchema.optional(),
         }),
       )
       .max(10000),

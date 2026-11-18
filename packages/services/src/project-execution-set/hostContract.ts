@@ -7,6 +7,12 @@ import type {
 } from "@lcode/shared";
 /** 仅可信 CLI admission / Host 使用；UI 无法注入项目事实或伪造停止证明。 */
 export interface ProjectExecutionSetHostActions {
+  admitMemberSession(
+    request: import("../worktree/contract.js").WorktreePrepareRequest,
+    binding: import("../worktree/contract.js").WorktreeBinding,
+    register: () => Promise<import("../worktree/contract.js").WorktreeBinding>,
+  ): Promise<import("../worktree/contract.js").WorktreeBinding>;
+  assertMemberExecution(binding: import("../worktree/contract.js").WorktreeBinding): Promise<void>;
   getPreparation(
     request: WorktreeScope & { operationId: string },
   ): Promise<ExecutionSetSnapshot | null>;

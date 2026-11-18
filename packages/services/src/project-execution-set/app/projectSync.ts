@@ -183,7 +183,11 @@ export async function synchronizeExecutionSetProject(
             );
         }
       for (const repository of candidate.repositories)
-        for (const session of snapshot.sessions.filter((session) => session.status !== "released"))
+        for (const session of snapshot.sessions.filter(
+          (session) =>
+            session.status !== "released" &&
+            (!session.memberBindingId || session.memberBindingId === repository.bindingId),
+        ))
           await ports.worktrees.attachBindingConsumer({
             bindingId: repository.bindingId!,
             owner: { kind: "session", sessionId: session.sessionId },

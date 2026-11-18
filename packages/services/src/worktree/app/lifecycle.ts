@@ -61,16 +61,21 @@ export function createWorktreeLifecycle(
       if (cancelled.status !== "ready") await cancelBindingRuntime(context, cancelled);
       return cancelled;
     }
-    if (params.parentBinding && params.taskId)
-      return registerWorktreeSessionAlias(
-        context,
-        { ...params, taskId: params.taskId },
-        id,
-        async (binding) => {
+    if (params.parentBinding && params.taskId) {
+      const request = { ...params, taskId: params.taskId };
+      const register = () =>
+        registerWorktreeSessionAlias(context, request, id, async (binding) => {
           await ready(binding);
           await resolveBindingRuntime(context, binding);
-        },
-      );
+        });
+      const parent = await store.readBinding(params.parentBinding.bindingId);
+      if (parent?.ownerRef?.kind === "executionSet") {
+        // 成员复用必须先取得原工作集 admission，不能仅放开 alias 判断而漏掉停止/删除关联。
+        if (!context.memberReuse) throw new Error("Execution set member reuse is unavailable");
+        return context.memberReuse.admit(request, parent, register);
+      }
+      return register();
+    }
     const creationFingerprint = store.key(
       JSON.stringify({
         workspacePath: resolve(params.workspacePath),

@@ -104,6 +104,8 @@ export function createWorktreeBindingLookup(
         };
       return binding ?? null;
     }
+    if (params.taskId && binding.ownerRef?.kind === "executionSet")
+      await context.memberReuse?.assert(binding);
     return projectBindingHealth(binding, ready);
   };
 }

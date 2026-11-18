@@ -12,6 +12,7 @@ import type {
 export type { WorktreeIntegrationPreflight } from "@lcode/shared";
 export type { WorktreeSnapshot } from "@lcode/shared";
 export type WorktreeBinding = WorktreeExecutionBinding;
+export type WorktreeMemberReuse = import("./hostContract.js").WorktreeMemberReuse;
 
 import { createServiceDescriptor } from "../descriptors.js";
 import type { WorktreeIntegrationInspection } from "./inspectionContract.js";

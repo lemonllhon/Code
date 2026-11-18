@@ -20,14 +20,16 @@ export function useDraftWorktreeSelection(workspacePath: string, workspaceIdenti
       if (current.current === context) current.current = null;
     };
   }, [context]);
-  const selectable = (binding: WorktreeBinding) =>
+  // 成员树曾被独立树菜单的 owner 过滤一并排除，错误落回 git switch；分支入口复用真实绑定，Host 裁决其工作集 admission。
+  const reusable = (binding: WorktreeBinding) =>
     binding.status === "ready" &&
     !binding.external &&
-    binding.ownerRef?.kind !== "executionSet" &&
     (binding.originalWorkspaceIdentity?.trim() || binding.originalWorkspacePath) === scope;
+  const selectable = (binding: WorktreeBinding) =>
+    reusable(binding) && binding.ownerRef?.kind !== "executionSet";
   const selectExisting = (binding: WorktreeBinding) => {
     const draft = useDraftExecutionStore.getState().drafts[scope];
-    if (current.current !== context || draft?.frozen || draft?.requestId || !selectable(binding))
+    if (current.current !== context || draft?.frozen || draft?.requestId || !reusable(binding))
       return;
     useDraftExecutionStore.getState().choose(scope, {
       mode: "worktree",
@@ -65,7 +67,7 @@ export function useDraftWorktreeSelection(workspacePath: string, workspaceIdenti
     };
     const binding = bindings.find(
       (value) =>
-        selectable(value) &&
+        reusable(value) &&
         value.branch === branch.name &&
         pathKey(value.checkoutPath) === pathKey(branch.checkedOutPath!),
     );
