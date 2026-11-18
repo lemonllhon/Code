@@ -53,8 +53,8 @@ export function patchNovemberProvider(path, source) {
   // 一个 Worker 无法证明下次解析的代理出口相同；原 Recovery 才拥有跨请求冷却。
   source = replacePinned(
     source,
-    "!alone && !edgeHeld() && !busyHeld() && !startFull(gateKey) && freeFirst",
-    "!alone && (opts.routingSingleAttempt || (!edgeHeld() && !busyHeld() && !startFull(gateKey))) && freeFirst",
+    "!alone && !edgeHeld() && !busyHeld() && !startFull(gateKey) && !startFull(ADDRESS) && freeFirst",
+    "!alone && (opts.routingSingleAttempt || (!edgeHeld() && !busyHeld() && !startFull(gateKey) && !startFull(ADDRESS))) && freeFirst",
   );
   source = replacePinned(
     source,
@@ -74,8 +74,8 @@ export function patchNovemberProvider(path, source) {
   );
   source = replacePinned(
     source,
-    "if (start) {\n              own.slot",
-    "if (start && !opts.routingSingleAttempt) {\n              own.slot",
+    "if (start) {\n              const got = await startSlots",
+    "if (start && !opts.routingSingleAttempt) {\n              const got = await startSlots",
   );
   source = replacePinned(
     source,

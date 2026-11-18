@@ -69,6 +69,12 @@ The native adapters do not bundle the magpie Go application, its dependencies, o
 
 ## Distribution notices
 
+The 2026-11-18 Codex update adopts the reviewed `0.169.1` client-version floor
+from Magpie `e1c186cfee68e124a05defb621a4f435a457b1d7` for both model catalog
+queries and request headers. This avoids older-client catalog filtering while
+keeping catalog ownership local. Background npm version polling is deferred;
+the dependency is not installed or updated by this adapter.
+
 The adaptation is registered in `third-party/copied-components.json`. `node scripts/licenses.mjs notices` includes the retained license text and source metadata in the repository's generated `THIRD-PARTY-NOTICES.md` and `third-party/inventory.json`. Existing Desktop/CLI notice staging consumes those generated documents. Run `node scripts/licenses.mjs check` after regeneration. Regenerate notices after changes to any registered source root; do not hand-edit the generated notice or inventory.
 
 The license file is kept byte-for-byte under `.gitattributes`. Tests and runtime code do not read a sibling magpie checkout, fetch source dynamically, or depend on this documentation being present at runtime. The shared Google wire helper is also embedded in the plugin worker; its upstream license remains part of the same distribution notices.

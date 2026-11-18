@@ -961,6 +961,15 @@ const zhCN: Record<string, string> = {
   "settings.oauth.authorizationFailed": "授权失败，请重试。",
   "settings.oauth.claudeCliRequired":
     "缺少 Claude Code CLI。请在当前执行环境安装 CLI，或通过 LCODE_CLAUDE_BIN 指定已安装的程序路径，再开始授权。",
+  "settings.oauth.agyCliRequired":
+    "此授权方式需要在当前 Host 安装 Antigravity CLI（agy）。安装并登录后重试。",
+  "settings.oauth.copy.agy-cli.0.label": "读取当前 agy 登录态",
+  "settings.oauth.agyBridgeRequired":
+    "缺少 Windows agy 工具桥接所需的系统 .NET Framework 编译器。请修复 Windows 的 .NET Framework 组件后重试。",
+  "settings.oauth.copy.agy-cli.description":
+    "需要在当前 Host 安装 Antigravity CLI（agy）。通过真实 CLI 调用账号开放的模型；LCode 不自动安装 CLI。",
+  "settings.oauth.copy.agy-cli.1.label": "使用 Google 登录 agy",
+  "settings.oauth.copy.agy-cli.2.label": "添加另一个 Google 账号",
   "settings.oauth.grokCliRequired":
     "缺少 Grok Build CLI。请在当前执行环境安装 CLI，或通过 GROK_BIN_DIR 指定已安装程序所在目录，再开始授权。",
   "settings.oauth.channelUnavailable": "当前授权渠道不可用，请重试。",

@@ -49,6 +49,23 @@ export async function fetchPluginModel({
   }
   const sessionID = headers.get("x-lcode-session-id");
   headers.delete("x-lcode-session-id");
+  if (channel === "agy-cli") {
+    // ACP 会话只使用原 Host 的 workspace / remote / session 关联；不按提示词猜会话。
+    for (const key of [
+      "x-magpie-session",
+      "x-magpie-subagent",
+      "x-session-id",
+      "x-opencode-session",
+      "x-opencode-session-id",
+    ])
+      headers.delete(key);
+    headers.set(
+      "x-magpie-session",
+      createHash("sha256")
+        .update(requestSessionKey?.trim() || randomUUID())
+        .digest("hex"),
+    );
+  }
   if (channel === "opencode-zen-free") {
     // 厂商项目和会话只接受原 Host 的身份事实，调用者 header 不能探测或借用其他工作区。
     for (const key of [

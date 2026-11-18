@@ -25,7 +25,8 @@ export function patchDevinFrames(source) {
           if (flags & 1) data = new Uint8Array(gunzipSync(data))
           yield { end: !!(flags & 2), data }
         }
-        const { value, done } = await reader.read()
+        // 保留新版静默超时；直接 reader.read 会让旧取消补丁覆盖上游的 504 与连接回收。
+        const { value, done } = await quietRead(reader)
         if (done) {
           if (buf.length) throw new Error("unexpected EOF")
           return

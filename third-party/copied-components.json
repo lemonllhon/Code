@@ -847,6 +847,34 @@
     "license": "MIT"
   },
   {
+    "id": "plugins OAuth and agy ACP 2026-11-18",
+    "referenceRevision": "89df5a62c5ab27b426e585eaa852a52f1316162d",
+    "importRevision": "89df5a62c5ab27b426e585eaa852a52f1316162d",
+    "source": "https://raw.githubusercontent.com/magpie-community/plugins/89df5a62c5ab27b426e585eaa852a52f1316162d/packages/agy-cli/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/vendor/agy-cli/LICENSE",
+    "sha256": "46f74979a7382f51ececa310eb3f3bd2a04addcd2b4dc3e27721c8eada0a07bd",
+    "roots": [
+      "packages/provider-node/src/provider-auth/vendor/agy-cli",
+      "packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs",
+      "packages/provider-node/src/provider-auth/plugins/worker-source.ts"
+    ],
+    "provenance": "Six existing packages upgraded and agy-cli 0.1.94 imported at original-byte per-file hashes in vendor/manifest.json. agy-cli LICENSE and NOTICE.md are retained, including its additional upstream notices. Build-copy adaptations disable installation, background CLI updates, identity cloaking and hidden re-prompts. Local Host identity checks and session isolation are independent integration work.",
+    "scope": "OAuth adapters and agy ACP bridge only; no Magpie agent library, cloud tool installation or parallel credential owner.",
+    "license": "MIT"
+  },
+  {
+    "id": "Magpie Codex catalog version 2026-11-18",
+    "referenceRevision": "e1c186cfee68e124a05defb621a4f435a457b1d7",
+    "importRevision": "e1c186cfee68e124a05defb621a4f435a457b1d7",
+    "source": "https://raw.githubusercontent.com/yetone/magpie/e1c186cfee68e124a05defb621a4f435a457b1d7/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/native/LICENSE.magpie",
+    "sha256": "79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572",
+    "roots": ["packages/provider-node/src/provider-auth/native/openai.ts"],
+    "provenance": "Reviewed client-version floor 0.169.1 from internal/provider/codex_models.go. LCode keeps its existing request/catalog owner and uses the pinned reviewed floor consistently; no background npm lookup or CLI updater is imported.",
+    "scope": "Codex catalog and request client-version compatibility.",
+    "license": "MIT"
+  },
+  {
     "id": "bip39-english-privacy-wordlist",
     "referenceRevision": "f3348b32217d2bacf7438f5c40e8da4653887c70",
     "importRevision": "023a5637350bfc21020d486c7703fc2a23be366e",

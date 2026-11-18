@@ -10,6 +10,12 @@ const local = {
   zai: { index: 2, source: "ZCode app's Z.AI account", fallback: true },
 };
 export function methodDetails(channel, index, method) {
+  if (channel === "agy-cli")
+    return {
+      kind: index === 0 ? "local" : "browser",
+      description:
+        "Requires Antigravity CLI (agy) on this Host. Uses agy's own Google sign-in and ACP model offers. Install the CLI before connecting; LCode does not install it automatically.",
+    };
   if (channel === "dumate")
     return {
       kind: index === 0 ? "local" : index === 1 ? "browser" : "credentials",

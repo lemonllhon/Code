@@ -996,6 +996,15 @@ const enUS: Record<string, string> = {
   "settings.oauth.authorizationFailed": "Authorization failed. Please retry.",
   "settings.oauth.claudeCliRequired":
     "Missing Claude Code CLI. Install it in this execution environment or set LCODE_CLAUDE_BIN to its existing executable path, then start authorization again.",
+  "settings.oauth.agyCliRequired":
+    "This method requires Antigravity CLI (agy) on the current Host. Install it, sign in, and retry.",
+  "settings.oauth.copy.agy-cli.0.label": "Import current agy sign-in",
+  "settings.oauth.agyBridgeRequired":
+    "The Windows agy tool bridge requires the system .NET Framework compiler. Repair the Windows .NET Framework component, then retry.",
+  "settings.oauth.copy.agy-cli.description":
+    "Requires Antigravity CLI (agy) on this Host. Calls this account's offered models through the real CLI. LCode does not install it automatically.",
+  "settings.oauth.copy.agy-cli.1.label": "Sign in to agy with Google",
+  "settings.oauth.copy.agy-cli.2.label": "Add another Google account",
   "settings.oauth.grokCliRequired":
     "Missing Grok Build CLI. Install it in this execution environment or set GROK_BIN_DIR to its existing binary directory, then start authorization again.",
   "settings.oauth.channelUnavailable": "This authorization channel is unavailable. Please retry.",

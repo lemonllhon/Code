@@ -1,0 +1,75 @@
+import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
+
+/** 保留原 ACP / MCP 协议，安装、身份和派发政策由 LCode 原 owner 决定。 */
+export function patchAgy(path, source) {
+  if (!path.startsWith("agy-cli/")) return source;
+  // 独立应用的会话文件不能与正在运行的 Magpie 互相接管。
+  source = source.replaceAll('"magpie-agy-bridge"', '"lcode-agy-bridge"');
+  if (path === "agy-cli/cloak.mjs")
+    return 'export const outgoing = value => value; export const cloakUser = value => value; export const turnsAway = () => false; export const hint = () => "";';
+  if (path === "agy-cli/step-usage.mjs")
+    return replacePinned(
+      source,
+      "createRequire(import.meta.url)",
+      "createRequire(process.execPath)",
+    );
+  if (path !== "agy-cli/index.mjs") return source;
+  source = replacePinnedRegion(
+    source,
+    "const CLIENT_INFO = (() => {",
+    "const AGENT_NAME",
+    'const CLIENT_INFO = { name: "lcode-agy-bridge", version: "0.1.94" }\n',
+  );
+  source = replacePinned(
+    source,
+    'fileURLToPath(new URL("./mcp-server.mjs", import.meta.url))',
+    "globalThis.__lcodeAgyMcpPath",
+  );
+  source = replacePinned(source, "  keepAgyCurrent(findAgy)", "");
+  source = replacePinnedRegion(
+    source,
+    "async function windowsNcDir() {",
+    "// A build no host has started",
+    "async function windowsNcDir() { return globalThis.__lcodeAgyWindowsNcDir() }\n\n",
+  );
+  // 上游会猜测同系列替代型号，却仍在响应中显示原型号；只接受目录及其声明的档位。
+  source = replacePinnedRegion(
+    source,
+    "function resolveCatalogAlias(catalog, model) {",
+    "function resolveAgyModel(",
+    `function resolveCatalogAlias(catalog, model) {
+  if (!model || catalog.routes.has(model) || catalog.rawIds?.has(model)) return { id: model, inlineEffort: "" }
+  const match = /^(.*)-(minimal|low|medium|high|xhigh|max)$/i.exec(model)
+  if (match && catalog.routes.get(match[1])?.efforts.includes(match[2].toLowerCase()))
+    return { id: match[1], inlineEffort: match[2].toLowerCase() }
+  return { id: model, inlineEffort: "" }
+}
+
+`,
+  );
+  // 裸空 EOF 与只有 thinking 一样不能冒充成功正文。
+  source = replacePinned(
+    source,
+    "    return this.thoughtSinceCall || this.invalidOutput",
+    "    return true",
+  );
+  // 空回复必须归还原 Runner；不能偷偷再发一个 prompt。
+  source = replacePinnedRegion(
+    source,
+    "          if (!turn.emptyAsked) {",
+    '          throw new AgentTurnError("agy bridge: the model ended its reply twice',
+    "",
+  );
+  source = replacePinned(
+    source,
+    "the model ended its reply twice with no text and no tool call",
+    "the model ended its reply with no text and no tool call",
+  );
+  // 所有工具续轮重新派发必须来自客户端下一次 admission。
+  source = replacePinned(
+    source,
+    "        if (!late.length) {\n          turn.complete",
+    '        if (late.length) throw new AgentTurnError("agy bridge: a delayed tool result needs a new admitted client turn")\n        if (!late.length) {\n          turn.complete',
+  );
+  return source;
+}

@@ -11,6 +11,7 @@ import { PluginWorkerTransport } from "./plugins/transport.js";
 import type { ProviderCheckinReply } from "@lcode/shared";
 
 const channels = new Set([
+  "agy-cli",
   "bigmodel",
   "zai",
   "cline",

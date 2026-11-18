@@ -43,6 +43,14 @@ export async function generateAuthPluginWorkerSource() {
       {
         name: "pinned-plugin-source",
         setup(api) {
+          api.onResolve({ filter: /\.source\?text$/ }, (args) => ({
+            path: resolve(args.resolveDir, args.path.replace(/\?text$/, "")),
+            namespace: "vendor-text",
+          }));
+          api.onLoad({ filter: /.*/, namespace: "vendor-text" }, async (args) => ({
+            contents: await readFile(args.path, "utf8"),
+            loader: "text",
+          }));
           api.onResolve({ filter: /\.(?:mjs|json)\.source$/ }, (args) => ({
             path: resolve(args.resolveDir, args.path),
             namespace: "vendor",

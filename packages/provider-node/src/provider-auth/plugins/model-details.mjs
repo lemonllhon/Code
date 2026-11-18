@@ -61,6 +61,11 @@ export function modelDetails(model) {
   const tiers = words(model.serviceTiers ?? (model.fast === true ? ["default", "priority"] : []));
   const toolCall = model.capabilities?.toolcall ?? model.tool_call;
   return {
+    ...(["portable", "account-bound", "provider-session-bound", "unknown"].includes(
+      model.routingPortability,
+    )
+      ? { routingPortability: model.routingPortability }
+      : {}),
     ...(modelBilling(model) ? { billing: modelBilling(model) } : {}),
     ...(modalities ? { inputModalities: [...new Set(modalities)] } : {}),
     ...(variants.length ? { reasoningVariants: variants } : {}),

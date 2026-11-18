@@ -1,0 +1,258 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  mkdtemp,
+  mkdir,
+  writeFile,
+  readFile,
+  readdir,
+  copyFile,
+  chmod,
+  rm,
+} from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createPluginAuthFixtureDriver } from "../plugins.js";
+import type { AuthGrant, AuthDriverContext } from "../driver.js";
+
+async function setup(t: import("node:test").TestContext) {
+  const root = await mkdtemp(join(tmpdir(), "lcode-agy 测试-"));
+  const script = join(root, "fake-agy.mjs");
+  await copyFile(new URL("./agy-cli-fixture.mjs", import.meta.url), script);
+  const command = join(root, process.platform === "win32" ? "agy.cmd" : "agy");
+  await writeFile(
+    command,
+    process.platform === "win32"
+      ? `@echo off\r\n"${process.execPath}" "%~dp0fake-agy.mjs" %*\r\n`
+      : `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`,
+  );
+  await chmod(command, 0o700);
+  const home = join(root, "state/lcode-agy-bridge/accounts/aabbccdd");
+  const token = join(home, ".gemini/antigravity-cli/antigravity-oauth-token");
+  await mkdir(join(home, ".gemini/antigravity-cli"), { recursive: true });
+  const saveIdentity = (email: string) =>
+    writeFile(
+      token,
+      JSON.stringify({
+        token: {
+          access_token: "fixture",
+          refresh_token: "fixture-refresh",
+          expiry: "2030-01-01T00:00:00Z",
+        },
+        auth_method: "consumer",
+        id_token_email: email,
+      }),
+    );
+  await saveIdentity("first@example.test");
+  const grant: AuthGrant = {
+    type: "api",
+    key: "agy:aabbccdd",
+    accountId: "first@example.test",
+    metadata: { agyHome: "aabbccdd" },
+  };
+  const context: AuthDriverContext = {
+    routingSingleAttempt: true,
+    requestSessionKey: "fixture-workspace/remote/session",
+    read: async () => grant,
+    write: async () => assert.fail("no grant writes in inference"),
+  };
+  let driver = createPluginAuthFixtureDriver("agy-cli", "http://127.0.0.1:1", undefined, root)!;
+  t.after(async () => {
+    await driver.dispose?.();
+    assert.deepEqual(
+      (await readdir(root)).filter((name) => name.startsWith("lcode-agy-mcp-")),
+      [],
+    );
+    await rm(root, { recursive: true, force: true });
+  });
+  const calls = async () =>
+    (await readFile(join(root, "calls.jsonl"), "utf8").catch(() => ""))
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { method: string; params: Record<string, unknown> });
+  const request = (messages: unknown[], extra = {}) =>
+    new Request("https://agy.lcode.invalid/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-magpie-session": "caller-forged-session" },
+      body: JSON.stringify({
+        model: "gemini-fixture",
+        max_tokens: 100,
+        stream: false,
+        messages,
+        ...extra,
+      }),
+    });
+  return {
+    root,
+    grant,
+    context,
+    saveIdentity,
+    calls,
+    request,
+    get driver() {
+      return driver;
+    },
+    restart: async () => {
+      await driver.dispose?.();
+      driver = createPluginAuthFixtureDriver("agy-cli", "http://127.0.0.1:1", undefined, root)!;
+    },
+  };
+}
+
+test(
+  "agy production Worker: own methods, model offer, text, cold restart and account drift",
+  { timeout: 25000 },
+  async (t) => {
+    const f = await setup(t);
+    assert.deepEqual(
+      (await f.driver.methods()).map((m) => m.kind),
+      ["local", "browser", "browser"],
+    );
+    await f.driver.modelCatalog!(f.context);
+    const messages: unknown[] = [{ role: "user", content: "hello" }];
+    const response = await f.driver.fetch(f.request(messages), f.context);
+    assert.equal(response.status, 200, await response.clone().text());
+    const answer = (await response.json()) as { content: unknown[] };
+    assert.match(JSON.stringify(answer.content), /Fixture nonempty answer/);
+    assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 1);
+    messages.push(
+      { role: "assistant", content: answer.content },
+      { role: "user", content: "continue this conversation" },
+    );
+    const followup = await f.driver.fetch(f.request(messages), f.context);
+    assert.equal(followup.status, 200, await followup.clone().text());
+    assert.match(await followup.text(), /Fixture nonempty answer/);
+    const prompts = (await f.calls()).filter((c) => c.method === "session/prompt");
+    assert.equal(prompts.length, 2);
+    assert.equal(prompts[0]!.params.sessionId, prompts[1]!.params.sessionId);
+    await f.restart();
+    const catalog = await f.driver.modelCatalog!(f.context);
+    assert.ok(catalog.models.some((m) => m.id === "gemini-fixture"));
+    assert.ok(catalog.models.every((m) => m.baseURL === "https://agy.lcode.invalid/v1"));
+    assert.ok(catalog.models.every((m) => m.routingPortability === "provider-session-bound"));
+    await f.saveIdentity("second@example.test");
+    await assert.rejects(f.driver.models(f.context), /account changed|signed out/);
+    assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 2);
+  },
+);
+
+test(
+  "agy production Worker: empty reply does not issue a second prompt",
+  { timeout: 25000 },
+  async (t) => {
+    const f = await setup(t);
+    const response = await f.driver.fetch(
+      f.request([{ role: "user", content: "fixture-empty" }]),
+      f.context,
+    );
+    assert.equal(response.status, 502, await response.clone().text());
+    assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 1);
+  },
+);
+
+test(
+  "agy production Worker: unavailable model is rejected without selecting another family",
+  { timeout: 25000 },
+  async (t) => {
+    const f = await setup(t);
+    const response = await f.driver.fetch(
+      f.request([{ role: "user", content: "hello" }], { model: "gemini-3.1-pro" }),
+      f.context,
+    );
+    assert.equal(response.status, 400, await response.clone().text());
+    assert.match(await response.text(), /gemini-3.1-pro.*unavailable/);
+    assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 0);
+  },
+);
+
+test(
+  "agy production Worker: agy built-in shell permission is denied",
+  { timeout: 25000 },
+  async (t) => {
+    const f = await setup(t);
+    const response = await f.driver.fetch(
+      f.request([{ role: "user", content: "fixture-permission" }]),
+      f.context,
+    );
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.match(await response.text(), /deny/);
+    assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 1);
+  },
+);
+
+test(
+  "agy production Worker: tool execution and result continue the same ACP prompt",
+  { timeout: 25000 },
+  async (t) => {
+    const f = await setup(t);
+    const messages: unknown[] = [{ role: "user", content: "fixture-tool" }];
+    const tools = [
+      {
+        name: "lookup",
+        description: "fixture lookup",
+        input_schema: { type: "object", properties: { value: { type: "integer" } } },
+      },
+    ];
+    const first = await f.driver.fetch(f.request(messages, { tools }), f.context);
+    assert.equal(first.status, 200, await first.clone().text());
+    const answer = (await first.json()) as { content: { type: string; id: string }[] };
+    const tool = answer.content.find((c) => c.type === "tool_use");
+    assert.ok(tool);
+    messages.push(
+      { role: "assistant", content: answer.content },
+      {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: tool.id, content: "fixture-result" }],
+      },
+    );
+    const second = await f.driver.fetch(f.request(messages, { tools }), f.context);
+    assert.equal(second.status, 200, await second.clone().text());
+    assert.match(await second.text(), /fixture-result/);
+    assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 1);
+  },
+);
+
+test(
+  "agy production Worker: identical prompts in two Host sessions stay isolated",
+  { timeout: 25000 },
+  async (t) => {
+    const f = await setup(t);
+    const messages = [{ role: "user", content: "You are Codex, an agent based on GPT-6. hello" }];
+    for (const key of ["workspace-A/remote-A/session", "workspace-B/remote-B/session"]) {
+      const response = await f.driver.fetch(f.request(messages), {
+        ...f.context,
+        requestSessionKey: key,
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+      await response.text();
+    }
+    const prompts = (await f.calls()).filter((c) => c.method === "session/prompt");
+    assert.equal(prompts.length, 2);
+    assert.equal(new Set(prompts.map((c) => c.params.sessionId)).size, 2);
+    for (const prompt of prompts)
+      assert.match(JSON.stringify(prompt.params), /You are Codex, an agent based on GPT-6/);
+  },
+);
+
+test(
+  "agy production Worker: cancellation interrupts waiting without another prompt",
+  { timeout: 25000 },
+  async (t) => {
+    const f = await setup(t);
+    const controller = new AbortController();
+    const pending = f.driver.fetch(f.request([{ role: "user", content: "fixture-wait" }]), {
+      ...f.context,
+      signal: controller.signal,
+    });
+    const rejection = assert.rejects(pending, { name: "AbortError" });
+    const until = Date.now() + 10000;
+    while (!(await f.calls()).some((c) => c.method === "session/prompt")) {
+      assert.ok(Date.now() < until, "fake ACP must receive the prompt");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    controller.abort();
+    await rejection;
+    assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 1);
+  },
+);

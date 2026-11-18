@@ -9,24 +9,27 @@ import { fileURLToPath } from "node:url";
 const revision = "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a";
 const novemberNextRevision = "f379bf907cc2226b9b04bfc1e33482fd64a0e619";
 const reviewedRevision = "b35d4b35b2446bd929896ddeb58f3cb299e9e2d1";
+const latestReviewedRevision = "89df5a62c5ab27b426e585eaa852a52f1316162d";
 const overrides = {
+  "agy-cli": { revision: latestReviewedRevision, version: "0.1.94" },
   cline: { revision: reviewedRevision, version: "0.1.15" },
   commandcode: { revision: reviewedRevision, version: "0.1.24" },
   cursor: { revision: reviewedRevision, version: "0.2.48" },
-  devin: { revision: reviewedRevision, version: "0.1.44" },
+  devin: { revision: latestReviewedRevision, version: "0.1.45" },
   factory: { revision: reviewedRevision, version: "0.1.47" },
   grok: { revision: reviewedRevision, version: "0.2.7" },
   kiro: { revision: reviewedRevision, version: "0.1.40" },
   minimax: { revision: reviewedRevision, version: "0.2.9" },
   mimo: { revision: novemberNextRevision, version: "0.1.10" },
-  qoder: { revision: reviewedRevision, version: "0.2.68" },
-  trae: { revision: reviewedRevision, version: "0.2.38" },
-  workbuddy: { revision: reviewedRevision, version: "0.2.35" },
-  zcode: { revision: reviewedRevision, version: "0.1.66" },
+  qoder: { revision: latestReviewedRevision, version: "0.2.71" },
+  trae: { revision: latestReviewedRevision, version: "0.2.43" },
+  workbuddy: { revision: latestReviewedRevision, version: "0.2.36" },
+  zcode: { revision: latestReviewedRevision, version: "0.1.68" },
   zed: { revision: reviewedRevision, version: "0.1.19" },
-  "zen-free": { revision: reviewedRevision, version: "0.1.27" },
+  "zen-free": { revision: latestReviewedRevision, version: "0.1.28" },
 };
 const names = [
+  "agy-cli",
   "cline",
   "commandcode",
   "cursor",
@@ -82,6 +85,8 @@ for (const name of names) {
   const pkg = JSON.parse((await read("package.json")).toString("utf8"));
   if (pin && pkg.version !== pin.version) throw new Error(`Unexpected ${name} version at ${ref}`);
   const files = new Set(["index.mjs"]);
+  // ACP 的 nc 子进程脚本不是静态 import，同样属于不可变交付闭包。
+  if (name === "agy-cli") files.add("mcp-server.mjs");
   // Copy only transitive runtime modules, never tests, installation hooks or credentials.
   for (const file of files) {
     const content = (await read(file)).toString("utf8");
@@ -112,7 +117,7 @@ for (const name of names) {
     windowsHide: true,
   });
   for (const file of listing.trim().split("\n")) {
-    if (!file.startsWith("LICENSE")) continue;
+    if (!file.startsWith("LICENSE") && file !== "NOTICE.md") continue;
     await writeSnapshot(join(destination, name, file), await read(file));
   }
   manifest.packages.push({

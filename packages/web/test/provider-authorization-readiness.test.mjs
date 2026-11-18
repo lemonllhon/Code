@@ -8,7 +8,7 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 register();
 const { createAuthDriver } = await import("../../provider-node/src/index.ts");
 const channels = [];
-for (const id of ["grok", "claude", "kiro", "bigmodel", "zai", "qoder", "qoder-cn"]) {
+for (const id of ["agy-cli", "grok", "claude", "kiro", "bigmodel", "zai", "qoder", "qoder-cn"]) {
   const driver = await createAuthDriver(id);
   try {
     channels.push({ id, name: id, methods: await driver.methods() });
@@ -40,16 +40,27 @@ for (const [width, locale] of [
       await page.getByRole("tab", { name: "OAuth", exact: true }).click();
       const methodLabel = locale === "zh-CN" ? "授权方式" : "Authorization method";
       const startLabel = locale === "zh-CN" ? "开始授权" : "Start authorization";
-      for (const channel of ["grok", "claude"]) {
+      for (const [channel, bridge] of [
+        ["agy-cli", false],
+        ["agy-cli", true],
+        ["grok", false],
+        ["claude", false],
+      ]) {
         await page.getByTestId("oauth-channel-" + channel).click();
         const dialog = page.getByRole("dialog");
-        const error = channel === "grok" ? "OAUTH_GROK_CLI_REQUIRED" : "OAUTH_CLAUDE_CLI_REQUIRED";
+        const error = bridge
+          ? "OAUTH_AGY_BRIDGE_REQUIRED"
+          : channel === "agy-cli"
+            ? "OAUTH_AGY_CLI_REQUIRED"
+            : channel === "grok"
+              ? "OAUTH_GROK_CLI_REQUIRED"
+              : "OAUTH_CLAUDE_CLI_REQUIRED";
         await page.evaluate(
           ({ channel, error }) => {
             window.__providerAccounts.authorizationStartResult = {
               attemptId: "fixture-" + channel,
               channelId: channel,
-              methodId: channel === "grok" ? "0" : "browser",
+              methodId: channel === "claude" ? "browser" : "0",
               method: "auto",
               status: "failed",
               error,
@@ -63,13 +74,29 @@ for (const [width, locale] of [
           },
           { channel, error },
         );
-        await dialog.getByRole("button", { name: startLabel, exact: true }).click();
+        await dialog
+          .getByRole("button", {
+            name:
+              channel === "agy-cli"
+                ? locale === "zh-CN"
+                  ? "读取客户端登录"
+                  : "Read local sign-in"
+                : startLabel,
+            exact: true,
+          })
+          .click();
         const notice = dialog.getByTestId("oauth-authorization-dependency");
         await notice.waitFor();
         assert.equal(await notice.getAttribute("role"), "status");
         assert.match(
           await notice.innerText(),
-          channel === "grok" ? /Grok Build CLI/ : /Claude Code CLI/,
+          bridge
+            ? /.NET Framework/
+            : channel === "agy-cli"
+              ? /Antigravity CLI/
+              : channel === "grok"
+                ? /Grok Build CLI/
+                : /Claude Code CLI/,
         );
         assert.doesNotMatch(await dialog.innerText(), /授权失败|Authorization failed/i);
         assert.equal(
@@ -78,7 +105,9 @@ for (const [width, locale] of [
         );
         await mkdir(artifacts, { recursive: true });
         await page.screenshot({
-          path: fileURLToPath(new URL(`${channel}-missing-cli-${width}.png`, artifacts)),
+          path: fileURLToPath(
+            new URL(`${channel}-missing-${bridge ? "bridge" : "cli"}-${width}.png`, artifacts),
+          ),
           fullPage: true,
         });
         await page.keyboard.press("Escape");

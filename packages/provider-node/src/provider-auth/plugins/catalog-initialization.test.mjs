@@ -5,6 +5,12 @@ import test from "node:test";
 
 test("selecting a reviewed provider does not initialize unrelated vendor modules", async () => {
   const names = [
+    "AntigravityBridgePlugin",
+    "agyCandidates",
+    "homeIdOfAuth",
+    "homeOf",
+    "inAccount",
+    "storedEmail",
     "ClinePlugin",
     "CommandCodePlugin",
     "CursorAuthPlugin",
@@ -36,6 +42,10 @@ test("selecting a reviewed provider does not initialize unrelated vendor modules
       {
         name: "vendor-initialization-boundary",
         setup(builder) {
+          builder.onLoad({ filter: /mcp-server\.mjs\.source/ }, () => ({
+            loader: "text",
+            contents: "fixture MCP script",
+          }));
           builder.onLoad({ filter: /\.json\.source$/ }, () => ({ loader: "json", contents: "{}" }));
           builder.onLoad({ filter: /\.mjs\.source$/ }, ({ path }) => ({
             loader: "js",

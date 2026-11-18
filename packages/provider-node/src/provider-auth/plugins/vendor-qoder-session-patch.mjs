@@ -6,9 +6,9 @@ import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 export function patchQoderMessages(source) {
   source = replacePinnedRegion(
     source,
-    "function qoderMessages(msgs) {",
+    "function qoderMessages(msgs, opts = {}) {",
     "// windowFor is",
-    String.raw`function qoderMessages(msgs) {
+    String.raw`function qoderMessages(msgs, opts = {}) {
   const out = []
   const names = Object.create(null)
   let seen = [], turn = null
@@ -67,7 +67,7 @@ export function patchQoderMessages(source) {
         return { id, type: "function", function: { name: c.function?.name, arguments: said } }
       })
       const think = reasoningOf(m)
-      const message = { role: "assistant", content: textOf(m.content), ...(think ? { reasoning_content: think } : {}), tool_calls: calls }
+      const message = { role: "assistant", content: textOf(m.content) || (opts.callText ?? ""), ...(think ? { reasoning_content: think } : {}), tool_calls: calls }
       out.push(message)
       const open = calls.map((c) => c.id), kept = new Set()
       for (let j = i + 1; j < msgs.length && msgs[j].role === "tool"; j++) {

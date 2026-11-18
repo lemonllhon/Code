@@ -1,7 +1,7 @@
 /** 只识别 Host 的固定依赖错误码；RPC/厂商错误正文可能含私有数据，禁止原样展示。 */
 export function getProviderAccountDependencyError(
   cause: unknown,
-): "claudeCliRequired" | "grokCliRequired" | null {
+): "claudeCliRequired" | "grokCliRequired" | "agyCliRequired" | "agyBridgeRequired" | null {
   const value =
     typeof cause === "string"
       ? cause
@@ -11,5 +11,8 @@ export function getProviderAccountDependencyError(
   if (value === "OAUTH_CLAUDE_CLI_REQUIRED" || value === "claudeCliRequired")
     return "claudeCliRequired";
   if (value === "OAUTH_GROK_CLI_REQUIRED" || value === "grokCliRequired") return "grokCliRequired";
+  if (value === "OAUTH_AGY_CLI_REQUIRED" || value === "agyCliRequired") return "agyCliRequired";
+  if (value === "OAUTH_AGY_BRIDGE_REQUIRED" || value === "agyBridgeRequired")
+    return "agyBridgeRequired";
   return null;
 }

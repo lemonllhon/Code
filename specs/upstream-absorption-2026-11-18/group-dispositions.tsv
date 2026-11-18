@@ -1,0 +1,74 @@
+repository	group	paths	candidate	disposition
+magpie	.github	2	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	.gitignore	1	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	Dockerfile	1	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	LESSONS.md	1	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	Makefile	1	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	README.md	1	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	README.zh-CN.md	1	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	build	2	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	docs	15	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	go.mod	1	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	internal/agent	55	M03	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/backup	2	M05	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/bark	2	M05	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/catalog	3	M02	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/claudetui	10	M03	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/cli	14	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	internal/codexsummary	1	M03	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/conptypair	5	M03	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/davsync	10	M05	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/gateway	117	M02	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/gui	212	M06	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/library	41	M04	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/netproxy	5	M05	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/pii	8	M07	retain prior privacy absorption; defer media/Unicode
+magpie	internal/plugin	13	M04	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/proc	1	M03	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/provider	72	M01/M02/M05	adopt Codex floor; defer distinct native/REST/usage capabilities
+magpie	internal/sessions	34	M03	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/settings	4	M05	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/settingsapi	1	M05	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/stats	2	M05	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/testenv	3	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	internal/tui	1	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	internal/update	3	M08	review delivery/docs; use existing pnpm Electron pipeline
+magpie	internal/usage	13	M05	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/usageapi	1	M05	defer independent capability under existing local owner; no Go runtime import
+magpie	internal/winarm	4	M03	defer independent capability under existing local owner; no Go runtime import
+magpie	site	43	M08	review delivery/docs; use existing pnpm Electron pipeline
+plugins	delivery	10	M08	retain local build and attribution pipeline
+plugins	agent-console	9	P07	defer new external capability; see owner and acceptance in round
+plugins	agent-office	5	P07	defer new external capability; see owner and acceptance in round
+plugins	agy-cli	21	P05/P06	adopt ACP; exclude install, updater, cloaking, re-prompts and model substitution
+plugins	antigravity	4	P06	exclude identity rewriting; retain native driver
+plugins	astudio	3	P07	defer new external capability; see owner and acceptance in round
+plugins	codearts	3	P07	defer new external capability; see owner and acceptance in round
+plugins	company-guard	16	P07	defer new external capability; see owner and acceptance in round
+plugins	deepzora	3	P07	defer new external capability; see owner and acceptance in round
+plugins	devin	3	P01	adopt fixed source with local ownership adaptations
+plugins	feishu-sidebar	7	P07	defer new external capability; see owner and acceptance in round
+plugins	gcp-ai	3	P07	defer new external capability; see owner and acceptance in round
+plugins	goanyapi	3	P08	retain user exclusion
+plugins	gumloop	4	P07	defer new external capability; see owner and acceptance in round
+plugins	kimi-desktop	3	P07	defer new external capability; see owner and acceptance in round
+plugins	layerfs	5	P07	defer new external capability; see owner and acceptance in round
+plugins	loomy	5	P08	retain user exclusion
+plugins	lorca	5	P07	defer new external capability; see owner and acceptance in round
+plugins	mclaw	3	P07	defer new external capability; see owner and acceptance in round
+plugins	nanobot	5	P07	defer new external capability; see owner and acceptance in round
+plugins	notify	94	P07	defer new external capability; see owner and acceptance in round
+plugins	nowledge-mem-agent	3	P07	defer new external capability; see owner and acceptance in round
+plugins	page-harnessweight	3	P07	defer new external capability; see owner and acceptance in round
+plugins	pi-desktop	6	P07	defer new external capability; see owner and acceptance in round
+plugins	pine	4	P07	defer new external capability; see owner and acceptance in round
+plugins	qoder	6	P01	adopt fixed source with local ownership adaptations
+plugins	reasonix-desktop	3	P07	defer new external capability; see owner and acceptance in round
+plugins	respire-memory	4	P07	defer new external capability; see owner and acceptance in round
+plugins	search1api	9	P07	defer new external capability; see owner and acceptance in round
+plugins	tabbit	4	P07	defer new external capability; see owner and acceptance in round
+plugins	trae	6	P02	adopt fixed source with local ownership adaptations
+plugins	window-warmup	7	P07	defer new external capability; see owner and acceptance in round
+plugins	workbuddy	3	P03	adopt fixed source with local ownership adaptations
+plugins	zcode	7	P03	adopt fixed source with local ownership adaptations
+plugins	zen-free	4	P04	adopt fixed source with local ownership adaptations

@@ -108,7 +108,22 @@ export function patchCurrentProvider(path, source) {
       'const budget = thinking(req, model)\n  const hosted = hostedSearch(req)\n  if (hosted) return errorResponse(400, "Use LCode search tools for this provider")',
     );
   }
-  if (path === "trae/index.mjs" || path === "commandcode/index.mjs") return source;
+  if (path === "trae/index.mjs") {
+    // 企业席位拒绝不能自动改向个人积分；原 Runner 也没有授予第二次模型请求。
+    source = replacePinned(
+      source,
+      "for (let round = 0; round < 2; round++)",
+      "for (let round = 0; round < 1; round++)",
+    );
+    source = replacePinnedRegion(
+      source,
+      "              consoleRefused.add(who)",
+      "            }\n            if (why",
+      "              break\n",
+    );
+    return source;
+  }
+  if (path === "commandcode/index.mjs") return source;
   if (path === "workbuddy/index.mjs") {
     // 非个人登录缺少企业 ID 时不能降为个人号，避免覆盖已有个人凭据与额度。
     source = replacePinned(

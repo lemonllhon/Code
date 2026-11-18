@@ -14,6 +14,7 @@ const providers: Readonly<Record<string, string>> = {
   copilot: "GitHub",
   gemini: "Google",
   antigravity: "Google",
+  "agy-cli": "Antigravity CLI（agy）",
   claude: "Claude Code",
   cline: "Cline",
   "commandcode-plan": "Command Code",
@@ -115,6 +116,12 @@ export function localizeAuthorizationChannel(
       let label = method.label;
       let description = method.description;
       const has = (key: string) => method.fields?.some((field) => field.key === key);
+      if (channel.id === "agy-cli")
+        return {
+          ...method,
+          label: copy(intl, `agy-cli.${method.id}.label`),
+          description: copy(intl, "agy-cli.description"),
+        };
       if (channel.id === "dumate")
         return {
           ...method,

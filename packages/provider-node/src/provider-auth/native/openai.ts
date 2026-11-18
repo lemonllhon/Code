@@ -36,7 +36,8 @@ const CODEX_CLIENT = "app_EMoamEEZ73f0CkXaXp7hrann";
 const CODEX_BASE = "https://chatgpt.com/backend-api/codex";
 const API_BASE = "https://api.openai.com/v1";
 const AUTH = "https://auth.openai.com";
-const VERSION = "0.159.0";
+// 修复：旧客户端版本会让服务端隐藏新模型；目录与请求头保持同一已审阅版本。
+const VERSION = "0.169.1";
 
 export class OpenAIAuthDriver implements AuthDriver {
   readonly routingSingleAttempt = true;

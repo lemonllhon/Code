@@ -15,6 +15,7 @@ async function zcodePlugin(options) {
 }
 
 export const plugins = {
+  "agy-cli": lazy(() => import("./agy-cli.mjs"), "createAgyCliPlugin"),
   cline: lazy(() => import("../vendor/cline/index.mjs.source"), "ClinePlugin"),
   "commandcode-plan": lazy(
     () => import("../vendor/commandcode/index.mjs.source"),

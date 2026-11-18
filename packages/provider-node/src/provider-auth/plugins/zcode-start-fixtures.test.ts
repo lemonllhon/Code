@@ -67,12 +67,12 @@ test("ZCode and WorkBuddy use the November reviewed per-package source", async (
     await readFile(new URL("../vendor/manifest.json", import.meta.url), "utf8"),
   );
   const zcode = manifest.packages.find((p: { directory: string }) => p.directory === "zcode");
-  assert.equal(zcode.version, "0.1.66");
-  assert.equal(zcode.revision, "b35d4b35b2446bd929896ddeb58f3cb299e9e2d1");
+  assert.equal(zcode.version, "0.1.68");
+  assert.equal(zcode.revision, "89df5a62c5ab27b426e585eaa852a52f1316162d");
   const workbuddy = manifest.packages.find(
     (p: { directory: string }) => p.directory === "workbuddy",
   );
-  assert.equal(workbuddy.version, "0.2.35");
+  assert.equal(workbuddy.version, "0.2.36");
   assert.equal(workbuddy.revision, zcode.revision);
   assert.equal(manifest.revision, "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a");
   assert.deepEqual(
@@ -81,6 +81,7 @@ test("ZCode and WorkBuddy use the November reviewed per-package source", async (
       .map((p: { directory: string }) => p.directory)
       .sort(),
     [
+      "agy-cli",
       "cline",
       "commandcode",
       "cursor",

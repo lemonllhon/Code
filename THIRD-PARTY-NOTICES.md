@@ -2538,6 +2538,10 @@ The original import revisions of copied components are not recorded in the curre
 
 - magpie-privacy-enhancement-2026-11-16 (MIT): packages/shared/src/privacy-secret-fields.ts, packages/shared/src/privacy-wallet-rules.ts, packages/shared/src/privacy-rules.ts, apps/lcode-cli/packages/adapters/src/model/privacy-restoration.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/023a5637350bfc21020d486c7703fc2a23be366e/LICENSE. Original import revision: 023a5637350bfc21020d486c7703fc2a23be366e.
 
+- plugins OAuth and agy ACP 2026-11-18 (MIT): packages/provider-node/src/provider-auth/vendor/agy-cli, packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/magpie-community/plugins/89df5a62c5ab27b426e585eaa852a52f1316162d/packages/agy-cli/LICENSE. Original import revision: 89df5a62c5ab27b426e585eaa852a52f1316162d.
+
+- Magpie Codex catalog version 2026-11-18 (MIT): packages/provider-node/src/provider-auth/native/openai.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/e1c186cfee68e124a05defb621a4f435a457b1d7/LICENSE. Original import revision: e1c186cfee68e124a05defb621a4f435a457b1d7.
+
 - bip39-english-privacy-wordlist (MIT): packages/shared/src/privacy-bip39-english.ts. License reference: https://raw.githubusercontent.com/trezor/python-mnemonic/f3348b32217d2bacf7438f5c40e8da4653887c70/LICENSE. Original import revision: 023a5637350bfc21020d486c7703fc2a23be366e.
 
 Fig autocomplete source carries the repository's MIT license; the generated registry records npm @withfig/autocomplete@2.692.3 metadata as ISC. The original source MIT notice is retained below.
@@ -40211,6 +40215,8 @@ SOFTWARE.
 
 - magpie-privacy-enhancement-2026-11-16: https://raw.githubusercontent.com/yetone/magpie/023a5637350bfc21020d486c7703fc2a23be366e/LICENSE
 
+- Magpie Codex catalog version 2026-11-18: https://raw.githubusercontent.com/yetone/magpie/e1c186cfee68e124a05defb621a4f435a457b1d7/LICENSE
+
 
 
 ````text
@@ -40432,6 +40438,39 @@ THE SOFTWARE.
 MIT License
 
 Copyright (c) 2026 magpie-plugin-dumate contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+````
+
+### Notice 46f74979a7382f51ececa310eb3f3bd2a04addcd2b4dc3e27721c8eada0a07bd
+
+- plugins OAuth and agy ACP 2026-11-18: https://raw.githubusercontent.com/magpie-community/plugins/89df5a62c5ab27b426e585eaa852a52f1316162d/packages/agy-cli/LICENSE
+
+
+
+````text
+MIT License
+
+Copyright (c) 2026 DylanLIiii
+Copyright (c) 2026 gitxm
+Copyright (c) 2026 yce
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

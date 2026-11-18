@@ -3,6 +3,7 @@
   "ignorePatterns": [
     "apps/lcode-cli/packages/core/src/tool/handlers/generated/bash-command-registry.ts",
     "THIRD-PARTY-NOTICES.md",
+    "packages/provider-node/src/provider-auth/vendor/agy-cli/NOTICE.md",
     "third-party/inventory.json",
     "third-party/upstream/**",
     "third-party/native-search/licenses/**",

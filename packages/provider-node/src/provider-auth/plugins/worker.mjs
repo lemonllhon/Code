@@ -86,7 +86,9 @@ const hooksPromise = (async () => {
     directory: "",
     worktree: "",
     serverUrl: new URL("http://127.0.0.1"),
-    ...(localFixture ? { dumateDirectory: localFixture.home } : {}),
+    ...(localFixture
+      ? { dumateDirectory: localFixture.home, agyDirectory: localFixture.home }
+      : {}),
   });
 })();
 
@@ -319,6 +321,7 @@ function dispose() {
     const results = await Promise.allSettled(closing);
     // 原 operation 的 finally 也可能登记 reader；等 operation 后再排空同一个账本。
     results.push(...(await Promise.allSettled([readerCleanup.drain()])));
+    results.push(...(await Promise.allSettled([hooksPromise.then((hooks) => hooks.dispose?.())])));
     const failed = results.some((result) => result.status === "rejected");
     // ACK 只在原资源结算后发出；父端仍以真实 exit 为准，不把收到 dispose 当成清理成功。
     send({ kind: "disposed", failed });

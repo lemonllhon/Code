@@ -244,3 +244,37 @@ public Node process-tree implementation as MCP. The worker reports only
 actual child PIDs; parent cleanup survives worker failure. POSIX process groups
 are signalled only when explicitly owned. See
 `specs/provider-followup-2026-10-22.md` for the review matrix and verification limits.
+
+## Reviewed upstream update: 2026-11-18
+
+Source review is pinned to plugins `89df5a62c5ab27b426e585eaa852a52f1316162d`.
+The manifest records each adopted package revision separately. Devin 0.1.45,
+Qoder 0.2.71, Trae 0.2.43, WorkBuddy 0.2.36, ZCode 0.1.68 and Zen Free 0.1.28
+retain the existing Host admission and single-attempt boundary. In particular,
+Trae enterprise rejection does not persist a switch to personal credits, and
+the Devin cancellation patch retains upstream quiet-read timeout handling.
+
+`agy-cli` 0.1.94 is a separate Antigravity channel using an already installed
+local `agy` executable through ACP. It offers current-sign-in import, explicit
+Google sign-in and an additional isolated account. Missing CLI is a dependency
+diagnosis. Model offers come from the selected account; account drift rejects
+subsequent operations. Host request-session keys isolate ACP sessions. LCode
+executes tools and the bridge denies agy's built-in tool permissions.
+
+Build-copy adaptations remove CLI installation/update hooks, identity cloaking,
+empty-answer re-prompts and late-tool-result re-prompts. The reviewed original
+source and its LICENSE/NOTICE remain unchanged. The MCP server is an explicit
+runtime dependency embedded as text and extracted into a private temporary
+directory, removed when the Worker is disposed. Tests use a fake ACP process;
+they do not prove real Google inference or agy's internal HTTP retry count.
+
+On Windows the Node Worker builds a private, windowless `nc.exe` launcher with
+the system .NET Framework compiler. It runs the embedded MCP script through Node
+and preserves live stdio; no Bun installation or system PATH change is needed.
+The tests start this actual executable and exchange MCP messages, including
+tool results, in paths containing spaces and Chinese characters. Missing system
+compiler is a separate bridge dependency notice. The helper and script are
+removed after owned child processes close.
+
+See `specs/oauth-provider-upgrade-2026-11-18.md` and the corresponding absorption
+round for acceptance evidence and deferred candidates.
