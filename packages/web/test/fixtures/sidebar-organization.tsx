@@ -311,6 +311,7 @@ const executionSetFixtures = installSidebarExecutionSets(
   identity,
   calls,
   params.has("sets"),
+  params.has("many-set-repositories") ? 20 : 2,
 );
 const { localSet, remoteSet } = executionSetFixtures;
 tasks = executionSetFixtures.tasks;

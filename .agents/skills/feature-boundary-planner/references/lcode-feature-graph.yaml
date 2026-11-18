@@ -478,6 +478,7 @@ nodes:
       - "Pinned and archived task projections preserve explicit placement. Legacy groups import once per source without a second organization write path."
       - "Historical disconnected projects are not read failures. Actual read errors and scoped retry belong to their project or worktree rows; archive navigation opens a separate UI panel without changing the active chat."
       - "Focus is a local display preference over the unified tree. It never mutates organization or source ownership; focused chats preserve exact source identity, explicit placement and source labels. Empty system categories stay hidden."
+      - "Workset titles expand only their chats. Repository cards and integration progress live in a viewport-bounded name-hover popover, also reachable through the existing directory menu on touch and keyboard; one row hook reads the scoped Host facts. Preview visibility is transient UI state and never mutates chat expansion, placement or lifecycle."
   - id: capability.project-collaboration
     kind: capability
     label: Project editing, frozen multi-folder scope and same-Host repository execution sets

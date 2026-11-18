@@ -3,6 +3,19 @@ import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+async function viewDirectories(page, row, english = false) {
+  await row.click({ button: "right" });
+  await page
+    .getByRole("menuitem", {
+      name: english ? "View collaboration directories" : "查看协作目录",
+      exact: true,
+    })
+    .click();
+  const preview = page.getByTestId("execution-set-directories");
+  await preview.waitFor();
+  return preview;
+}
+
 test(
   "workset and member menus delete through the group owner; archived scope excludes live sets",
   { timeout: 120000 },
@@ -30,6 +43,7 @@ test(
           .getAttribute("aria-expanded")) !== "true"
       )
         await local.getByRole("button", { name: "前后端登录联调", exact: true }).click();
+      await viewDirectories(page, local);
       await page.getByTestId("execution-set-repository").first().click({ button: "right" });
       await page.getByRole("menuitem", { name: "删除整个工作集…", exact: true }).click();
       await dialog.getByTestId("confirm-dialog-confirm").click();
@@ -113,6 +127,7 @@ test(
         .getAttribute("aria-expanded")) !== "true"
     )
       await local.getByRole("button", { name: "前后端登录联调", exact: true }).click();
+    await viewDirectories(page, local);
     await page
       .getByTestId("execution-set-repository")
       .first()
@@ -179,6 +194,7 @@ test(
     const creates = await page.evaluate(() => globalThis.__sidebarOrganization.facts.creates);
     assert.equal(creates.at(-1).executionSetId, "a".repeat(32));
     assert.equal(creates.at(-1).worktree, undefined);
+    await viewDirectories(page, local);
     await page.getByTestId("execution-set-repository").first().click({ button: "right" });
     assert.equal(
       await page.getByRole("menuitem", { name: "查看项目文件", exact: true }).count(),
@@ -198,6 +214,7 @@ test(
     await rename.waitFor({ state: "detached" });
     const renamed = page.getByTestId("sidebar-execution-set").filter({ hasText: "订单联调" });
     await renamed.waitFor();
+    await viewDirectories(page, renamed);
     await page.evaluate(() => globalThis.__sidebarOrganization.failExecutionSet());
     const backend = page.getByTestId("execution-set-repository").filter({ hasText: "backend" });
     await backend.getByTestId("sidebar-source-error").hover();
@@ -282,9 +299,7 @@ test(
     )
       await renamed.getByRole("button", { name: "订单联调", exact: true }).click();
     await renamed.getByText(/1 仓库/).waitFor();
-    const remaining = renamed.locator(
-      'xpath=following-sibling::*[1][@data-testid="execution-set-directories"]',
-    );
+    const remaining = await viewDirectories(page, renamed);
     await remaining.getByTestId("execution-set-repository").first().waitFor();
     assert.equal(await remaining.getByTestId("execution-set-repository").count(), 1);
     assert.doesNotMatch(await remaining.innerText(), /\/fixture\/backend/);
@@ -297,9 +312,7 @@ test(
     )
       await touchSet.getByRole("button", { name: "前后端登录联调", exact: true }).tap();
     await touchSet.getByText(/1 repositories/).waitFor();
-    const touchRemaining = touchSet.locator(
-      'xpath=following-sibling::*[1][@data-testid="execution-set-directories"]',
-    );
+    const touchRemaining = await viewDirectories(touch, touchSet, true);
     await touchRemaining.getByTestId("execution-set-repository").first().waitFor();
     assert.equal(await touchRemaining.getByTestId("execution-set-repository").count(), 1);
     assert.deepEqual(errors, []);

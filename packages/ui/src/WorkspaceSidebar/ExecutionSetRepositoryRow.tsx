@@ -66,7 +66,7 @@ export function ExecutionSetRepositoryRow({
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <div
-          className="group ml-5 flex min-w-0 items-center gap-2 rounded-md border-l border-border px-2 py-1.5 hover:bg-surface-hover"
+          className="group flex min-w-0 shrink-0 items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-hover"
           data-testid="execution-set-repository"
           onContextMenu={(event) => event.stopPropagation()}
         >

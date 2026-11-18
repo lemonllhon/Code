@@ -19,6 +19,8 @@ import type {
 import { useExecutionSetDetails } from "@/hooks/useExecutionSetDetails.js";
 import { useDeleteExecutionSets } from "@/hooks/useDeleteExecutionSets.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
+import { useExecutionSetPreview } from "@/hooks/useExecutionSetPreview.js";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import {
@@ -66,7 +68,8 @@ export function ExecutionSetSidebarRow({
 }) {
   const text = useSidebarText(),
     confirm = useConfirmDialog();
-  const details = useExecutionSetDetails(entry, sets, open);
+  const preview = useExecutionSetPreview();
+  const details = useExecutionSetDetails(entry, sets, open || preview.open);
   const deletion = useDeleteExecutionSets(sets);
   const { snapshot, origin } = entry;
   const [renaming, setRenaming] = useState(false),
@@ -124,11 +127,7 @@ export function ExecutionSetSidebarRow({
         <Plus className="size-3.5" />
         {text("newChat")}
       </Item>
-      <Item
-        onSelect={() => {
-          if (!open) onToggle();
-        }}
-      >
+      <Item onSelect={preview.showFromMenu}>
         <Layers className="size-3.5" />
         {text("viewExecutionSet")}
       </Item>
@@ -194,87 +193,111 @@ export function ExecutionSetSidebarRow({
   );
   return (
     <>
-      <ContextMenu>
-        <ContextMenuTrigger asChild>
-          <div
-            className="group flex min-w-0 items-center gap-1 rounded-md px-1 py-1 hover:bg-surface-hover"
-            data-testid="sidebar-execution-set"
-            data-execution-set-id={snapshot.id}
-            onContextMenu={(event) => event.stopPropagation()}
-          >
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-              onClick={onToggle}
-              aria-expanded={open}
-              aria-label={snapshot.name}
-            >
-              <ChevronRight
-                className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
-              />
-              <Layers className="size-3.5 shrink-0 text-foreground-subtle" />
-              <span className="min-w-0">
-                <span className="block truncate text-ui-base">{snapshot.name}</span>
-                <span className="block truncate text-ui-xs text-foreground-subtlest">
-                  {origin.label} · {repositories.length} {text("repositories")} ·{" "}
-                  {details.available
-                    ? snapshot.deletion
-                      ? text("executionSetDeleting")
-                      : text(`executionSetStatus_${displayedStatus}`)
-                    : text("offline")}
-                </span>
-              </span>
-            </button>
-            {error ? (
-              <SidebarSourceReadError
-                label={snapshot.name}
-                workspacePath={origin.workspacePath}
-                error={error}
-                refreshing={details.pending}
-                onRefresh={() => {
-                  void details.refresh();
-                  void sets.refresh(origin.workspaceIdentity || origin.workspacePath);
+      <Popover open={preview.open} onOpenChange={preview.onOpenChange}>
+        <ContextMenu>
+          <PopoverAnchor asChild>
+            <ContextMenuTrigger asChild>
+              <div
+                className="group flex min-w-0 items-center gap-1 rounded-md px-1 py-1 hover:bg-surface-hover"
+                data-testid="sidebar-execution-set"
+                data-execution-set-id={snapshot.id}
+                onContextMenu={(event) => {
+                  preview.dismiss();
+                  event.stopPropagation();
                 }}
-              />
-            ) : null}
-            {details.pending ? (
-              <LoaderCircle className="size-3.5 animate-spin text-foreground-subtle" />
-            ) : null}
-            <span className="flex shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                className="size-6"
-                aria-label={text("newChat")}
-                title={text("executionSetSharedHint")}
-                disabled={!ready}
-                onClick={create}
               >
-                <Plus className="size-3.5" />
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                  {...preview.triggerProps}
+                  onClick={() => {
+                    preview.dismiss();
+                    onToggle();
+                  }}
+                  aria-expanded={open}
+                  aria-label={snapshot.name}
+                >
+                  <ChevronRight
+                    className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+                  />
+                  <Layers className="size-3.5 shrink-0 text-foreground-subtle" />
+                  <span className="min-w-0">
+                    <span className="block truncate text-ui-base">{snapshot.name}</span>
+                    <span className="block truncate text-ui-xs text-foreground-subtlest">
+                      {origin.label} · {repositories.length} {text("repositories")} ·{" "}
+                      {details.available
+                        ? snapshot.deletion
+                          ? text("executionSetDeleting")
+                          : text(`executionSetStatus_${displayedStatus}`)
+                        : text("offline")}
+                    </span>
+                  </span>
+                </button>
+                {error ? (
+                  <SidebarSourceReadError
+                    label={snapshot.name}
+                    workspacePath={origin.workspacePath}
+                    error={error}
+                    refreshing={details.pending}
+                    onRefresh={() => {
+                      void details.refresh();
+                      void sets.refresh(origin.workspaceIdentity || origin.workspacePath);
+                    }}
+                  />
+                ) : null}
+                {details.pending ? (
+                  <LoaderCircle className="size-3.5 animate-spin text-foreground-subtle" />
+                ) : null}
+                <span className="flex shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                   <Button
                     size="icon-sm"
                     variant="ghost"
                     className="size-6"
-                    aria-label={text("more")}
+                    aria-label={text("newChat")}
+                    title={text("executionSetSharedHint")}
+                    disabled={!ready}
+                    onClick={create}
                   >
-                    <MoreHorizontal className="size-3.5" />
+                    <Plus className="size-3.5" />
                   </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {actions(DropdownMenuItem, DropdownMenuSeparator)}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </span>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        className="size-6"
+                        aria-label={text("more")}
+                      >
+                        <MoreHorizontal className="size-3.5" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" {...preview.menuProps}>
+                      {actions(DropdownMenuItem, DropdownMenuSeparator)}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </span>
+              </div>
+            </ContextMenuTrigger>
+          </PopoverAnchor>
+          <ContextMenuContent {...preview.menuProps}>
+            {actions(ContextMenuItem, ContextMenuSeparator)}
+          </ContextMenuContent>
+        </ContextMenu>
+        {/* 仓库卡片曾直接排在会话前；改用独立浮层，仓库再多也不挤走会话。 */}
+        <PopoverContent
+          {...preview.contentProps}
+          side={preview.side}
+          align="start"
+          sideOffset={0}
+          collisionPadding={8}
+          aria-label={`${snapshot.name} · ${text("viewExecutionSet")}`}
+          className="max-h-[min(28rem,var(--radix-popover-content-available-height))] w-80 gap-1 p-2"
+          data-testid="execution-set-directories"
+        >
+          <div className="sticky -top-2 z-10 -mx-2 shrink-0 bg-popover px-2 pb-1 pt-2">
+            <p className="truncate px-2 text-ui-base font-medium">{snapshot.name}</p>
+            <ExecutionSetProgress views={details.views} total={repositories.length} />
           </div>
-        </ContextMenuTrigger>
-        <ContextMenuContent>{actions(ContextMenuItem, ContextMenuSeparator)}</ContextMenuContent>
-      </ContextMenu>
-      {open ? (
-        <div data-testid="execution-set-directories">
-          <ExecutionSetProgress views={details.views} total={repositories.length} />
           {repositories.map((repository) => (
             <ExecutionSetRepositoryRow
               key={repository.id}
@@ -287,8 +310,8 @@ export function ExecutionSetSidebarRow({
               onOpenFileTree={props.onOpenFileTree}
             />
           ))}
-        </div>
-      ) : null}
+        </PopoverContent>
+      </Popover>
       <Dialog open={renaming} onOpenChange={setRenaming}>
         <DialogContent className="max-w-sm">
           <DialogHeader>

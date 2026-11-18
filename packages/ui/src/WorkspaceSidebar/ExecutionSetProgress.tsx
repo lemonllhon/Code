@@ -43,7 +43,7 @@ export function ExecutionSetProgress({
   ).length;
   return (
     <p
-      className="ml-7 py-1 text-ui-xs text-foreground-subtle"
+      className="px-2 py-1 text-ui-xs text-foreground-subtle"
       title={text("integrationReceiptHint")}
       data-testid="execution-set-progress"
     >

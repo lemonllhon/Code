@@ -12,9 +12,14 @@ export function sidebarExecutionSetFixture(
   origin: string,
   identity: string | undefined,
   calls: Array<{ method: string; params: unknown }>,
+  repositoryCount = 2,
 ) {
   const id = identity ? "b".repeat(32) : "a".repeat(32);
-  const sourcePaths = [origin, identity ? "/fixture/remote-api" : "/fixture/backend"];
+  const sourcePaths = [
+    origin,
+    identity ? "/fixture/remote-api" : "/fixture/backend",
+    ...Array.from({ length: repositoryCount - 2 }, (_, index) => `/fixture/member-${index + 3}`),
+  ];
   const scope = { workspacePath: origin, ...(identity ? { workspaceIdentity: identity } : {}) };
   const context = projectContextForDefinition(
     {
@@ -38,13 +43,19 @@ export function sidebarExecutionSetFixture(
     projectContext: context,
     status: "ready",
     repositories: sourcePaths.map((path, index) => ({
-      id: `${index + (identity ? 3 : 1)}`.repeat(32),
+      id:
+        index < 2
+          ? `${index + (identity ? 3 : 1)}`.repeat(32)
+          : (100 + index).toString(16).padStart(32, "0"),
       repositoryRoot: path,
       commonDirectory: `${path}/.git`,
       baseRef: "HEAD",
       memberIds: [context.members[index]!.memberId],
       status: "ready",
-      bindingId: `${index + (identity ? 7 : 5)}`.repeat(32),
+      bindingId:
+        index < 2
+          ? `${index + (identity ? 7 : 5)}`.repeat(32)
+          : (200 + index).toString(16).padStart(32, "0"),
     })),
     sessions: [{ sessionId: `chat-${id}`, operationId: "chat", status: "attached" }],
     createdAt: new Date().toISOString(),
@@ -241,8 +252,9 @@ export function installSidebarExecutionSets(
   identity: string,
   calls: Array<{ method: string; params: unknown }>,
   enabled: boolean,
+  repositoryCount = 2,
 ) {
-  const localSet = sidebarExecutionSetFixture(origin, undefined, calls);
+  const localSet = sidebarExecutionSetFixture(origin, undefined, calls, repositoryCount);
   const remoteSet = sidebarExecutionSetFixture(origin, identity, calls);
   if (!enabled) return { localSet, remoteSet, tasks };
   Object.assign(services, { projectExecutionSetService: localSet.service });
