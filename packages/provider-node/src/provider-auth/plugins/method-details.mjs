@@ -14,7 +14,7 @@ export function methodDetails(channel, index, method) {
     return {
       kind: index === 0 ? "local" : "browser",
       description:
-        "Requires Antigravity CLI (agy) on this Host. Uses agy's own Google sign-in and ACP model offers. Install the CLI before connecting; LCode does not install it automatically.",
+        "Uses Antigravity CLI (agy) on this Host for Google sign-in and ACP model offers. When connecting, LCode downloads the official CLI if missing. An existing user installation takes priority.",
     };
   if (channel === "dumate")
     return {

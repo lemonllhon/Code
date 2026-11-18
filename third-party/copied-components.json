@@ -853,9 +853,10 @@
     "roots": [
       "packages/provider-node/src/provider-auth/vendor/agy-cli",
       "packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs",
+      "packages/provider-node/src/provider-auth/plugins/agy-cli-install.mjs",
       "packages/provider-node/src/provider-auth/plugins/worker-source.ts"
     ],
-    "provenance": "Six existing packages upgraded and agy-cli 0.1.94 imported at original-byte per-file hashes in vendor/manifest.json. agy-cli LICENSE and NOTICE.md are retained, including its additional upstream notices. Build-copy adaptations disable installation, background CLI updates, identity cloaking and hidden re-prompts. Local Host identity checks and session isolation are independent integration work.",
+    "provenance": "Six existing packages upgraded and agy-cli 0.1.94 imported at original-byte per-file hashes in vendor/manifest.json. agy-cli LICENSE and NOTICE.md are retained, including its additional upstream notices. LCode's managed installer adapts the official manifest, SHA-512 and fixed archive-member distribution rules with asynchronous IO, bounded resources, cancellation and serialized publication. Build-copy adaptations disable upstream installation hooks, background CLI updates, identity cloaking and hidden re-prompts. Local Host identity checks and session isolation are independent integration work.",
     "scope": "OAuth adapters and agy ACP bridge only; no Magpie agent library, cloud tool installation or parallel credential owner.",
     "license": "MIT"
   },

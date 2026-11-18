@@ -29,14 +29,7 @@ export function useProviderAccounts() {
   const [loading, setLoading] = useState(Boolean(service));
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<
-    | "load"
-    | "action"
-    | "claudeCliRequired"
-    | "grokCliRequired"
-    | "agyCliRequired"
-    | "agyBridgeRequired"
-    | "agyKeyringRequired"
-    | null
+    "load" | "action" | ReturnType<typeof getProviderAccountDependencyError>
   >(null);
   const [pollVersion, setPollVersion] = useState(0);
   const isCurrent = useCallback(

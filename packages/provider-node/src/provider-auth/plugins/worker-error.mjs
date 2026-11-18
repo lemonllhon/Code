@@ -1,4 +1,5 @@
 import { readAuthorizationDiagnostic } from "../authorization-diagnostics.ts";
+import { readAuthorizationDependency } from "../authorization-dependency.ts";
 import { ToolSchemaCompatibilityError } from "@lcode/provider";
 /** worker 边界只传安全授权事实；cause 不跨线程发送。 */
 export function workerFailure(error, scope) {
@@ -12,12 +13,16 @@ export function workerFailure(error, scope) {
     ...(error?.signIn ? { signIn: error.signIn } : {}),
     ...(scope?.authorization
       ? {
-          diagnostic: scope.authorizationDiagnostic?.code
-            ? scope.authorizationDiagnostic
-            : readAuthorizationDiagnostic(
-                error,
-                scope.authorizationDiagnostic?.phase ?? "exchange",
-              ),
+          // 下载端点的 HTTP 错误属于依赖准备，不能复用为 Google 拒绝授权。
+          diagnostic:
+            error?.name !== "AbortError" &&
+            !readAuthorizationDependency(error) &&
+            scope.authorizationDiagnostic?.code
+              ? scope.authorizationDiagnostic
+              : readAuthorizationDiagnostic(
+                  error,
+                  scope.authorizationDiagnostic?.phase ?? "exchange",
+                ),
         }
       : {}),
   };

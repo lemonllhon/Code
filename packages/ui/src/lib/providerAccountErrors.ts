@@ -5,6 +5,10 @@ export function getProviderAccountDependencyError(
   | "claudeCliRequired"
   | "grokCliRequired"
   | "agyCliRequired"
+  | "agyDownloadFailed"
+  | "agyChecksumFailed"
+  | "agyInstallFailed"
+  | "agyPlatformUnsupported"
   | "agyBridgeRequired"
   | "agyKeyringRequired"
   | null {
@@ -18,6 +22,15 @@ export function getProviderAccountDependencyError(
     return "claudeCliRequired";
   if (value === "OAUTH_GROK_CLI_REQUIRED" || value === "grokCliRequired") return "grokCliRequired";
   if (value === "OAUTH_AGY_CLI_REQUIRED" || value === "agyCliRequired") return "agyCliRequired";
+  // 下载与安装属于 Host 依赖准备，不能将其显示成 Google 拒绝授权。
+  if (value === "OAUTH_AGY_DOWNLOAD_FAILED" || value === "agyDownloadFailed")
+    return "agyDownloadFailed";
+  if (value === "OAUTH_AGY_CHECKSUM_FAILED" || value === "agyChecksumFailed")
+    return "agyChecksumFailed";
+  if (value === "OAUTH_AGY_INSTALL_FAILED" || value === "agyInstallFailed")
+    return "agyInstallFailed";
+  if (value === "OAUTH_AGY_PLATFORM_UNSUPPORTED" || value === "agyPlatformUnsupported")
+    return "agyPlatformUnsupported";
   if (value === "OAUTH_AGY_BRIDGE_REQUIRED" || value === "agyBridgeRequired")
     return "agyBridgeRequired";
   if (value === "OAUTH_AGY_KEYRING_REQUIRED" || value === "agyKeyringRequired")

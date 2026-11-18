@@ -5,6 +5,9 @@ export function patchAgy(path, source) {
   if (!path.startsWith("agy-cli/")) return source;
   // 独立应用的会话文件不能与正在运行的 Magpie 互相接管。
   source = source.replaceAll('"magpie-agy-bridge"', '"lcode-agy-bridge"');
+  // 托管 CLI 与账号会话一样属于 LCode，不能覆盖 Magpie 的私有安装。
+  if (path === "agy-cli/platform.mjs")
+    return source.replaceAll('"magpie-agy-cli"', '"lcode-antigravity-cli"');
   if (path === "agy-cli/signin.mjs") {
     // 上游默认 Linux 分支恒为 unknown；三种读取共用 adapter，只改构建副本，不改固定原字节。
     source = replacePinned(

@@ -86,6 +86,19 @@ const hooksPromise = (async () => {
     directory: "",
     worktree: "",
     serverUrl: new URL("http://127.0.0.1"),
+    operationSignal: () => scopes.getStore()?.controller.signal,
+    withDependencyPreparation: async (prepare) => {
+      const scope = scopes.getStore();
+      check();
+      scope.preparingDependency = true;
+      scope.authorizationDiagnostic = { phase: "preparing", credentialsSaved: false };
+      scope.reportAuthorization?.(scope.authorizationDiagnostic);
+      try {
+        return await prepare();
+      } finally {
+        scope.preparingDependency = false;
+      }
+    },
     ...(localFixture
       ? { dumateDirectory: localFixture.home, agyDirectory: localFixture.home }
       : {}),

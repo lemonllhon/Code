@@ -955,21 +955,29 @@ const zhCN: Record<string, string> = {
   "settings.oauth.failure.network": "网络连接失败",
   "settings.oauth.failure.rejected": "服务拒绝授权",
   "settings.oauth.failure.cancelled": "授权已取消",
-  "settings.oauth.failure.dependency": "缺少运行依赖",
+  "settings.oauth.failure.dependency": "运行依赖未就绪",
   "settings.oauth.failure.storage": "凭据保存失败",
   "settings.oauth.failure.unknown": "当前步骤失败",
   "settings.oauth.authorizationFailed": "授权失败，请重试。",
   "settings.oauth.claudeCliRequired":
     "缺少 Claude Code CLI。请在当前执行环境安装 CLI，或通过 LCODE_CLAUDE_BIN 指定已安装的程序路径，再开始授权。",
   "settings.oauth.agyCliRequired":
-    "此授权方式需要在当前 Host 安装 Antigravity CLI（agy）。安装并登录后重试。",
+    "当前 Host 无法使用 Antigravity CLI（agy）。可重新开始授权以自动下载，或手动安装后重试。读取本机登录态还需要 agy 已登录。",
+  "settings.oauth.agyDownloadFailed":
+    "Antigravity CLI 下载失败。请检查当前 Host 的网络与代理，再重新开始授权，或手动安装 agy。",
+  "settings.oauth.agyChecksumFailed":
+    "Antigravity CLI 文件校验失败，下载文件未安装。请重新开始授权以再次下载，或从官方来源手动安装 agy。",
+  "settings.oauth.agyInstallFailed":
+    "Antigravity CLI 安装失败。请检查当前 Host 的磁盘空间、目录权限和安全软件，再重新开始授权，或手动安装 agy。",
+  "settings.oauth.agyPlatformUnsupported":
+    "当前 Host 的操作系统或 CPU 不支持自动下载 Antigravity CLI。若有兼容版本，请手动安装 agy 后重新开始授权。",
   "settings.oauth.copy.antigravity-cli.0.label": "读取当前 agy 登录态",
   "settings.oauth.agyBridgeRequired":
     "缺少 Windows agy 工具桥接所需的系统 .NET Framework 编译器。请修复 Windows 的 .NET Framework 组件后重试。",
   "settings.oauth.agyKeyringRequired":
     "无法读取 Linux agy 钥匙环。请在当前 Host 安装 libsecret 的 secret-tool，解锁钥匙环，并确认 LCode 与 agy 使用相同用户和 D-Bus 会话。也可选择“添加另一个 Google 账号”使用隔离登录。",
   "settings.oauth.copy.antigravity-cli.description":
-    "需要在当前 Host 安装 Antigravity CLI（agy）。通过真实 CLI 调用账号开放的模型；LCode 不自动安装 CLI。",
+    "通过当前 Host 的 Antigravity CLI（agy）调用账号开放的模型。优先使用已安装的 CLI，缺失时会在开始授权后从官方来源自动下载；读取本机登录态还需要 agy 已登录。",
   "settings.oauth.copy.antigravity-cli.1.label": "使用 Google 登录 agy",
   "settings.oauth.copy.antigravity-cli.2.label": "添加另一个 Google 账号",
   "settings.oauth.grokCliRequired":
@@ -6625,7 +6633,7 @@ const zhCN: Record<string, string> = {
   "chat.error.routing.bindingBlocked":
     "当前会话绑定的账号连接已不可用。请检查原账号是否启用或已重新授权；需要使用新的账号连接时，请新建会话。",
   "settings.oauth.geminiChannel": "Gemini Code Assist · 云端接口",
-  "settings.oauth.antigravityCliChannel": "本机 Antigravity CLI · 需要 agy",
+  "settings.oauth.antigravityCliChannel": "本机 Antigravity CLI · 自动准备",
   "chat.error.routing.quota": "当前连接暂无可用配额，请等待额度更新后重试。",
   "chat.error.routing.dispatchUncertain": "本次请求是否已发出尚未确认，请等待状态确认后再继续。",
   "chat.error.collapseDetails": "收起详情",

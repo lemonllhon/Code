@@ -2,6 +2,8 @@
 
 > 当前状态：旧 `antigravity` HTTP 渠道已按 [移除规范](./antigravity-http-removal.md) 删除；Gemini CLI 与 `antigravity-cli` 保留（原 `agy-cli`，见 [重命名规范](./antigravity-cli-channel-rename.md)）。下文涉及旧 HTTP 渠道的规则和验证仅作为历史记录，不再表示现有功能。
 
+> 安装规则已由 [按需下载规范](./antigravity-cli-managed-install.md) 更新：显式连接缺失 CLI 时自动下载，其他操作不安装；后台自动更新仍禁用。下文“不自动安装”是本轮最初基线。
+
 ## 产品规则与所有权
 
 - 既有供应商按固定上游提交升级。Devin 静默请求返回 504；Qoder 首帧静默、停滞队列和 Kimi 工具历史按厂商协议处理。Trae 企业目录和请求保持企业席位归属，不在一个物理 attempt 内改向个人计费。

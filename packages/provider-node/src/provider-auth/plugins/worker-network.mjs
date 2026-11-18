@@ -30,9 +30,10 @@ export function installWorkerNetwork({ scopes, check, workerData, refresh }) {
     check();
     const scope = scopes.getStore();
     if (scope?.authorization) {
-      const phase =
-        authorizationRequestPhase(input instanceof Request ? input.url : String(input)) ??
-        "waiting";
+      const phase = scope.preparingDependency
+        ? "preparing"
+        : (authorizationRequestPhase(input instanceof Request ? input.url : String(input)) ??
+          "waiting");
       scope.authorizationDiagnostic = { phase, credentialsSaved: false };
       scope.reportAuthorization?.(scope.authorizationDiagnostic);
     }

@@ -80,6 +80,10 @@ for (const [width, locale] of [
       const startLabel = locale === "zh-CN" ? "开始授权" : "Start authorization";
       for (const [channel, dependency] of [
         ["antigravity-cli", "cli"],
+        ["antigravity-cli", "download"],
+        ["antigravity-cli", "checksum"],
+        ["antigravity-cli", "install"],
+        ["antigravity-cli", "platform"],
         ["antigravity-cli", "bridge"],
         ["antigravity-cli", "keyring"],
         ["grok", "cli"],
@@ -87,8 +91,21 @@ for (const [width, locale] of [
       ]) {
         await page.getByTestId("oauth-channel-" + channel).click();
         const dialog = page.getByRole("dialog");
+        if (channel === "antigravity-cli")
+          await dialog
+            .getByText(
+              locale === "zh-CN" ? /官方来源自动下载/ : /downloads the official CLI if missing/,
+            )
+            .waitFor();
+        const installationErrors = {
+          download: "OAUTH_AGY_DOWNLOAD_FAILED",
+          checksum: "OAUTH_AGY_CHECKSUM_FAILED",
+          install: "OAUTH_AGY_INSTALL_FAILED",
+          platform: "OAUTH_AGY_PLATFORM_UNSUPPORTED",
+        };
         const error =
-          dependency === "bridge"
+          installationErrors[dependency] ??
+          (dependency === "bridge"
             ? "OAUTH_AGY_BRIDGE_REQUIRED"
             : dependency === "keyring"
               ? "OAUTH_AGY_KEYRING_REQUIRED"
@@ -96,7 +113,7 @@ for (const [width, locale] of [
                 ? "OAUTH_AGY_CLI_REQUIRED"
                 : channel === "grok"
                   ? "OAUTH_GROK_CLI_REQUIRED"
-                  : "OAUTH_CLAUDE_CLI_REQUIRED";
+                  : "OAUTH_CLAUDE_CLI_REQUIRED");
         await page.evaluate(
           ({ channel, error }) => {
             window.__providerAccounts.authorizationStartResult = {
@@ -143,6 +160,20 @@ for (const [width, locale] of [
                   : /Claude Code CLI/,
         );
         assert.doesNotMatch(await dialog.innerText(), /授权失败|Authorization failed/i);
+        if (installationErrors[dependency]) {
+          const expected = {
+            download: locale === "zh-CN" ? /下载失败/ : /download failed/i,
+            checksum: locale === "zh-CN" ? /校验失败/ : /checksum verification failed/i,
+            install: locale === "zh-CN" ? /安装失败/ : /installation failed/i,
+            platform: locale === "zh-CN" ? /不支持/ : /unsupported/i,
+          };
+          assert.match(await notice.innerText(), expected[dependency]);
+          assert.match(
+            await notice.innerText(),
+            locale === "zh-CN" ? /手动安装/ : /install.*manually/i,
+          );
+          assert.ok(await notice.evaluate((node) => node.scrollWidth <= node.clientWidth));
+        }
         assert.equal(
           await notice.evaluate((el) => el.classList.contains("text-destructive")),
           false,
@@ -156,23 +187,46 @@ for (const [width, locale] of [
         await dialog.waitFor({ state: "detached" });
       }
       // RPC 直接返回固定错误码时也使用同一个准备提示，不提供无效的刷新重试按钮。
-      await page.getByTestId("oauth-channel-grok").click();
-      let dialog = page.getByRole("dialog");
-      await page.evaluate(() => {
-        window.__providerAccounts.startFailure = "OAUTH_GROK_CLI_REQUIRED";
-      });
-      await dialog.getByRole("button", { name: startLabel, exact: true }).click();
-      const rpcNotice = dialog
-        .getByTestId("provider-login-authorization")
-        .getByTestId("oauth-accounts-dependency");
-      await rpcNotice.waitFor();
-      assert.equal(await rpcNotice.getAttribute("role"), "status");
-      assert.match(await rpcNotice.innerText(), /Grok Build CLI/);
-      await page.keyboard.press("Escape");
-      await dialog.waitFor({ state: "detached" });
+      for (const [channel, error] of [
+        ["grok", "OAUTH_GROK_CLI_REQUIRED"],
+        ["antigravity-cli", "OAUTH_AGY_DOWNLOAD_FAILED"],
+      ]) {
+        await page.getByTestId("oauth-channel-" + channel).click();
+        const dialog = page.getByRole("dialog");
+        await page.evaluate((error) => {
+          window.__providerAccounts.startFailure = error;
+        }, error);
+        await dialog
+          .getByRole("button", {
+            name:
+              channel === "grok"
+                ? startLabel
+                : locale === "zh-CN"
+                  ? "读取客户端登录"
+                  : "Read local sign-in",
+            exact: true,
+          })
+          .click();
+        const rpcNotice = dialog
+          .getByTestId("provider-login-authorization")
+          .getByTestId("oauth-accounts-dependency");
+        await rpcNotice.waitFor();
+        assert.equal(await rpcNotice.getAttribute("role"), "status");
+        assert.match(
+          await rpcNotice.innerText(),
+          channel === "grok"
+            ? /Grok Build CLI/
+            : locale === "zh-CN"
+              ? /下载失败/
+              : /download failed/i,
+        );
+        assert.doesNotMatch(await dialog.innerText(), /授权失败|Authorization failed/i);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+      }
 
       await page.getByTestId("oauth-channel-kiro").click();
-      dialog = page.getByRole("dialog");
+      let dialog = page.getByRole("dialog");
       for (const [choice, value] of [
         ["AWS Builder ID", "builderid"],
         ["IAM Identity Center (organization Start URL)", "enterprise"],

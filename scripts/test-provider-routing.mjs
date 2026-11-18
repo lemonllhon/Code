@@ -28,7 +28,7 @@ const groups = [
   ["packages/services/src/plugins", /^pluginManagementService\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/plugins",
-    /^(?:catalog-initialization|model-catalog-consistency|authorization-(?:progress|method-contract)|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-pending-plan|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}(?:-dumate)?-fixtures|dumate-local|agy-cli-(?:worker|linux-signin|mcp-launcher)|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close|preload))\.test\.(?:ts|mjs)$/u,
+    /^(?:catalog-initialization|model-catalog-consistency|authorization-(?:progress|method-contract)|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-pending-plan|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}(?:-dumate)?-fixtures|dumate-local|agy-cli-(?:worker|install(?:-contract|-worker|-platform)?|linux-signin|mcp-launcher)|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close|preload))\.test\.(?:ts|mjs)$/u,
   ],
   ["packages/provider-node/src", /^process-tree\.test\.ts$/u],
   [
@@ -92,6 +92,7 @@ const files = process.argv.includes("--ui")
         "scripts/provider-oauth-20261030.test.mjs",
         "scripts/provider-routing-test-groups.test.mjs",
         "packages/ui/src/settings/model-provider-section/providerAuthorizationCopy.test.mjs",
+        "packages/ui/src/settings/model-provider-section/providerAccountErrors.test.mjs",
         "scripts/skill-generated-directories.test.mjs",
         "apps/lcode-cli/packages/adapters/src/plugins/atomic-upgrade.test.ts",
         "scripts/provider-quota-completeness.test.mjs",

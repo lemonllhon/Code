@@ -1,25 +1,32 @@
-import { access, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { access, stat, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { constants } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
-import { agyCandidates } from "../vendor/agy-cli/platform.mjs.source";
+import { agyCandidates, ownAgyPath } from "../vendor/agy-cli/platform.mjs.source";
 import { homeIdOfAuth, homeOf, inAccount } from "../vendor/agy-cli/account.mjs.source";
 import { storedEmail } from "../vendor/agy-cli/signin.mjs.source";
 import mcpSource from "../vendor/agy-cli/mcp-server.mjs.source?text";
 import { buildWindowsAgyMcp, agyMcpShell } from "./agy-windows-mcp.mjs";
 import { readLinuxAgySignIn } from "./agy-linux-signin.mjs";
+import { ensureManagedAgy, agyPlatform } from "./agy-cli-install.mjs";
 
 const baseURL = "https://agy.lcode.invalid/v1";
 const missing = () =>
   Object.assign(new Error("OAUTH_AGY_CLI_REQUIRED"), { code: "OAUTH_AGY_CLI_REQUIRED" });
-async function requireCli() {
-  for (const file of agyCandidates(process.env, homedir())) {
+async function findCli(fixtureDirectory) {
+  const candidates = fixtureDirectory
+    ? [process.env.AGY_PATH, ownAgyPath(process.env, homedir())]
+    : agyCandidates(process.env, homedir());
+  for (const file of candidates) {
     try {
       await access(file, constants.X_OK);
-      return;
+      if (!(await stat(file)).isFile()) continue;
+      return file;
     } catch {}
   }
-  throw missing();
+}
+async function requireCli(fixtureDirectory) {
+  if (!(await findCli(fixtureDirectory))) throw missing();
 }
 const email = (value) => (typeof value === "string" ? value.trim().toLowerCase() : "");
 async function identity(grant) {
@@ -38,6 +45,13 @@ export async function createAgyCliPlugin(input = {}) {
   globalThis.__lcodeReadLinuxAgySignIn = readLinuxAgySignIn;
   // 夹具路径只由 Host 内部测试注入，Renderer 不能指定可执行文件或账号目录。
   if (input.agyDirectory) {
+    // Worker 夹具隔离用户的真实安装与登录；只能使用 Host 注入的临时目录。
+    process.env.PATH = "";
+    delete process.env.Path;
+    process.env.HOME = input.agyDirectory;
+    process.env.USERPROFILE = input.agyDirectory;
+    process.env.LOCALAPPDATA = join(input.agyDirectory, "data");
+    process.env.XDG_DATA_HOME = join(input.agyDirectory, "data");
     process.env.XDG_STATE_HOME = join(input.agyDirectory, "state");
     process.env.AGY_PATH = join(
       input.agyDirectory,
@@ -60,12 +74,31 @@ export async function createAgyCliPlugin(input = {}) {
     process.env.LCODE_AGY_MCP_SERVER = script;
     const { AntigravityBridgePlugin } = await import("../vendor/agy-cli/index.mjs.source");
     const hooks = await AntigravityBridgePlugin();
+    const prepareCli = async () => {
+      if (await findCli(input.agyDirectory)) return;
+      const signal = AbortSignal.any(
+        [input.operationSignal?.(), AbortSignal.timeout(10 * 60_000)].filter(Boolean),
+      );
+      const install = () =>
+        ensureManagedAgy({
+          bin: ownAgyPath(process.env, homedir()),
+          platform: agyPlatform(),
+          signal,
+        });
+      // 安装只来自显式授权，目录/额度/推理缺失依赖仍直接返回原依赖事实。
+      await (input.withDependencyPreparation
+        ? input.withDependencyPreparation(install)
+        : install());
+      signal.throwIfAborted();
+      await requireCli(input.agyDirectory);
+      if (input.agyDirectory) process.env.AGY_PATH = ownAgyPath(process.env, homedir());
+    };
     // 仅适配 LCode 的公开渠道；上游包、账号目录和真正的 agy 可执行文件保持原身份。
     hooks.auth.provider = "antigravity-cli";
     hooks.provider.id = "antigravity-cli";
     const methods = hooks.auth.methods;
     const current = async (getAuth) => {
-      await requireCli();
+      await requireCli(input.agyDirectory);
       await prepareBridge();
       const grant = await getAuth();
       if (!grant?.accountId) throw new Error("Reconnect agy to verify its account identity");
@@ -77,12 +110,12 @@ export async function createAgyCliPlugin(input = {}) {
         type: "oauth",
         label: "Import current agy sign-in",
         authorize: async () => {
-          await requireCli();
+          await prepareCli();
           await prepareBridge();
           return {
             method: "auto",
             instructions:
-              "Read the current agy Google sign-in on this Host. Antigravity CLI must already be installed and signed in.",
+              "Read the current agy Google sign-in on this Host. LCode downloads the official CLI if missing; this import still requires an existing sign-in.",
             callback: async () => ({ type: "success", key: "agy", accountId: await identity() }),
           };
         },
@@ -90,7 +123,7 @@ export async function createAgyCliPlugin(input = {}) {
       ...methods.map((method) => ({
         ...method,
         authorize: async (...args) => {
-          await requireCli();
+          await prepareCli();
           await prepareBridge();
           const challenge = await method.authorize(...args);
           if (!challenge?.callback) return challenge;

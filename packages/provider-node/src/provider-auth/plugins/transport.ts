@@ -1,4 +1,6 @@
 import { Worker } from "node:worker_threads";
+import { join } from "node:path";
+import { managedAgyPath, releaseManagedAgyLocks } from "./agy-cli-install.mjs";
 import type { PendingCall, WorkerMessage } from "./transport-types.js";
 import type { AuthDriverContext, AuthGrant, AuthDriverNetworkOptions } from "../driver.js";
 import { PLUGIN_WORKER_SOURCE } from "./worker-source.js";
@@ -54,7 +56,13 @@ export class PluginWorkerTransport {
       });
     this.worker.stdout.resume();
     this.worker.stderr.resume();
-    this.exit = new Promise((resolve) => {
+    const threadId = this.worker.threadId;
+    const data = fixtureLocalHome && join(fixtureLocalHome, "data");
+    const bin = managedAgyPath(
+      data ? { LOCALAPPDATA: data, XDG_DATA_HOME: data } : process.env,
+      fixtureLocalHome,
+    );
+    this.exit = new Promise<number>((resolve) => {
       this.worker.once("exit", (code) => {
         this.closed = true;
         this.lifetime.abort(abortedError());
@@ -63,7 +71,13 @@ export class PluginWorkerTransport {
         this.failAll(new Error("Provider plugin worker stopped"));
         resolve(code);
       });
+    }).then(async (code) => {
+      // Worker 与 Host 共享 PID；强制结束线程后只能由确认 exit 的父 owner 回收其锁。
+      if (channel === "antigravity-cli" && threadId > 0)
+        await releaseManagedAgyLocks({ bin, pid: process.pid, threadId });
+      return code;
     });
+    void this.exit.catch(() => {});
     this.worker.on("error", (error) => {
       void this.children.close().catch(() => {});
       this.closed = true;
@@ -223,6 +237,7 @@ export class PluginWorkerTransport {
             );
           // 只终止本账号创建的 Worker；强制结束必须报告，不能伪装优雅关闭 ACK。
           await this.worker.terminate();
+          await this.exit;
           throw new Error("Provider worker cleanup required forced termination");
         }
       } finally {
