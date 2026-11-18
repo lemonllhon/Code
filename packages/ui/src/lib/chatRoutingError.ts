@@ -2,6 +2,8 @@ import type { IntlInstance } from "@/i18n/IntlProvider.js";
 import type { LCodeUiError } from "./lcodeUiError.js";
 
 const ROUTING_MESSAGE_IDS: Readonly<Record<string, string>> = {
+  // 硬绑定失效是准入拒绝，继续重试旧会话不能修复，更不能绕过绑定换账号。
+  "binding-blocked": "chat.error.routing.bindingBlocked",
   "concurrency-full": "chat.error.routing.busy",
   "quota-exhausted": "chat.error.routing.quota",
   "dispatch-uncertain": "chat.error.routing.dispatchUncertain",

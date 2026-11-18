@@ -6,7 +6,7 @@ import { agyCandidates } from "../vendor/agy-cli/platform.mjs.source";
 import { homeIdOfAuth, homeOf, inAccount } from "../vendor/agy-cli/account.mjs.source";
 import { storedEmail } from "../vendor/agy-cli/signin.mjs.source";
 import mcpSource from "../vendor/agy-cli/mcp-server.mjs.source?text";
-import { buildWindowsAgyMcp } from "./agy-windows-mcp.mjs";
+import { buildWindowsAgyMcp, agyMcpShell } from "./agy-windows-mcp.mjs";
 import { readLinuxAgySignIn } from "./agy-linux-signin.mjs";
 
 const baseURL = "https://agy.lcode.invalid/v1";
@@ -49,6 +49,7 @@ export async function createAgyCliPlugin(input = {}) {
     const script = join(folder, "mcp-server.mjs");
     await writeFile(script, mcpSource, { mode: 0o600 });
     globalThis.__lcodeAgyMcpPath = script;
+    globalThis.__lcodeAgyMcpShell = agyMcpShell;
     let bridge;
     const prepareBridge = () =>
       process.platform === "win32"

@@ -15,6 +15,12 @@ import {
   ProviderAccountCheckinStatus,
 } from "./ProviderAccountCheckinControls.js";
 
+const channelDescriptions: Readonly<Record<string, string>> = {
+  gemini: "geminiChannel",
+  antigravity: "antigravityChannel",
+  "agy-cli": "agyCliChannel",
+};
+
 /** 渠道卡只打开管理窗，不把授权表单追加到长列表底部。 */
 export function ProviderAccountsPanel({
   onManageChannel,
@@ -50,7 +56,14 @@ export function ProviderAccountsPanel({
               onClick={() => onManageChannel(item.id)}
             >
               <ProviderAccountAvatar channelId={item.id} name={item.name} />
-              <span className="min-w-0 flex-1 break-words font-medium">{item.name}</span>
+              <span className="min-w-0 flex-1 break-words">
+                <span className="block font-medium">{item.name}</span>
+                {channelDescriptions[item.id] ? (
+                  <span className="mt-1 block text-ui-sm text-foreground-subtle">
+                    {message(channelDescriptions[item.id]!)}
+                  </span>
+                ) : null}
+              </span>
               <span className="shrink-0 text-ui-sm text-foreground-subtle">
                 {intl.formatMessage({ id: "settings.oauth.accountCount" }, { count })}
               </span>

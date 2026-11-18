@@ -6622,6 +6622,11 @@ const zhCN: Record<string, string> = {
   "chat.error.routing.uncertain": "上次请求的结束状态尚未确认，请等待确认后重试。",
   "chat.error.routing.retriesEnded": "本次自动重试已结束，可稍后手动重试。",
   "chat.error.routing.busy": "当前连接正在处理其他请求，请在请求结束后重试。",
+  "chat.error.routing.bindingBlocked":
+    "当前会话绑定的账号连接已不可用。请检查原账号是否启用或已重新授权；需要使用新的账号连接时，请新建会话。",
+  "settings.oauth.geminiChannel": "Gemini Code Assist · 云端接口",
+  "settings.oauth.antigravityChannel": "Antigravity 云端接口 · 无需 agy CLI",
+  "settings.oauth.agyCliChannel": "本机 Antigravity CLI · 需要 agy",
   "chat.error.routing.quota": "当前连接暂无可用配额，请等待额度更新后重试。",
   "chat.error.routing.dispatchUncertain": "本次请求是否已发出尚未确认，请等待状态确认后再继续。",
   "chat.error.collapseDetails": "收起详情",

@@ -13,6 +13,7 @@ const logoKeys: Readonly<Record<string, string>> = {
   copilot: "copilot",
   gemini: "gemini-cli",
   antigravity: "antigravity",
+  "agy-cli": "antigravity",
   cline: "cline",
   "commandcode-plan": "commandcode",
   cursor: "cursor",

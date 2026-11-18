@@ -6930,6 +6930,11 @@ const enUS: Record<string, string> = {
     "The previous request has not been confirmed as ended. Retry after confirmation.",
   "chat.error.routing.retriesEnded": "Automatic retries have ended. You can retry manually later.",
   "chat.error.routing.busy": "The connection is handling another request. Retry after it ends.",
+  "chat.error.routing.bindingBlocked":
+    "The account connection bound to this conversation is unavailable. Check whether the original account is enabled or has been reauthorized. Start a new conversation to use a new account connection.",
+  "settings.oauth.geminiChannel": "Gemini Code Assist · Cloud API",
+  "settings.oauth.antigravityChannel": "Antigravity cloud API · No agy CLI required",
+  "settings.oauth.agyCliChannel": "Local Antigravity CLI · Requires agy",
   "chat.error.routing.quota":
     "The connection has no available quota. Retry after its quota updates.",
   "chat.error.routing.dispatchUncertain":

@@ -8,7 +8,18 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 register();
 const { createAuthDriver } = await import("../../provider-node/src/index.ts");
 const channels = [];
-for (const id of ["agy-cli", "grok", "claude", "kiro", "bigmodel", "zai", "qoder", "qoder-cn"]) {
+for (const id of [
+  "gemini",
+  "antigravity",
+  "agy-cli",
+  "grok",
+  "claude",
+  "kiro",
+  "bigmodel",
+  "zai",
+  "qoder",
+  "qoder-cn",
+]) {
   const driver = await createAuthDriver(id);
   try {
     channels.push({ id, name: id, methods: await driver.methods() });
@@ -38,6 +49,21 @@ for (const [width, locale] of [
         `http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?locale=${locale}`,
       );
       await page.getByRole("tab", { name: "OAuth", exact: true }).click();
+      for (const [id, description] of [
+        ["gemini", "Gemini Code Assist"],
+        ["antigravity", locale === "zh-CN" ? "Antigravity 云端接口" : "Antigravity cloud API"],
+        ["agy-cli", locale === "zh-CN" ? "本机 Antigravity CLI" : "Local Antigravity CLI"],
+      ]) {
+        const card = page.getByTestId("oauth-channel-" + id);
+        await card.getByText(description, { exact: false }).waitFor();
+        assert.equal(await card.locator("img").count(), 1);
+        assert.ok(await card.evaluate((node) => node.scrollWidth <= node.clientWidth));
+      }
+      await mkdir(artifacts, { recursive: true });
+      await page.screenshot({
+        path: fileURLToPath(new URL(`google-channels-${width}.png`, artifacts)),
+        fullPage: true,
+      });
       const methodLabel = locale === "zh-CN" ? "授权方式" : "Authorization method";
       const startLabel = locale === "zh-CN" ? "开始授权" : "Start authorization";
       for (const [channel, dependency] of [

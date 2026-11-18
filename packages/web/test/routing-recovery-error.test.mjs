@@ -37,6 +37,7 @@ for (const [width, locale, theme] of [
               exhausted: "本次自动重试已结束",
               legacy: "连接路由暂不可用",
               busy: "当前连接正在处理其他请求",
+              binding: "当前会话绑定的账号连接已不可用",
               quota: "当前连接暂无可用配额",
               dispatch: "本次请求是否已发出尚未确认",
             }
@@ -47,6 +48,7 @@ for (const [width, locale, theme] of [
               exhausted: "Automatic retries have ended",
               legacy: "The connection route is temporarily unavailable",
               busy: "The connection is handling another request",
+              binding: "The account connection bound to this conversation is unavailable",
               quota: "The connection has no available quota",
               dispatch: "Request dispatch has not been confirmed",
             };
@@ -57,6 +59,7 @@ for (const [width, locale, theme] of [
         "exhausted",
         "legacy",
         "busy",
+        "binding",
         "quota",
         "dispatch",
       ]) {
@@ -69,14 +72,21 @@ for (const [width, locale, theme] of [
           "routing state must remain readable on mobile",
         );
         assert.equal((await banner.textContent()).includes("Connection routing:"), false);
-        if (state === "uncertain" || state === "exhausted") {
+        if (state === "uncertain" || state === "exhausted" || state === "binding") {
           await banner
             .getByRole("button", { name: locale === "zh-CN" ? "展开详情" : "Show details" })
             .click();
           const dialog = page.getByRole("dialog");
           await dialog.waitFor();
           const content = await dialog.textContent();
-          assert.ok(content.includes(`recoveryState=${state === "exhausted" ? "cooling" : state}`));
+          if (state === "binding") {
+            assert.ok(content.includes("code=binding-blocked"));
+            assert.ok(content.includes("dispatch=unsent"));
+            assert.ok(content.includes("retryDisposition=terminal"));
+          } else
+            assert.ok(
+              content.includes(`recoveryState=${state === "exhausted" ? "cooling" : state}`),
+            );
           assert.ok(content.includes("scope=model"));
           if (state === "exhausted") assert.ok(content.includes("retryDisposition=exhausted"));
           await page.keyboard.press("Escape");

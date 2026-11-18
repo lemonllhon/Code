@@ -49,6 +49,12 @@ export function patchAgy(path, source) {
     "globalThis.__lcodeAgyMcpPath",
   );
   source = replacePinned(source, "  keepAgyCurrent(findAgy)", "");
+  // Linux/macOS 同样可能运行 Electron Helper；不能仅修 Windows 或依赖 agy 继承 Host 环境。
+  source = replacePinned(
+    source,
+    "`#!/bin/sh\\nexec ${shellQuote(process.execPath)} ${shellQuote(MCP_SERVER_PATH)}\\n`",
+    "globalThis.__lcodeAgyMcpShell(process.execPath, MCP_SERVER_PATH)",
+  );
   source = replacePinnedRegion(
     source,
     "async function windowsNcDir() {",

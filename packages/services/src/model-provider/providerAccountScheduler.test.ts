@@ -57,6 +57,41 @@ const request = () =>
     body: '{"model":"model"}',
   });
 
+test("agy reauthorization keeps old session binding isolated while a new session can start", async () => {
+  const scheduler = owner(() => []);
+  try {
+    const original = [
+      {
+        ...routes[0]!,
+        account: { ...routes[0]!.account, routingEpoch: 1 },
+        model: { ...routes[0]!.model, routingPortability: "provider-session-bound" as const },
+      },
+    ];
+    const first = await scheduler.reserve("agy-cli", original, request(), invocation("initial"));
+    first.lease.dispatch();
+    first.finish(original[0]!.account, new Response("ok"), true);
+    const updated = [
+      { ...original[0]!, account: { ...original[0]!.account, generation: 2, routingEpoch: 2 } },
+    ];
+    await assert.rejects(
+      scheduler.reserve("agy-cli", updated, request(), invocation("reauthorized")),
+      (error: unknown) => {
+        assert.equal((error as { code?: string }).code, "binding-blocked");
+        assert.equal((error as { retryable?: boolean }).retryable, false);
+        return true;
+      },
+    );
+    const fresh = await scheduler.reserve("agy-cli", updated, request(), {
+      ...invocation("new-conversation"),
+      sessionId: "fresh-session",
+    });
+    assert.equal(fresh.lease.routeId, updated[0]!.account.connectionId);
+    fresh.lease.cancel();
+  } finally {
+    scheduler.dispose();
+  }
+});
+
 test("ZCode stable gift identity keeps uncovered debit across display rename, reorder and newer reading", async () => {
   let revision = 1;
   let windows = [

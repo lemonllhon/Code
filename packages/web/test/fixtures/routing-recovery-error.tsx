@@ -44,6 +44,7 @@ function Fixture() {
     },
   });
   const codes: Record<string, string> = {
+    binding: "binding-blocked",
     busy: "concurrency-full",
     quota: "quota-exhausted",
     dispatch: "dispatch-uncertain",
@@ -82,7 +83,12 @@ function Fixture() {
                       ? { retryAt: 2000000000000 }
                       : {}),
                   },
-                  retryDisposition: state === "exhausted" ? "exhausted" : "retryable",
+                  retryDisposition:
+                    state === "binding"
+                      ? "terminal"
+                      : state === "exhausted"
+                        ? "exhausted"
+                        : "retryable",
                   retryBudgetExhausted: state === "exhausted",
                 }),
           },
@@ -103,6 +109,7 @@ function Fixture() {
             "exhausted",
             "legacy",
             "busy",
+            "binding",
             "quota",
             "dispatch",
             "429",

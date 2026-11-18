@@ -4,6 +4,12 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
+
+// 桌面 Host 的 execPath 是 Electron Helper；三平台都必须在 MCP 子进程显式启用 Node 模式。
+export function agyMcpShell(runtime, script) {
+  const quote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
+  return `#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec ${quote(runtime)} ${quote(script)}\n`;
+}
 // agy 只会启动 nc.exe，Node Worker 无法使用上游 Bun 编译入口或 nc.cmd；用系统编译器生成私有无窗口启动桥。
 const launcher = String.raw`using System;
 using System.Diagnostics;
@@ -32,6 +38,8 @@ internal static class LCodeAgyMcp {
       info.RedirectStandardInput = true;
       info.RedirectStandardOutput = true;
       info.RedirectStandardError = true;
+      // utilityProcess 不保证继承此变量；否则 Electron 会按桌面程序启动，MCP 的 stdio 无应答。
+      info.EnvironmentVariables["ELECTRON_RUN_AS_NODE"] = "1";
       using (var child = Process.Start(info)) {
         Task.Factory.StartNew(() => {
           try { Pump(Console.OpenStandardInput(), child.StandardInput.BaseStream); }

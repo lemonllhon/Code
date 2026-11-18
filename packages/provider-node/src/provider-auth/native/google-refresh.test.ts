@@ -5,6 +5,29 @@ import type { AuthDriverContext, AuthGrant } from "../driver.js";
 import { setImmediate } from "node:timers/promises";
 
 for (const channel of ["gemini", "antigravity"] as const)
+  test(`${channel} refresh network failure preserves authorization and the original credential`, async () => {
+    const reports: string[] = [];
+    const driver = new GoogleAuthDriver(channel, async () => {
+      throw new TypeError("fetch failed");
+    });
+    try {
+      await assert.rejects(
+        driver.quota({
+          read: async () => ({ type: "oauth", refresh: "fixture", expires: 1 }),
+          write: async () => assert.fail("network failure cannot replace the grant"),
+          reportSignIn: async (state) => {
+            reports.push(state);
+          },
+        }),
+        /fetch failed/,
+      );
+      assert.deepEqual(reports, []);
+    } finally {
+      await driver.dispose();
+    }
+  });
+
+for (const channel of ["gemini", "antigravity"] as const)
   for (const status of [400, 503])
     test(`${channel} explicit invalid_grant expires authorization only on permanent refresh refusal (${status})`, async () => {
       const reports: string[] = [];
