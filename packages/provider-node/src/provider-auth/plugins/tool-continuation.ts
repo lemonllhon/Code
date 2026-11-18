@@ -1,0 +1,68 @@
+import { createHash } from "node:crypto";
+
+export interface ToolContinuationFact {
+  sessionScope: string;
+  model: string;
+  toolIds: readonly string[];
+}
+export function validToolContinuation(value: ToolContinuationFact): boolean {
+  return (
+    /^[a-f\d]{64}$/u.test(value.sessionScope) &&
+    typeof value.model === "string" &&
+    value.model.length > 0 &&
+    value.model.length <= 1024 &&
+    Array.isArray(value.toolIds) &&
+    value.toolIds.length <= 4096 &&
+    value.toolIds.every((id) => typeof id === "string" && id.length > 0 && id.length <= 512) &&
+    new Set(value.toolIds).size === value.toolIds.length
+  );
+}
+
+/** 只检查本次尾部工具交付；历史中相同 ID 或自由文本都不是续接凭据。 */
+export function requestToolContinuation(
+  body: Uint8Array | undefined,
+  sessionKey?: string,
+): ToolContinuationFact | undefined {
+  if (!body || !sessionKey?.trim()) return;
+  let payload;
+  try {
+    payload = JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    return;
+  }
+  if (!payload || typeof payload.model !== "string") return;
+  let ids: unknown[] = [];
+  if (Array.isArray(payload.messages)) {
+    const last = payload.messages.at(-1);
+    if (
+      last?.role === "user" &&
+      Array.isArray(last.content) &&
+      last.content.length &&
+      last.content.some((item: { type?: string }) => item?.type === "tool_result")
+    )
+      ids = last.content
+        .filter((item: { type?: string }) => item?.type === "tool_result")
+        .map((item: { tool_use_id?: unknown }) => item.tool_use_id);
+    else if (last?.role === "tool") {
+      for (
+        let index = payload.messages.length - 1;
+        index >= 0 && payload.messages[index]?.role === "tool";
+        index--
+      )
+        ids.push(payload.messages[index].tool_call_id);
+    }
+  } else if (Array.isArray(payload.input)) {
+    for (
+      let index = payload.input.length - 1;
+      index >= 0 && payload.input[index]?.type === "function_call_output";
+      index--
+    )
+      ids.push(payload.input[index].call_id);
+  }
+  const fact = {
+    sessionScope: createHash("sha256").update(sessionKey.trim()).digest("hex"),
+    model: payload.model,
+    toolIds: ids as string[],
+  };
+  if (ids.length && validToolContinuation(fact)) return fact;
+}

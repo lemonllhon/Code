@@ -167,6 +167,9 @@ function ProviderProxyFields({
           </Button>
         ) : null}
       </div>
+      <p data-proxy-hot-update-hint className="text-ui-sm text-foreground-subtle">
+        {message("hotUpdateHint")}
+      </p>
       {mode === "custom" ? (
         <div className="grid min-w-0 gap-3 lg:grid-cols-2">
           <div className="min-w-0 lg:col-span-2">

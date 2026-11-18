@@ -23,9 +23,19 @@ export async function createNativeAuthDriver(
         options
           ? async (args, dir, additions) => {
               const network = await options.resolveNetwork();
+              // 撤销代理或 CA 时，spawnClaude 仍会合并 Host 环境；显式清除所有大小写别名，
+              // 防止 Windows 选择旧键或 Linux/macOS 重新继承已撤销的 NODE_EXTRA_CA_CERTS。
+              const removed = Object.fromEntries(
+                Object.keys({ ...process.env, ...additions })
+                  .filter((key) =>
+                    /^(?:https?_proxy|all_proxy|no_proxy|node_extra_ca_certs)$/i.test(key),
+                  )
+                  .map((key) => [key, undefined]),
+              );
               // CLI 子进程也必须按账号供应商选择出口，不能沿用 Host 的另一代理。
               return spawnClaude(args, dir, {
                 ...additions,
+                ...removed,
                 HTTP_PROXY: network.httpProxy ?? "",
                 HTTPS_PROXY: network.httpProxy ?? "",
                 ALL_PROXY: "",
@@ -34,7 +44,7 @@ export async function createNativeAuthDriver(
                 all_proxy: "",
                 NO_PROXY: [network.noProxy, additions?.NO_PROXY].filter(Boolean).join(","),
                 no_proxy: [network.noProxy, additions?.no_proxy].filter(Boolean).join(","),
-                ...(network.caCertPath ? { NODE_EXTRA_CA_CERTS: network.caCertPath } : {}),
+                NODE_EXTRA_CA_CERTS: network.caCertPath || undefined,
               });
             }
           : undefined,

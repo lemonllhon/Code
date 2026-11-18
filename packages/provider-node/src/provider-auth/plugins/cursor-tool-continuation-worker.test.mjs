@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createServer } from "node:http";
+import { createServer as createH2Server } from "node:http2";
+import { createPluginAuthFixtureDriver } from "../plugins.ts";
+import { loadPatchedVendor, sseData } from "./vendor-test-support.ts";
+
+test(
+  "Cursor real Worker keeps its native H2 Run across tool EOF and network replacement",
+  { timeout: 15000 },
+  async (t) => {
+    const { _internal: m } = await loadPatchedVendor("cursor/index.mjs");
+    const frame = (data) => {
+      const head = Buffer.alloc(5);
+      head.writeUInt32BE(data.length, 1);
+      return Buffer.concat([head, data]);
+    };
+    const pb = m.pb;
+    const sessions = new Set();
+    let runs = 0,
+      results = 0,
+      original;
+    const h2 = createH2Server();
+    h2.on("session", (session) => {
+      sessions.add(session);
+      session.once("close", () => sessions.delete(session));
+    });
+    h2.on("stream", (stream) => {
+      runs++;
+      original ??= stream;
+      stream.on("error", () => {});
+      stream.respond({ ":status": 200, "content-type": "application/connect+proto" });
+      let buffer = Buffer.alloc(0),
+        first = true;
+      stream.on("data", (chunk) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        while (buffer.length >= 5 && buffer.length >= 5 + buffer.readUInt32BE(1)) {
+          const size = buffer.readUInt32BE(1),
+            message = buffer.subarray(5, 5 + size);
+          buffer = buffer.subarray(5 + size);
+          if (first) {
+            first = false;
+            stream.write(
+              frame(
+                pb()
+                  .bytes(
+                    2,
+                    pb()
+                      .varint(1, 7)
+                      .bytes(11, pb().str(5, "fixture_tool").str(3, "native-fixture")),
+                  )
+                  .done(),
+              ),
+            );
+            stream.write(
+              frame(
+                pb()
+                  .bytes(1, pb().bytes(27, pb().varint(1, 1)))
+                  .done(),
+              ),
+            );
+          }
+          for (const field of m.fields(message))
+            if (field.num === 2 && m.fields(field.data).some((x) => x.num === 11)) {
+              results++;
+              stream.write(
+                frame(
+                  pb()
+                    .bytes(1, pb().bytes(1, pb().str(1, "fixture resumed")))
+                    .done(),
+                ),
+              );
+              stream.end(
+                frame(
+                  pb()
+                    .bytes(1, pb().bytes(14, pb().varint(1, 10).varint(2, 2)))
+                    .done(),
+                ),
+              );
+            }
+        }
+      });
+    });
+    const h1 = createServer((request, response) => {
+      request.resume();
+      response.setHeader("content-type", "application/json");
+      if (request.url.endsWith("/AvailableModels"))
+        response.end(
+          JSON.stringify({
+            models: [
+              {
+                name: "grok-4.7-fast",
+                clientDisplayName: "Fixture",
+                contextTokenLimit: 128000,
+                supportsNonMaxMode: true,
+              },
+            ],
+          }),
+        );
+      else if (request.url.endsWith("/GetUsableModels"))
+        response.end(JSON.stringify({ models: [{ modelId: "grok-4.7-fast" }] }));
+      else response.end("{}");
+    });
+    await Promise.all([
+      new Promise((r) => h1.listen(0, "127.0.0.1", r)),
+      new Promise((r) => h2.listen(0, "127.0.0.1", r)),
+    ]);
+    let network = { forceDirect: true, noProxy: "fixture-a.invalid" };
+    const driver = createPluginAuthFixtureDriver(
+      "cursor",
+      "http://127.0.0.1:" + h1.address().port,
+      "http://127.0.0.1:" + h2.address().port,
+      undefined,
+      { resolveNetwork: async () => network },
+    );
+    t.after(async () => {
+      await driver.dispose?.();
+      for (const session of sessions) session.destroy();
+      h1.closeAllConnections();
+      await Promise.all([new Promise((r) => h1.close(r)), new Promise((r) => h2.close(r))]);
+    });
+    const access =
+      "e30." +
+      Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 7200 })).toString(
+        "base64url",
+      ) +
+      ".fixture";
+    const context = {
+      routingSingleAttempt: true,
+      read: async () => ({ type: "oauth", access, refresh: "", expires: 0 }),
+      write: async () => {},
+      requestSessionKey: "workspace:remote:fixture-session",
+    };
+    const model = (await driver.models(context))[0];
+    const user = { role: "user", content: "fixture" };
+    const tools = [
+      {
+        type: "function",
+        function: { name: "fixture_tool", parameters: { type: "object", properties: {} } },
+      },
+    ];
+    const ask = (messages, requestContext = context) =>
+      driver.fetch(
+        new Request(model.baseURL + "/chat/completions", {
+          method: "POST",
+          headers: { "x-magpie-cursor-session": "forged" },
+          body: JSON.stringify({ model: model.id, stream: true, tools, messages }),
+        }),
+        requestContext,
+      );
+    const first = await ask([user]);
+    assert.equal(first.status, 200);
+    const chunks = sseData(await first.text());
+    const call = chunks
+      .flatMap((x) => x.choices ?? [])
+      .flatMap((x) => x.delta?.tool_calls ?? [])
+      .find((x) => x.id);
+    assert.ok(
+      call?.id.startsWith("call_cursor_"),
+      "the real native Run must return its opaque tool owner handle",
+    );
+    network = { forceDirect: true, noProxy: "fixture-b.invalid" };
+    await driver.models(context);
+    assert.equal(original.destroyed, false, "a tool EOF must retain the old Worker Run");
+    const history = [
+      user,
+      { role: "assistant", content: null, tool_calls: [call] },
+      { role: "tool", tool_call_id: call.id, content: "fixture result" },
+    ];
+    // 另一 Host 身份只走原 stateless 历史导入，绝不借用已有 exec 写工具结果。
+    const foreign = await ask(history, {
+      ...context,
+      requestSessionKey: "workspace:other-remote:fixture-session",
+    });
+    assert.equal(foreign.status, 200);
+    await foreign.text();
+    assert.equal(runs, 2);
+    assert.equal(results, 0);
+    assert.equal(original.destroyed, false);
+    const beforeResume = runs;
+    const resumed = await ask(history);
+    assert.equal(resumed.status, 200);
+    assert.match(await resumed.text(), /fixture resumed/);
+    assert.equal(
+      runs,
+      beforeResume,
+      "continuation must write the existing Run rather than start another prompt",
+    );
+    assert.equal(results, 1);
+  },
+);

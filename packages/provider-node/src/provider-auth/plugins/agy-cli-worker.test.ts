@@ -13,9 +13,13 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createPluginAuthFixtureDriver } from "../plugins.js";
-import type { AuthGrant, AuthDriverContext } from "../driver.js";
+import type { AuthGrant, AuthDriverContext, AuthDriverNetworkOptions } from "../driver.js";
 
-async function setup(t: import("node:test").TestContext, channel = "antigravity-cli") {
+async function setup(
+  t: import("node:test").TestContext,
+  channel = "antigravity-cli",
+  options?: AuthDriverNetworkOptions,
+) {
   const root = await mkdtemp(join(tmpdir(), "lcode-agy 测试-"));
   const script = join(root, "fake-agy.mjs");
   await copyFile(new URL("./agy-cli-fixture.mjs", import.meta.url), script);
@@ -56,7 +60,13 @@ async function setup(t: import("node:test").TestContext, channel = "antigravity-
     read: async () => grant,
     write: async () => assert.fail("no grant writes in inference"),
   };
-  let driver = createPluginAuthFixtureDriver(channel, "http://127.0.0.1:1", undefined, root)!;
+  let driver = createPluginAuthFixtureDriver(
+    channel,
+    "http://127.0.0.1:1",
+    undefined,
+    root,
+    options,
+  )!;
   assert.ok(driver, `${channel} must resolve to the bundled Antigravity CLI driver`);
   t.after(async () => {
     await driver.dispose?.();
@@ -71,7 +81,16 @@ async function setup(t: import("node:test").TestContext, channel = "antigravity-
       .trim()
       .split("\n")
       .filter(Boolean)
-      .map((line) => JSON.parse(line) as { method: string; params: Record<string, unknown> });
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            method: string;
+            params: Record<string, unknown>;
+            pid: number;
+            proxy?: string;
+            noProxy?: string;
+          },
+      );
   const request = (messages: unknown[], extra = {}) =>
     new Request("https://agy.lcode.invalid/v1/messages", {
       method: "POST",
@@ -96,7 +115,13 @@ async function setup(t: import("node:test").TestContext, channel = "antigravity-
     },
     restart: async () => {
       await driver.dispose?.();
-      driver = createPluginAuthFixtureDriver(channel, "http://127.0.0.1:1", undefined, root)!;
+      driver = createPluginAuthFixtureDriver(
+        channel,
+        "http://127.0.0.1:1",
+        undefined,
+        root,
+        options,
+      )!;
     },
   };
 }
@@ -211,6 +236,70 @@ test(
     assert.equal(second.status, 200, await second.clone().text());
     assert.match(await second.text(), /fixture-result/);
     assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 1);
+  },
+);
+
+test(
+  "agy proxy update preserves the pending tool prompt and admits new sessions",
+  { timeout: 25000 },
+  async (t) => {
+    let httpProxy = "http://127.0.0.1:19001";
+    const f = await setup(t, "antigravity-cli", {
+      resolveNetwork: async () => ({ httpProxy, noProxy: "127.0.0.1,localhost" }),
+    });
+    const tools = [
+      {
+        name: "lookup",
+        input_schema: { type: "object", properties: { value: { type: "integer" } } },
+      },
+    ];
+    const messages: unknown[] = [{ role: "user", content: "fixture-tool" }];
+    const first = await f.driver.fetch(
+      f.request(messages, { tools, model: "antigravity-cli/gemini-fixture" }),
+      f.context,
+    );
+    assert.equal(first.status, 200, await first.clone().text());
+    const answer = (await first.json()) as { content: { type: string; id: string }[] };
+    const call = answer.content.find((item) => item.type === "tool_use")!;
+    assert.ok(call);
+    const oldPrompt = (await f.calls()).find((item) => item.method === "session/prompt")!;
+    assert.equal(oldPrompt.proxy, httpProxy);
+    httpProxy = "http://127.0.0.1:19002";
+    const other = await f.driver.fetch(f.request([{ role: "user", content: "another session" }]), {
+      ...f.context,
+      requestSessionKey: "other-workspace/remote/session",
+    });
+    assert.equal(other.status, 200, await other.clone().text());
+    await other.text();
+    const otherPrompt = (await f.calls())
+      .filter((item) => item.method === "session/prompt")
+      .at(-1)!;
+    assert.equal(otherPrompt.proxy, httpProxy);
+    assert.notEqual(otherPrompt.pid, oldPrompt.pid);
+    messages.push(
+      { role: "assistant", content: answer.content },
+      {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: call.id, content: "fixture-result" }],
+      },
+    );
+    const continued = await f.driver.fetch(
+      f.request(messages, { tools, model: "antigravity-cli/gemini-fixture" }),
+      f.context,
+    );
+    assert.equal(continued.status, 200, await continued.clone().text());
+    assert.match(await continued.text(), /fixture-result/);
+    assert.equal((await f.calls()).filter((item) => item.method === "session/prompt").length, 2);
+    const until = Date.now() + 6000;
+    while (true) {
+      try {
+        process.kill(oldPrompt.pid, 0);
+      } catch {
+        break;
+      }
+      assert.ok(Date.now() < until, "completed old tool worker must release its ACP process");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
   },
 );
 

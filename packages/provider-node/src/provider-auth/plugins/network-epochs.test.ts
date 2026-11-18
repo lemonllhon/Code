@@ -1,0 +1,499 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { Worker } from "node:worker_threads";
+import { createHash } from "node:crypto";
+import { PluginWorkerTransport } from "./transport.js";
+import type { HostApiNetworkOptions } from "../../network-transport.js";
+import type { AuthDriverContext, AuthGrant } from "../driver.js";
+import { requestToolContinuation } from "./tool-continuation.js";
+
+interface Snapshot {
+  epoch: number;
+  network?: HostApiNetworkOptions;
+  requestNetwork?: HostApiNetworkOptions;
+  grant?: AuthGrant;
+  rawChallenge?: number;
+  env?: Record<string, string>;
+}
+function setup(
+  t: TestContext,
+  resolve?: () => Promise<HostApiNetworkOptions>,
+  onCreate?: (count: number) => void,
+  channel = "fixture",
+) {
+  let network: HostApiNetworkOptions = { httpProxy: "http://proxy-a.test:8080" };
+  const workers: Worker[] = [];
+  const exits: Promise<number>[] = [];
+  const createWorker = () => {
+    const worker = new Worker(new URL("./network-epoch-fixture.mjs", import.meta.url), {
+      execArgv: [],
+      stdout: true,
+      stderr: true,
+      workerData: { epoch: workers.length + 1 },
+    });
+    workers.push(worker);
+    onCreate?.(workers.length);
+    exits.push(new Promise((ok) => worker.once("exit", ok)));
+    return worker;
+  };
+  const pool = new PluginWorkerTransport(
+    channel,
+    undefined,
+    undefined,
+    undefined,
+    { resolveNetwork: resolve ?? (async () => network) },
+    { worker: createWorker(), createWorker } as ConstructorParameters<
+      typeof PluginWorkerTransport
+    >[5],
+  );
+  let allowCloseError = false;
+  t.after(() =>
+    pool.dispose().catch((error: unknown) => {
+      if (!allowCloseError) throw error;
+    }),
+  );
+  return {
+    pool,
+    workers,
+    exits,
+    set: (value: HostApiNetworkOptions) => {
+      network = value;
+    },
+    allowCloseError: () => {
+      allowCloseError = true;
+    },
+  };
+}
+
+test("plugin network changes replace persistent workers including credentials and revoked settings", async (t) => {
+  const f = setup(t);
+  const first = await f.pool.call<Snapshot>("fixtureSnapshot");
+  assert.equal(first.epoch, 1);
+  assert.equal((await f.pool.call<Snapshot>("fixtureSnapshot")).epoch, 1);
+  const policies: HostApiNetworkOptions[] = [
+    { httpProxy: "http://user:fixture-password@proxy-a.test:8080" },
+    { httpProxy: "http://user:fixture-new-password@proxy-a.test:8080" },
+    { noProxy: "*.example.test", caCertPath: "/fixture/ca.pem", forceDirect: true },
+    {
+      noProxy: "*.example.test",
+      caCertPath: "/fixture/ca.pem",
+      forceDirect: true,
+      useSystemCa: true,
+    },
+    {
+      noProxy: "*.example.test",
+      caCertPath: "/fixture/ca.pem",
+      forceDirect: true,
+      useSystemCa: true,
+      http2: "negotiate",
+      proxyTunnel: true,
+    },
+    {},
+  ];
+  for (const [index, policy] of policies.entries()) {
+    f.set(policy);
+    const state = await f.pool.call<Snapshot>("fixtureSnapshot");
+    assert.equal(state.epoch, index + 2);
+    assert.deepEqual(state.network, policy);
+    assert.deepEqual(state.requestNetwork, policy);
+  }
+});
+
+test("plugin active stream drains on its old network and A-B-A never reuses an earlier worker", async (t) => {
+  const f = setup(t);
+  const response = await f.pool.fetch(new Request("https://fixture.invalid/stream"));
+  const reader = response.body!.getReader();
+  assert.equal(new TextDecoder().decode((await reader.read()).value), "epoch-1");
+  f.set({ httpProxy: "http://proxy-b.test:8080" });
+  assert.equal((await f.pool.call<Snapshot>("fixtureSnapshot")).epoch, 2);
+  f.set({ httpProxy: "http://proxy-a.test:8080" });
+  assert.equal((await f.pool.call<Snapshot>("fixtureSnapshot")).epoch, 3);
+  assert.notEqual(f.workers[0]!.threadId, -1);
+  f.workers[0]!.postMessage({ kind: "fixture-release" });
+  assert.equal((await reader.read()).done, true);
+  assert.equal(await f.exits[0], 0);
+});
+
+test("plugin authorization challenge retains its network while cancellation leaves another epoch running", async (t) => {
+  const f = setup(t);
+  const challenge = await f.pool.call<{ challengeId: number }>("authorize");
+  f.set({ httpProxy: "http://proxy-b.test:8080" });
+  const next = await f.pool.call<Snapshot>("fixtureSnapshot");
+  assert.equal(next.epoch, 2);
+  const result = await f.pool.call<Snapshot>("complete", { challengeId: challenge.challengeId });
+  assert.equal(result.epoch, 1);
+  assert.equal(result.rawChallenge, 1);
+  assert.equal(result.requestNetwork?.httpProxy, "http://proxy-a.test:8080");
+  const second = await f.pool.call<{ challengeId: number }>("authorize");
+  assert.notEqual(second.challengeId, challenge.challengeId);
+  const holding = f.pool.call<Snapshot>("fixtureHold");
+  assert.equal((await f.pool.call<Snapshot>("fixtureSnapshot")).epoch, 3);
+  (f.pool as PluginWorkerTransport & { cancelChallenge(id: number): void }).cancelChallenge(
+    second.challengeId,
+  );
+  f.workers[2]!.postMessage({ kind: "fixture-release" });
+  assert.equal((await holding).epoch, 3);
+  await assert.rejects(
+    f.pool.call("complete", { challengeId: second.challengeId }),
+    /no longer exists|cancelled/u,
+  );
+});
+
+test("plugin network admission reads serially without holding business work", async (t) => {
+  const gate = Promise.withResolvers<void>();
+  let reads = 0;
+  const f = setup(t, async () => {
+    const read = ++reads;
+    if (read === 1) await gate.promise;
+    return { httpProxy: `http://proxy-${read}.test:8080` };
+  });
+  const old = f.pool.call<Snapshot>("fixtureHold");
+  const next = f.pool.call<Snapshot>("fixtureSnapshot");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(reads, 1);
+  gate.resolve();
+  assert.equal((await next).epoch, 2);
+  f.workers[0]!.postMessage({ kind: "fixture-release" });
+  assert.equal((await old).epoch, 1);
+});
+
+for (const mode of ["dispose", "signal"] as const)
+  test(
+    `plugin ${mode} stops waiting for a network resolver that never settles`,
+    { timeout: 2000 },
+    async (t) => {
+      const entered = Promise.withResolvers<void>();
+      const f = setup(t, async () => {
+        entered.resolve();
+        return new Promise(() => {});
+      });
+      const controller = new AbortController();
+      const waiting = f.pool.call("fixtureSnapshot", {}, undefined, controller.signal);
+      const rejected = assert.rejects(waiting, { name: "AbortError" });
+      await entered.promise;
+      if (mode === "dispose") await f.pool.dispose();
+      else controller.abort();
+      await rejected;
+      assert.equal(f.workers.length, 1);
+    },
+  );
+
+test("cancelled network read cannot overwrite the next admitted configuration when it resolves late", async (t) => {
+  const gate = Promise.withResolvers<HostApiNetworkOptions>();
+  const entered = Promise.withResolvers<void>();
+  let reads = 0;
+  const f = setup(t, async () => {
+    if (++reads === 1) {
+      entered.resolve();
+      return gate.promise;
+    }
+    return { httpProxy: "http://proxy-b.test:8080" };
+  });
+  const controller = new AbortController();
+  const canceled = assert.rejects(
+    f.pool.call("fixtureSnapshot", {}, undefined, controller.signal),
+    { name: "AbortError" },
+  );
+  await entered.promise;
+  controller.abort();
+  await canceled;
+  const next = await f.pool.call<Snapshot>("fixtureSnapshot");
+  gate.resolve({ httpProxy: "http://stale-a.test:8080" });
+  assert.equal(next.network?.httpProxy, "http://proxy-b.test:8080");
+  assert.equal((await f.pool.call<Snapshot>("fixtureSnapshot")).epoch, 1);
+});
+
+test(
+  "explicit authorization cancellation interrupts its running completion without disposing inference",
+  { timeout: 2000 },
+  async (t) => {
+    const f = setup(t);
+    const challenge = await f.pool.call<{ challengeId: number }>("authorize");
+    const entered = new Promise<void>((resolve) =>
+      f.workers[0]!.on("message", (message) => {
+        if (message.kind === "fixture-completing") resolve();
+      }),
+    );
+    const completion = assert.rejects(
+      f.pool.call("complete", { challengeId: challenge.challengeId, hold: true }),
+      { name: "AbortError" },
+    );
+    await entered;
+    f.set({ httpProxy: "http://proxy-b.test:8080" });
+    assert.equal((await f.pool.call<Snapshot>("fixtureSnapshot")).epoch, 2);
+    f.pool.cancelChallenge(challenge.challengeId);
+    await completion;
+    assert.equal((await f.pool.call<Snapshot>("fixtureSnapshot")).epoch, 2);
+    assert.equal(await f.exits[0], 0);
+  },
+);
+
+test("plugin epochs read current credentials through the original context without caching grants", async (t) => {
+  const f = setup(t);
+  let grant: AuthGrant = { type: "api", key: "fixture-first" };
+  const context: AuthDriverContext = {
+    read: async () => grant,
+    write: async () => assert.fail("no writes"),
+  };
+  assert.equal(
+    (await f.pool.call<Snapshot>("fixtureSnapshot", { read: true }, context)).grant?.key,
+    "fixture-first",
+  );
+  grant = { type: "api", key: "fixture-second" };
+  f.set({ httpProxy: "http://proxy-b.test:8080" });
+  assert.equal(
+    (await f.pool.call<Snapshot>("fixtureSnapshot", { read: true }, context)).grant?.key,
+    "fixture-second",
+  );
+  grant = { type: "api", key: "fixture-third" };
+  const state = await f.pool.call<Snapshot>("fixtureSnapshot", { read: true }, context);
+  assert.equal(state.epoch, 2);
+  assert.equal(state.grant?.key, "fixture-third");
+});
+
+test(
+  "structured tool continuation stays with its original epoch until the vendor releases its owner",
+  { timeout: 2000 },
+  async (t) => {
+    const f = setup(t);
+    const sessionKey = "workspace/remote/session";
+    const scope = createHash("sha256").update(sessionKey).digest("hex");
+    await f.pool.call("fixtureToolLease", {
+      sessionScope: scope,
+      model: "fixture-model",
+      toolIds: ["call-1"],
+    });
+    f.set({ httpProxy: "http://proxy-b.test:8080" });
+    const request = new Request("https://fixture.invalid/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "fixture-model",
+        messages: [
+          {
+            role: "user",
+            content: [{ type: "tool_result", tool_use_id: "call-1", content: "fixture-result" }],
+          },
+        ],
+      }),
+    });
+    const response = await f.pool.fetch(request, {
+      requestSessionKey: sessionKey,
+      read: async () => null,
+      write: async () => assert.fail("no writes"),
+    });
+    const reader = response.body!.getReader();
+    assert.equal(new TextDecoder().decode((await reader.read()).value), "epoch-1");
+    f.workers[0]!.postMessage({ kind: "fixture-release" });
+    assert.equal((await reader.read()).done, true);
+    assert.notEqual(f.workers[0]!.threadId, -1);
+    assert.equal((await f.pool.call<Snapshot>("fixtureSnapshot")).epoch, 2);
+    f.workers[0]!.postMessage({
+      kind: "fixture-tools",
+      sessionScope: scope,
+      model: "fixture-model",
+      toolIds: [],
+    });
+    assert.equal(await f.exits[0], 0);
+  },
+);
+
+test(
+  "authorization on an unchanged network cannot borrow or cancel a pending tool owner",
+  { timeout: 2000 },
+  async (t) => {
+    const f = setup(t);
+    const sessionKey = "workspace/auth-beside-tools/session";
+    const scope = createHash("sha256").update(sessionKey).digest("hex");
+    await f.pool.call("fixtureToolLease", { sessionScope: scope, model: "m", toolIds: ["call-1"] });
+    const challenge = await f.pool.call<{ challengeId: number; epoch: number }>("authorize");
+    assert.equal(challenge.epoch, 2);
+    f.pool.cancelChallenge(challenge.challengeId);
+    assert.equal(await f.exits[1], 0);
+    assert.notEqual(f.workers[0]!.threadId, -1);
+    const request = new Request("https://fixture.invalid/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "m",
+        messages: [{ role: "user", content: [{ type: "tool_result", tool_use_id: "call-1" }] }],
+      }),
+    });
+    const response = await f.pool.fetch(request, {
+      requestSessionKey: sessionKey,
+      read: async () => null,
+      write: async () => {},
+    });
+    const reader = response.body!.getReader();
+    assert.equal(new TextDecoder().decode((await reader.read()).value), "epoch-1");
+    f.workers[0]!.postMessage({ kind: "fixture-release" });
+    assert.equal((await reader.read()).done, true);
+    f.workers[0]!.postMessage({
+      kind: "fixture-tools",
+      sessionScope: scope,
+      model: "m",
+      toolIds: [],
+    });
+    assert.equal(await f.exits[0], 0);
+  },
+);
+
+test("request tool matching ignores earlier history, free text and absent Host session identity", () => {
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+  const result = { role: "user", content: [{ type: "tool_result", tool_use_id: "call-1" }] };
+  assert.deepEqual(
+    requestToolContinuation(bytes({ model: "m", messages: [result] }), "host")?.toolIds,
+    ["call-1"],
+  );
+  assert.equal(
+    requestToolContinuation(
+      bytes({ model: "m", messages: [result, { role: "user", content: "new question" }] }),
+      "host",
+    ),
+    undefined,
+  );
+  assert.deepEqual(
+    requestToolContinuation(
+      bytes({
+        model: "m",
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "tool_result", tool_use_id: "call-1" },
+              { type: "text", text: "new question" },
+            ],
+          },
+        ],
+      }),
+      "host",
+    )?.toolIds,
+    ["call-1"],
+  );
+  assert.equal(
+    requestToolContinuation(bytes({ model: "m", messages: [result], requestSessionKey: "forged" })),
+    undefined,
+  );
+});
+
+test(
+  "a crashed tool owner is retired and its missing continuation is never replayed on a new worker",
+  { timeout: 2000 },
+  async (t) => {
+    const f = setup(t, undefined, undefined, "antigravity-cli");
+    const sessionKey = "workspace/crashed/session";
+    const scope = createHash("sha256").update(sessionKey).digest("hex");
+    await f.pool.call("fixtureToolLease", { sessionScope: scope, model: "m", toolIds: ["call-1"] });
+    f.workers[0]!.postMessage({ kind: "fixture-crash" });
+    assert.equal(await f.exits[0], 2);
+    assert.equal((await f.pool.call<Snapshot>("fixtureSnapshot")).epoch, 2);
+    const request = new Request("https://fixture.invalid/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "m",
+        messages: [{ role: "user", content: [{ type: "tool_result", tool_use_id: "call-1" }] }],
+      }),
+    });
+    const response = await f.pool.fetch(request, {
+      requestSessionKey: sessionKey,
+      read: async () => null,
+      write: async () => {},
+    });
+    assert.equal(response.status, 409);
+    assert.equal(
+      ((await response.json()) as { error: { code: string } }).error.code,
+      "OAUTH_AGY_TOOL_CONTINUATION_UNAVAILABLE",
+    );
+    await assert.rejects(f.pool.dispose(), /Provider worker resource cleanup failed/u);
+    f.allowCloseError();
+  },
+);
+
+test(
+  "synchronous structured-clone failure releases its pending request and allows old epoch disposal",
+  { timeout: 2000 },
+  async (t) => {
+    const f = setup(t);
+    await assert.rejects(f.pool.call("fixtureSnapshot", { invalid() {} }), {
+      name: "DataCloneError",
+    });
+    f.set({ httpProxy: "http://proxy-b.test:8080" });
+    assert.equal((await f.pool.call<Snapshot>("fixtureSnapshot")).epoch, 2);
+    assert.equal(await f.exits[0], 0);
+  },
+);
+
+test(
+  "upload cancellation is physically drained before closing while network admission has no result",
+  { timeout: 2000 },
+  async (t) => {
+    const f = setup(t, async () => new Promise(() => {}));
+    const reading = Promise.withResolvers<void>();
+    const cleanup = Promise.withResolvers<void>();
+    let cancels = 0,
+      closed = false;
+    const request = new Request("https://fixture.invalid/messages", {
+      method: "POST",
+      duplex: "half",
+      body: new ReadableStream<Uint8Array>(
+        {
+          pull() {
+            reading.resolve();
+          },
+          cancel() {
+            cancels++;
+            return cleanup.promise;
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+    } as RequestInit);
+    const fetching = assert.rejects(f.pool.fetch(request), { name: "AbortError" });
+    await reading.promise;
+    const closing = f.pool.dispose().then(() => {
+      closed = true;
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(cancels, 1);
+    assert.equal(closed, false);
+    cleanup.resolve();
+    await Promise.all([fetching, closing]);
+    assert.equal(closed, true);
+  },
+);
+
+test("CLI subprocesses use the new epoch and clear revoked CA and mixed-case proxy environment", async (t) => {
+  const f = setup(t);
+  f.set({
+    httpProxy: "http://fixture-user:fixture-pass@proxy-a.test:8080",
+    noProxy: "example.test",
+    caCertPath: "/fixture/current-ca.pem",
+  });
+  const first = await f.pool.call<Snapshot>("fixtureCliEnv");
+  assert.equal(first.env?.HTTPS_PROXY, "http://fixture-user:fixture-pass@proxy-a.test:8080");
+  assert.equal(first.env?.NODE_EXTRA_CA_CERTS, "/fixture/current-ca.pem");
+  f.set({ forceDirect: true });
+  const next = await f.pool.call<Snapshot>("fixtureCliEnv");
+  assert.equal(next.epoch, 2);
+  for (const [key, value] of Object.entries(next.env ?? {})) {
+    assert.ok(!/^node_extra_ca_certs$/iu.test(key));
+    assert.equal(value, "");
+  }
+});
+
+test(
+  "cancellation between network selection and lease delivery releases the selected epoch",
+  { timeout: 2000 },
+  async (t) => {
+    const controller = new AbortController();
+    const f = setup(t, undefined, (count) => {
+      if (count === 2) queueMicrotask(() => controller.abort());
+    });
+    await f.pool.call("fixtureSnapshot");
+    f.set({ httpProxy: "http://proxy-b.test:8080" });
+    await assert.rejects(f.pool.call("fixtureSnapshot", {}, undefined, controller.signal), {
+      name: "AbortError",
+    });
+    f.set({ httpProxy: "http://proxy-c.test:8080" });
+    assert.equal((await f.pool.call<Snapshot>("fixtureSnapshot")).epoch, 3);
+    assert.equal(await f.exits[1], 0);
+  },
+);

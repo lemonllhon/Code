@@ -11,14 +11,14 @@ const groups = [
   ],
   [
     "packages/services/src/model-provider",
-    /^(?:providerAccounts?.*|providerNativeIdentity|providerProxyPersistence|providerRuntimeLargeKeys|providerSettingsLargeKeys)\.test\.ts$/u,
+    /^(?:providerAccounts?.*|providerNativeIdentity|providerProxy(?:Persistence|HotUpdate)|providerRuntimeLargeKeys|providerSettingsLargeKeys)\.test\.ts$/u,
   ],
   ["apps/lcode-cli/packages/adapters/src/model", /^api-key-.*\.test\.ts$/u],
   ["apps/lcode-cli/packages/bootstrap/src", /^model-config-routing\.test\.ts$/u],
   ["packages/ui/src/settings/model-provider-section", /^providerApiKey(?:s|Import)\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/native",
-    /^(?:local-native-identity|routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-(?:refresh|catalog-consistency|upstream-\d{8})|retired-channel|catalog-capabilities|openai-(?:refresh|device|catalog-version)|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
+    /^(?:network-hot-update|local-native-identity|routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-(?:refresh|catalog-consistency|upstream-\d{8})|retired-channel|catalog-capabilities|openai-(?:refresh|device|catalog-version)|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
   ],
   [
     "packages/services/src/lcode-agent",
@@ -28,12 +28,12 @@ const groups = [
   ["packages/services/src/plugins", /^pluginManagementService\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/plugins",
-    /^(?:catalog-initialization|model-catalog-consistency|authorization-(?:progress|method-contract)|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-pending-plan|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}(?:-dumate)?-fixtures|dumate-local|agy-cli-(?:worker|install(?:-contract|-worker|-platform)?|linux-signin|mcp-launcher)|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close|preload))\.test\.(?:ts|mjs)$/u,
+    /^(?:network-epochs|cursor-tool-continuation(?:-worker)?|catalog-initialization|model-catalog-consistency|authorization-(?:progress|method-contract)|single-attempt.*|backport-(?:.*-)?fixtures|zcode-start-fixtures|zcode-pending-plan|zcode-gift-identity|workbuddy-identity|oauth-upgrade|oauth-\d{8}(?:-dumate)?-fixtures|dumate-local|agy-cli-(?:tool-continuation|startup(?:-worker)?|worker|install(?:-contract|-worker|-platform)?|linux-signin|mcp-launcher)|vendor-upstream-\d{8}|vendor-cache-usage|kiro-image|checkin-reply|quota-.*|transport-(?:children|close|preload))\.test\.(?:ts|mjs)$/u,
   ],
   ["packages/provider-node/src", /^process-tree\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/native",
-    /^(?:authorization-diagnostics|claude-routing|claude-relay-lifecycle|claude-quota.*)\.test\.ts$/u,
+    /^(?:authorization-diagnostics|claude-network-(?:hot-update|revocation)|claude-routing|claude-relay-lifecycle|claude-quota.*)\.test\.ts$/u,
   ],
   [
     "apps/lcode-cli/packages/bootstrap/src/lcode-protocol",
@@ -83,6 +83,7 @@ const files = process.argv.includes("--ui")
         "packages/provider-node/src/provider-auth/plugins/vendor-followup.test.mjs",
         "packages/provider-node/src/provider-auth/plugins/vendor-stream-followup.test.mjs",
         "apps/lcode-cli/packages/adapters/src/model/content-refusal.test.ts",
+        "apps/lcode-cli/packages/adapters/src/model/oauth-acp-startup-error.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/oauth-quota-recovery-runner.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/oauth-codex-credit-runner.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/oauth-routing-http-production.test.ts",

@@ -1,116 +1,216 @@
-import { Worker } from "node:worker_threads";
-import { join } from "node:path";
-import { managedAgyPath, releaseManagedAgyLocks } from "./agy-cli-install.mjs";
-import type { PendingCall, WorkerMessage } from "./transport-types.js";
-import type { AuthDriverContext, AuthGrant, AuthDriverNetworkOptions } from "../driver.js";
-import { PLUGIN_WORKER_SOURCE } from "./worker-source.js";
+import { createHash } from "node:crypto";
+import type { Worker } from "node:worker_threads";
+import type { HostApiNetworkOptions } from "../../network-transport.js";
+import type { AuthDriverContext, AuthDriverNetworkOptions } from "../driver.js";
+import { PluginWorkerConnection } from "./connection.js";
+import { waitForNetworkResult } from "../../network-request-lifecycle.js";
 import { readNetworkRequestBody } from "../../network-request-body.js";
 import { NetworkCleanup } from "../../network-cleanup.js";
-import { PluginRefreshOwnership } from "./refresh-ownership.js";
-import { PluginChildOwner } from "./child-owner.js";
-import {
-  providerAuthorizationDiagnosticSchema,
-  type ProviderAuthorizationDiagnostic,
-} from "@lcode/shared";
+import { requestToolContinuation, type ToolContinuationFact } from "./tool-continuation.js";
 
-function abortedError(): Error {
+interface Epoch {
+  connection: PluginWorkerConnection;
+  network?: HostApiNetworkOptions;
+  key?: string;
+  retired: boolean;
+  requests: number;
+  challenges: number;
+  tools: Map<string, ToolContinuationFact>;
+  closing?: Promise<void>;
+}
+interface ChallengeLease {
+  epoch: Epoch;
+  rawId: number;
+  cleanup(): void;
+  completing?: boolean;
+}
+type CallArgs = Parameters<PluginWorkerConnection["call"]>;
+function aborted(): Error {
   return new DOMException("Provider operation was cancelled", "AbortError");
 }
-const WORKER_CLOSE_BUDGET_MS = 1_000;
+function fingerprint(network: HostApiNetworkOptions | undefined): string {
+  // 配置认证信息只在原请求内存中使用；比较键不可输出密码或依赖对象属性顺序。
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        network !== undefined,
+        network?.httpProxy,
+        network?.noProxy,
+        network?.caCertPath,
+        network?.useSystemCa,
+        network?.forceDirect,
+        network?.http2,
+        network?.proxyTunnel,
+      ]),
+    )
+    .digest("hex");
+}
 
-/** Internal transport, exported separately only for deterministic local fixtures. */
+/** Account-scoped network admission. Connections retain the original resource/CAS owner. */
 export class PluginWorkerTransport {
-  private readonly worker: Worker;
-  private readonly pending = new Map<number, PendingCall>();
+  private readonly epochs = new Set<Epoch>();
+  private readonly challenges = new Map<number, ChallengeLease>();
+  private current: Epoch;
+  private admission: Promise<void> = Promise.resolve();
   private sequence = 0;
   private closed = false;
-  private readonly exit: Promise<number>;
   private disposing?: Promise<void>;
   private readonly lifetime = new AbortController();
-  private readonly uploadCleanup = new NetworkCleanup();
-  private activeUploads = 0;
-  private readonly refreshes = new PluginRefreshOwnership(() => !this.closed);
-  private readonly children = new PluginChildOwner();
-
+  private readonly uploads = new NetworkCleanup();
   constructor(
-    channel: string,
-    fixtureOrigin?: string,
-    fixtureH2Origin?: string,
-    fixtureLocalHome?: string,
+    private readonly channel: string,
+    private readonly fixtureOrigin?: string,
+    private readonly fixtureH2Origin?: string,
+    private readonly fixtureLocalHome?: string,
     private readonly networkOptions?: AuthDriverNetworkOptions,
-    dependencies: { worker?: Worker } = {},
+    private readonly dependencies: { worker?: Worker; createWorker?(): Worker } = {},
   ) {
-    this.worker =
-      dependencies.worker ??
-      new Worker(PLUGIN_WORKER_SOURCE, {
-        eval: true,
-        // 完整 JS bundle 不需要宿主 loader；继承 tsx/preload 会重复启动编译器，甚至执行宿主专用代码。
-        execArgv: [],
-        workerData: {
-          channel,
-          ...(fixtureOrigin ? { fixtureOrigin, fixtureH2Origin, fixtureLocalHome } : {}),
+    // 保留原构造/测试注入语义；初始 Worker 第一次 admission 才绑定网络事实。
+    this.current = this.create(undefined, undefined, dependencies.worker);
+  }
+
+  private create(network?: HostApiNetworkOptions, key?: string, worker?: Worker): Epoch {
+    const epoch: Epoch = {
+      connection: undefined!,
+      network,
+      key,
+      retired: false,
+      requests: 0,
+      challenges: 0,
+      tools: new Map(),
+    };
+    epoch.connection = new PluginWorkerConnection(
+      this.channel,
+      this.fixtureOrigin,
+      this.fixtureH2Origin,
+      this.fixtureLocalHome,
+      { resolveNetwork: async () => epoch.network! },
+      {
+        worker: worker ?? this.dependencies.createWorker?.(),
+        idle: () => this.drain(epoch),
+        closed: () => {
+          epoch.retired = true;
+          epoch.tools.clear();
+          this.drain(epoch);
         },
-        // A provider must never forward a raw console log containing its tokens.
-        stdout: true,
-        stderr: true,
-      });
-    this.worker.stdout.resume();
-    this.worker.stderr.resume();
-    const threadId = this.worker.threadId;
-    const data = fixtureLocalHome && join(fixtureLocalHome, "data");
-    const bin = managedAgyPath(
-      data ? { LOCALAPPDATA: data, XDG_DATA_HOME: data } : process.env,
-      fixtureLocalHome,
+        toolContinuation: (fact) => {
+          const key = JSON.stringify([fact.sessionScope, fact.model]);
+          if (fact.toolIds.length) epoch.tools.set(key, fact);
+          else epoch.tools.delete(key);
+          this.drain(epoch);
+        },
+      },
     );
-    this.exit = new Promise<number>((resolve) => {
-      this.worker.once("exit", (code) => {
-        this.closed = true;
-        this.lifetime.abort(abortedError());
-        void this.refreshes.shutdown();
-        void this.children.close().catch(() => {});
-        this.failAll(new Error("Provider plugin worker stopped"));
-        resolve(code);
-      });
-    }).then(async (code) => {
-      // Worker 与 Host 共享 PID；强制结束线程后只能由确认 exit 的父 owner 回收其锁。
-      if (channel === "antigravity-cli" && threadId > 0)
-        await releaseManagedAgyLocks({ bin, pid: process.pid, threadId });
-      return code;
+    this.epochs.add(epoch);
+    return epoch;
+  }
+
+  private drain(epoch: Epoch): void {
+    if (
+      !epoch.retired ||
+      epoch.requests ||
+      epoch.challenges ||
+      epoch.tools.size ||
+      epoch.connection.busy ||
+      epoch.closing
+    )
+      return;
+    // 先占关闭槽；connection.failAll 会同步发 idle，不能重入同一次 dispose。
+    epoch.closing = Promise.resolve().then(() => epoch.connection.dispose());
+    // 正常旧代被动排空；关闭失败保留给总 dispose 报告，不能变成未处理 rejection。
+    void epoch.closing.then(
+      () => this.epochs.delete(epoch),
+      () => {},
+    );
+  }
+
+  private select(signal: AbortSignal, authorization = false): Promise<Epoch> {
+    const next = this.admission.then(async () => {
+      if (this.closed || signal?.aborted) throw aborted();
+      // resolver 只读且不可强制取消；原等待可被取消，迟到结果不能参与选择或回滚代次。
+      const resolved = await waitForNetworkResult(
+        this.networkOptions?.resolveNetwork() ?? Promise.resolve(undefined),
+        signal,
+      );
+      if (this.closed || signal?.aborted) throw aborted();
+      const network = resolved && { ...resolved };
+      const key = fingerprint(network);
+      let epoch = this.current;
+      if (epoch.key === undefined) {
+        epoch.key = key;
+        epoch.network = network;
+      } else if (epoch.key !== key || epoch.retired || epoch.closing) {
+        epoch.retired = true;
+        this.drain(epoch);
+        this.current = epoch = this.create(network, key);
+      }
+      // 授权挑战独占这一代，后续业务不能共享其取消域。
+      // HTTP EOF 后仍可能有 vendor 工具 owner；授权取消不能借此回收原工具 Run。
+      if (authorization && (epoch.requests || epoch.connection.busy || epoch.tools.size)) {
+        epoch.retired = true;
+        this.drain(epoch);
+        this.current = epoch = this.create(network, key);
+      }
+      epoch.requests++;
+      if (authorization) epoch.retired = true;
+      return epoch;
     });
-    void this.exit.catch(() => {});
-    this.worker.on("error", (error) => {
-      void this.children.close().catch(() => {});
-      this.closed = true;
-      this.lifetime.abort(abortedError());
-      this.failAll(error instanceof Error ? error : new Error(String(error)));
+    this.admission = next.then(
+      () => {},
+      () => {},
+    );
+    return waitForNetworkResult(next, signal, (epoch) => {
+      // 选择完成到外层 Promise 交付之间仍可取消；迟到租约必须归还原连接。
+      epoch.requests--;
+      this.drain(epoch);
     });
-    this.worker.on("message", (message: WorkerMessage) => {
-      void this.receive(message).catch((error: unknown) => {
-        this.failAll(error instanceof Error ? error : new Error(String(error)));
-        void this.dispose().catch(() => {});
-      });
-    });
-    // Worker 加第一个 message listener 会重新 ref；注册后再标记 handle 空闲。
-    // 捕获的 stdio 仍有独立 ref，物理释放始终依赖 dispose 确认 exit，不能只靠 unref。
-    this.worker.unref();
   }
 
   async fetch(request: Request, context?: AuthDriverContext): Promise<Response> {
-    if (this.closed) throw abortedError();
-    this.activeUploads++;
-    this.worker.ref();
+    const signal = AbortSignal.any([
+      this.lifetime.signal,
+      request.signal,
+      ...(context?.signal ? [context.signal] : []),
+    ]);
+    const body = await readNetworkRequestBody(request.body, signal, (key, run) =>
+      this.uploads.retain(key, run),
+    );
+    signal.throwIfAborted();
+    const selected = await this.select(signal);
+    let epoch = selected;
     try {
-      const signal = AbortSignal.any([
-        request.signal,
-        this.lifetime.signal,
-        ...(context?.signal ? [context.signal] : []),
-      ]);
-      // worker call 前的上传序列化同样归 driver，取消后不能继续读取或迟到 postMessage。
-      const body = await readNetworkRequestBody(request.body, signal, (key, run) =>
-        this.uploadCleanup.retain(key, run),
-      );
-      signal.throwIfAborted();
-      return this.call<Response>(
+      const continuation = requestToolContinuation(body, context?.requestSessionKey);
+      const matches = continuation
+        ? [...this.epochs].filter((entry) => {
+            const fact = entry.tools.get(
+              JSON.stringify([continuation.sessionScope, continuation.model]),
+            );
+            return (
+              !entry.closing &&
+              fact &&
+              continuation.toolIds.every((id) => fact.toolIds.includes(id))
+            );
+          })
+        : [];
+      // 只续接 vendor 原工具 owner 证明的当前集合，不能把旧历史重放成新模型调用。
+      if (this.channel === "antigravity-cli" && continuation && matches.length !== 1)
+        return Response.json(
+          {
+            error: {
+              code: "OAUTH_AGY_TOOL_CONTINUATION_UNAVAILABLE",
+              type: "invalid_request_error",
+              message: "The original CLI tool continuation is no longer available",
+            },
+          },
+          { status: 409 },
+        );
+      if (matches.length === 1 && matches[0] !== selected) {
+        epoch = matches[0]!;
+        epoch.requests++;
+        selected.requests--;
+        this.drain(selected);
+      }
+      return await epoch.connection.call<Response>(
         "fetch",
         {
           request: {
@@ -129,295 +229,114 @@ export class PluginWorkerTransport {
         request,
       );
     } finally {
-      this.activeUploads--;
-      if (!this.activeUploads && !this.pending.size && !this.refreshes.size && !this.closed)
-        this.worker.unref();
+      epoch.requests--;
+      this.drain(epoch);
     }
   }
 
-  async call<T>(
-    operation: string,
-    params: Record<string, unknown> = {},
-    context?: AuthDriverContext,
-    signal?: AbortSignal,
-    killOnAbort = false,
-    requestOwner?: Request,
-    observeAuthorization?: (diagnostic: ProviderAuthorizationDiagnostic) => void,
-  ): Promise<T> {
-    if (this.closed) return Promise.reject(new Error("Provider plugin driver is disposed"));
-    const signals = [context?.signal, signal].filter((item): item is AbortSignal => Boolean(item));
-    const combined = signals.length ? AbortSignal.any(signals) : undefined;
-    if (combined?.aborted) return Promise.reject(abortedError());
-    const network = await this.networkOptions?.resolveNetwork();
-    if (this.closed || combined?.aborted) throw abortedError();
-    const id = ++this.sequence;
-    this.worker.ref();
-    return new Promise<T>((resolve, reject) => {
-      const cancel = () => {
-        const pending = this.pending.get(id);
-        if (!pending) return;
-        pending.aborted = true;
-        this.finish(id, abortedError());
-        this.worker.postMessage({ kind: "cancel", id });
-        // 授权插件可能拥有 loopback server、CLI 子进程和轮询定时器。
-        // 取消授权必须销毁其 worker，不能只丢弃 Promise 留下后台登录。
-        if (killOnAbort) void this.dispose().catch(() => {});
-      };
-      const pending: PendingCall = {
-        requestOwner,
-        observeAuthorization,
-        resolve: (value) => resolve(value as T),
-        reject,
-        context,
-        cleanup: () => combined?.removeEventListener("abort", cancel),
-        settled: false,
-        aborted: false,
-      };
-      this.pending.set(id, pending);
-      combined?.addEventListener("abort", cancel, { once: true });
-      this.worker.postMessage({
-        kind: "call",
-        id,
-        operation,
-        context: Boolean(context),
-        routingSingleAttempt: context?.routingSingleAttempt === true,
-        ...params,
-        network,
+  async call<T>(...args: CallArgs): Promise<T> {
+    const [operation, params = {}, context, signal] = args;
+    if (operation === "complete" || operation === "completeMany") {
+      const id = params.challengeId;
+      const lease = typeof id === "number" ? this.challenges.get(id) : undefined;
+      if (!lease || lease.completing || this.closed || signal?.aborted)
+        throw new Error("Authorization attempt no longer exists");
+      lease.completing = true;
+      lease.epoch.requests++;
+      const completeArgs: CallArgs = [...args];
+      completeArgs[1] = { ...params, challengeId: lease.rawId };
+      try {
+        return await lease.epoch.connection.call<T>(...completeArgs);
+      } finally {
+        if (this.challenges.delete(id as number)) {
+          lease.cleanup();
+          lease.epoch.challenges--;
+        }
+        lease.epoch.requests--;
+        this.drain(lease.epoch);
+      }
+    }
+    const combined = AbortSignal.any([
+      this.lifetime.signal,
+      ...[context?.signal, signal].filter((item): item is AbortSignal => Boolean(item)),
+    ]);
+    const epoch = await this.select(combined, operation === "authorize");
+    try {
+      const value = await epoch.connection.call<T>(...args);
+      if (operation !== "authorize") return value;
+      const challenge = value as T & { challengeId: number };
+      if (!Number.isSafeInteger(challenge?.challengeId))
+        throw new Error("Provider gave no authorization challenge");
+      if (combined.aborted) throw aborted();
+      const id = ++this.sequence;
+      const cancel = () => this.cancelChallenge(id);
+      combined.addEventListener("abort", cancel, { once: true });
+      epoch.challenges++;
+      this.challenges.set(id, {
+        epoch,
+        rawId: challenge.challengeId,
+        cleanup: () => combined.removeEventListener("abort", cancel),
       });
-    });
+      return { ...challenge, challengeId: id };
+    } finally {
+      epoch.requests--;
+      this.drain(epoch);
+    }
+  }
+
+  cancelChallenge(id: number): void {
+    const lease = this.challenges.get(id);
+    if (!lease) return;
+    this.challenges.delete(id);
+    lease.cleanup();
+    lease.epoch.challenges--;
+    lease.epoch.retired = true;
+    // 授权独占代次；显式取消也要终止正在执行 complete 的子进程/轮询。
+    lease.epoch.closing ??= Promise.resolve().then(() => lease.epoch.connection.dispose());
+    void lease.epoch.closing.then(
+      () => this.epochs.delete(lease.epoch),
+      () => {},
+    );
   }
 
   dispose(options?: { deadlineAt?: number }): Promise<void> {
     if (this.disposing) return this.disposing;
-    this.lifetime.abort(abortedError());
-    // 先从父端关闭子树，不能让 worker 先杀根进程后丢失 Windows 的祖先关系。
-    const childrenClosing = this.children.close();
-    void childrenClosing.catch(() => {});
-    if (!this.closed) {
-      this.closed = true;
-      this.failAll(abortedError());
-      this.worker.ref();
-      this.worker.postMessage({ kind: "dispose" });
-    }
+    this.closed = true;
+    this.lifetime.abort(aborted());
+    for (const lease of this.challenges.values()) lease.cleanup();
+    this.challenges.clear();
     this.disposing = (async () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const connections = Promise.allSettled(
+        [...this.epochs].map((epoch) => {
+          epoch.challenges = 0;
+          epoch.closing ??= Promise.resolve().then(() => epoch.connection.dispose(options));
+          return epoch.closing;
+        }),
+      );
+      const cleanup = this.uploads.drain().then(() => true);
       try {
-        const outcome = await Promise.race([
-          Promise.allSettled([
-            this.uploadCleanup.drain(),
-            this.refreshes.drain(),
-            childrenClosing,
-            this.exit.then((code) => {
-              if (code !== 0) throw new Error(`Provider worker cleanup failed (exit ${code})`);
-            }),
-          ]).then((results) => {
-            const failures = results
-              .filter((result) => result.status === "rejected")
-              .map((result) => result.reason);
-            if (failures.length)
-              throw new AggregateError(failures, "Provider worker resource cleanup failed");
-            return "exited" as const;
-          }),
-          new Promise<"pending">((resolve) => {
+        const drained = await Promise.race([
+          cleanup,
+          new Promise<false>((resolve) => {
             timer = setTimeout(
-              () => resolve("pending"),
-              Math.max(
-                0,
-                Math.min(WORKER_CLOSE_BUDGET_MS, (options?.deadlineAt ?? Infinity) - Date.now()),
-              ),
+              () => resolve(false),
+              Math.max(0, Math.min(1000, (options?.deadlineAt ?? Infinity) - Date.now())),
             );
           }),
         ]);
-        if (outcome === "pending") {
-          if (this.worker.threadId === -1)
-            throw new Error(
-              this.refreshes.size
-                ? "Provider credential cleanup remains pending after worker exit"
-                : "Provider upload cleanup remains pending after worker exit",
-            );
-          // 只终止本账号创建的 Worker；强制结束必须报告，不能伪装优雅关闭 ACK。
-          await this.worker.terminate();
-          await this.exit;
-          throw new Error("Provider worker cleanup required forced termination");
-        }
+        const results = await connections;
+        if (!drained) throw new Error("Provider upload cleanup remains pending after worker exit");
+        const errors = results
+          .filter((result) => result.status === "rejected")
+          .map((result) => result.reason);
+        if (errors.length === 1) throw errors[0];
+        if (errors.length)
+          throw new AggregateError(errors, "Provider network epoch cleanup failed");
       } finally {
         if (timer) clearTimeout(timer);
-        // 强制终止 worker 也不能跳过已启动的 OS 子树回收。
-        await this.children.close();
       }
     })();
     return this.disposing;
-  }
-
-  private finish(id: number, error?: Error, value?: unknown): void {
-    const pending = this.pending.get(id);
-    if (!pending) return;
-    this.pending.delete(id);
-    pending.cleanup();
-    if (error) {
-      if (pending.stream) pending.stream.error(error);
-      if (!pending.settled) pending.reject(error);
-    } else if (pending.stream) pending.stream.close();
-    else if (!pending.settled) pending.resolve(value);
-    if (this.pending.size === 0 && !this.activeUploads && !this.refreshes.size) this.worker.unref();
-  }
-
-  private failAll(error: Error): void {
-    for (const id of this.pending.keys()) this.finish(id, error);
-  }
-
-  private async receive(message: WorkerMessage): Promise<void> {
-    if (message.kind === "child-start") {
-      this.children.started(message.id);
-      return;
-    }
-    if (message.kind === "child-exit") {
-      this.children.exited(message.id);
-      return;
-    }
-    if (message.kind === "refresh-end") {
-      if (
-        !Number.isSafeInteger(message.operationId) ||
-        message.operationId! < 1 ||
-        typeof message.admitted !== "boolean"
-      )
-        throw new Error("Invalid refresh completion");
-      await this.refreshes.end(message.operationId!, message.admitted);
-      if (!this.pending.size && !this.activeUploads && !this.refreshes.size) this.worker.unref();
-      return;
-    }
-    if (message.kind === "disposed") return;
-    if (message.kind === "credential") {
-      await this.credential(message);
-      return;
-    }
-    const pending = this.pending.get(message.id);
-    if (!pending || pending.aborted || this.closed) return;
-    switch (message.kind) {
-      case "authorization-diagnostic": {
-        const parsed = providerAuthorizationDiagnosticSchema.safeParse(message.diagnostic);
-        if (parsed.success) pending.observeAuthorization?.(parsed.data);
-        break;
-      }
-      case "result":
-        this.finish(message.id, undefined, message.value);
-        break;
-      case "error":
-        this.finish(
-          message.id,
-          Object.assign(
-            new Error(message.error?.message || "Provider operation failed"),
-            message.error,
-          ),
-        );
-        break;
-      case "response": {
-        const noBody = [204, 205, 304].includes(message.status ?? 200);
-        const body = noBody
-          ? null
-          : new ReadableStream<Uint8Array>(
-              {
-                start: (controller) => {
-                  pending.stream = controller;
-                },
-                pull: () => {
-                  this.worker.postMessage({ kind: "pull", id: message.id });
-                },
-                cancel: () => {
-                  pending.stream = undefined;
-                  this.worker.postMessage({ kind: "cancel", id: message.id });
-                  this.finish(message.id);
-                },
-              },
-              { highWaterMark: 0 },
-            );
-        pending.settled = true;
-        pending.resolve(
-          new Response(body, {
-            status: message.status,
-            statusText: message.statusText,
-            headers: message.headers,
-          }),
-        );
-        if (noBody) this.worker.postMessage({ kind: "pull", id: message.id });
-        break;
-      }
-      case "chunk":
-        if (message.bytes) pending.stream?.enqueue(message.bytes);
-        break;
-      case "end":
-        this.finish(message.id);
-        break;
-    }
-  }
-
-  private async credential(message: WorkerMessage): Promise<void> {
-    const id = message.operationId ?? -1,
-      pending = this.pending.get(id);
-    try {
-      const snapshot = this.refreshes.read(id);
-      if (message.action === "refresh-begin") {
-        if (!Number.isSafeInteger(message.callId) || message.callId! < 1)
-          throw new Error("Invalid refresh call");
-        const allowed = await this.refreshes.begin(
-          id,
-          pending?.context,
-          () =>
-            this.pending.get(id) === pending &&
-            !!pending &&
-            !pending.aborted &&
-            !pending.context?.signal?.aborted,
-        );
-        if (allowed) this.worker.ref();
-        if (!this.closed)
-          this.worker.postMessage({
-            kind: "credential-result",
-            callId: message.callId,
-            value: { allowed },
-          });
-        return;
-      }
-      if (
-        snapshot &&
-        !this.closed &&
-        (message.action === "read" || (message.action === "write" && message.grant))
-      ) {
-        const value =
-          message.action === "read"
-            ? snapshot
-            : { refreshCommitted: await this.refreshes.write(id, message.grant!) };
-        if (!this.closed)
-          this.worker.postMessage({ kind: "credential-result", callId: message.callId, value });
-        return;
-      }
-      if (!pending?.context || pending.aborted || this.closed || pending.context.signal?.aborted)
-        throw abortedError();
-      let value: AuthGrant | null | undefined;
-      if (message.action === "read") value = await pending.context.read();
-      else if (message.action === "signin" && message.signIn)
-        await pending.context.reportSignIn?.(message.signIn);
-      else if (message.action === "write" && message.grant)
-        await pending.context.write(message.grant);
-      else throw new Error("Invalid plugin credential operation");
-      // Host generation/CAS guards write(), and this check discards a read whose
-      // account was cancelled while the encrypted store was being read.
-      if (
-        pending.aborted ||
-        this.closed ||
-        !this.pending.has(message.operationId!) ||
-        pending.context.signal?.aborted
-      )
-        throw abortedError();
-      this.worker.postMessage({ kind: "credential-result", callId: message.callId, value });
-    } catch (error) {
-      if (!this.closed)
-        this.worker.postMessage({
-          kind: "credential-result",
-          callId: message.callId,
-          error: {
-            message: error instanceof Error ? error.message : "Credential operation failed",
-          },
-        });
-    }
   }
 }

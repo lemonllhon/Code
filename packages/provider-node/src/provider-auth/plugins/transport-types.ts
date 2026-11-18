@@ -25,6 +25,7 @@ export type WorkerMessage = {
     | "refresh-end"
     | "child-start"
     | "child-exit"
+    | "tool-continuation"
     | "authorization-diagnostic";
   id: number;
   value?: unknown;
@@ -47,4 +48,7 @@ export type WorkerMessage = {
   statusText?: string;
   headers?: [string, string][];
   bytes?: Uint8Array;
+  sessionScope?: string;
+  model?: string;
+  toolIds?: string[];
 };

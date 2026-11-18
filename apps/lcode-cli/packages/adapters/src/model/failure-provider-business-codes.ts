@@ -52,6 +52,35 @@ const RETRYABLE_OVERLOAD_MAPPING: ProviderBusinessCodeMapping = {
 
 const PROVIDER_BUSINESS_CODE_MAPPINGS = new Map<string, ProviderBusinessCodeMapping>([
   [
+    "OAUTH_AGY_TOOL_CONTINUATION_UNAVAILABLE",
+    {
+      code: ModelErrorCode.InvalidModelRequest,
+      reason: ModelFailureReasonValue.InvalidRequest,
+      retryReason: ModelRetryReasonValue.NetworkError,
+      retryable: false,
+    },
+  ],
+  // ACP 尚未发出模型 prompt 的本地启动错误曾被 502/504 当成远端服务故障；
+  // 固定桥接码保留阶段说明并沿用原 Runner 预算，不要求用户重新授权。
+  [
+    "OAUTH_AGY_ACP_START_TIMEOUT",
+    {
+      code: ModelErrorCode.ModelRequestTimeout,
+      reason: ModelFailureReasonValue.Timeout,
+      retryReason: ModelRetryReasonValue.Timeout,
+      retryable: true,
+    },
+  ],
+  [
+    "OAUTH_AGY_ACP_PROCESS_EXITED",
+    {
+      code: ModelErrorCode.ModelRequestFailed,
+      reason: ModelFailureReasonValue.NetworkError,
+      retryReason: ModelRetryReasonValue.NetworkError,
+      retryable: true,
+    },
+  ],
+  [
     "500",
     {
       code: ModelErrorCode.ModelRequestFailed,

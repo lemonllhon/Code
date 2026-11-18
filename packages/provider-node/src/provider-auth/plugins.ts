@@ -110,7 +110,7 @@ function createDriver(
         observe,
       );
       const cancel = () => {
-        void worker.dispose().catch(() => {});
+        worker.cancelChallenge(challenge.challengeId);
       };
       signal.addEventListener("abort", cancel, { once: true });
       if (signal.aborted) {

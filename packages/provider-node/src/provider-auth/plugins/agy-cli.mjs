@@ -9,6 +9,7 @@ import mcpSource from "../vendor/agy-cli/mcp-server.mjs.source?text";
 import { buildWindowsAgyMcp, agyMcpShell } from "./agy-windows-mcp.mjs";
 import { readLinuxAgySignIn } from "./agy-linux-signin.mjs";
 import { ensureManagedAgy, agyPlatform } from "./agy-cli-install.mjs";
+import { runAgyStartup, readAgyStartupDiagnostic } from "./agy-cli-startup.mjs";
 
 const baseURL = "https://agy.lcode.invalid/v1";
 const missing = () =>
@@ -43,6 +44,18 @@ async function identity(grant) {
 
 export async function createAgyCliPlugin(input = {}) {
   globalThis.__lcodeReadLinuxAgySignIn = readLinuxAgySignIn;
+  globalThis.__lcodeAgyToolContinuation = (report) => input.reportToolContinuation?.(report);
+  globalThis.__lcodeAgyStartupDiagnostic = readAgyStartupDiagnostic;
+  globalThis.__lcodeAgyStartup = (proc, step, budgetMs) =>
+    runAgyStartup(proc, step, {
+      budgetMs,
+      signal: input.operationSignal?.(),
+      // 外层 stop 可能早于异步 mkdtemp 返回；迟到清理需在准备真正结束后再做。
+      onLate: async () => {
+        await proc.stop();
+        if (proc.workspace) await rm(proc.workspace, { recursive: true, force: true });
+      },
+    });
   // 夹具路径只由 Host 内部测试注入，Renderer 不能指定可执行文件或账号目录。
   if (input.agyDirectory) {
     // Worker 夹具隔离用户的真实安装与登录；只能使用 Host 注入的临时目录。

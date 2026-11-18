@@ -3266,6 +3266,8 @@ const enUS: Record<string, string> = {
   "settings.proxy.manageDefault": "Manage default proxy",
   "settings.proxy.invalid": "Enter a valid HTTP, HTTPS or SOCKS5 proxy URL.",
   "settings.proxy.saveError": "Could not save the proxy. Please retry.",
+  "settings.proxy.hotUpdateHint":
+    "New requests use saved settings; in-progress requests and sign-ins continue.",
   "settings.oauth.authorizationTab": "Authorization",
   "settings.httpProxy": "HTTP Proxy",
   "settings.httpProxyDescription":
@@ -3273,13 +3275,14 @@ const enUS: Record<string, string> = {
   "settings.httpProxyPlaceholder": "e.g. http://127.0.0.1:7890 or socks5://127.0.0.1:1080",
   "settings.httpProxyNoProxy": "No proxy",
   "settings.httpProxyNoProxyDescription":
-    "Requests matching these hosts connect directly instead of using the HTTP proxy. Separate rules with commas. Restart the app to take effect.",
+    "Matching hosts connect directly. Separate rules with commas. Subsequent OAuth requests update immediately; restart for browsers and general tools.",
   "settings.httpProxyNoProxyPlaceholder": "e.g. localhost,127.0.0.1,::1,.example.com,*.corp.com",
   "settings.httpProxyCaCertPath": "Custom certificate",
   "settings.httpProxyCaCertPathDescription":
-    "Optional. Set a PEM root certificate path to inject it as NODE_EXTRA_CA_CERTS for models, MCP, and command tools, and to trust it in renderer certificate verification. Restart the app to take effect.",
+    "Optional PEM root certificate path. Subsequent OAuth requests and new CLI processes update immediately; restart for MCP, general tools and renderer certificate verification.",
   "settings.httpProxyCaCertPathPlaceholder": "e.g. /Users/name/certs/root-ca.pem",
-  "settings.httpProxySavedHint": "Network proxy settings saved. Restart the app to take effect.",
+  "settings.httpProxySavedHint":
+    "Saved. Subsequent OAuth requests update immediately; restart for browsers and general tools.",
   "settings.desktopChromiumHardwareAcceleration": "Chrome hardware acceleration",
   "settings.desktopChromiumHardwareAccelerationDescription":
     "Turn this off to work around blank windows, crashes, or rendering issues caused by some GPUs or drivers. Restart the app to take effect.",

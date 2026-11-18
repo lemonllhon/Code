@@ -87,6 +87,16 @@ const hooksPromise = (async () => {
     worktree: "",
     serverUrl: new URL("http://127.0.0.1"),
     operationSignal: () => scopes.getStore()?.controller.signal,
+    // 工具 owner 可在 HTTP scope 结束后超时/退出；释放不能依赖已经删除的 operation id。
+    reportToolContinuation: (report) => {
+      if (!closed && ["antigravity-cli", "cursor"].includes(workerData.channel))
+        send({
+          kind: "tool-continuation",
+          sessionScope: report.sessionScope,
+          model: report.model,
+          toolIds: report.toolIds,
+        });
+    },
     withDependencyPreparation: async (prepare) => {
       const scope = scopes.getStore();
       check();

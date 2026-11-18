@@ -22,6 +22,14 @@ test(
       await oauth
         .getByRole("tab", { name: locale === "zh-CN" ? "连接" : "Connections", exact: true })
         .click();
+      const proxyHint = oauth.locator("[data-provider-proxy] [data-proxy-hot-update-hint]");
+      await proxyHint.waitFor({ state: "visible" });
+      assert.match(
+        await proxyHint.textContent(),
+        locale === "zh-CN"
+          ? /保存后.*新请求.*进行中的请求与授权/
+          : /New requests.*in-progress requests and sign-ins/,
+      );
       const tabList = oauth.getByRole("tablist", {
         name: locale === "zh-CN" ? "管理账号" : "Manage accounts",
         exact: true,

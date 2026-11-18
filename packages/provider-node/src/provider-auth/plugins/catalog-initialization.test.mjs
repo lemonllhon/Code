@@ -7,6 +7,8 @@ test("selecting a reviewed provider does not initialize unrelated vendor modules
   const names = [
     "AntigravityBridgePlugin",
     "agyCandidates",
+    // 托管安装复用真实平台模块的公开路径函数；夹具也须保留此静态导出。
+    "ownAgyPath",
     "homeIdOfAuth",
     "homeOf",
     "inAccount",

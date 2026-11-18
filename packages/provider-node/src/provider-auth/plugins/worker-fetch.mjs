@@ -49,6 +49,15 @@ export async function fetchPluginModel({
   }
   const sessionID = headers.get("x-lcode-session-id");
   headers.delete("x-lcode-session-id");
+  // Cursor 的原 Run 与工具句柄必须按 Host 身份隔离，不能让调用者 header/body 借用其他工作区。
+  if (channel === "cursor") {
+    headers.delete("x-magpie-cursor-session");
+    payload.prompt_cache_key = createHash("sha256")
+      .update(requestSessionKey?.trim() || randomUUID())
+      .digest("hex");
+    headers.set("x-magpie-cursor-session", payload.prompt_cache_key);
+    body = JSON.stringify(payload);
+  }
   if (channel === "antigravity-cli") {
     // ACP 会话只使用原 Host 的 workspace / remote / session 关联；不按提示词猜会话。
     for (const key of [
@@ -120,11 +129,13 @@ export async function fetchPluginModel({
     "opencode-zen-free",
   ].includes(channel);
   const providerSession =
-    scopedChannel && requestSessionKey?.trim()
-      ? createHash("sha256").update(requestSessionKey).digest("hex")
-      : channel === "opencode-zen-free"
-        ? randomUUID()
-        : sessionID;
+    channel === "cursor"
+      ? payload.prompt_cache_key
+      : scopedChannel && requestSessionKey?.trim()
+        ? createHash("sha256").update(requestSessionKey).digest("hex")
+        : channel === "opencode-zen-free"
+          ? randomUUID()
+          : sessionID;
   if (providerSession && hooks["chat.headers"]) {
     const output = { headers: {} };
     await hooks["chat.headers"](

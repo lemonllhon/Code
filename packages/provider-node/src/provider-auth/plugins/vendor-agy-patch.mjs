@@ -1,4 +1,6 @@
 import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
+import { patchAgyStartup } from "./vendor-agy-startup-patch.mjs";
+import { patchAgyToolContinuation } from "./vendor-agy-tool-continuation-patch.mjs";
 
 /** 保留原 ACP / MCP 协议，安装、身份和派发政策由 LCode 原 owner 决定。 */
 export function patchAgy(path, source) {
@@ -103,5 +105,5 @@ export function patchAgy(path, source) {
     "        if (!late.length) {\n          turn.complete",
     '        if (late.length) throw new AgentTurnError("agy bridge: a delayed tool result needs a new admitted client turn")\n        if (!late.length) {\n          turn.complete',
   );
-  return source;
+  return patchAgyToolContinuation(patchAgyStartup(source));
 }

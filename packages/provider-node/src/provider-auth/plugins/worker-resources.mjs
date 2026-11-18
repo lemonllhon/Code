@@ -12,9 +12,14 @@ export function trackWorkerResources({ check, scopes, children, servers, send })
       if (network) {
         const index = Array.isArray(args[1]) ? 2 : 1;
         const originalOptions = args[index] && typeof args[index] === "object" ? args[index] : {};
+        // 新连接撤销 CA/代理时不能从 Host 或旧 CLI 环境重新继承；只改此子进程的环境。
+        const controlled = /^(?:https?_proxy|all_proxy|no_proxy|node_extra_ca_certs)$/i;
         const env = {
-          ...process.env,
-          ...originalOptions.env,
+          ...Object.fromEntries(
+            Object.entries({ ...process.env, ...originalOptions.env }).filter(
+              ([key]) => !controlled.test(key),
+            ),
+          ),
           HTTP_PROXY: network.httpProxy ?? "",
           HTTPS_PROXY: network.httpProxy ?? "",
           ALL_PROXY: "",

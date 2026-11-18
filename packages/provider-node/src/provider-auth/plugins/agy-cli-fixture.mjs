@@ -59,7 +59,17 @@ if (args.includes("--help")) {
     });
   createInterface({ input: process.stdin }).on("line", async (line) => {
     const { id, method, params, result } = JSON.parse(line);
-    await appendFile(log, JSON.stringify({ method, params, home: process.env.HOME }) + "\n");
+    await appendFile(
+      log,
+      JSON.stringify({
+        method,
+        params,
+        home: process.env.HOME,
+        pid: process.pid,
+        proxy: process.env.HTTPS_PROXY,
+        noProxy: process.env.NO_PROXY,
+      }) + "\n",
+    );
     if (id === "fixture-permission-check" && !method) {
       update("Permission outcome: " + JSON.stringify(result));
       return send({ id: permissionPrompt, result: { stopReason: "end_turn" } });

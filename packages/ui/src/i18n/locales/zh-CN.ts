@@ -3075,6 +3075,7 @@ const zhCN: Record<string, string> = {
   "settings.proxy.manageDefault": "管理默认代理",
   "settings.proxy.invalid": "请输入有效的 HTTP、HTTPS 或 SOCKS5 代理地址。",
   "settings.proxy.saveError": "代理保存失败，请重试。",
+  "settings.proxy.hotUpdateHint": "保存后对新请求生效，进行中的请求与授权会继续完成。",
   "settings.oauth.authorizationTab": "登录授权",
   "settings.httpProxy": "HTTP 代理",
   "settings.httpProxyDescription":
@@ -3084,13 +3085,13 @@ const zhCN: Record<string, string> = {
   // 文案原因：「代理例外」含义模糊，沿用 Windows 系统代理的标准表述「不使用代理的地址」。
   "settings.httpProxyNoProxy": "不使用代理的地址",
   "settings.httpProxyNoProxyDescription":
-    "匹配这些主机的请求将直连，不经过 HTTP 代理。多个规则用英文逗号分隔。修改后需重启应用生效。",
+    "匹配这些主机的请求将直连，不经过 HTTP 代理。多个规则用英文逗号分隔。OAuth 后续请求立即生效；浏览器与通用工具需重启应用。",
   "settings.httpProxyNoProxyPlaceholder": "例如 localhost,127.0.0.1,::1,.example.com,*.corp.com",
   "settings.httpProxyCaCertPath": "自定义证书",
   "settings.httpProxyCaCertPathDescription":
-    "可选。填写 PEM 根证书路径后，会作为 NODE_EXTRA_CA_CERTS 注入模型、MCP 与命令工具，并用于渲染层证书校验。修改后需重启应用生效。",
+    "可选。填写 PEM 根证书路径后，OAuth 后续请求与新 CLI 进程立即使用；MCP、通用工具与渲染层证书校验需重启应用。",
   "settings.httpProxyCaCertPathPlaceholder": "例如 /Users/name/certs/root-ca.pem",
-  "settings.httpProxySavedHint": "网络代理设置已保存，重启应用后生效",
+  "settings.httpProxySavedHint": "已保存，OAuth 后续请求立即生效；浏览器与通用工具需重启应用。",
   "settings.desktopChromiumHardwareAcceleration": "Chrome 硬件加速",
   "settings.desktopChromiumHardwareAccelerationDescription":
     "关闭后可规避部分显卡或驱动导致的白屏、闪退、渲染异常。修改后需重启应用生效。",
