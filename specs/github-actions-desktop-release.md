@@ -6,6 +6,20 @@
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v3.26.3 Antigravity CLI 自动下载与 OAuth 代理热更新发行（2026-11-18）
+
+- 根 `package.json` 的桌面版本由 `3.26.2` 更新为 `3.26.3`（补丁版本）。
+- 发行包含 `v3.26.2` 之后、尚未推送到 `origin/main` 的全部 2 个提交（范围合计 64 文件、+5273/-459），按主题：
+  - **登录时自动下载缺失的 Antigravity CLI**：`3da31c2e` 在登录时下载缺失的 Antigravity CLI（29 文件、+1773/-82）。
+  - **热更新 provider 代理连接并诊断 ACP 启动失败**：`b2eea821` 热更新 provider 代理连接并诊断 ACP 启动失败（45 文件、+3537/-414）。
+- 提交内验证：`pnpm lint` 0 warning/0 error（4885 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5681 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）223 项中 220 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过，`verify:release-inputs --source=HEAD` 为 `3103 inputs verified; 19 recorded material gaps retained`（因新增 agy-cli 安装／启动／网络租约输入，输入数由 `3099` 增至 `3103`）。
+- 内嵌 OAuth Worker 产物已在本版范围内由前序提交同步，无需本版单独提交：本版范围确实改动了 Worker 输入（`worker.mjs`、`agy-cli-install.mjs`、`connection.ts`、`tool-continuation.ts`、多个 vendor patch），但前序提交已重新生成产物；连续两次重建均得到 `Embedded plugin worker: 2884158 bytes`、git blob `4e72a5f4…`、SHA-256 `89685d68…`，与 HEAD 已提交产物逐字节一致，工作树保持干净。范围内 `worker-source.ts` 哈希已由 `68fd1b96…` 更新为 `4e72a5f4…`，库存中 16 处内嵌 `sha256` 引用由 `79f8f7bf…` 同步更新为 `89685d68…`；符合「Worker 输入变化不等于产物漂移，前序提交已同步生成 Worker」的处理规则。
+- 版本升级后库存差异只应为根 manifest 摘要随版本字段变化（`package.json` 哈希 `41106378… → 新值`）；库存条目数、Worker 产物哈希与其余包版本／复制组件／原生归档计数保持不变，超出此范围的差异须停下核对。
+- 新建附注 tag `v3.26.3`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。本版分支推送携带 `v3.26.2` 发行提交 `3d06d351` 之后的 2 个提交；不移动或覆盖既有 tag。上一版 `v3.26.2` 的 tag 曾因 `github.com:443` 连接超时未能推送，本版推送完成后须逐项核对远端实际对象。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.26.2 Antigravity CLI 供应商升级发行（2026-11-18）
 
 - 根 `package.json` 的桌面版本由 `3.26.1` 更新为 `3.26.2`（补丁版本）。
