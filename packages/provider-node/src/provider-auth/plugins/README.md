@@ -276,5 +276,14 @@ tool results, in paths containing spaces and Chinese characters. Missing system
 compiler is a separate bridge dependency notice. The helper and script are
 removed after owned child processes close.
 
+On Linux the same sign-in reader serves account identity, token and background
+sign-in checks. SSH, WSL, container and no-D-Bus environments read agy's token
+file under the account home. Desktop sessions read the unique unlocked
+Secret Service entry through libsecret's `secret-tool search --all`, using
+the go-keyring service/user attributes and without requesting an unlock.
+Missing helpers, locked/ambiguous items and service errors produce a distinct
+keyring preparation notice. They never fall back to a different account's file.
+See `specs/agy-cli-linux-signin.md` for the acceptance boundary.
+
 See `specs/oauth-provider-upgrade-2026-11-18.md` and the corresponding absorption
 round for acceptance evidence and deferred candidates.

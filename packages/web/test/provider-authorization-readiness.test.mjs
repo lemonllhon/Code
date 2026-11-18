@@ -40,21 +40,25 @@ for (const [width, locale] of [
       await page.getByRole("tab", { name: "OAuth", exact: true }).click();
       const methodLabel = locale === "zh-CN" ? "授权方式" : "Authorization method";
       const startLabel = locale === "zh-CN" ? "开始授权" : "Start authorization";
-      for (const [channel, bridge] of [
-        ["agy-cli", false],
-        ["agy-cli", true],
-        ["grok", false],
-        ["claude", false],
+      for (const [channel, dependency] of [
+        ["agy-cli", "cli"],
+        ["agy-cli", "bridge"],
+        ["agy-cli", "keyring"],
+        ["grok", "cli"],
+        ["claude", "cli"],
       ]) {
         await page.getByTestId("oauth-channel-" + channel).click();
         const dialog = page.getByRole("dialog");
-        const error = bridge
-          ? "OAUTH_AGY_BRIDGE_REQUIRED"
-          : channel === "agy-cli"
-            ? "OAUTH_AGY_CLI_REQUIRED"
-            : channel === "grok"
-              ? "OAUTH_GROK_CLI_REQUIRED"
-              : "OAUTH_CLAUDE_CLI_REQUIRED";
+        const error =
+          dependency === "bridge"
+            ? "OAUTH_AGY_BRIDGE_REQUIRED"
+            : dependency === "keyring"
+              ? "OAUTH_AGY_KEYRING_REQUIRED"
+              : channel === "agy-cli"
+                ? "OAUTH_AGY_CLI_REQUIRED"
+                : channel === "grok"
+                  ? "OAUTH_GROK_CLI_REQUIRED"
+                  : "OAUTH_CLAUDE_CLI_REQUIRED";
         await page.evaluate(
           ({ channel, error }) => {
             window.__providerAccounts.authorizationStartResult = {
@@ -90,13 +94,15 @@ for (const [width, locale] of [
         assert.equal(await notice.getAttribute("role"), "status");
         assert.match(
           await notice.innerText(),
-          bridge
+          dependency === "bridge"
             ? /.NET Framework/
-            : channel === "agy-cli"
-              ? /Antigravity CLI/
-              : channel === "grok"
-                ? /Grok Build CLI/
-                : /Claude Code CLI/,
+            : dependency === "keyring"
+              ? /secret-tool/
+              : channel === "agy-cli"
+                ? /Antigravity CLI/
+                : channel === "grok"
+                  ? /Grok Build CLI/
+                  : /Claude Code CLI/,
         );
         assert.doesNotMatch(await dialog.innerText(), /授权失败|Authorization failed/i);
         assert.equal(
@@ -105,9 +111,7 @@ for (const [width, locale] of [
         );
         await mkdir(artifacts, { recursive: true });
         await page.screenshot({
-          path: fileURLToPath(
-            new URL(`${channel}-missing-${bridge ? "bridge" : "cli"}-${width}.png`, artifacts),
-          ),
+          path: fileURLToPath(new URL(`${channel}-missing-${dependency}-${width}.png`, artifacts)),
           fullPage: true,
         });
         await page.keyboard.press("Escape");

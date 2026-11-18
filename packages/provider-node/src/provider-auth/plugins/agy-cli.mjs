@@ -7,6 +7,7 @@ import { homeIdOfAuth, homeOf, inAccount } from "../vendor/agy-cli/account.mjs.s
 import { storedEmail } from "../vendor/agy-cli/signin.mjs.source";
 import mcpSource from "../vendor/agy-cli/mcp-server.mjs.source?text";
 import { buildWindowsAgyMcp } from "./agy-windows-mcp.mjs";
+import { readLinuxAgySignIn } from "./agy-linux-signin.mjs";
 
 const baseURL = "https://agy.lcode.invalid/v1";
 const missing = () =>
@@ -34,6 +35,7 @@ async function identity(grant) {
 }
 
 export async function createAgyCliPlugin(input = {}) {
+  globalThis.__lcodeReadLinuxAgySignIn = readLinuxAgySignIn;
   // 夹具路径只由 Host 内部测试注入，Renderer 不能指定可执行文件或账号目录。
   if (input.agyDirectory) {
     process.env.XDG_STATE_HOME = join(input.agyDirectory, "state");

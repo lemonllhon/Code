@@ -966,6 +966,8 @@ const zhCN: Record<string, string> = {
   "settings.oauth.copy.agy-cli.0.label": "读取当前 agy 登录态",
   "settings.oauth.agyBridgeRequired":
     "缺少 Windows agy 工具桥接所需的系统 .NET Framework 编译器。请修复 Windows 的 .NET Framework 组件后重试。",
+  "settings.oauth.agyKeyringRequired":
+    "无法读取 Linux agy 钥匙环。请在当前 Host 安装 libsecret 的 secret-tool，解锁钥匙环，并确认 LCode 与 agy 使用相同用户和 D-Bus 会话。也可选择“添加另一个 Google 账号”使用隔离登录。",
   "settings.oauth.copy.agy-cli.description":
     "需要在当前 Host 安装 Antigravity CLI（agy）。通过真实 CLI 调用账号开放的模型；LCode 不自动安装 CLI。",
   "settings.oauth.copy.agy-cli.1.label": "使用 Google 登录 agy",

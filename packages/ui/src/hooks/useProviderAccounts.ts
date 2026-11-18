@@ -35,6 +35,7 @@ export function useProviderAccounts() {
     | "grokCliRequired"
     | "agyCliRequired"
     | "agyBridgeRequired"
+    | "agyKeyringRequired"
     | null
   >(null);
   const [pollVersion, setPollVersion] = useState(0);

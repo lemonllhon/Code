@@ -2,6 +2,7 @@ export type AuthorizationDependencyCode =
   | "OAUTH_CLAUDE_CLI_REQUIRED"
   | "OAUTH_GROK_CLI_REQUIRED"
   | "OAUTH_AGY_CLI_REQUIRED"
+  | "OAUTH_AGY_KEYRING_REQUIRED"
   | "OAUTH_AGY_BRIDGE_REQUIRED";
 
 /** 仅接受固定本地依赖事实；厂商拒绝正文提到 install/CLI 不能被误判成缺依赖。 */
@@ -35,6 +36,7 @@ export function readAuthorizationDependency(
       "OAUTH_CLAUDE_CLI_REQUIRED",
       "OAUTH_GROK_CLI_REQUIRED",
       "OAUTH_AGY_CLI_REQUIRED",
+      "OAUTH_AGY_KEYRING_REQUIRED",
       "OAUTH_AGY_BRIDGE_REQUIRED",
     ] as const)
       if (value.code === code || value.message === code) return code;

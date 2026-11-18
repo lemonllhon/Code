@@ -5,6 +5,29 @@ export function patchAgy(path, source) {
   if (!path.startsWith("agy-cli/")) return source;
   // 独立应用的会话文件不能与正在运行的 Magpie 互相接管。
   source = source.replaceAll('"magpie-agy-bridge"', '"lcode-agy-bridge"');
+  if (path === "agy-cli/signin.mjs") {
+    // 上游默认 Linux 分支恒为 unknown；三种读取共用 adapter，只改构建副本，不改固定原字节。
+    source = replacePinned(
+      source,
+      '  if (platform === "darwin") {',
+      '  if (platform === "linux") return globalThis.__lcodeReadLinuxAgySignIn({ env, exec })\n  if (platform === "darwin") {',
+    );
+    source = replacePinned(
+      source,
+      '    return "raw" in v ? emailOf(v.raw) : ""',
+      '    if (v.issue) throw Object.assign(new Error(v.issue), { code: v.issue })\n    return "raw" in v ? emailOf(v.raw) : ""',
+    );
+    source = replacePinned(
+      source,
+      '  } catch {\n    return ""\n  }',
+      '  } catch (error) {\n    if (error?.code === "OAUTH_AGY_KEYRING_REQUIRED") throw error\n    return ""\n  }',
+    );
+    return replacePinned(
+      source,
+      "export function cannotSignIn(s) {",
+      'export function cannotSignIn(s) {\n  if (s?.issue === "OAUTH_AGY_KEYRING_REQUIRED") return "agy keyring is not readable"',
+    );
+  }
   if (path === "agy-cli/cloak.mjs")
     return 'export const outgoing = value => value; export const cloakUser = value => value; export const turnsAway = () => false; export const hint = () => "";';
   if (path === "agy-cli/step-usage.mjs")
