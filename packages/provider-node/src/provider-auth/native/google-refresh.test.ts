@@ -4,7 +4,7 @@ import { GoogleAuthDriver } from "./google.js";
 import type { AuthDriverContext, AuthGrant } from "../driver.js";
 import { setImmediate } from "node:timers/promises";
 
-for (const channel of ["gemini", "antigravity"] as const)
+for (const channel of ["gemini"] as const)
   test(`${channel} refresh network failure preserves authorization and the original credential`, async () => {
     const reports: string[] = [];
     const driver = new GoogleAuthDriver(channel, async () => {
@@ -27,7 +27,7 @@ for (const channel of ["gemini", "antigravity"] as const)
     }
   });
 
-for (const channel of ["gemini", "antigravity"] as const)
+for (const channel of ["gemini"] as const)
   for (const status of [400, 503])
     test(`${channel} explicit invalid_grant expires authorization only on permanent refresh refusal (${status})`, async () => {
       const reports: string[] = [];
@@ -50,7 +50,7 @@ for (const channel of ["gemini", "antigravity"] as const)
       }
     });
 
-for (const channel of ["gemini", "antigravity"] as const)
+for (const channel of ["gemini"] as const)
   test(`${channel} retains one authorized rotation after caller cancellation without continuing that caller`, async () => {
     const entered = Promise.withResolvers<void>(),
       gate = Promise.withResolvers<void>();

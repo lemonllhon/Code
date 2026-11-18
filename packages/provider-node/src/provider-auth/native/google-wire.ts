@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { digest, joinedSignal, list, number, record, sseData, text, type Json } from "./common.js";
+import { joinedSignal, list, number, record, sseData, text, type Json } from "./common.js";
 import { googleToolSchema } from "./google-schema.js";
 import { googleThinkingLevels } from "./google-capabilities.js";
 
@@ -209,19 +209,12 @@ export function geminiRequest(body: Json): Json {
   return out;
 }
 
-export function codeAssistRequest(body: Json, channel: string, project: string): Json {
-  const request = geminiRequest(body);
-  if (channel === "antigravity")
-    request.sessionId =
-      "-" +
-      BigInt("0x" + digest(JSON.stringify(list(request.contents)[0])).slice(0, 15)).toString();
+export function codeAssistRequest(body: Json, project: string): Json {
   return {
     model: text(body.model),
     project,
-    request,
-    ...(channel === "antigravity"
-      ? { userAgent: "antigravity", requestType: "agent", requestId: "agent-" + randomUUID() }
-      : { user_prompt_id: randomUUID() }),
+    request: geminiRequest(body),
+    user_prompt_id: randomUUID(),
   };
 }
 

@@ -28,11 +28,9 @@ import {
 import { codeAssistRequest, codeAssistResponse } from "./google-wire.js";
 import { normalizeGoogleQuotaResponse } from "./google-quota-error.js";
 import { NativeAccountRefresh } from "./account-refresh.js";
-import { AntigravityClientVersion } from "./antigravity-client-version.js";
 
-type GoogleChannel = "gemini" | "antigravity";
+type GoogleChannel = "gemini";
 const PROD = "https://cloudcode-pa.googleapis.com";
-const DAILY = "https://daily-cloudcode-pa.googleapis.com";
 const TOKEN = "https://oauth2.googleapis.com/token";
 // Installed-app OAuth client definitions are public application identifiers, not user credentials.
 const APPS = {
@@ -40,16 +38,11 @@ const APPS = {
     clientId: "681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com",
     clientSecret: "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",
   },
-  antigravity: {
-    clientId: "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
-    clientSecret: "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",
-  },
 };
 
 export class GoogleAuthDriver implements AuthDriver {
   readonly routingSingleAttempt = true;
   private readonly lifetime = new AbortController();
-  private readonly clientVersion: AntigravityClientVersion;
   private readonly catalog: GoogleModels;
   private readonly refreshOwner: NativeAccountRefresh;
   constructor(
@@ -57,7 +50,6 @@ export class GoogleAuthDriver implements AuthDriver {
     private readonly request: Fetcher = fetch,
     private readonly localIO: LocalIO = defaultLocalIO,
   ) {
-    this.clientVersion = new AntigravityClientVersion(request, this.lifetime.signal);
     this.refreshOwner = new NativeAccountRefresh({
       lifetime: this.lifetime.signal,
       localIO: this.localIO,
@@ -92,18 +84,15 @@ export class GoogleAuthDriver implements AuthDriver {
       },
     });
     this.catalog = new GoogleModels(
-      channel,
       (grant, method, body, signal) => this.call(grant, method, body, signal),
       request,
     );
   }
   private get base(): string {
-    return this.channel === "antigravity" ? DAILY : PROD;
+    return PROD;
   }
-  private async userAgent(signal: AbortSignal): Promise<string> {
-    return this.channel === "antigravity"
-      ? `antigravity/hub/${await this.clientVersion.read(signal)} ${process.platform}/${process.arch}`
-      : `GeminiCLI/0.61.0/${process.platform}/${process.arch}`;
+  private userAgent(): string {
+    return `GeminiCLI/0.61.0/${process.platform}/${process.arch}`;
   }
   async methods(): Promise<readonly AuthMethod[]> {
     const project = {
@@ -128,18 +117,14 @@ export class GoogleAuthDriver implements AuthDriver {
         description:
           "Imports Cockpit, Manager or CLIProxyAPI exports and refresh tokens. Each account and its Code Assist project are validated with Google.",
       },
-      ...(this.channel === "gemini"
-        ? [
-            {
-              id: "local",
-              label: "Use Gemini CLI's signed-in account",
-              type: "oauth" as const,
-              kind: "local" as const,
-              description:
-                "Follows this Host's Gemini CLI account without changing its files. Detect again after changing the account in Gemini CLI.",
-            },
-          ]
-        : []),
+      {
+        id: "local",
+        label: "Use Gemini CLI's signed-in account",
+        type: "oauth" as const,
+        kind: "local" as const,
+        description:
+          "Follows this Host's Gemini CLI account without changing its files. Detect again after changing the account in Gemini CLI.",
+      },
       {
         id: "import",
         label: "Import Google credential JSON",
@@ -158,7 +143,7 @@ export class GoogleAuthDriver implements AuthDriver {
     signal: AbortSignal,
   ): Promise<AuthChallenge> {
     signal = joinedSignal(signal, this.lifetime.signal);
-    if (method === "local" && this.channel === "gemini")
+    if (method === "local")
       return {
         method: "auto" as const,
         complete: () => localAccount("gemini", this.localIO, signal),
@@ -205,15 +190,10 @@ export class GoogleAuthDriver implements AuthDriver {
       "https://www.googleapis.com/auth/userinfo.email",
       "https://www.googleapis.com/auth/userinfo.profile",
     ];
-    if (this.channel === "antigravity")
-      scopes.push(
-        "https://www.googleapis.com/auth/cclog",
-        "https://www.googleapis.com/auth/experimentsandconfigs",
-      );
     return browserChallenge({
       authorizeURL: "https://accounts.google.com/o/oauth2/v2/auth",
-      callbackPath: this.channel === "gemini" ? "/oauth2callback" : "/oauth-callback",
-      callbackHost: this.channel === "gemini" ? "127.0.0.1" : "localhost",
+      callbackPath: "/oauth2callback",
+      callbackHost: "127.0.0.1",
       signal,
       parameters: {
         client_id: app.clientId,
@@ -270,7 +250,7 @@ export class GoogleAuthDriver implements AuthDriver {
     base = this.base,
   ): Promise<Json> {
     const bounded = joinedSignal(signal, this.lifetime.signal);
-    const userAgent = await this.userAgent(bounded);
+    const userAgent = this.userAgent();
     bounded.throwIfAborted();
     return json(this.request, base + "/v1internal:" + method, {
       method: "POST",
@@ -289,10 +269,8 @@ export class GoogleAuthDriver implements AuthDriver {
     const signal = joinedSignal(context.signal, this.lifetime.signal);
     const next = await resolveGoogleProject(
       grant,
-      this.channel,
       (method, body, bounded, base) => this.call(grant, method, body, bounded, base),
       signal,
-      this.channel === "antigravity" ? await this.clientVersion.read(signal) : undefined,
     );
     signal.throwIfAborted();
     await context.write(next);
@@ -318,13 +296,8 @@ export class GoogleAuthDriver implements AuthDriver {
     const body = record(await request.json());
     const grant = await this.project(context);
     const signal = joinedSignal(request.signal, context.signal, this.lifetime.signal);
-    const model = await this.catalog.wire(
-      grant,
-      text(body.model),
-      signal,
-      text(record(body.output_config).effort),
-    );
-    const userAgent = await this.userAgent(signal);
+    const model = await this.catalog.wire(grant, text(body.model), signal);
+    const userAgent = this.userAgent();
     signal.throwIfAborted();
     const response = await this.request(this.base + "/v1internal:streamGenerateContent?alt=sse", {
       method: "POST",
@@ -333,9 +306,7 @@ export class GoogleAuthDriver implements AuthDriver {
         "content-type": "application/json",
         "user-agent": userAgent,
       },
-      body: JSON.stringify(
-        codeAssistRequest({ ...body, model }, this.channel, text(grant.projectId)),
-      ),
+      body: JSON.stringify(codeAssistRequest({ ...body, model }, text(grant.projectId))),
       signal,
       redirect: "error",
     });

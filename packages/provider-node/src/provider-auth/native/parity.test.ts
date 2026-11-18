@@ -4,7 +4,7 @@ import { prepareResponses } from "./openai-request.js";
 import { GoogleModels, resolveGoogleProject } from "./google-models.js";
 import { record, list } from "./common.js";
 import { geminiRequest } from "./google-wire.js";
-import { collapseGoogleModels, googleMetadata } from "./google-capabilities.js";
+import { googleMetadata } from "./google-capabilities.js";
 import { ClaudeModels } from "./claude-models.js";
 import { catalogMetadata } from "./catalog-metadata.js";
 
@@ -80,7 +80,6 @@ test("Google onboarding does not mistake a supplied project for established memb
   const calls: { method: string; body: Record<string, unknown> }[] = [];
   const result = await resolveGoogleProject(
     { type: "oauth", projectId: "fixture-project" },
-    "gemini",
     async (method, body) => {
       calls.push({ method, body });
       return method === "loadCodeAssist"
@@ -104,7 +103,7 @@ test("Google onboarding does not mistake a supplied project for established memb
 });
 
 test("Gemini experiments share offered, quota shown and request wire mappings", async () => {
-  const models = new GoogleModels("gemini", async (_grant, method) =>
+  const models = new GoogleModels(async (_grant, method) =>
     method === "listExperiments"
       ? {
           flags: [
@@ -126,34 +125,7 @@ test("Gemini experiments share offered, quota shown and request wire mappings", 
   assert.equal(record(list(quota.buckets)[0]).modelId, "gemini-3.8-flash");
 });
 
-test("Antigravity tries paid, current and no entitlement and respects picker order", async () => {
-  const tiers: unknown[] = [];
-  const models = new GoogleModels("antigravity", async (_grant, _method, body) => {
-    tiers.push(record(body.entitlement).userTier);
-    if (body.entitlement) throw new Error("unavailable tier");
-    return {
-      models: {
-        a: { displayName: "A" },
-        b: { displayName: "B" },
-        c: { displayName: "C", disabled: true },
-        "gemini-2.5-pro": {},
-      },
-      agentModelSorts: [{ groups: [{ modelIds: ["b", "c", "a"] }] }],
-    };
-  });
-  const found = await models.models(
-    { type: "oauth", projectId: "p", tier: "current", paidTier: "paid" },
-    new AbortController().signal,
-  );
-  assert.deepEqual(tiers, ["paid", "current", undefined]);
-  assert.deepEqual(
-    found.map((m) => m.id),
-    ["b", "a"],
-  );
-  assert.equal(found[0]?.images, true);
-});
-
-test("Google metadata uses its public context but keeps AG limits and collapses actual variants", () => {
+test("Google metadata retains public context and unknown modality semantics", () => {
   assert.equal(catalogMetadata({}).inputModalities, undefined);
   assert.equal(catalogMetadata({}).images, undefined);
   assert.deepEqual(catalogMetadata({ modalities: { input: ["text", "image"] } }).inputModalities, [
@@ -165,24 +137,7 @@ test("Google metadata uses its public context but keeps AG limits and collapses 
   const catalog = {
     google: { models: { "gemini-3.8-flash": { limit: { context: 1048576, output: 65536 } } } },
   };
-  assert.equal(googleMetadata("gemini-3.8-flash", "gemini", catalog).contextWindow, 1048576);
-  assert.equal(googleMetadata("gemini-3.8-flash", "antigravity", catalog).contextWindow, undefined);
-  const base = {
-    protocol: "anthropic-messages" as const,
-    baseURL: "https://fixture.test",
-    images: true,
-  };
-  const result = collapseGoogleModels([
-    { ...base, id: "gemini-3.8-flash-low", name: "Flash (Low)", contextWindow: 250000 },
-    { ...base, id: "gemini-3.8-flash-high", name: "Flash (High)", contextWindow: 300000 },
-  ]);
-  assert.equal(result.models[0]?.id, "gemini-3.8-flash");
-  assert.equal(result.models[0]?.contextWindow, 250000);
-  assert.deepEqual(
-    result.models[0]?.reasoningVariants?.map((v) => v.id),
-    ["low", "high"],
-  );
-  assert.equal(result.wire.get("gemini-3.8-flash")?.get("high"), "gemini-3.8-flash-high");
+  assert.equal(googleMetadata("gemini-3.8-flash", catalog).contextWindow, 1048576);
 });
 
 test("Claude public metadata supplies reasoning options and caches a fallback without repeated fetches", async () => {

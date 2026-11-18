@@ -2524,7 +2524,7 @@ The original import revisions of copied components are not recorded in the curre
 
 - Magpie Codex device authorization 2026-11-04 (MIT): packages/provider-node/src/provider-auth/native/openai-device.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE. Original import revision: e17b6cefc7b25c19d1e522f9e8a9626bf68912d9.
 
-- Magpie Antigravity catalog consistency 2026-11-05 (MIT): packages/provider-node/src/provider-auth/native/antigravity-client-version.ts, packages/provider-node/src/provider-auth/native/google.ts, packages/provider-node/src/provider-auth/native/google-models.ts, packages/provider-node/src/provider-auth/native/google-capabilities.ts, packages/provider-node/src/provider-auth/native/google-wire.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE. Original import revision: e17b6cefc7b25c19d1e522f9e8a9626bf68912d9.
+- Magpie shared Google thinking constraints 2026-11-05 (MIT): packages/provider-node/src/provider-auth/native/google-capabilities.ts, packages/provider-node/src/provider-auth/native/google-wire.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE. Original import revision: e17b6cefc7b25c19d1e522f9e8a9626bf68912d9.
 
 - Magpie Google send-copy compatibility 2026-11-09 (MIT): packages/provider-node/src/provider-auth/native/google-schema.ts, packages/provider-node/src/provider-auth/native/google-wire.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/8935abcf5482868a58212a1b416b8088aef2b2d5/LICENSE. Original import revision: 8935abcf5482868a58212a1b416b8088aef2b2d5.
 
@@ -40207,7 +40207,7 @@ SOFTWARE.
 
 - Magpie Codex device authorization 2026-11-04: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE
 
-- Magpie Antigravity catalog consistency 2026-11-05: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE
+- Magpie shared Google thinking constraints 2026-11-05: https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE
 
 - Magpie Google send-copy compatibility 2026-11-09: https://raw.githubusercontent.com/yetone/magpie/8935abcf5482868a58212a1b416b8088aef2b2d5/LICENSE
 

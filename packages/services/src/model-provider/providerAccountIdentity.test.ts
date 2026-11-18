@@ -8,7 +8,7 @@ import { ProviderAccountStorage } from "./providerAccountStorage.js";
 import { ProviderAccounts } from "./providerAccounts.js";
 import type { StoredAccount } from "./providerAccountStoreSchema.js";
 
-for (const channelId of ["gemini", "antigravity", "copilot"])
+for (const channelId of ["gemini", "copilot"])
   test(`${channelId} migrates legacy subject IDs without alias reuse or cross-host merging`, () => {
     const channel = { id: channelId, name: channelId },
       accounts: StoredAccount[] = [];

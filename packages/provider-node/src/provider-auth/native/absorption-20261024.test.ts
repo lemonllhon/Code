@@ -1,30 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { GoogleModels } from "./google-models.js";
 import { prepareResponses } from "./openai-request.js";
-
-test("Antigravity omits disabled entries without inventing a fallback for a disabled directory", async () => {
-  for (const models of [
-    { "gemini-3-flash": { disabled: true } },
-    { "gemini-3-flash": { disabled: true }, "claude-sonnet-4-6": { disabled: false } },
-  ]) {
-    const catalog = new GoogleModels(
-      "antigravity",
-      async () => ({ models }),
-      async () => Response.json({}),
-    );
-    const result = await catalog.models(
-      { type: "oauth", access: "fixture", projectId: "fixture" },
-      new AbortController().signal,
-    );
-    assert.equal(
-      result.some((model) => model.id === "gemini-3-flash"),
-      false,
-    );
-    assert.equal(result.length, Object.keys(models).length - 1);
-    assert.equal(catalog.fellBack, false);
-  }
-});
 
 test("Codex replays items without response status/id and leaves the transcript untouched", () => {
   const input = [

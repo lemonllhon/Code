@@ -1,7 +1,7 @@
 import type { AuthChallenge, AuthGrant, AuthImportEntry } from "../driver.js";
 import { joinedSignal, list, record, text, type Json } from "./common.js";
 
-export type ImportChannel = "codex" | "claude" | "gemini" | "antigravity";
+export type ImportChannel = "codex" | "claude" | "gemini";
 export interface ImportAccount {
   access?: string;
   refresh?: string;
@@ -53,8 +53,7 @@ function account(channel: ImportChannel, value: unknown): ImportAccount {
       return failed("Account belongs to another provider");
     if (channel === "codex" && raw.tokens) source = record(raw.tokens);
     if (channel === "claude" && raw.claudeAiOauth) source = record(raw.claudeAiOauth);
-    if ((channel === "gemini" || channel === "antigravity") && raw.token)
-      source = record(raw.token);
+    if (channel === "gemini" && raw.token) source = record(raw.token);
   }
   const refresh = field(source, "refresh_token", "refreshToken", "refresh");
   if (!refresh)

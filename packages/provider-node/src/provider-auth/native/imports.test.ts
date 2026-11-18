@@ -116,7 +116,7 @@ test("Claude and Google importer retain scopes/project and reject another OAuth 
   assert.equal(claude.email, "fixture@example.test");
   assert.equal(claude.refresh, "b");
   const google = parseImportFiles(
-    "antigravity",
+    "gemini",
     JSON.stringify([
       {
         content: JSON.stringify({
@@ -125,7 +125,7 @@ test("Claude and Google importer retain scopes/project and reject another OAuth 
               email: "fixture@example.test",
               token: { refresh_token: "r", project_id: "test-project" },
             },
-            { type: "gemini", refresh_token: "wrong" },
+            { type: "codex", refresh_token: "wrong" },
           ],
         }),
       },

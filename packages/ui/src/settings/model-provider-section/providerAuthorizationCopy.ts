@@ -13,7 +13,6 @@ const providers: Readonly<Record<string, string>> = {
   "chatgpt-api": "ChatGPT",
   copilot: "GitHub",
   gemini: "Google",
-  antigravity: "Google",
   "agy-cli": "Antigravity CLI（agy）",
   claude: "Claude Code",
   cline: "Cline",
@@ -69,7 +68,6 @@ const importDescriptions: Readonly<Record<string, string>> = {
   codex: "codexFiles",
   claude: "claudeFiles",
   gemini: "googleFiles",
-  antigravity: "googleFiles",
   factory: "factoryFiles",
 };
 const copy = (intl: IntlInstance, key: string, values?: Record<string, string | number>) =>

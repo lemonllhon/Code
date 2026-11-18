@@ -13,7 +13,7 @@
 用户于 2026-10-11 确认全量接入 magpie 当前授权渠道及实际模型调用。采用原生账号管理、统一适配器、受控插件执行器；不启动 magpie 桌面/Web 应用，不改写外部 Agent 配置。实现必须先有本规格和对应测试。
 
 - 设置 → 模型设置 → 添加供应商提供 OAuth/API 两类。OAuth 包括浏览器、设备授权、厂商 CLI 登录和显式凭据导入。API 保留全部已有模板和自定义入口。默认显示 API 以保留现有操作路径，用户可切换 OAuth。
-- OAuth 渠道：BigModel、Z.AI、Claude、Codex、ChatGPT API、GitHub Copilot、Gemini CLI、Antigravity、Factory、Cline、MiniMax Code（国内/国际）、Kiro、Cursor、Devin、Qoder（国内/国际）、Trae（国内/国际）、WorkBuddy（国内/国际）、MiMo、Zed、Command Code、Grok。OpenCode Zen Free 为 API 公共凭据。Vertex ADC 是高级凭据能力，不显示为浏览器 OAuth。
+- OAuth 渠道：BigModel、Z.AI、Claude、Codex、ChatGPT API、GitHub Copilot、Gemini CLI、Antigravity（本机 agy CLI）、Factory、Cline、MiniMax Code（国内/国际）、Kiro、Cursor、Devin、Qoder（国内/国际）、Trae（国内/国际）、WorkBuddy（国内/国际）、MiMo、Zed、Command Code、Grok。OpenCode Zen Free 为 API 公共凭据。Vertex ADC 是高级凭据能力，不显示为浏览器 OAuth。
 - 一家供应商可有多个账号，各供应商账号并存。连接使用稳定 connectionId；令牌、邮箱、短命 endpoint 不是身份 key。账号连接不调用应用 OAuth 的互斥清理/active provider 写入。
 - 授权完成、模型可用和正在读取目录是独立状态。无套餐、无模型或目录读取失败仍可保留已授权账号并重试；不得显示虚假的调用成功。用户可重新授权、刷新模型、启停、删除连接。
 - 仅在明确选择导入方法时读取其他 CLI/桌面凭据。外部 CLI 安装状态作为渠道依赖反馈；手机不会为此创建第二个 LCode Agent 或 Host。

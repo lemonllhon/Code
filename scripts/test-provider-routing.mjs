@@ -18,7 +18,7 @@ const groups = [
   ["packages/ui/src/settings/model-provider-section", /^providerApiKey(?:s|Import)\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/native",
-    /^(?:local-native-identity|routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-(?:refresh|tier-cache|catalog-consistency|upstream-\d{8})|antigravity-client-version|catalog-capabilities|openai-(?:refresh|device|catalog-version)|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
+    /^(?:local-native-identity|routing-single-attempt|copilot-auto.*|copilot-manual|copilot-signin-facts|google-(?:refresh|catalog-consistency|upstream-\d{8})|retired-channel|catalog-capabilities|openai-(?:refresh|device|catalog-version)|account-refresh|common-cancellation|absorption-20261024)\.test\.ts$/u,
   ],
   [
     "packages/services/src/lcode-agent",
@@ -45,6 +45,8 @@ const files = process.argv.includes("--ui")
       "packages/web/test/provider-routing.test.mjs",
       "packages/web/test/provider-authorization-diagnostics.test.mjs",
       "packages/web/test/provider-authorization-readiness.test.mjs",
+      "packages/web/test/provider-retired-history.test.mjs",
+      "packages/web/test/remote-provider-models.test.mjs",
       "packages/web/test/provider-dumate.test.mjs",
       "packages/web/test/oauth-billing-checkin.test.mjs",
       "packages/web/test/provider-codex-device.test.mjs",

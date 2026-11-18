@@ -121,15 +121,6 @@ for (const [channel, payload] of [
     },
   ],
   ["gemini", { buckets: [{ modelId: "missing" }, { modelId: "exhausted", remainingFraction: 0 }] }],
-  [
-    "antigravity",
-    {
-      models: {
-        missing: { quotaInfo: { remainingFraction: "malformed" } },
-        exhausted: { quotaInfo: { resetTime: "2026-10-12T00:00:00Z" } },
-      },
-    },
-  ],
 ] as const) {
   test(`${channel}: native normalization marks missing numbers partial and explicit exhaustion fresh`, () => {
     const result = normalizeProviderAccountQuota(channel, payload, now);
@@ -183,7 +174,6 @@ test("malformed native numeric readings remain partial without inventing zero", 
     ["codex", { rate_limit: { primary_window: { used_percent: "bad" } } }],
     ["copilot", { quota_snapshots: { chat: { entitlement: 100, quota_remaining: "bad" } } }],
     ["gemini", { buckets: [{ modelId: "model", remainingFraction: "bad" }] }],
-    ["antigravity", { models: { model: { quotaInfo: { remainingFraction: null } } } }],
   ] as const) {
     const result = normalizeProviderAccountQuota(channel, payload, now);
     assert.equal(result.partial, true);
@@ -387,7 +377,7 @@ test("normalizes Copilot numeric strings and exhausted pooled premium allowance"
   assert.equal(result.windows[1]!.resetAt, "2026-11-01T00:00:00.000Z");
 });
 
-test("normalizes Google model buckets and Antigravity pools, retaining unknown fractions", () => {
+test("normalizes Gemini model buckets, retaining unknown fractions", () => {
   const gemini = normalizeProviderAccountQuota(
     "gemini",
     {
@@ -401,25 +391,6 @@ test("normalizes Google model buckets and Antigravity pools, retaining unknown f
   assert.equal(gemini.windows[0]!.usedPercent, 25);
   assert.equal(gemini.windows[1]!.usedPercent, undefined);
   assert.equal(gemini.windows[1]!.remainingPercent, undefined);
-  const gravity = normalizeProviderAccountQuota(
-    "antigravity",
-    {
-      groups: [
-        {
-          displayName: "Gemini Models",
-          buckets: [
-            { bucketId: "p", window: "5h", remainingFraction: 0.5 },
-            { bucketId: "w", window: "weekly", remainingFraction: 0.25 },
-            { bucketId: "off", window: "weekly", remainingFraction: 1, disabled: true },
-          ],
-        },
-      ],
-    },
-    now,
-  );
-  assert.equal(gravity.windows.length, 2);
-  assert.equal(gravity.windows[1]!.pool, "Gemini Models");
-  assert.equal(gravity.windows[1]!.remainingPercent, 25);
 });
 
 test("normalizes every plugin channel's shared usage schema through a bounded whitelist", () => {

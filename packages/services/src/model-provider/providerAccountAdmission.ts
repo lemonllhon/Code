@@ -63,7 +63,7 @@ export function admitProviderAccount(
 ): Pick<ProviderAccountImportResult, "status" | "connectionId"> {
   const key = explicitIdentity(grant, channel.id);
   const workbuddy = channel.id === "workbuddy" || channel.id === "workbuddy-ai";
-  const native = ["gemini", "antigravity", "copilot"].includes(channel.id);
+  const native = ["gemini", "copilot"].includes(channel.id);
   const matches = accounts.filter((account) => {
     if (account.channelId !== channel.id) return false;
     const stored = account.grant as AuthGrant;

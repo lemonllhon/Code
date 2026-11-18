@@ -36,7 +36,6 @@ export const PROVIDER_AUTH_CHANNELS = [
   ["chatgpt-api", "ChatGPT API"],
   ["copilot", "GitHub Copilot"],
   ["gemini", "Google Gemini CLI"],
-  ["antigravity", "Google Antigravity"],
   ["agy-cli", "Antigravity (local agy CLI)"],
   ["claude", "Claude Code"],
   ["cline", "Cline"],

@@ -1,5 +1,7 @@
 # agy MCP 桥接与绑定故障恢复
 
+> 当前状态：旧 `antigravity` HTTP 渠道已按 [移除规范](./antigravity-http-removal.md) 删除；Gemini CLI 与 `agy-cli` 保留。下文涉及旧 HTTP 渠道的规则和验证仅作为历史记录，不再表示现有功能。
+
 ## 规则、所有者与接口
 
 - `agy-cli` 的 Worker adapter 独占私有 MCP 启动文件；agy 独占 ACP 会话。Host ProviderAccounts 仍独占账号代次与路由绑定，Runner 独占重试预算。

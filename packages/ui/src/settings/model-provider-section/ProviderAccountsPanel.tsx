@@ -17,7 +17,6 @@ import {
 
 const channelDescriptions: Readonly<Record<string, string>> = {
   gemini: "geminiChannel",
-  antigravity: "antigravityChannel",
   "agy-cli": "agyCliChannel",
 };
 

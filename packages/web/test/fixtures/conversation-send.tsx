@@ -130,7 +130,7 @@ const view = remoteProviders
         ["oauth:copilot", "GitHub Copilot"],
         ["oauth:workbuddy-ai", "WorkBuddy AI"],
         ["oauth:codex", "OpenAI Codex"],
-        ["oauth:antigravity", "Google Antigravity"],
+        ["oauth:agy-cli", "Antigravity (local agy CLI)"],
         ["oauth:workbuddy", "WorkBuddy"],
       ].map(([providerId, providerName]) => ({
         ...baseView.providers[0]!,

@@ -95,8 +95,8 @@ export function normalizeProviderAccountQuota(
       ? codex(raw, now)
       : channel === "copilot"
         ? copilot(raw, now)
-        : channel === "gemini" || channel === "antigravity"
-          ? google(channel, raw, now)
+        : channel === "gemini"
+          ? google(raw, now)
           : finish(
               providerPluginWindows(channel, raw.windows).map((w, i) =>
                 windowOf(

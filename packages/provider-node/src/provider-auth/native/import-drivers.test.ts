@@ -46,15 +46,11 @@ test("Codex batch validates refresh tokens and preserves different workspaces fo
 
 test("Google import verifies its OAuth client, identity and Code Assist project before ready", async () => {
   const urls: string[] = [];
-  const driver = new GoogleAuthDriver("antigravity", async (input, init) => {
+  const driver = new GoogleAuthDriver("gemini", async (input, init) => {
     const url = String(input);
-    if (url.endsWith(".yml")) {
-      assert.equal(new Headers(init?.headers).has("authorization"), false);
-      return new Response("version: 2.29.0\n");
-    }
     urls.push(url);
     if (url.endsWith("/token")) {
-      assert.match(String(init?.body), /1071006060591/);
+      assert.match(String(init?.body), /681255809395/);
       return Response.json({ access_token: "renewed", expires_in: 3600 });
     }
     if (url.includes("userinfo"))
@@ -85,11 +81,10 @@ test("Google import verifies its OAuth client, identity and Code Assist project 
   driver.dispose();
 });
 
-for (const channel of ["gemini", "antigravity"] as const)
+for (const channel of ["gemini"] as const)
   test(`${channel} import binds each token to Google's proven subject despite a shared project and asserted email`, async () => {
     const driver = new GoogleAuthDriver(channel, async (input, init) => {
       const url = String(input);
-      if (url.endsWith(".yml")) return new Response("version: 2.29.0\n");
       if (url.endsWith("/token"))
         return Response.json({
           access_token: new URLSearchParams(String(init?.body)).get("refresh_token"),

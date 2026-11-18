@@ -56,48 +56,7 @@ test("Codex reads reset details only for positive count and retains count on det
   }
 });
 
-test("Google quota preserves plan and keeps independently successful Antigravity readings", async () => {
-  for (const mode of ["both", "models", "summary", "neither"] as const) {
-    const paths: string[] = [];
-    const driver = new GoogleAuthDriver("antigravity", async (input, init) => {
-      if (String(input).endsWith(".yml")) {
-        assert.equal(new Headers(init?.headers).has("authorization"), false);
-        return new Response("version: 2.29.0\n");
-      }
-      const request = new Request(input, init);
-      paths.push(request.url);
-      const models = request.url.endsWith(":fetchAvailableModels");
-      assert.equal(record(await request.json()).project, "fixture-project");
-      if (mode === "neither" || (models ? mode === "summary" : mode === "models"))
-        return new Response(null, { status: 503 });
-      return Response.json(
-        models
-          ? { models: { fixture: { quotaInfo: { remainingFraction: 0.5 } } } }
-          : {
-              groups: [
-                {
-                  displayName: "Fixture Models",
-                  buckets: [{ window: "weekly", remainingFraction: 0.2 }],
-                },
-              ],
-            },
-      );
-    });
-    if (mode === "neither") await assert.rejects(driver.quota(context()), /quota/i);
-    else {
-      const result = record(await driver.quota(context()));
-      assert.equal(result.plan, "Fixture Plan");
-      assert.equal(result.models !== undefined, mode !== "summary");
-      assert.equal(result.groups !== undefined, mode !== "models");
-      assert.equal(result.partial, mode === "both" ? undefined : true);
-    }
-    assert.equal(paths.length, mode === "summary" || mode === "neither" ? 3 : 2);
-    assert.equal(
-      paths.some((url) => url.includes("GenerateContent")),
-      false,
-    );
-    driver.dispose();
-  }
+test("Gemini quota preserves its plan", async () => {
   const gemini = new GoogleAuthDriver("gemini", async () =>
     Response.json({ buckets: [{ modelId: "fixture", remainingFraction: 0 }] }),
   );
@@ -107,8 +66,7 @@ test("Google quota preserves plan and keeps independently successful Antigravity
 
 test("quota cancellation must not become partial success", async () => {
   const controller = new AbortController();
-  const driver = new GoogleAuthDriver("antigravity", async (input) => {
-    if (String(input).includes("fetchAvailableModels")) return Response.json({ models: {} });
+  const driver = new GoogleAuthDriver("gemini", async () => {
     controller.abort();
     throw new Error("cancelled");
   });

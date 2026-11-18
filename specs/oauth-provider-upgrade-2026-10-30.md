@@ -1,5 +1,7 @@
 # OAuth 生命周期、计费路径和插件升级
 
+> 当前状态：旧 `antigravity` HTTP 渠道已按 [移除规范](./antigravity-http-removal.md) 删除；Gemini CLI 与 `agy-cli` 保留。下文涉及旧 HTTP 渠道的规则和验证仅作为历史记录，不再表示现有功能。
+
 ## 范围与来源
 
 以 plugins `8ebbaa58809057ec8f0955403c3bb9be55267017` 与 Magpie `99c2567cfa52aa9cd986b1ba7d954891695a7e03` 为审阅来源，固定 Git 原始字节及哈希。升级现有 OAuth 插件：Cline 0.1.11、CommandCode 0.1.19、Cursor 0.2.32、Devin 0.1.26、Factory 0.1.41、Grok 0.2.2、Kiro 0.1.20、Qoder 0.2.50、Trae 0.2.25、WorkBuddy 0.2.0、ZCode 0.1.35、Zed 0.1.11；MiniMax 0.1.7、MiMo 0.1.9 无版本变化。Zen Free 不是 OAuth，本轮保持原 pin。

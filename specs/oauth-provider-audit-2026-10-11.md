@@ -1,5 +1,7 @@
 # OAuth登录、模型调用与额度核查
 
+> 当前状态：旧 `antigravity` HTTP 渠道已按 [移除规范](./antigravity-http-removal.md) 删除；Gemini CLI 与 `agy-cli` 保留。下文涉及旧 HTTP 渠道的规则和验证仅作为历史记录，不再表示现有功能。
+
 范围为ProviderAccounts当前25个注册渠道。基线：Magpie `93c5d846ca2b05ac8ca961956304104e5d112845`，固定插件 `da7e2f67a5c7c2fe2ca776156d08ce2f144e86dd`。本轮规则见`oauth-provider-details.md`；具体额度字段继续以`oauth-account-quotas.md`为准。用户自行构建。
 
 ## 核查结论

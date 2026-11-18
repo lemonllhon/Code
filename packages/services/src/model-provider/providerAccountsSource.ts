@@ -28,6 +28,18 @@ export function createProviderAccountsSource(
     snapshot: AccountProviderConfigSnapshot,
   ): Promise<AccountProviderConfigSnapshot> {
     let providers = snapshot.providers;
+    // 缓存中的旧 OAuth 规则不能在渠道移除后重新出现；只按 access 清理，保留同名 API 供应商。
+    const retiredIds = new Set(
+      providers
+        .rules()
+        .filter(
+          (rule) =>
+            rule.config.access?.type === "oauth-account" &&
+            rule.config.access.channelId === "antigravity",
+        )
+        .map((rule) => rule.providerId),
+    );
+    for (const id of retiredIds) providers = providers.delete(id);
     const rules: ModelConfigRule[] = [];
     const modelCatalog: AccountModelCatalog = {};
     const pools = new Map<
@@ -106,7 +118,12 @@ export function createProviderAccountsSource(
           }),
         });
     }
-    const modelRules = new ModelConfigRules([...(snapshot.modelRules?.rules() ?? []), ...rules]);
+    const modelRules = new ModelConfigRules([
+      ...(snapshot.modelRules?.rules() ?? []).filter(
+        (rule) => !("providerId" in rule && retiredIds.has(rule.providerId)),
+      ),
+      ...rules,
+    ]);
     return {
       ...snapshot,
       providers: new ProviderConfigMap(providers.rules()),

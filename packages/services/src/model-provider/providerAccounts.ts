@@ -116,7 +116,7 @@ export class ProviderAccounts implements IProviderAccountService {
     // Channel 按字符串反射实例方法，私密备份端口必须留在 WeakMap，不能成为公开账号方法。
     registerProviderAccountBackupPort(this, {
       exportBackupAccounts: async () => exportProviderBackupAccounts(await this.#storage.read()),
-      readBackupTransactionAccounts: () => this.#storage.read(),
+      readBackupTransactionAccounts: () => this.#storage.readForBackupTransaction(),
       replaceBackupAccounts: (input) => this.#replaceBackupAccounts(input),
     });
     this.#checkins = new ProviderAccountCheckins({

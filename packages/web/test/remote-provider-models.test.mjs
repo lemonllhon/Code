@@ -7,7 +7,7 @@ const providers = [
   ["oauth:copilot", "GitHub Copilot"],
   ["oauth:workbuddy-ai", "WorkBuddy AI"],
   ["oauth:codex", "OpenAI Codex"],
-  ["oauth:antigravity", "Google Antigravity"],
+  ["oauth:agy-cli", "Antigravity (local agy CLI)"],
   ["oauth:workbuddy", "WorkBuddy"],
 ];
 
@@ -34,12 +34,15 @@ test("远端目录同时展示 API/OAuth 供应商并按选择冻结发送模型
                 const trigger = page.getByTestId("chat-model-select-trigger");
                 await trigger.click();
                 assert.equal(await page.locator("[data-model-provider-key]").count(), 6);
-                const group = page
-                  .locator("[data-model-provider-key]")
-                  .filter({ hasText: new RegExp(`^${name}$`) });
+                const group = page.locator("[data-model-provider-key]").filter({
+                  hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}$`),
+                });
                 await group.click();
                 await group.press("ArrowRight");
-                await page.getByRole("menuitemradio", { name: "demo", exact: true }).click();
+                // 手机会同时展示各供应商同名模型，必须按发送身份定位，不能把第一个 demo 当作选择结果。
+                await page
+                  .getByTestId(`chat-model-select-item-custom:${encodeURIComponent(id)}:demo`)
+                  .click();
                 await trigger.locator('xpath=self::*[@aria-expanded="false"]').waitFor();
                 await page.getByTestId("v4-composer-input").fill(`remote provider ${index}`);
                 await page.waitForFunction(

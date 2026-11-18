@@ -7,12 +7,16 @@ inline image Base64 from Magpie `8935abcf5482868a58212a1b416b8088aef2b2d5`,
 history, opaque signatures and tool pairing. Attribution remains MIT under
 `LICENSE.magpie`; no additional gateway or state owner is imported.
 
-The 2026-11-05 Antigravity catalog correction adapts client version discovery,
-model name validation and Code Assist thinking-budget constraints from Magpie
+The legacy Antigravity HTTP channel was removed on 2026-11-18. Its OAuth client,
+client-version discovery, model-name correction, entitlement cache and quota
+implementation are no longer present. Gemini Code Assist and local agy ACP remain
+separate supported channels; historical accounts are retained only in encrypted
+storage and cannot be refreshed or routed.
+
+The remaining 2026-11-05 shared Code Assist thinking constraints derive from Magpie
 `e17b6cefc7b25c19d1e522f9e8a9626bf68912d9`, `internal/provider/google.go`,
 `internal/provider/antigravity_models.go` and `internal/gateway/codeassist.go`.
-The driver-owned single-flight reader, bounded public manifest handling,
-cancellation, shared capability-to-wire checks and regression fixtures are LCode
+Shared capability-to-wire checks and regression fixtures are LCode
 implementations. MIT attribution is retained in `LICENSE.magpie` and the copied
 component inventory; vendor plugin pins are unchanged.
 
@@ -59,7 +63,7 @@ Tool schema compatibility added on 2026-10-11: `google-schema.ts` follows the bo
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `imports.ts`, `identity.ts`, `local.ts`, `local-io.ts`, `claude-account.ts`: import formats, account identity, local sign-ins and platform credential lookup | `internal/provider/login_import.go`, `internal/provider/google_import.go`, `internal/provider/logins.go`, `internal/provider/account.go`, `internal/provider/claude_signin.go`, `internal/provider/copilot_cli.go` |
 | `openai-request.ts`: Codex input normalization, prompt templates and ChatGPT API hosted-tool filtering                                                       | `internal/provider/codex_request.go`, `internal/provider/chatgpt_api.go`                                                                                                                                           |
-| `google-models.ts`, `google-capabilities.ts`: experiments, onboarding, entitlement candidates, picker order and actual model-family routing                  | `internal/provider/google.go`, `internal/provider/antigravity_models.go`, `internal/gateway/codeassist.go`                                                                                                         |
+| `google-models.ts`, `google-capabilities.ts`: Gemini experiments, onboarding and shared thinking controls                                                    | `internal/provider/google.go`, `internal/gateway/codeassist.go`                                                                                                                                                    |
 | `catalog-metadata.ts`, `claude-models.ts`: public catalog fields and supported reasoning metadata                                                            | `internal/catalog/catalog.go`, `internal/provider/account.go`, `internal/gateway/ir.go`                                                                                                                            |
 | `copilot-auto.ts`, `copilot-auto-request.ts`, `copilot-auto-response.ts`, `copilot-models.ts`: Auto allocation, refusal handling and model capabilities      | `internal/provider/copilot_auto.go`, `internal/provider/copilot_refused.go`, `internal/provider/account.go`                                                                                                        |
 

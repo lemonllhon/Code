@@ -145,14 +145,11 @@ export function copilot(raw: Data, now: number): QuotaReading {
         : (plans[String(raw.copilot_plan)] ?? label(raw.copilot_plan));
   return finish(windows, plan);
 }
-export function google(channel: string, raw: Data, now: number): QuotaReading {
+export function google(raw: Data, now: number): QuotaReading {
   const windows: ProviderAccountQuotaWindow[] = [];
-  const add = (bucket: Data, id: string, name: string, pool?: string) => {
+  const add = (bucket: Data, id: string, name: string) => {
     if (bucket.disabled === true || windows.length >= 100) return;
-    // Antigravity 已识别额度对象的省略 fraction 表示耗尽；Gemini 缺失仍保持未知。
-    const remaining =
-      number(bucket.remainingFraction) ??
-      (channel === "antigravity" && !Object.hasOwn(bucket, "remainingFraction") ? 0 : undefined);
+    const remaining = number(bucket.remainingFraction);
     windows.push(
       windowOf(
         id,
@@ -161,55 +158,17 @@ export function google(channel: string, raw: Data, now: number): QuotaReading {
           used: remaining === undefined ? undefined : (1 - Math.min(1, remaining)) * 100,
           resetsAt: bucket.resetTime,
           model: bucket.modelId,
-          pool,
         },
         now,
       ),
     );
   };
-  if (channel === "gemini") {
-    const seen = new Set<string>();
-    for (const [index, bucket] of list(raw.buckets).entries()) {
-      const model = label(bucket.modelId);
-      if (model?.endsWith("_vertex") || (model && seen.has(model))) continue;
-      if (model) seen.add(model);
-      add(bucket, model ? `model-${model}` : `bucket-${index}`, model ?? "Allowance");
-    }
-  } else {
-    for (const [groupIndex, group] of list(raw.groups).entries()) {
-      const pool = label(group.displayName);
-      for (const [index, bucket] of list(group.buckets).entries()) {
-        if (windows.length >= 100) break;
-        // 缺少 fraction 表示耗尽只适用于已识别的额度结构，不能套用于空对象或非法数组项。
-        if (
-          !label(bucket.bucketId) &&
-          !label(bucket.window) &&
-          !label(bucket.displayName) &&
-          !date(bucket.resetTime) &&
-          number(bucket.remainingFraction) === undefined
-        )
-          continue;
-        add(
-          bucket,
-          `group-${groupIndex}-${index}`,
-          label(bucket.displayName) ?? label(bucket.window) ?? "Allowance",
-          pool,
-        );
-      }
-    }
-    for (const [index, [id, value]] of Object.entries(record(raw.models)).slice(0, 100).entries()) {
-      const model = record(value);
-      if (model.disabled === true || id.startsWith("chat_") || id.startsWith("tab_")) continue;
-      if (!model.quotaInfo || typeof model.quotaInfo !== "object" || Array.isArray(model.quotaInfo))
-        continue;
-      // 上游键同样是不可信文本；不能绕过白名单进入窗口 ID/名称，或超出 DTO 长度。
-      const modelId = label(id);
-      add(
-        { ...record(model.quotaInfo), modelId },
-        `model-${modelId ?? index}`,
-        label(model.displayName) ?? modelId ?? "Allowance",
-      );
-    }
+  const seen = new Set<string>();
+  for (const [index, bucket] of list(raw.buckets).entries()) {
+    const model = label(bucket.modelId);
+    if (model?.endsWith("_vertex") || (model && seen.has(model))) continue;
+    if (model) seen.add(model);
+    add(bucket, model ? `model-${model}` : `bucket-${index}`, model ?? "Allowance");
   }
   return finish(windows, label(raw.plan));
 }

@@ -733,21 +733,18 @@
     "license": "MIT"
   },
   {
-    "id": "Magpie Antigravity catalog consistency 2026-11-05",
+    "id": "Magpie shared Google thinking constraints 2026-11-05",
     "referenceRevision": "e17b6cefc7b25c19d1e522f9e8a9626bf68912d9",
     "importRevision": "e17b6cefc7b25c19d1e522f9e8a9626bf68912d9",
     "source": "https://raw.githubusercontent.com/yetone/magpie/e17b6cefc7b25c19d1e522f9e8a9626bf68912d9/LICENSE",
     "file": "packages/provider-node/src/provider-auth/native/LICENSE.magpie",
     "sha256": "79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572",
     "roots": [
-      "packages/provider-node/src/provider-auth/native/antigravity-client-version.ts",
-      "packages/provider-node/src/provider-auth/native/google.ts",
-      "packages/provider-node/src/provider-auth/native/google-models.ts",
       "packages/provider-node/src/provider-auth/native/google-capabilities.ts",
       "packages/provider-node/src/provider-auth/native/google-wire.ts"
     ],
-    "provenance": "Protocol and behavior adapted from internal/provider/google.go, internal/provider/antigravity_models.go and internal/gateway/codeassist.go. Driver-owned single-flight, bounded manifest IO, cancellation, identity investigation and fixtures are local work.",
-    "scope": "Antigravity client version discovery, proven model-name correction and Code Assist thinking constraints only; account storage, routing and remote delivery ownership remain in LCode.",
+    "provenance": "Shared Code Assist thinking constraints adapted from internal/gateway/codeassist.go. Legacy Antigravity HTTP OAuth, client-version discovery, catalog and tier cache removed on 2026-11-18; remaining shared wire semantics retain MIT attribution.",
+    "scope": "Shared Google thinking constraints used by Gemini and plugin transports; account, routing and delivery owners remain in LCode.",
     "license": "MIT"
   },
   {

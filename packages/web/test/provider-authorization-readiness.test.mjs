@@ -7,10 +7,11 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 
 register();
 const { createAuthDriver } = await import("../../provider-node/src/index.ts");
+const { PROVIDER_AUTH_CHANNELS } =
+  await import("../../services/src/model-provider/providerAccountStoreSchema.ts");
 const channels = [];
 for (const id of [
   "gemini",
-  "antigravity",
   "agy-cli",
   "grok",
   "claude",
@@ -20,6 +21,7 @@ for (const id of [
   "qoder",
   "qoder-cn",
 ]) {
+  assert.ok(PROVIDER_AUTH_CHANNELS.some((channel) => channel.id === id));
   const driver = await createAuthDriver(id);
   try {
     channels.push({ id, name: id, methods: await driver.methods() });
@@ -49,9 +51,13 @@ for (const [width, locale] of [
         `http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?locale=${locale}`,
       );
       await page.getByRole("tab", { name: "OAuth", exact: true }).click();
+      assert.equal(
+        PROVIDER_AUTH_CHANNELS.some((channel) => channel.id === "antigravity"),
+        false,
+      );
+      assert.equal(await page.getByTestId("oauth-channel-antigravity").count(), 0);
       for (const [id, description] of [
         ["gemini", "Gemini Code Assist"],
-        ["antigravity", locale === "zh-CN" ? "Antigravity 云端接口" : "Antigravity cloud API"],
         ["agy-cli", locale === "zh-CN" ? "本机 Antigravity CLI" : "Local Antigravity CLI"],
       ]) {
         const card = page.getByTestId("oauth-channel-" + id);
@@ -210,7 +216,7 @@ for (const [width, locale] of [
       }
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
-      for (const id of ["grok", "bigmodel", "zai", "qoder", "qoder-cn"]) {
+      for (const id of ["gemini", "grok", "bigmodel", "zai", "qoder", "qoder-cn"]) {
         await page.getByTestId("oauth-channel-" + id).click();
         dialog = page.getByRole("dialog");
         await dialog.getByLabel(methodLabel, { exact: true }).click();

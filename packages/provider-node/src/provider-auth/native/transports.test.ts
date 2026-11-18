@@ -79,7 +79,7 @@ test("Copilot exchanges account token, discovers actual protocols and activates 
   driver.dispose();
 });
 
-for (const channel of ["gemini", "antigravity"] as const)
+for (const channel of ["gemini"] as const)
   test(`${channel} refreshes Google token, provisions project, discovers account models and calls Code Assist`, async () => {
     const calls: Request[] = [];
     const fetcher: Fetcher = async (input, init) => {
@@ -91,13 +91,6 @@ for (const channel of ["gemini", "antigravity"] as const)
         return Response.json({
           cloudaicompanionProject: "project-fixture",
           currentTier: { id: "free-tier" },
-        });
-      if (request.url.includes(":fetchAvailableModels"))
-        return Response.json({
-          models: {
-            "claude-fixture": { displayName: "Claude", maxTokens: 10000, supportsImages: true },
-            tab_hidden: {},
-          },
         });
       if (request.url.includes(":retrieveUserQuota"))
         return Response.json({ buckets: [{ modelId: "gemini-fixture", remainingFraction: 0.5 }] });
@@ -114,8 +107,7 @@ for (const channel of ["gemini", "antigravity"] as const)
       expires: 1,
     });
     const models = await driver.models(ctx);
-    if (channel === "antigravity") assert.equal(models.length, 1);
-    else assert.ok(models.some((model) => model.id === "gemini-3.5-flash"));
+    assert.ok(models.some((model) => model.id === "gemini-3.5-flash"));
     const model = models[0]!;
     const response = await driver.fetch(
       post(model.baseURL + "/messages", {

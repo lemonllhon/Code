@@ -1,29 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { providerAccountQuotaWindowSchema } from "@lcode/shared";
 import { normalizeProviderAccountQuota as normalize } from "./providerAccountQuotaNormalization.js";
 
 const now = Date.parse("2026-10-11T04:00:00Z");
-
-test("Google window IDs stay bounded and do not expose rejected model identifiers", () => {
-  const result = normalize(
-    "antigravity",
-    {
-      groups: [
-        {
-          displayName: "Weekly pool ".repeat(12),
-          buckets: [{ bucketId: "Weekly bucket ".repeat(11), remainingFraction: 0.5 }],
-        },
-      ],
-      models: { "access_token=private": { quotaInfo: { remainingFraction: 0.25 } } },
-    },
-    now,
-  );
-  assert.equal(result.windows.length, 2);
-  for (const window of result.windows)
-    assert.equal(providerAccountQuotaWindowSchema.safeParse(window).success, true);
-  assert.equal(JSON.stringify(result).includes("access_token"), false);
-});
 
 test("partial plugin failures retain current known quota and safe subscription dates", () => {
   const result = normalize(
@@ -91,28 +70,6 @@ test("Copilot unlimited snapshots do not expose placeholder zero amounts", () =>
     assert.equal(window[field], undefined, field);
 });
 
-test("Antigravity ignores empty or malformed pool entries instead of inventing exhausted quota", () => {
-  const result = normalize(
-    "antigravity",
-    {
-      groups: [
-        {
-          displayName: "Pool",
-          buckets: [null, {}, "bad", { remainingFraction: 0.5 }, { window: "weekly" }],
-        },
-      ],
-    },
-    now,
-  );
-  assert.equal(result.windows.length, 2);
-  assert.equal(result.windows[0]?.remainingPercent, 50);
-  assert.equal(result.windows[1]?.remainingPercent, 0);
-  assert.equal(
-    normalize("antigravity", { groups: [{ buckets: [null, {}] }] }, now).status,
-    "unknown",
-  );
-});
-
 test("Codex reset credits retain available counts and expiry without exposing IDs", () => {
   const result = normalize(
     "codex",
@@ -146,38 +103,7 @@ test("Codex reset credits retain available counts and expiry without exposing ID
   assert.equal(JSON.stringify(result).includes("private"), false);
 });
 
-test("Google model quota and pool quota remain distinct with partial and missing-fraction semantics", () => {
-  const result = normalize(
-    "antigravity",
-    {
-      plan: "AI Pro",
-      partial: true,
-      models: {
-        "gemini-pro": { displayName: "Gemini Pro", quotaInfo: { remainingFraction: 0.5 } },
-        "claude-sonnet": {
-          displayName: "Claude",
-          quotaInfo: { resetTime: "2026-10-12T00:00:00Z" },
-        },
-        "unknown-model": { displayName: "Unknown" },
-      },
-      groups: [
-        {
-          displayName: "Gemini Models",
-          buckets: [{ bucketId: "weekly", window: "weekly", resetTime: "2026-10-12T00:00:00Z" }],
-        },
-      ],
-    },
-    now,
-  );
-  assert.equal(result.partial, true);
-  assert.equal(result.plan, "AI Pro");
-  assert.equal(result.windows.find((w) => w.modelId === "gemini-pro")?.remainingPercent, 50);
-  assert.equal(result.windows.find((w) => w.modelId === "claude-sonnet")?.remainingPercent, 0);
-  assert.equal(
-    result.windows.some((w) => w.modelId === "unknown-model"),
-    false,
-  );
-  assert.equal(result.windows.find((w) => w.pool === "Gemini Models")?.remainingPercent, 0);
+test("Gemini deduplicates model buckets and preserves unknown remaining quota", () => {
   const gemini = normalize(
     "gemini",
     {

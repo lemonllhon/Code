@@ -237,7 +237,19 @@ export class ProviderConfigResolver {
         : undefined;
       return template ? template.overlay(personal) : personal;
     });
-    const effectiveProviders = effectiveBuiltinProviders.overlay(templatePersonalProviders);
+    // 旧 HTTP 渠道移除后，个人覆盖仍可能携带完整 access；最终投影必须清理，不能重新发布模型。
+    const effectiveProviders = new ProviderConfigMap(
+      effectiveBuiltinProviders
+        .overlay(templatePersonalProviders)
+        .rules()
+        .filter(
+          (rule) =>
+            !(
+              rule.config.access?.type === "oauth-account" &&
+              rule.config.access.channelId === "antigravity"
+            ),
+        ),
+    );
     // OAuth 目录属于推荐来源；执行与智能恢复必须基于同一能力规则，个人覆盖仍最后叠加。
     const recommendedModelRules = new ModelConfigRules([
       ...input.lcodeBuiltinModelRules.rules(),
@@ -425,5 +437,5 @@ function resolveProviderOrder(
       (id) => !familySet.has(id) && !builtinSet.has(id) && !personalIds.includes(id),
     ),
     ...resolveOwnedOrder(builtinIds, personalIds, input.personalProviderOrder ?? []),
-  ];
+  ].filter((id) => effectiveProviders.has(id));
 }

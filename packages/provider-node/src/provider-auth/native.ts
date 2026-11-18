@@ -17,7 +17,6 @@ export async function createNativeAuthDriver(
     case "copilot":
       return new CopilotAuthDriver(fetcher);
     case "gemini":
-    case "antigravity":
       return new GoogleAuthDriver(channelId, fetcher);
     case "claude":
       return new ClaudeAuthDriver(

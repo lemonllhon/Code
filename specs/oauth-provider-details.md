@@ -1,5 +1,7 @@
 # OAuth 供应商细节与 Magpie 对齐
 
+> 当前状态：旧 `antigravity` HTTP 渠道已按 [移除规范](./antigravity-http-removal.md) 删除；Gemini CLI 与 `agy-cli` 保留。下文涉及旧 HTTP 渠道的规则和验证仅作为历史记录，不再表示现有功能。
+
 ## Codex 设备码授权（2026-11-04）
 
 - Codex 增加显式“设备码授权”方式；浏览器授权、导入和本机跟随继续可用。ChatGPT API 的 client/resource 注册仍独立，不使用 Codex device flow。

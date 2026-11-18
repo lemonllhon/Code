@@ -8,8 +8,6 @@ function reading(channel: string) {
   if (channel === "copilot")
     return { quota_snapshots: { chat: { entitlement: 100, quota_remaining: 80 } } };
   if (channel === "gemini") return { buckets: [{ modelId: "model", remainingFraction: 0.8 }] };
-  if (channel === "antigravity")
-    return { models: { model: { quotaInfo: { remainingFraction: 0.8 } } } };
   return { windows: [{ id: "short", name: "Allowance", used: 20 }] };
 }
 

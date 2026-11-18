@@ -6,7 +6,7 @@ export function stableNativeAccountIdentity(
   channel: string,
   grant: Partial<AuthGrant>,
 ): string | undefined {
-  if (!["gemini", "antigravity", "copilot"].includes(channel)) return undefined;
+  if (!["gemini", "copilot"].includes(channel)) return undefined;
   const proven = text(grant.nativeSubjectId).trim();
   const legacy = text(grant.accountId).trim();
   const subject = proven || (/^\d+$/.test(legacy) ? legacy : "");

@@ -17,6 +17,12 @@ export class ProviderAccountStorage {
     private readonly lockPath: string,
   ) {}
   async read(): Promise<StoredAccount[]> {
+    // 旧 HTTP 渠道已移除：保留原加密记录，但所有运行时读取均不可再刷新或派发它。
+    return (await this.readForBackupTransaction()).filter(
+      (account) => account.channelId !== "antigravity",
+    );
+  }
+  async readForBackupTransaction(): Promise<StoredAccount[]> {
     return withProviderMutationBarrier(this.lockPath, async () => {
       const raw = await this.credentials.load(STORE_KEY);
       return raw ? storeSchema.parse(JSON.parse(raw)).accounts : [];
@@ -38,7 +44,8 @@ export class ProviderAccountStorage {
   }
   async #mutateLocked(update: (accounts: StoredAccount[]) => void): Promise<void> {
     await withFileLock(this.lockPath, async () => {
-      const accounts = await this.read();
+      // 普通账号修改及备份回滚仍读取完整原记录，不能因运行时过滤而擦除历史凭据。
+      const accounts = await this.readForBackupTransaction();
       update(accounts);
       await this.credentials.save(STORE_KEY, JSON.stringify({ version: 1, accounts }));
     });

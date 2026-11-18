@@ -15,8 +15,8 @@ function context(grant: AuthGrant): AuthDriverContext {
   };
 }
 
-test("native factory recognizes the six channels only", async () => {
-  for (const id of ["codex", "chatgpt-api", "copilot", "gemini", "antigravity", "claude"]) {
+test("native factory recognizes the five native channels only", async () => {
+  for (const id of ["codex", "chatgpt-api", "copilot", "gemini", "claude"]) {
     const driver = await createNativeAuthDriver(id);
     assert.ok(driver);
     assert.ok((await driver.methods()).length > 0);
@@ -139,7 +139,6 @@ test("CodeAssist retains image, tool use/result and thinking signature", () => {
         },
       ],
     },
-    "antigravity",
     "project-a",
   );
   const raw = JSON.stringify(body);

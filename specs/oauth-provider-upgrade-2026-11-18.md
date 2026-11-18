@@ -1,5 +1,7 @@
 # OAuth / local agy CLI：2026-11-18
 
+> 当前状态：旧 `antigravity` HTTP 渠道已按 [移除规范](./antigravity-http-removal.md) 删除；Gemini CLI 与 `agy-cli` 保留。下文涉及旧 HTTP 渠道的规则和验证仅作为历史记录，不再表示现有功能。
+
 ## 产品规则与所有权
 
 - 既有供应商按固定上游提交升级。Devin 静默请求返回 504；Qoder 首帧静默、停滞队列和 Kimi 工具历史按厂商协议处理。Trae 企业目录和请求保持企业席位归属，不在一个物理 attempt 内改向个人计费。

@@ -1,12 +1,5 @@
 import type { AuthGrant } from "./driver.js";
-const PORTABLE_CHANNELS = new Set([
-  "codex",
-  "chatgpt-api",
-  "copilot",
-  "gemini",
-  "antigravity",
-  "claude",
-]);
+const PORTABLE_CHANNELS = new Set(["codex", "chatgpt-api", "copilot", "gemini", "claude"]);
 const COMMON = [
   "type",
   "access",
@@ -24,7 +17,6 @@ const CHANNEL_FIELDS: Record<string, string[]> = {
   "chatgpt-api": ["clientId"],
   copilot: ["nativeSubjectId", "apiBase", "copilotMode", "host", "sessionToken", "sessionExpires"],
   gemini: ["nativeSubjectId", "projectId", "projectReady", "paidTier", "tier"],
-  antigravity: ["nativeSubjectId", "projectId", "projectReady", "paidTier", "tier"],
   claude: ["claudeCredentials"],
 };
 /** 本地路径与设备身份不能作为可移植授权；未声明渠道只恢复账号信息并要求重新授权。 */
