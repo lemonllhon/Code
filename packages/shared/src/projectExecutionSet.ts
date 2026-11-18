@@ -8,6 +8,9 @@ export const executionSetScopeSchema = z.strictObject({
   workspacePath: text,
   workspaceIdentity: text.optional(),
 });
+/** 单成员复用的持久 owner 引用，不授予整组执行范围。 */
+export const executionSetMemberRefSchema = z.strictObject({ executionSetId: id, repositoryId: id });
+export type ExecutionSetMemberRef = z.infer<typeof executionSetMemberRefSchema>;
 export const executionSetRefSchema = z.strictObject({
   executionSetId: id,
   projectId: text,

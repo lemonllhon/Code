@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { SessionSummary } from "@lcode/shared/lcode-protocol-v4";
+import { sessionSummarySchema, type SessionSummary } from "@lcode/shared/lcode-protocol-v4";
 import { mapSessionSummaryToTaskMeta } from "./mapSessionSummaryToTaskMeta.js";
 import { mergeTaskIndexRowsWithSessions } from "./buildTaskListResultFromSessions.js";
 
@@ -44,6 +44,32 @@ test("local summaries clear stale worktree markers; a different identity cannot 
   );
   assert.equal(
     mergeTaskIndexRowsWithSessions({ taskIndexItems: [stored], sessions: [other] })[0],
+    stored,
+  );
+});
+
+test("member marker survives cold task join, clears with an ordinary summary and stays identity scoped", () => {
+  const executionSetMember = { executionSetId: "a".repeat(32), repositoryId: "b".repeat(32) };
+  const session = mapSessionSummaryToTaskMeta(
+    sessionSummarySchema.parse({ ...summary, executionSetMember }),
+    scope,
+  );
+  const stored = { ...session, executionSetMember: undefined };
+  assert.deepEqual(
+    mergeTaskIndexRowsWithSessions({ taskIndexItems: [stored], sessions: [session] })[0]
+      ?.executionSetMember,
+    executionSetMember,
+  );
+  const ordinary = mapSessionSummaryToTaskMeta(summary, { ...scope, previous: session });
+  assert.equal(ordinary.executionSetMember, undefined);
+  assert.equal(
+    mergeTaskIndexRowsWithSessions({ taskIndexItems: [session], sessions: [ordinary] })[0]
+      ?.executionSetMember,
+    undefined,
+  );
+  const foreign = { ...session, workspaceIdentity: "other-host" };
+  assert.equal(
+    mergeTaskIndexRowsWithSessions({ taskIndexItems: [stored], sessions: [foreign] })[0],
     stored,
   );
 });

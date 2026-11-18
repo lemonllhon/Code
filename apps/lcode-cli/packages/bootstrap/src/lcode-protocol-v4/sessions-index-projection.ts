@@ -18,6 +18,7 @@ export interface SessionSummaryDeriveExtra {
   parentSessionId?: string;
   executionBindingId?: string;
   executionSetRef?: import("@lcode/shared").ExecutionSetRef;
+  executionSetMember?: SessionSummary["executionSetMember"];
 }
 
 const MAX_PREVIEW_CHARS = 120;
@@ -81,6 +82,7 @@ function deriveSessionSummary(
     ...(extra.parentSessionId ? { parentSessionId: extra.parentSessionId } : {}),
     ...(extra.executionBindingId ? { executionBindingId: extra.executionBindingId } : {}),
     ...(extra.executionSetRef ? { executionSetRef: extra.executionSetRef } : {}),
+    ...(extra.executionSetMember ? { executionSetMember: extra.executionSetMember } : {}),
     title: snapshot.meta.title,
     titleSource: snapshot.meta.titleSource,
     phase: snapshot.control.phase,
@@ -112,6 +114,7 @@ function summariesEqual(a: SessionSummary, b: SessionSummary): boolean {
     a.parentSessionId === b.parentSessionId &&
     a.executionBindingId === b.executionBindingId &&
     JSON.stringify(a.executionSetRef) === JSON.stringify(b.executionSetRef) &&
+    JSON.stringify(a.executionSetMember) === JSON.stringify(b.executionSetMember) &&
     a.title === b.title &&
     a.titleSource === b.titleSource &&
     a.phase === b.phase &&

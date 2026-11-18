@@ -22,7 +22,19 @@ test("worktree binding changes produce an index delta without changing task memb
     assert.equal(first.session.executionBindingId, "binding");
   }
   assert.deepEqual(projection.upsertFromConversation(snapshot, extra), []);
+  const executionSetMember = { executionSetId: "a".repeat(32), repositoryId: "b".repeat(32) };
+  const [member] = projection.upsertFromConversation(snapshot, { ...extra, executionSetMember });
+  assert.equal(member?.op, "session.upserted");
+  if (member?.op === "session.upserted")
+    assert.deepEqual(member.session.executionSetMember, executionSetMember);
+  assert.deepEqual(
+    projection.upsertFromConversation(snapshot, { ...extra, executionSetMember }),
+    [],
+  );
   const [local] = projection.upsertFromConversation(snapshot, { createdAt: 1, lastActivityAt: 2 });
   assert.equal(local?.op, "session.upserted");
-  if (local?.op === "session.upserted") assert.equal(local.session.executionBindingId, undefined);
+  if (local?.op === "session.upserted") {
+    assert.equal(local.session.executionBindingId, undefined);
+    assert.equal(local.session.executionSetMember, undefined);
+  }
 });

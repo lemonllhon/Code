@@ -129,3 +129,18 @@ test("preparation polling announces only the first read and real lifecycle trans
   assert.equal(worktreeBindingAnnouncementSignature(scope, null), null);
   assert.equal(worktreeBindingAnnouncementSignature(scope, undefined), null);
 });
+
+test("member-only reuse remains a project chat even before owner trees are read", () => {
+  const member = task("member-chat", {
+    executionBindingId: "tree-a",
+    executionSetMember: { executionSetId: "a".repeat(32), repositoryId: "b".repeat(32) },
+  });
+  assert.equal(isWorktreeSidebarTask(member, []), false);
+  assert.equal(isWorktreeSidebarTask(member, [binding]), false);
+  assert.equal(isTaskInSidebarBinding(member, binding), true);
+  const view = { nodes: [{ type: "task", task: member, sortOrder: 0 }] } as Parameters<
+    typeof filterOrdinaryGroupedView
+  >[0];
+  assert.deepEqual(filterOrdinaryGroupedView(view, [binding]), view);
+  assert.equal(isWorktreeSidebarTask(task("old", { executionBindingId: "missing" }), []), true);
+});

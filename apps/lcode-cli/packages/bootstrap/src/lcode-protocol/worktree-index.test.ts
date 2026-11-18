@@ -21,6 +21,10 @@ test("cold index recovers actual worktree binding metadata while legacy local ro
                     workspaceKey: "/tree",
                     originWorkspacePath: "/origin",
                     executionBindingId: "binding",
+                    executionSetMember: {
+                      executionSetId: "a".repeat(32),
+                      repositoryId: "b".repeat(32),
+                    },
                   },
                 },
               ]
@@ -32,5 +36,33 @@ test("cold index recovers actual worktree binding metadata while legacy local ro
   const rows = await host.getStoredSessionSummaries!("/origin");
   assert.equal(rows[0]?.executionBindingId, "binding");
   assert.equal(rows[0]?.workspaceId, "/origin");
+  assert.deepEqual(rows[0]?.executionSetMember, {
+    executionSetId: "a".repeat(32),
+    repositoryId: "b".repeat(32),
+  });
   assert.equal(rows[1]?.executionBindingId, undefined);
+});
+
+test("live index projects the same member owner as the cold index", () => {
+  const executionSetMember = { executionSetId: "a".repeat(32), repositoryId: "b".repeat(32) };
+  const context = {
+    sessions: new Map([
+      [
+        "live",
+        {
+          createdAt: 1,
+          updatedAt: 2,
+          workspace: {
+            workspacePath: "/checkout",
+            workspaceKey: "/checkout",
+            originWorkspacePath: "/origin",
+            executionBindingId: "binding",
+            executionSetMember,
+          },
+        },
+      ],
+    ]),
+  } as unknown as LCodeProtocolAgentServerContext;
+  const host = createV4SessionIndexHost(context);
+  assert.deepEqual(host.getSessionIndexMeta!("live")?.executionSetMember, executionSetMember);
 });

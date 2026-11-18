@@ -34,6 +34,7 @@ import { services as defaults } from "./sidebar-file-tree-service.js";
 import { createSidebarFixtureData } from "./sidebar-organization-data.js";
 import { createHeldSidebarProjectCommands } from "./sidebar-project-service.js";
 import { installSidebarExecutionSets } from "./sidebar-execution-set-service.js";
+import { installMemberReuseFixture } from "./sidebar-member-reuse-fixture.js";
 import { installSidebarMenuServices } from "./worktree-sidebar-menu-service.js";
 import { installSidebarBasesFixture, SidebarBasesFixture } from "./sidebar-collaboration-bases.js";
 import "@/styles.css";
@@ -313,6 +314,8 @@ const executionSetFixtures = installSidebarExecutionSets(
 );
 const { localSet, remoteSet } = executionSetFixtures;
 tasks = executionSetFixtures.tasks;
+if (params.has("member-reuse"))
+  installMemberReuseFixture(settings, tabs, tasks, localSet.bindings(), services);
 if (params.has("sets") && params.has("child-sorting")) {
   const parent = tasks.find((task) => task.title === "协作工作集会话")!;
   tasks.push({

@@ -3,7 +3,12 @@ import type { LCodeTaskMeta } from "@lcode/shared";
 
 type SidebarTaskScope = Pick<
   LCodeTaskMeta,
-  "workspacePath" | "workspaceIdentity" | "taskId" | "executionBindingId" | "executionSetRef"
+  | "workspacePath"
+  | "workspaceIdentity"
+  | "taskId"
+  | "executionBindingId"
+  | "executionSetRef"
+  | "executionSetMember"
 >;
 type WorkspaceScope = { workspacePath: string; workspaceIdentity?: string };
 const scopeKey = (scope: WorkspaceScope) => scope.workspaceIdentity?.trim() || scope.workspacePath;
@@ -42,6 +47,9 @@ export function isWorktreeSidebarTask(
   task: SidebarTaskScope,
   bindings: readonly WorktreeBinding[],
 ) {
+  // 成员树被整组列表过滤，单成员复用却仍按 binding 排除项目，造成永久 unresolved；其导航归属由源项目决定。
+  if (task.executionSetMember && task.executionBindingId?.trim() && !task.executionSetRef)
+    return false;
   return (
     Boolean(task.executionSetRef) ||
     Boolean(task.executionBindingId?.trim()) ||

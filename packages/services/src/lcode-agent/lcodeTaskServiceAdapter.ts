@@ -1299,6 +1299,12 @@ export function createLCodeTaskServiceAdapter(
         ...(snapshot.session.workspace.executionSetRef
           ? { executionSetRef: snapshot.session.workspace.executionSetRef }
           : {}),
+        ...(snapshot.session.workspace.executionSetMember
+          ? {
+              executionBindingId: snapshot.session.workspace.executionBindingId,
+              executionSetMember: snapshot.session.workspace.executionSetMember,
+            }
+          : {}),
         traceId: snapshot.session.traceId ?? generateTraceId(snapshot.session.sessionId),
         title: deriveTitleFromSnapshot(snapshot),
         ...resolveWorktreeProjectScope(snapshot.session.workspace),

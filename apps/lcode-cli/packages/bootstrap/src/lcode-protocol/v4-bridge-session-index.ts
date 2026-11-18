@@ -133,6 +133,9 @@ export function createV4SessionIndexHost(
         ...(record.workspace.executionSetRef
           ? { executionSetRef: record.workspace.executionSetRef }
           : {}),
+        ...(record.workspace.executionSetMember
+          ? { executionSetMember: record.workspace.executionSetMember }
+          : {}),
         ...(record.parentSessionId ? { parentSessionId: String(record.parentSessionId) } : {}),
       };
     },
@@ -238,6 +241,9 @@ function createStoredSessionSummaryReader(context: LCodeProtocolAgentServerConte
               : {}),
             ...(binding.success && binding.data.executionSetRef
               ? { executionSetRef: binding.data.executionSetRef }
+              : {}),
+            ...(binding.success && binding.data.executionSetMember
+              ? { executionSetMember: binding.data.executionSetMember }
               : {}),
             ...(session.parentID ? { parentSessionId: String(session.parentID) } : {}),
             title: session.title ?? "",

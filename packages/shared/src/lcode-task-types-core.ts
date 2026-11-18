@@ -262,6 +262,8 @@ export interface LCodeTaskMeta {
   /** 会话 owner 投影的执行绑定，仅用于工作树标识，不替代原项目归属。 */
   executionBindingId?: string;
   executionSetRef?: import("./projectExecutionSet.js").ExecutionSetRef;
+  /** 只复用工作集成员目录的会话仍归源项目，不继承整组导航归属。 */
+  executionSetMember?: import("./projectExecutionSet.js").ExecutionSetMemberRef;
   /** session/任务级观测 traceId，不用于区分单次用户输入 */
   traceId: TraceId;
   /** 任务标题（用户输入或从首条消息截取） */
