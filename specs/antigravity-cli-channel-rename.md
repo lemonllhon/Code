@@ -51,6 +51,18 @@ sequenceDiagram
 
 ## 验证记录
 
+### 桌面 Agent 构建入口回归修复
+
+- `@lcode/shared/provider-auth-identity` 已由 shared package exports 公开，但 CLI 的 `resolveBuildAliases` 使用独立构建映射；必须在 `@lcode/shared` 根别名前声明该精确子入口，否则 esbuild 会生成错误的 `index.ts/provider-auth-identity` 路径。
+- 构建脚本仍是 CLI/desktop-agent 共用 alias 的唯一所有者，本次不改变运行时身份、凭据、协议或发布流程。
+- 回归使用生产 `resolveBuildAliases` 和真实 esbuild，从 CLI 包目录打包并执行 CJS，验证旧/新 CLI 名称及旧 HTTP 名称语义；metafile 必须直接包含身份子入口，不能经 shared 总入口。
+- 验收包含真实 `pnpm --filter @lcode/cli build:desktop-agent`，不能仅以类型检查或局部源码测试代替构建。
+- 本轮新增回归先复现 `index.ts/provider-auth-identity` 解析失败；补齐 alias 后，构建别名与 Agent 同步测试 13/13 通过。
+- 真实 `pnpm --filter @lcode/cli build:desktop-agent` 和 `node scripts/build-desktop-agent-cli.mjs --no-stage` 均通过，后者重建依赖、Worker、声明和必需插件运行时。产物 `node dist/lcode.cjs --version` 冒烟检查通过；未制作安装包、未安装。
+- 根 `pnpm typecheck` / `pnpm lint`、CLI `pnpm --dir apps/lcode-cli typecheck` / `lint`、改动格式和架构检查通过。CLI Lint 有一条已有 bootstrap 集成测试的 optional chaining 警告，0 错误。在线 freshness 因连接中断不可用，`--no-fetch` 检查 ahead 6 / behind 0；未拉取或更新上游功能。
+
+### 渠道改名验证
+
 - 固定 Node 24.21.0 / pnpm 10.34.6。工作区 freshness 在线拉取遇连接中断；`--no-fetch` 基于已有 origin/main 检查，分支 ahead 5 / behind 0。未修改上游版本或 vendor 源码。
 - `pnpm typecheck`、`pnpm lint`、`pnpm fmt:check`、`pnpm architecture:check --changed` 通过，架构 0 新增违规。
 - `pnpm test:provider-routing`：计时 44/44；功能 1717 通过、1 跳过（Windows 不执行 POSIX 原生场景）。新增账号、配置迁移、历史选择和临时探测回归已纳入该入口。

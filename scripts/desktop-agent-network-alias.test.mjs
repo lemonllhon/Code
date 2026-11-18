@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { resolveBuildAliases } from "../apps/lcode-cli/packages/cli/scripts/build.mjs";
 
@@ -27,6 +28,42 @@ const requireFromCli = createRequire(
   new URL("../apps/lcode-cli/packages/cli/scripts/build.mjs", import.meta.url),
 );
 const { build } = requireFromCli("esbuild");
+
+test("Desktop Agent CJS build resolves and executes the public OAuth identity contract from the CLI cwd", async () => {
+  const cliDirectory = fileURLToPath(new URL("../apps/lcode-cli/packages/cli/", import.meta.url));
+  const result = await build({
+    absWorkingDir: cliDirectory,
+    stdin: {
+      contents:
+        'export { normalizeProviderAuthChannelId, normalizeOAuthProviderId } from "@lcode/shared/provider-auth-identity";',
+      resolveDir: cliDirectory,
+    },
+    alias: resolveBuildAliases(),
+    bundle: true,
+    platform: "node",
+    target: "node24",
+    format: "cjs",
+    minify: true,
+    write: false,
+    metafile: true,
+    logLevel: "silent",
+  });
+  const module = { exports: {} };
+  new Function("module", "exports", "require", result.outputFiles[0].text)(
+    module,
+    module.exports,
+    requireFromCli,
+  );
+  const contract = module.exports;
+  assert.equal(contract.normalizeProviderAuthChannelId("agy-cli"), "antigravity-cli");
+  assert.equal(contract.normalizeProviderAuthChannelId("antigravity-cli"), "antigravity-cli");
+  assert.equal(contract.normalizeProviderAuthChannelId("antigravity"), "antigravity");
+  assert.equal(contract.normalizeOAuthProviderId("oauth:agy-cli"), "oauth:antigravity-cli");
+  assert.equal(contract.normalizeOAuthProviderId("oauth:antigravity"), "oauth:antigravity");
+  const inputs = Object.keys(result.metafile.inputs).map((input) => input.replaceAll("\\", "/"));
+  assert.ok(inputs.some((input) => input.endsWith("shared/src/provider-auth-identity.ts")));
+  assert.ok(inputs.every((input) => !input.endsWith("shared/src/index.ts")));
+});
 
 test("Agent bundle resolves the public provider routing subpath and executes its schema", async () => {
   const result = await build({

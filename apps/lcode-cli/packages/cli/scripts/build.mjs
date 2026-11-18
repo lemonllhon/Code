@@ -173,6 +173,11 @@ export const resolveBuildAliases = ({
     rootDirectory,
     "../../packages/shared/src/model-selection.ts",
   ),
+  // 渠道改名使用独立身份契约；缺少精确 alias 时会错拼为 index.ts/provider-auth-identity。
+  "@lcode/shared/provider-auth-identity": resolve(
+    rootDirectory,
+    "../../packages/shared/src/provider-auth-identity.ts",
+  ),
   // 共享 Model Schema 新增的子路径不能被通用 alias 拼到 index.ts 后面。
   "@lcode/shared/model-config": resolve(rootDirectory, "../../packages/shared/src/model-config.ts"),
   // 目录安全元数据使用独立公共子入口；不能让根 alias 将它拼接到 index.ts 后。
