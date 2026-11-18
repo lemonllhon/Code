@@ -1,6 +1,6 @@
 # OAuth 模型目录、客户端版本与身份一致性
 
-> 当前状态：旧 `antigravity` HTTP 渠道已按 [移除规范](./antigravity-http-removal.md) 删除；Gemini CLI 与 `agy-cli` 保留。下文旧 HTTP 渠道的规则与验证为历史记录。
+> 当前状态：旧 `antigravity` HTTP 渠道已按 [移除规范](./antigravity-http-removal.md) 删除；Gemini CLI 与 `antigravity-cli` 保留（原 `agy-cli`，见 [重命名规范](./antigravity-cli-channel-rename.md)）。下文旧 HTTP 渠道的规则与验证为历史记录。
 
 本轮承接 Antigravity 实际目录差异，并检查现有全部 OAuth 渠道的版本标识、模型名称、能力与账号归属。原 [OAuth 集成](oauth-provider-integration.md)、[稳定身份](native-provider-stable-subject.md) 和 [授权准备](oauth-authorization-readiness-2026-11-04.md) 契约继续适用。
 

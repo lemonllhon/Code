@@ -3,6 +3,7 @@ import { resolveModelSelectionSpeed } from "./model-selection-config.js";
 import type { EffectiveModelSelectionResult } from "@lcode/shared/model-selection";
 export type { EffectiveModelSelectionResult } from "@lcode/shared/model-selection";
 import {
+  resolveRegistryProviderId,
   validateModelSelectionOptions,
   type ModelSelection,
   type ProviderRegistryView,
@@ -26,7 +27,7 @@ export function resolveEffectiveModelSelection(input: {
   if (!original)
     return Object.freeze({ effectiveSelection: null, selectionIssue: "selection-missing" });
   const kind = input.classifyProvider(original.providerId);
-  let providerId = original.providerId;
+  let providerId = resolveRegistryProviderId(input.registry, original.providerId);
   if (kind === "account-plan") {
     const current = Object.entries(input.accountStates ?? {}).filter(
       ([id, state]) => state.current === true && input.classifyProvider(id) === "account-plan",

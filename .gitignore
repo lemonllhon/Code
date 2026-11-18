@@ -409,6 +409,7 @@ nul
 !/packages/provider/test/provider-network.test.ts
 !/packages/provider/test/rate-limit.test.ts
 !/packages/provider/test/quota-reset.test.ts
+!/packages/provider/test/model-antigravity-cli-rename.test.ts
 !/packages/web/test/provider-proxy-settings.test.mjs
 !/packages/web/test/provider-accounts-navigation-cases.mjs
 !/packages/web/test/fixtures/provider-proxy-fixture.ts

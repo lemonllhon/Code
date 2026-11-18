@@ -1,6 +1,7 @@
 import type { ModelId, ProviderId } from "./config/index.js";
 import type { Provider, ProviderModel } from "./resolver.js";
 import type { ModelSelection } from "@lcode/shared/model-selection";
+import { normalizeOAuthProviderId } from "@lcode/shared/provider-auth-identity";
 
 export type { ModelSelection } from "@lcode/shared/model-selection";
 
@@ -58,6 +59,16 @@ export interface ProviderRegistryChangedEvent {
   readonly reason: string;
 }
 
+/** 兼容旧 CLI 选择只发生在查询边界；显式同名 Provider 优先，不能借别名跨账号选模型。 */
+export function resolveRegistryProviderId(
+  registry: { readonly providers: readonly { readonly providerId: string }[] },
+  providerId: string,
+): string {
+  return registry.providers.some((provider) => provider.providerId === providerId)
+    ? providerId
+    : normalizeOAuthProviderId(providerId);
+}
+
 export class ProviderRegistry {
   #view: ProviderRegistryView;
   #providerById = new Map<ProviderId, Provider>();
@@ -78,15 +89,21 @@ export class ProviderRegistry {
   }
 
   getProvider(providerId: ProviderId): Provider | undefined {
-    return this.#providerById.get(providerId);
+    return (
+      this.#providerById.get(providerId) ??
+      this.#providerById.get(normalizeOAuthProviderId(providerId))
+    );
   }
 
   getModel(providerId: ProviderId, modelId: ModelId): ProviderModel | undefined {
-    return this.#modelByProviderId.get(providerId)?.get(modelId);
+    const resolvedId = this.#providerById.has(providerId)
+      ? providerId
+      : normalizeOAuthProviderId(providerId);
+    return this.#modelByProviderId.get(resolvedId)?.get(modelId);
   }
 
   validateSelection(selection: ModelSelection): ModelSelectionValidation {
-    if (!this.#providerById.has(selection.providerId)) {
+    if (!this.getProvider(selection.providerId)) {
       return {
         ok: false,
         code: "provider-not-found",

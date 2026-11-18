@@ -2,6 +2,10 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { contextPolicyObservationSchema, executionPolicyObservationSchema } from "@lcode/shared";
 import type { ProviderUsageQueryInput } from "@lcode/contracts";
 import {
+  normalizeOAuthProviderId,
+  normalizeProviderAuthChannelId,
+} from "@lcode/shared/provider-auth-identity";
+import {
   providerUsageRequestSchema,
   providerUsageSnapshotSchema,
   usageModelName,
@@ -58,8 +62,14 @@ function metrics(row: Row): ProviderUsageMetrics {
   };
 }
 function channel(row: Row): string | null {
+  // CLI 改名必须依据账本的 OAuth 渠道事实；同名自定义 API 没有此事实，不能凭 ID 补归属。
+  if (
+    row.authChannelId == null &&
+    normalizeOAuthProviderId(String(row.providerId)) === "oauth:antigravity-cli"
+  )
+    return null;
   return typeof row.authChannelId === "string"
-    ? row.authChannelId
+    ? normalizeProviderAuthChannelId(row.authChannelId)
     : String(row.providerId).startsWith("oauth:")
       ? String(row.providerId).slice(6)
       : null;
@@ -111,7 +121,19 @@ export async function queryProviderUsage(
   db.function("lcode_oauth_model_alias", { deterministic: true }, (value) =>
     usageModelName(String(value ?? ""), request.modelAliases),
   );
+  // 身份别名与模型别名均在只读投影执行，原账本仍保留请求发生时的供应商和渠道。
+  db.function("lcode_oauth_provider_alias", { deterministic: true }, (provider, authChannel) => {
+    const id = String(provider ?? "");
+    return normalizeProviderAuthChannelId(String(authChannel ?? "")) === "antigravity-cli"
+      ? normalizeOAuthProviderId(id)
+      : id;
+  });
+  db.function("lcode_oauth_auth_channel", { deterministic: true }, (authChannel, provider) =>
+    channel({ authChannelId: authChannel, providerId: provider }),
+  );
   const modelExpression = "lcode_oauth_model_alias(model_id)";
+  const providerExpression = "lcode_oauth_provider_alias(provider_id, auth_channel_id)";
+  const channelExpression = "lcode_oauth_auth_channel(auth_channel_id, provider_id)";
   const clauses = [
     ...(request.connectionType === "all"
       ? ["provider_id != ''"]
@@ -127,14 +149,21 @@ export async function queryProviderUsage(
     "started_at <= ?",
   ];
   const values: SQLInputValue[] = [since, until];
-  for (const [column, value] of [
-    ["provider_id", request.providerId],
-    [modelExpression, request.modelId],
-  ] as const)
-    if (value !== undefined) {
-      clauses.push(`${column} = ?`);
-      values.push(value);
+  if (request.providerId !== undefined) {
+    const providerId = normalizeOAuthProviderId(request.providerId);
+    // 旧筛选既兼容 CLI，又保留无 OAuth 事实的同名 API；两者聚合时仍是不同身份。
+    if (providerId !== request.providerId) {
+      clauses.push(`(${providerExpression} = ? or ${providerExpression} = ?)`);
+      values.push(providerId, request.providerId);
+    } else {
+      clauses.push(`${providerExpression} = ?`);
+      values.push(providerId);
     }
+  }
+  if (request.modelId !== undefined) {
+    clauses.push(`${modelExpression} = ?`);
+    values.push(request.modelId);
+  }
   if (request.connectionId === null) clauses.push("account_connection_id is null");
   else if (request.connectionId !== undefined) {
     clauses.push("account_connection_id = ?");
@@ -149,10 +178,13 @@ export async function queryProviderUsage(
   ) {
     const account = columns.includes("account_connection_id") ? "account_connection_id" : "null";
     const model = columns.includes("model_id") ? modelExpression : "null";
+    const grouping = columns
+      .replace("provider_id", providerExpression)
+      .replace("model_id", modelExpression);
     return db
-      .prepare(`select provider_id as providerId, max(auth_channel_id) as authChannelId,
+      .prepare(`select ${providerExpression} as providerId, max(${channelExpression}) as authChannelId,
       ${account} as accountConnectionId, ${model} as modelId, ${aggregate}
-      from model_usage where ${where} group by ${columns.replace("model_id", modelExpression)} order by totalTokens desc, provider_id asc`)
+      from model_usage where ${where} group by ${grouping} order by totalTokens desc, providerId asc`)
       .all(...values)
       .map((row) => ({
         ...metrics(row),
@@ -186,10 +218,10 @@ export async function queryProviderUsage(
     .get(...values)!;
   const dailyModels = db
     .prepare(`select lcode_oauth_usage_day(started_at) as date,
-    provider_id as providerId, max(auth_channel_id) as authChannelId,
+    ${providerExpression} as providerId, max(${channelExpression}) as authChannelId,
     null as accountConnectionId, ${modelExpression} as modelId, ${aggregate}
     from model_usage where ${where}
-    group by date, provider_id, ${modelExpression} order by date, provider_id, modelId`)
+    group by date, ${providerExpression}, ${modelExpression} order by date, providerId, modelId`)
     .all(...values)
     .map((row) => ({
       ...metrics(row),
@@ -200,8 +232,8 @@ export async function queryProviderUsage(
       modelId: String(row.modelId),
     }));
   const requests = db
-    .prepare(`select id, session_id as sessionId, provider_id as providerId,
-    auth_channel_id as authChannelId, account_connection_id as accountConnectionId,
+    .prepare(`select id, session_id as sessionId, ${providerExpression} as providerId,
+    ${channelExpression} as authChannelId, account_connection_id as accountConnectionId,
     model_id as modelId, query_source as querySource, status, started_at as startedAt,
     duration_ms as durationMs, time_to_first_token_ms as timeToFirstTokenMs,
     case when usage_known = 1 then computed_total_tokens else null end as totalTokens,

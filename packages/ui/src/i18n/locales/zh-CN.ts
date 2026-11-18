@@ -963,15 +963,15 @@ const zhCN: Record<string, string> = {
     "缺少 Claude Code CLI。请在当前执行环境安装 CLI，或通过 LCODE_CLAUDE_BIN 指定已安装的程序路径，再开始授权。",
   "settings.oauth.agyCliRequired":
     "此授权方式需要在当前 Host 安装 Antigravity CLI（agy）。安装并登录后重试。",
-  "settings.oauth.copy.agy-cli.0.label": "读取当前 agy 登录态",
+  "settings.oauth.copy.antigravity-cli.0.label": "读取当前 agy 登录态",
   "settings.oauth.agyBridgeRequired":
     "缺少 Windows agy 工具桥接所需的系统 .NET Framework 编译器。请修复 Windows 的 .NET Framework 组件后重试。",
   "settings.oauth.agyKeyringRequired":
     "无法读取 Linux agy 钥匙环。请在当前 Host 安装 libsecret 的 secret-tool，解锁钥匙环，并确认 LCode 与 agy 使用相同用户和 D-Bus 会话。也可选择“添加另一个 Google 账号”使用隔离登录。",
-  "settings.oauth.copy.agy-cli.description":
+  "settings.oauth.copy.antigravity-cli.description":
     "需要在当前 Host 安装 Antigravity CLI（agy）。通过真实 CLI 调用账号开放的模型；LCode 不自动安装 CLI。",
-  "settings.oauth.copy.agy-cli.1.label": "使用 Google 登录 agy",
-  "settings.oauth.copy.agy-cli.2.label": "添加另一个 Google 账号",
+  "settings.oauth.copy.antigravity-cli.1.label": "使用 Google 登录 agy",
+  "settings.oauth.copy.antigravity-cli.2.label": "添加另一个 Google 账号",
   "settings.oauth.grokCliRequired":
     "缺少 Grok Build CLI。请在当前执行环境安装 CLI，或通过 GROK_BIN_DIR 指定已安装程序所在目录，再开始授权。",
   "settings.oauth.channelUnavailable": "当前授权渠道不可用，请重试。",
@@ -6625,7 +6625,7 @@ const zhCN: Record<string, string> = {
   "chat.error.routing.bindingBlocked":
     "当前会话绑定的账号连接已不可用。请检查原账号是否启用或已重新授权；需要使用新的账号连接时，请新建会话。",
   "settings.oauth.geminiChannel": "Gemini Code Assist · 云端接口",
-  "settings.oauth.agyCliChannel": "本机 Antigravity CLI · 需要 agy",
+  "settings.oauth.antigravityCliChannel": "本机 Antigravity CLI · 需要 agy",
   "chat.error.routing.quota": "当前连接暂无可用配额，请等待额度更新后重试。",
   "chat.error.routing.dispatchUncertain": "本次请求是否已发出尚未确认，请等待状态确认后再继续。",
   "chat.error.collapseDetails": "收起详情",

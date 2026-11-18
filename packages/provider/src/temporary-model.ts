@@ -5,7 +5,7 @@ import {
   resolveApiKeyAccessKeys,
 } from "./config/index.js";
 import { resolveProviderNetworkConfig } from "./network-config.js";
-import type { ModelSelection } from "./registry.js";
+import { resolveRegistryProviderId, type ModelSelection } from "./registry.js";
 import type { ProviderRegistryServiceSnapshot } from "./registry-service.js";
 import {
   createRegistryModelConfig,
@@ -25,7 +25,11 @@ export function resolveTemporaryModel(
   snapshot: ProviderRegistryServiceSnapshot,
   selection: Pick<ModelSelection, "providerId" | "modelId">,
 ): TemporaryModelResolution {
-  const { providerId } = selection;
+  // 临时检测复用正式选择的兼容边界；保留显式 API Provider，不能用旧 ID 绕过 OAuth 目录准入。
+  const providerId = resolveRegistryProviderId(
+    { providers: snapshot.resolution.resolvedProviders },
+    selection.providerId,
+  );
   const modelId = selection.modelId.trim();
   if (!modelId) throw new Error("临时检测 Model ID 不能为空");
   const provider = snapshot.resolution.resolvedProviders.find(

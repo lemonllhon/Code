@@ -12,7 +12,7 @@ const logoKeys: Readonly<Record<string, string>> = {
   "mimo-app": "xiaomi-mimo",
   copilot: "copilot",
   gemini: "gemini-cli",
-  "agy-cli": "antigravity",
+  "antigravity-cli": "antigravity",
   cline: "cline",
   "commandcode-plan": "commandcode",
   cursor: "cursor",

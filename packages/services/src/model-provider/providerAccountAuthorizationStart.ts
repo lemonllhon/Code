@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-identity";
 import {
   startProviderAuthorizationSchema,
   type ProviderAuthorization,
@@ -34,7 +35,10 @@ export async function startProviderAccountAuthorization(
 ): Promise<ProviderAuthorization> {
   await host.ready;
   if (host.closed()) throw new Error("Provider account service closed");
-  const parsed = startProviderAuthorizationSchema.parse(input);
+  const parsed = startProviderAuthorizationSchema.parse({
+    ...input,
+    channelId: normalizeProviderAuthChannelId(input.channelId),
+  });
   const channel = host.channels.find((item) => item.id === parsed.channelId);
   if (!channel) throw new Error("Unknown authorization channel");
   const progress = {

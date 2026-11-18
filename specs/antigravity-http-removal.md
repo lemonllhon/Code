@@ -3,7 +3,7 @@
 ## 产品规则与迁移边界
 
 - 删除 `antigravity` / `oauth:antigravity` 旧 HTTP 渠道：不再列出供应商卡、创建授权、导入凭据、读取模型/额度、自动刷新或派发请求。底层原生实现中的 Antigravity OAuth client、客户端版本发现、目录、套餐缓存及请求包装同步移除。
-- 保留 `gemini` 和 `agy-cli`，不改变其账号、模型、CLI / ACP / MCP 行为；Antigravity 品牌图标继续供 agy 使用。通用 Google wire / schema / reasoning helper 仍供 Gemini 和其他插件使用，仅删除旧渠道专用分支。
+- 保留 `gemini` 和 `antigravity-cli`（原 `agy-cli`，见 [重命名规范](./antigravity-cli-channel-rename.md)），不改变其账号、模型、CLI / ACP / MCP 行为；Antigravity 品牌图标继续供 agy 使用。通用 Google wire / schema / reasoning helper 仍供 Gemini 和其他插件使用，仅删除旧渠道专用分支。
 - 唯一账号 owner 是 Host ProviderAccounts / ProviderAccountStorage。已保存的旧账号仍留在原加密存储中，普通读取、公开视图、后台任务、路由和备份导出均排除它们；正常修改其他账号不能擦除这些记录。备份事务内部完整读取保留原回滚语义，恢复含旧账号的历史备份也不能重新启用旧渠道。
 - 不把旧账号自动转换为 agy grant，不共享令牌、账号池或 ACP 会话。旧会话仍可阅读，原模型选择不能静默切换；旧请求因无可用路由或不支持渠道而明确拒绝，零上游请求。
 - OAuth 模型配置投影清除遗留旧渠道规则；最终 ProviderConfigResolver 不再向设置和执行 Registry 发布个人配置重新叠加出的旧渠道，历史排序中的旧 ID 也不能使解析失败。API key 自定义供应商和其他 OAuth 配置不受影响。桌面 continuous 与手机 replayable 复用同一 owner 投影，不新增客户端迁移状态。

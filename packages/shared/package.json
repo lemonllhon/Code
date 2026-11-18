@@ -11,6 +11,7 @@
     "./node-repl-browser-broker": "./src/browser-use/nodeReplBroker.ts",
     "./process-diagnostic": "./src/process-diagnostic.ts",
     "./model-selection": "./src/model-selection.ts",
+    "./provider-auth-identity": "./src/provider-auth-identity.ts",
     "./account-provider-state": "./src/account-provider-state.ts",
     "./model-config": "./src/model-config.ts",
     "./model-catalog": "./src/model-catalog.ts",

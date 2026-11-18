@@ -9,9 +9,10 @@ import type {
 } from "./driver.js";
 import { PluginWorkerTransport } from "./plugins/transport.js";
 import type { ProviderCheckinReply } from "@lcode/shared";
+import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-identity";
 
 const channels = new Set([
-  "agy-cli",
+  "antigravity-cli",
   "bigmodel",
   "zai",
   "cline",
@@ -84,7 +85,9 @@ function createDriver(
   fixtureLocalHome?: string,
   options?: AuthDriverNetworkOptions,
 ): AuthDriver | null {
-  const channel = aliases[channelId] ?? channelId;
+  // 旧账号和调用方仍可使用已发布 ID；Worker 只拥有规范渠道，避免分裂会话边界。
+  const canonical = normalizeProviderAuthChannelId(channelId);
+  const channel = aliases[canonical] ?? canonical;
   if (!channels.has(channel)) return null;
   const worker = new PluginWorkerTransport(
     channel,

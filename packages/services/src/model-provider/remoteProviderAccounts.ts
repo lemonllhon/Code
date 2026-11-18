@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { Emitter, type IDisposable } from "@lcode/rpc";
+import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-identity";
 import {
   providerAccountRelayHeadSchema,
   providerAccountRelayChunkSchema,
   type ProviderAccountView,
+  type ProviderAuthorization,
   type RoutingInvocation,
   type ProviderRoutingPolicy,
 } from "@lcode/shared";
@@ -48,10 +50,13 @@ export class RemoteProviderAccounts implements IProviderAccountService {
           const value = request.headers.get(name);
           if (value) headers[name] = value;
         }
+        const wireChannelId = await this.#wireChannelId(relay, ticket.channelId);
+        // wire 名称查询新增异步边界；取消后不可继续向原 owner 提交一次真实模型请求。
+        request.signal.throwIfAborted();
         const head = providerAccountRelayHeadSchema.parse(
           await relay.open({
             requestId,
-            channelId: ticket.channelId,
+            channelId: wireChannelId,
             modelId: ticket.modelId,
             protocol: ticket.protocol,
             ...(ticket.sessionId ? { sessionId: ticket.sessionId } : {}),
@@ -184,6 +189,7 @@ export class RemoteProviderAccounts implements IProviderAccountService {
     for (const channel of view.channels) this.#channelNames.set(channel.id, channel.name);
   }
   #publishView(view: ProviderAccountView): void {
+    view = projectCanonicalView(view);
     this.#viewEpoch++;
     this.#rememberChannels(view);
     this.#emitter.fire(view);
@@ -205,38 +211,66 @@ export class RemoteProviderAccounts implements IProviderAccountService {
       }
       if (this.#disposed) throw new Error("OAuth relay closed");
       if (generation !== this.#relayGeneration || epoch !== this.#viewEpoch) continue;
+      view = projectCanonicalView(view);
       this.#rememberChannels(view);
       return view;
     }
   }
-  startAuthorization: IProviderAccountService["startAuthorization"] = async (input) =>
-    (await this.#ready).startAuthorization(input);
+  async #wireChannelId(service: ProviderAccountRelayService, channelId: string): Promise<string> {
+    const canonical = normalizeProviderAuthChannelId(channelId);
+    if (canonical !== "antigravity-cli") return canonical;
+    // 旧 Host 只认识旧 wire ID；每次从当前 attachment 派生，避免重连后沿用另一 Host 的映射。
+    const view = await service.getView();
+    return view.channels.some((channel) => channel.id === canonical) ||
+      !view.channels.some((channel) => channel.id === "agy-cli")
+      ? canonical
+      : "agy-cli";
+  }
+  startAuthorization: IProviderAccountService["startAuthorization"] = async (input) => {
+    const service = await this.#ready;
+    return projectCanonicalAuthorization(
+      await service.startAuthorization({
+        ...input,
+        channelId: await this.#wireChannelId(service, input.channelId),
+      }),
+    );
+  };
   getAuthorization: IProviderAccountService["getAuthorization"] = async (id) =>
-    (await this.#ready).getAuthorization(id);
+    projectCanonicalAuthorization(await (await this.#ready).getAuthorization(id));
   completeAuthorization: IProviderAccountService["completeAuthorization"] = async (id, code) =>
-    (await this.#ready).completeAuthorization(id, code);
+    projectCanonicalAuthorization(await (await this.#ready).completeAuthorization(id, code));
   cancelAuthorization: IProviderAccountService["cancelAuthorization"] = async (id) =>
-    (await this.#ready).cancelAuthorization(id);
+    projectCanonicalAuthorization(await (await this.#ready).cancelAuthorization(id));
   refreshModels: IProviderAccountService["refreshModels"] = async (id) =>
-    (await this.#ready).refreshModels(id);
+    projectCanonicalView(await (await this.#ready).refreshModels(id));
   checkinAccount: IProviderAccountService["checkinAccount"] = async (id) =>
-    (await this.#ready).checkinAccount(id);
-  checkinAll: IProviderAccountService["checkinAll"] = async (channel) =>
-    (await this.#ready).checkinAll(channel);
+    projectCanonicalView(await (await this.#ready).checkinAccount(id));
+  checkinAll: IProviderAccountService["checkinAll"] = async (channel) => {
+    const service = await this.#ready;
+    return projectCanonicalView(
+      await service.checkinAll(
+        channel === undefined ? undefined : await this.#wireChannelId(service, channel),
+      ),
+    );
+  };
   setAutomaticCheckin: IProviderAccountService["setAutomaticCheckin"] = async (id, enabled) =>
-    (await this.#ready).setAutomaticCheckin(id, enabled);
-  getQuota: IProviderAccountService["getQuota"] = async (id, force) =>
-    (await this.#ready).getQuota(id, force);
+    projectCanonicalView(await (await this.#ready).setAutomaticCheckin(id, enabled));
+  getQuota: IProviderAccountService["getQuota"] = async (id, force) => {
+    const quota = await (await this.#ready).getQuota(id, force);
+    const channelId = quota.channelId && normalizeProviderAuthChannelId(quota.channelId);
+    return channelId === quota.channelId ? quota : { ...quota, channelId };
+  };
   removeAccount: IProviderAccountService["removeAccount"] = async (id) =>
-    (await this.#ready).removeAccount(id);
+    projectCanonicalView(await (await this.#ready).removeAccount(id));
   setAccountEnabled: IProviderAccountService["setAccountEnabled"] = async (id, enabled) =>
-    (await this.#ready).setAccountEnabled(id, enabled);
+    projectCanonicalView(await (await this.#ready).setAccountEnabled(id, enabled));
   readonly readAccounts = async () =>
     (await this.getView()).accounts.map((account) => ({
       ...account,
       models: account.models.map((model) => ({ ...model, baseURL: "https://oauth.invalid/v1" })),
     }));
   channelName(id: string): string {
+    id = normalizeProviderAuthChannelId(id);
     return this.#channelNames.get(id) ?? id;
   }
   async resolveRequestAuth(
@@ -246,6 +280,8 @@ export class RemoteProviderAccounts implements IProviderAccountService {
     sessionId?: string,
     routingInvocation?: RoutingInvocation,
   ) {
+    // 远端先按公开目录筛资格；旧渠道若直到本机 owner 才迁移，会在 ticket 签发前被误拒绝。
+    channelId = normalizeProviderAuthChannelId(channelId);
     const service = await this.#ready;
     const capabilities = await service
       .getRoutingCapabilities?.()
@@ -284,4 +320,34 @@ export class RemoteProviderAccounts implements IProviderAccountService {
     this.#transport.dispose();
     this.#emitter.dispose();
   }
+}
+
+function projectCanonicalAuthorization(view: ProviderAuthorization): ProviderAuthorization {
+  const channelId = normalizeProviderAuthChannelId(view.channelId);
+  return channelId === view.channelId ? view : { ...view, channelId };
+}
+
+/** 仅投影 owner 已发布的公开事实；同一连接和渠道去重时以新名称条目为准。 */
+function projectCanonicalView(view: ProviderAccountView): ProviderAccountView {
+  if (
+    !view.channels.some((channel) => channel.id === "agy-cli") &&
+    !view.accounts.some((account) => account.channelId === "agy-cli")
+  )
+    return view;
+  const channels = new Map<string, ProviderAccountView["channels"][number]>();
+  for (const channel of view.channels) {
+    const id = normalizeProviderAuthChannelId(channel.id);
+    if (!channels.has(id) || id === channel.id)
+      channels.set(id, id === channel.id ? channel : { ...channel, id, name: "Antigravity CLI" });
+  }
+  const accounts = new Map<string, ProviderAccountView["accounts"][number]>();
+  for (const account of view.accounts) {
+    const channelId = normalizeProviderAuthChannelId(account.channelId);
+    if (!accounts.has(account.connectionId) || channelId === account.channelId)
+      accounts.set(
+        account.connectionId,
+        channelId === account.channelId ? account : { ...account, channelId },
+      );
+  }
+  return { ...view, channels: [...channels.values()], accounts: [...accounts.values()] };
 }

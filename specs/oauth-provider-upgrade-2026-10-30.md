@@ -1,6 +1,6 @@
 # OAuth 生命周期、计费路径和插件升级
 
-> 当前状态：旧 `antigravity` HTTP 渠道已按 [移除规范](./antigravity-http-removal.md) 删除；Gemini CLI 与 `agy-cli` 保留。下文涉及旧 HTTP 渠道的规则和验证仅作为历史记录，不再表示现有功能。
+> 当前状态：旧 `antigravity` HTTP 渠道已按 [移除规范](./antigravity-http-removal.md) 删除；Gemini CLI 与 `antigravity-cli` 保留（原 `agy-cli`，见 [重命名规范](./antigravity-cli-channel-rename.md)）。下文涉及旧 HTTP 渠道的规则和验证仅作为历史记录，不再表示现有功能。
 
 ## 范围与来源
 

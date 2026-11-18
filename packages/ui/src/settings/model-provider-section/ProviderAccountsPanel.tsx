@@ -17,7 +17,7 @@ import {
 
 const channelDescriptions: Readonly<Record<string, string>> = {
   gemini: "geminiChannel",
-  "agy-cli": "agyCliChannel",
+  "antigravity-cli": "antigravityCliChannel",
 };
 
 /** 渠道卡只打开管理窗，不把授权表单追加到长列表底部。 */

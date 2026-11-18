@@ -1,4 +1,5 @@
 import type { AuthWireProtocol } from "@lcode/provider-node";
+import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-identity";
 import type { RoutingInvocation } from "@lcode/shared";
 import type { ProviderAccountScheduler } from "./providerAccountScheduler.js";
 import type { ProviderAccountStorage } from "./providerAccountStorage.js";
@@ -23,6 +24,8 @@ export async function resolveProviderAccountRequestAuth(
   sessionId?: string,
   invocation?: RoutingInvocation,
 ) {
+  // 准入前统一名称，保证旧历史选择与新请求复用同一个 owner 和会话绑定。
+  channelId = normalizeProviderAuthChannelId(channelId);
   const enabled = await routing.requireCapability(channelId, invocation);
   const selectedProtocol = resolveProviderAccountRoutes(
     await storage.read(),

@@ -26,6 +26,7 @@ import {
 } from "./config/index.js";
 import { resolveOwnedOrder } from "./owned-order.js";
 import type { AccountProviderStates } from "./account-provider-state.js";
+import { normalizeProviderAuthConfig } from "./provider-auth-config-migration.js";
 
 export type RegistryZhipuAccountAccessConfig = ZhipuAccountAccessConfig &
   z.infer<typeof completeZhipuAccountAccessDataSchema>;
@@ -208,6 +209,24 @@ export interface ProviderConfigResolution {
 
 export class ProviderConfigResolver {
   resolve(input: ProviderConfigResolverInput): ProviderConfigResolution {
+    // 个人覆盖和缓存可能来自旧版本；统一后再叠加，不能按两个 key 发布同一 CLI 账号池。
+    const personal = normalizeProviderAuthConfig({
+      providers: input.personalProviders,
+      models: input.personalModels,
+      providerOrder: input.personalProviderOrder,
+    });
+    const account = normalizeProviderAuthConfig({
+      providers: input.accountProviders,
+      models: input.accountModelRules ?? ModelConfigRules.empty(),
+    });
+    input = {
+      ...input,
+      personalProviders: personal.providers,
+      personalModels: personal.models,
+      personalProviderOrder: personal.providerOrder,
+      accountProviders: account.providers,
+      accountModelRules: account.models,
+    };
     const accountProviders = new ProviderConfigMap(
       input.accountProviders
         .entries()

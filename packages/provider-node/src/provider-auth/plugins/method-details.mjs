@@ -10,7 +10,7 @@ const local = {
   zai: { index: 2, source: "ZCode app's Z.AI account", fallback: true },
 };
 export function methodDetails(channel, index, method) {
-  if (channel === "agy-cli")
+  if (channel === "antigravity-cli")
     return {
       kind: index === 0 ? "local" : "browser",
       description:

@@ -39,7 +39,7 @@ test("retired Antigravity is absent from the production channel registry", () =>
     false,
   );
   assert.ok(PROVIDER_AUTH_CHANNELS.some((channel) => channel.id === "gemini"));
-  assert.ok(PROVIDER_AUTH_CHANNELS.some((channel) => channel.id === "agy-cli"));
+  assert.ok(PROVIDER_AUTH_CHANNELS.some((channel) => channel.id === "antigravity-cli"));
 });
 
 test("legacy encrypted account cannot refresh, route or reappear after backup restore", async (t) => {
@@ -81,7 +81,7 @@ test("legacy encrypted account cannot refresh, route or reappear after backup re
   const view = await service.getView();
   assert.deepEqual(
     view.accounts.map((a) => a.channelId),
-    ["gemini", "agy-cli"],
+    ["gemini", "antigravity-cli"],
   );
   assert.equal(calls.includes("antigravity"), false);
   await assert.rejects(
@@ -122,7 +122,7 @@ test("legacy encrypted account cannot refresh, route or reappear after backup re
   await backup.replaceBackupAccounts(initial);
   assert.deepEqual(
     (await service.getView()).accounts.map((a) => a.channelId),
-    ["gemini", "agy-cli"],
+    ["gemini", "antigravity-cli"],
   );
   assert.equal(calls.includes("antigravity"), false);
 });

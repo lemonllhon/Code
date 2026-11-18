@@ -1,0 +1,60 @@
+# Antigravity CLI 渠道标识统一
+
+## 产品规则
+
+- LCode 唯一公开 CLI 渠道为 `antigravity-cli`，名称为 `Antigravity CLI`，Provider ID 为 `oauth:antigravity-cli`。渠道列表、授权、模型目录、执行与用量展示使用新名称。
+- 已发布的 `agy-cli` / `oauth:agy-cli` 作为兼容输入解析到新渠道，不产生第二张渠道卡片。旧账号的 connectionId、凭据、generation、routingEpoch 和 provider-session-bound 会话身份保持不变，不要求重新登录。
+- 旧 HTTP 渠道 `antigravity` / `oauth:antigravity` 继续退役，不迁移到 CLI。显式存在的同名自定义 API Provider 优先按其原配置解析。
+- 真正运行的可执行文件仍为 `agy`；上游包名、vendor 路径与版本锁、私有执行端点、既有诊断错误码不属于此次重命名范围。
+
+## 状态所有者与接口
+
+账号仍由 ProviderAccounts / ProviderAccountStorage 唯一持有。账号 schema 读取旧渠道时规范化，后续现有事务写入新 ID；不另建凭据副本。授权和请求准入在进入账号 owner 前解析兼容输入，调度器仅建立一个渠道池。备份读取、恢复共用账号 schema。
+
+RemoteProviderAccounts 同样在公开投影与输入边界使用 canonical ID。与旧版本 Host 连接时，仅依据当前 attachment 原始 getView 公布的渠道反解 wire ID；新 ID 优先，仅旧 Host 只发布旧名时发送旧名。映射不另建账号池，不修改连接绑定或 relay 协议，不把上一个 attachment 的名称映射用于重连后的执行。
+
+名称映射读取完成后、relay.open 前再次检查请求取消，取消期间返回的旧读取结果不能发起模型 POST。桌面 continuous 与手机 replayable 均复用原 Host、attachment 和事件顺序，重命名不创建新运行时或重放路径。
+
+远端 RemoteProviderAccounts 在本地资格筛选和 ticket 签发前规范化旧渠道；授权、渠道签到与名称查询复用相同映射。Relay 继续只转发已有严格协议给原账号 owner，不新增路由状态、凭据副本或协议字段。
+
+连接仍使用旧名称的 Host 时，远端公开 view 规范化渠道与账号，重复渠道以 canonical 条目优先；真实执行、授权和签到根据当前 attachment 的原始渠道列表选择其支持的 wire ID。该映射仅派生自 owner 的公开 view，不增加协议字段或持久化副本；重连后使用新 attachment 的渠道事实，流和用量反馈仍保留原 owner。
+
+配置 codec 与 resolver 在覆盖合并前统一 OAuth access 与其 Provider key；新旧配置并存时新 key 优先，保留自定义 API Provider。公开纯函数 `normalizeProviderAuthChannelId` / `normalizeOAuthProviderId` 只识别已发布旧 CLI 名称，调用方在 Provider 查询边界先尊重显式自定义身份。选择解析将历史 ID 映射为当前执行选择，不改历史会话事实；Registry 和临时模型探测复用同一兼容查询规则。用量账本不改写，在查询聚合与筛选边界合并旧、新 CLI ID。
+
+个人配置文件的读取、规范化写回与轮询共用同一迁移函数：同时处理 Provider key、OAuth access.channelId、精确智能/手动模型规则、顺序与默认选择。新旧 key 并存时采用新规则的同模型配置，旧 Provider 的缺失字段可补齐；显式非 OAuth 同名 Provider 保持原身份。每供应商 saveGeneration sidecar 与配置使用相同身份映射，保留原代次值，重命名本身不产生新的鉴权失效代次。
+
+用量仅在账本 `auth_channel_id` 明确为旧或新 CLI 渠道时合并对应 Provider 身份。缺少该 OAuth 事实的同名自定义 API 保留原 Provider ID 与未知渠道，不并入 CLI。新 ID 筛选仅匹配当前 CLI 身份；旧 ID 筛选同时包含兼容 CLI 与原同名 API，结果仍分组保留各自身份。旧 HTTP `oauth:antigravity` 用量保持原样。
+
+```mermaid
+sequenceDiagram
+  participant Input as 旧配置/历史选择/授权请求
+  participant Boundary as 兼容解析边界
+  participant Owner as ProviderAccounts/Registry
+  participant Worker as 插件 Worker
+  participant CLI as agy 进程
+  Input->>Boundary: agy-cli / oauth:agy-cli
+  Boundary->>Owner: antigravity-cli / oauth:antigravity-cli
+  Owner->>Worker: 原 connectionId 与会话绑定
+  Worker->>CLI: 使用现有 agy 与 MCP 桥接
+  CLI-->>Owner: 当前模型、执行结果
+```
+
+## 验收与回归
+
+1. 渠道列表仅出现 `antigravity-cli`；Gemini 和退役 HTTP 行为不变。
+2. 新 ID 可授权、列模型、执行；旧 ID 作为兼容输入走同一驱动，包含 Worker 会话隔离。
+3. 旧加密账号、备份恢复、再次授权不重复账号，不改变连接/凭据身份；新旧请求共用池和绑定。
+4. 旧个人配置、默认模型和历史选择可继续执行，新旧配置并存去重，自定义 API Provider 不误迁移。
+5. 新旧用量归为同一渠道，筛选包含两者，不改账本记录。
+6. 设置、模型选择和授权依赖诊断展示新名称；真实 CLI 缺失仍提示缺少 `agy`。
+7. 本地/远程都接受旧、新输入；新客户端连接旧 Host 时仍可授权、诊断和发送，公开 view 不出现重复 CLI 渠道，重连继续遵守原 attachment 代次防护。
+
+## 验证记录
+
+- 固定 Node 24.21.0 / pnpm 10.34.6。工作区 freshness 在线拉取遇连接中断；`--no-fetch` 基于已有 origin/main 检查，分支 ahead 5 / behind 0。未修改上游版本或 vendor 源码。
+- `pnpm typecheck`、`pnpm lint`、`pnpm fmt:check`、`pnpm architecture:check --changed` 通过，架构 0 新增违规。
+- `pnpm test:provider-routing`：计时 44/44；功能 1717 通过、1 跳过（Windows 不执行 POSIX 原生场景）。新增账号、配置迁移、历史选择和临时探测回归已纳入该入口。
+- 最终 Worker、原生渠道退役与构建生成物回归 26/26；用量真实 SQLite 套件 11/11。CLI adapters 单独类型检查和定向 Lint、格式检查通过。
+- 授权设置桌面中文/手机英文 E2E 2/2；远端模型发送 E2E 9/9，覆盖新名称、授权准备诊断、首发/续发。
+- 最终本地/远程 Relay 与服务端 attachment 回归 36/36，包含旧 Host 名称互通、重连、取消期间零模型派发。改名后的账号、配置、选择与退役渠道边界专项 17/17。
+- Worker 与第三方清单重新生成。此次不推送、不发布，不替换已安装客户端。

@@ -49,7 +49,7 @@ export async function fetchPluginModel({
   }
   const sessionID = headers.get("x-lcode-session-id");
   headers.delete("x-lcode-session-id");
-  if (channel === "agy-cli") {
+  if (channel === "antigravity-cli") {
     // ACP 会话只使用原 Host 的 workspace / remote / session 关联；不按提示词猜会话。
     for (const key of [
       "x-magpie-session",

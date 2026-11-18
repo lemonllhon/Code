@@ -442,6 +442,179 @@ test("enhanced relay negotiates capabilities, returns the actual strategy and se
   );
 });
 
+test("remote legacy Antigravity CLI requests use the canonical account and relay identity", async (t) => {
+  const f = await fixture(t);
+  const attempt = await f.remote.startAuthorization({
+    channelId: "antigravity-cli",
+    methodId: "login",
+  });
+  await f.remote.completeAuthorization(attempt.attemptId, "fixture");
+  const auth = await resolveAuth(f.remote, "agy-cli", "fixture-model");
+  const index = PROVIDER_AUTH_CHANNELS.findIndex((channel) => channel.id === "antigravity-cli");
+  const response = await fetch(`${auth.baseURL}${paths[index % 3]}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({ model: "fixture-model", stream: true }),
+  });
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /"channel":"antigravity-cli"/u);
+  assert.deepEqual(f.calls, ["antigravity-cli"]);
+  const view = await f.remote.getView();
+  assert.equal(view.accounts.length, 1);
+  assert.equal(view.accounts[0]?.channelId, "antigravity-cli");
+  assert.equal(f.remote.channelName("agy-cli"), "Antigravity CLI");
+});
+
+test("remote public channel commands normalize legacy CLI IDs before owner delegation", async (t) => {
+  const f = await fixture(t);
+  f.detachProxy();
+  const inputs: string[] = [];
+  f.remote.attach({
+    ...f.source.service,
+    startAuthorization: (input) => {
+      inputs.push(input.channelId);
+      return f.source.service.startAuthorization(input);
+    },
+    checkinAll: (channel) => {
+      inputs.push(channel ?? "all");
+      return f.source.service.checkinAll(channel);
+    },
+  });
+  const attempt = await f.remote.startAuthorization({ channelId: "agy-cli", methodId: "login" });
+  assert.equal(attempt.channelId, "antigravity-cli");
+  await f.remote.completeAuthorization(attempt.attemptId, "fixture");
+  await f.remote.checkinAll("agy-cli");
+  await f.remote.checkinAll();
+  assert.deepEqual(inputs, ["antigravity-cli", "antigravity-cli", "all"]);
+});
+
+test("new remote CLI identity interoperates with a Host that advertises only the legacy wire channel", async (t) => {
+  const f = await fixture(t);
+  f.detachProxy();
+  const inputs: string[] = [];
+  const legacyView = (view: Awaited<ReturnType<typeof f.local.getView>>) => ({
+    ...view,
+    channels: view.channels.map((channel) =>
+      channel.id === "antigravity-cli"
+        ? { ...channel, id: "agy-cli", name: "Antigravity (local agy CLI)" }
+        : channel,
+    ),
+    accounts: view.accounts.map((account) =>
+      account.channelId === "antigravity-cli" ? { ...account, channelId: "agy-cli" } : account,
+    ),
+  });
+  f.remote.attach({
+    ...f.source.service,
+    getView: async () => legacyView(await f.local.getView()),
+    onDidChange: (listener) => f.source.service.onDidChange((view) => listener(legacyView(view))),
+    startAuthorization: async (input) => {
+      inputs.push(input.channelId);
+      assert.equal(input.channelId, "agy-cli");
+      const result = await f.source.service.startAuthorization({
+        ...input,
+        channelId: "antigravity-cli",
+      });
+      return { ...result, channelId: "agy-cli" };
+    },
+    checkinAll: (channel) => {
+      inputs.push(channel ?? "all");
+      assert.equal(channel, "agy-cli");
+      return f.source.service.checkinAll("antigravity-cli").then(legacyView);
+    },
+    open: (input) => {
+      inputs.push(input.channelId);
+      assert.equal(input.channelId, "agy-cli");
+      return f.source.service.open({ ...input, channelId: "antigravity-cli" });
+    },
+  });
+  const attempt = await f.remote.startAuthorization({
+    channelId: "antigravity-cli",
+    methodId: "login",
+  });
+  assert.equal(attempt.channelId, "antigravity-cli");
+  await f.remote.completeAuthorization(attempt.attemptId, "fixture");
+  const view = await f.remote.checkinAll("antigravity-cli");
+  assert.equal(view.accounts[0]?.channelId, "antigravity-cli");
+  assert.equal(
+    view.channels.some((channel) => channel.id === "agy-cli"),
+    false,
+  );
+  assert.equal(
+    view.channels.find((channel) => channel.id === "antigravity-cli")?.name,
+    "Antigravity CLI",
+  );
+  const auth = await resolveAuth(f.remote, "antigravity-cli", "fixture-model");
+  const index = PROVIDER_AUTH_CHANNELS.findIndex((channel) => channel.id === "antigravity-cli");
+  const response = await fetch(`${auth.baseURL}${paths[index % 3]}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({ model: "fixture-model", stream: true }),
+  });
+  assert.equal(response.status, 200);
+  await response.text();
+  assert.deepEqual(inputs, ["agy-cli", "agy-cli", "agy-cli"]);
+});
+
+test(
+  "cancellation while resolving a relay wire channel never dispatches the model request",
+  { timeout: 10000 },
+  async (t) => {
+    const f = await fixture(t);
+    const attempt = await f.local.startAuthorization({
+      channelId: "antigravity-cli",
+      methodId: "login",
+    });
+    await f.local.completeAuthorization(attempt.attemptId, "fixture");
+    f.detachProxy();
+    let holdView = false;
+    let opens = 0;
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const viewResolved = deferred<void>();
+    const cancelled = deferred<void>();
+    f.remote.attach({
+      ...f.source.service,
+      getView: async () => {
+        if (holdView) {
+          entered.resolve();
+          await release.promise;
+        }
+        const view = await f.local.getView();
+        if (holdView) viewResolved.resolve();
+        return view;
+      },
+      cancel: async (id) => {
+        cancelled.resolve();
+        await f.source.service.cancel(id);
+      },
+      open: (input) => {
+        opens++;
+        return f.source.service.open(input);
+      },
+    });
+    const auth = await resolveAuth(f.remote, "antigravity-cli", "fixture-model");
+    holdView = true;
+    const controller = new AbortController();
+    const index = PROVIDER_AUTH_CHANNELS.findIndex((channel) => channel.id === "antigravity-cli");
+    const response = fetch(`${auth.baseURL}${paths[index % 3]}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${auth.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: "fixture-model", stream: true }),
+      signal: controller.signal,
+    });
+    const rejected = assert.rejects(response, /abort/i);
+    await entered.promise;
+    controller.abort();
+    await cancelled.promise;
+    release.resolve();
+    await rejected;
+    await viewResolved.promise;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(opens, 0);
+    assert.equal(f.calls.length, 0);
+  },
+);
+
 test("remote check-in and automatic settings call the original account owner and project no credentials", async (t) => {
   const f = await fixture(t);
   const attempt = await f.local.startAuthorization({ channelId: "workbuddy", methodId: "login" });

@@ -13,7 +13,7 @@ const providers: Readonly<Record<string, string>> = {
   "chatgpt-api": "ChatGPT",
   copilot: "GitHub",
   gemini: "Google",
-  "agy-cli": "Antigravity CLI（agy）",
+  "antigravity-cli": "Antigravity CLI（agy）",
   claude: "Claude Code",
   cline: "Cline",
   "commandcode-plan": "Command Code",
@@ -114,11 +114,11 @@ export function localizeAuthorizationChannel(
       let label = method.label;
       let description = method.description;
       const has = (key: string) => method.fields?.some((field) => field.key === key);
-      if (channel.id === "agy-cli")
+      if (channel.id === "antigravity-cli")
         return {
           ...method,
-          label: copy(intl, `agy-cli.${method.id}.label`),
-          description: copy(intl, "agy-cli.description"),
+          label: copy(intl, `antigravity-cli.${method.id}.label`),
+          description: copy(intl, "antigravity-cli.description"),
         };
       if (channel.id === "dumate")
         return {

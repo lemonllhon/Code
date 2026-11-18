@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { createPluginAuthFixtureDriver } from "../plugins.js";
 import type { AuthGrant, AuthDriverContext } from "../driver.js";
 
-async function setup(t: import("node:test").TestContext) {
+async function setup(t: import("node:test").TestContext, channel = "antigravity-cli") {
   const root = await mkdtemp(join(tmpdir(), "lcode-agy 测试-"));
   const script = join(root, "fake-agy.mjs");
   await copyFile(new URL("./agy-cli-fixture.mjs", import.meta.url), script);
@@ -56,7 +56,8 @@ async function setup(t: import("node:test").TestContext) {
     read: async () => grant,
     write: async () => assert.fail("no grant writes in inference"),
   };
-  let driver = createPluginAuthFixtureDriver("agy-cli", "http://127.0.0.1:1", undefined, root)!;
+  let driver = createPluginAuthFixtureDriver(channel, "http://127.0.0.1:1", undefined, root)!;
+  assert.ok(driver, `${channel} must resolve to the bundled Antigravity CLI driver`);
   t.after(async () => {
     await driver.dispose?.();
     assert.deepEqual(
@@ -95,7 +96,7 @@ async function setup(t: import("node:test").TestContext) {
     },
     restart: async () => {
       await driver.dispose?.();
-      driver = createPluginAuthFixtureDriver("agy-cli", "http://127.0.0.1:1", undefined, root)!;
+      driver = createPluginAuthFixtureDriver(channel, "http://127.0.0.1:1", undefined, root)!;
     },
   };
 }
@@ -213,27 +214,37 @@ test(
   },
 );
 
-test(
-  "agy production Worker: identical prompts in two Host sessions stay isolated",
-  { timeout: 25000 },
-  async (t) => {
-    const f = await setup(t);
-    const messages = [{ role: "user", content: "You are Codex, an agent based on GPT-6. hello" }];
-    for (const key of ["workspace-A/remote-A/session", "workspace-B/remote-B/session"]) {
-      const response = await f.driver.fetch(f.request(messages), {
-        ...f.context,
-        requestSessionKey: key,
-      });
-      assert.equal(response.status, 200, await response.clone().text());
-      await response.text();
-    }
-    const prompts = (await f.calls()).filter((c) => c.method === "session/prompt");
-    assert.equal(prompts.length, 2);
-    assert.equal(new Set(prompts.map((c) => c.params.sessionId)).size, 2);
-    for (const prompt of prompts)
-      assert.match(JSON.stringify(prompt.params), /You are Codex, an agent based on GPT-6/);
-  },
-);
+for (const channel of ["antigravity-cli", "agy-cli"])
+  test(
+    `${channel} production Worker: identical prompts in two Host sessions stay isolated`,
+    { timeout: 25000 },
+    async (t) => {
+      const f = await setup(t, channel);
+      assert.deepEqual(
+        (await f.driver.methods()).map((method) => method.kind),
+        ["local", "browser", "browser"],
+      );
+      assert.ok(
+        (await f.driver.modelCatalog!(f.context)).models.some(
+          (model) => model.id === "gemini-fixture",
+        ),
+      );
+      const messages = [{ role: "user", content: "You are Codex, an agent based on GPT-6. hello" }];
+      for (const key of ["workspace-A/remote-A/session", "workspace-B/remote-B/session"]) {
+        const response = await f.driver.fetch(f.request(messages), {
+          ...f.context,
+          requestSessionKey: key,
+        });
+        assert.equal(response.status, 200, await response.clone().text());
+        await response.text();
+      }
+      const prompts = (await f.calls()).filter((c) => c.method === "session/prompt");
+      assert.equal(prompts.length, 2);
+      assert.equal(new Set(prompts.map((c) => c.params.sessionId)).size, 2);
+      for (const prompt of prompts)
+        assert.match(JSON.stringify(prompt.params), /You are Codex, an agent based on GPT-6/);
+    },
+  );
 
 test(
   "agy production Worker: cancellation interrupts waiting without another prompt",

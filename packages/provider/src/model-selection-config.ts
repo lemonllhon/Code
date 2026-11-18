@@ -1,4 +1,5 @@
 import {
+  resolveRegistryProviderId,
   validateModelSelectionOptions,
   type ModelSelection,
   type ProviderRegistryView,
@@ -62,8 +63,9 @@ export function completeNewModelSelection(
   selection: ModelSelection,
   defaults: { readonly speed?: "highest" } = {},
 ): ModelSelection | undefined {
+  const providerId = resolveRegistryProviderId(registry, selection.providerId);
   const model = registry.providers
-    .find((provider) => provider.providerId === selection.providerId)
+    .find((provider) => provider.providerId === providerId)
     ?.models.find((candidate) => candidate.modelId === selection.modelId);
   const reasoningLevel = model?.config.optionSpecs.reasoningLevel.values.at(-1);
   if (!model || !reasoningLevel) return undefined;
@@ -72,7 +74,7 @@ export function completeNewModelSelection(
       ? model.config.optionSpecs.speed?.values.at(-1)
       : model.config.optionSpecs.speed?.values[0];
   return {
-    providerId: selection.providerId,
+    providerId,
     modelId: selection.modelId,
     options: { reasoningLevel, ...(speed ? { speed } : {}) },
   };
@@ -84,8 +86,9 @@ export function resolveModelSelectionSpeed(
   selection: ModelSelection,
   parent?: ModelSelection,
 ): ModelSelection {
+  const providerId = resolveRegistryProviderId(registry, selection.providerId);
   const model = registry.providers
-    .find((provider) => provider.providerId === selection.providerId)
+    .find((provider) => provider.providerId === providerId)
     ?.models.find((model) => model.modelId === selection.modelId);
   if (!model) return selection;
   const values = model.config.optionSpecs.speed?.values;
@@ -103,10 +106,10 @@ export function resolveModelSelectionSpeed(
       : (values?.find((value) => value === aliases[requested ?? ""]) ??
         values?.find((value) => value === "standard" || value === "default") ??
         values?.[0]);
-  if (speed === selection.options?.speed) return selection;
+  if (speed === selection.options?.speed && providerId === selection.providerId) return selection;
   const options = { ...selection.options, ...(speed === undefined ? {} : { speed }) };
   if (speed === undefined) delete options.speed;
-  return { ...selection, options };
+  return { ...selection, providerId, options };
 }
 
 /**
@@ -118,8 +121,9 @@ export function normalizeModelSelection(
   registry: ModelSelectionCompletionView,
   selection: ModelSelection,
 ): ModelSelection | undefined {
+  const providerId = resolveRegistryProviderId(registry, selection.providerId);
   const model = registry.providers
-    .find((provider) => provider.providerId === selection.providerId)
+    .find((provider) => provider.providerId === providerId)
     ?.models.find((candidate) => candidate.modelId === selection.modelId);
   if (!model) return undefined;
   const values = model.config.optionSpecs.reasoningLevel.values;
@@ -127,15 +131,14 @@ export function normalizeModelSelection(
   const reasoningValid = reasoningLevel !== undefined && values.includes(reasoningLevel);
   if (reasoningValid) return resolveModelSelectionSpeed(registry, selection);
   return {
-    providerId: selection.providerId,
+    providerId,
     modelId: selection.modelId,
   };
 }
 
 function isSelectable(registry: ProviderRegistryView, selection: ModelSelection): boolean {
-  const provider = registry.providers.find(
-    (candidate) => candidate.providerId === selection.providerId,
-  );
+  const providerId = resolveRegistryProviderId(registry, selection.providerId);
+  const provider = registry.providers.find((candidate) => candidate.providerId === providerId);
   if (provider?.config.visibility === "hidden") return false;
   const model = provider?.models.find((candidate) => candidate.modelId === selection.modelId);
   if (!model) return false;

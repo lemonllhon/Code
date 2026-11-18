@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import {
   ModelConfigRules,
   ProviderConfigMap,
+  normalizeProviderAuthConfig,
+  normalizeProviderAuthSaveGenerations,
   type PersonalProviderConfigRepository,
   type ProviderConfigLayerSnapshot,
   type ProviderConfigLayerUpdate,
@@ -91,7 +93,7 @@ export class NodePersonalProviderConfigRepository implements PersonalProviderCon
     try {
       const snapshot = await withFileLock(this.#filePath, async () => {
         const current = await this.#readLocked();
-        const next = transform(current);
+        const next = normalizeProviderAuthConfig(transform(current));
         const update = Object.freeze({
           providers: next.providers,
           models: next.models,
@@ -325,7 +327,11 @@ function snapshotFromUpdate(
   const content = JSON.stringify(encodeProviderConfigFile(update));
   return Object.freeze({
     revision: createHash("sha256").update(content).digest("hex"),
-    ...(saveGenerations === undefined ? {} : { saveGenerations }),
+    ...(saveGenerations === undefined
+      ? {}
+      : {
+          saveGenerations: normalizeProviderAuthSaveGenerations(saveGenerations, update.providers),
+        }),
     providers: update.providers,
     models: update.models,
     // 修复依据：文件 codec 已保存列表，但旧手工快照漏字段，导入后 UI 为空且下一写入丢失列表。

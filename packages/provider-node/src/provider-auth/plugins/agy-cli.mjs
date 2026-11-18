@@ -60,6 +60,9 @@ export async function createAgyCliPlugin(input = {}) {
     process.env.LCODE_AGY_MCP_SERVER = script;
     const { AntigravityBridgePlugin } = await import("../vendor/agy-cli/index.mjs.source");
     const hooks = await AntigravityBridgePlugin();
+    // 仅适配 LCode 的公开渠道；上游包、账号目录和真正的 agy 可执行文件保持原身份。
+    hooks.auth.provider = "antigravity-cli";
+    hooks.provider.id = "antigravity-cli";
     const methods = hooks.auth.methods;
     const current = async (getAuth) => {
       await requireCli();
@@ -138,8 +141,8 @@ export async function createAgyCliPlugin(input = {}) {
     };
     hooks.config = async (config) => {
       config.provider ??= {};
-      config.provider["agy-cli"] = {
-        name: "Antigravity (local agy CLI)",
+      config.provider["antigravity-cli"] = {
+        name: "Antigravity CLI",
         npm: "@ai-sdk/anthropic",
         api: baseURL,
         models: {},

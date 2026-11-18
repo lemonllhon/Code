@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-identity";
 import type { AuthDriver, AuthDriverFactory } from "@lcode/provider-node";
 import {
   providerAccountModelSchema,
@@ -36,7 +37,7 @@ export const PROVIDER_AUTH_CHANNELS = [
   ["chatgpt-api", "ChatGPT API"],
   ["copilot", "GitHub Copilot"],
   ["gemini", "Google Gemini CLI"],
-  ["agy-cli", "Antigravity (local agy CLI)"],
+  ["antigravity-cli", "Antigravity CLI"],
   ["claude", "Claude Code"],
   ["cline", "Cline"],
   ["commandcode-plan", "Command Code"],
@@ -64,7 +65,8 @@ export const modelSchema = providerAccountModelSchema
 export const accountSchema = z
   .object({
     connectionId: z.string().uuid(),
-    channelId: z.string(),
+    // 读取与事务写入共用同一身份，避免旧账号进入第二个调度池或再次授权时重复连接。
+    channelId: z.string().transform(normalizeProviderAuthChannelId),
     displayName: z.string(),
     enabled: z.boolean(),
     generation: z.number().int(),

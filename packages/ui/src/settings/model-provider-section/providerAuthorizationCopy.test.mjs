@@ -18,6 +18,32 @@ const intl = (messages) => ({
 });
 const chinese = /[\u3400-\u9fff]/u;
 
+test("Antigravity CLI copy uses the renamed channel and preserves real agy method contracts", () => {
+  const channel = {
+    id: "antigravity-cli",
+    name: "Antigravity CLI",
+    methods: [
+      { id: "0", label: "Import current agy sign-in", kind: "local", type: "oauth" },
+      { id: "1", label: "Sign in to agy with Google", kind: "browser", type: "oauth" },
+      { id: "2", label: "Add another Google account", kind: "browser", type: "oauth" },
+    ],
+  };
+  const localized = localizeAuthorizationChannel(channel, "zh-CN", intl(zhCN));
+  assert.equal(localized.id, "antigravity-cli");
+  assert.equal(localized.name, "Antigravity CLI");
+  assert.deepEqual(
+    localized.methods.map(({ id, kind, type }) => ({ id, kind, type })),
+    channel.methods.map(({ id, kind, type }) => ({ id, kind, type })),
+  );
+  assert.deepEqual(
+    localized.methods.map(({ label }) => label),
+    ["读取当前 agy 登录态", "使用 Google 登录 agy", "添加另一个 Google 账号"],
+  );
+  for (const method of localized.methods)
+    assert.match(method.description, /Antigravity CLI（agy）/u);
+  assert.equal(localizeAuthorizationChannel(channel, "en-US", intl(enUS)), channel);
+});
+
 for (const id of ["bigmodel", "zai", "grok", "qoder", "qoder-cn"])
   test(`${id} actual method labels distinguish the real authorization contracts`, async () => {
     const driver = await createAuthDriver(id);

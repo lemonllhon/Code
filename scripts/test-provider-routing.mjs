@@ -66,6 +66,8 @@ const files = process.argv.includes("--ui")
     )
       .flat()
       .concat(
+        "packages/provider/test/model-antigravity-cli-rename.test.ts",
+        "packages/provider-node/src/provider-auth-config-migration.test.ts",
         "packages/provider/test/model-inherited-speed.test.ts",
         "packages/ui/src/v4/composer/composerSubmissionConfig.test.ts",
         "apps/lcode-cli/packages/adapters/src/model/model-selection-speed.test.ts",

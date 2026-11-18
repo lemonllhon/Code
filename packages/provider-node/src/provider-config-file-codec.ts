@@ -7,6 +7,7 @@ import {
   parsePersonalProviderConfigMap,
   extractManualModelConfig,
   manualModelConfigSchema,
+  normalizeProviderAuthConfig,
   type ProviderConfigLayerUpdate,
 } from "@lcode/provider";
 
@@ -71,7 +72,7 @@ export function decodeProviderConfigFile(input: unknown): ProviderConfigLayerUpd
     version = nextVersion;
   }
   const parsed = storedProviderConfigSchema.parse(candidate);
-  return Object.freeze({
+  return normalizeProviderAuthConfig({
     providers: parsePersonalProviderConfigMap(parsed.config.providerConfigRules),
     models: parsePersonalModelConfigRules(
       normalizeLegacyManualRules(parsed.config.modelConfigRules),

@@ -254,8 +254,10 @@ retain the existing Host admission and single-attempt boundary. In particular,
 Trae enterprise rejection does not persist a switch to personal credits, and
 the Devin cancellation patch retains upstream quiet-read timeout handling.
 
-`agy-cli` 0.1.94 is a separate Antigravity channel using an already installed
-local `agy` executable through ACP. It offers current-sign-in import, explicit
+`antigravity-cli` (Antigravity CLI) uses the pinned upstream `agy-cli` 0.1.94
+package and an already installed local `agy` executable through ACP. The old
+LCode channel ID `agy-cli` remains a compatible input for existing connections;
+the channel list exposes only `antigravity-cli`. It offers current-sign-in import, explicit
 Google sign-in and an additional isolated account. Missing CLI is a dependency
 diagnosis. Model offers come from the selected account; account drift rejects
 subsequent operations. Host request-session keys isolate ACP sessions. LCode

@@ -1,6 +1,6 @@
 # OAuth 授权准备与方式契约修复
 
-> 当前状态：旧 `antigravity` HTTP 渠道已按 [移除规范](./antigravity-http-removal.md) 删除；Gemini CLI 与 `agy-cli` 保留。下文旧 HTTP 渠道的规则与验证为历史记录。
+> 当前状态：旧 `antigravity` HTTP 渠道已按 [移除规范](./antigravity-http-removal.md) 删除；Gemini CLI 与 `antigravity-cli` 保留（原 `agy-cli`，见 [重命名规范](./antigravity-cli-channel-rename.md)）。下文旧 HTTP 渠道的规则与验证为历史记录。
 
 承接 2026-11-04 全渠道检查。Grok / Claude 依赖厂商 CLI 是现有产品能力；缺少 CLI 属于准备条件未满足。保留 CLI 登录、续期及原账号隔离，不改用另一套 OAuth 客户端，也不自动下载、安装或执行安装脚本。
 

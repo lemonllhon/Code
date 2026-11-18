@@ -998,15 +998,15 @@ const enUS: Record<string, string> = {
     "Missing Claude Code CLI. Install it in this execution environment or set LCODE_CLAUDE_BIN to its existing executable path, then start authorization again.",
   "settings.oauth.agyCliRequired":
     "This method requires Antigravity CLI (agy) on the current Host. Install it, sign in, and retry.",
-  "settings.oauth.copy.agy-cli.0.label": "Import current agy sign-in",
+  "settings.oauth.copy.antigravity-cli.0.label": "Import current agy sign-in",
   "settings.oauth.agyBridgeRequired":
     "The Windows agy tool bridge requires the system .NET Framework compiler. Repair the Windows .NET Framework component, then retry.",
   "settings.oauth.agyKeyringRequired":
     "Cannot read the Linux agy keyring. Install libsecret's secret-tool on this Host, unlock the keyring, and ensure LCode and agy use the same user and D-Bus session. You can also use Add another Google account for an isolated sign-in.",
-  "settings.oauth.copy.agy-cli.description":
+  "settings.oauth.copy.antigravity-cli.description":
     "Requires Antigravity CLI (agy) on this Host. Calls this account's offered models through the real CLI. LCode does not install it automatically.",
-  "settings.oauth.copy.agy-cli.1.label": "Sign in to agy with Google",
-  "settings.oauth.copy.agy-cli.2.label": "Add another Google account",
+  "settings.oauth.copy.antigravity-cli.1.label": "Sign in to agy with Google",
+  "settings.oauth.copy.antigravity-cli.2.label": "Add another Google account",
   "settings.oauth.grokCliRequired":
     "Missing Grok Build CLI. Install it in this execution environment or set GROK_BIN_DIR to its existing binary directory, then start authorization again.",
   "settings.oauth.channelUnavailable": "This authorization channel is unavailable. Please retry.",
@@ -6933,7 +6933,7 @@ const enUS: Record<string, string> = {
   "chat.error.routing.bindingBlocked":
     "The account connection bound to this conversation is unavailable. Check whether the original account is enabled or has been reauthorized. Start a new conversation to use a new account connection.",
   "settings.oauth.geminiChannel": "Gemini Code Assist · Cloud API",
-  "settings.oauth.agyCliChannel": "Local Antigravity CLI · Requires agy",
+  "settings.oauth.antigravityCliChannel": "Local Antigravity CLI · Requires agy",
   "chat.error.routing.quota":
     "The connection has no available quota. Retry after its quota updates.",
   "chat.error.routing.dispatchUncertain":

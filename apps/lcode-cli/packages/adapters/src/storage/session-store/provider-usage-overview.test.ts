@@ -62,6 +62,70 @@ function fixture() {
   return db;
 }
 
+test("Antigravity CLI usage aliases merge OAuth facts without rewriting rows or same-ID API usage", async () => {
+  const db = fixture();
+  try {
+    const insert = db.prepare(
+      "insert into model_usage(id,logical_request_id,session_id,query_source,provider_id,auth_channel_id,account_connection_id,model_id,status,started_at,input_tokens,output_tokens,computed_total_tokens,usage_known) values(?,?,'a','main_turn',?,?,?,'cli-model','completed',?, ?,0,?,1)",
+    );
+    for (const [id, provider, channel, account, tokens] of [
+      ["cli-old", "oauth:agy-cli", "agy-cli", connections[0]!, 10],
+      ["cli-new", "oauth:antigravity-cli", "antigravity-cli", connections[0]!, 20],
+      ["cli-same-id-api", "oauth:agy-cli", null, null, 40],
+    ] as const)
+      insert.run(id, id, provider, channel, account, end - 1000, tokens, tokens);
+    const stored = db
+      .prepare("select id,provider_id,auth_channel_id from model_usage order by id")
+      .all();
+    const query = { range: "all" as const, since: 0, until: end, timeZone: "UTC" };
+    const current = await queryProviderUsage(db, {
+      ...query,
+      providerId: "oauth:antigravity-cli",
+      connectionId: connections[0],
+      limit: 1,
+      offset: 1,
+    });
+    assert.equal(current.summary.requestCount, 2);
+    assert.equal(current.summary.totalTokens, 30);
+    assert.equal(current.totalRequests, 2);
+    for (const groups of [
+      current.providers,
+      current.accounts,
+      current.models,
+      current.dailyModels!,
+    ]) {
+      assert.equal(groups.length, 1);
+      assert.equal(groups[0]!.providerId, "oauth:antigravity-cli");
+      assert.equal(groups[0]!.authChannelId, "antigravity-cli");
+      assert.equal(groups[0]!.requestCount, 2);
+    }
+    assert.equal(current.requests.length, 1);
+    assert.equal(current.requests[0]!.providerId, "oauth:antigravity-cli");
+    assert.equal(current.requests[0]!.authChannelId, "antigravity-cli");
+    assert.equal(current.requests[0]!.id, "cli-new");
+    const legacy = await queryProviderUsage(db, { ...query, providerId: "oauth:agy-cli" });
+    assert.equal(legacy.summary.requestCount, 3);
+    assert.equal(legacy.summary.totalTokens, 70);
+    assert.deepEqual(
+      legacy.providers.map((row) => [row.providerId, row.authChannelId, row.totalTokens]).sort(),
+      [
+        ["oauth:agy-cli", null, 40],
+        ["oauth:antigravity-cli", "antigravity-cli", 30],
+      ],
+    );
+    assert.equal(legacy.requests.find((row) => row.id === "cli-same-id-api")!.authChannelId, null);
+    const retired = await queryProviderUsage(db, { ...query, providerId: "oauth:antigravity" });
+    assert.equal(retired.providers[0]!.providerId, "oauth:antigravity");
+    assert.equal(retired.providers[0]!.authChannelId, "antigravity");
+    assert.deepEqual(
+      db.prepare("select id,provider_id,auth_channel_id from model_usage order by id").all(),
+      stored,
+    );
+  } finally {
+    db.close();
+  }
+});
+
 test("OAuth lifetime overview isolates API, counts a mixed turn once and retains deleted identities", async () => {
   const db = fixture();
   try {

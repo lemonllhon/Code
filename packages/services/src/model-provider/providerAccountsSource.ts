@@ -1,6 +1,7 @@
 import {
   ModelConfig,
   ModelConfigRules,
+  normalizeProviderAuthConfig,
   ProviderConfigMap,
   parseProviderConfig,
   type AccountProviderConfigSnapshot,
@@ -9,6 +10,7 @@ import {
 } from "@lcode/provider";
 import type { ProviderAccounts } from "./providerAccounts.js";
 import { mergeModelBilling, type AccountModelCatalog, type ModelBilling } from "@lcode/shared";
+import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-identity";
 import {
   createAuthModelOptionSpecs,
   type AuthModel,
@@ -16,7 +18,7 @@ import {
 } from "@lcode/provider-node";
 
 export function oauthProviderId(channelId: string): string {
-  return `oauth:${channelId}`;
+  return `oauth:${normalizeProviderAuthChannelId(channelId)}`;
 }
 export function createProviderAccountsSource(
   base: ProviderSource<AccountProviderConfigSnapshot> & {
@@ -27,7 +29,11 @@ export function createProviderAccountsSource(
   async function project(
     snapshot: AccountProviderConfigSnapshot,
   ): Promise<AccountProviderConfigSnapshot> {
-    let providers = snapshot.providers;
+    const normalized = normalizeProviderAuthConfig({
+      providers: snapshot.providers,
+      models: snapshot.modelRules ?? ModelConfigRules.empty(),
+    });
+    let providers = normalized.providers;
     // 缓存中的旧 OAuth 规则不能在渠道移除后重新出现；只按 access 清理，保留同名 API 供应商。
     const retiredIds = new Set(
       providers
@@ -53,12 +59,13 @@ export function createProviderAccountsSource(
       }
     >();
     for (const account of await accounts.readAccounts()) {
-      const id = oauthProviderId(account.channelId);
+      const channelId = normalizeProviderAuthChannelId(account.channelId);
+      const id = oauthProviderId(channelId);
       let pool = pools.get(id);
       if (!pool) {
         pool = {
-          channelId: account.channelId,
-          name: accounts.channelName(account.channelId),
+          channelId,
+          name: accounts.channelName(channelId),
           protocol: account.models[0]?.protocol ?? "openai-chat-completions",
           models: new Map(),
           billing: new Map(),
@@ -119,9 +126,9 @@ export function createProviderAccountsSource(
         });
     }
     const modelRules = new ModelConfigRules([
-      ...(snapshot.modelRules?.rules() ?? []).filter(
-        (rule) => !("providerId" in rule && retiredIds.has(rule.providerId)),
-      ),
+      ...normalized.models
+        .rules()
+        .filter((rule) => !("providerId" in rule && retiredIds.has(rule.providerId))),
       ...rules,
     ]);
     return {

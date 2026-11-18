@@ -7,7 +7,7 @@ const providers = [
   ["oauth:copilot", "GitHub Copilot"],
   ["oauth:workbuddy-ai", "WorkBuddy AI"],
   ["oauth:codex", "OpenAI Codex"],
-  ["oauth:agy-cli", "Antigravity (local agy CLI)"],
+  ["oauth:antigravity-cli", "Antigravity CLI"],
   ["oauth:workbuddy", "WorkBuddy"],
 ];
 

@@ -12,7 +12,7 @@ const { PROVIDER_AUTH_CHANNELS } =
 const channels = [];
 for (const id of [
   "gemini",
-  "agy-cli",
+  "antigravity-cli",
   "grok",
   "claude",
   "kiro",
@@ -21,10 +21,11 @@ for (const id of [
   "qoder",
   "qoder-cn",
 ]) {
-  assert.ok(PROVIDER_AUTH_CHANNELS.some((channel) => channel.id === id));
+  const channel = PROVIDER_AUTH_CHANNELS.find((channel) => channel.id === id);
+  assert.ok(channel);
   const driver = await createAuthDriver(id);
   try {
-    channels.push({ id, name: id, methods: await driver.methods() });
+    channels.push({ ...channel, methods: await driver.methods() });
   } finally {
     await driver.dispose?.();
   }
@@ -56,9 +57,14 @@ for (const [width, locale] of [
         false,
       );
       assert.equal(await page.getByTestId("oauth-channel-antigravity").count(), 0);
+      assert.equal(await page.getByTestId("oauth-channel-agy-cli").count(), 0);
+      await page
+        .getByTestId("oauth-channel-antigravity-cli")
+        .getByText("Antigravity CLI", { exact: true })
+        .waitFor();
       for (const [id, description] of [
         ["gemini", "Gemini Code Assist"],
-        ["agy-cli", locale === "zh-CN" ? "本机 Antigravity CLI" : "Local Antigravity CLI"],
+        ["antigravity-cli", locale === "zh-CN" ? "本机 Antigravity CLI" : "Local Antigravity CLI"],
       ]) {
         const card = page.getByTestId("oauth-channel-" + id);
         await card.getByText(description, { exact: false }).waitFor();
@@ -73,9 +79,9 @@ for (const [width, locale] of [
       const methodLabel = locale === "zh-CN" ? "授权方式" : "Authorization method";
       const startLabel = locale === "zh-CN" ? "开始授权" : "Start authorization";
       for (const [channel, dependency] of [
-        ["agy-cli", "cli"],
-        ["agy-cli", "bridge"],
-        ["agy-cli", "keyring"],
+        ["antigravity-cli", "cli"],
+        ["antigravity-cli", "bridge"],
+        ["antigravity-cli", "keyring"],
         ["grok", "cli"],
         ["claude", "cli"],
       ]) {
@@ -86,7 +92,7 @@ for (const [width, locale] of [
             ? "OAUTH_AGY_BRIDGE_REQUIRED"
             : dependency === "keyring"
               ? "OAUTH_AGY_KEYRING_REQUIRED"
-              : channel === "agy-cli"
+              : channel === "antigravity-cli"
                 ? "OAUTH_AGY_CLI_REQUIRED"
                 : channel === "grok"
                   ? "OAUTH_GROK_CLI_REQUIRED"
@@ -113,7 +119,7 @@ for (const [width, locale] of [
         await dialog
           .getByRole("button", {
             name:
-              channel === "agy-cli"
+              channel === "antigravity-cli"
                 ? locale === "zh-CN"
                   ? "读取客户端登录"
                   : "Read local sign-in"
@@ -130,7 +136,7 @@ for (const [width, locale] of [
             ? /.NET Framework/
             : dependency === "keyring"
               ? /secret-tool/
-              : channel === "agy-cli"
+              : channel === "antigravity-cli"
                 ? /Antigravity CLI/
                 : channel === "grok"
                   ? /Grok Build CLI/

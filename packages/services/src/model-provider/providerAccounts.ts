@@ -13,6 +13,7 @@ import { createProviderAccountContext } from "./providerAccountContext.js";
 import { ProviderAccountQuotas } from "./providerAccountQuotas.js";
 import { ProviderAccountScheduler } from "./providerAccountScheduler.js";
 import type { ProviderRoutingPolicy } from "@lcode/shared";
+import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-identity";
 import { ProviderAccountCheckins } from "./providerAccountCheckins.js";
 import { ProviderAccountCatalogs } from "./providerAccountCatalogRefresh.js";
 import {
@@ -158,7 +159,7 @@ export class ProviderAccounts implements IProviderAccountService {
     this.#revision++;
   }
   readRoutingDiagnostics(channelId: string) {
-    return this.#routing.readDiagnostics(channelId);
+    return this.#routing.readDiagnostics(normalizeProviderAuthChannelId(channelId));
   }
 
   async getView(): Promise<ProviderAccountView> {
@@ -307,7 +308,9 @@ export class ProviderAccounts implements IProviderAccountService {
     return this.#publish();
   }
   async checkinAll(channelId?: string) {
-    await this.#checkins.runAll(channelId);
+    await this.#checkins.runAll(
+      channelId === undefined ? undefined : normalizeProviderAuthChannelId(channelId),
+    );
     return this.#publish();
   }
   async setAutomaticCheckin(id: string, enabled: boolean) {
@@ -361,6 +364,7 @@ export class ProviderAccounts implements IProviderAccountService {
     return this.#publish();
   }
   channelName(id: string): string {
+    id = normalizeProviderAuthChannelId(id);
     return (
       (this.options.channels ?? PROVIDER_AUTH_CHANNELS).find((channel) => channel.id === id)
         ?.name ?? id
