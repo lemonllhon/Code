@@ -261,6 +261,9 @@ interface FakeTunnel {
   revoked: string[];
   stopped: boolean;
   sentBinary: Uint8Array[];
+  sentDeviceIds: Array<string | undefined>;
+  closedBridges: Array<{ deviceId: string; code: number | undefined }>;
+  closes: Array<{ code: number; reason: string }>;
 }
 
 function makeTunnelFactory() {
@@ -276,6 +279,9 @@ function makeTunnelFactory() {
       revoked: [],
       stopped: false,
       sentBinary: [],
+      sentDeviceIds: [],
+      closedBridges: [],
+      closes: [],
       session: {
         roomId: params.roomId,
         decide: (requestId, accept) => {
@@ -287,11 +293,16 @@ function makeTunnelFactory() {
         stopRoom: () => {
           tunnel.stopped = true;
         },
-        close: () => {},
+        close: (code, reason) => {
+          tunnel.closes.push({ code, reason });
+        },
         refreshPairing: () => {},
-        closeBridge: () => {},
-        sendBridgeBinary: (data) => {
+        closeBridge: (deviceId, code) => {
+          tunnel.closedBridges.push({ deviceId, code });
+        },
+        sendBridgeBinary: (data, deviceId) => {
           tunnel.sentBinary.push(data);
+          tunnel.sentDeviceIds.push(deviceId);
         },
         setTransportPaused: () => {},
         isBridged: () => false,
@@ -306,12 +317,11 @@ function makeTunnelFactory() {
 }
 
 /** 假 attachment:记录 attach 入参与 port/process 交互顺序。 */
-function makeAttachOk() {
+function makeAttachOk(attachmentId = "attachment-1") {
   const calls: Array<Record<string, unknown>> = [];
   const detachMessages: Array<Record<string, unknown>> = [];
   const postedToPort: Uint8Array[] = [];
   const portListeners = new Map<string, Array<(event: unknown) => void>>();
-  const attachmentId = "attachment-1";
   const port = {
     on: (event: string, listener: (event: unknown) => void) => {
       const list = portListeners.get(event) ?? [];
@@ -339,7 +349,19 @@ function makeAttachOk() {
       listener({ data });
     }
   }
-  return { attach, calls, detachMessages, postedToPort, emitPortMessage, attachmentId };
+  function emitPortClose(): void {
+    for (const listener of portListeners.get("close") ?? []) listener(undefined);
+  }
+  return {
+    attach,
+    calls,
+    detachMessages,
+    postedToPort,
+    emitPortMessage,
+    emitPortClose,
+    attachmentId,
+    process,
+  };
 }
 
 function makeController(options?: {
@@ -396,6 +418,97 @@ async function enableAndStart(
   });
   assert.deepEqual(setResult, { success: true });
   return controller.startPairing(target ? { target } : {});
+}
+
+for (const multiDevice of [false, true]) {
+  for (const failure of ["logical-limit", "second-chunk"] as const) {
+    test(`出站 ${failure} 只回收失败设备，重建后忽略旧端口（multiDevice=${multiDevice}）`, async (t) => {
+      const a = makeAttachOk("attachment-A");
+      const b = makeAttachOk("attachment-B");
+      const replacement = makeAttachOk("attachment-B-new");
+      const attachments = multiDevice ? [a, b, replacement] : [b, replacement];
+      let next = 0;
+      const { controller, tunnels, broadcasts } = makeController({
+        attach: (params) => attachments[next++]!.attach(params),
+      });
+      t.after(() => controller.dispose("test"));
+      const start = await enableAndStart(controller, MIRROR_TARGET);
+      assert.ok(start.success);
+      if (!start.success) return;
+      const tunnel = tunnels[0]!;
+      tunnel.delegate.onRoomReady({
+        type: "room.ready",
+        proto: 1,
+        roomId: start.roomId,
+        expiresAt: 9_000_000,
+        ...(multiDevice ? { multiDevice: true as const } : {}),
+      });
+      for (const deviceId of multiDevice ? ["A", "B"] : ["B"]) {
+        tunnel.delegate.onBridgeOpen({
+          type: "bridge.open",
+          proto: 1,
+          deviceId,
+          resumed: false,
+          connected: true,
+        });
+      }
+      const send = tunnel.session.sendBridgeBinary;
+      let attempts = 0;
+      tunnel.session.sendBridgeBinary = (data, deviceId) => {
+        if (failure === "second-chunk" && deviceId === "B" && ++attempts === 2)
+          throw new Error("transport interrupted");
+        send(data, deviceId);
+      };
+      const detach = b.process.postMessage;
+      b.process.postMessage = (message) => {
+        const sentBeforeDetach = tunnel.sentBinary.length;
+        b.emitPortMessage(Uint8Array.of(99));
+        assert.equal(tunnel.sentBinary.length, sentBeforeDetach);
+        detach(message);
+      };
+      b.emitPortMessage(
+        new Uint8Array(failure === "logical-limit" ? 8 * 1024 * 1024 + 1 : 1_250_000),
+      );
+      assert.deepEqual(tunnel.closedBridges, [{ deviceId: "B", code: 1013 }]);
+      assert.equal(tunnel.closes.length, 0);
+      assert.equal(tunnel.stopped, false);
+      assert.equal(tunnel.sentBinary.length, failure === "logical-limit" ? 0 : 1);
+      assert.equal(b.detachMessages.length, 1);
+      assert.equal(b.detachMessages[0]!.attachmentId, "attachment-B");
+      assert.equal(a.detachMessages.length, 0);
+      if (multiDevice) {
+        assert.deepEqual(
+          broadcasts.at(-1)!.payload.connections?.map(({ deviceId }) => deviceId),
+          ["A"],
+        );
+        a.emitPortMessage(Uint8Array.of(7));
+        assert.equal(tunnel.sentDeviceIds.at(-1), "A");
+      } else assert.equal(broadcasts.at(-1)!.payload.state, "reconnecting");
+      tunnel.delegate.onBridgeOpen({
+        type: "bridge.open",
+        proto: 1,
+        deviceId: "B",
+        resumed: true,
+        connected: true,
+      });
+      const sentBeforeStale = tunnel.sentBinary.length;
+      b.emitPortMessage(Uint8Array.of(8));
+      b.emitPortClose();
+      assert.equal(tunnel.sentBinary.length, sentBeforeStale);
+      assert.equal(tunnel.closedBridges.length, 1);
+      assert.equal(replacement.detachMessages.length, 0);
+      replacement.emitPortMessage(Uint8Array.of(9));
+      assert.equal(tunnel.sentBinary.length, sentBeforeStale + 1);
+      assert.equal(tunnel.sentDeviceIds.at(-1), "B");
+      tunnel.delegate.onBridgeBinary?.(
+        encodeRemoteControlRegularFrame(Uint8Array.of(10)),
+        multiDevice ? "B" : undefined,
+      );
+      assert.deepEqual(replacement.postedToPort, [Uint8Array.of(10)]);
+      assert.equal(controller.getActiveState().hasBridge, true);
+      assert.equal(tunnels.length, 1);
+    });
+  }
 }
 
 test("startPairing 生成 roomId/capability 二维码载荷,room.ready 推送 waiting", async () => {

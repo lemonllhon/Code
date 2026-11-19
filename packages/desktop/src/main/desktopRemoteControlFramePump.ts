@@ -1,11 +1,13 @@
 /* 帧泵:Worker WS(SocketProtocol 13B 帧)↔ 窗口 Host attachment port(MessagePortProtocol)的唯一翻译点。
  * 契约:cfworker-remote/PROTOCOL.md §6.4 —— 手机→Host 校验 13B 头后剥出 payload postMessage;
- * Host→手机把每条 Uint8Array 包成 Regular 帧写入 WS;port 流控对象永不穿越 WS,仅用于自身反压;
+ * Host→手机把每条 Uint8Array 编码一次 Regular 帧后连续切片写入 WS;port 流控对象仅用于反压;
  * 非法帧丢弃并计数,连续违规断开。本模块保持纯函数化(不 import electron/ws),便于单元测试。 */
 import { PROTOCOL_V4_LIMITS } from "@lcode/shared/lcode-protocol-v4";
 
 /** SocketProtocol 13 字节帧头(type:u8 + id:u32BE + ack:u32BE + length:u32BE)。 */
 export const REMOTE_CONTROL_WS_HEADER_SIZE = 13;
+/** 单个 Host→设备 RPC payload 的逻辑上限；物理传输仍按 1 MiB 分段。 */
+const REMOTE_CONTROL_MAX_LOGICAL_FRAME_BYTES = 8 * 1024 * 1024;
 /** 帧泵在 WS 侧只接受 Regular 数据帧;其他帧类型视为协议违规(PROTOCOL.md §6.4)。 */
 const REGULAR_FRAME_TYPE = 1;
 
@@ -26,9 +28,9 @@ function isFlowControlMessage(value: unknown): value is RemoteControlFlowControl
 }
 
 export interface RemoteControlFramePumpWsSide {
-  /** Host→手机方向:把完整 Regular 帧(含 13B 头)写入 WS。 */
+  /** Host→手机方向:有序写入 Regular 帧的连续字节段;传输不可用时抛错。 */
   sendBinary(data: Uint8Array): void;
-  /** 协议违规达到阈值时的断开入口;由上层决定 stop 房间还是只关桥。 */
+  /** 协议违规或出站失败的断开入口;1013 关闭可恢复的设备桥。 */
   close(code: number, reason: string): void;
 }
 
@@ -55,7 +57,7 @@ export interface RemoteControlFramePump {
 export interface RemoteControlFramePumpOptions {
   ws: RemoteControlFramePumpWsSide;
   port: RemoteControlFramePumpPortSide;
-  /** 桥接数据帧上限(PROTOCOL.md §2.1:1 MiB)。 */
+  /** 出站字节段与入站 payload 的上限(PROTOCOL.md §2.1:1 MiB),必须为正整数。 */
   maxFrameBytes?: number;
   /** 连续违规断开阈值;契约未固定数值,取与房间失败计数一致的 5。 */
   maxConsecutiveViolations?: number;
@@ -77,12 +79,33 @@ export function createRemoteControlFramePump(
   options: RemoteControlFramePumpOptions,
 ): RemoteControlFramePump {
   const maxFrameBytes = options.maxFrameBytes ?? PROTOCOL_V4_LIMITS.maxFrameBytes;
+  if (!Number.isInteger(maxFrameBytes) || maxFrameBytes <= 0) {
+    throw new RangeError("maxFrameBytes must be a positive integer");
+  }
   const maxConsecutiveViolations = options.maxConsecutiveViolations ?? 5;
   let consecutiveViolations = 0;
   let violationLimitReported = false;
   let transportPaused = false;
   let suspended = false;
   let stopped = false;
+
+  function stop(): void {
+    stopped = true;
+    if (transportPaused) {
+      transportPaused = false;
+      options.setTransportPaused?.(false);
+    }
+  }
+
+  function failOutbound(reason: string): void {
+    // 接收端可能已有残帧，必须先停泵再重建 transport，不能让后续响应补进旧帧。
+    stop();
+    try {
+      options.ws.close(1013, reason);
+    } catch {
+      // 停泵已生效，socket 生命周期由上层清理。
+    }
+  }
 
   function recordViolation(reason: string): void {
     consecutiveViolations += 1;
@@ -155,21 +178,18 @@ export function createRemoteControlFramePump(
         recordViolation("port-non-binary-message");
         return;
       }
-      if (data.byteLength > maxFrameBytes) {
-        recordViolation("frame-exceeds-limit");
+      if (data.byteLength > REMOTE_CONTROL_MAX_LOGICAL_FRAME_BYTES) {
+        failOutbound("outbound frame exceeds logical limit");
         return;
       }
-      // Host→手机:每条 Uint8Array 包成 Regular 帧(type:1, id:0, ack:0)写入 WS(§6.4)。
-      const frame = new Uint8Array(REMOTE_CONTROL_WS_HEADER_SIZE + data.byteLength);
-      frame[0] = REGULAR_FRAME_TYPE;
-      writeUInt32BE(frame, 0, 1);
-      writeUInt32BE(frame, 0, 5);
-      writeUInt32BE(frame, data.byteLength, 9);
-      frame.set(data, REMOTE_CONTROL_WS_HEADER_SIZE);
+      // 中转限制单条消息，SocketProtocol 可跨消息重组；只编码一次头，切片计入头字节。
+      const frame = encodeRemoteControlRegularFrame(data);
       try {
-        options.ws.sendBinary(frame);
+        for (let offset = 0; offset < frame.byteLength && !stopped; offset += maxFrameBytes) {
+          options.ws.sendBinary(frame.subarray(offset, offset + maxFrameBytes));
+        }
       } catch {
-        recordViolation("ws-send-failed");
+        failOutbound("outbound frame send failed");
       }
     },
 
@@ -177,13 +197,7 @@ export function createRemoteControlFramePump(
       suspended = next;
     },
 
-    stop(): void {
-      stopped = true;
-      if (transportPaused) {
-        transportPaused = false;
-        options.setTransportPaused?.(false);
-      }
-    },
+    stop,
 
     isStopped(): boolean {
       return stopped;

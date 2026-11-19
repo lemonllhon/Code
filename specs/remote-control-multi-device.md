@@ -11,8 +11,10 @@
 - 每设备拥有独立桥、socket generation、心跳、60 秒恢复宽限、帧泵、内存 transport
   缓冲和 Host attachment。断线、撤销、协议错误或初始化失败只影响该设备。同一设备
   凭据仍最多一条在线数据连接。旧 socket/port/房间回调不能拆新连接。
-- 保留 64 台设备、1 MiB payload、64 KiB 控制帧上限和鉴权规则。活桥凭据不能被挤出，
-  活桥满额时拒绝新增授权。保持 workspaceIdentity fallback、remoteSessionId 和 owner/lease。
+- 保留 64 台设备、单条中转 BINARY 的 1 MiB payload、64 KiB 控制帧上限和鉴权规则。
+  Host→设备的大逻辑响应按[有界传输规则](./remote-control-large-rpc-response.md)连续切片，
+  手机→Host 的完整帧校验不变。活桥凭据不能被挤出，活桥满额时拒绝新增授权。
+  保持 workspaceIdentity fallback、remoteSessionId 和 owner/lease。
 
 | 所有者                   | 权威状态                                                          | 接口/投影                                                 |
 | ------------------------ | ----------------------------------------------------------------- | --------------------------------------------------------- |
@@ -32,7 +34,7 @@ desktop-continuous 不变，不另建 Agent、Local Host 或远程会话。
   回显该字段。未协商的旧房间保留单桥和一次性链接，旧的已消费链接不复活。新桌面
   遇到旧 Worker 保留单设备兼容行为，并如实展示服务尚未支持多设备。
 - 多设备 Host↔Worker BINARY 信封：ASCII LCRM、version 字节 1、两字节大端 deviceId
-  UTF-8 长度、1–256 字节 deviceId、原 SocketProtocol 帧。严格检查 magic/version/
+  UTF-8 长度、1–256 字节 deviceId、SocketProtocol 字节段。严格检查 magic/version/
   长度/UTF-8/控制字符与 payload 上限。Device↔Worker 仍用原帧，Worker 根据已鉴权
   socket 包装上行，不能接受客户端伪造收件人。两仓库 codec 用相同协议向量验证。
 - Main 按 deviceId 选 port，Worker 按 deviceId/generation 选 socket；RPC 响应和

@@ -113,7 +113,7 @@ export interface RemoteControlTunnelSession {
   stopRoom(): void;
   /** 帧泵违规断开等场景:关闭 socket、不重连、不发 room.stop。 */
   close(code: number, reason: string): void;
-  /** 帧泵 Host→手机方向(仅 bridged 后调用)。 */
+  /** Host→手机的连续协议字节段;隧道或设备路由不可用时抛错。 */
   sendBridgeBinary(data: Uint8Array, deviceId?: string): void;
   setTransportPaused(paused: boolean): void;
   isBridged(deviceId?: string): boolean;
@@ -165,7 +165,11 @@ function defaultCreateSocket(
   );
   return {
     sendText: (data) => socket.send(data),
-    sendBinary: (data) => socket.send(data, { binary: true }),
+    sendBinary: (data) => {
+      // ws 在 CLOSING/CLOSED 时可能静默丢弃；让帧泵立即停泵，避免残帧污染后续 RPC。
+      if (socket.readyState !== WebSocket.OPEN) throw new Error("remote control socket not open");
+      socket.send(data, { binary: true });
+    },
     close: (code, reason) => socket.close(code, reason),
     onOpen: (listener) => openListeners.push(listener),
     onText: (listener) => textListeners.push(listener),
@@ -567,7 +571,8 @@ export function createRemoteControlTunnelSession(
     },
     closeBridge(deviceId, code = 4003) {
       if (!multiDevice) {
-        close(code, "bridge closed");
+        // 断线后可能正等 Host 重连；空 socket 再 close 会清掉唯一的重连计时器。
+        if (socket) close(code, "bridge closed");
         return;
       }
       bridgeDevices.delete(deviceId);
@@ -615,10 +620,14 @@ export function createRemoteControlTunnelSession(
       close(code, reason);
     },
     sendBridgeBinary(data, deviceId) {
-      // 这里的入参是帧泵已包好头的完整 Regular 帧;帧封装唯一发生在帧泵(§6.4)。
-      if (!socket || !bridged) return;
+      // 字节段可能只有帧的一部分；不能静默漏发，否则后续 RPC 会被拼入残帧。
+      if (!running || stopRequested || !socket || !bridged) {
+        throw new Error("remote control transport unavailable");
+      }
       if (multiDevice) {
-        if (!deviceId || !bridgeDevices.has(deviceId)) return;
+        if (!deviceId || !bridgeDevices.has(deviceId)) {
+          throw new Error("remote control bridge unavailable");
+        }
         socket.sendBinary(encodeRemoteControlBridgeFrame(deviceId, data));
       } else socket.sendBinary(data);
     },

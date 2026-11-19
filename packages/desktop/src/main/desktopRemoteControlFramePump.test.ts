@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Emitter, Event, SocketProtocol, VSBuffer } from "@lcode/rpc";
 import {
   REMOTE_CONTROL_WS_HEADER_SIZE,
   createRemoteControlFramePump,
@@ -113,6 +114,108 @@ test("port 的 Uint8Array 被包成 Regular 帧写入 WS", () => {
   assert.equal(view.getUint32(5), 0); // ack
   assert.equal(view.getUint32(9), payload.byteLength);
   assert.deepEqual([...frame.subarray(REMOTE_CONTROL_WS_HEADER_SIZE)], [...payload]);
+});
+
+for (const size of [0, 1, 1024 * 1024 - 13, 1024 * 1024 - 12, 1_250_000, 8 * 1024 * 1024]) {
+  test(`Host 响应按中转上限切片，SocketProtocol 完整重组并保持后续响应顺序（${size} 字节）`, (t) => {
+    const onData = new Emitter<VSBuffer>();
+    const receiver = new SocketProtocol({
+      onData: onData.event,
+      onClose: Event.None,
+      onEnd: Event.None,
+      write() {},
+      end() {},
+      async drain() {},
+      dispose() {},
+    });
+    t.after(() => {
+      receiver.dispose();
+      onData.dispose();
+    });
+    const received: Uint8Array[] = [];
+    receiver.onMessage((message) => received.push(message.buffer));
+    const { ws, sent, closes } = makeWsSide();
+    const { port } = makePortSide();
+    ws.sendBinary = (data) => {
+      assert.ok(data.byteLength <= 1024 * 1024);
+      sent.push(data);
+      onData.fire(VSBuffer.wrap(data));
+    };
+    const pump = createRemoteControlFramePump({ ws, port });
+    const payload = new Uint8Array(size).fill(0xa7);
+    pump.handlePortMessage(payload);
+    assert.equal(sent.length, Math.ceil((REMOTE_CONTROL_WS_HEADER_SIZE + size) / (1024 * 1024)));
+    assert.equal(new DataView(sent[0]!.buffer, sent[0]!.byteOffset).getUint32(9), size);
+    assert.deepEqual(received, [payload]);
+    const next = Uint8Array.of(3, 4);
+    pump.handlePortMessage(next);
+    assert.deepEqual(received, [payload, next]);
+    assert.equal(closes.length, 0);
+  });
+}
+
+test("Host 响应超过 8 MiB 时在发送前停泵，以可恢复关闭结束桥而不计入入站违规阈值", () => {
+  const { ws, sent, closes } = makeWsSide();
+  const { port, posted } = makePortSide();
+  let violationLimitFired = false;
+  const pump = createRemoteControlFramePump({
+    ws,
+    port,
+    maxConsecutiveViolations: 1,
+    onViolationLimit: () => {
+      violationLimitFired = true;
+    },
+  });
+  pump.handlePortMessage(new Uint8Array(8 * 1024 * 1024 + 1));
+  assert.equal(pump.isStopped(), true);
+  assert.equal(sent.length, 0);
+  assert.equal(closes.length, 1);
+  assert.equal(closes[0]!.code, 1013);
+  assert.equal(violationLimitFired, false);
+  pump.handlePortMessage(Uint8Array.of(1));
+  pump.handleWsBinary(encodeRemoteControlRegularFrame(Uint8Array.of(2)));
+  assert.equal(sent.length, 0);
+  assert.equal(posted.length, 0);
+  assert.equal(closes.length, 1);
+});
+
+for (const failedSend of [1, 2]) {
+  test(`第 ${failedSend} 个切片发送失败立即停泵，禁止残帧后继续发送`, () => {
+    const { ws, sent, closes } = makeWsSide();
+    const { port, posted } = makePortSide();
+    let attempts = 0;
+    ws.sendBinary = (data) => {
+      attempts += 1;
+      if (attempts === failedSend) throw new Error("transport unavailable");
+      sent.push(data);
+    };
+    const pump = createRemoteControlFramePump({ ws, port, maxFrameBytes: 32 });
+    pump.handlePortMessage(new Uint8Array(80));
+    assert.equal(attempts, failedSend);
+    assert.equal(sent.length, failedSend - 1);
+    assert.equal(pump.isStopped(), true);
+    assert.equal(closes.length, 1);
+    assert.equal(closes[0]!.code, 1013);
+    pump.handlePortMessage(Uint8Array.of(9));
+    pump.handleWsBinary(encodeRemoteControlRegularFrame(Uint8Array.of(8)));
+    assert.equal(attempts, failedSend);
+    assert.equal(posted.length, 0);
+    assert.equal(closes.length, 1);
+  });
+}
+
+test("切片大小必须是正整数", () => {
+  for (const maxFrameBytes of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(
+      () =>
+        createRemoteControlFramePump({
+          ws: makeWsSide().ws,
+          port: makePortSide().port,
+          maxFrameBytes,
+        }),
+      RangeError,
+    );
+  }
 });
 
 test("port 流控对象不穿越 WS,只驱动反压边沿", () => {

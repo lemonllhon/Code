@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { encodeRemoteControlBridgeFrame, decodeRemoteControlBridgeFrame } from "@lcode/shared";
+import { ChannelClient, ChannelServer, Emitter, Event, SocketProtocol, VSBuffer } from "@lcode/rpc";
+import { createRemoteControlFramePump } from "./desktopRemoteControlFramePump.js";
 
 test("重连后的旧 socket 控制帧与 close 不得拆掉当前桥", () => {
   const factory = makeSocketFactory();
@@ -221,6 +223,236 @@ function makeDelegate() {
   };
   return { events, delegate };
 }
+
+for (const multiDevice of [false, true]) {
+  test(
+    `大供应商 RPC 响应经隧道切片后完成调用，后续小响应保持顺序（multiDevice=${multiDevice}）`,
+    { timeout: 5000 },
+    async (t) => {
+      const factory = makeSocketFactory();
+      const clock = makeClock();
+      const { delegate } = makeDelegate();
+      const params = { ...baseParams(), ...(multiDevice ? { multiDevice: true as const } : {}) };
+      const tunnel = createRemoteControlTunnelSession(params, delegate, {
+        createSocket: factory.createSocket,
+        setTimeoutImpl: clock.setTimeout,
+        clearTimeoutImpl: clock.clearTimeout,
+        nowImpl: clock.now,
+      });
+      const socket = factory.sockets[0]!;
+      socket.emitOpen();
+      socket.emitText(
+        JSON.stringify({
+          type: "room.ready",
+          proto: 1,
+          roomId: params.roomId,
+          expiresAt: 123,
+          ...(multiDevice ? { multiDevice: true } : {}),
+        }),
+      );
+      socket.emitText(
+        JSON.stringify({ type: "bridge.open", proto: 1, deviceId: "device-1", resumed: false }),
+      );
+      const phoneData = new Emitter<VSBuffer>();
+      const hostData = new Emitter<VSBuffer>();
+      const phoneProtocol = new SocketProtocol({
+        onData: phoneData.event,
+        onClose: Event.None,
+        onEnd: Event.None,
+        write: (buffer) =>
+          socket.emitBinary(
+            multiDevice ? encodeRemoteControlBridgeFrame("device-1", buffer.buffer) : buffer.buffer,
+          ),
+        end() {},
+        async drain() {},
+        dispose() {},
+      });
+      const client = new ChannelClient(phoneProtocol);
+      const pump = createRemoteControlFramePump({
+        ws: {
+          sendBinary: (data) => tunnel.sendBridgeBinary(data, "device-1"),
+          close: (code) => tunnel.closeBridge("device-1", code),
+        },
+        port: { postMessage: (data) => hostData.fire(VSBuffer.wrap(data)) },
+      });
+      delegate.onBridgeBinary = (data) => pump.handleWsBinary(data);
+      socket.sendBinary = (data) => {
+        socket.sentBinary.push(data);
+        const decoded = multiDevice
+          ? decodeRemoteControlBridgeFrame(data)
+          : { deviceId: "device-1", payload: data };
+        assert.equal(decoded.deviceId, "device-1");
+        assert.ok(decoded.payload.byteLength <= 1024 * 1024);
+        phoneData.fire(VSBuffer.wrap(decoded.payload));
+      };
+      const server = new ChannelServer(
+        {
+          onMessage: hostData.event,
+          send: (buffer) => pump.handlePortMessage(buffer.buffer),
+        },
+        "remote",
+        1000,
+        true,
+      );
+      t.after(() => {
+        pump.stop();
+        server.dispose();
+        client.dispose();
+        phoneProtocol.dispose();
+        phoneData.dispose();
+        hostData.dispose();
+        tunnel.dispose();
+      });
+      const providers = [
+        {
+          id: "synthetic-provider",
+          models: [{ id: "synthetic-model", description: "x".repeat(1_250_000) }],
+        },
+      ];
+      server.registerChannel("providers", {
+        call: async <T>(_context: string, command: string) =>
+          (command === "list" ? providers : "ok") as T,
+        listen: () => Event.None,
+      });
+      server.ready();
+      const before = socket.sentBinary.length;
+      const channel = client.getChannel("providers");
+      const completed: string[] = [];
+      const [list, status] = await Promise.all(
+        ["list", "status"].map(async (command) => {
+          const result = await channel.call(command);
+          completed.push(command);
+          return result;
+        }),
+      );
+      assert.deepEqual(list, providers);
+      assert.equal(status, "ok");
+      assert.deepEqual(completed, ["list", "status"]);
+      assert.equal(socket.sentBinary.length - before, 3);
+      assert.equal(pump.isStopped(), false);
+      assert.equal(socket.closed.length, 0);
+    },
+  );
+}
+
+test("隧道不可用或设备路由已关闭时发送必须失败，底层异常原样上抛", (t) => {
+  const factory = makeSocketFactory();
+  const clock = makeClock();
+  const tunnel = createRemoteControlTunnelSession(
+    { ...baseParams(), multiDevice: true },
+    makeDelegate().delegate,
+    {
+      createSocket: factory.createSocket,
+      setTimeoutImpl: clock.setTimeout,
+      clearTimeoutImpl: clock.clearTimeout,
+      nowImpl: clock.now,
+    },
+  );
+  t.after(() => tunnel.dispose());
+  const data = Uint8Array.of(1);
+  assert.throws(() => tunnel.sendBridgeBinary(data, "A"));
+  const socket = factory.sockets[0]!;
+  socket.emitOpen();
+  socket.emitText(
+    JSON.stringify({
+      type: "room.ready",
+      proto: 1,
+      roomId: baseParams().roomId,
+      expiresAt: 123,
+      multiDevice: true,
+    }),
+  );
+  for (const deviceId of ["A", "B"])
+    socket.emitText(JSON.stringify({ type: "bridge.open", proto: 1, deviceId, resumed: false }));
+  assert.throws(() => tunnel.sendBridgeBinary(data));
+  assert.throws(() => tunnel.sendBridgeBinary(data, "unknown"));
+  const send = socket.sendBinary;
+  const failure = new Error("transport send failed");
+  socket.sendBinary = () => {
+    throw failure;
+  };
+  assert.throws(
+    () => tunnel.sendBridgeBinary(data, "A"),
+    (error) => error === failure,
+  );
+  socket.sendBinary = send;
+  tunnel.closeBridge("B", 1013);
+  assert.throws(() => tunnel.sendBridgeBinary(data, "B"));
+  tunnel.sendBridgeBinary(data, "A");
+  assert.equal(decodeRemoteControlBridgeFrame(socket.sentBinary[0]!).deviceId, "A");
+  assert.deepEqual(JSON.parse(socket.sentText.at(-1)!), {
+    type: "bridge.close",
+    deviceId: "B",
+    code: 1013,
+  });
+  socket.emitClose(1006, "network");
+  assert.throws(() => tunnel.sendBridgeBinary(data, "A"));
+});
+
+test("旧中转的 1013 关桥保留房间和设备凭据，沿用 Host 重连", (t) => {
+  const factory = makeSocketFactory();
+  const clock = makeClock();
+  const { delegate, events } = makeDelegate();
+  const tunnel = createRemoteControlTunnelSession(baseParams(), delegate, {
+    createSocket: factory.createSocket,
+    setTimeoutImpl: clock.setTimeout,
+    clearTimeoutImpl: clock.clearTimeout,
+    nowImpl: clock.now,
+  });
+  t.after(() => tunnel.dispose());
+  const socket = factory.sockets[0]!;
+  socket.emitOpen();
+  socket.emitText(
+    JSON.stringify({ type: "room.ready", proto: 1, roomId: baseParams().roomId, expiresAt: 123 }),
+  );
+  socket.emitText(
+    JSON.stringify({ type: "bridge.open", proto: 1, deviceId: "device-1", resumed: false }),
+  );
+  tunnel.closeBridge("device-1", 1013);
+  assert.equal(socket.closed[0]!.code, 1013);
+  assert.equal(tunnel.isRunning(), true);
+  assert.throws(() => tunnel.sendBridgeBinary(Uint8Array.of(1)));
+  socket.emitClose(1013, "bridge closed");
+  assert.ok(events.some((event) => event.kind === "suspended"));
+  assert.ok(!events.some((event) => event.kind === "closed"));
+  clock.advance(2000);
+  const recovered = factory.sockets[1]!;
+  recovered.emitOpen();
+  assert.deepEqual(JSON.parse(recovered.sentText[0]!), JSON.parse(socket.sentText[0]!));
+  recovered.emitText(
+    JSON.stringify({ type: "room.ready", proto: 1, roomId: baseParams().roomId, expiresAt: null }),
+  );
+  recovered.emitText(
+    JSON.stringify({ type: "bridge.open", proto: 1, deviceId: "device-1", resumed: true }),
+  );
+  tunnel.sendBridgeBinary(Uint8Array.of(2));
+  assert.deepEqual(recovered.sentBinary, [Uint8Array.of(2)]);
+});
+
+test("旧中转断线等待中回收失败桥不取消 Host 重连", (t) => {
+  const factory = makeSocketFactory();
+  const clock = makeClock();
+  const tunnel = createRemoteControlTunnelSession(baseParams(), makeDelegate().delegate, {
+    createSocket: factory.createSocket,
+    setTimeoutImpl: clock.setTimeout,
+    clearTimeoutImpl: clock.clearTimeout,
+    nowImpl: clock.now,
+  });
+  t.after(() => tunnel.dispose());
+  const socket = factory.sockets[0]!;
+  socket.emitOpen();
+  socket.emitText(
+    JSON.stringify({ type: "room.ready", proto: 1, roomId: baseParams().roomId, expiresAt: 123 }),
+  );
+  socket.emitText(
+    JSON.stringify({ type: "bridge.open", proto: 1, deviceId: "device-1", resumed: false }),
+  );
+  socket.emitClose(1006, "network");
+  tunnel.closeBridge("device-1", 1013);
+  clock.advance(2000);
+  assert.equal(factory.sockets.length, 2);
+  assert.equal(tunnel.isRunning(), true);
+});
 
 test("升级 URL 携带接入 Key、安装 ID、每房间 host token 与 roomId", () => {
   const factory = makeSocketFactory();

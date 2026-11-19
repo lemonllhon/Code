@@ -779,25 +779,28 @@ export function createRemoteControlController(options: RemoteControlControllerOp
               clientMode: "web-remote-replayable",
             });
       partialAttachment = attached;
+      const closeBridge = (code: number, reason: string): void => {
+        if (session !== current || bridges.get(deviceId)?.port !== attached.port) return;
+        if (code === 1013) {
+          // 残帧必须随 transport 丢弃；兼容旧 Worker 也走可恢复关桥，保留房间与监听意图。
+          options.logger.warn("[remote-control] bridge transport reset", { deviceId, reason });
+          current.tunnel.closeBridge(deviceId, code);
+          teardownBridge(reason, deviceId);
+          pushState({ state: "reconnecting", roomId });
+        } else if (current.multiDevice) current.tunnel.closeBridge(deviceId, code);
+        else current.tunnel.close(code, reason);
+      };
       const pump = createRemoteControlFramePump({
         ws: {
           sendBinary: (data) => current.tunnel.sendBridgeBinary(data, deviceId),
-          close: (code, reason) => {
-            if (session !== current || bridges.get(deviceId)?.port !== attached.port) return;
-            if (current.multiDevice) current.tunnel.closeBridge(deviceId, code);
-            else current.tunnel.close(code, reason);
-          },
+          close: closeBridge,
         },
         port: { postMessage: (data) => attached.port.postMessage(data) },
         setTransportPaused: (paused) => {
           if (session !== current) return;
           if (!current.multiDevice) current.tunnel.setTransportPaused(paused);
           // 一台设备反压不能暂停共享 host socket；关闭其 transport，让 replayable 链路恢复。
-          else if (paused) {
-            current.tunnel.closeBridge(deviceId, 1013);
-            teardownBridge("device-backpressure", deviceId);
-            pushState({ state: "reconnecting", roomId });
-          }
+          else if (paused) closeBridge(1013, "device-backpressure");
         },
         onViolation: (info) => {
           options.logger.warn("[remote-control] frame pump violation:", info);
