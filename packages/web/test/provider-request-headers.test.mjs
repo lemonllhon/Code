@@ -143,8 +143,10 @@ test(
       const scrollBefore = await detail.evaluate((el) => el.scrollTop);
       await openHeaders();
       for (let index = 0; index < 22; index++) await addHeader.click();
-      const body = dialog.locator("[data-slot=dialog-body]");
+      const body = dialog.locator("[data-slot=scroll-area-viewport]");
       const footer = dialog.locator("[data-slot=dialog-footer]");
+      await dialog.locator("[data-slot=scroll-area-thumb]").waitFor();
+      assert.equal(await body.evaluate((el) => getComputedStyle(el).scrollbarWidth), "none");
       assert.ok(await body.evaluate((el) => el.scrollHeight > el.clientHeight));
       const footerBeforeScroll = await footer.boundingBox();
       await body.evaluate((el) => {
@@ -154,7 +156,7 @@ test(
       await page.mouse.move(bodyBox.x + bodyBox.width / 2, bodyBox.y + bodyBox.height / 2);
       await page.mouse.wheel(0, 400);
       await page.waitForFunction(
-        () => document.querySelector("[data-slot=dialog-body]").scrollTop > 0,
+        () => document.querySelector("[data-slot=scroll-area-viewport]").scrollTop > 0,
       );
       assert.deepEqual(await footer.boundingBox(), footerBeforeScroll);
       await dialog.getByRole("button", { name: cancel, exact: true }).click();
@@ -167,6 +169,10 @@ test(
       await openHeaders();
       assert.equal(await names.count(), 0, "closing discards unsaved rows");
       await addHeader.click();
+      const row = dialog.locator("[data-slot=card]");
+      assert.equal(await row.locator('[data-slot="label"]').count(), 2);
+      assert.equal(await row.locator('[data-slot="input"]').count(), 2);
+      assert.equal(await row.getByRole("button", { name: remove, exact: true }).isVisible(), true);
       await names.first().fill("User-Agent");
       await values.first().fill("fixture-client/1.0");
       const valueBox = await values.first().boundingBox();

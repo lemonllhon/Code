@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
-import { List, Plus, X } from "lucide-react";
+import { List, PlusIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { Card } from "@/components/ui/card.js";
 import {
   Dialog,
   DialogBody,
@@ -12,6 +13,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog.js";
 import { Input } from "@/components/ui/input.js";
+import { Label } from "@/components/ui/label.js";
+import { ScrollArea } from "@/components/ui/scroll-area.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 interface HeaderRow {
@@ -69,6 +72,10 @@ export function ProviderRequestHeadersSection({
     setError(undefined);
   }
 
+  function updateRow(id: number, patch: Partial<Pick<HeaderRow, "name" | "value">>) {
+    update(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  }
+
   function close() {
     setOpen(false);
     setDraft(undefined);
@@ -122,73 +129,78 @@ export function ProviderRequestHeadersSection({
           <DialogHeader>
             <DialogTitle>{message("manage")}</DialogTitle>
           </DialogHeader>
-          <DialogBody className="space-y-2">
-            {rows.map((row) => (
-              <div
-                key={row.id}
-                className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-              >
-                <Input
-                  aria-label={message("name")}
-                  aria-invalid={error?.rowId === row.id && error.issue !== "invalidValue"}
-                  placeholder="User-Agent"
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={saving}
-                  value={row.name}
-                  onChange={(event) =>
-                    update(
-                      rows.map((item) =>
-                        item.id === row.id ? { ...item, name: event.target.value } : item,
-                      ),
-                    )
-                  }
-                />
-                <Input
-                  className="col-start-1 row-start-2 sm:col-start-2 sm:row-start-1"
-                  aria-label={message("value")}
-                  aria-invalid={error?.rowId === row.id && error.issue === "invalidValue"}
-                  placeholder={message("value")}
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={saving}
-                  value={row.value}
-                  onChange={(event) =>
-                    update(
-                      rows.map((item) =>
-                        item.id === row.id ? { ...item, value: event.target.value } : item,
-                      ),
-                    )
-                  }
-                />
+          <DialogBody className="flex overflow-hidden">
+            <ScrollArea className="min-w-0 flex-1" type="auto">
+              <div className="space-y-2 pr-3">
+                {rows.map((row) => (
+                  <Card
+                    key={row.id}
+                    size="sm"
+                    className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end overflow-visible border-border bg-surface px-3 sm:grid-cols-[repeat(2,minmax(0,1fr))_auto]"
+                  >
+                    <Label className="grid min-w-0 gap-1 text-ui-caption text-foreground-subtle">
+                      {message("name")}
+                      <Input
+                        size="lg"
+                        className="font-mono"
+                        aria-invalid={error?.rowId === row.id && error.issue !== "invalidValue"}
+                        placeholder="User-Agent"
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={saving}
+                        value={row.name}
+                        onChange={(event) => updateRow(row.id, { name: event.target.value })}
+                      />
+                    </Label>
+                    <Label className="col-start-1 row-start-2 grid min-w-0 gap-1 text-ui-caption text-foreground-subtle sm:col-start-2 sm:row-start-1">
+                      {message("value")}
+                      <Input
+                        size="lg"
+                        className="font-mono"
+                        aria-invalid={error?.rowId === row.id && error.issue === "invalidValue"}
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={saving}
+                        value={row.value}
+                        onChange={(event) => updateRow(row.id, { value: event.target.value })}
+                      />
+                    </Label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-lg"
+                      className="col-start-2 row-start-1 text-foreground-subtle hover:text-destructive sm:col-start-3"
+                      aria-label={message("remove")}
+                      disabled={saving}
+                      onClick={() => update(rows.filter((item) => item.id !== row.id))}
+                    >
+                      <Trash2Icon aria-hidden="true" />
+                    </Button>
+                  </Card>
+                ))}
+                {error ? (
+                  <p role="alert" className="text-ui-caption text-destructive">
+                    {message(error.issue)}
+                  </p>
+                ) : null}
                 <Button
                   type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="col-start-2 row-start-1 text-destructive sm:col-start-3"
-                  aria-label={message("remove")}
+                  variant="outline"
+                  className={
+                    rows.length === 0
+                      ? "w-full rounded-xl bg-surface px-4 py-6 text-foreground-subtle hover:bg-surface-hover"
+                      : undefined
+                  }
                   disabled={saving}
-                  onClick={() => update(rows.filter((item) => item.id !== row.id))}
+                  onClick={() =>
+                    update([...rows, { id: nextRowId.current++, name: "", value: "" }])
+                  }
                 >
-                  <X className="size-4" aria-hidden="true" />
+                  <PlusIcon data-icon="inline-start" aria-hidden="true" />
+                  {message("add")}
                 </Button>
               </div>
-            ))}
-            {error ? (
-              <p role="alert" className="text-ui-caption text-destructive">
-                {message(error.issue)}
-              </p>
-            ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={saving}
-              onClick={() => update([...rows, { id: nextRowId.current++, name: "", value: "" }])}
-            >
-              <Plus className="size-4" aria-hidden="true" />
-              {message("add")}
-            </Button>
+            </ScrollArea>
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
