@@ -6621,6 +6621,8 @@ const zhCN: Record<string, string> = {
   "chat.slash.emptyResults": "没有匹配的 slash command",
   // 错误
   "chat.error.connectionLost": "与代理的连接已断开",
+  "chat.workflowOwnerUnavailable": "暂时无法取得工作流执行权，你仍可查看会话历史。",
+  "chat.retryWorkflowOwner": "重试恢复执行",
   "chat.error.processExited": "代理进程意外退出",
   "chat.error.dismiss": "关闭错误提示",
   "chat.error.retry": "重试",

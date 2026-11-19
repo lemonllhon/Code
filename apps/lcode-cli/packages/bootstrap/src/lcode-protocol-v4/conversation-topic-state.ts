@@ -1,5 +1,6 @@
 import type {
   ConversationDelta,
+  ConversationSnapshot,
   ConversationTopicFrame,
   DeliveryProfile,
   DeliveryProfileName,
@@ -54,6 +55,7 @@ export interface ConversationResyncRequest {
 }
 
 export interface ConversationTopicPublisherOptions {
+  workflowOwnerUnavailable?: ConversationSnapshot["workflowOwnerUnavailable"];
   /** CLI 时钟（frame.sentAt / clockOffset 估计源）。 */
   now?: () => number;
   /** 事件保留窗（条），默认 PROTOCOL_V4_LIMITS.eventRetentionPerSession。 */
@@ -79,7 +81,7 @@ export type ConversationSubscriberBufferResult =
 
 export interface ConversationTopicState {
   readonly sessionId: string;
-  readonly logEpoch: string;
+  logEpoch: string;
   readonly topic: string;
   projection: ProductProjection;
   readonly now: () => number;
@@ -107,7 +109,7 @@ export function createConversationTopicState(
     sessionId,
     logEpoch,
     topic: `conversation/${sessionId}`,
-    projection: new ProductProjection(sessionId, logEpoch),
+    projection: new ProductProjection(sessionId, logEpoch, options.workflowOwnerUnavailable),
     now: options.now ?? Date.now,
     retention: options.retention ?? PROTOCOL_V4_LIMITS.eventRetentionPerSession,
     subscriberBufferMaxOps: nonNegativeHardBound(

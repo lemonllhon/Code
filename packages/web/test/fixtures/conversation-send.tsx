@@ -26,7 +26,7 @@ import {
 } from "@/worktree/WorktreeConversationPreparation.js";
 import { createComposerSubmissionConfig } from "@/v4/composer/composerSubmissionConfig.js";
 import { updateDraftModelSelectionOption } from "@/v4/composer/draftModelSelection.js";
-import type { V4ComposerDraft } from "@/v4/composer/composerDraftStore.js";
+import { persistV4ComposerDraft, type V4ComposerDraft } from "@/v4/composer/composerDraftStore.js";
 import { ServiceProvider } from "@/hooks/useServices.js";
 import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { TabStoreProvider, useTabStore } from "@/store/TabStoreProvider.js";
@@ -37,6 +37,8 @@ import {
   type V4ConversationContextValue,
 } from "@/v4/V4ConversationContext.js";
 import { LiveOutputRateRegistry } from "@/v4/composer/liveOutputRateRegistry.js";
+import { SessionDataLayer } from "@/v4/sessionDataLayer.js";
+import type { ConversationTransport } from "@/v4/transport.js";
 import type { ConversationDropTargetController } from "@/v4/composer/conversationDropTarget.js";
 import { platform } from "./git-backup-platform.js";
 import { WorktreeManagementActions } from "@/worktree/WorktreeManagementActions.js";
@@ -64,9 +66,9 @@ import { ChatEmptyWorkspacePreviewMenu } from "@/ChatEmptyState.js";
 
 const query = new URLSearchParams(location.search);
 const projectless = query.has("projectless");
-const ProjectlessSessionPane = projectless
-  ? (await import("@/v4/SessionPane.js")).SessionPane
-  : null;
+const ownerRecovery = query.has("owner-recovery");
+const FixtureSessionPane =
+  projectless || ownerRecovery ? (await import("@/v4/SessionPane.js")).SessionPane : null;
 const previewTheme = query.get("theme");
 if (isThemeValue(previewTheme)) applyTheme(previewTheme);
 const previewWidth = Number(query.get("previewWidth"));
@@ -349,8 +351,8 @@ function ProjectlessSendFixture() {
       </div>
       <ServiceProvider services={fixtureServices}>
         <V4ConversationContext value={fixtureContext}>
-          {scope && ProjectlessSessionPane ? (
-            <ProjectlessSessionPane
+          {scope && FixtureSessionPane ? (
+            <FixtureSessionPane
               key={scope.identity ?? scope.path}
               paneId="projectless-fixture"
               sessionId={null}
@@ -481,6 +483,142 @@ function snapshot(sessionId: string): ConversationSnapshot {
     plan: null,
     subagents: { revision: 0, childSessionIds: [], running: [], endedTotal: 0 },
   } as unknown as ConversationSnapshot;
+}
+
+function WorkflowOwnerRecoveryFixture() {
+  const [fixture] = useState(() => {
+    const sessionId = "owner-recovery-session";
+    persistV4ComposerDraft(workspacePath, undefined, sessionId, { text: "Existing draft" });
+    const requests: boolean[] = [];
+    const commands: CommandEnvelope[] = [];
+    let logEpoch = "observed";
+    let onFrame: Parameters<ConversationTransport["onFrame"]>[0] = () => {};
+    const sendCommand: V4ConversationContextValue["sendCommand"] = async (envelope) => {
+      commands.push(envelope);
+      return { commandId: envelope.commandId, status: "accepted", revisionAtDecision: 1 };
+    };
+    const transport: Pick<
+      ConversationTransport,
+      | "subscribe"
+      | "activate"
+      | "unsubscribe"
+      | "onFrame"
+      | "onAssemblyFault"
+      | "onRuntimeRestart"
+      | "plans"
+    > = {
+      subscribe: async ({ retryWorkflowExecution }) => {
+        const retry = Boolean(retryWorkflowExecution);
+        requests.push(retry);
+        const subscriptionId = `owner-${requests.length}`;
+        logEpoch = retry ? "restored" : "observed";
+        const current = snapshot(sessionId);
+        const history = {
+          ...current,
+          protocolVersion: 1 as const,
+          control: {
+            ...current.control,
+            sessionEnded: true,
+            stopState: "idle" as const,
+            stopTargetKind: "none" as const,
+            activeWorks: [],
+            apiRetry: null,
+          },
+          availability: {
+            fork: { allowed: true as const },
+            compact: { allowed: true as const },
+            switchModelConfig: { allowed: true as const },
+            setFollowupMode: { allowed: true as const },
+            queueEdit: { allowed: true as const },
+            sendQueuedNow: { allowed: true as const },
+            pauseGoal: { allowed: true as const },
+            resumeGoal: { allowed: true as const },
+          },
+          ...(retry ? {} : { workflowOwnerUnavailable: "owner_unknown" as const }),
+          logEpoch,
+          seq: 1,
+          revision: 1,
+          rows: {
+            window: [
+              {
+                kind: "userInput",
+                rowId: 1,
+                entityId: "saved",
+                turnId: "saved",
+                origin: "realUser",
+                text: "Saved session message",
+              },
+            ] as ConversationRow[],
+            totalCount: 1,
+            firstRowId: 1,
+          },
+        };
+        setTimeout(
+          () =>
+            onFrame(
+              {
+                topic: `conversation/${sessionId}`,
+                subscriptionId,
+                fromSeq: 0,
+                toSeq: 1,
+                sentAt: Date.now(),
+                payload: { kind: "snapshot", snapshot: history },
+              },
+              { deliveryKind: "initial" },
+            ),
+          0,
+        );
+        return { ack: { subscriptionId, logEpoch, mode: "snapshot" } };
+      },
+      activate: () => {},
+      unsubscribe: async () => {},
+      onFrame: (listener) => {
+        onFrame = listener;
+        return () => {
+          onFrame = () => {};
+        };
+      },
+      onAssemblyFault: () => () => {},
+      onRuntimeRestart: () => () => {},
+      plans: async () => ({ plans: [], atSeq: 1, atLogEpoch: logEpoch }),
+    };
+    const layer = new SessionDataLayer({ transport: transport as ConversationTransport });
+    return {
+      sessionId,
+      requests,
+      commands,
+      services: {
+        ...services,
+        modelSelectionService: {
+          getView: async () => ({ ...view, effectiveSelection: modelSelection }),
+          onDidChange: () => ({ dispose() {} }),
+        },
+      } as IServiceAccessor,
+      context: {
+        ...context,
+        layer,
+        sendCommand,
+        workflowRuns: async () => ({ runs: [] }),
+        onRuntimeRestart: transport.onRuntimeRestart,
+      },
+    };
+  });
+  Object.assign(globalThis, { __ownerRecovery: fixture });
+  return (
+    <main className="flex h-dvh flex-col">
+      <ServiceProvider services={fixture.services}>
+        <V4ConversationContext value={fixture.context}>
+          {FixtureSessionPane ? (
+            <FixtureSessionPane
+              paneId="owner-fixture"
+              sessionId={fixture.sessionId}
+              workspacePath={workspacePath}
+            />
+          ) : null}
+        </V4ConversationContext>
+      </ServiceProvider>
+    </main>
+  );
 }
 
 function App() {
@@ -1022,7 +1160,9 @@ createRoot(document.getElementById("root")!).render(
           <LCodeIntlProvider initialLocale={query.has("english") ? "en-US" : "zh-CN"}>
             <TooltipProvider>
               <V4ConversationContext value={context}>
-                {projectless ? (
+                {ownerRecovery ? (
+                  <WorkflowOwnerRecoveryFixture />
+                ) : projectless ? (
                   <ProjectlessSendFixture />
                 ) : query.has("petDisplaySettings") ? (
                   <div className="flex h-dvh min-w-0">

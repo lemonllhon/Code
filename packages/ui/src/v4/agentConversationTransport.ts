@@ -18,7 +18,6 @@ import {
   type ConversationTopicFrame,
   type ConversationTopicWireCandidate,
   type ConversationResyncParams,
-  type SubscribeParams,
   type TopicFrameDeliveryKind,
   type V4AttachmentPutParams,
   type V4AttachmentPutResult,
@@ -184,7 +183,7 @@ export function createAgentConversationTransport(
     return bytes;
   };
   return {
-    async subscribe(params: SubscribeParams): Promise<V4ConversationSubscribeResult> {
+    async subscribe(params): Promise<V4ConversationSubscribeResult> {
       const sessionId = parseConversationTopic(params.topic);
       if (!sessionId) {
         return Promise.reject(new Error(`Unsupported v4 topic: ${params.topic}`));
@@ -209,6 +208,7 @@ export function createAgentConversationTransport(
           sessionId,
           ...(params.base ? { base: params.base } : {}),
           ...(params.visibility ? { visibility: params.visibility } : {}),
+          ...(params.retryWorkflowExecution ? { retryWorkflowExecution: true } : {}),
         });
         if (subscribeRuntimeGeneration !== runtimeGeneration) {
           // 旧 runtime 的迟到 ACK 可能复用新 runtime 的 subId；此处只能

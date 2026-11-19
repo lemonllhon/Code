@@ -30,7 +30,10 @@ import {
 } from "./v4-gateway-attachment-authorization.js";
 import { readAttachmentPayload } from "./v4-gateway-binary-cache.js";
 
-import { ensureColdReadyPublisher, hydratePublisher } from "./v4-gateway-hydration.js";
+import {
+  hydratePublisherForRead,
+  type ConversationProjectionReadState,
+} from "./v4-gateway-hydration.js";
 
 /** begin 只 admission metadata，不解码/暂存 full payload。 */
 export async function attachmentBegin(
@@ -45,8 +48,10 @@ export async function attachmentBegin(
   } else {
     if (!gateway.host.putSessionAttachment || !params.sessionId)
       throw new Error("fault.attachment.putUnsupported");
-    if (!gateway.host.sessionExists(params.sessionId))
-      await gateway.coldResume.ensureResumed(params.sessionId);
+    if (!gateway.host.sessionExists(params.sessionId)) {
+      const outcome = await gateway.coldResume.ensureResumed(params.sessionId);
+      if (outcome.status === "observed") throw new Error("fault.attachment.sessionNotWritable");
+    }
   }
   return gateway.attachmentUploads.begin(params);
 }
@@ -73,40 +78,15 @@ export async function attachmentAbort(
 }
 
 export async function attachmentRead(
-  gateway: Pick<
-    V4GatewayState,
-    | "binaryReadCache"
-    | "binaryReadCacheBytes"
-    | "coldResume"
-    | "controlReservations"
-    | "createLogEpoch"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "hydrationInFlight"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-    | "readyFlights"
-  >,
+  gateway: ConversationProjectionReadState &
+    Pick<V4GatewayState, "binaryReadCache" | "binaryReadCacheBytes">,
   rawParams: unknown,
 ): Promise<V4AttachmentReadResult> {
   const params = v4AttachmentReadParamsSchema.parse(rawParams);
   if (!gateway.host.readSessionAttachment) {
     throw new Error("fault.attachment.readUnsupported");
   }
-  const existingReady = gateway.readyFlights.get(params.sessionId);
-  const publisher = existingReady
-    ? await existingReady
-    : !gateway.host.sessionExists(params.sessionId)
-      ? await ensureColdReadyPublisher(gateway, params.sessionId)
-      : await hydratePublisher(gateway, params.sessionId);
+  const publisher = await hydratePublisherForRead(gateway, params.sessionId);
   const resolution = resolveReadableMediaAttachment(
     publisher,
     params.sessionId,
@@ -142,40 +122,15 @@ export async function attachmentRead(
 }
 
 export async function conversationAttachmentRead(
-  gateway: Pick<
-    V4GatewayState,
-    | "binaryReadCache"
-    | "binaryReadCacheBytes"
-    | "coldResume"
-    | "controlReservations"
-    | "createLogEpoch"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "hydrationInFlight"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-    | "readyFlights"
-  >,
+  gateway: ConversationProjectionReadState &
+    Pick<V4GatewayState, "binaryReadCache" | "binaryReadCacheBytes">,
   rawParams: unknown,
 ): Promise<V4ConversationAttachmentReadResult> {
   const params = v4ConversationAttachmentReadParamsSchema.parse(rawParams);
   if (!gateway.host.readSessionAttachment) {
     throw new LCodeAttachmentFaultError(LCODE_ATTACHMENT_FAULT_CODES.readUnsupported);
   }
-  const existingReady = gateway.readyFlights.get(params.sessionId);
-  const publisher = existingReady
-    ? await existingReady
-    : !gateway.host.sessionExists(params.sessionId)
-      ? await ensureColdReadyPublisher(gateway, params.sessionId)
-      : await hydratePublisher(gateway, params.sessionId);
+  const publisher = await hydratePublisherForRead(gateway, params.sessionId);
   const row = publisher
     .getSnapshot()
     .rows.window.find(
@@ -218,38 +173,14 @@ export async function conversationAttachmentRead(
 }
 
 export async function conversationAttachmentStat(
-  gateway: Pick<
-    V4GatewayState,
-    | "coldResume"
-    | "controlReservations"
-    | "createLogEpoch"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "hydrationInFlight"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-    | "readyFlights"
-  >,
+  gateway: ConversationProjectionReadState,
   rawParams: unknown,
 ): Promise<V4ConversationAttachmentStatResult> {
   const params = v4ConversationAttachmentStatParamsSchema.parse(rawParams);
   if (!gateway.host.statSessionAttachment) {
     throw new LCodeAttachmentFaultError(LCODE_ATTACHMENT_FAULT_CODES.statUnsupported);
   }
-  const existingReady = gateway.readyFlights.get(params.sessionId);
-  const publisher = existingReady
-    ? await existingReady
-    : !gateway.host.sessionExists(params.sessionId)
-      ? await ensureColdReadyPublisher(gateway, params.sessionId)
-      : await hydratePublisher(gateway, params.sessionId);
+  const publisher = await hydratePublisherForRead(gateway, params.sessionId);
   const row = publisher
     .getSnapshot()
     .rows.window.find(
@@ -287,35 +218,11 @@ export async function conversationAttachmentStat(
 }
 
 export async function attachmentPreviewSource(
-  gateway: Pick<
-    V4GatewayState,
-    | "coldResume"
-    | "controlReservations"
-    | "createLogEpoch"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "hydrationInFlight"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-    | "readyFlights"
-  >,
+  gateway: ConversationProjectionReadState,
   rawParams: unknown,
 ): Promise<V4AttachmentPreviewSourceResult> {
   const params = v4AttachmentPreviewSourceParamsSchema.parse(rawParams);
-  const existingReady = gateway.readyFlights.get(params.sessionId);
-  const publisher = existingReady
-    ? await existingReady
-    : !gateway.host.sessionExists(params.sessionId)
-      ? await ensureColdReadyPublisher(gateway, params.sessionId)
-      : await hydratePublisher(gateway, params.sessionId);
+  const publisher = await hydratePublisherForRead(gateway, params.sessionId);
   const resolution = resolveReadableMediaAttachment(
     publisher,
     params.sessionId,

@@ -47,7 +47,9 @@ import type { AttachmentUploadOptions } from "@/v4/attachmentUploadTransaction.j
  */
 export interface ConversationTransport {
   /** v4/conversation/subscribe。connectionId 由传输实现补齐，不进 UI 层。 */
-  subscribe(params: SubscribeParams): Promise<V4ConversationSubscribeResult>;
+  subscribe(
+    params: SubscribeParams & { retryWorkflowExecution?: boolean },
+  ): Promise<V4ConversationSubscribeResult>;
   /** store 写入 ACK subscriptionId 后激活，并按原序释放 ACK 前 notification。 */
   activate(subscriptionId: string): void;
   /** 活跃订阅 same-sub recovery；topic/connection/profile 由 host owned registry 反查。 */

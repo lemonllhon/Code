@@ -20,6 +20,7 @@ export async function subscribe(
     | "coldResume"
     | "controlReservations"
     | "createLogEpoch"
+    | "detachedTerminalAt"
     | "detachedLiveSessions"
     | "disposed"
     | "flushStates"
@@ -50,6 +51,7 @@ export async function subscribeReserved(
     | "controlReservations"
     | "createLogEpoch"
     | "detachedLiveSessions"
+    | "detachedTerminalAt"
     | "disposed"
     | "flushStates"
     | "host"
@@ -72,8 +74,15 @@ export async function subscribeReserved(
   if (sessionId === null) {
     throw new Error(`Unsupported topic: ${params.topic}`);
   }
+  const wasOwnerBlocked = Boolean(
+    gateway.publishers.get(sessionId)?.getSnapshot().workflowOwnerUnavailable,
+  );
   if (params.workspace)
-    await gateway.host.validateConversationReadScope?.(sessionId, params.workspace);
+    await gateway.host.validateConversationReadScope?.(
+      sessionId,
+      params.workspace,
+      wasOwnerBlocked,
+    );
   const isLiveConversation = hasLiveConversation(gateway, sessionId);
   gateway.host.onDebug?.(
     `subscribe conversation session=${sessionId} coldResume=${String(!isLiveConversation)}`,
@@ -85,9 +94,11 @@ export async function subscribeReserved(
   // - 有 publisher 且事件日志完整（流式 live）→ 保留，重放会双计且打断流。
   const restoreStartedAt = performance.now();
   const existingReady = gateway.readyFlights.get(sessionId);
+  const reuseBlockedHistory =
+    wasOwnerBlocked && !isLiveConversation && !params.retryWorkflowExecution;
   const publisher = existingReady
     ? await existingReady
-    : !isLiveConversation
+    : (!isLiveConversation || wasOwnerBlocked) && !reuseBlockedHistory
       ? await ensureColdReadyPublisher(
           gateway,
           sessionId,
@@ -95,6 +106,9 @@ export async function subscribeReserved(
           params.workspace,
         )
       : await hydratePublisher(gateway, sessionId);
+  // 首次恢复的并发订阅可能加入另一 attachment 的 READY，需独立校验降级读权限。
+  if (params.workspace && !wasOwnerBlocked && publisher.getSnapshot().workflowOwnerUnavailable)
+    await gateway.host.validateConversationReadScope?.(sessionId, params.workspace, true);
   const cliSessionRestoreMs = !isLiveConversation
     ? Math.max(0, Math.round(performance.now() - restoreStartedAt))
     : undefined;

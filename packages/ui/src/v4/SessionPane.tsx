@@ -85,6 +85,7 @@ import type {
   ImportedConversationShare,
 } from "@lcode/services";
 import { toast } from "@/components/ui/toast.js";
+import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
@@ -658,6 +659,8 @@ export function SessionPane({
   const [repairLease, setRepairLease] = useState<SessionLease | null>(null);
   const state = useConversationProjection(lease);
   const snapshot = state.snapshot;
+  const workflowOwnerBlocked =
+    snapshot?.sessionId === sessionId && snapshot.workflowOwnerUnavailable !== undefined;
   const petActivity = useMemo(
     () => currentSessionPetSummary(sessionId, { status: state.status, snapshot }),
     [sessionId, state.status, snapshot],
@@ -3163,17 +3166,18 @@ export function SessionPane({
       onOpenWorkflowActor: onOpenWorkflowActorSession ? handleOpenWorkflowActorSession : undefined,
       onOpenWorkflowWorkspace: onOpenWorkflowWorkspace ? handleOpenWorkflowWorkspace : undefined,
       onOpenWorkflowArtifact: onOpenWorkflowArtifact ? handleOpenWorkflowArtifact : undefined,
-      onCancelBackgroundWork: readOnly ? undefined : handleCancelBackgroundWork,
+      onCancelBackgroundWork:
+        readOnly || workflowOwnerBlocked ? undefined : handleCancelBackgroundWork,
       // Resume 进入会话上下文的唯一供给点；灰度与只读两道门都在 resolveWorkflowResumeHandler 里，
       // 断在这里等于工具卡页脚与摘要卡的按钮一起消失。
       onResumeWorkflowRun: resolveWorkflowResumeHandler({
-        readOnly,
+        readOnly: readOnly || workflowOwnerBlocked,
         dynamicWorkflowEnabled,
         handler: handleResumeWorkflowRun,
       }),
       onAmendWorkflowRunSettings: sessionId
         ? resolveWorkflowResumeHandler({
-            readOnly,
+            readOnly: readOnly || workflowOwnerBlocked,
             dynamicWorkflowEnabled,
             handler: handleAmendWorkflowRunSettings,
           })
@@ -3199,7 +3203,8 @@ export function SessionPane({
           : undefined,
       fetchFileChanges: handleFetchFileChanges,
       previewFileRewind: workspaceFileRewindEnabled ? handlePreviewFileRewind : undefined,
-      applyFileRewind: workspaceFileRewindEnabled ? handleApplyFileRewind : undefined,
+      applyFileRewind:
+        workspaceFileRewindEnabled && !workflowOwnerBlocked ? handleApplyFileRewind : undefined,
       readAttachment: attachmentRead,
       readAttachmentRange: attachmentReadRange,
     }),
@@ -3241,6 +3246,7 @@ export function SessionPane({
       onOpenWorkflowArtifact,
       handleOpenWorkflowArtifact,
       readOnly,
+      workflowOwnerBlocked,
       handleCancelBackgroundWork,
       dynamicWorkflowEnabled,
       handleResumeWorkflowRun,
@@ -4812,12 +4818,13 @@ export function SessionPane({
   });
   // retry 的产品裁决属于行级权威投影。这里仅提供命令能力，入口是否展示
   // 完全读取 row.actions.canRetry，禁止再用 pane phase 形成第二套 guard。
-  const retryActionsEnabled = !readOnly && !selectionSideChat && Boolean(sessionId);
+  const retryActionsEnabled =
+    !readOnly && !workflowOwnerBlocked && !selectionSideChat && Boolean(sessionId);
   // fork 可用性完全由 row.actions.canFork（CLI stable resolver 投影）裁决；pane 只提供命令回调。
-  const forkActionsEnabled = !readOnly && !selectionSideChat && Boolean(sessionId);
+  const forkActionsEnabled = retryActionsEnabled;
   // editUserQuery 已由 command 层防御 latest real user query，并在 running
   // 提交时先 stop barrier 再 rewind/rerun；UI 不应再用 completed gate 把入口整轮隐藏。
-  const editActionsEnabled = !readOnly && !selectionSideChat && Boolean(sessionId);
+  const editActionsEnabled = retryActionsEnabled;
   const isDraft = sessionId === null;
   const showingWorktreePreparation = isDraft && hasDraftWorktreePreparation(draftExecution);
   const initialWorktreePreparationSlot = useMemo(
@@ -5518,7 +5525,12 @@ export function SessionPane({
       autoFocusEnabled={focused}
       sessionReferenceDropEnabled={focused && !readOnly && !selectionSideChat}
       sessionReferenceTargetSessionId={effectiveSessionId}
-      disabled={connecting || draftRuntimeRebuilding || queueEditActiveForCurrentComposer}
+      disabled={
+        connecting ||
+        workflowOwnerBlocked ||
+        draftRuntimeRebuilding ||
+        queueEditActiveForCurrentComposer
+      }
       workspacePath={workspacePath}
       workspaceIdentity={workspaceIdentity}
       remoteSessionId={remoteSessionId ?? undefined}
@@ -5921,6 +5933,21 @@ export function SessionPane({
           </div>
         ) : null}
 
+        {workflowOwnerBlocked && !errored ? (
+          <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-ui-base">
+            <p role="status">{intl.formatMessage({ id: "chat.workflowOwnerUnavailable" })}</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={connecting}
+              onClick={handleRetrySubscribe}
+            >
+              {intl.formatMessage({ id: "chat.retryWorkflowOwner" })}
+            </Button>
+          </div>
+        ) : null}
+
         {errored ? (
           <SessionSubscriptionErrorPanel
             error={state.lastError ?? intl.formatMessage({ id: "chat.error.connectionLost" })}
@@ -5949,9 +5976,7 @@ export function SessionPane({
               rowContext={rowContext}
               onFork={forkActionsEnabled ? handleFork : undefined}
               onRetry={retryActionsEnabled ? handleRetry : undefined}
-              onFeedbackChange={
-                !readOnly && !selectionSideChat && sessionId ? handleAssistantFeedback : undefined
-              }
+              onFeedbackChange={retryActionsEnabled ? handleAssistantFeedback : undefined}
               onEdit={editActionsEnabled ? handleEdit : undefined}
               canLoadOlder={timelineSnapshot ? hasOlderRows(timelineSnapshot) : false}
               loadingOlder={timelineSnapshot ? state.loadingOlder : false}

@@ -132,6 +132,7 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
     ]);
     assert.equal(menu.mode, "build");
     assert.equal(subscribeParams?.clientMode, clientMode);
+    assert.equal(subscribeParams?.retryWorkflowExecution, undefined);
     assert.equal(
       subscribeParams?.resumeThoughtLevel,
       clientMode === "desktop-continuous" ? "high" : undefined,
@@ -139,7 +140,12 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
     assert.deepEqual(subscribeParams?.workspace, { ...workspace, workspaceKey: workspaceIdentity });
     assert.ok(ack.openTiming?.taskMetaReadMs !== undefined);
 
-    await scope.service.subscribeConversationV4({ ...workspace, sessionId: "fixture" });
+    await scope.service.subscribeConversationV4({
+      ...workspace,
+      sessionId: "fixture",
+      retryWorkflowExecution: true,
+    });
+    assert.equal(subscribeParams?.retryWorkflowExecution, true);
     sessionRuntimeState = "warm";
     await scope.service.subscribeConversationV4({ ...workspace, sessionId: "fixture" });
     const phases = logged.mock.calls.flatMap((call) =>

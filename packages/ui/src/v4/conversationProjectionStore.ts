@@ -318,7 +318,8 @@ export class ConversationProjectionStore {
   private runtimeRecycleRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private runtimeRecycleRetryAttempt = 0;
   private hasViewDemand = true;
-  private deferredConnect: { forceSnapshot: boolean } | null = null;
+  private deferredConnect: { forceSnapshot: boolean; retryWorkflowExecution?: boolean } | null =
+    null;
   private sessionOpenRendererTiming: SessionOpenRendererTiming = {};
   private initialSubscribeAckAt: number | null = null;
   private planQueryInFlight = false;
@@ -455,6 +456,7 @@ export class ConversationProjectionStore {
   async connect(
     options: {
       forceSnapshot?: boolean;
+      retryWorkflowExecution?: boolean;
       initialOverflowRetry?: boolean;
       rendererPrepareStartedAt?: number;
     } = {},
@@ -463,6 +465,8 @@ export class ConversationProjectionStore {
     if (!this.hasViewDemand) {
       this.deferredConnect = {
         forceSnapshot: Boolean(options.forceSnapshot || this.deferredConnect?.forceSnapshot),
+        retryWorkflowExecution:
+          options.retryWorkflowExecution || this.deferredConnect?.retryWorkflowExecution,
       };
       this.setState({ status: "connecting" });
       return;
@@ -492,6 +496,7 @@ export class ConversationProjectionStore {
       const result = await this.subscribeWithDeadline({
         topic: this.topic,
         base: snapshot ? { logEpoch: snapshot.logEpoch, seq: snapshot.seq } : undefined,
+        ...(options.retryWorkflowExecution ? { retryWorkflowExecution: true } : {}),
       });
       if (generation !== this.generation || this.closed) {
         // 过期代际：这份订阅已无人消费，立即退订。
@@ -695,7 +700,9 @@ export class ConversationProjectionStore {
   retry(): Promise<void> {
     this.clearRuntimeRecycleRetry();
     this.runtimeRecycleRetryAttempt = 0;
-    return this.connect();
+    return this.connect({
+      retryWorkflowExecution: Boolean(this.state.snapshot?.workflowOwnerUnavailable),
+    });
   }
 
   /** row command/query 的 epoch/entity authority 失效，复用 same-sub recovery 收敛。 */

@@ -25,7 +25,6 @@ import {
   type ConversationTopicState,
   createConversationTopicState,
 } from "./conversation-topic-state.js";
-import { ProjectionPayloadTooLargeError } from "./conversation-topic-buffer.js";
 
 import * as queries from "./conversation-topic-queries.js";
 import * as ingest from "./conversation-topic-ingest.js";
@@ -141,7 +140,7 @@ export class ConversationTopicPublisher {
 
   rehydrate(
     events: readonly SessionEvent[],
-    options: { onPayloadTooLarge?: (error: ProjectionPayloadTooLargeError) => void } = {},
+    options: hydration.ConversationRehydrateOptions = {},
   ): void {
     return hydration.rehydrate(this.state, events, options);
   }

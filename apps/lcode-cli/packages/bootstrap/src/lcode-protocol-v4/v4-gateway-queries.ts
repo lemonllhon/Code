@@ -19,9 +19,11 @@ import {
 } from "@lcode/shared/lcode-protocol-v4";
 import { ConversationTopicPublisher } from "./conversation-topic-publisher.js";
 import { type V4GatewayState } from "./v4-gateway-state.js";
-import { hasLiveConversation } from "./v4-gateway-publishers.js";
 
-import { ensureColdReadyPublisher, hydratePublisher } from "./v4-gateway-hydration.js";
+import {
+  hydratePublisherForRead,
+  type ConversationProjectionReadState,
+} from "./v4-gateway-hydration.js";
 
 function toRuntimeTurnId(turnId: string | null): TurnId | null {
   // conversation projection 为了 row 索引用 string 保存 product turnId；
@@ -32,39 +34,14 @@ function toRuntimeTurnId(turnId: string | null): TurnId | null {
 /**
  * v4/conversation/rowsRange：按 beforeRowId 游标向上取一窗
  * 历史行。只读 query，不建订阅；数据源 = 该会话投影全量行——冷会话（重启后直开
- * 历史）复用与 subscribe 相同的冷恢复 + hydration 管线先把投影建起来。
+ * 历史）先从持久化记录建立投影。
  */
 export async function rowsRange(
-  gateway: Pick<
-    V4GatewayState,
-    | "coldResume"
-    | "controlReservations"
-    | "createLogEpoch"
-    | "detachedLiveSessions"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "hydrationInFlight"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-    | "readyFlights"
-  >,
+  gateway: ConversationProjectionReadState,
   rawParams: unknown,
 ): Promise<V4ConversationRowsRangeResult> {
   const params = v4ConversationRowsRangeParamsSchema.parse(rawParams);
-  const existingReady = gateway.readyFlights.get(params.sessionId);
-  const publisher = existingReady
-    ? await existingReady
-    : !hasLiveConversation(gateway, params.sessionId)
-      ? await ensureColdReadyPublisher(gateway, params.sessionId)
-      : await hydratePublisher(gateway, params.sessionId);
+  const publisher = await hydratePublisherForRead(gateway, params.sessionId);
   return publisher.getRowsRange(
     {
       ...(params.beforeRowId !== undefined ? { beforeRowId: params.beforeRowId } : {}),
@@ -77,73 +54,23 @@ export async function rowsRange(
 
 /** 完整有效 projection 的终态计划目录；冷会话复用订阅 hydration。 */
 export async function plans(
-  gateway: Pick<
-    V4GatewayState,
-    | "coldResume"
-    | "controlReservations"
-    | "createLogEpoch"
-    | "detachedLiveSessions"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "hydrationInFlight"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-    | "readyFlights"
-  >,
+  gateway: ConversationProjectionReadState,
   rawParams: unknown,
 ): Promise<V4ConversationPlansResult> {
   const params = v4ConversationPlansParamsSchema.parse(rawParams);
-  const existingReady = gateway.readyFlights.get(params.sessionId);
-  const publisher = existingReady
-    ? await existingReady
-    : !hasLiveConversation(gateway, params.sessionId)
-      ? await ensureColdReadyPublisher(gateway, params.sessionId)
-      : await hydratePublisher(gateway, params.sessionId);
+  const publisher = await hydratePublisherForRead(gateway, params.sessionId);
   return publisher.getPlans();
 }
 
 export async function fileChanges(
-  gateway: Pick<
-    V4GatewayState,
-    | "coldResume"
-    | "controlReservations"
-    | "createLogEpoch"
-    | "detachedLiveSessions"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "hydrationInFlight"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-    | "readyFlights"
-  >,
+  gateway: ConversationProjectionReadState,
   rawParams: unknown,
 ): Promise<V4ConversationFileChangesResult> {
   const params = v4ConversationFileChangesParamsSchema.parse(rawParams);
   if (!gateway.host.getConversationFileChanges) {
     throw new Error("fault.fileChanges.unsupported");
   }
-  const existingReady = gateway.readyFlights.get(params.sessionId);
-  const publisher = existingReady
-    ? await existingReady
-    : !hasLiveConversation(gateway, params.sessionId)
-      ? await ensureColdReadyPublisher(gateway, params.sessionId)
-      : await hydratePublisher(gateway, params.sessionId);
+  const publisher = await hydratePublisherForRead(gateway, params.sessionId);
   const resolution = resolveQueryRowTarget(publisher, params, "fileChanges");
   const messageIds = resolution.messageIds ?? [];
   const targetTurnId = toRuntimeTurnId(resolution.row.turnId);
@@ -168,38 +95,14 @@ export async function backgroundBashOutput(
 }
 
 export async function fileRewindPreview(
-  gateway: Pick<
-    V4GatewayState,
-    | "coldResume"
-    | "controlReservations"
-    | "createLogEpoch"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "hydrationInFlight"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-    | "readyFlights"
-  >,
+  gateway: ConversationProjectionReadState,
   rawParams: unknown,
 ): Promise<V4ConversationFileRewindPreviewResult> {
   const params = v4ConversationFileRewindPreviewParamsSchema.parse(rawParams);
   if (!gateway.host.previewConversationFileRewind) {
     throw new Error("fault.fileRewindPreview.unsupported");
   }
-  const existingReady = gateway.readyFlights.get(params.sessionId);
-  const publisher = existingReady
-    ? await existingReady
-    : !gateway.host.sessionExists(params.sessionId)
-      ? await ensureColdReadyPublisher(gateway, params.sessionId)
-      : await hydratePublisher(gateway, params.sessionId);
+  const publisher = await hydratePublisherForRead(gateway, params.sessionId);
   const resolution = resolveQueryRowTarget(publisher, params, "fileRewindPreview");
   const messageIds = resolution.messageIds ?? [];
   const targetTurnId = toRuntimeTurnId(resolution.row.turnId);

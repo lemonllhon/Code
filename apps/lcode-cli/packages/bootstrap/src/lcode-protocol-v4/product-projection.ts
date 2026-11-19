@@ -161,8 +161,13 @@ export class ProductProjection {
   // 读取期 legacy fallback 必须可观测；否则 normalizer 缺字段后仍会退化为“可见但不可寻址”。
   private normalizationDiagnostics: ProductProjectionState["normalizationDiagnostics"] = [];
 
-  constructor(sessionId: string, logEpoch: string) {
+  constructor(
+    sessionId: string,
+    logEpoch: string,
+    workflowOwnerUnavailable: ConversationSnapshot["workflowOwnerUnavailable"] = undefined,
+  ) {
     this.snapshot = createInitialConversationSnapshot(sessionId, logEpoch);
+    if (workflowOwnerUnavailable) this.snapshot = { ...this.snapshot, workflowOwnerUnavailable };
   }
 
   /**

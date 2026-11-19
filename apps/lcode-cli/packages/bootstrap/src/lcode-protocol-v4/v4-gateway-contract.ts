@@ -293,7 +293,11 @@ export interface V4GatewayHost {
     workspace?: LCodeWorkspaceRef,
   ): Promise<PersistedEventsLoadResult>;
   /** 每个带 attachment 身份的订阅均先校验，不能借已就绪 publisher 绕过命名空间。 */
-  validateConversationReadScope?(sessionId: string, workspace: LCodeWorkspaceRef): Promise<void>;
+  validateConversationReadScope?(
+    sessionId: string,
+    workspace: LCodeWorkspaceRef,
+    requireStoredScope?: boolean,
+  ): Promise<void>;
   /** 仅用于低频生命周期和恢复裁决；高频 event/stream trace 禁止走生产日志。 */
   onDebug?(message: string): void;
   onError?(scope: string, error: unknown, context?: V4GatewayErrorContext): void;

@@ -33,7 +33,14 @@ const ownerSchema = z
   .strict();
 
 export class WorkflowExecutionOwnerError extends Error {
-  constructor(readonly code: "owner_active" | "owner_unknown" | "owner_changed") {
+  constructor(
+    readonly code: "owner_active" | "owner_unknown" | "owner_changed",
+    readonly unknownCause?:
+      | "invalid_binding"
+      | "workspace_mismatch"
+      | "process_unverified"
+      | "legacy_run_without_binding",
+  ) {
     super(`Workflow execution unavailable: ${code}`);
     this.name = "WorkflowExecutionOwnerError";
   }
@@ -68,15 +75,17 @@ export async function acquireWorkflowJournalOwner(options: {
     try {
       parsed = ownerSchema.safeParse(JSON.parse(expected));
     } catch {
-      throw new WorkflowExecutionOwnerError("owner_unknown");
+      throw new WorkflowExecutionOwnerError("owner_unknown", "invalid_binding");
     }
-    if (!parsed.success || parsed.data.workspaceKey !== workspaceKey)
-      throw new WorkflowExecutionOwnerError("owner_unknown");
+    if (!parsed.success) throw new WorkflowExecutionOwnerError("owner_unknown", "invalid_binding");
+    if (parsed.data.workspaceKey !== workspaceKey)
+      throw new WorkflowExecutionOwnerError("owner_unknown", "workspace_mismatch");
     const owner = parsed.data;
     if (owner.state === "active") {
       const state = await (options.probeOwner ?? probeWorkflowOwner)(owner, identity);
-      if (state !== "retired")
-        throw new WorkflowExecutionOwnerError(state === "alive" ? "owner_active" : "owner_unknown");
+      if (state === "alive") throw new WorkflowExecutionOwnerError("owner_active");
+      if (state === "unknown")
+        throw new WorkflowExecutionOwnerError("owner_unknown", "process_unverified");
     }
     generation = owner.generation + 1;
   } else {
@@ -86,7 +95,8 @@ export async function acquireWorkflowJournalOwner(options: {
         "select 1 from dwf_run where parent_session_id = ? and status in ('pending', 'running') limit 1",
       )
       .get(parentSessionId);
-    if (active) throw new WorkflowExecutionOwnerError("owner_unknown");
+    if (active)
+      throw new WorkflowExecutionOwnerError("owner_unknown", "legacy_run_without_binding");
   }
   const record = {
     version: 1 as const,

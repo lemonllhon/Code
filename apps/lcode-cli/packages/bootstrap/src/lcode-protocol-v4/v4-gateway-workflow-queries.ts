@@ -27,7 +27,6 @@ import {
 } from "@lcode/shared/lcode-protocol-v4";
 import { V4CapabilityUnsupportedError } from "./commands/handlers/interaction-background.js";
 import { type V4GatewayState } from "./v4-gateway-state.js";
-import { hasLiveConversation } from "./v4-gateway-publishers.js";
 import { readWorkflowArtifactPayload } from "./v4-gateway-binary-cache.js";
 
 /**
@@ -40,14 +39,13 @@ import { readWorkflowArtifactPayload } from "./v4-gateway-binary-cache.js";
  * 猜测更可靠（正好取尽时不会白翻一页空的）。
  */
 export async function workflowRunEvents(
-  gateway: Pick<V4GatewayState, "coldResume" | "detachedLiveSessions" | "host">,
+  gateway: Pick<V4GatewayState, "host">,
   rawParams: unknown,
 ): Promise<V4ConversationWorkflowRunEventsResult> {
   const params = v4ConversationWorkflowRunEventsParamsSchema.parse(rawParams);
   if (!gateway.host.listDynamicWorkflowRunEvents) {
     throw new V4CapabilityUnsupportedError("listDynamicWorkflowRunEvents", params.sessionId);
   }
-  await ensureHostRecordForJournalRead(gateway, params.sessionId);
   const limit = params.limit;
   const events = await gateway.host.listDynamicWorkflowRunEvents(params.sessionId, {
     runId: params.runId,
@@ -68,14 +66,13 @@ export async function workflowRunEvents(
  * （run service），这里只透传；`resumable` 由 CLI 按 resume 门的同一个谓词算好。
  */
 export async function workflowRuns(
-  gateway: Pick<V4GatewayState, "coldResume" | "detachedLiveSessions" | "host">,
+  gateway: Pick<V4GatewayState, "host">,
   rawParams: unknown,
 ): Promise<V4ConversationWorkflowRunsResult> {
   const params = v4ConversationWorkflowRunsParamsSchema.parse(rawParams);
   if (!gateway.host.listDynamicWorkflowRuns) {
     throw new V4CapabilityUnsupportedError("listDynamicWorkflowRuns", params.sessionId);
   }
-  await ensureHostRecordForJournalRead(gateway, params.sessionId);
   const runs = await gateway.host.listDynamicWorkflowRuns(
     params.sessionId,
     params.limit === undefined ? {} : { limit: params.limit },
@@ -94,14 +91,13 @@ export async function workflowRuns(
  * 事实而不是故障——同一姿态见事件日志对越界 cursor 的处理。
  */
 export async function workflowRunArtifacts(
-  gateway: Pick<V4GatewayState, "coldResume" | "detachedLiveSessions" | "host">,
+  gateway: Pick<V4GatewayState, "host">,
   rawParams: unknown,
 ): Promise<V4ConversationWorkflowRunArtifactsResult> {
   const params = v4ConversationWorkflowRunArtifactsParamsSchema.parse(rawParams);
   if (!gateway.host.listDynamicWorkflowRunArtifacts) {
     throw new V4CapabilityUnsupportedError("listDynamicWorkflowRunArtifacts", params.sessionId);
   }
-  await ensureHostRecordForJournalRead(gateway, params.sessionId);
   const artifacts = await gateway.host.listDynamicWorkflowRunArtifacts(params.sessionId, {
     runId: params.runId,
   });
@@ -115,14 +111,13 @@ export async function workflowRunArtifacts(
  * 那会在条目数恰好等于 limit 时误报，让看板去翻一页不存在的数据。
  */
 export async function workflowRunArtifactData(
-  gateway: Pick<V4GatewayState, "coldResume" | "detachedLiveSessions" | "host">,
+  gateway: Pick<V4GatewayState, "host">,
   rawParams: unknown,
 ): Promise<V4ConversationWorkflowRunArtifactDataResult> {
   const params = v4ConversationWorkflowRunArtifactDataParamsSchema.parse(rawParams);
   if (!gateway.host.listDynamicWorkflowRunArtifactItems) {
     throw new V4CapabilityUnsupportedError("listDynamicWorkflowRunArtifactItems", params.sessionId);
   }
-  await ensureHostRecordForJournalRead(gateway, params.sessionId);
   const limit = Math.max(
     1,
     Math.min(
@@ -157,22 +152,13 @@ export async function workflowRunArtifactData(
  * `offset` 越界不是错误：返回空块 + `nextOffset: null`，与读到尾同一形态。
  */
 export async function workflowRunArtifactRead(
-  gateway: Pick<
-    V4GatewayState,
-    | "binaryReadCache"
-    | "binaryReadCacheBytes"
-    | "coldResume"
-    | "detachedLiveSessions"
-    | "host"
-    | "now"
-  >,
+  gateway: Pick<V4GatewayState, "binaryReadCache" | "binaryReadCacheBytes" | "host" | "now">,
   rawParams: unknown,
 ): Promise<V4ConversationWorkflowRunArtifactReadResult> {
   const params = v4ConversationWorkflowRunArtifactReadParamsSchema.parse(rawParams);
   if (!gateway.host.readDynamicWorkflowRunArtifact) {
     throw new V4CapabilityUnsupportedError("readDynamicWorkflowRunArtifact", params.sessionId);
   }
-  await ensureHostRecordForJournalRead(gateway, params.sessionId);
   const artifact = await readWorkflowArtifactPayload(gateway, params);
   const totalBytes = artifact.bytes.byteLength;
   const start = Math.min(params.offset, totalBytes);
@@ -195,7 +181,7 @@ export async function workflowRunArtifactRead(
  * 一个循环里跑了三千次 `world.run` 的 run 不该把侧板撑爆。
  */
 export async function workflowRunWorkspace(
-  gateway: Pick<V4GatewayState, "coldResume" | "detachedLiveSessions" | "host">,
+  gateway: Pick<V4GatewayState, "host">,
   rawParams: unknown,
 ): Promise<V4ConversationWorkflowRunWorkspaceResult> {
   const params = v4ConversationWorkflowRunWorkspaceParamsSchema.parse(rawParams);
@@ -205,7 +191,6 @@ export async function workflowRunWorkspace(
       params.sessionId,
     );
   }
-  await ensureHostRecordForJournalRead(gateway, params.sessionId);
   const nodes =
     (await gateway.host.listDynamicWorkflowRunWorkspaceNodes(params.sessionId, {
       runId: params.runId,
@@ -223,14 +208,13 @@ export async function workflowRunWorkspace(
  * 结构化的 not found。
  */
 export async function workflowRunNodeResult(
-  gateway: Pick<V4GatewayState, "coldResume" | "detachedLiveSessions" | "host">,
+  gateway: Pick<V4GatewayState, "host">,
   rawParams: unknown,
 ): Promise<V4ConversationWorkflowRunNodeResultResult> {
   const params = v4ConversationWorkflowRunNodeResultParamsSchema.parse(rawParams);
   if (!gateway.host.readDynamicWorkflowRunNodeResult) {
     throw new V4CapabilityUnsupportedError("readDynamicWorkflowRunNodeResult", params.sessionId);
   }
-  await ensureHostRecordForJournalRead(gateway, params.sessionId);
   const maxBytes = Math.max(
     1,
     Math.min(
@@ -250,32 +234,4 @@ export async function workflowRunNodeResult(
     );
   }
   return v4ConversationWorkflowRunNodeResultResultSchema.parse(result);
-}
-
-/**
- * dwf 两个 journal 读面的宿主 record 前置。
- *
- * 这两个 query 都经 app 能力读 journal，而宿主按 sessionId 找 record——历史
- * 会话的 record 只由**订阅**路径激活。renderer 里发现查询的 effect 声明在 lease/订阅
- * effect 之前，而 CLI 严格串行派发请求（`lcode-protocol/transport.ts`，只有 session/stop
- * 越队），于是「重启后打开历史会话」时它必然先于订阅被处理、必然拿到 sessionNotFound：
- * 工具卡的 join 回退整块消失，卡片退回编译态，被打断的 run 连入口都没有。
- *
- * 只拉 record，**不**建 READY publisher：journal 与 conversation log 无关，读一页 run
- * 不需要投影（同一判断见这两个 query 刻意不带 atSeq/atLogEpoch）。习语与 attachmentBegin
- * 逐字相同；`ensureResumed` 自带按会话单飞，与并发订阅共享同一次 activation。
- *
- * 活性判定必须与 subscribe 同一条
- * `hasLiveConversation`，不能只看 `sessionExists`。dwf actor transcript 是 detached live
- * 会话——真 runtime 活在 run service 里、宿主刻意没有 record；嵌套 SessionPane 的发现
- * 查询带着 actor id 打到这里，旧判定就对一条**正在运行**的会话物化出第二个（幽灵）
- * runtime：它向同一份事件日志追加 SessionResumed、丢弃 pending steer、重放 resume hooks，
- * 双写把序列账搞乱，transcript 从此定格（症状是直播冻结在「已工作 xx 秒」）。
- */
-export async function ensureHostRecordForJournalRead(
-  gateway: Pick<V4GatewayState, "coldResume" | "detachedLiveSessions" | "host">,
-  sessionId: string,
-): Promise<void> {
-  if (hasLiveConversation(gateway, sessionId)) return;
-  await gateway.coldResume.ensureResumed(sessionId);
 }

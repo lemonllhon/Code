@@ -5373,6 +5373,7 @@ export function createLCodeAgentService(
           ...(resumeThoughtLevel ? { resumeThoughtLevel } : {}),
           ...(params.base ? { base: params.base } : {}),
           ...(params.visibility ? { visibility: params.visibility } : {}),
+          ...(params.retryWorkflowExecution ? { retryWorkflowExecution: true } : {}),
         },
         v4ConversationSubscribeResultSchema,
       );

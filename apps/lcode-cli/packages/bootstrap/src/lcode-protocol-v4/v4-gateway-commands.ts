@@ -32,44 +32,36 @@ export async function handleCommand(
   >,
   rawParams: unknown,
 ): Promise<CommandAck> {
-  if (gateway.host.validateCommandAdmission) {
-    const parsed = parseCommandEnvelope(rawParams);
-    if (parsed.ok) {
-      const fault = await gateway.host.validateCommandAdmission(parsed.envelope);
-      if (fault)
-        return {
-          commandId: parsed.envelope.commandId,
-          status: "rejected",
-          revisionAtDecision: parsed.envelope.sessionId
-            ? (gateway.publishers.get(parsed.envelope.sessionId)?.getSnapshot().revision ?? 0)
-            : 0,
-          ...fault,
-        };
-    }
+  const parsed = parseCommandEnvelope(rawParams);
+  if (parsed.ok) {
+    const { envelope } = parsed;
+    const sessionId = envelope.sessionId;
+    const ready = sessionId ? gateway.readyFlights.get(sessionId) : undefined;
+    if (ready) await ready;
+    const snapshot = sessionId ? gateway.publishers.get(sessionId)?.getSnapshot() : undefined;
+    // 恢复失败的根会话只能读；早于 inbox，避免把重试写成已接受的操作。
+    const fault = snapshot?.workflowOwnerUnavailable
+      ? {
+          reasonCode: "guard.workflowOwnerUnavailable",
+          message: "Workflow execution ownership is unavailable. Retry restoring the conversation.",
+        }
+      : await gateway.host.validateCommandAdmission?.(envelope);
+    if (fault)
+      return {
+        commandId: envelope.commandId,
+        status: "rejected",
+        revisionAtDecision: snapshot?.revision ?? 0,
+        ...fault,
+      };
   }
   let ttftCapacityRejected = false;
-  const ttftCommand =
-    typeof rawParams === "object" && rawParams !== null && "ttft" in rawParams
-      ? parseCommandEnvelope(rawParams)
-      : undefined;
-  if (ttftCommand?.ok && ttftCommand.envelope.ttft) {
-    const sessionId = ttftCommand.envelope.sessionId;
+  if (parsed.ok && parsed.envelope.ttft) {
+    const sessionId = parsed.envelope.sessionId;
     const control = sessionId
       ? gateway.publishers.get(sessionId)?.getSnapshot().control
       : undefined;
-    ttftCapacityRejected = !gateway.localTtft.receive(
-      ttftCommand.envelope,
-      control?.canStop === true,
-    );
+    ttftCapacityRejected = !gateway.localTtft.receive(parsed.envelope, control?.canStop === true);
   }
-  // READY 只存在于冷恢复窗口；正常命令直接进入 inbox，避免重复解析信封。
-  if (gateway.readyFlights.size > 0) {
-    const parsed = parseCommandEnvelope(rawParams);
-    const sessionId = parsed.ok ? parsed.envelope.sessionId : null;
-    const ready = sessionId === null ? undefined : gateway.readyFlights.get(sessionId);
-    if (ready) await ready;
-  }
-
   const outcome = await gateway.inbox.handle(rawParams);
   if (outcome.kind === "ack")
     return {

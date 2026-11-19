@@ -49,6 +49,7 @@ import { cumulativeFromPersistedMessages } from "./session-usage-cumulative.js";
 import type { MessageWithParts } from "@lcode/contracts";
 
 import { resolveConversationReader } from "./conversation-reader.js";
+import { createPersistedWorkflowReadFacade } from "./persisted-workflow-read-facade.js";
 
 export function sessionUsageSeedFromRuntimeContextUsage(
   contextUsage: LCodeSessionContextUsage | undefined,
@@ -103,11 +104,13 @@ export function sessionUsageSeedFromRuntimeContextUsage(
 async function replayDynamicWorkflowRunEvents(
   context: LCodeProtocolAgentServerContext,
   sessionId: string,
-  record: LCodeProtocolSessionRecord,
+  record: LCodeProtocolSessionRecord | undefined,
   memoryEvents: readonly SessionEvent[],
 ): Promise<SessionEvent[]> {
   if (context.sessions.get(sessionId) !== record) return [];
-  const replay = record.app.replayDynamicWorkflowRuns;
+  const replay = record
+    ? record.app.replayDynamicWorkflowRuns
+    : createPersistedWorkflowReadFacade(context, sessionId).replayDynamicWorkflowRuns;
   if (!replay) return [];
   const excludeRunIds = new Set<string>();
   for (const event of memoryEvents) {
@@ -153,9 +156,7 @@ export function createV4HydrationHost(
       // workflow run 的冷回放：journal 回放出的进度
       // 事件前置到内存事件之前——cold merge 已把该类型归为 memory-only 权威（保序进 supplements），
       // 投影经同一个 reducer 归约，`workflowRuns` 因此在重启前后一致。
-      const replayed = record
-        ? await replayDynamicWorkflowRunEvents(context, sessionId, record, liveEvents)
-        : [];
+      const replayed = await replayDynamicWorkflowRunEvents(context, sessionId, record, liveEvents);
       const events = replayed.length === 0 ? liveEvents : [...replayed, ...liveEvents];
       const store = context.deps.sessionStore;
       const source = await loadPersistedConversationMaterialization({

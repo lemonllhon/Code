@@ -360,6 +360,7 @@ export interface LCodeAgentConversationSubscribeParams extends LCodeAgentSession
   /** 水位不变量：仅当客户端真持有该时刻一致状态才允许带。 */
   base?: { logEpoch: string; seq: number };
   visibility?: "foreground" | "background";
+  retryWorkflowExecution?: boolean;
 }
 
 export interface LCodeAgentConversationUnsubscribeParams extends LCodeAgentWorkspaceTarget {

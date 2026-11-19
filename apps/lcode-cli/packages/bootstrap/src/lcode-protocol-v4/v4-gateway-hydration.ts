@@ -1,5 +1,6 @@
 import type { MessageWithParts, SessionEvent } from "@lcode/contracts";
 import type { LCodeWorkspaceRef } from "@lcode/shared";
+import type { ConversationRehydrateOptions } from "./conversation-topic-hydration.js";
 import {
   ConversationTopicPublisher,
   ProjectionPayloadTooLargeError,
@@ -13,6 +14,7 @@ import {
 import { ProjectionEventCommitWaitError } from "./v4-gateway-errors.js";
 import {
   ensurePublisher,
+  hasLiveConversation,
   seedPublisherConfig,
   seedPublisherUsage,
 } from "./v4-gateway-publishers.js";
@@ -36,6 +38,7 @@ export function ensureColdReadyPublisher(
     | "coldResume"
     | "controlReservations"
     | "createLogEpoch"
+    | "detachedTerminalAt"
     | "disposed"
     | "flushStates"
     | "host"
@@ -59,19 +62,28 @@ export function ensureColdReadyPublisher(
   if (existingFlight) return existingFlight;
   // 先登记同一个 READY，再开始所有耗时工作。
   const operation = Promise.resolve().then(async () => {
+    // 查询可能已建历史投影。先等该投影收口，实际恢复后再补 live config 和事件源。
+    await gateway.hydrationInFlight.get(sessionId)?.catch(() => undefined);
     const outcome = await gateway.coldResume.ensureResumed(
       sessionId,
       resumeThoughtLevel,
       workspace,
     );
+    const unavailable =
+      outcome.status === "observed" ? outcome.workflowOwnerUnavailable : undefined;
+    const ownerChanged =
+      gateway.publishers.get(sessionId)?.getSnapshot().workflowOwnerUnavailable !== unavailable;
     const publisher = await hydratePublisher(
       gateway,
       sessionId,
       outcome.persistedMessages,
-      false,
+      ownerChanged || (outcome.status === "resumed" && gateway.detachedTerminalAt.has(sessionId)),
       workspace,
+      // 阻塞态切换后，旧 replay base 即使有相同 seq 也必须取新快照。
+      ownerChanged ? { logEpoch: gateway.createLogEpoch(sessionId), unavailable } : undefined,
     );
     gateway.coldResume.markObservedReady(sessionId, outcome);
+    if (outcome.status === "resumed") gateway.detachedTerminalAt.delete(sessionId);
     return publisher;
   });
   gateway.readyFlights.set(sessionId, operation);
@@ -81,6 +93,24 @@ export function ensureColdReadyPublisher(
   };
   void operation.then(clear, clear);
   return operation;
+}
+
+export type ConversationProjectionReadState = Parameters<typeof hydratePublisher>[0] &
+  Pick<V4GatewayState, "detachedLiveSessions" | "detachedTerminalAt" | "readyFlights">;
+
+/** 只读查询可等待现有 READY；冷查询自己只物化历史投影。 */
+export async function hydratePublisherForRead(
+  gateway: ConversationProjectionReadState,
+  sessionId: string,
+): Promise<ConversationTopicPublisher> {
+  const ready = gateway.readyFlights.get(sessionId);
+  if (ready) return ready;
+  if (!hasLiveConversation(gateway, sessionId) && !gateway.host.loadPersistedEvents)
+    throw new Error(`fault.history.sessionNotFound: ${sessionId}`);
+  const publisher = await hydratePublisher(gateway, sessionId);
+  if (!hasLiveConversation(gateway, sessionId))
+    gateway.detachedTerminalAt.set(sessionId, gateway.now());
+  return publisher;
 }
 
 /**
@@ -110,6 +140,7 @@ export function hydratePublisher(
   persistedMessages?: MessageWithParts[],
   forceRebuild = false,
   workspace?: LCodeWorkspaceRef,
+  workflowOwner?: ConversationRehydrateOptions["workflowOwner"],
 ): Promise<ConversationTopicPublisher> {
   const existing = gateway.publishers.get(sessionId);
   // 已 hydrate 过的 live publisher：直接复用（避免重复重建 / 双计）。
@@ -131,6 +162,7 @@ export function hydratePublisher(
     persistedMessages,
     forceRebuild,
     workspace,
+    workflowOwner,
   ).finally(() => {
     if (gateway.hydrationBuffers.get(sessionId) === buffer) {
       gateway.hydrationBuffers.delete(sessionId);
@@ -166,6 +198,7 @@ export async function performHydration(
   persistedMessages?: MessageWithParts[],
   forceRebuild = false,
   workspace?: LCodeWorkspaceRef,
+  workflowOwner?: ConversationRehydrateOptions["workflowOwner"],
 ): Promise<ConversationTopicPublisher> {
   const existingAtStart = gateway.publishers.get(sessionId);
   const liveSessionAtStart = gateway.host.sessionExists(sessionId);
@@ -247,6 +280,7 @@ export async function performHydration(
     ),
   );
   publisher.rehydrate(loaded.events, {
+    ...(workflowOwner ? { workflowOwner } : {}),
     // 恢复时 transcript/event store 可能仍含运行期已拒绝的超大正文。不能让同一事实
     // 在 CLI 重启后再次把 subscribe 卡死；跳过该不可传输 projection event，继续归约
     // 后续持久 TurnError/TurnComplete，使冷快照停在最后一个可恢复边界。

@@ -1,6 +1,7 @@
 import { AgentRuntime, type AmendWorkflowRunSettingsInput } from "@lcode/core";
 import { type TraceContext } from "@lcode/contracts";
 import type { PrepareUserExecutionBoundary, LCodeApp } from "./types.js";
+import type { WorkflowRunJournalReader } from "./dynamic-workflow-run-journal-reader.js";
 import { createDynamicWorkflowRunService } from "./dynamic-workflow-run-service.js";
 
 export function createAppWorkflowRunFacade(input: {
@@ -8,110 +9,18 @@ export function createAppWorkflowRunFacade(input: {
   getRuntime(): AgentRuntime;
   prepareUserExecutionBoundary: PrepareUserExecutionBoundary;
   traceContext: TraceContext;
-}): Pick<
-  LCodeApp,
-  | "listDynamicWorkflowRunEvents"
-  | "resumeWorkflowRun"
-  | "controlWorkflowAsk"
-  | "reviseWorkflowAsk"
-  | "startSavedWorkflow"
-  | "amendWorkflowRunSettings"
-  | "listDynamicWorkflowRuns"
-  | "replayDynamicWorkflowRuns"
-  | "listDynamicWorkflowRunArtifacts"
-  | "listDynamicWorkflowRunArtifactItems"
-  | "readDynamicWorkflowRunArtifact"
-  | "listDynamicWorkflowRunWorkspaceNodes"
-  | "readDynamicWorkflowRunNodeResult"
-> {
+}): WorkflowRunReadFacade &
+  Pick<
+    LCodeApp,
+    | "resumeWorkflowRun"
+    | "controlWorkflowAsk"
+    | "reviseWorkflowAsk"
+    | "startSavedWorkflow"
+    | "amendWorkflowRunSettings"
+  > {
   const { dynamicWorkflowRunPort, getRuntime, prepareUserExecutionBoundary, traceContext } = input;
   return {
-    // dwf 事件日志的读面。**可选能力**：journal 不可用时 run service 整个不构造，
-    // 这个方法随之缺席，v4 网关据此回结构化的能力不支持错误——「没有事件」与
-    // 「这个会话没有这个能力」必须能被 renderer 区分。
-    ...(dynamicWorkflowRunPort === undefined
-      ? {}
-      : {
-          listDynamicWorkflowRunEvents: async (input: {
-            runId: string;
-            afterSequence?: number;
-            limit?: number;
-          }) =>
-            dynamicWorkflowRunPort.listEvents(input.runId, {
-              ...(input.afterSequence === undefined ? {} : { afterSequence: input.afterSequence }),
-              ...(input.limit === undefined ? {} : { limit: input.limit }),
-            }),
-        }),
-    // workflow run 的**用户面产物**读面。三条一起注册、
-    // 一起缺席：它们是同一个 journal 读面的三个切片，部分在场只会让 UI 拿到一张有卡片
-    // 却打不开的侧板。三个端口成员都是可选的（stub 端口不陪跑），所以逐个探测。
-    // ⚠ 术语：artifact = 脚本发布给用户看的产出，不是端口上的 `output`（顶层返回值）。
-    ...(dynamicWorkflowRunPort === undefined ||
-    typeof dynamicWorkflowRunPort.listArtifacts !== "function" ||
-    typeof dynamicWorkflowRunPort.listArtifactItems !== "function" ||
-    typeof dynamicWorkflowRunPort.readArtifact !== "function"
-      ? {}
-      : {
-          listDynamicWorkflowRunArtifacts: async (input: { runId: string }) =>
-            dynamicWorkflowRunPort.listArtifacts!(input.runId),
-          listDynamicWorkflowRunArtifactItems: async (input: {
-            runId: string;
-            artifactId: string;
-            afterSequence?: number;
-            limit: number;
-          }) =>
-            dynamicWorkflowRunPort.listArtifactItems!(input.runId, input.artifactId, {
-              ...(input.afterSequence === undefined ? {} : { afterSequence: input.afterSequence }),
-              limit: input.limit,
-            }),
-          readDynamicWorkflowRunArtifact: async (input: {
-            runId: string;
-            artifactId: string;
-            version: number;
-          }) => dynamicWorkflowRunPort.readArtifact!(input.runId, input.artifactId, input.version),
-        }),
-    // workflow run 的工作区 transcript：两条一起
-    // 注册、一起缺席，理由同产物的三条。
-    ...(dynamicWorkflowRunPort === undefined ||
-    typeof dynamicWorkflowRunPort.listWorkspaceNodes !== "function" ||
-    typeof dynamicWorkflowRunPort.readWorkspaceNodeResult !== "function"
-      ? {}
-      : {
-          listDynamicWorkflowRunWorkspaceNodes: async (input: { runId: string }) =>
-            dynamicWorkflowRunPort.listWorkspaceNodes!(input.runId),
-          readDynamicWorkflowRunNodeResult: async (input: {
-            runId: string;
-            siteId: string;
-            ordinal: number;
-            maxBytes: number;
-          }) =>
-            dynamicWorkflowRunPort.readWorkspaceNodeResult!(
-              input.runId,
-              input.siteId,
-              input.ordinal,
-              { maxBytes: input.maxBytes },
-            ),
-        }),
-    // workflow run 的会话级生命周期读面（在飞计数 + 结算订阅）。消费者是宿主的 provider registry
-    // 安全边界：子代理共用本会话的 live adapter，在飞 run 期间不能 replace registry。缺席条件同上。
-    ...(dynamicWorkflowRunPort === undefined ? {} : {}),
-    // workflow run 的枚举面（重启后的发现查询）。能力缺席条件同上；端口的 listRunsForSession
-    // 是可选成员，方法缺席时本能力同样不注册。
-    ...(dynamicWorkflowRunPort === undefined ||
-    typeof dynamicWorkflowRunPort.listRunsForSession !== "function"
-      ? {}
-      : {
-          listDynamicWorkflowRuns: async (input: { limit?: number }) =>
-            dynamicWorkflowRunPort.listRunsForSession!(input.limit),
-        }),
-    // workflow run 的冷回放。能力缺席条件同上。
-    ...(dynamicWorkflowRunPort === undefined ||
-    typeof dynamicWorkflowRunPort.replayProgressForSession !== "function"
-      ? {}
-      : {
-          replayDynamicWorkflowRuns: async (input: { excludeRunIds: ReadonlySet<string> }) =>
-            dynamicWorkflowRunPort.replayProgressForSession!(input),
-        }),
+    ...createAppWorkflowRunReadFacade(dynamicWorkflowRunPort),
     // dwf run 的恢复。能力缺席条件同上；此外
     // 端口的 resume 是可选成员（stub 端口不陪跑），方法缺席时本能力同样不注册——
     // 对 renderer「端口缺席」与「方法缺席」是同一个业务事实。
@@ -181,6 +90,108 @@ export function createAppWorkflowRunFacade(input: {
             await prepareUserExecutionBoundary({ traceContext });
             return await getRuntime().amendWorkflowRunSettings({ ...input, traceContext });
           },
+        }),
+  };
+}
+
+export type WorkflowRunReadFacade = Pick<
+  LCodeApp,
+  | "listDynamicWorkflowRunEvents"
+  | "listDynamicWorkflowRuns"
+  | "replayDynamicWorkflowRuns"
+  | "listDynamicWorkflowRunArtifacts"
+  | "listDynamicWorkflowRunArtifactItems"
+  | "readDynamicWorkflowRunArtifact"
+  | "listDynamicWorkflowRunWorkspaceNodes"
+  | "readDynamicWorkflowRunNodeResult"
+>;
+
+export function createAppWorkflowRunReadFacade(
+  dynamicWorkflowRunPort: Partial<WorkflowRunJournalReader> | undefined,
+): WorkflowRunReadFacade {
+  return {
+    // dwf 事件日志的读面。**可选能力**：journal 不可用时 run service 整个不构造，
+    // 这个方法随之缺席，v4 网关据此回结构化的能力不支持错误——「没有事件」与
+    // 「这个会话没有这个能力」必须能被 renderer 区分。
+    ...(typeof dynamicWorkflowRunPort?.listEvents !== "function"
+      ? {}
+      : {
+          listDynamicWorkflowRunEvents: async (input: {
+            runId: string;
+            afterSequence?: number;
+            limit?: number;
+          }) =>
+            dynamicWorkflowRunPort.listEvents!(input.runId, {
+              ...(input.afterSequence === undefined ? {} : { afterSequence: input.afterSequence }),
+              ...(input.limit === undefined ? {} : { limit: input.limit }),
+            }),
+        }),
+    // workflow run 的**用户面产物**读面。三条一起注册、
+    // 一起缺席：它们是同一个 journal 读面的三个切片，部分在场只会让 UI 拿到一张有卡片
+    // 却打不开的侧板。三个端口成员都是可选的（stub 端口不陪跑），所以逐个探测。
+    // ⚠ 术语：artifact = 脚本发布给用户看的产出，不是端口上的 `output`（顶层返回值）。
+    ...(dynamicWorkflowRunPort === undefined ||
+    typeof dynamicWorkflowRunPort.listArtifacts !== "function" ||
+    typeof dynamicWorkflowRunPort.listArtifactItems !== "function" ||
+    typeof dynamicWorkflowRunPort.readArtifact !== "function"
+      ? {}
+      : {
+          listDynamicWorkflowRunArtifacts: async (input: { runId: string }) =>
+            dynamicWorkflowRunPort.listArtifacts!(input.runId),
+          listDynamicWorkflowRunArtifactItems: async (input: {
+            runId: string;
+            artifactId: string;
+            afterSequence?: number;
+            limit: number;
+          }) =>
+            dynamicWorkflowRunPort.listArtifactItems!(input.runId, input.artifactId, {
+              ...(input.afterSequence === undefined ? {} : { afterSequence: input.afterSequence }),
+              limit: input.limit,
+            }),
+          readDynamicWorkflowRunArtifact: async (input: {
+            runId: string;
+            artifactId: string;
+            version: number;
+          }) => dynamicWorkflowRunPort.readArtifact!(input.runId, input.artifactId, input.version),
+        }),
+    // workflow run 的工作区 transcript：两条一起
+    // 注册、一起缺席，理由同产物的三条。
+    ...(dynamicWorkflowRunPort === undefined ||
+    typeof dynamicWorkflowRunPort.listWorkspaceNodes !== "function" ||
+    typeof dynamicWorkflowRunPort.readWorkspaceNodeResult !== "function"
+      ? {}
+      : {
+          listDynamicWorkflowRunWorkspaceNodes: async (input: { runId: string }) =>
+            dynamicWorkflowRunPort.listWorkspaceNodes!(input.runId),
+          readDynamicWorkflowRunNodeResult: async (input: {
+            runId: string;
+            siteId: string;
+            ordinal: number;
+            maxBytes: number;
+          }) =>
+            dynamicWorkflowRunPort.readWorkspaceNodeResult!(
+              input.runId,
+              input.siteId,
+              input.ordinal,
+              { maxBytes: input.maxBytes },
+            ),
+        }),
+    // workflow run 的枚举面（重启后的发现查询）。能力缺席条件同上；端口的 listRunsForSession
+    // 是可选成员，方法缺席时本能力同样不注册。
+    ...(dynamicWorkflowRunPort === undefined ||
+    typeof dynamicWorkflowRunPort.listRunsForSession !== "function"
+      ? {}
+      : {
+          listDynamicWorkflowRuns: async (input: { limit?: number }) =>
+            dynamicWorkflowRunPort.listRunsForSession!(input.limit),
+        }),
+    // workflow run 的冷回放。能力缺席条件同上。
+    ...(dynamicWorkflowRunPort === undefined ||
+    typeof dynamicWorkflowRunPort.replayProgressForSession !== "function"
+      ? {}
+      : {
+          replayDynamicWorkflowRuns: async (input: { excludeRunIds: ReadonlySet<string> }) =>
+            dynamicWorkflowRunPort.replayProgressForSession!(input),
         }),
   };
 }

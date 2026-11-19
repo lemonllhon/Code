@@ -11,6 +11,7 @@
 import { type LCodeWorkspaceRef } from "@lcode/shared";
 
 import { createExternalTurnFaultError } from "@lcode/core";
+import { WorkflowExecutionOwnerError } from "@lcode/adapters/storage";
 
 import { V4_NOTIFICATIONS } from "@lcode/shared/lcode-protocol-v4";
 
@@ -135,10 +136,24 @@ export function createConversationV4Gateway(
   };
   nativeExecutor = new V4CommandExecutor(coreHost);
   return new ConversationV4Gateway({
-    validateCommandAdmission: (envelope) =>
-      envelope.sessionId && isChildExecutionCommand(envelope.type)
-        ? readChildInputFault(context, envelope.sessionId)
-        : Promise.resolve(null),
+    validateCommandAdmission: async ({ sessionId, type }) => {
+      if (!sessionId) return null;
+      if (isChildExecutionCommand(type)) return readChildInputFault(context, sessionId);
+      if (
+        (type === "applyFileRewind" || type === "setAssistantFeedback") &&
+        !context.sessions.has(sessionId)
+      ) {
+        // 冷查询也能建立投影。文件回退和反馈的历史例外只属于 child，
+        // 避免根会话尚未恢复时通过历史命令写入。
+        const stored = await context.deps.sessionStore?.getSession(sessionId as SessionId);
+        if (!context.sessions.has(sessionId) && !isReadOnlyChildTaskType(stored?.taskType))
+          return {
+            reasonCode: "proto.sessionNotFound",
+            message: "Open the conversation before changing its history.",
+          };
+      }
+      return null;
+    },
     supportsHistoricalFileRewind: Boolean(
       context.deps.sessionStore?.saveSessionEntry &&
       context.deps.conversationReadPorts?.fileSystemPort.writeTextFile &&
@@ -147,9 +162,12 @@ export function createConversationV4Gateway(
     supportsHistoricalFeedback: Boolean(context.deps.sessionStore?.saveMessage),
     cliVersion: context.deps.version,
     sessionExists: (sessionId) => context.sessions.has(sessionId),
-    validateConversationReadScope: async (sessionId, workspace) => {
+    validateConversationReadScope: async (sessionId, workspace, requireStoredScope) => {
       const stored = await context.deps.sessionStore?.getSession(sessionId as SessionId);
-      if (isReadOnlyChildTaskType(context.sessions.get(sessionId)?.taskType ?? stored?.taskType))
+      if (
+        requireStoredScope ||
+        isReadOnlyChildTaskType(context.sessions.get(sessionId)?.taskType ?? stored?.taskType)
+      )
         await resolveConversationReadWorkspace(context, sessionId, stored, workspace);
     },
     onDebug: (message) => log?.debug(message),
@@ -189,21 +207,31 @@ export function createConversationV4Gateway(
         await resolveConversationReadWorkspace(context, sessionId, persisted, workspace);
         return { status: "observed" };
       }
-      const activated = await activateSessionForResume(
-        context,
-        {
+      try {
+        const activated = await activateSessionForResume(
+          context,
+          {
+            sessionId,
+            // 保留请求 attachment 的身份，旧会话继续使用持久化位置回退。
+            ...(workspace ? { workspace } : {}),
+            ...(resumeThoughtLevel ? { thoughtLevel: resumeThoughtLevel } : {}),
+          },
+          { reusePersistedMessages: true },
+        );
+        return { status: "resumed", persistedMessages: activated.persistedMessages };
+      } catch (error) {
+        if (!(error instanceof WorkflowExecutionOwnerError)) throw error;
+        // 历史读取不依赖执行权。降级前仍需验证绑定，避免冷恢复单飞绕过作用域。
+        const stored = await context.deps.sessionStore?.getSession(sessionId as SessionId);
+        await resolveConversationReadWorkspace(context, sessionId, stored, workspace);
+        log?.info("Opened persisted conversation without workflow execution ownership", {
+          event: "lcode_protocol.v4.history_workflow_owner_unavailable",
+          reasonCode: error.code,
+          unknownCause: error.unknownCause,
           sessionId,
-          // session.path 可能是规范化后的执行 cwd，不能覆盖当前 attachment
-          // 已知的 workspace 身份。旧 session 没有 attachment 上下文时仍走原有持久化回退。
-          ...(workspace ? { workspace } : {}),
-          ...(resumeThoughtLevel ? { thoughtLevel: resumeThoughtLevel } : {}),
-        },
-        { reusePersistedMessages: true },
-      );
-      return {
-        status: "resumed",
-        persistedMessages: activated.persistedMessages,
-      };
+        });
+        return { status: "observed", workflowOwnerUnavailable: error.code };
+      }
     },
     emitWireFrame: (wire) =>
       context.notify({

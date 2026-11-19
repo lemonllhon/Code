@@ -11,10 +11,15 @@
 
 import type { MessageWithParts } from "@lcode/contracts";
 import type { LCodeWorkspaceRef } from "@lcode/shared";
+import type { ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
 
 export type ColdSessionResumeOutcome =
   | { status: "resumed"; persistedMessages?: MessageWithParts[] }
-  | { status: "observed"; persistedMessages?: MessageWithParts[] }
+  | {
+      status: "observed";
+      persistedMessages?: MessageWithParts[];
+      workflowOwnerUnavailable?: ConversationSnapshot["workflowOwnerUnavailable"];
+    }
   | { status: "notFound" };
 type ReadyResumeOutcome = Exclude<ColdSessionResumeOutcome, { status: "notFound" }>;
 

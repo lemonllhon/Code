@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { type SessionEvent } from "@lcode/contracts";
-import { PROTOCOL_V4_LIMITS } from "@lcode/shared/lcode-protocol-v4";
+import { PROTOCOL_V4_LIMITS, type ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
 import { getWireSnapshot, measureWireSnapshotBytes } from "./conversation-topic-queries.js";
 import { ingest, projectionLimitForEvent } from "./conversation-topic-ingest.js";
 import {
@@ -32,6 +32,14 @@ function hydrationSequenceNumberBytes(sequenceNumber: number): number {
   return String(sequenceNumber).length * HYDRATION_SEQUENCE_NUMBER_OCCURRENCES;
 }
 
+export interface ConversationRehydrateOptions {
+  onPayloadTooLarge?: (error: ProjectionPayloadTooLargeError) => void;
+  workflowOwner?: {
+    logEpoch: string;
+    unavailable: ConversationSnapshot["workflowOwnerUnavailable"];
+  };
+}
+
 /**
  * 在现有 publisher 内重物化 projection，保留 connection-owned subscriptions。
  *
@@ -55,27 +63,27 @@ export function rehydrate(
     | "wireSnapshotBytesUpperBound"
   >,
   events: readonly SessionEvent[],
-  options: { onPayloadTooLarge?: (error: ProjectionPayloadTooLargeError) => void } = {},
+  options: ConversationRehydrateOptions = {},
 ): void {
   // 重放不能先清空当前 projection/log/subscription delivery，再逐条 replay：
   // 任一普通 reducer 异常都会把 topic 留在半重放状态。候选 publisher 不承接订阅，
   // 完整 replay（含 logical size 校验）成功后才一次 adopt 权威数据面。
-  let candidate = createConversationTopicState(state.sessionId, state.logEpoch, {
+  const logEpoch = options.workflowOwner?.logEpoch ?? state.logEpoch;
+  const candidateOptions = {
     now: state.now,
     retention: state.retention,
     subscriberBufferMaxOps: state.subscriberBufferMaxOps,
     subscriberBufferMaxBytes: state.subscriberBufferMaxBytes,
-  });
+    workflowOwnerUnavailable: options.workflowOwner
+      ? options.workflowOwner.unavailable
+      : state.projection.getSnapshot().workflowOwnerUnavailable,
+  };
+  let candidate = createConversationTopicState(state.sessionId, logEpoch, candidateOptions);
   const usedBatchHydration = tryBatchHydration(candidate, events);
   if (!usedBatchHydration) {
     // 保守上界超限不代表权威 projection 一定超限；重新从空候选走原逐事件原子
     // admission，保留 16MiB fail-closed 与“拒绝单个 oversize 后继续终态”的旧语义。
-    candidate = createConversationTopicState(state.sessionId, state.logEpoch, {
-      now: state.now,
-      retention: state.retention,
-      subscriberBufferMaxOps: state.subscriberBufferMaxOps,
-      subscriberBufferMaxBytes: state.subscriberBufferMaxBytes,
-    });
+    candidate = createConversationTopicState(state.sessionId, logEpoch, candidateOptions);
     for (const event of events) {
       try {
         ingest(candidate, event);
@@ -88,6 +96,7 @@ export function rehydrate(
   }
 
   state.projection = candidate.projection;
+  state.logEpoch = logEpoch;
   if (usedBatchHydration) {
     // 批量重放会把派生 actions 延迟到最终 materialization；若允许客户端
     // 用逐事件旧快照的中间 base 续这份日志，batch 从未持有的旧 canEdit/canRetry 无法被

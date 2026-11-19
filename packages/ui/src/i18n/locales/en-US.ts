@@ -6930,6 +6930,9 @@ const enUS: Record<string, string> = {
   "chat.slash.emptyResults": "No matching slash commands",
   // Errors
   "chat.error.connectionLost": "Connection to agent lost",
+  "chat.workflowOwnerUnavailable":
+    "Workflow execution is temporarily unavailable. You can still view conversation history.",
+  "chat.retryWorkflowOwner": "Retry execution recovery",
   "chat.error.processExited": "Agent process exited unexpectedly",
   "chat.error.dismiss": "Dismiss error",
   "chat.error.retry": "Retry",
