@@ -2,15 +2,25 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+const readControlStyle = (control) =>
+  control.evaluate((element) => {
+    const { borderColor, borderRadius, fontSize, minHeight } = getComputedStyle(element);
+    const { x, width, height } = element.getBoundingClientRect();
+    return { borderColor, borderRadius, fontSize, minHeight, x, width, height };
+  });
+
 test(
   "API provider connection edits, persists and clears request headers",
   { timeout: 120_000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
-    for (const { width, locale, copy } of [
+    for (const { width, locale, theme, manageApiKey, manageHeaders, copy } of [
       {
         width: 1280,
         locale: "zh-CN",
+        theme: "sepia-light",
+        manageApiKey: /^管理 API Key/u,
+        manageHeaders: "管理请求头",
         copy: [
           "添加供应商",
           "创建自定义供应商",
@@ -28,6 +38,9 @@ test(
       {
         width: 390,
         locale: "en-US",
+        theme: "zai-dark",
+        manageApiKey: /^Manage API keys/u,
+        manageHeaders: "Manage request headers",
         copy: [
           "Add provider",
           "Create custom provider",
@@ -57,8 +70,9 @@ test(
         picker,
       ] = copy;
       const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(12_000);
       await page.goto(
-        `http://127.0.0.1:${port}/test/fixtures/provider-management.html?locale=${locale}`,
+        `http://127.0.0.1:${port}/test/fixtures/provider-management.html?locale=${locale}&theme=${theme}`,
       );
       await page.getByRole("button", { name: addProvider, exact: true }).click();
       await page.getByRole("tab", { name: "API", exact: true }).click();
@@ -66,9 +80,22 @@ test(
       const management = page.getByTestId("provider-management");
       await management.getByRole("heading", { name: provider, exact: true }).waitFor();
       const id = await management.getAttribute("data-provider-id");
+      const headerControl = management.getByRole("button", { name: manageHeaders, exact: true });
       const openHeaders = async () => {
         await management.getByRole("tab", { name: connection, exact: true }).click();
-        await management.getByRole("button", { name: section, exact: true }).click();
+        const keyControl = management.getByRole("button", { name: manageApiKey });
+        assert.deepEqual(await readControlStyle(headerControl), await readControlStyle(keyControl));
+        await management.getByText(section, { exact: true }).waitFor({ state: "visible" });
+        assert.equal(await headerControl.getAttribute("aria-expanded"), "false");
+        await headerControl.press("Enter");
+        assert.equal(await headerControl.getAttribute("aria-expanded"), "true");
+        // 等待展开动画放出整块编辑区，再点击可能随高度变化移动的操作按钮。
+        await headerControl.evaluate(async (button) => {
+          const panel = document.getElementById(button.getAttribute("aria-controls"));
+          await Promise.all(
+            panel.getAnimations({ subtree: true }).map((animation) => animation.finished),
+          );
+        });
       };
       const waitForHeaders = (expected) =>
         page.waitForFunction(
@@ -89,6 +116,9 @@ test(
       await addHeader.click();
       await names.first().fill("User-Agent");
       await values.first().fill("fixture-client/1.0");
+      const valueBox = await values.first().boundingBox();
+      const addBox = await addHeader.boundingBox();
+      assert.ok(valueBox && addBox && addBox.y - valueBox.y - valueBox.height >= 4);
       await addHeader.click();
       await names.last().fill("user-agent");
       await values.last().fill("duplicate");

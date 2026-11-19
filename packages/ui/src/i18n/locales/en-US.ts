@@ -4223,6 +4223,7 @@ const enUS: Record<string, string> = {
   "settings.modelProvider.apiFormat.title.anthropicMessages": "Anthropic messages",
   "settings.modelProvider.apiKey": "API key",
   "settings.modelProvider.requestHeaders.title": "Request headers",
+  "settings.modelProvider.requestHeaders.manage": "Manage request headers",
   "settings.modelProvider.requestHeaders.name": "Header name",
   "settings.modelProvider.requestHeaders.value": "Header value",
   "settings.modelProvider.requestHeaders.add": "Add header",

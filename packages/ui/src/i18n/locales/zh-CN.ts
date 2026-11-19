@@ -3960,6 +3960,7 @@ const zhCN: Record<string, string> = {
   "settings.modelProvider.apiFormat.title.anthropicMessages": "Anthropic Messages",
   "settings.modelProvider.apiKey": "API Key",
   "settings.modelProvider.requestHeaders.title": "请求头",
+  "settings.modelProvider.requestHeaders.manage": "管理请求头",
   "settings.modelProvider.requestHeaders.name": "请求头名称",
   "settings.modelProvider.requestHeaders.value": "请求头值",
   "settings.modelProvider.requestHeaders.add": "添加请求头",
