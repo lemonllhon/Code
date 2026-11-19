@@ -157,10 +157,12 @@ nodes:
   - id: capability.agent-execution-efficiency
     kind: capability
     label: Focused execution, atomic same-file edits and context source statistics
-    aliases: [执行效率, 范围读取, 批量编辑, additional_edits, 上下文来源]
+    aliases: [执行效率, 范围读取, 批量编辑, additional_edits, 上下文来源, 减少工具往返]
     codeSeeds:
       - file: apps/lcode-cli/packages/core/src/context/dynamic-sections.ts
         symbol: buildContextManagementSection
+      - file: apps/lcode-cli/packages/core/src/tool/handlers/bash-verification-output.ts
+        symbol: verificationModelOutputEntry
       - file: apps/lcode-cli/packages/contracts/src/tools/edit.ts
         symbol: EditInputSchema
       - file: apps/lcode-cli/packages/core/src/tool/handlers/edit.ts
@@ -171,6 +173,7 @@ nodes:
         symbol: observeModelRequestStarted
     invariants:
       - "Known changes can be grouped within one file; the original FileSystemPort commits once with atomic CAS, original permissions and read-state guards. Later replacement failure publishes no partial write."
+      - "Independent read-only calls are requested together and still pass the existing dependency and approval scheduler. Quiet successful verification output uses a tail preview only after the original output is archived."
       - "Context sources are numeric estimates derived from the original builder/history/request owners. No new retrieval, provider call, accepted queue or memory writer."
       - "Required specs, skills and verification retain priority. Supplier settings, reasoning level, automatic memory/history recall and Agent lifecycle stay unchanged."
   - id: capability.on-demand-tool-exposure
@@ -338,6 +341,7 @@ nodes:
       - "Remote blank drafts do not prewarm execution; trusted builtin tools remain discoverable before their first process starts."
       - "Local startup prewarms only the visible valid local workspace; an explicit empty InitLocal list survives window/Host recovery without fallback."
       - "Cold conversation opens overlap Host metadata reads with Agent startup. Account overlay delivery precedes subscribe, while workspace presentation reads only the command catalog and mode."
+      - "Cold session restore on a reused process emits Host timings. Renderer logs the accepted initial snapshot once, independently of ACK and replay recovery."
       - "Plugin and MCP-status lanes retain independent queues and reclaim only after operations, reverse Host responses and storage preparation settle."
       - "Worktree session maintenance borrows the workspace process. A cold maintenance process stays private and settles after its final request unless normal workspace demand adopts it."
       - "A local workspace whose last conversation view expires may suggest retirement. The same process must report an empty CLI owner set and have no intervening work before Host releases it."

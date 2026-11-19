@@ -1,10 +1,15 @@
 import { CoreErrorType, type AgentTelemetryErrorCategory } from "@lcode/contracts";
 import { OFFICIAL_CUA_FRAME_MODEL_CONTENT_PROTECTION } from "@lcode/lcode-cua/frame-contract";
 import { hasOfficialCuaFrameAuthority } from "../../mcp/image-normalization.js";
+import { verificationModelOutputEntry } from "../handlers/bash-verification-output.js";
 import type { ToolEntry, ToolExecutionResult } from "../types.js";
 import { formatHookAdditionalContexts } from "./hook-flow.js";
 
-export function resolveModelOutputEntry(entry: ToolEntry, output: unknown): ToolEntry {
+export function resolveModelOutputEntry(
+  entry: ToolEntry,
+  output: unknown,
+  input: unknown,
+): ToolEntry {
   const isSharedNodeRepl =
     entry.metadata.name === "mcp__node_repl__js" ||
     entry.metadata.mcpPresentation?.serverName === "node_repl";
@@ -13,7 +18,7 @@ export function resolveModelOutputEntry(entry: ToolEntry, output: unknown): Tool
     !isSharedNodeRepl ||
     !hasOfficialCuaFrameAuthority(output)
   ) {
-    return entry;
+    return verificationModelOutputEntry(entry, input, output) ?? entry;
   }
   return {
     ...entry,

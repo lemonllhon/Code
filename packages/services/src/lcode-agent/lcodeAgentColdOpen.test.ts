@@ -28,8 +28,10 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
     const workspace = { workspacePath, workspaceIdentity, remoteSessionId };
     const account = createAccountProviderConfigSnapshot("fixture", ProviderConfigMap.empty());
     const requests: string[] = [];
+    const logged = t.mock.method(console, "log", () => {});
     let subscribeParams: Record<string, unknown> | undefined;
     let spawned = false;
+    let sessionRuntimeState: "cold" | "warm" = "cold";
     const client = {
       isDisposed: false,
       onNotification: Event.None,
@@ -54,7 +56,12 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
           case V4_METHODS.conversationSubscribe:
             subscribeParams = params;
             return schema.parse({
-              ack: { subscriptionId: "fixture-sub", logEpoch: "fixture-epoch", mode: "snapshot" },
+              ack: {
+                subscriptionId: "fixture-sub",
+                logEpoch: "fixture-epoch",
+                mode: "snapshot",
+                openTiming: { version: 1, sessionRuntimeState, cliSessionRestoreMs: 40 },
+              },
             });
           case V4_METHODS.conversationUnsubscribe:
             return schema.parse({});
@@ -131,5 +138,17 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
     );
     assert.deepEqual(subscribeParams?.workspace, { ...workspace, workspaceKey: workspaceIdentity });
     assert.ok(ack.openTiming?.taskMetaReadMs !== undefined);
+
+    await scope.service.subscribeConversationV4({ ...workspace, sessionId: "fixture" });
+    sessionRuntimeState = "warm";
+    await scope.service.subscribeConversationV4({ ...workspace, sessionId: "fixture" });
+    const phases = logged.mock.calls.flatMap((call) =>
+      call.arguments.filter((value) => value?.event === "v4.conversation.subscribe.cold_phases"),
+    );
+    assert.deepEqual(
+      phases.map((phase) => phase.cliProcessState),
+      ["spawned", "reused"],
+    );
+    assert.equal(phases[1].cliSessionRestoreMs, 40);
   });
 }

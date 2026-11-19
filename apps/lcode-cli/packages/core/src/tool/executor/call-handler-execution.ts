@@ -240,7 +240,7 @@ export async function executeAdmittedToolHandler(
     // node_repl 同时承载 Browser Use 与 CUA，不能在注册时把整个 server 标成 official。
     // CUA SDK 结果带 producer integrity metadata 时，才为本次序列化临时打开原子帧保护；
     // 否则通用 resultBudget 会截断/重排 image_ref，或非 authority 路径会把引用剥掉。
-    const modelOutputEntry = resolveModelOutputEntry(entry, output);
+    const modelOutputEntry = resolveModelOutputEntry(entry, output, executionInput);
     failureStage = "serialize";
     let serialization = await serializeOutput(
       deps,

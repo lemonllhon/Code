@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ReadInputJsonSchema } from "@lcode/contracts";
+import type { SkillMetadata } from "@lcode/contracts";
 import { buildContextManagementSection } from "./dynamic-sections.js";
+import { buildSkillsSection } from "./sections/skills.js";
 import { readToolEntry } from "../tool/handlers/read.js";
 import { skillToolEntry } from "../tool/handlers/skill.js";
 
@@ -10,8 +12,36 @@ test("focused execution keeps required checks and scopes evidence gathering with
   assert.match(text, /confirmed scope/iu);
   assert.match(text, /required specs, tests and checks/iu);
   assert.match(text, /independent.*same response/iu);
+  assert.match(text, /Read.*Grep.*Glob/iu);
+  assert.match(text, /before (?:their )?dependents/iu);
   assert.match(text, /new evidence/iu);
   assert.match(text, /still present/iu);
+});
+
+test("skill catalog keeps discoverability without repeating filesystem locations", () => {
+  const skill = {
+    name: "verify",
+    qualifiedName: "testing:verify",
+    path: "/fixture/testing/verify/SKILL.md",
+    description: "Validate releases.",
+    whenToUse: "Before packaging.",
+  } as SkillMetadata;
+  const manual = {
+    ...skill,
+    name: "manual",
+    qualifiedName: "testing:manual",
+    policy: { allowImplicitInvocation: false },
+  } as SkillMetadata;
+  for (const metadataBudget of [undefined, 10]) {
+    const content = buildSkillsSection({
+      outcome: { skills: [skill, manual], diagnostics: [], totalDiscovered: 2 },
+      metadataBudget,
+    })!.content;
+    assert.match(content, /testing:verify/);
+    assert.match(content, /alias: verify/);
+    assert.doesNotMatch(content, /testing:manual|SKILL\.md/);
+    if (metadataBudget === undefined) assert.match(content, /Before packaging/);
+  }
 });
 
 test("Read metadata and provider fields consistently support focused ranges and justified whole reads", () => {

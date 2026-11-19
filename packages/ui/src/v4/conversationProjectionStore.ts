@@ -786,20 +786,37 @@ export class ConversationProjectionStore {
       this.observeModelTransition(frame.payload.snapshot, context.online && hadAppliedBase);
       if (context.subscribeMode !== null && context.frameReceivedAt !== undefined) {
         const snapshotAppliedAt = monotonicNow();
+        const acknowledgedAt = this.initialSubscribeAckAt;
+        const { openTiming } = this.state;
         this.sessionOpenRendererTiming = {
           ...this.sessionOpenRendererTiming,
-          ...(this.initialSubscribeAckAt === null
+          ...(acknowledgedAt === null
             ? {}
             : {
-                initialFrameTransportMs: roundedDuration(
-                  this.initialSubscribeAckAt,
-                  context.frameReceivedAt,
-                ),
+                initialFrameTransportMs: roundedDuration(acknowledgedAt, context.frameReceivedAt),
               }),
           rendererSnapshotApplyMs: roundedDuration(context.frameReceivedAt, snapshotAppliedAt),
           snapshotAppliedAt,
         };
         this.setState({ rendererTiming: this.sessionOpenRendererTiming });
+        const { initialFrameTransportMs, rendererSnapshotApplyMs } = this.sessionOpenRendererTiming;
+        // connect.completed 只覆盖 ACK。这里仅计入当前订阅真正应用的首个 snapshot。
+        if (
+          acknowledgedAt !== null &&
+          (openTiming?.sessionRuntimeState === "cold" || openTiming?.cliProcessState === "spawned")
+        ) {
+          logger.lifecycle.info("v4 cold conversation initial snapshot applied", {
+            ackToAppliedMs: roundedDuration(acknowledgedAt, snapshotAppliedAt),
+            cliProcessState: openTiming.cliProcessState,
+            event: "v4.conversation.store.cold_initial_applied",
+            initialFrameTransportMs,
+            module: "ui.v4.conversation_projection_store",
+            rendererSnapshotApplyMs,
+            sessionRuntimeState: openTiming.sessionRuntimeState,
+            status: "completed",
+            subscriptionId: frame.subscriptionId,
+          });
+        }
       }
       if (context.recovery) this.markRecoveryFrameSeen();
       return;

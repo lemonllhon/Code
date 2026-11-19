@@ -79,25 +79,12 @@ export const skillToolEntry: ToolEntry = {
   capability: "Load local skill instructions into the current session context",
   metadata: {
     name: "Skill",
-    description: `Execute a skill within the main conversation
+    description: `Load skill instructions into the conversation.
 
-When users ask you to perform tasks, check if any of the available skills match. Skills provide specialized capabilities and domain knowledge.
-
-When users reference a "slash command", "/<something>", "$<skill-name>" or a skill link, use this tool to invoke the explicitly referenced skill.
-
-How to invoke:
-- Set \`skill\` to the exact name of an available skill (no leading slash). For plugin-namespaced skills use the fully qualified \`plugin:skill\` form.
-- Set \`args\` to pass optional arguments.
-
-Important:
-- Available skills are listed in system-reminder messages in the conversation
-- Only invoke a listed skill or one the user explicitly referenced with \`/<name>\`, \`$<name>\` or a skill link. Manual-only skills are omitted from the default catalog and remain explicitly loadable. Never guess or invent a skill name from training data
-- Required skills must be loaded before their applicable operation. A brief progress sentence may precede loading. Load stage-specific skills when approaching that stage; explicit user and skill prerequisite instructions take precedence
-- For browser/desktop skills, load immediately before their applicable operation, not during initial code location merely because later verification needs them. If the skill governs test design, load before test design. Do not front-load unrelated manuals; keep required common rules and topic references complete
-- NEVER mention a skill without actually calling this tool
-- Do not invoke a skill that is already running, or reload unchanged instructions still present in the current context; reload when context or skill versions changed or instructions require it
-- Do not use this tool for built-in CLI commands (like /help, /clear, etc.)
-- If you see a <command-name> tag in the current conversation turn, the skill has ALREADY been loaded - follow the instructions directly instead of calling this tool again
+- Check the catalog for applicable skills. Pass the exact name without a slash (use plugin:skill for plugin skills) and optional args. Use only listed skills or explicit user references such as /name, $name or a skill link. Manual-only skills remain explicitly loadable.
+- Load required skills before the applicable operation. Brief progress may come first. Load stage-specific instructions as their stage approaches. Explicit user and prerequisite instructions take precedence.
+- Load browser/desktop skills before using them, not during initial code discovery. Load skills governing test design before test design. Read the required common rules and topic references.
+- Mention a skill only after loading it. Reuse running or already-loaded instructions (including <command-name>); reload when their version, context or requirements change. Built-in commands such as /help and /clear are separate.
 `,
     readOnly: true,
     destructive: false,

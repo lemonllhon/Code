@@ -110,6 +110,7 @@ test("retained preview waits for the actual broker and does not execute permissi
   const deps = {
     sessionId: "preview-session",
     turnId: "preview-turn",
+    getMode: () => "yolo",
     permissionService: new PermissionService(),
     getWorkingDirectory: () => process.cwd(),
     getWorkspaceRoot: () => process.cwd(),
@@ -173,6 +174,7 @@ test("ordinary temporary commands retain PermissionRequest hook approval", async
   const deps = {
     sessionId: "preview-session",
     turnId: "preview-turn",
+    getMode: () => "build",
     permissionService: new PermissionService(),
     getWorkingDirectory: () => process.cwd(),
     getWorkspaceRoot: () => process.cwd(),
@@ -202,6 +204,7 @@ test("retention denial and missing broker fail closed", async () => {
   const deps = {
     sessionId: "preview-session",
     turnId: "preview-turn",
+    getMode: () => "yolo",
     permissionService: new PermissionService(),
     getWorkingDirectory: () => process.cwd(),
     getWorkspaceRoot: () => process.cwd(),

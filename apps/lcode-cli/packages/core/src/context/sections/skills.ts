@@ -42,8 +42,7 @@ export function buildSkillsSection(options: SkillsSectionOptions): ContextSectio
 
 function buildSkillsContent(skills: SkillMetadata[], budget: number): string {
   const lines = [
-    "The following skills are available for use with the Skill tool:",
-    "Catalog only: load each skill before its applicable operation; defer later-stage browser manuals. Explicit prerequisites and test-design requirements take precedence.",
+    "Available Skill names. Load each before its applicable operation; explicit prerequisites and test design take precedence.",
     "",
   ];
 
@@ -56,9 +55,7 @@ function buildSkillsContent(skills: SkillMetadata[], budget: number): string {
     return full;
   }
 
-  const namesOnly = sortedSkills.map(
-    (skill) => `- ${skillDisplayName(skill)}${bareAliasSuffix(skill)} (file: ${skill.path})`,
-  );
+  const namesOnly = sortedSkills.map((skill) => `- ${skillCatalogName(skill)}`);
   return [...lines, ...namesOnly].join("\n");
 }
 
@@ -70,15 +67,15 @@ function formatSkillLine(skill: SkillMetadata, maxDescriptionChars: number): str
     description.length > maxDescriptionChars
       ? `${description.slice(0, maxDescriptionChars - 1)}...`
       : description;
-  return `- ${skillDisplayName(skill)}: ${trimmed}${bareAliasSuffix(skill)} (file: ${skill.path})`;
+  // 目录只负责发现；Skill 返回准确的基准目录和完整正文，绝对路径无需在每轮重复。
+  return `- ${skillCatalogName(skill)}: ${trimmed}`;
 }
 
 function skillDisplayName(skill: SkillMetadata): string {
   return skill.qualifiedName ?? skill.name;
 }
 
-function bareAliasSuffix(skill: SkillMetadata): string {
-  return skill.qualifiedName && skill.qualifiedName !== skill.name
-    ? ` (also loadable as ${skill.name})`
-    : "";
+function skillCatalogName(skill: SkillMetadata): string {
+  const name = skillDisplayName(skill);
+  return name !== skill.name ? `${name} (alias: ${skill.name})` : name;
 }

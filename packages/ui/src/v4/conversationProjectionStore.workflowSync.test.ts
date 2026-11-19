@@ -6,6 +6,7 @@ import {
   type ConversationTopicFrame,
   type V4ConversationSubscribeResult,
 } from "@lcode/shared/lcode-protocol-v4";
+import { logger } from "@/logger.js";
 import { ConversationProjectionStore } from "./conversationProjectionStore.js";
 import type { ConversationTransport } from "./transport.js";
 
@@ -118,6 +119,39 @@ function harness() {
   const store = new ConversationProjectionStore(topic, transport);
   return { store, recovery, transport };
 }
+
+test("a reused Agent's cold initial snapshot is timed once after application", async (t) => {
+  const { store, transport } = harness();
+  t.after(() => store.close());
+  const calls = t.mock.method(logger.lifecycle, "info", () => {});
+  transport.subscribe = async () => ({
+    ack: {
+      subscriptionId: "sub-1",
+      mode: "snapshot",
+      logEpoch: "epoch",
+      openTiming: { version: 1, cliProcessState: "reused", sessionRuntimeState: "cold" },
+    },
+  });
+  await store.connect();
+  store.handleFrame(frame("previous-sub", 1), { deliveryKind: "initial" });
+  store.handleFrame(frame("sub-1", 1), { deliveryKind: "initial" });
+  store.handleFrame(frame("sub-1", 1), { deliveryKind: "initial" });
+  store.handleFrame(frame("sub-1", 2), { deliveryKind: "recovery" });
+  const ready = calls.mock.calls
+    .map((call) => call.arguments[1])
+    .filter(
+      (fields): fields is Record<string, unknown> =>
+        typeof fields === "object" &&
+        fields !== null &&
+        "event" in fields &&
+        fields.event === "v4.conversation.store.cold_initial_applied",
+    );
+  assert.equal(ready.length, 1);
+  const [applied] = ready;
+  assert.ok(applied);
+  assert.equal(applied.cliProcessState, "reused");
+  assert.equal(typeof applied.ackToAppliedMs, "number");
+});
 
 test("close releases conversation content before unsubscribe settles and fences late frames", async () => {
   const { store, transport } = harness();

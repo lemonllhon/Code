@@ -10,6 +10,7 @@ interface PersistedOutputEnvelopeInput {
   originalBytes: number;
   persistedPath: string;
   previewChars: number;
+  direction?: "head" | "tail";
 }
 
 export function formatGenericPersistedOutputContent(input: {
@@ -27,18 +28,32 @@ export function formatGenericPersistedOutputContent(input: {
 }
 
 export function formatPersistedOutputEnvelope(input: PersistedOutputEnvelopeInput): string {
-  const preview = previewFirstChars(input.content, input.previewChars);
+  const tail = input.direction === "tail";
+  const preview = tail
+    ? previewLastChars(input.content, input.previewChars)
+    : previewFirstChars(input.content, input.previewChars);
   return [
     PERSISTED_OUTPUT_OPEN_TAG,
     `Output too large (${input.formatBytes(input.originalBytes)}). Full output saved to: ${input.persistedPath}`,
     "",
-    `Preview (first ${input.formatBytes(input.previewChars)}):`,
+    `Preview (${tail ? "last" : "first"} ${input.formatBytes(input.previewChars)}):`,
+    tail && preview.hasMore ? "..." : undefined,
     preview.preview,
-    preview.hasMore ? "..." : undefined,
+    !tail && preview.hasMore ? "..." : undefined,
     PERSISTED_OUTPUT_CLOSE_TAG,
   ]
     .filter((line): line is string => line !== undefined)
     .join("\n");
+}
+
+function previewLastChars(content: string, maxChars: number) {
+  if (content.length <= maxChars) return { preview: content, hasMore: false };
+  const tail = content.slice(-maxChars);
+  const newline = tail.indexOf("\n");
+  return {
+    preview: newline >= 0 && newline < maxChars / 2 ? tail.slice(newline + 1) : tail,
+    hasMore: true,
+  };
 }
 
 export function isPersistedOutputContent(content: string): boolean {

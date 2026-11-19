@@ -5395,11 +5395,13 @@ export function createLCodeAgentService(
         result.ack.subscriptionId,
         connection.connectionId,
       );
-      if (cliProcessState === "spawned") {
+      // Agent 预热只说明进程已启动，首次会话恢复仍属于冷订阅。
+      if (cliProcessState === "spawned" || openTiming.sessionRuntimeState === "cold") {
         logger.info(undefined, "LCode V4 冷订阅阶段耗时", {
           ...openTiming,
           clientMode: connection.clientMode,
           event: "v4.conversation.subscribe.cold_phases",
+          subscriptionId: result.ack.subscriptionId,
           totalMs: Math.max(0, Math.round(performance.now() - subscribeStartedAt)),
         });
       }

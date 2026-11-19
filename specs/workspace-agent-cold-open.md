@@ -52,3 +52,9 @@ Desktop continuous 与手机 replayable 使用同一 Host 读顺序和 CLI 冷�
 - Chromium 39 项通过，覆盖切换项目、保温复用、新旧会话发送、桌面和窄屏。远控全量 258 项通过、1 项跳过。
 - 根目录及 CLI 类型检查和 Lint 通过，架构无违规。新增冷订阅日志记录启动、账号同步、索引、CLI 与总耗时，只输出阶段和模式。
 - 远端基线检查因 SSH 连接关闭未完成。未替换已安装客户端，暂无同一真实会话在新构建的端到端对照。
+
+## 已预热进程上的冷会话计时
+
+- Agent 已启动而 CLI 首次恢复该会话时，Host 也记录冷订阅的阶段与总耗时。沿用 CLI ACK 已有的 sessionRuntimeState，分辨进程冷与会话冷。复用进程且复用会话的普通订阅沿现行日志。
+- Renderer 在同代的 initial snapshot 实际应用后记录到达、应用和 ACK 到投影应用总耗时。此指标是投影就绪，完整 React 绘制继续由已有 telemetry 计算。补放、旧代首帧和重复分片不重复计入；保留 desktop-continuous 与 web-remote-replayable 交付规则。
+- Host 夹具覆盖两种交付模式，验证冷进程、热进程冷会话均记录，热进程热会话沿通常日志。Renderer 夹具验证只记录同代首帧实际应用，旧代、重复 initial 和 recovery 不增加样本。远控全量 259 项通过、1 项跳过。
