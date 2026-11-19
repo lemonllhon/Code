@@ -10,6 +10,21 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v3.26.6 执行位置优先级与工作区 Agent 驻留发行（2026-11-19）
+
+- 根 `package.json` 的桌面版本由 `3.26.5` 更新为 `3.26.6`（补丁版本）。
+- 发行包含 `v3.26.5` 之后、尚未推送到 `origin/main` 的全部 3 个提交（范围合计 24 文件、+793/-157），按主题：
+  - **项目执行规则区分**：`648a25eb` 在设置中区分项目级执行规则。
+  - **执行位置布局抖动**：`d9d16199` 防止 composer 执行位置切换时的布局跳动。
+  - **工作区 Agent 驻留**：`76176a09` 按需求绑定工作区 Agent 驻留，避免无需求时常驻。
+- 提交内验证：`pnpm lint` 0 warning/0 error（4892 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5692 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）221 项中 218 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过，`verify:release-inputs --source=HEAD` 为 `3103 inputs verified; 19 recorded material gaps retained`。
+- 本版范围未触及内嵌 OAuth Worker 的输入（`worker.mjs`、vendor 源、manifest、构建脚本均未变化），`worker-source.ts` 在 `v3.26.5..HEAD` 间 blob 保持不变；连续两次重建均得到 `Embedded plugin worker: 2884563 bytes`、git blob `3b80625d…`，与 HEAD 已提交产物逐字节一致，工作树保持干净，本版无需提交 `worker-source.ts`。
+- 版本升级后库存差异只应为根 manifest 摘要随版本字段变化（`package.json` 哈希 `b4ae91d3… → 新值`）；库存条目数、Worker 产物哈希与其余包版本／复制组件／原生归档计数保持不变，超出此范围的差异须停下核对。
+- 新建附注 tag `v3.26.6`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支推送到自建 `origin`（git.lemon.vin）的 `main`。本版分支推送携带 `v3.26.5` 发行提交 `16f6fdb` 之后的 3 个提交；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送，该顺序不替代分支推送。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.26.5 无项目会话分流与桌面差量升级发行（2026-11-19）
 
 - 根 `package.json` 的桌面版本由 `3.26.4` 更新为 `3.26.5`（补丁版本）。
