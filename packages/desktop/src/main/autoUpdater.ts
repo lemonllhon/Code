@@ -22,8 +22,8 @@ import { logger } from "./logger.js";
 import { getElectronReleasePlatform, ManifestUpdateProvider } from "./manifestUpdateProvider.js";
 import { openMacUpdateDmgAfterExit } from "./macUpdateInstall.js";
 import { cleanupInstalledUpdateCache } from "./updateCacheCleanup.js";
+import { downloadMacUpdateArtifact } from "./macDifferentialUpdate.js";
 import {
-  downloadVerifiedUpdateArtifact,
   selectVerifiedUpdateArtifact,
   type VerifiedUpdateArtifact,
 } from "./verifiedUpdateArtifact.js";
@@ -1366,11 +1366,15 @@ function downloadVerifiedMacUpdate(
     const abortController = new AbortController();
     onCancel(() => abortController.abort());
     const safeVersion = version.replaceAll(/[^A-Za-z0-9._-]/gu, "_");
-    void downloadVerifiedUpdateArtifact({
+    void downloadMacUpdateArtifact({
       artifact,
+      installedVersion: getCurrentAppVersionForUpdate(),
+      targetVersion: version,
       directory: join(app.getPath("userData"), "updates", `mac-${safeVersion}`),
       fetcher: (url, request) => net.fetch(url, request),
       signal: abortController.signal,
+      onDifferentialFailure: (error) =>
+        logger.warn("[auto-update] DMG differential download failed, using full package:", error),
       onProgress: (transferred, total) => {
         handleUpdateDownloadProgress({
           percent: (transferred / total) * 100,
@@ -1475,6 +1479,11 @@ function startAvailableUpdateDownload(reason: string) {
 
   const cancellationToken = new CancellationToken();
   downloadCancellationToken = cancellationToken;
+  // 只有本次准入的发布资产明确带 blockmap 才尝试差量，旧清单仍可直接下载完整包。
+  autoUpdater.disableDifferentialDownload = !(
+    (process.platform === "win32" && downloadingUpdateArtifact.hasExternalBlockMap) ||
+    (process.platform === "linux" && downloadingUpdateArtifact.hasEmbeddedBlockMap)
+  );
   const downloadPromise =
     process.platform === "darwin"
       ? downloadVerifiedMacUpdate(downloadingUpdateArtifact, targetVersion, cancellationToken).then(
@@ -1765,6 +1774,7 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
     await cleanupInstalledUpdateCache(
       join(app.getPath("userData"), "updates"),
       getCurrentAppVersionForUpdate(),
+      process.platform === "darwin" ? "mac" : undefined,
     );
   } catch (error) {
     logger.warn("[auto-update] installed update cache cleanup failed:", error);
@@ -1774,7 +1784,7 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
   // 再决定是否下载。若继续让 electron-updater 自动下载，它只会按当前 app 版本判断，
   // 导致 `3.1.2` 已 ready `3.1.3` 时每次轮询都可能重复下载 `3.1.3`。
   autoUpdater.autoDownload = false;
-  // 修复依据：发布资产不包含历史 blockmap；跨版本升级直接下载最新完整包，不能依赖旧版本资产。
+  // 下载准入后再根据本次最新清单决定是否启用差量。
   autoUpdater.disableDifferentialDownload = true;
   // Windows/NSIS 在窗口关闭后会异步启动安装；如果用户紧接着关机，安装器可能被系统中断，
   // 留下半更新状态并导致下次启动失败，因此要求用户显式点更新。

@@ -1,13 +1,16 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { copyFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { posix, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { inflateRawSync } from "node:zlib";
 import YAML from "yaml";
 import { verifyRemoteReleaseAssets } from "./stage-remote-release-assets.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
+const desktopRequire = createRequire(new URL("../packages/desktop/package.json", import.meta.url));
 const formats = {
   mac: ["dmg", "zip"],
   win: ["exe"],
@@ -38,7 +41,39 @@ export function expectedArtifactNames(version, os, arch) {
     const artifactArch = os === "linux" ? linuxPackageArchitectures[arch][extension] : arch;
     return `LCode-${version}-${os}-${artifactArch}.${extension}`;
   });
-  return [...installers, `latest-${os}-${arch}.yml`];
+  const blockMapName = installers.find(supportsExternalBlockMap);
+  return [
+    ...installers,
+    ...(blockMapName ? [`${blockMapName}.blockmap`] : []),
+    `latest-${os}-${arch}.yml`,
+  ];
+}
+
+function supportsExternalBlockMap(name) {
+  return name.endsWith(".exe") || name.endsWith(".dmg");
+}
+
+async function readAppImageBlockMapSize(path, size) {
+  if (size <= 4) return undefined;
+  const handle = await open(path);
+  try {
+    const footer = Buffer.alloc(4);
+    if ((await handle.read(footer, 0, 4, size - 4)).bytesRead !== 4) return undefined;
+    const length = footer.readUInt32BE();
+    if (length === 0 || length >= size - 4 || length > 4 * 1024 ** 2) return undefined;
+    const data = Buffer.alloc(length);
+    if ((await handle.read(data, 0, length, size - 4 - length)).bytesRead !== length)
+      return undefined;
+    try {
+      const map = JSON.parse(inflateRawSync(data, { maxOutputLength: 16 * 1024 ** 2 }).toString());
+      if (map.version === "2" && map.files?.[0]?.sizes?.length) return length;
+    } catch {
+      // 不是带嵌入 blockmap 的 AppImage。清单只声明完整包，以免发送无效 Range。
+    }
+    return undefined;
+  } finally {
+    await handle.close();
+  }
 }
 
 async function sha512Base64(path) {
@@ -51,10 +86,30 @@ async function readInstallerMetadata(distDir, installerNames) {
   return Promise.all(
     installerNames.map(async (name) => {
       const path = resolve(distDir, name);
-      const [file, sha512] = await Promise.all([stat(path), sha512Base64(path)]);
-      return { url: name, sha512, size: file.size, mtimeMs: file.mtimeMs };
+      const file = await stat(path);
+      const hasExternalBlockMap = supportsExternalBlockMap(name);
+      const blockMapSize = name.endsWith(".AppImage")
+        ? await readAppImageBlockMapSize(path, file.size)
+        : undefined;
+      const metadata = hasExternalBlockMap
+        ? await buildExternalBlockMap(path)
+        : { sha512: await sha512Base64(path), size: file.size };
+      return {
+        url: name,
+        ...metadata,
+        mtimeMs: file.mtimeMs,
+        ...(blockMapSize ? { blockMapSize } : {}),
+        ...(hasExternalBlockMap ? { lcodeBlockMap: true } : {}),
+      };
     }),
   );
+}
+
+function buildExternalBlockMap(path) {
+  const fromBuilder = createRequire(desktopRequire.resolve("electron-builder/package.json"));
+  const { buildBlockMap } = fromBuilder("app-builder-lib/out/targets/blockmap/blockmap.js");
+  // 在 staging 对最终字节生成 map，覆盖打包后的签名等修改。
+  return buildBlockMap(path, "gzip", `${path}.blockmap`);
 }
 
 function buildUpdateManifest({ version, files, primaryName, releaseDate, source = {} }) {
@@ -70,11 +125,13 @@ function buildUpdateManifest({ version, files, primaryName, releaseDate, source 
   );
   const refreshedFiles = files.map(({ mtimeMs: _mtimeMs, ...file }) => {
     const sourceFile = sourceFilesByName.get(file.url) ?? {};
-    const sourceMatchesFinalBytes =
-      sourceFile.sha512 === file.sha512 && sourceFile.size === file.size;
-    const { blockMapSize: _staleBlockMapSize, ...sourceWithoutBlockMapSize } = sourceFile;
+    const {
+      blockMapSize: _staleBlockMapSize,
+      lcodeBlockMap: _staleBlockMap,
+      ...sourceWithoutBlockMap
+    } = sourceFile;
     return {
-      ...(sourceMatchesFinalBytes ? sourceFile : sourceWithoutBlockMapSize),
+      ...sourceWithoutBlockMap,
       ...file,
     };
   });
@@ -151,7 +208,7 @@ export async function stageReleaseArtifacts({ version, os, arch, distDir, output
   // 落盘时重命名为 latest-<os>-<arch>.yml（同一 OS 的 x64/arm64 构建各产出一份，按架构区分）。
   // 已知上游例外：Linux arm64 构建不产出清单。该目标缺席时必须生成，不能让
   // Worker 对 linux-aarch64 返回 404；校验和直接读取当前 job 的最终安装包字节。
-  const installers = names.filter((name) => name !== manifestTarget);
+  const installers = names.filter((name) => name !== manifestTarget && !name.endsWith(".blockmap"));
   for (const name of installers) await assertNonemptyFile(distDir, name);
   const manifestSourcePath = resolve(distDir, manifestSource);
   const manifestSourceFile = await stat(manifestSourcePath).catch(() => null);
@@ -175,7 +232,7 @@ export async function stageReleaseArtifacts({ version, os, arch, distDir, output
         source: sourceManifest,
         version,
         os,
-        distDir,
+        distDir: outputDir,
         installerNames: installers,
       }),
       "utf8",
@@ -188,7 +245,7 @@ export async function stageReleaseArtifacts({ version, os, arch, distDir, output
     // arm64 身份。只有清单中的版本和四个原生包名都匹配时才复用，否则从 arm64 产物重算。
     await writeFile(
       resolve(outputDir, manifestTarget),
-      await createLinuxUpdateManifest({ version, arch, distDir }),
+      await createLinuxUpdateManifest({ version, arch, distDir: outputDir }),
       "utf8",
     );
   }

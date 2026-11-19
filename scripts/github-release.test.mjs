@@ -307,7 +307,7 @@ test("unsigned desktop updates share one verified artifact contract", async () =
     readFile(join(root, "packages/desktop/electron-builder.config.js"), "utf8"),
   ]);
   assert.match(autoUpdaterSource, /selectVerifiedUpdateArtifact\(info\)/u);
-  assert.match(autoUpdaterSource, /downloadVerifiedUpdateArtifact\(\{/u);
+  assert.match(autoUpdaterSource, /downloadMacUpdateArtifact\(\{/u);
   assert.match(autoUpdaterSource, /await openMacUpdateDmgAfterExit\(\{/u);
   assert.doesNotMatch(autoUpdaterSource, /shell\.openPath\(/u);
   assert.match(
@@ -395,7 +395,7 @@ test("release rejects missing or unexpected platform installers", async () => {
         }
       }
     }
-    assert.equal((await verifyCollectedArtifacts({ version: "3.14.2", directory })).length, 20);
+    assert.equal((await verifyCollectedArtifacts({ version: "3.14.2", directory })).length, 24);
     await rm(join(directory, "latest-linux-arm64.yml"));
     await assert.rejects(
       verifyCollectedArtifacts({ version: "3.14.2", directory }),

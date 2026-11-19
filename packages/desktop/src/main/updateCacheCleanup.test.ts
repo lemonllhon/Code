@@ -54,6 +54,13 @@ test("preview 按 semver 排序，不删除未知目录、普通文件和非法�
   assert.equal((await readdir(f.directory)).length, 4);
 });
 
+test("macOS 只保留当前 DMG 基线和未来更新", async (t) => {
+  const f = await fixture(t);
+  for (const version of ["3.25.1", "3.25.2", "3.25.3"]) await f.add(`mac-${version}`);
+  await cleanupInstalledUpdateCache(f.directory, "3.25.2", "mac");
+  assert.deepEqual((await readdir(f.directory)).sort(), ["mac-3.25.2", "mac-3.25.3"]);
+});
+
 test("缺失缓存和目录链接不扩大删除范围", async (t) => {
   const f = await fixture(t);
   await cleanupInstalledUpdateCache(f.directory, "3.19.9");

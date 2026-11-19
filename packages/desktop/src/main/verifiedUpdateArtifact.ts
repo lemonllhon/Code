@@ -7,6 +7,8 @@ interface UpdateArtifactManifestFile {
   url?: string | null;
   sha512?: string | null;
   size?: number | null;
+  lcodeBlockMap?: boolean;
+  blockMapSize?: number;
 }
 
 export interface UpdateArtifactManifestLike {
@@ -20,6 +22,8 @@ export interface VerifiedUpdateArtifact {
   fileName: string;
   sha512: string;
   size: number;
+  hasExternalBlockMap?: true;
+  hasEmbeddedBlockMap?: true;
 }
 
 interface UpdateArtifactResponse {
@@ -118,11 +122,21 @@ export function selectVerifiedUpdateArtifact(
   if (!Number.isSafeInteger(size) || Number(size) <= 0) {
     throw new Error("Update artifact is missing a valid size");
   }
+  const fileName = readArtifactFileName(url, extensions);
+  const blockMapSize = candidate.blockMapSize ?? 0;
   return {
     url: url.href,
-    fileName: readArtifactFileName(url, extensions),
+    fileName,
     sha512: normalizeSha512(candidate.sha512),
     size: Number(size),
+    ...(candidate.lcodeBlockMap === true ? { hasExternalBlockMap: true } : {}),
+    ...(fileName.toLowerCase().endsWith(".appimage") &&
+    Number.isSafeInteger(blockMapSize) &&
+    blockMapSize > 0 &&
+    blockMapSize <= 4 * 1024 ** 2 &&
+    blockMapSize + 4 < Number(size)
+      ? { hasEmbeddedBlockMap: true }
+      : {}),
   };
 }
 

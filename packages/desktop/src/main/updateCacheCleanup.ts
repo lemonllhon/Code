@@ -10,6 +10,7 @@ function isMissing(error: unknown): boolean {
 export async function cleanupInstalledUpdateCache(
   directory: string,
   installedVersion: string,
+  keepInstalledFor?: "mac",
 ): Promise<void> {
   const current = semver.valid(installedVersion);
   if (!current) return;
@@ -18,9 +19,10 @@ export async function cleanupInstalledUpdateCache(
     const rootInfo = await lstat(root);
     if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) return;
     for (const entry of await readdir(root, { withFileTypes: true })) {
-      const version = /^(?:mac|win|linux)-(.+)$/u.exec(entry.name)?.[1];
+      const [, platform, version] = /^(mac|win|linux)-(.+)$/u.exec(entry.name) ?? [];
       if (!entry.isDirectory() || !version || !semver.valid(version)) continue;
-      // 旧实现只下载 mac-<version>，从未在新版本启动后回收，导致每次更新永久累积一份 DMG。
+      // 只保留与当前运行版本匹配的一份 DMG 作为下次差量基线，旧 DMG 由启动清理回收。
+      if (keepInstalledFor === platform && version === current) continue;
       if (semver.gt(version, current)) continue;
       const target = join(root, entry.name);
       if (dirname(target) !== root) continue;

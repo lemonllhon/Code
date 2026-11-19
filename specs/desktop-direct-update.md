@@ -3,8 +3,12 @@
 ## 产品规则与边界
 
 - 当前安装版本与通道最新版本之间不限制主版本、次版本或补丁数量；不要求安装中间版本。
-  同架构、同安装格式的完整安装包是升级输入，不依赖任何历史 Release、旧安装器或 blockmap。
-  Windows/Linux 显式禁用差分下载；macOS 继续下载并校验完整 DMG，按现有交接流程安装。
+  同架构、同安装格式的完整安装包是唯一安装输入。下载可复用本机基线和旧版 blockmap 以减少网络流量。
+  差量缺少基线或失败时，改下本次已核实的同一个最新完整包；完整包路径不依赖历史 Release。
+- Windows NSIS 使用原生差量（本机缓存的安装器和独立 blockmap）。Linux AppImage 使用原生差量
+  （正在运行的 AppImage 和它的嵌入 blockmap），deb/rpm/pacman 保持完整包。macOS 复用已安装版本
+  对应的本机 DMG 缓存和独立 blockmap 重建新版 DMG，继续用现有安装交接。旧客户端或手工安装后的首次
+  更新可能要下载完整包。更新不要求经过任意中间版本。
 - 更新源继续固定为共享 `LCODE_UPDATE_SERVICE_ORIGIN`，按 stable/preview 和平台架构查询
   最新清单。不根据当前客户端版本拼中间版本，不回退旧更新服务，不绕过 size/SHA-512 校验。
   更新地址是长期兼容接口，后续服务迁移必须保留旧地址的兼容转发。
@@ -14,7 +18,7 @@
 - 版本比较使用完整 SemVer，保留 prerelease 顺序；例如 `4.0.0-preview.9` 可以替代
   `4.0.0-preview.1`，`4.0.0` 可以替代 preview。同版本及旧版本不能重复下载或降级。
 - 手动点击“下载更新”、勾选“以后自动下载并安装更新”触发当前下载，以及后台自动下载，
-  都先重新请求当前通道、平台和架构的最新清单，再准入完整安装包。例如提示 `3.25.1` 后
+  都先重新请求当前通道、平台和架构的最新清单，再准入差量或完整下载。例如提示 `3.25.1` 后
   发布了 `3.25.2`，点击下载直接获取 `3.25.2`，同步其版本说明，不请求 `3.25.1` 安装包。
   “最新”以下载前这次清单服务响应为准；不承诺绕过服务端发布缓存。
 - 下载前核实失败、无可用更新或最新版已跳过时，不回退下载旧清单里的安装包。
@@ -28,6 +32,14 @@
   复用 `checkForUpdateMenuClick`、现有 IPC、`ManifestUpdateProvider` 和下载状态事件，不增加第二套状态。
 - Worker 只返回通道最新清单及不可变资产 URL；安装包和 size/SHA-512 仍来自 GitHub Release。
   Renderer 只消费 Main 的状态，不能自行选择版本或安装包。此流程不改 Host/Agent 或手机恢复语义。
+- CI 按最终发布字节生成 Windows EXE 和 macOS DMG 的 `.blockmap`，在对应文件清单项声明
+  `lcodeBlockMap: true`。AppImage 的 `blockMapSize` 取自最终产物尾部，包括独立补齐的 Linux arm64 清单。
+  发布完整包、blockmap 与清单使用同一发行草稿。Worker 既有版本化下载路由覆盖 blockmap；客户端
+  使用单一 Range 请求并沿用该入口和完整包地址。
+- Main 沿用一次下载意图、取消令牌与 ready 状态。Windows/AppImage 的差量拼合及失败回退由
+  electron-updater 持有。macOS 同一下载适配器读旧 DMG 并串流校验新版，取消时终止请求和文件写入，
+  不启动完整下载。启动清理只保留当前版本的 DMG 基线与既有待安装缓存。拼合后的文件须达到新版 size
+  和 SHA-512 的要求，才可进入 ready。
 - 检查请求及其异步结果处理由现有 generation 互斥保护；通道切换沿用既有 stale-result 防护。
   重复返回同一清单幂等；已有 ready 版本相同时不重新下载，preview 比较不能抹去 prerelease。
 - Main 只暂存一份下载意图（来源、本次核实 generation、是否通过准入），不增加第二套版本状态。
@@ -55,8 +67,14 @@ sequenceDiagram
   Feed-->>Main: 最新版本 + URL + size/SHA-512
   Main->>Main: generation / 通道 / 跳过版本 / 格式及摘要准入
   Main-->>UI: 更新目标版本与说明，保持下载入口互斥
-  Main->>Release: 直接下载最新完整包，无历史版本请求
-  Release-->>Main: 完整字节流
+  alt 当前格式和本地基线支持差量
+    Main->>Release: 读取 blockmap 与新版变化区间
+    Release-->>Main: HTTP 206 数据
+    Main->>Main: 本地拼合并校验新版完整包
+  else 无基线或差量失败
+    Main->>Release: 下载同一最新版完整包
+    Release-->>Main: 完整字节流
+  end
   Main->>Main: 校验并进入 update-downloaded
   UI->>Main: 显式安装
   Main->>Main: 等待现有退出准备，再由平台安装器接管
@@ -66,6 +84,10 @@ sequenceDiagram
 
 1. 从多个相隔较远的版本直接下载同一最新完整安装包。所有历史版本与 `.blockmap` 请求都不可用，
    仍能完成下载并校验摘要；同版本和更高版本不触发降级。
+   有匹配基线时直升同一个版本，只取变化区间并验证重建结果；丢失 blockmap、损坏基线或 Range 不可用
+   时验证完整包回退。取消后不进入 ready。用相邻真实发行产物测量下载字节和请求数。
+   Windows x64 样本 `3.26.3 → 3.26.4` 按最终发布字节生成 blockmap 并计算差量计划：
+   完整包 239,267,162 字节，95 个区间合计 78,820,831 字节，两个 blockmap 合计 503,651 字节。
 2. 已有中间版本 update-available 时，连续手动检查与下一次后台轮询都能发现更高的最新版本；
    checking/downloading 时不能并发启动新的检查。
 3. preview.1 已 ready 后，preview.9 和正式版均能被识别为更新；相同版本不会重复下载。

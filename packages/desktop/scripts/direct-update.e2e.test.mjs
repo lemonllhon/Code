@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import { gzipSync } from "node:zlib";
 import { _electron } from "playwright-core";
 import { cleanupFixtureDirectory, desktopRoot } from "./main-runtime-test-fixture.mjs";
 
@@ -12,14 +13,32 @@ const require = createRequire(import.meta.url);
 const { build } = createRequire(require.resolve("tsup"))("esbuild");
 
 test(
-  "Windows Electron 从多个旧版本直接获取最新完整包，历史资产全部不可用",
-  { skip: process.platform !== "win32", timeout: 60_000 },
+  "Windows Electron 从多个旧版本直升最新版本，支持完整包和差量下载",
+  { skip: process.platform !== "win32", timeout: 90_000 },
   async (t) => {
     const cache = join(desktopRoot, "node_modules/.cache");
     await mkdir(cache, { recursive: true });
     const directory = await mkdtemp(join(cache, "direct-update-e2e-"));
-    const bytes = Buffer.from("fixture full installer; never execute this file");
+    const block = (byte) => Buffer.alloc(8192, byte);
+    const oldBlocks = [block(1), block(2), block(3)];
+    const newBlocks = [oldBlocks[0], block(4), oldBlocks[2]];
+    const bytes = Buffer.concat(newBlocks);
     const sha512 = createHash("sha512").update(bytes).digest("base64");
+    const makeBlockMap = (blocks) =>
+      gzipSync(
+        JSON.stringify({
+          version: "2",
+          files: [
+            {
+              name: "file",
+              offset: 0,
+              sizes: blocks.map((block) => block.length),
+              checksums: blocks.map((block) => createHash("sha512").update(block).digest("base64")),
+            },
+          ],
+        }),
+      );
+    let differential;
     let latest = "4.0.0";
     let advanceAfterDiscovery = false;
     let manifestGate;
@@ -37,7 +56,14 @@ test(
         response.end(
           JSON.stringify({
             version: latest,
-            files: [{ url: `/LCode-${latest}-win-x64.exe`, sha512, size: bytes.length }],
+            files: [
+              {
+                url: `/LCode-${latest}-win-x64.exe`,
+                sha512,
+                size: bytes.length,
+                ...(differential && latest === "8.12.3" ? { lcodeBlockMap: true } : {}),
+              },
+            ],
           }),
         );
         if (advanceAfterDiscovery) {
@@ -45,8 +71,24 @@ test(
           latest = "8.12.3";
         }
       } else if (url.pathname === `/LCode-${latest}-win-x64.exe`) {
-        response.setHeader("content-length", bytes.length);
-        response.end(bytes);
+        if (request.headers.range === "bytes=8192-16383") {
+          response
+            .writeHead(206, {
+              "Content-Range": `bytes 8192-16383/${bytes.length}`,
+              "Content-Length": 8192,
+            })
+            .end(newBlocks[1]);
+        } else {
+          response.setHeader("content-length", bytes.length);
+          response.end(bytes);
+        }
+      } else if (differential && url.pathname === "/LCode-8.12.3-win-x64.exe.blockmap") {
+        response.end(makeBlockMap(newBlocks));
+      } else if (
+        differential === "delta" &&
+        url.pathname === "/LCode-3.26.0-win-x64.exe.blockmap"
+      ) {
+        response.end(makeBlockMap(oldBlocks));
       } else {
         response.writeHead(404).end();
       }
@@ -163,10 +205,13 @@ test(
       ["3.18.6", "manual"],
       ["3.22.9", "automatic"],
       ["3.25.0", "enable-automatic"],
+      ["3.26.0", "delta"],
+      ["3.26.1", "missing-map"],
     ]) {
       const automatic = mode === "automatic";
       await t.test(`${version} → 8.12.3 (${mode} 下载前核实)`, async (t) => {
         latest = "4.0.0";
+        differential = mode === "delta" || mode === "missing-map" ? mode : null;
         advanceAfterDiscovery = automatic;
         let releaseManifest;
         manifestGate = new Promise((resolve) => (releaseManifest = resolve));
@@ -206,6 +251,11 @@ test(
            });`,
         );
         const env = { ...process.env, LOCALAPPDATA: join(profile, "local-appdata") };
+        if (differential) {
+          const baseline = join(env.LOCALAPPDATA, "fixture-updater");
+          await mkdir(baseline, { recursive: true });
+          await writeFile(join(baseline, "installer.exe"), Buffer.concat(oldBlocks));
+        }
         delete env.ELECTRON_RUN_AS_NODE;
         delete env.NODE_OPTIONS;
         const electron = await _electron.launch({
@@ -269,7 +319,17 @@ test(
         await waitForState("update-downloaded", "8.12.3");
         assert.equal(requests.filter(({ path }) => path === "/manifest").length, 2);
         const downloads = requests.filter(({ path }) => path !== "/manifest");
-        assert.deepEqual(downloads, [{ path: "/LCode-8.12.3-win-x64.exe", range: undefined }]);
+        const target = "/LCode-8.12.3-win-x64.exe";
+        assert.deepEqual(
+          downloads,
+          differential
+            ? [
+                { path: `${target}.blockmap`, range: undefined },
+                { path: `/LCode-${version}-win-x64.exe.blockmap`, range: undefined },
+                { path: target, range: differential === "delta" ? "bytes=8192-16383" : undefined },
+              ]
+            : [{ path: target, range: undefined }],
+        );
         const downloaded = await electron.evaluate(() => globalThis.nativeUpdater.installerPath);
         assert.ok(
           downloaded?.startsWith(profile),

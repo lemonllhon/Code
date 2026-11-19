@@ -2,6 +2,10 @@
 
 ## 产品规则
 
+Windows EXE 和 macOS DMG 的 `.blockmap` 由 staging 从最终发布文件生成，与完整包和架构清单一并上传草稿。
+Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读取 `blockMapSize`，包括自行生成的 arm64 清单。
+保留对应版本的安装包与 blockmap，差量基线缺失时客户端仍能使用最新版的完整包。客户端规则见 [桌面跨版本直接升级](desktop-direct-update.md)。
+
 ### 只读发布核对（2026-11-17）
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。

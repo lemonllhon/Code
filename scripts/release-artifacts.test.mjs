@@ -4,15 +4,16 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { deflateRawSync, gunzipSync } from "node:zlib";
 import YAML from "yaml";
 import { expectedArtifactNames, stageReleaseArtifacts } from "./stage-release-artifacts.mjs";
 
 test("six native targets get exact architecture and version artifacts", async () => {
   const targets = [
-    ["mac", "x64", 3],
-    ["mac", "arm64", 3],
-    ["win", "x64", 2],
-    ["win", "arm64", 2],
+    ["mac", "x64", 4],
+    ["mac", "arm64", 4],
+    ["win", "x64", 3],
+    ["win", "arm64", 3],
     ["linux", "x64", 5],
     // 上游 electron-builder 不生成时，staging 仍必须补齐 Linux arm64 更新清单。
     ["linux", "arm64", 5],
@@ -36,6 +37,7 @@ test("six native targets get exact architecture and version artifacts", async ()
   ]);
   assert.deepEqual(expectedArtifactNames("3.14.2", "win", "x64"), [
     "LCode-3.14.2-win-x64.exe",
+    "LCode-3.14.2-win-x64.exe.blockmap",
     "latest-win-x64.yml",
   ]);
 
@@ -77,6 +79,10 @@ test("six native targets get exact architecture and version artifacts", async ()
       assert.equal(file.sha512, createHash("sha512").update(file.url).digest("base64"));
     }
     assert.equal(manifest.sha512, manifest.files[1].sha512);
+    assert.equal(manifest.files[0].lcodeBlockMap, true);
+    const map = JSON.parse(gunzipSync(await readFile(join(outputDir, names[2]))).toString());
+    assert.equal(map.version, "2");
+    assert.deepEqual(map.files[0].sizes, [manifest.files[0].size]);
     await assert.rejects(
       stageReleaseArtifacts({ version: "3.14.2", os: "win", arch: "x64", distDir, outputDir }),
       /missing.*win-x64/iu,
@@ -105,10 +111,30 @@ test("every native target stages its own parseable manifest with final package c
       await mkdir(distDir);
       const manifestName = `latest-${os}-${arch}.yml`;
       const installers = expectedArtifactNames(version, os, arch).filter(
-        (name) => name !== manifestName,
+        (name) => name !== manifestName && !name.endsWith(".blockmap"),
       );
       for (const name of installers) {
-        await writeFile(join(distDir, name), `${os}-${arch}:${name}`);
+        const bytes = Buffer.from(`${os}-${arch}:${name}`);
+        if (name.endsWith(".AppImage")) {
+          const map = deflateRawSync(
+            JSON.stringify({
+              version: "2",
+              files: [
+                {
+                  name: "file",
+                  offset: 0,
+                  sizes: [bytes.length],
+                  checksums: [createHash("sha512").update(bytes).digest("base64")],
+                },
+              ],
+            }),
+          );
+          const footer = Buffer.alloc(4);
+          footer.writeUInt32BE(map.length);
+          await writeFile(join(distDir, name), Buffer.concat([bytes, map, footer]));
+        } else {
+          await writeFile(join(distDir, name), bytes);
+        }
       }
       if (sourceManifest) {
         await writeFile(
@@ -130,6 +156,9 @@ test("every native target stages its own parseable manifest with final package c
         const bytes = await readFile(join(outputDir, file.url));
         assert.equal(file.size, bytes.length);
         assert.equal(file.sha512, createHash("sha512").update(bytes).digest("base64"));
+        if (file.url.endsWith(".AppImage")) {
+          assert.equal(file.blockMapSize, bytes.readUInt32BE(bytes.length - 4));
+        }
       }
     }
   } finally {

@@ -842,6 +842,8 @@ export default {
     ],
   },
   nsis: {
+    // NSIS 把已安装版本的安装器缓存为下次差量更新的基线。
+    differentialPackage: true,
     oneClick: false,
     allowToChangeInstallationDirectory: true,
     // Windows 安装流程使用独立安装图标，和应用运行时图标解耦。
@@ -852,7 +854,7 @@ export default {
   detectUpdateChannel: false,
   publish: {
     provider: "generic",
-    // 正式运行时显式下载完整包；generic 占位源也不启用多 Range 请求。
+    // 与运行时 manifest provider 一致，使用单区间请求以兼容资产重定向。
     useMultipleRangeRequest: false,
     // 新客户端运行时使用服务端 manifest provider；这里仅保留 electron-builder 必需的
     // generic publish 占位，避免打包产物继续携带可配置的旧 stable feed。
