@@ -1148,6 +1148,7 @@ export function createLCodeAgentService(
   // renderer 窗口，一个稳定 connectionId 即可让重订阅天然替换旧订阅。
   const v4ConnectionId = `host-${randomUUID()}`;
   interface V4SubscriptionRoute {
+    client: LCodeProtocolClient;
     workspaceKey: string;
     topic: string;
     subscriptionId: string;
@@ -1277,6 +1278,7 @@ export function createLCodeAgentService(
 
   const runtimeLifecycleDisposable = processManager.onRuntimeLifecycle((event) => {
     if (event.state !== "unavailable") return;
+    clearV4SubscriptionRoutes(event.workspaceKey);
     // 协议关闭、进程崩溃或请求超时时，runtime 可能不会再发送 turn-failed/
     // session-closed，也不一定能成功启动下一代 runtime。必须在 unavailable 这个权威
     // 生命周期边界清掉 CUA tracker，否则 Windows 顶部提示和 Helper 恢复门控会永久残留。
@@ -1665,7 +1667,7 @@ export function createLCodeAgentService(
     );
   }
 
-  function v4SubscriptionRouteKey(route: V4SubscriptionRoute): string {
+  function v4SubscriptionRouteKey(route: Omit<V4SubscriptionRoute, "client">): string {
     return `${route.workspaceKey}\0${route.topic}\0${route.subscriptionId}\0${route.connectionId}`;
   }
 
@@ -1675,11 +1677,17 @@ export function createLCodeAgentService(
 
   function rememberV4SubscriptionRoute(
     workspace: LCodeAgentWorkspaceTarget,
+    client: LCodeProtocolClient,
     topic: string,
     subscriptionId: string,
     connectionId: string,
   ): void {
+    // 迟到的订阅 ACK 只属于发起请求的进程，不能重新登记已回收的 client。
+    if (client.isDisposed || processManager.getExistingClient(workspace) !== client) {
+      throw new Error("fault.subscription.runtimeRestarted");
+    }
     const route: V4SubscriptionRoute = {
+      client,
       workspaceKey: resolveWorkspaceKey(workspace),
       topic,
       subscriptionId,
@@ -1723,7 +1731,7 @@ export function createLCodeAgentService(
     const trusted = readTrustedLCodeAgentV4UnsubscribeRoute(params);
     if (trusted) {
       if (!trusted.topic.startsWith(topicPrefix)) return null;
-      const route: V4SubscriptionRoute = {
+      const route = {
         workspaceKey: expectedWorkspaceKey,
         topic: trusted.topic,
         subscriptionId: params.subscriptionId,
@@ -1748,10 +1756,12 @@ export function createLCodeAgentService(
   ): Promise<void> {
     const route = resolveV4UnsubscribeRoute(params, topicPrefix);
     if (!route) return;
-    const client = await getReadOnlyClient(params, params.runtimePolicy);
-    // getReadOnlyClient 可能在 await 中拉起新 runtime；restart listener 已清旧 route，且新
-    // runtime 可能复用相同 key/subId。必须以对象身份复核，不能拿局部旧 route 发给新 CLI。
-    if (!isCurrentV4SubscriptionRoute(route)) return;
+    // 退订只作用于已有路由；旧运行时已退出时，拉起新进程也无法退订旧订阅。
+    const client = processManager.getExistingClient(params);
+    if (client !== route.client) {
+      forgetV4SubscriptionRoute(route);
+      return;
+    }
     await client.request(
       V4_METHODS.conversationUnsubscribe,
       {
@@ -1768,11 +1778,8 @@ export function createLCodeAgentService(
 
   async function resyncV4Route(params: LCodeAgentConversationResyncParams, topicPrefix: string) {
     const route = resolveV4UnsubscribeRoute(params, topicPrefix);
-    if (!route) throw new Error("fault.subscription.notOwned");
-    const client = await getReadOnlyClient(params, params.runtimePolicy);
-    if (!isCurrentV4SubscriptionRoute(route)) {
-      throw new Error("fault.subscription.notOwned");
-    }
+    const client = processManager.getExistingClient(params);
+    if (!route || client !== route.client) throw new Error("fault.subscription.notOwned");
     const result = await client.request(
       V4_METHODS.conversationResync,
       {
@@ -4849,12 +4856,13 @@ export function createLCodeAgentService(
     },
 
     async cleanupWorktreeSessions(params) {
-      // 管理删除不依赖供应商或模型就绪，不能走写入模型启动门控。
-      const client = await getReadOnlyClient(params);
-      return client.request(
-        lcodeProtocolMethods.sessionWorktreeCleanup,
-        params.cleanup,
-        lcodeSessionWorktreeCleanupResultSchema,
+      // 根因：维护查询借用了常规只读入口，项目没有会话消费者时也会长期驻留。
+      return processManager.withMaintenanceClient(params, (client) =>
+        client.request(
+          lcodeProtocolMethods.sessionWorktreeCleanup,
+          params.cleanup,
+          lcodeSessionWorktreeCleanupResultSchema,
+        ),
       );
     },
     async cleanupWorkspaceSessions(params) {
@@ -5379,6 +5387,7 @@ export function createLCodeAgentService(
       };
       rememberV4SubscriptionRoute(
         params,
+        client,
         topic,
         result.ack.subscriptionId,
         connection.connectionId,
@@ -5925,6 +5934,7 @@ export function createLCodeAgentService(
       );
       rememberV4SubscriptionRoute(
         params,
+        client,
         topic,
         result.ack.subscriptionId,
         connection.connectionId,
@@ -5964,6 +5974,7 @@ export function createLCodeAgentService(
       );
       rememberV4SubscriptionRoute(
         params,
+        client,
         topic,
         result.ack.subscriptionId,
         connection.connectionId,

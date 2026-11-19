@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { lcodeProtocolMethods, type LCodeSessionWorktreeCleanupParams } from "@lcode/shared";
+import { runtimeMemoryBudget } from "@lcode/shared/node";
+import { collectServiceMemoryDiagnostics } from "../memoryDiagnostics.js";
 import { setDataBaseDir } from "../paths.js";
 import type { WorktreeBinding } from "../worktree/contract.js";
 import type { IWorktreeService } from "../worktree/contract.js";
@@ -14,6 +16,57 @@ import {
   runtimeProcessOwnerRegistry,
   worktreeExecutionOwner,
 } from "./lcodeAgentService.js";
+
+test("worktree cleanup with no resident sessions settles its temporary Agent", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-worktree-maintenance-"));
+  setDataBaseDir(root);
+  const checkout = join(root, "checkout");
+  await mkdir(checkout);
+  let reservations = 0;
+  t.mock.method(runtimeMemoryBudget, "acquire", async () => {
+    reservations++;
+    return {
+      heapMb: 256,
+      release: () => {
+        reservations--;
+      },
+    };
+  });
+  const service = createLCodeAgentService({
+    commandResolver: () => ({
+      command: process.execPath,
+      args: [
+        "-e",
+        `const lines = require('node:readline').createInterface({ input: process.stdin });
+        lines.on('line', (line) => {
+          const request = JSON.parse(line);
+          if (request.method !== ${JSON.stringify(lcodeProtocolMethods.sessionWorktreeCleanup)})
+            throw new Error("unexpected fixture method");
+          process.stdout.write(JSON.stringify({ id: request.id, result: { sessionIds: [] } }) + '\\n');
+        });
+        lines.on('close', () => process.exit(0));`,
+      ],
+    }),
+    requestTimeoutMs: 5_000,
+  });
+  t.after(async () => {
+    await service.disposeAllAndWait();
+    setDataBaseDir(null);
+    await rm(root, { recursive: true, force: true });
+  });
+  const result = await service.cleanupWorktreeSessions({
+    workspacePath: root,
+    cleanup: {
+      executionBindingId: "maintenance-fixture",
+      originWorkspacePath: root,
+      workspacePath: checkout,
+      closeSessions: true,
+    },
+  });
+  assert.deepEqual(result, { sessionIds: [] });
+  assert.equal(collectServiceMemoryDiagnostics()["agent.chat.live"], 0);
+  assert.equal(reservations, 0);
+});
 
 test("Host-only owner registry consults all Agent lanes and cannot be called by RPC name", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "lcode-owner-registry-"));

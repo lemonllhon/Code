@@ -93,6 +93,7 @@ export class SessionDataLayer {
       if (entry.keepWarmTimer !== null) {
         clearTimeout(entry.keepWarmTimer);
         entry.keepWarmTimer = null;
+        entry.store.setViewDemand(true);
       }
     } else {
       const store = new ConversationProjectionStore(topic, this.transport);
@@ -157,6 +158,7 @@ export class SessionDataLayer {
       return;
     }
     // 关 pane ≠ 停 session：这里只是退订视图，session 在 CLI 里照跑。
+    entry.store.setViewDemand(false);
     entry.keepWarmTimer = setTimeout(() => {
       if (this.entries.get(topic) !== entry || entry.refCount !== 0) return;
       this.entries.delete(topic);

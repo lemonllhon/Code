@@ -239,3 +239,79 @@ test("Agent reservation stays owned until the existing process-tree cleanup barr
   await closing;
   assert.equal(released, 1);
 });
+
+test("concurrent worktree maintenance shares a cold Agent and settles it after the last request", async (t) => {
+  let reservations = 0;
+  t.mock.method(runtimeMemoryBudget, "acquire", async () => {
+    reservations++;
+    return {
+      heapMb: 256,
+      release: () => {
+        reservations--;
+      },
+    };
+  });
+  const manager = new LCodeAgentProcessManager({ commandResolver });
+  const lifecycle: string[] = [];
+  manager.onRuntimeLifecycle(({ state }) => lifecycle.push(state));
+  const first = Promise.withResolvers<void>();
+  const bothEntered = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  t.after(async () => {
+    first.resolve();
+    second.resolve();
+    await manager.disposeAllAndWait();
+  });
+  let clientUsed: unknown;
+  const a = manager.withMaintenanceClient(workspace, async (client) => {
+    clientUsed = client;
+    await first.promise;
+  });
+  const b = manager.withMaintenanceClient(workspace, async (client) => {
+    assert.equal(client, clientUsed);
+    bothEntered.resolve();
+    await second.promise;
+    throw new Error("maintenance fixture failed");
+  });
+  await bothEntered.promise;
+  assert.equal(reservations, 1);
+  assert.equal(manager.getExistingClient(workspace), undefined);
+  first.resolve();
+  await a;
+  assert.equal(reservations, 1);
+  second.resolve();
+  await assert.rejects(b, /maintenance fixture failed/);
+  assert.equal(reservations, 0);
+  assert.equal(manager.getResourceCounts().live, 0);
+  assert.deepEqual(lifecycle, []);
+});
+
+test(
+  "normal workspace demand adopts the maintenance Agent and keeps it reusable",
+  { timeout: 10_000 },
+  async (t) => {
+    const manager = new LCodeAgentProcessManager({ commandResolver });
+    t.after(() => manager.disposeAllAndWait());
+    const ready = Promise.withResolvers<void>();
+    const settle = Promise.withResolvers<void>();
+    t.after(() => settle.resolve());
+    const lifecycle: string[] = [];
+    const available = Promise.withResolvers<void>();
+    manager.onRuntimeLifecycle(({ state }) => {
+      lifecycle.push(state);
+      if (state === "available") available.resolve();
+    });
+    const maintenance = manager.withMaintenanceClient(workspace, async (client) => {
+      ready.resolve();
+      await settle.promise;
+      return client;
+    });
+    await ready.promise;
+    const client = await manager.getClient(workspace);
+    settle.resolve();
+    assert.equal(await maintenance, client);
+    assert.equal(manager.getExistingClient(workspace), client);
+    await available.promise;
+    assert.deepEqual(lifecycle, ["available"]);
+  },
+);

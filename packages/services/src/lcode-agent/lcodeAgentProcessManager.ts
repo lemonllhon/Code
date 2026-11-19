@@ -115,7 +115,18 @@ export interface LCodeAgentProcessManagerOptions {
   }) => Promise<void> | void;
 }
 
+interface AgentProcessDemand {
+  workspace: boolean;
+  maintenanceRequests: number;
+}
+
+interface AgentAcquisition {
+  demand: AgentProcessDemand;
+  promise: Promise<LCodeProtocolClient>;
+}
+
 interface ManagedLCodeAgentProcess {
+  demand: AgentProcessDemand;
   memorySample?: RuntimeMemorySample;
   releaseMemory?: () => void;
   client: LCodeProtocolClient;
@@ -140,6 +151,8 @@ interface ManagedLCodeAgentProcess {
 type AgentProcessCleanupReason =
   | "idle-timeout"
   | "idle-timeout-retry"
+  | "maintenance-completed"
+  | "maintenance-completed-retry"
   | "manager-dispose"
   | "manager-dispose-retry"
   | "protocol-close"
@@ -551,7 +564,7 @@ export class LCodeAgentProcessManager {
   private readonly ownedProcesses = new Set<ManagedLCodeAgentProcess>();
   private readonly startingByWorkspaceKey = new Map<
     string,
-    { workspace: ManagedLCodeAgentProcess["workspace"]; promise: Promise<LCodeProtocolClient> }
+    AgentAcquisition & { workspace: ManagedLCodeAgentProcess["workspace"] }
   >();
   private readonly restartGenerationByWorkspaceKey = new Map<string, number>();
   private readonly runtimeGenerationByWorkspaceKey = new Map<string, number>();
@@ -571,7 +584,7 @@ export class LCodeAgentProcessManager {
     workspaceIdentity?: string;
   }): LCodeAgentStorageStartupSnapshot | null {
     const managed = this.processesByWorkspaceKey.get(resolveWorkspaceKey(params));
-    return managed
+    return managed?.demand.workspace
       ? {
           generation: managed.runtimeIdentity.generation,
           state: managed.client.storageStartup.snapshot ?? null,
@@ -732,6 +745,40 @@ export class LCodeAgentProcessManager {
     });
   }
 
+  private reportRuntimeAvailable(managed: ManagedLCodeAgentProcess): void {
+    const { runtimeIdentity, workspace } = managed;
+    const { workspaceKey } = runtimeIdentity;
+    if (
+      !managed.spawned ||
+      !managed.demand.workspace ||
+      this.processesByWorkspaceKey.get(workspaceKey) !== managed ||
+      this.availableRuntimeIdentityByWorkspaceKey.get(workspaceKey) === runtimeIdentity.identity
+    ) {
+      return;
+    }
+    this.availableRuntimeIdentityByWorkspaceKey.set(workspaceKey, runtimeIdentity.identity);
+    if (runtimeIdentity.generation > 1) {
+      this.runtimeRestartedEmitter.fire({ workspaceKey, runtimeIdentity });
+    }
+    if (this.processesByWorkspaceKey.get(workspaceKey) !== managed) return;
+    this.runtimeLifecycleEmitter.fire({
+      ...workspace,
+      workspaceKey,
+      runtimeIdentity,
+      state: "available",
+    });
+  }
+
+  private reportStorageStartup(managed: ManagedLCodeAgentProcess): void {
+    const { workspaceKey, generation } = managed.runtimeIdentity;
+    if (!managed.demand.workspace || this.processesByWorkspaceKey.get(workspaceKey) !== managed)
+      return;
+    this.storageStartupEmitter.fire({
+      workspaceKey,
+      snapshot: { generation, state: managed.client.storageStartup.snapshot ?? null },
+    });
+  }
+
   private reportRuntimeReady(managed: ManagedLCodeAgentProcess): void {
     if (
       !managed.spawned ||
@@ -862,27 +909,74 @@ export class LCodeAgentProcessManager {
     workspacePath: string;
     workspaceIdentity?: string;
   }): Promise<LCodeProtocolClient> {
+    return this.acquireClient(params, "workspace").promise;
+  }
+
+  async withMaintenanceClient<T>(
+    params: ManagedLCodeAgentProcess["workspace"],
+    run: (client: LCodeProtocolClient) => Promise<T>,
+  ): Promise<T> {
+    const { demand, promise } = this.acquireClient(params, "maintenance");
+    try {
+      return await run(await promise);
+    } finally {
+      demand.maintenanceRequests--;
+      const workspaceKey = resolveWorkspaceKey(params);
+      const managed = this.processesByWorkspaceKey.get(workspaceKey);
+      // 根因：工作树维护冷启动沿用聊天驻留路径，维护结束后没有所有者收尾。
+      // 只回收该请求所属的维护代；运行中的正常需求可以接管同一进程。
+      if (!demand.workspace && demand.maintenanceRequests === 0 && managed?.demand === demand) {
+        this.processesByWorkspaceKey.delete(workspaceKey);
+        await this.cleanupManagedProcessWithRetry(
+          managed,
+          "maintenance-completed",
+          "maintenance-completed-retry",
+          "worktree maintenance",
+        ).catch(() => undefined);
+      }
+    }
+  }
+
+  private acquireClient(
+    params: ManagedLCodeAgentProcess["workspace"],
+    purpose: "workspace" | "maintenance",
+  ): AgentAcquisition {
     if (this.disposed) {
       throw new Error("LCode agent process manager is disposed.");
     }
     const workspaceKey = resolveWorkspaceKey(params);
+    const registerDemand = (demand: AgentProcessDemand) => {
+      if (purpose === "workspace") demand.workspace = true;
+      else demand.maintenanceRequests++;
+    };
     const existing = this.processesByWorkspaceKey.get(workspaceKey);
     if (existing && !existing.child.killed) {
-      return existing.client;
+      const adopted = purpose === "workspace" && !existing.demand.workspace;
+      registerDemand(existing.demand);
+      if (adopted) {
+        this.reportRuntimeAvailable(existing);
+        this.reportStorageStartup(existing);
+      }
+      return { demand: existing.demand, promise: Promise.resolve(existing.client) };
     }
 
     const starting = this.startingByWorkspaceKey.get(workspaceKey);
     if (starting) {
+      registerDemand(starting.demand);
       const waitStartedAt = Date.now();
       log("LCode agent process start already in progress", {
         workspaceKey,
       });
-      const client = await starting.promise;
-      log("LCode agent process start wait completed", {
-        workspaceKey,
-        durationMs: Date.now() - waitStartedAt,
-      });
-      return client;
+      return {
+        demand: starting.demand,
+        promise: starting.promise.then((client) => {
+          log("LCode agent process start wait completed", {
+            workspaceKey,
+            durationMs: Date.now() - waitStartedAt,
+          });
+          return client;
+        }),
+      };
     }
 
     // agent 启动前置后，host warmup 和 UI 首次 readWorkspacePresentation/sendPrompt
@@ -895,17 +989,16 @@ export class LCodeAgentProcessManager {
       this.startAdmissionAbortControllersByWorkspaceKey.set(workspaceKey, controllers);
     }
     controllers.add(admissionAbortController);
+    const demand: AgentProcessDemand = { workspace: false, maintenanceRequests: 0 };
+    registerDemand(demand);
     const startPromise = this.startClient(
       params,
       workspaceKey,
       startGeneration,
       admissionAbortController.signal,
+      demand,
     );
-    const startup = { workspace: params, promise: startPromise };
-    this.startingByWorkspaceKey.set(workspaceKey, startup);
-    try {
-      return await startPromise;
-    } finally {
+    const promise = startPromise.finally(() => {
       controllers.delete(admissionAbortController);
       if (controllers.size === 0) {
         this.startAdmissionAbortControllersByWorkspaceKey.delete(workspaceKey);
@@ -913,7 +1006,10 @@ export class LCodeAgentProcessManager {
       if (this.startingByWorkspaceKey.get(workspaceKey) === startup) {
         this.startingByWorkspaceKey.delete(workspaceKey);
       }
-    }
+    });
+    const startup = { workspace: params, promise, demand };
+    this.startingByWorkspaceKey.set(workspaceKey, startup);
+    return startup;
   }
 
   /**
@@ -924,7 +1020,7 @@ export class LCodeAgentProcessManager {
     workspaceIdentity?: string;
   }): LCodeProtocolClient | undefined {
     const managed = this.processesByWorkspaceKey.get(resolveWorkspaceKey(params));
-    return managed && !managed.child.killed ? managed.client : undefined;
+    return managed?.demand.workspace && !managed.child.killed ? managed.client : undefined;
   }
 
   /** 生命周期：包含在途启动与尚未结算的退休 owner，不能用复用池替代。 */
@@ -1034,6 +1130,7 @@ export class LCodeAgentProcessManager {
     workspaceKey: string,
     startGeneration: number,
     admissionSignal: AbortSignal,
+    demand: AgentProcessDemand,
   ): Promise<LCodeProtocolClient> {
     const startStartedAt = Date.now();
     const resolveCommandStartedAt = Date.now();
@@ -1237,6 +1334,7 @@ export class LCodeAgentProcessManager {
       workspaceKey,
     };
     const managed: ManagedLCodeAgentProcess = {
+      demand,
       releaseMemory: memoryLease.release,
       child,
       client,
@@ -1262,10 +1360,7 @@ export class LCodeAgentProcessManager {
       ) {
         this.scheduleIdleReclaim(workspaceKey, managed);
       }
-      this.storageStartupEmitter.fire({
-        workspaceKey,
-        snapshot: { generation: runtimeGeneration, state: client.storageStartup.snapshot ?? null },
-      });
+      this.reportStorageStartup(managed);
     };
     client.storageStartup.onDidChange(publishStorage);
     publishStorage();
@@ -1278,19 +1373,7 @@ export class LCodeAgentProcessManager {
       // 旧代码在确认 spawn 成功前就发布 runtimeRestarted，订阅方随即重连并再次触发
       // 启动，最终形成失败启动 -> 假重启 -> 重连的自激风暴。只有 spawn 事件才表示
       // 新 CLI 运行时真实存在，可以安全通知 v4 订阅方重订。
-      if (runtimeGeneration > 1 && this.processesByWorkspaceKey.get(workspaceKey) === managed) {
-        this.runtimeRestartedEmitter.fire({ workspaceKey, runtimeIdentity });
-      }
-      if (this.processesByWorkspaceKey.get(workspaceKey) === managed) {
-        this.availableRuntimeIdentityByWorkspaceKey.set(workspaceKey, runtimeIdentity.identity);
-        this.runtimeLifecycleEmitter.fire({
-          workspacePath: params.workspacePath,
-          ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
-          workspaceKey,
-          runtimeIdentity,
-          state: "available",
-        });
-      }
+      this.reportRuntimeAvailable(managed);
       if (typeof child.pid === "number") {
         this.reportProcessLifecycle((reporter) =>
           reporter.onSpawn({

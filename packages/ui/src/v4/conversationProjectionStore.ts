@@ -317,6 +317,8 @@ export class ConversationProjectionStore {
   private readonly offRuntimeLifecycle: (() => void) | null = null;
   private runtimeRecycleRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private runtimeRecycleRetryAttempt = 0;
+  private hasViewDemand = true;
+  private deferredConnect: { forceSnapshot: boolean } | null = null;
   private sessionOpenRendererTiming: SessionOpenRendererTiming = {};
   private initialSubscribeAckAt: number | null = null;
   private planQueryInFlight = false;
@@ -458,6 +460,13 @@ export class ConversationProjectionStore {
     } = {},
   ): Promise<void> {
     if (this.closed) return;
+    if (!this.hasViewDemand) {
+      this.deferredConnect = {
+        forceSnapshot: Boolean(options.forceSnapshot || this.deferredConnect?.forceSnapshot),
+      };
+      this.setState({ status: "connecting" });
+      return;
+    }
     const generation = ++this.generation;
     this.cancelPendingSubscribe?.();
     this.discardRecovery();
@@ -590,6 +599,23 @@ export class ConversationProjectionStore {
     this.runtimeRecycleRetryTimer = null;
   }
 
+  setViewDemand(hasView: boolean): void {
+    if (this.closed || this.hasViewDemand === hasView) return;
+    this.hasViewDemand = hasView;
+    // 根因：暖投影仍会收到旧运行时的 unavailable，自动重订阅会重新启动已经回收的 Agent。
+    // 最后一份视图租约释放后保留已建立的订阅，推迟新的订阅直到视图重新打开。
+    if (!hasView && this.runtimeRecycleRetryTimer !== null) {
+      this.clearRuntimeRecycleRetry();
+      this.deferredConnect ??= { forceSnapshot: false };
+    }
+    if (hasView && this.deferredConnect) {
+      const options = this.deferredConnect;
+      this.deferredConnect = null;
+      this.runtimeRecycleRetryAttempt = 0;
+      void this.connect(options);
+    }
+  }
+
   private discardInitial(): void {
     if (this.initialFrameDeadline !== null) clearTimeout(this.initialFrameDeadline);
     this.initialFrameDeadline = null;
@@ -612,6 +638,11 @@ export class ConversationProjectionStore {
    */
   private scheduleRuntimeRecycleReconnect(generation: number): boolean {
     if (this.closed) return false;
+    if (!this.hasViewDemand) {
+      this.deferredConnect ??= { forceSnapshot: false };
+      this.setState({ status: "connecting" });
+      return true;
+    }
     const delayMs = RUNTIME_RECYCLE_RETRY_DELAYS_MS[this.runtimeRecycleRetryAttempt];
     if (delayMs === undefined) return false;
     this.runtimeRecycleRetryAttempt += 1;

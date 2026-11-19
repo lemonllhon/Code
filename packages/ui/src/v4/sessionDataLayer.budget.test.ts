@@ -70,6 +70,55 @@ test("pending optimistic command protects its original view from count eviction"
   await new Promise(setImmediate);
 });
 
+test("a warm view suspends runtime recovery until a pane reacquires it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const lifecycle = new Set<(state: "available" | "unavailable") => void>();
+  const restarts = new Set<(reason?: "transportReplaced") => void>();
+  let subscribed = 0;
+  const base = transport();
+  const layer = new SessionDataLayer({
+    transport: {
+      ...base,
+      subscribe(params) {
+        subscribed++;
+        return base.subscribe(params);
+      },
+      onRuntimeLifecycle(listener) {
+        lifecycle.add(listener);
+        return () => lifecycle.delete(listener);
+      },
+      onRuntimeRestart(listener) {
+        restarts.add(listener);
+        return () => restarts.delete(listener);
+      },
+    },
+  });
+  t.after(() => layer.dispose());
+  const pane = layer.acquire("session");
+  const secondPane = layer.acquire("session");
+  await new Promise(setImmediate);
+  assert.equal(subscribed, 1);
+  pane.release();
+  for (const listener of lifecycle) listener("unavailable");
+  t.mock.timers.tick(250);
+  await new Promise(setImmediate);
+  assert.equal(subscribed, 2, "remaining view must reconnect");
+
+  for (const listener of lifecycle) listener("unavailable");
+  secondPane.release();
+  t.mock.timers.tick(1000);
+  for (const listener of lifecycle) listener("available");
+  for (const listener of restarts) listener("transportReplaced");
+  await new Promise(setImmediate);
+  assert.equal(subscribed, 2, "warm view must not issue a new subscription");
+
+  const reopened = layer.acquire("session");
+  await new Promise(setImmediate);
+  assert.equal(reopened.store, pane.store);
+  assert.equal(subscribed, 3);
+  reopened.release();
+});
+
 test("repeated parent/child switching bounds subscriptions, preserves shared panes and isolates Host connections", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   function trackedTransport() {

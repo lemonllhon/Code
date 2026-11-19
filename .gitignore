@@ -103,6 +103,7 @@ nul
 /packages/web/test/*
 !/packages/web/test/provider-dumate.test.mjs
 !/packages/web/test/renderer-resource-warnings.test.mjs
+!/packages/web/test/workspace-agent-residency.test.mjs
 !/packages/web/test/skill-usage-modes.test.mjs
 !/packages/web/test/git-management.test.mjs
 !/packages/web/test/session-commit-scope.test.mjs
@@ -159,6 +160,8 @@ nul
 !/packages/web/test/fixtures/onboarding-entry.tsx
 !/packages/web/test/fixtures/renderer-resource-warnings.html
 !/packages/web/test/fixtures/renderer-resource-warnings.tsx
+!/packages/web/test/fixtures/workspace-agent-residency.html
+!/packages/web/test/fixtures/workspace-agent-residency.tsx
 !/packages/web/test/fixtures/skill-usage-modes.html
 !/packages/web/test/fixtures/skill-usage-modes.tsx
 !/packages/web/test/fixtures/git-management-service.ts

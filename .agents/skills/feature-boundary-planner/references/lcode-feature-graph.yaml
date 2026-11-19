@@ -295,6 +295,7 @@ nodes:
         symbol: TerminalOutputFlow
     invariants:
       - "Only unreferenced derived projections and settled request caches are evicted; active panes, drafts and pending optimistic input remain protected. Closing a projection never stops CLI work."
+      - "A warm conversation without a pane retains its projection and any still-valid subscription. It waits for fresh view demand before opening a new subscription after runtime loss or transport replacement."
       - "Settings use one lazy entry within the original scope/providers; loading cannot remount Root or the composer."
       - "PDF abort fences late results by generation; completed ranges retain no binary cache. Media consumers release decoders independently from URL/preview ownership."
       - "TerminalService owns PTY pressure and consumer generation; only xterm parse completion acknowledges output. Last subscriber departure resumes output, while physical exit alone releases environment consumers. Legacy clients keep string events."
@@ -331,6 +332,7 @@ nodes:
       - "Remote blank drafts do not prewarm execution; trusted builtin tools remain discoverable before their first process starts."
       - "Local startup prewarms only the visible valid local workspace; an explicit empty InitLocal list survives window/Host recovery without fallback."
       - "Plugin and MCP-status lanes retain independent queues and reclaim only after operations, reverse Host responses and storage preparation settle."
+      - "Worktree session maintenance borrows the workspace process. A cold maintenance process stays private and settles after its final request unless normal workspace demand adopts it."
       - "Memory reservations belong to existing process/Worker owners until confirmed cleanup, and never become another accepted command queue."
       - "Agent heap tiers and reservations share one admission decision; actual RSS discounts only its own lease. Tool Workers run in independently bounded processes, unaffected by the parent heap flags. Pressure observations do not recycle an Agent or change history/recall."
       - "Cached SSH transport does not retain an idle workspace Agent after its last logical owner; running tasks and reattach generations preserve existing release fences."

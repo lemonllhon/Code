@@ -39,6 +39,9 @@ Permanent discard passes a binding's trusted executionSet owner ID to the existi
 cleanup protocol. CLI storage matches the exact resource in executionSetRef, its entry origin
 and actual execution identity, including primary-scope descendants. Ordinary single-binding
 cleanup retains its existing scope checks. See specs/execution-set-deletion.md and worktree-discard.md.
+The injected session cleanup ports may borrow the origin Agent for maintenance. The Host
+settles a cold process once its last maintenance request finishes, unless workspace demand
+has adopted that process. Worktree retains the same binding fence and deletion journal.
 
 When both the frozen Git common directory and original .git marker are gone, discard may
 finish metadata/session cleanup only if all owned checkout and temporary integration paths
