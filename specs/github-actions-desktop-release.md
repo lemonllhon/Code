@@ -10,6 +10,17 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v3.26.8 Agent 工具往返与上下文精简发行（2026-11-19）
+
+- 根 `package.json` 的桌面版本由 `3.26.7` 更新为 `3.26.8`（补丁版本）。
+- 发行包含 `v3.26.7` 之后、尚未推送到 `origin/main` 的全部 1 个提交（范围合计 18 文件、+351/-56）：`828ba6e5 perf(agent): reduce tool round trips and repeated context`，减少工具往返与重复上下文注入（含 bash 验证输出、工具结果策略、上下文分节与会话投影同步的调整）。
+- 提交内验证：`pnpm lint` 0 warning/0 error（4893 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5694 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）221 项中 218 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过，`verify:release-inputs --source=HEAD` 为 `3103 inputs verified; 19 recorded material gaps retained`。
+- 本版范围改动了被内嵌进 Worker 产物的参考文件 `.agents/skills/feature-boundary-planner/references/lcode-feature-graph.yaml`，但连续两次重建 `worker-source.ts` 均得到 `Embedded plugin worker: 2884674 bytes`、git blob `544f8b79…`、SHA-256 `69c3b287…`，与 HEAD 已提交产物逐字节一致，工作树保持干净。说明该参考文件改动未进入 Worker 产物，无需重新生成 `worker-source.ts`，也不产生新的内嵌哈希引用差异；若重建与 HEAD 不一致，才按生成产物规则处理后重核库存。
+- 版本升级后库存差异只应为根 manifest 摘要随版本字段变化（`package.json` 哈希 `0c61acde… → 新值`）；库存条目数、Worker 产物哈希与其余包版本／复制组件／原生归档计数保持不变，超出此范围的差异须停下核对。
+- 新建附注 tag `v3.26.8`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送，该顺序不替代分支推送。分支未在本版推送时须如实记录，不得声称已推送。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+
 ### v3.26.7 工作区 Agent 冷启动与空驻留回收发行（2026-11-19）
 
 - 根 `package.json` 的桌面版本由 `3.26.6` 更新为 `3.26.7`（补丁版本）。
