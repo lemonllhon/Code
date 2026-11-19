@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile, readdir, realpath } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 import YAML from "yaml";
 import { execCommand } from "./spawn-command.mjs";
 
@@ -66,23 +66,11 @@ function platformMatches(conditions, targets) {
   );
 }
 
-function optionalSnapshotEdges(snapshots) {
-  const edges = new Map();
-  for (const [snapshotKey, snapshot] of Object.entries(snapshots ?? {})) {
-    const key = snapshotKey.split("(")[0];
-    const aliases = new Set(Object.keys(snapshot.optionalDependencies ?? {}));
-    const previous = edges.get(key);
-    // peer 实例的展示路径可能被 pnpm 哈希化；只合并所有实例一致声明的可选别名。
-    edges.set(key, previous ? previous.intersection(aliases) : aliases);
-  }
-  return edges;
-}
-
-function productionPackages(projects, policy) {
-  const own = new Set(projects.map((project) => project.name));
+function productionPackages(lockfile, importerIds, policy) {
+  if (lockfile?.lockfileVersion !== "9.0" || !lockfile.importers)
+    throw new Error("Unsupported pnpm lockfile format; expected v9 importers");
   const required = new Map();
   const current = policy.current ?? currentArchitectures();
-  const optionalEdges = optionalSnapshotEdges(policy.snapshots);
   const targets = Object.fromEntries(
     ["os", "cpu", "libc"].map((dimension) => [
       dimension,
@@ -91,58 +79,68 @@ function productionPackages(projects, policy) {
       ),
     ]),
   );
-  function dependencies(deps, optional = false, ancestorExcluded = false, optionalAliases) {
-    for (const [alias, info] of Object.entries(deps ?? {})) {
-      const name = info.name ?? alias;
-      const key = `${name}@${info.version}`;
-      const metadata = policy.packages?.[key];
-      // 修复：真实 pnpm ls 将嵌套 optionalDependencies 折叠进 dependencies，边类型须读锁文件。
-      const optionalPath = optional || optionalAliases?.has(alias);
-      const platformExcluded =
-        ancestorExcluded ||
-        (optionalPath &&
-          Object.entries(targets).some(
-            ([dimension, values]) =>
-              !(dimension === "libc" && !current.libc) &&
-              !platformMatches(metadata?.[dimension], values),
-          ));
-      if (!own.has(name) && !name.startsWith("@lcode/") && !info.version.startsWith("link:")) {
-        // 修复：pnpm ls 可保留未实装的平台可选边，不能强制 glibc 构建安装 musl 包。
-        // 同版本只要存在一条受支持/必需路径就必须安装，不能由另一路可选边降级检查。
-        const previous = required.get(key);
-        required.set(key, {
-          name,
-          version: info.version,
-          ...(platformExcluded && (!previous || previous.platformExcluded)
-            ? { platformExcluded: true }
-            : {}),
-        });
-      }
-      dependencies(info.dependencies, optionalPath, platformExcluded, optionalEdges.get(key));
-      dependencies(info.optionalDependencies, true, platformExcluded);
+  const pending = [];
+  function addEdges(node, optional = false, excluded = false) {
+    for (const [alias, entry] of Object.entries(node.dependencies ?? {})) {
+      pending.push({ alias, ref: entry?.version ?? entry, optional, excluded });
+    }
+    for (const [alias, entry] of Object.entries(node.optionalDependencies ?? {})) {
+      pending.push({ alias, ref: entry?.version ?? entry, optional: true, excluded });
     }
   }
-  for (const project of projects) {
-    const importer =
-      policy.workspaceRoot && project.path
-        ? policy.importers?.[
-            relative(policy.workspaceRoot, project.path).replaceAll("\\", "/") || "."
-          ]
-        : undefined;
-    dependencies(
-      project.dependencies,
-      false,
-      false,
-      new Set(Object.keys(importer?.optionalDependencies ?? {})),
-    );
-    dependencies(project.optionalDependencies, true);
+  for (const id of importerIds) {
+    const importer = lockfile.importers[id];
+    if (!importer) throw new Error(`Missing workspace importer: ${id}. Run pnpm install.`);
+    addEdges(importer);
+  }
+
+  const visited = new Map();
+  const snapshots = lockfile.snapshots ?? {};
+  while (pending.length) {
+    const { alias, ref, optional, excluded } = pending.pop();
+    if (typeof ref !== "string") throw new Error(`Invalid pnpm reference for ${alias}`);
+    // workspace 链接的依赖由其 importer 单独进入，别名则可能已经是完整 snapshot ID。
+    if (ref.startsWith("link:")) continue;
+    const id = Object.hasOwn(snapshots, ref) ? ref : `${alias}@${ref}`;
+    const snapshot = snapshots[id];
+    if (!snapshot) throw new Error(`Missing pnpm snapshot: ${id}. Run pnpm install.`);
+    const key = id.split("(")[0];
+    const metadata = lockfile.packages?.[key];
+    const platformExcluded =
+      excluded ||
+      (optional &&
+        Object.entries(targets).some(
+          ([dimension, values]) =>
+            !(dimension === "libc" && !current.libc) &&
+            !platformMatches(metadata?.[dimension], values),
+        ));
+    // 修复：无限深度列表会按每条引用复制公共子树。按 peer 实例与路径状态去重，
+    // 同一版本仍允许必需路径覆盖另一条不适用的可选路径。
+    const state = platformExcluded ? 4 : optional ? 2 : 1;
+    const previousStates = visited.get(id) ?? 0;
+    if (previousStates & state) continue;
+    visited.set(id, previousStates | state);
+    const separator = key.indexOf("@", 1);
+    const name = key.slice(0, separator);
+    if (!name.startsWith("@lcode/") && !policy.ownNames?.has(name)) {
+      const previous = required.get(key);
+      if (!previous || (previous.platformExcluded && !platformExcluded)) {
+        required.set(key, {
+          name,
+          version: key.slice(separator + 1),
+          ...(platformExcluded ? { platformExcluded: true } : {}),
+        });
+      }
+    }
+    addEdges(snapshot, optional, platformExcluded);
   }
   return required;
 }
 
-export function assertProductionGraphs(lockedProjects, installedProjects, policy = {}) {
-  const locked = productionPackages(lockedProjects, policy);
-  const installed = productionPackages(installedProjects, policy);
+export function assertProductionGraphs(wantedLock, installedLock, policy = {}) {
+  const importerIds = policy.importerIds ?? Object.keys(wantedLock.importers ?? {});
+  const locked = productionPackages(wantedLock, importerIds, policy);
+  const installed = productionPackages(installedLock, importerIds, policy);
   const missing = [...locked].filter(
     ([key, item]) => !installed.has(key) && !item.platformExcluded,
   );
@@ -157,58 +155,41 @@ export function assertProductionGraphs(lockedProjects, installedProjects, policy
 
 export async function readWorkspaceProductionGraph(root) {
   root = await realpath(root);
-  // 修复：pnpm ls 默认读取安装快照，不能把旧图与当前锁文件哈希拼成有效声明。
-  const [locked, actual, workspace, lockfile] = await Promise.all([
-    readPnpmProductionProjects(root, true),
-    readPnpmProductionProjects(root, false),
+  const [workspace, wantedLock, installedLock, { stdout }] = await Promise.all([
     readFile(join(root, "pnpm-workspace.yaml"), "utf8").then(YAML.parse),
     readFile(join(root, "pnpm-lock.yaml"), "utf8").then(YAML.parse),
+    readInstalledLockfile(root),
+    execCommand("pnpm", ["-r", "ls", "--json", "--depth", "-1"], { cwd: root, windowsHide: true }),
   ]);
-  const required = assertProductionGraphs(locked, actual, {
-    packages: lockfile.packages,
-    snapshots: lockfile.snapshots,
-    importers: lockfile.importers,
-    workspaceRoot: root,
+  const projects = JSON.parse(stdout);
+  const importerIds = projects.map(({ path }) => relative(root, path).replaceAll("\\", "/") || ".");
+  if (!importerIds.includes("."))
+    throw new Error("pnpm workspace list is missing the root project");
+  const required = assertProductionGraphs(wantedLock, installedLock, {
+    importerIds,
+    ownNames: new Set(projects.map(({ name }) => name)),
     supportedArchitectures: workspace.supportedArchitectures,
   });
-  return { required, projects: actual };
+  return { required, projects };
 }
 
-async function readPnpmProductionProjects(root, lockfileOnly) {
-  const options = {
-    cwd: root,
-    maxBuffer: 256 * 1024 * 1024,
-  };
-  const suffix = lockfileOnly ? ["--lockfile-only"] : [];
+async function readInstalledLockfile(root) {
+  const nodeModules = join(root, "node_modules");
   try {
-    const { stdout } = await execCommand(
-      "pnpm",
-      ["-r", "ls", "--prod", "--json", "--depth", "Infinity", ...suffix],
-      options,
+    const metadata = YAML.parse(await readFile(join(nodeModules, ".modules.yaml"), "utf8"));
+    if (!metadata?.virtualStoreDir) throw new Error("Missing pnpm virtualStoreDir");
+    return YAML.parse(
+      await readFile(resolve(nodeModules, metadata.virtualStoreDir, "lock.yaml"), "utf8"),
     );
-    return JSON.parse(stdout);
   } catch (error) {
-    if (!String(error?.stdout ?? error).includes("EMFILE")) throw error;
+    throw new Error("Cannot read pnpm installation snapshot. Run pnpm install --frozen-lockfile.", {
+      cause: error,
+    });
   }
-
-  // Bug 修复：Windows 的整仓 pnpm ls 可因打开过多 package.json 报 EMFILE；单包同深度
-  // 查询正常。只在该错误下顺序拆包，仍用 pnpm 的真实 prod/lockfile 图做相同的交叉校验。
-  const { stdout } = await execCommand("pnpm", ["-r", "ls", "--json", "--depth", "-1"], options);
-  const workspaceProjects = JSON.parse(stdout);
-  const projects = [];
-  for (const project of workspaceProjects) {
-    const filtered = await execCommand(
-      "pnpm",
-      ["--filter", project.name, "ls", "--prod", "--json", "--depth", "Infinity", ...suffix],
-      options,
-    );
-    projects.push(...JSON.parse(filtered.stdout).filter((item) => item.name === project.name));
-  }
-  return projects;
 }
 
 export async function scanInstalledPackages(root, projects) {
-  // pnpm hoisted 布局的 ls.path 仍可能指向不存在的 .pnpm 路径；按真实安装目录和精确版本匹配。
+  // 安装锁文件只能证明 pnpm 记录的图；继续扫描真实的 node_modules 确认精确版本实际存在。
   const installed = new Map();
   const visited = new Set();
   async function scanNodeModules(directory) {

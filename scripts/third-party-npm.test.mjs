@@ -9,90 +9,99 @@ const workspace = YAML.parse(
 );
 const lockfile = YAML.parse(await readFile(new URL("../pnpm-lock.yaml", import.meta.url), "utf8"));
 const current = { os: "linux", cpu: "x64", libc: "glibc" };
-const policy = {
-  packages: lockfile.packages,
-  snapshots: lockfile.snapshots,
-  supportedArchitectures: workspace.supportedArchitectures,
-  current,
-};
+const policy = { supportedArchitectures: workspace.supportedArchitectures, current };
 const canvas = "@napi-rs/canvas";
 const gnu = "@napi-rs/canvas-linux-arm64-gnu";
 const musl = "@napi-rs/canvas-linux-arm64-musl";
 const version = "0.1.100";
-const dependency = (extra = {}) => ({ version, ...extra });
-const projects = (dependencies, optionalDependencies) => [
-  { name: "fixture", dependencies, optionalDependencies },
-];
-const canvasGraph = (includeMusl = true) =>
-  projects({
-    [canvas]: dependency({
-      dependencies: {
-        [gnu]: dependency(),
-        ...(includeMusl ? { [musl]: dependency() } : {}),
-      },
+const key = (name) => `${name}@${version}`;
+const edges = (...names) => Object.fromEntries(names.map((name) => [name, version]));
+const importEdges = (refs) =>
+  Object.fromEntries(Object.entries(refs).map(([name, version]) => [name, { version }]));
+const installed = (...names) => new Map(names.map((name) => [key(name), {}]));
+const fixture = (
+  { dependencies = {}, optionalDependencies = {}, devDependencies = {} } = {},
+  snapshots = {},
+  packages = {},
+) => ({
+  lockfileVersion: "9.0",
+  importers: {
+    ".": {
+      dependencies: importEdges(dependencies),
+      optionalDependencies: importEdges(optionalDependencies),
+      devDependencies: importEdges(devDependencies),
+    },
+  },
+  snapshots,
+  packages: Object.fromEntries(
+    Object.keys(snapshots).map((id) => {
+      const base = id.split("(")[0];
+      return [base, packages[base] ?? {}];
     }),
-  });
-const installed = (...names) => new Map(names.map((name) => [`${name}@${version}`, {}]));
+  ),
+});
 
-test("Linux glibc release permits absent musl optional packages in both graph and disk checks", () => {
-  for (const actual of [canvasGraph(), canvasGraph(false)]) {
-    const required = assertProductionGraphs(canvasGraph(), actual, policy);
+function canvasGraph(optional = [gnu, musl]) {
+  const names = [canvas, ...optional];
+  return fixture(
+    { dependencies: edges(canvas) },
+    {
+      ...Object.fromEntries(names.map((name) => [key(name), {}])),
+      [key(canvas)]: { optionalDependencies: edges(...optional) },
+    },
+    lockfile.packages,
+  );
+}
+
+test("Linux glibc may omit musl, but the configured arm64 glibc dependency is required", () => {
+  const graph = canvasGraph();
+  for (const actual of [graph, canvasGraph([gnu])]) {
+    const required = assertProductionGraphs(graph, actual, policy);
     assert.deepEqual(missingProductionPackages(required, installed(canvas, gnu)), [
       { name: musl, version },
     ]);
     assert.deepEqual(missingProductionPackages(required, installed(canvas, gnu, musl)), []);
+    assert.throws(
+      () => missingProductionPackages(required, installed(canvas)),
+      /canvas-linux-arm64-gnu/u,
+    );
   }
-});
-
-test("configured cross-architecture glibc packages remain required", () => {
-  const required = assertProductionGraphs(canvasGraph(), canvasGraph(), policy);
   assert.throws(
-    () => missingProductionPackages(required, installed(canvas, musl)),
-    /Missing installed dependency: @napi-rs\/canvas-linux-arm64-gnu/u,
+    () => assertProductionGraphs(graph, canvasGraph([]), policy),
+    /Missing:.*canvas-linux-arm64-gnu/u,
   );
-  assert.throws(
-    () => assertProductionGraphs(canvasGraph(), projects({ [canvas]: dependency() }), policy),
-    /Missing: @napi-rs\/canvas-linux-arm64-gnu/u,
-  );
-});
-
-test("explicit musl support and current musl hosts require musl optional packages", () => {
-  for (const overrides of [
+  for (const settings of [
+    { current: { ...current, libc: "musl" } },
     {
       supportedArchitectures: {
         ...policy.supportedArchitectures,
         libc: ["current", "glibc", "musl"],
       },
     },
-    { current: { ...current, libc: "musl" } },
   ]) {
-    const required = assertProductionGraphs(canvasGraph(), canvasGraph(), {
-      ...policy,
-      ...overrides,
-    });
     assert.throws(
-      () => missingProductionPackages(required, installed(canvas, gnu)),
-      /Missing installed dependency: @napi-rs\/canvas-linux-arm64-musl/u,
+      () => assertProductionGraphs(graph, canvasGraph([gnu]), { ...policy, ...settings }),
+      /Missing:.*canvas-linux-arm64-musl/u,
     );
   }
 });
 
-test("an excluded optional subtree may be absent until another supported path requires it", () => {
+test("an excluded subtree is required when a second path reaches a package on a supported or required edge", () => {
   const child = "portable-child";
-  const graph = projects(
-    {},
-    {
-      [musl]: dependency({ dependencies: { [child]: dependency() } }),
-    },
-  );
-  const required = assertProductionGraphs(graph, projects({}), policy);
+  const snapshots = { [key(musl)]: { dependencies: edges(child) }, [key(child)]: {} };
+  const graph = fixture({ optionalDependencies: edges(musl) }, snapshots, lockfile.packages);
+  const required = assertProductionGraphs(graph, fixture(), policy);
   assert.deepEqual(missingProductionPackages(required, installed()), [
     { name: musl, version },
     { name: child, version },
   ]);
-  for (const dependencies of [{ [child]: dependency() }, { [musl]: dependency() }]) {
-    const mixed = projects(dependencies, graph[0].optionalDependencies);
-    assert.throws(() => assertProductionGraphs(mixed, projects({}), policy), /Missing:/u);
+  for (const dependencies of [edges(child), edges(musl)]) {
+    const mixed = fixture(
+      { dependencies, optionalDependencies: edges(musl) },
+      snapshots,
+      lockfile.packages,
+    );
+    assert.throws(() => assertProductionGraphs(mixed, fixture(), policy), /Missing:/u);
     assert.throws(
       () => missingProductionPackages(assertProductionGraphs(mixed, mixed, policy), installed()),
       /Missing installed dependency/u,
@@ -100,30 +109,22 @@ test("an excluded optional subtree may be absent until another supported path re
   }
 });
 
-test("required canvas packages have no package-name exemption", () => {
-  const name = "@napi-rs/canvas-android-arm64";
-  const graph = projects({ [name]: dependency() });
-  assert.throws(() => assertProductionGraphs(graph, projects({}), policy), /Missing:/u);
-  assert.throws(
-    () => missingProductionPackages(assertProductionGraphs(graph, graph, policy), installed()),
-    /Missing installed dependency/u,
-  );
-});
-
-test("generic and unknown optional dependencies cannot silently disappear", () => {
+test("optional packages of unknown applicability and required platform packages fail closed", () => {
   for (const name of ["portable-package", "unknown-platform-package"]) {
-    const graph = projects({}, { [name]: dependency() });
-    assert.throws(() => assertProductionGraphs(graph, projects({}), policy), /Missing:/u);
-    assert.throws(
-      () => missingProductionPackages(assertProductionGraphs(graph, graph, policy), installed()),
-      /Missing installed dependency/u,
-    );
+    const graph = fixture({ optionalDependencies: edges(name) }, { [key(name)]: {} });
+    assert.throws(() => assertProductionGraphs(graph, fixture(), policy), /Missing:/u);
   }
+  const android = "@napi-rs/canvas-android-arm64";
+  const graph = fixture(
+    { dependencies: edges(android) },
+    { [key(android)]: {} },
+    lockfile.packages,
+  );
+  assert.throws(() => assertProductionGraphs(graph, fixture(), policy), /Missing:/u);
 });
 
-test("platform policies support current, negative conditions and alternate desktop hosts", () => {
+test("optional platform constraints honor configured targets, negative conditions, and unknown libc", () => {
   const name = "native-fixture";
-  const graph = projects({}, { [name]: dependency() });
   for (const [constraints, supportedArchitectures, host, excluded] of [
     [{ os: ["!linux"] }, {}, current, true],
     [{ cpu: ["!x64"] }, {}, current, true],
@@ -137,8 +138,12 @@ test("platform policies support current, negative conditions and alternate deskt
     [{ libc: ["musl"] }, {}, { os: "win32", cpu: "x64" }, false],
     [{ libc: ["musl"] }, { libc: ["glibc"] }, { os: "win32", cpu: "x64" }, false],
   ]) {
+    const graph = fixture(
+      { optionalDependencies: edges(name) },
+      { [key(name)]: {} },
+      { [key(name)]: constraints },
+    );
     const required = assertProductionGraphs(graph, graph, {
-      packages: { [`${name}@${version}`]: constraints },
       supportedArchitectures,
       current: host,
     });
@@ -151,39 +156,64 @@ test("platform policies support current, negative conditions and alternate deskt
   }
 });
 
-test("stale production versions remain blocking even for excluded optional platforms", () => {
-  const actual = canvasGraph();
-  actual[0].dependencies[canvas].dependencies[musl].version = "0.0.1";
+test("stale installed versions remain blocking even on excluded optional paths", () => {
+  const actual = canvasGraph([gnu]);
+  actual.importers["."].optionalDependencies[musl] = { version: "0.0.1" };
+  actual.snapshots[`${musl}@0.0.1`] = {};
+  actual.packages[`${musl}@0.0.1`] = { libc: ["musl"] };
   assert.throws(() => assertProductionGraphs(canvasGraph(), actual, policy), /Stale:.*0\.0\.1/u);
 });
 
-test("workspace importer optional edges survive pnpm ls flattening", () => {
-  const graph = [{ ...projects({ [musl]: dependency() })[0], path: "/fixture" }];
-  const required = assertProductionGraphs(graph, graph, {
-    ...policy,
-    workspaceRoot: "/fixture",
-    importers: { ".": { optionalDependencies: { [musl]: { version } } } },
-  });
-  assert.deepEqual(missingProductionPackages(required, installed()), [{ name: musl, version }]);
+test("alias and peer snapshot identities retain exact edge kinds and omit dev and workspace links", () => {
+  const parent = "fixture-parent";
+  const optionalRef = `${key(parent)}(peer@1)`;
+  const requiredRef = `${key(parent)}(peer@2)`;
+  const graph = fixture(
+    {
+      dependencies: {
+        "alias-a": optionalRef,
+        "alias-b": requiredRef,
+        local: "link:packages/local",
+      },
+      devDependencies: edges("build-tool"),
+    },
+    {
+      [optionalRef]: { optionalDependencies: edges(musl) },
+      [requiredRef]: { dependencies: edges(musl) },
+      [key(musl)]: {},
+      [key("build-tool")]: {},
+    },
+    lockfile.packages,
+  );
+  const required = assertProductionGraphs(graph, graph, policy);
+  assert.deepEqual([...required.keys()].sort(), [key(musl), key(parent)].sort());
+  assert.throws(
+    () => missingProductionPackages(required, installed(parent)),
+    /Missing installed dependency/u,
+  );
 });
 
-test("peer snapshot variants cannot hide a required edge behind an optional edge", () => {
-  const parent = "fixture-parent";
-  const graph = projects({ [parent]: dependency({ dependencies: { [musl]: dependency() } }) });
-  for (const peerSnapshots of [
-    {
-      [`${parent}@${version}(peer@1)`]: { optionalDependencies: { [musl]: version } },
-      [`${parent}@${version}(peer@2)`]: { dependencies: { [musl]: version } },
-    },
-    {
-      [`${parent}@${version}(peer@2)`]: { dependencies: { [musl]: version } },
-      [`${parent}@${version}(peer@1)`]: { optionalDependencies: { [musl]: version } },
-    },
-  ]) {
-    const required = assertProductionGraphs(graph, graph, { ...policy, snapshots: peerSnapshots });
-    assert.throws(
-      () => missingProductionPackages(required, installed(parent)),
-      /Missing installed dependency/u,
-    );
+test("snapshot traversal does not expand repeated references or recursive cycles", () => {
+  const snapshots = { [key("top")]: { dependencies: edges("a0", "b0") } };
+  for (let level = 0; level < 28; level++) {
+    const dependencies = level === 27 ? edges("top") : edges(`a${level + 1}`, `b${level + 1}`);
+    snapshots[key(`a${level}`)] = { dependencies };
+    snapshots[key(`b${level}`)] = { dependencies };
   }
+  const graph = fixture({ dependencies: edges("top") }, snapshots);
+  assert.equal(assertProductionGraphs(graph, graph, policy).size, 57);
+});
+
+test("unsupported locks, missing workspace importers and dangling snapshot references fail", () => {
+  const graph = canvasGraph();
+  assert.throws(
+    () => assertProductionGraphs({ ...graph, lockfileVersion: "8.0" }, graph),
+    /Unsupported pnpm lockfile/u,
+  );
+  assert.throws(
+    () => assertProductionGraphs(graph, { ...graph, importers: {} }),
+    /workspace importer/u,
+  );
+  delete graph.snapshots[key(gnu)];
+  assert.throws(() => assertProductionGraphs(graph, graph, policy), /Missing pnpm snapshot/u);
 });
