@@ -19,6 +19,21 @@ test(
       const input = page.getByTestId("v4-composer-input");
       const send = page.getByTestId("v4-composer-send");
       const mode = page.getByTestId("draft-execution-mode");
+      const header = page.getByTestId("draft-execution-controls").locator("..");
+      const project = header.getByTestId("composer-workspace-trigger");
+      const headerLayout = async (location) => {
+        const [headerBox, inputBox, projectBox, modeBox, locationBox] = await Promise.all(
+          [header, input, project, mode, location].map((control) => control.boundingBox()),
+        );
+        const center = (box) => box.y + box.height / 2;
+        return {
+          height: headerBox.height,
+          inputOffset: inputBox.y - headerBox.y,
+          sameRow: [projectBox, locationBox].every(
+            (box) => Math.abs(center(box) - center(modeBox)) <= 1,
+          ),
+        };
+      };
       const sent = async (text) => {
         await input.fill(text);
         await send.click();
@@ -34,12 +49,24 @@ test(
       try {
         await page.goto(url);
         await openProject();
-        await page.getByText("正在检查执行位置…", { exact: true }).waitFor();
+        const checking = header.getByText("正在检查执行位置…", { exact: true });
+        await checking.waitFor();
         await input.fill("A project message");
         assert.equal(await send.isDisabled(), true);
+        assert.equal(await header.getByTestId("project-execution-settings").count(), 0);
         assert.equal(await page.evaluate(() => window.__projectlessSend.commands.length), 0);
+        await page.evaluate(() => document.fonts.ready);
+        const loadingLayout = await headerLayout(checking);
         await page.evaluate(() => window.__projectlessSend.resolveLocations());
-        await page.getByText("前后端登录联调", { exact: true }).waitFor();
+        const ready = header.getByTestId("draft-execution-set");
+        await ready.getByText("前后端登录联调", { exact: true }).waitFor();
+        const readyLayout = await headerLayout(ready);
+        assert.deepEqual(
+          loadingLayout,
+          readyLayout,
+          `${width}px header must not move after checking`,
+        );
+        assert.equal(readyLayout.sameRow, true);
         assert.equal((await sent("A project message")).executionSetId, "a".repeat(32));
         await page.evaluate(() => window.__projectlessSend.archiveWorkset());
         await page.waitForFunction(

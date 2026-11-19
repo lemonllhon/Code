@@ -374,22 +374,18 @@ test(
             fullPage: true,
           });
         await choose("project", "Project One");
-        const execution = page.getByTestId("configuration-execution");
         const popover = page.getByTestId("execution-preference-popover");
-        await page.evaluate(() =>
-          document.documentElement.style.setProperty("--ui-font-size", "20px"),
-        );
-        await execution.click();
-        const rules = popover.getByRole("group", {
-          name: english ? "Execution preference" : "执行方式规则",
-        });
-        assert.ok(
-          await rules
-            .getByRole("button")
-            .evaluateAll((buttons) =>
-              buttons.every((button) => button.scrollWidth <= button.clientWidth),
-            ),
-        );
+        const enlargedFont = await page.addStyleTag({ content: ":root { --ui-font-size: 20px }" });
+        await page.getByTestId("configuration-execution").click();
+        const ruleName = english ? "Execution preference" : "执行方式规则";
+        const rules = popover.getByRole("group", { name: ruleName });
+        const labelsFit = await rules
+          .getByRole("button")
+          .evaluateAll(
+            (buttons) =>
+              buttons.length === 3 && buttons.every((item) => item.scrollWidth <= item.clientWidth),
+          );
+        assert.ok(labelsFit);
         await rules.getByRole("button", { name: english ? "Fixed location" : "固定一种" }).click();
         await popover
           .getByRole("combobox", { name: english ? "Execution location" : "执行位置" })
@@ -398,7 +394,7 @@ test(
         assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
         await page.keyboard.press("Escape");
         await popover.waitFor({ state: "hidden" });
-        await page.evaluate(() => document.documentElement.style.removeProperty("--ui-font-size"));
+        await enlargedFont.evaluate((style) => style.remove());
         await choose("project", english ? "Default configuration" : "默认配置");
         await page.evaluate(() => window.__sessionConfiguration.removeProvider());
         await page

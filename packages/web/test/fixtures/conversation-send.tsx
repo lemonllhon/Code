@@ -60,6 +60,7 @@ import { shouldIgnoreEscapeForStopGeneration } from "@/v4/composer/escapeStop.js
 import { useSessionReferenceDragFixture } from "./session-reference-drag.js";
 import { sidebarExecutionSetFixture } from "./sidebar-execution-set-service.js";
 import { DraftWorkspaceExecutionControls } from "@/worktree/DraftWorkspaceExecutionControls.js";
+import { ChatEmptyWorkspacePreviewMenu } from "@/ChatEmptyState.js";
 
 const query = new URLSearchParams(location.search);
 const projectless = query.has("projectless");
@@ -357,25 +358,36 @@ function ProjectlessSendFixture() {
               workspaceIdentity={scope.identity}
               draftComposerHeader={
                 priority && scope.path === project ? (
-                  <DraftWorkspaceExecutionControls
-                    workspacePath={project}
-                    dirtyFileCount={0}
-                    onRefreshGit={() => {}}
-                    gitSummary={{
-                      workspacePath: project,
-                      repoRoot: project,
-                      workspaceInRepoPath: "",
-                      branchName: "main",
-                      trackingBranchName: null,
-                      headRefType: "branch",
-                      ahead: 0,
-                      behind: 0,
-                      isDirty: false,
-                      isGitAvailable: true,
-                      isRepository: true,
-                      autoRefreshWatchPaths: [],
-                    }}
-                  />
+                  <>
+                    <ChatEmptyWorkspacePreviewMenu
+                      workspacePath={project}
+                      workspaceTabs={[]}
+                      onSelectWorkspace={() => {}}
+                      onSelectConversationWorkspace={() => select(backing, "conversation")}
+                      onConnectRemote={async () => "unused"}
+                      onSelectRemoteProject={async () => {}}
+                      onCancelRemoteProject={async () => {}}
+                    />
+                    <DraftWorkspaceExecutionControls
+                      workspacePath={project}
+                      dirtyFileCount={0}
+                      onRefreshGit={() => {}}
+                      gitSummary={{
+                        workspacePath: project,
+                        repoRoot: project,
+                        workspaceInRepoPath: "",
+                        branchName: "main",
+                        trackingBranchName: null,
+                        headRefType: "branch",
+                        ahead: 0,
+                        behind: 0,
+                        isDirty: false,
+                        isGitAvailable: true,
+                        isRepository: true,
+                        autoRefreshWatchPaths: [],
+                      }}
+                    />
+                  </>
                 ) : undefined
               }
             />

@@ -146,6 +146,9 @@ function DraftExecutionControls({
   // 复用工作树仍属于用户选择的“源目录 + 分支”；existingBinding 继续决定首次发送的真实执行目录。
   const worktree = !selection?.existingBinding && resolution.mode === "worktree";
   const displayMode = selection?.existingBinding ? "local" : resolution.mode;
+  const checkingLocation = resolution.status === "loading";
+  const checkingLabel = intl.formatMessage({ id: "worktree.priority.loading" });
+  const checkingWorkset = checkingLocation && displayMode === "executionSet";
   const setError =
     sets.error ?? (resolution.mode === "executionSet" ? sets.capabilityError : undefined);
   // 未知不等于不支持；以能力 owner 的明确结果显示提示，避免初次读取误报和按钮跳动。
@@ -160,11 +163,11 @@ function DraftExecutionControls({
     <div
       className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1"
       data-testid="draft-execution-controls"
-      aria-busy={resolution.status === "loading"}
+      aria-busy={checkingLocation}
     >
       <div
-        // 英文“本地目录”与放大字号会挤压分支图标；空间不足时换行，避免设置按钮遮住分支入口。
-        className={`flex min-w-0 flex-1 items-center gap-2 ${worktree ? "" : "flex-wrap gap-y-1"}`}
+        // 源目录的分支入口空间不足时可换行；检查提示和工作集名称留在同行。
+        className={`flex min-w-0 flex-1 items-center gap-2 ${displayMode === "local" && !checkingLocation ? "flex-wrap gap-y-1" : ""}`}
         data-testid="draft-execution-location"
       >
         <Select
@@ -253,6 +256,15 @@ function DraftExecutionControls({
             disabled={Boolean(frozen) || sets.loading || savingMode}
             onSelect={selectSet}
           />
+        ) : checkingLocation ? (
+          // 检查提示和就绪后的工作集共用一个位置，避免整行提示挤开项目菜单和输入框。
+          <span
+            role="status"
+            title={checkingLabel}
+            className="flex h-7 min-w-0 max-w-64 items-center px-1 text-ui-sm text-foreground-subtle"
+          >
+            <span className="truncate">{checkingLabel}</span>
+          </span>
         ) : worktree && capability.collaboration ? (
           <CollaborationBasePicker
             repositories={capability.repositories ?? []}
@@ -315,11 +327,6 @@ function DraftExecutionControls({
           {intl.formatMessage({ id: "worktree.set.unavailable" })}
         </span>
       ) : null}
-      {resolution.status === "loading" ? (
-        <span role="status" className="basis-full text-ui-sm text-foreground-subtle">
-          {intl.formatMessage({ id: "worktree.priority.loading" })}
-        </span>
-      ) : null}
       {resolution.status === "unavailable" && !executionSetId ? (
         <span role="alert" className="basis-full text-ui-sm text-warning">
           {intl.formatMessage(
@@ -343,7 +350,7 @@ function DraftExecutionControls({
         </span>
       ) : null}
       {/* 设置按钮必须排在提示之后；复用已有绑定时不显示修改未来策略的入口。 */}
-      {!selection?.existingBinding && !executionSetId ? (
+      {!selection?.existingBinding && !executionSetId && !checkingWorkset ? (
         <Popover key={scope}>
           <PopoverTrigger asChild>
             <Button
