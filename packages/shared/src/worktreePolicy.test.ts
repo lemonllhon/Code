@@ -3,8 +3,86 @@ import test from "node:test";
 import { appSettingsPatchSchema, appSettingsSchema } from "./validationAppSettings.js";
 import {
   resolveGlobalGitCommitReviewMode,
+  resolveDraftExecutionDefault,
+  resolveSessionExecutionPreference,
   resolveProjectExecutionPolicy,
 } from "./worktreePolicy.js";
+
+test("priority and fixed execution preferences persist with strict validation", () => {
+  const order = ["executionSet", "worktree", "local"];
+  const settings = appSettingsSchema.parse({
+    defaultSessionExecutionPriority: order,
+    projectExecutionPreferences: {
+      "remote-a": { executionMode: "worktree", executionPreference: { kind: "inherit" } },
+      "remote-b": { executionPreference: { kind: "fixed", mode: "executionSet" } },
+    },
+  });
+  assert.deepEqual(
+    resolveSessionExecutionPreference(settings, {
+      workspacePath: "/repo",
+      workspaceIdentity: " remote-a ",
+    }).effective,
+    { kind: "priority", order },
+  );
+  assert.deepEqual(
+    resolveSessionExecutionPreference(settings, {
+      workspacePath: "/repo",
+      workspaceIdentity: "remote-b",
+    }).effective,
+    { kind: "fixed", mode: "executionSet" },
+  );
+  assert.equal(
+    appSettingsPatchSchema.safeParse({
+      defaultSessionExecutionPriority: ["local", "local", "worktree"],
+    }).success,
+    false,
+  );
+  assert.deepEqual(
+    resolveSessionExecutionPreference(
+      { defaultSessionExecutionMode: "worktree" },
+      { workspacePath: "/repo" },
+    ).effective,
+    { kind: "legacy", mode: "worktree" },
+  );
+});
+
+test("only confirmed unavailability advances a priority; fixed choices never fall through", () => {
+  const preference = { kind: "priority", order: ["executionSet", "worktree", "local"] } as const;
+  const current = { executionSet: "loading", worktree: "ready" } as const;
+  assert.deepEqual(resolveDraftExecutionDefault(preference, current), {
+    mode: "executionSet",
+    status: "loading",
+  });
+  assert.deepEqual(
+    resolveDraftExecutionDefault(preference, { ...current, executionSet: "error" }),
+    { mode: "executionSet", status: "error" },
+  );
+  assert.deepEqual(
+    resolveDraftExecutionDefault(preference, { ...current, executionSet: "unavailable" }),
+    { mode: "worktree", status: "ready" },
+  );
+  assert.deepEqual(
+    resolveDraftExecutionDefault(preference, {
+      executionSet: "unavailable",
+      worktree: "unavailable",
+    }),
+    { mode: "local", status: "ready" },
+  );
+  assert.deepEqual(
+    resolveDraftExecutionDefault(
+      { kind: "fixed", mode: "executionSet" },
+      { ...current, executionSet: "unavailable" },
+    ),
+    { mode: "executionSet", status: "unavailable" },
+  );
+  assert.deepEqual(
+    resolveDraftExecutionDefault(
+      { kind: "priority", order: ["local", "executionSet", "worktree"] },
+      current,
+    ),
+    { mode: "local", status: "ready" },
+  );
+});
 
 test("old settings preserve local execution and existing review behavior", () => {
   const settings = appSettingsSchema.parse({ autoGenerateGitCommitMessage: true });

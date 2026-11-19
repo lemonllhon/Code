@@ -42,7 +42,7 @@ interface DraftExecutionStore {
     attachmentPreparation?: boolean,
     intent?: Pick<
       DraftExecutionSelection,
-      "mode" | "baseRef" | "baseRefs" | "branchName" | "branchNames"
+      "mode" | "baseRef" | "baseRefs" | "branchName" | "branchNames" | "executionSetId"
     >,
     creationEnvelope?: CommandEnvelope,
   ): void;

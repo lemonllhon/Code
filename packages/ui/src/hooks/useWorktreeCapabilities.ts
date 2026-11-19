@@ -20,13 +20,16 @@ export function useWorktreeCapabilities(
   workspacePath: string,
   workspaceIdentity?: string,
   revision?: string,
+  enabled = true,
+  projectId?: string,
 ) {
   const { worktreeService, projectExecutionSetService } = useServices();
-  const { settings } = useSettings(useBaseWorkspaceServices());
+  const { settings, loading: projectLoading } = useSettings(useBaseWorkspaceServices());
   const project = findProjectDefinition(
     settings?.projectDefinitions?.projects ?? settings?.localProjects ?? [],
     workspacePath,
     workspaceIdentity,
+    projectId,
   );
   const members = useMemo(
     () =>
@@ -41,12 +44,15 @@ export function useWorktreeCapabilities(
   );
   const collaboration = (sourceFolderPaths?.length ?? 0) > 1;
   const scope = workspaceIdentity?.trim() || workspacePath;
+  const [refreshRevision, setRefreshRevision] = useState(0);
   const observationKey = JSON.stringify([
     scope,
     project?.id,
     project?.revision,
     sourceFolderPaths,
     revision,
+    refreshRevision,
+    enabled,
   ]);
   const observation = { scope, key: observationKey, worktreeService, projectExecutionSetService };
   const [state, setState] = useState<{
@@ -60,6 +66,7 @@ export function useWorktreeCapabilities(
     loading: boolean;
   }>({ ...observation, loading: true });
   useEffect(() => {
+    if (!enabled) return;
     let current = true;
     if (!worktreeService) {
       setState({ ...observation, loading: false });
@@ -78,7 +85,14 @@ export function useWorktreeCapabilities(
         !projectExecutionSetService ||
         (await projectExecutionSetService.capabilities()).protocolVersion !== 1
       )
-        throw new Error("This Host does not support collaboration execution sets");
+        // 缺少协作协议属于确认不支持，可以按优先级顺延；调用失败仍由外层保留为查询错误。
+        return {
+          supported: false,
+          create: false,
+          integrate: false,
+          archive: false,
+          restore: false,
+        };
       const capabilities: WorktreeCapabilities[] = [];
       for (let offset = 0; offset < sourceFolderPaths!.length; offset += 4)
         capabilities.push(
@@ -147,6 +161,7 @@ export function useWorktreeCapabilities(
     collaboration,
     observationKey,
     members,
+    enabled,
   ]);
   // 新版本或新服务的首帧不能沿用旧读取的否定结论；effect 开始前也保持未知态。
   const current =
@@ -155,11 +170,12 @@ export function useWorktreeCapabilities(
     state.projectExecutionSetService === projectExecutionSetService;
   return {
     scope,
-    loading: !current || state.loading,
+    loading: enabled && (projectLoading || !current || state.loading),
     capabilities: current ? state.capabilities : undefined,
     repositories: current ? state.repositories : undefined,
     error: current ? state.error : undefined,
     collaboration,
     folderCount: sourceFolderPaths?.length ?? 1,
+    refresh: () => setRefreshRevision((value) => value + 1),
   };
 }

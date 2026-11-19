@@ -7,18 +7,27 @@ import { useBaseWorkspaceServices } from "./useWorkspaceServices.js";
 import { useSidebarExecutionSets } from "./useSidebarExecutionSets.js";
 
 /** 复用原列表投影和订阅；草稿只选择 ID，Host 继续拥有工作集事实。 */
-export function useDraftExecutionSets(workspacePath: string, workspaceIdentity?: string) {
+export function useDraftExecutionSets(
+  workspacePath: string,
+  workspaceIdentity?: string,
+  enabled = true,
+  projectId?: string,
+) {
   const services = useServices();
   const { settings, loading: projectLoading } = useSettings(useBaseWorkspaceServices());
   const project = findProjectDefinition(
     settings?.projectDefinitions?.projects ?? settings?.localProjects ?? [],
     workspacePath,
     workspaceIdentity,
+    projectId,
   );
   const scope = workspaceIdentity?.trim() || workspacePath;
   const projects = useMemo<WorkspaceTabState[]>(
-    () => [{ id: scope, kind: "workspace", label: scope, workspacePath, workspaceIdentity }],
-    [scope, workspacePath, workspaceIdentity],
+    () =>
+      enabled
+        ? [{ id: scope, kind: "workspace", label: scope, workspacePath, workspaceIdentity }]
+        : [],
+    [enabled, scope, workspacePath, workspaceIdentity],
   );
   const lookup = useMemo(
     () => new Map([[scope, { services, isRemoteWorkspace: Boolean(workspaceIdentity) }]]),
@@ -35,17 +44,30 @@ export function useDraftExecutionSets(workspacePath: string, workspaceIdentity?:
         query.supported.includes(scope) &&
         (entry.snapshot.origin.workspaceIdentity?.trim() || entry.snapshot.origin.workspacePath) ===
           scope &&
-        (!project || entry.snapshot.projectContext.projectId === project.id),
+        (!(projectId ?? project?.id) ||
+          entry.snapshot.projectContext.projectId === (projectId ?? project?.id)),
     )
     .map((entry) => entry.snapshot);
-  const ready = snapshots.filter(
-    (snapshot) => !query.failures[scope] && snapshot.status === "ready" && !snapshot.projectUpdate,
-  );
+  const loading =
+    enabled && (projectLoading || !query.hasRead(scope) || query.loading.includes(scope));
+  const ready = snapshots
+    .filter(
+      (snapshot) =>
+        !loading &&
+        !query.failures[scope] &&
+        snapshot.status === "ready" &&
+        !snapshot.projectUpdate,
+    )
+    .sort(
+      (left, right) =>
+        right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id),
+    );
   return {
     snapshots,
     ready,
-    loading: projectLoading || query.loading.includes(scope),
+    loading,
     error: query.failures[scope],
+    capabilityError: query.capabilityFailures[scope],
     refresh: () => query.refresh(scope),
   };
 }

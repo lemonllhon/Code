@@ -1,5 +1,17 @@
 import assert from "node:assert/strict";
 
+export async function preferWorktree(page, english = false) {
+  await page.getByTestId("global-execution-mode").click();
+  const up = page.getByRole("button", {
+    name: english ? "Move Worktree up" : "上移独立工作树",
+    exact: true,
+  });
+  await up.waitFor();
+  if (await up.isEnabled()) await up.click();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("execution-preference-popover").waitFor({ state: "hidden" });
+}
+
 export async function runWorktreeReviewSettingsCases({
   t,
   page,
@@ -20,7 +32,7 @@ export async function runWorktreeReviewSettingsCases({
         await page.waitForFunction(
           () => document.querySelectorAll('[data-testid="task-worktree-badge"]').length === 5,
         );
-        await select("global-execution-mode", english ? "Worktree" : "独立工作树");
+        await preferWorktree(page, english);
         assert.equal(await page.getByTestId("task-worktree-badge").count(), 5);
         assert.equal(
           await page.getByTestId("sidebar-local-row").getByTestId("task-worktree-badge").count(),
@@ -61,7 +73,11 @@ export async function runWorktreeReviewSettingsCases({
       assert.equal(await mode.innerText(), "源目录");
       assert.equal(await page.getByTestId("project-policy-executionMode").count(), 0);
       await mode.click();
-      assert.deepEqual(await page.getByRole("option").allTextContents(), ["源目录", "独立工作树"]);
+      assert.deepEqual((await page.getByRole("option").allTextContents()).slice(0, 2), [
+        "源目录",
+        "独立工作树",
+      ]);
+      assert.equal(await page.getByRole("option", { name: "工作集", exact: true }).count(), 0);
       assert.match(await page.getByTestId("draft-execution-mode-source").innerText(), /全局默认/);
       await page.keyboard.press("Escape");
       await configure({ failSave: true });
@@ -94,7 +110,7 @@ export async function runWorktreeReviewSettingsCases({
       );
       await fixture("begin");
       await fixture("externalMode", "local");
-      await select("global-execution-mode", "独立工作树");
+      await preferWorktree(page);
       assert.equal(await mode.innerText(), "独立工作树");
       assert.equal(await mode.isDisabled(), true);
       await fixture("fail");
@@ -161,7 +177,7 @@ export async function runWorktreeReviewSettingsCases({
           await mode.click();
           assert.match(
             await page.getByTestId("draft-execution-mode-source").innerText(),
-            english ? /saved choice/ : /已保存的选择/,
+            english ? /Using project defaults/ : /使用项目默认设置/,
           );
           const options = page.getByRole("listbox");
           const box = await options.boundingBox();

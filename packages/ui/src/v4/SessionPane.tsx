@@ -130,6 +130,10 @@ import { useSettings } from "@/hooks/useSettingService.js";
 import { resolveProjectExecutionPolicy } from "@lcode/shared";
 import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
 import {
+  DraftExecutionResolutionContext,
+  useDraftExecutionResolution,
+} from "@/hooks/useDraftExecutionResolution.js";
+import {
   DraftWorktreeConversation,
   hasDraftWorktreePreparation,
   SessionWorktreePreparation,
@@ -1563,19 +1567,27 @@ export function SessionPane({
     ],
   );
   const { settings: sharedSettings, loading: executionSettingsLoading } = useSettings();
-  const isConversationWorkspace = useOptionalTabStore((state) =>
-    state.tabs.some(
-      (tab) =>
-        tab.kind === "workspace" &&
-        tab.workspacePurpose === "conversation" &&
-        resolveWorkspaceKey(tab) === workspaceKey,
-    ),
+  const workspaceTab = useOptionalTabStore((state) =>
+    state.tabs.find((tab) => tab.kind === "workspace" && resolveWorkspaceKey(tab) === workspaceKey),
   );
+  const isConversationWorkspace =
+    workspaceTab?.kind === "workspace" && workspaceTab.workspacePurpose === "conversation";
+  const projectId = workspaceTab?.kind === "workspace" ? workspaceTab.localProjectId : undefined;
   // 无项目对话目录没有项目执行配置。按当前 pane 的精确作用域隔离旧准备草稿，
   // 否则全局独立工作树或遗留失败信封会把普通对话送进 Git 准备。
   const draftExecution = useDraftExecutionStore((state) =>
     isConversationWorkspace ? undefined : state.drafts[workspaceKey],
   );
+  const executionResolution = useDraftExecutionResolution({
+    workspacePath,
+    workspaceIdentity,
+    projectId,
+    head: gitSummary?.branchName ?? gitSummary?.headRefType,
+    enabled: sessionId === null && !isConversationWorkspace,
+    settings: sharedSettings,
+    settingsLoading: executionSettingsLoading,
+    selection: draftExecution,
+  });
   const worktreeDraftEnvelopeRef = useRef<CommandEnvelope | null>(null);
   const failedWorktreeEnvelopeRef = useRef<CommandEnvelope | null>(null);
   // 仅创建成功的 owner 清理草稿；打开同项目另一会话不应清掉尚未发送的工作树意图。
@@ -1590,50 +1602,49 @@ export function SessionPane({
   const executionPolicy = resolveProjectExecutionPolicy(
     sharedSettings ?? {},
     { workspacePath, workspaceIdentity },
-    // 执行选择统一保存到项目；仅首次请求冻结的意图优先，保证准备失败重试仍使用原目录。
-    isConversationWorkspace
-      ? "local"
-      : draftExecution?.existingBinding ||
-          draftExecution?.newWorktree ||
-          draftExecution?.executionSetId
-        ? "worktree"
-        : draftExecution?.frozen
-          ? draftExecution.mode
-          : undefined,
+    executionResolution.mode === "local" ? "local" : "worktree",
   );
   const collaborationDefinition = findProjectDefinition(
     sharedSettings?.projectDefinitions?.projects ?? sharedSettings?.localProjects ?? [],
     workspacePath,
     workspaceIdentity,
+    projectId,
   );
   const collaborationProject =
     (collaborationDefinition?.members?.filter((member) => member.enabled).length ??
       collaborationDefinition?.sourceFolderPaths.length ??
       0) > 1;
   const executionIntent = {
-    executionSetId: draftExecution?.executionSetId,
+    projectId,
+    executionSetId: executionResolution.executionSetId,
     collaboration:
       !draftExecution?.existingBinding && collaborationProject ? (true as const) : undefined,
-    existingBinding: draftExecution?.existingBinding,
+    existingBinding:
+      executionResolution.mode === "worktree" ? draftExecution?.existingBinding : undefined,
     mode: executionPolicy.executionMode,
     environmentPolicy: executionPolicy.environmentPolicy,
-    baseRef: collaborationProject ? undefined : draftExecution?.baseRef,
+    baseRef:
+      executionResolution.mode === "worktree" && !collaborationProject
+        ? draftExecution?.baseRef
+        : undefined,
     branchName:
       !collaborationProject &&
       executionPolicy.executionMode === "worktree" &&
       !draftExecution?.existingBinding &&
-      !draftExecution?.executionSetId
+      !executionResolution.executionSetId
         ? draftExecution?.branchName
         : undefined,
     branchNames:
       collaborationProject &&
       executionPolicy.executionMode === "worktree" &&
       !draftExecution?.existingBinding &&
-      !draftExecution?.executionSetId
+      !executionResolution.executionSetId
         ? draftExecution?.branchNames
         : undefined,
     baseRefs:
-      collaborationProject && !draftExecution?.executionSetId && !draftExecution?.existingBinding
+      collaborationProject &&
+      executionResolution.mode === "worktree" &&
+      !draftExecution?.existingBinding
         ? draftExecution?.baseRefs
         : undefined,
     originWorkspacePath: workspacePath,
@@ -1645,6 +1656,10 @@ export function SessionPane({
   };
   const executionIntentRef = useRef(executionIntent);
   executionIntentRef.current = executionIntent;
+  const executionReadyRef = useRef(executionResolution.status === "ready");
+  executionReadyRef.current = executionResolution.status === "ready";
+  const executionTargetKeyRef = useRef("");
+  executionTargetKeyRef.current = JSON.stringify([workspaceKey, executionIntent]);
   const autoGitCommitMessageEnabled = Boolean(
     executionPolicy.gitCommitReviewMode !== "off" &&
     focused &&
@@ -1715,6 +1730,16 @@ export function SessionPane({
     ): Promise<CommandAck> => {
       // 重试沿用冻结信封，不能把当前项目默认值或新协商结果写回先前的创建意图。
       if (type === "createSession" && !retryCreationEnvelope) {
+        if (!executionReadyRef.current) {
+          throw new Error(
+            intl.formatMessage(
+              { id: "worktree.priority.unavailable" },
+              {
+                label: intl.formatMessage({ id: `worktree.mode.${executionResolution.mode}` }),
+              },
+            ),
+          );
+        }
         const intent: Record<string, unknown> = isConversationWorkspace
           ? { mode: "local" }
           : {
@@ -1771,6 +1796,8 @@ export function SessionPane({
           false,
           {
             mode: "worktree",
+            executionSetId: (envelope.payload as CommandPayloadMap["createSession"]).execution
+              ?.executionSetId,
             baseRef: (envelope.payload as { execution?: { baseRef?: string } }).execution?.baseRef,
             baseRefs: (envelope.payload as { execution?: { baseRefs?: Record<string, string> } })
               .execution?.baseRefs,
@@ -1969,6 +1996,8 @@ export function SessionPane({
     [
       captureAcceptedModelSelection,
       conversationTelemetry,
+      executionResolution.mode,
+      intl,
       isConversationWorkspace,
       lease,
       provider,
@@ -3247,6 +3276,7 @@ export function SessionPane({
       // 配置与模型目录到齐后 Composer 才初始化；提前预热会把 Host 旧默认冻结为新会话配置。
       Boolean(draftConfig.mode) &&
       !executionSettingsLoading &&
+      executionResolution.status === "ready" &&
       executionPolicy.executionMode === "local",
     workspaceKey,
     paneId: paneId + ":" + executionPolicy.executionMode + ":" + (draftExecution?.baseRef ?? ""),
@@ -3490,6 +3520,7 @@ export function SessionPane({
       text: string,
       options: ConversationComposerSendOptions | undefined,
       createSourceAtSend: SessionCreateSource,
+      executionTargetAtSend: string,
     ) => {
       let onAcceptedSelection: (() => void) | undefined;
       const dispatchSubmissionCommand = async (...args: Parameters<typeof dispatchCommand>) => {
@@ -3534,6 +3565,12 @@ export function SessionPane({
       }
 
       if (!(await ensureDraftModelReadyForSend())) {
+        return "blocked" as const;
+      }
+      if (
+        sessionId === null &&
+        (!executionReadyRef.current || executionTargetKeyRef.current !== executionTargetAtSend)
+      ) {
         return "blocked" as const;
       }
 
@@ -3898,6 +3935,9 @@ export function SessionPane({
 
   const dispatchSendText = useCallback(
     (text: string, options?: ConversationComposerSendOptions) => {
+      const executionTargetAtSend = executionTargetKeyRef.current;
+      if (sessionId === null && !executionReadyRef.current)
+        return Promise.resolve("blocked" as const);
       const createSource = useLCodeSessionStore
         .getState()
         .getWorkspaceState(workspacePath, workspaceIdentity).draftCreateSource;
@@ -3918,8 +3958,19 @@ export function SessionPane({
       // followupMode 仍通过 Session CAS 同步；模型和模式已封装进 Submission，不再
       // 依赖“配置命令先到、sendText 后到”的跨命令时序。
       return configCommandBarrier.enqueue(async () => {
+        // 能力与工作集事件可在配置队列等待期间更新；变更位置时保留草稿，避免发到另一组文件。
+        if (
+          sessionId === null &&
+          (!executionReadyRef.current || executionTargetKeyRef.current !== executionTargetAtSend)
+        )
+          return "blocked" as const;
         try {
-          return await dispatchSendTextAfterConfig(text, submissionOptions, createSource);
+          return await dispatchSendTextAfterConfig(
+            text,
+            submissionOptions,
+            createSource,
+            executionTargetAtSend,
+          );
         } catch (error) {
           if (sessionId === null && isProviderNotReadyError(error)) {
             // UI 预检查与 Host getClient 之间 registry 仍可能失效。竞态命中时收敛成
@@ -5432,6 +5483,7 @@ export function SessionPane({
       submissionReady={
         composerSubmissionReady &&
         !permissionModeSwitch.pending &&
+        (!isDraft || executionResolution.status === "ready") &&
         !(sessionId === null && Boolean(draftExecution?.requestId || draftExecution?.error))
       }
       updateComposerContent={updateComposerContent}
@@ -5440,7 +5492,9 @@ export function SessionPane({
       contextHeader={
         isDraft ? (
           <>
-            {draftComposerHeader}
+            <DraftExecutionResolutionContext.Provider value={executionResolution}>
+              {draftComposerHeader}
+            </DraftExecutionResolutionContext.Provider>
             {isWorktreeSession ? (
               <span
                 className="max-w-full truncate px-2 font-mono text-ui-sm"

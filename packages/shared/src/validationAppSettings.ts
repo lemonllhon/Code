@@ -15,6 +15,7 @@ import { sessionDefaultsShape } from "./sessionDefaults.js";
 import {
   gitCommitReviewModeSchema,
   projectExecutionPreferencesSchema,
+  sessionExecutionPrioritySchema,
   sessionExecutionModeSchema,
 } from "./worktreePolicy.js";
 import {
@@ -527,6 +528,7 @@ const appSettingsObjectSchema = z.object({
   ...sessionDefaultsShape,
   autoGenerateGitCommitMessage: z.boolean().default(false),
   defaultSessionExecutionMode: sessionExecutionModeSchema.default("local"),
+  defaultSessionExecutionPriority: sessionExecutionPrioritySchema.optional(),
   projectExecutionPreferences: projectExecutionPreferencesSchema.default({}),
   autoOpenGitCommitReview: z.boolean().default(true),
   askUserQuestionAutoResolutionEnabled: z.boolean().default(true),
@@ -616,6 +618,7 @@ export const appSettingsPatchSchema = z.object({
   ...sessionDefaultsShape,
   autoGenerateGitCommitMessage: z.boolean().optional(),
   defaultSessionExecutionMode: sessionExecutionModeSchema.optional(),
+  defaultSessionExecutionPriority: sessionExecutionPrioritySchema.optional(),
   projectExecutionPreferences: projectExecutionPreferencesSchema.optional(),
   autoOpenGitCommitReview: z.boolean().optional(),
   askUserQuestionAutoResolutionEnabled: z.boolean().optional(),

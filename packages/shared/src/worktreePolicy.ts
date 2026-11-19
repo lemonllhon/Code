@@ -4,6 +4,77 @@ import { sessionDefaultsShape } from "./sessionDefaults.js";
 
 export const sessionExecutionModeSchema = z.enum(["local", "worktree"]);
 export type SessionExecutionMode = z.infer<typeof sessionExecutionModeSchema>;
+export const draftExecutionLocationSchema = z.enum(["local", "worktree", "executionSet"]);
+export type DraftExecutionLocation = z.infer<typeof draftExecutionLocationSchema>;
+export const sessionExecutionPrioritySchema = z
+  .array(draftExecutionLocationSchema)
+  .length(draftExecutionLocationSchema.options.length)
+  .refine((order) => new Set(order).size === order.length, "Execution locations must be unique");
+const projectSessionExecutionPreferenceSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("inherit") }),
+  z.strictObject({ kind: z.literal("priority"), order: sessionExecutionPrioritySchema }),
+  z.strictObject({ kind: z.literal("fixed"), mode: draftExecutionLocationSchema }),
+]);
+export type ProjectSessionExecutionPreference = z.infer<
+  typeof projectSessionExecutionPreferenceSchema
+>;
+type EffectiveSessionExecutionPreference =
+  | { kind: "legacy"; mode: SessionExecutionMode }
+  | { kind: "priority"; order: readonly DraftExecutionLocation[] }
+  | { kind: "fixed"; mode: DraftExecutionLocation };
+export type DraftExecutionAvailability = "ready" | "unavailable" | "loading" | "error";
+
+export function resolveSessionExecutionPreference(
+  settings: Pick<
+    AppSettings,
+    | "defaultSessionExecutionMode"
+    | "defaultSessionExecutionPriority"
+    | "projectExecutionPreferences"
+  >,
+  scope?: { workspacePath: string; workspaceIdentity?: string },
+) {
+  const project = scope
+    ? settings.projectExecutionPreferences?.[scope.workspaceIdentity?.trim() || scope.workspacePath]
+    : undefined;
+  const globalMode = settings.defaultSessionExecutionMode ?? "local";
+  const globalPriority = settings.defaultSessionExecutionPriority ?? [
+    globalMode,
+    ...draftExecutionLocationSchema.options.filter((mode) => mode !== globalMode),
+  ];
+  const legacyMode = project?.executionMode;
+  const projectPreference: ProjectSessionExecutionPreference =
+    project?.executionPreference ??
+    (legacyMode && legacyMode !== "inherit"
+      ? { kind: "fixed", mode: legacyMode }
+      : { kind: "inherit" });
+  // 未编辑过的新旧设置共存。显式继承要覆盖旧项目的单选值。
+  const effective: EffectiveSessionExecutionPreference =
+    projectPreference.kind === "priority" ||
+    (projectPreference.kind === "fixed" && project?.executionPreference)
+      ? projectPreference
+      : projectPreference.kind === "fixed"
+        ? { kind: "legacy", mode: legacyMode === "worktree" ? "worktree" : "local" }
+        : settings.defaultSessionExecutionPriority
+          ? { kind: "priority", order: globalPriority }
+          : { kind: "legacy", mode: globalMode };
+  return { globalPriority, projectPreference, effective };
+}
+
+export function resolveDraftExecutionDefault(
+  preference: EffectiveSessionExecutionPreference,
+  availability: Record<"worktree" | "executionSet", DraftExecutionAvailability>,
+): { mode: DraftExecutionLocation; status: DraftExecutionAvailability } {
+  const statusFor = (mode: DraftExecutionLocation) =>
+    mode === "local" ? ("ready" as const) : availability[mode];
+  if (preference.kind === "legacy") return { mode: preference.mode, status: "ready" };
+  if (preference.kind === "fixed")
+    return { mode: preference.mode, status: statusFor(preference.mode) };
+  for (const mode of preference.order) {
+    const status = statusFor(mode);
+    if (status !== "unavailable") return { mode, status };
+  }
+  return { mode: "local", status: "ready" };
+}
 /**
  * 工作树执行的环境策略。inherit 由已持久化/项目策略决定；managed 才是显式托管请求；
  * local 明确沿用 Host 本机环境。旧 Host/旧记录缺省该字段，不得据此隐式升级。
@@ -17,6 +88,7 @@ export const projectExecutionPreferenceSchema = z
   .object({
     ...sessionDefaultsShape,
     executionMode: z.enum(["inherit", "local", "worktree"]).optional(),
+    executionPreference: projectSessionExecutionPreferenceSchema.optional(),
     environmentPolicy: runtimeEnvironmentPolicySchema.optional(),
     gitCommitReviewMode: z.enum(["inherit", ...gitCommitReviewModeSchema.options]).optional(),
     // 旧两项仅用于兼容读取；显式统一模式（含 inherit）优先。

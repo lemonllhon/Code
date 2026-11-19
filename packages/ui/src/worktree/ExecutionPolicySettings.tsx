@@ -2,6 +2,7 @@ import {
   gitCommitReviewModeSchema,
   resolveGlobalGitCommitReviewMode,
   resolveProjectExecutionPolicy,
+  resolveSessionExecutionPreference,
   TID_SETTINGS_GIT_COMMIT_REVIEW_MODE_SELECT,
 } from "@lcode/shared";
 import { useState } from "react";
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/select.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
 import { runUserActionAsync } from "@/lib/userActionTelemetry.js";
+import { ExecutionPriorityControl } from "./ExecutionPriorityControl.js";
 
 export function GlobalExecutionPolicySettings() {
   const { settings, update, loading } = useSettings();
@@ -53,26 +55,12 @@ export function GlobalExecutionPolicySettings() {
       <SettingsRow
         controlLayout="wide"
         label={intl.formatMessage({ id: "worktree.defaultMode" })}
-        description={intl.formatMessage({ id: "worktree.defaultModeDescription" })}
         control={
-          <Select
-            value={settings?.defaultSessionExecutionMode ?? "local"}
+          <ExecutionPriorityControl
+            globalPriority={resolveSessionExecutionPreference(settings ?? {}).globalPriority}
             disabled={loading || pending}
-            onValueChange={(mode) => {
-              void save({ defaultSessionExecutionMode: mode as "local" | "worktree" });
-            }}
-          >
-            <SelectTrigger size="lg" className="w-full" data-testid="global-execution-mode">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(["local", "worktree"] as const).map((mode) => (
-                <SelectItem value={mode} key={mode}>
-                  {intl.formatMessage({ id: `worktree.mode.${mode}` })}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            onPriority={(order) => void save({ defaultSessionExecutionPriority: order })}
+          />
         }
       />
       <SettingsRow

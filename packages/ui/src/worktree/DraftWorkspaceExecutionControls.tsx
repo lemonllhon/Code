@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { GitRepositorySummary } from "@lcode/shared";
 import { Settings2Icon } from "lucide-react";
 import { GitBranchSwitcher } from "@/GitBranchSwitcher.js";
-import { useProjectExecutionPolicy } from "@/hooks/useProjectExecutionPolicy.js";
-import { useWorktreeCapabilities } from "@/hooks/useWorktreeCapabilities.js";
+import { useSettings } from "@/hooks/useSettingService.js";
+import {
+  DraftExecutionResolutionContext,
+  useDraftExecutionResolution,
+} from "@/hooks/useDraftExecutionResolution.js";
 import { useProjectWorktrees } from "@/hooks/useProjectWorktrees.js";
 import { useDraftWorktreeSelection } from "@/hooks/useDraftWorktreeSelection.js";
-import { useDraftExecutionSets } from "@/hooks/useDraftExecutionSets.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
@@ -26,27 +28,54 @@ import { WorktreeBaseBranchPicker } from "./WorktreeBaseBranchPicker.js";
 import { CollaborationBasePicker } from "./CollaborationBasePicker.js";
 import { DraftExecutionSetPicker } from "./DraftExecutionSetPicker.js";
 
-export function DraftWorkspaceExecutionControls({
-  workspacePath,
-  workspaceIdentity,
-  workspaceRemoteSessionId,
-  gitSummary,
-  dirtyFileCount,
-  onRefreshGit,
-}: {
+interface DraftExecutionControlsProps {
   workspacePath: string;
   workspaceIdentity?: string;
   workspaceRemoteSessionId?: string;
   gitSummary: GitRepositorySummary;
   dirtyFileCount: number;
   onRefreshGit: () => void;
-}) {
+}
+
+export function DraftWorkspaceExecutionControls(props: DraftExecutionControlsProps) {
+  const resolution = useContext(DraftExecutionResolutionContext);
+  return resolution ? (
+    <DraftExecutionControls {...props} resolution={resolution} />
+  ) : (
+    <StandaloneDraftExecutionControls {...props} />
+  );
+}
+
+function StandaloneDraftExecutionControls(props: DraftExecutionControlsProps) {
+  const { settings, loading } = useSettings();
+  const scope = props.workspaceIdentity?.trim() || props.workspacePath;
+  const selection = useDraftExecutionStore((store) => store.drafts[scope]);
+  const resolution = useDraftExecutionResolution({
+    ...props,
+    enabled: true,
+    head: props.gitSummary.branchName ?? props.gitSummary.headRefType,
+    settings,
+    settingsLoading: loading,
+    selection,
+  });
+  return <DraftExecutionControls {...props} resolution={resolution} />;
+}
+
+function DraftExecutionControls({
+  workspacePath,
+  workspaceIdentity,
+  workspaceRemoteSessionId,
+  gitSummary,
+  dirtyFileCount,
+  onRefreshGit,
+  resolution,
+}: DraftExecutionControlsProps & { resolution: ReturnType<typeof useDraftExecutionResolution> }) {
   const { intl } = useLCodeIntl();
   const scope = workspaceIdentity?.trim() || workspacePath;
   const selection = useDraftExecutionStore((store) => store.drafts[scope]);
   const choose = useDraftExecutionStore((store) => store.choose);
   const [modeOpen, setModeOpen] = useState(false);
-  const sets = useDraftExecutionSets(workspacePath, workspaceIdentity);
+  const { sets, capability, executionSetId, worktreeSupported: supportedRepository } = resolution;
   const existing = useProjectWorktrees(
     workspacePath,
     workspaceIdentity,
@@ -57,31 +86,17 @@ export function DraftWorkspaceExecutionControls({
       ?.branch ?? selection?.worktreeLabel;
   const reuse = useDraftWorktreeSelection(workspacePath, workspaceIdentity);
   const reusable = existing.bindings.filter(reuse.selectable);
-  const { policy, loading, update } = useProjectExecutionPolicy(
-    workspacePath,
-    workspaceIdentity,
-    // 合并执行方式入口后，只有已接受请求的冻结意图可覆盖项目设置，避免旧草稿值造成双重默认。
-    selection?.existingBinding || selection?.newWorktree || selection?.executionSetId
-      ? "worktree"
-      : selection?.frozen
-        ? selection.mode
-        : undefined,
-  );
+  const { loading, update } = useSettings();
   const [savingMode, setSavingMode] = useState(false);
   const [modeError, setModeError] = useState<{ scope: string; message: string } | null>(null);
   const saveMode = async (mode: "local" | "worktree" | "executionSet") => {
     if (savingMode || selection?.frozen || selection?.requestId) return;
     if (mode === "executionSet") {
-      const target =
-        sets.ready.find((snapshot) => snapshot.id === selection?.executionSetId) ?? sets.ready[0];
+      const target = sets.ready.find((snapshot) => snapshot.id === executionSetId) ?? sets.ready[0];
       if (target) selectSet(target.id);
       return;
     }
-    setSavingMode(true);
-    setModeError(null);
-    try {
-      await update({ projectExecutionPreferences: { [scope]: { executionMode: mode } } });
-      // 切回来源 checkout 分支或新建独立树后清除复用；展示为“源目录”本身不改变执行绑定。
+    const applyChoice = () => {
       choose(scope, {
         mode,
         newWorktree: false,
@@ -93,6 +108,17 @@ export function DraftWorkspaceExecutionControls({
         branchName: undefined,
         branchNames: undefined,
       });
+    };
+    setModeError(null);
+    // 新配置下的手动改选只覆盖此草稿。尚未启用新规则的旧项目沿用原保存行为。
+    if (resolution.hasConfiguredPreference) {
+      applyChoice();
+      return;
+    }
+    setSavingMode(true);
+    try {
+      await update({ projectExecutionPreferences: { [scope]: { executionMode: mode } } });
+      applyChoice();
     } catch (reason) {
       setModeError({ scope, message: getErrorMessage(reason) });
     } finally {
@@ -118,18 +144,10 @@ export function DraftWorkspaceExecutionControls({
   // 中文依据：侧栏预选工作集只是草稿默认值，首次发送冻结后才禁止切换执行位置。
   const frozen = pending || selection?.frozen;
   // 复用工作树仍属于用户选择的“源目录 + 分支”；existingBinding 继续决定首次发送的真实执行目录。
-  const worktree = !selection?.existingBinding && policy.executionMode === "worktree";
-  const displayMode = selection?.executionSetId ? "executionSet" : worktree ? "worktree" : "local";
-  const capability = useWorktreeCapabilities(
-    workspacePath,
-    workspaceIdentity,
-    gitSummary.branchName ?? gitSummary.headRefType,
-  );
-  const supportedRepository =
-    gitSummary.isGitAvailable &&
-    gitSummary.isRepository &&
-    capability.capabilities?.supported === true &&
-    capability.capabilities.create;
+  const worktree = !selection?.existingBinding && resolution.mode === "worktree";
+  const displayMode = selection?.existingBinding ? "local" : resolution.mode;
+  const setError =
+    sets.error ?? (resolution.mode === "executionSet" ? sets.capabilityError : undefined);
   // 未知不等于不支持；以能力 owner 的明确结果显示提示，避免初次读取误报和按钮跳动。
   const capabilityMessage = !capability.loading
     ? (capability.error ??
@@ -142,7 +160,7 @@ export function DraftWorkspaceExecutionControls({
     <div
       className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1"
       data-testid="draft-execution-controls"
-      aria-busy={capability.loading}
+      aria-busy={resolution.status === "loading"}
     >
       <div
         // 英文“本地目录”与放大字号会挤压分支图标；空间不足时换行，避免设置按钮遮住分支入口。
@@ -188,9 +206,11 @@ export function DraftWorkspaceExecutionControls({
               <p data-testid="draft-execution-mode-source">
                 {intl.formatMessage({
                   id:
-                    selection?.existingBinding || selection?.executionSetId
+                    selection?.existingBinding ||
+                    selection?.executionSetId ||
+                    (resolution.source === "session" && resolution.hasConfiguredPreference)
                       ? "worktree.flex.currentDraft"
-                      : `worktree.draftModeSource.${policy.sources.executionMode}`,
+                      : `worktree.draftModeSource.${resolution.source === "session" ? "project" : resolution.source}`,
                 })}
               </p>
             </div>
@@ -225,9 +245,9 @@ export function DraftWorkspaceExecutionControls({
             ) : null}
           </SelectContent>
         </Select>
-        {selection?.executionSetId ? (
+        {executionSetId ? (
           <DraftExecutionSetPicker
-            id={selection.executionSetId}
+            id={executionSetId}
             snapshots={sets.snapshots}
             ready={sets.ready}
             disabled={Boolean(frozen) || sets.loading || savingMode}
@@ -260,7 +280,7 @@ export function DraftWorkspaceExecutionControls({
             onChooseBranchName={(branchName) => choose(scope, { branchName })}
             onRefreshGit={onRefreshGit}
           />
-        ) : (
+        ) : displayMode === "local" ? (
           <GitBranchSwitcher
             workspacePath={workspacePath}
             workspaceIdentity={workspaceIdentity}
@@ -279,33 +299,51 @@ export function DraftWorkspaceExecutionControls({
             popoverClassName="w-80 max-w-[calc(100vw-2rem)]"
             branchListClassName="max-h-64"
           />
-        )}
+        ) : null}
       </div>
-      {sets.error ? (
+      {setError ? (
         <span role="alert" className="basis-full text-ui-sm text-destructive">
-          {sets.error}{" "}
+          {setError}{" "}
           <Button variant="ghost" size="sm" onClick={() => void sets.refresh()}>
             {intl.formatMessage({ id: "worktree.retry" })}
           </Button>
         </span>
-      ) : selection?.executionSetId &&
+      ) : executionSetId &&
         !sets.loading &&
-        !sets.ready.some((snapshot) => snapshot.id === selection.executionSetId) ? (
+        !sets.ready.some((snapshot) => snapshot.id === executionSetId) ? (
         <span role="alert" className="basis-full text-ui-sm text-warning">
           {intl.formatMessage({ id: "worktree.set.unavailable" })}
         </span>
       ) : null}
-      {worktree && !selection?.executionSetId && capabilityMessage ? (
+      {resolution.status === "loading" ? (
+        <span role="status" className="basis-full text-ui-sm text-foreground-subtle">
+          {intl.formatMessage({ id: "worktree.priority.loading" })}
+        </span>
+      ) : null}
+      {resolution.status === "unavailable" && !executionSetId ? (
+        <span role="alert" className="basis-full text-ui-sm text-warning">
+          {intl.formatMessage(
+            { id: "worktree.priority.unavailable" },
+            { label: intl.formatMessage({ id: `worktree.mode.${displayMode}` }) },
+          )}
+        </span>
+      ) : null}
+      {worktree && capabilityMessage ? (
         <span
           role="alert"
           title={capability.error ?? capability.capabilities?.reason ?? capabilityMessage}
           className={`min-w-0 max-w-64 truncate text-ui-sm ${capability.error ? "text-destructive" : "text-warning"}`}
         >
           {capabilityMessage}
+          {capability.error && resolution.status === "error" ? (
+            <Button variant="ghost" size="sm" onClick={capability.refresh}>
+              {intl.formatMessage({ id: "worktree.retry" })}
+            </Button>
+          ) : null}
         </span>
       ) : null}
       {/* 设置按钮必须排在提示之后；复用已有绑定时不显示修改未来策略的入口。 */}
-      {!selection?.existingBinding && !selection?.executionSetId ? (
+      {!selection?.existingBinding && !executionSetId ? (
         <Popover key={scope}>
           <PopoverTrigger asChild>
             <Button

@@ -3,6 +3,79 @@ import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+test(
+  "execution priorities and fixed project choices agree with actual first-send envelopes",
+  { timeout: 120_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const url = `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?projectless&execution-priority`;
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 850 } });
+      page.setDefaultTimeout(12_000);
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      const openProject = () =>
+        page.getByRole("button", { name: "Project draft", exact: true }).click();
+      const input = page.getByTestId("v4-composer-input");
+      const send = page.getByTestId("v4-composer-send");
+      const mode = page.getByTestId("draft-execution-mode");
+      const sent = async (text) => {
+        await input.fill(text);
+        await send.click();
+        const result = await page.waitForFunction(
+          (text) =>
+            window.__projectlessSend.commands.find(
+              ({ payload }) => payload.firstInput?.text === text,
+            )?.payload.execution,
+          text,
+        );
+        return result.jsonValue();
+      };
+      try {
+        await page.goto(url);
+        await openProject();
+        await page.getByText("正在检查执行位置…", { exact: true }).waitFor();
+        await input.fill("A project message");
+        assert.equal(await send.isDisabled(), true);
+        assert.equal(await page.evaluate(() => window.__projectlessSend.commands.length), 0);
+        await page.evaluate(() => window.__projectlessSend.resolveLocations());
+        await page.getByText("前后端登录联调", { exact: true }).waitFor();
+        assert.equal((await sent("A project message")).executionSetId, "a".repeat(32));
+        await page.evaluate(() => window.__projectlessSend.archiveWorkset());
+        await page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="draft-execution-mode"]').textContent ===
+            "独立工作树",
+        );
+        const fallback = await sent("After archiving");
+        assert.equal(fallback.mode, "worktree");
+        assert.equal(fallback.executionSetId, undefined);
+        await page.evaluate(() => window.__projectlessSend.blockTree());
+        await page.getByRole("button", { name: "Projectless draft", exact: true }).click();
+        await openProject();
+        await page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="draft-execution-mode"]').textContent === "源目录",
+        );
+        assert.equal((await sent("No reusable checkout")).mode, "local");
+
+        await page.goto(url + "&execution-fixed");
+        await openProject();
+        await page.getByText("工作集当前不可用，请手动改选执行位置。", { exact: true }).waitFor();
+        await input.fill("Manual source instead");
+        assert.equal(await send.isDisabled(), true);
+        await mode.click();
+        assert.equal(await page.getByRole("option", { name: "工作集", exact: true }).count(), 0);
+        await page.getByRole("option", { name: "源目录", exact: true }).click();
+        assert.equal((await sent("Manual source instead")).mode, "local");
+        assert.deepEqual(errors, []);
+      } finally {
+        await page.close();
+      }
+    }
+  },
+);
+
 async function assertMenuAbove(page, trigger) {
   const menu = page.getByRole("listbox");
   await menu.waitFor();

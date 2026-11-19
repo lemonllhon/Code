@@ -3,6 +3,7 @@ import {
   gitCommitReviewModeSchema,
   resolveProjectExecutionPolicy,
   resolveSessionDefaults,
+  resolveSessionExecutionPreference,
   sessionApprovalModeSchema,
   type AppSettings,
   type ModelSelection,
@@ -16,6 +17,7 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
 import { thoughtLevelLabelId } from "@/chat-input-toolbar/thoughtLevelLabels.js";
 import { GlobalExecutionPolicySettings } from "@/worktree/ExecutionPolicySettings.js";
+import { ExecutionPriorityControl } from "@/worktree/ExecutionPriorityControl.js";
 import { SettingsGroupCard, SettingsRow } from "./SettingsPageParts.js";
 import {
   Select,
@@ -30,7 +32,7 @@ type DefaultPatch = Pick<
   ProjectExecutionPreference,
   | "defaultSessionModelSelection"
   | "defaultSessionApprovalMode"
-  | "executionMode"
+  | "executionPreference"
   | "gitCommitReviewMode"
 >;
 
@@ -180,6 +182,7 @@ export function SessionConfigurationForm({
   const reasoning = optionChoices("reasoningLevel");
   const speed = optionChoices("speed");
   const policy = project ? resolveProjectExecutionPolicy(settings ?? {}, project) : null;
+  const execution = resolveSessionExecutionPreference(settings ?? {}, project);
   const loadError = readError ?? (catalog.state.status === "error" ? catalog.state.error : null);
   return (
     <div className="min-w-0 space-y-4" data-testid="session-configuration-form">
@@ -254,18 +257,16 @@ export function SessionConfigurationForm({
       <SettingsGroupCard>
         {project ? (
           <>
-            <ConfigurationSelect
-              id="execution"
+            <SettingsRow
               label={intl.formatMessage({ id: "worktree.defaultMode" })}
-              description={intl.formatMessage({ id: "worktree.defaultModeDescription" })}
-              value={settings?.projectExecutionPreferences?.[scope!]?.executionMode ?? "inherit"}
-              options={["inherit", "local", "worktree"].map((value) => ({
-                value,
-                label: intl.formatMessage({ id: `worktree.mode.${value}` }),
-              }))}
-              disabled={disabled}
-              onChange={(value) =>
-                void save({ executionMode: value as ProjectExecutionPreference["executionMode"] })
+              controlLayout="wide"
+              control={
+                <ExecutionPriorityControl
+                  globalPriority={execution.globalPriority}
+                  project={execution.projectPreference}
+                  disabled={disabled}
+                  onProjectPreference={(executionPreference) => void save({ executionPreference })}
+                />
               }
             />
             <ConfigurationSelect

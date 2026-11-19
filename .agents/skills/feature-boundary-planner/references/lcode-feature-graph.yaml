@@ -1246,6 +1246,12 @@ nodes:
         symbol: useSessionConfigurationProjects
       - file: packages/ui/src/settings/SessionConfigurationForm.tsx
         symbol: SessionConfigurationForm
+      - file: packages/ui/src/worktree/ExecutionPriorityControl.tsx
+        symbol: ExecutionPriorityControl
+      - file: packages/ui/src/hooks/useDraftExecutionResolution.ts
+        symbol: useDraftExecutionResolution
+      - file: packages/shared/src/worktreePolicy.ts
+        symbol: resolveSessionExecutionPreference
       - file: packages/shared/src/sessionDefaults.ts
         symbol: resolveSessionDefaults
       - file: packages/services/src/setting/setting.ts
@@ -1253,6 +1259,7 @@ nodes:
     invariants:
       - "Project choices derive from saved sessions, live registry metadata and tabs; selection never creates or disposes a connection."
       - "Settings own persisted defaults, target Environment owns model options, and Composer owns only the next input draft."
+      - "AppSettings stores global execution order and project inheritance, fixed mode or custom order. One draft resolution drives both Composer display and createSession; a confirmed unavailable priority can fall through before admission."
       - "A disconnected selected remote scope stays selected; identity and current accessor isolate defaults and late form responses."
   - id: capability.execution-model-failover
     kind: capability

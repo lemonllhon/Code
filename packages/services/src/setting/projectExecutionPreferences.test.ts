@@ -62,6 +62,12 @@ test("session defaults merge atomically with project execution fields and reload
     await Promise.all([
       first.update({ defaultSessionModelSelection: selection }),
       second.update({ defaultSessionApprovalMode: "edit" }),
+      first.update({ defaultSessionExecutionPriority: ["executionSet", "worktree", "local"] }),
+      second.update({
+        projectExecutionPreferences: {
+          "remote-a": { executionPreference: { kind: "fixed", mode: "executionSet" } },
+        },
+      }),
       first.update({
         projectExecutionPreferences: { "remote-a": { defaultSessionModelSelection: selection } },
       }),
@@ -77,9 +83,15 @@ test("session defaults merge atomically with project execution fields and reload
     let reloaded = await createSettingService().get();
     assert.deepEqual(reloaded.defaultSessionModelSelection, selection);
     assert.equal(reloaded.defaultSessionApprovalMode, "edit");
+    assert.deepEqual(reloaded.defaultSessionExecutionPriority, [
+      "executionSet",
+      "worktree",
+      "local",
+    ]);
     assert.deepEqual(reloaded.projectExecutionPreferences?.["remote-a"], {
       defaultSessionModelSelection: selection,
       executionMode: "worktree",
+      executionPreference: { kind: "fixed", mode: "executionSet" },
       setupCommands: ["pnpm install"],
     });
     await second.update({

@@ -16,7 +16,10 @@ import {
   runWorktreeWorkflowCases,
   runWorktreeManagementCases,
 } from "./worktree-workflow-cases.mjs";
-import { runWorktreeReviewSettingsCases } from "./worktree-review-settings-cases.mjs";
+import {
+  preferWorktree,
+  runWorktreeReviewSettingsCases,
+} from "./worktree-review-settings-cases.mjs";
 import { runForkPreparationCases } from "./worktree-fork-preparation-cases.mjs";
 import { runTaskHandoffCases } from "./task-handoff-cases.mjs";
 
@@ -226,7 +229,7 @@ test("工作树选择、策略、生命周期与实际文件目录交互", { tim
     "全局默认与项目覆盖独立；移除技术表单但保留旧配置，设置失败可重试且仅发字段补丁",
     async () => {
       await load("?legacySetup");
-      await select("global-execution-mode", "独立工作树");
+      await preferWorktree(page);
       await page.getByTestId("worktree-base-trigger").waitFor();
       await select("draft-execution-mode", "源目录");
       await page.getByTestId("worktree-base-trigger").waitFor({ state: "hidden" });
@@ -255,8 +258,12 @@ test("工作树选择、策略、生命周期与实际文件目录交互", { tim
         /任务完成后的提交审核/,
       );
       assert.equal(settings.projectExecutionPreferences.other.executionMode, "worktree");
+      assert.deepEqual(settings.defaultSessionExecutionPriority, [
+        "worktree",
+        "local",
+        "executionSet",
+      ]);
       assert.deepEqual(settings.projectExecutionPreferences["/fixture/repo"], {
-        executionMode: "local",
         gitCommitReviewMode: "draft-and-review",
         setupCommands: ["pnpm install", "pnpm build"],
         copyIgnoredPaths: ["cache/data"],

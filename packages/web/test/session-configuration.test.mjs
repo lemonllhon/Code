@@ -5,6 +5,49 @@ import { runSessionConfigurationProjectCases } from "./session-configuration-pro
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "narrow project settings keep the priority in one trigger and can return to global",
+  { timeout: 90_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+    try {
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/session-configuration.html`);
+      await page.getByTestId("configuration-project").click();
+      await page.getByRole("option", { name: "Project One", exact: true }).click();
+      const trigger = page.getByTestId("configuration-execution");
+      const popover = page.getByTestId("execution-preference-popover");
+      const kind = page.getByTestId("execution-preference-kind");
+      assert.equal(await popover.count(), 0);
+      assert.equal(await trigger.getAttribute("title"), "源目录 → 独立工作树 → 工作集");
+      await trigger.click();
+      await kind.click();
+      await page.getByRole("option", { name: "自定义优先级", exact: true }).click();
+      const up = popover.getByRole("button", { name: "上移工作集", exact: true });
+      await up.press("Enter");
+      await page.waitForFunction(
+        () =>
+          window.__sessionConfiguration.settings.local.projectExecutionPreferences["/fixture/repo"]
+            .executionPreference?.order?.[1] === "executionSet",
+      );
+      assert.equal(await trigger.getAttribute("title"), "源目录 → 工作集 → 独立工作树");
+      const bounds = await popover.boundingBox();
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
+      await kind.click();
+      await page.getByRole("option", { name: "继承全局", exact: true }).click();
+      await page.keyboard.press("Escape");
+      await popover.waitFor({ state: "hidden" });
+      assert.equal(await trigger.getAttribute("title"), "源目录 → 独立工作树 → 工作集");
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        true,
+      );
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+test(
   "project session configuration uses OAuth/API models and initializes real Composer drafts",
   { timeout: 120000 },
   async (t) => {
@@ -48,8 +91,20 @@ test(
         await choose("speed", "标准");
         await choose("approval", "自动编辑");
         await page.getByTestId("global-execution-mode").click();
-        await page.getByRole("option", { name: "独立工作树", exact: true }).click();
-        await page.locator('[data-slot="select-content"]').waitFor({ state: "detached" });
+        const list = page.getByTestId("execution-priority-list");
+        const handle = await list.getByTestId("execution-priority-drag-worktree").boundingBox();
+        const first = await list.getByTestId("execution-priority-drag-local").boundingBox();
+        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2, { steps: 8 });
+        await page.mouse.up();
+        await page.waitForFunction(
+          () =>
+            window.__sessionConfiguration.settings.local.defaultSessionExecutionPriority?.[0] ===
+            "worktree",
+        );
+        await page.keyboard.press("Escape");
+        await list.waitFor({ state: "hidden" });
         await page.getByTestId("settings-git-commit-review-mode-select").click();
         await page.getByRole("option", { name: "仅生成草稿", exact: true }).click();
         await page.locator('[data-slot="select-content"]').waitFor({ state: "detached" });
@@ -81,7 +136,20 @@ test(
       await choose("reasoning", "低");
       await choose("speed", "标准");
       await choose("approval", "变更前确认");
-      await choose("execution", "源目录");
+      const execution = page.getByTestId("configuration-execution");
+      await execution.click();
+      await page.getByTestId("execution-preference-kind").click();
+      await page.getByRole("option", { name: "固定一种", exact: true }).click();
+      await page.getByTestId("execution-fixed-mode").click();
+      await page.getByRole("option", { name: "源目录", exact: true }).click();
+      await page.waitForFunction(
+        () =>
+          window.__sessionConfiguration.settings.local.projectExecutionPreferences["/fixture/repo"]
+            .executionPreference?.mode === "local",
+      );
+      await page.keyboard.press("Escape");
+      await page.getByTestId("execution-preference-popover").waitFor({ state: "hidden" });
+      assert.equal((await execution.innerText()).trim(), "源目录");
       await choose("review", "关闭");
       await page.evaluate(() => window.__sessionConfiguration.resetDraft());
       await page.waitForFunction(

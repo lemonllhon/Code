@@ -21,6 +21,7 @@ export function useSidebarExecutionSets(
   const [entries, setEntries] = useState<SidebarExecutionSetEntry[]>([]);
   const [failures, setFailures] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState<string[]>([]);
+  const [capabilityFailures, setCapabilityFailures] = useState<Record<string, string>>({});
   const [supported, setSupported] = useState<string[]>([]);
   const [emptyDeletion, setEmptyDeletion] = useState<string[]>([]);
   const [deletion, setDeletion] = useState<string[]>([]);
@@ -31,6 +32,7 @@ export function useSidebarExecutionSets(
     new Map<string, IServiceAccessor["projectExecutionSetService"]>(),
   );
   const observed = useRef(new WeakMap<object, Map<string, number>>());
+  const completedReads = useRef(new Map<string, IServiceAccessor["projectExecutionSetService"]>());
   const refresh = useCallback(
     async (scope?: string) => {
       const current = new Set(projects.map(scopeKey));
@@ -53,6 +55,7 @@ export function useSidebarExecutionSets(
             const service = lookup.get(key)?.services.projectExecutionSetService;
             let snapshots: ExecutionSetSnapshot[] | undefined;
             let reason: string | undefined;
+            let capabilityFailure: string | undefined;
             let available = false;
             let canDeleteEmpty = false;
             let canDelete = false;
@@ -73,9 +76,12 @@ export function useSidebarExecutionSets(
               }
             } catch (error) {
               // 中文依据：旧 Host 不支持能力协商属于不可用，已协商成功后的读取失败才归属具体项目。
-              if (available) reason = error instanceof Error ? error.message : String(error);
+              const message = error instanceof Error ? error.message : String(error);
+              if (available) reason = message;
+              else capabilityFailure = message;
             }
             if (tickets.current.get(key) !== token) return;
+            completedReads.current.set(key, service);
             if (available) capabilityOwners.current.set(key, service);
             else capabilityOwners.current.delete(key);
             setEmptyDeletion((previous) => [
@@ -95,6 +101,12 @@ export function useSidebarExecutionSets(
                 Object.entries(previous).filter(([item]) => current.has(item) && item !== key),
               );
               if (reason) next[key] = reason;
+              return next;
+            });
+            setCapabilityFailures((previous) => {
+              const next = { ...previous };
+              if (capabilityFailure) next[key] = capabilityFailure;
+              else delete next[key];
               return next;
             });
             setEntries((previous) => [
@@ -181,6 +193,8 @@ export function useSidebarExecutionSets(
                   ...(parsed.data.deletedAt ? [] : [{ snapshot: parsed.data, origin }]),
                 ];
               });
+              // 单条事件可以使在途列表过期，但它不能证明整个项目的候选已读完。
+              if (completedReads.current.get(key) !== service) void refresh(key);
             }),
           );
         })
@@ -192,7 +206,7 @@ export function useSidebarExecutionSets(
       active = false;
       subscriptions.forEach((subscription) => subscription.dispose());
     };
-  }, [projects, lookup]);
+  }, [projects, lookup, refresh]);
   // 中文依据：catalog 会回写 Context；能力投影必须缓存，否则新数组会触发 catalog 更新回环。
   const currentSupported = useMemo(
     () =>
@@ -209,6 +223,10 @@ export function useSidebarExecutionSets(
     failures,
     loading,
     supported: currentSupported,
+    capabilityFailures,
+    hasRead: (key: string) =>
+      completedReads.current.has(key) &&
+      completedReads.current.get(key) === lookup.get(key)?.services.projectExecutionSetService,
     emptyDeletion: emptyDeletion.filter((key) => currentSupported.includes(key)),
     deletion: deletion.filter((key) => currentSupported.includes(key)),
     deletedReferences,

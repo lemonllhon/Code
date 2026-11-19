@@ -331,6 +331,7 @@ export interface AppSettings {
   autoGenerateGitCommitMessage?: boolean;
   /** 新会话执行位置默认值；已有会话沿持久绑定恢复。 */
   defaultSessionExecutionMode?: import("./worktreePolicy.js").SessionExecutionMode;
+  defaultSessionExecutionPriority?: import("./worktreePolicy.js").DraftExecutionLocation[];
   /** 新会话模型组合默认值；null 使用既有 Recent/Host 推荐初始化。 */
   defaultSessionModelSelection?: import("./model-selection.js").ModelSelection | null;
   /** 新会话审批默认值；已有会话及手动草稿不随设置更新。 */
