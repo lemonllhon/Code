@@ -12,11 +12,18 @@ import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { ModelProviderSection } from "@/settings/ModelProviderSection.js";
+import { SettingsPage } from "@/SettingsPage.js";
+import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
+import { StoreProvider } from "@/store/StoreProvider.js";
+import { TabStoreProvider } from "@/store/TabStoreProvider.js";
 import { ConfirmDialogHost } from "@/ConfirmDialog.js";
 import { applyTheme } from "@/useTheme.js";
 import { fixture, PROVIDER_ID } from "./model-provider-settings-service.js";
 import { privacyObservationRequests } from "./provider-privacy-observations.js";
+import { platform as layoutPlatform, services as layoutServices } from "./mobile-layout-data.js";
 
+const params = new URLSearchParams(location.search);
+const settingsShell = params.get("settingsShell");
 const key = "lcode-test-provider-global-policy";
 let settings = appSettingsSchema.parse(JSON.parse(sessionStorage.getItem(key) ?? "{}"));
 let reads = 0;
@@ -44,6 +51,7 @@ const metric = {
   avgDurationMs: 2000,
 };
 const services = {
+  ...(settingsShell ? layoutServices : {}),
   providerSettingsService: fixture.service,
   settingService: {
     async get() {
@@ -81,7 +89,7 @@ const services = {
       sessionStorage.setItem(key, JSON.stringify(settings));
     },
   },
-  broadcastService: { send: async () => {} },
+  broadcastService: { ...layoutServices.broadcastService, send: async () => {} },
   lcodeAgentService: { syncAppRuntimePreferences: async () => {} },
   usageStatsService: {
     async getProviderUsageSnapshot(request: { range: "24h" | "7d" | "30d"; providerId?: string }) {
@@ -188,7 +196,6 @@ Object.assign(window, {
     releaseUsage: () => releaseUsage?.(),
   },
 });
-const params = new URLSearchParams(location.search);
 const alternateServices = {
   ...services,
   settingService: {
@@ -212,20 +219,39 @@ function HostServices({ children }: { children: ReactNode }) {
   );
 }
 applyTheme((params.get("theme") ?? "zai-dark") as Parameters<typeof applyTheme>[0]);
+if (settingsShell) {
+  localStorage.setItem("lcode-theme", params.get("theme") ?? "zai-dark");
+  setPendingSettingsSection("modelProvider");
+}
 if (params.get("font"))
   document.documentElement.style.setProperty("--ui-font-size", params.get("font")! + "px");
 createRoot(document.getElementById("root")!).render(
   <PlatformProvider
     platform={
-      { openExternal: async () => {}, syncAppSettings: () => {} } as unknown as IPlatformService
+      {
+        ...layoutPlatform,
+        openExternal: async () => {},
+        syncAppSettings: () => {},
+      } as IPlatformService
     }
   >
     <HostServices>
       <LCodeIntlProvider initialLocale={params.get("locale") === "en-US" ? "en-US" : "zh-CN"}>
         <TooltipProvider>
-          <main className="h-dvh min-w-0 overflow-auto bg-background p-3 text-foreground">
-            <ModelProviderSection workspacePath="/fixture/provider-management" />
-          </main>
+          {settingsShell ? (
+            <StoreProvider broadcastService={services.broadcastService}>
+              <TabStoreProvider>
+                <SettingsPage
+                  isDesktop={settingsShell === "desktop"}
+                  isWindowsDesktop={settingsShell === "desktop"}
+                />
+              </TabStoreProvider>
+            </StoreProvider>
+          ) : (
+            <main className="h-dvh min-w-0 overflow-auto bg-background p-3 text-foreground">
+              <ModelProviderSection workspacePath="/fixture/provider-management" />
+            </main>
+          )}
           <ConfirmDialogHost />
         </TooltipProvider>
       </LCodeIntlProvider>

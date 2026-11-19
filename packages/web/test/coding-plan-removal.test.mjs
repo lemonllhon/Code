@@ -26,9 +26,12 @@ test(
             .locator('[data-testid^="model-provider-template-item"]')
             .filter({ hasText: label })
             .click();
+          await page.getByRole("tab", { name: "Connections", exact: true }).click();
           await page.getByRole("button", { name: /^Manage API keys/ }).click();
           const dialog = page.getByRole("dialog");
-          await dialog.getByRole("button", { name: "Add key", exact: true }).click();
+          await dialog
+            .getByRole("button", { name: "Add at least one API key.", exact: true })
+            .click();
           await dialog
             .getByLabel("API Key 1", { exact: true })
             .fill("FIXTURE_ONLY_NOT_A_REAL_API_KEY");

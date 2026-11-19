@@ -5,8 +5,8 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 const readControlStyle = (control) =>
   control.evaluate((element) => {
     const { borderColor, borderRadius, fontSize, minHeight } = getComputedStyle(element);
-    const { x, width, height } = element.getBoundingClientRect();
-    return { borderColor, borderRadius, fontSize, minHeight, x, width, height };
+    const { y, width, height } = element.getBoundingClientRect();
+    return { borderColor, borderRadius, fontSize, minHeight, y, width, height };
   });
 
 test(
@@ -14,13 +14,26 @@ test(
   { timeout: 120_000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
-    for (const { width, locale, theme, manageApiKey, manageHeaders, copy } of [
+    for (const {
+      width,
+      height,
+      shell,
+      locale,
+      theme,
+      manageApiKey,
+      manageHeaders,
+      cancel,
+      copy,
+    } of [
       {
         width: 1280,
+        height: 700,
+        shell: "desktop",
         locale: "zh-CN",
         theme: "sepia-light",
         manageApiKey: /^管理 API Key/u,
         manageHeaders: "管理请求头",
+        cancel: "取消",
         copy: [
           "添加供应商",
           "创建自定义供应商",
@@ -36,11 +49,14 @@ test(
         ],
       },
       {
-        width: 390,
+        width: 320,
+        height: 620,
+        shell: "web",
         locale: "en-US",
         theme: "zai-dark",
         manageApiKey: /^Manage API keys/u,
         manageHeaders: "Manage request headers",
+        cancel: "Cancel",
         copy: [
           "Add provider",
           "Create custom provider",
@@ -69,10 +85,10 @@ test(
         remove,
         picker,
       ] = copy;
-      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const page = await browser.newPage({ viewport: { width, height } });
       page.setDefaultTimeout(12_000);
       await page.goto(
-        `http://127.0.0.1:${port}/test/fixtures/provider-management.html?locale=${locale}&theme=${theme}`,
+        `http://127.0.0.1:${port}/test/fixtures/provider-management.html?locale=${locale}&theme=${theme}&settingsShell=${shell}`,
       );
       await page.getByRole("button", { name: addProvider, exact: true }).click();
       await page.getByRole("tab", { name: "API", exact: true }).click();
@@ -81,21 +97,36 @@ test(
       await management.getByRole("heading", { name: provider, exact: true }).waitFor();
       const id = await management.getAttribute("data-provider-id");
       const headerControl = management.getByRole("button", { name: manageHeaders, exact: true });
-      const openHeaders = async () => {
+      const outer = page.locator("[data-settings-panel-frame] main");
+      const detail = page.locator("[data-model-provider-detail-scroll]");
+      const dialog = page.getByRole("dialog", { name: manageHeaders, exact: true });
+      const addHeader = dialog.getByRole("button", { name: add, exact: true });
+      const names = dialog.getByRole("textbox", { name, exact: true });
+      const values = dialog.getByRole("textbox", { name: value, exact: true });
+      const saveHeaders = dialog.getByRole("button", { name: save, exact: true });
+      const removeHeaders = dialog.getByRole("button", { name: remove, exact: true });
+      const openConnection = async () => {
         await management.getByRole("tab", { name: connection, exact: true }).click();
+        assert.ok(
+          await outer.evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+          "provider shell must fit without an outer vertical scrollbar",
+        );
+        assert.equal(
+          await management
+            .getByRole("tablist")
+            .evaluate((el) => getComputedStyle(el.parentElement).overflowY),
+          "hidden",
+        );
         const keyControl = management.getByRole("button", { name: manageApiKey });
         assert.deepEqual(await readControlStyle(headerControl), await readControlStyle(keyControl));
+        const keyBox = await keyControl.boundingBox();
+        const headerBox = await headerControl.boundingBox();
+        assert.ok(keyBox.x + keyBox.width < headerBox.x);
         await management.getByText(section, { exact: true }).waitFor({ state: "visible" });
-        assert.equal(await headerControl.getAttribute("aria-expanded"), "false");
+      };
+      const openHeaders = async () => {
         await headerControl.press("Enter");
-        assert.equal(await headerControl.getAttribute("aria-expanded"), "true");
-        // 等待展开动画放出整块编辑区，再点击可能随高度变化移动的操作按钮。
-        await headerControl.evaluate(async (button) => {
-          const panel = document.getElementById(button.getAttribute("aria-controls"));
-          await Promise.all(
-            panel.getAnimations({ subtree: true }).map((animation) => animation.finished),
-          );
-        });
+        await dialog.waitFor();
       };
       const waitForHeaders = (expected) =>
         page.waitForFunction(
@@ -107,12 +138,34 @@ test(
           },
           { id, expected },
         );
-      const addHeader = management.getByRole("button", { name: add, exact: true });
-      const names = management.getByRole("textbox", { name, exact: true });
-      const values = management.getByRole("textbox", { name: value, exact: true });
-      const saveHeaders = management.getByRole("button", { name: save, exact: true });
-      const removeHeaders = management.getByRole("button", { name: remove, exact: true });
+      await openConnection();
+      await headerControl.focus();
+      const scrollBefore = await detail.evaluate((el) => el.scrollTop);
       await openHeaders();
+      for (let index = 0; index < 22; index++) await addHeader.click();
+      const body = dialog.locator("[data-slot=dialog-body]");
+      const footer = dialog.locator("[data-slot=dialog-footer]");
+      assert.ok(await body.evaluate((el) => el.scrollHeight > el.clientHeight));
+      const footerBeforeScroll = await footer.boundingBox();
+      await body.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      const bodyBox = await body.boundingBox();
+      await page.mouse.move(bodyBox.x + bodyBox.width / 2, bodyBox.y + bodyBox.height / 2);
+      await page.mouse.wheel(0, 400);
+      await page.waitForFunction(
+        () => document.querySelector("[data-slot=dialog-body]").scrollTop > 0,
+      );
+      assert.deepEqual(await footer.boundingBox(), footerBeforeScroll);
+      await dialog.getByRole("button", { name: cancel, exact: true }).click();
+      await dialog.waitFor({ state: "detached" });
+      await page.waitForFunction(
+        () => document.activeElement?.getAttribute("aria-haspopup") === "dialog",
+      );
+      assert.equal(await headerControl.evaluate((el) => document.activeElement === el), true);
+      assert.equal(await detail.evaluate((el) => el.scrollTop), scrollBefore);
+      await openHeaders();
+      assert.equal(await names.count(), 0, "closing discards unsaved rows");
       await addHeader.click();
       await names.first().fill("User-Agent");
       await values.first().fill("fixture-client/1.0");
@@ -131,6 +184,7 @@ test(
       await values.last().fill("enabled");
       await saveHeaders.click();
       await waitForHeaders({ "User-Agent": "fixture-client/1.0", "X-Fixture": "enabled" });
+      await dialog.waitFor({ state: "detached" });
 
       await page.reload();
       await management.waitFor();
@@ -142,6 +196,7 @@ test(
         await page.getByRole("combobox", { name: picker, exact: true }).click();
         await page.getByRole("option", { name: provider, exact: true }).click();
       }
+      await openConnection();
       await openHeaders();
       assert.deepEqual(
         await values.all().then((rows) => Promise.all(rows.map((row) => row.inputValue()))),
@@ -151,6 +206,8 @@ test(
       await removeHeaders.last().click();
       await saveHeaders.click();
       await waitForHeaders({ "User-Agent": "fixture-client/2.0" });
+      await dialog.waitFor({ state: "detached" });
+      await openHeaders();
       await removeHeaders.first().click();
       await saveHeaders.click();
       await waitForHeaders({});

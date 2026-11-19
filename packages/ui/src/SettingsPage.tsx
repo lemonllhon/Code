@@ -1252,13 +1252,19 @@ export function SettingsPage({
                       />
                     </div>
                   </div>
-                  <main className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+                  <main
+                    className={cn(
+                      "min-h-0 min-w-0 flex-1 overflow-y-auto",
+                      activeSection !== "modelProvider" && "[scrollbar-gutter:stable]",
+                    )}
+                  >
                     <div
                       className={cn(
                         SETTINGS_FRAME_CONTENT_CLASSNAME,
                         "flex flex-col",
                         activeSection === "appearance" ? "gap-3" : "gap-8",
-                        activeSection === "modelProvider" && "max-w-none",
+                        // 供应商分栏自行预留底部空间，叠加通用 padding 会撑出第二条滚动条。
+                        activeSection === "modelProvider" && "max-w-none pb-0 lg:pb-0",
                         isMacDesktop && "pt-0",
                         // isWindowsDesktop && "pt-12",
                       )}

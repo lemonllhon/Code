@@ -3966,6 +3966,7 @@ const zhCN: Record<string, string> = {
   "settings.modelProvider.requestHeaders.add": "添加请求头",
   "settings.modelProvider.requestHeaders.remove": "移除请求头",
   "settings.modelProvider.requestHeaders.save": "保存请求头",
+  "settings.modelProvider.requestHeaders.saveFailed": "请求头保存失败，请重试。",
   "settings.modelProvider.requestHeaders.invalidName": "请输入有效的 HTTP 请求头名称。",
   "settings.modelProvider.requestHeaders.duplicateName": "请求头名称重复，名称不区分大小写。",
   "settings.modelProvider.requestHeaders.invalidValue": "请输入有效的单行 HTTP 请求头值。",

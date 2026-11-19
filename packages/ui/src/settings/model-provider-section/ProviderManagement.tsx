@@ -84,7 +84,8 @@ export function ProviderManagement({
               {status}
             </span>
           </div>
-          <div className="min-w-0 overflow-x-auto">
+          {/* overflow-x-auto 会隐式开启纵向滚动，标签的绝对定位指示器可撑出几像素溢出。 */}
+          <div className="min-w-0 overflow-x-auto overflow-y-hidden">
             <TabsList className="min-w-max" aria-label={m("provider")}>
               {["overview", "connection", "models", "policy", "diagnostics"].map((v) => (
                 <TabsTrigger key={v} value={v} className="px-2 text-ui-caption">

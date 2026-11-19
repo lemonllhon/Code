@@ -19,7 +19,8 @@ export function useModelSettingsAvailableHeight() {
         : innerHeight;
       const height = Math.max(
         MIN_PANEL_HEIGHT,
-        bottom - panel.getBoundingClientRect().top - BOTTOM_CLEARANCE,
+        // 从已滚动的设置分区切入时按未滚动位置测量，避免把旧 scrollTop 当成额外高度。
+        bottom - panel.getBoundingClientRect().top - (container?.scrollTop ?? 0) - BOTTOM_CLEARANCE,
       );
       const value = `${height}px`;
       if (panel.style.getPropertyValue("--model-settings-height") !== value)

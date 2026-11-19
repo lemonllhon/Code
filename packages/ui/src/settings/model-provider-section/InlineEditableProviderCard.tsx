@@ -910,28 +910,29 @@ export function InlineEditableProviderCard({
         )}
 
         {isApiKeyProvider && !hideConnectionSettings ? (
-          <ProviderApiKeySection
-            providerId={provider.providerId}
-            apiKeys={getProviderFormApiKeys(provider)}
-            apiKeySummary={provider.apiKeySummary}
-            apiKeysOmitted={provider.apiKeysOmitted}
-            readOnly={readOnlyEndpoints}
-            presetApiKeyUrl={presetApiKeyUrl}
-            onOpenPresetApiKey={onOpenPresetApiKey}
-            onSaveApiKeys={handleSaveApiKeys}
-            onProbeApiKeys={(keyIds, options) => {
-              if (!onProbeApiKeys) throw new Error("当前设置入口未装配 API Key 检测能力");
-              return onProbeApiKeys(provider.providerId, keyIds, options);
-            }}
-          />
-        ) : null}
-
-        {isApiKeyProvider && !hideConnectionSettings && !readOnlyEndpoints ? (
-          <ProviderRequestHeadersSection
-            key={provider.providerId}
-            headers={provider.config.api?.headers}
-            onSave={handleSaveHeaders}
-          />
+          <div className={readOnlyEndpoints ? "grid gap-y-1" : "grid grid-cols-2 gap-x-3 gap-y-1"}>
+            <ProviderApiKeySection
+              providerId={provider.providerId}
+              apiKeys={getProviderFormApiKeys(provider)}
+              apiKeySummary={provider.apiKeySummary}
+              apiKeysOmitted={provider.apiKeysOmitted}
+              readOnly={readOnlyEndpoints}
+              presetApiKeyUrl={presetApiKeyUrl}
+              onOpenPresetApiKey={onOpenPresetApiKey}
+              onSaveApiKeys={handleSaveApiKeys}
+              onProbeApiKeys={(keyIds, options) => {
+                if (!onProbeApiKeys) throw new Error("当前设置入口未装配 API Key 检测能力");
+                return onProbeApiKeys(provider.providerId, keyIds, options);
+              }}
+            />
+            {!readOnlyEndpoints ? (
+              <ProviderRequestHeadersSection
+                key={provider.providerId}
+                headers={provider.config.api?.headers}
+                onSave={handleSaveHeaders}
+              />
+            ) : null}
+          </div>
         ) : null}
 
         {hideModels ? null : (

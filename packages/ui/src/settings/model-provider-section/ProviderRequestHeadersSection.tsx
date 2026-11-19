@@ -1,11 +1,16 @@
 import { useRef, useState } from "react";
-import { ChevronDown, List, Plus, X } from "lucide-react";
+import { List, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible.js";
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog.js";
 import { Input } from "@/components/ui/input.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
@@ -16,6 +21,7 @@ interface HeaderRow {
 }
 
 type HeaderIssue = "invalidName" | "duplicateName" | "invalidValue";
+type EditorError = { rowId: number; issue: HeaderIssue } | { rowId?: never; issue: "saveFailed" };
 
 function parseHeaderRows(
   rows: readonly HeaderRow[],
@@ -47,8 +53,9 @@ export function ProviderRequestHeadersSection({
   onSave: (headers: Readonly<Record<string, string>>) => Promise<void>;
 }) {
   const { intl } = useLCodeIntl();
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<HeaderRow[]>();
-  const [error, setError] = useState<{ rowId: number; issue: HeaderIssue }>();
+  const [error, setError] = useState<EditorError>();
   const [saving, setSaving] = useState(false);
   const nextRowId = useRef(1);
   const rows =
@@ -62,98 +69,116 @@ export function ProviderRequestHeadersSection({
     setError(undefined);
   }
 
+  function close() {
+    setOpen(false);
+    setDraft(undefined);
+    setError(undefined);
+  }
+
   async function save() {
     const result = parseHeaderRows(rows);
     if ("issue" in result) {
       setError(result);
       return;
     }
+    setError(undefined);
     setSaving(true);
     try {
       await onSave(result.headers);
-      setDraft(undefined);
+      close();
     } catch {
-      // 保存反馈由供应商详情统一展示，失败时保留编辑中的输入。
+      // 模态遮罩会挡住详情反馈；保存失败要在弹框内可见并保留草稿。
+      setError({ issue: "saveFailed" });
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <Collapsible className="min-w-0">
-      <div className="mb-1 text-ui-base text-foreground-subtle">{message("title")}</div>
-      <CollapsibleTrigger asChild>
-        <Button type="button" variant="outline" className="w-full justify-between">
-          <span className="inline-flex items-center gap-2">
+    <div className="row-span-2 grid min-w-0 grid-rows-subgrid">
+      <div className="text-ui-base text-foreground-subtle">{message("title")}</div>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (saving) return;
+          if (next) setOpen(true);
+          else close();
+        }}
+      >
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full min-w-0 justify-start gap-2 text-left whitespace-normal"
+          >
             <List className="size-4" aria-hidden="true" />
             {message("manage")}
-          </span>
-          <ChevronDown
-            className="size-4 text-foreground-subtle group-aria-expanded/button:rotate-180"
-            aria-hidden="true"
-          />
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        {/* 行距需要加在动画层内部，直接加在 CollapsibleContent 只会匹配单个包装层。 */}
-        <div className="space-y-2 pt-2">
-          {rows.map((row) => (
-            <div
-              key={row.id}
-              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-            >
-              <Input
-                aria-label={message("name")}
-                aria-invalid={error?.rowId === row.id && error.issue !== "invalidValue"}
-                placeholder="User-Agent"
-                autoComplete="off"
-                spellCheck={false}
-                disabled={saving}
-                value={row.name}
-                onChange={(event) =>
-                  update(
-                    rows.map((item) =>
-                      item.id === row.id ? { ...item, name: event.target.value } : item,
-                    ),
-                  )
-                }
-              />
-              <Input
-                className="col-start-1 row-start-2 sm:col-start-2 sm:row-start-1"
-                aria-label={message("value")}
-                aria-invalid={error?.rowId === row.id && error.issue === "invalidValue"}
-                placeholder={message("value")}
-                autoComplete="off"
-                spellCheck={false}
-                disabled={saving}
-                value={row.value}
-                onChange={(event) =>
-                  update(
-                    rows.map((item) =>
-                      item.id === row.id ? { ...item, value: event.target.value } : item,
-                    ),
-                  )
-                }
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="col-start-2 row-start-1 text-destructive sm:col-start-3"
-                aria-label={message("remove")}
-                disabled={saving}
-                onClick={() => update(rows.filter((item) => item.id !== row.id))}
+          </Button>
+        </DialogTrigger>
+        <DialogContent
+          aria-describedby={undefined}
+          className="flex flex-col overflow-hidden sm:max-w-2xl"
+        >
+          <DialogHeader>
+            <DialogTitle>{message("manage")}</DialogTitle>
+          </DialogHeader>
+          <DialogBody className="space-y-2">
+            {rows.map((row) => (
+              <div
+                key={row.id}
+                className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
               >
-                <X className="size-4" aria-hidden="true" />
-              </Button>
-            </div>
-          ))}
-          {error ? (
-            <p role="alert" className="text-ui-caption text-destructive">
-              {message(error.issue)}
-            </p>
-          ) : null}
-          <div className="flex flex-wrap gap-2">
+                <Input
+                  aria-label={message("name")}
+                  aria-invalid={error?.rowId === row.id && error.issue !== "invalidValue"}
+                  placeholder="User-Agent"
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={saving}
+                  value={row.name}
+                  onChange={(event) =>
+                    update(
+                      rows.map((item) =>
+                        item.id === row.id ? { ...item, name: event.target.value } : item,
+                      ),
+                    )
+                  }
+                />
+                <Input
+                  className="col-start-1 row-start-2 sm:col-start-2 sm:row-start-1"
+                  aria-label={message("value")}
+                  aria-invalid={error?.rowId === row.id && error.issue === "invalidValue"}
+                  placeholder={message("value")}
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={saving}
+                  value={row.value}
+                  onChange={(event) =>
+                    update(
+                      rows.map((item) =>
+                        item.id === row.id ? { ...item, value: event.target.value } : item,
+                      ),
+                    )
+                  }
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="col-start-2 row-start-1 text-destructive sm:col-start-3"
+                  aria-label={message("remove")}
+                  disabled={saving}
+                  onClick={() => update(rows.filter((item) => item.id !== row.id))}
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Button>
+              </div>
+            ))}
+            {error ? (
+              <p role="alert" className="text-ui-caption text-destructive">
+                {message(error.issue)}
+              </p>
+            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -164,14 +189,19 @@ export function ProviderRequestHeadersSection({
               <Plus className="size-4" aria-hidden="true" />
               {message("add")}
             </Button>
-            {draft ? (
-              <Button type="button" size="sm" disabled={saving} onClick={() => void save()}>
-                {message("save")}
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={saving}>
+                {intl.formatMessage({ id: "common.cancel" })}
               </Button>
-            ) : null}
-          </div>
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+            </DialogClose>
+            <Button type="button" disabled={saving || !draft} onClick={() => void save()}>
+              {message("save")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

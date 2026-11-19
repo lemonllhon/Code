@@ -327,8 +327,8 @@ export function ProviderApiKeySection({
   );
 
   return (
-    <div>
-      <div className="mb-1 flex items-center justify-between gap-2">
+    <div className="row-span-2 grid min-w-0 grid-rows-subgrid">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2">
         <label className="block text-ui-base text-foreground-subtle">
           {intl.formatMessage({ id: "settings.modelProvider.apiKey" })}
         </label>
@@ -339,11 +339,11 @@ export function ProviderApiKeySection({
       <Button
         type="button"
         variant="outline"
-        className="w-full justify-between"
+        className="w-full min-w-0 flex-wrap justify-between gap-x-2 text-left whitespace-normal"
         disabled={readOnly}
         onClick={() => setManagerOpen(true)}
       >
-        <span className="inline-flex items-center gap-2">
+        <span className="inline-flex min-w-0 items-center gap-2">
           <KeyRoundIcon className="size-4" />
           {intl.formatMessage({ id: "settings.modelProvider.apiKeyManager.title" })}
         </span>

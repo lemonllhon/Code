@@ -4229,6 +4229,8 @@ const enUS: Record<string, string> = {
   "settings.modelProvider.requestHeaders.add": "Add header",
   "settings.modelProvider.requestHeaders.remove": "Remove header",
   "settings.modelProvider.requestHeaders.save": "Save headers",
+  "settings.modelProvider.requestHeaders.saveFailed":
+    "Could not save the request headers. Try again.",
   "settings.modelProvider.requestHeaders.invalidName": "Enter a valid HTTP header name.",
   "settings.modelProvider.requestHeaders.duplicateName":
     "Header names must be unique, regardless of capitalization.",
