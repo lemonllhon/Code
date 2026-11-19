@@ -6,6 +6,18 @@
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v3.26.4 历史助手旁白上下文隔离发行（2026-11-19）
+
+- 根 `package.json` 的桌面版本由 `3.26.3` 更新为 `3.26.4`（补丁版本）。
+- 发行包含 `v3.26.3` 之后、尚未推送到 `origin/main` 的全部 1 个提交（范围合计 28 文件、+922/-98）：`24ba9790` 将历史助手旁白折叠并隔离为独立段落索引，避免其污染实时模型上下文与记忆召回的可信来源，并为该边界补充回归测试与规格说明。
+- 提交内验证：`pnpm lint` 0 warning/0 error（4885 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5682 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）223 项中 220 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过，`verify:release-inputs --source=HEAD` 为 `3103 inputs verified; 19 recorded material gaps retained`。
+- 本版范围未触及内嵌 OAuth Worker 的输入（`worker.mjs`、vendor 源、manifest、构建脚本均未变化）；连续两次重建仍得到 `Embedded plugin worker: 2884158 bytes`、git blob `4e72a5f4…`，与 HEAD 已提交产物逐字节一致，工作树保持干净，本版无需提交 `worker-source.ts`。
+- 版本升级后库存差异只应为根 manifest 摘要随版本字段变化（`package.json` 哈希 `2d0d1a80… → 新值`）；库存条目数、Worker 产物哈希与其余包版本／复制组件／原生归档计数保持不变，超出此范围的差异须停下核对。
+- 新建附注 tag `v3.26.4`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。本版分支推送携带 `v3.26.3` 发行提交 `0eca7dbf` 之后的 1 个提交；不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.26.3 Antigravity CLI 自动下载与 OAuth 代理热更新发行（2026-11-18）
 
 - 根 `package.json` 的桌面版本由 `3.26.2` 更新为 `3.26.3`（补丁版本）。
