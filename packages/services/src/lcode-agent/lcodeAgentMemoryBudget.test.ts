@@ -193,6 +193,50 @@ test("dispose during memory admission releases the reservation without spawning"
   assert.deepEqual(manager.listOwnedWorkspaceTargets(), []);
 });
 
+test("startup preparation runs within the existing recovery and memory admission boundaries", async (t) => {
+  const firstAdmission = Promise.withResolvers<void>();
+  const launchStarted = Promise.withResolvers<void>();
+  const readEnvironment = Promise.withResolvers<void>();
+  const releaseEnvironment = Promise.withResolvers<void>();
+  const steps: string[] = [];
+  t.mock.method(runtimeMemoryBudget, "acquire", async () => {
+    steps.push("budget");
+    throw new Error("fixture memory refusal");
+  });
+  const manager = new LCodeAgentProcessManager({
+    commandResolver: () => {
+      launchStarted.resolve();
+      return commandResolver();
+    },
+    waitForSpawnAdmission: async () => {
+      steps.push("admission");
+      await firstAdmission.promise;
+    },
+    resolveSpawnEnv: async () => {
+      steps.push("env");
+      readEnvironment.resolve();
+      await releaseEnvironment.promise;
+      return {};
+    },
+  });
+  const starting = assert.rejects(manager.getClient(workspace), /fixture memory refusal/);
+  await launchStarted.promise;
+  const beforeFirstAdmission = [...steps];
+  firstAdmission.resolve();
+  await readEnvironment.promise;
+  const duringPreparation = [...steps];
+  releaseEnvironment.resolve();
+  try {
+    await starting;
+    assert.ok(!beforeFirstAdmission.includes("env"));
+    assert.deepEqual(duringPreparation, ["admission", "env"]);
+    assert.deepEqual(steps, ["admission", "env", "admission", "budget"]);
+    assert.deepEqual(manager.listOwnedWorkspaceTargets(), []);
+  } finally {
+    await manager.disposeAllAndWait();
+  }
+});
+
 test("spawn failure releases its lease so a later request can retry", async (t) => {
   const reservations = new Set<symbol>();
   t.mock.method(runtimeMemoryBudget, "acquire", async () => {

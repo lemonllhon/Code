@@ -24,16 +24,6 @@ interface ConversationMaterializationSource {
 }
 
 interface PersistedConversationMaterializationStore {
-  getSession(sessionId: import("@lcode/contracts").SessionId): Promise<{
-    title?: string;
-    revert?: {
-      branchCutAfterMessageID?: import("@lcode/contracts").MessageId;
-      branchGeneration?: number;
-      createdMessageID?: import("@lcode/contracts").MessageId;
-      keptMessageIDs?: import("@lcode/contracts").MessageId[];
-      targetMessageID?: import("@lcode/contracts").MessageId;
-    };
-  } | null>;
   messages(input: { sessionID: import("@lcode/contracts").SessionId }): Promise<MessageWithParts[]>;
   readTarget(input: {
     sessionID: import("@lcode/contracts").SessionId;
@@ -54,6 +44,7 @@ interface PersistedConversationMaterializationStore {
 export async function loadPersistedConversationMaterialization(input: {
   memoryEvents: readonly SessionEvent[];
   persistedMessages?: MessageWithParts[];
+  session?: Pick<import("@lcode/contracts").SessionInfo, "title" | "revert"> | null;
   sessionId: string;
   store?: PersistedConversationMaterializationStore;
   workspaceEventsFromEntries?: (
@@ -71,8 +62,8 @@ export async function loadPersistedConversationMaterialization(input: {
     };
   }
   const sessionID = input.sessionId as import("@lcode/contracts").SessionId;
-  const [session, allMessages, target, entries] = await Promise.all([
-    input.store.getSession(sessionID),
+  const { session } = input;
+  const [allMessages, target, entries] = await Promise.all([
     input.persistedMessages ?? input.store.messages({ sessionID }),
     input.store.readTarget({ sessionID }),
     input.store.sessionEntries ? input.store.sessionEntries({ sessionID }) : Promise.resolve([]),

@@ -1191,22 +1191,29 @@ export class LCodeAgentProcessManager {
       throw admissionSignal.reason ?? new Error("LCode agent process start was cancelled.");
     }
     const effectiveCommand = wrapLCodeAgentCommandWithStdioTapDevProxy(command, workspaceKey);
-    const agentEntrySha256 = await readAgentEntrySha256(command);
+
+    // Helper recovery 可能在 command resolve 期间开始；先等待一次，确保 env 使用恢复后的凭据。
+    await this.waitForSpawnAdmission?.({ ...params, workspaceKey, signal: admissionSignal });
+    admissionSignal.throwIfAborted();
+
+    // 摘要、路径探测和环境配置各有独立来源。串行等待会把冷启动的磁盘和设置读取耗时叠加。
+    const preparationStartedAt = Date.now();
+    const [agentEntrySha256, spawnPreflight, resolvedSpawnEnv] = await Promise.all([
+      readAgentEntrySha256(command),
+      buildLCodeAgentSpawnPreflight(effectiveCommand, params.workspacePath, this.spawnFallbackCwd),
+      this.resolveSpawnEnv?.({ ...params, workspaceKey }),
+    ]);
+    // 设置页代理等环境覆盖继承的同名变量，部署命令的 env 仍有最高优先级。
+    const spawnEnv = resolvedSpawnEnv ?? {};
     log("LCode agent command resolved", {
       workspaceKey,
       command: command.command,
       effectiveCommand: effectiveCommand.command,
       resolveCommandDurationMs,
       agentEntrySha256,
+      preparationDurationMs: Date.now() - preparationStartedAt,
     });
 
-    // Helper recovery 可能在 command resolve 期间开始；先等待一次，确保 env 解析使用
-    // recovery 后的 broker 凭据，而不是把旧状态带到 spawn 边界。
-    await this.waitForSpawnAdmission?.({ ...params, workspaceKey, signal: admissionSignal });
-
-    // 设置页代理等运行时 env 在 process.env 之后合入（覆盖继承的同名 shell 变量），
-    // 但仍让 command.env（部署特定）保持最高优先级。
-    const spawnEnv = (await this.resolveSpawnEnv?.({ ...params, workspaceKey })) ?? {};
     if (this.disposed) {
       // app 正在关闭时，启动中的 warmup 可能刚完成 command/env resolve。
       // 这时继续 spawn 会绕过 disposeAllAndWait 的快照，重新制造一个无人托管的 agent 进程。
@@ -1217,12 +1224,6 @@ export class LCodeAgentProcessManager {
       // 不能继续 spawn 并写回进程池，否则新配置会被旧 agent 覆盖。
       throw new Error("LCode agent process start was cancelled.");
     }
-    // cwd 探测也让出事件循环，必须放在最终 admission 与销毁/代际检查之前。
-    const spawnPreflight = await buildLCodeAgentSpawnPreflight(
-      effectiveCommand,
-      params.workspacePath,
-      this.spawnFallbackCwd,
-    );
     admissionSignal.throwIfAborted();
     // env resolve 本身是异步的，恢复屏障可能在这段时间重新关闭；必须在 spawn 前
     // 再等待并复查代际，不能只依赖第一次 admission。

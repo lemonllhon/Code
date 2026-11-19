@@ -162,11 +162,11 @@ export function createV4HydrationHost(
         workspaceEventsFromEntries: reader.workspaceEventsFromEntries,
         memoryEvents: events,
         persistedMessages,
+        session: reader.stored,
         sessionId,
         ...(store
           ? {
               store: {
-                getSession: (id) => store.getSession(id),
                 messages: (input) => store.messages(input),
                 readTarget: (input) => store.readTarget(input),
                 ...(store.sessionEntries
@@ -186,7 +186,7 @@ export function createV4HydrationHost(
       // transcript 为正文权威时会压掉该事件，而 transcript 本身没有文件摘要字段。
       // workspace checkpoint + artifact 才是跨进程持久事实，这里按 user messageId
       // 重建摘要，再交给 transcript hydration 合成同构 ModelComplete。
-      const fileChangeSummariesByMessageId = await buildColdFileChangeSummaries({
+      const fileChanges = buildColdFileChangeSummaries({
         events: source.memoryEvents,
         messageIds: projectionMessages.map((message) => String(message.info.id)),
         readArtifact: async (snapshotRef) => reader.readArtifact(snapshotRef),
@@ -199,12 +199,23 @@ export function createV4HydrationHost(
             sessionId,
           }),
       });
-      // 冷恢复 transcript 不保存模型能力，旧 hydration 自行填 20 万；
-      // provider registry 已在 resume 前同步完成，应按恢复/退避后的当前模型精确取值。
-      const configuration = await reader.configuration(source.messages, source.memoryEvents);
+      // 文件摘要只读取本次水位的不可变 artifact，不能阻塞独立的配置和 usage 读取。
+      // 配置仍先于 usage 读取，按恢复/退避后的模型取容量。
+      const runtimeSeed = reader
+        .configuration(source.messages, source.memoryEvents)
+        .then(async (configuration) => ({
+          configuration,
+          contextUsage: await readSessionContextUsage(context, sessionId, source.messages),
+        }));
+      // 两支都在同一个 hydration lease 内收尾，失败也不能让下一次订阅接手时还有旧 artifact 读取。
+      const [fileResult, runtimeResult] = await Promise.allSettled([fileChanges, runtimeSeed]);
+      if (fileResult.status === "rejected") throw fileResult.reason;
+      if (runtimeResult.status === "rejected") throw runtimeResult.reason;
+      const fileChangeSummariesByMessageId = fileResult.value;
+      const { configuration, contextUsage } = runtimeResult.value;
       const contextWindow = configuration.contextWindow;
       const usageSeed = sessionUsageSeedFromRuntimeContextUsage(
-        await readSessionContextUsage(context, sessionId, source.messages),
+        contextUsage,
         contextWindow,
         source.messages,
         source.memoryEvents,

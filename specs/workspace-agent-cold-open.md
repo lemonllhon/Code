@@ -1,0 +1,54 @@
+# 本地工作区预热与历史会话冷打开
+
+## 产品规则
+
+- 启动仍只预热当前可见的有效本地工作区。切换项目沿用 workspace identity 单飞、现有保温与回收，保留无项目对话策略。预热不发送模型请求。
+- Host 启动 Agent 时，让入口摘要、启动目录探测和环境解析重叠。环境解析仍在首次启动准入之后执行。再次准入、stale generation 校验、内存租约和实际 spawn 的顺序保留，进程树和预算继续归 ProcessManager。
+- 工作区外观请求读取模式和斜杠命令目录，沿用工作流策略和自定义命令来源。账号同步仍由需要模型或模型投影的操作排队请求，与菜单读取解耦。
+- 打开目标会话时，Host 并行发起目标 Agent 取得和 tasks-index 思考等级提示读取。账号配置仍先于同一 client 的会话订阅；CLI 已持久的模型选择优先。索引失败沿原语义继续无提示订阅。各阶段计时记录该阶段的完整时长，重叠阶段不能相加代替总耗时。
+- CLI 冷投影沿既有会话 reader 的身份和源水位取数，复用本次 reader 已读的 session 元数据，避免第二次获取分支和标题字段。不可变文件快照摘要与配置及 usage 取数并行，保留配置先于 usage 查询及 usage 内部的持久事实和实时投影顺序。完成后继续原合并、子任务校验和首帧序列，未改数据库和 wire schema。
+
+## 所有者与时序
+
+```mermaid
+sequenceDiagram
+  participant R as Renderer
+  participant H as Host 会话服务
+  participant I as Host tasks-index
+  participant P as Host Agent ProcessManager
+  participant C as CLI 投影所有者
+  R->>H: 打开目标会话
+  par 启动或复用同身份 Agent
+    H->>P: getReadOnlyClient
+    P->>P: 初次准入后并行准备摘要、环境和目录
+    P->>P: 代际与预算校验后启动
+    P-->>H: 原有 client
+    H->>C: 等账号配置同步回执
+  and 独立读取会话提示
+    H->>I: getTaskMeta
+    I-->>H: 思考等级提示或缺省
+  end
+  H->>C: V4 会话订阅
+  C->>C: 按原水位读取持久和实时来源
+  par 不可变文件摘要
+    C->>C: checkpoint artifact
+  and 配置和 usage
+    C->>C: 原配置及 usage 读取顺序
+  end
+  C-->>R: 原 ACK 与首帧顺序
+```
+
+Desktop continuous 与手机 replayable 使用同一 Host 读顺序和 CLI 冷投影，仍按各自现有首帧、补放和断线恢复规则交付。路由继续绑定请求的 workspace identity 与 attachment；旧代失败继续沿现有重连或错误路径。
+
+## 验收
+
+- 确定性夹具阻塞 Agent 启动和账号配置，验证元数据可提前读取且订阅等两者，菜单读取无需账号就绪。验证同一路径下不同 workspace identity、索引失败降级和两种交付模式。
+- 验证启动准备并行仍保留关闭、Helper 恢复与内存预算边界。CLI 夹具证明单次冷投影复用 session 元数据，文件摘要与配置查询能并行，并保留分支、子任务、上下文计量和首帧内容。
+- 本地打开链路与供应商首字分别观察。已安装客户端原样本的历史订阅约 3.85 秒，不能作为修改后的实测。采用隔离夹具与 Windows 浏览器验证顺序，生产数据与供应商耗时另行测量。
+
+## 验证记录
+
+- Windows、Node 24.21.0。Host 定向 28 项通过，覆盖冷态并行、账号回执、两种交付模式、进程预算、回收与工作树准入。CLI 定向 26 项通过。子会话夹具中，冷投影的目标 session 读取由 4 次降到 2 次，并验证 artifact 未返回时已有配置取数。
+- Chromium 39 项通过，覆盖切换项目、保温复用、新旧会话发送、桌面和窄屏。远控全量 258 项通过、1 项跳过。
+- 根目录及 CLI 类型检查和 Lint 通过，架构无违规。新增冷订阅日志记录启动、账号同步、索引、CLI 与总耗时，只输出阶段和模式。
+- 远端基线检查因 SSH 连接关闭未完成。未替换已安装客户端，暂无同一真实会话在新构建的端到端对照。

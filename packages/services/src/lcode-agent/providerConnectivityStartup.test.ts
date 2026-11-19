@@ -20,6 +20,7 @@ test("PC-01 API-only first temporary model reaches the original runtime without 
     onNotification: Event.None,
     onRequest: Event.None,
     onClose: Event.None,
+    noteOperationActivity() {},
     request: async (
       method: string,
       params: unknown,

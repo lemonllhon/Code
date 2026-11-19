@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { createV4HydrationHost } from "./v4-bridge-hydration.js";
 import { createConversationV4Gateway } from "./v4-bridge.js";
 import { childHistoryFixture } from "./child-history-readonly.fixture.js";
@@ -7,7 +8,9 @@ import { createV4ReadHost } from "./v4-bridge-read-host.js";
 import { browserFixture } from "./browser-control-broker.fixture.js";
 import {
   createInMemorySessionEventStore,
+  RewindScope,
   type FileSystemPort,
+  type SessionEntryInfo,
   type ToolArtifactStorePort,
 } from "@lcode/contracts";
 import type { LCodeProtocolSessionRecord } from "./server-types.js";
@@ -21,6 +24,78 @@ test("parent-inactive child hydration reads the durable transcript without an ex
     loaded.events.some((event) => JSON.stringify(event.payload).includes("saved child reply")),
   );
   assert.equal(f.context.sessions.size, 0);
+  assert.equal(f.appCreations(), 0);
+});
+
+test("cold history overlaps immutable artifact reads with configuration and reuses metadata", async (t) => {
+  const f = childHistoryFixture();
+  const getSession = t.mock.method(f.store, "getSession");
+  f.store.sessionEntries = async ({ type }) =>
+    type
+      ? []
+      : [
+          {
+            id: "fixture-entry",
+            type: "runtime/workspace_checkpoint",
+            time: { created: 2 },
+            data: {
+              eventId: "fixture-event",
+              sequenceNumber: 1,
+              traceId: "fixture-trace",
+              payload: {
+                checkpointId: "fixture-checkpoint",
+                messageId: "user",
+                scope: RewindScope.Workspace,
+                snapshotRef: "lcode-artifact://fixture/checkpoint",
+              },
+            },
+          } as unknown as SessionEntryInfo,
+        ];
+  const artifactStarted = Promise.withResolvers<void>();
+  const releaseArtifact = Promise.withResolvers<void>();
+  const modelContextWindow = t.mock.fn(() => 512);
+  f.context.deps.conversationReadPorts = {
+    artifactStore: {
+      async readToolResultArtifact() {
+        artifactStarted.resolve();
+        await releaseArtifact.promise;
+        return {
+          content: JSON.stringify({
+            version: 1,
+            kind: "workspace_file_before_change",
+            createdAt: "2026-01-01T00:00:00Z",
+            toolCallId: "fixture-tool",
+            toolName: "Edit",
+            files: [
+              {
+                path: "sample.ts",
+                existedBefore: true,
+                beforeContent: "old",
+                afterContent: "new",
+                structuredPatch: [],
+              },
+            ],
+          }),
+        };
+      },
+    } as unknown as ToolArtifactStorePort,
+    fileSystemPort: {} as FileSystemPort,
+    modelContextWindow,
+  };
+  const loading = createV4HydrationHost(f.context, undefined).loadPersistedEvents!(f.sessionId);
+  await Promise.race([artifactStarted.promise, loading]);
+  await setImmediate();
+  const configurationReadsWhileArtifactPending = modelContextWindow.mock.callCount();
+  releaseArtifact.resolve();
+  const result = await loading;
+  assert.equal(configurationReadsWhileArtifactPending, 1);
+  assert.equal(
+    getSession.mock.calls.filter((call) => call.arguments[0] === f.sessionId).length,
+    2,
+    "one read for the reader and one independent subagent validation",
+  );
+  assert.equal(result.usageSeed?.contextWindow.maxTokens, 512);
+  assert.ok(result.events.some((event) => JSON.stringify(event.payload).includes("sample.ts")));
   assert.equal(f.appCreations(), 0);
 });
 

@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { setImmediate } from "node:timers/promises";
+import { createAccountProviderConfigSnapshot, ProviderConfigMap } from "@lcode/provider";
+import { Event } from "@lcode/rpc";
+import { lcodeProtocolMethods } from "@lcode/shared";
+import { V4_METHODS } from "@lcode/shared/lcode-protocol-v4";
+import { setDataBaseDir } from "../paths.js";
+import { TaskIndexRepo } from "../session/taskIndexRepo.js";
+import { createLCodeAgentConnectionScope } from "./lcodeAgentConnectionScope.js";
+import { LCodeAgentProcessManager } from "./lcodeAgentProcessManager.js";
+import { createLCodeAgentService } from "./lcodeAgentService.js";
+import type { LCodeProtocolClient } from "./lcodeProtocolClient.js";
+
+for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
+  test(`${clientMode}: metadata overlaps startup and the menu can open during account sync`, async (t) => {
+    const workspacePath = await mkdtemp(join(tmpdir(), "lcode-cold-open-"));
+    setDataBaseDir(workspacePath);
+    const launch = Promise.withResolvers<void>();
+    const releaseAccount = Promise.withResolvers<void>();
+    const accountStarted = Promise.withResolvers<void>();
+    const workspaceIdentity = `fixture-${clientMode}`;
+    const remoteSessionId =
+      clientMode === "web-remote-replayable" ? "fixture-attachment" : undefined;
+    const workspace = { workspacePath, workspaceIdentity, remoteSessionId };
+    const account = createAccountProviderConfigSnapshot("fixture", ProviderConfigMap.empty());
+    const requests: string[] = [];
+    let subscribeParams: Record<string, unknown> | undefined;
+    let spawned = false;
+    const client = {
+      isDisposed: false,
+      onNotification: Event.None,
+      onRequest: Event.None,
+      onClose: Event.None,
+      noteOperationActivity() {},
+      async request(
+        method: string,
+        params: Record<string, unknown>,
+        schema: { parse(value: unknown): unknown },
+      ) {
+        requests.push(method);
+        switch (method) {
+          case lcodeProtocolMethods.workspaceReadPresentation:
+            return schema.parse({ workspace: params.workspace, mode: "build", slashCommands: [] });
+          case lcodeProtocolMethods.providerUpdateAccountConfig:
+            return schema.parse({
+              receivedRevision: account.revision,
+              providerCount: 0,
+              status: "received",
+            });
+          case V4_METHODS.conversationSubscribe:
+            subscribeParams = params;
+            return schema.parse({
+              ack: { subscriptionId: "fixture-sub", logEpoch: "fixture-epoch", mode: "snapshot" },
+            });
+          case V4_METHODS.conversationUnsubscribe:
+            return schema.parse({});
+          default:
+            return assert.fail(`Unexpected request: ${method}`);
+        }
+      },
+    } as unknown as LCodeProtocolClient;
+    t.mock.method(LCodeAgentProcessManager.prototype, "getClient", async () => {
+      await launch.promise;
+      spawned = true;
+      return client;
+    });
+    t.mock.method(LCodeAgentProcessManager.prototype, "getExistingClient", () =>
+      spawned ? client : undefined,
+    );
+    const metaRead = t.mock.method(TaskIndexRepo.prototype, "getTaskMeta", async () => {
+      if (clientMode === "web-remote-replayable") throw new Error("fixture metadata unavailable");
+      return { thoughtLevel: " high " };
+    });
+    const service = createLCodeAgentService({
+      accountProviderConfigSource: {
+        async read() {
+          accountStarted.resolve();
+          await releaseAccount.promise;
+          return account;
+        },
+        onDidChange: () => () => {},
+      },
+    });
+    const scope = createLCodeAgentConnectionScope(service, {
+      connectionId: `cold-open-${clientMode}`,
+      clientMode,
+    });
+    t.after(async () => {
+      await scope.dispose();
+      await service.disposeAllAndWait();
+      setDataBaseDir(null);
+      await rm(workspacePath, { recursive: true, force: true });
+    });
+
+    const hello = await scope.service.helloConversationV4();
+    await scope.service.initializeConversationV4({
+      kind: "clientHello",
+      protocolVersion: hello.protocolVersion,
+      clientId: "fixture-client",
+      appVersion: "fixture",
+    });
+    const opening = scope.service.subscribeConversationV4({ ...workspace, sessionId: "fixture" });
+    await setImmediate();
+    const readsBeforeLaunch = metaRead.mock.calls.map((call) => call.arguments);
+    launch.resolve();
+    await accountStarted.promise;
+    const presentation = service.readWorkspacePresentation(workspace);
+    await setImmediate();
+    const requestsWhileAccountPending = [...requests];
+    releaseAccount.resolve();
+
+    const [{ ack }, menu] = await Promise.all([opening, presentation]);
+    assert.deepEqual(readsBeforeLaunch, [
+      [{ workspacePath, workspaceIdentity, taskId: "fixture" }],
+    ]);
+    assert.deepEqual(requestsWhileAccountPending, [lcodeProtocolMethods.workspaceReadPresentation]);
+    assert.deepEqual(requests, [
+      lcodeProtocolMethods.workspaceReadPresentation,
+      lcodeProtocolMethods.providerUpdateAccountConfig,
+      V4_METHODS.conversationSubscribe,
+    ]);
+    assert.equal(menu.mode, "build");
+    assert.equal(subscribeParams?.clientMode, clientMode);
+    assert.equal(
+      subscribeParams?.resumeThoughtLevel,
+      clientMode === "desktop-continuous" ? "high" : undefined,
+    );
+    assert.deepEqual(subscribeParams?.workspace, { ...workspace, workspaceKey: workspaceIdentity });
+    assert.ok(ack.openTiming?.taskMetaReadMs !== undefined);
+  });
+}

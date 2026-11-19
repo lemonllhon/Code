@@ -3953,11 +3953,8 @@ export function createLCodeAgentService(
         for (let attempt = 0; attempt < 2; attempt += 1) {
           const client = await getReadOnlyClient(params);
           try {
-            await ensureAccountProviderConfigSynced({
-              client,
-              reason: "workspace_read_presentation",
-              workspace: params,
-            });
+            // mode 和斜杠目录只依赖工作区及工作流策略。账号同步已由会话订阅和模型命令负责，
+            // 在这里等待会让无关的目录读取与这些调用争用同一个配置交付队列。
             presentation = await client.request(
               lcodeProtocolMethods.workspaceReadPresentation,
               { workspace: buildWorkspaceRef(params) },
@@ -5317,28 +5314,10 @@ export function createLCodeAgentService(
       const cliBootstrapStartedAt = performance.now();
       // 历史 topic 是任务列表点击后的只读事实源。provider/model 未配置时若复用
       // 模型执行门禁，列表虽然能出现但点击后仍无法打开；订阅只启动 CLI，不提升写能力。
-      const client = await getReadOnlyClient(params);
-      const cliBootstrapMs =
-        cliProcessState === "spawned"
-          ? Math.max(0, Math.round(performance.now() - cliBootstrapStartedAt))
-          : undefined;
-      // conversation 冷订阅会在 CLI 内部直接恢复历史 Session 并立即发布首帧。
-      // 若 Account Config 尚未到达，首帧会先按缺少 Account Overlay 的 Registry 解析；这里只建立
-      // Account Config 顺序屏障，不提升模型执行权限。LCode Built-in / Personal 仍由 Worker 维护。
-      const providerRegistryStartedAt = performance.now();
-      await ensureAccountProviderConfigSynced({
-        client,
-        reason: "conversation_subscribe",
-        workspace: params,
-      });
-      const providerRegistrySyncMs = Math.max(
-        0,
-        Math.round(performance.now() - providerRegistryStartedAt),
-      );
-      const connection = resolveV4Connection(params);
-      const topic = conversationTopic(params.sessionId);
+      const clientReady = getReadOnlyClient(params);
+      // tasks-index 的只读提示不依赖 Agent 或账号。提前取数，避免把索引 IO 串在冷启动之后。
       const taskMetaStartedAt = performance.now();
-      const resumeThoughtLevel = await automationTaskIndexRepo
+      const taskMeta = automationTaskIndexRepo
         .getTaskMeta({
           workspacePath: params.workspacePath,
           workspaceIdentity: params.workspaceIdentity,
@@ -5357,8 +5336,30 @@ export function createLCodeAgentService(
             workspacePath: params.workspacePath,
           });
           return undefined;
-        });
-      const taskMetaReadMs = Math.max(0, Math.round(performance.now() - taskMetaStartedAt));
+        })
+        .then((resumeThoughtLevel) => ({
+          resumeThoughtLevel,
+          taskMetaReadMs: Math.max(0, Math.round(performance.now() - taskMetaStartedAt)),
+        }));
+      const client = await clientReady;
+      const cliBootstrapMs =
+        cliProcessState === "spawned"
+          ? Math.max(0, Math.round(performance.now() - cliBootstrapStartedAt))
+          : undefined;
+      // 冷恢复可能立即发布首帧。保留账号配置交付屏障，确保恢复看到当前 Account Overlay。
+      const providerRegistryStartedAt = performance.now();
+      await ensureAccountProviderConfigSynced({
+        client,
+        reason: "conversation_subscribe",
+        workspace: params,
+      });
+      const providerRegistrySyncMs = Math.max(
+        0,
+        Math.round(performance.now() - providerRegistryStartedAt),
+      );
+      const { resumeThoughtLevel, taskMetaReadMs } = await taskMeta;
+      const connection = resolveV4Connection(params);
+      const topic = conversationTopic(params.sessionId);
       const cliRequestStartedAt = performance.now();
       const result = await client.request(
         V4_METHODS.conversationSubscribe,
@@ -5394,6 +5395,14 @@ export function createLCodeAgentService(
         result.ack.subscriptionId,
         connection.connectionId,
       );
+      if (cliProcessState === "spawned") {
+        logger.info(undefined, "LCode V4 冷订阅阶段耗时", {
+          ...openTiming,
+          clientMode: connection.clientMode,
+          event: "v4.conversation.subscribe.cold_phases",
+          totalMs: Math.max(0, Math.round(performance.now() - subscribeStartedAt)),
+        });
+      }
       return {
         ...result,
         ack: {

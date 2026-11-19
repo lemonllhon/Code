@@ -31,7 +31,7 @@ export async function resolveConversationReader(
     stored,
     requestedWorkspace,
   );
-  const record = await resolveConversationBackingRecord(context, sessionId, workspace);
+  const record = await resolveConversationBackingRecord(context, sessionId, workspace, stored);
   const ports = context.deps.conversationReadPorts;
   const traceContext = createRootTraceContext({
     sessionId: sessionId as SessionId,

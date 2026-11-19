@@ -16,6 +16,7 @@ export async function resolveConversationBackingRecord(
   context: LCodeProtocolAgentServerContext,
   sessionId: string,
   workspace: LCodeWorkspaceRef,
+  initialStored: SessionInfo | null | undefined,
 ): Promise<LCodeProtocolSessionRecord | undefined> {
   let current = sessionId;
   const workspaceKey = conversationWorkspaceKey(workspace);
@@ -40,7 +41,11 @@ export async function resolveConversationBackingRecord(
       }
       return direct;
     }
-    const stored = await context.deps.sessionStore?.getSession(current as SessionId);
+    // 首节点已由 reader 读取并用于工作区校验，重复查询只会增加 IO 并可能取到不同版本。
+    const stored =
+      current === sessionId
+        ? initialStored
+        : await context.deps.sessionStore?.getSession(current as SessionId);
     if (!stored?.parentID || !isReadOnlyChildTaskType(stored.taskType)) return undefined;
     // 独立 fork 的 parentID 是历史来源，不是运行时 owner；不能因外域父会话
     // 恰好活跃，就让本来可读的自身冷历史失败或借用父执行能力。

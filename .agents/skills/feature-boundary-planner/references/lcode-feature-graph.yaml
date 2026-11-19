@@ -309,6 +309,8 @@ nodes:
         NodeREPL按需启动,
         桌面空闲资源,
         启动常驻成本,
+        工作区预热,
+        历史会话冷打开,
         runtime memory budget,
       ]
     codeSeeds:
@@ -320,6 +322,10 @@ nodes:
         symbol: installRuntimeMemoryTelemetry
       - file: packages/services/src/lcode-agent/lcodeAgentProcessManager.ts
         symbol: LCodeAgentProcessManager
+      - file: packages/services/src/lcode-agent/lcodeAgentService.ts
+        symbol: subscribeConversationV4
+      - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol/v4-bridge-hydration.ts
+        symbol: createV4HydrationHost
       - file: packages/desktop/src/main/startupWorkspace.ts
         symbol: resolveStartupWindowBootstrap
       - file: packages/desktop/src/host/hostInitialization.ts
@@ -331,6 +337,7 @@ nodes:
     invariants:
       - "Remote blank drafts do not prewarm execution; trusted builtin tools remain discoverable before their first process starts."
       - "Local startup prewarms only the visible valid local workspace; an explicit empty InitLocal list survives window/Host recovery without fallback."
+      - "Cold conversation opens overlap Host metadata reads with Agent startup. Account overlay delivery precedes subscribe, while workspace presentation reads only the command catalog and mode."
       - "Plugin and MCP-status lanes retain independent queues and reclaim only after operations, reverse Host responses and storage preparation settle."
       - "Worktree session maintenance borrows the workspace process. A cold maintenance process stays private and settles after its final request unless normal workspace demand adopts it."
       - "A local workspace whose last conversation view expires may suggest retirement. The same process must report an empty CLI owner set and have no intervening work before Host releases it."
