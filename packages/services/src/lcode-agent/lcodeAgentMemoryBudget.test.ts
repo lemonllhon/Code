@@ -240,6 +240,51 @@ test("Agent reservation stays owned until the existing process-tree cleanup barr
   assert.equal(released, 1);
 });
 
+test(
+  "an idle-release reply cannot retire an Agent acquired by newer demand",
+  { timeout: 15_000 },
+  async (t) => {
+    const manager = new LCodeAgentProcessManager({
+      commandResolver: () => ({
+        command: process.execPath,
+        args: [
+          "-e",
+          `
+        const lines = require('node:readline').createInterface({ input: process.stdin });
+        lines.on('line', line => {
+          const request = JSON.parse(line);
+          if (request.method !== 'workspace/readIdleState') throw new Error('unexpected probe');
+          process.stdout.write(JSON.stringify({ id: request.id, result: { idle: true } }) + '\\n');
+        });
+      `,
+        ],
+      }),
+    });
+    t.after(() => manager.disposeAllAndWait());
+    assert.equal(await manager.releaseIdleWorkspace(workspace), false);
+    const client = await manager.getClient(workspace);
+    const request = client.request.bind(client);
+    const reply = Promise.withResolvers<{ idle: boolean }>();
+    t.mock.method(client, "request", () => reply.promise);
+    const probe = manager.releaseIdleWorkspace(workspace);
+    assert.equal(await manager.getClient(workspace), client);
+    reply.resolve({ idle: true });
+    assert.equal(await probe, false);
+    assert.equal(manager.getExistingClient(workspace), client);
+
+    t.mock.method(client, "request", async () => ({ idle: false }));
+    assert.equal(await manager.releaseIdleWorkspace(workspace), false);
+    t.mock.method(client, "request", async () => {
+      throw new Error("legacy fixture");
+    });
+    assert.equal(await manager.releaseIdleWorkspace(workspace), false);
+    t.mock.method(client, "request", request);
+    assert.equal(await manager.releaseIdleWorkspace(workspace), true);
+    assert.equal(manager.getResourceCounts().live, 0);
+    assert.notEqual(await manager.getClient(workspace), client);
+  },
+);
+
 test("concurrent worktree maintenance shares a cold Agent and settles it after the last request", async (t) => {
   let reservations = 0;
   t.mock.method(runtimeMemoryBudget, "acquire", async () => {

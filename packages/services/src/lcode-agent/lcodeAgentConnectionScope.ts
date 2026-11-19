@@ -227,6 +227,7 @@ export interface LCodeAgentConnectionScope {
 export function createLCodeAgentConnectionScope(
   base: ILCodeAgentService,
   context: LCodeAgentV4ConnectionContext,
+  options?: { allowIdleWorkspaceReclaim?: boolean },
 ): LCodeAgentConnectionScope {
   assertConnectionId(context.connectionId);
   const role = context.role ?? "terminal-client";
@@ -650,6 +651,12 @@ export function createLCodeAgentConnectionScope(
       });
 
   const overrides: Partial<ILCodeAgentService> = {
+    async releaseIdleWorkspace(params) {
+      assertOpen();
+      if (!options?.allowIdleWorkspaceReclaim || context.clientMode !== "desktop-continuous")
+        return false;
+      return (await base.releaseIdleWorkspace?.(params)) ?? false;
+    },
     async rebindWorktreeSessions(params) {
       assertOpen();
       // 环境重绑是 Host 生命周期维护，不允许 Renderer/手机把 CAS 伪装成普通 UI RPC。

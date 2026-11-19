@@ -24,6 +24,7 @@ import {
   LCODE_AGENT_PROVIDER,
   LCODE_RUNTIME_ENV_KEY,
   lcodeProtocolMethods,
+  lcodeWorkspaceReadIdleStateResultSchema,
   resolveWorkspaceKey,
   resolveLCodeRuntimeEnv,
   sanitizeLCodeRuntimeEnv,
@@ -158,7 +159,9 @@ type AgentProcessCleanupReason =
   | "protocol-close"
   | "request-timeout"
   | "workspace-dispose"
-  | "workspace-dispose-retry";
+  | "workspace-dispose-retry"
+  | "workspace-idle"
+  | "workspace-idle-retry";
 
 interface AgentProcessTerminationIntent {
   kind: "expected" | "watchdog_recycle";
@@ -912,6 +915,44 @@ export class LCodeAgentProcessManager {
     return this.acquireClient(params, "workspace").promise;
   }
 
+  async releaseIdleWorkspace(params: ManagedLCodeAgentProcess["workspace"]): Promise<boolean> {
+    const workspaceKey = resolveWorkspaceKey(params);
+    const managed = this.processesByWorkspaceKey.get(workspaceKey);
+    if (!managed?.demand.workspace) return false;
+    const { client } = managed;
+    const canProbe = () =>
+      !this.disposed &&
+      this.processesByWorkspaceKey.get(workspaceKey) === managed &&
+      !client.isDisposed &&
+      !client.storageStartup.isWaiting &&
+      managed.demand.maintenanceRequests === 0 &&
+      client.pendingOperationRequestCount === 0 &&
+      client.pendingHostRequestCount === 0;
+    if (client.transportKind !== "stdio" || !canProbe()) return false;
+    const activityRevision = client.operationActivityRevision;
+    const result = await client
+      .request(
+        lcodeProtocolMethods.workspaceReadIdleState,
+        {},
+        lcodeWorkspaceReadIdleStateResultSchema,
+        { lifecycle: "observation" },
+      )
+      .catch(() => null);
+    // 根因：保温结束并不代表可以按 workspace 杀进程。只结算 CLI 确认空闲的确切代，
+    // 任一在探测期间到达的工作需求都会使旧答复失效。
+    if (!result?.idle || !canProbe() || client.operationActivityRevision !== activityRevision)
+      return false;
+    this.processesByWorkspaceKey.delete(workspaceKey);
+    this.reportRuntimeUnavailable(managed);
+    await this.cleanupManagedProcessWithRetry(
+      managed,
+      "workspace-idle",
+      "workspace-idle-retry",
+      "workspace idle release",
+    );
+    return true;
+  }
+
   async withMaintenanceClient<T>(
     params: ManagedLCodeAgentProcess["workspace"],
     run: (client: LCodeProtocolClient) => Promise<T>,
@@ -953,6 +994,7 @@ export class LCodeAgentProcessManager {
     if (existing && !existing.child.killed) {
       const adopted = purpose === "workspace" && !existing.demand.workspace;
       registerDemand(existing.demand);
+      existing.client.noteOperationActivity();
       if (adopted) {
         this.reportRuntimeAvailable(existing);
         this.reportStorageStartup(existing);

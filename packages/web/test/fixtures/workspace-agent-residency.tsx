@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { SessionDataLayer } from "@/v4/sessionDataLayer.js";
 import type { ConversationTransport } from "@/v4/transport.js";
+import {
+  acquireWorkspaceConnection,
+  type WorkspaceConnectionAgentService,
+} from "@/v4/workspaceConnectionRegistry.js";
 
 const listeners = new Set<(state: "unavailable" | "available") => void>();
 let subscribed = 0;
@@ -21,6 +25,36 @@ const transport = {
   },
 } satisfies Partial<ConversationTransport>;
 const layer = new SessionDataLayer({ transport: transport as ConversationTransport });
+const idleSuggestions: string[] = [];
+const idleAgent = {
+  onDynamicConversationFrame: () => () => ({ dispose() {} }),
+  async releaseIdleWorkspace({ workspaceIdentity, workspacePath }) {
+    idleSuggestions.push(workspaceIdentity ?? workspacePath);
+    return true;
+  },
+} satisfies Partial<WorkspaceConnectionAgentService>;
+
+function WorkspaceLeases() {
+  useEffect(() => {
+    const local = acquireWorkspaceConnection(
+      { workspacePath: "/fixture/workspace", workspaceIdentity: "fixture-local" },
+      idleAgent as WorkspaceConnectionAgentService,
+    );
+    const remote = acquireWorkspaceConnection(
+      {
+        workspacePath: "/fixture/workspace",
+        workspaceIdentity: "fixture-remote",
+        remoteSessionId: "fixture-remote-session",
+      },
+      idleAgent as WorkspaceConnectionAgentService,
+    );
+    return () => {
+      local.release();
+      remote.release();
+    };
+  }, []);
+  return <output data-testid="workspace-lease">active</output>;
+}
 
 function ConversationPane() {
   const [subscription, setSubscription] = useState("");
@@ -38,8 +72,10 @@ function ConversationPane() {
 }
 
 function App() {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(() => !new URLSearchParams(location.search).has("leasesOnly"));
   const [requests, setRequests] = useState<number>();
+  const [leasesOpen, setLeasesOpen] = useState(false);
+  const [idleKeys, setIdleKeys] = useState("");
   return (
     <>
       <button
@@ -52,6 +88,12 @@ function App() {
       </button>
       <button onClick={() => setRequests(subscribed)}>Count subscriptions</button>
       <output data-testid="requests">{requests}</output>
+      <button onClick={() => setLeasesOpen(!leasesOpen)}>
+        {leasesOpen ? "Leave workspaces" : "Return to workspaces"}
+      </button>
+      <button onClick={() => setIdleKeys(idleSuggestions.join(","))}>List idle suggestions</button>
+      <output data-testid="idle-suggestions">{idleKeys}</output>
+      {leasesOpen && <WorkspaceLeases />}
       {open && <ConversationPane />}
     </>
   );

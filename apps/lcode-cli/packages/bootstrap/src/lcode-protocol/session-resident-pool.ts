@@ -262,6 +262,10 @@ export class SessionResidentPool {
     return this.inFlightDeactivations.get(sessionId) ?? Promise.resolve();
   }
 
+  isIdleExceptCurrentOperation(): boolean {
+    return this.activeOperationCount === 1 && this.inFlightDeactivations.size === 0;
+  }
+
   private isEligible(sessionId: string, facts: SessionResidencyFacts): boolean {
     return (
       facts.persisted &&

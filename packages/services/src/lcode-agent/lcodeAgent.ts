@@ -904,6 +904,8 @@ export interface ILCodeAgentService {
   /** 当前 desktop-local CUA turn 是否仍在执行，用于 Helper recovery 避免中途回收 Agent。 */
   hasActiveCuaOperationTurn(): boolean;
   disposeWorkspace(params: LCodeAgentWorkspaceTarget): Promise<void>;
+  /** 本地桌面视图归零后建议检查现存 Agent；支持与否由目标 Host 决定。 */
+  releaseIdleWorkspace?(params: LCodeAgentWorkspaceTarget): Promise<boolean>;
   disposeAll(): void;
 }
 

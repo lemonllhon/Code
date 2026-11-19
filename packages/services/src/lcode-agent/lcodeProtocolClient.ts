@@ -82,6 +82,7 @@ export class LCodeProtocolClient implements IDisposable {
   private readonly closeEmitter = new Emitter<void>();
   private readonly disposables: IDisposable[] = [];
   private nextRequestId = 1;
+  private activityRevision = 0;
   private readonly pendingHostRequests = new Set<string>();
   private disposed = false;
   private readonly requestTimeoutMs: number;
@@ -115,6 +116,14 @@ export class LCodeProtocolClient implements IDisposable {
 
   get pendingHostRequestCount(): number {
     return this.pendingHostRequests.size;
+  }
+
+  get operationActivityRevision(): number {
+    return this.activityRevision;
+  }
+
+  noteOperationActivity(): void {
+    this.activityRevision++;
   }
 
   private settleHostResponse(id: LCodeProtocolRequestId): void {
@@ -163,6 +172,7 @@ export class LCodeProtocolClient implements IDisposable {
     const requestKey = String(id);
     const requestTimeoutMs = options?.timeoutMs ?? this.requestTimeoutMs;
     const observation = options?.lifecycle === "observation";
+    if (!observation) this.noteOperationActivity();
     const timeoutAffectsRuntimeHealth =
       !observation && options?.timeoutAffectsRuntimeHealth !== false;
 
@@ -320,6 +330,7 @@ export class LCodeProtocolClient implements IDisposable {
     }
 
     if ("method" in message && "id" in message) {
+      this.noteOperationActivity();
       this.pendingHostRequests.add(String((message as LCodeProtocolRequest).id));
       this.requestEmitter.fire(message as LCodeProtocolRequest);
       return;

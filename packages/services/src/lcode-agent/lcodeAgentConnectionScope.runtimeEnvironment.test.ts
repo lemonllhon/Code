@@ -29,6 +29,37 @@ function base(runtimeEnvironment?: RuntimeEnvironmentProtocolCapability) {
   return { helloConversationV4: async () => hello } as ILCodeAgentService;
 }
 
+test("idle reclaim reaches the owner only from an authorized local desktop attachment", async () => {
+  let calls = 0;
+  const agent = {
+    ...base(),
+    async releaseIdleWorkspace() {
+      calls++;
+      return true;
+    },
+  };
+  for (const [mode, local, expected] of [
+    ["desktop-continuous", true, true],
+    ["desktop-continuous", false, false],
+    ["web-remote-replayable", true, false],
+  ] as const) {
+    const scope = createLCodeAgentConnectionScope(
+      agent,
+      { connectionId: `fixture-${mode}`, clientMode: mode },
+      { allowIdleWorkspaceReclaim: local },
+    );
+    try {
+      assert.equal(
+        await scope.service.releaseIdleWorkspace?.({ workspacePath: "/workspace" }),
+        expected,
+      );
+    } finally {
+      await scope.dispose();
+    }
+  }
+  assert.equal(calls, 1);
+});
+
 test("desktop continuous and mobile replayable hello keep the actual target runtime capabilities", async () => {
   const capability: RuntimeEnvironmentProtocolCapability = {
     managedEnvironments: true,

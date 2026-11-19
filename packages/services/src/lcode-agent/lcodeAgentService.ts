@@ -332,7 +332,7 @@ import {
   LCodeProtocolRequestTimeoutError,
   type LCodeProtocolClient,
 } from "./lcodeProtocolClient.js";
-import { getDataBaseDir } from "../paths.js";
+import { getConversationWorkspaceDir, getDataBaseDir } from "../paths.js";
 import {
   collectBrowserAmbientContext,
   type BrowserAmbientContextExecutor,
@@ -3080,6 +3080,7 @@ export function createLCodeAgentService(
     const workspaceKey = resolveWorkspaceKey(params);
     const active = activeClientsByWorkspaceKey.get(workspaceKey);
     if (active && isReusableActiveClientEntry(params, active)) {
+      active.client.noteOperationActivity();
       active.workspace = params;
       await active.interactionPreferencesReady;
       return active;
@@ -3163,6 +3164,7 @@ export function createLCodeAgentService(
 
   async function getClient(params: LCodeAgentWorkspaceTarget) {
     const workspaceKey = resolveWorkspaceKey(params);
+    processManager.getExistingClient(params)?.noteOperationActivity();
     const active = activeClientsByWorkspaceKey.get(workspaceKey);
     if (active?.modelExecutionEnabled && isReusableActiveClientEntry(params, active)) {
       active.workspace = params;
@@ -6021,6 +6023,15 @@ export function createLCodeAgentService(
 
     async disposeWorkspace(params): Promise<void> {
       await disposeWorkspace(params);
+    },
+
+    async releaseIdleWorkspace(params): Promise<boolean> {
+      if (
+        (params.workspaceIdentity && isRemoteWorkspaceIdentity(params.workspaceIdentity)) ||
+        sameRuntimeWorkspacePath(params.workspacePath, getConversationWorkspaceDir())
+      )
+        return false;
+      return processManager.releaseIdleWorkspace(params);
     },
 
     disposeAll(): void {

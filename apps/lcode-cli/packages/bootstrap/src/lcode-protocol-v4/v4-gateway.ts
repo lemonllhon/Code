@@ -292,6 +292,20 @@ export class ConversationV4Gateway {
     return lifecycle.hasConversationSubscribers(this.state, sessionId);
   }
 
+  hasWorkKeepingAgentResident(): boolean {
+    const state = this.state;
+    if (
+      state.inbox.hasPinnedState() ||
+      state.attachmentUploads.hasRetainedUploads() ||
+      state.readyFlights.size > 0 ||
+      state.hydrationInFlight.size > 0 ||
+      state.detachedLiveSessions.size > 0
+    )
+      return true;
+    for (const publisher of state.publishers.values()) if (publisher.hasSubscribers()) return true;
+    return false;
+  }
+
   collectMemoryDiagnostics() {
     return lifecycle.collectMemoryDiagnostics(this.state);
   }

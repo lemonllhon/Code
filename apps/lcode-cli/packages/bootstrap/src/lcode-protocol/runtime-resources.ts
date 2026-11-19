@@ -70,6 +70,15 @@ export class ProtocolRuntimeResources {
     if (this.stopping) throw new Error("LCode Protocol runtime is stopping");
   }
 
+  isIdle(): boolean {
+    return (
+      !this.stopping &&
+      this.apps.size === 0 &&
+      this.creations.size === 0 &&
+      this.failedStartups.size === 0
+    );
+  }
+
   close(context?: ProtocolShutdownContext): Promise<void> {
     if (!this.stopping) this.shutdownContext = context;
     this.stopping = true;

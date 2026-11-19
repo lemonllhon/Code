@@ -241,6 +241,12 @@ export class CommandInbox {
     );
   }
 
+  hasPinnedState(): boolean {
+    for (const bucket of this.inFlight.values()) if (bucket.size > 0) return true;
+    for (const bucket of this.liveInputs.values()) if (bucket.size > 0) return true;
+    return this.failedWorktreePreparations.size > 0;
+  }
+
   /**
    * Resident 去激活后，inbox 也必须回到 CLI 冷启动状态。in-flight/live facts 不能清，
    * 调用方必须把它们作为回收保护条件；settled 仍可从 durable transcript/timeline 回源。

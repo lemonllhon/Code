@@ -333,6 +333,7 @@ nodes:
       - "Local startup prewarms only the visible valid local workspace; an explicit empty InitLocal list survives window/Host recovery without fallback."
       - "Plugin and MCP-status lanes retain independent queues and reclaim only after operations, reverse Host responses and storage preparation settle."
       - "Worktree session maintenance borrows the workspace process. A cold maintenance process stays private and settles after its final request unless normal workspace demand adopts it."
+      - "A local workspace whose last conversation view expires may suggest retirement. The same process must report an empty CLI owner set and have no intervening work before Host releases it."
       - "Memory reservations belong to existing process/Worker owners until confirmed cleanup, and never become another accepted command queue."
       - "Agent heap tiers and reservations share one admission decision; actual RSS discounts only its own lease. Tool Workers run in independently bounded processes, unaffected by the parent heap flags. Pressure observations do not recycle an Agent or change history/recall."
       - "Cached SSH transport does not retain an idle workspace Agent after its last logical owner; running tasks and reattach generations preserve existing release fences."

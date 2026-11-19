@@ -44,6 +44,7 @@ export type WorkspaceConnectionAgentService = Pick<
   | "onDynamicConversationFrame"
   | "onDynamicLocalTtftFacts"
   | "onAgentRuntimeRestarted"
+  | "releaseIdleWorkspace"
 >;
 
 interface WorkspaceConnectionScope {
@@ -77,6 +78,7 @@ interface RegistryEntry {
   keepWarmTimer: ReturnType<typeof setTimeout> | null;
   /** 本地 service 换代后被移出注册表的旧条目：末位 lease release 时立即 dispose。 */
   stale: boolean;
+  requestIdleWorkspaceReclaim?: () => Promise<boolean>;
 }
 
 const registry = new Map<string, RegistryEntry>();
@@ -127,10 +129,18 @@ function releaseEntry(entry: RegistryEntry): void {
   }
   // 关 pane ≠ 停 session：延迟退订，防布局抖动期间反复建连/退订。
   entry.keepWarmTimer = setTimeout(() => {
-    if (registry.get(entry.key) === entry) {
-      registry.delete(entry.key);
-    }
-    entry.layer.dispose();
+    if (registry.get(entry.key) !== entry) return;
+    registry.delete(entry.key);
+    // 根因：旧保温计时只卸载了 Renderer，预热进程失去视图后仍长期驻留。
+    // 先结清退订。期间同一 workspace 被重新获取时由新租约继续使用，不提交回收建议。
+    void entry.layer
+      .disposeAndWait()
+      .then(() => {
+        if (!registry.has(entry.key)) return entry.requestIdleWorkspaceReclaim?.();
+      })
+      .catch((error: unknown) =>
+        logger.warn("[v4-workspace] on-idle Agent release failed", { error }),
+      );
     logger.lifecycle.info("v4 workspace connection keep-warm expired", {
       event: "v4.workspace_connection.keep_warm_expired",
       key: entry.key,
@@ -202,6 +212,12 @@ export function acquireWorkspaceConnection(
       ? new ReplaceableConversationTransport(initialTransport)
       : null;
     const transport = replaceableTransport ?? initialTransport;
+    const requestIdleWorkspaceReclaim = isRemote
+      ? undefined
+      : agentService.releaseIdleWorkspace?.bind(agentService, {
+          workspacePath: scope.workspacePath,
+          ...(scope.workspaceIdentity ? { workspaceIdentity: scope.workspaceIdentity } : {}),
+        });
     entry = {
       key,
       agentService,
@@ -212,6 +228,7 @@ export function acquireWorkspaceConnection(
       refCount: 1,
       keepWarmTimer: null,
       stale: false,
+      requestIdleWorkspaceReclaim,
     };
     registry.set(key, entry);
     logger.lifecycle.info("v4 workspace connection created", {

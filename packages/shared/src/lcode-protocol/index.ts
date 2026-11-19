@@ -2198,6 +2198,9 @@ export const lcodeSessionWorktreeRebindResultSchema = z
 export type LCodeSessionWorktreeRebindResult = z.infer<
   typeof lcodeSessionWorktreeRebindResultSchema
 >;
+export const lcodeWorkspaceReadIdleStateParamsSchema = z.strictObject({});
+export const lcodeWorkspaceReadIdleStateResultSchema = z.strictObject({ idle: z.boolean() });
+
 export const lcodeWorkspaceReadPresentationParamsSchema = z
   .object({ workspace: lcodeWorkspaceRefSchema })
   .strict();
@@ -3808,6 +3811,7 @@ export const lcodeProtocolMethods = {
   // 桌面 v4 UI 收口清零）与 setMode 的 auto 值残留（v4 值域刻意排除 auto）。
   sessionSetThoughtLevel: "session/setThoughtLevel",
   sessionSetMode: "session/setMode",
+  workspaceReadIdleState: "workspace/readIdleState",
   workspaceReadPresentation: "workspace/readPresentation",
   workspaceHookTrustGrant: "workspace/hooks/trustGrant",
   // 进程级 Account Provider Config 与 workspace 运行目录分离。

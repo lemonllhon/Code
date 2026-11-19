@@ -1733,10 +1733,11 @@ function createAttachmentServiceChannels(
 ) {
   const agentService = services.getOptional(ILCodeAgentService);
   const connectionScope = agentService
-    ? createLCodeAgentConnectionScope(agentService, {
-        connectionId: `host-rpc-${randomUUID()}`,
-        clientMode,
-      })
+    ? createLCodeAgentConnectionScope(
+        agentService,
+        { connectionId: `host-rpc-${randomUUID()}`, clientMode },
+        { allowIdleWorkspaceReclaim: attachmentScope.kind === "local" },
+      )
     : undefined;
   services.register(IWindowControllerService, windowHostControllerRuntime.service);
   const controllerAttachment = windowHostControllerRuntime.createAttachmentService();

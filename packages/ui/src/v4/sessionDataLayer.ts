@@ -206,6 +206,10 @@ export class SessionDataLayer {
 
   /** 连接销毁时清场（window/workspace 卸载）。 */
   dispose(): void {
+    void this.disposeAndWait();
+  }
+
+  async disposeAndWait(): Promise<void> {
     if (this.disposed) return;
     logger.lifecycle.info("v4 session data layer dispose started", {
       entryCount: this.entries.size,
@@ -215,12 +219,13 @@ export class SessionDataLayer {
     });
     this.disposed = true;
     this.offFrame();
+    const closing = [];
     for (const entry of this.entries.values()) {
       if (entry.keepWarmTimer !== null) {
         clearTimeout(entry.keepWarmTimer);
       }
       entry.stopRateObservation();
-      void entry.store.close();
+      closing.push(entry.store.close());
     }
     this.entries.clear();
     this.liveOutputRates.clear();
@@ -229,5 +234,6 @@ export class SessionDataLayer {
       module: "ui.v4.session_data_layer",
       status: "completed",
     });
+    await Promise.all(closing);
   }
 }

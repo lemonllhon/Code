@@ -2,6 +2,8 @@ import { lcodeProtocolMethods, lcodeWorkspaceHookTrustGrantParamsSchema } from "
 import { getProviderUsageStats } from "./provider-usage-stats.js";
 import { querySessionDebug } from "./session-debug.js";
 import { workspaceFileMutationJournal } from "./workspace-file-mutation-journal.js";
+import { readWorkspaceIdleState } from "./workspace-idle-state.js";
+import type { ProtocolRuntimeResources } from "./runtime-resources.js";
 import { cleanupWorkspaceSessions } from "./workspace-session-cleanup.js";
 import { cleanupWorktreeSessions } from "./worktree-session-cleanup.js";
 import { rebindWorktreeSessions } from "./worktree-session-rebind.js";
@@ -101,6 +103,7 @@ export interface LCodeProtocolPostResponseBatch {
 export interface ProtocolDispatchHost extends ProtocolOperationState {
   context: LCodeProtocolAgentServerContext;
   postResponseOutbox: Map<LCodeProtocolRequestId, LCodeProtocolPostResponseBatch>;
+  runtimeResources?: Pick<ProtocolRuntimeResources, "isIdle">;
 }
 
 /**
@@ -284,6 +287,8 @@ export async function dispatchRequest(host: ProtocolDispatchHost, request: LCode
       return await cleanupWorkspaceSessions(host.context, request.params);
     case lcodeProtocolMethods.sessionWorktreeRebind:
       return await rebindWorktreeSessions(host.context, request.params);
+    case lcodeProtocolMethods.workspaceReadIdleState:
+      return readWorkspaceIdleState(host, request.params);
     case lcodeProtocolMethods.workspaceReadPresentation:
       return await readWorkspacePresentation(host.context, request.params);
     case lcodeProtocolMethods.workspaceHookTrustGrant: {

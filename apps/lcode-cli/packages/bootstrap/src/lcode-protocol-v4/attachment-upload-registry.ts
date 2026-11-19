@@ -105,6 +105,10 @@ export class AttachmentUploadRegistry {
 
   constructor(private readonly options: AttachmentUploadRegistryOptions) {}
 
+  hasRetainedUploads(): boolean {
+    return this.staged.size > 0 || this.committed.size > 0;
+  }
+
   begin(params: V4AttachmentBeginParams): V4AttachmentBeginResult {
     this.pruneExpired();
     const key = uploadKey(params);

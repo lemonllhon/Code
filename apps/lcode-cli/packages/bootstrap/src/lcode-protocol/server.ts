@@ -404,6 +404,7 @@ export class LCodeProtocolAgentServer {
         postResponseOutbox: this.postResponseOutbox,
         pluginOperationControllers: this.pluginOperationControllers,
         workspaceGenerateTextControllers: this.workspaceGenerateTextControllers,
+        runtimeResources: this.runtimeResources,
       },
       request,
     );
