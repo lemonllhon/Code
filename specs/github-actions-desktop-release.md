@@ -10,6 +10,22 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v3.26.5 无项目会话分流与桌面差量升级发行（2026-11-19）
+
+- 根 `package.json` 的桌面版本由 `3.26.4` 更新为 `3.26.5`（补丁版本）。
+- 发行包含 `v3.26.4` 之后、尚未推送到 `origin/main` 的全部 4 个提交（范围合计 51 文件、+2274/-450），按主题：
+  - **项目无关会话与 agy 登录流程拆分**：`83a5815c` 分离无项目会话与 agy 登录流程（1 提交）。
+  - **桌面差量升级**：`e6510c86` 客户端差量下载桌面更新，保留完整包兜底（1 提交）。
+  - **许可证快照遍历修正**：`8b77047d` 遍历 pnpm 快照而不展开依赖树（1 提交）。
+  - **新会话执行位置优先级**：`373b2b83` 设置中优先展示新会话执行位置（1 提交）。
+- 提交内验证：`pnpm lint` 0 warning/0 error（4889 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5687 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）221 项中 218 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过，`verify:release-inputs --source=HEAD` 为 `3103 inputs verified; 19 recorded material gaps retained`。
+- 本版范围确实改动了内嵌 OAuth Worker 的输入：`vendor-agy-patch.mjs` 与相关 vendor patch 变化，前序提交已同步重生成产物；连续两次重建均得到 `Embedded plugin worker: 2884563 bytes`、git blob `3b80625d…`、SHA-256 `e66f6b96…`，与 HEAD 已提交产物逐字节一致，工作树保持干净，本版无需单独提交 `worker-source.ts`。范围内 `worker-source.ts` 哈希已由 `89685d68…` 更新为 `e66f6b96…`，库存中 17 处内嵌 `sha256` 引用同步更新；差异仅落在 Worker 产物与其内嵌引用、根 manifest 摘要上，其余包版本／复制组件／原生归档计数不变，符合「前序提交已同步生成 Worker」的处理规则。
+- 版本升级后库存差异共两处、均已核对合法：① 根 manifest 摘要随版本字段变化（`package.json` 哈希 `8b7541a0… → b4ae91d3…`）；② `notInstalled` 中两条原生归档条目（`@napi-rs/canvas-android-arm64`、`@napi-rs/canvas-linux-riscv64-gnu`，版本均 `0.1.100`）顺序互换。②由本版范围内的 `8b77047d` 许可证扫描器修正（遍历 pnpm 快照而不展开依赖树）引起，连续三次重生成顺序一致（`linux-riscv64-gnu`、`android-arm64`），为确定性产物；两条目的集合与版本完全不变、仅顺序不同，属良性。除此之外库存条目数、Worker 产物哈希与其余包版本／复制组件／原生归档计数均保持不变；超出此范围的差异须停下核对。重生成前已连续两次确定性重建 Worker 并与 HEAD 比对一致，扫描器捕获的 `worker-source.ts` 哈希即为最终产物哈希。
+- 新建附注 tag `v3.26.5`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；分支按 2026-10-25 分流规则推送到自建 `origin`（git.lemon.vin）的 `main`。本版分支推送携带 `v3.26.4` 发行提交 `2e38fb0` 之后的 4 个提交；不移动或覆盖既有 tag。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交、`origin/main`（git.lemon.vin）等于同一提交、Actions 在 `lemonllhon/Code` 完成六平台构建与公开 Release，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v3.26.4 历史助手旁白上下文隔离发行（2026-11-19）
 
 - 根 `package.json` 的桌面版本由 `3.26.3` 更新为 `3.26.4`（补丁版本）。
