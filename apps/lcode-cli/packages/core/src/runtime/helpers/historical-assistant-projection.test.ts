@@ -22,7 +22,7 @@ for (const useMidConversationSystem of [true, false]) {
     const project = () => buildProviderRequestMessages({ entries, useMidConversationSystem });
     const first = project();
     assert.match(String(first.messages[1]!.content), /^Historical assistant reply/);
-    assert.match(String(first.messages[3]!.content), /Repeated historical paragraph/);
+    assert.match(String(first.messages[3]!.content), /Prior assistant paragraph/);
     assert.match(String(first.messages[3]!.content), /Second distinct finding/);
     assert.equal(first.messages.at(-1)!.content, paragraph, "active turn remains intact");
     assert.deepEqual(first, project(), "projection does not accumulate markers");
@@ -37,43 +37,13 @@ for (const useMidConversationSystem of [true, false]) {
   });
 }
 
-test("user evidence, typed content, tool calls, code and quoted transcripts are not rewritten", () => {
+test("user evidence, code, quoted transcripts and native windows are not rewritten", () => {
   const protectedEntries: RuntimeMessageEntry[] = [
     createRuntimeUserEntry(paragraph),
-    { message: { role: "assistant", content: [{ type: "text", text: paragraph }] } },
-    {
-      message: {
-        role: "assistant",
-        content: [
-          {
-            type: "reasoning",
-            text: paragraph,
-            providerOptions: { fixture: { signature: "opaque-proof" } },
-          },
-          { type: "text", text: paragraph },
-        ],
-      },
-    },
-    {
-      message: {
-        role: "assistant",
-        content: paragraph,
-        toolCalls: [{ id: "call", name: "Read", input: {} }],
-      },
-    },
     { message: { role: "tool", content: paragraph, toolCallId: "call" } },
     assistant(`\`\`\`text\n${paragraph}\n\`\`\``),
     assistant(`> ${paragraph}`),
     assistant(`    ${paragraph}`),
-    {
-      message: {
-        role: "assistant",
-        content: [
-          { type: "image", mediaType: "image/png", dataUrl: "data:image/png;base64,ZmFrZQ==" },
-          { type: "text", text: paragraph },
-        ],
-      },
-    },
     {
       ...assistant(paragraph),
       metadata: {

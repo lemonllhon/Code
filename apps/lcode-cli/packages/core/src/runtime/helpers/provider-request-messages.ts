@@ -13,6 +13,7 @@ import type { ModelMessageContent, ModelMessageContentBlock } from "@lcode/contr
 import type { ModelInputMessage, RuntimeMessageEntry } from "../../agent/message-history.js";
 import { COMPACT_SUMMARY_HISTORY_NOTICE } from "../../compact/prompt.js";
 import { projectHistoricalAssistantReplies } from "./provider-assistant-history.js";
+import type { AssistantHistoryDiagnostics } from "../../context/assistant-paragraph-index.js";
 import {
   cloneModelInputMessage,
   cloneModelMessageContent,
@@ -31,6 +32,7 @@ export interface ProviderRequestMessageProjectionResult {
   /** 仅用于内部归属；runtime metadata 不会进入 `messages`。 */
   sourceEntries: Array<RuntimeMessageEntry | undefined>;
   diagnostics: {
+    assistantHistory: AssistantHistoryDiagnostics;
     bubbledAttachmentEntryCount: number;
     latestRealUserMessageIndex?: number;
     strippedRuntimeMetaCount: number;
@@ -65,10 +67,28 @@ export function buildProviderRequestMessages(input: {
   // media-budget 在 provider-clean messages 上运行，必须在剥离 metadata 前记录
   // latest real user 的 projection 后索引，避免用户 literal system-reminder 被误当成 meta。
   const latestRealUserMessageIndex = findLatestRealUserEntryIndex(projectedEntries, origins);
-  const renderedMessages = projectHistoricalAssistantReplies(
+  // 续写的 partial 与 query 仍属于未完成步骤，不能被后续 assistant 误判为闭合历史。
+  const protectedIndices = new Set<number>();
+  projectedEntries.forEach((entry, index) => {
+    if (entry.metadata?.compactProvenance === "summary") protectedIndices.add(index);
+    if (entry.kind !== "attachment" && entry.queryScope === "output_token_continuation") {
+      protectedIndices.add(index);
+      for (let previous = index - 1; previous >= 0; previous--) {
+        const candidate = projectedEntries[previous]!;
+        if (candidate.kind !== "attachment" && candidate.message.role === "assistant") {
+          protectedIndices.add(previous);
+          break;
+        }
+        if (origins.hasRealUser(candidate)) break;
+      }
+    }
+  });
+  const assistantHistory = projectHistoricalAssistantReplies(
     projectedEntries.map(renderProjectedEntryToModelMessage),
     latestRealUserMessageIndex,
+    protectedIndices,
   );
+  const renderedMessages = assistantHistory.messages;
   const mergeResult = ENABLE_MCS_ADJACENT_USER_MERGE
     ? mergeAdjacentUserMessages(renderedMessages)
     : skipAdjacentUserMessageMerge(renderedMessages);
@@ -92,6 +112,7 @@ export function buildProviderRequestMessages(input: {
     messages,
     sourceEntries,
     diagnostics: {
+      assistantHistory: assistantHistory.diagnostics,
       bubbledAttachmentEntryCount: reorderResult.bubbledAttachmentEntryCount,
       // 新标记能证明“没有真实用户”；省略索引会让媒体预算按 user role 重新猜来源。
       ...(finalLatestRealUserMessageIndex >= 0 || input.entries.some(isPresentedInput)

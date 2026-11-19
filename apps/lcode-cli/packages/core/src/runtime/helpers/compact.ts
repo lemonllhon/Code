@@ -232,7 +232,15 @@ function cloneRuntimeEntry(entry: RuntimeMessageEntry): RuntimeMessageEntry {
 function cloneCompactPreservedRuntimeEntry(entry: RuntimeMessageEntry): RuntimeMessageEntry {
   const cloned = cloneRuntimeEntry(entry);
   cloned.metadata = {
-    source: cloned.metadata?.source ?? "legacy_synthetic",
+    // 未标记 user 本来就是用户输入；压缩补来源时曾降成 synthetic，造成实时与冷恢复的请求边界不一致。
+    source:
+      cloned.metadata?.source ??
+      (cloned.kind !== "attachment" &&
+      cloned.message.role === "user" &&
+      !cloned.message.toolCallId &&
+      !cloned.message.toolName
+        ? "real_user"
+        : "legacy_synthetic"),
     ...cloned.metadata,
     compactProvenance: "preserved_tail",
   };

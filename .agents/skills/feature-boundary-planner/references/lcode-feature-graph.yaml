@@ -78,6 +78,10 @@ nodes:
         symbol: buildProviderRequestMessages
       - file: apps/lcode-cli/packages/core/src/runtime/helpers/provider-assistant-history.ts
         symbol: projectHistoricalAssistantReplies
+      - file: apps/lcode-cli/packages/core/src/context/assistant-paragraph-index.ts
+        symbol: AssistantParagraphIndex
+      - file: apps/lcode-cli/packages/core/src/context/source-authority.ts
+        symbol: HISTORICAL_SOURCE_AUTHORITY
       - file: apps/lcode-cli/packages/core/src/runtime/methods/microcompact.ts
         symbol: microcompactIfNeeded
       - file: apps/lcode-cli/packages/core/src/session-context/archived-tool-results.ts
@@ -113,7 +117,8 @@ nodes:
     invariants:
       - "Original Runtime owns compaction; working budgets do not rewrite model capacity, reasoning, provider configuration or recall rules."
       - "Current execution routing comes only from the step Model. Trusted summary provenance adds historical framing in request projection without rewriting originals or native opaque windows; compact omits incidental assistant identity claims while retaining explicit user constraints and necessary scoped evidence."
-      - "Request-only historical prose attribution and exact long-paragraph folding never rewrite canonical history, current-turn messages, user/tool evidence, code, typed media, signed reasoning or native windows. Prior assistant claims do not establish the contents of current recall."
+      - "Request-only historical prose attribution covers completed same-turn tool steps and structured text. Bounded exact/delta references retain the first original and every literal edit; pending calls, prefill, token continuations, user/tool evidence, code, typed media, signed reasoning and native windows remain intact. Canonical history is never rewritten."
+      - "Recall, summaries and memory review share source authority: repeated assistant commentary is not independent evidence of current facts or another source's contents. Compact preserved users retain real_user provenance across live and cold views."
       - "Archived tool outputs retain persisted originals, workspace/branch scope and exact hashes; batch retrieval does not invoke a summary model."
       - "Summary validation and persistence precede canonical replacement. Network-unreachable feedback uses existing projection facts and keeps Runner retry policy."
       - "Cold resume restores one validated local candidate before returning; idle model preparation yields to foreground and never changes accepted history. Safe first sends defer soft-budget summaries even without a candidate."

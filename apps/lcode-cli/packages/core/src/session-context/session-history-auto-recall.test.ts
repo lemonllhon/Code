@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { HISTORICAL_SOURCE_AUTHORITY } from "../context/source-authority.js";
 import type { SessionHistorySearchOutput } from "@lcode/contracts";
 import { formatSessionHistoryAutoRecallAttachment } from "./session-history-auto-recall.js";
 
@@ -26,8 +27,7 @@ test("large escaped previews keep source identities and conditional read guidanc
   assert.doesNotMatch(text, /<system-reminder>/);
   for (const index of [0, 1, 2]) assert.ok(text.includes(`sess_fixture_${index}`));
   assert.match(text, /silently/);
-  assert.match(text, /not current runtime facts or verified incidents/);
-  assert.match(text, /user's question or active investigation/);
+  assert.ok(text.includes(HISTORICAL_SOURCE_AUTHORITY));
   assert.ok(
     text.endsWith(
       "ReadSessionContext with a focused query before relying on details beyond these previews.",

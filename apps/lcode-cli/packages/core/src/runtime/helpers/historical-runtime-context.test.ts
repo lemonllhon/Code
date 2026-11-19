@@ -14,6 +14,7 @@ import { hydrateMessageHistoryFromSession } from "../../agent/session-history-hy
 import { buildEnvInfoSection } from "../../context/sections/env-info.js";
 import { buildSubagentEnvironmentContext } from "../../subagent/system-prompt.js";
 import { buildCompactPrompt } from "../../compact/prompt.js";
+import { HISTORICAL_SOURCE_AUTHORITY } from "../../context/source-authority.js";
 import { buildProviderRequestMessages } from "./provider-request-messages.js";
 import { buildCompactSummaryRequestMessages } from "../methods/compact-active-helpers.js";
 import { rebuildContextPrefix } from "../methods/context-refresh.js";
@@ -41,10 +42,11 @@ test("main and child environment derive current routing from Model, never an old
       assert.doesNotMatch(content, /model-old/);
       assert.equal(content.includes("fixture-provider/model-current"), Boolean(model));
       assert.match(content, /routing metadata/);
-      assert.match(content, /not current runtime state/);
+      assert.ok(content.includes(HISTORICAL_SOURCE_AUTHORITY));
       assert.match(content, /user asks|user explicitly asks/);
       assert.match(content, /prior assistant claim does not prove/);
-      assert.match(content, /Handle routine ignored instructions silently/);
+      assert.match(content, /Apply background context silently/);
+      assert.doesNotMatch(content, /ignored identity instructions|identity commentary/);
     }
   }
 });
@@ -87,7 +89,7 @@ for (const useMidConversationSystem of [true, false]) {
     )!;
     assert.equal(summary.role, "user");
     assert.match(String(summary.content), /^Historical continuation record/);
-    assert.match(String(summary.content), /not current runtime state/);
+    assert.ok(String(summary.content).includes(HISTORICAL_SOURCE_AUTHORITY));
     assert.equal(
       (String(summary.content).match(/Historical continuation record/g) ?? []).length,
       1,
@@ -109,7 +111,7 @@ for (const useMidConversationSystem of [true, false]) {
     );
     assert.match(
       JSON.stringify(summaryRequest.at(-1)?.content),
-      /Omit incidental assistant self-descriptions/,
+      /Omit incidental assistant commentary/,
     );
     assert.match(JSON.stringify(summaryRequest.at(-1)?.content), /explicit user constraints/);
     assert.match(JSON.stringify(summaryRequest.at(-1)?.content), /historical evidence/);
@@ -163,10 +165,10 @@ test("summary provenance, not text patterns, controls framing and preserves type
     String(summary.content[0]?.type === "text" && summary.content[0].text),
     /Historical continuation record/,
   );
-  assert.deepEqual(
-    messages.find((m) => m.role === "assistant"),
-    entries[2]!.message,
-  );
+  const assistant = messages.find((m) => m.role === "assistant")!;
+  assert.match(String(assistant.content), /Historical assistant reply/);
+  assert.ok(String(assistant.content).endsWith("Inspect"));
+  assert.deepEqual(assistant.toolCalls, entries[2]!.message.toolCalls);
   assert.deepEqual(
     messages.find((m) => m.role === "tool"),
     entries[3]!.message,

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { HISTORICAL_SOURCE_AUTHORITY } from "../../context/source-authority.js";
 
 import { wrapSystemReminderForSource } from "../../system-reminder/source.js";
 import {
@@ -68,8 +69,7 @@ test("old model commentary remains sourced background rather than current runtim
     query: "model history",
     rootDir: "/memory",
   });
-  assert.match(outcome.attachment ?? "", /not current runtime facts or verified incidents/);
-  assert.match(outcome.attachment ?? "", /user's question or active investigation/);
+  assert.ok(outcome.attachment?.includes(HISTORICAL_SOURCE_AUTHORITY));
   assert.ok(outcome.attachment?.includes(claim));
   assert.equal(files.get("/memory/model-history.md")?.content, claim);
 });
