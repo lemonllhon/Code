@@ -49,6 +49,7 @@ import {
   testId,
   LCODE_AGENT_PROVIDER,
   findProjectDefinition,
+  resolveWorkspaceKey,
 } from "@lcode/shared";
 import type {
   ConversationShareAccessMode,
@@ -62,6 +63,7 @@ import type {
   AttachmentRef,
   CommandAck,
   CommandEnvelope,
+  CommandPayloadMap,
   CommandType,
   ConversationSnapshot,
   ConversationRowTarget,
@@ -1561,7 +1563,19 @@ export function SessionPane({
     ],
   );
   const { settings: sharedSettings, loading: executionSettingsLoading } = useSettings();
-  const draftExecution = useDraftExecutionStore((state) => state.drafts[workspaceKey]);
+  const isConversationWorkspace = useOptionalTabStore((state) =>
+    state.tabs.some(
+      (tab) =>
+        tab.kind === "workspace" &&
+        tab.workspacePurpose === "conversation" &&
+        resolveWorkspaceKey(tab) === workspaceKey,
+    ),
+  );
+  // 无项目对话目录没有项目执行配置。按当前 pane 的精确作用域隔离旧准备草稿，
+  // 否则全局独立工作树或遗留失败信封会把普通对话送进 Git 准备。
+  const draftExecution = useDraftExecutionStore((state) =>
+    isConversationWorkspace ? undefined : state.drafts[workspaceKey],
+  );
   const worktreeDraftEnvelopeRef = useRef<CommandEnvelope | null>(null);
   const failedWorktreeEnvelopeRef = useRef<CommandEnvelope | null>(null);
   // 仅创建成功的 owner 清理草稿；打开同项目另一会话不应清掉尚未发送的工作树意图。
@@ -1577,11 +1591,15 @@ export function SessionPane({
     sharedSettings ?? {},
     { workspacePath, workspaceIdentity },
     // 执行选择统一保存到项目；仅首次请求冻结的意图优先，保证准备失败重试仍使用原目录。
-    draftExecution?.existingBinding || draftExecution?.newWorktree || draftExecution?.executionSetId
-      ? "worktree"
-      : draftExecution?.frozen
-        ? draftExecution.mode
-        : undefined,
+    isConversationWorkspace
+      ? "local"
+      : draftExecution?.existingBinding ||
+          draftExecution?.newWorktree ||
+          draftExecution?.executionSetId
+        ? "worktree"
+        : draftExecution?.frozen
+          ? draftExecution.mode
+          : undefined,
   );
   const collaborationDefinition = findProjectDefinition(
     sharedSettings?.projectDefinitions?.projects ?? sharedSettings?.localProjects ?? [],
@@ -1592,40 +1610,7 @@ export function SessionPane({
     (collaborationDefinition?.members?.filter((member) => member.enabled).length ??
       collaborationDefinition?.sourceFolderPaths.length ??
       0) > 1;
-  const executionIntentRef = useRef({
-    executionSetId: draftExecution?.executionSetId,
-    collaboration:
-      !draftExecution?.existingBinding && collaborationProject ? (true as const) : undefined,
-    existingBinding: draftExecution?.existingBinding,
-    mode: executionPolicy.executionMode,
-    environmentPolicy: executionPolicy.environmentPolicy,
-    baseRef: collaborationProject ? undefined : draftExecution?.baseRef,
-    branchName:
-      !collaborationProject &&
-      executionPolicy.executionMode === "worktree" &&
-      !draftExecution?.existingBinding &&
-      !draftExecution?.executionSetId
-        ? draftExecution?.branchName
-        : undefined,
-    branchNames:
-      collaborationProject &&
-      executionPolicy.executionMode === "worktree" &&
-      !draftExecution?.existingBinding &&
-      !draftExecution?.executionSetId
-        ? draftExecution?.branchNames
-        : undefined,
-    baseRefs:
-      collaborationProject && !draftExecution?.executionSetId && !draftExecution?.existingBinding
-        ? draftExecution?.baseRefs
-        : undefined,
-    originWorkspacePath: workspacePath,
-    originWorkspaceIdentity: workspaceIdentity,
-    setupCommands: executionPolicy.setupCommandsConfigured
-      ? executionPolicy.setupCommands
-      : undefined,
-    copyIgnoredPaths: executionPolicy.copyIgnoredPaths,
-  });
-  executionIntentRef.current = {
+  const executionIntent = {
     executionSetId: draftExecution?.executionSetId,
     collaboration:
       !draftExecution?.existingBinding && collaborationProject ? (true as const) : undefined,
@@ -1658,6 +1643,8 @@ export function SessionPane({
       : undefined,
     copyIgnoredPaths: executionPolicy.copyIgnoredPaths,
   };
+  const executionIntentRef = useRef(executionIntent);
+  executionIntentRef.current = executionIntent;
   const autoGitCommitMessageEnabled = Boolean(
     executionPolicy.gitCommitReviewMode !== "off" &&
     focused &&
@@ -1728,10 +1715,12 @@ export function SessionPane({
     ): Promise<CommandAck> => {
       // 重试沿用冻结信封，不能把当前项目默认值或新协商结果写回先前的创建意图。
       if (type === "createSession" && !retryCreationEnvelope) {
-        const intent: Record<string, unknown> = {
-          ...executionIntentRef.current,
-          ...(payload.execution as Record<string, unknown> | undefined),
-        };
+        const intent: Record<string, unknown> = isConversationWorkspace
+          ? { mode: "local" }
+          : {
+              ...executionIntentRef.current,
+              ...(payload.execution as Record<string, unknown> | undefined),
+            };
         if (intent.mode === "worktree" && !intent.preparationRepair && worktreeService) {
           const capabilities = await worktreeService.getCapabilities({
             workspacePath,
@@ -1763,7 +1752,7 @@ export function SessionPane({
       if (
         type === "createSession" &&
         !payload.firstInput &&
-        executionIntentRef.current.mode === "worktree"
+        (payload as CommandPayloadMap["createSession"]).execution?.mode === "worktree"
       ) {
         envelope = worktreeDraftEnvelopeRef.current ?? envelope;
         worktreeDraftEnvelopeRef.current = envelope;
@@ -1771,7 +1760,8 @@ export function SessionPane({
       if (retryCreationEnvelope) envelope = { ...retryCreationEnvelope, payload: payload as never };
       onEnvelopeCreated?.(envelope);
       const preparingWorktree =
-        type === "createSession" && executionIntentRef.current.mode === "worktree";
+        type === "createSession" &&
+        (envelope.payload as CommandPayloadMap["createSession"]).execution?.mode === "worktree";
       const executionScope = workspaceIdentity?.trim() || workspacePath;
       if (preparingWorktree) failedWorktreeEnvelopeRef.current = envelope;
       if (preparingWorktree)
@@ -1979,6 +1969,7 @@ export function SessionPane({
     [
       captureAcceptedModelSelection,
       conversationTelemetry,
+      isConversationWorkspace,
       lease,
       provider,
       remoteSessionId,
@@ -2002,6 +1993,7 @@ export function SessionPane({
       focused &&
       !readOnly &&
       !selectionSideChat &&
+      !isConversationWorkspace &&
       (!repairLease || repairWorkspaceRef.current !== workspaceKey),
     originalEnvelope: draftExecution?.creationEnvelope,
     showRepair: (next, expectedSessionId) => {

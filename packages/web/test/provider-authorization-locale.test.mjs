@@ -21,6 +21,67 @@ for (const channel of PROVIDER_AUTH_CHANNELS) {
 const artifacts = fileURLToPath(new URL("../../../.artifacts/oauth-settings", import.meta.url));
 
 test(
+  "Antigravity code entry keeps complete and cancel aligned on desktop and mobile",
+  { timeout: 90_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const [width, locale] of [
+      [1280, "zh-CN"],
+      [390, "en-US"],
+    ]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      try {
+        await page.addInitScript((catalog) => {
+          window.__providerAuthorizationChannels = catalog;
+        }, channels);
+        await page.goto(
+          `http://127.0.0.1:${port}/test/fixtures/provider-accounts.html?locale=${locale}`,
+        );
+        await page.getByTestId("oauth-channel-antigravity-cli").click();
+        const zh = locale === "zh-CN";
+        const dialog = page.getByRole("dialog");
+        await dialog.getByLabel(zh ? "授权方式" : "Authorization method", { exact: true }).click();
+        await page
+          .getByRole("option", {
+            name: zh ? "使用 Google 登录 agy" : "Sign in with Google",
+            exact: true,
+          })
+          .click();
+        const start = dialog.getByRole("button", {
+          name: zh ? "开始授权" : "Start authorization",
+          exact: true,
+        });
+        const done = dialog.getByRole("button", {
+          name: zh ? "完成授权" : "Complete authorization",
+          exact: true,
+        });
+        const cancel = dialog.getByRole("button", {
+          name: zh ? "取消授权" : "Cancel authorization",
+          exact: true,
+        });
+        await start.click();
+        assert.equal(await page.evaluate(() => window.__providerAccounts.opened.length), 1);
+        assert.equal(await done.isDisabled(), true);
+        const [a, b] = await Promise.all([done.boundingBox(), cancel.boundingBox()]);
+        assert.ok(a && b);
+        assert.ok(Math.abs(a.y - b.y) < 1 && Math.abs(a.height - b.height) < 1);
+        assert.ok(b.x - (a.x + a.width) >= 12);
+        await cancel.click();
+        await start.waitFor();
+        await start.click();
+        await dialog
+          .getByLabel(zh ? "授权码" : "Authorization code", { exact: true })
+          .fill("fixture-code");
+        await done.click();
+        await dialog.getByText(zh ? /账号已授权/ : /Account authorized/).waitFor();
+      } finally {
+        await page.close();
+      }
+    }
+  },
+);
+
+test(
   "all provider brand avatars load locally in light and dark desktop and mobile layouts",
   { timeout: 90_000 },
   async (t) => {
@@ -127,7 +188,7 @@ for (const width of [1280, 390]) {
         await page.getByTestId("model-provider-template-item-fixture-api").boundingBox()
       ).height;
       await page.getByRole("tab", { name: "OAuth", exact: true }).click();
-      assert.equal(await page.getByTestId("oauth-provider-avatar").count(), 25);
+      assert.equal(await page.getByTestId("oauth-provider-avatar").count(), channels.length);
       assert.equal(
         (await page.getByTestId("oauth-channel-workbuddy-ai").boundingBox()).height,
         apiHeight,

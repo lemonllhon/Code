@@ -6,6 +6,62 @@ import { join } from "node:path";
 import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+test("无项目新会话使用对话目录，项目草稿仍按工作集执行", { timeout: 120_000 }, async (t) => {
+  const { browser, port } = await startWorkflowProgressBrowser(t);
+  for (const width of [1280, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    page.setDefaultTimeout(8_000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    try {
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/conversation-send.html?projectless`, {
+        timeout: 30_000,
+        waitUntil: "domcontentloaded",
+      });
+      for (const [label, input, expected] of [
+        ["Project draft", "first project", "worktree"],
+        ["Projectless draft", "without project", "local"],
+        ["Project draft", "return to project", "worktree"],
+        ["Projectless draft", "without project after old failure", "local"],
+        ["Same-path remote draft", "remote project", "worktree"],
+      ]) {
+        if (input === "without project after old failure")
+          await page.evaluate(() => window.__projectlessSend.seedOldFailure());
+        await page.getByRole("button", { name: label, exact: true }).click();
+        await page.getByTestId("v4-composer-input").fill(input);
+        await page.getByTestId("v4-composer-send").click();
+        const payload = await page
+          .waitForFunction(
+            (text) =>
+              window.__projectlessSend.commands.find((c) => c.payload.firstInput?.text === text)
+                ?.payload,
+            input,
+          )
+          .then((handle) => handle.jsonValue());
+        assert.equal(payload.execution.mode, expected, `${width}px: ${input}`);
+        if (label === "Project draft") assert.equal(payload.execution.collaboration, true);
+        else if (label === "Same-path remote draft")
+          assert.equal(payload.workspaceId, "remote-fixture");
+        else {
+          assert.equal(payload.workspaceId, "/fixture/conversation");
+          assert.deepEqual(payload.execution, { mode: "local" });
+          assert.equal(payload.firstInput.modelSelection.providerId, "custom");
+          assert.equal(await page.getByTestId("draft-worktree-conversation").count(), 0);
+          assert.equal(
+            await page.evaluate(() =>
+              window.__projectlessSend.capabilityReads.includes("/fixture/conversation"),
+            ),
+            false,
+          );
+        }
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test("真实 ConversationComposer 的新旧会话回车及按钮发送", { timeout: 240_000 }, async (t) => {
   const { browser, port } = await startWorkflowProgressBrowser(t);
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

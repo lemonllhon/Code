@@ -4,7 +4,11 @@ import { useWorktreeSettingsNavigation } from "@/store/worktreeSidebarStore.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView, WorktreeBinding } from "@lcode/services";
-import type { ConversationSnapshot, ConversationRow } from "@lcode/shared/lcode-protocol-v4";
+import type {
+  CommandEnvelope,
+  ConversationSnapshot,
+  ConversationRow,
+} from "@lcode/shared/lcode-protocol-v4";
 import type { SessionPhase } from "@lcode/shared/lcode-protocol-v4";
 import { currentSessionPetSummary } from "@/pet-market/currentSessionPetSummary.js";
 import type { ConversationStoreStatus } from "@/v4/conversationProjectionStore.js";
@@ -25,7 +29,7 @@ import { updateDraftModelSelectionOption } from "@/v4/composer/draftModelSelecti
 import type { V4ComposerDraft } from "@/v4/composer/composerDraftStore.js";
 import { ServiceProvider } from "@/hooks/useServices.js";
 import { PlatformProvider } from "@/hooks/usePlatform.js";
-import { TabStoreProvider } from "@/store/TabStoreProvider.js";
+import { TabStoreProvider, useTabStore } from "@/store/TabStoreProvider.js";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import {
@@ -56,6 +60,10 @@ import { shouldIgnoreEscapeForStopGeneration } from "@/v4/composer/escapeStop.js
 import { useSessionReferenceDragFixture } from "./session-reference-drag.js";
 
 const query = new URLSearchParams(location.search);
+const projectless = query.has("projectless");
+const ProjectlessSessionPane = projectless
+  ? (await import("@/v4/SessionPane.js")).SessionPane
+  : null;
 const previewTheme = query.get("theme");
 if (isThemeValue(previewTheme)) applyTheme(previewTheme);
 const previewWidth = Number(query.get("previewWidth"));
@@ -178,6 +186,125 @@ if (query.has("quick"))
 const context = {
   layer: { liveOutputRates: new LiveOutputRateRegistry() },
 } as unknown as V4ConversationContextValue;
+
+function ProjectlessSendFixture() {
+  const addTab = useTabStore((state) => state.addTab);
+  const [scope, setScope] = useState<{ path: string; identity?: string } | null>(null);
+  const [commands] = useState<CommandEnvelope[]>([]);
+  const [capabilityReads] = useState<string[]>([]);
+  const project = "/fixture/project";
+  const backing = "/fixture/conversation";
+  const fixtureServices = useMemo(
+    () =>
+      ({
+        ...services,
+        settingService: {
+          ...services.settingService,
+          get: async () => ({
+            defaultSessionExecutionMode: "worktree",
+            localProjects: [
+              {
+                id: "project-fixture",
+                name: "Project fixture",
+                primaryFolderPath: project,
+                sourceFolderPaths: [project, "/fixture/other-repo"],
+              },
+            ],
+          }),
+        },
+        modelSelectionService: {
+          getView: async () => ({ ...view, effectiveSelection: modelSelection }),
+          onDidChange: () => ({ dispose() {} }),
+        },
+        worktreeService: {
+          getCapabilities: async ({ workspacePath }: { workspacePath: string }) => {
+            capabilityReads.push(workspacePath);
+            return { supported: true, create: true };
+          },
+          getBinding: async () => null,
+        },
+      }) as unknown as IServiceAccessor,
+    [capabilityReads],
+  );
+  const fixtureContext = useMemo(
+    () =>
+      ({
+        ...context,
+        onRuntimeRestart: () => () => {},
+        sendCommand: async (envelope: CommandEnvelope) => {
+          commands.push(envelope);
+          const payload = envelope.payload as {
+            firstInput?: unknown;
+            workspaceId?: string;
+            execution?: { mode?: string };
+          };
+          // 拒绝后台预热以单独验证实际发送，并给对话目录错误工作树请求返回真实的拒绝类型。
+          if (
+            !payload.firstInput ||
+            (payload.workspaceId === backing && payload.execution?.mode === "worktree")
+          ) {
+            return {
+              commandId: envelope.commandId,
+              status: "failed",
+              reasonCode: "fault.command.worktreePreparationFailed",
+            };
+          }
+          return {
+            commandId: envelope.commandId,
+            status: "accepted",
+            result: { type: "createSession", sessionId: "session-fixture" },
+          };
+        },
+      }) as V4ConversationContextValue,
+    [commands],
+  );
+  Object.assign(globalThis, {
+    __projectlessSend: {
+      commands,
+      capabilityReads,
+      seedOldFailure: () => {
+        const envelope = createCommandEnvelope({
+          type: "createSession",
+          sessionId: null,
+          payload: { workspaceId: backing, execution: { mode: "worktree" } },
+        });
+        const store = useDraftExecutionStore.getState();
+        store.begin(backing, envelope.commandId, false, { mode: "worktree" }, envelope);
+        store.settle(backing, envelope.commandId, "fault.command.worktreePreparationFailed");
+      },
+    },
+  });
+
+  const select = (path: string, purpose: "project" | "conversation", identity?: string) => {
+    addTab(path, { workspacePurpose: purpose, workspaceIdentity: identity });
+    setScope({ path, identity });
+  };
+  return (
+    <div className="flex h-dvh flex-col">
+      <div>
+        <button onClick={() => select(project, "project")}>Project draft</button>
+        <button onClick={() => select(backing, "conversation")}>Projectless draft</button>
+        <button onClick={() => select(backing, "project", "remote-fixture")}>
+          Same-path remote draft
+        </button>
+      </div>
+      <ServiceProvider services={fixtureServices}>
+        <V4ConversationContext value={fixtureContext}>
+          {scope && ProjectlessSessionPane ? (
+            <ProjectlessSessionPane
+              key={scope.identity ?? scope.path}
+              paneId="projectless-fixture"
+              sessionId={null}
+              workspacePath={scope.path}
+              workspaceIdentity={scope.identity}
+            />
+          ) : null}
+        </V4ConversationContext>
+      </ServiceProvider>
+    </div>
+  );
+}
+
 const fixture = {
   settingsTarget: () => useWorktreeSettingsNavigation.getState().target,
   uploads: [] as { draftId?: string; sessionId?: string }[],
@@ -802,7 +929,9 @@ createRoot(document.getElementById("root")!).render(
           <LCodeIntlProvider initialLocale={query.has("english") ? "en-US" : "zh-CN"}>
             <TooltipProvider>
               <V4ConversationContext value={context}>
-                {query.has("petDisplaySettings") ? (
+                {projectless ? (
+                  <ProjectlessSendFixture />
+                ) : query.has("petDisplaySettings") ? (
                   <div className="flex h-dvh min-w-0">
                     <aside className="w-72 shrink-0 p-3">
                       <PetSettingsSection />

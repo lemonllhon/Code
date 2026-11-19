@@ -608,8 +608,11 @@ nodes:
         symbol: startProviderAccountAuthorization
       - file: packages/ui/src/settings/model-provider-section/ProviderAuthorizationDiagnostic.tsx
         symbol: ProviderAuthorizationDiagnostic
+      - file: packages/ui/src/settings/model-provider-section/ProviderAuthorizationForm.tsx
+        symbol: ProviderAuthorizationForm
     invariants:
       - "ProviderAccounts owns attempts and encrypted connections; import and local methods share the existing authorization lifecycle."
+      - "Antigravity CLI explicit Google login requests the native browser challenge. Import alone reuses the current agy sign-in. Both share the Host provider account owner."
       - "A credential commit remains completed despite post-login catalog/cleanup failure; safe phase diagnostics and followupPending preserve final warnings through the existing poll owner."
       - "OAuth model edits use the API model editor and existing personal overlay owner; upstream refresh preserves manual overrides."
       - "Fixed vendor bytes stay pinned; bounded protocol backports run only in the verified worker build and preserve Host CAS, single inference admission, original history and memory owners."
@@ -816,6 +819,7 @@ nodes:
         symbol: GroupedTaskRow
     invariants:
       - "Draft attachments upload without creating a session or worktree; first send alone admits the worktree create command."
+      - "A conversation-purpose tab sends local execution from its backing directory, scoped by its own workspace key. Project execution defaults and orphaned worktree drafts do not apply."
       - "Capability loading, read errors and confirmed unsupported results remain distinct; query scope/revision/service changes invalidate old observations before effects run, and warning copy precedes the trailing settings anchor."
       - "Original workspace scope owns project association and configuration; the registered execution scope owns filesystem operations."
       - "Side pane tabs are owned and filtered by the original workspace identity and conversation; execution paths and identities remain the scope of Git, file and terminal operations."

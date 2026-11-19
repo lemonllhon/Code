@@ -54,6 +54,13 @@ export function patchAgy(path, source) {
     "globalThis.__lcodeAgyMcpPath",
   );
   source = replacePinned(source, "  keepAgyCurrent(findAgy)", "");
+  // LCode 已单独提供「读取当前 agy 登录态」。Google 登录若沿用目录探测成功的短路，
+  // 会再次导入已有状态，用户无法从主账号入口主动请求原生浏览器授权。
+  source = replacePinned(
+    source,
+    '            if ((await probeSignedIn(agy)).ok) {\n              return { url: "", instructions: "", method: "auto", callback: async () => signedInAs() }\n            }\n',
+    "",
+  );
   // Linux/macOS 同样可能运行 Electron Helper；不能仅修 Windows 或依赖 agy 继承 Host 环境。
   source = replacePinned(
     source,

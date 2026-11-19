@@ -99,6 +99,40 @@ function dependency(error: unknown, code: string) {
 }
 
 test(
+  "agy Google sign-in requests a browser challenge even when models can already be listed",
+  { timeout: 25_000 },
+  async (t) => {
+    const f = await fixture(t, (_request, response) => response.writeHead(500).end());
+    const script = join(f.root, "login-fixture.mjs");
+    await writeFile(
+      script,
+      `
+    const args = process.argv.slice(2);
+    if (args.includes("--login")) console.log("https://accounts.google.com/fixture-login");
+    else if (args.includes("models")) console.log("gemini-fixture  Gemini fixture");
+    else if (args.includes("--help")) console.log("--settings");
+  `,
+    );
+    const command = join(f.root, process.platform === "win32" ? "agy.cmd" : "agy");
+    await writeFile(
+      command,
+      process.platform === "win32"
+        ? `@echo off\r\n"${process.execPath}" "%~dp0login-fixture.mjs" %*\r\n`
+        : `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`,
+    );
+    await chmod(command, 0o700);
+    const importChallenge = await f.driver.authorize("0", {}, new AbortController().signal);
+    assert.equal(importChallenge.method, "auto");
+    importChallenge.cancel?.();
+    const browserChallenge = await f.driver.authorize("1", {}, new AbortController().signal);
+    assert.equal(browserChallenge.method, "code");
+    assert.equal(browserChallenge.url, "https://accounts.google.com/fixture-login");
+    browserChallenge.cancel?.();
+    assert.deepEqual(f.requests, []);
+  },
+);
+
+test(
   "agy bundled Worker lists methods and rejects missing inference dependencies without downloading",
   { timeout: 15_000 },
   async (t) => {

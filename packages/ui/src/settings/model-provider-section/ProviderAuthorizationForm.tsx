@@ -175,17 +175,17 @@ export function ProviderAuthorizationForm({
               {message("openBrowser")}
             </Button>
           ) : null}
-          {attempt.method === "code" ? (
-            <form
-              className="space-y-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (code.trim() && !busy) {
-                  void accounts.complete(code.trim());
-                  setCode("");
-                }
-              }}
-            >
+          <form
+            className="space-y-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (attempt.method === "code" && code.trim() && !busy) {
+                void accounts.complete(code.trim());
+                setCode("");
+              }
+            }}
+          >
+            {attempt.method === "code" ? (
               <label className="block space-y-1.5 text-ui-base">
                 <span>{message(channel.id === "dumate" ? "cookie" : "code")}</span>
                 <Input
@@ -198,20 +198,25 @@ export function ProviderAuthorizationForm({
                   disabled={busy}
                 />
               </label>
-              <Button type="submit" variant="outline" disabled={busy || !code.trim()}>
-                {message("complete")}
+            ) : null}
+            {/* 完成与取消共用一行和尺寸，主次样式与间距降低误点。 */}
+            <div className="flex items-center gap-3">
+              {attempt.method === "code" ? (
+                <Button type="submit" size="sm" disabled={busy || !code.trim()}>
+                  {message("complete")}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={accounts.busy === "cancel"}
+                onClick={() => void accounts.cancel()}
+              >
+                {message("cancel")}
               </Button>
-            </form>
-          ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={accounts.busy === "cancel"}
-            onClick={() => void accounts.cancel()}
-          >
-            {message("cancel")}
-          </Button>
+            </div>
+          </form>
         </div>
       )}
       {attempt?.diagnostic ? (
