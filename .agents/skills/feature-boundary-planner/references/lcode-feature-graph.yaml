@@ -1189,6 +1189,8 @@ nodes:
       - check and add models
       - 模型设置
       - 供应商管理
+      - API 供应商请求头
+      - User-Agent
       - 同步模型
       - 模型去重
       - 删除内置模型
@@ -1200,6 +1202,8 @@ nodes:
         symbol: SyncModelsDialog
       - file: packages/ui/src/settings/model-provider-section/ProviderManagement.tsx
         symbol: ProviderManagement
+      - file: packages/ui/src/settings/model-provider-section/InlineEditableProviderCard.tsx
+        symbol: InlineEditableProviderCard
       - file: packages/ui/src/settings/model-provider-section/ProviderGlobalPolicyDialog.tsx
         symbol: ProviderGlobalPolicyDialog
       - file: packages/shared/src/provider-execution-policy.ts

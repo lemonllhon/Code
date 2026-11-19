@@ -9,6 +9,18 @@ export interface ProviderDraftValues {
   apiFormat: ProviderApiType;
   baseUrlValue: string;
   apiKeyValue: string;
+  headers?: Readonly<Record<string, string>>;
+}
+
+export function sameProviderHeaders(
+  left: Readonly<Record<string, string>>,
+  right: Readonly<Record<string, string>> = {},
+): boolean {
+  const entries = Object.entries(left);
+  return (
+    entries.length === Object.keys(right).length &&
+    entries.every(([name, value]) => Object.hasOwn(right, name) && right[name] === value)
+  );
 }
 
 export function applyProviderApiKeysToDraft(
@@ -84,16 +96,21 @@ export function resolvePendingProviderDraftSave({
   const keyChanged =
     isApiKeyAccess(provider.config.access) &&
     draft.apiKeyValue !== (provider.config.access.apiKey ?? "");
-  if (!labelChanged && !typeChanged && !urlChanged && !keyChanged) return null;
+  const headersChanged =
+    !readOnlyEndpoints &&
+    isApiKeyAccess(provider.config.access) &&
+    draft.headers !== undefined &&
+    !sameProviderHeaders(draft.headers, provider.config.api?.headers ?? undefined);
+  const apiChanged = typeChanged || urlChanged || headersChanged;
+  if (!labelChanged && !apiChanged && !keyChanged) return null;
 
-  // 表单只拥有名称、连接类型、地址和 Key；重建整个 api 会删除隐藏 headers，
-  // 保存 Effective 对象又会把继承字段物化。分别在各自基线上只应用修改过的叶子。
+  // 只应用明确修改的叶子，避免普通连接编辑改写请求头或把继承字段物化。
   const apiChanges = {
     ...(typeChanged || (urlChanged && !provider.config.api?.type) ? { type: draft.apiFormat } : {}),
     ...(urlChanged ? { baseUrl: baseURL || undefined } : {}),
+    ...(headersChanged ? { headers: draft.headers } : {}),
   };
-  const api =
-    typeChanged || urlChanged ? { ...provider.config.api, ...apiChanges } : provider.config.api;
+  const api = apiChanged ? { ...provider.config.api, ...apiChanges } : provider.config.api;
   const access =
     keyChanged && isApiKeyAccess(provider.config.access)
       ? { ...provider.config.access, apiKey: draft.apiKeyValue }
@@ -121,9 +138,7 @@ export function resolvePendingProviderDraftSave({
           },
         }
       : {}),
-    ...(typeChanged || urlChanged
-      ? { api: { ...provider.personalConfig.api, ...apiChanges } }
-      : {}),
+    ...(apiChanged ? { api: { ...provider.personalConfig.api, ...apiChanges } } : {}),
   };
 
   // 上面已逐字段判断修改；不要为端点/名称编辑再次序列化整份十万 Key 配置。

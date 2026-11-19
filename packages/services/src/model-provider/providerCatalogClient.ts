@@ -231,13 +231,12 @@ function createCatalogHeaders(
   apiKey: string,
   configuredHeaders?: Readonly<Record<string, string>> | null,
 ): Headers {
-  const headers = new Headers(configuredHeaders ?? undefined);
-  headers.set("Accept", "application/json");
+  const headers = new Headers({ Accept: "application/json" });
+  if (apiType === "anthropic-messages") headers.set("anthropic-version", "2023-06-01");
+  for (const [name, value] of Object.entries(configuredHeaders ?? {})) headers.set(name, value);
+  // 目录和 Key 检测使用本次选中的凭据，配置请求头不能改变轮换结果。
   headers.set("Authorization", `Bearer ${apiKey}`);
-  if (apiType === "anthropic-messages") {
-    headers.set("x-api-key", apiKey);
-    headers.set("anthropic-version", "2023-06-01");
-  }
+  if (apiType === "anthropic-messages") headers.set("x-api-key", apiKey);
   return headers;
 }
 

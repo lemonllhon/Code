@@ -28,8 +28,10 @@ import { isImeComposingKeyEvent } from "@/lib/imeComposition.js";
 import {
   applyProviderApiKeysToDraft,
   resolvePendingProviderDraftSave,
+  sameProviderHeaders,
   type ProviderDraftValues,
 } from "./ProviderDraftSave.js";
+import { ProviderRequestHeadersSection } from "./ProviderRequestHeadersSection.js";
 import {
   ProviderApiKeySection,
   ProviderCardHeader,
@@ -273,6 +275,7 @@ export function InlineEditableProviderCard({
       draftRevisionRef.current += 1;
       dirtyProviderFieldsRef.current.clear();
       lastSubmittedDraftSignatureRef.current = null;
+      delete draftRef.current.headers;
     }
     const syncField = <TKey extends keyof ProviderDraftValues>(
       key: TKey,
@@ -288,6 +291,13 @@ export function InlineEditableProviderCard({
     syncField("apiFormat", resolvedApiFormat, setApiFormat);
     syncField("baseUrlValue", resolvedBaseUrl, setBaseUrlValue);
     syncField("apiKeyValue", resolvedApiKey, () => undefined);
+    const requestedHeaders = draftRef.current.headers;
+    if (
+      requestedHeaders &&
+      sameProviderHeaders(requestedHeaders, provider.config.api?.headers ?? undefined)
+    ) {
+      delete draftRef.current.headers;
+    }
   }, [provider]);
 
   const markDraftDirty = useCallback((field: keyof ProviderDraftValues) => {
@@ -421,11 +431,15 @@ export function InlineEditableProviderCard({
   );
 
   const saveProviderWithCleanupGuard = useCallback(
-    async (nextProvider: ProviderSettingsFormProvider, onFailure?: () => void): Promise<void> => {
+    async (
+      nextProvider: ProviderSettingsFormProvider,
+      onFailure?: () => void,
+      target?: ProviderSaveNotificationTarget,
+    ): Promise<void> => {
       const operation = async () => {
         await onSave(nextProvider);
       };
-      await runSaveOperation(operation).catch((error) => {
+      await runSaveOperation(operation, target).catch((error) => {
         logger.warn("[ModelProviderSection] 自动保存 Provider 草稿失败", {
           providerId: provider.providerId,
           error,
@@ -466,11 +480,15 @@ export function InlineEditableProviderCard({
         providerId: provider.providerId,
         reason,
       });
-      await saveProviderWithCleanupGuard(nextProvider, () => {
-        if (lastSubmittedDraftSignatureRef.current === signature) {
-          lastSubmittedDraftSignatureRef.current = null;
-        }
-      });
+      await saveProviderWithCleanupGuard(
+        nextProvider,
+        () => {
+          if (lastSubmittedDraftSignatureRef.current === signature) {
+            lastSubmittedDraftSignatureRef.current = null;
+          }
+        },
+        { draftOwnsRetry: reason === "request-headers" },
+      );
     },
     [provider, readOnlyEndpoints, saveProviderWithCleanupGuard],
   );
@@ -481,6 +499,18 @@ export function InlineEditableProviderCard({
   cancelIdleDraftSaveRef.current = idleDraftSave.cancel;
   const scheduleIdleDraftSave = idleDraftSave.schedule;
   const cancelIdleDraftSave = idleDraftSave.cancel;
+
+  const handleSaveHeaders = async (headers: Readonly<Record<string, string>>) => {
+    if (sameProviderHeaders(headers, provider.config.api?.headers ?? undefined)) return;
+    // 已确认的头随其他连接保存一起提交，避免较晚入队的 Key 或地址保存覆盖它。
+    draftRef.current.headers = headers;
+    try {
+      await commitPendingDraft("request-headers");
+    } catch (error) {
+      if (draftRef.current.headers === headers) delete draftRef.current.headers;
+      throw error;
+    }
+  };
 
   const handleProviderEnabledChange = async (enabled: boolean) => {
     if (savingEnabled) return;
@@ -893,6 +923,14 @@ export function InlineEditableProviderCard({
               if (!onProbeApiKeys) throw new Error("当前设置入口未装配 API Key 检测能力");
               return onProbeApiKeys(provider.providerId, keyIds, options);
             }}
+          />
+        ) : null}
+
+        {isApiKeyProvider && !hideConnectionSettings && !readOnlyEndpoints ? (
+          <ProviderRequestHeadersSection
+            key={provider.providerId}
+            headers={provider.config.api?.headers}
+            onSave={handleSaveHeaders}
           />
         ) : null}
 

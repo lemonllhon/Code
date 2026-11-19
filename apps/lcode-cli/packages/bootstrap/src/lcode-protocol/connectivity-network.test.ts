@@ -146,7 +146,11 @@ test(
             api: {
               type: "openai-chat-completions",
               baseUrl: "http://provider.fixture.invalid/v1",
-              headers: { "x-fixture": "frozen-header" },
+              headers: {
+                "x-fixture": "frozen-header",
+                "User-Agent": "fixture-client/1.0",
+                Authorization: "Bearer unused-fixture-value",
+              },
             },
             network: { mode: "profile", profileId: "fixture-proxy" },
             personalModelIds: ["disabled", "published"],
@@ -337,6 +341,7 @@ test(
       for (const { body, headers } of calls) {
         assert.match(headers.authorization!, /^Bearer fixture-key[0-3]$/u);
         assert.equal(headers["x-fixture"], "frozen-header");
+        assert.equal(headers["user-agent"], "fixture-client/1.0");
         assert.equal(body.max_tokens, modelConfig.optionSpecs?.maxOutputTokens?.max);
         assert.equal(body.reasoning_effort, "low");
         assert.equal(body.service_tier, "normal");

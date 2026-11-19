@@ -43,7 +43,10 @@ import { createNetworkProxyFetch } from "../network/proxy-fetch.js";
 import { NetworkFetchCache } from "../network/network-fetch-cache.js";
 import { createOfficialCodingPlanGatewayFetch } from "./official-coding-plan-gateway.js";
 import { normalizeModelTlsFailure } from "./failure-tls.js";
-import { mergeModelRequestHeaders } from "./model-request-headers.js";
+import {
+  mergeModelRequestHeaders,
+  withModelRequestHeaderOverrides,
+} from "./model-request-headers.js";
 import { observeModelSpeed, type ModelSpeedObservation } from "./model-speed-observation.js";
 import { withCodexStreamCompletion } from "./codex-stream-completion.js";
 import { FileSharedQuotaCoordinator } from "./api-key-shared-quota.js";
@@ -68,6 +71,7 @@ interface AiSdkProviderConfig {
   apiKeys?: readonly ProviderApiKey[];
   baseURL: string;
   headers?: Record<string, string>;
+  requestHeaderOverrides?: Readonly<Record<string, string>>;
   providerOptions?: Record<string, unknown>;
   name?: string;
 }
@@ -515,7 +519,7 @@ export class AiSdkModelExecution {
         createProviderBusinessErrorFetch({
           localRouting: providerConfig.access.type === "oauth-account",
           streamRequested: () => rawRequestBodyCapture.body?.stream === true,
-          fetch: apiKeyTransport,
+          fetch: withModelRequestHeaderOverrides(apiKeyTransport, providerConfig.requestHeaderOverrides),
           providerId,
           providerKind: providerConfig.kind,
         }),
@@ -697,12 +701,14 @@ function toAiSdkProviderConfig(
       ? []
       : pools.keysFor(config.access);
   const primaryApiKey = pools.primaryKeyFor(apiKeys)?.apiKey;
+  const headers = config.api.headers ? { ...config.api.headers } : undefined;
   const common = {
     network: config.network,
     ...(primaryApiKey ? { apiKey: primaryApiKey } : {}),
     ...(apiKeys.length > 0 ? { apiKeys } : {}),
     baseURL: config.api.baseUrl,
-    ...(config.api.headers ? { headers: { ...config.api.headers } } : {}),
+    ...(headers ? { headers } : {}),
+    ...(isApiKeyAccess(config.access) && headers ? { requestHeaderOverrides: headers } : {}),
     providerOptions: { apiFormat: config.api.type },
     access: config.access,
   };

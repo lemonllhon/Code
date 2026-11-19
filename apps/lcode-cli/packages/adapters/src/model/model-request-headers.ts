@@ -13,3 +13,17 @@ export function mergeModelRequestHeaders(
   }
   return headers;
 }
+
+export function withModelRequestHeaderOverrides(
+  fetch: typeof globalThis.fetch,
+  overrides: Readonly<Record<string, string>> | undefined,
+): typeof globalThis.fetch {
+  const entries = Object.entries(overrides ?? {});
+  if (!entries.length) return fetch;
+  return (input, init) => {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    // SDK 会追加自己的 User-Agent。发出前按 HTTP 头名覆盖，确保使用配置的完整值。
+    for (const [name, value] of entries) headers.set(name, value);
+    return fetch(input, { ...init, headers });
+  };
+}

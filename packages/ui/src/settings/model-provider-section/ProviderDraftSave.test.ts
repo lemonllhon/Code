@@ -69,3 +69,25 @@ test("key list save updates the draft without materializing inherited access fie
     apiKeyManagementUrl: "https://example.com/keys",
   });
 });
+
+test("clearing inherited request headers only writes the headers leaf to the personal API", () => {
+  const provider = createProvider();
+  provider.config = {
+    ...provider.config,
+    api: { ...provider.config.api, headers: { "User-Agent": "template-client" } },
+  };
+  const result = resolvePendingProviderDraftSave({
+    provider,
+    draft: {
+      nameValue: "Provider A",
+      apiFormat: "openai-chat-completions",
+      baseUrlValue: "https://example.com/v1",
+      apiKeyValue: "key-a",
+      headers: {},
+    },
+    now: Date.now,
+  });
+  assert.deepEqual(result?.personalConfig.api, { headers: {} });
+  assert.deepEqual(result?.config.api, { ...provider.config.api, headers: {} });
+  assert.equal(result?.personalConfig.access, provider.personalConfig.access);
+});

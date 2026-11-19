@@ -4222,6 +4222,17 @@ const enUS: Record<string, string> = {
   "settings.modelProvider.apiFormat.title.responses": "Responses",
   "settings.modelProvider.apiFormat.title.anthropicMessages": "Anthropic messages",
   "settings.modelProvider.apiKey": "API key",
+  "settings.modelProvider.requestHeaders.title": "Request headers",
+  "settings.modelProvider.requestHeaders.name": "Header name",
+  "settings.modelProvider.requestHeaders.value": "Header value",
+  "settings.modelProvider.requestHeaders.add": "Add header",
+  "settings.modelProvider.requestHeaders.remove": "Remove header",
+  "settings.modelProvider.requestHeaders.save": "Save headers",
+  "settings.modelProvider.requestHeaders.invalidName": "Enter a valid HTTP header name.",
+  "settings.modelProvider.requestHeaders.duplicateName":
+    "Header names must be unique, regardless of capitalization.",
+  "settings.modelProvider.requestHeaders.invalidValue":
+    "Enter a valid single-line HTTP header value.",
   "settings.modelProvider.apiKeyPlaceholder": "Enter API key",
   "settings.modelProvider.apiKeyDisabledHint": "Set an API key to enable this provider.",
   "settings.modelProvider.getApiKey": "Get API key",

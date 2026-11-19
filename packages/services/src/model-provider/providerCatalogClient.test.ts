@@ -60,6 +60,40 @@ test("api key probe distinguishes invalid credentials from provider errors", asy
   ]);
 });
 
+test("catalog and key probe replace default headers and retain the selected key", async () => {
+  const calls: string[][] = [];
+  const client = createProviderCatalogClient(async (_input, init) => {
+    const headers = new Headers(init?.headers);
+    calls.push(
+      ["user-agent", "accept", "anthropic-version", "x-api-key"].map((name) => headers.get(name)!),
+    );
+    return Response.json({ data: [{ id: "fixture-model" }] });
+  });
+  const custom = {
+    ...config,
+    api: {
+      ...config.api,
+      type: "anthropic-messages",
+      headers: {
+        "User-Agent": "fixture-client/1.0",
+        accept: "application/vnd.fixture+json",
+        "Anthropic-Version": "2024-01-01",
+        "X-API-Key": "unused-fixture-value",
+      },
+    },
+  } as const;
+  try {
+    await client.listModels(custom);
+    await client.probeApiKeys(custom, ["good"]);
+    assert.deepEqual(calls, [
+      ["fixture-client/1.0", "application/vnd.fixture+json", "2024-01-01", "bad"],
+      ["fixture-client/1.0", "application/vnd.fixture+json", "2024-01-01", "good"],
+    ]);
+  } finally {
+    await client.disposeAndWait?.();
+  }
+});
+
 test("disposed catalog rejects before resolving a new transport", async () => {
   let resolved = 0;
   const client = createProviderCatalogClient(undefined, () => {
