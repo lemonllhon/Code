@@ -14,13 +14,8 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import {
-  ArrowDownIcon,
-  ArrowRightIcon,
-  ArrowUpIcon,
-  ChevronDownIcon,
-  GripVerticalIcon,
-} from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, GripVerticalIcon } from "lucide-react";
+import { useId } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
@@ -37,6 +32,12 @@ import {
   type DraftExecutionLocation,
   type ProjectSessionExecutionPreference,
 } from "@lcode/shared";
+
+const PROJECT_RULE_MESSAGES = {
+  inherit: "worktree.mode.inherit",
+  priority: "worktree.priority.custom",
+  fixed: "worktree.priority.fixed",
+} as const;
 
 function PriorityRow({
   mode,
@@ -125,8 +126,12 @@ export function ExecutionPriorityControl({
   const { intl } = useLCodeIntl();
   const text = (id: string) => intl.formatMessage({ id });
   const label = (mode: DraftExecutionLocation) => text(`worktree.mode.${mode}`);
+  const locationId = useId();
   const order = project?.kind === "priority" ? project.order : globalPriority;
   const summary = project?.kind === "fixed" ? [project.mode] : order;
+  const summaryText = summary.map(label).join(" → ");
+  const ruleLabel = project && text(PROJECT_RULE_MESSAGES[project.kind]);
+  const triggerSummary = ruleLabel ? `${ruleLabel} · ${summaryText}` : summaryText;
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -146,19 +151,17 @@ export function ExecutionPriorityControl({
           size="lg"
           className="w-full min-w-0 justify-between gap-1.5"
           disabled={disabled}
-          title={summary.map(label).join(" → ")}
-          aria-label={`${text("worktree.defaultMode")}: ${summary.map(label).join(" → ")}`}
+          title={triggerSummary}
+          aria-label={`${text("worktree.defaultMode")} · ${triggerSummary}`}
           data-testid={project ? "configuration-execution" : "global-execution-mode"}
         >
-          <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-ui-sm">
-            {summary.map((mode, index) => (
-              <span className="inline-flex shrink-0 items-center gap-1" key={mode}>
-                {index > 0 ? (
-                  <ArrowRightIcon className="size-3.5 text-foreground-subtle" aria-hidden="true" />
-                ) : null}
-                {label(mode)}
+          <span className="flex min-w-0 items-center gap-1.5">
+            {ruleLabel ? (
+              <span className="shrink-0 whitespace-nowrap rounded-md bg-selected px-1.5 py-0.5 text-ui-xs font-medium">
+                {ruleLabel}
               </span>
-            ))}
+            ) : null}
+            <span className="truncate text-ui-sm">{summaryText}</span>
           </span>
           <ChevronDownIcon className="size-3.5 text-foreground-subtle" />
         </Button>
@@ -170,55 +173,69 @@ export function ExecutionPriorityControl({
         data-testid="execution-preference-popover"
       >
         {project ? (
-          <Select
-            value={project.kind}
-            disabled={disabled}
-            onValueChange={(kind) => {
-              if (kind === "inherit") onProjectPreference?.({ kind });
-              if (kind === "priority") onProjectPreference?.({ kind, order: [...order] });
-              if (kind === "fixed") onProjectPreference?.({ kind, mode: summary[0] ?? "local" });
-            }}
-          >
-            <SelectTrigger
+          <div className="flex flex-col gap-1 border-b border-border pb-2">
+            <p className="px-1 text-ui-sm font-medium">{text("worktree.priority.policy")}</p>
+            <div
+              role="group"
               aria-label={text("worktree.priority.policy")}
-              data-testid="execution-preference-kind"
-              className="w-full"
+              className="grid grid-cols-3 gap-0.5 rounded-lg bg-surface p-0.5"
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="inherit">{text("worktree.mode.inherit")}</SelectItem>
-              <SelectItem value="priority">{text("worktree.priority.custom")}</SelectItem>
-              <SelectItem value="fixed">{text("worktree.priority.fixed")}</SelectItem>
-            </SelectContent>
-          </Select>
-        ) : null}
-        {project?.kind === "fixed" ? (
-          <Select
-            value={project.mode}
-            disabled={disabled}
-            onValueChange={(mode) =>
-              onProjectPreference?.({
-                kind: "fixed",
-                mode: draftExecutionLocationSchema.parse(mode),
-              })
-            }
-          >
-            <SelectTrigger
-              aria-label={text("worktree.priority.fixed")}
-              data-testid="execution-fixed-mode"
-              className="w-full"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {draftExecutionLocationSchema.options.map((mode) => (
-                <SelectItem key={mode} value={mode}>
-                  {label(mode)}
-                </SelectItem>
+              {(["inherit", "priority", "fixed"] as const).map((kind) => (
+                <Button
+                  key={kind}
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={project.kind === kind}
+                  disabled={disabled}
+                  className="min-h-8 min-w-0 whitespace-normal break-words px-1.5 text-ui-sm aria-pressed:bg-selected aria-pressed:font-medium aria-pressed:hover:bg-selected"
+                  onClick={() => {
+                    if (project.kind === kind) return;
+                    if (kind === "inherit") onProjectPreference?.({ kind });
+                    if (kind === "priority") onProjectPreference?.({ kind, order: [...order] });
+                    if (kind === "fixed")
+                      onProjectPreference?.({ kind, mode: summary[0] ?? "local" });
+                  }}
+                >
+                  <span className="min-w-0">{text(PROJECT_RULE_MESSAGES[kind])}</span>
+                </Button>
               ))}
-            </SelectContent>
-          </Select>
+            </div>
+          </div>
+        ) : null}
+        {/* 继承只展示全局结果，项目规则决定浮层里可编辑的内容。 */}
+        {project?.kind === "inherit" ? (
+          <div className="flex flex-col gap-1 px-1">
+            <p className="text-ui-sm font-medium">{text("worktree.priority.globalOrder")}</p>
+            <p className="text-ui-sm text-foreground-subtle">{summaryText}</p>
+          </div>
+        ) : project?.kind === "fixed" ? (
+          <div className="flex flex-col gap-1">
+            <label htmlFor={locationId} className="px-1 text-ui-sm font-medium">
+              {text("worktree.priority.location")}
+            </label>
+            <Select
+              value={project.mode}
+              disabled={disabled}
+              onValueChange={(mode) =>
+                onProjectPreference?.({
+                  kind: "fixed",
+                  mode: draftExecutionLocationSchema.parse(mode),
+                })
+              }
+            >
+              <SelectTrigger id={locationId} data-testid="execution-fixed-mode" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {draftExecutionLocationSchema.options.map((mode) => (
+                  <SelectItem key={mode} value={mode}>
+                    {label(mode)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         ) : (
           <>
             <p className="px-1 text-ui-sm text-foreground-subtle">
@@ -250,7 +267,7 @@ export function ExecutionPriorityControl({
                       }
                       index={index}
                       length={order.length}
-                      disabled={disabled || project?.kind === "inherit"}
+                      disabled={disabled}
                       onMove={move}
                     />
                   ))}

@@ -8109,6 +8109,8 @@ const enUS: Record<string, string> = {
   "worktree.priority.policy": "Execution preference",
   "worktree.priority.custom": "Custom priority",
   "worktree.priority.fixed": "Fixed location",
+  "worktree.priority.globalOrder": "Global priority order",
+  "worktree.priority.location": "Execution location",
   "worktree.priority.hint": "Use the first available location in this order.",
   "worktree.priority.drag": "Drag {label}",
   "worktree.priority.up": "Move {label} up",

@@ -7728,6 +7728,8 @@ const zhCN: Record<string, string> = {
   "worktree.priority.policy": "执行方式规则",
   "worktree.priority.custom": "自定义优先级",
   "worktree.priority.fixed": "固定一种",
+  "worktree.priority.globalOrder": "全局优先顺序",
+  "worktree.priority.location": "执行位置",
   "worktree.priority.hint": "从上到下选用第一个可用的方式。",
   "worktree.priority.drag": "拖动{label}",
   "worktree.priority.up": "上移{label}",

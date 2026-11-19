@@ -16,12 +16,20 @@ test(
       await page.getByRole("option", { name: "Project One", exact: true }).click();
       const trigger = page.getByTestId("configuration-execution");
       const popover = page.getByTestId("execution-preference-popover");
-      const kind = page.getByTestId("execution-preference-kind");
+      const rules = popover.getByRole("group", { name: "执行方式规则" });
+      const inherit = rules.getByRole("button", { name: "继承全局", exact: true });
+      const custom = rules.getByRole("button", { name: "自定义优先级", exact: true });
       assert.equal(await popover.count(), 0);
-      assert.equal(await trigger.getAttribute("title"), "源目录 → 独立工作树 → 工作集");
+      assert.equal(await trigger.getAttribute("title"), "继承全局 · 源目录 → 独立工作树 → 工作集");
+      assert.match(await trigger.innerText(), /继承全局/);
       await trigger.click();
-      await kind.click();
-      await page.getByRole("option", { name: "自定义优先级", exact: true }).click();
+      assert.equal(await rules.getByRole("button", { pressed: true }).count(), 1);
+      assert.equal(await inherit.getAttribute("aria-pressed"), "true");
+      assert.equal(await rules.getByRole("button").count(), 3);
+      assert.equal(await popover.getByText("全局优先顺序", { exact: true }).count(), 1);
+      assert.equal(await popover.getByTestId("execution-priority-list").count(), 0);
+      assert.equal(await popover.getByRole("combobox").count(), 0);
+      await custom.press("Space");
       const up = popover.getByRole("button", { name: "上移工作集", exact: true });
       await up.press("Enter");
       await page.waitForFunction(
@@ -29,14 +37,19 @@ test(
           window.__sessionConfiguration.settings.local.projectExecutionPreferences["/fixture/repo"]
             .executionPreference?.order?.[1] === "executionSet",
       );
-      assert.equal(await trigger.getAttribute("title"), "源目录 → 工作集 → 独立工作树");
+      assert.equal(
+        await trigger.getAttribute("title"),
+        "自定义优先级 · 源目录 → 工作集 → 独立工作树",
+      );
+      assert.equal(await custom.getAttribute("aria-pressed"), "true");
+      assert.equal(await popover.getByRole("combobox").count(), 0);
       const bounds = await popover.boundingBox();
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
-      await kind.click();
-      await page.getByRole("option", { name: "继承全局", exact: true }).click();
+      await inherit.press("Space");
+      await popover.getByText("全局优先顺序", { exact: true }).waitFor();
       await page.keyboard.press("Escape");
       await popover.waitFor({ state: "hidden" });
-      assert.equal(await trigger.getAttribute("title"), "源目录 → 独立工作树 → 工作集");
+      assert.equal(await trigger.getAttribute("title"), "继承全局 · 源目录 → 独立工作树 → 工作集");
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         true,
@@ -138,9 +151,14 @@ test(
       await choose("approval", "变更前确认");
       const execution = page.getByTestId("configuration-execution");
       await execution.click();
-      await page.getByTestId("execution-preference-kind").click();
-      await page.getByRole("option", { name: "固定一种", exact: true }).click();
-      await page.getByTestId("execution-fixed-mode").click();
+      const popover = page.getByTestId("execution-preference-popover");
+      const fixed = popover.getByRole("button", { name: "固定一种", exact: true });
+      await fixed.click();
+      const location = popover.getByRole("combobox", { name: "执行位置", exact: true });
+      await location.waitFor();
+      assert.equal(await fixed.getAttribute("aria-pressed"), "true");
+      assert.equal(await popover.getByTestId("execution-priority-list").count(), 0);
+      await location.click();
       await page.getByRole("option", { name: "源目录", exact: true }).click();
       await page.waitForFunction(
         () =>
@@ -148,8 +166,8 @@ test(
             .executionPreference?.mode === "local",
       );
       await page.keyboard.press("Escape");
-      await page.getByTestId("execution-preference-popover").waitFor({ state: "hidden" });
-      assert.equal((await execution.innerText()).trim(), "源目录");
+      await popover.waitFor({ state: "hidden" });
+      assert.match(await execution.innerText(), /固定一种\s*源目录/);
       await choose("review", "关闭");
       await page.evaluate(() => window.__sessionConfiguration.resetDraft());
       await page.waitForFunction(
@@ -355,6 +373,33 @@ test(
             path: "../../.artifacts/session-configuration/mobile.png",
             fullPage: true,
           });
+        await choose("project", "Project One");
+        const execution = page.getByTestId("configuration-execution");
+        const popover = page.getByTestId("execution-preference-popover");
+        await page.evaluate(() =>
+          document.documentElement.style.setProperty("--ui-font-size", "20px"),
+        );
+        await execution.click();
+        const rules = popover.getByRole("group", {
+          name: english ? "Execution preference" : "执行方式规则",
+        });
+        assert.ok(
+          await rules
+            .getByRole("button")
+            .evaluateAll((buttons) =>
+              buttons.every((button) => button.scrollWidth <= button.clientWidth),
+            ),
+        );
+        await rules.getByRole("button", { name: english ? "Fixed location" : "固定一种" }).click();
+        await popover
+          .getByRole("combobox", { name: english ? "Execution location" : "执行位置" })
+          .waitFor();
+        const bounds = await popover.boundingBox();
+        assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
+        await page.keyboard.press("Escape");
+        await popover.waitFor({ state: "hidden" });
+        await page.evaluate(() => document.documentElement.style.removeProperty("--ui-font-size"));
+        await choose("project", english ? "Default configuration" : "默认配置");
         await page.evaluate(() => window.__sessionConfiguration.removeProvider());
         await page
           .getByTestId("configuration-provider")
