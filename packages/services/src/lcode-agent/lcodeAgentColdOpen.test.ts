@@ -34,6 +34,7 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
     let sessionRuntimeState: "cold" | "warm" = "cold";
     const client = {
       isDisposed: false,
+      storageStartup: { isWaiting: false },
       onNotification: Event.None,
       onRequest: Event.None,
       onClose: Event.None,
@@ -65,12 +66,21 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
             });
           case V4_METHODS.conversationUnsubscribe:
             return schema.parse({});
+          case V4_METHODS.commandsQuery:
+            return schema.parse({
+              results: [
+                { key: { sessionId: null, commandId: "fixture-clock" }, result: "unknown" },
+              ],
+              clock: { instanceId: "fixture-clock", receivedAt: 42, sentAt: 43 },
+            });
+          case V4_METHODS.attachmentAbort:
+            return schema.parse({});
           default:
             return assert.fail(`Unexpected request: ${method}`);
         }
       },
     } as unknown as LCodeProtocolClient;
-    t.mock.method(LCodeAgentProcessManager.prototype, "getClient", async () => {
+    const acquire = t.mock.method(LCodeAgentProcessManager.prototype, "getClient", async () => {
       await launch.promise;
       spawned = true;
       return client;
@@ -110,6 +120,20 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
       clientId: "fixture-client",
       appVersion: "fixture",
     });
+    const key = { sessionId: null, commandId: "fixture-clock" };
+    const clockQuery = { ...workspace, commands: [key], clock: true as const };
+    const coldClock = scope.service.queryConversationCommandsV4(clockQuery);
+    await setImmediate();
+    assert.equal(acquire.mock.callCount(), 0);
+    assert.deepEqual(await coldClock, { results: [{ key, result: "unknown" }] });
+    const upload = { ...workspace, uploadId: "fixture-upload", draftId: "fixture-draft" };
+    await scope.service.attachmentAbortV4(upload);
+    await assert.rejects(scope.service.attachmentCommitV4(upload), /runtime/i);
+    await assert.rejects(
+      scope.service.attachmentChunkV4({ ...upload, chunkIndex: 0, dataBase64: "YQ==" }),
+      /runtime/i,
+    );
+    assert.equal(acquire.mock.callCount(), 0);
     const opening = scope.service.subscribeConversationV4({ ...workspace, sessionId: "fixture" });
     await setImmediate();
     const readsBeforeLaunch = metaRead.mock.calls.map((call) => call.arguments);
@@ -156,5 +180,10 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
       ["spawned", "reused"],
     );
     assert.equal(phases[1].cliSessionRestoreMs, 40);
+    assert.equal(acquire.mock.calls[0]?.arguments[1], "conversation-history");
+    const warmClock = await scope.service.queryConversationCommandsV4(clockQuery);
+    assert.equal(warmClock.clock?.instanceId, "fixture-clock");
+    await scope.service.attachmentAbortV4(upload);
+    assert.equal(requests.at(-1), V4_METHODS.attachmentAbort);
   });
 }

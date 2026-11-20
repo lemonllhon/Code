@@ -123,6 +123,18 @@ interface AgentProcessDemand {
   maintenanceRequests: number;
 }
 
+export type AgentStartupSource =
+  | "workspace-initialize"
+  | "conversation-history"
+  | "workspace-presentation"
+  | "draft-create"
+  | "conversation-command"
+  | "attachment"
+  | "command-receipt"
+  | "storage-prepare"
+  | "workspace-maintenance"
+  | "workspace-request";
+
 interface AgentAcquisition {
   demand: AgentProcessDemand;
   promise: Promise<LCodeProtocolClient>;
@@ -911,11 +923,11 @@ export class LCodeAgentProcessManager {
     }
   }
 
-  async getClient(params: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-  }): Promise<LCodeProtocolClient> {
-    return this.acquireClient(params, "workspace").promise;
+  async getClient(
+    params: { workspacePath: string; workspaceIdentity?: string },
+    source: AgentStartupSource = "workspace-request",
+  ): Promise<LCodeProtocolClient> {
+    return this.acquireClient(params, "workspace", source).promise;
   }
 
   async releaseIdleWorkspace(params: ManagedLCodeAgentProcess["workspace"]): Promise<boolean> {
@@ -1002,7 +1014,7 @@ export class LCodeAgentProcessManager {
     params: ManagedLCodeAgentProcess["workspace"],
     run: (client: LCodeProtocolClient) => Promise<T>,
   ): Promise<T> {
-    const { demand, promise } = this.acquireClient(params, "maintenance");
+    const { demand, promise } = this.acquireClient(params, "maintenance", "workspace-maintenance");
     try {
       return await run(await promise);
     } finally {
@@ -1028,6 +1040,7 @@ export class LCodeAgentProcessManager {
   private acquireClient(
     params: ManagedLCodeAgentProcess["workspace"],
     purpose: "workspace" | "maintenance",
+    source: AgentStartupSource,
   ): AgentAcquisition {
     if (this.disposed) {
       throw new Error("LCode agent process manager is disposed.");
@@ -1055,6 +1068,7 @@ export class LCodeAgentProcessManager {
       const waitStartedAt = Date.now();
       log("LCode agent process start already in progress", {
         workspaceKey,
+        startupSource: source,
       });
       return {
         demand: starting.demand,
@@ -1086,6 +1100,7 @@ export class LCodeAgentProcessManager {
       startGeneration,
       admissionAbortController.signal,
       demand,
+      source,
     );
     const promise = startPromise.finally(() => {
       controllers.delete(admissionAbortController);
@@ -1220,6 +1235,7 @@ export class LCodeAgentProcessManager {
     startGeneration: number,
     admissionSignal: AbortSignal,
     demand: AgentProcessDemand,
+    startupSource: AgentStartupSource,
   ): Promise<LCodeProtocolClient> {
     const startStartedAt = Date.now();
     const resolveCommandStartedAt = Date.now();
@@ -1302,6 +1318,7 @@ export class LCodeAgentProcessManager {
         if (error instanceof RuntimeMemoryBudgetError) {
           // 原错误仅有建议重试的文案，无法区分系统压力与未兑现预留；只记录有界数值。
           warnLog("LCode agent memory budget refused", {
+            startupSource,
             role: memoryRole,
             lane: this.lane ?? "primary",
             reason: error.reason,
@@ -1359,6 +1376,7 @@ export class LCodeAgentProcessManager {
     });
     let memoryPressureReported = false;
     log("LCode agent memory budget admitted", {
+      startupSource,
       role: memoryRole,
       lane: this.lane ?? "primary",
       heapMb: memoryLease.heapMb,
@@ -1493,6 +1511,7 @@ export class LCodeAgentProcessManager {
       }
       this.reportRuntimeReady(managed);
       log("LCode agent process started", {
+        startupSource,
         workspaceKey,
         command: effectiveCommand.command,
         cwd: spawnPreflight.cwd,

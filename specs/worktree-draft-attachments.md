@@ -5,6 +5,7 @@
 - 选择独立工作树后，输入、粘贴图片、添加附件、选择基线均不得创建工作树或会话。首次发送才提交 createSession(firstInput)，正文、模型、ready 附件随同一个命令接受；已导入共享上下文需要实际会话 provenance 时保留既有 create + send 路径；CommandInbox、owner/lease 与未知 ACK 的对账边界不变。
 - ComposerAttachmentUploadStore 是附件唯一 owner；hook 负责并发、取消、进度与恢复。协议的上传目标 sessionId / draftId 必须且只能选一个。draftId 仅允许有界字母、数字、下划线、短横线，是随机草稿上传标识，不是 runtime/session 身份。workspaceIdentity 继续隔离目标 Host，原目录只用于 cwd。
 - CLI AttachmentUploadRegistry 继续拥有 connection + target + uploadId 的分块事务、校验和、字节配额和幂等 commit。草稿上传写同一配置下的 artifact store，使用 project retention，已提交 ref 可在实际会话中直接读取。草稿上传不 cold-resume、不创建 app、不执行环境准备。事务失效依照已有 TTL 清理；artifact 生命周期由既有存储策略管理。
+- 只有 begin 能按需启动目标工作区进程。草稿 begin 可以使用只读协议 client，由 CLI 写入暂存 artifact，无需已配置模型。chunk、commit 和 abort 只访问现有进程。原进程不可用时，chunk 和 commit 报运行时不可用，由上传方按原逻辑从 begin 发起新的事务。abort 幂等收口，避免在关闭标签或迟到清理时重新拉起 Agent。
 - 桌面连续传输和手机 replayable 会话恢复仍由同一 Host owner 提供；附件只走既有 begin/chunk/commit/abort，不把完整 base64 放入生产 RPC。不允许向远端提交本机路径；跨机本地文件继续通过 transfer service 暂存。
 - 显式新建任务（含 Ctrl/Cmd+N）清空未发送正文和附件并重新聚焦，重置草稿展示意图；已接受的工作树请求不能因新建任务被自动重发或丢弃。普通会话切换仍保留各会话草稿。
 

@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   createRuntimeMemoryBudget,
   runtimeMemoryBudget,
+  RuntimeMemoryBudgetError,
   RUNTIME_MEMORY_SAMPLE_PREFIX,
 } from "@lcode/shared/node";
 import { LCodeAgentProcessManager } from "./lcodeAgentProcessManager.js";
@@ -52,11 +53,22 @@ test(
 );
 
 test("memory refusal never publishes a process owner", async (t) => {
+  const warn = t.mock.method(console, "warn", (..._args: unknown[]) => {});
   t.mock.method(runtimeMemoryBudget, "acquire", async () => {
-    throw new Error("runtime memory budget unavailable");
+    throw new RuntimeMemoryBudgetError("agent", "startup-reservations");
   });
   const manager = new LCodeAgentProcessManager({ commandResolver });
-  await assert.rejects(manager.getClient(workspace), /memory budget/);
+  await assert.rejects(manager.getClient(workspace, "conversation-history"), /memory budget/);
+  const diagnostic = warn.mock.calls.find((call) =>
+    call.arguments.includes("LCode agent memory budget refused"),
+  );
+  assert.deepEqual(diagnostic?.arguments[2], {
+    startupSource: "conversation-history",
+    role: "agent",
+    lane: "primary",
+    reason: "startup-reservations",
+    decision: undefined,
+  });
   assert.deepEqual(manager.listOwnedWorkspaceTargets(), []);
   await manager.disposeAllAndWait();
 });

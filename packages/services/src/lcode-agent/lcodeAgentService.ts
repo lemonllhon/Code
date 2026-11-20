@@ -327,7 +327,10 @@ import { AutomationRepo } from "#src/session/automationRepo.js";
 import { TaskIndexRepo } from "#src/session/taskIndexRepo.js";
 import { LCodeAgentMcpStatusModeUnsupportedError } from "#src/lcode-agent/lcodeAgentErrors.js";
 import { LCodeAgentProcessManager } from "./lcodeAgentProcessManager.js";
-import type { LCodeAgentProcessManagerOptions } from "./lcodeAgentProcessManager.js";
+import type {
+  AgentStartupSource,
+  LCodeAgentProcessManagerOptions,
+} from "./lcodeAgentProcessManager.js";
 import {
   LCodeProtocolRequestTimeoutError,
   type LCodeProtocolClient,
@@ -3076,6 +3079,7 @@ export function createLCodeAgentService(
 
   async function getOrStartReadOnlyClient(
     params: LCodeAgentWorkspaceTarget,
+    startupSource?: AgentStartupSource,
   ): Promise<ActiveWorkspaceClient> {
     const workspaceKey = resolveWorkspaceKey(params);
     const active = activeClientsByWorkspaceKey.get(workspaceKey);
@@ -3086,7 +3090,7 @@ export function createLCodeAgentService(
       return active;
     }
 
-    const client = await processManager.getClient(params);
+    const client = await processManager.getClient(params, startupSource);
     wireClient(client, params, "chat");
 
     // processManager 会按 workspaceKey 对并发启动 single-flight。await 期间若另一条
@@ -3162,7 +3166,7 @@ export function createLCodeAgentService(
     return entry;
   }
 
-  async function getClient(params: LCodeAgentWorkspaceTarget) {
+  async function getClient(params: LCodeAgentWorkspaceTarget, startupSource?: AgentStartupSource) {
     const workspaceKey = resolveWorkspaceKey(params);
     processManager.getExistingClient(params)?.noteOperationActivity();
     const active = activeClientsByWorkspaceKey.get(workspaceKey);
@@ -3205,7 +3209,7 @@ export function createLCodeAgentService(
       throw createProviderNotReadyError({ snapshot: readinessSnapshot, workspace: params });
     }
 
-    const entry = await getOrStartReadOnlyClient(params);
+    const entry = await getOrStartReadOnlyClient(params, startupSource);
     if (waiting.cancelled) {
       throw createRuntimeUnavailableError(params);
     }
@@ -3226,6 +3230,7 @@ export function createLCodeAgentService(
   async function getReadOnlyClient(
     params: LCodeAgentWorkspaceTarget,
     runtimePolicy: "start-if-needed" | "existing-only" = "start-if-needed",
+    startupSource?: AgentStartupSource,
   ) {
     if (runtimePolicy === "existing-only") {
       const workspaceKey = resolveWorkspaceKey(params);
@@ -3250,7 +3255,7 @@ export function createLCodeAgentService(
       });
       return existingClient;
     }
-    return (await getOrStartReadOnlyClient(params)).client;
+    return (await getOrStartReadOnlyClient(params, startupSource)).client;
   }
 
   async function getPluginManagementClient(): Promise<LCodeProtocolClient> {
@@ -3534,7 +3539,7 @@ export function createLCodeAgentService(
       if (failed?.status === "rejected") throw failed.reason;
     },
     async prepareStorage(params) {
-      const client = await processManager.getClient(params);
+      const client = await processManager.getClient(params, "storage-prepare");
       wireClient(client, params, "chat");
       await client.storageStartup.wait();
     },
@@ -3559,7 +3564,7 @@ export function createLCodeAgentService(
         workspacePath: params.workspacePath,
       });
       try {
-        const client = await getClient(params);
+        const client = await getClient(params, "workspace-initialize");
         logger.info(undefined, "LCode agent 初始化完成", {
           durationMs: Date.now() - startedAt,
           transportKind: client.transportKind === "websocket" ? "websocket" : "stdio",
@@ -3951,7 +3956,11 @@ export function createLCodeAgentService(
       try {
         let presentation: LCodeWorkspacePresentation | undefined;
         for (let attempt = 0; attempt < 2; attempt += 1) {
-          const client = await getReadOnlyClient(params);
+          const client = await getReadOnlyClient(
+            params,
+            "start-if-needed",
+            "workspace-presentation",
+          );
           try {
             // mode 和斜杠目录只依赖工作区及工作流策略。账号同步已由会话订阅和模型命令负责，
             // 在这里等待会让无关的目录读取与这些调用争用同一个配置交付队列。
@@ -5317,7 +5326,7 @@ export function createLCodeAgentService(
       const cliBootstrapStartedAt = performance.now();
       // 历史 topic 是任务列表点击后的只读事实源。provider/model 未配置时若复用
       // 模型执行门禁，列表虽然能出现但点击后仍无法打开；订阅只启动 CLI，不提升写能力。
-      const clientReady = getReadOnlyClient(params);
+      const clientReady = getReadOnlyClient(params, "start-if-needed", "conversation-history");
       // tasks-index 的只读提示不依赖 Agent 或账号。提前取数，避免把索引 IO 串在冷启动之后。
       const taskMetaStartedAt = performance.now();
       const taskMeta = automationTaskIndexRepo
@@ -5444,7 +5453,13 @@ export function createLCodeAgentService(
           }),
       );
       try {
-        const client = await getClient(params);
+        const client = await getClient(
+          params,
+          params.envelope.type === "createSession" &&
+            !commandPayloadSchemas.createSession.safeParse(params.envelope.payload).data?.firstInput
+            ? "draft-create"
+            : "conversation-command",
+        );
         timing.mark("client_ready");
         const planPayload = params.envelope.payload as {
           planEnabled?: boolean;
@@ -5525,14 +5540,26 @@ export function createLCodeAgentService(
         commands: params.commands,
         ...(params.clock ? { clock: true } : {}),
       });
-      const client = await getReadOnlyClient(params);
+      if (query.clock) {
+        const client = processManager.getExistingClient(params);
+        // 时钟探测先于历史订阅时曾抢先启动 CLI，亦会阻止已闲置的进程回收。
+        if (!client || client.isDisposed || client.storageStartup.isWaiting) {
+          return { results: query.commands.map((key) => ({ key, result: "unknown" })) };
+        }
+        return client.request(V4_METHODS.commandsQuery, query, commandsQueryResultSchema, {
+          lifecycle: "observation",
+        });
+      }
+      const client = await getReadOnlyClient(params, "start-if-needed", "command-receipt");
       return client.request(V4_METHODS.commandsQuery, query, commandsQueryResultSchema);
     },
 
     async attachmentBeginV4(params: LCodeAgentAttachmentBeginParams) {
       const trusted = readTrustedLCodeAgentV4Connection(params);
       if (!trusted) throw new Error("fault.attachment.connectionUntrusted");
-      const client = await getClient(params);
+      const client = params.draftId
+        ? await getReadOnlyClient(params, "start-if-needed", "attachment")
+        : await getClient(params, "attachment");
       const wireParams = {
         connectionId: trusted.connectionId,
         uploadId: params.uploadId,
@@ -5551,7 +5578,8 @@ export function createLCodeAgentService(
     async attachmentChunkV4(params: LCodeAgentAttachmentChunkParams) {
       const trusted = readTrustedLCodeAgentV4Connection(params);
       if (!trusted) throw new Error("fault.attachment.connectionUntrusted");
-      const client = await getClient(params);
+      // 上传事务归 begin 所在的 CLI。迟到分片不能用一个新进程补建同一上传。
+      const client = await getReadOnlyClient(params, "existing-only");
       const wireParams = {
         connectionId: trusted.connectionId,
         uploadId: params.uploadId,
@@ -5567,7 +5595,7 @@ export function createLCodeAgentService(
     async attachmentCommitV4(params: LCodeAgentAttachmentTerminalParams) {
       const trusted = readTrustedLCodeAgentV4Connection(params);
       if (!trusted) throw new Error("fault.attachment.connectionUntrusted");
-      const client = await getClient(params);
+      const client = await getReadOnlyClient(params, "existing-only");
       const wireParams = {
         connectionId: trusted.connectionId,
         uploadId: params.uploadId,
@@ -5585,7 +5613,9 @@ export function createLCodeAgentService(
     async attachmentAbortV4(params: LCodeAgentAttachmentTerminalParams) {
       const trusted = readTrustedLCodeAgentV4Connection(params);
       if (!trusted) throw new Error("fault.attachment.connectionUntrusted");
-      const client = await getClient(params);
+      // 旧上传进程退出后事务已随它收口，迟到 abort 不应重新启动工作区。
+      const client = processManager.getExistingClient(params);
+      if (!client || client.isDisposed) return;
       const wireParams = {
         connectionId: trusted.connectionId,
         uploadId: params.uploadId,
