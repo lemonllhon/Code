@@ -444,6 +444,7 @@ export const lcodeProtocolNotifications = {
   toolExecResource: "process/toolExecResource",
   pluginOperationProgress: "plugins/operationProgress",
   processResourceSample: "process/resourceSample",
+  workspaceIdle: "workspace/idle",
 } as const;
 
 /** 启动控制面独立于 task stream；数据库身份不可携带路径/凭据。 */
@@ -2200,6 +2201,7 @@ export type LCodeSessionWorktreeRebindResult = z.infer<
 >;
 export const lcodeWorkspaceReadIdleStateParamsSchema = z.strictObject({});
 export const lcodeWorkspaceReadIdleStateResultSchema = z.strictObject({ idle: z.boolean() });
+export const lcodeWorkspaceIdleNotificationParamsSchema = z.strictObject({});
 
 export const lcodeWorkspaceReadPresentationParamsSchema = z
   .object({ workspace: lcodeWorkspaceRefSchema })

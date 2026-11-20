@@ -5307,6 +5307,9 @@ export function createLCodeAgentService(
     },
 
     async subscribeConversationV4(params: LCodeAgentConversationSubscribeParams) {
+      const connection = resolveV4Connection(params);
+      if (connection.clientMode === "desktop-continuous")
+        processManager.cancelIdleWorkspaceRelease(params);
       const subscribeStartedAt = performance.now();
       const existingClient = processManager.getExistingClient(params);
       const cliProcessState: "reused" | "spawned" =
@@ -5358,7 +5361,6 @@ export function createLCodeAgentService(
         Math.round(performance.now() - providerRegistryStartedAt),
       );
       const { resumeThoughtLevel, taskMetaReadMs } = await taskMeta;
-      const connection = resolveV4Connection(params);
       const topic = conversationTopic(params.sessionId);
       const cliRequestStartedAt = performance.now();
       const result = await client.request(

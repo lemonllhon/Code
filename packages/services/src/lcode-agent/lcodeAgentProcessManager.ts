@@ -24,6 +24,8 @@ import {
   LCODE_AGENT_PROVIDER,
   LCODE_RUNTIME_ENV_KEY,
   lcodeProtocolMethods,
+  lcodeProtocolNotifications,
+  lcodeWorkspaceIdleNotificationParamsSchema,
   lcodeWorkspaceReadIdleStateResultSchema,
   resolveWorkspaceKey,
   resolveLCodeRuntimeEnv,
@@ -136,6 +138,7 @@ interface ManagedLCodeAgentProcess {
   exited: boolean;
   firstCleanupReason?: AgentProcessCleanupReason;
   idleTimer?: ReturnType<typeof setTimeout>;
+  idleRelease?: { probe?: Promise<boolean>; recheck: boolean };
   readyAt?: number;
   readyReported: boolean;
   runtimeIdentity: LCodeAgentRuntimeIdentity;
@@ -918,39 +921,81 @@ export class LCodeAgentProcessManager {
   async releaseIdleWorkspace(params: ManagedLCodeAgentProcess["workspace"]): Promise<boolean> {
     const workspaceKey = resolveWorkspaceKey(params);
     const managed = this.processesByWorkspaceKey.get(workspaceKey);
-    if (!managed?.demand.workspace) return false;
+    if (!managed?.demand.workspace || managed.client.transportKind !== "stdio") return false;
+    managed.idleRelease ??= { recheck: false };
+    return this.checkIdleWorkspaceRelease(managed);
+  }
+
+  cancelIdleWorkspaceRelease(params: ManagedLCodeAgentProcess["workspace"]): void {
+    const managed = this.processesByWorkspaceKey.get(resolveWorkspaceKey(params));
+    if (managed) delete managed.idleRelease;
+  }
+
+  private async checkIdleWorkspaceRelease(managed: ManagedLCodeAgentProcess): Promise<boolean> {
+    const intent = managed.idleRelease;
+    if (!intent) return false;
+    if (intent.probe) {
+      intent.recheck = true;
+      return intent.probe;
+    }
+    const { workspaceKey } = managed.runtimeIdentity;
     const { client } = managed;
     const canProbe = () =>
       !this.disposed &&
+      managed.idleRelease === intent &&
       this.processesByWorkspaceKey.get(workspaceKey) === managed &&
       !client.isDisposed &&
       !client.storageStartup.isWaiting &&
       managed.demand.maintenanceRequests === 0 &&
       client.pendingOperationRequestCount === 0 &&
       client.pendingHostRequestCount === 0;
-    if (client.transportKind !== "stdio" || !canProbe()) return false;
-    const activityRevision = client.operationActivityRevision;
-    const result = await client
-      .request(
-        lcodeProtocolMethods.workspaceReadIdleState,
-        {},
-        lcodeWorkspaceReadIdleStateResultSchema,
-        { lifecycle: "observation" },
-      )
-      .catch(() => null);
-    // 根因：保温结束并不代表可以按 workspace 杀进程。只结算 CLI 确认空闲的确切代，
-    // 任一在探测期间到达的工作需求都会使旧答复失效。
-    if (!result?.idle || !canProbe() || client.operationActivityRevision !== activityRevision)
+    if (!canProbe()) return false;
+    const probe = async () => {
+      do {
+        intent.recheck = false;
+        const activityRevision = client.operationActivityRevision;
+        const result = await client
+          .request(
+            lcodeProtocolMethods.workspaceReadIdleState,
+            {},
+            lcodeWorkspaceReadIdleStateResultSchema,
+            { lifecycle: "observation" },
+          )
+          .catch(() => null);
+        if (!canProbe()) return false;
+        // 首查繁忙后由实际收尾事件触发复查。任一探测期间到达的工作需求使旧答复失效。
+        if (result?.idle && client.operationActivityRevision === activityRevision) {
+          delete managed.idleRelease;
+          this.processesByWorkspaceKey.delete(workspaceKey);
+          this.reportRuntimeUnavailable(managed);
+          await this.cleanupManagedProcessWithRetry(
+            managed,
+            "workspace-idle",
+            "workspace-idle-retry",
+            "workspace idle release",
+          );
+          return true;
+        }
+        debugLog("Workspace Agent idle release deferred", {
+          runtimeGeneration: managed.runtimeIdentity.generation,
+          reason: !result ? "probe-unavailable" : result.idle ? "new-activity" : "cli-busy",
+        });
+      } while (intent.recheck);
       return false;
-    this.processesByWorkspaceKey.delete(workspaceKey);
-    this.reportRuntimeUnavailable(managed);
-    await this.cleanupManagedProcessWithRetry(
-      managed,
-      "workspace-idle",
-      "workspace-idle-retry",
-      "workspace idle release",
+    };
+    intent.probe = probe();
+    try {
+      return await intent.probe;
+    } finally {
+      delete intent.probe;
+    }
+  }
+
+  private resumeIdleWorkspaceRelease(managed: ManagedLCodeAgentProcess): void {
+    if (!managed.idleRelease) return;
+    void this.checkIdleWorkspaceRelease(managed).catch((error: unknown) =>
+      debugLog("Workspace Agent idle release did not settle", { error }),
     );
-    return true;
   }
 
   async withMaintenanceClient<T>(
@@ -974,6 +1019,8 @@ export class LCodeAgentProcessManager {
           "maintenance-completed-retry",
           "worktree maintenance",
         ).catch(() => undefined);
+      } else if (managed?.demand === demand && demand.maintenanceRequests === 0) {
+        this.resumeIdleWorkspaceRelease(managed);
       }
     }
   }
@@ -1394,6 +1441,16 @@ export class LCodeAgentProcessManager {
     };
     this.processesByWorkspaceKey.set(workspaceKey, managed);
     this.ownedProcesses.add(managed);
+    const checkIdleRelease = () => this.resumeIdleWorkspaceRelease(managed);
+    client.onNotification((message) => {
+      if (
+        managed.idleRelease &&
+        message.method === lcodeProtocolNotifications.workspaceIdle &&
+        lcodeWorkspaceIdleNotificationParamsSchema.safeParse(message.params).success
+      )
+        checkIdleRelease();
+    });
+    client.onPendingRequestsDrained(checkIdleRelease);
     const publishStorage = () => {
       if (this.processesByWorkspaceKey.get(workspaceKey) !== managed) return;
       if (client.storageStartup.isWaiting) this.clearIdleTimer(managed);
@@ -1402,6 +1459,7 @@ export class LCodeAgentProcessManager {
         client.pendingOperationRequestCount === 0
       ) {
         this.scheduleIdleReclaim(workspaceKey, managed);
+        checkIdleRelease();
       }
       this.reportStorageStartup(managed);
     };

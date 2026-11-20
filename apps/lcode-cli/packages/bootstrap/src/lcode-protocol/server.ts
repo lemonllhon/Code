@@ -1,6 +1,8 @@
 import {
   gitCredentialResultSchema,
   lcodeProtocolMethods,
+  lcodeProtocolNotifications,
+  lcodeWorkspaceReadIdleStateResultSchema,
   PROJECT_NATIVE_METHOD,
 } from "@lcode/shared";
 import { ProjectNativeServer } from "./project-native-server.js";
@@ -57,6 +59,7 @@ import {
   SessionResidentPool,
 } from "./session-resident-pool.js";
 import { createConversationV4Gateway } from "./v4-bridge.js";
+import { isWorkspaceIdle } from "./workspace-idle-state.js";
 
 export type { LCodeProtocolAgentDependencies, LCodeProtocolSessionRecord };
 
@@ -95,6 +98,7 @@ export class LCodeProtocolAgentServer {
   private readonly runtimeResources: ProtocolRuntimeResources;
   private shutdownPromise?: Promise<void>;
   private draining = false;
+  private workspaceIdleNoticePending = false;
   readonly browserControlPort: BrowserControlPort;
   /**
    * 官方 MCP 身份头端口所需的最小上下文。
@@ -188,6 +192,7 @@ export class LCodeProtocolAgentServer {
         // 仅配置 target 且超过默认 high 时抬升隐式 high，显式非法组合仍由 pool 拒绝。
         highWaterCount: sessionResidentHighWaterCount,
         targetCount: sessionResidentTargetCount,
+        onDeactivationSettled: () => this.notifyWorkspaceIdleIfReady(),
       },
     );
   }
@@ -195,6 +200,7 @@ export class LCodeProtocolAgentServer {
   /** 低频 sampler 兜底入口；正常收敛由每个协议 request 的 operation lease 释放触发。 */
   rebalanceResidentSessions(): void {
     this.context.sessionResidentPool?.rebalance();
+    this.notifyWorkspaceIdleIfReady();
   }
 
   /**
@@ -377,6 +383,9 @@ export class LCodeProtocolAgentServer {
         collectResidencySessionIds(request.params),
       );
       const result = await this.dispatchRequest(request);
+      if (request.method === lcodeProtocolMethods.workspaceReadIdleState) {
+        this.workspaceIdleNoticePending = !lcodeWorkspaceReadIdleStateResultSchema.parse(result).idle;
+      }
       return this.ok(request.id, result);
     } catch (error) {
       this.postResponseOutbox.delete(request.id);
@@ -384,6 +393,7 @@ export class LCodeProtocolAgentServer {
       return this.fail(request.id, protocolError.code, protocolError.message, protocolError.data);
     } finally {
       releaseResidencyOperation?.();
+      this.notifyWorkspaceIdleIfReady();
     }
   }
 
@@ -398,16 +408,25 @@ export class LCodeProtocolAgentServer {
   private dispatchRequest(request: LCodeProtocolRequest) {
     if (request.method === PROJECT_NATIVE_METHOD)
       return this.projectNativeServer.call(request.params);
-    return dispatchRequest(
-      {
-        context: this.context,
-        postResponseOutbox: this.postResponseOutbox,
-        pluginOperationControllers: this.pluginOperationControllers,
-        workspaceGenerateTextControllers: this.workspaceGenerateTextControllers,
-        runtimeResources: this.runtimeResources,
-      },
-      request,
-    );
+    return dispatchRequest(this.dispatchHost, request);
+  }
+
+  private get dispatchHost() {
+    return {
+      context: this.context,
+      postResponseOutbox: this.postResponseOutbox,
+      pluginOperationControllers: this.pluginOperationControllers,
+      workspaceGenerateTextControllers: this.workspaceGenerateTextControllers,
+      runtimeResources: this.runtimeResources,
+    };
+  }
+
+  private notifyWorkspaceIdleIfReady(): void {
+    if (!this.workspaceIdleNoticePending || this.draining || !isWorkspaceIdle(this.dispatchHost, 0))
+      return;
+    // 会话卸载与进程回收分属两个 owner。CLI 仅提示同代 Host 重验，不能自己退出。
+    this.workspaceIdleNoticePending = false;
+    this.context.notify({ method: lcodeProtocolNotifications.workspaceIdle, params: {} });
   }
 
   private ok(id: LCodeProtocolRequestId, result: unknown): LCodeProtocolResponse {

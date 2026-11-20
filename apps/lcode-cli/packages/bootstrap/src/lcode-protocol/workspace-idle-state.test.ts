@@ -13,6 +13,10 @@ test("only an empty CLI with no concurrent protocol work is eligible for release
     putDraftAttachment: async () => ({ ref: "fixture-attachment" }),
   });
   t.after(() => server.shutdown());
+  const idleNotices: unknown[] = [];
+  server.setNotificationSink((message) => {
+    if ("method" in message && message.method === "workspace/idle") idleNotices.push(message);
+  });
   let id = 0;
   const probe = (params = {}) =>
     server.handleMessage({ id: ++id, method: lcodeProtocolMethods.workspaceReadIdleState, params });
@@ -59,6 +63,10 @@ test("only an empty CLI with no concurrent protocol work is eligible for release
     params: upload,
   });
   assert.ok(aborted && "result" in aborted, JSON.stringify(aborted));
+  assert.deepEqual(idleNotices, [
+    { method: "workspace/idle", params: {} },
+    { method: "workspace/idle", params: {} },
+  ]);
   const settled = await probe();
   assert.ok(settled && "result" in settled);
   assert.deepEqual(settled.result, { idle: true });

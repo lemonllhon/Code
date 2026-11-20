@@ -52,6 +52,7 @@ export interface SessionResidentPoolOptions {
   idleTimeoutMs?: number;
   now?: () => number;
   targetCount?: number;
+  onDeactivationSettled?: () => void;
 }
 
 interface ResidencyCandidate {
@@ -74,7 +75,7 @@ export class SessionResidentPool {
 
   constructor(
     private readonly host: SessionResidentPoolHost,
-    options: SessionResidentPoolOptions = {},
+    private readonly options: SessionResidentPoolOptions = {},
   ) {
     const targetCount = options.targetCount ?? DEFAULT_SESSION_RESIDENT_TARGET_COUNT;
     const highWaterCount = options.highWaterCount ?? DEFAULT_SESSION_RESIDENT_HIGH_WATER_COUNT;
@@ -262,8 +263,8 @@ export class SessionResidentPool {
     return this.inFlightDeactivations.get(sessionId) ?? Promise.resolve();
   }
 
-  isIdleExceptCurrentOperation(): boolean {
-    return this.activeOperationCount === 1 && this.inFlightDeactivations.size === 0;
+  isIdle(activeOperationCount: 0 | 1): boolean {
+    return this.activeOperationCount === activeOperationCount && this.inFlightDeactivations.size === 0;
   }
 
   private isEligible(sessionId: string, facts: SessionResidencyFacts): boolean {
@@ -352,7 +353,10 @@ export class SessionResidentPool {
     void pending
       .then(() => this.host.onDeactivated?.(sessionId, decision))
       .catch((error: unknown) => this.host.onError?.(sessionId, error, decision))
-      .finally(clearGate);
+      .finally(() => {
+        clearGate();
+        this.options.onDeactivationSettled?.();
+      });
     this.eligibleSinceAt.delete(sessionId);
     this.lastTouchedAt.delete(sessionId);
     return true;

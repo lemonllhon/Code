@@ -329,6 +329,62 @@ test(
   },
 );
 
+test(
+  "a busy workspace retires on a later stdio idle notice only while its intent is current",
+  { timeout: 15_000 },
+  async (t) => {
+    const cleaned = Promise.withResolvers<void>();
+    const manager = new LCodeAgentProcessManager({
+      onProcessCleanupCompleted: async () => cleaned.resolve(),
+      commandResolver: () => ({
+        command: process.execPath,
+        args: [
+          "-e",
+          `
+        const lines = require('node:readline').createInterface({ input: process.stdin });
+        let idle = false;
+        const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n');
+        lines.on('line', (line) => {
+          const request = JSON.parse(line);
+          if (request.method === 'workspace/readPresentation') idle = true;
+          if (request.method === 'session/events') idle = false;
+          send({ id: request.id, result: { idle } });
+          if (request.method === 'workspace/readPresentation') send({ method: 'workspace/idle', params: {} });
+        });
+      `,
+        ],
+      }),
+    });
+    t.after(() => manager.disposeAllAndWait());
+    const client = await manager.getClient(workspace);
+    assert.equal(await manager.releaseIdleWorkspace(workspace), false);
+    assert.equal(manager.getExistingClient(workspace), client);
+    manager.cancelIdleWorkspaceRelease(workspace);
+    const notification = Promise.withResolvers<void>();
+    const noticeListener = client.onNotification(({ method }) => {
+      if (method === "workspace/idle") notification.resolve();
+    });
+    await client.request("workspace/readPresentation", {}, undefined, { lifecycle: "observation" });
+    await notification.promise;
+    noticeListener.dispose();
+    assert.equal(client.pendingRequestCount, 0);
+    assert.equal(manager.getExistingClient(workspace), client);
+
+    // 重新离开后按新的意图回收，之前取消的通知不能为它结算。
+    await client.request("session/events", {}, undefined, { lifecycle: "observation" });
+    assert.equal(await manager.releaseIdleWorkspace(workspace), false);
+    await client.request("workspace/readPresentation", {}, undefined, { lifecycle: "observation" });
+    await Promise.race([
+      cleaned.promise,
+      new Promise<never>((_, reject) => {
+        const timer = setTimeout(() => reject(new Error("Agent did not retire")), 5_000);
+        timer.unref();
+      }),
+    ]);
+    assert.equal(manager.getExistingClient(workspace), undefined);
+  },
+);
+
 test("concurrent worktree maintenance shares a cold Agent and settles it after the last request", async (t) => {
   let reservations = 0;
   t.mock.method(runtimeMemoryBudget, "acquire", async () => {

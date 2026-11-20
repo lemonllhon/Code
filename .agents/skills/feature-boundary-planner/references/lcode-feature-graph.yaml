@@ -344,7 +344,7 @@ nodes:
       - "Cold session restore on a reused process emits Host timings. Renderer logs the accepted initial snapshot once, independently of ACK and replay recovery."
       - "Plugin and MCP-status lanes retain independent queues and reclaim only after operations, reverse Host responses and storage preparation settle."
       - "Worktree session maintenance borrows the workspace process. A cold maintenance process stays private and settles after its final request unless normal workspace demand adopts it."
-      - "A local workspace whose last conversation view expires may suggest retirement. The same process must report an empty CLI owner set and have no intervening work before Host releases it."
+      - "A local workspace whose last conversation view expires registers retirement on the exact process. If the initial check is busy, later CLI idle notifications and Host request settlement trigger a fresh check. A new desktop conversation subscription cancels that retirement intent."
       - "Memory reservations belong to existing process/Worker owners until confirmed cleanup, and never become another accepted command queue."
       - "Agent heap tiers and reservations share one admission decision; actual RSS discounts only its own lease. Tool Workers run in independently bounded processes, unaffected by the parent heap flags. Pressure observations do not recycle an Agent or change history/recall."
       - "Cached SSH transport does not retain an idle workspace Agent after its last logical owner; running tasks and reattach generations preserve existing release fences."
