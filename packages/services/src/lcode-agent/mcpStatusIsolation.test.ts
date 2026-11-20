@@ -16,6 +16,7 @@ import {
 import { setDataBaseDir } from "../paths.js";
 import { createPluginManagementService } from "../plugins/pluginManagementService.js";
 import { createLCodeAgentService } from "./lcodeAgentService.js";
+import { createLCodeAgentConnectionScope } from "./lcodeAgentConnectionScope.js";
 import { LCodeAgentProcessManager } from "./lcodeAgentProcessManager.js";
 import type { LCodeProtocolClient } from "./lcodeProtocolClient.js";
 
@@ -190,17 +191,29 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
         const service = createLCodeAgentService({
           modelSelectionReadinessSource: { getView: async () => readyView() },
         });
+        const scope = createLCodeAgentConnectionScope(service, {
+          connectionId: "fixture",
+          clientMode,
+        });
+        const hello = await scope.service.helloConversationV4();
+        await scope.service.initializeConversationV4({
+          kind: "clientHello",
+          protocolVersion: hello.protocolVersion,
+          clientId: "fixture",
+          appVersion: "fixture",
+        });
         const plugins = createPluginManagementService({ lcodeAgentService: service });
         t.after(async () => {
           chatDone.resolve();
           mcpDone.resolve();
           pluginDone.resolve();
+          await scope.dispose();
           await service.disposeAllAndWait();
           setDataBaseDir(null);
           await rm(directory, { recursive: true, force: true });
         });
         const send = (commandId: string, target = workspace) =>
-          service.sendConversationCommandV4({
+          scope.service.sendConversationCommandV4({
             ...target,
             clientMode,
             envelope: {
@@ -210,6 +223,7 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
               type: "sendText",
               issuedAt: 1,
               payload: { text: "fixture input" },
+              activationWorkspace: { workspacePath: "/foreign", workspaceKey: "foreign" },
             },
           });
         const held = send("held");
@@ -261,6 +275,13 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
         assert.ok([...clients.values()].every((entry) => !entry.isDisposed));
         const chatCalls = calls.filter(({ method }) => method === V4_METHODS.command);
         assert.equal(chatCalls.length, 4);
+        for (const call of chatCalls) {
+          const target = call.client === workspace.workspaceIdentity ? workspace : otherWorkspace;
+          assert.deepEqual((call.params as CommandEnvelope).activationWorkspace, {
+            ...target,
+            workspaceKey: target.workspaceIdentity,
+          });
+        }
         assert.equal(
           chatCalls.filter(({ client: key }) => key === workspace.workspaceIdentity).length,
           3,

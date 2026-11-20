@@ -1,4 +1,5 @@
 import { localTtftNow } from "@lcode/shared/lcode-protocol-v4";
+import type { LCodeWorkspaceRef } from "@lcode/shared";
 import type {
   CommandAck,
   CommandsQueryResult,
@@ -14,6 +15,7 @@ import { ConversationTopicPublisher } from "./conversation-topic-publisher.js";
 import { type V4GatewayState } from "./v4-gateway-state.js";
 import { V4CommandNoopError, V4CommandNotImplementedError } from "./v4-gateway-errors.js";
 import { ensurePublisher } from "./v4-gateway-publishers.js";
+import { ensureColdReadyPublisher } from "./v4-gateway-hydration.js";
 
 /**
  * v4/command：inbox 六态裁决；accepted 时执行副作用并把终态随响应返回。
@@ -26,10 +28,7 @@ import { ensurePublisher } from "./v4-gateway-publishers.js";
  * settle 仍然固化结果供 duplicate 重放。
  */
 export async function handleCommand(
-  gateway: Pick<
-    V4GatewayState,
-    "createLogEpoch" | "host" | "inbox" | "localTtft" | "now" | "publishers" | "readyFlights"
-  >,
+  gateway: V4GatewayState,
   rawParams: unknown,
 ): Promise<CommandAck> {
   const parsed = parseCommandEnvelope(rawParams);
@@ -53,6 +52,32 @@ export async function handleCommand(
         revisionAtDecision: snapshot?.revision ?? 0,
         ...fault,
       };
+    const workspace = envelope.activationWorkspace;
+    if (sessionId && workspace && envelope.type === "sendText") {
+      const guard = gateway.host.validateConversationReadScope;
+      try {
+        if (!guard) throw new Error("Cold command workspace validation is unavailable");
+        await guard.call(gateway.host, sessionId, workspace, true);
+        const declined = await activateColdTextCommand(
+          gateway,
+          sessionId,
+          envelope.commandId,
+          workspace,
+        );
+        if (declined) return declined;
+      } catch (error) {
+        return {
+          commandId: envelope.commandId,
+          status: "rejected",
+          reasonCode:
+            typeof (error as { reasonCode?: unknown } | null)?.reasonCode === "string"
+              ? (error as { reasonCode: string }).reasonCode
+              : "fault.command.activationUnavailable",
+          revisionAtDecision: snapshot?.revision ?? 0,
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+    }
   }
   let ttftCapacityRejected = false;
   if (parsed.ok && parsed.envelope.ttft) {
@@ -206,6 +231,35 @@ export async function handleCommand(
       settleOnce(final);
     }
   }
+}
+
+async function activateColdTextCommand(
+  gateway: V4GatewayState,
+  sessionId: string,
+  commandId: string,
+  workspace: LCodeWorkspaceRef,
+): Promise<CommandAck | undefined> {
+  const existing = gateway.readyFlights.get(sessionId);
+  if (!existing && gateway.host.sessionExists(sessionId)) return;
+  const [receipt] = await gateway.inbox.query([{ sessionId, commandId }]);
+  // 回执已知时仍交同一 inbox 判重。历史读取本身没有可供 sendText 使用的 App record。
+  if (receipt?.result !== "unknown") {
+    if (receipt?.result.reasonCode === "fault.command.queryUnavailable") return receipt.result;
+    return;
+  }
+  const pending = gateway.readyFlights.get(sessionId) ?? existing;
+  if (!pending && gateway.host.sessionExists(sessionId)) return;
+  const publisher = await (pending ??
+    ensureColdReadyPublisher(gateway, sessionId, undefined, workspace));
+  const updated = publisher.getSnapshot();
+  if (!updated.workflowOwnerUnavailable) return;
+  return {
+    commandId,
+    status: "rejected",
+    reasonCode: "guard.workflowOwnerUnavailable",
+    revisionAtDecision: updated.revision,
+    message: "Workflow execution ownership is unavailable. Retry restoring the conversation.",
+  };
 }
 
 /** v4/commands/query：同 key 与 handleCommand 共用 CommandInbox gate。 */

@@ -342,6 +342,7 @@ nodes:
       - "Local startup prewarms only the visible valid local workspace; an explicit empty InitLocal list survives window/Host recovery without fallback."
       - "Cold conversation opens overlap Host metadata reads with Agent startup. Account overlay delivery precedes subscribe, while workspace presentation reads only the command catalog and mode."
       - "Clock calibration observes an existing Agent only. The ProcessManager records the initiating demand for the shared startup and memory-admission decision."
+      - "Explicit cold sendText with a Host-bound workspace validates persisted scope and restores the original session through the V4 READY flight before CommandInbox admission. History queries remain projection-only."
       - "Cold session restore on a reused process emits Host timings. Renderer logs the accepted initial snapshot once, independently of ACK and replay recovery."
       - "Plugin and MCP-status lanes retain independent queues and reclaim only after operations, reverse Host responses and storage preparation settle."
       - "Worktree session maintenance borrows the workspace process. A cold maintenance process stays private and settles after its final request unless normal workspace demand adopts it."

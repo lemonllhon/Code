@@ -52,6 +52,12 @@ Desktop continuous 与手机 replayable 使用同一 Host 读顺序和 CLI 冷�
 - `commands/query` 的时钟探测只复用目标工作区现存 CLI。当前没有 CLI 或该 client 已释放时，返回各 key 的 `unknown`，暂不提供时钟。时钟采样不拉起进程、不等待预热、不伪造跨进程时间；同一传输仍可在后续真实内容到达时校准。命令回执查询走原持久化回查。
 - 测试覆盖握手后零进程的时钟校准、同一进程就绪后校准、两种交付模式及首次启动被拒绝时的触发原因。真实发送、历史、菜单和附件 begin 按各自入口取得进程。附件事务收尾只使用现有进程。
 
+## 原会话发送的执行准备
+
+- 普通 `sendText` 可携带 Host 根据当前路由构造的 `activationWorkspace`。当 CLI 中尚无可执行的会话记录时，才使用该参数验证持久化会话归属，读取同一 commandId 的既有回执，并在需要新执行时等现有 READY 单飞恢复。相同 commandId 的已知回执仍由 CommandInbox 判重。消息正文、执行权、队列和 UI 回执维持原 owner。
+- 先验证只读子任务及工作流 owner 阻塞；历史读取不触发恢复和写入。已有 `workflowOwnerUnavailable` 时仍需要用户主动重试恢复。旧客户端缺少 `activationWorkspace` 时沿用原行为。带行定位或版本校验的命令沿用原订阅、epoch 和 revision 规则。
+- Host 仅在发送端没有同会话的当前代订阅可依赖时附加 `activationWorkspace`，在该路径同步账号配置。桌面连续流和手机补放使用相同的恢复、绑定和命令准入。测试验证冷历史可读且零创建、作用域错误在恢复前失败、并发同 ID 只恢复并执行一次。
+
 ## 验证记录
 
 - Windows、Node 24.21.0。Host 定向 28 项通过，覆盖冷态并行、账号回执、两种交付模式、进程预算、回收与工作树准入。CLI 定向 26 项通过。子会话夹具中，冷投影的目标 session 读取由 4 次降到 2 次，并验证 artifact 未返回时已有配置取数。

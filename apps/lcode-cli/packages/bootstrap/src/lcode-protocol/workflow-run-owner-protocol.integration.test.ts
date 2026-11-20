@@ -238,6 +238,29 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
       });
       assert.equal(writeWithoutRuntime.reasonCode, "proto.sessionNotFound");
       assert.equal(attempted.has(unknownId), false, "query must not attempt owner acquisition");
+      const coldSend = {
+        commandId: "cold-send-blocked",
+        clientId: "fixture-client",
+        sessionId: unknownId,
+        type: "sendText",
+        payload: { text: "Continue" },
+        issuedAt: Date.now(),
+      };
+      const foreign = await gateway.handleCommand({
+        ...coldSend,
+        activationWorkspace: {
+          workspacePath: join(directory, "other"),
+          workspaceKey: join(directory, "other"),
+        },
+      });
+      assert.equal(foreign.reasonCode, "fault.history.workspaceMismatch");
+      assert.equal(attempted.has(unknownId), false);
+      const blockedSend = await gateway.handleCommand({
+        ...coldSend,
+        activationWorkspace: { workspacePath: directory, workspaceKey: directory },
+      });
+      assert.equal(blockedSend.reasonCode, "guard.workflowOwnerUnavailable");
+      assert.equal(created.has(unknownId), false);
       const unknown = await gateway.subscribe({
         topic: `conversation/${unknownId}`,
         connectionId: "legacy-reader",

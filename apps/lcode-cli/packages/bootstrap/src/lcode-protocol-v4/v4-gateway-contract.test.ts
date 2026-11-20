@@ -36,6 +36,68 @@ const subscribeParams = {
   clientMode: "desktop-continuous",
 };
 
+for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
+  test(`${clientMode}: history is readable before one explicit scoped send activates it`, async () => {
+    const workspace = { workspacePath: "/fixture", workspaceKey: "fixture" };
+    let active = false;
+    let resumeCount = 0;
+    let executionCount = 0;
+    const { gateway } = fixture({
+      sessionExists: () => active,
+      validateConversationReadScope: async (_sessionId, target) => {
+        if (target.workspaceKey !== workspace.workspaceKey) throw new Error("workspaceMismatch");
+      },
+      loadPersistedEvents: async () => ({ events: [event(1)], synthesized: true }),
+      lookupTranscriptCommand: async ({ commandId }) =>
+        commandId === "already-accepted"
+          ? { commandId, status: "accepted", revisionAtDecision: 1 }
+          : null,
+      resumePersistedSession: async (_sessionId, _thoughtLevel, target) => {
+        assert.deepEqual(target, workspace);
+        resumeCount++;
+        active = true;
+        return { status: "resumed" };
+      },
+      executeCommand: async (envelope) => {
+        assert.equal(active, true);
+        assert.equal(envelope.type, "sendText");
+        executionCount++;
+        return undefined;
+      },
+    });
+    await gateway.rowsRange({ sessionId: "session-one", clientMode, limit: 10 });
+    assert.equal(resumeCount, 0);
+    const command = {
+      commandId: "cold-send",
+      clientId: "fixture-client",
+      sessionId: "session-one",
+      type: "sendText",
+      payload: { text: "Continue" },
+      issuedAt: 1_000,
+    };
+    const wrongWorkspace = await gateway.handleCommand({
+      ...command,
+      activationWorkspace: { ...workspace, workspaceKey: "other" },
+    });
+    assert.equal(wrongWorkspace.status, "rejected");
+    assert.equal(resumeCount, 0);
+    const alreadyAccepted = await gateway.handleCommand({
+      ...command,
+      commandId: "already-accepted",
+      activationWorkspace: workspace,
+    });
+    assert.equal(alreadyAccepted.status, "duplicate");
+    assert.equal(resumeCount, 0);
+    const results = await Promise.all(
+      [1, 2].map(() => gateway.handleCommand({ ...command, activationWorkspace: workspace })),
+    );
+    assert.deepEqual(results.map(({ status }) => status).sort(), ["accepted", "duplicate"]);
+    assert.equal(resumeCount, 1);
+    assert.equal(executionCount, 1);
+    gateway.dispose();
+  });
+}
+
 test("gateway preserves all public method arities at its original entrypoint", () => {
   const expected = {
     updateSharedContextImport: 2,

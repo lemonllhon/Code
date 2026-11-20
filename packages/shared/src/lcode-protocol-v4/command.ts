@@ -1,5 +1,6 @@
 import { localTtftContextSchema, localTtftClockSchema } from "../localTtft.js";
 import { capabilityExposureModeSchema } from "../capabilityExposure.js";
+import { lcodeWorkspaceRefSchema } from "../lcode-protocol-legacy-types.js";
 // Command 层：信封 / ACK / 命令全集 payload。
 // conversation rewind 无独立命令（裁决：= editUserQuery 的 UI 入口）；
 // workspace-only 文件撤销走 applyFileRewind，不截断聊天历史。
@@ -322,6 +323,8 @@ export const ROW_TARGETING_COMMANDS: ReadonlySet<CommandType> = new Set([
 // ── 信封 ──
 export const commandEnvelopeSchema = z.object({
   ttft: localTtftContextSchema.optional(),
+  // 仅 Host 在可信路由上为冷发送构造；CLI 必须与持久化归属核对。
+  activationWorkspace: lcodeWorkspaceRefSchema.optional(),
   // uuid v7，客户端生成，重试不变。
   commandId: z.string(),
   clientId: z.string(),

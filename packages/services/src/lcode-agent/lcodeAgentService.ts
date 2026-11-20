@@ -1674,7 +1674,9 @@ export function createLCodeAgentService(
     return `${route.workspaceKey}\0${route.topic}\0${route.subscriptionId}\0${route.connectionId}`;
   }
 
-  function v4SubscriptionOwnershipKey(route: V4SubscriptionRoute): string {
+  function v4SubscriptionOwnershipKey(
+    route: Pick<V4SubscriptionRoute, "workspaceKey" | "topic" | "connectionId">,
+  ): string {
     return `${route.workspaceKey}\0${route.topic}\0${route.connectionId}`;
   }
 
@@ -5514,10 +5516,30 @@ export function createLCodeAgentService(
             };
           }
         }
+        const { activationWorkspace: _untrustedActivation, ...wireEnvelope } = envelope;
+        const connection = readTrustedLCodeAgentV4Connection(params);
+        let activationWorkspace: LCodeWorkspaceRef | undefined;
+        if (connection && envelope.type === "sendText" && envelope.sessionId) {
+          const ownershipKey = v4SubscriptionOwnershipKey({
+            workspaceKey: resolveWorkspaceKey(params),
+            topic: conversationTopic(envelope.sessionId),
+            connectionId: connection.connectionId,
+          });
+          const routeKey = v4RouteKeyByOwnership.get(ownershipKey);
+          if (!routeKey || v4SubscriptionRoutes.get(routeKey)?.client !== client) {
+            // 冷历史或旧代订阅不能证明当前进程已恢复会话。发送前交付实际执行端的账号配置。
+            await ensureAccountProviderConfigSynced({
+              client,
+              reason: "v4_command_cold_send",
+              workspace: params,
+            });
+            activationWorkspace = buildWorkspaceRef(params);
+          }
+        }
         timing.finish("completed");
         const ack: CommandAck = await client.request(
           V4_METHODS.command,
-          envelope,
+          activationWorkspace ? { ...wireEnvelope, activationWorkspace } : wireEnvelope,
           commandAckSchema,
         );
         // Prompt command 在 committed TurnStarted 或 committed WorkspaceHookReviewRequested
