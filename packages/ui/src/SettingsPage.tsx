@@ -61,6 +61,7 @@ import { AutomaticBackupSection as GitBackupSection } from "@/settings/Automatic
 import { GitManagementSection } from "@/settings/GitManagementSection.js";
 import { WorktreeSettingsSection } from "@/settings/WorktreeSettingsSection.js";
 import { SessionConfigurationSection } from "@/settings/SessionConfigurationSection.js";
+import { PromptManagementSection } from "@/settings/PromptManagementSection.js";
 import { SETTINGS_FRAME_CONTENT_CLASSNAME } from "@/settings/SettingsPageParts.js";
 import { RemoteDevicesSection } from "@/settings/RemoteDevicesSection.js";
 import type { RemoteDeviceManagement } from "@/hooks/useRemoteDeviceManagement.js";
@@ -1452,6 +1453,10 @@ export function SettingsPage({
                               })
                             }
                           />
+                        ) : activeSection === "prompts" ? (
+                          <ServiceProvider services={localHostServices}>
+                            <PromptManagementSection workspaceTabs={workspaceTabs} />
+                          </ServiceProvider>
                         ) : activeSection === "configuration" ? (
                           <ServiceProvider services={localHostServices}>
                             <SessionConfigurationSection

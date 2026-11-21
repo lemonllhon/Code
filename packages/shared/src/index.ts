@@ -370,3 +370,4 @@ export * from "./quickConversationWindow.js";
 export * from "./worktreeCreation.js";
 export * from "./provider-execution-policy.js";
 export * from "./privacy-rules.js";
+export * from "./promptManagement.js";

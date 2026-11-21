@@ -1,0 +1,20 @@
+import { useCallback } from "react";
+import { create } from "zustand";
+import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
+import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
+
+export const usePromptSettingsTarget = create<{
+  target?: { project: string; promptId?: string; workingDirectory?: string };
+}>()(() => ({}));
+
+export function useOpenPromptSettings() {
+  const open = useOptionalTabStore((state) => state.openSettingsTab);
+  return useCallback(
+    (project: string, promptId?: string, workingDirectory?: string) => {
+      usePromptSettingsTarget.setState({ target: { project, promptId, workingDirectory } });
+      setPendingSettingsSection("prompts");
+      open();
+    },
+    [open],
+  );
+}

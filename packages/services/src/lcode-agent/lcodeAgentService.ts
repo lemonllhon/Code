@@ -41,7 +41,10 @@ import {
 } from "@lcode/shared";
 /* oxlint-disable max-lines -- LCode Protocol transport、通知 wiring 和 app-facing session 方法必须共享同一个 client/emitter 上下文。 */
 import { randomUUID } from "node:crypto";
-import { ensureIndependentPlanSupport } from "./independentPlanSupport.js";
+import {
+  ensureIndependentPlanSupport,
+  ensurePromptInstructionSupport,
+} from "./independentPlanSupport.js";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Emitter, CancellationToken } from "@lcode/rpc";
@@ -5466,7 +5469,8 @@ export function createLCodeAgentService(
         const planPayload = params.envelope.payload as {
           planEnabled?: boolean;
           config?: { planEnabled?: boolean };
-          firstInput?: { planEnabled?: boolean };
+          promptInstruction?: unknown;
+          firstInput?: { planEnabled?: boolean; promptInstruction?: unknown };
         };
         if (
           planPayload.planEnabled ||
@@ -5474,6 +5478,13 @@ export function createLCodeAgentService(
           planPayload.firstInput?.planEnabled
         ) {
           await ensureIndependentPlanSupport(client);
+        }
+        if (
+          planPayload.promptInstruction ||
+          planPayload.firstInput?.promptInstruction ||
+          params.envelope.type === "setExecutionPromptInstruction"
+        ) {
+          await ensurePromptInstructionSupport(client);
         }
         // RPC facade 会清掉调用方可伪造的顶层 clientMode，再用 trusted carrier 注入 host
         // 真值；host 内部 adapter 直调仍兼容显式 clientMode。

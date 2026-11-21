@@ -101,6 +101,7 @@ import { useMcpStore } from "@/store/mcpStore.js";
 import { TaskRowActionButton } from "@/workspace-grouped-tasks/task-row-action-button.js";
 import { toast } from "@/components/ui/toast.js";
 import { useOpenWorktreeSettings } from "@/hooks/useOpenWorktreeSettings.js";
+import { useOpenPromptSettings } from "@/hooks/useOpenPromptSettings.js";
 
 export type SortableBindings = Pick<ReturnType<typeof useSortable>, "attributes" | "listeners">;
 
@@ -338,6 +339,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   const [isRemoteErrorCopied, setIsRemoteErrorCopied] = useState(false);
   const [remoteSkillSyncOpen, setRemoteSkillSyncOpen] = useState(false);
   const openWorktreeSettings = useOpenWorktreeSettings();
+  const openPromptSettings = useOpenPromptSettings();
   const showProjectWorktrees =
     tab.workspacePurpose !== "conversation" &&
     Boolean(services.worktreeService) &&
@@ -875,6 +877,9 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
         }
       >
         {sidebarText(isRemoteWorkspace ? "remoteFiles" : "files")}
+      </Item>
+      <Item onSelect={() => openPromptSettings(tab.workspaceIdentity?.trim() || tab.workspacePath)}>
+        {intl.formatMessage({ id: "settings.prompts.projectRules" })}
       </Item>
       <Item onSelect={() => void copyAbsolutePath({ path: tab.workspacePath, kind: "directory" })}>
         {sidebarText(isRemoteWorkspace ? "remotePath" : "copyPath")}

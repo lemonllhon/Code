@@ -590,6 +590,7 @@ export interface ContinueActiveTargetLoopOptions {
 }
 
 export interface ActiveForegroundExecutionState {
+  promptInstructionOverride?: { instruction: import("@lcode/shared").PromptRunInstruction | null };
   controller: AbortController;
   currentModelSelection?: ModelSelection;
   disposeParentAbort: () => void;

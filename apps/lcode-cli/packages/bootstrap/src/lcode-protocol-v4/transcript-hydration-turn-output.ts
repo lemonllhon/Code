@@ -12,6 +12,7 @@
 import type { MessagePart, MessageWithParts } from "@lcode/contracts";
 
 import { SessionEventType } from "@lcode/contracts";
+import { promptRequestRecordSchema } from "@lcode/shared";
 
 import {
   type GoalVerificationFact,
@@ -165,6 +166,21 @@ export function collectTurnOutput(options: {
     // assistant history 条目做兼容计数。
     historyRoundCount = message.info.anchor?.historyRoundCount ?? historyRoundCount + 1;
     const messageEnd = messageEndAtMs(message);
+    const start = message.parts.find((part) => part.type === "step-start");
+    const promptRequest = promptRequestRecordSchema.safeParse(start?.promptRequest);
+    if (promptRequest.success) {
+      push(
+        SessionEventType.ModelRequest,
+        {
+          messages: [],
+          providerId: promptRequest.data.providerId,
+          modelId: promptRequest.data.modelId,
+          promptInstruction: promptRequest.data.instruction,
+        },
+        turnId,
+        messageCreatedAtMs(message),
+      );
+    }
     if (messageEnd !== undefined) {
       turnEndedAtMs = Math.max(turnEndedAtMs, messageEnd);
     }

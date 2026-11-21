@@ -362,7 +362,7 @@ export async function dispatchRequest(host: ProtocolDispatchHost, request: LCode
     case lcodeProtocolMethods.processChildProcesses:
       return listChildProcesses(host.context.deps.mcpTelemetry?.listProcesses() ?? []);
     case lcodeProtocolMethods.runtimeCapabilities:
-      return { independentPlanState: true };
+      return { independentPlanState: true, promptInstructions: true };
     case lcodeProtocolMethods.pluginsMarketplaceAdd:
       return await withPluginOperationSignal(host, request, (signal) =>
         addPluginMarketplace(host.context, request.params, signal),

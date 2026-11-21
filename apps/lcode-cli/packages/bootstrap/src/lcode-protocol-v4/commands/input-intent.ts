@@ -1,10 +1,11 @@
 import type { TurnInputIntentMetadata } from "@lcode/contracts";
-import type { ModelSelection } from "@lcode/shared";
+import { promptInstructionMatchesModel, type ModelSelection } from "@lcode/shared";
 import type { AttachmentRef, CommandEnvelope, QueueItem } from "@lcode/shared/lcode-protocol-v4";
 import type { SubmissionMode } from "@lcode/shared/lcode-protocol-v4";
 import { commandAdmissionOf } from "./executor.js";
 
 interface CanonicalCommandIntent {
+  promptInstruction?: TurnInputIntentMetadata["promptInstruction"];
   projectContext?: TurnInputIntentMetadata["projectContext"];
   kind: "sendText" | "sendGoalCommand";
   goalAcceptance?: TurnInputIntentMetadata["goalAcceptance"];
@@ -33,6 +34,7 @@ export function inputIntentMetadata(
     fallbackReasonCode?: string;
     attachmentRefs?: readonly AttachmentRef[];
     modelSelection?: ModelSelection;
+    promptInstruction?: TurnInputIntentMetadata["promptInstruction"];
     mode?: SubmissionMode;
     planEnabled?: boolean;
     sharedContextRefs?: TurnInputIntentMetadata["sharedContextRefs"];
@@ -57,6 +59,7 @@ export function inputIntentMetadata(
     ...(admission.projectContext ? { projectContext: admission.projectContext } : {}),
     ...(options.goalAcceptance ? { goalAcceptance: options.goalAcceptance } : {}),
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
+    ...(options.promptInstruction ? { promptInstruction: options.promptInstruction } : {}),
     ...(options.mode ? { mode: options.mode } : {}),
     ...(options.planEnabled !== undefined ? { planEnabled: options.planEnabled } : {}),
     admissionSeq: admission.admissionSeq,
@@ -98,6 +101,11 @@ export function inputIntentMetadataFromCanonical(
         : {}),
     ...(canonical.goalAcceptance ? { goalAcceptance: canonical.goalAcceptance } : {}),
     ...(canonical.modelSelection ? { modelSelection: canonical.modelSelection } : {}),
+    ...(canonical.promptInstruction &&
+    (!canonical.modelSelection ||
+      promptInstructionMatchesModel(canonical.promptInstruction, canonical.modelSelection))
+      ? { promptInstruction: canonical.promptInstruction }
+      : {}),
     ...(canonical.mode ? { mode: canonical.mode } : {}),
     ...(canonical.planEnabled !== undefined ? { planEnabled: canonical.planEnabled } : {}),
     admissionSeq: admission.admissionSeq,
@@ -135,6 +143,7 @@ export function inputIntentMetadataFromQueueItem(
     text: canonicalText,
     ...(item.projectContext ? { projectContext: item.projectContext } : {}),
     ...(item.modelSelection ? { modelSelection: item.modelSelection } : {}),
+    ...(item.promptInstruction ? { promptInstruction: item.promptInstruction } : {}),
     ...(item.mode ? { mode: item.mode } : {}),
     ...(item.planEnabled !== undefined ? { planEnabled: item.planEnabled } : {}),
     admissionSeq: item.order.admissionSeq,

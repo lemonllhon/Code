@@ -34,7 +34,7 @@ import { isLCodeModelRetryRecoveryProgressPayload } from "@lcode/shared";
 import { onModelStreaming } from "./product-projection-model-stream.js";
 import { turnIdOf, ms } from "./product-projection-rows.js";
 import { onModelSelected } from "./product-projection-model-config.js";
-import { onModelComplete } from "./product-projection-model-usage.js";
+import { onModelComplete, onModelPromptRequest } from "./product-projection-model-usage.js";
 import { onMicrocompact } from "./product-projection-microcompact.js";
 import {
   onToolCallScheduled,
@@ -180,6 +180,8 @@ export function reduce(host: ReduceHost, fact: CanonicalConversationFact): Conve
       return onExecutionFailoverChanged(host, event);
     case SessionEventType.ModelComplete:
       return onModelComplete(host, event);
+    case SessionEventType.ModelRequest:
+      return onModelPromptRequest(host, event);
     case SessionEventType.MicrocompactBoundary:
       return onMicrocompact(host, event);
     case SessionEventType.ToolCallScheduled:

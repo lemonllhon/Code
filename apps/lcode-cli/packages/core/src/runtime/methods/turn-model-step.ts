@@ -51,6 +51,7 @@ export async function runModelBackedTurnStep(
     messages: RunModelTextRequestOptions["messages"];
     sourceEntries: readonly (RuntimeMessageEntry | undefined)[];
     recordedMessages: RunModelTextRequestOptions["messages"];
+    promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
     requestEntries: readonly RuntimeMessageEntry[];
     tools: ModelToolContract[];
   },
@@ -95,6 +96,7 @@ export async function persistTurnModelRequestEvent(
     modelTraceContext: RegularTurnLoopState["turnTraceContext"];
     querySource: string;
     recordedMessages: RunModelTextRequestOptions["messages"];
+    promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
     toolCount: number;
   },
 ): Promise<void> {
@@ -103,6 +105,9 @@ export async function persistTurnModelRequestEvent(
     {
       // 自动续写与 memory recall 都只属于 live request，持久化只接受 recorded projection。
       messages: input.recordedMessages,
+      ...(input.promptInstruction !== undefined
+        ? { promptInstruction: input.promptInstruction }
+        : {}),
       providerId: String(input.model.providerId),
       modelId: String(input.model.modelId),
       querySource: input.querySource,
@@ -124,6 +129,7 @@ async function runModelBackedTurnStepImpl(
     messages: RunModelTextRequestOptions["messages"];
     sourceEntries: readonly (RuntimeMessageEntry | undefined)[];
     recordedMessages: RunModelTextRequestOptions["messages"];
+    promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
     requestEntries: readonly RuntimeMessageEntry[];
     tools: ModelToolContract[];
   },
@@ -195,6 +201,15 @@ async function runModelBackedTurnStepImpl(
       sessionID: this.sessionId,
       messageID: assistantMessageId,
       type: "step-start",
+      ...(options.promptInstruction !== undefined
+        ? {
+            promptRequest: {
+              instruction: options.promptInstruction,
+              providerId: String(model.providerId),
+              modelId: String(model.modelId),
+            },
+          }
+        : {}),
     },
     modelTraceContext,
   );
@@ -204,6 +219,7 @@ async function runModelBackedTurnStepImpl(
     modelTraceContext,
     querySource,
     recordedMessages: options.recordedMessages,
+    promptInstruction: options.promptInstruction,
     toolCount: options.tools.length,
   });
   finishPersistence();

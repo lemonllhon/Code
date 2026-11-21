@@ -5,6 +5,11 @@ import type {
   FileStat,
   WorkspaceFileEntry,
   FileTextSlice,
+  InstructionFile,
+  InstructionFileSave,
+  InstructionFileScope,
+  PromptLibrary,
+  PromptLibraryChange,
 } from "@lcode/shared";
 import { ServiceChannels } from "@lcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
@@ -19,6 +24,13 @@ export interface WorkspaceFileSearchParams {
 }
 
 export interface IFileService {
+  readInstructionFile(scope: InstructionFileScope): Promise<InstructionFile>;
+  saveInstructionFile(input: InstructionFileSave): Promise<InstructionFile>;
+  readPromptLibrary(): Promise<PromptLibrary>;
+  changePromptLibrary(input: {
+    expectedRevision: number;
+    change: PromptLibraryChange;
+  }): Promise<PromptLibrary>;
   /** Host 匹配并返回有界候选，避免 Renderer 下载完整文件索引。 */
   searchWorkspaceFiles(params: WorkspaceFileSearchParams): Promise<WorkspaceFileEntry[]>;
   readdir(params: { path: string; includeHidden?: boolean }): Promise<FileEntry[]>;

@@ -675,6 +675,7 @@ export interface TargetCompletionVerificationPayload {
 }
 
 export interface ModelRequestPayload {
+  promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
   messages: ModelMessage[];
   providerId: string;
   modelId: string;

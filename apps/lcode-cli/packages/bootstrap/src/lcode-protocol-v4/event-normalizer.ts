@@ -92,6 +92,7 @@ export interface CanonicalUserIntentFact extends CanonicalConversationFactBase {
   projectContext?: TurnInputIntentMetadata["projectContext"];
   fallbackReasonCode?: string;
   modelSelection?: TurnInputIntentMetadata["modelSelection"];
+  promptInstruction?: TurnInputIntentMetadata["promptInstruction"];
   mode?: TurnInputIntentMetadata["mode"];
   planEnabled?: boolean;
   goalAcceptance?: TurnInputIntentMetadata["goalAcceptance"];
@@ -285,6 +286,9 @@ function normalizeTurnStarted(
       ? { fallbackReasonCode: payload.intent.fallbackReasonCode }
       : {}),
     ...(payload.intent?.modelSelection ? { modelSelection: payload.intent.modelSelection } : {}),
+    ...(payload.intent?.promptInstruction
+      ? { promptInstruction: payload.intent.promptInstruction }
+      : {}),
     ...(payload.intent?.mode ? { mode: payload.intent.mode } : {}),
     ...(payload.intent?.planEnabled !== undefined
       ? { planEnabled: payload.intent.planEnabled }

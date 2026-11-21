@@ -93,6 +93,9 @@ export function buildUserInputRow(base: RowBaseInput, payload: TurnStartedPayloa
     ...base,
     kind: "userInput",
     text: payload.input,
+    ...(payload.intent?.promptInstruction
+      ? { promptInstruction: payload.intent.promptInstruction }
+      : {}),
     ...(payload.intent?.projectContext ? { projectContext: payload.intent.projectContext } : {}),
     origin: mapUserInputOrigin(payload.inputSource),
     ...(sourceCommandId ? { sourceCommandId } : {}),

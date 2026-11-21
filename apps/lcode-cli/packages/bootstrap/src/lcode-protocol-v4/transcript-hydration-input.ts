@@ -62,6 +62,7 @@ export function inputIntentOfMessage(
       // 禁止从 `/goal replace ...` 文案再做大小写/关键字解析。
       text: value.text,
       ...(value.modelSelection ? { modelSelection: value.modelSelection } : {}),
+      ...(value.promptInstruction ? { promptInstruction: value.promptInstruction } : {}),
       ...(value.mode ? { mode: value.mode } : {}),
       ...(value.planEnabled !== undefined ? { planEnabled: value.planEnabled } : {}),
       admissionSeq: value.order.admissionSeq,

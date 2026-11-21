@@ -76,6 +76,7 @@ export function createV4AdmissionHost(
         ...(input.contextCapsuleRefs ? { contextCapsuleRefs: input.contextCapsuleRefs } : {}),
         ...(input.goalAcceptance ? { goalAcceptance: input.goalAcceptance } : {}),
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+        ...(input.promptInstruction ? { promptInstruction: input.promptInstruction } : {}),
         ...(input.mode ? { mode: input.mode } : {}),
         ...(input.planEnabled !== undefined ? { planEnabled: input.planEnabled } : {}),
         delivery: {
@@ -123,6 +124,9 @@ export function createV4AdmissionHost(
             admittedDelivery: conversationInputIntent.delivery.admitted,
             ...(conversationInputIntent.modelSelection
               ? { modelSelection: conversationInputIntent.modelSelection }
+              : {}),
+            ...(conversationInputIntent.promptInstruction
+              ? { promptInstruction: conversationInputIntent.promptInstruction }
               : {}),
             ...(fallbackReasonCode ? { fallbackReasonCode } : {}),
             attachmentRefs,

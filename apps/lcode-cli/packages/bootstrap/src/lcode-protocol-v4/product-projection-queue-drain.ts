@@ -100,6 +100,9 @@ export function onTurnSteerDrained(
     const row = {
       ...rowBase(host, event, productTurnId, entityId),
       kind: "userInput" as const,
+      ...(item.intent?.promptInstruction
+        ? { promptInstruction: item.intent.promptInstruction }
+        : {}),
       text: item.text,
       origin: "realUser" as const,
       ...(item.intent?.projectContext ? { projectContext: item.intent.projectContext } : {}),
@@ -147,6 +150,9 @@ export function onTurnSteerDrained(
                 : {}),
               ...(item.intent?.modelSelection
                 ? { modelSelection: item.intent.modelSelection }
+                : {}),
+              ...(item.intent?.promptInstruction
+                ? { promptInstruction: item.intent.promptInstruction }
                 : {}),
               ...(item.intent?.mode ? { mode: item.intent.mode } : {}),
               ...(item.intent?.planEnabled !== undefined

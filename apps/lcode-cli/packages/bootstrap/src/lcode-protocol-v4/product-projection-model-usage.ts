@@ -4,6 +4,7 @@ import type { ProductProjectionState } from "./product-projection-state.js";
 import {
   type SessionEvent,
   type ModelCompletePayload,
+  type ModelRequestPayload,
   type ModelUsage,
   getModelUsageContextTokens,
 } from "@lcode/contracts";
@@ -26,6 +27,38 @@ type ModelCompleteHost = Pick<
   | "currentTurnId"
   | "contextWindowState"
 >;
+
+export function onModelPromptRequest(
+  host: ModelCompleteHost,
+  event: SessionEvent,
+): ConversationDelta[] {
+  const { promptInstruction, providerId, modelId } = event.payload as ModelRequestPayload;
+  if (promptInstruction === undefined) return [];
+  const id = host.turnHeaderRowIdByTurnId.get(turnIdOf(host, event));
+  const row = id === undefined ? undefined : findRow(host, id);
+  if (row?.kind !== "turnHeader") return [];
+  const previous = row.promptRequests?.at(-1);
+  if (
+    previous &&
+    previous.providerId === providerId &&
+    previous.modelId === modelId &&
+    previous.instruction?.planId === promptInstruction?.planId &&
+    previous.instruction?.version === promptInstruction?.version
+  )
+    return [];
+  return [
+    {
+      op: "row.upserted",
+      row: {
+        ...row,
+        promptRequests: [
+          ...(row.promptRequests ?? []).slice(-19),
+          { providerId, modelId, instruction: promptInstruction },
+        ],
+      },
+    },
+  ];
+}
 
 export function onModelComplete(host: ModelCompleteHost, event: SessionEvent): ConversationDelta[] {
   const payload = event.payload as ModelCompletePayload;

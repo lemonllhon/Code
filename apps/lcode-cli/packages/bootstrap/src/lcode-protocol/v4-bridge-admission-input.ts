@@ -9,9 +9,11 @@ import {
 import type { ConversationRowTargetResolution } from "../lcode-protocol-v4/product-projection.js";
 
 import type { ForkCommitBundle, SessionId } from "@lcode/contracts";
+import { promptInstructionMatchesModel } from "@lcode/shared";
 import { resolveHistoricalCapsuleRefs } from "../lcode-protocol-v4/commands/handlers/fork-edit-retry-context.js";
 
 interface InputCommandForAdmission {
+  promptInstruction?: ConversationInputIntent["promptInstruction"];
   projectContext?: ConversationInputIntent["projectContext"];
   kind: ConversationInputIntent["kind"];
   text: string;
@@ -72,6 +74,7 @@ export function resolveInputCommandForAdmission(
           text: string;
           attachments?: AttachmentRef[];
           modelSelection?: ConversationInputIntent["modelSelection"];
+          promptInstruction?: ConversationInputIntent["promptInstruction"];
           mode?: ConversationInputIntent["mode"];
           planEnabled?: boolean;
         };
@@ -83,6 +86,9 @@ export function resolveInputCommandForAdmission(
           text: firstInput.text,
           attachments: firstInput.attachments ?? [],
           ...(firstInput.modelSelection ? { modelSelection: firstInput.modelSelection } : {}),
+          ...(firstInput.promptInstruction
+            ? { promptInstruction: firstInput.promptInstruction }
+            : {}),
           ...(firstInput.mode ? { mode: firstInput.mode } : {}),
           ...(firstInput.planEnabled !== undefined ? { planEnabled: firstInput.planEnabled } : {}),
         }
@@ -111,6 +117,7 @@ export function resolveInputCommandForAdmission(
       text: string;
       attachments?: AttachmentRef[];
       modelSelection?: ConversationInputIntent["modelSelection"];
+      promptInstruction?: ConversationInputIntent["promptInstruction"];
       mode?: ConversationInputIntent["mode"];
       planEnabled?: boolean;
       acceptance?: ConversationInputIntent["goalAcceptance"];
@@ -121,6 +128,7 @@ export function resolveInputCommandForAdmission(
       text: payload.text,
       attachments: payload.attachments ?? [],
       ...(payload.modelSelection ? { modelSelection: payload.modelSelection } : {}),
+      ...(payload.promptInstruction ? { promptInstruction: payload.promptInstruction } : {}),
       ...(payload.mode ? { mode: payload.mode } : {}),
       ...(payload.planEnabled !== undefined ? { planEnabled: payload.planEnabled } : {}),
       ...(envelope.type === "sendStrictGoalCommand" ? { goalAcceptance: payload.acceptance } : {}),
@@ -156,6 +164,11 @@ export function resolveInputCommandForAdmission(
     canonical.intent.provenance?.sourceCommandId ?? canonical.intent.sourceCommandId;
   return {
     kind: canonical.intent.kind,
+    ...(canonical.intent.promptInstruction &&
+    (!payload.modelSelection ||
+      promptInstructionMatchesModel(canonical.intent.promptInstruction, payload.modelSelection))
+      ? { promptInstruction: canonical.intent.promptInstruction }
+      : {}),
     ...(canonical.intent.goalAcceptance ? { goalAcceptance: canonical.intent.goalAcceptance } : {}),
     ...(canonical.intent.mode ? { mode: canonical.intent.mode } : {}),
     ...(canonical.intent.planEnabled !== undefined
@@ -232,6 +245,7 @@ export function buildForkInitialInput(
     ...(input.projectContext ? { projectContext: input.projectContext } : {}),
     attachments: input.attachments,
     ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+    ...(input.promptInstruction ? { promptInstruction: input.promptInstruction } : {}),
     ...(input.mode ? { mode: input.mode } : {}),
     ...(input.planEnabled !== undefined ? { planEnabled: input.planEnabled } : {}),
     ...(input.goalAcceptance ? { goalAcceptance: input.goalAcceptance } : {}),

@@ -132,6 +132,10 @@ export interface AgentRuntimeControlApi {
   isForegroundExecutionIdleForPromotion(): boolean;
   getExecutionFailoverLineageId(): string | undefined;
   setExecutionFailoverTarget(input: SetExecutionFailoverTargetInput): Promise<"applied" | "stale">;
+  setExecutionPromptInstruction(input: {
+    foregroundExecutionId: string;
+    instruction: import("@lcode/shared").PromptRunInstruction | null;
+  }): "applied" | "stale" | "modelMismatch";
   getExecutionFailoverPolicyPort(): ExecutionFailoverPolicyPort;
   acquireForegroundPromotionLease(options: {
     leaseId: string;

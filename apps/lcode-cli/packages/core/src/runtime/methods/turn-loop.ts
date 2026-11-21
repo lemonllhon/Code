@@ -199,6 +199,7 @@ export async function runRegularTurnLoop(
       messages,
       recordedMessages,
       requestEntries,
+      promptInstruction,
       sourceEntries,
     } = beginTurnModelRequest(this, state);
 
@@ -213,6 +214,7 @@ export async function runRegularTurnLoop(
       sourceEntries,
       requestEntries,
       recordedMessages,
+      promptInstruction,
       tools,
     });
 

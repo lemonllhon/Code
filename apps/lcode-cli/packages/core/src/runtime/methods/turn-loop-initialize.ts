@@ -55,6 +55,8 @@ export function createRegularTurnLoopState(
   }
   const turnRecallQuery = resolveTurnRecallQuery(displayInput, options);
   return {
+    foregroundExecutionId: this.activeForegroundExecution?.foregroundExecutionId,
+    promptInstruction: options?.intent?.promptInstruction,
     capabilityExposureExcluded: options?.inputVisibility === "model-only",
     activeTurn,
     ...(options?.automationId ? { automationId: options.automationId } : {}),

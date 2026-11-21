@@ -27,4 +27,20 @@ async function setExecutionFailoverTarget(
   return undefined;
 }
 
-export const executionFailoverHandlers = { setExecutionFailoverTarget };
+async function setExecutionPromptInstruction(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+): Promise<undefined> {
+  const payload = envelope.payload as CommandPayloadMap["setExecutionPromptInstruction"];
+  const record = requireRecord(host, envelope.sessionId);
+  const result = record.app.runtime.setExecutionPromptInstruction(payload);
+  if (result === "stale") throw new V4CommandNoopError(ACTIVE_EXECUTION_CHANGED);
+  if (result === "modelMismatch")
+    throw new V4CommandNoopError("guard.promptInstructionModelMismatch");
+  return undefined;
+}
+
+export const executionFailoverHandlers = {
+  setExecutionFailoverTarget,
+  setExecutionPromptInstruction,
+};

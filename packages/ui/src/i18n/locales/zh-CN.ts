@@ -5,6 +5,7 @@ import { backupZhCN } from "./backup.js";
 import { quickConversationZhCN } from "./quickConversation.js";
 import { petMarketZhCN } from "./petMarket.js";
 import { remoteDevicesZhCN } from "./remoteDevices.js";
+import { promptManagementZhCN } from "./promptManagement.js";
 const zhCN: Record<string, string> = {
   ...providerManagementZhCN,
   ...worktreeFlexibilityZhCN,
@@ -12,6 +13,7 @@ const zhCN: Record<string, string> = {
   ...quickConversationZhCN,
   ...petMarketZhCN,
   ...remoteDevicesZhCN,
+  ...promptManagementZhCN,
   "git.workspace.error.ssh-key-unavailable": "SSH 私钥路径不存在或不可用，请在 Git 管理中检查。",
   "settings.gitManagement.title": "Git 管理",
   "settings.gitManagement.configuration": "Git 配置",

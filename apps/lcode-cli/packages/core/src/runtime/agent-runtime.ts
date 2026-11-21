@@ -1,4 +1,9 @@
-import { DEFAULT_LCODE_MODEL_CONTEXT_BUDGET_STRATEGY, resolveExecutionState } from "@lcode/shared";
+import {
+  DEFAULT_LCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
+  promptInstructionMatchesModel,
+  resolveExecutionState,
+  type PromptRunInstruction,
+} from "@lcode/shared";
 import { CapabilityExposureModeSchema } from "@lcode/contracts";
 import {
   createDenyPermissionBroker,
@@ -93,6 +98,28 @@ const DEFAULT_BROWSER_SESSION_CLOSE_TIMEOUT_MS = 6_000;
 
 // oxlint-disable typescript-eslint/no-unsafe-declaration-merging
 export class AgentRuntime {
+  setExecutionPromptInstruction(input: {
+    foregroundExecutionId: string;
+    instruction: PromptRunInstruction | null;
+  }): "applied" | "stale" | "modelMismatch" {
+    const execution = this.activeForegroundExecution;
+    if (
+      !execution ||
+      execution.controller.signal.aborted ||
+      execution.foregroundExecutionId !== input.foregroundExecutionId
+    )
+      return "stale";
+    if (
+      input.instruction &&
+      (!execution.currentModelSelection ||
+        !promptInstructionMatchesModel(input.instruction, execution.currentModelSelection))
+    ) {
+      return "modelMismatch";
+    }
+    // 指令只在下一次模型请求组装时读取。已发出的请求或正在收尾的工具继续原执行。
+    execution.promptInstructionOverride = { instruction: input.instruction };
+    return "applied";
+  }
   private sessionId: SessionId;
   private turnNumber: number;
   private config: AgentRuntimeConfig;

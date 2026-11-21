@@ -11,6 +11,7 @@ import {
   testId,
   type LCodeApiRetryStatus,
 } from "@lcode/shared";
+import { PromptRunHistory } from "@/v4/composer/PromptRunHistory.js";
 import type {
   ApiRetryState,
   AttachmentRef,
@@ -1335,6 +1336,9 @@ function ConversationTurnGroupImpl({
           {/* CronCreate/CronUpdate 工具本身仍按普通工具行展示；成功卡片属于整轮
               完成后的结果摘要，必须等回复结束再跟随最终 assistant 正文收尾。 */}
           <CronAutomationTurnCards cards={cronAutomationTurnCards} context={context} />
+          {unit.header?.promptRequests && (
+            <PromptRunHistory requests={unit.header.promptRequests} />
+          )}
 
           {!isOfficeMode && unit.header?.fileChanges ? (
             <ConversationFileSummaryPanel header={unit.header} context={context} />

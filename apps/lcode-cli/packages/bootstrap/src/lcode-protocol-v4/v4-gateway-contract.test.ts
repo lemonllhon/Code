@@ -39,6 +39,16 @@ const subscribeParams = {
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
   test(`${clientMode}: history is readable before one explicit scoped send activates it`, async () => {
     const workspace = { workspacePath: "/fixture", workspaceKey: "fixture" };
+    const modelSelection = { providerId: "demo-api", modelId: "demo" };
+    const promptInstruction = {
+      planId: "review",
+      promptId: "review-body",
+      title: "Review",
+      promptTitle: "Review",
+      version: 2,
+      content: "Check focused tests.",
+      selection: modelSelection,
+    };
     let active = false;
     let resumeCount = 0;
     let executionCount = 0;
@@ -61,6 +71,7 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
       executeCommand: async (envelope) => {
         assert.equal(active, true);
         assert.equal(envelope.type, "sendText");
+        assert.deepEqual(envelope.payload, { text: "Continue", modelSelection, promptInstruction });
         executionCount++;
         return undefined;
       },
@@ -72,7 +83,7 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
       clientId: "fixture-client",
       sessionId: "session-one",
       type: "sendText",
-      payload: { text: "Continue" },
+      payload: { text: "Continue", modelSelection, promptInstruction },
       issuedAt: 1_000,
     };
     const wrongWorkspace = await gateway.handleCommand({

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SessionEventType, type MessageWithParts, type SessionEvent } from "@lcode/contracts";
+import { ProductProjection } from "./product-projection.js";
 import {
   goalVerificationEntriesFromSessionEntries,
   synthesizeEventsFromMessages,
@@ -142,6 +143,36 @@ test("hydration retains input identity, source timestamps, feedback and legacy g
   assert.equal((modelComplete.payload as { contextWindow: number }).contextWindow, 1_000_000);
   assert.equal((turnComplete.payload as { duration: number }).duration, 80);
   assert.deepEqual(messages, original);
+});
+
+test("cold hydration presents the actual connection and applied prompt version", () => {
+  const messages = transcript();
+  const promptRequest = {
+    providerId: "actual-api",
+    modelId: "actual-model",
+    instruction: {
+      planId: "review",
+      promptId: "review-body",
+      title: "Review",
+      promptTitle: "Review",
+      version: 3,
+      content: "Use the focused checks.",
+      selection: { providerId: "original-oauth", modelId: "actual-model" },
+    },
+  };
+  messages[1]!.parts.unshift({
+    type: "step-start",
+    id: "step-start",
+    promptRequest,
+  } as MessageWithParts["parts"][number]);
+  const projection = new ProductProjection("session-1", "epoch-one");
+  projection.beginHydrationReplay();
+  for (const entry of synthesizeEventsFromMessages(messages, { sessionId: "session-1" })) {
+    projection.applyHydrationEvent(entry);
+  }
+  projection.completeHydrationReplay();
+  const header = projection.getSnapshot().rows.window.find((row) => row.kind === "turnHeader");
+  assert.deepEqual(header?.promptRequests, [promptRequest]);
 });
 
 test("cold merge keeps hook turn identity, pending queue lifecycle and unknown source payloads", () => {

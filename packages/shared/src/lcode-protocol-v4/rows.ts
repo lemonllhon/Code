@@ -3,6 +3,7 @@
 // 结构变化换整行（row.upserted），文本增长用 append（row.delta）；turn 是 row 上的标签不是容器。
 import { z } from "zod";
 import { projectContextSnapshotSchema } from "../projectContext.js";
+import { promptRunInstructionSchema, promptRequestRecordSchema } from "../promptManagement.js";
 import { executionOutputPreviewSchema } from "../execution-output-preview.js";
 import { timestampSchema } from "./core.js";
 import { backgroundResultOriginMetaSchema, workflowLaunchMetaSchema } from "./workflow-row-meta.js";
@@ -75,6 +76,7 @@ export const turnHeaderRowSchema = z.object({
   // 当前 query 的命令归因与历史轮次数；optional 兼容旧 transcript/snapshot。
   sourceCommandId: z.string().optional(),
   historyRoundCount: z.number().int().nonnegative().optional(),
+  promptRequests: z.array(promptRequestRecordSchema).max(20).optional(),
   state: z.enum(["running", "completedSuccess", "completedInterrupted", "failed"]),
   startedAt: timestampSchema,
   endedAt: timestampSchema.optional(),
@@ -102,6 +104,7 @@ export const userInputRowSchema = z.object({
   ...rowBaseFields,
   kind: z.literal("userInput"),
   text: z.string(),
+  promptInstruction: promptRunInstructionSchema.optional(),
   projectContext: projectContextSnapshotSchema.optional(),
   // text 从此下标起是引擎附加文本（dwf ask 尾注 /
   // nudge），GUI 把它折进默认收起的披露；0 = 整条都是；缺席 = 无（老转录、非工作流会话）。

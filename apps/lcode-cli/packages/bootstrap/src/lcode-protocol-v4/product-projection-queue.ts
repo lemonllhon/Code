@@ -63,6 +63,7 @@ export function onTurnSteerQueued(
     // QueueItem 同时是提升执行的输入，不只是 UI 展示；漏字段会让新 Turn 沿用旧权限／模型。
     // 旧的正文编辑事件可能没有 intent，只能保留同项原事实，不能读取当前 Session 补值。
     modelSelection: payload.intent?.modelSelection ?? existing?.modelSelection,
+    promptInstruction: payload.intent?.promptInstruction ?? existing?.promptInstruction,
     mode: payload.intent?.mode ?? existing?.mode,
     planEnabled: payload.intent?.planEnabled ?? existing?.planEnabled,
     sharedContextRefs: payload.intent?.sharedContextRefs ?? existing?.sharedContextRefs,

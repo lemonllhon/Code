@@ -10,6 +10,7 @@ export {
   type WindowsJobObjectController,
 } from "./node/windowsJobObject.js";
 export { acquireFileLock } from "./node/atomicFileLock.js";
+export * from "./node/instructionFiles.js";
 export {
   cleanupDiagnosticFiles,
   createDailyDiagnosticQueue,

@@ -50,9 +50,11 @@ export async function admitPrompt(
     const activeTurn = this.activeTurn;
     const capsuleContext = (options?.contextCapsuleRefs ?? options?.intent?.contextCapsuleRefs)
       ?.length;
+    const promptPlan = options?.intent?.promptInstruction;
     const canSteer =
       attachments === undefined &&
       !capsuleContext &&
+      !promptPlan &&
       activeTurn?.steerable === true &&
       (options?.queueDelivery === "guide" ||
         options?.delivery === "auto" ||
@@ -76,7 +78,10 @@ export async function admitPrompt(
     }
 
     const delivery =
-      options?.queueDelivery === "guide" && attachments === undefined && !capsuleContext
+      options?.queueDelivery === "guide" &&
+      attachments === undefined &&
+      !capsuleContext &&
+      !promptPlan
         ? "guide"
         : "queue";
     return await this.enqueueDeferredInput({
@@ -88,8 +93,13 @@ export async function admitPrompt(
         options?.inputPresentation ?? (!options?.inputSource ? "user_steer" : undefined),
       inputId: options?.inputId,
       intent: admissionIntent(
-        capsuleContext && options?.intent?.requestedDelivery === "guide"
-          ? { ...options.intent, fallbackReasonCode: "guide.contextCapsulesUnsupported" }
+        (capsuleContext || promptPlan) && options?.intent?.requestedDelivery === "guide"
+          ? {
+              ...options.intent,
+              fallbackReasonCode: promptPlan
+                ? "guide.promptPlanQueued"
+                : "guide.contextCapsulesUnsupported",
+            }
           : options?.intent,
         delivery,
       ),

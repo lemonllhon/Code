@@ -18,6 +18,7 @@ import {
   WandSparkles,
   Keyboard,
   FileSearch,
+  FileText,
   HardDriveUpload,
   Smartphone,
   Server,
@@ -89,6 +90,12 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     icon: Settings,
     titleId: "settings.configuration.title",
     groupId: "basics",
+  },
+  {
+    id: "prompts",
+    icon: FileText,
+    titleId: "settings.prompts.title",
+    groupId: "agentCapabilities",
   },
   {
     id: "appearance",

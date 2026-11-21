@@ -175,6 +175,7 @@ export interface StepStartPart {
   sessionID: SessionId;
   messageID: MessageId;
   type: "step-start";
+  promptRequest?: import("@lcode/shared").PromptRequestRecord;
   snapshot?: string;
 }
 

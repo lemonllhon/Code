@@ -1,9 +1,14 @@
-import { resolveExecutionState, type ModelSelection } from "@lcode/shared";
+import {
+  resolveExecutionState,
+  type ModelSelection,
+  type PromptRunInstruction,
+} from "@lcode/shared";
 import { submissionModeSchema, type SubmissionMode } from "@lcode/shared/lcode-protocol-v4";
 import type { ModelSelectionView } from "@lcode/services";
 import { resolveModelSelectionSpeed, validateModelSelectionOptions } from "@lcode/provider";
 
 export interface ComposerSubmissionConfig {
+  promptInstruction?: PromptRunInstruction;
   modelSelection: ModelSelection;
   mode: SubmissionMode;
   planEnabled: boolean;

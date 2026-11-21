@@ -6,6 +6,7 @@ import { goalAcceptanceSchema } from "../goal-evidence.js";
 import { timestampSchema } from "./core.js";
 import { attachmentRefSchema } from "./attachment-ref.js";
 import { modelSelectionSchema } from "../model-selection.js";
+import { promptRunInstructionSchema } from "../promptManagement.js";
 import { submissionModeSchema } from "./submission.js";
 import { sharedContextRefSchema, contextCapsuleRefSchema } from "./shared-context-ref.js";
 
@@ -51,6 +52,7 @@ export const conversationInputIntentSchema = z
     attachments: z.array(attachmentRefSchema).default([]),
     // optional 只服务旧 snapshot hydration；新 admission 必须填入完整 Submission。
     modelSelection: modelSelectionSchema.optional(),
+    promptInstruction: promptRunInstructionSchema.optional(),
     mode: submissionModeSchema.optional(),
     planEnabled: z.boolean().optional(),
     sharedContextRefs: z.array(sharedContextRefSchema).max(1).optional(),

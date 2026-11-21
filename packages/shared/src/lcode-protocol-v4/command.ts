@@ -13,6 +13,7 @@ import { conversationRowTargetSchema, timestampSchema } from "./core.js";
 import { attachmentRefSchema, workflowImageAttachmentRefSchema } from "./attachment-ref.js";
 import { v4ConversationFileRewindPreviewResultSchema } from "./transport.js";
 import { modelSelectionSchema } from "../model-selection.js";
+import { promptRunInstructionSchema } from "../promptManagement.js";
 import { modelExecutionSchema } from "../model-execution.js";
 import { submissionModeSchema } from "./submission.js";
 import {
@@ -51,6 +52,7 @@ export const commandPayloadSchemas = {
         text: z.string(),
         attachments: z.array(attachmentRefSchema).optional(),
         modelSelection: modelSelectionSchema.optional(),
+        promptInstruction: promptRunInstructionSchema.optional(),
         mode: submissionModeSchema.optional(),
         planEnabled: z.boolean().optional(),
       })
@@ -87,6 +89,7 @@ export const commandPayloadSchemas = {
       // 迁移期允许旧发送端缺省；CLI admission 会把当前 Session Selection 固定进
       // canonical intent。Renderer 切换完成后，第一方用户提交始终显式携带这两项。
       modelSelection: modelSelectionSchema.optional(),
+      promptInstruction: promptRunInstructionSchema.optional(),
       mode: submissionModeSchema.optional(),
       planEnabled: z.boolean().optional(),
       // 本次执行仍使用上面的标准 Selection；这里只携带不持久化语义、动态鉴权和 child 策略。
@@ -109,6 +112,12 @@ export const commandPayloadSchemas = {
   // 运行中选择模型同时武装精确 execution/work 目标；非 CAS，避免高频投影造成假 stale。
   // 当前请求与已开始工具照常完成，Runtime 只在下一安全 model-step 或故障恢复边界激活。
   setExecutionFailoverTarget: setExecutionFailoverTargetPayloadSchema,
+  setExecutionPromptInstruction: z
+    .object({
+      foregroundExecutionId: z.string().trim().min(1),
+      instruction: promptRunInstructionSchema.nullable(),
+    })
+    .strict(),
   sendGoalCommand: goalCommandPayloadSchema,
   sendStrictGoalCommand: strictGoalCommandPayloadSchema,
   stop: z.object({

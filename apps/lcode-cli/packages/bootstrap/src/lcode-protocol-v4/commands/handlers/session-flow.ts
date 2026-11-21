@@ -7,7 +7,11 @@ import type {
   CommandResult,
   SubmissionMode,
 } from "@lcode/shared/lcode-protocol-v4";
-import type { ModelSelection } from "@lcode/shared";
+import {
+  promptInstructionMatchesModel,
+  type ModelSelection,
+  type PromptRunInstruction,
+} from "@lcode/shared";
 import { createModelExecutionContext } from "../../../lcode-protocol/model-execution.js";
 import type { SteerTurnOptions } from "../../../app/types.js";
 import { parseProviderQualifiedModelSelection } from "../../../app/provider-registry-selection.js";
@@ -133,8 +137,14 @@ export function resolveSubmittedExecutionState(
     modelSelection?: ModelSelection;
     mode?: SubmissionMode;
     planEnabled?: boolean;
+    promptInstruction?: PromptRunInstruction;
   },
-): { modelSelection: ModelSelection; mode: SubmissionMode; planEnabled: boolean } {
+): {
+  modelSelection: ModelSelection;
+  mode: SubmissionMode;
+  planEnabled: boolean;
+  promptInstruction?: PromptRunInstruction;
+} {
   let modelSelection = payload.modelSelection;
   if (!modelSelection) {
     const runtimeSelection = record.app.runtime?.getSessionModelSelection?.();
@@ -164,8 +174,18 @@ export function resolveSubmittedExecutionState(
     planEnabled: record.app.runtime?.getPlanEnabled?.(),
   });
   const state = resolveExecutionState(payload, current);
+  if (
+    payload.promptInstruction &&
+    !promptInstructionMatchesModel(payload.promptInstruction, modelSelection)
+  ) {
+    throw new V4InputAdmissionRejectedError(
+      "proto.invalidPayload",
+      "Prompt plan belongs to a different provider model",
+    );
+  }
   return {
     modelSelection,
+    ...(payload.promptInstruction ? { promptInstruction: payload.promptInstruction } : {}),
     mode: state.mode === "auto" ? "build" : state.mode,
     planEnabled: state.planEnabled,
   };

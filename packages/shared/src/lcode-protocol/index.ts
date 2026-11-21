@@ -160,6 +160,7 @@ export const LCODE_PROTOCOL_V4_WIRE_VERSION = 3 as const;
 export const lcodeRuntimeCapabilitiesSchema = z
   .object({
     independentPlanState: z.boolean().optional(),
+    promptInstructions: z.boolean().optional(),
     /** additive；缺省表示旧端，不表示支持托管环境。 */
     runtimeEnvironment: runtimeEnvironmentProtocolCapabilitySchema.optional(),
     /** 客户端可声明希望使用的托管动作；Host 必须按 capability 逐项裁决。 */

@@ -18,6 +18,7 @@ import {
   systemReminderAttachmentEntry,
 } from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { AgentRuntime } from "../agent-runtime.js";
 import { createEvent } from "./events.js";
 import {
   appendProjectMemoryRecallForTurn,
@@ -90,6 +91,8 @@ test("turn-loop micro and auto compact detach recall and restore it after canoni
   state.modelStepCount = 1;
   const calls: string[] = [];
   const runtime = {
+    config: {},
+    getTools: () => [],
     async microcompactIfNeeded(
       _trace: TraceContext,
       _events: SessionEvent[],
@@ -181,6 +184,61 @@ test("turn-loop records and persists the filtered projection without mutating ca
   assert.doesNotMatch(JSON.stringify(persisted[0]?.payload), /private recalled fact/u);
   assert.doesNotMatch(JSON.stringify(persisted[0]?.payload), /private prior-session fact/u);
   assert.match(JSON.stringify(persisted[0]?.payload), /style remains recorded/u);
+});
+
+test("a running prompt change applies at the next provider request and stays out of canonical history", () => {
+  const input = createRuntimeUserEntry("task");
+  const initial = {
+    planId: "review",
+    promptId: "review-body",
+    title: "Review",
+    promptTitle: "Review",
+    version: 1,
+    content: "Read the diff",
+    selection: { providerId: "p", modelId: "m" },
+  };
+  const replacement = { ...initial, version: 2, content: "Run the focused checks" };
+  const active = {
+    foregroundExecutionId: "execution",
+    controller: new AbortController(),
+    currentModelSelection: initial.selection,
+    promptInstructionOverride: undefined as { instruction: typeof initial | null } | undefined,
+  };
+  const runtime = {
+    activeForegroundExecution: active,
+    config: {},
+  } as unknown as AgentRuntimeInternal;
+  const request = () =>
+    beginTurnModelRequest(runtime, {
+      ...createLoopState([input]),
+      foregroundExecutionId: "execution",
+      promptInstruction: initial,
+    });
+  const apply = (foregroundExecutionId: string, instruction: typeof initial | null) =>
+    AgentRuntime.prototype.setExecutionPromptInstruction.call(runtime as unknown as AgentRuntime, {
+      foregroundExecutionId,
+      instruction,
+    });
+  const first = request();
+  assert.equal(apply("old-execution", replacement), "stale");
+  assert.equal(
+    apply("execution", {
+      ...replacement,
+      selection: { ...replacement.selection, providerId: "different" },
+    }),
+    "modelMismatch",
+  );
+  assert.equal(apply("execution", replacement), "applied");
+  const second = request();
+  assert.match(JSON.stringify(first.messages), /Read the diff/u);
+  assert.match(JSON.stringify(second.messages), /Run the focused checks/u);
+  assert.doesNotMatch(
+    JSON.stringify(second.recordedMessages),
+    /Run the focused checks|Read the diff/u,
+  );
+  assert.equal(second.promptInstruction?.version, 2);
+  assert.equal(apply("execution", null), "applied");
+  assert.doesNotMatch(JSON.stringify(request().messages), /Run the focused checks|Read the diff/u);
 });
 
 test("reactive compact filters captured and current recall entries before restoring the overlay", async () => {

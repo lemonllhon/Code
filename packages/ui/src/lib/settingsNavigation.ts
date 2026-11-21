@@ -7,6 +7,7 @@ export type SettingsSectionId =
   | "proxy"
   | "general"
   | "configuration"
+  | "prompts"
   | "appearance"
   | "migration"
   | "browser"
@@ -73,6 +74,7 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "general" ||
     value === "tokenUsageStatusBar" ||
     value === "configuration" ||
+    value === "prompts" ||
     value === "proxy" ||
     value === "appearance" ||
     value === "migration" ||

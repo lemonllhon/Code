@@ -3,8 +3,13 @@
 // ============================================================
 
 import { readFile, stat } from "node:fs/promises";
-import { arch, homedir, release } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { arch, release } from "node:os";
+import { basename, join, resolve } from "node:path";
+import {
+  findInstructionProjectRoot as findProjectRoot,
+  findWorkspaceInstructionFile as findInstructionFile,
+  personalInstructionPath,
+} from "@lcode/shared/node";
 import { formatLocalIsoDate } from "@lcode/contracts";
 import type {
   ContextSourceDiagnostic,
@@ -206,31 +211,6 @@ function mergeInstructionSources(
   };
 }
 
-async function findInstructionFile(
-  startDir: string,
-  projectRoot: string | null,
-  priorityFiles: string[],
-): Promise<{ filePath: string; fileName: string } | undefined> {
-  let current = resolve(startDir);
-
-  while (true) {
-    for (const fileName of priorityFiles) {
-      const filePath = join(current, fileName);
-      if (await isFile(filePath)) {
-        return { filePath, fileName };
-      }
-    }
-
-    if (current === projectRoot || current === dirname(current)) {
-      break;
-    }
-
-    current = dirname(current);
-  }
-
-  return undefined;
-}
-
 async function findDefaultUserInstructionFile(
   priorityFiles: string[],
   env: NodeJS.ProcessEnv,
@@ -239,17 +219,12 @@ async function findDefaultUserInstructionFile(
     return undefined;
   }
 
-  const filePath = join(resolveUserHomeDir(env), ".lcode", "AGENTS.md");
+  const filePath = personalInstructionPath(env);
   if (await isFile(filePath)) {
     return { filePath, fileName: "AGENTS.md" };
   }
 
   return undefined;
-}
-
-function resolveUserHomeDir(env: NodeJS.ProcessEnv): string {
-  const envHome = env.HOME?.trim() || env.USERPROFILE?.trim();
-  return envHome && envHome.length > 0 ? envHome : homedir();
 }
 
 async function detectProjectContext(projectRoot: string): Promise<ProjectContext> {
@@ -320,26 +295,6 @@ async function detectProjectContext(projectRoot: string): Promise<ProjectContext
     scripts,
     buildFiles: buildFiles.length > 0 ? buildFiles : undefined,
   };
-}
-
-async function findProjectRoot(startDir: string): Promise<string | null> {
-  let current = resolve(startDir);
-
-  while (current !== dirname(current)) {
-    if (await hasGitMarker(current)) return current;
-    current = dirname(current);
-  }
-
-  return null;
-}
-
-async function hasGitMarker(directory: string): Promise<boolean> {
-  try {
-    await stat(join(directory, ".git"));
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 async function isFile(path: string): Promise<boolean> {
