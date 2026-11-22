@@ -1,5 +1,5 @@
 import { requestSessionRuntimePreferences } from "./runtime-preferences.js";
-import { PROJECT_NATIVE_ROUTE_METHOD, projectNativeResultSchema } from "@lcode/shared";
+import { isProjectCombinationId, PROJECT_NATIVE_ROUTE_METHOD, projectNativeResultSchema } from "@lcode/shared";
 import { isReadOnlyChildTaskType, readChildInputFault } from "./child-session-policy.js";
 import {
   withSessionResumeFlight,
@@ -1340,13 +1340,17 @@ async function createSessionWithProjection<T>(
   }
   const sessionId = (params.sessionId ?? createSessionId(params.executionRequestId)) as SessionId;
   const existing = context.sessions.get(sessionId);
+  const projectId = params.execution?.projectId;
+  const projectCombinationId = isProjectCombinationId(projectId) ? projectId : undefined;
   if (existing) {
     if (originWorkspaceRef(existing.workspace).workspaceKey !== params.workspace.workspaceKey)
       throw new Error("Existing session creation belongs to a different workspace");
+    if (existing.workspace.projectCombinationId !== projectCombinationId)
+      throw new Error("Existing session creation belongs to a different project combination");
     return (await project(existing)).value;
   }
   const preparedExecution = await prepareProtocolExecution(context, {
-    workspace: params.workspace,
+    workspace: projectCombinationId ? { ...params.workspace, projectCombinationId } : params.workspace,
     execution: params.execution,
     taskId: sessionId,
     requestId: params.executionRequestId ?? sessionId,
@@ -1354,7 +1358,9 @@ async function createSessionWithProjection<T>(
   }).catch((error: unknown) => {
     throw new WorktreePreparationError(error);
   });
-  const workspace = preparedExecution.workspace;
+  const workspace = projectCombinationId
+    ? { ...preparedExecution.workspace, projectCombinationId }
+    : preparedExecution.workspace;
   context.logger?.info("LCode Protocol session/create started", {
     event: "lcode_protocol.session_create.started",
     hasInitialModel: params.model !== undefined,
@@ -3524,7 +3530,7 @@ async function createRecord(
       // 身份隔离与路径执行分开：core 只把 identity 写入 session.workspace_id，
       // workingDirectory 仍是远端机器上的实际路径；本地 workspace 保持 undefined。
       workspaceIdentity: workspace.workspaceIdentity as WorkspaceId | undefined,
-      ...(workspace.executionBindingId || workspace.executionSetRef
+      ...(workspace.executionBindingId || workspace.executionSetRef || workspace.projectCombinationId
         ? { workspaceBinding: workspace }
         : {}),
     },

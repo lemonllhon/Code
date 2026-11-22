@@ -1296,6 +1296,9 @@ export function createLCodeTaskServiceAdapter(
     return applyOverlayToMeta(
       {
         taskId: snapshot.session.sessionId,
+        ...(snapshot.session.workspace.projectCombinationId
+          ? { projectCombinationId: snapshot.session.workspace.projectCombinationId }
+          : {}),
         ...(snapshot.session.workspace.executionSetRef
           ? { executionSetRef: snapshot.session.workspace.executionSetRef }
           : {}),

@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { findLocalProjectForWorkspace, type LocalProject } from "@lcode/shared";
+import { findProjectDefinition, type LocalProject } from "@lcode/shared";
 
 const LocalProjectsContext = createContext<readonly LocalProject[]>([]);
 
@@ -27,7 +27,7 @@ export function useLocalProjectForWorkspace(
 ): LocalProject | undefined {
   const projects = useContext(LocalProjectsContext);
   return useMemo(
-    () => (workspaceIdentity ? undefined : findLocalProjectForWorkspace(projects, workspacePath)),
+    () => (workspaceIdentity ? undefined : findProjectDefinition(projects, workspacePath)),
     [projects, workspaceIdentity, workspacePath],
   );
 }

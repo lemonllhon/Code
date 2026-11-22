@@ -45,7 +45,10 @@ export function useWorkspaceTaskNavigation({
   intl: { formatMessage: (descriptor: { id: string }) => string };
   workspaceAbsPath: string;
   workspaceIdentity?: string;
-  activateTabByPath: (workspacePath: string, options?: { workspaceIdentity?: string }) => boolean;
+  activateTabByPath: (
+    workspacePath: string,
+    options?: { workspaceIdentity?: string; localProjectId?: string },
+  ) => boolean;
   onNavigateToTask?: () => void;
   onNavigateToAutomations?: (target: AutomationsNavigationTarget) => void;
   onNavigateToPluginStore?: (target: Omit<AutomationsNavigationTarget, "automationId">) => void;
@@ -69,6 +72,7 @@ export function useWorkspaceTaskNavigation({
       taskId: string,
       targetWorkspaceIdentityHint?: string,
       selectedRowUnreadAt?: number,
+      localProjectId?: string,
     ) => {
       const targetWorkspaceState = useLCodeSessionStore
         .getState()
@@ -93,12 +97,17 @@ export function useWorkspaceTaskNavigation({
       // 当同一窗口里存在相同路径的多个 remote tab 时，路径映射会命中旧 session，
       // 导致“点开这个任务”却把已读状态写到另一条远端连接上。
       // 这里先激活目标 tab，再从当前激活 tab 上读取更精确的 remoteSessionId。
-      activateTabByPath(
-        targetWorkspacePath,
-        targetWorkspaceIdentityHint
-          ? { workspaceIdentity: targetWorkspaceIdentityHint }
-          : undefined,
-      );
+      const projectId =
+        localProjectId ??
+        getVisibleTaskMetas(targetWorkspaceState).find((task) => task.taskId === taskId)
+          ?.projectCombinationId;
+      const options = { workspaceIdentity: targetWorkspaceIdentityHint, localProjectId: projectId };
+      if (
+        !activateTabByPath(targetWorkspacePath, options) &&
+        projectId &&
+        !targetWorkspaceIdentityHint
+      )
+        tabStoreApi.getState().addTab(targetWorkspacePath, options);
       const activeTab = tabStoreApi
         .getState()
         .tabs.find((tab) => tab.id === tabStoreApi.getState().activeTabId);

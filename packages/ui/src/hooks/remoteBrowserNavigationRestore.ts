@@ -1,4 +1,4 @@
-import { findLocalProjectForWorkspace, type AppSettings } from "@lcode/shared";
+import { findProjectDefinition, type AppSettings } from "@lcode/shared";
 import type { IServiceAccessor } from "@lcode/services";
 import { readPersistedWorkspaceSessionEntries } from "@/lib/remoteWorkspaceHistory.js";
 import { restorePersistedRemoteWorkspaceSessions } from "@/root/remoteWorkspaceSessionPersistence.js";
@@ -30,13 +30,18 @@ function resolveWorkspace(
           workspaceIdentity: target.workspaceIdentity,
           remoteSessionId: sessionId,
           remoteTarget: session.target ?? (entry?.kind === "remote" ? entry.target : undefined),
+          localProjectId: target.localProjectId,
         }
       : null;
   }
   if (target.workspacePurpose === "conversation") return null;
-  const project = target.localProjectId
-    ? settings.localProjects.find((candidate) => candidate.id === target.localProjectId)
-    : findLocalProjectForWorkspace(settings.localProjects, target.workspacePath);
+  const projects = settings.projectDefinitions?.projects ?? settings.localProjects;
+  const project = findProjectDefinition(
+    projects,
+    target.workspacePath,
+    undefined,
+    target.localProjectId,
+  );
   if (target.localProjectId && !project) return null;
   if (project) return { workspacePath: project.primaryFolderPath, localProjectId: project.id };
   const entry = readPersistedWorkspaceSessionEntries(settings).find(
@@ -113,7 +118,9 @@ export async function restoreRemoteBrowserNavigation({
       (entry) =>
         entry.kind !== "local" ||
         !entry.localProjectId ||
-        settings.localProjects.some((project) => project.id === entry.localProjectId),
+        (settings.projectDefinitions?.projects ?? settings.localProjects).some(
+          (project) => project.id === entry.localProjectId,
+        ),
     ),
   };
   restorePersistedRemoteWorkspaceSessions({

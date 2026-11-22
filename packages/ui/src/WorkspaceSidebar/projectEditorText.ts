@@ -28,6 +28,8 @@ const labels = {
   ],
   chooseFolder: ["选择此目录", "Choose this folder"],
   fromProject: ["从已有项目选择", "From projects"],
+  combinationWith: ["以此项目为主项目创建组合", "Create a combination using this main project"],
+  createCombination: ["创建项目组合", "Create project combination"],
   noAvailableFolders: ["没有可选择的其它项目目录", "No other project folders available"],
   primary: ["主要", "Primary"],
   primaryHint: [

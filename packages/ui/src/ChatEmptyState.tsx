@@ -1,3 +1,4 @@
+import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 /**
  * ChatEmptyState — 对话为空时的空态展示组件
  *
@@ -37,6 +38,7 @@ import {
   TID_COMPOSER_WORK_OUTSIDE_PROJECT,
   TID_COMPOSER_WORKSPACE_TRIGGER,
   resolveWorkspaceKey,
+  isProjectCombinationId,
   type LocalProject,
   type LocalProjectCreateRequest,
   type RemoteTarget,
@@ -102,9 +104,16 @@ export type ChatEmptyWorkspaceMenuTab = WorkspaceProjectMenuTab;
 
 function isWorkspaceMenuTabSelected(
   workspaceTab: ChatEmptyWorkspaceMenuTab,
-  current: { workspacePath: string; workspaceIdentity?: string },
+  current: { workspacePath: string; workspaceIdentity?: string; localProjectId?: string },
 ): boolean {
-  return resolveWorkspaceKey(workspaceTab) === resolveWorkspaceKey(current);
+  return (
+    resolveWorkspaceKey(workspaceTab) === resolveWorkspaceKey(current) &&
+    (!(
+      isProjectCombinationId(workspaceTab.localProjectId) ||
+      isProjectCombinationId(current.localProjectId)
+    ) ||
+      workspaceTab.localProjectId === current.localProjectId)
+  );
 }
 
 function getRemoteWorkspaceSearchText(workspaceTab: ChatEmptyWorkspaceMenuTab) {
@@ -218,17 +227,28 @@ export function ChatEmptyWorkspacePreviewMenu({
     () => buildWorkspaceProjectMenuTabs({ localProjects, workspaceTabs }),
     [localProjects, workspaceTabs],
   );
+  const localProjectId = useOptionalTabStore((state) => {
+    const tab = state.tabs.find(
+      (item) => item.kind === "workspace" && item.id === state.activeTabId,
+    );
+    return tab?.kind === "workspace" &&
+      resolveWorkspaceKey(tab) === resolveWorkspaceKey({ workspacePath, workspaceIdentity })
+      ? tab.localProjectId
+      : undefined;
+  });
   const currentWorkspaceTab =
     projectMenuTabs.find((workspaceTab) =>
       isWorkspaceMenuTabSelected(workspaceTab, {
         workspacePath,
         workspaceIdentity,
+        localProjectId,
       }),
     ) ??
     workspaceTabs.find((workspaceTab) =>
       isWorkspaceMenuTabSelected(workspaceTab, {
         workspacePath,
         workspaceIdentity,
+        localProjectId,
       }),
     ) ??
     null;
@@ -369,6 +389,7 @@ export function ChatEmptyWorkspacePreviewMenu({
                 checked={isWorkspaceMenuTabSelected(workspaceTab, {
                   workspacePath,
                   workspaceIdentity,
+                  localProjectId,
                 })}
                 onSelect={() => {
                   void runUserActionAsync({

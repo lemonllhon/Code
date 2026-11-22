@@ -8,6 +8,7 @@ import { replaceRemoteWorkspaceIdentityPath } from "./remote-workspace-identity.
 import {
   LOCAL_PROJECT_NAME_MAX_LENGTH,
   LOCAL_PROJECT_SOURCE_FOLDER_MAX_COUNT,
+  isProjectCombinationId,
   isSameLocalProjectPath,
   localProjectPathKey,
 } from "./localProjects.js";
@@ -44,6 +45,7 @@ export const projectMetadataShape = {
 export const projectDefinitionSchema = z
   .strictObject({
     id: z.string().trim().min(1).max(200),
+    baseProjectId: z.string().trim().min(1).max(200).optional(),
     name: z.string().trim().min(1).max(LOCAL_PROJECT_NAME_MAX_LENGTH),
     primaryFolderPath: z.string().trim().min(1).max(32768),
     sourceFolderPaths: z
@@ -54,6 +56,11 @@ export const projectDefinitionSchema = z
     ...projectMetadataShape,
   })
   .superRefine((project, context) => {
+    if (isProjectCombinationId(project.id) !== Boolean(project.baseProjectId))
+      context.addIssue({
+        code: "custom",
+        message: "Project combination must identify its main project",
+      });
     const keys = project.sourceFolderPaths.map(localProjectPathKey);
     if (
       !isSameLocalProjectPath(project.primaryFolderPath, project.sourceFolderPaths[0]!) ||
@@ -146,7 +153,9 @@ export const projectRegistrySchema = z
   .strictObject({ version: z.literal(1), projects: z.array(projectDefinitionSchema) })
   .superRefine((registry, context) => {
     const ids = registry.projects.map((project) => project.id);
-    const scopes = registry.projects.map(projectDefinitionKey);
+    const scopes = registry.projects
+      .filter((project) => !project.baseProjectId)
+      .map(projectDefinitionKey);
     if (new Set(ids).size !== ids.length || new Set(scopes).size !== scopes.length)
       context.addIssue({ code: "custom", message: "Duplicate project definition" });
   });
@@ -205,6 +214,8 @@ export function findProjectDefinition(
   const key = workspaceIdentity?.trim() || localProjectPathKey(workspacePath);
   // 中文依据：远端相同路径属于不同身份，旧 tab 的 projectId 也不能越过 scope 校验。
   return projects.find(
-    (project) => projectDefinitionKey(project) === key && (!projectId || project.id === projectId),
+    (project) =>
+      projectDefinitionKey(project) === key &&
+      (projectId ? project.id === projectId : !project.baseProjectId),
   );
 }

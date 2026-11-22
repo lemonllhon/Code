@@ -1,9 +1,13 @@
-import type { SidebarEntryRef } from "@lcode/shared";
+import { isProjectCombinationId, type LCodeTaskMeta, type SidebarEntryRef } from "@lcode/shared";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import type { SidebarWorktreeEntry } from "@/hooks/useSidebarWorktrees.js";
 import type { SidebarExecutionSetEntry } from "@/hooks/useSidebarExecutionSets.js";
 export const scopeKey = (scope: { workspacePath: string; workspaceIdentity?: string }) =>
   scope.workspaceIdentity?.trim() || scope.workspacePath;
+export const isTaskInSidebarProject = (task: LCodeTaskMeta, tab: WorkspaceTabState) =>
+  scopeKey(task) === scopeKey(tab) &&
+  task.projectCombinationId ===
+    (isProjectCombinationId(tab.localProjectId) ? tab.localProjectId : undefined);
 export const projectRef = (tab: WorkspaceTabState): SidebarEntryRef => ({
   kind: "project",
   workspacePath: tab.workspacePath,

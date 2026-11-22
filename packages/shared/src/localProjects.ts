@@ -23,6 +23,7 @@ export interface CreateLocalProjectInput {
 
 export interface LocalProjectCreateRequest {
   workspaceIdentity?: string;
+  allowSharedPrimary?: boolean;
   primaryMemberId?: string;
   /** 同一新建表单重试项目保存时沿用，不用于复用其他项目。 */
   projectId?: string;
@@ -32,6 +33,11 @@ export interface LocalProjectCreateRequest {
   description?: string;
   members?: import("./projectDefinitions.js").ProjectMember[];
 }
+
+const projectCombinationPrefix = "project-combination:";
+export const projectCombinationId = (id: string): string => `${projectCombinationPrefix}${id}`;
+export const isProjectCombinationId = (id?: string): boolean =>
+  Boolean(id?.startsWith(projectCombinationPrefix));
 
 export interface LocalProjectRemoveRequest {
   /** 新版 tab 会持久化项目 ID；旧 tab 缺失时由 workspacePath 回退识别。 */

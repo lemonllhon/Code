@@ -13,12 +13,15 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 export function DraftWorktreePreparation({
   workspacePath,
   workspaceIdentity,
+  draftScope,
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
+  draftScope?: string;
 }) {
   const scope = workspaceIdentity?.trim() || workspacePath;
-  const selection = useDraftExecutionStore((state) => state.drafts[scope]);
+  const draftKey = draftScope ?? scope;
+  const selection = useDraftExecutionStore((state) => state.drafts[draftKey]);
   const requestId = selection?.creationEnvelope?.commandId ?? selection?.requestId;
   const state = useWorktreePreparation(
     workspacePath,
@@ -48,8 +51,8 @@ export function DraftWorktreePreparation({
     )
       return;
     resumed.current = requestId;
-    useDraftExecutionStore.getState().retry(scope);
-  }, [state.binding, selection?.error, selection?.requestId, scope, requestId, canResume]);
+    useDraftExecutionStore.getState().retry(draftKey);
+  }, [state.binding, selection?.error, selection?.requestId, draftKey, requestId, canResume]);
   useEffect(() => {
     if (!intent || state.binding?.status !== "cancelled" || acted.current === requestId) return;
     acted.current = requestId;
@@ -58,9 +61,10 @@ export function DraftWorktreePreparation({
         if (intent === "local")
           await update({ projectExecutionPreferences: { [scope]: { executionMode: "local" } } });
         if (
-          useDraftExecutionStore.getState().drafts[scope]?.creationEnvelope?.commandId === requestId
+          useDraftExecutionStore.getState().drafts[draftKey]?.creationEnvelope?.commandId ===
+          requestId
         )
-          useDraftExecutionStore.getState().reset(scope);
+          useDraftExecutionStore.getState().reset(draftKey);
       } catch (reason) {
         setError(getErrorMessage(reason));
         acted.current = undefined;
@@ -69,7 +73,7 @@ export function DraftWorktreePreparation({
       }
     };
     void finish();
-  }, [intent, state.binding?.status, requestId, update, scope]);
+  }, [intent, state.binding?.status, requestId, update, scope, draftKey]);
   if (!requestId) return null;
   const cancel = async (kind: "cancel" | "local") => {
     const binding = state.binding;
@@ -105,7 +109,9 @@ export function DraftWorktreePreparation({
         onCancel={() => void cancel("cancel")}
         onLocal={state.binding?.recovery ? undefined : () => void cancel("local")}
         onRetry={
-          state.binding?.recovery ? undefined : () => useDraftExecutionStore.getState().retry(scope)
+          state.binding?.recovery
+            ? undefined
+            : () => useDraftExecutionStore.getState().retry(draftKey)
         }
       />
       {state.binding?.recovery ? (
@@ -123,7 +129,7 @@ export function DraftWorktreePreparation({
           <Button
             size="sm"
             variant="outline"
-            onClick={() => useDraftExecutionStore.getState().retry(scope)}
+            onClick={() => useDraftExecutionStore.getState().retry(draftKey)}
           >
             {intl.formatMessage({ id: "worktree.recovery.retrySession" })}
           </Button>

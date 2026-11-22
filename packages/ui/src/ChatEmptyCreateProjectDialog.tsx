@@ -4,6 +4,7 @@ import {
   projectMemberKey,
   projectMemberWorkspaceIdentity,
   projectOriginFolderPaths,
+  findProjectDefinition,
 } from "@lcode/shared";
 import { useRef, useState } from "react";
 import {
@@ -31,12 +32,14 @@ import { Input } from "@/components/ui/input.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { useSettings } from "@/hooks/useSettingService.js";
 import { useProjectFolderDrop } from "@/hooks/useProjectFolderDrop.js";
 import { getPathLeaf } from "@/lib/path.js";
 import { mergeLocalProjectFolderPaths } from "@/createProjectFolderDrop.js";
 import { ProjectDialogContent } from "@/WorkspaceSidebar/ProjectDialogContent.js";
 import { ProjectSourceFolders } from "@/WorkspaceSidebar/ProjectSourceFolders.js";
 import { useProjectEditorText } from "@/WorkspaceSidebar/projectEditorText.js";
+import { projectImportCandidates } from "@/WorkspaceSidebar/projectImportCandidates.js";
 import { GitRepositoryWizard } from "@/git-workspace/GitRepositoryWizard.js";
 
 export function ChatEmptyCreateProjectDialog({
@@ -52,6 +55,7 @@ export function ChatEmptyCreateProjectDialog({
   const text = useProjectEditorText();
   const platform = usePlatform();
   const services = useBaseWorkspaceServices();
+  const { settings } = useSettings(services);
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
   const [members, setMembers] = useState<ProjectMember[]>([]);
@@ -60,10 +64,19 @@ export function ChatEmptyCreateProjectDialog({
   const [error, setError] = useState<string | null>(null);
   const [gitWizard, setGitWizard] = useState(false);
   const [remotePicker, setRemotePicker] = useState(false);
+  const [projectPicker, setProjectPicker] = useState(false);
   const remoteDevices = useRemoteProjectDevices();
   const [projectId, setProjectId] = useState(createUuid);
   const generation = useRef(0);
   const sourceFolderPaths = members.map((member) => member.path);
+  const projects = settings?.projectDefinitions?.projects ?? settings?.localProjects ?? [];
+  const primary = members[0];
+  const baseProject = primary
+    ? findProjectDefinition(projects, primary.path, projectMemberWorkspaceIdentity(primary))
+    : undefined;
+  const availableFolders = projectPicker
+    ? projectImportCandidates(projects, undefined, remoteDevices?.model.devices)
+    : [];
   const reset = () => {
     generation.current++;
     setName("");
@@ -74,6 +87,7 @@ export function ChatEmptyCreateProjectDialog({
     setError(null);
     setGitWizard(false);
     setRemotePicker(false);
+    setProjectPicker(false);
     setProjectId(createUuid());
   };
   const handleOpenChange = (nextOpen: boolean) => {
@@ -163,6 +177,7 @@ export function ChatEmptyCreateProjectDialog({
       const workspaceIdentity = projectMemberWorkspaceIdentity(primary);
       await onCreate({
         projectId,
+        allowSharedPrimary: true,
         name,
         sourceFolderPaths: projectOriginFolderPaths(members, primary.path, workspaceIdentity),
         members,
@@ -235,6 +250,47 @@ export function ChatEmptyCreateProjectDialog({
                 }}
               />
             </label>
+            {baseProject ? (
+              <p role="status" className="break-words text-ui-sm text-muted-foreground">
+                {text("combinationWith")} <strong>{baseProject.name}</strong>
+              </p>
+            ) : null}
+            {projects.length ? (
+              <div className="space-y-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  aria-expanded={projectPicker}
+                  onClick={() => setProjectPicker(!projectPicker)}
+                >
+                  {text("fromProject")}
+                </Button>
+                {projectPicker ? (
+                  <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-border bg-surface p-2">
+                    {availableFolders.map(({ projectId: sourceId, name: sourceName, member }) => (
+                      <Button
+                        key={JSON.stringify([sourceId, projectMemberKey(member)])}
+                        variant="ghost"
+                        className="flex w-full min-w-0 justify-start"
+                        disabled={
+                          busy ||
+                          members.some(
+                            (item) => projectMemberKey(item) === projectMemberKey(member),
+                          )
+                        }
+                        title={member.path}
+                        onClick={() => addMembers([{ ...member, id: createUuid(), enabled: true }])}
+                      >
+                        <span className="truncate">
+                          {sourceName} · {getPathLeaf(member.path)}
+                        </span>
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             <ProjectSourceFolders
               members={members}
               primaryPath={sourceFolderPaths[0]}
@@ -289,7 +345,9 @@ export function ChatEmptyCreateProjectDialog({
               disabled={!canSubmit}
               onClick={() => void handleSubmit()}
             >
-              {intl.formatMessage({ id: "chat.empty.createProject.submit" })}
+              {baseProject
+                ? text("createCombination")
+                : intl.formatMessage({ id: "chat.empty.createProject.submit" })}
             </Button>
           </DialogFooter>
         </ProjectDialogContent>

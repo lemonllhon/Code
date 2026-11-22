@@ -71,7 +71,7 @@ function DraftExecutionControls({
   resolution,
 }: DraftExecutionControlsProps & { resolution: ReturnType<typeof useDraftExecutionResolution> }) {
   const { intl } = useLCodeIntl();
-  const scope = workspaceIdentity?.trim() || workspacePath;
+  const scope = resolution.draftScope;
   const selection = useDraftExecutionStore((store) => store.drafts[scope]);
   const choose = useDraftExecutionStore((store) => store.choose);
   const [modeOpen, setModeOpen] = useState(false);
@@ -84,7 +84,7 @@ function DraftExecutionControls({
   const selectedBranch =
     existing.bindings.find((binding) => binding.id === selection?.existingBinding?.bindingId)
       ?.branch ?? selection?.worktreeLabel;
-  const reuse = useDraftWorktreeSelection(workspacePath, workspaceIdentity);
+  const reuse = useDraftWorktreeSelection(workspacePath, workspaceIdentity, scope);
   const reusable = existing.bindings.filter(reuse.selectable);
   const { loading, update } = useSettings();
   const [savingMode, setSavingMode] = useState(false);
@@ -117,7 +117,11 @@ function DraftExecutionControls({
     }
     setSavingMode(true);
     try {
-      await update({ projectExecutionPreferences: { [scope]: { executionMode: mode } } });
+      await update({
+        projectExecutionPreferences: {
+          [workspaceIdentity?.trim() || workspacePath]: { executionMode: mode },
+        },
+      });
       applyChoice();
     } catch (reason) {
       setModeError({ scope, message: getErrorMessage(reason) });

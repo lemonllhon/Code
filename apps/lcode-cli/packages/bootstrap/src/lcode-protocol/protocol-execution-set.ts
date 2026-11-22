@@ -62,8 +62,14 @@ export async function prepareProtocolExecutionSet(
     executionSetExecutionResultSchema,
     { timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
   );
+  if (input.workspace.projectCombinationId &&
+      resolved.context.projectId !== input.workspace.projectCombinationId)
+    throw new Error("Collaboration execution belongs to another project combination");
   const workspace: LCodeWorkspaceRef = {
     ...buildWorkspaceRef(resolved.context.execution),
+    ...(input.workspace.projectCombinationId
+      ? { projectCombinationId: input.workspace.projectCombinationId }
+      : {}),
     executionSetRef: resolved.reference,
     originWorkspacePath: resolved.reference.origin.workspacePath,
     ...(resolved.reference.origin.workspaceIdentity

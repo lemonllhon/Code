@@ -9,7 +9,7 @@
 // 附件不入草稿（objectUrl/File 不可序列化，localPath 附件重启后归属难校验——
 // 与「v4 composer 不做附件草稿持久化」的裁决一致）。
 import { logger } from "@/logger.js";
-import { modelSelectionSchema, type ModelSelection } from "@lcode/shared";
+import { isProjectCombinationId, modelSelectionSchema, type ModelSelection } from "@lcode/shared";
 import { submissionModeSchema, type SubmissionMode } from "@lcode/shared/lcode-protocol-v4";
 import type { ComposerMentionPrefill } from "@/store/lcodeSessionStoreTypes.js";
 
@@ -39,6 +39,8 @@ interface V4DraftFile {
 
 const STORAGE_KEY_PREFIX = "lcode-v4-composer-drafts:v1:";
 export const V4_DRAFT_SCOPE_ROOT = "__draft__";
+export const composerDraftScopeId = (projectId?: string) =>
+  isProjectCombinationId(projectId) ? `${V4_DRAFT_SCOPE_ROOT}:${projectId}` : V4_DRAFT_SCOPE_ROOT;
 const warnedStorageKeys = new Set<string>();
 
 function warnStorageFailure(key: string, error: unknown) {

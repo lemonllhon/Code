@@ -71,6 +71,7 @@ function mergeTaskIndexRowWithSession(
     pendingInteraction: sessionTask.pendingInteraction,
     executionBindingId: sessionTask.executionBindingId,
     executionSetRef: sessionTask.executionSetRef,
+    projectCombinationId: sessionTask.projectCombinationId ?? taskIndexTask.projectCombinationId,
     executionSetMember: sessionTask.executionSetMember,
   };
   return activity ? attachTaskListRowActivity(merged, activity) : merged;

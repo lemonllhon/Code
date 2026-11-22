@@ -812,7 +812,7 @@ export function App({
               ...(localProjectId ? { localProjectId } : {}),
             }
           : undefined;
-      if (targetWorkspacePurpose) {
+      if (targetWorkspacePurpose || localProjectId) {
         // purpose 是分类元数据；即使 tab 已存在也要合并，避免首次从项目解绑时被默认成 project。
         addTab(targetWorkspacePath, targetTabOptions);
       } else if (

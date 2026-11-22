@@ -181,6 +181,7 @@ export interface LocalWorkspaceSessionEntry {
 
 export interface RemoteWorkspaceSessionEntry extends RemoteWorkspaceSessionSnapshot {
   kind: "remote";
+  localProjectId?: string;
 }
 
 export type PersistedWorkspaceSessionEntry =

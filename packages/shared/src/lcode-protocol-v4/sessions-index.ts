@@ -1,6 +1,7 @@
 // sessions-index topic：列表活性数据源；conflated 最新态，永不溢出。
 import { z } from "zod";
 import { executionSetRefSchema, executionSetMemberRefSchema } from "../projectExecutionSet.js";
+import { isProjectCombinationId } from "../localProjects.js";
 import { timestampSchema } from "./core.js";
 import { sessionWorkflowActivitySchema } from "./sessions-index-workflow-activity.js";
 import {
@@ -30,6 +31,7 @@ export type PendingInteractionSummary = z.infer<typeof pendingInteractionSummary
 export const sessionSummarySchema = z.object({
   sessionId: z.string(),
   workspaceId: z.string(),
+  projectCombinationId: z.string().max(200).refine(isProjectCombinationId).optional(),
   // fork 树。
   parentSessionId: z.string().optional(),
   executionBindingId: z.string().min(1).optional(),

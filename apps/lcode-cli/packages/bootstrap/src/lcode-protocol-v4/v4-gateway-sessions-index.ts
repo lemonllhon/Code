@@ -88,6 +88,7 @@ export function resolveIndexMeta(
   parentSessionId?: string;
   executionBindingId?: string;
   executionSetRef?: import("@lcode/shared").ExecutionSetRef;
+  projectCombinationId?: string;
   executionSetMember?: import("@lcode/shared").LCodeWorkspaceRef["executionSetMember"];
 } {
   const meta = gateway.host.getSessionIndexMeta?.(sessionId);
@@ -97,6 +98,7 @@ export function resolveIndexMeta(
     ...(meta?.parentSessionId ? { parentSessionId: meta.parentSessionId } : {}),
     ...(meta?.executionBindingId ? { executionBindingId: meta.executionBindingId } : {}),
     ...(meta?.executionSetRef ? { executionSetRef: meta.executionSetRef } : {}),
+    ...(meta?.projectCombinationId ? { projectCombinationId: meta.projectCombinationId } : {}),
     ...(meta?.executionSetMember ? { executionSetMember: meta.executionSetMember } : {}),
   };
 }

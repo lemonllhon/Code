@@ -131,6 +131,8 @@ export async function applyProjectMutation(
       projects.some(
         (project) =>
           project.id !== request.projectId &&
+          !candidate.baseProjectId &&
+          !project.baseProjectId &&
           projectDefinitionKey(project) === projectDefinitionKey(candidate),
       )
     )
@@ -176,6 +178,7 @@ export async function applyProjectMutation(
     if (
       previous &&
       (projectDefinitionKey(previous) !== projectDefinitionKey(candidate) ||
+        previous.baseProjectId !== candidate.baseProjectId ||
         !isSameLocalProjectPath(previous.primaryFolderPath, candidate.primaryFolderPath))
     )
       return {
@@ -184,11 +187,29 @@ export async function applyProjectMutation(
           "The primary folder and source identity cannot be changed",
         ),
       };
-    const duplicate = projects.find(
-      (project) =>
-        project.id !== request.projectId &&
-        projectDefinitionKey(project) === projectDefinitionKey(candidate),
-    );
+    // 组合复用基础项目的真实来源，以独立 ID 写入；无 ID 的旧入口仍只识别基础项目。
+    if (!previous && candidate.baseProjectId) {
+      const base = projects.find((project) => project.id === candidate.baseProjectId);
+      if (
+        !base ||
+        base.baseProjectId ||
+        projectDefinitionKey(base) !== projectDefinitionKey(candidate)
+      )
+        return {
+          result: result(
+            "conflict",
+            "The combination's main project is unavailable for this source",
+          ),
+        };
+    }
+    const duplicate =
+      !candidate.baseProjectId &&
+      projects.find(
+        (project) =>
+          project.id !== request.projectId &&
+          !project.baseProjectId &&
+          projectDefinitionKey(project) === projectDefinitionKey(candidate),
+      );
     if (duplicate)
       return {
         result: {
@@ -273,8 +294,8 @@ export async function applyProjectMutation(
     ...current,
     projectDefinitions: { version: 1, projects: nextProjects },
     localProjects: nextProjects
-      .filter((project) => !project.workspaceIdentity)
-      .map(({ workspaceIdentity: _identity, ...project }) => project),
+      .filter((project) => !project.workspaceIdentity && !project.baseProjectId)
+      .map(({ workspaceIdentity: _identity, baseProjectId: _base, ...project }) => project),
     projectMutationReceipts: [
       // 永久删除不能在旧 save/archive 收据中继续保留可还原的项目定义；删除收据仅保留幂等信息。
       ...(current.projectMutationReceipts ?? []).filter(
@@ -295,7 +316,13 @@ export async function applyProjectMutation(
             }
           : undefined))
       : undefined;
-  if (removedProject && current.projectExecutionPreferences) {
+  if (
+    removedProject &&
+    current.projectExecutionPreferences &&
+    !nextProjects.some(
+      (project) => projectDefinitionKey(project) === projectDefinitionKey(removedProject),
+    )
+  ) {
     const removedKey = removedProject.workspaceIdentity?.trim() || removedProject.primaryFolderPath;
     next.projectExecutionPreferences = Object.fromEntries(
       Object.entries(current.projectExecutionPreferences).filter(([key]) => key !== removedKey),
@@ -303,7 +330,9 @@ export async function applyProjectMutation(
   }
   if (removedProject && !removedProject.workspaceIdentity) {
     const retained = new Set(
-      next.localProjects.flatMap((project) => project.sourceFolderPaths.map(localProjectPathKey)),
+      nextProjects
+        .filter((project) => !project.workspaceIdentity)
+        .flatMap((project) => project.sourceFolderPaths.map(localProjectPathKey)),
     );
     const removed = new Set(
       removedProject.sourceFolderPaths.map(localProjectPathKey).filter((key) => !retained.has(key)),
@@ -328,8 +357,11 @@ export async function applyProjectMutation(
     next.lastWorkspaceSession = (current.lastWorkspaceSession ?? []).filter(
       (entry) =>
         entry.kind !== "remote" ||
-        (entry.workspaceIdentity?.trim() ||
-          buildRemoteWorkspaceIdentity(entry.workspacePath, entry.target)) !== removedIdentity,
+        (entry.localProjectId
+          ? entry.localProjectId !== removedProject.id
+          : nextProjects.some((project) => projectDefinitionKey(project) === removedIdentity) ||
+            (entry.workspaceIdentity?.trim() ||
+              buildRemoteWorkspaceIdentity(entry.workspacePath, entry.target)) !== removedIdentity),
     );
     next.lastActiveTabIndex = Math.min(
       current.lastActiveTabIndex ?? 0,

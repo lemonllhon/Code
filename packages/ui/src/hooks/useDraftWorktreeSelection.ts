@@ -4,9 +4,14 @@ import type { WorktreeBinding } from "@lcode/services";
 import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
 import { useServices } from "./useServices.js";
 
-export function useDraftWorktreeSelection(workspacePath: string, workspaceIdentity?: string) {
+export function useDraftWorktreeSelection(
+  workspacePath: string,
+  workspaceIdentity?: string,
+  draftScope?: string,
+) {
   const { worktreeService } = useServices();
-  const scope = workspaceIdentity?.trim() || workspacePath;
+  const workspaceKey = workspaceIdentity?.trim() || workspacePath;
+  const scope = draftScope ?? workspaceKey;
   const context = useMemo(
     () => ({ scope, workspacePath, worktreeService }),
     [scope, workspacePath, worktreeService],
@@ -24,7 +29,7 @@ export function useDraftWorktreeSelection(workspacePath: string, workspaceIdenti
   const reusable = (binding: WorktreeBinding) =>
     binding.status === "ready" &&
     !binding.external &&
-    (binding.originalWorkspaceIdentity?.trim() || binding.originalWorkspacePath) === scope;
+    (binding.originalWorkspaceIdentity?.trim() || binding.originalWorkspacePath) === workspaceKey;
   const selectable = (binding: WorktreeBinding) =>
     reusable(binding) && binding.ownerRef?.kind !== "executionSet";
   const selectExisting = (binding: WorktreeBinding) => {

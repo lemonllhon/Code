@@ -27,7 +27,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu.js";
 import { useOpenWorktreeSettings } from "@/hooks/useOpenWorktreeSettings.js";
-import type { CreateTaskRequest } from "@/app-shell/types.js";
+import type { CreateTaskRequest, SelectSidebarTask, WorkspaceShellLayoutProps } from "@/app-shell/types.js";
 import type { RemoteConnectionLogEntry } from "@/hooks/useRemoteConnectionLogs.js";
 import type { WorktreeFileTarget } from "./WorktreeSidebarRow.js";
 import type { DesktopWorkspaceReconnect } from "@/hooks/windowWorkspaceReconnect.js";
@@ -36,14 +36,8 @@ export interface UnifiedSidebarTreeProps {
   workspacePath: string;
   workspaceIdentity?: string;
   activeTaskId: string | null;
-  onSelectTask(
-    path: string,
-    taskId: string,
-    identity?: string,
-    remoteSessionId?: string,
-    unreadAt?: number,
-  ): void;
-  onStartDraftInWorkspace(path: string, identity?: string): void;
+  onSelectTask: SelectSidebarTask;
+  onStartDraftInWorkspace: WorkspaceShellLayoutProps["handleStartDraftInWorkspace"];
   onCreateTask(request?: CreateTaskRequest): void;
   onCreateConversationTask(): void;
   onOpenFolderFromWorkspaceMenu(): void;
@@ -151,7 +145,13 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
       projects.find((tab) => scopeKey(tab) === scopeKey(ref))?.availability !==
         "unavailable-local-directory"
     )
-      props.onStartDraftInWorkspace(ref.workspacePath, ref.workspaceIdentity);
+      props.onStartDraftInWorkspace(
+        ref.workspacePath,
+        ref.workspaceIdentity,
+        "project",
+        undefined,
+        ref.localProjectId,
+      );
     if (ref.kind === "worktree") {
       const entry = trees.entries.find(
         (item) => sidebarEntryKey(treeRef(item)) === sidebarEntryKey(ref),

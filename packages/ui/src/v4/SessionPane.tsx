@@ -49,6 +49,7 @@ import {
   testId,
   LCODE_AGENT_PROVIDER,
   findProjectDefinition,
+  projectMemberWorkspaceIdentity,
   resolveWorkspaceKey,
 } from "@lcode/shared";
 import type {
@@ -132,7 +133,8 @@ import { useDraftRuntimeRebuildGate } from "@/v4/composer/useDraftRuntimeRebuild
 import { useDraftModelReadinessGate } from "@/v4/composer/useDraftModelReadinessGate.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { resolveProjectExecutionPolicy } from "@lcode/shared";
-import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
+import { draftExecutionKey, useDraftExecutionStore } from "@/store/draftExecutionStore.js";
+import { composerDraftScopeId } from "@/v4/composer/composerDraftStore.js";
 import {
   DraftExecutionResolutionContext,
   useDraftExecutionResolution,
@@ -1221,6 +1223,21 @@ export function SessionPane({
     summary: GitRepositorySummary;
   } | null>(null);
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
+  const workspaceTab = useOptionalTabStore(
+    (state) =>
+      state.tabs.find(
+        (tab) =>
+          tab.id === state.activeTabId &&
+          tab.kind === "workspace" &&
+          resolveWorkspaceKey(tab) === workspaceKey,
+      ) ??
+      state.tabs.find(
+        (tab) => tab.kind === "workspace" && resolveWorkspaceKey(tab) === workspaceKey,
+      ),
+  );
+  const tabProjectId = workspaceTab?.kind === "workspace" ? workspaceTab.localProjectId : undefined;
+  const draftScope = draftExecutionKey(workspaceKey, tabProjectId);
+  const draftRootScopeId = composerDraftScopeId(tabProjectId);
   const autoGitDisplayScopeKey = JSON.stringify([
     workspaceKey,
     remoteSessionId?.trim() || "local",
@@ -1466,6 +1483,7 @@ export function SessionPane({
     updateComposerContent,
   } = useDraftConfigControl({
     workspacePath,
+    draftRootScopeId,
     workspaceIdentity,
     provider,
     sessionId,
@@ -1564,7 +1582,7 @@ export function SessionPane({
       // 因而把数小时闲置时间误记为 total/react。创建边界先标记本 pane 的首次绑定；离开后
       // 再次显式打开同一 Session 时标记会清除，恢复正常的已有 Session 打开测量。
       newlyCreatedSessionIdRef.current = createdSessionId;
-      useDraftExecutionStore.getState().reset(workspaceIdentity?.trim() || workspacePath);
+      useDraftExecutionStore.getState().reset(draftScope);
       promoteComposerDraft(createdSessionId);
       // 只有 draft create/promote 的 accepted 边界能继承 grouped placement。
       // fork 和普通任务导航仍复用 onSessionCreated，但不会污染已有 task 的分组排序。
@@ -1584,6 +1602,7 @@ export function SessionPane({
     },
     [
       reportDraftCreated,
+      draftScope,
       onSessionCreated,
       promoteComposerDraft,
       promoteGroupedDraftTask,
@@ -1592,16 +1611,15 @@ export function SessionPane({
     ],
   );
   const { settings: sharedSettings, loading: executionSettingsLoading } = useSettings();
-  const workspaceTab = useOptionalTabStore((state) =>
-    state.tabs.find((tab) => tab.kind === "workspace" && resolveWorkspaceKey(tab) === workspaceKey),
-  );
   const isConversationWorkspace =
     workspaceTab?.kind === "workspace" && workspaceTab.workspacePurpose === "conversation";
-  const projectId = workspaceTab?.kind === "workspace" ? workspaceTab.localProjectId : undefined;
+  const projectId = sessionId
+    ? (snapshot?.executionWorkspace?.projectCombinationId ?? tabProjectId)
+    : tabProjectId;
   // 无项目对话目录没有项目执行配置。按当前 pane 的精确作用域隔离旧准备草稿，
   // 否则全局独立工作树或遗留失败信封会把普通对话送进 Git 准备。
   const draftExecution = useDraftExecutionStore((state) =>
-    isConversationWorkspace ? undefined : state.drafts[workspaceKey],
+    isConversationWorkspace ? undefined : state.drafts[draftScope],
   );
   const executionResolution = useDraftExecutionResolution({
     workspacePath,
@@ -1623,7 +1641,7 @@ export function SessionPane({
         ? draftExecution.creationEnvelope
         : null;
     failedWorktreeEnvelopeRef.current = draftExecution?.creationEnvelope ?? null;
-  }, [workspaceKey, draftExecution?.creationEnvelope]);
+  }, [draftScope, draftExecution?.creationEnvelope]);
   const executionPolicy = resolveProjectExecutionPolicy(
     sharedSettings ?? {},
     { workspacePath, workspaceIdentity },
@@ -1812,7 +1830,7 @@ export function SessionPane({
       const preparingWorktree =
         type === "createSession" &&
         (envelope.payload as CommandPayloadMap["createSession"]).execution?.mode === "worktree";
-      const executionScope = workspaceIdentity?.trim() || workspacePath;
+      const executionScope = draftScope;
       if (preparingWorktree) failedWorktreeEnvelopeRef.current = envelope;
       if (preparingWorktree)
         useDraftExecutionStore.getState().begin(
@@ -2021,6 +2039,7 @@ export function SessionPane({
     [
       captureAcceptedModelSelection,
       conversationTelemetry,
+      draftScope,
       executionResolution.mode,
       intl,
       isConversationWorkspace,
@@ -2035,7 +2054,7 @@ export function SessionPane({
     ],
   );
 
-  const handledWorktreeRetryRef = useRef(0);
+  const handledWorktreeRetryRef = useRef<string | undefined>(undefined);
   const activeRepairWorkspaceRef = useRef(workspaceKey);
   activeRepairWorkspaceRef.current = workspaceKey;
   const repairWorkspaceRef = useRef<string | null>(null);
@@ -2059,12 +2078,13 @@ export function SessionPane({
   });
   useEffect(() => {
     const retryRevision = draftExecution?.retryRevision ?? 0;
-    if (retryRevision === 0 || retryRevision === handledWorktreeRetryRef.current || sessionId)
+    const retryKey = JSON.stringify([draftScope, draftExecution?.creationEnvelope?.commandId, retryRevision]);
+    if (retryRevision === 0 || retryKey === handledWorktreeRetryRef.current || sessionId)
       return;
     const original = failedWorktreeEnvelopeRef.current;
     if (!original || (original.payload as { workspaceId?: string }).workspaceId !== workspaceKey)
       return;
-    handledWorktreeRetryRef.current = retryRevision;
+    handledWorktreeRetryRef.current = retryKey;
     const originalPayload = original.payload as Record<string, unknown>;
     const retryPayload = draftExecution?.error?.includes("worktreePreparationFailed")
       ? {
@@ -2109,7 +2129,9 @@ export function SessionPane({
       .catch((error) => logger.warn("[worktree] 显式准备重试未完成", { error: String(error) }));
   }, [
     draftExecution?.retryRevision,
+    draftExecution?.creationEnvelope?.commandId,
     draftExecution?.error,
+    draftScope,
     sessionId,
     workspaceKey,
     workspacePath,
@@ -3307,7 +3329,7 @@ export function SessionPane({
       executionResolution.status === "ready" &&
       executionPolicy.executionMode === "local",
     workspaceKey,
-    paneId: paneId + ":" + executionPolicy.executionMode + ":" + (draftExecution?.baseRef ?? ""),
+    paneId: JSON.stringify([paneId, draftScope, executionPolicy.executionMode, draftExecution?.baseRef]),
     invalidationVersion: draftRuntimeInvalidationVersion,
     // SessionDataLayer 来自 workspace connection registry：同 transport generation 的 pane/remount
     // 共享 identity；provider wrapper 重建产生的新 sendCommand 函数不能误判为 transport 换代。
@@ -5493,7 +5515,22 @@ export function SessionPane({
       executionSourceFolderPaths={
         snapshot?.executionWorkspace?.executionSetRef?.bindings.map(
           (binding) => binding.workspacePath,
-        ) ?? executionTask.binding?.sourceFolderPaths
+        ) ??
+        executionTask.binding?.sourceFolderPaths ??
+        (!executionWorkspaceIdentity && collaborationDefinition?.baseProjectId
+          ? collaborationDefinition.members
+              ?.filter(
+                (member) => member.enabled || member.id === collaborationDefinition.primaryMemberId,
+              )
+              .filter(
+                (member) =>
+                  !projectMemberWorkspaceIdentity(
+                    member,
+                    collaborationDefinition.workspaceIdentity,
+                  ),
+              )
+              .map((member) => member.path)
+          : undefined)
       }
       // Snapshot 仍服务用量、路由与运行态；工具栏的 mode/model 只读下方 Composer Draft。
       snapshot={snapshot}
@@ -5502,6 +5539,7 @@ export function SessionPane({
         state.status === "live" && state.lastUpdateIsOnlineDelta === true && state.syncing !== true
       }
       sessionId={sessionId}
+      draftRootScopeId={draftRootScopeId}
       // 草稿 taskId 仍为 null，但 prewarm 已经拥有独立 AgentRuntime。
       // 只给 Skill catalog 下发 effective id，避免 UI 扫到 prewarm runtime 尚未加载的新 Skill。
       skillCatalogSessionId={effectiveSessionId}
@@ -6015,7 +6053,8 @@ export function SessionPane({
               headerSlot={
                 showingWorktreePreparation ? (
                   <DraftWorktreeConversation
-                    key={workspaceKey}
+                    key={draftScope}
+                    draftScope={draftScope}
                     workspacePath={workspacePath}
                     workspaceIdentity={workspaceIdentity}
                   />

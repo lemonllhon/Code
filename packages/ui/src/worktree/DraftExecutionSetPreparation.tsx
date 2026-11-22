@@ -12,13 +12,16 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 export function DraftExecutionSetPreparation({
   workspacePath,
   workspaceIdentity,
+  draftScope,
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
+  draftScope?: string;
 }) {
   const { projectExecutionSetService: service } = useServices();
   const scope = workspaceIdentity?.trim() || workspacePath;
-  const draft = useDraftExecutionStore((state) => state.drafts[scope]);
+  const draftKey = draftScope ?? scope;
+  const draft = useDraftExecutionStore((state) => state.drafts[draftKey]);
   const operationId = draft?.creationEnvelope?.commandId ?? draft?.requestId;
   const [readSnapshot, setSnapshot] = useState<ExecutionSetSnapshot>();
   // scope 切换的首帧也不能显示上一个 Host 的准备详情；不能只依赖 effect 清空状态。
@@ -146,7 +149,7 @@ export function DraftExecutionSetPreparation({
         <Button
           size="sm"
           variant="outline"
-          onClick={() => useDraftExecutionStore.getState().retry(scope)}
+          onClick={() => useDraftExecutionStore.getState().retry(draftKey)}
         >
           {text("retryExecutionSet")}
         </Button>

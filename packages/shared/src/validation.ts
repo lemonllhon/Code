@@ -1150,6 +1150,7 @@ export const lcodeTaskMetaSchema = z.object({
   // 仅保留 bindingId 会把成员会话误判为未读取工作树；成员与整组引用必须一起通过该边界。
   executionBindingId: nonEmptyStringSchema.optional(),
   executionSetRef: executionSetRefSchema.optional(),
+  projectCombinationId: z.string().min(1).max(200).optional(),
   executionSetMember: executionSetMemberRefSchema.optional(),
   // cron automation 身份：随 meta_json 一起持久化（单一来源），同时在写入时投影到 tasks 表
   // cron_automation_id 索引列，供按 automation 反查 session。runId 属于 automation_runs /

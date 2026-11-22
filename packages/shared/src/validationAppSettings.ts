@@ -131,6 +131,7 @@ const appWorkspaceSessionEntrySchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("remote"),
     workspacePath: nonEmptyStringSchema,
+    localProjectId: nonEmptyStringSchema.optional(),
     localWorkspacePath: nonEmptyStringSchema.optional(),
     workspaceIdentity: nonEmptyStringSchema.optional(),
     target: remoteWorkspaceTargetSchema,
@@ -395,6 +396,8 @@ function migrateLegacyWorkspaceSession(value: unknown): unknown {
               {
                 kind: "local",
                 workspacePath: rawEntry.workspacePath,
+                // 中文依据：多个项目可共用目录，恢复条目必须保留选中的逻辑项目。
+                localProjectId: rawEntry.localProjectId,
                 workspacePurpose:
                   rawEntry.workspacePurpose === "conversation" ? "conversation" : "project",
               },

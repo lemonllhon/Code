@@ -5,7 +5,12 @@ import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { useSidebarOrganization, type SidebarCatalogItem } from "./useSidebarOrganization.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
-import { projectRef, treeRef, scopeKey } from "@/WorkspaceSidebar/sidebarReferences.js";
+import {
+  projectRef,
+  treeRef,
+  scopeKey,
+  isTaskInSidebarProject,
+} from "@/WorkspaceSidebar/sidebarReferences.js";
 import { executionSetRef } from "@/WorkspaceSidebar/sidebarReferences.js";
 import type { SidebarExecutionSetsResult } from "./useSidebarExecutionSets.js";
 import { isTaskInSidebarBinding, isWorktreeSidebarTask } from "@/lib/worktreeSidebar.js";
@@ -58,7 +63,7 @@ export function useSidebarOrganizationCatalog(
           if (set) return executionSetRef(set);
           const entry = trees.entries.find((entry) => isTaskInSidebarBinding(task, entry.binding));
           if (entry) return treeRef(entry);
-          const project = projects.find((tab) => scopeKey(tab) === scopeKey(task));
+          const project = projects.find((tab) => isTaskInSidebarProject(task, tab));
           return !isWorktreeSidebarTask(task, bindings) && project
             ? projectRef(project)
             : undefined;

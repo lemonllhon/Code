@@ -17,11 +17,13 @@ export function hasDraftWorktreePreparation(draft: DraftExecutionSelection | und
 export function DraftWorktreeConversation({
   workspacePath,
   workspaceIdentity,
+  draftScope,
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
+  draftScope?: string;
 }) {
-  const scope = workspaceIdentity?.trim() || workspacePath;
+  const scope = draftScope ?? (workspaceIdentity?.trim() || workspacePath);
   const draft = useDraftExecutionStore((state) => state.drafts[scope]);
   if (!hasDraftWorktreePreparation(draft)) return null;
   const input = (draft?.creationEnvelope?.payload as { firstInput?: { text?: string } } | undefined)
@@ -58,11 +60,13 @@ export function DraftWorktreeConversation({
       ) : null}
       {collaboration ? (
         <DraftExecutionSetPreparation
+          draftScope={scope}
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}
         />
       ) : (
         <DraftWorktreePreparation
+          draftScope={scope}
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}
         />

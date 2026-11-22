@@ -195,6 +195,9 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   onStartDraftInWorkspace: (
     targetWorkspacePath: string,
     targetWorkspaceIdentity?: string,
+    purpose?: "project",
+    createSource?: undefined,
+    localProjectId?: string,
   ) => void | Promise<void>;
   onStartCollaboration?: () => void;
   taskItems: LCodeTaskMeta[];
@@ -427,7 +430,13 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     openingProjectRef.current = true;
     setOpeningProject(true);
     try {
-      await onStartDraftInWorkspace(tab.workspacePath, tab.workspaceIdentity);
+      await onStartDraftInWorkspace(
+        tab.workspacePath,
+        tab.workspaceIdentity,
+        "project",
+        undefined,
+        tab.localProjectId,
+      );
     } catch (error) {
       logger.warn("[WorkspaceSidebarItem] 打开项目失败", { error });
       toast(sidebarText("projectActionFailed"), { variant: "warning" });
@@ -439,6 +448,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     onStartDraftInWorkspace,
     readOnlyReason,
     sidebarText,
+    tab.localProjectId,
     tab.workspaceIdentity,
     tab.workspacePath,
   ]);

@@ -57,6 +57,9 @@ export function mapSessionSummaryToTaskMeta(
       taskId: summary.sessionId,
       ...(summary.executionBindingId ? { executionBindingId: summary.executionBindingId } : {}),
       ...(summary.executionSetRef ? { executionSetRef: summary.executionSetRef } : {}),
+      ...(summary.projectCombinationId
+        ? { projectCombinationId: summary.projectCombinationId }
+        : {}),
       ...(summary.executionSetMember ? { executionSetMember: summary.executionSetMember } : {}),
       traceId: (previous?.traceId ?? `session-${summary.sessionId}`) as TraceId,
       title,

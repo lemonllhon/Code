@@ -41,6 +41,23 @@ const binding: WorktreeExecutionBinding & { taskId: string } = {
 };
 const original = { workspacePath: "/origin", workspaceKey: "/origin" };
 
+test("cold resume keeps the combination from session storage on the shared source", async () => {
+  const scoped = { ...original, projectCombinationId: "project-combination:first" };
+  const context = {
+    deps: { sessionStore: { sessionEntries: async () => [{ data: scoped }] } },
+  } as unknown as LCodeProtocolAgentServerContext;
+  const restore = (persistedWorkspace = original) => restoreProtocolExecution(context, {
+    taskId: "first-session",
+    workspace: original,
+    persistedWorkspace,
+  });
+  assert.deepEqual((await restore()).workspace, scoped);
+  await assert.rejects(
+    restore({ workspacePath: "/different", workspaceKey: "/different" }),
+    /does not match the session workspace/,
+  );
+});
+
 test("independent worktree admission and cold restore require the chat alias and neutral owner", async () => {
   const independent = { ...binding, taskId: undefined, ownerRef: { kind: "worktree" as const, worktreeId: "independent" } };
   const context = { requestClient: async () => independent } as unknown as LCodeProtocolAgentServerContext;

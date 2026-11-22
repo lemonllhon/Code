@@ -6,6 +6,44 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 const createId = "create-project-dialog";
 const rowAt = (dialog, path) => dialog.locator(`[data-project-member="${path}"]`);
 
+test(
+  "two combinations can be created with the same main folder on a narrow screen",
+  { timeout: 180000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/project-form.html`);
+    for (const name of ["组合 Alpha", "组合 Beta"]) {
+      await page.getByRole("button", { name: "新建项目", exact: true }).click();
+      const dialog = page.getByTestId(createId);
+      await dialog.getByRole("button", { name: "从已有项目选择" }).click();
+      await dialog.getByRole("button", { name: "网站项目 · repo" }).click();
+      await dialog.getByTestId("create-project-add-folder").click();
+      await dialog.getByLabel("项目名称", { exact: true }).fill(name);
+      await dialog.getByRole("status").filter({ hasText: "网站项目" }).waitFor();
+      await dialog.getByRole("button", { name: "创建项目组合" }).click();
+      await dialog.waitFor({ state: "hidden" });
+    }
+    await page.reload();
+    const projects = await page.evaluate(
+      () => globalThis.__sidebarOrganization.settings().projectDefinitions.projects,
+    );
+    assert.equal(projects.length, 3);
+    assert.deepEqual(
+      projects
+        .filter((project) => project.baseProjectId === "initial")
+        .map(({ name, sourceFolderPaths }) => [name, sourceFolderPaths]),
+      [
+        ["组合 Beta", ["/fixture/repo", "/fixture/backend"]],
+        ["组合 Alpha", ["/fixture/repo", "/fixture/frontend"]],
+      ],
+    );
+    for (const name of ["网站项目", "组合 Alpha", "组合 Beta"]) {
+      await page.getByRole("button", { name, exact: true }).waitFor();
+    }
+  },
+);
+
 async function editPurpose(dialog, path, english = false) {
   const row = rowAt(dialog, path);
   await row.getByRole("button", { name: /用途和说明|Purpose/ }).click();

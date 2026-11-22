@@ -1,6 +1,6 @@
 import { pendingCommandRegistry } from "@/v4/pendingCommandRegistry.js";
 import { discardComposerAttachmentScope } from "@/store/composerAttachmentUploadStore.js";
-import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
+import { draftExecutionKey, useDraftExecutionStore } from "@/store/draftExecutionStore.js";
 /* eslint-disable max-lines -- Root workspace action hook 集中编排项目、远程和 conversation 入口；合并期保持动作边界完整，后续按领域拆分。 */
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -8,6 +8,9 @@ import {
   createLocalProject,
   createUuid,
   isSameLocalProjectPath,
+  findProjectDefinition,
+  projectCombinationId,
+  isProjectCombinationId,
   projectDefinitionSchema,
   type AppSettings,
   type IPlatformService,
@@ -32,6 +35,7 @@ import { useConversationWorkspaceActions } from "@/root/useConversationWorkspace
 import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
 import {
   isWorkspaceReadOnly,
+  isWorkspaceTab,
   type TabStore,
   type TabStoreState,
   type WorkspaceTabOptions,
@@ -49,7 +53,7 @@ import { submitSidebarOrganization } from "@/hooks/sidebarOrganizationCommands.j
 import {
   readV4ComposerDraft,
   persistV4ComposerDraft,
-  V4_DRAFT_SCOPE_ROOT,
+  composerDraftScopeId,
 } from "@/v4/composer/composerDraftStore.js";
 
 interface OpenRemoteConnectionPreference {
@@ -61,6 +65,7 @@ interface OpenRemoteConnectionPreference {
 interface NewTaskTargetResolution {
   workspacePath: string;
   workspaceIdentity: string | null;
+  localProjectId?: string;
 }
 
 /**
@@ -77,6 +82,7 @@ function resolveNewTaskTargetFromRequest(
     return {
       workspacePath: targetWorkspace.workspacePath,
       workspaceIdentity: targetWorkspace.workspaceIdentity ?? null,
+      localProjectId: targetWorkspace.localProjectId,
     };
   }
   const fallback = resolveFallback();
@@ -236,21 +242,24 @@ export function useRootWorkspaceActions({
         return;
       }
 
-      if (
-        !focusWorkspace(
-          newTaskTarget.workspacePath,
-          newTaskTarget.workspaceIdentity
-            ? { workspaceIdentity: newTaskTarget.workspaceIdentity }
-            : undefined,
-        )
-      ) {
-        addTab(
-          newTaskTarget.workspacePath,
-          newTaskTarget.workspaceIdentity
-            ? { workspaceIdentity: newTaskTarget.workspaceIdentity }
-            : undefined,
-        );
-      }
+      const usesActiveProject =
+        !(typeof request === "object" && request.targetWorkspace) &&
+        newTaskTarget.workspacePath === state.activeWorkspacePath &&
+        newTaskTarget.workspaceIdentity === state.activeWorkspaceIdentity;
+      const activeTab = state.tabs.find(
+        (tab) => isWorkspaceTab(tab) && tab.id === state.activeTabId,
+      );
+      const localProjectId =
+        newTaskTarget.localProjectId ??
+        (usesActiveProject && activeTab && isWorkspaceTab(activeTab)
+          ? activeTab.localProjectId
+          : undefined);
+      const tabOptions = {
+        workspaceIdentity: newTaskTarget.workspaceIdentity ?? undefined,
+        localProjectId,
+      };
+      if (!focusWorkspace(newTaskTarget.workspacePath, tabOptions))
+        addTab(newTaskTarget.workspacePath, tabOptions);
 
       setWorkspaceActionError(null);
       const provider = typeof request === "string" ? request : request?.provider;
@@ -267,7 +276,9 @@ export function useRootWorkspaceActions({
       // group / paneLayout 中继续拆一个 draft；目标 workspace 取 focused pane。
       useWorkbenchGroupStore.getState().deactivateActiveGroup();
       usePaneLayoutStore.getState().resetToPrimaryPane();
-      const draftScope = newTaskTarget.workspaceIdentity?.trim() || newTaskTarget.workspacePath;
+      const workspaceKey = newTaskTarget.workspaceIdentity?.trim() || newTaskTarget.workspacePath;
+      const draftScope = draftExecutionKey(workspaceKey, localProjectId);
+      const draftRootScopeId = composerDraftScopeId(localProjectId);
       const executionDraft = useDraftExecutionStore.getState().drafts[draftScope];
       const hasAcceptedCreation = Boolean(
         executionDraft?.requestId ||
@@ -277,17 +288,17 @@ export function useRootWorkspaceActions({
             .some((entry) => entry.commandId === executionDraft.creationEnvelope?.commandId)),
       );
       if (!hasAcceptedCreation) {
-        discardComposerAttachmentScope(`${draftScope}\0${V4_DRAFT_SCOPE_ROOT}`);
+        discardComposerAttachmentScope(`${workspaceKey}\0${draftRootScopeId}`);
         // 原先重复新建只 focus 同一草稿，图片和旧正文一直留在输入框，表现为按钮无效。
         persistV4ComposerDraft(
           newTaskTarget.workspacePath,
           newTaskTarget.workspaceIdentity ?? undefined,
-          V4_DRAFT_SCOPE_ROOT,
+          draftRootScopeId,
           {
             ...readV4ComposerDraft(
               newTaskTarget.workspacePath,
               newTaskTarget.workspaceIdentity ?? undefined,
-              V4_DRAFT_SCOPE_ROOT,
+              draftRootScopeId,
             ),
             text: "",
             editorStateJson: undefined,
@@ -331,7 +342,7 @@ export function useRootWorkspaceActions({
         persistV4ComposerDraft(
           newTaskTarget.workspacePath,
           newTaskTarget.workspaceIdentity ?? undefined,
-          V4_DRAFT_SCOPE_ROOT,
+          draftRootScopeId,
           {
             text: initialPrompt,
             ...(initialPromptMention ? { mention: initialPromptMention } : {}),
@@ -465,7 +476,9 @@ export function useRootWorkspaceActions({
             "show",
           );
         // 桌面端：检查是否已有其他窗口打开了该目录，如果是则激活该窗口对应 tab
-        const result = await platform.activateOrSetWorkspace(path);
+        const result = isProjectCombinationId(tabOptions?.localProjectId)
+          ? { activated: false }
+          : await platform.activateOrSetWorkspace(path);
         if (result.activated) {
           logger.info("[Root] 目录已在其他窗口打开，已激活该窗口对应 tab，跳过重复打开");
           return;
@@ -567,27 +580,44 @@ export function useRootWorkspaceActions({
       }
       const settings = await services.settingService.get();
       // 中文依据：新建表单的目录用途必须随同一次项目命令保存，不能在创建后再补写而丢失元数据。
+      const projects = settings.projectDefinitions?.projects ?? settings.localProjects;
+      const intentId = request.projectId ?? createUuid();
+      const localProject = createLocalProject({
+        id: intentId,
+        name: request.name,
+        sourceFolderPaths: request.sourceFolderPaths,
+      });
+      const conflictingProject = findProjectDefinition(
+        projects,
+        localProject.primaryFolderPath,
+        request.workspaceIdentity,
+      );
+      // 同目录项目的重试先认稳定 ID，避免主项目隐藏状态改变后把重试改送到另一条创建路径。
+      const existingCombination = settings.projectDefinitions?.projects.find(
+        (item) => item.id === projectCombinationId(intentId),
+      );
+      const baseProjectId =
+        existingCombination?.baseProjectId ??
+        (request.allowSharedPrimary && conflictingProject?.id !== intentId
+          ? conflictingProject?.id
+          : undefined);
+      // 同源 Windows 目录可能使用不同大小写或斜杠，组合复用已登记的真实路由路径。
+      const anchorPath = baseProjectId && conflictingProject?.primaryFolderPath;
       const project = projectDefinitionSchema.parse({
-        ...createLocalProject({
-          id: request.projectId ?? createUuid(),
-          name: request.name,
-          sourceFolderPaths: request.sourceFolderPaths,
+        ...localProject,
+        id: baseProjectId ? projectCombinationId(intentId) : intentId,
+        ...(anchorPath && {
+          primaryFolderPath: anchorPath,
+          sourceFolderPaths: [anchorPath, ...localProject.sourceFolderPaths.slice(1)],
         }),
         workspaceIdentity: request.workspaceIdentity,
+        baseProjectId,
         primaryMemberId: request.primaryMemberId,
         description: request.description,
         members: request.members,
       });
-      const conflictingProject = (
-        settings.projectDefinitions?.projects ?? settings.localProjects
-      ).find(
-        (candidate) =>
-          ("workspaceIdentity" in candidate ? candidate.workspaceIdentity : undefined) ===
-            project.workspaceIdentity &&
-          isSameLocalProjectPath(candidate.primaryFolderPath, project.primaryFolderPath),
-      );
       // 已保存但未打开的项目仍有效，不能根据窗口 tab 自动删除并替换它。
-      if (conflictingProject && conflictingProject.id !== request.projectId) {
+      if (!baseProjectId && conflictingProject && conflictingProject.id !== project.id) {
         if (conflictingProject.sidebarHiddenAt && !conflictingProject.archivedAt) {
           await submitProjectNavigation(
             { get: services.settingService.get, mutateProject },
@@ -618,11 +648,7 @@ export function useRootWorkspaceActions({
         if (!snapshot.sections.some((section) => section.id === request.sidebarSectionId))
           throw new Error(intl.formatMessage({ id: "git.repositoryWizard.groupUnavailable" }));
       }
-      const registered = conflictingProject
-        ? (settings.projectDefinitions?.projects.find(
-            (item) => item.id === conflictingProject.id,
-          ) ?? conflictingProject)
-        : undefined;
+      const registered = projects.find((item) => item.id === project.id);
       const revised =
         registered &&
         (registered.name !== project.name ||

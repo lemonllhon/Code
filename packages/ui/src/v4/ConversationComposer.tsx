@@ -393,6 +393,7 @@ interface ConversationComposerProps {
   snapshot: ConversationSnapshot | null;
   /** 草稿 scope（sessionId；draft 态 null → "__draft__" scope）。 */
   sessionId?: string | null;
+  draftRootScopeId?: string;
   /** Skill catalog authority；草稿预热完成后为 prewarmSessionId，不改变 task/draft 身份。 */
   skillCatalogSessionId?: string | null;
   /** draft 态无 snapshot，但仍可 createSession 首发。 */
@@ -535,6 +536,7 @@ function ConversationComposerImpl({
   predictionLiveUpdate = false,
   snapshot,
   sessionId = null,
+  draftRootScopeId = V4_DRAFT_SCOPE_ROOT,
   skillCatalogSessionId = sessionId,
   draftMode = false,
   queueStatusBarContainer,
@@ -604,7 +606,7 @@ function ConversationComposerImpl({
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
     ...(remoteSessionId ? { remoteSessionId } : {}),
   });
-  const draftScopeId = sessionId ?? V4_DRAFT_SCOPE_ROOT;
+  const draftScopeId = sessionId ?? draftRootScopeId;
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
   const draftResetVersion = useLCodeSessionStore(
     (state) => state.getWorkspaceState(workspacePath, workspaceIdentity).draftResetVersion ?? 0,
@@ -1173,7 +1175,7 @@ function ConversationComposerImpl({
       if (suppressDraftPersistRef.current) return;
       // 新任务可能先卸载旧编辑器；旧 debounce / unmount 写回不得覆盖新草稿。
       if (
-        scopeId === V4_DRAFT_SCOPE_ROOT &&
+        scopeId === draftRootScopeId &&
         (useLCodeSessionStore.getState().getWorkspaceState(workspacePath, workspaceIdentity)
           .draftResetVersion ?? 0) !== renderedDraftResetRef.current
       )
@@ -1403,8 +1405,8 @@ function ConversationComposerImpl({
       }
       const previousDraft = snapshotDraftOfEditor();
       const shouldTransferDraft =
-        previousTarget.scopeId === V4_DRAFT_SCOPE_ROOT &&
-        draftScopeId === V4_DRAFT_SCOPE_ROOT &&
+        previousTarget.scopeId === draftRootScopeId &&
+        draftScopeId === draftRootScopeId &&
         consumeV4ComposerDraftWorkspaceTransferRequest({
           sourceWorkspacePath: previousTarget.workspacePath,
           sourceWorkspaceIdentity: previousTarget.workspaceIdentity,
@@ -1447,7 +1449,7 @@ function ConversationComposerImpl({
     const applyDraft = () => {
       // 旧恢复帧可能晚于 New task；按真实 reset 版本拒绝写入新草稿。
       if (
-        draftScopeId === V4_DRAFT_SCOPE_ROOT &&
+        draftScopeId === draftRootScopeId &&
         (useLCodeSessionStore.getState().getWorkspaceState(workspacePath, workspaceIdentity)
           .draftResetVersion ?? 0) !== resetAtRestore
       )

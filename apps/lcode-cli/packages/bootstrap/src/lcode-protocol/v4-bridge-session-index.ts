@@ -131,6 +131,7 @@ export function createV4SessionIndexHost(
       return {
         createdAt: record.createdAt,
         lastActivityAt: record.updatedAt,
+        projectCombinationId: record.workspace.projectCombinationId,
         ...(record.workspace.executionBindingId
           ? { executionBindingId: record.workspace.executionBindingId }
           : {}),
@@ -246,6 +247,9 @@ function createStoredSessionSummaryReader(context: LCodeProtocolAgentServerConte
           return {
             sessionId: String(session.id),
             workspaceId,
+            ...(binding.success && binding.data.projectCombinationId
+              ? { projectCombinationId: binding.data.projectCombinationId }
+              : {}),
             ...(binding.success && binding.data.executionBindingId
               ? { executionBindingId: binding.data.executionBindingId }
               : {}),

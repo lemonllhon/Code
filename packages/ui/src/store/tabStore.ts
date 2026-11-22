@@ -8,6 +8,7 @@
 import { create } from "zustand";
 import {
   createUuid,
+  isProjectCombinationId,
   type RemoteTarget,
   type TabId,
   type TabState,
@@ -126,7 +127,10 @@ export interface TabStoreState {
   /** 打开设置标签页（窗口内唯一） */
   openSettingsTab: () => void;
   /** 通过 workspace 路径激活 tab（跨窗口 focus 用），返回是否找到 */
-  activateTabByPath: (path: string, options?: { workspaceIdentity?: string }) => boolean;
+  activateTabByPath: (
+    path: string,
+    options?: { workspaceIdentity?: string; localProjectId?: string },
+  ) => boolean;
   /** 切换 workspace 的展开/收起态 */
   toggleWorkspaceExpanded: (path: string) => void;
   /** 展开当前任务区里的全部 workspace */
@@ -553,6 +557,12 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
         if (!isWorkspaceTab(currentTab) || currentTab.workspacePath !== path) {
           return false;
         }
+        if (
+          (isProjectCombinationId(currentTab.localProjectId) ||
+            isProjectCombinationId(options?.localProjectId)) &&
+          currentTab.localProjectId !== options?.localProjectId
+        )
+          return false;
 
         if (options?.workspaceIdentity) {
           return currentTab.workspaceIdentity === options.workspaceIdentity;
@@ -586,6 +596,7 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
           remoteTarget: normalized.remoteTarget,
           workspaceIdentity: normalized.workspaceIdentity,
           workspacePurpose: normalized.workspacePurpose,
+          localProjectId: normalized.localProjectId,
           availability: normalized.availability,
         });
       });
@@ -619,6 +630,7 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
             workspaceIdentity: normalized.workspaceIdentity,
             localWorkspacePath: normalized.localWorkspacePath,
             workspacePurpose: normalized.workspacePurpose,
+            localProjectId: normalized.localProjectId,
             availability: normalized.availability,
           };
           const existing = state.tabs.find(

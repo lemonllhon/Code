@@ -107,6 +107,8 @@ export async function materializeProjectContext(
       : workspace);
   if (resolveWorkspaceKey(origin) !== resolveWorkspaceKey(next.origin))
     throw new Error("scope-mismatch: project definition belongs to another source");
+  if (workspace.projectCombinationId && next.projectId !== workspace.projectCombinationId)
+    throw new Error("scope-mismatch: project combination differs from the session workspace");
   if (
     workspace.executionBindingId &&
     next.members.some((member) => {

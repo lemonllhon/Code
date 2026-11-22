@@ -6,7 +6,7 @@ import {
   type DraftExecutionAvailability,
   type DraftExecutionLocation,
 } from "@lcode/shared";
-import type { DraftExecutionSelection } from "@/store/draftExecutionStore.js";
+import { draftExecutionKey, type DraftExecutionSelection } from "@/store/draftExecutionStore.js";
 import { useDraftExecutionSets } from "./useDraftExecutionSets.js";
 import { useWorktreeCapabilities } from "./useWorktreeCapabilities.js";
 
@@ -105,6 +105,7 @@ export function useDraftExecutionResolution({
       ? "project"
       : "global";
   return {
+    draftScope: draftExecutionKey(workspaceIdentity?.trim() || workspacePath, projectId),
     mode: decision.mode,
     status,
     source,

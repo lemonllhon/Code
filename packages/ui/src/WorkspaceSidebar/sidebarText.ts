@@ -9,6 +9,10 @@ const labels = {
     "将永久删除此项目的记录及全部会话（包括置顶、归档和隐藏的历史），无法恢复。磁盘上的源码目录会保留。请先停止正在运行的会话。远程连接已关闭时将自动重连，连接成功后执行删除。",
     "Permanently deletes this project and all its chats, including pinned, archived and hidden history. This cannot be undone. Source folders on disk are kept. Stop running chats first. Closed remote connections are reconnected before deletion.",
   ],
+  deleteSharedProject: [
+    "这个工作区由多个项目共用。请使用「从侧栏移除」保留共享会话。",
+    "Several projects share this workspace. Remove the project from the sidebar to keep the shared conversations.",
+  ],
   deleteProjectOffline: [
     "无法连接原远程项目，尚未执行永久删除。请检查连接后重试。",
     "Could not connect to the original remote project. Permanent deletion has not started. Check the connection and retry.",

@@ -57,6 +57,7 @@ export function buildProjectContextSnapshot(
   workspace: {
     workspacePath: string;
     workspaceIdentity?: string;
+    projectCombinationId?: string;
     originWorkspacePath?: string;
     originWorkspaceIdentity?: string;
     executionBindingId?: string;
@@ -92,7 +93,15 @@ export function buildProjectContextSnapshot(
           candidate.id === workspace.executionSetRef!.projectId &&
           environment(candidate.workspaceIdentity) === environment(origin.workspaceIdentity),
       )
-    : findProjectDefinition(projects, origin.workspacePath, origin.workspaceIdentity);
+    : findProjectDefinition(
+        projects,
+        origin.workspacePath,
+        origin.workspaceIdentity,
+        workspace.projectCombinationId,
+      );
+  // 显式组合无法解析时需在准入前报错，否则会按无项目范围执行。
+  if (!project && workspace.projectCombinationId)
+    throw new Error("The session's project combination is unavailable for this workspace");
   if (!project) return null;
   return projectContextForDefinition(project, origin);
 }

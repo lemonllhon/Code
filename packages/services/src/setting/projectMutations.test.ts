@@ -8,6 +8,9 @@ import { applyProjectMutation } from "./projectMutations.js";
 import {
   appSettingsSchema,
   projectDefinitionKey,
+  findProjectDefinition,
+  projectCombinationId,
+  buildProjectContextSnapshot,
   buildRemoteWorkspaceIdentity,
   projectMemberKey,
 } from "@lcode/shared";
@@ -308,6 +311,83 @@ test("remote definitions with identical paths retain separate identities and loc
   } finally {
     if (previous === undefined) delete process.env.LCODE_DESKTOP_HOME_DIR;
     else process.env.LCODE_DESKTOP_HOME_DIR = previous;
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("independent combinations can share a base project and preserve its path fallback", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "project-combinations-"));
+  try {
+    const [basePath, firstPath, secondPath] = (await Promise.all(
+      (["base", "first", "second"] as const).map(async (name) => {
+        const path = join(directory, name);
+        await mkdir(path);
+        return path;
+      }),
+    )) as [string, string, string];
+    let settings = appSettingsSchema.parse({});
+    const create = async (id: string, paths: string[], baseProjectId?: string) => {
+      const mutation = {
+        type: "save" as const,
+        projectId: id,
+        operationId: id,
+        expectedRevision: null,
+        project: {
+          id,
+          name: id,
+          primaryFolderPath: paths[0]!,
+          sourceFolderPaths: paths,
+          baseProjectId,
+        },
+      };
+      const { next, result } = await applyProjectMutation(settings, mutation);
+      assert.equal(result.status, "applied", result.reason);
+      settings = appSettingsSchema.parse(next);
+      assert.deepEqual(await applyProjectMutation(settings, mutation), { result });
+    };
+    const first = projectCombinationId("first");
+    const second = projectCombinationId("second");
+    await create("main", [basePath]);
+    await create(first, [basePath, firstPath], "main");
+    await create(second, [basePath, secondPath], "main");
+    assert.deepEqual(
+      settings.localProjects.map(({ id }) => id),
+      ["main"],
+    );
+    const projects = settings.projectDefinitions!.projects;
+    assert.equal(findProjectDefinition(projects, basePath)?.id, "main");
+    assert.deepEqual(
+      findProjectDefinition(projects, basePath, undefined, first)?.sourceFolderPaths,
+      [basePath, firstPath],
+    );
+    assert.deepEqual(
+      findProjectDefinition(projects, basePath, undefined, second)?.sourceFolderPaths,
+      [basePath, secondPath],
+    );
+    assert.equal(findProjectDefinition(projects, firstPath, undefined, first), undefined);
+    assert.deepEqual(
+      buildProjectContextSnapshot(settings, {
+        workspacePath: basePath,
+        projectCombinationId: first,
+      })?.members.map((member) => member.workspacePath),
+      [basePath, firstPath],
+    );
+    assert.deepEqual(
+      buildProjectContextSnapshot(settings, {
+        workspacePath: basePath,
+        projectCombinationId: second,
+      })?.members.map((member) => member.workspacePath),
+      [basePath, secondPath],
+    );
+    assert.throws(
+      () =>
+        buildProjectContextSnapshot(settings, {
+          workspacePath: firstPath,
+          projectCombinationId: second,
+        }),
+      /unavailable for this workspace/,
+    );
+  } finally {
     await rm(directory, { recursive: true, force: true });
   }
 });

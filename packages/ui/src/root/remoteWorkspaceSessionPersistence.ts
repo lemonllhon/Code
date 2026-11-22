@@ -1,5 +1,5 @@
 import type { AppSettings, RemoteWorkspaceSessionEntry } from "@lcode/shared";
-import { resolveStartupLocalWorkspaceSessionIndex } from "@lcode/shared";
+import { isProjectCombinationId, resolveStartupLocalWorkspaceSessionIndex } from "@lcode/shared";
 import {
   buildPersistedWorkspaceSessionEntries,
   buildRemoteWorkspaceSessionEntryMap,
@@ -19,7 +19,10 @@ function getRestorableWorkspaceKey(tab: string | RestorableWorkspaceTab): string
   if (typeof tab === "string") {
     return tab;
   }
-  return tab.workspaceIdentity?.trim() || tab.workspacePath;
+  const scope = tab.workspaceIdentity?.trim() || tab.workspacePath;
+  return isProjectCombinationId(tab.localProjectId)
+    ? JSON.stringify([scope, tab.localProjectId])
+    : scope;
 }
 
 export function buildRemoteWorkspacePersistPatch(
@@ -40,8 +43,8 @@ export function buildRemoteWorkspacePersistPatch(
     (entry) => !serializedRemoteWorkspaceKeys.has(buildWorkspaceSessionKey(entry)),
   );
   const workspaceTabs = state.tabs.filter((tab) => tab.kind === "workspace");
-  const activeIndex = state.activeWorkspacePath
-    ? workspaceTabs.findIndex((tab) => tab.workspacePath === state.activeWorkspacePath)
+  const activeIndex = state.activeTabId
+    ? workspaceTabs.findIndex((tab) => tab.id === state.activeTabId)
     : 0;
 
   return {
@@ -109,7 +112,8 @@ export function restorePersistedRemoteWorkspaceSessions({
         continue;
       }
 
-      if (seenLocalWorkspacePaths.has(persistedEntry.workspacePath)) {
+      const localKey = getRestorableWorkspaceKey(persistedEntry);
+      if (seenLocalWorkspacePaths.has(localKey)) {
         logger.warn("[Root] 跳过重复的本地 workspace 恢复", {
           workspacePath: persistedEntry.workspacePath,
         });
@@ -136,7 +140,7 @@ export function restorePersistedRemoteWorkspaceSessions({
             }
           : persistedEntry.workspacePath,
       );
-      seenLocalWorkspacePaths.add(persistedEntry.workspacePath);
+      seenLocalWorkspacePaths.add(localKey);
       const restoredIndex = restoredTabs.length - 1;
       if (isConversationWorkspace) {
         canonicalConversationRestoredIndex = restoredIndex;
@@ -151,7 +155,7 @@ export function restorePersistedRemoteWorkspaceSessions({
     }
 
     const workspaceIdentity = resolveRemoteWorkspaceSessionIdentity(persistedEntry);
-    const workspaceKey = workspaceIdentity?.trim() || persistedEntry.workspacePath;
+    const workspaceKey = getRestorableWorkspaceKey({ ...persistedEntry, workspaceIdentity });
     if (seenRemoteWorkspaceKeys.has(workspaceKey)) {
       logger.warn("[Root] 跳过身份冲突的远程 workspace 恢复", {
         workspacePath: persistedEntry.workspacePath,
@@ -173,6 +177,7 @@ export function restorePersistedRemoteWorkspaceSessions({
       workspacePath: persistedEntry.workspacePath,
       remoteTarget: persistedEntry.target,
       workspaceIdentity,
+      localProjectId: persistedEntry.localProjectId,
     });
     seenRemoteWorkspaceKeys.add(workspaceKey);
   }
@@ -205,10 +210,7 @@ export function restorePersistedRemoteWorkspaceSessions({
             const startupActiveStillOpen = tabStoreApi
               .getState()
               .tabs.filter(isWorkspaceTab)
-              .some(
-                (tab) =>
-                  (tab.workspaceIdentity?.trim() || tab.workspacePath) === activeWorkspaceKey,
-              );
+              .some((tab) => getRestorableWorkspaceKey(tab) === activeWorkspaceKey);
             // active-first 保存的是旧 settings 快照；idle callback 前用户若关闭 active tab，
             // 直接 complete 会把它从旧快照复活。关闭属于本窗口新意图，补齐时必须排除该 identity。
             const tabsToComplete = startupActiveStillOpen

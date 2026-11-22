@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import {
   buildRemoteWorkspaceIdentity,
   findProjectDefinition,
+  isProjectCombinationId,
   type AppSettings,
   type ProjectDefinition,
 } from "@lcode/shared";
@@ -27,7 +28,10 @@ export type SessionConfigurationProject = Pick<
 >;
 
 export const sessionConfigurationProjectKey = (project: SessionConfigurationProject) =>
-  JSON.stringify([project.workspaceIdentity?.trim() || project.workspacePath]);
+  JSON.stringify([
+    project.workspaceIdentity?.trim() || project.workspacePath,
+    ...(isProjectCombinationId(project.localProjectId) ? [project.localProjectId] : []),
+  ]);
 
 /** 只派生配置 scope；连接和设置的所有权仍属于原注册表与服务。 */
 export function resolveSessionConfigurationProjects({
@@ -97,7 +101,12 @@ export function resolveSessionConfigurationProjects({
     if (tab.workspacePurpose === "conversation") continue;
     const local =
       !tab.workspaceIdentity && !tab.remoteTarget && !tab.remoteSessionId
-        ? settings?.localProjects?.find((item) => item.primaryFolderPath === tab.workspacePath)
+        ? findProjectDefinition(
+            settings?.projectDefinitions?.projects ?? settings?.localProjects ?? [],
+            tab.workspacePath,
+            undefined,
+            tab.localProjectId,
+          )
         : undefined;
     add({ ...tab, label: local?.name || tab.label });
   }
@@ -110,6 +119,7 @@ export function resolveSessionConfigurationProjects({
       settings?.projectDefinitions?.projects ?? settings?.localProjects ?? [],
       project.workspacePath,
       project.workspaceIdentity,
+      isProjectCombinationId(project.localProjectId) ? project.localProjectId : undefined,
     );
     const normalized = definition
       ? { ...project, label: definition.name, localProjectId: definition.id }

@@ -984,14 +984,16 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       targetWorkspaceIdentity?: string,
       targetRemoteSessionId?: string,
       expectedUnreadAt?: number,
+      localProjectId?: string,
     ) => {
       {
         const workspaceResult = ensureTaskNavigationWorkspace({
           workspacePath: targetWorkspacePath,
           workspaceIdentity: targetWorkspaceIdentity,
-          activateTabByPath: tabStoreApi.getState().activateTabByPath,
+          activateTabByPath: (path, options) =>
+            tabStoreApi.getState().activateTabByPath(path, { ...options, localProjectId }),
           addLocalWorkspaceTab: (workspacePath) => {
-            tabStoreApi.getState().addTab(workspacePath);
+            tabStoreApi.getState().addTab(workspacePath, { localProjectId });
           },
         });
         if (!workspaceResult.accepted) {
@@ -1028,11 +1030,13 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       }
       // 只有目标 workspace 已经激活或补开成功后才关闭 Automations，避免失败时看起来像跳转成功。
       showChatMainView();
-      if (typeof expectedUnreadAt === "number") {
-        handleSelectTask(targetWorkspacePath, taskId, targetWorkspaceIdentity, expectedUnreadAt);
-      } else {
-        handleSelectTask(targetWorkspacePath, taskId, targetWorkspaceIdentity);
-      }
+      handleSelectTask(
+        targetWorkspacePath,
+        taskId,
+        targetWorkspaceIdentity,
+        expectedUnreadAt,
+        localProjectId,
+      );
       closeNarrowSidebarAfterNavigation();
     },
     [

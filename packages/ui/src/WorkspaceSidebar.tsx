@@ -20,7 +20,7 @@ import type { RemoteConnectionLogEntry } from "@/hooks/useRemoteConnectionLogs.j
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
 import { WorkspaceFileTree } from "@/WorkspaceFileTree.js";
 import { WorkspaceSidebarFooter } from "@/WorkspaceSidebarFooter.js";
-import type { CreateTaskRequest } from "@/app-shell/types.js";
+import type { CreateTaskRequest, SelectSidebarTask, WorkspaceShellLayoutProps } from "@/app-shell/types.js";
 import { resolveWorktreeFileTarget } from "./worktreeFileTarget.js";
 import { cn } from "@/components/lib/utils.js";
 import { SidebarOrganizationProvider } from "@/hooks/useSidebarOrganization.js";
@@ -97,14 +97,8 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   executionBinding?: import("@lcode/services").WorktreeBinding;
   workspaceRemoteSessionId?: string;
   activePreviewPath?: string | null;
-  onSelectTask: (
-    targetWorkspacePath: string,
-    taskId: string,
-    targetWorkspaceIdentity?: string,
-    targetRemoteSessionId?: string,
-    expectedUnreadAt?: number,
-  ) => void;
-  onStartDraftInWorkspace: (targetWorkspacePath: string, targetWorkspaceIdentity?: string) => void;
+  onSelectTask: SelectSidebarTask;
+  onStartDraftInWorkspace: WorkspaceShellLayoutProps["handleStartDraftInWorkspace"];
   onOpenCodeViewer?: (source: CodeViewerSource) => void;
   onOpenBrowserUrl?: (url: string) => void;
   fileTreeOpenRequest?: SidebarFileTreeOpenRequest | null;

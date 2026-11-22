@@ -229,7 +229,7 @@ export async function restoreProtocolExecution(
   });
   const entry = entries?.at(-1);
   if (!entry) {
-    if (input.workspace.executionBindingId || input.workspace.executionSetRef)
+    if (input.workspace.executionBindingId || input.workspace.executionSetRef || input.workspace.projectCombinationId)
       throw new Error("Worktree binding reference is missing from session storage");
     return { workspace: input.workspace, mcpServers: input.mcpServers };
   }
@@ -242,6 +242,14 @@ export async function restoreProtocolExecution(
       input.persistedWorkspace,
       input.mcpServers,
     );
+  if (reference.projectCombinationId && !reference.executionBindingId) {
+    if (
+      reference.workspaceKey !== input.persistedWorkspace.workspaceKey ||
+      reference.workspacePath !== input.persistedWorkspace.workspacePath
+    )
+      throw new Error("Stored project combination does not match the session workspace");
+    return { workspace: reference, mcpServers: input.mcpServers };
+  }
   if (!reference.executionBindingId || !reference.originWorkspacePath)
     throw new Error("Invalid persisted worktree binding reference");
   if (
@@ -375,6 +383,7 @@ export async function restoreProtocolExecution(
     ...bindingWorkspace({ ...binding, environmentRef: reference.environmentRef }),
     ...(reference.bindingOwnerTaskId ? { bindingOwnerTaskId: reference.bindingOwnerTaskId } : {}),
     ...(reference.bindingReuse ? { bindingReuse: reference.bindingReuse } : {}),
+    ...(reference.projectCombinationId ? { projectCombinationId: reference.projectCombinationId } : {}),
     ...(reference.independentWorktree ? { independentWorktree: true } : {}),
     ...(reference.executionSetMember ? { executionSetMember: reference.executionSetMember } : {}),
     ...(reference.remoteSessionId ? { remoteSessionId: reference.remoteSessionId } : {}),

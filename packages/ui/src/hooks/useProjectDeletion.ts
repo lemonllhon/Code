@@ -3,6 +3,8 @@ import {
   buildRemoteWorkspaceIdentity,
   createUuid,
   findProjectDefinition,
+  isProjectCombinationId,
+  projectDefinitionKey,
   sidebarEntryKey,
   type LocalProjectRemoveRequest,
 } from "@lcode/shared";
@@ -101,6 +103,17 @@ export function useProjectDeletion(
         scope.workspaceIdentity,
         target.localProjectId,
       );
+      // 旧永久删除命令按真实目录清理整个任务桶。共享目录时必须保留其它项目的会话。
+      if (
+        isProjectCombinationId(target.localProjectId) ||
+        (project &&
+          settings.projectDefinitions?.projects.some(
+            (other) =>
+              other.id !== project.id &&
+              projectDefinitionKey(other) === projectDefinitionKey(project),
+          ))
+      )
+        throw new Error(text("deleteSharedProject"));
       if (typeof services.lcodeTaskService.deleteWorkspaceTasks !== "function")
         throw new Error(text("deleteProjectUpgrade"));
       await services.lcodeTaskService.deleteWorkspaceTasks(scope);

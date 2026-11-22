@@ -432,7 +432,7 @@ export function buildPersistedWorkspaceSessionEntries(
         return entries;
       }
 
-      entries.push(remoteEntry);
+      entries.push({ ...remoteEntry, localProjectId: tab.localProjectId });
       return entries;
     }
 

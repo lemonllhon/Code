@@ -99,6 +99,7 @@ export interface V4GatewayHost {
     parentSessionId?: string;
     executionBindingId?: string;
     executionSetRef?: import("@lcode/shared").ExecutionSetRef;
+    projectCombinationId?: SessionSummary["projectCombinationId"];
     executionSetMember?: import("@lcode/shared").LCodeWorkspaceRef["executionSetMember"];
   } | null;
   /**

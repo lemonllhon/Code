@@ -12,7 +12,8 @@ import { useTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceTab, type WorkspaceTabState } from "@/store/tabStore.js";
 import { buildWorkspaceProjectMenuTabs } from "@/workspaceProjectMenu.js";
 import { isWorktreeSidebarWorkspace } from "@/lib/worktreeSidebar.js";
-import { scopeKey } from "@/WorkspaceSidebar/sidebarReferences.js";
+import { scopeKey, projectRef } from "@/WorkspaceSidebar/sidebarReferences.js";
+import { isSameWorkspaceTab } from "@/store/tabWorkspaceIdentity.js";
 export function useUnifiedSidebarSources() {
   const organization = useSidebarOrganization()!;
   const base = useBaseWorkspaceServices();
@@ -38,16 +39,13 @@ export function useUnifiedSidebarSources() {
       localProjects: settings?.projectDefinitions?.projects ?? settings?.localProjects ?? [],
       workspaceTabs: projects,
       includeArchived: true,
-    }).map(
-      (project): WorkspaceTabState => ({
-        ...workspaceTabs.find((tab) => scopeKey(tab) === scopeKey(project)),
-        ...project,
-        kind: "workspace",
-        id:
-          workspaceTabs.find((tab) => scopeKey(tab) === scopeKey(project))?.id ??
-          `sidebar:${scopeKey(project)}`,
-      }),
-    );
+    }).map((project): WorkspaceTabState => {
+      const opened = workspaceTabs.find((tab) =>
+        isSameWorkspaceTab(tab, project.workspacePath, project),
+      );
+      const tab = { ...opened, ...project, kind: "workspace" as const, id: "" };
+      return { ...tab, id: opened?.id ?? `sidebar:${sidebarEntryKey(projectRef(tab))}` };
+    });
   }, [settings, workspaceTabs, sessionsById, sessionIdByWorkspaceIdentity]);
   const queryTabs = useMemo(
     () => [
@@ -63,18 +61,24 @@ export function useUnifiedSidebarSources() {
       ),
     [settings],
   );
-  const inactiveScopes = useMemo(
-    () =>
-      new Set(
-        (settings?.projectDefinitions?.projects ?? settings?.localProjects ?? [])
-          .filter((project) => project.archivedAt || project.sidebarHiddenAt)
-          .map(
-            (project: ProjectDefinition) =>
-              project.workspaceIdentity?.trim() || project.primaryFolderPath,
-          ),
-      ),
-    [settings],
-  );
+  const { inactiveScopes, inactiveProjectIds } = useMemo(() => {
+    const active = new Set<string>();
+    const inactive = new Set<string>();
+    const inactiveProjectIds = new Set<string>();
+    const definitions: readonly ProjectDefinition[] =
+      settings?.projectDefinitions?.projects ?? settings?.localProjects ?? [];
+    for (const project of definitions) {
+      const scope = project.workspaceIdentity?.trim() || project.primaryFolderPath;
+      if (project.archivedAt || project.sidebarHiddenAt) {
+        inactive.add(scope);
+        inactiveProjectIds.add(project.id);
+      } else active.add(scope);
+    }
+    return {
+      inactiveScopes: new Set([...inactive].filter((scope) => !active.has(scope))),
+      inactiveProjectIds,
+    };
+  }, [settings]);
   // 中文依据：catalog effect 会发布投影；过滤数组必须随事实变化才换引用，避免发布→重渲染循环。
   const activeTreeEntries = useMemo(
     () => allTrees.entries.filter((entry) => !inactiveScopes.has(scopeKey(entry.origin))),
@@ -133,8 +137,13 @@ export function useUnifiedSidebarSources() {
     [queryTabs, allTrees.entries, inactiveScopes],
   );
   const activeProjects = useMemo(
-    () => projects.filter((tab) => !inactiveScopes.has(scopeKey(tab))),
-    [projects, inactiveScopes],
+    () =>
+      projects.filter((tab) =>
+        tab.localProjectId
+          ? !inactiveProjectIds.has(tab.localProjectId)
+          : !inactiveScopes.has(scopeKey(tab)),
+      ),
+    [projects, inactiveProjectIds, inactiveScopes],
   );
   return {
     projects: activeProjects,

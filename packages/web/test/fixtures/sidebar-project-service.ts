@@ -31,9 +31,11 @@ export function createSidebarProjectCommands(
       return { status: "conflict", project: existing ?? null, reason: "Concurrent project edit" };
     const duplicate =
       request.type === "save" &&
+      !request.project.baseProjectId &&
       projects.find(
         (project) =>
           project.id !== request.projectId &&
+          !project.baseProjectId &&
           projectDefinitionKey(project) === projectDefinitionKey(request.project),
       );
     if (duplicate)
@@ -74,9 +76,7 @@ export function createSidebarProjectCommands(
     if (index >= 0) next.splice(index, 1, ...(project ? [project] : []));
     else if (project) next.unshift(project);
     settings.projectDefinitions = { version: 1, projects: next };
-    settings.localProjects = next.filter(
-      (item) => !("workspaceIdentity" in item && item.workspaceIdentity),
-    );
+    settings.localProjects = next.filter((item) => !item.workspaceIdentity && !item.baseProjectId);
     if (request.type === "remove" && !existing?.workspaceIdentity) {
       const paths =
         existing?.sourceFolderPaths ?? (request.workspace ? [request.workspace.workspacePath] : []);

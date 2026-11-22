@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isProjectCombinationId } from "./localProjects.js";
 
 const id = z.string().trim().min(1).max(4096);
 export const sidebarWorkspaceRefSchema = z.strictObject({
@@ -102,7 +103,9 @@ export function sidebarEntryKey(entry: SidebarEntryRef): string {
         ? entry.bindingId
         : entry.kind === "executionSet"
           ? entry.executionSetId
-          : "",
+          : isProjectCombinationId(entry.localProjectId)
+            ? entry.localProjectId
+            : "",
   ]);
 }
 export function emptySidebarOrganization(): SidebarOrganization {

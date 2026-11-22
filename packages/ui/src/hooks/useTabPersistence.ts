@@ -89,8 +89,8 @@ function buildRestoredRecentProjectPaths(
 
 function buildDefaultPersistPatch(state: TabStoreState): Partial<AppSettings> {
   const workspaceTabs = state.tabs.filter(isWorkspaceTab).filter((tab) => !tab.remoteSessionId);
-  const activeIndex = state.activeWorkspacePath
-    ? workspaceTabs.findIndex((tab) => tab.workspacePath === state.activeWorkspacePath)
+  const activeIndex = state.activeTabId
+    ? workspaceTabs.findIndex((tab) => tab.id === state.activeTabId)
     : 0;
 
   return {

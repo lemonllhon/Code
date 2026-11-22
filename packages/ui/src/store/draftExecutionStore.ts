@@ -1,5 +1,10 @@
 import { create } from "zustand";
+import { isProjectCombinationId } from "@lcode/shared";
 import type { CommandEnvelope } from "@lcode/shared/lcode-protocol-v4";
+
+// 草稿与失败重试属于组合，真实工作区仍按原 key 路由。
+export const draftExecutionKey = (workspaceKey: string, projectId?: string) =>
+  isProjectCombinationId(projectId) ? JSON.stringify([workspaceKey, projectId]) : workspaceKey;
 
 export interface DraftExecutionSelection {
   mode?: "local" | "worktree";

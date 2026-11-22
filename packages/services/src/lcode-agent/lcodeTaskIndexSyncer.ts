@@ -222,6 +222,7 @@ function buildBaselineMetaFromSummary(
     // 冷种子也要保留 owner 引用，不能等打开完整快照后才能正确分类成员/整组会话。
     ...(summary.executionBindingId ? { executionBindingId: summary.executionBindingId } : {}),
     ...(summary.executionSetRef ? { executionSetRef: summary.executionSetRef } : {}),
+    ...(summary.projectCombinationId ? { projectCombinationId: summary.projectCombinationId } : {}),
     ...(summary.executionSetMember ? { executionSetMember: summary.executionSetMember } : {}),
     traceId: generateTraceId(summary.sessionId),
     title: summary.title,
@@ -1837,6 +1838,9 @@ function buildMetaFromSnapshot(
   const thoughtLevelOverride = options?.thoughtLevelOverride?.trim();
   const meta: LCodeTaskMeta = {
     taskId: snapshot.session.sessionId,
+    ...(snapshot.session.workspace.projectCombinationId
+      ? { projectCombinationId: snapshot.session.workspace.projectCombinationId }
+      : {}),
     ...(snapshot.session.workspace.executionSetRef
       ? { executionSetRef: snapshot.session.workspace.executionSetRef }
       : {}),

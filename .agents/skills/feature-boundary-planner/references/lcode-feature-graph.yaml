@@ -513,6 +513,7 @@ nodes:
         编辑项目,
         编辑分区,
         多目录协作,
+        项目组合,
         前后端协作,
         协作工作集,
         executionSet,
@@ -523,6 +524,8 @@ nodes:
         空工作集删除,
       ]
     codeSeeds:
+      - file: packages/ui/src/ChatEmptyCreateProjectDialog.tsx
+        symbol: ChatEmptyCreateProjectDialog
       - file: packages/shared/src/projectDefinitions.ts
         symbol: projectMutationRequestSchema
       - file: packages/services/src/setting/projectMutations.ts

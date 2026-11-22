@@ -4,6 +4,7 @@ import {
   buildProjectContextSnapshot,
   buildRemoteWorkspaceIdentity,
   findProjectDefinition,
+  isProjectCombinationId,
   remoteDeviceAuthorityKey,
   replaceRemoteWorkspaceIdentityPath,
   resolveWorkspaceKey,
@@ -72,7 +73,14 @@ export function createProjectWorkspacePreparation(ports: PreparationPorts) {
     const settings = await ports.getSettings();
     const project = definition(settings, target);
     const frozen = project ? JSON.stringify(project) : undefined;
-    const context = project ? buildProjectContextSnapshot(settings, target) : null;
+    const context = project
+      ? buildProjectContextSnapshot(settings, {
+          ...target,
+          projectCombinationId: isProjectCombinationId(target.localProjectId)
+            ? target.localProjectId
+            : undefined,
+        })
+      : null;
     const scopes = new Map<
       string,
       { workspacePath: string; workspaceIdentity: string; deviceId?: string }

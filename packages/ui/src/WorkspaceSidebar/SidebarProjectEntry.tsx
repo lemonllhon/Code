@@ -1,5 +1,5 @@
 import type { ComponentProps, Dispatch, SetStateAction } from "react";
-import { sidebarEntryKey, type LCodeTaskMeta } from "@lcode/shared";
+import { isProjectCombinationId, sidebarEntryKey, type LCodeTaskMeta } from "@lcode/shared";
 import type { WorktreeBinding } from "@lcode/services";
 import type { SidebarWorktreesResult } from "@/hooks/useSidebarWorktrees.js";
 import type { SidebarExecutionSetsResult } from "@/hooks/useSidebarExecutionSets.js";
@@ -10,7 +10,8 @@ import { isWorktreeSidebarTask } from "@/lib/worktreeSidebar.js";
 import { taskSidebarRef } from "@/lib/sidebarOrganization.js";
 import { orderSidebarChildTasks } from "@/lib/sidebarChildOrder.js";
 import { SidebarEntryInteraction } from "./SidebarEntryInteraction.js";
-import { scopeKey, projectRef } from "./sidebarReferences.js";
+import { scopeKey, projectRef, isTaskInSidebarProject } from "./sidebarReferences.js";
+import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 import type { UnifiedSidebarTreeProps } from "./UnifiedSidebarTree.js";
 import { useSidebarText } from "./sidebarText.js";
 import { isRemoteWorkspaceTarget } from "@/lib/workspaceServiceResolver.js";
@@ -56,16 +57,29 @@ export function SidebarProjectEntry({
   const ref = projectRef(tab),
     key = sidebarEntryKey(ref),
     scope = scopeKey(tab);
+  const combinationId = isProjectCombinationId(tab.localProjectId) ? tab.localProjectId : undefined;
+  const activeTab = useOptionalTabStore((state) =>
+    state.tabs.find((item) => item.id === state.activeTabId),
+  );
+  const activeCombinationId =
+    activeTab?.kind === "workspace" && isProjectCombinationId(activeTab.localProjectId)
+      ? activeTab.localProjectId
+      : undefined;
   const hasIndependentChats = organization.snapshot.sections.some((section) =>
     section.entries.some((entry) => entry.kind === "task" && scopeKey(entry.workspace) === scope),
   );
   const hasSets = sets.entries.some(
-    (entry) => scopeKey(entry.origin) === scope && entry.snapshot.status !== "archived",
+    (entry) =>
+      scopeKey(entry.origin) === scope &&
+      entry.snapshot.status !== "archived" &&
+      (combinationId
+        ? entry.snapshot.projectContext.projectId === combinationId
+        : !isProjectCombinationId(entry.snapshot.projectContext.projectId)),
   );
   const children = orderSidebarChildTasks(
     tasks.filter(
       (task) =>
-        scopeKey(task) === scope &&
+        isTaskInSidebarProject(task, tab) &&
         !isWorktreeSidebarTask(task, bindings) &&
         !placement.has(sidebarEntryKey(taskSidebarRef(task))),
     ),
@@ -94,7 +108,10 @@ export function SidebarProjectEntry({
       <ul>
         <WorkspaceSidebarItem
           tab={tab}
-          isActiveWorkspace={scope === (props.workspaceIdentity || props.workspacePath)}
+          isActiveWorkspace={
+            scope === (props.workspaceIdentity || props.workspacePath) &&
+            combinationId === activeCombinationId
+          }
           isExpanded={showChats && open}
           activateTab={activateTab}
           closeTab={closeTab}
@@ -102,7 +119,9 @@ export function SidebarProjectEntry({
             if (showChats) toggle();
           }}
           onStartDraftInWorkspace={props.onStartDraftInWorkspace}
-          onSelectTask={props.onSelectTask}
+          onSelectTask={(path, taskId, identity) =>
+            props.onSelectTask(path, taskId, identity, undefined, undefined, combinationId)
+          }
           onRemoveLocalProject={props.onRemoveLocalProject}
           onRemoveRemoteProject={props.onRemoveRemoteProject}
           onStartCollaboration={

@@ -5,6 +5,7 @@ import type { IServiceAccessor } from "@lcode/services";
 import { createTabStore, isWorkspaceTab } from "@/store/tabStore.js";
 import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
 import { restoreRemoteBrowserNavigation } from "./remoteBrowserNavigationRestore.js";
+import { buildRemoteWorkspacePersistPatch } from "@/root/remoteWorkspaceSessionPersistence.js";
 
 const settings = appSettingsSchema.parse({
   localProjects: [
@@ -26,6 +27,43 @@ function host(taskExists = true) {
   } as unknown as IServiceAccessor;
 }
 const target = { workspacePath: "/b", localProjectId: "project-b", taskId: "b2" };
+
+test("desktop tab persistence and browser replay keep independent combinations on the same workspace", async () => {
+  const first = "project-combination:first";
+  const second = "project-combination:second";
+  const main = settings.localProjects[0]!;
+  const desktop = createTabStore(null);
+  for (const localProjectId of [main.id, first, second])
+    desktop.getState().addTab(main.primaryFolderPath, { localProjectId });
+  assert.equal(desktop.getState().tabs.length, 3);
+  assert.equal(
+    desktop.getState().activateTabByPath(main.primaryFolderPath, { localProjectId: first }),
+    true,
+  );
+  const persisted = appSettingsSchema.parse({
+    ...settings,
+    ...buildRemoteWorkspacePersistPatch(desktop.getState(), []),
+    projectDefinitions: {
+      version: 1,
+      projects: [main, ...[first, second].map((id) => ({ ...main, id, baseProjectId: main.id }))],
+    },
+  });
+  assert.equal(persisted.lastActiveTabIndex, 1);
+  const browser = createTabStore(null);
+  await restoreRemoteBrowserNavigation({
+    settings: persisted,
+    target: { ...target, localProjectId: first },
+    services: host(),
+    tabStoreApi: browser,
+  });
+  const restored = browser.getState();
+  const tabs = restored.tabs.filter(isWorkspaceTab);
+  assert.deepEqual(
+    tabs.map((tab) => tab.localProjectId),
+    [second, first, main.id],
+  );
+  assert.equal(tabs.find((tab) => tab.id === restored.activeTabId)?.localProjectId, first);
+});
 
 test("远控恢复 SSH/WSL/Docker 项目，并按 identity 恢复换代后的 session", async () => {
   const targets = [

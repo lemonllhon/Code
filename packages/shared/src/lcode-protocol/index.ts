@@ -1844,6 +1844,7 @@ export const lcodeSessionRequestRuntimePreferencesParamsSchema = z
     sessionId: nonEmptyString,
     scope: lcodeSessionRuntimePreferencesScopeSchema,
     projectContext: z
+      // workspace 持久化组合归属，仍用真实 workspace key 完成 Host 路由。
       .strictObject({ version: z.literal(1), workspace: lcodeWorkspaceRefSchema })
       .optional(),
   })
