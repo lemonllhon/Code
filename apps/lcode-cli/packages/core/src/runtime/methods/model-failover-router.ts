@@ -18,7 +18,7 @@ import {
   type ExecutionFailoverPolicyTarget,
 } from "./model-failover-policy.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
-import { createTurnModel } from "./turn-model.js";
+import { createTurnModel, updateForegroundModelSelection } from "./turn-model.js";
 import { throwIfTurnAborted } from "../helpers/index.js";
 
 const MAX_EXECUTION_FAILOVER_TRANSITIONS = 2;
@@ -454,7 +454,7 @@ function createTargetModelApplication(
       if (runtime.activeForegroundExecution && runtime.executionFailoverScope === undefined) {
         // 根因：spread 会替换 command 持有的 owner，finally 的身份校验因此无法释放它。
         // 模型变化只更新原 owner 的字段，取消授权与收尾仍共享同一执行对象。
-        runtime.activeForegroundExecution.currentModelSelection = selection;
+        updateForegroundModelSelection(runtime.activeForegroundExecution, selection);
       }
       // Adapter 统一请求入口会按 source/target model 只移除签名或 redacted 私有块，
       // 普通 reasoning 仍保留；Core 不复制 provider 原始请求，也不粗暴删除推理正文。

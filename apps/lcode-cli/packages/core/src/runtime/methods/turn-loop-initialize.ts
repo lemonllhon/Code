@@ -8,6 +8,7 @@ import {
   modelSelectionFromModel,
 } from "./model-failover-router.js";
 import { resolveTurnRecallQuery, type RegularTurnLoopState } from "./turn-loop-state.js";
+import { updateForegroundModelSelection } from "./turn-model.js";
 
 export function createRegularTurnLoopState(
   this: AgentRuntimeInternal,
@@ -50,13 +51,20 @@ export function createRegularTurnLoopState(
   if (!loopModel) {
     throw new Error("Turn model was not created before execution");
   }
+  const executionSelection = modelSelectionFromModel(loopModel);
   if (this.activeForegroundExecution) {
-    this.activeForegroundExecution.currentModelSelection = modelSelectionFromModel(loopModel);
+    updateForegroundModelSelection(this.activeForegroundExecution, executionSelection);
   }
   const turnRecallQuery = resolveTurnRecallQuery(displayInput, options);
   return {
     foregroundExecutionId: this.activeForegroundExecution?.foregroundExecutionId,
     promptInstruction: options?.intent?.promptInstruction,
+    promptPolicy: {
+      selection:
+        options?.intent?.promptInstruction?.selection ??
+        options?.intent?.modelSelection ??
+        executionSelection,
+    },
     capabilityExposureExcluded: options?.inputVisibility === "model-only",
     activeTurn,
     ...(options?.automationId ? { automationId: options.automationId } : {}),
@@ -65,9 +73,7 @@ export function createRegularTurnLoopState(
     workflowResultConsumed: options?.workflowResultConsumed === true,
     currentUserMessageId: userMessageId,
     events,
-    executionFailoverVisitedModels: new Set([
-      executionModelSelectionIdentity(modelSelectionFromModel(loopModel)),
-    ]),
+    executionFailoverVisitedModels: new Set([executionModelSelectionIdentity(executionSelection)]),
     executionFailoverTransitionCount: 0,
     executionFailoverAutomaticTransitionCount: 0,
     executionFailoverUnsafePolicies: new Set(),

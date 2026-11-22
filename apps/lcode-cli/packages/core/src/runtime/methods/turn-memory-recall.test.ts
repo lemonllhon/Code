@@ -27,6 +27,7 @@ import {
 } from "./turn-loop.js";
 import { persistTurnModelRequestEvent, runReactiveCompactAttempt } from "./turn-model-step.js";
 import { refreshRunningPromptInstruction } from "./turn-request-projection.js";
+import { createRegularTurnLoopState } from "./turn-loop-initialize.js";
 import {
   filterTurnRecallOverlayEntries,
   resolveTurnRecallQuery,
@@ -306,18 +307,94 @@ test("project settings update the next matching request while preserving an admi
   await refreshRunningPromptInstruction(runtime, state);
   assert.equal(state.promptInstruction, live);
   const otherModel = { ...state.model, providerId: "other" as typeof state.model.providerId };
+  const destination = {
+    ...live,
+    version: 4,
+    selection: { ...selection, providerId: otherModel.providerId },
+  };
+  policy = { enabled: false, instruction: destination };
   state.model = otherModel;
   await refreshRunningPromptInstruction(runtime, state);
-  assert.equal(state.promptInstruction, null);
-  policy = {
-    enabled: true,
-    instruction: { ...live, selection: { ...selection, providerId: "other" } },
-  };
+  assert.equal(state.promptInstruction, destination);
+  policy = { enabled: false, instruction: null };
+  await refreshRunningPromptInstruction(runtime, state);
+  assert.equal(state.promptInstruction, destination);
+  policy = { enabled: true, instruction: { ...destination, version: 5 } };
   await refreshRunningPromptInstruction(runtime, state);
   assert.equal(state.promptInstruction, policy.instruction);
   policy = { enabled: true, instruction: null };
   await refreshRunningPromptInstruction(runtime, state);
   assert.equal(state.promptInstruction, null);
+});
+
+test("a fork resolves the destination binding when its admitted input had no prompt", async () => {
+  const input = createRuntimeUserEntry("task");
+  const base = createLoopState([input]);
+  const source = { providerId: TEST_MODEL.providerId, modelId: TEST_MODEL.modelId };
+  const target = { ...source, providerId: "oauth-provider" as Model["providerId"] };
+  const instruction = {
+    planId: "review",
+    promptId: "review",
+    title: "Review",
+    promptTitle: "Review",
+    version: 1,
+    content: "Check the changes.",
+    selection: target,
+  };
+  let reads = 0;
+  const runtime = {
+    messageHistory: { setCacheMiss() {}, borrowReadOnlyRuntimeEntries: () => [input] },
+    config: {
+      taskType: "fork",
+      readProjectPromptPolicy: async (model: typeof target) => {
+        assert.deepEqual(model, target);
+        if (++reads === 1) throw new Error("temporary read failure");
+        return { enabled: false, instruction };
+      },
+    },
+  } as unknown as AgentRuntimeInternal;
+  const state = createRegularTurnLoopState.call(runtime, {
+    activeTurn: {
+      kind: "regular",
+      goalStateChangeReminderDeferralOpen: false,
+      pendingInputs: [],
+      steerable: true,
+      traceContext: base.turnTraceContext,
+      turnId: "fixture-turn" as TurnId,
+    },
+    admittedModel: TEST_MODEL,
+    admittedOutputStyle: undefined,
+    displayInput: "task",
+    events: [],
+    input: "task",
+    options: {
+      intent: {
+        sourceCommandId: "fixture-input",
+        queueItemId: "fixture-input",
+        clientId: "fixture-client",
+        kind: "sendText",
+        modelSelection: source,
+        admissionSeq: 1,
+        admittedAt: 1,
+        requestedDelivery: "queue",
+        admittedDelivery: "queue",
+      },
+    },
+    submissionModel: { ...TEST_MODEL, ...target },
+    traceId: "fixture-trace" as TraceId,
+    turnAbortSignal: base.turnAbortSignal,
+    turnId: "fixture-turn" as TurnId,
+    turnMachine: base.turnMachine,
+    turnTraceContext: base.turnTraceContext,
+    userMessageId: "fixture-user" as MessageId,
+  });
+  await refreshRunningPromptInstruction(runtime, state);
+  assert.equal(reads, 1);
+  assert.equal(state.promptInstruction, null);
+  await refreshRunningPromptInstruction(runtime, state);
+  const request = beginTurnModelRequest(runtime, state);
+  assert.equal(request.promptInstruction, instruction);
+  assert.ok(request.messages.some(({ content }) => String(content).includes(instruction.content)));
 });
 
 test("reactive compact filters captured and current recall entries before restoring the overlay", async () => {

@@ -5,10 +5,11 @@ import {
   type TraceContext,
   type TurnInputIntentMetadata,
 } from "@lcode/contracts";
+import { samePromptModel } from "@lcode/shared";
 import { getCurrentModelInvocationContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { cloneModelSelection } from "../model-selection.js";
-import type { RuntimeModelFactory } from "../types.js";
+import type { ActiveForegroundExecutionState, RuntimeModelFactory } from "../types.js";
 import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-headers.js";
 import { createRuntimeModel, withModelInvocationContext } from "./runtime-model.js";
 import { applyRuntimeExecutionState } from "../execution-state.js";
@@ -90,6 +91,20 @@ export function sameModelSelection(
     left.options?.reasoningLevel === right.options?.reasoningLevel &&
     left.options?.speed === right.options?.speed
   );
+}
+
+export function updateForegroundModelSelection(
+  execution: ActiveForegroundExecutionState,
+  selection: ModelSelection,
+): void {
+  if (
+    execution.currentModelSelection &&
+    !samePromptModel(execution.currentModelSelection, selection)
+  ) {
+    // 旧客户端的临时清除用 null 表示，没有模型标识；换模型时必须使它和旧正文一起失效。
+    execution.promptInstructionOverride = undefined;
+  }
+  execution.currentModelSelection = selection;
 }
 
 type SelectionPersistenceOutcome = Awaited<

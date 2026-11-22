@@ -42,6 +42,8 @@ import {
   stopActiveForegroundExecution,
 } from "./runtime-foreground-execution.js";
 import { admitPrompt } from "./prompt-admission.js";
+import { AgentRuntime } from "../agent-runtime.js";
+import { refreshRunningPromptInstruction } from "./turn-request-projection.js";
 
 const traceContext = {} as TraceContext;
 const selectionA: ModelSelection = { providerId: "provider-a", modelId: "model-a" };
@@ -1268,6 +1270,54 @@ test("a newer target admitted during transition persistence prevents the old mod
     events.map((event) => (event.payload as ExecutionFailoverChangedPayload).revision),
     [1, 2, 3, 4],
   );
+});
+
+test("an active model switch clears the old model's temporary prompt override", async () => {
+  const { port, runtime } = createPolicyRuntime();
+  const modelA = createModel(selectionA, 100_000);
+  const modelB = createModel(selectionB, 200_000);
+  const instruction = {
+    planId: "review-b",
+    promptId: "review-b",
+    title: "Review",
+    promptTitle: "Review",
+    version: 1,
+    content: "Review using the destination model.",
+    selection: selectionB,
+  };
+  Object.assign(runtime, {
+    contextBuilder: null,
+    contextInitialized: false,
+    failoverModelFactory: () => modelB,
+  });
+  runtime.config.readProjectPromptPolicy = async (selection) => ({
+    enabled: true,
+    instruction: selection.providerId === selectionB.providerId ? instruction : null,
+  });
+  const state = createLoopState(modelA);
+  const execution = runtime.activeForegroundExecution!;
+  const result = AgentRuntime.prototype.setExecutionPromptInstruction.call(
+    runtime as unknown as AgentRuntime,
+    { foregroundExecutionId: execution.foregroundExecutionId, instruction: null },
+  );
+  assert.equal(result, "applied");
+  await refreshRunningPromptInstruction(runtime, state);
+  assert.equal(execution.promptInstructionOverride?.instruction, null);
+
+  await port.setTarget({
+    modelSelection: selectionB,
+    observedTargets: {
+      foregroundExecutionId: execution.foregroundExecutionId,
+      backgroundWorkIds: [],
+    },
+    sourceCommandId: "switch-to-bound-model",
+    traceContext,
+  });
+  assert.equal(await activateExecutionFailoverAtSafeBoundary(runtime, state), "activated");
+  await refreshRunningPromptInstruction(runtime, state);
+  assertSameModelSelection(state.model, modelB);
+  assert.equal(execution.promptInstructionOverride, undefined);
+  assert.equal(state.promptInstruction, instruction);
 });
 
 test("active reapply marks an unavailable target blocked instead of retrying forever", async () => {

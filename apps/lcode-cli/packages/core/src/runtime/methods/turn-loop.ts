@@ -59,7 +59,6 @@ export async function runRegularTurnLoop(
   state: RegularTurnLoopState,
 ): Promise<void> {
   this.backgroundCompact?.cancelPending();
-  await refreshRunningPromptInstruction(this, state);
   let observeFirstPreparation = true;
   while (true) {
     throwIfTurnAborted(state.turnAbortSignal);

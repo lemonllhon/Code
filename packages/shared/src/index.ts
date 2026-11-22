@@ -379,5 +379,6 @@ export {
   promptGroupKey,
   promptInstructionMatchesModel,
   readProjectPromptPolicy,
+  samePromptModel,
   type ProjectPromptPolicy,
 } from "./promptResolution.js";

@@ -1,5 +1,5 @@
 import { TurnMachineImpl } from "../deps.js";
-import { promptInstructionMatchesModel } from "@lcode/shared";
+import { promptInstructionMatchesModel, samePromptModel } from "@lcode/shared";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { buildRuntimeProviderRequestMessages } from "../helpers/index.js";
 import {
@@ -22,32 +22,36 @@ export async function refreshRunningPromptInstruction(
   const taskType = runtime.config.taskType;
   if (
     !read ||
-    (taskType && taskType !== "interactive") ||
+    (taskType && taskType !== "interactive" && taskType !== "fork") ||
     isAutomationMutationRestrictedTurn(state)
   )
     return;
+  const { providerId, modelId } = state.model;
+  const selection = { providerId, modelId };
+  let policy = state.promptPolicy ?? { selection: state.promptInstruction?.selection ?? selection };
+  if (!samePromptModel(policy.selection, selection)) {
+    // 切换后即使目录暂时不可读，也不能沿用上一模型的正文，下一请求继续解析目标绑定。
+    state.promptInstruction = null;
+    policy = { selection, needsBindingResolution: true };
+    state.promptPolicy = policy;
+  }
   try {
-    const { providerId, modelId } = state.model;
-    const { enabled, instruction } = await read({ providerId, modelId });
-    const key = JSON.stringify([
-      providerId,
-      modelId,
+    const { enabled, instruction } = await read(selection);
+    const settingsKey = JSON.stringify([
       enabled,
       instruction?.planId,
       instruction?.promptId,
       instruction?.version,
     ]);
-    const previous = state.promptPolicyKey;
-    state.promptPolicyKey = key;
-    const differentModel =
-      state.promptInstruction &&
-      !promptInstructionMatchesModel(state.promptInstruction, state.model);
-    // 首个请求保留已接受的版本。切换执行模型时清除上一模型的快照。
-    if (enabled && (differentModel || (previous !== undefined && previous !== key))) {
+    // 自动应用只控制同一模型的后续改动，换模型始终解析目标绑定。
+    // 原模型首次请求只记录设置基线，保留入队时冻结的版本。
+    if (
+      policy.needsBindingResolution ||
+      (enabled && policy.settingsKey !== undefined && policy.settingsKey !== settingsKey)
+    ) {
       state.promptInstruction = instruction;
-    } else if (differentModel) {
-      state.promptInstruction = null;
     }
+    state.promptPolicy = { selection, settingsKey };
   } catch {
     // 配置保存和读取可能恰逢环境回收。保留本轮最后采用的版本，下一边界重新读取。
     runtime.logger?.warn("Unable to read the current project prompt policy");

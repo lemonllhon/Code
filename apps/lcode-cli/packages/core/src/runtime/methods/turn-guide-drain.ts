@@ -1,9 +1,14 @@
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
-import { applySubmissionExecutionState, sameModelSelection } from "./turn-model.js";
+import {
+  applySubmissionExecutionState,
+  sameModelSelection,
+  updateForegroundModelSelection,
+} from "./turn-model.js";
 import { rebuildContextPrefix } from "./context-refresh.js";
 import { appendTurnRequestEntries } from "./turn-output-token-continuation.js";
 import { applyRuntimeExecutionState } from "../execution-state.js";
+import { modelSelectionFromModel } from "./model-failover-router.js";
 
 /**
  * 在合法的 model-step 边界最多消费一条 guide，并准备下一次 provider request。
@@ -41,6 +46,12 @@ export async function drainInlineGuideForNextRequest(
     // 配置重新解析不等于切模；比较 Loop 的执行选择，而不是可能已被外部更新的 Session。
     const selectionChanged = !sameModelSelection(state.model, guideModel);
     state.model = guideModel;
+    if (runtime.activeForegroundExecution && runtime.executionFailoverScope === undefined) {
+      updateForegroundModelSelection(
+        runtime.activeForegroundExecution,
+        modelSelectionFromModel(guideModel),
+      );
+    }
     if (selectionChanged) {
       state.turnRequestState.entries = rebuildContextPrefix(runtime, {
         model: guideModel,

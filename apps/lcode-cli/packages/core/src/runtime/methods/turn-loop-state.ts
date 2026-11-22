@@ -1,6 +1,7 @@
 import type {
   MemoryEffectTurn,
   ModelRequestDependencies,
+  ModelSelection,
   SubagentRunOptions,
 } from "@lcode/contracts";
 import type { RuntimeMessageEntry } from "../../agent/message-history.js";
@@ -70,7 +71,11 @@ export interface TurnRequestState {
 export interface RegularTurnLoopState {
   foregroundExecutionId?: string;
   promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
-  promptPolicyKey?: string;
+  promptPolicy?: {
+    selection: Pick<ModelSelection, "providerId" | "modelId">;
+    settingsKey?: string;
+    needsBindingResolution?: true;
+  };
   /** 每轮最多一次用户媒体恢复问题；明确应答后才改变当前 Model 投影。 */
   mediaInputRecoveryAttempted?: boolean;
   readBudget?: { readCharacters: number };
