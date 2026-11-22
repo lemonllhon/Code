@@ -11,7 +11,31 @@ const { build } = createRequire(require.resolve("tsup"))("esbuild");
 const source = (value) => JSON.stringify(resolve(desktopRoot, value).replaceAll("\\", "/"));
 const uiRoot = resolve(desktopRoot, "../ui");
 
-export async function launchPromptManagementFixture(t) {
+const promptRunRenderer = `
+  import { useState } from "react";
+  import { createRoot } from "react-dom/client";
+  import { LCodeIntlProvider } from ${source("../ui/src/i18n/IntlProvider.tsx")};
+  import { TooltipProvider } from ${source("../ui/src/components/ui/tooltip.tsx")};
+  import { ConversationTurnGroup } from ${source("../ui/src/v4/ConversationTurnGroup.tsx")};
+  import { buildConversationTurnRenderUnits } from ${source("../ui/src/v4/conversationTurnRenderUnits.ts")};
+  import { DEFAULT_CODE_PREVIEW_SETTINGS } from ${source("../ui/src/lib/codePreviewSettings.ts")};
+  const context = { workspacePath: "/", sessionId: "fixture", theme: "sepia-light",
+    codePreviewSettings: DEFAULT_CODE_PREVIEW_SETTINGS };
+  function PromptRun() {
+    const [rows, setRows] = useState([]);
+    window.renderPromptRun = setRows;
+    return buildConversationTurnRenderUnits(rows, { sessionPhase: "completedSuccess" }).map(unit => (
+      <ConversationTurnGroup key={unit.key} unit={unit} context={context} />
+    ));
+  }
+  createRoot(document.getElementById("root")).render(
+    <LCodeIntlProvider initialLocale="en-US" resolvedLocale="en-US">
+      <TooltipProvider><PromptRun /></TooltipProvider>
+    </LCodeIntlProvider>
+  );
+`;
+
+export async function launchPromptManagementFixture(t, { promptRun = false } = {}) {
   const cache = join(desktopRoot, "node_modules/.cache");
   await mkdir(cache, { recursive: true });
   const directory = await mkdtemp(join(cache, "prompt-management-e2e-"));
@@ -63,7 +87,9 @@ export async function launchPromptManagementFixture(t) {
     stdin: {
       resolveDir: resolve(desktopRoot, "../ui"),
       loader: "tsx",
-      contents: `
+      contents: promptRun
+        ? promptRunRenderer
+        : `
         import { useState } from "react";
         import { createRoot } from "react-dom/client";
         import { LCodeIntlProvider } from ${source("../ui/src/i18n/IntlProvider.tsx")};
@@ -125,9 +151,27 @@ export async function launchPromptManagementFixture(t) {
     outfile: join(directory, "renderer.js"),
     bundle: true,
     platform: "browser",
-    format: "iife",
+    format: "esm",
     jsx: "automatic",
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    loader: { ".svg": "dataurl", ".png": "dataurl", ".gif": "dataurl" },
+    plugins: [
+      {
+        name: "fixture-vite-asset-url",
+        setup(build) {
+          build.onResolve({ filter: /\?url$/ }, ({ path }) => ({
+            path,
+            namespace: "fixture-asset",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "fixture-asset" }, () => ({
+            contents: 'export default "";',
+          }));
+        },
+      },
+    ],
+    define: {
+      "process.env.NODE_ENV": JSON.stringify("production"),
+      "import.meta.env": JSON.stringify({ DEV: false, PROD: true, BASE_URL: "/" }),
+    },
   });
   await writeFile(
     join(directory, "preload.cjs"),
@@ -148,7 +192,7 @@ export async function launchPromptManagementFixture(t) {
   );
   await writeFile(
     join(directory, "index.html"),
-    `<!doctype html><html class="theme-sepia-light"><head><meta charset="utf-8"><link rel="stylesheet" href="/@fs/${join(uiRoot, "src/styles.css").replaceAll("\\", "/")}"></head><body class="bg-background text-foreground"><div id="root"></div><script src="/renderer.js"></script></body></html>`,
+    `<!doctype html><html class="theme-sepia-light"><head><meta charset="utf-8"><link rel="stylesheet" href="/@fs/${join(uiRoot, "src/styles.css").replaceAll("\\", "/")}"></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/renderer.js"></script></body></html>`,
   );
   server = await createServer({
     configFile: false,
@@ -184,10 +228,10 @@ export async function launchPromptManagementFixture(t) {
     env,
   });
   const page = await electron.firstWindow();
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  page.setDefaultTimeout(7_500);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  page.setDefaultTimeout(7_500);
   const openPicker = async (workspaceKey, width) => {
     const windowOpened = electron.waitForEvent("window");
     await electron.evaluate(

@@ -2,6 +2,7 @@
 // 注入模式对齐 PermissionDialog（store 耦合剥离）：展示组件不自取 store，
 // theme / codePreviewSettings 在宿主（SessionPane）处取，向下走稳定 props。
 import type { ReactNode } from "react";
+import type { PromptRequestRecord } from "@lcode/shared";
 import type { CodePreviewSettings } from "@/lib/codePreviewSettings.js";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@/lib/assistantPreviewCards.js";
@@ -39,6 +40,8 @@ export interface ConversationRowRenderContext {
   onReviewTurn?: (header: TurnHeaderRow) => void;
   /** 只读的会话准备详情；Timeline 只挂在历史起点的首条真实输入之后。 */
   afterUserInput?: { rowId: number; content: ReactNode };
+  /** 仅在轮级请求能归属一条真实输入时，将记录挂到该消息的版本行。 */
+  promptRun?: { rowId: number; requests: readonly PromptRequestRecord[] };
   logEpoch?: string;
   workspacePath: string;
   /** 当前 workspace Host 的用户 Home，用于解析 Assistant 输出中的 ~/ 路径。 */

@@ -80,6 +80,7 @@ import { isAmendWorkflowToolCall } from "@/lib/workflowToolNames.js";
 import { ToolCallBlock } from "@/ToolCallBlocks.js";
 import { resolveWorkflowRunOpenToolCallId } from "@/v4/workflowRunCardJoin.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { PromptRunHistory } from "@/v4/composer/PromptRunHistory.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { reportAppTelemetryEvent } from "@/lib/appTelemetry.js";
 import { runUserAction, runUserActionAsync } from "@/lib/userActionTelemetry.js";
@@ -1275,22 +1276,10 @@ const UserInputRowView = memo(function UserInputRowView({
         </div>
       ) : null}
       {row.promptInstruction && (
-        <details className="mt-1 max-w-full text-ui-sm text-foreground-subtle">
-          <summary>
-            {intl.formatMessage(
-              { id: "settings.prompts.history" },
-              {
-                title: row.promptInstruction.promptTitle,
-                version: row.promptInstruction.version,
-                provider: row.promptInstruction.selection.providerId,
-                model: row.promptInstruction.selection.modelId,
-              },
-            )}
-          </summary>
-          <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words font-mono">
-            {row.promptInstruction.content}
-          </pre>
-        </details>
+        <PromptRunHistory
+          submitted={row.promptInstruction}
+          requests={context.promptRun?.rowId === row.rowId ? context.promptRun.requests : undefined}
+        />
       )}
       {/* 手机远控没有 hover，v4 迁移时漏掉了旧 UserMessage 的常显分支，
           导致复制和编辑入口不可发现；远控直接显示，桌面端继续通过 hover/focus 降噪。 */}

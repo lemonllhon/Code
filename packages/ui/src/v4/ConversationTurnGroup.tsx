@@ -1053,6 +1053,37 @@ function ConversationTurnGroupImpl({
   const isOfficeMode = useIsOfficeMode();
   const { intl } = useLCodeIntl();
   const visibleUserRows = useMemo(() => unit.visibleUserInputs, [unit.visibleUserInputs]);
+  const promptRequests = unit.header?.promptRequests;
+  const promptTurnOrigin = unit.header?.origin;
+  const promptRequestSegmentCount = unit.header?.workSegments?.length ?? 0;
+  const promptTriggerId = unit.header?.workSegments?.[0]?.triggerEntityId;
+  const promptRun = useMemo(() => {
+    if (
+      !promptRequests?.length ||
+      (promptTurnOrigin !== "userInput" && promptTurnOrigin !== "editRerun") ||
+      promptRequestSegmentCount > 1
+    ) {
+      return undefined;
+    }
+    // 请求记录属于整轮。guide 与首条输入共享该记录时，无法确认某一条消息的提示词。
+    const inputs = visibleUserRows.filter((row) => row.origin === "realUser");
+    const [input] = inputs;
+    if (
+      inputs.length !== 1 ||
+      !input?.promptInstruction ||
+      (promptTriggerId !== undefined && input.entityId !== promptTriggerId)
+    ) {
+      return undefined;
+    }
+    return { rowId: input.rowId, requests: promptRequests };
+  }, [
+    promptRequests,
+    promptRequestSegmentCount,
+    promptTriggerId,
+    promptTurnOrigin,
+    visibleUserRows,
+  ]);
+  const separatePromptRequests = !promptRun && promptRequests?.length ? promptRequests : undefined;
   const firstReasoningRowId = useMemo(
     () => unit.assistantWorkRows.find((row) => row.kind === "reasoning")?.rowId,
     [unit.assistantWorkRows],
@@ -1060,11 +1091,12 @@ function ConversationTurnGroupImpl({
   const assistantRowContext = useMemo<ConversationRowRenderContext>(
     () => ({
       ...context,
+      promptRun,
       ...(firstReasoningRowId !== undefined
         ? { messageStreamFirstReasoningRowId: firstReasoningRowId }
         : {}),
     }),
-    [context, firstReasoningRowId],
+    [context, firstReasoningRowId, promptRun],
   );
   const latestAssistantTextRow = unit.latestAssistantTextRow;
   const assistantPreviewPptxAutoOpenTarget = context.assistantPreviewPptxAutoOpenTarget;
@@ -1157,6 +1189,7 @@ function ConversationTurnGroupImpl({
       unit.workStatus?.state === "running";
   const hasAssistantTurnContent =
     hasAssistantWorkContent ||
+    Boolean(separatePromptRequests) ||
     Boolean(unit.header?.fileChanges) ||
     canRenderAssistantActions ||
     hasHookActions ||
@@ -1336,9 +1369,7 @@ function ConversationTurnGroupImpl({
           {/* CronCreate/CronUpdate 工具本身仍按普通工具行展示；成功卡片属于整轮
               完成后的结果摘要，必须等回复结束再跟随最终 assistant 正文收尾。 */}
           <CronAutomationTurnCards cards={cronAutomationTurnCards} context={context} />
-          {unit.header?.promptRequests && (
-            <PromptRunHistory requests={unit.header.promptRequests} />
-          )}
+          {separatePromptRequests ? <PromptRunHistory requests={separatePromptRequests} /> : null}
 
           {!isOfficeMode && unit.header?.fileChanges ? (
             <ConversationFileSummaryPanel header={unit.header} context={context} />
