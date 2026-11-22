@@ -69,7 +69,8 @@ export interface TurnRequestState {
 
 export interface RegularTurnLoopState {
   foregroundExecutionId?: string;
-  promptInstruction?: import("@lcode/shared").PromptRunInstruction;
+  promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
+  promptPolicyKey?: string;
   /** 每轮最多一次用户媒体恢复问题；明确应答后才改变当前 Model 投影。 */
   mediaInputRecoveryAttempted?: boolean;
   readBudget?: { readCharacters: number };

@@ -46,7 +46,10 @@ import { appendSessionHistoryRecallForTurn } from "./turn-session-history-recall
 import { runTimedTurnPreparation } from "./turn-preparation-timing.js";
 import { projectTurnRequestTools } from "./turn-capability-exposure.js";
 import { observeModelRequestStarted } from "./turn-context-statistics.js";
-import { beginTurnModelRequest } from "./turn-request-projection.js";
+import {
+  beginTurnModelRequest,
+  refreshRunningPromptInstruction,
+} from "./turn-request-projection.js";
 import { ensureNativeContextCompatible } from "./compact-native-context.js";
 import { activateBackgroundCompact } from "./compact-background.js";
 export { beginTurnModelRequest } from "./turn-request-projection.js";
@@ -56,6 +59,7 @@ export async function runRegularTurnLoop(
   state: RegularTurnLoopState,
 ): Promise<void> {
   this.backgroundCompact?.cancelPending();
+  await refreshRunningPromptInstruction(this, state);
   let observeFirstPreparation = true;
   while (true) {
     throwIfTurnAborted(state.turnAbortSignal);
@@ -194,6 +198,8 @@ export async function runRegularTurnLoop(
         systemReminderAttachmentEntry("output_style", outputStyleReminderBody),
       ]);
     }
+    await refreshRunningPromptInstruction(this, state);
+    throwIfTurnAborted(state.turnAbortSignal);
     const {
       latestRealUserMessageIndex,
       messages,

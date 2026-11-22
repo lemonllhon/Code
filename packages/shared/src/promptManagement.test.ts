@@ -3,9 +3,94 @@ import test from "node:test";
 import {
   applyPromptLibraryChange,
   emptyPromptLibrary,
+  listPromptGroups,
   listPromptPlans,
+  readProjectPromptPolicy,
   promptRunInstructionSchema,
 } from "./promptManagement.js";
+
+test("two-level groups support empty groups and preserve prompt identity across rename", () => {
+  const empty = applyPromptLibraryChange(
+    emptyPromptLibrary(),
+    { kind: "saveGroup", name: "Review" },
+    "unused",
+  );
+  assert.deepEqual(listPromptGroups(empty, "")[0]?.prompts, []);
+  const legacy = applyPromptLibraryChange(
+    empty,
+    {
+      kind: "savePrompt",
+      project: "project",
+      title: "Check",
+      folders: ["Provider", "Model"],
+      content: "Inspect the diff.",
+    },
+    "prompt",
+  );
+  const bound = applyPromptLibraryChange(
+    legacy,
+    {
+      kind: "savePlan",
+      project: "project",
+      promptId: "prompt",
+      title: "Review",
+      selection: { providerId: "api", modelId: "m" },
+      version: 1,
+      makeDefault: true,
+    },
+    "plan",
+  );
+  assert.deepEqual(listPromptGroups(bound, "project").find((group) => group.project)?.folders, [
+    "Provider",
+    "Model",
+  ]);
+  const renamed = applyPromptLibraryChange(
+    bound,
+    {
+      kind: "saveGroup",
+      project: "project",
+      previousFolders: ["Provider", "Model"],
+      name: "Code review",
+    },
+    "unused",
+  );
+  assert.equal(
+    listPromptGroups(renamed, "project").find((group) => group.project)?.prompts[0]?.id,
+    "prompt",
+  );
+  assert.equal(listPromptPlans(renamed, "project")[0]?.instruction.version, 1);
+  const removed = applyPromptLibraryChange(
+    renamed,
+    {
+      kind: "deleteGroup",
+      project: "project",
+      folders: ["Code review"],
+    },
+    "unused",
+  );
+  assert.equal(listPromptGroups(removed, "project").length, 1);
+  assert.equal(removed.prompts[0]?.archived, true);
+  assert.deepEqual(listPromptPlans(removed, "project"), []);
+});
+
+test("automatic prompt applications are enabled by default and scoped by project identity", () => {
+  const initial = emptyPromptLibrary();
+  const disabled = applyPromptLibraryChange(
+    initial,
+    {
+      kind: "setProjectPromptAutoApply",
+      project: "remote-a",
+      enabled: false,
+    },
+    "unused",
+  );
+  assert.deepEqual(readProjectPromptPolicy(initial, "remote-a"), {
+    enabled: true,
+    instruction: null,
+  });
+  assert.equal(readProjectPromptPolicy(disabled, "remote-a").enabled, false);
+  assert.equal(readProjectPromptPolicy(disabled, "remote-b").enabled, true);
+});
 
 test("a project can pin a personal prompt across edits and isolate identical remote paths", () => {
   const initial = applyPromptLibraryChange(

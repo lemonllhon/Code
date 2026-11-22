@@ -56,6 +56,10 @@ export function getAppConfigDir(): string {
   return join(getLCodeDataRootDir(), "v2");
 }
 
+export function getPromptLibraryPath(): string {
+  return join(getAppConfigDir(), "prompt-library.json");
+}
+
 function readEnvValue(env: Record<string, string | undefined>, key: string): string | undefined {
   const direct = env[key]?.trim();
   if (direct) {

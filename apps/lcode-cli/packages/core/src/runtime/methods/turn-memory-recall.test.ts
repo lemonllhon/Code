@@ -26,6 +26,7 @@ import {
   compactTurnRequestBeforeModelStep,
 } from "./turn-loop.js";
 import { persistTurnModelRequestEvent, runReactiveCompactAttempt } from "./turn-model-step.js";
+import { refreshRunningPromptInstruction } from "./turn-request-projection.js";
 import {
   filterTurnRecallOverlayEntries,
   resolveTurnRecallQuery,
@@ -239,6 +240,50 @@ test("a running prompt change applies at the next provider request and stays out
   assert.equal(second.promptInstruction?.version, 2);
   assert.equal(apply("execution", null), "applied");
   assert.doesNotMatch(JSON.stringify(request().messages), /Run the focused checks|Read the diff/u);
+});
+
+test("project settings update the next matching request while preserving an admitted queue version", async () => {
+  const state = createLoopState([createRuntimeUserEntry("task")]);
+  const selection = {
+    providerId: String(state.model.providerId),
+    modelId: String(state.model.modelId),
+  };
+  const admitted = {
+    planId: "review",
+    promptId: "review-body",
+    title: "Review",
+    promptTitle: "Review",
+    version: 1,
+    content: "Admitted",
+    selection,
+  };
+  state.promptInstruction = admitted;
+  let policy: import("@lcode/shared").ProjectPromptPolicy = {
+    enabled: true,
+    instruction: { ...admitted, version: 2, content: "Already saved before this run" },
+  };
+  const runtime = {
+    config: { readProjectPromptPolicy: async () => policy },
+  } as unknown as AgentRuntimeInternal;
+  await refreshRunningPromptInstruction(runtime, state);
+  await refreshRunningPromptInstruction(runtime, state);
+  assert.equal(state.promptInstruction, admitted);
+  const live = { ...admitted, version: 3, content: "Saved during this run" };
+  policy = { enabled: true, instruction: live };
+  await refreshRunningPromptInstruction(runtime, state);
+  assert.equal(state.promptInstruction, live);
+  policy = { enabled: false, instruction: { ...live, version: 4 } };
+  await refreshRunningPromptInstruction(runtime, state);
+  assert.equal(state.promptInstruction, live);
+  policy = {
+    enabled: true,
+    instruction: { ...live, selection: { ...selection, providerId: "other" } },
+  };
+  await refreshRunningPromptInstruction(runtime, state);
+  assert.equal(state.promptInstruction, live);
+  policy = { enabled: true, instruction: null };
+  await refreshRunningPromptInstruction(runtime, state);
+  assert.equal(state.promptInstruction, null);
 });
 
 test("reactive compact filters captured and current recall entries before restoring the overlay", async () => {

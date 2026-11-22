@@ -11,9 +11,9 @@ const { build } = createRequire(require.resolve("tsup"))("esbuild");
 const source = (value) => JSON.stringify(resolve(desktopRoot, value).replaceAll("\\", "/"));
 
 test(
-  "prompt editors persist Markdown and pinned provider plans in a narrow renderer",
+  "two-level prompt directory edits groups, configures plans, and scrolls hover previews",
   {
-    timeout: 60_000,
+    timeout: 90_000,
   },
   async (t) => {
     const cache = join(desktopRoot, "node_modules/.cache");
@@ -54,14 +54,13 @@ test(
         import { useEffect, useState } from "react";
         import { createRoot } from "react-dom/client";
         import { LCodeIntlProvider } from ${source("../ui/src/i18n/IntlProvider.tsx")};
-        import { PromptEntryEditor } from ${source("../ui/src/settings/PromptEntryEditor.tsx")};
+        import { PromptLibraryManager } from ${source("../ui/src/settings/PromptLibraryManager.tsx")};
         import { PromptRuleEditor } from ${source("../ui/src/settings/PromptRuleEditor.tsx")};
         function Fixture() {
           const [library, setLibrary] = useState();
           const [entry, setEntry] = useState(false);
           const service = window.promptFixture;
           useEffect(() => { void service.readPromptLibrary().then(setLibrary); }, [service]);
-          const prompt = library?.prompts[0];
           const modelService = useState(() => ({
             onDidChange: () => ({ dispose() {} }),
             getView: async () => ({ revision: 1, providers: [
@@ -71,11 +70,9 @@ test(
           }))[0];
           return <LCodeIntlProvider initialLocale="en-US" resolvedLocale="en-US">
             <button onClick={() => setEntry(true)}>Prompt library</button>
-            {entry && library ? <PromptEntryEditor key={prompt?.id} prompt={prompt} project={${JSON.stringify(project)}}
-              modelService={modelService} pending={false} plans={library.plans}
-              mutate={async (change) => {
+            {entry && library ? <PromptLibraryManager library={library} project={${JSON.stringify(project)}}
+              modelService={modelService} change={async (change) => {
                 setLibrary(await service.changePromptLibrary({ expectedRevision: library.revision, change }));
-                return true;
               }} /> : <PromptRuleEditor service={service} directory={${JSON.stringify(project)}} />}
           </LCodeIntlProvider>;
         }
@@ -102,7 +99,7 @@ test(
     );
     await writeFile(
       join(directory, "index.html"),
-      '<!doctype html><div id="root"></div><script src="./renderer.js"></script>',
+      '<!doctype html><style>[data-testid=prompt-hover-body]{max-height:10rem;overflow:auto}</style><div id="root"></div><script src="./renderer.js"></script>',
     );
     await writeFile(
       join(directory, "main.cjs"),
@@ -128,6 +125,7 @@ test(
       env,
     });
     const page = await electron.firstWindow();
+    page.setDefaultTimeout(7_500);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.getByRole("textbox", { name: "AGENTS.md" }).fill("Run tests before committing.");
@@ -138,11 +136,48 @@ test(
       "Run tests before committing.",
     );
     await page.getByRole("button", { name: "Prompt library" }).click();
-    await page.getByRole("textbox", { name: "Name", exact: true }).fill("Review");
-    await page.getByRole("textbox", { name: "Folder path" }).fill("Demo / Model");
-    await page.getByRole("textbox", { name: "Markdown content" }).fill("Inspect the diff.");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByRole("button", { name: "Add plan" }).click();
+    const autoApply = page.getByRole("switch", { name: "Automatically apply to running chats" });
+    assert.equal(await autoApply.getAttribute("aria-checked"), "true");
+    await autoApply.click();
+    await page.waitForFunction(
+      async () =>
+        (await window.promptFixture.readPromptLibrary()).autoApplyDisabledProjects.length === 1,
+    );
+    await autoApply.click();
+    await page.waitForFunction(
+      async () =>
+        (await window.promptFixture.readPromptLibrary()).autoApplyDisabledProjects.length === 0,
+    );
+
+    await page.getByRole("button", { name: "New group" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Group name" }).fill("Reviews");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "Add prompt to Reviews" }).click();
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Review");
+    const originalBody = Array.from({ length: 60 }, (_, index) => `Review item ${index + 1}`).join(
+      "\n",
+    );
+    await dialog.getByRole("textbox", { name: "Markdown content" }).fill(originalBody);
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const leaf = page.getByRole("button", { name: "Review", exact: true });
+    await leaf.hover();
+    const hover = page.getByTestId("prompt-hover-body");
+    await hover.waitFor({ state: "visible" });
+    assert.equal(await hover.evaluate((element) => element.scrollTop), 0);
+    const before = await page.evaluate(() => window.scrollY);
+    await page.mouse.wheel(0, 302);
+    await page.waitForFunction(
+      () => document.querySelector("[data-testid=prompt-hover-body]")?.scrollTop > 100,
+    );
+    assert.equal(await page.evaluate(() => window.scrollY), before);
+    assert.match(await hover.innerText(), /Review item 60/);
+    await leaf.click();
+    assert.match(await dialog.innerText(), /Review item 60/);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "Edit prompt Review" }).click();
+    await dialog.getByRole("button", { name: "Add plan" }).click();
     const form = page
       .locator("form")
       .filter({ has: page.getByRole("textbox", { name: "Plan name" }) });
@@ -151,7 +186,6 @@ test(
       .getByRole("combobox", { name: "Provider connection and model" })
       .selectOption({ label: "Demo · OAuth · demo-model" });
     await form.getByRole("combobox", { name: "View versions" }).selectOption("1");
-    await form.getByRole("checkbox", { name: "Set as project default" }).check();
     await form.getByRole("button", { name: "Save", exact: true }).click();
     await page.waitForFunction(
       async () => (await window.promptFixture.readPromptLibrary()).plans.length === 1,
@@ -166,13 +200,54 @@ test(
     await page.waitForFunction(
       async () => (await window.promptFixture.readPromptLibrary()).plans.length === 2,
     );
+    await apiForm.waitFor({ state: "hidden" });
+    await page.keyboard.press("Escape");
+    const firstLibrary = JSON.parse(await readFile(libraryPath, "utf8"));
+    await page
+      .getByRole("combobox", { name: "Default project plan" })
+      .selectOption(firstLibrary.plans[0].id);
+    await page.waitForFunction(async () =>
+      (await window.promptFixture.readPromptLibrary()).plans.some((plan) => plan.isDefault),
+    );
+    await page.getByRole("button", { name: "Edit group Reviews" }).click();
+    await dialog.getByRole("textbox", { name: "Group name" }).fill("Code review");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const group = page.getByRole("button", { name: "Code review", exact: true });
+    await group.click();
+    await leaf.waitFor({ state: "hidden" });
+    await group.click();
+    await page.getByRole("button", { name: "Edit prompt Review" }).click();
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Review new");
+    await dialog.getByRole("textbox", { name: "Markdown content" }).fill("Review the diff.");
+    await dialog
+      .locator("form")
+      .filter({ has: page.getByRole("textbox", { name: "Markdown content" }) })
+      .getByRole("button", { name: "Save", exact: true })
+      .click();
+    await page.getByRole("button", { name: "Edit prompt Review new" }).waitFor();
     const library = JSON.parse(await readFile(libraryPath, "utf8"));
-    assert.deepEqual(library.prompts[0].folders, ["Demo", "Model"]);
+    assert.deepEqual(library.prompts[0].folders, ["Code review"]);
+    assert.equal(library.prompts[0].versions.length, 2);
     assert.equal(library.plans[0].selection.providerId, "oauth-test");
     assert.equal(library.plans[0].version, 1);
     assert.equal(library.plans[0].isDefault, true);
     assert.equal(library.plans[1].selection.providerId, "api-test");
     assert.equal(library.plans[1].version, null);
+
+    await page.getByRole("button", { name: "Edit prompt Review new" }).click();
+    await dialog.getByRole("button", { name: "Delete prompt" }).click();
+    await dialog.getByRole("button", { name: "Delete prompt" }).last().click();
+    await page
+      .getByRole("button", { name: "Review new", exact: true })
+      .waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "Edit group Code review" }).click();
+    await dialog.getByRole("button", { name: "Delete group" }).click();
+    await dialog.getByRole("button", { name: "Delete group" }).click();
+    await group.waitFor({ state: "hidden" });
+    const removed = JSON.parse(await readFile(libraryPath, "utf8"));
+    assert.equal(removed.prompts[0].archived, true);
+    assert.deepEqual(removed.plans, []);
+    assert.deepEqual(removed.groups, []);
     assert.deepEqual(errors, []);
   },
 );

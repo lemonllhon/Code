@@ -420,7 +420,6 @@ interface ConversationComposerProps {
    * 仅草稿态由宿主下发；会话建立后为空。
    */
   contextHeader?: ReactNode;
-  promptControls?: ReactNode;
   /** 居中草稿布局（旧 shouldUseCenteredDraftChatLayout）：收窄 max-w-2xl、去 sticky。 */
   centered?: boolean;
   /**
@@ -547,7 +546,6 @@ function ConversationComposerImpl({
   createSubmissionFromComposer,
   telemetryDraftConfig,
   contextHeader,
-  promptControls,
   centered = false,
   blockingRequestId = null,
   disabled = false,
@@ -2789,7 +2787,6 @@ function ConversationComposerImpl({
           contextHeader && "rounded-2xl bg-surface shadow-xl/5",
         )}
       >
-        {promptControls}
         {contextHeader ? (
           // 旧 ChatViewComposer contextHeaderContent 同款包装（workspace 菜单 + Git 分支）。
           <div className="p-1.5 flex min-w-0 flex-wrap items-center gap-0">{contextHeader}</div>

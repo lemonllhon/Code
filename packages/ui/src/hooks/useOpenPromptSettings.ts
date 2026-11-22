@@ -3,6 +3,8 @@ import { create } from "zustand";
 import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 
+export const PROMPT_RULES_TARGET = "rules";
+
 export const usePromptSettingsTarget = create<{
   target?: { project: string; promptId?: string; workingDirectory?: string };
 }>()(() => ({}));

@@ -1,10 +1,43 @@
 import { TurnMachineImpl } from "../deps.js";
+import { promptInstructionMatchesModel } from "@lcode/shared";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { buildRuntimeProviderRequestMessages } from "../helpers/index.js";
-import { filterTurnRecallOverlayEntries, type RegularTurnLoopState } from "./turn-loop-state.js";
+import {
+  filterTurnRecallOverlayEntries,
+  isAutomationMutationRestrictedTurn,
+  type RegularTurnLoopState,
+} from "./turn-loop-state.js";
 import { filterOutputTokenContinuationEntries } from "./turn-output-token-continuation.js";
 import { prepareReadBudget } from "./turn-read-budget.js";
 import { systemReminderAttachmentEntry } from "../../agent/message-history.js";
+
+export async function refreshRunningPromptInstruction(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+): Promise<void> {
+  const read = runtime.config.readProjectPromptPolicy;
+  const taskType = runtime.config.taskType;
+  if (
+    !read ||
+    (taskType && taskType !== "interactive") ||
+    isAutomationMutationRestrictedTurn(state)
+  )
+    return;
+  try {
+    const { enabled, instruction } = await read();
+    const matches = !instruction || promptInstructionMatchesModel(instruction, state.model);
+    const key = JSON.stringify([enabled, instruction?.planId, instruction?.version, matches]);
+    const previous = state.promptPolicyKey;
+    state.promptPolicyKey = key;
+    // 首个请求用 admission 已冻结的版本。之后仅在该项目的有效策略变化时更新。
+    if (previous !== undefined && previous !== key && enabled && matches) {
+      state.promptInstruction = instruction;
+    }
+  } catch {
+    // 配置保存和读取可能恰逢环境回收。保留本轮最后采用的版本，下一边界重新读取。
+    runtime.logger?.warn("Unable to read the current project prompt policy");
+  }
+}
 
 export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: RegularTurnLoopState) {
   const originalEntries = [...state.turnRequestState.entries];

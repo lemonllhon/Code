@@ -1,5 +1,3 @@
-import { useState } from "react";
-import type { PromptEntry, PromptLibraryChange } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { useServices } from "@/hooks/useServices.js";
 import {
@@ -7,7 +5,7 @@ import {
   type SessionConfigurationProject,
 } from "@/hooks/useSessionConfigurationProjects.js";
 import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js";
-import { usePromptSettingsTarget } from "@/hooks/useOpenPromptSettings.js";
+import { PROMPT_RULES_TARGET, usePromptSettingsTarget } from "@/hooks/useOpenPromptSettings.js";
 import { usePromptLibrary } from "@/hooks/usePromptLibrary.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
@@ -15,74 +13,12 @@ import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatRemoteWorkspaceTargetSubtitle } from "@/lib/remoteWorkspaceHistory.js";
 import { PromptRuleEditor } from "./PromptRuleEditor.js";
-import { PromptEntryEditor, PromptSelect } from "./PromptEntryEditor.js";
+import { PromptSelect } from "./PromptEntryEditor.js";
+import { PromptLibraryManager } from "./PromptLibraryManager.js";
 
-const RULES = "rules";
 const HOST_RULES = "host-rules";
-const NEW = "new";
 const projectKey = (project: SessionConfigurationProject) =>
   project.workspaceIdentity?.trim() || project.workspacePath;
-
-function PromptFolders({
-  prompts,
-  depth,
-  current,
-  select,
-}: {
-  prompts: PromptEntry[];
-  depth: number;
-  current: string;
-  select(id: string): void;
-}) {
-  const groups = new Map<string, PromptEntry[]>();
-  const entries: PromptEntry[] = [];
-  for (const prompt of prompts) {
-    const folder = prompt.folders[depth];
-    if (!folder) {
-      entries.push(prompt);
-      continue;
-    }
-    const children = groups.get(folder) ?? [];
-    children.push(prompt);
-    groups.set(folder, children);
-  }
-  return (
-    <ul className="space-y-1">
-      {entries.map((entry) => (
-        <li key={entry.id}>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-current={current === entry.id}
-            className="w-full justify-start aria-current:bg-selected"
-            onClick={() => select(entry.id)}
-          >
-            <span className="truncate">{entry.title}</span>
-          </Button>
-        </li>
-      ))}
-      {[...groups]
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([folder, children]) => (
-          <li key={folder}>
-            <details open>
-              <summary className="rounded-md px-2 py-1 text-ui-sm text-foreground-subtle">
-                {folder}
-              </summary>
-              <div className="ms-3">
-                <PromptFolders
-                  prompts={children}
-                  depth={depth + 1}
-                  current={current}
-                  select={select}
-                />
-              </div>
-            </details>
-          </li>
-        ))}
-    </ul>
-  );
-}
 
 export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: WorkspaceTabState[] }) {
   const { intl } = useLCodeIntl();
@@ -113,40 +49,12 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
         : item.label,
     })),
   ];
-  const current = target?.promptId ?? RULES;
-  const prompts = (library?.prompts ?? []).filter(
-    (entry) => !entry.archived && (!entry.project || entry.project === selectedKey),
-  );
-  const prompt = prompts.find((entry) => entry.id === current);
-  const [mutationError, setMutationError] = useState<{ key: string; text: string }>();
-  const [pending, setPending] = useState(false);
-  const select = (promptId: string) =>
+  const current = target?.promptId;
+  const showRules = current === PROMPT_RULES_TARGET || current === HOST_RULES;
+  const select = (promptId?: string) =>
     usePromptSettingsTarget.setState({
       target: { project: selectedKey, promptId, workingDirectory: target?.workingDirectory },
     });
-
-  async function mutate(update: PromptLibraryChange) {
-    if (!library) return false;
-    setPending(true);
-    setMutationError(undefined);
-    try {
-      const saved = await change(library.revision, update);
-      const activeTarget = usePromptSettingsTarget.getState().target;
-      if (
-        (activeTarget?.project ?? "") !== selectedKey ||
-        (activeTarget?.promptId ?? RULES) !== current
-      )
-        return true;
-      if (update.kind === "savePrompt" && !update.id) select(saved.prompts.at(-1)!.id);
-      if (update.kind === "archivePrompt") select(RULES);
-      return true;
-    } catch (cause) {
-      setMutationError({ key: selectedKey, text: String(cause) });
-      return false;
-    } finally {
-      setPending(false);
-    }
-  }
 
   function openGenerator() {
     if (!project || directory !== project.workspacePath) return false;
@@ -205,80 +113,72 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
           {t("offline")}
         </p>
       ) : (
-        <div className="grid min-w-0 gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
-          <nav aria-label={t("library")} className="space-y-2">
+        <>
+          <nav aria-label={t("title")} className="flex flex-wrap gap-2 border-b border-border pb-2">
             <Button
-              variant="ghost"
               size="sm"
-              className="w-full justify-start aria-current:bg-selected"
-              aria-current={current === RULES}
-              onClick={() => select(RULES)}
+              variant={showRules ? "ghost" : "secondary"}
+              aria-pressed={!showRules}
+              onClick={() => select()}
+            >
+              {t("library")}
+            </Button>
+            <Button
+              size="sm"
+              variant={current === PROMPT_RULES_TARGET ? "secondary" : "ghost"}
+              aria-pressed={current === PROMPT_RULES_TARGET}
+              onClick={() => select(PROMPT_RULES_TARGET)}
             >
               AGENTS.md
             </Button>
             {project && resolved.isRemoteTarget && (
               <Button
-                variant="ghost"
                 size="sm"
-                className="w-full justify-start aria-current:bg-selected"
-                aria-current={current === HOST_RULES}
+                variant={current === HOST_RULES ? "secondary" : "ghost"}
+                aria-pressed={current === HOST_RULES}
                 onClick={() => select(HOST_RULES)}
               >
                 {t("remotePersonalRules")}
               </Button>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-1 border-t border-border pt-2">
-              <h3 className="text-ui-sm font-medium">{t("library")}</h3>
-              <Button variant="outline" size="xs" onClick={() => select(NEW)} disabled={!library}>
-                {t("new")}
-              </Button>
-            </div>
-            <PromptFolders prompts={prompts} depth={0} current={current} select={select} />
           </nav>
-          <div className="min-w-0 space-y-3">
-            {current === RULES && (
-              <PromptRuleEditor
-                key={`${selectedKey}:${directory ?? ""}`}
-                service={services.fileService}
-                directory={directory}
-                openGenerator={
-                  project && directory === project.workspacePath ? openGenerator : undefined
-                }
-              />
-            )}
-            {current === HOST_RULES && (
-              <PromptRuleEditor key={`${selectedKey}:host-rules`} service={services.fileService} />
-            )}
-            {library && (current === NEW || prompt) && (
-              <PromptEntryEditor
-                key={`${selectedKey}:${current}`}
-                prompt={prompt}
+          {current === PROMPT_RULES_TARGET && (
+            <PromptRuleEditor
+              key={`${selectedKey}:${directory ?? ""}`}
+              service={services.fileService}
+              directory={directory}
+              openGenerator={
+                project && directory === project.workspacePath ? openGenerator : undefined
+              }
+            />
+          )}
+          {current === HOST_RULES && (
+            <PromptRuleEditor key={`${selectedKey}:host-rules`} service={services.fileService} />
+          )}
+          {!showRules &&
+            (library ? (
+              <PromptLibraryManager
+                key={selectedKey}
+                library={library}
                 project={selectedKey}
-                plans={library.plans.filter((item) => item.promptId === prompt?.id)}
                 modelService={services.modelSelectionService}
-                mutate={mutate}
-                pending={pending}
+                change={(update) => change(library.revision, update)}
               />
-            )}
-            {(error || mutationError?.key === selectedKey) && (
+            ) : error ? (
               <div className="space-y-2">
                 <p role="alert" className="break-words text-ui-sm text-destructive">
-                  {error || mutationError?.text}
+                  {error}
                 </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setMutationError(undefined);
-                    refresh();
-                  }}
-                >
+                <Button size="sm" variant="outline" onClick={refresh}>
                   {t("reload")}
                 </Button>
               </div>
-            )}
-          </div>
-        </div>
+            ) : (
+              <p role="status" className="text-ui-sm">
+                {t("loading")}
+              </p>
+            ))}
+        </>
       )}
     </div>
   );

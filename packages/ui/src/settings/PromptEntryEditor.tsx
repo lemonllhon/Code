@@ -1,6 +1,12 @@
 import { useState } from "react";
 import type { IModelSelectionService, ModelSelectionView } from "@lcode/services";
-import type { PromptEntry, PromptLibraryChange, PromptPlan } from "@lcode/shared";
+import {
+  promptGroupKey,
+  type PromptEntry,
+  type PromptGroup,
+  type PromptLibraryChange,
+  type PromptPlan,
+} from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Textarea } from "@/components/ui/textarea.js";
@@ -63,7 +69,6 @@ function PlanEditor({
   const [name, setName] = useState(plan?.title ?? "");
   const [model, setModel] = useState(plan ? modelKey(plan.selection) : "");
   const [version, setVersion] = useState(String(plan?.version ?? ""));
-  const [makeDefault, setDefault] = useState(Boolean(plan?.isDefault));
   const options =
     view?.providers.flatMap((provider) =>
       provider.models.map((entry) => {
@@ -97,7 +102,7 @@ function PlanEditor({
             title: name,
             selection: selected,
             version: version ? Number(version) : null,
-            makeDefault,
+            makeDefault: plan?.isDefault ?? false,
           })
         )
           close?.();
@@ -130,14 +135,6 @@ function PlanEditor({
         onChange={setVersion}
         options={[{ value: "", label: t("latest") }, ...versions]}
       />
-      <label className="flex items-center gap-2 text-ui-sm">
-        <input
-          type="checkbox"
-          checked={makeDefault}
-          onChange={(event) => setDefault(event.target.checked)}
-        />
-        {t("setDefault")}
-      </label>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={!selected || pending || !name.trim()}>
           {intl.formatMessage({ id: "common.save" })}
@@ -166,6 +163,9 @@ function PlanEditor({
 export function PromptEntryEditor({
   prompt,
   project,
+  group,
+  groups,
+  onDone,
   plans,
   modelService,
   mutate,
@@ -173,13 +173,16 @@ export function PromptEntryEditor({
 }: MutationProps & {
   prompt?: PromptEntry;
   project: string;
+  group: PromptGroup;
+  groups: PromptGroup[];
+  onDone(): void;
   plans: PromptPlan[];
   modelService?: IModelSelectionService;
 }) {
   const { intl } = useLCodeIntl();
   const t = (key: string) => intl.formatMessage({ id: `settings.prompts.${key}` });
   const [title, setTitle] = useState(prompt?.title ?? "");
-  const [folderPath, setFolderPath] = useState(prompt?.folders.join(" / ") ?? "");
+  const [groupKey, setGroupKey] = useState(() => promptGroupKey(group));
   const [draft, setDraft] = useState(prompt?.versions.at(-1)?.content ?? "");
   const [revision, setRevision] = useState("");
   const [adding, setAdding] = useState(false);
@@ -187,42 +190,32 @@ export function PromptEntryEditor({
   const modelState = useModelSelectionServiceView(modelService, Boolean(prompt && project)).state;
   const view = modelState.status === "ready" ? modelState.view : undefined;
   const picked = prompt?.versions.find((item) => String(item.version) === revision);
-  const folders = folderPath
-    .split("/")
-    .map((part) => part.trim())
-    .filter(Boolean);
+  const nextGroup = groups.find((item) => promptGroupKey(item) === groupKey);
   const changed =
     !prompt ||
     prompt.title !== title ||
-    prompt.folders.join(" / ") !== folders.join(" / ") ||
+    groupKey !== promptGroupKey(group) ||
     prompt.versions.at(-1)?.content !== draft;
-  const canSave =
-    changed &&
-    !pending &&
-    !picked &&
-    title.trim() &&
-    draft.trim() &&
-    folders.length <= 8 &&
-    folders.every((part) => part.length <= 160);
+  const canSave = changed && !pending && !picked && title.trim() && draft.trim() && nextGroup;
 
   return (
     <section className="min-w-0 space-y-4">
-      <h3 className="text-ui-lg font-medium">
-        {prompt ? t(prompt.project ? "projectPrompt" : "personalPrompt") : t("new")}
-      </h3>
       <form
         className="space-y-3"
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
-          if (canSave)
-            void mutate({
+          if (!canSave) return;
+          if (
+            await mutate({
               kind: "savePrompt",
               id: prompt?.id,
               title,
-              folders,
+              folders: nextGroup!.folders,
               content: draft,
-              project: prompt ? prompt.project : project || undefined,
-            });
+              project: nextGroup!.project,
+            })
+          )
+            onDone();
         }}
       >
         <label className="block space-y-1 text-ui-sm">
@@ -234,14 +227,15 @@ export function PromptEntryEditor({
             onChange={(event) => setTitle(event.target.value)}
           />
         </label>
-        <label className="block space-y-1 text-ui-sm">
-          {t("folders")}
-          <Input
-            value={folderPath}
-            placeholder={t("foldersExample")}
-            onChange={(event) => setFolderPath(event.target.value)}
-          />
-        </label>
+        <PromptSelect
+          label={t("group")}
+          value={groupKey}
+          onChange={setGroupKey}
+          options={groups.map((item) => ({
+            value: promptGroupKey(item),
+            label: item.folders.join(" / ") || t("ungrouped"),
+          }))}
+        />
         {prompt && (
           <PromptSelect
             label={t("versions")}
@@ -281,7 +275,7 @@ export function PromptEntryEditor({
               disabled={pending}
               onClick={() => setConfirmArchive(true)}
             >
-              {t("archivePrompt")}
+              {t("deletePrompt")}
             </Button>
           )}
         </div>
@@ -293,9 +287,11 @@ export function PromptEntryEditor({
             size="sm"
             variant="destructive"
             disabled={pending}
-            onClick={() => void mutate({ kind: "archivePrompt", id: prompt.id })}
+            onClick={async () => {
+              if (await mutate({ kind: "archivePrompt", id: prompt.id })) onDone();
+            }}
           >
-            {t("archivePrompt")}
+            {t("deletePrompt")}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setConfirmArchive(false)}>
             {intl.formatMessage({ id: "common.cancel" })}

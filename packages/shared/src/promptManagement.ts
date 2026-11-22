@@ -9,7 +9,9 @@ const content = z
   .max(32_768)
   .refine((value) => Boolean(value.trim()));
 const folders = z.array(title).max(8);
+const promptGroupSchema = z.object({ folders, project: project.optional() }).strict();
 const version = z.number().int().positive();
+export const LCODE_PROMPT_LIBRARY_FILE_ENV = "LCODE_PROMPT_LIBRARY_FILE";
 const promptEntrySchema = z
   .object({
     id,
@@ -37,9 +39,26 @@ export const promptLibrarySchema = z
     revision: z.number().int().nonnegative(),
     prompts: z.array(promptEntrySchema).max(1000),
     plans: z.array(promptPlanSchema).max(2000),
+    groups: z.array(promptGroupSchema).max(1000).default([]),
+    autoApplyDisabledProjects: z.array(project).max(2000).default([]),
   })
   .strict();
 export const promptLibraryChangeSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("saveGroup"),
+      project: project.optional(),
+      previousFolders: folders.optional(),
+      name: title,
+    })
+    .strict(),
+  z.object({ kind: z.literal("deleteGroup"), project: project.optional(), folders }).strict(),
+  z
+    .object({ kind: z.literal("setProjectDefaultPromptPlan"), project, planId: id.nullable() })
+    .strict(),
+  z
+    .object({ kind: z.literal("setProjectPromptAutoApply"), project, enabled: z.boolean() })
+    .strict(),
   z
     .object({
       kind: z.literal("savePrompt"),
@@ -98,6 +117,7 @@ export const instructionFileSaveSchema = z
 
 export type PromptLibrary = z.infer<typeof promptLibrarySchema>;
 export type PromptLibraryChange = z.infer<typeof promptLibraryChangeSchema>;
+export type PromptGroup = z.infer<typeof promptGroupSchema>;
 export type PromptEntry = z.infer<typeof promptEntrySchema>;
 export type PromptPlan = z.infer<typeof promptPlanSchema>;
 export type PromptRunInstruction = z.infer<typeof promptRunInstructionSchema>;
@@ -112,7 +132,33 @@ export interface InstructionFile {
 }
 
 export function emptyPromptLibrary(): PromptLibrary {
-  return { revision: 0, prompts: [], plans: [] };
+  return { revision: 0, prompts: [], plans: [], groups: [], autoApplyDisabledProjects: [] };
+}
+
+export function promptGroupKey(group: PromptGroup): string {
+  return JSON.stringify([group.project ?? null, group.folders]);
+}
+
+/** 原有文件只持有提示词路径，投影时把完整路径并成一组，保留名称和成员身份。 */
+export function listPromptGroups(library: PromptLibrary, scope: string) {
+  const groups = new Map<string, PromptGroup & { prompts: PromptEntry[] }>();
+  for (const group of library.groups ?? []) {
+    if (!group.project || group.project === scope) {
+      groups.set(promptGroupKey(group), { ...group, prompts: [] });
+    }
+  }
+  for (const prompt of library.prompts) {
+    if (prompt.archived || (prompt.project && prompt.project !== scope)) continue;
+    const key = promptGroupKey(prompt);
+    const group = groups.get(key) ?? {
+      project: prompt.project,
+      folders: prompt.folders,
+      prompts: [],
+    };
+    group.prompts.push(prompt);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
 }
 
 export function applyPromptLibraryChange(
@@ -120,8 +166,66 @@ export function applyPromptLibraryChange(
   change: PromptLibraryChange,
   generatedId: string,
 ): PromptLibrary {
-  let { prompts, plans } = library;
+  let { prompts, plans, groups = [], autoApplyDisabledProjects = [] } = library;
   switch (change.kind) {
+    case "saveGroup": {
+      const group = { project: change.project, folders: [change.name] };
+      const key = promptGroupKey(group);
+      const previous = change.previousFolders
+        ? promptGroupKey({ project: change.project, folders: change.previousFolders })
+        : undefined;
+      if (key === previous) return library;
+      const available = listPromptGroups(library, change.project ?? "");
+      if (previous && !available.some((entry) => promptGroupKey(entry) === previous)) {
+        throw new Error("Prompt group is unavailable in this scope");
+      }
+      if (
+        available.some(
+          (entry) =>
+            entry.project === change.project &&
+            promptGroupKey(entry) !== previous &&
+            entry.folders.join(" / ") === change.name,
+        )
+      ) {
+        throw new Error("A group with this name already exists");
+      }
+      groups = [...groups.filter((entry) => promptGroupKey(entry) !== previous), group];
+      prompts = prompts.map((entry) =>
+        !entry.archived && promptGroupKey(entry) === previous
+          ? { ...entry, folders: group.folders }
+          : entry,
+      );
+      break;
+    }
+    case "deleteGroup": {
+      const key = promptGroupKey(change);
+      const removed = new Set(
+        prompts.filter((entry) => promptGroupKey(entry) === key).map((entry) => entry.id),
+      );
+      groups = groups.filter((group) => promptGroupKey(group) !== key);
+      prompts = prompts.map((entry) =>
+        removed.has(entry.id) ? { ...entry, archived: true } : entry,
+      );
+      plans = plans.filter((plan) => !removed.has(plan.promptId));
+      break;
+    }
+    case "setProjectDefaultPromptPlan":
+      if (
+        change.planId &&
+        !plans.some((plan) => plan.project === change.project && plan.id === change.planId)
+      ) {
+        throw new Error("Plan is unavailable in this project");
+      }
+      plans = plans.map((plan) =>
+        plan.project === change.project ? { ...plan, isDefault: plan.id === change.planId } : plan,
+      );
+      break;
+    case "setProjectPromptAutoApply":
+      autoApplyDisabledProjects = [
+        ...autoApplyDisabledProjects.filter((entry) => entry !== change.project),
+        ...(change.enabled ? [] : [change.project]),
+      ];
+      break;
     case "savePrompt": {
       const previous = prompts.find((prompt) => prompt.id === change.id);
       if (change.id && (!previous || previous.archived || previous.project !== change.project)) {
@@ -192,7 +296,29 @@ export function applyPromptLibraryChange(
       plans = plans.filter((plan) => plan.id !== change.id);
       break;
   }
-  return promptLibrarySchema.parse({ revision: library.revision + 1, prompts, plans });
+  return promptLibrarySchema.parse({
+    revision: library.revision + 1,
+    prompts,
+    plans,
+    groups,
+    autoApplyDisabledProjects,
+  });
+}
+
+export interface ProjectPromptPolicy {
+  enabled: boolean;
+  instruction: PromptRunInstruction | null;
+}
+
+export function readProjectPromptPolicy(
+  library: PromptLibrary,
+  projectKey: string,
+): ProjectPromptPolicy {
+  return {
+    enabled: !library.autoApplyDisabledProjects?.includes(projectKey),
+    instruction:
+      listPromptPlans(library, projectKey).find((plan) => plan.isDefault)?.instruction ?? null,
+  };
 }
 
 export function listPromptPlans(library: PromptLibrary, projectKey: string) {

@@ -117,9 +117,7 @@ import {
 } from "@/v4/composer/useDraftConfigControl.js";
 import type { ModelSelectionSource } from "@/v4/composer/V4ComposerToolbar.js";
 import { usePromptLibrary } from "@/hooks/usePromptLibrary.js";
-import { useOpenPromptSettings } from "@/hooks/useOpenPromptSettings.js";
-import { ComposerPromptPlan } from "@/v4/composer/ComposerPromptPlan.js";
-import { listPromptPlans, promptInstructionMatchesModel } from "@lcode/shared";
+import { readProjectPromptPolicy, promptInstructionMatchesModel } from "@lcode/shared";
 import { formatModelChangeLabel } from "@/v4/composer/modelTriggerDisplay.js";
 import { resolveAppFollowupMode } from "@/v4/composer/followupModeSettings.js";
 import {
@@ -1487,68 +1485,37 @@ export function SessionPane({
     !selectionSideChat &&
     !promptLibrary &&
     !promptLibraryError;
-  const readPromptRuleSources = useCallback(
-    () =>
-      Promise.all([
-        fileService.readInstructionFile({ kind: "personal" }),
-        fileService.readInstructionFile({
-          kind: "project",
-          workingDirectory: executionWorkspacePath,
-        }),
-      ]),
-    [executionWorkspacePath, fileService],
-  );
-  const lastPromptPlanId = useMemo(() => {
-    if (!sessionId || snapshot?.sessionId !== sessionId) return undefined;
-    const row = snapshot.rows.window.findLast(
-      (item) => item.kind === "userInput" && item.origin === "realUser",
-    );
-    return row?.kind === "userInput" ? row.promptInstruction?.planId : undefined;
-  }, [sessionId, snapshot?.rows.window, snapshot?.sessionId]);
-  const openPromptSettings = useOpenPromptSettings();
-  const promptPlans = useMemo(
-    () => (promptLibrary ? listPromptPlans(promptLibrary, workspaceKey) : []),
+  const defaultPromptInstruction = useMemo(
+    () => (promptLibrary ? readProjectPromptPolicy(promptLibrary, workspaceKey).instruction : null),
     [promptLibrary, workspaceKey],
   );
-  const [promptPreference, setPromptPreference] = useState<{
-    workspace: string;
-    session: string | null;
-    id: string;
-  }>();
-  const manualPlan =
-    promptPreference?.workspace === workspaceKey && promptPreference.session === sessionId
-      ? promptPreference.id
-      : undefined;
-  const selectedPromptPlanId =
-    manualPlan ??
-    (sessionId === null ? promptPlans.find((plan) => plan.isDefault)?.id : lastPromptPlanId) ??
-    "";
-  const selectedPromptInstruction = promptPlans.find(
-    (plan) => plan.id === selectedPromptPlanId,
-  )?.instruction;
-  const selectPromptPlan = useCallback(
-    (id: string) => {
-      setPromptPreference({ workspace: workspaceKey, session: sessionId, id });
-    },
-    [sessionId, workspaceKey],
-  );
+  const explicitDraftModel = useRef(false);
   useEffect(() => {
-    if (!selectedPromptInstruction) return;
-    const selection = selectedPromptInstruction.selection;
+    explicitDraftModel.current = false;
+  }, [sessionId, workspaceKey]);
+  useEffect(() => {
+    if (sessionId !== null || !defaultPromptInstruction || explicitDraftModel.current) return;
+    const { providerId, modelId } = defaultPromptInstruction.selection;
     const available = modelSelectionView?.providers
-      .find((entry) => entry.providerId === selection.providerId)
-      ?.models.some((model) => model.modelId === selection.modelId);
+      .find((entry) => entry.providerId === providerId)
+      ?.models.some((entry) => entry.modelId === modelId);
     if (
       available &&
       (!draftConfigRef.current.modelSelection ||
         !promptInstructionMatchesModel(
-          selectedPromptInstruction,
+          defaultPromptInstruction,
           draftConfigRef.current.modelSelection,
         ))
     ) {
-      handleDraftSelectModel(selection.providerId, selection.modelId);
+      handleDraftSelectModel(providerId, modelId);
     }
-  }, [draftConfigRef, handleDraftSelectModel, modelSelectionView, selectedPromptInstruction]);
+  }, [
+    defaultPromptInstruction,
+    draftConfigRef,
+    handleDraftSelectModel,
+    modelSelectionView,
+    sessionId,
+  ]);
   const draftModelSelectionRevisionRef = useRef<number | null>(null);
   useEffect(() => {
     if (sessionId !== null) {
@@ -1574,33 +1541,14 @@ export function SessionPane({
   }, [draftConfigRef, modelSelectionView?.revision, sessionId, workspaceIdentity, workspacePath]);
   const permissionModePendingRef = useRef(false);
   const createSubmissionFromComposer = useCallback(() => {
-    if (
-      waitingForPromptDefaults ||
-      permissionModePendingRef.current ||
-      (selectedPromptPlanId && !selectedPromptInstruction)
-    )
-      return null;
-    const draft = draftConfigRef.current;
-    const selection =
-      selectedPromptInstruction &&
-      (!draft.modelSelection ||
-        !promptInstructionMatchesModel(selectedPromptInstruction, draft.modelSelection))
-        ? selectedPromptInstruction.selection
-        : draft.modelSelection;
-    const submission = createComposerSubmissionConfig(
-      { ...draft, modelSelection: selection },
-      modelSelectionView,
-    );
-    return submission && selectedPromptInstruction
-      ? { ...submission, promptInstruction: selectedPromptInstruction }
+    if (waitingForPromptDefaults || permissionModePendingRef.current) return null;
+    const submission = createComposerSubmissionConfig(draftConfigRef.current, modelSelectionView);
+    return submission &&
+      defaultPromptInstruction &&
+      promptInstructionMatchesModel(defaultPromptInstruction, submission.modelSelection)
+      ? { ...submission, promptInstruction: defaultPromptInstruction }
       : submission;
-  }, [
-    draftConfigRef,
-    modelSelectionView,
-    selectedPromptInstruction,
-    selectedPromptPlanId,
-    waitingForPromptDefaults,
-  ]);
+  }, [defaultPromptInstruction, draftConfigRef, modelSelectionView, waitingForPromptDefaults]);
   const composerSubmissionReady = useMemo(
     () => createComposerSubmissionConfig(draftConfig, modelSelectionView) !== null,
     [draftConfig, modelSelectionView],
@@ -4621,51 +4569,12 @@ export function SessionPane({
         model,
         branch: "composer-submission-intent",
       });
+      explicitDraftModel.current = true;
       const modelSelection = handleDraftSelectModel(resolvedProvider, model);
-      if (
-        selectedPromptInstruction &&
-        !promptInstructionMatchesModel(selectedPromptInstruction, modelSelection)
-      ) {
-        selectPromptPlan("");
-      }
       requestExecutionSwitch(modelSelection);
     },
-    [
-      draftConfigRef,
-      handleDraftSelectModel,
-      requestExecutionSwitch,
-      selectedPromptInstruction,
-      selectPromptPlan,
-    ],
+    [draftConfigRef, handleDraftSelectModel, requestExecutionSwitch],
   );
-
-  const applyPromptToCurrentRun = useCallback(async () => {
-    const current = snapshotRef.current;
-    const foregroundExecutionId = current?.control.activeWorks.find(
-      (work) => work.foregroundExecutionId,
-    )?.foregroundExecutionId;
-    if (!sessionId || current?.sessionId !== sessionId || !foregroundExecutionId) return;
-    try {
-      const ack = await dispatchCommand(
-        "setExecutionPromptInstruction",
-        {
-          foregroundExecutionId,
-          instruction: selectedPromptInstruction ?? null,
-        },
-        sessionId,
-      );
-      toast(
-        intl.formatMessage({
-          id:
-            ack.status === "accepted" || ack.status === "duplicate"
-              ? "settings.prompts.appliedRunning"
-              : "settings.prompts.applyFailed",
-        }),
-      );
-    } catch {
-      toast(intl.formatMessage({ id: "settings.prompts.applyFailed" }));
-    }
-  }, [dispatchCommand, intl, selectedPromptInstruction, sessionId]);
 
   const handleSelectThought = useCallback(
     (thought: string, modelContext: { provider: string; model: string }) => {
@@ -5635,35 +5544,6 @@ export function SessionPane({
       }
       updateComposerContent={updateComposerContent}
       createSubmissionFromComposer={createSubmissionFromComposer}
-      promptControls={
-        <ComposerPromptPlan
-          key={`${workspaceKey}:${executionWorkspacePath}`}
-          readRuleSources={readPromptRuleSources}
-          plans={promptPlans}
-          selected={selectedPromptPlanId}
-          placementError={Boolean(
-            selectedPromptPlanId &&
-            (!selectedPromptInstruction ||
-              (modelSelectionView &&
-                !modelSelectionView.providers.some(
-                  (entry) =>
-                    entry.providerId === selectedPromptInstruction.selection.providerId &&
-                    entry.models.some(
-                      (model) => model.modelId === selectedPromptInstruction.selection.modelId,
-                    ),
-                ))),
-          )}
-          select={selectPromptPlan}
-          openSettings={(promptId) =>
-            openPromptSettings(workspaceKey, promptId, executionWorkspacePath)
-          }
-          applyRunning={
-            sessionId && snapshot?.control.activeWorks.some((work) => work.foregroundExecutionId)
-              ? () => void applyPromptToCurrentRun()
-              : undefined
-          }
-        />
-      }
       permissionModePending={permissionModeSwitch.pending}
       contextHeader={
         isDraft ? (

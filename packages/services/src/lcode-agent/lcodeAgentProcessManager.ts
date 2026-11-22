@@ -22,6 +22,7 @@ import {
 import {
   LCODE_AGENT_RUNTIME,
   LCODE_AGENT_PROVIDER,
+  LCODE_PROMPT_LIBRARY_FILE_ENV,
   LCODE_RUNTIME_ENV_KEY,
   lcodeProtocolMethods,
   lcodeProtocolNotifications,
@@ -46,6 +47,7 @@ import { shouldSpawnInDetachedProcessGroup } from "../process/processTreeTermina
 import type { RuntimeProcessLifecycleReporter } from "../process/runtimeProcessLifecycle.js";
 import { buildAgentWorkspaceIdentityEnv } from "../runtime-tools/agentProxyEnv.js";
 import { readAgentEntrySha256 } from "./lcodeAgentBuildIdentity.js";
+import { getPromptLibraryPath } from "../paths.js";
 
 export interface LCodeAgentCommand {
   /** 本地配套 CLI bundle 的存储专用 Worker 入口；远端/自定义命令不推断能力。 */
@@ -1354,6 +1356,7 @@ export class LCodeAgentProcessManager {
           [LCODE_RUNTIME_ENV_KEY]: runtimeEnv,
           ...spawnEnv,
           ...effectiveCommand.env,
+          [LCODE_PROMPT_LIBRARY_FILE_ENV]: getPromptLibraryPath(),
           NODE_OPTIONS: withRuntimeHeapLimit(inheritedNodeOptions, memoryLease.heapMb),
           // 身份/隔离语义使用 workspaceIdentity；cwd 继续使用 workspacePath。
           ...buildAgentWorkspaceIdentityEnv(params.workspaceIdentity),
