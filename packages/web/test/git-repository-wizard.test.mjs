@@ -56,7 +56,11 @@ test("项目内 Git 仓库向导与多源目录", { timeout: 180000 }, async (t)
   await t.test("菜单入口收回项目表单，返回保留草稿且同一弹框切换", async () => {
     await open();
     const actions = dialog().getByTestId("project-folder-actions");
-    assert.deepEqual(await actions.getByRole("button").allTextContents(), ["添加目录", "Git 仓库"]);
+    assert.deepEqual(await actions.getByRole("button").allTextContents(), [
+      "远程目录",
+      "添加目录",
+      "Git 仓库",
+    ]);
     await dialog().getByRole("textbox", { name: "项目名称", exact: true }).fill("保留的项目");
     await wizard();
     await next();

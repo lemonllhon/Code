@@ -66,6 +66,7 @@ export function ChatEmptyCreateProjectDialog({
   const remoteDevices = useRemoteProjectDevices();
   const [projectId, setProjectId] = useState(createUuid);
   const generation = useRef(0);
+  const requestWizardClose = useRef<(() => void) | null>(null);
   const sourceFolderPaths = members.map((member) => member.path);
   const projects = settings?.projectDefinitions?.projects ?? settings?.localProjects ?? [];
   const primary = members[0];
@@ -87,7 +88,7 @@ export function ChatEmptyCreateProjectDialog({
   const handleOpenChange = (nextOpen: boolean) => {
     if (submitting) return;
     // 中文依据：目录选择页与项目表单共用 Dialog，关闭子页时回到草稿再由用户决定是否放弃。
-    if (!nextOpen && (page === "git" || page === "existing-project")) {
+    if (!nextOpen && page === "existing-project") {
       returnToForm();
       return;
     }
@@ -188,140 +189,151 @@ export function ChatEmptyCreateProjectDialog({
   };
   return (
     <Dialog open={open && !remoteDevices?.suspended} onOpenChange={handleOpenChange}>
-      {page === "existing-project" ? (
-        <ExistingProjectFolderPicker
-          projects={projects}
-          members={members}
-          onCancel={returnToForm}
-          onAdd={(member) => {
-            addMembers([{ ...member, id: createUuid(), enabled: true }]);
-            returnToForm();
-          }}
-        />
-      ) : page === "remote" ? (
-        <RemoteProjectFolderPicker
-          onCancel={returnToForm}
-          onAdd={(member) => {
-            addMembers([member]);
-            returnToForm();
-          }}
-        />
-      ) : page === "git" ? (
-        <GitRepositoryWizard
-          useBaseHost
-          initialDirectory={
-            members.find((member) => !member.source || member.source.kind === "local")?.path
-          }
-          onClose={returnToForm}
-          canAddPath={(path) =>
-            sourceFolderPaths.length < LOCAL_PROJECT_SOURCE_FOLDER_MAX_COUNT ||
-            members.some(
-              (member) =>
-                projectMemberKey(member) === projectMemberKey({ path, source: { kind: "local" } }),
-            )
-          }
-          onImported={async (path) => mergeFolders([path])}
-        />
-      ) : (
-        <ProjectDialogContent
-          data-testid={TID_CREATE_PROJECT_DIALOG}
-          onDragOver={drop.onDragOver}
-          onDragLeave={drop.onDragLeave}
-          onDrop={drop.onDrop}
-        >
-          <DialogHeader>
-            <DialogTitle className="pr-8 text-ui-lg font-semibold">
-              {intl.formatMessage({ id: "chat.empty.createProject.title" })}
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              {intl.formatMessage({ id: "chat.empty.createProject.description" })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody className="space-y-4">
-            <label className="block space-y-2 text-ui-sm">
-              <span>{text("name")}</span>
-              <Input
-                autoFocus
-                size="lg"
-                value={name}
-                maxLength={LOCAL_PROJECT_NAME_MAX_LENGTH}
-                data-testid={TID_CREATE_PROJECT_NAME}
+      {/* 页面切换复用同一 Portal、遮罩与内容节点，避免开场动画随子页重播。 */}
+      <ProjectDialogContent
+        page={page}
+        data-testid={TID_CREATE_PROJECT_DIALOG}
+        onWizardEscape={() => requestWizardClose.current?.()}
+        onDragOver={drop.onDragOver}
+        onDragLeave={drop.onDragLeave}
+        onDrop={drop.onDrop}
+      >
+        {page === "existing-project" ? (
+          <ExistingProjectFolderPicker
+            projects={projects}
+            members={members}
+            onCancel={returnToForm}
+            onAdd={(member) => {
+              addMembers([{ ...member, id: createUuid(), enabled: true }]);
+              returnToForm();
+            }}
+          />
+        ) : page === "remote" ? (
+          <RemoteProjectFolderPicker
+            onCancel={returnToForm}
+            onAdd={(member) => {
+              addMembers([member]);
+              returnToForm();
+            }}
+          />
+        ) : page === "git" ? (
+          <GitRepositoryWizard
+            requestCloseRef={requestWizardClose}
+            useBaseHost
+            initialDirectory={
+              members.find((member) => !member.source || member.source.kind === "local")?.path
+            }
+            onClose={returnToForm}
+            canAddPath={(path) =>
+              sourceFolderPaths.length < LOCAL_PROJECT_SOURCE_FOLDER_MAX_COUNT ||
+              members.some(
+                (member) =>
+                  projectMemberKey(member) ===
+                  projectMemberKey({ path, source: { kind: "local" } }),
+              )
+            }
+            onImported={async (path) => mergeFolders([path])}
+          />
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle className="pr-8 text-ui-lg font-semibold">
+                {intl.formatMessage({ id: "chat.empty.createProject.title" })}
+              </DialogTitle>
+              <DialogDescription className="sr-only">
+                {intl.formatMessage({ id: "chat.empty.createProject.description" })}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="space-y-4">
+              <label className="block space-y-2 text-ui-sm">
+                <span>{text("name")}</span>
+                <Input
+                  autoFocus
+                  size="lg"
+                  value={name}
+                  maxLength={LOCAL_PROJECT_NAME_MAX_LENGTH}
+                  data-testid={TID_CREATE_PROJECT_NAME}
+                  disabled={busy}
+                  placeholder={text("name")}
+                  onChange={(event) => {
+                    setNameTouched(true);
+                    setName(event.target.value);
+                    setError(null);
+                  }}
+                />
+              </label>
+              {baseProject ? (
+                <p role="status" className="break-words text-ui-sm text-muted-foreground">
+                  {text("combinationWith")} <strong>{baseProject.name}</strong>
+                </p>
+              ) : null}
+              <ProjectSourceFolders
+                members={members}
+                primaryPath={sourceFolderPaths[0]}
+                primaryMemberId={members[0]?.id}
+                primaryLocked={false}
                 disabled={busy}
-                placeholder={text("name")}
-                onChange={(event) => {
-                  setNameTouched(true);
-                  setName(event.target.value);
+                checking={selecting || drop.checking}
+                dragging={drop.dragging}
+                canDrop={drop.canDrop}
+                addTestId={TID_CREATE_PROJECT_ADD_FOLDER}
+                onExistingProject={projects.length ? () => setPage("existing-project") : undefined}
+                onRemoteFolder={() => setPage("remote")}
+                onAdd={() => void handleAddFolders()}
+                onGitRepository={() => setPage("git")}
+                onSetPrimary={(id) =>
+                  setMembers((current) => [
+                    ...current.filter((member) => member.id === id),
+                    ...current.filter((member) => member.id !== id),
+                  ])
+                }
+                onReorder={(activeId, overId) =>
+                  setMembers((current) =>
+                    reorderProjectMembers(current, current[0]?.id, activeId, overId),
+                  )
+                }
+                onChange={(next) =>
+                  setMembers((current) =>
+                    current.map((member) => (member.id === next.id ? next : member)),
+                  )
+                }
+                onRemove={(id) => {
+                  setMembers(members.filter((member) => member.id !== id));
                   setError(null);
                 }}
               />
-            </label>
-            {baseProject ? (
-              <p role="status" className="break-words text-ui-sm text-muted-foreground">
-                {text("combinationWith")} <strong>{baseProject.name}</strong>
-              </p>
-            ) : null}
-            <ProjectSourceFolders
-              members={members}
-              primaryPath={sourceFolderPaths[0]}
-              primaryMemberId={members[0]?.id}
-              primaryLocked={false}
-              disabled={busy}
-              checking={selecting || drop.checking}
-              dragging={drop.dragging}
-              canDrop={drop.canDrop}
-              addTestId={TID_CREATE_PROJECT_ADD_FOLDER}
-              onExistingProject={projects.length ? () => setPage("existing-project") : undefined}
-              onRemoteFolder={() => setPage("remote")}
-              onAdd={() => void handleAddFolders()}
-              onGitRepository={() => setPage("git")}
-              onSetPrimary={(id) =>
-                setMembers((current) => [
-                  ...current.filter((member) => member.id === id),
-                  ...current.filter((member) => member.id !== id),
-                ])
-              }
-              onReorder={(activeId, overId) =>
-                setMembers((current) =>
-                  reorderProjectMembers(current, current[0]?.id, activeId, overId),
-                )
-              }
-              onChange={(next) =>
-                setMembers((current) =>
-                  current.map((member) => (member.id === next.id ? next : member)),
-                )
-              }
-              onRemove={(id) => {
-                setMembers(members.filter((member) => member.id !== id));
-                setError(null);
-              }}
-            />
-            {members.length > 0 && !members.some((member) => member.enabled) ? (
-              <p role="alert" className="text-ui-sm text-destructive">
-                {text("noSelection")}
-              </p>
-            ) : null}
-            {error ? (
-              <p role="alert" className="text-ui-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-          </DialogBody>
-          <DialogFooter>
-            <Button variant="outline" disabled={submitting} onClick={() => handleOpenChange(false)}>
-              {intl.formatMessage({ id: "common.cancel" })}
-            </Button>
-            <Button
-              data-testid={TID_CREATE_PROJECT_SUBMIT}
-              disabled={!canSubmit}
-              onClick={() => void handleSubmit()}
-            >
-              {baseProject
-                ? text("createCombination")
-                : intl.formatMessage({ id: "chat.empty.createProject.submit" })}
-            </Button>
-          </DialogFooter>
-        </ProjectDialogContent>
-      )}
+              {members.length > 0 && !members.some((member) => member.enabled) ? (
+                <p role="alert" className="text-ui-sm text-destructive">
+                  {text("noSelection")}
+                </p>
+              ) : null}
+              {error ? (
+                <p role="alert" className="text-ui-sm text-destructive">
+                  {error}
+                </p>
+              ) : null}
+            </DialogBody>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                disabled={submitting}
+                onClick={() => handleOpenChange(false)}
+              >
+                {intl.formatMessage({ id: "common.cancel" })}
+              </Button>
+              <Button
+                data-testid={TID_CREATE_PROJECT_SUBMIT}
+                disabled={!canSubmit}
+                onClick={() => void handleSubmit()}
+              >
+                {baseProject
+                  ? text("createCombination")
+                  : intl.formatMessage({ id: "chat.empty.createProject.submit" })}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </ProjectDialogContent>
     </Dialog>
   );
 }

@@ -2,6 +2,12 @@ import type { ComponentProps, DragEvent } from "react";
 import { DialogContent } from "@/components/ui/dialog.js";
 import { cn } from "@/components/lib/utils.js";
 
+const pageIds = {
+  "existing-project": "existing-project-folder-picker",
+  remote: "remote-project-folder-picker",
+  git: "git-repository-wizard",
+} as const;
+
 // 中文依据：项目弹框通过 Portal 挂载，但文件拖拽仍会冒泡到会话祖先和全局输入框监听器；内容与遮罩都要截住。
 function isolateFiles(event: DragEvent<HTMLDivElement>) {
   if (!Array.from(event.dataTransfer.types).includes("Files")) return;
@@ -10,15 +16,26 @@ function isolateFiles(event: DragEvent<HTMLDivElement>) {
 }
 export function ProjectDialogContent({
   className,
+  page = "form",
+  "data-testid": formId,
+  onWizardEscape,
   onDragEnter,
   onDragOver,
   onDragLeave,
   onDrop,
   onEscapeKeyDown,
   ...props
-}: ComponentProps<typeof DialogContent>) {
+}: ComponentProps<typeof DialogContent> & {
+  page?: "form" | keyof typeof pageIds;
+  "data-testid"?: string;
+  onWizardEscape?(): void;
+}) {
+  const wizard = page === "git";
   return (
     <DialogContent
+      data-testid={page === "form" ? formId : pageIds[page]}
+      showCloseButton={!wizard}
+      onPointerDownOutside={wizard ? (event) => event.preventDefault() : undefined}
       overlayProps={{
         onDragEnter: isolateFiles,
         onDragOver: isolateFiles,
@@ -26,7 +43,12 @@ export function ProjectDialogContent({
         onDrop: isolateFiles,
       }}
       className={cn(
-        "flex h-[min(28rem,calc(100dvh-2rem))] max-w-2xl flex-col gap-4 overflow-hidden p-6 max-sm:inset-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:translate-0 max-sm:rounded-none",
+        // 通用弹框的时长类也会过渡宽高。项目子页应直接更新尺寸，保留整体开关动画。
+        "transition-none",
+        wizard
+          ? "flex h-[calc(100dvh-2rem)] max-h-168 w-[calc(100vw-2rem)] max-w-4xl flex-col gap-0 overflow-hidden p-0 md:flex-row"
+          : "flex h-[min(28rem,calc(100dvh-2rem))] max-w-2xl flex-col gap-4 overflow-hidden p-6 max-sm:inset-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:translate-0 max-sm:rounded-none",
+        page !== "form" && !wizard && "h-[min(38rem,calc(100dvh-2rem))] max-w-3xl",
         className,
       )}
       onDragEnter={(event) => {
@@ -46,6 +68,11 @@ export function ProjectDialogContent({
         isolateFiles(event);
       }}
       onEscapeKeyDown={(event) => {
+        if (wizard) {
+          event.preventDefault();
+          onWizardEscape?.();
+          return;
+        }
         // 键盘拖拽时 Escape 由排序 owner 取消手势，不能同时关闭项目草稿。
         if (
           event.target instanceof Element &&

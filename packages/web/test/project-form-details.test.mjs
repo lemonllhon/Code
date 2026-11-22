@@ -64,6 +64,7 @@ test(
       "添加目录",
       "Git 仓库",
     ]);
+    await settledBounds(dialog);
     const remoteBox = await actions.getByTestId("project-add-remote-folder").boundingBox();
     const existingBox = await existing.boundingBox();
     assert.ok(existingBox.x < remoteBox.x && Math.abs(existingBox.y - remoteBox.y) < 1);

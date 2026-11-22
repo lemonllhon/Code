@@ -18,7 +18,6 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import { DirectoryBrowser } from "@/DirectoryBrowser.js";
-import { ProjectDialogContent } from "./ProjectDialogContent.js";
 import { DialogHeader, DialogTitle, DialogBody, DialogFooter } from "@/components/ui/dialog.js";
 
 export function RemoteProjectFolderPicker({
@@ -101,10 +100,7 @@ export function RemoteProjectFolderPicker({
     }
   };
   return (
-    <ProjectDialogContent
-      data-testid="remote-project-folder-picker"
-      className="h-[min(38rem,calc(100dvh-2rem))] max-w-3xl"
-    >
+    <>
       <DialogHeader>
         <DialogTitle>{t("选择远程目录", "Choose remote folder")}</DialogTitle>
       </DialogHeader>
@@ -234,6 +230,6 @@ export function RemoteProjectFolderPicker({
           </Button>
         </div>
       </DialogFooter>
-    </ProjectDialogContent>
+    </>
   );
 }

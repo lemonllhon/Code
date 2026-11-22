@@ -6,6 +6,72 @@ const createId = "create-project-dialog";
 const rowAt = (dialog, path) => dialog.locator(`[data-project-member="${path}"]`);
 
 test(
+  "project subpages and return actions retain the open dialog and backdrop",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/project-form.html`);
+    await page.getByRole("button", { name: "新建项目", exact: true }).click();
+
+    const cases = [
+      ["已有项目选择", "已有项目选择", "返回"],
+      ["远程目录", "选择远程目录", "返回"],
+      ["Git 仓库", "Git 仓库", "返回项目"],
+    ];
+    for (const formId of [createId, "sidebar-project-editor"]) {
+      const form = page.getByTestId(formId);
+      await form.getByLabel("项目名称", { exact: true }).fill("保留的草稿");
+      const nodes = await Promise.all([
+        form.elementHandle(),
+        page.locator('[data-slot="dialog-overlay"]').elementHandle(),
+      ]);
+      await Promise.all(
+        nodes.map((node) =>
+          node.evaluate(async (element) => {
+            await Promise.allSettled(
+              element.getAnimations().map((animation) => animation.finished),
+            );
+          }),
+        ),
+      );
+      const verifyShell = async (label) => {
+        for (const node of nodes) {
+          assert.deepEqual(
+            await node.evaluate((element) => ({
+              connected: element.isConnected,
+              state: element.getAttribute("data-state"),
+              animations: element
+                .getAnimations()
+                .map(
+                  (animation) =>
+                    animation.animationName ?? animation.transitionProperty ?? animation.playState,
+                ),
+            })),
+            { connected: true, state: "open", animations: [] },
+            label,
+          );
+        }
+      };
+      for (const [entry, heading, back] of formId === createId ? cases : cases.slice(1)) {
+        await form.getByRole("button", { name: entry, exact: true }).click();
+        await page.getByRole("heading", { name: heading, exact: true }).waitFor();
+        await verifyShell(`${formId} → ${entry}`);
+        await page.getByRole("button", { name: back, exact: true }).click();
+        assert.equal(await form.getByLabel("项目名称", { exact: true }).inputValue(), "保留的草稿");
+        await verifyShell(`${entry} → ${formId}`);
+      }
+      await page.keyboard.press("Escape");
+      await form.waitFor({ state: "detached" });
+      if (formId === createId) {
+        await page.getByText("网站项目", { exact: true }).click({ button: "right" });
+        await page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+      }
+    }
+  },
+);
+
+test(
   "primary changes update the badge and first row, and pointer/keyboard sorting survives save and reload",
   { timeout: 120000 },
   async (t) => {

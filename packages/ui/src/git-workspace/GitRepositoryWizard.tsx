@@ -1,10 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import {
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog.js";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog.js";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useGitRepositoryAcquisition } from "@/hooks/useGitRepositoryAcquisition.js";
@@ -21,12 +16,14 @@ export function GitRepositoryWizard({
   onClose,
   onImported,
   canAddPath,
+  requestCloseRef,
   ...scope
 }: Omit<GitOperationScope, "workspacePath"> & {
   initialDirectory?: string;
   onClose(): void;
   onImported(path: string): Promise<boolean>;
   canAddPath(path: string): boolean;
+  requestCloseRef: Ref<() => void>;
 }) {
   const { intl } = useLCodeIntl();
   const w = (key: string) => intl.formatMessage({ id: `git.repositoryWizard.${key}` });
@@ -77,6 +74,8 @@ export function GitRepositoryWizard({
   const close = () => {
     if (!locked && !busy.current) onClose();
   };
+  // Escape 由常驻弹框接收，返回权限仍由向导的当前执行状态判定。
+  useImperativeHandle(requestCloseRef, () => close);
   const attach = async (path: string) => {
     const context = git.session.context;
     setTarget({ path, context });
@@ -120,16 +119,7 @@ export function GitRepositoryWizard({
   };
   const steps = ["method", "location", "configuration", "confirmation"];
   return (
-    <DialogContent
-      showCloseButton={false}
-      onEscapeKeyDown={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      onPointerDownOutside={(event) => event.preventDefault()}
-      className="flex h-[calc(100dvh-2rem)] max-h-168 w-[calc(100vw-2rem)] max-w-4xl flex-col gap-0 overflow-hidden p-0 md:flex-row"
-      data-testid="git-repository-wizard"
-    >
+    <>
       <nav
         aria-label={w("steps")}
         className="shrink-0 border-b border-border bg-surface p-3 md:w-52 md:border-b-0 md:border-r"
@@ -248,6 +238,6 @@ export function GitRepositoryWizard({
           )}
         </footer>
       </form>
-    </DialogContent>
+    </>
   );
 }

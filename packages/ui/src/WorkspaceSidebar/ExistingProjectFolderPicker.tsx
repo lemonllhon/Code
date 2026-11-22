@@ -12,7 +12,6 @@ import {
 import { useRemoteProjectDevices } from "@/hooks/useRemoteProjectDevices.js";
 import { getPathLeaf } from "@/lib/path.js";
 import { ProjectSourceIcon } from "@/ProjectSourceIcon.js";
-import { ProjectDialogContent } from "./ProjectDialogContent.js";
 import { useProjectEditorText } from "./projectEditorText.js";
 import { projectImportCandidates } from "./projectImportCandidates.js";
 
@@ -38,10 +37,7 @@ export function ExistingProjectFolderPicker({
   const selected = choices.find((choice) => choice.id === selectedId && !choice.added);
 
   return (
-    <ProjectDialogContent
-      data-testid="existing-project-folder-picker"
-      className="h-[min(38rem,calc(100dvh-2rem))] max-w-3xl"
-    >
+    <>
       <DialogHeader>
         <DialogTitle>{text("existingProjectPicker")}</DialogTitle>
         <DialogDescription className="sr-only">
@@ -86,6 +82,6 @@ export function ExistingProjectFolderPicker({
           {text("add")}
         </Button>
       </DialogFooter>
-    </ProjectDialogContent>
+    </>
   );
 }
