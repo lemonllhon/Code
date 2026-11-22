@@ -16,8 +16,10 @@ test(
     for (const name of ["组合 Alpha", "组合 Beta"]) {
       await page.getByRole("button", { name: "新建项目", exact: true }).click();
       const dialog = page.getByTestId(createId);
-      await dialog.getByRole("button", { name: "从已有项目选择" }).click();
-      await dialog.getByRole("button", { name: "网站项目 · repo" }).click();
+      await dialog.getByRole("button", { name: "已有项目选择", exact: true }).click();
+      const picker = page.getByTestId("existing-project-folder-picker");
+      await picker.getByRole("button", { name: /网站项目 · repo/ }).click();
+      await picker.getByRole("button", { name: "添加目录", exact: true }).click();
       await dialog.getByTestId("create-project-add-folder").click();
       await dialog.getByLabel("项目名称", { exact: true }).fill(name);
       await dialog.getByRole("status").filter({ hasText: "网站项目" }).waitFor();
@@ -41,6 +43,60 @@ test(
     for (const name of ["网站项目", "组合 Alpha", "组合 Beta"]) {
       await page.getByRole("button", { name, exact: true }).waitFor();
     }
+  },
+);
+
+test(
+  "existing folders open from the toolbar and returning keeps the creation draft",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/project-form.html`);
+    await page.getByRole("button", { name: "新建项目", exact: true }).click();
+    const dialog = page.getByTestId(createId);
+    const actions = dialog.getByTestId("project-folder-actions");
+    const existing = actions.getByRole("button", { name: "已有项目选择", exact: true });
+    await existing.waitFor();
+    assert.deepEqual(await actions.getByRole("button").allTextContents(), [
+      "已有项目选择",
+      "远程目录",
+      "添加目录",
+      "Git 仓库",
+    ]);
+    const remoteBox = await actions.getByTestId("project-add-remote-folder").boundingBox();
+    const existingBox = await existing.boundingBox();
+    assert.ok(existingBox.x < remoteBox.x && Math.abs(existingBox.y - remoteBox.y) < 1);
+    await dialog.getByTestId("create-project-add-folder").click();
+    await dialog.getByLabel("项目名称", { exact: true }).fill("保留项目草稿");
+    const picker = page.getByTestId("existing-project-folder-picker");
+    const folder = picker.getByRole("button", { name: /网站项目 · repo/ });
+    for (const dismiss of [
+      () => picker.getByRole("button", { name: "返回", exact: true }).click(),
+      () => page.keyboard.press("Escape"),
+      () => picker.getByRole("button", { name: "关闭", exact: true }).click(),
+    ]) {
+      await existing.click();
+      await picker.getByRole("heading", { name: "已有项目选择" }).waitFor();
+      assert.equal(await page.getByRole("dialog").count(), 1);
+      assert.equal(
+        await picker.getByRole("button", { name: "添加目录", exact: true }).isDisabled(),
+        true,
+      );
+      await folder.click();
+      await dismiss();
+      assert.equal(
+        await dialog.getByLabel("项目名称", { exact: true }).inputValue(),
+        "保留项目草稿",
+      );
+      assert.equal(await rowAt(dialog, "/fixture/frontend").count(), 1);
+      assert.equal(await rowAt(dialog, "/fixture/repo").count(), 0);
+    }
+    await existing.click();
+    await folder.click();
+    await picker.getByRole("button", { name: "添加目录", exact: true }).click();
+    await existing.click();
+    assert.equal(await folder.isDisabled(), true);
   },
 );
 

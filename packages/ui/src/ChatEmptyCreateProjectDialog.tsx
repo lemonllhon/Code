@@ -1,5 +1,6 @@
 import { useRemoteProjectDevices } from "@/hooks/useRemoteProjectDevices.js";
 import { RemoteProjectFolderPicker } from "@/WorkspaceSidebar/RemoteProjectFolderPicker.js";
+import { ExistingProjectFolderPicker } from "@/WorkspaceSidebar/ExistingProjectFolderPicker.js";
 import {
   projectMemberKey,
   projectMemberWorkspaceIdentity,
@@ -39,7 +40,6 @@ import { mergeLocalProjectFolderPaths } from "@/createProjectFolderDrop.js";
 import { ProjectDialogContent } from "@/WorkspaceSidebar/ProjectDialogContent.js";
 import { ProjectSourceFolders } from "@/WorkspaceSidebar/ProjectSourceFolders.js";
 import { useProjectEditorText } from "@/WorkspaceSidebar/projectEditorText.js";
-import { projectImportCandidates } from "@/WorkspaceSidebar/projectImportCandidates.js";
 import { GitRepositoryWizard } from "@/git-workspace/GitRepositoryWizard.js";
 
 export function ChatEmptyCreateProjectDialog({
@@ -62,9 +62,7 @@ export function ChatEmptyCreateProjectDialog({
   const [submitting, setSubmitting] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [gitWizard, setGitWizard] = useState(false);
-  const [remotePicker, setRemotePicker] = useState(false);
-  const [projectPicker, setProjectPicker] = useState(false);
+  const [page, setPage] = useState<"form" | "git" | "remote" | "existing-project">("form");
   const remoteDevices = useRemoteProjectDevices();
   const [projectId, setProjectId] = useState(createUuid);
   const generation = useRef(0);
@@ -74,9 +72,7 @@ export function ChatEmptyCreateProjectDialog({
   const baseProject = primary
     ? findProjectDefinition(projects, primary.path, projectMemberWorkspaceIdentity(primary))
     : undefined;
-  const availableFolders = projectPicker
-    ? projectImportCandidates(projects, undefined, remoteDevices?.model.devices)
-    : [];
+  const returnToForm = () => setPage("form");
   const reset = () => {
     generation.current++;
     setName("");
@@ -85,15 +81,14 @@ export function ChatEmptyCreateProjectDialog({
     setSubmitting(false);
     setSelecting(false);
     setError(null);
-    setGitWizard(false);
-    setRemotePicker(false);
-    setProjectPicker(false);
+    returnToForm();
     setProjectId(createUuid());
   };
   const handleOpenChange = (nextOpen: boolean) => {
     if (submitting) return;
-    if (!nextOpen && gitWizard) {
-      setGitWizard(false);
+    // 中文依据：目录选择页与项目表单共用 Dialog，关闭子页时回到草稿再由用户决定是否放弃。
+    if (!nextOpen && (page === "git" || page === "existing-project")) {
+      returnToForm();
       return;
     }
     if (!nextOpen) reset();
@@ -142,7 +137,7 @@ export function ChatEmptyCreateProjectDialog({
     );
   };
   const drop = useProjectFolderDrop({
-    enabled: open && !gitWizard,
+    enabled: open && page === "form",
     busy: submitting || selecting,
     services,
     onFolders: (paths) => {
@@ -150,7 +145,7 @@ export function ChatEmptyCreateProjectDialog({
     },
     onError: setError,
   });
-  const busy = submitting || selecting || drop.checking || gitWizard;
+  const busy = submitting || selecting || drop.checking;
   const handleAddFolders = async () => {
     const token = generation.current;
     setSelecting(true);
@@ -193,21 +188,31 @@ export function ChatEmptyCreateProjectDialog({
   };
   return (
     <Dialog open={open && !remoteDevices?.suspended} onOpenChange={handleOpenChange}>
-      {remotePicker ? (
-        <RemoteProjectFolderPicker
-          onCancel={() => setRemotePicker(false)}
+      {page === "existing-project" ? (
+        <ExistingProjectFolderPicker
+          projects={projects}
+          members={members}
+          onCancel={returnToForm}
           onAdd={(member) => {
-            addMembers([member]);
-            setRemotePicker(false);
+            addMembers([{ ...member, id: createUuid(), enabled: true }]);
+            returnToForm();
           }}
         />
-      ) : gitWizard ? (
+      ) : page === "remote" ? (
+        <RemoteProjectFolderPicker
+          onCancel={returnToForm}
+          onAdd={(member) => {
+            addMembers([member]);
+            returnToForm();
+          }}
+        />
+      ) : page === "git" ? (
         <GitRepositoryWizard
           useBaseHost
           initialDirectory={
             members.find((member) => !member.source || member.source.kind === "local")?.path
           }
-          onClose={() => setGitWizard(false)}
+          onClose={returnToForm}
           canAddPath={(path) =>
             sourceFolderPaths.length < LOCAL_PROJECT_SOURCE_FOLDER_MAX_COUNT ||
             members.some(
@@ -255,42 +260,6 @@ export function ChatEmptyCreateProjectDialog({
                 {text("combinationWith")} <strong>{baseProject.name}</strong>
               </p>
             ) : null}
-            {projects.length ? (
-              <div className="space-y-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  aria-expanded={projectPicker}
-                  onClick={() => setProjectPicker(!projectPicker)}
-                >
-                  {text("fromProject")}
-                </Button>
-                {projectPicker ? (
-                  <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-border bg-surface p-2">
-                    {availableFolders.map(({ projectId: sourceId, name: sourceName, member }) => (
-                      <Button
-                        key={JSON.stringify([sourceId, projectMemberKey(member)])}
-                        variant="ghost"
-                        className="flex w-full min-w-0 justify-start"
-                        disabled={
-                          busy ||
-                          members.some(
-                            (item) => projectMemberKey(item) === projectMemberKey(member),
-                          )
-                        }
-                        title={member.path}
-                        onClick={() => addMembers([{ ...member, id: createUuid(), enabled: true }])}
-                      >
-                        <span className="truncate">
-                          {sourceName} · {getPathLeaf(member.path)}
-                        </span>
-                      </Button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
             <ProjectSourceFolders
               members={members}
               primaryPath={sourceFolderPaths[0]}
@@ -301,9 +270,10 @@ export function ChatEmptyCreateProjectDialog({
               dragging={drop.dragging}
               canDrop={drop.canDrop}
               addTestId={TID_CREATE_PROJECT_ADD_FOLDER}
-              onRemoteFolder={() => setRemotePicker(true)}
+              onExistingProject={projects.length ? () => setPage("existing-project") : undefined}
+              onRemoteFolder={() => setPage("remote")}
               onAdd={() => void handleAddFolders()}
-              onGitRepository={() => setGitWizard(true)}
+              onGitRepository={() => setPage("git")}
               onSetPrimary={(id) =>
                 setMembers((current) => [
                   ...current.filter((member) => member.id === id),

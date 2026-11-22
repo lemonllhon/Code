@@ -1,7 +1,7 @@
 import { useRemoteProjectDevices } from "@/hooks/useRemoteProjectDevices.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useLayoutEffect, useRef } from "react";
-import { FolderPlus, GitBranch, LoaderCircle, Monitor } from "lucide-react";
+import { FolderPlus, Folders, GitBranch, LoaderCircle, Monitor } from "lucide-react";
 import {
   DndContext,
   PointerSensor,
@@ -41,6 +41,7 @@ export function ProjectSourceFolders({
   addTestId,
   onAdd,
   onGitRepository,
+  onExistingProject,
   onRemoteFolder,
   identityAnchorMemberId,
   onSetPrimary,
@@ -64,6 +65,7 @@ export function ProjectSourceFolders({
   addTestId?: string;
   onAdd(): void;
   onGitRepository?(): void;
+  onExistingProject?(): void;
   onRemoteFolder?(): void;
   identityAnchorMemberId?: string;
   onSetPrimary?(id: string): void;
@@ -92,9 +94,25 @@ export function ProjectSourceFolders({
         </span>
         <ProjectFolderHint />
         <div
-          className="col-span-2 grid w-full grid-cols-3 gap-2 sm:col-span-1 sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:justify-end"
+          className={cn(
+            "col-span-2 grid w-full gap-2 sm:col-span-1 sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:justify-end",
+            onExistingProject ? "grid-cols-4" : "grid-cols-3",
+          )}
           data-testid="project-folder-actions"
         >
+          {onExistingProject ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-w-0 max-sm:flex-col max-sm:gap-1 max-sm:py-2 max-sm:whitespace-normal max-sm:text-ui-sm"
+              aria-haspopup="dialog"
+              disabled={disabled || members.length >= LOCAL_PROJECT_SOURCE_FOLDER_MAX_COUNT}
+              onClick={onExistingProject}
+            >
+              <Folders className="size-4 text-foreground-subtle" />
+              {text("existingProjectPicker")}
+            </Button>
+          ) : null}
           {onRemoteFolder ? (
             <Button
               size="sm"
