@@ -64,7 +64,7 @@ for (const exitCode of [0, 7, "cancel"] as const) {
                 name: "Bash",
                 input: {
                   command: command(buildScript),
-                  run_in_background: true,
+                  ...(exitCode === 0 ? { timeout: 50 } : { run_in_background: true }),
                   description: "finite build",
                 },
               },
@@ -73,19 +73,22 @@ for (const exitCode of [0, 7, "cancel"] as const) {
                 name: "Bash",
                 input: {
                   command: command(serviceScript),
-                  run_in_background: true,
                   background_kind: "service",
                   description: "temporary preview",
                 },
               },
             ],
           };
-        if (requests === 2)
+        if (requests === 2) {
+          if (exitCode === 0) {
+            assert.match(JSON.stringify(request.messages), /foreground timeout.*TaskStop/);
+          }
           return {
             text: "Waiting for the build completion notification.",
             finishReason: "stop",
             usage: {},
           };
+        }
         assert.match(JSON.stringify(request.messages), /task-notification/);
         assert.match(
           JSON.stringify(request.messages),

@@ -2,6 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createBashProviderDescription } from "./bash-prompt.js";
 
+test("Bash guides the model to start services separately from bounded readiness checks", () => {
+  const description = createBashProviderDescription({
+    defaultTimeoutMs: 120_000,
+    maxTimeoutMs: 600_000,
+  });
+  assert.match(description, /background_kind: "service".*run_in_background: true/);
+  assert.match(description, /separate.*bounded readiness check/i);
+  assert.match(description, /finite tasks.*actual result/i);
+});
+
 for (const embeddedSearchEnabled of [false, true]) {
   test(`Bash guidance avoids Windows inline-code reparsing (embedded search: ${embeddedSearchEnabled})`, () => {
     const description = createBashProviderDescription({

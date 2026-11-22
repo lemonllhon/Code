@@ -18,6 +18,19 @@ test("preview retention is explicit and only valid for background Bash", () => {
   );
 });
 
+test("declaring a service defaults to immediate background without granting retention", () => {
+  const service = { command: "preview", background_kind: "service" };
+  assert.equal(BashInputSchema.parse(service).run_in_background, true);
+  assert.equal(
+    BashInputSchema.parse({ ...service, run_in_background: false }).run_in_background,
+    false,
+  );
+  assert.equal(
+    BashInputSchema.safeParse({ ...service, keep_alive_after_task: true }).success,
+    false,
+  );
+});
+
 test("background task and temporary service have explicit, validated purposes", () => {
   assert.equal(
     BashInputSchema.parse({ command: "build", run_in_background: true }).background_kind,

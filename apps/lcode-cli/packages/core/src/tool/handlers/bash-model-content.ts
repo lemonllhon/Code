@@ -1,5 +1,6 @@
 import {
   BashOutputSchema,
+  TASK_STOP_TOOL_NAME,
   parseImageDataUrl,
   type BashOutput,
   type ModelMessageContent,
@@ -132,6 +133,10 @@ function formatBackgroundInfoForModel(result: BashOutput): string {
   const readHint = outputText
     ? ` To check interim output, use ${READ_TOOL_NAME} on that file path.`
     : "";
+  if (result.backgroundedOnTimeout) {
+    // 自动转后台曾只承诺完成通知，模型把误启动的常驻进程留在有限任务里，导致本轮一直等退出。
+    return `Command reached its foreground timeout and moved to the background with ID: ${result.backgroundTaskId}.${outputText} Finite tasks keep this turn open until they exit. If this is an undeclared persistent service, use ${TASK_STOP_TOOL_NAME} to stop this execution. Restart it with background_kind: "service" if still needed, then verify readiness separately.${readHint}`;
+  }
   return `Command running in background with ID: ${result.backgroundTaskId}.${outputText} You will be notified when it completes.${readHint}`;
 }
 

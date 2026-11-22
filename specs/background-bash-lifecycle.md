@@ -1,5 +1,24 @@
 # 会话临时预览服务生命周期
 
+## 2026-11-22：显式服务启动与自动转后台反馈
+
+启动常驻进程时，普通 Bash 可能在前台耗尽等待预算后自动转成有限任务。若模型没有主动停止这条命令，轮次结束时就会持续等待进程退出，即使模型已完成单独的就绪验证。
+
+- Bash 调用声明 `background_kind: "service"` 且省略 `run_in_background` 时，直接使用既有显式后台路径。明确提供的 `run_in_background` 仍按原值处理。跨轮保留仍要求显式 `run_in_background: true` 以及既有单次用户审批。
+- 工具说明要求模型把常驻进程启动和有界的就绪检查拆成两次调用。未声明用途的普通 Bash 超过前台预算时，工具结果提示模型本轮会等待实际退出，并说明误启动的服务可用现有 `TaskStop` 停止，再按服务声明启动。有限任务沿用真实完成和通知语义。
+- 执行适配器继续拥有进程，RuntimeTaskRegistry 继续拥有种类和执行代次。沿用 turn、branch、lifecycle ID、通知和停止入口。不从命令文本推断用途，不为等待设置额外截止时间。已有运行中的任务保留其启动时的分类。
+
+```text
+模型声明 service → Bash 显式后台 → ExecutionPort 启动 → Registry 登记服务
+                 → 单独就绪检查 → 轮次清理临时服务并发布 TurnComplete
+普通命令耗尽前台预算 → ExecutionPort 转后台 → Registry 登记有限任务
+                     → Bash 返回分类与恢复提示 → 真实终态或现有 TaskStop → 同轮继续
+```
+
+Desktop continuous 与手机 replayable 使用同一份终态事件，协议及投影顺序不变。验收覆盖省略后台开关的临时服务立即返回、实际进程在轮次结束时清理、自动转后台的恢复提示，以及显式前台选择、有限任务等待和保留审批约束。
+
+验证记录：两项新增回归在修复前失败，修复后定向测试 52/52 通过。Windows 实际子进程覆盖有限任务自动转后台、成功或失败后同轮继续、取消结算和临时服务清理。Desktop continuous 与手机 replayable 的结果消费投影回归通过。根与 CLI 的 typecheck/lint 通过，CLI 有既有警告。架构检查 baseline=0/new=0。
+
 ## 2026-10-10：桌面 Agent 原生依赖漏包
 
 打包复制边界补充：暂存目录已含完整 koffi，但 electron-builder 的 `createFilter` 对复制源根目录下的 `node_modules` 直接返回 false，`**/*` 不能覆盖此规则。桌面 `extraResources` 必须显式从已暂存的 `glm/node_modules/koffi` 复制到产物同一路径；依赖版本和目标二进制仍由共享 staging 决定，不从源码树另取一份。原产物校验保留。隔离 Bash 回归须使用当前 electron-builder 配置和真实 `FileMatcher/copyFiles` 完成 staging → resources 的复制，再从 resources 执行；完整 Windows x64 打包命令必须实际通过，不能以暂存测试替代。

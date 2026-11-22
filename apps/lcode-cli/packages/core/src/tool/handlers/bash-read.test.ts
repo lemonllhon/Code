@@ -131,6 +131,44 @@ test("Bash explicit background uses its lifecycle port and never retries a rejec
   assert.equal(foregroundCalls, 0);
 });
 
+test("Bash starts a declared service immediately and explains automatic backgrounding", async () => {
+  const entry = createBashToolEntry();
+  async function run(
+    input: { background_kind?: "service"; run_in_background?: boolean },
+    expectedMode: "explicit" | "auto_on_timeout",
+  ) {
+    const executionPort = {
+      runBashWithBackgroundLifecycle: async (
+        request: ExecutionRequest,
+        policy: { mode: string },
+      ) => {
+        assert.equal(policy.mode, expectedMode);
+        if (expectedMode === "explicit") {
+          assert.equal(request.captureCwdAfterSuccess, undefined);
+          assert.equal(request.outputLimit?.persistOutput, "always");
+        }
+        return { kind: "backgrounded", task: { taskId: "mock-task", outputPath: "mock-output" } };
+      },
+    } as unknown as ExecutionPort;
+    const result = await entry.handler(
+      { command: "mock-command", ...input },
+      executionContext({ executionPort }),
+    );
+    return String(entry.formatModelContent?.(result));
+  }
+
+  const declared = await run({ background_kind: "service" }, "explicit");
+  assert.match(declared, /mock-task/);
+  assert.doesNotMatch(declared, /TaskStop/);
+
+  const automatic = await run({}, "auto_on_timeout");
+  assert.match(automatic, /foreground timeout/);
+  assert.match(automatic, /keep this turn open/);
+  assert.match(automatic, /TaskStop.*background_kind: "service"/);
+
+  await run({ background_kind: "service", run_in_background: false }, "auto_on_timeout");
+});
+
 test("Read preserves context-owned fallback cache and revision invalidation", async () => {
   let reads = 0;
   let mtimeMs = 1000;
