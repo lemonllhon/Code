@@ -1,4 +1,9 @@
-import { isLCodeAgentProvider, type LCodeProvider } from "@lcode/shared";
+import {
+  isLCodeAgentProvider,
+  listPromptPlans,
+  type LCodeProvider,
+  type PromptLibrary,
+} from "@lcode/shared";
 import { isGptImageModelId } from "@lcode/shared/model-config";
 import { isApiKeyAccess } from "@lcode/provider";
 import type { ModelSelectionView } from "@lcode/services";
@@ -10,6 +15,16 @@ export interface ModelProviderGroupLabelOptions {
   apiKeyLabel?: string;
   apiKeyBadgeLabel?: string;
   imageGenerationLabel?: string;
+  promptBoundModelValues?: ReadonlySet<string>;
+}
+
+export function getPromptBoundModelValues(library: PromptLibrary | undefined, projectKey: string) {
+  if (!library) return undefined;
+  return new Set(
+    listPromptPlans(library, projectKey).map(({ selection }) =>
+      encodeCustomModelValue(selection.providerId, selection.modelId),
+    ),
+  );
 }
 
 function supportsRegistryApiFormat(
@@ -43,23 +58,27 @@ export function buildRegistryModelSelectGroups(
       {
         key: `registry-provider:${provider.providerId}`,
         label: provider.providerName?.trim() || provider.providerId,
-        items: provider.models.map(({ modelId, config, catalog }) => ({
-          key: `registry-provider:${provider.providerId}:${modelId}`,
-          value: encodeCustomModelValue(provider.providerId, modelId),
-          name:
-            imageLabel && isGptImageModelId(modelId)
-              ? `${imageLabel} · ${catalog?.name || modelId}`
-              : catalog?.name || modelId,
-          modelId,
-          ...(catalog?.billing ? { billing: catalog.billing } : {}),
-          ...(shouldShowModelVisionBadge(
+        items: provider.models.map(({ modelId, config, catalog }) => {
+          const value = encodeCustomModelValue(provider.providerId, modelId);
+          return {
+            key: `registry-provider:${provider.providerId}:${modelId}`,
+            value,
+            name:
+              imageLabel && isGptImageModelId(modelId)
+                ? `${imageLabel} · ${catalog?.name || modelId}`
+                : catalog?.name || modelId,
             modelId,
-            config.properties?.inputFormat?.supportsImage,
-            provider.config.access,
-          )
-            ? { supportsVisionInput: true }
-            : {}),
-        })),
+            ...(labels.promptBoundModelValues?.has(value) ? { hasPromptBinding: true } : {}),
+            ...(catalog?.billing ? { billing: catalog.billing } : {}),
+            ...(shouldShowModelVisionBadge(
+              modelId,
+              config.properties?.inputFormat?.supportsImage,
+              provider.config.access,
+            )
+              ? { supportsVisionInput: true }
+              : {}),
+          };
+        }),
       },
     ];
   });

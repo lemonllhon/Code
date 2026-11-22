@@ -441,6 +441,7 @@ interface ConversationComposerProps {
   remoteSessionId?: string;
   /** SessionPane 从目标 Host 原子读取的选择事实；Composer 不自行解析 Host。 */
   modelSelectionView?: ModelSelectionView | null;
+  promptBoundModelValues?: ReadonlySet<string>;
   modelSelectionState?: ModelSelectionState;
   /** Model Selection 首次读取失败后的显式重试入口。 */
   modelSelectionReload?: () => void;
@@ -557,6 +558,7 @@ function ConversationComposerImpl({
   executionSourceFolderPaths,
   remoteSessionId,
   modelSelectionView = null,
+  promptBoundModelValues,
   modelSelectionState = MODEL_SELECTION_LOADING_STATE,
   modelSelectionReload,
   attachmentSessionId = null,
@@ -2552,6 +2554,7 @@ function ConversationComposerImpl({
         workspacePath={workspacePath}
         workspaceIdentity={workspaceIdentity}
         modelSelectionView={modelSelectionView}
+        promptBoundModelValues={promptBoundModelValues}
         modelSelectionState={modelSelectionState}
         modelSelectionReload={modelSelectionReload}
         sessionId={sessionId ?? null}
@@ -2577,6 +2580,7 @@ function ConversationComposerImpl({
       workspacePath,
       workspaceIdentity,
       modelSelectionView,
+      promptBoundModelValues,
       modelSelectionState,
       modelSelectionReload,
       sessionId,

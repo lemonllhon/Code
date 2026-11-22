@@ -51,6 +51,7 @@ import { ModelBillingBadge } from "@/components/ModelBillingBadge.js";
 import type { ModelBilling } from "@lcode/shared";
 import { useNarrowWebLayout } from "@/hooks/useNarrowWebLayout.js";
 import { useOwnerDocument } from "@/components/ui/owner-document.js";
+import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 export interface ModelSelectGroupItem {
   key: string;
@@ -58,6 +59,7 @@ export interface ModelSelectGroupItem {
   name: string;
   badgeLabel?: string;
   supportsVisionInput?: boolean;
+  hasPromptBinding?: boolean;
   billing?: ModelBilling;
   modelId?: string;
 }
@@ -236,6 +238,8 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   leadingItems,
   triggerBadge,
 }: ModelConfigSelectProps) {
+  const { intl } = useLCodeIntl();
+  const boundPromptLabel = intl.formatMessage({ id: "settings.prompts.boundModelBadge" });
   const ownerDocument = useOwnerDocument() ?? document;
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
@@ -324,6 +328,11 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
             {item.badgeLabel ? (
               <span className={MODEL_CONFIG_SELECT_BADGE_CLASS_NAME}>{item.badgeLabel}</span>
             ) : null}
+            {item.hasPromptBinding ? (
+              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-px text-ui-xs font-medium leading-normal text-primary ring-1 ring-primary/25 ring-inset">
+                {boundPromptLabel}
+              </span>
+            ) : null}
           </span>
           {/* 固定计费列即使左对齐仍会留下空白；subgrid 按本组实际标签共享列宽。 */}
           <span className="flex justify-end" data-model-capability-column>
@@ -401,6 +410,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
       );
     },
     [
+      boundPromptLabel,
       handleModelValueChange,
       handlePopoverOpenChange,
       isItemLocked,

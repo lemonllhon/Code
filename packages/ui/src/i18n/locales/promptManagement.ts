@@ -15,6 +15,7 @@ export const promptManagementZhCN = {
     "删除此分组及其中 {count} 条提示词和关联方案？已使用的版本仍可在会话历史中查看。",
   "settings.prompts.emptyTree": "新建分组后即可添加提示词。",
   "settings.prompts.projectFallback": "模型未绑定时",
+  "settings.prompts.boundModelBadge": "专属提示词",
   "settings.prompts.fallbackHint": "当前供应商和模型没有专属绑定时，按此设置选择附加提示词。",
   "settings.prompts.projectDefault": "项目默认",
   "settings.prompts.groupDefault": "组内默认提示词",
@@ -109,6 +110,7 @@ export const promptManagementEnUS = {
     "Delete this group, its {count} prompts, and their plans? Versions already used remain in chat history.",
   "settings.prompts.emptyTree": "Create a group to start adding prompts.",
   "settings.prompts.projectFallback": "When the model has no binding",
+  "settings.prompts.boundModelBadge": "Bound prompt",
   "settings.prompts.fallbackHint":
     "Choose a model prompt for requests with no matching provider and model binding.",
   "settings.prompts.projectDefault": "Project default",

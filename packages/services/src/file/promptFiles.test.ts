@@ -63,3 +63,47 @@ test("a prompt library write is atomic across two stale editors", async (t) => {
   assert.equal(library.revision, 1);
   assert.equal(library.prompts.length, 1);
 });
+
+test(
+  "an open host observes atomic prompt changes from another host",
+  { timeout: 5_000 },
+  async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "lcode-prompt-watch-"));
+    const path = join(directory, "profile", "prompt-library.json");
+    const reader = createPromptFileOperations(path);
+    const writer = createPromptFileOperations(path);
+    const firstChange = Promise.withResolvers<void>();
+    const secondChange = Promise.withResolvers<void>();
+    const subscription = reader.onDidChangePromptLibrary(() => {
+      void reader.readPromptLibrary().then((library) => {
+        if (library.revision === 1) firstChange.resolve();
+        if (library.revision === 2) secondChange.resolve();
+      }, firstChange.reject);
+    });
+    t.after(async () => {
+      subscription.dispose();
+      await rm(directory, { recursive: true, force: true });
+    });
+    assert.equal((await reader.readPromptLibrary()).revision, 0);
+    const saved = await writer.changePromptLibrary({
+      expectedRevision: 0,
+      change: { kind: "savePrompt", title: "Review", folders: [], content: "Check the diff." },
+    });
+    await firstChange.promise;
+    await writer.changePromptLibrary({
+      expectedRevision: saved.revision,
+      change: {
+        kind: "savePrompt",
+        id: saved.prompts[0]!.id,
+        title: "Review",
+        folders: [],
+        content: "Check the tests.",
+      },
+    });
+    await secondChange.promise;
+    assert.equal(
+      (await reader.readPromptLibrary()).prompts[0]?.versions.at(-1)?.content,
+      "Check the tests.",
+    );
+  },
+);

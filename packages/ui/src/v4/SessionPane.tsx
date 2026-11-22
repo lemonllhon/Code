@@ -117,6 +117,7 @@ import {
 } from "@/v4/composer/useDraftConfigControl.js";
 import type { ModelSelectionSource } from "@/v4/composer/V4ComposerToolbar.js";
 import { usePromptLibrary } from "@/hooks/usePromptLibrary.js";
+import { getPromptBoundModelValues } from "@/lib/modelSelectionGroups.js";
 import { readProjectPromptPolicy } from "@lcode/shared";
 import { formatModelChangeLabel } from "@/v4/composer/modelTriggerDisplay.js";
 import { resolveAppFollowupMode } from "@/v4/composer/followupModeSettings.js";
@@ -1477,6 +1478,10 @@ export function SessionPane({
   const { library: promptLibrary, error: promptLibraryError } = usePromptLibrary(
     fileService,
     Boolean(fileService) && !readOnly && !selectionSideChat,
+  );
+  const promptBoundModelValues = useMemo(
+    () => getPromptBoundModelValues(promptLibrary, workspaceKey),
+    [promptLibrary, workspaceKey],
   );
   const waitingForPromptLibrary =
     Boolean(fileService) &&
@@ -5553,6 +5558,7 @@ export function SessionPane({
       workspaceIdentity={workspaceIdentity}
       remoteSessionId={remoteSessionId ?? undefined}
       modelSelectionView={modelCatalogView}
+      promptBoundModelValues={promptBoundModelValues}
       modelSelectionState={modelSelectionRead.state}
       modelSelectionReload={modelSelectionRead.reload}
       attachmentSessionId={effectiveSessionId}

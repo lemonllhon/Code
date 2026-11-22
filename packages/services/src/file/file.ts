@@ -1,3 +1,4 @@
+import type { Event } from "@lcode/rpc";
 import type {
   FileBinaryPreview,
   FileEntry,
@@ -27,6 +28,8 @@ export interface IFileService {
   readInstructionFile(scope: InstructionFileScope): Promise<InstructionFile>;
   saveInstructionFile(input: InstructionFileSave): Promise<InstructionFile>;
   readPromptLibrary(): Promise<PromptLibrary>;
+  /** 目录已失效，订阅方通过 readPromptLibrary 读取最新快照。 */
+  readonly onDidChangePromptLibrary?: Event<void>;
   changePromptLibrary(input: {
     expectedRevision: number;
     change: PromptLibraryChange;

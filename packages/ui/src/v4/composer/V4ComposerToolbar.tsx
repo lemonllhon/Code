@@ -89,6 +89,7 @@ export interface V4ComposerToolbarProps {
   workspacePath: string;
   workspaceIdentity?: string;
   modelSelectionView?: ModelSelectionView | null;
+  promptBoundModelValues?: ReadonlySet<string>;
   modelSelectionState?: ModelSelectionState;
   modelSelectionReload?: () => void;
   sessionId: string | null;
@@ -135,6 +136,7 @@ function V4ComposerModelControlsImpl({
   workspaceIdentity,
   sessionId,
   modelSelectionView = null,
+  promptBoundModelValues,
   modelSelectionState = MODEL_SELECTION_LOADING_STATE,
   modelSelectionReload,
   provider,
@@ -225,13 +227,14 @@ function V4ComposerModelControlsImpl({
   const modelSelectGroups = useMemo<ModelSelectGroup[]>(() => {
     if (!modelSelectionView) return [];
     return buildRegistryModelSelectGroups(displayProvider, modelSelectionView, {
+      promptBoundModelValues,
       imageGenerationLabel: intl.formatMessage({ id: "chat.toolbar.model.imageGeneration" }),
       apiKeyLabel: intl.formatMessage({ id: "settings.modelProvider.apiKey" }),
       apiKeyBadgeLabel: intl.formatMessage({
         id: "settings.modelProvider.connectionMode.apiKeyBadge",
       }),
     });
-  }, [displayProvider, intl, modelSelectionView]);
+  }, [displayProvider, intl, modelSelectionView, promptBoundModelValues]);
 
   // 修复：恢复「管理模型」入口（老版 onManageModels = 打开设置页并定位模型供应商区）。
   const handleOpenModelProviderSettings = useCallback(() => {

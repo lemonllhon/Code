@@ -1,17 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
-import tailwindcss from "@tailwindcss/vite";
-import { _electron } from "playwright-core";
-import { createServer } from "vite";
-import { cleanupFixtureDirectory, desktopRoot } from "./main-runtime-test-fixture.mjs";
-
-const require = createRequire(import.meta.url);
-const { build } = createRequire(require.resolve("tsup"))("esbuild");
-const source = (value) => JSON.stringify(resolve(desktopRoot, value).replaceAll("\\", "/"));
-const uiRoot = resolve(desktopRoot, "../ui");
+import { launchPromptManagementFixture } from "./prompt-management-e2e-fixture.mjs";
 
 test(
   "prompt settings distinguish rules from model prompts and keep editor actions visible",
@@ -19,130 +10,7 @@ test(
     timeout: 150_000,
   },
   async (t) => {
-    const cache = join(desktopRoot, "node_modules/.cache");
-    await mkdir(cache, { recursive: true });
-    const directory = await mkdtemp(join(cache, "prompt-management-e2e-"));
-    const project = join(directory, "project");
-    const libraryPath = join(directory, "prompt-library.json");
-    await mkdir(join(project, ".git"), { recursive: true });
-    let electron, server;
-    t.after(async () => {
-      await electron?.close();
-      await server?.close();
-      await cleanupFixtureDirectory(directory);
-    });
-
-    await build({
-      stdin: {
-        resolveDir: desktopRoot,
-        contents: `
-        import { ipcMain } from "electron";
-        import { createPromptFileOperations } from ${source("../services/src/file/promptFiles.ts")};
-        const service = createPromptFileOperations(${JSON.stringify(libraryPath)});
-        for (const [method, call] of Object.entries(service)) {
-          ipcMain.handle("prompt-fixture:" + method, (_event, ...args) => call(...args));
-        }
-      `,
-      },
-      outfile: join(directory, "service.cjs"),
-      bundle: true,
-      platform: "node",
-      format: "cjs",
-      external: ["electron", "koffi"],
-    });
-    await build({
-      stdin: {
-        resolveDir: resolve(desktopRoot, "../ui"),
-        loader: "tsx",
-        contents: `
-        import { createRoot } from "react-dom/client";
-        import { LCodeIntlProvider } from ${source("../ui/src/i18n/IntlProvider.tsx")};
-        import { PlatformProvider } from ${source("../ui/src/hooks/usePlatform.tsx")};
-        import { ServiceProvider } from ${source("../ui/src/hooks/useServices.tsx")};
-        import { TabStoreProvider } from ${source("../ui/src/store/TabStoreProvider.tsx")};
-        import { PromptManagementSection } from ${source("../ui/src/settings/PromptManagementSection.tsx")};
-        const services = {
-          fileService: window.promptFixture,
-          settingService: { get: async () => ({ recentProjects: [${JSON.stringify(project)}] }) },
-          modelSelectionService: {
-            onDidChange: () => ({ dispose() {} }),
-            getView: async () => ({ revision: 1, providers: [
-              { providerId: "oauth-test", providerName: "Demo", config: { access: { type: "oauth-account" } }, models: [{ modelId: "demo-model" }] },
-              { providerId: "api-test", providerName: "Demo", config: {}, models: [{ modelId: "demo-model" }] },
-            ] }),
-          },
-        };
-        createRoot(document.getElementById("root")).render(
-          <LCodeIntlProvider initialLocale="en-US" resolvedLocale="en-US">
-            <PlatformProvider platform={{}}><ServiceProvider services={services}><TabStoreProvider>
-              <main className="mx-auto max-w-4xl p-4">
-                <PromptManagementSection workspaceTabs={[]} />
-                <details><summary>Recorded prompt</summary><pre>Review the changes.</pre></details>
-              </main>
-            </TabStoreProvider></ServiceProvider></PlatformProvider>
-          </LCodeIntlProvider>
-        );
-      `,
-      },
-      tsconfig: resolve(desktopRoot, "../ui/tsconfig.json"),
-      outfile: join(directory, "renderer.js"),
-      bundle: true,
-      platform: "browser",
-      format: "iife",
-      jsx: "automatic",
-      define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    });
-    await writeFile(
-      join(directory, "preload.cjs"),
-      `
-    const { contextBridge, ipcRenderer } = require("electron");
-    const methods = ["readInstructionFile", "saveInstructionFile", "readPromptLibrary", "changePromptLibrary"];
-    contextBridge.exposeInMainWorld("promptFixture", Object.fromEntries(methods.map((name) => [
-      name, (...args) => ipcRenderer.invoke("prompt-fixture:" + name, ...args),
-    ])));
-  `,
-    );
-    await writeFile(
-      join(directory, "index.html"),
-      `<!doctype html><html class="theme-sepia-light"><head><meta charset="utf-8"><link rel="stylesheet" href="/@fs/${join(uiRoot, "src/styles.css").replaceAll("\\", "/")}"></head><body class="bg-background text-foreground"><div id="root"></div><script src="/renderer.js"></script></body></html>`,
-    );
-    server = await createServer({
-      configFile: false,
-      root: directory,
-      logLevel: "error",
-      plugins: [tailwindcss()],
-      server: { host: "127.0.0.1", port: 0, fs: { allow: [resolve(desktopRoot, "../..")] } },
-      optimizeDeps: { noDiscovery: true },
-    });
-    await server.listen();
-    await writeFile(
-      join(directory, "main.cjs"),
-      `
-    const { app, BrowserWindow } = require("electron");
-    const { join } = require("node:path");
-    require("./service.cjs");
-    app.setPath("userData", join(__dirname, "profile"));
-    app.disableHardwareAcceleration();
-    void app.whenReady().then(async () => {
-      const window = new BrowserWindow({ show: false, width: 400, height: 700,
-        webPreferences: { backgroundThrottling: false, preload: join(__dirname, "preload.cjs") } });
-      await window.loadURL(${JSON.stringify(server.resolvedUrls.local[0])});
-    });
-  `,
-    );
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    delete env.NODE_OPTIONS;
-    electron = await _electron.launch({
-      executablePath: require("electron"),
-      args: [join(directory, "main.cjs")],
-      env,
-    });
-    const page = await electron.firstWindow();
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    page.setDefaultTimeout(7_500);
-    const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    const { page, project, libraryPath, errors } = await launchPromptManagementFixture(t);
     const scope = page.getByRole("combobox", { name: "Scope" });
     await scope.selectOption(project);
     assert.ok(
@@ -402,3 +270,79 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test("open and new model menus track project prompt bindings", { timeout: 150_000 }, async (t) => {
+  const { page, project, errors, openPicker } = await launchPromptManagementFixture(t);
+  const change = (update) =>
+    page.evaluate(async (change) => {
+      const { revision } = await window.promptFixture.readPromptLibrary();
+      return window.promptFixture.changePromptLibrary({ expectedRevision: revision, change });
+    }, update);
+  await page.getByRole("combobox", { name: "Scope" }).selectOption(project);
+  const { prompts } = await change({
+    kind: "savePrompt",
+    title: "Review",
+    folders: [],
+    content: "Review the diff.",
+  });
+  const [prompt] = prompts;
+  await change({
+    kind: "setProjectPromptFallback",
+    project,
+    fallback: { kind: "prompt", promptId: prompt.id },
+  });
+  const openMenu = await openPicker(project, 400);
+  const modelRow = (picker, providerId) =>
+    picker.locator(`[data-testid^="chat-model-select-item"][data-testid*="${providerId}"]`);
+  const badge = (picker, providerId) => modelRow(picker, providerId).getByText("Bound prompt");
+  await modelRow(openMenu, "oauth-test").waitFor();
+  assert.equal(await openMenu.getByText("Bound prompt").count(), 0);
+
+  const binding = {
+    kind: "savePlan",
+    project,
+    promptId: prompt.id,
+    title: "Review",
+    version: null,
+    makeDefault: false,
+    selection: { providerId: "oauth-test", modelId: "demo-model" },
+  };
+  const bound = await change(binding);
+  await badge(openMenu, "oauth-test").waitFor();
+  const oauthRow = modelRow(openMenu, "oauth-test");
+  await oauthRow.locator("[data-model-input-capability=vision]").waitFor();
+  await oauthRow.locator("[data-model-billing=multiplier]").waitFor();
+  assert.notEqual(
+    await badge(openMenu, "oauth-test").evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    ),
+    "rgba(0, 0, 0, 0)",
+  );
+  assert.equal(await badge(openMenu, "api-test").count(), 0);
+
+  const rebound = await change({
+    ...binding,
+    id: bound.plans[0].id,
+    selection: { providerId: "api-test", modelId: "demo-model" },
+  });
+  await badge(openMenu, "api-test").waitFor();
+  await badge(openMenu, "oauth-test").waitFor({ state: "hidden" });
+  const newPicker = await openPicker(project, 1024);
+  await newPicker.getByRole("menuitem", { name: "API models" }).hover();
+  await badge(newPicker, "api-test").waitFor();
+  await modelRow(newPicker, "api-test").click();
+  assert.match(
+    await newPicker
+      .getByRole("button", { name: "Choose model" })
+      .getAttribute("data-model-current-value"),
+    /api-test/,
+  );
+
+  const otherProject = await openPicker(project + "-other", 400);
+  await modelRow(otherProject, "api-test").waitFor();
+  assert.equal(await otherProject.getByText("Bound prompt").count(), 0);
+  const removed = await change({ kind: "deletePlan", id: rebound.plans[0].id });
+  await badge(openMenu, "api-test").waitFor({ state: "hidden" });
+  assert.equal(removed.projectFallbacks[0].fallback.promptId, prompt.id);
+  assert.deepEqual(errors, []);
+});
