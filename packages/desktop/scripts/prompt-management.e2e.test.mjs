@@ -75,7 +75,10 @@ test(
         createRoot(document.getElementById("root")).render(
           <LCodeIntlProvider initialLocale="en-US" resolvedLocale="en-US">
             <PlatformProvider platform={{}}><ServiceProvider services={services}><TabStoreProvider>
-              <main className="mx-auto max-w-4xl p-4"><PromptManagementSection workspaceTabs={[]} /></main>
+              <main className="mx-auto max-w-4xl p-4">
+                <PromptManagementSection workspaceTabs={[]} />
+                <details><summary>Recorded prompt</summary><pre>Review the changes.</pre></details>
+              </main>
             </TabStoreProvider></ServiceProvider></PlatformProvider>
           </LCodeIntlProvider>
         );
@@ -391,6 +394,11 @@ test(
       await readFile(join(project, "AGENTS.md"), "utf8"),
       "Run tests before committing.",
     );
+    const summary = page.locator("summary").filter({ hasText: "Recorded prompt" });
+    await summary.hover();
+    assert.equal(await summary.evaluate((element) => getComputedStyle(element).cursor), "pointer");
+    await summary.click();
+    await page.getByText("Review the changes.", { exact: true }).waitFor({ state: "visible" });
     assert.deepEqual(errors, []);
   },
 );

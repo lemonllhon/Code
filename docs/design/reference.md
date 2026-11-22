@@ -447,7 +447,7 @@ Button rules:
 
 Cursor rules:
 
-- All pressable controls use the pointer cursor by default; the global base layer in `packages/ui/src/styles.css` applies it to `button:not(:disabled)` and `[role="button"]:not([aria-disabled="true"])`. Do not add per-component `cursor-pointer` for plain buttons.
+- All pressable controls use the pointer cursor by default; the global base layer in `packages/ui/src/styles.css` applies it to `button:not(:disabled)`, `[role="button"]:not([aria-disabled="true"])`, and native `details` disclosure summaries. Do not add per-component `cursor-pointer` for plain buttons.
 - Disabled controls fall back to the default arrow cursor.
 - Override only with a stronger interaction semantics: `cursor-grab` / `cursor-grabbing` for drag handles, `cursor-wait` for pending actions, `cursor-default` for intentionally inert rows.
 
