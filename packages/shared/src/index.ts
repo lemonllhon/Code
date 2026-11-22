@@ -371,3 +371,12 @@ export * from "./worktreeCreation.js";
 export * from "./provider-execution-policy.js";
 export * from "./privacy-rules.js";
 export * from "./promptManagement.js";
+export {
+  getProjectPromptFallback,
+  listPromptGroups,
+  listPromptPlans,
+  promptGroupKey,
+  promptInstructionMatchesModel,
+  readProjectPromptPolicy,
+  type ProjectPromptPolicy,
+} from "./promptResolution.js";

@@ -24,14 +24,26 @@ export async function refreshRunningPromptInstruction(
   )
     return;
   try {
-    const { enabled, instruction } = await read();
-    const matches = !instruction || promptInstructionMatchesModel(instruction, state.model);
-    const key = JSON.stringify([enabled, instruction?.planId, instruction?.version, matches]);
+    const { providerId, modelId } = state.model;
+    const { enabled, instruction } = await read({ providerId, modelId });
+    const key = JSON.stringify([
+      providerId,
+      modelId,
+      enabled,
+      instruction?.planId,
+      instruction?.promptId,
+      instruction?.version,
+    ]);
     const previous = state.promptPolicyKey;
     state.promptPolicyKey = key;
-    // 首个请求用 admission 已冻结的版本。之后仅在该项目的有效策略变化时更新。
-    if (previous !== undefined && previous !== key && enabled && matches) {
+    const differentModel =
+      state.promptInstruction &&
+      !promptInstructionMatchesModel(state.promptInstruction, state.model);
+    // 首个请求保留已接受的版本。切换执行模型时清除上一模型的快照。
+    if (enabled && (differentModel || (previous !== undefined && previous !== key))) {
       state.promptInstruction = instruction;
+    } else if (differentModel) {
+      state.promptInstruction = null;
     }
   } catch {
     // 配置保存和读取可能恰逢环境回收。保留本轮最后采用的版本，下一边界重新读取。
@@ -52,7 +64,13 @@ export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: Regu
     execution?.foregroundExecutionId === state.foregroundExecutionId
       ? execution?.promptInstructionOverride
       : undefined;
-  const promptInstruction = override ? override.instruction : state.promptInstruction;
+  const candidate =
+    override &&
+    (!override.instruction || promptInstructionMatchesModel(override.instruction, state.model))
+      ? override.instruction
+      : state.promptInstruction;
+  const promptInstruction =
+    candidate && !promptInstructionMatchesModel(candidate, state.model) ? null : candidate;
   const requestEntries = promptInstruction
     ? [
         ...reviewedEntries,

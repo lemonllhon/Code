@@ -3,11 +3,13 @@ import test from "node:test";
 import {
   applyPromptLibraryChange,
   emptyPromptLibrary,
-  listPromptGroups,
-  listPromptPlans,
-  readProjectPromptPolicy,
   promptRunInstructionSchema,
 } from "./promptManagement.js";
+import { listPromptGroups, listPromptPlans, readProjectPromptPolicy } from "./promptResolution.js";
+
+const api = { providerId: "api", modelId: "model" };
+const oauth = { providerId: "oauth", modelId: "model" };
+const unmatched = { providerId: "oauth", modelId: "other-model" };
 
 test("two-level groups support empty groups and preserve prompt identity across rename", () => {
   const empty = applyPromptLibraryChange(
@@ -84,12 +86,12 @@ test("automatic prompt applications are enabled by default and scoped by project
     },
     "unused",
   );
-  assert.deepEqual(readProjectPromptPolicy(initial, "remote-a"), {
+  assert.deepEqual(readProjectPromptPolicy(initial, "remote-a", api), {
     enabled: true,
     instruction: null,
   });
-  assert.equal(readProjectPromptPolicy(disabled, "remote-a").enabled, false);
-  assert.equal(readProjectPromptPolicy(disabled, "remote-b").enabled, true);
+  assert.equal(readProjectPromptPolicy(disabled, "remote-a", api).enabled, false);
+  assert.equal(readProjectPromptPolicy(disabled, "remote-b", api).enabled, true);
 });
 
 test("a project can pin a personal prompt across edits and isolate identical remote paths", () => {
@@ -131,12 +133,113 @@ test("a project can pin a personal prompt across edits and isolate identical rem
   assert.equal(listPromptPlans(edited, "remote-a")[0]?.isDefault, true);
   assert.deepEqual(listPromptPlans(edited, "remote-b"), []);
   assert.equal(
+    readProjectPromptPolicy(edited, "remote-a", oauth).instruction?.content,
+    "Version one",
+  );
+  assert.equal(readProjectPromptPolicy(edited, "remote-a", api).instruction, null);
+  assert.equal(
     promptRunInstructionSchema.safeParse({
       ...listPromptPlans(edited, "remote-a")[0]?.instruction,
       token: "unexpected",
     }).success,
     false,
   );
+});
+
+test("project bindings distinguish provider connections and take precedence over both fallback modes", () => {
+  const project = "project";
+  let library = emptyPromptLibrary();
+  const update = (change: Parameters<typeof applyPromptLibraryChange>[1], id = "unused") => {
+    library = applyPromptLibraryChange(library, change, id);
+  };
+  for (const name of ["Review API", "Review OAuth", "Review group"]) {
+    update({ kind: "savePrompt", title: name, folders: ["Reviews"], content: name }, name);
+  }
+  for (const [selection, promptId] of [
+    [api, "Review API"],
+    [oauth, "Review OAuth"],
+  ] as const) {
+    update(
+      {
+        kind: "savePlan",
+        project,
+        promptId,
+        title: promptId,
+        selection,
+        version: null,
+        makeDefault: false,
+      },
+      selection.providerId,
+    );
+  }
+  assert.throws(() =>
+    update(
+      {
+        kind: "savePlan",
+        project,
+        promptId: "Review OAuth",
+        title: "Duplicate",
+        selection: api,
+        version: null,
+        makeDefault: false,
+      },
+      "duplicate",
+    ),
+  );
+  const resolve = (selection: typeof api) =>
+    readProjectPromptPolicy(library, project, selection).instruction;
+  assert.equal(resolve(api)?.content, "Review API");
+  assert.equal(resolve(oauth)?.content, "Review OAuth");
+  assert.equal(resolve(unmatched), null);
+
+  update({
+    kind: "setProjectPromptFallback",
+    project,
+    fallback: { kind: "prompt", promptId: "Review API" },
+  });
+  assert.equal(resolve(unmatched)?.content, "Review API");
+  assert.deepEqual(resolve(unmatched)?.selection, unmatched);
+  assert.equal(resolve(oauth)?.content, "Review OAuth");
+  assert.equal(readProjectPromptPolicy(library, "other-project", api).instruction, null);
+
+  update({
+    kind: "saveGroup",
+    previousFolders: ["Reviews"],
+    name: "Reviews",
+    defaultPromptId: "Review group",
+  });
+  update({
+    kind: "setProjectPromptFallback",
+    project,
+    fallback: { kind: "group", folders: ["Reviews"] },
+  });
+  assert.equal(resolve(unmatched)?.content, "Review group");
+  assert.equal(resolve(api)?.content, "Review API");
+  update({ kind: "saveGroup", previousFolders: ["Reviews"], name: "Code Review" });
+  assert.equal(resolve(unmatched)?.content, "Review group");
+
+  update({
+    kind: "savePrompt",
+    id: "Review group",
+    title: "Review group",
+    folders: [],
+    content: "Moved out of the group",
+  });
+  assert.equal(resolve(unmatched), null);
+  assert.equal(
+    listPromptGroups(library, project).find((group) => group.folders[0] === "Code Review")
+      ?.defaultPromptId,
+    undefined,
+  );
+
+  update({
+    kind: "setProjectPromptFallback",
+    project,
+    fallback: { kind: "prompt", promptId: "Review group" },
+  });
+  assert.equal(resolve(unmatched)?.content, "Moved out of the group");
+  update({ kind: "archivePrompt", id: "Review group" });
+  assert.equal(resolve(unmatched), null);
 });
 
 test("following the latest entry never mutates a previously resolved execution", () => {

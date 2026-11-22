@@ -117,7 +117,7 @@ import {
 } from "@/v4/composer/useDraftConfigControl.js";
 import type { ModelSelectionSource } from "@/v4/composer/V4ComposerToolbar.js";
 import { usePromptLibrary } from "@/hooks/usePromptLibrary.js";
-import { readProjectPromptPolicy, promptInstructionMatchesModel } from "@lcode/shared";
+import { readProjectPromptPolicy } from "@lcode/shared";
 import { formatModelChangeLabel } from "@/v4/composer/modelTriggerDisplay.js";
 import { resolveAppFollowupMode } from "@/v4/composer/followupModeSettings.js";
 import {
@@ -1478,44 +1478,12 @@ export function SessionPane({
     fileService,
     Boolean(fileService) && !readOnly && !selectionSideChat,
   );
-  const waitingForPromptDefaults =
-    sessionId === null &&
+  const waitingForPromptLibrary =
     Boolean(fileService) &&
     !readOnly &&
     !selectionSideChat &&
     !promptLibrary &&
     !promptLibraryError;
-  const defaultPromptInstruction = useMemo(
-    () => (promptLibrary ? readProjectPromptPolicy(promptLibrary, workspaceKey).instruction : null),
-    [promptLibrary, workspaceKey],
-  );
-  const explicitDraftModel = useRef(false);
-  useEffect(() => {
-    explicitDraftModel.current = false;
-  }, [sessionId, workspaceKey]);
-  useEffect(() => {
-    if (sessionId !== null || !defaultPromptInstruction || explicitDraftModel.current) return;
-    const { providerId, modelId } = defaultPromptInstruction.selection;
-    const available = modelSelectionView?.providers
-      .find((entry) => entry.providerId === providerId)
-      ?.models.some((entry) => entry.modelId === modelId);
-    if (
-      available &&
-      (!draftConfigRef.current.modelSelection ||
-        !promptInstructionMatchesModel(
-          defaultPromptInstruction,
-          draftConfigRef.current.modelSelection,
-        ))
-    ) {
-      handleDraftSelectModel(providerId, modelId);
-    }
-  }, [
-    defaultPromptInstruction,
-    draftConfigRef,
-    handleDraftSelectModel,
-    modelSelectionView,
-    sessionId,
-  ]);
   const draftModelSelectionRevisionRef = useRef<number | null>(null);
   useEffect(() => {
     if (sessionId !== null) {
@@ -1541,14 +1509,16 @@ export function SessionPane({
   }, [draftConfigRef, modelSelectionView?.revision, sessionId, workspaceIdentity, workspacePath]);
   const permissionModePendingRef = useRef(false);
   const createSubmissionFromComposer = useCallback(() => {
-    if (waitingForPromptDefaults || permissionModePendingRef.current) return null;
+    if (waitingForPromptLibrary || permissionModePendingRef.current) return null;
     const submission = createComposerSubmissionConfig(draftConfigRef.current, modelSelectionView);
-    return submission &&
-      defaultPromptInstruction &&
-      promptInstructionMatchesModel(defaultPromptInstruction, submission.modelSelection)
-      ? { ...submission, promptInstruction: defaultPromptInstruction }
-      : submission;
-  }, [defaultPromptInstruction, draftConfigRef, modelSelectionView, waitingForPromptDefaults]);
+    if (!submission || !promptLibrary) return submission;
+    const { instruction } = readProjectPromptPolicy(
+      promptLibrary,
+      workspaceKey,
+      submission.modelSelection,
+    );
+    return instruction ? { ...submission, promptInstruction: instruction } : submission;
+  }, [draftConfigRef, modelSelectionView, promptLibrary, waitingForPromptLibrary, workspaceKey]);
   const composerSubmissionReady = useMemo(
     () => createComposerSubmissionConfig(draftConfig, modelSelectionView) !== null,
     [draftConfig, modelSelectionView],
@@ -4569,7 +4539,6 @@ export function SessionPane({
         model,
         branch: "composer-submission-intent",
       });
-      explicitDraftModel.current = true;
       const modelSelection = handleDraftSelectModel(resolvedProvider, model);
       requestExecutionSwitch(modelSelection);
     },
@@ -5537,7 +5506,7 @@ export function SessionPane({
       replaceComposerDraft={replaceComposerDraft}
       submissionReady={
         composerSubmissionReady &&
-        !waitingForPromptDefaults &&
+        !waitingForPromptLibrary &&
         !permissionModeSwitch.pending &&
         (!isDraft || executionResolution.status === "ready") &&
         !(sessionId === null && Boolean(draftExecution?.requestId || draftExecution?.error))

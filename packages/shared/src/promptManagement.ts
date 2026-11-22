@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { modelSelectionSchema } from "./model-selection.js";
+import { listPromptGroups, promptGroupKey, samePromptModel } from "./promptResolution.js";
 
 const id = z.string().trim().min(1).max(160);
 const project = z.string().trim().min(1).max(4096);
@@ -9,7 +10,14 @@ const content = z
   .max(32_768)
   .refine((value) => Boolean(value.trim()));
 const folders = z.array(title).max(8);
-const promptGroupSchema = z.object({ folders, project: project.optional() }).strict();
+const promptGroupSchema = z
+  .object({ folders, project: project.optional(), defaultPromptId: id.optional() })
+  .strict();
+const projectPromptFallbackSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("none") }).strict(),
+  z.object({ kind: z.literal("prompt"), promptId: id }).strict(),
+  z.object({ kind: z.literal("group"), folders, project: project.optional() }).strict(),
+]);
 const version = z.number().int().positive();
 export const LCODE_PROMPT_LIBRARY_FILE_ENV = "LCODE_PROMPT_LIBRARY_FILE";
 const promptEntrySchema = z
@@ -40,6 +48,10 @@ export const promptLibrarySchema = z
     prompts: z.array(promptEntrySchema).max(1000),
     plans: z.array(promptPlanSchema).max(2000),
     groups: z.array(promptGroupSchema).max(1000).default([]),
+    projectFallbacks: z
+      .array(z.object({ project, fallback: projectPromptFallbackSchema }).strict())
+      .max(2000)
+      .default([]),
     autoApplyDisabledProjects: z.array(project).max(2000).default([]),
   })
   .strict();
@@ -50,11 +62,19 @@ export const promptLibraryChangeSchema = z.discriminatedUnion("kind", [
       project: project.optional(),
       previousFolders: folders.optional(),
       name: title,
+      defaultPromptId: id.nullable().optional(),
     })
     .strict(),
   z.object({ kind: z.literal("deleteGroup"), project: project.optional(), folders }).strict(),
   z
     .object({ kind: z.literal("setProjectDefaultPromptPlan"), project, planId: id.nullable() })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("setProjectPromptFallback"),
+      project,
+      fallback: projectPromptFallbackSchema,
+    })
     .strict(),
   z
     .object({ kind: z.literal("setProjectPromptAutoApply"), project, enabled: z.boolean() })
@@ -117,6 +137,7 @@ export const instructionFileSaveSchema = z
 
 export type PromptLibrary = z.infer<typeof promptLibrarySchema>;
 export type PromptLibraryChange = z.infer<typeof promptLibraryChangeSchema>;
+export type ProjectPromptFallback = z.infer<typeof projectPromptFallbackSchema>;
 export type PromptGroup = z.infer<typeof promptGroupSchema>;
 export type PromptEntry = z.infer<typeof promptEntrySchema>;
 export type PromptPlan = z.infer<typeof promptPlanSchema>;
@@ -132,33 +153,14 @@ export interface InstructionFile {
 }
 
 export function emptyPromptLibrary(): PromptLibrary {
-  return { revision: 0, prompts: [], plans: [], groups: [], autoApplyDisabledProjects: [] };
-}
-
-export function promptGroupKey(group: PromptGroup): string {
-  return JSON.stringify([group.project ?? null, group.folders]);
-}
-
-/** 原有文件只持有提示词路径，投影时把完整路径并成一组，保留名称和成员身份。 */
-export function listPromptGroups(library: PromptLibrary, scope: string) {
-  const groups = new Map<string, PromptGroup & { prompts: PromptEntry[] }>();
-  for (const group of library.groups ?? []) {
-    if (!group.project || group.project === scope) {
-      groups.set(promptGroupKey(group), { ...group, prompts: [] });
-    }
-  }
-  for (const prompt of library.prompts) {
-    if (prompt.archived || (prompt.project && prompt.project !== scope)) continue;
-    const key = promptGroupKey(prompt);
-    const group = groups.get(key) ?? {
-      project: prompt.project,
-      folders: prompt.folders,
-      prompts: [],
-    };
-    group.prompts.push(prompt);
-    groups.set(key, group);
-  }
-  return [...groups.values()];
+  return {
+    revision: 0,
+    prompts: [],
+    plans: [],
+    groups: [],
+    projectFallbacks: [],
+    autoApplyDisabledProjects: [],
+  };
 }
 
 export function applyPromptLibraryChange(
@@ -166,19 +168,37 @@ export function applyPromptLibraryChange(
   change: PromptLibraryChange,
   generatedId: string,
 ): PromptLibrary {
-  let { prompts, plans, groups = [], autoApplyDisabledProjects = [] } = library;
+  let {
+    prompts,
+    plans,
+    groups = [],
+    projectFallbacks = [],
+    autoApplyDisabledProjects = [],
+  } = library;
   switch (change.kind) {
     case "saveGroup": {
-      const group = { project: change.project, folders: [change.name] };
-      const key = promptGroupKey(group);
       const previous = change.previousFolders
         ? promptGroupKey({ project: change.project, folders: change.previousFolders })
         : undefined;
-      if (key === previous) return library;
       const available = listPromptGroups(library, change.project ?? "");
-      if (previous && !available.some((entry) => promptGroupKey(entry) === previous)) {
+      const current = available.find((entry) => promptGroupKey(entry) === previous);
+      if (previous && !current) {
         throw new Error("Prompt group is unavailable in this scope");
       }
+      const defaultPromptId =
+        change.defaultPromptId === undefined
+          ? current?.defaultPromptId
+          : (change.defaultPromptId ?? undefined);
+      if (defaultPromptId && !current?.prompts.some((prompt) => prompt.id === defaultPromptId)) {
+        throw new Error("The default prompt must belong to this group");
+      }
+      const group: PromptGroup = {
+        project: change.project,
+        folders: current?.folders.join(" / ") === change.name ? current.folders : [change.name],
+        defaultPromptId,
+      };
+      const key = promptGroupKey(group);
+      if (key === previous && defaultPromptId === current?.defaultPromptId) return library;
       if (
         available.some(
           (entry) =>
@@ -190,11 +210,21 @@ export function applyPromptLibraryChange(
         throw new Error("A group with this name already exists");
       }
       groups = [...groups.filter((entry) => promptGroupKey(entry) !== previous), group];
-      prompts = prompts.map((entry) =>
-        !entry.archived && promptGroupKey(entry) === previous
-          ? { ...entry, folders: group.folders }
-          : entry,
-      );
+      if (key !== previous) {
+        prompts = prompts.map((entry) =>
+          !entry.archived && promptGroupKey(entry) === previous
+            ? { ...entry, folders: group.folders }
+            : entry,
+        );
+        projectFallbacks = projectFallbacks.map((entry) =>
+          entry.fallback.kind === "group" && promptGroupKey(entry.fallback) === previous
+            ? {
+                ...entry,
+                fallback: { kind: "group", project: group.project, folders: group.folders },
+              }
+            : entry,
+        );
+      }
       break;
     }
     case "deleteGroup": {
@@ -207,6 +237,9 @@ export function applyPromptLibraryChange(
         removed.has(entry.id) ? { ...entry, archived: true } : entry,
       );
       plans = plans.filter((plan) => !removed.has(plan.promptId));
+      projectFallbacks = projectFallbacks.filter(
+        ({ fallback }) => fallback.kind !== "group" || promptGroupKey(fallback) !== key,
+      );
       break;
     }
     case "setProjectDefaultPromptPlan":
@@ -220,6 +253,24 @@ export function applyPromptLibraryChange(
         plan.project === change.project ? { ...plan, isDefault: plan.id === change.planId } : plan,
       );
       break;
+    case "setProjectPromptFallback": {
+      const { fallback } = change;
+      if (
+        fallback.kind !== "none" &&
+        !listPromptGroups(library, change.project).some((group) =>
+          fallback.kind === "group"
+            ? promptGroupKey(group) === promptGroupKey(fallback)
+            : group.prompts.some((prompt) => prompt.id === fallback.promptId),
+        )
+      ) {
+        throw new Error("The fallback is unavailable in this project");
+      }
+      projectFallbacks = [
+        ...projectFallbacks.filter((entry) => entry.project !== change.project),
+        ...(fallback.kind === "none" ? [] : [{ project: change.project, fallback }]),
+      ];
+      break;
+    }
     case "setProjectPromptAutoApply":
       autoApplyDisabledProjects = [
         ...autoApplyDisabledProjects.filter((entry) => entry !== change.project),
@@ -272,23 +323,32 @@ export function applyPromptLibraryChange(
       if (change.id && (!previous || previous.project !== change.project)) {
         throw new Error("Plan is unavailable in this project");
       }
+      if (
+        (!previous || !samePromptModel(previous.selection, change.selection)) &&
+        plans.some(
+          (plan) =>
+            plan.project === change.project && samePromptModel(plan.selection, change.selection),
+        )
+      ) {
+        throw new Error("This provider model is already bound to a prompt in this project");
+      }
+      const saved = {
+        id: change.id ?? generatedId,
+        project: change.project,
+        promptId: change.promptId,
+        title: change.title,
+        selection: change.selection,
+        version: change.version,
+        isDefault: change.makeDefault,
+      };
       plans = [
-        ...plans
-          .filter((plan) => plan.id !== change.id)
-          .map((plan) =>
-            change.makeDefault && plan.project === change.project
-              ? { ...plan, isDefault: false }
-              : plan,
-          ),
-        {
-          id: change.id ?? generatedId,
-          project: change.project,
-          promptId: change.promptId,
-          title: change.title,
-          selection: change.selection,
-          version: change.version,
-          isDefault: change.makeDefault,
-        },
+        ...plans.map((plan) => {
+          if (plan.id === change.id) return saved;
+          return change.makeDefault && plan.project === change.project && plan.isDefault
+            ? { ...plan, isDefault: false }
+            : plan;
+        }),
+        ...(previous ? [] : [saved]),
       ];
       break;
     }
@@ -296,61 +356,31 @@ export function applyPromptLibraryChange(
       plans = plans.filter((plan) => plan.id !== change.id);
       break;
   }
+  if (
+    change.kind === "archivePrompt" ||
+    change.kind === "savePrompt" ||
+    change.kind === "deleteGroup"
+  ) {
+    const active = new Map(
+      prompts.filter((prompt) => !prompt.archived).map((prompt) => [prompt.id, prompt]),
+    );
+    groups = groups.map((group) => {
+      if (!group.defaultPromptId) return group;
+      const member = active.get(group.defaultPromptId);
+      return member && promptGroupKey(member) === promptGroupKey(group)
+        ? group
+        : { ...group, defaultPromptId: undefined };
+    });
+    projectFallbacks = projectFallbacks.filter(
+      ({ fallback }) => fallback.kind !== "prompt" || active.has(fallback.promptId),
+    );
+  }
   return promptLibrarySchema.parse({
     revision: library.revision + 1,
     prompts,
     plans,
     groups,
+    projectFallbacks,
     autoApplyDisabledProjects,
   });
-}
-
-export interface ProjectPromptPolicy {
-  enabled: boolean;
-  instruction: PromptRunInstruction | null;
-}
-
-export function readProjectPromptPolicy(
-  library: PromptLibrary,
-  projectKey: string,
-): ProjectPromptPolicy {
-  return {
-    enabled: !library.autoApplyDisabledProjects?.includes(projectKey),
-    instruction:
-      listPromptPlans(library, projectKey).find((plan) => plan.isDefault)?.instruction ?? null,
-  };
-}
-
-export function listPromptPlans(library: PromptLibrary, projectKey: string) {
-  const entries = new Map(library.prompts.map((prompt) => [prompt.id, prompt]));
-  return library.plans
-    .filter((plan) => plan.project === projectKey)
-    .flatMap((plan) => {
-      const prompt = entries.get(plan.promptId);
-      const revision =
-        plan.version === null
-          ? prompt?.versions.at(-1)
-          : prompt?.versions.find((item) => item.version === plan.version);
-      if (!prompt || prompt.archived || !revision) return [];
-      const instruction: PromptRunInstruction = {
-        planId: plan.id,
-        title: plan.title,
-        promptId: prompt.id,
-        promptTitle: prompt.title,
-        version: revision.version,
-        content: revision.content,
-        selection: plan.selection,
-      };
-      return [{ ...plan, instruction }];
-    });
-}
-
-export function promptInstructionMatchesModel(
-  instruction: PromptRunInstruction,
-  selection: { providerId: string; modelId: string },
-): boolean {
-  return (
-    instruction.selection.providerId === selection.providerId &&
-    instruction.selection.modelId === selection.modelId
-  );
 }

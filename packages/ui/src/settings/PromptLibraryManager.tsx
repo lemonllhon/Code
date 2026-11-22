@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import {
+  getProjectPromptFallback,
   listPromptGroups,
-  listPromptPlans,
+  promptGroupKey,
+  type ProjectPromptFallback,
   type PromptEntry,
   type PromptGroup,
   type PromptLibrary,
@@ -28,6 +30,17 @@ type EditDialog =
   | { kind: "prompt"; group: PromptGroup; prompt?: PromptEntry }
   | { kind: "preview"; prompt: PromptEntry };
 
+function fallbackKey(fallback: ProjectPromptFallback): string {
+  switch (fallback.kind) {
+    case "none":
+      return "";
+    case "prompt":
+      return `prompt:${fallback.promptId}`;
+    case "group":
+      return `group:${promptGroupKey(fallback)}`;
+  }
+}
+
 function GroupEditor({
   group,
   project,
@@ -44,6 +57,7 @@ function GroupEditor({
   const { intl } = useLCodeIntl();
   const t = (key: string) => intl.formatMessage({ id: `settings.prompts.${key}` });
   const [name, setName] = useState(group?.folders.join(" / ") ?? "");
+  const [defaultPromptId, setDefaultPromptId] = useState(group?.defaultPromptId ?? "");
   const [deleting, setDeleting] = useState(false);
   if (deleting && group) {
     return (
@@ -93,6 +107,7 @@ function GroupEditor({
             project: group ? group.project : project || undefined,
             previousFolders: group?.folders,
             name,
+            defaultPromptId: defaultPromptId || null,
           })
         )
           close();
@@ -107,6 +122,18 @@ function GroupEditor({
           onChange={(event) => setName(event.target.value)}
         />
       </label>
+      {group && (
+        <PromptSelect
+          label={t("groupDefault")}
+          value={defaultPromptId}
+          disabled={pending}
+          onChange={setDefaultPromptId}
+          options={[
+            { value: "", label: t("noGroupDefault") },
+            ...group.prompts.map((prompt) => ({ value: prompt.id, label: prompt.title })),
+          ]}
+        />
+      )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={pending || !name.trim()}>
           {intl.formatMessage({ id: "common.save" })}
@@ -152,7 +179,25 @@ export function PromptLibraryManager({
   const createButton = useRef<HTMLButtonElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const plans = project ? listPromptPlans(library, project) : [];
+  const fallbackOptions: Array<{ fallback: ProjectPromptFallback; label: string }> = [
+    { fallback: { kind: "none" }, label: t("baseOnly") },
+  ];
+  if (project) {
+    for (const group of groups) {
+      const groupName = group.folders.join(" / ") || t("ungrouped");
+      const name = group.project ? groupName : `${groupName} (${t("personal")})`;
+      for (const prompt of group.prompts) {
+        fallbackOptions.push({
+          fallback: { kind: "prompt", promptId: prompt.id },
+          label: `${t("projectDefault")} · ${name} / ${prompt.title}`,
+        });
+      }
+      fallbackOptions.push({
+        fallback: { kind: "group", folders: group.folders, project: group.project },
+        label: `${t("groupDefaultOption")} · ${name}${group.defaultPromptId ? "" : ` (${t("noGroupDefault")})`}`,
+      });
+    }
+  }
 
   function open(value: EditDialog) {
     launcher.current =
@@ -185,19 +230,24 @@ export function PromptLibraryManager({
       {project && (
         <div className="flex flex-wrap items-end gap-4 border-b border-border pb-3">
           <PromptSelect
-            label={t("defaultPlan")}
-            value={plans.find((plan) => plan.isDefault)?.id ?? ""}
-            onChange={(id) => {
-              if (!pending)
-                void mutate({ kind: "setProjectDefaultPromptPlan", project, planId: id || null });
+            label={t("projectFallback")}
+            value={fallbackKey(getProjectPromptFallback(library, project))}
+            disabled={pending}
+            onChange={(value) => {
+              const option = fallbackOptions.find(
+                ({ fallback }) => fallbackKey(fallback) === value,
+              );
+              if (option)
+                void mutate({
+                  kind: "setProjectPromptFallback",
+                  project,
+                  fallback: option.fallback,
+                });
             }}
-            options={[
-              { value: "", label: t("baseOnly") },
-              ...plans.map((plan) => ({
-                value: plan.id,
-                label: `${plan.title} · ${plan.selection.providerId} / ${plan.selection.modelId}`,
-              })),
-            ]}
+            options={fallbackOptions.map(({ fallback, label }) => ({
+              value: fallbackKey(fallback),
+              label,
+            }))}
           />
           <label className="flex items-center gap-2 pb-1 text-ui-sm">
             <Switch

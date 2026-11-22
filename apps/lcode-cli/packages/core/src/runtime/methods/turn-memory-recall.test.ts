@@ -196,7 +196,7 @@ test("a running prompt change applies at the next provider request and stays out
     promptTitle: "Review",
     version: 1,
     content: "Read the diff",
-    selection: { providerId: "p", modelId: "m" },
+    selection: { providerId: TEST_MODEL.providerId, modelId: TEST_MODEL.modelId },
   };
   const replacement = { ...initial, version: 2, content: "Run the focused checks" };
   const active = {
@@ -263,7 +263,15 @@ test("project settings update the next matching request while preserving an admi
     instruction: { ...admitted, version: 2, content: "Already saved before this run" },
   };
   const runtime = {
-    config: { readProjectPromptPolicy: async () => policy },
+    config: {
+      readProjectPromptPolicy: async (active: typeof selection) => {
+        assert.deepEqual(active, {
+          providerId: state.model.providerId,
+          modelId: state.model.modelId,
+        });
+        return policy;
+      },
+    },
   } as unknown as AgentRuntimeInternal;
   await refreshRunningPromptInstruction(runtime, state);
   await refreshRunningPromptInstruction(runtime, state);
@@ -275,12 +283,16 @@ test("project settings update the next matching request while preserving an admi
   policy = { enabled: false, instruction: { ...live, version: 4 } };
   await refreshRunningPromptInstruction(runtime, state);
   assert.equal(state.promptInstruction, live);
+  const otherModel = { ...state.model, providerId: "other" as typeof state.model.providerId };
+  state.model = otherModel;
+  await refreshRunningPromptInstruction(runtime, state);
+  assert.equal(state.promptInstruction, null);
   policy = {
     enabled: true,
     instruction: { ...live, selection: { ...selection, providerId: "other" } },
   };
   await refreshRunningPromptInstruction(runtime, state);
-  assert.equal(state.promptInstruction, live);
+  assert.equal(state.promptInstruction, policy.instruction);
   policy = { enabled: true, instruction: null };
   await refreshRunningPromptInstruction(runtime, state);
   assert.equal(state.promptInstruction, null);

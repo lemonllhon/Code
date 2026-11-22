@@ -18,16 +18,19 @@ export function PromptSelect({
   value,
   options,
   onChange,
+  disabled,
 }: {
   label: string;
   value: string;
   options: Array<{ label: string; value: string; disabled?: boolean }>;
   onChange(value: string): void;
+  disabled?: boolean;
 }) {
   return (
     <label className="flex min-w-0 flex-col gap-1 text-ui-sm text-foreground-subtle">
       {label}
       <select
+        disabled={disabled}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className="min-h-8 min-w-0 max-w-full rounded-lg border border-input-border bg-input px-2 text-ui-base text-foreground focus-visible:border-input-border-focused"
@@ -46,9 +49,6 @@ interface MutationProps {
   mutate(change: PromptLibraryChange): Promise<boolean>;
   pending: boolean;
 }
-const modelKey = (selection: { providerId: string; modelId: string }) =>
-  JSON.stringify([selection.providerId, selection.modelId]);
-
 function PlanEditor({
   plan,
   prompt,
@@ -66,22 +66,13 @@ function PlanEditor({
 }) {
   const { intl } = useLCodeIntl();
   const t = (key: string) => intl.formatMessage({ id: `settings.prompts.${key}` });
-  const [name, setName] = useState(plan?.title ?? "");
-  const [model, setModel] = useState(plan ? modelKey(plan.selection) : "");
+  const [name, setName] = useState(plan?.title ?? prompt.title);
+  const [providerId, setProviderId] = useState(plan?.selection.providerId ?? "");
+  const [modelId, setModelId] = useState(plan?.selection.modelId ?? "");
   const [version, setVersion] = useState(String(plan?.version ?? ""));
-  const options =
-    view?.providers.flatMap((provider) =>
-      provider.models.map((entry) => {
-        const selection = { providerId: provider.providerId, modelId: entry.modelId };
-        const connection = provider.config.access?.type === "oauth-account" ? "OAuth" : "API";
-        return {
-          selection,
-          value: modelKey(selection),
-          label: `${provider.providerName ?? provider.providerId} · ${connection} · ${entry.modelId}`,
-        };
-      }),
-    ) ?? [];
-  const selected = options.find((item) => item.value === model)?.selection;
+  const providers = view?.providers.filter((provider) => provider.models.length) ?? [];
+  const provider = providers.find((entry) => entry.providerId === providerId);
+  const selectedModel = provider?.models.find((entry) => entry.modelId === modelId);
   const versions = prompt.versions.map((item) => ({
     value: String(item.version),
     label: intl.formatMessage({ id: "settings.prompts.version" }, { version: item.version }),
@@ -92,7 +83,7 @@ function PlanEditor({
       className="min-w-0 space-y-2 rounded-xl border border-border p-3"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (!selected || !name.trim()) return;
+        if (!provider || !selectedModel || !name.trim() || pending) return;
         if (
           await mutate({
             kind: "savePlan",
@@ -100,7 +91,7 @@ function PlanEditor({
             project,
             promptId: prompt.id,
             title: name,
-            selection: selected,
+            selection: { providerId: provider.providerId, modelId: selectedModel.modelId },
             version: version ? Number(version) : null,
             makeDefault: plan?.isDefault ?? false,
           })
@@ -117,18 +108,47 @@ function PlanEditor({
           onChange={(event) => setName(event.target.value)}
         />
       </label>
-      <PromptSelect
-        label={t("model")}
-        value={model}
-        onChange={setModel}
-        options={[
-          { value: "", label: t("chooseModel"), disabled: true },
-          ...(model && !selected
-            ? [{ value: model, label: t("modelUnavailable"), disabled: true }]
-            : []),
-          ...options,
-        ]}
-      />
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <PromptSelect
+          label={t("providerConnection")}
+          value={providerId}
+          disabled={pending}
+          onChange={(value) => {
+            setProviderId(value);
+            setModelId("");
+          }}
+          options={[
+            { value: "", label: t("chooseProvider"), disabled: true },
+            ...(providerId && !provider
+              ? [
+                  {
+                    value: providerId,
+                    label: `${providerId} · ${t("unavailable")}`,
+                    disabled: true,
+                  },
+                ]
+              : []),
+            ...providers.map((entry) => ({
+              value: entry.providerId,
+              label: `${entry.providerName ?? entry.providerId} · ${entry.config.access?.type === "oauth-account" ? "OAuth" : "API"}`,
+            })),
+          ]}
+        />
+        <PromptSelect
+          label={t("model")}
+          value={modelId}
+          disabled={pending || !provider}
+          onChange={setModelId}
+          options={[
+            { value: "", label: t("chooseModel"), disabled: true },
+            ...(modelId && !selectedModel
+              ? [{ value: modelId, label: `${modelId} · ${t("unavailable")}`, disabled: true }]
+              : []),
+            ...(provider?.models.map((entry) => ({ value: entry.modelId, label: entry.modelId })) ??
+              []),
+          ]}
+        />
+      </div>
       <PromptSelect
         label={t("versions")}
         value={version}
@@ -136,7 +156,7 @@ function PlanEditor({
         options={[{ value: "", label: t("latest") }, ...versions]}
       />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={!selected || pending || !name.trim()}>
+        <Button type="submit" size="sm" disabled={!selectedModel || pending || !name.trim()}>
           {intl.formatMessage({ id: "common.save" })}
         </Button>
         {plan && (

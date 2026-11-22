@@ -177,37 +177,64 @@ test(
     await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: "Edit prompt Review" }).click();
-    await dialog.getByRole("button", { name: "Add plan" }).click();
+    await dialog.getByRole("button", { name: "Bind model" }).click();
     const form = page
       .locator("form")
       .filter({ has: page.getByRole("textbox", { name: "Plan name" }) });
-    await form.getByRole("textbox", { name: "Plan name" }).fill("OAuth review");
-    await form
-      .getByRole("combobox", { name: "Provider connection and model" })
-      .selectOption({ label: "Demo · OAuth · demo-model" });
+    assert.equal(
+      await form.getByRole("combobox", { name: "Model", exact: true }).isDisabled(),
+      true,
+    );
+    await form.getByRole("combobox", { name: "Provider connection" }).selectOption({
+      label: "Demo · OAuth",
+    });
+    await form.getByRole("combobox", { name: "Model", exact: true }).selectOption("demo-model");
     await form.getByRole("combobox", { name: "View versions" }).selectOption("1");
     await form.getByRole("button", { name: "Save", exact: true }).click();
     await page.waitForFunction(
       async () => (await window.promptFixture.readPromptLibrary()).plans.length === 1,
     );
-    await page.getByRole("button", { name: "Add plan" }).click();
+    await page.getByRole("button", { name: "Bind model" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Add prompt to Reviews" }).click();
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("API review");
+    await dialog.getByRole("textbox", { name: "Markdown content" }).fill("Review the API.");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "Edit prompt API review" }).click();
+    await page.getByRole("button", { name: "Bind model" }).click();
     const apiForm = form.filter({ has: page.getByRole("button", { name: "Cancel", exact: true }) });
-    await apiForm.getByRole("textbox", { name: "Plan name" }).fill("API review");
-    await apiForm
-      .getByRole("combobox", { name: "Provider connection and model" })
-      .selectOption({ label: "Demo · API · demo-model" });
+    await apiForm.getByRole("combobox", { name: "Provider connection" }).selectOption({
+      label: "Demo · API",
+    });
+    await apiForm.getByRole("combobox", { name: "Model", exact: true }).selectOption("demo-model");
     await apiForm.getByRole("button", { name: "Save", exact: true }).click();
     await page.waitForFunction(
       async () => (await window.promptFixture.readPromptLibrary()).plans.length === 2,
     );
     await apiForm.waitFor({ state: "hidden" });
     await page.keyboard.press("Escape");
-    const firstLibrary = JSON.parse(await readFile(libraryPath, "utf8"));
-    await page
-      .getByRole("combobox", { name: "Default project plan" })
-      .selectOption(firstLibrary.plans[0].id);
-    await page.waitForFunction(async () =>
-      (await window.promptFixture.readPromptLibrary()).plans.some((plan) => plan.isDefault),
+    const fallback = page.getByRole("combobox", { name: "When the model has no binding" });
+    await fallback.selectOption({ label: "Project default · Reviews / Review" });
+    await page.waitForFunction(
+      async () =>
+        (await window.promptFixture.readPromptLibrary()).projectFallbacks[0]?.fallback.kind ===
+        "prompt",
+    );
+    await fallback.selectOption({ label: "Standing instructions only" });
+    await page.waitForFunction(
+      async () => (await window.promptFixture.readPromptLibrary()).projectFallbacks.length === 0,
+    );
+    await page.getByRole("button", { name: "Edit group Reviews" }).click();
+    await dialog
+      .getByRole("combobox", { name: "Group default prompt" })
+      .selectOption({ label: "Review" });
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await fallback.selectOption({ label: "Group default · Reviews" });
+    await page.waitForFunction(
+      async () =>
+        (await window.promptFixture.readPromptLibrary()).projectFallbacks[0]?.fallback.kind ===
+        "group",
     );
     await page.getByRole("button", { name: "Edit group Reviews" }).click();
     await dialog.getByRole("textbox", { name: "Group name" }).fill("Code review");
@@ -226,13 +253,18 @@ test(
       .click();
     await page.getByRole("button", { name: "Edit prompt Review new" }).waitFor();
     const library = JSON.parse(await readFile(libraryPath, "utf8"));
-    assert.deepEqual(library.prompts[0].folders, ["Code review"]);
-    assert.equal(library.prompts[0].versions.length, 2);
+    const oauthPrompt = library.prompts.find((prompt) => prompt.title === "Review new");
+    const apiPrompt = library.prompts.find((prompt) => prompt.title === "API review");
+    assert.deepEqual(oauthPrompt.folders, ["Code review"]);
+    assert.equal(oauthPrompt.versions.length, 2);
+    assert.equal(library.plans[0].promptId, oauthPrompt.id);
     assert.equal(library.plans[0].selection.providerId, "oauth-test");
     assert.equal(library.plans[0].version, 1);
-    assert.equal(library.plans[0].isDefault, true);
+    assert.equal(library.plans[1].promptId, apiPrompt.id);
     assert.equal(library.plans[1].selection.providerId, "api-test");
     assert.equal(library.plans[1].version, null);
+    assert.equal(library.groups[0].defaultPromptId, oauthPrompt.id);
+    assert.deepEqual(library.projectFallbacks[0].fallback.folders, ["Code review"]);
 
     await page.getByRole("button", { name: "Edit prompt Review new" }).click();
     await dialog.getByRole("button", { name: "Delete prompt" }).click();
@@ -245,9 +277,13 @@ test(
     await dialog.getByRole("button", { name: "Delete group" }).click();
     await group.waitFor({ state: "hidden" });
     const removed = JSON.parse(await readFile(libraryPath, "utf8"));
-    assert.equal(removed.prompts[0].archived, true);
+    assert.equal(
+      removed.prompts.every((prompt) => prompt.archived),
+      true,
+    );
     assert.deepEqual(removed.plans, []);
     assert.deepEqual(removed.groups, []);
+    assert.deepEqual(removed.projectFallbacks, []);
     assert.deepEqual(errors, []);
   },
 );

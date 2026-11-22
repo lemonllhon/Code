@@ -219,7 +219,9 @@ export interface AgentRuntimeConfig {
   };
   parentSessionId?: SessionId;
   taskType?: SessionTaskType;
-  readProjectPromptPolicy?: () => Promise<import("@lcode/shared").ProjectPromptPolicy>;
+  readProjectPromptPolicy?: (
+    selection: ModelSelection,
+  ) => Promise<import("@lcode/shared").ProjectPromptPolicy>;
   /**
    * 动态工作流灰度门：Host 判定后经
    * LCode Protocol 下发，runtime 只消费。**缺席即开启**——TUI、headless `-p` 与
