@@ -20,6 +20,7 @@ const PROJECT_PROMPT_SUBMISSIONS: ReadonlySet<CommandEnvelope["type"]> = new Set
   "sendText",
   "sendGoalCommand",
   "sendStrictGoalCommand",
+  "editUserQuery",
 ]);
 
 export function createV4AdmissionHost(

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { TurnInputIntentMetadata } from "@lcode/contracts";
 import type { QueueItem, CommandEnvelope } from "@lcode/shared/lcode-protocol-v4";
 import type { V4CommandCoreHost, V4SessionRecordView } from "../types.js";
 import { V4CommandExecutor } from "../executor.js";
@@ -8,6 +9,15 @@ const selection = {
   providerId: "new-provider",
   modelId: "new-model",
   options: { reasoningLevel: "max", speed: "fast" },
+};
+const promptInstruction = {
+  planId: "fixture-plan",
+  title: "Review model",
+  promptId: "fixture-prompt",
+  promptTitle: "Review",
+  version: 1,
+  content: "Check the result.",
+  selection,
 };
 
 function fixture(failStart = false, finalizationDelayMs = 0) {
@@ -18,7 +28,7 @@ function fixture(failStart = false, finalizationDelayMs = 0) {
   let removed = false;
   let released = false;
   let starts = 0;
-  let receivedIntent: unknown;
+  let receivedIntent: TurnInputIntentMetadata | undefined;
   const controller = new AbortController();
   const item: QueueItem = {
     queueItemId: "queue-original",
@@ -28,6 +38,7 @@ function fixture(failStart = false, finalizationDelayMs = 0) {
     text: "replace avatar",
     attachments: [],
     modelSelection: selection,
+    promptInstruction,
     order: { admissionSeq: 1, queuePosition: 0 },
     delivery: { requested: "queue", admitted: "queue" },
     steer: { state: "notRequested" },
@@ -68,7 +79,10 @@ function fixture(failStart = false, finalizationDelayMs = 0) {
         removed = true;
         return true;
       },
-      sendInput: async (_input: unknown, options: { intent?: unknown; inputId?: string }) => {
+      sendInput: async (
+        _input: unknown,
+        options: { intent?: TurnInputIntentMetadata; inputId?: string },
+      ) => {
         assert.equal(record.activeAbortController, undefined);
         assert.equal(foregroundId, undefined);
         assert.equal(foregroundIdle, true);
@@ -112,16 +126,14 @@ function fixture(failStart = false, finalizationDelayMs = 0) {
   return { host, envelope, state: () => ({ reserved, removed, released, starts, receivedIntent }) };
 }
 
-test("sendQueuedNow cancels both owners and preserves the queued new model selection", async () => {
+test("sendQueuedNow cancels both owners and keeps the queued model and prompt", async () => {
   const f = fixture();
   await new V4CommandExecutor(f.host).execute(f.envelope);
   assert.equal(f.state().starts, 1);
   assert.equal(f.state().removed, true);
   assert.equal(f.state().released, true);
-  assert.deepEqual(
-    (f.state().receivedIntent as { modelSelection: unknown }).modelSelection,
-    selection,
-  );
+  assert.deepEqual(f.state().receivedIntent?.modelSelection, selection);
+  assert.deepEqual(f.state().receivedIntent?.promptInstruction, promptInstruction);
 });
 
 test("failed handoff keeps the original queue item and releases reservation and lease", async () => {

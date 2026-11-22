@@ -3,6 +3,7 @@ import { promptInstructionMatchesModel, type ModelSelection } from "@lcode/share
 import type { AttachmentRef, CommandEnvelope, QueueItem } from "@lcode/shared/lcode-protocol-v4";
 import type { SubmissionMode } from "@lcode/shared/lcode-protocol-v4";
 import { commandAdmissionOf } from "./executor.js";
+import type { V4CommandAdmission } from "./types.js";
 
 interface CanonicalCommandIntent {
   promptInstruction?: TurnInputIntentMetadata["promptInstruction"];
@@ -25,6 +26,24 @@ interface CanonicalCommandIntent {
   provenance?: TurnInputIntentMetadata["provenance"];
 }
 
+function resolveIntentPrompt(
+  admission: V4CommandAdmission,
+  fallback: Pick<CanonicalCommandIntent, "modelSelection" | "promptInstruction">,
+) {
+  const modelSelection = admission.projectPrompt?.modelSelection ?? fallback.modelSelection;
+  // 编辑重发与普通发送共用 admission 的冻结结果。已确认没有匹配时必须清掉历史提示词。
+  const promptInstruction = admission.projectPrompt
+    ? admission.projectPrompt.instruction
+    : fallback.promptInstruction;
+  return {
+    ...(modelSelection ? { modelSelection } : {}),
+    ...(promptInstruction &&
+    (!modelSelection || promptInstructionMatchesModel(promptInstruction, modelSelection))
+      ? { promptInstruction }
+      : {}),
+  };
+}
+
 export function inputIntentMetadata(
   envelope: CommandEnvelope,
   options: {
@@ -43,10 +62,6 @@ export function inputIntentMetadata(
   },
 ): TurnInputIntentMetadata {
   const admission = commandAdmissionOf(envelope);
-  const modelSelection = admission.projectPrompt?.modelSelection ?? options.modelSelection;
-  const promptInstruction = admission.projectPrompt
-    ? admission.projectPrompt.instruction
-    : options.promptInstruction;
   return {
     sourceCommandId: envelope.commandId,
     queueItemId: admission.queueItemId,
@@ -62,8 +77,7 @@ export function inputIntentMetadata(
     text: options.text,
     ...(admission.projectContext ? { projectContext: admission.projectContext } : {}),
     ...(options.goalAcceptance ? { goalAcceptance: options.goalAcceptance } : {}),
-    ...(modelSelection ? { modelSelection } : {}),
-    ...(promptInstruction ? { promptInstruction } : {}),
+    ...resolveIntentPrompt(admission, options),
     ...(options.mode ? { mode: options.mode } : {}),
     ...(options.planEnabled !== undefined ? { planEnabled: options.planEnabled } : {}),
     admissionSeq: admission.admissionSeq,
@@ -104,12 +118,7 @@ export function inputIntentMetadataFromCanonical(
         ? { projectContext: admission.projectContext }
         : {}),
     ...(canonical.goalAcceptance ? { goalAcceptance: canonical.goalAcceptance } : {}),
-    ...(canonical.modelSelection ? { modelSelection: canonical.modelSelection } : {}),
-    ...(canonical.promptInstruction &&
-    (!canonical.modelSelection ||
-      promptInstructionMatchesModel(canonical.promptInstruction, canonical.modelSelection))
-      ? { promptInstruction: canonical.promptInstruction }
-      : {}),
+    ...resolveIntentPrompt(admission, canonical),
     ...(canonical.mode ? { mode: canonical.mode } : {}),
     ...(canonical.planEnabled !== undefined ? { planEnabled: canonical.planEnabled } : {}),
     admissionSeq: admission.admissionSeq,

@@ -3,6 +3,7 @@ import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { RewindStrategy, type TurnInputIntentMetadata } from "@lcode/contracts";
 import {
   emptyPromptLibrary,
   LCODE_PROMPT_LIBRARY_FILE_ENV,
@@ -10,10 +11,16 @@ import {
 } from "@lcode/shared";
 import type { CommandEnvelope, ConversationInputIntent } from "@lcode/shared/lcode-protocol-v4";
 import { inputIntentMetadata } from "../lcode-protocol-v4/commands/input-intent.js";
+import { V4CommandExecutor } from "../lcode-protocol-v4/commands/executor.js";
+import type {
+  V4CommandAdmission,
+  V4CommandCoreHost,
+  V4SessionRecordView,
+} from "../lcode-protocol-v4/commands/types.js";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 import { createV4AdmissionHost } from "./v4-bridge-admission-host.js";
 
-test("ordinary V4 admission freezes the latest Host prompt for the ledger and execution", async (t) => {
+test("V4 admission freezes project prompts for new sends and historical edits", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "v4-prompt-admission-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, "prompt-library.json");
@@ -57,6 +64,46 @@ test("ordinary V4 admission freezes the latest Host prompt for the ledger and ex
   };
   await writeFile(file, JSON.stringify(library));
   const saved: ConversationInputIntent[] = [];
+  const dispatched: TurnInputIntentMetadata[] = [];
+  const apiModel = { providerId: "fixture-api", modelId: selection.modelId };
+  const historicalPrompt = { ...clientSnapshot, selection: apiModel };
+  const resolution = {
+    ok: true,
+    messageId: "original",
+    editTarget: {
+      transcriptMessageId: "original",
+      intent: {
+        kind: "sendText",
+        text: "Original text",
+        requestedDelivery: "queue",
+        admittedDelivery: "queue",
+        sourceCommandId: "original-command",
+        modelSelection: apiModel,
+        promptInstruction: historicalPrompt,
+      },
+    },
+  };
+  const record = {
+    taskType: "interactive",
+    persistence: "immediate",
+    workspace: {
+      workspacePath: "worktree",
+      workspaceKey: "worktree",
+      originWorkspacePath: "origin",
+    },
+    traceContext: {},
+    app: {
+      sessionId: "session",
+      readTarget: async () => null,
+      runtime: {
+        rewindConversationToMessage: async () => ({ strategy: RewindStrategy.ActiveChain }),
+      },
+      sendInput: async (_input: unknown, options: { intent: TurnInputIntentMetadata }) => {
+        dispatched.push(options.intent);
+        return { kind: "started_turn", completion: Promise.resolve({ events: [] }) };
+      },
+    },
+  } as unknown as V4SessionRecordView;
   const context = {
     deps: {
       env: { [LCODE_PROMPT_LIBRARY_FILE_ENV]: file },
@@ -68,25 +115,16 @@ test("ordinary V4 admission freezes the latest Host prompt for the ledger and ex
         },
       },
     },
-    sessions: new Map([
-      [
-        "session",
-        {
-          taskType: "interactive",
-          persistence: "immediate",
-          workspace: {
-            workspacePath: "worktree",
-            workspaceKey: "worktree",
-            originWorkspacePath: "origin",
-          },
-          traceContext: {},
-        },
-      ],
-    ]),
+    sessions: new Map([["session", record]]),
     requestClient: async () => ({ projectContext: null }),
-    v4Gateway: { getInputRoutingMode: () => "enqueue" },
+    v4Gateway: { getInputRoutingMode: () => "enqueue", resolveRowActionTarget: () => resolution },
   } as unknown as LCodeProtocolAgentServerContext;
   const host = createV4AdmissionHost(context);
+  const executor = new V4CommandExecutor({
+    ...host,
+    getRecord: () => record,
+    resolveRowActionTarget: () => resolution,
+  } as unknown as V4CommandCoreHost);
 
   async function submit(
     type: "sendText" | "createSession",
@@ -118,12 +156,44 @@ test("ordinary V4 admission freezes the latest Host prompt for the ledger and ex
     return accepted;
   }
 
+  async function resubmit(type: "editUserQuery" | "retryTurn", modelSelection = selection) {
+    const target = { rowId: 1, entityId: "original" };
+    const envelope: CommandEnvelope = {
+      type,
+      commandId: "resubmit-" + dispatched.length,
+      clientId: "fixture-client",
+      sessionId: "session",
+      issuedAt: 1,
+      payload: type === "editUserQuery" ? { target, newText: "Edited", modelSelection } : { target },
+    };
+    const admission: V4CommandAdmission = {
+      admissionSeq: 2,
+      admittedAt: 1,
+      queueItemId: "queue-" + envelope.commandId,
+    };
+    const accepted = await host.admitInputCommand!(envelope, "session", admission);
+    assert.ok(accepted);
+    await executor.execute(envelope, admission);
+    const live = dispatched.at(-1);
+    assert.ok(live);
+    assert.deepEqual(live.modelSelection, accepted.modelSelection);
+    assert.deepEqual(live.promptInstruction, accepted.promptInstruction);
+    assert.equal(live.provenance?.sourceCommandId, "original-command");
+    return accepted;
+  }
+
   const queued = await submit("sendText", "queued", false);
   assert.equal(queued.delivery.admitted, "queue");
   assert.equal(queued.promptInstruction?.version, 2);
   assert.equal((await submit("createSession", "first", true)).promptInstruction?.version, 2);
+  const edited = await resubmit("editUserQuery");
+  assert.equal(edited.delivery.admitted, "queue");
+  assert.equal(edited.promptInstruction?.content, "New text");
+  assert.equal((await resubmit("editUserQuery", apiModel)).promptInstruction, undefined);
   await writeFile(replacement, JSON.stringify({ ...library, revision: 3, plans: [] }));
   await rename(replacement, file);
   assert.equal((await submit("sendText", "after-removal", true)).promptInstruction, undefined);
+  assert.equal((await resubmit("editUserQuery")).promptInstruction, undefined);
+  assert.deepEqual((await resubmit("retryTurn")).promptInstruction, historicalPrompt);
   assert.equal(queued.promptInstruction?.content, "New text");
 });

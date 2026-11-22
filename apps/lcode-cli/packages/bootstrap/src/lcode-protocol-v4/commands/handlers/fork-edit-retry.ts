@@ -362,6 +362,8 @@ async function startCanonicalIntent(
       admittedDelivery: editTarget.intent.admittedDelivery,
       fallbackReasonCode: editTarget.intent.fallbackReasonCode,
       modelSelection: modelSelection ?? editTarget.intent.modelSelection,
+      // 原轮重试仍需要历史冻结的提示词。编辑重发优先使用 admission 中新解析的快照。
+      promptInstruction: editTarget.intent.promptInstruction,
       mode: editTarget.intent.mode,
       planEnabled: editTarget.intent.planEnabled,
       goalAcceptance: editTarget.intent.goalAcceptance,
