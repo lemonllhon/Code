@@ -10,6 +10,21 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v3.27.2 项目提示词请求链路与 Worker/库存同步发行（2026-11-22）
+
+- 根 `package.json` 的桌面版本由 `3.27.1` 更新为 `3.27.2`（补丁版本）。
+- 发行包含 `v3.27.1` 之后、尚未推送到 `origin/main` 的全部 9 个提交（范围合计 46 文件、+1711/-350），按主题：
+  - **提示词请求链路**：`1897ae2a` 将项目模型提示词放入 system 前缀、`c4392c2b` 在输入准入时解析项目提示词、`3c0afbcd` 执行模型切换时重载绑定提示词。
+  - **提示词绑定与会话路径**：`51248a33` 在模型菜单刷新项目提示词绑定、`f46568fe` 在会话中就地确认已应用提示词、`d28ae6ef` 在兼容 Responses 请求中保留项目提示词、`c93b0a78` 在编辑后重提时携带项目提示词、`603eed54` 在提示词折叠处显示指针光标。
+  - **生成产物同步**：`c0d594c1` 单独提交重生成的 OAuth Worker 与库存哈希同步，修复 `603eed54` 改动 `styles.css` 但未同步库存导致的核验失败。
+- 本版范围改动了被内嵌进 OAuth Worker 的共享协议（`packages/shared/src/index.ts`），但前序提交未同步重生成产物；发行前连续两次重建均得到 `Embedded plugin worker: 2887689 bytes`、git blob `21c78275…`、SHA-256 `2e4f0d4d…`，与 HEAD 已提交的 `f5a2aff4…` 不一致。按「生成产物应重建、勿手改」规则提交重生成版本，库存中 18 处 `worker-source.ts` 哈希引用由 `2f1fe28e…` 同步为 `2e4f0d4d…`；同时把 `603eed54` 已提交的 `styles.css` 哈希在 2 处引用由 `0fb33956…` 同步为 `dbf990a7…`，修复该提交留下的库存漂移。产物字节数保持 `2887689`，其余包版本／复制组件／原生归档计数不变。生成产物提交前后 `--source=index`、`--source=HEAD` 均为 `3103 inputs verified; 19 recorded material gaps retained`。
+- 版本升级后库存差异只应为根 manifest 摘要随版本字段变化（`package.json` 哈希 `89594699… → 新值`）；库存条目数、Worker 产物哈希与其余包版本／复制组件／原生归档计数保持不变，超出此范围的差异须停下核对。
+- 提交内验证：`pnpm lint` 0 warning/0 error（4919 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5723 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）221 项中 218 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过，`verify:release-inputs --source=HEAD` 为 `3103 inputs verified; 19 recorded material gaps retained`。
+- 新建附注 tag `v3.27.2`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送，该顺序不替代分支推送。分支未在本版推送时须如实记录，不得声称已推送。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交，cfworker-remote 的 `public` 与主仓库构建产物一致；若同时推送了分支，则 `origin/main`（git.lemon.vin）应等于同一提交。
+
 ### v3.27.1 项目提示词管理与共享协议 Worker 重生成发行（2026-11-22）
 
 - 根 `package.json` 的桌面版本由 `3.27.0` 更新为 `3.27.1`（补丁版本）。
