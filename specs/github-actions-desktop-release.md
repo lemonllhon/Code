@@ -10,6 +10,21 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v3.27.1 项目提示词管理与共享协议 Worker 重生成发行（2026-11-22）
+
+- 根 `package.json` 的桌面版本由 `3.27.0` 更新为 `3.27.1`（补丁版本）。
+- 发行包含 `v3.27.0` 之后、尚未推送到 `origin/main` 的全部 6 个提交（范围合计 85 文件、+4261/-111），按主题：
+  - **项目提示词计划与实时指令**：`6959f24f` 管理项目提示词计划与实时指令、`2340e9e0` 将提示词整理为两级设置目录。
+  - **提示词绑定与版本管理**：`4c88de32` 将项目提示词绑定选定 provider 模型、`5bbca2ea` 厘清提示词设置并管理提示词版本、`d736992a` 将提示词编辑合并到单一弹窗。
+  - **Worker 重生成准备**：`53859328` 单独提交重生成的 OAuth Worker 与同步后的库存哈希。
+- 本版范围的前 5 个提交改动了被内嵌进 OAuth Worker 的共享协议文件（`packages/shared` 下的指令文件契约、lcode-protocol-v4 命令、输入意图、prompt 管理等），但未同步重生成产物；发行前连续两次重建均得到 `Embedded plugin worker: 2887689 bytes`、git blob `f5a2aff4…`、SHA-256 `2f1fe28e…`，与 HEAD 已提交的 `ff8cb306…` 不一致。按「生成产物应重建、勿手改」规则提交重生成版本，库存中 18 处 `worker-source.ts` 哈希引用（1 处 `inputs` 键 + 17 处内嵌 `sha256`）已由库存生成器由 `a86bd783…` 同步为 `2f1fe28e…`；产物字节由 `2884790` 变为 `2887689`，其余包版本／复制组件／原生归档计数不变。Worker 重生成提交前后 `--source=index`、`--source=HEAD` 均为 `3103 inputs verified; 19 recorded material gaps retained`。
+- 版本升级后库存差异只应为根 manifest 摘要随版本字段变化（`package.json` 哈希 `f398c0cc… → 新值`）；库存条目数、Worker 产物哈希与其余包版本／复制组件／原生归档计数保持不变，超出此范围的差异须停下核对。
+- 提交内验证：`pnpm lint` 0 warning/0 error（4917 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5721 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）221 项中 218 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过，`verify:release-inputs --source=HEAD` 为 `3103 inputs verified; 19 recorded material gaps retained`。
+- 新建附注 tag `v3.27.1`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送，该顺序不替代分支推送。分支未在本版推送时须如实记录，不得声称已推送。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交，cfworker-remote 的 `public` 与主仓库构建产物一致；若同时推送了分支，则 `origin/main`（git.lemon.vin）应等于同一提交。
+
 ### v3.27.0 工作区 Agent 驻留回收与 Provider 请求头设置 UI 发行（2026-11-21）
 
 - 根 `package.json` 的桌面版本由 `3.26.9` 更新为 `3.27.0`（次版本，本轮含工作区 Agent 生命周期调整与设置 UI 改动）。
