@@ -62,6 +62,7 @@ export type { ApiKeyFailoverState } from "./api-key-fetch.js";
 export type AiSdkProviderKind = "openai" | "anthropic" | "openai-compatible";
 
 export type EnvRecord = Record<string, string | undefined>;
+const OFFICIAL_OPENAI_ORIGIN = "https://api.openai.com";
 
 interface AiSdkProviderConfig {
   network?: RegistryProviderConfig["network"];
@@ -100,6 +101,7 @@ export interface AiSdkNetworkConfig {
 export interface AiSdkResolvedModel {
   /** Binding 冻结传输：OAuth 复用已认证流式通道，API 保留原 HTTP 最终结果协议。 */
   generateTextTransport?: "http" | "sse";
+  mergeLeadingSystemMessages?: boolean;
   acquireApiKeyAttempt?: (
     signal?: AbortSignal,
     outsideTicket?: (wait: () => Promise<void>, signal?: AbortSignal) => Promise<void>,
@@ -374,6 +376,10 @@ export class AiSdkModelExecution {
   ): AiSdkResolvedModel {
     this.assertActive(String(snapshot.providerId), String(snapshot.modelId));
     const providerConfig = applyModelRequestAuth(snapshot.providerConfig, requestAuth);
+    const responsesOrigin =
+      providerConfig.kind === "openai" && isApiKeyAccess(providerConfig.access)
+        ? URL.parse(providerConfig.baseURL)?.origin
+        : undefined;
     const feedback =
       requestAuth?.routingFeedback && providerConfig.access.type === "oauth-account"
         ? createRoutingFeedback(
@@ -458,6 +464,11 @@ export class AiSdkModelExecution {
         : {}),
       baseURL: providerConfig.baseURL,
       generateTextTransport: providerConfig.access.type === "oauth-account" ? "sse" : "http",
+      // 第三方 Responses 网关可能只使用第一条 system。复用 Chat Completions 的合并策略，
+      // 让后续的项目提示词随内置指令一起进入第一条消息。
+      ...(responsesOrigin && responsesOrigin !== OFFICIAL_OPENAI_ORIGIN
+        ? { mergeLeadingSystemMessages: true }
+        : {}),
       ...(feedback
         ? {
             readRoutingFeedbackState: feedback.diagnostics,

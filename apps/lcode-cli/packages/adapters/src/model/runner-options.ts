@@ -33,6 +33,20 @@ function mergeRequestHeaders(
   };
 }
 
+function projectModelMessages(
+  request: AiSdkModelTextRequest,
+  resolved: ResolvedAiSdkModel,
+  providerOptions: Record<string, unknown> | undefined,
+) {
+  return toAiSdkMessages(request.messages, {
+    apiFormat: resolveProviderApiFormat(providerOptions),
+    providerOptions,
+    providerKind: resolved.providerKind,
+    mergeLeadingSystemMessages: resolved.mergeLeadingSystemMessages,
+    inputFormat: resolved.properties?.inputFormat,
+  });
+}
+
 export function createGenerateTextOptions(input: {
   anthropicMetadataUserId?: string;
   env?: EnvRecord;
@@ -57,12 +71,7 @@ export function createGenerateTextOptions(input: {
   });
   return removeUndefined({
     model: input.resolved.model,
-    messages: toAiSdkMessages(input.request.messages, {
-      apiFormat: resolveProviderApiFormat(providerOptions),
-      providerOptions,
-      providerKind: input.resolved.providerKind,
-      inputFormat: input.resolved.properties?.inputFormat,
-    }),
+    messages: projectModelMessages(input.request, input.resolved, providerOptions),
     tools: toAiSdkTools(input.request.tools, {
       providerKind: input.resolved.providerKind,
       modelId: input.resolved.modelId,
@@ -118,12 +127,7 @@ export function createStreamTextOptions(input: {
   });
   return removeUndefined({
     model: input.resolved.model,
-    messages: toAiSdkMessages(input.request.messages, {
-      apiFormat: resolveProviderApiFormat(providerOptions),
-      providerOptions,
-      providerKind: input.resolved.providerKind,
-      inputFormat: input.resolved.properties?.inputFormat,
-    }),
+    messages: projectModelMessages(input.request, input.resolved, providerOptions),
     tools: toAiSdkTools(input.request.tools, {
       providerKind: input.resolved.providerKind,
       modelId: input.resolved.modelId,

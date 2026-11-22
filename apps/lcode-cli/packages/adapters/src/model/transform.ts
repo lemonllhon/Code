@@ -29,6 +29,7 @@ export interface AiSdkMessageTransformOptions {
   apiFormat?: string;
   providerOptions?: Record<string, unknown>;
   providerKind?: "openai" | "anthropic" | "openai-compatible" | "gateway" | "custom";
+  mergeLeadingSystemMessages?: boolean;
   stripMedia?: boolean;
   inputFormat?: ModelInputFormat;
 }
@@ -49,7 +50,7 @@ export function toAiSdkMessages(
   options: AiSdkMessageTransformOptions = {},
 ): AiSdkModelMessage[] {
   const normalizedMessages =
-    options.providerKind === "openai-compatible"
+    options.providerKind === "openai-compatible" || options.mergeLeadingSystemMessages
       ? normalizeOpenAiCompatibleSystemMessages(messages)
       : messages;
   const shouldStripOpenAiResponsesStoredReasoning =
