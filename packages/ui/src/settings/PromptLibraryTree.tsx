@@ -7,7 +7,15 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 export type PromptTreeGroup = PromptGroup & { prompts: PromptEntry[] };
 
-function PromptPreview({ prompt, onClick }: { prompt: PromptEntry; onClick(): void }) {
+function PromptPreview({
+  prompt,
+  usage,
+  onClick,
+}: {
+  prompt: PromptEntry;
+  usage?: string;
+  onClick(): void;
+}) {
   const title = useRef<HTMLButtonElement>(null);
   const scrollport = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -39,10 +47,18 @@ function PromptPreview({ prompt, onClick }: { prompt: PromptEntry; onClick(): vo
             setOpen(false);
             onClick();
           }}
-          className="min-w-0 flex-1 justify-start px-2"
+          aria-label={prompt.title}
+          className="h-auto min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 py-1.5 text-start hover:bg-transparent"
         >
           <FileText aria-hidden className="size-4 shrink-0 text-foreground-subtle" />
-          <span className="truncate">{prompt.title}</span>
+          <span className="min-w-0">
+            <span className="block truncate">{prompt.title}</span>
+            {usage && (
+              <span className="block truncate text-ui-xs font-normal text-foreground-subtle">
+                {usage}
+              </span>
+            )}
+          </span>
         </Button>
       </HoverCardTrigger>
       <HoverCardContent
@@ -74,10 +90,12 @@ function PromptGroupRow({
   group,
   actions,
   showGroupScope,
+  promptUsage,
 }: {
   group: PromptTreeGroup;
   actions: TreeActions;
   showGroupScope: boolean;
+  promptUsage(id: string): string | undefined;
 }) {
   const { intl } = useLCodeIntl();
   const [expanded, setExpanded] = useState(true);
@@ -85,13 +103,13 @@ function PromptGroupRow({
     group.folders.join(" / ") || intl.formatMessage({ id: "settings.prompts.ungrouped" });
   const Arrow = expanded ? ChevronDown : ChevronRight;
   return (
-    <li className="space-y-1" data-testid="prompt-directory-group">
-      <div className="flex items-center gap-1 rounded-lg hover:bg-hover">
+    <li className="space-y-1 px-3 py-2" data-testid="prompt-directory-group">
+      <div className="flex items-center gap-1 rounded-lg bg-surface hover:bg-hover">
         <Button
           size="sm"
           variant="ghost"
           aria-expanded={expanded}
-          className="min-w-0 flex-1 justify-start px-2 font-medium"
+          className="min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 font-medium hover:bg-transparent"
           onClick={() => setExpanded((value) => !value)}
         >
           <Arrow aria-hidden className="size-4 shrink-0 text-foreground-subtle" />
@@ -124,13 +142,17 @@ function PromptGroupRow({
         </Button>
       </div>
       {expanded && group.prompts.length > 0 && (
-        <ul className="ms-4 space-y-1 border-s border-border ps-3">
+        <ul className="ms-4 space-y-1 border-s border-border ps-2">
           {group.prompts.map((prompt) => (
             <li
               key={prompt.id}
               className="flex min-w-0 items-center gap-1 rounded-lg hover:bg-hover"
             >
-              <PromptPreview prompt={prompt} onClick={() => actions.preview(prompt)} />
+              <PromptPreview
+                prompt={prompt}
+                usage={promptUsage(prompt.id)}
+                onClick={() => actions.preview(prompt)}
+              />
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -154,19 +176,22 @@ export function PromptLibraryTree({
   groups,
   actions,
   showGroupScope,
+  promptUsage,
 }: {
   groups: PromptTreeGroup[];
   actions: TreeActions;
   showGroupScope: boolean;
+  promptUsage(id: string): string | undefined;
 }) {
   return (
-    <ul className="space-y-1">
+    <ul className="divide-y divide-border">
       {groups.map((group) => (
         <PromptGroupRow
           key={promptGroupKey(group)}
           group={group}
           actions={actions}
           showGroupScope={showGroupScope}
+          promptUsage={promptUsage}
         />
       ))}
     </ul>

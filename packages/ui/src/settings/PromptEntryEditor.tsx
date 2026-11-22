@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { IModelSelectionService, ModelSelectionView } from "@lcode/services";
+import { useId, useState } from "react";
+import type { IModelSelectionService } from "@lcode/services";
 import {
   promptGroupKey,
   type PromptEntry,
@@ -8,177 +8,15 @@ import {
   type PromptPlan,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { DialogBody, DialogFooter } from "@/components/ui/dialog.js";
 import { Input } from "@/components/ui/input.js";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { Textarea } from "@/components/ui/textarea.js";
-import { useModelSelectionServiceView } from "@/hooks/useModelSelectionView.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-
-export function PromptSelect({
-  label,
-  value,
-  options,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  value: string;
-  options: Array<{ label: string; value: string; disabled?: boolean }>;
-  onChange(value: string): void;
-  disabled?: boolean;
-}) {
-  return (
-    <label className="flex min-w-0 flex-col gap-1 text-ui-sm text-foreground-subtle">
-      {label}
-      <select
-        disabled={disabled}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="min-h-8 min-w-0 max-w-full rounded-lg border border-input-border bg-input px-2 text-ui-base text-foreground focus-visible:border-input-border-focused"
-      >
-        {options.map((item) => (
-          <option key={item.value} value={item.value} disabled={item.disabled}>
-            {item.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-interface MutationProps {
-  mutate(change: PromptLibraryChange): Promise<boolean>;
-  pending: boolean;
-}
-function PlanEditor({
-  plan,
-  prompt,
-  project,
-  view,
-  mutate,
-  pending,
-  close,
-}: MutationProps & {
-  plan?: PromptPlan;
-  prompt: PromptEntry;
-  project: string;
-  view?: ModelSelectionView;
-  close?: () => void;
-}) {
-  const { intl } = useLCodeIntl();
-  const t = (key: string) => intl.formatMessage({ id: `settings.prompts.${key}` });
-  const [name, setName] = useState(plan?.title ?? prompt.title);
-  const [providerId, setProviderId] = useState(plan?.selection.providerId ?? "");
-  const [modelId, setModelId] = useState(plan?.selection.modelId ?? "");
-  const [version, setVersion] = useState(String(plan?.version ?? ""));
-  const providers = view?.providers.filter((provider) => provider.models.length) ?? [];
-  const provider = providers.find((entry) => entry.providerId === providerId);
-  const selectedModel = provider?.models.find((entry) => entry.modelId === modelId);
-  const versions = prompt.versions.map((item) => ({
-    value: String(item.version),
-    label: intl.formatMessage({ id: "settings.prompts.version" }, { version: item.version }),
-  }));
-
-  return (
-    <form
-      className="min-w-0 space-y-2 rounded-xl border border-border p-3"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (!provider || !selectedModel || !name.trim() || pending) return;
-        if (
-          await mutate({
-            kind: "savePlan",
-            id: plan?.id,
-            project,
-            promptId: prompt.id,
-            title: name,
-            selection: { providerId: provider.providerId, modelId: selectedModel.modelId },
-            version: version ? Number(version) : null,
-            makeDefault: plan?.isDefault ?? false,
-          })
-        )
-          close?.();
-      }}
-    >
-      <label className="block space-y-1 text-ui-sm">
-        {t("planName")}
-        <Input
-          maxLength={160}
-          required
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </label>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <PromptSelect
-          label={t("providerConnection")}
-          value={providerId}
-          disabled={pending}
-          onChange={(value) => {
-            setProviderId(value);
-            setModelId("");
-          }}
-          options={[
-            { value: "", label: t("chooseProvider"), disabled: true },
-            ...(providerId && !provider
-              ? [
-                  {
-                    value: providerId,
-                    label: `${providerId} · ${t("unavailable")}`,
-                    disabled: true,
-                  },
-                ]
-              : []),
-            ...providers.map((entry) => ({
-              value: entry.providerId,
-              label: `${entry.providerName ?? entry.providerId} · ${entry.config.access?.type === "oauth-account" ? "OAuth" : "API"}`,
-            })),
-          ]}
-        />
-        <PromptSelect
-          label={t("model")}
-          value={modelId}
-          disabled={pending || !provider}
-          onChange={setModelId}
-          options={[
-            { value: "", label: t("chooseModel"), disabled: true },
-            ...(modelId && !selectedModel
-              ? [{ value: modelId, label: `${modelId} · ${t("unavailable")}`, disabled: true }]
-              : []),
-            ...(provider?.models.map((entry) => ({ value: entry.modelId, label: entry.modelId })) ??
-              []),
-          ]}
-        />
-      </div>
-      <PromptSelect
-        label={t("versions")}
-        value={version}
-        onChange={setVersion}
-        options={[{ value: "", label: t("latest") }, ...versions]}
-      />
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={!selectedModel || pending || !name.trim()}>
-          {intl.formatMessage({ id: "common.save" })}
-        </Button>
-        {plan && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={pending}
-            onClick={() => void mutate({ kind: "deletePlan", id: plan.id })}
-          >
-            {t("removePlan")}
-          </Button>
-        )}
-        {close && (
-          <Button type="button" variant="ghost" size="sm" onClick={close}>
-            {intl.formatMessage({ id: "common.cancel" })}
-          </Button>
-        )}
-      </div>
-    </form>
-  );
-}
+import { PromptModelBindings } from "./PromptModelBindings.js";
+import { PromptDeleteButton } from "./PromptDeleteButton.js";
+import { PromptSelect } from "./PromptSelect.js";
+import { PromptVersions } from "./PromptVersions.js";
 
 export function PromptEntryEditor({
   prompt,
@@ -190,7 +28,8 @@ export function PromptEntryEditor({
   modelService,
   mutate,
   pending,
-}: MutationProps & {
+  error,
+}: {
   prompt?: PromptEntry;
   project: string;
   group: PromptGroup;
@@ -198,173 +37,152 @@ export function PromptEntryEditor({
   onDone(): void;
   plans: PromptPlan[];
   modelService?: IModelSelectionService;
+  mutate(change: PromptLibraryChange): Promise<boolean>;
+  pending: boolean;
+  error: string;
 }) {
   const { intl } = useLCodeIntl();
   const t = (key: string) => intl.formatMessage({ id: `settings.prompts.${key}` });
+  const formId = useId();
   const [title, setTitle] = useState(prompt?.title ?? "");
   const [groupKey, setGroupKey] = useState(() => promptGroupKey(group));
-  const [draft, setDraft] = useState(prompt?.versions.at(-1)?.content ?? "");
-  const [revision, setRevision] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [confirmArchive, setConfirmArchive] = useState(false);
-  const modelState = useModelSelectionServiceView(modelService, Boolean(prompt && project)).state;
-  const view = modelState.status === "ready" ? modelState.view : undefined;
-  const picked = prompt?.versions.find((item) => String(item.version) === revision);
+  const [draftOverride, setDraft] = useState<string>();
+  const draft = draftOverride ?? prompt?.versions.at(-1)?.content ?? "";
   const nextGroup = groups.find((item) => promptGroupKey(item) === groupKey);
   const changed =
     !prompt ||
     prompt.title !== title ||
     groupKey !== promptGroupKey(group) ||
     prompt.versions.at(-1)?.content !== draft;
-  const canSave = changed && !pending && !picked && title.trim() && draft.trim() && nextGroup;
+  const canSave = changed && !pending && title.trim() && draft.trim() && nextGroup;
 
   return (
-    <section className="min-w-0 space-y-4">
-      <form
-        className="space-y-3"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (!canSave) return;
-          if (
-            await mutate({
-              kind: "savePrompt",
-              id: prompt?.id,
-              title,
-              folders: nextGroup!.folders,
-              content: draft,
-              project: nextGroup!.project,
-            })
-          )
-            onDone();
-        }}
-      >
-        <label className="block space-y-1 text-ui-sm">
-          {t("titleLabel")}
-          <Input
-            required
-            value={title}
-            maxLength={160}
-            onChange={(event) => setTitle(event.target.value)}
-          />
-        </label>
-        <PromptSelect
-          label={t("group")}
-          value={groupKey}
-          onChange={setGroupKey}
-          options={groups.map((item) => ({
-            value: promptGroupKey(item),
-            label: item.folders.join(" / ") || t("ungrouped"),
-          }))}
-        />
-        {prompt && (
-          <PromptSelect
-            label={t("versions")}
-            value={revision}
-            onChange={setRevision}
-            options={[
-              { value: "", label: t("useLatest") },
-              ...[...prompt.versions].reverse().map((item) => ({
-                value: String(item.version),
-                label: intl.formatMessage(
-                  { id: "settings.prompts.version" },
-                  { version: item.version },
-                ),
-              })),
-            ]}
-          />
-        )}
-        <label className="block space-y-1 text-ui-sm">
-          {t("content")}
-          <Textarea
-            value={picked?.content ?? draft}
-            readOnly={Boolean(picked)}
-            maxLength={32768}
-            className="min-h-48 rounded-lg font-mono"
-            onChange={(event) => setDraft(event.target.value)}
-          />
-        </label>
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" size="sm" disabled={!canSave}>
-            {intl.formatMessage({ id: "common.save" })}
-          </Button>
-          {prompt && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={pending}
-              onClick={() => setConfirmArchive(true)}
-            >
-              {t("deletePrompt")}
-            </Button>
-          )}
-        </div>
-      </form>
-      {confirmArchive && prompt && (
-        <div className="space-y-2 rounded-xl border border-border p-3">
-          <p className="text-ui-sm">{t("confirmArchive")}</p>
-          <Button
-            size="sm"
-            variant="destructive"
-            disabled={pending}
-            onClick={async () => {
-              if (await mutate({ kind: "archivePrompt", id: prompt.id })) onDone();
+    <Tabs defaultValue="content" className="min-h-0 flex-1">
+      <div className="shrink-0 border-b border-border px-4 sm:px-6">
+        <TabsList
+          variant="line"
+          className="max-w-full flex-wrap justify-start gap-x-3 gap-y-1 p-0 pb-1"
+        >
+          <TabsTrigger value="content" disabled={pending}>
+            {t("contentTab")}
+          </TabsTrigger>
+          <TabsTrigger value="versions" disabled={!prompt || pending}>
+            {t("versions")}
+          </TabsTrigger>
+          <TabsTrigger value="bindings" disabled={!prompt || pending}>
+            {t("plans")}
+          </TabsTrigger>
+        </TabsList>
+      </div>
+      <TabsContent value="content" className="min-h-0 flex-col data-[state=active]:flex">
+        <DialogBody className="px-4 py-4 sm:px-6">
+          <form
+            id={formId}
+            className="flex min-h-full flex-col gap-4"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (!canSave) return;
+              if (
+                await mutate({
+                  kind: "savePrompt",
+                  id: prompt?.id,
+                  title,
+                  folders: nextGroup.folders,
+                  content: draft,
+                  project: nextGroup.project,
+                })
+              )
+                onDone();
             }}
           >
-            {t("deletePrompt")}
+            <div className="grid gap-3 min-[360px]:grid-cols-2">
+              <label className="grid gap-1.5 text-ui-sm font-medium">
+                {t("titleLabel")}
+                <Input
+                  size="lg"
+                  className="min-h-9"
+                  required
+                  value={title}
+                  maxLength={160}
+                  onChange={(event) => setTitle(event.target.value)}
+                />
+              </label>
+              <PromptSelect
+                label={t("group")}
+                value={groupKey}
+                onChange={setGroupKey}
+                options={groups.map((item) => ({
+                  value: promptGroupKey(item),
+                  label: item.folders.join(" / ") || t("ungrouped"),
+                }))}
+              />
+            </div>
+            <label className="flex flex-1 flex-col gap-1.5 text-ui-sm font-medium">
+              {t("content")}
+              <Textarea
+                value={draft}
+                maxLength={32768}
+                className="min-h-32 flex-1 field-sizing-fixed rounded-lg font-mono font-normal"
+                onChange={(event) => setDraft(event.target.value)}
+              />
+            </label>
+          </form>
+        </DialogBody>
+        <DialogFooter className="flex-row flex-wrap items-center justify-end border-t border-border px-4 py-3 sm:px-6">
+          {prompt && (
+            <PromptDeleteButton
+              title={intl.formatMessage(
+                { id: "settings.prompts.deletePromptTitle" },
+                { name: prompt.title },
+              )}
+              description={t("confirmArchive")}
+              action={t("deletePrompt")}
+              pending={pending}
+              error={error}
+              remove={async () => {
+                const removed = await mutate({ kind: "archivePrompt", id: prompt.id });
+                if (removed) onDone();
+                return removed;
+              }}
+            >
+              <Button
+                variant="ghost"
+                size="sm"
+                className="me-auto text-destructive"
+                disabled={pending}
+              >
+                {t("deletePrompt")}
+              </Button>
+            </PromptDeleteButton>
+          )}
+          <Button form={formId} type="submit" size="sm" disabled={!canSave}>
+            {t("savePrompt")}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setConfirmArchive(false)}>
-            {intl.formatMessage({ id: "common.cancel" })}
-          </Button>
-        </div>
+        </DialogFooter>
+      </TabsContent>
+      {prompt && (
+        <TabsContent value="versions" className="min-h-0 flex-col data-[state=active]:flex">
+          <PromptVersions
+            prompt={prompt}
+            plans={plans}
+            mutate={mutate}
+            pending={pending}
+            error={error}
+          />
+        </TabsContent>
       )}
       {prompt && (
-        <section className="space-y-2 border-t border-border pt-3">
-          <h4 className="text-ui-base font-medium">{t("plans")}</h4>
-          {project ? (
-            <>
-              {plans
-                .filter((plan) => plan.project === project)
-                .map((plan) => (
-                  <PlanEditor
-                    key={`${plan.id}:${plan.isDefault}`}
-                    plan={plan}
-                    prompt={prompt}
-                    project={project}
-                    view={view}
-                    mutate={mutate}
-                    pending={pending}
-                  />
-                ))}
-              {adding ? (
-                <PlanEditor
-                  prompt={prompt}
-                  project={project}
-                  view={view}
-                  mutate={mutate}
-                  pending={pending}
-                  close={() => setAdding(false)}
-                />
-              ) : (
-                <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-                  {t("addPlan")}
-                </Button>
-              )}
-            </>
-          ) : (
-            <>
-              <p className="text-ui-sm text-foreground-subtle">{t("appearanceInProject")}</p>
-              <ul className="space-y-1">
-                {plans.map((plan) => (
-                  <li key={plan.id} className="break-all text-ui-sm">
-                    {plan.title} · {plan.project}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
+        <TabsContent value="bindings" className="min-h-0 flex-col data-[state=active]:flex">
+          <PromptModelBindings
+            prompt={prompt}
+            project={project}
+            plans={plans}
+            modelService={modelService}
+            mutate={mutate}
+            pending={pending}
+          />
+        </TabsContent>
       )}
-    </section>
+    </Tabs>
   );
 }

@@ -281,3 +281,39 @@ test("following the latest entry never mutates a previously resolved execution",
   assert.equal(admitted?.content, "Original");
   assert.equal(listPromptPlans(edited, "p")[0]?.instruction.content, "Changed");
 });
+
+test("deleting a prompt version redirects its pinned bindings and never reuses an admitted version", () => {
+  const input = {
+    kind: "savePrompt",
+    title: "Review",
+    folders: [],
+    content: "First",
+  } as const;
+  const apply = (
+    library: ReturnType<typeof emptyPromptLibrary>,
+    change: Parameters<typeof applyPromptLibraryChange>[1],
+  ) => applyPromptLibraryChange(library, change, "review");
+  const first = apply(emptyPromptLibrary(), { ...input, folders: [] });
+  const second = apply(first, { ...input, folders: [], id: "review", content: "Second" });
+  const pinned = applyPromptLibraryChange(
+    second,
+    {
+      kind: "savePlan",
+      project: "p",
+      promptId: "review",
+      title: "API",
+      selection: api,
+      version: 2,
+      makeDefault: false,
+    },
+    "binding",
+  );
+  const admitted = readProjectPromptPolicy(pinned, "p", api).instruction;
+  const removed = apply(pinned, { kind: "deletePromptVersion", id: "review", version: 2 });
+  assert.equal(removed.plans[0]?.version, null);
+  assert.equal(readProjectPromptPolicy(removed, "p", api).instruction?.content, "First");
+  assert.equal(admitted?.content, "Second");
+  assert.throws(() => apply(removed, { kind: "deletePromptVersion", id: "review", version: 1 }));
+  const updated = apply(removed, { ...input, folders: [], id: "review", content: "Third" });
+  assert.equal(updated.prompts[0]?.versions.at(-1)?.version, 3);
+});

@@ -1,4 +1,6 @@
+import { FileText, Library, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { useServices } from "@/hooks/useServices.js";
 import {
   useSessionConfigurationProjects,
@@ -13,10 +15,11 @@ import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatRemoteWorkspaceTargetSubtitle } from "@/lib/remoteWorkspaceHistory.js";
 import { PromptRuleEditor } from "./PromptRuleEditor.js";
-import { PromptSelect } from "./PromptEntryEditor.js";
+import { PromptSelect } from "./PromptSelect.js";
 import { PromptLibraryManager } from "./PromptLibraryManager.js";
 
 const HOST_RULES = "host-rules";
+const MODEL_PROMPTS = "model-prompts";
 const projectKey = (project: SessionConfigurationProject) =>
   project.workspaceIdentity?.trim() || project.workspacePath;
 
@@ -50,7 +53,10 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
     })),
   ];
   const current = target?.promptId;
-  const showRules = current === PROMPT_RULES_TARGET || current === HOST_RULES;
+  const activeTab =
+    current === PROMPT_RULES_TARGET || (current === HOST_RULES && resolved.isRemoteTarget)
+      ? current
+      : MODEL_PROMPTS;
   const select = (promptId?: string) =>
     usePromptSettingsTarget.setState({
       target: { project: selectedKey, promptId, workingDirectory: target?.workingDirectory },
@@ -76,73 +82,73 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
   }
 
   return (
-    <div className="min-w-0 space-y-4" data-testid="settings-prompts">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="min-w-0 space-y-5" data-testid="settings-prompts">
+      <div className="grid min-w-0 items-end gap-2 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] sm:gap-4">
         <PromptSelect
           label={t("scope")}
           value={selectedKey}
           options={options}
-          onChange={(key) => usePromptSettingsTarget.setState({ target: { project: key } })}
+          onChange={(key) =>
+            usePromptSettingsTarget.setState({
+              target: {
+                project: key,
+                promptId: current === PROMPT_RULES_TARGET ? current : undefined,
+              },
+            })
+          }
         />
-        <p className="break-all text-ui-sm text-foreground-subtle">
-          {project
-            ? intl.formatMessage(
-                { id: "settings.prompts.projectHost" },
-                { path: directory ?? project.workspacePath },
-              )
-            : !selectedKey
-              ? t("personalHost")
-              : null}
-        </p>
-        {project && directory !== project.workspacePath && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              usePromptSettingsTarget.setState({
-                target: { project: selectedKey, promptId: target?.promptId },
-              })
-            }
-          >
-            {t("projectRoot")}
-          </Button>
-        )}
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:min-h-9">
+          <p className="min-w-0 wrap-anywhere text-ui-sm text-foreground-subtle">
+            {project ? (
+              <code className="font-mono">{directory ?? project.workspacePath}</code>
+            ) : !selectedKey ? (
+              t("personalHost")
+            ) : null}
+          </p>
+          {project && directory !== project.workspacePath && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                usePromptSettingsTarget.setState({
+                  target: { project: selectedKey, promptId: current },
+                })
+              }
+            >
+              {t("projectRoot")}
+            </Button>
+          )}
+        </div>
       </div>
       {!enabled ? (
         <p role="status" className="text-ui-sm">
           {t("offline")}
         </p>
       ) : (
-        <>
-          <nav aria-label={t("title")} className="flex flex-wrap gap-2 border-b border-border pb-2">
-            <Button
-              size="sm"
-              variant={showRules ? "ghost" : "secondary"}
-              aria-pressed={!showRules}
-              onClick={() => select()}
-            >
-              {t("library")}
-            </Button>
-            <Button
-              size="sm"
-              variant={current === PROMPT_RULES_TARGET ? "secondary" : "ghost"}
-              aria-pressed={current === PROMPT_RULES_TARGET}
-              onClick={() => select(PROMPT_RULES_TARGET)}
-            >
-              AGENTS.md
-            </Button>
-            {project && resolved.isRemoteTarget && (
-              <Button
-                size="sm"
-                variant={current === HOST_RULES ? "secondary" : "ghost"}
-                aria-pressed={current === HOST_RULES}
-                onClick={() => select(HOST_RULES)}
-              >
-                {t("remotePersonalRules")}
-              </Button>
-            )}
-          </nav>
-          {current === PROMPT_RULES_TARGET && (
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => select(value === MODEL_PROMPTS ? undefined : value)}
+          className="min-w-0 gap-4"
+        >
+          <div className="border-b border-border pb-2">
+            <TabsList aria-label={t("title")} className="max-w-full flex-wrap justify-start gap-1">
+              <TabsTrigger value={MODEL_PROMPTS} className="flex-none px-3 py-1.5">
+                <Library aria-hidden />
+                {t("modelPrompts")}
+              </TabsTrigger>
+              <TabsTrigger value={PROMPT_RULES_TARGET} className="flex-none px-3 py-1.5">
+                <FileText aria-hidden />
+                {t(project ? "projectRulesTab" : "personalRules")}
+              </TabsTrigger>
+              {project && resolved.isRemoteTarget && (
+                <TabsTrigger value={HOST_RULES} className="flex-none px-3 py-1.5">
+                  <ShieldCheck aria-hidden />
+                  {t("remotePersonalRules")}
+                </TabsTrigger>
+              )}
+            </TabsList>
+          </div>
+          <TabsContent value={PROMPT_RULES_TARGET} className="min-w-0">
             <PromptRuleEditor
               key={`${selectedKey}:${directory ?? ""}`}
               service={services.fileService}
@@ -151,12 +157,14 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
                 project && directory === project.workspacePath ? openGenerator : undefined
               }
             />
+          </TabsContent>
+          {project && resolved.isRemoteTarget && (
+            <TabsContent value={HOST_RULES} className="min-w-0">
+              <PromptRuleEditor key={`${selectedKey}:host-rules`} service={services.fileService} />
+            </TabsContent>
           )}
-          {current === HOST_RULES && (
-            <PromptRuleEditor key={`${selectedKey}:host-rules`} service={services.fileService} />
-          )}
-          {!showRules &&
-            (library ? (
+          <TabsContent value={MODEL_PROMPTS} className="min-w-0 space-y-4">
+            {library ? (
               <PromptLibraryManager
                 key={selectedKey}
                 library={library}
@@ -177,8 +185,9 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
               <p role="status" className="text-ui-sm">
                 {t("loading")}
               </p>
-            ))}
-        </>
+            )}
+          </TabsContent>
+        </Tabs>
       )}
     </div>
   );

@@ -27,6 +27,7 @@ const promptEntrySchema = z
     folders,
     project: project.optional(),
     archived: z.literal(true).optional(),
+    versionHighWaterMark: version.optional(),
     versions: z.array(z.object({ version, content }).strict()).min(1).max(200),
   })
   .strict();
@@ -90,6 +91,7 @@ export const promptLibraryChangeSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
   z.object({ kind: z.literal("archivePrompt"), id }).strict(),
+  z.object({ kind: z.literal("deletePromptVersion"), id, version }).strict(),
   z
     .object({
       kind: z.literal("savePlan"),
@@ -122,19 +124,6 @@ export const promptRequestRecordSchema = z
     modelId: z.string().min(1),
   })
   .strict();
-export const instructionFileScopeSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("personal") }).strict(),
-  z.object({ kind: z.literal("project"), workingDirectory: project }).strict(),
-]);
-export const instructionFileSaveSchema = z
-  .object({
-    scope: instructionFileScopeSchema,
-    expectedPath: project,
-    expectedRevision: z.string().nullable(),
-    content: z.string().max(131_072),
-  })
-  .strict();
-
 export type PromptLibrary = z.infer<typeof promptLibrarySchema>;
 export type PromptLibraryChange = z.infer<typeof promptLibraryChangeSchema>;
 export type ProjectPromptFallback = z.infer<typeof projectPromptFallbackSchema>;
@@ -143,15 +132,6 @@ export type PromptEntry = z.infer<typeof promptEntrySchema>;
 export type PromptPlan = z.infer<typeof promptPlanSchema>;
 export type PromptRunInstruction = z.infer<typeof promptRunInstructionSchema>;
 export type PromptRequestRecord = z.infer<typeof promptRequestRecordSchema>;
-export type InstructionFileScope = z.infer<typeof instructionFileScopeSchema>;
-export type InstructionFileSave = z.infer<typeof instructionFileSaveSchema>;
-export interface InstructionFile {
-  path: string;
-  workingDirectory?: string;
-  revision: string | null;
-  content: string;
-}
-
 export function emptyPromptLibrary(): PromptLibrary {
   return {
     revision: 0,
@@ -288,7 +268,10 @@ export function applyPromptLibraryChange(
           ? previous!.versions
           : [
               ...(previous?.versions ?? []),
-              { version: (latest?.version ?? 0) + 1, content: change.content },
+              {
+                version: Math.max(latest?.version ?? 0, previous?.versionHighWaterMark ?? 0) + 1,
+                content: change.content,
+              },
             ];
       prompts = [
         ...prompts.filter((prompt) => prompt.id !== change.id),
@@ -297,9 +280,28 @@ export function applyPromptLibraryChange(
           title: change.title,
           folders: change.folders,
           ...(change.project ? { project: change.project } : {}),
+          versionHighWaterMark: previous?.versionHighWaterMark,
           versions,
         },
       ];
+      break;
+    }
+    case "deletePromptVersion": {
+      const prompt = prompts.find((entry) => entry.id === change.id && !entry.archived);
+      const versions = prompt?.versions.filter((item) => item.version !== change.version);
+      if (!prompt || !versions?.length || versions.length === prompt.versions.length) {
+        throw new Error("Select an existing prompt version and keep at least one version");
+      }
+      // 运行和队列快照仍引用被删版本，后续保存不能重用这个编号。
+      const versionHighWaterMark = Math.max(prompt.versionHighWaterMark ?? 0, change.version);
+      prompts = prompts.map((entry) =>
+        entry === prompt ? { ...entry, versions, versionHighWaterMark } : entry,
+      );
+      plans = plans.map((entry) =>
+        entry.promptId === change.id && entry.version === change.version
+          ? { ...entry, version: null }
+          : entry,
+      );
       break;
     }
     case "archivePrompt":
