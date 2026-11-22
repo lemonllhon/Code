@@ -83,9 +83,10 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
 
   return (
     <div className="min-w-0 space-y-5" data-testid="settings-prompts">
-      <div className="grid min-w-0 items-end gap-2 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] sm:gap-4">
+      <div className="grid min-w-0 max-w-full items-center gap-2 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] sm:gap-4">
         <PromptSelect
           label={t("scope")}
+          compact
           value={selectedKey}
           options={options}
           onChange={(key) =>
@@ -97,7 +98,7 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
             })
           }
         />
-        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:min-h-9">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <p className="min-w-0 wrap-anywhere text-ui-sm text-foreground-subtle">
             {project ? (
               <code className="font-mono">{directory ?? project.workspacePath}</code>

@@ -140,7 +140,18 @@ test(
     page.setDefaultTimeout(7_500);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.getByRole("combobox", { name: "Scope" }).selectOption(project);
+    const scope = page.getByRole("combobox", { name: "Scope" });
+    await scope.selectOption(project);
+    assert.ok(
+      await scope.evaluate((element) => {
+        const label = element.previousElementSibling.getBoundingClientRect();
+        const select = element.getBoundingClientRect();
+        return (
+          label.right <= select.left &&
+          Math.abs(label.y + label.height / 2 - select.y - select.height / 2) < 2
+        );
+      }),
+    );
     const rules = page.getByRole("tab", { name: "Project rules" });
     const prompts = page.getByRole("tab", { name: "Model prompts" });
     await rules.click();
@@ -174,12 +185,27 @@ test(
     await dialog.getByRole("textbox", { name: "Group name" }).fill("Reviews");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByRole("button", { name: "Add prompt to Reviews" }).click();
+    const content = dialog.getByRole("tab", { name: "Content", exact: true });
+    const bindings = dialog.getByRole("tab", { name: "Model bindings" });
+    const versions = dialog.getByRole("tab", { name: "Versions" });
+    const footer = dialog.locator('[data-slot="dialog-footer"]:visible');
+    const save = footer.getByRole("button", { name: "Save prompt" });
+    const textArea = dialog.getByRole("textbox", { name: "Markdown content" });
     await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Review");
     const originalBody = Array.from({ length: 60 }, (_, index) => `Review item ${index + 1}`).join(
       "\n",
     );
-    await dialog.getByRole("textbox", { name: "Markdown content" }).fill(originalBody);
-    await dialog.getByRole("button", { name: "Save prompt" }).click();
+    await textArea.fill(originalBody);
+    await page.mouse.click(4, 4);
+    assert.equal(await textArea.inputValue(), originalBody);
+    await save.click();
+    await footer.getByText("Saved", { exact: true }).waitFor();
+    await versions.click();
+    await dialog.getByRole("button", { name: "Version 1", exact: true }).waitFor();
+    await bindings.click();
+    await dialog.getByRole("button", { name: "Bind model" }).waitFor();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
     const leaf = page.getByRole("button", { name: "Review", exact: true });
     await leaf.hover();
     const hover = page.getByTestId("prompt-hover-body");
@@ -198,11 +224,7 @@ test(
     await dialog.waitFor({ state: "hidden" });
 
     await page.getByRole("button", { name: "Edit prompt Review" }).click();
-    const content = dialog.getByRole("tab", { name: "Content", exact: true });
-    const bindings = dialog.getByRole("tab", { name: "Model bindings" });
-    const footer = dialog.locator('[data-slot="dialog-footer"]:visible');
     await dialog.getByRole("textbox", { name: "Markdown content" }).fill(originalBody + "\nDraft");
-    const save = footer.getByRole("button", { name: "Save prompt" });
     assert.equal(await save.isEnabled(), true);
     await page.setViewportSize({ width: 390, height: 440 });
     await save.scrollIntoViewIfNeeded();
@@ -211,7 +233,6 @@ test(
     assert.ok(
       position && editorBox && position.y + position.height <= editorBox.y + editorBox.height,
     );
-    const textArea = dialog.getByRole("textbox", { name: "Markdown content" });
     assert.ok(
       await textArea.evaluate((element) => {
         element.scrollTop = element.scrollHeight;
@@ -240,6 +261,14 @@ test(
     });
     await form.getByRole("combobox", { name: "Model", exact: true }).selectOption("demo-model");
     await form.getByRole("combobox", { name: "Prompt version" }).selectOption("1");
+    await page.mouse.click(4, 4);
+    assert.equal(await bindings.getAttribute("aria-selected"), "true");
+    await versions.click();
+    await bindings.click();
+    assert.equal(
+      await form.getByRole("combobox", { name: "Model", exact: true }).inputValue(),
+      "demo-model",
+    );
     await footer.getByRole("button", { name: "Save binding" }).click();
     await page.waitForFunction(
       async () => (await window.promptFixture.readPromptLibrary()).plans.length === 1,
@@ -251,7 +280,6 @@ test(
     await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("API review");
     await dialog.getByRole("textbox", { name: "Markdown content" }).fill("Review the API.");
     await dialog.getByRole("button", { name: "Save prompt" }).click();
-    await page.getByRole("button", { name: "Edit prompt API review" }).click();
     await bindings.click();
     await page.getByRole("button", { name: "Bind model" }).click();
     const apiForm = form;
@@ -300,7 +328,8 @@ test(
     await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Review new");
     await dialog.getByRole("textbox", { name: "Markdown content" }).fill("Review the diff.");
     await save.click();
-    await page.getByRole("button", { name: "Edit prompt Review new" }).waitFor();
+    await footer.getByText("Saved", { exact: true }).waitFor();
+    assert.equal(await save.isDisabled(), true);
     const library = JSON.parse(await readFile(libraryPath, "utf8"));
     const oauthPrompt = library.prompts.find((prompt) => prompt.title === "Review new");
     const apiPrompt = library.prompts.find((prompt) => prompt.title === "API review");
@@ -315,8 +344,7 @@ test(
     assert.equal(library.groups[0].defaultPromptId, oauthPrompt.id);
     assert.deepEqual(library.projectFallbacks[0].fallback.folders, ["Code review"]);
 
-    await page.getByRole("button", { name: "Edit prompt Review new" }).click();
-    await dialog.getByRole("tab", { name: "Versions" }).click();
+    await versions.click();
     await dialog.getByRole("button", { name: "Version 1", exact: true }).click();
     assert.match(await dialog.getByTestId("prompt-version-preview").innerText(), /Review item 60/);
     await page.setViewportSize({ width: 1080, height: 760 });

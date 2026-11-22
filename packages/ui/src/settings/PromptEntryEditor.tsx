@@ -23,7 +23,7 @@ export function PromptEntryEditor({
   project,
   group,
   groups,
-  onDone,
+  onClose,
   plans,
   modelService,
   mutate,
@@ -34,7 +34,7 @@ export function PromptEntryEditor({
   project: string;
   group: PromptGroup;
   groups: PromptGroup[];
-  onDone(): void;
+  onClose(): void;
   plans: PromptPlan[];
   modelService?: IModelSelectionService;
   mutate(change: PromptLibraryChange): Promise<boolean>;
@@ -44,20 +44,33 @@ export function PromptEntryEditor({
   const { intl } = useLCodeIntl();
   const t = (key: string) => intl.formatMessage({ id: `settings.prompts.${key}` });
   const formId = useId();
-  const [title, setTitle] = useState(prompt?.title ?? "");
-  const [groupKey, setGroupKey] = useState(() => promptGroupKey(group));
+  const [titleOverride, setTitle] = useState<string>();
+  const [groupOverride, setGroupKey] = useState<string>();
   const [draftOverride, setDraft] = useState<string>();
+  const [saved, setSaved] = useState(false);
+  const [visitedTabs, setVisitedTabs] = useState<string[]>([]);
+  const savedGroupKey = promptGroupKey(prompt ?? group);
+  const title = titleOverride ?? prompt?.title ?? "";
+  const groupKey = groupOverride ?? savedGroupKey;
   const draft = draftOverride ?? prompt?.versions.at(-1)?.content ?? "";
   const nextGroup = groups.find((item) => promptGroupKey(item) === groupKey);
   const changed =
     !prompt ||
     prompt.title !== title ||
-    groupKey !== promptGroupKey(group) ||
+    groupKey !== savedGroupKey ||
     prompt.versions.at(-1)?.content !== draft;
   const canSave = changed && !pending && title.trim() && draft.trim() && nextGroup;
 
   return (
-    <Tabs defaultValue="content" className="min-h-0 flex-1">
+    <Tabs
+      defaultValue="content"
+      className="min-h-0 flex-1"
+      onValueChange={(value) => {
+        if (value !== "content" && !visitedTabs.includes(value)) {
+          setVisitedTabs([...visitedTabs, value]);
+        }
+      }}
+    >
       <div className="shrink-0 border-b border-border px-4 sm:px-6">
         <TabsList
           variant="line"
@@ -86,13 +99,17 @@ export function PromptEntryEditor({
                 await mutate({
                   kind: "savePrompt",
                   id: prompt?.id,
-                  title,
+                  title: title.trim(),
                   folders: nextGroup.folders,
                   content: draft,
                   project: nextGroup.project,
                 })
-              )
-                onDone();
+              ) {
+                setTitle(undefined);
+                setGroupKey(undefined);
+                setDraft(undefined);
+                setSaved(true);
+              }
             }}
           >
             <div className="grid gap-3 min-[360px]:grid-cols-2">
@@ -102,6 +119,7 @@ export function PromptEntryEditor({
                   size="lg"
                   className="min-h-9"
                   required
+                  disabled={pending}
                   value={title}
                   maxLength={160}
                   onChange={(event) => setTitle(event.target.value)}
@@ -110,6 +128,7 @@ export function PromptEntryEditor({
               <PromptSelect
                 label={t("group")}
                 value={groupKey}
+                disabled={pending}
                 onChange={setGroupKey}
                 options={groups.map((item) => ({
                   value: promptGroupKey(item),
@@ -121,6 +140,7 @@ export function PromptEntryEditor({
               {t("content")}
               <Textarea
                 value={draft}
+                disabled={pending}
                 maxLength={32768}
                 className="min-h-32 flex-1 field-sizing-fixed rounded-lg font-mono font-normal"
                 onChange={(event) => setDraft(event.target.value)}
@@ -141,7 +161,7 @@ export function PromptEntryEditor({
               error={error}
               remove={async () => {
                 const removed = await mutate({ kind: "archivePrompt", id: prompt.id });
-                if (removed) onDone();
+                if (removed) onClose();
                 return removed;
               }}
             >
@@ -155,13 +175,22 @@ export function PromptEntryEditor({
               </Button>
             </PromptDeleteButton>
           )}
+          {saved && !changed && !pending && (
+            <span role="status" className="text-ui-sm text-foreground-subtle">
+              {t("saved")}
+            </span>
+          )}
           <Button form={formId} type="submit" size="sm" disabled={!canSave}>
             {t("savePrompt")}
           </Button>
         </DialogFooter>
       </TabsContent>
-      {prompt && (
-        <TabsContent value="versions" className="min-h-0 flex-col data-[state=active]:flex">
+      {prompt && visitedTabs.includes("versions") && (
+        <TabsContent
+          value="versions"
+          forceMount
+          className="min-h-0 flex-col data-[state=active]:flex data-[state=inactive]:hidden"
+        >
           <PromptVersions
             prompt={prompt}
             plans={plans}
@@ -171,8 +200,12 @@ export function PromptEntryEditor({
           />
         </TabsContent>
       )}
-      {prompt && (
-        <TabsContent value="bindings" className="min-h-0 flex-col data-[state=active]:flex">
+      {prompt && visitedTabs.includes("bindings") && (
+        <TabsContent
+          value="bindings"
+          forceMount
+          className="min-h-0 flex-col data-[state=active]:flex data-[state=inactive]:hidden"
+        >
           <PromptModelBindings
             prompt={prompt}
             project={project}

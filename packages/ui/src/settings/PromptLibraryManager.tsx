@@ -20,125 +20,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog.js";
-import { Input } from "@/components/ui/input.js";
 import { Switch } from "@/components/ui/switch.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { PromptEntryEditor } from "./PromptEntryEditor.js";
-import { PromptDeleteButton } from "./PromptDeleteButton.js";
+import { PromptGroupEditor } from "./PromptGroupEditor.js";
 import { PromptLibraryTree, type PromptTreeGroup } from "./PromptLibraryTree.js";
 import { PromptSelect } from "./PromptSelect.js";
 import { SettingsGroupCard, SettingsRow } from "./SettingsPageParts.js";
 
 type EditDialog =
   | { kind: "group"; group?: PromptTreeGroup }
-  | { kind: "prompt"; group: PromptGroup; prompt?: PromptEntry }
+  | { kind: "prompt"; group: PromptGroup; promptId?: string }
   | { kind: "preview"; prompt: PromptEntry };
 
 function fallbackKey(fallback: ProjectPromptFallback): string {
   if (fallback.kind === "none") return "";
   if (fallback.kind === "prompt") return `prompt:${fallback.promptId}`;
   return `group:${promptGroupKey(fallback)}`;
-}
-
-function GroupEditor({
-  group,
-  project,
-  pending,
-  mutate,
-  close,
-  error,
-}: {
-  group?: PromptTreeGroup;
-  project: string;
-  pending: boolean;
-  mutate(change: PromptLibraryChange): Promise<boolean>;
-  close(): void;
-  error: string;
-}) {
-  const { intl } = useLCodeIntl();
-  const t = (key: string) => intl.formatMessage({ id: `settings.prompts.${key}` });
-  const [name, setName] = useState(group?.folders.join(" / ") ?? "");
-  const [defaultPromptId, setDefaultPromptId] = useState(group?.defaultPromptId ?? "");
-  return (
-    <form
-      className="space-y-3"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (!name.trim() || pending) return;
-        if (
-          await mutate({
-            kind: "saveGroup",
-            project: group ? group.project : project || undefined,
-            previousFolders: group?.folders,
-            name,
-            defaultPromptId: defaultPromptId || null,
-          })
-        )
-          close();
-      }}
-    >
-      <label className="block space-y-1 text-ui-sm">
-        {t("groupName")}
-        <Input
-          value={name}
-          maxLength={160}
-          required
-          onChange={(event) => setName(event.target.value)}
-        />
-      </label>
-      {group && (
-        <PromptSelect
-          label={t("groupDefault")}
-          value={defaultPromptId}
-          disabled={pending}
-          onChange={setDefaultPromptId}
-          options={[
-            { value: "", label: t("noGroupDefault") },
-            ...group.prompts.map((prompt) => ({ value: prompt.id, label: prompt.title })),
-          ]}
-        />
-      )}
-      <div className="flex flex-wrap justify-end gap-2">
-        {group && (
-          <PromptDeleteButton
-            title={intl.formatMessage(
-              { id: "settings.prompts.deleteGroupTitle" },
-              { name: group.folders.join(" / ") || t("ungrouped") },
-            )}
-            description={intl.formatMessage(
-              { id: "settings.prompts.confirmGroupDeletion" },
-              { count: group.prompts.length },
-            )}
-            action={t("deleteGroup")}
-            pending={pending}
-            error={error}
-            remove={async () => {
-              const removed = await mutate({
-                kind: "deleteGroup",
-                project: group.project,
-                folders: group.folders,
-              });
-              if (removed) close();
-              return removed;
-            }}
-          >
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="me-auto text-destructive"
-              disabled={pending}
-            >
-              {t("deleteGroup")}
-            </Button>
-          </PromptDeleteButton>
-        )}
-        <Button type="submit" size="sm" disabled={pending || !name.trim()}>
-          {intl.formatMessage({ id: "common.save" })}
-        </Button>
-      </div>
-    </form>
-  );
 }
 
 export function PromptLibraryManager({
@@ -150,7 +48,7 @@ export function PromptLibraryManager({
   library: PromptLibrary;
   project: string;
   modelService?: IModelSelectionService;
-  change(update: PromptLibraryChange): Promise<unknown>;
+  change(update: PromptLibraryChange): Promise<PromptLibrary>;
 }) {
   const { intl } = useLCodeIntl();
   const t = (key: string) => intl.formatMessage({ id: `settings.prompts.${key}` });
@@ -162,7 +60,7 @@ export function PromptLibraryManager({
     [library, project],
   );
   const [editor, setEditor] = useState<EditDialog>();
-  const editedPromptId = editor?.kind === "prompt" ? editor.prompt?.id : undefined;
+  const editedPromptId = editor?.kind === "prompt" ? editor.promptId : undefined;
   const editedPrompt = library.prompts.find((prompt) => prompt.id === editedPromptId);
   const launcher = useRef<HTMLElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
@@ -229,7 +127,18 @@ export function PromptLibraryManager({
     setPending(true);
     setError("");
     try {
-      await change(update);
+      const saved = await change(update);
+      if (update.kind === "savePrompt" && !update.id) {
+        const previousIds = new Set(library.prompts.map((prompt) => prompt.id));
+        const created = saved.prompts.find((prompt) => !previousIds.has(prompt.id));
+        if (created) {
+          setEditor((current) =>
+            current?.kind === "prompt" && !current.promptId
+              ? { ...current, promptId: created.id }
+              : current,
+          );
+        }
+      }
       return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -311,7 +220,7 @@ export function PromptLibraryManager({
           actions={{
             addPrompt: (group) => open({ kind: "prompt", group }),
             editGroup: (group) => open({ kind: "group", group }),
-            editPrompt: (group, prompt) => open({ kind: "prompt", group, prompt }),
+            editPrompt: (group, prompt) => open({ kind: "prompt", group, promptId: prompt.id }),
             preview: (prompt) => open({ kind: "preview", prompt }),
           }}
         />
@@ -335,6 +244,10 @@ export function PromptLibraryManager({
                 : "flex flex-col overflow-hidden sm:max-w-xl"
             }
             {...(editor.kind !== "prompt" && { "aria-describedby": undefined })}
+            onInteractOutside={(event) => {
+              // 编辑表单的遮罩点击不能代替显式关闭，否则会丢失未保存的正文和绑定草稿。
+              if (editor.kind !== "preview") event.preventDefault();
+            }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               (launcher.current?.isConnected ? launcher.current : createButton.current)?.focus();
@@ -350,12 +263,12 @@ export function PromptLibraryManager({
                   ? t(editor.group ? "editGroup" : "newGroup")
                   : editor.kind === "preview"
                     ? editor.prompt.title
-                    : (editor.prompt?.title ?? t("new"))}
+                    : (editedPrompt?.title ?? t("new"))}
               </DialogTitle>
               {editor.kind === "prompt" && (
                 <DialogDescription className="text-ui-sm">
-                  {editor.prompt
-                    ? (promptUsage(editor.prompt.id) ?? t("promptEditorHint"))
+                  {editedPrompt
+                    ? (promptUsage(editedPrompt.id) ?? t("promptEditorHint"))
                     : t("promptEditorHint")}
                 </DialogDescription>
               )}
@@ -373,7 +286,7 @@ export function PromptLibraryManager({
                 group={editor.group}
                 prompt={editedPrompt}
                 groups={groups.filter((group) => group.project === editor.group.project)}
-                onDone={close}
+                onClose={close}
                 project={project}
                 plans={library.plans.filter((plan) => plan.promptId === editedPromptId)}
                 modelService={modelService}
@@ -384,7 +297,7 @@ export function PromptLibraryManager({
             ) : (
               <DialogBody className="space-y-3">
                 {editor.kind === "group" && (
-                  <GroupEditor
+                  <PromptGroupEditor
                     group={editor.group}
                     error={error}
                     project={project}
