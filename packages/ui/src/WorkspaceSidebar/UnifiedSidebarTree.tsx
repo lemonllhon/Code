@@ -27,7 +27,11 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu.js";
 import { useOpenWorktreeSettings } from "@/hooks/useOpenWorktreeSettings.js";
-import type { CreateTaskRequest, SelectSidebarTask, WorkspaceShellLayoutProps } from "@/app-shell/types.js";
+import type {
+  CreateTaskRequest,
+  SelectSidebarTask,
+  WorkspaceShellLayoutProps,
+} from "@/app-shell/types.js";
 import type { RemoteConnectionLogEntry } from "@/hooks/useRemoteConnectionLogs.js";
 import type { WorktreeFileTarget } from "./WorktreeSidebarRow.js";
 import type { DesktopWorkspaceReconnect } from "@/hooks/windowWorkspaceReconnect.js";

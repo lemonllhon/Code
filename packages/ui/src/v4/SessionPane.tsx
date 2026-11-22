@@ -2078,9 +2078,12 @@ export function SessionPane({
   });
   useEffect(() => {
     const retryRevision = draftExecution?.retryRevision ?? 0;
-    const retryKey = JSON.stringify([draftScope, draftExecution?.creationEnvelope?.commandId, retryRevision]);
-    if (retryRevision === 0 || retryKey === handledWorktreeRetryRef.current || sessionId)
-      return;
+    const retryKey = JSON.stringify([
+      draftScope,
+      draftExecution?.creationEnvelope?.commandId,
+      retryRevision,
+    ]);
+    if (retryRevision === 0 || retryKey === handledWorktreeRetryRef.current || sessionId) return;
     const original = failedWorktreeEnvelopeRef.current;
     if (!original || (original.payload as { workspaceId?: string }).workspaceId !== workspaceKey)
       return;
@@ -3329,7 +3332,12 @@ export function SessionPane({
       executionResolution.status === "ready" &&
       executionPolicy.executionMode === "local",
     workspaceKey,
-    paneId: JSON.stringify([paneId, draftScope, executionPolicy.executionMode, draftExecution?.baseRef]),
+    paneId: JSON.stringify([
+      paneId,
+      draftScope,
+      executionPolicy.executionMode,
+      draftExecution?.baseRef,
+    ]),
     invalidationVersion: draftRuntimeInvalidationVersion,
     // SessionDataLayer 来自 workspace connection registry：同 transport generation 的 pane/remount
     // 共享 identity；provider wrapper 重建产生的新 sendCommand 函数不能误判为 transport 换代。
