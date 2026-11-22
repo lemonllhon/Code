@@ -34,7 +34,7 @@ export const promptManagementZhCN = {
   "settings.prompts.personalRulesHint": "此 AGENTS.md 为当前执行设备上的会话提供跨项目的个人规则。",
   "settings.prompts.modelPrompts": "模型提示词",
   "settings.prompts.modelPromptsHint":
-    "匹配到绑定或项目回退时，提示词会追加到模型请求。若与 AGENTS.md 冲突，以项目规则为准。",
+    "匹配到绑定或项目回退时，提示词会放在每次模型请求开头的系统上下文中。若与 AGENTS.md 冲突，以项目规则为准。",
   "settings.prompts.boundModels": "{count} 项模型绑定",
   "settings.prompts.boundModel": "1 项模型绑定",
   "settings.prompts.fallbackUsage": "项目回退",
@@ -131,7 +131,7 @@ export const promptManagementEnUS = {
     "This AGENTS.md supplies personal rules across projects on the execution device.",
   "settings.prompts.modelPrompts": "Model prompts",
   "settings.prompts.modelPromptsHint":
-    "A matching binding or project fallback adds a prompt to the model request. Project rules take precedence if it conflicts with AGENTS.md.",
+    "A matching binding or project fallback adds guidance to the system context at the start of each model request. Project rules take precedence if the guidance conflicts with AGENTS.md.",
   "settings.prompts.boundModels": "{count} model bindings",
   "settings.prompts.boundModel": "1 model binding",
   "settings.prompts.fallbackUsage": "Project fallback",

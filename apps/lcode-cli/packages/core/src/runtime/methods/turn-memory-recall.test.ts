@@ -187,8 +187,10 @@ test("turn-loop records and persists the filtered projection without mutating ca
   assert.match(JSON.stringify(persisted[0]?.payload), /style remains recorded/u);
 });
 
-test("a running prompt change applies at the next provider request and stays out of canonical history", () => {
+test("bound guidance follows the built-in system prefix and changes only at request boundaries", () => {
   const input = createRuntimeUserEntry("task");
+  const identity = { message: { role: "system", content: "Built-in identity" } } as const;
+  const harness = { message: { role: "system", content: "\n\nBuilt-in workflow" } } as const;
   const initial = {
     planId: "review",
     promptId: "review-body",
@@ -209,9 +211,13 @@ test("a running prompt change applies at the next provider request and stays out
     activeForegroundExecution: active,
     config: {},
   } as unknown as AgentRuntimeInternal;
-  const request = () =>
+  const request = (supportsMidConversationSystem: boolean) =>
     beginTurnModelRequest(runtime, {
-      ...createLoopState([input]),
+      ...createLoopState([identity, harness, input]),
+      model: {
+        ...TEST_MODEL,
+        properties: { ...TEST_MODEL.properties, supportsMidConversationSystem },
+      },
       foregroundExecutionId: "execution",
       promptInstruction: initial,
     });
@@ -220,7 +226,7 @@ test("a running prompt change applies at the next provider request and stays out
       foregroundExecutionId,
       instruction,
     });
-  const first = request();
+  const first = request(true);
   assert.equal(apply("old-execution", replacement), "stale");
   assert.equal(
     apply("execution", {
@@ -230,16 +236,32 @@ test("a running prompt change applies at the next provider request and stays out
     "modelMismatch",
   );
   assert.equal(apply("execution", replacement), "applied");
-  const second = request();
-  assert.match(JSON.stringify(first.messages), /Read the diff/u);
-  assert.match(JSON.stringify(second.messages), /Run the focused checks/u);
-  assert.doesNotMatch(
-    JSON.stringify(second.recordedMessages),
-    /Run the focused checks|Read the diff/u,
-  );
+  const second = request(false);
+  for (const [result, instruction] of [
+    [first, initial],
+    [second, replacement],
+  ] as const) {
+    assert.deepEqual(result.messages.slice(0, 2), [identity.message, harness.message]);
+    assert.deepEqual(
+      result.messages.map(({ role }) => role),
+      ["system", "system", "system", "user"],
+    );
+    const guidance = result.messages[2]?.content;
+    assert.equal(typeof guidance, "string");
+    assert.ok(String(guidance).startsWith("\n\n"));
+    assert.ok(String(guidance).endsWith(instruction.content));
+    assert.equal(result.latestRealUserMessageIndex, 3);
+    assert.deepEqual(
+      result.recordedMessages.map(({ content }) => content),
+      [identity.message.content, harness.message.content, "task"],
+    );
+  }
   assert.equal(second.promptInstruction?.version, 2);
   assert.equal(apply("execution", null), "applied");
-  assert.doesNotMatch(JSON.stringify(request().messages), /Run the focused checks|Read the diff/u);
+  assert.deepEqual(
+    request(true).messages.map(({ role }) => role),
+    ["system", "system", "user"],
+  );
 });
 
 test("project settings update the next matching request while preserving an admitted queue version", async () => {

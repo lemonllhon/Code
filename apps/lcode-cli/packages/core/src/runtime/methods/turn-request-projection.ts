@@ -9,7 +9,10 @@ import {
 } from "./turn-loop-state.js";
 import { filterOutputTokenContinuationEntries } from "./turn-output-token-continuation.js";
 import { prepareReadBudget } from "./turn-read-budget.js";
-import { systemReminderAttachmentEntry } from "../../agent/message-history.js";
+import {
+  isRuntimeAttachmentEntry,
+  systemReminderAttachmentEntry,
+} from "../../agent/message-history.js";
 
 export async function refreshRunningPromptInstruction(
   runtime: AgentRuntimeInternal,
@@ -71,16 +74,23 @@ export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: Regu
       : state.promptInstruction;
   const promptInstruction =
     candidate && !promptInstructionMatchesModel(candidate, state.model) ? null : candidate;
-  const requestEntries = promptInstruction
-    ? [
-        ...reviewedEntries,
-        systemReminderAttachmentEntry(
-          "prompt_attachment",
-          "User-selected execution guidance. Follow the workspace rules when they conflict with this guidance.\n\n" +
-            promptInstruction.content,
-        ),
-      ]
-    : reviewedEntries;
+  const requestEntries = promptInstruction ? [...reviewedEntries] : reviewedEntries;
+  if (promptInstruction) {
+    // 常规 prompt_attachment 会被投影到对话中段。项目提示词在每次请求中单独作为系统前缀，
+    // 放在内置系统指令之后，兼容只允许开头 system 的供应商，也不进入会话历史。
+    const firstNonSystem = requestEntries.findIndex(
+      (entry) => isRuntimeAttachmentEntry(entry) || entry.message.role !== "system",
+    );
+    requestEntries.splice(firstNonSystem < 0 ? requestEntries.length : firstNonSystem, 0, {
+      message: {
+        role: "system",
+        content:
+          "\n\n# Project model guidance\n\n" +
+          "Apply this user-configured guidance subject to the built-in instructions and workspace rules.\n\n" +
+          promptInstruction.content,
+      },
+    });
+  }
   // provider-visible user ordering projection 会改变最终 latest user 落点，
   // cache-control 必须在 projection 后统一设置，避免 raw synthetic entry 抢占缓存锚点。
   const providerProjection = buildRuntimeProviderRequestMessages(runtime, {
