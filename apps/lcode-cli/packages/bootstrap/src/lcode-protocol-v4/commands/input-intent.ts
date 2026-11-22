@@ -43,6 +43,10 @@ export function inputIntentMetadata(
   },
 ): TurnInputIntentMetadata {
   const admission = commandAdmissionOf(envelope);
+  const modelSelection = admission.projectPrompt?.modelSelection ?? options.modelSelection;
+  const promptInstruction = admission.projectPrompt
+    ? admission.projectPrompt.instruction
+    : options.promptInstruction;
   return {
     sourceCommandId: envelope.commandId,
     queueItemId: admission.queueItemId,
@@ -58,8 +62,8 @@ export function inputIntentMetadata(
     text: options.text,
     ...(admission.projectContext ? { projectContext: admission.projectContext } : {}),
     ...(options.goalAcceptance ? { goalAcceptance: options.goalAcceptance } : {}),
-    ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
-    ...(options.promptInstruction ? { promptInstruction: options.promptInstruction } : {}),
+    ...(modelSelection ? { modelSelection } : {}),
+    ...(promptInstruction ? { promptInstruction } : {}),
     ...(options.mode ? { mode: options.mode } : {}),
     ...(options.planEnabled !== undefined ? { planEnabled: options.planEnabled } : {}),
     admissionSeq: admission.admissionSeq,

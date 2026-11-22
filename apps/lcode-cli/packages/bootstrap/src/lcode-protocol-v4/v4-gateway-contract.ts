@@ -31,6 +31,7 @@ import type {
   ConversationOpenTiming,
 } from "@lcode/shared/lcode-protocol-v4";
 import { type ColdSessionResumeOutcome } from "./cold-session-resume.js";
+import type { V4CommandAdmission } from "./commands/types.js";
 import type {
   SessionConfigSeed,
   SessionSubagentsSeed,
@@ -155,12 +156,12 @@ export interface V4GatewayHost {
   /** 执行 accepted 命令的副作用；返回值进 ACK.result（fork/createSession 带 sessionId）。 */
   executeCommand(
     envelope: CommandEnvelope,
-    admission?: { admissionSeq: number; admittedAt: number; queueItemId: string },
+    admission?: V4CommandAdmission,
   ): Promise<CommandResult | undefined>;
   /** 输入命令执行前先落 durable admission；返回同一份完整 intent 供 inbox pin。 */
   admitCommandInput?(
     envelope: CommandEnvelope,
-    admission: { admissionSeq: number; admittedAt: number; queueItemId: string },
+    admission: V4CommandAdmission,
   ): Promise<ConversationInputIntent | null>;
   cancelCommandInput?(
     envelope: CommandEnvelope,

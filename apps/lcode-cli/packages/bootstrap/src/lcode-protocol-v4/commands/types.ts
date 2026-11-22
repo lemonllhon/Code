@@ -22,6 +22,7 @@ import type {
   StableForkTarget,
   StableForkTargetResolution,
 } from "@lcode/shared/lcode-protocol-v4";
+import type { ModelSelection, ProjectContextSnapshot, PromptRunInstruction } from "@lcode/shared";
 import type { LCodeApp } from "../../app/types.js";
 import type { V4InteractionRegistry } from "../interaction-registry.js";
 import type {
@@ -37,6 +38,15 @@ export interface V4CommandLogger {
 }
 
 export type V4QueueItemCommand = QueueItem;
+
+export interface V4CommandAdmission {
+  admissionSeq: number;
+  admittedAt: number;
+  queueItemId: string;
+  projectContext?: ProjectContextSnapshot;
+  /** null 指示 Host 确认没有匹配项，覆盖客户端旧快照。 */
+  projectPrompt?: { modelSelection: ModelSelection; instruction: PromptRunInstruction | null };
+}
 
 export type V4StableForkTargetResolution =
   | {
@@ -109,12 +119,7 @@ export interface V4CommandCoreHost {
   admitInputCommand?(
     envelope: CommandEnvelope,
     sessionId: string,
-    admission: {
-      admissionSeq: number;
-      admittedAt: number;
-      queueItemId: string;
-      projectContext?: import("@lcode/shared").ProjectContextSnapshot;
-    },
+    admission: V4CommandAdmission,
   ): Promise<ConversationInputIntent | null>;
   cancelInputCommand?(sessionId: string, queueItemId: string, reason: string): Promise<void>;
   discardSharedContext?(sessionId: string, contextId: string): Promise<boolean>;

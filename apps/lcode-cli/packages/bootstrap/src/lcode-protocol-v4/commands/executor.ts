@@ -5,7 +5,7 @@
 // 完成定义：原生 handler + L2 闭环 + L3 e2e，且写路径不经旧协议代码。
 import type { CommandEnvelope, CommandResult } from "@lcode/shared/lcode-protocol-v4";
 import { NATIVE_HANDLERS } from "./handlers/index.js";
-import type { V4CommandCoreHost } from "./types.js";
+import type { V4CommandAdmission, V4CommandCoreHost } from "./types.js";
 
 const SELECTION_SIDE_CHAT_RESTRICTED_COMMANDS = new Set<CommandEnvelope["type"]>([
   "sendGoalCommand",
@@ -61,13 +61,6 @@ export class V4CommandExecutor {
       ...(executionContext ? { __v4ExecutionContext: executionContext } : {}),
     });
   }
-}
-
-interface V4CommandAdmission {
-  projectContext?: import("@lcode/shared").ProjectContextSnapshot;
-  admissionSeq: number;
-  admittedAt: number;
-  queueItemId: string;
 }
 
 interface V4CommandExecutionContext {

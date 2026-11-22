@@ -1,4 +1,7 @@
-import { conversationInputIntentSchema } from "@lcode/shared/lcode-protocol-v4";
+import {
+  conversationInputIntentSchema,
+  type CommandEnvelope,
+} from "@lcode/shared/lcode-protocol-v4";
 
 import type { V4CommandCoreHost } from "../lcode-protocol-v4/commands/types.js";
 
@@ -8,6 +11,16 @@ import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 
 import { resolveInputCommandForAdmission } from "./v4-bridge-admission-input.js";
 import { resolveAdmissionProjectContext } from "./admission-project-context.js";
+import { createWorkspacePromptPolicyReader } from "./workspace-prompt-policy.js";
+import { originWorkspaceRef } from "./workspace.js";
+import { resolveSubmittedExecutionState } from "../lcode-protocol-v4/commands/handlers/session-flow.js";
+
+const PROJECT_PROMPT_SUBMISSIONS: ReadonlySet<CommandEnvelope["type"]> = new Set([
+  "createSession",
+  "sendText",
+  "sendGoalCommand",
+  "sendStrictGoalCommand",
+]);
 
 export function createV4AdmissionHost(
   context: LCodeProtocolAgentServerContext,
@@ -30,6 +43,31 @@ export function createV4AdmissionHost(
       admission.projectContext = projectContext;
       const kind = input.kind;
       const record = context.sessions.get(sessionId);
+      if (
+        record &&
+        (!record.taskType || record.taskType === "interactive" || record.taskType === "fork") &&
+        PROJECT_PROMPT_SUBMISSIONS.has(envelope.type)
+      ) {
+        const read = createWorkspacePromptPolicyReader(
+          originWorkspaceRef(record.workspace).workspaceKey,
+          context.deps.env,
+        );
+        if (read) {
+          const modelSelection =
+            input.modelSelection ?? resolveSubmittedExecutionState(record, {}).modelSelection;
+          try {
+            // 设置更新可能在另一个窗口，renderer 携带的版本可缺失或过期。账本和执行只用这次冻结值。
+            const { instruction } = await read(modelSelection);
+            admission.projectPrompt = { modelSelection, instruction };
+          } catch {
+            context.logger?.warn("Unable to read project prompts for input admission");
+          }
+        }
+      }
+      const modelSelection = admission.projectPrompt?.modelSelection ?? input.modelSelection;
+      const promptInstruction = admission.projectPrompt
+        ? admission.projectPrompt.instruction
+        : input.promptInstruction;
       if (record?.persistence === "deferred") {
         // session_input 有 session 外键；draft 要到 startPromptTurn 后台阶段才持久化，
         // 如果先写 ledger 会直接 FK 失败，accepted 前仍没有权威记录。因此 admission
@@ -75,8 +113,8 @@ export function createV4AdmissionHost(
         ...(input.sharedContextRefs ? { sharedContextRefs: input.sharedContextRefs } : {}),
         ...(input.contextCapsuleRefs ? { contextCapsuleRefs: input.contextCapsuleRefs } : {}),
         ...(input.goalAcceptance ? { goalAcceptance: input.goalAcceptance } : {}),
-        ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
-        ...(input.promptInstruction ? { promptInstruction: input.promptInstruction } : {}),
+        ...(modelSelection ? { modelSelection } : {}),
+        ...(promptInstruction ? { promptInstruction } : {}),
         ...(input.mode ? { mode: input.mode } : {}),
         ...(input.planEnabled !== undefined ? { planEnabled: input.planEnabled } : {}),
         delivery: {
