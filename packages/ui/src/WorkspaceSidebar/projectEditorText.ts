@@ -70,6 +70,10 @@ const labels = {
     "项目已被移除，请关闭后重新选择。草稿仍保留。",
     "This project was removed. Your draft is retained; close and choose a project again.",
   ],
+  targetMissing: [
+    "此项目已不可用，请从侧栏重新选择。",
+    "This project is no longer available. Choose it again from the sidebar.",
+  ],
   unavailable: [
     "此 Host 尚不支持项目编辑，请更新对应 Host 后重试。",
     "This Host does not support project editing yet. Update the Host and retry.",

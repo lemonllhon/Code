@@ -4,6 +4,112 @@ import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "project menus edit the clicked combination when projects share a primary folder",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const primary = "/fixture/repo";
+    const base = {
+      id: "main",
+      name: "主项目",
+      revision: 3,
+      primaryFolderPath: primary,
+      sourceFolderPaths: [primary],
+    };
+    const alpha = {
+      ...base,
+      id: "project-combination:alpha",
+      baseProjectId: base.id,
+      name: "组合 Alpha",
+      sourceFolderPaths: [primary, "/fixture/frontend"],
+    };
+    const beta = {
+      ...base,
+      id: "project-combination:beta",
+      baseProjectId: base.id,
+      name: "组合 Beta",
+      sourceFolderPaths: [primary, "/fixture/backend"],
+    };
+    await page.addInitScript(
+      ({ base, alpha, beta }) => {
+        const key = "sidebar-fixture-projects";
+        if (localStorage.getItem(key)) return;
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            localProjects: [base],
+            projectDefinitions: { version: 1, projects: [base, alpha, beta] },
+          }),
+        );
+      },
+      { base, alpha, beta },
+    );
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/project-form.html`);
+    const editor = page.getByTestId("sidebar-project-editor");
+    const name = editor.getByLabel("项目名称", { exact: true });
+    const projectRow = (label) => page.getByRole("button", { name: label, exact: true });
+    const edit = () => page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+    const assertProject = async (project) => {
+      assert.equal(await name.inputValue(), project.name);
+      assert.deepEqual(
+        await editor
+          .locator("[data-project-member]")
+          .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-project-member"))),
+        project.sourceFolderPaths,
+      );
+    };
+    await projectRow(alpha.name).click({ button: "right" });
+    await edit();
+    await assertProject(alpha);
+    await name.fill("组合 Alpha 已编辑");
+    await editor.getByRole("button", { name: "保存", exact: true }).click();
+    await editor.waitFor({ state: "detached" });
+    const projects = await page.evaluate(
+      () => globalThis.__sidebarOrganization.settings().projectDefinitions.projects,
+    );
+    assert.deepEqual(
+      projects.find((project) => project.id === base.id),
+      base,
+    );
+    assert.deepEqual(
+      projects.find((project) => project.id === beta.id),
+      beta,
+    );
+    assert.equal(projects.find((project) => project.id === alpha.id).name, "组合 Alpha 已编辑");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await projectRow(beta.name).hover();
+    await projectRow(beta.name)
+      .locator("xpath=ancestor::*[@data-sidebar-ref][1]")
+      .getByRole("button", { name: "更多", exact: true })
+      .click();
+    await edit();
+    await assertProject(beta);
+    await editor.getByRole("button", { name: "取消", exact: true }).click();
+    await editor.waitFor({ state: "detached" });
+
+    await page.evaluate((id) => {
+      const settings = globalThis.__sidebarOrganization.settings();
+      settings.projectDefinitions.projects = settings.projectDefinitions.projects.filter(
+        (project) => project.id !== id,
+      );
+    }, beta.id);
+    await projectRow(beta.name).click({ button: "right" });
+    await edit();
+    await editor
+      .getByRole("alert")
+      .getByText(/请从侧栏重新选择/)
+      .waitFor();
+    assert.equal(await name.count(), 0);
+    assert.equal(
+      await editor.getByRole("button", { name: "保存", exact: true }).isDisabled(),
+      true,
+    );
+  },
+);
+
+test(
   "project and section editors preserve scope, drafts, remote routing and responsive UI",
   { timeout: 240000 },
   async (t) => {

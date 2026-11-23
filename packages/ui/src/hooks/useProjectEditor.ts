@@ -12,10 +12,7 @@ import {
   type ProjectMutationRequest,
 } from "@lcode/shared";
 import type { SidebarProjectEditorTarget } from "./useSidebarOrganization.js";
-import {
-  useBaseWorkspaceServices,
-  useWorkspaceServicesResolution,
-} from "./useWorkspaceServices.js";
+import { useBaseWorkspaceServices } from "./useWorkspaceServices.js";
 import { useSettings } from "./useSettingService.js";
 import { getPathLeaf } from "@/lib/path.js";
 import { toast } from "@/components/ui/toast.js";
@@ -25,13 +22,7 @@ import { mergeLocalProjectFolderPaths } from "@/createProjectFolderDrop.js";
 export function useProjectEditor(target: SidebarProjectEditorTarget, onSaved: () => void) {
   const baseServices = useBaseWorkspaceServices();
   const remoteSessions = useRemoteWorkspaceSessionStore((state) => state.sessionsById);
-  const { mutateProject, refresh } = useSettings(baseServices);
-  const resolution = useWorkspaceServicesResolution(
-    target.workspacePath,
-    target.remoteSessionId,
-    target.workspaceIdentity,
-    target.remoteTarget,
-  );
+  const { mutateProject } = useSettings(baseServices);
   const text = useProjectEditorText();
   const [base, setBase] = useState<ProjectDefinition | null>(null);
   const [draft, setDraft] = useState<ProjectDefinition | null>(null);
@@ -58,6 +49,15 @@ export function useProjectEditor(target: SidebarProjectEditorTarget, onSaved: ()
         target.workspaceIdentity,
         target.localProjectId,
       );
+      if (token !== loadGeneration.current) return;
+      // 已登记项目的引用失效时不能按路径创建草稿，否则可能在同一来源编辑错项目。
+      if (target.localProjectId && !existing) {
+        setBase(null);
+        setDraft(null);
+        setLatest(undefined);
+        setError(text("targetMissing"));
+        return;
+      }
       const initial = existing ?? {
         id: crypto.randomUUID(),
         name: target.label || getPathLeaf(target.workspacePath),
@@ -90,7 +90,6 @@ export function useProjectEditor(target: SidebarProjectEditorTarget, onSaved: ()
           (member) => member.id,
         ),
       };
-      if (token !== loadGeneration.current) return;
       original.current = JSON.stringify(display);
       setBase(existing ?? null);
       setDraft(display);
@@ -344,7 +343,6 @@ export function useProjectEditor(target: SidebarProjectEditorTarget, onSaved: ()
     }
   };
   return {
-    base,
     draft,
     setDraft,
     setMembers,
@@ -361,7 +359,6 @@ export function useProjectEditor(target: SidebarProjectEditorTarget, onSaved: ()
     checking,
     folderErrors,
     changed,
-    services: resolution.services,
     ready: true,
     addMember,
     async importMember(member: ProjectMember) {
@@ -399,6 +396,5 @@ export function useProjectEditor(target: SidebarProjectEditorTarget, onSaved: ()
         requestRef.current = null;
       }
     },
-    refresh,
   };
 }

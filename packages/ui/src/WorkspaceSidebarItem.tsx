@@ -15,6 +15,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu.js";
 import { SidebarPlacementItems } from "@/WorkspaceSidebar/SidebarPlacementItems.js";
+import { projectRef } from "@/WorkspaceSidebar/sidebarReferences.js";
 import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
 import { SidebarSourceReadError } from "@/WorkspaceSidebar/SidebarSourceReadError.js";
 import { useFileContextActions } from "@/hooks/useFileContextActions.js";
@@ -935,15 +936,8 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
           </ProjectRemoteSyncGroup>
         </>
       ) : null}
-      <SidebarPlacementItems
-        entry={{
-          kind: "project",
-          workspacePath: tab.workspacePath,
-          ...(tab.workspaceIdentity ? { workspaceIdentity: tab.workspaceIdentity } : {}),
-        }}
-        Item={Item}
-        Separator={Separator}
-      />
+      {/* 同主目录可有多个项目，菜单必须沿用侧栏行的完整项目引用。 */}
+      <SidebarPlacementItems entry={projectRef(tab)} Item={Item} Separator={Separator} />
       <Separator />
       <Item
         disabled={updatingProjectNavigation || deleting}
