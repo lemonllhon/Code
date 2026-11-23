@@ -1,7 +1,38 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatBashModelContent, formatPersistedBashModelContent } from "./bash-model-content.js";
+import {
+  bashCommandOutcomeForLog,
+  formatBashModelContent,
+  formatPersistedBashModelContent,
+} from "./bash-model-content.js";
 import { createGitToolEntry } from "./git.js";
+
+test("Bash log fields distinguish command status, provider errors and background delivery", () => {
+  assert.deepEqual(
+    bashCommandOutcomeForLog({ status: "failed", exitCode: 1, stderr: "private stdout" }),
+    {
+      commandStatus: "failed",
+      exitCode: 1,
+      commandResultIsError: true,
+    },
+  );
+  assert.deepEqual(
+    bashCommandOutcomeForLog({
+      status: "failed",
+      exitCode: 1,
+      returnCodeInterpretation: "No matches found",
+    }),
+    {
+      commandStatus: "failed",
+      exitCode: 1,
+      commandResultIsError: false,
+    },
+  );
+  assert.deepEqual(bashCommandOutcomeForLog({ status: "backgrounded" }), {
+    commandStatus: "backgrounded",
+    commandResultIsError: false,
+  });
+});
 
 const output = {
   stdout: "",

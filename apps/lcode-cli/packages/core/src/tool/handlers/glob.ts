@@ -16,11 +16,12 @@ import {
 } from "@lcode/contracts";
 import { resolveToolWorkingDirectory, resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
+import { recoverMissingSearchTarget } from "./file-target-recovery.js";
 
 const DEFAULT_GLOB_RESULTS = 30;
 const MAX_GLOB_MODEL_BYTES = 100_000;
 const GLOB_TOOL_DESCRIPTION =
-  'Find candidate paths in a confirmed directory without shell wildcard expansion. Supports glob patterns like "**/*.js" with ripgrep ignore rules and explicit glob precedence. Defaults to 30 paths, sorted by modification time. Continue with offset/limit for complete searches; incomplete results require a narrower directory/pattern.';
+  'Find file paths by name in a confirmed directory. Pass the directory in path and a pattern such as "**/*.js" separately. Use Read on a returned file and Grep for content searches. Search uses ripgrep ignore rules and explicit glob precedence. Defaults to 30 paths, sorted by modification time. Continue with offset/limit for complete searches; incomplete results require a narrower directory/pattern.';
 
 const globHandler: ToolHandler = async (input, context) => {
   const {
@@ -58,22 +59,27 @@ const globHandler: ToolHandler = async (input, context) => {
         workspaceRoot: context.workspaceRoot,
       });
 
-  const result = await fileSystemPort.searchFiles(
-    {
-      path: searchPath,
-      pattern,
-      maxResults: limit,
-      offset,
-      trace: {
-        traceId: context.traceId,
-        spanId: context.spanId,
-        parentSpanId: context.parentSpanId,
-        sessionId: context.sessionId,
-        turnId: context.turnId,
-      } as unknown as TraceContext,
-    },
-    { signal: context.abortSignal },
-  );
+  const result = await fileSystemPort
+    .searchFiles(
+      {
+        path: searchPath,
+        pattern,
+        maxResults: limit,
+        offset,
+        trace: {
+          traceId: context.traceId,
+          spanId: context.spanId,
+          parentSpanId: context.parentSpanId,
+          sessionId: context.sessionId,
+          turnId: context.turnId,
+        } as unknown as TraceContext,
+      },
+      { signal: context.abortSignal },
+    )
+    .catch((error: unknown) => {
+      recoverMissingSearchTarget(error, "Glob", searchPath);
+      throw error;
+    });
 
   const filenames = result.files.map((filePath) =>
     toDisplayPath(filePath, context.workingDirectory),

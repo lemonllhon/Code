@@ -121,6 +121,18 @@ export function isBashOutputProviderError(output: unknown): boolean {
   return isBashProviderErrorStatus(output);
 }
 
+export function bashCommandOutcomeForLog(output: unknown) {
+  if (!isRecord(output)) return {};
+  const commandStatus = BashOutputSchema.shape.status.safeParse(output.status);
+  const exitCode = BashOutputSchema.shape.exitCode.safeParse(output.exitCode);
+  if (!commandStatus.data && exitCode.data === undefined) return {};
+  return {
+    ...(commandStatus.data ? { commandStatus: commandStatus.data } : {}),
+    ...(exitCode.data !== undefined ? { exitCode: exitCode.data } : {}),
+    commandResultIsError: isBashOutputProviderError(output),
+  };
+}
+
 function formatBackgroundInfoForModel(result: BashOutput): string {
   if (!result.backgroundTaskId) return "";
   const outputText = formatBackgroundOutputPaths(result);

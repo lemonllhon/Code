@@ -19,6 +19,7 @@ import {
 } from "@lcode/contracts";
 import { resolveToolWorkingDirectory, resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
+import { recoverMissingSearchTarget } from "./file-target-recovery.js";
 
 const MAX_GREP_MODEL_BYTES = 20_000;
 const DEFAULT_GREP_TIMEOUT_MS = 30_000;
@@ -26,6 +27,7 @@ const DEFAULT_GREP_RESULTS = 60;
 const GREP_TOOL_DESCRIPTION = `Content search built on ripgrep. Prefer this over \`grep\`/\`rg\` via Bash — results integrate with the permission UI and file links.
 
 - Full regex syntax (e.g. "log.*Error", "function\\s+\\w+"). Ripgrep, not grep — escape literal braces (\`interface\\{\\}\`).
+- Search a confirmed file or directory. Use Glob first when you only know a possible file name.
 - Filter with \`glob\` (e.g. "**/*.tsx") or \`type\` (e.g. "js", "py", "rust").
 - \`output_mode\`: "content" (matching lines), "files_with_matches" (paths only, default), or "count".
 - Start in the affected module with about 60 lines/entries. Use explicit head_limit/offset to expand; do not repeat a repository-wide query to continue a page.
@@ -93,6 +95,7 @@ const grepHandler: ToolHandler = async (input, context) => {
       { signal: context.abortSignal },
     );
   } catch (error) {
+    recoverMissingSearchTarget(error, "Grep", searchPath);
     if (isFileSystemPortError(error) && error.code === "cancelled") {
       throw createCoreError(CoreErrorType.ToolCancelled, "Grep was cancelled", {
         cause: error,

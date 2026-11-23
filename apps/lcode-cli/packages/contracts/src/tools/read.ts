@@ -34,7 +34,9 @@ const ReadProviderInputBaseSchema = z
     /**
      * The absolute path to the file to read.
      */
-    file_path: z.string().describe("The absolute path to the file to read"),
+    file_path: z
+      .string()
+      .describe("Absolute path to a specific file. Use Glob with a directory path to find files."),
     read_mode: z
       .enum(["auto", "full"])
       .optional()

@@ -31,6 +31,7 @@ import {
 } from "../read-file-state.js";
 import { selectAdaptiveRead, READ_CONTEXT_BEFORE_LINES } from "./read-selection.js";
 import { createReadTrace, createMissingReadFileMessage } from "./read-file-access.js";
+import { readDirectoryTargetError, recoverDirectoryRead } from "./file-target-recovery.js";
 import { createReadFileStateMetadata } from "../read-file-state-metadata.js";
 import { inferImageMimeFromPath, readImageFile } from "./read-image.js";
 import { inferVideoMimeFromPath } from "../../runtime/helpers/attachment-video.js";
@@ -53,13 +54,13 @@ export { addReadLineNumbers } from "./read-text.js";
 const READ_PROVIDER_DESCRIPTION = [
   "Reads a file from the local filesystem.",
   "",
-  "- `file_path` must be an absolute path.",
+  "- `file_path` must be the absolute path to a specific file. Find files with Glob and search their contents with Grep.",
   `- Text without offset/limit uses adaptive context, not a fixed 200-line page. Small/coherent files can be read fully; use focus_line from a known search hit for larger files. read_mode full requests the whole text within safety budgets. Explicit offset/limit remains exact (${READ_DEFAULT_MAX_LINES} is a suggested continuation size).`,
   "- Search for the relevant symbol or heading, then use offset and limit to read that range. Read whole short files, or whole files when the full context is needed or explicitly requested.",
   "- Results are returned using cat -n format, with line numbers starting at 1",
   "- Reads images (PNG, JPG, …) and presents them visually.",
   "- Reads videos (MP4, MOV, WEBM, …) and presents them as video input (subject to LCode's video input limit).",
-  "- Reading a directory, a missing file, or an empty file returns an error or system reminder rather than content.",
+  "- Missing and empty files return an error or system reminder rather than content.",
   "- Do not re-read merely to verify a successful Edit/Write. After a formatter, generator, user or another writer changes it, Read the next edit's relevant range again; success only confirms that committed version.",
 ].join("\n");
 
@@ -111,6 +112,8 @@ const readHandler: ToolHandler = async (input, context) => {
       { path: filePath, trace },
       { signal: context.abortSignal },
     );
+    // 使用已有 stat 拦住目录误传，避免读正文或写入已读状态。
+    if (stat.kind === "directory") throw readDirectoryTargetError(filePath);
     const readFileState = getReadFileState(context);
     const cacheOffset = normalizeCacheOffset(offset);
     const cacheKey = createReadFileStateKey(filePath, cacheOffset, limit);
@@ -174,6 +177,7 @@ const readHandler: ToolHandler = async (input, context) => {
     });
     return output;
   } catch (error) {
+    recoverDirectoryRead(error, filePath);
     if (isFileSystemPortError(error) && error.code === "not_found") {
       const message = await createMissingReadFileMessage(filePath, context);
       throw createCoreError(CoreErrorType.ToolExecutionFailed, message, {

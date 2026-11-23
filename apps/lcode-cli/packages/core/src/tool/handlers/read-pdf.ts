@@ -32,6 +32,7 @@ import type {
   ToolExecutionModelContext,
   ToolHandlerFailure,
 } from "../types.js";
+import { readDirectoryTargetError } from "./file-target-recovery.js";
 
 const READ_PROVIDER_PDF_DESCRIPTION_LINE =
   '- Reads PDFs via the `pages` parameter (e.g. "1-5", max 20 pages/request; required for PDFs over 10 pages).';
@@ -112,6 +113,7 @@ export async function readPdfFile(
     { path: input.filePath, trace },
     { signal: context.abortSignal },
   );
+  if (stat.kind === "directory") throw readDirectoryTargetError(input.filePath);
   if (stat.kind !== "file") {
     return failure(ReadErrorCode.PDF_INVALID, `Path is not a regular file: ${input.filePath}`);
   }

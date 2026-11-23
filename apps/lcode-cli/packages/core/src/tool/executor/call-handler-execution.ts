@@ -31,6 +31,7 @@ import {
 } from "./timeout.js";
 import { withTerminalToolTurnStop } from "./turn-control.js";
 import { mergeToolExecutionTelemetry, readToolExecutionTelemetry } from "../handlers/tool-perf.js";
+import { bashCommandOutcomeForLog } from "../handlers/bash-model-content.js";
 import type { ToolExecuteOptions, ToolExecutorDeps } from "./types.js";
 import { validateOutput } from "./validation.js";
 import { errorCategoryForToolError, resolveModelOutputEntry } from "./call-result-policy.js";
@@ -356,6 +357,8 @@ export async function executeAdmittedToolHandler(
         status: outputError ? "failed" : "completed",
         toolCallId: canonicalToolCall.id,
         toolName: canonicalToolCall.name,
+        // 正常返回结果只代表工具交付完成，命令退出码可能非零；两种状态需要同时记录。
+        ...(canonicalToolCall.name === "Bash" ? bashCommandOutcomeForLog(output) : {}),
       },
     );
 

@@ -16,6 +16,20 @@ Explore 保持既有 AGENTS 注入策略与只读工具边界，不复制父会�
 - Grep 默认 60 行/条，显式 head_limit/offset 保持，0 仍表示明确要求不限量；默认 files_with_matches，目录、glob 与正则各为独立参数。输出延续原 limit/offset/truncated，不把空结果当作执行错误。
 - Bash 不重写任意命令。说明区分 PowerShell 5.1/7、CMD、POSIX、Git Bash、fish/Nushell，推荐确定目录与 `rg -g`，提醒 -m 是每文件限制。完整构建日志沿用原结果预算与 artifact。
 
+### 路径类型错误的恢复
+
+- `Read` 接收具体文件，`Glob` 按名字查找文件，`Grep` 查找内容。`Read` 在已有 `stat` 判断为目录时直接返回可恢复的 `read_target_is_directory`。原生端口实际读取期间返回 `is_directory` 时使用同样反馈，覆盖对象变化和跨进程错误。反馈指出在同一个已授权目录使用 `Glob`，再将具体文件传给 `Read`。保持原 `projectMemberId`，文件读取缓存及编辑授权只接受真实文件读取。
+- `Glob` 或 `Grep` 收到端口 `not_found` 时返回可恢复的 `search_target_not_found`，提示从已确认的目录重新定位。空结果、权限拒绝、取消和其它 I/O 错误保留各自的语义。工具选择提示尊重当前工具的暴露与权限规则。
+- 必须枚举目录项且文件搜索不足时，Shell 说明给出选定方言的目录枚举方式。PowerShell 使用 `Get-ChildItem -LiteralPath`，CMD 使用自己的 `dir` 参数。执行器保留原命令、审批及退出码。
+- Bash 工具完成日志增加命令状态、退出码及模型侧是否视为命令错误三个诊断字段。它们来自原 Bash 结果及现有错误分类，工具调用交付结果与命令执行状态分别记录。保留搜索无匹配、超时、取消和后台执行的原语义，日志字段不含命令正文或目录内容。
+
+```text
+选定目标与成员 → 原权限/路由 → 文件或目录识别 → 可恢复工具反馈 → 模型选择已有工具重新调用
+                        └→ 必要时按真实 Shell 枚举 → Bash 结果 → 模型反馈与命令状态日志
+```
+
+验收验证目录误传只进行一次类型查询，模型随后用 `Glob` 定位再读文件。覆盖带空格的绝对路径、带媒体后缀的目录、路由后的类型错误和搜索目标不存在。模拟 Shell 调用检查非零退出、无匹配和后台启动分别产生正确诊断。桌面持续流和手机重放继续使用当前工具结果投影。
+
 ## C：有界证据交接
 
 Agent 输入增加可选 investigation：remainingQuestion、knownFacts、excludePaths、searches（父模型声明的搜索摘要）和 evidence（file_path/offset/limit/revisionId 读取引用）。契约限制项数及文本长度；旧输入仍有效。父工具 handler 从当前原 ReadFileState 派生有界证据，不新增 IO、接受队列、文件缓存或长期存储。引用必须匹配当前工作区内已有的完整区间条目；partial、缺失和版本不匹配标明 unavailable/stale，不伪造原文。每项正文最多 1000 字符、最多 8 项，只表示读取当时的快照，不保证文件此刻未变。搜索摘要与 knownFacts 明确是父任务声明，不能当作 Runtime 已验证事实。
