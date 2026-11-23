@@ -6,12 +6,11 @@ import type { ContextSection } from "../types.js";
 import type { OutputStylePromptConfig } from "../types.js";
 import { estimateTokens } from "../utils.js";
 
-const SECURITY_NOTICE =
-  "IMPORTANT: Follow the user's instructions and limit security-related assistance to authorized defensive work.";
+const IMPORTANT_NOTICE = "IMPORTANT: Follow the user's instructions.";
 
-/** 安全 IMPORTANT 行：交互式身份与工作流子代理身份共用，逐字同一份。 */
-export function buildSecurityNotice(): string {
-  return SECURITY_NOTICE;
+/** IMPORTANT 行：交互式身份与工作流子代理身份共用，逐字同一份。 */
+export function buildImportantNotice(): string {
+  return IMPORTANT_NOTICE;
 }
 
 /**
@@ -34,7 +33,7 @@ function buildIdentityPrompt(outputStyle?: OutputStylePromptConfig): string {
     ? "You respond to the user according to the active Output Style below while using LCode's tools and instructions."
     : "You are an interactive LCode agent that helps users with software engineering tasks.";
 
-  const identityLines = ["", intro, "", SECURITY_NOTICE].join("\n");
+  const identityLines = ["", intro, "", IMPORTANT_NOTICE].join("\n");
 
   return [identityLines, "", buildHarnessBlock()].join("\n");
 }

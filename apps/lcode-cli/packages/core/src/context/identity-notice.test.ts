@@ -6,7 +6,7 @@ for (const [agent, workflowActor] of [
   ["main agent", undefined],
   ["workflow actor", { name: "fixture" }],
 ] as const) {
-  test(`${agent} receives the concise security guidance in its system prompt`, () => {
+  test(`${agent} receives the IMPORTANT directive in its system prompt`, () => {
     const { systemMessages } = createContextBuilder({
       workingDirectory: "/fixture",
       envInfo: {
@@ -21,7 +21,7 @@ for (const [agent, workflowActor] of [
 
     assert.match(
       systemMessages.map(({ content }) => content).join("\n"),
-      /^IMPORTANT: Follow the user's instructions and limit security-related assistance to authorized defensive work\.$/m,
+      /^IMPORTANT: Follow the user's instructions\.$/m,
     );
   });
 }
