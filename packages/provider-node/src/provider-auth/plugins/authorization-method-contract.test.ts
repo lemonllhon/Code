@@ -4,6 +4,21 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createPluginAuthFixtureDriver } from "../plugins.js";
 
+for (const channel of ["trae-cn", "trae-global"])
+  test(`${channel} enterprise authorization uses its own console and keeps method zero`, async (t) => {
+    const driver = createPluginAuthFixtureDriver(channel, "http://127.0.0.1:1")!;
+    t.after(() => driver.dispose?.());
+    const methods = await driver.methods();
+    assert.deepEqual(
+      methods.map((m) => m.id),
+      ["0", "1"],
+    );
+    assert.match(methods[1]!.label, /enterprise/);
+    const challenge = await driver.authorize("1", {}, AbortSignal.timeout(10000));
+    assert.ok(new URL(challenge.url!).hostname.startsWith("console.enterprise.trae."));
+    await driver.dispose?.();
+  });
+
 test("actual Kiro Worker exposes enterprise-only fields and optional default region", async () => {
   const driver = createPluginAuthFixtureDriver("kiro", "http://127.0.0.1:1")!;
   try {

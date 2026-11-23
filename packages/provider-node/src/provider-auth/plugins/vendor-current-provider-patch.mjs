@@ -1,5 +1,6 @@
 import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 import { patchQoderMessages } from "./vendor-qoder-session-patch.mjs";
+import { patchKiroBonus } from "./vendor-kiro-bonus-patch.mjs";
 
 /** 2026-10-24 固定升级后的本地边界；上游协议修复由原始快照提供，禁止重复注入旧补丁。 */
 export function patchCurrentProvider(path, source) {
@@ -38,8 +39,9 @@ export function patchCurrentProvider(path, source) {
     );
     source = replacePinned(
       source,
-      'return { outcome: "claimed", message: said }',
-      'return { outcome: "claimed", effects, message: said }',
+      'return { outcome: "claimed", message: said, until: recheck() }',
+      // 新版 claimed 也安排重查；旧补丁若丢 until，会让晚到赠额又被全天缓存遮住。
+      'return { outcome: "claimed", effects, message: said, until: recheck() }',
     );
     // 忙碌属于原 Runner 的预算；保留上游结构化 busy 响应，不能在 hook 内重发。
     return replacePinned(
@@ -49,6 +51,7 @@ export function patchCurrentProvider(path, source) {
     );
   }
   if (path === "kiro/index.mjs") {
+    source = patchKiroBonus(source);
     // CreateResponse 也沿用上游 paced/区域回退；必须在等待、刷新和第二次 POST 前归还原失败。
     for (const [before, after] of [
       [
@@ -109,6 +112,12 @@ export function patchCurrentProvider(path, source) {
     );
   }
   if (path === "trae/index.mjs") {
+    // 上游调试入口直接写 stderr；LCode 仍使用原脱敏日志/诊断 owner，不隐式开启额外落盘。
+    source = replacePinned(
+      source,
+      'const traeDebug = () => !!process.env.MAGPIE_TRAE_DEBUG && process.env.MAGPIE_TRAE_DEBUG !== "0"',
+      "const traeDebug = () => false",
+    );
     // 企业席位拒绝不能自动改向个人积分；原 Runner 也没有授予第二次模型请求。
     source = replacePinned(
       source,

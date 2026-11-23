@@ -98,7 +98,7 @@ export function normalizeProviderAccountQuota(
         : channel === "gemini"
           ? google(raw, now)
           : finish(
-              providerPluginWindows(channel, raw.windows).map((w, i) =>
+              providerPluginWindows(channel, raw.windows, now).map((w, i) =>
                 windowOf(
                   label(w.id) ?? `window-${i}`,
                   label(w.name) ?? "Allowance",

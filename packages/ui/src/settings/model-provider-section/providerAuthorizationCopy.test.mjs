@@ -44,7 +44,7 @@ test("Antigravity CLI copy uses the renamed channel and preserves real agy metho
   assert.equal(localizeAuthorizationChannel(channel, "en-US", intl(enUS)), channel);
 });
 
-for (const id of ["bigmodel", "zai", "grok", "qoder", "qoder-cn"])
+for (const id of ["bigmodel", "zai", "grok", "qoder", "qoder-cn", "trae-cn", "trae-global"])
   test(`${id} actual method labels distinguish the real authorization contracts`, async () => {
     const driver = await createAuthDriver(id);
     try {
@@ -57,6 +57,14 @@ for (const id of ["bigmodel", "zai", "grok", "qoder", "qoder-cn"])
           "the canonical team ID must still refer to the upstream team method",
         );
       assert.equal(new Set(localized.methods.map((m) => m.label)).size, source.methods.length);
+      if (id.startsWith("trae-")) {
+        assert.match(localized.methods.find((method) => method.id === "0").label, /个人/);
+        assert.match(localized.methods.find((method) => method.id === "1").label, /企业/);
+        assert.deepEqual(
+          localized.methods.map(({ id }) => id),
+          ["0", "1"],
+        );
+      }
       for (const method of localized.methods) {
         const keys = method.fields?.map((f) => f.key) ?? [];
         if (keys.includes("pat")) {

@@ -150,6 +150,14 @@ export function localizeAuthorizationChannel(
         );
         if (channel.id === "claude") description = copy(intl, "description.claudeCredential");
       } else if (method.kind === "browser") {
+        // Trae 新增企业入口后，通用翻译会把两个方法折成同名；按稳定编号区分显示，提交契约保持原样。
+        if (["trae-cn", "trae-global"].includes(channel.id) && ["0", "1"].includes(method.id))
+          return {
+            ...method,
+            label: copy(intl, method.id === "1" ? "enterpriseBrowser" : "personalBrowser", {
+              provider,
+            }),
+          };
         const key =
           channel.id === "claude"
             ? "claudeBrowser"

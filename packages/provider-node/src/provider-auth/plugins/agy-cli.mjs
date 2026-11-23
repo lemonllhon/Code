@@ -12,6 +12,14 @@ import { ensureManagedAgy, agyPlatform } from "./agy-cli-install.mjs";
 import { runAgyStartup, readAgyStartupDiagnostic } from "./agy-cli-startup.mjs";
 
 const baseURL = "https://agy.lcode.invalid/v1";
+// Windows 在编译器/子进程 close 后仍可能短暂锁定 nc.exe，实测 rm 报 EPERM。
+// 仅重试原目录的文件删除；父 transport 的子树确认与关闭预算不变，最终失败仍向上传递。
+const removeBridgeFolder = (folder) =>
+  rm(folder, {
+    recursive: true,
+    force: true,
+    ...(process.platform === "win32" ? { maxRetries: 3, retryDelay: 25 } : {}),
+  });
 const missing = () =>
   Object.assign(new Error("OAUTH_AGY_CLI_REQUIRED"), { code: "OAUTH_AGY_CLI_REQUIRED" });
 async function findCli(fixtureDirectory) {
@@ -194,10 +202,10 @@ export async function createAgyCliPlugin(input = {}) {
         models: {},
       };
     };
-    hooks.dispose = () => rm(folder, { recursive: true, force: true });
+    hooks.dispose = () => removeBridgeFolder(folder);
     return hooks;
   } catch (error) {
-    await rm(folder, { recursive: true, force: true });
+    await removeBridgeFolder(folder);
     throw error;
   }
 }

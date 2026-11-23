@@ -1,0 +1,1182 @@
+path	group	disposition
+Dockerfile	M06	build/dependency/documentation review; retain pnpm/Electron delivery
+LESSONS.md	M06	build/dependency/documentation review; retain pnpm/Electron delivery
+README.md	M06	build/dependency/documentation review; retain pnpm/Electron delivery
+README.zh-CN.md	M06	build/dependency/documentation review; retain pnpm/Electron delivery
+build/darwin/Info.plist	M06	documentation/assets/delivery review; no product copy
+docs/integrating.md	M06	documentation/assets/delivery review; no product copy
+docs/reference.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/agent-wiring.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/claude-subscription-bridge.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/gateway-middleware.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/gateway-request-hooks.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/gateway-routing.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/gateway-sessions.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/gui-shell.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/library.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/mcp-router.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/memory.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/plugin-runtime.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/provider-plugins.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/providers-accounts.md	M06	documentation/assets/delivery review; no product copy
+docs/subsystems/skill-router.md	M06	documentation/assets/delivery review; no product copy
+go.mod	M06	build/dependency/documentation review; retain pnpm/Electron delivery
+go.sum	M06	build/dependency/documentation review; retain pnpm/Electron delivery
+internal/access/access.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/access/issue.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/access/memory_key_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/access/routing_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/agent/agents.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/applied.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/claude.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/claude_budget.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/claude_compact_cap_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/codex.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/codex_catalog_tiers_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/codex_kept_held_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/codex_statusline.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/codex_statusline_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/codex_takeover_open_chat_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/codex_takeover_thread_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/connect_all_hidden_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/desktopapp.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/dim.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/dim_daemon.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/dim_daemon_other.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/dim_daemon_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/dim_daemon_windows.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/dim_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/dimcode_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/dsh.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/dsh_flow_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/dsh_route_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/dsh_search.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/dsh_search_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/grok.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/grok_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/group_case_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/handwired_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/kigi.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/kigi_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/main_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/mark_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/nowledgemem.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/nowledgemem_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/omp.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/omp_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/omp_useragent_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/openchamber.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/opencode_discover.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/opencode_discover_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/opencode_limit_input_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/opencode_models.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/opencode_providers.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/opencode_v2.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/opencode_v2_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/openmausbot.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/openmausbot_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/pi_extension.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/pi_extension.ts	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/pi_extension_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/pi_remote_prefers_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/plugged.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/rename.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/rename_group_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/route.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/spelled_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/sync_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/t3code.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/testdata/opencode/drive-plugin.mjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/tune.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/useragent_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/vibe.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/vibe_desktop_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/wsl.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agent/wsl_more_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agentenv/agentenv.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/agentenv/agentenv_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/appdir/launcher.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/appdir/launcher_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/appdir/t3code.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/autostart/autostart.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/catalog/catalog.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/catalog/live.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/ccswitchlink/link.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/ccswitchlink/link_darwin.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/ccswitchlink/link_darwin_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/ccswitchlink/link_linux.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/ccswitchlink/link_linux_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/ccswitchlink/link_other.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/ccswitchlink/link_windows.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/ccswitchlink/link_windows_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/ccswitchlink/main_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/claudetui/command.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/claudetui/testdata/trust-2.1.329.bin	M02	protocol-owner-audit; gateway-specific features deferred
+internal/claudetui/tui.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/claudetui/tui_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/cli/agent_args_cli_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/backup_cmd.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/gateway_keys_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/gateway_keys_cli_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/groups_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/groups_cli_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/gui_on.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/healthcheck_cli_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/help_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/key_rate_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/key_rate_cli_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/library_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/library_native.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/library_plugin_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/library_plugin_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/library_project_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/library_project_export.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/library_project_kind_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/library_project_pi_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/library_project_plugin_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/library_project_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/library_rm_nobackup_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/main.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/main_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/model_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/plugin_host_exit_cli_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/provider_routing_cli_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/providers_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/serve_drain.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/serve_drain_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/session_cmds_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/settings_parity_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/signal_gateway.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/signal_gateway_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/signal_hangup_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/signals.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/signals_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/socket_cli_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/statusline_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/statusline_codex.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/statusline_codex_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/update_ahead_cli_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/update_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/update_container_cli_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/update_progress.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/update_progress_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/cli/web_cli.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/coderun/helper.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/coderun/script.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/codexcat/codexcat.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/codexcat/remote_entry_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/daemon/daemon.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/davsync/davsync.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/egress/egress.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/egress/egress_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/egress/main_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/egress/regions.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/egress/testdata/supported-regions.txt	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/gateway/accounts_list.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/accounts_list_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/affinity.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/anthropic.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/auto_picks.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/auto_picks_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/azure_suspended.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/azure_suspended_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/billing_line.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/billing_line_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/budget_plugin_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/chat.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/chat_empty_passthrough_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/chat_void_room_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/cindy_model_names_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/classify.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_account_off_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_handover_resume_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_model_access_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_own_models_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_persist.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_recovery_sweep_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_region_hold_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_rest_kept_out_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_subscription.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_subscription_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_synthetic_resume_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_trust_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_tui_no_print_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_tui_start_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_warmup.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_warmup_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/claude_weighted_affinity_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/cline_envelope_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_backend.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_backend_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_catalog.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_desk_order_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_desktop.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_desktop_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_prefix_stable_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_search.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_socket.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_socket_keep.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_socket_keep_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_socket_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/codex_tool_strict_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/continuation.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/copilot_gemini_shapes.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/copilot_gemini_shapes_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/copilot_socket_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/dashscope_media_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/decide.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/decide_group.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/decisions_systemone.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/deferred_search_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/draw.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/draw_minimax.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/draw_tier.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/draw_tier_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/draw_vertex_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/draw_volcengine.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/embeddings.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/fallback.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/gateway.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/gateway_hook_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/gateway_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/gathered.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/gemini_free_objects.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/gemini_free_objects_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/gemini_schema.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/graceful_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/groupfast.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/handover.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/hub_bridge_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/hub_code.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/hub_code_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/hub_find_cjk_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/hub_find_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/hub_mcp.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/hub_mcp_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/hub_ondemand.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/hub_ondemand_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/hub_skill_code_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/hub_visitor_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/image_mcp.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/image_mcp_memory_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/intent_responses_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/ir.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/kept_error.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/kept_error_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/key_limit.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/key_routing.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/key_routing_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/key_slots.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/lan_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/limit_notice.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/limit_notice_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/listening.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/listening_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/main_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/maxoutput.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/mcp_key_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/media_group.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/memory_mcp.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/memory_mcp_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/messages_tooluse_ids_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/middleware.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/middleware_caller_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/models_kind_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/models_tiers_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/no_reply_reuse_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/observe.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/openai_ultra_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/opencode_go_free_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/opencode_models.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/opencode_models_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/opendesign_compact_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/opendesign_tools.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/own_mcp.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/plugin_caller.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/plugin_caller_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/plugin_credits_last_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/plugin_session.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/plugin_session_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/prev_response.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/prev_response_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/prompt.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/prompt_image.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/prompt_image_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/prompt_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/quotas_held_key_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/quotas_scope_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/readonly.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/readonly_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/reasoning_speed_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/reasoning_uncounted_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/relay_effort_ids_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/remote_dict_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/remote_magpie.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/remote_magpie_prefers_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/remote_magpie_restricted_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/remote_magpie_tier_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/remote_magpie_ultra_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/remote_update_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/responses.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/responses_compact.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/responses_compact_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/responses_instructions_after_input_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/responses_socket_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/rest_probe.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/rest_renewal_ask_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/retrieval_listed_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/routing.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/rules.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/search.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/search_native_list_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/search_plugin_model_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/search_plugin_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/search_remote.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/sent_model_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/serving.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/serving_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/small_first_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/speech_dashscope.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/speech_gemini.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/speed.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/standin_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/strict_compact_fork_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/sub2api_dispatch_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/testdata/claude_code_compact_fork/1-turn.json	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/testdata/claude_code_compact_fork/2-turn.json	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/testdata/claude_code_compact_fork/3-compact.json	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/testdata/claude_code_compact_fork/4-count-tokens.json	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/testdata/claude_code_compact_fork/5-after-compact.json	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/testdata/claude_code_compact_fork/6-branch.json	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/testdata/codex-0.171-three-turns.json	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/testdata/context/pi-0.73.1-system.txt	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/testdata/lobehub_calculator_tools.json	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/tool_blocks_paired.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/tool_steer_between_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/tool_text_after_call_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/tool_use_ids.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/tools_mcp.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/tools_mcp_one_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/tools_mcp_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/trace.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/transcribe.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/ttft.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/turn_in_resumed_codex_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/upstream_said.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/upstream_said_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/upstream_stall.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/upstream_stall_close_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/verify_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/video.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/video_dashscope.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/vision.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/vision_mcp_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/wire_effort.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/wire_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gateway/zcode_blocked_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/ghtoken/ghtoken.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/gui/account_rests_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/admin.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/admin_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/agent_models.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/agent_models_unserved_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/agent_nomodels_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/agent_open_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/api.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/api_settings_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/app.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/advgroups.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/agentcompact.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/agymove.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/app.css	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/app.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/context.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/egress.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/finder.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/i18n.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/icons/kigi.svg	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/icons/nowledge-mem.png	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/index.html	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/keyrates.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/navicons.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/pluginpages.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/pluginpartners.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins.css	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/gateway/keys.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/gateway/settings.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/library/client.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/library/i18n.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/library/library.css	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/redact/i18n.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/redact/page.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/redact/redact.css	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/redact/settings.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/routing/client.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/routing/i18n.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/routing/routing.css	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/search/settings.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/sessions/client.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/sessions/i18n.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/sessions/sessions.css	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/sessions/settings.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/usage/client.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/usage/i18n.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/plugins/usage/page.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/pmfolder.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/resetask.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/scrollends.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/setfeats.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/settingsunread.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/socketrow.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/syncfiles.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/unmoved.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/assets/videogen.js	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/backend.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/builtins_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/core_budget_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/gatewaymode.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/handover.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/importlink.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/importlink_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/instance_unix.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/key_rate_factor_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/keys_import_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/library.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/library_hub_note_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/library_subagent_effort_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/masking.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/masking_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/panel_space_darwin_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/panelrefit.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/panelside_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/pluginpage.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/pluginpanel_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/plugins.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/plugins_own_icon_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/plugins_own_name_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/privacymodel.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/privacymodel_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/providers.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/proxycheck.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/remote.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/remote_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/scheme_linux.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/scheme_linux_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/scheme_other.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/scheme_windows.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/sessions.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/sessions_antigravity_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/sessions_grok_delete_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/sessions_manage.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/sessions_reads.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/sessions_reads_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/sessions_reads_unchecked_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/sessions_tab_counts_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/settings_keep_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/shutdown_gateway_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/socket_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/space_darwin.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/space_other.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/speeds.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/README.md	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/accent-own-plus.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/account-arrange.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/account-weight.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/advanced-headings.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/agent-app-restart.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/agent-open-terminal.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/another-magpie.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/azure-suspended.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/builtins.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/busy-glyph-spinner.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/cache-hit-pct.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/chatgpt-usage-why.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/claude-effort-max.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/claude-extra-usage-setting.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/claude-no-limits.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/codex-client-editor.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/codex-statusline.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/desktop-subagent-model.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/dim-text-contrast.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/disabled-model-chips.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/effort-stop-order.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/egress-line.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/find-anywhere.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/fixtures/caller-keys.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/fold-in-card-align.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/gateway-key-admin.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/gateway-key-routing.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/github-token.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/grok-compact.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/group-member-fast.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/image-models-hide.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/image-resolution.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/key-import.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/key-rate-factor.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/key-weight.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/ledger-cache-hit.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/ledger-cache-unknown.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/ledger-in-whole.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-agentless-skills.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-browser-setup.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-claude-market.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-commands.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-env.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-found-actions-align.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-found-hooks.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-groups.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-hooks.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-loading.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-mcp-agentless.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-mcp-first-click.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-mcp-hub.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-mcp-off-fold.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-mcp-on.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-mcp-router-code.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-mcp-router-tools.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-mcp-tool-switch.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-memory-lines.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-native-filter.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-native.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-pi-direct.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-plugin-filter.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-plugins.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-problems-hide.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-rules.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-sections.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-sessions-mcp.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-subagent-effort.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/library-subagents.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/limit-notice.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/market-repo.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/masking-search.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/mcp-hub-direct.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/mcp-signin.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/menu-scroll.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/model-first-pick.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/nav-sub-agent-logos.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/nav-sub-icons.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/notify-warn-places.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/number-units.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/old-webkit.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/panel-profiles.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/partner-tile-top.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/partners.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/picker-unserved-groups.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/plugin-badge-align.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/plugin-check-github-limit.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/plugin-page-arrange.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/plugin-partners.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/plugin-provider-options.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/plugin-provider-panel.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/project-claude-plugins.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/project-hooks.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/project-own.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/project-pi.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/project-plugins.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/provider-concurrency.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/provider-error-copy.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/provider-key-region.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/provider-pick-adds.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/provider-prefs.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/provider-retrieval-rows.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/provider-rpm.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/provider-socket.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/provider-unmasked.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/provider-unsaved-paths.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/provider-unserved-api.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/providers-withdrawn.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/proxy-down.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/quota-warm.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/reasoning-speed.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/remote-magpie.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/remote-update.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/rotate-figure.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-agent-with-key.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-answer-figures.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-calm-in-flight.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-classifier-effort-failed.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-ctx-cache-long.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-ctx-still.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-free-expiring.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-group-row-align.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-group-strategy.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-key-windows.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-live-patch.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-manual.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-mode-goes.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-request-metrics.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-rule-example.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-save.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-seat-wins.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-small-first.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-ultra-row.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/routing-weight-chip.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/search-list-gap.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/search-mcp-library.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/sent-model.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/sessions-folder-paging.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/sessions-manage-paging.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/sessions-paging.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/sessions-reads.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/sessions-search-typing.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/sessions-search.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/sessions-small-delete.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/sessions-to-settings.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/sessions-toolbar.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/settings-groups.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/settings-search-related.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/settings-unread.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/skill-auto-update.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/skill-groups.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/skill-how.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/skill-name-many-agents.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/skill-new-in-repo.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/skill-remove-nobackup.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/skill-router.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/skill-update-feedback.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/tap-inverted.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/tap-lost-click.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/tier-effort.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/top-up-rate.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/update-restart-check.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/update-stable-newest.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/update-stuck.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/usage-card-refresh.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/usage-cards-steady.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/usage-hit-exact.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/usage-hit-rate.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/usage-reads-note.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/usage-remote-cards.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/usage-row-logo-top.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/usage-speed-count.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/usage-speed-median.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/version-restart.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/vertex-two-keys.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/view-ends-install-bar.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/vision-mcp-library.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/warm-now.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tests/websearch-places.test.cjs	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/titlebar_darwin.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/titlebar_darwin_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/top_up_rate_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/tray_egress_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/traycolumns_darwin_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/trayimage_anthropic_darwin_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/trayimage_darwin.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/trayimage_darwin_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/trayimage_plain_darwin_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/traymenu.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/trayusage.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/trayusage_tray.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/update.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/update_blocked_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/update_channel_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/update_container_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/update_fresh_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/update_place_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/update_remote.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/update_remote_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/update_wait.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/web.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/web_drain_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/web_shutdown_unix_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/windowshape/doc.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/windowshape/windowshape_darwin.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gui/withdrawn_beside_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/gwbudget/gwbudget.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/gwmw/gwmw.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/imagemcp/imagemcp.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/library/antigravity_shared_mcp_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/block_marker_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/borrow.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/borrow_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/carry.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/create_skill_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/dsh_hooks.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/dsh_hooks_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/env.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/env_pi.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/env_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/envref.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/every_agent_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/github_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/gone_agents_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/hooks.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/hooks_found.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/hooks_found_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/instructions.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/junction_blind_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/library.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/market.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/market_claude.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/market_claude.json	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/market_claude_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/market_coderabbit_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/mcp.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/mcp_hub.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/mcp_hub_cards.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/mcp_hub_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/native.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/native_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/openclaw_mcp_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/piext.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/pimarket.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/pimarket_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/plugin.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/plugin_carry.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/plugin_codex_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/plugin_update_git_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/private_repo_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_claude_plugins.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_claude_plugins_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_export.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_export_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_instructions.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_own.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_pi.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_pi_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_plugins.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_plugins_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_scope.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_shapes.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/project_shapes_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/projects.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/rules.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/rules_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_autoupdate.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_autoupdate_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_code.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_code_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_dangling.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_dangling_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_dangling_windows_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_gone.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_how.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_how_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_no_backup_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_router.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skill_router_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/skills.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/subagent_file.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/subagent_file_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/subagents.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/subagents_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/sync.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/targets.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/testdata/npmmirror/pi-rename-latest.json	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/testdata/npmmirror/search-keywords.json	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/testdata/npmmirror/search-pi-package-pi-rename.json	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/library/testdata/npmmirror/search-pi-package-rename.json	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/maskrec/maskrec.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/mcpauth/mcpauth.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/mcpauth/unreachable_test.go	M02	protocol-owner-audit; gateway-specific features deferred
+internal/memdistill/listed_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/memdistill/main_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/memdistill/memdistill.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/memdistill/memdistill_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/memory/digest.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/memory/digest_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/netproxy/deadsystem_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/netproxy/main_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/netproxy/netproxy.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/netproxy/refused_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/netproxy/shell.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/netproxy/ssh.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/netproxy/system_windows_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/netproxy/why.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/pii/astrlink.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/pii/fetch.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/pii/folder.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/pii/folder_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/pii/pii.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/pii/serve.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/gateway.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/head_completion_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/host.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/host.js	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/market.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/notplugin_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/pi_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/plugin_renew_race_test.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/providers.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/store.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/testdata/fake/index.js	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/testdata/npmmirror/search-keywords.json	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/testdata/npmmirror/search-pi-package-antigravity.json	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/testdata/stuck/index.js	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/plugin/withdrawn.go	M03	source-and-lifecycle-audit; Library/masking capabilities deferred
+internal/provider/account.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/agy_move.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/agy_move_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/agy_warmup.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/agy_warmup_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/antigravity_orchestrator_price_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/antigravity_original.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/backup.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/cards_kept.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/chatgpt_api.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/chatgpt_api_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_code_models.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_dirs.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_enterprise_usage_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_limits.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_no_five_hour_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_out_soon.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_out_soon_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_refusal_kept_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_said_out.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_said_out_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_setup_token_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_usage_cli.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_usage_timeout_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/claude_warmup.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/codex_device_signin.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/codex_entries.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/codex_models.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/codex_models_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/codex_request.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/codex_strict.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/codex_strict_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/codex_switch.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/copilot_auto.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/decide.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/discovery.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/effort_price_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/effort_variants.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/effort_variants_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/fastpick.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/group.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/group_unserved.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/group_unserved_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/groupfast.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/groupfast_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/grouprename_picks_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/grouptemplate.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/grouptemplate_tier_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/importccswitch.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/importccswitch_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/importurl.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/instructions_after_input_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/keep_login_as.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/key_models_refresh.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/key_rate.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/key_rate_factor_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/key_rate_read.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/key_rate_read_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/keys.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/logins.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/migrate.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/migrate_antigravity.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/migrate_factory.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/migrate_kiro.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/migrate_lapse_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/migrate_workbuddy.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/migrate_zcode.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/modelprefs.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/models.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/native_endpoints.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/opencode_client.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/opencode_zen_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/partner_events.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/partner_events_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/partners.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/partners_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/plugin_fellback_list_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/plugin_left.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/plugin_usage.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/plugin_usage_balance_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/plugins.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/presets.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/provider.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/proxy.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/proxy_kept_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/quota_asked.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/quota_deferred_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/quota_history.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/quota_last.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/quota_refresh.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/quota_stale.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/quota_stale_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/quotas.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/qwenplan_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/remote_codex_entries_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/remote_magpie.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/remote_magpie_decide_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/remote_self.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/remote_update.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/routing.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/signin.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/socket.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/socket_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/statusline.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/statusline_codex_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/sub2api_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/subscription_usage.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/testdata/ccswitch_links.txt	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/testdata/models-dev-deepseek-2026-11-10.json	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/testdata/together-models.json	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/together_list_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/ultra.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/ultra_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/visible.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/volcengine_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/provider/warm_now.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/routes/credits_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/routes/routes.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/routes/small_first_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/routes/strategies.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/sessions/access.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/agy.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/agy_skills_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/antigravity_app.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/antigravity_transcript_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/call_cache.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/call_pack.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/call_pack_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/calls_agy.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/calls_agy_t3_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/calls_zcode.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/calls_zcode_gateway.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/calls_zcode_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/cc_copies.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/cc_copies_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/cc_family_memo.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/cc_uuid_kept.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/claude.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/codex_provider.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/grok_delete_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/grok_search.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/manage.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/price_antigravity_roles_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/search.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/sessions.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/subagent_task_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/subagents.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/agy-skills/brain/062d6b50-17a2-4e5c-8414-e9cd5b8f98d2/.system_generated/logs/transcript_full.jsonl	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/agy-skills/brain/af21f329-ea97-45eb-9712-67c1969ffa62/.system_generated/logs/transcript_full.jsonl	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/agy-t3/brain/f8dd5efd-4ce8-499e-8359-ac13b3b2dd03/.system_generated/logs/transcript_full.jsonl	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30-tools/brain/a9b3e500-3594-49ed-b821-3418225e1990/.system_generated/logs/chunks/transcript/00000000.jsonl	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30-tools/brain/a9b3e500-3594-49ed-b821-3418225e1990/.system_generated/logs/chunks/transcript_full/00000000.jsonl	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30-tools/brain/a9b3e500-3594-49ed-b821-3418225e1990/.system_generated/logs/transcript.jsonl	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30-tools/brain/a9b3e500-3594-49ed-b821-3418225e1990/.system_generated/logs/transcript_full.jsonl	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30-tools/conversation_summaries.db	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30-tools/conversations/a9b3e500-3594-49ed-b821-3418225e1990.db	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30/agyhub_summaries_proto.pb	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30/brain/d96c88af-9e92-463f-a81c-9bb0f7007818/.system_generated/logs/chunks/transcript/00000000.jsonl	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30/brain/d96c88af-9e92-463f-a81c-9bb0f7007818/.system_generated/logs/chunks/transcript_full/00000000.jsonl	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30/brain/d96c88af-9e92-463f-a81c-9bb0f7007818/.system_generated/logs/transcript.jsonl	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30/brain/d96c88af-9e92-463f-a81c-9bb0f7007818/.system_generated/logs/transcript_full.jsonl	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30/conversation_summaries.db	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/antigravity-2.30/conversations/d96c88af-9e92-463f-a81c-9bb0f7007818.db	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/grok/sessions/%2Fwork%2Fgrok/0190aaaa-0000-7000-8000-00000000000a/prompt_context.json	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/grok/sessions/%2Fwork%2Fgrok/0190aaaa-0000-7000-8000-00000000000a/subagents/0190aaaa-0000-7000-8000-00000000000b/meta.json	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/grok/sessions/%2Fwork%2Fgrok/0190aaaa-0000-7000-8000-00000000000a/summary.json.lock	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/grok/sessions/%2Fwork%2Fgrok/0190aaaa-0000-7000-8000-00000000000a/terminal/1-call.txt	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/grok/sessions/%2Fwork%2Fgrok/0190aaaa-0000-7000-8000-00000000000a/updates.jsonl.lock	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/grok/sessions/%2Fwork%2Fgrok/0190aaaa-0000-7000-8000-00000000000b/updates.jsonl.lock	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/testdata/grok/sessions/%2Fwork%2Fgrok/prompt_history.jsonl	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/transcript.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/transcript_workbuddy.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/transcript_workbuddy_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/sessions/wsl_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/settings/grok_compact_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/settings/router_note_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/settings/settings.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/settings/settings_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/settingsapi/settingsapi.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/settingsapi/settingsapi_test.go	M01	selective-adapter-adoption; retain original Host/Registry/Quotas
+internal/source/china_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/source/source.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/stats/stats.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/stats/stats_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/tui/gateway.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/tui/group_member_ultra_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/tui/groupfast_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/tui/i18n.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/tui/library.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/tui/library_nobackup_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/tui/routing.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/tui/tui.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/update/cli_path.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/update/executable_windows_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/update/image.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/update/image_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/update/packaged.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/update/packaged_test.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/update/update.go	M05	product/platform/IO-audit; no Wails/Go architecture transplant
+internal/usage/agent_models_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/antigravity_roles_price_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/catalog_asks.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/gateway_sessions.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/heat_disk.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/ledger.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/ledger_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/page_split.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/plan_tier_holds_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/reasoning_stream_speed_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/request_cells.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/request_index_review_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/request_page.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/request_page_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/speed_count_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/speed_median_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/speed_rank.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/speed_rank_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/summary_cache.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/tier_dated_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/totals_plus_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/usage.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/usage_test.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usage/window_holds.go	M04	retained Usage/SessionStore owners; independent features deferred
+internal/usageapi/day.go	M04	retained Usage/SessionStore owners; independent features deferred
+plugins/library/library.go	M06	documentation/assets/delivery review; no product copy
+plugins/rotation/rotation.go	M06	documentation/assets/delivery review; no product copy
+plugins/warmups/warmups.go	M06	documentation/assets/delivery review; no product copy
+site/chan.browser.mjs	M06	documentation/assets/delivery review; no product copy
+site/docs-index.sums	M06	documentation/assets/delivery review; no product copy
+site/i18n.js	M06	documentation/assets/delivery review; no product copy
+site/partners.js	M06	documentation/assets/delivery review; no product copy
+site/public/docs/claude-code-models.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/docker.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/import.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/integrate.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/claude-code-models.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/docker.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/import.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/library.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/masking.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/mcp-router.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/mistral-vibe.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/omp.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/plugins.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/privacy.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/remote.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/routing-groups.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/ja/start.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/library.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/masking.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/mcp-router.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/mistral-vibe.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/omp.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/plugins.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/privacy.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/remote.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/routing-groups.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/start.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/claude-code-models.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/docker.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/import.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/integrate.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/library.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/masking.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/mcp-router.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/mistral-vibe.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/omp.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/plugins.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/privacy.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/remote.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/routing-groups.html	M06	documentation/assets/delivery review; no product copy
+site/public/docs/zh/start.html	M06	documentation/assets/delivery review; no product copy
+site/public/icons/kigi.svg	M06	documentation/assets/delivery review; no product copy
+site/public/index.html	M06	documentation/assets/delivery review; no product copy
+site/public/llms-full.txt	M06	documentation/assets/delivery review; no product copy
+site/public/llms.txt	M06	documentation/assets/delivery review; no product copy
+site/public/search/en.json	M06	documentation/assets/delivery review; no product copy
+site/public/search/ja.json	M06	documentation/assets/delivery review; no product copy
+site/public/search/zh.json	M06	documentation/assets/delivery review; no product copy
+site/public/sitemap.xml	M06	documentation/assets/delivery review; no product copy
+site/worker.js	M06	documentation/assets/delivery review; no product copy
+site/worker.test.mjs	M06	documentation/assets/delivery review; no product copy
+README.md	P09-registry-docs	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/README.en.md	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/README.md	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/agy-cli.test.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/index.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/package.json	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/signin.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/test/catalog.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/test/concurrent-convs.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/test/masking-drift.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/test/repeat-batch.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/test/signin.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/test/smoke.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/test/stateless-reuse.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/test/steer-in-session.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/test/testkit.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/test/unmatched-results.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/test/usage-settlement.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/test/usage.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/agy-cli/usage.mjs	P01-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/antigravity/README.md	P07-retired	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/antigravity/index.mjs	P07-retired	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/antigravity/package.json	P07-retired	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/antigravity/requests.test.mjs	P07-retired	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/catpaw/index.mjs	P08-excluded	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/catpaw/index.test.mjs	P08-excluded	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/catpaw/package.json	P08-excluded	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/chatcut/README.md	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/chatcut/chatcut.agent.js	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/chatcut/chatcut.test.mjs	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/chatcut/icon.svg	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/chatcut/package.json	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/README.md	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/claude-chat.test.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/compact-glued.test.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/dsh-prompt.test.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/dsh-webgui.test.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/gemini-prompt.test.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/gemini.test.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/harness.test.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/index.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/package.json	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/pi.test.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/request.test.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/schema.test.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/session.test.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/testdata/claude-code-2.1.327-toolsearch.json	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/testdata/codex-0.162.0-gemini.json	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/testdata/droid-1.14.0-gemini-body.txt	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/testdata/dsh-0.2.1-chat.json	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/testdata/dsh-0.2.2-rc.3-web-system.txt	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/tool-names.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/factory/tool-names.test.mjs	P02-partial	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/LICENSE	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/README.md	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/browser.mjs	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/gemini-web.test.mjs	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/gemini.mjs	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/index.mjs	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/openai.mjs	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/opencode.mjs	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/opencode2.mjs	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/package.json	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/prompt.mjs	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/testdata/otaq7b.raw	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/testdata/pong.raw	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/testdata/rivers.chunks.json	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/gemini-web/testdata/rivers.raw	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/kiro/README.md	P03-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/kiro/index.mjs	P03-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/kiro/package.json	P03-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/kiro/usage.test.mjs	P03-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/raccoon/index.mjs	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/raccoon/package.json	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/raccoon/raccoon.test.mjs	P08-deferred	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/trae/README.md	P04-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/trae/debug.test.mjs	P04-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/trae/enterprise.test.mjs	P04-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/trae/entmodels.test.mjs	P04-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/trae/index.mjs	P04-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/trae/package.json	P04-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/workbuddy/README.md	P05-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/workbuddy/index.mjs	P05-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/workbuddy/kimi-call-text.test.mjs	P05-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/workbuddy/package.json	P05-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/zcode/README.md	P06-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/zcode/checkin.test.mjs	P06-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/zcode/index.mjs	P06-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+packages/zcode/package.json	P06-adopted	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied
+registry.json	P09-registry-docs	See round candidate and patch disposition; tests reviewed as evidence, not automatically copied

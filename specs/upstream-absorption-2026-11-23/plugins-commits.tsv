@@ -1,0 +1,43 @@
+c18d87f7439cb9a62bbd93e338e7d06c428c1ade	agy-cli 0.1.95: agy's high-traffic ending is a 503, and 1.5.10's ban wording a 403
+63c2ff93f4f3c39630c94267c2d098a0e817142a	factory: each conversation is a Factory session of its own (0.1.48)
+62645eceb78daf84e95e41acb1ddaf02b403daae	agy-cli 0.1.96: a resumed session runs in its own folder again, so agy's cache still hits
+8989cc1d92813c0035a77a19c0142d03ef751764	trae 0.2.44: a chat is sent its model's max_tokens, so an enterprise reply isn't cut at 2000
+ec1c675f72f885f99248e64fc731be52c420146a	factory: a Gemini request opens with its model, as droid's does (0.1.49)
+67fb12584a9469e78c4b853293824a6f889fd1fb	antigravity 0.2.4: a reply names the id it went out under (x-magpie-sent-model)
+ea805ecc921feab3fac34f37560a5be87124f20e	trae 0.2.45: an enterprise chat names its limit where Trae's client does, and a cut reply says length
+38594b5aee37c9828dcb32a93155eb9048720bbf	gemini-web 0.1.0: the Gemini web app, one streamed call to its own endpoint per request
+0a34ff850887d4d4848e7655341e8cb0dd4d744d	workbuddy 0.2.37: a kimi-k3.1-pro call-only turn carries a space
+140c513b81b0a3302e5a18c8c22f028b10ffd92c	registry: Antigravity (local agy CLI) says what it is to a newcomer
+0ae116db1a9eddd0e465b692493f1fd0d3987e6d	kiro 0.1.41: a month used up with trial credits left goes on on credits, so magpie spends the other accounts' plan credits first (#1352)
+bb849910ac2579eee5d37e67267bb5e3ea13c809	factory 0.1.50: tools Factory refuses by name go out under droid's names, so dsh is not refused
+29547d42002e1c6dc60b363b6b7bc08e40dba709	agy-cli 0.1.97: usage finds an agy installed since at once, and a sign-in is named by its Google account
+5f3202000cc5b56954f9b6e061b7c198f115efb5	agy-cli 0.1.98: with Antigravity's app wired to magpie, the provider lists the Google account's models, not magpie's
+e6c457112ababf96d9415fe0a217ab0b7429ae98	factory 0.1.51: dsh's web_search goes out as WebSearch, and a tool set refused for a name not listed yet goes once more renamed in full
+9c5d284cf0ecdb90cc0e9ae0ac334032d8b56c1e	trae: an enterprise seat signs in on its console's own authorization page (#1328)
+21c3f948f1bebc9caf264252f2c5941d39659f0d	factory 0.1.52: "harness" reads runtime in a client's prompt and tool descriptions, and Claude Code's tool search goes as tools declared in full
+836f2e4e4cd899318c422d67cc1b2b30baaf1e06	agy-cli 0.1.99: DSH's own notes beside a tool result no longer end the live session
+2ecc2b6754562cea4c855d3b3a01153bb96c98de	agy-cli 0.1.100: a value masking writes differently on a later request keeps the live session
+f7c201f365df39bc1e4ef11a0a0cc71b6b892e47	raccoon 0.1.14: a model list the vendor didn't give is marked fallen back
+50826752e1fd8b49622579670871d1cd5050fc95	factory 0.1.53: dsh's identity line and model line go plain, so dsh's first turn is not refused
+9daf71147c39470ce0d49578d3a53aacb8e43f3d	factory 0.1.54: dsh's Web GUI browser sentence and its skill catalog's "harness" go as Factory takes them
+ed868e79aa17993a5f8cb46de54b940b8f16f49c	factory 0.1.55: Claude Code's turn after /compact, joined on the chat route, is adapted block by block
+063ec11f1f93e9b25dc88bd70abec8a1ce986a67	agy-cli 0.1.101: a response sharing an earlier generation reports that generation's window, not an empty context
+ae9dba9f7ff197c0f3a7526af998d2a2d5d806a3	agy-cli 0.1.102: a trimmed replay keeps the earlier task a short nudge points back to (#1401)
+2f80fdcf609834c81416c03e8bd676cbb6dc500d	agy-cli 0.1.103: a replay keeps the requirements inside the user's own long request (#1401)
+3a4c237193fae6879565d432984773d430f06dfe	agy-cli: read the quota directly first, so a slow agy start doesn't time the card out
+62503effef5e6fefe1d5176d4a5e90d53e84ae63	agy-cli 0.1.105: a client's context fold keeps the live session, and a replay keeps the turns before it (#1401)
+f80fb50c9f896bb9caf0d900e2975328f8e4ba8a	agy-cli 0.1.106: tool results no live call waits for are replayed, not refused with 409
+f4c3f89f11ca9371d81bdf0b3760c5e39c5ce37f	chatcut: agent plugin for ChatCut Desktop (#1210)
+2ba157dc9b380482b42ef0fba44490c210469aaf	factory 0.1.56: a Gemini model's request is adapted as on Factory's other routes (#1310)
+b56f41946ee9b31cae8c519fd4355600dc9682c1	agy-cli 0.1.107: the provider is named "Antigravity (local agy CLI)", not its id
+4d68ba80e8ac1d0fcdd324973c3276cb21ece4b2	agy-cli 0.1.107: the provider's config entry names its package too
+c7aca97253dbc2f933fa72086a2b929cdf0be0fc	agy-cli 0.1.108: a masking drift other than value to placeholder keeps the live session (#7223)
+3f2c56ddc770846494abaae1330f5d736147ec88	agy-cli 0.1.109: a proxy's one-request text and glued masking keep the live session (#7223)
+fdbf261b7d01d1c908220029473d671cc420cab7	zcode 0.1.69: after the day's claim, the half-hourly recheck claims a plan that arrives later (19:00 then 19:30)
+ebfb3a956a95ffa479a753d1b78570330b5d6cc2	agy-cli 0.1.110: an account of agy's own that agy no longer holds reads and spends no other account
+c1b5e134980234263aacc305067c7c94ba805c19	catpaw 0.2.3: a desktop account the client no longer holds reads and spends no other account
+c048cc540270b5de66a9d39c91aa59c231f70efb	agy-cli 0.1.111: agy's malformed-call retry notice, a banner after a banner, and one split at the reply's start stay out of the reply (#1454)
+67de256a5c14402d3bf592f32e8714948672ef8c	agy-cli 0.1.112: a stateless request opens its session in an idle agy instead of starting one
+e883e32f36ebcf0927a0d7217f587b5a7d528b30	trae 0.2.47: MAGPIE_TRAE_DEBUG writes the chat request sent to Trae and how its reply ended (#1366)
+5846ae517588024debed6c4d3d9f9319c67607fa	agy-cli 0.1.113: an account of agy's own that agy held once reads its own quota, and sends as itself, once agy holds another
+18fa1467fe50d760133bc0955f3ff3dbec735688	trae 0.2.48: a tool call Trae cut at 2000 goes out as no call; the reply ends for length (#1366)

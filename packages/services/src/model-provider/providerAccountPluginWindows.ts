@@ -1,8 +1,10 @@
 import { list, number, type Data } from "./providerAccountQuotaFields.js";
+import { kiroBonusWindows } from "./providerAccountKiroBonus.js";
 
 /** WorkBuddy 的固定汇总把周期赠额与预付钱包分开列出；同单位余额相加，不能同时作为硬限制。 */
-export function providerPluginWindows(channel: string, value: unknown): Data[] {
+export function providerPluginWindows(channel: string, value: unknown, now: number): Data[] {
   const windows = list(value);
+  if (channel === "kiro") return kiroBonusWindows(windows, now);
   if (channel !== "workbuddy" && channel !== "workbuddy-ai") return windows;
   const cycle = windows.find((w) => w.name === "Credits" && w.unit === "credits");
   const wallet = windows.find((w) => w.name === "Prepaid credits" && w.unit === "credits");

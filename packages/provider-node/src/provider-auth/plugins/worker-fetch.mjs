@@ -49,6 +49,23 @@ export async function fetchPluginModel({
   }
   const sessionID = headers.get("x-lcode-session-id");
   headers.delete("x-lcode-session-id");
+  if (channel === "factory") {
+    // 厂商会话原来共用进程 ID；只接收 Host 完整作用域，先哈希再交插件，避免截断长 workspace 前缀串会话。
+    for (const name of [
+      "x-magpie-factory-conversation",
+      "x-magpie-session",
+      "x-magpie-subagent",
+      "x-opencode-session",
+      "x-session-id",
+    ])
+      headers.delete(name);
+    headers.set(
+      "x-magpie-factory-conversation",
+      createHash("sha256")
+        .update(requestSessionKey?.trim() || randomUUID())
+        .digest("hex"),
+    );
+  }
   // Cursor 的原 Run 与工具句柄必须按 Host 身份隔离，不能让调用者 header/body 借用其他工作区。
   if (channel === "cursor") {
     headers.delete("x-magpie-cursor-session");
@@ -129,13 +146,15 @@ export async function fetchPluginModel({
     "opencode-zen-free",
   ].includes(channel);
   const providerSession =
-    channel === "cursor"
-      ? payload.prompt_cache_key
-      : scopedChannel && requestSessionKey?.trim()
-        ? createHash("sha256").update(requestSessionKey).digest("hex")
-        : channel === "opencode-zen-free"
-          ? randomUUID()
-          : sessionID;
+    channel === "factory"
+      ? headers.get("x-magpie-factory-conversation")
+      : channel === "cursor"
+        ? payload.prompt_cache_key
+        : scopedChannel && requestSessionKey?.trim()
+          ? createHash("sha256").update(requestSessionKey).digest("hex")
+          : channel === "opencode-zen-free"
+            ? randomUUID()
+            : sessionID;
   if (providerSession && hooks["chat.headers"]) {
     const output = { headers: {} };
     await hooks["chat.headers"](

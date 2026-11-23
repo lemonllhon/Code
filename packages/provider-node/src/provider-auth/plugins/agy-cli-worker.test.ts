@@ -126,6 +126,24 @@ async function setup(
   };
 }
 
+for (const [prompt, status] of [
+  ["fixture-disabled-new", 403],
+  ["fixture-capacity-busy", 503],
+] as const)
+  test(
+    `agy production Worker: ${prompt} is a refusal, not successful prose`,
+    { timeout: 25000 },
+    async (t) => {
+      const f = await setup(t);
+      const response = await f.driver.fetch(
+        f.request([{ role: "user", content: prompt }]),
+        f.context,
+      );
+      assert.equal(response.status, status, await response.clone().text());
+      assert.equal((await f.calls()).filter((c) => c.method === "session/prompt").length, 1);
+    },
+  );
+
 test(
   "agy production Worker: own methods, model offer, text, cold restart and account drift",
   { timeout: 25000 },
@@ -334,6 +352,24 @@ for (const channel of ["antigravity-cli", "agy-cli"])
         assert.match(JSON.stringify(prompt.params), /You are Codex, an agent based on GPT-6/);
     },
   );
+
+test(
+  "agy production Worker: repeated prepare-only bridges release compiled files",
+  { timeout: 25000 },
+  async (t) => {
+    for (let index = 0; index < 5; index++) {
+      const f = await setup(t);
+      const catalog = await f.driver.modelCatalog!(f.context);
+      assert.ok(catalog.models.some((model) => model.id === "gemini-fixture"));
+      assert.equal((await f.calls()).filter((call) => call.method === "session/prompt").length, 0);
+      await f.driver.dispose?.();
+      assert.deepEqual(
+        (await readdir(f.root)).filter((name) => name.startsWith("lcode-agy-mcp-")),
+        [],
+      );
+    }
+  },
+);
 
 test(
   "agy production Worker: cancellation interrupts waiting without another prompt",

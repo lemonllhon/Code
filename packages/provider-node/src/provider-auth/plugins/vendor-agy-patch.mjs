@@ -46,7 +46,7 @@ export function patchAgy(path, source) {
     source,
     "const CLIENT_INFO = (() => {",
     "const AGENT_NAME",
-    'const CLIENT_INFO = { name: "lcode-agy-bridge", version: "0.1.94" }\n',
+    'const CLIENT_INFO = { name: "lcode-agy-bridge", version: "0.1.95" }\n',
   );
   source = replacePinned(
     source,

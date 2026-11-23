@@ -1,0 +1,322 @@
+2957d16e5e7fff5f244b0459299f1c105ae95c9f	gui: every alert row says when notifications won't show, in sight; Bark says it gets them all
+039719491cc77daf4db765fbecdcb7a90e1d95cc	gui: Sessions' Settings › names the session terminal too, beside history
+2acc2660e47dd8edf8ea35515224a2f829737bba	gui tests: three new files give navigation its 60s next to a 5s default
+39c5040d72afc66c349ed5c381a67a34b66cea54	lessons: 11-18 three new GUI files skipped the guard that reads them all
+07d19510f655d1611f1c3c17dee70997c8d3eeba	gui: the Codex client is picked in the Codex provider's Advanced too, which gateway mode reaches
+4338147993d05372fc05da7b428e21cf0eb547b2	gui tests: settings-groups expects Claude's Spend extra usage row (#6597)
+3b74aaf12c37a6d3be04df58a568cb8ae9cee346	agent: Claude's auto-compact window is held to the 1000000 Claude Code takes
+28430c9b9024c52566ecf2c8c7e0b6ec8bc15486	gui: magpie's own paths are written with ›
+6facdb246199f24d4178eaa6126133a540912c3d	gui: a provider's limit is Requests at once, as on gateway keys and accounts
+87af7281e2a97144e755501ee303f5c7d70cac4f	gui: Connected means an agent goes through magpie; the Library's list says Using the library
+d90780c5d405fe05c8cba09aa2918682a182d945	gateway, gui: a built-in is turned on in Plugins › Built-in, not a Settings › Plugins that isn't there
+6396719517f7b8af2f688ec834a1be9dc61a09ab	gui: the provider editor's row is Masking, the word Plugins › Built-in uses
+d13151998c6462f69bad50fccad1e882ffaf0e15	gui: Profiles says what a profile holds, and that providers and routing stay as they are
+75cc9f6e26cdff504586e1f3438d4c4bf9390a39	gui: a plugin's JSON options point to its provider's editor for the switches it declares
+31575f71a18b4dc8b459c67d37a1e4ec2d19a5e1	gui: the provider editor's Advanced rows sit under four small headings
+61c714ed01ce01f1fb7a5aabfbae271d7f114d84	sessions: By tokens selects the small sessions, to delete them at once
+42181fdd27faadebd6d0bcf4d44322e404291ba8	gui: the Claude provider's run field is named Claude requests, not Claude Code
+48fffb60c581dcc3e2116835a36b8600b8aae188	gui: the provider editor waits for its Advanced headings before it draws (#7051)
+42c43c0020dbc0baa41e3abda9a0396515f96cf8	sessions: an agent found after Allow selected is asked about once (Antigravity 2.0)
+f7e0f68ca215541073ee0b9d75b4613ac20742b6	codex: GPT-6.2's instructions go first in the input, where its cache keeps them
+add1e75ee39f23e81bb840d80cb3ea2db6286fe6	gui: no Icon and Text menu on a right-click by the traffic lights
+c5cb1c0588749e4cee35157a89e95718a2073e71	gui: the tray's logo is 16pt, as large as other apps' menu bar icons
+67f24d7422d5ac92d3ab727c51d28fce4c1dc3a3	usage: every cache hit rate to two decimals, its exact share on hover; a speed's dash says why
+de5fc6700ebc13a694a8bc9bbdb92073440e993b	docs: Claude Code's Code Mode needs a direct Anthropic connection (#7025)
+534b85bf99464fddbcf89af20726bd0b0622ada1	gui: an unset Claude Code tier's effort reads "follows session"; a set one says it wins
+a2d402afe0cc257f474b2ab4aee9066e4a6c0d35	gui: the Mac's tray panel sits at a menu bar extra's level, so a screenshot tool draws over it (zyh6036 on X)
+3ec89c52245f912aeb479522ce99aa2e84662258	codex: the takeover's end waits for the chats on magpie the Codex app has open (milianxinqi on X)
+1318864d1b0409aa29c2af90ff31687b20d3d7a7	provider: Factory's mover takes opencode-factory-auth 0.1.48
+3e66d25d84a2f346241da4eb0708469dfd5dc74a	agent: OpenCode's limit keeps models.dev's context and input apart
+03314b25a48641b425dfb24eea0c067770439851	import: magpie no longer registers CC Switch's ccswitch:// scheme (asombrado_a on X)
+54117164cd593493bfafcc0dc4ac8bae95798b88	gateway: a Claude account Anthropic turned off moves on and rests as restricted
+2416beed69575c1e51e9c44a446e7b9c8d4e400f	sessions: a tab's count is the rows it lists, and a Pi subagent's calls are no row delete can't find (lurx98 on X)
+1bfa8d5a181462315fd818a17e08e4577e55ff37	gateway: the Codex app's list is asked again when the account lists a model it lacks (ANAGABRIELRLki on X)
+71b8ab46c1ba365627ccb1fdec6788dea2b54d3c	gateway: Codex's compaction on Open Design goes without empty tools, and its upstream_error is asked again (Mugenrikka on X)
+bdefdc31915aa0742f37098282fd9ef568bc3f10	library: a repository's skills on skills.sh are one card, opened to install all or a few (Ethereal499 on X)
+bfddc9cfbaa89b4f66f86dd0986ba88e9ca90d26	routing: DimCode's requests read as DimCode, with its mark, by key too
+e199eb9c791af813d92394b75b432d689dcd44a1	codex: the Codex app's picker puts a ChatGPT model its list lacks where the order put it (Wangalan167673 on X)
+8634c4ad0890f9159e0367873c357eaded61f714	library: a repository's card counts the skills its sheet lists once the repository is read
+d747549700735c025c3f68472bcba745448e12d1	gateway: a system message between a call and its result goes after the result (wizcheu on X)
+65c9a2e411eb28174d75dab5c65da1fc65516b40	sessions: the WSL tests wait for the distro's first listing, however busy the machine
+d2fa7d8d79b79cb8dce63ab3fbc900caa2364956	sessions: an Antigravity app conversation shows what was said, not only its title
+7300be4d012f4ce784fb36f15299f0e357a2c5e3	gateway: find_tools says no tool was found instead of handing over near names
+d8cc6e29f506deba6b0a55bed45ae04a602e2369	library: CodeRabbit's own MCP server is in the market (niuniu_8964 on X)
+589e4ba6da51ac20143a82a30551d7a526c598ca	agent: OpenCode finds magpie's models itself; opencode.json no longer lists them
+389169f76154bd6d02e19e8649a24607cb7fddea	gateway: a Qwen Token Plan's TTS, ASR and video models are served on OpenAI's routes
+9314999a4a771eccda4888d3fa7cde84e8bef855	ccswitchlink: a ccswitch:// link that still reaches magpie goes to CC Switch, and so does the scheme (asombrado_a on X)
+e08dc0fe58d7a881bb71c09ddd7bfa730800a0dd	provider: OpenAI's own API sends Responses turns over the WebSocket by default, only the new input each turn (KawaiiZapic on X)
+dc507aefd3f8d50225628a4e2f2e4eda138c9e7c	gateway: Automatic image recognition and web search stay with the provider that served them
+5cf1d3846ae4458160fe0ef7ae162e369b5e2574	sessions: an agent left off in the first "allow selected" is asked about once more, on Sessions and Usage › Requests
+70ad7cf30f22ad888e80ef790aeb3f89e0edac13	provider: an OpenAI key's GPT-6 Astra and Sol can go Ultrafast, on its Responses (OoopsHh on X)
+1c0ecec0f687143f50923bae31fb191852203db7	library: a magpie in Docker keeps skills and prompts for its clients
+4d79bebfa71996935d1262d3690cc19d9f26840c	usage: speed counts all output, reasoning and tool calls too, from the first output (Archivemylife on X)
+78b6d47cccf53a1efbad7b7fdcd4e9610c2bbb32	update: a version newer than its channel's says nothing comes until the channel passes it (realfxw on X)
+09944544d6ba25111b2aced62e373b1592f60c70	gateway: two calls a relayed reply gave one id go back under two, each answered
+35a03fee0f8f7d9c50428d79819f5ecd05c5c31e	docs: the MCP router page says how tools go on demand (dangzhuotong on X)
+1b360f08c208d75da393f083f667a57bac8f9772	gui: the Version row's Restart is named Restart only (realfxw on X)
+35e5989f17705939547faaa598e25a1c36f523dc	provider: OpenCode Go's own free models are asked as the client asked them, without OpenCode's environment block (withtee on X)
+454f9d023a0e1294f5aa94cf42c2ee5ffa8a50e2	library: the Tools on demand row names the agents the gateway gives every tool
+b400566f96169fc31ed6960020ab19a667c0c0c8	library: a resize no longer works out every agent chip's style again (lexrus on X)
+bfbc22e190edffc3739a9ca80b0c27e6ee382e2d	claude: an idle session is saved whenever the gateway ends or hands over (#7017)
+e8e05b68e37bc13b313fccedd2df18e5586c1a61	gateway: a stalled upload's retry waits for its connection to close (#7017)
+171475905fddb4e6ec3e752a4db2e586f9abfb77	plugin: a reply's head that arrives with its completion is read, not dropped (#7017)
+ff64cb35d3ca2fac09343860904e03769322a91f	cli: TestSignalSavesTheSessionIndex sets its stubs before the handler runs
+f1e2ada0f7ba1bf5c39139ede8669b5dc5523c60	usage: GPT-6.2's Ultrafast is priced at OpenAI's 3x, then 6x from March 1st (mu33410 on X)
+3438b7bd9c5615b8c968b37cefb6be98c20da598	codex: a kept ChatGPT account that runs out is taken over on magpie's models, so the Codex app sends them (Yuzhou__Zhang on X)
+cd25b37358e47cc1a42facfd185a6a68ee662ff4	update: a Scoop or winget magpie leaves updating to them
+cb96fcc3a04a9daee5b5ad4be110c671c11e59d3	claude: a gated model goes to the account whose Claude Code offers it (ZacharyZhang on X)
+68f63851558948e492bf5f6e34786b7f1bfe90f9	library: a skill the router lists stays a $name of Codex's, a /skill:name of Pi's and a /name of Droid's
+1e2287758c6d25ed1c3435bf39f8552e225be99b	copilot: a Responses turn goes as its delta over Copilot's WebSocket
+88b65d7584a542222dd6314298a467375c6823af	library: the skills sheet says why an agent gets copies (4kT1FohCTP97031 on X)
+f6a538ece908bbd4a4f2afa632b409032e999f86	images: a resolution tier, 1K, 2K or 4K, in Settings and the image MCP (skingstyle48487 on X)
+1bd1a08a3a5b70934eb12519574a087a98cbac11	mcpauth: a server never reached says it is the network, and is asked twice (CHENGJIAHEGOXIS on X)
+2ab2f69132cb5bfd48c81704a4faff2f354e1e57	agent: Codex's status line shows the account's quota or the relay's balance (opt-in)
+91e8146727973d5d6186025b24d929a38103c553	gateway: words written after a call go before it, so DeepSeek takes the call as answered
+d048939daa2c070277a16bf41ed9f17edd9ddec5	gateway test: a turn on Codex's own sign-in counts its hold in Send and Wait together
+fcbc1a2d02ca7b70206f5cb91a0e2a49f34f30be	gateway: Claude Code's deferred tools are declared in full where a load would lose the cache
+de58a3879b9a5e252fc8fcaf2ad066382b1a6ed9	sessions: a cold read packs idle Claude sessions' calls into one file
+1622484a86cd6e6353add57cf62b32d053cd6b71	update: a restart whose new version couldn't be started leaves this magpie running instead of quitting (ShipInSand on X)
+d01e0a465aaf06976d8c8a547bf07b7f9513c8b1	agent: Dim's built-in Magpie provider is filled in, so a plain dima runs on magpie (T_t__biu on X)
+c4bae07248d2b6fdbe1aa208bc32838857a13279	gui: the keep guard sets ImageResolution, which only its own row sends
+4e24994a6e2621011de740c9cdc1ccdeafb6d3c2	gateway: a key let use Magpie Memory reaches it from another computer
+06428541ac29ae9984223ee56e5fe881a9a655bf	agent: Dim's Magpie provider names each model with its provider, so two vendors' DeepSeek are told apart (T_t__biu on X)
+67405d56094e6de4a21411b827db6e9ffc601086	gui: the management API leaves a key let use Magpie Memory alone
+b332ef7efe704550c51e8f506ff1b485b86097c1	memory: a project's own instruction files win over memory, and its rules go there (flying_crp on X)
+a18ed4995f8eb0c9b1e60546502ebb38ce5f72a8	memory: a memory of several lines keeps them, folded to its first line (_meouwu on X)
+0e3d093611e8bd226e3136113aafd75f5d7f4914	library: a memory holding magpie's end line stays inside magpie's part
+14b6b955563cbca042c6c5d4e6e5efd7d122be48	sessions: a session resumed into copies isn't read whole again after a start (shangyuan0818 on X)
+598bc45346f2af19fa55635063a9a1bb83cdbd3c	update: a container's hint names the found version's own image, not :latest (fishmagic80 on X)
+7d5db0f29ad4c2c95b5105a4a65edbe5e1c027a4	cli: a command that ends ends its plugin hosts, and one that doesn't serve starts none (#7146)
+9768b384e4d813f809aec5e23dd90292bfc00bf7	router: find_tools finds tools for a query in Chinese, and names every tool when none matches (Passings_z on X)
+3869aee3b0e68cbda626853c99565e4e33f962dc	sessions: agy's calls in T3 Code are on Usage → Requests
+2051dfc232cda56ccfd73dfecf4058b703b6345b	library: the Pi market finds packages by name on npmmirror (eachg0 on X)
+567ba3a277ad4d5d59289d0a887a076cff95fcdc	codex: a function tool goes with a strict the backend can compile (Anotiaww on X)
+3132fa1cd90955e141142cf279fd32660d2a129d	library: Rules, a folder of rules given to Claude Code, Cline and Kiro CLI (JonahFu on X)
+426a707a19ff7f481989f03c49519bf4dba1e593	library: each subagent is kept in a Markdown file to edit, or one of the user's own in a git repo (JonahFu on X)
+ee079814ba68aa68bbc147d60647c11c449b5137	provider: Factory's mover takes opencode-factory-auth 0.1.49
+1c29e2c7ddeda9c35486b68f2aab5f6d4dbcc622	gui: dark quiet text at 4.5:1, the masking count in the app's own numbers (CHENGJIAHEGOXIS on X)
+1c9c359f9df6260dd4da9cae7f2ddc28ec57ad52	gui: Usage cards keep their place as they come in (liuzhengdong99 on X)
+ef997d186c679d33bad487a29aceae96fc874c31	serve: a SIGTERM finishes the requests in flight, for Kubernetes rolling updates
+c1934262ab8e952b85f591369439fd0db84797f0	routing: a group member sent Ultrafast says Ultrafast, not fast
+ddc78405cf08ba0e47ef33319d292b9a36de023b	gateway: a magpie's /v1/models offers Ultrafast where its accounts do
+593ea437d8dbd0d6bbc7b9f0acd722f23bfe81e6	gateway: a Codex conversation's prefix is sent the same on every request
+2926b7befff7d3baf2364d91c3ebcf8f1f36935a	usage, routing: the model id a request went out under is kept and shown
+7f11dfc77fe04214ed76d918850db5754f99c94d	gateway: a Gemini CLI sign-in goes without Claude Code's billing line, so Gemini's cache reads its prefix
+6a46bad3441151f91ab188cc378fd444f5564138	gui: Settings' search finds settings on every page, ⌘K opens it (canlee886 on X)
+344253c4e2d3bb0dc7900196a91bb7e03f47e944	provider: Codex's Ultra on every GPT Sol, Astra and Terra by family, GPT-6.2 Sol and Astra too
+681f2ee7f021a66f3394da1428ef9873aa074584	templates: a cheaper small model beside a near flagship is the cheap one (@qinzhidaoa on X)
+6af38c0eebccc1a23a7c4e3a9fbfb36c855198f1	providers: a resting key's row says what its vendor answered (@YsiCing on X)
+f63549b5cab22ed5c63d5c6abaf68dcc8e4f7384	agentenv: an address variable is not a folder (AGY_LLM_GATEWAY_URL)
+72f7c1f41a3145a60ac12777f2e32d8d20368768	agents: Nowledge Mem's own AI runs on magpie (xiaomaomiloulou on X)
+6e5882109295773eac1b5f01ca527c7d4d69987c	provider: WorkBuddy's mover min is 0.2.37, kimi-k3.1-pro's call-only turn
+9bf5848c1f49615d2a97ce29ee7824bef2dbe8c7	gateway: a Kubernetes rolling update runs two pods on one volume safely
+239da9991d1d2f549504cbddb43cade9b1df97ab	provider: Factory's mover takes opencode-factory-auth 0.1.50
+975799a0692e169426c06b8835b4cdbe8f54947f	gui: Settings' search finds what the words are about (canlee886 on X)
+5a83f0ae6c82b807b1ab0102e2afab1ecdf3e050	gateway: a plugin's account on its trial credits is asked after the accounts with plan credits left
+504db2206e26c81943c84f94ab0d58b0b64fd8b3	kiro: the docs say what the Routing page shows, and the min names the ACTIVE, outlasting trial
+e2e8ea253b19029138858c8a3687a3ff748c91b9	gateway tests: a flipped byte in the kept-body test is one that changes the body
+85642380651d695f1e5c9456d72c75e6846ac2ec	remote magpie: a model is asked on the API the remote asks it on best (OoopsHh on X)
+c01988e439edea2cec9701888e8455ade603bd8b	routing: a group's Small context first sends a request to the smallest window that holds it
+992f88d634f8d65e17a1781f308dcf26a38bbf42	usage: a stand-in reading says why the read behind it failed
+e4e9eb0928becfa4e48484dde85ef5032671d582	usage: a ZCode call to a provider added by hand at magpie's address is not a local session's (jiangshangmuyun on X)
+a4bf1a039eeea4fdcb8dad3a3d1aba9d8d291376	netproxy: Auto goes direct while the system's loopback proxy isn't running (@bitssly on X)
+6ac19f4bc3cf3c9407aeef07ac434ac0faa36d7a	netproxy: Windows' "actively refused" is a refused connection too
+d7796bf409ff1bf506832610688869aba35f4200	usage: a day card's switch builds one page, not one per agent
+71718b277afd01956f7f30619143e1a8e4abad38	prompt: Pi's <available_skills> and its context files count as skills and memory, not system prompt
+aeca7ae07473e072d813a557f207b411ad1ea925	usage: a Claude Enterprise seat's 5 hours come from Claude Code's usage rows; a plan with none says so
+9fc1114d84e7afbf77865f7af4223f45c412fe0f	provider: Factory's mover takes opencode-factory-auth 0.1.51
+ed405d1d781d7832bababa8361fa6c299109128e	gateway: an Azure key that answered before, refused 401, rests suspended till it answers (canlee886 on X)
+289184a409c0e38a3a0a5282dbde93b56da309ca	provider: agy's Orchestrator (Neon), gemini-pro-orchestrator-neon, is priced as Gemini 4 Neon (mu33410 on X)
+352b124b39e685b699f68b3906fad56b7ff94250	site: APIKEY.FAN renewed, in-app seat runs to 12-24
+bb9c5ae1546ed382d968ab5ff888f70bab3a2558	gateway: an inline image is counted in the context map by its vendor's rule, from its size (paiven_x on X)
+be400389ba1c290fef2ecc84bad7b32608df77ef	provider: Antigravity counts Gemini 4 Carbon and Argon at their original price, $4 / $20 / $0.20
+fa52741ebc376720ca3e1f5a6a57bd2f3bf5dc08	agent: omp 18.1.6 and later name themselves; magpie's User-Agent only for an older omp (Zyvaletta on X)
+6aab35abdf2aec819f933153652530168ff39ed9	provider: Factory's mover min 0.1.52 (harness read as runtime, Claude Code's tool search sent in full)
+7f3b272726b7e4479e69b95043876de486a1b123	library: the Antigravity app and agy share one MCP file, and magpie's entry in it is magpie's (izhidigua on X)
+5d4f9862ca057d26cb2fef6a04732531cad0c31c	library: an agent that is not installed is listed only for what magpie gave it here, not for a synced tick (izhidigua on X)
+0a37c936822d8fa2f645736af59cf5de023432c3	library: a skill linked in from ~/.agents/skills whose folder is gone is shown as gone and given to no agent (#7226)
+0417417e57f4f46b4e58630189d0d98c1634b788	library: a project takes a whole Claude plugin, and gives it back (jinpwng on X)
+d245951c9fe4194ca9f9ffc58c5f156c259b14eb	gateway: Antigravity and agy get the hub's tools whole, not find_tools/call_tool
+04e62892eb34056fa65c1c9197e5df29f9e178f1	library: Pi's package search installs a package or repository named outright
+6671091676b76992f7554bdcd92209ec740c352e	sessions: Grok Build's sessions are deletable, its search index's rows going with them (#3003, #4595)
+f288cc61af507e8a8289f4a08dc4368759cb9881	sessions: a deleted Grok Build session's index rows come back with its restore (#4595)
+83bb079dee0514507380b1134284cf8122db9c24	gui: the scroll capsule sits above Plugins' install box and the Library's save and pick bars, not over Install (WaiooT on X)
+958d4fcaf1c55231c3acefe2853271b66f69b85b	pii: the local models' folder is chosen under Advanced, and Move… moves them (MetalHqa on X)
+c3836b4eeb5a0a95df1a557ec6b9acbc88dae0e6	remote magpie: Codex is handed the entries that magpie gives its own Codex (Darkf1ames on X)
+f7173c79a318413eaf297fe758e1828f9c8af522	codexcat: another magpie's ChatGPT model is Codex's own, given this Codex's entry for it
+b17d9e3fca186240e006deb99b12fa35f4cb3cfb	routing: with motion reduced, the magpie fades in and out at the dot instead of being gone (iryan_sun on X)
+228da69efdf7c1e7593806dc2f582f993114f7f3	claudetui: a dialog is recognised by its option rows, not by its words in the history (@alisenray on X)
+f534245f1c0893c5eaaa5b2a1c918ff27085a9c3	routing: a group with no rules says how it routes (@canlee886 on X)
+99cc8fa5d555a8ff5dd8ebfb970b4ade73bb936b	gui: a failed endpoint test's error can be selected and copied (imwritingbugs on X)
+87a933e500cac49162b4c9a2b28f5b5a4c8f7d0b	memory learning reads WorkBuddy, WorkBuddy AI and CodeBuddy Code conversations (@bxgz233 on X)
+9ec023a46b7133db634ffeea7307b38edd616780	routing: the default routing is called Quota first, not Smart (@canlee886)
+6d153bffca37f13daac5fc7179ee989ce3eee07c	library: list the skills, MCP servers and hooks of plugins installed natively in Codex and Pi (#7244)
+ab342fa40dba27966bbd34590894bd467f8d3dd0	library: magpie library project server and subagent add, rm and agents (#7248)
+834700c185f68e68e063dd72761d87a15abf3a8f	site: regenerate the docs index after the routing-groups pages changed
+82611c3c9ed788b83dc9798cd9427d36022fdcd2	library: a project turns on a plugin Claude Code installed, in its own settings (#7254)
+ddfc9b17d9d0fe8fe7eeb828355f1a992c726b16	gui: Claude Code's max effort says /effort can't change it (daix91 on X)
+75d0b9feac82afdb85abd6833dcaf0fa7166795b	gui: an icon button at work shows the spinner, not its glyph turning
+03ae057b8e23180de501aec246e8d222558c02f3	library: a native list that is not a list draws the tab without it
+3eba174fd90eca4fe1622fa8e16bfa076281ac32	sessions: a restart no longer opens each Claude Code subagent's file again (shangyuan0818 on X)
+b6b6ba752e3d5285ad8108ef0796b3be71960dff	routing: an account's seat on the stage tells every window it has, under its status (YujunT46308 on X)
+ac8b26547f2d7edbd22ac393d4e0ee97227c9a94	gui tests: routing-mode-goes says Quota first, not Smart, since 9ec023a46 renamed it
+81dc4fc67d55f3c540e48f844582984b3bb0c87c	usage: a Claude account the vendor sends no 5-hour window for shows none (shangyuan0818 on X)
+1e174f8f9f613a920203a4658d259456fcab5d0d	library: a project gets a single hook, for the agents that read a project's hooks file (#7253)
+4ff57b8cbf78a57f1d064e03b28eec9d722cf7dc	library: a project's own resources are listed apart from what magpie placed, with a source in the CLI's --json (#7245, #7247)
+8de4669fb6f38ad4dcc71982b6f7f6671609bdac	library: hooks reach DeepSeek Harness through its Claude Code hooks plugin (eiyuuzaki2333 on X)
+cfe006ea0f661aa7541ad7461155b2563fe849df	library: a Codex plugin's manifest is read like a Claude Code one, and its hooks go to Codex (#7255)
+54b9516473b2e72e2ab0585f3cff2ee97926aaa3	library: a project's Pi packages, on, off or removed, and adopting its own (#7249)
+4716a77ff9f8e6bd7ff64780f81674de0fee805e	library: a plugin that is a Pi package, given to a project for Pi, is one entry of its .pi/settings.json (#7243)
+76b490576fd9991da39c1222abe4f3401212c936	docker: the image runs on Debian 13, so an npm package's glibc 2.38 binary starts
+7dc85f26e6d77978a0c43ea3af49cd893370518d	provider: a plugin account whose model list fell back serves every model
+6e6da86c81eb134c04c834b04e45c967b45738ea	gateway: POST /v1/responses/compact is relayed to a provider whose own API is Responses (#7281)
+c2924c36d473e30384b1fd80f6ea3ba55d2d1790	gui: Settings left blank after a restart say why and are read again; a view entrance plays out of sight (WaiooT on X)
+6d46859c4824e4e0ad95ba71926ea6eef3e08220	provider: a relay key bills at its sub2api group rate times the provider's top-up rate (@YIXIE233 on X)
+64ae6e206bfa12fc2c11713c4e115d247f3cb957	gateway: /responses/compact is held to a key's MaxConcurrency and refused a read-only key (#7281)
+1ee41113f51f9d1556bede325ef705292fe1f6be	grok: with no size typed, Grok Build compacts at its own 85% of the window (@taktoshilite on X)
+3a3af27e03e2f8817c1714331f1b8fb16e05218d	provider: Factory's mover min is 0.1.53, so dsh's first turn is not refused
+0e9af21ff3b2d1c6652b9a695602ea3a407fb219	library: a plugin from a git download keeps one name across updates (#7269)
+4edccb185805d8402684be0f6de321de2a95a3c3	library: an extension-only Pi package is a plugin (#7267)
+bbac3b5a60ce573cf6d4c96855a76ef16d56e6c4	library: Claude Code's own plugins list their skills, hooks and subagents (#7266)
+06db81530e2937dd85e9c8b8f48ee23ab6605c9f	library: a project's choices exported from the CLI and applied at another folder (#7278)
+57c90f9f2742f7335cf391f637e1ec1e02ca28ae	library: a project's claudePlugins and pi read in another build's shapes (#7282)
+ac456d819f1bf2bd52e4c8fbc98a5b620e0736ec	library: a plugin's tag shows only what that plugin brought (#7280)
+9494a38b4311cdded517d5ca6846bdcdec43ed28	providers: a model picked past the served ones joins them
+eae77a48a025c5e3f005301ee885cd20b74b0ece	gateway: a reading that finds a vendor-timed quota rest's window renewed has the vendor asked once
+848e3b1b26d769c8b1a4b086909824d3c311c5d5	gateway: a Claude Code run on an account asks Anthropic's own models, never magpie's routing names
+6a0afc38a98a709f2e7ff151bf281c856951e8e1	library: a skill can be removed with no copy kept in the backups (Eternalfate__ on X)
+76868bad610606f5823d67f177b31905edfd45b3	provider: Factory's mover min is 0.1.54, dsh's Web GUI sentence and skill catalog go as Factory takes them
+eb1da15722fa270ec1c942b7a8b2810193a14413	gateway: a vendor's error reaches the agent in its own words first (@gptchan404)
+aebc65c18e2fd55c0b4fff691f6c5832d884ce8c	library: the hooks an agent runs that magpie didn't give it are listed, brought in and removed (InkCoalW on X)
+6635dec7cde5fdacff7446e2d4f8c0c5fe6694ef	agents: Show settings file in an agent row's menu (InkCoalW on X)
+3c9d79d28234ee233657a0bd316eef1306065c8b	gateway: a key can set how the routing groups it asks for route (justforlxz on X)
+70a88107181797f71b2737b4eb7f37d9f58d4767	claudetui: Claude Code 2.1.329's trust question is answered, and one left unanswered is no account's fault (@ahz2ygnhjmIJ0E0 on X)
+f203b10726fda8fed81f020cb1380ad1cbc64659	catalog: Together AI's model list is read, its embedding and rerank models by their type (@rfiacne on X)
+6bb90df8e9a059626eda990c6a0dc5d0d34e2530	gateway, gui: an added provider's embedding and rerank models are listed (@rfiacne on X)
+555a82e8cc2645ce2300b05dafb2a5bce935259b	openmausbot: its engine's calls are counted as OpenMausBot's, not Claude Code's (@huangfuyafei on X)
+fafa1978c5bcb894e01559d2b4bf43b3ccf35ad4	provider: Factory's mover min is 0.1.55, Claude Code's turn after /compact on the chat route is adapted block by block
+5754fea435bf396e7f29b573ef7a34cb9cbe9265	gateway: a saved Claude account's run in the caller's folder starts with it trusted in that account's file (@ahz2ygnhjmIJ0E0 on X)
+b9dc1d0beb43e2c9b2ae62d26c757b01cb1b2d72	library: a skill in ~/.agents/skills can be removed with no copy kept too (Eternalfate__ on X)
+f65fe92ef93557e9a2098d2606a4d9c0175a4213	library: OpenClaw takes MCP servers and the MCP router (@JeffreyCalm on X)
+0333b83c384b5ea2680e079309c7abd5cae82027	gui: the keep guard sets RedactModelDir, which only its own route sends (#7240)
+7d369c21763b6a4ed53150c7778b4633e99e1cbf	gui: a partner's tagline sits under its name in the Add sheet; taglines shortened
+1ca965e7daea18bacc8ba8703206373b15087436	gui: app.js's budget holds the Add sheet's partner taglines (7d369c217)
+5f952c8f1ba3007acd5f1ec1a740f562a21dc5a6	gui: Plugins' Discover shows partners' plugins first, with Become a sponsor
+d847b79690cb12951ceefbb53f51993abac76b43	gateway: a chat stream that ends with no content, tool call or finish_reason is a failure, not a clean end
+0e95af7487e3cca6118c88ac86d582ab981727d3	site: Sidrune AI's China region is at cn.sidrune.ai
+2d7e7bd14866aab48ccb1d6be61e39254fbf7843	cli: magpie library project plugin turns a plugin on or off for one project
+64570fc93b7813e976a48f22550477328e5a1322	library: Update fetches a plugin's git source again, never a lookup's download (jinpwng on X)
+c7d573e8374068c968ffe8186418d965f6f6fee5	library: a native row's plugin or package filters the native section to it (jinpwng on X)
+c2e6e4aa88b384db672d9c7e5ac16946a6d07ff8	library: Pi gets the Library's environment variables, from an extension magpie writes
+c46a594125daf8b32d15a766a3cc32a1564784f1	providers: a rate limit stays on its row till it resets, or till the account answers (@eachg0 on X)
+0f4de3b595f28e469e83e038d36033cface1a6c2	gateway: a Gemini image model on Google Vertex AI draws on its own :generateContent (#7263)
+63612e2b488c9c4fc48341f39231e79eed1049be	groups: a found group made the user's keeps its picks and agents (Codex's picker lost DeepSeek-API-Agents)
+605d88c5ca25887dec06f19b3288d2fa87ab8380	plugins: a built-in's links start where its name does
+4d92af050ccbdcfa286b737f91c074d2a455d5be	rotation: its row says "besides Quota first", the words i18n has
+21cd4155b9bf6978781798bc28f280ab191d4da7	usage: a pairing's set of message ids holds only the ids whose hash slot is shared
+d81ea1a0823aa8856bb72d21efdf7315d0f4ae25	agent: Kigi is an agent magpie sets up, as it does Grok Build (@ZacharyZhang on X)
+bd27bc74ef33905e996175451c6f570472e70a49	usage: a setup-token account's card shows what its last reply told, not an old snapshot (mayne_wong on X)
+99ce20190b3ed8227dbd5429db3d9f1425177c6b	gateway: a Gemini model's objects of any fields go as JSON text and come back as objects (#7363)
+e17d4c0bc45f91a8594a362c7cfaa60b06a4e462	memory: Read now learns from sessions only the gateway recorded (bxgz233 on X)
+8f66d44f5e9aa72765a3bc1c16f3aa3b11778b16	mcp router: code mode, one run_code tool that calls several tools and gives back only its result
+6d5699e7d1b63c924f5ac8ddfca07a08b7ec0f7f	cli: magpie update draws its download's progress and speed
+8b184f35d5bc43861f0a39d619e87b641ca74868	gateway, provider: a key whose group refuses Messages goes by its other APIs
+8e81f72378161f41ff6c4d5316ba276b2d3192e2	provider: Test asks the next model when the key's group serves none of one
+22cddd587551aff56f87acd73331d1a18107d70b	provider, gui: a key of its vendor's other region moves the provider there
+3a63ede3fe30dfa63253687a24cb90b9aea54e5c	gateway: run_code's script runs in a process of its own, ended at its time or memory
+fb1041a078c5e294d12723f26cc45d310bf62848	plugin: a plugin is told which agent asked, here or through Remote magpie
+4a932700e62c8c2f9a83aab45dccad1d8da84af0	gui: Claude Desktop's subagent model unset reads Lead's pick, the tier the lead names
+410d4e5f253105be9d3899f43083754fc8980ad9	groups: a group of members in another case is served; pickers list a group they lack, with why
+2ac91b89d24993b88e28800ff584afe972f5ee5a	library: a skill the router lists stays a /name of DeepSeek Harness's
+0d3572961d7784be2b982c802b2806f65f636d63	gateway: Stays: Strict keeps Claude Code's fork and compact count on the session's account
+9b798866855033fdd77d54df2b6ce0e8735ac26e	gateway: GET /v1/magpie/accounts lists every account and key, and X-Magpie-Account pins one by its id
+d7126a26316ed0ee98890528774a5657b79f0be4	claude: say when the way out is outside Anthropic's supported regions, and hold requests there if asked (@alterxyz4 on X)
+604f707d274479f0a4bdc099da2f755e94c4d241	provider: a relay's per-effort ids are one model with those efforts
+18cfe278b99c50c8f0756447125a2f2c83f715b3	gui: a two-line partner tile's icon sits at the top, by the name
+9924a48bbf7a53521ddeafb439eff455e1aa23a0	gateway: the router's other-apps address gives tools on demand with ?tools=on-demand
+02d7e79a2ca45cd516c6e009e020eecbbf682dc2	gateway: a void cut at the API's default asks the model for its room (#2972)
+52ab40cc059985711c73e27adba550cd0ff5d6f6	plugins: the community badge's shield and the downloads arrow sit level with their words
+9cacf1fbb4102812e8192884f0f0505a2ecd637a	redact: Insights › Masking finds a masked word across every record kept (r3inbowari on X)
+6371c7c4f93415fba67a94bfaadb1f8fa3b3f5f7	router: a skill's code.js is skills.<name>(args) in run_code, and run_code saves a script as one
+63e85f63a7002543ff87f557a7989d4ec8318a1f	library: a new skill's SKILL.md doesn't say user-invocable: null
+9436af4db4fdba0764220fe378119ea466c27167	usage: a speed histogram is its bins in order, not a map
+87d0239303d07414e49facbf892b8822b2937611	usage: TestQueryPageIOOutsideCacheLock waits for the read to start, not 5s (#7300)
+d24d53d1fd39d78ce7237aef12a8d2f15830dac0	sessions: search waits for typing to pause and for an input method's characters (suetfungsit on X)
+d4ad1d83afb66328863e3bd53e540a837c8c6892	site: Sidrune's website links carry promo=MAGPIE3 too
+5a67457dcd5af49143442ffe18331eee788ff826	usage: a chunk part with no cache-write route keeps no BigWrite
+cec876153c352b42afd770ad416332ce2ce52477	update: a click's Restart to update waits for the feed and the download, then restarts (canlee886 on X)
+2a2a8d734210dd22785280513bad64036c2063d3	gui tests: menu-scroll's fixture answers /api/update/using (#6109)
+cb0403c890767deaeb3150f68e3b09c696c82987	provider: Factory's mover min is 0.1.56, a Gemini model's request is adapted as on Factory's other routes
+972a667bb024012d4f31a1d94015667c4dc37f3d	usage: a group's speed and floor are the median of its replies, not their sums (FallMonkey on X)
+4b60f0978cec85253bedf7b8494b6a15dd328979	gateway: a plugin's fetch is told a Codex subagent's thread
+2a01764f8506fe888d4d9750f525f237f86e6fa4	gateway: a plugin's fetch is told an OpenCode subagent's session
+de03ddfb3bb323d989a4d2c66ff461396bbb9c46	gateway: tests hold the subagent a plugin is told over Codex's WebSocket and on serve's re-entry (#7412)
+b167f3a2720dcf9123bcaa060767ecdcdb21922d	gui: a partner's logo in the Add sheet meets the top of its name's letters
+a4f6a22c516f67a23abbdebb6c203723af3b509f	library: a found row's Bring in and Remove line up down the list
+e0dcad84b6ad85eb786a0e1353351f623af99012	site: the Latest/Stable buttons' words sit in the middle
+bb05365fe430c0222ee0dccdb793a928c464bafe	hub: run_code and call_tool take the agent's own name for a tool
+255aa9a98282adadb9a075d8af77491be196a36a	site: the home page in Traditional Chinese, at /zh-tw/
+bd850f3ace1191c607027af0fc90d3124b26f402	gui: Library's Claude plugins and Pi packages rows show Claude Code's and Pi's own logos
+feb95b483a979b9a940b93272b1f64467addb53e	providers: Antigravity's plugin on beside agy-cli with its accounts is offered off, not agy-cli again
+1d5840471bc187943476826297f8c03c61ac137a	gateway: Claude Code's tool search is served on every route again
+0a735cae079f16cfba9d4a69f9b3ddd0f2596b47	settings: Privacy's Advanced is the card's last line, its chevron on the labels' edge (owner, 11-21)
+346e51bfb8e2d2ba360e9958e3feff8f919fa03f	gui: a plugin's provider panel is a row of its own providers' editors
+243c9e19827fd4d94327c17ca090f0dd67a5797f	library: a Claude plugins market, as Pi packages has one
+4942836255bde0964b206ca166b5e66c60c32029	library: a server's chips and switch stay put when its tools open
+217e95fd88047fbda48eb159bbeecbc9d9b70f8f	usage: a breakdown row's logo meets the top of the name's letters (owner, 11-21)
+499b6fdf308080286c190b5b840212fc316d8f47	gateway tests: Zen's free model's env block is looked for at the system's temporary folder, not /tmp (#7117)
+f7a83413bc2eb54f5811c01024214c5080a36e64	gui: a plugin's sidebar tab drags from its grip at once
+a53f08e11dede7319e785d7259b1d580f2c2c3bd	usage: a Codex window's whole weighs each call at the rate its tier draws the plan
+d84f764ac0ca7d72cdcda4f0445b38997bf5f943	gateway: middleware and request hooks are told the caller as ctx.caller
+dea4c2a572e84919e4d52343a6889d82a7ebd63d	library: the Skill router row is at the top of the Skills tab
+32dc676e215334e2e516ce60f93e61259f19f8b0	library: the MCP router row is at the top of the MCP tab
+a691543f1e4b8f74fef830523eec26281585d6cf	library: the router rows over the lists move nothing under them
+b704e4f9d835e410af35737b137cb6891c4f8391	gui tests: a server row under the router rows is wheeled to, as a reader would
+28cfedd9e551ae3e97b4fd630b797180e77b6384	site: CoreCode renewed, in-app seat runs to 12-26
+1ee91da9373be41c27a3f20067f019f7851dee97	site: CoreCode's website link and tagline, as they asked on renewal
+7b5ca963c2d343d9a36c0d6ad0f013f504e28533	gui: an effort slider's stops go lowest first, a held value in its place (mathfournity on X)
+c8e9c6410c671677ce2208ca2dc00c0727ea41e5	library: magpie library plugin import puts a plugin in the Library from a terminal (#7429)
+df4ae09128c784abf8a323c8a3936c2f5c221b1b	gateway: a relay's Responses turns go as new input after previous_response_id, over the socket and over HTTP
+3c8acfb8328dbc400f25fdeab5bd03c75033d7a8	cli: library plugin import's help no longer quotes the Library's "Find plugins" button
+05caddc3add859da087d40cb0422176d0bacd050	gui: a page's search box is 10px over its list everywhere
+f0b58041df3c5031b42c788429288cf95b6c4e11	gui tests: fold-in-card-align's page gets a minute to load
+e5c2eb9415011e668b20baca25f364bc47402d6b	partners: count the Plugins page's openings and where each partner is listed
+c834a6e0f3b2084d69ad9aba19b6584120c79171	quota: a stale replica's reading of a window Google's reset ended isn't taken for the current one
+a4a7146a66c4eeb2ea2f414f278fbb16e04377b1	library: switching skill auto-update on, or a check while it is on, updates at once
+dac11dd498d554e7afe31af283fa63ed28e49a09	dsh: magpie's search row comes with dsh-web told to use it (#7461)
+b168277b8f525a339cacc1ced1f14c4f9c89b593	sessions: agy's and the Antigravity app's skills are counted
+177c3fc5069f6f12e0b633b56d35040f7c5b634d	provider: a relay key's read group rate takes a factor of its own (@YIXIE233 on X)
+ed1d83a5b0d61330057d206cf65b9bfae4c057c9	zcode: the mover's min is 0.1.69, whose daily claim still claims a plan that arrives after the day's claim (aaron0x10 on X)
+1f5cd71d92ff010e4185bac94fb8cb707bea3ec8	gateway: /responses/compact on a ChatGPT or Copilot account goes as Codex's compaction_trigger (#7285)
+7a4c0bac90f8775481b0ee239c6fab265f53d30a	provider: a relay's group rates are read every N hours the user sets (@YIXIE233 on X)
+0262a847c674ba56ed2bc9f5da299a04e097ef83	gateway: a Remote magpie lists Claude subscription and plugin search models as searching natively (#7475)
+3bf298e70a5949c146d18a8f595ed89f5601b68f	site: WandAPI renewed, in-app seat runs to 12-25
+c110e448cf56c9d570d9a190928df22a9d77285c	routing: every group row's name, logos and Edit at one x, logos on the name's top
+2bb010ad1467c91c6dd506fd4bbdf9e739f215c8	routing: a classifier's intent holds when its effort answer fails
+31f3bbff5c93af2825b692b7f798306a099ab1ed	library: each of the Library's tabs can be hidden, from Plugins › Built-in
+e09b5942a840925bb0e891dcc5555a747707fd6e	provider: warm up an agy CLI account's windows as each pool resets
+ca26f39b82bf15bebf16233dd7721211977d9508	claude: a turn after a cancelled one goes on in its run, past Claude Code's "No response requested." (#3808)
+22419f3677f33637b7879d2700f9f581e744ed72	remote: a Tailscale name opens over plain http (@baysonfox on X)
+720c0064f8ad8c4225ae22543e4fb85bd34fe546	chatgpt-api: signing in again goes with the client OpenAI issued the account
+2685e01add4e30d32991a12631b202da0393fa39	nix: a magpie from Nix's store names its profile's link and leaves updating to Nix
+270235adbb44a9a3d0c195c87388ab77ed4b43dc	signin: a proxy picked for a second workspace of one email is that account's (@zzstar101 on X)
+b1166854a78bbb403f4c7febf75646604862cd6e	agent: Vibe Desktop alone lists Mistral Vibe, and a new chat there takes magpie's model
+700f4127e8044ac6dfbb0e0cc937e91c59a601ac	library: the ja "Gets copies" reason names {agents} once, as en does (#7144)
+8e24a4a0ac54da71504cb18e4ece9db971fc87f4	provider: Volcengine's Agent Plan lists doubao-seedream-5.5 and doubao-seedance-2.5-flash
+6a35288e62258b2b4b27c45350e77b0e0983c5ab	switch: a Claude account /usage can't read that Claude Code was refused on is moved off
+e71da4c0baba800d58dd4855d32715b8d210b9d9	library: a project skill ticked for Antigravity is a copy on every system (#7506)
+834415c80979972e8c85d05142200190521d83dd	switch: a Claude spare with a days-old reading, or one Claude Code said is out, is not moved onto
+235f50a7a83269ff3411265fbdc4db4af161d812	usage: a Claude Code /usage read runs for 45s of its own, not to its refresh's 20s
+488e20ad921797d91b18812be30e0d2f407ea203	library: a subagent's effort, for Claude Code and Codex
+d78d651e9eeb4686acefd37ff62600b24d9a3dd6	routing: a plugin's account on its trial credits is weighed as having room
+01e13f0e0a70e00d0a92051d04db5d4a6ef0670d	usage: In says the whole prompt where the cache columns are left out
+cf9d2d57db397becc1496ea215a0927b30b0951a	usage: In's cell text stays the vendor's count, the whole prompt drawn after it
+7852d166a6ba560a626e30e4e8a3480ae4231ab6	gateway: Codex's next message after a turn that ended on its tool results begins a turn (zyh6036 on X)
+19c65e84fcf3026b08627cb3aa172ad87b9eb4cb	site: Sidrune AI's Global region without the $3 sign-up promo
+a6ef910ebc0eb51c5526a369b97a5fdca20257db	switch: a limit refusal in Claude Code's session keeps the account out till its reset
+c98c3df72bed31c98fac341a03791fdb9865d8b8	gateway: a Claude account the bridge is refused for its limit rests till Anthropic's reset, and the switch holds it out too
+9305d56f36a899869418b5acc1e0c5b2c1c63f53	pi: a System One classifier that takes images is registered with them (#7521)
+ec60d0c2604bdb18bc4b36840efbba5d513fe9a5	gui: Library's Claude plugins and Pi packages marks are one-ink, glyph-sized
+62852a53637c43ee1dbc004fa42aae03365143cb	library: room under the Skill and MCP routers, before the next card
+83e0b450af04eac7ab6e63e67f22844a5e264c5d	gui: under By weight the account Claude Code is signed in to reads Signed in, not First (Wing8Aqua on X)
+d182300d7d1b90b249a05334a4a94a0ebc602a76	gui: the own accent colour's plus is drawn at its circle's centre

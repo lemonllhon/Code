@@ -816,6 +816,7 @@ const zhCN: Record<string, string> = {
   "settings.oauth.copy.browser": "通过 {provider} 浏览器授权",
   "settings.oauth.copy.deviceBrowser": "通过 {provider} 设备码授权",
   "settings.oauth.copy.personalBrowser": "通过 {provider} 个人账号授权",
+  "settings.oauth.copy.enterpriseBrowser": "通过 {provider} 企业账号授权",
   "settings.oauth.copy.teamBrowser": "通过 {provider} 团队账号授权",
   "settings.oauth.copy.patAuthorization": "通过 {provider} PAT 授权",
   "settings.oauth.copy.cpaFile": "导入 Grok CPA 账号文件",

@@ -1,5 +1,24 @@
 # Fixed provider compatibility
 
+## Reviewed upgrade (2026-11-23)
+
+Six packages receive reviewed fixes: Antigravity CLI 0.1.95, Factory 0.1.49,
+Kiro 0.1.41, Trae 0.2.48, WorkBuddy 0.2.37 and ZCode 0.1.69. The manifest
+is authoritative for their distinct immutable revisions and original-byte hashes.
+Later Antigravity and Factory changes remain deferred where their credential,
+history or content transformations need independent Host compatibility evidence.
+
+The build copy retains one admitted attempt, Host-owned session identity and the
+existing proxy/permission boundaries. New agy refusal text becomes a proper error;
+Factory hashes the complete Host session key before upstream length clipping;
+Kiro's active bonus retains a finite execution limit; Trae preserves enterprise
+limits and incomplete-call truncation; WorkBuddy's Kimi placeholder is narrowly
+scoped; ZCode rechecks late plans without duplicate daily claims. Trae's personal
+and enterprise authorization labels stay distinct in the existing UI projection.
+No automatic updater, credential-copy fallback or identity rewrite is enabled.
+See `specs/oauth-provider-upgrade-2026-11-23.md` and
+`specs/upstream-absorption-2026-11-23-lcode.md` for scope and validation.
+
 ## Reviewed upgrade (2026-11-16)
 
 Fourteen existing packages use immutable per-package source at plugins

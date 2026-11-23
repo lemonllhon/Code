@@ -10,21 +10,22 @@ const revision = "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a";
 const novemberNextRevision = "f379bf907cc2226b9b04bfc1e33482fd64a0e619";
 const reviewedRevision = "b35d4b35b2446bd929896ddeb58f3cb299e9e2d1";
 const latestReviewedRevision = "89df5a62c5ab27b426e585eaa852a52f1316162d";
+const november23Revision = "18fa1467fe50d760133bc0955f3ff3dbec735688";
 const overrides = {
-  "agy-cli": { revision: latestReviewedRevision, version: "0.1.94" },
+  "agy-cli": { revision: "c18d87f7439cb9a62bbd93e338e7d06c428c1ade", version: "0.1.95" },
   cline: { revision: reviewedRevision, version: "0.1.15" },
   commandcode: { revision: reviewedRevision, version: "0.1.24" },
   cursor: { revision: reviewedRevision, version: "0.2.48" },
   devin: { revision: latestReviewedRevision, version: "0.1.45" },
-  factory: { revision: reviewedRevision, version: "0.1.47" },
+  factory: { revision: "ec1c675f72f885f99248e64fc731be52c420146a", version: "0.1.49" },
   grok: { revision: reviewedRevision, version: "0.2.7" },
-  kiro: { revision: reviewedRevision, version: "0.1.40" },
+  kiro: { revision: november23Revision, version: "0.1.41" },
   minimax: { revision: reviewedRevision, version: "0.2.9" },
   mimo: { revision: novemberNextRevision, version: "0.1.10" },
   qoder: { revision: latestReviewedRevision, version: "0.2.71" },
-  trae: { revision: latestReviewedRevision, version: "0.2.43" },
-  workbuddy: { revision: latestReviewedRevision, version: "0.2.36" },
-  zcode: { revision: latestReviewedRevision, version: "0.1.68" },
+  trae: { revision: november23Revision, version: "0.2.48" },
+  workbuddy: { revision: november23Revision, version: "0.2.37" },
+  zcode: { revision: november23Revision, version: "0.1.69" },
   zed: { revision: reviewedRevision, version: "0.1.19" },
   "zen-free": { revision: latestReviewedRevision, version: "0.1.28" },
 };

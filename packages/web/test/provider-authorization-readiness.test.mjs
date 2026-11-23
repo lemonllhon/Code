@@ -20,6 +20,8 @@ for (const id of [
   "zai",
   "qoder",
   "qoder-cn",
+  "trae-cn",
+  "trae-global",
 ]) {
   const channel = PROVIDER_AUTH_CHANNELS.find((channel) => channel.id === id);
   assert.ok(channel);
@@ -276,6 +278,31 @@ for (const [width, locale] of [
       }
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
+      for (const id of ["trae-cn", "trae-global"]) {
+        await page.getByTestId("oauth-channel-" + id).click();
+        dialog = page.getByRole("dialog");
+        await dialog.getByLabel(methodLabel, { exact: true }).click();
+        const enterprise = page.getByRole("option").filter({ hasText: /enterprise|企业/i });
+        assert.equal(await enterprise.count(), 1);
+        await page.screenshot({
+          path: fileURLToPath(new URL(`${id}-methods-${width}.png`, artifacts)),
+          fullPage: true,
+        });
+        await enterprise.click();
+        await dialog.getByRole("button", { name: startLabel, exact: true }).click();
+        await dialog.getByTestId("oauth-authorization-pending").waitFor();
+        const sent = await page.evaluate(() => window.__providerAccounts.starts.at(-1));
+        assert.equal(sent.channelId, id);
+        assert.equal(sent.methodId, "1");
+        await dialog
+          .getByRole("button", {
+            name: locale === "zh-CN" ? "取消授权" : "Cancel authorization",
+            exact: true,
+          })
+          .click();
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+      }
       for (const id of ["gemini", "grok", "bigmodel", "zai", "qoder", "qoder-cn"]) {
         await page.getByTestId("oauth-channel-" + id).click();
         dialog = page.getByRole("dialog");

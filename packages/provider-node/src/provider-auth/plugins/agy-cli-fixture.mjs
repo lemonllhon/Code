@@ -115,6 +115,14 @@ if (args.includes("--help")) {
         });
       }
       if (text.includes("fixture-wait")) return;
+      if (text.includes("fixture-disabled-new") || text.includes("fixture-capacity-busy")) {
+        const notice = text.includes("fixture-disabled-new")
+          ? "This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product."
+          : "Our servers are experiencing high traffic right now, please try again in a minute. (UNAVAILABLE (code 503): No capacity available for model fixture on the server)";
+        update("\n⚠ " + notice.slice(0, 25));
+        update(notice.slice(25) + "\n");
+        return send({ id, result: { stopReason: "end_turn" } });
+      }
       if (text.includes("fixture-empty")) return send({ id, result: { stopReason: "end_turn" } });
       if (text.includes("fixture-tool")) {
         const result = await control("tools/call", { name: "lookup", arguments: { value: 7 } });

@@ -67,12 +67,12 @@ test("ZCode and WorkBuddy use the November reviewed per-package source", async (
     await readFile(new URL("../vendor/manifest.json", import.meta.url), "utf8"),
   );
   const zcode = manifest.packages.find((p: { directory: string }) => p.directory === "zcode");
-  assert.equal(zcode.version, "0.1.68");
-  assert.equal(zcode.revision, "89df5a62c5ab27b426e585eaa852a52f1316162d");
+  assert.equal(zcode.version, "0.1.69");
+  assert.equal(zcode.revision, "18fa1467fe50d760133bc0955f3ff3dbec735688");
   const workbuddy = manifest.packages.find(
     (p: { directory: string }) => p.directory === "workbuddy",
   );
-  assert.equal(workbuddy.version, "0.2.36");
+  assert.equal(workbuddy.version, "0.2.37");
   assert.equal(workbuddy.revision, zcode.revision);
   assert.equal(manifest.revision, "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a");
   assert.deepEqual(
