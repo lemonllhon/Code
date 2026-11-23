@@ -233,6 +233,9 @@ export function createPluginMetadata(
     ...(author?.name ? { author: author.name } : {}),
     ...(author?.url ? { authorUrl: author.url } : {}),
     ...(homepage ? { homepage } : {}),
+    ...(loaded.manifest.icon === undefined
+      ? {}
+      : { iconPath: typeof loaded.manifest.icon === "string" ? loaded.manifest.icon : "" }),
     commandRootCount: component.commandRoots.length,
     // 详情 UI 过去靠 plugin.skillCount（权威计数）+ 一条 UI 侧 join（按 pluginName 过滤
     // skillsService 结果）拿名称，二者数据源分离。停用插件走 emptyComponents() 使 skillCount=0、

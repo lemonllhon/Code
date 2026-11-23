@@ -14,7 +14,10 @@ import {
   type LCodePluginsResolveSuggestedReferenceResult,
 } from "@lcode/shared";
 import type { PluginReferenceCatalogEntry } from "@lcode/contracts";
+import { readPluginPackageIcon } from "@lcode/adapters/plugins";
 import { buildPluginReferenceCatalog } from "@lcode/core";
+import { getLCodePluginsCatalog } from "../app/plugin-catalog.js";
+import type { LCodePluginsOverviewData } from "../app/plugin-management-types.js";
 import {
   getLCodePluginsOverview,
   resolveLCodePlugins,
@@ -25,6 +28,7 @@ import {
   requireSession,
   type LCodeProtocolAgentServerContext,
 } from "./server-types.js";
+import { resolvePluginListingIcon } from "./plugin-display-icons.js";
 
 // Picker 权威：带 sessionId → 该 Session 创建时冻结的 identity catalog（session-owned）；
 // 不带 → workspace 当前 catalog（新建草稿）。session 不存在时按协议错误 fail closed，
@@ -35,28 +39,31 @@ export async function getPluginReferenceCatalog(
   includeCategory = false,
 ): Promise<LCodePluginsReferenceCatalogResult> {
   const params = parseParams(lcodePluginsReferenceCatalogParamsSchema, rawParams);
-  if (params.sessionId) {
-    const record = requireSession(context, params.sessionId);
-    const displayByPluginId = resolveReferenceListingDisplayByPluginId(
-      params.workspace.workspacePath,
-    );
-    return {
-      authority: "session",
-      plugins: record.app
-        .getPluginReferenceCatalog()
-        .plugins.map((entry) => toReferenceCatalogEntry(entry, displayByPluginId, includeCategory)),
-    };
-  }
-  const outcome = resolveLCodePlugins({
+  const session = params.sessionId ? requireSession(context, params.sessionId) : undefined;
+  const { overview, marketplaceIconRoots, plugins } = getLCodePluginsCatalog({
+    env: context.deps?.env,
     workingDirectory: params.workspace.workspacePath,
   });
-  const displayByPluginId = resolveReferenceListingDisplayByPluginId(
-    params.workspace.workspacePath,
-  );
+  const displayByPluginId = resolveReferenceListingDisplayByPluginId(overview);
+  const packageById = new Map(plugins.map((plugin) => [plugin.id, plugin]));
+  const catalog = session?.app.getPluginReferenceCatalog() ?? buildPluginReferenceCatalog(plugins);
   return {
-    authority: "workspace",
-    plugins: buildPluginReferenceCatalog(outcome.plugins).plugins.map((entry) =>
-      toReferenceCatalogEntry(entry, displayByPluginId, includeCategory),
+    authority: session ? "session" : "workspace",
+    plugins: await Promise.all(
+      catalog.plugins.map(async (entry) => {
+        const pluginId = canonicalizeLCodePluginId(entry.pluginId);
+        const display = displayByPluginId.get(pluginId);
+        const installed = packageById.get(pluginId);
+        const packageIcon =
+          installed && (await readPluginPackageIcon(installed.rootPath, installed.iconPath));
+        const icon =
+          packageIcon ??
+          (await resolvePluginListingIcon(
+            display?.icon,
+            marketplaceIconRoots.get(entry.marketplace),
+          ));
+        return toReferenceCatalogEntry(entry, display, icon, includeCategory);
+      }),
     ),
   };
 }
@@ -111,8 +118,11 @@ export async function resolveSuggestedPluginReference(
   const resolveIcon = () => {
     // 图标只来自目标 Host 已缓存的官方 listing，并随可信解析一次返回；UI 不再为它读取
     // workspace referenceCatalog。overview 不等待网络，缺失时按无图标降级。
-    displayByPluginId ??= resolveReferenceListingDisplayByPluginId(workingDirectory);
-    return displayByPluginId.get(stableId)?.icon;
+    displayByPluginId ??= resolveReferenceListingDisplayByPluginId(
+      getLCodePluginsOverview({ workingDirectory }),
+    );
+    const icon = displayByPluginId.get(stableId)?.icon;
+    return icon?.startsWith("https://") ? icon : undefined;
   };
   const toResult = (entry: PluginReferenceCatalogEntry) => {
     const icon = resolveIcon();
@@ -223,9 +233,7 @@ export async function resolveSuggestedPluginReference(
 
 /**
  * icon/displayName(I18n) 是目标 Host Marketplace listing 的可变展示投影，不属于冻结
- * Session 身份。根因：商店 listing 才是原始图标/本地化显示名的事实源，plugin
- * manifest/runtime metadata 不携带它们。workingDirectory 只用于沿既有 Host/config
- * 边界定位数据；这里按 stable ID join，只用于 Picker/chip 展示与搜索，
+ * Session 身份。这里按 stable ID 关联商店展示数据，只用于 Picker/chip 展示与搜索，
  * reminder 仍只消费 core identity catalog。
  */
 interface PluginReferenceListingDisplay {
@@ -238,9 +246,8 @@ interface PluginReferenceListingDisplay {
 }
 
 function resolveReferenceListingDisplayByPluginId(
-  workspacePath: string,
+  overview: LCodePluginsOverviewData,
 ): Map<string, PluginReferenceListingDisplay> {
-  const overview = getLCodePluginsOverview({ workingDirectory: workspacePath });
   const displayByPluginId = new Map<string, PluginReferenceListingDisplay>();
   for (const plugin of [
     ...overview.availablePlugins,
@@ -272,17 +279,17 @@ function resolveReferenceListingDisplayByPluginId(
 // icon/displayName(I18n)/description(I18n) 仅供展示，不改变 identifiers-only reminder 契约。
 function toReferenceCatalogEntry(
   entry: PluginReferenceCatalogEntry,
-  displayByPluginId: ReadonlyMap<string, PluginReferenceListingDisplay>,
+  display: PluginReferenceListingDisplay | undefined,
+  icon: string | undefined,
   includeCategory = false,
 ): LCodePluginReferenceCatalogEntry {
   const pluginId = canonicalizeLCodePluginId(entry.pluginId);
-  const display = displayByPluginId.get(pluginId);
   return {
     ...(includeCategory ? { category: display?.category ?? "other" } : {}),
     pluginId,
     name: entry.name,
     marketplace: entry.marketplace,
-    ...(display?.icon ? { icon: display.icon } : {}),
+    ...(icon ? { icon } : {}),
     ...(display?.displayName ? { displayName: display.displayName } : {}),
     ...(display?.displayNameI18n ? { displayNameI18n: display.displayNameI18n } : {}),
     ...(display?.description ? { description: display.description } : {}),

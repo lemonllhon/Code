@@ -331,6 +331,8 @@ export async function dispatchRequest(host: ProtocolDispatchHost, request: LCode
       return await listMcpServers(host.context, request.params);
     case lcodeProtocolMethods.pluginsList:
       return await listPlugins(host.context, request.params);
+    case lcodeProtocolMethods.pluginsListWithIcons:
+      return await listPlugins(host.context, request.params, true);
     case lcodeProtocolMethods.pluginsReferenceCatalogWithCategory:
       return await getPluginReferenceCatalog(host.context, request.params, true);
     case lcodeProtocolMethods.pluginsReferenceCatalog:

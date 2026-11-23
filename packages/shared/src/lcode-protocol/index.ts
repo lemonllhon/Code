@@ -6,6 +6,7 @@ import {
 import { providerExecutionPolicySchema } from "../provider-execution-policy.js";
 import { legacySessionRecoveryPlanSchema } from "../legacy-session-recovery.js";
 import { capabilityExposureModeSchema } from "../capabilityExposure.js";
+import { isPluginIconDataUrl } from "../plugin-icon.js";
 import {
   COMPOSER_PREDICTION_QUERY_SOURCE,
   composerPredictionRequestSchema,
@@ -2801,6 +2802,8 @@ export const lcodePluginInfoSchema = z
     author: z.string().optional(),
     authorUrl: z.string().optional(),
     homepage: z.string().optional(),
+    // 仅 plugins/listWithIcons 投影经 Host 读取的包内资源。
+    packageIcon: z.string().refine(isPluginIconDataUrl).optional(),
     skillCount: z.number().int().nonnegative().optional(),
     skillRootCount: z.number().int().nonnegative(),
     commandRootCount: z.number().int().nonnegative(),
@@ -3832,6 +3835,7 @@ export const lcodeProtocolMethods = {
   providerTestModelConnectivity: "provider/testModelConnectivity",
   mcpList: "mcp/list",
   pluginsList: "plugins/list",
+  pluginsListWithIcons: "plugins/listWithIcons",
   pluginsReferenceCatalog: "plugins/referenceCatalog",
   pluginsReferenceCatalogWithCategory: "plugins/referenceCatalogWithCategory",
   skillsReferenceCatalog: "skills/referenceCatalog",

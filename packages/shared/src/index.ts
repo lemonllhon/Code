@@ -341,6 +341,7 @@ export { bashOutputDisplaySchema } from "./bash-output-display.js";
 
 export * from "./localTtft.js";
 export * from "./pluginStoreOrder.js";
+export * from "./plugin-icon.js";
 export * from "./clientConfig.js";
 export * from "./pluginStoreOrdering.js";
 export * from "./session-debug.js";

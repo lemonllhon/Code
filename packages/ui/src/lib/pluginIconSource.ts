@@ -18,6 +18,7 @@ import {
   LCODE_GUIDE_PLUGIN_ID,
   LCODE_PLUGIN_CREATOR_ID,
   LCODE_SKILL_CREATOR_ID,
+  isPluginIconDataUrl,
 } from "@lcode/shared";
 
 const OFFICIAL_PLUGIN_ICON_BY_ID: Readonly<Record<string, string>> = {
@@ -47,10 +48,14 @@ export function resolvePluginIconSource(
     const bundledIcon = OFFICIAL_PLUGIN_ICON_BY_ID[canonicalizeLCodePluginId(pluginId)];
     if (bundledIcon) return bundledIcon;
   }
-  return isTrustedImageUrl(icon) ? icon : undefined;
+  return isTrustedImageUrl(icon) || isPluginIconDataUrl(icon) ? icon : undefined;
 }
 
-/** Session 投影已完成身份匹配；仅放行固定打包资源，不放宽任意本地 URL。 */
+/** Session 投影已完成身份匹配；图标只在图片上下文渲染。 */
 export function isTrustedPluginIconSource(icon: string | undefined): icon is string {
-  return Boolean(icon && TRUSTED_BUNDLED_PLUGIN_ICONS.has(icon)) || isTrustedImageUrl(icon);
+  return (
+    Boolean(icon && TRUSTED_BUNDLED_PLUGIN_ICONS.has(icon)) ||
+    isTrustedImageUrl(icon) ||
+    isPluginIconDataUrl(icon)
+  );
 }

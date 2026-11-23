@@ -32,7 +32,6 @@ import {
   addLCodePluginMarketplace,
   configureLCodePlugin,
   describeLCodePlugin,
-  getLCodePluginsOverview,
   installLCodeMarketplacePlugin,
   removeLCodePluginMarketplace,
   resolveLCodePlugins,
@@ -44,7 +43,9 @@ import {
   validateLCodePlugin,
 } from "../plugins.js";
 
-import { listInstalledPluginRecords } from "@lcode/adapters/plugins";
+import { listInstalledPluginRecords, readPluginPackageIcon } from "@lcode/adapters/plugins";
+import { getLCodePluginsCatalog } from "../app/plugin-catalog.js";
+import { projectPluginListingIcon } from "./plugin-display-icons.js";
 
 import { withPluginStorageLock } from "../lib/plugin-storage-lock.js";
 
@@ -81,6 +82,7 @@ function createPluginConfigView(
 export async function listPlugins(
   context: LCodeProtocolAgentServerContext,
   rawParams: unknown,
+  includeIcons = false,
 ): Promise<LCodePluginsListResult> {
   const params = parseParams(lcodePluginsListParamsSchema, rawParams);
   const configResult = createPluginConfigView(
@@ -93,7 +95,15 @@ export async function listPlugins(
     logger: context.logger,
     workingDirectory: params.workspace.workspacePath,
   });
-  const plugins = outcome.plugins.map((plugin) => toPluginInfo(plugin, configResult));
+  const plugins = await Promise.all(
+    outcome.plugins.map(async (plugin) => {
+      const info = toPluginInfo(plugin, configResult);
+      const packageIcon = includeIcons
+        ? await readPluginPackageIcon(plugin.rootPath, plugin.iconPath)
+        : undefined;
+      return packageIcon ? { ...info, packageIcon } : info;
+    }),
+  );
   return {
     plugins: [
       ...plugins,
@@ -136,7 +146,7 @@ export async function getPluginsOverview(
   rawParams: unknown,
 ): Promise<LCodePluginsOverviewResult> {
   const params = parseParams(lcodePluginsOverviewParamsSchema, rawParams);
-  const overview = getLCodePluginsOverview({
+  const { overview, marketplaceIconRoots } = getLCodePluginsCatalog({
     configResult: createPluginConfigView(
       context,
       params.workspace.workspacePath,
@@ -145,11 +155,30 @@ export async function getPluginsOverview(
     logger: context.logger,
     workingDirectory: params.workspace.workspacePath,
   });
+  const availablePlugins = await Promise.all(
+    overview.availablePlugins.map(async (plugin) => {
+      const listing = await projectPluginListingIcon(
+        plugin.listing,
+        marketplaceIconRoots.get(plugin.marketplace),
+      );
+      return toAvailablePluginSummary({ ...plugin, listing });
+    }),
+  );
+  const listingByPluginId = new Map(availablePlugins.map((plugin) => [plugin.id, plugin.listing]));
   return {
     marketplaces: overview.marketplaces.map(toMarketplaceSummary),
-    availablePlugins: overview.availablePlugins.map(toAvailablePluginSummary),
-    installedPlugins: overview.installedPlugins.map(toInstalledPluginSummary),
-    restorableBuiltins: overview.restorableBuiltins.map(toAvailablePluginSummary),
+    availablePlugins,
+    installedPlugins: overview.installedPlugins.map((plugin) =>
+      toInstalledPluginSummary({ ...plugin, listing: listingByPluginId.get(plugin.id) }),
+    ),
+    restorableBuiltins: await Promise.all(
+      overview.restorableBuiltins.map(async (plugin) =>
+        toAvailablePluginSummary({
+          ...plugin,
+          listing: await projectPluginListingIcon(plugin.listing),
+        }),
+      ),
+    ),
     diagnostics: overview.diagnostics.map(toPluginDiagnostic),
     capability: { supported: true },
   };

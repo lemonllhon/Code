@@ -239,6 +239,9 @@ export function buildStoreItems(input: {
 
   for (const summary of input.availablePlugins) {
     const info = infoById.get(summary.id);
+    const listing = info?.packageIcon
+      ? { ...summary.listing, icon: info.packageIcon }
+      : summary.listing;
     items.set(summary.id, {
       id: summary.id,
       name: summary.name,
@@ -247,7 +250,7 @@ export function buildStoreItems(input: {
         info?.packageStatus === "missing" ? false : summary.installed || info !== undefined,
       restorable: false,
       orphaned: false,
-      ...(summary.listing ? { listing: summary.listing } : {}),
+      ...(listing ? { listing } : {}),
       summary,
       ...(info ? { info } : {}),
       ...(metaById.get(summary.id) ? { installedMeta: metaById.get(summary.id) } : {}),
@@ -303,6 +306,7 @@ export function buildStoreItems(input: {
         info.source === "cache" &&
         !marketplaceIds.has(info.marketplace),
       info,
+      ...(info.packageIcon ? { listing: { icon: info.packageIcon } } : {}),
       ...(metaById.get(info.id) ? { installedMeta: metaById.get(info.id) } : {}),
     });
   }

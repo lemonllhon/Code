@@ -3,7 +3,7 @@ import { Blocks } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
 import { resolvePluginIconSource } from "@/lib/pluginIconSource.js";
 
-/** Plugin 原始图标；支持官方内置图标与 HTTPS，缺失或失败时使用调用方兜底，默认回退 Blocks。 */
+/** 官方随包资源、宿主投影或 HTTPS 图标，缺失或失败时使用调用方兜底。 */
 export function PluginIcon({
   src,
   pluginId,
@@ -17,9 +17,10 @@ export function PluginIcon({
   iconClassName?: string;
   fallbackIcon?: ReactNode;
 }) {
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string>();
   const resolvedSrc = resolvePluginIconSource(pluginId, src);
-  const showImage = Boolean(resolvedSrc) && !imageFailed;
+  // 更新或安装可能替换之前加载失败的图标；失败只关联原来的图源。
+  const showImage = Boolean(resolvedSrc) && failedSrc !== resolvedSrc;
   return (
     <span
       aria-hidden="true"
@@ -31,11 +32,12 @@ export function PluginIcon({
     >
       {showImage ? (
         <img
+          key={resolvedSrc}
           src={resolvedSrc}
           alt=""
           draggable={false}
           className="h-2/3 w-2/3 object-contain"
-          onError={() => setImageFailed(true)}
+          onError={() => setFailedSrc(resolvedSrc)}
         />
       ) : fallbackIcon ? (
         fallbackIcon

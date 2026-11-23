@@ -4,6 +4,7 @@ import {
   discoverNodePluginsSync,
   listInstalledPluginRecords,
   loadKnownMarketplacesSync,
+  loadMarketplaceCatalogSync,
   loadMarketplaceManifestSync,
   parseEntryStoreListing,
   readPluginSourceIdentityPin,
@@ -77,6 +78,10 @@ export function resolveLCodePlugins(options: ResolveLCodePluginsOptions = {}): P
 export function getLCodePluginsOverview(
   options: ResolveLCodePluginsOptions = {},
 ): LCodePluginsOverviewData {
+  return getLCodePluginsCatalog(options).overview;
+}
+
+export function getLCodePluginsCatalog(options: ResolveLCodePluginsOptions = {}) {
   const { configResult, pluginStorageRoot, workingDirectory } = resolvePluginContext(options);
   ensureDefaultPluginMarketplaces(pluginStorageRoot);
   const outcome = resolveLCodePlugins({
@@ -104,13 +109,22 @@ export function getLCodePluginsOverview(
     summary: LCodeMarketplaceSummaryData;
     entries: PluginMarketplaceEntry[];
   }> = [];
+  const marketplaceIconRoots = new Map<string, string>();
   for (const { record, useCachedManifest } of effectiveMarketplaces) {
     // Marketplace source 只来自 User/Host 配置。只有目标 Host 已经通过显式 refresh/install
     // 物化了同一 source 时，才读取 Host cache；同 id 不同 source 必须 fail closed，避免
     // 不同 Host 或旧配置误用错误的全局 marketplace 快照。
-    const manifest = useCachedManifest
-      ? loadMarketplaceManifestSync(pluginStorageRoot, record.id)
-      : null;
+    const catalog = useCachedManifest
+      ? loadMarketplaceCatalogSync(pluginStorageRoot, record.id)
+      : undefined;
+    const manifest = catalog?.manifest;
+    const source = record.source.source;
+    if (
+      catalog?.cacheRoot &&
+      (source === "file" || source === "directory" || source === "git" || source === "github")
+    ) {
+      marketplaceIconRoots.set(record.id, catalog.cacheRoot);
+    }
     catalogs.push({
       summary: toMarketplaceSummaryData(
         record,
@@ -164,7 +178,7 @@ export function getLCodePluginsOverview(
     };
   });
 
-  return {
+  const overview: LCodePluginsOverviewData = {
     marketplaces: catalogs.map((catalog) => catalog.summary),
     availablePlugins,
     installedPlugins: installed.map((record) => {
@@ -207,6 +221,7 @@ export function getLCodePluginsOverview(
       ),
     ],
   };
+  return { overview, marketplaceIconRoots, plugins: outcome.plugins };
 }
 
 export function listLCodePlugins(options: ListLCodePluginsOptions = {}): PluginLoadOutcome {

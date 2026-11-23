@@ -22,7 +22,7 @@ const newIcons = [
 ];
 
 test(
-  "内置图标随包加载，完整身份隔离，商店与引用在桌面/手机及七种主题中一致",
+  "内置与插件自带图标在桌面和手机正常加载，保留完整身份隔离与主题表现",
   { timeout: 60000 },
   async (t) => {
     const cache = join(desktopRoot, "node_modules/.cache");
@@ -43,6 +43,7 @@ test(
       import {PluginStoreAvatar} from ${source("settings/PluginStoreAvatar.tsx")};
       import {resolvePluginIconSource,isTrustedPluginIconSource} from ${source("lib/pluginIconSource.ts")};
       import {buildSessionPluginIconMap} from ${source("v4/pluginReferenceIconProjection.ts")};
+      import {buildStoreItems} from ${source("settings/pluginStoreListing.ts")};
       import {THEME_OPTIONS} from ${source("themeConfig.ts")};
       import {DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,LCODE_NODE_REPL_HOST_PLUGIN_ID,lcodePluginIdAliases} from '@lcode/shared';
       const names={'browser-use':'浏览器操作','computer-use':'电脑控制','skill-creator':'技能创建器','lcode-guide':'LCode 使用指南','lemon-workflow':'Lemon 工作流','lemon-video-studio':'Lemon 视频工坊','plugin-creator':'插件创建器','documents':'文档','pdf':'PDF','presentations':'演示文档','spreadsheets':'电子表格','image-search':'搜图'};
@@ -50,6 +51,21 @@ test(
       const sessionIcons=buildSessionPluginIconMap('session',rows.map(row=>({pluginId:row.id})));
       window.fixture={rows,resolvePluginIconSource,isTrustedPluginIconSource,lcodePluginIdAliases,sessionIcons,themes:THEME_OPTIONS.filter(t=>t.base!=='dynamic'),workspaceIcons:buildSessionPluginIconMap('workspace',rows.map(row=>({pluginId:row.id})))};
       createRoot(document.getElementById('root')).render(React.createElement('main',{className:'grid grid-cols-2 gap-4 p-6 sm:grid-cols-3 lg:grid-cols-6'},...rows.map(item=>React.createElement('article',{'data-plugin-id':item.id,key:item.id,className:'flex flex-col items-center gap-4 rounded-xl bg-card p-4'},React.createElement(PluginStoreAvatar,{item,className:'size-16'}),React.createElement('span',{className:'text-ui-base font-medium'},names[item.name]),React.createElement('div',{className:'flex items-center gap-3'},React.createElement(PluginStoreAvatar,{item,className:'size-9'}),React.createElement(PluginIcon,{pluginId:item.id,src:sessionIcons.get(item.id),className:'size-6'}))))));
+      const personalId='project-helper@fixture';
+      const svg='data:image/svg+xml;base64,'+btoa('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>');
+      const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jKZ0AAAAASUVORK5CYII=';
+      const catalog={marketplaces:[],marketplaceAvailabilityKnown:true,installedPlugins:[],restorableBuiltins:[],availablePlugins:[{id:personalId,name:'project-helper',marketplace:'fixture',installed:false,listing:{icon:svg}}]};
+      const [preview]=buildStoreItems({...catalog,plugins:[]});
+      const [installed]=buildStoreItems({...catalog,plugins:[{id:personalId,name:'project-helper',marketplace:'fixture',source:'cache',enabled:false,packageIcon:png}]});
+      const personalIcons=buildSessionPluginIconMap('session',[{pluginId:personalId,icon:png}]);
+      const personalRoot=createRoot(document.getElementById('personal'));
+      window.fixture.renderPersonal=(icon)=>personalRoot.render(React.createElement(React.Fragment,null,
+        React.createElement(PluginStoreAvatar,{item:preview,className:'size-9'}),
+        React.createElement(PluginStoreAvatar,{item:installed,className:'size-9'}),
+        React.createElement(PluginIcon,{src:personalIcons.get(personalId),className:'size-6'}),
+        React.createElement('span',{id:'updated'},React.createElement(PluginIcon,{src:icon,className:'size-6'}))));
+      window.fixture.renderPersonal('data:image/png;base64,'+btoa('invalid image'));
+      window.fixture.updatePersonal=()=>window.fixture.renderPersonal(svg);
     `,
       },
       outfile: join(directory, "fixture.js"),
@@ -63,7 +79,7 @@ test(
     });
     await writeFile(
       join(directory, "index.html"),
-      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="/@fs/${join(uiRoot, "src/styles.css").replaceAll("\\", "/")}"></head><body class="bg-background text-foreground"><div id="root"></div><script src="/fixture.js"></script></body></html>`,
+      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="stylesheet" href="/@fs/${join(uiRoot, "src/styles.css").replaceAll("\\", "/")}"></head><body class="bg-background text-foreground"><div id="root"></div><div id="personal"></div><script src="/fixture.js"></script></body></html>`,
     );
     server = await createServer({
       configFile: false,
@@ -90,6 +106,18 @@ test(
       });
       await page.goto(server.resolvedUrls.local[0]);
       await page.waitForFunction(() => window.fixture);
+      await page.waitForFunction(() => document.querySelector("#updated svg"));
+      await page.evaluate(() => window.fixture.updatePersonal());
+      await page.waitForFunction(() => {
+        const images = [...document.querySelectorAll("#personal img")];
+        return images.length === 4 && images.every((img) => img.complete && img.naturalWidth > 0);
+      });
+      assert.deepEqual(
+        await page
+          .locator("#personal img")
+          .evaluateAll((images) => images.map((img) => img.naturalWidth)),
+        [8, 1, 1, 8],
+      );
       const facts = await page.evaluate((names) => {
         const f = window.fixture;
         return {
@@ -111,6 +139,8 @@ test(
             "http://example.invalid/icon.svg",
             "javascript:alert(1)",
             "data:image/svg+xml,<svg/>",
+            "data:text/html;base64,PGh0bWw+",
+            "assets/custom.svg",
           ].some((src) => f.isTrustedPluginIconSource(src)),
           themes: f.themes,
         };
@@ -139,8 +169,10 @@ test(
         );
         await page.waitForFunction(
           () =>
-            document.images.length === 36 &&
-            [...document.images].every((img) => img.complete && img.naturalWidth > 0),
+            document.querySelectorAll("article img").length === 36 &&
+            [...document.querySelectorAll("article img")].every(
+              (img) => img.complete && img.naturalWidth > 0,
+            ),
         );
         assert.equal(await page.locator("article img").count(), 36);
         assert.equal(

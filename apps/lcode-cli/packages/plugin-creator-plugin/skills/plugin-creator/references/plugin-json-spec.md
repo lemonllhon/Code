@@ -9,7 +9,8 @@
   "description": "Review project changes with evidence",
   "author": { "name": "Lemon" },
   "skills": "./skills",
-  "commands": "./commands"
+  "commands": "./commands",
+  "icon": "assets/icon.svg"
 }
 ```
 
@@ -33,6 +34,11 @@ slug 使用较短 kebab-case；这不表示必须重命名已有的合法插件�
 资源路径必须位于插件内，包括链接解析后的真实路径。使用 `${LCODE_PLUGIN_ROOT}`
 指向不可变发布内容，`${LCODE_PLUGIN_DATA}` 指向可写数据，`${LCODE_PROJECT_DIR}`
 指向当前 workspace。不要把状态写进版本化 cache，也不手写机器的绝对安装根。
+
+`icon` 可选，表示相对插件包根目录的 SVG 或 PNG 文件（最多 128 KiB）。省略时依次
+查找包根目录的 `icon.svg`、`icon.png`。若需要安装前的市场预览，给 `marketplace.json`
+的插件条目添加 `"icon": "./project-helper/assets/icon.svg"`，以市场来源根目录为基准，
+与相对 `source` 同根。市场条目也支持 HTTPS 图标。
 
 MCP stdio 使用 command/args/env，HTTP/SSE 使用对应 type/url；参数保持数组，避免
 Shell 拼接。敏感配置不能通过删除 sensitive 标记或写进 URL/args 来绕过限制。

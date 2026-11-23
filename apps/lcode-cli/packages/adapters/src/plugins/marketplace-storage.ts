@@ -90,18 +90,27 @@ export function loadMarketplaceManifestSync(
   storageRoot: string,
   marketplace: string,
 ): PluginMarketplaceManifest | null {
+  return loadMarketplaceCatalogSync(storageRoot, marketplace).manifest;
+}
+
+export function loadMarketplaceCatalogSync(
+  storageRoot: string,
+  marketplace: string,
+): { manifest: PluginMarketplaceManifest | null; cacheRoot?: string } {
   if (
     marketplace === LCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID &&
     isLocalOfficialMarketplace(storageRoot)
   ) {
-    return parseMarketplaceManifest(loadLocalOfficialMarketplaceManifestSync(storageRoot));
+    return {
+      manifest: parseMarketplaceManifest(loadLocalOfficialMarketplaceManifestSync(storageRoot)),
+    };
   }
   const manifestPath = getMarketplaceManifestPath(storageRoot, marketplace);
   // 崩溃残留先恢复；若 writer 仍活跃，则在权威 known state 落盘前读 backup，
   // 落盘后读新 target，避免 overview 看见跨代 manifest/summary。
-  const readableDirectory = recoverAtomicTargetSync(dirname(manifestPath));
-  const parsed = readJsonFileSync(join(readableDirectory, basename(manifestPath)));
-  return parseMarketplaceManifest(parsed);
+  const cacheRoot = recoverAtomicTargetSync(dirname(manifestPath));
+  const parsed = readJsonFileSync(join(cacheRoot, basename(manifestPath)));
+  return { manifest: parseMarketplaceManifest(parsed), cacheRoot };
 }
 
 export async function stageMarketplaceDirectoryPlugins(

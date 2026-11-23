@@ -4096,19 +4096,32 @@ export function createLCodeAgentService(
         const client = await getPluginManagementClient();
         // plugins/list 只读取本地 plugin metadata，与 mcp/list 一样走默认协议超时，
         // 这样 stale client 能在合理时间内触发回收并重试，而不是被 5 分钟市场 I/O 超时拖住。
-        return client.request(
-          lcodeProtocolMethods.pluginsList,
-          {
-            workspace: buildWorkspaceRef(params),
-            ...(params.configScope ? { configScope: params.configScope } : {}),
-          },
-          lcodePluginsListResultSchema,
-        );
+        const request = {
+          workspace: buildWorkspaceRef(params),
+          ...(params.configScope ? { configScope: params.configScope } : {}),
+        };
+        try {
+          return await client.request(
+            lcodeProtocolMethods.pluginsListWithIcons,
+            request,
+            lcodePluginsListResultSchema,
+          );
+        } catch (error) {
+          if (!isProtocolMethodNotFoundError(error)) throw error;
+          return await client.request(
+            lcodeProtocolMethods.pluginsList,
+            request,
+            lcodePluginsListResultSchema,
+          );
+        }
       };
       try {
         return await requestPluginsList();
       } catch (error) {
-        if (!isProtocolRequestTimeout(error, lcodeProtocolMethods.pluginsList)) {
+        if (
+          !isProtocolRequestTimeout(error, lcodeProtocolMethods.pluginsListWithIcons) &&
+          !isProtocolRequestTimeout(error, lcodeProtocolMethods.pluginsList)
+        ) {
           throw error;
         }
         logger.warn(undefined, "插件列表请求超时，重启无响应 agent 后重试一次", {

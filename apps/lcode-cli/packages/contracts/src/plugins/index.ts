@@ -117,7 +117,7 @@ export interface PluginStoreListing {
   displayNameI18n?: Record<string, string>;
   /** 目录条目描述的多语言版本（description 本体已有独立字段）。 */
   descriptionI18n?: Record<string, string>;
-  /** icon 图片：https URL 或内置插件的本地资源路径。 */
+  /** icon 图片：HTTPS URL 或市场来源根目录内的相对路径。 */
   icon?: string;
   category?: string;
   author?: string;
@@ -147,6 +147,7 @@ export interface PluginManifest {
   description?: string;
   homepage?: string;
   hooks?: unknown;
+  icon?: unknown;
   keywords?: unknown;
   license?: string;
   lspServers?: unknown;
@@ -186,6 +187,8 @@ export interface PluginMetadata {
   enabled: boolean;
   /** manifest（plugin.json）homepage；商店信息缺失时作为详情页回退。 */
   homepage?: string;
+  /** 包根目录相对图标声明，供 Host 展示读取。 */
+  iconPath?: string;
   id: string;
   manifestPath: string;
   marketplace: string;
