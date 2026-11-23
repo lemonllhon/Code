@@ -25,6 +25,9 @@ export const XA11Y_PRODUCER_METHODS = Object.freeze([
 
 const METHOD_NAMES = new Set(XA11Y_PRODUCER_METHODS);
 const APP_REF_KEYS = ["name", "bundle_id", "pid", "window_id"];
+const MAX_WINDOWS_PID = 0x7fffffff;
+const APP_DISCOVERY_HINT =
+  "Call list_apps({}) in the current control desktop and use a fresh app_ref: { pid }.";
 const STRATEGIES = new Set(["auto", "a11y", "event"]);
 const RETURN_STATES = new Set(["none", "compact", "full"]);
 const DIRECTIONS = new Set(["up", "down", "left", "right"]);
@@ -251,6 +254,17 @@ function optionalAppRef(args) {
   return args.app_ref === undefined ? undefined : parseAppRef(args.app_ref);
 }
 
+function requiredDiscoveryAppRef(method, value) {
+  // list_windows 只接受指定应用；用空参数查应用时应走 list_apps。
+  if (!isPlainObject(value)) {
+    throw producerError(
+      "INVALID_REQUEST",
+      `${method} requires an app_ref object. ${APP_DISCOVERY_HINT}`,
+    );
+  }
+  return parseAppRef(value);
+}
+
 function parseReturnState(args) {
   return optionalEnum(args.return_state, RETURN_STATES, "none", "return_state");
 }
@@ -267,7 +281,7 @@ function parseParams(method, rawParams) {
       return {};
     case "list_windows":
       requireExactKeys(args, ["app_ref"], "params");
-      return { appRef: parseAppRef(args.app_ref) };
+      return { appRef: requiredDiscoveryAppRef(method, args.app_ref) };
     case "get_app_state":
       requireExactKeys(
         args,
@@ -275,7 +289,7 @@ function parseParams(method, rawParams) {
         "params",
       );
       return {
-        appRef: parseAppRef(args.app_ref),
+        appRef: requiredDiscoveryAppRef(method, args.app_ref),
         includeScreenshot: optionalBoolean(args.include_screenshot, false, "include_screenshot"),
         disableDiffing: optionalBoolean(args.disable_diffing, false, "disable_diffing"),
         treeShownToModel: optionalBoolean(args.tree_shown_to_model, true, "tree_shown_to_model"),
@@ -881,9 +895,11 @@ export function createXa11yProducer(options = {}) {
 
   function resolveUniqueApp(matches) {
     if (matches.length === 0) {
-      throw producerError("APP_NOT_FOUND", "application reference did not match a running app", {
-        retry: "reobserve",
-      });
+      throw producerError(
+        "APP_NOT_FOUND",
+        `The application reference did not resolve on the current control desktop. ${APP_DISCOVERY_HINT}`,
+        { retry: "reobserve" },
+      );
     }
     if (matches.length !== 1) {
       throw producerError("AMBIGUOUS_APP", "application reference matched more than one app", {
@@ -891,6 +907,19 @@ export function createXa11yProducer(options = {}) {
       });
     }
     return matches[0];
+  }
+
+  async function resolveWindowsAppByPid(ref) {
+    const { App } = await xa11y();
+    if (typeof App.byPid !== "function" || ref.pid > MAX_WINDOWS_PID) return undefined;
+    try {
+      const handle = await App.byPid(ref.pid, { timeout: 0 });
+      const record = appRecord(handle);
+      if (matchesAppRef(record, ref)) return { handle, record, attachedByPid: true };
+    } catch (error) {
+      if (error?.name !== "SelectorNotMatchedError") throw mapXa11yError(error, "INTERNAL");
+    }
+    return undefined;
   }
 
   function canLaunch(ref) {
@@ -911,10 +940,15 @@ export function createXa11yProducer(options = {}) {
       code === "LAUNCH_FAILED" ||
       code === "CONTROL_STOPPED"
     ) {
-      return producerError(code, error.message || "installed application launch failed", {
-        details: error.details,
-        retry: code === "CONTROL_STOPPED" ? "never" : "reobserve",
-      });
+      const message = error.message || "installed application launch failed";
+      return producerError(
+        code,
+        code === "APP_NOT_FOUND" ? `${message} ${APP_DISCOVERY_HINT}` : message,
+        {
+          details: error.details,
+          retry: code === "CONTROL_STOPPED" ? "never" : "reobserve",
+        },
+      );
     }
     return producerError("LAUNCH_FAILED", "installed application launch failed", {
       retry: "reobserve",
@@ -981,7 +1015,17 @@ export function createXa11yProducer(options = {}) {
   async function resolveApp(ref, allowLaunch = false) {
     const apps = await listAppHandles();
     const matches = apps.filter(({ record }) => matchesAppRef(record, ref));
-    if (matches.length > 0 || !allowLaunch) return resolveUniqueApp(matches);
+    if (matches.length > 0) return resolveUniqueApp(matches);
+    // Windows 的应用清单可能漏掉 UIA 能按 PID 附着的窗口。只在同一 provider 查一次，
+    // 显式 PID 匹配失败时不能再用名称或窗口标题改绑其它进程。
+    if (ref.pid !== undefined) {
+      if (platform === "win32" && !apps.some(({ record }) => record.pid === ref.pid)) {
+        const attached = await resolveWindowsAppByPid(ref);
+        if (attached) return attached;
+      }
+      return resolveUniqueApp(matches);
+    }
+    if (!allowLaunch) return resolveUniqueApp(matches);
 
     // Bug 根因：Windows live app 名仅含通用 launcher 后缀时，严格查询会把“已运行”
     // 误判成“未运行”并产生第二次启动副作用。先按平台规则做唯一 live 复核。
@@ -1296,8 +1340,23 @@ export function createXa11yProducer(options = {}) {
     return { kind: "coordinate", nativeTarget: desktop, snapshot, resolved };
   }
 
+  async function isVerifiedForeground(resolved) {
+    if (!resolved.window.record.focused) return false;
+    if (!resolved.app.attachedByPid) return resolved.app.record.active;
+    // App.byPid 无枚举生成的前台标记；事件输入仍要求窗口焦点与系统前台 PID 一致。
+    const { App } = await xa11y();
+    if (typeof App.foreground !== "function") return false;
+    try {
+      const foreground = await App.foreground({ timeout: 0 });
+      return readProperty(foreground, "pid") === resolved.app.record.pid;
+    } catch (error) {
+      if (error?.name === "SelectorNotMatchedError") return false;
+      throw mapXa11yError(error, "FOREGROUND_REQUIRED");
+    }
+  }
+
   async function ensureForeground(resolved) {
-    if (resolved.app.record.active && resolved.window.record.focused) return;
+    if (await isVerifiedForeground(resolved)) return;
     const ref = canonicalAppRef(resolved.app.record, resolved.window.record);
     if (!resolved.windowIdentityStable || ref.window_id === undefined) {
       throw producerError(
@@ -1330,7 +1389,7 @@ export function createXa11yProducer(options = {}) {
         { retry: "reobserve" },
       );
     }
-    if (!current.app.record.active || !current.window.record.focused) {
+    if (!(await isVerifiedForeground(current))) {
       throw producerError(
         "FOREGROUND_REQUIRED",
         "Target window is still not foreground after focus; select it manually before retrying input",

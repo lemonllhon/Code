@@ -113,6 +113,7 @@ const NEVER_RETRY_CODES = new Set([
   "NOT_SETTABLE",
   "NOT_SELECTABLE",
   "APP_NOT_FOUND",
+  "INVALID_APP",
   "AMBIGUOUS_APP",
   "LAUNCH_FAILED",
 ]);
@@ -421,8 +422,20 @@ function alternateAppRef(target, windowId) {
  */
 function isAppNotFound(result) {
   if (!result?.isError) return false;
+  const receipt = receiptOf(result);
+  if (receipt.action_sent === true || receipt.dispatch_status === "possibly_sent") return false;
   if (brokerErrorCodeOf(result) === "app_not_found") return true;
   return textBlocks(result).some((text) => /target app is not running/u.test(text));
+}
+
+function isUndispatchedAppLookupFailure(method, result) {
+  if ((method !== "get_app_state" && method !== "list_windows") || !result?.isError) return false;
+  const receipt = receiptOf(result);
+  return (
+    receipt.dispatch_status === "not_sent" &&
+    receipt.action_sent === false &&
+    (receipt.code === "app_not_found" || receipt.code === "invalid_request")
+  );
 }
 
 const DIRECTIONS = new Set(["up", "down", "left", "right", "u", "d", "l", "r"]);
@@ -963,7 +976,8 @@ export async function setupComputerUseRuntime({ globals }) {
       const result = await bridge.call(methodName, args ?? {});
       const notReady = notReadyEnvelopeOf(result);
       if (!notReady) {
-        projectToHost(globals, result);
+        // 发现失败可能在本 cell 内被捕获并恢复。提前投影会重复输出错误，还会把恢复后的 cell 标成失败。
+        if (!isUndispatchedAppLookupFailure(methodName, result)) projectToHost(globals, result);
         return result;
       }
       if (notReady.retryable !== true || attempt >= NOT_READY_MAX_ATTEMPTS - 1) {
@@ -1214,7 +1228,11 @@ export async function setupComputerUseRuntime({ globals }) {
     if (excluded.has(methodName)) continue;
     Object.defineProperty(computer, methodName, {
       enumerable: true,
-      value: async (args = {}) => unwrapEnvelope(await call(methodName, args)),
+      value: async (args = {}) => {
+        const result = await call(methodName, args);
+        if (isUndispatchedAppLookupFailure(methodName, result)) assertOk(methodName, result);
+        return unwrapEnvelope(result);
+      },
     });
   }
 

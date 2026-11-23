@@ -141,10 +141,8 @@ API above; reach for a tool only for what the API does not express.
 ## Tool arguments
 
 Every tool takes **one** arguments object; the names below are its keys, not
-positional parameters. Arguments are validated strictly — an undeclared key is
-refused with `unrecognized_keys`, and a missing required key reports
-`expected object, received undefined` for that field — so do not invent options
-and do not flatten a nested value into the top level:
+positional parameters. The Helper rejects unknown keys and reports missing or
+malformed required objects. Keep `app_ref` nested:
 
 ```js
 // right
@@ -152,7 +150,7 @@ await agent.computerUse.computer.get_app_state({
   app_ref: { bundle_id: "com.apple.Notes" },
   include_screenshot: true,
 });
-// wrong: `app_ref` is missing, so the union for it reports "received undefined"
+// wrong: `app_ref` is missing
 await agent.computerUse.computer.get_app_state({
   bundle_id: "com.apple.Notes",
   include_screenshot: true,
@@ -181,11 +179,18 @@ request_access({capabilities?})
 stop_computer_control({reason?})
 ```
 
-- `app_ref` — `{name: "Notes"}` for a display name, `{bundle_id:
-"com.apple.Notes"}` for an identifier, or `{pid: 1234}`. Add `window_id` to
-  bind a single window. A bare string is read as a **bundle id**, never as a
-  display name. On Windows a display name is the name the OS lists (the
-  Start-menu name), not a window title.
+- `app_ref` — `{ name: "Notes" }` for a display name,
+  `{ bundle_id: "com.apple.Notes" }` for an identifier, or `{ pid: 1234 }`.
+  Add `window_id` to bind a single window. Low-level methods require an object.
+  When the app is already open, call `list_apps({})`, then pass a PID from that
+  inventory to `list_windows({ app_ref: { pid } })`. The Windows Helper can
+  also look up an explicit PID directly in the UI Automation tree. A platform
+  process listing alone cannot confirm that the Helper can observe its window.
+- A pre-dispatch `app_not_found` or `invalid_request` from `list_windows` or
+  `get_app_state` throws `ComputerUseError`. Its `code`, `dispatchStatus` and
+  `actionSent` distinguish failed lookup from a possibly dispatched operation.
+  Refresh the inventory after a stale reference and correct invalid parameters
+  before calling again.
 - A Windows app may expose a localized window title and a different process/Start
   Apps name. When the live title is unique, the Helper binds that app before
   attempting a launch. Apps that expose only a custom-rendered surface may return

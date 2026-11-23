@@ -28,6 +28,7 @@ async function prepareDesktopStagingFixture(tempRepoRoot) {
   // 完整 staging 的输入来自同一仓库，不借用用户 cache 或空 manifest 补齐自研插件。
   for (const packageName of [
     "lemon-workflow-plugin",
+    "lemon-video-studio-plugin",
     "lcode-cua-plugin",
     "lcode-guide-plugin",
     "plugin-creator-plugin",

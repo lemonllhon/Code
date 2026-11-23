@@ -288,7 +288,12 @@ call. Arguments are strict: an undeclared key is refused. Each tool takes **one*
 arguments object — the names below are its keys, not positional parameters:
 `get_app_state({ app_ref: { bundle_id: "com.apple.Notes" }, include_screenshot: true })`.
 
-Name an app as the OS lists it (Windows: the Start-menu name, not a window title).
+Discover existing targets with `list_apps({})`. Pass a current PID from that
+list to `list_windows({ app_ref: { pid } })`, then use its `window_id` to
+bind a specific window. `list_windows({})` is invalid. A PID from system process
+tools can exist without a window on the Helper's current desktop. If a PID
+lookup fails, refresh the inventory and verify the target window is open on that
+desktop before binding again. Use an installed app name to request launch.
 Event input may focus the bound window as described above. Launching or restoring
 a window can also affect focus; prefer the accessibility tree when pixels are not
 needed.
@@ -315,8 +320,11 @@ request_access({capabilities?})
 stop_computer_control({reason?})
 ```
 
-Argument shapes: `app_ref` / `app` is an `AppRef`, but a bare string here is
-read as a bundle id, so pass `{name: "Notes"}` for a display name.
+Low-level `app_ref` must be an object such as `{ name: "Notes" }`,
+`{ bundle_id: "com.apple.Notes" }`, or `{ pid }`. The bound `getApp()` API also
+accepts a string. A pre-dispatch `app_not_found` or `invalid_request` in
+`get_app_state` or `list_windows` throws a `ComputerUseError`. Correct the
+reference or rediscover the target before another call.
 `scroll_direction` is `up|down|left|right`, `scroll_amount` is pages, `strategy`
 is `auto|a11y|event`, and `return_state` is `compact|full|none` to return the app
 state in the same call. For `target`, `text_range`, `modifiers` and the response

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { loadXa11y } from "./xa11y-native-loader.js";
 import { createXa11yProducer } from "./xa11y-producer.js";
 
 // 显式运行真实桌面验收；所有输入仅发送到本测试创建、按 PID/window_id 隔离的窗口。
@@ -57,6 +58,23 @@ app.on('window-all-closed',()=>app.quit());`,
     assert.ok(Number.isSafeInteger(window?.window_id));
     assert.equal(window.focused, false);
     const app_ref = { pid, window_id: window.window_id };
+    const xa11y = await loadXa11y();
+    const omittedFromInventory = createXa11yProducer({
+      loadXa11y: async () => ({
+        App: {
+          list: async () => (await xa11y.App.list()).filter((item) => item.pid !== pid),
+          byPid: (targetPid, options) => xa11y.App.byPid(targetPid, options),
+        },
+      }),
+    });
+    t.after(() => omittedFromInventory.dispose());
+    const attachedState = await omittedFromInventory.dispatch(
+      "get_app_state",
+      { app_ref },
+      context,
+    );
+    assert.equal(attachedState.app.pid, pid);
+    assert.equal(attachedState.window.window_id, window.window_id);
     const state = await producer.dispatch("get_app_state", { app_ref }, context);
     const field = state.elements.find((row) => row.name === "Fixture input" && row.editable);
     assert.ok(field, "native UIA must expose our editable fixture input");

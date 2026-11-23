@@ -706,6 +706,105 @@ test("only the initial get_app_state lookup may launch", async () => {
   assert.equal(launchCount, 0);
 });
 
+test("Windows can resolve the exact PID through xa11y when the app inventory omitted it", async () => {
+  const fixture = createFixture();
+  fixture.apps = [];
+  const lookups = [];
+  fixture.module.App.byPid = async (pid, options) => {
+    lookups.push({ pid, options });
+    return fixture.app;
+  };
+  const producer = fixture.createProducer({ platform: "win32" });
+  const windows = await producer.dispatch("list_windows", { app_ref: { pid: 42 } }, context());
+  assert.deepEqual(
+    windows.map((window) => window.window_id),
+    [7],
+  );
+  const state = await observe(producer);
+  assert.equal(state.app.pid, 42);
+  assert.equal(state.window.window_id, 7);
+  assert.deepEqual(
+    lookups,
+    Array.from({ length: 2 }, () => ({ pid: 42, options: { timeout: 0 } })),
+  );
+  await expectCode(
+    observe(producer, "session-a", { app_ref: appRef({ window_id: 99 }) }),
+    "STALE_STATE",
+  );
+  assert.deepEqual(fixture.log, []);
+});
+
+test("a stale PID cannot rebind another process by name or start an app", async () => {
+  const fixture = createFixture();
+  fixture.module.App.byPid = async () => fixture.app;
+  const producer = fixture.createProducer({
+    platform: "win32",
+    launcher: { launch: () => assert.fail("explicit PID must never launch") },
+  });
+  const app_ref = { pid: 77, name: "Notes" };
+  await assert.rejects(producer.dispatch("get_app_state", { app_ref }, context()), (error) => {
+    assert.equal(error.code, "APP_NOT_FOUND");
+    assert.match(error.message, /list_apps/u);
+    assert.equal(error.actionSent, false);
+    return true;
+  });
+  await expectCode(
+    observe(producer, "session-a", { app_ref: appRef({ name: "Other notes" }) }),
+    "APP_NOT_FOUND",
+  );
+  assert.deepEqual(fixture.log, []);
+});
+
+test("Windows direct lookup distinguishes no match from a provider permission error", async () => {
+  const fixture = createFixture();
+  fixture.apps = [];
+  const producer = fixture.createProducer({ platform: "win32" });
+  const list = () => producer.dispatch("list_windows", { app_ref: appRef() }, context());
+  fixture.module.App.byPid = async () => {
+    throw namedError("SelectorNotMatchedError", "missing");
+  };
+  await expectCode(list(), "APP_NOT_FOUND");
+  fixture.module.App.byPid = async () => {
+    throw namedError("PermissionDeniedError", "denied");
+  };
+  await expectCode(list(), "PERMISSION_DENIED");
+});
+
+test("Windows exact PID attachment still requires native foreground confirmation for input", async () => {
+  const fixture = createFixture();
+  fixture.apps = [];
+  fixture.app.isForeground = false;
+  fixture.module.App.byPid = async () => fixture.app;
+  let foregroundPid = 99;
+  fixture.module.App.foreground = async () => ({ pid: foregroundPid });
+  const producer = fixture.createProducer({ platform: "win32" });
+  await observe(producer);
+  const key = () => producer.dispatch("key", { text: "Enter", app_ref: appRef() }, context());
+  await expectCode(key(), "FOREGROUND_REQUIRED");
+  assert.equal(
+    fixture.log.some(([call]) => call === "input.press"),
+    false,
+  );
+  foregroundPid = 42;
+  await key();
+  assert.equal(fixture.log.filter(([call]) => call === "input.press").length, 1);
+});
+
+test("window lookup reports the missing app_ref and discovery step before native loading", async () => {
+  const fixture = createFixture();
+  const producer = fixture.createProducer();
+  for (const params of [{}, { app_ref: "Notes" }]) {
+    await assert.rejects(producer.dispatch("list_windows", params, context()), (error) => {
+      assert.equal(error.code, "INVALID_REQUEST");
+      assert.match(error.message, /list_apps\(\{\}\)/u);
+      assert.match(error.message, /app_ref: \{ pid \}/u);
+      assert.equal(error.actionSent, false);
+      return true;
+    });
+  }
+  assert.equal(fixture.loadCount, 0);
+});
+
 test("launch timeout is bounded, reported as APP_NOT_READY and does not poison later attempts", async () => {
   const fixture = createFixture();
   fixture.apps = [];
