@@ -11,8 +11,7 @@ import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 
 import { resolveInputCommandForAdmission } from "./v4-bridge-admission-input.js";
 import { resolveAdmissionProjectContext } from "./admission-project-context.js";
-import { createWorkspacePromptPolicyReader } from "./workspace-prompt-policy.js";
-import { originWorkspaceRef } from "./workspace.js";
+import { createSessionPromptPolicyReader } from "./workspace-prompt-policy.js";
 import { resolveSubmittedExecutionState } from "../lcode-protocol-v4/commands/handlers/session-flow.js";
 
 const PROJECT_PROMPT_SUBMISSIONS: ReadonlySet<CommandEnvelope["type"]> = new Set([
@@ -49,10 +48,7 @@ export function createV4AdmissionHost(
         (!record.taskType || record.taskType === "interactive" || record.taskType === "fork") &&
         PROJECT_PROMPT_SUBMISSIONS.has(envelope.type)
       ) {
-        const read = createWorkspacePromptPolicyReader(
-          originWorkspaceRef(record.workspace).workspaceKey,
-          context.deps.env,
-        );
+        const read = createSessionPromptPolicyReader(record.workspace, context.deps.env);
         if (read) {
           const modelSelection =
             input.modelSelection ?? resolveSubmittedExecutionState(record, {}).modelSelection;

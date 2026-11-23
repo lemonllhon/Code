@@ -20,12 +20,13 @@ import type {
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 import { createV4AdmissionHost } from "./v4-bridge-admission-host.js";
 
-test("V4 admission freezes project prompts for new sends and historical edits", async (t) => {
+test("V4 admission isolates same-source combination prompts for new sends and historical edits", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "v4-prompt-admission-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, "prompt-library.json");
   const replacement = join(directory, "replacement.json");
   const selection = { providerId: "fixture-oauth", modelId: "model-pro" };
+  const combination = "project-combination:fixture";
   const clientSnapshot = {
     planId: "plan",
     title: "Review",
@@ -34,6 +35,15 @@ test("V4 admission freezes project prompts for new sends and historical edits", 
     version: 1,
     content: "Old text",
     selection,
+  };
+  const basePlan: PromptLibrary["plans"][number] = {
+    id: "base-plan",
+    project: "origin",
+    promptId: "prompt",
+    title: "Review",
+    version: 1,
+    selection,
+    isDefault: false,
   };
   const library: PromptLibrary = {
     ...emptyPromptLibrary(),
@@ -52,13 +62,14 @@ test("V4 admission freezes project prompts for new sends and historical edits", 
     plans: [
       {
         id: "plan",
-        project: "origin",
+        project: combination,
         promptId: "prompt",
         title: "Review",
         version: null,
         selection,
         isDefault: false,
       },
+      basePlan,
     ],
     autoApplyDisabledProjects: ["origin"],
   };
@@ -90,6 +101,7 @@ test("V4 admission freezes project prompts for new sends and historical edits", 
       workspacePath: "worktree",
       workspaceKey: "worktree",
       originWorkspacePath: "origin",
+      projectCombinationId: combination,
     },
     traceContext: {},
     app: {
@@ -190,7 +202,10 @@ test("V4 admission freezes project prompts for new sends and historical edits", 
   assert.equal(edited.delivery.admitted, "queue");
   assert.equal(edited.promptInstruction?.content, "New text");
   assert.equal((await resubmit("editUserQuery", apiModel)).promptInstruction, undefined);
-  await writeFile(replacement, JSON.stringify({ ...library, revision: 3, plans: [] }));
+  await writeFile(
+    replacement,
+    JSON.stringify({ ...library, revision: 3, plans: [basePlan], autoApplyDisabledProjects: [] }),
+  );
   await rename(replacement, file);
   assert.equal((await submit("sendText", "after-removal", true)).promptInstruction, undefined);
   assert.equal((await resubmit("editUserQuery")).promptInstruction, undefined);

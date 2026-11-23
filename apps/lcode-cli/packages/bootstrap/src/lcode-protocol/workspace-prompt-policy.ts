@@ -5,12 +5,25 @@ import {
   LCODE_PROMPT_LIBRARY_FILE_ENV,
   promptLibrarySchema,
   readProjectPromptPolicy,
+  resolveProjectPromptKey,
+  type LCodeWorkspaceRef,
   type ModelSelection,
   type ProjectPromptPolicy,
   type PromptLibrary,
 } from "@lcode/shared";
+import { originWorkspaceRef } from "./workspace.js";
 
 let cached: { path: string; revision: string; library: PromptLibrary } | undefined;
+
+export function createSessionPromptPolicyReader(workspace: LCodeWorkspaceRef, env?: NodeJS.ProcessEnv) {
+  return createWorkspacePromptPolicyReader(
+    resolveProjectPromptKey(
+      originWorkspaceRef(workspace).workspaceKey,
+      workspace.projectCombinationId ?? workspace.executionSetRef?.projectId,
+    ),
+    env,
+  );
+}
 
 export function createWorkspacePromptPolicyReader(
   workspaceKey: string,

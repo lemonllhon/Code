@@ -35,12 +35,40 @@ const promptRunRenderer = `
   );
 `;
 
-export async function launchPromptManagementFixture(t, { promptRun = false } = {}) {
+export async function launchPromptManagementFixture(
+  t,
+  { promptRun = false, includeCombination = false } = {},
+) {
   const cache = join(desktopRoot, "node_modules/.cache");
   await mkdir(cache, { recursive: true });
   const directory = await mkdtemp(join(cache, "prompt-management-e2e-"));
   const project = join(directory, "project");
   const otherProject = join(directory, "other-project");
+  const combination = "project-combination:fixture";
+  const baseProject = {
+    id: "base",
+    name: "project",
+    primaryFolderPath: project,
+    sourceFolderPaths: [project],
+  };
+  const projectSettings = {
+    recentProjects: [project, otherProject],
+    ...(includeCombination && {
+      projectDefinitions: {
+        version: 1,
+        projects: [
+          baseProject,
+          {
+            ...baseProject,
+            id: combination,
+            name: "Project combination",
+            baseProjectId: baseProject.id,
+            sourceFolderPaths: [project, otherProject],
+          },
+        ],
+      },
+    }),
+  };
   const libraryPath = join(directory, "prompt-library.json");
   await mkdir(join(project, ".git"), { recursive: true });
   let electron, server;
@@ -125,7 +153,7 @@ export async function launchPromptManagementFixture(t, { promptRun = false } = {
         const pickerProject = new URLSearchParams(location.search).get("picker");
         const services = {
           fileService: window.promptFixture,
-          settingService: { get: async () => ({ recentProjects: ${JSON.stringify([project, otherProject])} }) },
+          settingService: { get: async () => (${JSON.stringify(projectSettings)}) },
           modelSelectionService: {
             onDidChange: () => ({ dispose() {} }),
             getView: async () => ({ revision: 1, providers: [
@@ -263,5 +291,5 @@ export async function launchPromptManagementFixture(t, { promptRun = false } = {
     }
     return picker;
   };
-  return { page, project, otherProject, libraryPath, errors, openPicker };
+  return { page, project, otherProject, combination, libraryPath, errors, openPicker };
 }

@@ -4,7 +4,7 @@ import { useSettings } from "@/hooks/useSettingService.js";
 import { useProjectNavigationActions } from "@/hooks/useProjectNavigationActions.js";
 import { useProjectDeletion } from "@/hooks/useProjectDeletion.js";
 import type { DesktopWorkspaceReconnect } from "@/hooks/windowWorkspaceReconnect.js";
-import { findProjectDefinition } from "@lcode/shared";
+import { findProjectDefinition, resolveProjectPromptKey } from "@lcode/shared";
 import { getProjectSourceKind } from "@/workspaceProjectMenu.js";
 import { ProjectSourceIcon } from "@/ProjectSourceIcon.js";
 import {
@@ -891,7 +891,10 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       <Item
         onSelect={() =>
           openPromptSettings(
-            tab.workspaceIdentity?.trim() || tab.workspacePath,
+            resolveProjectPromptKey(
+              tab.workspaceIdentity?.trim() || tab.workspacePath,
+              tab.localProjectId,
+            ),
             PROMPT_RULES_TARGET,
           )
         }

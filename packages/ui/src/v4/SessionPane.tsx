@@ -119,7 +119,7 @@ import {
 import type { ModelSelectionSource } from "@/v4/composer/V4ComposerToolbar.js";
 import { usePromptLibrary } from "@/hooks/usePromptLibrary.js";
 import { getPromptBoundModelValues } from "@/lib/modelSelectionGroups.js";
-import { readProjectPromptPolicy } from "@lcode/shared";
+import { readProjectPromptPolicy, resolveProjectPromptKey } from "@lcode/shared";
 import { formatModelChangeLabel } from "@/v4/composer/modelTriggerDisplay.js";
 import { resolveAppFollowupMode } from "@/v4/composer/followupModeSettings.js";
 import {
@@ -1236,6 +1236,12 @@ export function SessionPane({
       ),
   );
   const tabProjectId = workspaceTab?.kind === "workspace" ? workspaceTab.localProjectId : undefined;
+  const promptWorkspace =
+    snapshot?.sessionId === sessionId ? snapshot?.executionWorkspace : undefined;
+  const promptProjectId = sessionId
+    ? (promptWorkspace?.projectCombinationId ?? promptWorkspace?.executionSetRef?.projectId)
+    : tabProjectId;
+  const promptProjectKey = resolveProjectPromptKey(workspaceKey, promptProjectId);
   const draftScope = draftExecutionKey(workspaceKey, tabProjectId);
   const draftRootScopeId = composerDraftScopeId(tabProjectId);
   const autoGitDisplayScopeKey = JSON.stringify([
@@ -1498,8 +1504,8 @@ export function SessionPane({
     Boolean(fileService) && !readOnly && !selectionSideChat,
   );
   const promptBoundModelValues = useMemo(
-    () => getPromptBoundModelValues(promptLibrary, workspaceKey),
-    [promptLibrary, workspaceKey],
+    () => getPromptBoundModelValues(promptLibrary, promptProjectKey),
+    [promptLibrary, promptProjectKey],
   );
   const waitingForPromptLibrary =
     Boolean(fileService) &&
@@ -1537,11 +1543,17 @@ export function SessionPane({
     if (!submission || !promptLibrary) return submission;
     const { instruction } = readProjectPromptPolicy(
       promptLibrary,
-      workspaceKey,
+      promptProjectKey,
       submission.modelSelection,
     );
     return instruction ? { ...submission, promptInstruction: instruction } : submission;
-  }, [draftConfigRef, modelSelectionView, promptLibrary, waitingForPromptLibrary, workspaceKey]);
+  }, [
+    draftConfigRef,
+    modelSelectionView,
+    promptLibrary,
+    waitingForPromptLibrary,
+    promptProjectKey,
+  ]);
   const composerSubmissionReady = useMemo(
     () => createComposerSubmissionConfig(draftConfig, modelSelectionView) !== null,
     [draftConfig, modelSelectionView],

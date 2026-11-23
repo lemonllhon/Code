@@ -2,6 +2,7 @@ import { FileText, Library, ShieldCheck } from "lucide-react";
 import {
   buildRemoteEnvironmentKey,
   isRemoteWorkspaceIdentity,
+  resolveProjectPromptKey,
   type PromptLibraryChange,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
@@ -29,8 +30,10 @@ import { PromptProjectSettings } from "./PromptProjectSettings.js";
 const HOST_RULES = "host-rules";
 const MODEL_PROMPTS = "model-prompts";
 const LOCAL_ENVIRONMENT = "local";
-const projectKey = (project: SessionConfigurationProject) =>
+const workspaceKey = (project: SessionConfigurationProject) =>
   project.workspaceIdentity?.trim() || project.workspacePath;
+const projectKey = (project: SessionConfigurationProject) =>
+  resolveProjectPromptKey(workspaceKey(project), project.localProjectId);
 
 function environmentKey(project: SessionConfigurationProject) {
   if (project.remoteTarget) return buildRemoteEnvironmentKey(project.remoteTarget);
@@ -56,6 +59,11 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
   );
   const project = selected ?? environmentProjects[0];
   const selectedKey = project ? projectKey(project) : "";
+  const sharedRules =
+    project &&
+    allProjects.some(
+      (item) => projectKey(item) !== selectedKey && workspaceKey(item) === workspaceKey(project),
+    );
   const directory = (selected && target?.workingDirectory) || project?.workspacePath;
   const current = target?.promptId;
   const activeTab =
@@ -122,7 +130,12 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
 
   function openGenerator() {
     if (!project || directory !== project.workspacePath) return false;
-    if (!activate(project.workspacePath, { workspaceIdentity: project.workspaceIdentity })) {
+    if (
+      !activate(project.workspacePath, {
+        workspaceIdentity: project.workspaceIdentity,
+        localProjectId: project.localProjectId,
+      })
+    ) {
       addTab(project.workspacePath, {
         workspaceIdentity: project.workspaceIdentity,
         remoteSessionId: project.remoteSessionId,
@@ -233,6 +246,7 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
                   key={JSON.stringify([selectedKey, directory])}
                   service={remote ? projectResolution.services.fileService : host.fileService}
                   directory={directory}
+                  sharedRules={sharedRules}
                   openGenerator={directory === project.workspacePath ? openGenerator : undefined}
                 />
               ) : (

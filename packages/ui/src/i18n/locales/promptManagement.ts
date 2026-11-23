@@ -34,6 +34,7 @@ export const promptManagementZhCN = {
   "settings.prompts.deletePromptTitle": "删除「{name}」？",
   "settings.prompts.title": "提示词",
   "settings.prompts.projectRules": "项目指令",
+  "settings.prompts.sharedWorkspaceRules": "引用此目录的项目会共用这份 AGENTS.md。",
   "settings.prompts.personalRules": "个人规则",
   "settings.prompts.projectRulesHint":
     "AGENTS.md 提供项目常驻规则。模型提示词生效时，项目规则仍会加载，冲突时以项目规则为准。",
@@ -128,6 +129,8 @@ export const promptManagementEnUS = {
   "settings.prompts.deletePromptTitle": "Delete “{name}”?",
   "settings.prompts.title": "Prompts",
   "settings.prompts.projectRules": "Project instructions",
+  "settings.prompts.sharedWorkspaceRules":
+    "Projects that reference this folder share this AGENTS.md file.",
   "settings.prompts.personalRules": "Personal rules",
   "settings.prompts.projectRulesHint":
     "AGENTS.md supplies standing project rules. They stay in effect when a model prompt is applied and take precedence if the instructions conflict.",

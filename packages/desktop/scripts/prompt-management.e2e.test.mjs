@@ -5,13 +5,46 @@ import test from "node:test";
 import { launchPromptManagementFixture } from "./prompt-management-e2e-fixture.mjs";
 
 test(
+  "same-directory projects are independently selectable in prompt settings",
+  { timeout: 150_000 },
+  async (t) => {
+    const { page, project, combination } = await launchPromptManagementFixture(t, {
+      includeCombination: true,
+    });
+    await page.getByRole("tab", { name: "Project settings" }).click();
+    const projects = page.getByRole("combobox", { name: "Project", exact: true });
+    await projects
+      .locator("option")
+      .filter({ hasText: "Project combination" })
+      .waitFor({ state: "attached" });
+    await projects.selectOption(combination);
+    const autoApply = page.getByRole("switch", { name: "Automatically apply to running chats" });
+    await autoApply.click();
+    await page.waitForFunction(
+      async (key) =>
+        (await window.promptFixture.readPromptLibrary()).autoApplyDisabledProjects.includes(key),
+      combination,
+    );
+    await projects.selectOption(project);
+    assert.equal(await autoApply.getAttribute("aria-checked"), "true");
+    const instructions = page.getByRole("region", { name: "AGENTS.md" });
+    await instructions.getByText(join(project, "AGENTS.md"), { exact: true }).waitFor();
+    await projects.selectOption(combination);
+    assert.equal(await autoApply.getAttribute("aria-checked"), "false");
+    await instructions.getByText(join(project, "AGENTS.md"), { exact: true }).waitFor();
+  },
+);
+
+test(
   "prompt settings distinguish rules from model prompts and keep editor actions visible",
   {
     timeout: 150_000,
   },
   async (t) => {
-    const { page, project, otherProject, libraryPath, errors } =
-      await launchPromptManagementFixture(t);
+    const { page, project, combination, libraryPath, errors } = await launchPromptManagementFixture(
+      t,
+      { includeCombination: true },
+    );
     const rules = page.getByRole("tab", { name: "Project settings" });
     const prompts = page.getByRole("tab", { name: "Model prompts" });
     await rules.click();
@@ -123,8 +156,9 @@ test(
     });
     await form.getByRole("combobox", { name: "Model", exact: true }).selectOption("demo-model");
     await form.getByRole("combobox", { name: "Prompt version" }).selectOption("1");
-    const firstProject = form.getByRole("checkbox", { name: "project", exact: true });
-    const secondProject = form.getByRole("checkbox", { name: "other-project", exact: true });
+    const scope = form.getByRole("group", { name: "Projects", exact: true });
+    const firstProject = scope.getByRole("checkbox", { name: "project", exact: true });
+    const secondProject = scope.getByRole("checkbox", { name: "Project combination", exact: true });
     await firstProject.setChecked(true);
     await secondProject.setChecked(true);
     await page.mouse.click(4, 4);
@@ -143,7 +177,7 @@ test(
     const sharedPlans = JSON.parse(await readFile(libraryPath, "utf8")).plans;
     assert.deepEqual(
       new Set(sharedPlans.map((plan) => plan.project)),
-      new Set([project, otherProject]),
+      new Set([project, combination]),
     );
     assert.equal(new Set(sharedPlans.map((plan) => plan.promptId)).size, 1);
     await dialog.getByRole("button", { name: /Review.*Demo.*OAuth/ }).click();

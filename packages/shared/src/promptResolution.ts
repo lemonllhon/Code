@@ -1,4 +1,5 @@
 import type { ModelSelection } from "./model-selection.js";
+import { isProjectCombinationId } from "./localProjects.js";
 import type {
   ProjectPromptFallback,
   PromptEntry,
@@ -6,6 +7,11 @@ import type {
   PromptLibrary,
   PromptRunInstruction,
 } from "./promptManagement.js";
+
+/** 旧配置继续按工作区读取。同目录的组合使用独立身份，避免互相覆盖提示词策略。 */
+export function resolveProjectPromptKey(workspaceKey: string, projectId?: string): string {
+  return projectId && isProjectCombinationId(projectId) ? projectId : workspaceKey;
+}
 
 export function promptGroupKey(group: PromptGroup): string {
   return JSON.stringify([group.project ?? null, group.folders]);

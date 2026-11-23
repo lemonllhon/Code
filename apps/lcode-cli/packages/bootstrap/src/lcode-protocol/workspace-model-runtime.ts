@@ -22,7 +22,7 @@ import { createProviderRuntimeHeadersPort } from "./provider-runtime-headers.js"
 import { classifyModelConnectivityFailure } from "./connectivity-failure.js";
 import { originWorkspaceRef } from "./workspace.js";
 import { createProjectEnvironmentOverlayResolver } from "./project-environment-overlay.js";
-import { createWorkspacePromptPolicyReader } from "./workspace-prompt-policy.js";
+import { createSessionPromptPolicyReader } from "./workspace-prompt-policy.js";
 
 export async function readWorkspacePresentation(
   context: LCodeProtocolAgentServerContext,
@@ -125,8 +125,8 @@ export async function createWorkspaceLCodeApp(
     providerRuntimeHeadersPort,
     runtimeConfig: {
       ...options.runtimeConfig,
-      readProjectPromptPolicy: createWorkspacePromptPolicyReader(
-        originWorkspaceRef(workspace).workspaceKey,
+      readProjectPromptPolicy: createSessionPromptPolicyReader(
+        workspace,
         context.deps.env ?? process.env,
       ),
       // createLCodeApp 会把 workingDirectory 规范化为执行 cwd。把协议入口的

@@ -9,10 +9,12 @@ import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 export function PromptRuleEditor({
   service,
   directory,
+  sharedRules = false,
   openGenerator,
 }: {
   service: IFileService;
   directory?: string;
+  sharedRules?: boolean;
   openGenerator?: () => boolean;
 }) {
   const { intl } = useLCodeIntl();
@@ -79,6 +81,9 @@ export function PromptRuleEditor({
           <p className="text-ui-sm text-foreground-subtle">
             {t(directory ? "projectRulesHint" : "personalRulesHint")}
           </p>
+          {sharedRules && (
+            <p className="text-ui-sm text-foreground-subtle">{t("sharedWorkspaceRules")}</p>
+          )}
           {file && (
             <p className="wrap-anywhere text-ui-sm text-foreground-subtle font-mono">{file.path}</p>
           )}
