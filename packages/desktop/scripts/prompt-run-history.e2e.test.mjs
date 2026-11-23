@@ -33,10 +33,16 @@ test(
       state: "completedSuccess",
       startedAt: 1,
       endedAt: 2,
-      directoryInstructions: [{
-        directory: "/fixture/app", memberRoot: "/fixture/app", label: "App",
-        path: "/fixture/app/AGENTS.md", revision: "fixture-version-written", status: "loaded",
-      }],
+      directoryInstructions: [
+        {
+          directory: "/fixture/app",
+          memberRoot: "/fixture/app",
+          label: "App",
+          path: "/fixture/app/AGENTS.md",
+          revision: "fixture-version-written",
+          status: "loaded",
+        },
+      ],
     };
     const user = {
       ...turn,
