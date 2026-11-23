@@ -1,4 +1,6 @@
 import { ArchivedSidebarRow } from "@/WorkspaceSidebar/ArchivedSidebarRow.js";
+import { taskProjectOwner } from "@/WorkspaceSidebar/sidebarReferences.js";
+import type { SelectSidebarTask } from "@/app-shell/types.js";
 import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
 import { taskSidebarRef } from "@/lib/sidebarOrganization.js";
 import { useEffect, useMemo, useState } from "react";
@@ -40,11 +42,7 @@ export function WorkspaceArchivedTasksFlatSection({
   onDeleteActionChange?: (action: { run(): void; enabled: boolean } | null) => void;
   onRefreshActionChange?: (action: (() => Promise<void>) | null) => void;
   actionsContainer?: HTMLElement | null;
-  onSelectTask: (
-    targetWorkspacePath: string,
-    taskId: string,
-    targetWorkspaceIdentity?: string,
-  ) => void;
+  onSelectTask: SelectSidebarTask;
 }) {
   const { intl } = useLCodeIntl();
   const confirmDialog = useConfirmDialog();
@@ -230,7 +228,16 @@ export function WorkspaceArchivedTasksFlatSection({
               deleting={deletingTaskKeys.has(taskKey)}
               available={Boolean(workspaceServices)}
               sortBy={sortBy}
-              open={() => onSelectTask(task.workspacePath, task.taskId, task.workspaceIdentity)}
+              open={() =>
+                onSelectTask(
+                  task.workspacePath,
+                  task.taskId,
+                  task.workspaceIdentity,
+                  undefined,
+                  undefined,
+                  taskProjectOwner(task).localProjectId,
+                )
+              }
               restore={() => void restore()}
               remove={() => void remove()}
             />

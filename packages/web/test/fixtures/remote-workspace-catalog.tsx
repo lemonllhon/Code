@@ -59,9 +59,32 @@ const changes = {
 };
 const reads: string[] = [];
 const writes: string[] = [];
+const withCombination = new URLSearchParams(location.search).has("combination");
+const mainProject = {
+  id: "main",
+  name: "Main",
+  primaryFolderPath: "/same",
+  sourceFolderPaths: ["/same"],
+};
+const combination = {
+  ...mainProject,
+  id: "project-combination:fixture",
+  name: "Combination",
+  baseProjectId: mainProject.id,
+};
 const settings = appSettingsSchema.parse({
+  ...(withCombination && {
+    projectDefinitions: { version: 1, projects: [mainProject, combination] },
+  }),
   lastWorkspaceSession: [
-    { kind: "local", workspacePath: "/same" },
+    {
+      kind: "local",
+      workspacePath: "/same",
+      ...(withCombination && { localProjectId: mainProject.id }),
+    },
+    ...(withCombination
+      ? [{ kind: "local", workspacePath: "/same", localProjectId: combination.id }]
+      : []),
     ...catalog.map((entry) => ({
       kind: "remote",
       workspacePath: entry.scope.workspacePath,
@@ -235,6 +258,7 @@ Object.assign(window, {
 function Fixture() {
   const tabs = useTabStoreApi();
   const windowTabs = useTabStore((state) => state.tabs);
+  const active = useTabStore((state) => state.tabs.find((tab) => tab.id === state.activeTabId));
   const path = useTabStore((state) => state.activeWorkspacePath);
   const identity = useTabStore((state) => state.activeWorkspaceIdentity);
   const navigation = useRemoteBrowserNavigationPersistence({
@@ -259,6 +283,15 @@ function Fixture() {
   }, [lifecycle.hasCompletedFullRestore, path, navigation.beginRemembering]);
   return (
     <main className="p-4 text-ui-base">
+      {withCombination ? (
+        <>
+          <output data-testid="active-project">
+            {active?.kind === "workspace" ? active.localProjectId : active?.kind}
+          </output>
+          <button onClick={() => tabs.getState().openSettingsTab()}>打开设置</button>
+          <button onClick={() => tabs.getState().returnFromSettings()}>返回项目</button>
+        </>
+      ) : null}
       <output data-testid="active-identity">{identity ?? "local"}</output>
       <output data-testid="active-task">{workspace.activeTaskId ?? "draft"}</output>
       <div>
@@ -267,7 +300,11 @@ function Fixture() {
           .map((tab) => (
             <button
               key={tab.id}
-              data-testid={`project-${tab.remoteTarget?.kind ?? "local"}`}
+              data-testid={
+                tab.localProjectId === combination.id
+                  ? "project-combination"
+                  : `project-${tab.remoteTarget?.kind ?? "local"}`
+              }
               onClick={() => {
                 tabs.getState().activateTab(tab.id);
                 useLCodeSessionStore

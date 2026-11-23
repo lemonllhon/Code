@@ -4,6 +4,32 @@ import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "mobile reload remembers the actual same-path project tab and settings returns to it",
+  { timeout: 120_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/remote-workspace-catalog.html?combination`,
+    );
+    for (const [button, id] of [
+      ["project-combination", "project-combination:fixture"],
+      ["project-local", "main"],
+    ]) {
+      await page.getByTestId(button).click();
+      const active = page.getByTestId("active-project");
+      await active.getByText(id, { exact: true }).waitFor();
+      await page.getByRole("button", { name: "打开设置" }).click();
+      await active.getByText("settings", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "返回项目" }).click();
+      await active.getByText(id, { exact: true }).waitFor();
+      await page.reload();
+      await active.getByText(id, { exact: true }).waitFor({ timeout: 10000 });
+    }
+  },
+);
+
+test(
   "远控真实 hooks 展示同路径四类项目、工作树与分组，刷新和断线换代保持隔离",
   { timeout: 180_000 },
   async (t) => {

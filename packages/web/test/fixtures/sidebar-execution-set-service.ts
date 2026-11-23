@@ -13,6 +13,7 @@ export function sidebarExecutionSetFixture(
   identity: string | undefined,
   calls: Array<{ method: string; params: unknown }>,
   repositoryCount = 2,
+  projectId = identity ? "remote-project" : "project",
 ) {
   const id = identity ? "b".repeat(32) : "a".repeat(32);
   const sourcePaths = [
@@ -23,7 +24,7 @@ export function sidebarExecutionSetFixture(
   const scope = { workspacePath: origin, ...(identity ? { workspaceIdentity: identity } : {}) };
   const context = projectContextForDefinition(
     {
-      id: identity ? "remote-project" : "project",
+      id: projectId,
       name: identity ? "远程协作" : "前后端协作",
       primaryFolderPath: origin,
       sourceFolderPaths: sourcePaths,
@@ -253,8 +254,15 @@ export function installSidebarExecutionSets(
   calls: Array<{ method: string; params: unknown }>,
   enabled: boolean,
   repositoryCount = 2,
+  localProjectId?: string,
 ) {
-  const localSet = sidebarExecutionSetFixture(origin, undefined, calls, repositoryCount);
+  const localSet = sidebarExecutionSetFixture(
+    origin,
+    undefined,
+    calls,
+    repositoryCount,
+    localProjectId,
+  );
   const remoteSet = sidebarExecutionSetFixture(origin, identity, calls);
   if (!enabled) return { localSet, remoteSet, tasks };
   Object.assign(services, { projectExecutionSetService: localSet.service });

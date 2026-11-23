@@ -2,6 +2,7 @@ import { sidebarEntryKey, type SidebarEntryRef } from "@lcode/shared";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu.js";
 import { SidebarPlacementItems } from "@/WorkspaceSidebar/SidebarPlacementItems.js";
+import { taskProjectOwner } from "@/WorkspaceSidebar/sidebarReferences.js";
 import { SidebarEntryInteraction } from "@/WorkspaceSidebar/SidebarEntryInteraction.js";
 import { taskSidebarRef } from "@/lib/sidebarOrganization.js";
 import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
@@ -115,6 +116,12 @@ function areTaskListItemTaskFieldsEqual(left: LCodeTaskMeta, right: LCodeTaskMet
     left.taskId === right.taskId &&
     left.workspacePath === right.workspacePath &&
     left.workspaceIdentity === right.workspaceIdentity &&
+    // 项目归属更新不一定改变标题和时间，菜单也需要接收最新的组合和来源。
+    left.projectCombinationId === right.projectCombinationId &&
+    left.executionSetRef?.projectId === right.executionSetRef?.projectId &&
+    left.executionSetRef?.origin.workspacePath === right.executionSetRef?.origin.workspacePath &&
+    left.executionSetRef?.origin.workspaceIdentity ===
+      right.executionSetRef?.origin.workspaceIdentity &&
     // 工作树首次准备的绑定可能单独到达；漏比较该字段会让侧栏图标一直停留在原本地状态。
     left.executionBindingId === right.executionBindingId &&
     left.provider === right.provider &&
@@ -1049,6 +1056,7 @@ export function TaskListItemContextMenuContent({
       organizationMenu={
         <SidebarPlacementItems
           entry={taskSidebarRef(task)}
+          projectOwner={taskProjectOwner(task)}
           pinned={isPinned}
           Item={ContextMenuItem}
           Separator={ContextMenuSeparator}

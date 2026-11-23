@@ -21,6 +21,7 @@ import { useRemoteTimelineTaskStore } from "@/store/remoteTimelineTaskStore.js";
 import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { applyTaskQueryCacheMutation } from "@/store/taskQueryCacheStore.js";
+import { taskProjectOwner } from "@/WorkspaceSidebar/sidebarReferences.js";
 
 function buildTimelineItemKey(workspacePath: string, taskId: string, workspaceIdentity?: string) {
   return `${buildTaskWorkspaceKey(workspacePath, workspaceIdentity)}:${taskId}`;
@@ -77,6 +78,7 @@ export function WorkspaceTimelineTasksSection({
     taskId: string,
     targetWorkspaceIdentity?: string,
     expectedUnreadAt?: number,
+    localProjectId?: string,
   ) => void;
   taskFilter?: (task: LCodeTaskMeta) => boolean;
   buildGroups?: (tasks: LCodeTaskMeta[]) => SidebarTimelineGroup[];
@@ -294,7 +296,13 @@ export function WorkspaceTimelineTasksSection({
     if (!item) {
       return;
     }
-    onSelectTaskRef.current(item.workspacePath, item.taskId, item.workspaceIdentity, item.unreadAt);
+    onSelectTaskRef.current(
+      item.workspacePath,
+      item.taskId,
+      item.workspaceIdentity,
+      item.unreadAt,
+      taskProjectOwner(item).localProjectId,
+    );
   }, []);
   const archiveTimelineItemInline = useCallback(
     (event: ReactMouseEvent, itemKey: string) => {

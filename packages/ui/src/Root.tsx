@@ -524,8 +524,6 @@ function RootInner({
     services,
     tabStoreApi,
     addTab,
-    activeWorkspacePath,
-    activeWorkspaceIdentity,
     supportsSettings,
     allowOpenWorkspace,
     preferDirectoryBrowser: shouldPreferDirectoryBrowser,

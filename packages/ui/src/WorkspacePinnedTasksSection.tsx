@@ -18,6 +18,7 @@ import { applyTaskQueryCacheMutation } from "@/store/taskQueryCacheStore.js";
 import { TaskListRemoteSyncHint } from "@/TaskListRemoteSyncHint.js";
 import { useRemotePinnedTaskStore } from "@/store/remotePinnedTaskStore.js";
 import { useRemoteTimelineTaskStore } from "@/store/remoteTimelineTaskStore.js";
+import { taskProjectOwner } from "@/WorkspaceSidebar/sidebarReferences.js";
 import {
   getRemoteWorkspaceServicesForIdentity,
   useRemoteWorkspaceSessionStore,
@@ -71,6 +72,7 @@ export function WorkspacePinnedTasksSection({
     taskId: string,
     targetWorkspaceIdentity?: string,
     expectedUnreadAt?: number,
+    localProjectId?: string,
   ) => void;
   onOpenFileTree?: (target: {
     workspacePath: string;
@@ -233,7 +235,13 @@ export function WorkspacePinnedTasksSection({
     if (!item) {
       return;
     }
-    onSelectTaskRef.current(item.workspacePath, item.taskId, item.workspaceIdentity, item.unreadAt);
+    onSelectTaskRef.current(
+      item.workspacePath,
+      item.taskId,
+      item.workspaceIdentity,
+      item.unreadAt,
+      taskProjectOwner(item).localProjectId,
+    );
   }, []);
   const archivePinnedItemInline = useCallback(
     (event: ReactMouseEvent, itemKey: string) => {

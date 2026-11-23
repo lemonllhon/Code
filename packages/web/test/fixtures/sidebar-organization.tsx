@@ -121,6 +121,15 @@ if (params.has("implicit-project") && !localStorage.getItem("sidebar-fixture-pro
   settings.localProjects = [];
   tabs = tabs.map(({ localProjectId: _id, ...tab }) => tab);
 }
+const combinationOwner = params.get("combination-owner") ?? undefined;
+if (combinationOwner) {
+  tasks = tasks.map((task) =>
+    ["second", "pinned", "archived"].includes(task.taskId)
+      ? { ...task, projectCombinationId: combinationOwner }
+      : task,
+  );
+  bindings[0] = { ...bindings[0]!, projectId: combinationOwner };
+}
 const historyFixture = createHistoryRemovalFixture({
   enabled: savedHistory,
   settings,
@@ -312,6 +321,7 @@ const executionSetFixtures = installSidebarExecutionSets(
   calls,
   params.has("sets"),
   params.has("many-set-repositories") ? 20 : 2,
+  combinationOwner,
 );
 const { localSet, remoteSet } = executionSetFixtures;
 tasks = executionSetFixtures.tasks;
@@ -528,8 +538,9 @@ function Fixture({
             isDesktop={params.has("desktop")}
             workspacePath={origin}
             theme={theme as never}
-            onSelectTask={(path, id, scope) => {
+            onSelectTask={(path, id, scope, _remoteSessionId, _unreadAt, projectId) => {
               facts.selected = `${path}:${id}:${scope || ""}`;
+              facts.selectedProjectId = projectId;
             }}
             onStartDraftInWorkspace={async (workspacePath, workspaceIdentity) => {
               if (params.has("prepare-project"))

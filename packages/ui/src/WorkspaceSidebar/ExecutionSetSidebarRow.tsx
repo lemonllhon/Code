@@ -50,6 +50,7 @@ import { SidebarSourceReadError } from "./SidebarSourceReadError.js";
 import { ExecutionSetRepositoryRow } from "./ExecutionSetRepositoryRow.js";
 import { ExecutionSetProgress } from "./ExecutionSetProgress.js";
 import { executionSetRef } from "./sidebarReferences.js";
+import { executionSetDraftRequest } from "./sidebarDraftRequests.js";
 import { useSidebarText } from "./sidebarText.js";
 import type { UnifiedSidebarTreeProps } from "./UnifiedSidebarTree.js";
 
@@ -91,12 +92,7 @@ export function ExecutionSetSidebarRow({
         : "preparing"
       : snapshot.status;
   const create = () => {
-    if (ready)
-      props.onCreateTask({
-        targetWorkspace: origin,
-        createSource: "project",
-        executionSetId: snapshot.id,
-      });
+    if (ready) props.onCreateTask(executionSetDraftRequest(entry));
   };
   const archive = async () => {
     let acknowledged = false;

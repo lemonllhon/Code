@@ -7,7 +7,7 @@ import {
   type RemoteBrowserNavigationTarget,
 } from "@/store/remoteBrowserNavigationStore.js";
 import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
-import { isWorkspaceTab, type TabStore } from "@/store/tabStore.js";
+import { getCurrentWorkspaceTab, type TabStore } from "@/store/tabStore.js";
 import { restoreRemoteBrowserNavigation } from "./remoteBrowserNavigationRestore.js";
 import { createRemoteBrowserWorkspaceCatalog } from "./remoteBrowserWorkspaceCatalog.js";
 
@@ -93,14 +93,9 @@ export function useRemoteBrowserNavigationPersistence({
   useEffect(() => {
     if (!scope || !restored) return;
     function currentTarget(): RemoteBrowserNavigationTarget | null {
-      const tabs = tabStoreApi.getState();
-      const workspace = tabs.tabs.find(
-        (tab) =>
-          isWorkspaceTab(tab) &&
-          (tab.workspaceIdentity?.trim() || tab.workspacePath) ===
-            (tabs.activeWorkspaceIdentity?.trim() || tabs.activeWorkspacePath),
-      );
-      if (!workspace || !isWorkspaceTab(workspace)) return null;
+      // 同源组合共用路径及 Host，浏览器刷新位置必须从实际选中的标签读取项目 ID。
+      const workspace = getCurrentWorkspaceTab(tabStoreApi.getState());
+      if (!workspace) return null;
       const taskId = useLCodeSessionStore
         .getState()
         .getWorkspaceState(workspace.workspacePath, workspace.workspaceIdentity).activeTaskId;

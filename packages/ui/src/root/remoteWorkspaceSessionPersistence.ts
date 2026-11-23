@@ -9,6 +9,7 @@ import {
 } from "@/lib/remoteWorkspaceHistory.js";
 import { logger } from "@/logger.js";
 import {
+  getCurrentWorkspaceTab,
   isWorkspaceTab,
   type RestorableWorkspaceTab,
   type TabStore,
@@ -43,9 +44,8 @@ export function buildRemoteWorkspacePersistPatch(
     (entry) => !serializedRemoteWorkspaceKeys.has(buildWorkspaceSessionKey(entry)),
   );
   const workspaceTabs = state.tabs.filter((tab) => tab.kind === "workspace");
-  const activeIndex = state.activeTabId
-    ? workspaceTabs.findIndex((tab) => tab.id === state.activeTabId)
-    : 0;
+  const workspace = getCurrentWorkspaceTab(state);
+  const activeIndex = workspaceTabs.findIndex((tab) => tab.id === workspace?.id);
 
   return {
     // SSH 入口被隐藏时会跳过远程 tab 恢复，tabs 里只剩本地项。

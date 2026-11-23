@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { SidebarSourceReadError } from "./SidebarSourceReadError.js";
 import { SidebarPlacementItems } from "./SidebarPlacementItems.js";
+import { treeProjectOwner, treeRef } from "./sidebarReferences.js";
+import { worktreeDraftRequest } from "./sidebarDraftRequests.js";
 import { useSidebarText } from "./sidebarText.js";
 import {
   Archive,
@@ -79,14 +81,8 @@ export function WorktreeSidebarRow({
   const { binding, origin } = entry;
   const sidebarText = useSidebarText();
   const remote = Boolean(origin.workspaceIdentity || origin.remoteSessionId || origin.remoteTarget);
-  const entryRef = {
-    kind: "worktree" as const,
-    origin: {
-      workspacePath: origin.workspacePath,
-      ...(origin.workspaceIdentity ? { workspaceIdentity: origin.workspaceIdentity } : {}),
-    },
-    bindingId: binding.id,
-  };
+  const entryRef = treeRef(entry);
+  const projectOwner = treeProjectOwner(entry);
   const openSettings = useOpenWorktreeSettings();
   const { copyAbsolutePath } = useFileContextActions();
   const [contextOpen, setContextOpen] = useState(false);
@@ -125,18 +121,12 @@ export function WorktreeSidebarRow({
           ? LoaderCircle
           : CircleAlert;
   const target = {
-    localProjectId: origin.localProjectId,
-    workspacePath: origin.workspacePath,
-    workspaceIdentity: origin.workspaceIdentity,
+    ...projectOwner,
     bindingId: binding.id,
   };
   const create = () => {
     if (!ready) return;
-    onCreateTask?.({
-      targetWorkspace: origin,
-      createSource: "project",
-      worktree: { bindingId: binding.id, bindingOwnerTaskId: binding.taskId, label },
-    });
+    onCreateTask?.(worktreeDraftRequest(entry));
   };
   const openFolder = () =>
     onOpenFileTree?.({
@@ -308,6 +298,7 @@ export function WorktreeSidebarRow({
                 ))}
                 <SidebarPlacementItems
                   entry={entryRef}
+                  projectOwner={projectOwner}
                   Item={DropdownMenuItem}
                   Separator={DropdownMenuSeparator}
                 />
@@ -341,6 +332,7 @@ export function WorktreeSidebarRow({
         ))}
         <SidebarPlacementItems
           entry={entryRef}
+          projectOwner={projectOwner}
           Item={ContextMenuItem}
           Separator={ContextMenuSeparator}
         />

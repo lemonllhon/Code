@@ -10,7 +10,7 @@ import type { AppSettings } from "@lcode/shared";
 import type { ISettingService } from "@lcode/services";
 import { readPersistedWorkspaceSessionEntries } from "@/lib/remoteWorkspaceHistory.js";
 import { useTabStoreApi } from "../store/TabStoreProvider.js";
-import { isWorkspaceTab, type TabStoreState } from "../store/tabStore.js";
+import { getCurrentWorkspaceTab, isWorkspaceTab, type TabStoreState } from "../store/tabStore.js";
 import { logger } from "../logger.js";
 
 const DEBOUNCE_MS = 300;
@@ -89,9 +89,8 @@ function buildRestoredRecentProjectPaths(
 
 function buildDefaultPersistPatch(state: TabStoreState): Partial<AppSettings> {
   const workspaceTabs = state.tabs.filter(isWorkspaceTab).filter((tab) => !tab.remoteSessionId);
-  const activeIndex = state.activeTabId
-    ? workspaceTabs.findIndex((tab) => tab.id === state.activeTabId)
-    : 0;
+  const workspace = getCurrentWorkspaceTab(state);
+  const activeIndex = workspaceTabs.findIndex((tab) => tab.id === workspace?.id);
 
   return {
     lastWorkspaceSession: workspaceTabs.map((tab) => ({
@@ -188,7 +187,7 @@ export function useTabPersistence({
           const tabs = readPersistedWorkspaceSessionEntries(settings).flatMap((entry) =>
             entry.kind === "local"
               ? [
-                  entry.workspacePurpose
+                  entry.workspacePurpose || entry.localProjectId
                     ? {
                         workspacePath: entry.workspacePath,
                         workspacePurpose: entry.workspacePurpose,

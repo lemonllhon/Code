@@ -101,6 +101,7 @@ export function createSidebarFixtureData(
   ];
   const facts = {
     selected: "unchanged",
+    selectedProjectId: undefined as string | undefined,
     drafts: 0,
     localReadsForRemote: 0,
     connects: 0,

@@ -40,6 +40,8 @@ const browser = [
   "project-delete-archive",
   "project-sidebar-removal",
   "sidebar-project-editing",
+  "sidebar-project-owners",
+  "remote-workspace-catalog",
   "project-form-details",
   "project-editor-close",
   "project-folders",

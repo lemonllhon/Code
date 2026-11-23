@@ -1,15 +1,19 @@
 import type { ComponentType, ReactNode } from "react";
 import { sidebarEntryKey, type SidebarEntryRef } from "@lcode/shared";
 import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
+import { getPathLeaf } from "@/lib/path.js";
+import { executionSetProjectOwner, type SidebarProjectOwner } from "./sidebarReferences.js";
 import { useSidebarText } from "./sidebarText.js";
 
 export function SidebarPlacementItems({
   entry,
+  projectOwner,
   Item,
   Separator,
   pinned = false,
 }: {
   entry: SidebarEntryRef;
+  projectOwner?: SidebarProjectOwner;
   pinned?: boolean;
   Item: ComponentType<{
     children: ReactNode;
@@ -23,13 +27,23 @@ export function SidebarPlacementItems({
   const text = useSidebarText();
   if (!organization) return null;
   const sectionId = organization.sectionFor(entry);
-  const scope =
-    entry.kind === "task" ? entry.workspace : entry.kind === "project" ? entry : entry.origin;
-  const project = organization.catalog.find(
-    (item) =>
-      item.ref.kind === "project" &&
-      sidebarEntryKey(item.ref) === sidebarEntryKey({ kind: "project", ...scope }),
-  );
+  const owner =
+    projectOwner ??
+    (entry.kind === "project"
+      ? entry
+      : entry.kind === "executionSet"
+        ? executionSetProjectOwner(entry)
+        : undefined);
+  // 缺少会话或工作树记录时，分区里的目录引用无法确定它曾归属哪个组合。
+  const ownerKey = owner && sidebarEntryKey({ ...owner, kind: "project" });
+  const project =
+    owner &&
+    organization.catalog.find(
+      (item) =>
+        item.ref.kind === "project" &&
+        sidebarEntryKey(item.ref) === ownerKey &&
+        (!owner.localProjectId || item.ref.localProjectId === owner.localProjectId),
+    );
   const entries =
     organization.batch &&
     organization.selected.some((item) => sidebarEntryKey(item) === sidebarEntryKey(entry))
@@ -41,15 +55,17 @@ export function SidebarPlacementItems({
       {entry.kind === "task" ? (
         <Item onSelect={() => organization.inspectScope(entry)}>{text("inspectScope")}</Item>
       ) : null}
-      {project ? (
+      {owner && (project || owner.localProjectId) ? (
         <Item
           onSelect={() =>
+            // 目录相同的主项目不能接收过期组合的编辑请求，由编辑器校验原始项目 ID。
             organization.editProject({
-              ...scope,
-              label: project.label,
-              ...(project.ref.kind === "project"
-                ? { localProjectId: project.ref.localProjectId }
-                : {}),
+              workspacePath: owner.workspacePath,
+              workspaceIdentity: owner.workspaceIdentity,
+              localProjectId:
+                owner.localProjectId ??
+                (project?.ref.kind === "project" ? project.ref.localProjectId : undefined),
+              label: project?.label ?? getPathLeaf(owner.workspacePath),
             })
           }
         >

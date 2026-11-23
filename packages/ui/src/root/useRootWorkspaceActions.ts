@@ -101,8 +101,6 @@ export function useRootWorkspaceActions({
   services,
   tabStoreApi,
   addTab,
-  activeWorkspacePath,
-  activeWorkspaceIdentity,
   supportsSettings,
   allowOpenWorkspace,
   preferDirectoryBrowser,
@@ -121,8 +119,6 @@ export function useRootWorkspaceActions({
   services: IServiceAccessor;
   tabStoreApi: TabStore;
   addTab: TabStoreState["addTab"];
-  activeWorkspacePath: string | null;
-  activeWorkspaceIdentity: string | null;
   supportsSettings: boolean;
   allowOpenWorkspace: NonNullable<RootProps["allowOpenWorkspace"]>;
   preferDirectoryBrowser: boolean;
@@ -805,19 +801,8 @@ export function useRootWorkspaceActions({
   );
 
   const handleBackFromSettings = useCallback(() => {
-    if (!activeWorkspacePath) {
-      return;
-    }
-
-    // 设置页返回最近 workspace 时不能只按 path 激活。
-    // 同一路径可能存在不同远端身份，丢掉 activeWorkspaceIdentity 会把远程工作区切到 path-only 桶。
-    tabStoreApi
-      .getState()
-      .activateTabByPath(
-        activeWorkspacePath,
-        activeWorkspaceIdentity ? { workspaceIdentity: activeWorkspaceIdentity } : undefined,
-      );
-  }, [activeWorkspaceIdentity, activeWorkspacePath, tabStoreApi]);
+    tabStoreApi.getState().returnFromSettings();
+  }, [tabStoreApi]);
 
   return {
     workspaceActionError,

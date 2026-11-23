@@ -3,6 +3,7 @@ import { useSidebarTreePreferences } from "@/hooks/useSidebarTreePreferences.js"
 import { useUnifiedSidebarSources } from "@/hooks/useUnifiedSidebarSources.js";
 import { useUnifiedSidebarProjection } from "./useUnifiedSidebarProjection.js";
 import { scopeKey, projectRef, treeRef, executionSetRef } from "./sidebarReferences.js";
+import { executionSetDraftRequest, worktreeDraftRequest } from "./sidebarDraftRequests.js";
 import { useCallback, useMemo, useState } from "react";
 import { Archive, ArrowLeft, Plus } from "lucide-react";
 import { SidebarArchivePanel } from "./SidebarArchivePanel.js";
@@ -125,8 +126,8 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
     [organization.snapshot],
   );
   const selectedTask = useCallback(
-    (path: string, taskId: string, identity?: string, unreadAt?: number) =>
-      props.onSelectTask(path, taskId, identity, undefined, unreadAt),
+    (path: string, taskId: string, identity?: string, unreadAt?: number, projectId?: string) =>
+      props.onSelectTask(path, taskId, identity, undefined, unreadAt, projectId),
     [props.onSelectTask],
   );
   const createFor = (ref: SidebarEntryRef) => {
@@ -137,25 +138,24 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
           scopeKey(entry.origin) === scopeKey(ref.origin),
       );
       if (entry?.snapshot.status === "ready" && sets.supported.includes(scopeKey(entry.origin)))
-        props.onCreateTask({
-          targetWorkspace: entry.origin,
-          createSource: "project",
-          executionSetId: entry.snapshot.id,
-        });
+        props.onCreateTask(executionSetDraftRequest(entry));
     }
-    if (
-      ref.kind === "project" &&
-      trees.lookup.has(scopeKey(ref)) &&
-      projects.find((tab) => scopeKey(tab) === scopeKey(ref))?.availability !==
-        "unavailable-local-directory"
-    )
-      props.onStartDraftInWorkspace(
-        ref.workspacePath,
-        ref.workspaceIdentity,
-        "project",
-        undefined,
-        ref.localProjectId,
-      );
+    if (ref.kind === "project") {
+      const key = sidebarEntryKey(ref);
+      const project = projects.find((tab) => sidebarEntryKey(projectRef(tab)) === key);
+      if (
+        project &&
+        trees.lookup.has(scopeKey(project)) &&
+        project.availability !== "unavailable-local-directory"
+      )
+        props.onStartDraftInWorkspace(
+          project.workspacePath,
+          project.workspaceIdentity,
+          "project",
+          undefined,
+          project.localProjectId,
+        );
+    }
     if (ref.kind === "worktree") {
       const entry = trees.entries.find(
         (item) => sidebarEntryKey(treeRef(item)) === sidebarEntryKey(ref),
@@ -165,15 +165,7 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
         trees.lookup.has(scopeKey(entry.origin)) &&
         !trees.unavailableScopeKeys.includes(scopeKey(entry.origin))
       )
-        props.onCreateTask({
-          targetWorkspace: entry.origin,
-          createSource: "project",
-          worktree: {
-            bindingId: entry.binding.id,
-            bindingOwnerTaskId: entry.binding.taskId,
-            label: entry.binding.displayName || entry.binding.branch,
-          },
-        });
+        props.onCreateTask(worktreeDraftRequest(entry));
     }
   };
   const buildGroups = useUnifiedSidebarProjection({

@@ -30,6 +30,7 @@ export interface SettingsTabState {
   id: typeof SETTINGS_TAB_ID;
   kind: "settings";
   label: "settings";
+  returnWorkspaceTabId?: TabId;
 }
 
 export interface WorkspaceTabState extends TabState {
@@ -126,6 +127,7 @@ export interface TabStoreState {
   reorderWorkspaceTabs: (fromIndex: number, toIndex: number) => void;
   /** 打开设置标签页（窗口内唯一） */
   openSettingsTab: () => void;
+  returnFromSettings: () => void;
   /** 通过 workspace 路径激活 tab（跨窗口 focus 用），返回是否找到 */
   activateTabByPath: (
     path: string,
@@ -202,12 +204,39 @@ function normalizeRestorableWorkspaceTab(
   return tab;
 }
 
-function createSettingsTab(): SettingsTabState {
+function createSettingsTab(returnWorkspaceTabId?: TabId): SettingsTabState {
   return {
     id: SETTINGS_TAB_ID,
     kind: "settings",
     label: "settings",
+    returnWorkspaceTabId,
   };
+}
+
+function settingsReturnWorkspace(
+  state: Pick<TabStoreState, "tabs" | "activeWorkspacePath" | "activeWorkspaceIdentity">,
+  settingsTab: SettingsTabState,
+): WorkspaceTabState | undefined {
+  const workspaces = state.tabs.filter(isWorkspaceTab);
+  const original = workspaces.find((tab) => tab.id === settingsTab.returnWorkspaceTabId);
+  if (original) return original;
+
+  const sameScope = workspaces.filter(
+    (tab) =>
+      tab.workspacePath === state.activeWorkspacePath &&
+      (tab.workspaceIdentity ?? null) === state.activeWorkspaceIdentity,
+  );
+  return sameScope.find((tab) => !isProjectCombinationId(tab.localProjectId)) ?? sameScope[0];
+}
+
+export function getCurrentWorkspaceTab(
+  state: Pick<
+    TabStoreState,
+    "tabs" | "activeTabId" | "activeWorkspacePath" | "activeWorkspaceIdentity"
+  >,
+): WorkspaceTabState | undefined {
+  const active = state.tabs.find((tab) => tab.id === state.activeTabId);
+  return active && isSettingsTab(active) ? settingsReturnWorkspace(state, active) : active;
 }
 
 function moveItem<T>(items: readonly T[], fromIndex: number, toIndex: number): T[] {
@@ -366,7 +395,11 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
       // 如果关闭的是当前激活的 tab，需要切换到相邻 tab
       let newActiveTabId = activeTabId;
       if (activeTabId === tabId) {
-        if (newTabs.length === 0) {
+        const returnTab =
+          closingTab?.kind === "settings" && settingsReturnWorkspace(stateBefore, closingTab);
+        if (returnTab) {
+          newActiveTabId = returnTab.id;
+        } else if (newTabs.length === 0) {
           newActiveTabId = null;
         } else {
           // 优先激活右边的 tab，如果是最后一个则激活左边
@@ -375,7 +408,11 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
         }
       }
 
-      const nextWorkspaceTab = newTabs.find((tab) => tab.id === newActiveTabId);
+      const nextActiveTab = newTabs.find((tab) => tab.id === newActiveTabId);
+      const nextWorkspaceTab =
+        nextActiveTab && isSettingsTab(nextActiveTab)
+          ? settingsReturnWorkspace({ ...stateBefore, tabs: newTabs }, nextActiveTab)
+          : nextActiveTab;
       const fallbackWorkspacePath = (() => {
         if (nextWorkspaceTab && isWorkspaceTab(nextWorkspaceTab)) {
           return nextWorkspaceTab.workspacePath;
@@ -435,7 +472,16 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
         return;
       }
 
+      const previous = stateBefore.tabs.find((item) => item.id === stateBefore.activeTabId);
+      // 路径不能区分共用主目录的组合，设置页记录进入前的标签 ID。
+      const tabs =
+        isSettingsTab(tab) && previous && isWorkspaceTab(previous)
+          ? stateBefore.tabs.map((item) =>
+              item.id === tabId ? { ...tab, returnWorkspaceTabId: previous.id } : item,
+            )
+          : stateBefore.tabs;
       const nextState = {
+        tabs,
         activeTabId: tabId,
         activeWorkspacePath: isWorkspaceTab(tab)
           ? tab.workspacePath
@@ -500,17 +546,30 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
     },
 
     openSettingsTab: () => {
-      const existing = get().tabs.find(isSettingsTab);
+      const state = get();
+      const existing = state.tabs.find(isSettingsTab);
       if (existing) {
-        set({ activeTabId: existing.id });
+        state.activateTab(existing.id);
         return;
       }
 
-      const settingsTab = createSettingsTab();
-      set((state) => ({
+      const previous = state.tabs.find(
+        (tab) => isWorkspaceTab(tab) && tab.id === state.activeTabId,
+      );
+      const settingsTab = createSettingsTab(previous?.id);
+      set({
         tabs: [...state.tabs, settingsTab],
         activeTabId: settingsTab.id,
-      }));
+      });
+    },
+
+    returnFromSettings: () => {
+      const state = get();
+      const settings = state.tabs.find(isSettingsTab);
+      if (settings?.id === state.activeTabId) {
+        const target = settingsReturnWorkspace(state, settings);
+        if (target) state.activateTab(target.id);
+      }
     },
 
     toggleWorkspaceExpanded: (path: string) => {

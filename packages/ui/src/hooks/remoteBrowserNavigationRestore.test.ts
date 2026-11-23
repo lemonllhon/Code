@@ -65,6 +65,38 @@ test("desktop tab persistence and browser replay keep independent combinations o
   assert.equal(tabs.find((tab) => tab.id === restored.activeTabId)?.localProjectId, first);
 });
 
+test("settings returns to the original tab when the main project and a combination share a path", () => {
+  const desktop = createTabStore(null);
+  const main = settings.localProjects[0]!;
+  const path = main.primaryFolderPath;
+  const combinationTab = desktop.getState().addTab(path, {
+    localProjectId: "project-combination:existing",
+  });
+  const baseTab = desktop.getState().addTab(path, { localProjectId: main.id });
+  desktop.getState().activateTab(combinationTab);
+  desktop.getState().openSettingsTab();
+  const settingsTab = desktop.getState().activeTabId!;
+  assert.equal(buildRemoteWorkspacePersistPatch(desktop.getState(), []).lastActiveTabIndex, 1);
+  desktop.getState().returnFromSettings();
+  assert.equal(desktop.getState().activeTabId, combinationTab);
+
+  desktop.getState().activateTab(baseTab);
+  desktop.getState().activateTab(settingsTab);
+  desktop.getState().returnFromSettings();
+  assert.equal(desktop.getState().activeTabId, baseTab);
+
+  desktop.getState().activateTab(combinationTab);
+  desktop.getState().openSettingsTab();
+  desktop.getState().closeTab(settingsTab);
+  assert.equal(desktop.getState().activeTabId, combinationTab);
+
+  desktop.getState().activateTab(combinationTab);
+  desktop.getState().openSettingsTab();
+  desktop.getState().closeTab(combinationTab);
+  desktop.getState().returnFromSettings();
+  assert.equal(desktop.getState().activeTabId, baseTab);
+});
+
 test("远控恢复 SSH/WSL/Docker 项目，并按 identity 恢复换代后的 session", async () => {
   const targets = [
     { kind: "ssh" as const, host: "example.invalid", username: "fixture" },
