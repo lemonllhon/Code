@@ -6,10 +6,88 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createPluginAuthFixtureDriver } from "../packages/provider-node/src/provider-auth/plugins.ts";
 import { ProviderAccounts } from "../packages/services/src/model-provider/providerAccounts.ts";
+import { ProviderAccountTransport } from "../packages/services/src/model-provider/providerAccountTransport.ts";
 import {
   quickFixture,
   fixtureSession,
 } from "../packages/provider-node/src/provider-auth/plugins/aws-quick-test-support.ts";
+
+for (const failure of ["frame", "schema"]) {
+  test(`Quick Host and SDK ${failure} rejection is terminal with a five-attempt retry budget`, async (t) => {
+    const f = await quickFixture(t);
+    let attempts = 0;
+    const transport = new ProviderAccountTransport(async (_ticket, request) => {
+      attempts++;
+      const body = JSON.parse(await request.text());
+      if (failure === "schema")
+        body.tools = [
+          {
+            type: "function",
+            function: { name: "fixture", parameters: { type: "array", items: { type: "string" } } },
+          },
+        ];
+      return f.driver.fetch(
+        new Request("https://quick.aws.com/lcode-aws-quick/v1/chat/completions", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+          signal: request.signal,
+        }),
+        f.context,
+      );
+    });
+    t.after(() => transport.dispose());
+    const auth = {
+      ...(await transport.issue("aws-quick", "smart", "openai-chat-completions")),
+      protocol: "openai-chat-completions",
+    };
+    const request =
+      failure === "frame"
+        ? {
+            messages: [
+              { role: "system", content: "大".repeat(20000) },
+              { role: "user", content: "answer" },
+            ],
+          }
+        : { messages: [{ role: "user", content: "answer" }] };
+    const child = spawn(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        resolve("apps/lcode-cli/packages/adapters/src/model/api-key-oauth-sdk.fixture.ts"),
+      ],
+      { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] },
+    );
+    t.after(() => child.kill());
+    let stderr = "";
+    child.stderr.on("data", (bytes) => {
+      stderr += bytes;
+    });
+    child.stdout.resume();
+    child.stdin.end(
+      JSON.stringify({
+        auth,
+        mode: "stream",
+        channelId: "aws-quick",
+        modelId: "smart",
+        request,
+        retryAttempts: 5,
+      }),
+    );
+    const code = await new Promise((done, reject) => {
+      child.once("error", reject);
+      child.once("close", done);
+    });
+    assert.notEqual(code, 0);
+    assert.match(
+      stderr,
+      failure === "frame" ? /single-frame limit/i : /tool schema is incompatible/i,
+    );
+    assert.equal(attempts, 1, "terminal input errors must not consume the remaining retry budget");
+    assert.equal(f.turns.length, 0);
+  });
+}
 
 test(
   "Amazon Quick production Host, Worker and SDK generate/stream survive cold account restore",

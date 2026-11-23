@@ -17,6 +17,7 @@
 - Host 的完整 requestSessionKey 先哈希；清除所有调用者会话亲和头。没有 Host key 时每次独立，不跨工作区/远程/会话复用。
 - Worker 只维护有界、内存中的协议 thread cache。仅完整历史严格前缀可续用；身份、档位、effort、完整 system/tool schema、工具参数或图像改变均开始新线程。移除模糊锚点、仅 session-id 的重写续用和磁盘 thread 缓存。原历史不改。
 - 一个 admission 最多一次 user_message；过期线程/无正文/断链交原 Runner，不隐式重发。WS 建连/握手/等待均可取消；握手无 ACK 不当成功。明确 frame 超限返回 413，不静默裁剪历史、system 或工具 schema。媒体上传失败不能假装已发送图片。
+- 单帧超限使用固定 `aws_quick_frame_limit` / `invalid_request_error`，说明需缩减上下文或工具定义；1M 是服务端线程窗口，不能证明首帧可容纳 1M 输入。Host 和实际 SDK/Runner 必须保留 413 并终止原样重试。系统提示、工具定义均不能被静默删减。
 - HTTP 与 WS 都使用 Host 当前供应商代理、noProxy 和 CA；不使用全局 dispatcher。新操作读取新网络事实，已有请求在原代次完成。原 transport 管账号 Worker 的物理释放；每次 WS/dispatcher 有明确清理 owner，EOF/异常/取消/Worker 销毁均结束 socket。代理撤销不能继承 Host 的另一出口。
 - 短期桌面导入通过内部 child-stop/child-stopped 请求原父 transport 的 PluginChildOwner 回收已登记子树；Worker 不先杀根导致 Windows 丢失祖先关系。未知/已退出 PID 不操作，重复请求共享同一清理结果，最终 Worker 关闭仍排空同一账本。
 - 保留正文、reasoning、工具参数/结果、usage/cache、finish 和错误。实际工具名须属于本次声明；不执行 Quick 端观察到的内置工具。工具续轮仍由原 Runtime 准入。
@@ -48,3 +49,24 @@ sequenceDiagram
 先验证不存在渠道的失败，再补授权 nonce/state/PKCE、复制回调、取消/迟到、同邮箱不同 tenant、刷新轮换/漂移、桌面路径/歧义/缺失；实际 Worker + loopback HTTP/WS 验证文本与 SSE、工具完整回合、严格续轮/编辑/图片/跨 Host 隔离、超限零 user_message、失败零隐藏重发、usage、额度未知值、代理新连接/撤销与物理清理。UI 运行生产组件并检查截图。测试不操作本机真实凭据、不发付费模型请求。
 
 本轮同时核对两个已接入 DuMate 社区源；没有新提交时保留 pin，不制造版本改动。最终生成 Worker、notice/inventory、Agent；执行类型、lint、架构、适用回归和提交快照核验，自动 commit，不推送、不发布。真实平台/厂商验证单独记录。
+
+## 运行故障追查（2026-11-23）
+
+已观察到一次约 92 秒后正常完成的主请求，以及另一次客户端累计 4 次取消前重试、重新提交后 11 次 502。前者包含正文并有 turn.completed；后续预测/记忆提取的后台失败不能当成主轮次未结束。后者的原输入仅在内存中送往本地 HTTP/WS 夹具：当前源码和已安装 Worker 都返回 413、零 user_message；原运行环境的 502 尚未在隔离 Host 中复现，不能据此断言都是网络或同一异常。
+
+Host `ProviderAccountTransport` 是 HTTP 错误投影的唯一所有者：Worker 已认证的 ToolSchemaCompatibilityError 固定契约必须成为 400 / invalid_model_request / retryable=false，不能被通用 catch 改成 502。其他异常保留原有 502 分类，同时通过原 service logger 记录固定阶段、固定错误类别与供应商 ID；不记录异常原文、请求/响应、票据、凭据或路径。HTTP 响应只返回安全固定 code / diagnostic，不透传任意错误对象。诊断不改变路由、重试预算、账号状态和 Desktop continuous / Mobile replayable 的原 owner。
+
+```mermaid
+sequenceDiagram
+  participant R as 原 Runner
+  participant H as Host transport / account pool
+  participant W as Quick Worker
+  R->>H: 原单次授权票据和请求
+  H->>W: 已准入请求
+  W-->>H: 固定输入错误或 413；零 user_message
+  H-->>R: 400/413 和固定错误事实
+  R->>R: 终止原样重试；保留真实错误
+  Note over H,W: 未知异常由 Host 记录安全阶段；不能猜测为输入错误或丢弃为无因 502
+```
+
+先行回归覆盖：生产 Worker 单帧错误 code；实际 Host→SDK/Runner 超限终止、工具 schema 编译失败不重试；未知异常仍为 502 且不泄漏异常原文。没有通过缩短时间、删除系统提示或静默裁剪工具解决延迟。

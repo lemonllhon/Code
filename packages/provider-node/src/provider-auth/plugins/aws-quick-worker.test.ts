@@ -45,7 +45,12 @@ test("Quick over-limit system/history and unknown models are rejected before use
     f.context,
   );
   assert.equal(tooLarge.status, 413, await tooLarge.clone().text());
-  await tooLarge.text();
+  const { error } = (await tooLarge.json()) as {
+    error: { code: string; type: string; message: string };
+  };
+  assert.equal(error.code, "aws_quick_frame_limit");
+  assert.equal(error.type, "invalid_request_error");
+  assert.match(error.message, /single-frame limit.*reduce context or tool definitions/i);
   const unknown = await f.driver.fetch(
     f.request([{ role: "user", content: "answer" }], { model: "claude-invented" }),
     f.context,

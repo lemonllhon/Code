@@ -5,7 +5,14 @@ import { runStreamText } from "./runner-stream.js";
 import { defaultRuntime, type ResolvedAiSdkModel } from "./runner-runtime.js";
 let encoded = "";
 for await (const chunk of process.stdin) encoded += String(chunk);
-const { auth, mode, channelId = "copilot", modelId = "model" } = JSON.parse(encoded);
+const {
+  auth,
+  mode,
+  channelId = "copilot",
+  modelId = "model",
+  request,
+  retryAttempts = 1,
+} = JSON.parse(encoded);
 const execution = new AiSdkModelExecution({ env: {} });
 try {
   const parsed = createRegistryProviderConfig(
@@ -35,11 +42,20 @@ try {
     env: {},
     modelIoFullRetentionEnabled: false,
     streamIdleTimeoutMs: 10000,
-    request: { messages: [{ role: "user" as const, content: "fixture" }], maxOutputTokens: 20 },
+    request: request ?? {
+      messages: [{ role: "user" as const, content: "fixture" }],
+      maxOutputTokens: 20,
+    },
     resolveModel,
     resolved: resolveModel(),
     runtime: defaultRuntime,
-    retry: { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0, backoffFactor: 1, jitter: false },
+    retry: {
+      maxAttempts: retryAttempts,
+      baseDelayMs: 0,
+      maxDelayMs: 0,
+      backoffFactor: 1,
+      jitter: false,
+    },
   };
   let text = "";
   if (mode === "stream") {

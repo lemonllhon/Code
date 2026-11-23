@@ -13,6 +13,23 @@ export function patchAwsQuick(path, source) {
     return replacePinned(source, "${text.slice(0, 300)}", "[response omitted]");
   }
   if (path === "aws-quick/lib/handler.mjs") {
+    // 数字 code 丢失了单帧上限事实；1M 线程上下文不能当作首帧容量，明确告知原 Runner 结束重试。
+    source = replacePinned(
+      source,
+      "function errorResponse(status, message, type = 'api_error') {",
+      "function errorResponse(status, message, type = 'api_error', code = status) {",
+    );
+    source = replacePinned(
+      source,
+      "{ error: { message, type, code: status } }",
+      "{ error: { message, type, code } }",
+    );
+    const renderError = "errorResponse(httpStatus(e), e?.message ?? String(e), errorType(e))";
+    if (source.split(renderError).length !== 5) throw new Error("Pinned Quick error exits changed");
+    source = source.replaceAll(
+      renderError,
+      "errorResponse(httpStatus(e), e?.message ?? String(e), e?.code === 'aws_quick_frame_limit' ? 'invalid_request_error' : errorType(e), e?.code ?? httpStatus(e))",
+    );
     source = replacePinned(
       source,
       "...(cached ? { prompt_tokens_details: { cached_tokens: cached } } : {})",
@@ -65,7 +82,7 @@ export function patchAwsQuick(path, source) {
     source = replacePinned(
       source,
       "  if (stats.truncated) yield",
-      '  if (stats.truncated || images.skipped || uploaded.failed) throw Object.assign(new QuickWsError("Amazon Quick frame or attachment exceeds the supported limit", { kind: "input" }), { status: 413 })\n  if (stats.truncated) yield',
+      '  if (stats.truncated) throw Object.assign(new QuickWsError("Amazon Quick request exceeds its single-frame limit; reduce context or tool definitions before retrying. The 1M window applies to server thread history.", { kind: "input", code: "aws_quick_frame_limit" }), { status: 413 })\n  if (images.skipped || uploaded.failed) throw Object.assign(new QuickWsError("Amazon Quick frame or attachment exceeds the supported limit", { kind: "input" }), { status: 413 })\n  if (stats.truncated) yield',
     );
     // 不能让模型臆造的工具名进入本地执行；两个解析出口都使用本次工具集合。
     const call = "const id = newCallId()";

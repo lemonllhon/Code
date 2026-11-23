@@ -5,6 +5,34 @@ import { pipeline } from "node:stream/promises";
 import type { AuthWireProtocol } from "@lcode/provider-node";
 import { RoutingError } from "@lcode/provider";
 import { routingUsageSchema, type RoutingInvocation, type RoutingUsage } from "@lcode/shared";
+import { createServiceLogger } from "../logger/serviceLogger.js";
+
+const logger = createServiceLogger("provider-account-transport");
+function reportTransportFailure(
+  error: unknown,
+  phase: string,
+  channelId?: string,
+  responseStatus?: number,
+) {
+  const name = (error as { name?: unknown } | null)?.name;
+  const errorKind =
+    [
+      "Error",
+      "TypeError",
+      "RangeError",
+      "AbortError",
+      "TimeoutError",
+      "ToolSchemaCompatibilityError",
+    ].find((value) => value === name) ?? "other";
+  const diagnostic = { phase, errorKind };
+  // 通用 catch 过去既无原因也无日志；仅记录固定类别，禁止输出原异常中的票据、Token 或路径。
+  logger.error(undefined, "OAuth model transport failed", {
+    channelId,
+    responseStatus,
+    ...diagnostic,
+  });
+  return diagnostic;
+}
 
 const TICKET_CAPACITY = 4096,
   TICKET_TTL_MS = 5 * 60_000;
@@ -62,6 +90,9 @@ export class ProviderAccountTransport {
       const server = createServer((req, res) => {
         void (async () => {
           let activeTicket: Ticket | undefined;
+          let ticket: Ticket | undefined;
+          let phase = "admission";
+          let responseStatus: number | undefined;
           const controller = new AbortController();
           this.#controllers.add(controller);
           res.on("close", () => {
@@ -71,7 +102,7 @@ export class ProviderAccountTransport {
             const token =
               req.headers.authorization?.replace(/^Bearer /u, "") ??
               String(req.headers["x-api-key"] ?? "");
-            const ticket = this.#tickets.get(token);
+            ticket = this.#tickets.get(token);
             const path = req.url?.split("?")[0];
             const usageFeedback =
               path === "/v1/routing/usage" && this.feedback && ticket?.routingInvocation;
@@ -102,6 +133,7 @@ export class ProviderAccountTransport {
             const body = Buffer.concat(parts);
             const payload = JSON.parse(body.toString("utf8")) as { model?: string };
             if (usageFeedback) {
+              phase = "feedback";
               const usage = routingUsageSchema.safeParse(payload);
               if (!usage.success) {
                 res.writeHead(400);
@@ -130,6 +162,7 @@ export class ProviderAccountTransport {
             ticket.used = true;
             ticket.active = true;
             activeTicket = ticket;
+            phase = "execute";
             const response = await this.execute(
               ticket,
               new Request(`https://oauth.invalid${path}`, {
@@ -139,6 +172,8 @@ export class ProviderAccountTransport {
                 signal: controller.signal,
               }),
             );
+            phase = "response";
+            responseStatus = response.status;
             const responseHeaders: Record<string, string> = {};
             for (const name of [
               "content-type",
@@ -188,13 +223,53 @@ export class ProviderAccountTransport {
                 );
                 return;
               }
+              // Worker 只传固定 schema 编译错误契约，跨线程后 prototype 已丢失，不能将终止错误降为可重试 502。
+              const failure = error as {
+                name?: unknown;
+                code?: unknown;
+                context?: { retryable?: unknown; retryDisposition?: unknown };
+              } | null;
+              const schemaFailure =
+                failure?.name === "ToolSchemaCompatibilityError" &&
+                failure.code === "invalid_model_request" &&
+                failure.context?.retryable === false &&
+                failure.context.retryDisposition === "terminal";
+              if (schemaFailure) {
+                res.writeHead(400, { "content-type": "application/json" });
+                res.end(
+                  JSON.stringify({
+                    error: {
+                      code: "invalid_model_request",
+                      type: "invalid_request_error",
+                      message: "Tool schema is incompatible with this provider.",
+                      retryable: false,
+                    },
+                  }),
+                );
+                return;
+              }
+              const diagnostic = reportTransportFailure(
+                error,
+                phase,
+                ticket?.channelId,
+                responseStatus,
+              );
               res.writeHead(502, { "content-type": "application/json" });
               res.end(
                 JSON.stringify({
-                  error: { message: "OAuth model request failed", type: "provider_error" },
+                  error: {
+                    code: "oauth_model_transport_exception",
+                    message: `OAuth model request failed (${phase}/${diagnostic.errorKind})`,
+                    type: "provider_error",
+                    diagnostic,
+                  },
                 }),
               );
-            } else res.destroy();
+            } else {
+              // 首段 SSE 已交付后无法改写 HTTP 状态，仍需留下安全阶段事实，不能静默断流。
+              reportTransportFailure(error, phase, ticket?.channelId, responseStatus);
+              res.destroy();
+            }
           } finally {
             if (activeTicket) {
               activeTicket.active = false;
