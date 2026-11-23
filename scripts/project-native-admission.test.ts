@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -128,6 +128,10 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
         const localPath = join(root, "local");
         const remotePath = join(root, "remote");
         await Promise.all([mkdir(localPath), mkdir(remotePath)]);
+        await Promise.all([
+          writeFile(join(localPath, "AGENTS.md"), "Rules from the local endpoint"),
+          writeFile(join(remotePath, "AGENTS.md"), "Rules from the remote endpoint"),
+        ]);
         const identity = buildRemoteWorkspaceIdentity(remotePath, {
           kind: "ssh",
           host: "fixture.example.test",
@@ -189,6 +193,9 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
           try {
             for (const member of accepted.members) {
               const ports = routing.resolve("Write", { projectMemberId: member.memberId })!;
+              const rules = await ports.directoryInstructionTarget!.inspect!(member.workspacePath);
+              assert.equal(rules.content, `Rules from the ${member.memberId} endpoint`);
+              assert.equal(rules.path, join(member.workspacePath, "AGENTS.md"));
               const path = join(member.workspacePath, "same-session.txt");
               const content = `${SESSION_ID}:${member.memberId}`;
               await ports.fileSystemPort!.writeTextFile({ path, content, createParents: true });

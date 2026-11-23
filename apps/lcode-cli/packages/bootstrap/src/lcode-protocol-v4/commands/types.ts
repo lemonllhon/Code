@@ -83,6 +83,9 @@ export interface V4SessionRecordView {
 }
 
 export interface V4CommandCoreHost {
+  readRetryDirectoryInstructions?(
+    sessionId: string, parentMessageId: string,
+  ): Promise<import("@lcode/shared").DirectoryInstructionSnapshot[]>;
   /** 历史 child 显式文件回溯，不创建 model runtime；仍经原 inbox 与 row-target 校验。 */
   applyHistoricalFileRewind?(
     sessionId: string,

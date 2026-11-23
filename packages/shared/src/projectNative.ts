@@ -13,6 +13,7 @@ export const projectNativeOperationSchema = z.strictObject({
     "readTextFile",
     "readBinaryFile",
     "readTextFileRange",
+    "inspectInstructions",
     "writeTextFile",
     "removeFile",
     "listDirectory",

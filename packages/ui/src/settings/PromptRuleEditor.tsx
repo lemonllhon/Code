@@ -10,11 +10,13 @@ export function PromptRuleEditor({
   service,
   directory,
   sharedRules = false,
+  automaticPreview = false,
   openGenerator,
 }: {
   service: IFileService;
   directory?: string;
   sharedRules?: boolean;
+  automaticPreview?: boolean;
   openGenerator?: () => boolean;
 }) {
   const { intl } = useLCodeIntl();
@@ -25,6 +27,9 @@ export function PromptRuleEditor({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [load, setLoad] = useState(0);
+  const [editing, setEditing] = useState(!automaticPreview);
+  const automatic = automaticPreview && !editing ? file?.automatic : undefined;
+  const previewFacts = automatic?.facts;
   const scope: InstructionFileScope = directory
     ? { kind: "project", workingDirectory: directory }
     : { kind: "personal" };
@@ -85,12 +90,44 @@ export function PromptRuleEditor({
             <p className="text-ui-sm text-foreground-subtle">{t("sharedWorkspaceRules")}</p>
           )}
           {file && (
-            <p className="wrap-anywhere text-ui-sm text-foreground-subtle font-mono">{file.path}</p>
+            <p className="wrap-anywhere text-ui-sm text-foreground-subtle font-mono">
+              {automatic?.path ?? file.path}
+            </p>
           )}
         </div>
       </header>
       <div className="space-y-3 p-4">
-        {file && (
+        {file && !editing && (
+          <div className="space-y-2">
+            <p className="text-ui-sm text-foreground-subtle">
+              {t(`ruleStatus.${automatic?.status ?? (file.revision ? "loaded" : "missing")}`)}
+            </p>
+            {previewFacts && (
+              <ul className="flex flex-wrap gap-x-3 gap-y-1 text-ui-xs text-foreground-subtle font-mono">
+                <li className="basis-full wrap-anywhere">{previewFacts.root}</li>
+                {previewFacts.packageManager && <li>{previewFacts.packageManager}</li>}
+                {previewFacts.files.map((name) => (
+                  <li key={`file:${name}`}>{name}</li>
+                ))}
+                {previewFacts.scripts.map((name) => (
+                  <li key={`script:${name}`}>{name}</li>
+                ))}
+              </ul>
+            )}
+            {file.revision && (!automatic || automatic.path === file.path) && (
+              <details className="text-ui-sm">
+                <summary className="cursor-pointer">{t("viewRulesFile")}</summary>
+                <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere font-mono">
+                  {file.content}
+                </pre>
+              </details>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+              {t("editRulesFile")}
+            </Button>
+          </div>
+        )}
+        {file && editing && (
           <>
             {file.revision === null && (
               <p className="text-ui-sm text-foreground-subtle">{t("noFile")}</p>

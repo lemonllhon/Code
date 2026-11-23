@@ -75,6 +75,14 @@ export type ShouldEnqueueBackgroundTaskNotification = (
 ) => boolean;
 
 export interface ToolExecutorOptions {
+  prepareDirectoryInstructions?: (
+    tool: string,
+    input: unknown,
+    target: ToolExecutorDeps["directoryInstructionTarget"],
+    cwd: string | undefined,
+    trace: TraceContext,
+    signal?: AbortSignal,
+  ) => Promise<boolean>;
   resolveProjectToolScope?: (
     toolName: string,
     input: Record<string, unknown>,
@@ -191,6 +199,8 @@ export interface ToolBatchExecuteOptions extends ToolExecuteOptions {
 }
 
 export interface ToolExecutorDeps {
+  directoryInstructionTarget?: import("../../runtime/methods/turn-directory-instructions.js").DirectoryInstructionTarget;
+  prepareDirectoryInstructions?: ToolExecutorOptions["prepareDirectoryInstructions"];
   resolveProjectToolScope?: ToolExecutorOptions["resolveProjectToolScope"];
   resolveProjectGitAccount?: ToolExecutorOptions["resolveProjectGitAccount"];
   executionPermits: ToolExecutionPermits;

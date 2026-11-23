@@ -16,6 +16,7 @@ import {
 import { HYDRATION_TRACE_ID } from "./projection-state.js";
 import { acceptsActiveModelEvent, setApiRetry } from "./product-projection-model-recovery.js";
 import { turnIdOf, findRow } from "./product-projection-rows.js";
+import { DIRECTORY_INSTRUCTION_MAX_SOURCES, appliedDirectoryInstructionsSchema } from "@lcode/shared";
 
 type ModelCompleteHost = Pick<
   ProductProjectionState,
@@ -32,29 +33,32 @@ export function onModelPromptRequest(
   host: ModelCompleteHost,
   event: SessionEvent,
 ): ConversationDelta[] {
-  const { promptInstruction, providerId, modelId } = event.payload as ModelRequestPayload;
-  if (promptInstruction === undefined) return [];
+  const { promptInstruction, providerId, modelId, directoryInstructions } = event.payload as ModelRequestPayload;
+  const rules = appliedDirectoryInstructionsSchema.safeParse(directoryInstructions);
+  if (promptInstruction === undefined && !rules.success) return [];
   const id = host.turnHeaderRowIdByTurnId.get(turnIdOf(host, event));
   const row = id === undefined ? undefined : findRow(host, id);
   if (row?.kind !== "turnHeader") return [];
   const previous = row.promptRequests?.at(-1);
-  if (
-    previous &&
+  const samePrompt = previous &&
     previous.providerId === providerId &&
     previous.modelId === modelId &&
     previous.instruction?.planId === promptInstruction?.planId &&
-    previous.instruction?.version === promptInstruction?.version
-  )
-    return [];
+    previous.instruction?.version === promptInstruction?.version;
+  const updatePrompt = promptInstruction !== undefined && !samePrompt;
+  const updateRules = rules.success && rules.data.length > 0;
+  if (!updatePrompt && !updateRules) return [];
+  const sources = updateRules ? [...(row.directoryInstructions ?? []), ...rules.data] : undefined;
   return [
     {
       op: "row.upserted",
       row: {
         ...row,
-        promptRequests: [
+        ...(updatePrompt ? { promptRequests: [
           ...(row.promptRequests ?? []).slice(-19),
           { providerId, modelId, instruction: promptInstruction },
-        ],
+        ] } : {}),
+        ...(sources ? { directoryInstructions: sources.slice(-DIRECTORY_INSTRUCTION_MAX_SOURCES) } : {}),
       },
     },
   ];

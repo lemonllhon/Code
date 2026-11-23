@@ -12,7 +12,7 @@
 import type { MessagePart, MessageWithParts } from "@lcode/contracts";
 
 import { SessionEventType } from "@lcode/contracts";
-import { promptRequestRecordSchema } from "@lcode/shared";
+import { directoryInstructionSnapshotsSchema, promptRequestRecordSchema } from "@lcode/shared";
 
 import {
   type GoalVerificationFact,
@@ -168,14 +168,20 @@ export function collectTurnOutput(options: {
     const messageEnd = messageEndAtMs(message);
     const start = message.parts.find((part) => part.type === "step-start");
     const promptRequest = promptRequestRecordSchema.safeParse(start?.promptRequest);
-    if (promptRequest.success) {
+    const directoryRules = directoryInstructionSnapshotsSchema.safeParse(start?.directoryInstructionSnapshots);
+    if (promptRequest.success || directoryRules.success) {
       push(
         SessionEventType.ModelRequest,
         {
           messages: [],
-          providerId: promptRequest.data.providerId,
-          modelId: promptRequest.data.modelId,
-          promptInstruction: promptRequest.data.instruction,
+          ...(promptRequest.success ? {
+            providerId: promptRequest.data.providerId,
+            modelId: promptRequest.data.modelId,
+            promptInstruction: promptRequest.data.instruction,
+          } : {}),
+          ...(directoryRules.success ? {
+            directoryInstructions: directoryRules.data.map(({ content: _content, ...source }) => source),
+          } : {}),
         },
         turnId,
         messageCreatedAtMs(message),

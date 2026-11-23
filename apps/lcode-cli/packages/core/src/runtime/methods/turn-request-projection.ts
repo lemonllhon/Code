@@ -66,6 +66,7 @@ export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: Regu
   const reviewedEntries = readReview.notice
     ? [...originalEntries, systemReminderAttachmentEntry("read_budget_review", readReview.notice)]
     : originalEntries;
+  const directoryRules = runtime.turnDirectoryInstructions?.publish();
   const execution = runtime.activeForegroundExecution;
   const override =
     execution?.foregroundExecutionId === state.foregroundExecutionId
@@ -78,7 +79,9 @@ export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: Regu
       : state.promptInstruction;
   const promptInstruction =
     candidate && !promptInstructionMatchesModel(candidate, state.model) ? null : candidate;
-  const requestEntries = promptInstruction ? [...reviewedEntries] : reviewedEntries;
+  const requestEntries = directoryRules?.body
+    ? [...reviewedEntries, systemReminderAttachmentEntry("project_directory_rules", directoryRules.body)]
+    : [...reviewedEntries];
   if (promptInstruction) {
     // 常规 prompt_attachment 会被投影到对话中段。项目提示词在每次请求中单独作为系统前缀，
     // 放在内置系统指令之后，兼容只允许开头 system 的供应商，也不进入会话历史。
@@ -127,6 +130,7 @@ export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: Regu
     recordedMessages: recordableProjection.messages,
     requestEntries,
     promptInstruction,
+    directoryRules,
     sourceEntries: providerProjection.sourceEntries,
   };
 }

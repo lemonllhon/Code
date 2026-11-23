@@ -176,6 +176,7 @@ export interface StepStartPart {
   messageID: MessageId;
   type: "step-start";
   promptRequest?: import("@lcode/shared").PromptRequestRecord;
+  directoryInstructionSnapshots?: import("@lcode/shared").DirectoryInstructionSnapshot[];
   snapshot?: string;
 }
 

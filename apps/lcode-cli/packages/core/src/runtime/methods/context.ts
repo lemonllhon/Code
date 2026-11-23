@@ -25,6 +25,7 @@ import { resolveEnabledProjectMemoryRoot } from "../helpers/project-memory.js";
 import { buildContextHistoryEntries } from "./context-history-entries.js";
 import { resolveRuntimeEmbeddedSearchEnabled } from "./embedded-search-branch.js";
 import { getContextSourceShellDisplayName } from "./session-shell-environment.js";
+import { usesAutomaticDirectoryInstructions } from "./turn-directory-instructions.js";
 
 export { buildContextHistoryEntries };
 
@@ -46,6 +47,7 @@ export async function ensureContextInitialized(
           userInstructions: this.config.userInstructions
             ? {
                 ...this.config.userInstructions,
+                ...(usesAutomaticDirectoryInstructions(this) ? { scope: "personal" as const } : {}),
                 workingDirectory:
                   this.config.userInstructions.workingDirectory ?? this.workingDirectory,
               }

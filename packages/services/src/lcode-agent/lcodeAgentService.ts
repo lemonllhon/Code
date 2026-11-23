@@ -5024,6 +5024,7 @@ export function createLCodeAgentService(
             "readTextFile",
             "readBinaryFile",
             "readTextFileRange",
+            "inspectInstructions",
             "listDirectory",
             "searchFiles",
             "searchText",

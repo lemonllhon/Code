@@ -147,6 +147,7 @@ export interface AgentRuntimeInternal
   resumeProjectContext?: import("@lcode/shared").ProjectContextSnapshot;
   resolveProjectToolScope?: import("../tool/executor/types.js").ToolExecutorOptions["resolveProjectToolScope"];
   projectContextForTools?: import("@lcode/shared").ProjectContextSnapshot;
+  turnDirectoryInstructions?: import("./methods/turn-directory-instructions.js").TurnDirectoryInstructions;
   imageProcessorPort?: ImageProcessorPort;
   pdfDocumentPort?: PdfDocumentPort;
   videoProcessorPort?: VideoProcessorPort;

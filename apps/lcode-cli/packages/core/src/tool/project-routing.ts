@@ -2,6 +2,7 @@ import { posix, win32 } from "node:path";
 import {
   gitAccountOperationResultSchema,
   decodeProjectNativeValue,
+  directoryInstructionSchema,
   encodeProjectNativeValue,
   replaceRemoteWorkspaceIdentityPath,
   type ProjectContextSnapshot,
@@ -77,6 +78,7 @@ export function createProjectToolRouting(options: {
       execution: ExecutionPort;
       reads: ToolExecutorDeps["readFileState"];
       cwd: string;
+      inspectInstructions(path: string, signal?: AbortSignal): Promise<import("@lcode/shared").DirectoryInstruction>;
     }
   >();
   const tasks = new Map<string, ExecutionPort>();
@@ -157,7 +159,12 @@ export function createProjectToolRouting(options: {
           return result;
         },
     });
-    existing = { filesystem, execution, reads: new Map(), cwd: member.workspacePath };
+    existing = {
+      filesystem, execution, reads: new Map(), cwd: member.workspacePath,
+      inspectInstructions: async (path, signal) => directoryInstructionSchema.parse(
+        await invoke("filesystem", "inspectInstructions", [{ path }], signal),
+      ),
+    };
     targets.set(routeToken, existing);
     return existing;
   };
@@ -198,6 +205,13 @@ export function createProjectToolRouting(options: {
         }
       }
       const member = selectProjectToolMember(snapshot, input);
+      const directoryInstructionTarget = {
+        memberRoot: member.workspacePath,
+        workspaceIdentity: member.workspaceIdentity,
+        memberId: member.memberId,
+        bindingId: member.bindingId,
+        label: member.label,
+      };
       if (!member.routeToken) {
         if (
           new Set([environmentKey(snapshot.origin), ...snapshot.members.map(environmentKey)]).size >
@@ -206,8 +220,9 @@ export function createProjectToolRouting(options: {
           throw new Error("Mixed device routing capability unavailable");
         const primary = member.workspacePath === snapshot.execution.workspacePath;
         return primary
-          ? {}
+          ? { directoryInstructionTarget }
           : {
+              directoryInstructionTarget,
               getWorkingDirectory: () => member.workspacePath,
               getWorkspaceRoot: () => member.workspacePath,
               setWorkingDirectory: undefined,
@@ -216,6 +231,7 @@ export function createProjectToolRouting(options: {
       const ports = target(member);
       const selectedCwd = ports.cwd;
       return {
+        directoryInstructionTarget: { ...directoryInstructionTarget, inspect: ports.inspectInstructions },
         fileSystemPort: ports.filesystem,
         executionPort: ports.execution,
         readFileState: ports.reads,

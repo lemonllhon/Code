@@ -33,6 +33,7 @@ import {
 import { recoverFailedModelStep } from "./turn-model-step-failure.js";
 import { commitModelStepResult } from "./turn-model-step-result.js";
 import { createModelSwitchRequest } from "./model-switch-request.js";
+import type { TurnDirectoryInstructions } from "./turn-directory-instructions.js";
 export {
   closeFailedModelStepAndActivateFailover,
   closeRetryYieldRecoveryStepIfNeeded,
@@ -52,6 +53,7 @@ export async function runModelBackedTurnStep(
     sourceEntries: readonly (RuntimeMessageEntry | undefined)[];
     recordedMessages: RunModelTextRequestOptions["messages"];
     promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
+    directoryRules?: ReturnType<TurnDirectoryInstructions["publish"]>;
     requestEntries: readonly RuntimeMessageEntry[];
     tools: ModelToolContract[];
   },
@@ -97,6 +99,7 @@ export async function persistTurnModelRequestEvent(
     querySource: string;
     recordedMessages: RunModelTextRequestOptions["messages"];
     promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
+    directoryInstructions?: import("@lcode/shared").AppliedDirectoryInstruction[];
     toolCount: number;
   },
 ): Promise<void> {
@@ -108,6 +111,7 @@ export async function persistTurnModelRequestEvent(
       ...(input.promptInstruction !== undefined
         ? { promptInstruction: input.promptInstruction }
         : {}),
+      ...(input.directoryInstructions?.length ? { directoryInstructions: input.directoryInstructions } : {}),
       providerId: String(input.model.providerId),
       modelId: String(input.model.modelId),
       querySource: input.querySource,
@@ -130,6 +134,7 @@ async function runModelBackedTurnStepImpl(
     sourceEntries: readonly (RuntimeMessageEntry | undefined)[];
     recordedMessages: RunModelTextRequestOptions["messages"];
     promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
+    directoryRules?: ReturnType<TurnDirectoryInstructions["publish"]>;
     requestEntries: readonly RuntimeMessageEntry[];
     tools: ModelToolContract[];
   },
@@ -201,6 +206,9 @@ async function runModelBackedTurnStepImpl(
       sessionID: this.sessionId,
       messageID: assistantMessageId,
       type: "step-start",
+      ...(options.directoryRules?.snapshots.length
+        ? { directoryInstructionSnapshots: options.directoryRules.snapshots }
+        : {}),
       ...(options.promptInstruction !== undefined
         ? {
             promptRequest: {
@@ -220,6 +228,7 @@ async function runModelBackedTurnStepImpl(
     querySource,
     recordedMessages: options.recordedMessages,
     promptInstruction: options.promptInstruction,
+    directoryInstructions: options.directoryRules?.sources,
     toolCount: options.tools.length,
   });
   finishPersistence();

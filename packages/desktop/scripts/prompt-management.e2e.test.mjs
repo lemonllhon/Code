@@ -27,11 +27,18 @@ test(
     );
     await projects.selectOption(project);
     assert.equal(await autoApply.getAttribute("aria-checked"), "true");
-    const instructions = page.getByRole("region", { name: "AGENTS.md" });
+    const instructions = page.getByRole("region", { name: "Automatic rules" });
     await instructions.getByText(join(project, "AGENTS.md"), { exact: true }).waitFor();
     await projects.selectOption(combination);
     assert.equal(await autoApply.getAttribute("aria-checked"), "false");
     await instructions.getByText(join(project, "AGENTS.md"), { exact: true }).waitFor();
+    assert.equal(await instructions.getByRole("textbox").count(), 0);
+    await instructions.getByText("Project member rules", { exact: true }).click();
+    await instructions.getByText("other-project", { exact: true }).click();
+    await instructions.getByText("package.json", { exact: true }).waitFor();
+    await instructions.getByText("check", { exact: true }).waitFor();
+    await projects.selectOption(project);
+    assert.equal(await instructions.getByText("other-project", { exact: true }).count(), 0);
   },
 );
 
@@ -52,6 +59,7 @@ test(
     assert.equal(await rules.getAttribute("aria-selected"), "true");
     assert.equal(await prompts.getAttribute("aria-selected"), "false");
     await page.getByText("AGENTS.md supplies standing project rules", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Edit rules file" }).click();
     await page.getByRole("textbox", { name: "AGENTS.md" }).fill("Run tests before committing.");
     await page.getByRole("button", { name: "Create instructions file" }).click();
     await page.getByRole("button", { name: "Save rules file", exact: true }).waitFor();

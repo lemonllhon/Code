@@ -71,6 +71,13 @@ export async function launchPromptManagementFixture(
   };
   const libraryPath = join(directory, "prompt-library.json");
   await mkdir(join(project, ".git"), { recursive: true });
+  if (includeCombination) {
+    await mkdir(join(otherProject, ".git"), { recursive: true });
+    await writeFile(
+      join(otherProject, "package.json"),
+      JSON.stringify({ scripts: { check: "echo fixture" } }),
+    );
+  }
   let electron, server;
   t.after(async () => {
     await electron?.close();

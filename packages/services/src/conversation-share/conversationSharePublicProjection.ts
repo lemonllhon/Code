@@ -478,7 +478,11 @@ function assertConversationSharePublicProjection(input: {
     }
     if (row.kind === "turnHeader") {
       headerCounts.set(row.productTurnId, (headerCounts.get(row.productTurnId) ?? 0) + 1);
-      if (row.originMeta !== undefined || row.promptRequests !== undefined) {
+      if (
+        row.originMeta !== undefined ||
+        row.promptRequests !== undefined ||
+        row.directoryInstructions !== undefined
+      ) {
         throwProjectionError(
           "invalid_conversation",
           "Conversation public turn headers cannot contain local work identity",

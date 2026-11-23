@@ -12,6 +12,7 @@ import {
   type LCodeApiRetryStatus,
 } from "@lcode/shared";
 import { PromptRunHistory } from "@/v4/composer/PromptRunHistory.js";
+import { DirectoryInstructionHistory } from "@/v4/composer/DirectoryInstructionHistory.js";
 import type {
   ApiRetryState,
   AttachmentRef,
@@ -1190,6 +1191,7 @@ function ConversationTurnGroupImpl({
   const hasAssistantTurnContent =
     hasAssistantWorkContent ||
     Boolean(separatePromptRequests) ||
+    Boolean(unit.header?.directoryInstructions?.length) ||
     Boolean(unit.header?.fileChanges) ||
     canRenderAssistantActions ||
     hasHookActions ||
@@ -1370,6 +1372,9 @@ function ConversationTurnGroupImpl({
               完成后的结果摘要，必须等回复结束再跟随最终 assistant 正文收尾。 */}
           <CronAutomationTurnCards cards={cronAutomationTurnCards} context={context} />
           {separatePromptRequests ? <PromptRunHistory requests={separatePromptRequests} /> : null}
+          {unit.header?.directoryInstructions?.length ? (
+            <DirectoryInstructionHistory sources={unit.header.directoryInstructions} />
+          ) : null}
 
           {!isOfficeMode && unit.header?.fileChanges ? (
             <ConversationFileSummaryPanel header={unit.header} context={context} />

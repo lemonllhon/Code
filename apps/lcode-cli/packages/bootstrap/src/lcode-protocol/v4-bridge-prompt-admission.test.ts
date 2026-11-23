@@ -78,6 +78,14 @@ test("V4 admission isolates same-source combination prompts for new sends and hi
   const dispatched: TurnInputIntentMetadata[] = [];
   const apiModel = { providerId: "fixture-api", modelId: selection.modelId };
   const historicalPrompt = { ...clientSnapshot, selection: apiModel };
+  const historicalRule = {
+    directory: "/fixture/checkout",
+    memberRoot: "/fixture/checkout",
+    path: "/fixture/checkout/AGENTS.md",
+    status: "loaded" as const,
+    revision: "original-revision",
+    content: "Original directory rules",
+  };
   const resolution = {
     ok: true,
     messageId: "original",
@@ -120,6 +128,10 @@ test("V4 admission isolates same-source combination prompts for new sends and hi
     deps: {
       env: { [LCODE_PROMPT_LIBRARY_FILE_ENV]: file },
       sessionStore: {
+        messages: async () => [{
+          info: { role: "assistant", parentID: "original" },
+          parts: [{ type: "step-start", directoryInstructionSnapshots: [historicalRule] }],
+        }],
         saveSessionInput: async (entry: {
           payload: { conversationInputIntent: ConversationInputIntent };
         }) => {
@@ -201,6 +213,7 @@ test("V4 admission isolates same-source combination prompts for new sends and hi
   const edited = await resubmit("editUserQuery");
   assert.equal(edited.delivery.admitted, "queue");
   assert.equal(edited.promptInstruction?.content, "New text");
+  assert.equal(dispatched.at(-1)?.directoryInstructionSnapshots, undefined);
   assert.equal((await resubmit("editUserQuery", apiModel)).promptInstruction, undefined);
   await writeFile(
     replacement,
@@ -210,5 +223,6 @@ test("V4 admission isolates same-source combination prompts for new sends and hi
   assert.equal((await submit("sendText", "after-removal", true)).promptInstruction, undefined);
   assert.equal((await resubmit("editUserQuery")).promptInstruction, undefined);
   assert.deepEqual((await resubmit("retryTurn")).promptInstruction, historicalPrompt);
+  assert.deepEqual(dispatched.at(-1)?.directoryInstructionSnapshots, [historicalRule]);
   assert.equal(queued.promptInstruction?.content, "New text");
 });

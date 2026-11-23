@@ -8,6 +8,7 @@ import { basename, join, resolve } from "node:path";
 import {
   findInstructionProjectRoot as findProjectRoot,
   findWorkspaceInstructionFile as findInstructionFile,
+  inspectDirectoryInstructions,
   personalInstructionPath,
 } from "@lcode/shared/node";
 import { formatLocalIsoDate } from "@lcode/contracts";
@@ -15,6 +16,7 @@ import type {
   ContextSourceDiagnostic,
   ContextSourcePort,
   ContextSourceRequest,
+  ContextSourceResolveOptions,
   ContextSourceSnapshot,
   EnvInfo,
   PackageManager,
@@ -42,6 +44,13 @@ export class NodeContextSourceAdapter implements ContextSourcePort {
   constructor(options: NodeContextSourceAdapterOptions = {}) {
     this.env = options.env ?? process.env;
     this.includeGitSnapshot = options.includeGitSnapshot === true;
+  }
+
+  inspectDirectoryInstructions(
+    target: { directory: string; memberRoot: string },
+    options?: ContextSourceResolveOptions,
+  ) {
+    return inspectDirectoryInstructions(target.directory, target.memberRoot, options?.signal);
   }
 
   async resolveContextSources(request: ContextSourceRequest): Promise<ContextSourceSnapshot> {
@@ -111,7 +120,7 @@ async function resolveUserInstructions(
   const projectRoot = options.projectRoot ?? (await findProjectRoot(options.workingDirectory));
 
   const defaultUserInstructionFile = await findDefaultUserInstructionFile(priorityFiles, env);
-  const workspaceInstructionFile = await findInstructionFile(
+  const workspaceInstructionFile = options.scope === "personal" ? undefined : await findInstructionFile(
     options.workingDirectory,
     projectRoot,
     priorityFiles,

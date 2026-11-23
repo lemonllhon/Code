@@ -145,7 +145,7 @@ test("hydration retains input identity, source timestamps, feedback and legacy g
   assert.deepEqual(messages, original);
 });
 
-test("cold hydration presents the actual connection and applied prompt version", () => {
+test("cold hydration presents the applied prompt version and metadata-only directory sources", () => {
   const messages = transcript();
   const promptRequest = {
     providerId: "actual-api",
@@ -160,10 +160,16 @@ test("cold hydration presents the actual connection and applied prompt version",
       selection: { providerId: "original-oauth", modelId: "actual-model" },
     },
   };
+  const rule = {
+    directory: "/fixture/checkout/src", memberRoot: "/fixture/checkout", memberId: "app",
+    label: "App", path: "/fixture/checkout/AGENTS.md", status: "loaded" as const,
+    revision: "fixture-revision",
+  };
   messages[1]!.parts.unshift({
     type: "step-start",
     id: "step-start",
     promptRequest,
+    directoryInstructionSnapshots: [{ ...rule, content: "Private directory rule body" }],
   } as MessageWithParts["parts"][number]);
   const projection = new ProductProjection("session-1", "epoch-one");
   projection.beginHydrationReplay();
@@ -173,6 +179,8 @@ test("cold hydration presents the actual connection and applied prompt version",
   projection.completeHydrationReplay();
   const header = projection.getSnapshot().rows.window.find((row) => row.kind === "turnHeader");
   assert.deepEqual(header?.promptRequests, [promptRequest]);
+  assert.deepEqual(header?.directoryInstructions, [rule]);
+  assert.doesNotMatch(JSON.stringify(projection.getSnapshot()), /Private directory rule body/u);
 });
 
 test("cold merge keeps hook turn identity, pending queue lifecycle and unknown source payloads", () => {

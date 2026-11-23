@@ -10,9 +10,11 @@ import { createNodeExecutionAdapter } from "@lcode/adapters/exec";
 import { createNodeFileSystemAdapter } from "@lcode/adapters/fs";
 import {
   projectNativeRequestSchema,
+  directoryInstructionTargetSchema,
   encodeProjectNativeValue,
   decodeProjectNativeValue,
 } from "@lcode/shared";
+import { inspectDirectoryInstructions } from "@lcode/shared/node";
 import type { ExecutionPort, FileSystemPort } from "@lcode/contracts";
 
 const fsMethods = new Set([
@@ -21,6 +23,7 @@ const fsMethods = new Set([
   "readTextFile",
   "readBinaryFile",
   "readTextFileRange",
+  "inspectInstructions",
   "writeTextFile",
   "removeFile",
   "listDirectory",
@@ -116,6 +119,12 @@ export class ProjectNativeServer {
     if (owner.calls.has(callId)) throw new Error("Duplicate native call id");
     owner.calls.set(callId, controller);
     try {
+      if (operation.port === "filesystem" && operation.method === "inspectInstructions") {
+        const { path } = directoryInstructionTargetSchema.parse(payload);
+        return encodeProjectNativeValue(await inspectDirectoryInstructions(
+          path, workspace.workspacePath, controller.signal,
+        ));
+      }
       const port = operation.port === "filesystem" ? owner.fs : owner.exec;
       const method = (port as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[
         operation.method

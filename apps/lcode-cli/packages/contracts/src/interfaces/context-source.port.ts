@@ -3,6 +3,7 @@
 // ============================================================
 
 import type { ExecutionContext, TraceContext } from "../tracing/tracer.js";
+import type { DirectoryInstruction } from "@lcode/shared";
 
 export interface EnvInfo {
   cwd: string;
@@ -25,6 +26,7 @@ export interface UserInstructionsOptions {
   projectRoot?: string;
   priorityFiles?: string[];
   maxBytes?: number;
+  scope?: "personal";
 }
 
 export type UserInstructionSourceScope = "user" | "workspace";
@@ -90,6 +92,10 @@ export interface ContextSourceResolveOptions {
 }
 
 export interface ContextSourcePort {
+  inspectDirectoryInstructions?(
+    target: { directory: string; memberRoot: string; trace?: TraceContext },
+    options?: ContextSourceResolveOptions,
+  ): Promise<DirectoryInstruction>;
   resolveContextSources(
     request: ContextSourceRequest,
     options?: ContextSourceResolveOptions,

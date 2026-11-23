@@ -1,9 +1,43 @@
-import { CoreErrorType, type AgentTelemetryErrorCategory } from "@lcode/contracts";
+import {
+  CoreErrorType,
+  createCoreError,
+  type AgentTelemetryErrorCategory,
+  type ToolExecutionSpanWriter,
+  type TraceContext,
+} from "@lcode/contracts";
 import { OFFICIAL_CUA_FRAME_MODEL_CONTENT_PROTECTION } from "@lcode/lcode-cua/frame-contract";
 import { hasOfficialCuaFrameAuthority } from "../../mcp/image-normalization.js";
 import { verificationModelOutputEntry } from "../handlers/bash-verification-output.js";
-import type { ToolEntry, ToolExecutionResult } from "../types.js";
+import type { ExecutableToolCall, ToolEntry, ToolExecutionResult } from "../types.js";
+import { PROJECT_NATIVE_TOOLS } from "../project-routing.js";
+import { createErrorResult } from "./errors.js";
+import { emitToolCallError } from "./events.js";
+import type { ToolExecutorDeps } from "./types.js";
 import { formatHookAdditionalContexts } from "./hook-flow.js";
+
+export async function deferForDirectoryInstructions(
+  deps: ToolExecutorDeps,
+  toolCall: ExecutableToolCall,
+  input: unknown,
+  trace: TraceContext,
+  signal?: AbortSignal,
+  telemetry?: ToolExecutionSpanWriter,
+): Promise<ToolExecutionResult | undefined> {
+  if (!deps.prepareDirectoryInstructions || !PROJECT_NATIVE_TOOLS.has(toolCall.name)) return;
+  const deferred = await deps.prepareDirectoryInstructions(
+    toolCall.name, input, deps.directoryInstructionTarget, deps.getWorkingDirectory?.(), trace, signal,
+  );
+  if (!deferred) return;
+  // 首次接触的规则必须进入下一次模型请求；同批并行调用不能借用尚未发送的规则跳过检查。
+  const result = createErrorResult(toolCall, createCoreError(
+    CoreErrorType.ToolExecutionFailed,
+    "The target directory instructions have just been loaded. Review them in the next request before deciding whether to call this tool again.",
+    { recoverable: true },
+  ));
+  await emitToolCallError(deps, toolCall.id, trace, trace.turnId ?? deps.turnId, result.error);
+  telemetry?.finishFailed("validation", "configuration", result.error);
+  return result;
+}
 
 export function resolveModelOutputEntry(
   entry: ToolEntry,

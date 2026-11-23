@@ -263,6 +263,9 @@ async function retryTurn(
     abortMessage: "v4 retryTurn preempts active turn",
     goalPausedMutationReason: "retry_turn_goal_paused",
   });
+  const directoryInstructionSnapshots = await host.readRetryDirectoryInstructions?.(
+    record.app.sessionId, resolution.editTarget.transcriptMessageId,
+  );
   await submitConversationRewind(host, record, resolution.messageId);
   await startCanonicalIntent(
     host,
@@ -273,6 +276,8 @@ async function retryTurn(
     attachmentRefs,
     attachments,
     contextCapsuleRefs,
+    undefined,
+    directoryInstructionSnapshots,
   );
   return undefined;
 }
@@ -349,6 +354,7 @@ async function startCanonicalIntent(
   attachments: Awaited<ReturnType<typeof mapAttachmentRefsToTurnAttachments>>,
   contextCapsuleRefs: ConversationEditTarget["intent"]["contextCapsuleRefs"],
   modelSelection?: CommandPayloadMap["editUserQuery"]["modelSelection"],
+  directoryInstructionSnapshots?: import("@lcode/shared").DirectoryInstructionSnapshot[],
 ): Promise<void> {
   const intent = inputIntentMetadataFromCanonical(
     envelope,
@@ -373,6 +379,7 @@ async function startCanonicalIntent(
     },
     text,
   );
+  if (directoryInstructionSnapshots?.length) intent.directoryInstructionSnapshots = directoryInstructionSnapshots;
   if (editTarget.intent.kind === "sendGoalCommand") {
     await applyGoalCommand(host, record, {
       inputId: envelope.commandId,

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -45,6 +45,12 @@ test(
     assert.equal(await readFile(file, "utf8"), "hello\n");
     const text = await call("filesystem", "readTextFile", [{ path: file }]);
     assert.equal((text as { content: string }).content, "hello\n");
+    await writeFile(join(root, "AGENTS.md"), "Authorized remote directory rule");
+    const rules = await call("filesystem", "inspectInstructions", [{ path: root }]);
+    assert.equal((rules as { content: string }).content, "Authorized remote directory rule");
+    assert.deepEqual(await call("filesystem", "inspectInstructions", [{ path: tmpdir() }]), {
+      directory: tmpdir(), status: "unavailable",
+    });
     const binary = await call("filesystem", "readBinaryFile", [{ path: file }]);
     assert.ok(Object.values(binary as object).some((value) => value instanceof Uint8Array));
     const result = (await call("execution", "run", [

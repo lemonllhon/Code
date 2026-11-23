@@ -1,6 +1,6 @@
 # 项目设置的 AGENTS.md 自动解析方案
 
-状态为方案待确认。关联 [提示词管理](prompt-management.md) 和 [项目组合](project-combinations.md)。
+关联 [提示词管理](prompt-management.md) 和 [项目组合](project-combinations.md)。
 
 ## 1. 产品目标
 
@@ -30,7 +30,7 @@
 4. **处理缺失和冲突。** 目录有 `AGENTS.md` 时沿用它的适用范围。缺文件时使用当前目录已验证的项目事实，无事实时保留路径与获准范围即可。自动推导的项目关系和命令候选作为事实，不能取代明示的目录约束、任务要求或运行权限。两个仓库的规则分别约束各自目标。必要时会话展示具体来源和冲突位置。
 5. **保持边界。** 新增的成员规则查找限定在获准目录或已验证的同一 Git 根。远端成员通过原有授权连接读取。工作树和协作工作集按实际 checkout 解析。不同设备上同名路径分别读取，复用原有重名判断。原生工具按声明的路径或工作目录加载，Shell 脚本内部的跨目录动作仍使用该次调用声明的目标。
 
-整个过程只使用已有项目关系与受控的仓库事实来自动组装。仓库脚本可以作为命令候选展示，实际执行继续由任务相关性和原工具权限决定。规则解析不需要额外的模型请求、不写新的 `AGENTS.md`，也不另建需要同步或迁移的组合规则目录。
+整个过程只使用已有项目关系与受控的仓库事实来自动组装。仓库脚本可以作为命令候选展示，实际执行继续由任务相关性和原工具权限决定。组装规则无需单独调用模型，也无需新增 `AGENTS.md` 或用于同步的组合规则目录。
 
 ## 4. 版本、失效与兼容
 
@@ -40,6 +40,10 @@
 - 配置体系继续以当前项目注册表为准。已有目录和会话无需迁移。项目改名、组合增减成员及归档仍走现有操作。已接纳输入使用其原范围，新输入按更新后的范围解析。组合派生内容在执行时计算，清理一个组合也无需清理其它目录规则。
 
 ## 5. 所有权与实施顺序
+
+文件层使用同一个只读目录规则解析器。设置页通过原文件读取响应取得可选仓库摘要，旧 Host 缺省该字段。混合设备的 Runtime 通过现有 project/native 路由请求目录规则摘要与正文，目标 Agent 使用已绑定目录校验目标路径及解析出的真实文件。运行时同一请求中并行到达的工具共享来源读取，但只有已经进入模型请求的规则才算已告知 Agent。首次遇到新规则的变更工具返回可恢复反馈，由 Agent 决定是否重新调用，Runtime 不重放原调用。
+
+每次模型请求从本轮规则投影附加说明和可见来源，正文不进入公开转录。来源摘要复用 turnHeader 的 live/cold 投影。重试所需的正文与定位信息沿现有私有 step-start 记录保存，在原轮回退前读取，恢复时还需和当前获准路径匹配。缺少该记录的旧会话沿用现有兼容路径。
 
 | 状态                         | 所有者                               | 接入面                                                                                   |
 | ---------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------- |
@@ -75,6 +79,6 @@ flowchart LR
 | 工作树、远端断开、同路径跨设备                              | 使用有权读取的实际 checkout，断开的来源标为暂不可读，另一设备的同路径不会替用。手机与桌面观察同一会话结果                    |
 | 项目处理及设置交互回归                                      | 项目保存、成员默认参与、归档、工作树分配、会话恢复、模型提示词及权限确认沿用原有入口与语义。切换项目时旧请求不得覆盖当前展示 |
 
-现有落点见 [项目设置](../packages/ui/src/settings/PromptManagementSection.tsx)、[文件读写](../packages/services/src/file/promptFiles.ts)、[环境与规则解析](../apps/lcode-cli/packages/adapters/src/context/index.ts)、[本轮项目范围](../apps/lcode-cli/packages/core/src/runtime/methods/turn-project-context.ts) 和 [原生工具路由](../apps/lcode-cli/packages/core/src/tool/project-routing.ts)。设置和初始上下文现已共用目录查找逻辑，Runtime 现有成员路由可提供真实目标。自动跨成员规则组装是本方案新增的能力，落地时补其 Feature graph 节点。
+主要落点见 [项目设置](../packages/ui/src/settings/ProjectInstructionSources.tsx)、[目录规则解析](../packages/shared/src/node/instructionFiles.ts)、[本轮项目范围](../apps/lcode-cli/packages/core/src/runtime/methods/turn-project-context.ts)、[规则组装与版本](../apps/lcode-cli/packages/core/src/runtime/methods/turn-directory-instructions.ts) 和 [原生工具路由](../apps/lcode-cli/packages/core/src/tool/project-routing.ts)。Feature graph 以 `capability.automatic-directory-instructions` 串联这些入口。
 
 实施时扩展现有 [桌面提示词 E2E](../packages/desktop/scripts/prompt-management.e2e.test.mjs)、[文件规则测试](../packages/services/src/file/promptFiles.test.ts)、[上下文解析测试](../apps/lcode-cli/packages/adapters/src/context/context-demand.test.ts) 和 [项目准入测试](../scripts/sidebar-project-context-admission.test.ts)。自动化测试同时核对规则展示、实际读取来源和模型请求内容。跨设备及手机重放用例需补对应夹具。

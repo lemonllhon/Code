@@ -25,7 +25,7 @@ export type SessionConfigurationProject = Pick<
   | "remoteTarget"
   | "label"
   | "localProjectId"
->;
+> & { definition?: ProjectDefinition };
 
 export const sessionConfigurationProjectKey = (project: SessionConfigurationProject) =>
   JSON.stringify([
@@ -122,7 +122,7 @@ export function resolveSessionConfigurationProjects({
       isProjectCombinationId(project.localProjectId) ? project.localProjectId : undefined,
     );
     const normalized = definition
-      ? { ...project, label: definition.name, localProjectId: definition.id }
+      ? { ...project, label: definition.name, localProjectId: definition.id, definition }
       : project;
     if (definition?.archivedAt && !includeArchived) return [];
     return [

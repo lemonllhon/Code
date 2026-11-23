@@ -21,6 +21,7 @@ export class ToolExecutorImpl implements ToolExecutor {
   constructor(options: ToolExecutorOptions) {
     this.deps = {
       resolveProjectToolScope: options.resolveProjectToolScope,
+      prepareDirectoryInstructions: options.prepareDirectoryInstructions,
       resolveProjectGitAccount: options.resolveProjectGitAccount,
       executionPermits: new ToolExecutionPermits(options.maxConcurrency ?? 10),
       toolOperationAdmission: options.toolOperationAdmission,

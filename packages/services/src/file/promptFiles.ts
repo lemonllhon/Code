@@ -19,6 +19,7 @@ import {
   acquireFileLock,
   findInstructionProjectRoot,
   findWorkspaceInstructionFile,
+  inspectDirectoryInstructions,
   personalInstructionPath,
 } from "@lcode/shared/node";
 import { atomicWriteText } from "../fs/atomicFileUtils.js";
@@ -52,11 +53,20 @@ async function readInstruction(scope: InstructionFileScope): Promise<Instruction
     ? (current?.filePath ?? join(workingDirectory, "AGENTS.md"))
     : personalInstructionPath();
   const bytes = await readOptional(path);
+  let automatic;
+  if (workingDirectory) {
+    const { content: _content, ...source } = await inspectDirectoryInstructions(
+      workingDirectory,
+      workingDirectory,
+    );
+    automatic = { ...source, path: source.path ?? join(workingDirectory, "AGENTS.md") };
+  }
   return {
     path,
     ...(workingDirectory ? { workingDirectory } : {}),
     revision: bytes ? createHash("sha256").update(bytes).digest("hex") : null,
     content: bytes?.toString("utf8") ?? "",
+    ...(automatic ? { automatic } : {}),
   };
 }
 

@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import test from "node:test";
+import { inspectDirectoryInstructions } from "./instructionFiles.js";
+
+test("automatic rules use a member's nearest source and verified project facts", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "directory-instructions-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const primary = join(root, "primary");
+  const member = join(root, "member");
+  const child = join(member, "child");
+  await Promise.all([mkdir(primary), mkdir(child, { recursive: true })]);
+  await writeFile(join(root, "AGENTS.md"), "outside scope");
+  await writeFile(join(primary, "AGENTS.md"), "primary rules");
+  await writeFile(join(member, "package.json"), JSON.stringify({ scripts: { check: "check" } }));
+  await writeFile(join(member, "pnpm-lock.yaml"), "");
+  const facts = await inspectDirectoryInstructions(child, member);
+  assert.equal(facts.status, "facts");
+  assert.deepEqual(facts.facts?.scripts, ["check"]);
+  assert.equal(facts.facts?.packageManager, "pnpm");
+  await writeFile(join(child, "AGENTS.md"), "member rules");
+  const rule = await inspectDirectoryInstructions(child, member);
+  assert.equal(rule.content, "member rules");
+  assert.equal(basename(rule.path!), "AGENTS.md");
+  assert.ok(rule.revision);
+  assert.equal((await inspectDirectoryInstructions(primary, member)).status, "unavailable");
+  const escaped = join(member, "alias");
+  await symlink(primary, escaped, "junction");
+  assert.equal((await inspectDirectoryInstructions(escaped, member)).status, "unavailable");
+});

@@ -33,6 +33,10 @@ test(
       state: "completedSuccess",
       startedAt: 1,
       endedAt: 2,
+      directoryInstructions: [{
+        directory: "/fixture/app", memberRoot: "/fixture/app", label: "App",
+        path: "/fixture/app/AGENTS.md", revision: "fixture-version-written", status: "loaded",
+      }],
     };
     const user = {
       ...turn,
@@ -59,6 +63,10 @@ test(
         [{ ...header, promptRequests }, ...users, assistant],
       );
     await render(undefined);
+    const directoryRules = page.getByText("Directory rules used in this turn", { exact: true });
+    await directoryRules.click();
+    await page.getByText("/fixture/app/AGENTS.md", { exact: true }).waitFor();
+    await page.getByText("fixture-vers", { exact: true }).waitFor();
     const version = page
       .locator("summary")
       .filter({ hasText: "Review · version 1 · oauth:fixture" });

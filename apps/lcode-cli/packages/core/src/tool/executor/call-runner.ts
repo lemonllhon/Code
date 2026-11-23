@@ -29,6 +29,7 @@ import { validateInitialModelToolInput, validateInput } from "./validation.js";
 import { resolveToolEntryModelContract } from "../model-contract.js";
 import {
   appendPreToolAdditionalContextsToErrorResult,
+  deferForDirectoryInstructions,
   errorCategoryForToolError,
 } from "./call-result-policy.js";
 import { executeAdmittedToolHandler } from "./call-handler-execution.js";
@@ -287,6 +288,11 @@ async function executeToolCallImpl(
     executionInput = resolution.input;
   }
 
+  const checkDirectoryInstructions = () =>
+    deferForDirectoryInstructions(deps, canonicalToolCall, executionInput, traceContext, options?.signal, telemetry);
+  const initialRuleDeferral = await checkDirectoryInstructions();
+  if (initialRuleDeferral) return initialRuleDeferral;
+
   const preToolHookResult = await runPreToolUseHooks(
     deps,
     canonicalToolCall,
@@ -342,6 +348,8 @@ async function executeToolCallImpl(
       telemetry?.finishFailed("validation", "parse", result.error);
       return result;
     }
+    const updatedRuleDeferral = await checkDirectoryInstructions();
+    if (updatedRuleDeferral) return updatedRuleDeferral;
   }
 
   const authorize = async () => {
@@ -379,7 +387,11 @@ async function executeToolCallImpl(
       }
       return { allowed: false as const, result };
     }
-    executionInput = permissionResult.executionInput;
+    if (executionInput !== permissionResult.executionInput) {
+      executionInput = permissionResult.executionInput;
+      const approvedRuleDeferral = await checkDirectoryInstructions();
+      if (approvedRuleDeferral) return { allowed: false as const, result: approvedRuleDeferral };
+    }
     return permissionResult;
   };
   const approved = await authorize();

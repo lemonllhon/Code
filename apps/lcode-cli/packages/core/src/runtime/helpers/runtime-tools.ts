@@ -1,6 +1,7 @@
 import { decodeProjectNativeValue, gitAgentContextSchema } from "@lcode/shared";
 import { shouldSuppressSealedSubagentBashNotification } from "../../runtime-task/notification-policy.js";
 import { createProjectToolRouting } from "../../tool/project-routing.js";
+import { prepareToolDirectoryInstructions } from "../methods/turn-directory-instructions.js";
 import type { HookRunner, SessionId, ToolExecutor, TraceContext } from "../deps.js";
 import {
   createConfiguredHookRunner,
@@ -190,6 +191,7 @@ function createRuntimeToolExecutor(
   }
   runtime.resolveProjectToolScope = projectRouting?.resolve;
   return createToolExecutor({
+    prepareDirectoryInstructions: (...args) => prepareToolDirectoryInstructions(runtime, ...args),
     resolveProjectToolScope: projectRouting?.resolve,
     agentTelemetry: runtime.agentTelemetry.port,
     agentTelemetryActorKind: runtime.agentTelemetry.actorKind,

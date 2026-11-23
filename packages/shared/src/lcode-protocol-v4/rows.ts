@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { projectContextSnapshotSchema } from "../projectContext.js";
 import { promptRunInstructionSchema, promptRequestRecordSchema } from "../promptManagement.js";
+import { appliedDirectoryInstructionsSchema } from "../instructionFileContract.js";
 import { executionOutputPreviewSchema } from "../execution-output-preview.js";
 import { timestampSchema } from "./core.js";
 import { backgroundResultOriginMetaSchema, workflowLaunchMetaSchema } from "./workflow-row-meta.js";
@@ -77,6 +78,7 @@ export const turnHeaderRowSchema = z.object({
   sourceCommandId: z.string().optional(),
   historyRoundCount: z.number().int().nonnegative().optional(),
   promptRequests: z.array(promptRequestRecordSchema).max(20).optional(),
+  directoryInstructions: appliedDirectoryInstructionsSchema.optional(),
   state: z.enum(["running", "completedSuccess", "completedInterrupted", "failed"]),
   startedAt: timestampSchema,
   endedAt: timestampSchema.optional(),

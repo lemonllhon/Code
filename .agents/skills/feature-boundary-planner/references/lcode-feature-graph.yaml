@@ -1274,6 +1274,25 @@ nodes:
     invariants:
       - "Each execution environment owns its library. A multi-project save updates all selected project matches in one FileService revision."
       - "Resolution matches workspace identity, provider connection and model. Equivalent settings share a prompt body and retain project-specific runtime records."
+  - id: capability.automatic-directory-instructions
+    kind: capability
+    label: Automatic project and member directory instructions
+    aliases: [AGENTS.md, 自动应用规则, 参与目录规则, directory rules]
+    codeSeeds:
+      - file: packages/ui/src/settings/ProjectInstructionSources.tsx
+        symbol: ProjectInstructionSources
+      - file: packages/shared/src/node/instructionFiles.ts
+        symbol: inspectDirectoryInstructions
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/turn-directory-instructions.ts
+        symbol: TurnDirectoryInstructions
+      - file: apps/lcode-cli/packages/core/src/tool/project-routing.ts
+        symbol: createProjectToolRouting
+      - file: apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/product-projection-model-usage.ts
+        symbol: onModelPromptRequest
+    invariants:
+      - "Preview and runtime read existing sources. Logical projects use accepted member scope; physical rule files stay owned by their target environment."
+      - "First use resolves the actual routed directory. Parallel mutation calls wait for the next model request when their directory rules have not been published. Existing permissions remain authoritative."
+      - "The runtime stores effective snapshots in private step-start parts; desktop and replayable clients observe metadata only. Retry reads the original source while the target is still addressable."
   - id: capability.project-session-defaults
     kind: capability
     label: Project session defaults across local and existing remote environments

@@ -23,6 +23,7 @@ import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatRemoteWorkspaceTargetSubtitle } from "@/lib/remoteWorkspaceHistory.js";
 import { PromptRuleEditor } from "./PromptRuleEditor.js";
+import { ProjectInstructionSources } from "./ProjectInstructionSources.js";
 import { PromptSelect } from "./PromptSelect.js";
 import { PromptLibraryManager } from "./PromptLibraryManager.js";
 import { PromptProjectSettings } from "./PromptProjectSettings.js";
@@ -59,11 +60,6 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
   );
   const project = selected ?? environmentProjects[0];
   const selectedKey = project ? projectKey(project) : "";
-  const sharedRules =
-    project &&
-    allProjects.some(
-      (item) => projectKey(item) !== selectedKey && workspaceKey(item) === workspaceKey(project),
-    );
   const directory = (selected && target?.workingDirectory) || project?.workspacePath;
   const current = target?.promptId;
   const activeTab =
@@ -77,12 +73,6 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
     libraryHost?.remoteSessionId,
     libraryHost?.workspaceIdentity,
     libraryHost?.remoteTarget,
-  );
-  const projectResolution = useWorkspaceServicesResolution(
-    project?.workspacePath,
-    project?.remoteSessionId,
-    project?.workspaceIdentity,
-    project?.remoteTarget,
   );
   const services = remote ? libraryResolution.services : host;
   const enabled = !remote || libraryResolution.rpcReady;
@@ -241,21 +231,13 @@ export function PromptManagementSection({ workspaceTabs }: { workspaceTabs: Work
               ) : (
                 libraryStatus
               )}
-              {!remote || projectResolution.rpcReady ? (
-                <PromptRuleEditor
-                  key={JSON.stringify([selectedKey, directory])}
-                  service={remote ? projectResolution.services.fileService : host.fileService}
-                  directory={directory}
-                  sharedRules={sharedRules}
-                  openGenerator={directory === project.workspacePath ? openGenerator : undefined}
-                />
-              ) : (
-                enabled && (
-                  <p role="status" className="text-ui-sm">
-                    {t("offline")}
-                  </p>
-                )
-              )}
+              <ProjectInstructionSources
+                key={JSON.stringify([selectedKey, directory])}
+                project={project}
+                allProjects={allProjects}
+                directory={directory}
+                openGenerator={directory === project.workspacePath ? openGenerator : undefined}
+              />
             </>
           ) : (
             <p role="status" className="text-ui-sm">

@@ -51,6 +51,7 @@ export const SYSTEM_REMINDER_PER_REQUEST_SOURCES = [
   "session_recall",
   "model_anomaly",
   "prompt_attachment",
+  "project_directory_rules",
   "diagnostics",
 ] as const;
 
@@ -169,6 +170,7 @@ const SYSTEM_REMINDER_DESCRIPTORS: Record<SystemReminderSource, DescriptorShape>
   ),
   diagnostics: descriptor("mid_turn_event", "mid_turn_event", true, "sr.diagnostics"),
   git_context: descriptor("current_turn", "per_current_turn", true, "sr.git_context"),
+  project_directory_rules: descriptor("current_turn", "runtime_local", true, "sr.project_directory_rules"),
 };
 
 export const SYSTEM_REMINDER_SOURCES = Object.freeze([

@@ -284,6 +284,8 @@ export type TurnSteerDeliveryMode = "guide" | "queue";
 export interface TurnInputIntentMetadata {
   promptInstruction?: import("@lcode/shared").PromptRunInstruction;
   projectContext?: import("@lcode/shared").ProjectContextSnapshot;
+  /** Private retry source captured before rewinding the previous model requests. */
+  directoryInstructionSnapshots?: import("@lcode/shared").DirectoryInstructionSnapshot[];
   planEnabled?: boolean;
   sourceCommandId: string;
   queueItemId: string;
