@@ -10,6 +10,18 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v3.27.6 目录规则与桌面引用恢复发行（2026-11-23）
+
+- 根 `package.json` 的桌面版本由 `3.27.5` 更新为 `3.27.6`（补丁版本）。
+- 发行包含 `v3.27.5` 之后、尚未推送到 `origin/main` 的全部 3 个提交（范围合计 29 文件、+786/-95）：`6b28e495` 完善目录误读与搜索失败恢复、`a4e0d668` 移除会话中的本轮目录规则来源、`427d58f8` 修复桌面控制应用引用查找与错误恢复。
+- 本版范围未改动 OAuth Worker 产物或其输入：`worker-source.ts` 与相关 `provider-auth`/`shared`/构建脚本在 `v3.27.5..HEAD` 无变更，HEAD blob 与工作树同为 `838c70a6…`，SHA-256 与库存中 19 处引用同为 `88f728b7…`，源文件 3015261 字节，与已发行版本一致。基线 `verify-release-inputs --source=HEAD` 为 `3119 inputs verified; 19 recorded material gaps retained`。
+- 版本升级后库存差异只应为根 manifest 摘要随版本字段变化；库存条目数、Worker 产物哈希与其余包版本／复制组件／原生归档计数保持不变，超出此范围的差异须停下核对。
+- 提交内验证：`pnpm lint` 0 warning/0 error（4955 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5768 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）221 项中 218 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过，`verify:release-inputs --source=HEAD` 为 `3119 inputs verified; 19 recorded material gaps retained`。
+- 新建附注 tag `v3.27.6`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送，该顺序不替代分支推送。分支未在本版推送时须如实记录，不得声称已推送。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交，cfworker-remote 的 `public` 与主仓库构建产物一致；若同时推送了分支，则 `origin/main`（git.lemon.vin）应等于同一提交。
+
 ### v3.27.5 打包插件图标发行（2026-11-23）
 
 - 根 `package.json` 的桌面版本由 `3.27.4` 更新为 `3.27.5`（补丁版本）。
