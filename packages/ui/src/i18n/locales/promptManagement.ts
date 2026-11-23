@@ -36,8 +36,10 @@ export const promptManagementZhCN = {
   "settings.prompts.projectRules": "项目指令",
   "settings.prompts.automaticRules": "自动应用规则",
   "settings.prompts.memberRules": "参与目录规则",
-  "settings.prompts.viewRulesFile": "查看规则正文",
-  "settings.prompts.editRulesFile": "编辑规则文件",
+  "settings.prompts.rulesFile": "规则文件",
+  "settings.prompts.editRules": "编辑",
+  "settings.prompts.noRuleMembers": "没有其他参与目录",
+  "settings.prompts.ruleTargetChanged": "规则文件位置或连接已变更。取消编辑后重新打开文件。",
   "settings.prompts.appliedDirectoryRules": "本轮目录规则来源",
   "settings.prompts.ruleStatus.loaded": "已找到规则文件",
   "settings.prompts.ruleStatus.facts": "未找到规则文件，使用已检测的项目信息",
@@ -46,8 +48,6 @@ export const promptManagementZhCN = {
   "settings.prompts.ruleStatus.limited": "规则内容受到上下文大小限制",
   "settings.prompts.sharedWorkspaceRules": "引用此目录的项目会共用这份 AGENTS.md。",
   "settings.prompts.personalRules": "个人规则",
-  "settings.prompts.projectRulesHint":
-    "AGENTS.md 提供项目常驻规则。模型提示词生效时，项目规则仍会加载，冲突时以项目规则为准。",
   "settings.prompts.personalRulesHint": "此 AGENTS.md 为当前执行设备上的会话提供跨项目的个人规则。",
   "settings.prompts.modelPrompts": "模型提示词",
   "settings.prompts.modelPromptsHint":
@@ -141,8 +141,11 @@ export const promptManagementEnUS = {
   "settings.prompts.projectRules": "Project instructions",
   "settings.prompts.automaticRules": "Automatic rules",
   "settings.prompts.memberRules": "Project member rules",
-  "settings.prompts.viewRulesFile": "View rules file",
-  "settings.prompts.editRulesFile": "Edit rules file",
+  "settings.prompts.rulesFile": "Rules file",
+  "settings.prompts.editRules": "Edit",
+  "settings.prompts.noRuleMembers": "No participating directories",
+  "settings.prompts.ruleTargetChanged":
+    "The file location or connection changed. Cancel editing and reopen the file.",
   "settings.prompts.appliedDirectoryRules": "Directory rules used in this turn",
   "settings.prompts.ruleStatus.loaded": "Rules file found",
   "settings.prompts.ruleStatus.facts": "No rules file found. Using detected project facts.",
@@ -152,8 +155,6 @@ export const promptManagementEnUS = {
   "settings.prompts.sharedWorkspaceRules":
     "Projects that reference this folder share this AGENTS.md file.",
   "settings.prompts.personalRules": "Personal rules",
-  "settings.prompts.projectRulesHint":
-    "AGENTS.md supplies standing project rules. They stay in effect when a model prompt is applied and take precedence if the instructions conflict.",
   "settings.prompts.personalRulesHint":
     "This AGENTS.md supplies personal rules across projects on the execution device.",
   "settings.prompts.modelPrompts": "Model prompts",

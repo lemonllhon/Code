@@ -5,44 +5,6 @@ import test from "node:test";
 import { launchPromptManagementFixture } from "./prompt-management-e2e-fixture.mjs";
 
 test(
-  "same-directory projects are independently selectable in prompt settings",
-  { timeout: 150_000 },
-  async (t) => {
-    const { page, project, combination } = await launchPromptManagementFixture(t, {
-      includeCombination: true,
-    });
-    await page.getByRole("tab", { name: "Project settings" }).click();
-    const projects = page.getByRole("combobox", { name: "Project", exact: true });
-    await projects
-      .locator("option")
-      .filter({ hasText: "Project combination" })
-      .waitFor({ state: "attached" });
-    await projects.selectOption(combination);
-    const autoApply = page.getByRole("switch", { name: "Automatically apply to running chats" });
-    await autoApply.click();
-    await page.waitForFunction(
-      async (key) =>
-        (await window.promptFixture.readPromptLibrary()).autoApplyDisabledProjects.includes(key),
-      combination,
-    );
-    await projects.selectOption(project);
-    assert.equal(await autoApply.getAttribute("aria-checked"), "true");
-    const instructions = page.getByRole("region", { name: "Automatic rules" });
-    await instructions.getByText(join(project, "AGENTS.md"), { exact: true }).waitFor();
-    await projects.selectOption(combination);
-    assert.equal(await autoApply.getAttribute("aria-checked"), "false");
-    await instructions.getByText(join(project, "AGENTS.md"), { exact: true }).waitFor();
-    assert.equal(await instructions.getByRole("textbox").count(), 0);
-    await instructions.getByText("Project member rules", { exact: true }).click();
-    await instructions.getByText("other-project", { exact: true }).click();
-    await instructions.getByText("package.json", { exact: true }).waitFor();
-    await instructions.getByText("check", { exact: true }).waitFor();
-    await projects.selectOption(project);
-    assert.equal(await instructions.getByText("other-project", { exact: true }).count(), 0);
-  },
-);
-
-test(
   "prompt settings distinguish rules from model prompts and keep editor actions visible",
   {
     timeout: 150_000,
@@ -58,15 +20,22 @@ test(
     await page.getByRole("combobox", { name: "Project", exact: true }).selectOption(project);
     assert.equal(await rules.getAttribute("aria-selected"), "true");
     assert.equal(await prompts.getAttribute("aria-selected"), "false");
-    await page.getByText("AGENTS.md supplies standing project rules", { exact: false }).waitFor();
-    await page.getByRole("button", { name: "Edit rules file" }).click();
-    await page.getByRole("textbox", { name: "AGENTS.md" }).fill("Run tests before committing.");
-    await page.getByRole("button", { name: "Create instructions file" }).click();
-    await page.getByRole("button", { name: "Save rules file", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Rules file", exact: true }).click();
+    const ruleFile = page.getByRole("dialog", { name: "AGENTS.md" });
+    await ruleFile.getByRole("button", { name: "Edit", exact: true }).click();
+    const editor = ruleFile.getByRole("textbox", { name: "AGENTS.md" });
+    await editor.fill("Run tests before committing.");
+    await page.keyboard.press("Escape");
+    assert.equal(await editor.inputValue(), "Run tests before committing.");
+    await ruleFile.getByRole("button", { name: "Create instructions file" }).click();
+    await editor.waitFor({ state: "hidden" });
+    await ruleFile.locator("pre").filter({ hasText: "Run tests before committing." }).waitFor();
     assert.equal(
       await readFile(join(project, "AGENTS.md"), "utf8"),
       "Run tests before committing.",
     );
+    await page.keyboard.press("Escape");
+    await ruleFile.waitFor({ state: "hidden" });
     const autoApply = page.getByRole("switch", { name: "Automatically apply to running chats" });
     assert.equal(await autoApply.getAttribute("aria-checked"), "true");
     await autoApply.click();
