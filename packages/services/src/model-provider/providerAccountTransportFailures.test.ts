@@ -3,6 +3,76 @@ import test from "node:test";
 import { ToolSchemaCompatibilityError } from "@lcode/provider";
 import { ProviderAccountTransport } from "./providerAccountTransport.js";
 
+test("OAuth Host keeps the Unicode ticket scope outside HTTP headers", async (t) => {
+  const sessionKey = JSON.stringify(["D:/fixture/测试🧪", "fixture-session"]);
+  let calls = 0;
+  const transport = new ProviderAccountTransport(async (ticket, request) => {
+    calls++;
+    assert.equal(ticket.sessionId, sessionKey);
+    assert.equal(request.headers.get("x-lcode-session-id"), null);
+    return new Response("ok");
+  });
+  t.after(() => transport.dispose());
+  const auth = await transport.issue("fixture", "model", "openai-chat-completions", sessionKey);
+  const response = await fetch(auth.baseURL + "/chat/completions", {
+    method: "POST",
+    headers: { authorization: "Bearer " + auth.apiKey, "x-lcode-session-id": "forged" },
+    body: JSON.stringify({ model: "model" }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "ok");
+  assert.equal(calls, 1);
+});
+
+test("OAuth Host returns terminal input errors with zero dispatches", async (t) => {
+  let calls = 0;
+  const transport = new ProviderAccountTransport(async () => {
+    calls++;
+    return new Response("ok");
+  });
+  t.after(() => transport.dispose());
+  const auth = await transport.issue("fixture", "model", "openai-chat-completions");
+  const send = (
+    body: string | Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array<ArrayBuffer>>,
+  ) => {
+    const init = {
+      method: "POST",
+      headers: { authorization: "Bearer " + auth.apiKey },
+      body,
+      duplex: "half" as const,
+    };
+    return fetch(auth.baseURL + "/chat/completions", init);
+  };
+  const chunk = new Uint8Array(1024 * 1024);
+  let remainingChunks = 34;
+  const oversizedStream = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull(controller) {
+      if (remainingChunks-- > 0) controller.enqueue(chunk);
+      else controller.close();
+    },
+  });
+  const cases = [
+    { body: "{fixture-private-input", status: 400 },
+    { body: "null", status: 400 },
+    { body: '{"model":"fixture-private-model"}', status: 400 },
+    { body: new Uint8Array(32 * 1024 * 1024 + 1), status: 413 },
+    { body: oversizedStream, status: 413 },
+  ];
+  for (const { body, status } of cases) {
+    const response = await send(body);
+    assert.equal(response.status, status);
+    const text = await response.text();
+    assert.doesNotMatch(text, /fixture-private-/);
+    const { error } = JSON.parse(text);
+    assert.equal(error.code, "invalid_model_request");
+    assert.equal(error.retryable, false);
+    assert.equal(calls, 0);
+  }
+  const accepted = await send(JSON.stringify({ model: "model" }));
+  assert.equal(await accepted.text(), "ok");
+  assert.equal(calls, 1);
+});
+
 for (const kind of ["schema", "unknown", "spoof"] as const) {
   test(`OAuth Host preserves ${kind} error facts without exposing exception text`, async (t) => {
     const logs: unknown[][] = [];

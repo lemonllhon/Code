@@ -27,16 +27,27 @@ interface PoolHost<T extends PoolAccount> {
   preferred: Map<string, string>;
   withAccountLock<R>(account: T, operation: () => Promise<R>): Promise<R>;
 }
+interface PoolRequestScope {
+  channelId: string;
+  modelId: string;
+  protocol: AuthWireProtocol;
+  sessionId?: string;
+  routingInvocation?: RoutingInvocation;
+}
 export async function executeProviderAccountPool<T extends PoolAccount>(
   host: PoolHost<T>,
-  channelId: string,
-  modelId: string,
-  protocol: AuthWireProtocol,
+  scope: PoolRequestScope,
   request: Request,
   routing?: ProviderAccountScheduler,
-  invocation?: RoutingInvocation,
   quotas?: Pick<ProviderAccountQuotas, "prepareRouting" | "routingRetryAt">,
 ): Promise<Response> {
+  const {
+    channelId,
+    modelId,
+    protocol,
+    sessionId: ticketSessionKey,
+    routingInvocation: invocation,
+  } = scope;
   request.signal.throwIfAborted();
   let routes = resolveProviderAccountRoutes(await host.read(), channelId, modelId, protocol);
   if (routing) {
@@ -67,12 +78,7 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
   if (selected)
     routes = routes.filter((route) => route.account.connectionId === selected.lease.routeId);
   // 会话工具轮次沿用自己的成功账号，其他会话的切换不能改变当前CLI工具归属。
-  const poolKey = JSON.stringify([
-    request.headers.get("x-lcode-session-id"),
-    channelId,
-    protocol,
-    modelId,
-  ]);
+  const poolKey = JSON.stringify([ticketSessionKey, channelId, protocol, modelId]);
   const preferred = selected ? undefined : host.preferred.get(poolKey);
   routes.sort(
     (a, b) =>
@@ -104,7 +110,7 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
           throw new RoutingError("attempt-already-dispatched");
         dispatched = true;
         const headers = new Headers(request.headers);
-        if (selected) headers.delete("x-lcode-session-id");
+        headers.delete("x-lcode-session-id");
         return driver.fetch(
           new Request(upstream, {
             method: "POST",
@@ -123,7 +129,7 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
                   invocation.remoteSessionId ?? null,
                   invocation.sessionId,
                 ])
-              : (request.headers.get("x-lcode-session-id") ?? undefined),
+              : ticketSessionKey,
             ...(selected ? { routingSingleAttempt: true } : {}),
           },
         );

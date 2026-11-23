@@ -89,16 +89,7 @@ export class ProviderAccounts implements IProviderAccountService {
   readonly #catalogs: ProviderAccountCatalogs;
   readonly #transport = new ProviderAccountTransport(
     (ticket, request) =>
-      executeProviderAccountPool(
-        this.#operations,
-        ticket.channelId,
-        ticket.modelId,
-        ticket.protocol,
-        request,
-        this.#routing,
-        ticket.routingInvocation,
-        this.#quotas,
-      ),
+      executeProviderAccountPool(this.#operations, ticket, request, this.#routing, this.#quotas),
     (ticket, usage) => {
       if (ticket.routingInvocation) this.#routing.observeUsage(ticket.routingInvocation, usage);
     },

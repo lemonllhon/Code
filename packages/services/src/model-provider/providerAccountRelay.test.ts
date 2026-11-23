@@ -382,7 +382,18 @@ test("remote quota projection preserves per-window quality and does not soften a
 
 test("enhanced relay negotiates capabilities, returns the actual strategy and sends usage to the original attempt", async (t) => {
   const policy = { version: 1, strategy: "headroom-balance" } as const;
-  const f = await fixture(t, undefined, policy);
+  const workspaceKey = "ssh-测试🧪";
+  const f = await fixture(
+    t,
+    async (_request, context) => {
+      assert.equal(
+        context.requestSessionKey,
+        JSON.stringify([workspaceKey, "attachment", "remote-session"]),
+      );
+      return new Response("fixture-response");
+    },
+    policy,
+  );
   const login = await f.local.startAuthorization({ channelId: "bigmodel", methodId: "login" });
   await f.local.completeAuthorization(login.attemptId, "fixture");
   const auth = await resolveAuth(
@@ -390,10 +401,10 @@ test("enhanced relay negotiates capabilities, returns the actual strategy and se
     "bigmodel",
     "fixture-model",
     "openai-chat-completions",
-    '["ssh-workspace","remote-session"]',
+    JSON.stringify([workspaceKey, "remote-session"]),
     {
       capability: "single-attempt-routing-v1",
-      workspaceKey: "ssh-workspace",
+      workspaceKey,
       remoteSessionId: "attachment",
       sessionId: "remote-session",
       attemptId: "physical-1",

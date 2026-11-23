@@ -17,6 +17,8 @@
 - Server stdio 复用同一 SocketProtocol 的双向 ChannelClient/ChannelServer。客户端收到服务端 Initialize 后才发送反向 Initialize，防止服务端初始化期间丢失握手帧。
 - 每条物理连接创建独立 relay source，requestId 为 UUID，只可在该连接内 open/read/cancel。open 先登记 AbortController，再等待本机鉴权和响应头；read 最多返回 64 KiB，逐块 pull 实现背压；请求最多 32 MiB。只转发模型协议允许的头，临时票据不进入远端 RPC、日志或厂商网络。
 - 会话归属沿用请求中的 workspace identity key 与 sessionId；请求 ticket 沿用原 Pool/generation/file lock。远端请求取消、transport 关闭或 Host dispose 会撤销本连接所有请求和票据；迟到 open/read 不能复活已撤销请求。模型流不在 reconnect 后重播。
+- OAuth Host 票据持有原始会话作用域，认证后通过进程内参数交给账号池。账号偏好和驱动的请求上下文保留完整 Unicode；受控调度继续优先使用已验证的 `RoutingInvocation`（含 workspace、remoteSessionId 与 sessionId）。本机 HTTP 请求及供应商 HTTP 请求均省略会话身份头，调用方提供的同名头不能改变归属。远端沿已有受信 relay `sessionId` 字段传递该值，在本机 Host 再签原有票据。无需迁移配置或会话，也无需变更 relay 协议。
+- OAuth loopback 收到不合法 JSON 或与票据不匹配的模型时在派发前返回 `400 / invalid_model_request`；超过原 32 MiB 上限时返回 `413 / invalid_model_request`。两种响应均标记 `retryable: false`，提示来自固定文本。真实网络异常、取消、上游拒绝以及已开始流的处置沿用原分类、票据和状态所有者。
 - relay 每次重新绑定或回退时主动读取并通知当前目录，以补齐离线变更；旧读取/初始快照不能覆盖新连接或更新事件，重复 detach 不影响后来的同源绑定。
 - 远端驻留服务允许 relay attachment 换代；新请求使用最新在线连接，旧连接释放不得摘除新连接，多窗口仍在线时回退到前一连接。没有连接时，尚未发送的模型 POST 等待重新挂接并保留取消；已经开始的模型流及 usage 绑定原 relay，不跨连接重放。
 - Desktop continuous 和手机 replayable 的会话事件语义保持原有差异；relay 只承接模型 HTTP 字节流，不拥有 CommandInbox、会话快照或 accepted 队列。
@@ -33,7 +35,7 @@ sequenceDiagram
     D->>R: 选择模型并发送（原 task admission）
     R->>R: 签发远端 loopback 短期票据
     R->>L: open(model, protocol, session identity, body)
-    L->>L: 原账号池鉴权，持锁续期
+    L->>L: 校验请求，绑定票据会话作用域，原账号池鉴权与持锁续期
     L->>P: 正式 driver 请求
     P-->>L: 响应头/流式内容
     loop 按消费者背压读取
@@ -52,6 +54,7 @@ sequenceDiagram
 3. 多连接使用同一本机 ProviderAccounts，关闭一条连接只取消自己的请求；取消在响应头前、流式中及迟到返回均不泄漏请求或重放。
 4. 接受严格的 channel/model/protocol/session/requestId/body schema；拒绝未知请求、重复请求、超限体积、额外认证头与不匹配模型。共享 RPC 返回及公开 View 不含 OAuth grant 或 refresh token。
 5. 初始化顺序、能力协商与启动标志覆盖实际 remote connect/stdio 装配，原不启用 relay 的路径保持兼容。执行定向回归、typecheck、lint、架构检查；不使用真实账号或改写用户配置进行测试。
+6. 含中文和非 BMP 字符的 workspace key 在本机 SDK 请求、受信 relay 和账号池中保持完整。同一会话保留原连接偏好，另一工作区的同名会话不继承该偏好。非法 JSON、超限请求和不匹配模型在首次尝试后停止，零驱动派发。真实上游可重试错误保留原预算。
 
 ## 验证记录（2026-10-13）
 

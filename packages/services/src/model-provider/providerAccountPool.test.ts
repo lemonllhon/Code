@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AuthDriver, AuthWireProtocol } from "@lcode/provider-node";
+import type { AuthDriver, AuthDriverContext, AuthWireProtocol } from "@lcode/provider-node";
 import { executeProviderAccountPool } from "./providerAccountPool.js";
 import { ProviderAccountScheduler } from "./providerAccountScheduler.js";
 
 const protocol = "openai-chat-completions" as const;
 function fixture(
-  run: (id: string, request: Request) => Promise<Response>,
+  run: (id: string, request: Request, context: AuthDriverContext) => Promise<Response>,
   channelId = "fixture",
   routing?: ProviderAccountScheduler,
 ) {
@@ -35,9 +35,10 @@ function fixture(
         throw new Error("not used");
       },
       models: async () => account.models,
-      fetch: async (request) => {
+      fetch: async (request, context) => {
         calls.push(account.connectionId);
-        return run(account.connectionId, request);
+        assert.equal(request.headers.get("x-lcode-session-id"), null);
+        return run(account.connectionId, request, context);
       },
     }),
     context: () => ({ read: async () => null, write: async () => {} }),
@@ -56,25 +57,28 @@ function fixture(
   function request(session = "session", signal?: AbortSignal, modelId = "model") {
     return executeProviderAccountPool(
       host,
-      channelId,
-      modelId,
-      protocol,
+      {
+        channelId,
+        modelId,
+        protocol,
+        sessionId: session,
+        routingInvocation: routing
+          ? {
+              capability: "single-attempt-routing-v1",
+              workspaceKey: "workspace",
+              sessionId: session,
+              attemptId: session,
+              turnId: session,
+            }
+          : undefined,
+      },
       new Request("http://localhost/v1/chat/completions", {
         method: "POST",
-        headers: { "x-lcode-session-id": session },
+        headers: { "x-lcode-session-id": "forged" },
         body: JSON.stringify({ model: modelId }),
         signal,
       }),
       routing,
-      routing
-        ? {
-            capability: "single-attempt-routing-v1",
-            workspaceKey: "workspace",
-            sessionId: session,
-            attemptId: session,
-            turnId: session,
-          }
-        : undefined,
     );
   }
   return { accounts, active, calls, request };
@@ -166,16 +170,21 @@ test("ordinary 400 is never retried and an exhausted Copilot refusal preserves i
 
 test("account preferences stay within each session and skip disabled or incompatible accounts", async () => {
   let limited = true;
-  const pool = fixture(
-    async (id) => new Response(id, { status: id === "first" && limited ? 429 : 200 }),
-  );
-  assert.equal(await (await pool.request("A")).text(), "second");
+  const a = JSON.stringify(["D:/fixture/甲🧪", "same-session"]);
+  const b = JSON.stringify(["D:/fixture/乙", "same-session"]);
+  const scopes: Array<string | undefined> = [];
+  const pool = fixture(async (id, _request, context) => {
+    scopes.push(context.requestSessionKey);
+    return new Response(id, { status: id === "first" && limited ? 429 : 200 });
+  });
+  assert.equal(await (await pool.request(a)).text(), "second");
   limited = false;
-  assert.equal(await (await pool.request("B")).text(), "first");
-  assert.equal(await (await pool.request("A")).text(), "second");
+  assert.equal(await (await pool.request(b)).text(), "first");
+  assert.equal(await (await pool.request(a)).text(), "second");
   pool.accounts[1]!.models = [];
-  assert.equal(await (await pool.request("A")).text(), "first");
+  assert.equal(await (await pool.request(a)).text(), "first");
   assert.deepEqual(pool.calls, ["first", "second", "first", "second", "first"]);
+  assert.deepEqual(scopes, [a, a, b, a, a]);
   assert.equal(pool.active.size, 0);
 });
 

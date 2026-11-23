@@ -19,7 +19,7 @@ for (const protocol of [
         protocol +
         " " +
         mode +
-        " reserves Token bounds and settles original feedback",
+        " keeps Unicode workspace identity and settles original feedback",
       { timeout: 20000 },
       async (t) => {
         const directory = await mkdtemp(join(tmpdir(), "routing-oauth-sdk-")),
@@ -101,7 +101,7 @@ for (const protocol of [
         const invocation: RoutingInvocation = {
           capability: "single-attempt-routing-v1",
           createdAt: Date.now(),
-          workspaceKey: `workspace-${protocol}`,
+          workspaceKey: `workspace-测试🧪-${protocol}`,
           ...(mode === "stream" ? { remoteSessionId: "remote-fixture" } : {}),
           sessionId: "session",
           attemptId: "sdk",
@@ -113,7 +113,7 @@ for (const protocol of [
           "fixture",
           "model",
           protocol,
-          "session",
+          JSON.stringify([invocation.workspaceKey, invocation.sessionId]),
           invocation,
         );
         const child = spawn(

@@ -1,13 +1,32 @@
 import { randomBytes } from "node:crypto";
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { AuthWireProtocol } from "@lcode/provider-node";
 import { RoutingError } from "@lcode/provider";
-import { routingUsageSchema, type RoutingInvocation, type RoutingUsage } from "@lcode/shared";
+import {
+  PROVIDER_ACCOUNT_RELAY_MAX_BODY_BYTES,
+  routingUsageSchema,
+  type RoutingInvocation,
+  type RoutingUsage,
+} from "@lcode/shared";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 
 const logger = createServiceLogger("provider-account-transport");
+function rejectInvalidModelRequest(response: ServerResponse, status: 400 | 413, message: string) {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(
+    JSON.stringify({
+      error: {
+        code: "invalid_model_request",
+        type: "invalid_request_error",
+        message,
+        retryable: false,
+      },
+    }),
+  );
+}
+
 function reportTransportFailure(
   error: unknown,
   phase: string,
@@ -125,13 +144,26 @@ export class ProviderAccountTransport {
             }
             const parts: Buffer[] = [];
             let size = 0;
-            for await (const chunk of req) {
+            for await (const chunk of req.iterator({ destroyOnReturn: false })) {
               size += chunk.length;
-              if (size > 32 * 1024 * 1024) throw new Error("Model request exceeds 32 MiB");
+              if (size > PROVIDER_ACCOUNT_RELAY_MAX_BODY_BYTES) {
+                // 直接关闭还有未读数据的连接会让 Windows 客户端收到 ECONNRESET，丢掉 413。
+                // 丢弃剩余字节，沿用 HTTP 服务的请求超时；此处不再缓冲正文。
+                req.resume();
+                rejectInvalidModelRequest(res, 413, "OAuth model request exceeds 32 MiB.");
+                return;
+              }
               parts.push(Buffer.from(chunk));
             }
             const body = Buffer.concat(parts);
-            const payload = JSON.parse(body.toString("utf8")) as { model?: string };
+            let payload: unknown;
+            try {
+              payload = JSON.parse(body.toString("utf8"));
+            } catch (error) {
+              if (!(error instanceof SyntaxError)) throw error;
+              rejectInvalidModelRequest(res, 400, "OAuth request body must be valid JSON.");
+              return;
+            }
             if (usageFeedback) {
               phase = "feedback";
               const usage = routingUsageSchema.safeParse(payload);
@@ -146,14 +178,18 @@ export class ProviderAccountTransport {
               res.end();
               return;
             }
-            if (payload.model !== ticket.modelId) {
-              res.writeHead(400);
-              res.end();
+            if (
+              !payload ||
+              typeof payload !== "object" ||
+              !("model" in payload) ||
+              payload.model !== ticket.modelId
+            ) {
+              rejectInvalidModelRequest(res, 400, "OAuth request model must match its ticket.");
               return;
             }
-            // 仅转发模型内容；本地票据、Host/Cookie 等请求头不得进入厂商网络。
+            // 会话作用域留在票据中。工作区路径可能含中文，写进 Headers 会在派发前抛出 ByteString 错误。
+            // 仅转发允许的模型请求头；票据、Host/Cookie 和会话作用域均不得进入厂商网络。
             const headers = new Headers({ "content-type": "application/json" });
-            if (ticket.sessionId) headers.set("x-lcode-session-id", ticket.sessionId);
             for (const name of ["anthropic-version", "anthropic-beta", "accept"]) {
               const value = req.headers[name];
               if (typeof value === "string") headers.set(name, value);
@@ -235,16 +271,10 @@ export class ProviderAccountTransport {
                 failure.context?.retryable === false &&
                 failure.context.retryDisposition === "terminal";
               if (schemaFailure) {
-                res.writeHead(400, { "content-type": "application/json" });
-                res.end(
-                  JSON.stringify({
-                    error: {
-                      code: "invalid_model_request",
-                      type: "invalid_request_error",
-                      message: "Tool schema is incompatible with this provider.",
-                      retryable: false,
-                    },
-                  }),
+                rejectInvalidModelRequest(
+                  res,
+                  400,
+                  "Tool schema is incompatible with this provider.",
                 );
                 return;
               }
