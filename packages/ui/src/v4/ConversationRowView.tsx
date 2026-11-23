@@ -80,7 +80,7 @@ import { isAmendWorkflowToolCall } from "@/lib/workflowToolNames.js";
 import { ToolCallBlock } from "@/ToolCallBlocks.js";
 import { resolveWorkflowRunOpenToolCallId } from "@/v4/workflowRunCardJoin.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { PromptRunHistory } from "@/v4/composer/PromptRunHistory.js";
+import { SubmittedPromptDetails } from "@/v4/composer/SubmittedPromptDetails.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { reportAppTelemetryEvent } from "@/lib/appTelemetry.js";
 import { runUserAction, runUserActionAsync } from "@/lib/userActionTelemetry.js";
@@ -1276,9 +1276,11 @@ const UserInputRowView = memo(function UserInputRowView({
         </div>
       ) : null}
       {row.promptInstruction && (
-        <PromptRunHistory
+        <SubmittedPromptDetails
           submitted={row.promptInstruction}
-          requests={context.promptRun?.rowId === row.rowId ? context.promptRun.requests : undefined}
+          latestRequest={
+            context.promptRun?.rowId === row.rowId ? context.promptRun.latestRequest : undefined
+          }
         />
       )}
       {/* 手机远控没有 hover，v4 迁移时漏掉了旧 UserMessage 的常显分支，

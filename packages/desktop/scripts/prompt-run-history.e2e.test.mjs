@@ -3,7 +3,7 @@ import test from "node:test";
 import { launchPromptManagementFixture } from "./prompt-management-e2e-fixture.mjs";
 
 test(
-  "the message prompt verifies live requests without repeating the run history",
+  "the submitted prompt shows a match indicator and omits run history",
   {
     timeout: 150_000,
   },
@@ -80,6 +80,7 @@ test(
       .locator("summary")
       .filter({ hasText: "Review · version 1 · oauth:fixture" });
     const marker = version.locator("[data-prompt-run-match]");
+    const history = page.getByText("Instructions used by this run", { exact: true });
     await version.waitFor();
     assert.equal(await marker.count(), 0);
     await version.press("Enter");
@@ -89,7 +90,7 @@ test(
     await marker.waitFor();
     assert.equal(await version.count(), 1);
     assert.equal(await page.getByText(prompt.content, { exact: true }).count(), 1);
-    assert.equal(await page.getByText("Instructions used by this run", { exact: true }).count(), 0);
+    assert.equal(await history.count(), 0);
     assert.equal(await version.getAttribute("title"), "The latest request used this prompt");
     assert.notEqual(
       await marker.evaluate((element) => getComputedStyle(element).backgroundColor),
@@ -97,28 +98,55 @@ test(
     );
 
     await render([request, { ...request, providerId: "api:fixture" }]);
-    await page.locator("summary").filter({ hasText: "Review · version 1 · api:fixture" }).waitFor();
     await marker.waitFor({ state: "hidden" });
+    assert.equal(await history.count(), 0);
+    assert.equal(
+      await page.getByText("Review · version 1 · api:fixture", { exact: false }).count(),
+      0,
+    );
 
+    await render([request]);
+    await marker.waitFor();
     await render([
       request,
       { ...selection, instruction: { ...prompt, version: 2, content: "Review the tests." } },
     ]);
     await marker.waitFor({ state: "hidden" });
-    const replacement = page.locator("summary").filter({ hasText: "Review · version 2" });
-    assert.equal(await replacement.locator("xpath=ancestor::details[2]/summary").count(), 1);
-    await replacement.click();
-    await page.getByText("Review the tests.", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Review · version 2", { exact: false }).count(), 0);
+    assert.equal(await page.getByText("Review the tests.", { exact: true }).count(), 0);
     assert.equal(await page.getByText(prompt.content, { exact: true }).count(), 1);
 
+    await render([request]);
+    await marker.waitFor();
     await render([request, { ...selection, providerId: "api:fixture", instruction: null }]);
-    await page.getByText(/Switched to standing instructions only.*api:fixture/).waitFor();
-    assert.equal(await marker.count(), 0);
+    await marker.waitFor({ state: "hidden" });
+    assert.equal(await page.getByText(/Switched to standing instructions only/).count(), 0);
+
     await render(
       [request],
-      [user, { ...user, rowId: 4, createdAtSeq: 4, entityId: "guide", text: "Guide" }],
+      [
+        user,
+        {
+          ...user,
+          rowId: 4,
+          createdAtSeq: 4,
+          entityId: "guide",
+          text: "Guide",
+          promptInstruction: undefined,
+        },
+      ],
     );
-    await page.locator("summary").filter({ hasText: "Instructions used by this run" }).waitFor();
+    await page.getByText("Guide", { exact: true }).waitFor();
+    assert.equal(await history.count(), 0);
+    assert.equal(await page.locator("[data-prompt-run-match]").count(), 0);
+
+    await render(
+      [request],
+      [{ ...user, text: "Review with no preset", promptInstruction: undefined }],
+    );
+    await page.getByText("Review with no preset", { exact: true }).waitFor();
+    assert.equal(await history.count(), 0);
+    assert.equal(await version.count(), 0);
     assert.equal(await page.locator("[data-prompt-run-match]").count(), 0);
     assert.deepEqual(errors, []);
   },

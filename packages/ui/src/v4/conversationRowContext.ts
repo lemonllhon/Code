@@ -40,8 +40,8 @@ export interface ConversationRowRenderContext {
   onReviewTurn?: (header: TurnHeaderRow) => void;
   /** 只读的会话准备详情；Timeline 只挂在历史起点的首条真实输入之后。 */
   afterUserInput?: { rowId: number; content: ReactNode };
-  /** 仅在轮级请求能归属一条真实输入时，将记录挂到该消息的版本行。 */
-  promptRun?: { rowId: number; requests: readonly PromptRequestRecord[] };
+  /** 仅用可明确归属的最新请求确认消息的提示词版本。 */
+  promptRun?: { rowId: number; latestRequest: PromptRequestRecord };
   logEpoch?: string;
   workspacePath: string;
   /** 当前 workspace Host 的用户 Home，用于解析 Assistant 输出中的 ~/ 路径。 */

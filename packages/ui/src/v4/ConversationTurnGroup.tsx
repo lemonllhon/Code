@@ -11,7 +11,6 @@ import {
   testId,
   type LCodeApiRetryStatus,
 } from "@lcode/shared";
-import { PromptRunHistory } from "@/v4/composer/PromptRunHistory.js";
 import type {
   ApiRetryState,
   AttachmentRef,
@@ -1053,13 +1052,13 @@ function ConversationTurnGroupImpl({
   const isOfficeMode = useIsOfficeMode();
   const { intl } = useLCodeIntl();
   const visibleUserRows = useMemo(() => unit.visibleUserInputs, [unit.visibleUserInputs]);
-  const promptRequests = unit.header?.promptRequests;
+  const latestPromptRequest = unit.header?.promptRequests?.at(-1);
   const promptTurnOrigin = unit.header?.origin;
   const promptRequestSegmentCount = unit.header?.workSegments?.length ?? 0;
   const promptTriggerId = unit.header?.workSegments?.[0]?.triggerEntityId;
   const promptRun = useMemo(() => {
     if (
-      !promptRequests?.length ||
+      !latestPromptRequest ||
       (promptTurnOrigin !== "userInput" && promptTurnOrigin !== "editRerun") ||
       promptRequestSegmentCount > 1
     ) {
@@ -1075,15 +1074,14 @@ function ConversationTurnGroupImpl({
     ) {
       return undefined;
     }
-    return { rowId: input.rowId, requests: promptRequests };
+    return { rowId: input.rowId, latestRequest: latestPromptRequest };
   }, [
-    promptRequests,
+    latestPromptRequest,
     promptRequestSegmentCount,
     promptTriggerId,
     promptTurnOrigin,
     visibleUserRows,
   ]);
-  const separatePromptRequests = !promptRun && promptRequests?.length ? promptRequests : undefined;
   const firstReasoningRowId = useMemo(
     () => unit.assistantWorkRows.find((row) => row.kind === "reasoning")?.rowId,
     [unit.assistantWorkRows],
@@ -1189,7 +1187,6 @@ function ConversationTurnGroupImpl({
       unit.workStatus?.state === "running";
   const hasAssistantTurnContent =
     hasAssistantWorkContent ||
-    Boolean(separatePromptRequests) ||
     Boolean(unit.header?.fileChanges) ||
     canRenderAssistantActions ||
     hasHookActions ||
@@ -1369,7 +1366,6 @@ function ConversationTurnGroupImpl({
           {/* CronCreate/CronUpdate 工具本身仍按普通工具行展示；成功卡片属于整轮
               完成后的结果摘要，必须等回复结束再跟随最终 assistant 正文收尾。 */}
           <CronAutomationTurnCards cards={cronAutomationTurnCards} context={context} />
-          {separatePromptRequests ? <PromptRunHistory requests={separatePromptRequests} /> : null}
 
           {!isOfficeMode && unit.header?.fileChanges ? (
             <ConversationFileSummaryPanel header={unit.header} context={context} />
