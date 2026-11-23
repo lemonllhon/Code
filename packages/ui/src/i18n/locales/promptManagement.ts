@@ -40,7 +40,6 @@ export const promptManagementZhCN = {
   "settings.prompts.editRules": "编辑",
   "settings.prompts.noRuleMembers": "没有其他参与目录",
   "settings.prompts.ruleTargetChanged": "规则文件位置或连接已变更。取消编辑后重新打开文件。",
-  "settings.prompts.appliedDirectoryRules": "本轮目录规则来源",
   "settings.prompts.ruleStatus.loaded": "已找到规则文件",
   "settings.prompts.ruleStatus.facts": "未找到规则文件，使用已检测的项目信息",
   "settings.prompts.ruleStatus.missing": "暂无规则文件，使用目录范围",
@@ -146,7 +145,6 @@ export const promptManagementEnUS = {
   "settings.prompts.noRuleMembers": "No participating directories",
   "settings.prompts.ruleTargetChanged":
     "The file location or connection changed. Cancel editing and reopen the file.",
-  "settings.prompts.appliedDirectoryRules": "Directory rules used in this turn",
   "settings.prompts.ruleStatus.loaded": "Rules file found",
   "settings.prompts.ruleStatus.facts": "No rules file found. Using detected project facts.",
   "settings.prompts.ruleStatus.missing": "No rules file found. Using the directory scope.",

@@ -69,10 +69,13 @@ test(
         [{ ...header, promptRequests }, ...users, assistant],
       );
     await render(undefined);
-    const directoryRules = page.getByText("Directory rules used in this turn", { exact: true });
-    await directoryRules.click();
-    await page.getByText("/fixture/app/AGENTS.md", { exact: true }).waitFor();
-    await page.getByText("fixture-vers", { exact: true }).waitFor();
+    await page.getByText(assistant.text, { exact: true }).waitFor();
+    assert.equal(
+      await page.getByText("Directory rules used in this turn", { exact: true }).count(),
+      0,
+    );
+    assert.equal(await page.getByText("/fixture/app/AGENTS.md", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("fixture-vers", { exact: true }).count(), 0);
     const version = page
       .locator("summary")
       .filter({ hasText: "Review · version 1 · oauth:fixture" });
