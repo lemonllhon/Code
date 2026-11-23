@@ -89,12 +89,12 @@ interface TreeActions {
 function PromptGroupRow({
   group,
   actions,
-  showGroupScope,
+  groupScopeLabel,
   promptUsage,
 }: {
   group: PromptTreeGroup;
   actions: TreeActions;
-  showGroupScope: boolean;
+  groupScopeLabel?: string;
   promptUsage(id: string): string | undefined;
 }) {
   const { intl } = useLCodeIntl();
@@ -115,9 +115,12 @@ function PromptGroupRow({
           <Arrow aria-hidden className="size-4 shrink-0 text-foreground-subtle" />
           <Folder aria-hidden className="size-4 shrink-0" />
           <span className="truncate">{name}</span>
-          {showGroupScope && !group.project && (
-            <span className="shrink-0 text-ui-xs text-foreground-subtle">
-              {intl.formatMessage({ id: "settings.prompts.personal" })}
+          {groupScopeLabel && (
+            <span
+              className="max-w-32 truncate text-ui-xs text-foreground-subtle"
+              title={groupScopeLabel}
+            >
+              {groupScopeLabel}
             </span>
           )}
         </Button>
@@ -175,12 +178,12 @@ function PromptGroupRow({
 export function PromptLibraryTree({
   groups,
   actions,
-  showGroupScope,
+  projectLabel,
   promptUsage,
 }: {
   groups: PromptTreeGroup[];
   actions: TreeActions;
-  showGroupScope: boolean;
+  projectLabel(project: string): string;
   promptUsage(id: string): string | undefined;
 }) {
   return (
@@ -190,7 +193,7 @@ export function PromptLibraryTree({
           key={promptGroupKey(group)}
           group={group}
           actions={actions}
-          showGroupScope={showGroupScope}
+          groupScopeLabel={group.project ? projectLabel(group.project) : undefined}
           promptUsage={promptUsage}
         />
       ))}

@@ -9,14 +9,12 @@ import { PromptSelect } from "./PromptSelect.js";
 
 export function PromptGroupEditor({
   group,
-  project,
   pending,
   mutate,
   close,
   error,
 }: {
   group?: PromptTreeGroup;
-  project: string;
   pending: boolean;
   mutate(change: PromptLibraryChange): Promise<boolean>;
   close(): void;
@@ -35,7 +33,7 @@ export function PromptGroupEditor({
         if (
           await mutate({
             kind: "saveGroup",
-            project: group ? group.project : project || undefined,
+            project: group?.project,
             previousFolders: group?.folders,
             name,
             defaultPromptId: defaultPromptId || null,

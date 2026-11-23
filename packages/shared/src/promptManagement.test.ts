@@ -11,6 +11,128 @@ const api = { providerId: "api", modelId: "model" };
 const oauth = { providerId: "oauth", modelId: "model" };
 const unmatched = { providerId: "oauth", modelId: "other-model" };
 
+test("one binding shares a legacy prompt across projects and updates only its own matches", () => {
+  const library = applyPromptLibraryChange(
+    emptyPromptLibrary(),
+    {
+      kind: "savePrompt",
+      project: "a",
+      title: "Review",
+      folders: [],
+      content: "Check the diff.",
+    },
+    "review",
+  );
+  const single = applyPromptLibraryChange(
+    library,
+    {
+      kind: "savePlan",
+      project: "a",
+      promptId: "review",
+      title: "Review",
+      selection: api,
+      version: 1,
+      makeDefault: true,
+    },
+    "existing",
+  );
+  const change = {
+    kind: "savePlanProjects",
+    promptId: "review",
+    title: "Review",
+    selection: api,
+    version: 1,
+    projects: ["a", "b"],
+    expectedPlans: single.plans,
+  } as const;
+  const shared = applyPromptLibraryChange(single, { ...change, projects: ["a", "b"] }, "new");
+  assert.equal(shared.revision, single.revision + 1);
+  assert.equal(shared.prompts.length, 1);
+  assert.equal(readProjectPromptPolicy(shared, "a", api).instruction?.planId, "existing");
+  assert.equal(readProjectPromptPolicy(shared, "b", api).instruction?.content, "Check the diff.");
+  assert.equal(readProjectPromptPolicy(shared, "c", api).instruction, null);
+  assert.equal(readProjectPromptPolicy(shared, "a", oauth).instruction, null);
+  const savedB = shared.plans.find((plan) => plan.project === "b");
+  const restricted = applyPromptLibraryChange(
+    shared,
+    {
+      ...change,
+      expectedPlans: shared.plans,
+      projects: ["b"],
+    },
+    "unused",
+  );
+  assert.deepEqual(restricted.plans, [savedB]);
+  assert.throws(
+    () =>
+      applyPromptLibraryChange(
+        restricted,
+        {
+          ...change,
+          expectedPlans: shared.plans,
+          projects: [],
+        },
+        "unused",
+      ),
+    /binding changed/i,
+  );
+  const removed = applyPromptLibraryChange(
+    restricted,
+    {
+      ...change,
+      expectedPlans: restricted.plans,
+      projects: [],
+    },
+    "unused",
+  );
+  assert.deepEqual(removed.plans, []);
+});
+
+test("one unavailable project binding rejects the entire multi-project update", () => {
+  const prompt = applyPromptLibraryChange(
+    emptyPromptLibrary(),
+    {
+      kind: "savePrompt",
+      title: "Review",
+      folders: [],
+      content: "Check the diff.",
+    },
+    "review",
+  );
+  const library = applyPromptLibraryChange(
+    prompt,
+    {
+      kind: "savePlan",
+      project: "occupied",
+      promptId: "review",
+      title: "Previous",
+      selection: api,
+      version: null,
+      makeDefault: false,
+    },
+    "existing",
+  );
+  assert.throws(
+    () =>
+      applyPromptLibraryChange(
+        library,
+        {
+          kind: "savePlanProjects",
+          promptId: "review",
+          title: "New",
+          selection: api,
+          version: 1,
+          projects: ["available", "occupied"],
+          expectedPlans: [],
+        },
+        "unused",
+      ),
+    /already bound/i,
+  );
+  assert.equal(readProjectPromptPolicy(library, "available", api).instruction, null);
+  assert.equal(readProjectPromptPolicy(library, "occupied", api).instruction?.planId, "existing");
+});
+
 test("two-level groups support empty groups and preserve prompt identity across rename", () => {
   const empty = applyPromptLibraryChange(
     emptyPromptLibrary(),

@@ -10,22 +10,12 @@ test(
     timeout: 150_000,
   },
   async (t) => {
-    const { page, project, libraryPath, errors } = await launchPromptManagementFixture(t);
-    const scope = page.getByRole("combobox", { name: "Scope" });
-    await scope.selectOption(project);
-    assert.ok(
-      await scope.evaluate((element) => {
-        const label = element.previousElementSibling.getBoundingClientRect();
-        const select = element.getBoundingClientRect();
-        return (
-          label.right <= select.left &&
-          Math.abs(label.y + label.height / 2 - select.y - select.height / 2) < 2
-        );
-      }),
-    );
-    const rules = page.getByRole("tab", { name: "Project rules" });
+    const { page, project, otherProject, libraryPath, errors } =
+      await launchPromptManagementFixture(t);
+    const rules = page.getByRole("tab", { name: "Project settings" });
     const prompts = page.getByRole("tab", { name: "Model prompts" });
     await rules.click();
+    await page.getByRole("combobox", { name: "Project", exact: true }).selectOption(project);
     assert.equal(await rules.getAttribute("aria-selected"), "true");
     assert.equal(await prompts.getAttribute("aria-selected"), "false");
     await page.getByText("AGENTS.md supplies standing project rules", { exact: false }).waitFor();
@@ -36,8 +26,6 @@ test(
       await readFile(join(project, "AGENTS.md"), "utf8"),
       "Run tests before committing.",
     );
-    await prompts.click();
-    await page.getByText("Project rules take precedence", { exact: false }).waitFor();
     const autoApply = page.getByRole("switch", { name: "Automatically apply to running chats" });
     assert.equal(await autoApply.getAttribute("aria-checked"), "true");
     await autoApply.click();
@@ -50,6 +38,9 @@ test(
       async () =>
         (await window.promptFixture.readPromptLibrary()).autoApplyDisabledProjects.length === 0,
     );
+    await prompts.click();
+    await page.getByText("Project rules take precedence", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("combobox", { name: /^(Scope|Project)$/ }).count(), 0);
 
     await page.getByRole("button", { name: "New group" }).click();
     const dialog = page.getByRole("dialog");
@@ -57,7 +48,7 @@ test(
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByRole("button", { name: "Add prompt to Reviews" }).click();
     const content = dialog.getByRole("tab", { name: "Content", exact: true });
-    const bindings = dialog.getByRole("tab", { name: "Model bindings" });
+    const bindings = dialog.getByRole("tab", { name: "Model and project bindings" });
     const versions = dialog.getByRole("tab", { name: "Versions" });
     const footer = dialog.locator('[data-slot="dialog-footer"]:visible');
     const save = footer.getByRole("button", { name: "Save prompt" });
@@ -132,6 +123,10 @@ test(
     });
     await form.getByRole("combobox", { name: "Model", exact: true }).selectOption("demo-model");
     await form.getByRole("combobox", { name: "Prompt version" }).selectOption("1");
+    const firstProject = form.getByRole("checkbox", { name: "project", exact: true });
+    const secondProject = form.getByRole("checkbox", { name: "other-project", exact: true });
+    await firstProject.setChecked(true);
+    await secondProject.setChecked(true);
     await page.mouse.click(4, 4);
     assert.equal(await bindings.getAttribute("aria-selected"), "true");
     await versions.click();
@@ -140,9 +135,27 @@ test(
       await form.getByRole("combobox", { name: "Model", exact: true }).inputValue(),
       "demo-model",
     );
+    assert.equal(await secondProject.isChecked(), true);
+    await footer.getByRole("button", { name: "Save binding" }).click();
+    await page.waitForFunction(
+      async () => (await window.promptFixture.readPromptLibrary()).plans.length === 2,
+    );
+    const sharedPlans = JSON.parse(await readFile(libraryPath, "utf8")).plans;
+    assert.deepEqual(
+      new Set(sharedPlans.map((plan) => plan.project)),
+      new Set([project, otherProject]),
+    );
+    assert.equal(new Set(sharedPlans.map((plan) => plan.promptId)).size, 1);
+    await dialog.getByRole("button", { name: /Review.*Demo.*OAuth/ }).click();
+    assert.equal(await secondProject.isChecked(), true);
+    await secondProject.setChecked(false);
     await footer.getByRole("button", { name: "Save binding" }).click();
     await page.waitForFunction(
       async () => (await window.promptFixture.readPromptLibrary()).plans.length === 1,
+    );
+    assert.equal(
+      JSON.parse(await readFile(libraryPath, "utf8")).plans[0].id,
+      sharedPlans.find((plan) => plan.project === project).id,
     );
     await page.getByRole("button", { name: "Bind model" }).waitFor();
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
@@ -158,6 +171,7 @@ test(
       label: "Demo · API",
     });
     await apiForm.getByRole("combobox", { name: "Model", exact: true }).selectOption("demo-model");
+    await firstProject.setChecked(true);
     await footer.getByRole("button", { name: "Save binding" }).click();
     await page.waitForFunction(
       async () => (await window.promptFixture.readPromptLibrary()).plans.length === 2,
@@ -165,6 +179,7 @@ test(
     await apiForm.waitFor({ state: "hidden" });
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
+    await rules.click();
     const fallback = page.getByRole("combobox", { name: "When the model has no binding" });
     await fallback.selectOption({ label: "Project default · Reviews / Review" });
     await page.waitForFunction(
@@ -176,18 +191,21 @@ test(
     await page.waitForFunction(
       async () => (await window.promptFixture.readPromptLibrary()).projectFallbacks.length === 0,
     );
+    await prompts.click();
     await page.getByRole("button", { name: "Edit group Reviews" }).click();
     await dialog
       .getByRole("combobox", { name: "Group default prompt" })
       .selectOption({ label: "Review" });
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
+    await rules.click();
     await fallback.selectOption({ label: "Group default · Reviews" });
     await page.waitForFunction(
       async () =>
         (await window.promptFixture.readPromptLibrary()).projectFallbacks[0]?.fallback.kind ===
         "group",
     );
+    await prompts.click();
     await page.getByRole("button", { name: "Edit group Reviews" }).click();
     await dialog.getByRole("textbox", { name: "Group name" }).fill("Code review");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -278,7 +296,6 @@ test("open and new model menus track project prompt bindings", { timeout: 150_00
       const { revision } = await window.promptFixture.readPromptLibrary();
       return window.promptFixture.changePromptLibrary({ expectedRevision: revision, change });
     }, update);
-  await page.getByRole("combobox", { name: "Scope" }).selectOption(project);
   const { prompts } = await change({
     kind: "savePrompt",
     title: "Review",

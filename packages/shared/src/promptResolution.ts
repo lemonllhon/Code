@@ -12,15 +12,16 @@ export function promptGroupKey(group: PromptGroup): string {
 }
 
 /** 原有文件只持有提示词路径，投影时把完整路径并成一组，保留名称和成员身份。 */
-export function listPromptGroups(library: PromptLibrary, scope: string) {
+export function listPromptGroups(library: PromptLibrary, scope?: string) {
+  const visible = (project?: string) => scope === undefined || !project || project === scope;
   const groups = new Map<string, PromptGroup & { prompts: PromptEntry[] }>();
   for (const group of library.groups ?? []) {
-    if (!group.project || group.project === scope) {
+    if (visible(group.project)) {
       groups.set(promptGroupKey(group), { ...group, prompts: [] });
     }
   }
   for (const prompt of library.prompts) {
-    if (prompt.archived || (prompt.project && prompt.project !== scope)) continue;
+    if (prompt.archived || !visible(prompt.project)) continue;
     const key = promptGroupKey(prompt);
     const group = groups.get(key) ?? {
       project: prompt.project,
@@ -118,13 +119,8 @@ export function listPromptPlans(
         plan.version === null
           ? prompt?.versions.at(-1)
           : prompt?.versions.find((item) => item.version === plan.version);
-      if (
-        !prompt ||
-        prompt.archived ||
-        (prompt.project && prompt.project !== projectKey) ||
-        !revision
-      )
-        return [];
+      // 目录分组保留旧项目归属，显式模型绑定以绑定条目的目标项目为准。
+      if (!prompt || prompt.archived || !revision) return [];
       const instruction: PromptRunInstruction = {
         planId: plan.id,
         title: plan.title,

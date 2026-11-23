@@ -1258,6 +1258,22 @@ nodes:
     invariants:
       - "Shared model controls do not share commit effects: conversation commands, automation records
         and Subagent configuration have separate owners."
+  - id: capability.project-prompt-bindings
+    kind: capability
+    label: Shared prompt library and multi-project model bindings
+    aliases: [提示词管理, 模型与项目绑定, 跨项目提示词, prompt bindings]
+    codeSeeds:
+      - file: packages/ui/src/settings/PromptManagementSection.tsx
+        symbol: PromptManagementSection
+      - file: packages/ui/src/settings/PromptModelBindings.tsx
+        symbol: PromptModelBindings
+      - file: packages/services/src/file/promptFiles.ts
+        symbol: createPromptFileOperations
+      - file: packages/shared/src/promptResolution.ts
+        symbol: readProjectPromptPolicy
+    invariants:
+      - "Each execution environment owns its library. A multi-project save updates all selected project matches in one FileService revision."
+      - "Resolution matches workspace identity, provider connection and model. Equivalent settings share a prompt body and retain project-specific runtime records."
   - id: capability.project-session-defaults
     kind: capability
     label: Project session defaults across local and existing remote environments
@@ -2785,6 +2801,10 @@ edges:
     to: surface.conversation-model-control
     type: renders-in
     rank: must-inspect
+  - from: capability.project-prompt-bindings
+    to: capability.model-selection
+    type: options-from
+    rank: should-inspect
   - from: surface.conversation-model-control
     to: shared-ui.model-config-select
     type: shares-component

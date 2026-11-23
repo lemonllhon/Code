@@ -13,14 +13,14 @@ import { Input } from "@/components/ui/input.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { PromptModelBindings } from "./PromptModelBindings.js";
+import { PromptModelBindings, type PromptBindingProject } from "./PromptModelBindings.js";
 import { PromptDeleteButton } from "./PromptDeleteButton.js";
 import { PromptSelect } from "./PromptSelect.js";
 import { PromptVersions } from "./PromptVersions.js";
 
 export function PromptEntryEditor({
   prompt,
-  project,
+  projects,
   group,
   groups,
   onClose,
@@ -31,7 +31,7 @@ export function PromptEntryEditor({
   error,
 }: {
   prompt?: PromptEntry;
-  project: string;
+  projects: PromptBindingProject[];
   group: PromptGroup;
   groups: PromptGroup[];
   onClose(): void;
@@ -208,7 +208,7 @@ export function PromptEntryEditor({
         >
           <PromptModelBindings
             prompt={prompt}
-            project={project}
+            projects={projects}
             plans={plans}
             modelService={modelService}
             mutate={mutate}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { savePlanProjects } from "./promptPlanProjects.js";
 import { modelSelectionSchema } from "./model-selection.js";
 import { listPromptGroups, promptGroupKey, samePromptModel } from "./promptResolution.js";
 
@@ -105,6 +106,17 @@ export const promptLibraryChangeSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
   z.object({ kind: z.literal("deletePlan"), id }).strict(),
+  z
+    .object({
+      kind: z.literal("savePlanProjects"),
+      expectedPlans: z.array(promptPlanSchema).max(2000),
+      projects: z.array(project).max(2000),
+      promptId: id,
+      title,
+      selection: modelSelectionSchema,
+      version: version.nullable(),
+    })
+    .strict(),
 ]);
 export const promptRunInstructionSchema = z
   .object({
@@ -356,6 +368,9 @@ export function applyPromptLibraryChange(
     }
     case "deletePlan":
       plans = plans.filter((plan) => plan.id !== change.id);
+      break;
+    case "savePlanProjects":
+      plans = savePlanProjects(plans, prompts, change, generatedId);
       break;
   }
   if (
