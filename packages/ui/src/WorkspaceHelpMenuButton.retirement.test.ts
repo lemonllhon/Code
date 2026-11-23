@@ -6,18 +6,17 @@ async function readSource(relativePath: string): Promise<string> {
   return readFile(new URL(relativePath, import.meta.url), "utf8");
 }
 
-test("workspace help menu no longer offers issue report or feature request", async () => {
+test("workspace help menu omits feedback, product docs and community entries", async () => {
   const source = await readSource("./WorkspaceHelpMenuButton.tsx");
   for (const id of [
     "workspaceHeader.help.issueReport",
     "workspaceHeader.help.productRequest",
     "workspaceHeader.help.productRequestDraft",
+    "workspaceHeader.help.docs",
+    "workspaceHeader.help.community",
   ]) {
     assert.equal(source.includes(id), false, id);
   }
-  // 入口删除不能顺手删掉仍然保留的两项。
-  assert.match(source, /workspaceHeader\.help\.docs/);
-  assert.match(source, /workspaceHeader\.help\.community/);
 });
 
 test("help menu action handlers keep only product docs and export logs", async () => {
