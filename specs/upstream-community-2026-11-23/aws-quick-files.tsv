@@ -1,0 +1,31 @@
+path	disposition
+.gitignore	documentation/delivery evidence reviewed; no app assets copied
+LICENSE	MIT original bytes retained
+PROTOCOL.md	documentation/delivery evidence reviewed; no app assets copied
+PROTOCOL.zh-CN.md	documentation/delivery evidence reviewed; no app assets copied
+README.md	documentation/delivery evidence reviewed; no app assets copied
+README.zh-CN.md	documentation/delivery evidence reviewed; no app assets copied
+bin/serve.mjs	excluded standalone proxy; original Host remains owner
+index.mjs	source retained; production entry replaced by Host adapter
+lib/attach.mjs	fixed runtime closure; selected exports and bounded build-copy patches; see round contract
+lib/credman.mjs	fixed runtime closure; selected exports and bounded build-copy patches; see round contract
+lib/handler.mjs	fixed runtime closure; selected exports and bounded build-copy patches; see round contract
+lib/oauth.mjs	fixed runtime closure; selected exports and bounded build-copy patches; see round contract
+lib/outpost.mjs	fixed runtime closure; selected exports and bounded build-copy patches; see round contract
+lib/quickws.mjs	fixed runtime closure; selected exports and bounded build-copy patches; see round contract
+lib/sessions.mjs	fixed runtime closure; selected exports and bounded build-copy patches; see round contract
+lib/tools.mjs	fixed runtime closure; selected exports and bounded build-copy patches; see round contract
+lib/translate.mjs	fixed runtime closure; selected exports and bounded build-copy patches; see round contract
+lib/usage.mjs	fixed runtime closure; selected exports and bounded build-copy patches; see round contract
+lib/wincred.mjs	fixed runtime closure; selected exports and bounded build-copy patches; see round contract
+package.json	reviewed zero-dependency metadata; no install scripts executed
+test/attach.test.mjs	reviewed evidence; six pure/mock suites executed; not installed as runtime
+test/credman.test.mjs	reviewed evidence; six pure/mock suites executed; not installed as runtime
+test/handler.test.mjs	reviewed evidence; six pure/mock suites executed; not installed as runtime
+test/helpers/fake-quick.mjs	reviewed evidence; six pure/mock suites executed; not installed as runtime
+test/oauth.test.mjs	reviewed evidence; six pure/mock suites executed; not installed as runtime
+test/plugin.test.mjs	reviewed evidence; six pure/mock suites executed; not installed as runtime
+test/sessions.test.mjs	reviewed evidence; six pure/mock suites executed; not installed as runtime
+test/tools.test.mjs	reviewed evidence; six pure/mock suites executed; not installed as runtime
+test/translate.test.mjs	reviewed evidence; six pure/mock suites executed; not installed as runtime
+test/usage.test.mjs	reviewed evidence; six pure/mock suites executed; not installed as runtime

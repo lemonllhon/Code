@@ -44,6 +44,7 @@ export const PROVIDER_AUTH_CHANNELS = [
   ["cursor", "Cursor"],
   ["devin", "Devin"],
   ["dumate", "Baidu DuMate"],
+  ["aws-quick", "Amazon Quick"],
   ["factory", "Factory"],
   ["grok", "Grok"],
   ["kiro", "Kiro"],

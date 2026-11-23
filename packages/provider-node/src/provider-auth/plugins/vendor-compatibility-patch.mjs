@@ -7,10 +7,12 @@ import { patchNovemberProvider } from "./vendor-november-patch.mjs";
 import { patchZenWorkspace } from "./vendor-zen-workspace-patch.mjs";
 import { patchAgy } from "./vendor-agy-patch.mjs";
 import { patchCursorToolContinuation } from "./vendor-cursor-tool-continuation-patch.mjs";
+import { patchAwsQuick } from "./vendor-aws-quick-patch.mjs";
 
 /** 固定源码先验证哈希；新版已吸收的 schema/images/prompt 修复不再注入旧分支。 */
 export function applyProviderCompatibility(path, source) {
   source = source.replaceAll("\r\n", "\n");
+  if (path.startsWith("aws-quick/")) return patchAwsQuick(path, source);
   if (path.startsWith("agy-cli/")) return patchAgy(path, source);
   source = patchCursorToolContinuation(path, source);
   if (path === "dumate/index.mjs") {

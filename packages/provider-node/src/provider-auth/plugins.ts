@@ -12,6 +12,7 @@ import type { ProviderCheckinReply } from "@lcode/shared";
 import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-identity";
 
 const channels = new Set([
+  "aws-quick",
   "antigravity-cli",
   "bigmodel",
   "zai",

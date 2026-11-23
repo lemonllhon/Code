@@ -5,20 +5,20 @@ import { runStreamText } from "./runner-stream.js";
 import { defaultRuntime, type ResolvedAiSdkModel } from "./runner-runtime.js";
 let encoded = "";
 for await (const chunk of process.stdin) encoded += String(chunk);
-const { auth, mode } = JSON.parse(encoded);
+const { auth, mode, channelId = "copilot", modelId = "model" } = JSON.parse(encoded);
 const execution = new AiSdkModelExecution({ env: {} });
 try {
   const parsed = createRegistryProviderConfig(
     parseProviderConfig({
       group: "standard-personal",
-      access: { type: "oauth-account", channelId: "copilot" },
+      access: { type: "oauth-account", channelId },
       api: { type: auth.protocol, baseUrl: "https://fixture.invalid/v1" },
     }),
   );
   if (!parsed.ok) throw new Error("fixture config");
   const binding = execution.bindModel({
-    providerId: "oauth:copilot",
-    modelId: "model",
+    providerId: `oauth:${channelId}`,
+    modelId,
     providerConfig: parsed.config,
     supportsJsonSchemaOutput: false,
     optionSpecs: { reasoningLevel: { map: "{}" }, maxOutputTokens: { map: "{}" } },

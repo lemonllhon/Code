@@ -363,6 +363,68 @@
           "sha256": "785eb0ccdaed52c12c6e39e5971e6958d19774c18d3cd2918a7f30e67e83c0a9"
         }
       ]
+    },
+    {
+      "directory": "aws-quick",
+      "name": "magpie-aws-quick",
+      "version": "0.1.4",
+      "repository": "https://github.com/httpdone/magpie-aws-quick",
+      "revision": "adf163c11bdffc74f3ab54af04b63328ec3ec3ed",
+      "license": "MIT",
+      "files": [
+        {
+          "file": "index.mjs.source",
+          "sha256": "e2289e556e9497e6bdc8e0d51db08a9a9c4fd98c65388b20c7899f2bce5ae075"
+        },
+        {
+          "file": "package.json.source",
+          "sha256": "975fe65a9364642815ab129bbcc3fd3b7e195f8066354b36a6472792799c3c51"
+        },
+        {
+          "file": "lib/attach.mjs.source",
+          "sha256": "c2933312f4bf21cc378cb766d3efc33cf96314d01b979768a779bb277b5781c3"
+        },
+        {
+          "file": "lib/credman.mjs.source",
+          "sha256": "6612e9a8a2b46bf009902e0b6c4e54ef5a06e7b709dc7ae2a5dce64ff91cbe2c"
+        },
+        {
+          "file": "lib/handler.mjs.source",
+          "sha256": "3ecf80fd6a98959a3c068766a8ff550dc2d4935453e4180e6a3a6477bee56010"
+        },
+        {
+          "file": "lib/oauth.mjs.source",
+          "sha256": "45ac7c38e12e78dc888b968e1b9aaadda0a8d4a4d8f822e3b7ee9a85accbbe48"
+        },
+        {
+          "file": "lib/outpost.mjs.source",
+          "sha256": "98efc705fdc0bee9ed43aad191140b2f5bac5fcf71bc8c3b645e8a8f75e3fb38"
+        },
+        {
+          "file": "lib/quickws.mjs.source",
+          "sha256": "701cf7fc259cc8295b653e422b14e2d2030b8ec467c777e7b1641e690194c3e5"
+        },
+        {
+          "file": "lib/sessions.mjs.source",
+          "sha256": "63cfc49578d631337322709d4aaa3a257d845797e2d0022de0ae66dfd5ef6f31"
+        },
+        {
+          "file": "lib/tools.mjs.source",
+          "sha256": "41dc9a987de583434e806a15cdc906162db049c0c5a2937eb3575b8ae34f244d"
+        },
+        {
+          "file": "lib/translate.mjs.source",
+          "sha256": "6567ca31e60326313a56cb184545a1fde8ab3c224001f3b12a3dd9f1d2269629"
+        },
+        {
+          "file": "lib/usage.mjs.source",
+          "sha256": "6fdd377b7f61a8c801f4b0471170a495f1f43458002c2fd471448598ff9d09ad"
+        },
+        {
+          "file": "lib/wincred.mjs.source",
+          "sha256": "e83816ab254a98bd971a5bbb86dbe3d440a9b3d4e829167b8bb88da86eda0a3a"
+        }
+      ]
     }
   ]
 }

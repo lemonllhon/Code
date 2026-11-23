@@ -2,6 +2,8 @@
 export function getProviderAccountDependencyError(
   cause: unknown,
 ):
+  | "awsQuickDesktopRequired"
+  | "awsQuickKeyringRequired"
   | "claudeCliRequired"
   | "grokCliRequired"
   | "agyCliRequired"
@@ -18,6 +20,10 @@ export function getProviderAccountDependencyError(
       : cause && typeof cause === "object" && "message" in cause
         ? cause.message
         : undefined;
+  if (value === "OAUTH_AWS_QUICK_DESKTOP_REQUIRED" || value === "awsQuickDesktopRequired")
+    return "awsQuickDesktopRequired";
+  if (value === "OAUTH_AWS_QUICK_KEYRING_REQUIRED" || value === "awsQuickKeyringRequired")
+    return "awsQuickKeyringRequired";
   if (value === "OAUTH_CLAUDE_CLI_REQUIRED" || value === "claudeCliRequired")
     return "claudeCliRequired";
   if (value === "OAUTH_GROK_CLI_REQUIRED" || value === "grokCliRequired") return "grokCliRequired";

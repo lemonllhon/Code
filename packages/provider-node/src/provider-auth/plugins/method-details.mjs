@@ -10,6 +10,14 @@ const local = {
   zai: { index: 2, source: "ZCode app's Z.AI account", fallback: true },
 };
 export function methodDetails(channel, index, method) {
+  if (channel === "aws-quick")
+    return {
+      kind: index === 2 ? "local" : "browser",
+      description:
+        index === 2
+          ? "Import the active Amazon Quick desktop sign-in on this Host. Browser OAuth needs no desktop app."
+          : "Use Amazon Quick browser OAuth without the desktop app. Models are server routing modes; client tools use a text protocol, not ACP.",
+    };
   if (channel === "antigravity-cli")
     return {
       kind: index === 0 ? "local" : "browser",

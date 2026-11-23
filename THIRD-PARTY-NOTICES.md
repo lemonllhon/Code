@@ -2534,6 +2534,8 @@ The original import revisions of copied components are not recorded in the curre
 
 - Magpie Google array enum send-copy 2026-11-16 (MIT): packages/provider-node/src/provider-auth/native/google-schema.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3/LICENSE. Original import revision: 65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3.
 
+- aws-quick-community-provider-20261123 (MIT): packages/provider-node/src/provider-auth/vendor/aws-quick, packages/provider-node/src/provider-auth/plugins/aws-quick.mjs, packages/provider-node/src/provider-auth/plugins/vendor-aws-quick-patch.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/httpdone/magpie-aws-quick/adf163c11bdffc74f3ab54af04b63328ec3ec3ed/LICENSE. Original import revision: adf163c11bdffc74f3ab54af04b63328ec3ec3ed.
+
 - dumate-community-provider-20261116 (MIT): packages/provider-node/src/provider-auth/vendor/dumate, packages/provider-node/src/provider-auth/plugins/dumate.mjs, packages/provider-node/src/provider-auth/plugins/dumate-local.mjs. License reference: https://raw.githubusercontent.com/R227BOUT/magpie-dumate/1d950b324b971fa162183d8114ce38a9ea411559/LICENSE. Original import revision: 1d950b324b971fa162183d8114ce38a9ea411559.
 
 - magpie-privacy-enhancement-2026-11-16 (MIT): packages/shared/src/privacy-secret-fields.ts, packages/shared/src/privacy-wallet-rules.ts, packages/shared/src/privacy-rules.ts, apps/lcode-cli/packages/adapters/src/model/privacy-restoration.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/023a5637350bfc21020d486c7703fc2a23be366e/LICENSE. Original import revision: 023a5637350bfc21020d486c7703fc2a23be366e.
@@ -40425,6 +40427,37 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+````
+
+### Notice d3e03c2f3f20050d23025696fa4ddf57a65ef2ab908d5bccfde749d4cfae1216
+
+- aws-quick-community-provider-20261123: https://raw.githubusercontent.com/httpdone/magpie-aws-quick/adf163c11bdffc74f3ab54af04b63328ec3ec3ed/LICENSE
+
+
+
+````text
+MIT License
+
+Copyright (c) 2026 magpie-aws-quick contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ````
 

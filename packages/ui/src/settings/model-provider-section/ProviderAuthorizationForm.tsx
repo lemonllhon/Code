@@ -29,6 +29,8 @@ export function ProviderAuthorizationForm({
 }) {
   const { intl, locale } = useLCodeIntl();
   const message = (key: string) => intl.formatMessage({ id: `settings.oauth.${key}` });
+  const codeLabel =
+    channel.id === "dumate" ? "cookie" : channel.id === "aws-quick" ? "callbackAddress" : "code";
   const [methodId, setMethodId] = useState(channel.methods[0]?.id ?? "");
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [code, setCode] = useState("");
@@ -187,10 +189,10 @@ export function ProviderAuthorizationForm({
           >
             {attempt.method === "code" ? (
               <label className="block space-y-1.5 text-ui-base">
-                <span>{message(channel.id === "dumate" ? "cookie" : "code")}</span>
+                <span>{message(codeLabel)}</span>
                 <Input
                   type={channel.id === "dumate" ? "password" : "text"}
-                  aria-label={message(channel.id === "dumate" ? "cookie" : "code")}
+                  aria-label={message(codeLabel)}
                   value={code}
                   onChange={(event) => setCode(event.target.value)}
                   autoComplete="off"
@@ -199,8 +201,8 @@ export function ProviderAuthorizationForm({
                 />
               </label>
             ) : null}
-            {/* 完成与取消共用一行和尺寸，主次样式与间距降低误点。 */}
-            <div className="flex items-center gap-3">
+            {/* 窄屏允许换行；英文完成按钮较长时，取消动作不能被弹框裁掉。 */}
+            <div className="flex flex-wrap items-center gap-3">
               {attempt.method === "code" ? (
                 <Button type="submit" size="sm" disabled={busy || !code.trim()}>
                   {message("complete")}

@@ -977,6 +977,7 @@ const enUS: Record<string, string> = {
   "settings.oauth.waiting": "Waiting for authorization",
   "settings.oauth.openBrowser": "Open authorization page",
   "settings.oauth.code": "Authorization code",
+  "settings.oauth.callbackAddress": "Callback address",
   "settings.oauth.complete": "Complete authorization",
   "settings.oauth.cancel": "Cancel authorization",
   "settings.oauth.completed": "Account authorized. Available models are listed in its catalog.",
@@ -8568,6 +8569,25 @@ const enUS: Record<string, string> = {
   "automations.scheduledTab": "Scheduled",
   "settings.oauth.cookie": "Request-header Cookie",
   "settings.oauth.copy.dumate.0.label": "Import DuMate desktop sign-in",
+  "settings.oauth.awsQuickDesktopRequired":
+    "Amazon Quick desktop backend was not found on this Host. Install and sign in to the desktop app, or use browser OAuth without it.",
+  "settings.oauth.awsQuickKeyringRequired":
+    "Amazon Quick desktop credentials could not be read uniquely. Select the intended account and unlock the credential store on this Host, or use browser OAuth.",
+  "settings.oauth.copy.awsQuick.0.label": "Browser OAuth sign-in",
+  "settings.oauth.copy.awsQuick.1.label": "Copy sign-in link and paste callback address",
+  "settings.oauth.copy.awsQuick.2.label": "Import Amazon Quick desktop sign-in",
+  "settings.oauth.copy.awsQuick.browserDescription":
+    "Browser OAuth needs no desktop app. Models are Quick routing modes; client tools use a text protocol, not ACP.",
+  "settings.oauth.copy.awsQuick.desktopDescription":
+    "Read the desktop account on this Host. Browser OAuth works without the app. No desktop download or copied rotating credentials.",
+  "settings.oauth.copy.awsQuick.discoveryUrl":
+    "Discovery callback address (optional, for another device)",
+  "settings.oauth.copy.awsQuick.0.instructions":
+    "Open the sign-in link in a browser on this Host and complete Amazon Quick sign-in. No desktop app is required.",
+  "settings.oauth.copy.awsQuick.1.instructions":
+    "Copy the link into your browser and paste the final callback address. If another device cannot reach this Host, put the first discovery callback address in the optional field and start again.",
+  "settings.oauth.copy.awsQuick.2.instructions":
+    "Read the Amazon Quick desktop account on this Host. Browser OAuth does not require the desktop app.",
   "settings.oauth.copy.dumate.1.label": "Browser sign-in, then paste Cookie",
   "settings.oauth.copy.dumate.2.label": "Paste request-header Cookie",
   "settings.oauth.copy.dumate.0.description":

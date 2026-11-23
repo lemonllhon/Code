@@ -811,6 +811,23 @@
     "license": "MIT"
   },
   {
+    "id": "aws-quick-community-provider-20261123",
+    "referenceRevision": "adf163c11bdffc74f3ab54af04b63328ec3ec3ed",
+    "importRevision": "adf163c11bdffc74f3ab54af04b63328ec3ec3ed",
+    "source": "https://raw.githubusercontent.com/httpdone/magpie-aws-quick/adf163c11bdffc74f3ab54af04b63328ec3ec3ed/LICENSE",
+    "file": "packages/provider-node/src/provider-auth/vendor/aws-quick/LICENSE",
+    "sha256": "d3e03c2f3f20050d23025696fa4ddf57a65ef2ab908d5bccfde749d4cfae1216",
+    "roots": [
+      "packages/provider-node/src/provider-auth/vendor/aws-quick",
+      "packages/provider-node/src/provider-auth/plugins/aws-quick.mjs",
+      "packages/provider-node/src/provider-auth/plugins/vendor-aws-quick-patch.mjs",
+      "packages/provider-node/src/provider-auth/plugins/worker-source.ts"
+    ],
+    "provenance": "Pinned magpie-aws-quick 0.1.4 runtime module closure at original Git bytes and per-file SHA-256 in vendor/manifest.json. LCode retains the MIT notice; adapts OAuth to Host-owned grants without community credential files; uses exact, Host-scoped in-memory thread matching; disables fuzzy/session-only continuation, hidden re-prompts and silent context truncation; preserves declared tools and usage; supplies Host proxy/CA WebSocket transport and asynchronous desktop import through the original child-process owner. No upstream standalone gateway, installation or credential write-back is enabled.",
+    "scope": "Amazon Quick OAuth and bidirectional WebSocket provider adaptation; no ACP claim, upstream agent runtime or second credential owner.",
+    "license": "MIT"
+  },
+  {
     "id": "dumate-community-provider-20261116",
     "referenceRevision": "1d950b324b971fa162183d8114ce38a9ea411559",
     "source": "https://raw.githubusercontent.com/R227BOUT/magpie-dumate/1d950b324b971fa162183d8114ce38a9ea411559/LICENSE",

@@ -1,9 +1,7 @@
-import { readFile } from "node:fs/promises";
-import { getCACertificates, rootCertificates } from "node:tls";
-import { Agent, ProxyAgent, fetch as undiciFetch, type Dispatcher } from "undici";
+import { createHostNetworkDispatcher as createDispatcher } from "./network-dispatcher.js";
+import { getCACertificates } from "node:tls";
+import { fetch as undiciFetch, type Dispatcher } from "undici";
 import { isNetworkProxyUrl, normalizeNetworkProxyUrl } from "@lcode/shared/network-proxy";
-import { createSocksNetworkDispatcher } from "./socks-network-dispatcher.js";
-import { createNegotiatingPool } from "./network-http2-client.js";
 import { createNetworkRequestLease, waitForNetworkResult } from "./network-request-lifecycle.js";
 import { NetworkCleanup } from "./network-cleanup.js";
 import { NetworkDiagnostics } from "./network-diagnostics.js";
@@ -45,15 +43,6 @@ type HostProxyRoute =
   | { kind: "direct"; noProxyMatched?: boolean }
   | { kind: "proxy"; proxyUrl: string }
   | { kind: "invalid"; reason: string };
-
-function mergeHostApiCaCertificates(
-  customCa: string,
-  defaultCa: readonly string[] = rootCertificates,
-): string[] {
-  // Node 的 tls.ca 会替换而不是追加默认根证书。只传企业代理 CA 会让未被
-  // 中间人重签的公网证书失去信任链，因此必须同时保留 Node 默认根证书。
-  return [...defaultCa, customCa];
-}
 
 function normalizeProxyUrl(value: string): string | undefined {
   const candidate = /^\w[\w+.-]*:\/\//.test(value) ? value : `http://${value}`;
@@ -384,58 +373,21 @@ export function createHostApiNetworkTransport(
   };
 }
 
-async function createDispatcher(
-  route: Exclude<HostProxyRoute, { kind: "invalid" }>,
-  caCertPath: string | undefined,
-  proxyTunnel?: boolean,
-  http2?: "disabled" | "negotiate",
-  observe?: NetworkDiagnostics["connection"],
-  systemCa?: readonly string[],
+/** WS 复用同一出口解析和 CA 实现；返回的独立 dispatcher 由调用者物理回收。 */
+export async function createHostWebSocketDispatcher(
+  target: string,
+  options: HostApiNetworkOptions,
 ): Promise<Dispatcher> {
-  const allowH2 = http2 === "negotiate";
-  const customCa = caCertPath ? await readFile(caCertPath, "utf8") : undefined;
-  // 中文依据：浏览器已信任的企业/开发 CA 不一定在 Node 的 Mozilla 列表内；按 owner 选择合并系统信任。
-  // 显式 ca 会替换默认源，必须同时保留 default（含 NODE_EXTRA_CA_CERTS），且继续验证域名和链。
-  const ca = systemCa
-    ? [...getCACertificates("default"), ...systemCa, ...(customCa ? [customCa] : [])]
-    : customCa
-      ? mergeHostApiCaCertificates(customCa)
-      : undefined;
-  if (route.kind === "proxy") {
-    const url = new URL(route.proxyUrl);
-    if (url.protocol === "socks5:")
-      return createSocksNetworkDispatcher(route.proxyUrl, ca, allowH2, observe);
-    return new ProxyAgent({
-      allowH2,
-      h2Options: { maxConcurrentStreams: 8 },
-      ...(allowH2 ? { factory: createNegotiatingPool(observe) } : {}),
-      connections: 8,
-      keepAliveTimeout: 30_000,
-      keepAliveMaxTimeout: 120_000,
-      headersTimeout: 600_000,
-      bodyTimeout: 0,
-      // Undici 8 的 HTTP 默认改为 forward；Host 既有 CONNECT 契约必须显式保留。
-      proxyTunnel: proxyTunnel !== false,
-      uri: route.proxyUrl,
-      ...(url.username || url.password
-        ? {
-            token: `Basic ${Buffer.from(`${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`).toString("base64")}`,
-          }
-        : {}),
-      proxyTls: { ...(ca ? { ca } : {}), allowH2: false },
-      // 隧道内目标 connector 不继承 allowH2，必须单独设置 ALPN。
-      requestTls: { ...(ca ? { ca } : {}), allowH2 },
-    });
-  }
-  return new Agent({
-    allowH2,
-    h2Options: { maxConcurrentStreams: 8 },
-    ...(allowH2 ? { factory: createNegotiatingPool(observe) } : {}),
-    connections: 8,
-    keepAliveTimeout: 30_000,
-    keepAliveMaxTimeout: 120_000,
-    headersTimeout: 600_000,
-    bodyTimeout: 0,
-    connect: ca ? { ca } : undefined,
-  });
+  const url = new URL(target);
+  url.protocol = url.protocol === "wss:" ? "https:" : "http:";
+  const route = resolveHostProxyForUrl(url, options);
+  if (route.kind === "invalid") throw new Error(route.reason);
+  return createDispatcher(
+    route,
+    options.caCertPath,
+    true,
+    "disabled",
+    undefined,
+    options.useSystemCa ? getCACertificates("system") : undefined,
+  );
 }

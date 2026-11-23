@@ -15,6 +15,7 @@ async function zcodePlugin(options) {
 }
 
 export const plugins = {
+  "aws-quick": lazy(() => import("./aws-quick.mjs"), "createAwsQuickPlugin"),
   "antigravity-cli": lazy(() => import("./agy-cli.mjs"), "createAgyCliPlugin"),
   cline: lazy(() => import("../vendor/cline/index.mjs.source"), "ClinePlugin"),
   "commandcode-plan": lazy(

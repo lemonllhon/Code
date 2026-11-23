@@ -1,5 +1,16 @@
 # Fixed provider compatibility
 
+## Community provider (2026-11-23)
+
+Amazon Quick uses httpdone/magpie-aws-quick 0.1.4 at immutable
+`adf163c11bdffc74f3ab54af04b63328ec3ec3ed`. Its runtime closure and MIT notice
+are pinned in the manifest. LCode retains its Host credential, routing and proxy
+owners, uses strict thread continuation in memory, and reports frame limits and
+model failures without hidden re-prompts. This is a WebSocket provider with a
+text convention for client tools, not ACP. See `specs/aws-quick-community-provider.md`.
+Both previously integrated DuMate community sources were checked; their default
+branches have no commits beyond the existing reviewed pins.
+
 ## Reviewed upgrade (2026-11-23)
 
 Six packages receive reviewed fixes: Antigravity CLI 0.1.95, Factory 0.1.49,

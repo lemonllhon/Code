@@ -82,6 +82,7 @@ test("ZCode and WorkBuddy use the November reviewed per-package source", async (
       .sort(),
     [
       "agy-cli",
+      "aws-quick",
       "cline",
       "commandcode",
       "cursor",

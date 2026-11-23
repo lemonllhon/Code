@@ -1,0 +1,33 @@
+4dd60d768dad868e0771f71aef94a3ebce4b1ce4	magpie-aws-quick: Amazon Quick desktop login as an OpenCode/magpie provider
+c688d348906e2e0f4455b88bb266c6e23f61397d	Add OpenAI tool_call support via <tool_call> text convention
+531d5edfc23591ead2a0b073e4dad5fa12b97ac2	Fix 502s: soften tool preamble past Quick's automated check
+0e76fb6301f88a7f0fa0a63f26d64e92a3adf0e0	Surface error-event details from top-level fields too
+7f1695d06c2487cdf40cf3b801967347020d16dc	Budget user_message.text under Quick's 64 KB limit
+0fd88ef4c97d5cae335b5541c7b9b87103e8417a	Add linux.do community section to README
+4e44bbc89cde45e9c714787f15a9d42246d1335a	Default docs to English with Chinese versions
+92d0132bf5181c1819070d4c5687c345e18bb3e7	Drop hardcoded user path from docs; fix dead agentExe option in smoke scripts
+764d6798bc331f31bc6e562fabbcb104ce90a7c6	Add two keyless sign-in methods: browser OAuth and Credential Manager
+61067f84f0cb11b1edc2fce7e0c64697e7a4bd0a	Use native system_prompt field; document thread-reuse design
+35f3f3dc5a74150be26ea302a87dc49f0ed8a6d7	Keep the user's message alive when tools+system fill the frame
+f5d9c5dee362719cf00534a56994ff3573a371e8	Raise thread-reuse TTL to 24h
+81d1e180fd1277b9e3764c30759138aee4ebd7cb	Fail fast on Quick handshake error frames instead of hanging
+0019bc5c365ff0f9289382ab8cfb8a9605869f9f	Bound the tool-call preamble: lite desc caps, names-only tier
+6f859f48a9affbc2c2f9f6be6e8674816a25d8b9	Persist thread cache; fuzzy-resume pruned histories; steer client tools
+c6176bf42d58d48e95c6feda14ab5b45e79af621	Drop debug diagnostics from the mainline build
+f7a06d3797ed80cd278219c78e27839cebeee309	Resume threads by gateway session id when content matching fails
+51bbd4549ed02325f8614d1110e72016f3b933d2	Document three-tier thread reuse, standalone proxy, and contributions
+436585d5093f5e801475b7d182a013a03966298a	Share the frame budget across tool results instead of dropping the oldest
+5ec9d8a57b65fcf6ce88a48815c4cf24fd74781e	Document that system_prompt only replaces Quick's persona section
+b3e607e023b75614cd436bb73f46c092fa81122d	Send small images as attachments; show agent-hour usage on the account card
+e0fc0ff5d408d4b363c69b140cf0777d8e39bb59	Hand the sign-in link to magpie, add a copy-link sign-in, prepare npm metadata
+5f92b2469d11931ad249ef8dc0619fe5fb6322d6	Declare Quick's real 1M context window so Claude Code stops compacting at 200k
+d3b9a050167c12d19eca829e6338e34be64e9c31	Release 0.1.1
+c721012a1b6ec8b4de045575118147d104721cec	Pass Quick cost, context window and resolved model through in usage
+70c2f5e7af9df5520bb24b702e20922bb7474bed	Let the copy-link sign-in finish from a pasted address, and ignore stray callbacks
+8f6507e721ebfdea89dded04bdc7b2ff7d3fbc01	Release 0.1.2
+14ce461207bd1ed810abe9a689ad284f96803276	Point the user_message attachments field at the image section in the protocol notes
+6063b768b11c1295ae1e98a5ad54b6e2a2a65b5a	Merge pull request #2 from kushwahayashh/usage-passthrough
+c7e0fc25abb54c49d3b2d9c0a9e33ba62862ff8b	Upload images too big for the inline frame through Quick's cloud attachment flow
+8b02d91b78eb06241bf2ba92879ec8e69e8cb19c	Release 0.1.3
+430edec21cfe848a6c3620ba289a07f1a48af73d	Stop reused threads from bloating the context so Claude Code doesn't compact every couple of questions
+adf163c11bdffc74f3ab54af04b63328ec3ec3ed	Release 0.1.4

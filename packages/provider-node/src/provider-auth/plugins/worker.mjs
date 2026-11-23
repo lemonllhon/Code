@@ -19,6 +19,8 @@ import { PluginSingleAttempt } from "./single-attempt.ts";
 import { buildPluginProvider } from "./provider-projection.mjs";
 import { normalizePluginCheckinReply } from "./checkin-reply.mjs";
 import { NodeKiroImage } from "./kiro-image.mjs";
+import { createWorkerChildCleanup } from "./worker-child-cleanup.mjs";
+import { awsQuickWorkerInput } from "./aws-quick-worker-input.mjs";
 
 globalThis.__lcodeKiroImage = NodeKiroImage;
 
@@ -38,6 +40,7 @@ const localFixture =
     ? { home: workerData.fixtureLocalHome, seed: "fixture-secret" }
     : undefined;
 const send = (message) => parentPort.postMessage(message);
+const childCleanup = createWorkerChildCleanup(send);
 const check = () => {
   if (closed) throw new Error("Plugin driver disposed");
   const scope = scopes.getStore();
@@ -87,6 +90,7 @@ const hooksPromise = (async () => {
     worktree: "",
     serverUrl: new URL("http://127.0.0.1"),
     operationSignal: () => scopes.getStore()?.controller.signal,
+    ...awsQuickWorkerInput(scopes, childCleanup, workerData, localFixture),
     // 工具 owner 可在 HTTP scope 结束后超时/退出；释放不能依赖已经删除的 operation id。
     reportToolContinuation: (report) => {
       if (!closed && ["antigravity-cli", "cursor"].includes(workerData.channel))
@@ -315,6 +319,8 @@ let disposing;
 function dispose() {
   if (disposing) return disposing;
   closed = true;
+  for (const challenge of callbacks.values()) challenge.cancel?.();
+  callbacks.clear();
   networkTransport.dispose();
   for (const scope of operations.values()) {
     scope.controller.abort();
@@ -353,6 +359,7 @@ function dispose() {
   return disposing;
 }
 parentPort.on("message", (message) => {
+  if (childCleanup.receive(message)) return;
   if (message.kind === "dispose") return dispose();
   if (message.kind === "credential-result") {
     credentials.receive(message);

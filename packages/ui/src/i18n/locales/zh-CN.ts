@@ -943,6 +943,7 @@ const zhCN: Record<string, string> = {
   "settings.oauth.waiting": "等待完成授权",
   "settings.oauth.openBrowser": "打开授权页面",
   "settings.oauth.code": "授权码",
+  "settings.oauth.callbackAddress": "回调地址",
   "settings.oauth.complete": "完成授权",
   "settings.oauth.cancel": "取消授权",
   "settings.oauth.completed": "账号已授权。可用模型以账号目录为准。",
@@ -8146,6 +8147,24 @@ const zhCN: Record<string, string> = {
   "automations.scheduledTab": "定时任务",
   "settings.oauth.cookie": "请求头 Cookie",
   "settings.oauth.copy.dumate.0.label": "读取百度搭子桌面登录态",
+  "settings.oauth.awsQuickDesktopRequired":
+    "当前 Host 未找到可用的 Amazon Quick 桌面后端。请先安装并打开客户端登录，或改用无需客户端的浏览器 OAuth。",
+  "settings.oauth.awsQuickKeyringRequired":
+    "无法唯一读取 Amazon Quick 桌面凭据。请在当前 Host 切换到目标账号并解锁系统凭据存储，或使用浏览器 OAuth。",
+  "settings.oauth.copy.awsQuick.0.label": "通过浏览器登录 Amazon Quick",
+  "settings.oauth.copy.awsQuick.1.label": "复制登录链接并粘贴回调地址",
+  "settings.oauth.copy.awsQuick.2.label": "读取 Amazon Quick 桌面登录态",
+  "settings.oauth.copy.awsQuick.browserDescription":
+    "浏览器 OAuth 无需安装客户端。模型是 Quick 的服务端路由档位；客户端工具使用文本协议，不是 ACP。",
+  "settings.oauth.copy.awsQuick.desktopDescription":
+    "读取当前 Host 的桌面账号。缺少客户端时可改用浏览器 OAuth；不会下载客户端或复制其轮换凭据。",
+  "settings.oauth.copy.awsQuick.discoveryUrl": "首次发现回调地址（可选，用于其他设备）",
+  "settings.oauth.copy.awsQuick.0.instructions":
+    "在当前 Host 的浏览器中打开登录链接并完成 Amazon Quick 登录，无需桌面客户端。",
+  "settings.oauth.copy.awsQuick.1.instructions":
+    "复制链接到浏览器登录，再粘贴最终回调地址。如果其他设备无法访问 Host 回调，请把首次发现回调地址填入上方可选字段，重新开始后再粘贴最终回调。",
+  "settings.oauth.copy.awsQuick.2.instructions":
+    "读取当前 Host 已登录的 Amazon Quick 桌面账号。无需客户端时请选择浏览器 OAuth。",
   "settings.oauth.copy.dumate.1.label": "浏览器登录后复制 Cookie",
   "settings.oauth.copy.dumate.2.label": "粘贴请求头 Cookie",
   "settings.oauth.copy.dumate.0.description":

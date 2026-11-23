@@ -1,4 +1,6 @@
 export type AuthorizationDependencyCode =
+  | "OAUTH_AWS_QUICK_DESKTOP_REQUIRED"
+  | "OAUTH_AWS_QUICK_KEYRING_REQUIRED"
   | "OAUTH_CLAUDE_CLI_REQUIRED"
   | "OAUTH_GROK_CLI_REQUIRED"
   | "OAUTH_AGY_CLI_REQUIRED"
@@ -37,6 +39,8 @@ export function readAuthorizationDependency(
     )
       return undefined;
     for (const code of [
+      "OAUTH_AWS_QUICK_DESKTOP_REQUIRED",
+      "OAUTH_AWS_QUICK_KEYRING_REQUIRED",
       "OAUTH_CLAUDE_CLI_REQUIRED",
       "OAUTH_GROK_CLI_REQUIRED",
       "OAUTH_AGY_CLI_REQUIRED",

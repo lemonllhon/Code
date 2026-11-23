@@ -32,6 +32,10 @@ const groups = [
   ],
   ["packages/provider-node/src", /^process-tree\.test\.ts$/u],
   [
+    "packages/provider-node/src/provider-auth/plugins",
+    /^aws-quick-(?:worker|auth|network|stream|local)\.test\.(?:ts|mjs)$/u,
+  ],
+  [
     "packages/provider-node/src/provider-auth/native",
     /^(?:authorization-diagnostics|claude-network-(?:hot-update|revocation)|claude-routing|claude-relay-lifecycle|claude-quota.*)\.test\.ts$/u,
   ],
@@ -48,6 +52,7 @@ const files = process.argv.includes("--ui")
       "packages/web/test/provider-retired-history.test.mjs",
       "packages/web/test/remote-provider-models.test.mjs",
       "packages/web/test/provider-dumate.test.mjs",
+      "packages/web/test/provider-aws-quick.test.mjs",
       "packages/web/test/oauth-billing-checkin.test.mjs",
       "packages/web/test/provider-codex-device.test.mjs",
       "packages/web/test/routing-recovery-error.test.mjs",
@@ -89,6 +94,7 @@ const files = process.argv.includes("--ui")
         "apps/lcode-cli/packages/adapters/src/model/oauth-routing-http-production.test.ts",
         "scripts/workbuddy-quota-routing.test.mjs",
         "scripts/provider-dumate-host.test.mjs",
+        "scripts/provider-aws-quick-host.test.mjs",
         "scripts/provider-oauth-upgrade.test.mjs",
         "scripts/provider-oauth-20261030.test.mjs",
         "scripts/provider-routing-test-groups.test.mjs",

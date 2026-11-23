@@ -261,6 +261,17 @@ export class PluginWorkerConnection {
       this.children.exited(message.id);
       return;
     }
+    if (message.kind === "child-stop") {
+      if (!Number.isSafeInteger(message.id) || message.id <= 0)
+        throw new Error("Invalid child cleanup request");
+      try {
+        await this.children.stop(message.id);
+        this.worker.postMessage({ kind: "child-stopped", id: message.id });
+      } catch {
+        this.worker.postMessage({ kind: "child-stopped", id: message.id, failed: true });
+      }
+      return;
+    }
     if (message.kind === "refresh-end") {
       if (
         !Number.isSafeInteger(message.operationId) ||

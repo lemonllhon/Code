@@ -49,6 +49,26 @@ export async function fetchPluginModel({
   }
   const sessionID = headers.get("x-lcode-session-id");
   headers.delete("x-lcode-session-id");
+  if (channel === "aws-quick") {
+    // 社区插件的亲和头来自调用者时会跨 Host 复用线程；只接收完整 Host 作用域的哈希。
+    for (const name of [
+      "x-lcode-quick-scope",
+      "x-magpie-session",
+      "session_id",
+      "x-session-id",
+      "x-session-affinity",
+      "x-client-request-id",
+      "x-thread-id",
+      "x-conversation-id",
+    ])
+      headers.delete(name);
+    headers.set(
+      "x-lcode-quick-scope",
+      createHash("sha256")
+        .update(requestSessionKey?.trim() || randomUUID())
+        .digest("hex"),
+    );
+  }
   if (channel === "factory") {
     // 厂商会话原来共用进程 ID；只接收 Host 完整作用域，先哈希再交插件，避免截断长 workspace 前缀串会话。
     for (const name of [

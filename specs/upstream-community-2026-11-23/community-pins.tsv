@@ -1,0 +1,4 @@
+repository	version	previous_review	remote_default_head	disposition
+httpdone/magpie-aws-quick	0.1.4	new	adf163c11bdffc74f3ab54af04b63328ec3ec3ed	adopted with Host integration
+R227BOUT/magpie-dumate	0.3.0	1d950b324b971fa162183d8114ce38a9ea411559	1d950b324b971fa162183d8114ce38a9ea411559	no changes; keep existing adapter
+RanceLee233/dumate-rance	0.3.1	9d58daa23abd41dac769fa557810757c3c622f37	9d58daa23abd41dac769fa557810757c3c622f37	no changes; contributions already in DuMate pin

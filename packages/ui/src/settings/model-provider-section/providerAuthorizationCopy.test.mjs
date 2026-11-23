@@ -122,7 +122,7 @@ test("Codex device method has distinct Chinese copy and preserves the displayed 
 });
 
 test("all registered methods have Chinese copy without changing submission contracts", async () => {
-  assert.equal(PROVIDER_AUTH_CHANNELS.length, 26);
+  assert.equal(PROVIDER_AUTH_CHANNELS.length, 27);
   assert.equal(
     PROVIDER_AUTH_CHANNELS.some((channel) => channel.id === "antigravity"),
     false,

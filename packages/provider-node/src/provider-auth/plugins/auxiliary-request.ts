@@ -15,6 +15,40 @@ export function isPluginAuxiliaryRequest(
   init: RequestInit = {},
 ): boolean {
   const url = new URL(input instanceof Request ? input.url : String(input));
+  if (channel === "aws-quick") {
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.port ||
+      !url.hostname.endsWith(".plato.ai.aws.dev")
+    )
+      return false;
+    if (
+      url.pathname === "/integration/quick-work/upload-attachment" ||
+      url.pathname === "/integration/quick-work/attachment-dlp-status"
+    )
+      return true;
+    if (
+      url.pathname !== "/integration/quick-work/qbs-event" ||
+      typeof init.body !== "string" ||
+      init.body.length > 16384
+    )
+      return false;
+    try {
+      const body = JSON.parse(init.body);
+      // invokeAgent 是通用 RPC；仅允许社区图片协议的文件上传路径，不豁免任意云端执行。
+      return (
+        body.eventType === "getAvailableEntitlementUnits" ||
+        (body.eventType === "invokeAgent" &&
+          /^files\/upload\/[a-f0-9-]{36}$/.test(body.eventBody?.invokeAgent?.path ?? "") &&
+          body.eventBody.invokeAgent.queryParams?._method === "POST" &&
+          typeof body.eventBody.invokeAgent.body?.attachmentId === "string")
+      );
+    } catch {
+      return false;
+    }
+  }
   if (channel === "kiro") {
     const headers = new Headers(
       init.headers ?? (input instanceof Request ? input.headers : undefined),

@@ -7,6 +7,7 @@ import type {
 import type { IntlInstance } from "@/i18n/IntlProvider.js";
 
 const providers: Readonly<Record<string, string>> = {
+  "aws-quick": "Amazon Quick",
   bigmodel: "BigModel",
   zai: "Z.AI",
   codex: "ChatGPT",
@@ -114,6 +115,23 @@ export function localizeAuthorizationChannel(
       let label = method.label;
       let description = method.description;
       const has = (key: string) => method.fields?.some((field) => field.key === key);
+      if (channel.id === "aws-quick")
+        return {
+          ...method,
+          label: copy(intl, `awsQuick.${method.id}.label`),
+          description: copy(
+            intl,
+            method.id === "2" ? "awsQuick.desktopDescription" : "awsQuick.browserDescription",
+          ),
+          ...(method.fields
+            ? {
+                fields: method.fields.map((field) => ({
+                  ...field,
+                  label: copy(intl, "awsQuick.discoveryUrl"),
+                })),
+              }
+            : {}),
+        };
       if (channel.id === "antigravity-cli")
         return {
           ...method,
@@ -202,6 +220,7 @@ export function localizeAuthorizationInstructions(
 ): string | undefined {
   const provider = providers[channelId];
   if (locale !== "zh-CN" || !provider || !instructions) return instructions;
+  if (channelId === "aws-quick") return copy(intl, `awsQuick.${method?.id ?? "0"}.instructions`);
   if (channelId === "dumate")
     return copy(
       intl,

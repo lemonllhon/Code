@@ -25,6 +25,7 @@ export type WorkerMessage = {
     | "refresh-end"
     | "child-start"
     | "child-exit"
+    | "child-stop"
     | "tool-continuation"
     | "authorization-diagnostic";
   id: number;

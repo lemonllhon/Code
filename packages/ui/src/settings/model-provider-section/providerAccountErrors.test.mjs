@@ -2,6 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getProviderAccountDependencyError } from "../../lib/providerAccountErrors.ts";
 
+test("Quick desktop dependencies are actionable and never inferred from provider prose", () => {
+  assert.equal(
+    getProviderAccountDependencyError("OAUTH_AWS_QUICK_DESKTOP_REQUIRED"),
+    "awsQuickDesktopRequired",
+  );
+  assert.equal(
+    getProviderAccountDependencyError("OAUTH_AWS_QUICK_KEYRING_REQUIRED"),
+    "awsQuickKeyringRequired",
+  );
+  assert.equal(
+    getProviderAccountDependencyError("AWS says OAUTH_AWS_QUICK_DESKTOP_REQUIRED"),
+    null,
+  );
+});
+
 test("agy preparation failures retain their actionable dependency categories", () => {
   for (const [code, key] of [
     ["OAUTH_AGY_DOWNLOAD_FAILED", "agyDownloadFailed"],

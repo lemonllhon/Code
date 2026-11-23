@@ -15,6 +15,12 @@ export class PluginChildOwner {
   exited(pid: number): void {
     this.active.delete(pid);
   }
+  async stop(pid: number): Promise<void> {
+    // 仅回收本账号实际登记的子树；不能先杀根再让父 owner 丢失 Windows 的后代关系。
+    if (!this.active.has(pid)) return;
+    this.end(pid);
+    await this.ending.get(pid);
+  }
   private end(pid: number): void {
     if (this.ending.has(pid)) return;
     const result = this.terminate(pid);

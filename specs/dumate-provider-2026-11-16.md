@@ -1,5 +1,7 @@
 # 百度搭子 DuMate 社区插件接入
 
+2026-11-23 再次核对默认分支远端 HEAD：R227BOUT/magpie-dumate 仍为 `1d950b324b971fa162183d8114ce38a9ea411559`，RanceLee233/dumate-rance 仍为 `9d58daa23abd41dac769fa557810757c3c622f37`，两者相对已审阅点均无增量。保留当前采用点和唯一 dumate 渠道，本轮随 AWS Quick 接入复验原回归，不制造版本更新。
+
 ## 范围与来源
 
 新增唯一 `dumate` 授权渠道。采用 R227BOUT/magpie-dumate 0.3.0，固定 `1d950b324b971fa162183d8114ce38a9ea411559`；同时完整核对 RanceLee233/dumate-rance 0.3.1，固定 `9d58daa23abd41dac769fa557810757c3c622f37`。后者的跨平台路径、模型导入、持久化与推理修复已进入前者；不注册两个相互覆盖的渠道。保留双方 MIT 归属与来源。只新增此渠道，其他供应商采用点保持原状。
