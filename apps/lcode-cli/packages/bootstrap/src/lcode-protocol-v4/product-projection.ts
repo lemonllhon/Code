@@ -188,6 +188,10 @@ export class ProductProjection {
     return this.droppedContentStreamEventCount;
   }
 
+  getActiveRuntimeTurnId(): string | null {
+    return this.snapshot.control.phase === "running" ? this.currentTurnId : null;
+  }
+
   getNormalizationDiagnostics(): readonly ConversationNormalizationDiagnostic[] {
     return this.normalizationDiagnostics;
   }

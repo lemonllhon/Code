@@ -19,6 +19,7 @@ type SessionRuntimeCleanupState = Pick<
   | "controlReservations"
   | "detachedChildParent"
   | "detachedChildrenByParent"
+  | "detachedContentRepairs"
   | "detachedLiveSessions"
   | "detachedTerminalAt"
   | "flushStates"
@@ -43,32 +44,8 @@ type SessionRuntimeCleanupState = Pick<
  * detached live session，避免把任意偶然存在的 cold publisher 都误判为运行中 child。
  */
 export function ingestDetachedLiveSession(
-  gateway: Pick<
-    V4GatewayState,
-    | "controlReservations"
-    | "createLogEpoch"
-    | "cuaPermissionNormalizer"
-    | "detachedChildParent"
-    | "detachedChildrenByParent"
-    | "detachedLiveSessions"
-    | "detachedTerminalAt"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "inbox"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "projectionFaultedSessions"
-    | "publishers"
-    | "rawSequenceStates"
-    | "telemetryEventIds"
-    | "telemetryNormalizer"
-  >,
+  gateway: Parameters<typeof ingest>[0] &
+    Pick<V4GatewayState, "detachedChildParent" | "detachedChildrenByParent" | "detachedTerminalAt">,
   sessionId: string,
   event: SessionEvent,
   parentSessionId?: string,
@@ -241,6 +218,7 @@ export function cleanupSessionRuntime(
   if (options.clearCommandInbox) gateway.inbox.clearSession(sessionId);
   gateway.telemetryNormalizer.clearSession(sessionId);
   gateway.detachedLiveSessions.delete(sessionId);
+  gateway.detachedContentRepairs.delete(sessionId);
   gateway.projectionFaultedSessions.delete(sessionId);
   // detached child 归属清理：自己作为 child 从父表摘除；作为父则连带释放没有 record 的 child。
   gateway.detachedTerminalAt.delete(sessionId);
@@ -273,6 +251,7 @@ export function dispose(
     | "configPublishers"
     | "detachedChildParent"
     | "detachedChildrenByParent"
+    | "detachedContentRepairs"
     | "detachedLiveSessions"
     | "detachedTerminalAt"
     | "disposed"
@@ -320,6 +299,7 @@ export function dispose(
   gateway.rawSequenceStates.clear();
   gateway.telemetryEventIds.clear();
   gateway.detachedLiveSessions.clear();
+  gateway.detachedContentRepairs.clear();
   gateway.detachedChildParent.clear();
   gateway.detachedChildrenByParent.clear();
   gateway.detachedTerminalAt.clear();

@@ -15,28 +15,7 @@ import { scheduleFlush, subscribeDispatch, subscriptionRouteKey } from "./v4-gat
 
 /** v4/conversation/subscribe：裁决 + server 内部 initial frame，公共响应由 server 只取 ACK。 */
 export async function subscribe(
-  gateway: Pick<
-    V4GatewayState,
-    | "coldResume"
-    | "controlReservations"
-    | "createLogEpoch"
-    | "detachedTerminalAt"
-    | "detachedLiveSessions"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "hydrationInFlight"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-    | "readyFlights"
-  >,
+  gateway: Parameters<typeof ensureColdReadyPublisher>[0],
   rawParams: unknown,
 ): Promise<V4SubscribeDispatchResult<ConversationTopicFrame>> {
   const dispatch = await subscribeReserved(gateway, rawParams);
@@ -45,28 +24,7 @@ export async function subscribe(
 }
 
 export async function subscribeReserved(
-  gateway: Pick<
-    V4GatewayState,
-    | "coldResume"
-    | "controlReservations"
-    | "createLogEpoch"
-    | "detachedLiveSessions"
-    | "detachedTerminalAt"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "hydrationInFlight"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-    | "readyFlights"
-  >,
+  gateway: Parameters<typeof ensureColdReadyPublisher>[0],
   rawParams: unknown,
 ): Promise<V4SubscribeDispatchResult<ConversationTopicFrame>> {
   const params = v4ConversationSubscribeParamsSchema.parse(rawParams);

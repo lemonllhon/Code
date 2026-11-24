@@ -130,6 +130,10 @@ export class ConversationTopicPublisher {
     return queries.getDroppedContentStreamEventCount(this.state);
   }
 
+  getActiveRuntimeTurnId(): string | null {
+    return this.state.projection.getActiveRuntimeTurnId();
+  }
+
   getTurnRewindAnchor(rowId: number): string | null {
     return queries.getTurnRewindAnchor(this.state, rowId);
   }

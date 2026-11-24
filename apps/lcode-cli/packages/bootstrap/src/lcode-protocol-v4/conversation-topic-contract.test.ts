@@ -35,6 +35,7 @@ test("publisher preserves every public callable arity", () => {
     isLatestEditableUserRow: 1,
     getTurnIdForRow: 1,
     getDroppedContentStreamEventCount: 0,
+    getActiveRuntimeTurnId: 0,
     getTurnRewindAnchor: 1,
     ingest: 1,
     rehydrate: 1,

@@ -84,6 +84,7 @@ export function reserveFrame(
   deliveryKind: TopicFrameDeliveryKind,
 ): TopicFrameReservation<ConversationTopicFrame> {
   let committed = false;
+  const reservedProjection = state.projection;
   const reservation: TopicFrameReservation<ConversationTopicFrame> = {
     deliveryKind,
     logicalFrameId: `${subscription.subscriptionId}-lf-${state.nextLogicalFrameSerial++}`,
@@ -99,7 +100,10 @@ export function reserveFrame(
       }
       subscription.sentSeq = frame.toSeq;
       subscription.inFlight = null;
-      if (snapshotRecovery) {
+      if (state.projection !== reservedProjection) {
+        // ACK 在途时重建可能缩小序号，不能只用 toSeq 比较快照是否已过时。
+        subscription.resyncRequired = true;
+      } else if (snapshotRecovery) {
         // snapshot 在途时 resyncRequired 会停止收 delta。
         // 若权威水位又推进，下一 reservation 必须再发最新 snapshot。
         subscription.resyncRequired = state.projection.getSnapshot().seq > frame.toSeq;

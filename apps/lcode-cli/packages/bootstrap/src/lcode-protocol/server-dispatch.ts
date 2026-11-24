@@ -165,7 +165,7 @@ export async function dispatchRequest(host: ProtocolDispatchHost, request: LCode
     case V4_METHODS.conversationResync: {
       // same-sub recovery 与 subscribe 共用确定性 post-response outbox；公共
       // response 仍 strict ACK-only，physical recovery 只能在 ACK line 后发送。
-      const dispatch = requireV4Gateway(host).resyncReserved(request.params);
+      const dispatch = await requireV4Gateway(host).resyncReserved(request.params);
       if (dispatch.initialWires.length > 0) {
         host.postResponseOutbox.set(request.id, {
           messages: dispatch.initialWires.map((wire) => ({

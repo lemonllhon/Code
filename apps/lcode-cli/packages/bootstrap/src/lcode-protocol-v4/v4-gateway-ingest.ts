@@ -12,6 +12,7 @@ import {
   rejectProjectionEventCommit,
 } from "./v4-gateway-sequence.js";
 import { scheduleFlush } from "./v4-gateway-delivery.js";
+import { observeDetachedContentRepair } from "./v4-gateway-content-repair.js";
 
 const MAX_TELEMETRY_EVENT_IDS = 2_000;
 
@@ -60,7 +61,8 @@ export function ingest(
     | "rawSequenceStates"
     | "telemetryEventIds"
     | "telemetryNormalizer"
-  >,
+  > &
+    Parameters<typeof observeDetachedContentRepair>[0],
   sessionId: string,
   event: SessionEvent,
 ): void {
@@ -133,7 +135,7 @@ export function emitLiveTelemetryFact(
   }
 }
 
-export function ingestNormalizedEvent(
+function ingestNormalizedEvent(
   gateway: Pick<
     V4GatewayState,
     | "controlReservations"
@@ -150,11 +152,13 @@ export function ingestNormalizedEvent(
     | "projectionFaultedSessions"
     | "publishers"
     | "rawSequenceStates"
-  >,
+  > &
+    Parameters<typeof observeDetachedContentRepair>[0],
   sessionId: string,
   event: SessionEvent,
 ): void {
   const publisher = ensurePublisher(gateway, sessionId);
+  const droppedContentBefore = publisher.getDroppedContentStreamEventCount();
   const promotedQueueRemoval =
     event.type === SessionEventType.TurnSteerDiscarded &&
     (event.payload as { reason?: string }).reason === "promoted";
@@ -240,21 +244,31 @@ export function ingestNormalizedEvent(
       gateway.inbox.releaseLiveInput({ sessionId, commandId: sourceCommandId });
     }
   }
-  // assistant 守恒：投影拒收了正文流（订阅中途建 publisher、错过
-  // TurnStarted 的典型形态）→ 撤销 hydrated 标记，下次订阅强制从持久事实重新
-  // hydration 补齐缺段——静默丢会让内容缺失直到用户手动刷新才恢复。
-  if (
-    publisher.getDroppedContentStreamEventCount() > 0 &&
-    gateway.hydratedSessions.has(sessionId)
-  ) {
-    gateway.hydratedSessions.delete(sessionId);
+  // 丢掉的增量无法通过原投影的 resync 还原，需要回到历史读取源。
+  const droppedContent = publisher.getDroppedContentStreamEventCount();
+  if (droppedContent > 0 && gateway.hydratedSessions.delete(sessionId)) {
     gateway.host.onError?.(
       "v4.assistantConservation",
       new Error(
         `projection dropped content stream events for session ${sessionId}; scheduling re-hydration`,
       ),
+      {
+        traceId: event.traceId,
+        sessionId,
+        turnId: event.turnId,
+        sequenceNumber: event.sequenceNumber,
+        phase: publisher.getSnapshot().control.phase,
+        droppedContent,
+      },
     );
   }
+  observeDetachedContentRepair(
+    gateway,
+    sessionId,
+    event,
+    publisher,
+    droppedContent > droppedContentBefore,
+  );
   for (const [routeKey, state] of gateway.flushStates) {
     if (state.sessionId !== sessionId) continue;
     scheduleFlush(gateway, routeKey, state, publisher);

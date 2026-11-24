@@ -10,25 +10,16 @@ import { type V4GatewayState } from "./v4-gateway-state.js";
 import { flushIndex } from "./v4-gateway-sessions-index.js";
 import { flushConfig } from "./v4-gateway-workspace-config.js";
 import { scheduleFlush, subscribeDispatch, subscriptionRouteKey } from "./v4-gateway-delivery.js";
+import { hydratePublisher } from "./v4-gateway-hydration.js";
 
 /**
  * v4/conversation/resync：按 owned topic/connection 精确命中现有 subscription，
  * 保持 subId/profile 不变，从客户端 base 重新裁决 resume/snapshot。
  */
-export function resyncReserved(
-  gateway: Pick<
-    V4GatewayState,
-    | "configPublishers"
-    | "controlReservations"
-    | "flushStates"
-    | "host"
-    | "indexPublishers"
-    | "localTtft"
-    | "pausedConnections"
-    | "publishers"
-  >,
+export async function resyncReserved(
+  gateway: Parameters<typeof hydratePublisher>[0] & Pick<V4GatewayState, "configPublishers">,
   rawParams: unknown,
-): V4SubscribeDispatchResult<RoutedTopicFrame> {
+): Promise<V4SubscribeDispatchResult<RoutedTopicFrame>> {
   const params = v4ConversationResyncParamsSchema.parse(rawParams);
   const request = {
     base: params.base,
@@ -39,6 +30,23 @@ export function resyncReserved(
     const publisher = gateway.publishers.get(sessionId);
     if (!publisher?.hasSubscription(params.subscriptionId, params.connectionId)) {
       throw new Error("fault.subscription.notOwned");
+    }
+    if (
+      gateway.detachedLiveSessions.has(sessionId) &&
+      publisher.getDroppedContentStreamEventCount() > 0 &&
+      gateway.host.loadPersistedEvents
+    ) {
+      await hydratePublisher(gateway, sessionId);
+      if (
+        gateway.publishers.get(sessionId) !== publisher ||
+        !publisher.hasSubscription(params.subscriptionId, params.connectionId)
+      ) {
+        throw new Error("fault.subscription.notOwned");
+      }
+      // 旧快照缺少内容，不能作为 resync 成功结果。保留待修复标记供终态或后续读取重试。
+      if (publisher.getDroppedContentStreamEventCount() > 0)
+        throw new Error("fault.history.incompleteProjection");
+      request.forceSnapshot = true;
     }
     const routeKey = subscriptionRouteKey(params.topic, params.subscriptionId, params.connectionId);
     const flushState = gateway.flushStates.get(routeKey);

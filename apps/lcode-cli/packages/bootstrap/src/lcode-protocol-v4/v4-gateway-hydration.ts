@@ -1,4 +1,4 @@
-import type { MessageWithParts, SessionEvent } from "@lcode/contracts";
+import { SessionEventType, type MessageWithParts, type SessionEvent } from "@lcode/contracts";
 import type { LCodeWorkspaceRef } from "@lcode/shared";
 import type { ConversationRehydrateOptions } from "./conversation-topic-hydration.js";
 import {
@@ -26,34 +26,36 @@ import {
   rejectProjectionEventCommit,
   rejectProjectionEventWaiters,
 } from "./v4-gateway-sequence.js";
-import { scheduleFlush, emitReservation } from "./v4-gateway-delivery.js";
+import { flushRehydratedConversation } from "./v4-gateway-delivery.js";
+
+type HydrationGateway = Pick<
+  V4GatewayState,
+  | "controlReservations"
+  | "createLogEpoch"
+  | "detachedContentRepairs"
+  | "detachedLiveSessions"
+  | "disposed"
+  | "flushStates"
+  | "host"
+  | "hydratedSessions"
+  | "hydrationBuffers"
+  | "hydrationInFlight"
+  | "indexPublishers"
+  | "localTtft"
+  | "now"
+  | "pausedConnections"
+  | "projectionEventCommitWaiters"
+  | "publishers"
+  | "rawSequenceStates"
+>;
 
 /**
  * 冷恢复 READY 只在明确需要 activation 的入口创建；hydratePublisher 保持 projection-only。
  * 注册 promise 早于 activation，避免 record 提前入册后并发 command/query 越过恢复水位。
  */
 export function ensureColdReadyPublisher(
-  gateway: Pick<
-    V4GatewayState,
-    | "coldResume"
-    | "controlReservations"
-    | "createLogEpoch"
-    | "detachedTerminalAt"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "hydrationInFlight"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-    | "readyFlights"
-  >,
+  gateway: HydrationGateway &
+    Pick<V4GatewayState, "coldResume" | "detachedTerminalAt" | "readyFlights">,
   sessionId: string,
   resumeThoughtLevel?: string,
   workspace?: LCodeWorkspaceRef,
@@ -113,29 +115,9 @@ export async function hydratePublisherForRead(
   return publisher;
 }
 
-/**
- * 首次订阅时的投影重建（hydration）。语义见 subscribe 注释；
- * synthesized 事件按 sequenceNumber 去重（publisher 已 ingest 过的 live 事件不重放）。
- */
+/** 所有投影读回共用会话单飞与 raw 事件缓冲。 */
 export function hydratePublisher(
-  gateway: Pick<
-    V4GatewayState,
-    | "controlReservations"
-    | "createLogEpoch"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "hydrationInFlight"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-  >,
+  gateway: HydrationGateway,
   sessionId: string,
   persistedMessages?: MessageWithParts[],
   forceRebuild = false,
@@ -144,7 +126,12 @@ export function hydratePublisher(
 ): Promise<ConversationTopicPublisher> {
   const existing = gateway.publishers.get(sessionId);
   // 已 hydrate 过的 live publisher：直接复用（避免重复重建 / 双计）。
-  if (existing && gateway.hydratedSessions.has(sessionId) && !forceRebuild)
+  if (
+    existing &&
+    gateway.hydratedSessions.has(sessionId) &&
+    !forceRebuild &&
+    existing.getDroppedContentStreamEventCount() === 0
+  )
     return Promise.resolve(existing);
 
   const inFlight = gateway.hydrationInFlight.get(sessionId);
@@ -176,23 +163,7 @@ export function hydratePublisher(
 }
 
 export async function performHydration(
-  gateway: Pick<
-    V4GatewayState,
-    | "controlReservations"
-    | "createLogEpoch"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "publishers"
-    | "rawSequenceStates"
-  >,
+  gateway: HydrationGateway,
   sessionId: string,
   buffer: HydrationBuffer,
   persistedMessages?: MessageWithParts[],
@@ -201,6 +172,7 @@ export async function performHydration(
   workflowOwner?: ConversationRehydrateOptions["workflowOwner"],
 ): Promise<ConversationTopicPublisher> {
   const existingAtStart = gateway.publishers.get(sessionId);
+  const repairingTerminalAtStart = gateway.detachedContentRepairs.get(sessionId)?.terminal;
   const liveSessionAtStart = gateway.host.sessionExists(sessionId);
   const hydrationStartedAt = performance.now();
   gateway.host.onDebug?.(
@@ -235,11 +207,50 @@ export async function performHydration(
     throw new Error(`v4 hydration cancelled for session ${sessionId}`);
   }
 
-  // assistant 守恒：拒收过正文流的 publisher 不可信——它建立于
-  // TurnStarted 之后，缺段无法用 append-only 重放补进中间位置，只能整体重建。
   const latestPublisher = gateway.publishers.get(sessionId);
   const existingDroppedContent =
     latestPublisher !== undefined && latestPublisher.getDroppedContentStreamEventCount() > 0;
+  const detachedChild = gateway.detachedLiveSessions.has(sessionId);
+  const repairingContent = detachedChild && existingDroppedContent;
+  const sourceEventSeq = Math.max(
+    0,
+    loaded.sourceEventSeq ??
+      (loaded.synthesized
+        ? 0
+        : loaded.events.reduce((maximum, event) => Math.max(maximum, event.sequenceNumber), 0)),
+  );
+  const repair = gateway.detachedContentRepairs.get(sessionId);
+  const liveRepair = repair && !(repairingTerminalAtStart && repair.terminal) ? repair : undefined;
+  const activeTurnId = latestPublisher?.getActiveRuntimeTurnId();
+  const requiredTurnId = activeTurnId ?? liveRepair?.turnId;
+  const firstDroppedRawEvent = liveRepair
+    ? gateway.rawSequenceStates
+        .get(sessionId)
+        ?.recentRawEventsById.get(liveRepair.firstDroppedEventId)
+    : undefined;
+  // 子会话持久输入可能先于可重放的活动轮。合成历史会给孤立的输入补终态，
+  // 此时不能覆盖已消费的 live TurnStarted，也不能把不完整的读回当成修复成功。
+  if (
+    !forceRebuild &&
+    latestPublisher &&
+    detachedChild &&
+    requiredTurnId &&
+    (!loaded.events.some(
+      (event) => event.type === SessionEventType.TurnStarted && event.turnId === requiredTurnId,
+    ) ||
+      (liveRepair &&
+        !(
+          firstDroppedRawEvent &&
+          (firstDroppedRawEvent.sequenceNumber <= 0 ||
+            firstDroppedRawEvent.sequenceNumber > sourceEventSeq)
+        ) &&
+        !loaded.events.some((event) => String(event.id) === liveRepair.firstDroppedEventId)))
+  ) {
+    gateway.host.onDebug?.(
+      `v4 hydrate deferred for active child session=${sessionId} turn=${requiredTurnId} sourceEventSeq=${sourceEventSeq}`,
+    );
+    return latestPublisher;
+  }
   // 事件日志完整（synthesized=false）且已有健康 live publisher（流式）→ 保留，不重放。
   if (
     existingAtStart &&
@@ -262,14 +273,15 @@ export async function performHydration(
       persistedMessages,
       loaded.usageSeed,
     );
-    gateway.hydratedSessions.add(sessionId);
+    if (gateway.disposed || gateway.publishers.get(sessionId) !== latestPublisher)
+      throw new Error(`v4 hydration cancelled for session ${sessionId}`);
+    if (latestPublisher.getDroppedContentStreamEventCount() === 0)
+      gateway.hydratedSessions.add(sessionId);
     publishCurrentSummaryToIndex(gateway, sessionId);
     return latestPublisher;
   }
 
-  // 只记住 await 之前的 existing 引用是不够的：load 等待期间 raw event
-  // 会继续推进这个 publisher，synthesized 返回后却把它整体删除，queue/stream 随之
-  // 消失。重建以 sourceEventSeq 为 raw snapshot 边界，并把等待窗口内事件补回。
+  // load 等待期间 publisher 仍在推进。用最新实例并补回读取水位以后的事件。
   const publisher = latestPublisher ?? existingAtStart ?? ensurePublisher(gateway, sessionId);
   rejectProjectionEventWaiters(
     gateway,
@@ -280,6 +292,9 @@ export async function performHydration(
     ),
   );
   publisher.rehydrate(loaded.events, {
+    // 修复会替换已丢内容的历史，即使新旧 seq 相同，旧 base 也不能续传。
+    ...(repairingContent ? { logEpoch: gateway.createLogEpoch(sessionId) } : {}),
+    preserveReservation: (reservation) => gateway.controlReservations.has(reservation),
     ...(workflowOwner ? { workflowOwner } : {}),
     // 恢复时 transcript/event store 可能仍含运行期已拒绝的超大正文。不能让同一事实
     // 在 CLI 重启后再次把 subscribe 卡死；跳过该不可传输 projection event，继续归约
@@ -297,13 +312,6 @@ export async function performHydration(
   // 同次恢复的种子先应用，再补 live buffer；较新的使用量和选模事件始终获胜。
   if (loaded.usageSeed) publisher.seedUsage(loaded.usageSeed);
   if (loaded.configSeed) publisher.seedConfig(loaded.configSeed);
-  const sourceEventSeq = Math.max(
-    0,
-    loaded.sourceEventSeq ??
-      (loaded.synthesized
-        ? 0
-        : loaded.events.reduce((maximum, event) => Math.max(maximum, event.sequenceNumber), 0)),
-  );
   const previousSequenceState = gateway.rawSequenceStates.get(sessionId);
   const sequenceState: RawSequenceState = {
     sourceEventSeq,
@@ -376,27 +384,16 @@ export async function performHydration(
   if (loaded.usageSeed === undefined) {
     await seedPublisherUsage(gateway, sessionId, publisher, persistedMessages);
   }
-  for (const [routeKey, state] of gateway.flushStates) {
-    if (state.sessionId !== sessionId) continue;
-    if (!publisher.hasSubscription(state.subscriptionId, state.connectionId)) continue;
-    if (state.timer) {
-      clearTimeout(state.timer);
-      state.timer = null;
-    }
-    if (gateway.pausedConnections.has(state.connectionId)) continue;
-    const reservation = publisher.reserveFlush(state.subscriptionId);
-    if (!reservation) continue;
-    try {
-      emitReservation(gateway, reservation);
-    } catch (error) {
-      gateway.host.onError?.("v4.hydrate.subscriptionResync", error, {
-        phase: "subscriptionResync",
-        sessionId,
-      });
-      scheduleFlush(gateway, routeKey, state, publisher);
-    }
+  if (gateway.disposed || buffer.cancelled || gateway.publishers.get(sessionId) !== publisher) {
+    throw new Error(`v4 hydration cancelled for session ${sessionId}`);
   }
-  gateway.hydratedSessions.add(sessionId);
+  if (publisher.getDroppedContentStreamEventCount() === 0) {
+    gateway.hydratedSessions.add(sessionId);
+    if (repair?.terminal) gateway.detachedContentRepairs.delete(sessionId);
+  } else {
+    gateway.hydratedSessions.delete(sessionId);
+  }
+  flushRehydratedConversation(gateway, sessionId, publisher, repairingContent);
   publishCurrentSummaryToIndex(gateway, sessionId);
   return publisher;
 }

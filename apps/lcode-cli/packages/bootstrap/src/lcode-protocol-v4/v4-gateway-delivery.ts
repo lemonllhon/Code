@@ -96,6 +96,39 @@ export function scheduleFlush(
   state.timer = timer;
 }
 
+export function flushRehydratedConversation(
+  gateway: Parameters<typeof scheduleFlush>[0],
+  sessionId: string,
+  publisher: ConversationTopicPublisher,
+  repairingContent: boolean,
+): void {
+  for (const [routeKey, state] of gateway.flushStates) {
+    if (state.sessionId !== sessionId) continue;
+    if (!publisher.hasSubscription(state.subscriptionId, state.connectionId)) continue;
+    if (repairingContent) {
+      // 显式 resync 复用此读回。在线快照让位给该请求的 ACK 和 recovery reservation。
+      scheduleFlush(gateway, routeKey, state, publisher);
+      continue;
+    }
+    if (state.timer) {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
+    if (gateway.pausedConnections.has(state.connectionId)) continue;
+    const reservation = publisher.reserveFlush(state.subscriptionId);
+    if (!reservation) continue;
+    try {
+      emitReservation(gateway, reservation);
+    } catch (error) {
+      gateway.host.onError?.("v4.hydrate.subscriptionResync", error, {
+        phase: "subscriptionResync",
+        sessionId,
+      });
+      scheduleFlush(gateway, routeKey, state, publisher);
+    }
+  }
+}
+
 export function emitReservation<F extends RoutedTopicFrame>(
   gateway: Pick<
     V4GatewayState,

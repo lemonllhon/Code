@@ -193,7 +193,7 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
       gateway.setConnectionFlowState({ connectionId: "connection-one", state: "saturated" });
       gateway.setConnectionFlowState({ connectionId: "connection-one", state: "drained" });
       assert.equal(wires.length, 0);
-      assert.throws(
+      await assert.rejects(
         () =>
           gateway.resyncReserved({
             topic: subscribeParams.topic,
@@ -214,7 +214,7 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
         subscriptionId: initial.ack.subscriptionId,
       });
       assert.equal(gateway.hasConversationSubscribers("session-one"), true);
-      const recovery = gateway.resyncReserved({
+      const recovery = await gateway.resyncReserved({
         topic: subscribeParams.topic,
         connectionId: subscribeParams.connectionId,
         subscriptionId: initial.ack.subscriptionId,

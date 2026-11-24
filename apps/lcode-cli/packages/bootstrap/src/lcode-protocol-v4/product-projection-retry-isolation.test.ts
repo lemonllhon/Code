@@ -131,7 +131,7 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
         }),
       );
       for (const [index, { id, subscriptionId }] of subscriptions.entries()) {
-        const recovery = gateway.resyncReserved({
+        const recovery = await gateway.resyncReserved({
           topic: `conversation/${id}`,
           connectionId: "view",
           subscriptionId,

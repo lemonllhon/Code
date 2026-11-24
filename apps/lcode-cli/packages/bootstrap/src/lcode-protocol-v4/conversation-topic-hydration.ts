@@ -1,6 +1,10 @@
 import { Buffer } from "node:buffer";
 import { type SessionEvent } from "@lcode/contracts";
-import { PROTOCOL_V4_LIMITS, type ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
+import {
+  PROTOCOL_V4_LIMITS,
+  type ConversationSnapshot,
+  type ConversationTopicFrame,
+} from "@lcode/shared/lcode-protocol-v4";
 import { getWireSnapshot, measureWireSnapshotBytes } from "./conversation-topic-queries.js";
 import { ingest, projectionLimitForEvent } from "./conversation-topic-ingest.js";
 import {
@@ -8,6 +12,7 @@ import {
   createConversationTopicState,
 } from "./conversation-topic-state.js";
 import { ProjectionPayloadTooLargeError } from "./conversation-topic-buffer.js";
+import type { TopicFrameReservation } from "./topic-frame-reservation.js";
 
 /**
  * cold replay 会高频测量临时 delta；TextEncoder 会为每次测量再分配完整 Uint8Array。
@@ -33,7 +38,9 @@ function hydrationSequenceNumberBytes(sequenceNumber: number): number {
 }
 
 export interface ConversationRehydrateOptions {
+  logEpoch?: string;
   onPayloadTooLarge?: (error: ProjectionPayloadTooLargeError) => void;
+  preserveReservation?: (reservation: TopicFrameReservation<ConversationTopicFrame>) => boolean;
   workflowOwner?: {
     logEpoch: string;
     unavailable: ConversationSnapshot["workflowOwnerUnavailable"];
@@ -68,7 +75,7 @@ export function rehydrate(
   // 重放不能先清空当前 projection/log/subscription delivery，再逐条 replay：
   // 任一普通 reducer 异常都会把 topic 留在半重放状态。候选 publisher 不承接订阅，
   // 完整 replay（含 logical size 校验）成功后才一次 adopt 权威数据面。
-  const logEpoch = options.workflowOwner?.logEpoch ?? state.logEpoch;
+  const logEpoch = options.workflowOwner?.logEpoch ?? options.logEpoch ?? state.logEpoch;
   const candidateOptions = {
     now: state.now,
     retention: state.retention,
@@ -115,8 +122,9 @@ export function rehydrate(
     subscription.bufferBytes = 0;
     subscription.resyncRequired = true;
     subscription.sentSeq = 0;
-    // adopt 后旧 projection 上预留的帧不可再 commit；失败 replay 从未触碰该 reservation。
-    subscription.inFlight = null;
+    // 已进请求 outbox 的帧必须完成 ACK 交付，之后再推送重建的快照。
+    if (!subscription.inFlight || !options.preserveReservation?.(subscription.inFlight))
+      subscription.inFlight = null;
   }
 }
 

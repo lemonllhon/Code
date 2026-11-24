@@ -98,3 +98,31 @@ sequenceDiagram
 定向验证覆盖真实 Agent 构造和持久化、两种 clientMode 的 gateway 订阅/历史读取、父 active/inactive 与嵌套父链、显式远程身份和 attachment 拒绝、损坏 binding、缺失父记录、父链环、读取异常、跨工作区中间祖先，以及独立 cold fork。日志本身未记录冲突双方的实际 key；没有原机数据库，不能据此声称已逐一还原历史报错会话的具体 cwd。
 
 验证结果：6 个定向测试文件共 33 项通过；根目录 `pnpm typecheck`、`pnpm lint`，以及 `pnpm --dir apps/lcode-cli typecheck`、`pnpm --dir apps/lcode-cli lint` 均通过。`pnpm architecture:check --changed` 为 0 violations / 0 baseline / 0 new；本次 7 个文件的格式检查与 diff whitespace 检查通过。Turbo 仍输出已有的 lockfile workspace 发现警告。未在原 macOS 安装包与原数据库上重放历史会话，未执行桌面 UI E2E。
+
+## 子会话流式内容恢复
+
+工作流父进度由 run journal 和运行时负责。子会话的正文、思考和工具行由 CLI V4 gateway 投影负责。现场日志确认并行子代理与后继子代理均出现丢流告警，已成功提交的结果照常推进工作流。缺失活动轮边界的合成场景能复现空白，现场首次缺失的触发原因仍待确认。
+
+- 已消费真实开轮、仍处于运行态的 detached child publisher 优先保留其活动轮。普通历史重建不会用缺少同一 raw turn 起点的持久前缀覆盖它。完整的运行中回放仍按既有顺序合并事实。历史补齐可在终态后完成。
+- 当已订阅的 detached child 首次检测到正文或思考丢流时，gateway 对当前 turn 发起一次只读重建。继续到达的 delta 不重复触发该轮的自动读取。终态到达后，仍缺失的投影从已完成事实再读一次。显式同订阅 resync 也读取待修复投影。读失败保留原 publisher 和重试条件，后台失败记录诊断，显式读取失败沿原错误边界返回。
+- 复用原 session 单飞、持久 transcript、sourceEventSeq 和 raw buffer。重建保留原订阅、connection、profile 和请求 ACK 顺序。丢流重建更新原有 logEpoch 字段，使客户端放弃旧序列基准，应用替换快照后继续接收增量。旧轮迟到事件不可复活运行态，关闭或更换 owner 后的异步结果不可覆盖新投影。执行、工作区校验、现有持久格式和 wire 字段沿用原入口。
+
+```mermaid
+sequenceDiagram
+    participant R as 子运行时与事件存储
+    participant G as CLI V4 gateway
+    participant S as 原历史读取源
+    participant D as Desktop continuous
+    participant M as Mobile replayable
+    R->>G: 同一 childSessionId 的顺序事件
+    G->>S: 丢流、未修复的终态或显式 resync 时按会话单飞读取
+    R-->>G: 读取期间继续接收 raw event
+    S-->>G: transcript / live events / sourceEventSeq
+    G->>G: 保留可信活动轮或重建；补回水位后事件
+    G-->>D: 原订阅替换快照，继续推送
+    G-->>M: 原订阅替换快照，按水位回放
+```
+
+验收覆盖已持久化输入但缺少活动轮的首次重建、丢流期间的持续输出与终态重建、同订阅强制恢复、并发读取与 transport ACK、失败后重试、两客户端与其他会话隔离。以真实 gateway / publisher 的 wire 帧验证内容和订阅身份。
+
+验证结果为 CLI V4、子会话历史和工作流 owner 共 248 项通过，其中新增 10 项丢流恢复用例。桌面和手机尺寸的工作流浏览器回归通过。根目录与 CLI 的 typecheck、lint 均退出成功，CLI core 有一条已有 lint 告警。架构检查无新增违规，变更文件的格式与空白检查通过。远端基线检查因连接超时未完成，验证使用本地检出。
