@@ -50,6 +50,7 @@ import { PermissionModeFixture } from "./permission-mode-switch.js";
 import { RoutingRetrySessionsFixture } from "./routing-retry-sessions.js";
 import { applyTheme, isThemeValue } from "@/useTheme.js";
 import { QuickConversationSurface } from "@/quick-conversation/QuickConversationSurface.js";
+import { DesktopPetProvider } from "@/pet-market/DesktopPetProvider.js";
 import {
   installInlineQuickConversationPlatform,
   installQuickConversationFixture,
@@ -410,6 +411,13 @@ const fixture = {
   calls: [] as { text: string; options: unknown }[],
   stops: 0,
   selectSession: (_sessionId: string | null) => {},
+  selectQuickWorkspace: (_path: string) => {},
+  holdPetImage: false,
+  petImageRequests: 0,
+  releasePetImage: () => {},
+  holdPetTarget: false,
+  petTargetId: "",
+  releasePetTarget: () => {},
   reply: (_text: string) => {},
   activity: (_phase: SessionPhase, _pending = false) => {},
   projectionStatus: (_status: ConversationStoreStatus) => {},
@@ -630,6 +638,14 @@ function WorkflowOwnerRecoveryFixture() {
 }
 
 function App() {
+  return (
+    <DesktopPetProvider>
+      <ConversationSendFixture />
+    </DesktopPetProvider>
+  );
+}
+
+function ConversationSendFixture() {
   const [dropTarget, setDropTarget] = useState<ConversationDropTargetController | null>(null);
   const referenceDrag = query.has("sessionReference");
   useSessionReferenceDragFixture(referenceDrag, dropTarget);
@@ -653,6 +669,8 @@ function App() {
   fixture.petDetails = (patch) => setPetDetails((current) => ({ ...current, ...patch }));
   const [quickReply, setQuickReply] = useState("");
   fixture.selectSession = setSessionId;
+  const [quickWorkspacePath, setQuickWorkspacePath] = useState(workspacePath);
+  fixture.selectQuickWorkspace = setQuickWorkspacePath;
   fixture.reply = setQuickReply;
   useEffect(() => {
     if (!query.has("quick")) return;
@@ -997,7 +1015,8 @@ function App() {
           bottomDock={
             query.has("quick") ? (
               <QuickConversationSurface
-                workspacePath={workspacePath}
+                key={quickWorkspacePath}
+                workspacePath={quickWorkspacePath}
                 workspaceIdentity={remoteAttachments ? "remote-fixture-folder" : undefined}
                 remoteSessionId={remoteAttachments ? "remote-folder-session" : undefined}
                 sessionId={sessionId}

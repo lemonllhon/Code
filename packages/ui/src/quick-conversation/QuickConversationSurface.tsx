@@ -10,7 +10,7 @@ import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { prepareEditorOwnerDocumentMove } from "@/prompt-editor/editorOwnerDocument.js";
 import { PetCompanion } from "@/pet-market/PetCompanion.js";
 import type { PetSessionSummary } from "@/pet-market/currentSessionPetSummary.js";
-import { DesktopPetSurface } from "@/pet-market/DesktopPetSurface.js";
+import { useDesktopPetOwner, useDesktopPetTarget } from "@/pet-market/DesktopPetProvider.js";
 import { usePetMarket } from "@/hooks/usePetMarket.js";
 import { usePetDisplaySettings } from "@/hooks/usePetDisplaySettings.js";
 import { petDisplaySurfaces } from "@lcode/shared";
@@ -66,7 +66,14 @@ export function QuickConversationSurface({
   const placements = petDisplaySurfaces(display.mode, open);
   const showQuickPet = hasPet && display.ready && placements.quick;
   const close = useCallback(() => setOpenedTarget(null), []);
-  const native = useQuickConversationWindow({ enabled, targetKey, onWake: start, onHide: close });
+  const petOwner = useDesktopPetOwner();
+  const native = useQuickConversationWindow({
+    enabled,
+    targetKey,
+    onWake: start,
+    onHide: close,
+    petWindowId: petOwner?.id,
+  });
   function start() {
     const nativeOpened = native.available && native.open();
     // 已展开时 setState 不会再次提交，快捷唤起仍须把失焦/被遮挡的原生窗口提到前面。
@@ -133,28 +140,28 @@ export function QuickConversationSurface({
       event.stopPropagation();
     },
   };
-  return (
-    <>
-      {enabled ? (
-        // 只移除宠物形象仍会留下会话入口与占位；原生 portal 须独立于整条操作栏挂载。
-        <DesktopPetSurface
-          id={native.id}
-          ready={native.ready}
-          suspended={!display.ready || !placements.desktop}
-          targetKey={targetKey}
-          activity={petActivity}
-          onActivate={() => {
+  useDesktopPetTarget(
+    enabled && petOwner
+      ? {
+          id: native.id,
+          ready: native.ready,
+          visible: display.ready && placements.desktop,
+          activity: petActivity,
+          onActivate: () => {
             start();
             host.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
-          }}
-          onDragOver={dropHandlers.onDragOverCapture}
-          onDrop={(event) => {
+          },
+          onDragOver: dropHandlers.onDragOverCapture,
+          onDrop: (event) => {
             dropController?.onDrop(event);
             event.stopPropagation();
             start();
-          }}
-        />
-      ) : null}
+          },
+        }
+      : null,
+  );
+  return (
+    <>
       <div ref={home} data-quick-conversation-home="true" className="w-full min-w-0" />
       <OwnerDocumentProvider document={ownerDocument}>
         {createPortal(children, host)}

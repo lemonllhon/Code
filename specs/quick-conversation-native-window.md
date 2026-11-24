@@ -30,7 +30,7 @@
 | 草稿、附件、发送、任务状态    | P1 的原所有者                    | 既有 hooks/Controller/CommandInbox，协议和持久化格式不变                               |
 | 快捷键用户配置                | SettingService                   | 现有 shortcutBindings，Main 只应用其原生注册投影                                       |
 
-IPlatformService 提供可选 `openQuickConversationWindow` 和 `registerQuickConversationTarget`。前者返回仅供 Desktop 的 document/native handle（show、hide、dispose、置顶、聚焦原窗口、关闭请求订阅），kind 缺省为 chat；后者登记 opaque token 与唤起回调并返回 `{ready, dispose}`，ready 在 Main ACK 后完成，供自动宠物创建明确等待。preload/Main 使用类型化且带运行时 schema 的控制/目标登记/唤起频道。同步 window.open 只允许专用 UUID 名称与 about:blank，禁止子窗口任意导航或打开新窗口。
+IPlatformService 提供可选 `openQuickConversationWindow` 和 `registerQuickConversationTarget`。前者返回仅供 Desktop 的 document/native handle（show、hide、dispose、置顶、聚焦原窗口、关闭请求订阅），kind 缺省为 chat；后者登记 opaque token 与唤起回调并返回 `{ready, dispose}`，ready 在 Main ACK 后完成。登记可附带主窗口持有的独立 pet UUID，供 [桌宠透明窗口换绑](desktop-pet-window.md)。preload/Main 使用类型化且带运行时 schema 的控制/目标登记/唤起频道。同步 window.open 只允许专用 UUID 名称与 about:blank，禁止子窗口任意导航或打开新窗口。
 
 ```mermaid
 sequenceDiagram

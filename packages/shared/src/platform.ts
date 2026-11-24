@@ -568,6 +568,7 @@ export interface IPlatformService {
   registerQuickConversationTarget?(
     id: string,
     onRequest: () => void,
+    petWindowId?: string,
   ): QuickConversationTargetRegistration;
   /** 原 Renderer 渲染的独立工具窗口；document 为 Desktop DOM handle，不能经 RPC 传输。 */
   openToolWindow?(options: {

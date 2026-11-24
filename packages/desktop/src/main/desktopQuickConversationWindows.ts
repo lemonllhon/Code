@@ -142,8 +142,10 @@ export function configureQuickConversationOwner(window: BrowserWindow) {
   screen.on("display-metrics-changed", constrainChildren);
   ipcMain.handle(PlatformChannels.QuickConversationTarget, (event, raw: unknown) => {
     const input = quickConversationTargetSchema.parse(raw);
-    if (!owners.has(event.sender.id)) throw Error("Quick conversation owner unavailable");
-    targets.set(event.sender.id, input.id, input.available);
+    const owner = owners.get(event.sender.id);
+    if (!owner) throw Error("Quick conversation owner unavailable");
+    const changed = targets.set(event.sender.id, input.id, input.available, input.petWindowId);
+    if (changed && owner.children.pet) petInput.pause(owner.children.pet.window);
   });
   ipcMain.handle(PlatformChannels.QuickConversationWindowControl, (event, raw: unknown) => {
     const input = quickConversationWindowControlSchema.parse(raw);
@@ -151,9 +153,14 @@ export function configureQuickConversationOwner(window: BrowserWindow) {
     const entry = source?.children[input.kind];
     if (!source || !entry || entry.id !== input.id || entry.window.isDestroyed())
       throw new Error("Quick conversation window owner unavailable");
+    if (
+      input.kind === "pet" &&
+      "targetId" in input &&
+      !targets.matchesPet(event.sender.id, input.id, input.targetId)
+    )
+      throw Error("Pet target expired");
     switch (input.action) {
       case "input-regions": {
-        if (!targets.matches(event.sender.id, input.id)) throw Error("Pet target expired");
         petInput.update(entry.window, {
           regions: input.regions,
           pointerInside: input.pointerInside,
@@ -161,7 +168,6 @@ export function configureQuickConversationOwner(window: BrowserWindow) {
         break;
       }
       case "move": {
-        if (!targets.matches(event.sender.id, input.id)) throw Error("Pet target expired");
         const bounds = { ...entry.window.getBounds(), x: input.x, y: input.y };
         entry.window.setBounds(
           clampQuickConversationBounds(
@@ -209,7 +215,7 @@ export function configureQuickConversationOwner(window: BrowserWindow) {
                 owners.get(event.sender.id) !== source ||
                 source.children.pet !== entry ||
                 entry.window.isDestroyed() ||
-                !targets.matches(event.sender.id, input.id)
+                !targets.matchesPet(event.sender.id, input.id, input.targetId)
               ) {
                 reject(Error("Pet menu target expired"));
                 return;
@@ -224,8 +230,11 @@ export function configureQuickConversationOwner(window: BrowserWindow) {
         });
       }
       case "show": {
-        if (!targets.matches(event.sender.id, input.id))
+        if (!matchesWindowTarget(event.sender.id, input.id, input.kind))
           throw new Error("Quick conversation target expired");
+        if (input.kind === "pet" && entry.window.isVisible()) break;
+        if (input.kind === "pet" && !petInput.prepared(entry.window))
+          throw new Error("Pet input regions unavailable");
         constrainWindow(entry.window, input.kind);
         if (input.kind === "pet") entry.window.showInactive();
         else {
@@ -235,6 +244,7 @@ export function configureQuickConversationOwner(window: BrowserWindow) {
         break;
       }
       case "hide":
+        if (input.kind === "pet") petInput.pause(entry.window);
         entry.window.hide();
         break;
       case "topmost":
@@ -257,13 +267,17 @@ export function quickConversationWindowId(name: string): string | null {
   return match?.[1] ?? null;
 }
 
+function matchesWindowTarget(ownerId: number, id: string, kind: QuickConversationWindowKind) {
+  return kind === "pet" ? targets.matchesPet(ownerId, id) : targets.matches(ownerId, id);
+}
+
 export function quickConversationWindowOptions(
   ownerId: number,
   id: string,
   kind: QuickConversationWindowKind = "chat",
 ): BrowserWindowConstructorOptions | null {
   const owner = owners.get(ownerId);
-  if (!owner || !targets.matches(ownerId, id)) return null;
+  if (!owner || !matchesWindowTarget(ownerId, id, kind)) return null;
   destroyChild(owner, kind);
   const origin = owner.window.getBounds();
   // 恢复时按该角色自身的位置匹配屏幕，避免跨屏拖动后换目标又跳回主窗口所在屏。
@@ -317,7 +331,7 @@ export function attachQuickConversationWindow(
   kind: QuickConversationWindowKind = "chat",
 ) {
   const owner = owners.get(ownerId);
-  if (!owner || !targets.matches(ownerId, id)) {
+  if (!owner || !matchesWindowTarget(ownerId, id, kind)) {
     window.destroy();
     return;
   }

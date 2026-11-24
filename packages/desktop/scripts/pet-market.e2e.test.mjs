@@ -124,7 +124,7 @@ test(
     await editor.waitFor();
     const file = join(directory, "给宠物.txt");
     await writeFile(file, "pet drop");
-    await petWindow.getByTestId("desktop-pet-surface").waitFor();
+    await petWindow.locator('[data-testid="desktop-pet-surface"]:not([inert])').waitFor();
     await petWindow.evaluate(() => {
       const input = document.createElement("input");
       input.type = "file";

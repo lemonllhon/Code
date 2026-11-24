@@ -15,6 +15,7 @@
 - QuickConversationWindowHandle 暴露可选 setInputRegions，经原 IPlatformService adapter/preload 和同一 UUID/owner/角色校验进入 Main；不新增 CLI 协议、Host、任务状态或持久化。所有请求仍来自登记目标的原 Renderer，不由 pet 子窗口自行调用 preload。
 - Renderer hook 唯一派生命中范围，监听布局、素材和鼠标/焦点事件，以 rAF 合并并保持一个请求在途、仅保留最新待处理值；相同范围不重复写入。卸载、换 handle、素材替换和晚到解码均受代际保护，不能操作新窗口。没有轮询或失败重试循环。
 - Main 唯一拥有原生形状/忽略鼠标状态和原几何，初始 pet 在取得有效范围前先忽略鼠标；缩放与约束后沿同一控制器重新应用已接受的 CSS 范围。形状信息仅为当前窗口的有界几何缓存，不复制 UI 的拖动或会话状态。
+- 换绑可编辑目标时，Main 保留原生形状和画面，先忽略鼠标，待新目标提交范围后再恢复命中。命中请求同时携带稳定 pet 窗口 UUID 和当前目标 UUID。
 - 原生形状的应用签名同时包含当前显示器 scaleFactor；移动到不同 DPI 的屏幕后沿原窗口控制器重放同一 CSS 范围，同 DPI 移动不重复设置形状。
 
 ```mermaid

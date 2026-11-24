@@ -238,6 +238,7 @@ nodes:
         Mini,
         原生悬浮窗口,
         透明桌面宠物,
+        切换项目桌宠闪烁,
         任务气泡,
         桌宠动态,
         全局唤起,
@@ -267,6 +268,8 @@ nodes:
         symbol: PetTaskBubble
       - file: packages/ui/src/pet-market/DesktopPetSurface.tsx
         symbol: DesktopPetSurface
+      - file: packages/ui/src/pet-market/DesktopPetProvider.tsx
+        symbol: DesktopPetProvider
       - file: packages/shared/src/quickConversationWindow.ts
         symbol: quickConversationWindowControlSchema
       - file: packages/desktop/src/main/desktopQuickConversationWindows.ts

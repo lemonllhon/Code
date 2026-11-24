@@ -33,7 +33,7 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
     await window.lcode.petLibraryCommand({ action: "install", id: "codex-pets:mochi" });
     await window.lcode.petLibraryCommand({ action: "select", id: "codex-pets:mochi" });
   });
-  let pet = await petEvent;
+  const pet = await petEvent;
   pet.setDefaultTimeout(15000);
   await pet.getByTestId("desktop-pet-surface").waitFor();
   await pet.locator('[data-media="ready"]').waitFor();
@@ -45,11 +45,6 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
     ["another-session", "completedSuccess", "ready"],
     ["existing-session", "running", "running"],
   ]) {
-    // 原目标 token 随会话切换被销毁，断言新目标窗口，不能操作已关闭的旧 page。
-    const nextPetEvent = app.waitForEvent("window", {
-      predicate: (target) =>
-        target.evaluate(() => window.name.startsWith("lcode-pet-")).catch(() => false),
-    });
     await page.evaluate(
       ([sessionId, phase]) => {
         globalThis.__sendFixture.selectSession(sessionId);
@@ -57,8 +52,6 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
       },
       [sessionId, phase],
     );
-    pet = await nextPetEvent;
-    pet.setDefaultTimeout(15000);
     assert.equal(await page.getByTestId("conversation-pet-bar").count(), 0);
     assert.equal(await page.getByTestId("quick-conversation-open").count(), 0);
     assert.equal(await page.getByTestId("pet-market-open").count(), 0);
@@ -189,7 +182,7 @@ test("透明宠物复用 owner，拖动/点击/drop 分离并随任务动画", {
   );
   await chat.getByTestId("quick-conversation-hide").evaluate((button) => button.click());
   await editor.waitFor();
-  await pet.getByTestId("desktop-pet-surface").waitFor();
+  await pet.locator('[data-testid="desktop-pet-surface"]:not([inert])').waitFor();
   assert.equal(await editor.evaluate((node) => node === globalThis.petEditor), true);
   const file = join(directory, "宠物投递.txt");
   await writeFile(file, "pet attachment");

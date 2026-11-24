@@ -69,6 +69,20 @@ test("跨屏 DPI 改变时重放原生形状，同 DPI 移动保持幂等", () =
   owner.refresh(window);
   assert.equal(window.shapes.length, 2);
 });
+test("换绑时暂停命中，保留已呈现形状，收到当前目标范围后恢复", () => {
+  const window = windowPort();
+  const owner = createDesktopPetInputController("win32");
+  const input = { regions: [{ x: 8, y: 10, width: 100, height: 20 }], pointerInside: false };
+  owner.begin(window);
+  owner.update(window, input);
+  owner.pause(window);
+  owner.refresh(window);
+  assert.equal(window.shapes.length, 1);
+  assert.deepEqual(window.ignored.at(-1), [true, undefined]);
+  owner.update(window, input);
+  assert.deepEqual(window.ignored.at(-1), [false, undefined]);
+  assert.equal(window.shapes.length, 1);
+});
 test("macOS 沿同一投影开启鼠标移动转发，移回气泡恢复命中", () => {
   const window = windowPort(),
     owner = createDesktopPetInputController("darwin");

@@ -1,5 +1,9 @@
 /** 独立工具窗口只复制展示资源，业务代码和连接仍由 opener 持有。 */
-export function synchronizeToolWindowDocument(source: Document, target: Document) {
+export function synchronizeToolWindowDocument(
+  source: Document,
+  target: Document,
+  transparent = false,
+) {
   const base = target.createElement("base");
   base.href = source.baseURI;
   target.head.append(base);
@@ -44,6 +48,11 @@ export function synchronizeToolWindowDocument(source: Document, target: Document
       else target.documentElement.setAttribute(name, value);
     }
     target.body.style.cssText = "margin:0;height:100vh;overflow:hidden";
+    if (transparent) {
+      // 原生桌宠的透明底独立于复制样式的加载和回收时序。
+      target.documentElement.style.setProperty("background", "transparent", "important");
+      target.body.style.setProperty("background", "transparent", "important");
+    }
   };
   copyStyles();
   copyTheme();

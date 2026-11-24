@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
-import type { QuickConversationWindowHandle } from "@lcode/shared";
+import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import type { DesktopPetWindowInteraction } from "@lcode/shared";
 import type { PetAction } from "@/pet-market/PetSprite.js";
 import { logger } from "@/logger.js";
 
 /** 手势动作只属于本地呈现；位置由原窗口 owner 校验并提交。 */
-export function useDesktopPetDrag(handle: QuickConversationWindowHandle | undefined) {
+export function useDesktopPetDrag(handle: DesktopPetWindowInteraction | undefined) {
   const current = useRef(handle);
   current.current = handle;
   const gesture = useRef<{
     pointer: number;
+    capture: HTMLElement;
     x: number;
     y: number;
     winX: number;
@@ -16,9 +17,7 @@ export function useDesktopPetDrag(handle: QuickConversationWindowHandle | undefi
     lastX: number;
     moved: boolean;
   } | null>(null);
-  const wanted = useRef<{ handle: QuickConversationWindowHandle; x: number; y: number } | null>(
-    null,
-  );
+  const wanted = useRef<{ handle: DesktopPetWindowInteraction; x: number; y: number } | null>(null);
   const frame = useRef<number | null>(null),
     flight = useRef<object | null>(null),
     suppress = useRef(false);
@@ -31,12 +30,14 @@ export function useDesktopPetDrag(handle: QuickConversationWindowHandle | undefi
       frame.current = null;
       const next = wanted.current;
       wanted.current = null;
-      if (!next || current.current !== next.handle || !next.handle.moveTo) return;
+      if (!next || current.current !== next.handle) return;
       const token = {};
       flight.current = token;
       void next.handle
         .moveTo(next.x, next.y)
-        .catch((error) => logger.warn("[desktop-pet] 移动失败", error))
+        .catch((error) => {
+          if (current.current === next.handle) logger.warn("[desktop-pet] 移动失败", error);
+        })
         .finally(() => {
           if (flight.current !== token) return;
           flight.current = null;
@@ -44,13 +45,20 @@ export function useDesktopPetDrag(handle: QuickConversationWindowHandle | undefi
         });
     });
   };
-  useEffect(
+  useLayoutEffect(
     () => () => {
       if (frame.current !== null) view?.cancelAnimationFrame(frame.current);
       frame.current = null;
       flight.current = null;
       wanted.current = null;
+      const active = gesture.current;
       gesture.current = null;
+      // 旧项目的拖动或按下不能在换绑后以一次点击打开新项目。
+      if (active) {
+        suppress.current = true;
+        if (active.capture.hasPointerCapture(active.pointer))
+          active.capture.releasePointerCapture(active.pointer);
+      }
       setAction(undefined);
       setDragging(false);
     },
@@ -77,10 +85,11 @@ export function useDesktopPetDrag(handle: QuickConversationWindowHandle | undefi
     },
     handlers: {
       onPointerDown(event: PointerEvent<HTMLElement>) {
-        if (event.button !== 0 || !handle?.moveTo || !view) return;
+        if (event.button !== 0 || !handle || !view) return;
         suppress.current = false;
         gesture.current = {
           pointer: event.pointerId,
+          capture: event.currentTarget,
           x: event.screenX,
           y: event.screenY,
           winX: view.screenX,

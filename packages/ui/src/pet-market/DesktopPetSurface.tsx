@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useState, type DragEvent } from "react";
+import { useLayoutEffect, useState, type DragEvent } from "react";
 import { useDesktopPetWindow } from "@/hooks/useDesktopPetWindow.js";
 import { usePetMarket } from "@/hooks/usePetMarket.js";
 import { useDesktopPetDrag } from "@/hooks/useDesktopPetDrag.js";
@@ -54,43 +54,51 @@ function PetBody({
 }
 export function DesktopPetSurface({
   id,
-  ready,
-  suspended,
-  targetKey,
-  activity,
-  onActivate,
-  onDrop,
-  onDragOver,
+  target,
 }: {
   id: string;
-  ready: boolean;
-  suspended: boolean;
-  targetKey: string;
-  activity: PetSessionSummary;
-  onActivate: () => void;
-  onDrop: (event: DragEvent<HTMLElement>) => void;
-  onDragOver: (event: DragEvent<HTMLElement>) => void;
+  target: {
+    id: string;
+    ready: boolean;
+    visible: boolean;
+    activity: PetSessionSummary;
+    onActivate: () => void;
+    onDrop: (event: DragEvent<HTMLElement>) => void;
+    onDragOver: (event: DragEvent<HTMLElement>) => void;
+  } | null;
 }) {
   const { library } = usePetMarket();
   const pet = library.items.find((item) => item.id === library.activeId);
-  const native = useDesktopPetWindow({ id, ready, targetKey, enabled: Boolean(pet), suspended });
+  const native = useDesktopPetWindow({
+    id,
+    interactiveTargetId: target?.ready ? target.id : undefined,
+    enabled: Boolean(pet),
+    suspended: !target?.visible,
+  });
   const visible = native.visible && Boolean(native.session);
-  const drag = useDesktopPetDrag(visible ? native.session?.handle : undefined);
+  const handle = visible ? native.interactionHandle : undefined;
+  const drag = useDesktopPetDrag(handle);
   const [surface, setSurface] = useState<HTMLElement | null>(null);
-  useDesktopPetInputRegions(
-    visible ? native.session?.handle : undefined,
+  const activity = target?.activity;
+  const prepared = useDesktopPetInputRegions(
+    handle,
     surface,
     drag.dragging,
-    activity.status === "running",
+    activity?.status === "running",
   );
+  useLayoutEffect(() => {
+    if (!native.session) return;
+    if (!visible) native.hide();
+    else if (prepared) native.show();
+  }, [visible, prepared, native.session, native.show, native.hide]);
   const [marketOpen, setMarketOpen] = useState(false);
   const bubbleOpen =
-    activity.status === "running" || activity.status === "needsInput" || drag.dragging;
+    activity?.status === "running" || activity?.status === "needsInput" || drag.dragging;
   if (!pet || !native.available) return null;
   return (
     <>
       {marketOpen ? <PetMarketDialog open onOpenChange={setMarketOpen} /> : null}
-      {visible && native.session
+      {visible && native.session && target
         ? createPortal(
             <OwnerDocumentProvider document={native.session.document}>
               <main
@@ -100,11 +108,12 @@ export function DesktopPetSurface({
                 data-dragging={drag.dragging}
                 data-scale={native.state?.petScale ?? 1}
                 data-bubble-open={bubbleOpen}
+                inert={!prepared}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
                   void native.showMenu().then((action) => {
-                    if (action === "hide") native.hide();
+                    if (action === "hide") native.dismiss();
                     if (action === "manage") {
                       native.focusOwner();
                       setMarketOpen(true);
@@ -112,11 +121,11 @@ export function DesktopPetSurface({
                   });
                 }}
                 className="desktop-pet-surface flex h-full w-full touch-none select-none flex-col justify-end gap-2 overflow-hidden p-2 text-foreground"
-                onDragOverCapture={onDragOver}
-                onDropCapture={onDrop}
+                onDragOverCapture={prepared ? target.onDragOver : undefined}
+                onDropCapture={prepared ? target.onDrop : undefined}
               >
                 <PetTaskBubble
-                  activity={activity}
+                  activity={target.activity}
                   name={pet.name}
                   shown={bubbleOpen}
                   dragHandlers={drag.handlers}
@@ -124,8 +133,10 @@ export function DesktopPetSurface({
                 <PetBody
                   id={pet.id}
                   name={pet.name}
-                  status={activity.status}
-                  onActivate={onActivate}
+                  status={target.activity.status}
+                  onActivate={() => {
+                    if (prepared) target.onActivate();
+                  }}
                   drag={drag}
                 />
               </main>

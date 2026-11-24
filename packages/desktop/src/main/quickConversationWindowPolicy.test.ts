@@ -23,6 +23,21 @@ test("悬浮目标按 owner 与 token 路由，旧注销不能清除新目标", 
   assert.equal(targets.select(), null);
 });
 
+test("同一桌宠窗口换绑时只接受当前 owner 和目标", () => {
+  const targets = createQuickConversationTargets();
+  assert.equal(targets.set(1, "old", true, "pet"), true);
+  assert.equal(targets.matchesPet(1, "pet", "old"), true);
+  assert.equal(targets.set(1, "new", true, "pet"), true);
+  assert.equal(targets.set(1, "old", false), false);
+  assert.equal(targets.matchesPet(1, "pet"), true);
+  assert.equal(targets.matchesPet(1, "pet", "old"), false);
+  assert.equal(targets.matchesPet(1, "pet", "new"), true);
+  assert.equal(targets.matchesPet(2, "pet", "new"), false);
+  assert.equal(targets.matchesPet(1, "new", "new"), false);
+  assert.equal(targets.set(1, "new", false), true);
+  assert.equal(targets.matchesPet(1, "pet"), false);
+});
+
 test("移除显示器和缩小 workArea 后悬浮窗仍可见", () => {
   assert.deepEqual(
     clampQuickConversationBounds(

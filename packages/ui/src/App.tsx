@@ -83,6 +83,7 @@ import type { AssistantPreviewCardsAutoOpenRequest } from "@/lib/assistantPrevie
 import { startMemoryDiagnosticsLogger } from "@/lib/memoryDiagnostics.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
 import { toast } from "@/components/ui/toast.js";
+import { DesktopPetProvider } from "@/pet-market/DesktopPetProvider.js";
 
 const EMPTY_RECONNECTING_REMOTE_WORKSPACE_LOGS_BY_WORKSPACE_KEY: NonNullable<
   AppProps["reconnectingRemoteWorkspaceLogsByWorkspaceKey"]
@@ -90,7 +91,15 @@ const EMPTY_RECONNECTING_REMOTE_WORKSPACE_LOGS_BY_WORKSPACE_KEY: NonNullable<
 const EMPTY_REMOTE_CONNECTION_LOGS: NonNullable<AppProps["remoteConnectionLogs"]> = [];
 const EMPTY_REMOTE_WORKSPACE_SESSIONS: NonNullable<AppProps["remoteWorkspaceSessions"]> = [];
 
-export function App({
+export function App(props: AppProps) {
+  return (
+    <DesktopPetProvider>
+      <WorkspaceApp {...props} />
+    </DesktopPetProvider>
+  );
+}
+
+function WorkspaceApp({
   services,
   baseFeedbackService,
   onConnectRemote,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   QuickConversationWindowHandle,
   QuickConversationWindowState,
@@ -24,6 +24,7 @@ export function useAttachedQuickWindow(options: {
   targetKey: string;
   id: string;
   kind: QuickConversationWindowKind;
+  interactiveTargetId?: string;
   onHide(): void;
 }) {
   const platform = usePlatform();
@@ -33,6 +34,15 @@ export function useAttachedQuickWindow(options: {
   const callbacks = useRef(options);
   callbacks.current = options;
   const [state, setState] = useState<QuickConversationWindowState | null>(null);
+  const interactionHandle = useMemo(
+    () =>
+      options.interactiveTargetId
+        ? session?.handle.bindPetTarget?.(options.interactiveTargetId)
+        : undefined,
+    [options.interactiveTargetId, session],
+  );
+  const interaction = useRef(interactionHandle);
+  interaction.current = interactionHandle;
   const available = Boolean(
     platform.openQuickConversationWindow && platform.registerQuickConversationTarget,
   );
@@ -61,7 +71,7 @@ export function useAttachedQuickWindow(options: {
       const target = handle.document as Document;
       target.title = document.title;
       if (options.kind === "pet") target.documentElement.dataset.lcodeSurface = "desktop-pet";
-      const disposeStyles = synchronizeToolWindowDocument(document, target);
+      const disposeStyles = synchronizeToolWindowDocument(document, target, options.kind === "pet");
       const root = target.createElement("div");
       root.className = "h-full w-full min-w-0";
       target.body.append(root);
@@ -132,18 +142,20 @@ export function useAttachedQuickWindow(options: {
         .catch(report);
   }, []);
   const focusOwner = useCallback(() => {
-    void current.current?.handle.focusOwner().catch(report);
-  }, []);
+    const handle = options.kind === "pet" ? interaction.current : current.current?.handle;
+    void handle?.focusOwner().catch(report);
+  }, [options.kind]);
   const showMenu = useCallback(async () => {
     const target = current.current;
-    if (!target?.handle.showMenu) return;
+    const handle = interaction.current;
+    if (!target || !handle?.showMenu) return;
     try {
-      const result = await target.handle.showMenu();
-      if (current.current !== target) return;
+      const result = await handle.showMenu();
+      if (current.current !== target || interaction.current !== handle) return;
       setState(result);
       return result.menuAction;
     } catch (error) {
-      report(error);
+      if (current.current === target && interaction.current === handle) report(error);
     }
   }, []);
   useEffect(
@@ -170,6 +182,7 @@ export function useAttachedQuickWindow(options: {
         ? session
         : null,
     state,
+    interactionHandle,
     open,
     show,
     hide,

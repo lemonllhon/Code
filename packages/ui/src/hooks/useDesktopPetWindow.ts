@@ -1,28 +1,23 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAttachedQuickWindow } from "./useAttachedQuickWindow.js";
 
 export function useDesktopPetWindow(options: {
   id: string;
-  targetKey: string;
-  ready: boolean;
+  interactiveTargetId?: string;
   enabled: boolean;
   suspended?: boolean;
 }) {
   const [dismissed, setDismissed] = useState(false);
   const native = useAttachedQuickWindow({
     ...options,
+    targetKey: options.id,
     kind: "pet",
     onHide: () => setDismissed(true),
   });
   // 快捷对话临时接管呈现，不应写入用户主动关闭的 dismissed 偏好。
-  const visible = options.enabled && options.ready && !dismissed && !options.suspended;
+  const visible = options.enabled && !dismissed && !options.suspended;
   useEffect(() => {
-    if (visible) native.open();
-  }, [visible, native.open]);
-  useLayoutEffect(() => {
-    if (!native.session) return;
-    if (visible) native.show();
-    else native.hide();
-  }, [visible, native.session, native.show, native.hide]);
-  return { ...native, visible, hide: () => setDismissed(true) };
+    if (visible && options.interactiveTargetId) native.open();
+  }, [visible, options.interactiveTargetId, native.open]);
+  return { ...native, visible, dismiss: () => setDismissed(true) };
 }

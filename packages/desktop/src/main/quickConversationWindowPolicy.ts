@@ -39,7 +39,7 @@ export function clampQuickConversationBounds(
 }
 
 export function createQuickConversationTargets() {
-  const targets = new Map<number, string>();
+  const targets = new Map<number, { id: string; petWindowId?: string }>();
   const focusOrder: number[] = [];
   const focus = (ownerId: number) => {
     const previous = focusOrder.indexOf(ownerId);
@@ -48,14 +48,24 @@ export function createQuickConversationTargets() {
   };
   return {
     focus,
-    set(ownerId: number, id: string, available: boolean) {
+    set(ownerId: number, id: string, available: boolean, petWindowId?: string) {
+      const previous = targets.get(ownerId);
       if (available) {
-        targets.set(ownerId, id);
+        if (previous?.id === id && previous.petWindowId === petWindowId) return false;
+        targets.set(ownerId, { id, petWindowId });
         if (!focusOrder.includes(ownerId)) focus(ownerId);
-      } else if (targets.get(ownerId) === id) targets.delete(ownerId);
+      } else {
+        if (previous?.id !== id) return false;
+        targets.delete(ownerId);
+      }
+      return true;
     },
     matches(ownerId: number, id: string) {
-      return targets.get(ownerId) === id;
+      return targets.get(ownerId)?.id === id;
+    },
+    matchesPet(ownerId: number, windowId: string, targetId?: string) {
+      const target = targets.get(ownerId);
+      return target?.petWindowId === windowId && (targetId === undefined || target.id === targetId);
     },
     remove(ownerId: number) {
       targets.delete(ownerId);
@@ -64,8 +74,8 @@ export function createQuickConversationTargets() {
     },
     select() {
       for (const ownerId of [...focusOrder].reverse()) {
-        const id = targets.get(ownerId);
-        if (id) return { ownerId, id };
+        const target = targets.get(ownerId);
+        if (target) return { ownerId, id: target.id };
       }
       return null;
     },
