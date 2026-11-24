@@ -11,19 +11,22 @@ import { cleanupFixtureDirectory, desktopRoot } from "./main-runtime-test-fixtur
 
 const require = createRequire(import.meta.url);
 const { build } = createRequire(require.resolve("tsup"))("esbuild");
+const runWindowsScenarios = process.platform === "win32";
 
 test(
-  "Windows Electron 从多个旧版本直升最新版本，支持完整包和差量下载",
-  { skip: process.platform !== "win32", timeout: 90_000 },
+  "Electron 从旧版本直升最新版本，支持完整包和差量下载",
+  { skip: !runWindowsScenarios && process.platform !== "darwin", timeout: 90_000 },
   async (t) => {
     const cache = join(desktopRoot, "node_modules/.cache");
     await mkdir(cache, { recursive: true });
     const directory = await mkdtemp(join(cache, "direct-update-e2e-"));
-    const block = (byte) => Buffer.alloc(8192, byte);
+    const blockSize = 128 * 1024;
+    const block = (byte) => Buffer.alloc(blockSize, byte);
     const oldBlocks = [block(1), block(2), block(3)];
     const newBlocks = [oldBlocks[0], block(4), oldBlocks[2]];
     const bytes = Buffer.concat(newBlocks);
     const sha512 = createHash("sha512").update(bytes).digest("base64");
+    const range = `bytes=${blockSize}-${2 * blockSize - 1}`;
     const makeBlockMap = (blocks) =>
       gzipSync(
         JSON.stringify({
@@ -39,10 +42,17 @@ test(
         }),
       );
     let differential;
+    let isMac = false;
+    const macArch = process.arch === "arm64" ? "arm64" : "x64";
+    const artifactPath = (version) =>
+      isMac
+        ? `/api/v1/releases/download/v${version}/LCode-${version}-mac-${macArch}.dmg`
+        : `/LCode-${version}-win-x64.exe`;
     let latest = "4.0.0";
     let advanceAfterDiscovery = false;
     let manifestGate;
     let manifestEntered;
+    let rangeGate;
     const requests = [];
     const server = createServer(async (request, response) => {
       const url = new URL(request.url, "http://localhost");
@@ -58,7 +68,7 @@ test(
             version: latest,
             files: [
               {
-                url: `/LCode-${latest}-win-x64.exe`,
+                url: artifactPath(latest),
                 sha512,
                 size: bytes.length,
                 ...(differential && latest === "8.12.3" ? { lcodeBlockMap: true } : {}),
@@ -70,23 +80,24 @@ test(
           advanceAfterDiscovery = false;
           latest = "8.12.3";
         }
-      } else if (url.pathname === `/LCode-${latest}-win-x64.exe`) {
-        if (request.headers.range === "bytes=8192-16383") {
+      } else if (url.pathname === artifactPath(latest)) {
+        if (request.headers.range === range) {
+          if (isMac) await rangeGate;
           response
             .writeHead(206, {
-              "Content-Range": `bytes 8192-16383/${bytes.length}`,
-              "Content-Length": 8192,
+              "Content-Range": `bytes ${range.slice("bytes=".length)}/${bytes.length}`,
+              "Content-Length": blockSize,
             })
             .end(newBlocks[1]);
         } else {
           response.setHeader("content-length", bytes.length);
           response.end(bytes);
         }
-      } else if (differential && url.pathname === "/LCode-8.12.3-win-x64.exe.blockmap") {
+      } else if (differential && url.pathname === `${artifactPath("8.12.3")}.blockmap`) {
         response.end(makeBlockMap(newBlocks));
       } else if (
         differential === "delta" &&
-        url.pathname === "/LCode-3.26.0-win-x64.exe.blockmap"
+        url.pathname === `${artifactPath(isMac ? "3.26.2" : "3.26.0")}.blockmap`
       ) {
         response.end(makeBlockMap(oldBlocks));
       } else {
@@ -101,12 +112,11 @@ test(
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const manifestUrl = `http://127.0.0.1:${server.address().port}/manifest`;
     const source = resolve(desktopRoot, "src/main/autoUpdater.ts").replaceAll("\\", "/");
-    const compiled = await build({
+    const updaterBuildOptions = {
       stdin: {
         contents: `export * from ${JSON.stringify(source)};`,
         resolveDir: desktopRoot,
       },
-      outfile: join(directory, "updater.cjs"),
       bundle: true,
       platform: "node",
       format: "cjs",
@@ -131,7 +141,18 @@ test(
           },
         },
       ],
-    });
+    };
+    const compiled = await Promise.all([
+      ...(runWindowsScenarios
+        ? [build({ ...updaterBuildOptions, outfile: join(directory, "updater.cjs") })]
+        : []),
+      build({
+        ...updaterBuildOptions,
+        outfile: join(directory, "mac-updater.cjs"),
+        // Windows CI 可通过真实 Electron 网络与 Renderer 验证 Mac 下载路径。
+        define: runWindowsScenarios ? { "process.platform": '"darwin"' } : undefined,
+      }),
+    ]);
     await build({
       stdin: {
         contents: `import {createRoot} from 'react-dom/client';
@@ -174,7 +195,7 @@ test(
         },
       ],
     });
-    for (const output of Object.values(compiled.metafile.outputs)) {
+    for (const output of compiled.flatMap((result) => Object.values(result.metafile.outputs))) {
       assert.ok(
         !output.imports.some(({ external, path }) => external && path.startsWith("@lcode/")),
       );
@@ -200,24 +221,32 @@ test(
          window.fixture.onState(state=>{window.updateState=state});
        </script><script type="module" src="./renderer.js"></script>`,
     );
-    for (const [version, mode] of [
+    const windowsScenarios = [
       ["1.0.0", "manual"],
       ["3.18.6", "manual"],
       ["3.22.9", "automatic"],
       ["3.25.0", "enable-automatic"],
       ["3.26.0", "delta"],
       ["3.26.1", "missing-map"],
+    ];
+    for (const [version, mode] of [
+      ...(runWindowsScenarios ? windowsScenarios : []),
+      ["3.26.2", "mac-delta"],
     ]) {
       const automatic = mode === "automatic";
       await t.test(`${version} → 8.12.3 (${mode} 下载前核实)`, async (t) => {
         latest = "4.0.0";
-        differential = mode === "delta" || mode === "missing-map" ? mode : null;
+        isMac = mode === "mac-delta";
+        differential = isMac ? "delta" : mode === "delta" || mode === "missing-map" ? mode : null;
         advanceAfterDiscovery = automatic;
         let releaseManifest;
         manifestGate = new Promise((resolve) => (releaseManifest = resolve));
         const preflightEntered = new Promise((resolve) => (manifestEntered = resolve));
+        let releaseRange;
+        rangeGate = new Promise((resolve) => (releaseRange = resolve));
         requests.length = 0;
         const profile = join(directory, version);
+        const userData = join(profile, "user-data");
         await mkdir(profile);
         await writeFile(
           join(profile, "package.json"),
@@ -229,13 +258,13 @@ test(
           `const {app,BrowserWindow,ipcMain}=require('electron');
            process.on('uncaughtException',error=>{console.error(error);app.exit(1)});
            process.on('unhandledRejection',error=>{console.error(error);app.exit(1)});
-           app.setPath('userData',${JSON.stringify(join(profile, "user-data"))});
+           app.setPath('userData',${JSON.stringify(userData)});
            app.disableHardwareAcceleration();
            Object.defineProperty(app,'isPackaged',{value:true});
            const nativeUpdater=require('electron-updater').autoUpdater;
            globalThis.nativeUpdater=nativeUpdater;
            nativeUpdater.updateConfigPath=${JSON.stringify(join(profile, "app-update.yml"))};
-           const update=require(${JSON.stringify(join(directory, "updater.cjs"))});
+           const update=require(${JSON.stringify(join(directory, isMac ? "mac-updater.cjs" : "updater.cjs"))});
            globalThis.update=update;
            let autoDownloads=${automatic};
            app.whenReady().then(async()=>{
@@ -252,9 +281,12 @@ test(
         );
         const env = { ...process.env, LOCALAPPDATA: join(profile, "local-appdata") };
         if (differential) {
-          const baseline = join(env.LOCALAPPDATA, "fixture-updater");
+          const baseline = isMac
+            ? join(userData, "updates", `mac-${version}`)
+            : join(env.LOCALAPPDATA, "fixture-updater");
           await mkdir(baseline, { recursive: true });
-          await writeFile(join(baseline, "installer.exe"), Buffer.concat(oldBlocks));
+          const baseName = isMac ? artifactPath(version).split("/").at(-1) : "installer.exe";
+          await writeFile(join(baseline, baseName), Buffer.concat(oldBlocks));
         }
         delete env.ELECTRON_RUN_AS_NODE;
         delete env.NODE_OPTIONS;
@@ -316,21 +348,34 @@ test(
         );
         assert.equal(requests.filter(({ path }) => path !== "/manifest").length, 0);
         releaseManifest();
+        if (isMac) {
+          try {
+            await page.getByText("0.0MB / 0.1MB", { exact: true }).waitFor({ timeout: 5_000 });
+            const state = await page.evaluate(() => window.updateState);
+            assert.equal(state.transferredBytes, 0);
+            assert.equal(state.totalBytes, blockSize);
+          } finally {
+            releaseRange();
+          }
+        }
         await waitForState("update-downloaded", "8.12.3");
         assert.equal(requests.filter(({ path }) => path === "/manifest").length, 2);
         const downloads = requests.filter(({ path }) => path !== "/manifest");
-        const target = "/LCode-8.12.3-win-x64.exe";
+        const target = artifactPath("8.12.3");
+        const maps = [`${artifactPath(version)}.blockmap`, `${target}.blockmap`];
+        if (!isMac) maps.reverse();
         assert.deepEqual(
           downloads,
           differential
             ? [
-                { path: `${target}.blockmap`, range: undefined },
-                { path: `/LCode-${version}-win-x64.exe.blockmap`, range: undefined },
-                { path: target, range: differential === "delta" ? "bytes=8192-16383" : undefined },
+                ...maps.map((path) => ({ path, range: undefined })),
+                { path: target, range: differential === "delta" ? range : undefined },
               ]
             : [{ path: target, range: undefined }],
         );
-        const downloaded = await electron.evaluate(() => globalThis.nativeUpdater.installerPath);
+        const downloaded = isMac
+          ? join(userData, "updates", "mac-8.12.3", target.split("/").at(-1))
+          : await electron.evaluate(() => globalThis.nativeUpdater.installerPath);
         assert.ok(
           downloaded?.startsWith(profile),
           JSON.stringify(

@@ -1373,8 +1373,6 @@ function downloadVerifiedMacUpdate(
       directory: join(app.getPath("userData"), "updates", `mac-${safeVersion}`),
       fetcher: (url, request) => net.fetch(url, request),
       signal: abortController.signal,
-      onDifferentialFailure: (error) =>
-        logger.warn("[auto-update] DMG differential download failed, using full package:", error),
       onProgress: (transferred, total) => {
         handleUpdateDownloadProgress({
           percent: (transferred / total) * 100,
