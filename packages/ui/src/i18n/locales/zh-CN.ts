@@ -1527,7 +1527,8 @@ const zhCN: Record<string, string> = {
   "taskList.deleteAllArchivedBusy": "正在处理…",
   "taskList.deleteAllArchivedUnavailable":
     "以下项目暂时无法处理：{projects}。连接恢复后可再次操作。",
-  "taskList.deleteAllArchivedResult": "已删除 {deleted} 个，跳过 {skipped} 个，失败 {failed} 个。",
+  "taskList.deleteAllArchivedResult":
+    "归档会话已删除 {deleted} 个，跳过 {skipped} 个，失败 {failed} 个。",
   "taskList.deleteAllArchivedError": "操作或列表刷新失败，请刷新后检查剩余任务。",
   "confirmDialog.taskArchiveTitle": "归档这个任务？",
   "confirmDialog.taskArchiveDescription": "任务“{taskTitle}”会移入归档列表，之后仍可恢复。",

@@ -392,6 +392,26 @@ test("independent combinations can share a base project and preserve its path fa
         }),
       /unavailable for this workspace/,
     );
+    const removeBase = {
+      type: "remove",
+      projectId: "main",
+      expectedRevision: 1,
+      operationId: "remove-base",
+    } as const;
+    assert.equal((await applyProjectMutation(settings, removeBase)).result.status, "conflict");
+    settings.recentProjects = [basePath, firstPath, secondPath];
+    const removed = await applyProjectMutation(settings, {
+      type: "remove",
+      projectId: first,
+      expectedRevision: 1,
+      operationId: "remove-combination",
+    });
+    assert.equal(removed.result.status, "applied");
+    assert.deepEqual(removed.next?.recentProjects, [basePath, firstPath, secondPath]);
+    assert.deepEqual(
+      removed.next?.projectDefinitions?.projects.map(({ id }) => id),
+      [second, "main"],
+    );
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

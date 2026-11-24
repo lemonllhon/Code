@@ -45,6 +45,7 @@ export function SidebarArchivePanel({
   projects: ProjectDefinition[];
 }) {
   const text = useSidebarText();
+  const sharedBaseIds = new Set(projects.flatMap((project) => project.baseProjectId ?? []));
   const setDeletion = useDeleteExecutionSets(sets);
   const [source, setSource] = useState("all");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -166,7 +167,14 @@ export function SidebarArchivePanel({
               </h3>
               <ul>
                 {projects.map((project) => (
-                  <ArchivedProjectRow key={project.id} project={project} props={props} />
+                  <ArchivedProjectRow
+                    key={project.id}
+                    project={project}
+                    props={props}
+                    showProjectType={Boolean(
+                      project.baseProjectId || sharedBaseIds.has(project.id),
+                    )}
+                  />
                 ))}
               </ul>
             </>

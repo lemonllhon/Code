@@ -31,6 +31,7 @@ export function useProjectDeletion(
     onRemoveLocalProject?: (request: LocalProjectRemoveRequest) => Promise<void>;
     onRemoveRemoteProject?: (key: string) => Promise<void>;
     onReconnectRemoteWorkspace?: DesktopWorkspaceReconnect;
+    archived?: boolean;
   } = {},
 ) {
   const base = useBaseWorkspaceServices();
@@ -49,15 +50,20 @@ export function useProjectDeletion(
   const organization = useSidebarOrganization();
   const pending = useRef(false);
   const [deleting, setDeleting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string>();
+  const combinationId = isProjectCombinationId(target.localProjectId)
+    ? target.localProjectId
+    : undefined;
   const run = async () => {
     if (pending.current) return;
     pending.current = true;
     setDeleting(true);
+    setErrorMessage(undefined);
     try {
       if (
         !(await confirm({
           title: text("deleteProject"),
-          description: text("deleteProjectHint"),
+          description: text(combinationId ? "deleteProjectCombinationHint" : "deleteProjectHint"),
           confirmLabel: text("deleteProjectConfirm"),
           cancelLabel: text("cancel"),
           confirmVariant: "destructive",
@@ -88,38 +94,56 @@ export function useProjectDeletion(
       // 中文依据：确认框打开期间依赖可能改变，不能只信任菜单的旧禁用态；归档项也走同一门禁。
       if (!services.worktreeService) throw new Error(text("deleteProjectUpgrade"));
       const bindings = await services.worktreeService.list(scope);
-      if (bindings.some((binding) => binding.status !== "deleted"))
+      if (
+        bindings.some(
+          (binding) =>
+            binding.status !== "deleted" && (!combinationId || binding.projectId === combinationId),
+        )
+      )
         throw new Error(text("activeBinding"));
       const setService = services.projectExecutionSetService;
       if (setService && (await setService.capabilities()).protocolVersion === 1) {
         const sets = await setService.list(scope);
-        if (sets.some((set) => set.status !== "archived"))
+        if (
+          sets.some((set) =>
+            combinationId
+              ? set.projectContext.projectId === combinationId
+              : set.status !== "archived",
+          )
+        )
           throw new Error(text("activeExecutionSet"));
       }
       const settings = await base.settingService.get();
+      const projects = settings.projectDefinitions?.projects ?? settings.localProjects;
       const project = findProjectDefinition(
-        settings.projectDefinitions?.projects ?? settings.localProjects,
+        projects,
         scope.workspacePath,
         scope.workspaceIdentity,
         target.localProjectId,
       );
-      // 旧永久删除命令按真实目录清理整个任务桶。共享目录时必须保留其它项目的会话。
+      if ((combinationId && !project) || (callbacks.archived && !project?.archivedAt))
+        throw new Error(text("projectActionFailed"));
+      // 基础项目仍使用整目录清理。只为有精确 ID 的组合启用单独的清理入口。
+      const sourceKey = projectDefinitionKey({
+        primaryFolderPath: scope.workspacePath,
+        workspaceIdentity,
+      });
       if (
-        isProjectCombinationId(target.localProjectId) ||
-        (project &&
-          settings.projectDefinitions?.projects.some(
-            (other) =>
-              other.id !== project.id &&
-              projectDefinitionKey(other) === projectDefinitionKey(project),
-          ))
+        !combinationId &&
+        projects.some(
+          (other) => other.id !== project?.id && projectDefinitionKey(other) === sourceKey,
+        )
       )
         throw new Error(text("deleteSharedProject"));
       if (typeof services.lcodeTaskService.deleteWorkspaceTasks !== "function")
         throw new Error(text("deleteProjectUpgrade"));
-      await services.lcodeTaskService.deleteWorkspaceTasks(scope);
-      if (isRemoteTarget && callbacks.onRemoveRemoteProject) {
+      await services.lcodeTaskService.deleteWorkspaceTasks({
+        ...scope,
+        ...(combinationId ? { projectCombinationId: combinationId } : {}),
+      });
+      if (!combinationId && isRemoteTarget && callbacks.onRemoveRemoteProject) {
         await callbacks.onRemoveRemoteProject(scope.workspaceIdentity || scope.workspacePath);
-      } else if (!isRemoteTarget && callbacks.onRemoveLocalProject) {
+      } else if (!combinationId && !isRemoteTarget && callbacks.onRemoveLocalProject) {
         await callbacks.onRemoveLocalProject({
           workspacePath: scope.workspacePath,
           ...(project ? { projectId: project.id } : {}),
@@ -137,7 +161,11 @@ export function useProjectDeletion(
       }
       const key = scope.workspaceIdentity?.trim() || scope.workspacePath;
       for (const tab of tabs.getState().tabs)
-        if (isWorkspaceTab(tab) && (tab.workspaceIdentity?.trim() || tab.workspacePath) === key)
+        if (
+          isWorkspaceTab(tab) &&
+          (tab.workspaceIdentity?.trim() || tab.workspacePath) === key &&
+          (!combinationId || tab.localProjectId === combinationId)
+        )
           tabs.getState().closeTab(tab.id);
       const references = [
         ...(organization?.snapshot.sections.flatMap((section) => section.entries) ?? []),
@@ -145,7 +173,10 @@ export function useProjectDeletion(
       ].filter((entry) => {
         const origin =
           entry.kind === "project" ? entry : entry.kind === "task" ? entry.workspace : entry.origin;
-        return (origin.workspaceIdentity?.trim() || origin.workspacePath) === key;
+        return (
+          (origin.workspaceIdentity?.trim() || origin.workspacePath) === key &&
+          (!combinationId || (entry.kind === "project" && entry.localProjectId === combinationId))
+        );
       });
       if (references.length)
         await organization?.run(
@@ -161,20 +192,20 @@ export function useProjectDeletion(
           true,
         );
       invalidateTaskQueryCacheByScopes([scope]);
-      releaseWorkspaceRuntimeAfterProjectRemoval({
-        tab: scope,
-        lcodeTaskService: services.lcodeTaskService,
-      });
+      if (!combinationId)
+        releaseWorkspaceRuntimeAfterProjectRemoval({
+          tab: scope,
+          lcodeTaskService: services.lcodeTaskService,
+        });
     } catch (error) {
       logger.error("[useProjectDeletion] 删除项目失败", { error });
-      toast(
-        `${text("projectActionFailed")} ${error instanceof Error ? error.message : String(error)}`,
-        { variant: "warning" },
-      );
+      const message = error instanceof Error ? error.message : String(error);
+      if (callbacks.archived) setErrorMessage(message);
+      else toast(`${text("projectActionFailed")} ${message}`, { variant: "warning" });
     } finally {
       pending.current = false;
       setDeleting(false);
     }
   };
-  return { deleting, deleteProject: run };
+  return { deleting, deleteProject: run, errorMessage };
 }

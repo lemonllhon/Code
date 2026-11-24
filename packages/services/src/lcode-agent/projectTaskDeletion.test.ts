@@ -84,3 +84,53 @@ test("project deletion purges archived, pinned and hidden index rows only after 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("combination cleanup leaves the rest of the shared Host index intact", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-combination-delete-"));
+  const repo = new TaskIndexRepo(join(root, "tasks.sqlite"));
+  t.after(async () => {
+    repo.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const combination = "project-combination:fixture";
+  const workspace = { workspacePath: "/fixture/app" };
+  const cleanupCalls: unknown[] = [];
+  const agent = {
+    cleanupWorkspaceSessions: async ({ cleanup }: { cleanup: unknown }) => {
+      cleanupCalls.push(cleanup);
+      return { sessionIds: ["old-unindexed"] };
+    },
+    onAgentRuntimeLifecycle: () => ({ dispose() {} }),
+    getWorkspaceRuntimeIdentity: () => null,
+    disposeAll() {},
+  } as unknown as ILCodeAgentService;
+  const service = createLCodeTaskServiceAdapter({
+    lcodeAgentService: agent,
+    taskIndexRepo: repo,
+    taskIndexSyncer: createLCodeTaskIndexSyncer({ agentService: agent, taskIndexRepo: repo }),
+  });
+  for (const [taskId, projectCombinationId] of [
+    ["base", undefined],
+    ["another", "project-combination:other"],
+    ["owned", combination],
+  ] as const)
+    await repo.syncTaskMeta({
+      meta: {
+        ...workspace,
+        taskId,
+        projectCombinationId,
+        traceId: "fixture",
+        mode: "edit",
+        title: taskId,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    });
+  const scope = { ...workspace, projectCombinationId: combination };
+  await service.deleteWorkspaceTasks(scope);
+  assert.deepEqual(cleanupCalls, [scope, { ...scope, sessionIds: ["old-unindexed"] }]);
+  assert.deepEqual((await repo.listTaskMetas(workspace)).map(({ taskId }) => taskId).sort(), [
+    "another",
+    "base",
+  ]);
+});

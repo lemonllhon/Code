@@ -102,6 +102,17 @@ export async function applyProjectMutation(
   });
   if (
     request.type === "remove" &&
+    previous &&
+    projects.some(({ baseProjectId }) => baseProjectId === previous.id)
+  )
+    return {
+      result: result(
+        "conflict",
+        "Delete the project combinations before deleting their base project",
+      ),
+    };
+  if (
+    request.type === "remove" &&
     !previous &&
     request.workspace &&
     projects.some(
@@ -339,8 +350,13 @@ export async function applyProjectMutation(
         .filter((project) => !project.workspaceIdentity)
         .flatMap((project) => project.sourceFolderPaths.map(localProjectPathKey)),
     );
+    // 中文依据：组合只是已登记目录的一种配置，移除它不能清理隐式目录的 recent 和复原记录。
     const removed = new Set(
-      removedProject.sourceFolderPaths.map(localProjectPathKey).filter((key) => !retained.has(key)),
+      "baseProjectId" in removedProject && removedProject.baseProjectId
+        ? []
+        : removedProject.sourceFolderPaths
+            .map(localProjectPathKey)
+            .filter((key) => !retained.has(key)),
     );
     next.recentProjects = current.recentProjects.filter(
       (path) => !removed.has(localProjectPathKey(path)),

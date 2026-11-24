@@ -8,6 +8,12 @@ export async function cleanupWorkspaceSessions(
   rawParams: unknown,
 ) {
   const params = parseParams(lcodeSessionWorkspaceCleanupParamsSchema, rawParams);
+  const workspaceKey = params.workspaceIdentity?.trim() || params.workspacePath;
+  const residentSessionIds = () =>
+    [...context.sessions].filter(([, record]) => record.workspace?.workspaceKey === workspaceKey &&
+      (!params.projectCombinationId ||
+        (record.workspace.projectCombinationId ?? record.workspace.executionSetRef?.projectId) === params.projectCombinationId),
+    ).map(([id]) => id);
   const store = context.deps.sessionStore;
   if (!store?.workspaceCleanup)
     throw new Error("Agent does not support permanent project chat deletion; update the Agent");
@@ -16,11 +22,7 @@ export async function cleanupWorkspaceSessions(
     const matching = await store.workspaceCleanup!({ ...params, sessionIds: undefined });
     if (!params.sessionIds) return matching;
     const allowed = new Set(matching.sessionIds);
-    const workspaceKey = params.workspaceIdentity?.trim() || params.workspacePath;
-    const residentIds = [...context.sessions]
-      .filter(([, record]) => record.workspace?.workspaceKey === workspaceKey)
-      .map(([id]) => id);
-    const closingIds = [...new Set([...params.sessionIds, ...residentIds])];
+    const closingIds = [...new Set([...params.sessionIds, ...residentSessionIds()])];
     for (const id of params.sessionIds) {
       if (!allowed.has(id))
         throw new Error("Session is outside the confirmed workspace cleanup scope");
@@ -60,18 +62,8 @@ export async function cleanupWorkspaceSessions(
     return deleted;
   };
   // 与受信资源释放共享排他维护边界；新建/发送不能越过冻结集合与正文清理。
-  const maintenanceIds = [
-    ...new Set([
-      ...(params.sessionIds ?? []),
-      ...[...context.sessions]
-        .filter(
-          ([, record]) =>
-            record.workspace?.workspaceKey ===
-            (params.workspaceIdentity?.trim() || params.workspacePath),
-        )
-        .map(([id]) => id),
-    ]),
-  ];
+  // 中文依据：按目录关闭会误停正在运行的基础项目；组合只接管自己的常驻会话与持久证明中的子会话。
+  const maintenanceIds = [...new Set([...(params.sessionIds ?? []), ...residentSessionIds()])];
   return params.sessionIds && context.sessionResidentPool
     ? context.sessionResidentPool.withMaintenance(maintenanceIds, run, {
         exclusiveProtocol: true,

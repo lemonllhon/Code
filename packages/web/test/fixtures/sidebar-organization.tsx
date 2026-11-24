@@ -117,6 +117,20 @@ const settings: Partial<AppSettings> = JSON.parse(
   ],
   remoteWorkspaceSessions: [],
 };
+if (params.has("archived-combination") && !localStorage.getItem("sidebar-fixture-projects")) {
+  const main = { ...settings.localProjects![0]!, revision: 1, archivedAt: 1 };
+  const projectCombinationId = "project-combination:archived";
+  settings.localProjects = [main];
+  settings.projectDefinitions = {
+    version: 1,
+    projects: [main, { ...main, id: projectCombinationId, baseProjectId: main.id }],
+  };
+  tasks = tasks.map((task) =>
+    task.taskId === "archived" && !task.workspaceIdentity
+      ? { ...task, projectCombinationId }
+      : task,
+  );
+}
 if (params.has("implicit-project") && !localStorage.getItem("sidebar-fixture-projects")) {
   settings.localProjects = [];
   tabs = tabs.map(({ localProjectId: _id, ...tab }) => tab);
@@ -236,13 +250,18 @@ const menuControl = installSidebarMenuServices(
   },
 );
 Object.assign(services.lcodeTaskService, {
-  deleteWorkspaceTasks: async (scope: { workspacePath: string; workspaceIdentity?: string }) => {
+  deleteWorkspaceTasks: async (scope: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    projectCombinationId?: string;
+  }) => {
     calls.push({ method: "deleteWorkspaceTasks", params: scope });
     if (rejectDeletion) throw new Error("Fixture permanent deletion failed");
     tasks = tasks.filter(
       (task) =>
         (task.workspaceIdentity?.trim() || task.workspacePath) !==
-        (scope.workspaceIdentity?.trim() || scope.workspacePath),
+          (scope.workspaceIdentity?.trim() || scope.workspacePath) ||
+        (scope.projectCombinationId && task.projectCombinationId !== scope.projectCombinationId),
     );
     useLCodeSessionStore
       .getState()

@@ -10,9 +10,15 @@ const labels = {
     "Permanently deletes this project and all its chats, including pinned, archived and hidden history. This cannot be undone. Source folders on disk are kept. Stop running chats first. Closed remote connections are reconnected before deletion.",
   ],
   deleteSharedProject: [
-    "这个工作区由多个项目共用。请使用「从侧栏移除」保留共享会话。",
-    "Several projects share this workspace. Remove the project from the sidebar to keep the shared conversations.",
+    "请先删除共用此目录的项目组合，再删除基础项目。",
+    "Delete the project combinations that share this folder before deleting the base project.",
   ],
+  deleteProjectCombinationHint: [
+    "将永久删除这个项目组合及其会话。基础项目、其他组合的会话和磁盘上的源码目录会保留。",
+    "Permanently deletes this project combination and its chats. The base project, other combinations’ chats, and source folders on disk are kept.",
+  ],
+  baseProject: ["基础项目", "Base project"],
+  projectCombination: ["项目组合", "Project combination"],
   deleteProjectOffline: [
     "无法连接原远程项目，尚未执行永久删除。请检查连接后重试。",
     "Could not connect to the original remote project. Permanent deletion has not started. Check the connection and retry.",

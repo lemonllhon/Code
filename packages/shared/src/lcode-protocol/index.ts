@@ -7,6 +7,7 @@ import { providerExecutionPolicySchema } from "../provider-execution-policy.js";
 import { legacySessionRecoveryPlanSchema } from "../legacy-session-recovery.js";
 import { capabilityExposureModeSchema } from "../capabilityExposure.js";
 import { isPluginIconDataUrl } from "../plugin-icon.js";
+import { isProjectCombinationId } from "../localProjects.js";
 import {
   COMPOSER_PREDICTION_QUERY_SOURCE,
   composerPredictionRequestSchema,
@@ -2174,6 +2175,7 @@ export type LCodeSessionWorktreeCleanupParams = z.infer<
 export const lcodeSessionWorkspaceCleanupParamsSchema = z.strictObject({
   workspacePath: nonEmptyString,
   workspaceIdentity: nonEmptyString.optional(),
+  projectCombinationId: nonEmptyString.max(200).refine(isProjectCombinationId).optional(),
   sessionIds: z.array(nonEmptyString).optional(),
 });
 export type LCodeSessionWorkspaceCleanupParams = z.infer<

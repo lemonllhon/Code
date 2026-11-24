@@ -4,6 +4,69 @@ import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "archived combinations and their same-folder base can be deleted separately",
+  { timeout: 120_000 },
+  async (t) => {
+    const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("response", (response) => {
+      if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
+    });
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html?project-lifecycle&archived-combination`,
+      {
+        waitUntil: "commit",
+        timeout: 60_000,
+      },
+    );
+    const archive = page.getByTestId("sidebar-archive-toggle");
+    await archive.waitFor({ timeout: 45_000 }).catch((error) => {
+      throw new Error(`Archive fixture did not start. ${errors.join("\n")}\n${diagnostics()}`, {
+        cause: error,
+      });
+    });
+    await archive.click();
+    const base = page.getByTestId("archived-project-project");
+    const combo = page.getByTestId("archived-project-project-combination:archived");
+    await base.getByText("基础项目", { exact: true }).waitFor();
+    await combo.getByText("项目组合", { exact: true }).waitFor();
+    const confirm = page.getByRole("dialog").getByRole("button", { name: /永久删除/ });
+    const remove = (row) => row.getByRole("button", { name: "删除项目…", exact: true }).click();
+    await remove(base);
+    await confirm.click();
+    await base
+      .getByRole("alert")
+      .getByText(/请先删除共用此目录的项目组合/)
+      .waitFor();
+    await remove(combo);
+    await page
+      .getByRole("dialog")
+      .getByText(/基础项目、其他组合的会话/)
+      .waitFor();
+    await confirm.click();
+    await combo.waitFor({ state: "hidden" });
+    await base.waitFor();
+    const purges = () =>
+      page.evaluate(() =>
+        globalThis.__sidebarOrganization.calls
+          .filter((call) => call.method === "deleteWorkspaceTasks")
+          .map(({ params }) => params.projectCombinationId ?? null),
+      );
+    assert.deepEqual(await purges(), ["project-combination:archived"]);
+    await remove(base);
+    await confirm.click();
+    await base.waitFor({ state: "hidden" });
+    assert.deepEqual(await purges(), ["project-combination:archived", null]);
+    await page.reload();
+    await archive.click();
+    await page.getByTestId("sidebar-archive-panel").waitFor();
+    assert.equal((await base.count()) + (await combo.count()), 0);
+  },
+);
+
+test(
   "project archive/restore and permanent deletion work through production sidebar menus",
   { timeout: 180000 },
   async (t) => {
@@ -130,8 +193,10 @@ test(
     page.setDefaultTimeout(10000);
     await page.goto(
       `http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html?project-lifecycle&implicit-project`,
+      { waitUntil: "domcontentloaded", timeout: 45_000 },
     );
     const row = page.getByRole("button", { name: "网站项目", exact: true });
+    await row.waitFor({ timeout: 45_000 });
     await row.click({ button: "right" });
     await page.getByRole("menuitem", { name: "删除项目…", exact: true }).click();
     await page

@@ -2890,10 +2890,22 @@ export function createLCodeTaskServiceAdapter(
         ...scope,
         cleanup: { ...scope, sessionIds: matching.sessionIds },
       });
-      const indexed = await taskIndexRepo.listTaskMetas({ ...scope, includeDeleted: true });
-      const ids = new Set([...deleted.sessionIds, ...indexed.map((task) => task.taskId)]);
+      const { projectCombinationId, ...workspace } = scope;
+      const indexed = await taskIndexRepo.listTaskMetas({ ...workspace, includeDeleted: true });
+      // 中文依据：组合与基础项目共用任务索引桶；只结算 CLI 已确认或明确记录归属的任务。
+      const ids = new Set([
+        ...deleted.sessionIds,
+        ...indexed
+          .filter(
+            (task) =>
+              !projectCombinationId ||
+              (task.projectCombinationId ?? task.executionSetRef?.projectId) ===
+                projectCombinationId,
+          )
+          .map((task) => task.taskId),
+      ]);
       for (const taskId of ids) {
-        const target = { ...scope, taskId };
+        const target = { ...workspace, taskId };
         const meta = await taskIndexRepo.purgeTaskHistory(target);
         setOverlay(target, { deleted: true });
         emitWorkspaceTaskListChanged(target, meta, "task_deleted");

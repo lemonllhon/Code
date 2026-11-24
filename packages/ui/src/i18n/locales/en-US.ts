@@ -1624,7 +1624,8 @@ const enUS: Record<string, string> = {
   "taskList.deleteAllArchivedBusy": "Processing…",
   "taskList.deleteAllArchivedUnavailable":
     "These projects cannot be processed right now: {projects}. Try again after reconnecting.",
-  "taskList.deleteAllArchivedResult": "Deleted {deleted}, skipped {skipped}, failed {failed}.",
+  "taskList.deleteAllArchivedResult":
+    "Archived chats: {deleted} deleted, {skipped} skipped, {failed} failed.",
   "taskList.deleteAllArchivedError":
     "The operation or list refresh failed. Refresh to check the remaining tasks.",
   "confirmDialog.taskArchiveTitle": "Archive this task?",
