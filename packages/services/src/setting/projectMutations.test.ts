@@ -157,7 +157,7 @@ test("mixed device save keeps composite IDs and revisions, stats only local addi
   assert.equal((await applyProjectMutation(settings, forged)).result.status, "validation_failed");
 });
 
-test("changing primary member updates first row while preserving the historical project identity", async () => {
+test("the explicit display order is independent from the primary member and project identity", async () => {
   const members = ["front", "back", "docs"].map((id) => ({
     id,
     path: `/fixture/${id}`,
@@ -192,10 +192,15 @@ test("changing primary member updates first row while preserving the historical 
   });
   assert.equal(changed.result.status, "applied");
   assert.equal(changed.result.project!.primaryMemberId, "back");
-  assert.deepEqual(changed.result.project!.memberOrder, ["back", "docs", "front"]);
+  assert.deepEqual(changed.result.project!.memberOrder, ["docs", "front", "back"]);
   assert.equal(projectDefinitionKey(changed.result.project!), projectDefinitionKey(saved));
   assert.equal(changed.result.project!.primaryFolderPath, saved.primaryFolderPath);
   assert.deepEqual(changed.result.project!.members, members);
+  const context = buildProjectContextSnapshot(changed.next!, {
+    workspacePath: saved.primaryFolderPath,
+    workspaceIdentity: saved.workspaceIdentity,
+  });
+  assert.equal(context?.execution.workspacePath, members[1]!.path);
 });
 
 test("project commands persist member identity, CAS, replay and unrelated settings under two owners", async () => {

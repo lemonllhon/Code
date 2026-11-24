@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Pencil, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, X } from "lucide-react";
 import { PROJECT_MEMBER_PURPOSE_MAX_LENGTH, type ProjectMember } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { getPathLeaf } from "@/lib/path.js";
 import { ProjectSourceIcon } from "@/ProjectSourceIcon.js";
@@ -20,8 +26,6 @@ export function ProjectMemberRow({
   primaryLocked = true,
   identityAnchor = false,
   sortHandle,
-  first,
-  last,
   disabled,
   error,
   remote,
@@ -29,7 +33,8 @@ export function ProjectMemberRow({
   ready,
   onChange,
   onRemove,
-  onMove,
+  onMoveUp,
+  onMoveDown,
   onSetPrimary,
 }: {
   member: ProjectMember;
@@ -37,8 +42,6 @@ export function ProjectMemberRow({
   primaryLocked?: boolean;
   identityAnchor?: boolean;
   sortHandle?: ReactNode;
-  first?: boolean;
-  last?: boolean;
   disabled: boolean;
   error?: string;
   remote: boolean;
@@ -46,7 +49,8 @@ export function ProjectMemberRow({
   ready: boolean;
   onChange(member: ProjectMember): void;
   onRemove(): void;
-  onMove?(delta: number): void;
+  onMoveUp?(): void;
+  onMoveDown?(): void;
   onSetPrimary?(): void;
 }) {
   const text = useProjectEditorText();
@@ -149,27 +153,47 @@ export function ProjectMemberRow({
           {error ? (
             <SidebarSourceReadError label={name} workspacePath={member.path} error={error} />
           ) : null}
-          {onMove ? (
-            <>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                disabled={disabled || primary || first}
-                aria-label={`${name} · ${sidebar("up")}`}
-                onClick={() => onMove(-1)}
-              >
-                <ArrowUp className="size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                disabled={disabled || primary || last}
-                aria-label={`${name} · ${sidebar("down")}`}
-                onClick={() => onMove(1)}
-              >
-                <ArrowDown className="size-3.5" />
-              </Button>
-            </>
+          {onMoveUp && onMoveDown ? (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={disabled}
+                  aria-label={`${name} · ${text("move")}`}
+                  title={text("move")}
+                >
+                  <ArrowUpDown className="size-3.5" aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" collisionPadding={8}>
+                <DropdownMenuItem onSelect={onMoveUp}>
+                  <ArrowUp aria-hidden="true" />
+                  {sidebar("up")}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={onMoveDown}>
+                  <ArrowDown aria-hidden="true" />
+                  {sidebar("down")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : onMoveUp || onMoveDown ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled={disabled}
+              aria-label={`${name} · ${sidebar(onMoveUp ? "up" : "down")}`}
+              title={sidebar(onMoveUp ? "up" : "down")}
+              onClick={onMoveUp ?? onMoveDown}
+            >
+              {onMoveUp ? (
+                <ArrowUp className="size-3.5" aria-hidden="true" />
+              ) : (
+                <ArrowDown className="size-3.5" aria-hidden="true" />
+              )}
+            </Button>
           ) : null}
           <Button
             variant="ghost"

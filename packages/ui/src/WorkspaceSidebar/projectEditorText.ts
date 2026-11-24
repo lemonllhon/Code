@@ -12,6 +12,7 @@ const labels = {
   gitRepository: ["Git 仓库", "Git repository"],
   setPrimary: ["设为主文件夹", "Set as primary"],
   reorder: ["拖拽排序（也可按空格和方向键）", "Reorder (or use Space and arrow keys)"],
+  move: ["调整顺序", "Change order"],
   primaryFirstHint: ["主要目录始终排在第一行", "The primary folder stays first"],
   identityHint: [
     "此目录关联项目历史身份，不能在普通编辑中移除。可将其它目录设为主要。",

@@ -143,6 +143,7 @@ test(
       await editor.getByRole("heading", { name: "编辑项目", exact: true }).click();
     };
     let editor = await openProject("网站项目");
+    assert.equal(await editor.getByRole("button", { name: / · (上移|下移|调整顺序)$/ }).count(), 0);
     assert.equal(
       await editor.getByRole("button", { name: "保存", exact: true }).isDisabled(),
       true,
@@ -165,10 +166,13 @@ test(
       await editor.getByRole("button", { name: "repo · 移除目录", exact: true }).isDisabled(),
       true,
     );
-    // 当前 spec 要求主要目录始终为首行；旧场景尝试越过主要目录，等待禁用按钮导致假失败。
-    assert.equal(
-      await editor.getByRole("button", { name: "backend · 上移", exact: true }).isDisabled(),
-      true,
+    // 两个目录各有一个可用方向；移动目录后主要标记与项目身份分别保存。
+    await editor.getByRole("button", { name: "repo · 下移", exact: true }).click();
+    assert.deepEqual(
+      await editor
+        .locator("[data-project-member]")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-project-member"))),
+      ["/fixture/backend", "/fixture/repo"],
     );
     await setPurpose(editor, "前后端共用协议，接口变更需同步。");
     await editor.getByRole("button", { name: "保存", exact: true }).click();
@@ -181,7 +185,7 @@ test(
     assert.deepEqual(project.sourceFolderPaths, ["/fixture/repo", "/fixture/backend"]);
     assert.equal(
       project.members.find((member) => member.id === project.memberOrder[0]).path,
-      "/fixture/repo",
+      "/fixture/backend",
     );
     assert.equal(
       project.members.find((member) => member.id === project.primaryMemberId).path,

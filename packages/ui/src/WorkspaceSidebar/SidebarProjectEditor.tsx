@@ -224,18 +224,17 @@ export function SidebarProjectEditor({ target }: { target: SidebarProjectEditorT
                         onGitRepository={() => setSubpage("git")}
                         onSetPrimary={editor.setPrimaryMember}
                         onReorder={editor.reorderMembers}
+                        showMoveActions
                         onChange={(next) =>
                           setMembers(
-                            members.map((member) => (member.id === next.id ? next : member)),
+                            (draft.members ?? []).map((member) =>
+                              member.id === next.id ? next : member,
+                            ),
                           )
                         }
-                        onRemove={(id) => setMembers(members.filter((member) => member.id !== id))}
-                        onMove={(index, delta) => {
-                          const moved = [...members];
-                          const [member] = moved.splice(index, 1);
-                          moved.splice(index + delta, 0, member!);
-                          setMembers(moved);
-                        }}
+                        onRemove={(id) =>
+                          setMembers((draft.members ?? []).filter((member) => member.id !== id))
+                        }
                       />
                       {browsing ? (
                         <div className="max-h-80 space-y-3 overflow-y-auto rounded-xl border border-border p-3">

@@ -6,6 +6,96 @@ const createId = "create-project-dialog";
 const rowAt = (dialog, path) => dialog.locator(`[data-project-member="${path}"]`);
 
 test(
+  "project member arrows follow position and retain the primary folder",
+  { timeout: 90_000 },
+  async (t) => {
+    const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("requestfailed", (request) =>
+      errors.push(`${request.url()} ${request.failure()?.errorText}`),
+    );
+    page.on("response", (response) => {
+      if (!response.ok() && response.status() >= 400)
+        errors.push(`${response.status()} ${response.url()}`);
+    });
+    t.after(() => {
+      if (errors.length) t.diagnostic(errors.join("\n"));
+      if (diagnostics().includes("error")) t.diagnostic(diagnostics().slice(-3000));
+    });
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/project-form.html`);
+    const createProject = page.getByRole("button", { name: "新建项目", exact: true });
+    await createProject.waitFor();
+    const sourcePaths = ["/fixture/front", "/fixture/back", "/fixture/docs", "/fixture/tools"];
+    await page.evaluate(
+      (paths) => globalThis.__sidebarOrganization.selectCreationBatch(paths),
+      sourcePaths,
+    );
+    await createProject.click();
+    const create = page.getByTestId(createId);
+    await create.getByTestId("create-project-add-folder").click();
+    await create.getByLabel("项目名称", { exact: true }).fill("按菜单排序项目");
+    await create.getByRole("button", { name: "新建项目", exact: true }).click();
+    await create.waitFor({ state: "detached" });
+    const editor = page.getByTestId("sidebar-project-editor");
+    const open = async () => {
+      await page.getByText("按菜单排序项目", { exact: true }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "编辑项目…", exact: true }).click();
+      await editor.getByLabel("项目名称", { exact: true }).waitFor();
+    };
+    await open();
+    const order = () =>
+      editor
+        .locator("[data-project-member]")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-project-member")));
+    const move = (folder, action) =>
+      rowAt(editor, `/fixture/${folder}`).getByRole("button", {
+        name: `${folder} · ${action}`,
+        exact: true,
+      });
+    const menu = page.getByRole("menu");
+    assert.equal(await move("front", "下移").count(), 1);
+    assert.equal(await move("front", "上移").count(), 0);
+    await move("front", "下移").click();
+    assert.deepEqual(await order(), [
+      sourcePaths[1],
+      sourcePaths[0],
+      sourcePaths[2],
+      sourcePaths[3],
+    ]);
+    assert.equal(await rowAt(editor, sourcePaths[0]).getByText("主要", { exact: true }).count(), 1);
+    assert.equal(await move("front", "调整顺序").count(), 1);
+    const middle = await move("front", "调整顺序").boundingBox();
+    assert.ok(middle.width <= 28);
+    await move("front", "调整顺序").press("Enter");
+    assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), ["上移", "下移"]);
+    await menu.getByRole("menuitem", { name: "下移", exact: true }).press("Enter");
+    await menu.waitFor({ state: "hidden" });
+    assert.deepEqual(await order(), [
+      sourcePaths[1],
+      sourcePaths[2],
+      sourcePaths[0],
+      sourcePaths[3],
+    ]);
+    assert.equal(await move("tools", "上移").count(), 1);
+    assert.equal(await move("tools", "下移").count(), 0);
+    await move("tools", "上移").click();
+    await editor.getByRole("button", { name: "保存", exact: true }).click();
+    await editor.waitFor({ state: "detached" });
+    await page.reload();
+    await open();
+    assert.deepEqual(await order(), [
+      sourcePaths[1],
+      sourcePaths[2],
+      sourcePaths[3],
+      sourcePaths[0],
+    ]);
+    assert.equal(await rowAt(editor, sourcePaths[0]).getByText("主要", { exact: true }).count(), 1);
+  },
+);
+
+test(
   "project subpages and return actions retain the open dialog and backdrop",
   { timeout: 120000 },
   async (t) => {
@@ -78,6 +168,7 @@ test(
     const { browser, port } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await page.goto(`http://127.0.0.1:${port}/test/fixtures/project-form.html`);
+    await page.waitForFunction(() => Boolean(globalThis.__sidebarOrganization));
     await page.evaluate(() =>
       globalThis.__sidebarOrganization.selectCreationBatch([
         "/fixture/front",
@@ -209,6 +300,7 @@ test(
       await page.goto(
         `http://127.0.0.1:${port}/test/fixtures/project-form.html${menu ? "?composer" : ""}`,
       );
+      await page.waitForFunction(() => Boolean(globalThis.__sidebarOrganization));
       await page.evaluate(() =>
         globalThis.__sidebarOrganization.selectCreationBatch(
           Array.from({ length: 8 }, (_, index) => `/fixture/folder-${index}`),

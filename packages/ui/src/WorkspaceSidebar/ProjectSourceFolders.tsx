@@ -47,7 +47,7 @@ export function ProjectSourceFolders({
   onSetPrimary,
   onChange,
   onRemove,
-  onMove,
+  showMoveActions = false,
   onReorder,
 }: {
   members: ProjectMember[];
@@ -71,7 +71,7 @@ export function ProjectSourceFolders({
   onSetPrimary?(id: string): void;
   onChange(member: ProjectMember): void;
   onRemove(id: string): void;
-  onMove?(index: number, delta: number): void;
+  showMoveActions?: boolean;
   onReorder?(activeId: string, overId: string): void;
 }) {
   const text = useProjectEditorText();
@@ -182,6 +182,7 @@ export function ProjectSourceFolders({
                 <ProjectSortableMember
                   key={member.id}
                   sortable={Boolean(onReorder)}
+                  primarySortable={showMoveActions}
                   member={member}
                   primary={
                     primaryMemberId
@@ -195,8 +196,6 @@ export function ProjectSourceFolders({
                           isSameLocalProjectPath(identityAnchorPath, member.path),
                   )}
                   primaryLocked={primaryLocked}
-                  first={index <= 1}
-                  last={index === members.length - 1}
                   disabled={disabled}
                   deviceLabel={
                     member.source?.kind === "remote"
@@ -210,7 +209,17 @@ export function ProjectSourceFolders({
                   error={errors?.[member.id] ?? errors?.[member.path]}
                   onChange={onChange}
                   onRemove={() => onRemove(member.id)}
-                  onMove={onMove ? (delta) => onMove(index, delta) : undefined}
+                  // 中文依据：编辑排序只改变显示顺序。箭头和拖拽共用成员 ID，避免从索引反推主要目录。
+                  onMoveUp={
+                    showMoveActions && onReorder && index > 0
+                      ? () => onReorder(member.id, members[index - 1]!.id)
+                      : undefined
+                  }
+                  onMoveDown={
+                    showMoveActions && onReorder && index < members.length - 1
+                      ? () => onReorder(member.id, members[index + 1]!.id)
+                      : undefined
+                  }
                   onSetPrimary={onSetPrimary ? () => onSetPrimary(member.id) : undefined}
                 />
               ))

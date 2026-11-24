@@ -66,7 +66,12 @@ function withMembers(project: ProjectDefinition, previous?: ProjectDefinition): 
     ...project,
     members,
     primaryMemberId,
-    memberOrder: orderProjectMembers(members, order, primaryMemberId).map((member) => member.id),
+    // 中文依据：显式显示顺序可以将主要目录移到其它行；仅旧记录没有顺序时按主要目录置顶。
+    memberOrder: orderProjectMembers(
+      members,
+      order,
+      project.memberOrder ? undefined : primaryMemberId,
+    ).map((member) => member.id),
   });
 }
 

@@ -86,9 +86,11 @@ export function useProjectEditor(target: SidebarProjectEditorTarget, onSaved: ()
         ...initial,
         members,
         primaryMemberId,
-        memberOrder: orderProjectMembers(members, initial.memberOrder, primaryMemberId).map(
-          (member) => member.id,
-        ),
+        memberOrder: orderProjectMembers(
+          members,
+          initial.memberOrder,
+          initial.memberOrder ? undefined : primaryMemberId,
+        ).map((member) => member.id),
       };
       original.current = JSON.stringify(display);
       setBase(existing ?? null);
@@ -116,7 +118,8 @@ export function useProjectEditor(target: SidebarProjectEditorTarget, onSaved: ()
   const changed = Boolean(draft && JSON.stringify(draft) !== original.current);
   const withMembers = (current: ProjectDefinition, members: ProjectMember[]) => {
     // 中文依据：后来选为主要的非身份目录可以移除；删除后必须立即回到仍保留的身份目录，不能保存悬空 ID。
-    const primaryMemberId = members.some((member) => member.id === current.primaryMemberId)
+    const keptPrimary = members.some((member) => member.id === current.primaryMemberId);
+    const primaryMemberId = keptPrimary
       ? current.primaryMemberId
       : (members.find(
           (member) =>
@@ -129,8 +132,8 @@ export function useProjectEditor(target: SidebarProjectEditorTarget, onSaved: ()
       primaryMemberId,
       memberOrder: orderProjectMembers(
         members,
-        members.map((member) => member.id),
-        primaryMemberId,
+        current.memberOrder,
+        keptPrimary ? undefined : primaryMemberId,
       ).map((member) => member.id),
       sourceFolderPaths: projectOriginFolderPaths(
         members,
@@ -155,15 +158,16 @@ export function useProjectEditor(target: SidebarProjectEditorTarget, onSaved: ()
   const reorderMembers = (activeId: string, overId: string) =>
     setDraft((current) =>
       current?.members
-        ? withMembers(
-            current,
-            reorderProjectMembers(
-              orderProjectMembers(current.members, current.memberOrder, current.primaryMemberId),
-              current.primaryMemberId,
+        ? {
+            ...current,
+            // 中文依据：移动的是显示位置，保留源目录和默认执行成员的身份。
+            memberOrder: reorderProjectMembers(
+              orderProjectMembers(current.members, current.memberOrder, undefined),
+              undefined,
               activeId,
               overId,
-            ),
-          )
+            ).map((member) => member.id),
+          }
         : current,
     );
   const addMember = (member: ProjectMember): boolean => {
@@ -349,7 +353,7 @@ export function useProjectEditor(target: SidebarProjectEditorTarget, onSaved: ()
     setPrimaryMember,
     reorderMembers,
     orderedMembers: draft?.members
-      ? orderProjectMembers(draft.members, draft.memberOrder, draft.primaryMemberId)
+      ? orderProjectMembers(draft.members, draft.memberOrder, undefined)
       : [],
     projects,
     loading,
