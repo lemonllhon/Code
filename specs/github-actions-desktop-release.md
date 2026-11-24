@@ -10,6 +10,18 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v3.28.3 成员工作树选择、源目录排序与 macOS 差量进度发行（2026-11-24）
+
+- 根 `package.json` 的桌面版本由 `3.28.2` 更新为 `3.28.3`（补丁版本）。
+- 发行包含 `v3.28.2` 之后、尚未推送到 `origin/main` 的全部 3 个提交（范围合计 70 文件、+1861/-352）：`f5d316ed` 支持成员工作树选择并恢复限定历史、`fbd01876` 紧凑化源目录排序控件、`ce311067` 修正 macOS 差量下载进度。
+- 本版范围**改动了 OAuth Worker 的输入**：前序提交 `f5d316ed` 同时更新了 worker 输入与 `worker-source.ts`。发行前连续重建两次，产物 blob 均为 `8df28f11…`（2982906 字节构建输出），与 HEAD 已提交 blob 一致，工作树保持干净，说明前序提交已同步生成 Worker，本版无需单独提交生成产物。当前 `worker-source.ts` 源文件 3020729 字节，SHA-256 与库存中 19 处引用同为 `3d49aec7…`。前序提交已一并更新 `third-party/inventory.json`（19 处条目变化）；基线 `verify-release-inputs --source=HEAD` 为 `3119 inputs verified; 19 recorded material gaps retained`。
+- 版本升级后重生成库存，差异应只叠加根 manifest 摘要随版本字段变化一行；前序提交已产生的 19 处库存条目变化不属于本版发行提交。若出现额外差异，须先定位到具体产物与内嵌引用再继续。
+- 提交内验证：`pnpm lint` 0 warning/0 error（4967 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5784 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）221 项中 218 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过，`verify:release-inputs --source=HEAD` 为 `3119 inputs verified; 19 recorded material gaps retained`。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- 新建附注 tag `v3.28.3`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送，该顺序不替代分支推送。分支未在本版推送时须如实记录，不得声称已推送。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交，cfworker-remote 的 `public` 与主仓库构建产物一致；若同时推送了分支，则 `origin/main`（git.lemon.vin）应等于同一提交。
+
 ### v3.28.2 第三方 Responses 消息类型与用户消息气泡发行（2026-11-24）
 
 - 根 `package.json` 的桌面版本由 `3.28.1` 更新为 `3.28.2`（补丁版本）。
