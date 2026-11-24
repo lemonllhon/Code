@@ -5,8 +5,6 @@ import {
   type AssistantMarkdownState,
 } from "../../context/assistant-prose.js";
 
-const HISTORY_NOTICE = "Historical assistant reply:";
-
 /** 单次请求的纯派生视图；闭合状态由协议事实决定，不能把 attachment 当成新一轮。 */
 export function projectHistoricalAssistantReplies(
   messages: readonly ModelInputMessage[],
@@ -21,22 +19,14 @@ export function projectHistoricalAssistantReplies(
     const markdown: AssistantMarkdownState = {};
     let hasProse = false;
     const projectText = (text: string, blockIndex: number) => {
-      const renderProse = projectAssistantProse(
+      const projection = projectAssistantProse(
         text,
         `${messageIndex + 1}.${blockIndex + 1}`,
         index,
         markdown,
       );
-      return () => {
-        const projected = renderProse();
-        // 旧逻辑跳过 reasoning/toolCalls，实际工具循环的重复正文因而完全漏检；只处理 text，协议块原样保留。
-        if (projected.firstProseOffset !== undefined && !hasProse) {
-          hasProse = true;
-          const at = projected.firstProseOffset;
-          return `${projected.text.slice(0, at)}${HISTORY_NOTICE}\n\n${projected.text.slice(at)}`;
-        }
-        return projected.text;
-      };
+      hasProse ||= projection.hasProse;
+      return projection.render;
     };
     const renderContent =
       typeof message.content === "string"
@@ -49,14 +39,10 @@ export function projectHistoricalAssistantReplies(
             });
             return () => blocks.map((render) => render());
           })();
-    return () => {
-      const content = renderContent();
-      if (hasProse) {
-        index.diagnostics.attributedMessageCount++;
-        index.diagnostics.savedCharacters -= HISTORY_NOTICE.length + 2;
-      }
-      return { ...message, content };
-    };
+    // 模型会照抄历史正文的标题，单独展示来源规则避免每轮工具续接再添一层。
+    // 消息仍保留 assistant 角色，原条目归属由请求投影维护。
+    if (hasProse) index.diagnostics.projectedMessageCount++;
+    return () => ({ ...message, content: renderContent() });
   });
   const projected = renderers.map((render) => render());
   return { messages: projected, diagnostics: index.diagnostics };

@@ -57,6 +57,7 @@ test("invocation, model and isolated search build changes invalidate staged Agen
     "apps/lcode-cli/packages/core/src/context/assistant-paragraph-index.ts",
     "apps/lcode-cli/packages/core/src/context/assistant-prose.ts",
     "apps/lcode-cli/packages/core/src/context/source-authority.ts",
+    "apps/lcode-cli/packages/core/src/runtime/methods/target-completion-verification.ts",
     "apps/lcode-cli/packages/contracts/src/model/invocation-context.ts",
     "apps/lcode-cli/packages/adapters/src/model/runner.ts",
     "apps/lcode-cli/packages/adapters/src/model/native-compaction-model.ts",

@@ -21,7 +21,7 @@ export interface AssistantParagraphEdit {
 }
 
 export interface AssistantHistoryDiagnostics {
-  attributedMessageCount: number;
+  projectedMessageCount: number;
   foldedParagraphCount: number;
   deltaParagraphCount: number;
   savedCharacters: number;
@@ -31,7 +31,7 @@ export interface AssistantHistoryDiagnostics {
 /** 只存单次请求内首份原文；引用不入库，也不能作为新的原文形成引用链。 */
 export class AssistantParagraphIndex {
   readonly diagnostics: AssistantHistoryDiagnostics = {
-    attributedMessageCount: 0,
+    projectedMessageCount: 0,
     foldedParagraphCount: 0,
     deltaParagraphCount: 0,
     savedCharacters: 0,

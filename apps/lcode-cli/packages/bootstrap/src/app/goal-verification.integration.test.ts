@@ -22,6 +22,7 @@ for (const scenario of ["strict-pass", "strict-invalid", "legacy-invalid"] as co
     const store = createSqliteSessionStore({ dbPath: ":memory:" });
     const sessionId = "real-goal" as SessionId;
     let requests = 0;
+    let verificationPrompt: unknown;
     try {
       await writeFile(join(cwd, "source.ts"), "implemented");
       await writeFile(
@@ -35,8 +36,9 @@ for (const scenario of ["strict-pass", "strict-invalid", "legacy-invalid"] as co
         properties: { inputFormat: { supportsText: true }, supportsMidConversationSystem: true },
         options: {},
         bind: () => model,
-        generateText: async () => {
+        generateText: async (request: Parameters<Model["generateText"]>[0]) => {
           requests++;
+          verificationPrompt = request.messages.at(-1)?.content;
           const target = (await store.readTarget({ sessionID: sessionId }))!;
           // 用量和计时更新不改变单调状态版本，不能卡住合法的严格完成。
           await store.accountTargetUsage({
@@ -130,6 +132,11 @@ for (const scenario of ["strict-pass", "strict-invalid", "legacy-invalid"] as co
       assert.equal(executed.success, true, JSON.stringify(executed.error));
       await runtime.continueActiveTargetIfIdle({ verifyBeforeContinue: true });
       assert.equal(requests, 1);
+      assert.equal(typeof verificationPrompt, "string");
+      assert.match(
+        String(verificationPrompt).split("<untrusted_objective>")[0]!,
+        /Prior assistant commentary and repeated summaries are not independent evidence/,
+      );
       assert.equal(
         (await store.readTarget({ sessionID: sessionId }))?.status,
         scenario === "strict-invalid" ? "active" : "complete",

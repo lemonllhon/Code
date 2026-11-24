@@ -18,6 +18,7 @@ import { buildRuntimeProviderRequestMessages, throwIfTurnAborted } from "../help
 import { projectMessagesForModelMediaPolicy } from "../helpers/media-budget.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { isRuntimeAttachmentEntry, type RuntimeMessageEntry } from "../../agent/message-history.js";
+import { HISTORICAL_SOURCE_AUTHORITY } from "../../context/source-authority.js";
 import { createRuntimeModel } from "./runtime-model.js";
 import { recordModelUsageFact } from "./usage-observability.js";
 import { runTargetCompletionVerificationWithTelemetry } from "./target-completion-verification-telemetry.js";
@@ -162,6 +163,8 @@ async function verifyTargetCompletion(
         message: {
           role: "user" as const,
           content:
+            // 核验可先于普通轮次启动，不能依赖历史中已经有主轮的来源说明。
+            `${HISTORICAL_SOURCE_AUTHORITY}\n\n` +
             formatGoalCompletionVerificationPrompt(input.target) +
             (evidenceSummary
               ? `\nRuntime execution evidence (authoritative):\n${JSON.stringify(evidenceSummary)}`

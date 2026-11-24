@@ -166,8 +166,7 @@ test("summary provenance, not text patterns, controls framing and preserves type
     /Historical continuation record/,
   );
   const assistant = messages.find((m) => m.role === "assistant")!;
-  assert.match(String(assistant.content), /Historical assistant reply/);
-  assert.ok(String(assistant.content).endsWith("Inspect"));
+  assert.equal(assistant.content, "Inspect");
   assert.deepEqual(assistant.toolCalls, entries[2]!.message.toolCalls);
   assert.deepEqual(
     messages.find((m) => m.role === "tool"),

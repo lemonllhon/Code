@@ -54,11 +54,11 @@ for (const useMidConversationSystem of [true, false]) {
       assert.deepEqual(projection.messages[i + 1]!.content, `Unique evidence call-${(i - 1) / 2}`);
       assert.match(
         JSON.stringify(message.content[1]),
-        i === 1 ? /Historical assistant reply/ : /Prior assistant paragraph/,
+        i === 1 ? /Retained assistant paragraph/ : /Prior assistant paragraph/,
       );
       assert.equal(projection.sourceEntries[i], entries[i]);
     }
-    assert.equal(projection.diagnostics.assistantHistory.attributedMessageCount, 40);
+    assert.equal(projection.diagnostics.assistantHistory.projectedMessageCount, 40);
     assert.equal(projection.diagnostics.assistantHistory.foldedParagraphCount, 19);
     assert.equal(projection.diagnostics.assistantHistory.deltaParagraphCount, 20);
     assert.ok(projection.diagnostics.assistantHistory.savedCharacters > 10_000);
@@ -97,7 +97,7 @@ test("pending calls, prefill, query continuation, opaque windows and attachment-
       return e.message;
     }),
   );
-  assert.equal(projected.diagnostics.assistantHistory.attributedMessageCount, 0);
+  assert.equal(projected.diagnostics.assistantHistory.projectedMessageCount, 0);
   const closed = step("closed");
   assert.ok(closed.kind !== "attachment");
   assert.deepEqual(
@@ -153,7 +153,7 @@ test("trusted continuation summaries retain their original prose even with assis
   ];
   const projected = buildProviderRequestMessages({ entries });
   assert.equal(projected.diagnostics.assistantHistory.foldedParagraphCount, 0);
-  assert.equal(projected.diagnostics.assistantHistory.attributedMessageCount, 0);
+  assert.equal(projected.diagnostics.assistantHistory.projectedMessageCount, 0);
   assert.ok(String(projected.messages[1]!.content).endsWith(prose));
 });
 

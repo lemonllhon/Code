@@ -34,6 +34,7 @@ export const AGENT_CONTEXT_SOURCE_FILES = [
   "apps/lcode-cli/packages/core/src/context/assistant-prose.ts",
   "apps/lcode-cli/packages/core/src/context/source-authority.ts",
   "apps/lcode-cli/packages/core/src/context/runtime-model-context.ts",
+  "apps/lcode-cli/packages/core/src/runtime/methods/target-completion-verification.ts",
   "apps/lcode-cli/packages/core/src/compact/prompt.ts",
   "apps/lcode-cli/packages/core/src/memory/recall/project-memory-recall.ts",
   "apps/lcode-cli/packages/core/src/memory/review-generation.ts",

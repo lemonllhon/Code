@@ -10,7 +10,7 @@ export function projectAssistantProse(
   source: string,
   index: AssistantParagraphIndex,
   state: AssistantMarkdownState,
-): () => { text: string; firstProseOffset?: number } {
+): { render: () => string; hasProse: boolean } {
   let paragraphNumber = 0;
   const chunks = text.split(/(\r?\n[ \t]*\r?\n)/u).map((paragraph) => {
     if (!paragraph.trim()) {
@@ -40,15 +40,13 @@ export function projectAssistantProse(
     return { text: index.project(paragraph, reference), source: reference };
   });
   // 先收齐同请求的引用，再给确有引用的首份原文补锚点；不为每段新增无用标记。
-  return () => {
-    let firstProseOffset: number | undefined;
-    let content = "";
-    for (const chunk of chunks) {
-      if (chunk.source) firstProseOffset ??= content.length;
-      content += chunk.source
-        ? index.retainReferencedOriginal(chunk.text, chunk.source)
-        : chunk.text;
-    }
-    return { text: content, firstProseOffset };
+  return {
+    hasProse: chunks.some((chunk) => chunk.source !== undefined),
+    render: () =>
+      chunks
+        .map((chunk) =>
+          chunk.source ? index.retainReferencedOriginal(chunk.text, chunk.source) : chunk.text,
+        )
+        .join(""),
   };
 }

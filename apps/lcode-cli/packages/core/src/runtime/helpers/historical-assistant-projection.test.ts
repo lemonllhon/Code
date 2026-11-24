@@ -9,7 +9,7 @@ const assistant = (content: string): RuntimeMessageEntry => ({
 });
 
 for (const useMidConversationSystem of [true, false]) {
-  test(`historical prose is attributed and exact repeated paragraphs fold across turns (MCS=${useMidConversationSystem})`, () => {
+  test(`historical prose keeps its role and exact repeated paragraphs fold across turns (MCS=${useMidConversationSystem})`, () => {
     const entries = [
       createRuntimeUserEntry("Investigate the fixture."),
       assistant(`${paragraph}\n\nFirst distinct finding.`),
@@ -21,7 +21,9 @@ for (const useMidConversationSystem of [true, false]) {
     const before = structuredClone(entries);
     const project = () => buildProviderRequestMessages({ entries, useMidConversationSystem });
     const first = project();
-    assert.match(String(first.messages[1]!.content), /^Historical assistant reply/);
+    assert.equal(first.messages[1]!.role, "assistant");
+    assert.match(String(first.messages[1]!.content), /^\[Retained assistant paragraph/);
+    assert.doesNotMatch(JSON.stringify(first.messages), /Historical assistant reply:/);
     assert.match(String(first.messages[3]!.content), /Prior assistant paragraph/);
     assert.match(String(first.messages[3]!.content), /Second distinct finding/);
     assert.equal(first.messages.at(-1)!.content, paragraph, "active turn remains intact");

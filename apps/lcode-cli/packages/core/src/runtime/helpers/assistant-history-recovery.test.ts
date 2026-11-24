@@ -17,6 +17,7 @@ const prose =
   "Earlier assistant commentary describes a synthetic old observation, not an independently confirmed current task result. "
     .repeat(5)
     .trim();
+const legacyHeading = "Historical assistant reply:";
 const session = "sess_recovery_fixture" as SessionId;
 function fixtures(): MessageWithParts[] {
   return [
@@ -40,7 +41,7 @@ function fixtures(): MessageWithParts[] {
           text: "fixture reasoning",
           metadata: { fixture: { signature: "opaque-proof" } },
         },
-        { id: `text-${i}`, type: "text", text: prose },
+        { id: `text-${i}`, type: "text", text: `${legacyHeading}\n\n${prose}` },
         {
           id: `tool-${i}`,
           type: "tool",
@@ -81,11 +82,13 @@ test("cold restore, fork and rewind rebuild only the selected branch's request-l
     const frozen = structuredClone(canonical);
     const projected = buildProviderRequestMessages({ entries: canonical });
     assert.equal(projected.diagnostics.assistantHistory.foldedParagraphCount, 1);
+    assert.equal(JSON.stringify(projected.messages).split(legacyHeading).length - 1, 2);
     assert.ok(
       JSON.stringify(projected.messages).includes("Keep model-old as the fixture service default."),
     );
     assert.deepEqual(canonical, frozen);
     const summary = buildCompactSummaryRequestMessages(canonical, buildCompactPrompt(undefined));
+    assert.equal(JSON.stringify(summary).split(legacyHeading).length - 1, 2);
     assert.match(JSON.stringify(summary), /Prior assistant paragraph/);
     assert.match(JSON.stringify(summary), /Retained assistant paragraph #/);
     assert.match(JSON.stringify(summary), /Evidence 2/);
@@ -101,6 +104,7 @@ test("cold restore, fork and rewind rebuild only the selected branch's request-l
       entries: rewind.borrowReadOnlyRuntimeEntries(),
     });
     assert.equal(rewound.diagnostics.assistantHistory.foldedParagraphCount, 0);
+    assert.equal(JSON.stringify(rewound.messages).split(legacyHeading).length - 1, 1);
     assert.doesNotMatch(JSON.stringify(rewound.messages), /Evidence 2/);
   }
   assert.deepEqual(source, before);
