@@ -1,9 +1,9 @@
 # Fixed provider compatibility
 
-## Community provider (2026-11-23)
+## Community provider (2026-11-24)
 
-Amazon Quick uses httpdone/magpie-aws-quick 0.1.4 at immutable
-`adf163c11bdffc74f3ab54af04b63328ec3ec3ed`. Its runtime closure and MIT notice
+Amazon Quick uses httpdone/magpie-aws-quick 0.1.7 at immutable
+`c77f633a40145a80d3e2cdc930479d5871f728d7`. Its runtime closure and MIT notice
 are pinned in the manifest. LCode retains its Host credential, routing and proxy
 owners, uses strict thread continuation in memory, and reports frame limits and
 model failures without hidden re-prompts. This is a WebSocket provider with a

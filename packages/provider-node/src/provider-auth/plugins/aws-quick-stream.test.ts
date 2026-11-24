@@ -42,6 +42,10 @@ test("Quick large images follow the bounded upload/DLP/file-delivery flow before
   assert.match(JSON.stringify(f.turns[0]!.attachments), /fixture-attachment/);
   const delivery = JSON.parse(f.requests.find((r) => r.url.endsWith("qbs-event"))!.body);
   assert.match(delivery.eventBody.invokeAgent.path, /^files\/upload\/[a-f0-9-]+$/);
+  assert.equal(
+    delivery.eventBody.invokeAgent.outpostId,
+    f.packets.find((p) => p.type === "session_connect")!.payload.outpostId,
+  );
 });
 
 test("Quick SSE preserves text, reasoning, cache writes and final completion without protocol notes in history", async (t) => {

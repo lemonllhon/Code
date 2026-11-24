@@ -5,7 +5,12 @@ import { planName } from "../vendor/aws-quick/lib/usage.mjs.source";
 import { createSessionStore } from "../vendor/aws-quick/lib/sessions.mjs.source";
 import { startOAuthLogin, refreshSession } from "../vendor/aws-quick/lib/oauth.mjs.source";
 import { createQuickNetworking, quickFetch } from "./aws-quick-network.mjs";
-import { quickDiscovery, quickGrant, sessionFromQuickGrant } from "./aws-quick-session.mjs";
+import {
+  quickDiscovery,
+  quickGrant,
+  quickDeviceId,
+  sessionFromQuickGrant,
+} from "./aws-quick-session.mjs";
 import { readQuickDesktop } from "./aws-quick-local.mjs";
 
 const id = "aws-quick";
@@ -183,7 +188,7 @@ export async function createAwsQuickPlugin(input) {
           };
           const backend = {
             direct: true,
-            outpostId: async () => "",
+            outpostId: async () => quickDeviceId(auth.accountId),
             session: async () => ({ ...session, id_token: session.jwt }),
           };
           let response;
@@ -196,6 +201,13 @@ export async function createAwsQuickPlugin(input) {
                 signal: operation.signal,
                 // surfaceType 是固定源已验证的协议枚举，不能依据 Host OS 猜造新值。
                 options: {
+                  showQuickTools: false,
+                  ...(input.awsQuickFixtureOrigin && input.awsQuickFixtureTiming
+                    ? {
+                        headerWaitMs: input.awsQuickFixtureTiming.headerWaitMs,
+                        idleTimeoutMs: input.awsQuickFixtureTiming.idleTimeoutMs,
+                      }
+                    : {}),
                   identity,
                   fetchImpl: quickFetch(input, operation.signal),
                   surfaceType: "QUICK_WORK_DESKTOP_WINDOWS",

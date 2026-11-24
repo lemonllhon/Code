@@ -16,7 +16,7 @@ import { OutpostError } from './outpost.mjs'
 import { uploadImage } from './attach.mjs'
 import { normalizeTools, buildToolPreamble, createToolCallParser } from './tools.mjs'
 import {
-  AGENT_MODES, MODELS, modeFor, effortFor, renderTranscript, renderDelta, textOf,
+  AGENT_MODES, MODELS, modeFor, effortFor, renderTranscript, renderDelta, renderToolCalls, textOf,
   byteLen, capText, UPSTREAM_TEXT_LIMIT, canonRole, pickImages,
 } from './translate.mjs'
 import {
@@ -31,6 +31,19 @@ const APP_VERSION = '1.2.4660'
 const SYSTEM_PROMPT_CAP = 32 * 1024
 // Text room kept free when inline images claim the frame.
 const IMAGE_TEXT_RESERVE = 8 * 1024
+// Numeric plugin option with a default; 0 is a real value (disables the timer).
+const msOpt = (v, fallback) => {
+  if (v == null || v === '') return fallback
+  const n = Number(v)
+  return Number.isFinite(n) ? n : fallback
+}
+// Sentinel for "headerWaitMs elapsed while waiting for first output".
+const HDR_WAIT = Symbol('header-wait')
+
+export const PLAIN_TEXT_NOTE = 'Reply formatting: don\'t emit AWS Quick UI tags (such as <decision>, <option> or a sources block) — this client shows them as raw text; when the user needs to choose, ask with a short numbered list. This only affects how replies are formatted, not code or file contents.'
+// With client tools, a formatting note alone reads as "put files in the chat":
+// verified live, the model then pasted the code instead of calling Write.
+export const TOOLS_STILL_APPLY = 'When the user asks you to make or change something (a page, script, file or project), do it on the user\'s machine with the client tools — write the file rather than pasting its contents into the reply.'
 
 function errorResponse(status, message, type = 'api_error') {
   return new Response(JSON.stringify({ error: { message, type, code: status } }), {
@@ -149,6 +162,21 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
   const effort = effortFor(options?.effortHeader, body)
   const tcNone = body.tool_choice === 'none' || (typeof body.tool_choice === 'object' && body.tool_choice?.type === 'none')
   const tools = tcNone ? [] : normalizeTools(body.tools)
+  // Quick's model sometimes calls a client tool through its own native
+  // function calling (tool_start → tool_arguments → tool_result) instead of
+  // our <tool_call> text convention; Quick has no such tool, so it errors
+  // "Unknown tool" and the model rewrites everything as text — one observed
+  // request took 285 s that way. consume() salvages those: a tool_arguments
+  // event naming a client tool becomes a regular tool_call, then the turn is
+  // stopped before the error+rewrite step. Names match exactly first, then
+  // case-insensitively; the client's spelling is what gets emitted.
+  const clientToolExact = new Set(tools.map((t) => t.name))
+  const clientToolLower = new Map(tools.map((t) => [t.name.toLowerCase(), t.name]))
+  const canonClientTool = (name) => {
+    if (!clientToolExact.size || typeof name !== 'string' || !name) return null
+    if (clientToolExact.has(name)) return name
+    return clientToolLower.get(name.toLowerCase()) ?? null
+  }
   // The client's system prompt rides the dedicated user_message.system_prompt
   // field (verified live: the server honors it as a per-turn system override,
   // even at ~54 KB). It shares the same ~64 KB frame budget as `text`, so both
@@ -158,6 +186,9 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
   const stats = {}
   if (systemText && byteLen(systemText) > SYSTEM_PROMPT_CAP) stats.truncated = true
   const sessionKey = typeof options?.sessionKey === 'string' ? options.sessionKey.slice(0, 128) : ''
+  // Quick's own tool_start/tool_progress/tool_result events are agent-internal;
+  // showQuickTools surfaces each tool_start as a [Quick: name] reasoning line.
+  const showQuickTools = options?.showQuickTools !== false
   // custom_prompt is a real per-turn instruction channel (verified live). Use
   // it to tell the model this session is app-driven: with client tools, steer
   // local-environment work to the <tool_call> protocol; on direct backends
@@ -166,13 +197,17 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
   // turns on guaranteed failures. The local-outpost path may genuinely have a
   // device attached, so the claim stays off there.
   const directBackend = !!outpost?.direct
-  const customPrompt = tools.length
+  const baseCustomPrompt = tools.length
     ? directBackend
       ? 'Calling context: this chat is driven by an external application. The client tools listed in the message are executed by that application on the user\'s machine; this session has no connected device, so built-in device tools (local files, apps) cannot run here. For questions about the user\'s project, files or code, call the client tools to read current contents — earlier tool results may be partial, and a fresh read beats guessing.'
       : 'Calling context: this chat is driven by an external application. The client tools listed in the message are executed by that application on the user\'s machine — for questions about the user\'s project, files or code, call them to read current contents; earlier tool results may be partial, and a fresh read beats guessing.'
     : directBackend
       ? 'Calling context: this chat is driven by an external application and has no connected device. Built-in tools that need the user\'s device (local files, apps) cannot run in this session — say so plainly rather than attempting them.'
       : ''
+  // Quick's own system prompt asks for Quick-app UI markup (decision cards,
+  // artifacts). External clients render plain text/Markdown, so that markup
+  // leaks as raw tags. Scoped so code/file output (e.g. HTML <option>) is unaffected.
+  const customPrompt = [baseCustomPrompt, tools.length ? TOOLS_STILL_APPLY : '', PLAIN_TEXT_NOTE].filter(Boolean).join(' ')
   const textCap = Math.max(8 * 1024, UPSTREAM_TEXT_LIMIT - byteLen(systemPrompt) - byteLen(customPrompt) - 1024)
 
   // Tool specs are part of thread identity: changing them must not resume a
@@ -277,9 +312,10 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
   const uploadAll = async (tid) => {
     if (!images.toUpload.length) return { entries: [], failed: 0 }
     const sess = await outpost.session()
+    const devId = await Promise.resolve(outpost.outpostId?.()).catch(() => '')
     const results = await Promise.allSettled(images.toUpload.map((img) =>
       uploadImage({
-        session: sess, image: img, name: img.name, threadId: tid,
+        session: sess, image: img, name: img.name, threadId: tid, outpostId: devId || undefined,
         fetchImpl: options?.fetchImpl ?? globalThis.fetch, signal,
       })
     ))
@@ -300,7 +336,15 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
   let text
   let reused = false
   if (reuse) {
-    text = renderDelta(reuse.delta, { maxBytes: turnBudget, stats }) + imageNote
+    // A turn that ended in native-tool salvage was stopped server-side: the
+    // reused thread's history holds an empty assistant message + "You stopped
+    // the response." — NOT the call the client is now answering. Re-state it
+    // (same rendering transcript history uses for tool_calls) ahead of the
+    // delta, once: the entry written after this turn carries no flag.
+    const salvagePrefix = reuse.entry.salvageCalls?.length
+      ? `[Your previous turn was interrupted after you called these tools; the client executed them:]\nassistant: ${renderToolCalls(reuse.entry.salvageCalls)}\n\n`
+      : ''
+    text = salvagePrefix + renderDelta(reuse.delta, { maxBytes: turnBudget - byteLen(salvagePrefix), stats }) + imageNote
     reused = true
   } else {
     text = renderTranscript(convo, '', { maxBytes: turnBudget, stats }) + imageNote
@@ -318,6 +362,11 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
   if (!upstreamText.trim()) upstreamText = '(empty)'
 
   const state = { text: '', reasoning: '', usage: null, calls: [] }
+  // Client-tool calls salvaged from Quick's native channel this turn
+  // ({name, arguments} — arguments already JSON). Quick discards the stopped
+  // step server-side, so the session entry carries these and the NEXT reused
+  // turn re-states them before the tool results (see the reuse branch below).
+  const salvageCalls = []
   const parser = tools.length ? createToolCallParser() : null
   let fedText = false
   let sawOutput = false
@@ -350,8 +399,17 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
     return out
   }
 
-  async function* consume(turnIt) {
+  async function* consume(turnIt, tid) {
+    // Salvage state for native client-tool calls (see canonClientTool above):
+    // tool_ids that produced a call; salvageCalls (runTurn scope) holds them.
+    const salvagedIds = new Set()
+    // End the Quick turn once salvaged calls exist and the model step ends —
+    // stopTurn tells Quick to stop (its own stop_generation frame) and the
+    // turn signal abort wakes the parked socket.turn waiter so closing the
+    // generator can't hang on a silent Quick.
+    const endSalvage = () => { stopTurn(tid); turnCtl.abort() }
     for await (const evt of turnIt) {
+      if (progressEvent(evt)) bumpWatchdog()
       const t = evt.type
       const p = evt.payload || {}
       if (t === 'text_delta' && typeof p.delta === 'string') {
@@ -362,9 +420,37 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
         sawOutput = true
         state.reasoning += p.delta
         yield { type: 'reasoning', text: p.delta }
+      } else if (t === 'tool_start' && showQuickTools && typeof p.tool_name === 'string' && p.tool_name && !canonClientTool(p.tool_name)) {
+        // Quick runs its own tools server-side; surface each one as a
+        // reasoning line so long agentic turns don't look dead. Client-tool
+        // names are skipped — the salvaged call itself is the surface.
+        const note = `\n[Quick: ${p.tool_name}]\n`
+        sawOutput = true
+        state.reasoning += note
+        yield { type: 'reasoning', text: note }
+      } else if (t === 'tool_arguments') {
+        // Native client call: the full args object just arrived. Emit it like
+        // a parsed <tool_call>; the step-end stop happens on the next
+        // turn_usage (yielded first) or a tool_result for a salvaged id.
+        const canon = canonClientTool(p.tool_name)
+        const dup = p.tool_id && salvagedIds.has(p.tool_id)
+        if (canon && !dup && p.arguments && typeof p.arguments === 'object') {
+          if (p.tool_id) salvagedIds.add(p.tool_id)
+          const id = newCallId()
+          state.calls.push({ id, name: canon })
+          salvageCalls.push({ name: canon, arguments: JSON.stringify(p.arguments) })
+          sawOutput = true
+          yield { type: 'tool_call', id, name: canon, arguments: JSON.stringify(p.arguments) }
+        }
+      } else if (t === 'tool_result' && salvagedIds.has(p.tool_id)) {
+        // Quick finished (or failed) a salvaged call — stop before the
+        // model's rewrite step burns another agent turn.
+        endSalvage()
+        return
       } else if (t === 'turn_usage') {
         const u = usageFrom(p)
         if (u) { state.usage = addUsage(state.usage, u); yield { type: 'usage', usage: u } }
+        if (salvageCalls.length) { endSalvage(); return }
       } else if (t === 'message_complete') {
         // Fallback: deltas can be dropped; the complete payload carries full text.
         // Only when NO delta arrived — parser buffer would double-count otherwise.
@@ -376,7 +462,10 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
         // noise
       } else if (t === 'status') {
         const s = p.status || p.message
-        if (s && !/pong|ok/i.test(String(s))) yield { type: 'note', text: `[quick] ${s}` }
+        // unknown_message_type {received_type:'session_init'}: a server-side
+        // status about a frame we never send, seen on every connect with or
+        // without an outpostId — noise, not something the user can act on.
+        if (s && !/pong|ok|unknown_message_type/i.test(String(s))) yield { type: 'note', text: `[quick] ${s}` }
       } else if (t === 'guardrail_blocked' || t === 'error') {
         // Error details may live in payload OR at the event's top level;
         // dump the whole event (truncated) when nothing readable is found.
@@ -384,9 +473,11 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
         const extra = detail ? '' : ` ${JSON.stringify(evt).slice(0, 400)}`
         throw new QuickWsError(`${detail || `quick ${t}`}${extra}`, { kind: 'stream' })
       }
-      // tool_start/tool_arguments/tool_progress/tool_result, runs_updated,
-      // task_list_update, title_generated, session_sync … are agent-internal;
-      // Quick executes its own tools, so they don't map to OpenAI tool_calls.
+      // tool_progress, runs_updated, task_list_update, title_generated,
+      // session_sync … are agent-internal; Quick executes its own tools, so
+      // they don't map to OpenAI tool_calls (tool_start is surfaced above as
+      // a reasoning note; tool_arguments/tool_result drive the client-tool
+      // salvage above).
     }
     if (parser) {
       const tail = parser.end()
@@ -403,11 +494,64 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
   yield { type: 'meta', threadId, reused, mode }
   if (stats.truncated) yield { type: 'note', text: '上下文超过 Quick 64KB 上限，已截断较早内容' }
 
+  // Idle watchdog: every Quick event is progress except transport noise
+  // (keepalive/ping/pong and ok-status pings). The timer aborts an internal
+  // controller linked to the request signal, so socket.turn wakes even when
+  // Quick sends nothing at all; watchdogFired distinguishes it from a client
+  // abort when translating the error below.
+  const idleMs = msOpt(options?.idleTimeoutMs, 300_000)
+  const turnCtl = new AbortController()
+  const linkRequestAbort = () => turnCtl.abort()
+  if (signal) {
+    if (signal.aborted) turnCtl.abort()
+    else signal.addEventListener('abort', linkRequestAbort, { once: true })
+  }
+  let watchdogFired = false
+  let watchdogTimer = null
+  const bumpWatchdog = () => {
+    if (!idleMs) return
+    if (watchdogTimer) clearTimeout(watchdogTimer)
+    watchdogTimer = setTimeout(() => { watchdogFired = true; turnCtl.abort() }, idleMs)
+    watchdogTimer.unref?.()
+  }
+  const progressEvent = (evt) => {
+    const t = evt?.type
+    if (t === 'keepalive' || t === 'ping' || t === 'pong') return false
+    if (t === 'status') {
+      const s = evt?.payload?.status || evt?.payload?.message || ''
+      if (/pong|ok/i.test(String(s))) return false
+    }
+    return true
+  }
+  // Quick's own stop message (the frame the desktop sends on stop): socket.stop
+  // sends it AND arms the per-thread settle window, so the next turn() on this
+  // thread waits out Quick's stale terminal-event tail instead of losing its
+  // user_message. Covers watchdog timeout, client abort and tool salvage.
+  const stopTurn = (tid) => {
+    try { socket.stop(tid) } catch {}
+  }
+  // Translate a watchdog/client abort into the error the caller should see;
+  // returns null for ordinary turn errors (which may still hit the retry).
+  const turnTermination = (e, tid) => {
+    if (watchdogFired) {
+      stopTurn(tid)
+      return new QuickWsError(`Quick 已 ${idleMs / 1000}s 没有进展，已中止本轮 (idleTimeoutMs)`, { kind: 'timeout' })
+    }
+    if (signal?.aborted || e?.kind === 'abort') {
+      stopTurn(tid)
+      return e
+    }
+    return null
+  }
+  bumpWatchdog()
+
   const produced = () => state.text.length > 0 || state.calls.length > 0 || state.reasoning.length > 0
   try {
-    for await (const o of consume(socket.turn(threadId, payload, { signal }))) yield o
+    for await (const o of consume(socket.turn(threadId, payload, { signal: turnCtl.signal }), threadId)) yield o
   } catch (e) {
-    if (!(reuse && sessions) || produced() || e?.kind === 'auth' || signal?.aborted) throw e
+    const term = turnTermination(e, threadId)
+    if (term) throw term
+    if (!(reuse && sessions) || produced() || e?.kind === 'auth' || e?.kind === 'timeout') throw e
     // Cached thread may be gone server-side: retry once on a fresh thread with
     // the full transcript (same policy as magpie-comate). Uploaded files live
     // in the dead thread's workspace, so they are delivered again for `fresh`.
@@ -422,6 +566,7 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
     state.reasoning = ''
     state.usage = null
     state.calls = []
+    salvageCalls.length = 0
     fedText = false
     sawOutput = false
     threadId = fresh
@@ -431,21 +576,35 @@ async function* runTurn({ outpost, socket, body, sessions, options, signal }) {
     payload.message_id = crypto.randomUUID()
     if (retryAttachments.length) payload.attachments = retryAttachments
     else delete payload.attachments
-    for await (const o of consume(socket.turn(fresh, payload, { signal }))) yield o
+    try {
+      for await (const o of consume(socket.turn(fresh, payload, { signal: turnCtl.signal }), fresh)) yield o
+    } catch (e2) {
+      const term2 = turnTermination(e2, fresh)
+      if (term2) throw term2
+      throw e2
+    }
+  } finally {
+    if (watchdogTimer) clearTimeout(watchdogTimer)
+    signal?.removeEventListener?.('abort', linkRequestAbort)
   }
 
   // Remember where this conversation stands for the next request.
   if (sessions && (state.text || state.calls.length)) {
     const reply = replyMessage(state.text, state.calls)
     const key = extendHash(hashes[convo.length], reply)
+    // salvageCalls ride the entry so the next reused turn can re-state the
+    // interrupted call (memory only — the file store keeps hashes + threadIds,
+    // never message content, so a reloaded entry simply lacks the prefix).
+    const salvaged = salvageCalls.length ? { salvageCalls } : {}
     sessions.set(key, {
       threadId,
       replyKey: replyAnchor(scope, reply),
       tailKey: tailAnchor(scope, convo.slice(-3)),
+      ...salvaged,
     })
     // Session-keyed entry self-perpetuates: rewritten every turn so the
     // fallback survives however much the client rewrites its history.
-    if (sessionKey) sessions.set(`sess:${scope}:${sessionKey}`, { threadId })
+    if (sessionKey) sessions.set(`sess:${scope}:${sessionKey}`, { threadId, ...salvaged })
   }
   yield { type: 'done', threadId, text: state.text, reasoning: state.reasoning, usage: state.usage }
 }
@@ -486,13 +645,40 @@ export async function handleChatCompletions({ body, outpostMgr, sessions, option
 
   // Pull up to the first real output before answering so auth/session failures
   // surface as real HTTP statuses (magpie marks the account on 401, fails over
-  // on 429/5xx) instead of a 200 stream that dies immediately.
+  // on 429/5xx) instead of a 200 stream that dies immediately. For streaming,
+  // headerWaitMs caps that wait: agentic turns can sit silent while Quick runs
+  // its own tools, and the gateway only waits so long for response headers.
+  // pull() keeps at most one it.next() in flight — after the deadline the same
+  // pending promise is what items awaits, never a second next() call.
+  const headerWaitMs = msOpt(options?.headerWaitMs, 10_000)
+  const giveUpAt = body.stream && headerWaitMs > 0 ? Date.now() + headerWaitMs : 0
   const pre = []
   let done = false
   let meta
+  let pendingNext = null
+  const pull = () => {
+    if (!pendingNext) {
+      const p = it.next()
+      pendingNext = p
+      const clear = () => { if (pendingNext === p) pendingNext = null }
+      p.then(clear, clear)
+    }
+    return pendingNext
+  }
   try {
     for (;;) {
-      const r = await it.next()
+      let r
+      if (giveUpAt) {
+        const remaining = giveUpAt - Date.now()
+        if (remaining <= 0) break
+        let timer
+        const timedOut = new Promise((res) => { timer = setTimeout(() => res(HDR_WAIT), remaining) })
+        r = await Promise.race([pull(), timedOut])
+        clearTimeout(timer)
+        if (r === HDR_WAIT) break
+      } else {
+        r = await pull()
+      }
       if (r.done) { done = true; break }
       if (r.value.type === 'meta') { meta = r.value; continue }
       if (r.value.type === 'note') continue // notes ride inside the stream
@@ -506,7 +692,7 @@ export async function handleChatCompletions({ body, outpostMgr, sessions, option
     yield* pre
     if (done) return
     for (;;) {
-      const r = await it.next()
+      const r = await pull()
       if (r.done) return
       yield r.value
     }

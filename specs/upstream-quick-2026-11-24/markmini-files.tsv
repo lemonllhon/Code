@@ -1,0 +1,6 @@
+README.md
+index.mjs
+package.json
+src/browser.mjs
+src/cookies.mjs
+src/eventstream.mjs

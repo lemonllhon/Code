@@ -812,9 +812,9 @@
   },
   {
     "id": "aws-quick-community-provider-20261123",
-    "referenceRevision": "adf163c11bdffc74f3ab54af04b63328ec3ec3ed",
-    "importRevision": "adf163c11bdffc74f3ab54af04b63328ec3ec3ed",
-    "source": "https://raw.githubusercontent.com/httpdone/magpie-aws-quick/adf163c11bdffc74f3ab54af04b63328ec3ec3ed/LICENSE",
+    "referenceRevision": "c77f633a40145a80d3e2cdc930479d5871f728d7",
+    "importRevision": "c77f633a40145a80d3e2cdc930479d5871f728d7",
+    "source": "https://raw.githubusercontent.com/httpdone/magpie-aws-quick/c77f633a40145a80d3e2cdc930479d5871f728d7/LICENSE",
     "file": "packages/provider-node/src/provider-auth/vendor/aws-quick/LICENSE",
     "sha256": "d3e03c2f3f20050d23025696fa4ddf57a65ef2ab908d5bccfde749d4cfae1216",
     "roots": [
@@ -823,7 +823,7 @@
       "packages/provider-node/src/provider-auth/plugins/vendor-aws-quick-patch.mjs",
       "packages/provider-node/src/provider-auth/plugins/worker-source.ts"
     ],
-    "provenance": "Pinned magpie-aws-quick 0.1.4 runtime module closure at original Git bytes and per-file SHA-256 in vendor/manifest.json. LCode retains the MIT notice; adapts OAuth to Host-owned grants without community credential files; uses exact, Host-scoped in-memory thread matching; disables fuzzy/session-only continuation, hidden re-prompts and silent context truncation; preserves declared tools and usage; supplies Host proxy/CA WebSocket transport and asynchronous desktop import through the original child-process owner. No upstream standalone gateway, installation or credential write-back is enabled.",
+    "provenance": "Pinned magpie-aws-quick 0.1.4 runtime module closure at original Git bytes and per-file SHA-256 in vendor/manifest.json. LCode retains the MIT notice; adapts OAuth to Host-owned grants without community credential files; uses exact, Host-scoped in-memory thread matching; disables fuzzy/session-only continuation, hidden re-prompts and silent context truncation; preserves declared tools and usage; supplies Host proxy/CA WebSocket transport and asynchronous desktop import through the original child-process owner. No upstream standalone gateway, installation or credential write-back is enabled. Upgraded to 0.1.7 with strict native client-tool salvage, stable Host account device identifiers and bounded early headers; no markmini HTTP/Cookie code copied.",
     "scope": "Amazon Quick OAuth and bidirectional WebSocket provider adaptation; no ACP claim, upstream agent runtime or second credential owner.",
     "license": "MIT"
   },

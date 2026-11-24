@@ -1,0 +1,10 @@
+c77f633a40145a80d3e2cdc930479d5871f728d7	README: recommend Claude Code or pi up front
+fc0f37f5904ce6c00bdb067c4eae4cb37d6c0ff6	Release 0.1.7
+a2e616c4bab3131dfcc818bd702c2305a9504ce7	Keep the model on client tools after the UI-markup note
+5e5340cd791b1064a1c786177f8bc6a20afa14ad	Release 0.1.6
+fb1fe97f7dd25aaa25f31df28a8086b86e4027e5	Send a stable per-account device id as outpostId on direct sessions
+0aae2a23dbf4db98900772bc2eee658c3da22343	Release 0.1.5
+920468d43329ee164c9dc264770f81fbc3bb1377	Merge branch 'pr3' into try-pr3
+7a2cf6d6b96aa9146a4011db5ede3fe448464db6	Salvage native client-tool calls and settle after stop_generation
+39d41406733dd435eaa71cc44a9b356b869c289d	Send headers early, surface Quick's own tools, and time out stuck turns
+221cdf84e41892da552cd79c6865fd977a691f6b	Tell Quick not to emit Quick-app UI markup to external clients

@@ -91,7 +91,8 @@ export async function quickFixture(
   } = {},
 ) {
   const requests: { url: string; body: string }[] = [],
-    turns: Payload[] = [];
+    turns: Payload[] = [],
+    packets: { type: string; payload: Record<string, unknown> }[] = [];
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const part of request) body += part.toString();
@@ -129,6 +130,7 @@ export async function quickFixture(
     socket.on("message", (raw) => {
       const envelope = JSON.parse(raw.toString());
       const packet = JSON.parse(Buffer.from(envelope.payload.payload, "base64").toString());
+      packets.push(packet);
       if (packet.type === "session_connect") {
         if (options.ack !== false) socket.send(encodeEvent({ type: "session_established" }));
         return;
@@ -179,6 +181,7 @@ export async function quickFixture(
     driver,
     context,
     turns,
+    packets,
     requests,
     wss,
     origin,

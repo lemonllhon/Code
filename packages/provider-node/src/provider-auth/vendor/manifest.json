@@ -367,34 +367,34 @@
     {
       "directory": "aws-quick",
       "name": "magpie-aws-quick",
-      "version": "0.1.4",
+      "version": "0.1.7",
       "repository": "https://github.com/httpdone/magpie-aws-quick",
-      "revision": "adf163c11bdffc74f3ab54af04b63328ec3ec3ed",
+      "revision": "c77f633a40145a80d3e2cdc930479d5871f728d7",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "e2289e556e9497e6bdc8e0d51db08a9a9c4fd98c65388b20c7899f2bce5ae075"
+          "sha256": "bcf1100917b0d12efb90c1b9589b2b789823f055e5b0629c443dc4397566f566"
         },
         {
           "file": "package.json.source",
-          "sha256": "975fe65a9364642815ab129bbcc3fd3b7e195f8066354b36a6472792799c3c51"
+          "sha256": "231a0a6a7546f59f8fdbbed0a9c048d6f59d3ac6d83be8db42a36e8ef76a51da"
         },
         {
           "file": "lib/attach.mjs.source",
-          "sha256": "c2933312f4bf21cc378cb766d3efc33cf96314d01b979768a779bb277b5781c3"
+          "sha256": "af0efacae37d06d9cc950b2e2978d67afbec8921bb2f60d086ecebecdf9e25c0"
         },
         {
           "file": "lib/credman.mjs.source",
-          "sha256": "6612e9a8a2b46bf009902e0b6c4e54ef5a06e7b709dc7ae2a5dce64ff91cbe2c"
+          "sha256": "597d137c60f2f057fa42d2167b4eba474c561302d9f1fd10711298bbefa1c78c"
         },
         {
           "file": "lib/handler.mjs.source",
-          "sha256": "3ecf80fd6a98959a3c068766a8ff550dc2d4935453e4180e6a3a6477bee56010"
+          "sha256": "af17b7fb13e1d20f78b598fc1db7e010215f7d7afc1ce740507355ff46400817"
         },
         {
           "file": "lib/oauth.mjs.source",
-          "sha256": "45ac7c38e12e78dc888b968e1b9aaadda0a8d4a4d8f822e3b7ee9a85accbbe48"
+          "sha256": "f2f6426a83b15314306ba94c2c3c49f91b1b186ace0f0b728715d7773296ff3f"
         },
         {
           "file": "lib/outpost.mjs.source",
@@ -402,7 +402,7 @@
         },
         {
           "file": "lib/quickws.mjs.source",
-          "sha256": "701cf7fc259cc8295b653e422b14e2d2030b8ec467c777e7b1641e690194c3e5"
+          "sha256": "7cfa064aaeb325c9392cdc003b19416a45b4ae6f8f93af6eb980dd4332a6618d"
         },
         {
           "file": "lib/sessions.mjs.source",
@@ -410,11 +410,11 @@
         },
         {
           "file": "lib/tools.mjs.source",
-          "sha256": "41dc9a987de583434e806a15cdc906162db049c0c5a2937eb3575b8ae34f244d"
+          "sha256": "07063bf76cf68a1166a3465d33c13e21b2dd7b6e229ca715c249d9a05ea55302"
         },
         {
           "file": "lib/translate.mjs.source",
-          "sha256": "6567ca31e60326313a56cb184545a1fde8ab3c224001f3b12a3dd9f1d2269629"
+          "sha256": "e8a7505b56119a662e41904028b2c63da650fb01b316ec4d122ee71dbba87c25"
         },
         {
           "file": "lib/usage.mjs.source",

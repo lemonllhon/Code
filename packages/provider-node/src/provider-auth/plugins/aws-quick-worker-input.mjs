@@ -8,7 +8,12 @@ export function awsQuickWorkerInput(scopes, childCleanup, workerData, localFixtu
         .getStore()
         ?.singleAttempt?.claim("POST", "/streaming/quickwork-chat-bidirectional-stream"),
     stopChild: childCleanup.stop,
-    ...(workerData.fixtureOrigin ? { awsQuickFixtureOrigin: workerData.fixtureOrigin } : {}),
+    ...(workerData.fixtureOrigin
+      ? {
+          awsQuickFixtureOrigin: workerData.fixtureOrigin,
+          awsQuickFixtureTiming: workerData.awsQuickFixtureTiming,
+        }
+      : {}),
     ...(localFixture ? { awsQuickDirectory: localFixture.home } : {}),
   };
 }

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawn } from "node:child_process";
+import { Worker } from "node:worker_threads";
+import { PluginWorkerTransport } from "../packages/provider-node/src/provider-auth/plugins/transport.ts";
+import { PLUGIN_WORKER_SOURCE } from "../packages/provider-node/src/provider-auth/plugins/worker-source.ts";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -10,7 +13,79 @@ import { ProviderAccountTransport } from "../packages/services/src/model-provide
 import {
   quickFixture,
   fixtureSession,
+  encodeEvent,
 } from "../packages/provider-node/src/provider-auth/plugins/aws-quick-test-support.ts";
+
+test(
+  "Quick production Host flushes real SSE headers before the delayed first body",
+  { timeout: 10000 },
+  async (t) => {
+    let release;
+    let started;
+    const received = new Promise((resolve) => {
+      started = resolve;
+    });
+    const f = await quickFixture(t, {
+      reply: (payload, socket) => {
+        release = () => {
+          for (const event of [
+            { type: "text_delta", payload: { delta: "after headers" } },
+            { type: "message_complete", payload: {} },
+          ])
+            socket.send(encodeEvent({ ...event, thread_id: payload.thread_id }));
+        };
+        started();
+        return [];
+      },
+    });
+    const driver = new PluginWorkerTransport(
+      "aws-quick",
+      f.origin,
+      undefined,
+      undefined,
+      undefined,
+      {
+        worker: new Worker(PLUGIN_WORKER_SOURCE, {
+          eval: true,
+          execArgv: [],
+          workerData: {
+            channel: "aws-quick",
+            fixtureOrigin: f.origin,
+            awsQuickFixtureTiming: { headerWaitMs: 25, idleTimeoutMs: 2000 },
+          },
+          stdout: true,
+          stderr: true,
+        }),
+      },
+    );
+    t.after(() => driver.dispose());
+    const transport = new ProviderAccountTransport(async (_ticket, request) =>
+      driver.fetch(f.request([{ role: "user", content: "fixture" }], { stream: true }), {
+        ...f.context,
+        signal: request.signal,
+      }),
+    );
+    t.after(() => transport.dispose());
+    const auth = await transport.issue("aws-quick", "smart", "openai-chat-completions");
+    const response = await fetch(auth.baseURL + "/chat/completions", {
+      method: "POST",
+      headers: { authorization: "Bearer " + auth.apiKey },
+      body: JSON.stringify({ model: "smart" }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(
+      f.packets.filter((p) => p.type === "stop_generation").length,
+      0,
+      "headers must not wait for the idle timeout",
+    );
+    await received;
+    release();
+    const body = await response.text();
+    assert.match(body, /after headers/);
+    assert.match(body, /\[DONE\]/);
+    assert.equal(f.turns.length, 1);
+  },
+);
 
 for (const failure of ["frame", "schema"]) {
   test(`Quick Host and SDK ${failure} rejection is terminal with a five-attempt retry budget`, async (t) => {
@@ -45,7 +120,7 @@ for (const failure of ["frame", "schema"]) {
       failure === "frame"
         ? {
             messages: [
-              { role: "system", content: "大".repeat(20000) },
+              { role: "system", content: "大".repeat(22000) },
               { role: "user", content: "answer" },
             ],
           }

@@ -21,6 +21,7 @@ export interface QuickGrant extends AuthGrant {
   quickSession: Record<string, unknown>;
 }
 export function quickIdentity(session: QuickSession): string;
+export function quickDeviceId(accountId: string): string;
 export function quickGrant(
   session: QuickSession,
   source?: "oauth" | "desktop",

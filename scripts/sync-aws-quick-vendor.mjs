@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const execute = promisify(execFile);
-const revision = "adf163c11bdffc74f3ab54af04b63328ec3ec3ed";
+const revision = "c77f633a40145a80d3e2cdc930479d5871f728d7";
 const repository = "https://github.com/httpdone/magpie-aws-quick";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const vendor = resolve(root, "packages/provider-node/src/provider-auth/vendor");
@@ -49,11 +49,11 @@ manifest.packages = manifest.packages.filter((pkg) => pkg.directory !== "aws-qui
 manifest.packages.push({
   directory: "aws-quick",
   name: "magpie-aws-quick",
-  version: "0.1.4",
+  version: "0.1.7",
   repository,
   revision,
   license: "MIT",
   files: entries,
 });
 await writeFile(path, JSON.stringify(manifest, null, 2) + "\n");
-process.stdout.write(`Vendored magpie-aws-quick@0.1.4 @ ${revision}\n`);
+process.stdout.write(`Vendored magpie-aws-quick@0.1.7 @ ${revision}\n`);

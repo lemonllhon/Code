@@ -2,7 +2,9 @@
 
 ## 来源和入口
 
-采用 httpdone/magpie-aws-quick 0.1.4，固定 adf163c11bdffc74f3ab54af04b63328ec3ec3ed，保留原字节、依赖闭包和 MIT 声明。新增唯一 aws-quick 渠道，名称 Amazon Quick。这是 Quick 双向 WebSocket 协议适配，不标为 ACP，也不启动 Magpie gateway。四个模型 fast / balanced / smart / advanced 是服务端路由档位，不能冒充具体 Claude 型号或承诺账号权限；目录记录 1M 上下文、64K 输出和原图像/推理能力。客户端工具使用社区文本协议，由 LCode 原工具 owner 执行，Quick 的设备工具不是本地权限授权。
+2026-11-24 升级规则：实际采用 httpdone 0.1.7 / c77f633a40145a80d3e2cdc930479d5871f728d7；同时完整审阅 markmini1234 0.2.8 / 39a609aae65142420320d03f3f7cce4172ada591。后者是另一条 Cookie/CSRF HTTP 协议，50,000 字符的 userMessage 与 JSESSIONID Set-Cookie 规则不能冒充当前 OAuth/WS 的协议事实。保持唯一 aws-quick，不把已有账号改成 Cookie、不新增浏览器凭据库或另起网关。来源、处置和验证见本轮吸收记录。
+
+采用 httpdone/magpie-aws-quick 0.1.7，固定 c77f633a40145a80d3e2cdc930479d5871f728d7，保留原字节、依赖闭包和 MIT 声明。新增唯一 aws-quick 渠道，名称 Amazon Quick。这是 Quick 双向 WebSocket 协议适配，不标为 ACP，也不启动 Magpie gateway。四个模型 fast / balanced / smart / advanced 是服务端路由档位，不能冒充具体 Claude 型号或承诺账号权限；目录记录 1M 上下文、64K 输出和原图像/推理能力。客户端工具使用社区文本协议，由 LCode 原工具 owner 执行，Quick 的设备工具不是本地权限授权。
 
 ## 账号、授权与凭据
 
@@ -45,6 +47,18 @@ sequenceDiagram
 ```
 
 ## 先行回归和验收
+
+升级验收补充：实际 Worker 的长对话累计超过单帧后，只在已证明的完整前缀上发送本轮增量；重复请求/重新生成、系统/工具/参数/图片/作用域变化必须新线程。工具调用的原生 tool_arguments 仅能按完整、大小写精确的已声明名称返回 Runtime，不能把 Quick 内置工具或近似名称转换成本地权限。完成 salvage 后必须发送 stop_generation，原协议 owner 清理等待器和迟到终止帧；不多发模型消息。工具参数保留在严格 cache 键中，下一轮只重述确实被中断的工具调用及实际结果。
+
+稳定设备标识复用 Host 私有账号 grant：按稳定账号身份生成有效 UUID，同账号刷新/冷恢复不变、跨账号不同；WS 和附件发送同一值。不读取/写入新的桌面文件，不复制上游同步文件存储。只是协议 device id，不宣称连接了本地设备。
+
+流式首响应使用上游有界 header wait，之后继续等待同一个 next()；不能并发拉取生成器或丢失首 chunk。只把真实正文、reasoning 和客户端工具送入模型事件，不把 Quick 自有工具状态伪造成 reasoning。保持空响应错误、原单次派发和原 Runner 重试所有权；上游闲置检测排除 keepalive，发 stop 后结束，不隐式重发。取消必须唤醒建连/settle/等待阶段并物理关闭本操作 socket。
+
+Host 收到真实 SSE Response 后立即 flushHeaders，再由原 pipeline 转发正文；只调用 writeHead 会把 headers 缓存在 Node 内，抵消 Worker 的早响应。不得在准入或 Worker 已知失败之前伪造 200。补实际 Host HTTP 请求在服务端仍未产出正文时已收到 headers、之后首段完整交付的回归；Desktop/手机仍复用原 Host 事件和取消边界。
+
+50000 字符 HTTP 错误和额度 400 分开处置：只使用已验证结构化长度/限流 code，不根据笼统的 400 或文案猜测为额度耗尽，不写死“600 分钟”作为每账号配额。原 WS 单帧预算继续按完整发送数据判定；保留完整系统、工具与最新输入，不吸收无提示的裁剪。Cookie 分支的会话轮换作为独立候选记录，不向当前 Bearer grant 塞入不使用的 Cookie。
+
+发送副本不再因上游 20 KiB 单用户/16 KiB 工具结果/2 KiB 旧工具软裁剪而误报整帧超限；完整内容在当前实际帧预算内即可发送，超限仍明确拒绝。最终 JSON 转义和 UTF-8 字节也计入 WS 安全预算；不是仅看未编码字符串长度。该变更不扩大协议硬上限、不截断原历史。
 
 先验证不存在渠道的失败，再补授权 nonce/state/PKCE、复制回调、取消/迟到、同邮箱不同 tenant、刷新轮换/漂移、桌面路径/歧义/缺失；实际 Worker + loopback HTTP/WS 验证文本与 SSE、工具完整回合、严格续轮/编辑/图片/跨 Host 隔离、超限零 user_message、失败零隐藏重发、usage、额度未知值、代理新连接/撤销与物理清理。UI 运行生产组件并检查截图。测试不操作本机真实凭据、不发付费模型请求。
 

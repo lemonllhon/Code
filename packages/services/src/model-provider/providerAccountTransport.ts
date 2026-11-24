@@ -226,6 +226,9 @@ export class ProviderAccountTransport {
               if (value) responseHeaders[name] = value;
             }
             res.writeHead(response.status, responseHeaders);
+            // Worker 已返回真实 SSE，writeHead 仍会缓存 headers；立即发送才能避免首正文前被误判为无响应。
+            if (response.headers.get("content-type")?.startsWith("text/event-stream"))
+              res.flushHeaders();
             if (response.body)
               await pipeline(
                 Readable.fromWeb(response.body as import("node:stream/web").ReadableStream),

@@ -33,7 +33,7 @@ const groups = [
   ["packages/provider-node/src", /^process-tree\.test\.ts$/u],
   [
     "packages/provider-node/src/provider-auth/plugins",
-    /^aws-quick-(?:worker|auth|network|stream|local)\.test\.(?:ts|mjs)$/u,
+    /^aws-quick-(?:worker|auth|network|stream|local|upgrade)\.test\.(?:ts|mjs)$/u,
   ],
   [
     "packages/provider-node/src/provider-auth/native",

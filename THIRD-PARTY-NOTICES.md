@@ -2534,7 +2534,7 @@ The original import revisions of copied components are not recorded in the curre
 
 - Magpie Google array enum send-copy 2026-11-16 (MIT): packages/provider-node/src/provider-auth/native/google-schema.ts. License reference: https://raw.githubusercontent.com/yetone/magpie/65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3/LICENSE. Original import revision: 65cb76ca2e2b59892ecb41fd3fcf6dbe07dde1c3.
 
-- aws-quick-community-provider-20261123 (MIT): packages/provider-node/src/provider-auth/vendor/aws-quick, packages/provider-node/src/provider-auth/plugins/aws-quick.mjs, packages/provider-node/src/provider-auth/plugins/vendor-aws-quick-patch.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/httpdone/magpie-aws-quick/adf163c11bdffc74f3ab54af04b63328ec3ec3ed/LICENSE. Original import revision: adf163c11bdffc74f3ab54af04b63328ec3ec3ed.
+- aws-quick-community-provider-20261123 (MIT): packages/provider-node/src/provider-auth/vendor/aws-quick, packages/provider-node/src/provider-auth/plugins/aws-quick.mjs, packages/provider-node/src/provider-auth/plugins/vendor-aws-quick-patch.mjs, packages/provider-node/src/provider-auth/plugins/worker-source.ts. License reference: https://raw.githubusercontent.com/httpdone/magpie-aws-quick/c77f633a40145a80d3e2cdc930479d5871f728d7/LICENSE. Original import revision: c77f633a40145a80d3e2cdc930479d5871f728d7.
 
 - dumate-community-provider-20261116 (MIT): packages/provider-node/src/provider-auth/vendor/dumate, packages/provider-node/src/provider-auth/plugins/dumate.mjs, packages/provider-node/src/provider-auth/plugins/dumate-local.mjs. License reference: https://raw.githubusercontent.com/R227BOUT/magpie-dumate/1d950b324b971fa162183d8114ce38a9ea411559/LICENSE. Original import revision: 1d950b324b971fa162183d8114ce38a9ea411559.
 
@@ -40432,7 +40432,7 @@ THE SOFTWARE.
 
 ### Notice d3e03c2f3f20050d23025696fa4ddf57a65ef2ab908d5bccfde749d4cfae1216
 
-- aws-quick-community-provider-20261123: https://raw.githubusercontent.com/httpdone/magpie-aws-quick/adf163c11bdffc74f3ab54af04b63328ec3ec3ed/LICENSE
+- aws-quick-community-provider-20261123: https://raw.githubusercontent.com/httpdone/magpie-aws-quick/c77f633a40145a80d3e2cdc930479d5871f728d7/LICENSE
 
 
 

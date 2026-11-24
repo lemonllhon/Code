@@ -39,7 +39,7 @@ test("Quick over-limit system/history and unknown models are rejected before use
   const f = await quickFixture(t);
   const tooLarge = await f.driver.fetch(
     f.request([
-      { role: "system", content: "大".repeat(20000) },
+      { role: "system", content: "大".repeat(22000) },
       { role: "user", content: "answer" },
     ]),
     f.context,

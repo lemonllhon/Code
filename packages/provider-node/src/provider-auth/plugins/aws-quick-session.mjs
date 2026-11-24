@@ -27,6 +27,14 @@ export function quickIdentity(session) {
   );
 }
 
+// 同一 Host 账号的设备标识必须跨刷新/Worker 重建稳定；仅作为协议 UUID，不新建磁盘状态。
+export function quickDeviceId(accountId) {
+  const hash = createHash("sha256")
+    .update("lcode-quick-device:" + accountId)
+    .digest("hex");
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
+
 export function quickGrant(session, source = "oauth", expected) {
   const accountId = quickIdentity(session);
   if (expected && expected !== accountId)
@@ -69,7 +77,11 @@ export function quickGrant(session, source = "oauth", expected) {
     refresh: source === "oauth" ? refresh_token || "" : "",
     expires: Number(usable_until) * 1000 || 0,
     source,
-    quickSession: { ...details, tokens: source === "oauth" ? tokenDetails : {} },
+    quickSession: {
+      ...details,
+      device_id: quickDeviceId(accountId),
+      tokens: source === "oauth" ? tokenDetails : {},
+    },
     metadata: {
       account: session.email || session.display_name || session.account_name || "Amazon Quick",
     },

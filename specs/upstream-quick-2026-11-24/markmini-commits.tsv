@@ -1,0 +1,11 @@
+39a609aae65142420320d03f3f7cce4172ada591	Say that a replaced session, not only an expired one, needs signing in again
+02181d9e217bec7dec943011aa7c87f17463e9c6	Name each Quick account by its alias
+36e3fe0b3babf82b0a1c7af5d281f309b5900863	Keep several Quick accounts, so Magpie rotates between them
+12abea4c5390020c647318d32302f3a57b5958c3	Keep the session cookie Quick rotates in each reply
+da282a605872cc1a94a7d341c7f34c46f0a8a025	Continue Quick conversations so a long chat is not one oversized message
+5d7cf6f424c53e6c05d8551bea26345f7795b2c3	Fit the prompt inside Quick 50000-character message limit
+53dc8dceb38322280d682eef4f723cc63edd2611	Show Quick agent-hours usage and rest the account when its allowance is spent
+e635003bb8ba8c9b58df4f6e04aa0923febcea11	Resolve the Quick account from the server and treat signed-out replies as expired
+9b70d6949f7bc7d6de056c2aacf4cd3bdacc1d68	Use the Quick web proxy and CSRF session instead of AWS SigV4
+d747151e012874f1f1197a6edc58f262db773045	Explain SSO-only cookies and read quicksight cookies in browser sign-in
+802f3d97441ef37b5f01092c57f57a1424eaa0aa	Add AWS Quick provider plugin for Magpie
