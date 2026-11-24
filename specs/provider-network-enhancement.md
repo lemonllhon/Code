@@ -163,7 +163,7 @@ sequenceDiagram
 | must-inspect   | `apps/lcode-cli/packages/bootstrap/src/app/create-app.ts`、`app-facade.ts`、`session-resource-close.ts`    | adapter 创建、注入 ownership、会话关闭与 store 关闭顺序        |
 | must-inspect   | `apps/lcode-cli/packages/bootstrap/src/app/provider-registry-model-runtime.ts` / `ApiProviderModelRuntime` | 新 Model 从 Registry 读取并冻结配置；其 dispose 不等于关闭网络 |
 | must-inspect   | `apps/lcode-cli/packages/adapters/src/model/openai-responses-json-compat.ts`                               | Responses 的完整正文读取问题                                   |
-| should-inspect | `apps/lcode-cli/packages/adapters/src/model/anthropic-stream-compat.ts`、`model-option-map-fetch.ts`       | 流式转换及最终请求体，判断流式意图的来源                       |
+| should-inspect | `apps/lcode-cli/packages/adapters/src/model/anthropic-stream-compat.ts`、`model-request-body-fetch.ts`     | 流式转换及最终请求体，判断流式意图的来源                       |
 | should-inspect | `packages/services/src/model-provider/providerAccountTransport.ts`、`providerRuntime.ts`                   | OAuth 本地票据、中断传播、Host 目录池及释放                    |
 | should-inspect | `packages/provider-node/src/socks-network-dispatcher.ts`                                                   | SOCKS 远端 DNS、TLS 身份校验与认证                             |
 | should-inspect | `apps/lcode-cli/packages/adapters/src/mcp/network.ts`                                                      | 共用 helper 的另一调用方，避免迁移后漏掉资源 owner             |
@@ -369,6 +369,22 @@ sequenceDiagram
 8. SSE UTF-8 分片、CRLF、frame 边界与末尾不完整 frame 按现有兼容语义处理；新增前缀回放不能丢字节、重复 frame 或改变工具调用提交边界。
 
 首期应先记录实际 content-type 与识别结果，再用 fixture 验证条件性问题。不能因这个缺陷已复现就认定用户上游一定漏写 header。
+
+### 8.1 第三方 Responses 消息类型
+
+AI SDK 默认省略普通 Responses 消息项的 `type`。OpenAI Responses 允许省略该字段，按 `type` 分派的严格兼容网关可能将缺省值判为 `None`，以 HTTP 400 拒绝请求。
+
+`AiSdkModelExecution` 负责第三方 API Key Responses 文本请求的协议投影。为 `input` 数组中缺少 `type` 的 `system`、`developer`、`user` 和 `assistant` 消息补上 `type: "message"`。保留原消息及内容顺序、角色、文本和媒体，以及已有类型的工具调用、工具结果和引用项。已保存的会话可直接回放。
+
+```mermaid
+flowchart LR
+  SDK[AI SDK 序列化] --> Map[应用 Option Map]
+  Map --> Type[AiSdkModelExecution 补齐消息类型]
+  Type --> Capture[捕获最终请求体]
+  Capture --> Provider[发送到兼容网关]
+```
+
+验收覆盖流式与非流式首轮、旧消息回放及工具结果续轮。使用要求消息项显式标注类型的模拟网关，确认每一步首发即通过，工具调用与结果的 `call_id` 保持关联。
 
 ## 9. 重试、超时、HTTP/2 与 IPv6
 

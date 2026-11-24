@@ -68,7 +68,14 @@ interface WireTool {
 
 interface WireRequest {
   tools: WireTool[];
-  input: Array<{ type: string; call_id?: string; arguments?: string; output?: string }>;
+  input: Array<{
+    type?: string;
+    role?: string;
+    content?: unknown;
+    call_id?: string;
+    arguments?: string;
+    output?: string;
+  }>;
 }
 
 for (const streaming of [false, true]) {
@@ -83,7 +90,21 @@ for (const streaming of [false, true]) {
           transport: async (input, init) => {
             const request = new Request(input, init);
             assert.equal(new URL(request.url).pathname, "/v1/responses");
-            requests.push((await request.json()) as WireRequest);
+            const body = (await request.json()) as WireRequest;
+            requests.push(body);
+            if (body.input.some((item) => item.type === undefined)) {
+              return Response.json(
+                {
+                  error: {
+                    code: "3051",
+                    message: "input: Value error, Input items of type None are not supported.",
+                    param: "input",
+                    type: "invalid_request_error",
+                  },
+                },
+                { status: 400 },
+              );
+            }
             return fixtureResponse(streaming, requests.length === 1 ? fixture.input : undefined);
           },
         },
@@ -107,7 +128,12 @@ for (const streaming of [false, true]) {
           .resolveRequest({ options: { reasoningLevel: "medium", maxOutputTokens: 128 } });
         const tools = toAiSdkTools([contract], { providerKind: resolved.providerKind });
         assert.ok(tools);
-        const messages: ModelMessage[] = [{ role: "user", content: "Look up the fixture." }];
+        const messages: ModelMessage[] = [
+          { role: "system", content: "Use the fixture lookup tool." },
+          { role: "user", content: "Can you perform a lookup?" },
+          { role: "assistant", content: "Yes, tell me what to look up." },
+          { role: "user", content: "Look up the fixture." },
+        ];
         const first = await requestModel(streaming, resolved.model, tools, messages);
         assert.equal(first.toolCalls.length, 1);
         const call = first.toolCalls[0]!;
@@ -137,6 +163,31 @@ for (const streaming of [false, true]) {
         assert.equal(second.text, "done");
         assert.equal(requests.length, 2, "one request per model step, without automatic replay");
         for (const request of requests) {
+          assert.deepEqual(
+            request.input.filter((item) => item.type === "message"),
+            [
+              {
+                type: "message",
+                role: streaming ? "developer" : "system",
+                content: "Use the fixture lookup tool.",
+              },
+              {
+                type: "message",
+                role: "user",
+                content: [{ type: "input_text", text: "Can you perform a lookup?" }],
+              },
+              {
+                type: "message",
+                role: "assistant",
+                content: [{ type: "output_text", text: "Yes, tell me what to look up." }],
+              },
+              {
+                type: "message",
+                role: "user",
+                content: [{ type: "input_text", text: "Look up the fixture." }],
+              },
+            ],
+          );
           assert.equal(request.tools.length, 1);
           assert.equal(
             request.tools[0]!.strict,
@@ -171,7 +222,14 @@ async function requestModel(
   tools: ToolSet,
   messages: ModelMessage[],
 ) {
-  const options = { model, tools, messages, maxRetries: 0 };
+  const options = {
+    model,
+    tools,
+    messages,
+    maxRetries: 0,
+    allowSystemInMessages: true,
+    providerOptions: { openai: { systemMessageMode: streaming ? "developer" : "system" } },
+  };
   if (!streaming) return generateText(options);
   const result = streamText(options);
   for await (const part of result.fullStream) {

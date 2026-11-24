@@ -38,7 +38,10 @@ import { createAnthropicCompatFetch } from "./anthropic-stream-compat.js";
 import { createNativeCompactionFetch } from "./native-compaction-wire.js";
 import { createRequestByteBudgetFetch } from "./request-byte-budget.js";
 import { createOpenAIResponsesJsonCompatFetch } from "./openai-responses-json-compat.js";
-import { createModelOptionMapFetch, type RawRequestBodyCapture } from "./model-option-map-fetch.js";
+import {
+  createModelRequestBodyFetch,
+  type RawRequestBodyCapture,
+} from "./model-request-body-fetch.js";
 import { createNetworkProxyFetch } from "../network/proxy-fetch.js";
 import { NetworkFetchCache } from "../network/network-fetch-cache.js";
 import { createOfficialCodingPlanGatewayFetch } from "./official-coding-plan-gateway.js";
@@ -376,10 +379,6 @@ export class AiSdkModelExecution {
   ): AiSdkResolvedModel {
     this.assertActive(String(snapshot.providerId), String(snapshot.modelId));
     const providerConfig = applyModelRequestAuth(snapshot.providerConfig, requestAuth);
-    const responsesOrigin =
-      providerConfig.kind === "openai" && isApiKeyAccess(providerConfig.access)
-        ? URL.parse(providerConfig.baseURL)?.origin
-        : undefined;
     const feedback =
       requestAuth?.routingFeedback && providerConfig.access.type === "oauth-account"
         ? createRoutingFeedback(
@@ -466,9 +465,7 @@ export class AiSdkModelExecution {
       generateTextTransport: providerConfig.access.type === "oauth-account" ? "sse" : "http",
       // 第三方 Responses 网关可能只使用第一条 system。复用 Chat Completions 的合并策略，
       // 让后续的项目提示词随内置指令一起进入第一条消息。
-      ...(responsesOrigin && responsesOrigin !== OFFICIAL_OPENAI_ORIGIN
-        ? { mergeLeadingSystemMessages: true }
-        : {}),
+      ...(isThirdPartyApiKeyResponses(providerConfig) ? { mergeLeadingSystemMessages: true } : {}),
       ...(feedback
         ? {
             readRoutingFeedbackState: feedback.diagnostics,
@@ -530,19 +527,25 @@ export class AiSdkModelExecution {
         createProviderBusinessErrorFetch({
           localRouting: providerConfig.access.type === "oauth-account",
           streamRequested: () => rawRequestBodyCapture.body?.stream === true,
-          fetch: withModelRequestHeaderOverrides(apiKeyTransport, providerConfig.requestHeaderOverrides),
+          fetch: withModelRequestHeaderOverrides(
+            apiKeyTransport,
+            providerConfig.requestHeaderOverrides,
+          ),
           providerId,
           providerKind: providerConfig.kind,
         }),
       ),
     );
-    const optionFetch =
-      optionMaps && optionValues
-        ? createModelOptionMapFetch({
+    const optionMap =
+      optionMaps && optionValues ? { maps: optionMaps, values: optionValues } : undefined;
+    const explicitResponsesMessageType = isThirdPartyApiKeyResponses(providerConfig);
+    const modelRequestFetch =
+      optionMap || explicitResponsesMessageType
+        ? createModelRequestBodyFetch({
             capture: rawRequestBodyCapture,
             fetch,
-            maps: optionMaps,
-            values: optionValues,
+            optionMap,
+            explicitResponsesMessageType,
           })
         : fetch;
 
@@ -563,7 +566,7 @@ export class AiSdkModelExecution {
         const provider = createOpenAI({
           apiKey,
           baseURL: providerConfig.baseURL,
-          fetch: createOpenAIResponsesJsonCompatFetch(optionFetch),
+          fetch: createOpenAIResponsesJsonCompatFetch(modelRequestFetch),
           headers,
         });
         return withImages(provider.responses as LanguageModelFactory);
@@ -573,7 +576,7 @@ export class AiSdkModelExecution {
         const provider = createAnthropic({
           apiKey,
           baseURL: normalizeAnthropicBaseURL(providerConfig.baseURL),
-          fetch: createAnthropicCompatFetch(optionFetch, { speed: optionValues?.speed }),
+          fetch: createAnthropicCompatFetch(modelRequestFetch, { speed: optionValues?.speed }),
           headers: withAnthropicAuthorizationHeader(apiKey, headers),
         });
         return provider as LanguageModelFactory;
@@ -584,7 +587,7 @@ export class AiSdkModelExecution {
           name: providerConfig.name ?? providerId,
           baseURL: providerConfig.baseURL,
           apiKey,
-          fetch: optionFetch,
+          fetch: modelRequestFetch,
           headers,
           // OpenAI Compatible 流式 usage 需要显式请求，Usage 是执行结果的一部分。
           includeUsage: true,
@@ -700,6 +703,12 @@ interface AiSdkModelSnapshot {
   readonly modelId: ModelId;
   /** bindModel 时冻结的保存代次。未提供表示没有保存动作，不能当新代次。 */
   readonly providerSaveGeneration?: string;
+}
+
+function isThirdPartyApiKeyResponses(config: AiSdkProviderConfig): boolean {
+  if (config.kind !== "openai" || !isApiKeyAccess(config.access)) return false;
+  const origin = URL.parse(config.baseURL)?.origin;
+  return origin !== undefined && origin !== OFFICIAL_OPENAI_ORIGIN;
 }
 
 function toAiSdkProviderConfig(
