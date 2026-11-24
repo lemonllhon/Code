@@ -1,6 +1,7 @@
 import { executionSetRepositoryPlans, type ExecutionSetSnapshot } from "@lcode/shared";
 import type { ExecutionSetPorts } from "./ports.js";
 import { executionSetOwner } from "../domain/identity.js";
+import { readExecutionSetBinding } from "./repositoryBinding.js";
 export async function restoreExecutionSet(
   ports: ExecutionSetPorts,
   initial: ExecutionSetSnapshot,
@@ -25,12 +26,15 @@ export async function restoreExecutionSet(
         continue;
       if (!repository.bindingId)
         throw new Error(`${repository.repositoryRoot}: binding reference is missing`);
-      const binding = await ports.worktrees.restore({
-        bindingId: repository.bindingId,
-        requestId: snapshot.restoreOperationId!,
-      });
-      if (binding.status !== "ready")
-        throw new Error(binding.error ?? `${repository.repositoryRoot}: worktree is not ready`);
+      const binding =
+        repository.worktreeChoice?.kind === "reuse"
+          ? await readExecutionSetBinding(ports, snapshot, repository)
+          : await ports.worktrees.restore({
+              bindingId: repository.bindingId,
+              requestId: snapshot.restoreOperationId!,
+            });
+      if (binding?.status !== "ready")
+        throw new Error(binding?.error ?? `${repository.repositoryRoot}: worktree is not ready`);
       await ports.worktrees.attachBindingConsumer({
         bindingId: binding.id,
         owner: executionSetOwner(snapshot.id, repository.id),

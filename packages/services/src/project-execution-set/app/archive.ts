@@ -1,10 +1,7 @@
 import { executionSetRepositoryPlans, type ExecutionSetSnapshot } from "@lcode/shared";
 import type { ExecutionSetPorts } from "./ports.js";
-import {
-  executionSetOwner,
-  executionSetMemberScope,
-  executionSetRepositories,
-} from "../domain/identity.js";
+import { readExecutionSetBinding } from "./repositoryBinding.js";
+import { executionSetOwner, executionSetRepositories } from "../domain/identity.js";
 export async function archiveExecutionSet(
   ports: ExecutionSetPorts,
   initial: ExecutionSetSnapshot,
@@ -48,19 +45,18 @@ export async function archiveExecutionSet(
     for (const repository of executionSetRepositories(snapshot)) {
       if (repository.status === "archived") continue;
       if (!repository.bindingId) {
+        // 复用没有创建回执。未验证并落盘绑定 ID 的候选还没登记消费者。
+        if (repository.worktreeChoice?.kind === "reuse") continue;
         // 中文依据：创建成功而 ACK 丢失时，消费者先于工作集收据落盘；按稳定 owner 对账，不能漏掉这棵树。
-        const binding = await ports.worktrees.getOwnedBinding({
-          ...executionSetMemberScope(snapshot, repository.repositoryRoot),
-          ownerRef: executionSetOwner(snapshot.id, repository.id),
-          metadataOnly: true,
-        });
+        const binding = await readExecutionSetBinding(ports, snapshot, repository, true);
         if (!binding) continue;
         repository.bindingId = binding.id;
         snapshot = await save(snapshot);
       }
+      const borrowed = repository.worktreeChoice?.kind === "reuse";
       const owners = [
         executionSetOwner(snapshot.id, repository.id),
-        ...snapshot.sessions.map((session) => ({
+        ...(borrowed ? [] : snapshot.sessions).map((session) => ({
           kind: "session" as const,
           sessionId: session.sessionId,
         })),
@@ -74,11 +70,12 @@ export async function archiveExecutionSet(
         });
       // 移除成员只释放已经停止的消费者；保留其文件和历史证明，不读取或重建用户删除的目录。
       if (!active.has(repository.id)) continue;
-      await ports.worktrees.archive({
-        bindingId: repository.bindingId,
-        requestId: originalOperation,
-        acknowledgeIgnoredFiles: snapshot.archiveIgnoredAcknowledged ?? false,
-      });
+      if (!borrowed)
+        await ports.worktrees.archive({
+          bindingId: repository.bindingId,
+          requestId: originalOperation,
+          acknowledgeIgnoredFiles: snapshot.archiveIgnoredAcknowledged ?? false,
+        });
       repository.status = "archived";
       snapshot = await save(snapshot);
     }

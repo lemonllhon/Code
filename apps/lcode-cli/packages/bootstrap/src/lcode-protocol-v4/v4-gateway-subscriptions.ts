@@ -32,14 +32,13 @@ export async function subscribeReserved(
   if (sessionId === null) {
     throw new Error(`Unsupported topic: ${params.topic}`);
   }
-  const wasOwnerBlocked = Boolean(
-    gateway.publishers.get(sessionId)?.getSnapshot().workflowOwnerUnavailable,
-  );
+  const previous = gateway.publishers.get(sessionId)?.getSnapshot();
+  const wasBlocked = Boolean(previous?.workflowOwnerUnavailable || previous?.worktreeRecoveryRequired);
   if (params.workspace)
     await gateway.host.validateConversationReadScope?.(
       sessionId,
       params.workspace,
-      wasOwnerBlocked,
+      wasBlocked,
     );
   const isLiveConversation = hasLiveConversation(gateway, sessionId);
   gateway.host.onDebug?.(
@@ -53,10 +52,10 @@ export async function subscribeReserved(
   const restoreStartedAt = performance.now();
   const existingReady = gateway.readyFlights.get(sessionId);
   const reuseBlockedHistory =
-    wasOwnerBlocked && !isLiveConversation && !params.retryWorkflowExecution;
+    wasBlocked && !isLiveConversation && !params.retryWorkflowExecution;
   const publisher = existingReady
     ? await existingReady
-    : (!isLiveConversation || wasOwnerBlocked) && !reuseBlockedHistory
+    : (!isLiveConversation || wasBlocked) && !reuseBlockedHistory
       ? await ensureColdReadyPublisher(
           gateway,
           sessionId,
@@ -65,7 +64,8 @@ export async function subscribeReserved(
         )
       : await hydratePublisher(gateway, sessionId);
   // 首次恢复的并发订阅可能加入另一 attachment 的 READY，需独立校验降级读权限。
-  if (params.workspace && !wasOwnerBlocked && publisher.getSnapshot().workflowOwnerUnavailable)
+  const current = publisher.getSnapshot();
+  if (params.workspace && !wasBlocked && (current.workflowOwnerUnavailable || current.worktreeRecoveryRequired))
     await gateway.host.validateConversationReadScope?.(sessionId, params.workspace, true);
   const cliSessionRestoreMs = !isLiveConversation
     ? Math.max(0, Math.round(performance.now() - restoreStartedAt))

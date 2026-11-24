@@ -10,11 +10,7 @@ import {
 } from "@lcode/shared";
 import type { ProjectExecutionSetHostService } from "../contract.js";
 import type { ExecutionSetPorts } from "./ports.js";
-import {
-  assertExecutionSetScope,
-  executionSetOwner,
-  executionSetMemberScope,
-} from "../domain/identity.js";
+import { assertExecutionSetScope } from "../domain/identity.js";
 import { createExecutionSetPreparation } from "./preparation.js";
 import { acquireExecutionSetPermits, resolveExecutionSetContext } from "./execution.js";
 import { archiveExecutionSet } from "./archive.js";
@@ -22,6 +18,7 @@ import { restoreExecutionSet } from "./restoration.js";
 import { synchronizeExecutionSetProject } from "./projectSync.js";
 import { deleteEmptyExecutionSet } from "./emptyDeletion.js";
 import { deleteExecutionSet } from "./deletion.js";
+import { readExecutionSetBinding } from "./repositoryBinding.js";
 const text = z.string().trim().min(1).max(32768);
 const target = executionSetScopeSchema.extend({
   executionSetId: z.string().regex(/^[a-f0-9]{32}$/),
@@ -56,6 +53,7 @@ export function createExecutionSetApplication(
       multiRepository: true,
       emptyDeletion: true,
       deletion: true,
+      memberWorktreeChoices: true,
     }),
     async delete(raw) {
       const input = target
@@ -123,11 +121,12 @@ export function createExecutionSetApplication(
           : executionSetRepositoryPlans(snapshot)
         ).map(async (repository) => {
           try {
-            const binding = await worktrees.getOwnedBinding({
-              ...executionSetMemberScope(snapshot, repository.repositoryRoot),
-              ownerRef: executionSetOwner(snapshot.id, repository.id),
-              ...(snapshot.deletion ? { metadataOnly: true as const } : {}),
-            });
+            const binding = await readExecutionSetBinding(
+              ports,
+              snapshot,
+              repository,
+              Boolean(snapshot.deletion),
+            );
             const operation =
               !snapshot.deletion && binding?.latestIntegrationId
                 ? await worktrees.getIntegration({ operationId: binding.latestIntegrationId })
@@ -248,8 +247,8 @@ export function createExecutionSetApplication(
           });
         for (const repository of snapshot.repositories.filter(
           (repo) =>
-            !snapshot.activeMemberIds ||
-            repo.memberIds.some((id) => snapshot.activeMemberIds!.includes(id)),
+            repo.worktreeChoice?.kind !== "reuse" &&
+            resolved.context.members.some((member) => member.repositoryId === repo.id),
         ))
           await worktrees.attachBindingConsumer({
             bindingId: repository.bindingId!,

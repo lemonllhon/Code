@@ -164,10 +164,13 @@ export class ProductProjection {
   constructor(
     sessionId: string,
     logEpoch: string,
-    workflowOwnerUnavailable: ConversationSnapshot["workflowOwnerUnavailable"] = undefined,
+    blockers: Pick<ConversationSnapshot, "workflowOwnerUnavailable" | "worktreeRecoveryRequired"> = {},
   ) {
     this.snapshot = createInitialConversationSnapshot(sessionId, logEpoch);
-    if (workflowOwnerUnavailable) this.snapshot = { ...this.snapshot, workflowOwnerUnavailable };
+    if (blockers.workflowOwnerUnavailable)
+      this.snapshot.workflowOwnerUnavailable = blockers.workflowOwnerUnavailable;
+    if (blockers.worktreeRecoveryRequired)
+      this.snapshot.worktreeRecoveryRequired = blockers.worktreeRecoveryRequired;
   }
 
   /**

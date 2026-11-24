@@ -62,6 +62,7 @@ export function SidebarPlacementItems({
             organization.editProject({
               workspacePath: owner.workspacePath,
               workspaceIdentity: owner.workspaceIdentity,
+              executionSetId: entry.kind === "executionSet" ? entry.executionSetId : undefined,
               localProjectId:
                 owner.localProjectId ??
                 (project?.ref.kind === "project" ? project.ref.localProjectId : undefined),

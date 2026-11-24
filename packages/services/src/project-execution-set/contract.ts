@@ -9,6 +9,7 @@ export interface IProjectExecutionSetService {
     multiRepository: true;
     emptyDeletion?: true;
     deletion?: true;
+    memberWorktreeChoices?: true;
   }>;
   /** 经工作集 owner 停止消费者，再复用 WorktreeService discard；失败保留同操作 journal。 */
   delete?(

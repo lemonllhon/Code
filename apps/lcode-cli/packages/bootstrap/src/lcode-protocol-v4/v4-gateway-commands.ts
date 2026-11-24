@@ -3,6 +3,7 @@ import type { LCodeWorkspaceRef } from "@lcode/shared";
 import type {
   CommandAck,
   CommandsQueryResult,
+  ConversationSnapshot,
   ConversationInputIntent,
 } from "@lcode/shared/lcode-protocol-v4";
 import {
@@ -16,6 +17,16 @@ import { type V4GatewayState } from "./v4-gateway-state.js";
 import { V4CommandNoopError, V4CommandNotImplementedError } from "./v4-gateway-errors.js";
 import { ensurePublisher } from "./v4-gateway-publishers.js";
 import { ensureColdReadyPublisher } from "./v4-gateway-hydration.js";
+
+function recoveryGuard(snapshot: ConversationSnapshot | undefined) {
+  if (snapshot?.worktreeRecoveryRequired)
+    return { reasonCode: "guard.worktreeRecoveryRequired", message: snapshot.worktreeRecoveryRequired };
+  if (snapshot?.workflowOwnerUnavailable)
+    return {
+      reasonCode: "guard.workflowOwnerUnavailable",
+      message: "Workflow execution ownership is unavailable. Retry restoring the conversation.",
+    };
+}
 
 /**
  * v4/command：inbox 六态裁决；accepted 时执行副作用并把终态随响应返回。
@@ -39,12 +50,7 @@ export async function handleCommand(
     if (ready) await ready;
     const snapshot = sessionId ? gateway.publishers.get(sessionId)?.getSnapshot() : undefined;
     // 恢复失败的根会话只能读；早于 inbox，避免把重试写成已接受的操作。
-    const fault = snapshot?.workflowOwnerUnavailable
-      ? {
-          reasonCode: "guard.workflowOwnerUnavailable",
-          message: "Workflow execution ownership is unavailable. Retry restoring the conversation.",
-        }
-      : await gateway.host.validateCommandAdmission?.(envelope);
+    const fault = recoveryGuard(snapshot) ?? (await gateway.host.validateCommandAdmission?.(envelope));
     if (fault)
       return {
         commandId: envelope.commandId,
@@ -252,13 +258,13 @@ async function activateColdTextCommand(
   const publisher = await (pending ??
     ensureColdReadyPublisher(gateway, sessionId, undefined, workspace));
   const updated = publisher.getSnapshot();
-  if (!updated.workflowOwnerUnavailable) return;
+  const fault = recoveryGuard(updated);
+  if (!fault) return;
   return {
     commandId,
     status: "rejected",
-    reasonCode: "guard.workflowOwnerUnavailable",
     revisionAtDecision: updated.revision,
-    message: "Workflow execution ownership is unavailable. Retry restoring the conversation.",
+    ...fault,
   };
 }
 

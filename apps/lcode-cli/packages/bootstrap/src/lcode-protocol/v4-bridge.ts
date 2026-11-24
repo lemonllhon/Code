@@ -8,7 +8,7 @@
 //
 // 不做桥接：依赖方向只允许 旧目录 → v4 目录。
 // 本文件在旧目录，import v4 executor 合法；v4 目录禁止反向 import 本目录任何模块。
-import { type LCodeWorkspaceRef } from "@lcode/shared";
+import { executionSetRecoveryFaultSchema, type LCodeWorkspaceRef } from "@lcode/shared";
 
 import { createExternalTurnFaultError } from "@lcode/core";
 import { WorkflowExecutionOwnerError } from "@lcode/adapters/storage";
@@ -39,7 +39,7 @@ import { activateSessionForResume } from "./server-operations.js";
 
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 
-import { createProtocolLogger } from "./server-types.js";
+import { createProtocolLogger, ProtocolRequestError } from "./server-types.js";
 
 import { createV4QueueAutoDrain } from "./v4-bridge-queue-drain.js";
 
@@ -220,6 +220,15 @@ export function createConversationV4Gateway(
         );
         return { status: "resumed", persistedMessages: activated.persistedMessages };
       } catch (error) {
+        const worktreeFault = executionSetRecoveryFaultSchema.safeParse(
+          error instanceof ProtocolRequestError ? error.data : undefined,
+        );
+        if (worktreeFault.success) {
+          // 恢复失败只投影已验证的历史。错误返回不能获得运行时、checkout 或写权限。
+          const stored = await context.deps.sessionStore?.getSession(sessionId as SessionId);
+          await resolveConversationReadWorkspace(context, sessionId, stored, workspace);
+          return { status: "observed", worktreeRecoveryRequired: worktreeFault.data.message };
+        }
         if (!(error instanceof WorkflowExecutionOwnerError)) throw error;
         // 历史读取不依赖执行权。降级前仍需验证绑定，避免冷恢复单飞绕过作用域。
         const stored = await context.deps.sessionStore?.getSession(sessionId as SessionId);

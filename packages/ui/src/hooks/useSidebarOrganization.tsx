@@ -43,6 +43,7 @@ export interface SidebarProjectEditorTarget {
   remoteSessionId?: string;
   remoteTarget?: import("@lcode/shared").RemoteTarget;
   localProjectId?: string;
+  executionSetId?: string;
   label: string;
 }
 interface OrganizationContext {

@@ -43,6 +43,7 @@ export {
   type WorkflowRunResumeRejectionReason,
 } from "../workflow-run-resume.js";
 import { executionIntentSchema } from "../worktreeExecution.js";
+export { executionSetRecoveryFaultSchema } from "../projectExecutionSet.js";
 import {
   executionSetPrepareExecutionParamsSchema,
   executionSetResolveExecutionParamsSchema,

@@ -23,6 +23,7 @@ import "@/styles.css";
 import { usePromptEditorDragState } from "@/prompt-editor/usePromptEditorDragState.js";
 import { createProjectGitFixture } from "./project-git-service.js";
 import { gitManagementService } from "./git-management-service.js";
+import { projectMemberWorktreeFixture } from "./project-member-worktree-service.js";
 
 const params = new URLSearchParams(location.search);
 const settings: Partial<AppSettings> = JSON.parse(
@@ -73,6 +74,7 @@ const groupingService: ISidebarOrganizationService = {
 const services = {
   ...defaults,
   gitService: { ...defaults.gitService, ...createProjectGitFixture(calls) },
+  ...(params.has("memberWorktree") ? projectMemberWorktreeFixture(defaults) : {}),
   gitManagementService,
   sidebarOrganizationService: params.has("registration")
     ? groupingService

@@ -66,7 +66,8 @@ import { ChatEmptyWorkspacePreviewMenu } from "@/ChatEmptyState.js";
 
 const query = new URLSearchParams(location.search);
 const projectless = query.has("projectless");
-const ownerRecovery = query.has("owner-recovery");
+const worktreeRecovery = query.has("worktree-recovery");
+const ownerRecovery = query.has("owner-recovery") || worktreeRecovery;
 const FixtureSessionPane =
   projectless || ownerRecovery ? (await import("@/v4/SessionPane.js")).SessionPane : null;
 const ShareTimeline = query.has("shareUserMessages")
@@ -537,7 +538,11 @@ function WorkflowOwnerRecoveryFixture() {
             pauseGoal: { allowed: true as const },
             resumeGoal: { allowed: true as const },
           },
-          ...(retry ? {} : { workflowOwnerUnavailable: "owner_unknown" as const }),
+          ...(retry
+            ? {}
+            : worktreeRecovery
+              ? { worktreeRecoveryRequired: "Member worktree is missing." }
+              : { workflowOwnerUnavailable: "owner_unknown" as const }),
           logEpoch,
           seq: 1,
           revision: 1,

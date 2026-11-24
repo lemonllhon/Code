@@ -96,6 +96,11 @@ export async function restoreProtocolExecutionSet(
   mcpServers?: LCodeAgentMcpServer[],
 ) {
   const ref = reference.executionSetRef!;
+  if (
+    reference.workspacePath !== persisted.workspacePath ||
+    reference.workspaceIdentity !== persisted.workspaceIdentity
+  )
+    throw new Error("Persisted collaboration execution paths differ from the session storage");
   const resolved = await prepareProtocolExecutionSet(context, {
     workspace: reference,
     taskId,
@@ -103,11 +108,7 @@ export async function restoreProtocolExecutionSet(
     execution: { mode: "worktree", executionSetId: ref.executionSetId },
     mcpServers,
   });
-  if (
-    !isExecutionSetReferenceExtension(ref, resolved.workspace.executionSetRef!) ||
-    reference.workspacePath !== persisted.workspacePath ||
-    reference.workspaceIdentity !== persisted.workspaceIdentity
-  )
+  if (!isExecutionSetReferenceExtension(ref, resolved.workspace.executionSetRef!))
     throw new Error("Persisted collaboration execution paths or bindings differ from the owner");
   // cwd 随本轮活动成员变化，持久 session 身份仍固定在原 checkout，避免历史记录迁移。
   return {

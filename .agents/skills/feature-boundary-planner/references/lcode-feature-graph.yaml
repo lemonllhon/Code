@@ -520,6 +520,7 @@ nodes:
         协作新分支名称,
         工作集无感同步,
         新增项目成员,
+        指定成员工作树,
         新会话工作集选择,
         空工作集删除,
       ]
@@ -532,6 +533,8 @@ nodes:
         symbol: applyProjectMutation
       - file: packages/ui/src/WorkspaceSidebar/SidebarProjectEditor.tsx
         symbol: SidebarProjectEditor
+      - file: packages/ui/src/WorkspaceSidebar/ProjectMemberWorktreePicker.tsx
+        symbol: ProjectMemberWorktreePicker
       - file: packages/ui/src/WorkspaceSidebar/SidebarSectionEditor.tsx
         symbol: SidebarSectionEditor
       - file: packages/shared/src/projectContext.ts
@@ -556,6 +559,8 @@ nodes:
         symbol: executionSetRepositoryPlans
       - file: packages/services/src/project-execution-set/app/execution.ts
         symbol: resolveExecutionSetContext
+      - file: packages/services/src/project-execution-set/app/repositoryBinding.ts
+        symbol: readExecutionSetBinding
       - file: packages/ui/src/WorkspaceSidebar/ExecutionSetSidebarRow.tsx
         symbol: ExecutionSetSidebarRow
       - file: packages/ui/src/worktree/DraftExecutionSetPreparation.tsx
@@ -582,6 +587,7 @@ nodes:
       - "Trusted input admission journals additions and removals before active readiness checks. activeMemberIds owns the active projection; historical binding proofs and accepted input contexts remain fixed. Frozen input permits cover their original members. Pending resources participate in retry/archive/restore; retired directories are preserved without blocking execution or lifecycle."
       - "New-chat branchNames are separate from baseRefs, frozen per member/repository and passed to WorktreeService's existing name reservation. Same-repository members share one name; omitted names retain automatic naming."
       - "Archive requires stop proof and preserves its journal; restore reuses original bindings. Different target identities never fall back to local services."
+      - "Project member choices are saved by exact set ID. Repository common directory, source checkout and binding ID are verified separately. A reused tree retains its original owner and only the set's consumer is detached on archive or deletion. History-only recovery requires scope proof and never issues checkout permits."
       - "A new-chat workset choice reuses the scoped Host list and existing executionSetId admission. Archived sets remain in management but are omitted from new-chat choices. Sidebar creation only presets that mutable draft; first send freezes it. Selection never prepares bindings or writes project defaults. Explicit project IDs take precedence over overlapping member paths within the same environment."
       - "New-chat execution modes show the workset option only after the scoped list has a ready choice; empty/loading lists leave no disabled placeholder or empty hint. Menu instructions and project-source labels stay concise in both locales."
       - "Worktree management lists execution-set records independently of bindings. Capability-gated deleteEmpty only tombstones empty archived plans after scope, revision, session and owned-binding checks; no files or chats are deleted. Queries omit tombstones, events remove projections, and stale preparation cannot revive a deleted plan."

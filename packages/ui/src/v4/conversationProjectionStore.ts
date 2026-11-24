@@ -701,7 +701,10 @@ export class ConversationProjectionStore {
     this.clearRuntimeRecycleRetry();
     this.runtimeRecycleRetryAttempt = 0;
     return this.connect({
-      retryWorkflowExecution: Boolean(this.state.snapshot?.workflowOwnerUnavailable),
+      retryWorkflowExecution: Boolean(
+        this.state.snapshot?.workflowOwnerUnavailable ||
+        this.state.snapshot?.worktreeRecoveryRequired,
+      ),
     });
   }
 

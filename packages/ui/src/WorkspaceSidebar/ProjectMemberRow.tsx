@@ -36,6 +36,7 @@ export function ProjectMemberRow({
   onMoveUp,
   onMoveDown,
   onSetPrimary,
+  worktreeControl,
 }: {
   member: ProjectMember;
   primary: boolean;
@@ -52,6 +53,7 @@ export function ProjectMemberRow({
   onMoveUp?(): void;
   onMoveDown?(): void;
   onSetPrimary?(): void;
+  worktreeControl?: ReactNode;
 }) {
   const text = useProjectEditorText();
   const roleText = useProjectRoleText();
@@ -153,6 +155,7 @@ export function ProjectMemberRow({
           {error ? (
             <SidebarSourceReadError label={name} workspacePath={member.path} error={error} />
           ) : null}
+          {worktreeControl}
           {onMoveUp && onMoveDown ? (
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>

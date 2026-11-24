@@ -665,8 +665,11 @@ export function SessionPane({
   const [repairLease, setRepairLease] = useState<SessionLease | null>(null);
   const state = useConversationProjection(lease);
   const snapshot = state.snapshot;
-  const workflowOwnerBlocked =
-    snapshot?.sessionId === sessionId && snapshot.workflowOwnerUnavailable !== undefined;
+  const worktreeRecoveryRequired =
+    snapshot?.sessionId === sessionId ? snapshot.worktreeRecoveryRequired : undefined;
+  const executionRecoveryBlocked =
+    Boolean(worktreeRecoveryRequired) ||
+    (snapshot?.sessionId === sessionId && snapshot.workflowOwnerUnavailable !== undefined);
   const petActivity = useMemo(
     () => currentSessionPetSummary(sessionId, { status: state.status, snapshot }),
     [sessionId, state.status, snapshot],
@@ -3226,17 +3229,17 @@ export function SessionPane({
       onOpenWorkflowWorkspace: onOpenWorkflowWorkspace ? handleOpenWorkflowWorkspace : undefined,
       onOpenWorkflowArtifact: onOpenWorkflowArtifact ? handleOpenWorkflowArtifact : undefined,
       onCancelBackgroundWork:
-        readOnly || workflowOwnerBlocked ? undefined : handleCancelBackgroundWork,
+        readOnly || executionRecoveryBlocked ? undefined : handleCancelBackgroundWork,
       // Resume 进入会话上下文的唯一供给点；灰度与只读两道门都在 resolveWorkflowResumeHandler 里，
       // 断在这里等于工具卡页脚与摘要卡的按钮一起消失。
       onResumeWorkflowRun: resolveWorkflowResumeHandler({
-        readOnly: readOnly || workflowOwnerBlocked,
+        readOnly: readOnly || executionRecoveryBlocked,
         dynamicWorkflowEnabled,
         handler: handleResumeWorkflowRun,
       }),
       onAmendWorkflowRunSettings: sessionId
         ? resolveWorkflowResumeHandler({
-            readOnly: readOnly || workflowOwnerBlocked,
+            readOnly: readOnly || executionRecoveryBlocked,
             dynamicWorkflowEnabled,
             handler: handleAmendWorkflowRunSettings,
           })
@@ -3263,7 +3266,7 @@ export function SessionPane({
       fetchFileChanges: handleFetchFileChanges,
       previewFileRewind: workspaceFileRewindEnabled ? handlePreviewFileRewind : undefined,
       applyFileRewind:
-        workspaceFileRewindEnabled && !workflowOwnerBlocked ? handleApplyFileRewind : undefined,
+        workspaceFileRewindEnabled && !executionRecoveryBlocked ? handleApplyFileRewind : undefined,
       readAttachment: attachmentRead,
       readAttachmentRange: attachmentReadRange,
     }),
@@ -3305,7 +3308,7 @@ export function SessionPane({
       onOpenWorkflowArtifact,
       handleOpenWorkflowArtifact,
       readOnly,
-      workflowOwnerBlocked,
+      executionRecoveryBlocked,
       handleCancelBackgroundWork,
       dynamicWorkflowEnabled,
       handleResumeWorkflowRun,
@@ -4883,7 +4886,7 @@ export function SessionPane({
   // retry 的产品裁决属于行级权威投影。这里仅提供命令能力，入口是否展示
   // 完全读取 row.actions.canRetry，禁止再用 pane phase 形成第二套 guard。
   const retryActionsEnabled =
-    !readOnly && !workflowOwnerBlocked && !selectionSideChat && Boolean(sessionId);
+    !readOnly && !executionRecoveryBlocked && !selectionSideChat && Boolean(sessionId);
   // fork 可用性完全由 row.actions.canFork（CLI stable resolver 投影）裁决；pane 只提供命令回调。
   const forkActionsEnabled = retryActionsEnabled;
   // editUserQuery 已由 command 层防御 latest real user query，并在 running
@@ -5608,7 +5611,7 @@ export function SessionPane({
       sessionReferenceTargetSessionId={effectiveSessionId}
       disabled={
         connecting ||
-        workflowOwnerBlocked ||
+        executionRecoveryBlocked ||
         draftRuntimeRebuilding ||
         queueEditActiveForCurrentComposer
       }
@@ -6015,9 +6018,22 @@ export function SessionPane({
           </div>
         ) : null}
 
-        {workflowOwnerBlocked && !errored ? (
+        {executionRecoveryBlocked && !errored ? (
           <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-ui-base">
-            <p role="status">{intl.formatMessage({ id: "chat.workflowOwnerUnavailable" })}</p>
+            <div role="status" className="min-w-0">
+              <p>
+                {intl.formatMessage({
+                  id: worktreeRecoveryRequired
+                    ? "chat.worktreeRecoveryRequired"
+                    : "chat.workflowOwnerUnavailable",
+                })}
+              </p>
+              {worktreeRecoveryRequired ? (
+                <p className="break-words text-ui-sm text-foreground-subtle">
+                  {worktreeRecoveryRequired}
+                </p>
+              ) : null}
+            </div>
             <Button
               type="button"
               size="sm"
@@ -6025,7 +6041,11 @@ export function SessionPane({
               disabled={connecting}
               onClick={handleRetrySubscribe}
             >
-              {intl.formatMessage({ id: "chat.retryWorkflowOwner" })}
+              {intl.formatMessage({
+                id: worktreeRecoveryRequired
+                  ? "chat.retryWorktreeRecovery"
+                  : "chat.retryWorkflowOwner",
+              })}
             </Button>
           </div>
         ) : null}

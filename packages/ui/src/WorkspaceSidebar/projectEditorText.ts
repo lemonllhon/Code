@@ -13,6 +13,18 @@ const labels = {
   setPrimary: ["设为主文件夹", "Set as primary"],
   reorder: ["拖拽排序（也可按空格和方向键）", "Reorder (or use Space and arrow keys)"],
   move: ["调整顺序", "Change order"],
+  memberTreeChoose: ["选择工作树或基线", "Choose worktree or base"],
+  reuseMemberTree: ["复用已有工作树", "Reuse existing worktree"],
+  memberTreeBase: ["从分支新建工作树", "Create worktree from branch"],
+  memberTreeBranch: ["新分支名（可选）", "New branch name (optional)"],
+  memberTreeBranchInvalid: ["请输入有效的 Git 分支名。", "Enter a valid Git branch name."],
+  memberTreeHead: ["当前分支 HEAD", "Current branch HEAD"],
+  memberTreeDefault: ["恢复默认", "Use default"],
+  memberTreeWorkset: ["工作集", "Workset"],
+  memberTreeShared: [
+    "复用会共享工作树里的文件和未提交修改。",
+    "Reusing shares files and uncommitted changes.",
+  ],
   primaryFirstHint: ["主要目录始终排在第一行", "The primary folder stays first"],
   identityHint: [
     "此目录关联项目历史身份，不能在普通编辑中移除。可将其它目录设为主要。",

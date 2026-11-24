@@ -56,6 +56,7 @@ export interface ConversationResyncRequest {
 
 export interface ConversationTopicPublisherOptions {
   workflowOwnerUnavailable?: ConversationSnapshot["workflowOwnerUnavailable"];
+  worktreeRecoveryRequired?: ConversationSnapshot["worktreeRecoveryRequired"];
   /** CLI 时钟（frame.sentAt / clockOffset 估计源）。 */
   now?: () => number;
   /** 事件保留窗（条），默认 PROTOCOL_V4_LIMITS.eventRetentionPerSession。 */
@@ -109,7 +110,7 @@ export function createConversationTopicState(
     sessionId,
     logEpoch,
     topic: `conversation/${sessionId}`,
-    projection: new ProductProjection(sessionId, logEpoch, options.workflowOwnerUnavailable),
+    projection: new ProductProjection(sessionId, logEpoch, options),
     now: options.now ?? Date.now,
     retention: options.retention ?? PROTOCOL_V4_LIMITS.eventRetentionPerSession,
     subscriberBufferMaxOps: nonNegativeHardBound(

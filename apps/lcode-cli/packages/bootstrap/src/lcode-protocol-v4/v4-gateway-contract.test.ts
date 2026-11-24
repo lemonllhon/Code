@@ -37,6 +37,50 @@ const subscribeParams = {
 };
 
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
+  test(`${clientMode}: blocked workset opens history, guards commands, and retries explicitly`, async (t) => {
+    const workspace = { workspacePath: "/fixture", workspaceKey: "/fixture" };
+    let available = false;
+    let active = false;
+    let attempts = 0;
+    const { gateway } = fixture({
+      sessionExists: () => active,
+      validateConversationReadScope: async (_id, target) => {
+        if (target.workspacePath !== workspace.workspacePath) throw new Error("workspaceMismatch");
+      },
+      loadPersistedEvents: async () => ({ events: [event(1)], synthesized: true }),
+      resumePersistedSession: async () => {
+        attempts++;
+        if (!available) return { status: "observed", worktreeRecoveryRequired: "The member checkout is missing." };
+        active = true;
+        return { status: "resumed" };
+      },
+    });
+    t.after(() => gateway.dispose());
+    const params = { ...subscribeParams, clientMode, workspace };
+    const reply = await gateway.subscribe(params);
+    assert.equal(reply.initialFrame?.payload.kind, "snapshot");
+    const { snapshot } = reply.initialFrame.payload;
+    assert.equal(snapshot.worktreeRecoveryRequired, "The member checkout is missing.");
+    assert.equal(snapshot.meta.title, "Title 1");
+    await assert.rejects(gateway.subscribe({ ...params, workspace: { workspacePath: "/other", workspaceKey: "/other" } }), /workspaceMismatch/);
+    const blocked = await gateway.handleCommand({
+      commandId: "blocked",
+      clientId: "fixture",
+      sessionId: "session-one",
+      type: "sendText",
+      issuedAt: 1_000,
+      payload: { text: "continue" },
+    });
+    assert.equal(blocked.reasonCode, "guard.worktreeRecoveryRequired");
+    available = true;
+    await gateway.subscribe({ ...params, connectionId: "passive" });
+    assert.equal(attempts, 1);
+    const restored = await gateway.subscribe({ ...params, connectionId: "retry", retryWorkflowExecution: true });
+    assert.equal(restored.initialFrame?.payload.kind, "snapshot");
+    assert.equal(restored.initialFrame.payload.snapshot.worktreeRecoveryRequired, undefined);
+    assert.equal(attempts, 2);
+  });
+
   test(`${clientMode}: history is readable before one explicit scoped send activates it`, async () => {
     const workspace = { workspacePath: "/fixture", workspaceKey: "fixture" };
     const modelSelection = { providerId: "demo-api", modelId: "demo" };

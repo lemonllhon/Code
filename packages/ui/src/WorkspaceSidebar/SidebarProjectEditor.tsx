@@ -225,6 +225,7 @@ export function SidebarProjectEditor({ target }: { target: SidebarProjectEditorT
                         onSetPrimary={editor.setPrimaryMember}
                         onReorder={editor.reorderMembers}
                         showMoveActions
+                        worktreeChoices={{ ...target, projectId: draft.id }}
                         onChange={(next) =>
                           setMembers(
                             (draft.members ?? []).map((member) =>

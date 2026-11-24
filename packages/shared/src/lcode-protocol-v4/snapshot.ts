@@ -501,6 +501,7 @@ export type WorkspaceHookAdmissionSnapshotState = z.infer<typeof workspaceHookAd
 
 export const conversationSnapshotSchema = z.object({
   workflowOwnerUnavailable: z.enum(["owner_active", "owner_unknown", "owner_changed"]).optional(),
+  worktreeRecoveryRequired: z.string().min(1).max(4096).optional(),
   /** 固定执行位置；项目归属仍使用 sessions-index 的 workspaceId。 */
   executionWorkspace: lcodeWorkspaceRefSchema.optional(),
   protocolVersion: z.literal(1),

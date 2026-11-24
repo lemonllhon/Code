@@ -380,7 +380,7 @@ export function useProjectEditor(target: SidebarProjectEditorTarget, onSaved: ()
         if (!source) throw new Error("Remote device is disconnected");
         if ((await source.fileService.stat({ path: member.path })).type !== "directory")
           throw new Error("Not a directory");
-        return addMember({ ...member, id: crypto.randomUUID() });
+        return addMember({ ...member, worktreeChoices: undefined, id: crypto.randomUUID() });
       } catch (failure) {
         setError(failure instanceof Error ? failure.message : String(failure));
         return false;

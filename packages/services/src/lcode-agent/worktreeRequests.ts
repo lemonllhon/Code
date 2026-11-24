@@ -216,7 +216,8 @@ export async function handleWorktreeRequest(
       throw new Error("Collaboration execution sets are unavailable on this Host");
     const request = executionSetResolveExecutionParamsSchema.parse(params);
     requireScope(request);
-    return executionSets.resolveContext(request);
+    const { reference, context } = await executionSets.resolveContext(request);
+    return { reference, context };
   }
   if (method === "worktree/prepareExecution") {
     const request = worktreePrepareExecutionParamsSchema.parse(params);
@@ -280,9 +281,11 @@ export async function handleWorktreeRequest(
       const current = await executionSets.resolveContext({ ...target, metadataOnly: true });
       if (
         !isExecutionSetReferenceExtension(request.executionSetRef, current.reference) ||
-        ![...current.reference.bindings, ...current.context.members].some((binding) =>
-          sameScope(request, binding),
-        )
+        ![
+          ...current.reference.bindings,
+          ...current.context.members,
+          ...(current.historicalScopes ?? []),
+        ].some((binding) => sameScope(request, binding))
       )
         throw new Error("Execution set checkout reference has changed");
       try {

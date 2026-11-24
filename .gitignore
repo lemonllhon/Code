@@ -136,6 +136,7 @@ nul
 !/packages/web/test/sidebar-context-menu-review.test.mjs
 !/packages/web/test/sidebar-project-owners.test.mjs
 !/packages/web/test/sidebar-execution-set-sync.test.mjs
+!/packages/web/test/project-member-worktree.test.mjs
 !/packages/web/test/sidebar-member-reuse.test.mjs
 !/packages/web/test/sidebar-sorting.test.mjs
 !/packages/web/test/sidebar-child-sorting.test.mjs
@@ -149,6 +150,7 @@ nul
 !/packages/web/test/fixtures/
 /packages/web/test/fixtures/*
 !/packages/web/test/fixtures/sidebar-member-reuse-fixture.ts
+!/packages/web/test/fixtures/project-member-worktree-service.ts
 !/packages/web/test/fixtures/browser-guest-probe.html
 !/packages/web/test/fixtures/mcp-version-probe.html
 !/packages/web/test/fixtures/mcp-version-probe.tsx

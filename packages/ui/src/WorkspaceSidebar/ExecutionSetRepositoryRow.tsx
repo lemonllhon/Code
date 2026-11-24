@@ -38,16 +38,20 @@ export function ExecutionSetRepositoryRow({
   const { copyAbsolutePath } = useFileContextActions();
   const binding = view?.binding,
     error = view?.error || repository.error || binding?.error || view?.integration?.error;
+  const borrowed = repository.worktreeChoice?.kind === "reuse";
+  const ownership = text(borrowed ? "worksetReusedWorktree" : "ownedBySet");
   const name =
     repository.repositoryRoot.split(/[\\/]/).filter(Boolean).at(-1) || repository.repositoryRoot;
   const scope = {
     localProjectId: entry.snapshot.projectContext.projectId,
-    workspacePath: repository.repositoryRoot,
+    workspacePath: binding?.originalWorkspacePath ?? repository.repositoryRoot,
     workspaceIdentity: entry.origin.workspaceIdentity
-      ? (replaceRemoteWorkspaceIdentityPath(
+      ? (binding?.originalWorkspaceIdentity ??
+        replaceRemoteWorkspaceIdentityPath(
           entry.origin.workspaceIdentity,
           repository.repositoryRoot,
-        ) ?? undefined)
+        ) ??
+        undefined)
       : undefined,
   };
   const open = () => {
@@ -81,6 +85,10 @@ export function ExecutionSetRepositoryRow({
             <span className="block truncate text-ui-sm">{name}</span>
             <span className="block truncate font-mono text-ui-xs text-foreground-subtlest">
               {binding?.branch ?? repository.baseRef}
+              {" · "}
+              <span className="font-sans">
+                {text(borrowed ? "worksetReusedWorktree" : "worksetCreatedWorktree")}
+              </span>
             </span>
             {view ? <ExecutionSetIntegrationStatus view={view} /> : null}
           </button>
@@ -98,7 +106,7 @@ export function ExecutionSetRepositoryRow({
             className="size-6 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
             disabled={!binding || !available}
             aria-label={text("manage")}
-            title={text("ownedBySet")}
+            title={ownership}
             onClick={() => binding && openSettings({ ...scope, bindingId: binding.id })}
           >
             <Settings2 className="size-3.5" />
@@ -124,13 +132,13 @@ export function ExecutionSetRepositoryRow({
         </ContextMenuItem>
         <ContextMenuItem
           disabled={!binding || !available}
-          title={text("ownedBySet")}
+          title={ownership}
           onSelect={() => binding && openSettings({ ...scope, bindingId: binding.id })}
         >
           <Settings2 className="size-3.5" />
           {text("manage")}
         </ContextMenuItem>
-        <ContextMenuItem disabled>{text("ownedBySet")}</ContextMenuItem>
+        <ContextMenuItem disabled>{ownership}</ContextMenuItem>
         {onDelete ? (
           <ContextMenuItem variant="destructive" onSelect={onDelete}>
             <Trash2 className="size-3.5" />

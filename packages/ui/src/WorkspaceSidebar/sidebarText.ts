@@ -114,6 +114,8 @@ const labels = {
     "此工作树由协作工作集管理，请统一归档、恢复或删除整个工作集。",
     "Archive, restore or delete this worktree through its collaboration set.",
   ],
+  worksetReusedWorktree: ["复用已有工作树", "Reuses an existing worktree"],
+  worksetCreatedWorktree: ["工作集新建", "Created by the workset"],
   executionSetStatus_ready: ["就绪", "Ready"],
   executionSetStatus_failed: ["准备失败", "Preparation failed"],
   executionSetStatus_preflighting: ["校验目录", "Checking directories"],

@@ -41,10 +41,9 @@ export interface ConversationRehydrateOptions {
   logEpoch?: string;
   onPayloadTooLarge?: (error: ProjectionPayloadTooLargeError) => void;
   preserveReservation?: (reservation: TopicFrameReservation<ConversationTopicFrame>) => boolean;
-  workflowOwner?: {
+  recovery?: {
     logEpoch: string;
-    unavailable: ConversationSnapshot["workflowOwnerUnavailable"];
-  };
+  } & Pick<ConversationSnapshot, "workflowOwnerUnavailable" | "worktreeRecoveryRequired">;
 }
 
 /**
@@ -75,15 +74,15 @@ export function rehydrate(
   // 重放不能先清空当前 projection/log/subscription delivery，再逐条 replay：
   // 任一普通 reducer 异常都会把 topic 留在半重放状态。候选 publisher 不承接订阅，
   // 完整 replay（含 logical size 校验）成功后才一次 adopt 权威数据面。
-  const logEpoch = options.workflowOwner?.logEpoch ?? options.logEpoch ?? state.logEpoch;
+  const logEpoch = options.recovery?.logEpoch ?? options.logEpoch ?? state.logEpoch;
+  const blockers = options.recovery ?? state.projection.getSnapshot();
   const candidateOptions = {
     now: state.now,
     retention: state.retention,
     subscriberBufferMaxOps: state.subscriberBufferMaxOps,
     subscriberBufferMaxBytes: state.subscriberBufferMaxBytes,
-    workflowOwnerUnavailable: options.workflowOwner
-      ? options.workflowOwner.unavailable
-      : state.projection.getSnapshot().workflowOwnerUnavailable,
+    workflowOwnerUnavailable: blockers.workflowOwnerUnavailable,
+    worktreeRecoveryRequired: blockers.worktreeRecoveryRequired,
   };
   let candidate = createConversationTopicState(state.sessionId, logEpoch, candidateOptions);
   const usedBatchHydration = tryBatchHydration(candidate, events);

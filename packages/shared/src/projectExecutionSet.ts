@@ -1,9 +1,16 @@
 import { replaceRemoteWorkspaceIdentityPath } from "./remote-workspace-identity.js";
 import { z } from "zod";
 import { projectContextSnapshotSchema } from "./projectContext.js";
+import { projectMemberWorktreeChoiceSchema } from "./projectDefinitions.js";
 import { worktreeBranchNameSchema, worktreeBranchNamesSchema } from "./worktreeCreation.js";
 const text = z.string().trim().min(1).max(32768);
 const id = z.string().regex(/^[a-f0-9]{32}$/);
+// 活动成员仍受项目上限约束。重新绑定同一成员也需要保留旧绑定，供冻结输入与冷恢复核验。
+export const MAX_EXECUTION_SET_BINDING_HISTORY = 200;
+export const executionSetRecoveryFaultSchema = z.strictObject({
+  reasonCode: z.literal("guard.worktreeRecoveryRequired"),
+  message: z.string().min(1).max(4096),
+});
 export const executionSetScopeSchema = z.strictObject({
   workspacePath: text,
   workspaceIdentity: text.optional(),
@@ -25,7 +32,7 @@ export const executionSetRefSchema = z.strictObject({
       }),
     )
     .min(1)
-    .max(20),
+    .max(MAX_EXECUTION_SET_BINDING_HISTORY),
 });
 export type ExecutionSetRef = z.infer<typeof executionSetRefSchema>;
 /** 扩展只可追加 binding；历史会话引用不能授权替换路径或跨项目/设备访问。 */
@@ -63,6 +70,8 @@ export const executionSetRepositorySchema = z.strictObject({
   memberIds: z.array(text).min(1).max(20),
   status: z.enum(["planned", "preparing", "ready", "failed", "archived"]),
   bindingId: id.optional(),
+  worktreeChoice: projectMemberWorktreeChoiceSchema.optional(),
+  reuseSourcePath: text.optional(),
   checkoutCreated: z.boolean().optional(),
   environmentStatus: z
     .enum([
@@ -98,7 +107,7 @@ export const executionSetSnapshotSchema = z
       "archived",
       "restoring",
     ]),
-    repositories: z.array(executionSetRepositorySchema).max(20),
+    repositories: z.array(executionSetRepositorySchema).max(MAX_EXECUTION_SET_BINDING_HISTORY),
     activeMemberIds: z.array(text).min(1).max(20).optional(),
     projectUpdate: z
       .strictObject({
@@ -187,8 +196,15 @@ export function executionSetRepositoryPlans(snapshot: ExecutionSetSnapshot) {
   return executionSetResourcePlans(snapshot).filter((repository) =>
     repository.memberIds.some(
       (id) =>
-        active.includes(id) ||
-        snapshot.projectUpdate?.projectContext.members.some((member) => member.memberId === id),
+        (active.includes(id) &&
+          snapshot.projectContext.members.some(
+            (member) =>
+              member.memberId === id &&
+              (!member.repositoryId || member.repositoryId === repository.id),
+          )) ||
+        snapshot.projectUpdate?.repositories.some(
+          (candidate) => candidate.id === repository.id && candidate.memberIds.includes(id),
+        ),
     ),
   );
 }

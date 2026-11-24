@@ -34,7 +34,11 @@ export interface ProjectExecutionSetHostActions {
   ): Promise<ExecutionSetRef>;
   resolveContext(
     request: WorktreeScope & { executionSetId: string; sessionId: string; metadataOnly?: true },
-  ): Promise<{ reference: ExecutionSetRef; context: ProjectContextSnapshot }>;
+  ): Promise<{
+    reference: ExecutionSetRef;
+    context: ProjectContextSnapshot;
+    historicalScopes?: WorktreeScope[];
+  }>;
   acquireExecution(
     request: WorktreeScope & {
       executionSetId: string;

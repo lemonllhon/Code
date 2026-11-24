@@ -19,6 +19,7 @@ export type ColdSessionResumeOutcome =
       status: "observed";
       persistedMessages?: MessageWithParts[];
       workflowOwnerUnavailable?: ConversationSnapshot["workflowOwnerUnavailable"];
+      worktreeRecoveryRequired?: ConversationSnapshot["worktreeRecoveryRequired"];
     }
   | { status: "notFound" };
 type ReadyResumeOutcome = Exclude<ColdSessionResumeOutcome, { status: "notFound" }>;

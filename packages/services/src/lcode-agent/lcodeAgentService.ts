@@ -29,6 +29,7 @@ import { createWorktreeClientLeases } from "./worktreeClientLeases.js";
 import { sameRuntimeWorkspacePath } from "./runtimeEnvironmentAuthorization.js";
 import {
   authorizeProjectContextRequest,
+  ExecutionSetRecoveryRequiredError,
   materializeProjectContext,
 } from "./projectContextScope.js";
 import { isOwnedCheckoutScope } from "../process/ownedCheckoutScope.js";
@@ -2442,6 +2443,9 @@ export function createLCodeAgentService(
                   await client.respondError(request.id, {
                     code: -32603,
                     message: error instanceof Error ? error.message : String(error),
+                    ...(error instanceof ExecutionSetRecoveryRequiredError
+                      ? { data: error.data }
+                      : {}),
                   });
                   return;
                 }
@@ -5123,6 +5127,7 @@ export function createLCodeAgentService(
         await pending.client.respondError(pending.protocolRequestId, {
           code: -32603,
           message: error instanceof Error ? error.message : String(error),
+          ...(error instanceof ExecutionSetRecoveryRequiredError ? { data: error.data } : {}),
         });
         return;
       }

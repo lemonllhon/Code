@@ -1,6 +1,6 @@
 import { useRemoteProjectDevices } from "@/hooks/useRemoteProjectDevices.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { FolderPlus, Folders, GitBranch, LoaderCircle, Monitor } from "lucide-react";
 import {
   DndContext,
@@ -18,6 +18,8 @@ import {
 import {
   isSameLocalProjectPath,
   LOCAL_PROJECT_SOURCE_FOLDER_MAX_COUNT,
+  projectMemberIsInOrigin,
+  projectMemberWorkspaceIdentity,
   type ProjectMember,
 } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
@@ -25,6 +27,16 @@ import { cn } from "@/components/lib/utils.js";
 import { ProjectSortableMember } from "./ProjectSortableMember.js";
 import { useProjectEditorText } from "./projectEditorText.js";
 import { ProjectFolderHint } from "./ProjectFolderHint.js";
+import { useProjectWorksetTargets } from "@/hooks/useProjectWorktreeChoices.js";
+import { ServiceProvider } from "@/hooks/useServices.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select.js";
+import { ProjectMemberWorktreePicker } from "./ProjectMemberWorktreePicker.js";
 
 export function ProjectSourceFolders({
   members,
@@ -49,6 +61,7 @@ export function ProjectSourceFolders({
   onRemove,
   showMoveActions = false,
   onReorder,
+  worktreeChoices,
 }: {
   members: ProjectMember[];
   primaryPath?: string;
@@ -73,10 +86,29 @@ export function ProjectSourceFolders({
   onRemove(id: string): void;
   showMoveActions?: boolean;
   onReorder?(activeId: string, overId: string): void;
+  worktreeChoices?: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    remoteSessionId?: string;
+    projectId: string;
+    executionSetId?: string;
+  };
 }) {
   const text = useProjectEditorText();
   const devices = useRemoteProjectDevices();
   const { locale } = useLCodeIntl();
+  const targets = useProjectWorksetTargets(
+    worktreeChoices?.workspacePath ?? "",
+    worktreeChoices?.workspaceIdentity,
+    worktreeChoices?.projectId ?? "",
+    worktreeChoices?.remoteSessionId,
+  );
+  const [selectedSet, setSelectedSet] = useState(worktreeChoices?.executionSetId);
+  const setId = targets.sets.some(({ id }) => id === selectedSet)
+    ? selectedSet
+    : !selectedSet && targets.sets.length === 1
+      ? targets.sets[0]?.id
+      : undefined;
   const listRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // 设为主要会把原行移到首位；提交后显式显示新首行，不能让滚动锚定把标记留在视口外。
@@ -156,6 +188,27 @@ export function ProjectSourceFolders({
           ) : null}
         </div>
       </div>
+      {targets.sets.length > 1 || (targets.sets.length > 0 && !setId) ? (
+        <div className="flex justify-end">
+          <Select value={setId ?? ""} onValueChange={setSelectedSet} disabled={disabled}>
+            <SelectTrigger size="sm" className="max-w-full" aria-label={text("memberTreeWorkset")}>
+              <SelectValue placeholder={text("memberTreeWorkset")} />
+            </SelectTrigger>
+            <SelectContent align="end">
+              {targets.sets.map((set) => (
+                <SelectItem key={set.id} value={set.id}>
+                  {set.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
+      {targets.error ? (
+        <p role="alert" className="break-words text-ui-sm">
+          {targets.error}
+        </p>
+      ) : null}
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -208,6 +261,33 @@ export function ProjectSourceFolders({
                   ready={ready}
                   error={errors?.[member.id] ?? errors?.[member.path]}
                   onChange={onChange}
+                  worktreeControl={
+                    setId &&
+                    worktreeChoices &&
+                    projectMemberIsInOrigin(member, worktreeChoices.workspaceIdentity) ? (
+                      <ServiceProvider services={targets.services}>
+                        <ProjectMemberWorktreePicker
+                          key={setId}
+                          path={member.path}
+                          identity={projectMemberWorkspaceIdentity(
+                            member,
+                            worktreeChoices.workspaceIdentity,
+                          )}
+                          value={member.worktreeChoices?.[setId]}
+                          disabled={disabled}
+                          onChange={(choice) => {
+                            const choices = { ...member.worktreeChoices };
+                            if (choice) choices[setId] = choice;
+                            else delete choices[setId];
+                            onChange({
+                              ...member,
+                              worktreeChoices: Object.keys(choices).length ? choices : undefined,
+                            });
+                          }}
+                        />
+                      </ServiceProvider>
+                    ) : undefined
+                  }
                   onRemove={() => onRemove(member.id)}
                   // 中文依据：编辑排序只改变显示顺序。箭头和拖拽共用成员 ID，避免从索引反推主要目录。
                   onMoveUp={

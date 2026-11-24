@@ -1,5 +1,6 @@
 import {
   executionSetPrepareRequestSchema,
+  executionSetRepositoryPlans,
   projectContextSnapshotSchema,
   resolveWorkspaceKey,
   type ExecutionSetSnapshot,
@@ -9,7 +10,8 @@ import type { ExecutionSetPorts } from "./ports.js";
 import { createExecutionSetPreparation } from "./preparation.js";
 import { resolveExecutionSetContext } from "./execution.js";
 import { executionSetOwner, executionSetMemberScope } from "../domain/identity.js";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { relative, resolve } from "node:path";
+import { readExecutionSetBinding } from "./repositoryBinding.js";
 
 /** 调用方持有工作集锁；候选进度先落盘，全部就绪才替换已发布范围。 */
 export async function synchronizeExecutionSetProject(
@@ -50,7 +52,9 @@ export async function synchronizeExecutionSetProject(
     ) {
       let allocated = false;
       for (const repo of snapshot.projectUpdate.repositories.filter(
-        (repo) => !snapshot.repositories.some((old) => old.id === repo.id),
+        (repo) =>
+          repo.worktreeChoice?.kind !== "reuse" &&
+          !snapshot.repositories.some((old) => old.id === repo.id),
       ))
         if (
           repo.bindingId ||
@@ -61,8 +65,34 @@ export async function synchronizeExecutionSetProject(
           }))
         )
           allocated = true;
-      if (!allocated)
+      if (!allocated) {
+        for (const repo of snapshot.projectUpdate.repositories) {
+          if (
+            repo.worktreeChoice?.kind !== "reuse" ||
+            !repo.bindingId ||
+            snapshot.repositories.some((old) => old.id === repo.id)
+          )
+            continue;
+          const binding = await readExecutionSetBinding(ports, snapshot, repo, true);
+          if (
+            binding?.consumers?.some(
+              ({ owner }) =>
+                owner.kind === "executionSet" &&
+                owner.executionSetId === snapshot.id &&
+                owner.repositoryId === repo.id,
+            )
+          ) {
+            const operationId = `replace-project-update:${latest.revision}`;
+            await ports.worktrees.detachBindingConsumer({
+              bindingId: binding.id,
+              owner: executionSetOwner(snapshot.id, repo.id),
+              operationId,
+              stopReceipt: { stopped: true, operationId },
+            });
+          }
+        }
         snapshot = await save({ ...snapshot, projectUpdate: undefined, error: undefined });
+      }
     }
     let update = snapshot.projectUpdate;
     if (!update) {
@@ -85,7 +115,7 @@ export async function synchronizeExecutionSetProject(
       update = {
         projectContext,
         repositories: structuredClone(
-          snapshot.repositories.filter((repo) =>
+          executionSetRepositoryPlans(snapshot).filter((repo) =>
             repo.memberIds.some((id) => latest.members.some((member) => member.memberId === id)),
           ),
         ),
@@ -118,17 +148,6 @@ export async function synchronizeExecutionSetProject(
       Boolean(update.preflightFailure) ||
       Boolean(update.preflightFailures?.length);
     const active = update.projectContext.members;
-    const known = new Set([
-      ...active.map((member) => member.memberId),
-      ...snapshot.repositories
-        .filter((repo) =>
-          active.some((member) => {
-            const child = relative(repo.repositoryRoot, resolve(member.sourcePath));
-            return !isAbsolute(child) && child !== ".." && !child.startsWith(`..${sep}`);
-          }),
-        )
-        .map((repo) => repo.id),
-    ]);
     const candidate = await createExecutionSetPreparation(
       ports,
       persistCandidate,
@@ -140,19 +159,8 @@ export async function synchronizeExecutionSetProject(
         activeMemberIds: undefined,
         repositories: replan ? snapshot.repositories : update.repositories,
         // 原来的 main/tag 可能已前进；追加成员只复用冻结 commit，不能按旧符号重新选基线。
-        baseRefs: Object.fromEntries(
-          Object.entries({
-            ...snapshot.baseRefs,
-            ...Object.fromEntries(
-              snapshot.repositories.flatMap((repository) =>
-                [repository.id, ...repository.memberIds].map((id) => [id, repository.baseRef]),
-              ),
-            ),
-          }).filter(([id]) => known.has(id)),
-        ),
-        branchNames: Object.fromEntries(
-          Object.entries(snapshot.branchNames ?? {}).filter(([id]) => known.has(id)),
-        ),
+        baseRefs: undefined,
+        branchNames: undefined,
         projectUpdate: undefined,
         forkSource: undefined,
       },
@@ -167,7 +175,11 @@ export async function synchronizeExecutionSetProject(
       const resolved = await resolveExecutionSetContext(ports, candidate);
       // 同库新增目录还必须实际存在于原 checkout，不能把源目录中的新内容当成工作树内容。
       for (const member of resolved.context.members)
-        if (!current.members.some((old) => old.memberId === member.memberId)) {
+        if (
+          !snapshot.repositories.some(
+            (repo) => repo.id === member.repositoryId && repo.memberIds.includes(member.memberId),
+          )
+        ) {
           const info = await ports.worktrees.inspectOwnedRepository({
             workspacePath: member.workspacePath,
             workspaceIdentity: member.workspaceIdentity,
@@ -182,7 +194,15 @@ export async function synchronizeExecutionSetProject(
               `${member.workspacePath}: new project member escaped its worktree repository`,
             );
         }
-      for (const repository of candidate.repositories)
+      for (const repository of candidate.repositories) {
+        if (repository.worktreeChoice?.kind === "reuse") {
+          await ports.worktrees.attachBindingConsumer({
+            bindingId: repository.bindingId!,
+            owner: executionSetOwner(snapshot.id, repository.id),
+            operationId: `project-update:${candidate.projectContext.revision}`,
+          });
+          continue;
+        }
         for (const session of snapshot.sessions.filter(
           (session) =>
             session.status !== "released" &&
@@ -193,12 +213,18 @@ export async function synchronizeExecutionSetProject(
             owner: { kind: "session", sessionId: session.sessionId },
             operationId: session.operationId,
           });
+      }
       snapshot = await save({
         ...snapshot,
         projectContext: {
           ...candidate.projectContext,
           members: [
-            ...candidate.projectContext.members,
+            ...candidate.projectContext.members.map((member) => ({
+              ...member,
+              repositoryId: resolved.context.members.find(
+                (mapped) => mapped.memberId === member.memberId,
+              )?.repositoryId,
+            })),
             ...snapshot.projectContext.members.filter(
               (member) =>
                 !candidate.projectContext.members.some((next) => next.memberId === member.memberId),

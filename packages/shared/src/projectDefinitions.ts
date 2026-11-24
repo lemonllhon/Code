@@ -12,6 +12,26 @@ import {
   isSameLocalProjectPath,
   localProjectPathKey,
 } from "./localProjects.js";
+import { worktreeBranchNameSchema } from "./worktreeCreation.js";
+
+const worksetId = z.string().regex(/^[a-f0-9]{32}$/);
+export const projectMemberWorktreeChoiceSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("reuse"),
+    bindingId: worksetId,
+    sourcePath: z.string().trim().min(1).max(32768).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("create"),
+    baseRef: z.string().trim().min(1).max(4096),
+    branchName: worktreeBranchNameSchema.optional(),
+  }),
+]);
+export type ProjectMemberWorktreeChoice = z.infer<typeof projectMemberWorktreeChoiceSchema>;
+export const projectMemberWorktreeChoicesSchema = z.record(
+  worksetId,
+  projectMemberWorktreeChoiceSchema,
+);
 
 // 中文依据：自定义用途保存实际文字；保留旧 custom 值的读取兼容，不能继续用封闭枚举丢失用户输入。
 export const projectMemberRoleSchema = z.string().trim().max(80);
@@ -24,6 +44,7 @@ export const projectMemberSchema = z.strictObject({
   description: z.string().trim().max(PROJECT_MEMBER_PURPOSE_MAX_LENGTH).default(""),
   enabled: z.boolean().default(true),
   source: projectMemberSourceSchema.optional(),
+  worktreeChoices: projectMemberWorktreeChoicesSchema.optional(),
 });
 export type ProjectMember = z.infer<typeof projectMemberSchema>;
 export const projectMetadataShape = {

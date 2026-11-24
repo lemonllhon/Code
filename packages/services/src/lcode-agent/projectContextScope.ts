@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import {
   projectContextSnapshotSchema,
+  executionSetRecoveryFaultSchema,
   replaceRemoteWorkspaceIdentityPath,
   resolveWorkspaceKey,
   isExecutionSetReferenceExtension,
@@ -15,6 +16,21 @@ import {
   authorizeRuntimeBindingIdentity,
   sameRuntimeWorkspacePath,
 } from "./runtimeEnvironmentAuthorization.js";
+
+export class ExecutionSetRecoveryRequiredError extends Error {
+  readonly data;
+
+  constructor(cause: unknown) {
+    const message =
+      (cause instanceof Error ? cause.message : String(cause)).trim().slice(0, 4096) ||
+      "The collaboration worktrees are not ready.";
+    super(message, { cause });
+    this.data = executionSetRecoveryFaultSchema.parse({
+      reasonCode: "guard.worktreeRecoveryRequired",
+      message,
+    });
+  }
+}
 
 export async function authorizeProjectContextRequest(
   workspace: LCodeWorkspaceRef,
@@ -37,7 +53,11 @@ export async function authorizeProjectContextRequest(
     });
     if (
       !isExecutionSetReferenceExtension(workspace.executionSetRef, current.reference) ||
-      ![...current.reference.bindings, ...current.context.members].some(
+      ![
+        ...current.reference.bindings,
+        ...current.context.members,
+        ...(current.historicalScopes ?? []),
+      ].some(
         (binding) =>
           binding.workspacePath === workspace.workspacePath &&
           resolveWorkspaceKey(binding) === resolveWorkspaceKey(workspace),
@@ -80,20 +100,22 @@ export async function materializeProjectContext(
   if (workspace.executionSetRef) {
     if (!executionSets) throw new Error("Execution set context capability is unavailable");
     // 先同步最新成员并对账会话消费者；已恢复的工作集不能因旧会话处于 released 而在重新附着前失败。
-    await executionSets.attachSession({
+    const target = {
       ...workspace.executionSetRef.origin,
       executionSetId: workspace.executionSetRef.executionSetId,
       sessionId,
-      operationId: `project-admission:${sessionId}`,
-      ...(snapshot ? { projectContext: snapshot } : {}),
-    });
-    snapshot = (
-      await executionSets.resolveContext({
-        ...workspace.executionSetRef.origin,
-        executionSetId: workspace.executionSetRef.executionSetId,
-        sessionId,
-      })
-    ).context;
+    };
+    try {
+      await executionSets.attachSession({
+        ...target,
+        operationId: `project-admission:${sessionId}`,
+        ...(snapshot ? { projectContext: snapshot } : {}),
+      });
+      snapshot = (await executionSets.resolveContext(target)).context;
+    } catch (cause) {
+      // 这个入口已通过历史绑定授权。只标记执行恢复失败，CLI 仍独立验证历史读取范围。
+      throw new ExecutionSetRecoveryRequiredError(cause);
+    }
   }
   if (!snapshot) return null;
   const next = projectContextSnapshotSchema.parse(snapshot);

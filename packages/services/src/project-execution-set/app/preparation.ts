@@ -1,5 +1,6 @@
 import {
   executionSetPrepareRequestSchema,
+  MAX_EXECUTION_SET_BINDING_HISTORY,
   resolveWorkspaceKey,
   type ExecutionSetPrepareRequest,
   type ExecutionSetSnapshot,
@@ -7,6 +8,7 @@ import {
 import type { ExecutionSetPorts } from "./ports.js";
 import { executionSetMemberScope, executionSetOwner } from "../domain/identity.js";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { readExecutionSetBinding } from "./repositoryBinding.js";
 export function createExecutionSetPreparation(
   ports: ExecutionSetPorts,
   save: (snapshot: ExecutionSetSnapshot) => Promise<ExecutionSetSnapshot>,
@@ -26,7 +28,14 @@ export function createExecutionSetPreparation(
       const failures: NonNullable<ExecutionSetSnapshot["preflightFailures"]> = [];
       try {
         const repositories = new Map<string, ExecutionSetSnapshot["repositories"][number]>();
-        for (const member of snapshot.projectContext.members) {
+        const choiceFor = (member: (typeof snapshot.projectContext.members)[number]) =>
+          options?.replan && !snapshot.forkSource
+            ? member.worktreeChoices?.[snapshot.id]
+            : undefined;
+        const members = snapshot.projectContext.members.toSorted(
+          (a, b) => Number(Boolean(choiceFor(b))) - Number(Boolean(choiceFor(a))),
+        );
+        for (const member of members) {
           inspecting = member;
           try {
             const info = await worktrees.inspectOwnedRepository(
@@ -41,19 +50,35 @@ export function createExecutionSetPreparation(
             if (suffix === ".." || suffix.startsWith(`..${sep}`) || isAbsolute(suffix))
               throw new Error(`${member.sourcePath}: member is outside its repository source`);
             let repository = repositories.get(info.commonDirectory);
+            const choice = choiceFor(member);
             if (!repository) {
-              const id = store.key(
-                JSON.stringify([resolveWorkspaceKey(snapshot.origin), info.commonDirectory]),
+              // 中文依据：Git 公共目录相同只说明同库，不能用新 checkout 的路径读取旧绑定。
+              const sameRepository = snapshot.repositories.filter(
+                (repository) => repository.commonDirectory === info.commonDirectory,
               );
-              const baseRef = snapshot.baseRefs?.[id] ?? snapshot.baseRefs?.[member.memberId];
+              const frozen = sameRepository.find(
+                (repository) =>
+                  repository.repositoryRoot === info.root &&
+                  JSON.stringify(repository.worktreeChoice) === JSON.stringify(choice),
+              );
+              const id = store.key(
+                JSON.stringify([
+                  resolveWorkspaceKey(snapshot.origin),
+                  info.commonDirectory,
+                  ...(choice || sameRepository.some((entry) => entry.repositoryRoot !== info.root)
+                    ? [info.root, choice ?? null]
+                    : []),
+                ]),
+              );
+              const baseRef =
+                choice?.kind === "create"
+                  ? choice.baseRef
+                  : (snapshot.baseRefs?.[frozen?.id ?? id] ?? snapshot.baseRefs?.[member.memberId]);
               const source = snapshot.forkSource?.bindings.find(
-                (binding) => binding.repositoryId === id,
+                (binding) => binding.repositoryId === (member.repositoryId ?? id),
               );
               if (snapshot.forkSource && !source)
                 throw new Error(`${member.sourcePath}: fork source repository is missing`);
-              const frozen = snapshot.repositories.find(
-                (repository) => repository.commonDirectory === info.commonDirectory,
-              );
               const head =
                 frozen?.baseRef ??
                 (source
@@ -73,11 +98,19 @@ export function createExecutionSetPreparation(
                     : info.head);
               repository = {
                 ...(options?.preserveReady ? frozen : {}),
-                id,
+                // fork 的冻结成员携带父计划 ID，同组新 owner 可沿用它定位对应来源。
+                id: source?.repositoryId ?? frozen?.id ?? id,
                 repositoryRoot: info.root,
                 commonDirectory: info.commonDirectory,
                 baseRef: head,
-                branchName: frozen?.branchName ?? snapshot.branchNames?.[id],
+                branchName:
+                  choice?.kind === "create"
+                    ? choice.branchName
+                    : (frozen?.branchName ?? snapshot.branchNames?.[id]),
+                ...(choice ? { worktreeChoice: choice } : {}),
+                ...(choice?.kind === "reuse"
+                  ? { reuseSourcePath: choice.sourcePath ?? member.sourcePath }
+                  : {}),
                 memberIds: [],
                 status: options?.preserveReady && frozen?.status === "ready" ? "ready" : "planned",
               };
@@ -87,8 +120,13 @@ export function createExecutionSetPreparation(
               throw new Error(
                 `${member.sourcePath}: members of one repository must use the same source checkout`,
               );
-            const requestedBase =
-              snapshot.baseRefs?.[repository.id] ?? snapshot.baseRefs?.[member.memberId];
+            if (choice && JSON.stringify(repository.worktreeChoice) !== JSON.stringify(choice))
+              throw new Error(
+                `${member.sourcePath}: members of one repository must use one worktree choice`,
+              );
+            const requestedBase = repository.worktreeChoice
+              ? undefined
+              : (snapshot.baseRefs?.[repository.id] ?? snapshot.baseRefs?.[member.memberId]);
             if (
               requestedBase &&
               (
@@ -101,7 +139,7 @@ export function createExecutionSetPreparation(
               throw new Error(
                 `${member.sourcePath}: members of one repository must use one base commit`,
               );
-            if (suffix && !snapshot.forkSource)
+            if (suffix && !snapshot.forkSource && repository.worktreeChoice?.kind !== "reuse")
               await worktrees.inspectOwnedRepository({
                 ...executionSetMemberScope(snapshot, member.sourcePath),
                 baseRef: repository.baseRef,
@@ -145,6 +183,15 @@ export function createExecutionSetPreparation(
           throw new Error("A requested base ref does not belong to this execution set");
         if (Object.keys(snapshot.branchNames ?? {}).some((key) => !known.has(key)))
           throw new Error("A requested branch name does not belong to this execution set");
+        if (
+          new Set([
+            ...snapshot.repositories.map(({ id }) => id),
+            ...[...repositories.values()].map(({ id }) => id),
+          ]).size > MAX_EXECUTION_SET_BINDING_HISTORY
+        )
+          throw new Error(
+            "This workset has reached its historical binding limit. Create a new workset to continue.",
+          );
         snapshot = await save({
           ...snapshot,
           repositories: [...repositories.values()].sort((a, b) => a.id.localeCompare(b.id)),
@@ -178,8 +225,22 @@ export function createExecutionSetPreparation(
         const scope = executionSetMemberScope(snapshot, repository.repositoryRoot);
         try {
           const info = await worktrees.inspectOwnedRepository(scope);
-          if (info.commonDirectory !== repository.commonDirectory)
+          if (
+            info.commonDirectory !== repository.commonDirectory ||
+            relative(info.root, repository.repositoryRoot)
+          )
             throw new Error("Repository identity changed after planning");
+          if (repository.worktreeChoice?.kind === "reuse") {
+            const binding = await readExecutionSetBinding(ports, snapshot, repository);
+            if (!binding)
+              throw new Error(`${repository.repositoryRoot}: selected worktree is missing`);
+            repository.bindingId = binding.id;
+            repository.branchName = binding.branch;
+            repository.environmentStatus = binding.recovery?.environmentStatus;
+            repository.status = "ready";
+            repository.error = undefined;
+            continue;
+          }
           // 项目追加成员时原 binding 的创建指纹和文件必须保持原样，只读验证后复用。
           if (options?.preserveReady && repository.status === "ready") {
             const binding = await worktrees.getOwnedBinding({ ...scope, ownerRef });
@@ -211,7 +272,8 @@ export function createExecutionSetPreparation(
               ? {
                   forkSource: (() => {
                     const source = snapshot.forkSource!.bindings.find(
-                      (binding) => binding.repositoryId === repository.id,
+                      (binding) =>
+                        binding.repositoryId === (members[0]?.repositoryId ?? repository.id),
                     )!;
                     return {
                       workspacePath: source.workspacePath,

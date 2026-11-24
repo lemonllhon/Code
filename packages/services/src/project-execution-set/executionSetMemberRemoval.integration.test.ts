@@ -4,7 +4,42 @@ import { join } from "node:path";
 import test from "node:test";
 import { executionSetRepositoryPlans } from "@lcode/shared";
 import { createProjectExecutionSetService } from "./node.js";
+import { createExecutionSetStore } from "./adapters/store.js";
 import { setupProjectSync as setup } from "./adapters/projectSyncFixture.js";
+
+test("cold authorization can read binding proofs before reconciling an invalid removed member", async (t) => {
+  const f = await setup(t);
+  const [left, right] = f.repositories;
+  const original = await f.owner.resolveContext(f.target);
+  const store = createExecutionSetStore(f.options.dataDir);
+  const written = (await store.read(f.set.id))!;
+  await store.write({
+    ...written,
+    projectContext: {
+      ...written.projectContext,
+      members: written.projectContext.members.map((member) =>
+        member.sourcePath === right ? { ...member, sourcePath: join(f.root, "stale") } : member,
+      ),
+    },
+  });
+  const owner = createProjectExecutionSetService(f.options);
+  await assert.rejects(owner.resolveContext(f.target), /member moved outside/);
+  const proof = await owner.resolveContext({ ...f.target, metadataOnly: true });
+  assert.deepEqual(proof.reference, original.reference);
+  assert.deepEqual(
+    proof.context.members.map((member) => member.sourcePath),
+    [left],
+  );
+  await owner.attachSession({
+    ...f.target,
+    operationId: "cold",
+    projectContext: f.context([left!], 2),
+  });
+  assert.deepEqual(
+    (await owner.resolveContext(f.target)).context.members.map((m) => m.sourcePath),
+    [left],
+  );
+});
 
 test("deleted worktrees fail while selected, then retire without checking deleted sources or losing edits", async (t) => {
   const f = await setup(t);

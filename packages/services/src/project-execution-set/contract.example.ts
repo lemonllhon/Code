@@ -1,5 +1,14 @@
 import type { ProjectExecutionSetHostService } from "./contract.js";
 import type { ProjectContextSnapshot } from "@lcode/shared";
+export async function listWorksetsWithMemberChoices(
+  service: ProjectExecutionSetHostService,
+  projectContext: ProjectContextSnapshot,
+) {
+  if (!(await service.capabilities()).memberWorktreeChoices) return [];
+  return (await service.list(projectContext.origin)).filter(
+    (set) => set.status === "ready" && set.projectContext.projectId === projectContext.projectId,
+  );
+}
 export async function prepareCollaboration(
   service: ProjectExecutionSetHostService,
   projectContext: ProjectContextSnapshot,

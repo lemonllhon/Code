@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   findProjectDefinition,
   projectMemberRoleSchema,
+  projectMemberWorktreeChoicesSchema,
   PROJECT_MEMBER_PURPOSE_MAX_LENGTH,
   orderProjectMembers,
   type ProjectDefinition,
@@ -46,6 +47,7 @@ export const projectContextSnapshotSchema = z.strictObject({
         bindingId: z.string().min(1).optional(),
         repositoryId: z.string().min(1).optional(),
         source: projectMemberSourceSchema.optional(),
+        worktreeChoices: projectMemberWorktreeChoicesSchema.optional(),
       }),
     )
     .min(1)
@@ -158,6 +160,7 @@ export function projectContextForDefinition(
         sourcePath: member.path,
         workspacePath: member.path,
         ...(member.source ? { source: member.source } : {}),
+        ...(member.worktreeChoices ? { worktreeChoices: member.worktreeChoices } : {}),
         ...(projectMemberWorkspaceIdentity(member, origin.workspaceIdentity)
           ? { workspaceIdentity: projectMemberWorkspaceIdentity(member, origin.workspaceIdentity) }
           : {}),
@@ -172,14 +175,16 @@ export function formatProjectContextSnapshot(snapshot: ProjectContextSnapshot): 
       {
         ...snapshot,
         execution: { ...snapshot.execution, routeToken: undefined },
-        members: snapshot.members.map(({ routeToken: _capability, ...member }) => ({
-          ...member,
-          environment: member.source?.kind ?? (member.workspaceIdentity ? "remote" : "local"),
-          primary:
-            member.workspacePath === snapshot.execution.workspacePath &&
-            (member.workspaceIdentity?.trim() || member.workspacePath) ===
-              (snapshot.execution.workspaceIdentity?.trim() || snapshot.execution.workspacePath),
-        })),
+        members: snapshot.members.map(
+          ({ routeToken: _capability, worktreeChoices: _choices, ...member }) => ({
+            ...member,
+            environment: member.source?.kind ?? (member.workspaceIdentity ? "remote" : "local"),
+            primary:
+              member.workspacePath === snapshot.execution.workspacePath &&
+              (member.workspaceIdentity?.trim() || member.workspacePath) ===
+                (snapshot.execution.workspaceIdentity?.trim() || snapshot.execution.workspacePath),
+          }),
+        ),
       },
       null,
       2,

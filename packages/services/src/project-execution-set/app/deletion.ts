@@ -1,6 +1,7 @@
 import type { ExecutionSetSnapshot } from "@lcode/shared";
 import type { WorktreeBinding } from "../../worktree/contract.js";
 import type { ExecutionSetPorts } from "./ports.js";
+import { readExecutionSetBinding } from "./repositoryBinding.js";
 import {
   assertExecutionSetScope,
   executionSetMemberScope,
@@ -65,8 +66,25 @@ export async function deleteExecutionSet(
         snapshot = await save({ ...snapshot, deletion: { ...snapshot.deletion!, stopped: true } });
       }
       const bindings = new Map<string, WorktreeBinding>();
+      let hasBorrowedBinding = false;
       const plans = executionSetRepositories(snapshot);
       for (const plan of plans) {
+        if (plan.worktreeChoice?.kind === "reuse") {
+          // 只有候选收据中的复用 ID 可能已经登记消费者，失败的选择不能阻断删除。
+          if (!plan.bindingId) continue;
+          const binding = await readExecutionSetBinding(ports, snapshot, plan, true);
+          if (binding && binding.status !== "deleted") {
+            const operationId = input.operationId;
+            await ports.worktrees.detachBindingConsumer({
+              bindingId: binding.id,
+              owner: executionSetOwner(snapshot.id, plan.id),
+              operationId,
+              stopReceipt: { stopped: true, operationId },
+            });
+          }
+          hasBorrowedBinding = true;
+          continue;
+        }
         // ACK 丢失或 checkout 被用户手动删除时，以稳定 owner 读取元数据，不能用目录存在性代替删除对账。
         const binding = await ports.worktrees.getOwnedBinding({
           ...executionSetMemberScope(snapshot, plan.repositoryRoot),
@@ -110,7 +128,11 @@ export async function deleteExecutionSet(
           discard: { branch: binding.branch, checkoutPath: binding.checkoutPath },
         });
       }
-      if ((snapshot.sessions.length || snapshot.archiveSessionIds?.length) && !bindings.size)
+      if (
+        (snapshot.sessions.length || snapshot.archiveSessionIds?.length) &&
+        !bindings.size &&
+        !hasBorrowedBinding
+      )
         throw new Error(
           "Execution set session bindings are missing; cannot prove permanent cleanup",
         );

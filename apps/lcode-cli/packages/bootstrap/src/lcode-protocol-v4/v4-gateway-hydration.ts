@@ -71,18 +71,23 @@ export function ensureColdReadyPublisher(
       resumeThoughtLevel,
       workspace,
     );
-    const unavailable =
-      outcome.status === "observed" ? outcome.workflowOwnerUnavailable : undefined;
-    const ownerChanged =
-      gateway.publishers.get(sessionId)?.getSnapshot().workflowOwnerUnavailable !== unavailable;
+    const blockers = outcome.status === "observed" ? outcome : undefined;
+    const previous = gateway.publishers.get(sessionId)?.getSnapshot();
+    const recoveryChanged =
+      previous?.workflowOwnerUnavailable !== blockers?.workflowOwnerUnavailable ||
+      previous?.worktreeRecoveryRequired !== blockers?.worktreeRecoveryRequired;
     const publisher = await hydratePublisher(
       gateway,
       sessionId,
       outcome.persistedMessages,
-      ownerChanged || (outcome.status === "resumed" && gateway.detachedTerminalAt.has(sessionId)),
+      recoveryChanged || (outcome.status === "resumed" && gateway.detachedTerminalAt.has(sessionId)),
       workspace,
       // 阻塞态切换后，旧 replay base 即使有相同 seq 也必须取新快照。
-      ownerChanged ? { logEpoch: gateway.createLogEpoch(sessionId), unavailable } : undefined,
+      recoveryChanged ? {
+        logEpoch: gateway.createLogEpoch(sessionId),
+            workflowOwnerUnavailable: blockers?.workflowOwnerUnavailable,
+            worktreeRecoveryRequired: blockers?.worktreeRecoveryRequired,
+      } : undefined,
     );
     gateway.coldResume.markObservedReady(sessionId, outcome);
     if (outcome.status === "resumed") gateway.detachedTerminalAt.delete(sessionId);
@@ -122,7 +127,7 @@ export function hydratePublisher(
   persistedMessages?: MessageWithParts[],
   forceRebuild = false,
   workspace?: LCodeWorkspaceRef,
-  workflowOwner?: ConversationRehydrateOptions["workflowOwner"],
+  recovery?: ConversationRehydrateOptions["recovery"],
 ): Promise<ConversationTopicPublisher> {
   const existing = gateway.publishers.get(sessionId);
   // 已 hydrate 过的 live publisher：直接复用（避免重复重建 / 双计）。
@@ -149,7 +154,7 @@ export function hydratePublisher(
     persistedMessages,
     forceRebuild,
     workspace,
-    workflowOwner,
+    recovery,
   ).finally(() => {
     if (gateway.hydrationBuffers.get(sessionId) === buffer) {
       gateway.hydrationBuffers.delete(sessionId);
@@ -169,7 +174,7 @@ export async function performHydration(
   persistedMessages?: MessageWithParts[],
   forceRebuild = false,
   workspace?: LCodeWorkspaceRef,
-  workflowOwner?: ConversationRehydrateOptions["workflowOwner"],
+  recovery?: ConversationRehydrateOptions["recovery"],
 ): Promise<ConversationTopicPublisher> {
   const existingAtStart = gateway.publishers.get(sessionId);
   const repairingTerminalAtStart = gateway.detachedContentRepairs.get(sessionId)?.terminal;
@@ -295,7 +300,7 @@ export async function performHydration(
     // 修复会替换已丢内容的历史，即使新旧 seq 相同，旧 base 也不能续传。
     ...(repairingContent ? { logEpoch: gateway.createLogEpoch(sessionId) } : {}),
     preserveReservation: (reservation) => gateway.controlReservations.has(reservation),
-    ...(workflowOwner ? { workflowOwner } : {}),
+    ...(recovery ? { recovery } : {}),
     // 恢复时 transcript/event store 可能仍含运行期已拒绝的超大正文。不能让同一事实
     // 在 CLI 重启后再次把 subscribe 卡死；跳过该不可传输 projection event，继续归约
     // 后续持久 TurnError/TurnComplete，使冷快照停在最后一个可恢复边界。
