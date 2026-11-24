@@ -198,7 +198,8 @@ export function createAppFacade(input: AppFacadeDeps): LCodeApp {
     runtime,
     ...createAppWorkspaceHookFacade(workspaceHookRuntimeSecurity),
     getDynamicWorkflowRunPort: () => dynamicWorkflowRunPort,
-    readResidencySnapshot: () => readAppResidencySnapshot(getRuntime(), dynamicWorkflowRunPort),
+    readResidencySnapshot: (options) =>
+      readAppResidencySnapshot(getRuntime(), dynamicWorkflowRunPort, options),
     setModelIoFullRetentionEnabled: (enabled) =>
       modelAdapter.setModelIoFullRetentionEnabled(enabled),
     ...createAppAttachmentFacade({

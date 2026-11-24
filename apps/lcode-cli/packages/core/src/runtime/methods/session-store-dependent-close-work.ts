@@ -7,8 +7,9 @@ import type { AgentRuntimeInternal } from "../internal.js";
 export function retainSessionStoreDependentCloseWork(
   runtime: AgentRuntimeInternal,
   work: Promise<void>,
+  kind?: "backgroundCompact",
 ): void {
-  const tracked = runtime.trackResidencyBlockingWork(work);
+  const tracked = runtime.trackResidencyBlockingWork(work, kind);
   runtime.pendingSessionStoreDependentCloseWork.add(tracked);
   void tracked.then(
     () => {

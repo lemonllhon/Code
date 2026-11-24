@@ -158,7 +158,8 @@ export function scheduleBackgroundCompact(
       module: "core.runtime",
     });
   });
-  retainSessionStoreDependentCloseWork(runtime, settled);
+  // 自动压缩候选可随删除取消，但仍需等它结算后才能清理会话存储。
+  retainSessionStoreDependentCloseWork(runtime, settled, "backgroundCompact");
   return work;
 }
 

@@ -185,6 +185,7 @@ export class AgentRuntime {
   private mcpPort?: McpPort;
   private mcpStartupPromise?: Promise<McpConnectionSnapshot>;
   private residencyBlockingWorkCount = 0;
+  private backgroundCompactWorkCount = 0;
   private pendingSessionStoreDependentCloseWork = new Set<Promise<void>>();
   private mcpInitialized = false;
   private mcpToolsRegistered = false;

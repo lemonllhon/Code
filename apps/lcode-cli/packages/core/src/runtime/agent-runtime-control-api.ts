@@ -112,7 +112,7 @@ export interface AgentRuntimeControlApi {
    * Session 常驻池唯一消费的 runtime owned-work 聚合事实。
    * 包含前台/队列、registry background task、detached sidecar 和 memory work。
    */
-  hasResidencyBlockingWork(): boolean;
+  hasResidencyBlockingWork(options?: { allowBackgroundCompactShutdown?: boolean }): boolean;
   /**
    * 登记一段会越过当前同步调用栈的 runtime-owned work，计数在**本同步片**增加、在 promise 的
    * finally 释放（实现见 runtime/methods/residency.ts）。
@@ -121,7 +121,7 @@ export interface AgentRuntimeControlApi {
    * 不进 runtime task registry，因此出现「引擎在飞时会话被按 idle 关掉」。
    * 新增 sidecar 一律登记到这里，而不是在 bootstrap 侧另加一条猜测。
    */
-  trackResidencyBlockingWork<T>(work: Promise<T>): Promise<T>;
+  trackResidencyBlockingWork<T>(work: Promise<T>, kind?: "backgroundCompact"): Promise<T>;
   /**
    * 会话是否已落进持久化 store。协议层 record 的 draft（deferred）判定以此为事实源：任何经 runtime
    * 首次持久化的路径（首条输入、外部活动、中枢直接启动的启动轮）都会让会话离开 draft。

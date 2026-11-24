@@ -30,7 +30,7 @@ export function scheduleIdleBackgroundCompact(
     if (!current() || remaining <= 0) return;
     idle.timer = setTimeout(() => {
       const work = check();
-      retainSessionStoreDependentCloseWork(runtime, work);
+      retainSessionStoreDependentCloseWork(runtime, work, "backgroundCompact");
     }, delay);
     idle.timer.unref?.();
   };

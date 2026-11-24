@@ -80,7 +80,9 @@ export interface LCodeApp extends LCodeAppWorkflow {
   readonly sessionId: SessionId;
   readonly traceId: string;
   readonly runtime: AgentRuntime;
-  readResidencySnapshot?(): import("./app-residency.js").AppResidencySnapshot;
+  readResidencySnapshot?(
+    options?: import("./app-residency.js").AppResidencyCheckOptions,
+  ): import("./app-residency.js").AppResidencySnapshot;
   respondWorkspaceHookReview(
     input: RespondWorkspaceHookReviewInput,
   ): Promise<WorkspaceHookReviewCommandResult>;

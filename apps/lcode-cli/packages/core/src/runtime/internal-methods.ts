@@ -166,8 +166,8 @@ export interface AgentRuntimeCoreMethods {
   enqueueRuntimeCommand(command: RuntimeCommand): void;
   drainRuntimeCommandQueue(): Promise<void>;
   hasActiveOrQueuedTurnWork(): boolean;
-  hasResidencyBlockingWork(): boolean;
-  trackResidencyBlockingWork<T>(work: Promise<T>): Promise<T>;
+  hasResidencyBlockingWork(options?: { allowBackgroundCompactShutdown?: boolean }): boolean;
+  trackResidencyBlockingWork<T>(work: Promise<T>, kind?: "backgroundCompact"): Promise<T>;
   getActiveForegroundExecutionId(): string | undefined;
   getExecutionFailoverLineageId(): string | undefined;
   setExecutionFailoverTarget(input: SetExecutionFailoverTargetInput): Promise<"applied" | "stale">;

@@ -10,19 +10,26 @@ import type { AgentRuntimeInternal } from "../internal.js";
 export function trackResidencyBlockingWork<T>(
   this: AgentRuntimeInternal,
   work: Promise<T>,
+  kind?: "backgroundCompact",
 ): Promise<T> {
-  this.residencyBlockingWorkCount += 1;
+  const count =
+    kind === "backgroundCompact" ? "backgroundCompactWorkCount" : "residencyBlockingWorkCount";
+  this[count] += 1;
   return work.finally(() => {
-    this.residencyBlockingWorkCount = Math.max(0, this.residencyBlockingWorkCount - 1);
+    this[count] = Math.max(0, this[count] - 1);
   });
 }
 
 /** Session 常驻池只消费这一项，新增 sidecar 时不再修改 bootstrap 的猜测列表。 */
-export function hasResidencyBlockingWork(this: AgentRuntimeInternal): boolean {
+export function hasResidencyBlockingWork(
+  this: AgentRuntimeInternal,
+  options?: { allowBackgroundCompactShutdown?: boolean },
+): boolean {
   return (
     this.hasActiveOrQueuedTurnWork() ||
     this.hasRunningBackgroundTasks() ||
     this.residencyBlockingWorkCount > 0 ||
+    (!options?.allowBackgroundCompactShutdown && this.backgroundCompactWorkCount > 0) ||
     (this.memoryExtractionScheduler?.hasPendingWork() ?? false)
   );
 }

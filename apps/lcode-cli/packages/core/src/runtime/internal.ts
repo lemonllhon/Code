@@ -128,6 +128,7 @@ export interface AgentRuntimeInternal
   mcpPort?: McpPort;
   mcpStartupPromise?: Promise<McpConnectionSnapshot>;
   residencyBlockingWorkCount: number;
+  backgroundCompactWorkCount: number;
   pendingSessionStoreDependentCloseWork: Set<Promise<void>>;
   mcpInitialized: boolean;
   mcpToolsRegistered: boolean;

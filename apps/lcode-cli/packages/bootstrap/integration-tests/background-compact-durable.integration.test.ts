@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm, realpath } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, realpath, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { createSqliteSessionStore } from "@lcode/adapters";
+import type { AgentRuntime } from "@lcode/core";
 import {
-  createSessionId,
-  createProjectId,
   createMessageId,
   createPartId,
   CompactPhase,
@@ -15,7 +14,6 @@ import {
   type SessionStorePort,
 } from "@lcode/contracts";
 import { createMockRuntime } from "../../core/src/runtime/methods/lint-runtime-fixture.js";
-import { hydrateMessageHistoryFromSession } from "../../core/src/agent/session-history-hydrator.js";
 import {
   scheduleBackgroundCompact,
   restoreReadyBackgroundCompact,
@@ -29,78 +27,12 @@ import {
 import { backgroundIdentity } from "../../core/src/runtime/methods/compact-background-context.js";
 import { beginForegroundExecution } from "../../core/src/runtime/methods/runtime-foreground-execution.js";
 import type { AutoCompactLoopContext } from "../../core/src/runtime/methods/turn-loop-state.js";
-
-async function fixture(store: SessionStorePort, sessionId = createSessionId()) {
-  const { runtime, model } = createMockRuntime(
-    { compact: { enabled: true } },
-    undefined,
-    sessionId,
-    { sessionStore: store },
-  );
-  Object.assign(model.properties, { contextWindow: 1_000_000 });
-  model.streamText = async function* () {
-    yield { type: "text_start", id: "answer" };
-    yield { type: "text_delta", id: "answer", text: "Fixture summary" };
-    yield { type: "text_end", id: "answer" };
-    yield {
-      type: "finish",
-      finishReason: "stop",
-      usage: {
-        inputTokens: 100,
-        outputTokens: 2,
-        cacheReadTokens: 0,
-        cacheReadTokensReported: true,
-        cacheWriteTokensReported: false,
-        serverToolUse: { webSearchRequests: 1 },
-      },
-    };
-  };
-  runtime.workspaceRoot = process.cwd();
-  await store.createSession({
-    id: sessionId,
-    projectID: createProjectId(),
-    slug: "fixture",
-    directory: process.cwd(),
-    title: "Fixture",
-    version: "test",
-  });
-  for (let i = 0; i < 8; i++) {
-    for (const role of ["user", "assistant"] as const) {
-      const id = createMessageId();
-      await store.saveMessage({
-        id,
-        role,
-        agent: "fixture",
-        sessionID: sessionId,
-        time: { created: Date.now() + i },
-        ...(role === "assistant"
-          ? {
-              parentID: createMessageId(),
-              finish: "stop",
-              mode: "build",
-              path: { root: process.cwd(), cwd: process.cwd() },
-              cost: 0,
-              tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-            }
-          : {}),
-      } as never);
-      await store.savePart({
-        id: createPartId(),
-        messageID: id,
-        sessionID: sessionId,
-        type: "text",
-        text: role === "user" ? `question-${i}` : "x".repeat(100_000),
-      });
-      runtime.latestConversationMessageId = id;
-    }
-  }
-  await hydrateMessageHistoryFromSession({
-    history: runtime.messageHistory,
-    messages: await store.messages({ sessionID: sessionId }),
-  });
-  runtime.persistCompactTimeline = async () => {};
-  return { runtime, model, sessionId };
-}
+import { cleanupWorkspaceSessions } from "../src/lcode-protocol/workspace-session-cleanup.js";
+import { SessionResidentPool } from "../src/lcode-protocol/session-resident-pool.js";
+import { createSessionResidentPoolHost } from "../src/lcode-protocol/session-residency.js";
+import type { LCodeProtocolAgentServerContext } from "../src/lcode-protocol/server-types.js";
+import { readAppResidencySnapshot } from "../src/app/app-residency.js";
+import { createBackgroundCompactFixture } from "./background-compact-fixture.js";
 
 test("durable candidate survives SQLite reopen, preserves appended input and never asks for a second summary", async (t) => {
   const base = await realpath(tmpdir());
@@ -111,7 +43,7 @@ test("durable candidate survives SQLite reopen, preserves appended input and nev
     assert.ok(root.startsWith(base + sep));
     await rm(root, { recursive: true, force: true });
   });
-  const { runtime, model, sessionId } = await fixture(store);
+  const { runtime, model, sessionId } = await createBackgroundCompactFixture(store);
   await scheduleBackgroundCompact(runtime, model, runtime.rootTraceContext);
   assert.ok(runtime.backgroundCompact, "background budget must select this fixture");
   assert.equal(runtime.backgroundCompact.state, "ready", "fixture summary must finish");
@@ -209,8 +141,9 @@ test("durable candidate survives SQLite reopen, preserves appended input and nev
   const timeline = cold.storedEvents.find(
     (event) => event.type === SessionEventType.CompactStarted,
   );
+  assert.ok(timeline, "activation publishes the foreground compact event");
   assert.ok(
-    (timeline?.payload as { startedAt: number }).startedAt >= activationStartedAt,
+    (timeline.payload as { startedAt: number }).startedAt >= activationStartedAt,
     "idle time must not become foreground compact time",
   );
   assert.equal(
@@ -250,7 +183,7 @@ test(
     const base = await realpath(tmpdir());
     const root = await mkdtemp(join(base, "lcode-bg-cold-idle-"));
     const store = createSqliteSessionStore({ dbPath: join(root, "session.db") });
-    const { runtime, model } = await fixture(store);
+    const { runtime, model } = await createBackgroundCompactFixture(store);
     t.after(async () => {
       cancelIdleBackgroundCompact(runtime);
       runtime.backgroundCompact?.dispose();
@@ -286,6 +219,96 @@ test(
   },
 );
 
+test(
+  "project deletion drains cold-resume background compact in a Unicode workspace",
+  { timeout: 10_000 },
+  async (t) => {
+    const base = await realpath(tmpdir());
+    const root = await mkdtemp(join(base, "lcode-bg-delete-"));
+    const workspacePath = join(root, "项目目录");
+    const store = createSqliteSessionStore({ dbPath: join(root, "session.db") });
+    await mkdir(workspacePath);
+    const { runtime, model, sessionId } = await createBackgroundCompactFixture(
+      store,
+      undefined,
+      workspacePath,
+    );
+    const runtimeCloser = runtime as unknown as Pick<
+      AgentRuntime,
+      "beginShutdown" | "drainSessionStoreDependentCloseWork"
+    >;
+    const close = async () => {
+      runtimeCloser.beginShutdown();
+      await runtimeCloser.drainSessionStoreDependentCloseWork();
+    };
+    const finish = Promise.withResolvers<void>();
+    t.after(async () => {
+      finish.resolve();
+      await close();
+      store.close();
+      assert.ok(root.startsWith(base + sep));
+      await rm(root, { recursive: true, force: true });
+    });
+    const started = Promise.withResolvers<void>();
+    const cancelled = Promise.withResolvers<void>();
+    model.streamText = async function* (request) {
+      started.resolve();
+      yield* [];
+      await new Promise<void>((resolve) => {
+        if (request.abortSignal?.aborted) resolve();
+        else request.abortSignal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+      cancelled.resolve();
+      await finish.promise;
+      throw new DOMException("cancelled", "AbortError");
+    };
+    await runtime.resumeFromStore();
+    await started.promise;
+    assert.equal(runtime.hasResidencyBlockingWork(), true);
+
+    const context = {
+      sessions: new Map([
+        [
+          sessionId,
+          {
+            app: {
+              runtime,
+              readResidencySnapshot: (options: Parameters<typeof readAppResidencySnapshot>[2]) =>
+                readAppResidencySnapshot(runtime, undefined, options),
+              close,
+            },
+            eventStore: { deleteSession: async () => {} },
+          },
+        ],
+      ]),
+      deps: { sessionStore: store, deleteSessionDiagnostics: async () => {} },
+      v4Interactions: { hasPendingForSession: () => false },
+    } as unknown as LCodeProtocolAgentServerContext;
+    context.sessionResidentPool = new SessionResidentPool(createSessionResidentPoolHost(context));
+    const params = { workspacePath, sessionIds: [sessionId] };
+    const required = Promise.withResolvers<void>();
+    const retained = runtime.trackResidencyBlockingWork(required.promise);
+    try {
+      await assert.rejects(cleanupWorkspaceSessions(context, params), /session is running/);
+      assert.equal(runtime.backgroundCompact?.state, "pending");
+    } finally {
+      required.resolve();
+      await retained;
+    }
+    assert.equal(runtime.hasResidencyBlockingWork({ allowBackgroundCompactShutdown: true }), false);
+    const deletion = cleanupWorkspaceSessions(context, params);
+    try {
+      await Promise.race([cancelled.promise, deletion]);
+      assert.equal((await store.messages({ sessionID: sessionId })).length, 16);
+    } finally {
+      finish.resolve();
+    }
+    assert.deepEqual(await deletion, { sessionIds: [sessionId] });
+    assert.equal((await store.messages({ sessionID: sessionId })).length, 0);
+    assert.equal((await stat(workspacePath)).isDirectory(), true);
+  },
+);
+
 test("durable candidates reject corruption, expiry and identity changes without changing history", async (t) => {
   const base = await realpath(tmpdir());
   const root = await mkdtemp(join(base, "lcode-bg-validation-"));
@@ -295,7 +318,7 @@ test("durable candidates reject corruption, expiry and identity changes without 
     assert.ok(root.startsWith(base + sep));
     await rm(root, { recursive: true, force: true });
   });
-  const { runtime, model, sessionId } = await fixture(store);
+  const { runtime, model, sessionId } = await createBackgroundCompactFixture(store);
   await scheduleBackgroundCompact(runtime, model, runtime.rootTraceContext);
   const original = (
     await store.sessionEntries!({ sessionID: sessionId, type: BACKGROUND_COMPACT_ENTRY })
@@ -338,7 +361,7 @@ test("save failure retains the paid in-memory candidate; cancellation during sav
     assert.ok(root.startsWith(base + sep));
     await rm(root, { recursive: true, force: true });
   });
-  const first = await fixture(store);
+  const first = await createBackgroundCompactFixture(store);
   const save = store.saveSessionEntry!.bind(store);
   store.saveSessionEntry = async () => {
     throw new Error("fixture disk failure");
@@ -347,7 +370,7 @@ test("save failure retains the paid in-memory candidate; cancellation during sav
   await scheduleBackgroundCompact(first.runtime, first.model, first.runtime.rootTraceContext);
   assert.equal(first.runtime.backgroundCompact?.state, "ready");
   assert.equal(first.runtime.messageHistory.borrowReadOnlyRuntimeEntries(), before);
-  const second = await fixture(store);
+  const second = await createBackgroundCompactFixture(store);
   let signalSaved!: () => void;
   let release!: () => void;
   const reached = new Promise<void>((resolve) => {

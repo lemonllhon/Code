@@ -27,13 +27,18 @@ export async function cleanupWorkspaceSessions(
     }
     for (const id of closingIds) {
       const record = context.sessions.get(id);
+      if (!record) continue;
+      // 恢复历史会话可能自动启动压缩。只有确认删除持有维护门禁并会等待 close 时，才能忽略这类可取消工作。
+      const options = {
+        allowBackgroundCompactShutdown: Boolean(context.sessionResidentPool && record.app.close),
+      };
       if (
-        record &&
-        (record.activeAbortController ||
-          record.residencyFinalizationCount ||
-          record.app.runtime.hasResidencyBlockingWork() ||
-          context.v4Interactions.hasPendingForSession(id) ||
-          context.v4Gateway?.hasResidencyBlockingCommands(id))
+        record.activeAbortController ||
+        record.residencyFinalizationCount ||
+        (record.app.readResidencySnapshot?.(options).hasResidencyBlockingWork ??
+          record.app.runtime.hasResidencyBlockingWork(options)) ||
+        context.v4Interactions.hasPendingForSession(id) ||
+        context.v4Gateway?.hasResidencyBlockingCommands(id)
       )
         throw new Error("Project session is running; stop it before deleting the project");
     }
