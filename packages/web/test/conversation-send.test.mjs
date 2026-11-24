@@ -177,10 +177,11 @@ test("真实 ConversationComposer 的新旧会话回车及按钮发送", { timeo
           await editor.fill("准备期间编辑的下一条草稿");
           await editor.press("Enter");
           assert.equal(await page.evaluate(() => globalThis.__sendFixture.calls.length), 1);
-          await page
+          const previewBubble = page
             .getByTestId("worktree-pending-input")
-            .getByText("工作树聊天区首发", { exact: true })
-            .waitFor();
+            .locator('[data-v4-user-input-bubble="true"]');
+          assert.equal(await previewBubble.textContent(), "工作树聊天区首发");
+          const previewClassName = await previewBubble.getAttribute("class");
           assert.equal(await page.getByTestId("fixture-welcome").count(), 0);
           assert.equal(
             await page
@@ -242,6 +243,8 @@ test("真实 ConversationComposer 的新旧会话回车及按钮发送", { timeo
               .count(),
             1,
           );
+          const submittedBubble = page.locator('[data-row-id="1"] [data-v4-user-input-bubble]');
+          assert.equal(await submittedBubble.getAttribute("class"), previewClassName);
           assert.equal(await card.locator('xpath=ancestor::*[@data-row-id="1"]').count(), 1);
           await editor.fill("工作树续发");
           await page.evaluate(() => {

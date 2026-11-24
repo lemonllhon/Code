@@ -69,6 +69,9 @@ const projectless = query.has("projectless");
 const ownerRecovery = query.has("owner-recovery");
 const FixtureSessionPane =
   projectless || ownerRecovery ? (await import("@/v4/SessionPane.js")).SessionPane : null;
+const ShareTimeline = query.has("shareUserMessages")
+  ? (await import("@lcode/ui/conversation-share-readonly")).ConversationShareReadonlyTimeline
+  : null;
 const previewTheme = query.get("theme");
 if (isThemeValue(previewTheme)) applyTheme(previewTheme);
 const previewWidth = Number(query.get("previewWidth"));
@@ -1160,7 +1163,38 @@ createRoot(document.getElementById("root")!).render(
           <LCodeIntlProvider initialLocale={query.has("english") ? "en-US" : "zh-CN"}>
             <TooltipProvider>
               <V4ConversationContext value={context}>
-                {ownerRecovery ? (
+                {ShareTimeline ? (
+                  <ShareTimeline
+                    rows={[
+                      {
+                        kind: "userInput",
+                        rowId: 1,
+                        turnId: "text-only",
+                        createdAt: 1,
+                        createdAtSeq: 1,
+                        origin: "realUser",
+                        text: "分享的用户消息",
+                      },
+                      {
+                        kind: "userInput",
+                        rowId: 2,
+                        turnId: "attachment-only",
+                        createdAt: 2,
+                        createdAtSeq: 2,
+                        origin: "realUser",
+                        text: "",
+                        attachments: [
+                          {
+                            ref: "fixture-report",
+                            fileName: "report.txt",
+                            mime: "text/plain",
+                            bytes: 24,
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                ) : ownerRecovery ? (
                   <WorkflowOwnerRecoveryFixture />
                 ) : projectless ? (
                   <ProjectlessSendFixture />

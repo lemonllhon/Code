@@ -4,6 +4,7 @@ import {
 } from "@/store/draftExecutionStore.js";
 import { useWorktreePreparation } from "@/hooks/useWorktreePreparation.js";
 import { ConversationUserInputBody } from "@/v4/ConversationUserInputBody.js";
+import { ConversationUserInputBubble } from "@/v4/ConversationUserInputBubble.js";
 import { ConversationUserInputContent } from "@/v4/ConversationUserInputContent.js";
 import { parseComposerPromptContexts } from "@/v4/composer/composerPromptContexts.js";
 import { DraftWorktreePreparation } from "./DraftWorktreePreparation.js";
@@ -47,7 +48,7 @@ export function DraftWorktreeConversation({
       {visibleContent ? (
         // 原因：准备期间还没有 CLI 消息。预览只读冻结输入，不生成假 row 或历史操作。
         <div className="flex min-w-0 flex-col items-end" data-testid="worktree-pending-input">
-          <div className="flex max-w-full flex-col rounded-xl rounded-tr-xs border border-border bg-surface px-4 py-3 text-ui-base text-foreground @min-[624px]/conversation:max-w-xl">
+          <ConversationUserInputBubble>
             <ConversationUserInputBody
               key={draft?.creationEnvelope?.commandId}
               contentText={visibleContent}
@@ -55,7 +56,7 @@ export function DraftWorktreeConversation({
             >
               <ConversationUserInputContent text={visibleContent} />
             </ConversationUserInputBody>
-          </div>
+          </ConversationUserInputBubble>
         </div>
       ) : null}
       {collaboration ? (

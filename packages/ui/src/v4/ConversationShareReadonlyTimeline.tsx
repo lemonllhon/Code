@@ -49,6 +49,7 @@ import {
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
 import { ConversationUserInputBody } from "@/v4/ConversationUserInputBody.js";
+import { ConversationUserInputBubble } from "@/v4/ConversationUserInputBubble.js";
 import { ConversationUserInputContent } from "@/v4/ConversationUserInputContent.js";
 import { PluginReferenceIconProvider } from "@/v4/pluginReferenceIconContext.js";
 import {
@@ -230,17 +231,16 @@ function UserInputPresentation({
           ))}
         </div>
       ) : null}
-      <div
-        data-v4-user-input-bubble="true"
-        className="flex max-w-xl flex-col gap-2 rounded-xl rounded-tr-xs border border-border bg-surface px-4 py-3 text-ui-base text-foreground"
-      >
-        <ConversationUserInputBody contentText={row.text} rowId={row.rowId}>
-          <ConversationUserInputContent
-            text={row.text}
-            attachments={row.attachments ?? EMPTY_ATTACHMENTS}
-          />
-        </ConversationUserInputBody>
-      </div>
+      {row.text.trim() ? (
+        <ConversationUserInputBubble>
+          <ConversationUserInputBody contentText={row.text} rowId={row.rowId}>
+            <ConversationUserInputContent
+              text={row.text}
+              attachments={row.attachments ?? EMPTY_ATTACHMENTS}
+            />
+          </ConversationUserInputBody>
+        </ConversationUserInputBubble>
+      ) : null}
     </div>
   );
 }

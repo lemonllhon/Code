@@ -116,6 +116,7 @@ import { PptxElementReferenceChip } from "@/v4/composer/PptxElementReferenceChip
 import { useOpenPptxElementReference } from "@/v4/composer/useOpenPptxElementReference.js";
 import { ConversationFileRewindDialog } from "@/v4/ConversationFileRewindDialog.js";
 import { ConversationUserInputBody } from "@/v4/ConversationUserInputBody.js";
+import { ConversationUserInputBubble } from "@/v4/ConversationUserInputBubble.js";
 import { ConversationUserInputContent } from "@/v4/ConversationUserInputContent.js";
 import {
   ConversationUserInputEpilogue,
@@ -1248,12 +1249,7 @@ const UserInputRowView = memo(function UserInputRowView({
       ) : null}
       {hasBubble ? (
         // 附件和上下文引用只属于消息行，不属于气泡；否则仅附件消息会留下空气泡。
-        // 同一 row 会渲染在主会话和 Subagent 侧栏，固定宽度会忽略实际宿主宽度。
-        // 气泡保留 flex item 的自动宽度；宿主至少 624px 时再以 36rem 封顶并保留 48px 余量。
-        <div
-          data-v4-user-input-bubble="true"
-          className="flex max-w-full flex-col gap-2 rounded-xl rounded-tr-xs border border-border bg-surface px-4 py-3 text-ui-base text-foreground @min-[624px]/conversation:max-w-xl"
-        >
+        <ConversationUserInputBubble>
           {hasVisibleText ? (
             <ConversationUserInputBody contentText={visibleText} rowId={row.rowId}>
               <ConversationUserInputContent
@@ -1264,7 +1260,7 @@ const UserInputRowView = memo(function UserInputRowView({
             </ConversationUserInputBody>
           ) : null}
           {epilogue === undefined ? null : <ConversationUserInputEpilogue text={epilogue} />}
-        </div>
+        </ConversationUserInputBubble>
       ) : null}
       {status ? (
         <div
