@@ -274,12 +274,20 @@ export function isNetworkFailure(code?: string): boolean {
   );
 }
 
-export function isHttp2PeerDisconnect(error: unknown): boolean {
+export function isPrematureTransportClose(error: unknown): boolean {
   const seen = new WeakSet<object>();
   let current = error;
   while (current && !markSeen(current, seen)) {
     const record = asRecord(current);
     if (record.message === "HTTP/2 peer closed the connection") return true;
+    // SDK 的 HTTP 200 包装有时只保留 cause 的 EOF 文案。只接受精确异常信号，
+    // 避免将供应商业务文案或 JSON 截断解析错误当成可自动重试的网络断开。
+    if (
+      current instanceof Error &&
+      record.name !== "SyntaxError" &&
+      record.message === "unexpected EOF"
+    )
+      return true;
     current = record.cause;
   }
   return false;

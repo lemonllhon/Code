@@ -1,8 +1,12 @@
 import type { Logger, ModelStatusSink } from "@lcode/contracts";
-import type { classifyModelFailure } from "./failure-classifier.js";
+import { classifyModelFailure } from "./failure-classifier.js";
 import type { AttemptAdmission } from "./request-admission.js";
 import type { AiSdkModelTextRequest } from "./runner-runtime.js";
-import { createStatusContext, publishModelStatus } from "./runner-status.js";
+import {
+  createStatusContext,
+  modelStatusContextToLogContext,
+  publishModelStatus,
+} from "./runner-status.js";
 
 export function statusPublishOptions(
   input: {
@@ -33,8 +37,32 @@ export async function publishRetryScheduledStatus(
   failure: ReturnType<typeof classifyModelFailure>,
   requestHeaders: Record<string, string>,
   responseHeaders: Record<string, string>,
-  admission?: AttemptAdmission,
+  admission: AttemptAdmission,
+  settleAttempt: () => Promise<void> | void,
 ): Promise<void> {
+  // 重试事实要等旧路由完成收口。先保留准入票据，供治理器按这次退避结算。
+  try {
+    await settleAttempt();
+  } catch (error) {
+    const settlement = classifyModelFailure(error);
+    const { baseURL: _baseURL, ...requestContext } = modelStatusContextToLogContext(
+      statusContext,
+      attempt,
+    );
+    input.logger?.warn("Model retry blocked by attempt settlement", {
+      ...requestContext,
+      event: "model.retry.blocked_by_feedback",
+      status: "failed",
+      originalStatusCode: failure.statusCode,
+      originalReason: failure.reason,
+      reason: settlement.reason,
+      routingCode: settlement.routing?.code,
+      routingPhase: settlement.routing?.phase,
+      routingScope: settlement.routing?.scope,
+      routingDispatch: settlement.routing?.dispatch,
+    });
+    throw error;
+  }
   await publishModelStatus(
     {
       ...statusContext,
@@ -55,4 +83,5 @@ export async function publishRetryScheduledStatus(
     },
     statusPublishOptions(input, admission),
   );
+  admission.release();
 }

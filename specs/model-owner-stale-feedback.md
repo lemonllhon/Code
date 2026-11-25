@@ -39,3 +39,27 @@ sequenceDiagram
 - 联合媒体恢复、原 wallet 分类、切模/续点、协议投影和指南，共 89 项通过；桌面/手机浏览器 E2E 2 项通过。没有重复真实用户请求或访问付费供应商。
 - 根与 CLI typecheck、lint、改动格式和架构检查通过；既有两条 CLI lint warning 与 Turbo lockfile workspace 闭包警告保留。Node 24.21.0。
 - `verify:pre-push` 起初因内嵌 worker 过期失败；按原构建链重建 worker 和 notices inventory 后通过（7 项发布链回归与 lint/架构门禁）。未删除或修改共享配额数据；不声称修复其它 owner-stale 来源或上游 502。
+
+## 429 的 Runner 收口顺序
+
+11 月 25 日的日志有六次同请求、同 attempt 在 429 后先报告已安排重试，再以 `owner-stale` 结束。现场日志缺少反馈阶段。当前源码另有一条可独立验证的路径：Runner 先写逻辑终态，再补交一条用于 Key 冷却的 429 观察。若 transport 已完成且票据已超过 TTL，终态会使票据可退休，后续观察会被同一个 coordinator 拒绝。
+
+- API Key attempt 在其既有串行反馈链上先提交 429 冷却观察，再提交逻辑终态。真实 HTTP 429 与 HTTP 200 内归一出的业务 429 复用该顺序。冷却及 Key 轮换继续复用现有规则。
+- 普通重试在本次 attempt 的 route 收口完成后发布 `model.retry.scheduled`。确实失败的反馈保留现有拒绝和原请求的 429 记录，并附带已验证的路由阶段、范围和派发状态。日志使用原 attempt 的请求关联字段。
+- 保留票据治理器的重试决策通知和消费者的已有退避事件，重试状态仍由 Runner 发布。真实 fence 错误继续阻止重试。
+
+```mermaid
+sequenceDiagram
+  participant T as Transport
+  participant R as Runner
+  participant O as Shared quota owner
+  T->>O: 物理结束
+  R->>O: 429 冷却观察
+  R->>O: 最终失败及用量
+  O-->>R: 旧 attempt 反馈收口
+  R->>R: 发布退避状态并等待下一次准入
+```
+
+验收使用真实 SDK 和临时文件配额目录，在首个派发后将时钟推进超过 TTL。覆盖 generate 与 stream、HTTP 429 与 HTTP 200 业务 429、Key 旋转、实际派发计数和归还后的队列收口。另用合成失效票据断言无误报重试且不发第二笔 HTTP。
+
+四种长请求组合在原实现均复现 `owner-stale`，修复后均能完成原预算内的下一次请求。三种真实 fence 错误注入分别覆盖 generate、流迭代抛错和 SSE error chunk，均归还准入槽位、保留原 429 记录并终止退避。现场六条记录的具体 fence 阶段仍待新版日志确认。

@@ -116,8 +116,7 @@ export async function* runStreamText(input: StreamRunnerInput): AsyncGenerator<M
     const repairThinkingSignatureRejection = (error: unknown): boolean =>
       repairStreamThinkingSignature(input, retryState, state, error);
     const admission = await admitStreamAttempt(input, state);
-    const closeBeforeRetryYield = (): Promise<void> =>
-      closeAttemptBeforeRetryYield(input, state, admission);
+    const closeBeforeRetryYield = (): Promise<void> => closeAttemptBeforeRetryYield(input, state);
     const debug = { recordModelIO, isDev };
 
     try {

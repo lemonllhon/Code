@@ -28,24 +28,25 @@ type AttemptState = Pick<
 export async function closeAttemptBeforeRetryYield(
   input: Pick<StreamRunnerInput, "logger">,
   state: AttemptState,
-  admission: AttemptAdmission,
 ): Promise<void> {
-  admission.release();
-  await state.resolved.apiKeyAttempt?.release();
-  if (!state.streamIterator || state.streamReachedNaturalEnd) return;
-  state.attemptFailed = true;
-  state.awaitIteratorClose = true;
-  if (!state.attemptAbortController.signal.aborted) {
-    state.attemptAbortController.controller.abort(
-      new Error("Model stream attempt yielded before its retry."),
-    );
+  // 先结束外层 iterator 和 SDK tee，让 transport 的物理结束进入原反馈队列。
+  if (state.streamIterator && !state.streamReachedNaturalEnd) {
+    state.attemptFailed = true;
+    state.awaitIteratorClose = true;
+    if (!state.attemptAbortController.signal.aborted) {
+      state.attemptAbortController.controller.abort(
+        new Error("Model stream attempt yielded before its retry."),
+      );
+    }
+    await closeStreamIteratorBestEffort(state.streamIterator, {
+      attempt: state.attempt,
+      logger: input.logger,
+      result: state.result,
+      statusContext: state.statusContext,
+    });
+    state.streamIterator = undefined;
   }
-  await closeStreamIteratorBestEffort(state.streamIterator, {
-    attempt: state.attempt,
-    logger: input.logger,
-    result: state.result,
-  });
-  state.streamIterator = undefined;
+  await state.resolved.apiKeyAttempt?.release();
 }
 
 export async function cleanupStreamAttempt(
@@ -53,6 +54,11 @@ export async function cleanupStreamAttempt(
   state: AttemptState,
   admission: AttemptAdmission,
 ): Promise<void> {
+  const cleanupOptions = {
+    attempt: state.attempt,
+    logger: input.logger,
+    statusContext: state.statusContext,
+  };
   try {
     if (
       !state.streamReachedNaturalEnd &&
@@ -92,27 +98,20 @@ export async function cleanupStreamAttempt(
       }
       if (state.attemptFailed && state.awaitIteratorClose) {
         await closeStreamIteratorBestEffort(state.streamIterator, {
-          attempt: state.attempt,
-          logger: input.logger,
+          ...cleanupOptions,
           result: state.result,
         });
       } else {
-        void closeStreamIteratorBestEffort(state.streamIterator, {
-          attempt: state.attempt,
-          logger: input.logger,
-        });
+        void closeStreamIteratorBestEffort(state.streamIterator, cleanupOptions);
       }
     } else if (state.attemptAbortController.signal.aborted) {
       // 普通 main 保留既有生命周期：只有 caller/idle 已经 abort 时才 best-effort 关闭 iterator。
-      void closeStreamIteratorBestEffort(state.streamIterator, {
-        attempt: state.attempt,
-        logger: input.logger,
-      });
+      void closeStreamIteratorBestEffort(state.streamIterator, cleanupOptions);
     }
   } finally {
     state.attemptAbortController.cleanup();
-    await state.resolved.apiKeyAttempt?.release();
-    // 兜底归还（成功 / 抛出 / 消费者提前 return 都到这里）；正常失败路径已在 sleep 前归还，幂等。
+    // 路由反馈失败也必须归还进程内的准入槽位。
     admission.release();
+    await state.resolved.apiKeyAttempt?.release();
   }
 }

@@ -56,6 +56,17 @@ export interface PersistedEventsLoadResult {
 
 export type V4GatewayErrorContext = Record<string, unknown>;
 
+export interface V4ContentRepairResult {
+  sessionId: string;
+  turnId: string;
+  traceId: SessionEvent["traceId"];
+  trigger: "first-drop" | "model-step" | "terminal";
+  outcome: "restored" | "incomplete" | "failed";
+  durationMs: number;
+  droppedBefore: number;
+  droppedAfter: number;
+}
+
 export interface V4GatewayHost {
   cliVersion?: string;
   /** 会话是否在宿主注册表中活跃（inbox 的 sessionNotFound 裁决依据）。 */
@@ -309,6 +320,7 @@ export interface V4GatewayHost {
   ): Promise<void>;
   /** 仅用于低频生命周期和恢复裁决；高频 event/stream trace 禁止走生产日志。 */
   onDebug?(message: string): void;
+  onContentRepairResult?(result: V4ContentRepairResult): void;
   onError?(scope: string, error: unknown, context?: V4GatewayErrorContext): void;
 }
 

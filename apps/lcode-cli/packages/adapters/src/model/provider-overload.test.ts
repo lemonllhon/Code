@@ -118,3 +118,41 @@ test("a successful HTTP status does not hide an HTTP/2 peer disconnect", () => {
   assert.equal(classifyModelFailure(wrap(new TypeError("terminated"))).retryable, false);
   assert.equal(classifyModelFailure(error, AbortSignal.abort()).reason, "cancelled");
 });
+
+test("a premature transport EOF uses the network budget before visible output only", () => {
+  const wrap = (cause: Error) =>
+    new APICallError({
+      message: "Failed to process successful response",
+      url: "https://example.test/responses",
+      requestBodyValues: {},
+      statusCode: 200,
+      cause,
+    });
+  const eof = new Error("unexpected EOF");
+  for (const error of [eof, wrap(eof)]) {
+    const failure = classifyModelFailure(error);
+    assert.equal(failure.reason, "network_error");
+    assert.equal(failure.retryable, true);
+    assert.equal(classifyModelFailure(error, AbortSignal.abort()).reason, "cancelled");
+    for (const committed of [false, true]) {
+      assert.equal(
+        resolveStreamFailureDecision({
+          attempt: 1,
+          maxAttempts: 3,
+          emittedRetryBoundaryEvent: committed,
+          error,
+          failure,
+          responseHeaders: {},
+        }).canRetry,
+        !committed,
+      );
+    }
+  }
+  for (const error of [
+    new SyntaxError("unexpected EOF"),
+    new SyntaxError("Unexpected end of JSON input"),
+    new Error("Provider reported unexpected EOF while parsing input"),
+  ]) {
+    assert.equal(classifyModelFailure(wrap(error)).retryable, false);
+  }
+});

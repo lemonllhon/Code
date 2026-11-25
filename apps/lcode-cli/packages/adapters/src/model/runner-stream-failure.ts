@@ -225,6 +225,7 @@ export async function handleStreamFailure(
       state.requestHeaders,
       responseHeaders,
       admission,
+      closeAttemptBeforeRetryYield,
     );
     return false;
   }
@@ -266,9 +267,8 @@ export async function handleStreamFailure(
     state.requestHeaders,
     responseHeaders,
     admission,
+    closeAttemptBeforeRetryYield,
   );
-  // 旧 attempt 的 ticket 与 stream/tee 都必须在 backoff 和 policy gate 前完成释放。
-  await closeAttemptBeforeRetryYield();
   try {
     await sleep(delayMs, input.request.abortSignal);
   } catch (sleepError) {

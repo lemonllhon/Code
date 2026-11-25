@@ -448,10 +448,12 @@ export class AiSdkModelExecution {
                     return lease.flushRouting?.();
                   },
                   observeFailure: (status, headers, outputCommitted, cancelled) => {
+                    // 物理请求可能已结束。长请求的逻辑终态会使共享票据可退休，
+                    // Runner 补交的 429 冷却必须在这笔终态之前入队。
+                    if (status === 429) lease.observe(429, new Headers(headers));
                     lease.observeUsage?.(
                       routingFailure(status, headers, outputCommitted, cancelled),
                     );
-                    if (status === 429) lease.observe(429, new Headers(headers));
                   },
                 };
               } catch (error) {

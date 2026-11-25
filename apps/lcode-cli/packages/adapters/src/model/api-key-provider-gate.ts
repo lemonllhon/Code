@@ -198,7 +198,10 @@ export class ApiKeyProviderGate {
         lease.sequence !== handle.sequence ||
         lease.clientId !== this.clientId
       )
-        throw new RoutingError("owner-stale");
+        throw new RoutingError("owner-stale", {
+          scope: "provider",
+          phase: kind === "dispatch" ? "dispatch" : "feedback",
+        });
       const permit = lease.recoveryPermit!;
       if (kind === "dispatch") {
         if (lease.expiresAt <= this.now()) throw new RoutingError("attempt-expired");

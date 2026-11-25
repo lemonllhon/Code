@@ -1,12 +1,21 @@
 import type { Logger } from "@lcode/contracts";
 import type { TextStreamPart, ToolSet } from "ai";
 import type { AiSdkStreamTextResult } from "./runner-runtime.js";
+import type { ModelStatusContext } from "./runner-status.js";
 
 const STREAM_ATTEMPT_CLEANUP_TIMEOUT_MS = 1_000;
 
 export async function closeStreamIteratorBestEffort(
   streamIterator: AsyncIterator<TextStreamPart<ToolSet>> | undefined,
-  options: { attempt: number; logger?: Logger; result?: AiSdkStreamTextResult },
+  options: {
+    attempt: number;
+    logger?: Logger;
+    result?: AiSdkStreamTextResult;
+    statusContext?: Pick<
+      ModelStatusContext,
+      "requestId" | "queryId" | "sessionId" | "turnId" | "traceId"
+    >;
+  },
 ): Promise<void> {
   const cleanupOperations: Array<{ name: string; promise: Promise<unknown> }> = [];
   if (streamIterator?.return) {
@@ -36,10 +45,13 @@ export async function closeStreamIteratorBestEffort(
     }),
   ]);
   if (timeout !== undefined) clearTimeout(timeout);
+  const { queryId, requestId, sessionId, traceId, turnId } = options.statusContext ?? {};
+  // cleanup 是次生结果，沿用原请求关联字段，便于与本轮首个断流错误配对。
+  const logContext = { attempt: options.attempt, queryId, requestId, sessionId, traceId, turnId };
 
   if (outcome.type === "timed_out") {
     options.logger?.warn("Model stream attempt cleanup timed out", {
-      attempt: options.attempt,
+      ...logContext,
       cleanupOperations: cleanupOperations.map((operation) => operation.name),
       event: "model.stream_attempt_cleanup.timeout",
       status: "waiting",
@@ -62,7 +74,7 @@ export async function closeStreamIteratorBestEffort(
   if (failures.length > 0) {
     // 异步清理失败或超时只能降级告警，不能覆盖原始 provider/retry 错误。
     options.logger?.warn("Model stream attempt cleanup failed", {
-      attempt: options.attempt,
+      ...logContext,
       event: "model.stream_attempt_cleanup.failed",
       failures,
       status: "failed",

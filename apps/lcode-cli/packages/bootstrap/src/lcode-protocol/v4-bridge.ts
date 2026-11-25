@@ -302,6 +302,12 @@ export function createConversationV4Gateway(
     invalidatePersistentCommandFacts: (sessionId) => persistentCommands.invalidate(sessionId),
     ...createV4ReadHost(context),
     ...createV4HydrationHost(context, log),
+    onContentRepairResult: (result) =>
+      context.logger?.info("LCode Protocol v4 content repair finished", {
+        ...result,
+        event: "lcode_protocol.v4.content_repair_finished",
+        module: "bootstrap.lcode_protocol",
+      }),
     onError: (scope, error, errorContext) =>
       context.logger?.warn("LCode Protocol v4 gateway error", {
         ...errorContext,

@@ -388,8 +388,9 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
     } finally {
       attemptState.finishAdapterPreparation?.();
       attemptState.networkObservation?.finish();
-      await attemptState.resolved.apiKeyAttempt?.release();
+      // 共享反馈失败也必须归还原准入槽位。
       admission.release();
+      await attemptState.resolved.apiKeyAttempt?.release();
     }
   }
 

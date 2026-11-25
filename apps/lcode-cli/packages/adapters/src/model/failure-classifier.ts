@@ -11,7 +11,7 @@ import {
   isAbortFailure,
   isContextExceededFailure,
   isNetworkFailure,
-  isHttp2PeerDisconnect,
+  isPrematureTransportClose,
   isProviderMarkedRetryable,
   isProxyFailure,
   isTimeoutFailure,
@@ -255,7 +255,7 @@ export function classifyModelFailure(
   }
 
   // SDK 在 HTTP 200 响应读取中把无错误码的对端断连包在 cause 链里。
-  if (isNetworkFailure(code) || isHttp2PeerDisconnect(unwrapped)) {
+  if (isNetworkFailure(code) || isPrematureTransportClose(unwrapped)) {
     return {
       code: ModelErrorCode.ModelRequestFailed,
       message: "Network connection failed for the provider request.",

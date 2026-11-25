@@ -100,6 +100,18 @@ export async function handleStreamErrorEvent(
     },
   );
 
+  const settleAttempt = async () => {
+    try {
+      await input.beforeRetryYieldEvaluation();
+    } catch (error) {
+      // error chunk 由这里完成反馈，禁止外层 catch 把旧票据收口失败再当作一次模型失败写回。
+      throw new TerminalStreamChunkError(
+        toAdapterError(error, classifyModelFailure(error), statusContext, input.attempt, {
+          errorPhase: "stream",
+        }),
+      );
+    }
+  };
   if (retryWithRepairedHistory) {
     await publishRetryScheduledStatus(
       input.input,
@@ -113,6 +125,7 @@ export async function handleStreamErrorEvent(
       input.requestHeaders,
       responseHeaders,
       input.admission,
+      settleAttempt,
     );
     return streamChunkResult({
       emittedError: true,
@@ -162,9 +175,8 @@ export async function handleStreamErrorEvent(
     input.requestHeaders,
     responseHeaders,
     input.admission,
+    settleAttempt,
   );
-  // error chunk 仍持有 AI SDK iterator；退避和 policy gate 前必须先关闭旧 attempt。
-  await input.beforeRetryYieldEvaluation();
   // Note: AI SDK can surface pre-output APICallError as an error chunk;
   // retry it here so protocol clients still receive the normal apiRetry status updates.
   try {

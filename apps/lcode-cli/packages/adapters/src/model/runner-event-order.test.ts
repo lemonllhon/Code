@@ -3,11 +3,14 @@ import test from "node:test";
 import {
   createModelId,
   createModelProviderId,
+  createTraceId,
+  type LogContext,
   type ModelNetworkStatusEvent,
   type ModelStreamEvent,
 } from "@lcode/contracts";
 import { runGenerateText } from "./runner-generate.js";
 import { runStreamText } from "./runner-stream.js";
+import { AiSdkModelAdapterError } from "./errors.js";
 import type { Logger } from "@lcode/contracts";
 import { closeStreamIteratorBestEffort } from "./runner-stream-cleanup.js";
 import type {
@@ -37,14 +40,15 @@ const env = { LCODE_RUNTIME_ENV: "test" };
 const usage = { inputTokens: 4, outputTokens: 2, totalTokens: 6 };
 
 test("HTTP/2 iterator.return failure is reported only as cleanup and cannot replace cancellation", async () => {
-  const events: string[] = [];
+  const events: (LogContext | undefined)[] = [];
+  const traceId = createTraceId();
   const logger: Logger = {
     child: () => logger,
     debug() {},
     info() {},
     error() {},
     warn: (_message, context) => {
-      events.push(String(context?.event));
+      events.push(context);
     },
   };
   await closeStreamIteratorBestEffort(
@@ -56,9 +60,13 @@ test("HTTP/2 iterator.return failure is reported only as cleanup and cannot repl
         });
       },
     },
-    { attempt: 1, logger },
+    { attempt: 1, logger, statusContext: { requestId: "fixture-request", traceId } },
   );
-  assert.deepEqual(events, ["model.stream_attempt_cleanup.failed"]);
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.event, "model.stream_attempt_cleanup.failed");
+  assert.equal(events[0]?.attempt, 1);
+  assert.equal(events[0]?.requestId, "fixture-request");
+  assert.equal(events[0]?.traceId, traceId);
 });
 
 test("caller cancellation and HTTP/2 iterator cleanup failure do not trigger provider retries", async () => {
@@ -179,7 +187,7 @@ function observedRequest(
   };
 }
 
-test("stream discards retry-safe tool prelude and publishes only the successful call before usage", async () => {
+test("transport EOF discards an uncommitted tool prelude and emits only the successful call", async () => {
   const order: string[] = [];
   const statuses: ModelNetworkStatusEvent[] = [];
   let attempts = 0;
@@ -189,7 +197,7 @@ test("stream discards retry-safe tool prelude and publishes only the successful 
     yield { id: "tool-a", toolName: "Read", type: "tool-input-start" };
     yield { delta: '{"path":', id: "tool-a", type: "tool-input-delta" };
     if (attempts === 1) {
-      throw Object.assign(new Error("fixture reset"), { code: "ECONNRESET" });
+      throw new Error("unexpected EOF");
     }
     yield { delta: '"file.ts"}', id: "tool-a", type: "tool-input-delta" };
     yield { id: "tool-a", type: "tool-input-end" };
@@ -241,7 +249,7 @@ test("stream discards retry-safe tool prelude and publishes only the successful 
   if (completed?.type === "model_request_completed") assert.equal(completed.usage?.totalTokens, 6);
 });
 
-test("opaque reasoning metadata remains ordered and visible partial output prevents replay", async () => {
+test("transport EOF after visible reasoning and a partial tool is handed to Core without replay", async () => {
   let calls = 0;
   const metadata = { anthropic: { signature: "fixture-opaque-signature" } };
   const runtime = streamRuntime(async function* () {
@@ -250,16 +258,36 @@ test("opaque reasoning metadata remains ordered and visible partial output preve
     yield { id: "r", providerMetadata: metadata, type: "reasoning-start" };
     yield { id: "r", providerMetadata: metadata, text: "", type: "reasoning-delta" };
     yield { id: "r", text: "partial", type: "reasoning-delta" };
-    throw Object.assign(new Error("fixture reset"), { code: "ECONNRESET" });
+    yield { id: "tool", toolName: "Read", type: "tool-input-start" };
+    yield { id: "tool", delta: '{"path":', type: "tool-input-delta" };
+    throw new Error("Failed to process successful response", {
+      cause: new Error("unexpected EOF"),
+    });
   });
   const events: ModelStreamEvent[] = [];
-  await assert.rejects(async () => {
-    for await (const event of runStreamText(common(runtime, { messages: [] }))) events.push(event);
-  });
+  await assert.rejects(
+    async () => {
+      for await (const event of runStreamText(common(runtime, { messages: [] })))
+        events.push(event);
+    },
+    (error: unknown) => {
+      assert.ok(error instanceof AiSdkModelAdapterError);
+      assert.equal(error.context?.reason, "network_error");
+      assert.equal(error.context?.retryable, true);
+      return true;
+    },
+  );
   assert.equal(calls, 1);
   assert.deepEqual(
     events.map((event) => event.type),
-    ["start", "reasoning_start", "reasoning_delta", "reasoning_delta"],
+    [
+      "start",
+      "reasoning_start",
+      "reasoning_delta",
+      "reasoning_delta",
+      "tool_input_start",
+      "tool_input_delta",
+    ],
   );
   const opaque = events[2];
   assert.equal(opaque?.type, "reasoning_delta");

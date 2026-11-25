@@ -83,3 +83,22 @@ test("a large recovered conversation merges without losing unclassified historic
     ),
   );
 });
+
+test("cold replay keeps checkpoints and diagnoses only unclassified facts", () => {
+  const checkpoint: SessionEvent = { ...event(1), type: SessionEventType.CheckpointCreated };
+  const unknown = event(2);
+  const merged = mergeColdConversationEvents({
+    sessionId: "session-1",
+    messages: [],
+    memoryEvents: [checkpoint, unknown],
+  });
+  const [retained] = merged.events.filter((candidate) => candidate.type === checkpoint.type);
+  assert.ok(retained);
+  assert.deepEqual(retained, { ...checkpoint, sequenceNumber: retained.sequenceNumber });
+  assert.deepEqual(
+    merged.diagnostics.find(
+      (diagnostic) => diagnostic.code === "cold_merge.unclassified_event_preserved",
+    )?.eventTypes,
+    { [unknown.type]: 1 },
+  );
+});

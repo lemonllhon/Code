@@ -40,6 +40,7 @@ export class ApiKeySharedQuotaClient {
     const identity = JSON.stringify([handle.poolKey, handle.leaseId]);
     let requested = false,
       dispatched = false,
+      released = false,
       outcomeReported = false,
       failure: unknown;
     const operations: Array<() => Promise<void>> = [];
@@ -161,6 +162,10 @@ export class ApiKeySharedQuotaClient {
         enqueue(() => this.coordinator.usage(handle, actual, tokens, feedback));
       },
       release: () => {
+        // Runner 在退避前归还一次，finally 仍会 flush 后到的 transport end。
+        // 归还只入队一次，避免下次 flush 向已经退休的未派发票据提交第二笔 cancel。
+        if (released) return;
+        released = true;
         lease.release();
         // consumer 提前结束可能不经过 Runner 的 catch；补取消结果，但物理结束仍由 transport 证明。
         if (dispatched && !outcomeReported) {

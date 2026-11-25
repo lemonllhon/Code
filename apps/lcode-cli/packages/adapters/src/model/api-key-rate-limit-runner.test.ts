@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createPhysicalRequestAccounting } from "@lcode/contracts";
 import {
   ApiKeyAccessConfig,
@@ -22,16 +25,19 @@ function fixture(
   failure: "http" | "json" | "sse" | "committed",
   scope: string | undefined,
   routing?: RoutingStrategy,
+  shared?: { directory: string; onFirstDispatch(): void },
 ) {
   const sent: string[] = [];
   const execution = new AiSdkModelExecution(
-    {},
+    { routingQuotaDirectory: shared?.directory },
     {
       transport: async (input) => {
         const auth = new Request(input).headers.get("authorization")!;
         sent.push(auth);
         if (auth.endsWith("first")) {
+          shared?.onFirstDispatch();
           const headers = new Headers({ "retry-after": "120", "content-type": "application/json" });
+          if (shared) headers.set("retry-after-ms", "100");
           if (scope) headers.set("x-lcode-rate-limit-scope", scope);
           const error = { error: { code: 429, message: "fixture rate limited" } };
           if (failure === "sse" || failure === "committed")
@@ -69,8 +75,18 @@ function fixture(
       }),
       access: new ApiKeyAccessConfig({
         apiKeys: [
-          { id: "first", apiKey: "first", enabled: true },
-          { id: "second", apiKey: "second", enabled: true },
+          {
+            id: "first",
+            apiKey: "first",
+            enabled: true,
+            ...(shared ? { routing: { quotaPoolId: "first-pool" } } : {}),
+          },
+          {
+            id: "second",
+            apiKey: "second",
+            enabled: true,
+            ...(shared ? { routing: { quotaPoolId: "second-pool" } } : {}),
+          },
         ],
       }),
     }) as RegistryProviderConfig,
@@ -145,6 +161,36 @@ function fixture(
     },
   };
 }
+
+for (const mode of ["generate", "stream"] as const)
+  for (const failure of ["http", "json"] as const)
+    test(
+      `${mode} long ${failure} 429 settles shared feedback before rotating`,
+      { timeout: 5000 },
+      async (t) => {
+        const directory = await mkdtemp(join(tmpdir(), "lcode-long-429-"));
+        const now = Date.now.bind(Date);
+        let elapsed = 0;
+        t.mock.method(Date, "now", () => now() + elapsed);
+        const f = fixture(mode, failure, "key", "share-rotation", {
+          directory,
+          onFirstDispatch: () => {
+            elapsed = 60_000;
+          },
+        });
+        try {
+          assert.equal(await f.run(), "ok");
+          assert.deepEqual(f.sent, ["Bearer first", "Bearer second"]);
+          assert.equal(f.accounting.snapshot().requests.length, 2);
+          assert.equal(f.active, 0);
+          await f.execution.disposeAndWait();
+        } finally {
+          // 旧版若留下失效票据，仍保留原断言错误用于证明复现。
+          await f.execution.disposeAndWait().catch(() => undefined);
+          await rm(directory, { recursive: true, force: true });
+        }
+      },
+    );
 
 for (const strategy of [
   "reliable-first",

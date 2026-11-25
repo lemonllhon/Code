@@ -183,6 +183,7 @@ export async function handleGenerateFailure(
       attemptState.requestHeaders,
       responseHeaders,
       admission,
+      () => attemptState.resolved.apiKeyAttempt?.release(),
     );
     return false;
   }
@@ -209,11 +210,9 @@ export async function handleGenerateFailure(
     attemptState.requestHeaders,
     responseHeaders,
     admission,
+    () => attemptState.resolved.apiKeyAttempt?.release(),
   );
 
-  // 退避期间不持票：槽位让给别人，重试再准入。
-  admission.release();
-  await attemptState.resolved.apiKeyAttempt?.release();
   try {
     await sleep(delayMs, input.request.abortSignal);
   } catch (sleepError) {

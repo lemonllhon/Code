@@ -32,6 +32,8 @@ export const MEMORY_ONLY_EVENT_TYPES = new Set<string>([
   SessionEventType.DynamicWorkflowRunProgress,
   SessionEventType.TargetChanged,
   SessionEventType.RewindTriggered,
+  // 冷 transcript 不会合成文件 checkpoint，活跃轮次的文件摘要仍使用原事件。
+  SessionEventType.CheckpointCreated,
 ]);
 
 export const TRANSCRIPT_DERIVED_EVENT_TYPES = new Set<string>([

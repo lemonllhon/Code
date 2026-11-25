@@ -129,6 +129,25 @@ test("eligible failover override recovers partial text when no tool was observed
   assert.equal(appendedEvents.length, 4);
 });
 
+test("normalized network EOF recovers a reasoning-only step from the prior safe anchor", async () => {
+  const { appendedEvents, persistedAssistantMessages, runtime } = createRuntimeFixture();
+  const state = createLoopState();
+  state.modelResponse = "";
+  const coordinator = createCoordinator(runtime, state);
+  coordinator.recordReasoningDelta("partial");
+
+  const recovery = await coordinator.recoverFromModelFailure(
+    { context: { reason: "network_error", retryable: true } },
+    1_000,
+  );
+
+  assert.equal(recovery.recovered, true);
+  assert.equal(recovery.providerFailoverOverrideUsed, false);
+  assert.equal(state.streamRecoveryRetryCount, 1);
+  assert.equal(persistedAssistantMessages.length, 1);
+  assert.equal(appendedEvents.length, 4);
+});
+
 test("exhausted recovery budget is failover-unsafe while a tool handle is unresolved", async () => {
   let releasePendingPersist: (() => void) | undefined;
   const pendingPersist = new Promise<void>((resolve) => {

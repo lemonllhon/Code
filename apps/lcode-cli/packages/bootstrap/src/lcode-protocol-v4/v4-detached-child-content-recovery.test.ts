@@ -83,12 +83,14 @@ function fixture(detached = true, loadSettledEventRange?: V4GatewayHost["loadSet
   let onRead: (() => Promise<void>) | undefined;
   const wires: RoutedTopicWireFrame[] = [];
   const errors: string[] = [];
+  const repairs: Parameters<NonNullable<V4GatewayHost["onContentRepairResult"]>>[0][] = [];
   const gateway = new ConversationV4Gateway({
     sessionExists: (id) => id === parent || (!detached && id === child),
     emitWireFrame: (wire) => wires.push(wire),
     executeCommand: async () => assert.fail("read-only recovery must not execute"),
     resumePersistedSession: async () => assert.fail("read-only recovery must not resume"),
     onError: (scope) => errors.push(scope),
+    onContentRepairResult: (result) => repairs.push(result),
     ...(loadSettledEventRange ? { loadSettledEventRange } : {}),
     loadPersistedEvents: async () => {
       readCount++;
@@ -111,6 +113,7 @@ function fixture(detached = true, loadSettledEventRange?: V4GatewayHost["loadSet
     gateway,
     wires,
     errors,
+    repairs,
     reads: () => readCount,
     readHook: (hook: (() => Promise<void>) | undefined) => {
       onRead = hook;
@@ -416,6 +419,11 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
       f.ingest(liveText(3, "fixture output"));
       await setImmediate();
       assert.equal(f.reads(), 2, "first missing stream fact triggers a single read");
+      assert.equal(f.repairs.length, 1);
+      assert.equal(f.repairs[0]?.outcome, "incomplete");
+      assert.equal(f.repairs[0]?.trigger, "first-drop");
+      assert.equal(f.repairs[0]?.droppedBefore, 1);
+      assert.equal(f.repairs[0]?.droppedAfter, 1);
       f.ingest(liveText(4, " more"));
       assert.equal(f.reads(), 2, "raw chunks do not trigger more reads");
       const unrelated = modelComplete(5, "session_title");
@@ -432,6 +440,18 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
       f.ingest(complete);
       await setImmediate();
       assert.equal(f.reads(), 3);
+      assert.deepEqual(
+        f.repairs.map(({ trigger, outcome }) => [trigger, outcome]),
+        [
+          ["first-drop", "incomplete"],
+          ["model-step", "restored"],
+        ],
+      );
+      assert.equal(f.repairs[1]?.sessionId, child);
+      assert.equal(f.repairs[1]?.turnId, String(complete.turnId));
+      assert.equal(f.repairs[1]?.traceId, String(complete.traceId));
+      assert.equal(f.repairs[1]?.droppedBefore, 2);
+      assert.equal(f.repairs[1]?.droppedAfter, 0);
       const frame = f.gateway.flushNow(initial.ack.subscriptionId);
       assert.equal(frame?.payload.kind, "snapshot");
       assert.equal(frame.payload.snapshot.control.phase, "running");
@@ -585,6 +605,13 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
     release.resolve();
     await setImmediate();
     assert.equal(f.reads(), 3, "terminal retries against the completed transcript");
+    assert.deepEqual(
+      f.repairs.map(({ trigger, outcome }) => [trigger, outcome]),
+      [
+        ["first-drop", "failed"],
+        ["terminal", "restored"],
+      ],
+    );
     const flow = (state: "saturated" | "drained") =>
       f.gateway.setConnectionFlowState({ connectionId: subParams.connectionId, state });
     flow("saturated");

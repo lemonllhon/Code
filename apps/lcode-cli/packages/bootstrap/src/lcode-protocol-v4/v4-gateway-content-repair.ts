@@ -1,5 +1,6 @@
 import { SessionEventType, type ModelCompletePayload, type SessionEvent } from "@lcode/contracts";
 import type { ConversationTopicPublisher } from "./conversation-topic-publisher.js";
+import type { V4ContentRepairResult } from "./v4-gateway-contract.js";
 import { hydratePublisher } from "./v4-gateway-hydration.js";
 
 export function isExecutionModelComplete(event: SessionEvent): boolean {
@@ -20,7 +21,8 @@ export function observeContentRepair(
   let repair = gateway.contentRepairs.get(sessionId);
   const terminal =
     event.type === SessionEventType.TurnComplete || event.type === SessionEventType.TurnError;
-  if (droppedContent && (!repair || repair.terminal)) {
+  const firstDrop = droppedContent && (!repair || repair.terminal);
+  if (firstDrop) {
     if (repair?.turnId === turnId) return;
     const state = gateway.rawSequenceStates.get(sessionId);
     const original = state?.recentRawEventsById.get(String(event.id));
@@ -62,6 +64,7 @@ export function observeContentRepair(
   if (!publisher.hasSubscribers()) return;
   const previousRead = gateway.hydrationInFlight.get(sessionId);
   const scheduled = repair;
+  const trigger = terminal ? "terminal" : firstDrop ? "first-drop" : "model-step";
   void Promise.resolve()
     .then(async () => {
       await previousRead?.catch(() => undefined);
@@ -70,11 +73,38 @@ export function observeContentRepair(
         gateway.publishers.get(sessionId) !== publisher ||
         gateway.contentRepairs.get(sessionId) !== scheduled ||
         (!terminal && scheduled.terminal) ||
-        publisher.getDroppedContentStreamEventCount() === 0 ||
+        // 同一批唤醒的边界共用一次读取，也只记录一笔结果。
+        gateway.hydrationInFlight.has(sessionId) ||
         !publisher.hasSubscribers()
       )
         return;
-      await hydratePublisher(gateway, sessionId);
+      const droppedBefore = publisher.getDroppedContentStreamEventCount();
+      if (droppedBefore === 0) return;
+      const startedAt = performance.now();
+      let outcome: V4ContentRepairResult["outcome"] = "failed";
+      try {
+        await hydratePublisher(gateway, sessionId);
+        outcome = publisher.getDroppedContentStreamEventCount() === 0 ? "restored" : "incomplete";
+      } finally {
+        // 成功可能清除 repair；仅在另一轮或另一个 publisher 已经接手时抑制旧结果。
+        const currentRepair = gateway.contentRepairs.get(sessionId);
+        if (
+          !gateway.disposed &&
+          gateway.publishers.get(sessionId) === publisher &&
+          (!currentRepair || currentRepair === scheduled)
+        ) {
+          gateway.host.onContentRepairResult?.({
+            sessionId,
+            turnId,
+            traceId: event.traceId,
+            trigger,
+            outcome,
+            durationMs: Math.round(performance.now() - startedAt),
+            droppedBefore,
+            droppedAfter: publisher.getDroppedContentStreamEventCount(),
+          });
+        }
+      }
     })
     .catch((error: unknown) => {
       if (!gateway.disposed && gateway.publishers.get(sessionId) === publisher) {

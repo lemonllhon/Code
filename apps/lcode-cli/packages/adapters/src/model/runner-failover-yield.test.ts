@@ -1,11 +1,14 @@
 import {
   createModelId,
   createModelProviderId,
+  type LogContext,
+  type Logger,
   type ModelNetworkStatusEvent,
   type ModelStreamEvent,
 } from "@lcode/contracts";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { RoutingError } from "@lcode/provider";
 import { AiSdkModelAdapterError } from "./errors.js";
 import { runGenerateText } from "./runner-generate.js";
 import type {
@@ -85,6 +88,110 @@ function assertYielded(error: unknown): boolean {
   assert.equal(error.context?.retryYieldConsumedRetryAttempts, 1);
   return true;
 }
+
+for (const mode of ["generate", "stream-rejection", "stream-error-chunk"] as const)
+  test(`${mode}: a real feedback fence failure never announces or dispatches a retry`, async () => {
+    const events: ModelNetworkStatusEvent[] = [];
+    const feedbackLogs: LogContext[] = [];
+    const logger: Logger = {
+      child: () => logger,
+      debug() {},
+      info() {},
+      error() {},
+      warn(_message, context) {
+        if (context?.event === "model.retry.blocked_by_feedback") feedbackLogs.push(context);
+      },
+    };
+    const feedbackFailure = new RoutingError("owner-stale", {
+      scope: "provider",
+      phase: "feedback",
+    });
+    const limit = Object.assign(new Error("Fixture limit"), { statusCode: 429 });
+    let invocations = 0;
+    let releases = 0;
+    let closed = false;
+    const target: ResolvedAiSdkModel = {
+      ...resolved,
+      baseURL: "https://fixture.example/v1",
+      acquireApiKeyAttempt: async () => ({
+        keyId: "fixture",
+        model: resolved.model,
+        canRotate: false,
+        observeFailure() {},
+        async release() {
+          throw feedbackFailure;
+        },
+      }),
+    };
+    const runtime: AiSdkModelRuntime = {
+      async generateText() {
+        invocations++;
+        throw limit;
+      },
+      streamText() {
+        invocations++;
+        return {
+          fullStream: {
+            async *[Symbol.asyncIterator]() {
+              try {
+                if (mode === "stream-rejection") throw limit;
+                yield { type: "error", error: limit };
+              } finally {
+                closed = true;
+              }
+            },
+          },
+        } as unknown as ReturnType<AiSdkModelRuntime["streamText"]>;
+      },
+    };
+    const input = {
+      env: {},
+      logger,
+      modelIoFullRetentionEnabled: false,
+      request: {
+        messages: [{ role: "user" as const, content: "fixture" }],
+        modelRequestAdmission: {
+          async acquire() {
+            return {
+              publish() {},
+              release: () => {
+                releases++;
+              },
+            };
+          },
+        },
+        statusSink: {
+          publish: (event: ModelNetworkStatusEvent) => {
+            events.push(event);
+          },
+        },
+      },
+      resolveModel: () => target,
+      resolved: target,
+      runtime,
+      retry,
+      streamIdleTimeoutMs: 1_000,
+    };
+    await assert.rejects(async () => {
+      if (mode === "generate") await runGenerateText(input);
+      else for await (const _ of runStreamText(input)) assert.fail("unexpected stream output");
+    }, /owner-stale/);
+    assert.equal(invocations, 1);
+    assert.equal(releases, 1);
+    if (mode !== "generate") assert.equal(closed, true);
+    assert.ok(
+      events.some((event) => event.type === "model_request_failed" && event.statusCode === 429),
+    );
+    assert.ok(events.every((event) => event.type !== "model_retry_scheduled"));
+    assert.equal(feedbackLogs.length, 1);
+    const log = feedbackLogs[0];
+    assert.equal(log?.routingCode, "owner-stale");
+    assert.equal(log?.routingPhase, "feedback");
+    assert.equal(log?.routingScope, "provider");
+    assert.equal(log?.originalStatusCode, 429);
+    assert.equal(log?.requestId, events[0]?.requestId);
+    assert.equal(log?.baseURL, undefined);
+  });
 
 test("generate yields a retry to the execution failover policy before a second provider call", async () => {
   let providerCalls = 0;
