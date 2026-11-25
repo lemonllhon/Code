@@ -10,6 +10,18 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v3.30.1 输出 token 限制发现与供应商模型配置发行（2026-11-25）
+
+- 根 `package.json` 的桌面版本由 `3.28.9` 更新为 `3.30.1`（用户指定的跨版本升级）。
+- 发行包含 `v3.28.9` 之后、尚未推送到 `origin/main` 的全部 2 个提交（范围合计 44 文件、+1426/-131）：`5ab54991` 限制 DeepSeek Flash free 变体的建议输出，`ad2f81d9` 跨 API 协议发现输出 token 限制。
+- 本版范围改写了 OAuth Worker 产物：`worker-source.ts` 的 HEAD blob 由 `232429b1…` 变为 `bb7eccc1…`，SHA-256 由 `c7801f3e…` 变为 `fb98b65d…`，源文件 3021543 字节（内嵌 2983720 字节）；库存中 19 处 Worker 引用已随该产物在范围内同步更新。连续两次 `node scripts/build-auth-plugin-worker.mjs` 重建的 Git blob 均为 `bb7eccc1…`，与 HEAD 一致且工作树保持干净，说明前序提交已同步生成产物，本版无需单独提交 Worker。基线 `verify-release-inputs --source=HEAD` 为 `3119 inputs verified; 19 recorded material gaps retained`。
+- 版本升级后重生成库存，差异应只应为根 manifest 摘要随版本字段变化一行；库存条目数、Worker 产物哈希与其余包版本／复制组件／原生归档计数保持不变，超出此范围的差异须停下核对（若确为前序遗漏生成或工具链差异，须定位具体产物与内嵌引用后再判断）。
+- 提交内验证：`pnpm lint` 0 warning/0 error（4972 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5781 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）221 项中 218 通过、0 失败、3 跳过；`pnpm verify:pre-push`（8 GiB 堆）通过（含 7 项前置测试全部通过），`verify:release-inputs --source=HEAD` 为 `3119 inputs verified; 19 recorded material gaps retained`。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- 新建附注 tag `v3.30.1`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送，该顺序不替代分支推送。分支未在本版推送时须如实记录，不得声称已推送。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交，cfworker-remote 的 `public` 与主仓库构建产物一致；若同时推送了分支，则 `origin/main`（git.lemon.vin）应等于同一提交。
+
 ### v3.28.9 模型流恢复与路由反馈稳定化发行（2026-11-25）
 
 - 根 `package.json` 的桌面版本由 `3.28.8` 更新为 `3.28.9`（补丁版本）。
