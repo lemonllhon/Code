@@ -12,7 +12,7 @@ import {
   rejectProjectionEventCommit,
 } from "./v4-gateway-sequence.js";
 import { scheduleFlush } from "./v4-gateway-delivery.js";
-import { observeContentRepair } from "./v4-gateway-content-repair.js";
+import { isExecutionModelComplete, observeContentRepair } from "./v4-gateway-content-repair.js";
 
 const MAX_TELEMETRY_EVENT_IDS = 2_000;
 
@@ -38,34 +38,32 @@ export function updateSharedContextImport(
   }
 }
 
+type IngestGateway = Pick<
+  V4GatewayState,
+  | "controlReservations"
+  | "createLogEpoch"
+  | "cuaPermissionNormalizer"
+  | "disposed"
+  | "flushStates"
+  | "host"
+  | "hydratedSessions"
+  | "hydrationBuffers"
+  | "inbox"
+  | "indexPublishers"
+  | "localTtft"
+  | "now"
+  | "pausedConnections"
+  | "projectionEventCommitWaiters"
+  | "projectionFaultedSessions"
+  | "publishers"
+  | "rawSequenceStates"
+  | "telemetryEventIds"
+  | "telemetryNormalizer"
+> &
+  Parameters<typeof observeContentRepair>[0];
+
 /** 权威事件入口：投影推进 + 各订阅者按 profile.flushWindowMs 调度打帧。 */
-export function ingest(
-  gateway: Pick<
-    V4GatewayState,
-    | "controlReservations"
-    | "createLogEpoch"
-    | "cuaPermissionNormalizer"
-    | "disposed"
-    | "flushStates"
-    | "host"
-    | "hydratedSessions"
-    | "hydrationBuffers"
-    | "inbox"
-    | "indexPublishers"
-    | "localTtft"
-    | "now"
-    | "pausedConnections"
-    | "projectionEventCommitWaiters"
-    | "projectionFaultedSessions"
-    | "publishers"
-    | "rawSequenceStates"
-    | "telemetryEventIds"
-    | "telemetryNormalizer"
-  > &
-    Parameters<typeof observeContentRepair>[0],
-  sessionId: string,
-  event: SessionEvent,
-): void {
+export function ingest(gateway: IngestGateway, sessionId: string, event: SessionEvent): void {
   if (gateway.disposed) return;
   const hydrationBuffer = gateway.hydrationBuffers.get(sessionId);
   if (hydrationBuffer) {
@@ -75,7 +73,10 @@ export function ingest(
     hydrationBuffer.eventIds.add(eventId);
     hydrationBuffer.rawEvents.push(event);
   }
-  emitLiveTelemetryFact(gateway, sessionId, event);
+  const current = gateway.rawSequenceStates.get(sessionId);
+  const eventId = String(event.id);
+  if (!current?.failedEventById.has(eventId)) emitLiveTelemetryFact(gateway, sessionId, event);
+  const wasSeen = current?.seenEventIds.has(eventId);
   for (const normalizedEvent of normalizeRuntimeEventSequence(gateway, sessionId, event)) {
     try {
       gateway.localTtft.event(sessionId, normalizedEvent);
@@ -88,6 +89,98 @@ export function ingest(
     }
     ingestNormalizedEvent(gateway, sessionId, normalizedEvent);
   }
+  const sequence = gateway.rawSequenceStates.get(sessionId);
+  if (!wasSeen && sequence?.pendingByRawSeq.has(event.sequenceNumber)) {
+    const boundary =
+      isExecutionModelComplete(event) ||
+      event.type === SessionEventType.TurnComplete ||
+      event.type === SessionEventType.TurnError;
+    scheduleRawGapRecovery(gateway, sessionId, boundary);
+  }
+}
+
+export function scheduleRawGapRecovery(
+  gateway: IngestGateway,
+  sessionId: string,
+  retry: boolean,
+): void {
+  const sequence = gateway.rawSequenceStates.get(sessionId);
+  if (sequence?.gapRead) {
+    if (retry) sequence.gapRetry = true;
+    return;
+  }
+  void recoverRawGap(gateway, sessionId, retry).catch((error: unknown) => {
+    if (!gateway.disposed) gateway.host.onError?.("v4.rawGapRecovery", error, { sessionId });
+  });
+}
+
+export async function recoverRawGap(
+  gateway: IngestGateway,
+  sessionId: string,
+  retry = true,
+): Promise<void> {
+  const state = gateway.rawSequenceStates.get(sessionId);
+  const publisher = gateway.publishers.get(sessionId);
+  const load = gateway.host.loadSettledEventRange;
+  if (gateway.disposed || !state?.pendingByRawSeq.size || !publisher?.hasSubscribers() || !load)
+    return;
+  if (state.gapRead) return state.gapRead;
+  const after = state.sourceEventSeq;
+  if (!retry && state.gapReadCursor === after) return;
+  state.gapReadCursor = after;
+  const operation = Promise.resolve()
+    .then(async () => {
+      if (
+        gateway.rawSequenceStates.get(sessionId) !== state ||
+        !state.pendingByRawSeq.size ||
+        state.sourceEventSeq !== after
+      )
+        return;
+      let through = after;
+      for (const seq of state.pendingByRawSeq.keys()) through = Math.max(through, seq - 1);
+      const settled = await load(sessionId, after, through);
+      // 补读结果只属于发起它的水位 owner。仍在提交或不存在的序号继续等待，不能跳过。
+      if (
+        gateway.disposed ||
+        gateway.rawSequenceStates.get(sessionId) !== state ||
+        gateway.publishers.get(sessionId) !== publisher
+      )
+        return;
+      for (const { event, discarded } of settled) {
+        const seq = event.sequenceNumber;
+        if (
+          event.sessionId !== sessionId ||
+          seq <= state.sourceEventSeq ||
+          seq > through ||
+          state.pendingByRawSeq.has(seq)
+        )
+          continue;
+        if (discarded) {
+          rejectProjectionEventCommit(
+            gateway,
+            sessionId,
+            String(event.id),
+            new ProjectionEventCommitWaitError(
+              "fault.projectionEventCommit.applyFailed",
+              `runtime publication failed for sequence ${seq}`,
+            ),
+          );
+        }
+        ingest(gateway, sessionId, event);
+      }
+    })
+    .finally(() => {
+      delete state.gapRead;
+      const retry = state.gapRetry === true;
+      delete state.gapRetry;
+      if (
+        gateway.rawSequenceStates.get(sessionId) === state &&
+        (retry || state.sourceEventSeq !== after)
+      )
+        scheduleRawGapRecovery(gateway, sessionId, retry);
+    });
+  state.gapRead = operation;
+  return operation;
 }
 
 export function emitLiveTelemetryFact(

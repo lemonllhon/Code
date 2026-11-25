@@ -54,8 +54,21 @@ export interface SessionEventStoreStats {
   retainedTransient?: number;
 }
 
+export interface SettledSessionEvent {
+  event: SessionEvent;
+  discarded: boolean;
+}
+
 export interface SessionEventStorePort {
-  append(event: SessionEvent): Promise<SessionEvent>;
+  append(event: SessionEvent, options?: { pendingPublication?: boolean }): Promise<SessionEvent>;
+  /** 原始序号先分配，提交成功或明确失败后才允许 gateway 补读该序号。 */
+  settlePublication?(event: SessionEvent, published: boolean): void;
+  getReplayableSequenceNumber?(sessionId: SessionId): number;
+  readSettledEventRange?(
+    sessionId: SessionId,
+    after: number,
+    through: number,
+  ): Promise<SettledSessionEvent[]>;
   getEvents(sessionId: SessionId): Promise<SessionEvent[]>;
   getEventsAfter(sessionId: SessionId, sequenceNumber: number): Promise<SessionEvent[]>;
   getLatestSequenceNumber(sessionId: SessionId): Promise<number>;

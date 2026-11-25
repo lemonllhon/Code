@@ -1,4 +1,8 @@
-import type { SessionEventStorePort, SessionEventStoreStats } from "../interfaces/session.port.js";
+import type {
+  SessionEventStorePort,
+  SessionEventStoreStats,
+  SettledSessionEvent,
+} from "../interfaces/session.port.js";
 import type { SessionId } from "../interfaces/shared.js";
 import type { SessionEvent } from "./session.events.js";
 import {
@@ -21,6 +25,8 @@ interface SessionEventState {
   latestSequenceNumber: number;
   policy: SessionEventRetentionPolicy;
   evictedEvents: number;
+  pendingPublication: Map<SessionEvent["id"], number>;
+  discarded: Set<SessionEvent["id"]>;
 }
 
 /**
@@ -52,25 +58,63 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
         latestSequenceNumber: 0,
         policy: this.createPolicy(),
         evictedEvents: 0,
+        pendingPublication: new Map(),
+        discarded: new Set(),
       };
       this.sessions.set(sessionId, state);
     }
     return state;
   }
 
-  async append(event: SessionEvent): Promise<SessionEvent> {
+  async append(
+    event: SessionEvent,
+    options?: { pendingPublication?: boolean },
+  ): Promise<SessionEvent> {
     const state = this.stateFor(event.sessionId);
     const sequenceNumber =
       event.sequenceNumber > 0 ? event.sequenceNumber : state.latestSequenceNumber + 1;
     // 计数器只增不减：淘汰不能让后续 getLatestSequenceNumber()+1 生成重复 seq。
     state.latestSequenceNumber = Math.max(state.latestSequenceNumber, sequenceNumber);
     const storedEvent = { ...event, sequenceNumber };
+    if (options?.pendingPublication) state.pendingPublication.set(event.id, sequenceNumber);
     state.events.push(storedEvent);
     const evictTurnIds = state.policy.onAppend(storedEvent, this.now());
     if (evictTurnIds.length > 0) {
       this.evictTransientEvents(state, new Set(evictTurnIds));
     }
     return storedEvent;
+  }
+
+  settlePublication(event: SessionEvent, published: boolean): void {
+    const state = this.sessions.get(event.sessionId);
+    if (state?.pendingPublication.delete(event.id) && !published) state.discarded.add(event.id);
+  }
+
+  getReplayableSequenceNumber(sessionId: SessionId): number {
+    const state = this.sessions.get(sessionId);
+    if (!state) return 0;
+    let through = state.latestSequenceNumber;
+    for (const pending of state.pendingPublication.values())
+      through = Math.min(through, pending - 1);
+    return through;
+  }
+
+  async readSettledEventRange(
+    sessionId: SessionId,
+    after: number,
+    through: number,
+  ): Promise<SettledSessionEvent[]> {
+    const events =
+      after > 0 ? await this.getEventsAfter(sessionId, after) : await this.getEvents(sessionId);
+    const state = this.sessions.get(sessionId);
+    if (!state) return [];
+    return events.flatMap((event) =>
+      event.sequenceNumber > after &&
+      event.sequenceNumber <= through &&
+      !state.pendingPublication.has(event.id)
+        ? [{ event, discarded: state.discarded.has(event.id) }]
+        : [],
+    );
   }
 
   /**
@@ -97,8 +141,14 @@ export class InMemorySessionEventStore implements SessionEventStorePort {
   private evictTransientEvents(state: SessionEventState, turnIds: ReadonlySet<string>): void {
     const retained: SessionEvent[] = [];
     for (const event of state.events) {
-      if (isTransientSessionEvent(event) && event.turnId && turnIds.has(event.turnId)) {
+      if (
+        isTransientSessionEvent(event) &&
+        event.turnId &&
+        turnIds.has(event.turnId) &&
+        !state.pendingPublication.has(event.id)
+      ) {
         state.evictedEvents += 1;
+        state.discarded.delete(event.id);
         continue;
       }
       retained.push(event);

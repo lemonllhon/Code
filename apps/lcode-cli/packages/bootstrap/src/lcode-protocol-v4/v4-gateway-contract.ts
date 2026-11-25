@@ -9,6 +9,7 @@ import type {
   DynamicWorkflowRunSessionSummary,
   MessageWithParts,
   SessionEvent,
+  SettledSessionEvent,
   TurnId,
 } from "@lcode/contracts";
 import type { ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
@@ -294,6 +295,12 @@ export interface V4GatewayHost {
     persistedMessages?: MessageWithParts[],
     workspace?: LCodeWorkspaceRef,
   ): Promise<PersistedEventsLoadResult>;
+  /** 同一 owner 的实时事件补读。只读已完成发布裁决的原始事实，保留原序号及 ID。 */
+  loadSettledEventRange?(
+    sessionId: string,
+    after: number,
+    through: number,
+  ): Promise<SettledSessionEvent[]>;
   /** 每个带 attachment 身份的订阅均先校验，不能借已就绪 publisher 绕过命名空间。 */
   validateConversationReadScope?(
     sessionId: string,

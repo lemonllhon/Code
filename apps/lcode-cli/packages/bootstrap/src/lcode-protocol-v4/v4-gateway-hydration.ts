@@ -219,6 +219,14 @@ export async function performHydration(
   const latestPublisher = gateway.publishers.get(sessionId);
   const repairingContent =
     latestPublisher !== undefined && latestPublisher.getDroppedContentStreamEventCount() > 0;
+  const previousSequenceState = gateway.rawSequenceStates.get(sessionId);
+  // 普通补读必须尊重原命令裁决。显式强制重建仍用于已经提交的权限恢复。
+  const events =
+    !forceRebuild && previousSequenceState?.failedEventById.size
+      ? loaded.events.filter(
+          (event) => !previousSequenceState.failedEventById.has(String(event.id)),
+        )
+      : loaded.events;
   const sourceEventSeq = Math.max(
     0,
     loaded.sourceEventSeq ??
@@ -241,7 +249,7 @@ export async function performHydration(
     !forceRebuild &&
     latestPublisher &&
     requiredTurnId &&
-    (!loaded.events.some(
+    (!events.some(
       (event) => event.type === SessionEventType.TurnStarted && event.turnId === requiredTurnId,
     ) ||
       (liveRepair &&
@@ -250,7 +258,7 @@ export async function performHydration(
           (firstDroppedRawEvent.sequenceNumber <= 0 ||
             firstDroppedRawEvent.sequenceNumber > sourceEventSeq)
         ) &&
-        !loaded.events.some((event) => String(event.id) === liveRepair.firstDroppedEventId)))
+        !events.some((event) => String(event.id) === liveRepair.firstDroppedEventId)))
   ) {
     gateway.host.onDebug?.(
       `v4 hydrate deferred for active turn session=${sessionId} turn=${requiredTurnId} sourceEventSeq=${sourceEventSeq}`,
@@ -289,15 +297,18 @@ export async function performHydration(
 
   // load 等待期间 publisher 仍在推进。用最新实例并补回读取水位以后的事件。
   const publisher = latestPublisher ?? existingAtStart ?? ensurePublisher(gateway, sessionId);
-  rejectProjectionEventWaiters(
-    gateway,
-    sessionId,
-    new ProjectionEventCommitWaitError(
-      "fault.projectionEventCommit.rehydrated",
-      `conversation projection rehydrated while waiting for event commit: ${sessionId}`,
-    ),
-  );
-  publisher.rehydrate(loaded.events, {
+  if (!repairingContent || forceRebuild) {
+    rejectProjectionEventWaiters(
+      gateway,
+      sessionId,
+      new ProjectionEventCommitWaitError(
+        "fault.projectionEventCommit.rehydrated",
+        `conversation projection rehydrated while waiting for event commit: ${sessionId}`,
+      ),
+    );
+  }
+  const failedDuringReplay = new Map<string, ProjectionEventCommitWaitError>();
+  publisher.rehydrate(events, {
     // 修复会替换已丢内容的历史，即使新旧 seq 相同，旧 base 也不能续传。
     ...(repairingContent ? { logEpoch: gateway.createLogEpoch(sessionId) } : {}),
     preserveReservation: (reservation) => gateway.controlReservations.has(reservation),
@@ -305,11 +316,20 @@ export async function performHydration(
     // 恢复时 transcript/event store 可能仍含运行期已拒绝的超大正文。不能让同一事实
     // 在 CLI 重启后再次把 subscribe 卡死；跳过该不可传输 projection event，继续归约
     // 后续持久 TurnError/TurnComplete，使冷快照停在最后一个可恢复边界。
-    onPayloadTooLarge: (error) =>
+    onPayloadTooLarge: (error, event) => {
+      failedDuringReplay.set(
+        String(event.id),
+        new ProjectionEventCommitWaitError(
+          "fault.projectionEventCommit.applyFailed",
+          `projection rejected hydrated payload: ${String(event.id)}`,
+          { cause: error },
+        ),
+      );
       gateway.host.onError?.("v4.hydrate.payloadTooLarge", error, {
         phase: "publisher.rehydrate",
         sessionId,
-      }),
+      });
+    },
   });
   if (loaded.sharedContextImport) {
     publisher.seedSharedContextImport(loaded.sharedContextImport);
@@ -318,18 +338,26 @@ export async function performHydration(
   // 同次恢复的种子先应用，再补 live buffer；较新的使用量和选模事件始终获胜。
   if (loaded.usageSeed) publisher.seedUsage(loaded.usageSeed);
   if (loaded.configSeed) publisher.seedConfig(loaded.configSeed);
-  const previousSequenceState = gateway.rawSequenceStates.get(sessionId);
   const sequenceState: RawSequenceState = {
     sourceEventSeq,
     offset: publisher.getSnapshot().seq - sourceEventSeq,
     lastTransportSeq: publisher.getSnapshot().seq,
-    seenEventIds: new Set(loaded.events.map((event) => String(event.id))),
-    appliedEventIds: new Set(loaded.events.map((event) => String(event.id))),
+    seenEventIds: new Set(events.map((event) => String(event.id))),
+    appliedEventIds: new Set(events.map((event) => String(event.id))),
     failedEventById: new Map(previousSequenceState?.failedEventById),
     pendingByRawSeq: new Map(),
     recentRawEventsById: new Map(),
   };
   gateway.rawSequenceStates.set(sessionId, sequenceState);
+  for (const [eventId, error] of failedDuringReplay) {
+    sequenceState.appliedEventIds.delete(eventId);
+    rejectProjectionEventCommit(gateway, sessionId, eventId, error);
+  }
+  // 活补读不取消并发命令的等待者。只确认本次确实归约成功的事实。
+  for (const eventId of gateway.projectionEventCommitWaiters.get(sessionId)?.keys() ?? []) {
+    if (sequenceState.appliedEventIds.has(eventId))
+      resolveProjectionEventCommit(gateway, sessionId, eventId);
+  }
   // 持久读取的 sourceEventSeq 是 load 开始时的水位；hydration buffer
   // 只能记录 load 开始后的事件。若 seq=N 已在 buffer 创建前进入 live publisher，而
   // load 只读到 N-1 时，rehydrate 后不能仅重放 N+1：raw reorder 会永久等待已经被

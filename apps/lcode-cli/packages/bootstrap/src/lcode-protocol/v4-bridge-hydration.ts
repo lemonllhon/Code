@@ -48,7 +48,10 @@ import { cumulativeFromPersistedMessages } from "./session-usage-cumulative.js";
 
 import type { MessageWithParts } from "@lcode/contracts";
 
-import { resolveConversationReader } from "./conversation-reader.js";
+import {
+  resolveConversationEventSource,
+  resolveConversationReader,
+} from "./conversation-reader.js";
 import { createPersistedWorkflowReadFacade } from "./persisted-workflow-read-facade.js";
 
 export function sessionUsageSeedFromRuntimeContextUsage(
@@ -144,8 +147,18 @@ async function replayDynamicWorkflowRunEvents(
 export function createV4HydrationHost(
   context: LCodeProtocolAgentServerContext,
   log: ReturnType<typeof createProtocolLogger>,
-): Pick<V4GatewayHost, "loadPersistedEvents"> {
+): Pick<V4GatewayHost, "loadPersistedEvents" | "loadSettledEventRange"> {
   return {
+    loadSettledEventRange: async (sessionId, after, through) => {
+      const { record } = await resolveConversationEventSource(context, sessionId);
+      return (
+        (await record?.eventStore.readSettledEventRange?.(
+          sessionId as SessionId,
+          after,
+          through,
+        )) ?? []
+      );
+    },
     // 冷订阅不再在 eventStore / transcript 之间 XOR。message/part
     // 是已完成正文权威，session_entry 只补 legacy goal，内存事件只补
     // 未持久 in-flight 和 queue/permission/control 等 ephemeral 状态。

@@ -47,9 +47,18 @@ test("event append publishes the stored sequence only after durable persistence"
   const runtime = {
     sessionId: createSessionId(),
     eventStore: {
-      append: async (event: ReturnType<typeof createEvent>) => {
+      append: async (
+        event: ReturnType<typeof createEvent>,
+        options?: { pendingPublication?: boolean },
+      ) => {
+        assert.equal(options?.pendingPublication, true);
         order.push("event-store");
         return { ...event, sequenceNumber: 17 };
+      },
+      settlePublication: (event: ReturnType<typeof createEvent>, published: boolean) => {
+        assert.equal(event.sequenceNumber, 17);
+        assert.equal(published, true);
+        order.push("published");
       },
     },
     sessionStore: {
@@ -69,7 +78,7 @@ test("event append publishes the stored sequence only after durable persistence"
     traceContext,
   );
   await appendEvent.call(runtime, event, traceContext);
-  assert.deepEqual(order, ["event-store", "durable-input", "sink"]);
+  assert.deepEqual(order, ["event-store", "durable-input", "published", "sink"]);
 });
 
 test("pending input reservation restores its owner when persistence throws a falsy error", async () => {

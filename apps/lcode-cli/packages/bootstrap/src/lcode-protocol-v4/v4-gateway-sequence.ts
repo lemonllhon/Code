@@ -43,7 +43,9 @@ export function normalizeRuntimeEventSequence(
   }
   if (rawSeq <= state.sourceEventSeq) {
     state.seenEventIds.add(eventId);
-    resolveProjectionEventCommit(gateway, sessionId, eventId);
+    // 迟到通知可以命中已补读水位。拒绝过的事件仍保持原裁决。
+    if (!state.failedEventById.has(eventId))
+      resolveProjectionEventCommit(gateway, sessionId, eventId);
     return [];
   }
 

@@ -11,11 +11,13 @@ import { type V4SubscribeDispatchResult } from "./v4-gateway-contract.js";
 import { type V4GatewayState } from "./v4-gateway-state.js";
 import { hasLiveConversation } from "./v4-gateway-publishers.js";
 import { ensureColdReadyPublisher, hydratePublisher } from "./v4-gateway-hydration.js";
+import { scheduleRawGapRecovery } from "./v4-gateway-ingest.js";
 import { scheduleFlush, subscribeDispatch, subscriptionRouteKey } from "./v4-gateway-delivery.js";
 
 /** v4/conversation/subscribe：裁决 + server 内部 initial frame，公共响应由 server 只取 ACK。 */
 export async function subscribe(
-  gateway: Parameters<typeof ensureColdReadyPublisher>[0],
+  gateway: Parameters<typeof ensureColdReadyPublisher>[0] &
+    Parameters<typeof scheduleRawGapRecovery>[0],
   rawParams: unknown,
 ): Promise<V4SubscribeDispatchResult<ConversationTopicFrame>> {
   const dispatch = await subscribeReserved(gateway, rawParams);
@@ -24,7 +26,7 @@ export async function subscribe(
 }
 
 export async function subscribeReserved(
-  gateway: Parameters<typeof ensureColdReadyPublisher>[0],
+  gateway: Parameters<typeof subscribe>[0],
   rawParams: unknown,
 ): Promise<V4SubscribeDispatchResult<ConversationTopicFrame>> {
   const params = v4ConversationSubscribeParamsSchema.parse(rawParams);
@@ -33,13 +35,11 @@ export async function subscribeReserved(
     throw new Error(`Unsupported topic: ${params.topic}`);
   }
   const previous = gateway.publishers.get(sessionId)?.getSnapshot();
-  const wasBlocked = Boolean(previous?.workflowOwnerUnavailable || previous?.worktreeRecoveryRequired);
+  const wasBlocked = Boolean(
+    previous?.workflowOwnerUnavailable || previous?.worktreeRecoveryRequired,
+  );
   if (params.workspace)
-    await gateway.host.validateConversationReadScope?.(
-      sessionId,
-      params.workspace,
-      wasBlocked,
-    );
+    await gateway.host.validateConversationReadScope?.(sessionId, params.workspace, wasBlocked);
   const isLiveConversation = hasLiveConversation(gateway, sessionId);
   gateway.host.onDebug?.(
     `subscribe conversation session=${sessionId} coldResume=${String(!isLiveConversation)}`,
@@ -51,8 +51,7 @@ export async function subscribeReserved(
   // - 有 publisher 且事件日志完整（流式 live）→ 保留，重放会双计且打断流。
   const restoreStartedAt = performance.now();
   const existingReady = gateway.readyFlights.get(sessionId);
-  const reuseBlockedHistory =
-    wasBlocked && !isLiveConversation && !params.retryWorkflowExecution;
+  const reuseBlockedHistory = wasBlocked && !isLiveConversation && !params.retryWorkflowExecution;
   const publisher = existingReady
     ? await existingReady
     : (!isLiveConversation || wasBlocked) && !reuseBlockedHistory
@@ -65,7 +64,11 @@ export async function subscribeReserved(
       : await hydratePublisher(gateway, sessionId);
   // 首次恢复的并发订阅可能加入另一 attachment 的 READY，需独立校验降级读权限。
   const current = publisher.getSnapshot();
-  if (params.workspace && !wasBlocked && (current.workflowOwnerUnavailable || current.worktreeRecoveryRequired))
+  if (
+    params.workspace &&
+    !wasBlocked &&
+    (current.workflowOwnerUnavailable || current.worktreeRecoveryRequired)
+  )
     await gateway.host.validateConversationReadScope?.(sessionId, params.workspace, true);
   const cliSessionRestoreMs = !isLiveConversation
     ? Math.max(0, Math.round(performance.now() - restoreStartedAt))
@@ -90,7 +93,10 @@ export async function subscribeReserved(
   try {
     dispatch = subscribeDispatch(gateway, result.ack, result.reservation, () => {
       const state = gateway.flushStates.get(routeKey);
-      if (state) scheduleFlush(gateway, routeKey, state, publisher);
+      if (state) {
+        scheduleFlush(gateway, routeKey, state, publisher);
+        scheduleRawGapRecovery(gateway, sessionId, false);
+      }
     });
     dispatch.ack = {
       ...dispatch.ack,

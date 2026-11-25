@@ -17,8 +17,7 @@ import { resolveConversationBackingRecord } from "./v4-bridge-backing-record.js"
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 import { resolveConversationReadWorkspace } from "./conversation-read-workspace.js";
 
-/** 只读源不拥有执行资源，不缓存 app/record，也不写历史。 */
-export async function resolveConversationReader(
+export async function resolveConversationEventSource(
   context: LCodeProtocolAgentServerContext,
   sessionId: string,
   requestedWorkspace?: LCodeWorkspaceRef,
@@ -32,6 +31,21 @@ export async function resolveConversationReader(
     requestedWorkspace,
   );
   const record = await resolveConversationBackingRecord(context, sessionId, workspace, stored);
+  return { record, stored, workspace };
+}
+
+/** 只读源不拥有执行资源，不缓存 app/record，也不写历史。 */
+export async function resolveConversationReader(
+  context: LCodeProtocolAgentServerContext,
+  sessionId: string,
+  requestedWorkspace?: LCodeWorkspaceRef,
+) {
+  const { record, stored, workspace } = await resolveConversationEventSource(
+    context,
+    sessionId,
+    requestedWorkspace,
+  );
+  const store = context.deps.sessionStore;
   const ports = context.deps.conversationReadPorts;
   const traceContext = createRootTraceContext({
     sessionId: sessionId as SessionId,
@@ -48,14 +62,19 @@ export async function resolveConversationReader(
       : undefined;
   // 先冻结水位。旧并行读可能返回旧事件和新水位，导致重建去重时
   // 把恰好在读回期间到达的开轮或正文当成已消费。
-  const sourceEventSeq = record
-    ? await record.eventStore.getLatestSequenceNumber(sessionId as SessionId)
+  const rawId = sessionId as SessionId;
+  const eventStore = record?.eventStore;
+  const sourceEventSeq = eventStore
+    ? (eventStore.getReplayableSequenceNumber?.(rawId) ??
+      (await eventStore.getLatestSequenceNumber(rawId)))
     : 0;
-  const memoryEvents = record
-    ? (await record.eventStore.getEvents(sessionId as SessionId)).filter(
-        (event) => event.sequenceNumber <= sourceEventSeq,
+  const memoryEvents = eventStore?.readSettledEventRange
+    ? (await eventStore.readSettledEventRange(rawId, 0, sourceEventSeq)).flatMap(
+        ({ event, discarded }) => (discarded ? [] : [event]),
       )
-    : [];
+    : ((await eventStore?.getEvents(rawId)) ?? []).filter(
+        (event) => event.sequenceNumber <= sourceEventSeq,
+      );
   const readArtifact = async (uri: string) => {
     if (ports)
       return (await ports.artifactStore.readToolResultArtifact({ uri, trace: traceContext }))

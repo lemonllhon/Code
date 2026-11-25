@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import type { MessageWithParts, SessionEvent } from "@lcode/contracts";
-import type { RoutedTopicWireFrame } from "@lcode/shared/lcode-protocol-v4";
+import {
+  applyConversationDeltas,
+  conversationTopicFrameSchema,
+  type RoutedTopicWireFrame,
+} from "@lcode/shared/lcode-protocol-v4";
 import { mergeColdConversationEvents } from "./cold-event-merge.js";
+import type { V4GatewayHost } from "./v4-gateway-contract.js";
 import { ConversationV4Gateway } from "./v4-gateway.js";
 
 const child = "workflow-child";
@@ -69,7 +74,7 @@ const terminal = (sequenceNumber: number) =>
     tokenCount: 0,
   });
 
-function fixture(detached = true) {
+function fixture(detached = true, loadSettledEventRange?: V4GatewayHost["loadSettledEventRange"]) {
   let memoryEvents: SessionEvent[] = [title];
   let messages = [user];
   let sourceEventSeq = 1;
@@ -83,6 +88,7 @@ function fixture(detached = true) {
     executeCommand: async () => assert.fail("read-only recovery must not execute"),
     resumePersistedSession: async () => assert.fail("read-only recovery must not resume"),
     onError: (scope) => errors.push(scope),
+    ...(loadSettledEventRange ? { loadSettledEventRange } : {}),
     loadPersistedEvents: async () => {
       readCount++;
       const merged = mergeColdConversationEvents({
@@ -121,6 +127,179 @@ function fixture(detached = true) {
 }
 
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
+  const params = { topic, connectionId: "observer", clientMode };
+  test(`${clientMode}: a missing raw notification recovers within the original running subscription`, async (t) => {
+    const missing = liveText(3, "before");
+    let rangeReads = 0;
+    const f = fixture(clientMode === "web-remote-replayable", async (id, after, through) => {
+      rangeReads++;
+      assert.deepEqual([id, after, through], [child, 2, 3]);
+      return [{ event: missing, discarded: false }];
+    });
+    t.after(() => f.gateway.dispose());
+    f.ingest(title);
+    f.ingest(started);
+    f.readSource(2, [title, started]);
+    const sub = await f.gateway.subscribe(params);
+    f.gateway.setConnectionFlowState({ connectionId: params.connectionId, state: "saturated" });
+    f.ingest(liveText(4, " after"));
+    await setImmediate();
+    f.gateway.setConnectionFlowState({ connectionId: params.connectionId, state: "drained" });
+    const wire = f.wires.at(-1);
+    assert.equal(wire?.kind, "complete");
+    const frame = conversationTopicFrameSchema.parse(wire.frame);
+    assert.equal(frame?.subscriptionId, sub.ack.subscriptionId);
+    assert.equal(frame.payload.kind, "deltas");
+    assert.equal(sub.initialFrame?.payload.kind, "snapshot");
+    const snapshot = applyConversationDeltas(
+      sub.initialFrame.payload.snapshot,
+      frame.payload.deltas,
+    );
+    assert.equal(snapshot.control.phase, "running");
+    assert.deepEqual(
+      snapshot.rows.window.flatMap((row) => (row.kind === "assistantText" ? [row.text] : [])),
+      ["before after"],
+    );
+    assert.equal(f.reads(), 1);
+    assert.equal(rangeReads, 1);
+    f.ingest(missing);
+    assert.equal(f.gateway.flushNow(sub.ack.subscriptionId), null);
+  });
+
+  test(`${clientMode}: a blocked gap requires a resolved source and owned resync`, async (t) => {
+    let resolved = false;
+    let rangeReads = 0;
+    const ignored = liveText(3, "discarded output");
+    const f = fixture(true, async () => {
+      rangeReads++;
+      return resolved ? [{ event: ignored, discarded: true }] : [];
+    });
+    t.after(() => f.gateway.dispose());
+    f.ingest(title);
+    f.ingest(started);
+    f.readSource(2, [title, started]);
+    const sub = await f.gateway.subscribe(params);
+    f.ingest(liveText(4, "accepted output"));
+    await setImmediate();
+    assert.equal(f.gateway.flushNow(sub.ack.subscriptionId), null);
+    const request = {
+      topic,
+      connectionId: params.connectionId,
+      subscriptionId: sub.ack.subscriptionId,
+      base: null,
+      forceSnapshot: true,
+    };
+    await assert.rejects(
+      f.gateway.resyncReserved({ ...request, connectionId: "foreign" }),
+      /notOwned/,
+    );
+    assert.equal(rangeReads, 1);
+    await assert.rejects(f.gateway.resyncReserved(request), /incompleteProjection/);
+    resolved = true;
+    const recovered = await f.gateway.resyncReserved(request);
+    assert.match(JSON.stringify(recovered.initialFrame), /accepted output/);
+    assert.doesNotMatch(JSON.stringify(recovered.initialFrame), /discarded output/);
+    assert.equal(recovered.ack.logEpoch, sub.ack.logEpoch);
+    assert.equal(rangeReads, 3);
+  });
+
+  test(`${clientMode}: a step queued behind an in-flight gap read triggers one follow-up`, async (t) => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const missing = liveText(3, "gap recovered");
+    let rangeReads = 0;
+    const f = fixture(true, async () => {
+      if (++rangeReads === 1) {
+        entered.resolve();
+        await release.promise;
+        return [];
+      }
+      return [{ event: missing, discarded: false }];
+    });
+    t.after(() => f.gateway.dispose());
+    f.ingest(title);
+    f.ingest(started);
+    f.readSource(2, [title, started]);
+    const sub = await f.gateway.subscribe(params);
+    const step = modelComplete(5, "subagent");
+    f.ingest(liveText(4, " and tail"));
+    await entered.promise;
+    f.ingest(step);
+    f.ingest(step);
+    assert.equal(rangeReads, 1);
+    const applied = f.gateway.waitForProjectionEventCommit(child, String(step.id));
+    release.resolve();
+    await applied;
+    assert.equal(rangeReads, 2);
+    const snapshot = await f.gateway.resyncReserved({
+      topic,
+      connectionId: params.connectionId,
+      subscriptionId: sub.ack.subscriptionId,
+      base: null,
+      forceSnapshot: true,
+    });
+    assert.match(JSON.stringify(snapshot.initialFrame), /gap recovered and tail/);
+    assert.equal(snapshot.ack.logEpoch, sub.ack.logEpoch);
+  });
+
+  test(`${clientMode}: tool-only output repairs without an assistant text delta`, async (t) => {
+    const f = fixture();
+    t.after(() => f.gateway.dispose());
+    f.ingest(title);
+    f.ingest(fact(2, "session_title_updated", { title: child }));
+    f.readSource(2, [title]);
+    const sub = await f.gateway.subscribe(params);
+    const scheduled = fact(3, "tool_call_scheduled", {
+      toolCallId: "fixture-tool",
+      toolName: "Read",
+      input: {},
+    });
+    const playing = fact(4, "tool_call_started", {
+      toolCallId: "fixture-tool",
+      toolName: "Read",
+      input: {},
+      startedAt: 4000,
+    });
+    f.readSource(4, [title, started, scheduled, playing]);
+    f.ingest(scheduled);
+    f.ingest(playing);
+    await setImmediate();
+    const frame = f.gateway.flushNow(sub.ack.subscriptionId);
+    assert.equal(frame?.payload.kind, "snapshot");
+    assert.equal(frame.payload.snapshot.control.phase, "running");
+    const tools = frame.payload.snapshot.rows.window.filter((row) => row.kind === "toolCall");
+    assert.deepEqual(
+      tools.map((row) => [row.toolCallId, row.status]),
+      [["fixture-tool", "running"]],
+    );
+    assert.equal(f.reads(), 2);
+  });
+
+  test(`${clientMode}: a second model step recovers after an incomplete earlier read`, async (t) => {
+    const f = fixture(false);
+    t.after(() => f.gateway.dispose());
+    f.ingest(title);
+    f.ingest(fact(2, "session_title_updated", { title: child }));
+    f.readSource(2, [title]);
+    const sub = await f.gateway.subscribe(params);
+    const first = liveText(3, "fixture output");
+    const firstStep = modelComplete(4, "main_turn");
+    f.ingest(first);
+    await setImmediate();
+    f.ingest(firstStep);
+    await setImmediate();
+    assert.equal(f.reads(), 3);
+    const secondStep = modelComplete(5, "main_turn");
+    f.readSource(5, [title, started, first, firstStep, secondStep]);
+    f.ingest(secondStep);
+    await setImmediate();
+    assert.equal(f.reads(), 4);
+    const frame = f.gateway.flushNow(sub.ack.subscriptionId);
+    assert.equal(frame?.payload.kind, "snapshot");
+    assert.equal(frame.payload.snapshot.control.phase, "running");
+    assert.match(JSON.stringify(frame), /fixture output/);
+  });
+
   for (const detached of [false, true]) {
     test(`${clientMode}: ${detached ? "child" : "ordinary session"} repairs incomplete live output before turn completion`, async (t) => {
       const f = fixture(detached);

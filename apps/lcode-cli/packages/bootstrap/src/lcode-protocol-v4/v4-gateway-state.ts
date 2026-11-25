@@ -65,6 +65,9 @@ export interface RawSequenceState {
   failedEventById: Map<string, Error>;
   /** notify sink 可乱序；只有从 sourceEventSeq+1 连续时才可向投影 drain。 */
   pendingByRawSeq: Map<number, SessionEvent>;
+  gapReadCursor?: number;
+  gapRead?: Promise<void>;
+  gapRetry?: boolean;
   /** synthesized hydration 重建投影时，补回持久读取边界之后已经到达的 raw 事实。 */
   recentRawEventsById: Map<string, SessionEvent>;
 }
@@ -98,7 +101,13 @@ export interface V4GatewayState {
   /** 丢流后的单次 live 修复及同轮终态边界，仅用于投影恢复。 */
   readonly contentRepairs: Map<
     string,
-    { turnId: string; firstDroppedEventId: string; stepRead: boolean; terminal: boolean }
+    {
+      turnId: string;
+      firstDroppedEventId: string;
+      completedSteps: number;
+      nextReadStep: number;
+      terminal: boolean;
+    }
   >;
   /**
    * detached subagent child 的父 record 归属与终态时间。child 没有自己的 record，publisher 只能随父 record 释放，

@@ -97,8 +97,10 @@ export async function appendEvent(
   }
 
   let phase = "event_store.append";
+  let pendingPublication: SessionEvent | undefined;
   try {
-    const storedEvent = await this.eventStore.append(event);
+    const storedEvent = await this.eventStore.append(event, { pendingPublication: true });
+    pendingPublication = storedEvent;
     phase = "session_event.persist_durable";
     await persistDurableSessionEvent.call(this, storedEvent, traceContext);
     // start 的 durable admission 失败必须阻止实际工具；terminal 保存失败保留工具结果和未结算 head。
@@ -116,6 +118,9 @@ export async function appendEvent(
     phase = "session_event.record_usage";
     await recordToolUsageFromEvent(this, storedEvent, traceContext);
     phase = "session_event.notify_sinks";
+    // 序号在提交前分配。补读必须等到和 live sink 相同的提交边界，避免提前发布权限或输入等事实。
+    this.eventStore.settlePublication?.(storedEvent, true);
+    pendingPublication = undefined;
     await this.notifyEventSinks(storedEvent, traceContext);
     if (shouldLogLifecycle) {
       this.logger?.info("Session event persistence completed", {
@@ -140,6 +145,7 @@ export async function appendEvent(
       sessionEventType: storedEvent.type,
     });
   } catch (error) {
+    if (pendingPublication) this.eventStore.settlePublication?.(pendingPublication, false);
     if (shouldLogLifecycle) {
       this.logger?.warn("Session event persistence failed", {
         ...traceContextToLogContext(traceContext),

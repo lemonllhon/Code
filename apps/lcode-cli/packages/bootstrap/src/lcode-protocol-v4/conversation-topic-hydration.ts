@@ -39,7 +39,7 @@ function hydrationSequenceNumberBytes(sequenceNumber: number): number {
 
 export interface ConversationRehydrateOptions {
   logEpoch?: string;
-  onPayloadTooLarge?: (error: ProjectionPayloadTooLargeError) => void;
+  onPayloadTooLarge?: (error: ProjectionPayloadTooLargeError, event: SessionEvent) => void;
   preserveReservation?: (reservation: TopicFrameReservation<ConversationTopicFrame>) => boolean;
   recovery?: {
     logEpoch: string;
@@ -96,7 +96,7 @@ export function rehydrate(
       } catch (error) {
         if (!(error instanceof ProjectionPayloadTooLargeError)) throw error;
         if (!options.onPayloadTooLarge) throw error;
-        options.onPayloadTooLarge(error);
+        options.onPayloadTooLarge(error, event);
       }
     }
   }

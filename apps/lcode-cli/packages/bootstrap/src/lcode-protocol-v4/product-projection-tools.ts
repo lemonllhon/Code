@@ -37,6 +37,7 @@ type ToolCallScheduledHost = Pick<
   | "entityIdByRowId"
   | "productTurnIdByRuntimeTurnId"
   | "currentTurnId"
+  | "droppedContentStreamEventCount"
 >;
 
 type ToolCallActivityHost = Pick<
@@ -55,11 +56,17 @@ export function onToolCallScheduled(
   host: ToolCallScheduledHost,
   event: SessionEvent,
 ): ConversationDelta[] {
-  if (isMirroredSubagentToolEvent(event) || !isRunning(host)) return [];
   const payload = event.payload as ToolCallScheduledPayload;
+  if (isMirroredSubagentToolEvent(event)) return [];
+  const hidden = shouldHideInvalidToolCallFromProduct(payload.toolName);
+  if (!isRunning(host)) {
+    // 工具可能是模型的全部可见输出。开轮缺失时，走与正文相同的投影恢复。
+    if (!hidden) host.droppedContentStreamEventCount += 1;
+    return [];
+  }
   const toolCallId = String(payload.toolCallId);
   host.fileToolInputPreviewByCallId.delete(toolCallId);
-  if (shouldHideInvalidToolCallFromProduct(payload.toolName)) return [];
+  if (hidden) return [];
   const inputText = stringifyToolInput(payload.input);
   const cuaAction = readOfficialCuaAction(payload.toolName);
   const cuaApp =
