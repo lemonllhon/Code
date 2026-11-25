@@ -3,6 +3,107 @@ import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+test("完整计划独立于执行目录和远端附件", { timeout: 180_000 }, async (t) => {
+  const { browser, port } = await startWorkflowProgressBrowser(t);
+  const fixture = `http://127.0.0.1:${port}/test/fixtures/side-pane-recovery.html?plan-card`;
+  const planSelector = '[data-plan-detail-tool-call-id="plan-card"]';
+  for (const width of [1280, 390]) {
+    await t.test(`${width}px 执行目录等待及失败`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 820 } });
+      page.setDefaultTimeout(10_000);
+      try {
+        await page.goto(`${fixture}&worktree&fail-read`);
+        await page.waitForFunction(() => window.__sideRecovery?.metrics().subscribeAttempts === 1);
+        await page.getByRole("button", { name: "查看完整计划", exact: true }).click();
+        const plan = page.locator(planSelector);
+        await plan.getByText("Full plan from card", { exact: true }).waitFor();
+        const planFile = plan.getByRole("button", { name: "Fixture file", exact: true });
+        assert.equal(await planFile.count(), 0);
+        assert.equal(await plan.getByRole("button", { name: "Fixture website" }).isVisible(), true);
+        assert.equal(await page.getByTestId("side-pane-execution-loading").count(), 0);
+        await plan.evaluate((node) => (window.__visiblePlan = node));
+
+        await page.evaluate(() => window.__sideRecovery.ready());
+        await page.waitForFunction(() => window.__sideRecovery.metrics().error);
+        assert.equal(await plan.isVisible(), true);
+        assert.equal(await page.getByTestId("side-pane-execution-error").count(), 0);
+        assert.equal(await plan.evaluate((node) => node === window.__visiblePlan), true);
+        const beforeGit = await page.evaluate(() => window.__sideRecovery.metrics().gitReads);
+
+        // 通过宿主的审查入口选择 Git，移动端抽屉打开时背景会被正常屏蔽。
+        await page.evaluate(() => window.__sideRecovery.openGit());
+        const error = page.getByTestId("side-pane-execution-error");
+        await error.waitFor();
+        assert.equal(
+          await error.getByRole("button", { name: "重试", exact: true }).isVisible(),
+          true,
+        );
+        assert.equal(await plan.isVisible(), false);
+        assert.equal(
+          await page.evaluate(() => window.__sideRecovery.metrics().gitReads),
+          beforeGit,
+        );
+
+        await page.locator('[data-side-pane-tab-id^="plan-detail:"]').click();
+        await plan.waitFor();
+        assert.equal(await plan.evaluate((node) => node === window.__visiblePlan), true);
+        await page.evaluate(() => {
+          window.__sideRecovery.repair();
+          window.__sideRecovery.openGit();
+        });
+        await error.getByRole("button", { name: "重试", exact: true }).click();
+        await page.waitForFunction(() => window.__sideRecovery.metrics().path);
+        await page.locator('[data-side-pane-tab-id^="plan-detail:"]').click();
+        await planFile.waitFor();
+        assert.equal(await plan.evaluate((node) => node === window.__visiblePlan), true);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
+  await t.test("远端附件注册后更新正文，断开后保留正文", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+    page.setDefaultTimeout(10_000);
+    try {
+      await page.goto(`${fixture}&plan-detail-attachment`);
+      await page.waitForFunction(() => window.__sideRecovery?.metrics().subscribeAttempts === 1);
+      await page.evaluate(() => window.__sideRecovery.ready());
+      await page.waitForFunction(() => window.__sideRecovery.metrics().path);
+      const openPlan = page.getByRole("button", { name: "查看完整计划", exact: true });
+      await openPlan.click();
+      const plan = page.locator(planSelector);
+      await plan.getByText("Full plan from card", { exact: true }).waitFor();
+      const planFile = plan.getByRole("button", { name: "Fixture file", exact: true });
+      assert.equal(await planFile.count(), 0);
+      await plan.evaluate((node) => (window.__visiblePlan = node));
+      assert.deepEqual(
+        await page.evaluate(() => window.__sideRecovery.metrics().planAttachmentParents),
+        [],
+      );
+
+      await page.evaluate(() => window.__sideRecovery.registerPlanAttachment());
+      const liveBody = plan.getByText("Full plan from parent", { exact: true });
+      await liveBody.waitFor();
+      await planFile.waitFor();
+      assert.deepEqual(
+        await page.evaluate(() => window.__sideRecovery.metrics().planAttachmentParents),
+        ["parent"],
+      );
+      await page.evaluate(() => window.__sideRecovery.unregisterPlanAttachment());
+      // 重开同一工具调用，确认未重新挂载正文或退回旧版本。
+      await openPlan.click();
+      await liveBody.waitFor();
+      assert.equal(await planFile.count(), 0);
+      assert.equal(await plan.evaluate((node) => node === window.__visiblePlan), true);
+      assert.equal(await page.locator('[data-side-pane-tab-id^="plan-detail:"]').count(), 1);
+      assert.equal(await page.evaluate(() => window.__sideRecovery.metrics().subscribeAttempts), 1);
+    } finally {
+      await page.close();
+    }
+  });
+});
+
 test("Git 与计划互相关闭后，剩余内容保留原实例且位于可见区域", { timeout: 180_000 }, async (t) => {
   const { browser, port } = await startWorkflowProgressBrowser(t);
   const page = await browser.newPage({ viewport: { width: 1280, height: 820 } });

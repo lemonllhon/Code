@@ -22,14 +22,24 @@ import {
   WorkspaceShellSurface,
 } from "@/app-shell/WorkspaceShellSurface.js";
 import { ResizablePanel } from "@/components/ui/resizable.js";
+import { ToolCallBlock } from "@/ToolCallBlocks.js";
 import { useAnimatedResizablePanel } from "@/app-shell/useAnimatedResizablePanel.js";
 import { acquireWorkspaceConnection } from "@/v4/workspaceConnectionRegistry.js";
+import { toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
-import { services as base, metrics, origin } from "./git-session-refresh-runtime.js";
+import {
+  services as base,
+  metrics,
+  origin,
+  sidePanePlanAttachment,
+  sidePanePlanRow,
+} from "./git-session-refresh-runtime.js";
 import { platform as basePlatform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";
 
 const query = new URLSearchParams(location.search);
+const planAttachmentId = query.has("plan-detail-attachment") ? "fixture-plan-attachment" : null;
+const planCard = toolCallRowToLegacyNode(sidePanePlanRow("Full plan from card"));
 const browserGuestFixture = query.has("browser-guest");
 const platform = browserGuestFixture
   ? {
@@ -46,6 +56,7 @@ let release: (() => void) | undefined;
 let earlyReads = 0;
 let subscribeAttempts = 0;
 let closedSideSessions = 0;
+const planAttachmentParents: string[] = [];
 const services: IServiceAccessor = {
   ...base,
   clientConfigService: { getSnapshot: async () => ({ pluginStoreOrder: null }) },
@@ -157,6 +168,17 @@ function Fixture() {
       },
       switchTask: setTask,
       collapse: () => panels.setIsSidePaneCollapsed(true),
+      openGit: panels.handleOpenGit,
+      registerPlanAttachment: () => {
+        if (!planAttachmentId) return;
+        useRemoteWorkspaceSessionStore
+          .getState()
+          .registerSession(sidePanePlanAttachment(planAttachmentId, planAttachmentParents));
+      },
+      unregisterPlanAttachment: () => {
+        if (planAttachmentId)
+          useRemoteWorkspaceSessionStore.getState().unregisterSession(planAttachmentId);
+      },
       toggle: panels.handleToggleSidePaneCollapse,
       refresh: () => setRefresh((value) => value + 1),
       themes: THEME_OPTIONS.map((theme) => theme.id),
@@ -212,6 +234,7 @@ function Fixture() {
       metrics: () => ({
         ...metrics,
         subscribeAttempts,
+        planAttachmentParents,
         closedSideSessions,
         earlyReads,
         task,
@@ -266,6 +289,20 @@ function Fixture() {
           <button className="m-4" onClick={panels.handleOpenGit}>
             审查
           </button>
+          {query.has("plan-card") ? (
+            <ToolCallBlock
+              toolCallNode={planCard}
+              workspacePath={origin}
+              onOpenPlanDetail={(request) =>
+                panels.handleOpenPlanDetail({
+                  ...request,
+                  parentSessionId: task,
+                  workspacePath: origin,
+                  ...(planAttachmentId ? { remoteSessionId: planAttachmentId } : {}),
+                })
+              }
+            />
+          ) : null}
           <button
             className="m-4"
             onClick={() => {

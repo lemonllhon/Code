@@ -4,10 +4,43 @@ import {
   conversationSnapshotSchema,
   V4_WIRE_PROTOCOL_VERSION,
   type PlanState,
+  type ToolCallRow,
 } from "@lcode/shared/lcode-protocol-v4";
 
 export const origin = "/fixture/repo";
 const worktree = new URLSearchParams(location.search).has("worktree");
+const includePlanDetail = new URLSearchParams(location.search).has("plan-detail-attachment");
+export function sidePanePlanRow(body: string): ToolCallRow {
+  return {
+    kind: "toolCall",
+    rowId: 1,
+    turnId: "plan-turn",
+    createdAt: 1,
+    createdAtSeq: 1,
+    toolCallId: "plan-card",
+    toolName: "ExitPlanMode",
+    status: "success",
+    inputText: JSON.stringify({
+      plan: `# Fixture plan\n\n${body}\n\n[Fixture file](./fixture.txt)\n\n[Fixture website](https://example.com)`,
+    }),
+  };
+}
+
+export function sidePanePlanAttachment(sessionId: string, parentSessions: string[]) {
+  return {
+    sessionId,
+    services: {
+      ...services,
+      lcodeAgentService: {
+        ...services.lcodeAgentService,
+        subscribeConversationV4: async (request) => {
+          parentSessions.push(request.sessionId);
+          return services.lcodeAgentService.subscribeConversationV4(request);
+        },
+      } satisfies IServiceAccessor["lcodeAgentService"],
+    },
+  };
+}
 export const metrics = {
   sessionReads: 0,
   gitReads: 0,
@@ -106,7 +139,9 @@ function snapshot(sessionId: string) {
           createdAtSeq: 1,
         },
       ]
-    : [];
+    : includePlanDetail
+      ? [sidePanePlanRow("Full plan from parent")]
+      : [];
   return conversationSnapshotSchema.parse({
     protocolVersion: 1,
     sessionId,
@@ -141,7 +176,7 @@ function snapshot(sessionId: string) {
       contextWindow: null,
       cumulative: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
     },
-    rows: { window: rows, totalCount: rows.length, firstRowId: child ? 1 : null },
+    rows: { window: rows, totalCount: rows.length, firstRowId: rows[0]?.rowId ?? null },
     queue: { items: [], autoDrain: true },
     pendingCommands: [],
     pendingInteractions: [],

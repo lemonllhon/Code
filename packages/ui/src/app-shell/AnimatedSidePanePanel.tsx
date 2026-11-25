@@ -138,6 +138,10 @@ const EMPTY_TABS_SCROLL_MASK_EDGES: TabsScrollMaskEdges = {
   right: false,
 };
 
+function canShowTabWithoutExecutionWorkspace(tab: WorkspaceSidePaneTab) {
+  return tab.type === "plan-detail" || tab.type === "selection-side-chat-pending";
+}
+
 function SuspendedBrowserSidePaneContent({
   tab,
 }: {
@@ -534,9 +538,10 @@ export function AnimatedSidePanePanel({
     [scopedTabs, toolWindows.version],
   );
   const activeTabId = sidePaneState?.activeTabId ?? "";
-  const visibleActiveTabId = visibleTabs.some((tab) => tab.id === activeTabId)
-    ? activeTabId
-    : (visibleTabs.at(-1)?.id ?? "");
+  const visibleActiveTab = visibleTabs.find((tab) => tab.id === activeTabId) ?? visibleTabs.at(-1);
+  const visibleActiveTabId = visibleActiveTab?.id ?? "";
+  const keepTabsWhileExecutionUnavailable =
+    executionState && visibleTabs.some(canShowTabWithoutExecutionWorkspace);
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
   // 标签条可能晚于外层 effect 通过 portal 挂载；普通 ref 不会触发监听器重新绑定。
   // 以真实 DOM 节点驱动同一尺寸 effect，替换/重新展开时自动清理旧监听并观察新视口。
@@ -1075,9 +1080,21 @@ export function AnimatedSidePanePanel({
           if (detached) void toolWindows.runInOwner(resourceKey, command);
           else command();
         };
-        const selected = detached || tab.id === visibleActiveTabId;
-        const tabVisible = detached || isVisible;
+        const executionBlocked =
+          !detached && Boolean(executionState) && !canShowTabWithoutExecutionWorkspace(tab);
+        const selected = detached || (!executionBlocked && tab.id === visibleActiveTabId);
+        const tabVisible = detached || (!executionBlocked && isVisible);
         const content = () => {
+          // 停放不可见标签仍会挂载正文。执行目录未知时，文件、Git 和终端不能从占位项目路径启动。
+          if (
+            executionBlocked &&
+            (tab.type === "code-viewer" ||
+              tab.type === "git" ||
+              tab.type === "terminal" ||
+              tab.type === "treemapping")
+          ) {
+            return null;
+          }
           if (
             (tab.type === "browser" || tab.type === "browser-use") &&
             !shouldMountBrowserTabGuest(tab)
@@ -1157,9 +1174,13 @@ export function AnimatedSidePanePanel({
                 <PlanDetailSidePane
                   tab={tab}
                   onOpenBrowserUrl={(url) => inOwner(() => onOpenBrowserUrl(url))}
-                  onOpenCodeViewer={(source) => inOwner(() => onOpenCodeViewer(source))}
+                  onOpenCodeViewer={
+                    executionState ? undefined : (source) => inOwner(() => onOpenCodeViewer(source))
+                  }
                   onOpenFileLink={
-                    onOpenFileLink ? (request) => inOwner(() => onOpenFileLink(request)) : undefined
+                    !executionState && onOpenFileLink
+                      ? (request) => inOwner(() => onOpenFileLink(request))
+                      : undefined
                   }
                 />
               ) : tab.type === "workflow-run" ? (
@@ -1447,6 +1468,29 @@ export function AnimatedSidePanePanel({
       dockTarget: toolWindowWorkspaceKey(cached.owner) === workspaceKey ? dockSlot : null,
     }),
   );
+  const executionStatus = executionState ? (
+    <div className="flex h-full min-h-0 flex-1 items-center justify-center p-5">
+      <div
+        role={executionState.error ? "alert" : "status"}
+        data-testid={
+          executionState.error ? "side-pane-execution-error" : "side-pane-execution-loading"
+        }
+        className="flex max-w-sm flex-col items-center gap-3 text-center text-ui-base text-foreground-subtle"
+      >
+        {!executionState.error ? <Spinner aria-hidden="true" role="presentation" /> : null}
+        <p>
+          {intl.formatMessage({
+            id: executionState.error ? "sidePane.executionFailed" : "sidePane.executionLoading",
+          })}
+        </p>
+        {executionState.error && executionState.retry ? (
+          <Button variant="outline" size="sm" onClick={executionState.retry}>
+            {intl.formatMessage({ id: "common.retry" })}
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  ) : null;
   const panelContent = (
     <div
       {...toolWindows.dropProps}
@@ -1465,8 +1509,8 @@ export function AnimatedSidePanePanel({
         variant="panel"
         className="h-full"
       >
-        {executionState &&
-        !visibleTabs.some((tab) => tab.type === "selection-side-chat-pending") ? (
+        {/* 计划正文已由会话卡片提供。保留标签栏，让目录失败时仍可切回可读的计划。 */}
+        {executionState && !keepTabsWhileExecutionUnavailable ? (
           <div className="flex h-full min-h-0 flex-col">
             <div
               className={cn(
@@ -1476,29 +1520,7 @@ export function AnimatedSidePanePanel({
             >
               {closeSidePaneButton}
             </div>
-            <div className="flex min-h-0 flex-1 items-center justify-center p-5">
-              <div
-                role={executionState.error ? "alert" : "status"}
-                data-testid={
-                  executionState.error ? "side-pane-execution-error" : "side-pane-execution-loading"
-                }
-                className="flex max-w-sm flex-col items-center gap-3 text-center text-ui-base text-foreground-subtle"
-              >
-                {!executionState.error ? <Spinner aria-hidden="true" role="presentation" /> : null}
-                <p>
-                  {intl.formatMessage({
-                    id: executionState.error
-                      ? "sidePane.executionFailed"
-                      : "sidePane.executionLoading",
-                  })}
-                </p>
-                {executionState.error && executionState.retry ? (
-                  <Button variant="outline" size="sm" onClick={executionState.retry}>
-                    {intl.formatMessage({ id: "common.retry" })}
-                  </Button>
-                ) : null}
-              </div>
-            </div>
+            {executionStatus}
           </div>
         ) : hasRenderedSidePane && sidePaneState ? (
           <>
@@ -1621,9 +1643,9 @@ export function AnimatedSidePanePanel({
 
                       <div className="ml-auto flex h-full shrink-0 items-center gap-1 px-2">
                         {toolWindows.available &&
+                        !executionState &&
                         visibleActiveTabId &&
-                        visibleTabs.find((tab) => tab.id === visibleActiveTabId)?.type !==
-                          "selection-side-chat-pending" ? (
+                        visibleActiveTab?.type !== "selection-side-chat-pending" ? (
                           <Button
                             variant="ghost"
                             size="icon-sm"
@@ -1654,6 +1676,11 @@ export function AnimatedSidePanePanel({
 
                 <div className="relative min-h-0 flex-1 isolate">
                   <div ref={setDockSlot} className="h-full min-h-0" data-side-pane-dock-slot="" />
+                  {keepTabsWhileExecutionUnavailable &&
+                  visibleActiveTab &&
+                  !canShowTabWithoutExecutionWorkspace(visibleActiveTab) ? (
+                    <div className="absolute inset-0">{executionStatus}</div>
+                  ) : null}
                 </div>
               </Tabs>
             </div>
