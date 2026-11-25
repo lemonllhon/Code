@@ -66,6 +66,7 @@ export interface RawSequenceState {
   /** notify sink 可乱序；只有从 sourceEventSeq+1 连续时才可向投影 drain。 */
   pendingByRawSeq: Map<number, SessionEvent>;
   gapReadCursor?: number;
+  gapToolReadCursor?: number;
   gapRead?: Promise<void>;
   gapRetry?: boolean;
   /** synthesized hydration 重建投影时，补回持久读取边界之后已经到达的 raw 事实。 */
@@ -94,6 +95,7 @@ export interface V4GatewayState {
   readonly hydrationBuffers: Map<string, HydrationBuffer>;
   /** transcript 合成序列与 runtime raw 序列之间的 per-session 单调映射。 */
   readonly rawSequenceStates: Map<string, RawSequenceState>;
+  readonly onRawSequenceRebuilt: (sessionId: string) => void;
   /** connection-independent；command admission 与 transport subscription 生命周期解耦。 */
   readonly projectionEventCommitWaiters: Map<string, Map<string, Set<ProjectionEventCommitWaiter>>>;
   /** 没有独立 bootstrap record、但由父 runtime 持续转发 raw events 的 live child。 */
@@ -162,6 +164,7 @@ function rowTargetActionForCommand(
 export function createGatewayState(
   host: V4GatewayHost,
   options: ConversationV4GatewayOptions,
+  onRawSequenceRebuilt: V4GatewayState["onRawSequenceRebuilt"],
 ): V4GatewayState {
   const now = options.now ?? Date.now;
   const state: V4GatewayState = {
@@ -174,6 +177,7 @@ export function createGatewayState(
     readyFlights: new Map<string, Promise<ConversationTopicPublisher>>(),
     hydrationBuffers: new Map<string, HydrationBuffer>(),
     rawSequenceStates: new Map<string, RawSequenceState>(),
+    onRawSequenceRebuilt,
     projectionEventCommitWaiters: new Map<string, Map<string, Set<ProjectionEventCommitWaiter>>>(),
     detachedLiveSessions: new Set<string>(),
     contentRepairs: new Map(),

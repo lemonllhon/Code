@@ -36,14 +36,19 @@ function fixture() {
     kind: ModelStreamingPayload["kind"],
     delta = "",
     extra: Record<string, unknown> = {},
+    turnId = TURN_ID,
   ) =>
-    event(SessionEventType.ModelStreaming, {
-      kind,
-      delta,
-      done: false,
-      assistantMessageId: RESPONSE_ID,
-      ...extra,
-    });
+    event(
+      SessionEventType.ModelStreaming,
+      {
+        kind,
+        delta,
+        done: false,
+        assistantMessageId: RESPONSE_ID,
+        ...extra,
+      },
+      turnId,
+    );
   projection.applyEvent(
     event(SessionEventType.TurnStarted, {
       turnNumber: 1,
@@ -51,10 +56,10 @@ function fixture() {
       input: "fixture input",
     }),
   );
-  const block = (text: string, extra: Record<string, unknown> = {}) => {
-    projection.applyEvent(stream("reasoning_start", "", extra));
-    projection.applyEvent(stream("reasoning_delta", text, extra));
-    projection.applyEvent(stream("reasoning_end", "", extra));
+  const block = (text: string, extra: Record<string, unknown> = {}, turnId = TURN_ID) => {
+    projection.applyEvent(stream("reasoning_start", "", extra, turnId));
+    projection.applyEvent(stream("reasoning_delta", text, extra, turnId));
+    projection.applyEvent(stream("reasoning_end", "", extra, turnId));
   };
   return { projection, event, stream, block };
 }
@@ -142,7 +147,7 @@ for (const boundary of ["text", "tool", "response", "turn", "missingIdentity"] a
     } else {
       extra = { assistantMessageId: undefined };
     }
-    block("second", extra);
+    block("second", extra, boundary === "turn" ? "turn-second" : TURN_ID);
     assert.deepEqual(
       reasoning(projection.getSnapshot()).map((row) => row.text),
       ["first", "second"],

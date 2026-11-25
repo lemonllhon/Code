@@ -34,7 +34,9 @@ export class ConversationV4Gateway {
   private readonly state: V4GatewayState;
 
   constructor(host: V4GatewayHost, options: ConversationV4GatewayOptions = {}) {
-    this.state = createGatewayState(host, options);
+    this.state = createGatewayState(host, options, (sessionId) =>
+      ingest.scheduleRawGapRecovery(this.state, sessionId, false),
+    );
   }
 
   updateSharedContextImport(

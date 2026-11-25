@@ -66,6 +66,7 @@ test(
       await t.test(`${width}px`, async () => {
         const page = await browser.newPage({ viewport: { width, height: 850 } });
         page.setDefaultTimeout(8000);
+        page.setDefaultNavigationTimeout(30000);
         const errors = [];
         page.on("pageerror", (error) => errors.push(error.message));
         try {
@@ -80,8 +81,14 @@ test(
           await loading.waitFor();
           await page.waitForFunction(() => !document.body.textContent.includes("服务不可达"));
           assert.equal(await page.getByText("Recovered child output").count(), 0);
+          await page.evaluate(() => globalThis.__retrySessions.reportGap("child"));
+          const recoveryError = page.getByText("fault.history.incompleteProjection", {
+            exact: true,
+          });
+          await recoveryError.waitFor();
           await page.evaluate(() => globalThis.__retrySessions.recoverOutput("child"));
           await page.getByText("Recovered child output", { exact: true }).waitFor();
+          await recoveryError.waitFor({ state: "detached" });
           await page.getByText(/工作中/).waitFor();
           const outputRow = await page.locator('[data-row-id="3"]').elementHandle();
           await page.evaluate(() => globalThis.__retrySessions.appendOutput("child", " continues"));

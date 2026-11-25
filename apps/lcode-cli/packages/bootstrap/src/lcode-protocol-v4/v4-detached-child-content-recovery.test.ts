@@ -5,6 +5,7 @@ import type { MessageWithParts, SessionEvent } from "@lcode/contracts";
 import {
   applyConversationDeltas,
   conversationTopicFrameSchema,
+  PROTOCOL_V4_LIMITS,
   type RoutedTopicWireFrame,
 } from "@lcode/shared/lcode-protocol-v4";
 import { mergeColdConversationEvents } from "./cold-event-merge.js";
@@ -128,6 +129,110 @@ function fixture(detached = true, loadSettledEventRange?: V4GatewayHost["loadSet
 
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
   const params = { topic, connectionId: "observer", clientMode };
+  test(`${clientMode}: actual tool starts retry a missing raw event once at the same cursor`, async (t) => {
+    let rangeReads = 0;
+    let readable = false;
+    const missed = liveText(3, "visible before finishing");
+    const f = fixture(true, async () => {
+      rangeReads++;
+      return readable ? [{ event: missed, discarded: false }] : [];
+    });
+    t.after(() => f.gateway.dispose());
+    f.ingest(title);
+    f.ingest(started);
+    f.readSource(2, [title, started]);
+    await f.gateway.subscribe(params);
+    const tool = { toolCallId: "fixture", toolName: "Read", input: {} };
+    f.ingest(fact(4, "tool_call_scheduled", tool));
+    await setImmediate();
+    assert.equal(rangeReads, 1);
+    readable = true;
+    f.ingest(fact(5, "tool_call_started", { ...tool, startedAt: 5000 }));
+    f.ingest(fact(6, "tool_call_started", { ...tool, toolCallId: "parallel", startedAt: 6000 }));
+    await setImmediate();
+    const result = await f.gateway.rowsRange({ sessionId: child, limit: 100, clientMode });
+    assert.equal(rangeReads, 2);
+    assert.match(JSON.stringify(result), /visible before finishing/);
+    assert.match(JSON.stringify(result), /"status":"running"/);
+  });
+
+  test(`${clientMode}: reconstruction preserves the oldest buffered event beyond the raw tail limit`, async (t) => {
+    const f = fixture();
+    t.after(() => f.gateway.dispose());
+    f.ingest(title);
+    f.ingest(started);
+    f.readSource(2, [title, started]);
+    await f.gateway.subscribe(params);
+    const size = PROTOCOL_V4_LIMITS.eventRetentionPerSession + 1;
+    for (let i = 0; i < size; i++) f.ingest(liveText(i + 4, i === 0 ? " first buffered " : "x"));
+    await f.gateway.refreshPersistedSessionView(child);
+    f.ingest(liveText(3, "gap"));
+    const rows = await f.gateway.rowsRange({ sessionId: child, limit: 100, clientMode });
+    assert.match(JSON.stringify(rows), /gap first buffered x/);
+  });
+
+  test(`${clientMode}: a recovered terminal registers the same detached cleanup as a live terminal`, async (t) => {
+    const missed = terminal(3);
+    const f = fixture(true, async () => [{ event: missed, discarded: false }]);
+    t.after(() => f.gateway.dispose());
+    f.ingest(title);
+    f.ingest(started);
+    f.readSource(2, [title, started]);
+    const sub = await f.gateway.subscribe(params);
+    f.ingest(fact(4, "session_title_updated", { title: child }));
+    await f.gateway.waitForProjectionEventCommit(child, String(missed.id), {
+      signal: AbortSignal.timeout(2000),
+    });
+    assert.equal(f.gateway.pruneDetachedChildPublishers(Date.now() + 1000, 0), 0);
+    f.gateway.unsubscribe({
+      topic,
+      connectionId: params.connectionId,
+      subscriptionId: sub.ack.subscriptionId,
+    });
+    assert.equal(f.gateway.pruneDetachedChildPublishers(Date.now() + 1000, 0), 1);
+  });
+
+  test(`${clientMode}: a refreshed view retries an inherited gap without new notifications`, async (t) => {
+    let reads = 0;
+    const missed = liveText(3, "ready after refresh");
+    const f = fixture(true, async () =>
+      ++reads === 1 ? [] : [{ event: missed, discarded: false }],
+    );
+    t.after(() => f.gateway.dispose());
+    f.ingest(title);
+    f.ingest(started);
+    f.readSource(2, [title, started]);
+    await f.gateway.subscribe(params);
+    const later = liveText(4, " and tail");
+    f.ingest(later);
+    await setImmediate();
+    assert.equal(reads, 1);
+    await f.gateway.refreshPersistedSessionView(child);
+    await f.gateway.waitForProjectionEventCommit(child, String(later.id), {
+      signal: AbortSignal.timeout(2000),
+    });
+    const rows = await f.gateway.rowsRange({ sessionId: child, limit: 100, clientMode });
+    assert.equal(reads, 2);
+    assert.match(JSON.stringify(rows), /ready after refresh and tail/);
+  });
+
+  test(`${clientMode}: an old terminal cannot make an unobserved active child reclaimable`, (t) => {
+    const f = fixture();
+    t.after(() => f.gateway.dispose());
+    f.ingest(title);
+    f.ingest(started);
+    f.ingest(terminal(3));
+    const nextTurn = "next-turn" as SessionEvent["turnId"];
+    f.ingest({
+      ...fact(4, "turn_started", { turnNumber: 2, input: "next", messageId: "user-two" }),
+      turnId: nextTurn,
+    });
+    f.ingest(terminal(5));
+    assert.equal(f.gateway.pruneDetachedChildPublishers(Date.now() + 1000, 0), 0);
+    f.ingest({ ...terminal(6), turnId: nextTurn });
+    assert.equal(f.gateway.pruneDetachedChildPublishers(Date.now() + 1000, 0), 1);
+  });
+
   test(`${clientMode}: a missing raw notification recovers within the original running subscription`, async (t) => {
     const missing = liveText(3, "before");
     let rangeReads = 0;

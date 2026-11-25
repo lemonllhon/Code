@@ -1,5 +1,4 @@
 import type { SessionEvent } from "@lcode/contracts";
-import { SessionEventType } from "@lcode/contracts";
 import { type V4GatewayState } from "./v4-gateway-state.js";
 import { ProjectionEventCommitWaitError } from "./v4-gateway-errors.js";
 import { ingest } from "./v4-gateway-ingest.js";
@@ -45,7 +44,7 @@ type SessionRuntimeCleanupState = Pick<
  */
 export function ingestDetachedLiveSession(
   gateway: Parameters<typeof ingest>[0] &
-    Pick<V4GatewayState, "detachedChildParent" | "detachedChildrenByParent" | "detachedTerminalAt">,
+    Pick<V4GatewayState, "detachedChildParent" | "detachedChildrenByParent">,
   sessionId: string,
   event: SessionEvent,
   parentSessionId?: string,
@@ -63,13 +62,6 @@ export function ingestDetachedLiveSession(
     }
     children.add(sessionId);
   }
-  // child 是一次性 session，没有 record 也没有后继 turn，publisher 曾驻留到进程退出。
-  // 记下终态时间，供 pruneDetachedChildPublishers 在 grace 后释放；child 再次开 turn 则撤销。
-  if (event.type === SessionEventType.TurnComplete || event.type === SessionEventType.TurnError) {
-    gateway.detachedTerminalAt.set(sessionId, Date.now());
-  } else if (event.type === SessionEventType.TurnStarted) {
-    gateway.detachedTerminalAt.delete(sessionId);
-  }
   ingest(gateway, sessionId, event);
 }
 
@@ -86,7 +78,9 @@ export function pruneDetachedChildPublishers(
   for (const [childId, terminalAt] of Array.from(gateway.detachedTerminalAt)) {
     if (nowMs - terminalAt < graceMs) continue;
     if (gateway.host.sessionExists(childId)) continue;
-    if (gateway.publishers.get(childId)?.hasSubscribers()) continue;
+    const publisher = gateway.publishers.get(childId);
+    if (publisher?.hasSubscribers() || publisher?.getSnapshot().control.phase === "running")
+      continue;
     // 只读 child 也有合法文件/反馈命令；READY 或在途动作未结束不能拆投影。
     if (
       gateway.readyFlights.has(childId) ||

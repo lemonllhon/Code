@@ -287,7 +287,60 @@ test("recovery failure and close retain their existing stale statuses, not an ac
   await Promise.resolve();
   assert.equal(store.getState().status, "error");
   assert.equal(store.getState().syncing, false);
+  store.handleFrame(frame("sub-1", 2));
+  assert.equal(store.getState().status, "error", "other failure categories retain their status");
   await store.close();
   assert.equal(store.getState().status, "closed");
+  assert.equal(store.getState().syncing, false);
+});
+
+for (const kind of ["delta", "snapshot", "snapshot-before-error"] as const) {
+  test(`same-subscription ${kind} clears an incomplete projection recovery failure`, async (t) => {
+    const { store, recovery } = harness();
+    t.after(() => store.close());
+    await store.connect();
+    store.handleFrame(frame("sub-1", 1), { deliveryKind: "initial" });
+    store.recoverFromStaleAuthority();
+    if (kind === "snapshot-before-error") store.handleFrame(frame("sub-1", 3));
+    recovery.reject(new Error("fault.history.incompleteProjection"));
+    await Promise.resolve();
+    await Promise.resolve();
+    if (kind !== "snapshot-before-error") {
+      assert.equal(store.getState().status, "error");
+      store.handleFrame(frame("sub-0", 3));
+      store.handleFrame(frame("sub-1", 1));
+      store.handleFrame(frame("sub-1", 1, 1));
+      assert.equal(store.getState().status, "error", "stale frames cannot heal the subscription");
+      store.handleFrame(kind === "delta" ? frame("sub-1", 2, 1) : frame("sub-1", 3));
+    }
+    assert.equal(store.getState().status, "live");
+    assert.equal(store.getState().lastError, null);
+    assert.equal(store.getState().syncing, false);
+    assert.equal(store.getState().subscriptionId, "sub-1");
+  });
+}
+
+test("a newer online snapshot followed by a gap keeps syncing through the next recovery", async (t) => {
+  const { store, recovery, transport } = harness();
+  t.after(() => store.close());
+  const next = deferred<V4ConversationSubscribeResult>();
+  let attempts = 0;
+  transport.resync = () => (++attempts === 1 ? recovery.promise : next.promise);
+  await store.connect();
+  store.handleFrame(frame("sub-1", 1), { deliveryKind: "initial" });
+  store.recoverFromStaleAuthority();
+  store.handleFrame(frame("sub-1", 3));
+  store.handleFrame(frame("sub-1", 5, 4));
+  const syncing: boolean[] = [];
+  store.subscribe(() => syncing.push(store.getState().syncing === true));
+  recovery.reject(new Error("fault.history.incompleteProjection"));
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(attempts, 2);
+  assert.equal(store.getState().syncing, true);
+  assert.ok(syncing.every(Boolean));
+  store.handleFrame(frame("sub-1", 5), { deliveryKind: "recovery" });
+  next.resolve({ ack: { subscriptionId: "sub-1", mode: "snapshot", logEpoch: "epoch" } });
+  await Promise.resolve();
   assert.equal(store.getState().syncing, false);
 });

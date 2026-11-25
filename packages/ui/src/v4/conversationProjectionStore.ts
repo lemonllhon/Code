@@ -45,6 +45,7 @@ const ACCEPTED_INPUT_COMMAND_TYPES = new Set(["sendText"]);
 
 /** 退避耗尽时展示给用户的 lastError（无底层 error 对象可引用的换代路径）。 */
 const RUNTIME_RECYCLED_ERROR = "LCode agent runtime 已被回收，重连未成功";
+const INCOMPLETE_PROJECTION = "fault.history.incompleteProjection";
 
 function monotonicNow(): number {
   return typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -306,6 +307,7 @@ export class ConversationProjectionStore {
     requestInFlight: boolean;
     ackReceived: boolean;
     validFrameSeen: boolean;
+    newerOnlineSnapshotSeen: boolean;
     upgradePending: boolean;
     ackMode: "snapshot" | "resume" | null;
     forceSnapshot: boolean;
@@ -735,6 +737,7 @@ export class ConversationProjectionStore {
     if (deliveryKind === "online" && this.recovery && frame.payload.kind === "snapshot") {
       // online overflow snapshot 本身是完整权威状态，可建立 applied base；但它不冒充
       // recovery delivery，flight 仍等待自己的 recovery frame/ACK 收口。
+      this.recovery.newerOnlineSnapshotSeen ||= this.advancesSnapshot(frame.payload.snapshot);
       this.applyFrame(frame, { subscribeMode: null, recovery: false, online: true });
       return;
     }
@@ -742,7 +745,8 @@ export class ConversationProjectionStore {
       // recovery reservation 之后的 online 可能与 ACK 同 read 到达；在 recovery
       // logical frame 已 apply 后看到非重复 online，ACK 收口时必须再开 successor flight。
       if (frame.toSeq > (this.state.snapshot?.seq ?? 0)) {
-        this.recovery.postRecoveryGapPending ||= this.recovery.validFrameSeen;
+        this.recovery.postRecoveryGapPending ||=
+          this.recovery.validFrameSeen || this.recovery.newerOnlineSnapshotSeen;
       }
       return;
     }
@@ -762,6 +766,16 @@ export class ConversationProjectionStore {
     this.setState({});
   }
 
+  private advancesSnapshot(snapshot: ConversationSnapshot): boolean {
+    const previous = this.state.snapshot;
+    return (
+      !this.subscriptionHasAppliedBase ||
+      !previous ||
+      snapshot.logEpoch !== previous.logEpoch ||
+      snapshot.seq > previous.seq
+    );
+  }
+
   private applyFrame(
     frame: ConversationTopicFrame,
     context: {
@@ -771,6 +785,11 @@ export class ConversationProjectionStore {
       frameReceivedAt?: number;
     },
   ): void {
+    // 临时补读失败会暂时隐藏时间线。同一订阅的新有效事实必须同时恢复显示状态。
+    const healed =
+      this.state.status === "error" && this.state.lastError?.includes(INCOMPLETE_PROJECTION)
+        ? { status: "live" as const, lastError: null }
+        : {};
     if (frame.payload.kind === "snapshot") {
       const hadAppliedBase = this.subscriptionHasAppliedBase;
       logSubagentProjectionTransition(
@@ -781,6 +800,7 @@ export class ConversationProjectionStore {
       );
       // 规则 1：整体替换，扔掉手里的一切换新的。
       this.setState({
+        ...(this.advancesSnapshot(frame.payload.snapshot) ? healed : {}),
         snapshot: frame.payload.snapshot,
         lastUpdateIsOnlineDelta: false,
         planDirectoryRevision: this.state.planDirectoryRevision + 1,
@@ -866,6 +886,7 @@ export class ConversationProjectionStore {
       null,
     );
     this.setState({
+      ...healed,
       snapshot: next,
       lastUpdateIsOnlineDelta: context.online,
       // row.removed 已给出权威裁剪边界，可以同步删掉缓存目录中的旧分支计划；
@@ -954,6 +975,7 @@ export class ConversationProjectionStore {
       requestInFlight: false,
       ackReceived: false,
       validFrameSeen: false,
+      newerOnlineSnapshotSeen: false,
       upgradePending: false,
       ackMode: null,
       forceSnapshot: false,
@@ -979,6 +1001,7 @@ export class ConversationProjectionStore {
     recovery.ackMode = null;
     recovery.upgradePending = false;
     recovery.validFrameSeen = false;
+    recovery.newerOnlineSnapshotSeen = false;
     recovery.forceSnapshot = effectiveForceSnapshot;
     recovery.postRecoveryGapPending = false;
     // resync RPC 本身也可能因断连一直 pending；首帧超时不能转成第二个无期限等待。
@@ -1020,6 +1043,12 @@ export class ConversationProjectionStore {
           // 投影，携当前水位 fresh subscribe 由服务端裁决 resume/snapshot（04-sync 规则 3），
           // 完成自愈。仅对 notOwned 特判，避免瞬态错误引发重连风暴。
           void this.connect();
+          return;
+        }
+        if (message.includes(INCOMPLETE_PROJECTION) && recovery.newerOnlineSnapshotSeen) {
+          // 补读响应可能晚于原订阅送达的权威快照。用快照作为当前基准，继续处理其后的缺口。
+          if (recovery.postRecoveryGapPending) this.requestRecovery();
+          else this.setState({ status: "live", lastError: null });
           return;
         }
         this.setState({ status: "error", lastError: message });

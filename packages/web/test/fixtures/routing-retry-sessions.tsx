@@ -11,6 +11,7 @@ import { SessionDataLayer, type SessionLease } from "@/v4/sessionDataLayer.js";
 import { useConversationProjection } from "@/v4/useConversationProjection.js";
 import type { ConversationTransport } from "@/v4/transport.js";
 import { ConversationTimeline } from "@/v4/ConversationTimeline.js";
+import { SessionSubscriptionErrorPanel } from "@/v4/SessionSubscriptionErrorPanel.js";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
 import { Button } from "@/components/ui/button.js";
 
@@ -97,17 +98,18 @@ for (const [index, sessionId] of sessions.entries()) {
     }),
   );
 }
-function emit(subscriptionId: string, initial: boolean, append?: string) {
+function emit(subscriptionId: string, initial: boolean, append?: string, gap = false) {
   const topic = subscriptions.get(subscriptionId)!;
   const current = snapshots.get(topic.slice("conversation/".length))!;
   const frame = conversationTopicFrameSchema.parse({
     topic,
     subscriptionId,
-    fromSeq: append === undefined ? 0 : current.seq - 1,
-    toSeq: current.seq,
+    fromSeq: gap ? current.seq + 1 : append === undefined ? 0 : current.seq - 1,
+    toSeq: gap ? current.seq + 2 : current.seq,
     sentAt: Date.now(),
-    payload:
-      append === undefined
+    payload: gap
+      ? { kind: "deltas", deltas: [] }
+      : append === undefined
         ? { kind: "snapshot", snapshot: current }
         : { kind: "deltas", deltas: [{ op: "row.delta", rowId: 3, path: "text", append }] },
   });
@@ -121,6 +123,9 @@ const transport = {
     return { ack: { subscriptionId, mode: "snapshot", logEpoch: "epoch" } };
   },
   activate: (id: string) => emit(id, true),
+  async resync() {
+    throw new Error("fault.history.incompleteProjection");
+  },
   async unsubscribe(id: string) {
     subscriptions.delete(id);
   },
@@ -151,9 +156,13 @@ export function RoutingRetrySessionsFixture() {
     };
   }, []);
   const lease = leases.find((entry) => entry.sessionId === selected) ?? null;
-  const { snapshot } = useConversationProjection(lease);
+  const { snapshot, status, lastError } = useConversationProjection(lease);
   Object.assign(globalThis, {
     __retrySessions: {
+      reportGap(sessionId: string) {
+        for (const [id, topic] of subscriptions)
+          if (topic === `conversation/${sessionId}`) emit(id, false, undefined, true);
+      },
       update(sessionId: string, attempt: number | null, reasonCode = "fault.network.unreachable") {
         const previous = snapshots.get(sessionId)!;
         snapshots.set(sessionId, {
@@ -227,7 +236,14 @@ export function RoutingRetrySessionsFixture() {
         ))}
       </nav>
       <output data-testid="view-session">{snapshot?.sessionId ?? "loading"}</output>
-      {snapshot ? (
+      {status === "error" ? (
+        <SessionSubscriptionErrorPanel
+          error={lastError ?? "Fixture subscription error"}
+          sessionId={selected}
+          workspacePath={rowContext.workspacePath}
+          onReconnect={() => {}}
+        />
+      ) : snapshot ? (
         <ConversationTimeline
           key={selected}
           rows={snapshot.rows.window}

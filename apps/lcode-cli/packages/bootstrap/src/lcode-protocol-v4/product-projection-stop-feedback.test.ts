@@ -50,6 +50,74 @@ function reasoning(snapshot: ConversationSnapshot) {
   return snapshot.rows.window.filter((row) => row.kind === "reasoning");
 }
 
+test("older model, tool and terminal events cannot mutate the active runtime turn", () => {
+  const { projection, event } = fixture();
+  const terminal = { resultType: "success", duration: 200 };
+  projection.applyEvent(event(SessionEventType.TurnComplete, terminal));
+  projection.applyEvent(
+    event(
+      SessionEventType.TurnStarted,
+      { turnNumber: 2, messageId: "user-two", input: "next" },
+      "turn-two",
+    ),
+  );
+  projection.applyEvent(
+    event(
+      SessionEventType.ModelStreaming,
+      { kind: "text_delta", delta: "current", assistantMessageId: "second" },
+      "turn-two",
+    ),
+  );
+  const scheduled = { toolCallId: "shared-id", toolName: "Read", input: {} };
+  projection.applyEvent(event(SessionEventType.ToolCallScheduled, scheduled, "turn-two"));
+  const baseline = projection.getSnapshot();
+  for (const stale of [
+    event(SessionEventType.ModelStreaming, {
+      kind: "text_delta",
+      delta: " from previous",
+      assistantMessageId: "first",
+    }),
+    event(SessionEventType.ModelStreaming, {
+      kind: "reasoning_delta",
+      delta: "previous",
+      assistantMessageId: "first",
+    }),
+    event(SessionEventType.ModelComplete, {
+      content: "previous",
+      querySource: "main_turn",
+      usage: {},
+      toolCallCount: 0,
+    }),
+    event(SessionEventType.ToolCallScheduled, { ...scheduled, toolCallId: "previous-tool" }),
+    event(SessionEventType.ToolCallStarted, { ...scheduled, startedAt: 10 }),
+    event(SessionEventType.ToolCallResult, {
+      toolCallId: "shared-id",
+      result: { success: true, content: "previous" },
+      duration: 1,
+    }),
+    event(SessionEventType.TurnComplete, terminal),
+    event(SessionEventType.TurnError, { error: { type: "fixture", message: "previous" } }),
+  ]) {
+    assert.deepEqual(projection.applyEvent(stale), [], stale.type);
+  }
+  assert.deepEqual(projection.getSnapshot().rows, baseline.rows);
+  assert.deepEqual(projection.getSnapshot().control, baseline.control);
+  projection.applyEvent(
+    event(
+      SessionEventType.ModelStreaming,
+      { kind: "text_delta", delta: " continues", assistantMessageId: "second" },
+      "turn-two",
+    ),
+  );
+  const rows = projection.getSnapshot().rows.window;
+  assert.deepEqual(
+    rows.flatMap((row) => (row.kind === "assistantText" ? [row.text] : [])),
+    ["current continues"],
+  );
+  projection.applyEvent(event(SessionEventType.TurnComplete, terminal, "turn-two"));
+  assert.equal(projection.getSnapshot().control.phase, "completedSuccess");
+});
+
 test("cancelled request ends thinking before delayed TurnComplete and preserves queued fragments", () => {
   const { projection, event, stream, network } = fixture();
   projection.applyEvent(stream("reasoning_delta", "Before"));

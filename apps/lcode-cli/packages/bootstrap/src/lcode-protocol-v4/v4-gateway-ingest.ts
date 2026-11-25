@@ -4,7 +4,7 @@ import { SessionEventType } from "@lcode/contracts";
 import { ProjectionPayloadTooLargeError } from "./conversation-topic-publisher.js";
 import { type V4GatewayState } from "./v4-gateway-state.js";
 import { ProjectionEventCommitWaitError } from "./v4-gateway-errors.js";
-import { ensurePublisher } from "./v4-gateway-publishers.js";
+import { ensurePublisher, recordDetachedTurnLifecycle } from "./v4-gateway-publishers.js";
 import { fanOutToIndex } from "./v4-gateway-sessions-index.js";
 import {
   normalizeRuntimeEventSequence,
@@ -74,6 +74,7 @@ export function ingest(gateway: IngestGateway, sessionId: string, event: Session
     hydrationBuffer.rawEvents.push(event);
   }
   const current = gateway.rawSequenceStates.get(sessionId);
+  const previousCursor = current?.sourceEventSeq;
   const eventId = String(event.id);
   if (!current?.failedEventById.has(eventId)) emitLiveTelemetryFact(gateway, sessionId, event);
   const wasSeen = current?.seenEventIds.has(eventId);
@@ -90,8 +91,20 @@ export function ingest(gateway: IngestGateway, sessionId: string, event: Session
     ingestNormalizedEvent(gateway, sessionId, normalizedEvent);
   }
   const sequence = gateway.rawSequenceStates.get(sessionId);
-  if (!wasSeen && sequence?.pendingByRawSeq.has(event.sequenceNumber)) {
+  if (!wasSeen && sequence?.pendingByRawSeq.size) {
+    const waiting = sequence.pendingByRawSeq.has(event.sequenceNumber);
+    if (!waiting && sequence.sourceEventSeq === previousCursor) return;
+    const activeTurn = gateway.publishers.get(sessionId)?.getActiveRuntimeTurnId();
+    const ownToolStarted =
+      waiting &&
+      event.type === SessionEventType.ToolCallStarted &&
+      (event.payload as { source?: string }).source !== "subagent" &&
+      (!activeTurn || !event.turnId || activeTurn === event.turnId) &&
+      sequence.gapToolReadCursor !== sequence.sourceEventSeq;
+    // 同一缺口只借第一次真实工具开始补读，避免并行工具和进度流放大读取。
+    if (ownToolStarted) sequence.gapToolReadCursor = sequence.sourceEventSeq;
     const boundary =
+      ownToolStarted ||
       isExecutionModelComplete(event) ||
       event.type === SessionEventType.TurnComplete ||
       event.type === SessionEventType.TurnError;
@@ -251,6 +264,7 @@ function ingestNormalizedEvent(
   event: SessionEvent,
 ): void {
   const publisher = ensurePublisher(gateway, sessionId);
+  const activeTurn = publisher.getActiveRuntimeTurnId();
   const droppedContentBefore = publisher.getDroppedContentStreamEventCount();
   const promotedQueueRemoval =
     event.type === SessionEventType.TurnSteerDiscarded &&
@@ -292,6 +306,7 @@ function ingestNormalizedEvent(
     return;
   }
   resolveProjectionEventCommit(gateway, sessionId, String(event.id));
+  recordDetachedTurnLifecycle(gateway, sessionId, publisher, event);
   if (
     event.type === SessionEventType.TargetChanged &&
     (event.payload as TargetChangedPayload).target?.status === "complete"
@@ -302,7 +317,10 @@ function ingestNormalizedEvent(
       gateway.host.onError?.("v4.projection.targetCompleted", error);
     }
   }
-  if (event.type === SessionEventType.TurnComplete || event.type === SessionEventType.TurnError) {
+  if (
+    (event.type === SessionEventType.TurnComplete || event.type === SessionEventType.TurnError) &&
+    (!activeTurn || !event.turnId || event.turnId === activeTurn)
+  ) {
     gateway.projectionFaultedSessions.delete(sessionId);
   }
   if (event.type === SessionEventType.TurnSteerQueued) {

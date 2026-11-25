@@ -15,18 +15,21 @@ import { ProjectionEventCommitWaitError } from "./v4-gateway-errors.js";
 import {
   ensurePublisher,
   hasLiveConversation,
+  recordDetachedTurnLifecycle,
   seedPublisherConfig,
   seedPublisherUsage,
 } from "./v4-gateway-publishers.js";
 
 import { publishCurrentSummaryToIndex } from "./v4-gateway-sessions-index.js";
 import {
+  collectRuntimeEventsAfterHydration,
   normalizeRuntimeEventSequence,
   resolveProjectionEventCommit,
   rejectProjectionEventCommit,
   rejectProjectionEventWaiters,
 } from "./v4-gateway-sequence.js";
 import { flushRehydratedConversation } from "./v4-gateway-delivery.js";
+import { HYDRATION_TRACE_ID } from "./projection-state.js";
 
 type HydrationGateway = Pick<
   V4GatewayState,
@@ -34,6 +37,7 @@ type HydrationGateway = Pick<
   | "createLogEpoch"
   | "contentRepairs"
   | "detachedLiveSessions"
+  | "detachedTerminalAt"
   | "disposed"
   | "flushStates"
   | "host"
@@ -43,6 +47,7 @@ type HydrationGateway = Pick<
   | "indexPublishers"
   | "localTtft"
   | "now"
+  | "onRawSequenceRebuilt"
   | "pausedConnections"
   | "projectionEventCommitWaiters"
   | "publishers"
@@ -331,6 +336,20 @@ export async function performHydration(
       });
     },
   });
+  if (gateway.detachedLiveSessions.has(sessionId)) {
+    const lastBoundary = events.findLast(
+      (event) =>
+        event.type === SessionEventType.TurnStarted ||
+        event.type === SessionEventType.TurnComplete ||
+        event.type === SessionEventType.TurnError,
+    );
+    if (
+      lastBoundary &&
+      lastBoundary.traceId !== HYDRATION_TRACE_ID &&
+      !failedDuringReplay.has(String(lastBoundary.id))
+    )
+      recordDetachedTurnLifecycle(gateway, sessionId, publisher, lastBoundary);
+  }
   if (loaded.sharedContextImport) {
     publisher.seedSharedContextImport(loaded.sharedContextImport);
   }
@@ -358,34 +377,16 @@ export async function performHydration(
     if (sequenceState.appliedEventIds.has(eventId))
       resolveProjectionEventCommit(gateway, sessionId, eventId);
   }
-  // 持久读取的 sourceEventSeq 是 load 开始时的水位；hydration buffer
-  // 只能记录 load 开始后的事件。若 seq=N 已在 buffer 创建前进入 live publisher，而
-  // load 只读到 N-1 时，rehydrate 后不能仅重放 N+1：raw reorder 会永久等待已经被
-  // 丢掉的 N，连带让 running Agent 控制行消失。保留与 publisher 相同大小的 raw tail，
-  // 与 await 窗口 buffer 合并后从持久边界连续重放。
-  const replayByEventId = new Map<string, SessionEvent>();
-  for (const rawEvent of previousSequenceState?.recentRawEventsById.values() ?? []) {
-    if (rawEvent.sequenceNumber <= 0 || rawEvent.sequenceNumber > sourceEventSeq) {
-      replayByEventId.set(String(rawEvent.id), rawEvent);
-    }
-  }
-  for (const rawEvent of buffer.rawEvents) {
-    if (rawEvent.sequenceNumber <= 0 || rawEvent.sequenceNumber > sourceEventSeq) {
-      replayByEventId.set(String(rawEvent.id), rawEvent);
-    }
-  }
-  const replayEvents = [...replayByEventId.values()].sort((left, right) => {
-    if (left.sequenceNumber > 0 && right.sequenceNumber > 0) {
-      return left.sequenceNumber - right.sequenceNumber;
-    }
-    if (left.sequenceNumber > 0) return -1;
-    if (right.sequenceNumber > 0) return 1;
-    return 0;
-  });
+  const replayEvents = collectRuntimeEventsAfterHydration(
+    previousSequenceState,
+    buffer.rawEvents,
+    sourceEventSeq,
+  );
   for (const rawEvent of replayEvents) {
     for (const normalized of normalizeRuntimeEventSequence(gateway, sessionId, rawEvent)) {
       try {
         publisher.ingest(normalized);
+        recordDetachedTurnLifecycle(gateway, sessionId, publisher, normalized);
         resolveProjectionEventCommit(gateway, sessionId, String(normalized.id));
       } catch (error) {
         rejectProjectionEventCommit(
@@ -429,6 +430,7 @@ export async function performHydration(
     gateway.hydratedSessions.delete(sessionId);
   }
   flushRehydratedConversation(gateway, sessionId, publisher, repairingContent);
+  if (sequenceState.pendingByRawSeq.size) gateway.onRawSequenceRebuilt(sessionId);
   publishCurrentSummaryToIndex(gateway, sessionId);
   return publisher;
 }

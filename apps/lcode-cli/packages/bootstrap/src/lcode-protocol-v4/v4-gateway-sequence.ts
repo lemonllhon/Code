@@ -3,6 +3,31 @@ import { SessionEventType } from "@lcode/contracts";
 import { PROTOCOL_V4_LIMITS } from "@lcode/shared/lcode-protocol-v4";
 import { type RawSequenceState, type V4GatewayState } from "./v4-gateway-state.js";
 
+export function collectRuntimeEventsAfterHydration(
+  previous: RawSequenceState | undefined,
+  buffered: readonly SessionEvent[],
+  sourceEventSeq: number,
+): SessionEvent[] {
+  // 已等候排序的队列可以长过近期窗口。重建必须继承队首和在途事件，避免在旧缺口后制造新缺口。
+  const byId = new Map<string, SessionEvent>();
+  for (const source of [
+    previous?.pendingByRawSeq.values(),
+    previous?.recentRawEventsById.values(),
+    buffered,
+  ]) {
+    for (const event of source ?? []) {
+      if (event.sequenceNumber <= 0 || event.sequenceNumber > sourceEventSeq)
+        byId.set(String(event.id), event);
+    }
+  }
+  return [...byId.values()].sort((left, right) => {
+    if (left.sequenceNumber > 0 && right.sequenceNumber > 0)
+      return left.sequenceNumber - right.sequenceNumber;
+    if (left.sequenceNumber > 0) return -1;
+    return right.sequenceNumber > 0 ? 1 : 0;
+  });
+}
+
 /**
  * cold 合成会把事件重新编号为 1..N，而 runtime 仍沿用 eventStore raw seq。这里用
  * source cursor 建立 N-C 偏移；raw seq=0（live-only child）则顺延，并同步校正后续偏移。

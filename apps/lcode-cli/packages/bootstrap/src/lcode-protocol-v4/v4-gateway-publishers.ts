@@ -1,4 +1,4 @@
-import type { MessageWithParts } from "@lcode/contracts";
+import { SessionEventType, type MessageWithParts, type SessionEvent } from "@lcode/contracts";
 import { ConversationTopicPublisher } from "./conversation-topic-publisher.js";
 import type { SessionUsageSeed } from "./product-projection.js";
 import { type V4GatewayState } from "./v4-gateway-state.js";
@@ -50,6 +50,26 @@ export function hasLiveConversation(
   sessionId: string,
 ): boolean {
   return gateway.host.sessionExists(sessionId) || gateway.detachedLiveSessions.has(sessionId);
+}
+
+export function recordDetachedTurnLifecycle(
+  gateway: Pick<V4GatewayState, "detachedLiveSessions" | "detachedTerminalAt" | "now">,
+  sessionId: string,
+  publisher: ConversationTopicPublisher,
+  event: SessionEvent,
+): void {
+  if (!gateway.detachedLiveSessions.has(sessionId)) return;
+  if (event.type === SessionEventType.TurnStarted) {
+    gateway.detachedTerminalAt.delete(sessionId);
+  } else if (
+    (event.type === SessionEventType.TurnComplete || event.type === SessionEventType.TurnError) &&
+    !gateway.detachedTerminalAt.has(sessionId)
+  ) {
+    // 生命周期跟随归约后的状态，实时和补读终态共用回收标记。
+    const phase = publisher.getSnapshot().control.phase;
+    if (phase === "completedSuccess" || phase === "completedInterrupted" || phase === "error")
+      gateway.detachedTerminalAt.set(sessionId, gateway.now());
+  }
 }
 
 export async function seedPublisherUsage(

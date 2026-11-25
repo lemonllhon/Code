@@ -125,6 +125,9 @@ type ReduceHost = Pick<
 
 export function reduce(host: ReduceHost, fact: CanonicalConversationFact): ConversationDelta[] {
   const event = fact.event;
+  // 迟到的旧轮事实不能消费当前轮的单一正文槽、工具状态或终态。
+  const staleTurn =
+    host.snapshot.control.phase === "running" && !acceptsActiveModelEvent(host, event);
   switch (event.type) {
     case SessionEventType.SessionCreated:
       return onSessionCreated(host, event);
@@ -144,7 +147,7 @@ export function reduce(host: ReduceHost, fact: CanonicalConversationFact): Conve
           : flushPendingSessionHookInvocations(host, fact.productTurnId)),
       ];
     case SessionEventType.ModelStreaming: {
-      if (fact.semanticKind !== "assistantSegment") return [];
+      if (staleTurn || fact.semanticKind !== "assistantSegment") return [];
       const shouldClearApiRetry =
         acceptsActiveModelEvent(host, event) &&
         isLCodeModelRetryRecoveryProgressPayload(
@@ -179,20 +182,20 @@ export function reduce(host: ReduceHost, fact: CanonicalConversationFact): Conve
     case SessionEventType.ExecutionFailoverChanged:
       return onExecutionFailoverChanged(host, event);
     case SessionEventType.ModelComplete:
-      return onModelComplete(host, event);
+      return staleTurn ? [] : onModelComplete(host, event);
     case SessionEventType.ModelRequest:
       return onModelPromptRequest(host, event);
     case SessionEventType.MicrocompactBoundary:
       return onMicrocompact(host, event);
     case SessionEventType.ToolCallScheduled:
-      return onToolCallScheduled(host, event);
+      return staleTurn ? [] : onToolCallScheduled(host, event);
     case SessionEventType.ToolCallStarted:
     case SessionEventType.ToolCallProgress:
-      return onToolCallActivity(host, event);
+      return staleTurn ? [] : onToolCallActivity(host, event);
     case SessionEventType.ToolCallResult:
-      return onToolCallResult(host, event);
+      return staleTurn ? [] : onToolCallResult(host, event);
     case SessionEventType.ToolCallError:
-      return onToolCallError(host, event);
+      return staleTurn ? [] : onToolCallError(host, event);
     case SessionEventType.PermissionRequested:
       return onPermissionRequested(host, event);
     case SessionEventType.PermissionResolved:
@@ -236,11 +239,13 @@ export function reduce(host: ReduceHost, fact: CanonicalConversationFact): Conve
     case SessionEventType.SessionModeChanged:
       return onSessionModeChanged(host, event);
     case SessionEventType.TurnComplete:
+      if (staleTurn) return [];
       return [
         ...clearActiveModelOutput(host.snapshot.usage, turnIdOf(host, event)),
         ...onTurnComplete(host, event),
       ];
     case SessionEventType.TurnError:
+      if (staleTurn) return [];
       return [
         ...clearActiveModelOutput(host.snapshot.usage, turnIdOf(host, event)),
         ...onTurnError(host, event),
