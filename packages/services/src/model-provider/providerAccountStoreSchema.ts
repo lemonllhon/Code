@@ -11,6 +11,7 @@ import {
 export async function loadProviderAuthChannels(
   channels: readonly { id: string; name: string }[],
   factory: AuthDriverFactory,
+  retire: (driver: AuthDriver) => void,
 ): Promise<readonly ProviderAccountChannel[]> {
   return Promise.all(
     channels.map(async (channel) => {
@@ -25,7 +26,8 @@ export async function loadProviderAuthChannels(
       } catch {
         return { ...channel, methods: [], error: "Authorization driver unavailable" };
       } finally {
-        await driver?.dispose?.();
+        // 探测结果可独立使用，临时 driver 失败仍归 Host 的原清理账本。
+        if (driver) retire(driver);
       }
     }),
   );

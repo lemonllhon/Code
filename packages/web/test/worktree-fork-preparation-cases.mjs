@@ -24,6 +24,22 @@ export async function runForkPreparationCases({ t, page, url, calls }) {
   };
   const navigation = () => page.evaluate(() => globalThis.__forkNavigation);
 
+  await run("历史会话缺少工作树绑定时停止轮询，生命周期失效后重读", async () => {
+    await page.clock.install();
+    await page.goto(`${url}?passivePreparation`, {
+      waitUntil: "domcontentloaded",
+      timeout: 30_000,
+    });
+    await page.waitForFunction(() =>
+      globalThis.__worktreeFixture?.calls.some((call) => call.method === "passive-get-binding"),
+    );
+    await page.clock.runFor(2400);
+    assert.equal((await calls()).filter((call) => call.method === "passive-get-binding").length, 1);
+    await fixture("settlePassivePreparation");
+    await page.getByTestId("worktree-preparation-card").waitFor();
+    assert.ok((await calls()).some((call) => call.method === "passive-get-binding"));
+  });
+
   await run("准备卡读取真实步骤和日志，取消完成前不能切回本地", async () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(url);

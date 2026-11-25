@@ -5,6 +5,7 @@ import type { LCodeArchivedTaskDeletionResult } from "@lcode/services";
 import {
   CONTROLLER_TASKS_INDEX_TOPIC,
   CONTROLLER_WORKSPACES_TOPIC,
+  type ControllerResyncResult,
   type ControllerSubscribeResult,
   type WindowHostControllerTaskDelta,
   type WindowHostControllerTaskFrame,
@@ -545,14 +546,18 @@ export function createWindowHostControllerProjection(options: { createId: () => 
       };
     },
 
-    resync(subscriptionId: string): ControllerSubscribeResult["ack"] {
+    resync(subscriptionId: string, snapshotInReply?: true): ControllerResyncResult {
       const subscriber = subscribers.get(subscriptionId);
       if (!subscriber) {
         throw new Error(`未找到 Controller subscription，subscriptionId=${subscriptionId}`);
       }
-      paramsOnFrameSafe(subscriber, snapshotFrame(subscriber));
       const state = topicStates[subscriber.topic];
-      return { subscriptionId, mode: "snapshot", logEpoch: state.logEpoch };
+      const ack = { subscriptionId, mode: "snapshot" as const, logEpoch: state.logEpoch };
+      const snapshot = snapshotFrame(subscriber);
+      // 对支持回包快照的客户端只发送一次，避免重连时快照事件被丢弃或被双份快照刷新缓存。
+      if (snapshotInReply) return { ack, snapshot };
+      paramsOnFrameSafe(subscriber, snapshot);
+      return { ack };
     },
   };
 }

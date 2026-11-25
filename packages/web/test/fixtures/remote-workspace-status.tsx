@@ -6,7 +6,10 @@ import type {
   WindowHostControllerFrame,
   WindowHostControllerTaskListItem,
 } from "@lcode/services";
-import { CONTROLLER_TASKS_INDEX_TOPIC } from "@lcode/shared/lcode-protocol-v4";
+import {
+  CONTROLLER_TASKS_INDEX_TOPIC,
+  type ControllerResyncResult,
+} from "@lcode/shared/lcode-protocol-v4";
 import { WorkspaceSidebarItem } from "@/WorkspaceSidebarItem.js";
 import { WorkspaceTimelineTasksSection } from "@/WorkspaceTimelineTasksSection.js";
 import { WorkspacePinnedTasksSection } from "@/WorkspacePinnedTasksSection.js";
@@ -52,6 +55,8 @@ const tabs: WorkspaceTabState[] = [
 const listeners = new Set<(frame: WindowHostControllerFrame) => void>();
 const queries: unknown[] = [];
 const pendingQueries = new Map<number, { resolve(): void; reject(error: Error): void }>();
+const resyncBases: (number | null)[] = [];
+let replyToResync: ((snapshot: WindowHostControllerFrame) => void) | undefined;
 let querySerial = 0;
 let seq = 0;
 const now = Date.now();
@@ -84,6 +89,16 @@ const services = {
     subscribeControllerV4: async ({ topic }: { topic: string }) => ({
       ack: { subscriptionId: topic, mode: "snapshot" as const, logEpoch: "fixture" },
     }),
+    resyncControllerV4: async ({ subscriptionId, base, snapshotInReply }) => {
+      resyncBases.push(base?.seq ?? null);
+      const ack = { subscriptionId, mode: "snapshot" as const, logEpoch: "fixture" };
+      if (snapshotInReply && params.has("snapshot-reply")) {
+        return new Promise<ControllerResyncResult>((resolve) => {
+          replyToResync = (snapshot) => resolve({ ack, snapshot });
+        });
+      }
+      return { ack };
+    },
     listTaskList: async (query: {
       kind: string;
       workspaceScopes: {
@@ -142,15 +157,37 @@ function notify() {
     topic: CONTROLLER_TASKS_INDEX_TOPIC,
     subscriptionId: CONTROLLER_TASKS_INDEX_TOPIC,
     logEpoch: "fixture",
-    fromSeq: seq,
+    fromSeq: 0,
     toSeq: ++seq,
+    sentAt: Date.now(),
     payload: { kind: "snapshot", snapshot: { protocolVersion: 1, logEpoch: "fixture", tasks: [] } },
   } as unknown as WindowHostControllerFrame;
-  listeners.forEach((listener) => listener(frame));
+  if (replyToResync) {
+    const reply = replyToResync;
+    replyToResync = undefined;
+    reply(frame);
+  } else {
+    listeners.forEach((listener) => listener(frame));
+  }
 }
 Object.assign(globalThis, {
   __remoteStatus: {
     queries,
+    resyncBases,
+    emitGap: (count: number) => {
+      for (let index = 0; index < count; index++) {
+        const frame = {
+          topic: CONTROLLER_TASKS_INDEX_TOPIC,
+          subscriptionId: CONTROLLER_TASKS_INDEX_TOPIC,
+          logEpoch: "fixture",
+          fromSeq: ++seq,
+          toSeq: ++seq,
+          sentAt: Date.now(),
+          payload: { kind: "deltas", deltas: [] },
+        } satisfies WindowHostControllerFrame;
+        listeners.forEach((listener) => listener(frame));
+      }
+    },
     pendingQueries: () => [...pendingQueries.keys()],
     settleQueries: (ids = [...pendingQueries.keys()], error?: string) => {
       for (const id of ids) {

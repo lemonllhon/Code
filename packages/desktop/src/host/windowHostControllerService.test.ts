@@ -2,8 +2,43 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ILCodeTaskService, LCodeTaskListQuery } from "@lcode/services";
 import type { LCodeTaskMeta } from "@lcode/shared";
+import { CONTROLLER_TASKS_INDEX_TOPIC } from "@lcode/shared/lcode-protocol-v4";
 import { createWindowRemoteConnectionRegistry } from "./windowRemoteConnectionRegistry.js";
 import { createWindowHostControllerRuntime } from "./windowHostControllerService.js";
+
+test("Controller can return one scoped recovery snapshot directly in the RPC reply", async (t) => {
+  let serial = 0;
+  const runtime = createWindowHostControllerRuntime({
+    createId: () => `fixture-${++serial}`,
+    resolveSource: () => null,
+  });
+  const owner = runtime.createAttachmentService();
+  const peer = runtime.createAttachmentService();
+  t.after(() => {
+    owner.dispose();
+    peer.dispose();
+  });
+  const frames: string[] = [];
+  const events = owner.onDynamicControllerFrame()((frame) => frames.push(frame.payload.kind));
+  t.after(() => events.dispose());
+  const {
+    ack: { subscriptionId },
+  } = await owner.subscribeControllerV4({ topic: CONTROLLER_TASKS_INDEX_TOPIC });
+  const request = {
+    subscriptionId,
+    base: null,
+    forceSnapshot: true,
+    snapshotInReply: true as const,
+  };
+  await assert.rejects(peer.resyncControllerV4(request), /subscription/iu);
+  const recovered = await owner.resyncControllerV4(request);
+  assert.equal(recovered.snapshot?.subscriptionId, subscriptionId);
+  assert.equal(recovered.snapshot?.payload.kind, "snapshot");
+  assert.deepEqual(frames, ["snapshot"], "reply mode does not send duplicate snapshot events");
+  const legacy = await owner.resyncControllerV4({ subscriptionId, base: null });
+  assert.equal(legacy.snapshot, undefined);
+  assert.deepEqual(frames, ["snapshot", "snapshot"]);
+});
 
 test("Controller reads and mutations retain the selected remote attachment among duplicate scopes", async (t) => {
   let serial = 0;

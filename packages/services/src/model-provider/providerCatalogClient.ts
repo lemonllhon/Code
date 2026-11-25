@@ -163,7 +163,9 @@ export function createProviderCatalogClient(
             });
             if (response.status === 429) {
               const hint = readRateLimitHint(response.headers);
-              if (hint.scope === "shared") window.extend(hint.delayMs);
+              // 缺省 429 已归入 provider 级；只处理 shared 会继续轮询同 endpoint 的其它 Key。
+              if (hint.scope === "shared" || hint.scope === "provider")
+                window.extend(hint.delayMs, hint.resetAt);
             }
             await cancelBody(response, signal);
             signal.throwIfAborted();

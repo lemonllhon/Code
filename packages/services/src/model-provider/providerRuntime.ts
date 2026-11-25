@@ -266,7 +266,10 @@ function createSettingsMutationTarget(
     refresh: (reason) => registryService.refresh(reason),
     refreshSources: async (reason) => {
       const sourceResults = await Promise.allSettled([
-        configRuntime.refreshLCodeBuiltin({ force: true }),
+        // Root 登录、工作区切换等刷新共用 endpoint 退避，设置页显式重试仍然可以强制检查。
+        configRuntime.refreshLCodeBuiltin({
+          force: reason !== "settings:root-provider-state-refresh",
+        }),
         accountSource.refresh?.(reason) ?? Promise.resolve(),
       ]);
       const snapshot = await registryService.refresh(reason);

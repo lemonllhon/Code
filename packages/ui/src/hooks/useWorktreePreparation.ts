@@ -5,6 +5,9 @@ import { getErrorMessage } from "@/lib/errorMessage.js";
 import { worktreeBindingAnnouncementSignature } from "@/lib/worktreeSidebar.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
 
+const PREPARATION_POLL_MS = 750;
+const MAX_READ_RETRY_MS = 12_000;
+
 /** 轮询只读取 Host 持久事实；不以经过时间推进阶段，也不重放创建或首条输入。 */
 export function useWorktreePreparation(
   workspacePath: string,
@@ -15,12 +18,11 @@ export function useWorktreePreparation(
   bindingId?: string,
 ) {
   const { worktreeService } = useServices();
-  const scope = JSON.stringify([
-    workspaceIdentity?.trim() || workspacePath,
-    requestId,
-    taskId,
-    bindingId,
-  ]);
+  const workspaceKey = workspaceIdentity?.trim() || workspacePath;
+  const lifecycleRevision = useWorktreeLifecycleStore((state) =>
+    taskId && !requestId && !bindingId ? (state.revisions[workspaceKey] ?? 0) : 0,
+  );
+  const scope = JSON.stringify([workspaceKey, requestId, taskId, bindingId]);
   const [state, setState] = useState<{
     scope: string;
     binding: WorktreeBinding | null;
@@ -35,9 +37,10 @@ export function useWorktreePreparation(
   useEffect(() => {
     const own = ++ticket.current;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let preparationActive = false;
+    let delay = PREPARATION_POLL_MS;
     const read = async () => {
       if ((!requestId && !taskId && !bindingId) || !worktreeService) return;
-      let again = true;
       try {
         const binding = await worktreeService.getBinding({
           workspacePath,
@@ -57,15 +60,15 @@ export function useWorktreePreparation(
           if (announcement)
             useWorktreeLifecycleStore.getState().invalidate(ownerPath, ownerIdentity);
         }
-        // 同一 commandId 重试可能先读到旧失败快照；在途请求未收口时不能据此停止读取。
-        again =
-          pending ||
-          !binding ||
-          binding.status === "preparing" ||
+        // 历史会话没有绑定是有效结果，原来会被当成创建中而永久查询。只有在途请求或真实准备继续。
+        // 同一 commandId 重试可先读到旧失败快照，pending 仍保留查询资格。
+        preparationActive =
+          binding?.status === "preparing" ||
           Boolean(
-            binding.recovery &&
+            binding?.recovery &&
             ["repairing", "verifying"].includes(binding.recovery.environmentStatus),
           );
+        delay = PREPARATION_POLL_MS;
       } catch (reason) {
         if (ticket.current !== own) return;
         setState((value) => ({
@@ -73,8 +76,10 @@ export function useWorktreePreparation(
           binding: value.scope === scope ? value.binding : null,
           error: getErrorMessage(reason),
         }));
+        delay = Math.min(delay * 2, MAX_READ_RETRY_MS);
       }
-      if (again && ticket.current === own) timer = setTimeout(() => void read(), 750);
+      if ((pending || preparationActive) && ticket.current === own)
+        timer = setTimeout(() => void read(), delay);
     };
     void read();
     return () => {
@@ -90,6 +95,7 @@ export function useWorktreePreparation(
     workspaceIdentity,
     worktreeService,
     revision,
+    lifecycleRevision,
     bindingId,
   ]);
   return {

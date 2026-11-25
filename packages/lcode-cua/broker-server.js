@@ -35,6 +35,7 @@ import {
   HELPER_ADDON_ENV,
   HELPER_APP_NAME,
   HELPER_BUNDLE_ID,
+  HELPER_CONTROL_PROTOCOL,
 } from "./broker-helper-constants.js";
 
 export {
@@ -982,10 +983,39 @@ async function defaultLaunchProductHelper(options) {
     stdio: ["ignore", "ignore", "pipe", "ipc"],
     windowsHide: true,
   });
+  let startupStderr = "";
+  const captureStartupStderr = (chunk) => {
+    // 原生加载器消息可以含安装路径。仅在握手期间保留有界前缀，用于固定分类。
+    const remaining = 4096 - startupStderr.length;
+    if (remaining > 0)
+      startupStderr +=
+        chunk.subarray?.(0, remaining).toString() ?? String(chunk).slice(0, remaining);
+  };
+  child.stderr?.on?.("data", captureStartupStderr);
   child.stderr?.resume();
+  let observedExit = false;
   const exited = new Promise((resolveExit) => {
-    child.once("exit", (code, signal) => resolveExit({ code, signal }));
+    child.once("exit", (code, signal) => {
+      observedExit = true;
+      resolveExit({ code, signal });
+    });
   });
+  const terminate = async () => {
+    if (observedExit || !child.pid || child.exitCode !== null || child.signalCode !== null) return;
+    child.kill();
+    let timer;
+    try {
+      await Promise.race([
+        exited,
+        new Promise((resolveTimeout) => {
+          timer = setTimeout(resolveTimeout, DEFAULT_HELPER_EXIT_TIMEOUT_MS);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   const bootstrap = await new Promise((resolveBootstrap, rejectBootstrap) => {
     let settled = false;
     let requestSeen = false;
@@ -994,6 +1024,8 @@ async function defaultLaunchProductHelper(options) {
       child.off("message", onMessage);
       child.off("error", onError);
       child.off("exit", onExit);
+      child.stderr?.off?.("data", captureStartupStderr);
+      startupStderr = "";
     };
     const fail = (error) => {
       if (settled) return;
@@ -1001,15 +1033,33 @@ async function defaultLaunchProductHelper(options) {
       cleanup();
       rejectBootstrap(error);
     };
-    const onError = (error) =>
-      fail(helperError(`Computer Use Helper spawn failed: ${stringifyError(error)}`));
-    const onExit = (code, signal) =>
+    const onError = (error) => {
+      const code = ["ENOENT", "EACCES", "EPERM", "ENOEXEC"].includes(error?.code)
+        ? error.code
+        : "spawn-error";
+      fail(helperError(`Computer Use Helper spawn failed (category=${code}).`));
+    };
+    const onExit = (code, signal) => {
+      const failure = /code signature|code signing/iu.test(startupStderr)
+        ? "code-signature"
+        : /dyld|library not loaded|bad cpu type/iu.test(startupStderr)
+          ? "native-loader"
+          : "early-exit";
       fail(
         helperError(
-          `Computer Use Helper exited before credential bootstrap (code=${String(code)}, signal=${String(signal)}).`,
+          `Computer Use Helper exited before credential bootstrap (code=${String(code)}, signal=${String(signal)}; category=${failure}).`,
         ),
       );
+    };
     const onMessage = (message) => {
+      if (message?.protocol === HELPER_CONTROL_PROTOCOL && message.type === "error") {
+        fail(
+          helperError(
+            "Computer Use Helper rejected credential bootstrap (category=helper-control-error).",
+          ),
+        );
+        return;
+      }
       const request = parseHelperBootstrapRequest(message);
       if (requestSeen || !request || request.pid !== child.pid) {
         fail(
@@ -1033,7 +1083,7 @@ async function defaultLaunchProductHelper(options) {
           if (error) {
             fail(
               helperError(
-                `Computer Use Helper credential bootstrap failed: ${stringifyError(error)}`,
+                "Computer Use Helper credential bootstrap failed (category=credential-send-failed).",
               ),
             );
             return;
@@ -1061,19 +1111,11 @@ async function defaultLaunchProductHelper(options) {
     child.on("message", onMessage);
     child.once("error", onError);
     child.once("exit", onExit);
+  }).catch(async (error) => {
+    // 握手未通过时外层尚未拿到 handle，必须在 spawn 所有者处回收这个进程。
+    await terminate().catch(() => undefined);
+    throw error;
   });
-
-  const terminate = async () => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    child.kill();
-    await Promise.race([
-      exited,
-      new Promise((resolveTimeout) => {
-        const timer = setTimeout(resolveTimeout, DEFAULT_HELPER_EXIT_TIMEOUT_MS);
-        timer.unref?.();
-      }),
-    ]);
-  };
   return {
     bundleId: identity.bundleId,
     executablePath: identity.executablePath,

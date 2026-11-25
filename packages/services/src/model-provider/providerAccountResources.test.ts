@@ -7,6 +7,96 @@ import { setImmediate } from "node:timers/promises";
 import type { AuthDriver } from "@lcode/provider-node";
 import { ProviderAccountRefreshOwner } from "./providerAccountRefreshOwner.js";
 import { ProviderAccountDriverCleanup } from "./providerAccountDriverCleanup.js";
+import { ProviderAccounts } from "./providerAccounts.js";
+
+test("temporary driver cleanup cannot poison channel reads", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lcode-channel-close-"));
+  let closeCount = 0;
+  const accounts = new ProviderAccounts({
+    lockPath: join(directory, "credentials"),
+    credentials: { load: async () => null, save: async () => {}, delete: async () => {} },
+    channels: [{ id: "fixture", name: "Fixture" }],
+    factory: async () =>
+      ({
+        methods: async () => [],
+        dispose: async () => {
+          if (++closeCount === 1) throw new Error("fixture metadata cleanup");
+        },
+      }) as unknown as AuthDriver,
+  });
+  try {
+    const first = await accounts.getView();
+    assert.deepEqual(first.channels, [
+      { id: "fixture", name: "Fixture", methods: [], checkinSupported: false },
+    ]);
+    assert.deepEqual((await accounts.getView()).channels, first.channels);
+  } finally {
+    await accounts.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+  assert.equal(closeCount, 2, "the Host retries retirement of the original driver");
+});
+
+test("account deletion publishes the committed state independently of driver cleanup", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lcode-account-remove-"));
+  const connectionId = "00000000-0000-4000-8000-000000000001";
+  let stored = JSON.stringify({
+    version: 1,
+    accounts: [
+      {
+        connectionId,
+        channelId: "fixture",
+        displayName: "Fixture",
+        enabled: true,
+        generation: 1,
+        grant: { type: "oauth" },
+        models: [],
+      },
+    ],
+  });
+  let factories = 0;
+  let runtimeCloses = 0;
+  const accounts = new ProviderAccounts({
+    lockPath: join(directory, "credentials"),
+    credentials: {
+      load: async () => stored,
+      save: async (_key, value) => {
+        stored = value;
+      },
+      delete: async () => {},
+    },
+    channels: [{ id: "fixture", name: "Fixture" }],
+    factory: async () => {
+      const runtime = ++factories === 1;
+      return {
+        methods: async () => [],
+        models: async () => [],
+        dispose: async () => {
+          if (runtime && ++runtimeCloses === 1) throw new Error("fixture runtime cleanup");
+        },
+      } as unknown as AuthDriver;
+    },
+  });
+  try {
+    assert.equal((await accounts.refreshModels(connectionId)).accounts.length, 1);
+    const published: string[][] = [];
+    const subscription = accounts.onDidChange((view) =>
+      published.push(view.accounts.map((account) => account.connectionId)),
+    );
+    try {
+      assert.deepEqual((await accounts.removeAccount(connectionId)).accounts, []);
+      assert.deepEqual(JSON.parse(stored).accounts, []);
+      assert.deepEqual(published, [[]]);
+      assert.equal(runtimeCloses, 1);
+    } finally {
+      subscription.dispose();
+    }
+  } finally {
+    await accounts.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+  assert.equal(runtimeCloses, 2);
+});
 
 test("two Host account owners keep the original file lock until detached rotation completes", async () => {
   const directory = await mkdtemp(join(tmpdir(), "lcode-account-close-"));

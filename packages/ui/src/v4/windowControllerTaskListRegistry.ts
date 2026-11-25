@@ -7,6 +7,7 @@ import type {
 import {
   CONTROLLER_TASKS_INDEX_TOPIC,
   CONTROLLER_WORKSPACES_TOPIC,
+  controllerResyncResultSchema,
   isWindowHostControllerFrameGap,
   matchesTaskListMembershipKind,
   type WindowHostControllerCursor,
@@ -14,6 +15,7 @@ import {
   type WindowHostControllerTaskRow,
 } from "@lcode/shared/lcode-protocol-v4";
 import { logger } from "@/logger.js";
+import { createAckActivationBarrier } from "./ackActivationBarrier.js";
 
 interface WindowControllerTaskListRegistry {
   subscribe(listener: () => void): () => void;
@@ -35,6 +37,12 @@ export interface WindowControllerTaskListVersion {
 
 const registries = new WeakMap<object, WindowControllerTaskListRegistry>();
 const SETTLED_QUERY_LIMIT = 40;
+
+interface SubscriptionRecovery {
+  requestPending: boolean;
+  awaitingSnapshot: boolean;
+  highWater?: { logEpoch: string; seq: number };
+}
 
 function taskAddressKey(address: WindowHostControllerTaskRow["address"]): string {
   return JSON.stringify([
@@ -75,6 +83,7 @@ export function getWindowControllerTaskListRegistry(
 
   const listeners = new Set<() => void>();
   const cursors = new Map<string, WindowHostControllerCursor>();
+  const recoveries = new Map<string, SubscriptionRecovery>();
   const subscriptionIds = new Set<string>();
   const queryCache = new Map<
     string,
@@ -122,6 +131,7 @@ export function getWindowControllerTaskListRegistry(
     frameDisposable?.dispose();
     frameDisposable = null;
     cursors.clear();
+    recoveries.clear();
     queryCache.clear();
     taskRows.clear();
     const ids = Array.from(subscriptionIds);
@@ -135,23 +145,66 @@ export function getWindowControllerTaskListRegistry(
     if (started) return;
     started = true;
     const startGeneration = ++generation;
-    frameDisposable = controller.onDynamicControllerFrame()((frame: WindowHostControllerFrame) => {
+    const continueRecovery = (subscriptionId: string, recovery: SubscriptionRecovery): void => {
+      if (recovery.requestPending || recovery.awaitingSnapshot) return;
+      if (!recovery.highWater) {
+        recoveries.delete(subscriptionId);
+        return;
+      }
+      const cursor = cursors.get(subscriptionId);
+      recovery.requestPending = true;
+      recovery.awaitingSnapshot = true;
+      void controller
+        .resyncControllerV4({
+          subscriptionId,
+          base: cursor ? { logEpoch: cursor.logEpoch, seq: cursor.seq } : null,
+          forceSnapshot: true,
+          snapshotInReply: true,
+        })
+        .then((result) => {
+          if (recoveries.get(subscriptionId) !== recovery) return;
+          // 旧 Host 从事件发送快照。新 Host 直接回包，沿同一 ACK 门应用，避免丢通知卡住恢复。
+          if (result.snapshot !== undefined) {
+            const parsed = controllerResyncResultSchema.safeParse(result);
+            const snapshot = parsed.success ? parsed.data.snapshot : undefined;
+            if (!snapshot || snapshot.subscriptionId !== subscriptionId)
+              throw new Error("Invalid Controller recovery snapshot");
+            barrier.accept(snapshot);
+          }
+          recovery.requestPending = false;
+          continueRecovery(subscriptionId, recovery);
+        })
+        .catch((error) => {
+          if (recoveries.get(subscriptionId) !== recovery) return;
+          recoveries.delete(subscriptionId);
+          logger.warn("[windowControllerTaskListRegistry] Controller gap resync 失败", error);
+        });
+    };
+    const barrier = createAckActivationBarrier<WindowHostControllerFrame>((frame) => {
       if (!started || generation !== startGeneration) return;
       const cursor = cursors.get(frame.subscriptionId);
+      const recovery = recoveries.get(frame.subscriptionId);
+      const snapshot = frame.payload.kind === "snapshot";
+      // replayable 可能送来旧增量或旧快照。已经见过的序号无需按 gap 恢复，也不能回退投影。
       if (
-        cursor &&
-        frame.payload.kind !== "snapshot" &&
-        isWindowHostControllerFrameGap(cursor, frame)
+        cursor?.logEpoch === frame.logEpoch &&
+        (frame.toSeq < cursor.seq ||
+          (frame.toSeq === cursor.seq && !(snapshot && recovery?.awaitingSnapshot)))
+      )
+        return;
+      if (
+        !snapshot &&
+        (!cursor || recovery?.awaitingSnapshot || isWindowHostControllerFrameGap(cursor, frame))
       ) {
-        void controller
-          .resyncControllerV4({
-            subscriptionId: frame.subscriptionId,
-            base: { logEpoch: cursor.logEpoch, seq: cursor.seq },
-            forceSnapshot: true,
-          })
-          .catch((error) =>
-            logger.warn("[windowControllerTaskListRegistry] Controller gap resync 失败", error),
-          );
+        const waiting: SubscriptionRecovery = recovery ?? {
+          requestPending: false,
+          awaitingSnapshot: false,
+        };
+        if (waiting.highWater?.logEpoch !== frame.logEpoch || waiting.highWater.seq < frame.toSeq) {
+          waiting.highWater = { logEpoch: frame.logEpoch, seq: frame.toSeq };
+        }
+        recoveries.set(frame.subscriptionId, waiting);
+        continueRecovery(frame.subscriptionId, waiting);
         return;
       }
       cursors.set(frame.subscriptionId, {
@@ -159,8 +212,18 @@ export function getWindowControllerTaskListRegistry(
         logEpoch: frame.logEpoch,
         seq: frame.toSeq,
       });
+      if (recovery) {
+        if (snapshot) recovery.awaitingSnapshot = false;
+        const highWater = recovery.highWater;
+        if (
+          highWater &&
+          (highWater.logEpoch === frame.logEpoch ? highWater.seq <= frame.toSeq : snapshot)
+        )
+          delete recovery.highWater;
+      }
       if (frame.topic === CONTROLLER_WORKSPACES_TOPIC) {
         // workspace facts 不出现在 task list result；source 上下线/移除会另发 tasks-index delta。
+        if (recovery) continueRecovery(frame.subscriptionId, recovery);
         return;
       }
       const taskFrame = frame as WindowHostControllerTaskFrame;
@@ -197,20 +260,42 @@ export function getWindowControllerTaskListRegistry(
       }
       // 同一 JavaScript 调度周期内的连续 task frame 合并成一个 renderer revision。
       notifyOnce();
+      if (recovery) continueRecovery(frame.subscriptionId, recovery);
     });
+    const upstream = controller.onDynamicControllerFrame()((frame) => barrier.accept(frame));
+    frameDisposable = {
+      dispose() {
+        upstream.dispose();
+        barrier.clear();
+      },
+    };
     void Promise.all(
       [CONTROLLER_WORKSPACES_TOPIC, CONTROLLER_TASKS_INDEX_TOPIC].map(async (topic) => {
-        const result = await controller.subscribeControllerV4({
-          topic,
-          visibility: "foreground",
-        });
-        if (!started || generation !== startGeneration) {
-          await controller.unsubscribeControllerV4({
-            subscriptionId: result.ack.subscriptionId,
+        // Host 可能先发首帧再回 ACK。只让已确认的订阅推进游标，避免旧 attachment 的帧重建恢复任务。
+        const pending = barrier.begin(topic);
+        let subscriptionId: string | undefined;
+        try {
+          const { ack } = await controller.subscribeControllerV4({
+            topic,
+            visibility: "foreground",
           });
-          return;
+          subscriptionId = ack.subscriptionId;
+          if (!started || generation !== startGeneration) {
+            await controller.unsubscribeControllerV4({ subscriptionId });
+            return;
+          }
+          barrier.bind(pending, subscriptionId);
+          subscriptionIds.add(subscriptionId);
+          barrier.activate(subscriptionId);
+        } catch (error) {
+          barrier.cancel(pending);
+          if (subscriptionId && started && generation === startGeneration) {
+            barrier.forget(subscriptionId);
+            subscriptionIds.delete(subscriptionId);
+            await controller.unsubscribeControllerV4({ subscriptionId }).catch(() => {});
+          }
+          throw error;
         }
-        subscriptionIds.add(result.ack.subscriptionId);
       }),
     ).catch((error) =>
       logger.warn("[windowControllerTaskListRegistry] Controller subscribe 失败", error),

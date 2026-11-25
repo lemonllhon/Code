@@ -3,39 +3,44 @@ import test from "node:test";
 import { createProviderCatalogClient } from "./providerCatalogClient.js";
 import type { ProviderConfigObject } from "@lcode/provider";
 
-test("shared 429 pauses the remaining batch without marking keys invalid or timing out unsent keys", async () => {
-  let sent = 0;
-  const cancelled = new AbortController();
-  const client = createProviderCatalogClient(async () => {
-    sent++;
-    return new Response(null, { status: 429, headers: { "retry-after": "120" } });
+for (const scope of [undefined, "provider", "shared"]) {
+  test(`${scope ?? "unscoped"} 429 pauses the remaining batch without marking keys invalid or timing out unsent keys`, async () => {
+    let sent = 0;
+    const cancelled = new AbortController();
+    const client = createProviderCatalogClient(async () => {
+      sent++;
+      return new Response(null, {
+        status: 429,
+        headers: { "retry-after": "120", ...(scope ? { "x-lcode-rate-limit-scope": scope } : {}) },
+      });
+    });
+    const config: ProviderConfigObject = {
+      api: { type: "openai-chat-completions", baseUrl: "https://example.test/v1" },
+      access: {
+        type: "api-key",
+        apiKeys: Array.from({ length: 100 }, (_, index) => ({
+          id: String(index),
+          apiKey: `synthetic-${index}`,
+          enabled: true,
+        })),
+      },
+    };
+    const results = await client.probeApiKeys(config, [], {
+      signal: cancelled.signal,
+      timeoutMs: 1,
+      onProgress: (progress) => {
+        if (progress.completed >= 8) cancelled.abort();
+      },
+    });
+    assert.equal(sent, 8);
+    assert.equal(results.length, 8);
+    assert.equal(
+      results.every((result) => result.status === "error" && result.message === "HTTP 429"),
+      true,
+    );
+    client.dispose?.();
   });
-  const config: ProviderConfigObject = {
-    api: { type: "openai-chat-completions", baseUrl: "https://example.test/v1" },
-    access: {
-      type: "api-key",
-      apiKeys: Array.from({ length: 100 }, (_, index) => ({
-        id: String(index),
-        apiKey: `synthetic-${index}`,
-        enabled: true,
-      })),
-    },
-  };
-  const results = await client.probeApiKeys(config, [], {
-    signal: cancelled.signal,
-    timeoutMs: 1,
-    onProgress: (progress) => {
-      if (progress.completed >= 8) cancelled.abort();
-    },
-  });
-  assert.equal(sent, 8);
-  assert.equal(results.length, 8);
-  assert.equal(
-    results.every((result) => result.status === "error" && result.message === "HTTP 429"),
-    true,
-  );
-  client.dispose?.();
-});
+}
 
 test("Key scoped 429 does not pause unrelated candidates or classify them as invalid", async () => {
   let sent = 0;

@@ -15,6 +15,15 @@ export const providerBuiltinAvailabilitySchema = z
   .strict();
 export type ProviderBuiltinAvailability = z.infer<typeof providerBuiltinAvailabilitySchema>;
 
+const providerBuiltinReleaseSchemaSection = z.enum([
+  "release-envelope",
+  "provider-rules",
+  "model-rules",
+]);
+export type ProviderBuiltinReleaseSchemaSection = z.infer<
+  typeof providerBuiltinReleaseSchemaSection
+>;
+
 export const providerBuiltinDownloadFailureSchema = z
   .object({
     stage: z.enum(["client-config", "cdn"]),
@@ -29,6 +38,7 @@ export const providerBuiltinDownloadFailureSchema = z
       "network-error",
     ]),
     httpStatus: z.number().int().min(100).max(599).optional(),
+    schemaSection: providerBuiltinReleaseSchemaSection.optional(),
   })
   .strict();
 

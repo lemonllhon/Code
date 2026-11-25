@@ -4,6 +4,46 @@ import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "Controller keeps the remote task list visible while coalescing a replay gap",
+  { timeout: 120_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      try {
+        await page.goto(
+          `http://127.0.0.1:${port}/test/fixtures/remote-workspace-status.html${width === 390 ? "?snapshot-reply" : ""}`,
+        );
+        await page
+          .locator('[data-testid="task-query-state"][data-count="4"]')
+          .waitFor({ state: "attached" });
+        await page.evaluate(() => {
+          const fixture = globalThis.__remoteStatus;
+          fixture.setActivity("ssh", "running");
+          fixture.emitGap(20);
+        });
+        await page.evaluate(() => globalThis.__remoteStatus.emitGap(5));
+        assert.equal(await page.evaluate(() => globalThis.__remoteStatus.resyncBases.length), 1);
+        assert.equal(await page.getByTestId("task-query-state").getAttribute("data-count"), "4");
+        await page.evaluate(() => globalThis.__remoteStatus.setActivity("ssh", "completedSuccess"));
+        const row = page
+          .getByTestId("timeline-status")
+          .getByText("ssh task", { exact: true })
+          .locator("xpath=ancestor::li[1]");
+        await row.locator('[data-task-execution-state="completed"]').waitFor();
+        assert.equal(await page.evaluate(() => globalThis.__remoteStatus.resyncBases.length), 1);
+        assert.equal(
+          await page.getByTestId("task-query-state").getAttribute("data-error"),
+          "false",
+        );
+      } finally {
+        await page.close();
+      }
+    }
+  },
+);
+
+test(
   "mixed project connection routes the chosen logical session during other local task activity",
   { timeout: 120000 },
   async (t) => {

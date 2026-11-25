@@ -155,10 +155,18 @@ export class ProviderAccounts implements IProviderAccountService {
 
   async getView(): Promise<ProviderAccountView> {
     await this.#watcher.ready;
-    const channels = await (this.#channels ??= loadProviderAuthChannels(
-      this.options.channels ?? PROVIDER_AUTH_CHANNELS,
-      this.#factory,
-    ));
+    const definitions = this.options.channels ?? PROVIDER_AUTH_CHANNELS;
+    // 关闭后仍可读取持久化的账号结果，但不能为冷渠道列表新建 driver。
+    if (!this.#channels && !this.#disposed) {
+      this.#channels = this.#driverCleanup.construct(() =>
+        loadProviderAuthChannels(definitions, this.#factory, (driver) =>
+          this.#driverCleanup.retireInBackground(driver, "channel-discovery"),
+        ),
+      );
+    }
+    const channels = this.#channels
+      ? await this.#channels
+      : definitions.map((channel) => ({ ...channel, methods: [] }));
     // 读取前冻结版本，旧快照不能冒用渠道初始化期间产生的新版本覆盖新视图。
     const revision = this.#revision;
     const stored = await this.#storage.read();
@@ -320,14 +328,18 @@ export class ProviderAccounts implements IProviderAccountService {
     for (const controller of this.#inflight.get(id) ?? []) controller.abort();
     this.#inflight.delete(id);
   }
+  #retireCommittedAccountDriver(id: string): void {
+    const driver = this.#drivers.get(id);
+    this.#drivers.delete(id);
+    this.#abort(id);
+    if (driver) this.#driverCleanup.retireInBackground(driver, "account-change");
+  }
   async removeAccount(connectionId: string): Promise<ProviderAccountView> {
     await this.#mutate((accounts) => {
       const index = accounts.findIndex((item) => item.connectionId === connectionId);
       if (index >= 0) accounts.splice(index, 1);
     });
-    this.#abort(connectionId);
-    await this.#drivers.get(connectionId)?.dispose?.();
-    this.#drivers.delete(connectionId);
+    this.#retireCommittedAccountDriver(connectionId);
     return this.#publish();
   }
   async setAccountEnabled(connectionId: string, enabled: boolean): Promise<ProviderAccountView> {
@@ -345,11 +357,7 @@ export class ProviderAccounts implements IProviderAccountService {
   readonly readAccounts = () => this.#storage.readPublic();
   async #replaceBackupAccounts(input: StoredAccount[]): Promise<void> {
     const changedIds = await replaceProviderBackupAccounts(input, (update) => this.#mutate(update));
-    for (const id of changedIds) {
-      this.#abort(id);
-      await this.#drivers.get(id)?.dispose?.();
-      this.#drivers.delete(id);
-    }
+    for (const id of changedIds) this.#retireCommittedAccountDriver(id);
   }
   publishBackupAccounts(): Promise<ProviderAccountView> {
     return this.#publish();
@@ -378,6 +386,7 @@ export class ProviderAccounts implements IProviderAccountService {
     }
     for (const id of this.#inflight.keys()) this.#abort(id);
     this.#transport.dispose();
+    this.#emitter.dispose();
     await this.#driverCleanup.close([
       ...this.#drivers.values(),
       ...this.#starting.keys(),
@@ -385,6 +394,5 @@ export class ProviderAccounts implements IProviderAccountService {
         .filter((item): item is Attempt => "challenge" in item)
         .map((item) => item.driver),
     ]);
-    this.#emitter.dispose();
   }
 }

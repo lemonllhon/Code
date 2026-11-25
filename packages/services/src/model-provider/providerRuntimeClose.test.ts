@@ -8,6 +8,32 @@ import { fileURLToPath } from "node:url";
 import { ProviderRuntime } from "./providerRuntime.js";
 import { createProviderConfigRuntime } from "./providerConfigRuntime.js";
 
+test("Root refresh shares release backoff while the Settings action forces an attempt", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "lcode-provider-refresh-"));
+  const configRuntime = createProviderConfigRuntime({
+    personalFilePath: join(dir, "personal.json"),
+    lcodeBuiltinFilePath: fileURLToPath(
+      new URL("../../../../config/provider/lcode-builtin.json", import.meta.url),
+    ),
+    watch: false,
+    personalPollingIntervalMs: false,
+  });
+  const attempts: boolean[] = [];
+  configRuntime.refreshLCodeBuiltin = async (options) => {
+    attempts.push(options?.force === true);
+    return "skipped";
+  };
+  const runtime = new ProviderRuntime({ configRuntime });
+  try {
+    await runtime.providerSettings.refresh("root-provider-state-refresh");
+    await runtime.providerSettings.refresh("settings-manual");
+    assert.deepEqual(attempts, [false, true]);
+  } finally {
+    await runtime.disposeAndWait();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("runtime closes independent owners, waits account cleanup and retries only its failure", async () => {
   const dir = await mkdtemp(join(tmpdir(), "lcode-provider-close-"));
   const gate = Promise.withResolvers<void>();

@@ -44,6 +44,36 @@ const cases = [
     code: "invalid-config",
     request: async () => Response.json({ code: sensitive }),
   },
+  ...[
+    { section: "release-envelope", release: { revision: sensitive } },
+    {
+      section: "provider-rules",
+      release: {
+        schemaVersion: 1,
+        revision: 1,
+        config: { providerConfigRules: sensitive, modelConfigRules: {} },
+      },
+    },
+    {
+      section: "model-rules",
+      release: {
+        schemaVersion: 1,
+        revision: 1,
+        config: {
+          providerConfigRules: { templateRules: [], providerRules: [] },
+          modelConfigRules: sensitive,
+        },
+      },
+    },
+  ].map(({ section, release }) => ({
+    name: `CDN ${section}`,
+    stage: "cdn" as const,
+    reason: "invalid-schema" as const,
+    code: "invalid-config" as const,
+    schemaSection: section,
+    request: async (_url: string | URL, _init: RequestInit, call: number) =>
+      Response.json(call === 0 ? config : release),
+  })),
   {
     name: "空正文",
     stage: "client-config",
@@ -88,6 +118,7 @@ for (const scenario of cases) {
           stage: scenario.stage,
           reason: scenario.reason,
           ...("httpStatus" in scenario ? { httpStatus: scenario.httpStatus } : {}),
+          ...("schemaSection" in scenario ? { schemaSection: scenario.schemaSection } : {}),
         });
         if (scenario.name === "网络异常") assert.equal(failure.systemCode, "ENOTFOUND");
         const output =

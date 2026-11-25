@@ -4,7 +4,11 @@ import {
   ProviderProvisioningStageError,
   type ProviderProvisioningFailure,
 } from "@lcode/shared";
-import { decodeLCodeBuiltinRelease, type LCodeBuiltinRelease } from "./lcode-builtin-release.js";
+import {
+  decodeLCodeBuiltinRelease,
+  LCodeBuiltinReleaseValidationError,
+  type LCodeBuiltinRelease,
+} from "./lcode-builtin-release.js";
 
 const clientConfigSchema = z
   .object({
@@ -69,7 +73,7 @@ export async function downloadLCodeBuiltinRelease(
         : "cancelled"
       : error instanceof DownloadBoundaryError
         ? error.reason
-        : error instanceof z.ZodError
+        : error instanceof z.ZodError || error instanceof LCodeBuiltinReleaseValidationError
           ? "invalid-schema"
           : error instanceof SyntaxError
             ? "invalid-response"
@@ -88,6 +92,9 @@ export async function downloadLCodeBuiltinRelease(
       download: {
         stage,
         reason,
+        ...(reason === "invalid-schema" && error instanceof LCodeBuiltinReleaseValidationError
+          ? { schemaSection: error.section }
+          : {}),
         ...(error instanceof DownloadBoundaryError && error.httpStatus !== undefined
           ? { httpStatus: error.httpStatus }
           : {}),

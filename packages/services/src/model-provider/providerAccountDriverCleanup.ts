@@ -1,8 +1,11 @@
 import type { AuthDriver } from "@lcode/provider-node";
+import { createServiceLogger } from "../logger/serviceLogger.js";
+
+const log = createServiceLogger("provider-accounts");
 
 /** 原账号服务的关闭进度；成功的 driver 不重复关闭，失败的原句柄继续保留。 */
 export class ProviderAccountDriverCleanup {
-  private readonly completed = new Set<AuthDriver>();
+  private readonly completed = new WeakSet<AuthDriver>();
   private readonly pending = new Map<AuthDriver, Promise<void>>();
   private readonly failed = new Map<AuthDriver, unknown>();
   private readonly constructing = new Set<Promise<unknown>>();
@@ -60,6 +63,15 @@ export class ProviderAccountDriverCleanup {
       this.pending.set(driver, operation);
     }
     return operation;
+  }
+
+  retireInBackground(driver: AuthDriver, operation: "channel-discovery" | "account-change"): void {
+    // 释放失败保留原句柄给 Host 收尾，业务已提交时不把清理失败改报成操作失败。
+    void this.retire(driver).catch(() => {
+      log.warn(undefined, "Provider driver retirement failed; retained for Host cleanup", {
+        operation,
+      });
+    });
   }
 
   async close(drivers: Iterable<AuthDriver>): Promise<void> {

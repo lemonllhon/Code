@@ -6,7 +6,10 @@ import type {
   WindowHostControllerTaskRow,
   WindowHostTaskAddress,
 } from "@lcode/shared/lcode-protocol-v4";
-import { matchesTaskListMembershipKind } from "@lcode/shared/lcode-protocol-v4";
+import {
+  controllerResyncParamsSchema,
+  matchesTaskListMembershipKind,
+} from "@lcode/shared/lcode-protocol-v4";
 import type {
   IWindowControllerService,
   ILCodeAgentService,
@@ -658,8 +661,12 @@ export function createWindowHostControllerRuntime(options: {
         subscriptions.set(subscription.subscriptionId, subscription);
         return { ack: subscription.ack };
       },
-      async resyncControllerV4(params) {
-        return { ack: projection.resync(params.subscriptionId) };
+      async resyncControllerV4(input) {
+        const params = controllerResyncParamsSchema.parse(input);
+        // 投影有多个 attachment 的订阅；回包前只接受当前 facade 自己持有的订阅 ID。
+        if (!subscriptions.has(params.subscriptionId))
+          throw new Error("Controller subscription is not owned by this attachment");
+        return projection.resync(params.subscriptionId, params.snapshotInReply);
       },
       async unsubscribeControllerV4(params) {
         subscriptions.get(params.subscriptionId)?.dispose();

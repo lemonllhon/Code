@@ -5,6 +5,7 @@ import {
   type CommandEnvelope,
 } from "@lcode/shared/lcode-protocol-v4";
 import { useDraftExecutionStore } from "@/store/draftExecutionStore.js";
+import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
 import { createCommandEnvelope } from "@/v4/commandFactory.js";
 const emptyEvent = () => ({ dispose() {} });
 
@@ -33,6 +34,16 @@ export function installForkPreparationFixture(
 ) {
   const control = {
     preparation: null as WorktreeBinding | null,
+    passivePreparation: null as WorktreeBinding | null,
+    settlePassivePreparation: () => {
+      control.passivePreparation = {
+        ...base,
+        status: "ready",
+        taskId: "fixture-passive-preparation",
+        preparation: { stage: "ready", log: "", logTruncated: false, cancelRequested: false },
+      };
+      useWorktreeLifecycleStore.getState().invalidate(base.originalWorkspacePath);
+    },
     holdCancel: true,
     failFork: false,
     loseForkAck: false,
@@ -125,8 +136,13 @@ export function installForkPreparationFixture(
     getTaskNativeSessionLogFile: async () => ({ path: null, exists: false, provider: null }),
   } as unknown as IServiceAccessor["lcodeTaskService"];
   const getBinding = services.worktreeService.getBinding;
-  services.worktreeService.getBinding = async (params) =>
-    params.requestId ? structuredClone(control.preparation) : getBinding(params);
+  services.worktreeService.getBinding = async (params) => {
+    if ("taskId" in params && params.taskId === "fixture-passive-preparation") {
+      calls.push({ method: "passive-get-binding", params });
+      return structuredClone(control.passivePreparation);
+    }
+    return params.requestId ? structuredClone(control.preparation) : getBinding(params);
+  };
   services.worktreeService.prepare = async (params) => {
     calls.push({ method: "prepare", params });
     if (

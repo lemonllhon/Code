@@ -1728,6 +1728,7 @@ export function createLocalServices(options: {
       const helper = defaultCuaProductHelperLifecycle.peek()?.helper;
       if (!helper || !isDefaultCuaProductHelperCurrent(helper)) return undefined;
       const host = helper.host;
+      // Helper 启动确认失败后，预留地址不再代表可尝试的 PiP transport。
       const transport =
         host.running && host.pipSocketPath && host.pluginAuthority
           ? {
@@ -1735,7 +1736,9 @@ export function createLocalServices(options: {
               pluginAuthority: host.pluginAuthority,
               generation: host.generation,
             }
-          : host.reservedTransport;
+          : hasCuaProductHelperAgentEnvUnavailable(host)
+            ? undefined
+            : host.reservedTransport;
       if (
         !transport?.pipSocketPath ||
         !transport.pluginAuthority ||

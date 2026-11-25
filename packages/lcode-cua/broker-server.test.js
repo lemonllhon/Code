@@ -219,6 +219,66 @@ test("macOS product launcher spawns the verified executable and answers its IPC 
   await host.stop();
 });
 
+test("macOS bootstrap failure retires its child and classifies native startup errors safely", async (t) => {
+  const root = await createTemporaryDirectory(t);
+  for (const nativeExit of [false, true]) {
+    const child = new EventEmitter();
+    child.pid = 812;
+    child.exitCode = null;
+    child.signalCode = null;
+    child.stderr = new EventEmitter();
+    child.stderr.resume = () => {};
+    let killed = 0;
+    child.kill = () => {
+      killed++;
+      child.signalCode = "SIGTERM";
+      child.emit("exit", null, "SIGTERM");
+      return true;
+    };
+    const host = createProductCuaHelperHost({
+      platform: "darwin",
+      env: { LCODE_RUNTIME_ENV: "production" },
+      socketPath: join(root, `broker-${nativeExit}.sock`),
+      pluginAuthority: "authority",
+      helperInstaller: { ensureInstalled: async () => "/Applications/CUA.app" },
+      resolveIdentity: async () => ({
+        executablePath: "/Applications/CUA.app/Contents/MacOS/CUA",
+        bundleId: HELPER_BUNDLE_ID,
+      }),
+      spawnProcess: () => {
+        queueMicrotask(() => {
+          if (nativeExit) {
+            child.stderr.emit(
+              "data",
+              Buffer.from("dyld: Library not loaded: /private/fixture-secret"),
+            );
+            child.exitCode = 1;
+            child.emit("exit", 1, null);
+          } else {
+            child.emit("message", {
+              protocol: HELPER_CONTROL_PROTOCOL,
+              type: "bootstrap_request",
+              pid: child.pid + 1,
+            });
+          }
+        });
+        return child;
+      },
+      healthProbe: async () => assert.fail("unverified child must never be probed"),
+    });
+    await assert.rejects(host.start(), (error) => {
+      assert.match(
+        error.message,
+        nativeExit ? /native-loader/u : /invalid credential bootstrap challenge/u,
+      );
+      assert.doesNotMatch(error.message, /private|fixture-secret/u);
+      return true;
+    });
+    assert.equal(killed, nativeExit ? 0 : 1);
+    assert.equal(child.stderr.listenerCount("data"), 0);
+  }
+});
+
 test("macOS product host rejects a health identity from another process", async (t) => {
   const root = await createTemporaryDirectory(t);
   let terminated = false;

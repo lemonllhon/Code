@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ProviderBuiltinReleaseSchemaSection } from "@lcode/shared";
 import {
   parseLCodeBuiltinModelConfigRules,
   parseLCodeBuiltinProviderConfigRules,
@@ -35,15 +36,30 @@ const releaseSchema = z
   })
   .strict();
 
+export class LCodeBuiltinReleaseValidationError extends Error {
+  constructor(readonly section: ProviderBuiltinReleaseSchemaSection) {
+    super(`LCode Built-in release validation failed (${section})`);
+  }
+}
+
+function validateSection<T>(section: ProviderBuiltinReleaseSchemaSection, parse: () => T): T {
+  try {
+    return parse();
+  } catch {
+    // Zod 和规则解析异常可能带发布正文。跨下载边界仅保留固定阶段。
+    throw new LCodeBuiltinReleaseValidationError(section);
+  }
+}
+
 export function decodeLCodeBuiltinRelease(input: unknown): LCodeBuiltinRelease {
-  const parsed = releaseSchema.parse(input);
-  const { providers, providerTemplates } = parseLCodeBuiltinProviderConfigRules(
-    parsed.config.providerConfigRules,
+  const parsed = validateSection("release-envelope", () => releaseSchema.parse(input));
+  const { providers, providerTemplates } = validateSection("provider-rules", () =>
+    parseLCodeBuiltinProviderConfigRules(parsed.config.providerConfigRules),
   );
   // ZAPI 已退出产品，旧 Remote Release 或 LKG 不能在 Renderer 静态入口删除后
   // 又通过目标 Host Registry 将它重新发布。拒绝整份不兼容 Release，让 Source 回落到兼容候选。
   if (providers.has(RETIRED_ZAPI_PROVIDER_ID)) {
-    throw new Error(`LCode Built-in Release 包含已退出的 Provider: ${RETIRED_ZAPI_PROVIDER_ID}`);
+    throw new LCodeBuiltinReleaseValidationError("provider-rules");
   }
   return Object.freeze({
     schemaVersion: LCODE_BUILTIN_RELEASE_SCHEMA_VERSION,
@@ -51,7 +67,9 @@ export function decodeLCodeBuiltinRelease(input: unknown): LCodeBuiltinRelease {
     config: Object.freeze({
       providers,
       providerTemplates,
-      modelConfigRules: parseLCodeBuiltinModelConfigRules(parsed.config.modelConfigRules),
+      modelConfigRules: validateSection("model-rules", () =>
+        parseLCodeBuiltinModelConfigRules(parsed.config.modelConfigRules),
+      ),
     }),
   });
 }

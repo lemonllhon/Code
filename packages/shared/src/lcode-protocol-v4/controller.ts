@@ -280,11 +280,20 @@ export const controllerResyncParamsSchema = z
       .strict()
       .nullable(),
     forceSnapshot: z.boolean().optional(),
+    snapshotInReply: z.literal(true).optional(),
   })
   .strict();
 export type ControllerResyncParams = z.infer<typeof controllerResyncParamsSchema>;
 
-export const controllerResyncResultSchema = z.object({ ack: subscribeAckSchema }).strict();
+export const controllerResyncResultSchema = z
+  .object({
+    ack: subscribeAckSchema,
+    snapshot: z
+      .union([windowHostControllerTaskFrameSchema, windowHostControllerWorkspaceFrameSchema])
+      .refine((frame) => frame.payload.kind === "snapshot")
+      .optional(),
+  })
+  .strict();
 export type ControllerResyncResult = z.infer<typeof controllerResyncResultSchema>;
 
 export const controllerUnsubscribeParamsSchema = z
