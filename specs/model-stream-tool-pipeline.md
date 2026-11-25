@@ -1,5 +1,34 @@
 # 模型流、消息持久化与工具执行流水线
 
+## 运行中正文缺失的恢复
+
+2026-11-25 的现场样本有两类证据。主轮在前 8 分钟内完成 39 次模型请求，22 次带非空正文，界面在终态前仍只显示工作计时。其中一个子会话的 CLI 投影在真实开轮后仍处于 draft，收到流式事实时触发丢流告警。主轮的具体触发点尚未定位，子会话的丢流发生在 CLI 投影归约。诊断只用时间、序号、事实类型和计数。
+
+- 普通会话及 detached child 共用 CLI V4 gateway 的投影恢复。正文或思考丢流后，gateway 先发起一次只读恢复。首读不完整时，下一条属于同一轮的执行模型步骤完成事件会触发一次补读，终态仍有一次收口机会。正常输出沿用实时路径，补读次数按轮限制。显式 owned resync 可主动补齐，旧轮终态不接管新一轮修复。
+- 普通历史读取优先保住已消费开轮且仍在工作的 publisher。活跃阶段只接受含同轮起点且能接续缺失事件的读取。先取水位，再读取不超过该水位的事实。水位之后到达的事件由现有 raw tail 与 in-flight buffer 去重续接。
+- 恢复由原 publisher 发送原会话、原订阅的完整快照，权限、workspace identity、remote attachment、投影所有权及命令 admission 均使用既有边界。若新投影无法证明当前轮或首个缺失事实可还原，保留旧投影。读失败保持原状态并输出已有的结构化诊断，日志不复制正文。
+- 验收使用合成增量，分别覆盖普通会话、并行子会话、乱序读回、旧轮终态、桌面 continuous 和手机 replayable。断言正文在终态之前变得可见，恢复后下一段按序追加，旧会话和其他子会话不会被覆盖。
+
+```mermaid
+sequenceDiagram
+    participant R as 原 Runtime 及事件存储
+    participant V as CLI V4 会话投影
+    participant D as Desktop continuous
+    participant M as Mobile replayable
+    R->>V: 活动轮及流式事实
+    V->>R: 检测到丢流后只读恢复，同会话单飞
+    R-->>V: 同水位前缀，继续推送更晚事实
+    opt 首次读取尚缺开轮或正文
+        R->>V: 同轮模型步骤完成
+        V->>R: 读取已提交前缀
+    end
+    V->>V: 验证活动轮，合并水位之后的增量
+    V-->>D: 原订阅快照，随后继续增量
+    V-->>M: 原订阅快照与回放基准
+```
+
+CLI V4 与历史读取 255 项通过。浏览器回归在 1280px 和 390px 验证已有运行提示的同一订阅可以应用新 logEpoch 的运行中快照，随后保持工作状态并在同一正文行接收增量。根目录和 CLI 的 typecheck、lint 均退出成功，架构检查 0 新违规。Windows 桌面 Agent 构建通过，产物仍在本地构建目录。现场主会话与三个卡片的具体触发点仍需安装版复测。
+
 状态：P0-A、P0-B 和 P1 已实现并通过回归及本地性能验收。结果见 [验证报告](../docs/benchmarks/model-stream-tool-pipeline-2026-10-19.md)；P2 仍待独立评估。尚未重启用户正在运行的桌面实例或进行三平台安装版验收。
 
 实施拆分与当前源码证据见 [实施方案](../docs/plans/model-stream-tool-pipeline.md)。本文与 [会话思考片段兼容](conversation-reasoning-fragment-compatibility.md) 配套：展示仍由 ProductProjection 合并，真实 provider block、签名和 transcript 不做破坏性合并。

@@ -99,7 +99,7 @@ export async function waitForPermissionGrantCommit(
     V4GatewayState,
     | "controlReservations"
     | "createLogEpoch"
-    | "detachedContentRepairs"
+    | "contentRepairs"
     | "detachedLiveSessions"
     | "disposed"
     | "flushStates"

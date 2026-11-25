@@ -12,7 +12,7 @@ import {
   rejectProjectionEventCommit,
 } from "./v4-gateway-sequence.js";
 import { scheduleFlush } from "./v4-gateway-delivery.js";
-import { observeDetachedContentRepair } from "./v4-gateway-content-repair.js";
+import { observeContentRepair } from "./v4-gateway-content-repair.js";
 
 const MAX_TELEMETRY_EVENT_IDS = 2_000;
 
@@ -62,7 +62,7 @@ export function ingest(
     | "telemetryEventIds"
     | "telemetryNormalizer"
   > &
-    Parameters<typeof observeDetachedContentRepair>[0],
+    Parameters<typeof observeContentRepair>[0],
   sessionId: string,
   event: SessionEvent,
 ): void {
@@ -153,7 +153,7 @@ function ingestNormalizedEvent(
     | "publishers"
     | "rawSequenceStates"
   > &
-    Parameters<typeof observeDetachedContentRepair>[0],
+    Parameters<typeof observeContentRepair>[0],
   sessionId: string,
   event: SessionEvent,
 ): void {
@@ -262,13 +262,7 @@ function ingestNormalizedEvent(
       },
     );
   }
-  observeDetachedContentRepair(
-    gateway,
-    sessionId,
-    event,
-    publisher,
-    droppedContent > droppedContentBefore,
-  );
+  observeContentRepair(gateway, sessionId, event, publisher, droppedContent > droppedContentBefore);
   for (const [routeKey, state] of gateway.flushStates) {
     if (state.sessionId !== sessionId) continue;
     scheduleFlush(gateway, routeKey, state, publisher);

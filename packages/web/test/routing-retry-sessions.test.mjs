@@ -56,3 +56,46 @@ for (const width of [1280, 390])
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     },
   );
+
+test(
+  "online recovery displays output and accepts the next delta while the turn is running",
+  { timeout: 90000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390])
+      await t.test(`${width}px`, async () => {
+        const page = await browser.newPage({ viewport: { width, height: 850 } });
+        page.setDefaultTimeout(8000);
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        try {
+          await page.goto(
+            `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?retrySessions`,
+          );
+          const loading = page.locator('[data-lcode-chat-loading-slot="true"]');
+          const view = page.getByTestId("view-session");
+          await page.getByTestId("view-child").click();
+          await view.getByText("child", { exact: true }).waitFor();
+          await page.evaluate(() => globalThis.__retrySessions.update("child", null));
+          await loading.waitFor();
+          await page.waitForFunction(() => !document.body.textContent.includes("服务不可达"));
+          assert.equal(await page.getByText("Recovered child output").count(), 0);
+          await page.evaluate(() => globalThis.__retrySessions.recoverOutput("child"));
+          await page.getByText("Recovered child output", { exact: true }).waitFor();
+          await page.getByText(/工作中/).waitFor();
+          const outputRow = await page.locator('[data-row-id="3"]').elementHandle();
+          await page.evaluate(() => globalThis.__retrySessions.appendOutput("child", " continues"));
+          await page.getByText("Recovered child output continues", { exact: true }).waitFor();
+          await page.getByText(/工作中/).waitFor();
+          assert.equal(await outputRow.evaluate((element) => element.isConnected), true);
+          await page.getByTestId("view-independent").click();
+          await view.getByText("independent", { exact: true }).waitFor();
+          assert.equal(await page.getByText("Recovered child output continues").count(), 0);
+          assert.equal(await page.evaluate(() => globalThis.__retrySessions.subscriptions()), 3);
+          assert.deepEqual(errors, []);
+        } finally {
+          await page.close();
+        }
+      });
+  },
+);

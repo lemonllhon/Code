@@ -96,9 +96,9 @@ export interface V4GatewayState {
   /** 没有独立 bootstrap record、但由父 runtime 持续转发 raw events 的 live child。 */
   readonly detachedLiveSessions: Set<string>;
   /** 丢流后的单次 live 修复及同轮终态边界，仅用于投影恢复。 */
-  readonly detachedContentRepairs: Map<
+  readonly contentRepairs: Map<
     string,
-    { turnId: string; firstDroppedEventId: string; terminal: boolean }
+    { turnId: string; firstDroppedEventId: string; stepRead: boolean; terminal: boolean }
   >;
   /**
    * detached subagent child 的父 record 归属与终态时间。child 没有自己的 record，publisher 只能随父 record 释放，
@@ -167,7 +167,7 @@ export function createGatewayState(
     rawSequenceStates: new Map<string, RawSequenceState>(),
     projectionEventCommitWaiters: new Map<string, Map<string, Set<ProjectionEventCommitWaiter>>>(),
     detachedLiveSessions: new Set<string>(),
-    detachedContentRepairs: new Map(),
+    contentRepairs: new Map(),
     detachedChildParent: new Map<string, string>(),
     detachedChildrenByParent: new Map<string, Set<string>>(),
     detachedTerminalAt: new Map<string, number>(),

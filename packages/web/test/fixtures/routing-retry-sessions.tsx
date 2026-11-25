@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   conversationSnapshotSchema,
   conversationTopicFrameSchema,
+  type AssistantTextRow,
   type ConversationSnapshot,
   type ConversationTopicFrame,
   type TopicFrameDeliveryKind,
@@ -96,16 +97,19 @@ for (const [index, sessionId] of sessions.entries()) {
     }),
   );
 }
-function emit(subscriptionId: string, initial: boolean) {
+function emit(subscriptionId: string, initial: boolean, append?: string) {
   const topic = subscriptions.get(subscriptionId)!;
   const current = snapshots.get(topic.slice("conversation/".length))!;
   const frame = conversationTopicFrameSchema.parse({
     topic,
     subscriptionId,
-    fromSeq: 0,
+    fromSeq: append === undefined ? 0 : current.seq - 1,
     toSeq: current.seq,
     sentAt: Date.now(),
-    payload: { kind: "snapshot", snapshot: current },
+    payload:
+      append === undefined
+        ? { kind: "snapshot", snapshot: current }
+        : { kind: "deltas", deltas: [{ op: "row.delta", rowId: 3, path: "text", append }] },
   });
   for (const listener of listeners)
     listener(frame, { deliveryKind: initial ? "initial" : "online" });
@@ -171,6 +175,44 @@ export function RoutingRetrySessionsFixture() {
         });
         for (const [id, topic] of subscriptions)
           if (topic === `conversation/${sessionId}`) emit(id, false);
+      },
+      recoverOutput(sessionId: string) {
+        const previous = snapshots.get(sessionId)!;
+        const row: AssistantTextRow = {
+          kind: "assistantText",
+          rowId: 3,
+          turnId: `turn-${sessionId}`,
+          createdAt: 2,
+          createdAtSeq: 2,
+          state: "streaming",
+          text: `Recovered ${sessionId} output`,
+        };
+        snapshots.set(sessionId, {
+          ...previous,
+          logEpoch: "recovered",
+          seq: 2,
+          revision: 2,
+          control: { ...previous.control, apiRetry: null },
+          rows: { ...previous.rows, window: [...previous.rows.window, row], totalCount: 3 },
+        });
+        for (const [id, topic] of subscriptions)
+          if (topic === `conversation/${sessionId}`) emit(id, false);
+      },
+      appendOutput(sessionId: string, append: string) {
+        const previous = snapshots.get(sessionId)!;
+        snapshots.set(sessionId, {
+          ...previous,
+          seq: previous.seq + 1,
+          revision: previous.revision + 1,
+          rows: {
+            ...previous.rows,
+            window: previous.rows.window.map((row) =>
+              row.kind === "assistantText" ? { ...row, text: row.text + append } : row,
+            ),
+          },
+        });
+        for (const [id, topic] of subscriptions)
+          if (topic === `conversation/${sessionId}`) emit(id, false, append);
       },
       subscriptions: () => nextSubscription,
     },

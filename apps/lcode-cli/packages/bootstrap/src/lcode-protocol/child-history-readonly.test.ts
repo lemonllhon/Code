@@ -11,9 +11,44 @@ import {
   RewindScope,
   type FileSystemPort,
   type SessionEntryInfo,
+  type SessionEvent,
+  type SessionId,
   type ToolArtifactStorePort,
 } from "@lcode/contracts";
 import type { LCodeProtocolSessionRecord } from "./server-types.js";
+import { resolveConversationReader } from "./conversation-reader.js";
+
+test("history reader exports one raw prefix while the runtime advances", async (t) => {
+  const f = childHistoryFixture();
+  const eventStore = createInMemorySessionEventStore();
+  const fact: Omit<SessionEvent, "id"> = {
+    sessionId: f.sessionId as SessionId,
+    sequenceNumber: 0,
+    type: "session_title_updated",
+    traceId: "trace" as SessionEvent["traceId"],
+    timestamp: new Date(0),
+    payload: { title: "fixture" },
+  };
+  const first = await eventStore.append({ ...fact, id: "first" as SessionEvent["id"] });
+  const read = eventStore.getEvents.bind(eventStore);
+  t.mock.method(eventStore, "getEvents", async (id: SessionId) => {
+    const captured = read(id);
+    await eventStore.append({ ...fact, id: "later" as SessionEvent["id"] });
+    return captured;
+  });
+  f.context.sessions.set("parent", {
+    workspace: { workspacePath: "fixture", workspaceKey: "fixture" },
+    eventStore,
+    app: {},
+  } as unknown as LCodeProtocolSessionRecord);
+  const loaded = await resolveConversationReader(f.context, f.sessionId);
+  assert.equal(loaded.sourceEventSeq, first.sequenceNumber);
+  assert.deepEqual(
+    loaded.memoryEvents.map((event) => event.id),
+    [first.id],
+  );
+  assert.equal(await eventStore.getLatestSequenceNumber(f.sessionId as SessionId), 2);
+});
 
 test("parent-inactive child hydration reads the durable transcript without an executable record", async () => {
   const f = childHistoryFixture();

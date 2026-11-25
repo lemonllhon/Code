@@ -31,11 +31,7 @@ export async function resyncReserved(
     if (!publisher?.hasSubscription(params.subscriptionId, params.connectionId)) {
       throw new Error("fault.subscription.notOwned");
     }
-    if (
-      gateway.detachedLiveSessions.has(sessionId) &&
-      publisher.getDroppedContentStreamEventCount() > 0 &&
-      gateway.host.loadPersistedEvents
-    ) {
+    if (publisher.getDroppedContentStreamEventCount() > 0 && gateway.host.loadPersistedEvents) {
       await hydratePublisher(gateway, sessionId);
       if (
         gateway.publishers.get(sessionId) !== publisher ||

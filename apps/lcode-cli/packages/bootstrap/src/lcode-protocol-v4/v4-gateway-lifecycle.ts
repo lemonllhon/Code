@@ -19,7 +19,7 @@ type SessionRuntimeCleanupState = Pick<
   | "controlReservations"
   | "detachedChildParent"
   | "detachedChildrenByParent"
-  | "detachedContentRepairs"
+  | "contentRepairs"
   | "detachedLiveSessions"
   | "detachedTerminalAt"
   | "flushStates"
@@ -218,7 +218,7 @@ export function cleanupSessionRuntime(
   if (options.clearCommandInbox) gateway.inbox.clearSession(sessionId);
   gateway.telemetryNormalizer.clearSession(sessionId);
   gateway.detachedLiveSessions.delete(sessionId);
-  gateway.detachedContentRepairs.delete(sessionId);
+  gateway.contentRepairs.delete(sessionId);
   gateway.projectionFaultedSessions.delete(sessionId);
   // detached child 归属清理：自己作为 child 从父表摘除；作为父则连带释放没有 record 的 child。
   gateway.detachedTerminalAt.delete(sessionId);
@@ -251,7 +251,7 @@ export function dispose(
     | "configPublishers"
     | "detachedChildParent"
     | "detachedChildrenByParent"
-    | "detachedContentRepairs"
+    | "contentRepairs"
     | "detachedLiveSessions"
     | "detachedTerminalAt"
     | "disposed"
@@ -299,7 +299,7 @@ export function dispose(
   gateway.rawSequenceStates.clear();
   gateway.telemetryEventIds.clear();
   gateway.detachedLiveSessions.clear();
-  gateway.detachedContentRepairs.clear();
+  gateway.contentRepairs.clear();
   gateway.detachedChildParent.clear();
   gateway.detachedChildrenByParent.clear();
   gateway.detachedTerminalAt.clear();

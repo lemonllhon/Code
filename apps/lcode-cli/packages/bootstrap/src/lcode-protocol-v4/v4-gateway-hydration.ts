@@ -32,7 +32,7 @@ type HydrationGateway = Pick<
   V4GatewayState,
   | "controlReservations"
   | "createLogEpoch"
-  | "detachedContentRepairs"
+  | "contentRepairs"
   | "detachedLiveSessions"
   | "disposed"
   | "flushStates"
@@ -80,14 +80,17 @@ export function ensureColdReadyPublisher(
       gateway,
       sessionId,
       outcome.persistedMessages,
-      recoveryChanged || (outcome.status === "resumed" && gateway.detachedTerminalAt.has(sessionId)),
+      recoveryChanged ||
+        (outcome.status === "resumed" && gateway.detachedTerminalAt.has(sessionId)),
       workspace,
       // 阻塞态切换后，旧 replay base 即使有相同 seq 也必须取新快照。
-      recoveryChanged ? {
-        logEpoch: gateway.createLogEpoch(sessionId),
+      recoveryChanged
+        ? {
+            logEpoch: gateway.createLogEpoch(sessionId),
             workflowOwnerUnavailable: blockers?.workflowOwnerUnavailable,
             worktreeRecoveryRequired: blockers?.worktreeRecoveryRequired,
-      } : undefined,
+          }
+        : undefined,
     );
     gateway.coldResume.markObservedReady(sessionId, outcome);
     if (outcome.status === "resumed") gateway.detachedTerminalAt.delete(sessionId);
@@ -177,7 +180,8 @@ export async function performHydration(
   recovery?: ConversationRehydrateOptions["recovery"],
 ): Promise<ConversationTopicPublisher> {
   const existingAtStart = gateway.publishers.get(sessionId);
-  const repairingTerminalAtStart = gateway.detachedContentRepairs.get(sessionId)?.terminal;
+  const repairAtStart = gateway.contentRepairs.get(sessionId);
+  const repairingTerminalAtStart = repairAtStart?.terminal;
   const liveSessionAtStart = gateway.host.sessionExists(sessionId);
   const hydrationStartedAt = performance.now();
   gateway.host.onDebug?.(
@@ -213,10 +217,8 @@ export async function performHydration(
   }
 
   const latestPublisher = gateway.publishers.get(sessionId);
-  const existingDroppedContent =
+  const repairingContent =
     latestPublisher !== undefined && latestPublisher.getDroppedContentStreamEventCount() > 0;
-  const detachedChild = gateway.detachedLiveSessions.has(sessionId);
-  const repairingContent = detachedChild && existingDroppedContent;
   const sourceEventSeq = Math.max(
     0,
     loaded.sourceEventSeq ??
@@ -224,8 +226,8 @@ export async function performHydration(
         ? 0
         : loaded.events.reduce((maximum, event) => Math.max(maximum, event.sequenceNumber), 0)),
   );
-  const repair = gateway.detachedContentRepairs.get(sessionId);
-  const liveRepair = repair && !(repairingTerminalAtStart && repair.terminal) ? repair : undefined;
+  const repair = gateway.contentRepairs.get(sessionId);
+  const liveRepair = repairingTerminalAtStart && repair === repairAtStart ? undefined : repair;
   const activeTurnId = latestPublisher?.getActiveRuntimeTurnId();
   const requiredTurnId = activeTurnId ?? liveRepair?.turnId;
   const firstDroppedRawEvent = liveRepair
@@ -233,12 +235,11 @@ export async function performHydration(
         .get(sessionId)
         ?.recentRawEventsById.get(liveRepair.firstDroppedEventId)
     : undefined;
-  // 子会话持久输入可能先于可重放的活动轮。合成历史会给孤立的输入补终态，
+  // 持久输入可能先于可重放的活动轮。合成历史会给孤立的输入补终态，
   // 此时不能覆盖已消费的 live TurnStarted，也不能把不完整的读回当成修复成功。
   if (
     !forceRebuild &&
     latestPublisher &&
-    detachedChild &&
     requiredTurnId &&
     (!loaded.events.some(
       (event) => event.type === SessionEventType.TurnStarted && event.turnId === requiredTurnId,
@@ -252,7 +253,7 @@ export async function performHydration(
         !loaded.events.some((event) => String(event.id) === liveRepair.firstDroppedEventId)))
   ) {
     gateway.host.onDebug?.(
-      `v4 hydrate deferred for active child session=${sessionId} turn=${requiredTurnId} sourceEventSeq=${sourceEventSeq}`,
+      `v4 hydrate deferred for active turn session=${sessionId} turn=${requiredTurnId} sourceEventSeq=${sourceEventSeq}`,
     );
     return latestPublisher;
   }
@@ -262,7 +263,7 @@ export async function performHydration(
     latestPublisher === existingAtStart &&
     !loaded.synthesized &&
     !forceRebuild &&
-    !existingDroppedContent
+    !repairingContent
   ) {
     // 创建时种子可能落空（record 尚未入册），首次订阅补一次（幂等、事件优先）。
     gateway.hydrationBuffers.delete(sessionId);
@@ -394,7 +395,8 @@ export async function performHydration(
   }
   if (publisher.getDroppedContentStreamEventCount() === 0) {
     gateway.hydratedSessions.add(sessionId);
-    if (repair?.terminal) gateway.detachedContentRepairs.delete(sessionId);
+    if (repair && gateway.contentRepairs.get(sessionId) === repair)
+      gateway.contentRepairs.delete(sessionId);
   } else {
     gateway.hydratedSessions.delete(sessionId);
   }

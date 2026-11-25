@@ -1,52 +1,67 @@
-import { SessionEventType, type SessionEvent } from "@lcode/contracts";
+import { SessionEventType, type ModelCompletePayload, type SessionEvent } from "@lcode/contracts";
 import type { ConversationTopicPublisher } from "./conversation-topic-publisher.js";
 import { hydratePublisher } from "./v4-gateway-hydration.js";
-import type { V4GatewayState } from "./v4-gateway-state.js";
 
-type ContentRepairState = Parameters<typeof hydratePublisher>[0] &
-  Pick<V4GatewayState, "detachedTerminalAt">;
-
-export function observeDetachedContentRepair(
-  gateway: ContentRepairState,
+export function observeContentRepair(
+  gateway: Parameters<typeof hydratePublisher>[0],
   sessionId: string,
   event: SessionEvent,
   publisher: ConversationTopicPublisher,
   droppedContent: boolean,
 ): void {
-  if (!gateway.detachedLiveSessions.has(sessionId) || !gateway.host.loadPersistedEvents) return;
-  const turnId = event.turnId && String(event.turnId);
-  const repair = gateway.detachedContentRepairs.get(sessionId);
+  if (!gateway.host.loadPersistedEvents || !event.turnId) return;
+  const turnId = String(event.turnId);
+  let repair = gateway.contentRepairs.get(sessionId);
   const terminal =
     event.type === SessionEventType.TurnComplete || event.type === SessionEventType.TurnError;
-  if (terminal) {
-    // 迟到的旧轮终态不能把新轮当作已完成的历史重建。
-    if (repair && !repair.terminal) {
-      if (repair.turnId !== turnId) return;
-      repair.terminal = true;
+  if (droppedContent && (!repair || repair.terminal)) {
+    if (repair?.turnId === turnId) return;
+    const state = gateway.rawSequenceStates.get(sessionId);
+    // 较早的终态或只读到的冷快照不能替代该轮的真实开轮/结束事实。
+    if (state) {
+      for (const raw of state.recentRawEventsById.values()) {
+        if (
+          raw.turnId === event.turnId &&
+          raw.sequenceNumber <= state.sourceEventSeq &&
+          (raw.type === SessionEventType.TurnComplete || raw.type === SessionEventType.TurnError)
+        )
+          return;
+      }
     }
-    if (gateway.hydratedSessions.has(sessionId)) {
-      gateway.detachedContentRepairs.delete(sessionId);
-      return;
-    }
+    repair = { turnId, firstDroppedEventId: String(event.id), stepRead: false, terminal: false };
+    gateway.contentRepairs.set(sessionId, repair);
   } else {
-    if (!droppedContent || !turnId || repair || gateway.detachedTerminalAt.has(sessionId)) return;
-    gateway.detachedContentRepairs.set(sessionId, {
-      turnId,
-      firstDroppedEventId: String(event.id),
-      terminal: false,
-    });
+    if (!repair || repair.turnId !== turnId || repair.terminal) return;
+    if (terminal) {
+      repair.terminal = true;
+    } else {
+      const source =
+        event.type === SessionEventType.ModelComplete
+          ? (event.payload as ModelCompletePayload).querySource
+          : undefined;
+      if (
+        repair.stepRead ||
+        (source !== "main_turn" && source !== "subagent" && source !== "workflow_child")
+      )
+        return;
+      // 首次读回可能早于可重放的开轮。模型步骤完成后用同一个 owner 补读一次，
+      // 让已提交的正文在工具执行期间就恢复，避免每个 token 重读或只能等终态。
+      repair.stepRead = true;
+    }
   }
 
   if (!publisher.hasSubscribers()) return;
   const previousRead = gateway.hydrationInFlight.get(sessionId);
-  // 终态可能早于活读收口。等旧读完成后再看脏标记，让同一发布器读到已提交的终态事实。
+  const scheduled = repair;
   void Promise.resolve()
     .then(async () => {
-      if (terminal) await previousRead?.catch(() => undefined);
+      await previousRead?.catch(() => undefined);
       if (
         gateway.disposed ||
         gateway.publishers.get(sessionId) !== publisher ||
-        gateway.hydratedSessions.has(sessionId) ||
+        gateway.contentRepairs.get(sessionId) !== scheduled ||
+        (!terminal && scheduled.terminal) ||
+        publisher.getDroppedContentStreamEventCount() === 0 ||
         !publisher.hasSubscribers()
       )
         return;
@@ -54,7 +69,7 @@ export function observeDetachedContentRepair(
     })
     .catch((error: unknown) => {
       if (!gateway.disposed && gateway.publishers.get(sessionId) === publisher) {
-        gateway.host.onError?.("v4.detachedContentRepair", error, {
+        gateway.host.onError?.("v4.contentRepair", error, {
           traceId: event.traceId,
           sessionId,
           turnId,

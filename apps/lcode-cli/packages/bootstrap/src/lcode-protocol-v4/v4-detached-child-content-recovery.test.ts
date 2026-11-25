@@ -51,6 +51,15 @@ const stream = (sequenceNumber: number, delta = "fixture thought") =>
     done: false,
     assistantMessageId: "assistant",
   });
+const liveText = (sequenceNumber: number, delta: string) =>
+  fact(sequenceNumber, "model_streaming", {
+    kind: "text_delta",
+    delta,
+    done: false,
+    assistantMessageId: "assistant",
+  });
+const modelComplete = (sequenceNumber: number, querySource: string) =>
+  fact(sequenceNumber, "model_complete", { querySource, content: "", usage: {}, toolCallCount: 1 });
 const terminal = (sequenceNumber: number) =>
   fact(sequenceNumber, "turn_complete", {
     resultType: "success",
@@ -60,7 +69,7 @@ const terminal = (sequenceNumber: number) =>
     tokenCount: 0,
   });
 
-function fixture() {
+function fixture(detached = true) {
   let memoryEvents: SessionEvent[] = [title];
   let messages = [user];
   let sourceEventSeq = 1;
@@ -69,7 +78,7 @@ function fixture() {
   const wires: RoutedTopicWireFrame[] = [];
   const errors: string[] = [];
   const gateway = new ConversationV4Gateway({
-    sessionExists: (id) => id === parent,
+    sessionExists: (id) => id === parent || (!detached && id === child),
     emitWireFrame: (wire) => wires.push(wire),
     executeCommand: async () => assert.fail("read-only recovery must not execute"),
     resumePersistedSession: async () => assert.fail("read-only recovery must not resume"),
@@ -99,13 +108,146 @@ function fixture() {
     readHook: (hook: (() => Promise<void>) | undefined) => {
       onRead = hook;
     },
-    ingest: (event: SessionEvent) => gateway.ingestDetachedLiveSession(child, event, parent),
+    ingest: (event: SessionEvent) =>
+      detached
+        ? gateway.ingestDetachedLiveSession(child, event, parent)
+        : gateway.ingest(child, event),
     readSource: (seq: number, events: SessionEvent[], completed = false) => {
       sourceEventSeq = seq;
       memoryEvents = events;
       messages = completed ? [user, assistant] : [user];
     },
   };
+}
+
+for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
+  for (const detached of [false, true]) {
+    test(`${clientMode}: ${detached ? "child" : "ordinary session"} repairs incomplete live output before turn completion`, async (t) => {
+      const f = fixture(detached);
+      t.after(() => f.gateway.dispose());
+      f.ingest(title);
+      f.ingest(fact(2, "session_title_updated", { title: child }));
+      f.readSource(2, [title]);
+      const initial = await f.gateway.subscribe({ topic, connectionId: "observer", clientMode });
+      f.ingest(liveText(3, "fixture output"));
+      await setImmediate();
+      assert.equal(f.reads(), 2, "first missing stream fact triggers a single read");
+      f.ingest(liveText(4, " more"));
+      assert.equal(f.reads(), 2, "raw chunks do not trigger more reads");
+      const unrelated = modelComplete(5, "session_title");
+      f.ingest(unrelated);
+      const complete = modelComplete(6, detached ? "subagent" : "main_turn");
+      f.readSource(6, [
+        title,
+        started,
+        liveText(3, "fixture output"),
+        liveText(4, " more"),
+        unrelated,
+        complete,
+      ]);
+      f.ingest(complete);
+      await setImmediate();
+      assert.equal(f.reads(), 3);
+      const frame = f.gateway.flushNow(initial.ack.subscriptionId);
+      assert.equal(frame?.payload.kind, "snapshot");
+      assert.equal(frame.payload.snapshot.control.phase, "running");
+      assert.notEqual(frame.payload.snapshot.logEpoch, initial.ack.logEpoch);
+      const response = frame.payload.snapshot.rows.window.filter(
+        (row) => row.kind === "assistantText",
+      );
+      assert.deepEqual(
+        response.map((row) => row.text),
+        ["fixture output more"],
+      );
+      f.ingest(liveText(7, " continues"));
+      assert.match(JSON.stringify(f.gateway.flushNow(initial.ack.subscriptionId)), / continues/);
+    });
+  }
+
+  test(`${clientMode}: three parallel child sessions recover independently`, async (t) => {
+    const childIds = ["child-a", "child-b", "child-c"];
+    const sources = new Map<string, SessionEvent[]>();
+    const reads = new Map<string, number>();
+    const gateway = new ConversationV4Gateway({
+      sessionExists: (id) => id === parent,
+      emitWireFrame: () => {},
+      executeCommand: async () => assert.fail("observation must not execute"),
+      resumePersistedSession: async () => assert.fail("observation must not resume"),
+      loadPersistedEvents: async (id) => {
+        reads.set(id, (reads.get(id) ?? 0) + 1);
+        const events = sources.get(id) ?? [];
+        return { events, synthesized: false, sourceEventSeq: events.at(-1)?.sequenceNumber ?? 0 };
+      },
+    });
+    t.after(() => gateway.dispose());
+    const forChild = (id: string, event: SessionEvent) => ({
+      ...event,
+      sessionId: id as SessionEvent["sessionId"],
+    });
+    const emit = (id: string, event: SessionEvent) =>
+      gateway.ingestDetachedLiveSession(id, forChild(id, event), parent);
+    const subscriptions = await Promise.all(
+      childIds.map(async (id) => {
+        const second = fact(2, "session_title_updated", { title: id });
+        sources.set(
+          id,
+          [title, second].map((event) => forChild(id, event)),
+        );
+        emit(id, title);
+        emit(id, second);
+        return (
+          await gateway.subscribe({
+            topic: `conversation/${id}`,
+            connectionId: "observer",
+            clientMode,
+          })
+        ).ack.subscriptionId;
+      }),
+    );
+    const complete = modelComplete(5, "subagent");
+    for (const id of childIds) emit(id, liveText(3, id));
+    await setImmediate();
+    assert.deepEqual(
+      childIds.map((id) => reads.get(id)),
+      [2, 2, 2],
+    );
+    for (const id of childIds) {
+      // 前两个子会话的历史已可读，第三个仍缺开轮。三者可复用相同原始事件 ID。
+      const step =
+        id === "child-c"
+          ? [title, fact(2, "session_title_updated", { title: id })]
+          : [title, started];
+      sources.set(
+        id,
+        [...step, liveText(3, id), liveText(4, " output"), complete].map((event) =>
+          forChild(id, event),
+        ),
+      );
+      emit(id, liveText(4, " output"));
+      emit(id, complete);
+    }
+    await setImmediate();
+    assert.deepEqual(
+      childIds.map((id) => reads.get(id)),
+      [3, 3, 3],
+    );
+    for (const [index, id] of childIds.entries()) {
+      const frame = gateway.flushNow(subscriptions[index]!);
+      if (id === "child-c") {
+        assert.doesNotMatch(JSON.stringify(frame ?? null), /child-[abc] output/);
+        continue;
+      }
+      assert.equal(frame?.payload.kind, "snapshot");
+      assert.equal(frame.payload.snapshot.control.phase, "running");
+      const output = frame.payload.snapshot.rows.window.filter(
+        (row) => row.kind === "assistantText",
+      );
+      assert.deepEqual(
+        output.map((row) => row.text),
+        [`${id} output`],
+      );
+    }
+  });
 }
 
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {

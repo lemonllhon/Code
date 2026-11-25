@@ -46,12 +46,16 @@ export async function resolveConversationReader(
           traceContext,
         })
       : undefined;
-  const memory = record
-    ? await Promise.all([
-        record.eventStore.getEvents(sessionId as SessionId),
-        record.eventStore.getLatestSequenceNumber(sessionId as SessionId),
-      ])
-    : ([[], 0] as const);
+  // 先冻结水位。旧并行读可能返回旧事件和新水位，导致重建去重时
+  // 把恰好在读回期间到达的开轮或正文当成已消费。
+  const sourceEventSeq = record
+    ? await record.eventStore.getLatestSequenceNumber(sessionId as SessionId)
+    : 0;
+  const memoryEvents = record
+    ? (await record.eventStore.getEvents(sessionId as SessionId)).filter(
+        (event) => event.sequenceNumber <= sourceEventSeq,
+      )
+    : [];
   const readArtifact = async (uri: string) => {
     if (ports)
       return (await ports.artifactStore.readToolResultArtifact({ uri, trace: traceContext }))
@@ -68,8 +72,8 @@ export async function resolveConversationReader(
     traceContext,
     attachments,
     readArtifact,
-    memoryEvents: memory[0],
-    sourceEventSeq: memory[1],
+    memoryEvents,
+    sourceEventSeq,
     workspaceEventsFromEntries: (
       entries: Parameters<typeof workspaceEventsFromSessionEntries>[1],
       events: Parameters<typeof workspaceEventsFromSessionEntries>[2],
@@ -165,7 +169,11 @@ export async function resolveConversationReader(
       targetTurnId?: import("@lcode/contracts").TurnId | null,
     ) => {
       const entries = (await store?.sessionEntries?.({ sessionID: sessionId as SessionId })) ?? [];
-      const events = workspaceEventsFromSessionEntries(sessionId as SessionId, entries, memory[0]);
+      const events = workspaceEventsFromSessionEntries(
+        sessionId as SessionId,
+        entries,
+        memoryEvents,
+      );
       return previewWorkspaceFileRewindFromSources(
         {
           sessionId: sessionId as SessionId,
