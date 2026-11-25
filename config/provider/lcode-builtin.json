@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": 33,
+  "revision": 34,
   "config": {
     "providerConfigRules": {
       "templateRules": [
@@ -1984,9 +1984,26 @@
             "optionSpecs": {
               "reasoningLevel": {
                 "values": ["disabled", "low", "high", "max"]
-              },
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": "(?:(?:deepseek|deepseek-ai)/)?deepseek-v4[.-]1-flash(?:-[0-9]{4})?",
+          "config": {
+            "optionSpecs": {
               "maxOutputTokens": {
                 "max": 384000
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*deepseek-v4[.-]1-flash(?:[.\\-:/\\[].*)?:free",
+          "config": {
+            "optionSpecs": {
+              "maxOutputTokens": {
+                "max": 8192
               }
             }
           }

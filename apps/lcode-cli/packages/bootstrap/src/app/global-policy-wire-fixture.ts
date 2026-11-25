@@ -97,6 +97,12 @@ export async function matrixFixture(
   t: TestContext,
   streaming: "on" | "off" = "off",
   tools: string[] = [],
+  extraModel?: {
+    providerId: string;
+    modelId: string;
+    config: ModelConfig;
+    maxAcceptedOutputTokens: number;
+  },
 ) {
   const dir = await mkdtemp(join(tmpdir(), "lcode-global-wire-")),
     providers = await inventory();
@@ -128,6 +134,20 @@ export async function matrixFixture(
         authorization: req.headers.authorization,
         apiKey: req.headers["x-api-key"] as string | undefined,
       });
+      // 现场报错发生在网关校验出站预算时，夹具也在写入任何 SSE 之前返回 400。
+      if (
+        extraModel?.providerId === id &&
+        json.model === extraModel.modelId &&
+        json.max_completion_tokens > extraModel.maxAcceptedOutputTokens
+      ) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            error: { message: "max_completion_tokens is outside the allowed range" },
+          }),
+        );
+        return;
+      }
       const text = body.match(/\{\{LCODE_[A-Z]+_[a-f0-9]{32}\}\}/u)?.[0] ?? syntheticSecret;
       const protocol = req.url!.endsWith("/responses")
         ? "openai-responses"
@@ -179,7 +199,10 @@ export async function matrixFixture(
         config: parseProviderConfig({
           ...p.config,
           api: { ...p.config.api, baseUrl: `${base}/${encodeURIComponent(p.id)}/v1` },
-          builtinModelIds: ["fixture"],
+          builtinModelIds: [
+            "fixture",
+            ...(extraModel?.providerId === p.id ? [extraModel.modelId] : []),
+          ],
         }),
       })),
     ),
@@ -192,6 +215,16 @@ export async function matrixFixture(
         modelId: "fixture",
         config: ModelConfig.fromData({ properties: { contextWindow: p.capacity } }),
       })),
+      ...(extraModel
+        ? [
+            {
+              type: "provider-model" as const,
+              providerId: extraModel.providerId,
+              modelId: extraModel.modelId,
+              config: extraModel.config,
+            },
+          ]
+        : []),
     ]),
   };
   const configs = new ProviderConfigService({
