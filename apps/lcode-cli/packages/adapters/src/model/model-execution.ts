@@ -548,6 +548,12 @@ export class AiSdkModelExecution {
             fetch,
             optionMap,
             explicitResponsesMessageType,
+            outputTokenFields:
+              providerConfig.kind === "anthropic"
+                ? ["max_tokens"]
+                : providerConfig.kind === "openai"
+                  ? ["max_output_tokens"]
+                  : ["max_completion_tokens", "max_tokens"],
           })
         : fetch;
 

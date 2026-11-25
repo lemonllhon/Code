@@ -18,7 +18,7 @@ import { probeProviderApiKeys, type ProviderApiKeyProbeRunOptions } from "./prov
 
 export type ModelConnectivityOptions = Pick<
   Parameters<IProviderSettingsService["testModelConnectivity"]>[0],
-  "mode"
+  "mode" | "outputTokens" | "outputTokenOperationId"
 >;
 
 export type TestProviderModelConnectivity = (
@@ -211,6 +211,8 @@ export function useModelProviders(target: {
     ): Promise<ModelConnectivityResult> => {
       const connectivityWorkspacePath = target.connectivityWorkspacePath?.trim();
       if (
+        options?.outputTokens !== "catalog" &&
+        options?.outputTokens !== "cancel" &&
         !connectivityWorkspacePath &&
         (target.connectivityWorkspaceRequired || target.workspaceIdentity?.trim())
       ) {
@@ -228,6 +230,10 @@ export function useModelProviders(target: {
         providerId,
         modelId,
         ...(options?.mode ? { mode: options.mode } : {}),
+        ...(options?.outputTokens ? { outputTokens: options.outputTokens } : {}),
+        ...(options?.outputTokenOperationId
+          ? { outputTokenOperationId: options.outputTokenOperationId }
+          : {}),
       });
     },
     [

@@ -10,6 +10,7 @@ import { ProviderResourceCleanup } from "./providerResourceCleanup.js";
 
 export interface ProviderRemoteModelCatalog {
   readonly models: readonly string[];
+  readonly outputTokenLimits?: Readonly<Record<string, number>>;
 }
 
 export interface ProviderApiKeyProbeResult {
@@ -21,7 +22,10 @@ export interface ProviderApiKeyProbeResult {
 export interface ProviderCatalogClient {
   dispose?(): void;
   disposeAndWait?(): Promise<void>;
-  listModels(config: ProviderConfigObject): Promise<ProviderRemoteModelCatalog>;
+  listModels(
+    config: ProviderConfigObject,
+    options?: { signal?: AbortSignal },
+  ): Promise<ProviderRemoteModelCatalog>;
   probeApiKeys(
     config: ProviderConfigObject,
     keyIds?: readonly string[],
@@ -90,24 +94,27 @@ export function createProviderCatalogClient(
       });
       return closing;
     },
-    listModels(config) {
+    listModels(config, options) {
       return track(async () => {
         const transport = resolveTransport(config);
         const request = resolveCatalogRequest(config);
         const window = windowFor(request.url);
+        const signal = options?.signal
+          ? AbortSignal.any([window.signal, options.signal])
+          : window.signal;
         const keys = resolveEnabledKeys(config);
         let lastAuthStatus: number | undefined;
         for (const key of keys) {
-          await window.wait();
-          window.signal.throwIfAborted();
+          await window.wait(signal);
+          signal.throwIfAborted();
           const response = await transport(request.url, {
             method: "GET",
             headers: createCatalogHeaders(request.apiType, key.apiKey, config.api?.headers),
-            signal: window.signal,
+            signal,
           });
-          if (window.signal.aborted) {
-            await cancelBody(response, window.signal);
-            window.signal.throwIfAborted();
+          if (signal.aborted) {
+            await cancelBody(response, signal);
+            signal.throwIfAborted();
           }
           if (response.status === 429) window.extend(readRateLimitHint(response.headers).delayMs);
           if (response.status === 401 || response.status === 403) {
@@ -124,7 +131,7 @@ export function createProviderCatalogClient(
           try {
             payload = await response.json();
           } catch (error) {
-            window.signal.throwIfAborted();
+            signal.throwIfAborted();
             // 代理/错误 API 地址可能返回 HTTP 200 HTML；JSON.parse 错误会夹带
             // 响应正文，统一转成可操作的协议诊断，不能把页面内容写入生产日志。
             if (error instanceof SyntaxError)
@@ -133,8 +140,8 @@ export function createProviderCatalogClient(
               );
             throw error;
           }
-          window.signal.throwIfAborted();
-          return { models: parseRemoteModelIds(payload) };
+          signal.throwIfAborted();
+          return parseRemoteModelCatalog(payload, request.apiType);
         }
         throw new Error(
           lastAuthStatus
@@ -242,7 +249,10 @@ function createCatalogHeaders(
   return headers;
 }
 
-function parseRemoteModelIds(payload: unknown): readonly string[] {
+function parseRemoteModelCatalog(
+  payload: unknown,
+  apiType: ReturnType<typeof resolveCatalogRequest>["apiType"],
+): ProviderRemoteModelCatalog {
   if (!payload || typeof payload !== "object") throw new Error("模型目录响应格式无效");
   const record = payload as Record<string, unknown>;
   const items = Array.isArray(record.data)
@@ -251,11 +261,43 @@ function parseRemoteModelIds(payload: unknown): readonly string[] {
       ? record.models
       : null;
   if (!items) throw new Error("模型目录响应缺少模型列表");
-  const ids = items.flatMap((item) => {
-    if (typeof item === "string") return item.trim() ? [item.trim()] : [];
-    if (!item || typeof item !== "object") return [];
-    const id = (item as Record<string, unknown>).id;
-    return typeof id === "string" && id.trim() ? [id.trim()] : [];
-  });
-  return Object.freeze([...new Set(ids)]);
+  const ids = new Set<string>();
+  const limits = new Map<string, number>();
+  for (const item of items) {
+    const model = item && typeof item === "object" ? (item as Record<string, unknown>) : undefined;
+    const idValue = typeof item === "string" ? item : model?.id;
+    const id = typeof idValue === "string" ? idValue.trim() : "";
+    if (!id) continue;
+    ids.add(id);
+    if (!model) continue;
+    const route = model.top_provider as Record<string, unknown> | undefined;
+    const field =
+      apiType === "anthropic-messages"
+        ? "max_tokens"
+        : apiType === "openai-responses"
+          ? "max_output_tokens"
+          : "max_completion_tokens";
+    // context_length 是输入/总窗口，不能当生成上限。网关同时公开模型和路由时遵守较紧的限制。
+    const chatFallback =
+      apiType === "openai-chat-completions" &&
+      model[field] === undefined &&
+      route?.[field] === undefined
+        ? model.max_tokens
+        : undefined;
+    const candidates = [
+      limits.get(id),
+      model.maximum_output_length,
+      model[field],
+      route?.[field],
+      chatFallback,
+    ].filter(
+      (value): value is number =>
+        typeof value === "number" && Number.isSafeInteger(value) && value > 0,
+    );
+    if (candidates.length) limits.set(id, Math.min(...candidates));
+  }
+  return {
+    models: Object.freeze([...ids]),
+    ...(limits.size ? { outputTokenLimits: Object.freeze(Object.fromEntries(limits)) } : {}),
+  };
 }

@@ -211,7 +211,11 @@ export interface LCodeApp extends LCodeAppWorkflow {
   }>;
   testModelConnectivity(
     input: { selection: ModelSelection; mode?: "temporary" },
-    options?: { abortSignal?: AbortSignal; traceContext?: TraceContext },
+    options?: {
+      abortSignal?: AbortSignal;
+      traceContext?: TraceContext;
+      outputTokenProbe?: import("@lcode/contracts").OutputTokenProbeAttempt;
+    },
   ): Promise<void>;
   resume(options?: ResumeOptions): Promise<ResumeSessionResult>;
   sendInput(input: PromptInput, options?: SendInputOptions): Promise<SendInputResult>;

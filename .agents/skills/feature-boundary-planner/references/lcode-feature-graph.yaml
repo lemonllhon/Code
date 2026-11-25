@@ -1214,6 +1214,7 @@ nodes:
       - 并发检测
       - 搜索模型
       - 删除失效模型
+      - 输出 Token 限额探测
     codeSeeds:
       - file: packages/ui/src/settings/model-provider-section/SyncModelsDialog.tsx
         symbol: SyncModelsDialog
@@ -1229,6 +1230,8 @@ nodes:
         symbol: withModelPrivacy
       - file: packages/ui/src/hooks/useModelProviders.ts
         symbol: useModelProviders
+      - file: packages/ui/src/settings/model-provider-section/ModelOutputTokenDiscoveryControl.tsx
+        symbol: ModelOutputTokenDiscoveryControl
     invariants:
       - "Settings writes stay with the Local Host Provider Settings owner, not the active remote workspace."
       - "Temporary connectivity probes do not publish models; only successful results enter the existing provider mutation queue."

@@ -11,6 +11,14 @@ import type {
   ModelStreamRecoveryStatus,
 } from "./index.js";
 
+export interface OutputTokenProbeAttempt {
+  readonly candidate: number;
+  /** 同次搜索的临时绑定身份，避免配置换代后混用两条出站路由的结果。 */
+  readonly route?: { identity?: string; invalidated?: true };
+  /** 由出站映射写入，供同一次探测确认参数拒绝。 */
+  field?: "max_tokens" | "max_completion_tokens" | "max_output_tokens";
+}
+
 /**
  * Runtime 与 Adapter 之间的调用级执行信息。
  *
@@ -25,6 +33,7 @@ export interface ModelInvocationContext {
   modelRequestSessionType?: ModelRequestSessionType;
   /** 重试预算档位；runtime 按 taskType 决定，adapter 据此放宽瞬态失败的放弃条件。 */
   modelRetryBudget?: ModelRetryBudget;
+  outputTokenProbe?: OutputTokenProbeAttempt;
   /** 准入端口；runtime 从 deps 带入，adapter 每次尝试先 acquire。 */
   modelRequestAdmission?: ModelRequestAdmission;
   /** 用户已请求安全切换时，让 Adapter 在下一次旧模型重试前把控制权交回 Core。 */

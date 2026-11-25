@@ -458,6 +458,8 @@ export interface RuntimeModelFactoryInput {
   selection: ModelSelection;
   /** 只绑定到本次创建的 Model，不进入公共 ModelRequest 或 Session 持久化。 */
   requestDependencies?: ModelRequestDependencies;
+  /** 只供临时的输出预算探测创建一次性 Model。 */
+  outputTokenProbe?: import("@lcode/contracts").OutputTokenProbeAttempt;
 }
 
 export type RuntimeModelFactory = (input: RuntimeModelFactoryInput) => Model;

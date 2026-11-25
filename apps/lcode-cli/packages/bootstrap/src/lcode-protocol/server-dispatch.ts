@@ -326,7 +326,9 @@ export async function dispatchRequest(host: ProtocolDispatchHost, request: LCode
     case lcodeProtocolMethods.workspaceCancelGenerateText:
       return cancelWorkspaceGenerateText(host, request.params);
     case lcodeProtocolMethods.providerTestModelConnectivity:
-      return await testProviderModelConnectivity(host.context, request.params);
+      return await withWorkspaceGenerateTextSignal(host, request, (signal) =>
+        testProviderModelConnectivity(host.context, request.params, signal),
+      );
     case lcodeProtocolMethods.mcpList:
       return await listMcpServers(host.context, request.params);
     case lcodeProtocolMethods.pluginsList:

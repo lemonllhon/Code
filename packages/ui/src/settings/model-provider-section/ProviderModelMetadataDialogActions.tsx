@@ -30,12 +30,15 @@ export function ModelConfigRestoreButton({
 export function ModelConfigDraftFeedback({
   error,
   matched,
+  reserved,
 }: {
   error?: string | null;
   matched?: boolean;
+  reserved?: boolean;
 }) {
   const { intl } = useLCodeIntl();
-  if (!error && !matched) return null;
+  // 模型 ID 失焦会异步显示匹配反馈。预留反馈高度，避免指针按下和抬起之间按钮移位。
+  if (!error && !matched) return reserved ? <div className="min-h-10" aria-hidden="true" /> : null;
   const Icon = error ? CircleAlertIcon : CheckCircle2Icon;
   return (
     <div

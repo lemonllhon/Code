@@ -104,7 +104,10 @@ export {
 // continuous 与 replayable 共用归因 schema，包含安全路由状态及重试预算事实。
 import { errorAttributionSchema } from "../lcode-protocol-v4/snapshot.js";
 import { modelSelectionSchema } from "../model-selection.js";
-import { MODEL_CONNECTIVITY_ERROR_CODES } from "../model-provider-types.js";
+import {
+  MAX_OUTPUT_TOKEN_PROBE_CANDIDATE,
+  MODEL_CONNECTIVITY_ERROR_CODES,
+} from "../model-provider-types.js";
 import { completeModelPropertiesDataSchema, modelConfigDataSchema } from "../model-config.js";
 import { accountProviderUnavailableReasonSchema } from "../account-provider-state.js";
 import { modelExecutionSchema } from "../model-execution.js";
@@ -2380,10 +2383,25 @@ export const lcodeProviderTestModelConnectivityParamsSchema = z
     workspace: lcodeWorkspaceRefSchema,
     selection: modelSelectionSchema,
     mode: z.literal("temporary").optional(),
+    measureOutputTokens: z.literal(true).optional(),
+    operationId: nonEmptyString.optional(),
   })
   .strict();
+const modelOutputTokenDiscoverySchema = z.discriminatedUnion("source", [
+  z.strictObject({ source: z.literal("unknown") }),
+  z.strictObject({ source: z.literal("catalog"), maxOutputTokens: z.int().positive() }),
+  z
+    .strictObject({
+      source: z.literal("measured"),
+      acceptedThrough: z.int().positive().max(MAX_OUTPUT_TOKEN_PROBE_CANDIDATE),
+      rejectedAt: z.int().positive().max(MAX_OUTPUT_TOKEN_PROBE_CANDIDATE).optional(),
+    })
+    .refine((value) => value.rejectedAt === undefined || value.rejectedAt > value.acceptedThrough),
+]);
 export const lcodeProviderTestModelConnectivityResultSchema = z.discriminatedUnion("success", [
-  z.object({ success: z.literal(true) }).strict(),
+  z
+    .object({ success: z.literal(true), outputTokens: modelOutputTokenDiscoverySchema.optional() })
+    .strict(),
   z
     .object({
       success: z.literal(false),

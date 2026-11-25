@@ -4,6 +4,7 @@ import type {
   JsonValue,
   ModelOptionValues,
 } from "@lcode/model-option-map";
+import { getCurrentModelInvocationContext, type OutputTokenProbeAttempt } from "@lcode/contracts";
 
 type ProviderFetch = typeof globalThis.fetch;
 
@@ -16,13 +17,26 @@ export function createModelRequestBodyFetch(input: {
   readonly fetch: ProviderFetch;
   readonly optionMap?: { maps: CompiledModelOptionMaps; values: ModelOptionValues };
   readonly explicitResponsesMessageType: boolean;
+  readonly outputTokenFields?: readonly NonNullable<OutputTokenProbeAttempt["field"]>[];
 }): ProviderFetch {
   return async (request, init) => {
+    const probe = getCurrentModelInvocationContext()?.outputTokenProbe;
     const bodyText = await readRequestBody(request, init);
-    if (bodyText === undefined) return input.fetch(request, init);
+    if (bodyText === undefined) {
+      if (probe) throw new Error("Output token probe requires a mapped request body");
+      return input.fetch(request, init);
+    }
     const body = parseJsonObject(bodyText);
     const mapped = input.optionMap?.maps.apply(body, input.optionMap.values) ?? body;
     const outgoing = input.explicitResponsesMessageType ? addResponsesMessageTypes(mapped) : mapped;
+    if (probe) {
+      const fields = input.outputTokenFields?.filter((key) => Object.hasOwn(outgoing, key));
+      const field = fields?.[0];
+      // 配置映射可以删字段或改写上限，只有实际出站值才是本候选的证据。
+      if (fields?.length !== 1 || !field || outgoing[field] !== probe.candidate)
+        throw new Error("Output token probe candidate does not match the mapped request body");
+      probe.field = field;
+    }
     if (input.capture) input.capture.body = outgoing;
     const outgoingBody = JSON.stringify(outgoing);
     if (request instanceof Request) {

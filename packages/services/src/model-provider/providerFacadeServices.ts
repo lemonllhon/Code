@@ -27,6 +27,8 @@ import {
 } from "./providerCatalogClient.js";
 import type { ProviderApiKeyProbeProgress } from "./providerApiKeyProbe.js";
 import { compactProviderSettingsView } from "./providerSettingsCompactView.js";
+import { createProviderOutputTokenDiscovery } from "./providerOutputTokenDiscovery.js";
+import { providerConnectivityUnavailable } from "./providerSettingsConnectivity.js";
 import { isApiKeyAccess, resolveApiKeyAccessKeys } from "@lcode/provider";
 
 export type {
@@ -127,12 +129,15 @@ export interface ProviderSettingsConnectivityTestInput {
   readonly providerId: ProviderId;
   readonly modelId: ModelId;
   readonly mode?: "temporary";
+  readonly outputTokens?: "catalog" | "measure" | "cancel";
+  readonly outputTokenOperationId?: string;
 }
 
 type ProviderSettingsConnectivityRequest = ProviderSettingsConnectivityTestInput;
 
 export type ProviderSettingsConnectivityTester = (
   input: ProviderSettingsConnectivityTestInput,
+  signal?: AbortSignal,
 ) => Promise<ModelConnectivityResult>;
 
 export interface IModelSelectionService {
@@ -167,6 +172,7 @@ export function createProviderSettingsService(
   const probeListeners = new Set<(event: ProviderApiKeyProbeEvent) => void>();
   let disposed = false;
   const proxyChecks = new Map<string | symbol, AbortController>();
+  const outputTokens = createProviderOutputTokenDiscovery(facade, catalogClient, testConnectivity);
   return {
     async importProxyProfiles(text) {
       await ensureReady();
@@ -293,45 +299,27 @@ export function createProviderSettingsService(
       );
     },
     testModelConnectivity: async (input) => {
+      if (input.outputTokens === "cancel") return outputTokens.cancel(input);
+      if (input.outputTokens === "measure")
+        return outputTokens.measure(input, async () => {
+          await ensureReady();
+          await facade.waitForProviderOperations(input.providerId);
+          return facade.getView();
+        });
       await ensureReady();
-      if (!testConnectivity) {
+      if (!testConnectivity && input.outputTokens !== "catalog") {
         throw new Error("当前 Environment 未装配模型连通性测试能力");
       }
       await facade.waitForProviderOperations(input.providerId);
-      // 禁用对象仍存在于配置视图，但不进入执行 Registry；不能把未发布误报成配置丢失。
-      // 只消费操作完成后的公共资格，不另查 Key、权益，也不替代目标 Environment 最终校验。
-      // 临时检测不能依赖由已发布模型反推的 provider.executable，否则空/全禁用列表永远无法检测。
-      const provider = facade
-        .getView()
-        .providers.find((item) => item.providerId === input.providerId);
-      const model = provider?.models.find((item) => item.modelId === input.modelId);
-      const unavailable =
-        !provider || !provider.enabled
-          ? "provider-unavailable"
-          : input.mode === "temporary"
-            ? provider.issues.length > 0
-              ? "provider-unavailable"
-              : undefined
-            : !model || !model.enabled || model.issues.length > 0
-              ? "model-unavailable"
-              : !provider.executable
-                ? "provider-unavailable"
-                : !model.executable
-                  ? "model-unavailable"
-                  : undefined;
-      if (unavailable) {
-        return {
-          success: false,
-          error: {
-            code: unavailable,
-            message:
-              unavailable === "provider-unavailable"
-                ? "This provider is currently unavailable for connectivity testing."
-                : "This model is currently unavailable for connectivity testing.",
-          },
-        };
-      }
-      return testConnectivity({
+      const view = facade.getView();
+      if (input.outputTokens === "catalog") return outputTokens.read(input, view);
+      const unavailable = providerConnectivityUnavailable(
+        view.providers.find((item) => item.providerId === input.providerId),
+        input.modelId,
+        input.mode === "temporary",
+      );
+      if (unavailable) return unavailable;
+      return testConnectivity!({
         workspacePath: input.workspacePath,
         ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
         providerId: input.providerId,
@@ -397,6 +385,7 @@ export function createProviderSettingsService(
     },
     dispose: () => {
       disposed = true;
+      outputTokens.dispose();
       if (!providedCatalogClient) catalogClient.dispose?.();
       for (const controller of proxyChecks.values()) controller.abort();
       proxyChecks.clear();

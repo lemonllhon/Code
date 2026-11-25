@@ -2,7 +2,7 @@ import { createSessionId } from "@lcode/contracts";
 import { requestSessionRuntimePreferences } from "./runtime-preferences.js";
 /* eslint-disable max-lines -- workspace 模型协议与兼容请求处理仍集中在本文件。 */
 import { createInMemorySessionEventStore } from "@lcode/adapters/storage";
-import type { ModelSelection } from "@lcode/contracts";
+import type { ModelSelection, OutputTokenProbeAttempt } from "@lcode/contracts";
 import {
   lcodeProviderTestModelConnectivityParamsSchema,
   lcodeWorkspaceReadPresentationParamsSchema,
@@ -20,6 +20,7 @@ import {
 import { runSessionModelConfigMutation } from "../lcode-protocol-v4/model-config-mutation.js";
 import { createProviderRuntimeHeadersPort } from "./provider-runtime-headers.js";
 import { classifyModelConnectivityFailure } from "./connectivity-failure.js";
+import { classifyOutputTokenRejection, measureOutputTokenRange } from "./output-token-probe.js";
 import { originWorkspaceRef } from "./workspace.js";
 import { createProjectEnvironmentOverlayResolver } from "./project-environment-overlay.js";
 import { createSessionPromptPolicyReader } from "./workspace-prompt-policy.js";
@@ -64,6 +65,34 @@ export async function testProviderModelConnectivity(
       version: context.deps.version,
     }));
   try {
+    if (params.measureOutputTokens) {
+      const signal = AbortSignal.any([
+        AbortSignal.timeout(25_000),
+        ...(abortSignal ? [abortSignal] : []),
+      ]);
+      const route: NonNullable<OutputTokenProbeAttempt["route"]> = {};
+      const outputTokens = await measureOutputTokenRange(async (candidate) => {
+        const outputTokenProbe: OutputTokenProbeAttempt = { candidate, route };
+        try {
+          await app.testModelConnectivity(
+            { selection: params.selection as ModelSelection, mode: "temporary" },
+            {
+              abortSignal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
+              outputTokenProbe,
+            },
+          );
+          return outputTokenProbe.field ? "accepted" : "unknown";
+        } catch (error) {
+          return signal.aborted
+            ? "unknown"
+            : classifyOutputTokenRejection(error, outputTokenProbe.field);
+        }
+      }, signal);
+      return {
+        success: true,
+        outputTokens: route.invalidated ? { source: "unknown" } : outputTokens,
+      };
+    }
     await app.testModelConnectivity(
       {
         selection: params.selection as ModelSelection,

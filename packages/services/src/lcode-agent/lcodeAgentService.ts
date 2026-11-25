@@ -4682,16 +4682,39 @@ export function createLCodeAgentService(
         reason: "provider_test_model_connectivity",
         workspace: params,
       });
-      return client.request(
-        lcodeProtocolMethods.providerTestModelConnectivity,
-        {
-          workspace: buildWorkspaceRef(params),
-          selection: params.selection,
-          ...(params.mode ? { mode: params.mode } : {}),
-        },
-        lcodeProviderTestModelConnectivityResultSchema,
-        { signal: params.signal },
-      );
+      params.signal?.throwIfAborted();
+      const operationId = params.measureOutputTokens && params.signal ? randomUUID() : undefined;
+      const cancel = () => {
+        if (operationId)
+          void client
+            .request(
+              lcodeProtocolMethods.workspaceCancelGenerateText,
+              { operationId },
+              lcodeWorkspaceCancelGenerateTextResultSchema,
+              { timeoutMs: 5_000 },
+            )
+            .catch(() => undefined);
+      };
+      if (operationId) params.signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        return await client.request(
+          lcodeProtocolMethods.providerTestModelConnectivity,
+          {
+            workspace: buildWorkspaceRef(params),
+            selection: params.selection,
+            ...(params.mode ? { mode: params.mode } : {}),
+            ...(params.measureOutputTokens ? { measureOutputTokens: true } : {}),
+            ...(operationId ? { operationId } : {}),
+          },
+          lcodeProviderTestModelConnectivityResultSchema,
+          {
+            signal: params.signal,
+            ...(params.measureOutputTokens ? { timeoutAffectsRuntimeHealth: false } : {}),
+          },
+        );
+      } finally {
+        params.signal?.removeEventListener("abort", cancel);
+      }
     },
 
     async sendPrompt(params: LCodeAgentSendPromptParams) {

@@ -109,6 +109,9 @@ export function createSessionModelFacade(
           abortSignal: options?.abortSignal,
           traceContext: options?.traceContext ?? deps.traceContext,
           ...(temporary ? { rawModelFactory: deps.temporaryModelFactory } : {}),
+          ...(temporary && options?.outputTokenProbe
+            ? { outputTokenProbe: options.outputTokenProbe }
+            : {}),
         },
       );
     },

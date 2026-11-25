@@ -43,6 +43,7 @@ export function createRuntimeModel(
           branchGeneration: runtime.branchGeneration,
         })),
       requestDependencies: input.requestDependencies,
+      outputTokenProbe: input.outputTokenProbe,
     }),
   );
 }
@@ -64,9 +65,12 @@ function withRuntimeInvocationLayer(runtime: AgentRuntimeInternal, model: Model)
       ? {}
       : { modelRequestAdmission: runtime.modelRequestAdmission }),
   };
-  return withModelInvocationContext(model, () =>
-    getCurrentModelInvocationContext()?.modelCall?.operation === "context_compaction" &&
-    getCurrentModelInvocationContext()?.modelCall?.attributes?.backgroundCandidate === true
+  return withModelInvocationContext(model, () => {
+    const current = getCurrentModelInvocationContext();
+    if (current?.outputTokenProbe)
+      return { ...layer, modelRetryBudget: ModelRetryBudget.SingleAttempt };
+    return current?.modelCall?.operation === "context_compaction" &&
+      current.modelCall.attributes?.backgroundCandidate === true
       ? {
           ...layer,
           modelRetryBudget: ModelRetryBudget.SingleAttempt,
@@ -74,8 +78,8 @@ function withRuntimeInvocationLayer(runtime: AgentRuntimeInternal, model: Model)
             ? { modelRequestAdmission: idleCompactAdmission(runtime.modelRequestAdmission) }
             : {}),
         }
-      : layer,
-  );
+      : layer;
+  });
 }
 
 export function withModelInvocationContext(

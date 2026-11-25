@@ -96,3 +96,83 @@ test(
     }
   },
 );
+
+test(
+  "model settings fill the declared limit and show a measured bracket on desktop and mobile",
+  { timeout: 100_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      await t.test(`${width}px`, async () => {
+        const page = await browser.newPage({ viewport: { width, height: 844 } });
+        page.setDefaultTimeout(15_000);
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        try {
+          await page.goto(
+            `http://127.0.0.1:${port}/test/fixtures/model-provider-settings.html?outputTokenDiscovery=1`,
+          );
+          await page
+            .getByText("local-only", { exact: true })
+            .locator("../..")
+            .getByRole("button", { name: "编辑模型" })
+            .click();
+          const existing = page.getByRole("dialog");
+          await existing.getByText(/目录声明.*131,?072/).waitFor();
+          assert.equal(
+            await existing.getByRole("textbox", { name: "最大输出 Token" }).inputValue(),
+            "4096",
+          );
+          await existing.getByRole("button", { name: "实测范围" }).click();
+          await existing.getByText(/实测接受.*8,?192.*拒绝.*9,?216/).waitFor();
+          assert.equal(
+            await existing.getByRole("textbox", { name: "最大输出 Token" }).inputValue(),
+            "4096",
+          );
+          await page.keyboard.press("Escape");
+          await existing.waitFor({ state: "detached" });
+
+          await page.getByTestId("model-provider-add-model-button").click();
+          const editor = page.getByTestId("model-provider-add-model-dialog");
+          await editor.locator('input[type="text"]').first().fill("remote-a");
+          await editor.getByText(/目录声明.*131,?072/).waitFor();
+          const output = editor.getByRole("textbox", { name: "最大输出 Token" });
+          assert.equal(await output.inputValue(), "131072");
+          await editor.locator('input[type="text"]').first().fill("remote-b");
+          await editor.getByText("目录未提供输出上限").waitFor();
+          await editor.getByRole("button", { name: "实测范围" }).click();
+          await editor
+            .getByText(/实测接受.*8,?192.*拒绝.*9,?216/)
+            .waitFor({ timeout: 5_000 })
+            .catch(async (error) => {
+              t.diagnostic(
+                JSON.stringify({
+                  status: await editor.getByRole("status").allTextContents(),
+                  errors,
+                }),
+              );
+              throw error;
+            });
+          await editor.getByRole("button", { name: "采用此值" }).click();
+          assert.equal(await output.inputValue(), "8192");
+          await editor.getByRole("button", { name: "保存", exact: true }).click();
+          await editor.waitFor({ state: "detached" });
+          await page.waitForFunction(() => {
+            const value = document.querySelector(
+              '[data-testid="fixture-configuration"]',
+            )?.textContent;
+            return (
+              value &&
+              JSON.parse(value).models.some(
+                (model) => model.id === "remote-b" && model.maxOutputTokens === 8192,
+              )
+            );
+          });
+          assert.deepEqual(errors, []);
+        } finally {
+          await page.close();
+        }
+      });
+    }
+  },
+);

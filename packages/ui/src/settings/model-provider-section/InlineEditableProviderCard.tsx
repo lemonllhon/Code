@@ -695,7 +695,7 @@ export function InlineEditableProviderCard({
       // 连接测试曾把 Renderer 模型快照交给外层重新保存，绕过了模型草稿的
       // revision 边界。现在只 flush 本卡片唯一的 Provider 草稿；Service 会等待同一 Provider
       // 操作队列和 Registry 刷新完成，再按正式 providerId/modelId 创建 Model。
-      await commitPendingDraft("connectivity-test");
+      if (!options?.outputTokens) await commitPendingDraft("connectivity-test");
       return onTestModel(provider.providerId, model, options);
     },
     [commitPendingDraft, onTestModel, provider.providerId],

@@ -47,6 +47,40 @@ test("model catalog falls through to the next key on authentication failure", as
   assert.deepEqual(authorizations, ["Bearer bad", "Bearer good"]);
 });
 
+for (const [type, expected] of [
+  ["openai-chat-completions", 131072],
+  ["openai-responses", 64000],
+  ["anthropic-messages", 48000],
+] as const) {
+  test(`${type} catalog retains output limits for the exact model and active protocol`, async () => {
+    const client = createProviderCatalogClient(async () =>
+      Response.json({
+        data: [
+          {
+            id: "matched",
+            context_length: 1000000,
+            max_input_tokens: 800000,
+            maximum_output_length: 192000,
+            max_output_tokens: 64000,
+            max_tokens: 48000,
+            top_provider: { max_completion_tokens: 131072 },
+          },
+          { id: "input-only", context_length: 200000 },
+          { id: "invalid", maximum_output_length: -1 },
+        ],
+      }),
+    );
+    try {
+      assert.deepEqual(await client.listModels({ ...config, api: { ...config.api, type } }), {
+        models: ["matched", "input-only", "invalid"],
+        outputTokenLimits: { matched: expected },
+      });
+    } finally {
+      await client.disposeAndWait?.();
+    }
+  });
+}
+
 test("api key probe distinguishes invalid credentials from provider errors", async () => {
   const client = createProviderCatalogClient(async (_input, init) => {
     const authorization = new Headers(init?.headers).get("authorization") ?? "";

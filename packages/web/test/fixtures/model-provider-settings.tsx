@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { IServiceAccessor } from "@lcode/services";
-import type { Locale } from "@lcode/shared";
+import type { Locale, ModelConnectivityResult } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { useModelProviders } from "@/hooks/useModelProviders.js";
@@ -16,7 +16,25 @@ import { fixture, PROVIDER_ID, STORAGE_KEY } from "./model-provider-settings-ser
 import "@lcode/ui/styles.css";
 
 // 只装配这张真实设置卡消费的服务；不启动 Host、Agent 或账号服务。
-const services = { providerSettingsService: fixture.service } as IServiceAccessor;
+const services = {
+  providerSettingsService: {
+    ...fixture.service,
+    async testModelConnectivity(input): Promise<ModelConnectivityResult> {
+      if (!input.outputTokens) return fixture.service.testModelConnectivity(input);
+      const discovery = new URLSearchParams(globalThis.location.search).has("outputTokenDiscovery");
+      if (!discovery) return { success: true, outputTokens: { source: "unknown" } };
+      return {
+        success: true,
+        outputTokens:
+          input.outputTokens === "measure"
+            ? { source: "measured", acceptedThrough: 8192, rejectedAt: 9216 }
+            : input.modelId === "remote-a" || input.modelId === "local-only"
+              ? { source: "catalog", maxOutputTokens: 131072 }
+              : { source: "unknown" },
+      };
+    },
+  },
+} as IServiceAccessor;
 
 function FixturePage({
   locale,

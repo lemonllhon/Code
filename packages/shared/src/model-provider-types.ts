@@ -74,9 +74,16 @@ export const MODEL_CONNECTIVITY_ERROR_CODES = [
   "model-not-found",
 ] as const;
 
+export const MAX_OUTPUT_TOKEN_PROBE_CANDIDATE = 1_048_576;
+
+export type ModelOutputTokenDiscovery =
+  | { readonly source: "catalog"; readonly maxOutputTokens: number }
+  | { readonly source: "measured"; readonly acceptedThrough: number; readonly rejectedAt?: number }
+  | { readonly source: "unknown" };
+
 /** 一个正式 Model 执行链的连通性测试结果。 */
 export type ModelConnectivityResult =
-  | { readonly success: true }
+  | { readonly success: true; readonly outputTokens?: ModelOutputTokenDiscovery }
   | {
       readonly success: false;
       readonly error: {

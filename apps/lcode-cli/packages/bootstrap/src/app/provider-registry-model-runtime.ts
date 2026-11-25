@@ -2,6 +2,10 @@ import type { AiSdkModelAdapter } from "@lcode/adapters/model";
 import type { Model } from "@lcode/contracts";
 import type { AgentRuntimeDeps } from "@lcode/core";
 import {
+  ModelConfig,
+  createRegistryModelConfig,
+  isApiKeyAccess,
+  resolveApiKeyAccessKeys,
   type ModelSelection,
   type ModelSelectionValidation,
   type Provider,
@@ -9,6 +13,8 @@ import {
   type ProviderRegistryView,
   type TemporaryModelResolution,
 } from "@lcode/provider";
+import { MAX_OUTPUT_TOKEN_PROBE_CANDIDATE } from "@lcode/shared";
+import { isGptImageModelId } from "@lcode/shared/model-config";
 import { createRegistrySelectionProtocolError } from "./provider-registry-selection.js";
 
 export type RuntimeModelFactory = NonNullable<AgentRuntimeDeps["modelFactory"]>;
@@ -74,9 +80,51 @@ export class ApiProviderModelRuntime {
     const resolved = this.#registry.resolveTemporaryModel?.(target.selection);
     if (!resolved) throw new Error("当前 Environment 未提供临时 Model 解析能力");
     const speed = resolved.model.config.optionSpecs.speed?.values[0];
+    let model = resolved.model;
+    const probe = target.outputTokenProbe;
+    const candidate = probe?.candidate;
+    if (candidate !== undefined) {
+      const access = resolved.provider.config.access;
+      if (
+        !Number.isSafeInteger(candidate) ||
+        candidate < 1 ||
+        candidate > MAX_OUTPUT_TOKEN_PROBE_CANDIDATE ||
+        !isApiKeyAccess(access) ||
+        resolveApiKeyAccessKeys(access).filter((key) => key.enabled !== false).length !== 1 ||
+        model.config.properties.interactionProtocol === "ui-tars-text-actions" ||
+        isGptImageModelId(resolved.model.modelId)
+      )
+        throw new Error(
+          "Output token measurement requires one active API key and a bounded candidate",
+        );
+      const route = probe?.route;
+      if (route) {
+        const identity = JSON.stringify([
+          resolved.provider.providerId,
+          resolved.model.modelId,
+          resolved.providerSaveGeneration,
+          resolved.provider.config.api.type,
+          resolved.provider.config.api.baseUrl,
+          model.config.optionSpecs,
+        ]);
+        if (route.identity !== undefined && route.identity !== identity) {
+          route.invalidated = true;
+          throw new Error("Output token probe route changed");
+        }
+        route.identity = identity;
+      }
+      // 探测需要跨过原推荐上限。只叠加到本次临时 Model，正式 Registry 与映射仍沿原链路。
+      const merged = createRegistryModelConfig(
+        model.config.overlay(
+          ModelConfig.fromData({ optionSpecs: { maxOutputTokens: { max: candidate } } }),
+        ),
+      );
+      if (!merged.ok) throw new Error("Output token probe model configuration is incomplete");
+      model = { ...model, config: merged.config };
+    }
     return this.#createRegistryModel(
       resolved.provider,
-      resolved.model,
+      model,
       {
         ...target,
         selection: {

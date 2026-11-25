@@ -1,4 +1,8 @@
-import { ModelErrorCode, ModelFailureReason as ModelFailureReasonValue } from "@lcode/contracts";
+import {
+  getCurrentModelInvocationContext,
+  ModelErrorCode,
+  ModelFailureReason as ModelFailureReasonValue,
+} from "@lcode/contracts";
 import { resolveAnthropicRequestMetadataUserId } from "./anthropic-request-metadata.js";
 import { type AttemptAdmission } from "./request-admission.js";
 import { RetryYieldBeforeInvocationError } from "./runner-failover-yield.js";
@@ -53,11 +57,14 @@ export async function prepareStreamAttempt(
     "adapter_prepare",
     state.statusContext.requestId,
   );
-  const anthropicMetadataUserId = await resolveAnthropicRequestMetadataUserId({
-    env: input.env,
-    providerKind: state.resolved.providerKind,
-    sessionId: state.statusContext.sessionId,
-  });
+  const isOutputTokenProbe = Boolean(getCurrentModelInvocationContext()?.outputTokenProbe);
+  const anthropicMetadataUserId = isOutputTokenProbe
+    ? undefined
+    : await resolveAnthropicRequestMetadataUserId({
+        env: input.env,
+        providerKind: state.resolved.providerKind,
+        sessionId: state.statusContext.sessionId,
+      });
   state.options = createStreamTextOptions({
     anthropicMetadataUserId,
     env: input.env,
@@ -120,7 +127,12 @@ export async function prepareStreamAttempt(
       type: "model_request_started",
     },
   });
-  const streamResult = invokeObservedModel(state, () => input.runtime.streamText(state.options!));
+  // 探测会主动触发预期的范围拒绝，由 Runner 记录脱敏事实，避免 SDK 再打印原始错误。
+  const streamResult = invokeObservedModel(state, () =>
+    input.runtime.streamText(
+      isOutputTokenProbe ? { ...state.options!, onError: () => {} } : state.options!,
+    ),
+  );
   state.result = streamResult;
   state.streamIterator = streamResult.fullStream[Symbol.asyncIterator]();
 }

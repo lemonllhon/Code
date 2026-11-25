@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { ProviderSettingsFormModel } from "@/lib/providerSettingsFormTypes.js";
 import type { ModelConnectivityResult } from "@lcode/shared";
+import type { ModelConnectivityOptions } from "@/hooks/useModelProviders.js";
 import { Loader2Icon, Trash2, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { ModelInputCapabilityBadge } from "@/components/ModelInputCapabilityBadge.js";
@@ -43,7 +44,7 @@ export function ModelRowInput({
   settingsRevision?: number;
   onDelete?: () => void;
   onEnabledChange?: (enabled: boolean) => void;
-  onTest?: (model: string) => Promise<ModelConnectivityResult>;
+  onTest?: (model: string, options?: ModelConnectivityOptions) => Promise<ModelConnectivityResult>;
 }) {
   const { intl, locale } = useLCodeIntl();
   const { showFeedback } = useProviderDetailFeedback();
@@ -307,6 +308,10 @@ export function ModelRowInput({
           inheritedConfig={editor.inheritedConfig}
           onOpenChange={handleMetadataDialogOpenChange}
           onDraftChange={updateDraft}
+          onLookupOutputTokens={
+            providerEnabled && providerAccess?.type === "api-key" ? onTest : undefined
+          }
+          outputTokenScopeRevision={settingsRevision}
           onCommit={handleMetadataDialogCommit}
           saving={metadataSaving}
           modelConfigResolutionPending={editor.pending}

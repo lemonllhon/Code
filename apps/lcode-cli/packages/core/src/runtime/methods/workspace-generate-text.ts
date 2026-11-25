@@ -14,6 +14,7 @@ import type {
   SessionEvent,
   TraceContext,
 } from "../deps.js";
+import type { OutputTokenProbeAttempt } from "@lcode/contracts";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RuntimeModelFactory } from "../types.js";
 import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-headers.js";
@@ -29,6 +30,7 @@ const WORKSPACE_GENERATE_TEXT_TIMEOUT_MS = 60_000;
 // 探测请求使用固定最小 prompt，避免多余推理开销；不可改写角色、文本或混入会话历史。
 const CONNECTIVITY_PROBE_SYSTEM = "You are LCode connectivity probe.";
 const CONNECTIVITY_PROBE_USER = "hi";
+const OUTPUT_TOKEN_PROBE_USER = "Reply with OK.";
 const GIT_COMMIT_MESSAGE_QUERY_SOURCE = "git_commit_message";
 const WORKTREE_TASK_NAME_QUERY_SOURCE = "worktree_task_name";
 
@@ -59,6 +61,7 @@ export interface ModelConnectivityTestOptions {
   traceContext?: TraceContext;
   /** 仅当前调用的已授权临时模型工厂，不覆盖 Runtime 共享 Factory。 */
   rawModelFactory?: RuntimeModelFactory;
+  outputTokenProbe?: OutputTokenProbeAttempt;
 }
 
 export async function testModelConnectivity(
@@ -74,12 +77,17 @@ export async function testModelConnectivity(
     )),
     selection: input.selection,
     rawModelFactory: options?.rawModelFactory,
+    ...(options?.outputTokenProbe ? { outputTokenProbe: options.outputTokenProbe } : {}),
   });
   // 固定 1 Token 会被要求更高输出下限的接口拒绝，不能据此判定模型不可用。
   // 预算沿用正式执行链的模型配置上限；最低档位、最小提示和 deadline 控制探测开销。
   const model = baseModel.bind({
     ...auxiliaryModelOptions(baseModel),
-    maxOutputTokens: baseModel.optionSpecs.maxOutputTokens.max,
+    ...(options?.outputTokenProbe && baseModel.optionSpecs.speed?.values.includes("standard")
+      ? { speed: "standard" }
+      : {}),
+    maxOutputTokens:
+      options?.outputTokenProbe?.candidate ?? baseModel.optionSpecs.maxOutputTokens.max,
   });
   const traceContext = createChildTraceContext(options?.traceContext ?? this.rootTraceContext, {
     attributes: {
@@ -98,7 +106,10 @@ export async function testModelConnectivity(
     abortSignal,
     messages: [
       { role: "system", content: CONNECTIVITY_PROBE_SYSTEM },
-      { role: "user", content: CONNECTIVITY_PROBE_USER },
+      {
+        role: "user",
+        content: options?.outputTokenProbe ? OUTPUT_TOKEN_PROBE_USER : CONNECTIVITY_PROBE_USER,
+      },
     ],
   };
   let finished = false;
@@ -109,6 +120,7 @@ export async function testModelConnectivity(
       metadata: traceContextToLogContext(traceContext),
       modelRequestSessionType: "other",
       modelCall: { operation: "workspace_generate_text" },
+      ...(options?.outputTokenProbe ? { outputTokenProbe: options.outputTokenProbe } : {}),
       statusSink: this.createModelStatusSink(traceContext, []),
       traceContext,
       refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
@@ -130,6 +142,8 @@ export async function testModelConnectivity(
   );
   abortSignal.throwIfAborted();
   if (!finished) throw new Error("模型连通性测试流在 finish 事件前结束");
+  if (options?.outputTokenProbe?.field && (finishReason === "stop" || finishReason === "length"))
+    return;
   // Bug 原因：SDK 可在未解析出正文时仍发 finish，过去将这种空结果误报为检测成功。
   // 最小文字探测必须实际收到正文并正常完成，usage 和推理不能证明用户可获得回复。
   if (!receivedText) throw new Error("模型连通性测试未返回有效文本，请导出日志检查响应解析");

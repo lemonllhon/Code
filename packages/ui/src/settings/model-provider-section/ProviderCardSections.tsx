@@ -724,6 +724,10 @@ export function ProviderModelsSection({
           overrideFields={editor.overrides}
           onOpenChange={handleAddDialogOpenChange}
           onDraftChange={updateAddDraft}
+          onLookupOutputTokens={
+            providerEnabled && providerAccess?.type === "api-key" ? onTestModel : undefined
+          }
+          outputTokenScopeRevision={settingsRevision}
           onCommit={commitAddDraft}
           saving={addSaving}
           modelConfigResolutionPending={editor.pending}

@@ -102,6 +102,7 @@ export async function matrixFixture(
     modelId: string;
     config: ModelConfig;
     maxAcceptedOutputTokens: number;
+    outputTokenField?: "max_tokens" | "max_output_tokens" | "max_completion_tokens";
   },
 ) {
   const dir = await mkdtemp(join(tmpdir(), "lcode-global-wire-")),
@@ -135,15 +136,20 @@ export async function matrixFixture(
         apiKey: req.headers["x-api-key"] as string | undefined,
       });
       // 现场报错发生在网关校验出站预算时，夹具也在写入任何 SSE 之前返回 400。
+      const outputTokenField = extraModel?.outputTokenField ?? "max_completion_tokens";
       if (
         extraModel?.providerId === id &&
         json.model === extraModel.modelId &&
-        json.max_completion_tokens > extraModel.maxAcceptedOutputTokens
+        json[outputTokenField] > extraModel.maxAcceptedOutputTokens
       ) {
         res.writeHead(400, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
-            error: { message: "max_completion_tokens is outside the allowed range" },
+            ...(req.url!.endsWith("/messages") ? { type: "error" } : {}),
+            error: {
+              type: "invalid_request_error",
+              message: `${outputTokenField} is outside the allowed range`,
+            },
           }),
         );
         return;

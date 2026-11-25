@@ -39,6 +39,10 @@ import {
 
 import { ModelEditorAdvanced } from "@/settings/model-provider-section/ModelEditorAdvanced.js";
 import { ProviderModelInteractionProtocolSelect } from "@/settings/model-provider-section/ProviderModelInteractionProtocolSelect.js";
+import {
+  ModelOutputTokenDiscoveryControl,
+  type ModelOutputTokenLookup,
+} from "./ModelOutputTokenDiscoveryControl.js";
 
 function selectFocusedInputText(event: Pick<FocusEvent<HTMLInputElement>, "currentTarget">) {
   event.currentTarget.select();
@@ -63,6 +67,8 @@ export function ProviderModelMetadataDialog({
   saving = false,
   modelDefaultsLoaded = false,
   onModelIdBlur,
+  onLookupOutputTokens,
+  outputTokenScopeRevision = 0,
 }: {
   mode?: "add" | "edit";
   contentTestId?: string;
@@ -82,6 +88,8 @@ export function ProviderModelMetadataDialog({
   saving?: boolean;
   modelDefaultsLoaded?: boolean;
   onModelIdBlur?: () => void;
+  onLookupOutputTokens?: ModelOutputTokenLookup;
+  outputTokenScopeRevision?: number;
 }) {
   const { intl } = useLCodeIntl();
   const [validationAttempt, setValidationAttempt] = useState(0);
@@ -128,6 +136,10 @@ export function ProviderModelMetadataDialog({
     compositionActiveRef.current = false;
   };
   const maxOutputTokensInputDisabled = mode === "add" && !draft.idValue.trim();
+  const outputOverridden = overridden(
+    "maxOutputTokensValue",
+    personalConfig?.optionSpecs?.maxOutputTokens?.max !== undefined,
+  );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {mode === "edit" ? (
@@ -249,10 +261,8 @@ export function ProviderModelMetadataDialog({
           <ModelSettingsGroup group="tokens">
             <div className="space-y-3">
               <div data-model-max-output="true">
-                <div className="mb-1 flex items-center gap-2">
-                  <div className="text-ui-base text-foreground-subtle">
-                    <ModelConfigInputLabel field="maxOutputTokens" htmlFor={maxOutputInputId} />
-                  </div>
+                <div className="mb-1 flex items-center gap-2 text-ui-base text-foreground-subtle">
+                  <ModelConfigInputLabel field="maxOutputTokens" htmlFor={maxOutputInputId} />
                   {addModelConfigResolutionPending ? (
                     <span
                       className="inline-flex shrink-0 items-center text-foreground-subtlest"
@@ -273,16 +283,8 @@ export function ProviderModelMetadataDialog({
                   pattern="[0-9]*"
                   size="lg"
                   value={draft.maxOutputTokensValue}
-                  data-personal-override={overridden(
-                    "maxOutputTokensValue",
-                    personalConfig?.optionSpecs?.maxOutputTokens?.max !== undefined,
-                  )}
-                  className={modelEditorControlStyle(
-                    overridden(
-                      "maxOutputTokensValue",
-                      personalConfig?.optionSpecs?.maxOutputTokens?.max !== undefined,
-                    ),
-                  )}
+                  data-personal-override={outputOverridden}
+                  className={modelEditorControlStyle(outputOverridden)}
                   placeholder={
                     draft.useRecommendedConfigValue === false ||
                     inheritedConfig?.optionSpecs?.maxOutputTokens?.max === undefined
@@ -300,6 +302,16 @@ export function ProviderModelMetadataDialog({
                   onCompositionEnd={handleCompositionEnd}
                   onKeyDown={handleTechnicalInputKeyDown}
                 />
+                {open && draft.idValue.trim() && onLookupOutputTokens && (
+                  <ModelOutputTokenDiscoveryControl
+                    key={`${outputTokenScopeRevision}:${draft.idValue.trim()}`}
+                    modelId={draft.idValue.trim()}
+                    value={draft.maxOutputTokensValue}
+                    autoApply={smart && !outputOverridden}
+                    lookup={onLookupOutputTokens}
+                    apply={(value) => onDraftChange({ maxOutputTokensValue: value })}
+                  />
+                )}
               </div>
             </div>
           </ModelSettingsGroup>
@@ -377,7 +389,11 @@ export function ProviderModelMetadataDialog({
             />
           </ModelEditorAdvanced>
         </div>
-        <ModelConfigDraftFeedback error={draftErrorMessage} matched={modelDefaultsLoaded} />
+        <ModelConfigDraftFeedback
+          error={draftErrorMessage}
+          matched={modelDefaultsLoaded}
+          reserved={Boolean(smart && draft.idValue.trim())}
+        />
         <ProviderModelMetadataDialogActions
           leadingAction={<ModelConfigRestoreButton disabled={saving} onRestore={onRestore} />}
           saveLabel={intl.formatMessage({ id: "common.save" })}

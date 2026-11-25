@@ -328,6 +328,7 @@ export interface LCodeAgentGenerateWorkspaceTextParams extends LCodeAgentWorkspa
 export interface LCodeAgentTestModelConnectivityParams extends LCodeAgentWorkspaceTarget {
   selection: LCodeProviderTestModelConnectivityParams["selection"];
   mode?: LCodeProviderTestModelConnectivityParams["mode"];
+  measureOutputTokens?: LCodeProviderTestModelConnectivityParams["measureOutputTokens"];
   signal?: AbortSignal;
 }
 
