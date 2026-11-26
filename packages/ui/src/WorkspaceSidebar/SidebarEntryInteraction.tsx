@@ -5,6 +5,7 @@ import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
 import { useSidebarText } from "./sidebarText.js";
 import { sidebarInsertionIndex } from "@/lib/sidebarOrganization.js";
 import { sidebarChildReorder } from "@/lib/sidebarChildOrder.js";
+import { visibleSidebarEntries } from "@/lib/sidebarVisibleEntries.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 
 export function SidebarEntryInteraction({
@@ -128,15 +129,18 @@ export function SidebarEntryInteraction({
             const keys = new Set(entries.map(sidebarEntryKey));
             const rest = roots.filter((item) => !keys.has(sidebarEntryKey(item)));
             rest.splice(index, 0, ...sameKind);
-            // 顺序没变时不把默认顺序写成手动排序，也不覆盖前一条撤销。
-            if (
-              !entries.some(organization.sectionFor) &&
-              rest.length === roots.length &&
-              rest.every(
-                (item, position) => sidebarEntryKey(item) === sidebarEntryKey(roots[position]!),
-              )
-            )
-              return;
+            if (!entries.some(organization.sectionFor)) {
+              // 暂不可见的已保存引用可能夹在两行之间。只比较可见顺序，保留原位拖放前的快照与撤销。
+              const sidebar = event.currentTarget.closest('[data-testid="unified-sidebar-tree"]');
+              const visible =
+                sidebar && new Set(visibleSidebarEntries(sidebar).map(sidebarEntryKey));
+              const order = (refs: SidebarEntryRef[]) =>
+                refs.map(sidebarEntryKey).filter((key) => !visible || visible.has(key));
+              const before = order(roots);
+              const after = order(rest);
+              if (before.length === after.length && after.every((key, i) => key === before[i]))
+                return;
+            }
             void organization.run([
               { type: "move", entries, sectionId: null },
               { type: "reorderRoot", kind: entry.kind, entries: rest },

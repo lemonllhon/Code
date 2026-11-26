@@ -91,6 +91,58 @@ test("sidebar direct organization actions", { timeout: 180000 }, async (t) => {
     assert.deepEqual((await snapshot(page)).rootOrders, projectsOnly.rootOrders);
   });
 
+  await t.test(
+    "a hidden root reference does not make a visible no-op consume undo",
+    async (subtest) => {
+      const page = await openPage(subtest, "?sorting");
+      const local = button(page, "网站项目");
+      const remote = button(page, "远程服务");
+      await remote.waitFor();
+      const referenceOf = (row) =>
+        row.evaluate((node) => JSON.parse(node.closest("[data-sidebar-ref]").dataset.sidebarRef));
+      const localRef = await referenceOf(local);
+      const remoteRef = await referenceOf(remote);
+      const hiddenRef = { kind: "project", workspacePath: "/fixture/unavailable" };
+      await page.evaluate(
+        (refs) => {
+          const state = globalThis.__sidebarOrganization.snapshot();
+          localStorage.setItem(
+            "sidebar-fixture-organization",
+            JSON.stringify({ ...state, rootOrders: refs }),
+          );
+        },
+        [localRef, hiddenRef, remoteRef],
+      );
+      await page.reload();
+      await local.waitFor();
+      await organize(page);
+      await menu(page, "新建分区").click();
+      await dialog(page).getByLabel("分区名称", { exact: true }).fill("保留隐藏根引用");
+      await button(dialog(page), "确定").click();
+      await dialog(page).waitFor({ state: "detached" });
+      const before = await snapshot(page);
+      await local.dragTo(remote, { targetPosition: { x: 10, y: 3 } });
+      assert.deepEqual(await snapshot(page), before);
+      await organize(page);
+      await menu(page, "撤销整理").click();
+      await page.waitForFunction(
+        () => globalThis.__sidebarOrganization.snapshot().sections.length === 0,
+      );
+      assert.deepEqual((await snapshot(page)).rootOrders, before.rootOrders);
+      await remote.dragTo(local, { targetPosition: { x: 10, y: 3 } });
+      const moved = await snapshot(page);
+      assert.equal(moved.revision, before.revision + 2);
+      assert.deepEqual(
+        moved.rootOrders.filter(({ workspacePath }) => workspacePath !== hiddenRef.workspacePath),
+        [remoteRef, localRef],
+      );
+      assert.deepEqual(
+        moved.rootOrders.find(({ workspacePath }) => workspacePath === hiddenRef.workspacePath),
+        hiddenRef,
+      );
+    },
+  );
+
   await t.test("the lower half of an expanded project title drops after it", async (subtest) => {
     const page = await openPage(subtest, "?sorting");
     const local = button(page, "网站项目");
@@ -140,100 +192,6 @@ test("sidebar direct organization actions", { timeout: 180000 }, async (t) => {
       },
     );
   }
-
-  await t.test(
-    "a late initial read failure preserves a confirmed organization snapshot",
-    async (subtest) => {
-      const page = await openPage(subtest, "?hold-initial-organization-read");
-      await page.waitForFunction(() => globalThis.__sidebarOrganization.hasHeldInitialSnapshot());
-      await page.evaluate(() => globalThis.__sidebarOrganization.externalSection());
-      await button(page, "其它窗口").waitFor();
-      await page.evaluate(async () => {
-        globalThis.__sidebarOrganization.rejectInitialSnapshot();
-        await new Promise(requestAnimationFrame);
-      });
-      await organize(page);
-      assert.equal(await menu(page, "新建分区").isEnabled(), true);
-      assert.equal(
-        await page.getByText("组织服务不可用，已保留当前结构。", { exact: true }).count(),
-        0,
-      );
-    },
-  );
-
-  await t.test(
-    "a valid subscription snapshot re-enables organization after initial failure",
-    async (subtest) => {
-      const page = await openPage(subtest, "?hold-initial-organization-read");
-      await page.waitForFunction(() => globalThis.__sidebarOrganization.hasHeldInitialSnapshot());
-      await page.evaluate(() => globalThis.__sidebarOrganization.rejectInitialSnapshot());
-      const unavailable = page.getByText("组织服务不可用，已保留当前结构。", { exact: true });
-      await unavailable.waitFor();
-      await organize(page);
-      assert.equal(await menu(page, "新建分区").isDisabled(), true);
-      await page.keyboard.press("Escape");
-      await page.evaluate(() => globalThis.__sidebarOrganization.externalSection());
-      await button(page, "其它窗口").hover();
-      await unavailable.waitFor({ state: "detached" });
-      await organize(page);
-      assert.equal(await menu(page, "新建分区").isEnabled(), true);
-    },
-  );
-
-  await t.test(
-    "an equal revision on a new organization service cannot enable the old undo",
-    async (subtest) => {
-      const page = await openPage(subtest);
-      await organize(page);
-      await menu(page, "新建分区").click();
-      await dialog(page).getByLabel("分区名称", { exact: true }).fill("原实例的分区");
-      await button(dialog(page), "确定").click();
-      await dialog(page).waitFor({ state: "detached" });
-      await page.evaluate(() => {
-        const { snapshot, replaceOrganizationSource } = globalThis.__sidebarOrganization;
-        const next = snapshot();
-        next.sections[0].title = "替换服务的同版本分区";
-        replaceOrganizationSource(next);
-      });
-      await button(page, "替换服务的同版本分区").waitFor();
-      await organize(page);
-      assert.equal(await menu(page, "撤销整理").isDisabled(), true);
-    },
-  );
-
-  await t.test("a dismissed service cannot apply a late time-sort preference", async (subtest) => {
-    const page = await openPage(subtest, "?sorting&child-sorting");
-    const local = page.locator('[data-task-item-key$=":local"]');
-    const second = page.locator('[data-task-item-key$=":second"]');
-    await local.dragTo(second, { targetPosition: { x: 25, y: 3 } });
-    await page.waitForFunction(() =>
-      globalThis.__sidebarOrganization.snapshot().rootOrders.some(({ kind }) => kind === "task"),
-    );
-    await page.evaluate(() => globalThis.__sidebarOrganization.holdNextOrganizationWrite());
-    await organize(page);
-    await menu(page, "排序与布局").hover();
-    await menu(page, "最近创建").click();
-    await page.waitForFunction(() => globalThis.__sidebarOrganization.hasHeldOrganizationWrite());
-    await page.evaluate(() => {
-      const { snapshot, replaceOrganizationSource } = globalThis.__sidebarOrganization;
-      const next = snapshot();
-      next.sections = [{ id: "new-service", title: "新实例已就绪", entries: [] }];
-      next.rootOrders = [];
-      replaceOrganizationSource(next);
-    });
-    await button(page, "新实例已就绪").waitFor();
-    await page.evaluate(async () => {
-      globalThis.__sidebarOrganization.releaseOrganizationWrite();
-      await new Promise(requestAnimationFrame);
-    });
-    await page.waitForFunction(() =>
-      globalThis.__sidebarOrganization.snapshot().rootOrders.every(({ kind }) => kind !== "task"),
-    );
-    const preference = await page.evaluate(
-      () => JSON.parse(localStorage.getItem("lcode-sidebar-task-preferences")).sortBy,
-    );
-    assert.equal(preference, "updated");
-  });
 
   await t.test("a drop at the existing default order keeps the prior undo", async (subtest) => {
     const page = await openPage(subtest, "?sorting");

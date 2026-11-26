@@ -4,10 +4,14 @@ import {
   type SidebarEntryRef,
   type SidebarOrganization,
 } from "@lcode/shared";
+import type { WorktreeBinding } from "@lcode/services";
 import type { SidebarCatalogItem } from "@/hooks/useSidebarOrganization.js";
 import type { SidebarContentFocus } from "@/lib/sidebarTaskPreferences.js";
+import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { taskSidebarRef } from "@/lib/sidebarOrganization.js";
 import { compareLCodeTaskListItems } from "@/lib/taskListOrdering.js";
+import { isWorktreeSidebarTask } from "@/lib/worktreeSidebar.js";
+import { isTaskInSidebarProject } from "./sidebarReferences.js";
 
 export interface SidebarFocusVisibility {
   isEntryActive(ref: SidebarEntryRef): boolean;
@@ -97,5 +101,20 @@ export function sidebarTaskSourceLabels(catalog: SidebarCatalogItem[]) {
           parent ? `${parent.label} · ${parent.detail}` : item.detail,
         ];
       }),
+  );
+}
+
+export function sidebarRootChats(
+  tasks: readonly LCodeTaskMeta[],
+  projects: readonly WorkspaceTabState[],
+  bindings: readonly WorktreeBinding[],
+  placement: ReadonlySet<string>,
+) {
+  // 同目录的另一项目不接管逻辑归属。找不到真实项目容器的会话仍需保留入口。
+  return tasks.filter(
+    (task) =>
+      !isWorktreeSidebarTask(task, bindings) &&
+      !placement.has(sidebarEntryKey(taskSidebarRef(task))) &&
+      !projects.some((tab) => isTaskInSidebarProject(task, tab)),
   );
 }

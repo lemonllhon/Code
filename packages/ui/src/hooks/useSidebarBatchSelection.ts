@@ -1,21 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { sidebarEntryKey, sidebarEntryRefSchema, type SidebarEntryRef } from "@lcode/shared";
-
-function visibleSidebarEntries(root: ParentNode) {
-  return [...root.querySelectorAll<HTMLElement>("[data-sidebar-ref]")]
-    .filter(
-      (node) =>
-        !node.closest('[hidden], [data-slot="collapsible-content"][data-state="closed"]') &&
-        node.getClientRects().length,
-    )
-    .flatMap((node) => {
-      try {
-        return [sidebarEntryRefSchema.parse(JSON.parse(node.dataset.sidebarRef!))];
-      } catch {
-        return [];
-      }
-    });
-}
+import { sidebarEntryKey, type SidebarEntryRef } from "@lcode/shared";
+import { visibleSidebarEntries } from "@/lib/sidebarVisibleEntries.js";
 
 export function useSidebarBatchSelection() {
   const [batch, setBatch] = useState(false);

@@ -233,6 +233,13 @@ test(
     await page.reload();
     await page.getByRole("button", { name: base.name, exact: true }).waitFor();
     assert.equal(await combinationRow.count(), 0);
+    const orphaned = page.getByText("第二个项目会话", { exact: true });
+    await orphaned.waitFor({ timeout: 6000 });
+    assert.equal(await orphaned.count(), 1);
+    await orphaned.click();
+    const orphanSelection = await page.evaluate(() => globalThis.__sidebarOrganization.facts);
+    assert.equal(orphanSelection.selectedProjectId, combination.id);
+    assert.equal(orphanSelection.selected, `${base.primaryFolderPath}:second:`);
     await open("置顶会话");
     await editor
       .getByRole("alert")

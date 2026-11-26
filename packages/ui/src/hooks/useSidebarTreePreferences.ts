@@ -52,7 +52,8 @@ export function useSidebarTreePreferences() {
   }, [expanded]);
   const [sortBy, setSortPreference] = useState(() => readSidebarTaskPreferences().sortBy);
   const setSortBy = (value: "created" | "updated") => {
-    if (organization.pending) return;
+    // 未收到组织快照时，空数组不能证明没有手动顺序。
+    if (!organization.writable) return;
     if (organization.unconfirmed) {
       organization.showDialog(organization.unconfirmed.dialog);
       return;

@@ -367,6 +367,7 @@ nul
 !/packages/ui/src/lib/fileDisplayHelpers.test.ts
 !/packages/ui/src/lib/providerAccountErrors.ts
 !/packages/ui/src/lib/sidebarOrganization.ts
+!/packages/ui/src/lib/sidebarVisibleEntries.ts
 !/packages/ui/src/lib/sidebarOrganization.test.ts
 !/packages/ui/src/lib/sshProxyMode.test.ts
 !/packages/ui/src/lib/wallpaperMarketColors.ts
@@ -391,6 +392,7 @@ nul
 !/packages/web/test/sidebar-creation-recovery.test.mjs
 !/packages/web/test/sidebar-operation-outcomes.test.mjs
 !/packages/web/test/sidebar-direct-actions.test.mjs
+!/packages/web/test/sidebar-organization-readiness.test.mjs
 !/packages/web/test/fixtures/sidebar-organization.html
 !/packages/web/test/fixtures/sidebar-organization.tsx
 !/packages/web/test/fixtures/worktree-sidebar-menu-service.ts

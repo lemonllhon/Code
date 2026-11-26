@@ -6,6 +6,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "@/components/ui/context-menu.js";
+import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
 import { useSidebarText } from "./sidebarText.js";
 export function SidebarSortContextMenu({
   sortBy,
@@ -19,6 +20,7 @@ export function SidebarSortContextMenu({
   setDates(value: boolean): void;
 }) {
   const text = useSidebarText();
+  const { writable } = useSidebarOrganization()!;
   return (
     <>
       <ContextMenuSeparator />
@@ -27,7 +29,7 @@ export function SidebarSortContextMenu({
         <ContextMenuSubContent>
           <div className="px-2 py-1 text-ui-xs text-foreground-subtle">{text("chatSort")}</div>
           {(["updated", "created"] as const).map((value) => (
-            <ContextMenuItem key={value} onSelect={() => setSortBy(value)}>
+            <ContextMenuItem key={value} disabled={!writable} onSelect={() => setSortBy(value)}>
               <Check className={`size-3 ${sortBy === value ? "" : "invisible"}`} />
               {text(value)}
             </ContextMenuItem>

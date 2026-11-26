@@ -20,7 +20,11 @@ import { scopeKey, projectRef, treeRef, executionSetRef } from "./sidebarReferen
 import { ExecutionSetSidebarRow } from "./ExecutionSetSidebarRow.js";
 import type { UnifiedSidebarTreeProps } from "./UnifiedSidebarTree.js";
 import type { SidebarContentFocus } from "@/lib/sidebarTaskPreferences.js";
-import { projectSidebarFocus, type SidebarFocusVisibility } from "./sidebarFocusProjection.js";
+import {
+  projectSidebarFocus,
+  sidebarRootChats,
+  type SidebarFocusVisibility,
+} from "./sidebarFocusProjection.js";
 import { sidebarSectionTimeline } from "./sidebarSectionTimeline.js";
 import { sidebarChildTimeline } from "./sidebarChildTimeline.js";
 import { SidebarFocusEmpty, SidebarSectionEmpty } from "./SidebarFocusEmpty.js";
@@ -368,13 +372,10 @@ export function useUnifiedSidebarProjection({
     const chats =
       focus === "chats"
         ? projected.chats
-        : tasks.filter(
-            (task) =>
-              !isWorktreeSidebarTask(task, bindings) &&
-              !placement.has(sidebarEntryKey(taskSidebarRef(task))) &&
-              !projects.some((tab) => scopeKey(tab) === scopeKey(task)),
-          );
-    if ((focus === "all" || focus === "chats") && chats.length) {
+        : focus === "all"
+          ? sidebarRootChats(tasks, projects, bindings, placement)
+          : [];
+    if (chats.length) {
       header("chats", text("chats"), undefined, systemActions.chats);
       if (isOpen("chats")) {
         if (dates)
