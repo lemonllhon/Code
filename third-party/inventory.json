@@ -262,7 +262,7 @@
     "apps/lcode-cli/packages/tui/package.json": "9bccab985bfee3ee00f29398eacba80918cbd58dfded8aa7abb17cd008262279",
     "apps/lcode-cli/tools/prompt-trajectory/package.json": "adda451b1c3981fa364530ad0ce303f7f428c3180b8b20c3f4be47d35116a1e9",
     "apps/lcode-cli/tools/typescript/package.json": "2f33883fe33cc9d878a3d6d78a0d262eb0db134fc02042ed7563c3dc50d797f7",
-    "package.json": "85aec4446ed323d1b1dc9d01f06b19da21fbdf864266780a51748ef7633817f9",
+    "package.json": "cb135da602100cd7f87f7ff125919fa79405c0478ad82589017fd70f5fbe1956",
     "packages/client/package.json": "6cfcb57428c4728a98b7cf4504d29304cf6e9e547e136f0ab1edcef8f821b452",
     "packages/desktop/package.json": "7ac48bda1b4ced568c36b3cc12a17da348d8c1086d98bcaa856296e76886b8e4",
     "packages/desktop/src/renderer/public/material-icons/3d.svg": "9527b849f0fba57ca7640e2717b3a19cb5f5e046712cbbd8b75d73af338c68fb",
@@ -30141,7 +30141,7 @@
       "files": [
         {
           "file": "packages/ui/src/lib/builtinSkillI18n.ts",
-          "sha256": "62bd09a0bb5ee15e4fddc939b3a6b585a27d33e463512ee724cb548828e1fa98"
+          "sha256": "0a177a74855a0b4fa344bc633bfbf4dcc4b14d577f3c73b931cf279f74df7485"
         },
         {
           "file": "apps/lcode-cli/packages/superpowers-plugin/LICENSE",
@@ -30505,7 +30505,7 @@
       "files": [
         {
           "file": "apps/lcode-cli/packages/lemon-workflow-plugin/skills/caveman/LICENSE",
-          "sha256": "94fe75d355887f84ee7eefca68e06d8d082a23dad47a8e1f58a94d98900edf5b"
+          "sha256": "5f762e73c89476e7abfa0e1a21888b991fa51688e0b53c262f63f65c4d4e87c8"
         },
         {
           "file": "apps/lcode-cli/packages/lemon-workflow-plugin/skills/caveman/LICENSING.md",
@@ -33365,7 +33365,7 @@
     {
       "package": "@arms/rum-electron@0.0.3",
       "file": "patches/@arms__rum-electron@0.0.3.patch",
-      "sha256": "dc88933f5ea4f4b902101d61f1ec3aa264962357ee456d70f597af8fea719e99"
+      "sha256": "36855354851ea495bc47a03340b0484ff62836b739cad56904b8a69f18e2ae97"
     },
     {
       "package": "@jimp/core@0.22.12",
