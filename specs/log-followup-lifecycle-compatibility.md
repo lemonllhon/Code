@@ -13,6 +13,10 @@
 
 ## 所有者与时序
 
+2026-11-26 macOS 日志记录三次 Helper 在凭据握手前退出，另有 24 条 PiP 重连期限到达的告警，其中 13 条发生在没有活动轮次时。PiP service 仅在有活动轮次且 transport 仍可能就绪时使用原有有界重连。空闲焦点保留最新快照并可直接投递给已经可用的 Helper。Helper 启动所有者已确认本次不可用时，由其显式通知 PiP service 结束恢复期，关闭旧客户端。后续事件取得可用凭据时，使用原认证握手发送最新快照。仍在冷启动的 Helper 保留原有界等待与代际隔离。验收覆盖空闲焦点、启动失败终止等待及后续 Helper 恢复。
+
+Windows 的 PiP service 与工作集组合回归通过，另执行 26 项 PiP 传输、认证、状态协调和 presenter 测试。macOS 原生 Helper 早退只记录退出码与阶段，仍缺实际退出原因。
+
 ```text
 Main/Host → 同一 Helper installer → 身份/架构/资源验证 → optional/required 签名策略 → 安装
 Agent lifecycle / Main focus → PiP service 同步镜像 → 同一恢复准入 → 认证 client / snapshot

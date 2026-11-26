@@ -1728,6 +1728,13 @@ export function createLocalServices(options: {
       const helper = defaultCuaProductHelperLifecycle.peek()?.helper;
       if (!helper || !isDefaultCuaProductHelperCurrent(helper)) return undefined;
       const host = helper.host;
+      // 只有启动所有者已登记失败且没有在途启动时结束 PiP 等待，调用方超时仍可能恢复。
+      if (
+        !host.running &&
+        cuaProductHelperAgentEnvRetryAt.has(host) &&
+        !cuaProductHelperTrackedStart.has(host)
+      )
+        return null;
       // Helper 启动确认失败后，预留地址不再代表可尝试的 PiP transport。
       const transport =
         host.running && host.pipSocketPath && host.pluginAuthority

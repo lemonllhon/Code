@@ -177,6 +177,62 @@ function loggerRecording(records: unknown[][]): ServiceLogger {
   return { debug: record, info: record, warn: record, error: record };
 }
 
+test("idle focus with no Helper does not start a snapshot recovery deadline", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const logs: unknown[][] = [];
+  const service = createCuaPipSessionService({
+    enabled: true,
+    resolveCredentials: async () => undefined,
+    logger: loggerRecording(logs),
+  });
+  t.after(() => service.dispose());
+  for (let revision = 1; revision <= 4; revision++) {
+    await service.publishFocus({
+      kind: "focus-changed",
+      sessionId: null,
+      revision,
+      sourceWindowId: "w",
+    });
+    t.mock.timers.tick(15_000);
+  }
+  assert.equal(logs.filter((args) => String(args[1]).includes("snapshot expired")).length, 0);
+});
+
+test("confirmed Helper failure stops the pending reconnect and later availability keeps the latest snapshot", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  let resolved: CuaPipPresentationCredentials | null | undefined;
+  let attempts = 0;
+  const seen: PipSessionClientOptions[] = [];
+  const fake = fakeClientFactory(seen);
+  const logs: unknown[][] = [];
+  const service = createCuaPipSessionService({
+    enabled: true,
+    resolveCredentials: async () => {
+      attempts++;
+      return resolved;
+    },
+    createClient: fake.createClient,
+    logger: loggerRecording(logs),
+  });
+  t.after(() => service.dispose());
+  await service.publishLifecycle({ kind: "turn-started", sessionId: "a", turnId: "turn-a" });
+  resolved = null;
+  const focus = (revision: number) =>
+    service.publishFocus({ kind: "focus-changed", sessionId: "a", revision, sourceWindowId: "w" });
+  await focus(1);
+  assert.equal(attempts, 2);
+  t.mock.timers.tick(250);
+  await Promise.resolve();
+  assert.equal(attempts, 2);
+  t.mock.timers.tick(31_000);
+  await focus(2);
+  assert.equal(logs.filter((args) => String(args[1]).includes("snapshot expired")).length, 0);
+  resolved = credentials;
+  await focus(3);
+  assert.equal(fake.snapshots.at(-1)?.focus?.revision, 3);
+  assert.equal(fake.snapshots.at(-1)?.turns[0]?.turnId, "turn-a");
+});
+
 test("an incompatible PiP generation does not poll and a new generation can recover", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
   let generation = 7;

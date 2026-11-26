@@ -23,6 +23,7 @@ type PipSessionClientResolution =
       skipReason:
         | "service-disabled"
         | "service-disposed"
+        | "helper-unavailable"
         | "credentials-unavailable"
         | "transport-disabled"
         | "reconnect-backoff"
@@ -79,7 +80,8 @@ function redactCapability(message: unknown, ...capabilities: Array<string | unde
 
 export function createCuaPipSessionService(options: {
   enabled: boolean;
-  resolveCredentials: () => Promise<CuaPipPresentationCredentials | undefined>;
+  /** null 表示启动所有者已确认不可用，undefined 表示凭据仍可能到达。 */
+  resolveCredentials: () => Promise<CuaPipPresentationCredentials | null | undefined>;
   createClient?: (options: PipSessionClientOptions) => PipSessionClient;
   logger?: ServiceLogger;
 }): CuaPipSessionService {
@@ -178,6 +180,13 @@ export function createCuaPipSessionService(options: {
     const resolvedCredentials = await options.resolveCredentials();
     // 凭据查询可能晚于 Host/服务关闭；迟到结果不能重新创建已释放的传输。
     if (disposed) return { client: null, skipReason: "service-disposed" };
+    if (resolvedCredentials === null) {
+      // Helper 已退出时旧客户端和计时都失效，保留实际轮次供下一代认证后恢复。
+      finishReconnectEpisode();
+      current?.client.close();
+      current = null;
+      return { client: null, skipReason: "helper-unavailable" };
+    }
     if (!resolvedCredentials)
       return {
         client: null,
@@ -240,12 +249,12 @@ export function createCuaPipSessionService(options: {
   };
 
   const scheduleReconnectRetry = (): void => {
-    if (disposed) return;
+    // 空闲焦点只更新可恢复快照；没有活动轮次就不存在待恢复的投递。
+    if (disposed || activeTurnBySession.size === 0) return;
     // 同一次断连只拥有一个期限和一个 timer；focus 风暴不能延长期限或饿死重试。
     if (reconnectDeadline === 0) reconnectDeadline = Date.now() + RECONNECT_DEADLINE_MS;
     if (recoveryExpired()) return;
     if (nextReconnectAttempt <= Date.now()) nextReconnectAttempt = Date.now() + RECONNECT_RETRY_MS;
-    if (activeTurnBySession.size === 0) return;
     if (reconnectTimer !== null) return;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
@@ -259,6 +268,7 @@ export function createCuaPipSessionService(options: {
             return;
           }
           if (
+            resolution.skipReason === "helper-unavailable" ||
             resolution.skipReason === "transport-disabled" ||
             resolution.skipReason === "reconnect-expired"
           )
