@@ -60,7 +60,7 @@ test(
           // 专注入口现位于整理菜单；空工作树分类不再单独显示标题按钮。
           await page.getByTestId("sidebar-organize").click();
           await page
-            .getByRole("menuitem", { name: english ? "Focus" : "专注", exact: true })
+            .getByRole("menuitem", { name: english ? "Show content" : "显示内容", exact: true })
             .click();
           await page.getByRole("menuitemradio", { name: labels[mode], exact: true }).click();
           await page

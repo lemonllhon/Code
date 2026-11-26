@@ -112,7 +112,7 @@ test(
       "same-path remote and local bindings must stay isolated",
     );
     await page.getByTestId("sidebar-organize").hover();
-    await page.getByRole("menuitem", { name: "筛选和排序", exact: true }).hover();
+    await page.getByRole("menuitem", { name: "排序与布局", exact: true }).hover();
     await page.getByRole("menuitem", { name: "最近创建", exact: true }).click();
     await waitOrder(["local", "second"]);
     await waitOrder(["root-a", "child"]);

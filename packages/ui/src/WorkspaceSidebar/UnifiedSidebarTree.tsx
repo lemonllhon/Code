@@ -4,8 +4,9 @@ import { useUnifiedSidebarSources } from "@/hooks/useUnifiedSidebarSources.js";
 import { useUnifiedSidebarProjection } from "./useUnifiedSidebarProjection.js";
 import { scopeKey, projectRef, treeRef, executionSetRef } from "./sidebarReferences.js";
 import { executionSetDraftRequest, worktreeDraftRequest } from "./sidebarDraftRequests.js";
-import { useCallback, useMemo, useState } from "react";
-import { Archive, ArrowLeft, Plus } from "lucide-react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Archive, ArrowLeft } from "lucide-react";
+import { SidebarBatchActions } from "./SidebarBatchActions.js";
 import { SidebarArchivePanel } from "./SidebarArchivePanel.js";
 import { sidebarTaskSourceLabels } from "./sidebarFocusProjection.js";
 import { taskSidebarRef } from "@/lib/sidebarOrganization.js";
@@ -36,7 +37,6 @@ import type {
 import type { RemoteConnectionLogEntry } from "@/hooks/useRemoteConnectionLogs.js";
 import type { WorktreeFileTarget } from "./WorktreeSidebarRow.js";
 import type { DesktopWorkspaceReconnect } from "@/hooks/windowWorkspaceReconnect.js";
-
 export interface UnifiedSidebarTreeProps {
   workspacePath: string;
   workspaceIdentity?: string;
@@ -78,6 +78,7 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
     isOpen,
     toggle: togglePreference,
     setExpanded,
+    setExpandedFor,
     sortBy,
     setSortBy: setSortPreference,
     dates,
@@ -115,6 +116,28 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
     togglePreference(id);
   };
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const sidebarRoot = useRef<HTMLDivElement>(null);
+  const pendingSection = useRef<string | null>(null);
+  const previousFocus = useRef(focus);
+  const { batch, retainVisibleSelection } = organization;
+  useLayoutEffect(() => {
+    if (previousFocus.current === focus) return;
+    previousFocus.current = focus;
+    if (batch && sidebarRoot.current) retainVisibleSelection(sidebarRoot.current);
+  }, [batch, focus, retainVisibleSelection]);
+  useLayoutEffect(() => {
+    const id = pendingSection.current;
+    const header =
+      id && sidebarRoot.current?.querySelector(`[data-sidebar-section="${CSS.escape(id)}"]`);
+    if (!header) return;
+    header.scrollIntoView({ block: "nearest" });
+    pendingSection.current = null;
+  });
+  const revealSection = (id: string) => {
+    pendingSection.current = id;
+    setArchiveOpen(false);
+    setExpanded((current) => ({ ...current, [id]: true }));
+  };
   const openWorktreeSettings = useOpenWorktreeSettings();
   const catalog = useSidebarOrganizationCatalog(projects, trees, allTasks, sets);
   const sourceLabels = useMemo(() => sidebarTaskSourceLabels(catalog), [catalog]);
@@ -192,26 +215,35 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
     closeTab,
   });
   const expansion = (value: boolean | null) => {
-    if (value !== true) setLimits({});
-    setExpanded(
-      value === null
-        ? {}
-        : Object.fromEntries(
-            [
-              "projects",
-              "worktrees",
-              "chats",
-              "pinned",
-              ...organization.snapshot.sections.map((section) => section.id),
-              ...projects.map((tab) => sidebarEntryKey(projectRef(tab))),
-              ...trees.entries.map((entry) => sidebarEntryKey(treeRef(entry))),
-              ...sets.entries.map((entry) => sidebarEntryKey(executionSetRef(entry))),
-            ].map((id) => [id, value]),
-          ),
-    );
+    const keys = [
+      ...organization.snapshot.sections.map((section) => section.id),
+      ...(focus === "all" || focus === "projects"
+        ? ["projects", ...projects.map((tab) => sidebarEntryKey(projectRef(tab)))]
+        : []),
+      ...(focus === "all" || focus === "worktrees"
+        ? [
+            "worktrees",
+            ...trees.entries.map((entry) => sidebarEntryKey(treeRef(entry))),
+            ...sets.entries.map((entry) => sidebarEntryKey(executionSetRef(entry))),
+          ]
+        : []),
+      ...(focus === "all" || focus === "chats" ? ["chats", "pinned"] : []),
+    ];
+    // 批量操作只改当前视图的展开偏好，切回其它类型时应保留原先的展开位置。
+    setExpandedFor(keys, value);
+    if (value !== true) {
+      const changed = new Set(keys);
+      setLimits((current) =>
+        Object.fromEntries(Object.entries(current).filter(([key]) => !changed.has(key))),
+      );
+    }
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="unified-sidebar-tree">
+    <div
+      ref={sidebarRoot}
+      className="flex min-h-0 flex-1 flex-col"
+      data-testid="unified-sidebar-tree"
+    >
       <div className="flex shrink-0 items-center gap-1 px-2 pt-1">
         {archiveOpen ? (
           <Button
@@ -343,33 +375,9 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
           </ContextMenuContent>
         </ContextMenu>
       )}
-      {!archiveOpen && organization.batch ? (
-        <div className="flex shrink-0 items-center justify-between gap-1 border-t border-border bg-sidebar p-2">
-          <span className="text-ui-sm">
-            {text("selected")} {organization.selected.length}
-          </span>
-          <Button
-            size="sm"
-            disabled={!organization.selected.length || !organization.writable}
-            onClick={() =>
-              organization.showDialog({ type: "move", entries: organization.selected })
-            }
-          >
-            {text("move")}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => organization.showDialog({ type: "add" })}
-          >
-            <Plus className="size-3" />
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => organization.setBatch(false)}>
-            {text("cancel")}
-          </Button>
-        </div>
-      ) : null}
+      {!archiveOpen && batch ? <SidebarBatchActions /> : null}
       <SidebarOrganizationDialog
+        onSectionCreated={revealSection}
         onTarget={(entry) => {
           if (organization.dialog?.purpose === "manage") {
             if (entry.kind === "project") openWorktreeSettings(entry);

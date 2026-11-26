@@ -474,7 +474,8 @@ nodes:
   - id: capability.sidebar-organization
     kind: capability
     label: Unified sidebar sections, projects, worktrees and task placement
-    aliases: [整理侧边栏, 混合分区, 侧栏右键菜单, 侧栏拖放, 侧栏撤销, 侧边栏专注, 归档项目删除]
+    aliases:
+      [整理侧边栏, 混合分区, 侧栏右键菜单, 侧栏拖放, 侧栏撤销, 侧边栏专注, 显示内容, 归档项目删除]
     codeSeeds:
       - file: packages/shared/src/sidebarOrganization.ts
         symbol: sidebarOrganizationRequestSchema
@@ -509,7 +510,7 @@ nodes:
       - "Disconnected sources retain organization actions while business actions require their original source capabilities; missing reads never imply deletion."
       - "Pinned and archived task projections preserve explicit placement. Legacy groups import once per source without a second organization write path."
       - "Historical disconnected projects are not read failures. Actual read errors and scoped retry belong to their project or worktree rows; archive navigation opens a separate UI panel without changing the active chat."
-      - "Focus is a local display preference over the unified tree. It never mutates organization or source ownership; focused chats preserve exact source identity, explicit placement and source labels. Empty system categories stay hidden."
+      - "Type filtering is a local display preference over the unified tree. Custom section titles keep their order and actions in every view. Visible projects and worktrees retain chat expansion. Focused chats preserve exact source identity, explicit placement and source labels. Empty system categories stay hidden."
       - "Workset titles expand only their chats. Repository cards and integration progress live in a viewport-bounded name-hover popover, also reachable through the existing directory menu on touch and keyboard; one row hook reads the scoped Host facts. Preview visibility is transient UI state and never mutates chat expansion, placement or lifecycle."
   - id: capability.project-collaboration
     kind: capability

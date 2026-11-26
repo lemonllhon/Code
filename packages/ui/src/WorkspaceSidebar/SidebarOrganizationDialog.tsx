@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Check, Cloud, Folder, GitBranch, Hash, MessageCircle, Plus, Search } from "lucide-react";
+import { Check, Hash, Plus, Search } from "lucide-react";
 import { sidebarEntryKey, type SidebarEntryRef, type SidebarMutation } from "@lcode/shared";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -13,12 +14,15 @@ import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
 import { useSidebarText } from "./sidebarText.js";
+import { SidebarMemberLabel } from "./SidebarMemberLabel.js";
 import { SidebarSectionEditor } from "./SidebarSectionEditor.js";
 
 export function SidebarOrganizationDialog({
   onTarget,
+  onSectionCreated,
 }: {
   onTarget(entry: SidebarEntryRef): void;
+  onSectionCreated(id: string): void;
 }) {
   const organization = useSidebarOrganization();
   const dialog = organization?.dialog;
@@ -28,10 +32,17 @@ export function SidebarOrganizationDialog({
     <OrganizationDialogContent
       key={`${dialog.type}:${dialog.sectionId ?? ""}`}
       onTarget={onTarget}
+      onSectionCreated={onSectionCreated}
     />
   );
 }
-function OrganizationDialogContent({ onTarget }: { onTarget(entry: SidebarEntryRef): void }) {
+function OrganizationDialogContent({
+  onTarget,
+  onSectionCreated,
+}: {
+  onTarget(entry: SidebarEntryRef): void;
+  onSectionCreated(id: string): void;
+}) {
   const organization = useSidebarOrganization()!;
   const dialog = organization.dialog!;
   const text = useSidebarText();
@@ -41,35 +52,69 @@ function OrganizationDialogContent({ onTarget }: { onTarget(entry: SidebarEntryR
   const [target, setTarget] = useState("");
   const [entries, setEntries] = useState<SidebarEntryRef[]>(dialog.entries ?? []);
   const needsTitle = ["create", "rename", "split"].includes(dialog.type);
-  const chooseEntries = ["add", "split", "target"].includes(dialog.type);
-  const chooseSection = dialog.type === "move" || (dialog.type === "add" && !section);
+  const chooseEntries = ["create", "add", "split", "target"].includes(dialog.type);
+  const chooseSection = dialog.type === "move" || (dialog.type === "add" && !dialog.sectionId);
+  const [baseRevision, setBaseRevision] = useState(organization.snapshot.revision);
+  const choosingTarget = dialog.type === "target";
+  const managingTarget = choosingTarget && dialog.purpose === "manage";
+  const conflict = !choosingTarget && baseRevision !== organization.snapshot.revision;
   const allowed = new Set(section?.entries.map(sidebarEntryKey));
-  const catalog = organization.catalog.filter(
-    (item) =>
-      (dialog.type !== "split" || allowed.has(sidebarEntryKey(item.ref))) &&
-      (dialog.type !== "target" || item.ref.kind !== "task") &&
-      (dialog.type !== "target" || !section || allowed.has(sidebarEntryKey(item.ref))) &&
-      `${item.label} ${item.detail}`.toLowerCase().includes(query.toLowerCase()),
+  const placement = new Map(
+    organization.snapshot.sections.flatMap((group) =>
+      group.entries.map((entry) => [sidebarEntryKey(entry), group] as const),
+    ),
   );
+  const options = organization.catalog.filter((item) => {
+    const inSection = allowed.has(sidebarEntryKey(item.ref));
+    if (dialog.type === "add" && inSection) return false;
+    if ((dialog.type === "split" || (choosingTarget && dialog.sectionId)) && !inSection)
+      return false;
+    return (
+      !choosingTarget ||
+      (item.ref.kind !== "task" && (!managingTarget || item.ref.kind !== "executionSet"))
+    );
+  });
+  const catalog = options.filter((item) =>
+    `${item.label} ${item.detail}`.toLowerCase().includes(query.toLowerCase()),
+  );
+  const catalogByKey = new Map(
+    organization.catalog.map((item) => [sidebarEntryKey(item.ref), item]),
+  );
+  const targetOptions = choosingTarget
+    ? new Set(
+        options
+          .filter((item) => managingTarget || item.available === true)
+          .map((item) => sidebarEntryKey(item.ref)),
+      )
+    : new Set<string>();
   const selected = new Set(entries.map(sidebarEntryKey));
-  const toggle = (entry: SidebarEntryRef) =>
+  const splitChanged =
+    dialog.type === "split" && entries.some((entry) => !allowed.has(sidebarEntryKey(entry)));
+  const invalidTarget =
+    choosingTarget && entries.some((entry) => !targetOptions.has(sidebarEntryKey(entry)));
+  const toggle = (entry: SidebarEntryRef) => {
+    const key = sidebarEntryKey(entry);
     setEntries((current) =>
-      selected.has(sidebarEntryKey(entry))
-        ? current.filter((item) => sidebarEntryKey(item) !== sidebarEntryKey(entry))
+      current.some((item) => sidebarEntryKey(item) === key)
+        ? current.filter((item) => sidebarEntryKey(item) !== key)
         : [...current, entry],
     );
+  };
   const canSubmit =
     organization.writable &&
+    !conflict &&
+    !splitChanged &&
+    !invalidTarget &&
+    (!dialog.sectionId || Boolean(section)) &&
     (!needsTitle || Boolean(title.trim())) &&
-    (!chooseEntries || entries.length > 0) &&
-    (!chooseSection || Boolean(target)) &&
-    (dialog.type !== "target" ||
-      dialog.purpose === "manage" ||
-      entries.every(
-        (entry) =>
-          organization.catalog.find((item) => sidebarEntryKey(item.ref) === sidebarEntryKey(entry))
-            ?.available !== false,
-      ));
+    (!chooseEntries || dialog.type === "create" || entries.length > 0) &&
+    (!chooseSection ||
+      (dialog.type === "move" && target === "natural") ||
+      organization.snapshot.sections.some((item) => item.id === target));
+  const originTitle = (entry: SidebarEntryRef) => {
+    const from = placement.get(sidebarEntryKey(entry));
+    return from && from.id !== (section?.id ?? target) ? from.title : undefined;
+  };
   const submit = async () => {
     if (!canSubmit) return;
     if (dialog.type === "target") {
@@ -79,25 +124,28 @@ function OrganizationDialogContent({ onTarget }: { onTarget(entry: SidebarEntryR
       }
       return;
     }
-    const normalized = entries;
     const mutations: SidebarMutation[] = [];
+    let createdSectionId: string | undefined;
     if (dialog.type === "rename" && section)
       mutations.push({ type: "rename", sectionId: section.id, title: title.trim() });
     else if (dialog.type === "dissolve" && section)
       mutations.push({ type: "remove", sectionId: section.id });
     else if (dialog.type === "create" || dialog.type === "split") {
       const id = crypto.randomUUID();
+      createdSectionId = id;
       mutations.push({ type: "create", section: { id, title: title.trim(), entries: [] } });
-      if (normalized.length) mutations.push({ type: "move", entries: normalized, sectionId: id });
+      if (entries.length) mutations.push({ type: "move", entries, sectionId: id });
     } else
       mutations.push({
         type: "move",
-        entries: normalized,
+        entries,
         sectionId: section?.id ?? (target === "natural" ? null : target),
       });
-    if (mutations.length && (await organization.run(mutations))) {
+    // 快速整理框也从打开时的版本提交，避免在其它窗口移动成员后静默采用新位置。
+    if (await organization.run(mutations, true, false, baseRevision)) {
       organization.showDialog(null, dialog);
       organization.setBatch(false);
+      if (createdSectionId) onSectionCreated(createdSectionId);
     }
   };
   const heading =
@@ -123,7 +171,10 @@ function OrganizationDialogContent({ onTarget }: { onTarget(entry: SidebarEntryR
         if (!open && !organization.pending) organization.showDialog(null);
       }}
     >
-      <DialogContent className="max-w-md gap-4" data-testid="sidebar-organization-dialog">
+      <DialogContent
+        className="flex max-w-md flex-col gap-4"
+        data-testid="sidebar-organization-dialog"
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Hash className="size-4 text-foreground-subtle" />
@@ -133,139 +184,186 @@ function OrganizationDialogContent({ onTarget }: { onTarget(entry: SidebarEntryR
             {text(dialog.type === "dissolve" ? "dissolveHint" : "placementHint")}
           </DialogDescription>
         </DialogHeader>
-        {needsTitle ? (
-          <label className="space-y-2 text-ui-sm">
-            <span>{text("sectionName")}</span>
-            <Input
-              autoFocus
-              value={title}
-              maxLength={80}
-              onChange={(event) => setTitle(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing && !chooseEntries)
-                  void submit();
-              }}
-            />
-          </label>
-        ) : null}
-        {chooseEntries || chooseSection ? (
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-foreground-subtlest" />
-            <Input
-              className="pl-9"
-              aria-label={text("search")}
-              placeholder={text("search")}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </div>
-        ) : null}
-        <div
-          className="max-h-72 space-y-1 overflow-y-auto"
-          role={chooseSection ? "radiogroup" : undefined}
-          aria-label={chooseSection ? text("move") : undefined}
-        >
-          {chooseSection ? (
-            <>
-              {organization.snapshot.sections
-                .filter((item) => item.title.toLowerCase().includes(query.toLowerCase()))
-                .map((item) => (
-                  <button
-                    type="button"
-                    key={item.id}
-                    role="radio"
-                    aria-checked={target === item.id}
-                    onClick={() => setTarget(item.id)}
-                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                  >
-                    <Hash className="size-4 text-foreground-subtle" />
-                    <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                    <span className="text-ui-sm text-foreground-subtlest">
-                      {item.entries.length}
-                    </span>
-                    {target === item.id ? <Check className="size-4" /> : null}
-                  </button>
-                ))}
-              {dialog.type === "move" ? (
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={target === "natural"}
-                  onClick={() => setTarget("natural")}
-                  className="w-full rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover"
-                >
-                  {text("natural")}
-                  {target === "natural" ? <Check className="float-right size-4" /> : null}
-                </button>
-              ) : null}
-            </>
+        <DialogBody className="space-y-3">
+          {needsTitle ? (
+            <label className="space-y-2 text-ui-sm">
+              <span>{text("sectionName")}</span>
+              <Input
+                autoFocus
+                value={title}
+                maxLength={80}
+                onChange={(event) => setTitle(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.nativeEvent.isComposing &&
+                    dialog.type !== "split"
+                  )
+                    void submit();
+                }}
+              />
+            </label>
           ) : null}
-          {chooseEntries
-            ? catalog.map((item) => {
-                const Icon =
-                  item.ref.kind === "project"
-                    ? Folder
-                    : item.ref.kind === "worktree"
-                      ? GitBranch
-                      : MessageCircle;
-                return (
-                  <button
-                    type="button"
-                    key={sidebarEntryKey(item.ref)}
-                    role="checkbox"
-                    disabled={
-                      dialog.type === "target" &&
-                      dialog.purpose !== "manage" &&
-                      item.available === false
-                    }
-                    aria-checked={selected.has(sidebarEntryKey(item.ref))}
-                    onClick={() => {
-                      if (dialog.type === "target") setEntries([item.ref]);
-                      else toggle(item.ref);
-                    }}
-                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:opacity-40"
-                  >
-                    <Icon className="size-4 shrink-0 text-foreground-subtle" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate">{item.label}</span>
-                      <span className="block truncate text-ui-sm text-foreground-subtlest">
-                        {item.detail}
-                      </span>
-                    </span>
-                    {item.detail.includes(text("remoteProject")) ? (
-                      <Cloud className="size-3" />
-                    ) : null}
-                    {selected.has(sidebarEntryKey(item.ref)) ? (
-                      <Check className="size-4 shrink-0" />
-                    ) : null}
-                  </button>
-                );
-              })
-            : null}
-          {chooseEntries && !catalog.length ? (
-            <p className="p-3 text-ui-sm text-foreground-subtle">{text("noItems")}</p>
+          {dialog.type === "create" ? (
+            <p className="text-ui-sm font-medium">{text("optionalSectionItems")}</p>
           ) : null}
-        </div>
-        {dialog.type === "dissolve" && section ? (
-          <div className="rounded-lg bg-surface px-3 py-2 text-ui-sm">
-            {section.title} · {section.entries.length}
-          </div>
-        ) : null}
-        {chooseSection ? (
-          <Button
-            variant="ghost"
-            className="justify-start"
-            onClick={() => organization.showDialog({ type: "create", entries })}
+          {chooseEntries || chooseSection ? (
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-foreground-subtlest" />
+              <Input
+                className="pl-9"
+                aria-label={text("search")}
+                placeholder={text("search")}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </div>
+          ) : null}
+          <div
+            className="max-h-72 space-y-1 overflow-y-auto"
+            role={chooseSection ? "radiogroup" : undefined}
+            aria-label={chooseSection ? text("move") : undefined}
           >
-            <Plus className="size-4" />
-            {text("createMove")}
-          </Button>
-        ) : null}
-        {chooseEntries ? (
-          <p className="text-ui-sm text-foreground-subtle">
-            {text("selected")} {entries.length} · {text("selectedHint")}
-          </p>
-        ) : null}
+            {chooseSection ? (
+              <>
+                {organization.snapshot.sections
+                  .filter((item) => item.title.toLowerCase().includes(query.toLowerCase()))
+                  .map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      role="radio"
+                      aria-checked={target === item.id}
+                      onClick={() => setTarget(item.id)}
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover focus-visible:ring-2 focus-visible:ring-input-border-focused"
+                    >
+                      <Hash className="size-4 text-foreground-subtle" />
+                      <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                      <span className="text-ui-sm text-foreground-subtlest">
+                        {item.entries.length}
+                      </span>
+                      {target === item.id ? <Check className="size-4" /> : null}
+                    </button>
+                  ))}
+                {dialog.type === "move" ? (
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={target === "natural"}
+                    onClick={() => setTarget("natural")}
+                    className="w-full rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover"
+                  >
+                    {text("natural")}
+                    {target === "natural" ? <Check className="float-right size-4" /> : null}
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+            {chooseEntries
+              ? catalog.map((item) => {
+                  const key = sidebarEntryKey(item.ref);
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      role="checkbox"
+                      disabled={choosingTarget && !targetOptions.has(key)}
+                      aria-checked={selected.has(key)}
+                      onClick={() => {
+                        if (dialog.type === "target") setEntries([item.ref]);
+                        else toggle(item.ref);
+                      }}
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:opacity-40"
+                    >
+                      <SidebarMemberLabel
+                        item={item}
+                        fromSection={choosingTarget ? undefined : originTitle(item.ref)}
+                      />
+                      {selected.has(key) ? <Check className="size-4 shrink-0" /> : null}
+                    </button>
+                  );
+                })
+              : null}
+            {chooseEntries && !catalog.length ? (
+              <p className="p-3 text-ui-sm text-foreground-subtle">
+                {text(
+                  choosingTarget && dialog.sectionId && !targetOptions.size
+                    ? "noSectionTargets"
+                    : "noItems",
+                )}
+              </p>
+            ) : null}
+          </div>
+          {dialog.type === "dissolve" && section ? (
+            <div className="rounded-lg bg-surface px-3 py-2 text-ui-sm">
+              {section.title} · {section.entries.length}
+            </div>
+          ) : null}
+          {chooseSection ? (
+            <Button
+              variant="ghost"
+              className="justify-start"
+              disabled={conflict || organization.pending}
+              onClick={() => organization.showDialog({ type: "create", entries })}
+            >
+              <Plus className="size-4" />
+              {text("createMove")}
+            </Button>
+          ) : null}
+          {entries.length > 0 && !choosingTarget ? (
+            <div className="space-y-1 text-ui-sm text-foreground-subtle">
+              <p>
+                {text("selected")} {entries.length}
+              </p>
+              <ul
+                className="max-h-24 space-y-1 overflow-y-auto"
+                data-testid="sidebar-member-selection"
+              >
+                {entries.map((entry) => {
+                  const key = sidebarEntryKey(entry);
+                  const item = catalogByKey.get(key);
+                  const from = originTitle(entry);
+                  return (
+                    <li key={key} className="flex flex-wrap gap-x-1">
+                      <span>{item?.label ?? key}</span>
+                      {from ? (
+                        <span>
+                          · {text("fromSection")} {from}
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              {entries.length > 1 ? <p>{text("selectedHint")}</p> : null}
+            </div>
+          ) : null}
+          {invalidTarget ? (
+            <p role="status" className="text-ui-sm text-foreground-subtle">
+              {text("invalidSectionTarget")}
+            </p>
+          ) : null}
+          {conflict ? (
+            <div role="status" className="space-y-1 text-ui-sm text-foreground-subtle">
+              <p>{text("editConflict")}</p>
+              {splitChanged ? <p>{text("splitChanged")}</p> : null}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={Boolean(dialog.sectionId && !section)}
+                onClick={() => {
+                  if (splitChanged)
+                    setEntries((current) =>
+                      current.filter((entry) => allowed.has(sidebarEntryKey(entry))),
+                    );
+                  setBaseRevision(organization.snapshot.revision);
+                }}
+              >
+                {text("reviewPlacement")}
+              </Button>
+            </div>
+          ) : null}
+        </DialogBody>
         <DialogFooter>
           <Button
             variant="outline"

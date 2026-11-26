@@ -47,7 +47,10 @@ test("focus inherits container chats once, respects explicit placement and keeps
   };
   const before = structuredClone(snapshot);
   const chats = projectSidebarFocus("chats", snapshot, catalog, tasks);
-  assert.equal(chats.sections.length, 2);
+  assert.deepEqual(
+    chats.sections.map(({ id }) => id),
+    ["mixed", "separate", "empty"],
+  );
   assert.deepEqual(
     chats.sections[0]!.entries.map(sidebarEntryKey),
     [taskSidebarRef(tasks[0]!), taskSidebarRef(tasks[2]!)].map(sidebarEntryKey),
@@ -56,11 +59,11 @@ test("focus inherits container chats once, respects explicit placement and keeps
   assert.deepEqual(chats.chats, []);
   assert.deepEqual(
     projectSidebarFocus("projects", snapshot, catalog, tasks).sections.map((s) => s.entries),
-    [[project]],
+    [[project], [], []],
   );
   assert.deepEqual(
     projectSidebarFocus("worktrees", snapshot, catalog, tasks).sections.map((s) => s.entries),
-    [[tree]],
+    [[tree], [], []],
   );
   assert.equal(projectSidebarFocus("all", snapshot, catalog, tasks).sections.length, 3);
   assert.deepEqual(snapshot, before);

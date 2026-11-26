@@ -32,6 +32,15 @@ export function useSidebarTreePreferences() {
   const isOpen = (id: string) => expanded[id] ?? id !== "archived";
   const toggle = (id: string) =>
     setExpanded((current) => ({ ...current, [id]: !(current[id] ?? id !== "archived") }));
+  const setExpandedFor = (keys: readonly string[], value: boolean | null) =>
+    setExpanded((current) => {
+      const next = { ...current };
+      for (const key of keys) {
+        if (value === null) delete next[key];
+        else next[key] = value;
+      }
+      return next;
+    });
   useEffect(() => {
     try {
       localStorage.setItem("lcode-sidebar-tree-expansion-v1", JSON.stringify(expanded));
@@ -53,5 +62,16 @@ export function useSidebarTreePreferences() {
       }),
     [sortBy, dates, focus],
   );
-  return { isOpen, toggle, setExpanded, sortBy, setSortBy, dates, setDates, focus, setFocus };
+  return {
+    isOpen,
+    toggle,
+    setExpanded,
+    setExpandedFor,
+    sortBy,
+    setSortBy,
+    dates,
+    setDates,
+    focus,
+    setFocus,
+  };
 }

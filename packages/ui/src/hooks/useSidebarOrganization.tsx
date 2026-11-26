@@ -68,6 +68,7 @@ interface OrganizationContext {
   batch: boolean;
   setBatch(value: boolean): void;
   selected: SidebarEntryRef[];
+  retainVisibleSelection(root: HTMLElement): void;
   select(entry: SidebarEntryRef, extend?: boolean): void;
   target(entry: SidebarEntryRef): void;
   projectEditor: SidebarProjectEditorTarget | null;
@@ -80,6 +81,18 @@ interface OrganizationContext {
 }
 const Context = createContext<OrganizationContext | null>(null);
 export const useSidebarOrganization = () => useContext(Context);
+
+function visibleSidebarEntries(root: ParentNode) {
+  return [...root.querySelectorAll<HTMLElement>("[data-sidebar-ref]")]
+    .filter((node) => node.getClientRects().length)
+    .flatMap((node) => {
+      try {
+        return [sidebarEntryRefSchema.parse(JSON.parse(node.dataset.sidebarRef!))];
+      } catch {
+        return [];
+      }
+    });
+}
 
 export function SidebarOrganizationProvider({
   children,
@@ -118,6 +131,15 @@ export function SidebarOrganizationProvider({
   const [batch, setBatch] = useState(false);
   const [selected, setSelected] = useState<SidebarEntryRef[]>([]);
   const selectionAnchor = useRef<SidebarEntryRef | null>(null);
+  const retainVisibleSelection = useCallback((root: HTMLElement) => {
+    const visibleKeys = new Set(visibleSidebarEntries(root).map(sidebarEntryKey));
+    if (selectionAnchor.current && !visibleKeys.has(sidebarEntryKey(selectionAnchor.current)))
+      selectionAnchor.current = null;
+    setSelected((current) => {
+      const visible = current.filter((entry) => visibleKeys.has(sidebarEntryKey(entry)));
+      return visible.length === current.length ? current : visible;
+    });
+  }, []);
   const [inverse, setInverse] = useState<{ revision: number; mutations: SidebarMutation[] } | null>(
     null,
   );
@@ -240,20 +262,10 @@ export function SidebarOrganizationProvider({
       }
     },
     selected,
+    retainVisibleSelection,
     select: (entry, extend) => {
-      const visible = [
-        ...document.querySelectorAll<HTMLElement>(
-          '[data-testid="unified-sidebar-tree"] [data-sidebar-ref]',
-        ),
-      ]
-        .filter((node) => node.getClientRects().length)
-        .flatMap((node) => {
-          try {
-            return [sidebarEntryRefSchema.parse(JSON.parse(node.dataset.sidebarRef!))];
-          } catch {
-            return [];
-          }
-        });
+      const root = document.querySelector('[data-testid="unified-sidebar-tree"]');
+      const visible = root ? visibleSidebarEntries(root) : [];
       const anchorIndex = visible.findIndex(
         (item) =>
           selectionAnchor.current &&

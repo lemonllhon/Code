@@ -25,7 +25,6 @@ export function SidebarProjectEntry({
   sets,
   bindings,
   placement,
-  showChats,
   open,
   toggle,
   limit,
@@ -42,7 +41,6 @@ export function SidebarProjectEntry({
   sets: SidebarExecutionSetsResult;
   bindings: WorktreeBinding[];
   placement: Set<string>;
-  showChats: boolean;
   open: boolean;
   toggle(): void;
   limit: number;
@@ -112,12 +110,10 @@ export function SidebarProjectEntry({
             scope === (props.workspaceIdentity || props.workspacePath) &&
             combinationId === activeCombinationId
           }
-          isExpanded={showChats && open}
+          isExpanded={open}
           activateTab={activateTab}
           closeTab={closeTab}
-          toggleWorkspaceExpanded={() => {
-            if (showChats) toggle();
-          }}
+          toggleWorkspaceExpanded={toggle}
           onStartDraftInWorkspace={props.onStartDraftInWorkspace}
           onSelectTask={(path, taskId, identity) =>
             props.onSelectTask(path, taskId, identity, undefined, undefined, combinationId)
@@ -135,7 +131,6 @@ export function SidebarProjectEntry({
               : undefined
           }
           taskItems={children.slice(0, limit)}
-          showTaskList={showChats}
           taskListLoading={false}
           taskListHasMore={children.length > limit}
           taskListHasUnread={children.some((task) => typeof task.unreadAt === "number")}

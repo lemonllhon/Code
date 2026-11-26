@@ -39,7 +39,7 @@ test(
         exact: true,
       });
       const filter = page.getByRole("menuitem", {
-        name: scenario.english ? "Filter and sort" : "筛选和排序",
+        name: scenario.english ? "Sort and layout" : "排序与布局",
         exact: true,
       });
       await filter.waitFor();
@@ -53,7 +53,10 @@ test(
       const before = await root.boundingBox();
       for (let pass = 0; pass < 3; pass++) {
         await page
-          .getByRole("menuitem", { name: scenario.english ? "Focus" : "专注", exact: true })
+          .getByRole("menuitem", {
+            name: scenario.english ? "Show content" : "显示内容",
+            exact: true,
+          })
           .hover();
         const focusPanel = page.locator("[data-sidebar-focus-panel]");
         await focusPanel.waitFor();
@@ -127,7 +130,7 @@ test(
         await child.waitFor({ state: "hidden" });
       }
       const focusEntry = page.getByRole("menuitem", {
-        name: scenario.english ? "Focus" : "专注",
+        name: scenario.english ? "Show content" : "显示内容",
         exact: true,
       });
       await focusEntry.focus();

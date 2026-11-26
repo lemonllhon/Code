@@ -26,24 +26,22 @@ export function projectSidebarFocus(
     entries.push(item);
     children.set(key, entries);
   }
-  const sections = snapshot.sections
-    .map((section) => ({
-      ...section,
-      entries: section.entries.flatMap((ref) => {
-        const scope =
-          ref.kind === "project" ? ref : ref.kind === "task" ? ref.workspace : ref.origin;
-        // 中文依据：归档保留分区事实以便恢复，活动投影不能把隐藏引用误显示为“来源不可用”。
-        if (inactiveScopes?.has(scope.workspaceIdentity?.trim() || scope.workspacePath)) return [];
-        if (focus === "all") return [ref];
-        if (focus === "projects") return ref.kind === "project" ? [ref] : [];
-        if (focus === "worktrees")
-          return ref.kind === "worktree" || ref.kind === "executionSet" ? [ref] : [];
-        return ref.kind === "task"
-          ? [ref]
-          : (children.get(sidebarEntryKey(ref)) ?? []).map((item) => item.ref);
-      }),
-    }))
-    .filter((section) => focus === "all" || section.entries.length > 0);
+  // 筛选后的空分区仍是有效的导航位置，不能把内容为空当作分区不存在。
+  const sections = snapshot.sections.map((section) => ({
+    ...section,
+    entries: section.entries.flatMap((ref) => {
+      const scope = ref.kind === "project" ? ref : ref.kind === "task" ? ref.workspace : ref.origin;
+      // 中文依据：归档保留分区事实以便恢复，活动投影不能把隐藏引用误显示为“来源不可用”。
+      if (inactiveScopes?.has(scope.workspaceIdentity?.trim() || scope.workspacePath)) return [];
+      if (focus === "all") return [ref];
+      if (focus === "projects") return ref.kind === "project" ? [ref] : [];
+      if (focus === "worktrees")
+        return ref.kind === "worktree" || ref.kind === "executionSet" ? [ref] : [];
+      return ref.kind === "task"
+        ? [ref]
+        : (children.get(sidebarEntryKey(ref)) ?? []).map((item) => item.ref);
+    }),
+  }));
   if (focus === "chats") {
     for (const section of sections) {
       // 中文依据：按容器 flatMap 会把较新的另一来源排在后面；只重排继承槽位，显式会话保留手动位置。

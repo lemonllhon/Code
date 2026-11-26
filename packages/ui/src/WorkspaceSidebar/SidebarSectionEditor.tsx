@@ -30,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select.js";
+import { SidebarMemberLabel } from "./SidebarMemberLabel.js";
 import { useSidebarText } from "./sidebarText.js";
 
 export function SidebarSectionEditor() {
@@ -213,14 +214,10 @@ export function SidebarSectionEditor() {
                         className="h-auto w-full justify-start py-2 text-left"
                         onClick={() => setEntries([...draft.entries, item.ref])}
                       >
-                        <Plus className="size-4 shrink-0" />
-                        <span className="min-w-0">
-                          <span className="block truncate">{item.label}</span>
-                          <span className="block truncate text-ui-sm text-foreground-subtle">
-                            {item.detail}
-                            {from ? ` · ${text("move")} ${from.title}` : ""}
-                          </span>
-                        </span>
+                        <SidebarMemberLabel
+                          item={item}
+                          fromSection={from && from.id !== sectionId ? from.title : undefined}
+                        />
                       </Button>
                     );
                   })}

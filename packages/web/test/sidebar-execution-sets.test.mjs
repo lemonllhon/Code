@@ -152,8 +152,17 @@ test(
         .count(),
       1,
     );
-    await page.getByText("协作工作集会话", { exact: true }).waitFor();
-    await page.getByText("协作工作集会话", { exact: true }).click({ button: "right" });
+    await page.getByTestId("sidebar-organize").hover();
+    await page.getByRole("menuitem", { name: "显示内容", exact: true }).hover();
+    await page.getByRole("menuitemradio", { name: "工作树", exact: true }).click();
+    const worksetChat = page.getByText("协作工作集会话", { exact: true });
+    const worksetToggle = local.getByRole("button", { name: "前后端登录联调", exact: true });
+    await worksetChat.waitFor();
+    await worksetToggle.click();
+    await worksetChat.waitFor({ state: "hidden" });
+    await worksetToggle.click();
+    await worksetChat.waitFor();
+    await worksetChat.click({ button: "right" });
     await page.getByRole("menuitem", { name: "查看本轮协作范围…", exact: true }).click();
     const scope = page.getByTestId("project-scope-dialog");
     await scope

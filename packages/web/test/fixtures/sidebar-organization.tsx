@@ -6,6 +6,7 @@ import {
   buildRemoteWorkspaceIdentity,
   emptySidebarOrganization,
   sidebarOrganizationRequestSchema,
+  type SidebarEntryRef,
   type SidebarOrganization,
   type AppSettings,
 } from "@lcode/shared";
@@ -491,6 +492,10 @@ Object.assign(globalThis, {
     setStatus: (id: string, status: WorktreeBinding["status"]) => {
       bindings = bindings.map((binding) => (binding.id === id ? { ...binding, status } : binding));
       useWorktreeLifecycleStore.getState().invalidate(origin);
+    },
+    moveExternally: (entry: SidebarEntryRef, sectionId: string | null) => {
+      snapshot = applySidebarMutations(snapshot, [{ type: "move", entries: [entry], sectionId }]);
+      listeners.forEach((listener) => listener(structuredClone(snapshot)));
     },
     externalSection: () => {
       snapshot = applySidebarMutations(snapshot, [

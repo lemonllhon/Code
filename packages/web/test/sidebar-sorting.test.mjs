@@ -11,7 +11,7 @@ async function choose(page, kind, label) {
   await page.getByTestId("sidebar-organize").hover();
   await page.getByRole("menuitem", { name: kind, exact: true }).hover();
   await page
-    .getByRole(kind === "专注" ? "menuitemradio" : "menuitem", { name: label, exact: true })
+    .getByRole(kind === "显示内容" ? "menuitemradio" : "menuitem", { name: label, exact: true })
     .click();
   await page.getByRole("menu", { name: kind, exact: true }).waitFor({ state: "hidden" });
   const value = {
@@ -80,7 +80,7 @@ test(
     await t.test("focus menu order and selected scope survive reload", async () => {
       const page = await open();
       await page.getByTestId("sidebar-organize").hover();
-      await page.getByRole("menuitem", { name: "专注", exact: true }).hover();
+      await page.getByRole("menuitem", { name: "显示内容", exact: true }).hover();
       assert.deepEqual(await page.getByRole("menuitemradio").allTextContents(), [
         "全部",
         "项目",
@@ -90,7 +90,7 @@ test(
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       for (const label of ["项目", "工作树", "会话", "全部"]) {
-        await choose(page, "专注", label);
+        await choose(page, "显示内容", label);
         const before = await page.evaluate(() =>
           JSON.parse(localStorage.getItem("lcode-sidebar-task-preferences")),
         );
@@ -109,7 +109,7 @@ test(
       "time sorting works in project children, tree children and flat chats",
       async () => {
         const page = await open("", true);
-        await choose(page, "筛选和排序", "最近创建");
+        await choose(page, "排序与布局", "最近创建");
         await page.getByText("本地项目会话", { exact: true }).waitFor();
         await page.getByText("工作树主会话", { exact: true }).waitFor();
         const created = await rows(page);
@@ -123,23 +123,23 @@ test(
         });
         assert.ok(created.indexOf("local") < created.indexOf("second"));
         assert.ok(created.indexOf("root-a") < created.indexOf("child"));
-        await choose(page, "筛选和排序", "最近更新");
+        await choose(page, "排序与布局", "最近更新");
         const updated = await rows(page);
         assert.ok(updated.indexOf("second") < updated.indexOf("local"));
         assert.ok(updated.indexOf("child") < updated.indexOf("root-a"));
-        await choose(page, "专注", "会话");
+        await choose(page, "显示内容", "会话");
         const flatUpdated = await rows(page);
         assert.deepEqual(
           flatUpdated.filter((id) => id !== "pinned"),
           ["independent", "remote-tree", "remote", "child", "root-a", "second", "local"],
         );
-        await choose(page, "筛选和排序", "最近创建");
+        await choose(page, "排序与布局", "最近创建");
         const flatCreated = await rows(page);
         assert.deepEqual(
           flatCreated.filter((id) => id !== "pinned"),
           ["local", "second", "root-a", "child", "remote", "remote-tree", "independent"],
         );
-        await choose(page, "筛选和排序", "按日期分段");
+        await choose(page, "排序与布局", "按日期分段");
         assert.deepEqual(await rows(page), flatCreated);
         await page.reload();
         await page.getByText("本地项目会话", { exact: true }).waitFor();
@@ -152,7 +152,7 @@ test(
       "manual project and tree root order survives focus changes and reload",
       async () => {
         const page = await open();
-        await choose(page, "专注", "项目");
+        await choose(page, "显示内容", "项目");
         await page
           .getByText("远程服务", { exact: true })
           .dragTo(page.getByText("网站项目", { exact: true }));
@@ -163,9 +163,9 @@ test(
               .rootOrders.filter((ref) => ref.kind === "project")[0]?.workspaceIdentity,
         );
         const projectOrder = await entries(page, "project");
-        await choose(page, "专注", "全部");
+        await choose(page, "显示内容", "全部");
         assert.deepEqual(await entries(page, "project"), projectOrder);
-        await choose(page, "专注", "工作树");
+        await choose(page, "显示内容", "工作树");
         await page
           .locator('[data-binding-id="remote-tree"]')
           .dragTo(page.locator('[data-binding-id="tree-a"]'));
@@ -179,7 +179,7 @@ test(
         await page.reload();
         await page.getByText("远程修复", { exact: true }).waitFor();
         assert.deepEqual(await trees(page), treeOrder);
-        await choose(page, "专注", "全部");
+        await choose(page, "显示内容", "全部");
         assert.deepEqual(await entries(page, "project"), projectOrder);
         assert.deepEqual(await trees(page), treeOrder);
         await record(page, "manual-root-order", { projectOrder, treeOrder });
@@ -188,7 +188,7 @@ test(
 
     await t.test("partial source refresh must preserve unranked worktree order", async () => {
       const page = await open();
-      await choose(page, "专注", "工作树");
+      await choose(page, "显示内容", "工作树");
       await page.evaluate(() =>
         globalThis.__sidebarOrganization.setReadError(false, "audit-read-error"),
       );
@@ -248,7 +248,7 @@ test(
         () =>
           globalThis.__sidebarOrganization.snapshot().sections[0]?.entries[0]?.taskId === "local",
       );
-      await choose(page, "专注", "会话");
+      await choose(page, "显示内容", "会话");
       await page
         .getByText("第二个项目会话", { exact: true })
         .dragTo(page.getByText("本地项目会话", { exact: true }));
@@ -265,7 +265,7 @@ test(
     });
 
     await t.test(
-      "focused section up action must move relative to visible neighboring sections",
+      "section moves use the full order even when a section has no matching members",
       async () => {
         const page = await open();
         await page.evaluate(() => {
@@ -295,14 +295,14 @@ test(
           localStorage.setItem("sidebar-fixture-organization", JSON.stringify(snapshot));
         });
         await page.reload();
-        await choose(page, "专注", "项目");
+        await choose(page, "显示内容", "项目");
         const before = await page
           .locator("[data-sidebar-section]:visible")
           .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-sidebar-section")));
         await page.getByRole("button", { name: "项目乙", exact: true }).click({ button: "right" });
         await page.getByRole("menuitem", { name: "上移", exact: true }).click();
         await page.waitForFunction(
-          () => globalThis.__sidebarOrganization.snapshot().sections[0]?.id === "b",
+          () => globalThis.__sidebarOrganization.snapshot().sections[1]?.id === "b",
         );
         const after = await page
           .locator("[data-sidebar-section]:visible")
@@ -311,25 +311,16 @@ test(
           globalThis.__sidebarOrganization.snapshot().sections.map((section) => section.id),
         );
         await record(page, "focused-section-up", { before, after, stored });
-        assert.deepEqual(
-          after,
-          ["b", "a"],
-          "moving up in focused view must visibly change section position",
-        );
-        assert.deepEqual(stored, ["b", "a", "hidden"]);
+        assert.deepEqual(before, ["a", "hidden", "b"]);
+        assert.deepEqual(after, ["a", "b", "hidden"]);
+        assert.deepEqual(stored, after);
         await page.locator('[data-slot="context-menu-content"]').waitFor({ state: "detached" });
         await page.getByRole("button", { name: "项目乙", exact: true }).click({ button: "right" });
-        assert.equal(
-          await page
-            .getByRole("menuitem", { name: "上移", exact: true })
-            .getAttribute("aria-disabled"),
-          "true",
-        );
         await page.getByRole("menuitem", { name: "下移", exact: true }).click();
         await page.waitForFunction(
-          () => globalThis.__sidebarOrganization.snapshot().sections[1]?.id === "b",
+          () => globalThis.__sidebarOrganization.snapshot().sections[2]?.id === "b",
         );
-        await choose(page, "专注", "全部");
+        await choose(page, "显示内容", "全部");
         await page.getByText("隐藏工作树分区", { exact: true }).waitFor();
       },
     );
@@ -352,8 +343,8 @@ test(
         localStorage.setItem("sidebar-fixture-organization", JSON.stringify(snapshot));
       });
       await page.reload();
-      await choose(page, "专注", "会话");
-      await choose(page, "筛选和排序", "最近更新");
+      await choose(page, "显示内容", "会话");
+      await choose(page, "排序与布局", "最近更新");
       const updated = (await rows(page)).filter((id) =>
         ["local", "second", "root-a", "child"].includes(id),
       );
@@ -363,12 +354,12 @@ test(
       });
       assert.deepEqual(updated, ["child", "root-a", "second", "local"]);
       const before = await page.evaluate(() => globalThis.__sidebarOrganization.snapshot());
-      await choose(page, "筛选和排序", "最近创建");
+      await choose(page, "排序与布局", "最近创建");
       assert.deepEqual(
         (await rows(page)).filter((id) => ["local", "second", "root-a", "child"].includes(id)),
         ["local", "second", "root-a", "child"],
       );
-      await choose(page, "筛选和排序", "按日期分段");
+      await choose(page, "排序与布局", "按日期分段");
       assert.deepEqual(
         (await rows(page)).filter((id) => ["local", "second", "root-a", "child"].includes(id)),
         ["local", "second", "root-a", "child"],

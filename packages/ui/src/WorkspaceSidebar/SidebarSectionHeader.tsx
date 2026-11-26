@@ -71,7 +71,6 @@ export function SidebarSectionHeader({
   open,
   toggle,
   section,
-  visibleSectionIds,
   actions = [],
   children,
   testId,
@@ -80,7 +79,6 @@ export function SidebarSectionHeader({
   open: boolean;
   toggle(): void;
   section?: SidebarSection;
-  visibleSectionIds?: readonly string[];
   actions?: SidebarHeaderAction[];
   children?: ReactNode;
   testId?: string;
@@ -89,7 +87,7 @@ export function SidebarSectionHeader({
   const text = useSidebarText();
   const [drop, setDrop] = useState(false);
   const sections = organization?.snapshot.sections ?? [];
-  const visibleIds = visibleSectionIds ?? sections.map((item) => item.id);
+  const visibleIds = sections.map((item) => item.id);
   const moveIndex = (direction: "up" | "down" | "top" | "bottom") =>
     section ? sidebarSectionMoveIndex(sections, visibleIds, section.id, direction) : null;
   const move = (direction: "up" | "down" | "top" | "bottom") => {

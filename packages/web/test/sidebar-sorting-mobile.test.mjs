@@ -42,11 +42,11 @@ test(
       await page.getByTestId("sidebar-organize").tap();
       await page.getByRole("menuitem", { name: kind, exact: true }).tap();
       await page
-        .getByRole(kind === "专注" ? "menuitemradio" : "menuitem", { name: label, exact: true })
+        .getByRole(kind === "显示内容" ? "menuitemradio" : "menuitem", { name: label, exact: true })
         .tap();
       await page.getByRole("menu", { name: kind, exact: true }).waitFor({ state: "hidden" });
     };
-    await choose("专注", "会话");
+    await choose("显示内容", "会话");
     await page.getByRole("button", { name: "触控排序 · 更多操作", exact: true }).tap();
     await page.getByRole("menuitem", { name: "编辑分区…", exact: true }).tap();
     const editor = page.getByTestId("sidebar-section-editor");
@@ -64,8 +64,8 @@ test(
       ["second", "local", "tree-a"],
       "hidden container must remain in full saved membership",
     );
-    await choose("筛选和排序", "最近创建");
-    await choose("筛选和排序", "按日期分段");
+    await choose("排序与布局", "最近创建");
+    await choose("排序与布局", "按日期分段");
     const before = await page.evaluate(() => globalThis.__sidebarOrganization.snapshot());
     await page.reload();
     await page.getByText("第二个项目会话", { exact: true }).waitFor();

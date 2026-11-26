@@ -227,7 +227,7 @@ test(
         for (const label of ["全部", "项目", "会话", "工作树"]) {
           await archive.click();
           await sidebar.hover();
-          await page.getByRole("menuitem", { name: "专注", exact: true }).hover();
+          await page.getByRole("menuitem", { name: "显示内容", exact: true }).hover();
           await page.getByRole("menuitemradio", { name: label, exact: true }).click();
           await page.getByTestId("sidebar-archive-panel").waitFor({ state: "hidden" });
         }

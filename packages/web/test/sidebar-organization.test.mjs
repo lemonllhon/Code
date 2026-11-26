@@ -47,7 +47,7 @@ test(
       true,
       "hover preserves composer focus",
     );
-    await page.getByRole("menuitem", { name: "筛选和排序", exact: true }).hover();
+    await page.getByRole("menuitem", { name: "排序与布局", exact: true }).hover();
     await page.getByRole("menuitem", { name: "最近创建", exact: true }).waitFor();
     await page.getByRole("menuitem", { name: "最近创建", exact: true }).click();
     await organize.hover();
@@ -235,14 +235,14 @@ test(
       );
       const trigger = page.getByTestId("sidebar-organize");
       await trigger.tap();
-      await page.getByRole("menuitem", { name: "Filter and sort", exact: true }).waitFor();
+      await page.getByRole("menuitem", { name: "Sort and layout", exact: true }).waitFor();
       await page.keyboard.press("Escape");
       await trigger.focus();
       await page.keyboard.press("Enter");
       await page.evaluate(() => {
         globalThis.__sidebarStage = "submenu";
       });
-      await page.getByRole("menuitem", { name: "Filter and sort", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Sort and layout", exact: true }).click();
       await page.getByRole("menuitem", { name: "Recently created", exact: true }).waitFor();
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -252,7 +252,7 @@ test(
         globalThis.__sidebarStage = "escape";
       });
       await page.keyboard.press("Escape");
-      await page.getByRole("menuitem", { name: "Filter and sort", exact: true }).waitFor();
+      await page.getByRole("menuitem", { name: "Sort and layout", exact: true }).waitFor();
       await page.keyboard.press("Escape");
       await page.evaluate(() => {
         globalThis.__sidebarStage = "context";

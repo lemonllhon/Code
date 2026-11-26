@@ -1,11 +1,9 @@
-import type { Dispatch, SetStateAction } from "react";
-import type { ComponentProps } from "react";
-import { sidebarEntryKey, type LCodeTaskMeta } from "@lcode/shared";
+import type { ComponentProps, Dispatch, SetStateAction } from "react";
+import { sidebarEntryKey, type LCodeTaskMeta, type SidebarEntryRef } from "@lcode/shared";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useSidebarOrganization, type SidebarCatalogItem } from "@/hooks/useSidebarOrganization.js";
 import type { SidebarWorktreesResult } from "@/hooks/useSidebarWorktrees.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
-import type { SidebarEntryRef } from "@lcode/shared";
 import type { WorktreeBinding } from "@lcode/services";
 import { WorkspaceSidebarItem } from "@/WorkspaceSidebarItem.js";
 import type { SidebarTimelineGroup } from "@/WorkspaceTimelineTasksSection.js";
@@ -25,7 +23,7 @@ import type { SidebarContentFocus } from "@/lib/sidebarTaskPreferences.js";
 import { projectSidebarFocus } from "./sidebarFocusProjection.js";
 import { sidebarSectionTimeline } from "./sidebarSectionTimeline.js";
 import { sidebarChildTimeline } from "./sidebarChildTimeline.js";
-import { SidebarFocusEmpty } from "./SidebarFocusEmpty.js";
+import { SidebarFocusEmpty, SidebarSectionEmpty } from "./SidebarFocusEmpty.js";
 import { useSidebarSystemActions } from "./useSidebarSystemActions.js";
 import { SidebarProjectEntry } from "./SidebarProjectEntry.js";
 import type { SidebarExecutionSetsResult } from "@/hooks/useSidebarExecutionSets.js";
@@ -96,7 +94,6 @@ export function useUnifiedSidebarProjection({
         sets={sets}
         bindings={bindings}
         placement={placement}
-        showChats={focus === "all"}
         open={isOpen(key)}
         toggle={() => toggle(key)}
         limit={limits[key] ?? 20}
@@ -123,7 +120,6 @@ export function useUnifiedSidebarProjection({
       inactiveScopes,
       sortBy,
     );
-    const visibleSectionIds = projected.sections.map((section) => section.id);
     const unavailable = (ref: SidebarEntryRef, fallback: string) =>
       groups.push(
         unavailableSidebarGroup(
@@ -148,7 +144,6 @@ export function useUnifiedSidebarProjection({
             open={isOpen(id)}
             toggle={() => toggle(id)}
             section={section}
-            visibleSectionIds={visibleSectionIds}
             actions={actions}
             testId={
               id === "projects"
@@ -170,19 +165,16 @@ export function useUnifiedSidebarProjection({
       } else if (ref.kind === "worktree") {
         const entry = trees.entries.find((item) => sidebarEntryKey(treeRef(item)) === key);
         if (entry) {
-          const items =
-            focus === "all"
-              ? tasks.filter(
-                  (task) =>
-                    isTaskInSidebarBinding(task, entry.binding) &&
-                    !placement.has(sidebarEntryKey(taskSidebarRef(task))),
-                )
-              : [];
+          const items = tasks.filter(
+            (task) =>
+              isTaskInSidebarBinding(task, entry.binding) &&
+              !placement.has(sidebarEntryKey(taskSidebarRef(task))),
+          );
           groups.push({
             key,
             label: null,
             indent: true,
-            collapsed: focus !== "all" || !isOpen(key),
+            collapsed: !isOpen(key),
             header: (
               <SidebarEntryInteraction entry={ref}>
                 <WorktreeSidebarRow
@@ -192,8 +184,8 @@ export function useUnifiedSidebarProjection({
                       task.taskId === entry.binding.taskId &&
                       isTaskInSidebarBinding(task, entry.binding),
                   )}
-                  collapsed={focus !== "all" || !isOpen(key)}
-                  onToggle={focus === "all" ? () => toggle(key) : undefined}
+                  collapsed={!isOpen(key)}
+                  onToggle={() => toggle(key)}
                   available={
                     trees.lookup.has(scopeKey(entry.origin)) &&
                     !trees.unavailableScopeKeys.includes(scopeKey(entry.origin))
@@ -213,7 +205,7 @@ export function useUnifiedSidebarProjection({
             ),
             items: [],
           });
-          if (focus === "all" && isOpen(key))
+          if (isOpen(key))
             groups.push(
               ...sidebarChildTimeline(items, ref, organization.snapshot.rootOrders, {
                 limit: limits[key] ?? 20,
@@ -262,7 +254,7 @@ export function useUnifiedSidebarProjection({
             ),
             items: [],
           });
-          if (focus === "all" && isOpen(key))
+          if (isOpen(key))
             groups.push(
               ...sidebarChildTimeline(
                 tasks.filter(
@@ -306,9 +298,21 @@ export function useUnifiedSidebarProjection({
             if ("ref" in item) addEntry(item.ref, true);
             else groups.push(item);
         } else for (const ref of section.entries) addEntry(ref, true);
+        if (groups.length === first + 1) {
+          const empty = original?.entries.length === 0;
+          groups.push({
+            key: `empty:${section.id}`,
+            label: null,
+            items: [],
+            header: (
+              <SidebarSectionEmpty id={section.id} empty={empty} filtered={focus !== "all"} />
+            ),
+          });
+        }
       }
       for (const group of groups.slice(first)) group.contextSectionId = section.id;
     }
+    const sectionGroups = groups.length;
     const rootProjects = projects
       .filter((tab) => !placement.has(sidebarEntryKey(projectRef(tab))))
       .sort((a, b) => rootIndex(projectRef(a)) - rootIndex(projectRef(b)));
@@ -379,7 +383,12 @@ export function useUnifiedSidebarProjection({
         else groups.push({ key: "chats", label: null, items: chats });
       }
     }
-    if (focus !== "all" && !groups.length && !(focus === "chats" && hasPinnedTasks))
+    if (
+      focus !== "all" &&
+      groups.length === sectionGroups &&
+      !projected.sections.some((section) => section.entries.length) &&
+      !(focus === "chats" && hasPinnedTasks)
+    )
       groups.push({
         key: "focus-empty",
         label: null,
