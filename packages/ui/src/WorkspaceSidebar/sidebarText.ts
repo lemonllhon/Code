@@ -196,6 +196,11 @@ const labels = {
     "内容已被其它窗口修改。草稿已保留，请核对最新内容后重试。",
     "Another window changed this item. Your draft is retained. Review the latest content before retrying.",
   ],
+  creationUnconfirmed: [
+    "尚未确认分区是否已保存。请再次确认上次提交。",
+    "The section save could not be confirmed. Check the previous submission again.",
+  ],
+  confirmPreviousCreation: ["确认上次提交", "Confirm previous submission"],
   split: ["拆分分区…", "Split section…"],
   dissolve: ["解散分区…", "Dissolve section…"],
   deleteEmpty: ["删除空分区", "Delete empty section"],

@@ -167,7 +167,7 @@ test("CLI preparation and cold restore reuse the target Host's complete remote e
       ...prepared.workspace,
       workspacePath: f.repositories[0]!,
     }),
-    /paths or bindings differ/,
+    /execution paths differ from the session storage/,
   );
   await assert.rejects(
     handleWorktreeRequest(

@@ -161,6 +161,9 @@ let holdOrganizationWrite = false;
 let releaseOrganizationWrite: (() => void) | undefined;
 let lostOrganizationReplies = 0;
 let advanceAfterCommit = false;
+let receiptUnavailable = false;
+let snapshotUnavailable = false;
+let emitOrganizationChanges = true;
 const organizationReceipts = new Map<string, number>();
 function appendExternalSection() {
   snapshot = applySidebarMutations(snapshot, [
@@ -172,10 +175,14 @@ const services = {
   ...defaults,
   broadcastService: broadcast,
   sidebarOrganizationService: {
-    getSnapshot: async () => structuredClone(snapshot),
+    getSnapshot: async () => {
+      if (snapshotUnavailable) throw new Error("Fixture organization snapshot unavailable");
+      return structuredClone(snapshot);
+    },
     getOperationReceipt: async (raw: unknown) => {
       const input = sidebarOrganizationRequestSchema.parse(raw);
       calls.push({ method: "organizationReceipt", params: input });
+      if (receiptUnavailable) throw new Error("Fixture organization receipt unavailable");
       const appliedRevision = organizationReceipts.get(JSON.stringify(input));
       return appliedRevision === undefined
         ? null
@@ -212,7 +219,8 @@ const services = {
           appendExternalSection();
         }
         localStorage.setItem("sidebar-fixture-organization", JSON.stringify(snapshot));
-        listeners.forEach((listener) => listener(structuredClone(snapshot)));
+        if (!snapshotUnavailable && emitOrganizationChanges)
+          listeners.forEach((listener) => listener(structuredClone(snapshot)));
       }
       if (lostOrganizationReplies > 0) {
         lostOrganizationReplies--;
@@ -551,9 +559,23 @@ Object.assign(globalThis, {
     rejectNextOrganizationWrites: (count: number) => {
       deniedOrganizationWrites = count;
     },
-    loseNextOrganizationReplies: ({ concurrent = false } = {}) => {
+    loseNextOrganizationReplies: ({
+      concurrent = false,
+      receipt = false,
+      snapshot = false,
+      emitChange = true,
+    } = {}) => {
       lostOrganizationReplies = 2;
       advanceAfterCommit = concurrent;
+      receiptUnavailable = receipt;
+      snapshotUnavailable = snapshot;
+      emitOrganizationChanges = emitChange;
+    },
+    restoreOrganizationReplies: () => {
+      lostOrganizationReplies = 0;
+      receiptUnavailable = false;
+      snapshotUnavailable = false;
+      emitOrganizationChanges = true;
     },
     holdNextOrganizationWrite: () => {
       holdOrganizationWrite = true;

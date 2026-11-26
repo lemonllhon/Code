@@ -218,6 +218,28 @@ test("moving to an existing natural position preserves revision and can be confi
   assert.equal(mixed.snapshot.revision, snapshot.revision + 1);
   assert.deepEqual(mixed.snapshot.sections[0]?.entries, []);
 });
+test("unchanged titles preserve the version and record an idempotent acknowledgement", async (t) => {
+  const { service } = await fixture(t);
+  const { snapshot } = await service.apply({
+    operationId: "create",
+    expectedRevision: 0,
+    mutations: [{ type: "create", section: { id: "s", title: "Original", entries: [] } }],
+  });
+  const request = {
+    operationId: "unchanged-title",
+    expectedRevision: snapshot.revision,
+    mutations: [{ type: "rename" as const, sectionId: "s", title: " Original " }],
+  };
+  assert.deepEqual(await service.apply(request), {
+    status: "applied",
+    appliedRevision: snapshot.revision,
+    snapshot,
+  });
+  assert.deepEqual(await service.getOperationReceipt(request), {
+    appliedRevision: snapshot.revision,
+    snapshot,
+  });
+});
 test("invalid second mutation rolls back the whole transaction", async (t) => {
   const { service, path } = await fixture(t);
   await service.apply({

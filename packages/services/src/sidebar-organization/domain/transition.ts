@@ -141,12 +141,16 @@ export function applySidebarMutations(
     )
       delete section.defaultTargetRef;
   }
-  // 仅返回自然位置时只能移除显式放置。没有任何成员被移除就保留原组织版本，避免空提交造成并发冲突。
+  // 改名和返回自然位置只改变标题及显式条目；两者都未改变时保留版本和上一次整理的撤销。
   if (
-    mutations.every((mutation) => mutation.type === "move" && mutation.sectionId === null) &&
-    next.sections.every(
-      (section, index) => section.entries.length === snapshot.sections[index]!.entries.length,
-    )
+    mutations.every(
+      (mutation) =>
+        mutation.type === "rename" || (mutation.type === "move" && mutation.sectionId === null),
+    ) &&
+    next.sections.every((section, index) => {
+      const before = snapshot.sections[index]!;
+      return section.title === before.title && section.entries.length === before.entries.length;
+    })
   )
     return snapshot;
   next.revision++;

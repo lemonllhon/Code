@@ -33,6 +33,7 @@ const browser = [
   "sidebar-organization",
   "sidebar-organization-transactions",
   "sidebar-section-dialogs",
+  "sidebar-creation-recovery",
   "sidebar-source-errors",
   "sidebar-organize-position",
   "sidebar-focus",

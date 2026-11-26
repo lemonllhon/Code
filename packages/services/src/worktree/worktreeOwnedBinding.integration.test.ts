@@ -20,7 +20,7 @@ test("execution-set bindings have explicit owners and durable consumers without 
       requestId: "alias",
       parentBinding: { bindingId: binding.id },
     }),
-    /parent binding/,
+    /Execution set member reuse is unavailable/,
   );
   assert.deepEqual(binding.ownerRef, ownerRef);
   const restarted = createWorktreeService(options);

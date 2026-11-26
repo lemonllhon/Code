@@ -142,11 +142,11 @@ test(
     await page.evaluate(() => globalThis.__sidebarOrganization.offline());
     await page.getByText("远程服务", { exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "重新连接", exact: true }).waitFor();
+    const newRemoteChat = page.getByRole("menuitem", { name: "新建远程会话", exact: true });
+    assert.equal(await newRemoteChat.isEnabled(), true);
     assert.equal(
-      await page
-        .getByRole("menuitem", { name: "新建远程会话", exact: true })
-        .getAttribute("aria-disabled"),
-      "true",
+      await page.getByRole("menuitem", { name: "查看远端项目文件", exact: true }).isDisabled(),
+      true,
     );
     assert.equal(
       await page
@@ -154,7 +154,10 @@ test(
         .getAttribute("aria-disabled"),
       null,
     );
-    await page.keyboard.press("Escape");
+    // 离线新建委派给项目准备入口，文件读取仍以连接就绪为前提。
+    await newRemoteChat.click();
+    await page.waitForFunction(() => globalThis.__sidebarOrganization.facts.drafts === 1);
+    await newRemoteChat.waitFor({ state: "detached" });
     await page.getByTestId("sidebar-archive-toggle").click();
     await page.getByText("已归档会话", { exact: true }).click({ button: "right" });
     const archivedMenu = await page.getByRole("menuitem").allTextContents();

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createSessionId, type MessageWithParts } from "@lcode/contracts";
+import { lcodeProtocolMethods } from "@lcode/shared";
 import { createSidebarForkHost } from "./v4-bridge-sidebar-fork.js";
 import { prepareForkWorktree } from "./worktree-fork-execution.js";
 import {
@@ -116,7 +117,7 @@ test("new-tree fork retains its new environment, never the source reference", as
   const sourceRef = { environmentId: "a".repeat(32), revision: 1 };
   const newRef = { environmentId: "b".repeat(32), revision: 1 };
   const retained: Record<string, unknown>[] = [];
-  const timeouts: (number | undefined)[] = [];
+  const calls: { method: string; timeoutMs: number | undefined }[] = [];
   const record = {
     workspace: { workspacePath: "/origin", workspaceKey: "/origin", environmentRef: sourceRef },
     app: { sessionId: "parent" },
@@ -130,9 +131,9 @@ test("new-tree fork retains its new environment, never the source reference", as
       _schema?: unknown,
       options?: { timeoutMs?: number },
     ) => {
-      timeouts.push(options?.timeoutMs);
-      if (method === "worktree/getBinding") return { binding: null };
-      if (method === "runtimeEnvironment/retainSession") {
+      calls.push({ method, timeoutMs: options?.timeoutMs });
+      if (method === lcodeProtocolMethods.worktreeGetBinding) return { binding: null };
+      if (method === lcodeProtocolMethods.runtimeEnvironmentRetainSession) {
         retained.push(params);
         return { retained: true };
       }
@@ -149,11 +150,12 @@ test("new-tree fork retains its new environment, never the source reference", as
     },
   } as unknown as LCodeProtocolAgentServerContext;
   const prepared = await prepareForkWorktree(context, record, "new-tree");
-  // 分叉链路同样禁止无限等待 Host：绑定查询 30s、准备 15min、retain 30s。
-  assert.deepEqual(timeouts, [
-    PROTOCOL_METADATA_REQUEST_TIMEOUT_MS,
-    PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS,
-    PROTOCOL_METADATA_REQUEST_TIMEOUT_MS,
+  // 分叉读取来源绑定与新会话命名元数据，两次绑定查询都受元数据超时保护。
+  assert.deepEqual(calls, [
+    { method: lcodeProtocolMethods.worktreeGetBinding, timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
+    { method: lcodeProtocolMethods.worktreeGetBinding, timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
+    { method: lcodeProtocolMethods.worktreePrepareExecution, timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
+    { method: lcodeProtocolMethods.runtimeEnvironmentRetainSession, timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
   ]);
   assert.deepEqual(prepared.workspace.environmentRef, newRef);
   assert.equal(retained.length, 1);
@@ -176,19 +178,20 @@ test("new worktree fork refuses running sources and rejects foreign bindings bef
   } as unknown as LCodeProtocolAgentServerContext;
   await assert.rejects(prepareForkWorktree(context, record, "command"), /busy/);
   record.activeAbortController = undefined;
-  const calls: unknown[] = [];
-  context.requestClient = (async (_method: string, request: unknown) => {
-    calls.push(request);
-    return calls.length === 1
-      ? { binding: null }
-      : { status: "ready", taskId: "foreign", originalWorkspacePath: "/foreign" };
+  const preparations: unknown[] = [];
+  context.requestClient = (async (method: string, request: unknown) => {
+    if (method === lcodeProtocolMethods.worktreeGetBinding) return { binding: null };
+    assert.equal(method, lcodeProtocolMethods.worktreePrepareExecution);
+    preparations.push(request);
+    return { status: "ready", taskId: "foreign", originalWorkspacePath: "/foreign" };
   }) as typeof context.requestClient;
   await assert.rejects(prepareForkWorktree(context, record, "command"), /owner/);
+  assert.equal(preparations.length, 1);
   assert.equal(
-    (calls[1] as { forkSource: { workspacePath: string } }).forkSource.workspacePath,
+    (preparations[0] as { forkSource: { workspacePath: string } }).forkSource.workspacePath,
     "/origin",
   );
-  assert.equal((calls[1] as { taskName: string }).taskName, "优化模型设置");
+  assert.equal((preparations[0] as { taskName: string }).taskName, "优化模型设置");
 });
 
 test("fork refuses a source that starts running while its task name is being summarized", async () => {

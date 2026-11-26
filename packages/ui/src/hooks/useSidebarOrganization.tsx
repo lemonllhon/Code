@@ -16,6 +16,8 @@ import {
   type SidebarEntryRef,
   type SidebarMutation,
   type SidebarOrganization,
+  type SidebarOrganizationRequest,
+  type SidebarOrganizationResult,
 } from "@lcode/shared";
 import { useBaseWorkspaceServices } from "./useWorkspaceServices.js";
 import { createSidebarOrganizationStore } from "@/store/sidebarOrganizationStore.js";
@@ -49,6 +51,12 @@ export interface SidebarProjectEditorTarget {
   executionSetId?: string;
   label: string;
 }
+type SubmissionOutcome = "applied" | "conflict" | "unconfirmed" | "blocked";
+interface SubmissionOptions {
+  undoable?: boolean;
+  reconcile?: boolean;
+  freshSectionId?: string;
+}
 interface OrganizationContext {
   isDesktop: boolean;
   snapshot: SidebarOrganization;
@@ -61,6 +69,10 @@ interface OrganizationContext {
     reconcile?: boolean,
     expectedRevision?: number,
   ): Promise<boolean>;
+  submit(
+    request: SidebarOrganizationRequest,
+    options?: SubmissionOptions,
+  ): Promise<SubmissionOutcome>;
   undo(): void;
   canUndo: boolean;
   dialog: SidebarOrganizationDialog | null;
@@ -170,52 +182,54 @@ export function SidebarOrganizationProvider({
       subscription.dispose();
     };
   }, [service, store]);
-  const run = useCallback(
+  const submit = useCallback(
     async (
-      mutations: SidebarMutation[],
-      undoable = true,
-      reconcile = false,
-      expectedRevision?: number,
-    ) => {
+      request: SidebarOrganizationRequest,
+      { undoable = true, reconcile = false, freshSectionId }: SubmissionOptions = {},
+    ): Promise<SubmissionOutcome> => {
       const current = store.getState();
-      if (!service || !current.ready || current.pending || current.error) return false;
+      if (!service || !current.ready || current.pending || current.error) return "blocked";
       store.setState({ pending: true });
+      const { expectedRevision: baseRevision, mutations } = request;
       try {
-        mutations = mutations.map((mutation) =>
-          mutation.type === "move"
-            ? {
-                ...mutation,
-                entries: normalizeSidebarMoveSelection(
-                  mutation.entries,
-                  current.snapshot,
-                  catalogRef.current,
-                ),
-              }
-            : mutation,
-        );
-        const baseRevision = expectedRevision ?? current.snapshot.revision;
-        let result = await submitSidebarOrganization(service, {
-          operationId: crypto.randomUUID(),
-          expectedRevision: baseRevision,
-          mutations,
-        });
-        if (
-          result.status === "conflict" &&
-          reconcile &&
-          mutations.every((mutation) => mutation.type === "import" || mutation.type === "forget")
-        ) {
-          // 只允许已确认删除的引用清理、一次性导入重放；用户移动和撤销仍严格拒绝冲突。
-          result = await submitSidebarOrganization(service, {
-            operationId: crypto.randomUUID(),
-            expectedRevision: result.snapshot.revision,
-            mutations,
-          });
+        let result: SidebarOrganizationResult;
+        try {
+          result = await submitSidebarOrganization(service, request);
+          if (
+            result.status === "conflict" &&
+            reconcile &&
+            mutations.every((mutation) => mutation.type === "import" || mutation.type === "forget")
+          ) {
+            // 只允许已确认删除的引用清理、一次性导入重放；用户移动和撤销仍严格拒绝冲突。
+            result = await submitSidebarOrganization(service, {
+              operationId: crypto.randomUUID(),
+              expectedRevision: result.snapshot.revision,
+              mutations,
+            });
+          }
+          store.getState().accept(sidebarOrganizationSchema.parse(result.snapshot));
+        } catch {
+          try {
+            store.getState().accept(sidebarOrganizationSchema.parse(await service.getSnapshot()));
+          } catch {
+            /* 保留最后一次确认的快照。 */
+          }
+          const { snapshot } = store.getState();
+          // 创建使用本草稿独有的 ID，且成员与分区原子保存。回执丢失时，权威快照里的该 ID 可确认整个批次。
+          if (
+            !freshSectionId ||
+            snapshot.revision <= baseRevision ||
+            !snapshot.sections.some((section) => section.id === freshSectionId)
+          ) {
+            if (!freshSectionId) toast(textRef.current("failed"), { variant: "warning" });
+            return "unconfirmed";
+          }
+          result = { status: "applied", appliedRevision: baseRevision + 1, snapshot };
         }
-        store.getState().accept(sidebarOrganizationSchema.parse(result.snapshot));
         if (result.status === "conflict") {
           toast(textRef.current("conflict"));
           setInverse(null);
-          return false;
+          return "conflict";
         }
         const appliedRevision = result.appliedRevision ?? result.snapshot.revision;
         // 原地移动保持版本和现有撤销。回执若带回更晚的快照，本操作的反向草稿不能覆盖并发修改。
@@ -229,20 +243,43 @@ export function SidebarOrganizationProvider({
             revision: appliedRevision,
             mutations: invertSidebarMutations(current.snapshot, mutations),
           });
-        return true;
-      } catch {
-        try {
-          store.getState().accept(sidebarOrganizationSchema.parse(await service.getSnapshot()));
-        } catch {
-          /* 保留最后一次确认的快照。 */
-        }
-        toast(textRef.current("failed"), { variant: "warning" });
-        return false;
+        return "applied";
       } finally {
         store.setState({ pending: false });
       }
     },
     [service, store],
+  );
+  const run = useCallback(
+    async (
+      mutations: SidebarMutation[],
+      undoable = true,
+      reconcile = false,
+      expectedRevision?: number,
+    ) => {
+      const { snapshot } = store.getState();
+      const result = await submit(
+        {
+          operationId: crypto.randomUUID(),
+          expectedRevision: expectedRevision ?? snapshot.revision,
+          mutations: mutations.map((mutation) =>
+            mutation.type === "move"
+              ? {
+                  ...mutation,
+                  entries: normalizeSidebarMoveSelection(
+                    mutation.entries,
+                    snapshot,
+                    catalogRef.current,
+                  ),
+                }
+              : mutation,
+          ),
+        },
+        { undoable, reconcile },
+      );
+      return result === "applied";
+    },
+    [store, submit],
   );
   const value: OrganizationContext = {
     isDesktop,
@@ -251,6 +288,7 @@ export function SidebarOrganizationProvider({
     pending: state.pending,
     error: state.error,
     run,
+    submit,
     dialog,
     projectEditor,
     editProject,
