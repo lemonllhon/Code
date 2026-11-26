@@ -1,6 +1,7 @@
 import type { Event } from "@lcode/rpc";
 import type {
   SidebarOrganization,
+  SidebarOrganizationReceipt,
   SidebarOrganizationRequest,
   SidebarOrganizationResult,
 } from "@lcode/shared";
@@ -11,6 +12,9 @@ import { createServiceDescriptor } from "../descriptors.js";
 export interface ISidebarOrganizationService {
   getSnapshot(): Promise<SidebarOrganization>;
   apply(request: SidebarOrganizationRequest): Promise<SidebarOrganizationResult>;
+  getOperationReceipt(
+    request: SidebarOrganizationRequest,
+  ): Promise<SidebarOrganizationReceipt | null>;
   onDidChange: Event<SidebarOrganization>;
 }
 export const ISidebarOrganizationService = createServiceDescriptor<ISidebarOrganizationService>(

@@ -141,6 +141,14 @@ export function applySidebarMutations(
     )
       delete section.defaultTargetRef;
   }
+  // 仅返回自然位置时只能移除显式放置。没有任何成员被移除就保留原组织版本，避免空提交造成并发冲突。
+  if (
+    mutations.every((mutation) => mutation.type === "move" && mutation.sectionId === null) &&
+    next.sections.every(
+      (section, index) => section.entries.length === snapshot.sections[index]!.entries.length,
+    )
+  )
+    return snapshot;
   next.revision++;
   if (
     next.sections.some((section) =>

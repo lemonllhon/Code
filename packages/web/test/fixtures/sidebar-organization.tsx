@@ -159,11 +159,28 @@ const projectCommands = createHeldSidebarProjectCommands(settings, calls);
 let deniedOrganizationWrites = 0;
 let holdOrganizationWrite = false;
 let releaseOrganizationWrite: (() => void) | undefined;
+let lostOrganizationReplies = 0;
+let advanceAfterCommit = false;
+const organizationReceipts = new Map<string, number>();
+function appendExternalSection() {
+  snapshot = applySidebarMutations(snapshot, [
+    { type: "create", section: { id: "external", title: "其它窗口", entries: [] } },
+  ]);
+  listeners.forEach((listener) => listener(snapshot));
+}
 const services = {
   ...defaults,
   broadcastService: broadcast,
   sidebarOrganizationService: {
     getSnapshot: async () => structuredClone(snapshot),
+    getOperationReceipt: async (raw: unknown) => {
+      const input = sidebarOrganizationRequestSchema.parse(raw);
+      calls.push({ method: "organizationReceipt", params: input });
+      const appliedRevision = organizationReceipts.get(JSON.stringify(input));
+      return appliedRevision === undefined
+        ? null
+        : { appliedRevision, snapshot: structuredClone(snapshot) };
+    },
     onDidChange: (listener: (state: SidebarOrganization) => void) => {
       listeners.add(listener);
       return { dispose: () => listeners.delete(listener) };
@@ -182,12 +199,26 @@ const services = {
         });
         releaseOrganizationWrite = undefined;
       }
-      if (input.expectedRevision !== snapshot.revision)
-        return { status: "conflict", snapshot: structuredClone(snapshot) };
-      snapshot = applySidebarMutations(snapshot, input.mutations);
-      localStorage.setItem("sidebar-fixture-organization", JSON.stringify(snapshot));
-      listeners.forEach((listener) => listener(structuredClone(snapshot)));
-      return { status: "applied", snapshot: structuredClone(snapshot) };
+      const key = JSON.stringify(input);
+      let appliedRevision = organizationReceipts.get(key);
+      if (appliedRevision === undefined) {
+        if (input.expectedRevision !== snapshot.revision)
+          return { status: "conflict", snapshot: structuredClone(snapshot) };
+        snapshot = applySidebarMutations(snapshot, input.mutations);
+        appliedRevision = snapshot.revision;
+        organizationReceipts.set(key, appliedRevision);
+        if (advanceAfterCommit) {
+          advanceAfterCommit = false;
+          appendExternalSection();
+        }
+        localStorage.setItem("sidebar-fixture-organization", JSON.stringify(snapshot));
+        listeners.forEach((listener) => listener(structuredClone(snapshot)));
+      }
+      if (lostOrganizationReplies > 0) {
+        lostOrganizationReplies--;
+        throw new Error("Fixture lost organization reply after commit");
+      }
+      return { status: "applied", appliedRevision, snapshot: structuredClone(snapshot) };
     },
   },
   settingService: {
@@ -520,6 +551,10 @@ Object.assign(globalThis, {
     rejectNextOrganizationWrites: (count: number) => {
       deniedOrganizationWrites = count;
     },
+    loseNextOrganizationReplies: ({ concurrent = false } = {}) => {
+      lostOrganizationReplies = 2;
+      advanceAfterCommit = concurrent;
+    },
     holdNextOrganizationWrite: () => {
       holdOrganizationWrite = true;
     },
@@ -542,12 +577,7 @@ Object.assign(globalThis, {
       snapshot = applySidebarMutations(snapshot, [{ type: "move", entries: [entry], sectionId }]);
       listeners.forEach((listener) => listener(structuredClone(snapshot)));
     },
-    externalSection: () => {
-      snapshot = applySidebarMutations(snapshot, [
-        { type: "create", section: { id: "external", title: "其它窗口", entries: [] } },
-      ]);
-      listeners.forEach((listener) => listener(snapshot));
-    },
+    externalSection: appendExternalSection,
   },
 });
 const theme = params.get("theme") || "zai-dark";

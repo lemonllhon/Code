@@ -85,10 +85,17 @@ export const sidebarOrganizationRequestSchema = z.strictObject({
   mutations: z.array(sidebarMutationSchema).min(1).max(1000),
 });
 export type SidebarOrganizationRequest = z.infer<typeof sidebarOrganizationRequestSchema>;
-export const sidebarOrganizationResultSchema = z.strictObject({
-  status: z.enum(["applied", "conflict"]),
+export const sidebarOrganizationReceiptSchema = z.strictObject({
+  appliedRevision: z.number().int().nonnegative(),
   snapshot: sidebarOrganizationSchema,
 });
+export type SidebarOrganizationReceipt = z.infer<typeof sidebarOrganizationReceiptSchema>;
+export const sidebarOrganizationResultSchema = z.discriminatedUnion("status", [
+  sidebarOrganizationReceiptSchema.partial({ appliedRevision: true }).extend({
+    status: z.literal("applied"),
+  }),
+  z.strictObject({ status: z.literal("conflict"), snapshot: sidebarOrganizationSchema }),
+]);
 export type SidebarOrganizationResult = z.infer<typeof sidebarOrganizationResultSchema>;
 
 export function sidebarEntryKey(entry: SidebarEntryRef): string {

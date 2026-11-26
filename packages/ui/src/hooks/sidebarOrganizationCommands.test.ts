@@ -22,6 +22,37 @@ test("a lost commit acknowledgement resends the original idempotency key and inp
   assert.equal((await submitSidebarOrganization(service, request)).status, "applied");
   assert.deepEqual(requests, [request, request]);
 });
+test("two missing acknowledgements are recovered only from an exact operation receipt", async () => {
+  const requests: SidebarOrganizationRequest[] = [];
+  const lookups: SidebarOrganizationRequest[] = [];
+  const request: SidebarOrganizationRequest = {
+    operationId: "stable",
+    expectedRevision: 1,
+    mutations: [{ type: "rename", sectionId: "section", title: "Edited" }],
+  };
+  const snapshot = { ...emptySidebarOrganization(), revision: 3 };
+  const receipt = { appliedRevision: 2, snapshot };
+  const service = {
+    apply: async (input) => {
+      requests.push(input);
+      throw new Error("ack lost");
+    },
+    getOperationReceipt: async (input) => {
+      lookups.push(input);
+      return receipt;
+    },
+  } satisfies Pick<ISidebarOrganizationService, "apply" | "getOperationReceipt">;
+  assert.deepEqual(await submitSidebarOrganization(service, request), {
+    status: "applied",
+    ...receipt,
+  });
+  assert.deepEqual(requests, [request, request]);
+  assert.deepEqual(lookups, [request]);
+  await assert.rejects(
+    submitSidebarOrganization({ ...service, getOperationReceipt: async () => null }, request),
+    /ack lost/,
+  );
+});
 test("a snapshot response arriving behind an event cannot rewind or redundantly notify the mirror", () => {
   const store = createSidebarOrganizationStore();
   let updates = 0;

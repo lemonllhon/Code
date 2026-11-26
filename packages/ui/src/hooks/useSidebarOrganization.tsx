@@ -19,7 +19,10 @@ import {
 } from "@lcode/shared";
 import { useBaseWorkspaceServices } from "./useWorkspaceServices.js";
 import { createSidebarOrganizationStore } from "@/store/sidebarOrganizationStore.js";
-import { invertSidebarMutations, normalizeSidebarSelection } from "@/lib/sidebarOrganization.js";
+import {
+  invertSidebarMutations,
+  normalizeSidebarMoveSelection,
+} from "@/lib/sidebarOrganization.js";
 import { toast } from "@/components/ui/toast.js";
 import { submitSidebarOrganization } from "./sidebarOrganizationCommands.js";
 import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
@@ -178,26 +181,22 @@ export function SidebarOrganizationProvider({
       if (!service || !current.ready || current.pending || current.error) return false;
       store.setState({ pending: true });
       try {
-        const parents = new Map(
-          catalogRef.current
-            .filter((item) => item.naturalParent)
-            .map((item) => [sidebarEntryKey(item.ref), sidebarEntryKey(item.naturalParent!)]),
-        );
         mutations = mutations.map((mutation) =>
           mutation.type === "move"
             ? {
                 ...mutation,
-                entries: normalizeSidebarSelection(
+                entries: normalizeSidebarMoveSelection(
                   mutation.entries,
-                  current.snapshot.sections.flatMap((section) => section.entries),
-                  parents,
+                  current.snapshot,
+                  catalogRef.current,
                 ),
               }
             : mutation,
         );
+        const baseRevision = expectedRevision ?? current.snapshot.revision;
         let result = await submitSidebarOrganization(service, {
           operationId: crypto.randomUUID(),
-          expectedRevision: expectedRevision ?? current.snapshot.revision,
+          expectedRevision: baseRevision,
           mutations,
         });
         if (
@@ -218,9 +217,16 @@ export function SidebarOrganizationProvider({
           setInverse(null);
           return false;
         }
-        if (undoable)
+        const appliedRevision = result.appliedRevision ?? result.snapshot.revision;
+        // 原地移动保持版本和现有撤销。回执若带回更晚的快照，本操作的反向草稿不能覆盖并发修改。
+        if (
+          undoable &&
+          current.snapshot.revision === baseRevision &&
+          appliedRevision === baseRevision + 1 &&
+          appliedRevision === store.getState().snapshot.revision
+        )
           setInverse({
-            revision: result.snapshot.revision,
+            revision: appliedRevision,
             mutations: invertSidebarMutations(current.snapshot, mutations),
           });
         return true;

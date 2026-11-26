@@ -55,6 +55,7 @@ let groupConflict = false;
 let failGitFolderAdd = false;
 const groupingService: ISidebarOrganizationService = {
   getSnapshot: async () => structuredClone(grouping),
+  getOperationReceipt: async () => null,
   onDidChange: () => ({ dispose() {} }),
   apply: async (request) => {
     calls.push({ method: "group", params: request });

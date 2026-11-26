@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
+import { normalizeSidebarMoveSelection } from "@/lib/sidebarOrganization.js";
 import { useSidebarText } from "./sidebarText.js";
 import { SidebarMemberLabel } from "./SidebarMemberLabel.js";
 import { SidebarSectionEditor } from "./SidebarSectionEditor.js";
@@ -66,18 +67,26 @@ function OrganizationDialogContent({
     ? undefined
     : (section ?? organization.snapshot.sections.find((item) => item.id === target));
   const allowed = new Set((assigningSection ? destination : section)?.entries.map(sidebarEntryKey));
-  // 添加与移动都只提交目标尚未包含的条目，避免服务将已有成员重排到末尾。
-  const pendingEntries = assigningSection
-    ? entries.filter((entry) => !allowed.has(sidebarEntryKey(entry)))
-    : entries;
   const placement = new Map(
     organization.snapshot.sections.flatMap((group) =>
       group.entries.map((entry) => [sidebarEntryKey(entry), group] as const),
     ),
   );
-  const moveOrigins = moving
-    ? new Set(entries.map((entry) => placement.get(sidebarEntryKey(entry))?.id))
-    : undefined;
+  // 必须先从完整选择归并父子，再按目标过滤；否则已在目标的父容器会先被滤掉，导致自然会话被拆出。
+  const moveEntries = moving
+    ? normalizeSidebarMoveSelection(entries, organization.snapshot, organization.catalog)
+    : entries;
+  const moveOrigins = new Set(
+    moving ? moveEntries.map((entry) => placement.get(sidebarEntryKey(entry))?.id) : [],
+  );
+  const canReturnToNatural = Array.from(moveOrigins).some((id) => id !== undefined);
+  // 添加与移动只追加目标尚未包含的条目；返回自然位置只移除显式放置。
+  const pendingEntries = assigningSection
+    ? moveEntries.filter((entry) => {
+        const key = sidebarEntryKey(entry);
+        return toNaturalPlacement ? placement.has(key) : !allowed.has(key);
+      })
+    : entries;
   const options = organization.catalog.filter((item) => {
     const inSection = allowed.has(sidebarEntryKey(item.ref));
     if (dialog.type === "add" && inSection) return false;
@@ -243,7 +252,7 @@ function OrganizationDialogContent({
                 {organization.snapshot.sections
                   .filter(
                     (item) =>
-                      (moveOrigins?.size !== 1 || !moveOrigins.has(item.id)) &&
+                      (moveOrigins.size !== 1 || !moveOrigins.has(item.id)) &&
                       item.title.toLowerCase().includes(query.toLowerCase()),
                   )
                   .map((item) => (
@@ -263,7 +272,7 @@ function OrganizationDialogContent({
                       {target === item.id ? <Check className="size-4" /> : null}
                     </button>
                   ))}
-                {dialog.type === "move" ? (
+                {canReturnToNatural ? (
                   <button
                     type="button"
                     role="radio"

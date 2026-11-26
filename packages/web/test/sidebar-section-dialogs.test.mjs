@@ -52,8 +52,12 @@ test(
       return page;
     };
 
-    const editSection = async (page) => {
-      await page.getByRole("button", { name: "验证分区", exact: true }).click({ button: "right" });
+    const editSection = async (page, touch = false) => {
+      if (touch) await page.getByRole("button", { name: "验证分区 · 更多操作", exact: true }).tap();
+      else
+        await page
+          .getByRole("button", { name: "验证分区", exact: true })
+          .click({ button: "right" });
       await page.getByRole("menuitem", { name: "编辑分区…", exact: true }).click();
       return page.getByTestId("sidebar-section-editor");
     };
@@ -234,6 +238,138 @@ test(
         }
       },
     );
+
+    for (const touch of [false, true]) {
+      const layout = touch ? "touch" : "desktop";
+      const openOrganize = async (page) => {
+        const menu = page.getByTestId("sidebar-organize");
+        if (touch) await menu.tap();
+        else await menu.hover();
+      };
+      const startBatch = async (page) => {
+        await openOrganize(page);
+        await page.getByRole("menuitem", { name: "批量整理", exact: true }).click();
+      };
+      await t.test(
+        `moving a project with its natural chat keeps them together on ${layout}`,
+        async () => {
+          const page = await openSection({ touch });
+          try {
+            await startBatch(page);
+            await page.getByRole("checkbox", { name: "已选择 网站项目", exact: true }).click();
+            const chat = page.locator("[data-task-item-key]").filter({ hasText: "本地项目会话" });
+            await chat.getByRole("checkbox").click();
+            await page.getByRole("button", { name: "移入分区…", exact: true }).click();
+            const dialog = page.getByTestId("sidebar-organization-dialog");
+            await dialog.getByRole("radio", { name: /移动目标/ }).waitFor();
+            assert.equal(await dialog.getByRole("radio", { name: /验证分区/ }).count(), 0);
+            await dialog.getByRole("radio", { name: /移动目标/ }).click();
+            const preview = dialog.getByTestId("sidebar-member-selection");
+            assert.equal(await preview.getByRole("listitem").count(), 1);
+            assert.match(await preview.innerText(), /网站项目/);
+            await dialog.getByRole("button", { name: "确定", exact: true }).click();
+            await dialog.waitFor({ state: "detached" });
+            const state = await page.evaluate(() => globalThis.__sidebarOrganization.snapshot());
+            assert.deepEqual(
+              state.sections.map((section) => section.entries.map(({ kind }) => kind)),
+              [["worktree"], ["project"]],
+            );
+            await chat.waitFor();
+            assert.equal(await chat.count(), 1);
+          } finally {
+            await page.close();
+          }
+        },
+      );
+      await t.test(
+        `returning to natural placement requires an explicit placement on ${layout}`,
+        async () => {
+          const page = await openSection({ touch, withDefault: false });
+          try {
+            const project = page.getByRole("button", { name: "网站项目", exact: true });
+            if (touch) await project.getByLabel("更多", { exact: true }).tap();
+            else await project.click({ button: "right" });
+            await page.getByRole("menuitem", { name: "移入分区…", exact: true }).click();
+            const dialog = page.getByTestId("sidebar-organization-dialog");
+            const natural = dialog.getByRole("radio", { name: "返回自然位置", exact: true });
+            await dialog.getByRole("radio", { name: /验证分区/ }).waitFor();
+            assert.equal(await natural.count(), 0);
+            await dialog.getByRole("button", { name: "取消", exact: true }).click();
+            await startBatch(page);
+            await page.getByRole("checkbox", { name: "已选择 网站项目", exact: true }).click();
+            await page.getByRole("checkbox", { name: "已选择 登录优化", exact: true }).click();
+            await page.getByRole("button", { name: "移入分区…", exact: true }).click();
+            await natural.click();
+            const preview = dialog.getByTestId("sidebar-member-selection");
+            assert.equal(await preview.getByRole("listitem").count(), 1);
+            assert.match(await preview.innerText(), /登录优化/);
+            await dialog.getByRole("button", { name: "确定", exact: true }).click();
+            await dialog.waitFor({ state: "detached" });
+            const { snapshot, calls } = await page.evaluate(() => {
+              const api = globalThis.__sidebarOrganization;
+              return {
+                snapshot: api.snapshot(),
+                calls: api.calls.filter(({ method }) => method === "organize"),
+              };
+            });
+            assert.equal(calls.length, 1);
+            const [move] = calls[0].params.mutations;
+            assert.equal(move.sectionId, null);
+            assert.deepEqual(
+              move.entries.map(({ kind }) => kind),
+              ["worktree"],
+            );
+            assert.deepEqual(snapshot.sections[0].entries, []);
+          } finally {
+            await page.close();
+          }
+        },
+      );
+      await t.test(
+        `a committed save with two missing acknowledgements closes on ${layout}`,
+        async () => {
+          const page = await openSection({ touch });
+          try {
+            const concurrent = !touch;
+            const editor = await editSection(page, touch);
+            await editor.getByLabel("分区名称", { exact: true }).fill("已确认的名称");
+            const before = await page.evaluate((concurrent) => {
+              const api = globalThis.__sidebarOrganization;
+              api.loseNextOrganizationReplies({ concurrent });
+              return api.snapshot().revision;
+            }, concurrent);
+            await editor.getByRole("button", { name: "保存", exact: true }).click();
+            await editor.waitFor({ state: "detached" });
+            await page.getByRole("button", { name: "已确认的名称", exact: true }).waitFor();
+            const { snapshot, calls } = await page.evaluate(() => {
+              const api = globalThis.__sidebarOrganization;
+              return {
+                snapshot: api.snapshot(),
+                calls: api.calls.filter(
+                  ({ method }) => method === "organize" || method === "organizationReceipt",
+                ),
+              };
+            });
+            assert.equal(snapshot.revision, before + (concurrent ? 2 : 1));
+            assert.deepEqual(
+              calls.map(({ method }) => method),
+              ["organize", "organize", "organizationReceipt"],
+            );
+            assert.deepEqual(calls[0].params, calls[1].params);
+            assert.deepEqual(calls[1].params, calls[2].params);
+            await openOrganize(page);
+            const undo = page.getByRole("menuitem", { name: "撤销整理", exact: true });
+            assert.equal(await undo.isDisabled(), concurrent);
+            if (!concurrent) {
+              await undo.click();
+              await page.getByRole("button", { name: "验证分区", exact: true }).waitFor();
+            }
+          } finally {
+            await page.close();
+          }
+        },
+      );
+    }
 
     await t.test("all-unavailable targets have an explanation on a touch sidebar", async () => {
       const page = await openSection({ touch: true, withDefault: false });

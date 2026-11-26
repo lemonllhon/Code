@@ -146,6 +146,23 @@ export function normalizeSidebarSelection(
         : !projects.has(sidebarEntryKey({ kind: "project", ...entry.workspace }))),
   );
 }
+
+export function normalizeSidebarMoveSelection(
+  entries: SidebarEntryRef[],
+  snapshot: SidebarOrganization,
+  catalog: readonly { ref: SidebarEntryRef; naturalParent?: SidebarEntryRef }[],
+): SidebarEntryRef[] {
+  const parents = new Map<string, string>();
+  for (const { ref, naturalParent } of catalog) {
+    if (naturalParent) parents.set(sidebarEntryKey(ref), sidebarEntryKey(naturalParent));
+  }
+  return normalizeSidebarSelection(
+    entries,
+    snapshot.sections.flatMap((section) => section.entries),
+    parents,
+  );
+}
+
 export function sidebarInsertionIndex(
   current: SidebarEntryRef[],
   moving: SidebarEntryRef[],

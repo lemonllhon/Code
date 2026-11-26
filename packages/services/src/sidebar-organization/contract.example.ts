@@ -7,3 +7,10 @@ export async function createSectionExample(service: ISidebarOrganizationService)
     mutations: [{ type: "create", section: { id: "example", title: "Development", entries: [] } }],
   });
 }
+
+export function confirmSectionOperationExample(
+  service: ISidebarOrganizationService,
+  request: Parameters<ISidebarOrganizationService["apply"]>[0],
+) {
+  return service.getOperationReceipt(request);
+}

@@ -64,6 +64,9 @@ export function createSidebarOrganizationService(path: string): ISidebarOrganiza
       await watching;
       return repository.getSnapshot();
     },
+    getOperationReceipt(input) {
+      return repository.getOperationReceipt(sidebarOrganizationRequestSchema.parse(input));
+    },
     async apply(input) {
       const result = await repository.apply(sidebarOrganizationRequestSchema.parse(input));
       publish(result.snapshot);

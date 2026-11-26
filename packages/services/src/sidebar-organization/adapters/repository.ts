@@ -5,6 +5,7 @@ import {
   emptySidebarOrganization,
   sidebarOrganizationSchema,
   type SidebarOrganization,
+  type SidebarOrganizationReceipt,
   type SidebarOrganizationRequest,
 } from "@lcode/shared";
 import { assertUniquePlacements, applySidebarMutations } from "../domain/transition.js";
@@ -16,6 +17,17 @@ const fileSchema = z.strictObject({
     z.strictObject({ fingerprint: z.string(), revision: z.number().int() }),
   ),
 });
+function findReceipt(
+  file: z.infer<typeof fileSchema>,
+  request: SidebarOrganizationRequest,
+  fingerprint = JSON.stringify(request),
+): SidebarOrganizationReceipt | null {
+  if (!Object.hasOwn(file.operations, request.operationId)) return null;
+  const previous = file.operations[request.operationId]!;
+  if (previous.fingerprint !== fingerprint)
+    throw new Error("Sidebar operationId reused with different input");
+  return { appliedRevision: previous.revision, snapshot: file.snapshot };
+}
 export function createOrganizationRepository(path: string) {
   async function read() {
     try {
@@ -35,25 +47,25 @@ export function createOrganizationRepository(path: string) {
     async getSnapshot(): Promise<SidebarOrganization> {
       return (await read()).snapshot;
     },
+    async getOperationReceipt(request: SidebarOrganizationRequest) {
+      return findReceipt(await read(), request);
+    },
     async apply(request: SidebarOrganizationRequest) {
       return withFileLock(`${path}.lock`, async () => {
         const file = await read();
         const fingerprint = JSON.stringify(request);
-        const previous = file.operations[request.operationId];
-        if (previous) {
-          if (previous.fingerprint !== fingerprint)
-            throw new Error("Sidebar operationId reused with different input");
-          return { status: "applied" as const, snapshot: file.snapshot };
-        }
+        // 重放读取的是当前快照，撤销仍须使用该操作真正提交时的版本。
+        const previous = findReceipt(file, request, fingerprint);
+        if (previous) return { status: "applied" as const, ...previous };
         if (file.snapshot.revision !== request.expectedRevision)
           return { status: "conflict" as const, snapshot: file.snapshot };
         const snapshot = applySidebarMutations(file.snapshot, request.mutations);
-        file.operations[request.operationId] = { fingerprint, revision: snapshot.revision };
-        await atomicWritePrivateTextFile(
-          path,
-          JSON.stringify({ snapshot, operations: file.operations }),
-        );
-        return { status: "applied" as const, snapshot };
+        const operations = {
+          ...file.operations,
+          [request.operationId]: { fingerprint, revision: snapshot.revision },
+        };
+        await atomicWritePrivateTextFile(path, JSON.stringify({ snapshot, operations }));
+        return { status: "applied" as const, appliedRevision: snapshot.revision, snapshot };
       });
     },
   };

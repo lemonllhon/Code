@@ -160,6 +160,64 @@ test("dedup survives service restart, operationId cannot be repurposed", async (
     /reused/,
   );
 });
+test("operation receipts distinguish the committed revision from later writes", async (t) => {
+  const { service, path } = await fixture(t);
+  const request = {
+    operationId: "once",
+    expectedRevision: 0,
+    mutations: [{ type: "create" as const, section: { id: "s", title: "Section", entries: [] } }],
+  };
+  assert.equal(await service.getOperationReceipt(request), null);
+  await service.apply(request);
+  await service.apply({
+    operationId: "another-window",
+    expectedRevision: 1,
+    mutations: [{ type: "rename", sectionId: "s", title: "Latest" }],
+  });
+  const restarted = createSidebarOrganizationService(path);
+  const latest = await restarted.getSnapshot();
+  assert.equal(latest.revision, 2);
+  assert.deepEqual(await restarted.getOperationReceipt(request), {
+    appliedRevision: 1,
+    snapshot: latest,
+  });
+  assert.deepEqual(await restarted.apply(request), {
+    status: "applied",
+    appliedRevision: 1,
+    snapshot: latest,
+  });
+  await assert.rejects(
+    restarted.getOperationReceipt({ ...request, expectedRevision: 1 }),
+    /reused/,
+  );
+});
+test("moving to an existing natural position preserves revision and can be confirmed", async (t) => {
+  const { service, path } = await fixture(t);
+  await service.apply({
+    operationId: "init",
+    expectedRevision: 0,
+    mutations: [{ type: "create", section: { id: "s", title: "Section", entries: [remote] } }],
+  });
+  const snapshot = await service.getSnapshot();
+  const request = {
+    operationId: "already-natural",
+    expectedRevision: snapshot.revision,
+    mutations: [{ type: "move" as const, entries: [local], sectionId: null }],
+  };
+  const receipt = { appliedRevision: snapshot.revision, snapshot };
+  assert.deepEqual(await service.apply(request), { status: "applied", ...receipt });
+  assert.deepEqual(
+    await createSidebarOrganizationService(path).getOperationReceipt(request),
+    receipt,
+  );
+  const mixed = await service.apply({
+    ...request,
+    operationId: "mixed",
+    mutations: [{ type: "move", entries: [local, remote], sectionId: null }],
+  });
+  assert.equal(mixed.snapshot.revision, snapshot.revision + 1);
+  assert.deepEqual(mixed.snapshot.sections[0]?.entries, []);
+});
 test("invalid second mutation rolls back the whole transaction", async (t) => {
   const { service, path } = await fixture(t);
   await service.apply({
