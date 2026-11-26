@@ -25,6 +25,7 @@ import {
   SidebarOrganizationMemberPreview,
 } from "./SidebarOrganizationMembers.js";
 import { SidebarSectionEditor } from "./SidebarSectionEditor.js";
+import { SidebarUndoConfirmation } from "./SidebarUndoConfirmation.js";
 
 interface OrganizationDialogProps {
   onTarget(entry: SidebarEntryRef): void;
@@ -36,6 +37,7 @@ export function SidebarOrganizationDialog(props: OrganizationDialogProps) {
   const dialog = organization?.dialog;
   if (!dialog || !organization) return null;
   if (dialog.type === "edit") return <SidebarSectionEditor key={dialog.sectionId} />;
+  if (dialog.type === "undo") return <SidebarUndoConfirmation />;
   return <OrganizationDialogContent key={`${dialog.type}:${dialog.sectionId ?? ""}`} {...props} />;
 }
 function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationDialogProps) {

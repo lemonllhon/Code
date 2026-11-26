@@ -247,6 +247,7 @@ export function SidebarOrganizationProvider({
                 snapshot.revision !== baseRevision)
             ) {
               store.setState({ unconfirmed: { dialog, request, base, defaultTargetEdited } });
+              if (dialog.type === "undo") toast(textRef.current("undoUnconfirmed"));
               return "unconfirmed";
             }
             if (resuming) store.setState({ unconfirmed: null });
@@ -268,7 +269,8 @@ export function SidebarOrganizationProvider({
         }
         const appliedRevision = result.appliedRevision ?? result.snapshot.revision;
         // 原地移动保持版本和现有撤销。回执若带回更晚的快照，本操作的反向草稿不能覆盖并发修改。
-        if (
+        if (dialog?.type === "undo") setInverse(null);
+        else if (
           undoable &&
           base.revision === baseRevision &&
           appliedRevision === baseRevision + 1 &&
@@ -380,13 +382,18 @@ export function SidebarOrganizationProvider({
       state.snapshot.sections.find((section) =>
         section.entries.some((item) => sidebarEntryKey(item) === sidebarEntryKey(entry)),
       )?.id ?? null,
-    canUndo: Boolean(inverse && inverse.revision === state.snapshot.revision),
+    canUndo: Boolean(!state.unconfirmed && inverse?.revision === state.snapshot.revision),
     undo: () => {
-      if (inverse && inverse.revision === store.getState().snapshot.revision) {
-        void run(inverse.mutations, false).then((ok) => {
-          if (ok) setInverse(null);
-        });
-      }
+      if (!inverse || inverse.revision !== store.getState().snapshot.revision) return;
+      // 直接撤销也保留原请求给整理菜单恢复，确认成功后由提交路径消费撤销记录。
+      void submit(
+        {
+          operationId: crypto.randomUUID(),
+          expectedRevision: inverse.revision,
+          mutations: inverse.mutations,
+        },
+        { dialog: { type: "undo" } },
+      );
     },
   };
   return <Context.Provider value={value}>{children}</Context.Provider>;

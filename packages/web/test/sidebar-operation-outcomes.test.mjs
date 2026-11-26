@@ -24,8 +24,111 @@ test("sidebar operation outcomes", { timeout: 150000 }, async (t) => {
         if (touch) await trigger.tap();
         else await trigger.hover();
       };
-      return { page, organize, dialog: page.getByTestId("sidebar-organization-dialog") };
+      const dialog = page.getByTestId("sidebar-organization-dialog");
+      const create = async (name) => {
+        await organize();
+        await menu(page, "新建分区").click();
+        await dialog.getByLabel("分区名称", { exact: true }).fill(name);
+        await dialog.getByRole("button", { name: "确定", exact: true }).click();
+        await dialog.waitFor({ state: "detached" });
+        await page.getByRole("button", { name, exact: true }).waitFor();
+      };
+      return { page, organize, dialog, create };
     };
+
+    if (!touch) {
+      await t.test("a real same-position worktree drop preserves the previous undo", async () => {
+        const { page, organize, create } = await openPage();
+        try {
+          await create("原位拖放");
+          const empty = await snapshot(page);
+          const sectionId = empty.sections[0].id;
+          const drop = page.locator(`[data-sidebar-section=${JSON.stringify(sectionId)}]`);
+          const tree = page.locator('[data-binding-id="tree-a"]');
+          await tree.dragTo(drop);
+          await page.waitForFunction(
+            () => globalThis.__sidebarOrganization.snapshot().sections[0]?.entries.length === 1,
+          );
+          const before = await snapshot(page);
+          assert.equal(before.revision, empty.revision + 1);
+          await tree.dragTo(drop);
+          await page.waitForFunction(
+            (id) =>
+              globalThis.__sidebarOrganization.calls.filter(
+                ({ method, params }) =>
+                  method === "organize" &&
+                  params.mutations.some(
+                    ({ type, sectionId }) => type === "move" && sectionId === id,
+                  ),
+              ).length === 2,
+            sectionId,
+          );
+          assert.deepEqual(await snapshot(page), before);
+          await organize();
+          await menu(page, "撤销整理").click();
+          await page.waitForFunction(
+            () => globalThis.__sidebarOrganization.snapshot().sections[0]?.entries.length === 0,
+          );
+          const undone = await snapshot(page);
+          assert.deepEqual(undone.sections, empty.sections);
+          assert.equal(undone.revision, before.revision + 1);
+        } finally {
+          await page.close();
+        }
+      });
+    }
+
+    await t.test(
+      `an undo with missing replies keeps its exact request recoverable on ${layout}`,
+      async () => {
+        const { page, organize, dialog, create } = await openPage();
+        try {
+          await create("撤销待确认");
+          const before = await snapshot(page);
+          await page.evaluate(() =>
+            globalThis.__sidebarOrganization.loseNextOrganizationReplies({
+              receipt: true,
+              emitChange: false,
+            }),
+          );
+          await organize();
+          await menu(page, "撤销整理").click();
+          await page
+            .getByRole("button", { name: "撤销待确认", exact: true })
+            .waitFor({ state: "detached" });
+          await page
+            .getByText("撤销结果待确认。请在整理菜单中确认上次提交。", { exact: true })
+            .waitFor();
+          assert.equal(
+            await page.getByText("整理失败，原有内容已保留。", { exact: true }).count(),
+            0,
+          );
+          await page.evaluate(() => globalThis.__sidebarOrganization.restoreOrganizationReplies());
+          await organize();
+          await menu(page, "确认上次提交").click();
+          await dialog.getByRole("button", { name: "确认上次提交", exact: true }).click();
+          await dialog.waitFor({ state: "detached" });
+          const after = await snapshot(page);
+          assert.equal(after.revision, before.revision + 1);
+          assert.deepEqual(after.sections, []);
+          const writes = await page.evaluate(() =>
+            globalThis.__sidebarOrganization.calls
+              .filter(
+                ({ method, params }) =>
+                  method === "organize" && params.mutations.some(({ type }) => type === "remove"),
+              )
+              .map(({ params }) => params),
+          );
+          assert.equal(writes.length, 3);
+          assert.deepEqual(writes, [writes[0], writes[0], writes[0]]);
+          await organize();
+          assert.equal(await menu(page, "确认上次提交").count(), 0);
+          assert.equal(await menu(page, "撤销整理").isDisabled(), true);
+        } finally {
+          await page.close();
+        }
+      },
+    );
 
     await t.test(
       `creation at capacity explains the limit and existing sections stay editable on ${layout}`,

@@ -7,7 +7,7 @@ import {
 } from "@lcode/shared";
 
 export type SidebarOrganizationDialog = {
-  type: "create" | "edit" | "rename" | "move" | "add" | "split" | "dissolve" | "target";
+  type: "create" | "edit" | "rename" | "move" | "add" | "split" | "dissolve" | "target" | "undo";
   purpose?: "manage" | "create";
   sectionId?: string;
   entries?: SidebarEntryRef[];

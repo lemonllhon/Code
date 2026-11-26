@@ -12,6 +12,7 @@ const backend = [
   "packages/services/src/setting/projectSettingsRead.test.ts",
   "packages/services/src/sidebar-organization/organization.test.ts",
   "packages/services/src/sidebar-organization/organization-capacity.test.ts",
+  "packages/services/src/sidebar-organization/organization-noop.test.ts",
   "packages/services/src/lcode-agent/projectContextScope.test.ts",
   "packages/services/src/worktree/worktreeOwnedBinding.integration.test.ts",
   "packages/shared/src/projectContext.test.ts",

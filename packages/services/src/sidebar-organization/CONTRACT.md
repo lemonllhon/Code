@@ -11,7 +11,7 @@ apply 在跨进程锁内读取文件，先校验 operationId，再比较 revisio
 批次完成后分区数超过上限时，apply 返回 `rejected`、`section-limit` 原因与未变更的快照，拒绝不写入操作记录。
 getOperationReceipt 只读查询原请求的持久化记录，返回 { appliedRevision, snapshot } 或 null。
 查询与重复 apply 都使用完整请求指纹。appliedRevision 是该操作提交时的版本，snapshot 是读取时的最新快照。
-只包含返回自然位置与改名的批次在名称和位置都相同时保留原 revision，同时保存可重放的操作记录。
+CAS 通过且规范化批次结果与原快照一致时，保留原 revision，同时保存可重放的操作记录。
 editSection 原子提交名称、完整成员顺序和可选默认目标；不会使用过滤后的投影替代成员。
 默认目标只允许当前分区直接包含的 project/worktree/executionSet，移动或忘记该引用时同事务清空；撤销恢复完整结构。
 首次写入 executionSet 引用时升级为组织格式 version 2；旧版不能把未知引用丢弃后回写，读取未知版本必须拒绝。

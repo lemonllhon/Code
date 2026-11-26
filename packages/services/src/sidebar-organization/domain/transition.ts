@@ -148,19 +148,6 @@ export function applySidebarMutations(
     )
       delete section.defaultTargetRef;
   }
-  // 改名和返回自然位置只改变标题及显式条目；两者都未改变时保留版本和上一次整理的撤销。
-  if (
-    mutations.every(
-      (mutation) =>
-        mutation.type === "rename" || (mutation.type === "move" && mutation.sectionId === null),
-    ) &&
-    next.sections.every((section, index) => {
-      const before = snapshot.sections[index]!;
-      return section.title === before.title && section.entries.length === before.entries.length;
-    })
-  )
-    return snapshot;
-  next.revision++;
   if (
     next.sections.some((section) =>
       section.entries.some((entry) => entry.kind === "executionSet"),
@@ -172,5 +159,8 @@ export function applySidebarMutations(
   if (next.sections.length > SIDEBAR_SECTION_LIMIT) throw new SidebarSectionLimitError();
   const validated = sidebarOrganizationSchema.parse(next);
   assertUniquePlacements(validated);
+  // 仓储已按同一 schema 读取原快照。整笔内容与顺序一致时只登记回执，避免原位拖放覆盖上一次撤销。
+  if (JSON.stringify(validated) === JSON.stringify(snapshot)) return snapshot;
+  validated.revision = sidebarOrganizationSchema.shape.revision.parse(validated.revision + 1);
   return validated;
 }
