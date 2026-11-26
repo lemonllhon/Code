@@ -327,3 +327,41 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test(
+  "worksets can show more than twenty chats in both tree views",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 960 } });
+    page.setDefaultTimeout(12000);
+    page.setDefaultNavigationTimeout(45000);
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html?sets&set-pagination`,
+    );
+    const workset = page.getByRole("button", { name: "前后端登录联调", exact: true });
+    const rows = page
+      .locator("[data-task-item-key]")
+      .filter({ hasText: /工作集分页会话|^协作工作集会话/ });
+    const more = page.getByRole("button", { name: "显示更多", exact: true });
+    await workset.waitFor();
+    for (const view of ["全部", "工作树"]) {
+      await page.getByTestId("sidebar-organize").hover();
+      await page.getByRole("menuitem", { name: "显示内容", exact: true }).hover();
+      await page.getByRole("menuitemradio", { name: view, exact: true }).click();
+      await rows.first().waitFor();
+      assert.equal(await rows.count(), 20);
+      await more.click();
+      const oldestChat = page.getByText("协作工作集会话", { exact: true });
+      await oldestChat.waitFor();
+      assert.equal(await rows.count(), 25);
+      assert.equal(await more.count(), 0);
+      await workset.click();
+      await rows.first().waitFor({ state: "detached" });
+      await workset.click();
+      await rows.first().waitFor();
+      assert.equal(await rows.count(), 20);
+    }
+    await page.close();
+  },
+);

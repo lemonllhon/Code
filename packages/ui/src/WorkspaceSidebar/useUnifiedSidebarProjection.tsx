@@ -156,6 +156,33 @@ export function useUnifiedSidebarProjection({
         ),
       });
     };
+    // 工作树和工作集共用分页出口，避免相同的 20 条截取只在一个入口能继续展开。
+    const addChildren = (ref: SidebarEntryRef, key: string, items: LCodeTaskMeta[]) => {
+      if (!isOpen(key)) return;
+      const limit = limits[key] ?? 20;
+      groups.push(
+        ...sidebarChildTimeline(items, ref, organization.snapshot.rootOrders, {
+          limit,
+          dates,
+          sortBy,
+          now: Date.now(),
+          locale,
+        }),
+      );
+      const showMore = () =>
+        setLimits((current) => ({ ...current, [key]: (current[key] ?? 20) + 20 }));
+      if (items.length > limit)
+        groups.push({
+          key: `more:${key}`,
+          label: null,
+          items: [],
+          header: (
+            <Button variant="ghost" size="sm" onClick={showMore}>
+              {intl.formatMessage({ id: "taskList.showMore" })}
+            </Button>
+          ),
+        });
+    };
     const addEntry = (ref: SidebarEntryRef, explicit = false) => {
       const key = sidebarEntryKey(ref);
       if (ref.kind === "project") {
@@ -205,33 +232,7 @@ export function useUnifiedSidebarProjection({
             ),
             items: [],
           });
-          if (isOpen(key))
-            groups.push(
-              ...sidebarChildTimeline(items, ref, organization.snapshot.rootOrders, {
-                limit: limits[key] ?? 20,
-                dates,
-                sortBy,
-                now: Date.now(),
-                locale,
-              }),
-            );
-          if (isOpen(key) && items.length > (limits[key] ?? 20))
-            groups.push({
-              key: `more:${key}`,
-              label: null,
-              items: [],
-              header: (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    setLimits((current) => ({ ...current, [key]: (current[key] ?? 20) + 20 }))
-                  }
-                >
-                  {intl.formatMessage({ id: "taskList.showMore" })}
-                </Button>
-              ),
-            });
+          addChildren(ref, key, items);
         } else unavailable(ref, ref.bindingId);
       } else if (ref.kind === "executionSet") {
         const entry = sets.entries.find((entry) => sidebarEntryKey(executionSetRef(entry)) === key);
@@ -255,17 +256,14 @@ export function useUnifiedSidebarProjection({
             items: [],
           });
           if (isOpen(key))
-            groups.push(
-              ...sidebarChildTimeline(
-                tasks.filter(
-                  (task) =>
-                    task.executionSetRef?.executionSetId === entry.snapshot.id &&
-                    scopeKey(task.executionSetRef.origin) === scopeKey(entry.origin) &&
-                    !placement.has(sidebarEntryKey(taskSidebarRef(task))),
-                ),
-                ref,
-                organization.snapshot.rootOrders,
-                { limit: limits[key] ?? 20, dates, sortBy, now: Date.now(), locale },
+            addChildren(
+              ref,
+              key,
+              tasks.filter(
+                (task) =>
+                  task.executionSetRef?.executionSetId === entry.snapshot.id &&
+                  scopeKey(task.executionSetRef.origin) === scopeKey(entry.origin) &&
+                  !placement.has(sidebarEntryKey(taskSidebarRef(task))),
               ),
             );
         } else if (!entry) unavailable(ref, ref.executionSetId);

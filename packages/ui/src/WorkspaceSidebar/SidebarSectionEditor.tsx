@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { sidebarEntryKey, type SidebarEntryRef, type SidebarSection } from "@lcode/shared";
 import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
+import { rebaseSidebarSectionDraft } from "@/lib/sidebarOrganization.js";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -47,7 +48,6 @@ export function SidebarSectionEditor() {
   const [query, setQuery] = useState("");
   const [discard, setDiscard] = useState(false);
   const [error, setError] = useState("");
-  const [latestReviewed, setLatestReviewed] = useState(false);
   const changed = JSON.stringify(draft) !== JSON.stringify(base.section);
   const conflict = base.revision !== organization.snapshot.revision;
   const close = () => {
@@ -74,7 +74,15 @@ export function SidebarSectionEditor() {
     entries.splice(index + delta, 0, entry!);
     setEntries(entries);
   };
+  const reviewLatest = () => {
+    if (!base.section || !current) return;
+    // 只更新 revision 会把另一窗口刚保存的成员当成草稿删除项。先合并实际修改，再更新基线。
+    setDraft(rebaseSidebarSectionDraft(base.section, draft, current));
+    setBase({ revision: organization.snapshot.revision, section: current });
+    setError("");
+  };
   const submit = async () => {
+    if (!current || conflict) return;
     setError("");
     const ok = await organization.run(
       [
@@ -91,10 +99,7 @@ export function SidebarSectionEditor() {
       base.revision,
     );
     if (ok) organization.showDialog(null, organization.dialog!);
-    else {
-      setError(text("editConflict"));
-      setLatestReviewed(false);
-    }
+    else setError(text("editConflict"));
   };
   return (
     <Dialog
@@ -274,15 +279,7 @@ export function SidebarSectionEditor() {
                       </li>
                     ))}
                   </ul>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setBase({ revision: organization.snapshot.revision, section: current });
-                      setLatestReviewed(true);
-                      setError("");
-                    }}
-                  >
+                  <Button variant="outline" size="sm" onClick={reviewLatest}>
                     {text("reviewLatest")}
                   </Button>
                 </>
@@ -310,11 +307,7 @@ export function SidebarSectionEditor() {
           </Button>
           <Button
             disabled={
-              !current ||
-              !changed ||
-              !draft.title.trim() ||
-              organization.pending ||
-              (conflict && !latestReviewed)
+              !current || !changed || !draft.title.trim() || organization.pending || conflict
             }
             onClick={() => void submit()}
           >

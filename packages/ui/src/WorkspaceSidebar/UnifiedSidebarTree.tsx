@@ -108,9 +108,9 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
             .filter((tab) => !organization.sectionFor(projectRef(tab)))
             .forEach((tab) => keys.add(sidebarEntryKey(projectRef(tab))));
         if (id === "worktrees")
-          trees.entries
-            .filter((entry) => !organization.sectionFor(treeRef(entry)))
-            .forEach((entry) => keys.add(sidebarEntryKey(treeRef(entry))));
+          [...trees.entries.map(treeRef), ...sets.entries.map(executionSetRef)]
+            .filter((ref) => !organization.sectionFor(ref))
+            .forEach((ref) => keys.add(sidebarEntryKey(ref)));
         return Object.fromEntries(Object.entries(current).filter(([key]) => !keys.has(key)));
       });
     togglePreference(id);

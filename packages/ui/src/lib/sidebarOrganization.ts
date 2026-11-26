@@ -3,6 +3,7 @@ import {
   type SidebarEntryRef,
   type SidebarMutation,
   type SidebarOrganization,
+  type SidebarSection,
 } from "@lcode/shared";
 export function taskSidebarRef(task: {
   workspacePath: string;
@@ -61,6 +62,66 @@ export function invertSidebarMutations(
       });
   return inverse;
 }
+function rebaseSectionEntries(
+  base: SidebarEntryRef[],
+  draft: SidebarEntryRef[],
+  latest: SidebarEntryRef[],
+) {
+  const baseKeys = new Set(base.map(sidebarEntryKey));
+  const draftKeys = new Set(draft.map(sidebarEntryKey));
+  const latestByKey = new Map(latest.map((entry) => [sidebarEntryKey(entry), entry]));
+  const added = draft.filter((entry) => !baseKeys.has(sidebarEntryKey(entry)));
+  const retained = latest.filter((entry) => {
+    const key = sidebarEntryKey(entry);
+    return !baseKeys.has(key) || draftKeys.has(key);
+  });
+  // 新添加默认追加到末尾。对照该顺序可区分用户显式排序与单纯增减成员。
+  const withoutLocalReorder = [
+    ...base.filter((entry) => draftKeys.has(sidebarEntryKey(entry))),
+    ...added,
+  ];
+  const reordered = draft.some(
+    (entry, index) => sidebarEntryKey(entry) !== sidebarEntryKey(withoutLocalReorder[index]!),
+  );
+  if (!reordered) {
+    return [...retained, ...added.filter((entry) => !latestByKey.has(sidebarEntryKey(entry)))];
+  }
+
+  // 已被另一窗口移出的旧成员不回填，只重排草稿涉及的条目，保留其它新增成员的相对位置。
+  const ordered = draft.flatMap((entry) => {
+    const key = sidebarEntryKey(entry);
+    const current = latestByKey.get(key);
+    return current ? [current] : baseKeys.has(key) ? [] : [entry];
+  });
+  const orderedKeys = new Set(ordered.map(sidebarEntryKey));
+  let index = 0;
+  const merged = retained.map((entry) =>
+    orderedKeys.has(sidebarEntryKey(entry)) ? ordered[index++]! : entry,
+  );
+  return [...merged, ...ordered.slice(index)];
+}
+
+export function rebaseSidebarSectionDraft(
+  base: SidebarSection,
+  draft: SidebarSection,
+  latest: SidebarSection,
+): SidebarSection {
+  const entries = rebaseSectionEntries(base.entries, draft.entries, latest.entries);
+  const keyOfTarget = (target?: SidebarEntryRef) => target && sidebarEntryKey(target);
+  const draftTarget = keyOfTarget(draft.defaultTargetRef);
+  const target =
+    draftTarget === keyOfTarget(base.defaultTargetRef)
+      ? keyOfTarget(latest.defaultTargetRef)
+      : draftTarget;
+  const defaultTargetRef = entries.find((entry) => sidebarEntryKey(entry) === target);
+  return {
+    id: latest.id,
+    title: draft.title.trim() === base.title ? latest.title : draft.title,
+    entries,
+    ...(defaultTargetRef ? { defaultTargetRef } : {}),
+  };
+}
+
 export function normalizeSidebarSelection(
   entries: SidebarEntryRef[],
   sectionEntries: SidebarEntryRef[] = [],

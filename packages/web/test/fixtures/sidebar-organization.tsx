@@ -356,6 +356,16 @@ if (params.has("sets") && params.has("child-sorting")) {
     updatedAt: Date.now() + 1000,
   });
 }
+if (params.has("sets") && params.has("set-pagination")) {
+  const parent = tasks.find((task) => task.title === "协作工作集会话")!;
+  for (let index = 1; index <= 24; index += 1)
+    tasks.push({
+      ...parent,
+      taskId: `pagination-set-${index}`,
+      title: `工作集分页会话 ${String(index).padStart(2, "0")}`,
+      updatedAt: Date.now() + index,
+    });
+}
 installMigrationCompletion(services, settings, origin, (next) => {
   tasks = next;
 });

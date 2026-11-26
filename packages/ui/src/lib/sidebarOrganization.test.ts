@@ -10,6 +10,7 @@ import { applySidebarMutations } from "../../../services/src/sidebar-organizatio
 import {
   invertSidebarMutations,
   normalizeSidebarSelection,
+  rebaseSidebarSectionDraft,
   sidebarInsertionIndex,
   sidebarSectionMoveIndex,
 } from "./sidebarOrganization.js";
@@ -121,4 +122,50 @@ test("focused section moves use visible neighbors while preserving hidden sectio
     after.sections.map((section) => section.id),
     ["hidden-first", "b", "a", "hidden-middle", "hidden-last"],
   );
+});
+
+test("renaming a section preserves the latest membership, order and default", () => {
+  const base = {
+    id: "review",
+    title: "Before",
+    entries: [project, tree],
+    defaultTargetRef: project,
+  };
+  const latest = { ...base, entries: [tree, chat, project], defaultTargetRef: tree };
+  const result = rebaseSidebarSectionDraft(base, { ...base, title: "Renamed" }, latest);
+  assert.deepEqual(result, { ...latest, title: "Renamed" });
+});
+
+test("section draft reapplies explicit order and membership while retaining concurrent additions", () => {
+  const remoteAdded: SidebarEntryRef = { ...chat, taskId: "remote-added" };
+  const localAdded: SidebarEntryRef = { ...chat, taskId: "local-added" };
+  const base = {
+    id: "review",
+    title: "Before",
+    entries: [project, tree, chat],
+    defaultTargetRef: project,
+  };
+  const draft = { ...base, entries: [tree, project, localAdded], defaultTargetRef: tree };
+  const latest = { ...base, title: "Elsewhere", entries: [project, remoteAdded, tree, chat] };
+  const result = rebaseSidebarSectionDraft(base, draft, latest);
+  assert.deepEqual(result, {
+    ...latest,
+    entries: [tree, remoteAdded, project, localAdded],
+    defaultTargetRef: tree,
+  });
+
+  const nowMissingTree = { ...latest, entries: [project, remoteAdded, chat] };
+  const afterRemoval = rebaseSidebarSectionDraft(base, draft, nowMissingTree);
+  assert.deepEqual(afterRemoval, {
+    id: nowMissingTree.id,
+    title: nowMissingTree.title,
+    entries: [project, remoteAdded, localAdded],
+  });
+});
+
+test("a draft append preserves a concurrent reorder and never duplicates an already added entry", () => {
+  const base = { id: "review", title: "Before", entries: [project, tree] };
+  const draft = { ...base, entries: [project, tree, chat] };
+  const latest = { ...base, entries: [tree, chat, project] };
+  assert.deepEqual(rebaseSidebarSectionDraft(base, draft, latest), latest);
 });

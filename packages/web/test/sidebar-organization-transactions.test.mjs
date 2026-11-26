@@ -154,3 +154,73 @@ test(
     await page.close();
   },
 );
+
+test(
+  "section rename keeps concurrent members and bulk add keeps existing order",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    page.setDefaultTimeout(12000);
+    page.setDefaultNavigationTimeout(45000);
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html`);
+    await page.getByRole("button", { name: "网站项目", exact: true }).waitFor();
+    await page.evaluate(() => {
+      const api = globalThis.__sidebarOrganization;
+      const snapshot = api.snapshot();
+      const project = { kind: "project", workspacePath: api.origin, localProjectId: "project" };
+      snapshot.sections = [
+        { id: "repair", title: "原分区", entries: [project], defaultTargetRef: project },
+      ];
+      localStorage.setItem("sidebar-fixture-organization", JSON.stringify(snapshot));
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "原分区", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "编辑分区…", exact: true }).click();
+    const editor = page.getByTestId("sidebar-section-editor");
+    await editor.getByLabel("分区名称", { exact: true }).fill("新分区名称");
+    await page.evaluate(() => {
+      const api = globalThis.__sidebarOrganization;
+      api.moveExternally(
+        { kind: "worktree", origin: { workspacePath: api.origin }, bindingId: "tree-a" },
+        "repair",
+      );
+    });
+    const save = editor.getByRole("button", { name: "保存", exact: true });
+    const review = editor.getByRole("button", { name: "查看最新内容并保留我的草稿", exact: true });
+    await review.waitFor();
+    assert.equal(await save.isDisabled(), true);
+    await review.click();
+    await editor.getByRole("button", { name: "登录优化 · 移出当前分区", exact: true }).waitFor();
+    await save.click();
+    const renamed = page.getByRole("button", { name: "新分区名称", exact: true });
+    await renamed.waitFor();
+    const readSection = () =>
+      page.evaluate(() => globalThis.__sidebarOrganization.snapshot().sections[0]);
+    assert.deepEqual(
+      (await readSection()).entries.map(({ kind }) => kind),
+      ["project", "worktree"],
+    );
+    assert.equal((await readSection()).defaultTargetRef.kind, "project");
+
+    await page.getByTestId("sidebar-organize").hover();
+    await page.getByRole("menuitem", { name: "批量整理", exact: true }).click();
+    await page.getByRole("button", { name: "添加已有内容…", exact: true }).click();
+    const dialog = page.getByTestId("sidebar-organization-dialog");
+    const projectOption = dialog.getByRole("checkbox", { name: /^网站项目 / });
+    await projectOption.click();
+    await dialog.getByRole("radio", { name: /新分区名称/ }).click();
+    await projectOption.waitFor({ state: "detached" });
+    const confirm = dialog.getByRole("button", { name: "确定", exact: true });
+    assert.equal(await confirm.isDisabled(), true);
+    await dialog.getByRole("checkbox", { name: /^独立讨论 / }).click();
+    await confirm.click();
+    await dialog.waitFor({ state: "detached" });
+    assert.deepEqual(
+      (await readSection()).entries.map(({ kind }) => kind),
+      ["project", "worktree", "task"],
+    );
+    assert.equal((await readSection()).defaultTargetRef.kind, "project");
+    await page.close();
+  },
+);

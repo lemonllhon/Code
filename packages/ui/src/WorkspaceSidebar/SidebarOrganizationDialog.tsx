@@ -58,7 +58,18 @@ function OrganizationDialogContent({
   const choosingTarget = dialog.type === "target";
   const managingTarget = choosingTarget && dialog.purpose === "manage";
   const conflict = !choosingTarget && baseRevision !== organization.snapshot.revision;
-  const allowed = new Set(section?.entries.map(sidebarEntryKey));
+  const toNaturalPlacement = dialog.type === "move" && target === "natural";
+  const destination = toNaturalPlacement
+    ? undefined
+    : (section ?? organization.snapshot.sections.find((item) => item.id === target));
+  const allowed = new Set(
+    (dialog.type === "add" ? destination : section)?.entries.map(sidebarEntryKey),
+  );
+  // 批量添加的目标在弹窗内才确定。候选与提交都排除已在当前目标中的条目，避免同区 move 重排。
+  const pendingEntries =
+    dialog.type === "add"
+      ? entries.filter((entry) => !allowed.has(sidebarEntryKey(entry)))
+      : entries;
   const placement = new Map(
     organization.snapshot.sections.flatMap((group) =>
       group.entries.map((entry) => [sidebarEntryKey(entry), group] as const),
@@ -87,7 +98,7 @@ function OrganizationDialogContent({
           .map((item) => sidebarEntryKey(item.ref)),
       )
     : new Set<string>();
-  const selected = new Set(entries.map(sidebarEntryKey));
+  const selected = new Set(pendingEntries.map(sidebarEntryKey));
   const splitChanged =
     dialog.type === "split" && entries.some((entry) => !allowed.has(sidebarEntryKey(entry)));
   const invalidTarget =
@@ -107,10 +118,8 @@ function OrganizationDialogContent({
     !invalidTarget &&
     (!dialog.sectionId || Boolean(section)) &&
     (!needsTitle || Boolean(title.trim())) &&
-    (!chooseEntries || dialog.type === "create" || entries.length > 0) &&
-    (!chooseSection ||
-      (dialog.type === "move" && target === "natural") ||
-      organization.snapshot.sections.some((item) => item.id === target));
+    (!chooseEntries || dialog.type === "create" || pendingEntries.length > 0) &&
+    (!chooseSection || toNaturalPlacement || Boolean(destination));
   const originTitle = (entry: SidebarEntryRef) => {
     const from = placement.get(sidebarEntryKey(entry));
     return from && from.id !== (section?.id ?? target) ? from.title : undefined;
@@ -138,8 +147,8 @@ function OrganizationDialogContent({
     } else
       mutations.push({
         type: "move",
-        entries,
-        sectionId: section?.id ?? (target === "natural" ? null : target),
+        entries: pendingEntries,
+        sectionId: destination?.id ?? null,
       });
     // 快速整理框也从打开时的版本提交，避免在其它窗口移动成员后静默采用新位置。
     if (await organization.run(mutations, true, false, baseRevision)) {
@@ -310,16 +319,16 @@ function OrganizationDialogContent({
               {text("createMove")}
             </Button>
           ) : null}
-          {entries.length > 0 && !choosingTarget ? (
+          {pendingEntries.length > 0 && !choosingTarget ? (
             <div className="space-y-1 text-ui-sm text-foreground-subtle">
               <p>
-                {text("selected")} {entries.length}
+                {text("selected")} {pendingEntries.length}
               </p>
               <ul
                 className="max-h-24 space-y-1 overflow-y-auto"
                 data-testid="sidebar-member-selection"
               >
-                {entries.map((entry) => {
+                {pendingEntries.map((entry) => {
                   const key = sidebarEntryKey(entry);
                   const item = catalogByKey.get(key);
                   const from = originTitle(entry);
@@ -335,7 +344,7 @@ function OrganizationDialogContent({
                   );
                 })}
               </ul>
-              {entries.length > 1 ? <p>{text("selectedHint")}</p> : null}
+              {pendingEntries.length > 1 ? <p>{text("selectedHint")}</p> : null}
             </div>
           ) : null}
           {invalidTarget ? (
