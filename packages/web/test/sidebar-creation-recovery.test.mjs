@@ -3,6 +3,11 @@ import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 const menu = (page, name) => page.getByRole("menuitem", { name, exact: true });
+const closeRecovery = (dialog) =>
+  dialog
+    .locator('[data-slot="dialog-footer"]')
+    .getByRole("button", { name: "关闭", exact: true })
+    .click();
 const snapshot = (page) => page.evaluate(() => globalThis.__sidebarOrganization.snapshot());
 
 test("section creation recovery and confirmation", { timeout: 140000 }, async (t) => {
@@ -61,7 +66,7 @@ test("section creation recovery and confirmation", { timeout: 140000 }, async (t
   );
 
   await t.test(
-    "an unconfirmed creation retains one exact request across a newer snapshot on touch",
+    "closing and reopening on touch retains one exact request across a newer snapshot",
     async () => {
       const { page, dialog, title, confirm, startCreation, organize } = await openPage(true);
       try {
@@ -76,11 +81,16 @@ test("section creation recovery and confirmation", { timeout: 140000 }, async (t
         const recover = dialog.getByRole("button", { name: "确认上次提交", exact: true });
         await recover.waitFor();
         assert.equal(await title.isDisabled(), true);
+        await closeRecovery(dialog);
+        await dialog.waitFor({ state: "detached" });
         await page.evaluate(() => {
           const api = globalThis.__sidebarOrganization;
           api.restoreOrganizationReplies();
           api.externalSection();
         });
+        await organize();
+        await menu(page, "确认上次提交").click();
+        assert.equal(await title.inputValue(), "原提交确认");
         await recover.click();
         await dialog.waitFor({ state: "detached" });
         const { sections, writes } = await page.evaluate(() => {
@@ -115,7 +125,7 @@ test("section creation recovery and confirmation", { timeout: 140000 }, async (t
   await t.test(
     "an explicit conflict releases the frozen request and preserves the editable draft",
     async () => {
-      const { page, dialog, title, confirm, startCreation } = await openPage(false);
+      const { page, dialog, title, confirm, startCreation, organize } = await openPage(false);
       try {
         await startCreation("待重新确认");
         await page.evaluate(() => {
@@ -126,11 +136,16 @@ test("section creation recovery and confirmation", { timeout: 140000 }, async (t
         await confirm.click();
         const recover = dialog.getByRole("button", { name: "确认上次提交", exact: true });
         await recover.waitFor();
+        await closeRecovery(dialog);
+        await dialog.waitFor({ state: "detached" });
         await page.evaluate(() => {
           const api = globalThis.__sidebarOrganization;
           api.restoreOrganizationReplies();
           api.externalSection();
         });
+        await organize();
+        await menu(page, "新建分区").click();
+        assert.equal(await title.inputValue(), "待重新确认");
         await recover.click();
         await dialog.getByRole("button", { name: "确认最新位置", exact: true }).click();
         assert.equal(await title.inputValue(), "待重新确认");
@@ -148,6 +163,98 @@ test("section creation recovery and confirmation", { timeout: 140000 }, async (t
   );
 
   for (const touch of [false, true]) {
+    const layout = touch ? "touch" : "desktop";
+    await t.test(`an unconfirmed edit resumes the original request on ${layout}`, async () => {
+      const { page, organize } = await openPage(touch);
+      try {
+        await page.evaluate(() => globalThis.__sidebarOrganization.externalSection());
+        const section = page.getByRole("button", { name: "其它窗口", exact: true });
+        if (touch)
+          await page.getByRole("button", { name: "其它窗口 · 更多操作", exact: true }).tap();
+        else await section.click({ button: "right" });
+        await menu(page, "编辑分区…").click();
+        const editor = page.getByTestId("sidebar-section-editor");
+        const title = editor.getByLabel("分区名称", { exact: true });
+        await title.fill("保存结果待确认");
+        await page.evaluate(() =>
+          globalThis.__sidebarOrganization.loseNextOrganizationReplies({
+            receipt: true,
+            emitChange: false,
+          }),
+        );
+        await editor.getByRole("button", { name: "保存", exact: true }).click();
+        const confirm = editor.getByRole("button", { name: "确认上次提交", exact: true });
+        await confirm.waitFor();
+        assert.equal(
+          await editor
+            .getByRole("button", { name: "查看最新内容并保留我的草稿", exact: true })
+            .count(),
+          0,
+        );
+        await closeRecovery(editor);
+        await editor.waitFor({ state: "detached" });
+        await page.evaluate(() => globalThis.__sidebarOrganization.restoreOrganizationReplies());
+        await organize();
+        await menu(page, "确认上次提交").click();
+        assert.equal(await title.inputValue(), "保存结果待确认");
+        await confirm.click();
+        await editor.waitFor({ state: "detached" });
+        const writes = await page.evaluate(() =>
+          globalThis.__sidebarOrganization.calls
+            .filter(
+              ({ method, params }) =>
+                method === "organize" &&
+                params.mutations.some(({ type }) => type === "editSection"),
+            )
+            .map(({ params }) => params),
+        );
+        assert.equal(writes.length, 3);
+        assert.deepEqual(writes, [writes[0], writes[0], writes[0]]);
+        await page.getByRole("button", { name: "保存结果待确认", exact: true }).waitFor();
+      } finally {
+        await page.close();
+      }
+    });
+
+    await t.test(
+      `changing add destination keeps a selected existing parent removable on ${layout}`,
+      async () => {
+        const { page, organize, dialog, confirm } = await openPage(touch);
+        try {
+          await page.evaluate(() => {
+            const api = globalThis.__sidebarOrganization;
+            api.externalSection();
+            api.moveExternally(
+              { kind: "project", workspacePath: api.origin, localProjectId: "project" },
+              "external",
+            );
+          });
+          await organize();
+          await menu(page, "批量整理").click();
+          await page.getByRole("button", { name: "添加已有内容…", exact: true }).click();
+          const project = dialog.getByRole("checkbox", { name: /^网站项目 / });
+          const chat = dialog.getByRole("checkbox", { name: /^本地项目会话 / });
+          await project.click();
+          await chat.click();
+          await dialog.getByRole("radio", { name: /^其它窗口/ }).click();
+          assert.equal(await project.getAttribute("aria-checked"), "true");
+          assert.equal(await confirm.isDisabled(), true);
+          await project.click();
+          assert.equal(await project.count(), 0);
+          assert.equal(await chat.getAttribute("aria-checked"), "true");
+          await confirm.click();
+          await dialog.waitFor({ state: "detached" });
+          const { sections } = await snapshot(page);
+          assert.deepEqual(
+            sections[0].entries.map(({ kind }) => kind),
+            ["project", "task"],
+          );
+        } finally {
+          await page.close();
+        }
+      },
+    );
+
     await t.test(
       `new section preview matches its direct members on ${touch ? "touch" : "desktop"}`,
       async () => {

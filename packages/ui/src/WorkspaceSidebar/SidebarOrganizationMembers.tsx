@@ -7,6 +7,7 @@ import { useSidebarText } from "./sidebarText.js";
 export function SidebarOrganizationMemberOptions({
   items,
   selected,
+  existingMembers,
   enabledTargets,
   frozen,
   originTitle,
@@ -14,11 +15,13 @@ export function SidebarOrganizationMemberOptions({
 }: {
   items: SidebarCatalogItem[];
   selected: ReadonlySet<string>;
+  existingMembers?: ReadonlySet<string>;
   enabledTargets?: ReadonlySet<string>;
   frozen: boolean;
   originTitle(entry: SidebarEntryRef): string | undefined;
   onSelect(entry: SidebarEntryRef): void;
 }) {
+  const text = useSidebarText();
   return items.map((item) => {
     const key = sidebarEntryKey(item.ref);
     const checked = selected.has(key);
@@ -36,6 +39,9 @@ export function SidebarOrganizationMemberOptions({
           item={item}
           fromSection={enabledTargets ? undefined : originTitle(item.ref)}
         />
+        {existingMembers?.has(key) ? (
+          <span className="text-ui-sm text-foreground-subtle">{text("alreadyInSection")}</span>
+        ) : null}
         {checked ? <Check className="size-4 shrink-0" /> : null}
       </button>
     );

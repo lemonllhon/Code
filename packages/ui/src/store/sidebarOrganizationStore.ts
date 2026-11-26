@@ -1,16 +1,38 @@
 import { createStore } from "zustand/vanilla";
-import { emptySidebarOrganization, type SidebarOrganization } from "@lcode/shared";
+import {
+  emptySidebarOrganization,
+  type SidebarEntryRef,
+  type SidebarOrganization,
+  type SidebarOrganizationRequest,
+} from "@lcode/shared";
+
+export type SidebarOrganizationDialog = {
+  type: "create" | "edit" | "rename" | "move" | "add" | "split" | "dissolve" | "target";
+  purpose?: "manage" | "create";
+  sectionId?: string;
+  entries?: SidebarEntryRef[];
+};
+
+export interface SidebarUnconfirmedSubmission {
+  dialog: SidebarOrganizationDialog;
+  request: SidebarOrganizationRequest;
+  base: SidebarOrganization;
+  defaultTargetEdited?: boolean;
+}
+
 export function createSidebarOrganizationStore() {
   return createStore<{
     snapshot: SidebarOrganization;
     ready: boolean;
     pending: boolean;
+    unconfirmed: SidebarUnconfirmedSubmission | null;
     error: string | null;
     accept(snapshot: SidebarOrganization): void;
   }>((set) => ({
     snapshot: emptySidebarOrganization(),
     ready: false,
     pending: false,
+    unconfirmed: null,
     error: null,
     accept: (snapshot) =>
       set((current) =>

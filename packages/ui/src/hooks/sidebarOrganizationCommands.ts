@@ -5,6 +5,12 @@ import {
   type SidebarOrganizationResult,
 } from "@lcode/shared";
 
+export class SidebarOrganizationReceiptMissingError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
+}
+
 export async function submitSidebarOrganization(
   service: Pick<ISidebarOrganizationService, "apply" | "getOperationReceipt">,
   request: SidebarOrganizationRequest,
@@ -21,7 +27,7 @@ export async function submitSidebarOrganization(
         .nullable()
         .parse(await service.getOperationReceipt(request));
       if (receipt) return { status: "applied", ...receipt };
-      throw error;
+      throw new SidebarOrganizationReceiptMissingError(error);
     }
   }
 }

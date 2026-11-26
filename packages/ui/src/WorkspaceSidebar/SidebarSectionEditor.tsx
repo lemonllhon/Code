@@ -37,24 +37,38 @@ import { useSidebarText } from "./sidebarText.js";
 export function SidebarSectionEditor() {
   const organization = useSidebarOrganization()!;
   const text = useSidebarText();
-  const sectionId = organization.dialog!.sectionId!;
+  const dialog = organization.dialog!;
+  const sectionId = dialog.sectionId!;
   const current = organization.snapshot.sections.find((item) => item.id === sectionId);
+  const recovery = organization.unconfirmed?.dialog === dialog ? organization.unconfirmed : null;
   const [base, setBase] = useState(() => ({
-    revision: organization.snapshot.revision,
-    section: current,
+    revision: recovery?.request.expectedRevision ?? organization.snapshot.revision,
+    section: recovery ? recovery.base.sections.find((item) => item.id === sectionId) : current,
   }));
-  const [draft, setDraft] = useState<SidebarSection>(() => structuredClone(current!));
-  const [defaultTargetEdited, setDefaultTargetEdited] = useState(false);
+  const [draft, setDraft] = useState<SidebarSection>(() => {
+    const edit = recovery?.request.mutations.find((mutation) => mutation.type === "editSection");
+    return edit
+      ? {
+          id: sectionId,
+          title: edit.title,
+          entries: edit.entries,
+          defaultTargetRef: edit.defaultTargetRef,
+        }
+      : structuredClone(current ?? { id: sectionId, title: "", entries: [] });
+  });
+  const [defaultTargetEdited, setDefaultTargetEdited] = useState(
+    recovery?.defaultTargetEdited ?? false,
+  );
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
   const [discard, setDiscard] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const changed = JSON.stringify(draft) !== JSON.stringify(base.section);
-  const conflict = base.revision !== organization.snapshot.revision;
+  const conflict = !recovery && base.revision !== organization.snapshot.revision;
   const close = () => {
     // 已发出的组织请求只能由 owner 确认结果。关闭不是撤销，保存期间需保留草稿与反馈。
     if (organization.pending) return;
-    if (changed) setDiscard(true);
+    if (changed && !recovery) setDiscard(true);
     else organization.showDialog(null);
   };
   const keyOf = sidebarEntryKey;
@@ -90,24 +104,24 @@ export function SidebarSectionEditor() {
     setSaveFailed(false);
   };
   const submit = async () => {
-    if (!current || conflict || organization.pending) return;
+    if (!organization.writable || (!recovery && (!current || conflict))) return;
     setSaveFailed(false);
-    const ok = await organization.run(
-      [
+    const request = recovery?.request ?? {
+      operationId: crypto.randomUUID(),
+      expectedRevision: base.revision,
+      mutations: [
         {
-          type: "editSection",
+          type: "editSection" as const,
           sectionId,
           title: draft.title.trim(),
           entries: draft.entries,
           ...(draft.defaultTargetRef ? { defaultTargetRef: draft.defaultTargetRef } : {}),
         },
       ],
-      true,
-      false,
-      base.revision,
-    );
-    if (ok) organization.showDialog(null, organization.dialog!);
-    else setSaveFailed(true);
+    };
+    const outcome = await organization.submit(request, { dialog, defaultTargetEdited });
+    if (outcome === "applied") organization.showDialog(null, dialog);
+    if (outcome === "failed") setSaveFailed(true);
   };
   return (
     <Dialog
@@ -129,7 +143,10 @@ export function SidebarSectionEditor() {
           <DialogDescription>{text("placementHint")}</DialogDescription>
         </DialogHeader>
         <DialogBody>
-          <fieldset disabled={organization.pending} className="min-w-0 space-y-5">
+          <fieldset
+            disabled={organization.pending || Boolean(recovery)}
+            className="min-w-0 space-y-5"
+          >
             <label className="block space-y-2 text-ui-sm">
               <span>{text("sectionName")}</span>
               <Input
@@ -268,12 +285,15 @@ export function SidebarSectionEditor() {
                 </SelectContent>
               </Select>
             </div>
-            {saveFailed || conflict || !current ? (
+            {recovery ? (
+              <p role="status" className="text-ui-sm text-foreground-subtle">
+                {text("submissionUnconfirmed")}
+              </p>
+            ) : saveFailed || conflict || !current ? (
               <div
                 role="alert"
                 className="space-y-2 rounded-lg border border-border bg-surface p-3 text-ui-sm"
               >
-                {/* 组织服务返回失败也可能只是写入异常。只有已确认的版本变化才显示复核冲突。 */}
                 <p>
                   {text(!current ? "noItems" : conflict ? "editConflict" : "sectionSaveFailed")}
                 </p>
@@ -318,15 +338,22 @@ export function SidebarSectionEditor() {
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" disabled={organization.pending} onClick={close}>
-            {text("cancel")}
+            {text(recovery ? "closeSubmission" : "cancel")}
           </Button>
           <Button
             disabled={
-              !current || !changed || !draft.title.trim() || organization.pending || conflict
+              !organization.writable ||
+              (!recovery && (!current || !changed || !draft.title.trim() || conflict))
             }
             onClick={() => void submit()}
           >
-            {text(organization.pending ? "savingChanges" : "saveChanges")}
+            {text(
+              organization.pending
+                ? "savingChanges"
+                : recovery
+                  ? "confirmPreviousSubmission"
+                  : "saveChanges",
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>

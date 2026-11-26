@@ -210,7 +210,8 @@ test(
     const projectOption = dialog.getByRole("checkbox", { name: /^网站项目 / });
     await projectOption.click();
     await dialog.getByRole("radio", { name: /新分区名称/ }).click();
-    await projectOption.waitFor({ state: "detached" });
+    assert.equal(await projectOption.getAttribute("aria-checked"), "true");
+    assert.match(await projectOption.innerText(), /已在目标分区/);
     const confirm = dialog.getByRole("button", { name: "确定", exact: true });
     assert.equal(await confirm.isDisabled(), true);
     await dialog.getByRole("checkbox", { name: /^独立讨论 / }).click();

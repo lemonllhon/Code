@@ -1,11 +1,6 @@
 import { useState } from "react";
 import { Check, Hash, Plus, Search } from "lucide-react";
-import {
-  sidebarEntryKey,
-  type SidebarEntryRef,
-  type SidebarMutation,
-  type SidebarOrganizationRequest,
-} from "@lcode/shared";
+import { sidebarEntryKey, type SidebarEntryRef, type SidebarMutation } from "@lcode/shared";
 import {
   Dialog,
   DialogBody,
@@ -26,11 +21,6 @@ import {
 } from "./SidebarOrganizationMembers.js";
 import { SidebarSectionEditor } from "./SidebarSectionEditor.js";
 
-interface SectionCreation {
-  sectionId: string;
-  request: SidebarOrganizationRequest;
-}
-
 interface OrganizationDialogProps {
   onTarget(entry: SidebarEntryRef): void;
   onSectionCreated(id: string): void;
@@ -48,26 +38,36 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
   const dialog = organization.dialog!;
   const text = useSidebarText();
   const section = organization.snapshot.sections.find((item) => item.id === dialog.sectionId);
-  const [title, setTitle] = useState(dialog.type === "rename" ? (section?.title ?? "") : "");
+  const recovery = organization.unconfirmed?.dialog === dialog ? organization.unconfirmed : null;
+  const savedCreation = recovery?.request.mutations.find((mutation) => mutation.type === "create");
+  const savedRename = recovery?.request.mutations.find((mutation) => mutation.type === "rename");
+  const savedMove = recovery?.request.mutations.find((mutation) => mutation.type === "move");
+  const [title, setTitle] = useState(
+    savedCreation?.section.title ??
+      savedRename?.title ??
+      (dialog.type === "rename" ? (section?.title ?? "") : ""),
+  );
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState("");
-  const [entries, setEntries] = useState<SidebarEntryRef[]>(dialog.entries ?? []);
-  const [creationToConfirm, setCreationToConfirm] = useState<SectionCreation | null>(null);
+  const [entries, setEntries] = useState<SidebarEntryRef[]>(
+    savedMove?.entries ?? dialog.entries ?? [],
+  );
   const creating = dialog.type === "create" || dialog.type === "split";
   const editingTitle = dialog.type === "rename";
   const needsTitle = creating || editingTitle;
   const trimmedTitle = title.trim();
-  const freezeDraft = creating && (organization.pending || Boolean(creationToConfirm));
+  const freezeDraft = needsTitle && (organization.pending || Boolean(recovery));
   const chooseEntries = ["create", "add", "split", "target"].includes(dialog.type);
   const moving = dialog.type === "move";
   const assigningSection = moving || dialog.type === "add";
   const chooseSection = moving || (dialog.type === "add" && !dialog.sectionId);
   const needsEntries = moving || (chooseEntries && dialog.type !== "create");
-  const [baseRevision, setBaseRevision] = useState(organization.snapshot.revision);
+  const [baseRevision, setBaseRevision] = useState(
+    recovery?.request.expectedRevision ?? organization.snapshot.revision,
+  );
   const choosingTarget = dialog.type === "target";
   const managingTarget = choosingTarget && dialog.purpose === "manage";
-  const conflict =
-    !choosingTarget && !creationToConfirm && baseRevision !== organization.snapshot.revision;
+  const conflict = !choosingTarget && !recovery && baseRevision !== organization.snapshot.revision;
   const toNaturalPlacement = moving && target === "natural";
   const destination = toNaturalPlacement
     ? undefined
@@ -88,18 +88,20 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
   );
   const canReturnToNatural = Array.from(moveOrigins).some((id) => id !== undefined);
   // 添加与移动只追加目标尚未包含的条目；返回自然位置只移除显式放置。
-  const pendingEntries = creationToConfirm
-    ? (creationToConfirm.request.mutations.find((mutation) => mutation.type === "move")?.entries ??
-      [])
+  const pendingEntries = recovery
+    ? (savedMove?.entries ?? [])
     : assigningSection
       ? moveEntries.filter((entry) => {
           const key = sidebarEntryKey(entry);
           return toNaturalPlacement ? placement.has(key) : !allowed.has(key);
         })
       : moveEntries;
+  const selected = new Set(entries.map(sidebarEntryKey));
   const options = organization.catalog.filter((item) => {
-    const inSection = allowed.has(sidebarEntryKey(item.ref));
-    if (dialog.type === "add" && inSection) return false;
+    const key = sidebarEntryKey(item.ref);
+    const inSection = allowed.has(key);
+    // 已在目标的选中父项仍需可取消，否则隐藏后它会继续吸收可见的子会话。
+    if (dialog.type === "add" && inSection && !selected.has(key)) return false;
     if ((dialog.type === "split" || (choosingTarget && dialog.sectionId)) && !inSection)
       return false;
     return (
@@ -117,7 +119,6 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
           .map((item) => sidebarEntryKey(item.ref)),
       )
     : new Set<string>();
-  const selected = new Set(entries.map(sidebarEntryKey));
   const splitChanged =
     dialog.type === "split" && entries.some((entry) => !allowed.has(sidebarEntryKey(entry)));
   // 候选列表可能包含禁用条目，也可能被搜索裁剪。无可用目标必须依据完整的可用集合。
@@ -141,7 +142,7 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
     (!editingTitle || trimmedTitle !== section?.title) &&
     (!needsEntries || pendingEntries.length > 0) &&
     (!chooseSection || toNaturalPlacement || Boolean(destination));
-  const canSubmit = organization.writable && (Boolean(creationToConfirm) || validDraft);
+  const canSubmit = organization.writable && (Boolean(recovery) || validDraft);
   const originTitle = (entry: SidebarEntryRef) => {
     const from = placement.get(sidebarEntryKey(entry));
     return from && from.id !== (section?.id ?? target) ? from.title : undefined;
@@ -160,30 +161,22 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
       }
       return;
     }
-    const mutations: SidebarMutation[] = [];
-    if (creating) {
-      // 未确认的创建仍使用原 ID、版本和成员。直到 Host 明确拒绝，重试不能生成新的分区。
-      const sectionId = creationToConfirm?.sectionId ?? crypto.randomUUID();
-      if (!creationToConfirm) {
-        mutations.push({
-          type: "create",
-          section: { id: sectionId, title: trimmedTitle, entries: [] },
-        });
-        if (pendingEntries.length)
-          mutations.push({ type: "move", entries: pendingEntries, sectionId });
-      }
-      const request = creationToConfirm?.request ?? {
-        operationId: crypto.randomUUID(),
-        expectedRevision: baseRevision,
-        mutations,
-      };
-      const outcome = await organization.submit(request, { freshSectionId: sectionId });
-      if (outcome === "applied") finish(sectionId);
-      if (outcome === "unconfirmed") setCreationToConfirm({ sectionId, request });
-      if (outcome === "conflict") setCreationToConfirm(null);
+    if (recovery) {
+      if ((await organization.submit(recovery.request, { dialog })) === "applied")
+        finish(savedCreation?.section.id);
       return;
     }
-    if (editingTitle && section)
+    const mutations: SidebarMutation[] = [];
+    let sectionCreated: string | undefined;
+    if (creating) {
+      sectionCreated = crypto.randomUUID();
+      mutations.push({
+        type: "create",
+        section: { id: sectionCreated, title: trimmedTitle, entries: [] },
+      });
+      if (pendingEntries.length)
+        mutations.push({ type: "move", entries: pendingEntries, sectionId: sectionCreated });
+    } else if (editingTitle && section)
       mutations.push({ type: "rename", sectionId: section.id, title: trimmedTitle });
     else if (dialog.type === "dissolve" && section)
       mutations.push({ type: "remove", sectionId: section.id });
@@ -194,7 +187,13 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
         sectionId: destination?.id ?? null,
       });
     // 快速整理框也从打开时的版本提交，避免在其它窗口移动成员后静默采用新位置。
-    if (await organization.run(mutations, true, false, baseRevision)) finish();
+    const ok = needsTitle
+      ? (await organization.submit(
+          { operationId: crypto.randomUUID(), expectedRevision: baseRevision, mutations },
+          { dialog },
+        )) === "applied"
+      : await organization.run(mutations, true, false, baseRevision);
+    if (ok) finish(sectionCreated);
   };
   const heading =
     dialog.type === "create"
@@ -316,6 +315,7 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
               <SidebarOrganizationMemberOptions
                 items={catalog}
                 selected={selected}
+                existingMembers={dialog.type === "add" ? allowed : undefined}
                 enabledTargets={choosingTarget ? targetOptions : undefined}
                 frozen={freezeDraft}
                 originTitle={originTitle}
@@ -356,9 +356,9 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
               {text("invalidSectionTarget")}
             </p>
           ) : null}
-          {creationToConfirm ? (
+          {recovery ? (
             <p role="status" className="text-ui-sm text-foreground-subtle">
-              {text("creationUnconfirmed")}
+              {text("submissionUnconfirmed")}
             </p>
           ) : null}
           {conflict ? (
@@ -388,10 +388,10 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
             disabled={organization.pending}
             onClick={() => organization.showDialog(null)}
           >
-            {text("cancel")}
+            {text(recovery ? "closeSubmission" : "cancel")}
           </Button>
           <Button disabled={!canSubmit} onClick={() => void submit()}>
-            {text(creationToConfirm ? "confirmPreviousCreation" : "save")}
+            {text(recovery ? "confirmPreviousSubmission" : "save")}
           </Button>
         </DialogFooter>
       </DialogContent>

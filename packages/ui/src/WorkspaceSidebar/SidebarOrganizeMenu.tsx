@@ -263,6 +263,11 @@ export function SidebarOrganizeMenu({
             data-menu-panel
             className={`max-h-[calc(var(--radix-popover-content-available-height)-0.75rem)] w-full overflow-y-auto ${sub && compact ? "hidden" : ""}`}
           >
+            {organization.unconfirmed
+              ? item(text("confirmPreviousSubmission"), () =>
+                  organization.showDialog(organization.unconfirmed!.dialog),
+                )
+              : null}
             {item(
               text("newSection"),
               () => organization.showDialog({ type: "create" }),

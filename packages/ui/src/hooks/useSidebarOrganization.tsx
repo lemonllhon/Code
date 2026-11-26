@@ -20,13 +20,20 @@ import {
   type SidebarOrganizationResult,
 } from "@lcode/shared";
 import { useBaseWorkspaceServices } from "./useWorkspaceServices.js";
-import { createSidebarOrganizationStore } from "@/store/sidebarOrganizationStore.js";
+import {
+  createSidebarOrganizationStore,
+  type SidebarOrganizationDialog,
+  type SidebarUnconfirmedSubmission,
+} from "@/store/sidebarOrganizationStore.js";
 import {
   invertSidebarMutations,
   normalizeSidebarMoveSelection,
 } from "@/lib/sidebarOrganization.js";
 import { toast } from "@/components/ui/toast.js";
-import { submitSidebarOrganization } from "./sidebarOrganizationCommands.js";
+import {
+  SidebarOrganizationReceiptMissingError,
+  submitSidebarOrganization,
+} from "./sidebarOrganizationCommands.js";
 import { useSidebarText } from "@/WorkspaceSidebar/sidebarText.js";
 
 export interface SidebarCatalogItem {
@@ -36,12 +43,6 @@ export interface SidebarCatalogItem {
   naturalParent?: SidebarEntryRef;
   available?: boolean;
 }
-export type SidebarOrganizationDialog = {
-  type: "create" | "edit" | "rename" | "move" | "add" | "split" | "dissolve" | "target";
-  purpose?: "manage" | "create";
-  sectionId?: string;
-  entries?: SidebarEntryRef[];
-};
 export interface SidebarProjectEditorTarget {
   workspacePath: string;
   workspaceIdentity?: string;
@@ -51,11 +52,12 @@ export interface SidebarProjectEditorTarget {
   executionSetId?: string;
   label: string;
 }
-type SubmissionOutcome = "applied" | "conflict" | "unconfirmed" | "blocked";
+type SubmissionOutcome = "applied" | "conflict" | "failed" | "unconfirmed" | "blocked";
 interface SubmissionOptions {
   undoable?: boolean;
   reconcile?: boolean;
-  freshSectionId?: string;
+  dialog?: SidebarOrganizationDialog;
+  defaultTargetEdited?: boolean;
 }
 interface OrganizationContext {
   isDesktop: boolean;
@@ -76,6 +78,7 @@ interface OrganizationContext {
   undo(): void;
   canUndo: boolean;
   dialog: SidebarOrganizationDialog | null;
+  unconfirmed: SidebarUnconfirmedSubmission | null;
   showDialog(value: SidebarOrganizationDialog | null, expected?: SidebarOrganizationDialog): void;
   catalog: SidebarCatalogItem[];
   setCatalog(items: SidebarCatalogItem[]): void;
@@ -126,9 +129,16 @@ export function SidebarOrganizationProvider({
   const [projectEditor, setProjectEditor] = useState<SidebarProjectEditorTarget | null>(null);
   // 中文依据：已提交命令可以在关闭后完成；旧回调只能关闭它原先的视图，不能关闭用户后来打开的编辑器。
   const showDialog = useCallback(
-    (value: SidebarOrganizationDialog | null, expected?: SidebarOrganizationDialog) =>
-      setDialog((current) => (expected === undefined || current === expected ? value : current)),
-    [],
+    (value: SidebarOrganizationDialog | null, expected?: SidebarOrganizationDialog) => {
+      const { unconfirmed } = store.getState();
+      // 关闭视图不丢弃仍可能落盘的请求。再次进入分区写入入口时优先恢复这份草稿。
+      const next =
+        value && unconfirmed && ["create", "edit", "rename", "split"].includes(value.type)
+          ? unconfirmed.dialog
+          : value;
+      setDialog((current) => (expected === undefined || current === expected ? next : current));
+    },
+    [store],
   );
   const editProject = useCallback(
     (value: SidebarProjectEditorTarget | null, expected?: SidebarProjectEditorTarget) =>
@@ -185,10 +195,16 @@ export function SidebarOrganizationProvider({
   const submit = useCallback(
     async (
       request: SidebarOrganizationRequest,
-      { undoable = true, reconcile = false, freshSectionId }: SubmissionOptions = {},
+      { undoable = true, reconcile = false, dialog, defaultTargetEdited }: SubmissionOptions = {},
     ): Promise<SubmissionOutcome> => {
       const current = store.getState();
       if (!service || !current.ready || current.pending || current.error) return "blocked";
+      const previous = current.unconfirmed;
+      const resuming = previous?.request.operationId === request.operationId;
+      if (dialog && previous && !resuming) return "blocked";
+      if (dialog && !resuming && request.expectedRevision !== current.snapshot.revision)
+        return "conflict";
+      const base = resuming ? previous.base : current.snapshot;
       store.setState({ pending: true });
       const { expectedRevision: baseRevision, mutations } = request;
       try {
@@ -208,24 +224,43 @@ export function SidebarOrganizationProvider({
             });
           }
           store.getState().accept(sidebarOrganizationSchema.parse(result.snapshot));
-        } catch {
+        } catch (error) {
+          let snapshotRead = false;
           try {
             store.getState().accept(sidebarOrganizationSchema.parse(await service.getSnapshot()));
+            snapshotRead = true;
           } catch {
             /* 保留最后一次确认的快照。 */
           }
           const { snapshot } = store.getState();
+          const freshSectionId =
+            dialog && (dialog.type === "create" || dialog.type === "split")
+              ? mutations.find((mutation) => mutation.type === "create")?.section.id
+              : undefined;
           // 创建使用本草稿独有的 ID，且成员与分区原子保存。回执丢失时，权威快照里的该 ID 可确认整个批次。
           if (
             !freshSectionId ||
             snapshot.revision <= baseRevision ||
             !snapshot.sections.some((section) => section.id === freshSectionId)
           ) {
-            if (!freshSectionId) toast(textRef.current("failed"), { variant: "warning" });
+            if (
+              dialog &&
+              (resuming ||
+                freshSectionId ||
+                !(error instanceof SidebarOrganizationReceiptMissingError) ||
+                !snapshotRead ||
+                snapshot.revision !== baseRevision)
+            ) {
+              store.setState({ unconfirmed: { dialog, request, base, defaultTargetEdited } });
+              return "unconfirmed";
+            }
+            toast(textRef.current("failed"), { variant: "warning" });
+            if (dialog) return "failed";
             return "unconfirmed";
           }
           result = { status: "applied", appliedRevision: baseRevision + 1, snapshot };
         }
+        if (resuming) store.setState({ unconfirmed: null });
         if (result.status === "conflict") {
           toast(textRef.current("conflict"));
           setInverse(null);
@@ -235,13 +270,13 @@ export function SidebarOrganizationProvider({
         // 原地移动保持版本和现有撤销。回执若带回更晚的快照，本操作的反向草稿不能覆盖并发修改。
         if (
           undoable &&
-          current.snapshot.revision === baseRevision &&
+          base.revision === baseRevision &&
           appliedRevision === baseRevision + 1 &&
           appliedRevision === store.getState().snapshot.revision
         )
           setInverse({
             revision: appliedRevision,
-            mutations: invertSidebarMutations(current.snapshot, mutations),
+            mutations: invertSidebarMutations(base, mutations),
           });
         return "applied";
       } finally {
@@ -290,6 +325,7 @@ export function SidebarOrganizationProvider({
     run,
     submit,
     dialog,
+    unconfirmed: state.unconfirmed,
     projectEditor,
     editProject,
     scopeTarget,
