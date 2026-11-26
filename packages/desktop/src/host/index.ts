@@ -131,7 +131,12 @@ import {
   initializeHostApiNetworkTransportOwner,
   resolveHostAgentWarmupTargets,
 } from "./hostInitialization.js";
-import { shouldReportHostConsoleError, stringifyHostLogArg } from "./hostLog.js";
+import {
+  createHostLogWriter,
+  shouldReportHostConsoleError,
+  stringifyHostLogArg,
+  type HostLogLevel,
+} from "./hostLog.js";
 import { createHostRemoteWorkspaceProxyState } from "./hostRemoteWorkspaceProxyState.js";
 import { startHostSelfResourceTelemetry } from "./hostSelfResourceTelemetry.js";
 import { runHostShutdownPhases, type HostShutdownResult } from "./hostShutdownPhases.js";
@@ -196,8 +201,6 @@ const { parentPort } = process;
 // 进程检索体验优化：host 由 utilityProcess 拉起时外壳仍是 Electron Helper，
 // 这里根据 main 传入的窗口 label 补一层稳定的 lcode-* title，方便系统进程列表过滤。
 process.title = formatLCodeHostProcessName(process.env["LCODE_PROCESS_LABEL"]);
-
-type HostLogLevel = "info" | "warn" | "error";
 
 interface PendingFeedbackLogArchiveRequest {
   resolve: (archive: { path: string; size: number }) => void;
@@ -269,28 +272,24 @@ const browserControlMainBridge = createBrowserControlMainBridge({
   },
 });
 
-function reportHostLog(level: HostLogLevel, args: unknown[]): void {
-  if (!parentPort) {
-    return;
-  }
-
-  try {
-    parentPort.postMessage({
-      type: HostResponseTypes.Log,
-      level,
-      source: "host",
-      message: args.map((arg) => stringifyHostLogArg(arg)).join(" "),
-    });
-  } catch {
-    // 日志上报失败不应影响 host 主流程。
-  }
-}
-
 const rawConsole = {
   log: console.log.bind(console),
   warn: console.warn.bind(console),
   error: console.error.bind(console),
 };
+
+const writeHostConsoleLog = createHostLogWriter(
+  parentPort
+    ? (level, message) =>
+        parentPort.postMessage({
+          type: HostResponseTypes.Log,
+          level,
+          source: "host",
+          message,
+        })
+    : undefined,
+  (level, args) => rawConsole[level === "info" ? "log" : level](...args),
+);
 
 const remoteConnectionProgressContext = createRemoteConnectionProgressContext({
   emit: ({ requestId, level, args }) => {
@@ -312,10 +311,7 @@ const remoteConnectionProgressContext = createRemoteConnectionProgressContext({
 
 function writeHostLog(level: HostLogLevel, ...args: unknown[]): void {
   const prefix = formatLogPrefix("lcode-host", process.pid);
-  const consoleFn =
-    level === "error" ? rawConsole.error : level === "warn" ? rawConsole.warn : rawConsole.log;
-  consoleFn(prefix, ...args);
-  reportHostLog(level, [prefix, ...args]);
+  writeHostConsoleLog(level, [prefix, ...args]);
 }
 
 function createFullFeedbackLogArchiveViaMain(
@@ -1221,25 +1217,23 @@ function formatRemoteTargetForLog(target: RemoteTarget): string {
 }
 
 console.log = (...args: unknown[]) => {
-  rawConsole.log(...args);
-  reportHostLog("info", args);
+  writeHostConsoleLog("info", args);
   remoteConnectionProgressContext.report("info", args);
 };
 
 console.warn = (...args: unknown[]) => {
-  rawConsole.warn(...args);
-  reportHostLog("warn", args);
+  writeHostConsoleLog("warn", args);
   remoteConnectionProgressContext.report("warn", args);
 };
 
 console.error = (...args: unknown[]) => {
-  rawConsole.error(...args);
   // Electron 会把 Node warning 先走 console.error，而 process warning listener 随后还会
   // 结构化记录 warn；若这里继续上报，就会为同一个 warning 留下一条 error 和一条 warn。
   if (!shouldReportHostConsoleError(args)) {
+    rawConsole.error(...args);
     return;
   }
-  reportHostLog("error", args);
+  writeHostConsoleLog("error", args);
   remoteConnectionProgressContext.report("error", args);
 };
 

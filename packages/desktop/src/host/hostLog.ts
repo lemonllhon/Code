@@ -1,6 +1,26 @@
 const NODE_WARNING_LOG_PATTERN =
   /^\(node:\d+\)\s+(?:ExperimentalWarning|DeprecationWarning|Warning):/u;
 
+export type HostLogLevel = "info" | "warn" | "error";
+
+export function createHostLogWriter(
+  send: ((level: HostLogLevel, message: string) => void) | undefined,
+  raw: (level: HostLogLevel, args: unknown[]) => void,
+) {
+  return (level: HostLogLevel, args: unknown[]): void => {
+    if (send) {
+      try {
+        send(level, args.map(stringifyHostLogArg).join(" "));
+        // 应用日志已有结构化等级，写入 stderr 镜像会被 Main 再次记录为 error。
+        return;
+      } catch {
+        // 结构化出口断开时仍保留原始诊断。
+      }
+    }
+    raw(level, args);
+  };
+}
+
 export function shouldReportHostConsoleError(args: unknown[]): boolean {
   const message = args
     .map((arg) => stringifyHostLogArg(arg))

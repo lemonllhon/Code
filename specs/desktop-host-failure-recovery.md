@@ -59,7 +59,7 @@ sequenceDiagram
 已确认本次日志中的数据库准备先完成，随后 Utility Host 连续崩溃。`hostLogRelay` 在收到首条结构化日志后丢弃全部 stderr，且 fork 没有显式请求管道、Main 未订阅 UtilityProcess `error`，会遗漏原生/V8 的致命诊断。这些缺口的修复不代表已确定退出码 5 的底层原因。
 
 - Main 的每个 child 只绑定一个进程诊断入口，拥有该 child 的 stdout 回退缓存、stderr 解码/行缓冲及 FatalError 记录；结构化消息仍通过同一 relay 写入现有按日文件日志。fork 显式使用 `stdio: "pipe"`，不增加日志目录、上传通道或业务状态。
-- stderr 与结构化日志是独立证据：结构化日志到达前后均保留 stderr，不能凭“曾收到结构化日志”丢弃原生输出。允许 stderr 中的 console 镜像与结构化条目同时存在；stdout 继续只作无结构化日志时的启动回退，缓存最多 64 KiB，超限保留尾部并记录丢弃量。
+- stderr 与结构化日志是独立证据：结构化日志到达前后均保留 stderr，不能凭“曾收到结构化日志”丢弃原生输出。stdout 继续只作无结构化日志时的启动回退，缓存最多 64 KiB，超限保留尾部并记录丢弃量。Host 自己能识别并结构化发送的日志按下节约束选择单一出口。
 - stderr 按 UTF-8 增量解码、逐行记录；保留行边界、堆栈缩进，兼容 CRLF，Node warning 按 warn，其余按 error。无换行的长行每 64K 字符分段写出，不丢弃正文；stream end 与 exit 均冲刷残片，重复冲刷幂等。exit 后仍到达的管道 data 立即冲刷已解码正文，不能依赖 Utility 管道一定发出 end/close；UTF-8 残字节等待后续 data/end，不用定时器猜测结束。stderr 与结构化日志均携带该 child 的 hostId/PID，避免连续重建时串代。
 - UtilityProcess `error(type, location, report)` 通过现有 logger.error 留存 child 的 hostId、label、PID、Main 观察时间及退出前的 FatalError 诊断。报告只投影运行时/系统版本、时间/PID、JS/原生堆栈、JS heap/heapSpaces 和资源使用；不保存原始 JSON、环境变量、命令行、cwd、网络句柄或任意扩展字段。
 - 报告输入最多 4 MiB；单字段、堆栈帧数及统计条目有界，截断需有显式标记。空、损坏、非对象或超限报告保留错误类型、location、长度和解析状态，不把原始正文当回退日志。诊断处理/日志 sink 异常不能中断 exit 的既有清理或恢复，也不能把 Host 崩溃升级成 Main 崩溃。
@@ -93,6 +93,23 @@ sequenceDiagram
 - `node --import tsx --test packages/desktop/scripts/window-host-recovery.test.mjs packages/desktop/src/host/hostLifecycle.test.ts packages/desktop/scripts/window-host-recovery.e2e.test.mjs`：9 通过，包含真实 Utility exit 5 后恢复及主动退出隔离。
 - 根 `pnpm typecheck`、`pnpm lint`、修改文件的 oxfmt 检查及 `pnpm architecture:check --changed` 通过；架构 baseline/new/violations 均为 0，变更归既有 desktop 模块。业务状态、attachment 及窗口恢复 owner 未迁移。
 - 生产源码增/删 267/76，净增 191 行；测试增/删 671/23，净增 648 行。原 macOS 退出码 5 未复现；生效需重新构建并交付桌面应用。
+
+## Host 应用日志的单一出口（2026-11-26）
+
+- 本机日志中，同一条 Host 警告先通过 console 写入 stderr，再通过 `HostResponseTypes.Log` 发送。Main 将原始 stderr 逐行标成 error，造成重复和误报。
+- Host 对自己产生的应用诊断优先使用结构化出口；发送不可用或同步失败时回退原 console。Main 继续保留独立的原生 stderr 和 FatalError。Node 原生 warning 及远端连接进度保持既有处理。
+- 验收覆盖嵌套错误、正确的日志级别、无 parentPort/发送失败时回退，以及成功发送后仍能记录独立的原生 stderr。
+
+```mermaid
+flowchart LR
+  Host[Host 应用日志] --> Send[带等级的结构化消息]
+  Send -->|发送成功| Main[Main 日志接收]
+  Send -->|出口不可用| Raw[原 console 回退]
+  Native[原生 stderr 与 FatalError] --> Main
+  Raw --> Main
+```
+
+Windows Electron 41.10.7 隔离测试通过，生产日志写入仍包含原生 stderr 与 V8 FatalError。测试与正式构建一样保留 koffi 的原生加载，并使用独立配置根目录验证日志清理与写入。
 
 ## 实施与实际验证（2026-10-22）
 

@@ -89,6 +89,7 @@ test(
           });
           const exit = new Promise(resolve => child.once('exit',code => {logger.info('fixture child exit',mode,code);resolve(code)}));
           const code = await exit;
+          await logger.flush();
           return {code,electronVersion:process.versions.electron};
         }};
       `,
@@ -98,7 +99,8 @@ test(
       bundle: true,
       platform: "node",
       format: "cjs",
-      external: ["electron"],
+      // 与正式桌面构建一致，原生模块由 Electron 从已安装的包中加载。
+      external: ["electron", "koffi"],
       logLevel: "silent",
       plugins: [
         {
@@ -109,8 +111,8 @@ test(
               namespace: "fixture",
             }));
             builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
-              contents:
-                "export const getAppConfigDir=()=>{throw Error('must use isolated log directory')};export const maybeThrowInjectedFsFault=()=>{};",
+              // 日志保留策略也需要配置根目录；测试里的清理范围必须是隔离 profile。
+              contents: `export const getAppConfigDir=()=>${JSON.stringify(join(directory, "profile"))};export const maybeThrowInjectedFsFault=()=>{};`,
               loader: "js",
             }));
           },
