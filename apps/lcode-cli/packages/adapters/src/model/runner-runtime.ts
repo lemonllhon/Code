@@ -19,6 +19,10 @@ export type ResolvedAiSdkModel = AiSdkResolvedModel & {
   properties: ModelProperties;
   accountAccess?: LCodeProviderAccountAccess;
 };
+export type ResolveRunnerModel = (
+  requestAuth?: ModelRequestAuth,
+  speed?: string,
+) => ResolvedAiSdkModel;
 
 export interface AiSdkModelRuntime {
   generateText(
@@ -30,6 +34,7 @@ export interface AiSdkModelRuntime {
 
 export interface AiSdkModelTextRequest extends ModelTextRequest {
   selectedSpeed?: string | null;
+  defaultSpeed?: string;
   abortSignal?: AbortSignal;
   traceContext?: TraceContext;
   // Start Plan 的账号鉴权材料按 attempt 刷新；adapter 内部 retry 也是真实模型请求，

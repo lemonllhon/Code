@@ -6,7 +6,6 @@ import type {
   Logger,
   Model,
   ModelOptions,
-  ModelRequestAuth,
   ModelRequestAuthSourceInput,
   ModelRequestDependencies,
   ModelStatusSink,
@@ -33,6 +32,7 @@ import {
   type EnvRecord,
 } from "./model-execution.js";
 import { createModel, type ModelExecutionRequest } from "./model.js";
+import { isStandardModelSpeed } from "./model-speed-observation.js";
 import { withNativeCompaction } from "./native-compaction-model.js";
 import { resolveNativeCompactionCapability } from "./native-compaction-scope.js";
 import {
@@ -53,6 +53,7 @@ import {
   type AiSdkModelRuntime,
   type AiSdkModelTextRequest,
   type ResolvedAiSdkModel,
+  type ResolveRunnerModel,
 } from "./runner-runtime.js";
 import { runStreamText } from "./runner-stream.js";
 import { DEFAULT_MODEL_STREAM_IDLE_TIMEOUT_MS } from "./stream-idle-timeout.js";
@@ -190,6 +191,7 @@ export class AiSdkModelAdapter {
         : {}),
     };
     const optionSpecs = options.modelConfig.optionSpecs;
+    const defaultSpeed = optionSpecs.speed?.values.find(isStandardModelSpeed);
     const toLegacyRequest = (request: ModelExecutionRequest): AiSdkModelTextRequest => {
       const context = getCurrentModelInvocationContext();
       const {
@@ -231,6 +233,7 @@ export class AiSdkModelAdapter {
         maxOutputTokens: request.options.maxOutputTokens,
         selectedSpeed: request.options.speed ?? null,
         ...invocationContext,
+        defaultSpeed,
         ...(shouldAttachReasoningTelemetry
           ? {
               modelCall: {
@@ -261,39 +264,27 @@ export class AiSdkModelAdapter {
     const resolveForRequest = (
       request: AiSdkModelTextRequest,
       optionValues: ResolvedModelOptions,
-    ): ((requestAuth?: ModelRequestAuth) => ResolvedAiSdkModel) => {
+    ): ResolveRunnerModel => {
       const maxOutputTokens = requireMaxOutputTokens(optionValues);
-      return request.refreshRuntimeHeadersBeforeAttempt
-        ? (requestAuth) => ({
-            ...assertSameBoundModel(
-              resolved,
-              boundResolution.resolveRequest({
-                options: {
-                  maxOutputTokens,
-                  reasoningLevel: optionValues.reasoningLevel,
-                  ...(optionValues.speed ? { speed: optionValues.speed } : {}),
-                },
-                requestAuth,
-              }),
-            ),
-            properties,
-            ...(options.providerConfig.access.type === "zhipu-account"
-              ? { accountAccess: options.providerConfig.access }
-              : {}),
-          })
-        : () => ({
-            ...boundResolution.resolveRequest({
-              options: {
-                maxOutputTokens,
-                reasoningLevel: optionValues.reasoningLevel,
-                ...(optionValues.speed ? { speed: optionValues.speed } : {}),
-              },
-            }),
-            properties,
-            ...(options.providerConfig.access.type === "zhipu-account"
-              ? { accountAccess: options.providerConfig.access }
-              : {}),
-          });
+      return (requestAuth, speed = optionValues.speed) => {
+        const binding = boundResolution.resolveRequest({
+          options: {
+            maxOutputTokens,
+            reasoningLevel: optionValues.reasoningLevel,
+            ...(speed ? { speed } : {}),
+          },
+          requestAuth,
+        });
+        return {
+          ...(request.refreshRuntimeHeadersBeforeAttempt
+            ? assertSameBoundModel(resolved, binding)
+            : binding),
+          properties,
+          ...(options.providerConfig.access.type === "zhipu-account"
+            ? { accountAccess: options.providerConfig.access }
+            : {}),
+        };
+      };
     };
     return withNativeCompaction(
       createModel({
@@ -343,7 +334,7 @@ export class AiSdkModelAdapter {
   private generateTextWithResolved(
     request: AiSdkModelTextRequest,
     resolved: ResolvedAiSdkModel,
-    resolveModel: () => ResolvedAiSdkModel,
+    resolveModel: ResolveRunnerModel,
   ): Promise<ModelTextResult> {
     const projectedRequest = projectRequestHistory(request, resolved);
     return runGenerateText({
@@ -364,7 +355,7 @@ export class AiSdkModelAdapter {
   private async *streamTextWithResolved(
     request: AiSdkModelTextRequest,
     resolved: ResolvedAiSdkModel,
-    resolveModel: () => ResolvedAiSdkModel,
+    resolveModel: ResolveRunnerModel,
   ): AsyncGenerator<ModelStreamEvent> {
     const projectedRequest = projectRequestHistory(request, resolved);
     // Images 是一次性请求，连接或读取超时也不能触发 adapter 层重放。

@@ -13,6 +13,10 @@ export function isFastModelSpeed(value: string): boolean {
   return FAST_TIERS.has(value);
 }
 
+export function isStandardModelSpeed(value: string): boolean {
+  return STANDARD_TIERS.has(value);
+}
+
 /** 每次 resolveRequest 独占；响应事实不能反写会话选择或复用到下一次重试。 */
 export interface ModelSpeedObservation {
   readonly requested: string;

@@ -47,7 +47,11 @@ import {
   waitForGenerateTextOrAbort,
 } from "./runner-generate-result.js";
 import type { GenerateAttemptState } from "./runner-generate-state.js";
-import type { ModelRunnerInput, ModelRunnerRetryState } from "./runner-request-state.js";
+import {
+  compatibilityRetryCount,
+  type ModelRunnerInput,
+  type ModelRunnerRetryState,
+} from "./runner-request-state.js";
 import { logModelSpeedObservation } from "./runner-speed-observation.js";
 import { handleGenerateFailure } from "./runner-generate-failure.js";
 
@@ -83,20 +87,24 @@ export async function runGenerateText(input: ModelRunnerInput): Promise<ModelTex
     retryAttemptLoopContinues(
       retryBudget,
       attempt,
-      input.retry.maxAttempts + Number(retryState.signatureRepairAttempted),
+      input.retry.maxAttempts + compatibilityRetryCount(retryState),
     );
     attempt += 1
   ) {
     const attemptState: GenerateAttemptState = {
       attempt,
-      retryBudgetAttempt: attempt - Number(retryState.signatureRepairAttempted),
-      attemptRequest: { ...input.request, messages: retryState.requestMessages },
+      retryBudgetAttempt: attempt - compatibilityRetryCount(retryState),
+      attemptRequest: {
+        ...input.request,
+        messages: retryState.requestMessages,
+        selectedSpeed: retryState.fallbackSpeed ?? input.request.selectedSpeed,
+      },
       startedAt: Date.now(),
       resolved: input.resolved,
       statusContext: createAttemptStatusContext(
         {
           ...baseStatusContext,
-          maxAttempts: statusMaxAttempts(Number(retryState.signatureRepairAttempted)),
+          maxAttempts: statusMaxAttempts(compatibilityRetryCount(retryState)),
         },
         ++physicalAttempt,
       ),

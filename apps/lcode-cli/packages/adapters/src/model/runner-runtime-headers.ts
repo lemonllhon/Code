@@ -1,9 +1,12 @@
-import type { ModelRequestAuth } from "@lcode/contracts";
 import { randomUUID } from "node:crypto";
 import { apiKeyTokenBounds } from "./api-key-token-estimate.js";
 import type { RoutingRequest } from "@lcode/provider";
 import { ModelErrorCode, ModelFailureReason, ModelProtocolError } from "@lcode/contracts";
-import type { AiSdkModelTextRequest, ResolvedAiSdkModel } from "./runner-runtime.js";
+import type {
+  AiSdkModelTextRequest,
+  ResolvedAiSdkModel,
+  ResolveRunnerModel,
+} from "./runner-runtime.js";
 import { beginModelPreparation, measureModelPreparation } from "./local-model-preparation.js";
 
 export class RuntimeHeadersRefreshError extends Error {
@@ -17,13 +20,14 @@ export async function resolveModelForAttempt(input: {
   attempt: number;
   reason?: "model-request";
   request: AiSdkModelTextRequest;
-  resolveModel: (requestAuth?: ModelRequestAuth) => ResolvedAiSdkModel;
+  resolveModel: ResolveRunnerModel;
   outsideTicket?: (wait: () => Promise<void>, signal?: AbortSignal) => Promise<void>;
   requestId?: string;
 }): Promise<ResolvedAiSdkModel> {
   const signal = input.request.abortSignal;
   signal?.throwIfAborted();
-  const boundModel = input.resolveModel();
+  const speed = input.request.selectedSpeed ?? undefined;
+  const boundModel = input.resolveModel(undefined, speed);
   const trace = input.request.traceContext;
   const tokens = apiKeyTokenBounds(
     boundModel.properties?.contextWindow,
@@ -100,7 +104,7 @@ export async function resolveModelForAttempt(input: {
       "api_key",
       () =>
         acquireApiKeyAttempt(
-          input.resolveModel(refreshResult.requestAuth),
+          input.resolveModel(refreshResult.requestAuth, speed),
           signal,
           input.outsideTicket,
           context,

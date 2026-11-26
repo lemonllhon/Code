@@ -18,6 +18,7 @@ type AttemptState = Pick<
   StreamAttemptState,
   | "resolved"
   | "attempt"
+  | "attemptRequest"
   | "retryBudgetAttempt"
   | "startedAt"
   | "streamIdleTimeoutMs"
@@ -105,7 +106,11 @@ export async function* consumeStreamAttempt(
         diagnostics: state.diagnostics,
         emittedRetryBoundaryEvent: state.emittedRetryBoundaryEvent,
         beforeRetryYieldEvaluation: closeAttemptBeforeRetryYield,
-        input: { ...input, resolved: state.resolved },
+        input: {
+          ...input,
+          request: { ...input.request, selectedSpeed: state.attemptRequest.selectedSpeed },
+          resolved: state.resolved,
+        },
         pendingRetrySafeEvents: state.pendingRetrySafeEvents,
         requestHeaderCount: state.requestHeaderCount,
         requestHeaders: state.requestHeaders,

@@ -21,17 +21,14 @@ test("会话模型配置：速度菜单、思考滑块与冻结提交", { timeou
                 `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?${query}`,
               );
               await page.getByTestId("v4-composer-input").waitFor();
-              if (standardOnly) {
-                await page
-                  .locator('[data-speed-options="standard"]')
-                  .waitFor({ state: "attached" });
-                assert.equal(await page.getByTestId("chat-model-speed-trigger").count(), 0);
-              } else {
-                await page.getByTestId("chat-model-speed-trigger").click();
-                await page.getByTestId("chat-model-speed-standard").waitFor();
-                assert.equal(await page.getByTestId("chat-model-speed-fast").count(), 1);
-                await page.getByTestId("chat-model-speed-standard").click();
-              }
+              await page.getByTestId("chat-model-speed-trigger").click();
+              const standard = page.getByTestId("chat-model-speed-standard");
+              await standard.waitFor();
+              assert.equal(
+                await page.getByTestId("chat-model-speed-fast").count(),
+                standardOnly ? 0 : 1,
+              );
+              await standard.click();
               const editor = page.getByTestId("v4-composer-input");
               await editor.fill("speed regression");
               await page.waitForFunction(
@@ -106,7 +103,7 @@ test("会话模型配置：速度菜单、思考滑块与冻结提交", { timeou
             .waitFor({ state: "attached" });
           assert.equal(
             await page.getByTestId("chat-model-speed-trigger").count(),
-            capability === "oauthTiers" ? 1 : 0,
+            expected ? 1 : 0,
           );
           await page.getByTestId("v4-composer-input").fill("normal default speed");
           await page.waitForFunction(

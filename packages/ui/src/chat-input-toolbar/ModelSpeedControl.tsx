@@ -14,9 +14,9 @@ interface ModelSpeedControlProps {
   labelClassName?: string;
 }
 
-/** 无档或单档使用模型正常默认；不存在可选速度时不展示配置入口。 */
+/** 单档也保留入口，让用户看见模型使用的默认速度。 */
 export function shouldShowModelSpeedControl(values: readonly string[]): boolean {
-  return values.length > 1;
+  return values.length > 0;
 }
 
 export function ModelSpeedControl({

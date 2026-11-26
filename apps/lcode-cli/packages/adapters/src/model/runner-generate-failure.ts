@@ -28,17 +28,22 @@ import { RuntimeHeadersRefreshError } from "./runner-runtime-headers.js";
 import { publishModelStatus } from "./runner-status.js";
 import { modelFailureStatusFields } from "./runner-telemetry.js";
 import { retryAllowedByFailurePolicy } from "./workflow-model-failure-policy.js";
+import { speedFallbackForAttempt } from "./runner-speed-fallback.js";
 
 import { publishRetryScheduledStatus, statusPublishOptions } from "./runner-attempt-status.js";
 import type { GenerateAttemptState } from "./runner-generate-state.js";
-import type { ModelRunnerInput, ModelRunnerRetryState } from "./runner-request-state.js";
+import {
+  compatibilityRetryCount,
+  type ModelRunnerInput,
+  type ModelRunnerRetryState,
+} from "./runner-request-state.js";
 
 // helper 借用本次 attempt 与 request 重试字段；票据仍由 runner 的 finally 兜底归还。
 export async function handleGenerateFailure(
   input: ModelRunnerInput,
   retryState: Pick<
     ModelRunnerRetryState,
-    "signatureRepairAttempted" | "requestMessages" | "pendingRetryYield"
+    "signatureRepairAttempted" | "requestMessages" | "pendingRetryYield" | "fallbackSpeed"
   >,
   attemptState: GenerateAttemptState,
   admission: AttemptAdmission,
@@ -74,8 +79,16 @@ export async function handleGenerateFailure(
   // 3102（兼容旧 3001）以稳定标记落败触发 desktop 侧续跑。
   const failure: ClassifiedModelFailure = classified;
   const responseHeaders = sanitizeModelNetworkHeaders(getResponseHeaders(unwrapRetryError(error)));
+  const fallbackSpeed = speedFallbackForAttempt(
+    attemptState.attemptRequest,
+    attemptState.resolved,
+    error,
+  );
+  if (fallbackSpeed) retryState.fallbackSpeed = fallbackSpeed;
   const repairedMessages =
-    !retryState.signatureRepairAttempted && attemptState.resolved.providerKind === "anthropic"
+    !fallbackSpeed &&
+    !retryState.signatureRepairAttempted &&
+    attemptState.resolved.providerKind === "anthropic"
       ? repairReasoningHistoryAfterSignatureRejection(retryState.requestMessages, error)
       : undefined;
   const retryWithRepairedHistory = repairedMessages !== undefined;
@@ -85,9 +98,14 @@ export async function handleGenerateFailure(
     // 回退 attempt 复用 requestId，也不能改写 canonical history。
     retryState.signatureRepairAttempted = true;
     retryState.requestMessages = repairedMessages;
+  }
+  if (retryWithRepairedHistory || fallbackSpeed) {
     attemptState.statusContext = {
       ...attemptState.statusContext,
-      maxAttempts: retryBudgetMaxAttempts(retryBudget, input.retry.maxAttempts + 1),
+      maxAttempts: retryBudgetMaxAttempts(
+        retryBudget,
+        input.retry.maxAttempts + compatibilityRetryCount(retryState),
+      ),
     };
   }
   const canRetryWithFailurePolicy =
@@ -106,7 +124,8 @@ export async function handleGenerateFailure(
     attempt: attemptState.retryBudgetAttempt,
     maxAttempts: input.retry.maxAttempts,
   });
-  const canRetry = retryWithRepairedHistory || rotateApiKey || canRetryWithFailurePolicy;
+  const canRetry =
+    Boolean(fallbackSpeed) || retryWithRepairedHistory || rotateApiKey || canRetryWithFailurePolicy;
 
   if (attemptState.options) {
     await recordGenerateTextDebug({
@@ -162,6 +181,20 @@ export async function handleGenerateFailure(
     });
   }
 
+  if (fallbackSpeed) {
+    await publishRetryScheduledStatus(
+      input,
+      attemptState.statusContext,
+      attemptState.attempt,
+      0,
+      { ...failure, message: "Retrying with the default model speed." },
+      attemptState.requestHeaders,
+      responseHeaders,
+      admission,
+      () => attemptState.resolved.apiKeyAttempt?.release(),
+    );
+    return false;
+  }
   if (retryWithRepairedHistory) {
     input.logger?.warn("Retrying model request after thinking signature rejection", {
       attempt: attemptState.attempt,

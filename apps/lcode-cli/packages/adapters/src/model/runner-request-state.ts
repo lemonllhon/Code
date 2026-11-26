@@ -5,6 +5,7 @@ import type { DeferredRetryYieldGate } from "./runner-failover-yield.js";
 import type {
   AiSdkModelRuntime,
   AiSdkModelTextRequest,
+  ResolveRunnerModel,
   ResolvedAiSdkModel,
 } from "./runner-runtime.js";
 
@@ -13,7 +14,7 @@ export interface ModelRunnerInput {
   env: EnvRecord;
   logger?: Logger;
   request: AiSdkModelTextRequest;
-  resolveModel: () => ResolvedAiSdkModel;
+  resolveModel: ResolveRunnerModel;
   resolved: ResolvedAiSdkModel;
   retry: ResolvedAiSdkModelRetryOptions;
   runtime: AiSdkModelRuntime;
@@ -26,6 +27,13 @@ export interface ModelRunnerInput {
 export interface ModelRunnerRetryState {
   requestMessages: AiSdkModelTextRequest["messages"];
   signatureRepairAttempted: boolean;
+  fallbackSpeed?: string;
   emptyCompletionRetryCount: number;
   pendingRetryYield: DeferredRetryYieldGate | undefined;
+}
+
+export function compatibilityRetryCount(
+  state: Pick<ModelRunnerRetryState, "signatureRepairAttempted" | "fallbackSpeed">,
+): number {
+  return Number(state.signatureRepairAttempted) + Number(state.fallbackSpeed !== undefined);
 }

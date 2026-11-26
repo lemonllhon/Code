@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import test from "node:test";
 import { generateText, streamText } from "ai";
+import { ModelRetryBudget, runWithModelInvocationContext } from "@lcode/contracts";
 import {
   parseLCodeBuiltinModelConfigRules,
   parseProviderConfig,
+  type RegistryModelConfig,
   type RegistryProviderConfig,
 } from "@lcode/provider";
 import { AiSdkModelExecution } from "./model-execution.js";
+import { getHttpResponseStatus } from "./failure-inspection.js";
 import { resolveModelSpeedResult } from "./model-speed-observation.js";
+import { AiSdkModelAdapter } from "./runner.js";
 
 const source = JSON.parse(await readFile("config/provider/lcode-builtin.json", "utf8"));
 const rules = parseLCodeBuiltinModelConfigRules(source.config.modelConfigRules);
@@ -81,6 +86,177 @@ for (const apiType of apiTypes) {
       });
     }
   }
+}
+
+for (const apiType of apiTypes) {
+  for (const streaming of [false, true]) {
+    test(`${apiType} ${streaming ? "stream" : "generate"}: rejected fast request uses default once`, async (t) => {
+      const fixture = await speedRejectionFixture(t, apiType);
+      assert.equal(await fixture.run(streaming), "pong");
+      assert.equal(await fixture.run(streaming), "pong");
+      const field = apiType === "anthropic-messages" ? "speed" : "service_tier";
+      const fast = apiType === "anthropic-messages" ? "fast" : "priority";
+      assert.deepEqual(
+        fixture.requests.map(({ body }) => body[field]),
+        [fast, undefined, fast],
+      );
+      const [first, second] = fixture.requests;
+      assert.deepEqual(
+        second!.body,
+        Object.fromEntries(Object.entries(first!.body).filter(([key]) => key !== field)),
+      );
+      if (apiType === "anthropic-messages") {
+        assert.match(first!.beta, /fast-mode-2026-02-01/u);
+        assert.doesNotMatch(second!.beta, /fast-mode-2026-02-01/u);
+      }
+      assert.deepEqual(
+        fixture.accounted.map(({ speed }) => speed),
+        ["fast", "standard", "fast"],
+      );
+      assert.equal(new Set(fixture.accounted.map(({ id }) => id)).size, 3);
+    });
+  }
+}
+
+test("range errors and single-attempt requests keep the original failure", async (t) => {
+  const mismatchedLimit = await speedRejectionFixture(t, "openai-chat-completions", {
+    errorMessage: "max_completion_tokens is outside the allowed range",
+  });
+  await assert.rejects(
+    mismatchedLimit.run(false),
+    rejectWithProviderMessage(/max_completion_tokens/u),
+  );
+  assert.equal(mismatchedLimit.requests.length, 1);
+  const oneRequest = await speedRejectionFixture(t, "openai-chat-completions");
+  await assert.rejects(
+    runWithModelInvocationContext({ modelRetryBudget: ModelRetryBudget.SingleAttempt }, () =>
+      oneRequest.run(true),
+    ),
+    rejectWithProviderMessage(/service_tier/u),
+  );
+  assert.equal(oneRequest.requests.length, 1);
+});
+
+test("a tier error outside HTTP validation cannot change the chosen speed", async (t) => {
+  const fixture = await speedRejectionFixture(t, "openai-chat-completions", { status: 403 });
+  await assert.rejects(fixture.run(true), rejectWithProviderMessage(/service_tier/u, 403));
+  assert.deepEqual(
+    fixture.accounted.map(({ speed }) => speed),
+    ["fast"],
+  );
+});
+
+test("a tier error after stream output does not replay the request", async (t) => {
+  const fixture = await speedRejectionFixture(t, "openai-chat-completions", {
+    firstReply: sse([
+      { id: "chat-test", choices: [{ index: 0, delta: { role: "assistant", content: "pong" } }] },
+      { error: { message: "service_tier must be default" } },
+    ]),
+  });
+  const visible: string[] = [];
+  await assert.rejects(fixture.run(true, (text) => visible.push(text)));
+  assert.deepEqual(visible, ["pong"]);
+  assert.equal(fixture.requests.length, 1);
+});
+
+test("a rejected default attempt ends the compatibility fallback", async (t) => {
+  const fixture = await speedRejectionFixture(t, "openai-chat-completions", { rejections: 2 });
+  await assert.rejects(fixture.run(true), rejectWithProviderMessage(/service_tier/u));
+  assert.deepEqual(
+    fixture.accounted.map(({ speed }) => speed),
+    ["fast", "standard"],
+  );
+});
+
+function rejectWithProviderMessage(message: RegExp, status = 400) {
+  return (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.equal(getHttpResponseStatus(error), status);
+    assert.ok(error.cause instanceof Error);
+    assert.match(error.cause.message, message);
+    return true;
+  };
+}
+
+async function speedRejectionFixture(
+  t: test.TestContext,
+  apiType: ApiType,
+  options: {
+    errorMessage?: string;
+    status?: number;
+    firstReply?: Response;
+    rejections?: number;
+  } = {},
+) {
+  const requests: Array<{ body: Record<string, unknown>; beta: string }> = [];
+  const accounted: Array<{ id: string; speed: string | null | undefined }> = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    requests.push({ body, beta: String(req.headers["anthropic-beta"] ?? "") });
+    const reply =
+      requests.length <= (options.rejections ?? 1)
+        ? (options.firstReply ??
+          Response.json(
+            {
+              type: "error",
+              error: {
+                type: "invalid_request_error",
+                message:
+                  options.errorMessage ??
+                  (apiType === "anthropic-messages"
+                    ? "speed is not supported for this model"
+                    : "service_tier must be default; other service tiers are not supported"),
+              },
+            },
+            { status: options.status ?? 400 },
+          ))
+        : providerResponse(apiType, body.stream === true, "standard");
+    res.writeHead(reply.status, Object.fromEntries(reply.headers));
+    res.end(await reply.text());
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const baseUrl = `http://127.0.0.1:${address.port}/v1`;
+  const providerId = "test-relay";
+  const modelId = "test-model";
+  const adapter = new AiSdkModelAdapter({ env: {}, retry: { maxAttempts: 1 } });
+  t.after(() => adapter.disposeAndWait());
+  adapter.setPhysicalRequestAccounting({
+    beforeRequest(attempt) {
+      accounted.push({ id: attempt.requestId, speed: attempt.selectedSpeed });
+    },
+    publish() {},
+  });
+  const model = adapter.createModel({
+    providerId,
+    modelId,
+    providerConfig: parseProviderConfig({
+      group: "standard-personal",
+      api: { type: apiType, baseUrl },
+      access: { type: "api-key", apiKey: "test-only" },
+    }) as RegistryProviderConfig,
+    modelConfig: rules.resolve({ providerId, modelId, apiType, baseUrl }) as RegistryModelConfig,
+    options: { reasoningLevel: "high", maxOutputTokens: 1024, speed: "fast" },
+  });
+  const request = { messages: [{ role: "user" as const, content: "ping" }] };
+  return {
+    requests,
+    accounted,
+    async run(streaming: boolean, onDelta?: (text: string) => void) {
+      if (!streaming) return (await model.generateText(request)).text;
+      let output = "";
+      for await (const event of model.streamText(request))
+        if (event.type === "text_delta") {
+          output += event.text;
+          onDelta?.(event.text);
+        }
+      return output;
+    },
+  };
 }
 
 function providerResponse(apiType: ApiType, streaming: boolean, tier?: string): Response {

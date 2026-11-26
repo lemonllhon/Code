@@ -14,7 +14,7 @@ import {
 } from "./stream-idle-timeout.js";
 import { StreamingToolCallAssembler } from "./streaming-tool-call-assembler.js";
 
-import type { ModelRunnerRetryState } from "./runner-request-state.js";
+import { compatibilityRetryCount, type ModelRunnerRetryState } from "./runner-request-state.js";
 import { admitStreamAttempt } from "./runner-stream-admission.js";
 import {
   cleanupStreamAttempt,
@@ -55,11 +55,11 @@ export async function* runStreamText(input: StreamRunnerInput): AsyncGenerator<M
     retryAttemptLoopContinues(
       retryBudget,
       attempt,
-      input.retry.maxAttempts + Number(retryState.signatureRepairAttempted),
+      input.retry.maxAttempts + compatibilityRetryCount(retryState),
     );
     attempt += 1
   ) {
-    const retryBudgetAttempt = attempt - Number(retryState.signatureRepairAttempted);
+    const retryBudgetAttempt = attempt - compatibilityRetryCount(retryState);
     const startedAt = Date.now();
     // 每次 retry 沿用原先的递增 idle 窗口，不能由 helper 自行重置。
     const streamIdleTimeoutMs = resolveModelStreamIdleTimeoutMs({
@@ -72,11 +72,12 @@ export async function* runStreamText(input: StreamRunnerInput): AsyncGenerator<M
       ...input.request,
       abortSignal: attemptAbortController.signal,
       messages: retryState.requestMessages,
+      selectedSpeed: retryState.fallbackSpeed ?? input.request.selectedSpeed,
     };
     const statusContext = createAttemptStatusContext(
       {
         ...baseStatusContext,
-        maxAttempts: statusMaxAttempts(Number(retryState.signatureRepairAttempted)),
+        maxAttempts: statusMaxAttempts(compatibilityRetryCount(retryState)),
       },
       ++physicalAttempt,
     );

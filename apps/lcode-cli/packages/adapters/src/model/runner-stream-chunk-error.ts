@@ -20,11 +20,18 @@ import { publishRetryScheduledStatus, statusPublishOptions } from "./runner-atte
 import { streamChunkResult } from "./runner-stream-boundary.js";
 import type { StreamChunkInput, StreamChunkResult } from "./runner-stream-chunk-state.js";
 import { resolveStreamFailureDecision } from "./runner-stream-failure-policy.js";
+import { speedFallbackForAttempt } from "./runner-speed-fallback.js";
 
 export async function handleStreamErrorEvent(
   input: StreamChunkInput,
   error: unknown,
 ): Promise<StreamChunkResult> {
+  // SDK 把连接阶段的 HTTP 参数拒绝也包装成流式 error chunk。交给同一个 Runner 失败分支结算并换档。
+  if (
+    !input.emittedRetryBoundaryEvent &&
+    speedFallbackForAttempt(input.input.request, input.input.resolved, error)
+  )
+    throw error;
   const retryWithRepairedHistory =
     !input.emittedRetryBoundaryEvent && input.repairThinkingSignatureRejection(error);
   const statusContext = retryWithRepairedHistory
@@ -32,7 +39,7 @@ export async function handleStreamErrorEvent(
         ...input.statusContext,
         maxAttempts: retryBudgetMaxAttempts(
           input.input.request.modelRetryBudget,
-          input.input.retry.maxAttempts + 1,
+          input.statusContext.maxAttempts + 1,
         ),
       }
     : input.statusContext;

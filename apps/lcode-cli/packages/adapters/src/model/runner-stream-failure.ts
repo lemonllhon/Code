@@ -26,11 +26,12 @@ import {
 } from "./runner-retry.js";
 import { RuntimeHeadersRefreshError } from "./runner-runtime-headers.js";
 import { publishModelStatus } from "./runner-status.js";
+import { speedFallbackForAttempt } from "./runner-speed-fallback.js";
 import { modelFailureStatusFields, readModelFailureErrorPhase } from "./runner-telemetry.js";
 
 import { canRotateApiKey } from "./api-key-retry.js";
 import { publishRetryScheduledStatus, statusPublishOptions } from "./runner-attempt-status.js";
-import type { ModelRunnerRetryState } from "./runner-request-state.js";
+import { compatibilityRetryCount, type ModelRunnerRetryState } from "./runner-request-state.js";
 import { resolveStreamFailureDecision } from "./runner-stream-failure-policy.js";
 import type {
   StreamAttemptState,
@@ -61,7 +62,10 @@ type AttemptState = Pick<
   | "resolved"
   | "streamOutputCommitted"
 >;
-type RetryState = Pick<ModelRunnerRetryState, "pendingRetryYield">;
+type RetryState = Pick<
+  ModelRunnerRetryState,
+  "pendingRetryYield" | "fallbackSpeed" | "signatureRepairAttempted"
+>;
 
 export async function handleStreamFailure(
   input: StreamRunnerInput,
@@ -109,12 +113,20 @@ export async function handleStreamFailure(
   }
 
   const completedAt = Date.now();
+  const fallbackSpeed =
+    !state.emittedRetryBoundaryEvent && !state.streamOutputCommitted
+      ? speedFallbackForAttempt(state.attemptRequest, state.resolved, error)
+      : undefined;
+  if (fallbackSpeed) retryState.fallbackSpeed = fallbackSpeed;
   const retryWithRepairedHistory =
-    !state.emittedRetryBoundaryEvent && repairThinkingSignatureRejection(error);
-  if (retryWithRepairedHistory) {
+    !fallbackSpeed && !state.emittedRetryBoundaryEvent && repairThinkingSignatureRejection(error);
+  if (retryWithRepairedHistory || fallbackSpeed) {
     state.statusContext = {
       ...state.statusContext,
-      maxAttempts: retryBudgetMaxAttempts(retryBudget, input.retry.maxAttempts + 1),
+      maxAttempts: retryBudgetMaxAttempts(
+        retryBudget,
+        input.retry.maxAttempts + compatibilityRetryCount(retryState),
+      ),
     };
   }
   const classified = classifyModelFailure(error, input.request.abortSignal);
@@ -170,7 +182,7 @@ export async function handleStreamFailure(
     maxAttempts: input.retry.maxAttempts,
   });
   if (rotateApiKey) failureDecision.canRetry = true;
-  if (retryWithRepairedHistory) {
+  if (retryWithRepairedHistory || fallbackSpeed) {
     failureDecision.canRetry = true;
   }
 
@@ -212,16 +224,18 @@ export async function handleStreamFailure(
   );
   state.terminalStatusPublished = true;
 
-  if (retryWithRepairedHistory) {
+  if (retryWithRepairedHistory || fallbackSpeed) {
     await publishRetryScheduledStatus(
       input,
       state.statusContext,
       state.attempt,
       0,
-      {
-        ...failure,
-        retryReason: ModelRetryReason.ReasoningSignatureRepair,
-      },
+      fallbackSpeed
+        ? { ...failure, message: "Retrying with the default model speed." }
+        : {
+            ...failure,
+            retryReason: ModelRetryReason.ReasoningSignatureRepair,
+          },
       state.requestHeaders,
       responseHeaders,
       admission,
