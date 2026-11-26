@@ -156,6 +156,8 @@ const historyFixture = createHistoryRemovalFixture({
   registerConnected: (sessionId) => registerRemote(sessionId),
 });
 const projectCommands = createHeldSidebarProjectCommands(settings, calls);
+let holdOrganizationWrite = false;
+let releaseOrganizationWrite: (() => void) | undefined;
 const services = {
   ...defaults,
   broadcastService: broadcast,
@@ -168,6 +170,13 @@ const services = {
     apply: async (raw: unknown) => {
       const input = sidebarOrganizationRequestSchema.parse(raw);
       calls.push({ method: "organize", params: input });
+      if (holdOrganizationWrite) {
+        holdOrganizationWrite = false;
+        await new Promise<void>((resolve) => {
+          releaseOrganizationWrite = resolve;
+        });
+        releaseOrganizationWrite = undefined;
+      }
       if (input.expectedRevision !== snapshot.revision)
         return { status: "conflict", snapshot: structuredClone(snapshot) };
       snapshot = applySidebarMutations(snapshot, input.mutations);
@@ -502,6 +511,24 @@ Object.assign(globalThis, {
     setStatus: (id: string, status: WorktreeBinding["status"]) => {
       bindings = bindings.map((binding) => (binding.id === id ? { ...binding, status } : binding));
       useWorktreeLifecycleStore.getState().invalidate(origin);
+    },
+    holdNextOrganizationWrite: () => {
+      holdOrganizationWrite = true;
+    },
+    hasHeldOrganizationWrite: () => Boolean(releaseOrganizationWrite),
+    releaseOrganizationWrite: () => releaseOrganizationWrite?.(),
+    setDefaultTargetExternally: (sectionId: string, defaultTargetRef: SidebarEntryRef) => {
+      const section = snapshot.sections.find((item) => item.id === sectionId)!;
+      snapshot = applySidebarMutations(snapshot, [
+        {
+          type: "editSection",
+          sectionId,
+          title: section.title,
+          entries: section.entries,
+          defaultTargetRef,
+        },
+      ]);
+      listeners.forEach((listener) => listener(structuredClone(snapshot)));
     },
     moveExternally: (entry: SidebarEntryRef, sectionId: string | null) => {
       snapshot = applySidebarMutations(snapshot, [{ type: "move", entries: [entry], sectionId }]);

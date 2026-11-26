@@ -132,7 +132,9 @@ test("renaming a section preserves the latest membership, order and default", ()
     defaultTargetRef: project,
   };
   const latest = { ...base, entries: [tree, chat, project], defaultTargetRef: tree };
-  const result = rebaseSidebarSectionDraft(base, { ...base, title: "Renamed" }, latest);
+  const result = rebaseSidebarSectionDraft(base, { ...base, title: "Renamed" }, latest, {
+    defaultTargetEdited: false,
+  });
   assert.deepEqual(result, { ...latest, title: "Renamed" });
 });
 
@@ -147,7 +149,7 @@ test("section draft reapplies explicit order and membership while retaining conc
   };
   const draft = { ...base, entries: [tree, project, localAdded], defaultTargetRef: tree };
   const latest = { ...base, title: "Elsewhere", entries: [project, remoteAdded, tree, chat] };
-  const result = rebaseSidebarSectionDraft(base, draft, latest);
+  const result = rebaseSidebarSectionDraft(base, draft, latest, { defaultTargetEdited: true });
   assert.deepEqual(result, {
     ...latest,
     entries: [tree, remoteAdded, project, localAdded],
@@ -155,7 +157,9 @@ test("section draft reapplies explicit order and membership while retaining conc
   });
 
   const nowMissingTree = { ...latest, entries: [project, remoteAdded, chat] };
-  const afterRemoval = rebaseSidebarSectionDraft(base, draft, nowMissingTree);
+  const afterRemoval = rebaseSidebarSectionDraft(base, draft, nowMissingTree, {
+    defaultTargetEdited: true,
+  });
   assert.deepEqual(afterRemoval, {
     id: nowMissingTree.id,
     title: nowMissingTree.title,
@@ -167,5 +171,27 @@ test("a draft append preserves a concurrent reorder and never duplicates an alre
   const base = { id: "review", title: "Before", entries: [project, tree] };
   const draft = { ...base, entries: [project, tree, chat] };
   const latest = { ...base, entries: [tree, chat, project] };
-  assert.deepEqual(rebaseSidebarSectionDraft(base, draft, latest), latest);
+  assert.deepEqual(
+    rebaseSidebarSectionDraft(base, draft, latest, { defaultTargetEdited: false }),
+    latest,
+  );
+});
+
+test("implicit default removal retains a concurrent replacement, while explicit clearing wins", () => {
+  const base = {
+    id: "review",
+    title: "Section",
+    entries: [project, tree],
+    defaultTargetRef: project,
+  };
+  const latest = { ...base, defaultTargetRef: tree };
+  const implicit = { id: base.id, title: base.title, entries: [tree] };
+  const explicit = { ...base, defaultTargetRef: undefined };
+  assert.deepEqual(
+    rebaseSidebarSectionDraft(base, implicit, latest, { defaultTargetEdited: false }),
+    { ...implicit, defaultTargetRef: tree },
+  );
+  const result = rebaseSidebarSectionDraft(base, explicit, latest, { defaultTargetEdited: true });
+  assert.equal(result.defaultTargetRef, undefined);
+  assert.deepEqual(result.entries, [project, tree]);
 });

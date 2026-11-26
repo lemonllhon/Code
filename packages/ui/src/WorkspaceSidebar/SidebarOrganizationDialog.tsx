@@ -101,6 +101,8 @@ function OrganizationDialogContent({
   const selected = new Set(pendingEntries.map(sidebarEntryKey));
   const splitChanged =
     dialog.type === "split" && entries.some((entry) => !allowed.has(sidebarEntryKey(entry)));
+  // 候选列表可能包含禁用条目，也可能被搜索裁剪。无可用目标必须依据完整的可用集合。
+  const noSectionTargets = choosingTarget && Boolean(dialog.sectionId) && !targetOptions.size;
   const invalidTarget =
     choosingTarget && entries.some((entry) => !targetOptions.has(sidebarEntryKey(entry)));
   const toggle = (entry: SidebarEntryRef) => {
@@ -293,13 +295,9 @@ function OrganizationDialogContent({
                   );
                 })
               : null}
-            {chooseEntries && !catalog.length ? (
-              <p className="p-3 text-ui-sm text-foreground-subtle">
-                {text(
-                  choosingTarget && dialog.sectionId && !targetOptions.size
-                    ? "noSectionTargets"
-                    : "noItems",
-                )}
+            {chooseEntries && (noSectionTargets || !catalog.length) ? (
+              <p role="status" className="p-3 text-ui-sm text-foreground-subtle">
+                {text(noSectionTargets ? "noSectionTargets" : "noItems")}
               </p>
             ) : null}
           </div>
@@ -347,7 +345,7 @@ function OrganizationDialogContent({
               {pendingEntries.length > 1 ? <p>{text("selectedHint")}</p> : null}
             </div>
           ) : null}
-          {invalidTarget ? (
+          {invalidTarget && !noSectionTargets ? (
             <p role="status" className="text-ui-sm text-foreground-subtle">
               {text("invalidSectionTarget")}
             </p>

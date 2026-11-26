@@ -187,6 +187,7 @@ const labels = {
   discard: ["放弃修改", "Discard changes"],
   reviewLatest: ["查看最新内容并保留我的草稿", "Review latest and keep my draft"],
   saveChanges: ["保存", "Save"],
+  savingChanges: ["保存中…", "Saving…"],
   editConflict: [
     "内容已被其它窗口修改。草稿已保留，请核对最新内容后重试。",
     "Another window changed this item. Your draft is retained. Review the latest content before retrying.",

@@ -224,3 +224,148 @@ test(
     await page.close();
   },
 );
+
+test(
+  "section dialogs retain default intent and guard pending submissions",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const openSection = async ({ touch = false, withDefault = true } = {}) => {
+      const page = await browser.newPage({
+        viewport: { width: touch ? 390 : 1280, height: 960 },
+        isMobile: touch,
+        hasTouch: touch,
+      });
+      page.setDefaultTimeout(10000);
+      page.setDefaultNavigationTimeout(45000);
+      await page.goto(`http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html`);
+      await page.getByRole("button", { name: "网站项目", exact: true }).waitFor();
+      await page.evaluate((withDefault) => {
+        const api = globalThis.__sidebarOrganization;
+        const snapshot = api.snapshot();
+        const project = { kind: "project", workspacePath: api.origin, localProjectId: "project" };
+        const worktree = {
+          kind: "worktree",
+          origin: { workspacePath: api.origin },
+          bindingId: "tree-a",
+        };
+        snapshot.sections = [
+          withDefault
+            ? {
+                id: "intent",
+                title: "验证分区",
+                entries: [project, worktree],
+                defaultTargetRef: project,
+              }
+            : { id: "intent", title: "验证分区", entries: [worktree] },
+        ];
+        localStorage.setItem("sidebar-fixture-organization", JSON.stringify(snapshot));
+      }, withDefault);
+      await page.reload();
+      await page.getByRole("button", { name: "验证分区", exact: true }).waitFor();
+      return page;
+    };
+
+    const editSection = async (page) => {
+      await page.getByRole("button", { name: "验证分区", exact: true }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "编辑分区…", exact: true }).click();
+      return page.getByTestId("sidebar-section-editor");
+    };
+    const reviewLatest = (editor) =>
+      editor.getByRole("button", { name: "查看最新内容并保留我的草稿", exact: true });
+
+    await t.test("implicit default removal keeps the concurrent replacement", async () => {
+      const page = await openSection();
+      try {
+        const editor = await editSection(page);
+        await editor.getByRole("button", { name: "网站项目 · 移出当前分区", exact: true }).click();
+        await page.evaluate(() => {
+          const api = globalThis.__sidebarOrganization;
+          const section = api.snapshot().sections[0];
+          api.setDefaultTargetExternally(section.id, section.entries[1]);
+        });
+        await reviewLatest(editor).click();
+        const target = editor.getByRole("combobox", { name: "默认新建目标", exact: true });
+        assert.equal((await target.innerText()).trim(), "登录优化");
+        await editor.getByRole("button", { name: "保存", exact: true }).click();
+        await editor.waitFor({ state: "detached" });
+        const section = await page.evaluate(
+          () => globalThis.__sidebarOrganization.snapshot().sections[0],
+        );
+        assert.deepEqual(
+          section.entries.map(({ kind }) => kind),
+          ["worktree"],
+        );
+        assert.equal(section.defaultTargetRef.bindingId, "tree-a");
+      } finally {
+        await page.close();
+      }
+    });
+
+    await t.test(
+      "pending save blocks dismissal and a conflict keeps the editable draft",
+      async () => {
+        const page = await openSection();
+        try {
+          const editor = await editSection(page);
+          const title = editor.getByLabel("分区名称", { exact: true });
+          await title.fill("需要保留的草稿");
+          await page.evaluate(() => globalThis.__sidebarOrganization.holdNextOrganizationWrite());
+          await editor.getByRole("button", { name: "保存", exact: true }).click();
+          await page.waitForFunction(() =>
+            globalThis.__sidebarOrganization.hasHeldOrganizationWrite(),
+          );
+          const cancel = editor.getByRole("button", { name: "取消", exact: true });
+          assert.equal(await cancel.isDisabled(), true);
+          assert.equal(await title.isDisabled(), true);
+          await editor.getByRole("button", { name: "保存中…", exact: true }).waitFor();
+          await page.keyboard.press("Escape");
+          assert.equal(await editor.isVisible(), true);
+          await page.evaluate(() => {
+            const api = globalThis.__sidebarOrganization;
+            api.externalSection();
+            api.releaseOrganizationWrite();
+          });
+          await reviewLatest(editor).waitFor();
+          assert.equal(await title.inputValue(), "需要保留的草稿");
+          await page.waitForFunction(
+            () =>
+              !document
+                .querySelector('[data-testid="sidebar-section-editor"] input')
+                .matches(":disabled"),
+          );
+          await reviewLatest(editor).click();
+          await editor.getByRole("button", { name: "保存", exact: true }).click();
+          await editor.waitFor({ state: "detached" });
+          await page.getByRole("button", { name: "需要保留的草稿", exact: true }).waitFor();
+        } finally {
+          await page
+            .evaluate(() => globalThis.__sidebarOrganization.releaseOrganizationWrite())
+            .catch(() => {});
+          await page.close();
+        }
+      },
+    );
+
+    await t.test("all-unavailable targets have an explanation on a touch sidebar", async () => {
+      const page = await openSection({ touch: true, withDefault: false });
+      try {
+        await page.evaluate(() => globalThis.__sidebarOrganization.setStatus("tree-a", "failed"));
+        await page.getByRole("button", { name: "验证分区 · 更多操作", exact: true }).tap();
+        await page.getByRole("menuitem", { name: "在此新建会话…", exact: true }).tap();
+        const dialog = page.getByTestId("sidebar-organization-dialog");
+        await dialog
+          .getByRole("status")
+          .filter({ hasText: "此分区暂无可用的新建目标。" })
+          .waitFor();
+        assert.equal(await dialog.getByRole("checkbox", { name: /^登录优化 / }).isDisabled(), true);
+        assert.equal(
+          await dialog.getByRole("button", { name: "确定", exact: true }).isDisabled(),
+          true,
+        );
+      } finally {
+        await page.close();
+      }
+    });
+  },
+);
