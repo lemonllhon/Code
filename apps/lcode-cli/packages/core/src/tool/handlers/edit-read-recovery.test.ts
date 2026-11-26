@@ -120,6 +120,8 @@ test("mismatch evicts all same-file ranges, blocks blind retries and makes ident
   f.readFileState.set(createReadFileStateKey(other, 1, undefined), { ...observation, path: other });
   const result = await f.edit({ old_string: "private-obsolete-patch" });
   assert.equal(result.error?.code, String(EditErrorCode.OLD_STRING_NOT_FOUND));
+  assert.match(String(result.modelContent), /Search.*Next call Read/s);
+  assert.doesNotMatch(String(result.modelContent), /explicit offset/);
   assert.equal(result.readFileStateInvalidation?.invalidatedEntries, 2);
   assert.deepEqual(
     [...f.readFileState.values()].map((entry) => entry.path),
@@ -138,6 +140,77 @@ test("mismatch evicts all same-file ranges, blocks blind retries and makes ident
   );
   assert.ok(diagnostic);
   assert.doesNotMatch(JSON.stringify(diagnostic), /source\.ts/);
+});
+
+test("mismatch recovery directs Read to a verified anchor in a long file", async () => {
+  const prefix = Array.from({ length: 240 }, (_, index) => `// fixture line ${index + 1}`);
+  const anchor = "const stableFixtureAnchor = true;";
+  const original = [...prefix, anchor, "const fixtureValue = 2;", ""].join("\n");
+  const f = fixture(original);
+  await f.read();
+  const failure = await f.edit({
+    old_string: `${anchor}\nconst fixtureValue = 1;`,
+    new_string: `${anchor}\nconst fixtureValue = 3;`,
+  });
+  assert.equal(failure.error?.code, String(EditErrorCode.OLD_STRING_NOT_FOUND));
+  assert.match(String(failure.modelContent), /line 241.*offset 221 and limit 200/s);
+  assert.doesNotMatch(String(failure.modelContent), /stableFixtureAnchor|fixtureValue/);
+  assert.equal(f.text(), original);
+  assert.equal(f.writes.length, 0);
+
+  const reread = await f.read({ offset: 221, limit: 200 });
+  assert.match(String(reread.modelContent), /const fixtureValue = 2;/);
+  assert.equal(
+    (await f.edit({ old_string: "const fixtureValue = 2;", new_string: "const fixtureValue = 3;" }))
+      .success,
+    true,
+  );
+  assert.equal(f.writes.length, 1);
+});
+
+test("repeated exact lines do not become a verified recovery location", async () => {
+  const anchor = "const repeatedFixtureAnchor = true;";
+  const f = fixture(`${anchor}\nrow 1\n${anchor}\nrow 2\n`);
+  await f.read();
+  const failure = await f.edit({ old_string: `${anchor}\nmissing fixture row` });
+  assert.equal(failure.error?.code, String(EditErrorCode.OLD_STRING_NOT_FOUND));
+  assert.match(String(failure.modelContent), /Search.*Next call Read/s);
+  assert.doesNotMatch(String(failure.modelContent), /explicit offset/);
+  assert.equal(f.writes.length, 0);
+});
+
+test("distant anchors point to different ranges and require search before Read", async () => {
+  const first = "const firstFixtureAnchor = true;";
+  const last = "const lastFixtureAnchor = true;";
+  const middle = Array.from({ length: 240 }, (_, index) => `// fixture line ${index + 1}`);
+  const f = fixture([first, ...middle, last, ""].join("\n"));
+  await f.read();
+  const failure = await f.edit({ old_string: `${first}\n${last}` });
+  assert.equal(failure.error?.code, String(EditErrorCode.OLD_STRING_NOT_FOUND));
+  assert.match(String(failure.modelContent), /Search.*Next call Read/s);
+  assert.doesNotMatch(String(failure.modelContent), /explicit offset/);
+  assert.equal(f.writes.length, 0);
+});
+
+test("a failed dependent replacement must be corrected and retried with its whole atomic batch", async () => {
+  const f = fixture();
+  await f.read();
+  const failure = await f.edit({
+    additional_edits: [{ old_string: "alpha\nbeta", new_string: "ALPHA\nBETA" }],
+  });
+  assert.equal(failure.error?.code, String(EditErrorCode.OLD_STRING_NOT_FOUND));
+  assert.match(String(failure.modelContent), /Edit 2 of 2.*staged.*line 1/s);
+  assert.match(String(failure.modelContent), /retry the whole failed batch/s);
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.text(), "alpha\nbeta\n");
+  assert.equal((await f.read({ offset: 1, limit: 200 })).success, true);
+  assert.equal(
+    (await f.edit({ additional_edits: [{ old_string: "ALPHA\nbeta", new_string: "ALPHA\nBETA" }] }))
+      .success,
+    true,
+  );
+  assert.equal(f.text(), "ALPHA\nBETA\n");
+  assert.equal(f.writes.length, 1);
 });
 
 test("same-stat external changes invalidate cached reads before stale recovery", async () => {

@@ -70,6 +70,31 @@ sequenceDiagram
 
 Windows 定向回归 84 项通过，包括压缩前后的真实工具执行、文件并发读取、原生窗口恢复、文件外部变更、Desktop continuous 和手机 replayable 的失败恢复。回归使用隔离的文件与会话夹具。
 
+## 文本不匹配的定位与批量重试（2026-11-26）
+
+同一本机会话的 10 次文本不匹配中，5 次能在更早的读取记录中找到原补丁文字。复查显示，后续通过同一版本的目标范围 Read 和修正补丁成功；失败提示中使用的最后一次 Read 起点有时离目标数百行。另经源码确认，含 additional_edits 的同文件原子调用失败时，通用提示会错误指示只重试其中一项。
+
+- 原 Edit handler 使用已加载的原始文件版本诊断位置。旧文本只在本批较早替换之后变得不可匹配时，指出前序替换对暂存文本的影响。可唯一核实的完整旧文本或完整文本行只提供行号，用于下一次显式 Read。有多个合理位置或没有可核实的定位时，要求先用稳定标识符搜索，再 Read 真正相关的范围。
+- 诊断只补充恢复提示，现有匹配策略、错误码、读取证据失效和原子版本提交仍由原 handler 与 Runtime ReadFileState 负责。诊断不回显文件内容或补丁，不持久化搜索结果，不产生后台 Read 或写入。
+- 单个 Edit 调用失败后只重试该调用。含 additional_edits 的调用失败后重建并提交整个失败批次，后续项的 old_string 以此前项应用后的暂存文本为准。其他已经成功的独立调用避免重放。
+
+```mermaid
+sequenceDiagram
+  participant M as 模型
+  participant E as Edit handler
+  participant R as Runtime ReadFileState
+  M->>E: 提交单项或原子批量替换
+  E->>E: 在暂存内容中逐项匹配
+  E->>R: 匹配失败后使同文件的读取证据失效
+  E-->>M: 失败项、核实的行号或搜索指引、重试范围
+  M->>R: 显式 Read 已定位的真实文件范围
+  M->>E: 提交修正后的失败调用
+```
+
+验收覆盖长文件中的定位、无法验证位置时先搜索、原子批次后项被前项改写、失败零写入和正确重试后仅写入一次。错误只包含通用说明和可核实行号。
+
+Windows 定向回归 88 项通过，包含长文件、重复和分散定位、依赖前项的原子重试，以及 Desktop continuous 和 Web replayable 的失败反馈。
+
 ## 验证记录（2026-11-11）
 
 - 使用仓库固定 Node 24.21.0、pnpm 10.34.6 验证。75 项专项回归通过，其中新增 23 项，覆盖真实 executor/runtime、三种执行模式、Desktop continuous / Web replayable、两种 system 投影、冷恢复、同路径跨项目隔离、权限与取消、实际 Windows formatter，以及 App metadata 隔离。假模型验证调用与状态顺序，不代表真实模型一定遵从恢复指引。

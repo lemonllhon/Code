@@ -32,7 +32,7 @@ const EDIT_PROVIDER_DESCRIPTION = [
   "- Read the target file before editing its existing contents. Use search matches, including PowerShell Select-String, to locate the lines to Read.",
   "- `old_string` must match the file exactly, including indentation, and be unique — the edit fails otherwise. Strip the Read line prefix (line number + tab) before matching.",
   "- `replace_all: true` replaces every occurrence instead.",
-  "- Group known changes to this file in one call: put the first replacement in old_string/new_string and up to 31 more in additional_edits. Replacements apply in order to staged text; any failure leaves the file unchanged. The file is written once with its original version check.",
+  "- Group known changes to this file in one call: put the first replacement in old_string/new_string and up to 31 more in additional_edits. Each later old_string must match the text after earlier replacements. Any failure rolls back the whole batch. The file is written once with its original version check.",
 ].join("\n");
 function formatEditModelContent(output: unknown): string {
   const filePath =
@@ -115,11 +115,13 @@ const editHandler: ToolHandler = async (input, context) => {
     );
   if (read) {
     const failure = getEditableReadStateFailure(filePath, read, context.readFileState);
-    if (failure) return recoverEditReadFailure(failure, filePath, context);
+    if (failure)
+      return recoverEditReadFailure(failure, filePath, context, { content, replacements });
   }
   const matchStartedAt = Date.now();
   const planned = planEditReplacements(content, replacements);
-  if (!planned.result) return recoverEditReadFailure(planned, filePath, context);
+  if (!planned.result)
+    return recoverEditReadFailure(planned, filePath, context, { content, replacements });
   context.abortSignal?.throwIfAborted();
   return writeEditResult({
     context,
