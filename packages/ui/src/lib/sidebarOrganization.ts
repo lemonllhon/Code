@@ -110,12 +110,13 @@ export function rebaseSidebarSectionDraft(
   const entries = rebaseSectionEntries(base.entries, draft.entries, latest.entries);
   const keyOfTarget = (target?: SidebarEntryRef) => target && sidebarEntryKey(target);
   const draftTarget = keyOfTarget(draft.defaultTargetRef);
-  // 仅手动选择产生默认目标写入意图。移出旧成员造成的自动清除应保留其它窗口的新目标。
-  const target =
-    defaultTargetEdited && draftTarget !== keyOfTarget(base.defaultTargetRef)
-      ? draftTarget
-      : keyOfTarget(latest.defaultTargetRef);
-  const defaultTargetRef = entries.find((entry) => sidebarEntryKey(entry) === target);
+  const latestTarget = keyOfTarget(latest.defaultTargetRef);
+  let defaultTargetRef = entries.find((entry) => sidebarEntryKey(entry) === latestTarget);
+  // 只有明确选择「每次选择」才主动清空。手选条目失效时保留最新的有效目标。
+  if (defaultTargetEdited && draftTarget !== keyOfTarget(base.defaultTargetRef))
+    defaultTargetRef = draftTarget
+      ? (entries.find((entry) => sidebarEntryKey(entry) === draftTarget) ?? defaultTargetRef)
+      : undefined;
   return {
     id: latest.id,
     title: draft.title.trim() === base.title ? latest.title : draft.title,

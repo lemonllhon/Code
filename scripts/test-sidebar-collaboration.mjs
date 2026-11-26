@@ -32,6 +32,7 @@ const browser = [
   "mixed-project-reopen",
   "sidebar-organization",
   "sidebar-organization-transactions",
+  "sidebar-section-dialogs",
   "sidebar-source-errors",
   "sidebar-organize-position",
   "sidebar-focus",

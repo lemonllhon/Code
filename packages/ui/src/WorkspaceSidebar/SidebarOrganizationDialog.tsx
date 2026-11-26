@@ -53,28 +53,31 @@ function OrganizationDialogContent({
   const [entries, setEntries] = useState<SidebarEntryRef[]>(dialog.entries ?? []);
   const needsTitle = ["create", "rename", "split"].includes(dialog.type);
   const chooseEntries = ["create", "add", "split", "target"].includes(dialog.type);
-  const chooseSection = dialog.type === "move" || (dialog.type === "add" && !dialog.sectionId);
+  const moving = dialog.type === "move";
+  const assigningSection = moving || dialog.type === "add";
+  const chooseSection = moving || (dialog.type === "add" && !dialog.sectionId);
+  const needsEntries = moving || (chooseEntries && dialog.type !== "create");
   const [baseRevision, setBaseRevision] = useState(organization.snapshot.revision);
   const choosingTarget = dialog.type === "target";
   const managingTarget = choosingTarget && dialog.purpose === "manage";
   const conflict = !choosingTarget && baseRevision !== organization.snapshot.revision;
-  const toNaturalPlacement = dialog.type === "move" && target === "natural";
+  const toNaturalPlacement = moving && target === "natural";
   const destination = toNaturalPlacement
     ? undefined
     : (section ?? organization.snapshot.sections.find((item) => item.id === target));
-  const allowed = new Set(
-    (dialog.type === "add" ? destination : section)?.entries.map(sidebarEntryKey),
-  );
-  // 批量添加的目标在弹窗内才确定。候选与提交都排除已在当前目标中的条目，避免同区 move 重排。
-  const pendingEntries =
-    dialog.type === "add"
-      ? entries.filter((entry) => !allowed.has(sidebarEntryKey(entry)))
-      : entries;
+  const allowed = new Set((assigningSection ? destination : section)?.entries.map(sidebarEntryKey));
+  // 添加与移动都只提交目标尚未包含的条目，避免服务将已有成员重排到末尾。
+  const pendingEntries = assigningSection
+    ? entries.filter((entry) => !allowed.has(sidebarEntryKey(entry)))
+    : entries;
   const placement = new Map(
     organization.snapshot.sections.flatMap((group) =>
       group.entries.map((entry) => [sidebarEntryKey(entry), group] as const),
     ),
   );
+  const moveOrigins = moving
+    ? new Set(entries.map((entry) => placement.get(sidebarEntryKey(entry))?.id))
+    : undefined;
   const options = organization.catalog.filter((item) => {
     const inSection = allowed.has(sidebarEntryKey(item.ref));
     if (dialog.type === "add" && inSection) return false;
@@ -120,7 +123,7 @@ function OrganizationDialogContent({
     !invalidTarget &&
     (!dialog.sectionId || Boolean(section)) &&
     (!needsTitle || Boolean(title.trim())) &&
-    (!chooseEntries || dialog.type === "create" || pendingEntries.length > 0) &&
+    (!needsEntries || pendingEntries.length > 0) &&
     (!chooseSection || toNaturalPlacement || Boolean(destination));
   const originTitle = (entry: SidebarEntryRef) => {
     const from = placement.get(sidebarEntryKey(entry));
@@ -238,7 +241,11 @@ function OrganizationDialogContent({
             {chooseSection ? (
               <>
                 {organization.snapshot.sections
-                  .filter((item) => item.title.toLowerCase().includes(query.toLowerCase()))
+                  .filter(
+                    (item) =>
+                      (moveOrigins?.size !== 1 || !moveOrigins.has(item.id)) &&
+                      item.title.toLowerCase().includes(query.toLowerCase()),
+                  )
                   .map((item) => (
                     <button
                       type="button"

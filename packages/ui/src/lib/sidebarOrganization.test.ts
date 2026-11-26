@@ -164,6 +164,7 @@ test("section draft reapplies explicit order and membership while retaining conc
     id: nowMissingTree.id,
     title: nowMissingTree.title,
     entries: [project, remoteAdded, localAdded],
+    defaultTargetRef: project,
   });
 });
 

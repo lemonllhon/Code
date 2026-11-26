@@ -387,6 +387,7 @@ nul
 !/packages/rpc/test/channelServer.test.ts
 !/packages/web/test/sidebar-organization.test.mjs
 !/packages/web/test/sidebar-organization-transactions.test.mjs
+!/packages/web/test/sidebar-section-dialogs.test.mjs
 !/packages/web/test/fixtures/sidebar-organization.html
 !/packages/web/test/fixtures/sidebar-organization.tsx
 !/packages/web/test/fixtures/worktree-sidebar-menu-service.ts

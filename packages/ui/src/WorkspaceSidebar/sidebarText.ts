@@ -188,6 +188,10 @@ const labels = {
   reviewLatest: ["查看最新内容并保留我的草稿", "Review latest and keep my draft"],
   saveChanges: ["保存", "Save"],
   savingChanges: ["保存中…", "Saving…"],
+  sectionSaveFailed: [
+    "保存失败，草稿已保留，请重试。",
+    "Could not save. Your draft is retained. Try again.",
+  ],
   editConflict: [
     "内容已被其它窗口修改。草稿已保留，请核对最新内容后重试。",
     "Another window changed this item. Your draft is retained. Review the latest content before retrying.",

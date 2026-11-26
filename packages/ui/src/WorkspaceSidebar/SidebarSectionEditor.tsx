@@ -48,7 +48,7 @@ export function SidebarSectionEditor() {
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
   const [discard, setDiscard] = useState(false);
-  const [error, setError] = useState("");
+  const [saveFailed, setSaveFailed] = useState(false);
   const changed = JSON.stringify(draft) !== JSON.stringify(base.section);
   const conflict = base.revision !== organization.snapshot.revision;
   const close = () => {
@@ -79,14 +79,19 @@ export function SidebarSectionEditor() {
     const rebased = rebaseSidebarSectionDraft(base.section, draft, current, {
       defaultTargetEdited,
     });
-    if (draft.defaultTargetRef && !rebased.defaultTargetRef) setDefaultTargetEdited(false);
+    if (
+      draft.defaultTargetRef &&
+      keyOf(draft.defaultTargetRef) !==
+        (rebased.defaultTargetRef && keyOf(rebased.defaultTargetRef))
+    )
+      setDefaultTargetEdited(false);
     setDraft(rebased);
     setBase({ revision: organization.snapshot.revision, section: current });
-    setError("");
+    setSaveFailed(false);
   };
   const submit = async () => {
     if (!current || conflict || organization.pending) return;
-    setError("");
+    setSaveFailed(false);
     const ok = await organization.run(
       [
         {
@@ -102,7 +107,7 @@ export function SidebarSectionEditor() {
       base.revision,
     );
     if (ok) organization.showDialog(null, organization.dialog!);
-    else setError(text("editConflict"));
+    else setSaveFailed(true);
   };
   return (
     <Dialog
@@ -263,12 +268,15 @@ export function SidebarSectionEditor() {
                 </SelectContent>
               </Select>
             </div>
-            {error || conflict || !current ? (
+            {saveFailed || conflict || !current ? (
               <div
                 role="alert"
                 className="space-y-2 rounded-lg border border-border bg-surface p-3 text-ui-sm"
               >
-                <p>{!current ? text("noItems") : error || text("editConflict")}</p>
+                {/* 组织服务返回失败也可能只是写入异常。只有已确认的版本变化才显示复核冲突。 */}
+                <p>
+                  {text(!current ? "noItems" : conflict ? "editConflict" : "sectionSaveFailed")}
+                </p>
                 {current && conflict ? (
                   <>
                     <p>

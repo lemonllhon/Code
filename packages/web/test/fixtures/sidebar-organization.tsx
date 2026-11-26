@@ -156,6 +156,7 @@ const historyFixture = createHistoryRemovalFixture({
   registerConnected: (sessionId) => registerRemote(sessionId),
 });
 const projectCommands = createHeldSidebarProjectCommands(settings, calls);
+let deniedOrganizationWrites = 0;
 let holdOrganizationWrite = false;
 let releaseOrganizationWrite: (() => void) | undefined;
 const services = {
@@ -170,6 +171,10 @@ const services = {
     apply: async (raw: unknown) => {
       const input = sidebarOrganizationRequestSchema.parse(raw);
       calls.push({ method: "organize", params: input });
+      if (deniedOrganizationWrites > 0) {
+        deniedOrganizationWrites--;
+        throw new Error("Fixture organization write failure");
+      }
       if (holdOrganizationWrite) {
         holdOrganizationWrite = false;
         await new Promise<void>((resolve) => {
@@ -511,6 +516,9 @@ Object.assign(globalThis, {
     setStatus: (id: string, status: WorktreeBinding["status"]) => {
       bindings = bindings.map((binding) => (binding.id === id ? { ...binding, status } : binding));
       useWorktreeLifecycleStore.getState().invalidate(origin);
+    },
+    rejectNextOrganizationWrites: (count: number) => {
+      deniedOrganizationWrites = count;
     },
     holdNextOrganizationWrite: () => {
       holdOrganizationWrite = true;
