@@ -8,7 +8,10 @@ import {
   resolveWorkspaceKey,
   type ExecutionSetSnapshot,
 } from "@lcode/shared";
-import type { ProjectExecutionSetHostService } from "../contract.js";
+import {
+  ExecutionSetSessionNotAttachedError,
+  type ProjectExecutionSetHostService,
+} from "../contract.js";
 import type { ExecutionSetPorts } from "./ports.js";
 import { assertExecutionSetScope } from "../domain/identity.js";
 import { createExecutionSetPreparation } from "./preparation.js";
@@ -275,7 +278,7 @@ export function createExecutionSetApplication(
             (input.metadataOnly || session.status === "attached"),
         )
       )
-        throw new Error("Session is not attached to this execution set");
+        throw new ExecutionSetSessionNotAttachedError();
       return resolveExecutionSetContext(ports, snapshot, { metadataOnly: input.metadataOnly });
     },
     async acquireExecution(raw, permits = worktrees) {

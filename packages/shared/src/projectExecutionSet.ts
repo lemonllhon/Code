@@ -10,6 +10,7 @@ export const MAX_EXECUTION_SET_BINDING_HISTORY = 200;
 export const executionSetRecoveryFaultSchema = z.strictObject({
   reasonCode: z.literal("guard.worktreeRecoveryRequired"),
   message: z.string().min(1).max(4096),
+  missingSessionAttachment: z.literal(true).optional(),
 });
 export const executionSetScopeSchema = z.strictObject({
   workspacePath: text,

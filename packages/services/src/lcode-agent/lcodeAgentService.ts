@@ -2485,6 +2485,8 @@ export function createLCodeAgentService(
               client.respondError(request.id, {
                 code: -32603,
                 message: error instanceof Error ? error.message : String(error),
+                // 项目预检在偏好解析之前完成，也要保留结构化工作集恢复原因。
+                ...(error instanceof ExecutionSetRecoveryRequiredError ? { data: error.data } : {}),
               }),
             )
             .catch(reportResponseFailure);

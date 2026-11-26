@@ -15,7 +15,7 @@ import {
   type WorktreeRepairContext,
 } from "@lcode/shared";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
-import { buildWorkspaceRef } from "./workspace.js";
+import { buildWorkspaceRef, WORKTREE_BINDING_ENTRY } from "./workspace.js";
 import {
   PROTOCOL_METADATA_REQUEST_TIMEOUT_MS,
   PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS,
@@ -27,7 +27,7 @@ import {
   restoreProtocolExecutionSet,
 } from "./protocol-execution-set.js";
 
-export const WORKTREE_BINDING_ENTRY = "runtime/worktree_binding";
+export { WORKTREE_BINDING_ENTRY } from "./workspace.js";
 const MANAGED_ENVIRONMENT_PROTOCOL_VERSION = 1;
 const MANAGED_EXECUTION_ACTIONS: readonly RuntimeEnvironmentAction[] = [
   "prepare",
@@ -229,7 +229,11 @@ export async function restoreProtocolExecution(
   });
   const entry = entries?.at(-1);
   if (!entry) {
-    if (input.workspace.executionBindingId || input.workspace.executionSetRef || input.workspace.projectCombinationId)
+    if (
+      input.workspace.executionBindingId ||
+      input.workspace.executionSetRef ||
+      input.workspace.projectCombinationId
+    )
       throw new Error("Worktree binding reference is missing from session storage");
     return { workspace: input.workspace, mcpServers: input.mcpServers };
   }
@@ -383,7 +387,9 @@ export async function restoreProtocolExecution(
     ...bindingWorkspace({ ...binding, environmentRef: reference.environmentRef }),
     ...(reference.bindingOwnerTaskId ? { bindingOwnerTaskId: reference.bindingOwnerTaskId } : {}),
     ...(reference.bindingReuse ? { bindingReuse: reference.bindingReuse } : {}),
-    ...(reference.projectCombinationId ? { projectCombinationId: reference.projectCombinationId } : {}),
+    ...(reference.projectCombinationId
+      ? { projectCombinationId: reference.projectCombinationId }
+      : {}),
     ...(reference.independentWorktree ? { independentWorktree: true } : {}),
     ...(reference.executionSetMember ? { executionSetMember: reference.executionSetMember } : {}),
     ...(reference.remoteSessionId ? { remoteSessionId: reference.remoteSessionId } : {}),

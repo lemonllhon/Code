@@ -2,12 +2,25 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { buildProjectContextSnapshot, type LCodeWorkspaceRef } from "@lcode/shared";
+import { Emitter, Event } from "@lcode/rpc";
+import {
+  buildProjectContextSnapshot,
+  executionSetRecoveryFaultSchema,
+  lcodeProtocolMethods,
+  projectContextForDefinition,
+  type LCodeProtocolRequest,
+  type LCodeWorkspaceRef,
+} from "@lcode/shared";
+import { setDataBaseDir } from "../paths.js";
+import { createProjectExecutionSetService } from "../project-execution-set/node.js";
 import { fixture } from "../worktree/testFixture.js";
 import {
   authorizeProjectContextRequest,
   materializeProjectContext,
 } from "./projectContextScope.js";
+import { LCodeAgentProcessManager } from "./lcodeAgentProcessManager.js";
+import { createLCodeAgentService } from "./lcodeAgentService.js";
+import type { LCodeProtocolClient } from "./lcodeProtocolClient.js";
 
 test("project context maps every member to real worktree directories and rejects stale or foreign scopes", async (t) => {
   const { root, repo, service, command } = await fixture(t);
@@ -83,4 +96,93 @@ test("project context maps every member to real worktree directories and rejects
     ),
     /another source/,
   );
+});
+
+test("reverse project admission returns a recovery fault for a missing set membership", async (t) => {
+  const { root, repo, service: worktrees } = await fixture(t);
+  const origin = { workspacePath: repo };
+  const setOwner = createProjectExecutionSetService({ dataDir: join(root, "sets"), worktrees });
+  const set = await setOwner.prepare({
+    operationId: "prepare",
+    name: "Project",
+    projectContext: projectContextForDefinition(
+      {
+        id: "fixture-project",
+        name: "Project",
+        primaryFolderPath: repo,
+        sourceFolderPaths: [repo],
+      },
+      origin,
+    ),
+  });
+  assert.equal(set.status, "ready", set.error);
+  const target = { ...origin, executionSetId: set.id };
+  const ref = await setOwner.attachSession({
+    ...target,
+    sessionId: "owner",
+    operationId: "attach",
+  });
+  const source = ref.bindings[0]!.workspacePath;
+  const workspace = { workspacePath: source, workspaceKey: source, executionSetRef: ref };
+  const before = await setOwner.get(target);
+  const requests = new Emitter<LCodeProtocolRequest>();
+  const missing = Promise.withResolvers<{ message: string; data?: unknown }>();
+  const foreign = Promise.withResolvers<{ message: string; data?: unknown }>();
+  let preferencesReads = 0;
+  setDataBaseDir(root);
+  const client = {
+    isDisposed: false,
+    onNotification: Event.None,
+    onRequest: requests.event,
+    onClose: Event.None,
+    request: async (_method: string, params: { workspace: unknown }) => ({
+      workspace: params.workspace,
+      mode: "build",
+      slashCommands: [],
+    }),
+    respondError: async (id: number, error: { message: string; data?: unknown }) =>
+      (id === 1 ? missing : foreign).resolve(error),
+  } as unknown as LCodeProtocolClient;
+  t.mock.method(LCodeAgentProcessManager.prototype, "getClient", async () => client);
+  const agent = createLCodeAgentService({
+    worktreeService: worktrees,
+    projectExecutionSetService: setOwner,
+    resolveSessionRuntimePreferences: async () => {
+      preferencesReads++;
+      throw new Error("Scope refusal must precede preference resolution");
+    },
+  });
+  t.after(async () => {
+    await agent.disposeAllAndWait();
+    requests.dispose();
+    setDataBaseDir(null);
+  });
+  await agent.readWorkspacePresentation(origin);
+  const send = (id: number, targetWorkspace: LCodeWorkspaceRef) =>
+    requests.fire({
+      id,
+      method: lcodeProtocolMethods.sessionRequestRuntimePreferences,
+      params: {
+        sessionId: "unattached",
+        scope: "project-admission",
+        projectContext: { version: 1, workspace: targetWorkspace },
+      },
+    });
+  send(1, workspace);
+  send(2, {
+    ...workspace,
+    executionSetRef: { ...ref, origin: { ...origin, workspaceIdentity: "foreign" } },
+  });
+  const denied = await foreign.promise;
+  assert.match(denied.message, /scope-mismatch/);
+  assert.equal(denied.data, undefined);
+  const blocked = await missing.promise;
+  assert.deepEqual(executionSetRecoveryFaultSchema.parse(blocked.data), {
+    reasonCode: "guard.worktreeRecoveryRequired",
+    message: blocked.message,
+    missingSessionAttachment: true,
+  });
+  assert.match(blocked.message, /not attached/);
+  assert.equal(preferencesReads, 0);
+  assert.deepEqual(await setOwner.get(target), before);
 });

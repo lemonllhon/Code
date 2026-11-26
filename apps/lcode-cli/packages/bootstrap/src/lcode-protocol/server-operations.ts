@@ -1,5 +1,9 @@
 import { requestSessionRuntimePreferences } from "./runtime-preferences.js";
-import { isProjectCombinationId, PROJECT_NATIVE_ROUTE_METHOD, projectNativeResultSchema } from "@lcode/shared";
+import {
+  isProjectCombinationId,
+  PROJECT_NATIVE_ROUTE_METHOD,
+  projectNativeResultSchema,
+} from "@lcode/shared";
 import { isReadOnlyChildTaskType, readChildInputFault } from "./child-session-policy.js";
 import {
   withSessionResumeFlight,
@@ -1350,7 +1354,9 @@ async function createSessionWithProjection<T>(
     return (await project(existing)).value;
   }
   const preparedExecution = await prepareProtocolExecution(context, {
-    workspace: projectCombinationId ? { ...params.workspace, projectCombinationId } : params.workspace,
+    workspace: projectCombinationId
+      ? { ...params.workspace, projectCombinationId }
+      : params.workspace,
     execution: params.execution,
     taskId: sessionId,
     requestId: params.executionRequestId ?? sessionId,
@@ -2517,6 +2523,8 @@ export async function registerForkedSession(
       taskType: forkedSession.taskType,
       workspace: inheritedExecution.workspace,
       mcpServers: inheritedExecution.mcpServers,
+      // 分叉的持久身份仍是旧 checkout，启动 Hook 必须使用 Host 已核验的当前目录。
+      restoredProjectContext: inheritedExecution.projectContext,
     },
     fork.forkedSessionId as SessionId,
     true,
@@ -3530,7 +3538,9 @@ async function createRecord(
       // 身份隔离与路径执行分开：core 只把 identity 写入 session.workspace_id，
       // workingDirectory 仍是远端机器上的实际路径；本地 workspace 保持 undefined。
       workspaceIdentity: workspace.workspaceIdentity as WorkspaceId | undefined,
-      ...(workspace.executionBindingId || workspace.executionSetRef || workspace.projectCombinationId
+      ...(workspace.executionBindingId ||
+      workspace.executionSetRef ||
+      workspace.projectCombinationId
         ? { workspaceBinding: workspace }
         : {}),
     },

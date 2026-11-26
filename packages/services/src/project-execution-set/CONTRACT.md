@@ -32,6 +32,9 @@ Removed repositories leave the active projection through activeMemberIds but ret
 consumers and files. Missing removed checkouts do not block subsequent admissions. Metadata-only
 reference authorization precedes synchronization; active readiness remains mandatory. Frozen
 inputs request permits for their validated member bindings, including retired resources when needed.
+For an existing set in the verified scope, `resolveContext` reports absent whole-set session
+membership as `ExecutionSetSessionNotAttachedError`. The reverse protocol can then request
+scope-checked read-only history through its existing recovery guard.
 Existing binding paths, branches and files never change. Failed candidates remain resumable and
 never become executable scope. Already accepted inputs retain their frozen context. Historical
 references remain valid only when every old binding exactly matches a current binding in the

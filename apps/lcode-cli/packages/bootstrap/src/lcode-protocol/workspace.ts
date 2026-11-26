@@ -1,5 +1,7 @@
 import { parseRemoteWorkspaceIdentity, type LCodeWorkspaceRef } from "@lcode/shared";
 
+export const WORKTREE_BINDING_ENTRY = "runtime/worktree_binding";
+
 export function buildWorkspaceRef(input: {
   workspaceIdentity?: string;
   workspacePath: string;

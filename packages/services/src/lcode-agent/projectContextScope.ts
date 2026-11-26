@@ -11,7 +11,10 @@ import {
   type ProjectContextSnapshot,
 } from "@lcode/shared";
 import type { IWorktreeService } from "../worktree/contract.js";
-import type { ProjectExecutionSetHostService } from "../project-execution-set/contract.js";
+import {
+  ExecutionSetSessionNotAttachedError,
+  type ProjectExecutionSetHostService,
+} from "../project-execution-set/contract.js";
 import {
   authorizeRuntimeBindingIdentity,
   sameRuntimeWorkspacePath,
@@ -28,6 +31,9 @@ export class ExecutionSetRecoveryRequiredError extends Error {
     this.data = executionSetRecoveryFaultSchema.parse({
       reasonCode: "guard.worktreeRecoveryRequired",
       message,
+      ...(cause instanceof ExecutionSetSessionNotAttachedError
+        ? { missingSessionAttachment: true }
+        : {}),
     });
   }
 }
@@ -45,12 +51,19 @@ export async function authorizeProjectContextRequest(
       resolveWorkspaceKey(workspace.executionSetRef.origin) !== resolveWorkspaceKey(attached)
     )
       throw new Error("scope-mismatch: execution set belongs to another attached source");
-    const current = await executionSets.resolveContext({
-      ...workspace.executionSetRef.origin,
-      executionSetId: workspace.executionSetRef.executionSetId,
-      sessionId,
-      metadataOnly: true,
-    });
+    const current = await executionSets
+      .resolveContext({
+        ...workspace.executionSetRef.origin,
+        executionSetId: workspace.executionSetRef.executionSetId,
+        sessionId,
+        metadataOnly: true,
+      })
+      .catch((error: unknown) => {
+        // 缺少已验证来源的会话关联时允许 CLI 单独核验历史。外部身份及绑定拒绝仍须原样失败。
+        if (error instanceof ExecutionSetSessionNotAttachedError)
+          throw new ExecutionSetRecoveryRequiredError(error);
+        throw error;
+      });
     if (
       !isExecutionSetReferenceExtension(workspace.executionSetRef, current.reference) ||
       ![

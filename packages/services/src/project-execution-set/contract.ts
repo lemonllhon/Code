@@ -53,5 +53,12 @@ export interface IProjectExecutionSetService {
 }
 export type ProjectExecutionSetHostService = IProjectExecutionSetService &
   import("./hostContract.js").ProjectExecutionSetHostActions;
+/** 仅表示已校验来源的工作集中缺少该会话的整组关联。 */
+export class ExecutionSetSessionNotAttachedError extends Error {
+  constructor() {
+    super("Session is not attached to this execution set");
+    this.name = "ExecutionSetSessionNotAttachedError";
+  }
+}
 export const IProjectExecutionSetService =
   createServiceDescriptor<IProjectExecutionSetService>("projectExecutionSet");

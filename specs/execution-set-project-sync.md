@@ -66,6 +66,36 @@ Desktop continuous 与手机 Web replayable 使用同一 Host owner 和输入收
 
 验证命令以当前入口为准：新增真实 Git 集成测试、`scripts/sidebar-execution-set-protocol.test.ts`、项目上下文与 admission 测试；最后执行 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`。
 
+## 工作集缺少会话关联时的历史恢复（2026-11-26）
+
+macOS 日志记录两条历史会话共六次冷订阅失败。Host 在校验工作集关联时返回未登记会话错误。旧反向 RPC 将该错误当成普通内部错误，CLI 因而没有走既有的只读历史恢复。日志没有说明关联为何缺失。
+
+- ProjectExecutionSetService 在工作集存在且来源身份核对通过后，以 Host 内部错误类型区分整组会话关联缺失。单成员会话或未登记会话仍不能取得整组执行许可。未知工作集、跨来源身份、错误引用继续走原拒绝路径。
+- 原项目准入通过既有 `guard.worktreeRecoveryRequired` 和可选的 `missingSessionAttachment` 区分这一情形。没有可验证继承关系时，CLI 只对已单独校验来源与远端 attachment 的持久会话返回只读历史，沿用原恢复提示与显式重试。
+- 沿用协作工作集的分叉原子保存真实父会话及工作集引用。子会话尚未登记且 Host 明确返回缺关联时，CLI 沿该持久父链找到可用关联并校验当前工作集的原始绑定。只有同一执行身份、工作集、项目和绑定都核对后，才能经原 Host attachSession 注册子会话消费者。分叉首次物化和冷恢复均使用 Host 返回的当前活动目录，历史身份保持原值。已登记的子会话继续按自身关联恢复。没有父链、循环、伪造或不兼容的引用不产生登记；已独立创建的工作集和普通工作树父链沿其现有入口。
+- 桌面 continuous 和手机 replayable 使用同一 Host 裁决。进入只读后，后续普通订阅复用既有状态，命令按原 guard 拒绝。显式重试重新检查 owner 的最新关联。
+
+```mermaid
+sequenceDiagram
+  participant Client as 桌面或手机
+  participant CLI as V4 冷恢复
+  participant Host as 工作集 owner
+  Client->>CLI: 订阅持久会话
+  CLI->>Host: 查询工作集关联
+  Host-->>CLI: 已核对来源，缺少整组关联
+  alt 持久父链及当前绑定可证明归属
+    CLI->>Host: 经原准入登记分叉会话
+    Host-->>CLI: 已验证的执行范围
+  else 缺少证明或工作集仍不可用
+    CLI->>CLI: 独立核验历史读取范围
+    CLI-->>Client: 只读历史与工作集恢复提示
+  end
+```
+
+验收覆盖真实工作集仅关联另一个会话时的 Host RPC 响应、分叉按现有契约补登记、既有子会话单独恢复、伪造父记录拒绝登记、历史可读、无新 Runtime 与无写入许可。
+
+Windows 定向回归覆盖真实 Git 工作集、Host 反向 RPC、桌面实时/手机重放的历史守卫、分叉父链及当前活动目录。工作集、会话恢复与 PiP 服务组合共 91 项通过。
+
 ## 本次修复验证（2026-11-17）
 
 - 真实 Git、工作集生命周期、远端协议和输入路由回归：47 项通过；后续冷恢复及协议回归 28 项通过，Runtime 许可与恢复范围 16 项通过，最终缺失目录回归 6 项、会话恢复事务 11 项通过（各轮存在重叠）。

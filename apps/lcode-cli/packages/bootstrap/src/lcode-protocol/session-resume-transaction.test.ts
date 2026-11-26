@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { LCodeApp } from "../app/types.js";
 import { browserFixture } from "./browser-control-broker.fixture.js";
-import { activateSessionForResume } from "./server-operations.js";
+import { activateSessionForResume, registerForkedSession } from "./server-operations.js";
 import type { LCodeProtocolAgentServerContext } from "./server-types.js";
 import { ProtocolRuntimeResources } from "./runtime-resources.js";
 import type { AgentRuntimeConfig } from "@lcode/core";
@@ -59,6 +59,7 @@ function fixture() {
       restoredScopes.push(options.resumeProjectContext);
       return {
         sessionId: options.sessionId,
+        getMode: () => "build",
         runtime: {
           subscribeEvents: () => {
             if (subscriptionFailure) throw new Error("fixture subscription failure");
@@ -117,58 +118,79 @@ test("cold resume defaults to grouped and accepts explicit internal full/shadow 
   }
 });
 
-test("cold execution-set resume passes current scope before app construction while retaining persisted identity", async () => {
-  const f = fixture();
-  f.succeed();
-  const reference = {
-    executionSetId: "a".repeat(32),
-    projectId: "p",
-    origin: { workspacePath: "fixture" },
-    bindings: [
-      { repositoryId: "b".repeat(32), bindingId: "c".repeat(32), workspacePath: "fixture" },
-      { repositoryId: "d".repeat(32), bindingId: "e".repeat(32), workspacePath: "/remaining" },
-    ],
-  };
-  const scope = {
-    ...projectContextForDefinition(
-      {
-        id: "p",
-        name: "Project",
-        primaryFolderPath: "/remaining",
-        sourceFolderPaths: ["/remaining"],
-      },
-      reference.origin,
-    ),
-    executionSetId: reference.executionSetId,
-  };
-  f.context.deps.sessionStore!.sessionEntries = async () =>
-    [
-      {
-        type: "runtime/worktree_binding",
-        data: {
-          workspacePath: "fixture",
-          workspaceKey: "fixture",
-          workspaceIdentity: "fixture",
-          executionSetRef: reference,
+for (const entry of ["cold restore", "fork registration"] as const)
+  test(`${entry}: workset scope is applied before app construction while retaining persisted identity`, async () => {
+    const f = fixture();
+    f.succeed();
+    const parent =
+      entry === "fork registration"
+        ? (await activateSessionForResume(f.context, { sessionId: "source" })).record
+        : undefined;
+    const reference = {
+      executionSetId: "a".repeat(32),
+      projectId: "p",
+      origin: { workspacePath: "fixture" },
+      bindings: [
+        { repositoryId: "b".repeat(32), bindingId: "c".repeat(32), workspacePath: "fixture" },
+        { repositoryId: "d".repeat(32), bindingId: "e".repeat(32), workspacePath: "/remaining" },
+      ],
+    };
+    const scope = {
+      ...projectContextForDefinition(
+        {
+          id: "p",
+          name: "Project",
+          primaryFolderPath: "/remaining",
+          sourceFolderPaths: ["/remaining"],
         },
-      },
-    ] as never;
-  const original = f.context.requestClient;
-  f.context.requestClient = (method, params, schema, options) =>
-    method === "executionSet/prepareExecution"
-      ? Promise.resolve(schema.parse({ reference, context: scope }))
-      : method === "session/requestRuntimePreferences" &&
-          (params as { scope?: string }).scope === "project-admission"
-        ? Promise.resolve(
-            schema.parse({ projectContext: scope, nativeSearchEnhancementsEnabled: true }),
-          )
-        : original(method, params, schema, options);
-  await activateSessionForResume(f.context, { sessionId: "recover" });
-  assert.equal(f.runtimeConfigs[0]!.workingDirectory, "/remaining");
-  assert.equal(f.runtimeConfigs[0]!.workspacePath, "fixture");
-  assert.equal(f.runtimeConfigs[0]!.workspaceIdentity, "fixture");
-  assert.deepEqual(f.restoredScopes[0], scope);
-});
+        reference.origin,
+      ),
+      executionSetId: reference.executionSetId,
+    };
+    f.context.deps.sessionStore!.sessionEntries = async () =>
+      [
+        {
+          type: "runtime/worktree_binding",
+          data: {
+            workspacePath: "fixture",
+            workspaceKey: "fixture",
+            workspaceIdentity: "fixture",
+            executionSetRef: reference,
+          },
+        },
+      ] as never;
+    const original = f.context.requestClient;
+    f.context.requestClient = (method, params, schema, options) =>
+      method === "executionSet/prepareExecution"
+        ? Promise.resolve(schema.parse({ reference, context: scope }))
+        : method === "session/requestRuntimePreferences" &&
+            (params as { scope?: string }).scope === "project-admission"
+          ? Promise.resolve(
+              schema.parse({ projectContext: scope, nativeSearchEnhancementsEnabled: true }),
+            )
+          : original(method, params, schema, options);
+    if (parent) {
+      await registerForkedSession(
+        f.context,
+        parent,
+        {
+          forkedSessionId: "recover",
+          parentSessionId: "source",
+        } as Parameters<typeof registerForkedSession>[2],
+        {
+          runtimeConfig: { mode: "build", model: "" },
+          inheritLatestTarget: false,
+          includeSnapshot: false,
+        },
+      );
+    } else {
+      await activateSessionForResume(f.context, { sessionId: "recover" });
+    }
+    assert.equal(f.runtimeConfigs.at(-1)!.workingDirectory, "/remaining");
+    assert.equal(f.runtimeConfigs.at(-1)!.workspacePath, "fixture");
+    assert.equal(f.runtimeConfigs.at(-1)!.workspaceIdentity, "fixture");
+    assert.deepEqual(f.restoredScopes.at(-1), scope);
+  });
 
 test("V4 command, handler and session host preserve the internal strategy through real materialization", async () => {
   for (const mode of [undefined, "full", "shadow", "grouped"] as const) {
