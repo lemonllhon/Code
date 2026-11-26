@@ -5,7 +5,11 @@ import { EditErrorCode } from "@lcode/contracts";
 import { PermissionService } from "../../permission/service.js";
 import { createToolExecutor } from "../executor/impl.js";
 import { createToolRegistry } from "../registry.js";
-import { createReadFileStateKey, invalidateReadFileState } from "../read-file-state.js";
+import {
+  createReadFileStateKey,
+  invalidateReadFileState,
+  prepareReadFileStateForCompactedContext,
+} from "../read-file-state.js";
 import type { ReadFileStateMap } from "../types.js";
 import { recoveryFile } from "./edit-read-recovery.test-support.js";
 import { editToolEntry } from "./edit.js";
@@ -94,6 +98,7 @@ test("unread Edit gives actionable paired failure without granting read access o
   const result = await f.edit();
   assert.equal(result.error?.code, String(EditErrorCode.FILE_NOT_READ));
   assert.match(String(result.modelContent), /missing_read/);
+  assert.match(String(result.modelContent), /Search results.*shell output/s);
   assert.match(String(result.modelContent), /Read.*same file_path.*offset 1.*limit 200/s);
   assert.equal(result.readFileStateInvalidation?.reason, "missing_read");
   assert.equal(f.readFileState.size, 0);
@@ -147,6 +152,25 @@ test("same-stat external changes invalidate cached reads before stale recovery",
   assert.match(String(fresh.modelContent), /omega/);
   assert.equal((await f.edit({ old_string: "omega" })).success, true);
   assert.equal(f.writes.length, 1);
+});
+
+test("compaction preserves the latest truncated observation instead of reviving an older full Read", async () => {
+  const f = fixture();
+  await f.read();
+  const full = [...f.readFileState.values()][0]!;
+  f.readFileState.set(createReadFileStateKey(f.file, 2, 4), {
+    ...full,
+    offset: 2,
+    limit: 4,
+    isPartialView: true,
+    readAt: new Date(full.readAt.getTime() + 1),
+  });
+
+  prepareReadFileStateForCompactedContext(f.readFileState);
+  assert.equal(f.readFileState.size, 1);
+  const result = await f.edit();
+  assert.equal(result.readFileStateInvalidation?.reason, "partial_read");
+  assert.equal(f.writes.length, 0);
 });
 
 test("token partial and ambiguous matches have distinct recovery reasons and zero writes", async () => {

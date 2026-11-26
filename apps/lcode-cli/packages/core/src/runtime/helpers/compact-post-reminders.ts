@@ -68,7 +68,10 @@ function formatReadStateProjection(entry: ReadFileStateEntry): string {
 }
 
 function isPostCompactReadReminderCandidate(entry: ReadFileStateEntry): boolean {
-  return entry.sourceTool === undefined || entry.sourceTool === "Read";
+  // 上一轮压缩保留的编辑证据不重复进入新摘要的文件提示。
+  return (
+    !entry.needsContentReplay && (entry.sourceTool === undefined || entry.sourceTool === "Read")
+  );
 }
 
 function collectPreservedReadFilePaths(entries: readonly RuntimeMessageEntry[]): Set<string> {

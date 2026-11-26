@@ -6,7 +6,7 @@ import { findLatestReadFileState, invalidateReadFileState } from "../read-file-s
 const RECOVERY_READ_LINES = 200;
 const REASON_DETAILS: Record<EditReadRecoveryReason, string> = {
   missing_read:
-    "No usable read observation exists for this exact file_path in the current runtime.",
+    "No usable read observation exists for this exact file_path in the current runtime. Search results and unrecognized shell output do not establish an editable observation.",
   partial_read: "The latest read was truncated; it is not an editable read observation.",
   stale_read: "The file changed after the read observation.",
   old_string_not_found: "The proposed old_string does not match the current file.",

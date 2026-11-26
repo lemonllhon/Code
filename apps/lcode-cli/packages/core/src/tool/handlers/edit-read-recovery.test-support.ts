@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { resolve, join } from "node:path";
 import type { FileSystemPort, FileSystemWriteTextRequest } from "@lcode/contracts";
 
-export function recoveryFile(initial = "alpha\nbeta\n") {
+export function recoveryFile(initial = "alpha\nbeta\n", name = "source.ts") {
   const root = resolve("edit-recovery-fixture");
-  const file = join(root, "source.ts");
+  const file = join(root, name);
   let text = initial;
   let revision = { id: "initial", mtimeMs: 10, sizeBytes: Buffer.byteLength(text) };
   const writes: FileSystemWriteTextRequest[] = [];

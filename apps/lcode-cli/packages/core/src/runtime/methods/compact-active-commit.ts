@@ -18,6 +18,7 @@ import {
 } from "../helpers/index.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { legacySyntheticRuntimeMetadata } from "../../agent/message-history.js";
+import { prepareReadFileStateForCompactedContext } from "../../tool/read-file-state.js";
 import { selectPersistedCompactTail } from "../helpers/compact-preservation.js";
 import {
   formatCompactSummaryOrThrow,
@@ -222,7 +223,7 @@ export async function commitCompactConversationSummary(
         )
       : recordablePostCompactEntries,
   );
-  this.readFileState.clear();
+  prepareReadFileStateForCompactedContext(this.readFileState);
   this.nativeCompactFallbackRequired = false;
   // 保留两轮不代表固定字节数；成功提交后记录派生数量，区分大新轮次与旧尾部累加。
   this.logger?.info("Compact tail committed", {

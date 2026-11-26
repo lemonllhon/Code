@@ -29,7 +29,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const EDIT_PROVIDER_DESCRIPTION = [
   "Performs exact string replacement in a file.",
   "",
-  "- You must Read the file in this conversation before editing, or the call will fail.",
+  "- Read the target file before editing its existing contents. Use search matches, including PowerShell Select-String, to locate the lines to Read.",
   "- `old_string` must match the file exactly, including indentation, and be unique — the edit fails otherwise. Strip the Read line prefix (line number + tab) before matching.",
   "- `replace_all: true` replaces every occurrence instead.",
   "- Group known changes to this file in one call: put the first replacement in old_string/new_string and up to 31 more in additional_edits. Replacements apply in order to staged text; any failure leaves the file unchanged. The file is written once with its original version check.",

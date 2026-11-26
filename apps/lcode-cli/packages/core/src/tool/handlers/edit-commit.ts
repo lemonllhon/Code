@@ -7,7 +7,11 @@ import {
 import type { ReadFileStateEntry, ReadFileStateMap, ToolExecutionContext } from "../types.js";
 import { createStructuredPatch } from "../diff.js";
 import { stampMemoryOriginSessionId } from "../../memory/origin-session.js";
-import { createReadFileStateKey, normalizeReadFileStateMtimeMs } from "../read-file-state.js";
+import {
+  createReadFileStateKey,
+  findLatestReadFileState,
+  normalizeReadFileStateMtimeMs,
+} from "../read-file-state.js";
 import { createReadFileStateMetadataFromEntry } from "../read-file-state-metadata.js";
 import {
   attachToolExecutionTelemetry,
@@ -136,6 +140,8 @@ function updateReadFileStateAfterEdit(
     limit: undefined,
     isPartialView: false,
     readAt: new Date(),
+    // Edit 只向模型回传提交结果；压缩前的正文仍需由下一次 Read 返回。
+    needsContentReplay: findLatestReadFileState(readFileState, filePath)?.needsContentReplay,
     sourceTool: "Edit",
     revisionId: revision?.id,
     mtimeMs: normalizeReadFileStateMtimeMs(revision?.mtimeMs),

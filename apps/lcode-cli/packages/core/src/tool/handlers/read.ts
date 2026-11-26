@@ -218,7 +218,7 @@ function normalizeCacheOffset(offset: number | undefined): number {
 }
 
 function isCachedReadFresh(entry: ReadFileStateEntry, stat: FileSystemStatResult): boolean {
-  if (entry.isPartialView) return false;
+  if (entry.isPartialView || entry.needsContentReplay) return false;
 
   const mtimeMs = stat.revision?.mtimeMs ?? stat.mtimeMs;
   if (entry.mtimeMs !== undefined && mtimeMs !== undefined) {

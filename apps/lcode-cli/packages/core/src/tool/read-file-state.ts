@@ -49,6 +49,22 @@ export function findLatestReadFileState(
   return findLatestReadFileStateByPath(readFileState, filePath, platform, () => true);
 }
 
+export function prepareReadFileStateForCompactedContext(state: ReadFileStateMap): void {
+  const latest = new Map<string, [string, ReadFileStateEntry]>();
+  for (const [key, entry] of state) {
+    const pathKey = createReadFileStatePathKey(entry.path);
+    const previous = latest.get(pathKey)?.[1];
+    if (previous && entry.readAt.getTime() < previous.readAt.getTime()) continue;
+    latest.set(pathKey, [key, entry]);
+  }
+  // 压缩只替换模型上下文。保留每个文件的最新版本证据，避免 Edit 误报未读；
+  // 主动重读仍须返回正文，因为原 Read 的结果可能已被压缩掉。
+  state.clear();
+  for (const [key, entry] of latest.values()) {
+    state.set(key, { ...entry, needsContentReplay: true });
+  }
+}
+
 export function normalizeReadFileStateMtimeMs(mtimeMs: number | undefined): number | undefined {
   if (mtimeMs === undefined) return undefined;
   return Math.floor(mtimeMs);

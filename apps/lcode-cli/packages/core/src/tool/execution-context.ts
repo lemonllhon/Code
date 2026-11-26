@@ -186,6 +186,7 @@ export interface ReadFileStateEntry {
   limit?: number;
   isPartialView: boolean;
   readAt: Date;
+  needsContentReplay?: true;
   sourceTool?: "Read" | "Write" | "Edit";
   revisionId?: string;
   mtimeMs?: number;

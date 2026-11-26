@@ -4,6 +4,7 @@ import { CompactTrigger, createMessageId, SessionEventType } from "../deps.js";
 import type { CompactBoundaryPayload, ModelStreamEvent, SessionEvent } from "../deps.js";
 import { compactActiveConversation } from "./compact-active.js";
 import { createMockRuntime } from "./lint-runtime-fixture.js";
+import { recoveryFile } from "../../tool/handlers/edit-read-recovery.test-support.js";
 
 test("compact commits summary and boundary before replacing canonical history", async () => {
   const { runtime, model, storedEvents } = createMockRuntime();
@@ -48,6 +49,70 @@ test("compact commits summary and boundary before replacing canonical history", 
   assert.ok(boundaryEvent);
   const boundary = boundaryEvent.payload as CompactBoundaryPayload;
   assert.equal(runtime.latestConversationMessageId, boundary.summaryMessageIds[0]);
+});
+
+test("automatic compaction preserves observations from concurrent Reads and the next Read returns text", async (t) => {
+  const first = recoveryFile();
+  const second = recoveryFile("gamma\n", "other.ts");
+  const portFor = (path: string) => (path === first.file ? first.port : second.port);
+  const { runtime, model } = createMockRuntime(
+    {
+      workspacePath: first.root,
+      workingDirectory: first.root,
+      mode: "yolo",
+      toolAllowlist: ["Read", "Edit"],
+    },
+    undefined,
+    undefined,
+    {
+      fileSystemPort: {
+        ...first.port,
+        stat: (request, options) => portFor(request.path).stat(request, options),
+        readTextFile: (request, options) => portFor(request.path).readTextFile(request, options),
+        readTextFileRange: (request, options) =>
+          portFor(request.path).readTextFileRange(request, options),
+        writeTextFile: (request, options) => portFor(request.path).writeTextFile(request, options),
+      },
+    },
+  );
+  t.after(() => runtime.beginShutdown());
+  runtime.messageHistory.addUser("Update two fixture files");
+  runtime.messageHistory.addAssistant("I found the relevant context");
+  const read = (id: string, path: string) =>
+    runtime.executor.execute({ id, name: "Read", input: { file_path: path } });
+  for (const result of await Promise.all([
+    read("read-first", first.file),
+    read("read-second", second.file),
+  ])) {
+    assert.equal(result.success, true);
+  }
+
+  const compact = await compactActiveConversation.call(
+    runtime,
+    undefined,
+    runtime.rootTraceContext,
+    [],
+    { model, trigger: CompactTrigger.Auto },
+  );
+  assert.equal(compact.outcome, "compacted");
+  const editFirst = await runtime.executor.execute({
+    id: "edit-first",
+    name: "Edit",
+    input: { file_path: first.file, old_string: "alpha", new_string: "ALPHA" },
+  });
+  assert.equal(editFirst.success, true, String(editFirst.modelContent));
+  assert.equal(first.text(), "ALPHA\nbeta\n");
+  assert.equal(first.writes.length, 1);
+  const readAfterEdit = await read("read-after-edit", first.file);
+  assert.equal((readAfterEdit.output as { type: string }).type, "text");
+  assert.match(String(readAfterEdit.modelContent), /ALPHA/);
+
+  const reread = await read("reread-second", second.file);
+  assert.equal((reread.output as { type: string }).type, "text");
+  assert.match(String(reread.modelContent), /gamma/);
+  const unchanged = await read("unchanged-second", second.file);
+  assert.equal((unchanged.output as { type: string }).type, "file_unchanged");
+  assert.equal(second.reads(), 2);
 });
 
 test("automatic compact retries from the original selection without publishing a failed timeline", async () => {

@@ -42,6 +42,34 @@ sequenceDiagram
 4. 真实 runtime 的非流式、流式结束执行和流中执行模式均传回配对错误；成功 sibling 不重放。Desktop continuous / 手机 replayable 的持久化与冷恢复反馈一致，失效后不恢复旧读授权，后续成功 Read 可以恢复。
 5. 权限拒绝、取消、并发 revision 改变仍保持原有保护。执行定向测试、根与 CLI typecheck/lint、格式和 changed 架构检查，记录真实结果后创建本任务独立提交。
 
+## 同一运行时压缩后的读取证据
+
+2026-11-26 本机会话日志确认，多文件 Read 已完成，随后自动压缩成功提交。压缩后的两个 Edit 均返回 missing_read，重新 Read 后成功。另一个截图中的 PowerShell Select-String 只返回搜索结果，直接 Edit 失败，调用 Read 后成功。
+
+- 同一运行时成功提交压缩时，原 ReadFileState 保留每个规范化路径的最新读取证据、版本和截断标记。同一批中不同文件的成功 Read 分别生效。Edit 和 Write 仍按原规则校验证据、当前文件及提交 revision。
+- 压缩前的缓存条目需要重新返回正文才能用于 Read 去重。Edit 成功只向模型发送提交回执，因此继续携带这个标记。同一个范围的后续 Read 在正文已返回且文件版本未变时可以再次使用 file_unchanged。压缩前的可编辑证据继续归原运行时，冷恢复、rewind 和原生窗口 portable 恢复仍按各自既有边界处理。
+- 搜索结果和未被文件观察机制识别的终端输出不能补充读取证据。Edit 工具说明提示先用搜索定位、再 Read 目标文件。missing_read 提示仍要求用 Read 读取同一文件后重建补丁。
+
+```mermaid
+sequenceDiagram
+  participant M as 模型
+  participant T as 文件工具
+  participant R as 同一运行时 ReadFileState
+  participant C as 压缩提交
+  M->>T: Read 两个文件
+  T->>R: 分别记录实际内容和版本
+  C->>R: 保留每个文件最新证据并标记正文需要重发
+  M->>T: Edit 其中一个文件
+  T->>R: 校验原证据和当前版本
+  T-->>M: 原原子提交结果
+  M->>T: Read 另一个文件
+  T-->>M: 返回正文并刷新读取证据
+```
+
+验收覆盖并行 Read 后压缩、直接 Edit、首次重读返回正文、重复 Read 的缓存命中，以及压缩前已截断的最新证据仍拒绝写入。
+
+Windows 定向回归 84 项通过，包括压缩前后的真实工具执行、文件并发读取、原生窗口恢复、文件外部变更、Desktop continuous 和手机 replayable 的失败恢复。回归使用隔离的文件与会话夹具。
+
 ## 验证记录（2026-11-11）
 
 - 使用仓库固定 Node 24.21.0、pnpm 10.34.6 验证。75 项专项回归通过，其中新增 23 项，覆盖真实 executor/runtime、三种执行模式、Desktop continuous / Web replayable、两种 system 投影、冷恢复、同路径跨项目隔离、权限与取消、实际 Windows formatter，以及 App metadata 隔离。假模型验证调用与状态顺序，不代表真实模型一定遵从恢复指引。
