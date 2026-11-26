@@ -1,4 +1,5 @@
 import { applyComposerPermissionGrant } from "@/v4/composer/composerPermissionGrant.js";
+import { applyComposerSpeedFallback } from "@/v4/composer/composerSpeedFallback.js";
 /* eslint-disable max-lines -- Composer 草稿 owner 同时收口选择、正文与提交生命周期，保持单一状态边界。 */
 // Composer 的模型、Plan 与正文使用同一 scope 草稿；Session 为它们提供初始化种子。
 // 当前任务权限跟随 Runtime 新事实；菜单 ACK 后同步草稿，Prewarm 不覆盖用户选择。
@@ -245,6 +246,8 @@ export function useDraftConfigControl(params: {
   if (sessionConfig) {
     draft = applyComposerPlanTransition(draft, sessionConfig.planTransition);
     draft = applyComposerPermissionGrant(draft, sessionConfig.permissionGrant, sessionConfig.mode);
+    if (sessionId !== null && draft.mode && !draft.initializeFromNewTask)
+      draft = applyComposerSpeedFallback(draft, sessionConfig.speedFallback);
   }
   if (draft !== currentState.draft) currentState = { ...currentState, draft };
   if (currentState !== storedState) setStoredState(currentState);
@@ -374,6 +377,7 @@ export function useDraftConfigControl(params: {
       updateComposerDraft((current) => ({
         ...replacement,
         lastPermissionGrantId: current.lastPermissionGrantId,
+        lastSpeedFallbackId: current.lastSpeedFallbackId,
         updatedAt: Date.now(),
       }));
     },

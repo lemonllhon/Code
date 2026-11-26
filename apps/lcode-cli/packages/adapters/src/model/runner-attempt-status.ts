@@ -1,4 +1,4 @@
-import type { Logger, ModelStatusSink } from "@lcode/contracts";
+import type { Logger, ModelSpeedFallback, ModelStatusSink } from "@lcode/contracts";
 import { classifyModelFailure } from "./failure-classifier.js";
 import type { AttemptAdmission } from "./request-admission.js";
 import type { AiSdkModelTextRequest } from "./runner-runtime.js";
@@ -39,6 +39,7 @@ export async function publishRetryScheduledStatus(
   responseHeaders: Record<string, string>,
   admission: AttemptAdmission,
   settleAttempt: () => Promise<void> | void,
+  speedFallback?: ModelSpeedFallback,
 ): Promise<void> {
   // 重试事实要等旧路由完成收口。先保留准入票据，供治理器按这次退避结算。
   try {
@@ -71,6 +72,7 @@ export async function publishRetryScheduledStatus(
       message: failure.message,
       nextAttempt: attempt + 1,
       reason: failure.retryReason,
+      ...(speedFallback ? { speedFallback } : {}),
       requestHeaderCount: Object.keys(requestHeaders).length,
       requestHeaders,
       responseHeaderCount: Object.keys(responseHeaders).length,

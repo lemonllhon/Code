@@ -84,7 +84,7 @@ export async function handleGenerateFailure(
     attemptState.resolved,
     error,
   );
-  if (fallbackSpeed) retryState.fallbackSpeed = fallbackSpeed;
+  if (fallbackSpeed) retryState.fallbackSpeed = fallbackSpeed.to;
   const repairedMessages =
     !fallbackSpeed &&
     !retryState.signatureRepairAttempted &&
@@ -192,6 +192,7 @@ export async function handleGenerateFailure(
       responseHeaders,
       admission,
       () => attemptState.resolved.apiKeyAttempt?.release(),
+      fallbackSpeed,
     );
     return false;
   }

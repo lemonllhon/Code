@@ -1,4 +1,4 @@
-import { ModelRetryBudget } from "@lcode/contracts";
+import { ModelRetryBudget, type ModelSpeedFallback } from "@lcode/contracts";
 import { inspectProviderFailure } from "./failure-classifier.js";
 import { getHttpResponseStatus, unwrapRetryError } from "./failure-inspection.js";
 import { isFastModelSpeed } from "./model-speed-observation.js";
@@ -8,8 +8,9 @@ export function speedFallbackForAttempt(
   request: AiSdkModelTextRequest,
   resolved: ResolvedAiSdkModel,
   error: unknown,
-): string | undefined {
+): ModelSpeedFallback | undefined {
   if (
+    !request.selectedSpeed ||
     !request.defaultSpeed ||
     request.selectedSpeed === request.defaultSpeed ||
     request.modelRetryBudget === ModelRetryBudget.SingleAttempt ||
@@ -30,5 +31,7 @@ export function speedFallbackForAttempt(
     field === "service_tier"
       ? /\bservice_tier\b["'`]?\s+(?:must be (?:set to )?["'`]?default\b|(?:is )?(?:not supported|unsupported)\b)|\bunsupported parameter:\s*["'`]?service_tier\b/iu
       : /\b(?:speed|fast mode)\b["'`]?\s+(?:must be (?:set to )?["'`]?(?:standard|default)\b|(?:is )?(?:not supported|unsupported)\b)|\bunsupported parameter:\s*["'`]?speed\b/iu;
-  return rejection.test(message) ? request.defaultSpeed : undefined;
+  return rejection.test(message)
+    ? { from: request.selectedSpeed, to: request.defaultSpeed }
+    : undefined;
 }

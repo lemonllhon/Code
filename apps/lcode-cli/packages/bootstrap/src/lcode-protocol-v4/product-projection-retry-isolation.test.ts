@@ -57,6 +57,94 @@ for (const cold of [false, true])
     });
 
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const)
+  test(`the active turn's speed fallback survives ${clientMode} recovery`, async () => {
+    const gateway = new ConversationV4Gateway(
+      { sessionExists: () => true, emitWireFrame() {}, executeCommand: async () => undefined },
+      { now: () => 1000, createLogEpoch: () => "epoch" },
+    );
+    let sequenceNumber = 0;
+    const send = (type: SessionEvent["type"], payload: unknown, turnId = "current") => {
+      gateway.ingest("session", {
+        id: `event-${++sequenceNumber}`,
+        sessionId: "session",
+        traceId: "trace",
+        turnId,
+        timestamp: new Date(sequenceNumber),
+        sequenceNumber,
+        type,
+        payload,
+      } as SessionEvent);
+    };
+    const retry = {
+      type: "model_retry_scheduled",
+      querySource: "main_turn",
+      providerId: "relay",
+      modelId: "model",
+      attempt: 1,
+      maxAttempts: 2,
+      requestId: "failed",
+      delayMs: 0,
+      speedFallback: { from: "fast", to: "standard" },
+    };
+    try {
+      send(SessionEventType.TurnStarted, { turnNumber: 1, input: "synthetic", messageId: "user" });
+      send(SessionEventType.ModelSelected, {
+        modelSelection: { providerId: "relay", modelId: "model", options: { speed: "fast" } },
+      });
+      send(SessionEventType.ModelNetworkStatus, retry, "stale");
+      send(SessionEventType.ModelNetworkStatus, { ...retry, querySource: "session_title" });
+      send(SessionEventType.ModelNetworkStatus, retry);
+      send(SessionEventType.ModelNetworkStatus, { ...retry, requestId: "repeat" });
+      send(SessionEventType.ModelNetworkStatus, {
+        type: "model_request_completed",
+        requestId: "repeat",
+        attempt: 2,
+      });
+      const subscribed = await gateway.subscribe({
+        topic: "conversation/session",
+        connectionId: "view",
+        clientMode,
+      });
+      const read = (wire: unknown) => {
+        const frame = conversationTopicFrameSchema.parse(wire);
+        if (frame.payload.kind !== "snapshot") throw new Error("Expected snapshot");
+        return frame.payload.snapshot.config.speedFallback;
+      };
+      const expected = {
+        eventId: "event-5",
+        turnId: "current",
+        providerId: "relay",
+        modelId: "model",
+        from: "fast",
+        to: "standard",
+      };
+      assert.deepEqual(read(subscribed.initialFrame), expected);
+      const recovery = await gateway.resyncReserved({
+        topic: "conversation/session",
+        connectionId: "view",
+        subscriptionId: subscribed.ack.subscriptionId,
+        base: null,
+      });
+      assert.deepEqual(read(recovery.initialFrame), expected);
+      assert.equal(recovery.commit(), true);
+      send(
+        SessionEventType.TurnStarted,
+        { turnNumber: 2, input: "next", messageId: "next-user" },
+        "next",
+      );
+      const afterNext = await gateway.resyncReserved({
+        topic: "conversation/session",
+        connectionId: "view",
+        subscriptionId: subscribed.ack.subscriptionId,
+        base: null,
+      });
+      assert.equal(read(afterNext.initialFrame), undefined);
+    } finally {
+      gateway.dispose();
+    }
+  });
+
+for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const)
   test(`SR-11 gateway: concurrent independent / detached child snapshots and recovery (${clientMode})`, async () => {
     const gateway = new ConversationV4Gateway(
       {

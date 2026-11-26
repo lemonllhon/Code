@@ -117,7 +117,7 @@ export async function handleStreamFailure(
     !state.emittedRetryBoundaryEvent && !state.streamOutputCommitted
       ? speedFallbackForAttempt(state.attemptRequest, state.resolved, error)
       : undefined;
-  if (fallbackSpeed) retryState.fallbackSpeed = fallbackSpeed;
+  if (fallbackSpeed) retryState.fallbackSpeed = fallbackSpeed.to;
   const retryWithRepairedHistory =
     !fallbackSpeed && !state.emittedRetryBoundaryEvent && repairThinkingSignatureRejection(error);
   if (retryWithRepairedHistory || fallbackSpeed) {
@@ -240,6 +240,7 @@ export async function handleStreamFailure(
       responseHeaders,
       admission,
       closeAttemptBeforeRetryYield,
+      fallbackSpeed,
     );
     return false;
   }

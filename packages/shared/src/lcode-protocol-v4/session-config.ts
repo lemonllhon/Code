@@ -22,11 +22,22 @@ export const executionShellStateSchema = z
   .strict();
 export type ExecutionShellState = z.infer<typeof executionShellStateSchema>;
 
+export const sessionSpeedFallbackSchema = z.strictObject({
+  eventId: z.string().min(1),
+  turnId: z.string().min(1),
+  providerId: z.string().min(1),
+  modelId: z.string().min(1),
+  from: z.string().min(1),
+  to: z.string().min(1),
+});
+
 export const sessionConfigStateSchema = z.object({
   /** Runtime 上次任务实际采用的快照；缺失表示未知，不能从设置草稿推断。 */
   executionShell: executionShellStateSchema.optional(),
   /** Session 接受并持久化的稀疏选择意图；provider/model/thought 仅为 UI effective 投影。 */
   modelSelection: modelSelectionSchema.optional(),
+  /** 已排定降档的主会话重试，供 Composer 定向更新下一次发送的草稿。 */
+  speedFallback: sessionSpeedFallbackSchema.optional(),
   provider: z.string(),
   model: z.string(),
   thought: z.string(),

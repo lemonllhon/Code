@@ -23,6 +23,7 @@ export interface V4ComposerDraft {
   /** 已处理的工具变更，防止重连快照再次覆盖用户选择。 */
   lastPlanTransitionId?: string;
   lastPermissionGrantId?: string;
+  lastSpeedFallbackId?: string;
   modelSelection?: ModelSelection;
   /** 仅当前草稿明确选择过的档位阻止新任务默认值迁移。 */
   modelSelectionEdited?: true;
@@ -136,6 +137,9 @@ function readDraft(value: unknown): V4ComposerDraft | null {
       : {}),
     ...(typeof value.lastPlanTransitionId === "string"
       ? { lastPlanTransitionId: value.lastPlanTransitionId }
+      : {}),
+    ...(typeof value.lastSpeedFallbackId === "string"
+      ? { lastSpeedFallbackId: value.lastSpeedFallbackId }
       : {}),
     ...(modelSelection ? { modelSelection } : {}),
     ...(value.modelSelectionEdited === true ? { modelSelectionEdited: true as const } : {}),

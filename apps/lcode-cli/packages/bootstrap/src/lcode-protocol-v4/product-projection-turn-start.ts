@@ -68,9 +68,17 @@ export function onTurnStarted(
   const shell = executionShellStateSchema.safeParse(
     (event.payload as { executionShell?: unknown } | null)?.executionShell,
   );
-  if (shell.success) {
+  const expiresSpeedFallback =
+    fact.executionKind === "agent" &&
+    host.snapshot.config.speedFallback !== undefined &&
+    host.snapshot.config.speedFallback.turnId !== runtimeTurnId;
+  if (shell.success || expiresSpeedFallback) {
     // continuous 增量与 replayable 冷重放读取同一事件，不从本机终端设置猜测远端环境。
-    const config = { ...host.snapshot.config, executionShell: shell.data };
+    const config = {
+      ...host.snapshot.config,
+      ...(shell.success ? { executionShell: shell.data } : {}),
+    };
+    if (expiresSpeedFallback) delete config.speedFallback;
     host.snapshot = { ...host.snapshot, config };
     deltas.push({ op: "state.updated", patch: { config } });
   }

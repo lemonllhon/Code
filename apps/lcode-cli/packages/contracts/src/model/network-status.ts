@@ -130,12 +130,19 @@ export interface ModelRequestFailedStatusEvent extends ModelNetworkStatusBase {
   streamOutputCommitted?: boolean;
 }
 
+export interface ModelSpeedFallback {
+  from: string;
+  to: string;
+}
+
 export interface ModelRetryScheduledStatusEvent extends ModelNetworkStatusBase {
   type: "model_retry_scheduled";
   delayMs: number;
   nextAttempt: number;
   reason: ModelRetryReason;
   message: string;
+  /** 已结算旧尝试并排定降档；普通网络重试不携带此事实。 */
+  speedFallback?: ModelSpeedFallback;
   statusCode?: number;
   errorCode?: ModelErrorCode;
   providerErrorCode?: string;

@@ -27,6 +27,7 @@ const fixture = {
   seedLegacyDraft: () => {},
   externalMode: (_mode: "build" | "edit" | "yolo") => {},
   grant: (_mode: "build" | "edit" | "yolo", _id: string) => {},
+  speedFallback: (_eventId: string, _modelId = "demo") => {},
 };
 Object.assign(globalThis, { __permissions: fixture });
 
@@ -133,6 +134,18 @@ export function PermissionModeFixture({
       permissionModeVersion: `${current.permissionModeVersion}-external`,
       permissionGrant: undefined,
     }));
+  fixture.speedFallback = (eventId, modelId = "demo") =>
+    setConfig((current) => ({
+      ...current,
+      speedFallback: {
+        eventId,
+        turnId: "turn",
+        providerId: "custom",
+        modelId,
+        from: "fast",
+        to: "standard",
+      },
+    }));
   const submission = () =>
     pendingRef.current ? null : createComposerSubmissionConfig(draft.draftConfigRef.current, view);
   return (
@@ -184,7 +197,7 @@ export function PermissionModeFixture({
         onStop={() => {}}
         onSelectModel={() => {}}
         onSelectThought={() => {}}
-        onSelectSpeed={() => {}}
+        onSelectSpeed={draft.handleDraftSelectSpeed}
       />
     </main>
   );

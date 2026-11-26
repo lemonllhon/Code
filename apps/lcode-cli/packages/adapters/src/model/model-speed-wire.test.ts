@@ -114,6 +114,7 @@ for (const apiType of apiTypes) {
         ["fast", "standard", "fast"],
       );
       assert.equal(new Set(fixture.accounted.map(({ id }) => id)).size, 3);
+      assert.deepEqual(fixture.fallbacks, [{ from: "fast", to: "standard" }]);
     });
   }
 }
@@ -190,6 +191,7 @@ async function speedRejectionFixture(
 ) {
   const requests: Array<{ body: Record<string, unknown>; beta: string }> = [];
   const accounted: Array<{ id: string; speed: string | null | undefined }> = [];
+  const fallbacks: unknown[] = [];
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -229,7 +231,10 @@ async function speedRejectionFixture(
     beforeRequest(attempt) {
       accounted.push({ id: attempt.requestId, speed: attempt.selectedSpeed });
     },
-    publish() {},
+    publish(event) {
+      if (event.type === "model_retry_scheduled" && event.speedFallback)
+        fallbacks.push(event.speedFallback);
+    },
   });
   const model = adapter.createModel({
     providerId,
@@ -246,6 +251,7 @@ async function speedRejectionFixture(
   return {
     requests,
     accounted,
+    fallbacks,
     async run(streaming: boolean, onDelta?: (text: string) => void) {
       if (!streaming) return (await model.generateText(request)).text;
       let output = "";

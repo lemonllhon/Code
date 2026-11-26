@@ -42,6 +42,7 @@ export type {
   ModelRequestCompletedStatusEvent,
   ModelRequestFailedStatusEvent,
   ModelRetryScheduledStatusEvent,
+  ModelSpeedFallback,
   ModelStreamStalledStatusEvent,
   ModelTelemetryMilestoneStatusEvent,
   ModelNetworkStatusEvent,

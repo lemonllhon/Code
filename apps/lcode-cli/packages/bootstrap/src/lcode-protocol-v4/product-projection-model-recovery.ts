@@ -6,7 +6,11 @@ import type {
   StreamRecoveryRetryStartedPayload,
   StreamRecoveryStartedPayload,
 } from "@lcode/contracts";
-import type { ApiRetryState, ConversationDelta } from "@lcode/shared/lcode-protocol-v4";
+import {
+  sessionSpeedFallbackSchema,
+  type ApiRetryState,
+  type ConversationDelta,
+} from "@lcode/shared/lcode-protocol-v4";
 import { isSessionModelQuerySource } from "./model-output-statistics.js";
 import { positiveInteger } from "./product-projection-model-config.js";
 import { closeStreamingRows } from "./product-projection-model-stream.js";
@@ -48,12 +52,15 @@ export function onModelNetworkStatus(
     case "model_retry_scheduled": {
       const attempt = positiveInteger(payload.attempt, 1);
       const maxAttempts = Math.max(positiveInteger(payload.maxAttempts, attempt + 1), attempt + 1);
-      return setApiRetry(host, {
+      const deltas = setApiRetry(host, {
         attempt,
         maxAttempts,
         nextRetryAt: ms(event) + nonNegativeInteger(payload.delayMs, 0),
         reasonCode: modelRetryReasonCode(payload.reason),
       });
+      const speedFallback = projectSpeedFallback(host, event, payload);
+      if (speedFallback) deltas.push(speedFallback);
+      return deltas;
     }
     case "model_request_started":
       if (
@@ -116,6 +123,49 @@ export function onModelNetworkStatus(
     case "model_request_admitted":
       return [];
   }
+}
+
+function projectSpeedFallback(
+  host: Pick<ModelNetworkStatusHost, "snapshot" | "currentTurnId">,
+  event: SessionEvent,
+  payload: Extract<ModelNetworkStatusPayload, { type: "model_retry_scheduled" }>,
+): ConversationDelta | undefined {
+  const config = host.snapshot.config;
+  const previous = config.speedFallback;
+  const turnId = event.turnId;
+  const selection = config.modelSelection;
+  const fallback = payload.speedFallback;
+  // 只有当前主轮次实际发出的模型档位可调整草稿，侧路和旧轮次事件可能迟到。
+  if (
+    !fallback ||
+    !turnId ||
+    String(turnId) !== host.currentTurnId ||
+    payload.querySource !== "main_turn" ||
+    host.snapshot.control.stopState === "stopping" ||
+    selection?.providerId !== payload.providerId ||
+    selection?.modelId !== payload.modelId ||
+    selection?.options?.speed !== fallback.from ||
+    fallback.from === fallback.to
+  )
+    return undefined;
+  if (
+    previous?.turnId === String(turnId) &&
+    previous.providerId === payload.providerId &&
+    previous.modelId === payload.modelId &&
+    previous.from === fallback.from &&
+    previous.to === fallback.to
+  )
+    return undefined;
+  const speed = sessionSpeedFallbackSchema.safeParse({
+    eventId: String(event.id),
+    turnId: String(turnId),
+    providerId: payload.providerId,
+    modelId: payload.modelId,
+    from: fallback.from,
+    to: fallback.to,
+  });
+  if (!speed.success) return undefined;
+  return { op: "state.updated", patch: { config: { ...config, speedFallback: speed.data } } };
 }
 
 export function onStreamRecoveryStarted(
