@@ -983,6 +983,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                 borderRadius={8}
               >
                 <div
+                  data-sidebar-drop-row=""
                   className={cn(
                     "group flex items-center gap-2 rounded-lg transition-[background-color,box-shadow]",
                     isReconnectPending

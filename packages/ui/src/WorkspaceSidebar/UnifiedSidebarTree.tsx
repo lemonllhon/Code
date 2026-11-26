@@ -1,5 +1,6 @@
 import { useSidebarOrganizationCatalog } from "@/hooks/useSidebarOrganizationCatalog.js";
 import { useSidebarTreePreferences } from "@/hooks/useSidebarTreePreferences.js";
+import { useSidebarSelectionVisibility } from "@/hooks/useSidebarBatchSelection.js";
 import { useUnifiedSidebarSources } from "@/hooks/useUnifiedSidebarSources.js";
 import { useUnifiedSidebarProjection } from "./useUnifiedSidebarProjection.js";
 import { scopeKey, projectRef, treeRef, executionSetRef } from "./sidebarReferences.js";
@@ -110,13 +111,8 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const sidebarRoot = useRef<HTMLDivElement>(null);
   const pendingSection = useRef<string | null>(null);
-  const previousFocus = useRef(focus);
-  const { batch, retainVisibleSelection } = organization;
-  useLayoutEffect(() => {
-    if (previousFocus.current === focus) return;
-    previousFocus.current = focus;
-    if (batch && sidebarRoot.current) retainVisibleSelection(sidebarRoot.current);
-  }, [batch, focus, retainVisibleSelection]);
+  const { batch } = organization;
+  useSidebarSelectionVisibility(sidebarRoot, organization);
   useLayoutEffect(() => {
     const id = pendingSection.current;
     const header =
@@ -275,7 +271,10 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
           aria-pressed={archiveOpen}
           aria-controls="sidebar-archive-panel"
           className="shrink-0 gap-1 text-foreground-subtle aria-pressed:bg-selected aria-pressed:text-foreground"
-          onClick={() => setArchiveOpen((open) => !open)}
+          onClick={() => {
+            if (!archiveOpen && batch) organization.setBatch(false);
+            setArchiveOpen(!archiveOpen);
+          }}
         >
           <Archive className="size-3.5" />
           {text("archived")}

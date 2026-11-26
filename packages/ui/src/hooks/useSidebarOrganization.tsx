@@ -3,15 +3,15 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { useStore } from "zustand";
+import type { ISidebarOrganizationService } from "@lcode/services";
 import {
   sidebarEntryKey,
-  sidebarEntryRefSchema,
   sidebarOrganizationSchema,
   type SidebarEntryRef,
   type SidebarMutation,
@@ -20,6 +20,7 @@ import {
   type SidebarOrganizationResult,
 } from "@lcode/shared";
 import { useBaseWorkspaceServices } from "./useWorkspaceServices.js";
+import { useSidebarBatchSelection } from "./useSidebarBatchSelection.js";
 import {
   createSidebarOrganizationStore,
   type SidebarOrganizationDialog,
@@ -97,27 +98,22 @@ interface OrganizationContext {
 const Context = createContext<OrganizationContext | null>(null);
 export const useSidebarOrganization = () => useContext(Context);
 
-function visibleSidebarEntries(root: ParentNode) {
-  return [...root.querySelectorAll<HTMLElement>("[data-sidebar-ref]")]
-    .filter((node) => node.getClientRects().length)
-    .flatMap((node) => {
-      try {
-        return [sidebarEntryRefSchema.parse(JSON.parse(node.dataset.sidebarRef!))];
-      } catch {
-        return [];
-      }
-    });
+type SidebarProviderProps = { children: ReactNode; isDesktop?: boolean };
+
+export function SidebarOrganizationProvider(props: SidebarProviderProps) {
+  const service = useBaseWorkspaceServices().sidebarOrganizationService;
+  const [scope, setScope] = useState({ service, key: 0 });
+  // revision 只在同一个 owner 内有效。实际服务更换时，一起释放旧弹窗、选择和撤销。
+  if (scope.service !== service) setScope({ service, key: scope.key + 1 });
+  return <SidebarOrganizationSession key={scope.key} service={scope.service} {...props} />;
 }
 
-export function SidebarOrganizationProvider({
+function SidebarOrganizationSession({
   children,
   isDesktop = false,
-}: {
-  children: ReactNode;
-  isDesktop?: boolean;
-}) {
-  const service = useBaseWorkspaceServices().sidebarOrganizationService;
-  const store = useMemo(createSidebarOrganizationStore, [service]);
+  service,
+}: SidebarProviderProps & { service?: ISidebarOrganizationService }) {
+  const [store] = useState(createSidebarOrganizationStore);
   const state = useStore(store);
   const text = useSidebarText();
   const textRef = useRef(text);
@@ -147,43 +143,36 @@ export function SidebarOrganizationProvider({
   const [catalog, setCatalog] = useState<SidebarCatalogItem[]>([]);
   const catalogRef = useRef(catalog);
   catalogRef.current = catalog;
-  const [batch, setBatch] = useState(false);
-  const [selected, setSelected] = useState<SidebarEntryRef[]>([]);
-  const selectionAnchor = useRef<SidebarEntryRef | null>(null);
-  const retainVisibleSelection = useCallback((root: HTMLElement) => {
-    const visibleKeys = new Set(visibleSidebarEntries(root).map(sidebarEntryKey));
-    if (selectionAnchor.current && !visibleKeys.has(sidebarEntryKey(selectionAnchor.current)))
-      selectionAnchor.current = null;
-    setSelected((current) => {
-      const visible = current.filter((entry) => visibleKeys.has(sidebarEntryKey(entry)));
-      return visible.length === current.length ? current : visible;
-    });
-  }, []);
+  const selection = useSidebarBatchSelection();
   const [inverse, setInverse] = useState<{ revision: number; mutations: SidebarMutation[] } | null>(
     null,
   );
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   useEffect(() => {
-    let active = true;
-    if (!service) {
-      store.setState({ error: textRef.current("unavailable") });
-      return;
-    }
+    let subscribed = true;
+    const loadFailed = () => {
+      // 订阅可能抢先交付了有效快照，迟到的初始读取失败不能再把侧栏切回只读。
+      if (subscribed && !store.getState().ready)
+        store.setState({ error: textRef.current("unavailable") });
+    };
     const accept = (input: SidebarOrganization) => {
-      if (!active) return;
+      if (!subscribed) return;
       const parsed = sidebarOrganizationSchema.safeParse(input);
       if (parsed.success) store.getState().accept(parsed.data);
-      else store.setState({ error: textRef.current("unavailable"), ready: false });
+      else loadFailed();
     };
-    const subscription = service.onDidChange(accept);
-    void service
-      .getSnapshot()
-      .then(accept)
-      .catch(() => {
-        if (active) store.setState({ error: textRef.current("unavailable"), ready: false });
-      });
+    const subscription = service?.onDidChange(accept);
+    if (service) void service.getSnapshot().then(accept).catch(loadFailed);
+    else loadFailed();
     return () => {
-      active = false;
-      subscription.dispose();
+      subscribed = false;
+      subscription?.dispose();
     };
   }, [service, store]);
   const submit = useCallback(
@@ -192,7 +181,8 @@ export function SidebarOrganizationProvider({
       { reconcile = false, dialog, defaultTargetEdited, onApplied }: SubmissionOptions = {},
     ): Promise<SubmissionOutcome> => {
       const current = store.getState();
-      if (!service || !current.ready || current.pending || current.error) return "blocked";
+      if (!active.current || !service || !current.ready || current.pending || current.error)
+        return "blocked";
       const previous = current.unconfirmed;
       const resuming = previous?.request.operationId === request.operationId;
       if (dialog && previous && !resuming) return "blocked";
@@ -207,6 +197,7 @@ export function SidebarOrganizationProvider({
         let result: SidebarOrganizationResult;
         try {
           result = await submitSidebarOrganization(service, request);
+          if (!active.current) return "blocked";
           if (
             result.status === "conflict" &&
             reconcile &&
@@ -219,8 +210,11 @@ export function SidebarOrganizationProvider({
               mutations,
             });
           }
+          // 命令可在旧 Host 完成，迟到结果不能更新新会话或触发本机偏好回调。
+          if (!active.current) return "blocked";
           store.getState().accept(sidebarOrganizationSchema.parse(result.snapshot));
         } catch (error) {
+          if (!active.current) return "blocked";
           let snapshotRead = false;
           try {
             store.getState().accept(sidebarOrganizationSchema.parse(await service.getSnapshot()));
@@ -228,6 +222,7 @@ export function SidebarOrganizationProvider({
           } catch {
             /* 保留最后一次确认的快照。 */
           }
+          if (!active.current) return "blocked";
           const { snapshot } = store.getState();
           const freshSectionId =
             dialog && (dialog.type === "create" || dialog.type === "split")
@@ -342,49 +337,7 @@ export function SidebarOrganizationProvider({
     showDialog,
     catalog,
     setCatalog,
-    batch,
-    setBatch: (next) => {
-      setBatch(next);
-      if (!next) {
-        setSelected([]);
-        selectionAnchor.current = null;
-      }
-    },
-    selected,
-    retainVisibleSelection,
-    select: (entry, extend) => {
-      const root = document.querySelector('[data-testid="unified-sidebar-tree"]');
-      const visible = root ? visibleSidebarEntries(root) : [];
-      const anchorIndex = visible.findIndex(
-        (item) =>
-          selectionAnchor.current &&
-          sidebarEntryKey(item) === sidebarEntryKey(selectionAnchor.current),
-      );
-      const index = visible.findIndex((item) => sidebarEntryKey(item) === sidebarEntryKey(entry));
-      if (extend && anchorIndex >= 0 && index >= 0)
-        setSelected((items) => [
-          ...new Map(
-            [
-              ...items,
-              ...visible.slice(Math.min(anchorIndex, index), Math.max(anchorIndex, index) + 1),
-            ].map((item) => [sidebarEntryKey(item), item]),
-          ).values(),
-        ]);
-      else {
-        selectionAnchor.current = entry;
-        setSelected((items) =>
-          items.some((item) => sidebarEntryKey(item) === sidebarEntryKey(entry))
-            ? items.filter((item) => sidebarEntryKey(item) !== sidebarEntryKey(entry))
-            : [...items, entry],
-        );
-      }
-    },
-    target: (entry) => {
-      if (batch)
-        setSelected((items) =>
-          items.some((item) => sidebarEntryKey(item) === sidebarEntryKey(entry)) ? items : [entry],
-        );
-    },
+    ...selection,
     sectionFor: (entry) =>
       state.snapshot.sections.find((section) =>
         section.entries.some((item) => sidebarEntryKey(item) === sidebarEntryKey(entry)),

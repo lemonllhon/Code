@@ -166,6 +166,8 @@ let lostOrganizationReplies = 0;
 let advanceAfterCommit = false;
 let receiptUnavailable = false;
 let snapshotUnavailable = false;
+let holdInitialSnapshot = params.has("hold-initial-organization-read");
+let rejectInitialSnapshot: (() => void) | undefined;
 let emitOrganizationChanges = true;
 const organizationReceipts = new Map<string, number>();
 function appendExternalSection() {
@@ -179,6 +181,12 @@ const services = {
   broadcastService: broadcast,
   sidebarOrganizationService: {
     getSnapshot: async () => {
+      if (holdInitialSnapshot) {
+        holdInitialSnapshot = false;
+        await new Promise<never>((_, reject) => {
+          rejectInitialSnapshot = () => reject(new Error("Fixture initial snapshot reply lost"));
+        });
+      }
       if (snapshotUnavailable) throw new Error("Fixture organization snapshot unavailable");
       return structuredClone(snapshot);
     },
@@ -594,6 +602,22 @@ Object.assign(globalThis, {
     },
     hasHeldOrganizationWrite: () => Boolean(releaseOrganizationWrite),
     releaseOrganizationWrite: () => releaseOrganizationWrite?.(),
+    hasHeldInitialSnapshot: () => Boolean(rejectInitialSnapshot),
+    rejectInitialSnapshot: () => rejectInitialSnapshot?.(),
+    replaceOrganizationSource: (replacement: SidebarOrganization) => {
+      useRemoteWorkspaceSessionStore.getState().registerBaseServices({
+        ...services,
+        sidebarOrganizationService: {
+          ...services.sidebarOrganizationService,
+          getSnapshot: async () => structuredClone(replacement),
+          onDidChange: subscribe,
+          apply: async (raw: unknown) => {
+            calls.push({ method: "replacementOrganize", params: raw });
+            return { status: "conflict", snapshot: structuredClone(replacement) };
+          },
+        },
+      });
+    },
     setDefaultTargetExternally: (sectionId: string, defaultTargetRef: SidebarEntryRef) => {
       const section = snapshot.sections.find((item) => item.id === sectionId)!;
       snapshot = applySidebarMutations(snapshot, [

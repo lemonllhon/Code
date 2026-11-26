@@ -20,8 +20,11 @@ export function SidebarEntryInteraction({
 }) {
   const organization = useSidebarOrganization();
   const [over, setOver] = useState<"before" | "after" | null>(null);
-  const edgeAt = (event: { clientY: number; currentTarget: EventTarget & HTMLElement }) => {
-    const rect = event.currentTarget.getBoundingClientRect();
+  const edgeAt = (event: { clientY: number; currentTarget: HTMLElement; target: EventTarget }) => {
+    // 项目容器还包着子会话，插入方向必须按实际标题行，而不是按展开后的容器高度。
+    const row = event.currentTarget.querySelector<HTMLElement>("[data-sidebar-drop-row]");
+    if (row && !row.contains(event.target as Node)) return null;
+    const rect = (row ?? event.currentTarget).getBoundingClientRect();
     return event.clientY > rect.top + rect.height / 2 ? ("after" as const) : ("before" as const);
   };
   const text = useSidebarText();
@@ -59,9 +62,11 @@ export function SidebarEntryInteraction({
       }}
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes("application/x-lcode-sidebar-entry")) {
+          const edge = edgeAt(event);
+          setOver(edge);
+          if (!edge) return;
           event.preventDefault();
           event.stopPropagation();
-          setOver(edgeAt(event));
         }
       }}
       onDragLeave={() => setOver(null)}
@@ -69,13 +74,14 @@ export function SidebarEntryInteraction({
         setOver(null);
         const raw = event.dataTransfer.getData("application/x-lcode-sidebar-entry");
         if (!raw || !organization?.writable) return;
+        const edge = edgeAt(event);
+        if (!edge) return;
         event.preventDefault();
         event.stopPropagation();
         try {
           const entries = (JSON.parse(raw) as unknown[]).map((item) =>
             sidebarEntryRefSchema.parse(item),
           );
-          const edge = edgeAt(event);
           if (naturalParent) {
             const mutation = sidebarChildReorder(
               organization.snapshot,
