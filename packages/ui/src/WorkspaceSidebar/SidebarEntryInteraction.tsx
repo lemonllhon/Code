@@ -104,6 +104,9 @@ export function SidebarEntryInteraction({
               },
             ]);
           } else {
+            const sameKind = entries.filter((item) => item.kind === entry.kind);
+            // 根级行只提供本类型的排序落点。拖回选择中的行也不能按“找不到目标”处理成追加。
+            if (!sameKind.length) return;
             const roots = [
               ...new Map(
                 [
@@ -114,17 +117,20 @@ export function SidebarEntryInteraction({
                   .map((item) => [sidebarEntryKey(item), item]),
               ).values(),
             ];
+            const index = sidebarInsertionIndex(roots, entries, entry, edge);
+            if (index === null) return;
             const keys = new Set(entries.map(sidebarEntryKey));
             const rest = roots.filter((item) => !keys.has(sidebarEntryKey(item)));
-            const index = rest.findIndex(
-              (item) => sidebarEntryKey(item) === sidebarEntryKey(entry),
-            );
-            const sameKind = entries.filter((item) => item.kind === entry.kind);
-            rest.splice(
-              index < 0 ? rest.length : index + (edge === "after" ? 1 : 0),
-              0,
-              ...sameKind,
-            );
+            rest.splice(index, 0, ...sameKind);
+            // 顺序没变时不把默认顺序写成手动排序，也不覆盖前一条撤销。
+            if (
+              !entries.some(organization.sectionFor) &&
+              rest.length === roots.length &&
+              rest.every(
+                (item, position) => sidebarEntryKey(item) === sidebarEntryKey(roots[position]!),
+              )
+            )
+              return;
             void organization.run([
               { type: "move", entries, sectionId: null },
               { type: "reorderRoot", kind: entry.kind, entries: rest },

@@ -3,6 +3,123 @@ import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "archiving a combination hides only its own active sidebar entries",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const base = {
+      id: "project",
+      name: "网站项目",
+      revision: 1,
+      primaryFolderPath: "/fixture/repo",
+      sourceFolderPaths: ["/fixture/repo"],
+    };
+    const combination = {
+      ...base,
+      id: "project-combination:lifecycle",
+      name: "共享目录组合",
+      baseProjectId: base.id,
+      sourceFolderPaths: [...base.sourceFolderPaths, "/fixture/backend"],
+    };
+    const workspace = { workspacePath: base.primaryFolderPath };
+    const entries = [
+      { kind: "project", ...workspace, localProjectId: combination.id },
+      { kind: "task", workspace, taskId: "second" },
+      { kind: "worktree", origin: workspace, bindingId: "tree-a" },
+    ];
+    const snapshot = {
+      version: 1,
+      revision: 1,
+      sections: [{ id: "mixed", title: "混合归属", entries }],
+      rootOrders: [],
+      importedSources: [],
+    };
+    for (const touch of [false, true]) {
+      await t.test(touch ? "touch" : "desktop", async (subtest) => {
+        const page = await browser.newPage({
+          viewport: { width: touch ? 390 : 1280, height: 1000 },
+          isMobile: touch,
+          hasTouch: touch,
+        });
+        subtest.after(() => page.close());
+        page.setDefaultTimeout(12000);
+        page.setDefaultNavigationTimeout(45000);
+        await page.addInitScript(
+          ({ base, combination, snapshot }) => {
+            localStorage.setItem(
+              "sidebar-fixture-projects",
+              JSON.stringify({
+                localProjects: [base],
+                projectDefinitions: { version: 1, projects: [base, combination] },
+              }),
+            );
+            localStorage.setItem("sidebar-fixture-organization", JSON.stringify(snapshot));
+          },
+          { base, combination, snapshot },
+        );
+        const params = new URLSearchParams({ sets: "", "combination-owner": combination.id });
+        await page.goto(
+          `http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html?${params}`,
+        );
+        const button = (name) => page.getByRole("button", { name, exact: true });
+        const label = (name) => page.getByText(name, { exact: true });
+        const row = button(combination.name);
+        const owned = ["第二个项目会话", "置顶会话", "登录优化", "工作树主会话", "前后端登录联调"];
+        await row.waitFor();
+        for (const name of owned) await label(name).waitFor();
+        if (touch) await row.getByLabel("更多", { exact: true }).tap();
+        else await row.click({ button: "right" });
+        await page.getByRole("menuitem", { name: "归档项目", exact: true }).click();
+        await row.waitFor({ state: "detached" });
+        const remaining = await page.locator("[data-testid=unified-sidebar-tree]").innerText();
+        for (const name of owned) assert.ok(!remaining.includes(name), remaining);
+        assert.equal(await label("tree-a").count(), 0);
+        assert.equal(await label("repo").count(), 0);
+        await button("混合归属").waitFor();
+        await label("本地项目会话").waitFor();
+        await label("远程项目会话").waitFor();
+        const chooseFocus = async (name) => {
+          const organize = page.getByTestId("sidebar-organize");
+          const focus = page.getByRole("menuitem", { name: "显示内容", exact: true });
+          if (touch) {
+            await organize.tap();
+            await focus.tap();
+          } else {
+            await organize.hover();
+            await focus.hover();
+          }
+          await page.getByRole("menuitemradio", { name, exact: true }).click();
+        };
+        await chooseFocus("会话");
+        await label("本地项目会话").waitFor();
+        await label("远程项目会话").waitFor();
+        for (const name of ["第二个项目会话", "置顶会话", "工作树主会话", "协作工作集会话"])
+          assert.equal(await label(name).count(), 0, name);
+        await button("混合归属").waitFor();
+        await chooseFocus("全部");
+        assert.deepEqual(
+          await page.evaluate(() => globalThis.__sidebarOrganization.snapshot().sections),
+          snapshot.sections,
+        );
+        const archive = page.getByTestId("sidebar-archive-toggle");
+        await archive.click();
+        await page
+          .getByTestId(`archived-project-${combination.id}`)
+          .getByRole("button", { name: "恢复项目", exact: true })
+          .click();
+        await page.getByRole("button", { name: "返回工作空间", exact: true }).click();
+        await row.waitFor();
+        for (const name of owned) await label(name).waitFor();
+        assert.deepEqual(
+          await page.evaluate(() => globalThis.__sidebarOrganization.snapshot().sections),
+          snapshot.sections,
+        );
+      });
+    }
+  },
+);
+
+test(
   "saved sidebar owners open their own project editor after reload",
   { timeout: 120000 },
   async (t) => {

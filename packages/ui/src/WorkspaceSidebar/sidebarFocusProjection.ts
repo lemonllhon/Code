@@ -1,8 +1,18 @@
-import { sidebarEntryKey, type LCodeTaskMeta, type SidebarOrganization } from "@lcode/shared";
+import {
+  sidebarEntryKey,
+  type LCodeTaskMeta,
+  type SidebarEntryRef,
+  type SidebarOrganization,
+} from "@lcode/shared";
 import type { SidebarCatalogItem } from "@/hooks/useSidebarOrganization.js";
 import type { SidebarContentFocus } from "@/lib/sidebarTaskPreferences.js";
 import { taskSidebarRef } from "@/lib/sidebarOrganization.js";
 import { compareLCodeTaskListItems } from "@/lib/taskListOrdering.js";
+
+export interface SidebarFocusVisibility {
+  isEntryActive(ref: SidebarEntryRef): boolean;
+  isTaskActive(task: LCodeTaskMeta): boolean;
+}
 
 /** 专注只投影导航，独立会话引用优先于容器继承，不能重复出现或写回组织事实。 */
 export function projectSidebarFocus(
@@ -10,7 +20,7 @@ export function projectSidebarFocus(
   snapshot: SidebarOrganization,
   catalog: SidebarCatalogItem[],
   tasks: LCodeTaskMeta[],
-  inactiveScopes?: ReadonlySet<string>,
+  visibility?: SidebarFocusVisibility,
   sortBy: "created" | "updated" = "updated",
 ) {
   const explicit = new Set(
@@ -18,9 +28,16 @@ export function projectSidebarFocus(
   );
   const taskItems = catalog.filter((item) => item.ref.kind === "task");
   const uniqueTasks = new Map(tasks.map((task) => [sidebarEntryKey(taskSidebarRef(task)), task]));
+  const inactiveTaskKeys = new Set<string>();
+  for (const [key, task] of uniqueTasks)
+    if (visibility && !visibility.isTaskActive(task)) {
+      inactiveTaskKeys.add(key);
+      uniqueTasks.delete(key);
+    }
   const children = new Map<string, typeof taskItems>();
   for (const item of taskItems) {
-    if (!item.naturalParent || explicit.has(sidebarEntryKey(item.ref))) continue;
+    const keyOfTask = sidebarEntryKey(item.ref);
+    if (!item.naturalParent || explicit.has(keyOfTask) || inactiveTaskKeys.has(keyOfTask)) continue;
     const key = sidebarEntryKey(item.naturalParent);
     const entries = children.get(key) ?? [];
     entries.push(item);
@@ -30,9 +47,9 @@ export function projectSidebarFocus(
   const sections = snapshot.sections.map((section) => ({
     ...section,
     entries: section.entries.flatMap((ref) => {
-      const scope = ref.kind === "project" ? ref : ref.kind === "task" ? ref.workspace : ref.origin;
       // 中文依据：归档保留分区事实以便恢复，活动投影不能把隐藏引用误显示为“来源不可用”。
-      if (inactiveScopes?.has(scope.workspaceIdentity?.trim() || scope.workspacePath)) return [];
+      if (visibility && !visibility.isEntryActive(ref)) return [];
+      if (ref.kind === "task" && inactiveTaskKeys.has(sidebarEntryKey(ref))) return [];
       if (focus === "all") return [ref];
       if (focus === "projects") return ref.kind === "project" ? [ref] : [];
       if (focus === "worktrees")
@@ -61,6 +78,7 @@ export function projectSidebarFocus(
   const placed = new Set(sections.flatMap((section) => section.entries.map(sidebarEntryKey)));
   return {
     sections,
+    tasks: [...uniqueTasks.values()],
     chats: [...uniqueTasks.values()].filter(
       (task) => !placed.has(sidebarEntryKey(taskSidebarRef(task))),
     ),

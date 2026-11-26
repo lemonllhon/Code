@@ -64,7 +64,7 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
   const {
     projects,
     archivedProjects,
-    inactiveScopes,
+    visibility,
     trees,
     sets,
     archiveSets,
@@ -131,7 +131,11 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
     setExpanded((current) => ({ ...current, [id]: true }));
   };
   const openWorktreeSettings = useOpenWorktreeSettings();
-  const catalog = useSidebarOrganizationCatalog(projects, trees, allTasks, sets);
+  const activeTasks = useMemo(
+    () => allTasks.filter(visibility.isTaskActive),
+    [allTasks, visibility],
+  );
+  const catalog = useSidebarOrganizationCatalog(projects, trees, activeTasks, sets);
   const sourceLabels = useMemo(() => sidebarTaskSourceLabels(catalog), [catalog]);
   const placement = useMemo(
     () =>
@@ -184,7 +188,7 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
     }
   };
   const buildGroups = useUnifiedSidebarProjection({
-    inactiveScopes,
+    visibility,
     props,
     projects,
     trees,
@@ -314,6 +318,7 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
                   onHasItemsChange={setHasPinnedTasks}
                   showTitle={false}
                   workspaceTabs={queryTabs}
+                  taskFilter={visibility.isTaskActive}
                   activeWorkspacePath={props.workspacePath}
                   activeWorkspaceIdentity={props.workspaceIdentity}
                   activeTaskId={props.activeTaskId}

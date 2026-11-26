@@ -12,6 +12,41 @@ import { projectSidebarFocus, sidebarTaskSourceLabels } from "./sidebarFocusProj
 import type { SidebarCatalogItem } from "@/hooks/useSidebarOrganization.js";
 import { attachTaskListRowActivity } from "@/v4/taskListRowActivity.js";
 import { sidebarSectionTimeline } from "./sidebarSectionTimeline.js";
+import { createSidebarProjectVisibility } from "./sidebarProjectVisibility.js";
+
+test("lifecycle visibility distinguishes a shared base and combination from another Host", () => {
+  const workspacePath = "/fixture/repo";
+  const base = {
+    id: "base",
+    name: "Base",
+    primaryFolderPath: workspacePath,
+    sourceFolderPaths: [workspacePath],
+  };
+  const combination = { ...base, id: "project-combination:shared", baseProjectId: base.id };
+  const remote = buildRemoteWorkspaceIdentity(workspacePath, { kind: "wsl", distro: "Fixture" });
+  const tasks = [
+    { workspacePath, taskId: "base" },
+    { workspacePath, taskId: "combo", projectCombinationId: combination.id },
+    { workspacePath, workspaceIdentity: remote, taskId: "remote" },
+  ] as LCodeTaskMeta[];
+  for (const [definitions, expected] of [
+    [
+      [{ ...base, archivedAt: 1 }, combination],
+      ["combo", "remote"],
+    ],
+    [
+      [base, { ...combination, sidebarHiddenAt: 1 }],
+      ["base", "remote"],
+    ],
+  ] as const) {
+    const visibility = createSidebarProjectVisibility(definitions, []);
+    assert.equal(visibility.isScopeActive({ workspacePath }), true);
+    assert.deepEqual(
+      tasks.filter(visibility.isTaskActive).map(({ taskId }) => taskId),
+      expected,
+    );
+  }
+});
 
 test("focus inherits container chats once, respects explicit placement and keeps original snapshot", () => {
   const origin = { workspacePath: "/fixture/repo" };
@@ -72,7 +107,18 @@ test("focus inherits container chats once, respects explicit placement and keeps
     snapshot,
     catalog,
     [],
-    new Set([origin.workspacePath]),
+    createSidebarProjectVisibility(
+      [
+        {
+          id: "project",
+          name: "Archived project",
+          primaryFolderPath: origin.workspacePath,
+          sourceFolderPaths: [origin.workspacePath],
+          archivedAt: 1,
+        },
+      ],
+      [],
+    ),
   );
   assert.deepEqual(archived.sections[0]!.entries, [tree]);
   assert.deepEqual(archived.sections[1]!.entries, []);

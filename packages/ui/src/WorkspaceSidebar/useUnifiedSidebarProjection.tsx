@@ -20,7 +20,7 @@ import { scopeKey, projectRef, treeRef, executionSetRef } from "./sidebarReferen
 import { ExecutionSetSidebarRow } from "./ExecutionSetSidebarRow.js";
 import type { UnifiedSidebarTreeProps } from "./UnifiedSidebarTree.js";
 import type { SidebarContentFocus } from "@/lib/sidebarTaskPreferences.js";
-import { projectSidebarFocus } from "./sidebarFocusProjection.js";
+import { projectSidebarFocus, type SidebarFocusVisibility } from "./sidebarFocusProjection.js";
 import { sidebarSectionTimeline } from "./sidebarSectionTimeline.js";
 import { sidebarChildTimeline } from "./sidebarChildTimeline.js";
 import { SidebarFocusEmpty, SidebarSectionEmpty } from "./SidebarFocusEmpty.js";
@@ -28,7 +28,7 @@ import { useSidebarSystemActions } from "./useSidebarSystemActions.js";
 import { SidebarProjectEntry } from "./SidebarProjectEntry.js";
 import type { SidebarExecutionSetsResult } from "@/hooks/useSidebarExecutionSets.js";
 export function useUnifiedSidebarProjection({
-  inactiveScopes,
+  visibility,
   props,
   projects,
   trees,
@@ -50,7 +50,7 @@ export function useUnifiedSidebarProjection({
   activateTab,
   closeTab,
 }: {
-  inactiveScopes: ReadonlySet<string>;
+  visibility: SidebarFocusVisibility;
   props: UnifiedSidebarTreeProps;
   projects: WorkspaceTabState[];
   trees: SidebarWorktreesResult;
@@ -110,16 +110,17 @@ export function useUnifiedSidebarProjection({
   );
   const rootIndex = (ref: SidebarEntryRef) =>
     rootIndexes.get(sidebarEntryKey(ref)) ?? Number.MAX_SAFE_INTEGER;
-  const buildGroups = (tasks: LCodeTaskMeta[]): SidebarTimelineGroup[] => {
+  const buildGroups = (queriedTasks: LCodeTaskMeta[]): SidebarTimelineGroup[] => {
     const groups: SidebarTimelineGroup[] = [];
     const projected = projectSidebarFocus(
       focus,
       organization.snapshot,
       catalog,
-      tasks,
-      inactiveScopes,
+      queriedTasks,
+      visibility,
       sortBy,
     );
+    const { tasks } = projected;
     const unavailable = (ref: SidebarEntryRef, fallback: string) =>
       groups.push(
         unavailableSidebarGroup(

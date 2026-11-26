@@ -76,14 +76,6 @@ test("sidebar direct organization actions", { timeout: 150000 }, async (t) => {
     const beforeRepeat = await snapshot(page);
     assert.equal(beforeRepeat.revision, projectsOnly.revision + 1);
     await moveProject();
-    await page.waitForFunction(
-      () =>
-        globalThis.__sidebarOrganization.calls.filter(
-          ({ method, params }) =>
-            method === "organize" &&
-            params.mutations.some(({ type, kind }) => type === "reorderRoot" && kind === "project"),
-        ).length === 2,
-    );
     assert.deepEqual(await snapshot(page), beforeRepeat);
     await organize(page);
     await menu(page, "撤销整理").click();
@@ -92,6 +84,66 @@ test("sidebar direct organization actions", { timeout: 150000 }, async (t) => {
       beforeRepeat.revision + 1,
     );
     assert.deepEqual((await snapshot(page)).rootOrders, projectsOnly.rootOrders);
+  });
+
+  await t.test("a drop at the existing default order keeps the prior undo", async (subtest) => {
+    const page = await openPage(subtest, "?sorting");
+    await organize(page);
+    await menu(page, "新建分区").click();
+    await dialog(page).getByLabel("分区名称", { exact: true }).fill("保留默认顺序");
+    await button(dialog(page), "确定").click();
+    await dialog(page).waitFor({ state: "detached" });
+    const before = await snapshot(page);
+    assert.deepEqual(before.rootOrders, []);
+    await button(page, "网站项目").dragTo(button(page, "远程服务"), {
+      targetPosition: { x: 10, y: 3 },
+    });
+    assert.deepEqual(await snapshot(page), before);
+    await organize(page);
+    await menu(page, "撤销整理").click();
+    await page.waitForFunction(
+      () => globalThis.__sidebarOrganization.snapshot().sections.length === 0,
+    );
+  });
+
+  await t.test("dropping a root project on itself leaves the order unchanged", async (subtest) => {
+    const page = await openPage(subtest, "?sorting");
+    const remote = button(page, "远程服务");
+    await remote.dragTo(button(page, "网站项目"), { targetPosition: { x: 10, y: 3 } });
+    await page.waitForFunction(() =>
+      globalThis.__sidebarOrganization.snapshot().rootOrders.some(({ kind }) => kind === "project"),
+    );
+    const before = await snapshot(page);
+    await remote.dragTo(remote, {
+      sourcePosition: { x: 70, y: 10 },
+      targetPosition: { x: 10, y: 3 },
+    });
+    assert.deepEqual(await snapshot(page), before);
+    await organize(page);
+    await menu(page, "撤销整理").click();
+    await page.waitForFunction(() =>
+      globalThis.__sidebarOrganization
+        .snapshot()
+        .rootOrders.every(({ kind }) => kind !== "project"),
+    );
+  });
+
+  await t.test("a project row cannot pull a worktree out of its section", async (subtest) => {
+    const page = await openPage(subtest);
+    await organize(page);
+    await menu(page, "新建分区").click();
+    await dialog(page).getByLabel("分区名称", { exact: true }).fill("工作树保留分区");
+    await button(dialog(page), "确定").click();
+    await dialog(page).waitFor({ state: "detached" });
+    const sectionId = (await snapshot(page)).sections[0].id;
+    const tree = page.locator('[data-binding-id="tree-a"]');
+    await tree.dragTo(page.locator(`[data-sidebar-section=${JSON.stringify(sectionId)}]`));
+    await page.waitForFunction(
+      () => globalThis.__sidebarOrganization.snapshot().sections[0].entries.length === 1,
+    );
+    const before = await snapshot(page);
+    await tree.dragTo(button(page, "网站项目"), { targetPosition: { x: 10, y: 3 } });
+    assert.deepEqual(await snapshot(page), before);
   });
 
   await t.test(

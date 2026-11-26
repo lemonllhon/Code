@@ -12,7 +12,13 @@ import { useTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceTab, type WorkspaceTabState } from "@/store/tabStore.js";
 import { buildWorkspaceProjectMenuTabs } from "@/workspaceProjectMenu.js";
 import { isWorktreeSidebarWorkspace } from "@/lib/worktreeSidebar.js";
-import { scopeKey, projectRef } from "@/WorkspaceSidebar/sidebarReferences.js";
+import {
+  executionSetRef,
+  projectRef,
+  scopeKey,
+  treeRef,
+} from "@/WorkspaceSidebar/sidebarReferences.js";
+import { createSidebarProjectVisibility } from "@/WorkspaceSidebar/sidebarProjectVisibility.js";
 import { isSameWorkspaceTab } from "@/store/tabWorkspaceIdentity.js";
 export function useUnifiedSidebarSources() {
   const organization = useSidebarOrganization()!;
@@ -61,28 +67,18 @@ export function useUnifiedSidebarSources() {
       ),
     [settings],
   );
-  const { inactiveScopes, inactiveProjectIds } = useMemo(() => {
-    const active = new Set<string>();
-    const inactive = new Set<string>();
-    const inactiveProjectIds = new Set<string>();
-    const definitions: readonly ProjectDefinition[] =
-      settings?.projectDefinitions?.projects ?? settings?.localProjects ?? [];
-    for (const project of definitions) {
-      const scope = project.workspaceIdentity?.trim() || project.primaryFolderPath;
-      if (project.archivedAt || project.sidebarHiddenAt) {
-        inactive.add(scope);
-        inactiveProjectIds.add(project.id);
-      } else active.add(scope);
-    }
-    return {
-      inactiveScopes: new Set([...inactive].filter((scope) => !active.has(scope))),
-      inactiveProjectIds,
-    };
-  }, [settings]);
+  const visibility = useMemo(
+    () =>
+      createSidebarProjectVisibility(
+        settings?.projectDefinitions?.projects ?? settings?.localProjects ?? [],
+        allTrees.entries,
+      ),
+    [settings, allTrees.entries],
+  );
   // 中文依据：catalog effect 会发布投影；过滤数组必须随事实变化才换引用，避免发布→重渲染循环。
   const activeTreeEntries = useMemo(
-    () => allTrees.entries.filter((entry) => !inactiveScopes.has(scopeKey(entry.origin))),
-    [allTrees.entries, inactiveScopes],
+    () => allTrees.entries.filter((entry) => visibility.isEntryActive(treeRef(entry))),
+    [allTrees.entries, visibility],
   );
   const trees = {
     ...allTrees,
@@ -115,8 +111,8 @@ export function useUnifiedSidebarSources() {
       void organization.run([{ type: "forget", entries: confirmed }], { reconcile: true });
   }, [trees.deletedReferences, archiveSets.deletedReferences, organization]);
   const activeSetEntries = useMemo(
-    () => archiveSets.entries.filter((entry) => !inactiveScopes.has(scopeKey(entry.origin))),
-    [archiveSets.entries, inactiveScopes],
+    () => archiveSets.entries.filter((entry) => visibility.isEntryActive(executionSetRef(entry))),
+    [archiveSets.entries, visibility],
   );
   const sets = {
     ...archiveSets,
@@ -127,28 +123,19 @@ export function useUnifiedSidebarSources() {
     () =>
       queryTabs.filter(
         (tab) =>
-          !inactiveScopes.has(scopeKey(tab)) &&
-          !allTrees.entries.some(
-            (entry) =>
-              inactiveScopes.has(scopeKey(entry.origin)) &&
-              isWorktreeSidebarWorkspace(tab, [entry.binding]),
-          ),
+          visibility.isScopeActive(tab) &&
+          !isWorktreeSidebarWorkspace(tab, visibility.inactiveBindings),
       ),
-    [queryTabs, allTrees.entries, inactiveScopes],
+    [queryTabs, visibility],
   );
   const activeProjects = useMemo(
-    () =>
-      projects.filter((tab) =>
-        tab.localProjectId
-          ? !inactiveProjectIds.has(tab.localProjectId)
-          : !inactiveScopes.has(scopeKey(tab)),
-      ),
-    [projects, inactiveProjectIds, inactiveScopes],
+    () => projects.filter((tab) => visibility.isEntryActive(projectRef(tab))),
+    [projects, visibility],
   );
   return {
     projects: activeProjects,
     archivedProjects,
-    inactiveScopes,
+    visibility,
     trees,
     sets,
     archiveSets,
