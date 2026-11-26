@@ -390,6 +390,7 @@ nul
 !/packages/web/test/sidebar-section-dialogs.test.mjs
 !/packages/web/test/sidebar-creation-recovery.test.mjs
 !/packages/web/test/sidebar-operation-outcomes.test.mjs
+!/packages/web/test/sidebar-direct-actions.test.mjs
 !/packages/web/test/fixtures/sidebar-organization.html
 !/packages/web/test/fixtures/sidebar-organization.tsx
 !/packages/web/test/fixtures/worktree-sidebar-menu-service.ts

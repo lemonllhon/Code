@@ -53,9 +53,11 @@ export interface SidebarProjectEditorTarget {
   label: string;
 }
 type SubmissionOutcome = "applied" | "conflict" | "failed" | "unconfirmed" | "blocked";
-interface SubmissionOptions {
-  undoable?: boolean;
+interface RunOptions {
   reconcile?: boolean;
+  onApplied?: () => void;
+}
+interface SubmissionOptions extends RunOptions {
   dialog?: SidebarOrganizationDialog;
   defaultTargetEdited?: boolean;
 }
@@ -65,12 +67,7 @@ interface OrganizationContext {
   writable: boolean;
   pending: boolean;
   error: string | null;
-  run(
-    mutations: SidebarMutation[],
-    undoable?: boolean,
-    reconcile?: boolean,
-    expectedRevision?: number,
-  ): Promise<boolean>;
+  run(mutations: SidebarMutation[], options?: RunOptions): Promise<boolean>;
   submit(
     request: SidebarOrganizationRequest,
     options?: SubmissionOptions,
@@ -192,7 +189,7 @@ export function SidebarOrganizationProvider({
   const submit = useCallback(
     async (
       request: SidebarOrganizationRequest,
-      { undoable = true, reconcile = false, dialog, defaultTargetEdited }: SubmissionOptions = {},
+      { reconcile = false, dialog, defaultTargetEdited, onApplied }: SubmissionOptions = {},
     ): Promise<SubmissionOutcome> => {
       const current = store.getState();
       if (!service || !current.ready || current.pending || current.error) return "blocked";
@@ -202,6 +199,8 @@ export function SidebarOrganizationProvider({
       if (dialog && !resuming && request.expectedRevision !== current.snapshot.revision)
         return "conflict";
       const base = resuming ? previous.base : current.snapshot;
+      // 直接操作可能还要更新本端偏好。确认时延续原请求的完成动作，避免要求用户重新选择。
+      const complete = resuming ? previous.onApplied : onApplied;
       store.setState({ pending: true });
       const { expectedRevision: baseRevision, mutations } = request;
       try {
@@ -246,8 +245,12 @@ export function SidebarOrganizationProvider({
                 !snapshotRead ||
                 snapshot.revision !== baseRevision)
             ) {
-              store.setState({ unconfirmed: { dialog, request, base, defaultTargetEdited } });
+              store.setState({
+                unconfirmed: { dialog, request, base, defaultTargetEdited, onApplied: complete },
+              });
               if (dialog.type === "undo") toast(textRef.current("undoUnconfirmed"));
+              if (dialog.type === "confirmPreviousSubmission")
+                toast(textRef.current("actionUnconfirmed"));
               return "unconfirmed";
             }
             if (resuming) store.setState({ unconfirmed: null });
@@ -271,7 +274,7 @@ export function SidebarOrganizationProvider({
         // 原地移动保持版本和现有撤销。回执若带回更晚的快照，本操作的反向草稿不能覆盖并发修改。
         if (dialog?.type === "undo") setInverse(null);
         else if (
-          undoable &&
+          !reconcile &&
           base.revision === baseRevision &&
           appliedRevision === baseRevision + 1 &&
           appliedRevision === store.getState().snapshot.revision
@@ -280,6 +283,7 @@ export function SidebarOrganizationProvider({
             revision: appliedRevision,
             mutations: invertSidebarMutations(base, mutations),
           });
+        complete?.();
         return "applied";
       } finally {
         store.setState({ pending: false });
@@ -288,17 +292,16 @@ export function SidebarOrganizationProvider({
     [service, store],
   );
   const run = useCallback(
-    async (
-      mutations: SidebarMutation[],
-      undoable = true,
-      reconcile = false,
-      expectedRevision?: number,
-    ) => {
-      const { snapshot } = store.getState();
+    async (mutations: SidebarMutation[], { reconcile = false, onApplied }: RunOptions = {}) => {
+      const { snapshot, unconfirmed } = store.getState();
+      if (!reconcile && unconfirmed) {
+        showDialog(unconfirmed.dialog);
+        return false;
+      }
       const result = await submit(
         {
           operationId: crypto.randomUUID(),
-          expectedRevision: expectedRevision ?? snapshot.revision,
+          expectedRevision: snapshot.revision,
           mutations: mutations.map((mutation) =>
             mutation.type === "move"
               ? {
@@ -312,11 +315,15 @@ export function SidebarOrganizationProvider({
               : mutation,
           ),
         },
-        { undoable, reconcile },
+        {
+          reconcile,
+          onApplied,
+          dialog: reconcile ? undefined : { type: "confirmPreviousSubmission" },
+        },
       );
       return result === "applied";
     },
-    [store, submit],
+    [showDialog, store, submit],
   );
   const value: OrganizationContext = {
     isDesktop,

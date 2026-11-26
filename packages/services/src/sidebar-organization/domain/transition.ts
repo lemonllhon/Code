@@ -33,6 +33,15 @@ export function assertUniquePlacements(state: SidebarOrganization) {
     }
   }
 }
+
+function organizationContent(snapshot: SidebarOrganization): string {
+  // 各类型独立展示；稳定排序只消除类型间的排列差异，保留同类型内的实际顺序。
+  return JSON.stringify({
+    ...snapshot,
+    rootOrders: snapshot.rootOrders.toSorted((a, b) => a.kind.localeCompare(b.kind)),
+  });
+}
+
 export function applySidebarMutations(
   snapshot: SidebarOrganization,
   mutations: SidebarMutation[],
@@ -160,7 +169,7 @@ export function applySidebarMutations(
   const validated = sidebarOrganizationSchema.parse(next);
   assertUniquePlacements(validated);
   // 仓储已按同一 schema 读取原快照。整笔内容与顺序一致时只登记回执，避免原位拖放覆盖上一次撤销。
-  if (JSON.stringify(validated) === JSON.stringify(snapshot)) return snapshot;
+  if (organizationContent(validated) === organizationContent(snapshot)) return snapshot;
   validated.revision = sidebarOrganizationSchema.shape.revision.parse(validated.revision + 1);
   return validated;
 }

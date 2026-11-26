@@ -116,11 +116,9 @@ export function WorkspaceArchivedTasksFlatSection({
       <DeleteAllArchivedTasksButton
         onDeletionCompleted={(targets) => {
           if (targets.length)
-            void organization?.run(
-              [{ type: "forget", entries: targets.map(taskSidebarRef) }],
-              false,
-              true,
-            );
+            void organization?.run([{ type: "forget", entries: targets.map(taskSidebarRef) }], {
+              reconcile: true,
+            });
         }}
         onActionChange={onDeleteActionChange}
         visibleTasks={classifiedItems}
@@ -204,11 +202,9 @@ export function WorkspaceArchivedTasksFlatSection({
                 workspaceIdentity: task.workspaceIdentity,
                 taskId: task.taskId,
               });
-              void organization?.run(
-                [{ type: "forget", entries: [taskSidebarRef(task)] }],
-                false,
-                true,
-              );
+              void organization?.run([{ type: "forget", entries: [taskSidebarRef(task)] }], {
+                reconcile: true,
+              });
             } catch (error) {
               logger.error("[WorkspaceArchivedTasksFlatSection] delete failed", error);
             } finally {

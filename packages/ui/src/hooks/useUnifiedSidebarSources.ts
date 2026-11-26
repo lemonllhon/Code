@@ -112,7 +112,7 @@ export function useUnifiedSidebarSources() {
         ),
     );
     if (confirmed.length)
-      void organization.run([{ type: "forget", entries: confirmed }], false, true);
+      void organization.run([{ type: "forget", entries: confirmed }], { reconcile: true });
   }, [trees.deletedReferences, archiveSets.deletedReferences, organization]);
   const activeSetEntries = useMemo(
     () => archiveSets.entries.filter((entry) => !inactiveScopes.has(scopeKey(entry.origin))),

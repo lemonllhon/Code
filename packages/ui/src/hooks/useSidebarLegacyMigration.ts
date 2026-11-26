@@ -126,7 +126,7 @@ export function useSidebarLegacyMigration(
           logger.debug("[SidebarOrganization] legacy source remains pending", { error });
         }
       }
-      if (active && mutations.length) await run(mutations, false, true);
+      if (active && mutations.length) await run(mutations, { reconcile: true });
     })();
     return () => {
       active = false;

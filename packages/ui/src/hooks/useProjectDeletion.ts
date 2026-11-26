@@ -188,8 +188,7 @@ export function useProjectDeletion(
               ],
             },
           ],
-          false,
-          true,
+          { reconcile: true },
         );
       invalidateTaskQueryCacheByScopes([scope]);
       if (!combinationId)

@@ -257,6 +257,10 @@ const labels = {
     "撤销结果待确认。请在整理菜单中确认上次提交。",
     "The undo result is still unconfirmed. Check the previous submission in the organize menu.",
   ],
+  actionUnconfirmed: [
+    "整理结果待确认。请在整理菜单中确认上次提交。",
+    "The organization result is still unconfirmed. Check the previous submission in the organize menu.",
+  ],
   projects: ["项目", "Projects"],
   worktrees: ["工作树", "Worktrees"],
   chats: ["会话", "Chats"],

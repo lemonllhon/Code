@@ -10,7 +10,7 @@ import {
 import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
 import { useSidebarText } from "./sidebarText.js";
 
-export function SidebarUndoConfirmation() {
+export function SidebarSubmissionConfirmation() {
   const organization = useSidebarOrganization();
   const text = useSidebarText();
   const recovery = organization?.unconfirmed;
@@ -33,7 +33,9 @@ export function SidebarUndoConfirmation() {
         showCloseButton={!organization.pending}
       >
         <DialogHeader>
-          <DialogTitle>{text("undo")}</DialogTitle>
+          <DialogTitle>
+            {text(recovery.dialog.type === "undo" ? "undo" : "confirmPreviousSubmission")}
+          </DialogTitle>
           <DialogDescription>{text("submissionUnconfirmed")}</DialogDescription>
         </DialogHeader>
         <DialogFooter>

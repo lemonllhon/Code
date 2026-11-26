@@ -80,20 +80,12 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
     setExpanded,
     setExpandedFor,
     sortBy,
-    setSortBy: setSortPreference,
+    setSortBy,
     dates,
     setDates,
     focus,
     setFocus,
   } = useSidebarTreePreferences();
-  const setSortBy = (value: "created" | "updated") => {
-    // 中文依据：子会话拖动已写入组织顺序，显式时间选择须先由同一 owner 清除，再更新本端偏好。
-    if (organization.snapshot.rootOrders.some((ref) => ref.kind === "task")) {
-      void organization.run([{ type: "reorderRoot", kind: "task", entries: [] }]).then((ok) => {
-        if (ok) setSortPreference(value);
-      });
-    } else setSortPreference(value);
-  };
   const [allTasks, setAllTasks] = useState<LCodeTaskMeta[]>([]);
   const [hasPinnedTasks, setHasPinnedTasks] = useState(false);
   const [limits, setLimits] = useState<Record<string, number>>({});

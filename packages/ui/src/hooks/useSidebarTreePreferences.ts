@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSidebarOrganization } from "./useSidebarOrganization.js";
 import { readSidebarPurposeSectionPreferences } from "@/lib/sidebarPurposeSectionPreferences.js";
 import { readGroupedTaskCollapsedGroupIds } from "@/lib/groupedTaskExpansionPreference.js";
 import {
@@ -28,6 +29,7 @@ function readExpansion(): Record<string, boolean> {
   }
 }
 export function useSidebarTreePreferences() {
+  const organization = useSidebarOrganization()!;
   const [expanded, setExpanded] = useState(readExpansion);
   const isOpen = (id: string) => expanded[id] ?? id !== "archived";
   const toggle = (id: string) =>
@@ -48,7 +50,20 @@ export function useSidebarTreePreferences() {
       /* 展开偏好不影响 owner 的组织事务。 */
     }
   }, [expanded]);
-  const [sortBy, setSortBy] = useState(() => readSidebarTaskPreferences().sortBy);
+  const [sortBy, setSortPreference] = useState(() => readSidebarTaskPreferences().sortBy);
+  const setSortBy = (value: "created" | "updated") => {
+    if (organization.pending) return;
+    if (organization.unconfirmed) {
+      organization.showDialog(organization.unconfirmed.dialog);
+      return;
+    }
+    // 手动会话顺序由 Host 保存。确认清除后再写入本端时间偏好，重试沿用原选择。
+    if (organization.snapshot.rootOrders.some((ref) => ref.kind === "task")) {
+      void organization.run([{ type: "reorderRoot", kind: "task", entries: [] }], {
+        onApplied: () => setSortPreference(value),
+      });
+    } else setSortPreference(value);
+  };
   const [dates, setDates] = useState(
     () => readSidebarTaskPreferences().organizeBy === "chronological",
   );

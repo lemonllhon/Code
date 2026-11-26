@@ -7,7 +7,17 @@ import {
 } from "@lcode/shared";
 
 export type SidebarOrganizationDialog = {
-  type: "create" | "edit" | "rename" | "move" | "add" | "split" | "dissolve" | "target" | "undo";
+  type:
+    | "create"
+    | "edit"
+    | "rename"
+    | "move"
+    | "add"
+    | "split"
+    | "dissolve"
+    | "target"
+    | "undo"
+    | "confirmPreviousSubmission";
   purpose?: "manage" | "create";
   sectionId?: string;
   entries?: SidebarEntryRef[];
@@ -18,6 +28,7 @@ export interface SidebarUnconfirmedSubmission {
   request: SidebarOrganizationRequest;
   base: SidebarOrganization;
   defaultTargetEdited?: boolean;
+  onApplied?: () => void;
 }
 
 export function createSidebarOrganizationStore() {
