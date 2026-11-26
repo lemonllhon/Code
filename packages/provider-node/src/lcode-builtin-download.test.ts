@@ -12,6 +12,78 @@ const config = {
   data: { configs: { builtin_provider_config_json: "https://fixture.invalid/release" } },
 };
 
+function accountRule(accountType: string, suffix: string, mode: string) {
+  return {
+    providerId: `account:${accountType}-${suffix}`,
+    config: {
+      group: `${accountType}-family`,
+      access: { type: "zhipu-account", accountType, mode },
+    },
+  };
+}
+
+async function downloadFixtureRules(providerRules: ReturnType<typeof accountRule>[]) {
+  const release = {
+    schemaVersion: 1,
+    revision: 48,
+    config: {
+      providerConfigRules: { templateRules: [], providerRules },
+      modelConfigRules: {
+        modelRules: [],
+        modelApiRules: [],
+        providerSiteRules: [],
+        templateModelRules: [],
+        builtinProviderModelRules: providerRules.map(({ providerId }) => ({
+          providerId,
+          modelId: "fixture-model",
+          config: { enabled: true },
+        })),
+      },
+    },
+  };
+  return downloadLCodeBuiltinRelease({
+    endpointOrigin: "https://fixture.invalid",
+    platform: "windows-x86_64",
+    appVersion: "0.0.0-fixture",
+    request: async (url) =>
+      Response.json(new URL(url).pathname === "/api/v1/client/configs" ? config : release),
+  });
+}
+
+test("a built-in release still applies supported accounts when it includes retired slots", async () => {
+  const active = accountRule("zai", "start-plan", "start-plan");
+  const obsolete = ["zai", "bigmodel"].flatMap((family) => [
+    accountRule(family, "offpeak-idle-plan", "off-peak"),
+    accountRule(family, "highspeed-card", "highspeed"),
+  ]);
+  const result = await downloadFixtureRules([active, ...obsolete]);
+  assert.ok(result);
+  assert.equal(result.revision, 48);
+  assert.equal(result.config.providers.has(active.providerId), true);
+  assert.ok(obsolete.every(({ providerId }) => !result.config.providers.has(providerId)));
+  const modelRules = result.config.modelConfigRules.toLCodeBuiltinJSON().builtinProviderModelRules;
+  assert.deepEqual(
+    modelRules.map(({ providerId }) => providerId),
+    [active.providerId],
+  );
+});
+
+test("an unsupported mode must still reject a non-retired or mismatched provider", async () => {
+  for (const rule of [
+    accountRule("zai", "start-plan", "off-peak"),
+    accountRule("zai", "offpeak-idle-plan", "highspeed"),
+    accountRule("zai", "new-provider", "unexpected"),
+  ]) {
+    await assert.rejects(downloadFixtureRules([rule]), (error: unknown) => {
+      assert.equal(
+        describeProviderProvisioningFailure("provider-runtime", error).download?.schemaSection,
+        "provider-rules",
+      );
+      return true;
+    });
+  }
+});
+
 const cases = [
   {
     name: "控制面 HTTP",
