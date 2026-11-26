@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isProjectCombinationId } from "./localProjects.js";
 
 const id = z.string().trim().min(1).max(4096);
+export const SIDEBAR_SECTION_LIMIT = 500;
 export const sidebarWorkspaceRefSchema = z.strictObject({
   workspacePath: z.string().trim().min(1).max(32768),
   workspaceIdentity: z.string().trim().min(1).max(32768).optional(),
@@ -28,7 +29,7 @@ export type SidebarSection = z.infer<typeof sidebarSectionSchema>;
 export const sidebarOrganizationSchema = z.strictObject({
   version: z.union([z.literal(1), z.literal(2)]),
   revision: z.number().int().nonnegative(),
-  sections: z.array(sidebarSectionSchema).max(500),
+  sections: z.array(sidebarSectionSchema).max(SIDEBAR_SECTION_LIMIT),
   rootOrders: z.array(sidebarEntryRefSchema).max(10000).default([]),
   importedSources: z.array(id),
 });
@@ -75,7 +76,7 @@ export const sidebarMutationSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("import"),
     source: id,
-    sections: z.array(sidebarSectionSchema).max(500),
+    sections: z.array(sidebarSectionSchema).max(SIDEBAR_SECTION_LIMIT),
   }),
 ]);
 export type SidebarMutation = z.infer<typeof sidebarMutationSchema>;
@@ -95,6 +96,11 @@ export const sidebarOrganizationResultSchema = z.discriminatedUnion("status", [
     status: z.literal("applied"),
   }),
   z.strictObject({ status: z.literal("conflict"), snapshot: sidebarOrganizationSchema }),
+  z.strictObject({
+    status: z.literal("rejected"),
+    reason: z.literal("section-limit"),
+    snapshot: sidebarOrganizationSchema,
+  }),
 ]);
 export type SidebarOrganizationResult = z.infer<typeof sidebarOrganizationResultSchema>;
 

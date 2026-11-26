@@ -132,10 +132,7 @@ export function SidebarOrganizationProvider({
     (value: SidebarOrganizationDialog | null, expected?: SidebarOrganizationDialog) => {
       const { unconfirmed } = store.getState();
       // 关闭视图不丢弃仍可能落盘的请求。再次进入分区写入入口时优先恢复这份草稿。
-      const next =
-        value && unconfirmed && ["create", "edit", "rename", "split"].includes(value.type)
-          ? unconfirmed.dialog
-          : value;
+      const next = value && unconfirmed && value.type !== "target" ? unconfirmed.dialog : value;
       setDialog((current) => (expected === undefined || current === expected ? next : current));
     },
     [store],
@@ -245,15 +242,14 @@ export function SidebarOrganizationProvider({
           ) {
             if (
               dialog &&
-              (resuming ||
-                freshSectionId ||
-                !(error instanceof SidebarOrganizationReceiptMissingError) ||
+              (!(error instanceof SidebarOrganizationReceiptMissingError) ||
                 !snapshotRead ||
                 snapshot.revision !== baseRevision)
             ) {
               store.setState({ unconfirmed: { dialog, request, base, defaultTargetEdited } });
               return "unconfirmed";
             }
+            if (resuming) store.setState({ unconfirmed: null });
             toast(textRef.current("failed"), { variant: "warning" });
             if (dialog) return "failed";
             return "unconfirmed";
@@ -261,6 +257,10 @@ export function SidebarOrganizationProvider({
           result = { status: "applied", appliedRevision: baseRevision + 1, snapshot };
         }
         if (resuming) store.setState({ unconfirmed: null });
+        if (result.status === "rejected") {
+          toast(textRef.current("sectionLimitReached"), { variant: "warning" });
+          return "failed";
+        }
         if (result.status === "conflict") {
           toast(textRef.current("conflict"));
           setInverse(null);

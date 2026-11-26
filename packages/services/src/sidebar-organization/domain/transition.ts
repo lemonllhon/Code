@@ -1,9 +1,16 @@
 import {
+  SIDEBAR_SECTION_LIMIT,
   sidebarEntryKey,
   sidebarOrganizationSchema,
   type SidebarMutation,
   type SidebarOrganization,
 } from "@lcode/shared";
+
+export class SidebarSectionLimitError extends Error {
+  constructor() {
+    super(`Sidebar organization exceeds ${SIDEBAR_SECTION_LIMIT} sections`);
+  }
+}
 
 export function assertUniquePlacements(state: SidebarOrganization) {
   const sectionIds = new Set<string>();
@@ -161,6 +168,8 @@ export function applySidebarMutations(
     next.rootOrders.some((entry) => entry.kind === "executionSet")
   )
     next.version = 2;
+  // 容量按原子批次的最终结果判断，避免把有明确结果的拒绝误当成回执丢失。
+  if (next.sections.length > SIDEBAR_SECTION_LIMIT) throw new SidebarSectionLimitError();
   const validated = sidebarOrganizationSchema.parse(next);
   assertUniquePlacements(validated);
   return validated;

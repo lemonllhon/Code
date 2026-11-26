@@ -1,4 +1,5 @@
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { SIDEBAR_SECTION_LIMIT } from "@lcode/shared";
 const labels = {
   removeProjectFromSidebar: ["从侧边栏移除", "Remove from sidebar"],
   archiveProject: ["归档项目", "Archive project"],
@@ -202,6 +203,10 @@ const labels = {
   ],
   confirmPreviousSubmission: ["确认上次提交", "Confirm previous submission"],
   closeSubmission: ["关闭", "Close"],
+  sectionLimitReached: [
+    `已达到 ${SIDEBAR_SECTION_LIMIT} 个分区的上限。`,
+    `The limit of ${SIDEBAR_SECTION_LIMIT} sections has been reached.`,
+  ],
   alreadyInSection: ["已在目标分区", "Already in destination"],
   split: ["拆分分区…", "Split section…"],
   dissolve: ["解散分区…", "Dissolve section…"],

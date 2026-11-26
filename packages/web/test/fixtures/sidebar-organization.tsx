@@ -11,7 +11,10 @@ import {
   type AppSettings,
 } from "@lcode/shared";
 import type { IServiceAccessor, WorktreeBinding, LCodeTaskListQuery } from "@lcode/services";
-import { applySidebarMutations } from "../../../services/src/sidebar-organization/domain/transition.js";
+import {
+  applySidebarMutations,
+  SidebarSectionLimitError,
+} from "../../../services/src/sidebar-organization/domain/transition.js";
 import { WorkspaceSidebar } from "@/WorkspaceSidebar.js";
 import { ServiceProvider } from "@/hooks/useServices.js";
 import { PlatformProvider } from "@/hooks/usePlatform.js";
@@ -211,7 +214,16 @@ const services = {
       if (appliedRevision === undefined) {
         if (input.expectedRevision !== snapshot.revision)
           return { status: "conflict", snapshot: structuredClone(snapshot) };
-        snapshot = applySidebarMutations(snapshot, input.mutations);
+        try {
+          snapshot = applySidebarMutations(snapshot, input.mutations);
+        } catch (error) {
+          if (!(error instanceof SidebarSectionLimitError)) throw error;
+          return {
+            status: "rejected",
+            reason: "section-limit",
+            snapshot: structuredClone(snapshot),
+          };
+        }
         appliedRevision = snapshot.revision;
         organizationReceipts.set(key, appliedRevision);
         if (advanceAfterCommit) {

@@ -8,6 +8,7 @@
 
 apply 在跨进程锁内读取文件，先校验 operationId，再比较 revision，原子写入结构和去重记录。
 同一 operationId 携带不同内容会拒绝。冲突返回当前快照。所有 mutation 同时成功或均不生效。
+批次完成后分区数超过上限时，apply 返回 `rejected`、`section-limit` 原因与未变更的快照，拒绝不写入操作记录。
 getOperationReceipt 只读查询原请求的持久化记录，返回 { appliedRevision, snapshot } 或 null。
 查询与重复 apply 都使用完整请求指纹。appliedRevision 是该操作提交时的版本，snapshot 是读取时的最新快照。
 只包含返回自然位置与改名的批次在名称和位置都相同时保留原 revision，同时保存可重放的操作记录。

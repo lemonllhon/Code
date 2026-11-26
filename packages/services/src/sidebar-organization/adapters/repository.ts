@@ -8,7 +8,11 @@ import {
   type SidebarOrganizationReceipt,
   type SidebarOrganizationRequest,
 } from "@lcode/shared";
-import { assertUniquePlacements, applySidebarMutations } from "../domain/transition.js";
+import {
+  assertUniquePlacements,
+  applySidebarMutations,
+  SidebarSectionLimitError,
+} from "../domain/transition.js";
 
 const fileSchema = z.strictObject({
   snapshot: sidebarOrganizationSchema,
@@ -59,7 +63,17 @@ export function createOrganizationRepository(path: string) {
         if (previous) return { status: "applied" as const, ...previous };
         if (file.snapshot.revision !== request.expectedRevision)
           return { status: "conflict" as const, snapshot: file.snapshot };
-        const snapshot = applySidebarMutations(file.snapshot, request.mutations);
+        let snapshot: SidebarOrganization;
+        try {
+          snapshot = applySidebarMutations(file.snapshot, request.mutations);
+        } catch (error) {
+          if (!(error instanceof SidebarSectionLimitError)) throw error;
+          return {
+            status: "rejected" as const,
+            reason: "section-limit" as const,
+            snapshot: file.snapshot,
+          };
+        }
         const operations = {
           ...file.operations,
           [request.operationId]: { fingerprint, revision: snapshot.revision },

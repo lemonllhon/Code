@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
-import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { test } from "node:test";
+import { readFile, writeFile } from "node:fs/promises";
 import { sidebarEntryKey, type SidebarEntryRef } from "@lcode/shared";
 import { createSidebarOrganizationService } from "./node.js";
+import { fixture } from "./testFixture.js";
 
 const local: SidebarEntryRef = { kind: "project", workspacePath: "/project" };
 const remote: SidebarEntryRef = {
@@ -104,12 +103,6 @@ test("section edit atomically moves full members and invalidates moved default t
   assert.deepEqual(await service.getSnapshot(), before);
 });
 
-async function fixture(t: TestContext) {
-  const dir = await mkdtemp(join(tmpdir(), "lcode-sidebar-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const path = join(dir, "organization.json");
-  return { path, service: createSidebarOrganizationService(path) };
-}
 test("mixed placement preserves source identity and moves only explicit references", async (t) => {
   const { service } = await fixture(t);
   await service.apply({

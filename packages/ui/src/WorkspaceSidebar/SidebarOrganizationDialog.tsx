@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { Check, Hash, Plus, Search } from "lucide-react";
-import { sidebarEntryKey, type SidebarEntryRef, type SidebarMutation } from "@lcode/shared";
+import {
+  SIDEBAR_SECTION_LIMIT,
+  sidebarEntryKey,
+  type SidebarEntryRef,
+  type SidebarMutation,
+} from "@lcode/shared";
 import {
   Dialog,
   DialogBody,
@@ -37,8 +42,10 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
   const organization = useSidebarOrganization()!;
   const dialog = organization.dialog!;
   const text = useSidebarText();
-  const section = organization.snapshot.sections.find((item) => item.id === dialog.sectionId);
   const recovery = organization.unconfirmed?.dialog === dialog ? organization.unconfirmed : null;
+  const viewSnapshot = recovery?.base ?? organization.snapshot;
+  const { sections } = viewSnapshot;
+  const section = sections.find((item) => item.id === dialog.sectionId);
   const savedCreation = recovery?.request.mutations.find((mutation) => mutation.type === "create");
   const savedRename = recovery?.request.mutations.find((mutation) => mutation.type === "rename");
   const savedMove = recovery?.request.mutations.find((mutation) => mutation.type === "move");
@@ -48,7 +55,7 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
       (dialog.type === "rename" ? (section?.title ?? "") : ""),
   );
   const [query, setQuery] = useState("");
-  const [target, setTarget] = useState("");
+  const [target, setTarget] = useState(savedMove ? (savedMove.sectionId ?? "natural") : "");
   const [entries, setEntries] = useState<SidebarEntryRef[]>(
     savedMove?.entries ?? dialog.entries ?? [],
   );
@@ -56,7 +63,8 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
   const editingTitle = dialog.type === "rename";
   const needsTitle = creating || editingTitle;
   const trimmedTitle = title.trim();
-  const freezeDraft = needsTitle && (organization.pending || Boolean(recovery));
+  const freezeDraft = dialog.type !== "target" && (organization.pending || Boolean(recovery));
+  const atCapacity = creating && !recovery && sections.length >= SIDEBAR_SECTION_LIMIT;
   const chooseEntries = ["create", "add", "split", "target"].includes(dialog.type);
   const moving = dialog.type === "move";
   const assigningSection = moving || dialog.type === "add";
@@ -71,17 +79,17 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
   const toNaturalPlacement = moving && target === "natural";
   const destination = toNaturalPlacement
     ? undefined
-    : (section ?? organization.snapshot.sections.find((item) => item.id === target));
+    : (section ?? sections.find((item) => item.id === target));
   const allowed = new Set((assigningSection ? destination : section)?.entries.map(sidebarEntryKey));
   const placement = new Map(
-    organization.snapshot.sections.flatMap((group) =>
+    sections.flatMap((group) =>
       group.entries.map((entry) => [sidebarEntryKey(entry), group] as const),
     ),
   );
   // 必须先从完整选择归并父子，再按目标过滤；否则已在目标的父容器会先被滤掉，导致自然会话被拆出。
   const moveEntries =
     assigningSection || creating
-      ? normalizeSidebarMoveSelection(entries, organization.snapshot, organization.catalog)
+      ? normalizeSidebarMoveSelection(entries, viewSnapshot, organization.catalog)
       : entries;
   const moveOrigins = new Set(
     moving ? moveEntries.map((entry) => placement.get(sidebarEntryKey(entry))?.id) : [],
@@ -135,6 +143,7 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
   };
   const validDraft =
     !conflict &&
+    !atCapacity &&
     !splitChanged &&
     !invalidTarget &&
     (!dialog.sectionId || Boolean(section)) &&
@@ -187,30 +196,24 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
         sectionId: destination?.id ?? null,
       });
     // 快速整理框也从打开时的版本提交，避免在其它窗口移动成员后静默采用新位置。
-    const ok = needsTitle
-      ? (await organization.submit(
-          { operationId: crypto.randomUUID(), expectedRevision: baseRevision, mutations },
-          { dialog },
-        )) === "applied"
-      : await organization.run(mutations, true, false, baseRevision);
-    if (ok) finish(sectionCreated);
+    const outcome = await organization.submit(
+      { operationId: crypto.randomUUID(), expectedRevision: baseRevision, mutations },
+      { dialog },
+    );
+    if (outcome === "applied") finish(sectionCreated);
   };
   const heading =
     dialog.type === "create"
       ? "newSection"
       : dialog.type === "target"
-        ? dialog.purpose === "manage"
+        ? managingTarget
           ? "manage"
           : "chooseTarget"
         : dialog.type === "add"
           ? "chooseItems"
-          : dialog.type === "move"
-            ? "move"
-            : dialog.type === "split"
-              ? "split"
-              : dialog.type === "dissolve"
-                ? "dissolve"
-                : "rename";
+          : dialog.type === "edit"
+            ? "editSection"
+            : dialog.type;
   return (
     <Dialog
       open
@@ -274,7 +277,7 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
           >
             {chooseSection ? (
               <>
-                {organization.snapshot.sections
+                {sections
                   .filter(
                     (item) =>
                       (moveOrigins.size !== 1 || !moveOrigins.has(item.id)) &&
@@ -285,6 +288,7 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
                       type="button"
                       key={item.id}
                       role="radio"
+                      disabled={freezeDraft}
                       aria-checked={target === item.id}
                       onClick={() => setTarget(item.id)}
                       className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover focus-visible:ring-2 focus-visible:ring-input-border-focused"
@@ -301,6 +305,7 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
                   <button
                     type="button"
                     role="radio"
+                    disabled={freezeDraft}
                     aria-checked={target === "natural"}
                     onClick={() => setTarget("natural")}
                     className="w-full rounded-lg px-3 py-2 text-left text-ui-base hover:bg-menu-hover"
@@ -337,7 +342,7 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
             <Button
               variant="ghost"
               className="justify-start"
-              disabled={conflict || organization.pending}
+              disabled={conflict || freezeDraft}
               onClick={() => organization.showDialog({ type: "create", entries })}
             >
               <Plus className="size-4" />
@@ -356,9 +361,9 @@ function OrganizationDialogContent({ onTarget, onSectionCreated }: OrganizationD
               {text("invalidSectionTarget")}
             </p>
           ) : null}
-          {recovery ? (
+          {recovery || atCapacity ? (
             <p role="status" className="text-ui-sm text-foreground-subtle">
-              {text("submissionUnconfirmed")}
+              {text(recovery ? "submissionUnconfirmed" : "sectionLimitReached")}
             </p>
           ) : null}
           {conflict ? (
