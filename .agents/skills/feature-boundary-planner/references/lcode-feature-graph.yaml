@@ -1234,7 +1234,7 @@ nodes:
       - file: packages/ui/src/settings/model-provider-section/ModelOutputTokenDiscoveryControl.tsx
         symbol: ModelOutputTokenDiscoveryControl
     invariants:
-      - "Settings writes stay with the Local Host Provider Settings owner, not the active remote workspace."
+      - "Provider settings use the active Environment owner. SSH provisioning preserves the target Provider's network settings."
       - "Temporary connectivity probes do not publish models; only successful results enter the existing provider mutation queue."
       - "Personal excludedModelIds records keep deleted inherited models absent until explicitly added again."
       - "One global masking switch and one context/privacy policy cover every provider and API; selectors only filter observations."
@@ -1521,6 +1521,17 @@ nodes:
     invariants:
       - "The existing transport owns its requests, bodies and dispatchers; response headers do not release a body lease."
       - "The model Runner owns physical attempt admission and retry budgets; transport policy cannot authorize hidden POST replay."
+  - id: boundary.ssh-provider-egress
+    kind: boundary
+    label: SSH API Key model egress using the trusted Desktop Host relay
+    aliases: [SSH代理同步, 桌面模型出口, remote model proxy, desktop API egress]
+    codeSeeds:
+      - file: packages/services/src/model-provider/desktopApiKeyRelay.ts
+        symbol: createDesktopApiKeyRelay
+      - file: packages/services/src/model-provider/providerProvisioningTarget.ts
+        symbol: createProviderProvisioningTarget
+    invariants:
+      - "The connector and target own different proxy policies. A relay is bound to a known provider, model, protocol and current SSH attachment."
   - id: boundary.provider-plugin-worker
     kind: service
     label: Account scoped provider worker operations and resources
@@ -2766,6 +2777,14 @@ edges:
     to: boundary.provider-connectivity
     type: validates-models-through
     rank: must-inspect
+  - from: service.provider-settings-owner
+    to: boundary.ssh-provider-egress
+    type: preserves-target-network-during-provisioning
+    rank: must-inspect
+  - from: boundary.ssh-provider-egress
+    to: state.provider-network-resources
+    type: dispatches-on-the-selected-host
+    rank: should-inspect
   - from: service.provider-settings-owner
     to: service.host-model-selection
     type: publishes-candidates-for

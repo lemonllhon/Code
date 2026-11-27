@@ -297,6 +297,8 @@ function modelRetryReasonCode(
       return "fault.network.sseDisconnected";
     case "network_error":
       return "fault.network.unreachable";
+    case "desktop_api_egress_unavailable":
+      return "fault.network.desktopModelEgress";
     case "auth_refresh":
     case "reasoning_signature_repair":
       return "fault.provider.requestFailed";

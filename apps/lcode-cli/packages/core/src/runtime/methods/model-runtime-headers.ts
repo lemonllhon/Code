@@ -13,7 +13,7 @@ export function createRefreshRuntimeHeadersBeforeModelAttempt(
     traceContext: TraceContext;
   },
 ):
-  | ((attemptInput: {
+  | (((attemptInput: {
       accountAccess?: LCodeModelAccountAccess;
       routingTokens?: {
         input?: number;
@@ -28,7 +28,7 @@ export function createRefreshRuntimeHeadersBeforeModelAttempt(
     }) => Promise<{
       headersApplied: boolean;
       requestAuth?: ModelRequestAuth;
-    }>)
+    }>) & { routeApiKeys?: boolean })
   | undefined {
   const runtimeHeadersPort = runtime.providerRuntimeHeadersPort;
   if (
@@ -43,7 +43,9 @@ export function createRefreshRuntimeHeadersBeforeModelAttempt(
     return undefined;
   }
 
-  return async (attemptInput) => {
+  const refresh: NonNullable<
+    ReturnType<typeof createRefreshRuntimeHeadersBeforeModelAttempt>
+  > = async (attemptInput) => {
     // Start Plan 的账号鉴权材料按请求刷新，adapter 内部 retry、WebSearch/native tool
     // 请求和标题/compact 等单独模型请求都必须在每个真实请求 attempt 发送前刷新，
     // 不能复用进入 adapter 前的旧材料。
@@ -87,4 +89,6 @@ export function createRefreshRuntimeHeadersBeforeModelAttempt(
     });
     return refreshResult;
   };
+  refresh.routeApiKeys = runtimeHeadersPort.routeApiKeys;
+  return refresh;
 }

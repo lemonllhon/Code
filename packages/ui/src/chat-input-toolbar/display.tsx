@@ -107,9 +107,11 @@ export function ChatApiRetryStatus({
     return intl.formatMessage(
       {
         id:
-          apiRetry.error === "fault.network.unreachable"
-            ? "chat.apiRetryServiceUnreachable"
-            : "chat.apiRetryStatus",
+          apiRetry.error === "fault.network.desktopModelEgress"
+            ? "chat.apiRetryDesktopModelEgressUnavailable"
+            : apiRetry.error === "fault.network.unreachable"
+              ? "chat.apiRetryServiceUnreachable"
+              : "chat.apiRetryStatus",
       },
       {
         attempt: formatter.format(apiRetry.attempt),

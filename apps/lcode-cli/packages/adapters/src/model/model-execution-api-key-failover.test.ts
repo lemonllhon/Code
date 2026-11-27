@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
+import type { ModelRequestAuth } from "@lcode/contracts";
 import {
   ApiKeyAccessConfig,
   ProviderApiConfig,
@@ -178,8 +179,11 @@ function bindProvider(
     supportsJsonSchemaOutput: false,
     optionSpecs,
   });
-  return () => ({
-    ...binding.resolveRequest({ options: { reasoningLevel: "off", maxOutputTokens: 16 } }),
+  return (requestAuth?: ModelRequestAuth) => ({
+    ...binding.resolveRequest({
+      options: { reasoningLevel: "off", maxOutputTokens: 16 },
+      requestAuth,
+    }),
     properties: {
       contextWindow: 128,
       inputFormat: {
@@ -198,6 +202,53 @@ function bindProvider(
     },
   });
 }
+
+test("SDK sends the first remote API Key POST to the local relay with only the ticket and selected key id", async () => {
+  const calls: Request[] = [];
+  const ticket = {
+    baseURL: "http://127.0.0.1:7891/v1",
+    apiKey: "fixture-ticket",
+    desktopApiRelay: true as const,
+  };
+  const execution = new AiSdkModelExecution(
+    {},
+    {
+      transport: async (input) => {
+        const request = new Request(input);
+        calls.push(request);
+        assert.deepEqual((await request.clone().json()).model, "demo");
+        return Response.json({
+          id: "cmpl",
+          choices: [{ message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        });
+      },
+    },
+  );
+  const bind = bindKeys(execution, "relay-first");
+  await runGenerateText({
+    env: { LCODE_RUNTIME_ENV: "test" },
+    modelIoFullRetentionEnabled: false,
+    request: {
+      messages: [{ role: "user", content: "ping" }],
+      maxOutputTokens: 16,
+      refreshRuntimeHeadersBeforeAttempt: async () => ({
+        headersApplied: true,
+        requestAuth: ticket,
+      }),
+    },
+    resolved: bind(),
+    resolveModel: bind,
+    runtime: defaultRuntime,
+    retry: { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0, backoffFactor: 1, jitter: false },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.url, ticket.baseURL + "/chat/completions");
+  assert.equal(calls[0]?.headers.get("authorization"), "Bearer fixture-ticket");
+  assert.equal(calls[0]?.headers.get("x-lcode-api-relay-key-id"), "bad");
+  assert.equal(calls[0]?.headers.get("x-api-key"), null);
+  await execution.disposeAndWait();
+});
 
 function bindKeys(execution: AiSdkModelExecution, saveGeneration: string | undefined) {
   return bindProvider(execution, "custom", saveGeneration);

@@ -26,10 +26,105 @@ import { createProviderAccountsSource } from "./providerAccountsSource.js";
 import { createProviderAccountRelaySource } from "./providerAccountRelaySource.js";
 import { RemoteProviderAccounts } from "./remoteProviderAccounts.js";
 import type { ProviderAccountRelayService } from "./providerAccountRelay.js";
+import type { DesktopApiKeyRelay } from "./desktopApiKeyRelay.js";
 import type { AuthDriver, AuthDriverContext } from "@lcode/provider-node";
 
 const protocols = ["openai-chat-completions", "openai-responses", "anthropic-messages"] as const;
 const paths = ["/chat/completions", "/responses", "/messages"] as const;
+
+test("API Key 模型通过同一受信中继首发并保留三协议的响应与 key 选择", async (t) => {
+  const sent: string[] = [];
+  const { remote, frames, detachProxy, proxy } = await fixture(
+    t,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      canRoute: async ({ providerId, modelId }) =>
+        providerId === "fixture-api" && modelId === "model",
+      send: async (target, request, keyId) => {
+        assert.equal(target.providerId, "fixture-api");
+        assert.equal(keyId, "fixture-key");
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("x-api-key"), null);
+        assert.deepEqual(await request.json(), { model: "model", stream: true });
+        sent.push(target.protocol);
+        return new Response("data: result\n\n", {
+          headers: { "content-type": "text/event-stream" },
+        });
+      },
+    },
+  );
+  for (const [index, protocol] of protocols.entries()) {
+    const target = {
+      providerId: "fixture-api",
+      modelId: "model",
+      protocol,
+      endpointKey: "a".repeat(64),
+    };
+    const ticket = await remote.resolveDesktopApiEgress(target);
+    assert.ok(ticket);
+    const response = await fetch(ticket.baseURL + paths[index], {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + ticket.apiKey,
+        "x-lcode-api-relay-key-id": "fixture-key",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ model: "model", stream: true }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "data: result\n\n");
+  }
+  assert.deepEqual(sent, [...protocols]);
+  const target = {
+    providerId: "fixture-api",
+    modelId: "model",
+    protocol: protocols[0],
+    endpointKey: "a".repeat(64),
+  };
+  const singleUse = await remote.resolveDesktopApiEgress(target);
+  assert.ok(singleUse);
+  const post = () =>
+    fetch(singleUse.baseURL + paths[0], {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + singleUse.apiKey,
+        "x-lcode-api-relay-key-id": "fixture-key",
+      },
+      body: JSON.stringify({ model: "model", stream: true }),
+    });
+  const sameTicket = await Promise.all([post(), post()]);
+  assert.deepEqual(sameTicket.map(({ status }) => status).sort(), [200, 403]);
+  await Promise.all(sameTicket.map((response) => response.text()));
+  assert.deepEqual(sent, [...protocols, protocols[0]]);
+
+  const stale = await remote.resolveDesktopApiEgress(target);
+  assert.ok(stale);
+  detachProxy();
+  const detachNew = remote.attach(proxy);
+  t.after(detachNew);
+  const rejected = await fetch(stale.baseURL + paths[0], {
+    method: "POST",
+    headers: { authorization: "Bearer " + stale.apiKey },
+    body: JSON.stringify({ model: "model" }),
+  });
+  assert.equal(rejected.status, 502);
+  assert.deepEqual((await rejected.json()) as unknown, {
+    error: {
+      code: "desktop_api_relay_unavailable",
+      message: "Desktop model connection unavailable.",
+      type: "provider_error",
+      diagnostic: { phase: "execute", errorKind: "Error" },
+    },
+  });
+  assert.deepEqual(sent, [...protocols, protocols[0]]);
+  assert.equal(
+    frames.some((frame) => frame.toString().includes(stale.apiKey)),
+    false,
+  );
+});
 
 async function fixture(
   t: test.TestContext,
@@ -37,6 +132,7 @@ async function fixture(
   routing?: ProviderRoutingPolicy,
   quota?: AuthDriver["quota"],
   readUsage?: ProviderAccountsOptions["readUsage"],
+  apiKeyRelay?: DesktopApiKeyRelay,
 ) {
   const directory = await mkdtemp(join(tmpdir(), "remote-oauth-relay-"));
   const saved = new Map<string, string>();
@@ -100,7 +196,7 @@ async function fixture(
       };
     },
   });
-  const source = createProviderAccountRelaySource(local);
+  const source = createProviderAccountRelaySource(local, apiKeyRelay);
   const remote = new RemoteProviderAccounts();
   const toLocal = new Emitter<VSBuffer>();
   const toRemote = new Emitter<VSBuffer>();

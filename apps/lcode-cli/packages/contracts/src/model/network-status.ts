@@ -18,6 +18,7 @@ export const ModelRetryReason = {
   ProviderOverloaded: "provider_overloaded",
   ServerError: "server_error",
   NetworkError: "network_error",
+  DesktopApiEgressUnavailable: "desktop_api_egress_unavailable",
   Timeout: "timeout",
   StreamIdleTimeout: "stream_idle_timeout",
   StaleConnection: "stale_connection",

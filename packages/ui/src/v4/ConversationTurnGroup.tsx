@@ -143,6 +143,7 @@ function TurnChatLoadingSlot({
     // 服务不可达已有结构化原因，第一轮就应显示，不能被通用静默门延迟两次退避。
     retryStatus &&
     (retryStatus.error === "fault.network.unreachable" ||
+      retryStatus.error === "fault.network.desktopModelEgress" ||
       retryStatus.attempt >= MIN_VISIBLE_API_RETRY_ATTEMPT)
       ? retryStatus
       : null;

@@ -4,6 +4,7 @@ import {
   ModelRetryReason as ModelRetryReasonValue,
   readModelFailureDisposition,
 } from "@lcode/contracts";
+import { PROVIDER_API_RELAY_UNAVAILABLE } from "@lcode/shared";
 import {
   getErrorCode,
   getResponseHeaders,
@@ -80,6 +81,16 @@ export function classifyModelFailure(
       retryReason: ModelRetryReasonValue.NetworkError,
       retryable: false,
       statusCode,
+    };
+  }
+
+  if (code === PROVIDER_API_RELAY_UNAVAILABLE) {
+    return {
+      code: ModelErrorCode.ModelRequestFailed,
+      message: "Desktop model connection unavailable.",
+      reason: ModelFailureReasonValue.NetworkError,
+      retryReason: ModelRetryReasonValue.DesktopApiEgressUnavailable,
+      retryable: true,
     };
   }
 

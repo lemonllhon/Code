@@ -40,6 +40,10 @@ for (const width of [1280, 390])
       await page.evaluate(() => globalThis.__retrySessions.update("independent", 1));
       await retry.getByText("服务不可达 · 1/10", { exact: true }).waitFor();
       await page.evaluate(() =>
+        globalThis.__retrySessions.update("independent", 1, "fault.network.desktopModelEgress"),
+      );
+      await retry.getByText("桌面模型连接不可达 · 1/10", { exact: true }).waitFor();
+      await page.evaluate(() =>
         globalThis.__retrySessions.update("independent", 2, "fault.network.timeout"),
       );
       assert.equal((await retry.textContent()).includes("正在重试"), false);

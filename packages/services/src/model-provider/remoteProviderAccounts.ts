@@ -4,6 +4,8 @@ import { normalizeProviderAuthChannelId } from "@lcode/shared/provider-auth-iden
 import {
   providerAccountRelayHeadSchema,
   providerAccountRelayChunkSchema,
+  PROVIDER_API_RELAY_KEY_ID_HEADER,
+  type ProviderApiRelayTarget,
   type ProviderAccountView,
   type ProviderAuthorization,
   type RoutingInvocation,
@@ -34,7 +36,13 @@ export class RemoteProviderAccounts implements IProviderAccountService {
   >();
   readonly #transport = new ProviderAccountTransport(
     async (ticket, request) => {
-      const relay = await this.#waitForRelay(request.signal);
+      const relay = ticket.apiKeyRelay ? this.#relay : await this.#waitForRelay(request.signal);
+      if (
+        !relay ||
+        (ticket.apiKeyRelay && ticket.apiKeyRelay.generation !== this.#relayGeneration)
+      ) {
+        throw new Error("Desktop API model relay attachment changed");
+      }
       const requestId = randomUUID();
       const cancel = () => {
         void relay.cancel(requestId).catch(() => {});
@@ -50,7 +58,9 @@ export class RemoteProviderAccounts implements IProviderAccountService {
           const value = request.headers.get(name);
           if (value) headers[name] = value;
         }
-        const wireChannelId = await this.#wireChannelId(relay, ticket.channelId);
+        const wireChannelId = ticket.apiKeyRelay
+          ? ticket.channelId
+          : await this.#wireChannelId(relay, ticket.channelId);
         // wire 名称查询新增异步边界；取消后不可继续向原 owner 提交一次真实模型请求。
         request.signal.throwIfAborted();
         const head = providerAccountRelayHeadSchema.parse(
@@ -61,6 +71,15 @@ export class RemoteProviderAccounts implements IProviderAccountService {
             protocol: ticket.protocol,
             ...(ticket.sessionId ? { sessionId: ticket.sessionId } : {}),
             ...(ticket.routingInvocation ? { routingInvocation: ticket.routingInvocation } : {}),
+            ...(ticket.apiKeyRelay
+              ? {
+                  apiKeyRelay: {
+                    endpointKey: ticket.apiKeyRelay.target.endpointKey,
+                    legacyProxyKey: ticket.apiKeyRelay.target.legacyProxyKey,
+                    keyId: request.headers.get(PROVIDER_API_RELAY_KEY_ID_HEADER) ?? undefined,
+                  },
+                }
+              : {}),
             body,
             headers,
           }),
@@ -272,6 +291,27 @@ export class RemoteProviderAccounts implements IProviderAccountService {
   channelName(id: string): string {
     id = normalizeProviderAuthChannelId(id);
     return this.#channelNames.get(id) ?? id;
+  }
+  async resolveDesktopApiEgress(target: ProviderApiRelayTarget) {
+    const relay = this.#relay;
+    if (!relay) return undefined;
+    const generation = this.#relayGeneration;
+    const capabilities = await relay.getRoutingCapabilities?.().catch(() => undefined);
+    if (!capabilities?.includes("desktop-api-egress-v1") || generation !== this.#relayGeneration)
+      return undefined;
+    const allowed = await relay.canRouteApiKey?.(target);
+    if (!allowed || generation !== this.#relayGeneration) return undefined;
+    return {
+      ...(await this.#transport.issue(
+        target.providerId,
+        target.modelId,
+        target.protocol,
+        undefined,
+        undefined,
+        { target, generation },
+      )),
+      desktopApiRelay: true as const,
+    };
   }
   async resolveRequestAuth(
     channelId: string,

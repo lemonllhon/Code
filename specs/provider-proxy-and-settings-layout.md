@@ -1,5 +1,7 @@
 # 代理与模型设置联动
 
+SSH 自动同步及模型出网规则见 [SSH 模型出口与代理配置隔离](./ssh-provider-model-egress.md)。新 SSH 同步协商成功后，保留接收端的供应商代理和列表。
+
 ## 产品规则
 
 - 设置新增「代理」分区，基础设置中的 HTTP 代理、不使用代理的地址、自定义证书整体迁入。原 AppSettings 字段及默认代理语义保持兼容。
@@ -20,7 +22,7 @@
 - 临时模型检测也必须在目标 Environment 的同一配置快照内解析 profileId，使用正式 Registry 的纯解析函数；不得把未解析的 profile 交给模型 adapter。解析失败只产生失败结果，不能因此把模型写成禁用；同步启用状态的确认边界见 [模型供应商设置](./model-provider-settings.md)。
 - UI 通过 hooks 读取服务，只拥有未提交草稿；保存重新读取当前 provider Overlay，保留 API Key、headers、模型和 metadata。代理页与模型页订阅同一权威 View：代理页只修改代理定义并读取分配关系来阻止删除被引用条目，供应商 network 的 UI 写入入口只在模型设置。移除代理页列表组件不改变状态 owner、持久化、服务接口或事件顺序。
 - Provider Node 网络 adapter 复用既有 Host dispatcher/CA/释放逻辑；原 Services API 网络入口保持兼容。Native 与固定插件 driver 使用显式注入的网络策略，插件按 operation 获取策略，不改全局 Host fetch。API 目录、Key 检测和 CLI 正式模型请求使用同一 provider.network 优先级。
-- 文件 Repository 的写入规范化与读取快照均保留 proxyProfiles；模型、名称和默认选择修改后，重建 Runtime 仍能读回列表及 profileId。现有 Provider Provisioning 信封在 shared/provider-provisioning.ts 严格校验并传输完整列表，继续使用原 RPC 通道与文件 codec，不新增 Agent stdio 命令。
+- 文件 Repository 的写入规范化与读取快照均保留 proxyProfiles；模型、名称和默认选择修改后，重建 Runtime 仍能读回列表及 profileId。Provider Provisioning 沿用 shared/provider-provisioning.ts、原 RPC 和文件 codec。协商网络归目标端的 SSH 同步只提交其它供应商字段，代理列表保持在各自环境。
 - 网络地址和 CA 路径以实际发起厂商请求的设备为准；localhost 指该设备，手机沿用所连接 Host。检测只确认当前 Host 的网络事实，不能代表另一个远程执行设备的出口。
 - Agent 构建沿用 CLI 的 `resolveBuildAliases` 单一映射；新增公开入口 `@lcode/shared/network-proxy` 必须精确映射到 shared 的网络协议源码，不能被通用 `@lcode/shared` 前缀拼到 `index.ts` 后面。普通 CLI、Desktop Agent 与 SEA 复用此映射，不改网络状态所有者或增加运行时加载路径。
 - Desktop 的 main/host/scheduler 为 ESM：网络 adapter 所需 CommonJS 依赖 `undici`、`socks` 保留为外部运行时包，不内联其 `require` 调用。构建 external、afterPack 闭包注入和最终包校验共用桌面网络运行时依赖清单，包含 SOCKS5 的 `smart-buffer`、`ip-address` 传递依赖；CLI 与插件的 CJS 构建保留现有内联方式。安装包必须能加载代理 adapter，不能只验证编译成功。

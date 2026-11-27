@@ -102,6 +102,8 @@ import {
   lcodeComputerUseOperationEventSchema,
   lcodeProviderRuntimeHeadersCancelledSchema,
   lcodeProviderRuntimeHeadersRequestParamsSchema,
+  lcodeProviderRoutingCapabilitiesParamsSchema,
+  parseRemoteWorkspaceIdentity,
   lcodeProviderTestModelConnectivityResultSchema,
   lcodeOfficialMcpAuthHeadersRequestParamsSchema,
   summarizeOfficialMcpIdentityHeaders,
@@ -899,6 +901,10 @@ interface CreateLCodeAgentServiceOptions extends Omit<
     sessionId: string;
     workspaceKey: string;
   }) => Promise<AccountRequestAuthMaterial>;
+  resolveDesktopApiEgress?: (input: {
+    providerId: string;
+    modelId: string;
+  }) => Promise<{ baseURL: string; apiKey: string; desktopApiRelay: true } | undefined>;
   /** Desktop Host 请求 Main 登记 Agent 已授权的精确本地视频路径。 */
   authorizeLocalMediaPreviewPath?: (path: string) => Promise<string>;
   modelSelectionReadinessSource?: ModelSelectionReadinessSource;
@@ -1299,7 +1305,20 @@ export function createLCodeAgentService(
 
   async function resolveAccountRequestAuth(
     request: LCodeProviderRuntimeHeadersRequestParams,
-  ): Promise<AccountRequestAuthMaterial | undefined> {
+  ): Promise<
+    | AccountRequestAuthMaterial
+    | { desktopApiRelay?: true; baseURL?: string; apiKey?: string }
+    | undefined
+  > {
+    if (request.resolveDesktopApiEgress && !request.accountAccess) {
+      // 同一反向端口按已校验的 workspace 路由。没有桌面票据时保留本次 API Key 的原绑定。
+      return (
+        (await options?.resolveDesktopApiEgress?.({
+          providerId: request.providerId,
+          modelId: request.modelSelection.modelId,
+        })) ?? {}
+      );
+    }
     if (request.accountAccess?.type === "oauth-account")
       return options?.resolveOAuthRequestAuth?.({
         channelId: request.accountAccess.channelId,
@@ -2552,7 +2571,15 @@ export function createLCodeAgentService(
         }
 
         if (request.method === lcodeProtocolMethods.interactionProviderRoutingCapabilities) {
-          void client.respond(request.id, { capabilities: ["single-attempt-routing-v1"] });
+          const params = lcodeProviderRoutingCapabilitiesParamsSchema.safeParse(
+            request.params ?? {},
+          );
+          void client.respond(request.id, {
+            capabilities:
+              options?.resolveDesktopApiEgress && params.data?.desktopApiEgress
+                ? ["single-attempt-routing-v1", "desktop-api-egress-v1"]
+                : ["single-attempt-routing-v1"],
+          });
           return;
         }
         if (request.method === lcodeProtocolMethods.interactionRequestProviderRuntimeHeaders) {
@@ -2586,7 +2613,14 @@ export function createLCodeAgentService(
             workspacePath: workspace.workspacePath,
           });
           const accountAccess = parsed.data.accountAccess;
-          if ((accountRequestAuthService || options?.resolveOAuthRequestAuth) && accountAccess) {
+          if (
+            ((accountRequestAuthService || options?.resolveOAuthRequestAuth) && accountAccess) ||
+            (options?.resolveDesktopApiEgress &&
+              parsed.data.resolveDesktopApiEgress &&
+              !accountAccess &&
+              parsed.data.providerId === parsed.data.modelSelection.providerId &&
+              parseRemoteWorkspaceIdentity(resolveWorkspaceKey(workspace))?.kind === "ssh")
+          ) {
             // Account API Key / Team Runtime Key / Start Plan JWT 都不需要 Renderer 交互。
             // Host 按 Model 固定的 Account Access 自动应答，避免后台任务和无 pane 会话依赖 UI 订阅者。
             void respondAccountRequestAuthWithoutInteraction({

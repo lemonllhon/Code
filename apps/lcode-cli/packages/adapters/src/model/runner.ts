@@ -202,8 +202,8 @@ export class AiSdkModelAdapter {
       const selectedReasoningLevel = request.options.reasoningLevel;
       const requestAuthDependency = options.requestDependencies?.requestAuth;
       const requestAuthRequired = requestAuthDependency !== undefined;
-      // 调用级 runtime header Port 只服务绑定完整 Account Access 的账号型 Model；
-      // 普通 API-key Model 若也消费该 Port，会把静态鉴权误送到 Host 刷新并在请求前失败。
+      // API Key 仅在 SSH 协商端口时解析出口，普通本地调用沿用静态鉴权。
+      let desktopApiRoute: boolean | undefined;
       const refreshRuntimeHeadersBeforeAttempt = requestAuthRequired
         ? async (input: ModelRequestAuthSourceInput) => {
             const requestAuth = await requestAuthDependency?.source?.resolve(input);
@@ -224,7 +224,22 @@ export class AiSdkModelAdapter {
                 `Account model request auth is unavailable: ${resolved.providerId}/${resolved.modelId}`,
               );
             }))
-          : undefined;
+          : contextRefreshRuntimeHeadersBeforeAttempt?.routeApiKeys
+            ? async (input: Parameters<typeof contextRefreshRuntimeHeadersBeforeAttempt>[0]) => {
+                if (desktopApiRoute === false) return { headersApplied: true, requestAuth: {} };
+                const result = await contextRefreshRuntimeHeadersBeforeAttempt(input);
+                const relayed = result.requestAuth?.desktopApiRelay === true;
+                // 首次物理尝试锁定出口。断线后不能把可能已经到达厂商的请求改在另一设备重发。
+                if (desktopApiRoute === true && !relayed) {
+                  throw new ModelProtocolError(
+                    ModelErrorCode.ModelRequestAuthMissing,
+                    "Desktop model connection unavailable.",
+                  );
+                }
+                desktopApiRoute = relayed;
+                return result;
+              }
+            : undefined;
       return {
         messages: request.messages,
         tools: request.tools,

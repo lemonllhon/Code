@@ -45,7 +45,7 @@ export interface ModelInvocationContext {
   streamIdleTimeoutRetryNumber?: number;
   streamRecovery?: ModelStreamRecoveryStatus;
   preserveProviderStreamBoundaries?: boolean;
-  refreshRuntimeHeadersBeforeAttempt?: (input: {
+  refreshRuntimeHeadersBeforeAttempt?: ((input: {
     routingTokens?: {
       input?: number;
       output?: number;
@@ -63,11 +63,12 @@ export interface ModelInvocationContext {
   }) => Promise<{
     headersApplied: boolean;
     requestAuth?: ModelRequestAuth;
-  }>;
+  }>) & { routeApiKeys?: boolean };
 }
 
 /** Adapter 为单个物理请求 attempt 使用的动态鉴权材料。 */
 export interface ModelRequestAuth {
+  desktopApiRelay?: true;
   routingFeedback?: boolean;
   baseURL?: string;
   protocol?: "anthropic-messages" | "openai-chat-completions" | "openai-responses";

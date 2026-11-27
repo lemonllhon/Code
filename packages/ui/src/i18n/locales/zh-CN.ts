@@ -5512,6 +5512,7 @@ const zhCN: Record<string, string> = {
   "chat.goalBanner.label": "目标",
   "chat.apiRetryStatus": "正在重试模型请求... {attempt}/{maxRetries}",
   "chat.apiRetryServiceUnreachable": "服务不可达 · {attempt}/{maxRetries}",
+  "chat.apiRetryDesktopModelEgressUnavailable": "桌面模型连接不可达 · {attempt}/{maxRetries}",
   "chat.target.title": "目标",
   "chat.target.status.active": "进行中",
   "chat.target.status.paused": "已暂停",

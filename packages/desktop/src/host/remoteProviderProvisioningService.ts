@@ -37,6 +37,7 @@ export function registerRemoteProviderProvisioningExecutor(
 export function createRemoteProviderProvisioningExecutor(options: {
   source?: ProviderProvisioningSource;
   target?: IProviderProvisioningTargetService;
+  isolateNetwork?: boolean;
 }): RemoteProviderProvisioningExecutor {
   const syncLocalToRemote = async (): Promise<ProviderProvisioningResult> => {
     const syncId = randomUUID();
@@ -44,8 +45,27 @@ export function createRemoteProviderProvisioningExecutor(options: {
       return unsupportedResult(syncId, "Local/Remote Provider Provisioning capability 不可用");
     }
     try {
+      const ownership = options.isolateNetwork
+        ? await runProviderProvisioningStage("remote-request", async () => {
+            try {
+              return await options.target!.getNetworkOwnership?.();
+            } catch (error) {
+              // 旧 Target 没有能力方法；其它失败不能降级成会覆盖远端网络的旧写入。
+              if (
+                error instanceof Error &&
+                error.message === "Method not found: getNetworkOwnership"
+              ) {
+                return undefined;
+              }
+              throw error;
+            }
+          })
+        : undefined;
       const envelope = await runProviderProvisioningStage("local-envelope", () =>
-        options.source!.read(syncId),
+        options.source!.read(
+          syncId,
+          ownership === "target" ? { networkOwnership: ownership } : undefined,
+        ),
       );
       const result = await runProviderProvisioningStage("remote-request", () =>
         options.target!.apply(envelope),
@@ -94,6 +114,7 @@ export function createRemoteProviderProvisioningExecutor(options: {
 export function createRemoteProviderProvisioningExecutorFromWorkspace(options: {
   connectionServices: IServiceAccessor;
   sourceServices?: ServiceCollection;
+  isolateNetwork?: boolean;
 }): RemoteProviderProvisioningExecutor {
   const source = options.sourceServices
     ? getProviderProvisioningSource(options.sourceServices)
@@ -103,7 +124,11 @@ export function createRemoteProviderProvisioningExecutorFromWorkspace(options: {
       providerProvisioningTargetService?: IProviderProvisioningTargetService;
     }
   ).providerProvisioningTargetService;
-  return createRemoteProviderProvisioningExecutor({ source, target });
+  return createRemoteProviderProvisioningExecutor({
+    source,
+    target,
+    isolateNetwork: options.isolateNetwork,
+  });
 }
 
 function unsupportedResult(syncId: string, errorMessage: string): ProviderProvisioningResult {

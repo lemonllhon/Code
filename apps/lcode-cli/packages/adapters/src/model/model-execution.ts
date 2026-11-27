@@ -31,7 +31,13 @@ import {
   type RegistryProviderConfig,
   type RoutingRequest,
 } from "@lcode/provider";
-import { routingFailureInfoSchema, withOpenRouterAttributionHeaders } from "@lcode/shared";
+import {
+  PROVIDER_API_RELAY_FAILURE_HEADER,
+  PROVIDER_API_RELAY_KEY_ID_HEADER,
+  PROVIDER_API_RELAY_UNAVAILABLE,
+  routingFailureInfoSchema,
+  withOpenRouterAttributionHeaders,
+} from "@lcode/shared";
 import { isGptImageModelId } from "@lcode/shared/model-config";
 import { createImagesTurnModel } from "./images-turn-model.js";
 import { createAnthropicCompatFetch } from "./anthropic-stream-compat.js";
@@ -68,6 +74,7 @@ export type EnvRecord = Record<string, string | undefined>;
 const OFFICIAL_OPENAI_ORIGIN = "https://api.openai.com";
 
 interface AiSdkProviderConfig {
+  desktopApiRelay?: { baseURL: string; token: string };
   network?: RegistryProviderConfig["network"];
   access: RegistryProviderConfig["access"];
   kind: AiSdkProviderKind;
@@ -510,8 +517,9 @@ export class AiSdkModelExecution {
     const apiKey = this.resolveApiKey(providerConfig);
     const headers = providerConfig.headers;
     // OAuth Host票据仅用于同一执行环境回环端口，不能被用户配置的外部HTTP代理转发。
-    const providerTransport =
-      providerConfig.access.type === "oauth-account"
+    const providerTransport = providerConfig.desktopApiRelay
+      ? this.desktopApiRelayTransport(providerConfig.desktopApiRelay, lease?.key.id)
+      : providerConfig.access.type === "oauth-account"
         ? this.resolveOAuthLoopbackTransport()
         : this.resolveProviderTransport(providerId, providerConfig.network);
     const apiKeyTransport = lease
@@ -610,6 +618,69 @@ export class AiSdkModelExecution {
 
   private resolveApiKey(providerConfig: AiSdkProviderConfig): string | undefined {
     return providerConfig.apiKey;
+  }
+
+  private desktopApiRelayTransport(
+    relay: NonNullable<AiSdkProviderConfig["desktopApiRelay"]>,
+    keyId?: string,
+  ): ProviderFetch {
+    const fetch = this.resolveOAuthLoopbackTransport();
+    return async (input, init) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      const suffix = path.endsWith("/chat/completions")
+        ? "/chat/completions"
+        : path.endsWith("/responses")
+          ? "/responses"
+          : path.endsWith("/messages")
+            ? "/messages"
+            : undefined;
+      if (!suffix || request.method !== "POST")
+        throw new Error("Unsupported desktop API relay operation");
+      const base = new URL(relay.baseURL);
+      if (
+        base.protocol !== "http:" ||
+        base.hostname !== "127.0.0.1" ||
+        base.username ||
+        base.password ||
+        base.pathname !== "/v1" ||
+        base.search ||
+        base.hash
+      )
+        throw new Error("Invalid desktop API relay destination");
+      const headers = new Headers({
+        authorization: `Bearer ${relay.token}`,
+        "content-type": "application/json",
+      });
+      if (keyId) headers.set(PROVIDER_API_RELAY_KEY_ID_HEADER, keyId);
+      for (const name of ["anthropic-version", "anthropic-beta", "accept"]) {
+        const value = request.headers.get(name);
+        if (value) headers.set(name, value);
+      }
+      const body = await request.arrayBuffer();
+      const unavailable = () =>
+        Object.assign(new Error("Desktop model connection unavailable."), {
+          code: PROVIDER_API_RELAY_UNAVAILABLE,
+        });
+      const response = await fetch(base.href + suffix, {
+        method: "POST",
+        headers,
+        body,
+        signal: request.signal,
+        redirect: "error",
+      }).catch(() => {
+        request.signal.throwIfAborted();
+        throw unavailable();
+      });
+      if (
+        response.status === 502 &&
+        response.headers.get(PROVIDER_API_RELAY_FAILURE_HEADER) === "1"
+      ) {
+        await response.body?.cancel().catch(() => {});
+        throw unavailable();
+      }
+      return response;
+    };
   }
 
   private resolveProviderTransport(
@@ -757,6 +828,15 @@ function applyModelRequestAuth(
 ): AiSdkProviderConfig {
   if (!requestAuth) return providerConfig;
   const oauth = providerConfig.access.type === "oauth-account";
+  if (requestAuth.desktopApiRelay && isApiKeyAccess(providerConfig.access)) {
+    if (!requestAuth.baseURL || !requestAuth.apiKey)
+      throw new Error("Desktop API relay ticket is unavailable");
+    // SDK 仍对同一供应商和协议编码。真实 URL、凭据和用户配置的请求头由桌面 owner 派发。
+    return {
+      ...providerConfig,
+      desktopApiRelay: { baseURL: requestAuth.baseURL, token: requestAuth.apiKey },
+    };
+  }
   return {
     ...providerConfig,
     ...(oauth && requestAuth.baseURL ? { baseURL: requestAuth.baseURL } : {}),

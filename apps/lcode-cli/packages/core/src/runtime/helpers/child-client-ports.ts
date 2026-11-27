@@ -78,6 +78,7 @@ function rerouteProviderRuntimeHeadersPort(
   parentSessionId: SessionId,
 ): ProviderRuntimeHeadersPort {
   return {
+    routeApiKeys: parentPort.routeApiKeys,
     shouldRefreshBeforeModelRequest(input) {
       return parentPort.shouldRefreshBeforeModelRequest?.(input) ?? true;
     },

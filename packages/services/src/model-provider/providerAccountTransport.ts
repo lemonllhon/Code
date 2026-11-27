@@ -6,7 +6,11 @@ import type { AuthWireProtocol } from "@lcode/provider-node";
 import { RoutingError } from "@lcode/provider";
 import {
   PROVIDER_ACCOUNT_RELAY_MAX_BODY_BYTES,
+  PROVIDER_API_RELAY_KEY_ID_HEADER,
+  PROVIDER_API_RELAY_FAILURE_HEADER,
+  PROVIDER_API_RELAY_UNAVAILABLE,
   routingUsageSchema,
+  type ProviderApiRelayTarget,
   type RoutingInvocation,
   type RoutingUsage,
 } from "@lcode/shared";
@@ -32,6 +36,7 @@ function reportTransportFailure(
   phase: string,
   channelId?: string,
   responseStatus?: number,
+  apiKeyRelay?: boolean,
 ) {
   const name = (error as { name?: unknown } | null)?.name;
   const errorKind =
@@ -45,11 +50,15 @@ function reportTransportFailure(
     ].find((value) => value === name) ?? "other";
   const diagnostic = { phase, errorKind };
   // 通用 catch 过去既无原因也无日志；仅记录固定类别，禁止输出原异常中的票据、Token 或路径。
-  logger.error(undefined, "OAuth model transport failed", {
-    channelId,
-    responseStatus,
-    ...diagnostic,
-  });
+  logger.error(
+    undefined,
+    apiKeyRelay ? "Desktop API model transport failed" : "OAuth model transport failed",
+    {
+      channelId,
+      responseStatus,
+      ...diagnostic,
+    },
+  );
   return diagnostic;
 }
 
@@ -65,6 +74,7 @@ interface Ticket {
   feedbackComplete?: boolean;
   sessionId?: string;
   routingInvocation?: RoutingInvocation;
+  apiKeyRelay?: { target: ProviderApiRelayTarget; generation: number };
 }
 export class ProviderAccountTransport {
   #server?: Server;
@@ -82,6 +92,7 @@ export class ProviderAccountTransport {
     protocol: AuthWireProtocol,
     sessionId?: string,
     routingInvocation?: RoutingInvocation,
+    apiKeyRelay?: Ticket["apiKeyRelay"],
   ) {
     const baseURL = await (this.#ready ??= this.#start());
     for (const [key, ticket] of this.#tickets)
@@ -100,6 +111,7 @@ export class ProviderAccountTransport {
       protocol,
       sessionId,
       routingInvocation,
+      apiKeyRelay,
       expires: this.now() + TICKET_TTL_MS,
     });
     return { baseURL, apiKey };
@@ -194,9 +206,24 @@ export class ProviderAccountTransport {
               const value = req.headers[name];
               if (typeof value === "string") headers.set(name, value);
             }
+            if (ticket.apiKeyRelay) {
+              const keyId = req.headers[PROVIDER_API_RELAY_KEY_ID_HEADER];
+              if (typeof keyId === "string") headers.set(PROVIDER_API_RELAY_KEY_ID_HEADER, keyId);
+            }
             // 同一票据只授权一次物理 POST；长流仅延长归一反馈能力，不能成为重放入口。
+            // 读取正文期间另一并发请求可能已经认领同一票据，提交前必须再次验证。
+            if (
+              ticket.used ||
+              this.#tickets.get(token) !== ticket ||
+              ticket.expires <= this.now()
+            ) {
+              res.writeHead(403);
+              res.end();
+              return;
+            }
             ticket.used = true;
             ticket.active = true;
+            if (ticket.apiKeyRelay) ticket.feedbackComplete = true;
             activeTicket = ticket;
             phase = "execute";
             const response = await this.execute(
@@ -286,13 +313,21 @@ export class ProviderAccountTransport {
                 phase,
                 ticket?.channelId,
                 responseStatus,
+                Boolean(ticket?.apiKeyRelay),
               );
-              res.writeHead(502, { "content-type": "application/json" });
+              res.writeHead(502, {
+                "content-type": "application/json",
+                ...(ticket?.apiKeyRelay ? { [PROVIDER_API_RELAY_FAILURE_HEADER]: "1" } : {}),
+              });
               res.end(
                 JSON.stringify({
                   error: {
-                    code: "oauth_model_transport_exception",
-                    message: `OAuth model request failed (${phase}/${diagnostic.errorKind})`,
+                    code: ticket?.apiKeyRelay
+                      ? PROVIDER_API_RELAY_UNAVAILABLE
+                      : "oauth_model_transport_exception",
+                    message: ticket?.apiKeyRelay
+                      ? "Desktop model connection unavailable."
+                      : `OAuth model request failed (${phase}/${diagnostic.errorKind})`,
                     type: "provider_error",
                     diagnostic,
                   },
@@ -300,7 +335,13 @@ export class ProviderAccountTransport {
               );
             } else {
               // 首段 SSE 已交付后无法改写 HTTP 状态，仍需留下安全阶段事实，不能静默断流。
-              reportTransportFailure(error, phase, ticket?.channelId, responseStatus);
+              reportTransportFailure(
+                error,
+                phase,
+                ticket?.channelId,
+                responseStatus,
+                Boolean(ticket?.apiKeyRelay),
+              );
               res.destroy();
             }
           } finally {

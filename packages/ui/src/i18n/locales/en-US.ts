@@ -5877,6 +5877,8 @@ const enUS: Record<string, string> = {
   "chat.goalBanner.label": "Goal",
   "chat.apiRetryStatus": "Retrying model request... {attempt}/{maxRetries}",
   "chat.apiRetryServiceUnreachable": "Service unreachable · {attempt}/{maxRetries}",
+  "chat.apiRetryDesktopModelEgressUnavailable":
+    "Desktop model connection unavailable · {attempt}/{maxRetries}",
   "chat.target.title": "Goal",
   "chat.target.status.active": "Active",
   "chat.target.status.paused": "Paused",

@@ -206,6 +206,85 @@ test("同步成功与重复 syncId 仍然幂等", async (t) => {
   assert.equal((await target.apply(envelope())).status, "already-applied");
 });
 
+test("SSH 同步保存远端代理选择与列表，并迁入其余供应商字段", async (t) => {
+  const { target, repository } = await fixture(t);
+  const existing = envelope();
+  existing.personalConfig.proxyProfiles = [
+    { id: "local-profile", name: "Remote proxy", httpProxy: "http://127.0.0.1:7890" },
+  ];
+  existing.personalConfig.providerConfigRules.providerRules = [
+    {
+      providerId: "api-fixture",
+      providerName: "Remote name",
+      config: { group: "standard-personal", network: { mode: "direct" } },
+    },
+    {
+      providerId: "shared-profile-fixture",
+      config: {
+        group: "standard-personal",
+        network: { mode: "profile", profileId: "local-profile" },
+      },
+    },
+  ];
+  assert.equal((await target.apply(existing)).status, "applied");
+  const incoming = structuredClone(existing);
+  incoming.syncId = "ssh-provider-updated";
+  incoming.networkOwnership = "target";
+  incoming.personalConfig.proxyProfiles[0].httpProxy = "http://127.0.0.1:7897";
+  incoming.personalConfig.providerConfigRules.providerRules[0].providerName = "Desktop name";
+  incoming.personalConfig.providerConfigRules.providerRules[0].config.network = {
+    mode: "custom",
+    httpProxy: "http://127.0.0.1:7897",
+  };
+  incoming.personalConfig.providerConfigRules.providerRules.push({
+    providerId: "new-fixture",
+    config: {
+      group: "standard-personal",
+      network: { mode: "profile", profileId: "local-profile" },
+    },
+  });
+
+  assert.equal((await target.apply(incoming)).status, "applied");
+  const saved = await repository.read();
+  assert.equal(saved.providers.getRule("api-fixture").providerName, "Desktop name");
+  assert.deepEqual(saved.providers.get("api-fixture").network, { mode: "direct" });
+  assert.deepEqual(saved.providers.get("shared-profile-fixture").network, {
+    mode: "profile",
+    profileId: "local-profile",
+  });
+  assert.equal(saved.providers.get("new-fixture").network, undefined);
+  assert.equal(new URL(saved.proxyProfiles[0].httpProxy).port, "7890");
+  assert.equal((await target.apply(incoming)).status, "already-applied");
+});
+
+test("新 SSH 同步信封不会发送桌面代理地址、凭据或 CA", async (t) => {
+  const { root, target, repository } = await fixture(t);
+  const existing = envelope();
+  const httpProxy = "http://fixture:fixture-proxy-password@127.0.0.1:7897";
+  existing.personalConfig.proxyProfiles = [{ id: "profile", name: "Desktop proxy", httpProxy }];
+  existing.personalConfig.providerConfigRules.providerRules = [
+    {
+      providerId: "fixture",
+      config: {
+        group: "standard-personal",
+        network: { mode: "custom", httpProxy, caCertPath: "/fixture/desktop-proxy-ca.pem" },
+      },
+    },
+  ];
+  assert.equal((await target.apply(existing)).status, "applied");
+  const source = createProviderProvisioningSource({
+    personalRepository: repository,
+    personalConfigFilePath: join(root, "provider_config.json"),
+    credentialFilePath: join(root, "absent-credentials.json"),
+    settingService: { get: async () => ({}) },
+  });
+  const wire = await source.read("ssh-source", { networkOwnership: "target" });
+  assert.equal(wire.networkOwnership, "target");
+  assert.equal(wire.personalConfig.proxyProfiles, undefined);
+  assert.equal(wire.personalConfig.providerConfigRules.providerRules[0].config.network, undefined);
+  assert.doesNotMatch(JSON.stringify(wire), /7897|fixture-proxy-password|desktop-proxy-ca/u);
+});
+
 test("本地 Source 分阶段诊断凭据解密与设置失败", async (t) => {
   const { root, repository } = await fixture(t);
   const credentialFilePath = join(root, "credentials.json");

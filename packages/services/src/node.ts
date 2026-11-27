@@ -28,6 +28,10 @@ import { getAppConfigDir as resolveAppConfigDir } from "./paths.js";
 import { RemoteProviderAccounts } from "./model-provider/remoteProviderAccounts.js";
 import { drainProviderServiceResources } from "./model-provider/providerServiceShutdown.js";
 import { createProviderAccountRelaySource } from "./model-provider/providerAccountRelaySource.js";
+import {
+  createDesktopApiKeyRelay,
+  prepareRemoteApiRelayTarget,
+} from "./model-provider/desktopApiKeyRelay.js";
 import type { ProviderAccountRelayService } from "./model-provider/providerAccountRelay.js";
 import { IWorktreeService } from "./worktree/contract.js";
 import { IProjectExecutionSetService } from "./project-execution-set/contract.js";
@@ -642,9 +646,35 @@ const providerAccountRelayOwners = new WeakMap<ServiceCollection, ProviderAccoun
 const remoteProviderAccountRelays = new WeakMap<ServiceCollection, RemoteProviderAccounts>();
 
 /** 只交给受信 stdio 连接，每条连接独立释放；不注册到 Renderer 或 HTTP RPC。 */
-export function getProviderAccountRelaySource(services: ServiceCollection) {
+export function getProviderAccountRelaySource(
+  services: ServiceCollection,
+  allowApiKeyRelay = false,
+) {
   const owner = providerAccountRelayOwners.get(services);
-  return owner ? createProviderAccountRelaySource(owner) : undefined;
+  if (!owner) return undefined;
+  const runtime = allowApiKeyRelay ? providerRuntimes.get(services) : undefined;
+  const apiRelay =
+    runtime &&
+    createDesktopApiKeyRelay({
+      readProvider: async (id) => {
+        await runtime.start();
+        return runtime.registryService.getProvider(id);
+      },
+      readDefaultNetwork: async () => {
+        const settings = await services.get(ISettingService).get();
+        return {
+          httpProxy: settings.httpProxy,
+          noProxy: settings.httpProxyNoProxy,
+          caCertPath: settings.httpProxyCaCertPath,
+        };
+      },
+      readGatewayOrigin: async () =>
+        resolveRuntimeLCodeEndpointOrigin(process.env, {
+          overrideOrigin: (await services.get(ISettingService).get()).lcodeEndpointOrigin,
+        }),
+      send: (network, url, init) => runtime.fetchRelayedModel(network, url, init),
+    });
+  return createProviderAccountRelaySource(owner, apiRelay);
 }
 
 export function attachProviderAccountRelay(
@@ -2217,6 +2247,22 @@ export function createLocalServices(options: {
         routingInvocation,
       );
     },
+    resolveDesktopApiEgress: remoteProviderAccounts
+      ? async ({ providerId, modelId }) => {
+          await providerRuntime.start();
+          const config = await providerConfigRuntime.configService.read();
+          const target = await prepareRemoteApiRelayTarget({
+            provider: providerRuntime.registryService.getProvider(providerId),
+            modelId,
+            configuredNetwork: config.personalProviders.get(providerId)?.network,
+            readDefaultNetwork: async () => {
+              const settings = await settingService.get();
+              return { httpProxy: settings.httpProxy, noProxy: settings.httpProxyNoProxy };
+            },
+          });
+          return target ? remoteProviderAccounts.resolveDesktopApiEgress(target) : undefined;
+        }
+      : undefined,
     worktreeService,
     projectExecutionSetService,
     assertWorktreeExecutionAdmission: (scope) => worktreeService.assertExecutionAdmission(scope),

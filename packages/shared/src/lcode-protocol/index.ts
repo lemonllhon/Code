@@ -2648,8 +2648,13 @@ export const lcodeUserInputResponseSchema = z
 export type LCodeUserInputResponse = z.infer<typeof lcodeUserInputResponseSchema>;
 
 export const lcodeProviderRuntimeHeadersRequestReasonSchema = z.enum(["model-request"]);
+export const lcodeProviderRoutingCapabilitiesParamsSchema = z
+  .object({ desktopApiEgress: z.literal(true).optional() })
+  .strict();
 export const lcodeProviderRoutingCapabilitiesSchema = z
-  .object({ capabilities: z.array(z.literal("single-attempt-routing-v1")).max(1) })
+  .object({
+    capabilities: z.array(z.enum(["single-attempt-routing-v1", "desktop-api-egress-v1"])).max(2),
+  })
   .strict();
 export const lcodeProviderRuntimeHeadersRequestParamsSchema = z
   .object({
@@ -2661,6 +2666,7 @@ export const lcodeProviderRuntimeHeadersRequestParamsSchema = z
     modelSelection: modelSelectionSchema,
     providerId: nonEmptyString,
     accountAccess: lcodeModelAccountAccessSchema.optional(),
+    resolveDesktopApiEgress: z.literal(true).optional(),
     reason: lcodeProviderRuntimeHeadersRequestReasonSchema,
   })
   .strict();
@@ -2688,6 +2694,7 @@ export const lcodeProviderRuntimeHeadersResponseSchema = z.discriminatedUnion("h
       requestAuth: z
         .object({
           routingFeedback: z.boolean().optional(),
+          desktopApiRelay: z.literal(true).optional(),
           apiKey: nonEmptyString.optional(),
           baseURL: z.string().url().optional(),
           protocol: z

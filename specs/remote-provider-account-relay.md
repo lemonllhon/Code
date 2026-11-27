@@ -8,7 +8,7 @@
 - Desktop 已登录的 OAuth 账号（全部正式注册渠道，包含账号式 API 授权）通过当前 SSH/WSL/Docker stdio 连接使用。连接完成前，远端 Registry 必须已读取本机账号目录；不再只显示 API Provider。
 - OAuth 授权、模型目录、账号启停/删除、账号池、续期及供应商网络出口由本机 window-scoped Local Host 的 ProviderAccounts 唯一负责。远端不复制 grant、refresh token、主机标识或整个 Credential Store，不另建登录 owner。
 - 远端只持有公开账号/模型投影和当前连接的请求通路。Agent 使用远端 loopback 短期票据，模型请求通过受信 stdio RPC 回到本机；本机再通过原 ProviderAccounts 的受控 transport 调用正式 driver。请求地址、认证与账号池不能由远端随意指定。
-- API 请求沿现有路径从 SSH 主机访问供应商；OAuth 请求从本机 Host 访问供应商。文件、Shell、技能、工作树和任务运行时仍在目标 SSH 主机。手机 attachment 沿用同一远端会话 owner 与通路。
+- API Key 文本请求在满足 [SSH 桌面出口条件](./ssh-provider-model-egress.md) 时由桌面 Host 派发，其余仍从 SSH 主机访问供应商。OAuth 请求继续从本机 Host 访问供应商。文件、Shell、技能、工作树和任务运行时仍在目标 SSH 主机。手机 attachment 沿用同一远端会话 owner 与通路。
 - 本机账号新增、删除、禁用及模型目录刷新事件更新远端 Registry/选择器；无须重连。不凭借菜单可见声明授权永久有效；上游真实错误仍由现有 driver 处理。
 
 ## 接口与事件顺序

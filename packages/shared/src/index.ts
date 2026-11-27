@@ -118,6 +118,7 @@ export * from "./lcode-session-task-status.js";
 export * from "./lcode-tool-projection-memory.js";
 export * from "./lcode-slash-command-help.js";
 export * from "./lcodeEndpoint.js";
+export * from "./official-coding-plan-gateway.js";
 export * from "./lcode-source-headers.js";
 export * from "./lcode-agent-policy.js";
 export * from "./lcode-media-policy.js";

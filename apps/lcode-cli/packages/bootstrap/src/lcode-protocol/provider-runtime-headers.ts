@@ -5,6 +5,7 @@ import {
   lcodeProtocolNotifications,
   lcodeProviderRuntimeHeadersResponseSchema,
   lcodeProviderRoutingCapabilitiesSchema,
+  parseRemoteWorkspaceIdentity,
   type LCodeWorkspaceRef,
 } from "@lcode/shared";
 import type { LCodeAppOptions } from "../app/types.js";
@@ -18,28 +19,28 @@ import {
 const PROVIDER_RUNTIME_HEADERS_TIMEOUT_MS = 180_000;
 const CLIENT_REQUEST_TIMEOUT_CODE = -32022;
 const ROUTING_CAPABILITY_TIMEOUT_MS = 5000;
-const routingCapabilities = new WeakMap<object, Promise<boolean>>();
+const routingCapabilities = new WeakMap<object, Promise<readonly string[]>>();
 
 function supportsRouting(
   context: LCodeProtocolAgentServerContext,
   signal?: AbortSignal,
-): Promise<boolean> {
+): Promise<readonly string[]> {
   let known = routingCapabilities.get(context);
   if (!known) {
     known = context
       .requestClient(
         lcodeProtocolMethods.interactionProviderRoutingCapabilities,
-        {},
+        { desktopApiEgress: true },
         lcodeProviderRoutingCapabilitiesSchema,
         { signal, timeoutMs: ROUTING_CAPABILITY_TIMEOUT_MS },
       )
-      .then((result) => result.capabilities?.includes("single-attempt-routing-v1") ?? false)
+      .then((result) => result.capabilities ?? [])
       .catch((error: unknown) => {
         if (signal?.aborted) {
           routingCapabilities.delete(context);
           throw error;
         }
-        return false;
+        return [];
       });
     routingCapabilities.set(context, known);
   }
@@ -50,14 +51,23 @@ export function createProviderRuntimeHeadersPort(
   context: LCodeProtocolAgentServerContext,
   workspace: LCodeWorkspaceRef,
 ): NonNullable<LCodeAppOptions["providerRuntimeHeadersPort"]> {
+  const routeApiKeys =
+    parseRemoteWorkspaceIdentity(workspace.workspaceIdentity ?? workspace.workspaceKey)?.kind ===
+    "ssh";
   return {
+    routeApiKeys,
     shouldRefreshBeforeModelRequest() {
       // Account 请求由绑定 Model 决定是否进入鉴权，不能把所有账号收窄到旧 Start ID。
       // 普通 API 不进入此端口；Team/Individual 继续复用请求级鉴权合同。
       return true;
     },
     async refreshBeforeModelRequest(input) {
-      const routingSupported = await supportsRouting(context, input.abortSignal);
+      const capabilities = await supportsRouting(context, input.abortSignal);
+      const routeApiKey = routeApiKeys && !input.accountAccess;
+      if (routeApiKey && !capabilities.includes("desktop-api-egress-v1")) {
+        return { headersApplied: true, requestAuth: {} };
+      }
+      const routingSupported = !routeApiKey && capabilities.includes("single-attempt-routing-v1");
       const requestId = `${input.sessionId}:provider-runtime-headers:${randomUUID()}`;
       let result;
       try {
@@ -90,6 +100,7 @@ export function createProviderRuntimeHeadersPort(
             modelSelection: { providerId: input.providerId, modelId: input.modelId },
             providerId: input.providerId,
             ...(input.accountAccess ? { accountAccess: input.accountAccess } : {}),
+            ...(routeApiKey ? { resolveDesktopApiEgress: true as const } : {}),
             reason: input.reason,
           },
           lcodeProviderRuntimeHeadersResponseSchema,

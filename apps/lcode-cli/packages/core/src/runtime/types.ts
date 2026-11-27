@@ -472,6 +472,7 @@ export type RuntimeModelFactory = (input: RuntimeModelFactoryInput) => Model;
  * 子 runtime 通过 deriveChildClientPorts 派生端口，将请求路由到父端口绑定的客户端会话。
  */
 export interface ProviderRuntimeHeadersPort {
+  routeApiKeys?: boolean;
   shouldRefreshBeforeModelRequest?(input: { providerId: string; modelId: string }): boolean;
   refreshBeforeModelRequest(input: {
     routingTokens?: {

@@ -6,8 +6,23 @@ export const PROVIDER_ACCOUNT_RELAY_CHANNEL = "host-provider-account-relay";
 export const PROVIDER_ACCOUNT_RELAY_ENV = "LCODE_REMOTE_PROVIDER_ACCOUNT_RELAY";
 export const PROVIDER_ACCOUNT_RELAY_MAX_BODY_BYTES = 32 * 1024 * 1024;
 export const PROVIDER_ACCOUNT_RELAY_CHUNK_BYTES = 64 * 1024;
+export const PROVIDER_API_RELAY_KEY_ID_HEADER = "x-lcode-api-relay-key-id";
+export const PROVIDER_API_RELAY_FAILURE_HEADER = "x-lcode-api-relay-unavailable";
+export const PROVIDER_API_RELAY_UNAVAILABLE = "desktop_api_relay_unavailable";
 
 const protocol = z.enum(["anthropic-messages", "openai-chat-completions", "openai-responses"]);
+const endpointKey = z.string().regex(/^[0-9a-f]{64}$/u);
+export const providerApiRelayTargetSchema = z
+  .object({
+    providerId: z.string().min(1).max(256),
+    modelId: z.string().min(1).max(512),
+    protocol,
+    endpointKey,
+    legacyProxyKey: endpointKey.optional(),
+  })
+  .strict();
+export type ProviderApiRelayTarget = z.infer<typeof providerApiRelayTargetSchema>;
+
 export const providerAccountRelayRequestIdSchema = z.string().uuid();
 export const providerAccountRelayOpenSchema = z
   .object({
@@ -17,6 +32,14 @@ export const providerAccountRelayOpenSchema = z
     protocol,
     sessionId: z.string().max(4096).optional(),
     routingInvocation: routingInvocationSchema.optional(),
+    apiKeyRelay: z
+      .object({
+        endpointKey,
+        legacyProxyKey: endpointKey.optional(),
+        keyId: z.string().min(1).max(256).optional(),
+      })
+      .strict()
+      .optional(),
     body: z
       .string()
       .max(Math.ceil(PROVIDER_ACCOUNT_RELAY_MAX_BODY_BYTES / 3) * 4)

@@ -4,11 +4,13 @@ import {
   providerAccountRelayOpenSchema,
   providerAccountRelayHeadSchema,
   providerAccountRelayRequestIdSchema,
+  providerApiRelayTargetSchema,
   routingUsageSchema,
   type ProviderAccountRelayOpen,
 } from "@lcode/shared";
 import type { ProviderAccounts } from "./providerAccounts.js";
 import type { ProviderAccountRelayService } from "./providerAccountRelay.js";
+import type { DesktopApiKeyRelay } from "./desktopApiKeyRelay.js";
 
 interface RelayRequest {
   controller: AbortController;
@@ -23,7 +25,10 @@ const paths = {
 };
 
 /** 每条物理连接独立撤销；账号/续期仍由原 Local Host ProviderAccounts 持有。 */
-export function createProviderAccountRelaySource(accounts: ProviderAccounts): {
+export function createProviderAccountRelaySource(
+  accounts: ProviderAccounts,
+  apiKeyRelay?: DesktopApiKeyRelay,
+): {
   service: ProviderAccountRelayService;
   dispose(): void;
 } {
@@ -42,7 +47,17 @@ export function createProviderAccountRelaySource(accounts: ProviderAccounts): {
     await current.reader?.cancel().catch(() => {});
   };
   const service: ProviderAccountRelayService = {
-    getRoutingCapabilities: async () => ["single-attempt-routing-v1"],
+    getRoutingCapabilities: async () =>
+      apiKeyRelay
+        ? ["single-attempt-routing-v1", "desktop-api-egress-v1"]
+        : ["single-attempt-routing-v1"],
+    async canRouteApiKey(input) {
+      return (
+        !disposed &&
+        !!apiKeyRelay &&
+        apiKeyRelay.canRoute(providerApiRelayTargetSchema.parse(input))
+      );
+    },
     async observeRoutingUsage(id, usage) {
       providerAccountRelayRequestIdSchema.parse(id);
       const current = feedback.get(id);
@@ -91,28 +106,7 @@ export function createProviderAccountRelaySource(accounts: ProviderAccounts): {
       const current: RelayRequest = { controller: new AbortController(), reading: false };
       requests.set(request.requestId, current);
       try {
-        const auth = await accounts.resolveRequestAuth(
-          request.channelId,
-          request.modelId,
-          request.protocol,
-          request.sessionId,
-          request.routingInvocation,
-        );
-        current.controller.signal.throwIfAborted();
-        for (const [id, item] of feedback) if (item.expires <= Date.now()) feedback.delete(id);
-        if (auth.routingFeedback)
-          feedback.set(request.requestId, { expires: Date.now() + 5 * 60_000, auth });
-        // 修复：远端 OAuth 目录原先缺少账号事实；调用复用本机 owner，不能复制凭据或本机 localhost。
-        const response = await fetch(`${auth.baseURL}${paths[auth.protocol]}`, {
-          method: "POST",
-          headers: {
-            ...request.headers,
-            "content-type": "application/json",
-            authorization: `Bearer ${auth.apiKey}`,
-          },
-          body,
-          signal: current.controller.signal,
-        });
+        const response = await dispatch(request, body, current.controller.signal);
         current.controller.signal.throwIfAborted();
         current.reader = response.body?.getReader();
         const headers: Record<string, string> = {};
@@ -171,6 +165,51 @@ export function createProviderAccountRelaySource(accounts: ProviderAccounts): {
     },
     cancel,
   };
+
+  async function dispatch(request: ProviderAccountRelayOpen, body: Buffer, signal: AbortSignal) {
+    if (request.apiKeyRelay) {
+      if (!apiKeyRelay || request.routingInvocation) throw new Error("API Key relay unavailable");
+      const { keyId, ...endpoint } = request.apiKeyRelay;
+      const target = providerApiRelayTargetSchema.parse({
+        providerId: request.channelId,
+        modelId: request.modelId,
+        protocol: request.protocol,
+        ...endpoint,
+      });
+      return apiKeyRelay.send(
+        target,
+        new Request("https://api-relay.invalid", {
+          method: "POST",
+          headers: { ...request.headers, "content-type": "application/json" },
+          body: new Uint8Array(body),
+          signal,
+        }),
+        keyId,
+      );
+    }
+    const auth = await accounts.resolveRequestAuth(
+      request.channelId,
+      request.modelId,
+      request.protocol,
+      request.sessionId,
+      request.routingInvocation,
+    );
+    signal.throwIfAborted();
+    for (const [id, item] of feedback) if (item.expires <= Date.now()) feedback.delete(id);
+    if (auth.routingFeedback)
+      feedback.set(request.requestId, { expires: Date.now() + 5 * 60_000, auth });
+    // 修复：远端 OAuth 目录原先缺少账号事实；调用复用本机 owner，不能复制凭据或本机 localhost。
+    return fetch(`${auth.baseURL}${paths[auth.protocol]}`, {
+      method: "POST",
+      headers: {
+        ...request.headers,
+        "content-type": "application/json",
+        authorization: `Bearer ${auth.apiKey}`,
+      },
+      body,
+      signal,
+    });
+  }
   return {
     service,
     dispose() {

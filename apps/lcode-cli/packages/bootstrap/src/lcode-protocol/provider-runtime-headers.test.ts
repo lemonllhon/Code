@@ -84,6 +84,45 @@ test("headersApplied=false becomes a structured request-auth failure", async () 
   await assert.rejects(refresh(port), assertAuthMissing);
 });
 
+test("SSH API Key routing is negotiated per Host and uses the legacy route on older Hosts", async () => {
+  for (const supported of [false, true]) {
+    const requests: Record<string, unknown>[] = [];
+    const requestAuth = {
+      desktopApiRelay: true,
+      baseURL: "http://127.0.0.1:12345/v1",
+      apiKey: "fixture-ticket",
+    };
+    const identity = "remote:ssh:fixture:22:user:/workspace";
+    const port = createProviderRuntimeHeadersPort(
+      {
+        notify() {},
+        async requestClient(method: string, input: Record<string, unknown>) {
+          if (method === lcodeProtocolMethods.interactionProviderRoutingCapabilities) {
+            return {
+              capabilities: supported
+                ? ["single-attempt-routing-v1", "desktop-api-egress-v1"]
+                : ["single-attempt-routing-v1"],
+            };
+          }
+          requests.push(input);
+          return { headersApplied: true, requestAuth };
+        },
+      } as unknown as LCodeProtocolAgentServerContext,
+      { workspaceKey: identity, workspaceIdentity: identity, workspacePath: "/workspace" },
+    );
+    assert.equal(port.routeApiKeys, true);
+    assert.deepEqual(await refresh(port), {
+      headersApplied: true,
+      requestAuth: supported ? requestAuth : {},
+    });
+    assert.equal(requests.length, Number(supported));
+    if (supported) {
+      assert.equal(requests[0]?.resolveDesktopApiEgress, true);
+      assert.equal(requests[0]?.routingInvocation, undefined);
+    }
+  }
+});
+
 test("structured Host credential failures retain request-auth attribution", async () => {
   const hostError = new ProtocolRequestError(-32603, "credential parsing failed", {
     code: ModelErrorCode.ModelRequestAuthMissing,

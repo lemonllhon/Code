@@ -78,6 +78,7 @@ export const providerProvisioningEnvelopeSchema = z
   .object({
     schemaVersion: z.literal(1),
     syncId: nonEmptyString,
+    networkOwnership: z.literal("target").optional(),
     personalConfig: providerProvisioningPersonalConfigSchema,
     accountSettings: providerProvisioningAccountSettingsSchema,
     credentials: z.array(providerProvisioningCredentialEntrySchema).max(256),

@@ -1342,6 +1342,7 @@ async function createWindowRemoteConnectionHandle(params: {
     clientConfigService,
     connectionServices: backendConnection.services,
     sourceServices: activeServices ?? undefined,
+    isolateNetwork: params.target.kind === "ssh",
     parentPort,
     createRemotePromptAttachmentSessionService: (service) =>
       createRemotePromptAttachmentSessionService(service, {
@@ -2791,7 +2792,7 @@ async function setupRemoteConnection(
   const connection = await connectRemote(backend, {
     remoteHostId,
     providerAccountRelay: activeServices
-      ? getProviderAccountRelaySource(activeServices)
+      ? getProviderAccountRelaySource(activeServices, target.kind === "ssh")
       : undefined,
     ...remoteAssets,
     remoteAssetNetwork,

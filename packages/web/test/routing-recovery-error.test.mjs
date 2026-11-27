@@ -108,6 +108,18 @@ for (const [width, locale, theme] of [
       });
       await page.getByTestId("state-429").click();
       await banner.getByText("Upstream HTTP 429", { exact: true }).waitFor();
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/routing-recovery-error.html?locale=${locale}&theme=${theme}&retryReason=fault.network.desktopModelEgress&retryAttempt=1`,
+      );
+      await page
+        .getByTestId("model-retry-progress")
+        .getByText(
+          locale === "zh-CN"
+            ? "桌面模型连接不可达 · 1/10"
+            : "Desktop model connection unavailable · 1/10",
+          { exact: true },
+        )
+        .waitFor();
       await page.getByTestId("state-missing-model").click();
       const missingModel = page.locator('[data-error-code="MODEL_CONFIG_MISSING"]');
       await missingModel

@@ -21,7 +21,7 @@ function RetryLabel() {
         locale={locale}
         apiRetry={{
           kind: "api_retry",
-          attempt: 5,
+          attempt: Number(params.get("retryAttempt") ?? "5"),
           maxRetries: 10,
           retryDelayMs: 1000,
           errorStatus: null,

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   createHostApiNetworkTransport,
   resolveProviderNetworkOptions,
@@ -84,12 +85,29 @@ export class ProviderRuntime {
   readonly #modelSelectionRuntime: IModelSelectionService & { dispose(): void };
   readonly #disposeModelSelectionConfiguredDefaultSource?: () => void;
   readonly #networkTransports = new Map<string, ReturnType<typeof createHostApiNetworkTransport>>();
+  readonly #modelRelayNetwork = new AsyncLocalStorage<HostApiNetworkOptions>();
   readonly #proxyTester: ReturnType<typeof createProxyConnectivityTester>;
   #startPromise: ReturnType<ProviderRegistryService["start"]> | null = null;
   #disposed = false;
   readonly #cleanup = new ProviderResourceCleanup();
   #closing?: Promise<void>;
   #retryClose = false;
+
+  fetchRelayedModel(network: HostApiNetworkOptions, url: URL, init: RequestInit) {
+    if (this.#disposed) throw new DOMException("Provider runtime disposed", "AbortError");
+    const key = "desktop-model-relay";
+    let transport = this.#networkTransports.get(key);
+    if (!transport) {
+      transport = createHostApiNetworkTransport(async () => {
+        const scoped = this.#modelRelayNetwork.getStore();
+        if (!scoped) throw new Error("Desktop model relay network is unavailable");
+        return scoped;
+      });
+      this.#networkTransports.set(key, transport);
+    }
+    const fetch = transport.fetch;
+    return this.#modelRelayNetwork.run(network, () => fetch(url, init));
+  }
 
   constructor(dependencies: ProviderRuntimeDependencies) {
     this.#configRuntime = dependencies.configRuntime;

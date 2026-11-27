@@ -6,6 +6,7 @@ const LEGACY_BRAND_CREDENTIAL_KEY_ALIASES: Record<string, string> = {
   lcodejwttoken: "zcodejwttoken",
 };
 import {
+  ProviderConfig,
   resolveModelSelectionSpeed,
   type PersonalProviderConfigRepository,
   type ProviderConfigLayerUpdate,
@@ -61,6 +62,7 @@ export function createProviderProvisioningTarget(
   options: ProviderProvisioningTargetOptions,
 ): IProviderProvisioningTargetService {
   return {
+    getNetworkOwnership: async () => "target",
     async apply(input: ProviderProvisioningEnvelope): Promise<ProviderProvisioningResult> {
       let syncId = "invalid-sync";
       try {
@@ -91,7 +93,7 @@ export function createProviderProvisioningTarget(
               captureBeforeState(envelope, options),
             );
             const personalUpdate = await runProviderProvisioningStage("remote-envelope", () =>
-              parsePersonalConfig(envelope),
+              parsePersonalConfig(envelope, before.personal),
             );
             const applied: AppliedProvisioningState = {
               settings: false,
@@ -245,9 +247,21 @@ interface AppliedProvisioningState {
   personalConfigExpected: ProviderConfigLayerUpdate;
 }
 
-function parsePersonalConfig(envelope: ProviderProvisioningEnvelope): ProviderConfigLayerUpdate {
+function parsePersonalConfig(
+  envelope: ProviderProvisioningEnvelope,
+  target: ProviderConfigLayerUpdate,
+): ProviderConfigLayerUpdate {
   // 信封与本地保存复用正式 Personal codec，不在接收端另建字段清单或模式判断。
-  return decodeProviderConfigFile({ schemaVersion: 1, config: envelope.personalConfig });
+  const incoming = decodeProviderConfigFile({ schemaVersion: 1, config: envelope.personalConfig });
+  if (envelope.networkOwnership !== "target") return incoming;
+  // 旧整份替换会覆盖 SSH 环境的显式直连或代理。用同一 CAS 前像保留目标环境网络字段。
+  return {
+    ...incoming,
+    providers: incoming.providers.mapConfigs(
+      (config, id) => new ProviderConfig({ ...config, network: target.providers.get(id)?.network }),
+    ),
+    proxyProfiles: target.proxyProfiles,
+  };
 }
 
 async function captureBeforeState(

@@ -8,9 +8,10 @@ import {
   type ProviderProvisioningCredentialEntry,
   type ProviderProvisioningEnvelope,
 } from "@lcode/shared";
-import type {
-  PersonalProviderConfigRepository,
-  ProviderConfigLayerSnapshot,
+import {
+  ProviderConfig,
+  type PersonalProviderConfigRepository,
+  type ProviderConfigLayerSnapshot,
 } from "@lcode/provider";
 import { decodeProviderConfigFile, encodeProviderConfigFile } from "@lcode/provider-node";
 import {
@@ -32,7 +33,10 @@ export const PROVIDER_PROVISIONING_OAUTH_CREDENTIAL_KEYS = [
 ] as const;
 
 export interface ProviderProvisioningSource {
-  read(syncId: string): Promise<ProviderProvisioningEnvelope>;
+  read(
+    syncId: string,
+    options?: Pick<ProviderProvisioningEnvelope, "networkOwnership">,
+  ): Promise<ProviderProvisioningEnvelope>;
 }
 
 export interface ProviderProvisioningSourceOptions {
@@ -48,7 +52,7 @@ export function createProviderProvisioningSource(
   options: ProviderProvisioningSourceOptions,
 ): ProviderProvisioningSource {
   return {
-    async read(syncId: string): Promise<ProviderProvisioningEnvelope> {
+    async read(syncId, scope): Promise<ProviderProvisioningEnvelope> {
       const [personal, settings, credentials] = await Promise.all([
         runProviderProvisioningStage("local-personal", () =>
           readProvisionablePersonalConfig(
@@ -62,7 +66,19 @@ export function createProviderProvisioningSource(
         ),
       ]);
       // 默认与规则来自同一份持锁读取，不能把两次读取的值拼成不存在的配置版本。
-      const personalConfig = encodeProviderConfigFile(personal).config;
+      // SSH 同步之前把桌面设备的代理地址、认证和 CA 路径剥离，目标端独立保存网络选择。
+      const targetNetwork = scope?.networkOwnership === "target";
+      const personalConfig = encodeProviderConfigFile(
+        targetNetwork
+          ? {
+              ...personal,
+              providers: personal.providers.mapConfigs(
+                (config) => new ProviderConfig({ ...config, network: undefined }),
+              ),
+              proxyProfiles: undefined,
+            }
+          : personal,
+      ).config;
       const accountSettings = {
         providerFamilyDomain: settings.providerFamilyDomain ?? null,
         providerFamilyConnectionSelections: settings.providerFamilyConnectionSelections ?? {},
@@ -71,6 +87,7 @@ export function createProviderProvisioningSource(
         providerProvisioningEnvelopeSchema.parse({
           schemaVersion: 1,
           syncId,
+          ...(targetNetwork ? { networkOwnership: "target" } : {}),
           personalConfig,
           accountSettings,
           credentials,

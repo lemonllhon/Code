@@ -83,6 +83,7 @@ export function createRemoteWorkspaceServiceCollection(params: {
   clientConfigService: IClientConfigService;
   connectionServices: IServiceAccessor;
   sourceServices?: ServiceCollection;
+  isolateNetwork?: boolean;
   parentPort: Parameters<typeof createBroadcastService>[0];
   createReportingRemoteLCodeTaskService: <T extends object>(service: T) => T;
   createRemotePromptAttachmentTaskService: <T extends object>(service: T) => T;
