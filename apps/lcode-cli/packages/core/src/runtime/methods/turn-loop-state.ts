@@ -80,6 +80,7 @@ export interface RegularTurnLoopState {
   mediaInputRecoveryAttempted?: boolean;
   readBudget?: { readCharacters: number };
   readReviewNoticeIssued?: boolean;
+  fileInvestigation?: import("./turn-file-investigation.js").FileInvestigation;
   capabilityExposure?: import("../../tool/capability-exposure.js").CapabilityExposure;
   capabilityRequest?: import("../../tool/capability-exposure.js").CapabilityRequestSnapshot;
   capabilityExposureExcluded?: boolean;

@@ -58,8 +58,10 @@ test("budget notice uses original provider projection and stays out of persisted
     } as RegularTurnLoopState;
     const runtime = { config: {}, messageHistory: history } as AgentRuntimeInternal;
     const initialMachine = state.turnMachine;
+    state.fileInvestigation = { pending: "Reading review: recent file revisits" };
     const first = beginTurnModelRequest(runtime, state);
-    assert.match(JSON.stringify(first.messages), /Reading review/);
+    assert.match(JSON.stringify(first.messages), /recent file revisits/);
+    assert.equal(state.fileInvestigation.pending, undefined);
     assert.doesNotMatch(JSON.stringify(first.recordedMessages), /Reading review/);
     assert.equal(state.turnRequestState.entries, entries);
     assert.equal(history.borrowReadOnlyRuntimeEntries().length, 2);

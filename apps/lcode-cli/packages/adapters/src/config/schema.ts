@@ -245,6 +245,7 @@ const toolConcurrencySchema = z.object({
 });
 
 const modelAnomalyGuardSchema = z.object({
+  fileInvestigationReview: z.boolean().optional(),
   toolCallWarningThreshold: positiveIntegerSchema.optional(),
   repeatedToolCallWarningThreshold: positiveIntegerSchema.optional(),
   maxBudgetWarningsPerTurn: z.number().int().nonnegative().optional(),

@@ -9,6 +9,7 @@ import {
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { systemReminderAttachmentEntry } from "../../agent/message-history.js";
+import { observeFileInvestigation } from "./turn-file-investigation.js";
 import { commitTurnRequestEntries } from "./turn-output-token-continuation.js";
 
 export async function handleToolCallAnomalyWarnings(
@@ -56,6 +57,24 @@ export async function handleToolCallAnomalyWarnings(
     runtime.config.modelAnomalyGuard,
     options.results,
   );
+  if (options.results) {
+    const investigation = (state.fileInvestigation ??= {});
+    const notice = observeFileInvestigation(investigation, options.toolCalls, options.results, {
+      cwd: runtime.workingDirectory,
+      identity: runtime.config.workspaceIdentity,
+      project: runtime.projectContextForTools,
+    });
+    if (notice) {
+      const reviewEnabled = runtime.config.modelAnomalyGuard?.fileInvestigationReview === true;
+      runtime.logger?.debug("Repeated file investigation observed", { reviewEnabled });
+      if (
+        reviewEnabled &&
+        !budgetWarning?.warningInjected &&
+        !repeatedWarnings.some((warning) => warning.warningInjected)
+      )
+        investigation.pending = notice;
+    }
+  }
   for (const warning of repeatedWarnings) {
     if (warning.warningInjected) {
       commitTurnRequestEntries(runtime, state.turnRequestState, [

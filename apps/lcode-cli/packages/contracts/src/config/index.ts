@@ -400,6 +400,7 @@ export interface ToolConcurrencyConfig {
 }
 
 export interface ModelAnomalyGuardConfig {
+  fileInvestigationReview?: boolean;
   toolCallWarningThreshold?: number;
   repeatedToolCallWarningThreshold: number;
   maxBudgetWarningsPerTurn: number;

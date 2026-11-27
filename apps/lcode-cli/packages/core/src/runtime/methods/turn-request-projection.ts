@@ -63,8 +63,11 @@ export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: Regu
   const readReview = prepareReadBudget(originalEntries, state.readReviewNoticeIssued);
   state.readBudget = readReview.budget;
   state.readReviewNoticeIssued = readReview.noticeIssued;
-  const reviewedEntries = readReview.notice
-    ? [...originalEntries, systemReminderAttachmentEntry("read_budget_review", readReview.notice)]
+  const investigationNotice = state.fileInvestigation?.pending;
+  if (state.fileInvestigation) state.fileInvestigation.pending = undefined;
+  const notice = investigationNotice ?? readReview.notice;
+  const reviewedEntries = notice
+    ? [...originalEntries, systemReminderAttachmentEntry("read_budget_review", notice)]
     : originalEntries;
   const directoryRules = runtime.turnDirectoryInstructions?.publish();
   const execution = runtime.activeForegroundExecution;
@@ -80,7 +83,10 @@ export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: Regu
   const promptInstruction =
     candidate && !promptInstructionMatchesModel(candidate, state.model) ? null : candidate;
   const requestEntries = directoryRules?.body
-    ? [...reviewedEntries, systemReminderAttachmentEntry("project_directory_rules", directoryRules.body)]
+    ? [
+        ...reviewedEntries,
+        systemReminderAttachmentEntry("project_directory_rules", directoryRules.body),
+      ]
     : [...reviewedEntries];
   if (promptInstruction) {
     // 常规 prompt_attachment 会被投影到对话中段。项目提示词在每次请求中单独作为系统前缀，
