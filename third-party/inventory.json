@@ -1677,7 +1677,7 @@
     "packages/ui/src/components/ai-elements/markdown-list.tsx": "ecf50ad4f48cd460ddcf90db7b463671f915d8c22c7cb8e7760ff3b02282c7f1",
     "packages/ui/src/components/ai-elements/markdown-table.tsx": "bd5beecfa71848f00e0f2a629675ec2eaaf28bb2a378a81391696c754d6383b7",
     "packages/ui/src/components/ai-elements/mermaid-block.tsx": "7642a8ee837c3413db522251453b2b694cee7148a0b9dfa1788d81d3a44af49a",
-    "packages/ui/src/components/ai-elements/message.tsx": "ea48f61cdafe21fe2967336d9be07215a16d3bbe1457256b99c850e3c9eea9ce",
+    "packages/ui/src/components/ai-elements/message.tsx": "303ea3aa48233cd6f3f0cb1862d562fe4152d93089f9cc6fac9dfca0f28d6184",
     "packages/ui/src/components/ai-elements/node.tsx": "0de310841f8ffa377bbaccfac9f9e2e46305b293999c0e0d6e325b8c61e8b706",
     "packages/ui/src/components/ai-elements/panel.tsx": "da29f7977ea822a3bde967e0b6a53559ab5ab51c843fc58e7f91c7eccf55f30a",
     "packages/ui/src/components/ai-elements/persona.tsx": "70ec83ba2e91b368eaad382e3ea82dc3d997f65f1e82be1c415a455eff42b17e",
@@ -1711,7 +1711,7 @@
     "packages/ui/src/components/ui/card.tsx": "cdfb5121c2647a4b496a377609acb05d14513f7975858482b911a3873c3695b3",
     "packages/ui/src/components/ui/chart.tsx": "272efec5aa60d34665104b45341d9f2b8cad4480070bca91e9d5409713b6fecd",
     "packages/ui/src/components/ui/checkbox.tsx": "5b3cb5612ed7654218e1cdd86fc41c7b490475721948d50a603996133245bace",
-    "packages/ui/src/components/ui/code-viewer.tsx": "a6350e6bf637aa5e32a3d059a40de5fdd2313e614e3b969bf73c94088a62e325",
+    "packages/ui/src/components/ui/code-viewer.tsx": "f818536f9271c09e4e15e114b76caf7d317d06460a75c9a1a67ef109fc1730e2",
     "packages/ui/src/components/ui/collapsible.tsx": "e00f7ad26cc4c168f8c6b20e6078512807ddca05e375e47b6c9dbbd50fcbef52",
     "packages/ui/src/components/ui/command.tsx": "7c754bc80704163ce505d08d961a5a4b3e57107e7d53ea319483a896d448cbdb",
     "packages/ui/src/components/ui/context-menu.tsx": "823d2a220ae361d7c90464177f828d8b91c53fd6b110312542d005951ba535e0",
@@ -19726,7 +19726,7 @@
         },
         {
           "file": "packages/ui/src/components/ui/code-viewer.tsx",
-          "sha256": "a6350e6bf637aa5e32a3d059a40de5fdd2313e614e3b969bf73c94088a62e325"
+          "sha256": "f818536f9271c09e4e15e114b76caf7d317d06460a75c9a1a67ef109fc1730e2"
         },
         {
           "file": "packages/ui/src/components/ui/collapsible.tsx",
@@ -20124,7 +20124,7 @@
         },
         {
           "file": "packages/ui/src/components/ai-elements/message.tsx",
-          "sha256": "ea48f61cdafe21fe2967336d9be07215a16d3bbe1457256b99c850e3c9eea9ce"
+          "sha256": "303ea3aa48233cd6f3f0cb1862d562fe4152d93089f9cc6fac9dfca0f28d6184"
         },
         {
           "file": "packages/ui/src/components/ai-elements/node.tsx",
