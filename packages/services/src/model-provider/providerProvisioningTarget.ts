@@ -6,6 +6,7 @@ const LEGACY_BRAND_CREDENTIAL_KEY_ALIASES: Record<string, string> = {
   lcodejwttoken: "zcodejwttoken",
 };
 import {
+  resolveModelSelectionSpeed,
   type PersonalProviderConfigRepository,
   type ProviderConfigLayerUpdate,
 } from "@lcode/provider";
@@ -156,12 +157,12 @@ export function createProviderProvisioningTarget(
                 options.providerRuntime.registryService.refresh("provider-provisioning"),
               );
               await runProviderProvisioningStage("remote-default", () => {
-                if (
-                  personalUpdate.defaultModelSelection &&
-                  !options.providerRuntime.registryService.validateSelection(
-                    personalUpdate.defaultModelSelection,
-                  ).ok
-                ) {
+                const selection = personalUpdate.defaultModelSelection;
+                if (!selection) return;
+                // 旧 OAuth 默认配置缺少速度。用目标目录补齐校验值，保留原配置以便同步和回滚。
+                const registry = options.providerRuntime.registryService;
+                const effective = resolveModelSelectionSpeed(registry.getView(), selection);
+                if (!registry.validateSelection(effective).ok) {
                   throw Object.assign(new Error("同步后的远端 Registry 不支持本地默认模型"), {
                     code: "LCODE_PROVISIONING_DEFAULT_UNAVAILABLE",
                   });

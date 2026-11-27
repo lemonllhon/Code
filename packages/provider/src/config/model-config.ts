@@ -82,6 +82,7 @@ export class EnumOptionSpecConfig extends ConfigOverlay<EnumOptionSpecConfig> {
 export class SpeedOptionSpecConfig extends ConfigOverlay<SpeedOptionSpecConfig> {
   readonly values?: SpeedOptionSpecConfigInput["values"];
   readonly map?: SpeedOptionSpecConfigInput["map"];
+  readonly defaultValue?: SpeedOptionSpecConfigInput["defaultValue"];
 
   constructor(input: SpeedOptionSpecConfigInput = {}) {
     super();
@@ -92,6 +93,7 @@ export class SpeedOptionSpecConfig extends ConfigOverlay<SpeedOptionSpecConfig> 
           ? null
           : Object.freeze([...input.values]);
     this.map = input.map;
+    this.defaultValue = input.defaultValue;
     Object.freeze(this);
   }
 
@@ -99,6 +101,7 @@ export class SpeedOptionSpecConfig extends ConfigOverlay<SpeedOptionSpecConfig> 
     return new SpeedOptionSpecConfig({
       values: this.overlayValue(this.values, next.values),
       map: this.overlayValue(this.map, next.map),
+      defaultValue: this.overlayValue(this.defaultValue, next.defaultValue),
     });
   }
 
@@ -107,7 +110,11 @@ export class SpeedOptionSpecConfig extends ConfigOverlay<SpeedOptionSpecConfig> 
   }
 
   toJSON(): SpeedOptionSpecConfigInput {
-    return objectWithoutUndefined({ values: this.values, map: this.map });
+    return objectWithoutUndefined({
+      values: this.values,
+      map: this.map,
+      defaultValue: this.defaultValue,
+    });
   }
 }
 

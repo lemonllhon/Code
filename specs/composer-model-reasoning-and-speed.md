@@ -4,15 +4,15 @@
 
 1. 首页 Composer 按模型目录展示推理档位与速度选项。自定义中转按其选择的 API 类型继承速度请求映射，不能另建一套 UI 状态；兼容某个协议不代表官方端点支持该协议原厂的快速服务。
 2. 模型注册表拥有推理能力。已知模型使用精确规则；没有精确规则的模型使用通用档位 `disabled`、`low`、`medium`、`high`、`xhigh`，不能退化成只有“开启/关闭”。已知不支持关闭的模型可以由精确规则移除 `disabled`。
-3. 速度是统一模型选项，公开值为 `standard` 与 `fast`，产品显示为“标准”与“快速”。运行时及工作流主动选模沿用 `standard` 默认；新会话 Composer 的默认速度使用模型声明的最高档（目前为 `fast`）。
+3. 速度是统一模型选项。`standard`、`default` 与 `fast` 分别显示为「标准」「默认」「快速」。运行时及工作流主动选模使用目录首档；新会话 Composer 优先使用有效的目录 `speed.defaultValue`，否则使用目录最高档。
 4. 速度必须真实进入请求，不能只保存 UI 状态：
    - Anthropic Messages 把 `fast` 映射为请求体 `speed: "fast"`，并发送 `anthropic-beta: fast-mode-2026-02-01`；`standard` 不添加速度字段，保持兼容端点的默认行为。
    - OpenAI Chat Completions 与 Responses 把 `fast` 映射为 `service_tier: "priority"`。xAI、Gemini OpenAI 兼容接口和使用相同 API 类型的自定义中转复用该映射。
    - Groq 官方 Chat Completions 仅为 `openai/gpt-oss-120b`、`openai/gpt-oss-20b`、`llama-3.3-70b-versatile` 开放快速档，映射为 `service_tier: "performance"`，不能发送 OpenAI 的 `priority`。账号需开通 Enterprise Performance，未缓存上下文须小于 8192 tokens；不满足时保留服务端错误，不擅自改为 `auto`。OpenAI 官方微调模型（`ft:` 前缀）只开放标准档。
    - 标准档清除 SDK/调用者残留的速度字段；OpenAI 官方端点显式发送 `service_tier: "default"`，避免项目默认快速档覆盖会话选择。自定义中转仍省略字段以兼容既有端点。
    - Anthropic 官方端点只为当前支持 Fast mode 的 Opus 4.8、5、5.5（含日期后缀）开放快速档；其他模型只声明标准档。Z.ai、BigModel、Moonshot、MiniMax、DeepSeek、Qwen、MiMo 的内置官方端点未声明本项目可用的同模型快速请求参数，只声明标准档，不发送 Anthropic Fast mode beta。自定义中转保留原有可选档位，不根据展示名称或第三方域名猜测其权限。
-5. 目录已知不支持的速度在网络前使用正常默认。已经发送快速档时，若上游在输出前以 HTTP 400/422 明确拒绝 `service_tier` 或 Anthropic `speed`，Runner 使用目录已有的标准档重新映射一次，保留模型、推理和输出额度。鉴权、权益、限流、额度或成功回包后的降档继续按原语义处理。未知兼容接口的实际加速由上游回包确认。
-6. 新会话 Composer 初始化或主动选模时，推理和速度都使用该模型声明顺序的最后一项。最近一次提交只决定新任务的模型身份，不继承上一任务的推理档位和速度；当前新任务草稿内用户明确改选的档位保持到提交，不被重渲染或恢复覆盖。切换模型后，旧模型不支持的推理或速度值不得泄漏到新模型。
+5. 目录已知不支持的速度在网络前使用正常默认。已经发送快速档时，若上游在输出前以 HTTP 400/422 明确拒绝 `service_tier` 或 Anthropic `speed`，Runner 使用目录已有的标准档或默认档重新映射一次，保留模型、推理和输出额度。鉴权、权益、限流、额度或成功回包后的降档继续按原语义处理。未知兼容接口的实际加速由上游回包确认。
+6. 新会话 Composer 初始化或主动选模时，推理使用该模型声明顺序的最后一项，速度按第 3 条选择。最近一次提交只决定新任务的模型身份，不继承上一任务的推理档位和速度；当前新任务草稿内用户明确改选的档位保持到提交，不被重渲染或恢复覆盖。切换模型后，旧模型不支持的推理或速度值不得泄漏到新模型。
 7. Composer 草稿是下一次提交选择的唯一 UI 所有者。提交时冻结完整 `ModelSelection`，其中 `reasoningLevel` 与 `speed` 一起进入命令、队列、运行时和会话持久化；滚动、重渲染和预热投影不得重置它们。
 8. 未来执行按模型注册表解析速度：有能力则保留支持的档位或同档别名；缺失 / 不支持时使用目标的标准、默认或目录首档；没有速度能力时移除速度字段，正常请求。思考档位、模型和账号继续按原严格规则校验。已有持久记录和已冻结执行不回写；下一次提交才采用当前能力解析结果。
 9. 旧字符串选模型命令表示主动选择新模型，应按目标模型补齐默认推理与标准速度；结构化 `createSession.config.modelSelection` 的有效档位原样保留，失效速度依第 8 条解析。`ModelSelected` 发布运行时实际生效的完整选择，不能把速度从投影中丢掉。
@@ -23,9 +23,10 @@
 13. 选择快速仅代表请求意图。每个物理请求由 Adapter 观察响应：OpenAI/兼容接口读取 `service_tier`（Responses SSE 读取 `response.service_tier`），Anthropic 读取 `usage.speed`（包括 SSE `message.usage.speed`）。记录 `confirmed`、`downgraded`、`unconfirmed`，缺失字段不能判定快速已生效，也不能凭耗时猜测。服务端降档或缺失回传时保留成功输出，不自动重发收费请求、不改写用户选择。
 14. 速度诊断记录到现有请求完成日志，携带既有 request/trace/session 标识、选择档位、实际发送字段和回传档位；不记录正文、密钥或端点。Composer 菜单继续表示请求档位，不表示响应确认结果。本次不新增持久化字段或协议事件。
 15. Composer 思考入口使用离散滑块浮层，档位仍来自同一模型目录，交互、主题、状态边界及验收见 [Composer 思考档位滑块](composer-thought-slider.md)。快捷键继续按目录顺序循环；自动化、子代理及工作流配置保留既有选择控件。
-16. OAuth 的速度能力由账号模型目录唯一声明。未声明服务档位时清除通用 API 规则的速度能力，前端显示「模型默认」单项。声明的 `default` / `priority` 等原始值保持可保存、可发送，展示可译为标准 / 快速。Codex 传输保留官方支持的 `fast`、`priority`、`ultrafast`，不依据耗时宣称加速。
-17. 新建会话及已有会话的输入框在选中对话模型时显示速度入口。没有速度声明时，「模型默认」只属于展示层，提交沿用无 `speed` 字段的模型选择。已知官方仅支持标准时展示标准，自定义兼容接口保留标准与快速。主会话实际排定标准档重试时，Composer 同步当前会话的同模型、同来源档位草稿。下一次发送使用可见档位，用户仍可手动改选。已经接纳的队列、其他会话和后台请求保持各自的执行档位。
+16. OAuth 账号模型目录提供有效的默认与速度参数映射。账号未声明额外服务档位时发布「默认 / 快速」，并让「默认」作为首次选中该模型时的初始档位。「默认」省略速度字段；主动选「快速」时，OpenAI Chat Completions 和 Responses 发送 `service_tier: "priority"`，Anthropic Messages 发送 `speed: "fast"`。账号声明其他档位时仍使用原始值及既有请求映射。Codex 传输保留 `fast`、`priority`、`ultrafast`。可选择的快速档表示请求意图，实际支持情况以网关响应为准。
+17. 新建和已有会话的输入框、设置的默认配置和项目配置共用目录与速度文案。无速度能力的历史目录仍兼容显示「默认」单项，提交省略 `speed`。已知官方仅支持标准时展示标准，自定义兼容接口保留标准与快速。主会话排定默认档或标准档重试时，Composer 同步当前会话的同模型、同来源档位草稿。下一次发送使用可见档位，用户仍可手动改选。已经接纳的队列、其他会话和后台请求保持各自的执行档位。
 18. 子智能体默认完整继承主会话；显式模板只指定模型 / 思考但未指定速度时，未来启动从主会话实际选择继承速度。`fast` / `priority`、`standard` / `default` 是同档别名；目标不支持该档时按第 8 条正常请求，不报速度错误、不改模型或账号。显式且受支持的速度在覆盖状态及 Markdown 中完整保存，编辑思考或提示词不得丢失；本次不新增子智能体速度配置控件，不写回历史执行。
+19. OAuth 目录新增速度后，旧会话恢复与远端默认配置校验都先解析速度，再严格检查模型与推理选项。运行时绑定解析后的选择，保留原会话的保存意图和远端配置记录。缺失推理档、模型失效等仍按原校验处理。
 
 ### 速度修复的单一路径（2026-10-26）
 
@@ -39,7 +40,7 @@ sequenceDiagram
     participant P as 原ModelSelectionFacade
     participant W as 原Adapter与传输
     A->>R: 当前模型能力及原Option Map
-    R-->>D: 唯一能力目录，决定是否显示速度
+    R-->>D: 统一提供可选档位和初始速度
     D->>C: 提交冻结完整选择
     T->>C: 子任务模型意图（可省略速度）
     C->>P: 按原账号规则解析，缺失速度才继承父选择
@@ -53,9 +54,9 @@ sequenceDiagram
     W-->>C: 输出或最终错误及实际速度诊断
 ```
 
-不改变 Desktop continuous / 手机 replayable、workspaceIdentity、owner/lease、CommandInbox 或鉴权。验收覆盖 OAuth 无档位不继承通用快速、原始档位映射与 Codex 最终请求；API 官方限制及自定义映射；标准单档隐藏和历史修正；父模型继承、显式模板缺速、独立速度保留、账号错误与跨会话隔离。测试使用虚构 HTTP / SSE，不把模拟请求通过写成真实上游加速已验证。
+验收覆盖 Desktop continuous 和手机 replayable 投影、OAuth 目录空档与默认单档、三种协议的快速请求字段、原始档位映射与 Codex 最终请求、API 官方限制和自定义映射。使用合成 HTTP 和 SSE 验证拒绝后的回退、父模型继承、显式模板缺速、独立速度保留、账号错误及跨会话隔离。
 
-本次确认的原因：OAuth 能力缺省被通用 API 模板补成快速；Codex 白名单漏掉 `fast`；模板规范化与 Markdown 读写丢失速度；速度诊断只识别产品名称，未识别 OAuth 原始档位。未通过增加重试、配置或独立速度状态处理这些问题。
+2026-11-27 修复账号未声明额外服务档位时只有「默认」的问题。账号目录保留手动选快的入口，首次选模用默认速度，明确拒绝后复用 Runner 回退和 Composer 草稿同步。
 
 最终验证（2026-10-26）：`pnpm test:provider-routing` 953 项通过；主会话与子智能体浏览器测试 24 项通过，含桌面 / 窄屏、已有会话失效速度正常提交、无能力不显示、覆盖配置与提示词编辑保留速度。根目录和 CLI 的 typecheck、lint 均无错误；CLI lint 保留既有 `src/tool/registry.ts:161` 的一条告警。架构检查 0 violations / 0 baseline / 0 new。未使用真实账号发起模型测速，未验证实际加速倍率或 macOS / Linux 安装包。
 
@@ -64,13 +65,13 @@ sequenceDiagram
 - Built-in Provider Config 拥有推理与速度 Option Specs，以及按 API 类型定义的 Option Map。
 - Provider Registry 发布完整、只读的模型 Option Specs，并校验 `ModelSelection.options`。
 - Composer draft 拥有用户尚未提交的 `reasoningLevel` 与 `speed`。
-- 最近提交偏好仍保存完整的 `ModelSelection.options` 供审计/恢复；新任务只用模型身份初始化最高档。草稿记录是否由用户显式改选，避免旧版已初始化的空 Root 草稿把“标准”带回默认值。
+- 最近提交偏好仍保存完整的 `ModelSelection.options` 供审计和恢复。新任务只用模型身份按目录初始化档位。草稿记录是否由用户显式改选，避免旧版已初始化的空 Root 草稿覆盖目录初始档。
 - ModelSelectionService 拥有模型目录和有效选择；Renderer 通过无输入目录读取作展示，通过带草稿输入的读取校验，前者不能当作提交已校验的凭据。
 - Composer 工具条的 DOM fit 投影只拥有可见密度（provider 是否隐藏、model 最大宽度、图标降级）；它不拥有模型选择，也不能改写 Composer draft。
 - Agent runtime 拥有已接受的会话 `ModelSelection`；Model Adapter 只消费冻结后的 Option 值并把映射结果合并到请求体。
 - Runner 在旧请求结算后发布 `model_retry_scheduled.speedFallback`。V4 会话投影通过可选 `config.speedFallback` 保存当前主轮次的回退事实，桌面连续帧和手机重放快照消费同一投影。缺失轮次或模型身份、已经过期的轮次、非主会话辅助请求不更新档位。投影以事件 ID 标识事实，同轮同模型同档位的重复回退合并为一次。
 - Composer 按当前 workspace、session 和快照事件 ID 消费一次回退，只替换相同模型草稿中仍匹配被拒绝档位的 `speed`；保留推理、文本和权限。草稿将已处理的 ID 与速度一起保存，重连、重挂载或同轮重复回退不覆盖之后的手动选择。跨进程冷启动缺失回退事实时沿用本地草稿，旧 Host 快照及历史草稿可兼容读取。
-- 公共接口为 `ModelSelection.options.speed?: string` 与可选能力 `ModelOptionSpecs.speed`。API 内置配置可声明标准单档；OAuth 未声明速度时能力为空，兼容读取旧配置及快照。
+- 公共接口为 `ModelSelection.options.speed?: string` 与可选的 `ModelOptionSpecs.speed`。目录可用 `speed.defaultValue` 指定新草稿和主动选模的初始档位，仅接受 `values` 中的值。旧配置和快照可省略该字段。
 
 ## 状态与事件顺序
 
@@ -96,7 +97,7 @@ Built-in/API-type rules
 ## 验收
 
 - 选择 `grok-4.7` 后，推理菜单显示“低 / 中 / 高 / 极高”，不再只有“关闭 / 开启”。
-- 支持或允许透传快速档的模型显示“标准 / 快速”；已知不支持的官方模型只显示“标准”。新会话的空草稿和主动选模默认模型声明的最高档，上一任务即便使用“标准”，也只继承模型身份。当前草稿手动切成“标准”后重渲染仍保持“标准”。
+- 支持或允许透传快速档的 API 模型显示「标准 / 快速」，已知仅支持标准的官方模型显示「标准」。新会话空草稿和主动选模按第 3 条初始化。上一任务只提供模型身份，当前草稿保留用户改选的档位。
 - 未命中精确模型规则的自定义模型显示通用推理档位；命中精确规则时按精确档位展示。
 - Anthropic 选择“快速”后，请求体包含 `speed: "fast"`，请求头包含 Fast mode beta；选择“标准”后不添加 `speed`。
 - OpenAI Chat Completions、OpenAI Responses、xAI、Gemini 及相同类型的自定义中转选择“快速”后，请求体包含 `service_tier: "priority"`；自定义中转选择“标准”后移除 `service_tier`，OpenAI 官方显式使用 `default`。Groq 使用 `performance` / `on_demand`。
@@ -109,7 +110,7 @@ Built-in/API-type rules
 - 实际 SDK 流式和非流式请求均验证传输层正文与响应档位；覆盖回传快速、标准、无字段、未知字段、Responses 后续事件覆盖初始事件、Anthropic message_start、重试隔离、取消传播以及原有 raw chunk 消费者。返回标准/缺失字段时不能重试或丢失输出。
 - 合成网关拒绝实际发送的快速字段后，下一次物理请求使用标准映射并纳入原准入和记账，Anthropic 同时去除 Fast mode beta。验证两种 OpenAI API 和 Anthropic 的流式及非流式路径，健康成功、其他 HTTP 400、输出已提交以及单次尝试预算不触发降档。下一次独立调用仍先尝试用户所选档位。桌面与手机宽度验证标准单档入口和多档菜单均可打开。
 - 档位回退交互验证当前会话从快速更新为标准，下一次提交冻结标准；重复事实不覆盖用户重新选择的快速，其他模型、独立会话、旧轮次和后台侧路事实不应用。桌面连续投影和手机恢复快照均携带同一回退事实。
-- 新建及已有会话、桌面及手机宽度验证无速度声明时速度菜单可打开并展示「模型默认」，实际提交不携带速度字段。目标模型已知而目录未就绪时保留禁用的速度入口。模型切换后从当前 Host 目录读取真实标准/快速档，不将默认标签写入草稿或请求。
+- 新建及已有会话在桌面和手机宽度验证 OAuth 兼容档位可选，初始显示「默认」，手动选「快速」后提交对应档位。默认配置和项目配置均可保存该选择。旧目录缺少速度能力时仍可打开只含「默认」的菜单，且实际提交省略速度字段。
 - 目录更新通过递增 Built-in revision 发布。旧 `fast` 选择已失效时，未来提交按当前目录解析为标准档。Desktop continuous 与手机 replayable 仍由同一 Runtime 持有选择，Runner 在原物理请求生命周期内重新准入并记账。
 - 宽 Composer 中，长 provider/model 名称保持单行并在可用空间内完整显示；开启系统“减少动态效果”后几何保持一致。收窄 Composer 时按 provider → model 宽度 → 图标的顺序降级，模型名不换行，发送按钮不被挤出或遮挡。
 

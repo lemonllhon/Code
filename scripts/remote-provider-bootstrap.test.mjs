@@ -34,7 +34,7 @@ function noSecrets(value) {
     assert.ok(!output.includes(token), output);
 }
 
-async function fixture(t, fault) {
+async function fixture(t, fault, modelSelection) {
   const root = await mkdtemp(join(tmpdir(), "remote-provider-bootstrap-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const personalFile = join(root, "provider_config.json");
@@ -108,12 +108,48 @@ async function fixture(t, fault) {
             await mkdir(stateFile);
           return { sourceRevisions: { config: "fixture-revision" } };
         },
-        validateSelection: () => ({ ok: fault !== "remote-default" }),
+        getView: () => ({
+          providers: modelSelection
+            ? [
+                {
+                  providerId: modelSelection.providerId,
+                  models: [
+                    {
+                      modelId: modelSelection.modelId,
+                      config: { optionSpecs: { speed: { values: ["default", "fast"] } } },
+                    },
+                  ],
+                },
+              ]
+            : [],
+        }),
+        validateSelection: (selection) => ({
+          ok: modelSelection
+            ? selection.options?.reasoningLevel === modelSelection.options.reasoningLevel &&
+              selection.options?.speed === "default"
+            : fault !== "remote-default",
+        }),
       },
     },
   });
   return { root, target, repository, initial, credentials };
 }
+
+test("远端校验为旧 OAuth 默认模型补足速度并保留配置原值", async (t) => {
+  const legacy = {
+    providerId: "oauth:fixture",
+    modelId: "fixture",
+    options: { reasoningLevel: "default" },
+  };
+  const { target, repository } = await fixture(t, undefined, legacy);
+  const input = envelope();
+  input.personalConfig.defaultModelSelection = legacy;
+  assert.equal((await target.apply(input)).status, "applied");
+  assert.deepEqual(
+    encodeProviderConfigFile(await repository.read()).config.defaultModelSelection,
+    legacy,
+  );
+});
 
 for (const stage of [
   "remote-runtime",

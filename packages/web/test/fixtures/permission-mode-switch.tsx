@@ -143,7 +143,7 @@ export function PermissionModeFixture({
         providerId: "custom",
         modelId,
         from: "fast",
-        to: "standard",
+        to: view.providers[0]?.models[0]?.config.optionSpecs.speed?.values[0] ?? "standard",
       },
     }));
   const submission = () =>

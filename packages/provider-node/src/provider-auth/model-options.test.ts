@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compileModelOptionMaps } from "@lcode/model-option-map";
-import { ModelConfig, ModelConfigRules } from "@lcode/provider";
+import {
+  completeNewModelSelection,
+  ModelConfig,
+  ModelConfigRules,
+  resolveModelSelectionSpeed,
+} from "@lcode/provider";
 import type { AuthModel } from "./driver.js";
 import { createAuthModelOptionSpecs } from "./model-options.js";
 import { prepareResponses } from "./native/openai-request.js";
@@ -26,9 +31,13 @@ test("OAuth model variants send selected thinking budget and maximum output thro
   assert.equal(specs.maxOutputTokens.max, 32000);
   assert.deepEqual(
     structuredClone(
-      compileModelOptionMaps({ ...specs, speed: specs.speed ?? undefined }).apply(
+      compileModelOptionMaps(specs).apply(
         {},
-        { reasoningLevel: "low", maxOutputTokens: 8000 },
+        {
+          reasoningLevel: "low",
+          maxOutputTokens: 8000,
+          speed: "default",
+        },
       ),
     ),
     {
@@ -47,9 +56,13 @@ test("OAuth native efforts and service tiers preserve actual Responses request p
   assert.deepEqual(specs.reasoningLevel.values, ["default", "low", "high"]);
   assert.deepEqual(
     structuredClone(
-      compileModelOptionMaps({ ...specs, speed: specs.speed ?? undefined }).apply(
+      compileModelOptionMaps(specs).apply(
         {},
-        { reasoningLevel: "high", maxOutputTokens: 4096, speed: "priority" },
+        {
+          reasoningLevel: "high",
+          maxOutputTokens: 4096,
+          speed: "priority",
+        },
       ),
     ),
     {
@@ -59,22 +72,31 @@ test("OAuth native efforts and service tiers preserve actual Responses request p
     },
   );
 });
-test("OAuth unknown defaults do not advertise fabricated effort or speed choices", () => {
-  const specs = createAuthModelOptionSpecs(base);
-  assert.deepEqual(specs.reasoningLevel.values, ["default"]);
-  assert.equal(specs.speed, null);
-  assert.deepEqual(
-    structuredClone(
-      compileModelOptionMaps({ ...specs, speed: specs.speed ?? undefined }).apply(
-        {},
-        { reasoningLevel: "default", maxOutputTokens: 1024 },
-      ),
-    ),
-    { max_tokens: 1024 },
-  );
-});
+for (const [protocol, speedField, fast, outputField] of [
+  ["openai-chat-completions", "service_tier", "priority", "max_tokens"],
+  ["openai-responses", "service_tier", "priority", "max_output_tokens"],
+  ["anthropic-messages", "speed", "fast", "max_tokens"],
+] as const) {
+  test(`${protocol} OAuth with no additional published tier offers Default and opt-in Fast`, () => {
+    for (const serviceTiers of [undefined, [], ["default"]]) {
+      const specs = createAuthModelOptionSpecs({ ...base, protocol, serviceTiers });
+      assert.deepEqual(specs.reasoningLevel.values, ["default"]);
+      assert.deepEqual(specs.speed?.values, ["default", "fast"]);
+      const mapping = compileModelOptionMaps(specs);
+      const options = { reasoningLevel: "default", maxOutputTokens: 1024 };
+      assert.deepEqual(
+        structuredClone(mapping.apply({ [speedField]: fast }, { ...options, speed: "default" })),
+        { [outputField]: 1024 },
+      );
+      assert.deepEqual(structuredClone(mapping.apply({}, { ...options, speed: "fast" })), {
+        [outputField]: 1024,
+        [speedField]: fast,
+      });
+    }
+  });
+}
 
-test("OAuth without speed capability clears inherited API speed rules", () => {
+test("OAuth fallback preference survives Registry resolution and active selection defaults to Default", () => {
   const rules = new ModelConfigRules([
     {
       type: "model",
@@ -98,7 +120,38 @@ test("OAuth without speed capability clears inherited API speed rules", () => {
     apiType: "anthropic-messages",
     baseUrl: "https://fixture.invalid",
   });
-  assert.equal(model.optionSpecs?.speed?.values, undefined);
+  const config = model.toJSON();
+  const speed = config.optionSpecs?.speed;
+  assert.deepEqual(speed?.values, ["default", "fast"]);
+  assert.ok(speed?.map && speed.values && speed.defaultValue === "default");
+  const providerId = "oauth:fixture";
+  const modelId = "m";
+  const registry = {
+    providers: [
+      {
+        providerId,
+        models: [
+          {
+            modelId,
+            config: {
+              optionSpecs: {
+                reasoningLevel: { values: ["default"] },
+                speed: { values: speed.values, defaultValue: speed.defaultValue },
+              },
+            },
+          },
+        ],
+      },
+    ],
+  };
+  const selection = { providerId, modelId };
+  assert.equal(
+    completeNewModelSelection(registry, selection, { speed: "highest" })?.options?.speed,
+    "default",
+  );
+  assert.equal(resolveModelSelectionSpeed(registry, selection).options?.speed, "default");
+  const manual = { ...selection, options: { reasoningLevel: "default", speed: "fast" } };
+  assert.equal(resolveModelSelectionSpeed(registry, manual), manual);
 });
 
 for (const tier of ["fast", "priority", "ultrafast"]) {
@@ -108,7 +161,8 @@ for (const tier of ["fast", "priority", "ultrafast"]) {
       protocol: "openai-responses",
       serviceTiers: [tier],
     });
-    const mapped = compileModelOptionMaps({ ...specs, speed: specs.speed ?? undefined }).apply(
+    assert.deepEqual(specs.speed?.values, ["default", tier]);
+    const mapped = compileModelOptionMaps(specs).apply(
       {},
       { reasoningLevel: "default", maxOutputTokens: 1024, speed: tier },
     );
@@ -174,9 +228,11 @@ test("Google catalog thinking options reach the shared Anthropic wire adapter", 
       { id: "low", options: { thinkingConfig: { thinkingBudget: 4096 } } },
     ],
   });
-  const mapping = compileModelOptionMaps({ ...specs, speed: specs.speed ?? undefined });
+  const mapping = compileModelOptionMaps(specs);
   assert.deepEqual(
-    structuredClone(mapping.apply({}, { reasoningLevel: "high", maxOutputTokens: 16000 })),
+    structuredClone(
+      mapping.apply({}, { reasoningLevel: "high", maxOutputTokens: 16000, speed: "default" }),
+    ),
     {
       thinking: { type: "adaptive" },
       output_config: { effort: "high" },
@@ -184,7 +240,9 @@ test("Google catalog thinking options reach the shared Anthropic wire adapter", 
     },
   );
   assert.deepEqual(
-    structuredClone(mapping.apply({}, { reasoningLevel: "low", maxOutputTokens: 16000 })),
+    structuredClone(
+      mapping.apply({}, { reasoningLevel: "low", maxOutputTokens: 16000, speed: "default" }),
+    ),
     {
       thinking: { type: "enabled", budget_tokens: 4096 },
       max_tokens: 16000,

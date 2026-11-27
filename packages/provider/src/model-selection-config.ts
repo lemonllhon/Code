@@ -20,7 +20,7 @@ interface ModelSelectionCompletionView {
       readonly config: {
         readonly optionSpecs: {
           readonly reasoningLevel: { readonly values: readonly string[] };
-          readonly speed?: { readonly values: readonly string[] };
+          readonly speed?: { readonly values: readonly string[]; readonly defaultValue?: string };
         };
       };
     }[];
@@ -57,7 +57,7 @@ export function resolveInitialModelSelection(input: {
   return { source: "none" };
 }
 
-/** 仅在用户主动选模型或全新初始化时构造最高档；不能用于恢复/重解析已有选择。 */
+/** 为主动选模或新草稿初始化档位。已有选择由 resolveModelSelectionSpeed 解析。 */
 export function completeNewModelSelection(
   registry: ModelSelectionCompletionView,
   selection: ModelSelection,
@@ -69,10 +69,15 @@ export function completeNewModelSelection(
     ?.models.find((candidate) => candidate.modelId === selection.modelId);
   const reasoningLevel = model?.config.optionSpecs.reasoningLevel.values.at(-1);
   if (!model || !reasoningLevel) return undefined;
+  const speedSpec = model.config.optionSpecs.speed;
+  const recommended = speedSpec?.defaultValue;
+  // 兼容快速档需要用户主动选择。仅当目录初始档仍在当前能力内时才使用它。
   const speed =
     defaults.speed === "highest"
-      ? model.config.optionSpecs.speed?.values.at(-1)
-      : model.config.optionSpecs.speed?.values[0];
+      ? recommended && speedSpec?.values.includes(recommended)
+        ? recommended
+        : speedSpec?.values.at(-1)
+      : speedSpec?.values[0];
   return {
     providerId,
     modelId: selection.modelId,

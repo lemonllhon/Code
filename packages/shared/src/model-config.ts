@@ -40,6 +40,13 @@ export const completeEnumOptionSpecDataSchema = z
 
 export const completeSpeedOptionSpecDataSchema = completeEnumOptionSpecDataSchema.extend({
   map: optionMapSchema("speed"),
+  // 目录可显式指定新草稿和主动选模时的初始速度。
+  defaultValue: z
+    .string()
+    .min(1)
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional(),
 });
 
 export const completeLimitOptionSpecDataSchema = z

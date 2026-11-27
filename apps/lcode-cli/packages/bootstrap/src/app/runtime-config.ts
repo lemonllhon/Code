@@ -1,5 +1,9 @@
 import type { ConfigResult } from "@lcode/adapters/config";
-import { resolveInitialModelSelection, type ModelSelectionOptions } from "@lcode/provider";
+import {
+  resolveInitialModelSelection,
+  resolveModelSelectionSpeed,
+  type ModelSelectionOptions,
+} from "@lcode/provider";
 import { resolveBashTimeoutPolicy, type AgentProfile, type AgentRuntimeConfig } from "@lcode/core";
 import { type BuiltInSubagentModelSelectionOverrides } from "@lcode/shared";
 import {
@@ -63,7 +67,7 @@ export function resolveAppRuntimeConfig(input: {
   // 恢复历史不等于开始执行：失效/缺失选择保持未绑定，不能借 configured default 补齐。
   const initialModelSelection = options.resume
     ? registrySelection?.selection
-    : (options.runtimeConfig?.modelSelection ?? registrySelection?.selection);
+    : (registrySelection?.selection ?? options.runtimeConfig?.modelSelection);
   // 空白会话先创建、再应用本次 Submission 的选择；强制初始默认模型会
   // 让未配置 default 的用户在 switch/send 前就创建失败。未绑定 Runtime 可以存在，
   // 真正执行仍由 admission/ModelFactory 校验完整选择，不能在这里偷偷选择 Registry 首项。
@@ -248,7 +252,10 @@ function resolveInitialRegistrySelection(
   if (!registry) return undefined;
 
   if (options.runtimeConfig?.modelSelection) {
-    const selection = options.runtimeConfig.modelSelection;
+    const selection = resolveModelSelectionSpeed(
+      registry.getView(),
+      options.runtimeConfig.modelSelection,
+    );
     if (options.resume && !registry.validateSelection(selection).ok) return undefined;
     const resolved = resolveRegistryOwnedModelSelection(registry, selection);
     return resolved

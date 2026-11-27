@@ -13,6 +13,7 @@ import {
   ProviderTemplateMap,
   createAccountProviderConfigSnapshot,
   parseProviderConfig,
+  resolveModelSelectionSpeed,
 } from "@lcode/provider";
 import {
   PROVIDER_ACCOUNT_RELAY_CHANNEL,
@@ -693,17 +694,22 @@ test("remote Registry selects API plus every OAuth channel and executes all thre
     registry.validateSelection({
       providerId: "openai",
       modelId: "api-model",
-      options: { reasoningLevel: "default" },
+      options: { reasoningLevel: "default", speed: "default" },
     }).ok,
     true,
   );
   for (const [index, channel] of PROVIDER_AUTH_CHANNELS.entries()) {
+    const legacy = {
+      providerId: `oauth:${channel.id}`,
+      modelId: "fixture-model",
+      options: { reasoningLevel: "default" },
+    };
+    const effective = resolveModelSelectionSpeed(registry.getView(), legacy);
+    assert.deepEqual(effective.options, { ...legacy.options, speed: "default" }, channel.id);
+    assert.equal(registry.validateSelection(effective).ok, true, channel.id);
     assert.equal(
-      registry.validateSelection({
-        providerId: `oauth:${channel.id}`,
-        modelId: "fixture-model",
-        options: { reasoningLevel: "default" },
-      }).ok,
+      registry.validateSelection({ ...effective, options: { ...effective.options, speed: "fast" } })
+        .ok,
       true,
       channel.id,
     );

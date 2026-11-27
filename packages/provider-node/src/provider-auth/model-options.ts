@@ -60,6 +60,30 @@ function wireOptions(model: AuthModel, raw: Record<string, unknown>): Record<str
   }
   return out;
 }
+
+function authModelSpeedSpec(model: AuthModel) {
+  const tiers = [...new Set((model.serviceTiers ?? []).filter((tier) => tier !== "default"))];
+  if (!tiers.length) {
+    // 账号目录缺少额外档位时保留手动尝试快速的入口。新草稿继续使用默认档，避免自动申请未确认的加速。
+    const anthropic = model.protocol === "anthropic-messages";
+    const field = anthropic ? "speed" : "service_tier";
+    const fast = anthropic ? "fast" : "priority";
+    return {
+      values: ["default", "fast"],
+      defaultValue: "default",
+      map: `speed == "fast" ? ${JSON.stringify({ [field]: fast })} : ${JSON.stringify({ [field]: null })}`,
+    };
+  }
+  return {
+    values: ["default", ...tiers],
+    map: tiers.reduceRight(
+      (tail, tier) =>
+        `speed == ${JSON.stringify(tier)} ? ${JSON.stringify({ service_tier: tier })} : ${tail}`,
+      '{"service_tier": null}',
+    ),
+  };
+}
+
 /** Pure catalog projection. Actual requests use the same option-map interpreter as API models. */
 export function createAuthModelOptionSpecs(model: AuthModel) {
   const variants = new Map(
@@ -79,8 +103,6 @@ export function createAuthModelOptionSpecs(model: AuthModel) {
         `reasoningLevel == ${JSON.stringify(value)} ? ${JSON.stringify(variants.get(value))} : ${tail}`,
       "{}",
     );
-  // OAuth 未声明速度是明确的能力边界；省略覆盖会继承通用 API 的快速档，须用既有 null 清除语义。
-  const tiers = ["default", ...new Set((model.serviceTiers ?? []).filter((v) => v !== "default"))];
   const outputField = model.protocol === "openai-responses" ? "max_output_tokens" : "max_tokens";
   return {
     reasoningLevel: { values, map },
@@ -88,19 +110,6 @@ export function createAuthModelOptionSpecs(model: AuthModel) {
       max: model.maxOutputTokens ?? 8192,
       map: `{${JSON.stringify(outputField)}: maxOutputTokens}`,
     },
-    ...(tiers.length > 1
-      ? {
-          speed: {
-            values: tiers,
-            map: tiers
-              .filter((tier) => tier !== "default")
-              .reduceRight(
-                (tail, tier) =>
-                  `speed == ${JSON.stringify(tier)} ? ${JSON.stringify({ service_tier: tier })} : ${tail}`,
-                '{"service_tier": null}',
-              ),
-          },
-        }
-      : { speed: null }),
+    speed: authModelSpeedSpec(model),
   };
 }

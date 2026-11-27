@@ -1,5 +1,6 @@
 import { resolveEffectiveBashShellSelection } from "@lcode/adapters/exec";
 import { AgentRuntime, type ResumeSessionResult } from "@lcode/core";
+import { resolveModelSelectionSpeed } from "@lcode/provider";
 import { type TraceContext, type ExecutionShellSelection } from "@lcode/contracts";
 import type { PrepareUserExecutionBoundary, ResumeOptions } from "./types.js";
 import { readSessionModelSelection } from "./session-store.js";
@@ -44,10 +45,11 @@ export function createAppSessionResume(input: {
         sessionId,
       });
     }
-    const validation = selection && registry.validateSelection(selection);
-    // 只查模型是否存在会把缺档位/已删除的选择重新绑定进 Runtime，
-    // 抵消了未绑定初始化。历史恢复不要求可执行模型，只有完整选择可以绑定。
-    getRuntime().setSessionModelSelection(validation?.ok ? selection : undefined);
+    // 旧 OAuth 会话没有保存速度。只在执行绑定补齐当前默认，模型与推理仍经过严格校验。
+    const effective = selection && resolveModelSelectionSpeed(registry.getView(), selection);
+    getRuntime().setSessionModelSelection(
+      effective && registry.validateSelection(effective).ok ? effective : undefined,
+    );
     // 恢复结果是保存意图，不是执行绑定。过去在这里置空/删档位，Host 的
     // Selection View 就再也拿不到原意图，账号切换和配置恢复后也无法重新解析。
     return selection;

@@ -48,17 +48,19 @@ const initial = () =>
     ],
     projectExecutionPreferences: { "/fixture/repo": { setupCommands: ["pnpm install"] } },
   });
-const models = (id: string, speeds = true) => [
+const standardSpeeds = { values: ["standard", "fast"], map: "{}" };
+const models = (id: string, speed: typeof standardSpeeds | null = standardSpeeds) => [
   {
     modelId: id,
     config: {
       optionSpecs: {
         reasoningLevel: { values: ["low", "high"], map: "{}" },
-        ...(speeds ? { speed: { values: ["standard", "fast"], map: "{}" } } : {}),
+        ...(speed ? { speed } : {}),
       },
     },
   },
 ];
+const oauthCompatibilitySpeed = { values: ["default", "fast"], defaultValue: "default", map: "{}" };
 let view = {
   revision: 1,
   providers: [
@@ -66,7 +68,10 @@ let view = {
       providerId: "oauth-provider",
       providerName: "OAuth Provider",
       config: { access: { type: "oauth-account" } },
-      models: models("oauth-model"),
+      models: [
+        ...models("oauth-model"),
+        ...models("oauth-compatibility-model", oauthCompatibilitySpeed),
+      ],
     },
     {
       providerId: "host-fallback",
@@ -78,7 +83,7 @@ let view = {
       providerId: "api-provider",
       providerName: "API Provider",
       config: { access: { type: "api-key" } },
-      models: [...models("api-model"), ...models("basic-model", false)],
+      models: [...models("api-model"), ...models("basic-model", null)],
     },
     {
       providerId: "empty-provider",

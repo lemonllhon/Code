@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 export async function assertModelDefaultSpeed(page, english) {
   const speed = page.getByTestId("configuration-speed");
-  const label = english ? "Model default" : "模型默认";
+  const label = english ? "Default" : "默认";
   assert.equal(await speed.innerText(), label);
   await speed.click();
   await page.getByRole("option", { name: label, exact: true }).waitFor();
@@ -12,6 +12,32 @@ export async function assertModelDefaultSpeed(page, english) {
 }
 
 export async function runSessionConfigurationProjectCases({ t, page, load, probe, choose }) {
+  await t.test(
+    "global and project settings independently save OAuth compatibility speeds",
+    async () => {
+      await load();
+      const speed = page.getByTestId("configuration-speed");
+      await choose("provider", "OAuth Provider · OAuth");
+      await choose("model", "oauth-compatibility-model");
+      assert.equal(await speed.innerText(), "默认");
+      await choose("speed", "快速");
+      await choose("project", "Project One");
+      assert.equal(await speed.innerText(), "快速");
+      await choose("speed", "默认");
+      await choose("speed", "快速");
+      await choose("project", "默认配置");
+      await choose("speed", "默认");
+
+      const { defaultSessionModelSelection, projectExecutionPreferences } = await page.evaluate(
+        () => window.__sessionConfiguration.settings.local,
+      );
+      assert.equal(defaultSessionModelSelection.options.speed, "default");
+      assert.equal(
+        projectExecutionPreferences["/fixture/repo"].defaultSessionModelSelection.options.speed,
+        "fast",
+      );
+    },
+  );
   await t.test("automatic defaults and inherited projects can select a catalog speed", async () => {
     await load();
     const speed = page.getByTestId("configuration-speed");
