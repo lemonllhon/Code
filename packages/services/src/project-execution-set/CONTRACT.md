@@ -1,5 +1,7 @@
 # Project execution set
 
+Session preview reads verify whole-set attachment, origin and the historical reference against one published revision. Active source/checkout paths are returned for navigation. Retired paths identify expired links only. Preview lookup takes no execution lease and cannot admit a session.
+
 Member-only reuse keeps the new chat's source project and maps only the selected binding.
 Host-only member admission holds the set lock before calling WorktreeService alias registration,
 journals memberBindingId/memberScope on the same sessions collection and retains its consumer.

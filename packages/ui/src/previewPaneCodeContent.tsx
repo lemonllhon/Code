@@ -24,6 +24,7 @@ interface CodeContentProps {
   topCommentNotice?: string;
   focusedRange?: CodeCommentRange | null;
   focusRequestId?: string;
+  focusColumn?: number;
   enableLineSelection?: boolean;
   enableGutterUtility?: boolean;
   labels?: Partial<CodeCommentLabels>;
@@ -52,6 +53,7 @@ export function CodeContent({
   topCommentNotice,
   focusedRange,
   focusRequestId,
+  focusColumn,
   enableLineSelection = false,
   enableGutterUtility = false,
   labels,
@@ -92,6 +94,7 @@ export function CodeContent({
       topCommentNotice={topCommentNotice}
       focusedRange={focusedRange}
       focusRequestId={focusRequestId}
+      focusColumn={focusColumn}
       enableLineSelection={enableLineSelection}
       enableGutterUtility={enableGutterUtility}
       labels={labels}

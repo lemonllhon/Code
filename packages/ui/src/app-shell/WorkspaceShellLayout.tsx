@@ -1,5 +1,15 @@
 /* eslint-disable max-lines -- workspace shell 当前集中编排 sidebar、chat、terminal 和 browser pane 的布局联动，先保持单文件收口，避免为满足行数限制打散关键布局状态。*/
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { resolveSessionPreviewPath } from "@/lib/sessionPreviewPath.js";
 import { WorkspacePanelDrawer } from "@/app-shell/WorkspacePanelDrawer.js";
 import { WorkspaceGitDependencyNotice } from "@/GitDependencyNotice.js";
 import {
@@ -233,6 +243,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   executionBinding,
   executionPending,
   executionError,
+  sessionPreview,
   handleRetryExecution,
   workspaceRemoteSessionId,
   workspaceIdentity,
@@ -322,6 +333,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   handleToggleSidePane,
   handleOpenBrowserUrl,
   handleOpenCodeViewer,
+  handleOpenSessionFilePreview = handleOpenCodeViewer,
   handleAutoOpenAssistantPptx,
   handleOpenSubagentSession,
   handleOpenBackgroundBash,
@@ -1397,8 +1409,68 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
     workspaceAbsPath,
     workspaceIdentity,
   ]);
+  const fileOpenAttempt = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      // 切换会话、连接或工作集修订后，旧 stat 完成不能替用户打开另一份文件。
+      fileOpenAttempt.current++;
+    },
+    [
+      activeTaskId,
+      workspaceKey,
+      workspaceRemoteSessionId,
+      services.fileService,
+      executionWorkspace,
+      sessionPreview,
+    ],
+  );
   const handleOpenMarkdownFileLink = useCallback(
-    async (target: WorkspacePathOpenRequest) => {
+    async (original: WorkspacePathOpenRequest) => {
+      const attempt = ++fileOpenAttempt.current;
+      let target = original;
+      const workspaceLink = original.serviceScope !== "base-local";
+      // 子会话已带自己的来源，沿既有文件服务打开，不套用当前会话的工作集映射。
+      const otherSession = Boolean(original.sessionId && original.sessionId !== activeTaskId);
+      const sessionFile = workspaceLink && !otherSession;
+      const openFile = () =>
+        handleOpenSessionFilePreview({
+          type: "file",
+          title: getPathLeaf(original.path),
+          path: original.path,
+          workspacePath: original.workspacePath,
+          workspaceIdentity: original.workspaceIdentity,
+          workspaceRemoteSessionId: original.workspaceRemoteSessionId,
+          sessionFileLink: sessionFile || undefined,
+          absolutePathCandidate: original.absolutePathCandidate,
+          lineNumber: original.lineNumber,
+          columnNumber: original.columnNumber,
+        });
+      if (
+        workspaceLink &&
+        ((otherSession && (!original.workspacePath || !executionReady)) ||
+          (original.workspaceRemoteSessionId &&
+            original.workspaceRemoteSessionId !== workspaceRemoteSessionId))
+      ) {
+        toast(intl.formatMessage({ id: "sidePane.fileScopeUnknown" }));
+        return;
+      }
+      if (sessionFile && !executionReady) {
+        openFile();
+        return;
+      }
+      if (sessionFile && sessionPreview) {
+        const mapped = resolveSessionPreviewPath(original, sessionPreview.members);
+        if (!mapped.path) {
+          openFile();
+          return;
+        }
+        target = {
+          ...original,
+          path: mapped.path,
+          workspacePath: mapped.workspacePath,
+          workspaceIdentity: mapped.workspaceIdentity,
+        };
+      }
       if (workspaceReadOnlyReason && target.serviceScope !== "base-local") {
         return;
       }
@@ -1411,6 +1483,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
         const fileStat = await fileService.stat({
           path: target.path,
         });
+        if (attempt !== fileOpenAttempt.current) return;
         if (fileStat.type === "file") {
           if (
             shouldOpenAssistantHtmlInBrowser({
@@ -1422,14 +1495,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
             handleOpenBrowserUrl(toFileUrl(target.path));
             return;
           }
-          handleOpenCodeViewer({
-            type: "file",
-            title: getPathLeaf(target.path),
-            path: target.path,
-            workspacePath: target.workspacePath,
-            workspaceIdentity: target.workspaceIdentity,
-            workspaceRemoteSessionId: target.workspaceRemoteSessionId,
-          });
+          openFile();
           return;
         }
 
@@ -1477,30 +1543,27 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        if (attempt !== fileOpenAttempt.current) return;
         logger.warn("[WorkspaceShell] 打开 markdown 文件链接失败", {
-          path: target.path,
-          error: message,
+          failure: message.includes("ENOENT") ? "missing" : "statFailed",
         });
         if (shouldFallbackWorkspacePathToCodeViewer(target)) {
           // markdown file link 可能指向已不存在的路径。
           // stat 失败时仍交给 CodeViewer 展示具体读文件错误，避免点击完全无反馈。
-          handleOpenCodeViewer({
-            type: "file",
-            title: getPathLeaf(target.path),
-            path: target.path,
-            workspacePath: target.workspacePath,
-            workspaceIdentity: target.workspaceIdentity,
-            workspaceRemoteSessionId: target.workspaceRemoteSessionId,
-          });
+          openFile();
         }
         toast(intl.formatMessage({ id: "workspaceFileTree.openFailed" }));
       }
     },
     [
       findFileLinkOwnerWorkspace,
+      activeTaskId,
+      workspaceRemoteSessionId,
+      executionReady,
+      sessionPreview,
       baseServices.fileService,
       handleOpenBrowserUrl,
-      handleOpenCodeViewer,
+      handleOpenSessionFilePreview,
       intl,
       openFileTreeRequest,
       services.fileService,
@@ -1582,6 +1645,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       onCloseSidePane={handleCloseSidePane}
       toggleSidePaneShortcutLabel={toggleSidePaneShortcutLabel}
       sidePaneState={sidePaneState}
+      sessionPreview={sessionPreview}
       executionState={
         executionReady
           ? undefined

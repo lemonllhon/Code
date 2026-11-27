@@ -1246,6 +1246,7 @@ function WorkspaceApp({
         workspaceIdentity={workspaceIdentity}
         executionWorkspace={executionWorkspace ?? null}
         executionPending={execution.pending}
+        sessionPreview={execution.preview}
         executionError={execution.error}
         handleRetryExecution={execution.retry}
         executionBinding={execution.binding}
@@ -1339,6 +1340,7 @@ function WorkspaceApp({
         handleToggleSidePane={handleToggleSidePane}
         handleOpenBrowserUrl={handleOpenBrowserUrl}
         handleOpenCodeViewer={handleOpenCodeViewerIfWritable}
+        handleOpenSessionFilePreview={handleOpenCodeViewer}
         handleAutoOpenAssistantPptx={handleAutoOpenAssistantPptx}
         handleOpenSubagentSession={handleOpenSubagentSession}
         handleOpenBackgroundBash={handleOpenBackgroundBash}

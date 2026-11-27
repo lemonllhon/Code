@@ -43,6 +43,7 @@ export function createPublicProjectExecutionSetService(
     get: (request) => host.get(request),
     list: (request) => host.list(request),
     bindings: (request) => host.bindings(request),
+    getSessionPreviewScope: (request) => host.getSessionPreviewScope!(request),
     retry: (request) => host.retry(request),
     rename: (request) => host.rename(request),
     archive: (request) => host.archive(request),

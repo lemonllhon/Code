@@ -38,6 +38,20 @@ export async function prepareCollaboration(
   return reference;
 }
 
+export async function previewAttachedSession(
+  service: ProjectExecutionSetHostService,
+  reference: import("@lcode/shared").ExecutionSetRef,
+  sessionId: string,
+) {
+  if (!(await service.capabilities()).sessionPreviewScope) return;
+  return service.getSessionPreviewScope!({
+    ...reference.origin,
+    executionSetId: reference.executionSetId,
+    reference,
+    sessionId,
+  });
+}
+
 export async function deleteEmptyArchivedPlan(
   service: ProjectExecutionSetHostService,
   executionSetId: string,

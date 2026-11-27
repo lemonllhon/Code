@@ -388,6 +388,10 @@ export type MessageResponseProps = {
 };
 
 export interface MessageFileLinkTarget {
+  sessionId?: string;
+  absolutePathCandidate?: string;
+  lineNumber?: number;
+  columnNumber?: number;
   path: string;
   label: string;
   /** 仅用于显式尾随斜杠的目录展示提示；打开第三方应用前必须重新 stat。 */
@@ -958,10 +962,16 @@ export function buildMessageFileLinkTarget(input: {
   const pathKind = isExplicitDirectoryMarkdownLink(input.path, input.href)
     ? ("directory" as const)
     : undefined;
+  const { path: rawPath, lineNumber, columnNumber } = parseMarkdownFileLinkTarget(input.href);
+  const absolutePathCandidate =
+    rawPath.startsWith("/") && rawPath !== input.path ? rawPath : undefined;
   return {
     path: input.path,
     label: input.label,
     pathKind,
+    ...(absolutePathCandidate ? { absolutePathCandidate } : {}),
+    ...(lineNumber && Number.isSafeInteger(lineNumber) ? { lineNumber } : {}),
+    ...(columnNumber && Number.isSafeInteger(columnNumber) ? { columnNumber } : {}),
     relativePath: input.workspacePath
       ? getWorkspaceFileRelativePath(input.workspacePath, input.path)
       : input.label,
@@ -1476,7 +1486,7 @@ export const MessageResponse = memo(
                 fileLink={fileLinkTarget}
                 onOpen={() => {
                   if (onOpenFileLink) {
-                    onOpenFileLink(fileLinkTarget);
+                    onOpenFileLink(sessionId ? { ...fileLinkTarget, sessionId } : fileLinkTarget);
                     return;
                   }
                   onOpenCodeViewer?.({

@@ -2,6 +2,9 @@ import { z } from "zod";
 import { createMemberReuse } from "./memberReuse.js";
 import {
   executionSetScopeSchema,
+  executionSetRefSchema,
+  isExecutionSetReferenceExtension,
+  type SessionPreviewMember,
   executionSetRepositoryPlans,
   executionSetResourcePlans,
   projectContextSnapshotSchema,
@@ -15,7 +18,11 @@ import {
 import type { ExecutionSetPorts } from "./ports.js";
 import { assertExecutionSetScope } from "../domain/identity.js";
 import { createExecutionSetPreparation } from "./preparation.js";
-import { acquireExecutionSetPermits, resolveExecutionSetContext } from "./execution.js";
+import {
+  acquireExecutionSetPermits,
+  ExecutionSetMemberUnavailableError,
+  resolveExecutionSetContext,
+} from "./execution.js";
 import { archiveExecutionSet } from "./archive.js";
 import { restoreExecutionSet } from "./restoration.js";
 import { synchronizeExecutionSetProject } from "./projectSync.js";
@@ -57,6 +64,7 @@ export function createExecutionSetApplication(
       emptyDeletion: true,
       deletion: true,
       memberWorktreeChoices: true,
+      sessionPreviewScope: true,
     }),
     async delete(raw) {
       const input = target
@@ -112,6 +120,39 @@ export function createExecutionSetApplication(
           return true;
         } catch {
           return false;
+        }
+      });
+    },
+    async getSessionPreviewScope(raw) {
+      const input = sessionTarget.extend({ reference: executionSetRefSchema }).parse(raw);
+      return store.lock(input.executionSetId, async () => {
+        const snapshot = await requireSet(input);
+        if (
+          input.workspacePath !== snapshot.origin.workspacePath ||
+          !snapshot.sessions.some(
+            (s) => s.sessionId === input.sessionId && !s.memberBindingId && s.status === "attached",
+          )
+        )
+          return { status: "unattached" };
+        if (snapshot.status !== "ready") return { status: "unavailable" };
+        const members: SessionPreviewMember[] = [];
+        try {
+          // 活动映射和历史证明来自同一快照；旧绑定不能作为当前目录的就绪条件。
+          const resolved = await resolveExecutionSetContext(ports, snapshot, {
+            previewMembers: members,
+          });
+          if (!isExecutionSetReferenceExtension(input.reference, resolved.reference))
+            return { status: "referenceMismatch" };
+          return {
+            status: "ready",
+            revision: snapshot.revision,
+            execution: resolved.context.execution,
+            members,
+          };
+        } catch (error) {
+          if (error instanceof ExecutionSetMemberUnavailableError)
+            return { status: "unavailable", member: error.member };
+          throw error;
         }
       });
     },

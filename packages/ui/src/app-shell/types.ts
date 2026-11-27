@@ -146,6 +146,7 @@ export type WorkspaceMainView = "chat" | "automations" | "plugin-store";
 export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackService"> {
   executionWorkspace?: import("@lcode/shared").LCodeWorkspaceRef | null;
   executionBinding?: import("@lcode/services").WorktreeBinding;
+  sessionPreview?: import("@/hooks/useActiveExecutionWorkspace.js").ExecutionWorkspaceView["preview"];
   executionPending?: boolean;
   executionError?: string;
   handleRetryExecution?: () => void;
@@ -278,6 +279,7 @@ export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackS
   handleToggleSidePane: () => void;
   handleOpenBrowserUrl: (url: string) => void;
   handleOpenCodeViewer: (source: CodeViewerSource) => void;
+  handleOpenSessionFilePreview?: (source: CodeViewerSource) => void;
   handleAutoOpenAssistantPptx: (request: AssistantPreviewCardsAutoOpenRequest) => void;
   handleOpenBackgroundBash: (request: OpenBackgroundBashSideTabRequest) => void;
   handleOpenSubagentSession: (request: OpenScopedSubagentSideTabRequest) => void;

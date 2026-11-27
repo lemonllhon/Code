@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
-import type { LCodeWorkspaceRef } from "@lcode/shared";
+import {
+  sessionPreviewScopeSchema,
+  type LCodeWorkspaceRef,
+  type SessionPreviewScope,
+} from "@lcode/shared";
+import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { WorktreeBinding } from "@lcode/services";
 import { useWorkspaceServicesResolution } from "./useWorkspaceServices.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
 import { acquireWorkspaceConnection } from "@/v4/workspaceConnectionRegistry.js";
 
+class PreviewFailure extends Error {}
+
 export interface ExecutionWorkspaceView {
+  preview?: Extract<SessionPreviewScope, { status: "ready" }>;
   workspace?: LCodeWorkspaceRef;
   binding?: WorktreeBinding;
   error?: string;
@@ -20,6 +28,7 @@ export function useActiveExecutionWorkspace(
   taskId: string | null,
   remoteSessionId?: string | null,
 ): ExecutionWorkspaceView {
+  const { intl } = useLCodeIntl();
   const resolution = useWorkspaceServicesResolution(
     workspacePath,
     remoteSessionId,
@@ -51,6 +60,7 @@ export function useActiveExecutionWorkspace(
     agentService?: typeof lcodeAgentService;
     worktreeService?: typeof worktreeService;
     projectExecutionSetService?: typeof projectExecutionSetService;
+    preview?: ExecutionWorkspaceView["preview"];
     workspace?: LCodeWorkspaceRef;
     binding?: WorktreeBinding;
     error?: string;
@@ -60,6 +70,9 @@ export function useActiveExecutionWorkspace(
     let cancelled = false;
     let attempt = 0;
     let readyKey: string | null = null;
+    let watchedSet: string | undefined;
+    let revision = -1;
+    let subscription: { dispose(): void } | undefined;
     const owner = {
       scope,
       generation,
@@ -89,7 +102,10 @@ export function useActiveExecutionWorkspace(
           setState(owner);
         }
         if (projection.status === "error")
-          setState({ ...owner, error: projection.lastError ?? "会话连接失败，请重试。" });
+          setState({
+            ...owner,
+            error: intl.formatMessage({ id: "sidePane.sessionConnectionFailed" }),
+          });
         return;
       }
       const nextReadyKey = JSON.stringify([
@@ -119,48 +135,107 @@ export function useActiveExecutionWorkspace(
             Promise.resolve(null),
         ]);
         if (cancelled || currentAttempt !== attempt) return;
-        if (execution.status === "rejected") throw execution.reason;
-        const workspace = execution.value;
+        if (execution.status === "rejected")
+          throw new PreviewFailure(intl.formatMessage({ id: "sidePane.sessionDirectoryFailed" }));
+        let workspace = execution.value;
+        let preview: ExecutionWorkspaceView["preview"];
         if (workspace.executionSetRef) {
           if (!projectExecutionSetService)
-            throw new Error("Collaboration execution set owner is unavailable");
+            throw new PreviewFailure(intl.formatMessage({ id: "sidePane.setUnavailable" }));
           const reference = workspace.executionSetRef;
           const target = { ...reference.origin, executionSetId: reference.executionSetId };
-          const [set, repositories] = await Promise.all([
-            projectExecutionSetService.get(target),
-            projectExecutionSetService.bindings(target),
-          ]);
           if (
-            set?.status !== "ready" ||
-            reference.bindings.some(
-              (expected) =>
-                !repositories.some(
-                  (view) =>
-                    view.binding?.id === expected.bindingId &&
-                    view.binding.status === "ready" &&
-                    !view.error &&
-                    (view.binding.workspaceIdentity?.trim() || view.binding.workspacePath) ===
-                      (expected.workspaceIdentity?.trim() || expected.workspacePath),
-                ),
+            (await projectExecutionSetService.capabilities()).sessionPreviewScope &&
+            projectExecutionSetService.getSessionPreviewScope
+          ) {
+            if (cancelled || currentAttempt !== attempt) return;
+            if (watchedSet !== reference.executionSetId) {
+              subscription?.dispose();
+              watchedSet = reference.executionSetId;
+              revision = -1;
+              subscription = projectExecutionSetService.onDidChange((change) => {
+                if (cancelled || change.id !== watchedSet || change.revision <= revision) return;
+                revision = change.revision;
+                readyKey = null;
+                observe();
+              });
+            }
+            const result = sessionPreviewScopeSchema.parse(
+              await projectExecutionSetService.getSessionPreviewScope({
+                ...target,
+                reference,
+                sessionId: taskId,
+              }),
+            );
+            if (cancelled || currentAttempt !== attempt) return;
+            if (result.status !== "ready") {
+              if (result.status === "unavailable" && result.member)
+                throw new PreviewFailure(
+                  intl.formatMessage(
+                    { id: "sidePane.memberUnavailable" },
+                    { member: result.member },
+                  ),
+                );
+              throw new PreviewFailure(
+                intl.formatMessage({
+                  id:
+                    result.status === "unavailable"
+                      ? "sidePane.setUnavailable"
+                      : "sidePane.sessionScopeLost",
+                }),
+              );
+            }
+            revision = result.revision;
+            preview = result;
+            workspace = {
+              ...workspace,
+              workspacePath: result.execution.workspacePath,
+              workspaceIdentity: result.execution.workspaceIdentity,
+            };
+          } else {
+            const [set, repositories] = await Promise.all([
+              projectExecutionSetService.get(target),
+              projectExecutionSetService.bindings(target),
+            ]);
+            if (
+              set?.status !== "ready" ||
+              reference.bindings.some(
+                (expected) =>
+                  !repositories.some(
+                    (view) =>
+                      view.binding?.id === expected.bindingId &&
+                      view.binding.status === "ready" &&
+                      !view.error &&
+                      (view.binding.workspaceIdentity?.trim() || view.binding.workspacePath) ===
+                        (expected.workspaceIdentity?.trim() || expected.workspacePath),
+                  ),
+              )
             )
-          )
-            throw new Error(set?.error || "Collaboration repositories are not all ready");
+              throw new PreviewFailure(intl.formatMessage({ id: "sidePane.setUnavailable" }));
+          }
           if (cancelled || currentAttempt !== attempt) return;
         }
         if (
           workspace.executionBindingId &&
           (binding.status === "rejected" || !binding.value || binding.value.status !== "ready")
         )
-          throw new Error("工作树尚未就绪，请在会话中恢复或检查实际执行目录。");
+          throw new PreviewFailure(intl.formatMessage({ id: "sidePane.setUnavailable" }));
         setState({
           ...owner,
           workspace,
+          preview,
           ...(binding.status === "fulfilled" && binding.value ? { binding: binding.value } : {}),
         });
       })().catch((error: unknown) => {
         // 会话、Host、恢复代次或生命周期变化后，迟到的成功和失败都没有回写当前目录的权限。
         if (!cancelled && currentAttempt === attempt)
-          setState({ ...owner, error: error instanceof Error ? error.message : String(error) });
+          setState({
+            ...owner,
+            error:
+              error instanceof PreviewFailure
+                ? error.message
+                : intl.formatMessage({ id: "sidePane.executionFailed" }),
+          });
       });
     };
     const unsubscribe = session.store.subscribe(observe);
@@ -169,6 +244,7 @@ export function useActiveExecutionWorkspace(
     observe();
     return () => {
       cancelled = true;
+      subscription?.dispose();
       unsubscribe();
       session.release();
       connection.release();
@@ -186,6 +262,7 @@ export function useActiveExecutionWorkspace(
     scope,
     generation,
     retryRevision,
+    intl,
   ]);
   if (!taskId)
     return {

@@ -400,7 +400,13 @@ export function PreviewPaneContent({
       : null;
   const isMarkdownFile = fileLanguage === "markdown";
   const isSvgFile = isSvgPath(source.path);
-  if (source.type !== "code-review" && isMarkdownFile && markdownViewMode === "preview") {
+  const anchoredFile = source.type === "file" && source.lineNumber !== undefined;
+  if (
+    source.type !== "code-review" &&
+    !anchoredFile &&
+    isMarkdownFile &&
+    markdownViewMode === "preview"
+  ) {
     return (
       <MarkdownPreviewContent
         selectionTarget={markdownSelectionTarget}
@@ -414,7 +420,7 @@ export function PreviewPaneContent({
     );
   }
 
-  if (source.type !== "code-review" && isSvgFile && svgViewMode === "preview") {
+  if (source.type !== "code-review" && !anchoredFile && isSvgFile && svgViewMode === "preview") {
     return <SvgPreviewContent title={source.title} svgContent={filePreview.content} />;
   }
 
@@ -434,8 +440,20 @@ export function PreviewPaneContent({
           ? intl.formatMessage({ id: "codeViewer.review.targetLineMissing" })
           : undefined
       }
-      focusedRange={codeReviewProjection?.focusedRange}
-      focusRequestId={source.type === "code-review" ? source.review.requestId : undefined}
+      focusedRange={
+        codeReviewProjection?.focusedRange ??
+        (source.type === "file" && source.lineNumber
+          ? { startLine: source.lineNumber, endLine: source.lineNumber }
+          : undefined)
+      }
+      focusColumn={source.type === "file" ? source.columnNumber : undefined}
+      focusRequestId={
+        source.type === "code-review"
+          ? source.review.requestId
+          : source.type === "file" && source.lineNumber
+            ? JSON.stringify([source.path, source.lineNumber, source.columnNumber])
+            : undefined
+      }
       enableLineSelection={source.type === "code-review" ? false : enableCodeLineSelection}
       enableGutterUtility={source.type === "code-review" ? false : enableCodeGutterUtility}
       labels={codeCommentLabels}

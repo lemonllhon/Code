@@ -2,6 +2,8 @@ import type { CodeViewerSource } from "@/lib/codeViewer.js";
 import { decodeFilePathUriEscapes, getPathLeaf } from "@/lib/path.js";
 
 export function normalizeCodeViewerSource(source: CodeViewerSource): CodeViewerSource {
+  // 会话链接在 Markdown 路径解析时已解码。预览前再解码会改变含字面量 % 的路径。
+  if (source.type === "file" && source.sessionFileLink) return source;
   const decodedTitle = decodeFilePathUriEscapes(source.title);
 
   if (!("path" in source) || !source.path) {

@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- 侧栏恢复夹具共用同一次会话投影，以便覆盖真实的标签与工作区切换。 */
 import { applyTheme } from "@/useTheme.js";
 import { THEME_OPTIONS } from "@/themeConfig.js";
 import { pendingCommandRegistry } from "@/v4/pendingCommandRegistry.js";
@@ -22,6 +23,11 @@ import {
   WorkspaceShellSurface,
 } from "@/app-shell/WorkspaceShellSurface.js";
 import { ResizablePanel } from "@/components/ui/resizable.js";
+import {
+  worksetPreviewFixture,
+  WorksetPreviewLinks,
+  fixtureExecutionProps,
+} from "./side-pane-workset-preview.js";
 import { ToolCallBlock } from "@/ToolCallBlocks.js";
 import { useAnimatedResizablePanel } from "@/app-shell/useAnimatedResizablePanel.js";
 import { acquireWorkspaceConnection } from "@/v4/workspaceConnectionRegistry.js";
@@ -36,7 +42,6 @@ import {
 } from "./git-session-refresh-runtime.js";
 import { platform as basePlatform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";
-
 const query = new URLSearchParams(location.search);
 const planAttachmentId = query.has("plan-detail-attachment") ? "fixture-plan-attachment" : null;
 const planCard = toolCallRowToLegacyNode(sidePanePlanRow("Full plan from card"));
@@ -48,6 +53,7 @@ const platform = browserGuestFixture
         .desktopBrowserPlatformBridge,
     }
   : basePlatform;
+const { readSession, reads, services: worksetServices } = worksetPreviewFixture(origin, base);
 const noop = () => {};
 let warm = false;
 let failRead = query.has("fail-read");
@@ -59,6 +65,7 @@ let closedSideSessions = 0;
 const planAttachmentParents: string[] = [];
 const services: IServiceAccessor = {
   ...base,
+  ...(query.has("workset-preview") ? worksetServices : {}),
   clientConfigService: { getSnapshot: async () => ({ pluginStoreOrder: null }) },
   lcodeTaskService: {
     getTaskMeta: async ({ taskId }) => ({ taskId }),
@@ -82,7 +89,9 @@ const services: IServiceAccessor = {
         throw new Error("Session is not active: fixture-session");
       }
       if (failRead) throw new Error("fixture execution read failed");
-      return base.lcodeSessionService.readSession(params);
+      return query.has("workset-preview")
+        ? readSession()
+        : base.lcodeSessionService.readSession(params);
     },
   },
   lcodeAgentService: {
@@ -100,7 +109,6 @@ const services: IServiceAccessor = {
 };
 useRemoteWorkspaceSessionStore.getState().registerBaseServices(services);
 const broadcast = { send: async () => {}, onMessage: () => noop } as IBroadcastService;
-
 function Fixture() {
   const [task, setTask] = useState("parent");
   const [refresh, setRefresh] = useState(0);
@@ -193,6 +201,7 @@ function Fixture() {
         }),
       closeSide: (id: string) => panels.handleCloseSidePaneTab(`side-chat-create:${id}`),
       settleSide: (id: string) => pendingCommandRegistry.settle(task, id),
+      close: panels.handleCloseSidePane,
       createSide: (id: string) =>
         pendingCommandRegistry.record(
           {
@@ -242,6 +251,7 @@ function Fixture() {
         pending: execution.pending,
         error: execution.error ?? null,
         path: execution.workspace?.workspacePath,
+        reads: [...reads],
         tabs: panels.sidePaneState?.tabs.map((tab) => ({
           id: tab.id,
           type: tab.type,
@@ -273,6 +283,7 @@ function Fixture() {
               simplifyForNarrowRemote
             />
           </header>
+          <WorksetPreviewLinks origin={origin} task={task} open={panels.handleOpenCodeViewer} />
           <button
             className="m-4"
             onClick={() =>
@@ -327,11 +338,7 @@ function Fixture() {
           isVisible={narrow ? open : side.isVisible}
           isNarrowWebLayout={narrow}
           sidePaneState={panels.sidePaneState}
-          executionState={
-            execution.workspace
-              ? undefined
-              : { pending: execution.pending, error: execution.error, retry: execution.retry }
-          }
+          {...fixtureExecutionProps(execution)}
           recentClosedSidePaneTabs={panels.recentClosedSidePaneTabs}
           isBrowserOpen={false}
           supportsEmbeddedBrowser={browserGuestFixture}

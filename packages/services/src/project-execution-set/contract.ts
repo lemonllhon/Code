@@ -10,6 +10,7 @@ export interface IProjectExecutionSetService {
     emptyDeletion?: true;
     deletion?: true;
     memberWorktreeChoices?: true;
+    sessionPreviewScope?: true;
   }>;
   /** 经工作集 owner 停止消费者，再复用 WorktreeService discard；失败保留同操作 journal。 */
   delete?(
@@ -24,6 +25,13 @@ export interface IProjectExecutionSetService {
     request: WorktreeScope & { executionSetId: string; expectedRevision: number },
   ): Promise<void>;
   get(request: WorktreeScope & { executionSetId: string }): Promise<ExecutionSetSnapshot | null>;
+  getSessionPreviewScope?(
+    request: WorktreeScope & {
+      executionSetId: string;
+      sessionId: string;
+      reference: import("@lcode/shared").ExecutionSetRef;
+    },
+  ): Promise<import("@lcode/shared").SessionPreviewScope>;
   list(request: WorktreeScope): Promise<ExecutionSetSnapshot[]>;
   bindings(
     request: WorktreeScope & { executionSetId: string },

@@ -303,6 +303,7 @@ test(
             await page.evaluate(() => window.__sideRecovery.failRead());
             const failure = page.getByTestId("side-pane-execution-error");
             await failure.waitFor();
+            assert.match(await failure.innerText(), /会话目录|session directory/i);
             assert.equal(await page.getByTestId("recovery-header").getByRole("button").count(), 1);
             assert.equal(
               await page.evaluate(

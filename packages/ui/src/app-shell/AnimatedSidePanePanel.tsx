@@ -31,6 +31,7 @@ import {
 } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext } from "@dnd-kit/sortable";
 import type { BrowserViewScreenshotSurfacePreparePayload, GitChangeSourceId } from "@lcode/shared";
+import { resolveSessionPreviewPath } from "@/lib/sessionPreviewPath.js";
 import { PreviewPane } from "@/PreviewPane.js";
 import { SidePaneTerminalPane } from "@/SidePaneTerminalPane.js";
 import type { TerminalExecutionScope } from "@/hooks/useTerminalService.js";
@@ -137,6 +138,10 @@ const EMPTY_TABS_SCROLL_MASK_EDGES: TabsScrollMaskEdges = {
   left: false,
   right: false,
 };
+
+function isTabInActiveSession(tab: WorkspaceSidePaneTab, activeTaskId: string | null) {
+  return tab.ownerTaskId === undefined || tab.ownerTaskId === activeTaskId;
+}
 
 function canShowTabWithoutExecutionWorkspace(tab: WorkspaceSidePaneTab) {
   return tab.type === "plan-detail" || tab.type === "selection-side-chat-pending";
@@ -308,6 +313,7 @@ export function AnimatedSidePanePanel({
   isVisible,
   sidePaneState,
   executionState,
+  sessionPreview,
   recentClosedSidePaneTabs,
   isBrowserOpen,
   supportsEmbeddedBrowser = true,
@@ -394,6 +400,7 @@ export function AnimatedSidePanePanel({
   isWindowsDesktop?: boolean;
   isVisible: boolean;
   sidePaneState: WorkspaceSidePaneState | null;
+  sessionPreview?: import("@/hooks/useActiveExecutionWorkspace.js").ExecutionWorkspaceView["preview"];
   executionState?: { pending: boolean; error?: string; retry?: () => void };
   recentClosedSidePaneTabs: RecentClosedSidePaneTab[];
   isBrowserOpen: boolean;
@@ -476,6 +483,39 @@ export function AnimatedSidePanePanel({
   // 归属由 useAppPanels 冻结，显示层沿用同一 owner；文件/Git 操作仍用下方执行目录参数。
   const workspaceKey = ownerWorkspaceKey;
   const tabs = sidePaneState?.tabs ?? EMPTY_SIDE_PANE_TABS;
+  const sessionFileViews = useMemo(
+    () =>
+      new Map(
+        tabs.flatMap((tab) => {
+          if (
+            tab.type !== "code-viewer" ||
+            tab.source.type !== "file" ||
+            !tab.source.sessionFileLink ||
+            (tab.ownerTaskId !== undefined && tab.ownerTaskId !== activeTaskId) ||
+            !sessionPreview
+          )
+            return [];
+          const mapped = resolveSessionPreviewPath(tab.source, sessionPreview.members);
+          return [
+            [
+              tab.id,
+              {
+                error: mapped.error,
+                source: mapped.path
+                  ? {
+                      ...tab.source,
+                      path: mapped.path,
+                      workspacePath: mapped.workspacePath,
+                      workspaceIdentity: mapped.workspaceIdentity,
+                    }
+                  : tab.source,
+              },
+            ],
+          ] as const;
+        }),
+      ),
+    [tabs, activeTaskId, sessionPreview],
+  );
   const screenshotSurfaceRequest = screenshotSurfaceRequestProp;
   const isScreenshotSurfaceActive = Boolean(screenshotSurfaceRequest);
   const screenshotSurfaceTab = screenshotSurfaceTabId
@@ -1049,7 +1089,9 @@ export function AnimatedSidePanePanel({
       const resourceKey = windowKey(tab.id);
       const detached = toolWindows.isDetached(resourceKey);
       const cached = surfaceCache.current.get(resourceKey);
-      if (detached && cached?.detached) {
+      const sessionFile =
+        tab.type === "code-viewer" && tab.source.type === "file" && tab.source.sessionFileLink;
+      if (detached && cached?.detached && !sessionFile) {
         nextSurfaces.set(resourceKey, { ...cached, element: cached.render(tab, true) });
         return;
       }
@@ -1081,10 +1123,26 @@ export function AnimatedSidePanePanel({
           else command();
         };
         const executionBlocked =
-          !detached && Boolean(executionState) && !canShowTabWithoutExecutionWorkspace(tab);
+          Boolean(executionState) &&
+          !canShowTabWithoutExecutionWorkspace(tab) &&
+          (!detached || sessionFile);
         const selected = detached || (!executionBlocked && tab.id === visibleActiveTabId);
         const tabVisible = detached || (!executionBlocked && isVisible);
         const content = () => {
+          if (sessionFile && !isTabInActiveSession(tab, activeTaskId)) {
+            return (
+              <p role="status" className="p-3 text-ui-base">
+                {intl.formatMessage({ id: "sidePane.sessionScopeLost" })}
+              </p>
+            );
+          }
+          if (sessionFile && detached && executionBlocked) {
+            return (
+              <p role="status" className="p-3 text-ui-base">
+                {executionState?.error ?? intl.formatMessage({ id: "sidePane.executionLoading" })}
+              </p>
+            );
+          }
           // 停放不可见标签仍会挂载正文。执行目录未知时，文件、Git 和终端不能从占位项目路径启动。
           if (
             executionBlocked &&
@@ -1101,6 +1159,13 @@ export function AnimatedSidePanePanel({
           ) {
             return <SuspendedBrowserSidePaneContent key={tab.id} tab={tab} />;
           }
+          const fileView = sessionFileViews.get(tab.id);
+          if (fileView?.error)
+            return (
+              <p role="alert" className="p-3 text-ui-base">
+                {intl.formatMessage({ id: fileView.error })}
+              </p>
+            );
           if (tab.type === "browser-use") {
             return (
               <BrowserUseSidePaneContent
@@ -1238,7 +1303,7 @@ export function AnimatedSidePanePanel({
               ) : tab.type === "code-viewer" ? (
                 <PreviewPane
                   markdownSelectionTarget={{ sessionId: activeTaskId, workspaceKey }}
-                  source={tab.source}
+                  source={fileView?.source ?? tab.source}
                   onClose={() => {
                     if (detached) void onCloseTab(tab.id);
                     else onCloseCodeViewer();
@@ -1478,11 +1543,7 @@ export function AnimatedSidePanePanel({
         className="flex max-w-sm flex-col items-center gap-3 text-center text-ui-base text-foreground-subtle"
       >
         {!executionState.error ? <Spinner aria-hidden="true" role="presentation" /> : null}
-        <p>
-          {intl.formatMessage({
-            id: executionState.error ? "sidePane.executionFailed" : "sidePane.executionLoading",
-          })}
-        </p>
+        <p>{executionState.error || intl.formatMessage({ id: "sidePane.executionLoading" })}</p>
         {executionState.error && executionState.retry ? (
           <Button variant="outline" size="sm" onClick={executionState.retry}>
             {intl.formatMessage({ id: "common.retry" })}

@@ -51,6 +51,7 @@ export interface CodeViewerProps extends HTMLAttributes<HTMLDivElement> {
   topCommentNotice?: string;
   focusedRange?: CodeCommentRange | null;
   focusRequestId?: string;
+  focusColumn?: number;
   /**
    * 需要点名的行号（1 起，与 `firstLineNumber` 同一坐标）：只把这些行的**行号**染成警示色，
    * 代码本身不动。编译反馈卡用它标出被诊断指到的行。
@@ -228,6 +229,35 @@ export function findCodeViewerLineElement(
     if (shadowTarget) return shadowTarget;
   }
   return null;
+}
+
+function scrollCodeColumnIntoView(line: HTMLElement, column: number) {
+  const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  let offset = Math.max(0, column - 1);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    const length = text.textContent?.length ?? 0;
+    if (offset >= length) {
+      offset -= length;
+      continue;
+    }
+    const range = document.createRange();
+    range.setStart(text, offset);
+    range.collapse(true);
+    for (let parent = line.parentElement; parent; parent = parent.parentElement) {
+      if (
+        parent.scrollWidth <= parent.clientWidth ||
+        !/auto|scroll/.test(getComputedStyle(parent).overflowX)
+      )
+        continue;
+      const lineX = range.getBoundingClientRect().left;
+      const bounds = parent.getBoundingClientRect();
+      if (lineX < bounds.left || lineX > bounds.right) {
+        parent.scrollLeft += lineX - bounds.left - bounds.width / 2;
+      }
+      return;
+    }
+    return;
+  }
 }
 
 export function findCodeViewerCommentElement(
@@ -458,6 +488,7 @@ export function CodeViewer({
   topCommentNotice,
   focusedRange = null,
   focusRequestId,
+  focusColumn,
   markedLines,
   enableLineSelection = false,
   enableGutterUtility = false,
@@ -660,6 +691,7 @@ export function CodeViewer({
           container.scrollTop + lineRect.top - containerRect.top + lineRect.height / 2;
         container.scrollTop = Math.max(0, lineCenter - container.clientHeight / 2);
         container.scrollLeft = horizontalScrollLeft;
+        if (focusColumn !== undefined) scrollCodeColumnIntoView(line, focusColumn);
         return;
       }
 
@@ -675,7 +707,14 @@ export function CodeViewer({
     return () => {
       window.cancelAnimationFrame(animationFrame);
     };
-  }, [file.cacheKey, firstLineNumber, focusedEndLine, focusedStartLine, focusRequestId]);
+  }, [
+    file.cacheKey,
+    firstLineNumber,
+    focusedEndLine,
+    focusedStartLine,
+    focusRequestId,
+    focusColumn,
+  ]);
   // 依赖是 CSS 字符串（内容）而不是数组引用：调用方每次渲染给一个新数组时，options 不该跟着换（File 会重排）。
   const markedLinesCss = codeViewerMarkedLinesCss(markedLines);
   // 新版新增 caret 元数据泛型；显式 undefined 保留现有行评论与只读查看语义。

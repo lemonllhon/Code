@@ -3,6 +3,7 @@ import {
   replaceRemoteWorkspaceIdentityPath,
   type ExecutionSetSnapshot,
   type ExecutionSetRef,
+  type SessionPreviewMember,
   type ProjectContextSnapshot,
   resolveWorkspaceKey,
 } from "@lcode/shared";
@@ -14,10 +15,24 @@ import type {
 import type { ExecutionSetPorts } from "./ports.js";
 import { readExecutionSetBinding } from "./repositoryBinding.js";
 
+export class ExecutionSetMemberUnavailableError extends Error {
+  constructor(
+    readonly member: string,
+    message: string,
+    cause?: unknown,
+  ) {
+    super(message, { cause });
+  }
+}
+
 export async function resolveExecutionSetContext(
   ports: ExecutionSetPorts,
   snapshot: ExecutionSetSnapshot,
-  options?: { metadataOnly?: true; projectContext?: ProjectContextSnapshot },
+  options?: {
+    metadataOnly?: true;
+    projectContext?: ProjectContextSnapshot;
+    previewMembers?: SessionPreviewMember[];
+  },
 ) {
   if (snapshot.status !== "ready" || !snapshot.repositories.length)
     throw new Error(snapshot.error ?? "All execution set repositories must be ready");
@@ -59,7 +74,8 @@ export async function resolveExecutionSetContext(
         if (binding.status !== "ready") throw new Error(`Worktree is ${binding.status}`);
         await readExecutionSetBinding(ports, snapshot, repository);
       } catch (error) {
-        throw new Error(
+        throw new ExecutionSetMemberUnavailableError(
+          members[0]!.label || repository.repositoryRoot,
           `${repository.repositoryRoot} (${binding.checkoutPath}): worktree is missing or unavailable; restore the worktree, or remove this directory from the project before sending again. ${error instanceof Error ? error.message : String(error)}`,
         );
       }
@@ -70,7 +86,7 @@ export async function resolveExecutionSetContext(
       workspacePath: binding.workspacePath,
       ...(binding.workspaceIdentity ? { workspaceIdentity: binding.workspaceIdentity } : {}),
     });
-    if (options?.metadataOnly)
+    if (options?.metadataOnly || options?.previewMembers)
       for (const member of snapshot.projectContext.members) {
         if (!repository.memberIds.includes(member.memberId)) continue;
         const child = relative(repository.repositoryRoot, resolve(member.sourcePath));
@@ -80,7 +96,17 @@ export async function resolveExecutionSetContext(
           ? (replaceRemoteWorkspaceIdentityPath(snapshot.origin.workspaceIdentity, workspacePath) ??
             undefined)
           : undefined;
-        historicalScopes.push({ workspacePath, workspaceIdentity });
+        if (options.metadataOnly) historicalScopes.push({ workspacePath, workspaceIdentity });
+        // 历史目录仅用于识别失效链接。活动标志来自本修订经校验的成员和绑定。
+        options.previewMembers?.push({
+          memberId: member.memberId,
+          repositoryId: repository.id,
+          bindingId: binding.id,
+          sourcePath: member.sourcePath,
+          workspacePath,
+          workspaceIdentity,
+          active: members.some((active) => active.memberId === member.memberId),
+        });
       }
     for (const member of members) {
       if (

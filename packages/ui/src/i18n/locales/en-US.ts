@@ -1749,6 +1749,17 @@ const enUS: Record<string, string> = {
   "sidePane.togglePanel": "Toggle panel",
   "sidePane.panelTitle": "Details and tools",
   "sidePane.executionLoading": "Preparing the conversation workspace…",
+  "sidePane.sessionDirectoryFailed": "Could not read the session directory. Please retry.",
+  "sidePane.sessionConnectionFailed":
+    "The session connection was interrupted. Reconnect and retry.",
+  "sidePane.setUnavailable": "The worktree is unavailable. Check or restore the workset.",
+  "sidePane.memberUnavailable":
+    "The worktree for {member} is unavailable. Check or restore this folder.",
+  "sidePane.sessionScopeLost":
+    "The workset association for this session has expired. Locate the file again.",
+  "sidePane.memberRemoved": "This folder has been removed from the session workset.",
+  "sidePane.fileScopeUnknown":
+    "The file’s workspace is ambiguous. Locate it from the intended member.",
   "sidePane.executionFailed": "Unable to load the conversation workspace. Please retry.",
   "sidePane.maximize": "Expand panel",
   "sidePane.restoreSize": "Restore panel width",
@@ -2343,6 +2354,8 @@ const enUS: Record<string, string> = {
   "codeViewer.close": "Close code viewer",
   "codeViewer.loadingFile": "Loading file...",
   "codeViewer.loadingImage": "Loading image preview...",
+  "codeViewer.filePermissionDenied": "You do not have permission to read this file.",
+  "codeViewer.fileReadFailed": "Could not read the file. Check the target device or try again.",
   "codeViewer.fileMissing": "The file does not exist, or this environment cannot access that path.",
   "codeViewer.binary": "This file looks like binary data and cannot be previewed as code yet.",
   "codeViewer.imageUnavailable": "This image preview is currently unavailable.",

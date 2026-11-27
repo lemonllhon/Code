@@ -56,6 +56,10 @@ test("deleted worktrees fail while selected, then retire without checking delete
     /ENOENT/,
     "health reads never recreate a deleted source",
   );
+  assert.equal(
+    (await f.owner.getSessionPreviewScope!({ ...f.target, reference: frozen.reference })).status,
+    "unavailable",
+  );
   const latest = f.context([f.repositories[0]!], 2);
   const [a, b] = await Promise.all([
     f.owner.synchronizeProject({ ...f.target, projectContext: latest }),
@@ -73,6 +77,29 @@ test("deleted worktrees fail while selected, then retire without checking delete
     [f.repositories[0]],
   );
   assert.equal(current.reference.bindings.length, 2, "historical binding proofs remain available");
+  const preview = await f.owner.getSessionPreviewScope!({
+    ...f.target,
+    reference: frozen.reference,
+  });
+  assert.equal(preview.status, "ready");
+  if (preview.status === "ready") {
+    assert.deepEqual(
+      preview.members.filter((m) => m.active).map((m) => m.workspacePath),
+      [kept.workspacePath],
+    );
+    assert.ok(preview.members.some((m) => !m.active && m.workspacePath === removed.workspacePath));
+  }
+  const unattached = await f.owner.getSessionPreviewScope!({
+    ...f.target,
+    sessionId: "other",
+    reference: frozen.reference,
+  });
+  assert.equal(unattached.status, "unattached");
+  const wrongReference = { ...frozen.reference, projectId: "other" };
+  assert.equal(
+    (await f.owner.getSessionPreviewScope!({ ...f.target, reference: wrongReference })).status,
+    "referenceMismatch",
+  );
   assert.equal(await readFile(join(kept.workspacePath, "keep.txt"), "utf8"), "user edit");
   const acquired: string[] = [];
   const permits = {

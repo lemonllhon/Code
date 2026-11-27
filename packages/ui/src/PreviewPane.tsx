@@ -939,13 +939,26 @@ function PreviewPaneViewer({
           return;
         }
 
-        logger.error(`[PreviewPane] 读取文件失败 path=${fileSource.path}:`, readError);
+        const code =
+          typeof readError === "object" && readError !== null && "code" in readError
+            ? readError.code
+            : undefined;
+        const missing = isPreviewPaneMissingFileError(readError);
+        const denied =
+          code === "EACCES" ||
+          code === "EPERM" ||
+          (readError instanceof Error && /\b(?:EACCES|EPERM)\b/i.test(readError.message));
+        logger.warn("[PreviewPane] 文件预览读取失败", {
+          category: missing ? "missing" : denied ? "denied" : "readFailed",
+        });
         setError(
-          isPreviewPaneMissingFileError(readError)
-            ? intl.formatMessage({ id: "codeViewer.fileMissing" })
-            : readError instanceof Error
-              ? readError.message
-              : String(readError),
+          intl.formatMessage({
+            id: missing
+              ? "codeViewer.fileMissing"
+              : denied
+                ? "codeViewer.filePermissionDenied"
+                : "codeViewer.fileReadFailed",
+          }),
         );
       })
       .finally(() => {
