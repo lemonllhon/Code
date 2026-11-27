@@ -1,5 +1,6 @@
 import {
   lcodePluginsCancelOperationParamsSchema,
+  lcodeProtocolMethods,
   lcodeWorkspaceCancelGenerateTextParamsSchema,
 } from "@lcode/shared";
 
@@ -15,7 +16,7 @@ function getPluginOperationId(params: unknown): string | undefined {
     : undefined;
 }
 
-function getOperationId(params: unknown): string | undefined {
+export function getWorkspaceGenerateOperationId(params: unknown): string | undefined {
   if (!params || typeof params !== "object") return undefined;
   const operationId = (params as { operationId?: unknown }).operationId;
   return typeof operationId === "string" && operationId.trim().length > 0
@@ -57,12 +58,27 @@ export function cancelPluginOperation(host: ProtocolOperationState, rawParams: u
   return { operationId: params.operationId, cancelled: true };
 }
 
-export async function withWorkspaceGenerateTextSignal<T>(
+export function runProtocolOperation<T>(
   host: ProtocolOperationState,
   request: LCodeProtocolRequest,
   run: (signal?: AbortSignal) => Promise<T>,
 ): Promise<T> {
-  const operationId = getOperationId(request.params);
+  if (
+    request.method === lcodeProtocolMethods.workspaceGenerateText ||
+    request.method === lcodeProtocolMethods.providerTestModelConnectivity
+  ) {
+    // 先登记 operationId，再等待会话驻留许可，避免提前到达的取消落空。
+    return withWorkspaceGenerateTextSignal(host, request, run);
+  }
+  return run();
+}
+
+async function withWorkspaceGenerateTextSignal<T>(
+  host: ProtocolOperationState,
+  request: LCodeProtocolRequest,
+  run: (signal?: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const operationId = getWorkspaceGenerateOperationId(request.params);
   if (!operationId) return await run();
 
   if (host.workspaceGenerateTextControllers.has(operationId)) {
@@ -88,8 +104,9 @@ export async function withWorkspaceGenerateTextSignal<T>(
 export function cancelWorkspaceGenerateText(host: ProtocolOperationState, rawParams: unknown) {
   const params = parseParams(lcodeWorkspaceCancelGenerateTextParamsSchema, rawParams);
   const controller = host.workspaceGenerateTextControllers.get(params.operationId);
-  if (!controller) return { operationId: params.operationId, cancelled: false };
+  if (!controller || controller.signal.aborted)
+    return { operationId: params.operationId, cancelled: false };
   controller.abort(new DOMException("Workspace model request cancelled", "AbortError"));
-  host.workspaceGenerateTextControllers.delete(params.operationId);
+  // 中文依据：取消发出后旧请求仍可能在清理，只有原执行的 finally 可以释放此 ID。
   return { operationId: params.operationId, cancelled: true };
 }

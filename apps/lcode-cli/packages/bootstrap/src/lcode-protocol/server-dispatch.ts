@@ -91,7 +91,6 @@ import {
   cancelPluginOperation,
   cancelWorkspaceGenerateText,
   withPluginOperationSignal,
-  withWorkspaceGenerateTextSignal,
   type ProtocolOperationState,
 } from "./server-operation-signals.js";
 
@@ -131,7 +130,11 @@ export function requireV4Gateway(host: Pick<ProtocolDispatchHost, "context">) {
   return host.context.v4Gateway;
 }
 
-export async function dispatchRequest(host: ProtocolDispatchHost, request: LCodeProtocolRequest) {
+export async function dispatchRequest(
+  host: ProtocolDispatchHost,
+  request: LCodeProtocolRequest,
+  signal?: AbortSignal,
+) {
   switch (request.method) {
     // ── v4 conversation 通道（竖切，与旧 session/* 并存）──
     case V4_METHODS.connectionFlow: {
@@ -318,17 +321,13 @@ export async function dispatchRequest(host: ProtocolDispatchHost, request: LCode
     case lcodeProtocolMethods.workspaceUpdateDynamicWorkflowPolicy:
       return await updateDynamicWorkflowPolicy(host.context, request.params);
     case lcodeProtocolMethods.workspaceGenerateText:
-      return await withWorkspaceGenerateTextSignal(host, request, (signal) =>
-        generateWorkspaceText(host.context, request.params, signal),
-      );
+      return await generateWorkspaceText(host.context, request.params, signal);
     case lcodeProtocolMethods.workspaceFileMutationJournal:
       return await workspaceFileMutationJournal(host.context, request.params);
     case lcodeProtocolMethods.workspaceCancelGenerateText:
       return cancelWorkspaceGenerateText(host, request.params);
     case lcodeProtocolMethods.providerTestModelConnectivity:
-      return await withWorkspaceGenerateTextSignal(host, request, (signal) =>
-        testProviderModelConnectivity(host.context, request.params, signal),
-      );
+      return await testProviderModelConnectivity(host.context, request.params, signal);
     case lcodeProtocolMethods.mcpList:
       return await listMcpServers(host.context, request.params);
     case lcodeProtocolMethods.pluginsList:

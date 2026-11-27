@@ -2961,6 +2961,7 @@ export async function generateWorkspaceText(
   abortSignal?: AbortSignal,
 ) {
   const params = parseParams(lcodeWorkspaceGenerateTextParamsSchema, rawParams);
+  abortSignal?.throwIfAborted();
   const active = params.composerPrediction
     ? context.sessions.get(params.composerPrediction.sessionId)
     : Array.from(context.sessions.values()).find(
@@ -3003,6 +3004,8 @@ export async function generateWorkspaceText(
     }));
 
   try {
+    // 模型运行时创建可能跨多个 I/O，取消在创建期间到达也不能启动付费请求。
+    abortSignal?.throwIfAborted();
     const result = await app.generateWorkspaceText(input, { abortSignal });
     return {
       text: result.text,

@@ -34,7 +34,7 @@ import {
 } from "./lcode-protocol/storage-startup.js";
 import { closeSessionStore, getSessionDbPath } from "./app/session-store.js";
 import { getCliStorageRoot, getModelIoDir } from "./app/paths.js";
-import { startProcessProviderRegistryRuntime } from "./app/process-provider-registry-runtime.js";
+import { acquireProtocolProviderRegistryRuntime } from "./lcode-protocol/startup-provider-retry.js";
 import { StartupTimer, startupNow } from "./startup-logging.js";
 import { installLCodeProtocolAiSdkWarningLogger } from "./lcode-protocol/ai-sdk-warning-logger.js";
 import {
@@ -115,7 +115,7 @@ export async function runLCodeProtocolAgent(
   let mcpTelemetrySink: ((event: LCodeMcpTelemetryEvent) => void) | undefined;
   let processResourceSampler: LCodeProcessResourceSampler | undefined;
   let providerRegistryRuntime:
-    | Awaited<ReturnType<typeof startProcessProviderRegistryRuntime>>
+    | Awaited<ReturnType<typeof acquireProtocolProviderRegistryRuntime>>
     | undefined;
   let cleanupPromise: Promise<void> | undefined;
   const cleanup = () =>
@@ -152,12 +152,11 @@ export async function runLCodeProtocolAgent(
     });
     const runtimeEnv = options.env ?? process.env;
     options.lifecycle?.signal.throwIfAborted();
-    providerRegistryRuntime = await acquireProtocolStartupResource({
-      signal: options.lifecycle?.signal,
+    providerRegistryRuntime = await acquireProtocolProviderRegistryRuntime(
+      runtimeEnv,
+      options.lifecycle?.signal,
       logger,
-      create: () => startProcessProviderRegistryRuntime(runtimeEnv),
-      disposeLate: (runtime) => runtime.dispose(),
-    });
+    );
     options.lifecycle?.signal.throwIfAborted();
     logger.info("Worker Provider Registry 已就绪", {
       accountRevision: providerRegistryRuntime.snapshot.sourceRevisions.account,

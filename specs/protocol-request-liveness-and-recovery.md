@@ -68,3 +68,35 @@ sequenceDiagram
 ## 边界与后续
 
 本次不改变 `createSession` 在命令内同步执行工作树准备的既有结构。因此准备耗时超过 180 秒时，Host 仍会放弃该命令的等待（进程保留，命令事实由 inbox 对账）。把准备移出命令、改为独立进度通道属于后续设计，不在本次范围。
+
+## 2026-11-27 macOS 超时后的恢复
+
+日志记录 `v4/command` 在 180 秒后超时，5 秒后探活超时。回收 Agent 使多项待处理请求终止。后续三代进程均在启动阶段因 `provider-mutation-barrier.lock` 超时退出。日志没有保留首个阻塞 handler 或配置锁持有者的可验证身份。复现使用可控的阻塞 handler，以及保留有效 owner PID 的磁盘锁夹具。
+
+- `runtime/capabilities` 只返回静态协议能力。收到后绕过普通队列与会话 residency lease，仍经过进程停止检查。探活保留 5 秒上限，进程回收和命令事实各由原 owner 裁决。
+- `workspace/generateText` 等待接收它时已经排队的配置及普通操作完成，然后作为独立请求结算。后续前台命令、会话快照和查询可以继续。只复用原 app、模型绑定及驻留许可。清理、EOF 和晚到响应沿用现有独立请求规则。
+- `workspace/cancelGenerateText` 只等待目标 operationId 对应的生成 handler 开始。控制器先登记，再等待 session lease 或模型执行。生成取消后仍保持 operationId 归属至 finally；旧取消找不到目标时无副作用。既有 session/stop 顺序沿用。
+- Agent 启动若遇到已明确识别的供应商恢复屏障锁超时，释放本次未完成的 Registry 后重新尝试一次，保留锁身份、恢复 journal 检查和原有单次等待预算。收到退出信号即停止等待。第二次争用和其他错误继续返回真实失败。日志只报告竞争类别。禁止抢占活跃 owner 或回落到可能半恢复的配置。退出原因的设备/进程级确认仍取决于原端日志。
+- Desktop continuous 以及手机 replayable 继续复用同一会话 owner 和协议序列。辅助请求前置到达不会改变 accepted command 的快照、重试、ACK 或 initial frame 顺序。
+
+```mermaid
+sequenceDiagram
+  participant H as Host
+  participant T as CLI NDJSON
+  participant C as 普通命令队列
+  participant A as 辅助生成
+  H->>T: 配置更新
+  T->>C: 原顺序提交配置
+  H->>T: 开始辅助生成
+  C-->>T: 前序已提交
+  T->>A: 登记对应取消控制器并执行
+  H->>T: 会话命令或探活
+  T->>C: 原 admission 和 ACK 顺序
+  T-->>H: 独立返回静态能力
+  H->>T: 按 operationId 取消
+  T->>A: 只取消对应请求
+```
+
+验收使用真实 NDJSON 验证能力查询可跨过挂起的普通请求、辅助请求保留前序配置屏障、后续命令可运行、取消不会等待无关的排队请求。用真实 server 验证驻留许可仍在等待时可取消，且取消后不会创建模型运行时。供应商启动使用合成锁竞争、取消、持续竞争和无关启动错误验证恢复与失败边界。保留两类 V4 投递、原生反向资源、并发模型探测、shutdown 和 watchdog 回归。
+
+Windows 本地执行协议及 Host 回归共 48 项，全部通过。原 macOS 安装端尚未复测。

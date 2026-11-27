@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import {
+  lcodeProtocolErrorSchema,
   lcodeProtocolMethods,
   type LCodeProtocolMessage,
   type LCodeProtocolRequest,
 } from "@lcode/shared";
 import type { LCodeApp } from "../app/types.js";
 import { LCodeProtocolAgentServer } from "./server.js";
+import { SessionResidentPool } from "./session-resident-pool.js";
 import { LCodeProtocolNdjsonConnection } from "./transport.js";
 
 type Handler = ConstructorParameters<typeof LCodeProtocolNdjsonConnection>[0]["handleMessage"];
@@ -245,7 +247,7 @@ test("reverse responses and stop/cancel bypass still unblock a long ordinary han
     return { id: message.id, result: {} };
   });
   try {
-    h.send({ id: "long-request", method: lcodeProtocolMethods.workspaceGenerateText, params: {} });
+    h.send(config("long-request"));
     await requestStarted.promise;
     h.send(
       { id: "reverse", result: {} },
@@ -266,6 +268,108 @@ test("reverse responses and stop/cancel bypass still unblock a long ordinary han
   } finally {
     controls.resolve();
     await h.close();
+  }
+});
+
+test("liveness and foreground work progress around auxiliary text, and cancel only waits for its own generation", async () => {
+  const firstConfig = deferred();
+  const foreground = deferred();
+  const generation = deferred();
+  const order: string[] = [];
+  const h = harness(async (message) => {
+    if (!("id" in message) || !("method" in message)) return;
+    order.push(String(message.id));
+    if (message.id === "before") await firstConfig.promise;
+    if (message.id === "foreground") await foreground.promise;
+    if (message.id === "prediction") await generation.promise;
+    if (message.id === "cancel") generation.resolve();
+    return { id: message.id, result: {} };
+  });
+  try {
+    h.send(
+      config("before"),
+      {
+        id: "prediction",
+        method: lcodeProtocolMethods.workspaceGenerateText,
+        params: { operationId: "prediction" },
+      },
+      config("foreground"),
+      config("later"),
+      { id: "live", method: lcodeProtocolMethods.runtimeCapabilities, params: {} },
+    );
+    await tick();
+    assert.deepEqual(order, ["before", "live"]);
+    firstConfig.resolve();
+    await tick();
+    assert.deepEqual(order, ["before", "live", "prediction", "foreground"]);
+    h.send({
+      id: "cancel",
+      method: lcodeProtocolMethods.workspaceCancelGenerateText,
+      params: { operationId: "prediction" },
+    });
+    await tick();
+    assert.ok(h.responses.some((r) => "id" in r && r.id === "prediction"));
+    assert.ok(!order.includes("later"));
+  } finally {
+    firstConfig.resolve();
+    foreground.resolve();
+    generation.resolve();
+    await h.close();
+  }
+});
+
+test("real server cancels generation that is still waiting on session residency", async (t) => {
+  const residency = deferred();
+  const releaseLease = t.mock.fn();
+  const acquireLease = t.mock.method(
+    SessionResidentPool.prototype,
+    "acquireOperation",
+    async () => {
+      await residency.promise;
+      return releaseLease;
+    },
+  );
+  const createLCodeApp = t.mock.fn(() => {
+    throw new Error("Cancelled generation started an app");
+  });
+  const server = new LCodeProtocolAgentServer({ createLCodeApp });
+  const h = harness((message) => server.handleMessage(message));
+  try {
+    h.send(
+      {
+        id: "generate",
+        method: lcodeProtocolMethods.workspaceGenerateText,
+        params: {
+          workspace: { workspacePath: "/workspace", workspaceKey: "/workspace" },
+          selection: { providerId: "custom", modelId: "test" },
+          prompt: "Test",
+          querySource: "test",
+          operationId: "pending",
+        },
+      },
+      {
+        id: "cancel",
+        method: lcodeProtocolMethods.workspaceCancelGenerateText,
+        params: { operationId: "pending" },
+      },
+    );
+    await tick();
+    assert.equal(acquireLease.mock.callCount(), 1);
+    assert.deepEqual(h.responses, [
+      { id: "cancel", result: { operationId: "pending", cancelled: true } },
+    ]);
+    residency.resolve();
+    await tick();
+    const generation = h.responses.find((r) => "id" in r && r.id === "generate");
+    const { error } = lcodeProtocolErrorSchema.parse(generation);
+    assert.equal(error.code, -32603);
+    assert.equal(error.message, "Workspace model request cancelled");
+    assert.equal(createLCodeApp.mock.callCount(), 0);
+    assert.equal(releaseLease.mock.callCount(), 1);
+  } finally {
+    residency.resolve();
+    await h.close();
+    await server.shutdown();
   }
 });
 

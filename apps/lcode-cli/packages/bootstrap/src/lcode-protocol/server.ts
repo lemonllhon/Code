@@ -15,6 +15,7 @@ import {
   type ProtocolClientRequestState,
 } from "./server-client-requests.js";
 import { dispatchRequest, type LCodeProtocolPostResponseBatch } from "./server-dispatch.js";
+import { runProtocolOperation } from "./server-operation-signals.js";
 
 import type { BrowserControlPort } from "@lcode/contracts";
 import { InMemoryWorkspaceHookPolicyProvider } from "@lcode/core";
@@ -379,12 +380,22 @@ export class LCodeProtocolAgentServer {
       // subscribe hydration、workspace 配置与 resume 都可能跨 await。若只看
       // session 当前状态，sampler 会在 handler 持有旧 record 时把它关闭。进程级 lease
       // 覆盖整个 request；能识别的 sessionIds 额外用于冷恢复闸门与 LRU touch。
-      releaseResidencyOperation = await this.context.sessionResidentPool?.acquireOperation(
-        collectResidencySessionIds(request.params),
-      );
-      const result = await this.dispatchRequest(request);
+      const result = await runProtocolOperation(this.dispatchHost, request, async (signal) => {
+        // 静态探活和取消无需访问任何会话，不能等待可能停滞的驻留切换。
+        if (
+          request.method !== lcodeProtocolMethods.runtimeCapabilities &&
+          request.method !== lcodeProtocolMethods.workspaceCancelGenerateText
+        ) {
+          releaseResidencyOperation = await this.context.sessionResidentPool?.acquireOperation(
+            collectResidencySessionIds(request.params),
+          );
+        }
+        signal?.throwIfAborted();
+        return this.dispatchRequest(request, signal);
+      });
       if (request.method === lcodeProtocolMethods.workspaceReadIdleState) {
-        this.workspaceIdleNoticePending = !lcodeWorkspaceReadIdleStateResultSchema.parse(result).idle;
+        this.workspaceIdleNoticePending =
+          !lcodeWorkspaceReadIdleStateResultSchema.parse(result).idle;
       }
       return this.ok(request.id, result);
     } catch (error) {
@@ -405,10 +416,10 @@ export class LCodeProtocolAgentServer {
     ),
   );
 
-  private dispatchRequest(request: LCodeProtocolRequest) {
+  private dispatchRequest(request: LCodeProtocolRequest, signal?: AbortSignal) {
     if (request.method === PROJECT_NATIVE_METHOD)
       return this.projectNativeServer.call(request.params);
-    return dispatchRequest(this.dispatchHost, request);
+    return dispatchRequest(this.dispatchHost, request, signal);
   }
 
   private get dispatchHost() {

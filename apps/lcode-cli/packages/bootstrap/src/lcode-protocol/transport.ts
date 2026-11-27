@@ -13,6 +13,7 @@ import {
   lcodeProtocolMethods,
 } from "@lcode/shared";
 import type { Logger } from "@lcode/contracts";
+import { getWorkspaceGenerateOperationId } from "./server-operation-signals.js";
 
 type LCodeProtocolOutgoingMessage =
   | LCodeProtocolError
@@ -50,6 +51,7 @@ export class LCodeProtocolNdjsonConnection {
   private processing: Promise<void> = Promise.resolve();
   private readonly independentRequests = new Set<Promise<void>>();
   private lastQueuedMessageStarted: Promise<void> = Promise.resolve();
+  private readonly generationStarts = new Map<string, Promise<void>>();
   private readonly closedPromise: Promise<void>;
   private resolveClosed!: () => void;
   private rejectClosed!: (error: Error) => void;
@@ -194,8 +196,7 @@ export class LCodeProtocolNdjsonConnection {
       return;
     }
     if (this.shouldBypassProcessingQueue(message)) {
-      // 停止/取消控制必须等它前面的普通请求真正进入 handler、建立 abort
-      // controller，再越过该请求的异步执行；只延后一轮微任务会让控制请求提前成为空操作。
+      // 会话停止需等前序普通请求进入 handler。辅助生成取消按 operationId 单独等待。
       void this.lastQueuedMessageStarted
         .then(() => this.handleMessage(message))
         .catch((error: unknown) => {
@@ -207,20 +208,12 @@ export class LCodeProtocolNdjsonConnection {
       "id" in message &&
       "method" in message &&
       (message.method === PROJECT_NATIVE_METHOD ||
-        message.method === lcodeProtocolMethods.providerTestModelConnectivity)
+        message.method === lcodeProtocolMethods.providerTestModelConnectivity ||
+        message.method === lcodeProtocolMethods.runtimeCapabilities ||
+        message.method === lcodeProtocolMethods.workspaceGenerateText ||
+        message.method === lcodeProtocolMethods.workspaceCancelGenerateText)
     ) {
-      // 中文依据：项目 admission 等待 Host，Host 又会向同一个 Agent 发 stat/close；
-      // 原生资源请求若等普通队列或后来请求的 started 屏障，就会与当前输入循环等待。
-      // 资源仍归原 owner/callId，独立在途集合负责 EOF 排水；模型探测保留配置屏障。
-      const barrier =
-        message.method === PROJECT_NATIVE_METHOD ? Promise.resolve() : this.processing;
-      const handling = barrier
-        .then(() => this.handleMessage(message))
-        .catch((error: unknown) => {
-          this.fail(error instanceof Error ? error : new Error(String(error)));
-        });
-      this.independentRequests.add(handling);
-      void handling.then(() => this.independentRequests.delete(handling));
+      this.dispatchIndependentRequest(message);
       return;
     }
     let markStarted!: () => void;
@@ -238,6 +231,44 @@ export class LCodeProtocolNdjsonConnection {
         markStarted();
         this.fail(error instanceof Error ? error : new Error(String(error)));
       });
+  }
+
+  private dispatchIndependentRequest(message: LCodeProtocolRequest): void {
+    const { method } = message;
+    const generation =
+      method === lcodeProtocolMethods.workspaceGenerateText ||
+      method === lcodeProtocolMethods.providerTestModelConnectivity;
+    const cancel = method === lcodeProtocolMethods.workspaceCancelGenerateText;
+    const operationId =
+      generation || cancel ? getWorkspaceGenerateOperationId(message.params) : undefined;
+    // 中文依据：静态能力与原生反向请求不能排在可能挂起的前台操作后。
+    // 辅助生成等待已经到达的普通配置写入，后续命令不等待辅助模型完成。
+    const barrier = cancel
+      ? operationId
+        ? this.generationStarts.get(operationId)
+        : undefined
+      : generation
+        ? this.processing
+        : undefined;
+
+    const started = Promise.withResolvers<void>();
+    if (generation && operationId && !this.generationStarts.has(operationId))
+      this.generationStarts.set(operationId, started.promise);
+    const handling = (barrier ?? Promise.resolve()).then(async () => {
+      try {
+        const response = this.handleMessage(message);
+        started.resolve();
+        await response;
+      } catch (error) {
+        this.fail(error instanceof Error ? error : new Error(String(error)));
+      } finally {
+        started.resolve();
+        if (operationId && this.generationStarts.get(operationId) === started.promise)
+          this.generationStarts.delete(operationId);
+      }
+    });
+    this.independentRequests.add(handling);
+    void handling.then(() => this.independentRequests.delete(handling));
   }
 
   private decodeLine(line: string): LCodeProtocolMessage | null {
@@ -267,13 +298,9 @@ export class LCodeProtocolNdjsonConnection {
   }
 
   private shouldBypassProcessingQueue(message: LCodeProtocolMessage): boolean {
-    // 模型任务占住串行队列时，停止/取消请求必须仍能进入 server，
-    // 才能把底层 AbortSignal 传给真实模型请求。控制面只旁路当前执行，普通请求仍保持串行。
+    // 会话停止要越过正在运行的普通请求，同时保留已有的请求启动顺序。
     return (
-      "id" in message &&
-      "method" in message &&
-      (message.method === lcodeProtocolMethods.sessionStop ||
-        message.method === lcodeProtocolMethods.workspaceCancelGenerateText)
+      "id" in message && "method" in message && message.method === lcodeProtocolMethods.sessionStop
     );
   }
 
