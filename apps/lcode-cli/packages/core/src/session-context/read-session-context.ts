@@ -100,6 +100,8 @@ export function buildSessionContextMaterial(input: {
 }
 
 export function formatReadSessionContextModelContent(output: ReadSessionContextOutput): string {
+  // 精确分页已计入自己的标题和续读说明，避免外层再次追加正文。
+  if (output.archivePage) return output.content;
   if (output.status === "not_found") {
     return `Session ${output.sessionId} was not found.`;
   }

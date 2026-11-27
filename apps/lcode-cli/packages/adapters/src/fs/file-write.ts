@@ -19,6 +19,7 @@ import {
   getNodeErrorCode,
   hashBuffer,
   resolveAbsoluteRequestPath,
+  nodeFileRevision,
   revisionId,
   throwIfAborted,
   toFileSystemError,
@@ -69,12 +70,7 @@ export async function writeTextFile(
     return {
       path,
       bytesWritten: content.byteLength,
-      revision: {
-        id: revisionId(info.mtimeMs, info.size),
-        mtimeMs: info.mtimeMs,
-        sizeBytes: info.size,
-        hash: hashBuffer(content),
-      },
+      revision: { ...nodeFileRevision(info), hash: hashBuffer(content) },
     };
   } catch (error) {
     throw toFileSystemError(error, path);
@@ -107,8 +103,11 @@ export async function removeFile(
 
 async function assertExpectedRevision(path: string, expected: FileSystemRevision): Promise<void> {
   const info = await stat(path);
-  const actual = revisionId(info.mtimeMs, info.size);
-  if (actual !== expected.id) {
+  // 旧已读快照仍按原来可证明的版本校验，新快照能区分保留 mtime 的替换。
+  const matches =
+    nodeFileRevision(info).id === expected.id ||
+    revisionId(info.mtimeMs, info.size) === expected.id;
+  if (!matches) {
     throw createFileSystemError({
       code: "stale_write",
       path,

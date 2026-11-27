@@ -192,10 +192,17 @@ export async function activateBackgroundCompact(
   events: SessionEvent[],
   abortSignal?: AbortSignal,
 ): Promise<boolean> {
-  if (!backgroundCompactEligible(runtime)) return false;
-  const candidate = runtime.backgroundCompact?.take(
-    identity(runtime, context.model, context.turnRequestState.entries),
-  );
+  const slot = runtime.backgroundCompact;
+  if (!backgroundCompactEligible(runtime) || slot?.state !== "ready") return false;
+  // 引用不可取回时，候选可能来自另一种请求表示，暂不把它提交到本轮。
+  if (
+    context.archiveReadAvailable === false &&
+    context.turnRequestState.entries.some(
+      (entry) => entry.kind !== "attachment" && entry.archivedToolResultHash,
+    )
+  )
+    return false;
+  const candidate = slot.take(identity(runtime, context.model, context.turnRequestState.entries));
   if (!candidate) return false;
   const { value, appended } = candidate;
   const commitContext: CompactConversationAttempt = {

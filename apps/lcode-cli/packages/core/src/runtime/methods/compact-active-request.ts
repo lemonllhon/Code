@@ -138,10 +138,12 @@ export async function requestCompactConversationSummary(
       ? buildProviderRequestMessages({
           entries: entriesForSummary,
           applyCacheControl: false,
+          archiveReadAvailable: options.archiveReadAvailable,
           useMidConversationSystem,
         }).messages
       : buildCompactSummaryRequestMessages(entriesForSummary, compactPrompt, {
           useMidConversationSystem,
+          archiveReadAvailable: options.archiveReadAvailable,
         });
     const recordableEntries = filterOutputTokenContinuationEntries(entriesForSummary);
     const recordableRequestMessages =
@@ -149,6 +151,7 @@ export async function requestCompactConversationSummary(
         ? requestMessages
         : buildCompactSummaryRequestMessages(recordableEntries, compactPrompt, {
             useMidConversationSystem,
+            archiveReadAvailable: options.archiveReadAvailable,
           });
     // Compact 曾只执行 capability projection，漏掉普通 turn 共用的聚合
     // 媒体预算；统一走模型媒体策略，避免 summary 请求绕过全局请求上限。

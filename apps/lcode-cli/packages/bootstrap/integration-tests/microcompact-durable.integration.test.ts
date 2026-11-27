@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm, realpath } from "node:fs/promises";
+import { mkdtemp, rm, realpath, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { createSqliteSessionStore } from "@lcode/adapters";
@@ -10,12 +10,18 @@ import {
   createProjectId,
   createSessionId,
   createToolCallId,
+  createTraceId,
   CompactPhase,
   type MessageId,
 } from "@lcode/contracts";
 import { createMockRuntime } from "../../core/src/runtime/methods/lint-runtime-fixture.js";
 import { cancelIdleBackgroundCompact } from "../../core/src/runtime/methods/compact-background-idle.js";
 import { executeTurnCommand } from "../../core/src/runtime/methods/turn.js";
+import { buildProviderRequestMessages } from "../../core/src/runtime/helpers/provider-request-messages.js";
+import { estimateCurrentModelInputTokens } from "../../core/src/runtime/methods/compact.js";
+import { NodeFileSystemAdapter } from "@lcode/adapters/fs";
+import { readToolEntry } from "../../core/src/tool/handlers/read.js";
+import type { ToolExecutionContext } from "../../core/src/tool/types.js";
 
 test("lightweight folding survives SQLite reopen and preserves the original when the archive reader is disabled", async (t) => {
   const base = await realpath(tmpdir());
@@ -63,15 +69,14 @@ test("lightweight folding survives SQLite reopen and preserves the original when
       { sessionStore: store },
     );
   const callId = createToolCallId("old-result");
+  const otherId = createToolCallId("other-old-result");
   const body = "durable evidence\n".repeat(1_000);
+  const otherBody = "second durable evidence\n".repeat(400);
   const anchors: MessageId[] = [];
-  for (const [index, id, output] of [
-    [0, callId, body],
-    [1, createToolCallId("recent"), "ok"],
-  ] as const) {
+  const saveResult = async (id: typeof callId, output: string) => {
     const messageID = createMessageId();
     anchors.push(messageID);
-    const time = Date.now() + 1_000 + index;
+    const time = Date.now();
     await store.saveMessage({
       id: messageID,
       sessionID: sessionId,
@@ -101,7 +106,10 @@ test("lightweight folding survives SQLite reopen and preserves the original when
         time: { start: time, end: time },
       },
     });
-  }
+  };
+  await saveResult(callId, body);
+  await saveResult(otherId, otherBody);
+  await saveResult(createToolCallId("recent"), "ok");
   const { runtime, model } = makeRuntime();
   await runtime.resumeFromStore();
   cancelIdleBackgroundCompact(runtime);
@@ -124,12 +132,20 @@ test("lightweight folding survives SQLite reopen and preserves the original when
   const folded = visible(runtime);
   assert.ok(folded && folded.kind !== "attachment");
   assert.match(String(folded.message.content), /Archived tool result/u);
+  await saveResult(callId, "later result with the same call ID");
   store.close();
   store = createSqliteSessionStore({ dbPath });
   const { runtime: cold, model: coldModel } = makeRuntime();
   await cold.resumeFromStore();
   cancelIdleBackgroundCompact(cold);
   assert.deepEqual(visible(cold), folded);
+  const repeated = cold.messageHistory
+    .borrowReadOnlyRuntimeEntries()
+    .findLast((entry) => entry.kind !== "attachment" && entry.message.toolCallId === callId);
+  assert.equal(
+    repeated?.kind !== "attachment" && repeated?.message.content,
+    "later result with the same call ID",
+  );
   await cold.resumeFromStore();
   cancelIdleBackgroundCompact(cold);
   assert.deepEqual(visible(cold), folded);
@@ -139,22 +155,76 @@ test("lightweight folding survives SQLite reopen and preserves the original when
   const original = visible(restricted);
   assert.ok(original && original.kind !== "attachment");
   assert.equal(original.message.content, body);
+  await executeTurnCommand.call(cold, "Use the accessible archive projection");
+  cancelIdleBackgroundCompact(cold);
+  const afterAccessible = makeRuntime().runtime;
+  await afterAccessible.resumeFromStore();
+  cancelIdleBackgroundCompact(afterAccessible);
+  const anchor = afterAccessible.messageHistory.borrowReadOnlyRuntimeEntries().at(-1);
+  assert.ok(anchor && anchor.kind !== "attachment" && anchor.archiveUsageSignature);
+  const projected = buildProviderRequestMessages({
+    entries: afterAccessible.messageHistory.borrowReadOnlyRuntimeEntries(),
+  });
+  assert.equal(estimateCurrentModelInputTokens(projected.messages, projected.sourceEntries), 12);
+  const persistedAnchors = await store.messages({ sessionID: sessionId });
+  const recordedAnchor = persistedAnchors.findLast((entry) => entry.info.role === "assistant");
+  assert.equal(recordedAnchor?.info.role === "assistant" && recordedAnchor.info.tokens.input, 10);
+
   const stream = coldModel.streamText;
   let requests = 0;
+  let archiveReads = 0;
+  const readMessages = store.messages.bind(store);
+  t.mock.method(store, "messages", async (input: Parameters<typeof readMessages>[0]) => {
+    if (new Error().stack?.includes("restoreArchiveOriginalsForTurn")) {
+      archiveReads++;
+      if (archiveReads === 1) throw new Error("fixture snapshot read failed");
+      if (archiveReads === 2) {
+        const messages = await readMessages(input);
+        return messages.map((message) => ({
+          ...message,
+          parts: message.parts.filter((part) => part.type !== "tool" || part.callID !== otherId),
+        }));
+      }
+    }
+    return readMessages(input);
+  });
   coldModel.streamText = function (request) {
     requests++;
     assert.equal(
       request.tools?.some((tool) => tool.name === "ReadSessionContext"),
-      false,
+      requests === 3,
     );
-    assert.equal(request.messages.find((message) => message.toolCallId === callId)?.content, body);
+    const content = request.messages.find((message) => message.toolCallId === callId)?.content;
+    const other = request.messages.find((message) => message.toolCallId === otherId)?.content;
+    if (requests === 1) {
+      assert.match(String(content), /temporarily unavailable/u);
+      assert.doesNotMatch(String(content), /ReadSessionContext/u);
+      assert.match(String(content), /durable evidence/u);
+    } else if (requests === 2) {
+      assert.equal(content, body);
+      assert.match(String(other), /temporarily unavailable/u);
+      assert.doesNotMatch(String(other), /ReadSessionContext/u);
+      assert.ok(request.options?.maxOutputTokens! < 4096);
+    } else {
+      assert.equal(content, body);
+      assert.match(String(other), /ReadSessionContext/u);
+    }
     return stream(request);
   };
   await executeTurnCommand.call(cold, "Continue this fixture", undefined, {
     toolDisallowlist: ["ReadSessionContext"],
   });
   cancelIdleBackgroundCompact(cold);
-  assert.equal(requests, 1);
+  coldModel.properties.contextWindow = 9_000;
+  cold.config.compact = { enabled: false };
+  await executeTurnCommand.call(cold, "Retry after storage recovered", undefined, {
+    toolDisallowlist: ["ReadSessionContext"],
+  });
+  cancelIdleBackgroundCompact(cold);
+  await executeTurnCommand.call(cold, "Read archives again");
+  cancelIdleBackgroundCompact(cold);
+  assert.equal(requests, 3);
+  assert.equal(archiveReads, 2);
 
   const childId = createSessionId();
   const childUserId = createMessageId();
@@ -236,4 +306,39 @@ test("lightweight folding survives SQLite reopen and preserves the original when
   const kept = visible(rewound);
   assert.ok(kept && kept.kind !== "attachment");
   assert.equal(kept.message.content, body);
+});
+
+test("real Read cache detects same-size writes with a preserved modification time", async (t) => {
+  const base = await realpath(tmpdir());
+  const root = await mkdtemp(join(base, "lcode-read-revision-"));
+  t.after(async () => {
+    assert.ok(root.startsWith(base + sep));
+    await rm(root, { recursive: true, force: true });
+  });
+  const path = join(root, "content.txt");
+  const fileSystemPort = new NodeFileSystemAdapter();
+  const context: ToolExecutionContext = {
+    fileSystemPort,
+    workspaceRoot: root,
+    workingDirectory: root,
+    abortSignal: new AbortController().signal,
+    readFileState: new Map(),
+    toolCallId: "read-fixture",
+    traceId: createTraceId(),
+    sessionId: createSessionId(),
+  };
+  const read = () => readToolEntry.handler({ file_path: path }, context);
+  const preservedMtime = new Date("2024-01-01T00:00:00Z");
+  await writeFile(path, "first");
+  await utimes(path, preservedMtime, preservedMtime);
+  assert.match(JSON.stringify(await read()), /first/u);
+  assert.match(JSON.stringify(await read()), /file_unchanged/u);
+  const before = await fileSystemPort.readTextFile({ path });
+  await writeFile(path, "other");
+  await utimes(path, preservedMtime, preservedMtime);
+  await assert.rejects(
+    fileSystemPort.writeTextFile({ path, content: "stale", expectedRevision: before.revision }),
+    /changed since it was read/u,
+  );
+  assert.match(JSON.stringify(await read()), /other/u);
 });

@@ -17,6 +17,8 @@ import {
   shouldNormalizeLineEndings,
 } from "./text-metadata.js";
 
+import { nodeFileRevision } from "./file-system-common.js";
+
 const FAST_PATH_MAX_BYTES = 512 * 1024;
 const AUTO_ENCODING_MAX_BYTES = 10 * 1024 * 1024;
 const MAX_SELECTED_LINE_CHARS = 256 * 1024;
@@ -103,11 +105,7 @@ async function readRangeFast(
     startLine: offsetLine + 1,
     lineCount: selectedLines.length,
     totalLines,
-    revision: {
-      id: revisionId(info.mtimeMs, info.size),
-      mtimeMs: info.mtimeMs,
-      sizeBytes: info.size,
-    },
+    revision: nodeFileRevision(info),
   };
 }
 
@@ -207,11 +205,7 @@ async function readRangeStreaming(
     startLine: offsetLine + 1,
     lineCount: selectedLines.length,
     totalLines: lineIndex,
-    revision: {
-      id: revisionId(info.mtimeMs, info.size),
-      mtimeMs: info.mtimeMs,
-      sizeBytes: info.size,
-    },
+    revision: nodeFileRevision(info),
   };
 }
 
@@ -260,10 +254,6 @@ function shouldSelectLine(
 
 function normalizeCompletedLine(line: string): string {
   return line.endsWith("\r") ? line.slice(0, -1) : line;
-}
-
-function revisionId(mtimeMs: number, sizeBytes: number): string {
-  return `mtime:${Math.trunc(mtimeMs)}:size:${sizeBytes}`;
 }
 
 function formatFileSize(bytes: number): string {

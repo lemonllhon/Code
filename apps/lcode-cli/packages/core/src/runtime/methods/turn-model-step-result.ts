@@ -145,6 +145,7 @@ export async function commitModelStepResult(
         contextError,
         modelStepIndex,
         options.requestEntries,
+        options.archiveReadAvailable,
       )
     ) {
       return "continue";

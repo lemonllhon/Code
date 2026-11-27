@@ -9,6 +9,7 @@ const MAX_JSON_CHARACTERS = 262_144;
 const MAX_PREVIEW_CHARACTERS = 1_000;
 const MAX_INDEX_ENTRIES = 2_048;
 const MAX_INPUT_CHARACTERS = 16_384;
+type IndexedCall = { input: unknown; name: string; epoch: number };
 const READ_ONLY_TOOLS = new Set(["Read", "Grep", "Glob", "WebFetch", "WebSearch"]);
 
 function parseStructured(content: string): unknown {
@@ -54,72 +55,81 @@ export function createArchivedToolResultFolder(
   messages: readonly LocalMicrocompactMessage[],
   protectedCalls?: ReadonlySet<string>,
 ) {
+  return createArchivedToolResultIndex(messages)(sessionId, protectedCalls);
+}
+
+export function createArchivedToolResultIndex(messages: readonly LocalMicrocompactMessage[]) {
   let epoch = 0;
-  const calls = new Map<string, { input: unknown; name: string; epoch: number }>();
+  const calls = new Map<string, IndexedCall>();
+  const resultCalls = new Map<LocalMicrocompactMessage, IndexedCall>();
   const resultIds = new Set<string>();
   const ambiguousIds = new Set<string>();
   for (const message of messages) {
     if (message.role === "tool" && message.toolCallId) {
       if (resultIds.has(message.toolCallId)) ambiguousIds.add(message.toolCallId);
       resultIds.add(message.toolCallId);
+      const call = calls.get(message.toolCallId);
+      if (call && resultCalls.size < MAX_INDEX_ENTRIES) resultCalls.set(message, call);
     }
     if (message.role === "user" || message.isError) epoch++;
     if (message.role !== "assistant") continue;
     if (message.toolCalls?.some((call) => !READ_ONLY_TOOLS.has(call.name))) epoch++;
     for (const call of message.toolCalls ?? []) {
-      if (calls.size >= MAX_INDEX_ENTRIES) break;
+      if (calls.size >= MAX_INDEX_ENTRIES && !calls.has(call.id)) continue;
       calls.set(call.id, { input: call.input, name: call.name, epoch });
     }
   }
-  const exact = new Map<string, string>();
-  return (message: Readonly<LocalMicrocompactMessage>): string | undefined => {
-    if (
-      message.isError ||
-      typeof message.content !== "string" ||
-      !message.toolCallId ||
-      !message.toolName
-    )
-      return undefined;
-    // artifact 输出已压成可定位的预览。再折叠一层只会遮住真正原文的入口。
-    if (
-      protectedCalls?.has(message.toolCallId) ||
-      ambiguousIds.has(message.toolCallId) ||
-      isPersistedOutputContent(message.content)
-    )
-      return undefined;
-    const reference = archivedToolResultReference({
-      sessionId,
-      toolCallId: message.toolCallId,
-      toolName: message.toolName,
-      content: message.content,
-    });
-    const call = calls.get(message.toolCallId);
-    const data = parseStructured(message.content);
-    const version =
-      data && !Array.isArray(data) && typeof data === "object"
-        ? ((data as Record<string, unknown>).contentHash ??
-          (data as Record<string, unknown>).version)
-        : undefined;
-    let key: string | undefined;
-    if (
-      call &&
-      call.name === message.toolName &&
-      READ_ONLY_TOOLS.has(call.name) &&
-      (typeof version === "string" || typeof version === "number")
-    ) {
-      const size = structuralSize(call.input);
-      if (!size.truncated && size.characters <= MAX_INPUT_CHARACTERS) {
-        // Tool inputs are validated JSON. The complete input includes path, member selector and ranges;
-        // order differences conservatively miss a duplicate, never merge different scopes.
-        key = `${call.epoch}:${call.name}:${JSON.stringify(call.input)}:${String(version)}:${toolResultContentHash(message.content)}`;
+  return (sessionId: string, protectedCalls?: ReadonlySet<string>, matchedReplay = false) => {
+    const exact = new Map<string, string>();
+    return (message: Readonly<LocalMicrocompactMessage>): string | undefined => {
+      if (
+        message.isError ||
+        typeof message.content !== "string" ||
+        !message.toolCallId ||
+        !message.toolName
+      )
+        return undefined;
+      // artifact 输出已压成可定位的预览。再折叠一层只会遮住真正原文的入口。
+      if (
+        protectedCalls?.has(message.toolCallId) ||
+        (!matchedReplay && ambiguousIds.has(message.toolCallId)) ||
+        isPersistedOutputContent(message.content)
+      )
+        return undefined;
+      const reference = archivedToolResultReference({
+        sessionId,
+        toolCallId: message.toolCallId,
+        toolName: message.toolName,
+        content: message.content,
+      });
+      const call = resultCalls.get(message);
+      const data = parseStructured(message.content);
+      const version =
+        data && !Array.isArray(data) && typeof data === "object"
+          ? ((data as Record<string, unknown>).contentHash ??
+            (data as Record<string, unknown>).version)
+          : undefined;
+      let key: string | undefined;
+      if (
+        call &&
+        call.name === message.toolName &&
+        READ_ONLY_TOOLS.has(call.name) &&
+        (typeof version === "string" || typeof version === "number")
+      ) {
+        const size = structuralSize(call.input);
+        if (!size.truncated && size.characters <= MAX_INPUT_CHARACTERS) {
+          // Tool inputs are validated JSON. The complete input includes path, member selector and ranges;
+          // order differences conservatively miss a duplicate, never merge different scopes.
+          key = `${call.epoch}:${call.name}:${JSON.stringify(call.input)}:${String(version)}:${toolResultContentHash(message.content)}`;
+        }
       }
-    }
-    const duplicate = key ? exact.get(key) : undefined;
-    const content = `${reference}\n${duplicate ? `Exact duplicate of archived call ${duplicate} in the same input/version scope.` : toolResultPreview(message.content, message.toolName)}`;
-    if (estimateMessageTokens([{ ...message, content }]) >= estimateMessageTokens([message]))
-      return undefined;
-    // 只登记真正缩短的结果，恢复同一批边界时才能重建相同的引用关系。
-    if (key && !duplicate && exact.size < MAX_INDEX_ENTRIES) exact.set(key, message.toolCallId);
-    return content;
+      const duplicate = key ? exact.get(key) : undefined;
+      const content = `${reference}\n${duplicate ? `Exact duplicate of archived call ${duplicate} in the same input/version scope.` : toolResultPreview(message.content, message.toolName)}`;
+      if (estimateMessageTokens([{ ...message, content }]) >= estimateMessageTokens([message]))
+        return undefined;
+      // 只登记真正缩短的结果，恢复同一批边界时才能重建相同的引用关系。
+      if (key && !duplicate && exact.size < MAX_INDEX_ENTRIES) exact.set(key, message.toolCallId);
+      return content;
+    };
   };
 }

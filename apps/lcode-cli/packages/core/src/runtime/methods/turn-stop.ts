@@ -52,13 +52,18 @@ export async function persistCompletedAssistantStep(
   let committed = commitAssistantToTurnRequest(runtime, state, options.result, undefined);
   if (!committed && options.includeEmptyAssistant) {
     commitTurnRequestEntries(runtime, state.turnRequestState, [
-      createRuntimeAssistantEntry(
-        "",
-        undefined,
-        undefined,
-        model,
-        toTokenUsageInfo(options.result.usage),
-      ),
+      {
+        ...createRuntimeAssistantEntry(
+          "",
+          undefined,
+          undefined,
+          model,
+          toTokenUsageInfo(options.result.usage),
+        ),
+        ...(options.result.archiveUsageSignature
+          ? { archiveUsageSignature: options.result.archiveUsageSignature }
+          : {}),
+      },
     ]);
     committed = true;
   }
@@ -102,6 +107,9 @@ export async function persistCompletedAssistantStep(
       finish: options.result.finishReason,
       tokens: persistedTokens,
       metadata: {
+        ...(options.result.archiveUsageSignature
+          ? { archiveUsageSignature: options.result.archiveUsageSignature }
+          : {}),
         ...(contextPolicyObservationSchema.safeParse(options.result.providerMetadata?.contextPolicy)
           .success
           ? {

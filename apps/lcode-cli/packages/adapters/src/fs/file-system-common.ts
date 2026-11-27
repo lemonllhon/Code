@@ -1,13 +1,17 @@
 import { createHash } from "node:crypto";
-import type { stat } from "node:fs/promises";
+import type { Stats } from "node:fs";
 import { isAbsolute, normalize } from "node:path";
-import { createFileSystemError, type FileSystemNodeKind } from "@lcode/contracts";
+import {
+  createFileSystemError,
+  type FileSystemNodeKind,
+  type FileSystemRevision,
+} from "@lcode/contracts";
 
 export function getNodeErrorCode(error: unknown): unknown {
   return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
 }
 
-export function nodeKind(info: Awaited<ReturnType<typeof stat>>): FileSystemNodeKind {
+export function nodeKind(info: Stats): FileSystemNodeKind {
   if (info.isFile()) return "file";
   if (info.isDirectory()) return "directory";
   if (info.isSymbolicLink()) return "symlink";
@@ -16,6 +20,15 @@ export function nodeKind(info: Awaited<ReturnType<typeof stat>>): FileSystemNode
 
 export function revisionId(mtimeMs: number, sizeBytes: number): string {
   return `mtime:${Math.trunc(mtimeMs)}:size:${sizeBytes}`;
+}
+
+export function nodeFileRevision(info: Stats): FileSystemRevision {
+  // 仅比较 mtime 与大小会把保留时间戳的等长改写误判成旧文件。
+  return {
+    id: `node:${info.dev}:${info.ino}:${info.ctimeMs}:${info.mtimeMs}:${info.size}`,
+    mtimeMs: info.mtimeMs,
+    sizeBytes: info.size,
+  };
 }
 
 export function resolveAbsoluteRequestPath(path: string): string {

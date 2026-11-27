@@ -187,6 +187,7 @@ export interface AgentRuntimeTurnMethods extends AgentRuntimePersistenceMethods 
     events: SessionEvent[],
     options?: {
       abortSignal?: AbortSignal;
+      archiveReadAvailable?: boolean;
       compactContextTelemetry?: {
         inputTokens: number;
         policyContextWindowTokens: number;

@@ -5,11 +5,9 @@ import {
   createMessageId,
   createPartId,
 } from "../deps.js";
-import type { MessageId, ModelNetworkStatusEvent, ModelToolContract } from "../deps.js";
-import { type RuntimeMessageEntry } from "../../agent/message-history.js";
+import type { MessageId, ModelNetworkStatusEvent } from "../deps.js";
 import { throwIfTurnAborted, isTurnCancellationError } from "../helpers/index.js";
 import type {
-  DrainedPendingInputDiagnostics,
   RunModelTextRequestOptions,
   RuntimeModelStreamSnapshot,
   RuntimeModelTextResult,
@@ -25,7 +23,11 @@ import {
   resolveNormalRequestMaxOutputTokens,
 } from "./model-token-limits.js";
 import { shouldYieldRetryToExecutionFailover } from "./model-failover-router.js";
-import type { ModelStepExecution, ModelStepResult } from "./turn-model-step-types.js";
+import type {
+  ModelStepExecution,
+  ModelStepOptions,
+  ModelStepResult,
+} from "./turn-model-step-types.js";
 import {
   consumePendingModelRetryContinuation,
   createModelRetryRequestIdentity,
@@ -33,7 +35,6 @@ import {
 import { recoverFailedModelStep } from "./turn-model-step-failure.js";
 import { commitModelStepResult } from "./turn-model-step-result.js";
 import { createModelSwitchRequest } from "./model-switch-request.js";
-import type { TurnDirectoryInstructions } from "./turn-directory-instructions.js";
 export {
   closeFailedModelStepAndActivateFailover,
   closeRetryYieldRecoveryStepIfNeeded,
@@ -46,17 +47,7 @@ export { runReactiveCompactAttempt } from "./turn-model-step-compact.js";
 export async function runModelBackedTurnStep(
   this: AgentRuntimeInternal,
   state: RegularTurnLoopState,
-  options: {
-    drainedSteerForNextRequest?: DrainedPendingInputDiagnostics;
-    latestRealUserMessageIndex?: number;
-    messages: RunModelTextRequestOptions["messages"];
-    sourceEntries: readonly (RuntimeMessageEntry | undefined)[];
-    recordedMessages: RunModelTextRequestOptions["messages"];
-    promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
-    directoryRules?: ReturnType<TurnDirectoryInstructions["publish"]>;
-    requestEntries: readonly RuntimeMessageEntry[];
-    tools: ModelToolContract[];
-  },
+  options: ModelStepOptions,
 ): Promise<ModelStepResult> {
   const assistantMessageId = createMessageId();
   const stepTelemetry = this.agentTelemetry.step({
@@ -111,7 +102,9 @@ export async function persistTurnModelRequestEvent(
       ...(input.promptInstruction !== undefined
         ? { promptInstruction: input.promptInstruction }
         : {}),
-      ...(input.directoryInstructions?.length ? { directoryInstructions: input.directoryInstructions } : {}),
+      ...(input.directoryInstructions?.length
+        ? { directoryInstructions: input.directoryInstructions }
+        : {}),
       providerId: String(input.model.providerId),
       modelId: String(input.model.modelId),
       querySource: input.querySource,
@@ -127,17 +120,7 @@ export async function persistTurnModelRequestEvent(
 async function runModelBackedTurnStepImpl(
   this: AgentRuntimeInternal,
   state: RegularTurnLoopState,
-  options: {
-    drainedSteerForNextRequest?: DrainedPendingInputDiagnostics;
-    latestRealUserMessageIndex?: number;
-    messages: RunModelTextRequestOptions["messages"];
-    sourceEntries: readonly (RuntimeMessageEntry | undefined)[];
-    recordedMessages: RunModelTextRequestOptions["messages"];
-    promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
-    directoryRules?: ReturnType<TurnDirectoryInstructions["publish"]>;
-    requestEntries: readonly RuntimeMessageEntry[];
-    tools: ModelToolContract[];
-  },
+  options: ModelStepOptions,
   assistantMessageId: MessageId,
 ): Promise<ModelStepResult> {
   const model = state.model;
@@ -329,5 +312,8 @@ async function runModelBackedTurnStepImpl(
     switchRequest.close();
   }
 
-  return await commitModelStepResult.call(this, state, options, execution, result);
+  return await commitModelStepResult.call(this, state, options, execution, {
+    ...result,
+    archiveUsageSignature: options.archiveUsageSignature,
+  });
 }

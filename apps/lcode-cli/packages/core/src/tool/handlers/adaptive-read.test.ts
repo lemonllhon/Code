@@ -114,6 +114,21 @@ test("the same explicit Read returns its body after folding with hooks or no rev
   }
 });
 
+test("a different port revision bypasses the cache with the same timestamp and size", async (t) => {
+  const { context, run, calls } = fixture("first");
+  const fs = context.fileSystemPort!;
+  await run({ limit: 1 });
+  assert.equal((await run({ limit: 1 })).type, "file_unchanged");
+  const previousStat = await fs.stat({ path: FILE });
+  t.mock.method(fs, "stat", async () => ({
+    ...previousStat,
+    revision: { ...previousStat.revision!, id: "fixture-v2" },
+  }));
+  const changed = await run({ limit: 1 });
+  assert.equal(changed.type, "text");
+  assert.equal(calls.length, 2);
+});
+
 test("adaptive short and 450-line coherent files complete in one call without a 200-line cap", async () => {
   for (const count of [80, 450]) {
     const content = Array.from({ length: count }, (_, i) => `const value${i} = ${i};`).join("\n");

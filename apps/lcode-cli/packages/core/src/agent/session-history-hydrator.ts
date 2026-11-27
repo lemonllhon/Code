@@ -14,7 +14,7 @@ import { runtimeInputMetadata } from "./runtime-input-presentation.js";
 import { compactMessageProvenance } from "./compact-provenance.js";
 import { persistedTokenUsageBaseline } from "./message-history-usage.js";
 import type { MessageHistory, ToolCallInput } from "./message-history.js";
-import { createRuntimeToolResultEntry } from "./message-history.js";
+import { createRuntimeAssistantEntry, createRuntimeToolResultEntry } from "./message-history.js";
 import { parseReadFileStateMetadata } from "../tool/read-file-state-metadata.js";
 import { filePartToContentBlock, projectPersistedToolMediaContent } from "./file-part-hydration.js";
 import { selectToolPartsForHistory } from "./tool-part-order.js";
@@ -130,7 +130,7 @@ export async function hydrateMessageHistoryFromSession(input: {
         continue;
       }
 
-      input.history.addAssistant(
+      const assistant = createRuntimeAssistantEntry(
         text,
         toolParts.map(
           (part): ToolCallInput => ({
@@ -145,6 +145,15 @@ export async function hydrateMessageHistoryFromSession(input: {
           : undefined,
         message.info.tokens,
       );
+      const signature = message.info.metadata?.archiveUsageSignature;
+      input.history.addEntries([
+        {
+          ...assistant,
+          ...(typeof signature === "string" && /^[a-f0-9]{64}$/u.test(signature)
+            ? { archiveUsageSignature: signature }
+            : {}),
+        },
+      ]);
       appliedMessageCount++;
 
       for (const part of toolParts) {

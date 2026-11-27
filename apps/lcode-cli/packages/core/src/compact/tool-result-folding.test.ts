@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createArchivedToolResultFolder, toolResultPreview } from "./tool-result-folding.js";
+import {
+  createArchivedToolResultFolder,
+  createArchivedToolResultIndex,
+  toolResultPreview,
+} from "./tool-result-folding.js";
 import type { LocalMicrocompactMessage } from "./microcompact.js";
 import { formatGenericPersistedOutputContent } from "../tool/result-persistence-format.js";
 
@@ -56,6 +60,30 @@ test("exact dedup requires tool, full input, explicit version, content and mutat
   for (const index of [0, 2, 3, 4, 5]) assert.doesNotMatch(results[index]!, /Exact duplicate/);
   assert.equal(results[6], undefined);
   assert.match(results[1]!, /contentHash/);
+});
+
+test("replayed batches share the historical index and make independent dedup decisions", () => {
+  let scans = 0;
+  const content = JSON.stringify({ version: "v1", data: "x".repeat(4096) });
+  const messages = ["first", "second"].flatMap((id) => [
+    { role: "assistant", content: "", toolCalls: [{ id, name: "Read", input: { path: "a" } }] },
+    { role: "tool", content, toolCallId: id, toolName: "Read" },
+  ]);
+  const counted = Object.assign([...messages], {
+    [Symbol.iterator]() {
+      scans++;
+      return messages.values();
+    },
+  });
+  const folder = createArchivedToolResultIndex(counted);
+  const batch = folder("sess_fixture", undefined, true);
+  assert.match(batch(messages[1]!)!, /Partial historical preview/u);
+  assert.match(batch(messages[3]!)!, /Exact duplicate/u);
+  assert.match(
+    folder("sess_fixture", undefined, true)(messages[3]!)!,
+    /Partial historical preview/u,
+  );
+  assert.equal(scans, 1);
 });
 
 test("command and search folding preserves explicit conclusions and paths without inventing success", () => {

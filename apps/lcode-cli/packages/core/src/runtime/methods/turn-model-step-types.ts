@@ -5,10 +5,13 @@ import type { captureAssistantPersistenceAnchor } from "./turn-stop.js";
 import type { createStreamingToolCoordinator } from "./streaming-tool-coordinator.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import type { querySourceForTask } from "./turn-model-step-usage.js";
+import type { TurnDirectoryInstructions } from "./turn-directory-instructions.js";
 
 export type ModelStepResult = "continue" | "output_continuation" | "break";
 
 export type ModelStepOptions = {
+  archiveReadAvailable?: boolean;
+  archiveUsageSignature?: string;
   drainedSteerForNextRequest?: DrainedPendingInputDiagnostics;
   latestRealUserMessageIndex?: number;
   messages: RunModelTextRequestOptions["messages"];
@@ -16,6 +19,8 @@ export type ModelStepOptions = {
   recordedMessages: RunModelTextRequestOptions["messages"];
   requestEntries: readonly RuntimeMessageEntry[];
   tools: ModelToolContract[];
+  promptInstruction?: import("@lcode/shared").PromptRunInstruction | null;
+  directoryRules?: ReturnType<TurnDirectoryInstructions["publish"]>;
 };
 
 export interface ModelStepExecution {

@@ -19,6 +19,7 @@ export async function recoverModelStepAfterContextExceeded(
   contextError: unknown,
   modelStepIndex: number,
   activeEntries: readonly RuntimeMessageEntry[],
+  archiveReadAvailable?: boolean,
 ): Promise<boolean> {
   if (state.reactiveCompactAttemptedInCurrentModelStep) {
     return false;
@@ -50,6 +51,7 @@ export async function recoverModelStepAfterContextExceeded(
     contextError,
     modelStepIndex,
     rapidRefillCount: rapidRefill.consecutiveRapidRefills,
+    archiveReadAvailable,
   });
   if (compactOutcome !== "compacted") {
     return false;
@@ -74,6 +76,7 @@ export async function runReactiveCompactAttempt(
   state: RegularTurnLoopState,
   input: {
     activeEntries: readonly RuntimeMessageEntry[];
+    archiveReadAvailable?: boolean;
     contextError: unknown;
     modelStepIndex: number;
     rapidRefillCount: number;
@@ -88,6 +91,7 @@ export async function runReactiveCompactAttempt(
       {
         // captured request 与当前 state 必须同时剥离，否则估算或 canonical replacement 仍会固化 recall。
         activeEntries: filterTurnRecallOverlayEntries(input.activeEntries),
+        archiveReadAvailable: input.archiveReadAvailable,
         modelStepIndex: input.modelStepIndex,
         rapidRefillCount: input.rapidRefillCount,
         model: state.model,

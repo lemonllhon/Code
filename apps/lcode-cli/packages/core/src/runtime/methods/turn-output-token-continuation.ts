@@ -131,13 +131,18 @@ export function commitAssistantToTurnRequest(
   // Turn 已绑定的 Model，避免恢复链重新引入旧的 provider-owned 模型身份。
   const modelRef = { providerId: state.model.providerId, modelId: state.model.modelId };
   commitTurnRequestEntries(runtime, state.turnRequestState, [
-    createRuntimeAssistantEntry(
-      state.modelResponse,
-      toolCalls,
-      reasoning,
-      modelRef,
-      toTokenUsageInfo(result.usage),
-    ),
+    {
+      ...createRuntimeAssistantEntry(
+        state.modelResponse,
+        toolCalls,
+        reasoning,
+        modelRef,
+        toTokenUsageInfo(result.usage),
+      ),
+      ...(result.archiveUsageSignature
+        ? { archiveUsageSignature: result.archiveUsageSignature }
+        : {}),
+    },
   ]);
   return true;
 }

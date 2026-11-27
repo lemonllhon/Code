@@ -79,6 +79,68 @@ test("C01 a normal short turn adds no compaction model request", async () => {
   }
 });
 
+test("cold folding locates the original when a later result reuses its call ID", () => {
+  const history = new MessageHistoryImpl();
+  const body = "original match\n".repeat(1000);
+  for (const [id, content] of [
+    ["reused", body],
+    ["recent", "ok"],
+  ] as const) {
+    history.addAssistant("", [{ id, name: "Grep", input: {} }]);
+    history.addToolResult(id, "Grep", content, true);
+  }
+  const live = maybeLocalMicrocompactRuntimeEntries({
+    entries: history.borrowReadOnlyRuntimeEntries(),
+    config: { thresholdTokens: 1, keepRecentToolResults: 1 },
+    sessionId: "sess_fixture",
+  });
+  history.addAssistant("", [{ id: "reused", name: "Grep", input: {} }]);
+  history.addToolResult("reused", "Grep", "different result", true);
+  const replayed = restoreMicrocompactRuntimeEntries({
+    entries: history.borrowReadOnlyRuntimeEntries(),
+    batches: [live.archived!],
+    sessionId: "sess_fixture",
+  });
+  assert.deepEqual(replayed[1], live.entries[1]);
+  const latest = replayed.at(-1);
+  assert.equal(latest?.kind !== "attachment" && latest?.message.content, "different result");
+  history.addAssistant("legacy usage", undefined, undefined, undefined, {
+    input: 24,
+    output: 5,
+    reasoning: 0,
+    cache: { read: 0, write: 0 },
+  });
+  const restricted = restoreMicrocompactRuntimeEntries({
+    entries: history.borrowReadOnlyRuntimeEntries(),
+    batches: [live.archived!],
+    sessionId: "sess_fixture",
+    applyArchives: false,
+  });
+  const original = restricted[1];
+  const anchor = restricted.at(-1);
+  assert.equal(original?.kind !== "attachment" && original?.message.content, body);
+  assert.equal(anchor?.kind !== "attachment" && anchor?.tokens?.input, 0);
+});
+
+test("a capacity-safe step does not build the folding index", () => {
+  const toolResult = createRuntimeToolResultEntry("call-safe", "Grep", "ok", false);
+  let inspected = 0;
+  Object.defineProperty(toolResult, "protectToolResult", {
+    get: () => {
+      inspected++;
+      return undefined;
+    },
+  });
+  const entries = [toolResult];
+  const result = maybeLocalMicrocompactRuntimeEntries({
+    entries,
+    sessionId: "sess_fixture",
+    config: { thresholdTokens: 100_000 },
+  });
+  assert.equal(result.entries, entries);
+  assert.equal(inspected, 0);
+});
+
 test("microcompact leaves a short answer inline in the same batch as a large archived log", () => {
   const history = new MessageHistoryImpl();
   for (const [id, body] of [

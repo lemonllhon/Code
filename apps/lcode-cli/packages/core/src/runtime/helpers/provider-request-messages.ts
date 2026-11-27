@@ -15,6 +15,7 @@ import {
   COMPACT_SUMMARY_HISTORY_HEADING,
   COMPACT_SUMMARY_HISTORY_NOTICE,
 } from "../../compact/prompt.js";
+import { createArchiveUsageProjection, renderUnavailableArchive } from "./archive-projection.js";
 import { HISTORICAL_SOURCE_AUTHORITY } from "../../context/source-authority.js";
 import {
   cloneModelInputMessage,
@@ -32,6 +33,7 @@ import {
 
 export interface ProviderRequestMessageProjectionResult {
   messages: ModelInputMessage[];
+  archiveUsageSignature?: string;
   /** 仅用于内部归属；runtime metadata 不会进入 `messages`。 */
   sourceEntries: Array<RuntimeMessageEntry | undefined>;
   diagnostics: {
@@ -54,6 +56,7 @@ const NON_BUBBLING_ATTACHMENT_SOURCES: ReadonlySet<SystemReminderSource> = new S
 export function buildProviderRequestMessages(input: {
   entries: readonly RuntimeMessageEntry[];
   applyCacheControl?: boolean;
+  archiveReadAvailable?: boolean;
   skipCacheWrite?: boolean;
   useMidConversationSystem?: boolean;
 }): ProviderRequestMessageProjectionResult {
@@ -83,17 +86,21 @@ export function buildProviderRequestMessages(input: {
   const latestRealUserMessageIndex = findLatestRealUserEntryIndex(projectedEntries, origins);
   // 后续工具步骤的重复文本曾给旧助手正文补锚，破坏前缀并诱发模型照抄。
   const renderedMessages = projectedEntries.map((entry) =>
-    renderProjectedEntryToModelMessage(entry, hasHistoryAuthority),
+    renderProjectedEntryToModelMessage(entry, hasHistoryAuthority, input.archiveReadAvailable),
   );
   const mergeResult = ENABLE_MCS_ADJACENT_USER_MERGE
     ? mergeAdjacentUserMessages(renderedMessages)
     : skipAdjacentUserMessageMerge(renderedMessages);
   const messages = mergeResult.messages;
   const sourceEntries: Array<RuntimeMessageEntry | undefined> = [];
+  const archiveUsage = createArchiveUsageProjection();
   for (const [projectedIndex, mergedIndex] of mergeResult.indexMap.entries()) {
     if (sourceEntries[mergedIndex] !== undefined) continue;
     const entry = projectedEntries[projectedIndex];
-    if (entry) sourceEntries[mergedIndex] = origins.representative(entry);
+    if (entry) {
+      const source = origins.representative(entry);
+      sourceEntries[mergedIndex] = archiveUsage.sourceEntry(source, messages[mergedIndex]);
+    }
   }
   const finalLatestRealUserMessageIndex =
     latestRealUserMessageIndex >= 0 ? (mergeResult.indexMap[latestRealUserMessageIndex] ?? -1) : -1;
@@ -107,6 +114,7 @@ export function buildProviderRequestMessages(input: {
   return {
     messages,
     sourceEntries,
+    archiveUsageSignature: archiveUsage.currentSignature(),
     diagnostics: {
       bubbledAttachmentEntryCount: reorderResult.bubbledAttachmentEntryCount,
       // 新标记能证明“没有真实用户”；省略索引会让媒体预算按 user role 重新猜来源。
@@ -205,6 +213,7 @@ function isBubbleStop(message: ModelInputMessage): boolean {
 function renderProjectedEntryToModelMessage(
   entry: ProjectedRuntimeMessageEntry,
   hasHistoryAuthority: boolean,
+  archiveReadAvailable?: boolean,
 ): ModelInputMessage {
   if (isRuntimeAttachmentEntry(entry)) {
     const source = entry.metadata.source;
@@ -222,6 +231,12 @@ function renderProjectedEntryToModelMessage(
     return message;
   }
   const message = cloneModelInputMessage(entry.message);
+  if (
+    archiveReadAvailable === false &&
+    entry.archivedToolResultHash &&
+    typeof message.content === "string"
+  )
+    message.content = renderUnavailableArchive(message.content);
   // 按 hydration/commit 的可信来源标记处理，不匹配用户正文；每次派生，不能回写 canonical history。
   if (entry.metadata?.compactProvenance === "summary" && !entry.metadata.nativeWindow) {
     const notice = hasHistoryAuthority

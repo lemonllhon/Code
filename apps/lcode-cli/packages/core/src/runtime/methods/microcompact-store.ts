@@ -14,6 +14,7 @@ import {
 import { loadScopedSessionContextSnapshot } from "../../session-context/read-session-context-snapshot.js";
 import { parseReadFileStateMetadata } from "../../tool/read-file-state-metadata.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { replaceArchiveEntries } from "../helpers/archive-projection.js";
 import { restoreMicrocompactRuntimeEntries } from "../helpers/compact.js";
 import type { TurnRequestState } from "./turn-loop-state.js";
 import {
@@ -72,11 +73,6 @@ export async function restoreStoredMicrocompact(
   runtime: AgentRuntimeInternal,
   model: Model,
 ): Promise<void> {
-  if (
-    !model.properties.supportsToolCall ||
-    !runtime.getTools(model).some((tool) => tool.name === READ_SESSION_CONTEXT_TOOL_NAME)
-  )
-    return;
   try {
     const rows = await runtime.sessionStore?.sessionEntries?.({
       sessionID: runtime.sessionId,
@@ -94,6 +90,9 @@ export async function restoreStoredMicrocompact(
     const next = restoreMicrocompactRuntimeEntries({
       entries,
       batches,
+      applyArchives:
+        model.properties.supportsToolCall &&
+        runtime.getTools(model).some((tool) => tool.name === READ_SESSION_CONTEXT_TOOL_NAME),
       sessionId: runtime.sessionId,
       readFileState: runtime.readFileState,
     });
@@ -112,13 +111,16 @@ export async function restoreArchiveOriginalsForTurn(
   signal: AbortSignal,
 ): Promise<void> {
   const store = runtime.sessionStore;
-  const archived = state.entries.flatMap((entry) =>
-    entry.kind !== "attachment" && entry.archivedToolResultHash && entry.message.toolCallId
-      ? [{ id: entry.message.toolCallId, hash: entry.archivedToolResultHash }]
-      : [],
-  );
-  if (!store || !archived.length) return;
-  const wanted = new Map(archived.map(({ id, hash }) => [id, hash]));
+  const wanted = new Map<string, Set<string>>();
+  for (const entry of state.entries) {
+    if (entry.kind === "attachment" || !entry.archivedToolResultHash || !entry.message.toolCallId)
+      continue;
+    const id = entry.message.toolCallId;
+    let hashes = wanted.get(id);
+    if (!hashes) wanted.set(id, (hashes = new Set()));
+    hashes.add(entry.archivedToolResultHash);
+  }
+  if (!store || !wanted.size) return;
   assertTurnRequestBranch(runtime, state);
   let snapshot;
   try {
@@ -132,10 +134,12 @@ export async function restoreArchiveOriginalsForTurn(
     });
   } catch {
     signal.throwIfAborted();
+    assertTurnRequestBranch(runtime, state);
     runtime.logger?.warn("Archived originals unavailable for current route", {
       event: "compact.micro.originals_unavailable",
       traceId: trace.traceId,
     });
+    // 请求投影会保留预览并说明无法取回，canonical 引用仍能用于后续请求。
     return;
   }
   signal.throwIfAborted();
@@ -152,15 +156,13 @@ export async function restoreArchiveOriginalsForTurn(
   })) {
     if (message.info.semantics?.providerVisibility === "hidden") continue;
     for (const part of message.parts) {
-      if (
-        part.type !== "tool" ||
-        part.state.status !== "completed" ||
-        !wanted.has(part.callID) ||
-        toolResultContentHash(part.state.output) !== wanted.get(part.callID)
-      )
-        continue;
+      if (part.type !== "tool" || part.state.status !== "completed") continue;
+      const hashes = wanted.get(part.callID);
+      if (!hashes) continue;
+      const hash = toolResultContentHash(part.state.output);
+      if (!hashes.has(hash)) continue;
       originals.set(
-        part.callID,
+        JSON.stringify([part.callID, hash]),
         createRuntimeToolResultEntry(part.callID, part.tool, part.state.output, false, {
           readFileState: parseReadFileStateMetadata(part.state.metadata),
         }),
@@ -168,22 +170,27 @@ export async function restoreArchiveOriginalsForTurn(
     }
   }
   if (!originals.size) return;
-  // 仅替换当前工作集里不可回查的引用，保留该轮输入和兼容的压缩边界。
-  state.entries = state.entries.map((entry) => {
-    if (entry.kind === "attachment" || !entry.archivedToolResultHash) return entry;
-    const original = entry.message.toolCallId ? originals.get(entry.message.toolCallId) : undefined;
-    if (!original) return entry;
+  const replacements = new Map<number, ReturnType<typeof createRuntimeToolResultEntry>>();
+  for (const [index, entry] of state.entries.entries()) {
+    if (entry.kind === "attachment" || !entry.archivedToolResultHash) continue;
+    const original = originals.get(
+      JSON.stringify([entry.message.toolCallId, entry.archivedToolResultHash]),
+    );
+    if (!original) continue;
     const { archivedToolResultHash: _archived, ...rest } = entry;
-    return {
+    replacements.set(index, {
       ...rest,
       readFile: original.readFile,
       message: { ...entry.message, content: original.message.content },
-    };
-  });
+    });
+  }
+  const restored = replaceArchiveEntries(state.entries, replacements);
+  if (restored === state.entries) return;
+  state.entries = restored;
   runtime.messageHistory.replaceMessages(
     preserveCanonicalContextPrefix(
       runtime.messageHistory.borrowReadOnlyRuntimeEntries(),
-      filterOutputTokenContinuationEntries(state.entries),
+      filterOutputTokenContinuationEntries(restored),
     ),
   );
 }

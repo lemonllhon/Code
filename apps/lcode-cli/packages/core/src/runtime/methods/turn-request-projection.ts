@@ -58,7 +58,11 @@ export async function refreshRunningPromptInstruction(
   }
 }
 
-export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: RegularTurnLoopState) {
+export function beginTurnModelRequest(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+  archiveReadAvailable?: boolean,
+) {
   const originalEntries = [...state.turnRequestState.entries];
   const readReview = prepareReadBudget(originalEntries, state.readReviewNoticeIssued);
   state.readBudget = readReview.budget;
@@ -109,6 +113,7 @@ export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: Regu
   const providerProjection = buildRuntimeProviderRequestMessages(runtime, {
     entries: requestEntries,
     applyCacheControl: true,
+    archiveReadAvailable,
     model: state.model,
   });
   const recordableEntries = filterTurnRecallOverlayEntries(
@@ -120,6 +125,7 @@ export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: Regu
       : buildRuntimeProviderRequestMessages(runtime, {
           entries: recordableEntries,
           applyCacheControl: true,
+          archiveReadAvailable,
           model: state.model,
         });
   state.turnMachine = new TurnMachineImpl(
@@ -138,5 +144,6 @@ export function beginTurnModelRequest(runtime: AgentRuntimeInternal, state: Regu
     promptInstruction,
     directoryRules,
     sourceEntries: providerProjection.sourceEntries,
+    archiveUsageSignature: providerProjection.archiveUsageSignature,
   };
 }

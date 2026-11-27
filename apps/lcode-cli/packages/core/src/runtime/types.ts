@@ -954,6 +954,7 @@ export interface StreamedToolExecutionResult {
 }
 
 export interface RuntimeModelTextResult {
+  archiveUsageSignature?: string;
   nativeIncomplete?: true;
   nativeWindow?: import("@lcode/contracts").NativeCompactionWindow;
   contextUsageBreakdown?: ContextUsageBreakdownItem[];

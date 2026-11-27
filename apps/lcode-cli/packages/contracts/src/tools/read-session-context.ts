@@ -7,6 +7,7 @@ export const READ_SESSION_CONTEXT_MAX_TOKENS = 12000;
 
 const SESSION_ID_PATTERN = /^sess_[A-Za-z0-9._-]+$/;
 const MAX_ARCHIVED_TOOL_RESULTS = 8;
+const MIN_ARCHIVED_PAGE_TOKENS = 32;
 const MAX_ARCHIVED_TOOL_RESULT_ID_CHARACTERS = 512;
 const MAX_ARCHIVED_TOOL_RESULT_LINES = 5_000;
 
@@ -36,7 +37,9 @@ export const ReadSessionContextInputSchema = z
       .positive()
       .max(READ_SESSION_CONTEXT_MAX_TOKENS)
       .optional()
-      .describe("Approximate maximum tokens to return to the model."),
+      .describe(
+        "Approximate maximum tokens to return to the model. Exact archive pages require at least 32 tokens.",
+      ),
     persistCapsule: z
       .boolean()
       .optional()
@@ -91,6 +94,13 @@ export const ReadSessionContextInputSchema = z
       !input.toolResults ||
       (input.strategy === "relevant" && !input.persistCapsule && !input.capsuleId),
     "Archived tool outputs require relevant strategy without capsules.",
+  )
+  .refine(
+    (input) =>
+      !input.toolResults ||
+      input.maxTokens === undefined ||
+      input.maxTokens >= MIN_ARCHIVED_PAGE_TOKENS,
+    "Exact archive pages require maxTokens of at least 32.",
   );
 
 export type ReadSessionContextInput = z.infer<typeof ReadSessionContextInputSchema>;
@@ -120,6 +130,7 @@ export const ReadSessionContextOutputSchema = z
     query: z.string(),
     source: z.enum(["lite", "local", "fallback", "none", "capsule"]),
     content: z.string(),
+    archivePage: z.literal(true).optional(),
     messageCount: z.number().int().nonnegative(),
     selectedMessageCount: z.number().int().nonnegative().optional(),
     truncated: z.boolean(),

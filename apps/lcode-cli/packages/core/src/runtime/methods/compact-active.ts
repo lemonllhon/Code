@@ -43,6 +43,7 @@ export async function compactActiveConversation(
   events: SessionEvent[],
   options: {
     abortSignal?: AbortSignal;
+    archiveReadAvailable?: boolean;
     compactContextTelemetry?: {
       inputTokens: number;
       policyContextWindowTokens: number;
@@ -112,6 +113,7 @@ async function compactActiveConversationImpl(
   events: SessionEvent[],
   options: {
     abortSignal?: AbortSignal;
+    archiveReadAvailable?: boolean;
     compactContextTelemetry?: {
       inputTokens: number;
       policyContextWindowTokens: number;

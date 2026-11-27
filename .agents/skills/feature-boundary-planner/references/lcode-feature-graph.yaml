@@ -84,6 +84,8 @@ nodes:
         symbol: microcompactIfNeeded
       - file: apps/lcode-cli/packages/core/src/runtime/methods/microcompact-store.ts
         symbol: restoreStoredMicrocompact
+      - file: apps/lcode-cli/packages/core/src/runtime/helpers/archive-projection.ts
+        symbol: createArchiveUsageProjection
       - file: apps/lcode-cli/packages/core/src/session-context/archived-tool-results.ts
         symbol: readArchivedToolResults
       - file: apps/lcode-cli/packages/core/src/runtime/methods/compact-active-commit.ts

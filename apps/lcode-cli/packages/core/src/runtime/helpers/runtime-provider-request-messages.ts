@@ -11,6 +11,7 @@ export function buildRuntimeProviderRequestMessages(
   input: {
     entries: readonly RuntimeMessageEntry[];
     applyCacheControl?: boolean;
+    archiveReadAvailable?: boolean;
     model: Model;
   },
 ): ProviderRequestMessageProjectionResult {

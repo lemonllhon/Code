@@ -5,12 +5,15 @@ import {
   type ToolPart,
 } from "@lcode/contracts";
 import type { ScopedSessionContextSnapshot } from "./read-session-context-snapshot.js";
-import { outputCharBudgetFromMaxTokens } from "./read-session-context.js";
 import { toolResultContentHash } from "../compact/tool-result-reference.js";
 
 const DEFAULT_ARCHIVE_LINES = 2_000;
 const MAX_ARCHIVE_OUTPUT_CHARACTERS = 16_000;
-const ARCHIVE_CONTINUATION_RESERVE = 100;
+const ARCHIVE_CONTINUATION_RESERVE = 92;
+const APPROXIMATE_ARCHIVE_CHARACTERS_PER_TOKEN = 4;
+const INSUFFICIENT_PAGE_BUDGET =
+  "Archive page budget too small for the requested result. Increase maxTokens.";
+const REMAINING_ARCHIVES_NOTICE = "More requested archives remain.";
 
 export function readArchivedToolResults(input: {
   snapshot: ScopedSessionContextSnapshot;
@@ -42,13 +45,15 @@ export function readArchivedToolResults(input: {
   const chunks: string[] = [];
   const budget = Math.min(
     MAX_ARCHIVE_OUTPUT_CHARACTERS,
-    outputCharBudgetFromMaxTokens(input.parsed.maxTokens),
+    (input.parsed.maxTokens ?? Infinity) * APPROXIMATE_ARCHIVE_CHARACTERS_PER_TOKEN,
   );
-  let remaining = budget;
+  const batchNoticeReserve = requested.length > 1 ? REMAINING_ARCHIVES_NOTICE.length + 2 : 0;
+  let remaining = budget - batchNoticeReserve;
   let truncated = false;
-  for (const reference of requested) {
+  let unfinishedBatch = false;
+  for (const [index, reference] of requested.entries()) {
     if (remaining <= 0) {
-      truncated = true;
+      unfinishedBatch = true;
       break;
     }
     // 供应商重用调用 ID 时按原文哈希定位，不能让较新的 part 遮住另一个归档结果。
@@ -60,14 +65,18 @@ export function readArchivedToolResults(input: {
           toolResultContentHash(candidate.state.output) === reference.contentHash,
       );
     if (!part || part.state.status !== "completed") {
-      const notice = `Tool result ${reference.toolCallId}: unavailable (missing, changed, or outside the active branch).`;
-      chunks.push(notice.slice(0, remaining));
+      const notice = `Archive ${index + 1}: unavailable (missing, changed, or outside the active branch).`;
+      if (notice.length > remaining) {
+        unfinishedBatch = true;
+        break;
+      }
+      chunks.push(notice);
       remaining = Math.max(0, remaining - notice.length - 2);
       continue;
     }
-    const page = readArchivePage(part.tool, part.state.output, reference, remaining);
+    const page = readArchivePage(part.tool, part.state.output, reference, remaining, index + 1);
     if (!page.content) {
-      truncated = true;
+      unfinishedBatch = true;
       break;
     }
     chunks.push(page.content);
@@ -81,16 +90,19 @@ export function readArchivedToolResults(input: {
       reason: `Archived ${part.tool} output`,
     });
   }
+  if (chunks.length && unfinishedBatch && batchNoticeReserve)
+    chunks.push(REMAINING_ARCHIVES_NOTICE);
   return {
     status: "success",
     sessionId: session.id,
     strategy: "relevant",
     query: input.parsed.query,
     source: "local",
-    content: chunks.join("\n\n").slice(0, budget),
+    content: chunks.length ? chunks.join("\n\n") : INSUFFICIENT_PAGE_BUDGET.slice(0, budget),
+    archivePage: true,
     messageCount: branch.length,
     selectedMessageCount: new Set(references.map((item) => item.messageId)).size,
-    truncated,
+    truncated: truncated || unfinishedBatch,
     references,
   };
 }
@@ -100,6 +112,7 @@ function readArchivePage(
   output: string,
   reference: NonNullable<ReadSessionContextInput["toolResults"]>[number],
   budget: number,
+  index: number,
 ): { content: string; truncated: boolean; matched: boolean } {
   const lines = output.split(/\r?\n/u);
   const start = reference.startLine ?? 1;
@@ -109,11 +122,16 @@ function readArchivePage(
     offset > lines[start - 1]!.length ||
     isLowSurrogate(lines[start - 1]!, offset)
   ) {
-    const notice = `Tool result ${reference.toolCallId}: requested archive position is outside the valid range or splits a Unicode character.`;
+    const notice = `Archive ${index}: requested position is outside the valid range or splits a Unicode character.`;
     return { content: notice.length <= budget ? notice : "", truncated: false, matched: false };
   }
   const end = Math.min(start - 1 + (reference.maxLines ?? DEFAULT_ARCHIVE_LINES), lines.length);
-  const heading = `Historical ${toolName} result ${reference.toolCallId}, starting at line ${start}, column ${offset + 1} of ${lines.length} lines:`;
+  const position = `line ${start}, column ${offset + 1}`;
+  const fullHeading = `Archive ${index}. Historical ${toolName} result ${reference.toolCallId}, starting at ${position} of ${lines.length} lines:`;
+  const heading =
+    fullHeading.length + ARCHIVE_CONTINUATION_RESERVE + 8 < budget
+      ? fullHeading
+      : `Archive ${index}, ${position}:`;
   let content = heading;
   let line = start;
   for (; line <= end; line++) {

@@ -81,7 +81,7 @@ export async function persistCompactTimelineEvent(
 export function buildCompactSummaryRequestMessages(
   entriesForSummary: readonly RuntimeMessageEntry[],
   compactPrompt: string,
-  options: { useMidConversationSystem?: boolean } = {},
+  options: { useMidConversationSystem?: boolean; archiveReadAvailable?: boolean } = {},
 ): RunModelTextRequestOptions["messages"] {
   return projectCompactSummaryTranscript(
     buildProviderRequestMessages({
@@ -91,6 +91,7 @@ export function buildCompactSummaryRequestMessages(
       ],
       applyCacheControl: true,
       skipCacheWrite: true,
+      archiveReadAvailable: options.archiveReadAvailable,
       useMidConversationSystem: options.useMidConversationSystem,
     }).messages,
   );

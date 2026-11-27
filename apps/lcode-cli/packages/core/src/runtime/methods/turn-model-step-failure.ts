@@ -254,6 +254,7 @@ export async function recoverFailedModelStep(
         finalError,
         modelStepIndex,
         options.requestEntries,
+        options.archiveReadAvailable,
       )
     ) {
       return "continue";

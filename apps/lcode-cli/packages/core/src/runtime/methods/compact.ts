@@ -67,6 +67,7 @@ export async function autoCompactIfNeeded(
   const activeProjection = buildRuntimeProviderRequestMessages(this, {
     entries: activeEntries,
     applyCacheControl: false,
+    archiveReadAvailable: context.archiveReadAvailable,
     model: context.model,
   });
   const { messages: activeMessages, sourceEntries } = activeProjection;
@@ -165,6 +166,7 @@ export async function autoCompactIfNeeded(
       events,
       {
         abortSignal,
+        archiveReadAvailable: context.archiveReadAvailable,
         compactContextTelemetry: {
           inputTokens: decision.tokenCount,
           policyContextWindowTokens: decision.contextWindow,
@@ -282,6 +284,7 @@ export async function reactiveCompactAfterContextExceeded(
   const activeProjection = buildRuntimeProviderRequestMessages(this, {
     entries: activeEntries,
     applyCacheControl: false,
+    archiveReadAvailable: context.archiveReadAvailable,
     model: context.model,
   });
   const { messages: activeMessages, sourceEntries } = activeProjection;
@@ -320,6 +323,7 @@ export async function reactiveCompactAfterContextExceeded(
       events,
       {
         abortSignal,
+        archiveReadAvailable: context.archiveReadAvailable,
         compactContextTelemetry: {
           inputTokens: tokenOverride?.tokenCount ?? estimateMessageTokens(activeMessages),
           policyContextWindowTokens:

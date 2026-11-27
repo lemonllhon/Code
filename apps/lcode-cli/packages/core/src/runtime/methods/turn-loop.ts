@@ -200,6 +200,7 @@ export async function runRegularTurnLoop(
     }
     await refreshRunningPromptInstruction(this, state);
     throwIfTurnAborted(state.turnAbortSignal);
+    const archiveReadAvailable = canReadArchivedResults(state, tools);
     const {
       latestRealUserMessageIndex,
       messages,
@@ -208,17 +209,20 @@ export async function runRegularTurnLoop(
       promptInstruction,
       directoryRules,
       sourceEntries,
-    } = beginTurnModelRequest(this, state);
+      archiveUsageSignature,
+    } = beginTurnModelRequest(this, state, archiveReadAvailable);
 
     // 生产包需要知道 Turn 是否已经跨过 provider 边界；这里只记录请求元数据，
     // 不记录 prompt、消息内容或 streaming chunk，避免泄露内容并控制日志量。
     observeModelRequestStarted(this, state, messages.length, requestEntries, tools);
 
     const result = await runModelBackedTurnStep.call(this, state, {
+      archiveReadAvailable,
       drainedSteerForNextRequest,
       latestRealUserMessageIndex,
       messages,
       sourceEntries,
+      archiveUsageSignature,
       requestEntries,
       recordedMessages,
       promptInstruction,
@@ -246,9 +250,7 @@ export async function compactTurnRequestBeforeModelStep(
     );
     if (portable) state.turnRequestState.entries = portable;
     const requestTools = projectTurnRequestTools(runtime, state);
-    const archiveReadAvailable =
-      state.model.properties.supportsToolCall &&
-      requestTools.some((tool) => tool.name === READ_SESSION_CONTEXT_TOOL_NAME);
+    const archiveReadAvailable = canReadArchivedResults(state, requestTools);
     if (!archiveReadAvailable) {
       await restoreArchiveOriginalsForTurn(
         runtime,
@@ -266,6 +268,7 @@ export async function compactTurnRequestBeforeModelStep(
           modelStepIndex: state.modelStepCount,
           phase: compactPhase,
           rapidRefill: earlyRapidRefill,
+          archiveReadAvailable,
           model: state.model,
           turnRequestState: state.turnRequestState,
         },
@@ -304,6 +307,7 @@ export async function compactTurnRequestBeforeModelStep(
         rapidRefill,
         model: state.model,
         requestTools,
+        archiveReadAvailable,
         turnRequestState: state.turnRequestState,
       },
     );
@@ -320,6 +324,16 @@ export async function compactTurnRequestBeforeModelStep(
       recordCompactHistoryRound(state);
     }
   });
+}
+
+function canReadArchivedResults(
+  state: RegularTurnLoopState,
+  tools: readonly { name: string }[],
+): boolean {
+  return (
+    state.model.properties.supportsToolCall &&
+    tools.some((tool) => tool.name === READ_SESSION_CONTEXT_TOOL_NAME)
+  );
 }
 
 export async function appendProjectMemoryRecallForTurn(

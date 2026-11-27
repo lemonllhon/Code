@@ -39,6 +39,9 @@ export async function persistToolModelStepFinish(
       completed: Date.now(),
       finish: options.result.finishReason,
       tokens: toTokenUsageInfo(options.result.usage),
+      metadata: options.result.archiveUsageSignature
+        ? { archiveUsageSignature: options.result.archiveUsageSignature }
+        : undefined,
     },
     options.modelTraceContext,
     model,

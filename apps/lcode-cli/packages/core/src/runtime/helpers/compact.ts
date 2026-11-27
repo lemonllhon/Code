@@ -8,14 +8,16 @@ import {
 } from "../deps.js";
 import type { LocalMicrocompactPolicyConfig } from "../deps.js";
 import {
-  cloneModelMessageContent,
   cloneRuntimeMessageEntry,
   invalidateRuntimeTokenUsage,
   isRuntimeAttachmentEntry,
   type RuntimeMessageEntry,
 } from "../../agent/message-history.js";
 import { buildProviderRequestMessages } from "./provider-request-messages.js";
-import { createArchivedToolResultFolder } from "../../compact/tool-result-folding.js";
+import {
+  createArchivedToolResultFolder,
+  createArchivedToolResultIndex,
+} from "../../compact/tool-result-folding.js";
 import {
   ARCHIVED_TOOL_RESULT_PREFIX,
   toolResultContentHash,
@@ -23,12 +25,7 @@ import {
 } from "../../compact/tool-result-reference.js";
 import { markFoldedReadRangesForReplay } from "./compact-post-reminders.js";
 import type { ReadFileStateMap } from "../../tool/types.js";
-import type { ModelMessageContent } from "@lcode/contracts";
-
-interface FoldedResult {
-  content: ModelMessageContent;
-  contentHash: string;
-}
+import { replaceArchiveEntries } from "./archive-projection.js";
 
 export { buildPostCompactReadStateReminderEntries } from "./compact-post-reminders.js";
 export { countCompactPreservedRuntimeMessages } from "./compact-preservation.js";
@@ -112,23 +109,27 @@ export function maybeLocalMicrocompactRuntimeEntries(input: {
 }): RuntimeMicrocompactResult {
   if (input.config?.enabled === false)
     return { decision: { estimatedTokenCount: 0, reason: "disabled" }, entries: input.entries };
-  const providerMessages = buildProviderRequestMessages({
+  const { messages: providerMessages, sourceEntries } = buildProviderRequestMessages({
     entries: input.entries,
     applyCacheControl: false,
     useMidConversationSystem: input.useMidConversationSystem,
-  }).messages;
+  });
+  let folder: ReturnType<typeof createArchivedToolResultFolder> | undefined;
+  const sessionId = input.sessionId;
   const result = maybeLocalMicrocompactMessages({
     config: input.config,
     lastAssistantCompletedAtMs: input.lastAssistantCompletedAtMs,
     messages: providerMessages,
     nowMs: input.nowMs,
-    ...(input.sessionId
+    ...(sessionId
       ? {
-          clearContent: createArchivedToolResultFolder(
-            input.sessionId,
-            providerMessages,
-            protectedToolCallIds(input.entries),
-          ),
+          // 未触发折叠时，跳过受保护条目和调用索引的历史扫描。
+          clearContent: (message: (typeof providerMessages)[number]) =>
+            (folder ??= createArchivedToolResultFolder(
+              sessionId,
+              providerMessages,
+              protectedToolCallIds(input.entries),
+            ))(message),
         }
       : {}),
   });
@@ -141,100 +142,115 @@ export function maybeLocalMicrocompactRuntimeEntries(input: {
   }
 
   const clearedToolCallIds = new Set<string>(result.payload.clearedToolCallIds);
-  const replacements = new Map<string, FoldedResult>();
+  const replacements = new Map<number, RuntimeMessageEntry>();
+  const positions = new Map(input.entries.map((entry, index) => [entry, index]));
+  const archived: ArchivedToolResultIdentity[] = [];
   for (const [index, original] of providerMessages.entries()) {
     const id = original.toolCallId;
-    if (original.role !== "tool" || !id || !clearedToolCallIds.has(id)) continue;
-    replacements.set(id, {
-      content: cloneModelMessageContent(result.messages[index]!.content),
-      contentHash:
-        typeof original.content === "string" ? toolResultContentHash(original.content) : "",
-    });
+    const entry = sourceEntries[index];
+    const position = entry && positions.get(entry);
+    const content = result.messages[index]?.content;
+    if (
+      original.role !== "tool" ||
+      !id ||
+      !clearedToolCallIds.has(id) ||
+      !entry ||
+      isRuntimeAttachmentEntry(entry) ||
+      position === undefined ||
+      typeof original.content !== "string" ||
+      typeof content !== "string"
+    )
+      continue;
+    const contentHash = toolResultContentHash(original.content);
+    replacements.set(position, foldedEntry(entry, content, contentHash));
+    archived.push({ toolCallId: id, contentHash });
   }
-
   return {
     decision: result.decision,
-    entries: applyMicrocompactContents(input.entries, replacements),
+    entries: replaceArchiveEntries(input.entries, replacements),
     payload: result.payload,
-    archived: Array.from(replacements, ([toolCallId, { contentHash }]) => ({
-      toolCallId,
-      contentHash,
-    })),
+    archived,
   };
 }
 
 export function restoreMicrocompactRuntimeEntries(input: {
+  applyArchives?: boolean;
   entries: readonly RuntimeMessageEntry[];
   batches: readonly ArchivedToolResultIdentity[][];
   sessionId: string;
   readFileState?: ReadFileStateMap;
 }): readonly RuntimeMessageEntry[] {
   if (!input.batches.length) return input.entries;
-  const replacements = new Map<string, FoldedResult>();
-  const messages = buildProviderRequestMessages({
+  const wanted = new Set(
+    input.batches.flatMap((batch) => batch.map(({ toolCallId }) => toolCallId)),
+  );
+  const { messages, sourceEntries } = buildProviderRequestMessages({
     entries: input.entries,
     applyCacheControl: false,
-  }).messages;
-  const toolMessages = new Map(
-    messages.filter((msg) => msg.role === "tool").map((msg) => [msg.toolCallId, msg]),
-  );
-  const protectedCalls = protectedToolCallIds(input.entries);
+  });
+  const positions = new Map(input.entries.map((entry, index) => [entry, index]));
+  type Match = {
+    index: number;
+    entry: Exclude<RuntimeMessageEntry, { kind: "attachment" }>;
+    message: (typeof messages)[number];
+  };
+  const matches = new Map<string, Map<string, Match | null>>();
+  for (const [index, message] of messages.entries()) {
+    const entry = sourceEntries[index];
+    const position = entry && positions.get(entry);
+    const id = message.toolCallId;
+    if (
+      message.role !== "tool" ||
+      !id ||
+      !wanted.has(id) ||
+      !entry ||
+      isRuntimeAttachmentEntry(entry) ||
+      position === undefined ||
+      typeof message.content !== "string" ||
+      message.content.startsWith(ARCHIVED_TOOL_RESULT_PREFIX)
+    )
+      continue;
+    const hash = toolResultContentHash(message.content);
+    let byHash = matches.get(id);
+    if (!byHash) matches.set(id, (byHash = new Map()));
+    // 后续调用可以重用 ID，只有原文身份仍有歧义时才放弃折叠。
+    byHash.set(hash, byHash.has(hash) ? null : { index: position, entry, message });
+  }
+
+  const createFolder =
+    input.applyArchives === false ? undefined : createArchivedToolResultIndex(messages);
+  const replacements = new Map<number, RuntimeMessageEntry>();
+  const foldedCallIds = new Set<string>();
   for (const batch of input.batches) {
-    const fold = createArchivedToolResultFolder(input.sessionId, messages, protectedCalls);
+    const fold = createFolder?.(input.sessionId, undefined, true);
     for (const { toolCallId, contentHash } of batch) {
-      const original = toolMessages.get(toolCallId);
-      // 已折叠、分支不匹配或原文有变化的结果保持当前内容，不能仅靠调用 ID 套用边界。
-      if (
-        !original ||
-        replacements.has(toolCallId) ||
-        typeof original.content !== "string" ||
-        original.content.startsWith(ARCHIVED_TOOL_RESULT_PREFIX) ||
-        toolResultContentHash(original.content) !== contentHash
-      )
+      const match = matches.get(toolCallId)?.get(contentHash);
+      if (!match || match.entry.protectToolResult || replacements.has(match.index)) continue;
+      if (!fold) {
+        // 冷启动使用原文时，旧助手用量也可能来自曾经折叠的工作集。
+        replacements.set(match.index, match.entry);
         continue;
-      const content = fold(original);
-      if (content !== undefined) replacements.set(toolCallId, { content, contentHash });
+      }
+      const content = fold(match.message);
+      if (content === undefined) continue;
+      replacements.set(match.index, foldedEntry(match.entry, content, contentHash));
+      foldedCallIds.add(toolCallId);
     }
   }
-  if (!replacements.size) return input.entries;
-  const entries = applyMicrocompactContents(input.entries, replacements);
-  if (input.readFileState) {
-    markFoldedReadRangesForReplay(input.readFileState, input.entries, entries, replacements);
+  const entries = replaceArchiveEntries(input.entries, replacements, true);
+  if (entries !== input.entries && input.readFileState) {
+    markFoldedReadRangesForReplay(input.readFileState, input.entries, entries, foldedCallIds);
   }
   return entries;
 }
 
-function applyMicrocompactContents(
-  input: readonly RuntimeMessageEntry[],
-  replacements: ReadonlyMap<string, FoldedResult>,
-): RuntimeMessageEntry[] {
-  const entries = [...input];
-  let changedPrefix = false;
-  for (let index = 0; index < entries.length; index += 1) {
-    const entry = entries[index]!;
-    if (isRuntimeAttachmentEntry(entry)) continue;
-    if (changedPrefix && entry.message.role === "assistant" && entry.tokens) {
-      // 清理改变了 usage 锚点之前的输入，旧 provider input 不能继续代表新工作集。
-      entries[index] = { ...entry, tokens: invalidateRuntimeTokenUsage(entry.tokens) };
-    }
-    if (entry.message.role !== "tool" || !entry.message.toolCallId) continue;
-    const replacement = replacements.get(entry.message.toolCallId);
-    if (!replacement) continue;
-    changedPrefix = true;
-    // microcompact 只改被清理的 tool result；对该 entry 做 copy-on-write，
-    // 避免为了保护 MessageHistory 的只读借用而深拷贝整段历史。
-    const { readFile: _archivedRead, ...remaining } = entry;
-    entries[index] = {
-      ...remaining,
-      ...(replacement.contentHash ? { archivedToolResultHash: replacement.contentHash } : {}),
-      message: {
-        ...entry.message,
-        content: replacement.content,
-      },
-    };
-  }
-
-  return entries;
+function foldedEntry(
+  entry: Exclude<RuntimeMessageEntry, { kind: "attachment" }>,
+  content: string,
+  contentHash: string,
+): RuntimeMessageEntry {
+  const { readFile: _archivedRead, ...rest } = entry;
+  return { ...rest, archivedToolResultHash: contentHash, message: { ...entry.message, content } };
 }
 
 function protectedToolCallIds(entries: readonly RuntimeMessageEntry[]): Set<string> {

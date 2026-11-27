@@ -19,7 +19,7 @@ import {
   formatByteCount,
   hashBuffer,
   resolveAbsoluteRequestPath,
-  revisionId,
+  nodeFileRevision,
   toFileSystemError,
 } from "./file-system-common.js";
 
@@ -63,12 +63,7 @@ export async function readTextFile(
       bytesRead: buffer.byteLength,
       sizeBytes: info.size,
       truncated,
-      revision: {
-        id: revisionId(info.mtimeMs, info.size),
-        mtimeMs: info.mtimeMs,
-        sizeBytes: info.size,
-        hash: hashBuffer(buffer),
-      },
+      revision: { ...nodeFileRevision(info), hash: hashBuffer(buffer) },
     };
   } catch (error) {
     throw toFileSystemError(error, path);
@@ -122,12 +117,7 @@ export async function readBinaryFile(
       content: buffer,
       bytesRead: buffer.byteLength,
       sizeBytes: info.size,
-      revision: {
-        id: revisionId(info.mtimeMs, info.size),
-        mtimeMs: info.mtimeMs,
-        sizeBytes: info.size,
-        hash: hashBuffer(buffer),
-      },
+      revision: { ...nodeFileRevision(info), hash: hashBuffer(buffer) },
     };
   } catch (error) {
     throw toFileSystemError(error, path);

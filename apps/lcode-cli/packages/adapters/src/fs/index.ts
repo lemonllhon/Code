@@ -30,7 +30,7 @@ import { listNodeDirectoryEntries } from "./directory-listing.js";
 import {
   nodeKind,
   resolveAbsoluteRequestPath,
-  revisionId,
+  nodeFileRevision,
   throwIfAborted,
   toFileSystemError,
 } from "./file-system-common.js";
@@ -77,14 +77,7 @@ export class NodeFileSystemAdapter implements FileSystemPort {
         ...(request.followSymlinks === false ? { symlinkChecked: true } : {}),
         sizeBytes: info.size,
         mtimeMs: info.mtimeMs,
-        revision:
-          kind === "file"
-            ? {
-                id: revisionId(info.mtimeMs, info.size),
-                mtimeMs: info.mtimeMs,
-                sizeBytes: info.size,
-              }
-            : undefined,
+        revision: kind === "file" ? nodeFileRevision(info) : undefined,
       };
     } catch (error) {
       throw toFileSystemError(error, path);

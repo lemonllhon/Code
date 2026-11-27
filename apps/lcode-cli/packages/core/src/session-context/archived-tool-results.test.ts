@@ -10,6 +10,7 @@ import {
 } from "@lcode/contracts";
 import { toolResultContentHash } from "../compact/tool-result-reference.js";
 import { readSessionContextToolEntry } from "../tool/handlers/read-session-context.js";
+import { formatReadSessionContextModelContent } from "./read-session-context.js";
 import type { ToolExecutionContext } from "../tool/types.js";
 
 const session = {
@@ -132,12 +133,55 @@ test("an oversized line supplies an exact Unicode-safe continuation", async () =
   assert.match(missing.content, /outside/u);
   const splitCharacter = await page({ ...request, startColumn: 17_002 });
   assert.match(splitCharacter.content, /splits a Unicode character/u);
+  const small = (await readSessionContextToolEntry.handler(
+    { sessionId: session.id, query: "proof", maxTokens: 64, toolResults: [request] },
+    context,
+  )) as Parameters<typeof formatReadSessionContextModelContent>[0];
+  assert.ok(formatReadSessionContextModelContent(small).length <= 256);
+  assert.match(small.content, /Continue with startLine: 1, startColumn: [1-9]\d*/u);
 });
 
 test("C04 unknown hashes fail closed instead of returning a different result", async () => {
   const result = await read({ hash: "0".repeat(64) });
   assert.doesNotMatch(result.content, /alpha|beta|gamma/);
   assert.match(result.content, /unavailable/);
+});
+
+test("a long call ID still leaves room for a body and cursor in a small archive page", async () => {
+  const toolCallId = "x".repeat(512);
+  const original = messages[0]!;
+  const part = original.parts[0]!;
+  const body = "segment ".repeat(200);
+  const records = [
+    {
+      ...original,
+      parts: [
+        {
+          ...part,
+          callID: toolCallId,
+          state: { status: "completed", output: body, input: {}, metadata: {} },
+        },
+      ],
+    },
+  ];
+  const context = {
+    workspaceRoot: session.directory,
+    abortSignal: new AbortController().signal,
+    sessionStore: { getSession: async () => session, messages: async () => records },
+  } as unknown as ToolExecutionContext;
+  const result = (await readSessionContextToolEntry.handler(
+    {
+      sessionId: session.id,
+      query: "fixture",
+      maxTokens: 64,
+      toolResults: [{ toolCallId, contentHash: toolResultContentHash(body) }],
+    },
+    context,
+  )) as Parameters<typeof formatReadSessionContextModelContent>[0];
+  const visible = formatReadSessionContextModelContent(result);
+  assert.ok(visible.length <= 256);
+  assert.match(visible, /1\tsegment/u);
+  assert.match(visible, /Continue with startLine: 1, startColumn: [1-9]\d+/u);
 });
 
 test("a later tool part with a reused call ID cannot hide the original archived result", async () => {
@@ -184,6 +228,7 @@ test("C06 discarded rewind branch cannot be reintroduced through archive referen
 test("C03 archive contract bounds batch/range and excludes capsule mutation", () => {
   const input = { sessionId: session.id, query: "fixture", toolResults: [reference] };
   assert.equal(ReadSessionContextInputSchema.safeParse(input).success, true);
+  assert.equal(ReadSessionContextInputSchema.safeParse({ ...input, maxTokens: 31 }).success, false);
   assert.equal(
     ReadSessionContextInputSchema.safeParse({ ...input, toolResults: Array(9).fill(reference) })
       .success,

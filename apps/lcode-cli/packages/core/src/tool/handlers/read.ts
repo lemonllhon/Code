@@ -221,6 +221,9 @@ function normalizeCacheOffset(offset: number | undefined): number {
 function isCachedReadFresh(entry: ReadFileStateEntry, stat: FileSystemStatResult): boolean {
   if (entry.isPartialView || entry.needsContentReplay) return false;
 
+  const revisionId = stat.revision?.id;
+  // 端口提供的版本冲突优先于修改时间和大小，已知变更必须返回新正文。
+  if (entry.revisionId && revisionId && entry.revisionId !== revisionId) return false;
   const mtimeMs = stat.revision?.mtimeMs ?? stat.mtimeMs;
   if (entry.mtimeMs !== undefined && mtimeMs !== undefined) {
     // 和写前 freshness 校验保持同一套策略，mtime 只比较整数毫秒。
@@ -230,8 +233,7 @@ function isCachedReadFresh(entry: ReadFileStateEntry, stat: FileSystemStatResult
     );
   }
 
-  const revisionId = stat.revision?.id;
-  if (entry.revisionId && revisionId) return entry.revisionId === revisionId;
+  if (entry.revisionId && revisionId) return true;
 
   return entry.sizeBytes !== undefined && entry.sizeBytes === stat.sizeBytes;
 }
