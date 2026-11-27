@@ -306,8 +306,8 @@ export class ProviderAccountScheduler {
           throw new RoutingError("policy-conflict");
         }
       },
-      finish: (account: T, response?: Response, success = false) => {
-        if (response?.status === 401 || response?.status === 403)
+      finish: (account: T, response?: Response, success = false, requestRejected = false) => {
+        if (response?.status === 401 || (response?.status === 403 && !requestRejected))
           this.blocked.set(account.connectionId, {
             generation: account.routingEpoch ?? 0,
             credentialGeneration: account.generation,

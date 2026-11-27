@@ -9,6 +9,36 @@ import {
 } from "./model-execution.js";
 import { classifyModelFailure } from "./failure-classifier.js";
 import { getResponseHeaders, getStatusCode } from "./failure-inspection.js";
+import { retryAllowedByFailurePolicy } from "./workflow-model-failure-policy.js";
+
+for (const [providerId, kind, status, code, message] of [
+  ["oauth:workbuddy", "anthropic", 403, "workbuddy_channel_rejected", "WorkBuddy did not approve this request channel."],
+  ["oauth:workbuddy-ai", "openai-compatible", 400, "workbuddy_system_prompt_required", "WorkBuddy requires a system prompt as the first Chat Completions message."],
+] as const) {
+  test(`${providerId} keeps the terminal WorkBuddy diagnostic through the production adapter`, async () => {
+    const wrapped = createProviderBusinessErrorFetch({
+      providerId,
+      providerKind: kind,
+      localRouting: true,
+      fetch: async () => Response.json(
+        { error: { code, message, upstream_code: 11128, request_id: "fixture-request" } }, { status },
+      ),
+    });
+    await assert.rejects(() => wrapped("http://127.0.0.1:19731/v1/chat/completions"), (error) => {
+      assert.ok(isProviderBusinessError(error));
+      assert.equal(error.providerCode, code);
+      assert.equal(error.providerRequestId, "fixture-request");
+      assert.equal((error.responseBodySummary?.error as { upstream_code?: unknown })?.upstream_code, 11128);
+      const failure = classifyModelFailure(error);
+      assert.equal(failure.statusCode, status);
+      assert.equal(failure.reason, "invalid_request");
+      assert.equal(failure.message, message);
+      assert.equal(failure.retryable, false);
+      assert.equal(retryAllowedByFailurePolicy(failure, undefined, code), false);
+      return true;
+    });
+  });
+}
 
 const routing = {
   code: "route-cooling",

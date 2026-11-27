@@ -11,6 +11,32 @@ function reading(channel: string) {
   return { windows: [{ id: "short", name: "Allowance", used: 20 }] };
 }
 
+test("WorkBuddy channel-only 403 keeps the original status and permits the next admitted request", async (t) => {
+  const f = await quotaRoutingFixture(t, "openai-chat-completions", 1, "workbuddy-ai");
+  f.setResponse(() =>
+    Response.json(
+      { error: { code: "workbuddy_channel_rejected" } },
+      { status: 403, headers: { "x-lcode-workbuddy-request-rejection": "true" } },
+    ),
+  );
+  const denied = await f.send("channel-rejected");
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get("x-lcode-workbuddy-request-rejection"), null);
+  assert.equal(f.posts.length, 1);
+
+  f.setResponse(() => new Response("accepted"));
+  assert.equal((await f.send("next-request")).status, 200);
+  assert.deepEqual(
+    f.posts.map((post) => post.id),
+    [f.ids[0], f.ids[0]],
+  );
+
+  f.setResponse(() => Response.json({ error: { code: 11140 } }, { status: 403 }));
+  assert.equal((await f.send("account-restricted")).status, 403);
+  assert.equal((await f.send("blocked-account")).status, 503);
+  assert.equal(f.posts.length, 3);
+});
+
 for (const { id: channel } of PROVIDER_AUTH_CHANNELS)
   for (const protocol of [
     "openai-chat-completions",
