@@ -22,6 +22,8 @@ import {
   preserveCanonicalContextPrefix,
 } from "./turn-output-token-continuation.js";
 import { resolveCompactWorkingBudget } from "../../compact/working-budget.js";
+import { markFoldedReadRangesForReplay } from "../helpers/compact-post-reminders.js";
+import { assertTurnRequestBranch } from "./turn-output-token-continuation.js";
 
 export async function microcompactIfNeeded(
   this: AgentRuntimeInternal,
@@ -33,11 +35,12 @@ export async function microcompactIfNeeded(
     modelStepIndex: number;
     phase: CompactPhase;
     turnRequestState: TurnRequestState;
+    archiveReadAvailable?: boolean;
   },
 ): Promise<void> {
   if (resolveModelCompactConfig(this.config.compact, context.model).enabled === false) return;
   // 没有持久化原文所有者时不能默认清理，避免不可恢复的纯占位符。
-  if (!this.sessionStore) return;
+  if (!this.sessionStore || !context.archiveReadAvailable) return;
   throwIfTurnAborted(abortSignal);
 
   const autoConfig: AutoCompactPolicyConfig = {
@@ -81,10 +84,18 @@ export async function microcompactIfNeeded(
     turnId: turnTraceContext.turnId,
   };
   const event = this.createEvent(SessionEventType.MicrocompactBoundary, payload, turnTraceContext);
+  assertTurnRequestBranch(this, context.turnRequestState);
   await this.appendEvent(event, turnTraceContext);
   throwIfTurnAborted(abortSignal);
+  assertTurnRequestBranch(this, context.turnRequestState);
   // 先确认边界事件落盘，再替换工作集，失败或取消时原历史保持可用。
   const recordableEntries = filterOutputTokenContinuationEntries(result.entries);
+  markFoldedReadRangesForReplay(
+    this.readFileState,
+    context.turnRequestState.entries,
+    recordableEntries,
+    new Set(payload.clearedToolCallIds),
+  );
   this.messageHistory.replaceMessages(
     preserveCanonicalContextPrefix(
       this.messageHistory.borrowReadOnlyRuntimeEntries(),

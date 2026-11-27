@@ -2,6 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createArchivedToolResultFolder, toolResultPreview } from "./tool-result-folding.js";
 import type { LocalMicrocompactMessage } from "./microcompact.js";
+import { formatGenericPersistedOutputContent } from "../tool/result-persistence-format.js";
+
+test("already archived artifacts and failed tools keep their original model-facing result", () => {
+  const artifact = formatGenericPersistedOutputContent({
+    content: "long output".repeat(500),
+    originalBytes: 5500,
+    persistedPath: "/fixture/artifact.txt",
+  });
+  const tool = { role: "tool", toolCallId: "fixture", toolName: "Bash" };
+  const fold = createArchivedToolResultFolder("sess_fixture", []);
+  assert.equal(fold({ ...tool, content: artifact }), undefined);
+  assert.equal(fold({ ...tool, content: "error details", isError: true }), undefined);
+});
 
 test("structured previews are bounded; logs preserve partial head/tail; full hash reference remains", () => {
   assert.match(

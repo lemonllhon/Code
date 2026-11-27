@@ -52,10 +52,9 @@ test("invocation, model and isolated search build changes invalidate staged Agen
   await copyAgentProvenanceInputs(root);
   const bundle = Buffer.from(agentBuildMarker(await agentBuildProvenance(root)));
   for (const path of [
-    "apps/lcode-cli/packages/core/src/runtime/helpers/provider-assistant-history.ts",
     "apps/lcode-cli/packages/core/src/runtime/helpers/provider-request-messages.ts",
-    "apps/lcode-cli/packages/core/src/context/assistant-paragraph-index.ts",
-    "apps/lcode-cli/packages/core/src/context/assistant-prose.ts",
+    "apps/lcode-cli/packages/core/src/runtime/helpers/compact-post-reminders.ts",
+    "apps/lcode-cli/packages/core/src/compact/tool-result-reference.ts",
     "apps/lcode-cli/packages/core/src/context/source-authority.ts",
     "apps/lcode-cli/packages/core/src/runtime/methods/target-completion-verification.ts",
     "apps/lcode-cli/packages/contracts/src/model/invocation-context.ts",

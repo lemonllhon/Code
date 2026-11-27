@@ -167,6 +167,7 @@ export interface AgentRuntimeTurnMethods extends AgentRuntimePersistenceMethods 
     events: SessionEvent[],
     abortSignal: AbortSignal | undefined,
     context: {
+      archiveReadAvailable?: boolean;
       model: Model;
       modelStepIndex: number;
       phase: CompactPhase;

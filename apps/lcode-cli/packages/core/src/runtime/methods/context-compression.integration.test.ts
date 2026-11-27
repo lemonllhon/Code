@@ -3,7 +3,10 @@ import test from "node:test";
 import type { SessionEvent } from "../deps.js";
 import { CompactPhase, SessionEventType, createSessionId } from "../deps.js";
 import type { SessionStorePort } from "../deps.js";
-import { MessageHistoryImpl } from "../../agent/message-history.js";
+import { createRuntimeToolResultEntry, MessageHistoryImpl } from "../../agent/message-history.js";
+import { READ_FILE_STATE_METADATA_SCHEMA_VERSION } from "../../tool/read-file-state-metadata.js";
+import { addReadLineNumbers } from "../../tool/read-file-state.js";
+import type { ReadFileStateEntry } from "../../tool/types.js";
 import {
   buildProviderRequestMessages,
   maybeLocalMicrocompactRuntimeEntries,
@@ -85,6 +88,82 @@ test("C01 a normal short turn adds no compaction model request", async () => {
   }
 });
 
+test("microcompact keeps unavailable archives readable and replays folded Read state on resume", async () => {
+  const { runtime, model, storedEvents } = createMockRuntime(
+    { compact: { microcompact: { thresholdTokens: 1, keepRecentToolResults: 1 } } },
+    undefined,
+    createSessionId(),
+    { sessionStore: {} as SessionStorePort },
+  );
+  const read: ReadFileStateEntry = {
+    path: "/fixture/code.ts",
+    revisionId: "rev-a",
+    content: "const fixture = true;\n".repeat(800).trimEnd(),
+    readAt: new Date(100),
+    isPartialView: false,
+  };
+  runtime.messageHistory.addAssistant("Inspect", [
+    { id: "first", name: "Read", input: { file_path: read.path } },
+  ]);
+  const readFileState = {
+    schemaVersion: READ_FILE_STATE_METADATA_SCHEMA_VERSION,
+    tool: "Read" as const,
+    path: read.path,
+    content: read.content,
+    revisionId: "rev-a",
+    isPartialView: false,
+    readAtMs: 100,
+    mtimeMs: 100,
+    sizeBytes: read.content.length,
+  };
+  const completed = createRuntimeToolResultEntry(
+    "first",
+    "Read",
+    addReadLineNumbers({ content: read.content, startLine: 1 }),
+    false,
+    { readFileState },
+  );
+  assert.equal(completed.readFile?.lineCount, 800);
+  assert.equal(
+    createRuntimeToolResultEntry("unchanged", "Read", "file unchanged", false, { readFileState })
+      .readFile,
+    undefined,
+  );
+  runtime.messageHistory.addEntries([completed]);
+  runtime.messageHistory.addAssistant("Check", [{ id: "recent", name: "Bash", input: {} }]);
+  runtime.messageHistory.addToolResult("recent", "Bash", "recent evidence", true);
+  const entries = runtime.messageHistory.borrowReadOnlyRuntimeEntries();
+  const state: TurnRequestState = {
+    entries,
+    branchGeneration: runtime.branchGeneration,
+    outputTokenContinuationCount: 0,
+  };
+  const step = { model, modelStepIndex: 1, phase: CompactPhase.MidTurn, turnRequestState: state };
+  runtime.readFileState.set("read", read);
+  await microcompactIfNeeded.call(runtime, runtime.rootTraceContext, [], undefined, step);
+  assert.equal(state.entries, entries);
+  assert.equal(runtime.readFileState.get("read")?.needsContentReplay, undefined);
+
+  await microcompactIfNeeded.call(runtime, runtime.rootTraceContext, [], undefined, {
+    ...step,
+    archiveReadAvailable: true,
+  });
+  assert.equal(runtime.readFileState.get("read")?.needsContentReplay, true);
+  assert.equal(runtime.readFileState.get("read")?.revisionId, "rev-a");
+  const restoredReadState = new Map([["read", read]]);
+  assert.deepEqual(
+    restoreMicrocompactRuntimeEntries({
+      entries,
+      sessionId: runtime.sessionId,
+      events: storedEvents,
+      readFileState: restoredReadState,
+    }),
+    state.entries,
+  );
+  assert.deepEqual(restoredReadState.get("read"), runtime.readFileState.get("read"));
+  assert.equal(completed.readFile?.revisionId, "rev-a");
+});
+
 for (const variant of ["length", "unclosed", "empty", "cancelled"] as const) {
   test(`C05 ${variant} summary never replaces history or publishes a successful boundary`, async () => {
     const controller = new AbortController();
@@ -158,12 +237,17 @@ test("C03 microcompact event persistence failure leaves canonical history untouc
   }
   const entries = runtime.messageHistory.borrowReadOnlyRuntimeEntries();
   const before = JSON.stringify(entries);
-  const state = { entries } as TurnRequestState;
+  const state: TurnRequestState = {
+    entries,
+    branchGeneration: runtime.branchGeneration,
+    outputTokenContinuationCount: 0,
+  };
   runtime.appendEvent = async () => {
     throw new Error("Synthetic persistence failure");
   };
   await assert.rejects(
     microcompactIfNeeded.call(runtime, runtime.rootTraceContext, [], undefined, {
+      archiveReadAvailable: true,
       model,
       modelStepIndex: 1,
       phase: CompactPhase.MidTurn,

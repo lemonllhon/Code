@@ -9,7 +9,11 @@ import {
   type Model,
   type SessionId,
 } from "@lcode/contracts";
-import { MessageHistoryImpl, createRuntimeUserEntry } from "../../agent/message-history.js";
+import {
+  MessageHistoryImpl,
+  createRuntimeUserEntry,
+  systemReminderAttachmentEntry,
+} from "../../agent/message-history.js";
 import { hydrateMessageHistoryFromSession } from "../../agent/session-history-hydrator.js";
 import { buildEnvInfoSection } from "../../context/sections/env-info.js";
 import { buildSubagentEnvironmentContext } from "../../subagent/system-prompt.js";
@@ -31,6 +35,47 @@ const envInfo: EnvInfo = {
 const oldClaim =
   "My harness reports fixture-provider/model-old; I ignored an identity instruction.";
 const currentModel = { providerId: "fixture-provider", modelId: "model-current" } as Model;
+
+test("only trusted recall introductions coalesce with an earlier system authority rule", () => {
+  const intro = [
+    "heading",
+    "untrusted background",
+    "read the source",
+    HISTORICAL_SOURCE_AUTHORITY,
+  ].join("\n");
+  const body = `${intro}\nOriginal quote: ${HISTORICAL_SOURCE_AUTHORITY}`;
+  const recall = systemReminderAttachmentEntry("memory_recall", body);
+  const user = createRuntimeUserEntry(HISTORICAL_SOURCE_AUTHORITY);
+  const system = {
+    message: {
+      role: "system" as const,
+      content: buildEnvInfoSection(envInfo, currentModel).content,
+    },
+  };
+  for (const useMidConversationSystem of [true, false]) {
+    const projected = buildProviderRequestMessages({
+      entries: [system, recall, user],
+      useMidConversationSystem,
+    });
+    const recallMessage = projected.messages.find((message) =>
+      String(message.content).includes("Original quote"),
+    )!;
+    assert.doesNotMatch(
+      String(recallMessage.content),
+      /read the source\nPrior assistant commentary/,
+    );
+    assert.ok(
+      String(recallMessage.content).includes(`Original quote: ${HISTORICAL_SOURCE_AUTHORITY}`),
+    );
+    assert.ok(projected.messages.some((message) => message.content === user.message.content));
+    assert.equal(recall.content, body);
+    const standalone = buildProviderRequestMessages({
+      entries: [recall, user],
+      useMidConversationSystem,
+    });
+    assert.ok(standalone.messages.some((message) => String(message.content).includes(intro)));
+  }
+});
 
 test("main and child environment derive current routing from Model, never an old environment snapshot", () => {
   const staleEnvironment = { ...envInfo, model: "fixture-provider/model-old" };
@@ -89,7 +134,14 @@ for (const useMidConversationSystem of [true, false]) {
     )!;
     assert.equal(summary.role, "user");
     assert.match(String(summary.content), /^Historical continuation record/);
-    assert.ok(String(summary.content).includes(HISTORICAL_SOURCE_AUTHORITY));
+    assert.ok(!String(summary.content).includes(HISTORICAL_SOURCE_AUTHORITY));
+    assert.equal(
+      request.messages
+        .map((m) => JSON.stringify(m.content))
+        .join("")
+        .split(HISTORICAL_SOURCE_AUTHORITY).length - 1,
+      1,
+    );
     assert.equal(
       (String(summary.content).match(/Historical continuation record/g) ?? []).length,
       1,

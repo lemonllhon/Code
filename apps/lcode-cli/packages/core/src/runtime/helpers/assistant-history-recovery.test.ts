@@ -81,7 +81,6 @@ test("cold restore, fork and rewind rebuild only the selected branch's request-l
     const canonical = history.borrowReadOnlyRuntimeEntries();
     const frozen = structuredClone(canonical);
     const projected = buildProviderRequestMessages({ entries: canonical });
-    assert.equal(projected.diagnostics.assistantHistory.foldedParagraphCount, 1);
     assert.equal(JSON.stringify(projected.messages).split(legacyHeading).length - 1, 2);
     assert.ok(
       JSON.stringify(projected.messages).includes("Keep model-old as the fixture service default."),
@@ -89,8 +88,8 @@ test("cold restore, fork and rewind rebuild only the selected branch's request-l
     assert.deepEqual(canonical, frozen);
     const summary = buildCompactSummaryRequestMessages(canonical, buildCompactPrompt(undefined));
     assert.equal(JSON.stringify(summary).split(legacyHeading).length - 1, 2);
-    assert.match(JSON.stringify(summary), /Prior assistant paragraph/);
-    assert.match(JSON.stringify(summary), /Retained assistant paragraph #/);
+    assert.doesNotMatch(JSON.stringify(summary), /Prior assistant paragraph/);
+    assert.doesNotMatch(JSON.stringify(summary), /Retained assistant paragraph #/);
     assert.match(JSON.stringify(summary), /Evidence 2/);
     const rewind = new MessageHistoryImpl();
     await hydrateMessageHistoryFromSession({
@@ -103,7 +102,6 @@ test("cold restore, fork and rewind rebuild only the selected branch's request-l
     const rewound = buildProviderRequestMessages({
       entries: rewind.borrowReadOnlyRuntimeEntries(),
     });
-    assert.equal(rewound.diagnostics.assistantHistory.foldedParagraphCount, 0);
     assert.equal(JSON.stringify(rewound.messages).split(legacyHeading).length - 1, 1);
     assert.doesNotMatch(JSON.stringify(rewound.messages), /Evidence 2/);
   }

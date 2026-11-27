@@ -15,6 +15,19 @@ function createReadFileStatePathKey(
   return normalizeToolPathForComparison(filePath, platform);
 }
 
+export function addReadLineNumbers({
+  content,
+  startLine,
+}: {
+  content: string;
+  startLine: number;
+}): string {
+  return content
+    .split(/\r?\n/u)
+    .map((line, index) => `${index + startLine}\t${line}`)
+    .join("\n");
+}
+
 export function createReadFileStateKey(
   filePath: string,
   offset: number | undefined,

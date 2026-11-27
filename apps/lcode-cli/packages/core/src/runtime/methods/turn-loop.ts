@@ -1,4 +1,4 @@
-import { beginLocalTurnPreparation } from "@lcode/contracts";
+import { beginLocalTurnPreparation, READ_SESSION_CONTEXT_TOOL_NAME } from "@lcode/contracts";
 import {
   CompactPhase,
   CompactReason,
@@ -265,11 +265,15 @@ export async function compactTurnRequestBeforeModelStep(
       recordCompactHistoryRound(state);
       // 新增输入可能很大；使用现成候选后仍需检查当前请求，不能把候选有效误作容量安全。
     }
+    const requestTools = projectTurnRequestTools(runtime, state);
     await runtime.microcompactIfNeeded(
       state.turnTraceContext,
       state.events,
       state.turnAbortSignal,
       {
+        archiveReadAvailable:
+          state.model.properties.supportsToolCall &&
+          requestTools.some((tool) => tool.name === READ_SESSION_CONTEXT_TOOL_NAME),
         model: state.model,
         modelStepIndex: state.modelStepCount,
         phase: compactPhase,
@@ -289,7 +293,7 @@ export async function compactTurnRequestBeforeModelStep(
         phase: compactPhase,
         rapidRefill,
         model: state.model,
-        requestTools: projectTurnRequestTools(runtime, state),
+        requestTools,
         turnRequestState: state.turnRequestState,
       },
     );

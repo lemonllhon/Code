@@ -14,6 +14,7 @@ import { compactMessageProvenance } from "./compact-provenance.js";
 import { persistedTokenUsageBaseline } from "./message-history-usage.js";
 import type { MessageHistory, ToolCallInput } from "./message-history.js";
 import { createRuntimeToolResultEntry } from "./message-history.js";
+import { parseReadFileStateMetadata } from "../tool/read-file-state-metadata.js";
 import { filePartToContentBlock, projectPersistedToolMediaContent } from "./file-part-hydration.js";
 import { selectToolPartsForHistory } from "./tool-part-order.js";
 import {
@@ -172,13 +173,13 @@ export async function hydrateMessageHistoryFromSession(input: {
               ? CapabilityDiscoveryHintSchema.safeParse(part.state.metadata?.capabilityDiscovery)
               : undefined;
           input.history.addEntries([
-            createRuntimeToolResultEntry(
-              part.callID,
-              providerToolName,
-              content,
-              false,
-              hint?.success ? hint.data : undefined,
-            ),
+            createRuntimeToolResultEntry(part.callID, providerToolName, content, false, {
+              capabilityDiscovery: hint?.success ? hint.data : undefined,
+              readFileState:
+                providerToolName === "Read"
+                  ? parseReadFileStateMetadata(part.state.metadata)
+                  : undefined,
+            }),
           ]);
           continue;
         }

@@ -4,6 +4,15 @@ import {
   systemReminderAttachmentEntry,
   type RuntimeMessageEntry,
 } from "../../agent/message-history.js";
+import { addReadLineNumbers } from "../../tool/read-file-state.js";
+import { normalizeToolPathForComparison } from "../../tool/path-normalization.js";
+
+const NUMBERED_LINE = /^(\d+)\t(.*)$/u;
+
+interface ReadRange {
+  startLine: number;
+  lines: string[];
+}
 
 export function buildPostCompactReadStateReminderEntries(input: {
   maxFileApproxTokens?: number;
@@ -12,114 +21,203 @@ export function buildPostCompactReadStateReminderEntries(input: {
   preservedEntries?: readonly RuntimeMessageEntry[];
   readFileState?: ReadFileStateMap;
 }): RuntimeMessageEntry[] {
-  const readFileState = input.readFileState;
-  if (!readFileState || readFileState.size === 0) {
-    return [];
-  }
+  if (!input.readFileState?.size) return [];
 
   const maxFiles = input.maxFiles ?? 5;
   const maxFileApproxTokens = input.maxFileApproxTokens ?? 5_000;
   const maxTotalApproxTokens = input.maxTotalApproxTokens ?? 50_000;
   const selected: RuntimeMessageEntry[] = [];
   let totalApproxTokens = 0;
-  const preservedReadFilePaths = collectPreservedReadFilePaths(input.preservedEntries ?? []);
-
-  const candidates = Array.from(readFileState.values())
-    .filter(isPostCompactReadReminderCandidate)
-    .filter((entry) => !shouldSkipPostCompactReadStatePath(entry.path))
-    .filter((entry) => !preservedReadFilePaths.has(normalizePostCompactReadStatePath(entry.path)))
-    .sort((left, right) => right.readAt.getTime() - left.readAt.getTime());
+  const preserved = collectVisibleReadRanges(input.preservedEntries ?? []);
+  const latestRevisionByPath = new Map<string, string | undefined>();
+  const candidates = Array.from(input.readFileState.values()).sort(
+    (left, right) => right.readAt.getTime() - left.readAt.getTime(),
+  );
 
   for (const entry of candidates) {
     if (selected.length >= maxFiles) break;
-
-    const approxTokens = Math.ceil(entry.content.length / ESTIMATED_TOKEN_CHAR_DIVISOR);
-    if (approxTokens > maxFileApproxTokens) {
-      selected.push(buildPostCompactReadStateEntry(formatCompactFileReference(entry)));
+    const path = normalizeToolPathForComparison(entry.path);
+    if (!latestRevisionByPath.has(path)) latestRevisionByPath.set(path, entry.revisionId);
+    if (
+      entry.needsContentReplay ||
+      (entry.sourceTool !== undefined && entry.sourceTool !== "Read") ||
+      entry.path.replaceAll("\\", "/").includes("/.git/") ||
+      entry.revisionId !== latestRevisionByPath.get(path) ||
+      !entry.content
+    ) {
       continue;
     }
-    if (totalApproxTokens + approxTokens > maxTotalApproxTokens) {
-      selected.push(buildPostCompactReadStateEntry(formatCompactFileReference(entry)));
+
+    const missing = uncoveredReadRanges(entry, preserved);
+    if (!missing.length) continue;
+    const body = missing.map((range) => formatReadStateProjection(entry.path, range)).join("\n\n");
+    const approxTokens = Math.ceil(body.length / ESTIMATED_TOKEN_CHAR_DIVISOR);
+    if (
+      approxTokens > maxFileApproxTokens ||
+      totalApproxTokens + approxTokens > maxTotalApproxTokens
+    ) {
+      selected.push(
+        systemReminderAttachmentEntry(
+          "resume_referenced_session_context",
+          formatCompactFileReference(entry.path, missing),
+        ),
+      );
       continue;
     }
 
     totalApproxTokens += approxTokens;
-    selected.push(buildPostCompactReadStateEntry(formatReadStateProjection(entry)));
+    selected.push(systemReminderAttachmentEntry("resume_referenced_session_context", body));
+    if (entry.revisionId) {
+      addVisibleReadRanges(preserved, path, entry.revisionId, missing);
+    }
   }
 
   return selected;
 }
 
-function buildPostCompactReadStateEntry(content: string): RuntimeMessageEntry {
-  return systemReminderAttachmentEntry("resume_referenced_session_context", content);
-}
-
-function formatCompactFileReference(entry: ReadFileStateEntry): string {
-  return `Note: ${entry.path} was read before the last conversation was summarized, but the contents are too large to include. Use Read tool if you need to access it.`;
-}
-
-function formatReadStateProjection(entry: ReadFileStateEntry): string {
-  const content = addReadLineNumbers(entry.content, readStateStartLine(entry.offset));
-  return [
-    `Called the Read tool with the following input: ${formatFileStateInput(entry)}`,
-    "Result of calling the Read tool:",
-    content,
-  ].join("\n");
-}
-
-function isPostCompactReadReminderCandidate(entry: ReadFileStateEntry): boolean {
-  // 上一轮压缩保留的编辑证据不重复进入新摘要的文件提示。
-  return (
-    !entry.needsContentReplay && (entry.sourceTool === undefined || entry.sourceTool === "Read")
-  );
-}
-
-function collectPreservedReadFilePaths(entries: readonly RuntimeMessageEntry[]): Set<string> {
-  const paths = new Set<string>();
-  for (const entry of entries) {
-    if (!("message" in entry)) continue;
-    if (entry.message.role !== "assistant" || !entry.message.toolCalls) continue;
-    for (const toolCall of entry.message.toolCalls) {
-      if (toolCall.name !== "Read") continue;
-      const filePath = readToolCallFilePath(toolCall.input);
-      if (filePath) paths.add(normalizePostCompactReadStatePath(filePath));
+/** The same version can remain editable while its model-visible text needs to be read again. */
+export function markFoldedReadRangesForReplay(
+  readFileState: ReadFileStateMap,
+  previousEntries: readonly RuntimeMessageEntry[],
+  foldedEntries: readonly RuntimeMessageEntry[],
+  clearedToolCallIds: { has(id: string): boolean },
+): void {
+  if (!readFileState.size) return;
+  const affected = new Set<string>();
+  for (const entry of previousEntries) {
+    if (entry.kind === "attachment" || !entry.readFile) continue;
+    if (entry.message.toolCallId && clearedToolCallIds.has(entry.message.toolCallId)) {
+      affected.add(coverageKey(entry.readFile.path, entry.readFile.revisionId));
     }
   }
-  return paths;
+  if (!affected.size) return;
+
+  const visible = collectVisibleReadRanges(foldedEntries);
+  for (const [key, entry] of readFileState) {
+    if (
+      !entry.revisionId ||
+      entry.needsContentReplay ||
+      !affected.has(coverageKey(entry.path, entry.revisionId))
+    )
+      continue;
+    // 折叠前后内容可见性变了，沿用已读版本只用于校验，显式 Read 需要重新给出正文。
+    if (uncoveredReadRanges(entry, visible).length > 0) {
+      readFileState.set(key, { ...entry, needsContentReplay: true });
+    }
+  }
 }
 
-function readToolCallFilePath(input: unknown): string | undefined {
-  if (input === null || typeof input !== "object") return undefined;
-  const filePath = (input as { file_path?: unknown }).file_path;
-  return typeof filePath === "string" && filePath.length > 0 ? filePath : undefined;
+function collectVisibleReadRanges(
+  entries: readonly RuntimeMessageEntry[],
+): Map<string, ReadRange[]> {
+  const ranges = new Map<string, ReadRange[]>();
+  const readCalls = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind === "attachment") continue;
+    const message = entry.message;
+    if (message.role === "assistant") {
+      for (const call of message.toolCalls ?? []) if (call.name === "Read") readCalls.add(call.id);
+    }
+    if (
+      message.role !== "tool" ||
+      message.toolName !== "Read" ||
+      message.isError ||
+      !message.toolCallId ||
+      !readCalls.has(message.toolCallId) ||
+      !entry.readFile ||
+      typeof message.content !== "string"
+    ) {
+      continue;
+    }
+
+    const { path, revisionId, startLine, lineCount } = entry.readFile;
+    // 同一路径的调用或归档占位符不代表正文仍在尾部。仅采纳可见、连续的带行号结果。
+    const lines = message.content.split("\n");
+    const start = lines.findIndex((line) => NUMBERED_LINE.exec(line)?.[1] === String(startLine));
+    if (start < 0) continue;
+    const visible = [];
+    for (let i = 0; i < lineCount; i++) {
+      const match = NUMBERED_LINE.exec(lines[start + i] ?? "");
+      if (!match || Number(match[1]) !== startLine + i) break;
+      visible.push(match[2]!);
+    }
+    if (visible.length)
+      addVisibleReadRanges(ranges, path, revisionId, [
+        { startLine: physicalLine(startLine), lines: visible },
+      ]);
+  }
+  return ranges;
 }
 
-function formatFileStateInput(entry: ReadFileStateEntry): string {
-  return JSON.stringify({
-    file_path: entry.path,
-    ...(entry.offset === undefined ? {} : { offset: entry.offset }),
-    ...(entry.limit === undefined ? {} : { limit: entry.limit }),
-  });
+function addVisibleReadRanges(
+  coverage: Map<string, ReadRange[]>,
+  path: string,
+  revisionId: string,
+  ranges: ReadRange[],
+): void {
+  const key = coverageKey(path, revisionId);
+  const existing = coverage.get(key);
+  if (existing) existing.push(...ranges);
+  else coverage.set(key, ranges);
 }
 
-function readStateStartLine(offset: number | undefined): number {
-  if (offset === 0) return 0;
-  if (offset !== undefined && offset > 1) return Math.trunc(offset);
-  return 1;
+function uncoveredReadRanges(
+  entry: ReadFileStateEntry,
+  coverage: ReadonlyMap<string, ReadRange[]>,
+): ReadRange[] {
+  const lines = entry.content.split(/\r?\n/u);
+  const startLine = physicalLine(entry.offset);
+  const ranges = entry.revisionId
+    ? coverage.get(coverageKey(entry.path, entry.revisionId))
+    : undefined;
+  if (!ranges?.length) return [{ startLine, lines }];
+
+  const covered = new Uint8Array(lines.length);
+  for (const range of ranges) {
+    const first = Math.max(startLine, range.startLine);
+    const end = Math.min(startLine + lines.length, range.startLine + range.lines.length);
+    for (let line = first; line < end; line++) {
+      if (range.lines[line - range.startLine] === lines[line - startLine])
+        covered[line - startLine] = 1;
+    }
+  }
+
+  const missing: ReadRange[] = [];
+  let current: ReadRange | undefined;
+  for (const [index, line] of lines.entries()) {
+    if (covered[index]) {
+      current = undefined;
+      continue;
+    }
+    if (!current) {
+      current = { startLine: startLine + index, lines: [] };
+      missing.push(current);
+    }
+    current.lines.push(line);
+  }
+  return missing;
 }
 
-function addReadLineNumbers(content: string, startLine: number): string {
-  return content
-    .split(/\r?\n/)
-    .map((line, index) => `${index + startLine}\t${line}`)
-    .join("\n");
+function coverageKey(path: string, revisionId: string): string {
+  return JSON.stringify([normalizeToolPathForComparison(path), revisionId]);
 }
 
-function shouldSkipPostCompactReadStatePath(filePath: string): boolean {
-  const normalized = normalizePostCompactReadStatePath(filePath);
-  return normalized.includes("/.git/");
+function physicalLine(offset: number | undefined): number {
+  // Read offset=0 与 offset=1 都从第一行读取，只有模型可见的编号不同。
+  return Math.max(1, offset ?? 1);
 }
 
-function normalizePostCompactReadStatePath(filePath: string): string {
-  return filePath.replace(/\\/g, "/");
+function formatCompactFileReference(path: string, ranges: ReadRange[]): string {
+  const first = ranges[0]!.startLine;
+  const last = ranges.at(-1)!;
+  const end = last.startLine + last.lines.length - 1;
+  return `Previously read ${path} around lines ${first}–${end}. Use Read for the needed current range.`;
+}
+
+function formatReadStateProjection(path: string, range: ReadRange): string {
+  const { startLine, lines } = range;
+  return [
+    `Previously read ${path}, lines ${startLine}–${startLine + lines.length - 1}:`,
+    addReadLineNumbers({ content: lines.join("\n"), startLine }),
+  ].join("\n");
 }

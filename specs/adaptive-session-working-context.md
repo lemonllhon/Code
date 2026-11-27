@@ -1,6 +1,6 @@
 # 会话工作上下文的动态调整与复述治理
 
-**架构提案 · 2026-11-27。** 目标是在相同的总 token 消耗下，让 LCode 有更多空间理解证据、完成修改和验证结果。第一处改动是请求投影里的助手段落编码；第二处是让工具结果在首次进入上下文和归档后都能以紧凑、可追溯的形式读取；第三处是修正压缩后对“哪些代码仍然可见”的判断。三处都由现有模块负责。用户使用原有会话，Runtime 组装一份发送视图，正常工具步骤无需额外的模型调用、历史扫描或发送前计量。
+**实现规格 · 2026-11-27。** 目标是在相同的总 token 消耗下，让 LCode 有更多空间理解证据、完成修改和验证结果。第一处改动是请求投影里的助手段落编码；第二处是让工具结果在首次进入上下文和归档后都能以紧凑、可追溯的形式读取；第三处是修正压缩后对“哪些代码仍然可见”的判断。三处都由现有模块负责。用户使用原有会话，Runtime 组装一份发送视图，正常工具步骤无需额外的模型调用、历史扫描或发送前计量。
 
 ## 1. Codex 与 Claude Code 的取舍
 
@@ -25,13 +25,13 @@ Claude API 另提供可选的工具结果清理，可以指定触发条件、近
 | 工作预算及轻量折叠   | 现有策略保护最近轮次并预留空间。轻量折叠可按容量或空闲条件触发，选择较老的工具结果，设近期保留量和最小节省量，缺少 SessionStore 会跳过。                           | 这些决策已在正确的所有者上。保留其触发条件，改进折叠后的表示和证据覆盖。[工作预算](../apps/lcode-cli/packages/core/src/compact/working-budget.ts) · [轻量折叠策略](../apps/lcode-cli/packages/core/src/compact/microcompact.ts) · [边界提交](../apps/lcode-cli/packages/core/src/runtime/methods/microcompact.ts)                                                                |
 | 完整压缩与恢复       | 每步准备先处理原生窗口兼容性，尝试激活已有后台候选，再做轻量折叠和自动压缩判断。已经有快速回填保护；文本摘要已有目标、约束、证据、验证和下一步等栏目。             | 直接复用原决策顺序和失败处理。兼容的原生窗口按协议续接，跨模型由已有路径恢复活动分支原文。[主循环](../apps/lcode-cli/packages/core/src/runtime/methods/turn-loop.ts) · [摘要契约](../apps/lcode-cli/packages/core/src/compact/prompt.ts) · [原生恢复](../apps/lcode-cli/packages/core/src/runtime/methods/compact-native-context.ts)                                             |
 
-引用会话的现场调查记载，一轮 30 次主模型调用中，28 次复述旧旁白，3 次输出程序生成的段落标记，26 次兼有新内容。这是单个案例。此前本地合成输入已验证，追加同一长旁白会令较早正文补上锚点，普通请求和文本摘要都能出现这些标记。源码能解释标记的产生与传播；它不能证明 28 次自然语言复述都由同一个原因造成。[助手段落索引](../apps/lcode-cli/packages/core/src/context/assistant-paragraph-index.ts) · [旧规格与调查记录](historical-assistant-contamination.md)
+引用会话的现场调查记载，一轮 30 次主模型调用中，28 次复述旧旁白，3 次输出程序生成的段落标记，26 次兼有新内容。这是单个案例。此前本地合成输入已验证，追加同一长旁白会令较早正文补上锚点，普通请求和文本摘要都能出现这些标记。源码能解释标记的产生与传播；它不能证明 28 次自然语言复述都由同一个原因造成。[旧规格与调查记录](historical-assistant-contamination.md)
 
 ## 3. 三处架构调整
 
 ### 3.1 在请求投影中停止改写先前的助手正文
 
-**当前缺陷。** `projectHistoricalAssistantReplies` 先遍历闭合助手步骤，登记哪些段落被后文引用，然后再渲染。精确重复会生成 Prior 标记，相似正文可能被编码成 UTF-16 差异指令；`retainReferencedOriginal` 会给旧正文回填 Retained 锚点。于是步骤二仅仅多说了一句，就能改变步骤一在下一次请求里的样子。差异在程序里可还原，模型却要自己理解编号、编辑和原文，还可能把编号说给用户。[历史助手投影](../apps/lcode-cli/packages/core/src/runtime/helpers/provider-assistant-history.ts) · [段落索引](../apps/lcode-cli/packages/core/src/context/assistant-paragraph-index.ts)
+**原实现。** `projectHistoricalAssistantReplies` 先遍历闭合助手步骤，登记哪些段落被后文引用，然后再渲染。精确重复会生成 Prior 标记，相似正文可能被编码成 UTF-16 差异指令；`retainReferencedOriginal` 会给旧正文回填 Retained 锚点。于是步骤二仅仅多说了一句，就能改变步骤一在下一次请求里的样子。差异在程序里可还原，模型却要自己理解编号、编辑和原文，还可能把编号说给用户。[请求投影](../apps/lcode-cli/packages/core/src/runtime/helpers/provider-request-messages.ts)
 
 **决定。** 普通请求直接投影活动分支的原始助手正文，停止生成上述三种语言材料。正文伴随的角色、结构化文本、签名、媒体、tool calls、partial 和 continuation 一并由现有协议投影负责。中段 system 适配、来源映射、最新真实用户位置和缓存控制仍在原入口处理。前台与后台生成新文本摘要时使用同一条正文规则。独立核验等调用方如果需要来源说明，在自己的请求中保留。这里的“前缀稳定”专指后续重复文本不再给早期正文补锚，不承诺模型切换、压缩或瞬时覆盖层变化时整份 wire 字节相同。[投影及缓存位置](../apps/lcode-cli/packages/core/src/runtime/helpers/provider-request-messages.ts) · [摘要入口](../apps/lcode-cli/packages/core/src/runtime/methods/compact-active-helpers.ts)
 
@@ -59,9 +59,9 @@ Claude API 另提供可选的工具结果清理，可以指定触发条件、近
 
 ### 3.3 压缩后只补当前窗口真正缺失的证据
 
-**现有缺口。** `buildPostCompactReadStateReminderEntries` 已有文件数量、单文件大小、总预算和引用回退。`collectPreservedReadFilePaths` 从保留尾部的助手 Read 调用收集路径，再按路径排除候选。这里只看到了“某个文件被请求过”；同一文件的其他范围、读取是否成功，以及返回正文是否还在尾部，都没有参与这项排除判定。[压缩后文件提示](../apps/lcode-cli/packages/core/src/runtime/helpers/compact-post-reminders.ts)
+**原实现。** `buildPostCompactReadStateReminderEntries` 已有文件数量、单文件大小、总预算和引用回退。`collectPreservedReadFilePaths` 从保留尾部的助手 Read 调用收集路径，再按路径排除候选。这里只看到了“某个文件被请求过”；同一文件的其他范围、读取是否成功，以及返回正文是否还在尾部，都没有参与这项排除判定。[压缩后文件提示](../apps/lcode-cli/packages/core/src/runtime/helpers/compact-post-reminders.ts)
 
-**决定。** 在这个函数所属模块内，用保留尾部里配对成功且仍有正文的 Read 结果判定覆盖。先匹配调用 ID 与结果，再比较同一文件、读取范围、版本证据和可见内容。范围包含、来源兼容且确有正文才算已覆盖；缺版本证据时可用同一来源和实际行内容核实，不能确认的区间留作候选。只从现有 read-state 中选符合条件的历史片段，按原预算补回；可证明的部分重叠只补缺口，否则给有界片段或引用。超大文件、变更或不确定的版本沿原 Read 路径获取当前内容。完整压缩本就会将相关文件状态标为 `needsContentReplay`；同时检查轻量折叠和冷恢复中的同一语义，防止模型要正文时只得到 `file_unchanged`。全面清空已读状态会丢失 Edit 的版本依据，不采用这一做法。[压缩提交](../apps/lcode-cli/packages/core/src/runtime/methods/compact-active-commit.ts) · [文件状态](../apps/lcode-cli/packages/core/src/tool/read-file-state.ts) · [Read 入口](../apps/lcode-cli/packages/core/src/tool/handlers/read.ts)
+**决定。** 在这个函数所属模块内，用保留尾部里配对成功且仍有正文的 Read 结果判定覆盖。先匹配调用 ID 与结果，再比较同一文件、读取范围、版本证据和可见内容。范围包含、来源兼容且确有正文才算已覆盖；缺少可靠版本证据或不能确认实际正文时，相关区间留作有界历史候选。只从现有 read-state 中选符合条件的历史片段，按原预算补回；可证明的部分重叠只补缺口，否则给有界片段或引用。超大文件、变更或不确定的版本沿原 Read 路径获取当前内容。完整压缩本就会将相关文件状态标为 `needsContentReplay`；同时检查轻量折叠和冷恢复中的同一语义，防止模型要正文时只得到 `file_unchanged`。全面清空已读状态会丢失 Edit 的版本依据，不采用这一做法。[压缩提交](../apps/lcode-cli/packages/core/src/runtime/methods/compact-active-commit.ts) · [文件状态](../apps/lcode-cli/packages/core/src/tool/read-file-state.ts) · [Read 入口](../apps/lcode-cli/packages/core/src/tool/handlers/read.ts)
 
 例如，活动分支里曾读过同一文件的第 20–45 行和第 310–330 行。压缩后尾部只留下第二段，而第一段包含这次修改依赖的接口约束。按路径判断会一起跳过。按实际覆盖判断，第二段无需重发，第一段仍可进入原预算内的补回队列。若已有摘要和保留材料足以继续，则无需主动读库或重开工具。
 
@@ -86,10 +86,25 @@ Desktop 连续流、手机快照重放、复制导出继续读原消息与事件
 
 ## 5. 给后续开发者的交付边界
 
+### 实施契约
+
+- 请求投影以可信的 system 前缀和附件来源为依据。已有完整历史来源规则时，只省略召回生产者附带的同一固定规则及摘要框架中的重复规则。保留材料的来源边界、用户原话和独立消费者的完整规则。
+- 新归档只在现有读取工具可达且会话存储可用时生成。引用继续指向原 tool part，`ReadSessionContext` 沿用当前输入契约。一次折叠先提交原有边界，再同步更新当前工作集和已读状态。冷恢复从同一活动分支重放边界，归档结果继续带原调用身份。
+- 文件提示只使用本 Runtime 已接纳的 Read 事实。实时和恢复从现有 Read 持久元数据派生路径、范围和版本，完整正文仍由工作集和 SessionStore 持有。只在同一来源、版本及可见行完全匹配时省略重叠，无法证明时保留有界历史片段。路径引用和显示给模型的行文都不能更新写入授权。
+- 归档使已读正文不可用时，对对应版本和范围设置已有的 `needsContentReplay`。后续显式 Read 走原读取逻辑并返回正文，避免沿缓存命中路径提示模型去找已经从窗口折叠的正文。无新网络请求、持久化字段或客户端事件。
+
+### 实施顺序
+
 | 顺序                | 在哪个既有模块落地                                                                                          | 最小回归断言                                                                                                                                       |
 | ------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1. 停止段落编码回灌 | 修改上文 3.1 的助手历史投影、共享的摘要调用点和现有沟通指导。先查明旧统计字段和引用调用方，再收缩段落索引。 | 同一工具循环追加另一段相似文字，先前正文逐字相同；两种中段 system 布局和文本摘要都不生成新标记。旧引述可查、否定词保全、签名和未闭合工具调用不变。 |
 | 2. 缩短可归档结果   | 在工具引用格式、描述和既有折叠/恢复模块落地。工具首次返回沿用各自 serializer，优先修会重复携带的固定正文。  | 三份旧成功结果仍能各自按 ID 与哈希取回；一次失败和一个有效代码范围仍能直接用于下一步。旧会话可继续，实时和冷恢复一致。                             |
 | 3. 修正文件范围覆盖 | 在压缩后文件提示模块做局部覆盖判断。复用原读状态、尾部及限制，不建全会话文件索引。                          | 相同路径不同范围、相同范围不同版本、只有调用无成功结果、归档占位、完整覆盖分别断言；fork/rewind 和原生窗口不泄露被裁掉的内容。                     |
 
-这些是针对边界的开发回归，直接扩展已有夹具即可。同预算下的有效产出仍以完成用户授权的工作、满足验收要求为准。真实收益要从实际使用或后续测量得出；现有用量可据实观察输入、输出和可归属的回查/摘要成本，缓存及推理分类避免重复累计。产品请求不因评估而双发、重跑任务或等计数。当前交付为设计，以上三项是拟议修改。[现有助手投影夹具](../apps/lcode-cli/packages/core/src/runtime/methods/assistant-history.integration.test.ts) · [工具结果折叠夹具](../apps/lcode-cli/packages/core/src/compact/tool-result-folding.test.ts) · [用量口径](conversation-session-token-statistics.md)
+这些是针对边界的开发回归，直接扩展已有夹具即可。同预算下的有效产出仍以完成用户授权的工作、满足验收要求为准。真实收益要从实际使用或后续测量得出；现有用量可据实观察输入、输出和可归属的回查/摘要成本，缓存及推理分类避免重复累计。产品请求不因评估而双发、重跑任务或等计数。实施后的验证结果在本文末尾记录。[现有助手投影夹具](../apps/lcode-cli/packages/core/src/runtime/methods/assistant-history.integration.test.ts) · [工具结果折叠夹具](../apps/lcode-cli/packages/core/src/compact/tool-result-folding.test.ts) · [用量口径](conversation-session-token-statistics.md)
+
+### 实施验证
+
+- 上下文套件 221 项通过，涵盖工具循环、原生和文本压缩、归档读取及快照恢复。新增用例验证只有实际可见的同版本正文才抵扣文件提示，以及轻量折叠前后、冷恢复后的正文重放一致。
+- 桌面连续流、手机重放、冷恢复事件及会话召回共 20 项专项回归通过。桌面 Agent 构建同步测试 7 项通过。类型检查和 Lint 通过，架构检查的基线、新增和总违规均为 0。
+- 合成结果能核实请求文本、工具证据和发送行为。供应商的实际 token 收益与客户端真机重连尚待实际使用数据验证。

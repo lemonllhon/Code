@@ -2,6 +2,7 @@ import { archivedToolResultReference, toolResultContentHash } from "./tool-resul
 import { structuralSize } from "../context/structural-size.js";
 import type { LocalMicrocompactMessage } from "./microcompact.js";
 import { toolResultFacts } from "./tool-result-facts.js";
+import { isPersistedOutputContent } from "../tool/result-persistence-format.js";
 
 const MAX_JSON_CHARACTERS = 262_144;
 const MAX_PREVIEW_CHARACTERS = 1_000;
@@ -64,8 +65,15 @@ export function createArchivedToolResultFolder(
   }
   const exact = new Map<string, string>();
   return (message: Readonly<LocalMicrocompactMessage>): string | undefined => {
-    if (typeof message.content !== "string" || !message.toolCallId || !message.toolName)
+    if (
+      message.isError ||
+      typeof message.content !== "string" ||
+      !message.toolCallId ||
+      !message.toolName
+    )
       return undefined;
+    // artifact 输出已压成可定位的预览。再折叠一层只会遮住真正原文的入口。
+    if (isPersistedOutputContent(message.content)) return undefined;
     const reference = archivedToolResultReference({
       sessionId,
       toolCallId: message.toolCallId,

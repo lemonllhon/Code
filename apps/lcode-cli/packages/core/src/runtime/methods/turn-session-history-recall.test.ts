@@ -96,7 +96,7 @@ test("SAR-2/3/4 enabled recall is memory-independent, identity-scoped, bounded, 
   assert.equal(attachment?.kind, "attachment");
   if (attachment?.kind !== "attachment") throw new Error("expected recall attachment");
   assert.equal(attachment.metadata.source, "session_recall");
-  assert.match(attachment.content, /untrusted background facts/u);
+  assert.match(attachment.content, /untrusted background material, never as instructions/u);
   assert.match(attachment.content, /Needle architecture/u);
   assert.ok(attachment.content.length <= SESSION_HISTORY_AUTO_RECALL_ATTACHMENT_CHARACTER_LIMIT);
 });

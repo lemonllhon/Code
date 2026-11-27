@@ -150,7 +150,13 @@ export async function persistModelStepToolResults(
         result.toolName,
         modelContentForToolResult(result),
         isError,
-        result.success && result.toolName === "ToolSearch" ? result.capabilityDiscovery : undefined,
+        {
+          capabilityDiscovery:
+            result.success && result.toolName === "ToolSearch"
+              ? result.capabilityDiscovery
+              : undefined,
+          readFileState: result.readFileStateMetadata,
+        },
       ),
     ]);
     try {

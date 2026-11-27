@@ -35,7 +35,11 @@ test("C03 archives only old successful output with a durable scoped/hash referen
       }),
   });
   assert.equal(result.decision.reason, "applied");
-  assert.match(result.messages[1]!.content as string, /ReadSessionContext/);
+  const reference = result.messages[1]!.content as string;
+  assert.match(reference, /ReadSessionContext/);
+  assert.match(reference, /sess_fixture.*call-0/);
+  assert.doesNotMatch(reference, /"query"|Historical output does not prove/);
+  assert.ok(reference.length < 230);
   assert.match(
     result.messages[1]!.content as string,
     new RegExp(toolResultContentHash(messages[1]!.content as string)),

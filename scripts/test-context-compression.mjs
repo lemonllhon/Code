@@ -20,7 +20,7 @@ export const CONTEXT_COMPRESSION_TESTS = Object.freeze([
   "apps/lcode-cli/packages/core/src/runtime/helpers/historical-assistant-projection.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/helpers/assistant-history-boundaries.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/helpers/assistant-history-recovery.test.ts",
-  "apps/lcode-cli/packages/core/src/context/assistant-paragraph-index.test.ts",
+  "apps/lcode-cli/packages/core/src/runtime/helpers/compact-post-reminders.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/assistant-history.integration.test.ts",
   "apps/lcode-cli/packages/core/src/memory/historical-runtime-review.test.ts",
   "apps/lcode-cli/packages/core/src/memory/recall/recall-presentation.test.ts",

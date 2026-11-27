@@ -5,6 +5,8 @@ import {
   type Model,
   type TokenUsageInfo,
 } from "@lcode/contracts";
+import { addReadLineNumbers } from "../tool/read-file-state.js";
+import type { PersistedReadFileStateMetadata } from "../tool/read-file-state-metadata.js";
 import { SYSTEM_REMINDER_SOURCES, type SystemReminderSource } from "../system-reminder/source.js";
 import type {
   ModelInputMessage,
@@ -131,9 +133,19 @@ export function createRuntimeToolResultEntry(
   toolName: string,
   content: ModelMessageContent,
   isError: boolean,
-  capabilityDiscovery?: import("@lcode/contracts").CapabilityDiscoveryHint,
+  options?: {
+    capabilityDiscovery?: import("@lcode/contracts").CapabilityDiscoveryHint;
+    readFileState?: PersistedReadFileStateMetadata;
+  },
 ): RuntimeMessageMessageEntry {
+  const capabilityDiscovery = options?.capabilityDiscovery;
+  const readState = options?.readFileState;
+  const readFile =
+    !isError && toolName === "Read" && readState?.tool === "Read"
+      ? visibleReadFileRange(content, readState)
+      : undefined;
   return {
+    ...(readFile ? { readFile } : {}),
     ...(capabilityDiscovery
       ? { metadata: { source: "legacy_synthetic" as const, capabilityDiscovery } }
       : {}),
@@ -144,6 +156,23 @@ export function createRuntimeToolResultEntry(
       toolName,
       isError,
     },
+  };
+}
+
+function visibleReadFileRange(
+  content: ModelMessageContent,
+  state: PersistedReadFileStateMetadata,
+): RuntimeMessageMessageEntry["readFile"] {
+  if (typeof content !== "string" || !state.content) return undefined;
+  const startLine = state.offset ?? 1;
+  // file_unchanged 同样记录读取版本，但它没有正文，不能证明相应行仍在模型窗口里。
+  const numbered = addReadLineNumbers({ content: state.content, startLine });
+  if (content !== numbered && !content.endsWith(`\n${numbered}`)) return undefined;
+  return {
+    path: state.path,
+    startLine,
+    lineCount: state.content.split(/\r?\n/u).length,
+    revisionId: state.revisionId,
   };
 }
 
@@ -175,6 +204,7 @@ export function cloneRuntimeMessageEntry(entry: RuntimeMessageEntry): RuntimeMes
     message: cloneModelInputMessage(entry.message),
     metadata: cloneRuntimeMessageMetadata(entry.metadata),
     ...(entry.tokens ? { tokens: cloneTokenUsageInfo(entry.tokens) } : {}),
+    ...(entry.readFile ? { readFile: entry.readFile } : {}),
     ...(entry.queryScope ? { queryScope: entry.queryScope } : {}),
   };
 }

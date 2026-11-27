@@ -213,6 +213,7 @@ export async function resumeFromStore(
     entries: restoredEntries,
     events: restoredEvents,
     sessionId: this.sessionId,
+    readFileState: this.readFileState,
   });
   if (microcompactEntries !== restoredEntries)
     this.messageHistory.replaceMessages(microcompactEntries);

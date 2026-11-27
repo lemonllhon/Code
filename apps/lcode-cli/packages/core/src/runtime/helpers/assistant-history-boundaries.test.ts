@@ -29,7 +29,7 @@ const result = (id: string): RuntimeMessageEntry => ({
 });
 
 for (const useMidConversationSystem of [true, false]) {
-  test(`completed same-turn tool steps fold typed prose without changing protocol (MCS=${useMidConversationSystem})`, () => {
+  test(`completed same-turn tool steps preserve original typed prose and protocol (MCS=${useMidConversationSystem})`, () => {
     const entries: RuntimeMessageEntry[] = [createRuntimeUserEntry("Inspect fixtures.")];
     for (let i = 0; i < 40; i++)
       entries.push(
@@ -52,16 +52,9 @@ for (const useMidConversationSystem of [true, false]) {
       assert.deepEqual(message.content[2], media);
       assert.deepEqual(message.toolCalls, source.message.toolCalls);
       assert.deepEqual(projection.messages[i + 1]!.content, `Unique evidence call-${(i - 1) / 2}`);
-      assert.match(
-        JSON.stringify(message.content[1]),
-        i === 1 ? /Retained assistant paragraph/ : /Prior assistant paragraph/,
-      );
+      assert.deepEqual(message.content, source.message.content);
       assert.equal(projection.sourceEntries[i], entries[i]);
     }
-    assert.equal(projection.diagnostics.assistantHistory.projectedMessageCount, 40);
-    assert.equal(projection.diagnostics.assistantHistory.foldedParagraphCount, 19);
-    assert.equal(projection.diagnostics.assistantHistory.deltaParagraphCount, 20);
-    assert.ok(projection.diagnostics.assistantHistory.savedCharacters > 10_000);
     assert.equal(projection.diagnostics.cacheControlIndex, entries.length - 1);
     assert.deepEqual(entries, original);
     assert.deepEqual(
@@ -97,7 +90,6 @@ test("pending calls, prefill, query continuation, opaque windows and attachment-
       return e.message;
     }),
   );
-  assert.equal(projected.diagnostics.assistantHistory.projectedMessageCount, 0);
   const closed = step("closed");
   assert.ok(closed.kind !== "attachment");
   assert.deepEqual(
@@ -152,12 +144,10 @@ test("trusted continuation summaries retain their original prose even with assis
     createRuntimeUserEntry("Resume."),
   ];
   const projected = buildProviderRequestMessages({ entries });
-  assert.equal(projected.diagnostics.assistantHistory.foldedParagraphCount, 0);
-  assert.equal(projected.diagnostics.assistantHistory.projectedMessageCount, 0);
   assert.ok(String(projected.messages[1]!.content).endsWith(prose));
 });
 
-test("Markdown protection is local to code and quotations, including fences crossing text blocks", () => {
+test("assistant Markdown and literals remain intact across text blocks", () => {
   const content = `${prose}\n\n\`\`\`text\n${prose}\n\`\`\`\n\n> ${prose}\n\n    ${prose}\n\n${prose}`;
   const entries: RuntimeMessageEntry[] = [
     createRuntimeUserEntry(prose),
@@ -179,7 +169,7 @@ test("Markdown protection is local to code and quotations, including fences cros
   assert.ok(text.includes(`\`\`\`text\n${prose}\n\`\`\``));
   assert.ok(text.includes(`> ${prose}`));
   assert.ok(text.includes(`    ${prose}`));
-  assert.match(text, /Prior assistant paragraph/);
+  assert.equal(text, content);
   assert.equal(projection.messages[0]!.content, prose);
   const blocks = projection.messages[2]!.content;
   assert.ok(Array.isArray(blocks));

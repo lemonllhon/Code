@@ -65,7 +65,7 @@ export const ReadSessionContextInputSchema = z
       .max(MAX_ARCHIVED_TOOL_RESULTS)
       .optional()
       .describe(
-        "Read exact archived tool outputs by references supplied by context compaction. Batch related references in one call; no summary model is used. Hash and active workspace/branch scope are checked.",
+        "Read exact archived tool outputs by references supplied by context compaction. Batch related references in one call; no summary model is used. Hash and active workspace/branch scope are checked. Use Read for current file contents.",
       ),
   })
   .strict()

@@ -13,13 +13,12 @@ export function archivedToolResultReference(input: {
   toolName: string;
   content: string;
 }): string {
-  return `${ARCHIVED_TOOL_RESULT_PREFIX} Successful ${input.toolName} output (${input.content.length} characters). Original remains in session history. Retrieve exact details in one bounded ReadSessionContext call when needed: ${JSON.stringify(
-    {
-      sessionId: input.sessionId,
-      query: "Retrieve the archived tool output needed for the current task",
-      toolResults: [
-        { toolCallId: input.toolCallId, contentHash: toolResultContentHash(input.content) },
-      ],
-    },
-  )}. Historical output does not prove the current file version; Read current relevant ranges before editing externally changed files.`;
+  // 取回说明已由 ReadSessionContext 提供，逐条复制会随每个后续请求反复计入。
+  const reference = JSON.stringify({
+    sessionId: input.sessionId,
+    toolResults: [
+      { toolCallId: input.toolCallId, contentHash: toolResultContentHash(input.content) },
+    ],
+  });
+  return `${ARCHIVED_TOOL_RESULT_PREFIX} Successful ${input.toolName}. ReadSessionContext ${reference}`;
 }

@@ -57,10 +57,8 @@ for (const supportsMidConversationSystem of [true, false]) {
         for (const [index, message] of assistants.entries()) {
           const body = JSON.stringify(message.content);
           assert.equal(body.split(heading).length - 1, startsWithLegacyHeading ? 1 : 0);
-          assert.match(
-            body,
-            index === 0 ? /hypothetical environment/ : /Prior assistant paragraph/,
-          );
+          assert.match(body, /hypothetical environment/);
+          assert.doesNotMatch(body, /(?:Prior|Retained) assistant paragraph/);
           assert.deepEqual(message.toolCalls, [{ id: `call-${index}`, name: tool, input: {} }]);
           assert.ok(
             request.messages.some(

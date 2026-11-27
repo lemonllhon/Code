@@ -12,6 +12,8 @@ import {
 } from "@lcode/contracts";
 
 import { estimateTokens } from "../../context/utils.js";
+import { addReadLineNumbers } from "../read-file-state.js";
+export { addReadLineNumbers } from "../read-file-state.js";
 
 const EMPTY_FILE_REMINDER = formatReadToolResultWarning(
   "Warning: the file exists but the contents are empty.",
@@ -103,19 +105,6 @@ export function formatReadTextOutput(output: ReadTextOutput): string {
     content: output.content,
     startLine: output.startLine,
   })}`;
-}
-
-export function addReadLineNumbers({
-  content,
-  startLine,
-}: {
-  content: string;
-  startLine: number;
-}): string {
-  return content
-    .split(/\r?\n/)
-    .map((line, index) => `${index + startLine}\t${line}`)
-    .join("\n");
 }
 
 function formatReadToolResultWarning(body: string): string {

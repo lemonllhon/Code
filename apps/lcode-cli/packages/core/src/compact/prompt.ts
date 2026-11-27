@@ -20,7 +20,9 @@ ${HISTORICAL_SOURCE_AUTHORITY} Omit incidental assistant commentary that does no
 Aim for 1,500-3,000 tokens when the task permits. Preserve critical constraints even if more space is needed. Summarize older investigation by outcome; do not enumerate all messages, repeat old summaries, paste full source files, or reproduce long terminal logs. Include exact snippets only when needed to continue an unfinished change. Keep archive references for recoverable detail. The summary must be complete and end with </summary>.`;
 
 // 旧摘要原文仍可回查；只在可信 summary 来源的请求投影上补边界，避免冷恢复再次放大旧自述。
-export const COMPACT_SUMMARY_HISTORY_NOTICE = `Historical continuation record: use this to resume the task. ${HISTORICAL_SOURCE_AUTHORITY}`;
+export const COMPACT_SUMMARY_HISTORY_HEADING =
+  "Historical continuation record: use this to resume the task.";
+export const COMPACT_SUMMARY_HISTORY_NOTICE = `${COMPACT_SUMMARY_HISTORY_HEADING} ${HISTORICAL_SOURCE_AUTHORITY}`;
 
 const NO_TOOLS_TRAILER =
   "\n\nReturn the continuation record only. Do not call tools or add an analysis section.";

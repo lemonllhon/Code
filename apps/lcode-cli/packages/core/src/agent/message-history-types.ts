@@ -52,6 +52,13 @@ export interface RuntimeMessageMessageEntry {
   metadata?: RuntimeMessageMetadata;
   /** 已提交 assistant 自己的 provider tokens；不会发送到 provider。 */
   tokens?: TokenUsageInfo;
+  /** 已提交、带正文的 Read 结果范围。正文仍由 message.content 持有。 */
+  readFile?: Readonly<{
+    path: string;
+    startLine: number;
+    lineCount: number;
+    revisionId: string;
+  }>;
   /** 仅在当前 query 内生效；不得进入 canonical history 或 Session persistence。 */
   queryScope?: "output_token_continuation";
 }

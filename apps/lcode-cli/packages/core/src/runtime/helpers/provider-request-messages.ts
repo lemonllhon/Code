@@ -11,12 +11,15 @@ import {
 } from "./provider-mid-conversation-system.js";
 import type { ModelMessageContent, ModelMessageContentBlock } from "@lcode/contracts";
 import type { ModelInputMessage, RuntimeMessageEntry } from "../../agent/message-history.js";
-import { COMPACT_SUMMARY_HISTORY_NOTICE } from "../../compact/prompt.js";
-import { projectHistoricalAssistantReplies } from "./provider-assistant-history.js";
-import type { AssistantHistoryDiagnostics } from "../../context/assistant-paragraph-index.js";
+import {
+  COMPACT_SUMMARY_HISTORY_HEADING,
+  COMPACT_SUMMARY_HISTORY_NOTICE,
+} from "../../compact/prompt.js";
+import { HISTORICAL_SOURCE_AUTHORITY } from "../../context/source-authority.js";
 import {
   cloneModelInputMessage,
   cloneModelMessageContent,
+  countContextPrefixMessages,
   isKnownSystemReminderSource,
   isRuntimeAttachmentEntry,
 } from "../../agent/message-history.js";
@@ -32,7 +35,6 @@ export interface ProviderRequestMessageProjectionResult {
   /** 仅用于内部归属；runtime metadata 不会进入 `messages`。 */
   sourceEntries: Array<RuntimeMessageEntry | undefined>;
   diagnostics: {
-    assistantHistory: AssistantHistoryDiagnostics;
     bubbledAttachmentEntryCount: number;
     latestRealUserMessageIndex?: number;
     strippedRuntimeMetaCount: number;
@@ -57,8 +59,20 @@ export function buildProviderRequestMessages(input: {
 }): ProviderRequestMessageProjectionResult {
   const useMidConversationSystem = input.useMidConversationSystem !== false;
   const origins = new ProviderEntryOrigins();
+  const hasHistoryAuthority = input.entries
+    .slice(0, countContextPrefixMessages(input.entries))
+    .some(
+      (entry) =>
+        entry.kind !== "attachment" &&
+        entry.message.role === "system" &&
+        typeof entry.message.content === "string" &&
+        containsHistoryAuthorityLine(entry.message.content),
+    );
+  const incoming = projectIncomingMessageEntries(input.entries, origins);
   const reorderResult = reorderAttachmentLikeEntries(
-    projectIncomingMessageEntries(input.entries, origins),
+    hasHistoryAuthority
+      ? incoming.map((entry) => coalesceRecallAuthority(entry, origins))
+      : incoming,
   );
   const midSystemProjection = useMidConversationSystem
     ? projectMidConversationSystemEntries(reorderResult.entries, origins)
@@ -67,28 +81,10 @@ export function buildProviderRequestMessages(input: {
   // media-budget 在 provider-clean messages 上运行，必须在剥离 metadata 前记录
   // latest real user 的 projection 后索引，避免用户 literal system-reminder 被误当成 meta。
   const latestRealUserMessageIndex = findLatestRealUserEntryIndex(projectedEntries, origins);
-  // 续写的 partial 与 query 仍属于未完成步骤，不能被后续 assistant 误判为闭合历史。
-  const protectedIndices = new Set<number>();
-  projectedEntries.forEach((entry, index) => {
-    if (entry.metadata?.compactProvenance === "summary") protectedIndices.add(index);
-    if (entry.kind !== "attachment" && entry.queryScope === "output_token_continuation") {
-      protectedIndices.add(index);
-      for (let previous = index - 1; previous >= 0; previous--) {
-        const candidate = projectedEntries[previous]!;
-        if (candidate.kind !== "attachment" && candidate.message.role === "assistant") {
-          protectedIndices.add(previous);
-          break;
-        }
-        if (origins.hasRealUser(candidate)) break;
-      }
-    }
-  });
-  const assistantHistory = projectHistoricalAssistantReplies(
-    projectedEntries.map(renderProjectedEntryToModelMessage),
-    latestRealUserMessageIndex,
-    protectedIndices,
+  // 后续工具步骤的重复文本曾给旧助手正文补锚，破坏前缀并诱发模型照抄。
+  const renderedMessages = projectedEntries.map((entry) =>
+    renderProjectedEntryToModelMessage(entry, hasHistoryAuthority),
   );
-  const renderedMessages = assistantHistory.messages;
   const mergeResult = ENABLE_MCS_ADJACENT_USER_MERGE
     ? mergeAdjacentUserMessages(renderedMessages)
     : skipAdjacentUserMessageMerge(renderedMessages);
@@ -112,7 +108,6 @@ export function buildProviderRequestMessages(input: {
     messages,
     sourceEntries,
     diagnostics: {
-      assistantHistory: assistantHistory.diagnostics,
       bubbledAttachmentEntryCount: reorderResult.bubbledAttachmentEntryCount,
       // 新标记能证明“没有真实用户”；省略索引会让媒体预算按 user role 重新猜来源。
       ...(finalLatestRealUserMessageIndex >= 0 || input.entries.some(isPresentedInput)
@@ -209,6 +204,7 @@ function isBubbleStop(message: ModelInputMessage): boolean {
 
 function renderProjectedEntryToModelMessage(
   entry: ProjectedRuntimeMessageEntry,
+  hasHistoryAuthority: boolean,
 ): ModelInputMessage {
   if (isRuntimeAttachmentEntry(entry)) {
     const source = entry.metadata.source;
@@ -227,15 +223,48 @@ function renderProjectedEntryToModelMessage(
   }
   const message = cloneModelInputMessage(entry.message);
   // 按 hydration/commit 的可信来源标记处理，不匹配用户正文；每次派生，不能回写 canonical history。
-  if (entry.metadata?.compactProvenance === "summary" && !entry.metadata.nativeWindow)
+  if (entry.metadata?.compactProvenance === "summary" && !entry.metadata.nativeWindow) {
+    const notice = hasHistoryAuthority
+      ? COMPACT_SUMMARY_HISTORY_HEADING
+      : COMPACT_SUMMARY_HISTORY_NOTICE;
     message.content =
       typeof message.content === "string"
-        ? `${COMPACT_SUMMARY_HISTORY_NOTICE}\n\n${message.content}`
-        : [{ type: "text", text: COMPACT_SUMMARY_HISTORY_NOTICE }, ...message.content];
+        ? `${notice}\n\n${message.content}`
+        : [{ type: "text", text: notice }, ...message.content];
+  }
   // 原生密文不可由本地 tokenizer 精确计量；估算保留非零体积，随后由同请求 usage 校准。
   if (entry.metadata?.nativeWindow)
     message.opaqueContextTokens = Math.ceil(entry.metadata.nativeWindow.payload.length / 3);
   return message;
+}
+
+function coalesceRecallAuthority(
+  entry: RuntimeMessageEntry,
+  origins: ProviderEntryOrigins,
+): RuntimeMessageEntry {
+  if (
+    entry.kind !== "attachment" ||
+    (entry.metadata.source !== "memory_recall" && entry.metadata.source !== "session_recall")
+  )
+    return entry;
+  const { content } = entry;
+  // 两个召回生产者把规则附在三行固定介绍之后。只处理该行，保留原文引用。
+  const header = content.split("\n", 4);
+  if (header[3] !== HISTORICAL_SOURCE_AUTHORITY) return entry;
+  const intro = header.slice(0, 3).join("\n");
+  const projected = {
+    ...entry,
+    content: intro + content.slice(intro.length + 1 + HISTORICAL_SOURCE_AUTHORITY.length),
+  };
+  origins.set(projected, [entry]);
+  return projected;
+}
+
+function containsHistoryAuthorityLine(content: string): boolean {
+  const start = content.indexOf(HISTORICAL_SOURCE_AUTHORITY);
+  if (start < 0 || (start > 0 && content[start - 1] !== "\n")) return false;
+  const after = start + HISTORICAL_SOURCE_AUTHORITY.length;
+  return after === content.length || content[after] === "\n";
 }
 
 interface MessageMergeResult {

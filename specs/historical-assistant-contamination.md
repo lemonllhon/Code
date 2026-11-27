@@ -2,7 +2,7 @@
 
 更新于 2026-11-24。第一阶段已实现并通过本地验收。旧标题折叠和缓存算法变更已复验影响，等待第 6 节规定的真实对照。末尾保留上一轮已有实现的规则和验收记录。
 
-2026-11-27 的后续开发提案以本页记录的实现为基线，调整普通请求中的助手段落投影、工具归档引用与压缩后文件恢复。现行行为和拟议改动见[会话工作上下文的动态调整与复述治理](adaptive-session-working-context.md)。
+2026-11-27 的实现以本页记录为基线，移除了旧段落引用和差异编码。此页保留历史决策和调查证据，现行行为见[会话工作上下文的动态调整与复述治理](adaptive-session-working-context.md)。
 
 ## 1. 目标和优先级
 
@@ -50,7 +50,7 @@ sequenceDiagram
 ## 3. 第一阶段：集中说明来源，切断新增前缀
 
 1. **补失败回归。** 在 [assistant-history.integration.test.ts](../apps/lcode-cli/packages/core/src/runtime/methods/assistant-history.integration.test.ts) 增加跨多个工具步骤的照抄模型。让夹具只照抄上一条历史正文中出现的固定标题，分别从干净历史和已有单层标题的历史开始。断言干净历史不产生运行时标题，旧标题不因投影增加。夹具主动返回原样引文时，流、存档和回查仍能得到完整文本。
-2. **统一改动入口。** 在 [provider-assistant-history.ts](../apps/lcode-cli/packages/core/src/runtime/helpers/provider-assistant-history.ts) 停止向已闭合助手正文拼接固定标题。保留已闭合步骤判定和现有精确／无损差异折叠。将原 `attributedMessageCount` 调整为实际参与普通正文投影的消息数并同步测试，给折叠统计保留分母。字符差只计实际变化。来源追踪复用 `sourceEntries` 和现有来源映射。
+2. **统一改动入口。** 在 旧助手历史投影 停止向已闭合助手正文拼接固定标题。保留已闭合步骤判定和现有精确／无损差异折叠。将原 `attributedMessageCount` 调整为实际参与普通正文投影的消息数并同步测试，给折叠统计保留分母。字符差只计实际变化。来源追踪复用 `sourceEntries` 和现有来源映射。
 3. **验证每类请求的来源说明。** 主轮和子 Agent 已有 [运行时模型上下文](../apps/lcode-cli/packages/core/src/context/runtime-model-context.ts) 与 [子 Agent 系统提示](../apps/lcode-cli/packages/core/src/subagent/system-prompt.ts)。验证其随实际请求送达；若特定路径缺少说明，在该路径既有的可信提示入口补齐。普通系统前缀使用固定文字，历史数据和召回正文继续留在各自的资料边界。已有的系统说明、记忆、历史预览、摘要和核验可能重复引用同一常量，第一阶段保留这几个来源专用边界。后续只有在每条独立请求都保有规则且复验有收益时，才合并同一请求内重复的通用说明。
 4. **保护消息次序和字节。** 等一个助手步骤的所有工具结果都到达才处理相应正文。末尾 prefill、未闭合工具步骤、输出截断后的续写原文及其 synthetic query、原生 opaque window 保持保护。签名 reasoning、媒体、工具 ID／name／input 和工具结果内容保持一致。真实用户、系统消息、用户引用、摘要原文及最近真实用户和 cache anchor 的索引照常由原逻辑维护。
 5. **覆盖不同调用者。** 普通主请求、MCS true/false（是否支持对话中段系统消息）、目标完成核验、前台及后台独立摘要、原生窗口路径分别校验。比较 Runtime 的 messages 与 provider 序列化后的角色、工具顺序和请求范围。工具闭合与恢复不因标题策略变化而改变。主轮发送视图和记录视图各断言一次，排查仅在 ModelRequest 记录中看不到召回造成的误判。

@@ -17,6 +17,8 @@ import {
 import { buildProviderRequestMessages } from "./provider-request-messages.js";
 import { createArchivedToolResultFolder } from "../../compact/tool-result-folding.js";
 import { ARCHIVED_TOOL_RESULT_PREFIX } from "../../compact/tool-result-reference.js";
+import { markFoldedReadRangesForReplay } from "./compact-post-reminders.js";
+import type { ReadFileStateMap } from "../../tool/types.js";
 import {
   parseMicrocompactBoundaryPayload,
   SessionEventType,
@@ -153,6 +155,7 @@ export function restoreMicrocompactRuntimeEntries(input: {
   entries: readonly RuntimeMessageEntry[];
   events: readonly SessionEvent[];
   sessionId: string;
+  readFileState?: ReadFileStateMap;
 }): readonly RuntimeMessageEntry[] {
   const cleared = new Set<string>();
   for (const event of input.events) {
@@ -187,11 +190,15 @@ export function restoreMicrocompactRuntimeEntries(input: {
       entry.message.content.startsWith(ARCHIVED_TOOL_RESULT_PREFIX)
     )
       continue;
-    replacements.set(entry.message.toolCallId, fold(entry.message)!);
+    const folded = fold(entry.message);
+    if (folded !== undefined) replacements.set(entry.message.toolCallId, folded);
   }
-  return replacements.size > 0
-    ? applyMicrocompactContents(input.entries, replacements)
-    : input.entries;
+  if (!replacements.size) return input.entries;
+  const entries = applyMicrocompactContents(input.entries, replacements);
+  if (input.readFileState) {
+    markFoldedReadRangesForReplay(input.readFileState, input.entries, entries, replacements);
+  }
+  return entries;
 }
 
 function applyMicrocompactContents(
@@ -213,8 +220,9 @@ function applyMicrocompactContents(
     changedPrefix = true;
     // microcompact 只改被清理的 tool result；对该 entry 做 copy-on-write，
     // 避免为了保护 MessageHistory 的只读借用而深拷贝整段历史。
+    const { readFile: _archivedRead, ...remaining } = entry;
     entries[index] = {
-      ...entry,
+      ...remaining,
       message: {
         ...entry.message,
         content: clearedContent,
