@@ -10,6 +10,18 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v4.2.1 SSH 供应商隔离与桌面模型路由发行（2026-11-27）
+
+- 根 `package.json` 的桌面版本由 `4.1.8` 更新为 `4.2.1`（用户指定的跨版本升级）。
+- 发行包含 `v4.1.8` 之后、尚未推送到 `origin/main` 的全部 3 个提交（范围合计 69 文件、+1937/-379）：`9b5b9f64` 远程生产构建统一 UI context，`3e9b7a70` 恢复 OAuth 目录的可选快速速度，`95bb5dd2` 隔离 SSH 供应商代理并路由桌面绑定模型。
+- 本版范围改写了 OAuth Worker 产物：`worker-source.ts` 的 HEAD blob 由 `7e23da36…` 变为 `d9d3703b…`，SHA-256 由 `aadc5e0c…` 变为 `5f09c1e1…`，源文件 3023222 字节（内嵌 2985398 字节）；库存中 19 处 Worker 引用（含 `worker-source.ts` 条目与内嵌 `sha256`）已随该产物在范围内同步更新，其余条目未变。在 HEAD 树中连续两次 `node scripts/build-auth-plugin-worker.mjs` 重建的 Git blob 均为 `d9d3703b…`、SHA-256 均为 `5f09c1e1…`，与提交对象一致，说明前序提交已同步生成产物，本版无需单独提交 Worker。工作区另有并行会话留下的 `worker-source.ts` 本地修改（`465e32da…`），发行提交与 tag 均未触碰，保留原样。基线 `verify-release-inputs --source=HEAD` 为 `3119 inputs verified; 19 recorded material gaps retained`。
+- 版本升级后重生成库存：除根 manifest 摘要随版本字段变化一行外，若出现额外差异须先定位到具体产物与内嵌引用再判断。范围 `v4.1.8..HEAD` 已含 19 行库存差异，全部是上述 Worker 产物哈希与其内嵌引用同步更新，已随前序提交入库，不属于本版发行提交的额外差异。
+- 提交内验证：主工作树 `pnpm lint` 0 warning/0 error（4996 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5817 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm verify:pre-push`（8 GiB 堆）通过（含 7 项前置测试与架构检查）。`pnpm test:release`（8 GiB 堆）在主工作树有 1 项失败：`release notice baseline permits only the explicitly recorded unresolved set`，原因是并行会话留下未提交的 `packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs` 改动改变了第三方输入哈希；该文件不在本版发行提交与 tag 中，按要求保持原样未动。在 HEAD 干净工作树重生成库存后 `node scripts/licenses.mjs check` 通过、`licenses.mjs notices` 为 1205 包版本／46 复制组件／18 原生归档；发行三文件单独 `oxfmt --check` 通过。干净工作树库存差异仅根 manifest 摘要一行，与版本字段变化一致。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核，并按 tag 解引用后的提交对象核验库存哈希；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- 新建附注 tag `v4.2.1`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`（fetch/push 均使用 lemonllhon 账号）；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送，该顺序不替代分支推送。分支未在本版推送时须如实记录，不得声称已推送。
+- cfworker-remote 在桌面构建开始后，以 `LCODE_ENV=production pnpm build:mobile-web` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库 fetch/push 均使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交，cfworker-remote 的 `public` 与主仓库构建产物一致；本版未推送分支，`origin/main`（git.lemon.vin）不参与本版验收。
+
 ### v4.1.8 协议存活与会话预览可靠性发行（2026-11-27）
 
 - 根 `package.json` 的桌面版本由 `4.1.5` 更新为 `4.1.8`（用户指定的跨版本升级）。
