@@ -16,6 +16,10 @@
 
 ## 会话、派发与网络
 
+- 11 月 27 日回移 0.1.15 区间的协议修复。仅带结构化 `usage_limit` 的失败事件成为 429，保留原 Runner 的额度恢复，不把普通文本、消息超长或无正文误判为耗尽。开流后的错误也保留固定状态。
+- WS 事件按顶层或 payload 的 thread_id 归属。状态、心跳与任务列表等控制帧不延后闲置停止；未匹配线程的事件不进入当前回合。Windows PowerShell 5.1 的 Credential Manager 输出可用 value 信封承载多条有效记录，解析后复用原活跃 profile 与歧义拒绝。macOS/Linux 桌面读取仍走异步 outpost。协议回归共享，平台路径与实际运行分别验收。
+- 同一步包含多个已声明原生工具时，首个 tool_result 不能截断仍缺参数的兄弟调用。原步骤结束标识保持优先。直到参数完整才把每项交给原工具 owner，完成后只发一次 stop_generation。
+
 - Host 的完整 requestSessionKey 先哈希；清除所有调用者会话亲和头。没有 Host key 时每次独立，不跨工作区/远程/会话复用。
 - Worker 只维护有界、内存中的协议 thread cache。仅完整历史严格前缀可续用；身份、档位、effort、完整 system/tool schema、工具参数或图像改变均开始新线程。移除模糊锚点、仅 session-id 的重写续用和磁盘 thread 缓存。原历史不改。
 - 一个 admission 最多一次 user_message；过期线程/无正文/断链交原 Runner，不隐式重发。WS 建连/握手/等待均可取消；握手无 ACK 不当成功。明确 frame 超限返回 413，不静默裁剪历史、system 或工具 schema。媒体上传失败不能假装已发送图片。

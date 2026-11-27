@@ -14,8 +14,8 @@ const november23Revision = "18fa1467fe50d760133bc0955f3ff3dbec735688";
 const overrides = {
   "agy-cli": { revision: "c18d87f7439cb9a62bbd93e338e7d06c428c1ade", version: "0.1.95" },
   cline: { revision: reviewedRevision, version: "0.1.15" },
-  commandcode: { revision: reviewedRevision, version: "0.1.24" },
-  cursor: { revision: reviewedRevision, version: "0.2.48" },
+  commandcode: { revision: "aae4a3322dc079c41d04a2e162cb8e311a70e99e", version: "0.1.25" },
+  cursor: { revision: "8fa1950be400252619de6ce38eaef6a0361b1bae", version: "0.2.50" },
   devin: { revision: latestReviewedRevision, version: "0.1.45" },
   factory: { revision: "ec1c675f72f885f99248e64fc731be52c420146a", version: "0.1.49" },
   grok: { revision: reviewedRevision, version: "0.2.7" },
@@ -24,8 +24,8 @@ const overrides = {
   mimo: { revision: novemberNextRevision, version: "0.1.10" },
   qoder: { revision: latestReviewedRevision, version: "0.2.71" },
   trae: { revision: november23Revision, version: "0.2.48" },
-  workbuddy: { revision: november23Revision, version: "0.2.37" },
-  zcode: { revision: november23Revision, version: "0.1.69" },
+  workbuddy: { revision: "a34ab4b72dd20fa9a447f733e45cbf13852da5e2", version: "0.2.38" },
+  zcode: { revision: "34e9057c3c6c0ab44152b289364ca2e123c584f9", version: "0.1.71" },
   zed: { revision: reviewedRevision, version: "0.1.19" },
   "zen-free": { revision: latestReviewedRevision, version: "0.1.28" },
 };
