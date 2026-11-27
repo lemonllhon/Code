@@ -1,6 +1,6 @@
 import { MessageResponse } from "@/components/ai-elements/message.js";
-import type { ExecutionSetRef, SessionPreviewScope } from "@lcode/shared";
-import type { IServiceAccessor } from "@lcode/services";
+import type { ExecutionSetRef } from "@lcode/shared";
+import type { IServiceAccessor, SessionPreviewScope } from "@lcode/services";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
 import type { ExecutionWorkspaceView } from "@/hooks/useActiveExecutionWorkspace.js";
 

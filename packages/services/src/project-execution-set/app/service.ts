@@ -1,10 +1,10 @@
+import type { SessionPreviewMember } from "../contract.js";
 import { z } from "zod";
 import { createMemberReuse } from "./memberReuse.js";
 import {
   executionSetScopeSchema,
   executionSetRefSchema,
   isExecutionSetReferenceExtension,
-  type SessionPreviewMember,
   executionSetRepositoryPlans,
   executionSetResourcePlans,
   projectContextSnapshotSchema,

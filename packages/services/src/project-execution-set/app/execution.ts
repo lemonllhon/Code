@@ -1,9 +1,9 @@
+import type { SessionPreviewMember } from "../contract.js";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import {
   replaceRemoteWorkspaceIdentityPath,
   type ExecutionSetSnapshot,
   type ExecutionSetRef,
-  type SessionPreviewMember,
   type ProjectContextSnapshot,
   resolveWorkspaceKey,
 } from "@lcode/shared";

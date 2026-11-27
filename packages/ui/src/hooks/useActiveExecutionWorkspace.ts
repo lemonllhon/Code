@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import type { LCodeWorkspaceRef } from "@lcode/shared";
 import {
   sessionPreviewScopeSchema,
-  type LCodeWorkspaceRef,
+  type WorktreeBinding,
   type SessionPreviewScope,
-} from "@lcode/shared";
+} from "@lcode/services";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
-import type { WorktreeBinding } from "@lcode/services";
 import { useWorkspaceServicesResolution } from "./useWorkspaceServices.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
 import { acquireWorkspaceConnection } from "@/v4/workspaceConnectionRegistry.js";

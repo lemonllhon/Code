@@ -36,29 +36,6 @@ export const executionSetRefSchema = z.strictObject({
     .max(MAX_EXECUTION_SET_BINDING_HISTORY),
 });
 export type ExecutionSetRef = z.infer<typeof executionSetRefSchema>;
-
-export const sessionPreviewMemberSchema = executionSetScopeSchema.extend({
-  memberId: text,
-  repositoryId: id,
-  bindingId: id,
-  sourcePath: text,
-  active: z.boolean(),
-});
-export type SessionPreviewMember = z.infer<typeof sessionPreviewMemberSchema>;
-
-export const sessionPreviewScopeSchema = z.discriminatedUnion("status", [
-  z.strictObject({
-    status: z.literal("ready"),
-    revision: z.number().int().nonnegative(),
-    execution: executionSetScopeSchema,
-    members: z.array(sessionPreviewMemberSchema).max(MAX_EXECUTION_SET_BINDING_HISTORY * 20),
-  }),
-  z.strictObject({
-    status: z.enum(["unattached", "referenceMismatch", "unavailable"]),
-    member: text.optional(),
-  }),
-]);
-export type SessionPreviewScope = z.infer<typeof sessionPreviewScopeSchema>;
 /** 扩展只可追加 binding；历史会话引用不能授权替换路径或跨项目/设备访问。 */
 export function isExecutionSetReferenceExtension(
   previous: ExecutionSetRef,

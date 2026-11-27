@@ -1,4 +1,5 @@
-import { replaceRemoteWorkspaceIdentityPath, type SessionPreviewMember } from "@lcode/shared";
+import { replaceRemoteWorkspaceIdentityPath } from "@lcode/shared";
+import type { SessionPreviewMember } from "@lcode/services";
 import { joinFilePath } from "./path.js";
 
 interface PreviewPath {

@@ -1,7 +1,38 @@
+import { z } from "zod";
 import type { Event } from "@lcode/rpc";
 import type { WorktreeScope } from "../worktree/contract.js";
-import type { ExecutionSetSnapshot } from "@lcode/shared";
+import {
+  executionSetScopeSchema,
+  MAX_EXECUTION_SET_BINDING_HISTORY,
+  type ExecutionSetSnapshot,
+} from "@lcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
+
+const id = z.string().regex(/^[a-f0-9]{32}$/);
+const text = z.string().trim().min(1).max(32768);
+
+export const sessionPreviewMemberSchema = executionSetScopeSchema.extend({
+  memberId: text,
+  repositoryId: id,
+  bindingId: id,
+  sourcePath: text,
+  active: z.boolean(),
+});
+export type SessionPreviewMember = z.infer<typeof sessionPreviewMemberSchema>;
+
+export const sessionPreviewScopeSchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("ready"),
+    revision: z.number().int().nonnegative(),
+    execution: executionSetScopeSchema,
+    members: z.array(sessionPreviewMemberSchema).max(MAX_EXECUTION_SET_BINDING_HISTORY * 20),
+  }),
+  z.strictObject({
+    status: z.enum(["unattached", "referenceMismatch", "unavailable"]),
+    member: text.optional(),
+  }),
+]);
+export type SessionPreviewScope = z.infer<typeof sessionPreviewScopeSchema>;
 
 export interface IProjectExecutionSetService {
   capabilities(): Promise<{
@@ -31,7 +62,7 @@ export interface IProjectExecutionSetService {
       sessionId: string;
       reference: import("@lcode/shared").ExecutionSetRef;
     },
-  ): Promise<import("@lcode/shared").SessionPreviewScope>;
+  ): Promise<SessionPreviewScope>;
   list(request: WorktreeScope): Promise<ExecutionSetSnapshot[]>;
   bindings(
     request: WorktreeScope & { executionSetId: string },
