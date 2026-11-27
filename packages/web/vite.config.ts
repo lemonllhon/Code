@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
@@ -30,7 +31,21 @@ function resolveLCodeEnv(value: string | undefined): "test" | "production" {
   return value?.trim().toLowerCase() === "production" ? "production" : "test";
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(async ({ mode }) => {
+  // 隔离工作树复用依赖时，包入口可能穿过 junction 指向另一份 UI。
+  // 公共导出和 UI 内部别名必须用当前检出的同一物理目录，否则会创建两份 React Context。
+  const uiRoot = await realpath(resolve(HERE, "../ui"));
+  const uiManifest: { name: string; exports: Record<string, string> } = JSON.parse(
+    await readFile(resolve(uiRoot, "package.json"), "utf8"),
+  );
+  const uiAliases = Object.entries(uiManifest.exports).map(([subpath, target]) => {
+    const specifier = subpath === "." ? uiManifest.name : `${uiManifest.name}${subpath.slice(1)}`;
+    return {
+      find: new RegExp(`^${RegExp.escape(specifier)}$`, "u"),
+      replacement: resolve(uiRoot, target),
+    };
+  });
+
   // `.env*` 只提供链接常量；当前产品环境由启动脚本或 CI 注入 LCODE_ENV。
   // 启动脚本通过 process.env 显式选择 test/production；它必须优先于 .env 文件，
   // 否则 share:test 可能被 mode 的旧配置误解析到错误 endpoint。
@@ -66,17 +81,14 @@ export default defineConfig(({ mode }) => {
       thirdPartyNoticesVitePlugin(),
     ],
     resolve: {
-      alias: {
-        // 修复 UI 组件库中的 @ 别名解析失败。
-        // 问题原因：packages/ui 的源码直接被 web 应用交给 Vite 打包，但 web 自己没声明 @ -> packages/ui/src，
-        // 所以像 "@/components/lib/utils" 这类导入会在运行时构建阶段报找不到模块。
-        // 这里把别名补到消费方 Vite 配置里，保持现有组件源码不动，影响面最小。
-        "@": resolve(__dirname, "../ui/src"),
+      alias: [
+        ...uiAliases,
+        { find: "@", replacement: resolve(uiRoot, "src") },
         // Recharts 依赖 d3-shape@3.x，后者需要 d3-path 的 Path 导出。
         // hoisted node_modules 可能把 d3-shape 旁边的旧 d3-path@1.x 暴露给 Vite 预构建，
         // 导致桌面/Web dev 都在依赖优化阶段失败；显式指向根部 3.x 入口以固定解析边界。
-        "d3-path": resolve(__dirname, "../../node_modules/d3-path/src/index.js"),
-      },
+        { find: "d3-path", replacement: resolve(REPO_ROOT, "node_modules/d3-path/src/index.js") },
+      ],
     },
     server: {
       // M3 P3-04（spec §11.2）：端口可被环境变量覆盖（每环境并行实例），

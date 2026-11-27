@@ -110,6 +110,26 @@ sequenceDiagram
 - 启动渲染门禁(2026-09-28 黑屏诊断补充):桌面专用的启动 loading 门禁(`shouldShowRootStartupLoading`)只覆盖桌面,Web/手机在启动解析(鉴权/provider/会话恢复,均经 CF 桥,RTT 显著放大)完成前会落到「无 workspaceShellPath」分支。该分支禁止渲染空 RootShell(表现为整页黑屏),必须渲染与桌面一致的 `RootStartupLoading` 启动页,直至 welcome/工作区内容就绪。
 - RPC Initialize 时序(同日诊断补充):host 侧 ChannelServer 仅在创建时发送一次 Initialize,而配对确认触发的 attach 早于手机数据套接字接入(Worker 按 §2.3 原语义丢弃早期帧),60s 宽限内的 resumed 重连又复用 attachment 不重建 ChannelServer——两者都会让手机端全新 ChannelClient 永久停在 Uninitialized,所有 RPC 排队,镜像永远不渲染。修复:(a) Worker 对桥接建立窗口内的 host→手机帧做有界缓冲与回放;(b) resumed 桥接时桌面经 `resend-service-port-init` 请求 host 重发 Initialize。
 
+### 生产构建的国际化上下文
+
+2026-11-27 在本地托管 v4.1.8 Worker 发布静态资源时，已复现配对成功后的 `useLCodeIntl` 崩溃。产物中工作区 hook 与 Provider 使用两份上下文；保留包链接路径的生产构建可稳定重现这一模块身份分裂。
+
+Web 配置是 UI 模块路径的唯一所有者。构建时，`@lcode/ui` 及其公开子入口按当前检出的 UI manifest 解析，与 UI 内部的 `@/` 源码别名共用同一目录。即使依赖链接保留路径身份或工作树复用已安装依赖，同一页面也只创建一个 `LCodeIntlProvider` 上下文。禁止通过 hook 的默认值掩盖 Provider 失配。
+
+```mermaid
+sequenceDiagram
+  participant W as Worker 静态资源与配对
+  participant P as 浏览器配对页
+  participant U as Web 工作区
+  participant L as UI 国际化上下文
+  W-->>P: 下发同一构建的页面，完成授权与数据桥
+  P->>U: 挂载工作区根
+  U->>L: Provider 写入语言状态
+  U->>L: 工作区读取同一上下文并渲染
+```
+
+首次配对与保存设备授权后的重连均须进入真实工作区入口。验收以生产 Vite 产物在 `/p/<roomId>` 的 Chromium 测试为准，显式保留 workspace dependency 链接路径，覆盖 390px 和 1280px、首次配对和无 capability 重开。授权、重连、Host attachment 及 Desktop continuous / Web replayable 投递沿用既有所有者和时序。使用 `node --test packages/web/test/mobile-pairing-production.test.mjs` 可单独运行生产入口回归。
+
 ## 复用现有构件对照
 
 | 现有构件                                                | 位置                                                             | 在本方案中的角色                                 |
