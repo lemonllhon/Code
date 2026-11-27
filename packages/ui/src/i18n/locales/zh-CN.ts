@@ -4779,6 +4779,10 @@ const zhCN: Record<string, string> = {
   "settings.plugins.uninstall.builtinProtected": "内置插件不能卸载，可以停用",
   "settings.plugins.store.sourceMissing": "市场来源已缺失。插件仍可使用，但暂时无法更新。",
   "settings.plugins.store.menu.label": "更多操作",
+  "settings.plugins.store.removePlugin.action": "删除插件",
+  "settings.plugins.store.removePlugin.title": "删除 {name}？",
+  "settings.plugins.store.removePlugin.description":
+    "此插件将从个人市场中移除。原始来源及其中的其他插件会保留。",
   "settings.plugins.store.menu.enable": "启用",
   "settings.plugins.store.menu.disable": "停用",
   "settings.plugins.store.menu.resetConfig": "恢复 User 配置",

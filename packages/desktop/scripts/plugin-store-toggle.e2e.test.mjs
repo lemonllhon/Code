@@ -13,7 +13,7 @@ const uiRoot = resolve(desktopRoot, "../ui");
 const source = (path) => JSON.stringify(join(uiRoot, "src", path).replaceAll("\\", "/"));
 
 test(
-  "商店与管理页隐藏内置卸载并可启停，pending 防重复且失败回滚",
+  "个人市场可删除已卸载插件并在失败后重试，内置插件可启停且隐藏卸载",
   { timeout: 30000 },
   async (t) => {
     const cache = join(desktopRoot, "node_modules/.cache");
@@ -26,7 +26,7 @@ test(
       await cleanupFixtureDirectory(directory);
     });
     const ports = {
-      "@/i18n/IntlProvider.js": `import messages from ${source("i18n/locales/zh-CN.ts")};export const useLCodeIntl=()=>({locale:'zh-CN',intl:{formatMessage:({id})=>messages[id]??id}});`,
+      "@/i18n/IntlProvider.js": `import messages from ${source("i18n/locales/zh-CN.ts")};export const useLCodeIntl=()=>({locale:'zh-CN',intl:{formatMessage:({id},values)=>String(messages[id]??id).replace(/\\{(\\w+)\\}/g,(match,key)=>values?.[key]??match)}});`,
       "@/hooks/useServices.js":
         "export const useServices=()=>({pluginManagementService:window.service,skillsService:{}});export const useOptionalServices=useServices;",
       "@/hooks/useLCodeSessionService.js": "export const useLCodeSessionService=()=>null;",
@@ -46,7 +46,7 @@ test(
         "export const refreshSharedSkillStoreForWorkspace=async()=>{window.refreshed++};",
       "@/settings/SettingsHeaderBreadcrumb.js": "export const SettingsBreadcrumbReporter=()=>null;",
       "@/settings/PluginAddMenu.js": "export const PluginAddMenu=()=>null;",
-      "@/settings/PluginStoreListView.js": `import React from 'react';import {PluginStoreItemMenu} from ${source("settings/PluginStoreCard.tsx")};export const PluginStoreListView=({items,actions})=>React.createElement('div',null,...items.map(item=>React.createElement(PluginStoreItemMenu,{key:item.id,item,actions})));`,
+      "@/hooks/useInterfaceMode.js": "export const useIsOfficeMode=()=>false;",
     };
     await build({
       stdin: {
@@ -58,7 +58,7 @@ test(
       import {TooltipProvider} from ${source("components/ui/tooltip.tsx")};
       import {usePluginManagementStore} from ${source("store/pluginManagementStore.ts")};
       window.calls=[];window.refreshed=0;
-      const plugin={id:'plugin-creator@lcode-plugins-official',name:'plugin-creator',source:'official',enabled:true};
+      const plugin={id:'plugin-creator@lcode-plugins-official',name:'plugin-creator',source:'official',marketplace:'zcode-plugins-official',enabled:true};
       window.service={listPlugins:async()=>({plugins:[{...plugin},...(window.includePersonal?[{...plugin,id:'personal@fixture',name:'personal',source:'marketplace'}]:[])],diagnostics:[]}),getPluginsOverview:async()=>({marketplaces:[],availablePlugins:[],installedPlugins:[],restorableBuiltins:[],diagnostics:[]}),
         setPluginEnabled:async params=>{window.calls.push(params);await new Promise(resolve=>window.finishToggle=resolve);if(window.failNext){window.failNext=false;throw Error('fixture write failed')}plugin.enabled=params.enabled;return {plugin:{...plugin},enabled:plugin.enabled};}};
       window.store=usePluginManagementStore;
@@ -116,6 +116,7 @@ test(
         throw new Error(JSON.stringify(errors), { cause: error });
       });
       assert.equal(await page.getByTestId("plugin-store-menu-uninstall").count(), 0);
+      assert.equal(await page.getByRole("menuitem", { name: "删除插件", exact: true }).count(), 0);
       await toggle.waitFor({ timeout: 3000 });
       assert.match(await toggle.textContent(), /停用/);
       await toggle.click();
@@ -143,6 +144,89 @@ test(
       );
       assert.equal(await page.evaluate(() => window.store.getState().plugins[0].enabled), true);
       assert.equal(await page.evaluate(() => window.refreshed), 4);
+
+      await page.evaluate(async () => {
+        const plugins = ["demo", "other"].map((name) => ({
+          id: name + "@fixture",
+          marketplace: "fixture",
+          name,
+          installed: false,
+        }));
+        const overview = await window.service.getPluginsOverview();
+        window.service.getPluginsOverview = async () => ({
+          ...overview,
+          marketplaces: [
+            { id: "fixture", name: "Fixture market", source: { source: "directory" } },
+          ],
+          availablePlugins: [...plugins],
+        });
+        window.service.describePlugin = async () => ({ components: [], diagnostics: [] });
+        window.deletions = [];
+        window.service.removePluginMarketplace = async (params) => {
+          window.deletions.push(params);
+          if (window.deletions.length === 1) throw Error("fixture delete failed");
+          plugins.splice(
+            plugins.findIndex((plugin) => plugin.name === params.pluginName),
+            1,
+          );
+          return { diagnostics: [] };
+        };
+        await window.store.getState().refresh(window.service);
+      });
+      await page.getByTestId("plugin-store-segment-personal").click();
+      const demo = page.locator('[data-testid="plugin-store-card"][data-plugin-id="demo@fixture"]');
+      const other = page.locator(
+        '[data-testid="plugin-store-card"][data-plugin-id="other@fixture"]',
+      );
+      await demo.getByTestId("plugin-store-install").waitFor();
+      await demo.getByTestId("plugin-store-item-menu").focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitem", { name: "删除插件", exact: true }).click();
+      await page.getByRole("button", { name: "取消", exact: true }).click();
+      assert.equal(await demo.count(), 1);
+      assert.equal(await page.evaluate(() => window.deletions.length), 0);
+
+      await demo.click();
+      const detail = page.getByTestId("plugin-store-detail");
+      await detail.getByTestId("plugin-store-item-menu").click();
+      await page.getByRole("menuitem", { name: "删除插件", exact: true }).click();
+      const confirm = page.getByRole("button", { name: "删除插件", exact: true });
+      await confirm.click();
+      await page.getByText("fixture delete failed").waitFor();
+      await page.evaluate(async () => {
+        const readOverview = window.service.getPluginsOverview;
+        const staleOverview = await readOverview();
+        window.service.getPluginsOverview = () => {
+          window.service.getPluginsOverview = readOverview;
+          return new Promise((resolve) => {
+            window.finishStaleOverview = () => resolve(staleOverview);
+          });
+        };
+        void window.store.getState().refresh(window.service);
+      });
+      await confirm.click();
+      await page.waitForFunction(() => window.deletions.length === 2);
+      await page.evaluate(() => window.finishStaleOverview());
+      await other.waitFor();
+      assert.equal(await demo.count(), 0);
+      assert.equal(await detail.count(), 0);
+      await page.getByTestId("plugin-store-search").fill("demo");
+      assert.equal(await demo.count(), 0);
+      assert.deepEqual(await page.evaluate(() => window.deletions), [
+        {
+          marketplace: "fixture",
+          pluginName: "demo",
+          workspacePath: "/fixture",
+          workspaceIdentity: "fixture-id",
+        },
+        {
+          marketplace: "fixture",
+          pluginName: "demo",
+          workspacePath: "/fixture",
+          workspaceIdentity: "fixture-id",
+        },
+      ]);
+
       await page.evaluate(() => window.renderManager());
       const builtinRow = page.locator(
         '[data-testid="plugin-settings-plugin-row"][data-plugin-id="plugin-creator@lcode-plugins-official"]',

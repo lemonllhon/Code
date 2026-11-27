@@ -3434,6 +3434,7 @@ export const lcodePluginsMarketplaceRemoveParamsSchema = z
   .object({
     workspace: lcodeWorkspaceRefSchema,
     marketplace: nonEmptyString,
+    pluginName: nonEmptyString.optional(),
   })
   .strict();
 export const lcodePluginsMarketplaceUpdateParamsSchema = z

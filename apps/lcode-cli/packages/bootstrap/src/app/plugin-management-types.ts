@@ -104,6 +104,7 @@ export interface AddLCodeMarketplaceOptions extends ResolveLCodePluginsOptions {
 
 export interface RemoveLCodeMarketplaceOptions extends ResolveLCodePluginsOptions {
   marketplace: string;
+  pluginName?: string;
 }
 
 export interface UpdateLCodeMarketplaceOptions extends ResolveLCodePluginsOptions {

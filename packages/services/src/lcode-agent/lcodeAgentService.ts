@@ -4353,6 +4353,7 @@ export function createLCodeAgentService(
         {
           workspace: buildWorkspaceRef(params),
           marketplace: params.marketplace,
+          ...(params.pluginName !== undefined ? { pluginName: params.pluginName } : {}),
         },
         lcodePluginsMarketplaceMutationResultSchema,
         { timeoutMs: PLUGIN_MANAGEMENT_REQUEST_TIMEOUT_MS },

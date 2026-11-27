@@ -5096,6 +5096,10 @@ const enUS: Record<string, string> = {
   "settings.plugins.store.sourceMissing":
     "Marketplace source is missing. This plugin remains usable, but updates are unavailable.",
   "settings.plugins.store.menu.label": "More actions",
+  "settings.plugins.store.removePlugin.action": "Remove plugin",
+  "settings.plugins.store.removePlugin.title": "Remove {name}?",
+  "settings.plugins.store.removePlugin.description":
+    "This plugin will be removed from your personal marketplace. Its source and the other plugins will remain available.",
   "settings.plugins.store.menu.enable": "Enable",
   "settings.plugins.store.menu.disable": "Disable",
   "settings.plugins.store.menu.resetConfig": "Restore User config",

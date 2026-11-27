@@ -29,6 +29,8 @@ export interface LCodeAgentAddPluginMarketplaceParams extends LCodeAgentWorkspac
 
 export interface LCodeAgentRemovePluginMarketplaceParams extends LCodeAgentWorkspaceTarget {
   marketplace: string;
+  /** 指定时只从个人市场目录移除这一条。 */
+  pluginName?: string;
 }
 
 export interface LCodeAgentUpdatePluginMarketplaceParams extends LCodeAgentWorkspaceTarget {

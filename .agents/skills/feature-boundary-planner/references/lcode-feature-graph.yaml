@@ -204,6 +204,24 @@ nodes:
       - "Streaming and batch calls use the same frozen request snapshot. Successful durable tool metadata alone supplies restore hints; new user turns reselect."
       - "Desktop continuous and mobile replayable deliveries share the original Runtime owner. No supplier edits, Agent reclamation or new MCP startup."
       - "Foundation and all five memory/history tools remain eligible; automatic memory and history recall are independent and unchanged. Seven deferred groups derive selection from the user task, current-branch task registry, plan mode and bounded successful tool-result names; no added first-send IO."
+  - id: capability.personal-marketplace-plugin-removal
+    kind: capability
+    label: Delete uninstalled personal marketplace catalog entries
+    aliases: [个人插件, 个人市场, 删除插件, marketplace plugin removal]
+    codeSeeds:
+      - file: packages/ui/src/settings/PluginStorePage.tsx
+        symbol: PluginStorePage
+      - file: packages/ui/src/settings/PluginStoreCard.tsx
+        symbol: PluginStoreItemMenu
+      - file: packages/shared/src/lcode-protocol/index.ts
+        symbol: lcodePluginsMarketplaceRemoveParamsSchema
+      - file: apps/lcode-cli/packages/bootstrap/src/app/plugin-marketplace-actions.ts
+        symbol: removeLCodePluginMarketplace
+      - file: apps/lcode-cli/packages/bootstrap/src/app/plugin-catalog.ts
+        symbol: getLCodePluginsCatalog
+    invariants:
+      - "The Host persists removal for the selected personal catalog entry. Refresh retains the marker, and the source and sibling entries remain registered."
+      - "Both clients refresh the Host overview after commit. Built-ins and installed packages retain their existing management actions."
   - id: capability.pet-market
     kind: capability
     label: Codex Pets marketplace and local pet appearance library

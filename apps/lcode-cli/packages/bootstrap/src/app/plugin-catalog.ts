@@ -102,6 +102,7 @@ export function getLCodePluginsCatalog(options: ResolveLCodePluginsOptions = {})
   });
   const installed = listInstalledPluginRecords(pluginStorageRoot);
   const installedIds = new Set(installed.map((record) => canonicalizeLCodePluginId(record.id)));
+  const loadedById = new Map(outcome.plugins.map((plugin) => [plugin.id, plugin]));
 
   // 每个市场的 manifest 只读一次：同时取 entries（目录条目）与 featured（策展名单）。
   // zcode-plugins-official 的内置与 CDN 分片已在 adapter 层合并为唯一 canonical manifest。
@@ -118,6 +119,13 @@ export function getLCodePluginsCatalog(options: ResolveLCodePluginsOptions = {})
       ? loadMarketplaceCatalogSync(pluginStorageRoot, record.id)
       : undefined;
     const manifest = catalog?.manifest;
+    const removedNames = new Set(record.removedPluginNames);
+    // CLI 显式安装或依赖解析仍能使用源清单。重新安装期间保留运行中插件的目录元数据。
+    const entries = manifest?.plugins.filter(
+      (entry) =>
+        !removedNames.has(entry.name) ||
+        loadedById.has(canonicalizeLCodePluginId(`${entry.name}@${record.id}`)),
+    );
     const source = record.source.source;
     if (
       catalog?.cacheRoot &&
@@ -129,9 +137,9 @@ export function getLCodePluginsCatalog(options: ResolveLCodePluginsOptions = {})
       summary: toMarketplaceSummaryData(
         record,
         manifest?.featured,
-        countVisibleMarketplacePlugins(record.id, manifest?.plugins),
+        countVisibleMarketplacePlugins(record.id, entries),
       ),
-      entries: manifest?.plugins ?? [],
+      entries: entries ?? [],
     });
   }
 
@@ -155,7 +163,6 @@ export function getLCodePluginsCatalog(options: ResolveLCodePluginsOptions = {})
       return data;
     }),
   );
-  const loadedById = new Map(outcome.plugins.map((plugin) => [plugin.id, plugin]));
 
   // 被抑制（uninstall）的内置（官方）插件可一键恢复：从 OFFICIAL_PLUGIN_DEFINITIONS
   // 里挑出 id 落在 suppressedBuiltins 集合内的，映射成 available 形态供 UI 的「恢复」入口使用。

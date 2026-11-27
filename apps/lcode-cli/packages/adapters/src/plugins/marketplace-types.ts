@@ -52,6 +52,8 @@ export interface KnownMarketplaceRecord {
   lastUpdated?: string;
   lastRefreshFailure?: MarketplaceRefreshFailure;
   pluginCount: number;
+  /** 用户从此 Host 的市场视图删除的个人插件条目。 */
+  removedPluginNames?: string[];
   /** 内部崩溃恢复代际；协议/UI 投影不暴露。 */
   cacheTransactionId?: string;
 }

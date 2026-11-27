@@ -19,6 +19,7 @@ export async function runWorkspaceOperation(
   pluginService: IPluginManagementService,
   operationId: string,
   operation: (workspace: { workspacePath: string; workspaceIdentity?: string }) => Promise<void>,
+  reloadAfterInFlight = false,
 ): Promise<boolean> {
   const { workspacePath, workspaceIdentity, configScope } = get();
   if (!workspacePath) return false;
@@ -47,6 +48,7 @@ export async function runWorkspaceOperation(
       workspaceIdentity,
       configScope,
       pluginService,
+      reloadAfterInFlight,
     });
     return isCurrentContext();
   } catch (error) {
@@ -76,6 +78,7 @@ export async function loadInto(
     workspaceIdentity: string | null;
     configScope: LCodePluginScope | null;
     pluginService: IPluginManagementService;
+    reloadAfterInFlight?: boolean;
   },
 ): Promise<void> {
   const workspaceKey = buildWorkspaceKey(params.workspacePath, params.workspaceIdentity);
@@ -87,6 +90,10 @@ export async function loadInto(
       workspaceKey,
     });
     await existing;
+    // 删除前发出的概览仍可能包含已删条目，合并读请求后需要再读取一次已提交的目录。
+    if (params.reloadAfterInFlight) {
+      await loadInto(set, get, { ...params, reloadAfterInFlight: false });
+    }
     return;
   }
   const loadTask = runLoadInto(set, get, { ...params, workspaceKey });

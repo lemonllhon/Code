@@ -19,6 +19,7 @@ import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
 import {
+  canRemovePluginCatalogItem,
   canUpdatePluginItem,
   canUninstallPluginItem,
   resolveItemDescription,
@@ -33,6 +34,7 @@ export interface PluginStoreActions {
   /** 安装或恢复（restorable 内置插件走 restoreBuiltin，其余走 install）。 */
   onInstall: (item: StorePluginItem) => void;
   onUninstall: (pluginId: string) => void;
+  onRemoveFromCatalog?: (item: StorePluginItem) => void;
   onSetEnabled?: (pluginId: string, enabled: boolean) => void;
   /** 删除当前 Workspace scope 的显式配置，使其回退到 User。 */
   onResetConfig?: (pluginId: string) => void;
@@ -84,7 +86,7 @@ export function PluginStorePaidPlanBadge({
   );
 }
 
-/** 已安装条目的「…」菜单：启用/禁用、更新（有更新时）、卸载。卡片与详情页共用。 */
+/** 卡片和详情页共用的操作菜单。 */
 export function PluginStoreItemMenu({
   item,
   actions,
@@ -182,6 +184,16 @@ export function PluginStoreItemMenu({
               {intl.formatMessage({ id: "settings.plugins.detail.uninstall" })}
             </DropdownMenuItem>
           </>
+        ) : null}
+        {actions.onRemoveFromCatalog && canRemovePluginCatalogItem(item) ? (
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={actions.operationId !== null}
+            onSelect={() => actions.onRemoveFromCatalog?.(item)}
+          >
+            <Trash2 className="size-4" aria-hidden="true" />
+            {intl.formatMessage({ id: "settings.plugins.store.removePlugin.action" })}
+          </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -313,7 +325,7 @@ export function PluginStoreCard({
       className="group/card flex min-w-0 cursor-pointer items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
       onClick={() => actions.onOpenDetail(item.id)}
       onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
+        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
           event.preventDefault();
           actions.onOpenDetail(item.id);
         }
@@ -353,7 +365,12 @@ export function PluginStoreCard({
             <PluginStoreItemMenu item={item} actions={actions} />
           </>
         ) : (
-          <PluginStoreInstallButton item={item} actions={actions} />
+          <>
+            {actions.onRemoveFromCatalog && canRemovePluginCatalogItem(item) ? (
+              <PluginStoreItemMenu item={item} actions={actions} />
+            ) : null}
+            <PluginStoreInstallButton item={item} actions={actions} />
+          </>
         )}
       </div>
     </div>

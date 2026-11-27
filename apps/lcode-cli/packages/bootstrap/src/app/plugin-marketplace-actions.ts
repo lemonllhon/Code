@@ -14,7 +14,9 @@ import {
   type DescribeMarketplacePluginResult,
   type KnownMarketplaceRecord,
 } from "@lcode/adapters/plugins";
-import type { PluginLoadOutcome } from "@lcode/contracts";
+import { isOfficialMarketplaceId, type PluginLoadOutcome } from "@lcode/contracts";
+import { canonicalizeLCodePluginId } from "@lcode/shared";
+import { withPluginStorageLock } from "../lib/plugin-storage-lock.js";
 import {
   type LCodeMarketplaceSummaryData,
   type LCodeMarketplaceUpdateData,
@@ -27,6 +29,7 @@ import {
 } from "./plugin-management-types.js";
 import { resolvePluginContext } from "./plugin-management-context.js";
 import { toMarketplaceSummaryData } from "./plugin-catalog-data.js";
+import { resolveLCodePlugins } from "./plugin-catalog.js";
 import {
   resolveDeclaredMarketplaceSources,
   resolveMarketplaceRefreshTargetIds,
@@ -67,9 +70,25 @@ export async function removeLCodePluginMarketplace(
   options: RemoveLCodeMarketplaceOptions,
 ): Promise<void> {
   const { pluginStorageRoot } = resolvePluginContext(options);
-  await removeMarketplace({
-    marketplace: options.marketplace,
-    storageRoot: pluginStorageRoot,
+  await withPluginStorageLock(pluginStorageRoot, async () => {
+    if (options.pluginName !== undefined && !isOfficialMarketplaceId(options.marketplace)) {
+      const pluginId = canonicalizeLCodePluginId(`${options.pluginName}@${options.marketplace}`);
+      // 使用实际发现的包校验，旧版缺包记录仍可从个人目录移除，无需先重装。
+      if (
+        resolveLCodePlugins({ ...options, pluginStorageRoot }).plugins.some(
+          (p) => p.id === pluginId,
+        )
+      ) {
+        throw new Error(
+          `Uninstall the installed plugin before removing its catalog entry: ${pluginId}`,
+        );
+      }
+    }
+    await removeMarketplace({
+      marketplace: options.marketplace,
+      pluginName: options.pluginName,
+      storageRoot: pluginStorageRoot,
+    });
   });
 }
 

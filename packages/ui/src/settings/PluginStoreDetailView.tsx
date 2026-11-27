@@ -30,6 +30,7 @@ import {
   type PluginStoreActions,
 } from "@/settings/PluginStoreCard.js";
 import {
+  canRemovePluginCatalogItem,
   isTrustedImageUrl,
   KNOWN_CATEGORY_LABEL_IDS,
   resolveItemDescription,
@@ -160,7 +161,8 @@ export function PluginStoreDetailView({
               </>
             ) : (
               <>
-                {actions.onResetConfig ? (
+                {actions.onResetConfig ||
+                (actions.onRemoveFromCatalog && canRemovePluginCatalogItem(item)) ? (
                   <PluginStoreItemMenu
                     item={item}
                     actions={actions}

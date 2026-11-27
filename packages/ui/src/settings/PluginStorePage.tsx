@@ -27,6 +27,7 @@ import {
   PluginStoreDetailView,
 } from "@/settings/PluginStoreDetailView.js";
 import { PluginStoreSourcesDialog } from "@/settings/PluginStoreSourcesDialog.js";
+import { PluginCatalogRemoveDialog } from "@/settings/PluginCatalogRemoveDialog.js";
 import type { PluginStoreActions } from "@/settings/PluginStoreCard.js";
 import {
   buildStoreItems,
@@ -109,6 +110,11 @@ export function PluginStorePage({
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [addSourceOpen, setAddSourceOpen] = useState(false);
   const [addMarketplaceError, setAddMarketplaceError] = useState<string | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<{
+    item: StorePluginItem;
+    workspaceKey: string;
+    error: string | null;
+  } | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   // 返回列表页时恢复进入详情前的滚动位置（设置页 main 容器滚动）。
   const storeScrollTopRef = useRef(0);
@@ -119,6 +125,8 @@ export function PluginStorePage({
   }, [initialNavigationTarget]);
 
   const normalizedWorkspaceIdentity = workspaceIdentity?.trim() || null;
+  const workspaceKey = normalizedWorkspaceIdentity || workspacePath;
+  const currentRemoval = pendingRemoval?.workspaceKey === workspaceKey ? pendingRemoval : null;
 
   useEffect(() => {
     if (!workspacePath) {
@@ -391,11 +399,38 @@ export function PluginStorePage({
     [handleInstall, locale, onCreateTask, workspacePath],
   );
 
+  const requestCatalogRemoval = useCallback(
+    (item: StorePluginItem) => {
+      if (!workspaceKey || workspaceKey !== (loadedWorkspaceIdentity || loadedWorkspacePath))
+        return;
+      setPendingRemoval({ item, workspaceKey, error: null });
+    },
+    [loadedWorkspaceIdentity, loadedWorkspacePath, workspaceKey],
+  );
+
+  const confirmCatalogRemoval = async () => {
+    if (!currentRemoval) return;
+    const state = usePluginManagementStore.getState();
+    if (
+      state.operationId !== null ||
+      (state.workspaceIdentity || state.workspacePath) !== currentRemoval.workspaceKey
+    )
+      return;
+    const { item } = currentRemoval;
+    const succeeded = await removeMarketplace(item.marketplace, pluginManagementService, item.name);
+    const removalError = usePluginManagementStore.getState().error;
+    setPendingRemoval((current) => {
+      if (current !== currentRemoval) return current;
+      return succeeded ? null : { ...currentRemoval, error: removalError };
+    });
+  };
+
   const actions: PluginStoreActions = useMemo(
     () => ({
       onOpenDetail: openDetail,
       onInstall: (item) => void handleInstall(item),
       onUninstall: uninstall.requestUninstall,
+      onRemoveFromCatalog: requestCatalogRemoval,
       // 独立商店漏传启停回调时，共用菜单会隐藏停用项；复用原 store 写入及 pending 状态。
       onSetEnabled: (pluginId, enabled) => void handleSetEnabled(pluginId, enabled),
       onUpdate: (pluginId) => void handleUpdatePlugin(pluginId),
@@ -408,6 +443,7 @@ export function PluginStorePage({
       handleUpdatePlugin,
       openDetail,
       operationId,
+      requestCatalogRemoval,
       togglingPluginId,
       uninstall.requestUninstall,
     ],
@@ -500,7 +536,7 @@ export function PluginStorePage({
         </div>
       ) : null}
 
-      {error && !addSourceOpen ? (
+      {error && !addSourceOpen && !currentRemoval ? (
         <div
           className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
           data-testid="plugin-store-error"
@@ -608,6 +644,15 @@ export function PluginStorePage({
         onCancel={uninstall.cancelUninstall}
         onConfirm={() => void uninstall.confirmUninstall()}
       />
+      {currentRemoval ? (
+        <PluginCatalogRemoveDialog
+          pluginName={resolveItemDisplayName(currentRemoval.item, locale)}
+          pending={operationId !== null}
+          error={currentRemoval.error}
+          onCancel={() => setPendingRemoval(null)}
+          onConfirm={() => void confirmCatalogRemoval()}
+        />
+      ) : null}
       <PluginStoreSourcesDialog
         open={sourcesOpen}
         onOpenChange={setSourcesOpen}

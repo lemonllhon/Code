@@ -218,10 +218,30 @@ export async function updateMarketplace(input: {
 
 export async function removeMarketplace(input: {
   marketplace: string;
+  pluginName?: string;
   storageRoot: string;
 }): Promise<void> {
-  const known = loadKnownMarketplacesSync(input.storageRoot).filter(
-    (record) => record.id !== input.marketplace,
-  );
+  const known = loadKnownMarketplacesSync(input.storageRoot);
+  if (input.pluginName === undefined) {
+    await writeKnownMarketplaces(
+      input.storageRoot,
+      known.filter((record) => record.id !== input.marketplace),
+    );
+    return;
+  }
+
+  const record = known.find((item) => item.id === input.marketplace);
+  if (isOfficialMarketplaceId(input.marketplace) || record?.source.source === "builtin") {
+    throw new Error("Official marketplace plugins cannot be removed from the catalog.");
+  }
+  if (!record) throw new Error(`Marketplace not found: ${input.marketplace}`);
+  const removedNames = record.removedPluginNames ?? [];
+  if (removedNames.includes(input.pluginName)) return;
+  const manifest = loadMarketplaceManifestSync(input.storageRoot, input.marketplace);
+  if (!manifest?.plugins.some((entry) => entry.name === input.pluginName)) {
+    throw new Error(`Plugin not found: ${input.pluginName}@${input.marketplace}`);
+  }
+  // 刷新会重建目录快照。将单项删除写入来源登记，刷新可沿用标记且不会改写上游清单。
+  record.removedPluginNames = [...removedNames, input.pluginName];
   await writeKnownMarketplaces(input.storageRoot, known);
 }

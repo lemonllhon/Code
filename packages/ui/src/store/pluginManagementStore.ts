@@ -63,7 +63,8 @@ export interface PluginManagementState {
   removeMarketplace: (
     marketplace: string,
     pluginService: IPluginManagementService,
-  ) => Promise<void>;
+    pluginName?: string,
+  ) => Promise<boolean>;
   installPlugin: (
     pluginName: string,
     marketplace: string,
@@ -234,18 +235,22 @@ export const usePluginManagementStore = create<PluginManagementState>((set, get)
     return succeeded;
   },
 
-  async removeMarketplace(marketplace, pluginService) {
-    await runWorkspaceOperation(
+  async removeMarketplace(marketplace, pluginService, pluginName) {
+    return runWorkspaceOperation(
       set,
       get,
       pluginService,
-      `marketplace:remove:${marketplace}`,
+      pluginName !== undefined
+        ? `marketplace:remove-plugin:${pluginName}@${marketplace}`
+        : `marketplace:remove:${marketplace}`,
       async (workspace) => {
         await pluginService.removePluginMarketplace({
           ...workspace,
           marketplace,
+          ...(pluginName !== undefined ? { pluginName } : {}),
         });
       },
+      pluginName !== undefined,
     );
   },
 

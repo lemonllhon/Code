@@ -253,6 +253,9 @@ export function isKnownMarketplaceRecord(value: unknown): value is KnownMarketpl
     typeof value.id === "string" &&
     typeof value.name === "string" &&
     typeof value.pluginCount === "number" &&
+    (value.removedPluginNames === undefined ||
+      (Array.isArray(value.removedPluginNames) &&
+        value.removedPluginNames.every((name) => typeof name === "string"))) &&
     isRecord(value.source)
   );
 }

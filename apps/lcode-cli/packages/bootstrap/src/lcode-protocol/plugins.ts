@@ -208,14 +208,15 @@ export async function removePluginMarketplace(
   rawParams: unknown,
 ): Promise<LCodePluginsMarketplaceMutationResult> {
   const params = parseParams(lcodePluginsMarketplaceRemoveParamsSchema, rawParams);
-  const pluginStorageRoot = resolvePluginStorageRoot(params.workspace.workspacePath);
-  await withPluginStorageLock(pluginStorageRoot, async () =>
-    removeLCodePluginMarketplace({
-      logger: context.logger,
-      marketplace: params.marketplace,
-      workingDirectory: params.workspace.workspacePath,
-    }),
-  );
+  await removeLCodePluginMarketplace({
+    ...(params.pluginName !== undefined
+      ? { configResult: createPluginConfigView(context, params.workspace.workspacePath, "user") }
+      : {}),
+    logger: context.logger,
+    marketplace: params.marketplace,
+    pluginName: params.pluginName,
+    workingDirectory: params.workspace.workspacePath,
+  });
   return { diagnostics: [] };
 }
 

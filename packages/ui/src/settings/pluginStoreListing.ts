@@ -82,6 +82,17 @@ export function canUninstallPluginItem(
   return Boolean(item && !item.restorable && item.info?.source !== "official");
 }
 
+export function canRemovePluginCatalogItem(item: StorePluginItem): boolean {
+  // 卸载只清理安装记录，个人目录还能提供安装，因此按目录条目判断能否删除。
+  return (
+    item.summary !== undefined &&
+    !item.installed &&
+    !item.restorable &&
+    item.info?.source !== "official" &&
+    !isPublicStoreMarketplaceId(item.marketplace)
+  );
+}
+
 export function isPluginUpdatePending(
   updateStatus: PluginUpdateStatus | undefined,
 ): updateStatus is Exclude<PluginUpdateStatus, "none"> {
