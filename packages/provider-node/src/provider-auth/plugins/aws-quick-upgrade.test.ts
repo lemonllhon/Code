@@ -8,6 +8,33 @@ import { PLUGIN_WORKER_SOURCE } from "./worker-source.js";
 import { quickGrant } from "./aws-quick-session.mjs";
 import { fixtureSession } from "./aws-quick-test-support.js";
 
+test("Quick keeps a fragmented literal close tag and escaped quote inside tool arguments", async (t) => {
+  const args = { path: 'notes "quoted" \\ </tool_call> <tool_call> 中文' };
+  const wire = `before <tool_call>${JSON.stringify({ name: "read_fixture", arguments: args })}</tool_call> after`;
+  const f = await quickFixture(t, {
+    reply: () => [
+      ...Array.from(wire, (delta) => ({ type: "text_delta", payload: { delta } })),
+      { type: "message_complete" },
+    ],
+  });
+  const tools = [
+    { type: "function", function: { name: "read_fixture", parameters: { type: "object" } } },
+  ];
+  const response = await f.driver.fetch(
+    f.request([{ role: "user", content: "fixture" }], { tools }),
+    f.context,
+  );
+  assert.equal(response.status, 200, await response.clone().text());
+  const result = ((await response.json()) as QuickReply).choices[0]!;
+  assert.equal(result.finish_reason, "tool_calls");
+  assert.equal(result.message.content, "before  after");
+  assert.deepEqual(
+    result.message.tool_calls?.map((call) => JSON.parse(call.function.arguments)),
+    [args],
+  );
+  assert.equal(f.turns.length, 1);
+});
+
 test("Quick structured quota exhaustion is 429 without a second model dispatch", async (t) => {
   const f = await quickFixture(t, {
     reply: () => [

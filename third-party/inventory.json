@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "inputHashEncoding": "UTF-8 with CRLF normalized to LF; notice and source snapshot hashes remain byte-exact",
   "scope": "Production dependency union across current workspace projects, copied source/assets, native search tools and the bundled mise backend; not a per-installer SBOM or a certification of all licensing obligations.",
-  "noticesSha256": "5f5613e86833f90911db48613800a3b6d884086d96336c07e63843ebfab3142b",
+  "noticesSha256": "768321a9f9156e30f1ae10c6668a4c2600f90b0600d3ac3afffe31dfb64816ca",
   "inputs": {
     ".agents/skills/agent-browser/references/authentication.md": "03776b640f377e030c419aa5ad53ec4de5babe69dc37b495d432cd318727ca03",
     ".agents/skills/agent-browser/references/commands.md": "532584b4c03bdbd47acde121edadbffd83a8f3a020f7750f923c6dd789302604",
@@ -1512,10 +1512,11 @@
     "packages/provider-node/src/provider-auth/plugins/factory-import.mjs": "5c9ed1cce9ab4e3538b21996e7d17df002964e3bacc64ba868f01153f564652d",
     "packages/provider-node/src/provider-auth/plugins/method-details.mjs": "56c4a632dd4cd568ded76418f356b630ed141492821d2cd0d1531edabb1eff36",
     "packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs": "7c875de9387c612ba1e278ed84a65538e16149ad56adff896fcafd0f3dde841e",
-    "packages/provider-node/src/provider-auth/plugins/vendor-aws-quick-patch.mjs": "19ec068c9910ade92454145aa5eaabfebf25e796cccf7a21f21bd51fa249d5c8",
+    "packages/provider-node/src/provider-auth/plugins/vendor-agy-prompt-patch.mjs": "ace0fb65993bcec966e2d13dacda4a43dd8de88113b650bd6df6f4ece9eb661f",
+    "packages/provider-node/src/provider-auth/plugins/vendor-aws-quick-patch.mjs": "cf36b28cbac65082a9f446b2fa9d904e04a88a5e509d45b7e7ac7630ee86892f",
     "packages/provider-node/src/provider-auth/plugins/vendor-backports-20261022.test.mjs": "3303c330466673eca54fca8ac086ee879e54ba8fba740f11931763d3b831428e",
     "packages/provider-node/src/provider-auth/plugins/vendor-cache-usage-patch.mjs": "2bfa515697dbf24194b124724eaee0863c4c36dca426ed36bd6636d123854c3f",
-    "packages/provider-node/src/provider-auth/plugins/vendor-compatibility-patch.mjs": "92d6fb8ce6e9202842e811cf02418c74e1e50ac876955fed76dbf88e4b929d36",
+    "packages/provider-node/src/provider-auth/plugins/vendor-compatibility-patch.mjs": "1df8424a262e4af18fa147f473aada15315ef1f89c16b717ab3ec410dc9567c2",
     "packages/provider-node/src/provider-auth/plugins/vendor-current-provider-patch.mjs": "f5e4aff5bcace5a73e6d8d49d6280070934f7a41c8f731cf331e78aeb90ddbfd",
     "packages/provider-node/src/provider-auth/plugins/vendor-devin-empty-patch.mjs": "6d7377e4bb929c47d49f331126017b00f8e0b96ecdc392d483b7ca5c96eae77e",
     "packages/provider-node/src/provider-auth/plugins/vendor-devin-images-patch.mjs": "785df4afc54a923a7fece9ef3d5ece8de3b4743a60fe3bb94a0147c6c7c21e1a",
@@ -1527,7 +1528,7 @@
     "packages/provider-node/src/provider-auth/plugins/vendor-qoder-session-patch.mjs": "58d450720e488dd7cf244a652cb2f6a9e81401b525e4427e6fac76de16103386",
     "packages/provider-node/src/provider-auth/plugins/vendor-stream-followup.test.mjs": "50b901d64cfd53a4d149c875b65235b5ba86de8dbf1a119b2d747363a78cf3c3",
     "packages/provider-node/src/provider-auth/plugins/vendor-zed-organization-patch.mjs": "4d1a276d9b59fe872a20cc1fe9cd9446f842819252b5063df0d3b9a28b755af4",
-    "packages/provider-node/src/provider-auth/plugins/worker-source.ts": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786",
+    "packages/provider-node/src/provider-auth/plugins/worker-source.ts": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1",
     "packages/provider-node/src/provider-auth/plugins/zcode-local.mjs": "e036a86ddc1322cc155a3275d32e549c52b045417335f24e7a257f49ab375282",
     "packages/provider-node/src/provider-auth/vendor/agy-cli/account.mjs.source": "9c527d3633776a8d1408fb4d682e8ba4dba67fcc9cd329df684d0f75c088c36a",
     "packages/provider-node/src/provider-auth/vendor/agy-cli/array-items.mjs.source": "3011ff536942008a83c290c33cda9f9fcb18c2db90cb7de810d7bd816e0aa563",
@@ -2910,7 +2911,7 @@
     "scripts/license-texts/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "scripts/native-search-tools-config.mjs": "a060f816ae023eab43a0409a8a81f20582a4ad101e391ae948ffb44956ede05e",
     "scripts/remote-native-search-tools-config.mjs": "95a525ddbaf4aeddb8ff03d841a86fad42af82c7a02a16afd6caba1171cd854a",
-    "third-party/copied-components.json": "911a522ed3a9dbea3fc8a359f5313cd3a1066478c4e313556d93820d09c711d2",
+    "third-party/copied-components.json": "a9e7eada7cd4a7e75e77745de74838a9ba8786747e267fe22a699558d7e2d12b",
     "third-party/embedded-components.json": "9586ccca15897f56d4ca1d703dffe9e02880fedd766c1dff93f7ac1f52ea891a",
     "third-party/mise/LICENSE.txt": "4d22d6f9222adef0a45ef895bfdd6f71d6394b1784b1001a4bebb4298b8ddc69",
     "third-party/mise/sources.json": "b3e76df4dc8fa47b7324745c7bf740ffe8808f1baba793dfb1518aad3d50b074",
@@ -30902,7 +30903,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -31224,7 +31225,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -31253,7 +31254,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -31276,7 +31277,7 @@
       "files": [
         {
           "file": "packages/provider-node/src/provider-auth/plugins/vendor-compatibility-patch.mjs",
-          "sha256": "92d6fb8ce6e9202842e811cf02418c74e1e50ac876955fed76dbf88e4b929d36"
+          "sha256": "1df8424a262e4af18fa147f473aada15315ef1f89c16b717ab3ec410dc9567c2"
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/vendor-devin-images-patch.mjs",
@@ -31288,7 +31289,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -31312,7 +31313,7 @@
       "files": [
         {
           "file": "packages/provider-node/src/provider-auth/plugins/vendor-compatibility-patch.mjs",
-          "sha256": "92d6fb8ce6e9202842e811cf02418c74e1e50ac876955fed76dbf88e4b929d36"
+          "sha256": "1df8424a262e4af18fa147f473aada15315ef1f89c16b717ab3ec410dc9567c2"
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/vendor-qoder-session-patch.mjs",
@@ -31328,7 +31329,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -31605,7 +31606,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/vendor-compatibility-patch.mjs",
-          "sha256": "92d6fb8ce6e9202842e811cf02418c74e1e50ac876955fed76dbf88e4b929d36"
+          "sha256": "1df8424a262e4af18fa147f473aada15315ef1f89c16b717ab3ec410dc9567c2"
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/vendor-followup.test.mjs",
@@ -31617,7 +31618,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -31647,7 +31648,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -31677,7 +31678,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -31711,7 +31712,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -31741,7 +31742,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -31771,7 +31772,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -31946,7 +31947,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -32015,7 +32016,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -32141,7 +32142,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -32625,7 +32626,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -32962,7 +32963,7 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -32999,7 +33000,7 @@
         "packages/provider-node/src/provider-auth/plugins/vendor-aws-quick-patch.mjs",
         "packages/provider-node/src/provider-auth/plugins/worker-source.ts"
       ],
-      "provenance": "Pinned magpie-aws-quick 0.1.4 runtime module closure at original Git bytes and per-file SHA-256 in vendor/manifest.json. LCode retains the MIT notice; adapts OAuth to Host-owned grants without community credential files; uses exact, Host-scoped in-memory thread matching; disables fuzzy/session-only continuation, hidden re-prompts and silent context truncation; preserves declared tools and usage; supplies Host proxy/CA WebSocket transport and asynchronous desktop import through the original child-process owner. No upstream standalone gateway, installation or credential write-back is enabled. Upgraded to 0.1.7 with strict native client-tool salvage, stable Host account device identifiers and bounded early headers; no markmini HTTP/Cookie code copied.",
+      "provenance": "Pinned magpie-aws-quick 0.1.4 runtime module closure at original Git bytes and per-file SHA-256 in vendor/manifest.json. LCode retains the MIT notice; adapts OAuth to Host-owned grants without community credential files; uses exact, Host-scoped in-memory thread matching; disables fuzzy/session-only continuation, hidden re-prompts and silent context truncation; preserves declared tools and usage; supplies Host proxy/CA WebSocket transport and asynchronous desktop import through the original child-process owner. No upstream standalone gateway, installation or credential write-back is enabled. Upgraded to 0.1.7 with strict native client-tool salvage, stable Host account device identifiers and bounded early headers; no markmini HTTP/Cookie code copied. The 2026-11-27 follow-up adapts the string-aware tool delimiter from httpdone commit bb88386a8a9d96d29f09d254587c098b2f027d1d in the Worker build copy.",
       "scope": "Amazon Quick OAuth and bidirectional WebSocket provider adaptation; no ACP claim, upstream agent runtime or second credential owner.",
       "license": "MIT",
       "files": [
@@ -33065,11 +33066,11 @@
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/vendor-aws-quick-patch.mjs",
-          "sha256": "19ec068c9910ade92454145aa5eaabfebf25e796cccf7a21f21bd51fa249d5c8"
+          "sha256": "cf36b28cbac65082a9f446b2fa9d904e04a88a5e509d45b7e7ac7630ee86892f"
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },
@@ -33173,10 +33174,11 @@
         "packages/provider-node/src/provider-auth/vendor/workbuddy",
         "packages/provider-node/src/provider-auth/vendor/zcode",
         "packages/provider-node/src/provider-auth/plugins/vendor-agy-patch.mjs",
+        "packages/provider-node/src/provider-auth/plugins/vendor-agy-prompt-patch.mjs",
         "packages/provider-node/src/provider-auth/plugins/agy-cli-install.mjs",
         "packages/provider-node/src/provider-auth/plugins/worker-source.ts"
       ],
-      "provenance": "Reviewed through plugins 18fa1467fe50d760133bc0955f3ff3dbec735688. agy-cli 0.1.95 is pinned to c18d87f7439cb9a62bbd93e338e7d06c428c1ade, Factory 0.1.49 to ec1c675f72f885f99248e64fc731be52c420146a, and Kiro 0.1.41, Trae 0.2.48, WorkBuddy 0.2.37 and ZCode 0.1.69 to the review target. All exact original bytes, dependencies, per-file hashes and remaining package pins are in vendor/manifest.json. agy-cli LICENSE and NOTICE.md retain its additional upstream notices. LCode's managed installer retains official manifest, SHA-512 and fixed archive-member rules with asynchronous IO, bounded resources, cancellation and serialized publication. Build-copy adaptations disable upstream installation hooks, background CLI updates, identity cloaking and hidden re-prompts; preserve finite Kiro bonus constraints, Trae enterprise billing and ZCode recheck effects. Host identity and complete session-key hashing are independent integration work.",
+      "provenance": "Reviewed through plugins 18fa1467fe50d760133bc0955f3ff3dbec735688. agy-cli 0.1.95 is pinned to c18d87f7439cb9a62bbd93e338e7d06c428c1ade, Factory 0.1.49 to ec1c675f72f885f99248e64fc731be52c420146a, and Kiro 0.1.41, Trae 0.2.48, WorkBuddy 0.2.37 and ZCode 0.1.69 to the review target. All exact original bytes, dependencies, per-file hashes and remaining package pins are in vendor/manifest.json. agy-cli LICENSE and NOTICE.md retain its additional upstream notices. LCode's managed installer retains official manifest, SHA-512 and fixed archive-member rules with asynchronous IO, bounded resources, cancellation and serialized publication. Build-copy adaptations disable upstream installation hooks, background CLI updates, identity cloaking and hidden re-prompts; preserve finite Kiro bonus constraints, Trae enterprise billing and ZCode recheck effects. Host identity and complete session-key hashing are independent integration work. ACP prompt literal escaping is adapted from plugins cef88244874cb819fb03e2e723bad03daeadd87a with per-turn argument restoration; the source pin remains unchanged.",
       "scope": "OAuth adapters and agy ACP bridge only; no Magpie agent library, cloud tool installation or parallel credential owner.",
       "license": "MIT",
       "files": [
@@ -33301,12 +33303,16 @@
           "sha256": "7c875de9387c612ba1e278ed84a65538e16149ad56adff896fcafd0f3dde841e"
         },
         {
+          "file": "packages/provider-node/src/provider-auth/plugins/vendor-agy-prompt-patch.mjs",
+          "sha256": "ace0fb65993bcec966e2d13dacda4a43dd8de88113b650bd6df6f4ece9eb661f"
+        },
+        {
           "file": "packages/provider-node/src/provider-auth/plugins/agy-cli-install.mjs",
           "sha256": "6c0e492945e19cc641ba3b4ee7e1a6bd5942129a21003a4babe2d8786680011f"
         },
         {
           "file": "packages/provider-node/src/provider-auth/plugins/worker-source.ts",
-          "sha256": "4ce6e89703c0214ef915f812c750209b574f164097f05f23c22bb4b17d012786"
+          "sha256": "5b7ab0a6ffac6c7cb5f523f4d040dd22130b4b88cef87328fc11484b2d834ca1"
         }
       ]
     },

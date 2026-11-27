@@ -3,6 +3,45 @@ import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 /** 社区包保留原字节；账号、派发、取消和内容完整性服从 LCode 的现有 owner。 */
 export function patchAwsQuick(path, source) {
   if (!path.startsWith("aws-quick/")) return source;
+  if (path === "aws-quick/lib/tools.mjs") {
+    // 结束标签也可能是文件正文；跨分片保留 JSON 字符串和转义状态，只在字符串外认边界。
+    source = replacePinned(source, "const CLOSE_RE = /<\\/tool_call>/g\n", "");
+    source = replacePinned(
+      source,
+      "  let blockJson = ''",
+      "  let blockJson = ''\n  let inString = false\n  let escaped = false",
+    );
+    source = replacePinned(
+      source,
+      "        inBlock = true\n        blockJson = ''",
+      "        inBlock = true\n        blockJson = ''\n        inString = false\n        escaped = false",
+    );
+    return replacePinnedRegion(
+      source,
+      "      CLOSE_RE.lastIndex = 0",
+      "      const call = parseCall(blockJson)",
+      String.raw`      let offset = 0
+      for (; offset < buf.length; offset++) {
+        const char = buf[offset]
+        if (inString) {
+          if (escaped) escaped = false
+          else if (char === '\\') escaped = true
+          else if (char === '"') inString = false
+        } else if (char === '<' && (buf.startsWith(CLOSE_TAG, offset) ||
+          (offset + CLOSE_TAG.length > buf.length && CLOSE_TAG.startsWith(buf.slice(offset))))) {
+          break
+        } else if (char === '"') {
+          inString = true
+        }
+      }
+      blockJson += buf.slice(0, offset)
+      buf = buf.slice(offset)
+      if (!buf.startsWith(CLOSE_TAG)) break
+      buf = buf.slice(CLOSE_TAG.length)
+      inBlock = false
+`,
+    );
+  }
   if (path === "aws-quick/lib/wincred.mjs") {
     // PowerShell 5.1 多账号会包装在 value 里。统一边界后仍逐条检查凭据结构。
     source = replacePinned(

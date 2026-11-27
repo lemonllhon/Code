@@ -6,6 +6,7 @@ import { patchOctoberProvider } from "./vendor-oauth-20261030-patch.mjs";
 import { patchNovemberProvider } from "./vendor-november-patch.mjs";
 import { patchZenWorkspace } from "./vendor-zen-workspace-patch.mjs";
 import { patchAgy } from "./vendor-agy-patch.mjs";
+import { patchAgyPrompt } from "./vendor-agy-prompt-patch.mjs";
 import { patchCursorToolContinuation } from "./vendor-cursor-tool-continuation-patch.mjs";
 import { patchAwsQuick } from "./vendor-aws-quick-patch.mjs";
 
@@ -13,7 +14,7 @@ import { patchAwsQuick } from "./vendor-aws-quick-patch.mjs";
 export function applyProviderCompatibility(path, source) {
   source = source.replaceAll("\r\n", "\n");
   if (path.startsWith("aws-quick/")) return patchAwsQuick(path, source);
-  if (path.startsWith("agy-cli/")) return patchAgy(path, source);
+  if (path.startsWith("agy-cli/")) return patchAgyPrompt(path, patchAgy(path, source));
   source = patchCursorToolContinuation(path, source);
   if (path === "dumate/index.mjs") {
     // 原插件的全局 Magpie 快照/同步桌面读取由 LCode 的异步、账号隔离 owner 取代。
