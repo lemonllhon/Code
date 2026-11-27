@@ -78,7 +78,26 @@ test(
           await choose("reasoning", width === 390 ? "Low" : "低");
           await choose("speed", width === 390 ? "Standard" : "标准");
           await choose("approval", width === 390 ? "Ask before changes" : "变更前确认");
-          await choose("execution", width === 390 ? "Source folders" : "源目录");
+          await page.getByTestId("configuration-execution").click();
+          const execution = page.getByTestId("execution-preference-popover");
+          await execution
+            .getByRole("button", {
+              name: width === 390 ? "Fixed location" : "固定一种",
+              exact: true,
+            })
+            .click();
+          await execution
+            .getByRole("combobox", {
+              name: width === 390 ? "Execution location" : "执行位置",
+              exact: true,
+            })
+            .click();
+          await page
+            .getByRole("option", { name: width === 390 ? "Source folders" : "源目录", exact: true })
+            .click();
+          await page.locator('[data-slot="select-content"]').waitFor({ state: "detached" });
+          await page.keyboard.press("Escape");
+          await execution.waitFor({ state: "hidden" });
           await choose("review", width === 390 ? "Off" : "关闭");
           const settings = await page.evaluate(() => window.__remoteSessionConfiguration.settings);
           const entry = Object.values(settings.projectExecutionPreferences)[0];
@@ -86,7 +105,7 @@ test(
           assert.equal(entry.defaultSessionModelSelection.options.reasoningLevel, "low");
           assert.equal(entry.defaultSessionModelSelection.options.speed, "standard");
           assert.equal(entry.defaultSessionApprovalMode, "build");
-          assert.equal(entry.executionMode, "local");
+          assert.deepEqual(entry.executionPreference, { kind: "fixed", mode: "local" });
           assert.equal(entry.gitCommitReviewMode, "off");
           assert.deepEqual(entry.setupCommands, ["fixture-setup"]);
           assert.equal(settings.projectExecutionPreferences["/fixture/repo"], undefined);

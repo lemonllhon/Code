@@ -5626,6 +5626,7 @@ const zhCN: Record<string, string> = {
   "chat.toolbar.thoughtLevel.value.max": "最高",
   "chat.toolbar.thoughtLevel.value.ultra": "极致",
   "chat.toolbar.speed.tooltip": "模型速度",
+  "chat.toolbar.speed.modelDefault": "模型默认",
   "chat.toolbar.speed.standard": "标准",
   "chat.toolbar.speed.fast": "快速",
   "chat.longRunning.expand": "展开长时间运行面板",

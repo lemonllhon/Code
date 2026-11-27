@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir } from "node:fs/promises";
-import { runSessionConfigurationProjectCases } from "./session-configuration-project-cases.mjs";
+import {
+  assertModelDefaultSpeed,
+  runSessionConfigurationProjectCases,
+} from "./session-configuration-project-cases.mjs";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
@@ -313,7 +316,7 @@ test(
           .waitFor();
       },
     );
-    await runSessionConfigurationProjectCases({ t, page, load, probe });
+    await runSessionConfigurationProjectCases({ t, page, load, probe, choose });
     await t.test("model capabilities, keyboard, translations and narrow layouts", async () => {
       for (const english of [false, true]) {
         await page.setViewportSize({ width: 390, height: 1000 });
@@ -329,11 +332,7 @@ test(
         await page.locator('[data-slot="select-content"]').waitFor({ state: "detached" });
         await choose("provider", "API Provider · API");
         await choose("model", "basic-model");
-        assert.equal(await page.getByTestId("configuration-speed").isDisabled(), true);
-        assert.match(
-          await page.getByTestId("configuration-speed").innerText(),
-          english ? /Not supported/ : /不支持/,
-        );
+        await assertModelDefaultSpeed(page, english);
         await page.getByTestId("configuration-reasoning").focus();
         await page.keyboard.press("Enter");
         await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "option");

@@ -1,6 +1,51 @@
 import assert from "node:assert/strict";
 
-export async function runSessionConfigurationProjectCases({ t, page, load, probe }) {
+export async function assertModelDefaultSpeed(page, english) {
+  const speed = page.getByTestId("configuration-speed");
+  const label = english ? "Model default" : "模型默认";
+  assert.equal(await speed.innerText(), label);
+  await speed.click();
+  await page.getByRole("option", { name: label, exact: true }).waitFor();
+  assert.equal(await page.getByRole("option").count(), 1);
+  await page.keyboard.press("Escape");
+  await page.locator('[data-slot="select-content"]').waitFor({ state: "detached" });
+}
+
+export async function runSessionConfigurationProjectCases({ t, page, load, probe, choose }) {
+  await t.test("automatic defaults and inherited projects can select a catalog speed", async () => {
+    await load();
+    const speed = page.getByTestId("configuration-speed");
+    assert.match(await speed.innerText(), /快速/);
+    assert.equal(await page.evaluate(() => window.__sessionConfiguration.calls.length), 0);
+    await choose("project", "Project One");
+    assert.match(await speed.innerText(), /快速/);
+    await choose("speed", "标准");
+    const project = await page.evaluate(() => window.__sessionConfiguration.settings.local);
+    assert.equal(project.defaultSessionModelSelection, undefined);
+    assert.equal(
+      project.projectExecutionPreferences["/fixture/repo"].defaultSessionModelSelection.options
+        .speed,
+      "standard",
+    );
+    await choose("provider", "API Provider · API");
+    await choose("model", "basic-model");
+    await assertModelDefaultSpeed(page, false);
+    assert.equal(
+      await page.evaluate(
+        () =>
+          window.__sessionConfiguration.settings.local.projectExecutionPreferences["/fixture/repo"]
+            .defaultSessionModelSelection.options.speed,
+      ),
+      undefined,
+    );
+    await choose("project", "默认配置");
+    await choose("speed", "标准");
+    const savedGlobal = await page.evaluate(
+      () => window.__sessionConfiguration.settings.local.defaultSessionModelSelection,
+    );
+    assert.equal(savedGlobal.options.speed, "standard");
+    assert.equal(savedGlobal.modelId, "oauth-model");
+  });
   await t.test(
     "real project switches isolate new defaults, text, manual choices and existing sessions",
     async () => {

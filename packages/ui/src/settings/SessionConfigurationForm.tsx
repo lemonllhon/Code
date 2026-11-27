@@ -9,13 +9,19 @@ import {
   type ModelSelection,
   type ProjectExecutionPreference,
 } from "@lcode/shared";
-import { completeNewModelSelection } from "@lcode/provider";
+import { completeNewModelSelection, resolveModelSelectionSpeed } from "@lcode/provider";
 import { useServices } from "@/hooks/useServices.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { useModelSelectionServiceView } from "@/hooks/useModelSelectionView.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
 import { thoughtLevelLabelId } from "@/chat-input-toolbar/thoughtLevelLabels.js";
+import {
+  displayModelSpeeds,
+  MODEL_DEFAULT_SPEED,
+  modelSpeedLabelId,
+} from "@/chat-input-toolbar/modelSpeedOptions.js";
+import { resolveDraftInitialModelSelection } from "@/lib/composerRecent.js";
 import { GlobalExecutionPolicySettings } from "@/worktree/ExecutionPolicySettings.js";
 import { ExecutionPriorityControl } from "@/worktree/ExecutionPriorityControl.js";
 import { SettingsGroupCard, SettingsRow } from "./SettingsPageParts.js";
@@ -98,7 +104,11 @@ export function SessionConfigurationForm({
   const effective = project
     ? resolveSessionDefaults(settings ?? {}, project)
     : { modelSelection: selection ?? undefined };
-  const displayed = selection ?? effective.modelSelection;
+  // 自动/继承没有存储 ModelSelection；按当前 Host 目录预览，显式选档时才保存。
+  const displayed =
+    selection ??
+    effective.modelSelection ??
+    resolveDraftInitialModelSelection(view, null).selection;
   const providers = view?.providers ?? [];
   const provider = providers.find((item) => item.providerId === displayed?.providerId);
   const model = provider?.models.find((item) => item.modelId === displayed?.modelId);
@@ -158,29 +168,26 @@ export function SessionConfigurationForm({
     ...(provider?.models.map((item) => ({ value: item.modelId, label: item.modelId })) ?? []),
   ];
   if (selection && !model) modelOptions.push(missing(selection.modelId));
-  const optionChoices = (key: "reasoningLevel" | "speed") => {
-    const values = model?.config.optionSpecs[key]?.values ?? [];
-    const label = (value: string) => {
-      const labelId =
-        key === "reasoningLevel"
-          ? thoughtLevelLabelId(value)
-          : ["standard", "fast"].includes(value)
-            ? `chat.toolbar.speed.${value}`
-            : undefined;
-      return labelId ? intl.formatMessage({ id: labelId }) : value;
-    };
-    const options: Array<{ value: string; label: string; disabled?: boolean }> = values.map(
-      (value) => ({ value, label: label(value) }),
-    );
-    const selected = displayed?.options?.[key];
-    if (selected && !values.includes(selected)) options.push(missing(selected));
-    if (!options.length) options.push({ value: INHERIT, label: text("unsupported") });
-    else if (!selected)
-      options.unshift({ value: INHERIT, label: text("chooseOption"), disabled: true });
-    return { options, selected: selected ?? INHERIT, supported: values.length > 0 };
+  const optionLabel = (value: string, id?: string) => {
+    return { value, label: id ? intl.formatMessage({ id }) : value };
   };
-  const reasoning = optionChoices("reasoningLevel");
-  const speed = optionChoices("speed");
+  const reasoningValues = model?.config.optionSpecs.reasoningLevel.values ?? [];
+  const reasoningOptions: Array<{ value: string; label: string; disabled?: boolean }> =
+    reasoningValues.map((value) => optionLabel(value, thoughtLevelLabelId(value)));
+  const reasoning = displayed?.options?.reasoningLevel;
+  if (reasoning && !reasoningValues.includes(reasoning)) reasoningOptions.push(missing(reasoning));
+  if (!reasoningOptions.length)
+    reasoningOptions.push({ value: INHERIT, label: text("unsupported") });
+  else if (!reasoning)
+    reasoningOptions.unshift({ value: INHERIT, label: text("chooseOption"), disabled: true });
+  const speedValues = model?.config.optionSpecs.speed?.values ?? [];
+  const speedOptions = displayModelSpeeds(speedValues).map((value) =>
+    optionLabel(value, modelSpeedLabelId(value)),
+  );
+  const speed =
+    view && model && displayed
+      ? resolveModelSelectionSpeed(view, displayed).options?.speed
+      : undefined;
   const policy = project ? resolveProjectExecutionPolicy(settings ?? {}, project) : null;
   const execution = resolveSessionExecutionPreference(settings ?? {}, project);
   const loadError = readError ?? (catalog.state.status === "error" ? catalog.state.error : null);
@@ -221,9 +228,9 @@ export function SessionConfigurationForm({
         <ConfigurationSelect
           id="reasoning"
           label={text("reasoning")}
-          value={reasoning.selected}
-          options={reasoning.options}
-          disabled={disabled || !reasoning.supported}
+          value={reasoning ?? INHERIT}
+          options={reasoningOptions}
+          disabled={disabled || !reasoningValues.length}
           onChange={(value) => selectOption("reasoningLevel", value)}
         />
         <ConfigurationSelect
@@ -248,10 +255,12 @@ export function SessionConfigurationForm({
         <ConfigurationSelect
           id="speed"
           label={text("speed")}
-          value={speed.selected}
-          options={speed.options}
-          disabled={disabled || !speed.supported}
-          onChange={(value) => selectOption("speed", value)}
+          value={speed ?? MODEL_DEFAULT_SPEED}
+          options={speedOptions}
+          disabled={disabled || !model}
+          onChange={(value) => {
+            if (speedValues.includes(value)) selectOption("speed", value);
+          }}
         />
       </SettingsGroupCard>
       <SettingsGroupCard>

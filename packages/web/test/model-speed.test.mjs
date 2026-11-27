@@ -101,7 +101,12 @@ test("会话模型配置：速度菜单、思考滑块与冻结提交", { timeou
             .locator(`[data-speed-options="${noSpeed ? "" : "default,priority"}"]`)
             .waitFor({ state: "attached" });
           if (noSpeed) {
-            assert.equal(await page.getByTestId("chat-model-speed-trigger").count(), 0);
+            const trigger = page.getByTestId("chat-model-speed-trigger");
+            assert.match(await trigger.getAttribute("aria-label"), /模型默认|Model default/);
+            await trigger.click();
+            await page.getByRole("option", { name: /模型默认|Model default/ }).waitFor();
+            assert.equal(await page.getByRole("option").count(), 1);
+            await page.keyboard.press("Escape");
           } else {
             const trigger = page.getByTestId("chat-model-speed-trigger");
             assert.match(await trigger.getAttribute("aria-label"), /快速|Fast/);
@@ -141,10 +146,10 @@ test("会话模型配置：速度菜单、思考滑块与冻结提交", { timeou
           await page
             .locator(`[data-testid="v4-model-config"][data-speed="${expected ?? ""}"]`)
             .waitFor({ state: "attached" });
-          assert.equal(
-            await page.getByTestId("chat-model-speed-trigger").count(),
-            expected ? 1 : 0,
-          );
+          const trigger = page.getByTestId("chat-model-speed-trigger");
+          await trigger.waitFor();
+          if (!expected)
+            assert.match(await trigger.getAttribute("aria-label"), /模型默认|Model default/);
           await page.getByTestId("v4-composer-input").fill("normal default speed");
           await page.waitForFunction(
             () => !document.querySelector('[data-testid="v4-composer-send"]')?.disabled,

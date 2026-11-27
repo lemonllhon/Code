@@ -35,6 +35,8 @@ import { Button } from "@/components/ui/button.js";
 import { ChatContextUsage } from "@/chat-input-toolbar/display.js";
 import { ThoughtLevelCycleControl } from "@/chat-input-toolbar/ThoughtLevelCycleControl.js";
 import { ModelSpeedControl } from "@/chat-input-toolbar/ModelSpeedControl.js";
+import { displayModelSpeeds, MODEL_DEFAULT_SPEED } from "@/chat-input-toolbar/modelSpeedOptions.js";
+import { isGptImageModelId } from "@lcode/shared/model-config";
 import { getNextThoughtLevelValue } from "@/chat-input-toolbar/thoughtLevelOptions.js";
 import type { V4ComposerConfigPicker } from "@/v4/composer/configPickerState.js";
 import { useToolbarShortcutBindings } from "@/v4/composer/toolbarShortcuts.js";
@@ -74,6 +76,7 @@ export { V4ComposerModeSwitch } from "@/v4/composer/V4ComposerModeControls.js";
 
 const V4_COMPOSER_INPUT_SELECTOR = `[data-testid="${TID_V4_COMPOSER_INPUT}"]`;
 const MODEL_SELECTION_LOADING_STATE: ModelSelectionState = { status: "loading" };
+const EMPTY_SPEED_VALUES: readonly string[] = [];
 
 /** 稳定空回调（热键 hook 单实例只处理本组件拥有的选项，其余动作占位）。 */
 function noop(): void {}
@@ -391,13 +394,15 @@ function V4ComposerModelControlsImpl({
     };
   }, [draftModelThoughtOption, effectiveConfig]);
 
-  const speedValues = useMemo(() => {
-    if (!effectiveConfig) return [];
-    const model = modelSelectionView?.providers
-      .find((candidate) => candidate.providerId === effectiveConfig.provider)
-      ?.models.find((candidate) => candidate.modelId === effectiveConfig.model);
-    return model?.config.optionSpecs.speed?.values ?? [];
-  }, [effectiveConfig, modelSelectionView]);
+  const speedTarget =
+    effectiveConfig && !isGptImageModelId(effectiveConfig.model) ? effectiveConfig : null;
+  const speedModel = useMemo(() => {
+    if (!speedTarget) return undefined;
+    return modelSelectionView?.providers
+      .find((candidate) => candidate.providerId === speedTarget.provider)
+      ?.models.find((candidate) => candidate.modelId === speedTarget.model);
+  }, [speedTarget, modelSelectionView]);
+  const speedValues = speedModel?.config.optionSpecs.speed?.values ?? EMPTY_SPEED_VALUES;
   const currentSpeed = useMemo(() => {
     const selection = effectiveConfig?.modelSelection;
     // 显示和提交复用 Registry 的速度解析；不支持时展示正常默认，不能留下隐藏的失效快档。
@@ -631,11 +636,11 @@ function V4ComposerModelControlsImpl({
           restoreFocusSelector={V4_COMPOSER_INPUT_SELECTOR}
         />
       ) : null}
-      {speedValues.length > 0 ? (
+      {speedTarget ? (
         <ModelSpeedControl
-          values={speedValues}
-          value={speedValues.includes(currentSpeed) ? currentSpeed : ""}
-          disabled={disabled || recoveryPending}
+          values={displayModelSpeeds(speedValues)}
+          value={!speedModel ? "" : speedValues.length ? currentSpeed : MODEL_DEFAULT_SPEED}
+          disabled={disabled || recoveryPending || !speedModel}
           open={activeConfigPicker === "speed"}
           onOpenChange={handleSpeedPickerOpenChange}
           onValueChange={handleSpeedValueChange}

@@ -2,6 +2,7 @@ import { GaugeIcon } from "lucide-react";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select.js";
 import type { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { modelSpeedLabelId } from "./modelSpeedOptions.js";
 
 interface ModelSpeedControlProps {
   values: readonly string[];
@@ -30,12 +31,10 @@ export function ModelSpeedControl({
   labelClassName = "hidden @lg/composer:inline",
 }: ModelSpeedControlProps) {
   if (!shouldShowModelSpeedControl(values)) return null;
-  const label = (speed: string) =>
-    speed === "fast" || speed === "priority"
-      ? intl.formatMessage({ id: "chat.toolbar.speed.fast" })
-      : speed === "standard" || speed === "default"
-        ? intl.formatMessage({ id: "chat.toolbar.speed.standard" })
-        : speed;
+  const label = (speed: string) => {
+    const id = modelSpeedLabelId(speed);
+    return id ? intl.formatMessage({ id }) : speed;
+  };
   const title = intl.formatMessage({ id: "chat.toolbar.speed.tooltip" });
 
   return (
