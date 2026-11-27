@@ -8,6 +8,9 @@ import type { ReadFileStateEntry, ReadFileStateMap } from "./types.js";
 
 type ReadFileStatePlatform = NodeJS.Platform;
 
+export const READ_FILE_UNCHANGED_STUB =
+  "Wasted call — file unchanged since your last Read. Refer to that earlier tool_result instead.";
+
 function createReadFileStatePathKey(
   filePath: string,
   platform: ReadFileStatePlatform = currentPlatform,

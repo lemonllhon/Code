@@ -1,6 +1,7 @@
 // Session history hydration rebuilds entries through the existing MessageHistory owner.
 import {
   CapabilityDiscoveryHintSchema,
+  parseCompletedToolPartMetadata,
   selectActiveSessionTranscript,
   type MessagePart,
   type MessageWithParts,
@@ -172,14 +173,29 @@ export async function hydrateMessageHistoryFromSession(input: {
             providerToolName === "ToolSearch"
               ? CapabilityDiscoveryHintSchema.safeParse(part.state.metadata?.capabilityDiscovery)
               : undefined;
+          const metadata = parseCompletedToolPartMetadata(part.state.metadata);
+          const execution = metadata?.execution;
+          const modelResult = metadata?.modelResult;
+          // 老记录只保存了退出码。退出码大于 1 是明确失败，退出码 1 的搜索语义保留原文。
+          const legacyBashError = execution?.cancelled === true || (execution?.exitCode ?? 0) > 1;
+          const isBash = providerToolName === "Bash";
           input.history.addEntries([
-            createRuntimeToolResultEntry(part.callID, providerToolName, content, false, {
-              capabilityDiscovery: hint?.success ? hint.data : undefined,
-              readFileState:
-                providerToolName === "Read"
-                  ? parseReadFileStateMetadata(part.state.metadata)
-                  : undefined,
-            }),
+            createRuntimeToolResultEntry(
+              part.callID,
+              providerToolName,
+              content,
+              modelResult?.isError ?? (isBash && legacyBashError),
+              {
+                capabilityDiscovery: hint?.success ? hint.data : undefined,
+                protectToolResult:
+                  isBash &&
+                  !(modelResult?.bashTerminal ?? (execution?.exitCode === 0 || legacyBashError)),
+                readFileState:
+                  providerToolName === "Read"
+                    ? parseReadFileStateMetadata(part.state.metadata)
+                    : undefined,
+              },
+            ),
           ]);
           continue;
         }

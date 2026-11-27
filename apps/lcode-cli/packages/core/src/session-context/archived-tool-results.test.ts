@@ -81,10 +81,82 @@ test("C03 batch archive retrieval preserves exact CRLF line contents without a m
   assert.equal(result.references?.length, 2);
 });
 
+test("an oversized line supplies an exact Unicode-safe continuation", async () => {
+  const long = "x".repeat(17_000) + "😀proof" + "y".repeat(1_000) + "\r\nlast";
+  const records = [
+    {
+      ...messages[0]!,
+      parts: [
+        {
+          ...messages[0]!.parts[0]!,
+          state: { status: "completed", output: long, input: {}, metadata: {} },
+        },
+      ],
+    },
+  ] as MessageWithParts[];
+  const context = {
+    workspaceRoot: session.directory,
+    abortSignal: new AbortController().signal,
+    sessionStore: { getSession: async () => session, messages: async () => records },
+  } as unknown as ToolExecutionContext;
+  const request = {
+    ...reference,
+    startLine: 1,
+    maxLines: 2,
+    contentHash: toolResultContentHash(long),
+  };
+  async function page(range: typeof request & { startColumn?: number }) {
+    return (await readSessionContextToolEntry.handler(
+      {
+        sessionId: session.id,
+        query: "proof",
+        maxTokens: 12000,
+        toolResults: [range],
+      },
+      context,
+    )) as { content: string; truncated: boolean };
+  }
+  const first = await page(request);
+  const next = /Continue with startLine: (\d+), startColumn: (\d+)/u.exec(first.content);
+  assert.ok(next);
+  assert.equal(first.truncated, true);
+  const second = await page({
+    ...request,
+    startLine: Number(next[1]),
+    startColumn: Number(next[2]),
+  });
+  assert.match(second.content, /😀proof/u);
+  assert.match(second.content, /2\tlast/u);
+  assert.equal(second.truncated, false);
+  const missing = await page({ ...request, startLine: 8 });
+  assert.match(missing.content, /outside/u);
+  const splitCharacter = await page({ ...request, startColumn: 17_002 });
+  assert.match(splitCharacter.content, /splits a Unicode character/u);
+});
+
 test("C04 unknown hashes fail closed instead of returning a different result", async () => {
   const result = await read({ hash: "0".repeat(64) });
   assert.doesNotMatch(result.content, /alpha|beta|gamma/);
   assert.match(result.content, /unavailable/);
+});
+
+test("a later tool part with a reused call ID cannot hide the original archived result", async () => {
+  const recorded = messages[0]!;
+  const another = {
+    ...recorded,
+    info: { ...recorded.info, id: "msg_new" },
+    parts: [
+      {
+        ...recorded.parts[0]!,
+        id: "part_new",
+        messageID: "msg_new",
+        state: { status: "completed", output: "different output", input: {}, metadata: {} },
+      },
+    ],
+  } as MessageWithParts;
+  const result = await read({ records: [...messages, another] });
+  assert.match(result.content, /2\tbeta/u);
+  assert.doesNotMatch(result.content, /different output/u);
 });
 
 test("C08 archived outputs remain workspace scoped", async () => {

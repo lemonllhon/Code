@@ -36,7 +36,7 @@ import {
 import { mainTurnCacheHitAggregateFromMessages } from "./turn-model-step-usage.js";
 import { acquireCheckoutExecutionLease } from "./checkout-execution-lease.js";
 import { prepareTurnProjectContext } from "./turn-project-context.js";
-import { restoreMicrocompactRuntimeEntries } from "../helpers/compact.js";
+import { restoreStoredMicrocompact } from "./microcompact-store.js";
 import {
   syncPersistedSessionTitleForResume,
   extractPersistedEnvInfo,
@@ -207,16 +207,6 @@ export async function resumeFromStore(
   await restoreWorkspaceCheckpointEntries(this, traceContext);
   await restoreWorkspaceFileRewindEntries(this, traceContext);
   const restoredEvents = await this.eventStore.getEvents(this.sessionId);
-  // 原事件已经在恢复链路中读取；重建旧结果引用，避免冷恢复把已清理日志重新灌入工作集。
-  const restoredEntries = this.messageHistory.borrowReadOnlyRuntimeEntries();
-  const microcompactEntries = restoreMicrocompactRuntimeEntries({
-    entries: restoredEntries,
-    events: restoredEvents,
-    sessionId: this.sessionId,
-    readFileState: this.readFileState,
-  });
-  if (microcompactEntries !== restoredEntries)
-    this.messageHistory.replaceMessages(microcompactEntries);
   const restoredModeEvents = restoredEvents.filter(
     (event) =>
       event.type === SessionEventType.SessionCreated ||
@@ -363,15 +353,14 @@ export async function resumeFromStore(
   });
 
   const selection = this.getSessionModelSelection();
-  if (selection && backgroundCompactEligible(this)) {
+  if (selection) {
     // 原因：把本地候选也延后到 timer，会让冷恢复后的立即发送错过已付费摘要。
     // 此处只还原模型句柄和一条本地记录，不调用模型，不等待后台生成。
     try {
-      await restoreReadyBackgroundCompact(
-        this,
-        createRuntimeModel(this, { selection }),
-        traceContext,
-      );
+      const model = createRuntimeModel(this, { selection });
+      await restoreStoredMicrocompact(this, model);
+      if (backgroundCompactEligible(this))
+        await restoreReadyBackgroundCompact(this, model, traceContext);
     } catch {
       this.logger?.warn("Background compact restore failed", {
         event: "compact.background.failed",

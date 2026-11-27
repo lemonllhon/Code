@@ -55,6 +55,9 @@ export async function persistModelStepToolResults(
     assertTurnRequestBranch(this, state.turnRequestState);
     const content = stringifyToolResultOutput(result);
     const isError = isErrorForToolResult(result);
+    const completedMetadata = result.success
+      ? completedToolPartMetadata(result, isError)
+      : undefined;
     const projectedResultToolName = projectToolNameForNonEmptyBoundary(result.toolName);
     const persisted = toolParts.get(result.toolCallId);
     if (persisted) {
@@ -88,7 +91,7 @@ export async function persistModelStepToolResults(
                 output: content,
                 title: projectedResultToolName.toolName,
                 metadata: {
-                  ...completedToolPartMetadata(result),
+                  ...completedMetadata,
                   ...(mediaPersistence
                     ? { modelContentLayout: mediaPersistence.modelContentLayout }
                     : {}),
@@ -156,6 +159,7 @@ export async function persistModelStepToolResults(
               ? result.capabilityDiscovery
               : undefined,
           readFileState: result.readFileStateMetadata,
+          protectToolResult: !persisted || completedMetadata?.modelResult?.bashTerminal === false,
         },
       ),
     ]);

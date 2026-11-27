@@ -6,6 +6,7 @@ import {
 import { BashOutputSchema } from "@lcode/contracts";
 import { createMcpToolDisplay } from "../../tool/executor/result-display.js";
 import { bashExecutionStatus } from "../../tool/handlers/bash-execution-status.js";
+import { isErrorForToolResult } from "../helpers/tool-result.js";
 
 export function mcpToolPartMetadata(
   presentation: { serverName: string; toolName: string; description?: string } | undefined,
@@ -16,7 +17,10 @@ export function mcpToolPartMetadata(
     : undefined;
 }
 
-export function completedToolPartMetadata(result: ToolExecutionResult): CompletedToolPartMetadata {
+export function completedToolPartMetadata(
+  result: ToolExecutionResult,
+  isError = isErrorForToolResult(result),
+): CompletedToolPartMetadata {
   const serialization = result.serialization
     ? {
         truncated: result.serialization.truncated,
@@ -32,6 +36,11 @@ export function completedToolPartMetadata(result: ToolExecutionResult): Complete
   const execution = bash?.success ? bashExecutionStatus(bash.data) : undefined;
   return {
     schemaVersion: COMPLETED_TOOL_PART_METADATA_SCHEMA_VERSION,
+    // handler 正常结束也可能返回命令错误或后台任务，冷恢复不能仅凭 part.completed 判断。
+    modelResult: {
+      isError,
+      ...(bash ? { bashTerminal: execution?.exitCode != null && !bash.data?.signal } : {}),
+    },
     ...(execution ? { execution } : {}),
     ...(result.display ? { display: result.display } : {}),
     ...(serialization ? { serialization } : {}),

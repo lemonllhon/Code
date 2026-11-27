@@ -82,6 +82,8 @@ nodes:
         symbol: HISTORICAL_SOURCE_AUTHORITY
       - file: apps/lcode-cli/packages/core/src/runtime/methods/microcompact.ts
         symbol: microcompactIfNeeded
+      - file: apps/lcode-cli/packages/core/src/runtime/methods/microcompact-store.ts
+        symbol: restoreStoredMicrocompact
       - file: apps/lcode-cli/packages/core/src/session-context/archived-tool-results.ts
         symbol: readArchivedToolResults
       - file: apps/lcode-cli/packages/core/src/runtime/methods/compact-active-commit.ts
@@ -118,6 +120,7 @@ nodes:
       - "Provider projection retains assistant prose without editing the prefix when later commentary repeats it. Compact file reminders match visible Read results by range, revision and content."
       - "Recall, summaries and memory review share source authority: repeated assistant commentary is not independent evidence of current facts or another source's contents. Compact preserved users retain real_user provenance across live and cold views."
       - "Archived tool outputs retain persisted originals, workspace/branch scope and exact hashes; batch retrieval does not invoke a summary model."
+      - "Runtime saves compact boundary identities in SessionStore before replacing tool text. Cold recovery matches the branch and original hash; a route without archive access receives the original evidence."
       - "Summary validation and persistence precede canonical replacement. Network-unreachable feedback uses existing projection facts and keeps Runner retry policy."
       - "Cold resume restores one validated local candidate before returning; idle model preparation yields to foreground and never changes accepted history. Safe first sends defer soft-budget summaries even without a candidate."
       - "Model invocation context covers lazy iterator creation and next/return/throw, preserving request auth, admission, retry and trace across native decorators without provider-specific fallback."

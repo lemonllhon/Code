@@ -136,6 +136,7 @@ export function createRuntimeToolResultEntry(
   options?: {
     capabilityDiscovery?: import("@lcode/contracts").CapabilityDiscoveryHint;
     readFileState?: PersistedReadFileStateMetadata;
+    protectToolResult?: boolean;
   },
 ): RuntimeMessageMessageEntry {
   const capabilityDiscovery = options?.capabilityDiscovery;
@@ -146,6 +147,7 @@ export function createRuntimeToolResultEntry(
       : undefined;
   return {
     ...(readFile ? { readFile } : {}),
+    ...(options?.protectToolResult ? { protectToolResult: true as const } : {}),
     ...(capabilityDiscovery
       ? { metadata: { source: "legacy_synthetic" as const, capabilityDiscovery } }
       : {}),
@@ -167,7 +169,8 @@ function visibleReadFileRange(
   const startLine = state.offset ?? 1;
   // file_unchanged 同样记录读取版本，但它没有正文，不能证明相应行仍在模型窗口里。
   const numbered = addReadLineNumbers({ content: state.content, startLine });
-  if (content !== numbered && !content.endsWith(`\n${numbered}`)) return undefined;
+  // 钩子可以在已发送的 Read 正文后追加独立段落，截断或不完整行仍不能作覆盖证据。
+  if (!`\n${content}\n`.includes(`\n${numbered}\n`)) return undefined;
   return {
     path: state.path,
     startLine,
@@ -205,6 +208,10 @@ export function cloneRuntimeMessageEntry(entry: RuntimeMessageEntry): RuntimeMes
     metadata: cloneRuntimeMessageMetadata(entry.metadata),
     ...(entry.tokens ? { tokens: cloneTokenUsageInfo(entry.tokens) } : {}),
     ...(entry.readFile ? { readFile: entry.readFile } : {}),
+    ...(entry.protectToolResult ? { protectToolResult: true as const } : {}),
+    ...(entry.archivedToolResultHash
+      ? { archivedToolResultHash: entry.archivedToolResultHash }
+      : {}),
     ...(entry.queryScope ? { queryScope: entry.queryScope } : {}),
   };
 }

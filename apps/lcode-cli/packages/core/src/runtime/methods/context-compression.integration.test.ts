@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { SessionEvent } from "../deps.js";
 import { CompactPhase, SessionEventType, createSessionId } from "../deps.js";
 import type { SessionStorePort } from "../deps.js";
 import { createRuntimeToolResultEntry, MessageHistoryImpl } from "../../agent/message-history.js";
@@ -19,7 +18,7 @@ import { microcompactIfNeeded } from "./microcompact.js";
 import type { TurnRequestState } from "./turn-loop-state.js";
 import type { AgentRuntimeControlApi } from "../agent-runtime-control-api.js";
 
-test("C06 microcompact replays only its session's valid boundaries and is idempotent", () => {
+test("C06 microcompact replays only matching originals and is idempotent", () => {
   const history = new MessageHistoryImpl();
   for (let i = 0; i < 9; i++) {
     history.addAssistant("inspect", [{ id: `call-${i}`, name: "Bash", input: {} }]);
@@ -31,34 +30,26 @@ test("C06 microcompact replays only its session's valid boundaries and is idempo
     sessionId: "sess_fixture",
     config: { thresholdTokens: 1 },
   });
-  const event = {
-    type: SessionEventType.MicrocompactBoundary,
-    sessionId: "sess_fixture",
-    payload: { ...live.payload, traceId: "trace", turnId: "turn" },
-  } as SessionEvent;
+  const batches = [live.archived!];
   const restored = restoreMicrocompactRuntimeEntries({
     entries,
     sessionId: "sess_fixture",
-    events: [event],
+    batches,
   });
   assert.deepEqual(restored, live.entries);
   assert.equal(
     restoreMicrocompactRuntimeEntries({
       entries: restored,
       sessionId: "sess_fixture",
-      events: [event],
+      batches,
     }),
     restored,
-  );
-  assert.equal(
-    restoreMicrocompactRuntimeEntries({ entries, sessionId: "sess_other", events: [event] }),
-    entries,
   );
   assert.equal(
     restoreMicrocompactRuntimeEntries({
       entries,
       sessionId: "sess_fixture",
-      events: [{ ...event, payload: {} } as SessionEvent],
+      batches: [live.archived!.map((item) => ({ ...item, contentHash: "0".repeat(64) }))],
     }),
     entries,
   );
@@ -88,12 +79,44 @@ test("C01 a normal short turn adds no compaction model request", async () => {
   }
 });
 
+test("microcompact leaves a short answer inline in the same batch as a large archived log", () => {
+  const history = new MessageHistoryImpl();
+  for (const [id, body] of [
+    ["small", "OK"],
+    ["large", "detailed log\n".repeat(1_000)],
+    ["recent", "done"],
+  ]) {
+    history.addAssistant("Inspect", [{ id: id!, name: "Grep", input: {} }]);
+    history.addToolResult(id!, "Grep", body!, true);
+  }
+  const result = maybeLocalMicrocompactRuntimeEntries({
+    entries: history.toRuntimeEntries(),
+    sessionId: "sess_fixture",
+    config: { thresholdTokens: 1, keepRecentToolResults: 1 },
+  });
+  assert.deepEqual(result.payload?.clearedToolCallIds, ["large"]);
+  assert.equal(
+    result.entries[1]?.kind !== "attachment" && result.entries[1]?.message.content,
+    "OK",
+  );
+});
+
 test("microcompact keeps unavailable archives readable and replays folded Read state on resume", async () => {
+  const storedBatches: NonNullable<
+    ReturnType<typeof maybeLocalMicrocompactRuntimeEntries>["archived"]
+  >[] = [];
   const { runtime, model, storedEvents } = createMockRuntime(
     { compact: { microcompact: { thresholdTokens: 1, keepRecentToolResults: 1 } } },
     undefined,
     createSessionId(),
-    { sessionStore: {} as SessionStorePort },
+    {
+      sessionStore: {
+        saveSessionEntry: async (entry) => {
+          storedBatches.push((entry.data as { archived: (typeof storedBatches)[number] }).archived);
+        },
+        sessionEntries: async () => [],
+      } as SessionStorePort,
+    },
   );
   const read: ReadFileStateEntry = {
     path: "/fixture/code.ts",
@@ -155,12 +178,16 @@ test("microcompact keeps unavailable archives readable and replays folded Read s
     restoreMicrocompactRuntimeEntries({
       entries,
       sessionId: runtime.sessionId,
-      events: storedEvents,
+      batches: storedBatches,
       readFileState: restoredReadState,
     }),
     state.entries,
   );
   assert.deepEqual(restoredReadState.get("read"), runtime.readFileState.get("read"));
+  assert.equal(
+    storedEvents.filter((event) => event.type === SessionEventType.MicrocompactBoundary).length,
+    1,
+  );
   assert.equal(completed.readFile?.revisionId, "rev-a");
 });
 
@@ -224,12 +251,19 @@ test("C01 summary uses existing history without initializing MCP or declaring bu
   assert.equal(requests, 1);
 });
 
-test("C03 microcompact event persistence failure leaves canonical history untouched", async () => {
+test("C03 microcompact persistence failure leaves canonical history untouched and the turn can continue", async () => {
   const { runtime, model } = createMockRuntime(
     { compact: { microcompact: { thresholdTokens: 1 } } },
     undefined,
     createSessionId(),
-    { sessionStore: {} as SessionStorePort },
+    {
+      sessionStore: {
+        saveSessionEntry: async () => {
+          throw new Error("Synthetic persistence failure");
+        },
+        sessionEntries: async () => [],
+      } as SessionStorePort,
+    },
   );
   for (let i = 0; i < 9; i++) {
     runtime.messageHistory.addAssistant("inspect", [{ id: `call-${i}`, name: "Bash", input: {} }]);
@@ -242,19 +276,13 @@ test("C03 microcompact event persistence failure leaves canonical history untouc
     branchGeneration: runtime.branchGeneration,
     outputTokenContinuationCount: 0,
   };
-  runtime.appendEvent = async () => {
-    throw new Error("Synthetic persistence failure");
-  };
-  await assert.rejects(
-    microcompactIfNeeded.call(runtime, runtime.rootTraceContext, [], undefined, {
-      archiveReadAvailable: true,
-      model,
-      modelStepIndex: 1,
-      phase: CompactPhase.MidTurn,
-      turnRequestState: state,
-    }),
-    /persistence failure/,
-  );
+  await microcompactIfNeeded.call(runtime, runtime.rootTraceContext, [], undefined, {
+    archiveReadAvailable: true,
+    model,
+    modelStepIndex: 1,
+    phase: CompactPhase.MidTurn,
+    turnRequestState: state,
+  });
   assert.equal(JSON.stringify(runtime.messageHistory.borrowReadOnlyRuntimeEntries()), before);
   assert.equal(state.entries, entries);
 });

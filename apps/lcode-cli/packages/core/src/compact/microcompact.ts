@@ -140,10 +140,10 @@ export function maybeLocalMicrocompactMessages<T extends LocalMicrocompactMessag
       ? input.clearContent(message)
       : buildClearedToolResultContent();
     if (content === undefined) continue;
-    messages[candidate.index] = {
-      ...message,
-      content,
-    };
+    const replacement = { ...message, content };
+    // 大日志的总收益不能掩盖短结果在每个后续请求中的净增长。
+    if (estimateMessageTokens([replacement]) >= estimateMessageTokens([message])) continue;
+    messages[candidate.index] = replacement;
     actuallyCleared.push(candidate);
   }
 

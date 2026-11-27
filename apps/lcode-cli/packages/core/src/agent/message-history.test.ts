@@ -151,3 +151,71 @@ test("hydration retains empty usage anchors and interrupted tool pairing", async
   assert.equal(entries[2]?.message.toolName, "");
   assert.equal(entries[2]?.message.isError, true);
 });
+
+test("hydration restores provider error and protects unfinished and unknown Bash results", async () => {
+  const history = createMessageHistory();
+  const { completedToolPartMetadata } = await import("../runtime/methods/tool-part-metadata.js");
+  const now = new Date(1);
+  const bash = (output: object) =>
+    completedToolPartMetadata({
+      toolCallId: "fixture",
+      toolName: "Bash",
+      durationMs: 0,
+      startedAt: now,
+      completedAt: now,
+      success: true,
+      output: { stdout: "", stderr: "", interrupted: false, ...output },
+    });
+  const cases = [
+    ["failed", bash({ status: "failed", exitCode: 2 })],
+    [
+      "no-match",
+      bash({ status: "failed", exitCode: 1, returnCodeInterpretation: "No matches found" }),
+    ],
+    ["backgrounded", bash({ status: "backgrounded", backgroundTaskId: "fixture-task" })],
+    ["success", bash({ status: "completed", exitCode: 0 })],
+    ["old-fail", { execution: { exitCode: 2, cancelled: false } }],
+    ["old-unknown", { execution: { exitCode: null, cancelled: false } }],
+    ["old-success", { execution: { exitCode: 0, cancelled: false } }],
+  ] as const;
+  const messages = [
+    {
+      info: { id: "bash-message", role: "assistant" },
+      parts: cases.map(([id, metadata]) => ({
+        id,
+        type: "tool",
+        tool: "Bash",
+        callID: id,
+        state: {
+          status: "completed",
+          input: {},
+          output: id,
+          metadata: { schemaVersion: 1, ...metadata },
+        },
+      })),
+    },
+  ] as unknown as MessageWithParts[];
+  await hydrateMessageHistoryFromSession({ history, messages });
+  const tools = history
+    .toRuntimeEntries()
+    .filter((entry) => entry.kind !== "attachment" && entry.message.role === "tool");
+  assert.deepEqual(
+    tools.map(
+      (entry) =>
+        entry.kind !== "attachment" && [
+          entry.message.toolCallId,
+          entry.message.isError,
+          Boolean(entry.protectToolResult),
+        ],
+    ),
+    [
+      ["failed", true, false],
+      ["no-match", false, false],
+      ["backgrounded", false, true],
+      ["success", false, false],
+      ["old-fail", true, false],
+      ["old-unknown", false, true],
+      ["old-success", false, false],
+    ],
+  );
+});

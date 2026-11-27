@@ -52,6 +52,7 @@ import {
 } from "./turn-request-projection.js";
 import { ensureNativeContextCompatible } from "./compact-native-context.js";
 import { activateBackgroundCompact } from "./compact-background.js";
+import { restoreArchiveOriginalsForTurn } from "./microcompact-store.js";
 export { beginTurnModelRequest } from "./turn-request-projection.js";
 
 export async function runRegularTurnLoop(
@@ -244,6 +245,18 @@ export async function compactTurnRequestBeforeModelStep(
       state.turnRequestState.entries,
     );
     if (portable) state.turnRequestState.entries = portable;
+    const requestTools = projectTurnRequestTools(runtime, state);
+    const archiveReadAvailable =
+      state.model.properties.supportsToolCall &&
+      requestTools.some((tool) => tool.name === READ_SESSION_CONTEXT_TOOL_NAME);
+    if (!archiveReadAvailable) {
+      await restoreArchiveOriginalsForTurn(
+        runtime,
+        state.turnRequestState,
+        state.turnTraceContext,
+        state.turnAbortSignal,
+      );
+    }
     const earlyRapidRefill = evaluateRapidRefill(state.compactTracking);
     if (
       await activateBackgroundCompact(
@@ -265,15 +278,12 @@ export async function compactTurnRequestBeforeModelStep(
       recordCompactHistoryRound(state);
       // 新增输入可能很大；使用现成候选后仍需检查当前请求，不能把候选有效误作容量安全。
     }
-    const requestTools = projectTurnRequestTools(runtime, state);
     await runtime.microcompactIfNeeded(
       state.turnTraceContext,
       state.events,
       state.turnAbortSignal,
       {
-        archiveReadAvailable:
-          state.model.properties.supportsToolCall &&
-          requestTools.some((tool) => tool.name === READ_SESSION_CONTEXT_TOOL_NAME),
+        archiveReadAvailable,
         model: state.model,
         modelStepIndex: state.modelStepCount,
         phase: compactPhase,

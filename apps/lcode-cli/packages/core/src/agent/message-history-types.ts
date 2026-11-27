@@ -52,6 +52,9 @@ export interface RuntimeMessageMessageEntry {
   metadata?: RuntimeMessageMetadata;
   /** 已提交 assistant 自己的 provider tokens；不会发送到 provider。 */
   tokens?: TokenUsageInfo;
+  /** 当前结果缺少可归档原文，或 Bash 仍可能需要后续处理。 */
+  protectToolResult?: true;
+  archivedToolResultHash?: string;
   /** 已提交、带正文的 Read 结果范围。正文仍由 message.content 持有。 */
   readFile?: Readonly<{
     path: string;

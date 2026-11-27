@@ -2,6 +2,7 @@ import {
   selectActiveConversationBranch,
   type ReadSessionContextInput,
   type ReadSessionContextOutput,
+  type ToolPart,
 } from "@lcode/contracts";
 import type { ScopedSessionContextSnapshot } from "./read-session-context-snapshot.js";
 import { outputCharBudgetFromMaxTokens } from "./read-session-context.js";
@@ -9,6 +10,7 @@ import { toolResultContentHash } from "../compact/tool-result-reference.js";
 
 const DEFAULT_ARCHIVE_LINES = 2_000;
 const MAX_ARCHIVE_OUTPUT_CHARACTERS = 16_000;
+const ARCHIVE_CONTINUATION_RESERVE = 100;
 
 export function readArchivedToolResults(input: {
   snapshot: ScopedSessionContextSnapshot;
@@ -25,13 +27,17 @@ export function readArchivedToolResults(input: {
   });
   const requested = input.parsed.toolResults ?? [];
   const wanted = new Set(requested.map((item) => item.toolCallId));
-  const parts = new Map(
-    branch
-      .filter((message) => message.info.semantics?.providerVisibility !== "hidden")
-      .flatMap((message) => message.parts)
-      .filter((part) => part.type === "tool" && wanted.has(part.callID))
-      .map((part) => [part.type === "tool" ? part.callID : "", part]),
-  );
+  const parts = new Map<string, ToolPart[]>();
+  for (const message of branch) {
+    if (message.info.semantics?.providerVisibility === "hidden") continue;
+    for (const part of message.parts) {
+      if (part.type !== "tool" || part.state.status !== "completed" || !wanted.has(part.callID))
+        continue;
+      const matches = parts.get(part.callID);
+      if (matches) matches.push(part);
+      else parts.set(part.callID, [part]);
+    }
+  }
   const references: NonNullable<ReadSessionContextOutput["references"]> = [];
   const chunks: string[] = [];
   const budget = Math.min(
@@ -45,29 +51,29 @@ export function readArchivedToolResults(input: {
       truncated = true;
       break;
     }
-    const part = parts.get(reference.toolCallId);
-    if (
-      !part ||
-      part.type !== "tool" ||
-      part.state.status !== "completed" ||
-      toolResultContentHash(part.state.output) !== reference.contentHash
-    ) {
+    // 供应商重用调用 ID 时按原文哈希定位，不能让较新的 part 遮住另一个归档结果。
+    const part = parts
+      .get(reference.toolCallId)
+      ?.find(
+        (candidate) =>
+          candidate.state.status === "completed" &&
+          toolResultContentHash(candidate.state.output) === reference.contentHash,
+      );
+    if (!part || part.state.status !== "completed") {
       const notice = `Tool result ${reference.toolCallId}: unavailable (missing, changed, or outside the active branch).`;
       chunks.push(notice.slice(0, remaining));
       remaining = Math.max(0, remaining - notice.length - 2);
       continue;
     }
-    const lines = part.state.output.split(/\r?\n/);
-    const start = reference.startLine ?? 1;
-    const selected = lines.slice(
-      start - 1,
-      start - 1 + (reference.maxLines ?? DEFAULT_ARCHIVE_LINES),
-    );
-    const heading = `Historical ${part.tool} result ${part.callID}, lines ${start}-${start + selected.length - 1} of ${lines.length}:\n`;
-    const text = heading + selected.map((line, index) => `${start + index}\t${line}`).join("\n");
-    chunks.push(text.slice(0, remaining));
-    truncated ||= text.length > remaining || start + selected.length - 1 < lines.length;
-    remaining = Math.max(0, remaining - text.length - 2);
+    const page = readArchivePage(part.tool, part.state.output, reference, remaining);
+    if (!page.content) {
+      truncated = true;
+      break;
+    }
+    chunks.push(page.content);
+    truncated ||= page.truncated;
+    remaining = Math.max(0, remaining - page.content.length - 2);
+    if (!page.matched) continue;
     references.push({
       messageId: part.messageID,
       partId: part.id,
@@ -87,4 +93,60 @@ export function readArchivedToolResults(input: {
     truncated,
     references,
   };
+}
+
+function readArchivePage(
+  toolName: string,
+  output: string,
+  reference: NonNullable<ReadSessionContextInput["toolResults"]>[number],
+  budget: number,
+): { content: string; truncated: boolean; matched: boolean } {
+  const lines = output.split(/\r?\n/u);
+  const start = reference.startLine ?? 1;
+  let offset = (reference.startColumn ?? 1) - 1;
+  if (
+    start > lines.length ||
+    offset > lines[start - 1]!.length ||
+    isLowSurrogate(lines[start - 1]!, offset)
+  ) {
+    const notice = `Tool result ${reference.toolCallId}: requested archive position is outside the valid range or splits a Unicode character.`;
+    return { content: notice.length <= budget ? notice : "", truncated: false, matched: false };
+  }
+  const end = Math.min(start - 1 + (reference.maxLines ?? DEFAULT_ARCHIVE_LINES), lines.length);
+  const heading = `Historical ${toolName} result ${reference.toolCallId}, starting at line ${start}, column ${offset + 1} of ${lines.length} lines:`;
+  let content = heading;
+  let line = start;
+  for (; line <= end; line++) {
+    const prefix = `\n${line}\t`;
+    const text = lines[line - 1]!;
+    const atLastLine = line === lines.length;
+    const fullLength = content.length + prefix.length + text.length - offset;
+    const available =
+      budget -
+      content.length -
+      prefix.length -
+      (atLastLine && fullLength <= budget ? 0 : ARCHIVE_CONTINUATION_RESERVE);
+    if (available <= 0) break;
+    if (text.length - offset > available) {
+      let next = offset + available;
+      // 按 UTF-16 切片时保留完整代理对，续读位置必须精确指向还未返回的正文。
+      if (isLowSurrogate(text, next)) next--;
+      if (next === offset) break;
+      content += prefix + text.slice(offset, next);
+      offset = next;
+      break;
+    }
+    content += prefix + text.slice(offset);
+    offset = 0;
+  }
+  if (content === heading) return { content: "", truncated: true, matched: false };
+  const truncated = line <= lines.length;
+  if (truncated)
+    content += `\nContinue with startLine: ${line}, startColumn: ${offset + 1} for this reference.`;
+  return { content, truncated, matched: true };
+}
+
+function isLowSurrogate(text: string, index: number): boolean {
+  const code = text.charCodeAt(index);
+  return code >= 0xdc00 && code <= 0xdfff;
 }

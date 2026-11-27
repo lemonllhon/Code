@@ -29,47 +29,55 @@ export function buildPostCompactReadStateReminderEntries(input: {
   const selected: RuntimeMessageEntry[] = [];
   let totalApproxTokens = 0;
   const preserved = collectVisibleReadRanges(input.preservedEntries ?? []);
-  const latestRevisionByPath = new Map<string, string | undefined>();
+  const byPath = new Map<string, ReadFileStateEntry[]>();
   const candidates = Array.from(input.readFileState.values()).sort(
     (left, right) => right.readAt.getTime() - left.readAt.getTime(),
   );
 
   for (const entry of candidates) {
-    if (selected.length >= maxFiles) break;
     const path = normalizeToolPathForComparison(entry.path);
-    if (!latestRevisionByPath.has(path)) latestRevisionByPath.set(path, entry.revisionId);
-    if (
-      entry.needsContentReplay ||
-      (entry.sourceTool !== undefined && entry.sourceTool !== "Read") ||
-      entry.path.replaceAll("\\", "/").includes("/.git/") ||
-      entry.revisionId !== latestRevisionByPath.get(path) ||
-      !entry.content
-    ) {
-      continue;
+    const group = byPath.get(path);
+    if (!group) byPath.set(path, [entry]);
+    else if (entry.revisionId && group[0]!.revisionId === entry.revisionId) group.push(entry);
+  }
+  for (const [path, group] of byPath) {
+    if (selected.length >= maxFiles || totalApproxTokens >= maxTotalApproxTokens) break;
+    const first = group[0]!;
+    if (first.path.replaceAll("\\", "/").includes("/.git/")) continue;
+    const allowance = Math.min(maxFileApproxTokens, maxTotalApproxTokens - totalApproxTokens);
+    const paragraphs: string[] = [];
+    const referenced: ReadRange[] = [];
+    let bodyTokens = 0;
+    // 名额按路径分配。一个文件的多个大范围共用一条引用，其余文件仍可补回正文。
+    for (const entry of group) {
+      if (
+        entry.needsContentReplay ||
+        !entry.content ||
+        (entry.sourceTool && entry.sourceTool !== "Read")
+      )
+        continue;
+      const missing = uncoveredReadRanges(entry, preserved);
+      if (!missing.length) continue;
+      const body = missing
+        .map((range) => formatReadStateProjection(entry.path, range))
+        .join("\n\n");
+      const cost = estimateReminderTokens(body);
+      if (bodyTokens + cost > allowance) {
+        referenced.push(...missing);
+        continue;
+      }
+      paragraphs.push(body);
+      bodyTokens += cost;
+      if (entry.revisionId) addVisibleReadRanges(preserved, path, entry.revisionId, missing);
     }
-
-    const missing = uncoveredReadRanges(entry, preserved);
-    if (!missing.length) continue;
-    const body = missing.map((range) => formatReadStateProjection(entry.path, range)).join("\n\n");
-    const approxTokens = Math.ceil(body.length / ESTIMATED_TOKEN_CHAR_DIVISOR);
-    if (
-      approxTokens > maxFileApproxTokens ||
-      totalApproxTokens + approxTokens > maxTotalApproxTokens
-    ) {
-      selected.push(
-        systemReminderAttachmentEntry(
-          "resume_referenced_session_context",
-          formatCompactFileReference(entry.path, missing),
-        ),
-      );
-      continue;
+    if (referenced.length) {
+      const reference = formatCompactFileReference(first.path, referenced);
+      if (bodyTokens + estimateReminderTokens(reference) <= allowance) paragraphs.push(reference);
     }
-
-    totalApproxTokens += approxTokens;
+    if (!paragraphs.length) continue;
+    const body = paragraphs.join("\n\n");
+    totalApproxTokens += estimateReminderTokens(body);
     selected.push(systemReminderAttachmentEntry("resume_referenced_session_context", body));
-    if (entry.revisionId) {
-      addVisibleReadRanges(preserved, path, entry.revisionId, missing);
-    }
   }
 
   return selected;
@@ -90,17 +98,17 @@ export function markFoldedReadRangesForReplay(
       affected.add(coverageKey(entry.readFile.path, entry.readFile.revisionId));
     }
   }
-  if (!affected.size) return;
-
-  const visible = collectVisibleReadRanges(foldedEntries);
+  let visible: ReturnType<typeof collectVisibleReadRanges> | undefined;
   for (const [key, entry] of readFileState) {
+    const lostOrigin = entry.contentToolCallId && clearedToolCallIds.has(entry.contentToolCallId);
     if (
-      !entry.revisionId ||
       entry.needsContentReplay ||
-      !affected.has(coverageKey(entry.path, entry.revisionId))
+      (!lostOrigin &&
+        !(entry.revisionId && affected.has(coverageKey(entry.path, entry.revisionId))))
     )
       continue;
     // 折叠前后内容可见性变了，沿用已读版本只用于校验，显式 Read 需要重新给出正文。
+    visible ??= collectVisibleReadRanges(foldedEntries);
     if (uncoveredReadRanges(entry, visible).length > 0) {
       readFileState.set(key, { ...entry, needsContentReplay: true });
     }
@@ -208,10 +216,21 @@ function physicalLine(offset: number | undefined): number {
 }
 
 function formatCompactFileReference(path: string, ranges: ReadRange[]): string {
-  const first = ranges[0]!.startLine;
-  const last = ranges.at(-1)!;
-  const end = last.startLine + last.lines.length - 1;
-  return `Previously read ${path} around lines ${first}–${end}. Use Read for the needed current range.`;
+  const merged: { start: number; end: number }[] = [];
+  for (const range of [...ranges].sort((a, b) => a.startLine - b.startLine)) {
+    const end = range.startLine + range.lines.length - 1;
+    const last = merged.at(-1);
+    if (last && range.startLine <= last.end + 1) last.end = Math.max(last.end, end);
+    else merged.push({ start: range.startLine, end });
+  }
+  const lines = merged
+    .map(({ start, end }) => (start === end ? String(start) : `${start}–${end}`))
+    .join(", ");
+  return `Previously read ${path} around lines ${lines}. Use Read for the needed current range.`;
+}
+
+function estimateReminderTokens(content: string): number {
+  return Math.ceil((content.length + 2) / ESTIMATED_TOKEN_CHAR_DIVISOR);
 }
 
 function formatReadStateProjection(path: string, range: ReadRange): string {

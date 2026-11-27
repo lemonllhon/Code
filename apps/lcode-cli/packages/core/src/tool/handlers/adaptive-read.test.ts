@@ -12,10 +12,13 @@ import {
 import type { ToolExecutionContext } from "../types.js";
 import { createReadFileStateMetadata } from "../read-file-state-metadata.js";
 import { readToolEntry } from "./read.js";
+import { createRuntimeToolResultEntry } from "../../agent/message-history.js";
+import { markFoldedReadRangesForReplay } from "../../runtime/helpers/compact-post-reminders.js";
+import { appendHookAdditionalContexts } from "../executor/result-serialization.js";
 
 const ROOT = resolve("adaptive-fixture");
 const FILE = join(ROOT, "component.ts");
-function fixture(content: string) {
+function fixture(content: string, hasRevision = true) {
   const calls: FileSystemReadTextRangeRequest[] = [];
   const revision = { id: "fixture-v1", mtimeMs: 10, sizeBytes: Buffer.byteLength(content) };
   const context = {
@@ -27,7 +30,13 @@ function fixture(content: string) {
     runtimeScope: "main",
     readFileState: new Map(),
     fileSystemPort: {
-      stat: async () => ({ path: FILE, kind: "file", sizeBytes: revision.sizeBytes, revision }),
+      stat: async () => ({
+        path: FILE,
+        kind: "file",
+        sizeBytes: revision.sizeBytes,
+        mtimeMs: revision.mtimeMs,
+        revision: hasRevision ? revision : undefined,
+      }),
       readTextFileRange: async (request: FileSystemReadTextRangeRequest) => {
         calls.push(request);
         if (request.maxBytes !== undefined && revision.sizeBytes > request.maxBytes)
@@ -48,7 +57,7 @@ function fixture(content: string) {
           totalLines: lines.length,
           bytesRead: revision.sizeBytes,
           sizeBytes: revision.sizeBytes,
-          revision,
+          revision: hasRevision ? revision : undefined,
         };
       },
     } as FileSystemPort,
@@ -60,6 +69,50 @@ function fixture(content: string) {
       readToolEntry.handler({ file_path: FILE, ...input }, context) as Promise<ReadTextOutput>,
   };
 }
+
+test("the same explicit Read returns its body after folding with hooks or no revision", async () => {
+  const content = Array.from({ length: 270 }, (_, index) => `export const item${index} = 10;`).join(
+    "\n",
+  );
+  for (const kind of ["normal", "hook", "no-revision"]) {
+    const { context, run, calls } = fixture(content, kind !== "no-revision");
+    const metadata: Parameters<
+      NonNullable<ToolExecutionContext["recordReadFileStateMetadata"]>
+    >[0][] = [];
+    context.recordReadFileStateMetadata = (entry) => metadata.push(entry);
+    const input = { offset: 1, limit: 270 };
+    const first = await run(input);
+    const modelContent = String(readToolEntry.formatModelContent!(first));
+    const final =
+      kind === "hook"
+        ? appendHookAdditionalContexts(
+            {
+              content: modelContent,
+              modelContent,
+              originalBytes: modelContent.length,
+              returnedBytes: modelContent.length,
+              truncated: false,
+              budgetStrategy: "truncate",
+            },
+            ["fixture hook"],
+            readToolEntry,
+          ).modelContent!
+        : modelContent;
+    const result = createRuntimeToolResultEntry(context.toolCallId, "Read", final, false, {
+      readFileState: metadata[0],
+    });
+    assert.equal(Boolean(result.readFile), kind !== "no-revision", kind);
+    assert.equal((await run(input)).type, "file_unchanged", kind);
+    markFoldedReadRangesForReplay(
+      context.readFileState!,
+      [result],
+      [],
+      new Set([context.toolCallId]),
+    );
+    assert.equal((await run(input)).type, "text", kind);
+    assert.equal(calls.length, 2, kind);
+  }
+});
 
 test("adaptive short and 450-line coherent files complete in one call without a 200-line cap", async () => {
   for (const count of [80, 450]) {

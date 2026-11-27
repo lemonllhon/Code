@@ -68,7 +68,50 @@ test("post-compact reminders restore only uncovered lines within the existing bu
   const text = reminders(entries).join("\n");
   assert.match(text, /20\tfirst/);
   assert.doesNotMatch(text, /21\tsecond|22\tthird/);
-  assert.match(reminders(entries, 0).join("\n"), /20.*Read/s);
+  assert.deepEqual(reminders(entries, 0), []);
+});
+
+test("large ranges in one file share its slot and leave room for another file", () => {
+  const readFileState = new Map(
+    Array.from(
+      { length: 5 },
+      (_, index) =>
+        [
+          `range-${index}`,
+          {
+            ...candidate,
+            offset: index * 100 + 1,
+            content: "x".repeat(11_000),
+            readAt: new Date(20 - index),
+          },
+        ] as const,
+    ),
+  );
+  readFileState.set("other", {
+    ...candidate,
+    path: "/fixture/other.ts",
+    content: "required contract",
+  });
+  const entries = buildPostCompactReadStateReminderEntries({
+    readFileState,
+    maxFiles: 2,
+    maxFileApproxTokens: 2_000,
+    maxTotalApproxTokens: 8_000,
+  });
+  assert.equal(entries.length, 2);
+  assert.match(JSON.stringify(entries[0]), /around lines 1, 101, 201, 301, 401/u);
+  assert.match(JSON.stringify(entries[1]), /required contract/u);
+});
+
+test("folded body origin marks a cache entry even without a portable revision", () => {
+  const noRevision = {
+    ...candidate,
+    revisionId: undefined,
+    contentToolCallId: "call-read",
+  };
+  const readFileState = new Map([["range", noRevision]]);
+  markFoldedReadRangesForReplay(readFileState, [], [], new Set(["call-read"]));
+  assert.equal(readFileState.get("range")?.needsContentReplay, true);
 });
 
 test("folded Read ranges keep their edit version but require replay of missing contents", () => {

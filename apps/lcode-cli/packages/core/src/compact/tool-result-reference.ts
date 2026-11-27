@@ -2,6 +2,11 @@ import { createHash } from "node:crypto";
 
 export const ARCHIVED_TOOL_RESULT_PREFIX = "[Archived tool result]";
 
+export interface ArchivedToolResultIdentity {
+  toolCallId: string;
+  contentHash: string;
+}
+
 export function toolResultContentHash(content: string): string {
   return createHash("sha256").update(content, "utf8").digest("hex");
 }

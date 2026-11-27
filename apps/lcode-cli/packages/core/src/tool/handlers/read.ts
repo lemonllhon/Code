@@ -166,6 +166,7 @@ const readHandler: ToolHandler = async (input, context) => {
         path: filePath,
         stat,
         rangeReadRevision,
+        toolCallId: context.toolCallId,
         offset: actualOffset,
         limit: actualLimit,
       },
@@ -243,6 +244,7 @@ function updateReadFileState(
     path: string;
     stat: FileSystemStatResult;
     rangeReadRevision?: FileSystemStatResult["revision"];
+    toolCallId?: string;
     offset?: number;
     limit?: number;
   },
@@ -252,6 +254,7 @@ function updateReadFileState(
   state.set(key, {
     path: input.path,
     content: input.output.content,
+    contentToolCallId: input.toolCallId,
     offset: input.offset,
     limit: input.limit,
     // offset/limit 是 range view，不等价于 partial view。

@@ -57,6 +57,15 @@ export const ReadSessionContextInputSchema = z
             toolCallId: z.string().min(1).max(MAX_ARCHIVED_TOOL_RESULT_ID_CHARACTERS),
             contentHash: z.string().regex(/^[a-f0-9]{64}$/),
             startLine: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+            startColumn: z
+              .number()
+              .int()
+              .positive()
+              .max(Number.MAX_SAFE_INTEGER)
+              .optional()
+              .describe(
+                "One-based UTF-16 column within startLine. Use the continuation position returned by a truncated archived result.",
+              ),
             maxLines: z.number().int().positive().max(MAX_ARCHIVED_TOOL_RESULT_LINES).optional(),
           })
           .strict(),

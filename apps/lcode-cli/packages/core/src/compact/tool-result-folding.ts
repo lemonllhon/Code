@@ -3,6 +3,7 @@ import { structuralSize } from "../context/structural-size.js";
 import type { LocalMicrocompactMessage } from "./microcompact.js";
 import { toolResultFacts } from "./tool-result-facts.js";
 import { isPersistedOutputContent } from "../tool/result-persistence-format.js";
+import { estimateMessageTokens } from "./manual.js";
 
 const MAX_JSON_CHARACTERS = 262_144;
 const MAX_PREVIEW_CHARACTERS = 1_000;
@@ -51,10 +52,17 @@ export function toolResultPreview(content: string, toolName?: string): string {
 export function createArchivedToolResultFolder(
   sessionId: string,
   messages: readonly LocalMicrocompactMessage[],
+  protectedCalls?: ReadonlySet<string>,
 ) {
   let epoch = 0;
   const calls = new Map<string, { input: unknown; name: string; epoch: number }>();
+  const resultIds = new Set<string>();
+  const ambiguousIds = new Set<string>();
   for (const message of messages) {
+    if (message.role === "tool" && message.toolCallId) {
+      if (resultIds.has(message.toolCallId)) ambiguousIds.add(message.toolCallId);
+      resultIds.add(message.toolCallId);
+    }
     if (message.role === "user" || message.isError) epoch++;
     if (message.role !== "assistant") continue;
     if (message.toolCalls?.some((call) => !READ_ONLY_TOOLS.has(call.name))) epoch++;
@@ -73,7 +81,12 @@ export function createArchivedToolResultFolder(
     )
       return undefined;
     // artifact 输出已压成可定位的预览。再折叠一层只会遮住真正原文的入口。
-    if (isPersistedOutputContent(message.content)) return undefined;
+    if (
+      protectedCalls?.has(message.toolCallId) ||
+      ambiguousIds.has(message.toolCallId) ||
+      isPersistedOutputContent(message.content)
+    )
+      return undefined;
     const reference = archivedToolResultReference({
       sessionId,
       toolCallId: message.toolCallId,
@@ -87,7 +100,7 @@ export function createArchivedToolResultFolder(
         ? ((data as Record<string, unknown>).contentHash ??
           (data as Record<string, unknown>).version)
         : undefined;
-    let duplicate: string | undefined;
+    let key: string | undefined;
     if (
       call &&
       call.name === message.toolName &&
@@ -98,11 +111,15 @@ export function createArchivedToolResultFolder(
       if (!size.truncated && size.characters <= MAX_INPUT_CHARACTERS) {
         // Tool inputs are validated JSON. The complete input includes path, member selector and ranges;
         // order differences conservatively miss a duplicate, never merge different scopes.
-        const key = `${call.epoch}:${call.name}:${JSON.stringify(call.input)}:${String(version)}:${toolResultContentHash(message.content)}`;
-        duplicate = exact.get(key);
-        if (!duplicate && exact.size < MAX_INDEX_ENTRIES) exact.set(key, message.toolCallId);
+        key = `${call.epoch}:${call.name}:${JSON.stringify(call.input)}:${String(version)}:${toolResultContentHash(message.content)}`;
       }
     }
-    return `${reference}\n${duplicate ? `Exact duplicate of archived call ${duplicate} in the same input/version scope.` : toolResultPreview(message.content, message.toolName)}`;
+    const duplicate = key ? exact.get(key) : undefined;
+    const content = `${reference}\n${duplicate ? `Exact duplicate of archived call ${duplicate} in the same input/version scope.` : toolResultPreview(message.content, message.toolName)}`;
+    if (estimateMessageTokens([{ ...message, content }]) >= estimateMessageTokens([message]))
+      return undefined;
+    // 只登记真正缩短的结果，恢复同一批边界时才能重建相同的引用关系。
+    if (key && !duplicate && exact.size < MAX_INDEX_ENTRIES) exact.set(key, message.toolCallId);
+    return content;
   };
 }

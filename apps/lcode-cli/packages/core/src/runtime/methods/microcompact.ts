@@ -24,6 +24,7 @@ import {
 import { resolveCompactWorkingBudget } from "../../compact/working-budget.js";
 import { markFoldedReadRangesForReplay } from "../helpers/compact-post-reminders.js";
 import { assertTurnRequestBranch } from "./turn-output-token-continuation.js";
+import { saveMicrocompactBoundary } from "./microcompact-store.js";
 
 export async function microcompactIfNeeded(
   this: AgentRuntimeInternal,
@@ -40,7 +41,12 @@ export async function microcompactIfNeeded(
 ): Promise<void> {
   if (resolveModelCompactConfig(this.config.compact, context.model).enabled === false) return;
   // 没有持久化原文所有者时不能默认清理，避免不可恢复的纯占位符。
-  if (!this.sessionStore || !context.archiveReadAvailable) return;
+  if (
+    !this.sessionStore?.saveSessionEntry ||
+    !this.sessionStore.sessionEntries ||
+    !context.archiveReadAvailable
+  )
+    return;
   throwIfTurnAborted(abortSignal);
 
   const autoConfig: AutoCompactPolicyConfig = {
@@ -63,7 +69,7 @@ export async function microcompactIfNeeded(
     sessionId: this.sessionId,
   });
 
-  if (!result.payload) {
+  if (!result.payload || !result.archived?.length) {
     this.logger?.debug("Microcompact skipped", {
       ...traceContextToLogContext(turnTraceContext),
       event: "compact.micro.skipped",
@@ -85,10 +91,9 @@ export async function microcompactIfNeeded(
   };
   const event = this.createEvent(SessionEventType.MicrocompactBoundary, payload, turnTraceContext);
   assertTurnRequestBranch(this, context.turnRequestState);
-  await this.appendEvent(event, turnTraceContext);
-  throwIfTurnAborted(abortSignal);
+  if (!(await saveMicrocompactBoundary(this, event, result.archived))) return;
   assertTurnRequestBranch(this, context.turnRequestState);
-  // 先确认边界事件落盘，再替换工作集，失败或取消时原历史保持可用。
+  // 已落盘的同分支边界在普通 Stop 时也需提交，否则冷热恢复会得到不同工作集。
   const recordableEntries = filterOutputTokenContinuationEntries(result.entries);
   markFoldedReadRangesForReplay(
     this.readFileState,
@@ -103,7 +108,14 @@ export async function microcompactIfNeeded(
     ),
   );
   context.turnRequestState.entries = result.entries;
-  events.push(event);
+  try {
+    await this.appendEvent(event, turnTraceContext);
+    events.push(event);
+  } catch {
+    this.logger?.warn("Microcompact event publication failed", {
+      event: "compact.micro.publish_failed",
+    });
+  }
 
   this.logger?.info("Microcompact applied", {
     ...traceContextToLogContext(turnTraceContext),
@@ -117,6 +129,7 @@ export async function microcompactIfNeeded(
     tokensSaved: payload.tokensSaved,
     trigger: payload.trigger,
   });
+  throwIfTurnAborted(abortSignal);
 }
 
 function resolveLocalMicrocompactConfig(

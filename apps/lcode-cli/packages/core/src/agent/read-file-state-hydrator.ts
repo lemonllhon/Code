@@ -7,6 +7,7 @@ import {
   createReadFileStateKey,
   invalidateReadFileState,
   normalizeReadFileStateMtimeMs,
+  READ_FILE_UNCHANGED_STUB,
 } from "../tool/read-file-state.js";
 import { parseReadFileStateInvalidation } from "../tool/read-file-state-invalidation.js";
 import type { ReadFileStateMap } from "../tool/types.js";
@@ -118,6 +119,11 @@ function restoreReadToolState(
     revisionId: metadata.revisionId,
     sizeBytes: metadata.sizeBytes,
     sourceTool: metadata.tool,
+    // file_unchanged 沿用上次产生正文的调用身份。
+    contentToolCallId: part.state.output.startsWith(READ_FILE_UNCHANGED_STUB)
+      ? input.readFileState.get(createReadFileStateKey(metadata.path, 1, undefined))
+          ?.contentToolCallId
+      : part.callID,
   });
   return true;
 }
@@ -155,6 +161,7 @@ function setFullReadState(
     revisionId?: string;
     sizeBytes?: number;
     sourceTool?: PersistedReadFileStateTool;
+    contentToolCallId?: string;
   },
 ): void {
   readFileState.set(createReadFileStateKey(filePath, 1, undefined), {
@@ -165,6 +172,7 @@ function setFullReadState(
     isPartialView: metadata.isPartialView ?? false,
     readAt: metadata.readAt,
     sourceTool: metadata.sourceTool,
+    ...(metadata.contentToolCallId ? { contentToolCallId: metadata.contentToolCallId } : {}),
     revisionId: metadata.revisionId,
     mtimeMs: metadata.mtimeMs,
     sizeBytes: metadata.sizeBytes ?? Buffer.byteLength(content, "utf8"),

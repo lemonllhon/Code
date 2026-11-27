@@ -53,7 +53,8 @@ test("exact dedup requires tool, full input, explicit version, content and mutat
   const folder = createArchivedToolResultFolder("fixture", messages);
   const results = messages.filter((m) => m.role === "tool").map(folder);
   assert.match(results[1]!, /Exact duplicate of archived call c0/);
-  for (const index of [0, 2, 3, 4, 5, 6]) assert.doesNotMatch(results[index]!, /Exact duplicate/);
+  for (const index of [0, 2, 3, 4, 5]) assert.doesNotMatch(results[index]!, /Exact duplicate/);
+  assert.equal(results[6], undefined);
   assert.match(results[1]!, /contentHash/);
 });
 

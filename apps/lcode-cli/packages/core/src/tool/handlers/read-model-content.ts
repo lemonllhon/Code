@@ -7,9 +7,7 @@ import {
 } from "@lcode/contracts";
 import { formatReadTextOutput } from "./read-text.js";
 import { formatReadPdfOutput, formatReadPdfPagesOutput } from "./read-pdf.js";
-
-const FILE_UNCHANGED_STUB =
-  "Wasted call — file unchanged since your last Read. Refer to that earlier tool_result instead.";
+import { READ_FILE_UNCHANGED_STUB } from "../read-file-state.js";
 
 export function formatReadModelContent(output: unknown): ModelMessageContent {
   const parsed = ReadOutputSchema.safeParse(output);
@@ -25,7 +23,7 @@ function formatReadOutput(output: ReadOutput): ModelMessageContent {
     case "text":
       return formatReadTextOutput(output);
     case "file_unchanged":
-      return FILE_UNCHANGED_STUB;
+      return READ_FILE_UNCHANGED_STUB;
     case "image":
       return formatReadImageOutput(output);
     case "video":
