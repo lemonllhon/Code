@@ -403,9 +403,11 @@
       "packages/ui/src/assets/provider-icons/model-provider-qoder.svg",
       "packages/ui/src/assets/provider-icons/model-provider-trae.svg",
       "packages/ui/src/assets/provider-icons/model-provider-workbuddy.svg",
-      "packages/ui/src/assets/provider-icons/model-provider-zed.svg"
+      "packages/ui/src/assets/provider-icons/model-provider-zed.svg",
+      "packages/ui/src/assets/provider-icons/model-provider-baidu.svg",
+      "packages/ui/src/assets/provider-icons/model-provider-aws.svg"
     ],
-    "scope": "Thirteen newly copied provider SVG assets only; existing LCode assets and rendering components retain their own provenance.",
+    "scope": "Fifteen provider brand SVG assets.",
     "license": "MIT"
   },
   {
@@ -429,7 +431,9 @@
       "packages/ui/src/assets/provider-icons/model-provider-qoder.svg",
       "packages/ui/src/assets/provider-icons/model-provider-trae.svg",
       "packages/ui/src/assets/provider-icons/model-provider-workbuddy.svg",
-      "packages/ui/src/assets/provider-icons/model-provider-zed.svg"
+      "packages/ui/src/assets/provider-icons/model-provider-zed.svg",
+      "packages/ui/src/assets/provider-icons/model-provider-baidu.svg",
+      "packages/ui/src/assets/provider-icons/model-provider-aws.svg"
     ],
     "scope": "Additional original LobeHub MIT notice retained for the copied icon collection identified by Magpie.",
     "license": "MIT"

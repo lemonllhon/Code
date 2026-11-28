@@ -61,23 +61,25 @@ const recommended = parseModelConfig({
     maxOutputTokens: { max: 8192, map: "{}" },
   },
 });
-const retainedTemplates: Array<readonly [string, ProviderTemplate]> = new URLSearchParams(
-  location.search,
-).has("codingPlanRemoval")
-  ? builtinProviderData.config.providerConfigRules.templateRules
-      .filter((entry) => entry.templateId === "zai-api" || entry.templateId === "bigmodel-api")
-      .map(
-        (entry) =>
-          [
-            entry.templateId,
-            new ProviderTemplate({
-              templateId: entry.templateId,
-              templateNameMap: entry.templateNameMap,
-              config: parseProviderConfig(entry.config),
-            }),
-          ] as const,
-      )
-  : [];
+const fixtureParams = new URLSearchParams(location.search);
+const retainedTemplates = builtinProviderData.config.providerConfigRules.templateRules
+  .filter(
+    ({ templateId }) =>
+      fixtureParams.has("allTemplates") ||
+      (fixtureParams.has("codingPlanRemoval") &&
+        (templateId === "zai-api" || templateId === "bigmodel-api")),
+  )
+  .map(
+    (entry) =>
+      [
+        entry.templateId,
+        new ProviderTemplate({
+          templateId: entry.templateId,
+          templateNameMap: entry.templateNameMap,
+          config: parseProviderConfig(entry.config),
+        }),
+      ] as const,
+  );
 const builtin: ProviderConfigLayerSnapshot = {
   revision: BUILTIN_REVISION,
   providers: ProviderConfigMap.empty(),

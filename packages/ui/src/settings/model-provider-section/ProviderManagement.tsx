@@ -76,7 +76,15 @@ export function ProviderManagement({
       <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-3">
         <div className="sticky top-0 z-10 min-w-0 space-y-2 bg-card pb-2">
           <div className="flex min-w-0 items-center gap-2">
-            <ProviderLogo logo={provider.config.logo} className="size-6" />
+            <ProviderLogo
+              logo={provider.config.logo}
+              channelId={
+                provider.config.access?.type === "oauth-account"
+                  ? provider.config.access.channelId
+                  : undefined
+              }
+              className="size-6"
+            />
             <h2 className="min-w-0 break-words text-ui-lg font-medium">
               {provider.providerName ?? provider.providerId}
             </h2>

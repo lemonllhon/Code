@@ -92,24 +92,22 @@ export function ProviderTemplatePicker({
         </TabsContent>
         <TabsContent value="api">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {groups.flatMap((group) => [
-              group.id === "other" ? (
-                <ProviderTemplateCard
-                  key="custom"
-                  label={intl.formatMessage({
-                    id: "settings.modelProvider.createCustomProvider",
-                  })}
-                  disabled={creating}
-                  testId={testId(TID_MODEL_PROVIDER_TEMPLATE_ITEM, "custom")}
-                  icon={
-                    <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-hover">
-                      <PlusIcon className="size-4" aria-hidden="true" />
-                    </span>
-                  }
-                  onClick={() => void createWithFeedback(() => onCreateCustom(customLabel))}
-                />
-              ) : null,
-              ...group.templates.map((template) => {
+            {/* 自定义创建固定为首项；模板分组只参与其余卡片的排序。 */}
+            <ProviderTemplateCard
+              label={intl.formatMessage({
+                id: "settings.modelProvider.createCustomProvider",
+              })}
+              disabled={creating}
+              testId={testId(TID_MODEL_PROVIDER_TEMPLATE_ITEM, "custom")}
+              icon={
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-hover">
+                  <PlusIcon className="size-4" aria-hidden="true" />
+                </span>
+              }
+              onClick={() => void createWithFeedback(() => onCreateCustom(customLabel))}
+            />
+            {groups.flatMap((group) =>
+              group.templates.map((template) => {
                 const label = resolveProviderTemplateName(template.templateId, template, locale);
                 return (
                   <ProviderTemplateCard
@@ -128,7 +126,7 @@ export function ProviderTemplatePicker({
                   />
                 );
               }),
-            ])}
+            )}
           </div>
         </TabsContent>
       </Tabs>

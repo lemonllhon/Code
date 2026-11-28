@@ -275,6 +275,30 @@
       "sha256": "e9738a231662d93b1aa9cde08698b76162b6d9669a38dd33e2c31398e4df5e86",
       "monochrome": true,
       "normalization": "Byte-for-byte SVG copy; monochrome icons render through CSS mask with the current foreground color, colored icons render unchanged. Retrieved 2026-10-12."
+    },
+    {
+      "brand": "Baidu",
+      "file": "model-provider-baidu.svg",
+      "providerIds": ["dumate"],
+      "sourceUrl": "https://raw.githubusercontent.com/yetone/magpie/93c5d846ca2b05ac8ca961956304104e5d112845/internal/gui/assets/icons/baidu-color.svg",
+      "sourceOwner": "Magpie icon assets (Lobe Icons attribution in docs/reference.md)",
+      "sourceRevision": "93c5d846ca2b05ac8ca961956304104e5d112845",
+      "upstreamPath": "internal/gui/assets/icons/baidu-color.svg",
+      "sha256": "1059750a2069aec6080ff48732931e87a99bd3d22db3e8471cebe255b6014b75",
+      "monochrome": false,
+      "normalization": "Byte-for-byte Baidu brand SVG for the DuMate channel."
+    },
+    {
+      "brand": "AWS",
+      "file": "model-provider-aws.svg",
+      "providerIds": ["aws-quick"],
+      "sourceUrl": "https://raw.githubusercontent.com/yetone/magpie/93c5d846ca2b05ac8ca961956304104e5d112845/internal/gui/assets/icons/aws.svg",
+      "sourceOwner": "Magpie icon assets (Lobe Icons attribution in docs/reference.md)",
+      "sourceRevision": "93c5d846ca2b05ac8ca961956304104e5d112845",
+      "upstreamPath": "internal/gui/assets/icons/aws.svg",
+      "sha256": "f73f2506defea5df3b064bcea998339e183c4f979b2bb4af4fcbf42c29ae151c",
+      "monochrome": true,
+      "normalization": "Byte-for-byte AWS brand SVG for the Amazon Quick channel, rendered as a foreground-color mask."
     }
   ]
 }

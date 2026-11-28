@@ -1,9 +1,9 @@
 import type { ProviderConfigObject } from "@lcode/provider";
-import { PackageIcon } from "lucide-react";
+import { PlugIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { useLCodeStoreWithDefault } from "@/store/StoreProvider.js";
-import { resolveTheme, type ResolvedTheme } from "@/useTheme.js";
+import { resolveTheme } from "@/useTheme.js";
 import alibabaModelStudioLogo from "@/assets/provider-icons/model-provider-alibaba-cloud.png";
 import anthropicLogo from "@/assets/provider-icons/model-provider-anthropic.png";
 import bigModelLogo from "@/assets/provider-icons/logo-bigmodel.svg";
@@ -32,6 +32,8 @@ import qoderLogo from "@/assets/provider-icons/model-provider-qoder.svg";
 import traeLogo from "@/assets/provider-icons/model-provider-trae.svg";
 import workBuddyLogo from "@/assets/provider-icons/model-provider-workbuddy.svg";
 import zedLogo from "@/assets/provider-icons/model-provider-zed.svg";
+import baiduLogo from "@/assets/provider-icons/model-provider-baidu.svg";
+import awsLogo from "@/assets/provider-icons/model-provider-aws.svg";
 
 type ProviderLogoRef = NonNullable<ProviderConfigObject["logo"]>;
 
@@ -70,35 +72,79 @@ const BUILTIN_PROVIDER_LOGO_ASSETS: Readonly<Record<string, BuiltinProviderLogoA
   trae: { light: traeLogo, monochrome: true },
   workbuddy: { light: workBuddyLogo },
   zed: { light: zedLogo, monochrome: true },
+  baidu: { light: baiduLogo },
+  aws: { light: awsLogo, monochrome: true },
 };
 
-function resolveBuiltinProviderLogoAsset(
-  logo: ProviderLogoRef | null | undefined,
-  theme: ResolvedTheme,
-): string | null {
-  if (logo?.type !== "builtin") {
-    return null;
-  }
-  const asset = BUILTIN_PROVIDER_LOGO_ASSETS[logo.key];
-  return asset ? (theme === "dark" ? (asset.dark ?? asset.light) : asset.light) : null;
-}
+// OAuth 账号创建的供应商可能没有配置 logo。添加页和已配置供应商共同使用渠道标识。
+const oauthLogoKeys: Readonly<Record<string, string>> = {
+  bigmodel: "bigmodel",
+  zai: "zai",
+  codex: "openai",
+  "chatgpt-api": "openai",
+  claude: "anthropic",
+  grok: "xai",
+  "minimax-code": "minimax",
+  "minimax-code-global": "minimax",
+  "mimo-app": "xiaomi-mimo",
+  copilot: "copilot",
+  gemini: "gemini-cli",
+  "antigravity-cli": "antigravity",
+  cline: "cline",
+  "commandcode-plan": "commandcode",
+  cursor: "cursor",
+  devin: "devin",
+  dumate: "baidu",
+  "aws-quick": "aws",
+  factory: "factory",
+  kiro: "kiro",
+  qoder: "qoder",
+  "qoder-cn": "qoder",
+  "trae-cn": "trae",
+  "trae-global": "trae",
+  workbuddy: "workbuddy",
+  "workbuddy-ai": "workbuddy",
+  zed: "zed",
+};
 
 export function ProviderLogo({
   logo,
+  channelId,
+  fallbackName,
   className,
 }: {
   logo?: ProviderLogoRef | null;
+  channelId?: string;
+  fallbackName?: string;
   className?: string;
 }) {
   const theme = useLCodeStoreWithDefault((state) => state.theme, "zai-dark");
-  const src = resolveBuiltinProviderLogoAsset(logo, resolveTheme(theme));
+  const key =
+    logo?.type === "builtin" && Object.hasOwn(BUILTIN_PROVIDER_LOGO_ASSETS, logo.key)
+      ? logo.key
+      : channelId && Object.hasOwn(oauthLogoKeys, channelId)
+        ? oauthLogoKeys[channelId]
+        : undefined;
+  const asset = key ? BUILTIN_PROVIDER_LOGO_ASSETS[key] : undefined;
+  const src = resolveTheme(theme) === "dark" ? (asset?.dark ?? asset?.light) : asset?.light;
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   if (!src || failedSrc === src) {
-    return <PackageIcon className={cn("shrink-0", className)} aria-hidden="true" />;
+    return channelId && fallbackName ? (
+      <span
+        className={cn(
+          "flex shrink-0 items-center justify-center rounded-md bg-hover text-ui-sm font-semibold text-foreground-subtle",
+          className,
+        )}
+        aria-hidden="true"
+      >
+        {fallbackName.slice(0, 2).toUpperCase()}
+      </span>
+    ) : (
+      <PlugIcon className={cn("shrink-0", className)} aria-hidden="true" />
+    );
   }
-  const key = logo?.type === "builtin" ? logo.key : undefined;
   // SVG作为img不会继承页面的currentColor；用原始素材的alpha作mask，深浅主题都沿用前景色。
-  if (key && BUILTIN_PROVIDER_LOGO_ASSETS[key]?.monochrome) {
+  if (asset?.monochrome) {
     const maskImage = `url(${JSON.stringify(src)})`;
     return (
       <span
