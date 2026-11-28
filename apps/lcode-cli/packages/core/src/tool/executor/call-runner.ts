@@ -13,12 +13,7 @@ import {
 } from "../input-normalization.js";
 import type { ExecutableToolCall, ToolExecutionResult } from "../types.js";
 import { BackgroundTaskTracker } from "./background-tasks.js";
-import {
-  createErrorResult,
-  createPermissionErrorResult,
-  createToolHandlerFailureError,
-  isToolHandlerFailure,
-} from "./errors.js";
+import { createErrorResult, createPermissionErrorResult } from "./errors.js";
 import { emitToolCallError } from "./events.js";
 import { runPreToolUseHooks } from "./hook-flow.js";
 import { resolveToolPermission } from "./permission-flow.js";
@@ -33,7 +28,7 @@ import {
   errorCategoryForToolError,
 } from "./call-result-policy.js";
 import { executeAdmittedToolHandler } from "./call-handler-execution.js";
-import { sourceInputDiagnostic } from "../source-input-diagnostic.js";
+import { resolveCallInput } from "./call-input-resolution.js";
 import { PROJECT_NATIVE_TOOLS } from "../project-routing.js";
 
 export async function executeToolCall(
@@ -232,57 +227,20 @@ async function executeToolCallImpl(
     return result;
   }
 
-  const toolInputValidation = entry.validateInput?.(executionInput, {
-    runtimeTaskRegistry: deps.runtimeTaskRegistry,
-  });
-  if (toolInputValidation && isToolHandlerFailure(toolInputValidation)) {
-    if (toolInputValidation.sourceInputError) {
-      deps.logger?.debug("Tool source input rejected before execution", {
-        ...traceContextToLogContext(traceContext),
-        event: "tool.input.source_rejected",
-        module: "core.tool.executor",
-        schemaStage: "executor.initial",
-        toolCallId: canonicalToolCall.id,
-        toolName: canonicalToolCall.name,
-        ...sourceInputDiagnostic(entry, toolInputValidation.sourceInputError),
-      });
-    }
-    // tool-specific 语义校验原先只能放在 handler，导致无效调用仍先执行
-    // PreToolUse、权限和 failure hook；语义校验必须在 hook 前结束。
-    const result = createErrorResult(
+  if (entry.validateInput || entry.resolveInput) {
+    const resolution = await resolveCallInput(
+      deps,
+      entry,
       canonicalToolCall,
-      createToolHandlerFailureError(canonicalToolCall, toolInputValidation),
+      executionInput,
+      traceContext,
+      options?.signal,
     );
-    await emitToolCallError(deps, canonicalToolCall.id, traceContext, turnId, result.error);
-    // 工具专属校验以普通失败结果返回，不走 handler 执行的 try/catch 失败收口。
-    // 先发出 ToolCallError 更新工具行，再显式标记遥测失败，避免被记录为 abandoned。
-    telemetry?.finishFailed("validation", "parse", result.error);
-    return result;
-  }
-
-  // 归一化：把模型发出的入参换成「将要发生的执行事实」。位置刻意在 hook **之前**——此后
-  // hook、权限规则、确认窗载荷、prepareApproval 与 handler 读的都是同一份输入，于是
-  // 「策略看得到真正的脚本」「跨版本可见」「确认与执行同字节」三件事一次到位。
-  if (entry.resolveInput) {
-    const workingDirectory = deps.getWorkingDirectory?.();
-    const resolution = await entry.resolveInput(executionInput, {
-      ...(workingDirectory === undefined ? {} : { workingDirectory }),
-      runtimeTaskRegistry: deps.runtimeTaskRegistry,
-      ...(deps.dynamicWorkflowRunPort === undefined
-        ? {}
-        : { dynamicWorkflowRunPort: deps.dynamicWorkflowRunPort }),
-      ...(deps.modelCatalogPort === undefined ? {} : { modelCatalogPort: deps.modelCatalogPort }),
-      sessionId: deps.sessionId,
-    });
-    if (isToolHandlerFailure(resolution)) {
-      // 与 validateInput 同一条生命周期出口：解析不出来是模型该立刻拿回去修的东西，
-      // 不该先弹一次注定失败的确认窗。
-      const result = createErrorResult(
-        canonicalToolCall,
-        createToolHandlerFailureError(canonicalToolCall, resolution),
-      );
+    if ("error" in resolution) {
+      const result = createErrorResult(canonicalToolCall, resolution.error);
       await emitToolCallError(deps, canonicalToolCall.id, traceContext, turnId, result.error);
-      telemetry?.finishFailed("validation", "parse", result.error);
+      if (resolution.category === "cancelled") telemetry?.finishCancelled("abort_signal");
+      else telemetry?.finishFailed("validation", resolution.category, result.error);
       return result;
     }
     executionInput = resolution.input;
@@ -345,6 +303,8 @@ async function executeToolCallImpl(
         createErrorResult(canonicalToolCall, hookInputValidation),
         preToolHookResult.additionalContexts,
       );
+      // Hook 改写后的拒绝也要关闭已调度的工具行，否则 UI 会继续等待执行。
+      await emitToolCallError(deps, canonicalToolCall.id, traceContext, turnId, result.error);
       telemetry?.finishFailed("validation", "parse", result.error);
       return result;
     }

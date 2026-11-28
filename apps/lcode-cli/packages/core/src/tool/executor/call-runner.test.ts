@@ -6,6 +6,7 @@ import { ToolRegistryImpl } from "../registry.js";
 import type { PersistedReadFileStateMetadata } from "../read-file-state-metadata.js";
 import type { ToolEntry } from "../types.js";
 import { createToolExecutor } from "./impl.js";
+import { amendWorkflowToolEntry } from "../handlers/amend-workflow.js";
 import type { ToolExecutorOptions } from "./types.js";
 
 const readMetadata: PersistedReadFileStateMetadata = {
@@ -54,6 +55,86 @@ function executor(entry: Partial<ToolEntry>, options: Partial<ToolExecutorOption
     } as ToolExecutorOptions),
   };
 }
+
+test("a workflow predecessor lookup rejection closes its call without losing a successful sibling", async () => {
+  const registry = new ToolRegistryImpl();
+  registry.register(amendWorkflowToolEntry);
+  let reads = 0;
+  registry.register({
+    metadata: { ...readOnlyToolMetadata, name: "SiblingRead" },
+    inputSchema: { type: "object" },
+    outputSchema: { type: "object" },
+    handler: async () => ({ reads: ++reads }),
+  } as ToolEntry);
+  const setup = executor(
+    {},
+    {
+      registry,
+      dynamicWorkflowRunPort: {
+        getTask: async () => {
+          throw new Error("fixture predecessor lookup failed");
+        },
+      } as unknown as ToolExecutorOptions["dynamicWorkflowRunPort"],
+    },
+  );
+  const results = await setup.executor.executeBatch([
+    { id: "amend", name: "AmendWorkflow", input: { run_id: "run-fixture" } },
+    { id: "read", name: "SiblingRead", input: {} },
+  ]);
+  assert.deepEqual(
+    results.map((r) => [r.toolCallId, r.success]),
+    [
+      ["amend", false],
+      ["read", true],
+    ],
+  );
+  assert.match(results[0]?.error?.message ?? "", /fixture predecessor lookup failed/);
+  assert.equal(reads, 1);
+  assert.equal(
+    setup.events.filter(
+      (e) => e.type === SessionEventType.ToolCallError && e.payload.toolCallId === "amend",
+    ).length,
+    1,
+  );
+  assert.equal(
+    setup.events.filter(
+      (e) => e.type === SessionEventType.ToolCallStarted && e.payload.toolCallId === "amend",
+    ).length,
+    0,
+  );
+});
+
+test("invalid PreToolUse replacement closes the original tool row before execution", async () => {
+  let calls = 0;
+  const setup = executor(
+    {
+      inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+      handler: async () => {
+        calls++;
+        return {};
+      },
+    },
+    {
+      hookRunner: {
+        run: async () => ({ updatedInput: { path: 1 }, additionalContexts: ["fixture hook"] }),
+      } as never,
+    },
+  );
+  const result = await setup.executor.execute({
+    id: "hook-input",
+    name: "TestTool",
+    input: { path: "valid" },
+  });
+  assert.equal(result.success, false);
+  assert.equal(calls, 0);
+  assert.equal(
+    setup.events.filter(
+      (e) => e.type === SessionEventType.ToolCallError && e.payload.toolCallId === "hook-input",
+    ).length,
+    1,
+  );
+  assert.match(String(result.modelContent), /fixture hook/);
+});
 
 test("active cancellation closes once and is logged as cancellation rather than tool failure", async () => {
   const controller = new AbortController();
@@ -256,7 +337,7 @@ test("execution context metadata callbacks update the enclosing result owner", a
     input: {},
   } as never);
   assert.equal(result.success, true);
-  assert.equal(result.readFileStateMetadata, readMetadata);
+  assert.deepEqual(result.readFileStateMetadata, { ...readMetadata, workspaceKey: process.cwd() });
   const terminal = setup.events.find((event) => event.type === SessionEventType.ToolCallResult);
   assert.ok(terminal);
   assert.equal(
