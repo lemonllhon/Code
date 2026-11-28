@@ -1,13 +1,34 @@
+import { once } from "node:events";
 import { constants, createWriteStream } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rm, stat } from "node:fs/promises";
 import { arch, platform, release } from "node:os";
 import { join, posix } from "node:path";
-import { pipeline } from "node:stream/promises";
+import { PassThrough } from "node:stream";
+import { finished, pipeline } from "node:stream/promises";
 import { ZipFile } from "yazl";
 import { redactFeedbackText, LCODE_VERSION, LCODE_COMMIT } from "@lcode/shared";
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+const ZIP_CHUNK_BYTES = 64 * 1024;
+
+async function appendRedactedLog(zip: ZipFile, name: string, data: Buffer, signal: AbortSignal) {
+  signal.throwIfAborted();
+  // yazl 在中央目录写完前会保留每个条目的回调。传入可排空的流，避免回调持有整份 Buffer。
+  const input = new PassThrough();
+  try {
+    zip.addReadStreamLazy(name, (provide) => provide(null, input));
+    for (let offset = 0; offset < data.length; offset += ZIP_CHUNK_BYTES) {
+      if (!input.write(data.subarray(offset, offset + ZIP_CHUNK_BYTES))) {
+        await once(input, "drain", { signal });
+      }
+    }
+    input.end();
+    await finished(input, { cleanup: true, signal });
+  } finally {
+    input.destroy();
+  }
+}
 
 interface FeedbackLogSource {
   directory: string;
@@ -50,7 +71,7 @@ export async function createFeedbackDiagnosticArchive(options: {
   await mkdir(options.outputRootDir, { recursive: true });
   const outputDir = await mkdtemp(join(options.outputRootDir, "archive-"));
   const path = join(outputDir, "lcode-diagnostic-logs.zip");
-  const entries: Array<{ name: string; data: Buffer }> = [];
+  let includedLogFiles = 0;
   const skippedLogFilesByReason: Record<string, number> = {};
   const skipLogFile = (reason: string) => {
     skippedLogFilesByReason[reason] = (skippedLogFilesByReason[reason] ?? 0) + 1;
@@ -58,6 +79,13 @@ export async function createFeedbackDiagnosticArchive(options: {
   let totalBytes = 0;
   let visited = 0;
   const budget = Math.min(options.maxTotalBytes ?? MAX_TOTAL_BYTES, MAX_TOTAL_BYTES);
+  const zip = new ZipFile();
+  const controller = new AbortController();
+  const { signal } = controller;
+  zip.on("error", (error: Error) => controller.abort(error));
+  const writing = pipeline(zip.outputStream, createWriteStream(path, { mode: 0o600 }), { signal });
+  // 输出失败时同时唤醒正在等待 drain 的输入。原错误留给下面的统一清理。
+  void writing.catch((error: unknown) => controller.abort(error));
   try {
     options.onProgress?.({ processedBytes: 0, totalBytes: 0 });
     for (const source of options.sources) {
@@ -68,6 +96,7 @@ export async function createFeedbackDiagnosticArchive(options: {
         if (depth > 4 || visited >= 2000) return;
         const names = await readdir(directory, { withFileTypes: true }).catch(() => []);
         for (const entry of names.sort((a, b) => a.name.localeCompare(b.name))) {
+          signal.throwIfAborted();
           if (++visited > 2000) return;
           if (entry.isSymbolicLink()) continue;
           const absolutePath = join(directory, entry.name);
@@ -144,7 +173,8 @@ export async function createFeedbackDiagnosticArchive(options: {
               skipLogFile("redacted-size-limit");
               continue;
             }
-            entries.push({ name, data });
+            await appendRedactedLog(zip, name, data, signal);
+            includedLogFiles++;
             totalBytes += Math.max(length, data.length);
           } finally {
             await handle.close();
@@ -153,11 +183,7 @@ export async function createFeedbackDiagnosticArchive(options: {
       };
       await walk(root, source.archivePrefix, 0);
     }
-    const zip = new ZipFile();
-    const output = createWriteStream(path, { mode: 0o600 });
-    // pipeline 同时监听 ZIP 和输出错误，失败统一清理本次目录。
-    const writing = pipeline(zip.outputStream, output);
-    for (const entry of entries) zip.addBuffer(entry.data, entry.name);
+    signal.throwIfAborted();
     zip.addBuffer(
       Buffer.from(
         [
@@ -167,7 +193,7 @@ export async function createFeedbackDiagnosticArchive(options: {
           `commit: ${LCODE_COMMIT}`,
           `node: ${process.version}`,
           `os: ${platform()} ${release()} (${arch()})`,
-          `includedLogFiles: ${entries.length}`,
+          `includedLogFiles: ${includedLogFiles}`,
           `skippedLogFiles: ${Object.values(skippedLogFilesByReason).reduce((sum, count) => sum + count, 0)}`,
           `skippedLogFilesByReason: ${JSON.stringify(skippedLogFilesByReason)}`,
           "Scope: diagnostic text log files modified today (local time); credentials and structured payloads redacted.",
@@ -181,7 +207,9 @@ export async function createFeedbackDiagnosticArchive(options: {
     options.onProgress?.({ processedBytes: size, totalBytes: size });
     return { path, size };
   } catch (error) {
+    controller.abort(error);
+    await writing.catch(() => {});
     await rm(outputDir, { recursive: true, force: true });
-    throw error;
+    throw signal.reason;
   }
 }
