@@ -35,3 +35,7 @@
 - 根 `pnpm typecheck`、`pnpm lint` 与 CLI 类型/Lint 通过；架构 violations / baseline / new 均为 0。
 - 生产映射新增 5 行，邻近格式调整净增 3 行，回归净增 29 行；所属 legacy lcode-cli 与构建测试脚本，
   无新增业务状态 owner、依赖边或协议。未生成安装包、未安装、未提交或推送。
+
+## 目录规则契约
+
+CLI 的打包构建显式解析 `@lcode/shared/instruction-file-contract`，供工具暂缓原因与冷恢复共用。公开入口继续由 shared 维护。验收在内存构建中同时检查目录规则、执行策略与隐私子入口。

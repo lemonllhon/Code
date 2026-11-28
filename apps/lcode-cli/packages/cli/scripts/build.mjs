@@ -154,6 +154,11 @@ export const resolveBuildAliases = ({
   ),
   "@lcode/shared-types": resolve(cliDirectory, "../shared-types/dist/index.js"),
   // plugin-host 启动只需这些独立入口，不能经通用 alias 重新求值 shared 总入口。
+  // 目录规则原因由公开子入口共享，不能被根 alias 改写为 index.ts/<子路径>。
+  "@lcode/shared/instruction-file-contract": resolve(
+    rootDirectory,
+    "../../packages/shared/src/instructionFileContract.ts",
+  ),
   "@lcode/shared/runtime-env": resolve(rootDirectory, "../../packages/shared/src/runtimeEnv.ts"),
   "@lcode/shared/mcp": resolve(rootDirectory, "../../packages/shared/src/mcp.ts"),
   "@lcode/shared/runtime-tool-runtime": resolve(

@@ -4,11 +4,11 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { resolveBuildAliases } from "../apps/lcode-cli/packages/cli/scripts/build.mjs";
 
-test("CLI build resolves policy and privacy public subpaths instead of appending to index.ts", async () => {
+test("CLI build resolves policy, privacy and directory instruction public subpaths instead of appending to index.ts", async () => {
   const result = await build({
     stdin: {
       contents:
-        'export { resolveProviderExecutionPolicy } from "@lcode/shared/provider-execution-policy"; export { escapePrivacyLiteral } from "@lcode/shared/privacy-rules";',
+        'export { resolveProviderExecutionPolicy } from "@lcode/shared/provider-execution-policy"; export { escapePrivacyLiteral } from "@lcode/shared/privacy-rules"; export { DIRECTORY_INSTRUCTIONS_DEFERRED } from "@lcode/shared/instruction-file-contract";',
       resolveDir: process.cwd(),
     },
     alias: resolveBuildAliases(),
@@ -20,6 +20,7 @@ test("CLI build resolves policy and privacy public subpaths instead of appending
   const contract = await import(
     `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`
   );
+  assert.equal(contract.DIRECTORY_INSTRUCTIONS_DEFERRED, "directory_instructions_deferred");
   assert.equal(typeof contract.resolveProviderExecutionPolicy, "function");
   assert.equal(contract.escapePrivacyLiteral("a.b"), "a\\.b");
 });
