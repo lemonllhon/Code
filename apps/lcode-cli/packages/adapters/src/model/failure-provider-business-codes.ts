@@ -22,7 +22,7 @@ interface ProviderBusinessCodeMapping {
   retryable: boolean;
 }
 
-const WORKBUDDY_PROVIDER_ID = "oauth:workbuddy-ai";
+const WORKBUDDY_PROVIDER_IDS = new Set(["oauth:workbuddy", "oauth:workbuddy-ai"]);
 const WORKBUDDY_FREQUENCY_LIMIT_CODE = "6004";
 
 const TERMINAL_RATE_LIMIT_MAPPING: ProviderBusinessCodeMapping = {
@@ -368,8 +368,12 @@ export function getProviderBusinessCodeMapping(
       retryReason: ModelRetryReasonValue.NetworkError,
       retryable: false,
     };
-  // 原因：WorkBuddy 6004 是周期限额，现场被通用 429 重试 11 次；仅消费该供应商的结构化业务码。
-  if (providerId === WORKBUDDY_PROVIDER_ID && providerCode === WORKBUDDY_FREQUENCY_LIMIT_CODE)
+  // 两个已注册的 WorkBuddy 渠道共享周期限额码，遗漏任一渠道都会让 6004 进入通用 429 重试。
+  if (
+    providerId &&
+    WORKBUDDY_PROVIDER_IDS.has(providerId) &&
+    providerCode === WORKBUDDY_FREQUENCY_LIMIT_CODE
+  )
     return TERMINAL_RATE_LIMIT_MAPPING;
   if (isContentRefusalCode(providerCode))
     return {

@@ -9,9 +9,14 @@ import { runStreamText } from "./runner-stream.js";
 import { defaultRuntime, type ResolvedAiSdkModel } from "./runner-runtime.js";
 
 for (const mode of ["generate", "stream"] as const)
-  for (const terminal of [false, true]) {
+  for (const { providerId, terminal } of [
+    { providerId: "oauth:workbuddy", terminal: true },
+    { providerId: "oauth:workbuddy-ai", terminal: true },
+    { providerId: "oauth:workbuddy", terminal: false },
+    { providerId: "oauth:workbuddy-ai", terminal: false },
+  ]) {
     test(
-      `${mode}: real HTTP WorkBuddy ${terminal ? "6004 stops after one POST" : "ordinary 429 recovers"}`,
+      `${mode}: real HTTP ${providerId} ${terminal ? "6004 stops after one POST" : "ordinary 429 recovers"}`,
       { timeout: 10_000 },
       async (t) => {
         let posts = 0;
@@ -59,7 +64,7 @@ for (const mode of ["generate", "stream"] as const)
           baseURL: `http://127.0.0.1:${address.port}/v1`,
           apiKey: "fixture",
           fetch: createProviderBusinessErrorFetch({
-            providerId: "oauth:workbuddy-ai",
+            providerId,
             providerKind: "openai-compatible",
             fetch,
           }),
@@ -67,7 +72,7 @@ for (const mode of ["generate", "stream"] as const)
         const resolved = {
           model: provider.chatModel("fixture"),
           modelId: "fixture",
-          providerId: "oauth:workbuddy-ai",
+          providerId,
           providerKind: "openai-compatible",
           properties: {
             contextWindow: 1024,

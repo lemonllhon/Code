@@ -9,7 +9,7 @@
 | privacy recovery budget | 前缀缓存为每份命中文本保存完整投影，累计复制大量未脱敏正文，共用 8 MB 恢复上限                | 使用有界稀疏替换记录保存稳定前缀；旧快照可读，旧完整投影无损压缩，不删除映射、不跨 scope 恢复                                                               |
 | reasoning buffer budget | 缓冲按 20000 个 provider 分片硬停止，与有效输出大小无关                                       | 以 8 MB 编码缓冲为容量边界，分段存储并顺序解码；保留晚到签名、原事件顺序、取消和 iterator 清理                                                              |
 | unknown placeholder     | 历史原始响应缺失，无法确认现场具体 token；源码还存在对还原后明文再次检查前缀的误拒绝分支      | 只校验模型输入的占位符归属，合法已知映射还原出的字面前缀不再次解释；真正未知/畸形工具占位符仍拒绝                                                           |
-| 长周期 429              | 已归一供应商业务码 6004 仍走通用 429，11 次尝试后才结束                                       | 只在已确认 WorkBuddy 身份下把业务码 6004 归为本次请求不可重试；其他供应商同码、普通 429、瞬时过载保持原策略                                                 |
+| 长周期 429              | 已归一供应商业务码 6004 仍走通用 429，11 次尝试后才结束                                       | WorkBuddy 两个已注册渠道 `oauth:workbuddy` 和 `oauth:workbuddy-ai` 的结构化 6004 均在首次响应后结束本次请求；其他供应商同码、普通 429、瞬时过载保持原策略   |
 | MCP isError             | bridge 保留错误文字，但 executor 将返回的 MCP isError 作为 success，持久化/计量也为 completed | 沿原工具结果与序列化通道传播失败标记，保留错误内容、图像与结构化信息，不重复执行工具                                                                        |
 | 失效子会话              | UI 将工作流 actor 的预分配 ID 当成已持久化会话，Promise.all 拒绝导致文件范围整批清空          | Host 从 SessionStore 的 parentID 关系枚举同 workspace identity 的实际执行后代，返回专用 fileScopeSessionIds；UI 不再合并历史投影 ID，不以人工确认绕过完整性 |
 | Git 审核 ZodError       | 现场原响应已轮转，不能确认具体字段                                                            | 补充有界、脱敏的 schema code/path 诊断；未知字段与候选校验保持严格，不增加模型重试                                                                          |
