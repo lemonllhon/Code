@@ -28,7 +28,11 @@ import {
 } from "./scheduler-types.js";
 import { handleSubmitAttempted, handleTurnEnded, type SubmitSeam } from "./scheduler-submit.js";
 import { dispatchAsk, type SchedulerDispatchSeam } from "./scheduler-dispatch.js";
-import { clearActorAdmission, observeActorAdmission } from "./scheduler-admission.js";
+import {
+  abortActorQueues,
+  clearActorAdmission,
+  observeActorAdmission,
+} from "./scheduler-admission.js";
 import type {
   ActorId,
   ActorRef,
@@ -144,14 +148,18 @@ export class AskScheduler {
         return Promise.reject(err);
       }
       const seq = recorded.actorSeq ?? 0;
-      if (recorded.status === "running") {
-        // 崩溃于执行中：按记录的 actorSeq 位置重新 live 派发（hold 规则保证其准入次序）。
-        actor.pendingRecorded.set(seq, () => {
+      actor.pendingRecorded.set(seq, {
+        reject: deferred.reject,
+        admit: () => {
           actor.imported?.reconcileRecorded(
             seq,
             recorded.inputHash,
             this.host.wasLiveBeforeResume(instance),
           );
+          if (recorded.status !== "running") {
+            releaseCachedAsk(this.host, instance, recorded, deferred);
+            return;
+          }
           if (this.host.invalidatesImportedAsk(instance)) actor.imported?.invalidate();
           const controlState = this.host.resumeAskControlState(instance);
           this.admitLive(
@@ -166,39 +174,32 @@ export class AskScheduler {
             controlState?.supplement,
             controlState?.attachments ?? admittedAttachments,
           );
-        });
-      } else {
-        // completed / failed：短路结算，无 driver 调用。
-        actor.pendingRecorded.set(seq, () => {
-          actor.imported?.reconcileRecorded(
-            seq,
-            recorded.inputHash,
-            this.host.wasLiveBeforeResume(instance),
-          );
-          releaseCachedAsk(this.host, instance, recorded, deferred);
-        });
-      }
+        },
+      });
       this.drainAdmission(actor);
       return deferred.promise;
     }
 
     // 未命中（fresh）：注册到 pendingLive，按到达顺序在记录节点排空后准入并分配新的 actorSeq。
     // 分配到 seq 之后先问导入缓存（amend-resume）：命中即 cached settle，不 live。
-    actor.pendingLive.push(() => {
-      const seq = actor.nextAdmitSeq++;
-      if (settleImportedAsk({ instance, actor, seq, hash, deferred, host: this.host })) return;
-      this.admitLive(
-        instance,
-        actor,
-        seq,
-        admittedInstructions,
-        hash,
-        spec,
-        deferred,
-        false,
-        undefined,
-        admittedAttachments,
-      );
+    actor.pendingLive.push({
+      reject: deferred.reject,
+      admit: () => {
+        const seq = actor.nextAdmitSeq++;
+        if (settleImportedAsk({ instance, actor, seq, hash, deferred, host: this.host })) return;
+        this.admitLive(
+          instance,
+          actor,
+          seq,
+          admittedInstructions,
+          hash,
+          spec,
+          deferred,
+          false,
+          undefined,
+          admittedAttachments,
+        );
+      },
     });
     this.drainAdmission(actor);
     this.pumpAll();
@@ -333,7 +334,7 @@ export class AskScheduler {
     }
     this.liveNodes.clear();
     this.activeAsks = 0;
-    for (const actor of this.actorOrder) actor.liveQueue.length = 0;
+    for (const actor of this.actorOrder) abortActorQueues(actor, error);
   }
 
   /** 只暂停目标 ask；原 deferred 不结算，依赖它的脚本分支自然等待。 */
@@ -404,13 +405,13 @@ export class AskScheduler {
       if (release !== undefined) {
         actor.pendingRecorded.delete(actor.nextAdmitSeq);
         actor.nextAdmitSeq++;
-        release();
+        release.admit();
         progressed = true;
         continue;
       }
       if (actor.nextAdmitSeq >= actor.recordedCount && actor.pendingLive.length > 0) {
         const admit = actor.pendingLive.shift()!;
-        admit();
+        admit.admit();
         progressed = true;
       }
     }

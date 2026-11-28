@@ -49,12 +49,9 @@ export interface WorkflowEscalationRegistry {
   /**
    * 登记一个停驻中的问题。`settle` 由 driver 提供，收到答案时解开那个 deferred。
    *
-   * 调用方必须先用 {@link isTaken} 保证 qid 未被占用（driver 的铸造循环做这件事）——
-   * 重复登记会静默覆盖前一个停驻项，那正是错配答案的成因。
+   * 已知编号不能重新绑定；保留原回答的归属。
    */
   park(entry: ParkedQuestionInput, settle: (answer: string) => void): void;
-  /** qid 是否已被占用（停驻中或已退场）。driver 铸造 qid 时据它保证全局唯一。 */
-  isTaken(qid: string): boolean;
   /**
    * 撤下一个停驻项而**不作答**：ask 被取消 / turn 失败时由 driver 调用（deferred 那一侧
    * 由 driver 自己拒绝）。之后对该 qid 的 resolve 得到 `run_not_in_flight`。
@@ -88,11 +85,10 @@ export function createWorkflowEscalationRegistry(): WorkflowEscalationRegistry {
 
   return {
     park(entry, settle) {
+      if (parked.has(entry.qid) || retired.has(entry.qid)) {
+        throw new Error(`Duplicate workflow escalation question id: ${entry.qid}`);
+      }
       parked.set(entry.qid, { ...entry, settle });
-    },
-
-    isTaken(qid) {
-      return parked.has(qid) || retired.has(qid);
     },
 
     withdraw(qid) {

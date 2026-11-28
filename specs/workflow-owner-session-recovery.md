@@ -39,3 +39,15 @@ sequenceDiagram
 - 两类客户端都能在执行权未知或仍被占用时读取原会话。错误工作区被拒绝，保留原 owner 和 journal，交互命令在准入前拒绝。
 - 详情先于订阅时仍可读取已持久化的工作流，零 runtime 创建和 owner 写入，跨会话冷读得不到运行记录。
 - 原 owner 正常释放后重订会创建唯一 runtime，已有订阅同步可执行快照。续跑命令仍由原有流程处理，并对重复发送保持幂等。
+
+### 恢复后重新提问
+
+每次工作流 actor 向主代理提问时创建独立的问题编号。客户端把新旧编号作为不透明字符串原样提交。活跃问题归当前 run service 的内存注册表所有，journal 保留历史记录。
+
+```text
+旧进程提问 A → 通知携带编号 A → 进程退出
+恢复同一 run → actor 再提问 B → 注册表停驻 B
+迟到的 A 回答 → unknown_question → B 继续等待
+B 的回答 → 仅恢复等待 B 的 actor → 重复回答得到 already_resolved
+取消待回答的 ask → 撤回其问题 → 之后回答得到 run_not_in_flight
+```

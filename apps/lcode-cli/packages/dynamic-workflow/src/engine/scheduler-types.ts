@@ -31,6 +31,11 @@ export interface Deferred<T> {
   reject: (reason: unknown) => void;
 }
 
+interface PendingAdmission {
+  admit(): void;
+  reject(error: WorkflowError): void;
+}
+
 export function defer<T>(): Deferred<T> {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -115,9 +120,9 @@ export interface Actor {
   /** 下一个待准入的 actorSeq。 */
   nextAdmitSeq: number;
   /** 已到达但未准入的记录节点释放动作，按 actorSeq 挂起（hold 规则）。 */
-  pendingRecorded: Map<number, () => void>;
+  pendingRecorded: Map<number, PendingAdmission>;
   /** 已到达但在等记录节点排空的 live 节点释放动作，按到达顺序。 */
-  pendingLive: Array<() => void>;
+  pendingLive: PendingAdmission[];
   /** 已准入待派发的 live 节点，暂停项保留在同一 FIFO 中。 */
   liveQueue: AskNode[];
   /** 正在执行的 live 节点（actor 串行，至多一个）。 */

@@ -299,7 +299,7 @@ export type WorkflowRunReport = z.infer<typeof workflowRunReportSchema>;
  * 于是「还欠谁一个答案」这件事在终态 run 上恒为假——终态 run 按定义没有在听的人。
  */
 export const workflowRunPendingQuestionSchema = z.object({
-  /** 全局唯一的问题 id（形如 `dwfq-<runId 片段>-<seq>`）。主代理按它作答。 */
+  /** 每次提问独立生成的不透明编号。主代理按它作答。 */
   qid: z.string().min(1).max(128),
   actorSiteId: z.string().min(1).max(64).optional(),
   actorOrdinal: z.number().int().nonnegative().optional(),

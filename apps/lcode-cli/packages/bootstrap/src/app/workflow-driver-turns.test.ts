@@ -5,6 +5,7 @@ import {
   createRootTraceContext,
   createSessionId,
   type MessageWithParts,
+  type WorkflowEscalatePort,
   type WorkflowSubmitPort,
 } from "@lcode/contracts";
 import type { AgentRuntime, ExecuteTurnOptions, TurnResult } from "@lcode/core";
@@ -15,6 +16,7 @@ import {
 } from "@lcode/dynamic-workflow";
 import { createAgentRuntimeWorkflowDriver } from "./workflow-driver.js";
 import { defer } from "./workflow-driver-helpers.js";
+import { createWorkflowEscalationRegistry } from "./workflow-escalation-registry.js";
 import type {
   AgentRuntimeWorkflowDriverDeps,
   ActorRuntimeFactory,
@@ -39,6 +41,7 @@ async function fixture(input: {
   const order: string[] = [];
   const residency: Promise<unknown>[] = [];
   const journal = new InMemoryJournalStore();
+  const escalationRegistry = createWorkflowEscalationRegistry();
   const runId = "turn-cleanup-order";
   journal.createRun({ runId, status: "running", caps: { maxConcurrency: 1 }, spentTokens: 0 });
   journal.putNode({
@@ -83,6 +86,7 @@ async function fixture(input: {
   const driver = createAgentRuntimeWorkflowDriver({
     runId,
     journal,
+    escalationRegistry,
     emit: () => {},
     runtimeFactory: input.runtimeFactory,
     ...(input.transcript === undefined ? {} : { actorTranscriptStore: input.transcript }),
@@ -91,8 +95,72 @@ async function fixture(input: {
     },
   } as unknown as AgentRuntimeWorkflowDriverDeps)(sink);
   const session = await driver.createActorSession({ siteId: "actor#1", ordinal: 1 }, {});
-  return { driver, journal, order, residency, runId, session };
+  return { driver, journal, order, residency, runId, session, escalationRegistry };
 }
+
+test("restarting the same run rejects a stale escalation without answering its replacement", async (t) => {
+  async function startRun() {
+    const turn = defer<TurnResult>();
+    let port!: WorkflowEscalatePort;
+    const h = await fixture({
+      runtimeFactory: readyActorRuntimeFactory(({ escalatePort }) => {
+        port = escalatePort;
+        return {
+          executeTurn: () => turn.promise,
+          closeBrowserSession: async () => {},
+        } as unknown as AgentRuntime;
+      }),
+    });
+    t.after(async () => {
+      h.driver.cancelAsk(instance);
+      turn.resolve(resolvedTurn());
+      h.driver.dispose?.();
+      await Promise.all(h.residency);
+    });
+    h.driver.startAsk(h.session, instance, { instructions: "get the requirement", typed: true });
+    const ask = () => {
+      const response = port.escalate({
+        question: "Which format?",
+        toolCallId: "call",
+        trace: createRootTraceContext({ sessionId: createSessionId(h.session.id) }),
+      });
+      const qid = h.escalationRegistry.pendingFor(h.runId)[0]!.qid;
+      return { qid, response };
+    };
+    return { ...h, ask };
+  }
+  const original = await startRun();
+  const first = original.ask();
+  original.driver.cancelAsk(instance);
+  await assert.rejects(first.response, /cancel/i);
+
+  const restored = await startRun();
+  const current = restored.ask();
+  // 即使下方断言失败，清理时取消悬停调用也不应造成未处理的 Promise 拒绝。
+  void current.response.catch(() => {});
+  const stale = restored.escalationRegistry.resolve(first.qid, "old answer");
+  assert.equal(stale.ok ? "accepted" : stale.reason, "unknown_question");
+  assert.deepEqual(
+    restored.escalationRegistry.pendingFor(restored.runId).map((entry) => entry.qid),
+    [current.qid],
+  );
+  assert.deepEqual(restored.escalationRegistry.resolve(current.qid, "current answer"), {
+    ok: true,
+    qid: current.qid,
+  });
+  assert.deepEqual(await current.response, {
+    kind: "answered",
+    qid: current.qid,
+    answer: "current answer",
+  });
+  const repeated = restored.escalationRegistry.resolve(current.qid, "duplicate");
+  assert.equal(repeated.ok ? "accepted" : repeated.reason, "already_resolved");
+  const withdrawn = restored.ask();
+  restored.driver.cancelAsk(instance);
+  await assert.rejects(withdrawn.response, /cancel/i);
+  const late = restored.escalationRegistry.resolve(withdrawn.qid, "late");
+  assert.equal(late.ok ? "accepted" : late.reason, "run_not_in_flight");
+});
 
 test("accepted turn cleanup waits for transcript handlers and runtime lease release", async () => {
   const turn = defer<TurnResult>();

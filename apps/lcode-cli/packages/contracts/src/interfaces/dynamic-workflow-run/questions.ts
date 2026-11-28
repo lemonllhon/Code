@@ -1,6 +1,6 @@
 /** 一个停驻中的升级问题。字段与 `escalation-raised` 事件同源，另加提问时刻。 */
 export interface DynamicWorkflowRunPendingQuestion {
-  /** 全局唯一的问题 id（形如 `dwfq-<runId 片段>-<seq>`）；`resolveQuestion` 只认它。 */
+  /** 每次提问独立生成的不透明编号；`resolveQuestion` 只认它。 */
   qid: string;
   /** 提问的 actor，`refToString` 形态（如 `actor#1@1`）。恒在场，且在 run 内唯一定位。 */
   actor: string;

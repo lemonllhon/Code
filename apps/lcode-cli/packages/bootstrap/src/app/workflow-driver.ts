@@ -66,8 +66,6 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
   private readonly instanceToSession = new Map<string, SessionState>();
   /** qid → 停驻它的会话，供 respondToEscalation 反查（与 instanceToSession 同族）。 */
   private readonly qidToSession = new Map<string, SessionState>();
-  /** per-run 单调的升级序号；qid 的第二段。与 runId 一起构成无碰撞的 id。 */
-  private escalationSeq = 0;
   /** dispose 的一次性资源门；重复调用只用于立即重试仍由 sessions 持有的失败关闭项。 */
   private disposed = false;
   /** 所有 actor runtime 真正关闭后才完成；父 runtime 用它覆盖 settlement 后的异步清理窗口。 */
@@ -97,7 +95,6 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
       deps,
       sessions: this.sessions,
       qidToSession: this.qidToSession,
-      nextEscalationSeq: () => ++this.escalationSeq,
       record: (event) => this.record(event),
     };
     this.turnHost = {

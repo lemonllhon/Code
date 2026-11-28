@@ -2,7 +2,7 @@
 // AgentRuntime-backed WorkflowDriver：纯辅助
 // ============================================================
 // workflow-driver.ts 顶到 oxlint max-lines 上限（400 行），把不碰 driver 状态的纯函数与
-// 常量（deferred、actor 会话 id 铸造、升级预算与 qid 片段、nudge / schema 尾注、裁决与统计的
+// 常量（deferred、actor 会话 id 铸造、升级预算、nudge / schema 尾注、裁决与统计的
 // 映射、turn 失败归一）拆到本文件；公开面（mintActorSessionId）仍从 workflow-driver.ts 导出。
 
 import {
@@ -113,16 +113,6 @@ export const ESCALATION_BUDGET_EXHAUSTED =
   `Escalation budget exhausted: at most ${MAX_ESCALATIONS_PER_ASK} escalations per task. ` +
   "Do not call escalate again. Proceed on your best judgement with the information you have, " +
   "and state in your final result the assumptions you relied on and the doubts that remain.";
-
-/** actor 会话 id 片段之外，qid 片段的候选序列（由短到长，最后一个是完整 runId）。 */
-export function questionIdFragments(runId: string): string[] {
-  // `dwfrun-` 前缀对每个 run 都一样，留着只会把 qid 变长而不增加辨识度。
-  const body = runId.startsWith("dwfrun-") ? runId.slice("dwfrun-".length) : runId;
-  const full = sanitizeIdSegment(body);
-  const candidates = [full.slice(0, 8), full.slice(0, 16), full];
-  // 短 runId 上三个候选会退化成同一个串；去重只为不做无谓的重复查表。
-  return [...new Set(candidates)];
-}
 
 /**
  * actor 的**有效名**：直接取 `persona.name`，缺席或空串即匿名。

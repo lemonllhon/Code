@@ -79,6 +79,39 @@ function setup(
   return { engine, journal, events, started, cancelled, ask, admissions, nodeEvents };
 }
 
+for (const terminal of ["stop", "fail", "complete"] as const) {
+  test(`run ${terminal} rejects all replay-held asks before the predecessor arrives`, async () => {
+    const original = setup(1);
+    const actor = original.engine.createActor("actor#1", "serial");
+    const first = original.ask("ask#1", actor);
+    const second = original.ask("ask#2", actor);
+    original.ask("ask#3", actor);
+    await nextTick();
+    original.engine.askTurnEnded(instance("ask#1"), "one");
+    await first;
+    original.engine.askTurnEnded(instance("ask#2"), "two");
+    await second;
+    original.engine.stop("user");
+
+    const h = setup(1, { journal: original.journal });
+    const restored = h.engine.createActor("actor#1", "serial");
+    const before = h.journal.listNodes(RUN_ID);
+    const held = ["ask#2", "ask#3", "ask#4"].map((site) => h.ask(site, restored));
+    const settled = Promise.allSettled(held);
+    if (terminal === "fail") h.engine.fail(new WorkflowError("DriverError", "fixture failure"));
+    else if (terminal === "complete") h.engine.complete("script result");
+    else h.engine.stop("user");
+    const outcomes = await Promise.race([settled, nextTick().then(() => undefined)]);
+    assert.ok(outcomes, "replay-held promises must settle with the run");
+    assert.deepEqual(
+      outcomes.map((outcome) => outcome.status === "rejected" && outcome.reason.code),
+      Array(3).fill(terminal === "fail" ? "DriverError" : "Cancelled"),
+    );
+    assert.deepEqual(h.started, []);
+    assert.deepEqual(h.journal.listNodes(RUN_ID), before);
+  });
+}
+
 test("actor registration reuses the initial journal read on fresh runs and resume", async () => {
   const journal = new InMemoryJournalStore();
   const listNodes = journal.listNodes.bind(journal);

@@ -1,14 +1,5 @@
-// ============================================================
-// AgentRuntime-backed WorkflowDriver：升级问答桥接（escalate）
-// ============================================================
-// workflow-driver.ts 顶到 oxlint max-lines 上限（400 行），把第四条时序（升级问答）的四个方法——会话级 escalate 端口、qid 铸造、作答结算、
-// 整会话撤下——拆到本文件成自由函数；driver 类上只留薄薄的委托。公开面不变，仍从
-// workflow-driver.ts 导出。
-//
-// 四个函数对 driver 状态的全部触碰都经 {@link EscalationHost} 显式递进来（会话表、qid 反查表、
-// deps、per-run 序号、双轨 record），本文件不持有任何自己的状态——原方法体逐字保留，只把
-// `this.` 换成 `host.`。
-
+// 工作流升级问答桥接。driver 持有等待答复的 actor，注册表按问题编号路由回答。
+import { randomUUID } from "node:crypto";
 import type {
   EscalateQuestionRequest,
   SessionId,
@@ -28,21 +19,14 @@ import {
   defer,
   effectiveActorName,
   normalizeEscalationContext,
-  questionIdFragments,
 } from "./workflow-driver-helpers.js";
 import type { AgentRuntimeWorkflowDriverDeps, SessionState } from "./workflow-driver-types.js";
 
-/**
- * driver 交给升级桥接的宿主面。全是 driver 私有状态的**引用**（不是副本）：`sessions` /
- * `qidToSession` 就是类里的那两张表，`nextEscalationSeq` 递增类里的 per-run 序号，`record` 是
- * 类的双轨落地（journal + emit，顺序不可换——见 driver 的 record 注释）。
- */
+/** 会话表、问答映射和事件写入均由 driver 持有。 */
 export interface EscalationHost {
   readonly deps: AgentRuntimeWorkflowDriverDeps;
   readonly sessions: ReadonlyMap<string, SessionState>;
   readonly qidToSession: Map<string, SessionState>;
-  /** 取下一个 per-run 单调的升级序号（qid 的第二段）。 */
-  nextEscalationSeq(): number;
   record(event: RunEvent): void;
 }
 
@@ -143,12 +127,9 @@ export function makeSessionEscalatePort(
           message: ESCALATION_BUDGET_EXHAUSTED,
         });
       }
-      state.escalationsUsed++;
-
-      const qid = mintEscalationQuestionId(host);
+      // 同一 run 可以在新进程中重新提问。独立编号让迟到的旧回答只能命中原问题。
+      const qid = `dwfq-${randomUUID()}`;
       const deferred = defer<string>();
-      state.pendingEscalations.set(qid, deferred);
-      host.qidToSession.set(qid, state);
       const context = normalizeEscalationContext(request.context);
       // 时钟**只读一次**，事件与停驻记录共用：两处各调一次 Date.now() 会让同一个问题在事件轨
       // 与快照上带着相差几毫秒的两个提问时刻，而下游要拿它算「等了多久」。
@@ -167,6 +148,9 @@ export function makeSessionEscalatePort(
           respondToParkedEscalation(host, qid, answer);
         },
       );
+      state.escalationsUsed++;
+      state.pendingEscalations.set(qid, deferred);
+      host.qidToSession.set(qid, state);
       try {
         host.record({
           type: "escalation-raised",
@@ -188,27 +172,4 @@ export function makeSessionEscalatePort(
       return deferred.promise.then((answer) => ({ kind: "answered", answer, qid }) as const);
     },
   };
-}
-
-/**
- * 铸一个全局唯一的问题 id：`dwfq-<runId 片段>-<seq>`。
- *
- * 片段供人类调试辨认（语义上不透明——模型只把它当 token 传回来），seq 是 per-run 单调的。
- * 短片段（8 字符）在极端情况下可能撞上另一个 run 的片段，所以候选按长度递进，取第一个
- * 注册表里没占用的：**最后一个候选是完整 runId**，而「runId 唯一 × per-run 单调 seq」按构造
- * 无碰撞，因此这个循环必然终止在一个未占用的 id 上。全都占用只可能意味着两个 driver 共用了
- * 同一个 runId（装配错误），此时大声失败而不是发一个会错配答案的 id。
- */
-function mintEscalationQuestionId(host: EscalationHost): string {
-  const seq = host.nextEscalationSeq();
-  for (const fragment of questionIdFragments(host.deps.runId ?? "run")) {
-    const candidate = `dwfq-${fragment}-${seq}`;
-    if (!host.deps.escalationRegistry.isTaken(candidate)) return candidate;
-  }
-  throw new WorkflowError(
-    "DriverError",
-    `Cannot mint a free escalation question id for run ${host.deps.runId ?? "run"} ` +
-      `(seq=${seq}): every candidate is already taken in the registry. Two drivers may be ` +
-      `sharing one runId.`,
-  );
 }

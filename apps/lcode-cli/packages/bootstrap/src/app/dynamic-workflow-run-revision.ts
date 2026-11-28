@@ -45,6 +45,22 @@ export async function reviseDynamicWorkflowAsk(
     predecessor.scriptText === undefined
   )
     return { ok: false, reason: "not_found" };
+  const runId = workflowRevisionRunId(request);
+  const successor = deps.journal.getRun(runId);
+  if (successor !== undefined || runs.has(runId)) {
+    if (
+      successor !== undefined &&
+      (successor.parentSessionId !== deps.parentSessionId ||
+        successor.resumedFrom !== request.runId)
+    )
+      return { ok: false, reason: "not_found" };
+    // 重连重放的是已准入命令；附件可能已清理，前驱也可能已恢复。优先返回这次启动落库的影响范围。
+    const recordedSites = successor && readRunLaunch(deps.journal, runId)?.invalidatedSites;
+    const invalidatedSites =
+      recordedSites ??
+      invalidatedWorkflowSites(compileOnce(predecessor.scriptText).causality, request.siteId);
+    return { ok: true, runId, invalidatedSites };
+  }
   const target = deps.journal.getNode(request.runId, request.siteId, request.ordinal);
   if (target?.kind !== "ask" || (target.status !== "completed" && target.status !== "failed")) {
     return { ok: false, reason: "not_completed" };
@@ -58,13 +74,9 @@ export async function reviseDynamicWorkflowAsk(
   if (!(await verifyWorkflowImageRefs(request.attachments, deps.artifactStore)))
     return { ok: false, reason: "not_ready" };
 
-  const runId = workflowRevisionRunId(request);
   const compiled = compileOnce(predecessor.scriptText);
   const invalidatedSites = invalidatedWorkflowSites(compiled.causality, request.siteId);
   if (!invalidatedSites.includes(request.siteId)) return { ok: false, reason: "not_found" };
-  if (runs.has(runId) || deps.journal.getRun(runId) !== undefined) {
-    return { ok: true, runId, invalidatedSites };
-  }
   const imported = await buildImportedCache(deps, request.runId);
   if (!imported.ok) {
     return {

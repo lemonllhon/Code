@@ -1,7 +1,17 @@
 import type { Actor, AskNode, SchedulerHost } from "./scheduler-types.js";
-import type { InstanceRef } from "./types.js";
+import type { InstanceRef, WorkflowError } from "./types.js";
 
 type AdmissionEvent = NonNullable<AskNode["lastAdmission"]>;
+
+export function abortActorQueues(actor: Actor, error: WorkflowError): void {
+  // 冷恢复时先到的后序 ask 仍在准入队列，liveNodes 尚未接管其 promise。
+  for (const pending of actor.pendingRecorded.values()) pending.reject(error);
+  for (const pending of actor.pendingLive) pending.reject(error);
+  actor.pendingRecorded.clear();
+  actor.pendingLive.length = 0;
+  actor.liveQueue.length = 0;
+  actor.current = undefined;
+}
 
 function sameAttempt(left: InstanceRef | undefined, right: InstanceRef | undefined): boolean {
   if (left === undefined || right === undefined) return left === right;
