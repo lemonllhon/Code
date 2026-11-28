@@ -81,6 +81,7 @@ async function fixture(
   const owner = createDynamicWorkflowRunService({
     ...common,
     parentSessionId: parentA,
+    actorTranscriptStore: store,
     journal: a.journal,
     executionOwner: a,
   });
@@ -168,6 +169,50 @@ test("concurrent same-run resumes after async import rebuilding admit only one e
   );
   await f.waiting;
   f.release();
+  assert.equal((await f.owner.waitForTask("original-run"))?.runStatus, "completed");
+});
+
+test("overlapping resumes cannot relaunch after their winner settles, and a later interruption stays resumable", async (t) => {
+  const f = await fixture(t, true, true, true);
+  const journal = f.store.workflowJournalStore();
+  journal.putActor({
+    runId: "predecessor",
+    siteId: "agent#1",
+    ordinal: 1,
+    persona: {},
+    name: "reviewer",
+    sessionId: "fixture",
+  });
+  journal.putNode({
+    runId: "predecessor",
+    siteId: "ask#1",
+    ordinal: 1,
+    kind: "ask",
+    actorSiteId: "agent#1",
+    actorOrdinal: 1,
+    actorSeq: 0,
+    status: "completed",
+    messageBoundary: 1,
+    result: "reviewed",
+    inputHash: "fixture",
+  });
+  const slowerRead = Promise.withResolvers<void>();
+  let reads = 0;
+  t.mock.method(f.store, "countMessages", async () => {
+    if (++reads === 2) await slowerRead.promise;
+    return 1;
+  });
+  const first = f.owner.resume!("original-run");
+  const duplicate = f.owner.resume!("original-run");
+  assert.ok((await first).ok);
+  await f.waiting;
+  assert.ok(await f.owner.cancel!("original-run", "user"));
+  f.release();
+  assert.equal((await f.owner.waitForTask("original-run"))?.runStatus, "stopped");
+  slowerRead.resolve();
+  assert.deepEqual(await duplicate, { ok: false, reason: "already_running" });
+  assert.equal(reads, 1);
+  assert.ok((await f.owner.resume!("original-run")).ok);
   assert.equal((await f.owner.waitForTask("original-run"))?.runStatus, "completed");
 });
 

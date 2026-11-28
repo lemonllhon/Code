@@ -145,6 +145,7 @@ export function createDynamicWorkflowRunService(
   if (deps.executionOwner && deps.journal !== deps.executionOwner.journal)
     throw new Error("Workflow journal must belong to its execution owner");
   const runs = new Map<string, RunRegistryEntry>();
+  const resumeAdmissions = new Map<string, Promise<DynamicWorkflowRunResumeResult>>();
   const revisionAdmissions = new Map<string, Promise<DynamicWorkflowAskRevisionResult>>();
   /**
    * 升级问答的停驻表。**一张，跨本服务名下所有在飞 run**：
@@ -252,7 +253,19 @@ export function createDynamicWorkflowRunService(
     async resume(runId: string): Promise<DynamicWorkflowRunResumeResult> {
       assertOpen();
       deps.executionOwner?.assertOwned();
-      return resumeDynamicWorkflowRun(entryContext, runId);
+      // 并发恢复只构建一次导入缓存；迟到的读取不能在首轮已停止后重新启动同一 run。
+      const pending = resumeAdmissions.get(runId);
+      if (pending) {
+        const result = await pending;
+        return result.ok ? { ok: false, reason: "already_running" } : result;
+      }
+      const admission = resumeDynamicWorkflowRun(entryContext, runId);
+      resumeAdmissions.set(runId, admission);
+      try {
+        return await admission;
+      } finally {
+        resumeAdmissions.delete(runId);
+      }
     },
 
     ...createWorkflowRunJournalReader(deps, concurrencyCeiling, runs),

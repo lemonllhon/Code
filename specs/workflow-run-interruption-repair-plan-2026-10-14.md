@@ -311,6 +311,6 @@ sequenceDiagram
 | 跨父会话恢复             | 同项目 A 的 stopped run 从 B 恢复完成，A 的 parent/owner 不变；A 活跃时不创建第二 App；B wait/cancel 委托 A                              |
 | 身份或 owner 不可用      | 同路径异 identity、remoteSessionId 不匹配、旧 owner 活跃/未知、缺路由能力均在接受前拒绝，无 journal/Browser 副作用                       |
 | 传输与交互               | continuous/replayable 均验证；工具和 V4 传递 owner_unavailable，现有 UI 显示可操作诊断                                                   |
-| 异步 resume 竞争         | 两个同 ID Resume 或等待时关闭 App，至多一个真正 launch；不重复已完成 world 副作用                                                        |
+| 异步 resume 竞争         | 同一 run 的重叠 Resume 至多一次准入，即使先到的执行在另一条缓存读取返回前已结算。等待时关闭 App 禁止迟到启动，已完成的 world 副作用不重复执行。新一次可恢复的中断仍可显式 Resume。 |
 
 新测试先证明旧实现失败，再记录实现后的实际结果。执行根与 CLI 的 typecheck/lint、相关完整后端回归、Web E2E、隔离 Electron、Agent 构建与 staging；原安装包、真实供应商和跨平台实机仍单独说明。
