@@ -2,13 +2,10 @@ import { isMainAgentToolProjectionSource } from "@lcode/shared";
 import { isExploreToolCall } from "@/lib/exploreToolCall.js";
 import { resolveToolCallIdentity } from "@/lib/toolIdentity.js";
 import { toolCallPresentationStatus } from "./toolCallPresentationStatus.js";
-import type { AssistantTextRow, ReasoningRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
+import type { AssistantTextRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import { shouldDeferUnclassifiedShellToolCall } from "./conversationAssistantWorkItems.js";
 import type { AssistantWorkRow, ConversationTurnFlowItem } from "./conversationTurnFlowItems.js";
-import {
-  isConversationReasoningRowVisible,
-  type ConversationReasoningVisibility,
-} from "./conversationRowContext.js";
+import type { ConversationReasoningVisibility } from "./conversationRowContext.js";
 import {
   conversationWorkOperation,
   conversationWorkPhases,
@@ -25,17 +22,30 @@ export interface ConversationWorkMoment {
   seenThroughRowId?: number;
 }
 
-type MomentRow = AssistantTextRow | ReasoningRow | ToolCallRow;
+type MomentRow = AssistantTextRow | ToolCallRow;
 type Visibility = ConversationReasoningVisibility & { messageStreamShowTodos?: boolean };
 type ActionKind = "readDocs" | "read" | "editDocs" | "edit" | "execute";
 type Labels = Record<ActionKind, string> & { failed: (action: string) => string };
 
+// 旧记录也可能把状态写进旁白、计划名或终端说明。只识别整条状态，保留描述具体工作的名称。
+function isThinkingStatus(text: string | undefined): boolean {
+  if (!text || text.length > 120) return false;
+  const label = text
+    .trim()
+    .replace(/[.…。]+$/u, "")
+    .trim();
+  return (
+    /^(?:正在)?(?:思考|推理)(?:中)?(?:\s*[·・]\s*持续了(?:几秒|[\d\s分秒]+))?$/u.test(label) ||
+    /^(?:thinking|reasoning|thought)(?:\s+for\s+(?:a few|\d+)\s+(?:seconds?|minutes?))?$/iu.test(
+      label,
+    )
+  );
+}
+
 function visible(row: AssistantWorkRow, options: Visibility): row is MomentRow {
   switch (row.kind) {
     case "assistantText":
-      return row.text.trim().length > 0;
-    case "reasoning":
-      return isConversationReasoningRowVisible(row.rowId, options) && row.text.trim().length > 0;
+      return row.text.trim().length > 0 && !isThinkingStatus(row.text);
     case "toolCall":
       return (
         !row.backgrounded &&
@@ -45,7 +55,10 @@ function visible(row: AssistantWorkRow, options: Visibility): row is MomentRow {
         row.toolName !== "ExitPlanMode" &&
         row.toolName !== "EnterPlanMode" &&
         !shouldDeferUnclassifiedShellToolCall(row) &&
-        (row.toolName !== "TodoWrite" || options.messageStreamShowTodos === true) &&
+        (row.toolName !== "TodoWrite" ||
+          (options.messageStreamShowTodos === true &&
+            !isThinkingStatus(updatedConversationWorkTask(row)?.title))) &&
+        (row.toolName !== "Bash" || !isThinkingStatus(conversationWorkOperation(row))) &&
         isMainAgentToolProjectionSource(row.input, row.display)
       );
     default:
@@ -62,7 +75,7 @@ export function hasConversationWorkMoments(
     if (item.kind !== "assistantHistory") continue;
     for (const row of item.rows) {
       const task = updatedConversationWorkTask(row);
-      if (task !== undefined) namedTask = Boolean(task?.title);
+      if (task !== undefined) namedTask = Boolean(task?.title) && !isThinkingStatus(task?.title);
       if (visible(row, options) && (namedTask || momentAction(row))) return true;
     }
   }
@@ -79,7 +92,7 @@ export function latestConversationActivityRowId(
     const item = items[i]!;
     if (item.kind === "assistantText") {
       if (item.row.rowId <= afterRowId) return;
-      if (item.row.text.trim()) return item.row.rowId;
+      if (visible(item.row, visibility)) return item.row.rowId;
     } else if (item.kind === "assistantHistory" || item.kind === "assistantWork") {
       for (let j = item.rows.length - 1; j >= 0; j--) {
         const row = item.rows[j]!;
@@ -112,7 +125,7 @@ export function resolvePinnedMomentRows(
   visibility: Visibility,
 ): AssistantWorkRow[] {
   const result: AssistantWorkRow[] = [];
-  if (!moment) return result;
+  if (!moment || isThinkingStatus(moment.title)) return result;
   // 捕获的是当时内容，可见资格仍以当前 flow 为准。按有序锚点查询，避免一次回看给整段历史建立副本。
   let next = 0;
   for (const item of items) {
@@ -130,6 +143,7 @@ export function resolvePinnedMomentRows(
         current.entityId === original.entityId &&
         current.turnId === original.turnId &&
         visible(current, visibility) &&
+        (original === current || visible(original, visibility)) &&
         (current.kind !== "toolCall" ||
           (original.kind === "toolCall" &&
             current.toolCallId === original.toolCallId &&
@@ -203,7 +217,7 @@ export function buildConversationWorkMoments(
   for (const phase of conversationWorkPhases(history)) {
     const rows = phase.rows.filter((row): row is MomentRow => visible(row, visibility));
     if (!rows.length) continue;
-    if (phase.title) {
+    if (phase.title && !isThinkingStatus(phase.title)) {
       append(phase.rows[0]!, phase.title, rows);
       continue;
     }

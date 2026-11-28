@@ -194,15 +194,15 @@ test("unplanned release history groups documentation work and preserves each sel
   assert.deepEqual(
     moments.map((m) => [m.time, m.title, m.rows.map((row) => row.rowId)]),
     [
-      ["00:02", "Check release", [1, 2]],
-      ["00:04", labels.readDocs, [3, 4, 5]],
-      ["00:07", labels.editDocs, [6, 7, 8, 9]],
+      ["00:02", "Check release", [2]],
+      ["00:04", labels.readDocs, [4, 5]],
+      ["00:07", labels.editDocs, [7, 8, 9]],
       ["00:10", "Check release", [10, 11]],
     ],
   );
   assert.deepEqual(
     resolvePinnedMomentRows(moments[2]!, items, options).map((row) => row.rowId),
-    [6, 7, 8, 9],
+    [7, 8, 9],
   );
 });
 
@@ -261,8 +261,47 @@ test("pinned rows keep original values only for current eligible history identit
   assert.equal(resolved[0], original);
   assert.deepEqual(resolvePinnedMomentRows(old, flow, { messageStreamShowReasoning: true }), [
     original,
-    thought,
   ]);
+});
+
+test("thinking statuses never name a moment, enter its details or advance its watermark", () => {
+  const options = { messageStreamShowReasoning: true, messageStreamShowTodos: true };
+  const note = {
+    ...base(4),
+    kind: "assistantText" as const,
+    state: "complete" as const,
+    text: "Thinking…",
+  };
+  const history = [
+    task(1, "正在思考…"),
+    reasoning(2),
+    { ...bash(3), input: { command: "echo ok", description: "Reasoning" } },
+    note,
+  ];
+  const items: ConversationTurnFlowItem[] = [{ kind: "assistantHistory", rows: history }];
+  assert.equal(hasConversationWorkMoments(items, options), false);
+  assert.deepEqual(buildConversationWorkMoments(items, 100_000, options, labels), []);
+  assert.equal(
+    latestConversationActivityRowId(
+      [...items, { kind: "assistantText", latest: true, row: note }],
+      options,
+    ),
+    undefined,
+  );
+  const work = {
+    kind: "assistantHistory" as const,
+    rows: [...history, bash(5), task(6, "修复思考面板"), bash(7)],
+  };
+  assert.deepEqual(
+    buildConversationWorkMoments([work], 100_000, options, labels).map((m) => [
+      m.title,
+      m.rows.map((r) => r.rowId),
+    ]),
+    [
+      ["Check release", [5]],
+      ["修复思考面板", [6, 7]],
+    ],
+  );
 });
 
 test("streamed reasoning later grouped under computer use cannot leak from an old snapshot", () => {

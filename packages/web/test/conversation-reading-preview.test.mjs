@@ -300,7 +300,11 @@ test(
       }
       await selectBaseline();
       await page.evaluate(() => window.__thinkReadingWork());
-      await latest.getByText(/有新进展/).waitFor();
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      assert.doesNotMatch(await latest.innerText(), /有新进展/);
+      assert.doesNotMatch(await selected.innerText(), /思考|推理/);
       assert.equal(await baseline.isVisible(), true);
       assert.equal(await preview.count(), 0);
       await latest.click();
@@ -316,7 +320,9 @@ test(
       await preview.waitFor({ state: "detached" });
       await picker.click();
       await page.getByRole("menuitemradio", { name: /Verify published tag/ }).click();
-      await page
+      // 推理行不再隔开两条命令，它们会沿用正常的终端分组。
+      await selected.getByText(/2 个命令/).click();
+      await selected
         .getByText(/node scripts\/verify-release\.mjs --mirror/)
         .first()
         .waitFor();
