@@ -68,7 +68,9 @@ export async function refreshProviderAccountCatalog(
       // 其他 Host 重新授权时本地 controller 未必取消；检查实际读取/刷新的凭据代次。
       if (!current || !context.isCurrent(current)) throw new Error("Stale model catalog");
       // 静态 fallback 不是新事实，不能使成功目录及其计费元数据静默缩水。
-      if (!catalog.fallback || !current.models.length) current.models = models;
+      // 成功的空目录也是账号事实；旧记录没有成功时间时已有非空模型仍优先。
+      if (!catalog.fallback || (!current.catalogCheckedAt && !current.models.length))
+        current.models = models;
       if (catalog.fallback)
         current.error = "Model catalog unavailable; showing the last available models.";
       else {

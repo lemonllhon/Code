@@ -1,3 +1,7 @@
+// Entra 租户的 v2 令牌端点用于企业 IDE 授权；拒绝额外路径、查询、凭据或重定向目标。
+export const kiroEntraTokenUrl =
+  /^https:\/\/login\.microsoftonline\.com\/[a-z0-9.-]+\/oauth2\/v2\.0\/token$/i;
+
 const BODY_LIMIT = 64 * 1024;
 
 function qoderRefreshOrigin(authority) {
@@ -99,6 +103,10 @@ export function isPluginRefreshRequest(channel, input, init = {}, authority) {
     );
   if (channel === "kiro")
     return (
+      (kiroEntraTokenUrl.test(url.href) &&
+        grant === "refresh_token" &&
+        typeof value.client_id === "string" &&
+        !!value.client_id) ||
       (/^prod\.[a-z0-9-]+\.auth\.desktop\.kiro\.dev$/.test(host) && path === "/refreshToken") ||
       (/^oidc\.[a-z0-9-]+\.amazonaws\.com$/.test(host) &&
         path === "/token" &&

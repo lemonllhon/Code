@@ -85,6 +85,20 @@ function fixture() {
     },
   };
 }
+test("an authoritative empty catalog survives fallback without hiding a new account's initial fallback", async () => {
+  const f = fixture();
+  const a = f.rows[0]!;
+  const b = { ...a, connectionId: "b" };
+  f.rows.push(b);
+  a.catalogCheckedAt = "2026-10-28T00:00:00.000Z";
+  f.fallback();
+  await f.owner.refresh("b");
+  await f.owner.refresh("a");
+  assert.deepEqual(a.models, []);
+  assert.equal(b.models[0]?.id, "fallback");
+  f.owner.dispose();
+});
+
 test("Codex background catalog maintenance is daily while manual refresh remains immediate", async () => {
   const f = fixture();
   f.rows[0]!.channelId = "codex";

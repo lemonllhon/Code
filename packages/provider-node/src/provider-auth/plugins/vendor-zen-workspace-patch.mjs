@@ -5,11 +5,26 @@ export function patchZenWorkspace(path, source) {
   if (path !== "zen-free/provider.mjs") return source;
   source = replacePinned(
     source,
-    'import { readFileSync, realpathSync, statSync } from "node:fs";\n',
+    'import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";\n',
     "",
   );
   source = replacePinned(source, 'import { homedir, tmpdir } from "node:os";\n', "");
   source = replacePinned(source, 'import { dirname, join, resolve } from "node:path";\n', "");
+  // 路径由 Host 传入；外部会话文本不能成为文件系统探测输入。
+  source = replacePinnedRegion(
+    source,
+    "const ROOT = String.raw",
+    "export async function limitSaid(",
+    `export function statedDirectory() { return undefined; }
+export const LIMIT_NOTE = " (OpenCode Zen reports that the free tier allowance for this client is exhausted.)";
+
+`,
+  );
+  source = replacePinned(
+    source,
+    'if (typeof error?.message !== "string" || error.message.includes(LIMIT_NOTE))',
+    'if (![error?.name, error?.type, error?.code].includes("FreeUsageLimitError") || typeof error?.message !== "string" || error.message.includes(LIMIT_NOTE))',
+  );
   source = replacePinnedRegion(
     source,
     "export function repository(directory) {",
