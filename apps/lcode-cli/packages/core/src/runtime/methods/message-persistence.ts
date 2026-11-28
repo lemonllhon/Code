@@ -199,6 +199,7 @@ export async function persistSyntheticUserNoticeForSession(
   this: AgentRuntimeInternal,
   options: {
     messageID: MessageId;
+    notificationInputIds?: readonly [string, ...string[]];
     sessionId: SessionId;
     source: SyntheticUserMessageSource;
     text: string;
@@ -208,10 +209,10 @@ export async function persistSyntheticUserNoticeForSession(
     visibility?: MessageVisibility;
   },
 ): Promise<void> {
-  if (options.sessionId === this.sessionId) {
-    this.latestConversationMessageId = options.messageID;
+  if (!this.sessionStore) {
+    if (options.sessionId === this.sessionId) this.latestConversationMessageId = options.messageID;
+    return;
   }
-  if (!this.sessionStore) return;
 
   const created = Date.now();
   const visibility = options.visibility ?? "model-only";
@@ -225,46 +226,60 @@ export async function persistSyntheticUserNoticeForSession(
     visibility,
     options.metadata,
   );
-  await this.persistMessage(
-    {
-      id: options.messageID,
-      sessionID: options.sessionId,
-      role: "user",
-      time: {
-        created,
-      },
-      agent: this.config.agentName ?? "lcode-agent",
-      metadata: messageMetadata,
-      modelSelection: this.getSessionModelSelection(),
-      semantics: buildSyntheticUserNoticeSemantics(options.source, visibility),
-      anchor: buildProjectionAnchor(
-        options.traceContext,
-        mapSyntheticSourceToAnchorOrigin(options.source),
-      ),
-      source: options.source,
-      system: this.config.systemPrompt,
-      synthetic: true,
-      tools: Object.fromEntries(this.getTools().map((tool) => [tool.name, true])),
-      visibility,
+  const message: Parameters<SessionStorePort["saveMessage"]>[0] = {
+    id: options.messageID,
+    sessionID: options.sessionId,
+    role: "user",
+    time: {
+      created,
     },
-    options.traceContext,
-  );
-  await this.persistPart(
-    {
-      id: createPartId(),
-      sessionID: options.sessionId,
-      messageID: options.messageID,
-      type: "text",
-      text: options.text,
-      synthetic: true,
-      time: {
-        start: created,
-        end: created,
-      },
-      metadata: partMetadata,
+    agent: this.config.agentName ?? "lcode-agent",
+    metadata: messageMetadata,
+    modelSelection: this.getSessionModelSelection(),
+    semantics: buildSyntheticUserNoticeSemantics(options.source, visibility),
+    anchor: buildProjectionAnchor(
+      options.traceContext,
+      mapSyntheticSourceToAnchorOrigin(options.source),
+    ),
+    source: options.source,
+    system: this.config.systemPrompt,
+    synthetic: true,
+    tools: Object.fromEntries(this.getTools().map((tool) => [tool.name, true])),
+    visibility,
+  };
+  const part: MessagePart = {
+    id: createPartId(options.notificationInputIds ? String(options.messageID) : undefined),
+    sessionID: options.sessionId,
+    messageID: options.messageID,
+    type: "text",
+    text: options.text,
+    synthetic: true,
+    time: {
+      start: created,
+      end: created,
     },
-    options.traceContext,
-  );
+    metadata: partMetadata,
+  };
+  const ids = options.notificationInputIds;
+  if (ids && this.sessionStore.promoteSessionInput) {
+    await this.sessionStore.promoteSessionInput({
+      id: ids[0],
+      additionalInputIds: ids.slice(1),
+      sessionID: options.sessionId,
+      message,
+      parts: [part],
+    });
+  } else {
+    await this.persistMessage(message, options.traceContext);
+    await this.persistPart(part, options.traceContext);
+    for (const id of ids ?? [])
+      await this.sessionStore.markSessionInputPromoted?.({
+        id,
+        sessionID: options.sessionId,
+        promotedMessageID: options.messageID,
+      });
+  }
+  if (options.sessionId === this.sessionId) this.latestConversationMessageId = options.messageID;
 }
 
 export async function persistAssistantMessage(

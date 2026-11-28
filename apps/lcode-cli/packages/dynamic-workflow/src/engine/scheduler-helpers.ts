@@ -1,4 +1,4 @@
-import type { InstanceRef } from "./types.js";
+import type { AskStats, InstanceRef } from "./types.js";
 import { INSTRUCTIONS_HEAD_MAX_CHARS, refToString, WorkflowError } from "./types.js";
 
 /** replay 命中但 inputHash 不一致——纯度契约被破坏，run 大声失败。 */
@@ -26,4 +26,17 @@ export function headOfInstructions(instructions: string): string | undefined {
   return trimmed.length <= INSTRUCTIONS_HEAD_MAX_CHARS
     ? trimmed
     : trimmed.slice(0, INSTRUCTIONS_HEAD_MAX_CHARS);
+}
+
+// 同一尝试的 token 和请求数是每轮增量，工具数已由 actor 按尝试累计。
+export function accumulateAskStats(previous: AskStats | undefined, delta: AskStats): AskStats {
+  if (!previous) return delta;
+  return {
+    tokens: previous.tokens + delta.tokens,
+    turns: previous.turns + delta.turns,
+    toolCalls: Math.max(previous.toolCalls, delta.toolCalls),
+    ...(previous.worldToolCalls !== undefined && delta.worldToolCalls !== undefined
+      ? { worldToolCalls: Math.max(previous.worldToolCalls, delta.worldToolCalls) }
+      : {}),
+  };
 }

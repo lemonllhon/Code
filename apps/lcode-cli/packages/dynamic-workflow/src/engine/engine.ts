@@ -16,6 +16,7 @@
  * 私有状态；本类上只留薄委托（拆分原因：oxlint max-lines 上限 400 行）。
  */
 
+import { RunUsage } from "./ask-usage.js";
 import { ImportedWorldQueue, matchImportedActor } from "./imported-cache.js";
 import type { ArtifactContentOp, ArtifactPresetOp } from "../facade/registry.js";
 import { AskScheduler, type SchedulerHost } from "./scheduler.js";
@@ -211,7 +212,7 @@ export class WorkflowEngine implements WorkflowHostApi, WorkflowReportSink {
    */
   private readonly artifacts = new Map<string, ArtifactIdState>();
   /** 累计 token 用量（观察面：只记账、只广播，永远不会让 run 失败）。 */
-  private spentTokens = 0;
+  private readonly usage = new RunUsage();
   private runSettled = false;
   private runFailure?: WorkflowError;
 
@@ -314,11 +315,11 @@ export class WorkflowEngine implements WorkflowHostApi, WorkflowReportSink {
       // `spent_tokens` 列，协议 schema 要求非负整数，而它是过了 harness 边界的纯数据——一个 NaN
       // 会同时毒化列值与投影补丁，所以脏值必须死在写库之前，而不是死在投影的补丁校验里。
       const inherited = config.inheritedTokens ?? 0;
-      this.spentTokens = Number.isFinite(inherited) ? Math.max(0, Math.floor(inherited)) : 0;
+      this.usage.spentTokens = Number.isFinite(inherited) ? Math.max(0, Math.floor(inherited)) : 0;
       this.journal.createRun({
         runId: this.runId,
         caps: this.caps,
-        spentTokens: this.spentTokens,
+        spentTokens: this.usage.spentTokens,
         status: "running",
         // 元数据只在创建 run 时落库；保存传入的脚本与会话字段，供恢复和 script_hash 校验使用。
         // name 是后来加入同一条路的展示元数据。缺省的字段保持缺席（不落成 undefined 键）。
@@ -363,7 +364,7 @@ export class WorkflowEngine implements WorkflowHostApi, WorkflowReportSink {
         if (node.kind !== "artifact" || node.status !== "completed") continue;
         rememberArtifactRow(this.state, node.artifactId, node.result);
       }
-      this.spentTokens = existing.spentTokens;
+      this.usage.spentTokens = existing.spentTokens;
       this.askControlStates = recoverAskControlStates(this.journal, this.runId);
       // 修订 run 的崩溃恢复：导入表被整表重建，而「门是否已关」不落库——从事件精确恢复。
       if (this.importedCache !== undefined) {
@@ -384,7 +385,8 @@ export class WorkflowEngine implements WorkflowHostApi, WorkflowReportSink {
     // 第一轮 live turn 落地之前显示 0——而「这条 run 还没花钱」是假的。一世没有任何 live ask 时
     // 更糟：投影会一直停在 0，直到冷回放才对得上行值。
     // 零不发：reset 本身已经说了零，再发一条是每个全新 run 都要付的一条噪音事件。
-    if (this.spentTokens > 0) this.record({ type: "usage-updated", spentTokens: this.spentTokens });
+    if (this.usage.spentTokens > 0)
+      this.record({ type: "usage-updated", spentTokens: this.usage.spentTokens });
   }
 
   /** run 结算 promise：完成/失败/取消时兑现。 */
@@ -589,19 +591,10 @@ export class WorkflowEngine implements WorkflowHostApi, WorkflowReportSink {
     this.record({ type: "node-activity", instance, activity });
   }
 
-  askStats(instance: InstanceRef, stats: AskStats): void {
+  askStats(instance: InstanceRef, stats: AskStats, turnGeneration?: number): void {
+    if (!this.usage.add(instance, stats, turnGeneration)) return;
     this.scheduler.noteStats(instance, stats);
-    this.spentTokens += stats.tokens;
-    // 用量不能只在 createRun(0) 落库一次：累计不回写会让 resume 恢复出零用量。
-    // 累加后立刻持久化，且早于事件——事件载荷与列值在同一同步步骤产生，二者永远相等。
-    this.journal.updateRunUsage(this.runId, this.spentTokens);
-    // 结算后到达的 straggler stats（真实 actor 的用量在 turn 解析后才知道，最后一个
-    // ask 的 stats 常晚于 complete/cancel 到达）不能照发事件——事件被追加在 run-settled 之后，
-    // 下游投影不预期（run-settled 必须是事件流最后一条）。结算后只记账（用量行 + noteStats
-    // 的节点回填都是 journal 行更新，不是事件），不再发事件。账仍要入：可 resume 的 run 用量
-    // 跨生命周期连续。
-    if (this.runSettled) return;
-    this.record({ type: "usage-updated", spentTokens: this.spentTokens });
+    this.usage.publish(this.state);
   }
 
   askFailed(instance: InstanceRef, error: WorkflowError): void {

@@ -45,8 +45,41 @@ export function enqueueBackgroundTaskNotification(
     return;
   }
   const commandId = createRuntimeCommandId();
+  // wake 入账本（admitted）。runtime 命令队列是纯内存的，账本是唯一
+  // durable 痕迹——崩溃重启后后台子进程已死、通知不可恢复，resume 会把残留
+  // admitted 收口为 discarded(session_resumed)（留痕不静默，同一语义）。
+  const saveAdmission = () =>
+    this.sessionStore?.saveSessionInput?.({
+      id: String(commandId),
+      sessionID: this.sessionId,
+      kind: "backgroundNotification",
+      delivery: "queue",
+      payload: {
+        text: notification.text,
+        ...(notification.taskId ? { taskId: notification.taskId } : {}),
+        ...(notification.originMeta ? { originMeta: notification.originMeta } : {}),
+      },
+    });
+  const pending = saveAdmission();
+  let admitted = !pending;
+  const admission =
+    pending &&
+    this.trackResidencyBlockingWork(pending).then(
+      () => {
+        admitted = true;
+      },
+      () => {},
+    );
+  const ensureAdmitted = async () => {
+    await admission;
+    if (!admitted) {
+      await saveAdmission();
+      admitted = true;
+    }
+  };
   this.enqueueRuntimeCommand({
     branchGeneration,
+    ensureAdmitted,
     createdAt: new Date(),
     id: commandId,
     mode: "task-notification",
@@ -59,31 +92,6 @@ export function enqueueBackgroundTaskNotification(
     toolName: notification.toolName,
     traceContext: notification.traceContext,
   });
-  // wake 入账本（admitted）。runtime 命令队列是纯内存的，账本是唯一
-  // durable 痕迹——崩溃重启后后台子进程已死、通知不可恢复，resume 会把残留
-  // admitted 收口为 discarded(session_resumed)（留痕不静默，同一语义）。
-  const admission = this.sessionStore?.saveSessionInput?.({
-    id: String(commandId),
-    sessionID: this.sessionId,
-    kind: "backgroundNotification",
-    delivery: "queue",
-    payload: {
-      text: notification.text,
-      ...(notification.taskId ? { taskId: notification.taskId } : {}),
-      ...(notification.originMeta ? { originMeta: notification.originMeta } : {}),
-    },
-  });
-  if (admission) {
-    void this.trackResidencyBlockingWork(admission).catch((error) => {
-      this.logger?.warn("Failed to admit background notification to ledger", {
-        ...traceContextToLogContext(notification.traceContext),
-        errorMessage: error instanceof Error ? error.message : String(error),
-        event: "session_input.admit_failed",
-        module: "core.runtime",
-        status: "failed",
-      });
-    });
-  }
 }
 
 export function sealBackgroundTaskNotifications(
@@ -176,42 +184,50 @@ export async function persistBackgroundTaskNotificationBatch(
   const backgroundSource = resolveBackgroundTaskNotificationSource(commands);
   const originMeta = resolveBackgroundTaskNotificationOriginMeta(commands);
   const text = commands.map((command) => command.text).join("\n\n");
-  await this.ensureContextInitialized(firstCommand.traceContext);
-  const messageID = createMessageId();
+  const messageID = createMessageId(String(firstCommand.id));
   const inputPresentation = midTurn ? "task_notification_steer" : "task_notification";
-  this.messageHistory.addUser(text, runtimeInputMetadata(inputPresentation));
-  await this.persistSyntheticUserNoticeForSession({
-    messageID,
-    metadata: {
-      inputPresentation,
-      ...(originMeta ? { originMeta } : {}),
+  const ids: [string, ...string[]] = [
+    firstCommand.id,
+    ...commands.slice(1).map((command) => command.id),
+  ];
+  const persist = async () => {
+    await this.ensureContextInitialized(firstCommand.traceContext);
+    await Promise.all(commands.map((command) => command.ensureAdmitted?.()));
+    if (
+      firstCommand.branchGeneration !== this.branchGeneration ||
+      this.activeForegroundExecution?.controller.signal.aborted ||
+      this.shuttingDown
+    )
+      throw new Error("Background notification delivery is no longer active");
+    await this.persistSyntheticUserNoticeForSession({
+      notificationInputIds: ids,
+      messageID,
+      metadata: {
+        inputPresentation,
+        ...(originMeta ? { originMeta } : {}),
+        visibility: "model-only",
+      },
+      sessionId: this.sessionId,
+      source: "background_task",
+      text,
+      traceContext: firstCommand.traceContext,
       visibility: "model-only",
-    },
-    sessionId: this.sessionId,
-    source: "background_task",
-    text,
-    traceContext: firstCommand.traceContext,
-    visibility: "model-only",
-  });
+    });
+  };
+  // 同批、同 ID 重试一次。持续失败交回队列，前台轮仍可继续。
+  try {
+    await persist();
+  } catch {
+    try {
+      await persist();
+    } catch (error) {
+      throw new BackgroundNotificationPersistenceError(error);
+    }
+  }
+  this.messageHistory.addUser(text, runtimeInputMetadata(inputPresentation));
   // outer drain 过去逐条持久化并逐条启动模型轮，pending 数量会线性放大
   // request 数。整批只写一条 synthetic message，同时仍逐项结算 ledger 身份。
   for (const command of commands) {
-    await this.sessionStore
-      ?.markSessionInputPromoted?.({
-        id: String(command.id),
-        sessionID: this.sessionId,
-        promotedMessageID: messageID,
-      })
-      .catch((error) => {
-        this.logger?.warn("Failed to mark background notification promoted", {
-          ...traceContextToLogContext(command.traceContext),
-          commandId: command.id,
-          errorMessage: error instanceof Error ? error.message : String(error),
-          event: "session_input.promote_mark_failed",
-          module: "core.runtime",
-          status: "failed",
-        });
-      });
     // 根因：active-loop 不发 TurnStarted，旧 V4 只更新通知对应的工具行，
     // 已进入父任务的结果会永久残留 resultPending。单条/批量在此共用消费事实，
     // 只在通知持久化成功后发射，并使用入队时固定的代次保护 resume 的新工作。
@@ -224,14 +240,26 @@ export async function persistBackgroundTaskNotificationBatch(
         sourceCommandId: String(command.id),
         delivery: midTurn ? "activeLoop" : "continuation",
       };
-      await this.appendEvent(
-        this.createEvent(
-          SessionEventType.BackgroundTaskResultConsumed,
-          payload,
-          command.traceContext,
-        ),
+      const event = this.createEvent(
+        SessionEventType.BackgroundTaskResultConsumed,
+        payload,
         command.traceContext,
       );
+      try {
+        await this.appendEvent(event, command.traceContext);
+      } catch {
+        // 正文和账本已提交。事件写入重试只使用原消费身份，不能重投正文或中断父会话。
+        try {
+          await this.appendEvent(event, command.traceContext);
+        } catch (error) {
+          this.logger?.warn("Background notification consumption event could not be published", {
+            event: "background_task.notification.consumption_publish_failed",
+            commandId: command.id,
+            messageId: messageID,
+            errorMessage: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
     }
   }
   return {
@@ -240,6 +268,12 @@ export async function persistBackgroundTaskNotificationBatch(
     ...(originMeta ? { originMeta } : {}),
     text,
   };
+}
+
+export class BackgroundNotificationPersistenceError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : "Notification persistence failed", { cause });
+  }
 }
 
 export function shouldSuppressTaskNotificationRuntimeCommand(

@@ -17,7 +17,7 @@ import {
   releaseCachedAsk,
   settleImportedAsk,
 } from "./scheduler-cached.js";
-import { hashMismatch, headOfInstructions } from "./scheduler-helpers.js";
+import { accumulateAskStats, hashMismatch, headOfInstructions } from "./scheduler-helpers.js";
 import { recoverInstanceAttempt } from "./ask-control-recovery.js";
 import {
   defer,
@@ -290,7 +290,7 @@ export class AskScheduler {
     const node = this.liveNodes.get(key);
     if (node !== undefined) {
       if (node.paused || (node.instance.attempt ?? 1) !== (instance.attempt ?? 1)) return;
-      node.lastStats = stats;
+      node.lastStats = accumulateAskStats(node.lastStats, stats);
       return;
     }
     // 节点已离开 liveNodes——typed-accept 主导路径：submit 停 turn 并在 settle 时落库，而真实
@@ -302,7 +302,7 @@ export class AskScheduler {
     if (settledAttempt !== undefined && settledAttempt !== (instance.attempt ?? 1)) return;
     const recorded = this.journal.getNode(this.host.runId, instance.siteId, instance.ordinal);
     if (recorded === undefined) return;
-    this.journal.putNode({ ...recorded, stats });
+    this.journal.putNode({ ...recorded, stats: accumulateAskStats(recorded.stats, stats) });
   }
 
   failed(instance: InstanceRef, error: WorkflowError): void {
@@ -375,6 +375,7 @@ export class AskScheduler {
       ordinal: instance.ordinal,
       attempt: (node.instance.attempt ?? 1) + 1,
     };
+    node.lastStats = undefined;
     node.paused = false;
     node.dispatched = false;
     node.lastAdmission = undefined;

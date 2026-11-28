@@ -3,6 +3,7 @@ import type { RuntimeCommand, TaskNotificationRuntimeCommand } from "../command-
 import { uuidv7 } from "@lcode/shared";
 import type { AgentRuntimeInternal } from "../internal.js";
 import {
+  BackgroundNotificationPersistenceError,
   persistBackgroundTaskNotificationBatch,
   shouldSuppressTaskNotificationRuntimeCommand,
 } from "./background-notifications.js";
@@ -185,7 +186,7 @@ export async function runRuntimeCommand(
 export async function runTaskNotificationBatch(
   this: AgentRuntimeInternal,
   commands: readonly TaskNotificationRuntimeCommand[],
-): Promise<void> {
+): Promise<readonly TaskNotificationRuntimeCommand[] | void> {
   const eligibleCommands = commands.filter(
     (command) =>
       !isStaleBranchRuntimeCommand(this, command) &&
@@ -261,6 +262,12 @@ export async function runTaskNotificationBatch(
       event: "background_task.notification.batch_failed",
       module: "core.runtime",
     });
+    if (
+      error instanceof BackgroundNotificationPersistenceError &&
+      !foregroundExecution.controller.signal.aborted &&
+      !this.shuttingDown
+    )
+      return eligibleCommands.filter((command) => !isStaleBranchRuntimeCommand(this, command));
   } finally {
     await finishForegroundExecution.call(this, foregroundExecution, firstCommand.traceContext);
   }

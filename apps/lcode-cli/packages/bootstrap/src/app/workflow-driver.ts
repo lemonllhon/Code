@@ -168,6 +168,22 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
       );
       return;
     }
+    this.instanceToSession.set(refToString(instance), state);
+    if (state.turn && !state.cancelled) {
+      // 提交可能先兑现，前驱仍拥有工具计数与转录；后继在收尾之后才能重置这些字段。
+      state.queuedInstance = instance;
+      const activate = () => {
+        if (this.disposed || !sameAskAttempt(state.queuedInstance, instance)) return;
+        state.queuedInstance = undefined;
+        this.beginAsk(state, instance, message);
+      };
+      void state.turn.then(activate, activate);
+      return;
+    }
+    this.beginAsk(state, instance, message);
+  }
+
+  private beginAsk(state: SessionState, instance: InstanceRef, message: AskMessage): void {
     // 上一个 ask 若在异常路径上留下了停驻项（turn 被 abort 之外的方式打断），在这里一并撤下：
     // 新的 ask 一旦开跑，那些问题就再也不会有人读答案了，留在注册表里只会让快照说谎。
     this.withdrawEscalations(state);
@@ -184,7 +200,6 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
     state.transientAttempts = 0;
     state.cancelRedrive?.();
     state.cancelRedrive = undefined;
-    this.instanceToSession.set(refToString(instance), state);
 
     // 质量尾注对 typed / untyped 一视同仁；schema 尾注只有 typed 有。两段都在 scheduler 算完
     // inputHash 之后追加，所以不进缓存身份。
@@ -246,6 +261,10 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
 
   cancelAsk(instance: InstanceRef): void {
     const state = this.instanceToSession.get(refToString(instance));
+    if (state && sameAskAttempt(state.queuedInstance, instance)) {
+      state.queuedInstance = undefined;
+      return;
+    }
     if (state === undefined || !sameAskAttempt(state.currentInstance, instance) || state.cancelled)
       return;
     // 引擎主动取消（repair/nudge 预算耗尽、run 取消/失败）：中止在飞 turn，并解开可能挂起的 submit

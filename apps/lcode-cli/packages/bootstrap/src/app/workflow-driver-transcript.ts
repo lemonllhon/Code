@@ -108,7 +108,7 @@ export function journalAskMessageBoundary(
   const runId = deps.runId ?? "run";
   try {
     const recorded = deps.journal.getNode(runId, instance.siteId, instance.ordinal);
-    if (recorded === undefined) return;
+    if (recorded?.status !== "completed") return;
     deps.journal.putNode({ ...recorded, messageBoundary: boundary });
   } catch (error) {
     // 记账写入失败不该打挂一个已经结算好的 ask（且这里跑在游离的 promise 上，抛出只会变成

@@ -104,6 +104,7 @@ export interface AgentRuntimePersistenceMethods {
     traceContext: TraceContext,
   ): Promise<void>;
   persistSyntheticUserNoticeForSession(options: {
+    notificationInputIds?: readonly [string, ...string[]];
     messageID: MessageId;
     sessionId: SessionId;
     source: SyntheticUserMessageSource;

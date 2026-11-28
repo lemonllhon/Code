@@ -530,7 +530,7 @@ export interface WorkflowReportSink {
   /** 请求/流/工具的有界源活动；只记事件，不结算节点、不增加用量或交付数。 */
   askActivity(instance: InstanceRef, activity: AskActivity): void;
   /** 用量统计：累计 run 用量并广播 usage/instance 更新。 */
-  askStats(instance: InstanceRef, stats: AskStats): void;
+  askStats(instance: InstanceRef, stats: AskStats, turnGeneration?: number): void;
   /** driver 侧不可恢复错误，结算该 ask 为失败。 */
   askFailed(instance: InstanceRef, error: WorkflowError): void;
   /**

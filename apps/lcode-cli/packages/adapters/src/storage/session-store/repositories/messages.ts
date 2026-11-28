@@ -1,6 +1,7 @@
 import {
   mergeInheritedSelectionContext,
   readInheritedSelectionContext,
+  inheritedSelectionMessageIds,
 } from "./selection-context-read.js";
 import { excludeInheritedItem } from "./selection-context.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -156,29 +157,77 @@ export async function messages(
   return messagesSync(db, input);
 }
 
+export function countMessages(db: DatabaseSync, sessionID: SessionId): number {
+  const inherited = inheritedSelectionMessageIds(db, sessionID);
+  if (!inherited.length)
+    return Number(
+      db.prepare("select count(*) as n from message where session_id=?").get(sessionID)!.n,
+    );
+  const ids = new Set(inherited);
+  for (const row of db.prepare("select id from message where session_id=?").iterate(sessionID))
+    ids.add(String(row.id));
+  return ids.size;
+}
+
+export function readMessagePrefix(
+  db: DatabaseSync,
+  sessionID: SessionId,
+  limit: number,
+): MessageWithParts[] {
+  if (!Number.isSafeInteger(limit) || limit < 0)
+    throw new RangeError("Invalid message prefix length");
+  if (!limit) return [];
+  const inherited = readInheritedSelectionContext(db, sessionID, limit);
+  if (!inherited.length) return readLocalMessages(db, sessionID, limit);
+  // 继承项排在本地尾部之前，本地覆盖可能处于任意行。只取前缀所需 ID 的正文。
+  const selected = new Set<string>(inherited.map((m) => m.info.id));
+  if (selected.size < limit) {
+    for (const row of db
+      .prepare(
+        "select id from message where session_id=? order by sequence is null, sequence,time_created,rowid",
+      )
+      .iterate(sessionID)) {
+      selected.add(String(row.id));
+      if (selected.size === limit) break;
+    }
+  }
+  const local = readLocalMessages(db, sessionID, undefined, [...selected]);
+  return mergeInheritedSelectionContext(db, sessionID, local, inherited);
+}
+
 export function messagesSync(
   db: DatabaseSync,
   input: { sessionID: SessionId },
 ): MessageWithParts[] {
-  const messageRows = db
-    .prepare(
-      `
-      select * from message
-      where session_id = ?
-      order by sequence is null, sequence, time_created, rowid
-      `,
-    )
-    .all(input.sessionID) as unknown as MessageRow[];
+  return mergeInheritedSelectionContext(
+    db,
+    input.sessionID,
+    readLocalMessages(db, input.sessionID),
+  );
+}
 
+function readLocalMessages(
+  db: DatabaseSync,
+  sessionID: SessionId,
+  limit?: number,
+  selectedIds?: string[],
+): MessageWithParts[] {
+  const ordered =
+    "from message where session_id=? order by sequence is null, sequence, time_created, rowid limit ?";
+  const idQuery = selectedIds ? "select value from json_each(?)" : `select id ${ordered}`;
+  const idArgs = selectedIds ? [JSON.stringify(selectedIds)] : [sessionID, limit ?? -1];
+  const messageRows = selectedIds
+    ? (db
+        .prepare(
+          `select * from message where session_id=? and id in (${idQuery}) order by sequence is null, sequence,time_created,rowid`,
+        )
+        .all(sessionID, ...idArgs) as unknown as MessageRow[])
+    : (db.prepare(`select * ${ordered}`).all(sessionID, limit ?? -1) as unknown as MessageRow[]);
+  const bounded = limit !== undefined || selectedIds !== undefined;
   const partRows = db
-    .prepare(
-      `
-      select * from part
-      where session_id = ?
-      order by message_id, sequence is null, sequence, time_created, id
-      `,
-    )
-    .all(input.sessionID) as unknown as PartRow[];
+    .prepare(`select * from part where session_id=? ${bounded ? `and message_id in (${idQuery})` : ""}
+    order by message_id, sequence is null,sequence,time_created,id`)
+    .all(sessionID, ...(bounded ? idArgs : [])) as unknown as PartRow[];
   const partsByMessage = new Map<string, MessagePart[]>();
 
   for (const row of partRows) {
@@ -188,14 +237,10 @@ export function messagesSync(
     partsByMessage.set(row.message_id, list);
   }
 
-  return mergeInheritedSelectionContext(
-    db,
-    input.sessionID,
-    messageRows.map((row) => ({
-      info: decodeMessageRow(row),
-      parts: partsByMessage.get(row.id) ?? [],
-    })),
-  );
+  return messageRows.map((row) => ({
+    info: decodeMessageRow(row),
+    parts: partsByMessage.get(row.id) ?? [],
+  }));
 }
 
 export async function messageWithParts(

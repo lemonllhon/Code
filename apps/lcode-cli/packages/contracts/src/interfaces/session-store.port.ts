@@ -159,6 +159,14 @@ export interface SessionStorePort {
   }): Promise<MessageWithParts | null>;
   /** 完整逻辑历史包含 model-only 不可变继承上下文；UI bounded transcript 仅取 child 自身物理行。 */
   messages(input: { sessionID: SessionId }): Promise<MessageWithParts[]>;
+  /** 与 messages 相同的可见顺序；普通 actor 的计数不加载正文。 */
+  countMessages?(input: { sessionID: SessionId }): Promise<number>;
+  readMessagePrefix?(input: { sessionID: SessionId; limit: number }): Promise<MessageWithParts[]>;
+  /** 与种子完成凭据同事务写入；已有目标尾部保留。 */
+  commitTranscriptSeed?(input: {
+    entry: SessionEntryInfo;
+    messages: MessageWithParts[];
+  }): Promise<void>;
   /**
    * Optional bounded, atomic transcript capability. Production SQLite hosts implement this while
    * legacy hosts may retain the messages + getSession compatibility path.
@@ -217,6 +225,8 @@ export interface SessionStorePort {
    */
   promoteSessionInput?(input: {
     id: string;
+    /** 合并的后台通知共享一条消息，按原命令分别提升。 */
+    additionalInputIds?: readonly string[];
     sessionID: SessionId;
     message: MessageInfo;
     parts: MessagePart[];

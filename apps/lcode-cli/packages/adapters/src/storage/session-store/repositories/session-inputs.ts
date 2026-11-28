@@ -14,7 +14,8 @@ import type {
   TurnInputIntentMetadata,
 } from "@lcode/contracts";
 import { encodeJson } from "../json.js";
-import { messages as readMessages, saveMessage, savePart } from "./messages.js";
+import { messagesSync, saveMessageSync } from "./messages.js";
+import { savePartSync } from "./message-parts.js";
 import * as sessionEntryRepository from "./session-entries.js";
 
 interface SessionInputRow {
@@ -186,6 +187,7 @@ export async function promoteSessionInput(
   db: DatabaseSync,
   input: {
     id: string;
+    additionalInputIds?: readonly string[];
     sessionID: SessionId;
     message: MessageInfo;
     parts: MessagePart[];
@@ -194,9 +196,9 @@ export async function promoteSessionInput(
   const now = Date.now();
   db.exec("begin immediate");
   try {
-    await saveMessage(db, input.message);
+    saveMessageSync(db, input.message);
     for (const part of input.parts) {
-      await savePart(db, part);
+      savePartSync(db, part);
     }
     const refs =
       input.message.metadata && typeof input.message.metadata === "object"
@@ -241,11 +243,9 @@ export async function promoteSessionInput(
           time: { ...entry.time, updated: now },
           data: { ...data, status: "attached", attachedMessageId: String(input.message.id) },
         });
-        const contextMessage = (
-          await readMessages(db, {
-            sessionID: input.sessionID,
-          })
-        ).find((candidate) => {
+        const contextMessage = messagesSync(db, {
+          sessionID: input.sessionID,
+        }).find((candidate) => {
           const metadata = candidate.info.metadata;
           return Boolean(
             metadata &&
@@ -254,7 +254,7 @@ export async function promoteSessionInput(
           );
         });
         if (contextMessage) {
-          await saveMessage(db, {
+          saveMessageSync(db, {
             ...contextMessage.info,
             metadata: {
               ...contextMessage.info.metadata,
@@ -264,7 +264,7 @@ export async function promoteSessionInput(
         }
       }
     }
-    db.prepare(
+    const promote = db.prepare(
       `
         update session_input
         set status = 'promoted',
@@ -277,7 +277,20 @@ export async function promoteSessionInput(
             time_updated = ?
         where id = ? and session_id = ?
         `,
-    ).run(String(input.message.id), input.sessionID, now, input.id, input.sessionID);
+    );
+    for (const id of [input.id, ...(input.additionalInputIds ?? [])]) {
+      if (input.additionalInputIds !== undefined) {
+        // 通知必须已准入；同一条消息重试不重排序号，也不复活已取消输入。
+        const row = db
+          .prepare(
+            "select status,promoted_message_id from session_input where session_id=? and id=?",
+          )
+          .get(input.sessionID, id);
+        if (row?.status === "promoted" && row.promoted_message_id === input.message.id) continue;
+        if (row?.status !== "admitted") throw new Error("Background input is no longer admitted");
+      }
+      promote.run(String(input.message.id), input.sessionID, now, id, input.sessionID);
+    }
     db.exec("commit");
   } catch (error) {
     db.exec("rollback");

@@ -120,6 +120,8 @@ export interface RegularTurnLoopState {
   /** 两条 recall pipeline 共享的真实用户 query；内部 continuation 不设置。 */
   turnRecallQuery?: string;
   modelResponse: string;
+  /** 只保留当前回答已提交的截断片段，工具前的旁白不属于最终交付。 */
+  continuedAnswerParts?: string[];
   /** 本轮固定使用的可调用模型；配置变化只影响以后创建的 Loop。 */
   model: Model;
   /** 本 execution 创建时绑定的请求依赖；failover 预检只透传，真正请求前才解析。 */

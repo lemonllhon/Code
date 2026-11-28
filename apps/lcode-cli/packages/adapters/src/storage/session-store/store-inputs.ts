@@ -48,6 +48,7 @@ export const sessionInputMethods = {
     this: SqliteStoreAccess,
     input: {
       id: string;
+      additionalInputIds?: readonly string[];
       sessionID: SessionId;
       message: MessageInfo;
       parts: MessagePart[];

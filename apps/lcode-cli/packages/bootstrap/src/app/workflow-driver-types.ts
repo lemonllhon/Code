@@ -231,6 +231,7 @@ export interface SessionState {
    * 交换的末尾，不是任意一个 turn 的末尾。
    */
   turnGeneration: number;
+  queuedInstance?: InstanceRef;
   /**
    * 当前在飞 turn 的收尾链（executeTurn 连同 onTurnResolved / onTurnRejected）。只有一个读者：
    * dispose 要等它落地再关 runtime——accept 路径的 askStats 在 settle 之后才到（turn 在 submit

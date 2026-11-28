@@ -97,9 +97,38 @@ function localId(childId: string, id: string, prefix: string): string {
   return `${prefix}_${hash.slice(0, 32)}`;
 }
 
+/** 与继承读取采用相同的本地 ID、缺失 parent 补位和排除规则；计数不解析 part 正文。 */
+export function inheritedSelectionMessageIds(db: DatabaseSync, childId: SessionId): string[] {
+  const attachment = db
+    .prepare("select snapshot_id from selection_context_attachment where session_id=?")
+    .get(childId);
+  if (!attachment) return [];
+  const rows = db
+    .prepare(`
+    select json_extract(m.value,'$.id') as id, json_extract(b.data,'$.parentID') as parent,
+      json_extract(b.data,'$.role') as role
+    from selection_context_snapshot s, json_each(s.manifest,'$.messages') m
+    join selection_context_blob b on b.id=json_extract(m.value,'$.info') where s.id=?`)
+    .all(attachment.snapshot_id!);
+  const ids = new Set<string>();
+  for (const row of rows) {
+    ids.add(localId(childId, String(row.id), "msg"));
+    if (row.role === "assistant" && row.parent)
+      ids.add(localId(childId, String(row.parent), "msg"));
+  }
+  for (const row of db
+    .prepare(
+      "select item_id from selection_context_exclusion where session_id=? and kind='message'",
+    )
+    .iterate(childId))
+    ids.delete(String(row.item_id));
+  return [...ids];
+}
+
 export function readInheritedSelectionContext(
   db: DatabaseSync,
   childId: SessionId,
+  limit?: number,
 ): MessageWithParts[] {
   const attachment = db
     .prepare("select snapshot_id from selection_context_attachment where session_id=?")
@@ -150,9 +179,12 @@ export function readInheritedSelectionContext(
     exclusions.filter((e) => e.kind === "message").map((e) => e.item_id),
   );
   const removedParts = new Set(exclusions.filter((e) => e.kind === "part").map((e) => e.item_id));
+  let remaining = limit ?? Infinity;
   return source.flatMap((m) => {
+    if (remaining <= 0) return [];
     const id = messageIds.get(m.info.id)!;
     if (removedMessages.has(id)) return [];
+    remaining--;
     const info = cloneMessageForFork(m.info, {
       forkedSessionId: childId,
       messageIdMap: messageIds,
@@ -202,8 +234,8 @@ export function mergeInheritedSelectionContext(
   db: DatabaseSync,
   childId: SessionId,
   local: MessageWithParts[],
+  inherited = readInheritedSelectionContext(db, childId),
 ): MessageWithParts[] {
-  const inherited = readInheritedSelectionContext(db, childId);
   if (!inherited.length) return local;
   const overrides = new Map(local.map((m) => [m.info.id, m]));
   const result = inherited.map((m) => {

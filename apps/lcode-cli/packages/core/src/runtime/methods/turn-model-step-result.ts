@@ -279,6 +279,7 @@ export async function commitModelStepResult(
 
   const executableToolCalls = toolCalls.filter((toolCall) => !toolCall.providerExecuted);
   const streamedToolResults = await streamingToolCoordinator.drain(executableToolCalls);
+  if (toolCalls.length > 0) state.continuedAnswerParts = undefined;
   if (outputTokenContinuation !== "none") {
     // 召回和续写已在当轮工作集；发送时注入的项目指令若回灌，续步会重复携带旧版本。
     const assistantCommitted = await persistCompletedAssistantStep(this, state, {
@@ -291,6 +292,7 @@ export async function commitModelStepResult(
     });
     if (assistantCommitted) recordModelHistoryRound(state);
     if (outputTokenContinuation === "continue") {
+      if (assistantCommitted) (state.continuedAnswerParts ??= []).push(state.modelResponse);
       appendOutputTokenContinuation(state.turnRequestState);
       state.reactiveCompactAttemptedInCurrentModelStep = false;
       state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());

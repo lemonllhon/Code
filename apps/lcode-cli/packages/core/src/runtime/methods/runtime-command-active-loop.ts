@@ -3,6 +3,7 @@ import type { MessageId } from "../deps.js";
 import type { RuntimeCommandId } from "../command-queue.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import {
+  BackgroundNotificationPersistenceError,
   persistBackgroundTaskNotificationCommand,
   shouldSuppressTaskNotificationRuntimeCommand,
 } from "./background-notifications.js";
@@ -47,7 +48,22 @@ export async function drainPendingRuntimeCommandsForActiveLoop(
       if (shouldSuppressTaskNotificationRuntimeCommand.call(this, removed)) {
         continue;
       }
-      messageId = await persistBackgroundTaskNotificationCommand.call(this, removed);
+      try {
+        messageId = await persistBackgroundTaskNotificationCommand.call(this, removed);
+      } catch (error) {
+        if (!(error instanceof BackgroundNotificationPersistenceError)) throw error;
+        if (
+          !isStaleBranchRuntimeCommand(this, removed) &&
+          !this.shuttingDown &&
+          !this.activeForegroundExecution?.controller.signal.aborted
+        )
+          this.runtimeCommandQueue.restoreFront([removed]);
+        this.logger?.warn("Active turn deferred a background notification", {
+          event: "background_task.notification.deferred",
+          commandId: removed.id,
+        });
+        break;
+      }
     } else if (removed.mode === "subagent-message") {
       messageId = await persistSubagentMessageCommand.call(this, removed, true);
     } else {

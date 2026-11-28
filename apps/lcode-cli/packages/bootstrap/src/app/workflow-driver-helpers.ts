@@ -285,5 +285,9 @@ export function reportTurnObservations(
   result: TurnResult,
 ): void {
   sink.askProgress(instance, state.modelActivity.noteTurnResolved());
-  sink.askStats(instance, statsFromTurn(result, state.modelActivity.toolCounts()));
+  sink.askStats(
+    instance,
+    statsFromTurn(result, state.modelActivity.toolCounts()),
+    state.turnGeneration,
+  );
 }

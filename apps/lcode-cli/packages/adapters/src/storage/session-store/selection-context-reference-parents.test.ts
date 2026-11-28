@@ -125,6 +125,11 @@ test("rewound inherited history gets one child-local empty parent without restor
     const changesBefore = db.prepare("select total_changes() n").get()?.n;
     const a = await store.messages({ sessionID: "child-a" as SessionId });
     const b = await store.messages({ sessionID: "child-b" as SessionId });
+    assert.equal(await store.countMessages({ sessionID: "child-a" as SessionId }), a.length);
+    assert.deepEqual(
+      await store.readMessagePrefix({ sessionID: "child-a" as SessionId, limit: 2 }),
+      a.slice(0, 2),
+    );
     assertClosedReferences(a, "child-a");
     assertClosedReferences(b, "child-b");
     assert.notEqual(a[0]?.info.id, b[0]?.info.id);

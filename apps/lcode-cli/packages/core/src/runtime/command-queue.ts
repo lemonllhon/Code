@@ -63,6 +63,7 @@ export interface TargetContinuationLoopRuntimeCommand extends RuntimeCommandBase
 }
 
 export interface TaskNotificationRuntimeCommand extends RuntimeCommandBase {
+  readonly ensureAdmitted?: () => Promise<void>;
   readonly branchGeneration: number;
   readonly mode: "task-notification";
   readonly source: "background_task";
@@ -120,8 +121,9 @@ export interface RuntimeCommandQueue {
   clearCancelPending(id: RuntimeCommandId): void;
   consumeCancelPending(id: RuntimeCommandId): boolean;
   dequeue(): RuntimeCommand | undefined;
-  dequeueNextBatch(): readonly RuntimeCommand[];
+  dequeueNextBatch(deferred?: ReadonlySet<RuntimeCommandId>): readonly RuntimeCommand[];
   enqueue(command: RuntimeCommand): void;
+  restoreFront(commands: readonly RuntimeCommand[]): void;
   getByMaxPriority(maxPriority: RuntimeCommandPriority): readonly RuntimeCommand[];
   hasPending(): boolean;
   markCancelPending(id: RuntimeCommandId): void;
@@ -136,18 +138,19 @@ const RUNTIME_COMMAND_PRIORITY_ORDER: Record<RuntimeCommandPriority, number> = {
   later: 2,
 };
 
-let runtimeCommandIdSequence = 0;
-
 export function createRuntimeCommandId(): RuntimeCommandId {
-  runtimeCommandIdSequence += 1;
-  return `runtime_command_${runtimeCommandIdSequence}` as RuntimeCommandId;
+  // 后台命令也是持久账本主键，进程重启后不能从一重新计数。
+  return `runtime_command_${crypto.randomUUID()}` as RuntimeCommandId;
 }
 
 export function createRuntimeCommandQueue(): RuntimeCommandQueue {
   const commands: RuntimeCommand[] = [];
   const cancelPendingCommandIds = new Set<RuntimeCommandId>();
 
-  const selectNextIndex = (maxPriority?: RuntimeCommandPriority): number => {
+  const selectNextIndex = (
+    maxPriority?: RuntimeCommandPriority,
+    deferred?: ReadonlySet<RuntimeCommandId>,
+  ): number => {
     let selectedIndex = -1;
     let selectedPriority = Number.POSITIVE_INFINITY;
     const maxPriorityRank =
@@ -156,6 +159,7 @@ export function createRuntimeCommandQueue(): RuntimeCommandQueue {
         : RUNTIME_COMMAND_PRIORITY_ORDER[maxPriority];
 
     for (const [index, command] of commands.entries()) {
+      if (deferred?.has(command.id)) continue;
       const priority = RUNTIME_COMMAND_PRIORITY_ORDER[command.priority];
       if (priority > maxPriorityRank) continue;
       if (priority < selectedPriority) {
@@ -183,8 +187,8 @@ export function createRuntimeCommandQueue(): RuntimeCommandQueue {
       return command;
     },
 
-    dequeueNextBatch(): readonly RuntimeCommand[] {
-      const index = selectNextIndex();
+    dequeueNextBatch(deferred): readonly RuntimeCommand[] {
+      const index = selectNextIndex(undefined, deferred);
       if (index === -1) return Object.freeze([]);
       const selected = commands[index];
       if (selected?.mode !== "task-notification") {
@@ -193,15 +197,26 @@ export function createRuntimeCommandQueue(): RuntimeCommandQueue {
       }
 
       const batch = commands.filter(
-        (command) => command.mode === "task-notification" && command.priority === selected.priority,
+        (command) =>
+          command.mode === "task-notification" &&
+          command.priority === selected.priority &&
+          !deferred?.has(command.id),
       );
       for (let commandIndex = commands.length - 1; commandIndex >= 0; commandIndex -= 1) {
         const command = commands[commandIndex];
-        if (command?.mode === "task-notification" && command.priority === selected.priority) {
+        if (
+          command?.mode === "task-notification" &&
+          command.priority === selected.priority &&
+          !deferred?.has(command.id)
+        ) {
           commands.splice(commandIndex, 1);
         }
       }
       return Object.freeze(batch);
+    },
+
+    restoreFront(batch) {
+      commands.unshift(...batch);
     },
 
     enqueue(command: RuntimeCommand): void {

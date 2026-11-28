@@ -37,7 +37,7 @@ export function runWorkflowTurn(
   const execute = (): Promise<void> => {
     if (host.isDisposed() || !sameAskAttempt(state.currentInstance, instance) || state.cancelled)
       return Promise.resolve();
-    state.turnGeneration++;
+
     const start = () => {
       const queryId = createQueryId();
       // 新尝试要等旧 turn 真正退出后才认领事件；只读 currentInstance 会误收旧工具收尾。
@@ -63,7 +63,14 @@ export function runWorkflowTurn(
       );
   };
   // 旧 turn 的工具与转录收尾必须退出，同一持久 runtime 才能接新尝试。
-  state.turn = previous === undefined ? execute() : previous.then(execute, execute);
+  // nudge 在 askTurnEnded 栈内排队，这一刻就标记下一轮，避免写入中间边界。
+  state.turnGeneration++;
+  const turn = previous === undefined ? execute() : previous.then(execute, execute);
+  state.turn = turn;
+  const release = () => {
+    if (state.turn === turn) state.turn = undefined;
+  };
+  void turn.then(release, release);
 }
 
 function onTurnResolved(

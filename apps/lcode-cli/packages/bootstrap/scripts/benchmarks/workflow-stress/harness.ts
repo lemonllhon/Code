@@ -96,7 +96,7 @@ export async function runStress(parameters: StressParameters) {
   const sink: WorkflowReportSink = {
     askActivity: (instance, value) => engine.askActivity(instance, value),
     askProgress: (instance, value) => engine.askProgress(instance, value),
-    askStats: (instance, value) => engine.askStats(instance, value),
+    askStats: (...args) => engine.askStats(...args),
     askSubmitAttempted: (instance, value) => engine.askSubmitAttempted(instance, value),
     askTurnEnded: (instance, value) => engine.askTurnEnded(instance, value),
     askFailed: (instance, value) => engine.askFailed(instance, value),

@@ -205,6 +205,12 @@ export async function finishModelStepWithoutToolCalls(
     includeEmptyAssistant: true,
   });
   if (assistantCommitted) recordModelHistoryRound(state);
+  // 先持久化末段，再合成交付物。Stop hook、状态机和消费者都读取完整正文；
+  // guide 或 hook 另起请求时，新回答不会再带上上一条回答的截断片段。
+  if (state.continuedAnswerParts) {
+    state.modelResponse = state.continuedAnswerParts.join("") + state.modelResponse;
+    state.continuedAnswerParts = undefined;
+  }
   if (state.automationCreateLimitReached) {
     // 上限命中后只允许这一轮纯文本说明。跳过 guide 和 Stop hook，避免它们再次
     // 触发模型请求，把已经关闭工具的 turn 延长成新的恢复循环。

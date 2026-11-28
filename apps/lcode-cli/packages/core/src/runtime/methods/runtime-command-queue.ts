@@ -1,5 +1,9 @@
 import { traceContextToLogContext } from "../deps.js";
-import type { RuntimeCommand, TaskNotificationRuntimeCommand } from "../command-queue.js";
+import type {
+  RuntimeCommand,
+  RuntimeCommandId,
+  TaskNotificationRuntimeCommand,
+} from "../command-queue.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type {
   AcquireForegroundPromotionLeaseResult,
@@ -31,10 +35,11 @@ export async function drainRuntimeCommandQueue(this: AgentRuntimeInternal): Prom
   if (this.runtimeCommandDrainActive) return;
 
   this.runtimeCommandDrainActive = true;
+  const deferred = new Set<RuntimeCommandId>();
   try {
     let commands: readonly RuntimeCommand[];
     // 将同批后台通知合并到一个模型轮，避免每条通知都单独发起请求。
-    while ((commands = dequeueNextRunnableBatch.call(this)).length > 0) {
+    while ((commands = dequeueNextRunnableBatch.call(this, deferred)).length > 0) {
       const firstCommand = commands[0];
       if (!firstCommand) continue;
       if (firstCommand.mode === "task-notification") {
@@ -45,7 +50,12 @@ export async function drainRuntimeCommandQueue(this: AgentRuntimeInternal): Prom
         if (notificationCommands.length !== commands.length) {
           throw new Error("Runtime command queue returned a mixed task-notification batch");
         }
-        await runTaskNotificationBatch.call(this, notificationCommands);
+        const failed = await runTaskNotificationBatch.call(this, notificationCommands);
+        if (failed?.length) {
+          // 原位恢复，Stop 和分支清理仍能看到命令；本次 drain 不反复选取失败项。
+          this.runtimeCommandQueue.restoreFront(failed);
+          for (const command of failed) deferred.add(command.id);
+        }
         continue;
       }
       if (commands.length !== 1) {
@@ -57,14 +67,21 @@ export async function drainRuntimeCommandQueue(this: AgentRuntimeInternal): Prom
     this.runtimeCommandDrainActive = false;
   }
 
-  if (this.runtimeCommandQueue.hasPending() && this.foregroundPromotionLease === undefined) {
+  if (
+    !deferred.size &&
+    this.runtimeCommandQueue.hasPending() &&
+    this.foregroundPromotionLease === undefined
+  ) {
     await this.drainRuntimeCommandQueue();
   }
 }
 
-function dequeueNextRunnableBatch(this: AgentRuntimeInternal): readonly RuntimeCommand[] {
+function dequeueNextRunnableBatch(
+  this: AgentRuntimeInternal,
+  deferred: ReadonlySet<RuntimeCommandId>,
+): readonly RuntimeCommand[] {
   const lease = this.foregroundPromotionLease;
-  if (!lease) return this.runtimeCommandQueue.dequeueNextBatch();
+  if (!lease) return this.runtimeCommandQueue.dequeueNextBatch(deferred);
 
   const promotedCommand = this.runtimeCommandQueue
     .snapshot()

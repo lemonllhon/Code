@@ -25,7 +25,7 @@ import type {
   RunRecord,
 } from "@lcode/dynamic-workflow";
 import { TERMINAL_RUN_STATUSES } from "./dynamic-workflow-run-observation.js";
-import type { ActorTranscriptStore } from "./workflow-actor-transcript.js";
+import { countActorTranscript, type ActorTranscriptStore } from "./workflow-actor-transcript.js";
 
 /**
  * 构建导入缓存所需的 journal 读面：三个读方法，全部按 runId。
@@ -361,8 +361,7 @@ async function honorsBoundary(
   boundary: number,
 ): Promise<boolean> {
   try {
-    const messages = await transcripts.messages({ sessionID: sessionId as SessionId });
-    return messages.length >= boundary;
+    return (await countActorTranscript(transcripts, sessionId as SessionId)) >= boundary;
   } catch {
     return false;
   }

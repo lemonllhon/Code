@@ -173,7 +173,7 @@ test("accepted turn cleanup waits for transcript handlers and runtime lease rele
   }
 });
 
-test("a successor waits for the previous turn handler and rejects its stale transcript marker", async () => {
+test("a successor waits for the accepted predecessor to journal its own boundary", async () => {
   const turns = [defer<TurnResult>(), defer<TurnResult>()];
   const transcript = defer<MessageWithParts[]>();
   let started = 0;
@@ -198,6 +198,10 @@ test("a successor waits for the previous turn handler and rejects its stale tran
   try {
     h.driver.startAsk(h.session, instance, { instructions: "first", typed: true });
     await tick();
+    h.journal.putNode({
+      ...h.journal.getNode(h.runId, instance.siteId, instance.ordinal)!,
+      status: "completed",
+    });
     h.driver.respondToSubmit(instance, { kind: "accept" });
     turns[0]!.resolve(resolvedTurn());
     await tick();
@@ -210,15 +214,12 @@ test("a successor waits for the previous turn handler and rejects its stale tran
     transcript.resolve([]);
     await tick();
     assert.equal(started, 2);
-    assert.equal(
-      h.journal.getNode(h.runId, instance.siteId, instance.ordinal)?.messageBoundary,
-      undefined,
-    );
+    assert.equal(h.journal.getNode(h.runId, instance.siteId, instance.ordinal)?.messageBoundary, 0);
     assert.equal(h.order.includes("ended"), false, "the stale handler must not settle the new ask");
 
     turns[1]!.resolve(resolvedTurn());
     await tick();
-    assert.deepEqual(h.order, ["progress", "stats", "progress", "stats", "ended"]);
+    assert.deepEqual(h.order, ["progress", "stats", "marker", "progress", "stats", "ended"]);
   } finally {
     transcript.resolve([]);
     for (const turn of turns) turn.resolve(resolvedTurn());

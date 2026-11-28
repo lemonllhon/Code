@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const CONTEXT_COMPRESSION_TESTS = Object.freeze([
+  "scripts/workflow-continuation-recovery.test.mjs",
+  "scripts/workflow-transcript-recovery.test.mjs",
   "scripts/context-compression-diagnostics.test.mjs",
   "scripts/context-compression-acceptance.test.mjs",
   "scripts/agent-build-provenance.test.mjs",

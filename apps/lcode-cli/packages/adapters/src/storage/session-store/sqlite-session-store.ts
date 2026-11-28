@@ -44,6 +44,7 @@ import type { ForkCommitFaultStage, SqliteSessionStoreOptions } from "./options.
 import { ensureParentDir, getDefaultSessionDbPath } from "./paths.js";
 import { maybeThrowStorageFsFault } from "../fs-fault-injection.js";
 import { diagnosticStoreMethods } from "./store-diagnostics.js";
+import { savePartSync } from "./repositories/message-parts.js";
 import * as messageRepository from "./repositories/messages.js";
 import * as sessionEntryRepository from "./repositories/session-entries.js";
 import * as sessionRepository from "./repositories/sessions.js";
@@ -296,6 +297,45 @@ export class SqliteSessionStore
 
   async messages(input: { sessionID: SessionId }): Promise<MessageWithParts[]> {
     return messageRepository.messages(this.db, input);
+  }
+
+  async countMessages(input: { sessionID: SessionId }): Promise<number> {
+    return messageRepository.countMessages(this.db, input.sessionID);
+  }
+
+  async readMessagePrefix(input: {
+    sessionID: SessionId;
+    limit: number;
+  }): Promise<MessageWithParts[]> {
+    return messageRepository.readMessagePrefix(this.db, input.sessionID, input.limit);
+  }
+
+  async commitTranscriptSeed(
+    input: Parameters<NonNullable<SessionStorePort["commitTranscriptSeed"]>>[0],
+  ): Promise<void> {
+    this.throwBeforeWrite();
+    // 消息、parts 和完成凭据同进退，旧副本通过确定性 ID 原位补齐。
+    this.db.exec("begin immediate");
+    try {
+      const completed = sessionEntryRepository
+        .sessionEntries(this.db, { sessionID: input.entry.sessionID, type: input.entry.type })
+        .find((row) => row.id === input.entry.id);
+      if (completed) {
+        // 跨连接同时复制时，事务内再核对归属，避免覆盖另一来源已提交的前缀。
+        if (JSON.stringify(completed.data) !== JSON.stringify(input.entry.data))
+          throw new Error("Conflicting workflow transcript seed");
+      } else {
+        for (const message of input.messages) {
+          messageRepository.saveMessageSync(this.db, message.info);
+          for (const part of message.parts) savePartSync(this.db, part);
+        }
+        sessionEntryRepository.saveSessionEntry(this.db, input.entry);
+      }
+      this.db.exec("commit");
+    } catch (error) {
+      this.db.exec("rollback");
+      throw error;
+    }
   }
 
   async readTranscriptSnapshot(
