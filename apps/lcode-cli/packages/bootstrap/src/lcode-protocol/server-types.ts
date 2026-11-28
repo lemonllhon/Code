@@ -69,6 +69,10 @@ export interface LCodeProtocolAgentDependencies {
     draftId: string,
     input: { fileName: string; mime: string; bytes: Uint8Array },
   ) => Promise<{ ref: string }>;
+  beginDraftAttachmentStage?(
+    draftId: string,
+    mime: string,
+  ): Promise<import("@lcode/contracts").PromptAttachmentStage>;
   readWorkspaceCheckpointArtifact?: (uri: string) => Promise<string>;
   version?: string;
   /** 受信 Host 管理的 Hook policy；workspace/project 配置不得覆盖。 */

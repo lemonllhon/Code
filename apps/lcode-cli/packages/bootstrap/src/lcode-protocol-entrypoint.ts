@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { SessionId } from "@lcode/contracts";
 import { createConfig, resolvePath } from "@lcode/adapters/config";
 import { join } from "node:path";
@@ -262,16 +261,15 @@ export async function runLCodeProtocolAgent(
       },
       putDraftAttachment: async (draftId, input) => {
         // 上传只需要存储端口；原先依赖 session app 会提前运行工作树 setup。
-        const artifact = await workspaceArtifacts.writeToolResultArtifact({
+        const artifact = await workspaceArtifacts.writePromptAttachment({
           sessionId: `draft-${draftId}` as SessionId,
-          toolCallId: `draft-upload-${randomUUID()}`,
-          toolName: "prompt-attachment:upload",
-          content: `data:${input.mime};base64,${Buffer.from(input.bytes).toString("base64")}`,
-          contentType: "text/plain",
-          retention: "project",
+          mime: input.mime,
+          bytes: input.bytes,
         });
         return { ref: artifact.uri };
       },
+      beginDraftAttachmentStage: (draftId, mime) =>
+        workspaceArtifacts.beginPromptAttachment(`draft-${draftId}` as SessionId, mime),
       readWorkspaceCheckpointArtifact: async (uri) =>
         (await workspaceArtifacts.readToolResultArtifact({ uri })).content,
       createLCodeApp: (appOptions = {}) =>

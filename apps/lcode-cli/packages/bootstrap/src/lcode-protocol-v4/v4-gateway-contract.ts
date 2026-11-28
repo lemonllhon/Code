@@ -197,6 +197,10 @@ export interface V4GatewayHost {
   onTargetCompleted?(sessionId: string, event: SessionEvent): void;
   /** 完整 chunk transaction commit 后一次性写 session artifact。 */
   /** Workspace 草稿 artifact：不创建会话/runtime，不触发环境准备。 */
+  beginAttachmentStage?(
+    target: { sessionId?: string; draftId?: string },
+    mime: string,
+  ): Promise<import("@lcode/contracts").PromptAttachmentStage | null>;
   putDraftAttachment?: (
     draftId: string,
     input: { fileName: string; mime: string; bytes: Uint8Array },
@@ -206,6 +210,18 @@ export interface V4GatewayHost {
     input: { fileName: string; mime: string; bytes: Uint8Array },
   ): Promise<{ ref: string }>;
   /** 已发送 image/video/PDF 只读查询；gateway 完成 row/ref 授权后才允许进入宿主。 */
+  readSessionAttachmentRange?(
+    sessionId: string,
+    input: {
+      ref: string;
+      mime: string;
+      offset: number;
+      limit: number;
+      maxBytes: number;
+      messageId?: string;
+      attachmentIndex?: number;
+    },
+  ): Promise<{ bytes: Uint8Array; mediaType: string; totalBytes: number } | null>;
   readSessionAttachment?(
     sessionId: string,
     input: {

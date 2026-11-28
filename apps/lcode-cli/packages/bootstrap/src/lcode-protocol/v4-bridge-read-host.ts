@@ -36,8 +36,10 @@ export function createV4ReadHost(
   V4GatewayHost,
   | "putSessionAttachment"
   | "putDraftAttachment"
+  | "beginAttachmentStage"
   | "readBackgroundBashOutput"
   | "readSessionAttachment"
+  | "readSessionAttachmentRange"
   | "statSessionAttachment"
   | "resolveSessionAttachmentPreviewSource"
   | "getConversationFileChanges"
@@ -59,6 +61,13 @@ export function createV4ReadHost(
   }
   return {
     putDraftAttachment: context.deps.putDraftAttachment,
+    beginAttachmentStage: async (target, mime) => {
+      if (target.draftId)
+        return (await context.deps.beginDraftAttachmentStage?.(target.draftId, mime)) ?? null;
+      const record = target.sessionId && context.sessions.get(target.sessionId);
+      if (!record) throw new Error("fault.attachment.sessionNotFound");
+      return (await record.app.beginPromptAttachmentStage?.(mime)) ?? null;
+    },
     // gateway 已完成逐片总量/checksum 校验，只把完整 bytes 原子写 artifact。
     putSessionAttachment: async (sessionId, input) => {
       const record = context.sessions.get(sessionId);
@@ -77,6 +86,12 @@ export function createV4ReadHost(
       const reader = await resolveConversationReader(context, sessionId);
       if (!reader.attachments) throw new Error("fault.attachment.readUnsupported");
       return reader.attachments.readPromptAttachment(input);
+    },
+    readSessionAttachmentRange: async (sessionId, input) => {
+      const direct = context.sessions.get(sessionId);
+      const facade =
+        direct?.app ?? (await resolveConversationReader(context, sessionId)).attachments;
+      return (await facade?.readPromptAttachmentRange?.(input)) ?? null;
     },
 
     statSessionAttachment: async (sessionId, input) => {

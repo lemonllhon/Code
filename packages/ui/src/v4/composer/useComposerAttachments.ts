@@ -387,7 +387,7 @@ export function useComposerAttachments(
           return;
         }
 
-        const serialized = await serializeChatComposerAttachment(item);
+        const serialized = await serializeChatComposerAttachment(item, true);
         const ref = await uploadComposerAttachment(
           target.attachmentPut,
           target.sessionId ?? { draftId: target.draftId! },

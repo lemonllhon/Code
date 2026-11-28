@@ -28,7 +28,7 @@ import {
   resolveReadableMediaAttachment,
   toShareStatFault,
 } from "./v4-gateway-attachment-authorization.js";
-import { readAttachmentPayload } from "./v4-gateway-binary-cache.js";
+import { readAttachmentPage } from "./v4-gateway-binary-cache.js";
 
 import {
   hydratePublisherForRead,
@@ -100,25 +100,12 @@ export async function attachmentRead(
     throw new Error("fault.attachment.previewRefNotAuthorized");
   }
 
-  const payload = await readAttachmentPayload(
-    gateway,
-    params.sessionId,
-    params.ref,
-    resolution.attachment.mime,
-    resolution.messageId,
-    resolution.attachmentIndex,
-  );
-  if (params.offset > payload.bytes.byteLength) {
-    throw new Error("fault.attachment.previewRangeInvalid");
-  }
-  const end = Math.min(payload.bytes.byteLength, params.offset + params.limit);
-  const chunk = payload.bytes.subarray(params.offset, end);
-  return {
-    dataBase64: Buffer.from(chunk).toString("base64"),
-    mediaType: payload.mediaType,
-    totalBytes: payload.bytes.byteLength,
-    nextOffset: end < payload.bytes.byteLength ? end : null,
-  };
+  return readAttachmentPage(gateway, params.sessionId, {
+    ...params,
+    mime: resolution.attachment.mime,
+    messageId: resolution.messageId,
+    attachmentIndex: resolution.attachmentIndex,
+  });
 }
 
 export async function conversationAttachmentRead(
@@ -145,31 +132,18 @@ export async function conversationAttachmentRead(
     throw new LCodeAttachmentFaultError(LCODE_ATTACHMENT_FAULT_CODES.shareReadNotAuthorized);
   }
   const messageId = publisher.getMessageIdForRow(row.rowId) ?? undefined;
-  let payload: { bytes: Uint8Array; mediaType: string };
   try {
-    payload = await readAttachmentPayload(
-      gateway,
-      params.sessionId,
-      params.ref,
-      attachment.mime,
-      messageId,
-      params.attachmentIndex,
-      true,
+    return v4ConversationAttachmentReadResultSchema.parse(
+      await readAttachmentPage(
+        gateway,
+        params.sessionId,
+        { ...params, mime: attachment.mime, messageId },
+        true,
+      ),
     );
   } catch (error) {
     throw toShareStatFault(error);
   }
-  if (params.offset > payload.bytes.byteLength) {
-    throw new Error("fault.attachment.previewRangeInvalid");
-  }
-  const end = Math.min(payload.bytes.byteLength, params.offset + params.limit);
-  const chunk = payload.bytes.subarray(params.offset, end);
-  return v4ConversationAttachmentReadResultSchema.parse({
-    dataBase64: Buffer.from(chunk).toString("base64"),
-    mediaType: payload.mediaType,
-    totalBytes: payload.bytes.byteLength,
-    nextOffset: end < payload.bytes.byteLength ? end : null,
-  });
 }
 
 export async function conversationAttachmentStat(

@@ -127,6 +127,9 @@ export interface LCodeApp extends LCodeAppWorkflow {
   readTarget(): Promise<SessionGoal | null>;
   setCustomSessionTitle(input: { title: string; traceContext?: TraceContext }): Promise<void>;
   readToolResultArtifact(uri: string): Promise<ToolArtifactReadResult>;
+  beginPromptAttachmentStage?(
+    mime: string,
+  ): Promise<import("@lcode/contracts").PromptAttachmentStage | null>;
   /** chunk transaction commit 后把完整二进制原子寄存到 session artifact store。 */
   writePromptAttachment(input: {
     fileName: string;
@@ -141,6 +144,15 @@ export interface LCodeApp extends LCodeAppWorkflow {
     messageId?: string;
     attachmentIndex?: number;
   }): Promise<{ bytes: Uint8Array; mediaType: string }>;
+  readPromptAttachmentRange?(input: {
+    ref: string;
+    mime: string;
+    maxBytes: number;
+    offset: number;
+    limit: number;
+    messageId?: string;
+    attachmentIndex?: number;
+  }): Promise<{ bytes: Uint8Array; mediaType: string; totalBytes: number } | null>;
   /** Share 选择阶段只读 userInput 附件元数据；不读取完整内容。 */
   statPromptAttachment?(input: {
     ref: string;

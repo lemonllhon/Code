@@ -76,3 +76,50 @@ test("artifact codecs preserve binary/text serialization and media singleflight 
   assert.equal(NodeToolArtifactStore.length, 1);
   assert.equal(createNodeToolArtifactStore.length, 1);
 });
+
+test("prompt uploads preserve MIME, raw bytes, byte ranges and legacy data URL readers", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-upload-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new NodeToolArtifactStore({
+    rootDir: root,
+    imageCacheRootDir: root,
+    videoCacheRootDir: root,
+  });
+  const content = Buffer.from([0, 255, 65, 128, 42]);
+  for (const mime of ["video/mp4", "application/vendor.test", "text/plain;charset=utf-8"]) {
+    const artifact = await store.writePromptAttachment({
+      sessionId: "session" as SessionId,
+      mime,
+      bytes: content,
+    });
+    assert.deepEqual(await readFile(artifact.path!), content);
+    const uri = artifact.uri;
+    assert.equal(
+      (await store.readToolResultArtifact({ uri })).content,
+      `data:${mime};base64,${content.toString("base64")}`,
+    );
+    assert.equal((await store.statToolResultArtifact({ uri })).bytes, content.length);
+    assert.deepEqual(
+      await store.readPromptAttachmentRange({ uri, offset: 1, limit: 2, maxBytes: 5 }),
+      {
+        bytes: content.subarray(1, 3),
+        mediaType: mime,
+        totalBytes: 5,
+      },
+    );
+    await assert.rejects(
+      store.readPromptAttachmentRange({ uri, offset: 0, limit: 1, maxBytes: 4 }),
+      /previewTooLarge/,
+    );
+    await assert.rejects(
+      store.readPromptAttachmentRange({ uri, offset: 6, limit: 1, maxBytes: 5 }),
+      /previewRangeInvalid/,
+    );
+    if (mime === "video/mp4") {
+      assert.deepEqual(await store.ensureMediaAttachmentPath({ uri, mediaType: mime }), {
+        status: "ready",
+        path: artifact.path,
+      });
+    }
+  }
+});

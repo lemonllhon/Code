@@ -34,6 +34,10 @@ export async function runDraftAttachmentCases({ t, page, url, calls, select }) {
         });
       await paste();
       await page.waitForFunction(() => globalThis.__sendFixture.uploads.length === 1);
+      assert.equal(
+        await page.evaluate(() => globalThis.__sendFixture.uploads[0].blob instanceof Blob),
+        true,
+      );
       const state = await page.evaluate(() => ({
         calls: globalThis.__sendFixture.calls,
         uploads: globalThis.__sendFixture.uploads,

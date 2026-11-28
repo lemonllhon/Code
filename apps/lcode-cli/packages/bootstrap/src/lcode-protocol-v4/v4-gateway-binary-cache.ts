@@ -78,28 +78,83 @@ export function readWorkflowArtifactPayload(
   return payload;
 }
 
-/**
- * 读取附件全部字节（带 TTL/容量缓存）。
- *
- * 注意语义：conversationAttachmentRead 的 offset/limit 是**切片**，不是流式读取——
- * 每个首次请求都会把整个附件物化进内存再切片，后续 chunk 命中同一份缓存。
- * 接入方不要把 chunk 协议当作「按需分段拉取」来规划超大文件；真正的 range 读取
- * 需要 host 侧 readBinaryFile 支持 offset（尚未实现）。
- */
-export function readAttachmentPayload(
+/** 先尝试已验证归属的不可变文件区间，旧格式和可变引用继续共用短时快照。 */
+export async function readAttachmentPage(
+  gateway: Pick<V4GatewayState, "binaryReadCache" | "binaryReadCacheBytes" | "host" | "now">,
+  sessionId: string,
+  input: {
+    ref: string;
+    mime: string;
+    offset: number;
+    limit: number;
+    messageId?: string;
+    attachmentIndex?: number;
+  },
+  allowGeneric = false,
+) {
+  const { ref, mime, offset, limit, messageId, attachmentIndex } = input;
+  const maxBytes =
+    allowGeneric || mime.startsWith("video/")
+      ? PROTOCOL_V4_LIMITS.attachmentPreviewMaxBytes
+      : PROTOCOL_V4_LIMITS.attachmentMaxBytes;
+  const key = `att\u0000${sessionId}\u0000${messageId ?? "legacy"}\u0000${attachmentIndex ?? -1}\u0000${ref}`;
+  pruneBinaryReadCache(gateway);
+  // 旧 data URL 或可变路径在首次读取后复用快照；新上传始终读不可变文件区间。
+  const range = gateway.binaryReadCache.has(key)
+    ? null
+    : await gateway.host.readSessionAttachmentRange?.(sessionId, { ...input, maxBytes });
+  let bytes: Uint8Array;
+  let totalBytes: number;
+  let mediaType: string;
+  if (range) {
+    ({ bytes, totalBytes, mediaType } = range);
+  } else {
+    const payload = await readAttachmentPayload(
+      gateway,
+      sessionId,
+      ref,
+      mime,
+      messageId,
+      attachmentIndex,
+      maxBytes,
+      key,
+    );
+    mediaType = payload.mediaType;
+    totalBytes = payload.bytes.length;
+    if (offset > totalBytes) throw new Error("fault.attachment.previewRangeInvalid");
+    bytes = payload.bytes.subarray(offset, offset + limit);
+  }
+  const resultMime = mediaType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (totalBytes > maxBytes)
+    throw new LCodeAttachmentFaultError(LCODE_ATTACHMENT_FAULT_CODES.previewTooLarge);
+  if (
+    !allowGeneric &&
+    !resultMime.startsWith("image/") &&
+    !resultMime.startsWith("video/") &&
+    resultMime !== "application/pdf"
+  ) {
+    throw new LCodeAttachmentFaultError(LCODE_ATTACHMENT_FAULT_CODES.previewNotMedia);
+  }
+  const end = offset + bytes.byteLength;
+  return {
+    dataBase64: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64"),
+    totalBytes,
+    mediaType,
+    nextOffset: end < totalBytes ? end : null,
+  };
+}
+
+function readAttachmentPayload(
   gateway: Pick<V4GatewayState, "binaryReadCache" | "binaryReadCacheBytes" | "host" | "now">,
   sessionId: string,
   ref: string,
   mime: string,
-  messageId?: string,
-  attachmentIndex?: number,
-  allowGeneric = false,
+  messageId: string | undefined,
+  attachmentIndex: number | undefined,
+  maxBytes: number,
+  key: string,
 ): Promise<{ bytes: Uint8Array; mediaType: string }> {
   const now = gateway.now();
-  pruneBinaryReadCache(gateway, now);
-  // 首段标签 `att`：这张表与 dwf 产物字节共用（见 BinaryReadCacheEntry），两个键空间
-  // 只能靠一个不可能相等的首段隔离。
-  const key = `att\u0000${sessionId}\u0000${messageId ?? "legacy"}\u0000${attachmentIndex ?? -1}\u0000${ref}`;
   const cached = gateway.binaryReadCache.get(key);
   if (cached) {
     cached.accessedAt = now;
@@ -108,11 +163,6 @@ export function readAttachmentPayload(
 
   // 预览读取曾复用上传的 20MiB 总量上限；video 使用已有全局输入上限，
   // image 和上传事务继续保持原边界。
-  const maxBytes = allowGeneric
-    ? PROTOCOL_V4_LIMITS.attachmentPreviewMaxBytes
-    : mime.startsWith("video/")
-      ? PROTOCOL_V4_LIMITS.attachmentPreviewMaxBytes
-      : PROTOCOL_V4_LIMITS.attachmentMaxBytes;
   const payload = gateway.host.readSessionAttachment!(sessionId, {
     ref,
     mime,
@@ -121,15 +171,6 @@ export function readAttachmentPayload(
     ...(attachmentIndex !== undefined ? { attachmentIndex } : {}),
   })
     .then((result) => {
-      const resultMime = result.mediaType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-      if (
-        !allowGeneric &&
-        !resultMime.startsWith("image/") &&
-        !resultMime.startsWith("video/") &&
-        resultMime !== "application/pdf"
-      ) {
-        throw new LCodeAttachmentFaultError(LCODE_ATTACHMENT_FAULT_CODES.previewNotMedia);
-      }
       if (result.bytes.byteLength > maxBytes) {
         throw new LCodeAttachmentFaultError(LCODE_ATTACHMENT_FAULT_CODES.previewTooLarge);
       }

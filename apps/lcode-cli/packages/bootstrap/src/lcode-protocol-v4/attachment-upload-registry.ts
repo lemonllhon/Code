@@ -1,3 +1,4 @@
+import type { PromptAttachmentStage } from "@lcode/contracts";
 import { createHash } from "node:crypto";
 import {
   PROTOCOL_V4_LIMITS,
@@ -24,7 +25,12 @@ interface StagedUpload {
   draftId?: string;
   uploadId: string;
   metadata: UploadMetadata;
-  chunks: Uint8Array[];
+  buffer: ArrayBuffer;
+  chunkDigests: string[];
+  hash: ReturnType<typeof createHash>;
+  stage?: PromptAttachmentStage | null;
+  writing?: { digest: string; done: Promise<V4AttachmentChunkResult> };
+  chargedBytes: number;
   receivedBytes: number;
   expiresAt: number;
   commitPromise: Promise<V4AttachmentCommitResult> | null;
@@ -43,6 +49,11 @@ interface CommittedUpload {
 
 interface AttachmentUploadRegistryOptions {
   now: () => number;
+  beginAttachmentStage?(
+    target: { sessionId?: string; draftId?: string },
+    mime: string,
+  ): Promise<PromptAttachmentStage | null>;
+  onCleanupError?(error: Error): void;
   putDraftAttachment?: AttachmentUploadRegistryOptions["putSessionAttachment"];
   putSessionAttachment: (
     sessionId: string,
@@ -84,13 +95,7 @@ function sameMetadata(left: UploadMetadata, right: UploadMetadata): boolean {
   );
 }
 
-function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
-  if (left.byteLength !== right.byteLength) return false;
-  for (let index = 0; index < left.byteLength; index += 1) {
-    if (left[index] !== right[index]) return false;
-  }
-  return true;
-}
+const DISK_STAGE_THRESHOLD_BYTES = 1024 * 1024;
 
 /**
  * CLI 进程内 attachment staging 权威表。
@@ -102,11 +107,12 @@ export class AttachmentUploadRegistry {
   private readonly staged = new Map<string, StagedUpload>();
   private readonly committed = new Map<string, CommittedUpload>();
   private stagedBytes = 0;
+  private readonly cleanups = new Set<Promise<void>>();
 
   constructor(private readonly options: AttachmentUploadRegistryOptions) {}
 
   hasRetainedUploads(): boolean {
-    return this.staged.size > 0 || this.committed.size > 0;
+    return this.staged.size > 0 || this.committed.size > 0 || this.cleanups.size > 0;
   }
 
   begin(params: V4AttachmentBeginParams): V4AttachmentBeginResult {
@@ -134,7 +140,7 @@ export class AttachmentUploadRegistry {
       return {
         uploadId: params.uploadId,
         state: "staging",
-        nextChunkIndex: existing.chunks.length,
+        nextChunkIndex: existing.chunkDigests.length,
       };
     }
     if (this.staged.size >= PROTOCOL_V4_LIMITS.attachmentUploadMaxConcurrent) {
@@ -153,29 +159,35 @@ export class AttachmentUploadRegistry {
       draftId: params.draftId,
       uploadId: params.uploadId,
       metadata,
-      chunks: [],
+      buffer: new ArrayBuffer(0, { maxByteLength: metadata.totalBytes }),
+      chunkDigests: [],
+      hash: createHash("sha256"),
       receivedBytes: 0,
+      chargedBytes: 0,
       expiresAt: this.options.now() + PROTOCOL_V4_LIMITS.attachmentUploadTtlMs,
       commitPromise: null,
     });
     return { uploadId: params.uploadId, state: "staging", nextChunkIndex: 0 };
   }
 
-  chunk(params: V4AttachmentChunkParams): V4AttachmentChunkResult {
+  async chunk(params: V4AttachmentChunkParams): Promise<V4AttachmentChunkResult> {
     this.pruneExpired();
     const key = uploadKey(params);
     const upload = this.staged.get(key);
     if (!upload) throw new Error("fault.attachment.uploadNotFound");
     if (upload.commitPromise) throw new Error("fault.attachment.commitInProgress");
-    const bytes = new Uint8Array(Buffer.from(params.dataBase64, "base64"));
-    if (params.chunkIndex < upload.chunks.length) {
-      if (!sameBytes(upload.chunks[params.chunkIndex], bytes)) {
+    const bytes = Buffer.from(params.dataBase64, "base64");
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    if (params.chunkIndex < upload.chunkDigests.length) {
+      if (upload.chunkDigests[params.chunkIndex] !== digest)
         throw new Error("fault.attachment.chunkConflict");
-      }
-      return { uploadId: params.uploadId, nextChunkIndex: upload.chunks.length };
+      return { uploadId: params.uploadId, nextChunkIndex: upload.chunkDigests.length };
     }
-    if (params.chunkIndex > upload.chunks.length) {
+    if (params.chunkIndex > upload.chunkDigests.length)
       throw new Error("fault.attachment.chunkGap");
+    if (upload.writing) {
+      if (upload.writing.digest !== digest) throw new Error("fault.attachment.chunkConflict");
+      return upload.writing.done;
     }
     if (params.chunkIndex >= upload.metadata.totalChunks) {
       throw new Error("fault.attachment.tooManyChunks");
@@ -187,11 +199,50 @@ export class AttachmentUploadRegistry {
     if (this.stagedBytes + bytes.byteLength > PROTOCOL_V4_LIMITS.attachmentUploadMaxStagedBytes) {
       throw new Error("fault.attachment.stagingCapacityExceeded");
     }
-    upload.chunks.push(bytes);
-    upload.receivedBytes += bytes.byteLength;
-    upload.expiresAt = this.options.now() + PROTOCOL_V4_LIMITS.attachmentUploadTtlMs;
     this.stagedBytes += bytes.byteLength;
-    return { uploadId: params.uploadId, nextChunkIndex: upload.chunks.length };
+    upload.chargedBytes += bytes.byteLength;
+    const done = this.writeChunk(upload, bytes, digest);
+    upload.writing = { digest, done };
+    try {
+      return await done;
+    } catch (error) {
+      if (this.staged.get(key) === upload) {
+        this.stagedBytes -= bytes.byteLength;
+        upload.chargedBytes -= bytes.byteLength;
+      }
+      throw error;
+    } finally {
+      upload.writing = undefined;
+    }
+  }
+
+  private async writeChunk(
+    upload: StagedUpload,
+    bytes: Buffer,
+    digest: string,
+  ): Promise<V4AttachmentChunkResult> {
+    if (
+      upload.metadata.totalBytes > DISK_STAGE_THRESHOLD_BYTES &&
+      upload.stage === undefined &&
+      this.options.beginAttachmentStage
+    ) {
+      upload.stage = await this.options.beginAttachmentStage(
+        { sessionId: upload.sessionId, draftId: upload.draftId },
+        upload.metadata.mime,
+      );
+    }
+    if (upload.stage) {
+      await upload.stage.write(upload.receivedBytes, bytes);
+    } else {
+      upload.buffer.resize(upload.receivedBytes + bytes.length);
+      new Uint8Array(upload.buffer, upload.receivedBytes, bytes.length).set(bytes);
+    }
+    if (this.staged.get(upload.key) !== upload) throw new Error("fault.attachment.uploadNotFound");
+    upload.hash.update(bytes);
+    upload.receivedBytes += bytes.byteLength;
+    upload.chunkDigests.push(digest);
+    upload.expiresAt = this.options.now() + PROTOCOL_V4_LIMITS.attachmentUploadTtlMs;
+    return { uploadId: upload.uploadId, nextChunkIndex: upload.chunkDigests.length };
   }
 
   async commit(params: V4AttachmentCommitParams): Promise<V4AttachmentCommitResult> {
@@ -202,7 +253,9 @@ export class AttachmentUploadRegistry {
     const upload = this.staged.get(key);
     if (!upload) throw new Error("fault.attachment.uploadNotFound");
     if (upload.commitPromise) return upload.commitPromise;
-    const promise = this.commitStaged(upload);
+    const promise = upload.writing
+      ? upload.writing.done.then(() => this.commitStaged(upload))
+      : this.commitStaged(upload);
     upload.commitPromise = promise;
     try {
       return await promise;
@@ -220,7 +273,7 @@ export class AttachmentUploadRegistry {
       await upload.commitPromise;
       return;
     }
-    this.deleteStaged(key);
+    await this.deleteStaged(key);
   }
 
   clearConnection(connectionId: string): void {
@@ -238,9 +291,8 @@ export class AttachmentUploadRegistry {
   }
 
   clear(): void {
-    this.staged.clear();
+    this.clearWhere(() => true);
     this.committed.clear();
-    this.stagedBytes = 0;
   }
 
   pruneExpired(): void {
@@ -253,51 +305,60 @@ export class AttachmentUploadRegistry {
 
   private async commitStaged(upload: StagedUpload): Promise<V4AttachmentCommitResult> {
     if (
-      upload.chunks.length !== upload.metadata.totalChunks ||
+      upload.chunkDigests.length !== upload.metadata.totalChunks ||
       upload.receivedBytes !== upload.metadata.totalBytes
     ) {
       throw new Error("fault.attachment.uploadIncomplete");
     }
-    const hash = createHash("sha256");
-    for (const chunk of upload.chunks) hash.update(chunk);
-    if (`sha256:${hash.digest("hex")}` !== upload.metadata.checksum) {
+    if (`sha256:${upload.hash.copy().digest("hex")}` !== upload.metadata.checksum) {
       throw new Error("fault.attachment.checksumMismatch");
     }
-    const bytes = new Uint8Array(upload.metadata.totalBytes);
-    let offset = 0;
-    for (const chunk of upload.chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    const put = upload.draftId
-      ? this.options.putDraftAttachment
-      : this.options.putSessionAttachment;
-    const targetId = upload.draftId ?? upload.sessionId;
-    if (!put || !targetId) throw new Error("fault.attachment.putUnsupported");
-    const { ref } = await put(targetId, {
-      fileName: upload.metadata.fileName,
-      mime: upload.metadata.mime,
-      bytes,
-    });
-    if (this.staged.get(upload.key) === upload) this.deleteStaged(upload.key);
+    const { ref } = upload.stage ? await upload.stage.publish() : await this.putBuffered(upload);
+    // 断连会在写入期间清理本代；迟到结果不能覆盖同 key 已经重建的事务。
+    if (this.staged.get(upload.key) !== upload) return { ref };
+    this.staged.delete(upload.key);
+    this.stagedBytes -= upload.chargedBytes;
     this.committed.set(upload.key, {
       connectionId: upload.connectionId,
       sessionId: upload.sessionId,
       draftId: upload.draftId,
       uploadId: upload.uploadId,
       metadata: upload.metadata,
-      nextChunkIndex: upload.chunks.length,
+      nextChunkIndex: upload.chunkDigests.length,
       ref,
       expiresAt: this.options.now() + PROTOCOL_V4_LIMITS.attachmentUploadTtlMs,
     });
     return { ref };
   }
 
-  private deleteStaged(key: string): void {
+  private async putBuffered(upload: StagedUpload) {
+    const put = upload.draftId
+      ? this.options.putDraftAttachment
+      : this.options.putSessionAttachment;
+    const targetId = upload.draftId ?? upload.sessionId;
+    if (!put || !targetId) throw new Error("fault.attachment.putUnsupported");
+    return put(targetId, {
+      fileName: upload.metadata.fileName,
+      mime: upload.metadata.mime,
+      bytes: new Uint8Array(upload.buffer),
+    });
+  }
+
+  private deleteStaged(key: string): Promise<void> | undefined {
     const upload = this.staged.get(key);
     if (!upload) return;
     this.staged.delete(key);
-    this.stagedBytes -= upload.receivedBytes;
+    this.stagedBytes -= upload.chargedBytes;
+    // 断连可能与分片写入/原子发布并发。先移除可寻址状态，等当前文件操作完成再关闭句柄。
+    const cleanup = (async () => {
+      await (upload.commitPromise ?? upload.writing?.done)?.catch(() => undefined);
+      await upload.stage?.discard();
+    })();
+    this.cleanups.add(cleanup);
+    void cleanup
+      .catch((error: Error) => this.options.onCleanupError?.(error))
+      .finally(() => this.cleanups.delete(cleanup));
+    return cleanup;
   }
 
   private clearWhere(predicate: (upload: StagedUpload) => boolean): void {

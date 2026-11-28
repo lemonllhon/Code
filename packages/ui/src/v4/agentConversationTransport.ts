@@ -19,7 +19,6 @@ import {
   type ConversationTopicWireCandidate,
   type ConversationResyncParams,
   type TopicFrameDeliveryKind,
-  type V4AttachmentPutParams,
   type V4AttachmentPutResult,
   type V4ConversationFileChangesParams,
   type V4ConversationFileChangesResult,
@@ -41,6 +40,7 @@ import { logger } from "@/logger.js";
 import {
   uploadAttachmentTransaction,
   type AttachmentUploadOptions,
+  type AttachmentUploadInput,
 } from "@/v4/attachmentUploadTransaction.js";
 
 interface AgentConversationTransportTarget {
@@ -415,7 +415,7 @@ export function createAgentConversationTransport(
       });
     },
     async attachmentPut(
-      params: V4AttachmentPutParams,
+      params: AttachmentUploadInput,
       options?: AttachmentUploadOptions,
     ): Promise<V4AttachmentPutResult> {
       await ensureHandshake();

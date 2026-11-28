@@ -1,3 +1,4 @@
+import { PromptAttachmentFiles } from "./prompt-attachment-files.js";
 import { createToolArtifactUri } from "@lcode/contracts";
 // Storage adapters - EventStore, ArtifactStore, MemoryStore implementations
 
@@ -25,6 +26,7 @@ import {
   sanitizePathSegment,
   extensionForContentType,
   extensionForBinaryContentType,
+  extensionForDerivedMediaContentType,
   normalizeArtifactExtension,
   contentTypeForFileName,
   isTextArtifactContentType,
@@ -53,6 +55,7 @@ export interface NodeToolArtifactStoreOptions {
 }
 
 export class NodeToolArtifactStore implements ToolArtifactStorePort {
+  private readonly promptFiles: PromptAttachmentFiles;
   private readonly imageCacheRootDir: string;
   private readonly pdfCacheRootDir: string;
   private readonly rootDir: string;
@@ -63,10 +66,23 @@ export class NodeToolArtifactStore implements ToolArtifactStorePort {
   >();
 
   constructor(options: NodeToolArtifactStoreOptions) {
+    this.promptFiles = new PromptAttachmentFiles(options.rootDir);
     this.imageCacheRootDir = options.imageCacheRootDir;
     this.rootDir = options.rootDir;
     this.pdfCacheRootDir = options.pdfCacheRootDir ?? join(dirname(options.rootDir), "pdf-cache");
     this.videoCacheRootDir = options.videoCacheRootDir;
+  }
+
+  writePromptAttachment(input: Parameters<PromptAttachmentFiles["writePromptAttachment"]>[0]) {
+    return this.promptFiles.writePromptAttachment(input);
+  }
+  beginPromptAttachment(sessionId: ToolArtifactWriteRequest["sessionId"], mime: string) {
+    return this.promptFiles.beginPromptAttachment(sessionId, mime);
+  }
+  readPromptAttachmentRange(
+    input: Parameters<PromptAttachmentFiles["readPromptAttachmentRange"]>[0],
+  ) {
+    return this.promptFiles.readPromptAttachmentRange(input);
   }
 
   async writeToolResultArtifact(
@@ -145,10 +161,12 @@ export class NodeToolArtifactStore implements ToolArtifactStorePort {
         : new Error("Tool artifact read cancelled");
     }
 
-    const { path, contentType, bytes } = await this.readArtifactFile(request.uri);
-    const content = isTextArtifactContentType(contentType)
-      ? bytes.toString("utf8")
-      : bytes.toString("base64");
+    const { path, contentType, bytes, promptUpload } = await this.readArtifactFile(request.uri);
+    const content = promptUpload
+      ? `data:${contentType};base64,${bytes.toString("base64")}`
+      : isTextArtifactContentType(contentType)
+        ? bytes.toString("utf8")
+        : bytes.toString("base64");
     return {
       uri: request.uri,
       path,
@@ -171,14 +189,22 @@ export class NodeToolArtifactStore implements ToolArtifactStorePort {
         ? options.signal.reason
         : new Error("Tool artifact read cancelled");
     }
-    const { path, contentType, bytes } = await this.readArtifactFile(request.uri);
-    return { uri: request.uri, path, bytes: new Uint8Array(bytes), contentType };
+    const { path, contentType, bytes, promptUpload } = await this.readArtifactFile(request.uri);
+    return {
+      uri: request.uri,
+      path,
+      bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+      contentType,
+      ...(promptUpload ? { promptUpload: true as const } : {}),
+    };
   }
 
   /** 两条读回共用的定位 + 读文件：uri → 会话目录里含 artifactId 的那个文件。 */
   private async readArtifactFile(
     uri: string,
-  ): Promise<{ path: string; contentType: string; bytes: Buffer }> {
+  ): Promise<{ path: string; contentType: string; bytes: Buffer; promptUpload?: true }> {
+    const prompt = this.promptFiles.promptFile(uri);
+    if (prompt) return { ...prompt, bytes: await readFile(prompt.path), promptUpload: true };
     const { artifactId, sessionId } = parseArtifactUri(uri);
     const sessionDir = join(this.rootDir, sanitizePathSegment(sessionId));
     const entries = await readdir(sessionDir);
@@ -198,6 +224,11 @@ export class NodeToolArtifactStore implements ToolArtifactStorePort {
       throw options.signal.reason instanceof Error
         ? options.signal.reason
         : new Error("Tool artifact stat cancelled");
+    }
+    const prompt = this.promptFiles.promptFile(request.uri);
+    if (prompt) {
+      const info = await stat(prompt.path);
+      return { uri: request.uri, ...prompt, bytes: info.size, mtimeMs: info.mtimeMs };
     }
     const { artifactId, sessionId } = parseArtifactUri(request.uri);
     const sessionDir = join(this.rootDir, sanitizePathSegment(sessionId));
@@ -233,6 +264,14 @@ export class NodeToolArtifactStore implements ToolArtifactStorePort {
     request: MediaAttachmentPathEnsureRequest,
   ): Promise<MediaAttachmentPathResult> {
     return this.runMediaAttachmentPathFlight(request.uri, async () => {
+      const prompt = this.promptFiles.promptFile(request.uri);
+      if (
+        prompt &&
+        extensionForDerivedMediaContentType(prompt.contentType) &&
+        mediaKindForContentType(request.mediaType) === mediaKindForContentType(prompt.contentType)
+      ) {
+        if (await isRegularFile(prompt.path)) return { status: "ready", path: prompt.path };
+      }
       const requestedPath = derivedMediaAttachmentPath(
         this.imageCacheRootDir,
         this.pdfCacheRootDir,
@@ -311,7 +350,7 @@ export class NodeToolArtifactStore implements ToolArtifactStorePort {
 
 export function createNodeToolArtifactStore(
   options: NodeToolArtifactStoreOptions,
-): ToolArtifactStorePort {
+): NodeToolArtifactStore {
   return new NodeToolArtifactStore(options);
 }
 

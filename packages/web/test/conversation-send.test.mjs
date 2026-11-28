@@ -3,8 +3,83 @@ import { runDraftAttachmentCases } from "./draft-attachment-and-branch-cases.mjs
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+
+test("浏览器附件使用有界 File 切片校验与上传，取消后终止同一事务", async (t) => {
+  const { browser, port } = await startWorkflowProgressBrowser(t);
+  const page = await browser.newPage();
+  try {
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "commit" });
+    const source = fileURLToPath(
+      new URL("../../ui/src/v4/attachmentUploadTransaction.ts", import.meta.url),
+    );
+    const result = await page.evaluate(
+      async (url) => {
+        const { uploadAttachmentTransaction } = await import(url);
+        const size = 1024 * 1024 + 5;
+        const bytes = Uint8Array.from({ length: size }, (_, i) => i % 251);
+        class SliceOnlyFile extends File {
+          arrayBuffer() {
+            throw new Error("整件 File 被读取");
+          }
+        }
+        const blob = new SliceOnlyFile([bytes], "sample.pdf", { type: "application/pdf" });
+        const input = { blob, draftId: "draft-sample", fileName: blob.name, mime: blob.type };
+        const chunks = [];
+        let begin;
+        let aborted = 0;
+        let commits = 0;
+        const agent = {
+          async attachmentBeginV4(params) {
+            begin = params;
+            return { state: "staging", nextChunkIndex: 0 };
+          },
+          async attachmentChunkV4(params) {
+            chunks.push(atob(params.dataBase64));
+            return { nextChunkIndex: params.chunkIndex + 1 };
+          },
+          async attachmentCommitV4() {
+            commits++;
+            return { ref: "artifact://sample" };
+          },
+          async attachmentAbortV4() {
+            aborted++;
+          },
+        };
+        await uploadAttachmentTransaction(agent, { workspacePath: "/fixture" }, input);
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+        const exact = chunks.join("");
+        const complete = exact.length === size && bytes.every((b, i) => b === exact.charCodeAt(i));
+        const checksumMatches =
+          begin.checksum ===
+          "sha256:" + Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+        const lengths = chunks.map((chunk) => chunk.length);
+        const controller = new AbortController();
+        await uploadAttachmentTransaction(agent, { workspacePath: "/fixture" }, input, {
+          signal: controller.signal,
+          onProgress: (p) => {
+            if (p.uploadedBytes > 0) controller.abort();
+          },
+        }).catch((error) => {
+          if (error.name !== "AbortError") throw error;
+        });
+        return { complete, checksumMatches, lengths, commits, aborted };
+      },
+      "/@fs/" + source.replaceAll("\\", "/"),
+    );
+    assert.deepEqual(result, {
+      complete: true,
+      checksumMatches: true,
+      lengths: [393216, 393216, 262149],
+      commits: 1,
+      aborted: 1,
+    });
+  } finally {
+    await page.close();
+  }
+});
 
 test("无项目新会话使用对话目录，项目草稿仍按工作集执行", { timeout: 120_000 }, async (t) => {
   const { browser, port } = await startWorkflowProgressBrowser(t);

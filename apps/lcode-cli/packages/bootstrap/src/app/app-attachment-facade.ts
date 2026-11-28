@@ -18,6 +18,7 @@ export interface AppAttachmentReadDeps {
     ToolArtifactStorePort,
     | "readToolResultArtifact"
     | "readToolResultBinaryArtifact"
+    | "readPromptAttachmentRange"
     | "statToolResultArtifact"
     | "ensureMediaAttachmentPath"
   >;
@@ -33,6 +34,7 @@ export function createAppAttachmentReadFacade(
   LCodeApp,
   | "readToolResultArtifact"
   | "readPromptAttachment"
+  | "readPromptAttachmentRange"
   | "statPromptAttachment"
   | "resolvePromptAttachmentPreviewSource"
 > {
@@ -77,9 +79,11 @@ export function createAppAttachmentReadFacade(
   return {
     readToolResultArtifact: (uri) =>
       artifactStore.readToolResultArtifact({ uri, trace: traceContext }),
-    // wire/staging 全程是 decoded chunk；只有完整 checksum commit 后才在
-    // CLI 进程内恢复既有 data-URL artifact 形态，保持 provider 读取链兼容。
-
+    readPromptAttachmentRange: async (input) => {
+      const { artifactUri } = await resolvePromptAttachment(input);
+      if (!artifactUri || !artifactStore.readPromptAttachmentRange) return null;
+      return artifactStore.readPromptAttachmentRange({ ...input, uri: artifactUri });
+    },
     readPromptAttachment: async (input) => {
       const { ref, mediaType } = await resolvePromptAttachment(input);
       // 读取必须留在 session runtime 内：artifact 走 session store，路径走当前
@@ -91,6 +95,11 @@ export function createAppAttachmentReadFacade(
             uri: ref,
             trace: traceContext,
           });
+          if (artifact.promptUpload) {
+            if (artifact.bytes.byteLength > input.maxBytes)
+              throw new Error("fault.attachment.previewTooLarge");
+            return { bytes: artifact.bytes, mediaType: artifact.contentType };
+          }
           const imageType = detectImageMediaType(artifact.bytes);
           if (imageType) {
             if (artifact.bytes.byteLength > input.maxBytes) {
@@ -215,11 +224,18 @@ function decodePromptAttachmentDataUrl(
 
 export function createAppAttachmentFacade(
   input: Omit<AppAttachmentReadDeps, "artifactStore"> & { artifactStore: ToolArtifactStorePort },
-): ReturnType<typeof createAppAttachmentReadFacade> & Pick<LCodeApp, "writePromptAttachment"> {
+): ReturnType<typeof createAppAttachmentReadFacade> &
+  Pick<LCodeApp, "writePromptAttachment" | "beginPromptAttachmentStage"> {
   const { artifactStore, sessionId, traceContext } = input;
   return {
     ...createAppAttachmentReadFacade(input),
+    beginPromptAttachmentStage: async (mime) =>
+      (await artifactStore.beginPromptAttachment?.(sessionId, mime)) ?? null,
     writePromptAttachment: async (input) => {
+      if (artifactStore.writePromptAttachment) {
+        const artifact = await artifactStore.writePromptAttachment({ ...input, sessionId });
+        return { ref: artifact.uri };
+      }
       const artifact = await artifactStore.writeToolResultArtifact({
         content: `data:${input.mime};base64,${Buffer.from(input.bytes).toString("base64")}`,
         contentType: "text/plain",

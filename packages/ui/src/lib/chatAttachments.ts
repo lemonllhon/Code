@@ -137,9 +137,24 @@ export function revokeChatComposerAttachment(attachment: ChatComposerAttachment)
   }
 }
 
+export type ComposerFileUpload = {
+  blob: File;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+};
+
+export function serializeChatComposerAttachment(
+  attachment: ChatComposerAttachment,
+): Promise<LCodePromptAttachment>;
+export function serializeChatComposerAttachment(
+  attachment: ChatComposerAttachment,
+  useFile: true,
+): Promise<LCodePromptAttachment | ComposerFileUpload>;
 export async function serializeChatComposerAttachment(
   attachment: ChatComposerAttachment,
-): Promise<LCodePromptAttachment> {
+  useFile = false,
+): Promise<LCodePromptAttachment | ComposerFileUpload> {
   const mimeType = normalizeComposerMimeType(
     attachment.mimeType || inferAttachmentMimeType(attachment.filename),
   );
@@ -156,7 +171,7 @@ export async function serializeChatComposerAttachment(
 
     if (
       attachment.localPath &&
-      (!attachment.file || attachment.sizeBytes > INLINE_IMAGE_ATTACHMENT_MAX_BYTES)
+      (useFile || !attachment.file || attachment.sizeBytes > INLINE_IMAGE_ATTACHMENT_MAX_BYTES)
     ) {
       // 大图片如果在 renderer 里转 base64，会同时放大内存和 RPC payload。
       // 有真实本地路径时改交给 agent 的图片读取链路，它已有 20MiB 等阈值和降级策略。
@@ -169,6 +184,13 @@ export async function serializeChatComposerAttachment(
       };
     }
 
+    if (useFile && attachment.file)
+      return {
+        blob: attachment.file,
+        filename: attachment.filename,
+        mimeType,
+        sizeBytes: attachment.sizeBytes,
+      };
     const dataBase64 = await readAttachmentBase64(attachment);
     return {
       kind: "image",
@@ -200,6 +222,13 @@ export async function serializeChatComposerAttachment(
         sizeBytes: attachment.sizeBytes,
       });
     }
+    if (useFile && attachment.file)
+      return {
+        blob: attachment.file,
+        filename: attachment.filename,
+        mimeType,
+        sizeBytes: attachment.sizeBytes,
+      };
     const dataBase64 = await readAttachmentBase64(attachment);
     return {
       kind: "video",
@@ -227,6 +256,13 @@ export async function serializeChatComposerAttachment(
         sizeBytes: attachment.sizeBytes,
       });
     }
+    if (useFile && attachment.file)
+      return {
+        blob: attachment.file,
+        filename: attachment.filename,
+        mimeType,
+        sizeBytes: attachment.sizeBytes,
+      };
     const dataBase64 = await readAttachmentBase64(attachment);
     return {
       kind: "pdf",

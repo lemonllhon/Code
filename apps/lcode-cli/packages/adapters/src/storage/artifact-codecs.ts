@@ -109,7 +109,7 @@ export function mediaKindForContentType(mediaType: string): DerivedMediaKind | u
   return undefined;
 }
 
-function extensionForDerivedMediaContentType(mediaType: string): string | undefined {
+export function extensionForDerivedMediaContentType(mediaType: string): string | undefined {
   const normalized = mediaType.split(";")[0]?.trim().toLowerCase();
   switch (normalized) {
     case "image/png":

@@ -64,6 +64,8 @@ export interface ToolArtifactReadResult {
  */
 export interface ToolBinaryArtifactReadResult {
   uri: string;
+  /** MIME and bytes originate from an immutable uploaded attachment. */
+  promptUpload?: true;
   bytes: Uint8Array;
   contentType: string;
   path?: string;
@@ -104,6 +106,19 @@ export type MediaAttachmentPathResult =
   | { status: "unsupported" };
 
 export interface ToolArtifactStorePort {
+  beginPromptAttachment?(sessionId: SessionId, mime: string): Promise<PromptAttachmentStage>;
+  writePromptAttachment?(input: {
+    sessionId: SessionId;
+    mime: string;
+    bytes: Uint8Array;
+  }): Promise<ToolArtifactWriteResult>;
+  /** Older encodings return null and retain their existing full-file decoder. */
+  readPromptAttachmentRange?(input: {
+    uri: string;
+    offset: number;
+    limit: number;
+    maxBytes: number;
+  }): Promise<{ bytes: Uint8Array; mediaType: string; totalBytes: number } | null>;
   writeToolResultArtifact(
     request: ToolArtifactWriteRequest,
     options?: { signal?: AbortSignal },
@@ -138,4 +153,11 @@ export interface ToolArtifactStorePort {
   ensureMediaAttachmentPath?(
     request: MediaAttachmentPathEnsureRequest,
   ): Promise<MediaAttachmentPathResult>;
+}
+
+/** Only the registry schedules these operations. A failed positional write or publish is retryable. */
+export interface PromptAttachmentStage {
+  write(offset: number, bytes: Uint8Array): Promise<void>;
+  publish(): Promise<{ ref: string }>;
+  discard(): Promise<void>;
 }

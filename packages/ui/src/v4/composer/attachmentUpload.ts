@@ -8,16 +8,16 @@
 // - textContent（无路径文本，web 回退面）→ 编码后同走 put；
 // - 三者皆无（元信息-only）→ 丢弃并告警（无内容可发，不伪造引用）。
 import type { LCodePromptAttachment } from "@lcode/shared";
-import type {
-  AttachmentRef,
-  V4AttachmentPutParams,
-  V4AttachmentPutResult,
-} from "@lcode/shared/lcode-protocol-v4";
+import type { AttachmentRef, V4AttachmentPutResult } from "@lcode/shared/lcode-protocol-v4";
 import { logger } from "@/logger.js";
-import type { AttachmentUploadOptions } from "@/v4/attachmentUploadTransaction.js";
+import type {
+  AttachmentUploadInput,
+  AttachmentUploadOptions,
+} from "@/v4/attachmentUploadTransaction.js";
+import type { ComposerFileUpload } from "@/lib/chatAttachments.js";
 
 export type AttachmentPutFn = (
-  params: V4AttachmentPutParams,
+  params: AttachmentUploadInput,
   options?: AttachmentUploadOptions,
 ) => Promise<V4AttachmentPutResult>;
 
@@ -40,11 +40,16 @@ function base64ByteLength(dataBase64: string): number {
 export async function uploadComposerAttachment(
   put: AttachmentPutFn,
   target: string | { draftId: string },
-  attachment: LCodePromptAttachment,
+  attachment: LCodePromptAttachment | ComposerFileUpload,
   options?: AttachmentUploadOptions,
 ): Promise<AttachmentRef | null> {
   const fileName = attachment.filename;
   const mime = attachment.mimeType;
+  const owner = typeof target === "string" ? { sessionId: target } : target;
+  if ("blob" in attachment) {
+    const { ref } = await put({ ...owner, fileName, mime, blob: attachment.blob }, options);
+    return { ref, fileName, mime, bytes: attachment.blob.size };
+  }
   // audio 变体无 sizeBytes 字段；统一经窄化读取。
   const sizeBytes =
     "sizeBytes" in attachment && typeof attachment.sizeBytes === "number"
@@ -72,7 +77,7 @@ export async function uploadComposerAttachment(
   }
   const { ref } = await put(
     {
-      ...(typeof target === "string" ? { sessionId: target } : target),
+      ...owner,
       fileName,
       mime,
       dataBase64,

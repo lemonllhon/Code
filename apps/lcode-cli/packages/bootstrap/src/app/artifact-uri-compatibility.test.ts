@@ -112,6 +112,35 @@ test("legacy artifact reads, stats, snapshots and Markdown retain session author
   const mappedPart = mapped[0]?.parts[0];
   assert.ok(mappedPart?.type === "file");
   assert.equal(mappedPart.url, content);
+  const raw = await store.writePromptAttachment({
+    sessionId,
+    mime: "application/pdf",
+    bytes: Buffer.from("%PDF-example"),
+  });
+  const originalPart = message.parts[0]!;
+  message.parts[0] = { ...part, mime: "application/pdf", url: raw.uri };
+  try {
+    const input = {
+      ref: "deleted.pdf",
+      mime: "application/pdf",
+      messageId: "message",
+      attachmentIndex: 0,
+      maxBytes: 64,
+    };
+    const range = await facade.readPromptAttachmentRange?.({ ...input, offset: 1, limit: 3 });
+    assert.equal(Buffer.from(range!.bytes).toString(), "PDF");
+    assert.equal((await facade.statPromptAttachment(input)).totalBytes, 12);
+    assert.equal(
+      Buffer.from((await facade.readPromptAttachment(input)).bytes).toString(),
+      "%PDF-example",
+    );
+    const restored = await mapSnapshotMessages(facade, [message]);
+    const restoredPart = restored[0]?.parts[0];
+    assert.ok(restoredPart?.type === "file");
+    assert.equal(restoredPart.url, raw.uri);
+  } finally {
+    message.parts[0] = originalPart;
+  }
   const markdown = `![fixture](${uri})`;
   assert.deepEqual(extractMarkdownArtifactImageRefs(markdown), [uri]);
   const rewritten = rewriteMarkdownArtifactImageSources(markdown);

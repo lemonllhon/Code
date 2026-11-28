@@ -229,6 +229,9 @@ export function createGatewayState(
     }),
     attachmentUploads: new AttachmentUploadRegistry({
       now,
+      beginAttachmentStage: (target, mime) =>
+        state.host.beginAttachmentStage?.(target, mime) ?? Promise.resolve(null),
+      onCleanupError: (error) => state.host.onError?.("v4.attachment.stageCleanup", error),
       putDraftAttachment: async (draftId, input) => {
         if (!state.host.putDraftAttachment) throw new Error("fault.attachment.putUnsupported");
         return state.host.putDraftAttachment(draftId, input);
