@@ -1,5 +1,47 @@
 # 会话工作上下文优化复核
 
+## 第三轮复核 · 2026-11-28
+
+基线为 `0516976f`。前两轮修复覆盖的 249 项上下文回归本次全部通过。继续沿“读到什么、下一步依据什么行动、恢复后如何计算预算”检查，确认了下列八个边界问题。最值得先修的是输出截断后的续写，以及文件工具之间传递的读取证据。复现中会话能继续发送，实际丢失或重复的是下一步用来完成任务的信息。本轮更新审查记录，产品行为仍以[实施规格](../../specs/adaptive-session-working-context.md)为准。
+
+### 续写能否继承正确的请求状态
+
+**1. P1 · 原生压缩窗口失效时，自动续写丢失提示。** 在有原生窗口的 Runtime 中，让测试模型第一次返回半截回答和 `length`，在第二次请求前改变窗口的能力标识，触发现有的原文恢复。实际发出的第二个请求找回了 SQLite 里的历史和半截回答，却以 assistant 结尾，没有原本已追加的 Continue。另在请求准备入口观察到续写计数仍为 1，续写提示条目从 1 变为 0。恢复代码从持久历史整体重建工作集，而 Continue 仅属于正在执行的轮次。不同供应商如何处理该请求尚未实测。[原生窗口恢复](../../apps/lcode-cli/packages/core/src/runtime/methods/compact-native-context.ts) · [请求准备](../../apps/lcode-cli/packages/core/src/runtime/methods/turn-loop.ts)
+
+**2. P1 · 连续触发输出上限会累积已经替换的项目指令。** 使用真实 `executeTurnCommand`，让测试模型连续两次返回 `length`，第三次正常结束。第一次请求使用项目指令 V1，之后自动更新为 V2。三次模型请求分别携带 `[V1]`、`[V1, V2]`、`[V1, V2, V2]`。三次请求事件的 messages 中分别留下零份、一份和两份项目指令。原因是截断分支把已注入项目指令的发送数组写回轮次工作集，下一步又按当前配置注入一次。长指令会增加输入，更新前后的要求还可能冲突。[输出上限处理](../../apps/lcode-cli/packages/core/src/runtime/methods/turn-model-step-result.ts) · [项目指令投影](../../apps/lcode-cli/packages/core/src/runtime/methods/turn-request-projection.ts)
+
+这两项应在同一处明确状态归属。建议由现有 TurnRequestState 持有待续写状态及原轮次允许保留的召回材料。原生窗口恢复完成后，按同一分支把仍有效的续写提示附回一次；下一步发送时按当前绑定生成项目指令。验收覆盖兼容与不兼容窗口、V1 更新为 V2 和运行中撤销绑定，断言半截正文及续写提示的顺序、每步有效指令的份数，并检查请求事件和会话原文各自允许记录的内容。
+
+```text
+模型第一次返回 length → Runtime 保存半截回答 → 当轮持有一次 Continue
+                                             ↓
+                        如窗口失效，从 SessionStore 恢复当前分支
+                                             ↓
+                        恢复当轮 Continue → 应用当前项目指令 → 发送续写
+```
+
+### 文件证据能否支撑下一次 Read 或 Edit
+
+**3. P1 · Bash 搜索一行后，显式 Read 可能拿不到从未展示过的其余正文。** 在真实临时文件上，Bash 工具的测试执行端为 `grep -n needle sample.txt` 返回一条命中。Bash 回填代码又读取整份文件，并按整文件范围放入 ReadFileState。随后显式读取该文件只返回 `file_unchanged`。把同一份缓存交给完整压缩的文件提示入口，未命中的行也被写进“Previously read”提示。建议把搜索命中与已交付正文的来源、范围分别表达。整文件 Read 能返回其余正文，完整压缩只补模型实际见过且仍需要的片段。用一条 grep 命中、一次完整 cat 及一个显式范围读作对照，并核对对应的写前读取依据。[Bash 回填](../../apps/lcode-cli/packages/core/src/tool/handlers/bash-read-file-state.ts) · [搜索与正文范围](../../apps/lcode-cli/packages/core/src/tool/handlers/bash-read-file-sources.ts) · [压缩后文件提示](../../apps/lcode-cli/packages/core/src/runtime/helpers/compact-post-reminders.ts)
+
+**4. P1 · 有明确版本冲突时，范围 Read 后的 Edit 仍然落盘。** 用 Node 文件适配器读取第一行，经过完整压缩所用的已读状态整理，再将同一行的 `guard=YES` 等长改成 `guard=OFF` 并保留 mtime。适配器已报告新 revision。基于旧行发起的 Edit 只替换仍能匹配的 `feature=on`，结果实际写成 `feature=up; guard=OFF`，没有触发 stale 恢复。原因是 Edit 对范围读取优先比较整数 mtime 和大小，提前返回。底层提交拿到的是 Edit 刚读取的新版本，无法代替对模型上次所见版本的比较。建议让明确的版本冲突先进入既有 stale 处理，保留完整正文相同时已有的兼容规则。验收应在 Edit 工具入口检查冲突时零写入，正文重读后才成功，并与 Write 的版本规则对照。[Edit 版本检查](../../apps/lcode-cli/packages/core/src/tool/handlers/edit-file-access.ts) · [Edit 提交](../../apps/lcode-cli/packages/core/src/tool/handlers/edit-commit.ts) · [文件读取恢复规格](../../specs/edit-read-recovery.md)
+
+**5. P2 · 文件端口只提供大小时，显式 Read 把等长修改判为未变。** 文件端口契约允许省略 revision 和 mtime。用符合此契约的夹具将 `first` 改成 `other`，连续两次显式读同一范围，总共只取过一次正文，第二次得到 `file_unchanged`。该结果适用于缺少版本和时间的端口；前一轮修复的普通 Node 端口仍能识别此次变化。建议缺少有效版本证据时按需读取本次请求范围。分别测试可靠版本命中、版本冲突、只有大小三种输入，记录读盘次数及交付正文。[Read 缓存判定](../../apps/lcode-cli/packages/core/src/tool/handlers/read.ts) · [文件端口契约](../../apps/lcode-cli/packages/contracts/src/interfaces/file-system.port.ts)
+
+### 预算与归档的遗漏
+
+**6. P2 · 受限路由已经用原文完成的新步骤，在同一路由重开后丢失有效用量基准。** 先折叠 10,000 字符的工具结果，再以缺少回查工具的 Runtime 恢复原文，完成一次输入 2,400、输出 4 的模拟模型请求。关闭并重开 SQLite，两侧的消息角色、正文和顺序相同，末条助手消息的空工具列表表示略有差异。预算入口从 2,404 变为本地估算 3,345，持久账本仍为 2,400 加 4。原文请求未写归档指纹，重放历史折叠时会和没有指纹的旧记录一起失效。建议让已知的“按原文发送”可与“旧记录，表示未知”区分。验收应双向切换能力，检查折叠态及原文态各自重开的基准、预算输出上限和账本，在普通短会话上维持现有请求成本。[用量投影](../../apps/lcode-cli/packages/core/src/runtime/helpers/archive-projection.ts) · [冷重放](../../apps/lcode-cli/packages/core/src/runtime/helpers/compact.ts) · [预算入口](../../apps/lcode-cli/packages/core/src/runtime/methods/compact.ts)
+
+**7. P2 · 精确回查的失败响应会绕过请求预算。** 对 `maxTokens=32` 的归档读取，在 SessionStore 加载消息时注入带长诊断的异常。成功页的预算换算为 128 个字符，工具最终交给模型的失败说明为 1,911 个字符。错误在进入归档分页之前返回，通用格式器会追加异常原文。建议在同一精确回查输出边界处理成功、未找到及存储失败，给模型简短而可行动的状态。用短预算、长错误及后续重试成功作为验收，同时保持取消语义。[工具读取入口](../../apps/lcode-cli/packages/core/src/tool/handlers/read-session-context.ts) · [最终输出格式](../../apps/lcode-cli/packages/core/src/session-context/read-session-context.ts)
+
+**8. P3 · 单个超长调用 ID 会使整批可折叠结果退回原文。** 用 Runtime 注入两份各 9,900 字符的旧结果与一份近期结果。两个 ID 都符合回查契约时，写入一次边界，旧结果均被折叠，其中第一份缩至 485 字符。将第二个 ID 改为 513 字符后，整个边界校验失败，存储写入次数与折叠数均为零，两份旧结果都留在后续输入中。尚无真实供应商出现这种 ID 的频率数据。建议选候选时直接核对既有回查 ID 契约，超限项保留原文，其余项仍按实际净节省量决定是否提交。验收覆盖 512/513 字符的混合批次和正常 ID 的冷重放。[折叠候选](../../apps/lcode-cli/packages/core/src/compact/tool-result-folding.ts) · [持久边界校验](../../apps/lcode-cli/packages/core/src/runtime/methods/microcompact-store.ts)
+
+### 可独立实施的效率增强
+
+普通短请求没有项目指令、目录规则、召回或续写提示时，发送与记录使用相同消息。当前请求组装先复制数组，随后按数组身份判断能否复用投影，普通路径也会投影两次。单条用户消息的探针得到内容深度相等的两套消息，数组和消息对象分别分配。可在投影前依据实际叠加或过滤结果复用同一份投影。在带归档的长历史中还能省去这一次重复计算归档指纹。验收用普通步与有召回或项目指令的步骤对照，分别统计投影次数，并检查记录里只出现其应有的材料。这项首先节省本地 CPU 与分配，尚无供应商 token 收益数据。[请求组装](../../apps/lcode-cli/packages/core/src/runtime/methods/turn-request-projection.ts)
+
+**验证与交付顺序。** 先处理两项续写和两项 P1 文件证据问题，再补齐受限路由与工具预算的回归。上述数字来自隔离文件、SQLite、测试模型与本地工具夹具。上下文套件 249/249，另执行项目提示词、Bash/Read 和 Edit 恢复专项 41/41。仓库及 CLI 的类型和 Lint 检查通过；CLI Turbo 提示 lockfile 中缺少部分 workspace，既有工具注册表有一条 Lint 警告。远端 fetch 连接中断，本地已有跟踪引用显示落后 0。未测真实供应商的总 token 或手机真机重连。后续衡量收益可从自然完成的同类任务核对每份已验收成果的累计用量、正文重读及额外续写次数。把判断留在开发验收侧，主会话按已有容量策略继续发送。
+
 ## 第二轮复核 · 2026-11-28
 
 五项问题及折叠索引优化已实施。现行行为、兼容规则与验收结果见[实施规格第七节](../../specs/adaptive-session-working-context.md#7-第二轮复核后的请求与恢复契约)。
