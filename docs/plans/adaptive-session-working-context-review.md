@@ -1,5 +1,68 @@
 # 会话工作上下文优化复核
 
+## 第六轮复核 · 2026-11-28
+
+范围是父会话接收后台工作流结果、同一子会话依次执行多个任务（ask）、输出被截断后的续写，以及修订工作流时如何继承旧转录。当前源码基线为 `1a3c969a`。本轮确认 **4 项 P1、3 项 P2**。先处理续写交付和已有进度的持久化。这两处即使模型已经做完工作，也会迫使下游从残缺的结果继续。
+
+### P1 · 成果交付与恢复
+
+**1. 自由文本 ask 续写成功，下游只拿到最后一段。** 在真实 WorkflowEngine、工作流 driver 和 AgentRuntime 上使用确定性模型。第一次返回 `AAA-BEGIN:`、结束原因 `length`，第二次返回 `BBB-END`、正常结束。第二次请求包含第一段，两个请求的用量都进入运行账本；但 `await engine.ask(...)` 和 journal 的节点结果都等于 `BBB-END`。每次模型请求覆盖 `state.modelResponse`，driver 使用最后一次的 `TurnResult.response` 结算自由文本。依赖这个结果的下一步收不到开头。结构化 ask 另有已接受的 `submit_result` 载荷。[每步响应](../../apps/lcode-cli/packages/core/src/runtime/methods/turn-model-step-result.ts) · [轮次返回值](../../apps/lcode-cli/packages/core/src/runtime/methods/turn-complete.ts) · [自由文本结算](../../apps/lcode-cli/packages/dynamic-workflow/src/engine/scheduler-submit.ts)
+
+修复应在 Runtime 的当前续写链上保留已提交的可见回答片段，再向需要完整交付物的消费者提供最终正文。工具前的旁白、失败重试的重放、隐藏推理要分别处理，不能直接拼接整轮历史。验收应比较无截断的对照输出、两次截断后的 ask 返回值、journal 结果、下一节点收到的正文；加入中途工具调用、切换模型、Stop 和超过现有三次续写上限的用例。单纯汇合已生成片段无需再次请求模型。
+
+**2. 同一子会话连续执行两条 ask，上一条成功的用量和可复用边界会被跳过。** 用实际引擎与 driver，在同一 actor 上先排一个结构化 ask，再排一个自由文本 ask。第一条提交获接受后让它的 turn 稍后返回，第二条已获调度。测试 runtime 分别回报 70 和 11 token。两条均完成，运行账本却只有 **11**；第一条的 `stats` 和 `messageBoundary` 都缺失。原因是 `startAsk` 先改了共享的 `currentInstance`，旧 turn 完成时身份检查直接返回。修订导入的预检会逐个检查已完成 ask，缺一条边界即可得到 `missing_boundaries`。[接纳下一条 ask](../../apps/lcode-cli/packages/bootstrap/src/app/workflow-driver.ts) · [旧 turn 收尾](../../apps/lcode-cli/packages/bootstrap/src/app/workflow-driver-turn.ts) · [修订预检](../../apps/lcode-cli/packages/bootstrap/src/app/dynamic-workflow-import.ts)
+
+保留现有串行执行与淘汰迟到回调的检查。在旧尝试自身的身份下保存最终用量和已固定的转录边界，使后继能够排队，同时让旧尝试无法修改新尝试的状态。验收要求本例运行合计 81、两条节点用量分别为 70 和 11、两条边界都能用于修订。重复回调、取消、暂停后重跑与迟到回调都要核对节点身份和入账次数。
+
+**3. 修订时复制旧转录，最后一条正文写入失败后会被永久跳过重试。** 临时 SQLite 源会话有两条消息，每条一个文本 part。在复制第二条消息行后、保存其 part 时注入一次故障，再对同一目标调用正式的 `seedActorTranscript`。重试直接返回 `undefined`。源会话的 part 数为 `[1, 1]`，目标为 `[1, 0]`。完成判据只检查消息行数；因此目标上文缺正文时也能通过。[转录复制](../../apps/lcode-cli/packages/bootstrap/src/app/workflow-actor-transcript.ts) · [恢复入口](../../apps/lcode-cli/packages/bootstrap/src/app/workflow-driver-transcript.ts)
+
+由转录存储在一个事务中提交可承受大小的前缀，或按有界批次复制并持久化已完成的消息和 part 范围。先验证复制完整，再允许复用目标。保留已经完成的目标中后来新增的消息。验收在最后一条消息有多个 part 时分别中断于第一、最后一个 part，再重开数据库；重试后的目标前缀要与源逐项一致，重复恢复不增加行数，源数据仍完整。
+
+**4. 父会话在活动轮次接收工作流通知，临时写入失败会造成冷热状态分叉。** 向父 Runtime 的实际队列提交一条 workflow 来源通知，在临时 SQLite 的 `savePart` 首次调用时抛错。活动轮次已移除队列项并向内存历史追加正文。故障后队列为 0，再 drain 消费 0 条；内存仍有正文，数据库只有一条含 0 个 part 的消息，输入账本停在 `admitted`。这个错误会从活动轮次的 drain 抛出。工作流自己的 journal 仍可查询；已经自动投递给父模型的事实在这条链上没有形成。[活动轮次取件](../../apps/lcode-cli/packages/core/src/runtime/methods/runtime-command-active-loop.ts) · [批量通知持久化](../../apps/lcode-cli/packages/core/src/runtime/methods/background-notifications.ts) · [消息与 part 写入](../../apps/lcode-cli/packages/core/src/runtime/methods/message-persistence.ts)
+
+沿现有输入账本的 promotion 契约，把命令身份、目标消息及正文合并提交。多个通知合并时应逐条关联原命令，持久化确认后再发布模型上下文和消费事件。短暂失败应能在同一分支恢复；正常 Stop、rewind 和旧 lifecycle 继续沿已有规则裁决。验收需对活动轮次和空闲批次各注入一次故障，核对队列、账本、SQLite 消息、模型收到的正文次数及桌面和手机的消费标记。[现有原子 promotion 接口](../../apps/lcode-cli/packages/contracts/src/interfaces/session-store.port.ts)
+
+### P2 · 用量口径、复制锚点与长会话开销
+
+| 问题与证据                                                                                                                                                                                                                                                                                                                                                      | 修复落点及验收                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **5. 结构化 ask 经催交后，节点只保留末轮用量。** 第一轮两个模型请求合计 70 token，催交轮一个请求 11 token，随后成功提交。实际引擎的运行合计为 81，节点却为 11 token、1 次请求。子会话列表按节点求和，也会受这个口径影响。同一试验还观察到催交后推进下一轮之前，运行中的节点短暂被写入中间转录边界。                                                             | 运行账按每一轮的新增用量累加；节点按同一尝试汇总 token 和物理请求数，工具次数沿既有累计口径。只在交换确实完成后发布最终转录边界。验收要求运行与节点均为 81、节点请求数为 3，重复收尾不重复收费。[回报口径](../../apps/lcode-cli/packages/bootstrap/src/app/workflow-driver-helpers.ts) · [节点写入](../../apps/lcode-cli/packages/dynamic-workflow/src/engine/scheduler.ts) · [列表求和](../../apps/lcode-cli/packages/bootstrap/src/app/dynamic-workflow-run-roster-subagents.ts)  |
+| **6. 完整复制的旧转录仍可能保留指向源消息的轮尾锚点。** 用生产函数写入源会话的稳定轮尾，再正常复制两个消息到新 SQLite 会话。目标两条消息均有新 ID，末条的 `anchor.boundaryMessageId` 和 `orderedMessageIds` 的末项仍是源 ID。对源执行稳定分叉目标解析成功，对目标用其本地 ID 解析得到 `guard.forkTargetAmbiguous`。已确认到解析层，界面入口取决于具体会话表面。 | 先为完整前缀建立本地 ID 映射，再复制消息和 part。参考稳定分叉已有的两阶段映射，明确处理自引用和指向后文的引用。验收用原始会话、首次修订、二次修订校验本地边界，同时保留源身份作为溯源信息。[复制器](../../apps/lcode-cli/packages/bootstrap/src/app/workflow-actor-transcript.ts) · [分叉参考实现](../../apps/lcode-cli/packages/core/src/runtime/methods/session-fork-commit.ts) · [目标解析](../../apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/stable-fork-target.ts) |
+| **7. 每条 ask 收尾为了数消息，会读出整个子会话的正文。** 在临时 SQLite 中模拟 40 次边界检查，每次增加两条消息，每条带 2,048 字节文本。最终只有 80 条消息，正式计数路径累计物化 **1,640 条消息、3,358,720 字节正文**。修订前检查源会话是否够长，也使用完整消息读取。这是本地读取与解码开销。                                                                     | 在同一个存储所有者提供与现有 `messages()` 可见范围一致的轻量计数或有序水位，复制时才按边界读取需要的消息及 part；保留已有的顺序和继承语义。验收分别检查短历史、长历史和中途失败，断言计数不解码正文、复制得到完全相同的前缀。吞吐与模型 token 单独计量。[边界计数](../../apps/lcode-cli/packages/bootstrap/src/app/workflow-actor-transcript.ts) · [SQLite 消息读取](../../apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/messages.ts)                     |
+
+### 已验证的续写行为与实施顺序
+
+对照用例在父会话的首个模型请求中投递工作流通知，并让模型以 `length` 结束。实际请求顺序为“原输入 → 续写原回答 → 处理工作流通知”。第二次请求含 Continue 和原回答，第三次才看到通知；结束时队列为空，两轮的 `workflowResultConsumed` 依次为假、真。这条正常路径能让会话自行继续，修复第 4 项时应保留这个顺序。工作流执行权仍由 CLI／SQLite owner 裁决，桌面连续流和手机回放读取同一组已提交事实。[主循环](../../apps/lcode-cli/packages/core/src/runtime/methods/turn-loop.ts) · [独立通知轮](../../apps/lcode-cli/packages/core/src/runtime/methods/runtime-command-execution.ts) · [执行权恢复规格](../../specs/workflow-owner-session-recovery.md)
+
+下图给出修复后应满足的交付顺序。结构化提交可以先兑现结果，旧尝试仍须在其身份下完成记账。
+
+```mermaid
+sequenceDiagram
+    participant P as 父会话 Runtime
+    participant E as 工作流引擎与 journal
+    participant D as 子会话 driver
+    participant R as 子会话 Runtime
+    participant S as 转录与输入账本
+    E->>D: 准入 actor 的 ask 与尝试身份
+    D->>R: 交付任务及适用工具
+    R->>R: 输出截断，带上未完成回答继续生成
+    R-->>D: 本次交付正文和用量
+    D->>E: 按尝试结算结果、累计用量与转录边界
+    E-->>P: 投递工作流结果或待答问题
+    P->>S: 按命令身份持久化通知并确认消费
+    S-->>P: 取得可用于后续请求的记录
+```
+
+建议分三批落地。先修 1、4，沿模型请求和消息持久化验证“完整交付一次”。再一起修 2、5，让同一尝试的最终边界与计量使用相同的归属。最后一起修 3、6、7，让转录复制可以恢复、引用能在本地解析、读取量随实际复制范围增长。每批分别记录任务交付是否完整、是否成功续跑、模型请求数、整项任务的输入与输出、因错误重做的步骤。模型成本按请求用量核对。
+
+### 本轮验证
+
+使用 Windows、仓库指定的 Node 24.21.0 和 pnpm 10.34.6。上述反例分别使用脚本化模型回复、可控制先后顺序的 turn、内存 journal 或临时 SQLite。故障只注入测试存储端口，源转录与目标副本均为合成数据。7 个反例由临时探针运行，尚未编入常规测试，下列通过数指仓库现有回归。
+
+- 上下文回归 `node scripts/test-context-compression.mjs` 为 **345/345**。专项选取 20 个文件，覆盖工作流 driver、修订导入、执行权、排队、上下文压缩与模型续写。在文件并发为 4 且和全量回归同时执行时首次为 79/80，一条多进程 SQLite 执行权用例断言失败；该文件单跑 8/8，同一专项组按并发 2 重跑 **80/80**。失败的具体原因仍待定位。两套回归有重叠。
+- 根仓库与 CLI 的类型检查、Lint 均以 0 退出。CLI 类型检查和 Lint 命中 Turbo 缓存，保留既有的 `tool/registry.ts` 警告。工作区在审查中更新至 `1a3c969a`，已核对本轮检查的 Runtime、driver、引擎和存储源码与起始提交 `320539b9` 无差异。
+- 桌面与手机的消息顺序按 CLI 事件和持久化记录核对；真实手机断连回放、安装版界面、供应商截断和固定 token 下的生产任务完成率仍待端到端测量。
+
 ## 第五轮复核 · 2026-11-28
 
 基线 `ab8f772f`。本轮确认 **3 项 P1、5 项 P2**。另有一项需要明确的产品规则：已打开会话何时采用新保存的个人规则。原始问题和数字保留在后面的 P1、P2 段落，下面先列修复落点与验证结果。优先处理工作树身份、写操作前的规则交付，以及记忆索引变化后的请求预算。这三项直接影响操作归属、修改依据和会话能否在既定窗口继续。
