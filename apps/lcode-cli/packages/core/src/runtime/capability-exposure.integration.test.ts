@@ -55,7 +55,10 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
                   {
                     id: "discover",
                     name: "ToolSearch",
-                    input: { query: external ? hiddenTool : "automation", limit: 1 },
+                    input: {
+                      query: external ? hiddenTool : "automation",
+                      limit: external ? 10 : 1,
+                    },
                   },
                 ],
               };

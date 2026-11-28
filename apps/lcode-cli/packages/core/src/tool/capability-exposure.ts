@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   CapabilityDiscoveryHintSchema,
   TOOL_SEARCH_DEFAULT_LIMIT,
+  TOOL_SEARCH_MAX_LIMIT,
   TOOL_SEARCH_NAME,
   TOOL_SEARCH_SUMMARY_LENGTH,
   ToolSearchInputSchema,
@@ -156,6 +157,8 @@ export class CapabilityExposure {
           const input = ToolSearchInputSchema.parse(raw);
           const normalized = input.query.toLowerCase();
           const words = normalized.split(/\s+/u).filter(Boolean);
+          // limit 是期望条数；在此限制命中集，让超额请求仍可继续，也约束后续 MCP 展开。
+          const limit = Math.min(input.limit ?? TOOL_SEARCH_DEFAULT_LIMIT, TOOL_SEARCH_MAX_LIMIT);
           const hits = records
             .filter((record) => record.group && record.entry)
             .map((record) => {
@@ -185,7 +188,7 @@ export class CapabilityExposure {
             })
             .filter((hit) => hit.score > 0)
             .sort((a, b) => b.score - a.score)
-            .slice(0, input.limit ?? TOOL_SEARCH_DEFAULT_LIMIT);
+            .slice(0, limit);
           // 固定内置组保持整组展开；MCP 只展开有界命中，避免一个结果加载整服 schema。
           const matchedGroups = new Set(
             hits.filter((hit) => hit.group !== "mcp").map((hit) => hit.group),

@@ -74,6 +74,22 @@ test("MCP search returns bounded individual hits and expands only after commit",
   );
 });
 
+test("oversized discovery requests return the same ranked tools and references as the cap", () => {
+  const f = fixture();
+  const initial = new CapabilityExposure(f.registry).project(f.tools(), "read README", "grouped");
+  const search = initial.discovery!.search;
+  const query = "fixture";
+  const capped = search({ query, limit: 8 });
+  assert.equal(capped.output.matches.length, 8);
+  assert.deepEqual(
+    capped.hint.references.map((ref) => ref.name),
+    capped.output.matches.map((hit) => hit.name),
+  );
+  assert.deepEqual(search({ query }).output.matches, capped.output.matches.slice(0, 4));
+  for (const limit of [10, Number.MAX_SAFE_INTEGER])
+    assert.deepEqual(search({ query, limit }), capped);
+});
+
 test("only exact MCP names and successful structured context preselect, not server names", () => {
   const f = fixture();
   for (const [query, context] of [

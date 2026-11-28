@@ -137,7 +137,8 @@ test("hints restore only current compatible contracts and do not resurrect filte
 
 test("strict search budgets, no-match results and applicability", () => {
   assert.equal(ToolSearchInputSchema.safeParse({ query: " ", extra: true }).success, false);
-  assert.equal(ToolSearchInputSchema.safeParse({ query: "a", limit: 9 }).success, false);
+  for (const limit of [0, -1, 1.5, "10", Infinity, NaN, null])
+    assert.equal(ToolSearchInputSchema.safeParse({ query: "a", limit }).success, false);
   const f = fixture();
   const s = new CapabilityExposure(f.registry).project(f.tools(), "read", "grouped");
   assert.deepEqual(s.discovery!.search({ query: "unrelatedzzz" }).output.matches, []);

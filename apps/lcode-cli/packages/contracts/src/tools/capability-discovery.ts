@@ -27,7 +27,14 @@ export {
 export const ToolSearchInputSchema = z
   .object({
     query: z.string().trim().min(1).max(TOOL_SEARCH_MAX_QUERY),
-    limit: z.number().int().min(1).max(TOOL_SEARCH_MAX_LIMIT).optional(),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .describe(
+        `Result count (default ${TOOL_SEARCH_DEFAULT_LIMIT}, capped at ${TOOL_SEARCH_MAX_LIMIT}).`,
+      )
+      .optional(),
   })
   .strict();
 export type ToolSearchInput = z.infer<typeof ToolSearchInputSchema>;

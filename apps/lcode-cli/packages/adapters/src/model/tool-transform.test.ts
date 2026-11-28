@@ -86,6 +86,11 @@ for (const providerKind of ["openai", "anthropic", "openai-compatible"] as const
     assert.deepEqual(schema.required, ["query"]);
     assert.equal(schema.additionalProperties, false);
     assert.deepEqual(Object.keys(schema.properties as object), ["query", "limit"]);
+    const limit = schema.properties?.limit;
+    assert.ok(limit && typeof limit === "object");
+    assert.equal(limit.type, "integer");
+    assert.equal(limit.minimum, 1);
+    assert.equal(limit.maximum, undefined);
     assert.deepEqual(ToolSearchInputJsonSchema, original);
   });
 }
