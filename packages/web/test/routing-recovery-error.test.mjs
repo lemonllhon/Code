@@ -108,6 +108,23 @@ for (const [width, locale, theme] of [
       });
       await page.getByTestId("state-429").click();
       await banner.getByText("Upstream HTTP 429", { exact: true }).waitFor();
+      await page.getByTestId("state-boolean-thinking").click();
+      await banner
+        .getByText(
+          locale === "zh-CN" ? "填入布尔 thinking 映射" : "Apply the Boolean thinking mapping",
+          { exact: false },
+        )
+        .waitFor();
+      await banner
+        .getByRole("button", { name: locale === "zh-CN" ? "配置" : "Set", exact: true })
+        .waitFor();
+      for (const [state, message] of [
+        ["other-invalid", "temperature must be a number"],
+        ["other-protocol", "thinking must be boolean"],
+      ]) {
+        await page.getByTestId(`state-${state}`).click();
+        await banner.getByText(message, { exact: true }).waitFor();
+      }
       await page.goto(
         `http://127.0.0.1:${port}/test/fixtures/routing-recovery-error.html?locale=${locale}&theme=${theme}&retryReason=fault.network.desktopModelEgress&retryAttempt=1`,
       );

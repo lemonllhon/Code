@@ -112,6 +112,7 @@ function FixturePage({
         mode: model.useRecommendedConfig === false ? "manual" : "recommended",
         contextWindow: model.config.properties?.contextWindow,
         maxOutputTokens: model.config.optionSpecs?.maxOutputTokens?.max,
+        personalReasoningMap: model.personalConfig.optionSpecs?.reasoningLevel?.map,
         selectable: model.selectable,
       })) ?? [],
   };

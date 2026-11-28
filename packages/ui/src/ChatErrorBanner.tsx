@@ -68,6 +68,19 @@ function isModelConfigMissingError(error: Pick<LCodeUiError, "code" | "message">
   return Boolean(error.code && MODEL_CONFIG_MISSING_CODES.has(error.code));
 }
 
+function isBooleanThinkingRequestError(error: LCodeUiError): boolean {
+  const { attribution } = error;
+  // 同一个模型 ID 可以经过不同协议，只有明确的 Chat Completions 参数拒绝才提示这个映射。
+  return (
+    attribution?.statusCode === 400 &&
+    attribution.reason === "invalid_request" &&
+    attribution.providerKind === "openai-compatible" &&
+    [error.message, error.underlyingErrorMessage].some((message) =>
+      /^thinking must be boolean\.?$/iu.test(message?.trim() ?? ""),
+    )
+  );
+}
+
 export function resolveChatErrorBannerDisplayMessage(
   error: LCodeUiError,
   intl: IntlInstance,
@@ -77,6 +90,10 @@ export function resolveChatErrorBannerDisplayMessage(
   }
   const routingMessage = formatRoutingErrorMessage(error, intl);
   if (routingMessage) return routingMessage;
+
+  if (isBooleanThinkingRequestError(error)) {
+    return intl.formatMessage({ id: "chat.error.booleanThinkingRequired" });
+  }
 
   const providerBusinessCode = resolveProviderBusinessErrorCode(error);
   const providerBusinessMessageId = getProviderBusinessErrorMessageId(providerBusinessCode);
@@ -125,9 +142,11 @@ export function ChatErrorBanner({
   const actionButtonClassName = "shrink-0";
   const iconButtonClassName = "shrink-0";
   const modelConfigMissing = isModelConfigMissingError(error);
+  const booleanThinkingRejected = isBooleanThinkingRequestError(error);
   const walletRejected = resolveProviderBusinessErrorCode(error) === "wallet_request_not_supported";
   // 路由归因只是补充事实；不能覆盖明确的配置缺失错误，须与显示消息解析入口保持同一优先级。
   const routingMessage = modelConfigMissing ? undefined : formatRoutingErrorMessage(error, intl);
+  const wrapMessage = routingMessage || walletRejected || booleanThinkingRejected;
   const localizedErrorMessage = routingMessage ?? resolveChatErrorBannerDisplayMessage(error, intl);
   const originalDetail = routingErrorDetail(error);
   // 本地化后仍需保留现场固定标识和原响应，否则复制提示无法继续关联供应商诊断。
@@ -135,7 +154,11 @@ export function ChatErrorBanner({
     ? [error.message, "provider_code=wallet_request_not_supported", originalDetail]
         .filter(Boolean)
         .join("\n\n")
-    : originalDetail;
+    : booleanThinkingRejected
+      ? [...new Set([error.message, error.underlyingErrorMessage, originalDetail])]
+          .filter(Boolean)
+          .join("\n\n")
+      : originalDetail;
   const hookBlocked = error.code === "fault.runtime.hookBlocked";
   if (shouldSuppressChatErrorBanner(error)) {
     return null;
@@ -206,7 +229,7 @@ export function ChatErrorBanner({
           className={cn(
             "flex min-w-0 flex-1 items-center gap-2 text-ui-base text-foreground",
             // 长拒绝说明独占一行，避免手机上的操作按钮把正文挤成逐字换行。
-            (routingMessage || walletRejected) && "basis-full",
+            wrapMessage && "basis-full",
           )}
         >
           {hookBlocked ? (
@@ -221,7 +244,7 @@ export function ChatErrorBanner({
           <div
             className={cn(
               "min-w-0 font-medium",
-              routingMessage || walletRejected ? "whitespace-normal break-words" : "truncate",
+              wrapMessage ? "whitespace-normal break-words" : "truncate",
             )}
             title={localizedErrorMessage}
           >
@@ -229,7 +252,8 @@ export function ChatErrorBanner({
           </div>
         </div>
 
-        {modelConfigMissing || (walletRejected && onOpenModelSettings) ? (
+        {modelConfigMissing ||
+        ((walletRejected || booleanThinkingRejected) && onOpenModelSettings) ? (
           // 配置缺失与通道拒绝都复用原模型设置入口，不另建会话配置写入路径。
           <Button
             type="button"

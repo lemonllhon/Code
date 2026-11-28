@@ -86,6 +86,18 @@ function getConfigSelectItemTestId(
   return undefined;
 }
 
+const API_RETRY_REASON_MESSAGES = new Map([
+  ["fault.network.desktopModelEgress", "chat.apiRetryDesktopModelEgressUnavailable"],
+  ["fault.network.unreachable", "chat.apiRetryServiceUnreachable"],
+  ["fault.runtime.routeCooling", "chat.apiRetryRouteCooling"],
+  ["fault.runtime.routingUnavailable", "chat.apiRetryRoutingUnavailable"],
+  ["fault.provider.rateLimited", "chat.apiRetryRateLimited"],
+]);
+
+export function getApiRetryReasonMessageId(reason: string): string | undefined {
+  return API_RETRY_REASON_MESSAGES.get(reason);
+}
+
 export function ChatApiRetryStatus({
   apiRetry,
   intl,
@@ -102,16 +114,11 @@ export function ChatApiRetryStatus({
 
     // 当前 LCode Agent 只会推送某一刻的 retryDelayMs 快照，不会每秒递减。
     // 继续把这个值渲染成“X 秒后继续”会给用户造成倒计时在卡住的错觉。
-    // 这里先收敛成稳定的重试状态文案，只展示第几次重试。
+    // 只展示最近一次计划重试的原因和次数，不能把本地等待写成已经派发。
     const formatter = new Intl.NumberFormat(locale);
     return intl.formatMessage(
       {
-        id:
-          apiRetry.error === "fault.network.desktopModelEgress"
-            ? "chat.apiRetryDesktopModelEgressUnavailable"
-            : apiRetry.error === "fault.network.unreachable"
-              ? "chat.apiRetryServiceUnreachable"
-              : "chat.apiRetryStatus",
+        id: getApiRetryReasonMessageId(apiRetry.error) ?? "chat.apiRetryStatus",
       },
       {
         attempt: formatter.format(apiRetry.attempt),
@@ -129,12 +136,12 @@ export function ChatApiRetryStatus({
 
   return (
     <span
-      className="inline-flex h-7 items-center whitespace-nowrap px-1 text-ui-base"
+      className="inline-flex h-7 min-w-0 max-w-full items-center whitespace-nowrap px-1 text-ui-base"
       title={retryTitle}
     >
       {/* Retry 需要保留 ToolCall/Thinking 的字号、扫光节奏和低透明度移动低谷，
       但作为次级运行状态不应使用同等的纯黑/纯白峰值；这里只将峰值降到 secondary 文本色。 */}
-      <span className="animated-gradient-text animated-gradient-text-subtle font-medium">
+      <span className="animated-gradient-text animated-gradient-text-subtle truncate font-medium">
         {retryLabel}
       </span>
     </span>

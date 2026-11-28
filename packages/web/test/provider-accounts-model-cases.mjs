@@ -27,6 +27,10 @@ test(
     await editor.getByLabel("最大输出 Token", { exact: true }).fill("16384");
     await editor.locator("[data-model-advanced-trigger]").click();
     await editor.locator('[data-model-advanced-trigger][aria-expanded="true"]').waitFor();
+    assert.equal(
+      await editor.getByRole("button", { name: "填入布尔 thinking 映射", exact: true }).count(),
+      0,
+    );
     await editor.locator("[data-model-interaction-protocol]").waitFor();
     await editor.locator('[data-model-input-modality="image"]').click();
     await editor.locator("[data-model-reasoning-level-add]").click();

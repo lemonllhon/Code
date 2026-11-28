@@ -3,6 +3,63 @@ import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 test(
+  "Boolean thinking preset only changes the selected API model after saving",
+  { timeout: 90000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(15000);
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/model-provider-settings.html`);
+    const editor = page.getByRole("dialog", { name: "编辑模型配置", exact: true });
+    const openEditor = async () => {
+      await page
+        .getByText("uncertain-model", { exact: true })
+        .locator("../..")
+        .getByRole("button", { name: "编辑模型" })
+        .click();
+      await editor.locator("[data-model-advanced-trigger]").click();
+    };
+    const preset = editor.getByRole("button", { name: "填入布尔 thinking 映射", exact: true });
+    const textarea = editor.locator("[data-model-json-slot] textarea");
+    const readModels = async () =>
+      JSON.parse(await page.getByTestId("fixture-configuration").textContent()).models;
+    await openEditor();
+    const before = await readModels();
+    await preset.click();
+    const map = await textarea.inputValue();
+    assert.match(map, /"thinking": false/);
+    assert.match(map, /"thinking": true, "reasoning_effort": reasoningLevel/);
+    assert.equal(await page.getByTestId("fixture-mutations").textContent(), "0");
+    assert.equal(await page.getByTestId("fixture-started").textContent(), "0");
+    await editor.getByRole("button", { name: "取消", exact: true }).click();
+    await editor.waitFor({ state: "detached" });
+    assert.deepEqual(await readModels(), before);
+
+    await openEditor();
+    await preset.click();
+    await editor.getByRole("button", { name: "保存", exact: true }).click();
+    await editor.waitFor({ state: "detached" });
+    await page.waitForFunction((expectedMap) => {
+      const text = document.querySelector('[data-testid="fixture-configuration"]')?.textContent;
+      return (
+        text &&
+        JSON.parse(text).models.find((model) => model.id === "uncertain-model")
+          ?.personalReasoningMap === expectedMap
+      );
+    }, map);
+    assert.deepEqual(
+      await readModels(),
+      before.map((model) =>
+        model.id === "uncertain-model" ? { ...model, personalReasoningMap: map } : model,
+      ),
+    );
+    await openEditor();
+    assert.equal(await textarea.inputValue(), map);
+    assert.ok(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth));
+  },
+);
+
+test(
   "model sync preserves configuration on local errors and only disables confirmed invalid models",
   { timeout: 120_000 },
   async (t) => {

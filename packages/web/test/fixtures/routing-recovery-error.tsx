@@ -50,48 +50,65 @@ function Fixture() {
     dispatch: "dispatch-uncertain",
   };
   const routingCode = codes[state] ?? "route-cooling";
+  const invalidRequest = ["boolean-thinking", "other-invalid", "other-protocol"].includes(state);
   const payload = {
     code: state === "missing-model" ? "MODEL_CONFIG_MISSING" : "MODEL_REQUEST_FAILED",
-    message: state === "429" ? "Upstream HTTP 429" : `Connection routing: ${routingCode}`,
+    message: invalidRequest
+      ? state === "other-invalid"
+        ? "temperature must be a number"
+        : "thinking must be boolean"
+      : state === "429"
+        ? "Upstream HTTP 429"
+        : `Connection routing: ${routingCode}`,
     detail: "synthetic turn diagnostic",
     attribution:
       state === "legacy"
         ? undefined
-        : {
-            source: state === "429" ? "provider" : "runtime",
-            reason:
-              state === "429"
-                ? "rate_limited"
-                : codes[state]
-                  ? "routing_unavailable"
-                  : "route_cooling",
-            ...(state === "429"
-              ? { statusCode: 429 }
-              : {
-                  routing: {
-                    code: routingCode,
-                    phase: "admission",
-                    scope: "model",
-                    dispatch: state === "dispatch" ? "uncertain" : "unsent",
-                    ...(!codes[state]
-                      ? {
-                          recoveryState:
-                            state === "exhausted" || state === "missing-model" ? "cooling" : state,
-                        }
-                      : {}),
-                    ...(state === "cooling" || state === "exhausted"
-                      ? { retryAt: 2000000000000 }
-                      : {}),
-                  },
-                  retryDisposition:
-                    state === "binding"
-                      ? "terminal"
-                      : state === "exhausted"
-                        ? "exhausted"
-                        : "retryable",
-                  retryBudgetExhausted: state === "exhausted",
-                }),
-          },
+        : invalidRequest
+          ? {
+              source: "provider",
+              reason: "invalid_request",
+              statusCode: 400,
+              providerKind: state === "other-protocol" ? "anthropic" : "openai-compatible",
+              retryDisposition: "terminal",
+            }
+          : {
+              source: state === "429" ? "provider" : "runtime",
+              reason:
+                state === "429"
+                  ? "rate_limited"
+                  : codes[state]
+                    ? "routing_unavailable"
+                    : "route_cooling",
+              ...(state === "429"
+                ? { statusCode: 429 }
+                : {
+                    routing: {
+                      code: routingCode,
+                      phase: "admission",
+                      scope: "model",
+                      dispatch: state === "dispatch" ? "uncertain" : "unsent",
+                      ...(!codes[state]
+                        ? {
+                            recoveryState:
+                              state === "exhausted" || state === "missing-model"
+                                ? "cooling"
+                                : state,
+                          }
+                        : {}),
+                      ...(state === "cooling" || state === "exhausted"
+                        ? { retryAt: 2000000000000 }
+                        : {}),
+                    },
+                    retryDisposition:
+                      state === "binding"
+                        ? "terminal"
+                        : state === "exhausted"
+                          ? "exhausted"
+                          : "retryable",
+                    retryBudgetExhausted: state === "exhausted",
+                  }),
+            },
   };
   // 模拟 continuous 事件和 replayable snapshot 共用的严格归因输入，不在 UI 推断 owner 状态。
   const error = normalizeLCodeUiError(
@@ -113,6 +130,9 @@ function Fixture() {
             "quota",
             "dispatch",
             "429",
+            "boolean-thinking",
+            "other-invalid",
+            "other-protocol",
             "missing-model",
           ].map((value) => (
             <Button key={value} data-testid={`state-${value}`} onClick={() => setState(value)}>
@@ -120,7 +140,7 @@ function Fixture() {
             </Button>
           ))}
         </div>
-        <ChatErrorBanner error={error} onRetry={() => {}} />
+        <ChatErrorBanner error={error} onRetry={() => {}} onOpenModelSettings={() => {}} />
         <output data-testid="copied-error" hidden>
           {copied}
         </output>

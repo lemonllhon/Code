@@ -43,10 +43,23 @@ for (const width of [1280, 390])
         globalThis.__retrySessions.update("independent", 1, "fault.network.desktopModelEgress"),
       );
       await retry.getByText("桌面模型连接不可达 · 1/10", { exact: true }).waitFor();
+      for (const [reason, label] of [
+        ["fault.runtime.routeCooling", "等待连接恢复"],
+        ["fault.runtime.routingUnavailable", "连接暂不可用"],
+        ["fault.provider.rateLimited", "供应商限流"],
+      ]) {
+        await page.evaluate(
+          (code) => globalThis.__retrySessions.update("independent", 1, code),
+          reason,
+        );
+        await retry.getByText(`${label} · 1/10`, { exact: true }).waitFor();
+      }
       await page.evaluate(() =>
         globalThis.__retrySessions.update("independent", 2, "fault.network.timeout"),
       );
-      assert.equal((await retry.textContent()).includes("正在重试"), false);
+      await page.waitForFunction(
+        () => !document.querySelector("[data-lcode-chat-loading-slot]").textContent.includes("/10"),
+      );
       await page.evaluate(() =>
         globalThis.__retrySessions.update("independent", 3, "fault.network.timeout"),
       );

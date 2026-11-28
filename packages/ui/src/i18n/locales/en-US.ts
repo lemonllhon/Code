@@ -4339,6 +4339,7 @@ const enUS: Record<string, string> = {
   "settings.modelProvider.reasoningLevelsOrdered": "Reasoning levels (low to high)",
   "settings.modelProvider.reasoningLevelAdd": "Add reasoning level",
   "settings.modelProvider.reasoningLevelMapping": "Reasoning parameter mapping",
+  "settings.modelProvider.applyBooleanThinkingMapping": "Apply Boolean thinking mapping",
   "settings.modelProvider.reasoningLevelDelete": "Delete reasoning level",
   "settings.modelProvider.modelMetadata.invalid.reasoningLevelValues":
     "Reasoning levels cannot be empty or duplicated",
@@ -5893,6 +5894,9 @@ const enUS: Record<string, string> = {
   "chat.apiRetryServiceUnreachable": "Service unreachable · {attempt}/{maxRetries}",
   "chat.apiRetryDesktopModelEgressUnavailable":
     "Desktop model connection unavailable · {attempt}/{maxRetries}",
+  "chat.apiRetryRouteCooling": "Waiting for connection recovery · {attempt}/{maxRetries}",
+  "chat.apiRetryRoutingUnavailable": "Connection unavailable · {attempt}/{maxRetries}",
+  "chat.apiRetryRateLimited": "Provider rate limit · {attempt}/{maxRetries}",
   "chat.target.title": "Goal",
   "chat.target.status.active": "Active",
   "chat.target.status.paused": "Paused",
@@ -7015,6 +7019,8 @@ const enUS: Record<string, string> = {
     "The connection has no available quota. Retry after its quota updates.",
   "chat.error.routing.dispatchUncertain":
     "Request dispatch has not been confirmed. Wait for confirmation before continuing.",
+  "chat.error.booleanThinkingRequired":
+    "The provider expects a Boolean thinking value. Apply the Boolean thinking mapping in this model’s advanced settings.",
   "chat.error.collapseDetails": "Hide details",
   "chat.error.feedback": "Report issue",
   "chat.error.feedbackOpened": "Feedback opened with the error context attached",

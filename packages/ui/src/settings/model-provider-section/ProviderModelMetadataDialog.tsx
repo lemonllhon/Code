@@ -69,6 +69,7 @@ export function ProviderModelMetadataDialog({
   onModelIdBlur,
   onLookupOutputTokens,
   outputTokenScopeRevision = 0,
+  showBooleanThinkingPreset,
 }: {
   mode?: "add" | "edit";
   contentTestId?: string;
@@ -90,6 +91,7 @@ export function ProviderModelMetadataDialog({
   onModelIdBlur?: () => void;
   onLookupOutputTokens?: ModelOutputTokenLookup;
   outputTokenScopeRevision?: number;
+  showBooleanThinkingPreset?: boolean;
 }) {
   const { intl } = useLCodeIntl();
   const [validationAttempt, setValidationAttempt] = useState(0);
@@ -113,19 +115,16 @@ export function ProviderModelMetadataDialog({
   const addModelConfigResolutionPending = smart && modelConfigResolutionPending;
   const compositionActiveRef = useRef(false);
   const handleTechnicalInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Enter") {
-      return;
-    }
     // 输入法候选确认也会发出 Enter。某些 Electron/macOS 版本的
     // nativeEvent.isComposing 会过早恢复 false，因此同时保留本地 composition 状态。
     if (
+      event.key !== "Enter" ||
       isImeComposingKeyEvent({
         compositionActive: compositionActiveRef.current,
         nativeEvent: event.nativeEvent,
       })
-    ) {
+    )
       return;
-    }
     event.preventDefault();
     void commit();
   };
@@ -386,6 +385,7 @@ export function ProviderModelMetadataDialog({
               overrideFields={activeOverrides}
               inheritedConfig={inheritedConfig}
               onDraftChange={onDraftChange}
+              showBooleanThinkingPreset={showBooleanThinkingPreset}
             />
           </ModelEditorAdvanced>
         </div>

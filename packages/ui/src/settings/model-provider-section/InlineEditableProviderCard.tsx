@@ -943,6 +943,10 @@ export function InlineEditableProviderCard({
             providerName={getProviderFormLabel(provider)}
             providerEnabled={provider.enabled}
             providerAccess={provider.config.access}
+            showBooleanThinkingPreset={
+              provider.config.access?.type === "api-key" &&
+              provider.config.api?.type === "openai-chat-completions"
+            }
             models={models}
             onTestModel={onTestModel ? handleTestModel : undefined}
             onModelCommit={handleModelCommit}

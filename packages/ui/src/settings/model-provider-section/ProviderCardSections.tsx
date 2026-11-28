@@ -397,6 +397,7 @@ export function ProviderModelsSection({
   providerName,
   providerEnabled = true,
   providerAccess,
+  showBooleanThinkingPreset,
   models,
   onTestModel,
   onModelCommit,
@@ -411,6 +412,7 @@ export function ProviderModelsSection({
   providerName?: string;
   providerEnabled?: boolean;
   providerAccess?: ProviderConfigObject["access"];
+  showBooleanThinkingPreset?: boolean;
   models: ProviderSettingsFormModel[];
   onTestModel?: (
     model: string,
@@ -661,6 +663,7 @@ export function ProviderModelsSection({
                     providerName={providerName}
                     providerEnabled={providerEnabled}
                     providerAccess={providerAccess}
+                    showBooleanThinkingPreset={showBooleanThinkingPreset}
                     inputTestId={testId(TID_MODEL_PROVIDER_MODEL_INPUT, String(index))}
                     deleteTestId={testId(TID_MODEL_PROVIDER_MODEL_DELETE_BUTTON, String(index))}
                     model={model}
@@ -720,6 +723,7 @@ export function ProviderModelsSection({
           draft={addDraft}
           draftErrorMessage={addCommitError ?? addDraftErrorMessage}
           draftErrorField={addDraftErrorField}
+          showBooleanThinkingPreset={showBooleanThinkingPreset}
           inheritedConfig={editor.inheritedConfig}
           overrideFields={editor.overrides}
           onOpenChange={handleAddDialogOpenChange}

@@ -18,7 +18,7 @@ import type {
   WorkflowNotificationMeta,
 } from "@lcode/shared/lcode-protocol-v4";
 import { ChatLoading } from "@/components/ai-elements/chat-loading.js";
-import { ChatApiRetryStatus } from "@/chat-input-toolbar/display.js";
+import { ChatApiRetryStatus, getApiRetryReasonMessageId } from "@/chat-input-toolbar/display.js";
 import { cn } from "@/components/lib/utils.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { MessageActions } from "@/components/ai-elements/message.js";
@@ -137,10 +137,9 @@ function TurnChatLoadingSlot({
   // 第三次重试开始后显示计数。必须在 retry/loading 分支前收敛，否则会留下空 slot，
   // 而不是回退到 ChatLoading。
   const visibleRetryStatus =
-    // 服务不可达已有结构化原因，第一轮就应显示，不能被通用静默门延迟两次退避。
+    // 结构化原因从首次等待就可操作，不能被通用静默门延迟两次退避。
     retryStatus &&
-    (retryStatus.error === "fault.network.unreachable" ||
-      retryStatus.error === "fault.network.desktopModelEgress" ||
+    (getApiRetryReasonMessageId(retryStatus.error) ||
       retryStatus.attempt >= MIN_VISIBLE_API_RETRY_ATTEMPT)
       ? retryStatus
       : null;

@@ -20,6 +20,7 @@ export function ModelRowInput({
   providerName = providerId,
   providerEnabled = true,
   providerAccess,
+  showBooleanThinkingPreset,
   inputTestId,
   deleteTestId,
   onCommit,
@@ -34,6 +35,7 @@ export function ModelRowInput({
   providerName?: string;
   providerEnabled?: boolean;
   providerAccess?: ProviderConfigObject["access"];
+  showBooleanThinkingPreset?: boolean;
   inputTestId?: string;
   deleteTestId?: string;
   onCommit: (model: ProviderSettingsFormModel, basedOnRevision: number) => void | Promise<void>;
@@ -304,6 +306,7 @@ export function ModelRowInput({
           draft={draft}
           draftErrorMessage={draftErrorMessage}
           draftErrorField={draftErrorField}
+          showBooleanThinkingPreset={showBooleanThinkingPreset}
           overrideFields={editor.overrides}
           inheritedConfig={editor.inheritedConfig}
           onOpenChange={handleMetadataDialogOpenChange}
