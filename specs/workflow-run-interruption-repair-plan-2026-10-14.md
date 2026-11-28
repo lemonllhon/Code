@@ -302,15 +302,15 @@ sequenceDiagram
 
 ### 正式验收
 
-| 场景                     | 必须断言                                                                                                                                 |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| owner 退休首次写入失败   | 真实 SQLite + service + SessionFacade + Protocol 资源组合，首次 close 拒绝且 owner 活跃，下一次 close 可退休并认领新代；store 未提前关闭 |
-| 并发 close / 失败重试    | 同一次调用共用在途工作；成功资源只关闭一次，失败资源重试；原 closeId/deadline 不被替换                                                   |
-| Execution/MCP/store 失败 | 多失败全部可见，其它资源仍尝试；失败 store 关闭可重试，无假 closed                                                                       |
-| 共享 store shutdown 失败 | 原 store 保持可用，资源句柄仍在；重试实际成功才关闭                                                                                      |
-| 跨父会话恢复             | 同项目 A 的 stopped run 从 B 恢复完成，A 的 parent/owner 不变；A 活跃时不创建第二 App；B wait/cancel 委托 A                              |
-| 身份或 owner 不可用      | 同路径异 identity、remoteSessionId 不匹配、旧 owner 活跃/未知、缺路由能力均在接受前拒绝，无 journal/Browser 副作用                       |
-| 传输与交互               | continuous/replayable 均验证；工具和 V4 传递 owner_unavailable，现有 UI 显示可操作诊断                                                   |
+| 场景                     | 必须断言                                                                                                                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| owner 退休首次写入失败   | 真实 SQLite + service + SessionFacade + Protocol 资源组合，首次 close 拒绝且 owner 活跃，下一次 close 可退休并认领新代；store 未提前关闭                                           |
+| 并发 close / 失败重试    | 同一次调用共用在途工作；成功资源只关闭一次，失败资源重试；原 closeId/deadline 不被替换                                                                                             |
+| Execution/MCP/store 失败 | 多失败全部可见，其它资源仍尝试；失败 store 关闭可重试，无假 closed                                                                                                                 |
+| 共享 store shutdown 失败 | 原 store 保持可用，资源句柄仍在；重试实际成功才关闭                                                                                                                                |
+| 跨父会话恢复             | 同项目 A 的 stopped run 从 B 恢复完成，A 的 parent/owner 不变；A 活跃时不创建第二 App；B wait/cancel 委托 A                                                                        |
+| 身份或 owner 不可用      | 同路径异 identity、remoteSessionId 不匹配、旧 owner 活跃/未知、缺路由能力均在接受前拒绝，无 journal/Browser 副作用                                                                 |
+| 传输与交互               | continuous/replayable 均验证；工具和 V4 传递 owner_unavailable，现有 UI 显示可操作诊断                                                                                             |
 | 异步 resume 竞争         | 同一 run 的重叠 Resume 至多一次准入，即使先到的执行在另一条缓存读取返回前已结算。等待时关闭 App 禁止迟到启动，已完成的 world 副作用不重复执行。新一次可恢复的中断仍可显式 Resume。 |
 
 新测试先证明旧实现失败，再记录实现后的实际结果。执行根与 CLI 的 typecheck/lint、相关完整后端回归、Web E2E、隔离 Electron、Agent 构建与 staging；原安装包、真实供应商和跨平台实机仍单独说明。
