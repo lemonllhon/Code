@@ -138,6 +138,7 @@ const writeHandler: ToolHandler = async (input, context) => {
     },
     { signal: context.abortSignal },
   );
+  context.recordFileMutation?.(filePath);
   const fsWriteMs = elapsedMsSince(writeStartedAt);
 
   const readFileStateEntry = updateReadFileStateAfterWrite(

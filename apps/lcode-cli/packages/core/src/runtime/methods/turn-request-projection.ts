@@ -47,13 +47,18 @@ export async function refreshRunningPromptInstruction(
     // 原模型首次请求只记录设置基线，保留入队时冻结的版本。
     if (
       policy.needsBindingResolution ||
-      (enabled && policy.settingsKey !== undefined && policy.settingsKey !== settingsKey)
+      (enabled &&
+        (policy.initialReadFailed ||
+          (policy.settingsKey !== undefined && policy.settingsKey !== settingsKey)))
     ) {
       state.promptInstruction = instruction;
     }
     state.promptPolicy = { selection, settingsKey };
   } catch {
     // 配置保存和读取可能恰逢环境回收。保留本轮最后采用的版本，下一边界重新读取。
+    // 首次读取失败后恢复的是运行中的请求，不能再把新版本当作排队前基线。
+    if (policy.settingsKey === undefined)
+      state.promptPolicy = { ...policy, initialReadFailed: true };
     runtime.logger?.warn("Unable to read the current project prompt policy");
   }
 }

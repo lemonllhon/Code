@@ -7,7 +7,11 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { appSettingsSchema, type AppSettings } from "@lcode/shared";
 import { resolveProjectMemoryRoot } from "@lcode/shared/node";
-import { createWorktreeService, type WorktreeGitPort } from "../worktree/node.js";
+import {
+  createPublicWorktreeService,
+  createWorktreeService,
+  type WorktreeGitPort,
+} from "../worktree/node.js";
 import { getLCodeDataRootDir, setDataBaseDir } from "../paths.js";
 import { createMemoryService } from "./memoryService.js";
 
@@ -67,12 +71,14 @@ test(
     await command(repo, "commit", "-m", "baseline");
     const options = { dataDir: join(directory, "managed"), git };
     const owner = createWorktreeService(options);
+    assert.equal(Object.hasOwn(createPublicWorktreeService(owner), "discoverLocalBindings"), false);
     await owner.updateManagementSettings({
       rootLocation: "custom",
       rootDirectory: join(directory, "custom trees"),
     });
     const binding = await owner.prepare({
       workspacePath: project,
+      workspaceIdentity: "local-owner",
       taskId: "memory",
       requestId: "memory",
       setupCommands: [],
@@ -94,13 +100,22 @@ test(
     const input = {
       cliStorageRoot: join(getLCodeDataRootDir(), "cli"),
       workspacePath: binding.workspacePath,
+      workspaceIdentity: binding.workspaceIdentity,
     };
     const profile = resolveProjectMemoryRoot(input);
     const local = resolveProjectMemoryRoot({ ...input, storageLocation: "workspace" });
     await mkdir(profile, { recursive: true });
     await writeFile(join(profile, "fact.md"), "nested worktree fact");
+    assert.equal(
+      (await service.listProjectMemories()).some(
+        (entry) => entry.label === "nested project / nested memory",
+      ),
+      true,
+    );
+    settings = { ...settings, recentProjects: [project, binding.workspacePath] };
     const writer = await owner.acquireCheckout({
       workspacePath: binding.checkoutPath,
+      workspaceIdentity: binding.workspaceIdentity,
       ownerId: "lifecycle-writer",
     });
     try {

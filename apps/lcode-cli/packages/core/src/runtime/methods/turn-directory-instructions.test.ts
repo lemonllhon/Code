@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { projectContextForDefinition, type DirectoryInstruction } from "@lcode/shared";
+import {
+  DIRECTORY_INSTRUCTION_MAX_SOURCES,
+  projectContextForDefinition,
+  type DirectoryInstruction,
+} from "@lcode/shared";
 import { SessionEventType, type MessagePart, type TurnInputIntentMetadata } from "@lcode/contracts";
 import { TurnDirectoryInstructions } from "./turn-directory-instructions.js";
 import { createMockRuntime } from "./lint-runtime-fixture.js";
@@ -122,4 +126,64 @@ test("a member's rules enter the real model request before the first mutation ca
   const events = storedEvents.filter((event) => event.type === SessionEventType.ModelRequest);
   assert.doesNotMatch(JSON.stringify(events), /Rule unique to/u);
   assert.match(JSON.stringify(events), /directoryInstructions/u);
+});
+
+test("shared and budget-limited rules publish every newly affected target before mutation", async () => {
+  const turn = new TurnDirectoryInstructions();
+  const scope = { memberRoot: "/work" };
+  const inspect = async (directory: string): Promise<DirectoryInstruction> => ({
+    directory,
+    path: "/work/AGENTS.md",
+    status: "loaded",
+    content: "shared text",
+  });
+  await turn.load(scope, "/work/a", inspect);
+  turn.publish();
+  const sibling = await turn.load(scope, "/work/b", inspect);
+  assert.equal(turn.hasUnpublishedRules(sibling), true);
+  const shared = turn.publish().body;
+  assert.equal(shared.split("shared text").length, 2);
+  assert.match(shared, /\/work\/b/u);
+  for (let i = 0; i < 4; i++)
+    await turn.load(scope, "/work/" + i, async (directory) => ({
+      directory,
+      path: directory + "/AGENTS.md",
+      status: "loaded",
+      content: "x".repeat(32768),
+    }));
+  turn.publish();
+  const last = await turn.load(scope, "/work/last", async (directory) => ({
+    directory,
+    path: directory + "/AGENTS.md",
+    status: "loaded",
+    content: "last rule".repeat(200),
+  }));
+  assert.equal(turn.hasUnpublishedRules(last), true);
+  assert.equal(last?.status, "limited");
+  const body = turn.publish().body;
+  assert.match(body, /last\/AGENTS.md/u);
+  assert.match(body, /last rule/u);
+  assert.match(body, /Read the source file/u);
+  assert.equal(turn.hasUnpublishedRules(last), false);
+});
+
+test("an empty limited rule and the target ceiling each release mutation after delivery", async () => {
+  const turn = new TurnDirectoryInstructions();
+  const scope = { memberRoot: "/work" };
+  const inspect = async (directory: string): Promise<DirectoryInstruction> => ({
+    directory,
+    path: directory + "/AGENTS.md",
+    status: "limited",
+  });
+  const first = await turn.load(scope, "/work/0", inspect);
+  assert.equal(turn.hasUnpublishedRules(first), true);
+  assert.match(turn.publish().body, /\/work\/0\/AGENTS.md/u);
+  assert.equal(turn.hasUnpublishedRules(first), false);
+  for (let index = 1; index < DIRECTORY_INSTRUCTION_MAX_SOURCES; index++)
+    await turn.load(scope, "/work/" + index, inspect);
+  const overflow = await turn.load(scope, "/work/overflow", inspect);
+  assert.equal(overflow, undefined);
+  assert.equal(turn.hasUnpublishedRules(overflow), true);
+  assert.match(turn.publish().body, /source limit/u);
+  assert.equal(turn.hasUnpublishedRules(overflow), false);
 });

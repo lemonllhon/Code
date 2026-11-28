@@ -74,6 +74,7 @@ export async function writeEditResult(input: {
     },
     { signal: input.context.abortSignal },
   );
+  input.context.recordFileMutation?.(input.filePath);
   const fsWriteMs = elapsedMsSince(writeStartedAt);
 
   const readFileStateEntry = updateReadFileStateAfterEdit(

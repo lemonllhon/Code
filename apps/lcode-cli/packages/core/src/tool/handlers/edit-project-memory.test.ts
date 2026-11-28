@@ -53,10 +53,13 @@ test("Edit creation after missing stat requires expectedMissing and preserves ca
     },
   } as unknown as FileSystemPort);
   ctx.abortSignal = controller.signal;
+  const committed: string[] = [];
+  ctx.recordFileMutation = (path) => committed.push(path);
   await editToolEntry.handler(
     { file_path: FILE, old_string: "", new_string: "new preference" },
     ctx,
   );
+  assert.deepEqual(committed, [FILE]);
   assert.equal(request?.expectedMissing, true);
   assert.equal(request?.expectedRevision, undefined);
   assert.equal(request?.trace?.traceId, ctx.traceId);

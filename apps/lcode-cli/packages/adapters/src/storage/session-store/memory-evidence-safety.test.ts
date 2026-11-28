@@ -12,6 +12,8 @@ for (const scenario of [
   "hidden",
   "review",
   "direct-write",
+  "member-write",
+  "logical-write-error",
   "rewind",
   "execution-facts",
 ] as const) {
@@ -70,7 +72,12 @@ for (const scenario of [
         type: "compaction",
         auto: true,
       });
-      if (scenario === "review" || scenario === "direct-write")
+      if (
+        scenario === "review" ||
+        scenario === "direct-write" ||
+        scenario === "member-write" ||
+        scenario === "logical-write-error"
+      )
         await store.savePart({
           id: "control" as PartId,
           sessionID,
@@ -83,9 +90,16 @@ for (const scenario of [
             input:
               scenario === "review"
                 ? { action: "create" }
-                : { file_path: join(root, "memory", "fact.md") },
+                : scenario === "member-write"
+                  ? { file_path: "memory/fact.md", projectMemberId: "other" }
+                  : { file_path: join(root, "memory", "fact.md") },
             output: "",
-            metadata: {},
+            metadata:
+              scenario === "member-write"
+                ? { fileMutation: { path: join(root, "memory", "fact.md"), workspaceKey: "other" } }
+                : scenario === "logical-write-error"
+                  ? { schemaVersion: 1, modelResult: { isError: true } }
+                  : {},
             title: "fixture",
             time: { start: 1, end: 2 },
           },
@@ -140,9 +154,14 @@ for (const scenario of [
         startMessageID: id(0),
         throughMessageID: id(3),
         maxCharacters: 1024,
-        memoryScope: { rootDir: join(root, "memory"), workingDirectory: root },
+        memoryScope: { rootDir: join(root, "memory"), workingDirectory: root, workspaceKey: root },
       });
-      if (scenario === "compact-original" || scenario === "execution-facts") {
+      if (
+        scenario === "compact-original" ||
+        scenario === "execution-facts" ||
+        scenario === "member-write" ||
+        scenario === "logical-write-error"
+      ) {
         assert.equal(page.status, "ready");
         assert.match(page.content, /User: 记/u);
         assert.match(page.content, /FINAL_FACT/u);

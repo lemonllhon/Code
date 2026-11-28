@@ -264,7 +264,8 @@ async function retryTurn(
     goalPausedMutationReason: "retry_turn_goal_paused",
   });
   const directoryInstructionSnapshots = await host.readRetryDirectoryInstructions?.(
-    record.app.sessionId, resolution.editTarget.transcriptMessageId,
+    record.app.sessionId,
+    resolution.editTarget.transcriptMessageId,
   );
   await submitConversationRewind(host, record, resolution.messageId);
   await startCanonicalIntent(
@@ -379,7 +380,9 @@ async function startCanonicalIntent(
     },
     text,
   );
-  if (directoryInstructionSnapshots?.length) intent.directoryInstructionSnapshots = directoryInstructionSnapshots;
+  // 空数组同样标识原轮重试，避免运行中刷新已冻结的个人规则。
+  if (envelope.type === "retryTurn")
+    intent.directoryInstructionSnapshots = directoryInstructionSnapshots ?? [];
   if (editTarget.intent.kind === "sendGoalCommand") {
     await applyGoalCommand(host, record, {
       inputId: envelope.commandId,

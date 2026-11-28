@@ -5,12 +5,12 @@ const MEMORY_INDEX_CHARACTER_LIMIT = 25_000;
 const LEADING_FRONTMATTER_PATTERN = /^---\s*\n[\s\S]*?---\s*\n?/u;
 const HTML_COMMENT_PATTERN = /<!--[\s\S]*?-->/gu;
 
-export function formatProjectMemoryIndexContent(content: string): string {
+export function formatProjectMemoryIndexContent(content: string, partial = false): string {
   const withoutFrontmatter = content.replace(LEADING_FRONTMATTER_PATTERN, "");
-  return formatMemoryIndexContent(stripTopLevelMarkdownHtmlComments(withoutFrontmatter));
+  return formatMemoryIndexContent(stripTopLevelMarkdownHtmlComments(withoutFrontmatter), partial);
 }
 
-export function formatMemoryIndexContent(content: string): string {
+export function formatMemoryIndexContent(content: string, partial = false): string {
   const trimmed = content.trim();
   if (!trimmed) return "";
 
@@ -26,6 +26,9 @@ export function formatMemoryIndexContent(content: string): string {
     const finalNewline = truncated.lastIndexOf("\n", MEMORY_INDEX_CHARACTER_LIMIT);
     truncated = truncated.slice(0, finalNewline > 0 ? finalNewline : MEMORY_INDEX_CHARACTER_LIMIT);
   }
+
+  // 字节前缀不代表原文件总行数；外层统一说明读取上限。
+  if (partial) return truncated;
 
   const sizeDescription =
     characterTruncated && !lineTruncated

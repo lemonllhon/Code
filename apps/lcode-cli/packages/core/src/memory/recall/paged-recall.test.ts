@@ -68,6 +68,13 @@ test("paged recall covers more than 200 files and a fact beyond 4 MiB without re
   assert.ok(
     index.createCandidateOffsetSelector(rootDir)("RareNeedle")["long.md"]! > 4 * 1024 * 1024,
   );
+  contents.set("needle.md", "needle  ".repeat(8192 * 10));
+  contents.set("guide.md", "needle confirms a separate decision");
+  const diverse = await index.recall({ fileSystem: fs, rootDir, query: "needle" });
+  assert.ok(diverse.results.some((entry) => entry.filename === "guide.md"));
+  assert.ok(index.size <= 8);
+  contents.delete("needle.md");
+  contents.delete("guide.md");
   contents.set(
     "metadata.md",
     "---\r\ndescription: Fixture\r\n---\r\n" + "context\r\n".repeat(400) + "SpecialNeedle fact",

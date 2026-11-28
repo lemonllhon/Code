@@ -146,3 +146,10 @@ export async function retireLegacyDiscardConsumers(
     sessionIds: binding.deletion?.sessionIds ?? [],
   });
 }
+
+export function discoverMemoryWorktrees(
+  host: import("./contract.js").IWorktreeHostService,
+  knownProjects: string[],
+) {
+  return host.discoverLocalBindings(knownProjects);
+}

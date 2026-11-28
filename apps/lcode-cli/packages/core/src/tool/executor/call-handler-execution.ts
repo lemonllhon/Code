@@ -98,6 +98,7 @@ export async function executeAdmittedToolHandler(
           observeToolAdmissionClock(event, canonicalToolCall.id, deadline);
           await deps.emitEvent(event);
         };
+  let fileMutation: ToolExecutionResult["fileMutation"];
   let readFileStateMetadata: ToolExecutionResult["readFileStateMetadata"];
   let readFileStateInvalidation: ToolExecutionResult["readFileStateInvalidation"];
   let capabilityDiscovery: ToolExecutionResult["capabilityDiscovery"];
@@ -200,6 +201,9 @@ export async function executeAdmittedToolHandler(
       emitEvent,
       telemetry,
       options,
+      recordFileMutation: (mutation) => {
+        fileMutation = mutation;
+      },
       recordReadFileStateMetadata: (metadata) => {
         readFileStateMetadata = metadata;
       },
@@ -324,6 +328,7 @@ export async function executeAdmittedToolHandler(
         output,
         display,
         modelContent: finalModelContent,
+        ...(fileMutation ? { fileMutation } : {}),
         ...(readFileStateMetadata ? { readFileStateMetadata } : {}),
         ...(capabilityDiscovery ? { capabilityDiscovery } : {}),
         performance: perf,

@@ -15,6 +15,7 @@ import { estimateTokens } from "../utils.js";
 export function buildRequestUserContextSection(input: {
   userInstructions?: ResolvedUserInstructions;
   memoryIndexContent?: string;
+  preparedMemoryIndexContent?: string;
   memoryRoot?: string;
 }): ContextSection | null {
   const built = buildRequestUserContextContent(input);
@@ -39,6 +40,7 @@ export function buildRequestUserContextSection(input: {
 function buildRequestUserContextContent(input: {
   userInstructions?: ResolvedUserInstructions;
   memoryIndexContent?: string;
+  preparedMemoryIndexContent?: string;
   memoryRoot?: string;
 }): {
   content: string;
@@ -50,12 +52,16 @@ function buildRequestUserContextContent(input: {
     ? buildInstructionContent(input.userInstructions)
     : null;
   if (instructionContent) {
-    sections.push(instructionContent);
+    sections.push(
+      "# agentsMd\nFollow the applicable user and workspace instructions below.\n\n" +
+        instructionContent,
+    );
   }
 
   const memoryIndexContent = buildProjectMemoryIndexContent(
     input.memoryRoot,
-    input.memoryIndexContent,
+    input.preparedMemoryIndexContent ??
+      (input.memoryIndexContent && formatProjectMemoryIndexContent(input.memoryIndexContent)),
   );
   if (memoryIndexContent) {
     sections.push(memoryIndexContent);
@@ -65,14 +71,8 @@ function buildRequestUserContextContent(input: {
     return null;
   }
 
-  const content = [
-    // 聚合字段标题不能绑定到 AGENTS.md，否则仅有 Project Memory 时缺少标题。
-
-    "# agentsMd",
-    "Codebase and user instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.",
-    "",
-    sections.join("\n\n"),
-  ].join("\n");
+  // 规则段和索引段分别标明来源，自动记忆仅作为历史资料。
+  const content = sections.join("\n\n");
   return {
     content,
     sourceCharacters: {
@@ -86,14 +86,13 @@ function buildProjectMemoryIndexContent(
   memoryRoot: string | undefined,
   indexContent: string | undefined,
 ): string | null {
-  if (!memoryRoot || indexContent === undefined) return null;
-  const formatted = formatProjectMemoryIndexContent(indexContent);
-  if (!formatted) return null;
+  if (!memoryRoot || !indexContent) return null;
 
   return [
     `Contents of ${join(memoryRoot, "MEMORY.md")} (user's auto-memory, persists across conversations):`,
     "",
-    formatted,
+    "Historical project memory. Verify relevant facts against current instructions and evidence.",
+    indexContent,
   ].join("\n");
 }
 

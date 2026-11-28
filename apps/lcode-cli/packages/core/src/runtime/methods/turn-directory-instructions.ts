@@ -10,6 +10,8 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import { PROJECT_NATIVE_TOOLS, projectPathApi } from "../../tool/project-routing.js";
 
 const MAX_CONTENT_BYTES = 128 * 1024;
+// 为后到的修改目标预留少量正文预算，保留按实际路径回读的入口。
+const TARGET_PREVIEW_BYTES = 256;
 const INSPECTION_DEADLINE_MS = 8_000;
 const MUTATING_TOOLS = new Set(["Write", "Edit", "Bash", "Git"]);
 
@@ -47,6 +49,7 @@ export class TurnDirectoryInstructions {
   private readonly recorded = new Set<string>();
   private remaining = MAX_CONTENT_BYTES;
   private targetsLimited = false;
+  private limitNoticePublished = false;
 
   constructor(private readonly historical: readonly DirectoryInstructionSnapshot[] = []) {}
 
@@ -83,6 +86,11 @@ export class TurnDirectoryInstructions {
           (item) => item.content && fileKey(item) === identity,
         )?.content;
       }
+      const available = Math.max(
+        0,
+        this.remaining -
+          (DIRECTORY_INSTRUCTION_MAX_SOURCES - this.resolved.size - 1) * TARGET_PREVIEW_BYTES,
+      );
       const deduped = identity ? this.bodies.get(identity) : undefined;
       if (deduped) {
         source.content = undefined;
@@ -90,8 +98,8 @@ export class TurnDirectoryInstructions {
         source.revision = deduped.revision;
       } else if (source.content && identity) {
         const bytes = Buffer.from(source.content);
-        if (this.remaining < bytes.length) {
-          source.content = new TextDecoder().decode(bytes.subarray(0, this.remaining), {
+        if (available < bytes.length) {
+          source.content = new TextDecoder().decode(bytes.subarray(0, available), {
             stream: true,
           });
           source.status = "limited";
@@ -101,13 +109,16 @@ export class TurnDirectoryInstructions {
       }
       if (source.facts) {
         const bytes = Buffer.byteLength(JSON.stringify(source.facts));
-        if (bytes > this.remaining) {
+        if (bytes > Math.max(0, available - Buffer.byteLength(source.content ?? ""))) {
           source.facts = undefined;
           source.status = "limited";
         } else {
           this.remaining -= bytes;
         }
       }
+      // 已知规则来源即使没有可展示正文，也需要发布受限提示并释放后续操作。
+      if (identity && source.status === "limited" && !this.bodies.has(identity))
+        this.bodies.set(identity, source);
       this.resolved.set(key, source);
       return source;
     };
@@ -117,8 +128,14 @@ export class TurnDirectoryInstructions {
   }
 
   hasUnpublishedRules(source: DirectoryInstructionSnapshot | undefined): boolean {
-    const key = source && fileKey(source);
-    return Boolean(key && this.bodies.get(key)?.content?.trim() && !this.published.has(key));
+    if (!source) return this.targetsLimited && !this.limitNoticePublished;
+    const key = fileKey(source);
+    // 正文可复用，首次进入兄弟目录时仍需向模型交付新范围。
+    return Boolean(
+      key &&
+      (source.status === "limited" || this.bodies.get(key)?.content?.trim()) &&
+      !this.published.has(targetKey(source, source.directory)),
+    );
   }
 
   publish(): {
@@ -129,11 +146,12 @@ export class TurnDirectoryInstructions {
     const snapshots = [...this.resolved.values()];
     const sections: string[] = [];
     for (const [key, rule] of this.bodies) {
-      if (!rule.content?.trim()) continue;
-      this.published.add(key);
-      const targets = snapshots.filter((item) => fileKey(item) === key).map(targetLabel);
+      if (!rule.content?.trim() && rule.status !== "limited") continue;
+      const affected = snapshots.filter((item) => fileKey(item) === key);
+      for (const source of affected) this.published.add(targetKey(source, source.directory));
+      const targets = affected.map(targetLabel);
       sections.push(
-        `${JSON.stringify({ appliesTo: targets, source: rule.path, status: rule.status })}\n${rule.content}`,
+        `${JSON.stringify({ appliesTo: targets, source: rule.path, status: rule.status })}\n${rule.content ?? ""}${rule.status === "limited" ? "\nRead the source file for the remaining rules before changing this target." : ""}`,
       );
     }
     const facts = snapshots
@@ -146,10 +164,12 @@ export class TurnDirectoryInstructions {
       sections.push(
         `Observed project files and declared script names (facts only):\n${JSON.stringify(facts)}`,
       );
-    if (this.targetsLimited)
+    if (this.targetsLimited) {
+      this.limitNoticePublished = true;
       sections.push(
-        "Additional target lookups were omitted due to this input's rule source limit.",
+        "Additional target lookups were omitted due to this input's rule source limit. Read the applicable directory rule file before changing an additional target.",
       );
+    }
     const fresh = snapshots.filter(
       (source) => !this.recorded.has(targetKey(source, source.directory)),
     );

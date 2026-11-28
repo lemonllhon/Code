@@ -200,3 +200,12 @@ test("valid runtime-only source kinds do not require a system-reminder descripto
   ];
   assert.equal(collectContextSourceStatistics([], entries).sourceCharacters.other_attachment, 6);
 });
+
+test("memory-only context labels the index as historical material independently of rules", () => {
+  const section = buildRequestUserContextSection({
+    memoryRoot: "/memory",
+    memoryIndexContent: "old fact",
+  })!;
+  assert.match(section.content, /historical/i);
+  assert.doesNotMatch(section.content, /# agentsMd|MUST follow them exactly/u);
+});

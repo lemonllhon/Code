@@ -143,6 +143,8 @@ export interface ToolExecutionContext {
   readFileState?: ReadFileStateMap;
   onBashContentDelivery?: (commit: (text: string) => void) => void;
   recordReadFileStateMetadata?: (metadata: PersistedReadFileStateMetadata) => void;
+  /** 文件写入成功后记录实际目标，由路由层补齐执行范围。 */
+  recordFileMutation?: (path: string) => void;
   /** 只记录当前已授权工具撤销的读取证据，随原失败结果持久化。 */
   recordReadFileStateInvalidation?: (metadata: PersistedReadFileStateInvalidation) => void;
   /** 记录 Skill resolved metadata；仅用于 telemetry，不改变模型可见结果。 */

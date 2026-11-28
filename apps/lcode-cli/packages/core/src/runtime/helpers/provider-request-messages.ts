@@ -94,7 +94,13 @@ export function buildProviderRequestMessages(input: {
     : skipAdjacentUserMessageMerge(renderedMessages);
   const messages = mergeResult.messages;
   const sourceEntries: Array<RuntimeMessageEntry | undefined> = [];
-  const archiveUsage = createArchiveUsageProjection(input.requestPrefixKey);
+  const userContext = input.entries.find(
+    (entry) => isRuntimeAttachmentEntry(entry) && entry.metadata.source === "context_prefix",
+  );
+  const archiveUsage = createArchiveUsageProjection(
+    input.requestPrefixKey,
+    userContext && isRuntimeAttachmentEntry(userContext) ? userContext.content : undefined,
+  );
   for (const [projectedIndex, mergedIndex] of mergeResult.indexMap.entries()) {
     if (sourceEntries[mergedIndex] !== undefined) continue;
     const entry = projectedEntries[projectedIndex];

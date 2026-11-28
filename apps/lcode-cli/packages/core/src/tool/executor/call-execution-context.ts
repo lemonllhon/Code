@@ -15,6 +15,7 @@ export function createToolExecutionContext(input: {
   telemetry: ToolExecutionSpanWriter | undefined;
   options: ToolExecuteOptions | undefined;
   recordReadFileStateMetadata: ToolExecutionContext["recordReadFileStateMetadata"];
+  recordFileMutation?: (mutation: { path: string; workspaceKey: string }) => void;
   recordReadFileStateInvalidation?: ToolExecutionContext["recordReadFileStateInvalidation"];
   recordSkillTelemetryMetadata: ToolExecutionContext["recordSkillTelemetryMetadata"];
   recordCapabilityDiscovery: ToolExecutionContext["recordCapabilityDiscovery"];
@@ -106,6 +107,7 @@ export function createToolExecutionContext(input: {
             : deps.workspaceIdentity,
       };
     },
+    recordFileMutation: (path) => input.recordFileMutation?.({ path, workspaceKey }),
     recordReadFileStateMetadata: (metadata) =>
       recordReadFileStateMetadata?.({ ...metadata, workspaceKey }),
     recordReadFileStateInvalidation,

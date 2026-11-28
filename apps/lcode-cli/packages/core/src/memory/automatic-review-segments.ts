@@ -49,7 +49,11 @@ export async function runAutomaticReviewSegments(
           cursor,
           maxCharacters,
           signal: context.abortSignal,
-          memoryScope: { rootDir: context.memoryRoot!, workingDirectory: context.workingDirectory },
+          memoryScope: {
+            rootDir: context.memoryRoot!,
+            workingDirectory: context.workingDirectory,
+            workspaceKey: context.workspaceIdentity?.trim() || context.workspaceRoot,
+          },
         }),
       ),
     );
@@ -106,7 +110,11 @@ export async function runAutomaticReviewSegments(
           cursor,
           maxCharacters,
           signal: context.abortSignal,
-          memoryScope: { rootDir: context.memoryRoot!, workingDirectory: context.workingDirectory },
+          memoryScope: {
+            rootDir: context.memoryRoot!,
+            workingDirectory: context.workingDirectory,
+            workspaceKey: context.workspaceIdentity?.trim() || context.workspaceRoot,
+          },
         }),
       ),
     );

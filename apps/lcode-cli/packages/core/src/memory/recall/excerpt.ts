@@ -1,3 +1,9 @@
+import type { RankedMemoryDocument } from "./types.js";
+import {
+  MEMORY_RECALL_REFERENCE_CHARACTER_LIMIT,
+  MEMORY_RECALL_RESULT_CHARACTER_LIMIT,
+} from "./constants.js";
+
 const PARAGRAPH_BREAK = /\n[\t ]*\n/gu;
 const OMITTED_PREFIX = "…\n";
 const OMITTED_SUFFIX = "\n…";
@@ -123,4 +129,14 @@ function safeSlice(text: string, start: number, end: number): string {
   if (start > 0 && /[\uDC00-\uDFFF]/u.test(text[start] ?? "")) start++;
   if (end > start && /[\uD800-\uDBFF]/u.test(text[end - 1] ?? "")) end--;
   return text.slice(start, end);
+}
+
+export function rankedMemoryExcerpt(entry: RankedMemoryDocument): string {
+  return selectMemoryExcerpt(
+    entry.document.content,
+    entry.matchedTerms ?? [],
+    entry.document.type === "reference"
+      ? MEMORY_RECALL_REFERENCE_CHARACTER_LIMIT
+      : MEMORY_RECALL_RESULT_CHARACTER_LIMIT,
+  );
 }

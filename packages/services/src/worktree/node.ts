@@ -58,6 +58,7 @@ export function createWorktreeService(options: WorktreeServiceOptions): IWorktre
   );
   return {
     ...createPublicWorktreeService(host),
+    discoverLocalBindings: host.discoverLocalBindings,
     inspectOwnedRepository: host.inspectOwnedRepository,
     prepareOwnedBinding: host.prepareOwnedBinding,
     getOwnedBinding: host.getOwnedBinding,

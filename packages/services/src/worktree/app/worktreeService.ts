@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { isRemoteWorkspaceIdentity, localProjectPathKey } from "@lcode/shared";
 import { createPreparationRecovery } from "./recovery.js";
 import { createIndependentWorktrees } from "./independentWorktrees.js";
 import { projectBindingHealth } from "./bindingHealth.js";
@@ -58,7 +59,34 @@ export function createWorktreeApplication(
       await enforceRetention(params, binding.id);
     return binding;
   }
+  async function projectHealth(bindings: WorktreeBinding[]) {
+    const result: WorktreeBinding[] = [];
+    // 大量保留树也要读真实健康状态，但不能一次启动全部 Git 子进程。
+    const batchSize = 4;
+    for (let index = 0; index < bindings.length; index += batchSize)
+      result.push(
+        ...(await Promise.all(
+          bindings
+            .slice(index, index + batchSize)
+            .map((binding) => projectBindingHealth(binding, lifecycle.ready)),
+        )),
+      );
+    return result;
+  }
   return {
+    async discoverLocalBindings(paths) {
+      const known = new Set(paths.map((path) => localProjectPathKey(resolve(path))));
+      // 路径型 recent 不能决定 checkout 身份。仅本机 owner 发现精确绑定，含已退役路径。
+      const bindings = (await context.store.listBindings()).filter(
+        (binding) =>
+          !isRemoteWorkspaceIdentity(binding.originalWorkspaceIdentity?.trim() || "") &&
+          !isRemoteWorkspaceIdentity(binding.workspaceIdentity?.trim() || "") &&
+          [binding.originalWorkspacePath, binding.workspacePath].some((path) =>
+            known.has(localProjectPathKey(resolve(path))),
+          ),
+      );
+      return projectHealth(bindings);
+    },
     getExecutionBinding: (scope) => context.store.findExecutionBinding(scope),
     resolvePreparation: createPreparationRecovery(
       context,
@@ -119,18 +147,7 @@ export function createWorktreeApplication(
           (matches(binding.originalWorkspacePath, binding.originalWorkspaceIdentity) ||
             matches(binding.workspacePath, binding.workspaceIdentity)),
       );
-      const result: WorktreeBinding[] = [];
-      // 大量保留树也要读真实健康状态，但不能一次启动全部 Git 子进程。
-      const batchSize = 4;
-      for (let index = 0; index < bindings.length; index += batchSize)
-        result.push(
-          ...(await Promise.all(
-            bindings
-              .slice(index, index + batchSize)
-              .map((binding) => projectBindingHealth(binding, lifecycle.ready)),
-          )),
-        );
-      return result;
+      return projectHealth(bindings);
     },
     integrate: integration.integrate,
     getIntegrationPreflight: integration.preflight,

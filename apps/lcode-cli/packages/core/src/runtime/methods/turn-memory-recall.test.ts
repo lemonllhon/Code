@@ -640,3 +640,53 @@ function createSingleMemoryFileSystem(onRead: () => void): FileSystemPort {
     },
   } as unknown as FileSystemPort;
 }
+
+test("automatic policy recovers a save after the first policy lookup failed", async () => {
+  const state = createLoopState([createRuntimeUserEntry("fixture")]);
+  const selection = { providerId: state.model.providerId, modelId: state.model.modelId };
+  const initial = {
+    selection,
+    planId: "plan",
+    promptId: "prompt",
+    title: "plan",
+    promptTitle: "prompt",
+    content: "one",
+    version: 1,
+  };
+  state.promptInstruction = initial;
+  let attempts = 0;
+  const runtime = {
+    config: {
+      readProjectPromptPolicy: async () => {
+        if (++attempts === 1) throw Error("temporarily unavailable");
+        return { enabled: true, instruction: { ...initial, version: 2, content: "two" } };
+      },
+    },
+  } as unknown as AgentRuntimeInternal;
+  await refreshRunningPromptInstruction(runtime, state);
+  assert.equal(state.promptInstruction?.version, 1);
+  await refreshRunningPromptInstruction(runtime, state);
+  assert.equal(state.promptInstruction?.version, 2);
+});
+
+test("changed visible memory and personal instructions invalidate only the old usage baseline", async () => {
+  const { buildProviderRequestMessages } = await import("../helpers/provider-request-messages.js");
+  const { estimateCurrentModelInputTokens } = await import("./compact.js");
+  const ctx = (text: string) => systemReminderAttachmentEntry("context_prefix", text);
+  const old = buildProviderRequestMessages({
+    entries: [ctx("old"), createRuntimeUserEntry("one")],
+  });
+  const usage = {
+    message: { role: "assistant" as const, content: "done" },
+    tokens: { input: 300, output: 3, reasoning: 0, cache: { read: 0, write: 0 } },
+    archiveUsageSignature: old.archiveUsageSignature,
+  };
+  const estimate = (prefix: string) => {
+    const p = buildProviderRequestMessages({
+      entries: [ctx(prefix), createRuntimeUserEntry("one"), usage, createRuntimeUserEntry("two")],
+    });
+    return estimateCurrentModelInputTokens(p.messages, p.sourceEntries);
+  };
+  assert.ok(estimate("old") < 400);
+  assert.ok(estimate("changed".repeat(2400)) > 3000);
+});

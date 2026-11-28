@@ -299,6 +299,10 @@ export const completedToolPartMetadataSchema = z
     display: toolResultDisplayPayloadSchema.optional(),
     serialization: toolResultSerializationMetadataSchema.optional(),
     capabilityDiscovery: CapabilityDiscoveryHintSchema.optional(),
+    fileMutation: z
+      .object({ path: z.string().min(1), workspaceKey: z.string().min(1) })
+      .strict()
+      .optional(),
     modelResult: z
       .object({ isError: z.boolean(), bashTerminal: z.boolean().optional() })
       .strict()

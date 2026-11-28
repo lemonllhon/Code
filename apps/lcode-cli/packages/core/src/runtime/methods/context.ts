@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import {
   traceContextToLogContext,
   createContextBuilder,
@@ -16,11 +14,7 @@ import type {
 } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { ensureMemoryDirectoryExists } from "../../memory/directory.js";
-import { formatProjectMemoryIndexContent } from "../../memory/index-content.js";
-import {
-  createReadFileStateKey,
-  normalizeReadFileStateMtimeMs,
-} from "../../tool/read-file-state.js";
+import { refreshProjectMemoryIndex } from "../helpers/project-memory-index-refresh.js";
 import { resolveEnabledProjectMemoryRoot } from "../helpers/project-memory.js";
 import { buildContextHistoryEntries } from "./context-history-entries.js";
 import { resolveRuntimeEmbeddedSearchEnabled } from "./embedded-search-branch.js";
@@ -66,7 +60,7 @@ export async function ensureContextInitialized(
   this.startMcpStartup(traceContext);
   this.skillLoadOutcome = await this.discoverSkillsForContext(traceContext);
   this.memoryRoot = await this.loadProjectMemoryRoot(traceContext);
-  this.memoryIndexContent = await loadProjectMemoryIndexContent(this, this.memoryRoot);
+  await refreshProjectMemoryIndex(this);
   this.contextBuilder = this.createContextBuilderFromSnapshot(snapshot, this.memoryRoot, {
     memoryIndexContent: this.memoryIndexContent,
     model,
@@ -129,7 +123,7 @@ export function createContextBuilderFromSnapshot(
     currentDate: snapshot.currentDate,
     userInstructions: snapshot.userInstructions,
     projectContext: snapshot.projectContext,
-    memoryIndexContent: options.memoryIndexContent,
+    preparedMemoryIndexContent: options.memoryIndexContent,
     memoryRoot,
     skills: this.skillLoadOutcome,
     agentProfiles: this.config.subagents?.profiles,
@@ -186,35 +180,6 @@ export async function loadProjectMemoryRoot(
   // 初始化与 resume 共用已解析的 Project Memory 根；profile memoryRoot 不能登记为治理根。
   await this.fileSystemPort.projectMemory?.registerRoot(memoryRoot);
   return memoryRoot;
-}
-
-async function loadProjectMemoryIndexContent(
-  runtime: AgentRuntimeInternal,
-  memoryRoot: string | undefined,
-): Promise<string | undefined> {
-  const fileSystemPort = runtime.fileSystemPort;
-  if (!fileSystemPort || !memoryRoot) return undefined;
-  const indexPath = join(memoryRoot, "MEMORY.md");
-  try {
-    const read = await fileSystemPort.readTextFile({ path: indexPath });
-    const formattedContent = formatProjectMemoryIndexContent(read.content);
-    if (!formattedContent) return undefined;
-    runtime.readFileState.set(createReadFileStateKey(indexPath, undefined, undefined), {
-      content: read.content,
-      isPartialView: formattedContent !== read.content,
-      limit: undefined,
-      mtimeMs: normalizeReadFileStateMtimeMs(read.revision?.mtimeMs),
-      offset: undefined,
-      path: indexPath,
-      readAt: runtime.now(),
-      revisionId: read.revision?.id,
-      sizeBytes: read.sizeBytes,
-    });
-    return read.content;
-  } catch {
-    // 默认 Memory 分支将缺失或不可读的 index 视为没有该 context source。
-    return undefined;
-  }
 }
 
 export function logMemorySkipped(

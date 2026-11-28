@@ -29,7 +29,11 @@ export async function readPagedReviewEvidence(
         cursor: segment.cursor,
         maxCharacters: segment.maxCharacters,
         signal: context.abortSignal,
-        memoryScope: { rootDir: context.memoryRoot!, workingDirectory: context.workingDirectory },
+        memoryScope: {
+          rootDir: context.memoryRoot!,
+          workingDirectory: context.workingDirectory,
+          workspaceKey: context.workspaceIdentity?.trim() || context.workspaceRoot,
+        },
       }),
     ),
   );

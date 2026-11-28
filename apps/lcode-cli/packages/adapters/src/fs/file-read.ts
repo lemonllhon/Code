@@ -46,8 +46,13 @@ export async function readTextFile(
     }
 
     const maxBytes = request.maxBytes;
-    const truncated = maxBytes !== undefined && info.size > maxBytes;
-    const buffer = truncated ? await readFirstBytes(path, maxBytes) : await readFile(path);
+    // MEMORY.md 可能在 stat 后增长；所有有预算的读取都必须在文件句柄上执行上限。
+    const buffer =
+      maxBytes === undefined
+        ? await readFile(path)
+        : await readAtMostBytes(path, Math.max(0, maxBytes), info.size);
+    const truncated =
+      maxBytes !== undefined && (info.size > maxBytes || buffer.byteLength !== info.size);
     const decoded = decodeTextBuffer({ buffer, encoding: request.encoding, path });
     const rawContent = decoded.content;
     const encoding = decoded.encoding;
@@ -153,17 +158,6 @@ export async function readTextFileRange(
   }
 }
 
-async function readFirstBytes(path: string, maxBytes: number): Promise<Buffer> {
-  const handle = await open(path, "r");
-  try {
-    const buffer = Buffer.alloc(Math.max(0, maxBytes));
-    const { bytesRead } = await handle.read(buffer, 0, buffer.byteLength, 0);
-    return buffer.subarray(0, bytesRead);
-  } finally {
-    await handle.close();
-  }
-}
-
 async function readAtMostBytes(
   path: string,
   maxBytes: number,
@@ -179,7 +173,12 @@ async function readAtMostBytes(
       const chunk =
         bytesReadTotal === 0
           ? firstBuffer
-          : Buffer.allocUnsafe(Math.min(64 * 1024, maxBytes - bytesReadTotal));
+          : Buffer.allocUnsafe(
+              Math.min(
+                bytesReadTotal === initialSizeBytes ? 1 : 64 * 1024,
+                maxBytes - bytesReadTotal,
+              ),
+            );
       const { bytesRead } = await handle.read(chunk, 0, chunk.byteLength, bytesReadTotal);
       // FileHandle.read 的短读不等于 EOF；只有明确返回 0 字节才能停止。
       if (bytesRead === 0) break;

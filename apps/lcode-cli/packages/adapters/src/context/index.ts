@@ -2,7 +2,7 @@
 // Node Context Source Adapter
 // ============================================================
 
-import { readFile, stat } from "node:fs/promises";
+import { open, readFile, stat } from "node:fs/promises";
 import { arch, release } from "node:os";
 import { basename, join, resolve } from "node:path";
 import {
@@ -44,6 +44,23 @@ export class NodeContextSourceAdapter implements ContextSourcePort {
   constructor(options: NodeContextSourceAdapterOptions = {}) {
     this.env = options.env ?? process.env;
     this.includeGitSnapshot = options.includeGitSnapshot === true;
+  }
+
+  async readPersonalInstructions(
+    options: UserInstructionsOptions,
+    context?: ContextSourceResolveOptions,
+  ) {
+    context?.signal?.throwIfAborted();
+    const diagnostics: ContextSourceDiagnostic[] = [];
+    const result = await resolveUserInstructions(
+      { ...options, scope: "personal" },
+      diagnostics,
+      this.env,
+    );
+    context?.signal?.throwIfAborted();
+    if (diagnostics.length)
+      throw new Error("Personal instruction source is temporarily unreadable");
+    return result;
   }
 
   inspectDirectoryInstructions(
@@ -117,14 +134,20 @@ async function resolveUserInstructions(
 ): Promise<ResolvedUserInstructions | undefined> {
   const priorityFiles = options.priorityFiles ?? DEFAULT_PRIORITY_FILES;
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
-  const projectRoot = options.projectRoot ?? (await findProjectRoot(options.workingDirectory));
+  const projectRoot =
+    options.scope === "personal"
+      ? null
+      : (options.projectRoot ?? (await findProjectRoot(options.workingDirectory)));
 
-  const defaultUserInstructionFile = await findDefaultUserInstructionFile(priorityFiles, env);
-  const workspaceInstructionFile = options.scope === "personal" ? undefined : await findInstructionFile(
-    options.workingDirectory,
-    projectRoot,
+  const defaultUserInstructionFile = await findDefaultUserInstructionFile(
     priorityFiles,
+    env,
+    diagnostics,
   );
+  const workspaceInstructionFile =
+    options.scope === "personal"
+      ? undefined
+      : await findInstructionFile(options.workingDirectory, projectRoot, priorityFiles);
   const candidates = dedupeInstructionFileCandidates([
     defaultUserInstructionFile
       ? { ...defaultUserInstructionFile, scope: "user" as const }
@@ -148,8 +171,20 @@ async function resolveUserInstructions(
 }
 
 async function readFirstTextBytes(path: string, maxBytes: number): Promise<string> {
-  const content = await readFile(path);
-  return content.subarray(0, maxBytes).toString("utf8");
+  // 每条新输入会刷新个人规则；从文件句柄有界读取，避免超长文件产生整文件 IO。
+  const file = await open(path, "r");
+  try {
+    const buffer = Buffer.alloc(maxBytes);
+    let offset = 0;
+    while (offset < maxBytes) {
+      const { bytesRead } = await file.read(buffer, offset, maxBytes - offset, offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    return buffer.subarray(0, offset).toString("utf8");
+  } finally {
+    await file.close();
+  }
 }
 
 type InstructionFileCandidate = {
@@ -223,14 +258,23 @@ function mergeInstructionSources(
 async function findDefaultUserInstructionFile(
   priorityFiles: string[],
   env: NodeJS.ProcessEnv,
+  diagnostics: ContextSourceDiagnostic[],
 ): Promise<{ filePath: string; fileName: string } | undefined> {
   if (!priorityFiles.includes("AGENTS.md")) {
     return undefined;
   }
 
   const filePath = personalInstructionPath(env);
-  if (await isFile(filePath)) {
-    return { filePath, fileName: "AGENTS.md" };
+  try {
+    if ((await stat(filePath)).isFile()) return { filePath, fileName: "AGENTS.md" };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      diagnostics.push({
+        code: "user_instructions_read_failed",
+        message: "Unable to inspect personal instructions",
+        path: filePath,
+      });
   }
 
   return undefined;

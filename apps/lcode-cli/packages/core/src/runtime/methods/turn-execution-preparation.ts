@@ -18,7 +18,7 @@ import {
 import { refreshProjectMemoryIndex } from "../helpers/project-memory-index-refresh.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { ExecuteTurnOptions, ParsedRewindCommand } from "../types.js";
-import { rebuildContextPrefix } from "./context-refresh.js";
+import { rebuildContextPrefix, refreshPersonalInstructions } from "./context-refresh.js";
 import {
   blockExecutionFailoverTargetForModelCreationFailure,
   modelSelectionFromModel,
@@ -173,6 +173,16 @@ export async function prepareTurnExecutionModel(
   if (this.contextInitialized) {
     // 每个后续 model step 都按该步骤实际持有的 Model 重新投影 Context；
     // Session Selection 只决定未来创建哪个 Model，不能充当执行事实。
+    if (
+      !rewindCommand &&
+      !options?.automationId &&
+      !options?.inputSource &&
+      options?.inputVisibility !== "model-only" &&
+      !options?.skipInputRecord &&
+      options?.intent?.directoryInstructionSnapshots === undefined
+    ) {
+      await refreshPersonalInstructions(this, turnAbortSignal);
+    }
     await refreshProjectMemoryIndex(this, turnAbortSignal);
     rebuildContextPrefix(this, { model: admittedModel });
   } else {

@@ -19,6 +19,8 @@
 
 ### 工作树位置识别
 
+Host 内部记忆目录枚举按已知本地路径查找各身份的工作树绑定，同时识别最近项目中的 checkout。发现绑定后沿用绑定身份和租约重新核对；公开 list 的精确身份契约保持独立。
+
 - 已知本地项目还包括该项目在本机 WorktreeService 中登记的工作树。无需把工作树另行加入最近项目；自定义工作树根和既有绑定冻结的位置都从 `IWorktreeService.list` 获取，不扫描固定工作树目录、不从目录名猜身份。
 - 两种存储位置共用同一发现结果：`profile` 按绑定的 `workspaceIdentity?.trim() || workspacePath` 经共享 resolver 匹配已有目录，`workspace` 读取实际执行项目根的 `.lcode/memory` 或 identity 隔离根。使用绑定 `workspacePath`（源项目在 checkout 中的映射位置），不能用原项目路径、checkoutRoot 或仓库根替代嵌套项目根。
 - 设置页同时展示有文件的两处来源；已关联的工作树使用 `原项目目录名 / 工作树显示名或分支名` 标识。已有 profile scope ID 和无关联 profile 目录保留，显示名不参与目录解析。工作树改名后刷新读取 owner 当前名称，不缓存绑定副本。

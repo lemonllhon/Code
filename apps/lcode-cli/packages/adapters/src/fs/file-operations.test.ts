@@ -67,6 +67,20 @@ test("filesystem retains absolute path, directory and cancellation guards", asyn
   assert.equal(await readFile(path, "utf8"), "retained");
 });
 
+test("bounded index reads preserve the byte ceiling and a complete exact-size view", async (t) => {
+  const path = join(await fixtureDirectory(t), "MEMORY.md");
+  const adapter = createNodeFileSystemAdapter();
+  const limit = 64 * 1024;
+  for (const size of [limit, 1_000_000]) {
+    await writeFile(path, "x".repeat(size));
+    const read = await adapter.readTextFile({ path, maxBytes: limit });
+    assert.equal(read.bytesRead, limit);
+    assert.equal(read.content.length, limit);
+    assert.equal(read.sizeBytes, size);
+    assert.equal(read.truncated, size > limit);
+  }
+});
+
 test("atomic writes refuse symlinks without overwriting their target", async (t) => {
   const directory = await fixtureDirectory(t);
   const path = join(directory, "target.txt");

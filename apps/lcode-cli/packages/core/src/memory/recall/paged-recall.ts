@@ -1,5 +1,6 @@
 import { relative, sep } from "node:path";
 import { isFileSystemPortError, type FileSystemPort, type TraceContext } from "@lcode/contracts";
+import { rankedMemoryExcerpt } from "./excerpt.js";
 import { parseMemoryDocument } from "./document.js";
 import { rankMemoryDocuments } from "./ranking.js";
 import { tokenizeMemoryRecallText } from "./tokenizer.js";
@@ -79,13 +80,27 @@ export async function reconcilePagedRecall(
     async (path) => {
       try {
         let localTop: IndexedMemoryDocument[] = [];
+        // 在同一文件同一版本内按已交付片段竞争候选，重复分页不能先占满全局名额。
+        const excerpts = new WeakMap<IndexedMemoryDocument, string>();
         for await (const doc of readFilePages(input, path)) {
           if (doc.validUntilMs !== undefined && doc.validUntilMs <= now) {
             continue;
           }
-          localTop = rankMemoryDocuments({ documents: [...localTop, doc], queryTokens, corpus })
-            .slice(0, RETAINED_MATCHES)
-            .map((entry) => entry.document);
+          const ranked = rankMemoryDocuments({
+            documents: [...localTop, doc],
+            queryTokens,
+            corpus,
+          });
+          const seen = new Set<string>();
+          localTop = [];
+          for (const entry of ranked) {
+            const excerpt = excerpts.get(entry.document) ?? rankedMemoryExcerpt(entry);
+            excerpts.set(entry.document, excerpt);
+            if (seen.has(excerpt)) continue;
+            seen.add(excerpt);
+            localTop.push(entry.document);
+            if (localTop.length === RETAINED_MATCHES) break;
+          }
         }
         top = rankMemoryDocuments({ documents: [...top, ...localTop], queryTokens, corpus })
           .slice(0, RETAINED_MATCHES)

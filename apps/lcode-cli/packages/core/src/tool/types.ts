@@ -280,6 +280,7 @@ export interface ToolExecutionResult {
   display?: ToolResultDisplayPayload;
   modelContent?: ModelMessageContent;
   readFileStateMetadata?: PersistedReadFileStateMetadata;
+  fileMutation?: NonNullable<import("@lcode/contracts").CompletedToolPartMetadata["fileMutation"]>;
   readFileStateInvalidation?: PersistedReadFileStateInvalidation;
   capabilityDiscovery?: import("@lcode/contracts").CapabilityDiscoveryHint;
   serialization?: ToolResultSerialization;

@@ -49,7 +49,10 @@ test("Write marks a not_found read as expectedMissing and propagates trace/cance
     },
   } as FileSystemPort);
   ctx.abortSignal = controller.signal;
+  const committed: string[] = [];
+  ctx.recordFileMutation = (path) => committed.push(path);
   await writeToolEntry.handler({ file_path: FILE, content: "new preference" }, ctx);
+  assert.deepEqual(committed, [FILE]);
   assert.equal(request?.expectedMissing, true);
   assert.equal(request?.expectedRevision, undefined);
   assert.equal(request?.trace?.traceId, ctx.traceId);

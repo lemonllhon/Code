@@ -3,6 +3,7 @@ import {
   type MemoryExtractionExecutionStatus,
 } from "./extraction-scheduler.js";
 import {
+  memoryEvidenceWritePath,
   MEMORY_HISTORY_TOOL_NAME,
   MEMORY_REVIEW_APPLY_TOOL_NAME,
   MEMORY_REVIEW_TOOL_NAME,
@@ -22,6 +23,7 @@ export interface MemoryExtractionSnapshot {
   memoryRoot: string;
   workingDirectory: string;
   workspaceRoot: string;
+  workspaceIdentity?: string;
   /** 专用投影由 execute 验证，描述符准入阶段不读取正文。 */
   evidenceOnly?: boolean;
 }
@@ -186,7 +188,29 @@ function containsDirectMemoryWrite(
     for (const part of message.parts) {
       // 失败或尚未完成的 Write/Edit 没有保存记忆，不能因此跳过提取并推进 cursor。
       if (!isMemoryMutationToolPart(part) || part.state.status !== "completed") continue;
-      const filePath = part.state.input.file_path;
+      const metadata = part.state.metadata;
+      const modelResult = metadata?.modelResult;
+      if (
+        modelResult &&
+        typeof modelResult === "object" &&
+        "isError" in modelResult &&
+        modelResult.isError === true
+      )
+        continue;
+      const mutation = metadata?.fileMutation ?? metadata?.readFileState;
+      const target =
+        mutation && typeof mutation === "object"
+          ? (mutation as Record<string, unknown>)
+          : undefined;
+      const filePath = memoryEvidenceWritePath(
+        snapshot.workspaceIdentity?.trim() || snapshot.workspaceRoot,
+        {
+          committedPath: target?.path,
+          committedKey: target?.workspaceKey,
+          inputPath: part.state.input.file_path,
+          memberId: part.state.input.projectMemberId,
+        },
+      );
       if (typeof filePath !== "string" || filePath.length === 0) continue;
       if (
         resolveContainedMemoryFilePath({

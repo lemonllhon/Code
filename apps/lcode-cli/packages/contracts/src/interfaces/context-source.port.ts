@@ -92,6 +92,10 @@ export interface ContextSourceResolveOptions {
 }
 
 export interface ContextSourcePort {
+  readPersonalInstructions?(
+    options: UserInstructionsOptions,
+    context?: ContextSourceResolveOptions,
+  ): Promise<ResolvedUserInstructions | undefined>;
   inspectDirectoryInstructions?(
     target: { directory: string; memberRoot: string; trace?: TraceContext },
     options?: ContextSourceResolveOptions,

@@ -2,7 +2,11 @@ import { lstat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, isAbsolute, resolve } from "node:path";
 import { isRemoteWorkspaceIdentity, localProjectPathKey, type AppSettings } from "@lcode/shared";
-import type { IWorktreeService, WorktreeBinding } from "../worktree/contract.js";
+import type {
+  IWorktreeHostService,
+  IWorktreeService,
+  WorktreeBinding,
+} from "../worktree/contract.js";
 import { prepareProjectMemoryStorage } from "@lcode/shared/node";
 import { getConversationWorkspaceDir } from "../paths.js";
 import { isMemoryNotFound } from "./projectMemoryCatalog.js";
@@ -17,7 +21,8 @@ export interface LocalMemoryWorkspace {
 export type MemoryWorktreeService = Pick<
   IWorktreeService,
   "list" | "acquireCheckout" | "releaseCheckout"
->;
+> &
+  Partial<Pick<IWorktreeHostService, "discoverLocalBindings">>;
 
 function isLocalPath(path: string): boolean {
   return (
@@ -58,6 +63,7 @@ function localProjectPaths(settings?: AppSettings): string[] {
 
 const UNAVAILABLE_WORKTREE_STATUSES = new Set<WorktreeBinding["status"]>([
   "archived",
+  "archiving",
   "missing",
   "cancelled",
   "deleting",
@@ -75,11 +81,10 @@ function isAvailableLocalWorktree(binding: WorktreeBinding): boolean {
 
 export async function listLocalMemoryWorkspaces(
   settings?: AppSettings,
-  worktreeService?: Pick<IWorktreeService, "list">,
+  worktreeService?: Pick<MemoryWorktreeService, "list" | "discoverLocalBindings">,
 ): Promise<LocalMemoryWorkspace[]> {
   const projects = localProjectPaths(settings);
   const unique = new Map<string, LocalMemoryWorkspace>();
-  const unavailable = new Set<string>();
   function scopeKey(scope: { workspacePath: string; workspaceIdentity?: string }) {
     return JSON.stringify([
       localProjectPathKey(resolve(scope.workspacePath)),
@@ -94,23 +99,37 @@ export async function listLocalMemoryWorkspaces(
   }
   for (const path of projects) add({ workspacePath: path, label: basename(path) });
   if (worktreeService) {
-    for (const workspacePath of projects) {
-      for (const binding of await worktreeService.list({ workspacePath })) {
-        if (UNAVAILABLE_WORKTREE_STATUSES.has(binding.status)) unavailable.add(scopeKey(binding));
-        if (!isAvailableLocalWorktree(binding)) continue;
-        // 原因：工作树不一定进最近项目，固定 checkout 根也可能已更改；必须从绑定 owner 读执行项目路径。
-        // 嵌套项目的 workspacePath 与 checkoutPath 不同，记忆归属须与 Runtime 的初始项目根一致。
-        add({
-          workspacePath: binding.workspacePath,
-          workspaceIdentity: binding.workspaceIdentity,
-          label: `${basename(binding.originalWorkspacePath)} / ${binding.displayName ?? binding.branch}`,
-          worktreeBinding: binding,
-        });
+    let bindings: WorktreeBinding[];
+    if (worktreeService.discoverLocalBindings) {
+      bindings = await worktreeService.discoverLocalBindings(projects);
+    } else {
+      bindings = [];
+      // 旧端口按项目查询，每次 list 可能启动多次 Git 健康检查。
+      for (const workspacePath of projects)
+        bindings.push(...(await worktreeService.list({ workspacePath })));
+    }
+    // 已登记的 checkout 不能因 recent 里缺身份而多出一个无租约的普通目录。
+    for (const binding of bindings) {
+      if (
+        isLocalPath(binding.workspacePath) &&
+        !isRemoteWorkspaceIdentity(binding.workspaceIdentity?.trim() || "") &&
+        !isRemoteWorkspaceIdentity(binding.originalWorkspaceIdentity?.trim() || "")
+      ) {
+        unique.delete(scopeKey({ workspacePath: binding.workspacePath }));
       }
     }
+    for (const binding of bindings) {
+      if (!isAvailableLocalWorktree(binding)) continue;
+      // 原因：工作树不一定进最近项目，固定 checkout 根也可能已更改；必须从绑定 owner 读执行项目路径。
+      // 嵌套项目的 workspacePath 与 checkoutPath 不同，记忆归属须与 Runtime 的初始项目根一致。
+      add({
+        workspacePath: binding.workspacePath,
+        workspaceIdentity: binding.workspaceIdentity,
+        label: `${basename(binding.originalWorkspacePath)} / ${binding.displayName ?? binding.branch}`,
+        worktreeBinding: binding,
+      });
+    }
   }
-  // 旧 recentProjects 可能仍留着正在删除的 checkout，不能绕过绑定生命周期重新作为普通项目迁移。
-  for (const key of unavailable) unique.delete(key);
   const existing: LocalMemoryWorkspace[] = [];
   for (const scope of unique.values()) {
     try {

@@ -45,7 +45,7 @@ test("meaningful short prose has no fixed word threshold", async () => {
 });
 
 for (const tool of ["Write", "Edit"]) {
-  for (const status of ["pending", "running", "error", "completed"] as const) {
+  for (const status of ["pending", "running", "error", "logical-error", "completed"] as const) {
     test(`${status} ${tool} only skips extraction after a successful completion`, async () => {
       let executions = 0;
       const scheduler = createMemoryExtractionScheduler(async () => {
@@ -59,7 +59,14 @@ for (const tool of ["Write", "Edit"]) {
           {
             type: "tool",
             tool,
-            state: { status, input: { file_path: join(snapshot.memoryRoot, "preference.md") } },
+            state: {
+              status: status === "logical-error" ? "completed" : status,
+              metadata:
+                status === "logical-error"
+                  ? { schemaVersion: 1, modelResult: { isError: true } }
+                  : {},
+              input: { file_path: join(snapshot.memoryRoot, "preference.md") },
+            },
           } as ToolPart,
         ],
       } as MessageWithParts;

@@ -77,6 +77,7 @@ export interface RegularTurnLoopState {
     selection: Pick<ModelSelection, "providerId" | "modelId">;
     settingsKey?: string;
     needsBindingResolution?: true;
+    initialReadFailed?: true;
   };
   /** 每轮最多一次用户媒体恢复问题；明确应答后才改变当前 Model 投影。 */
   mediaInputRecoveryAttempted?: boolean;

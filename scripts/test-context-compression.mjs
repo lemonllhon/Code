@@ -38,6 +38,8 @@ export const CONTEXT_COMPRESSION_TESTS = Object.freeze([
   "apps/lcode-cli/packages/core/src/runtime/methods/model-runtime-headers.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/context-compression.integration.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/turn-memory-recall.test.ts",
+  "apps/lcode-cli/packages/core/src/runtime/methods/turn-memory-policy.integration.test.ts",
+  "apps/lcode-cli/packages/core/src/runtime/methods/turn-directory-instructions.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/compact-cold-retry.integration.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/compact-native-background.integration.test.ts",
   "apps/lcode-cli/packages/core/src/runtime/methods/compact-failure-policy.test.ts",

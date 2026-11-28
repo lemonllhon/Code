@@ -6,8 +6,6 @@ import {
   MEMORY_RECALL_ATTACHMENT_CHARACTER_LIMIT,
   MEMORY_RECALL_CORPUS_MAX_BYTES,
   MEMORY_RECALL_INDEX_FILE_MAX_BYTES,
-  MEMORY_RECALL_RESULT_CHARACTER_LIMIT,
-  MEMORY_RECALL_REFERENCE_CHARACTER_LIMIT,
   MEMORY_RECALL_RESULT_LIMIT,
   MEMORY_RECALL_SCAN_CONCURRENCY,
 } from "./constants.js";
@@ -17,7 +15,7 @@ import { scanMemoryCandidatePaths } from "./manifest.js";
 import { reconcilePagedRecall } from "./paged-recall.js";
 import { applyMemoryRankingSignals, rankMemoryDocuments } from "./ranking.js";
 import { tokenizeMemoryRecallText } from "./tokenizer.js";
-import { selectMemoryExcerpt } from "./excerpt.js";
+import { rankedMemoryExcerpt, selectMemoryExcerpt } from "./excerpt.js";
 import type {
   IndexedMemoryDocument,
   MemoryRecallResult,
@@ -299,13 +297,7 @@ export function formatMemoryRecallAttachment(ranked: readonly RankedMemoryDocume
   const seen = new Set<string>();
   for (const entry of ranked) {
     if (results.length >= MEMORY_RECALL_RESULT_LIMIT) break;
-    const excerpt = selectMemoryExcerpt(
-      entry.document.content,
-      entry.matchedTerms ?? [],
-      entry.document.type === "reference"
-        ? MEMORY_RECALL_REFERENCE_CHARACTER_LIMIT
-        : MEMORY_RECALL_RESULT_CHARACTER_LIMIT,
-    );
+    const excerpt = rankedMemoryExcerpt(entry);
     // 相邻分页可能返回同一片段；只去掉同源同版本同元数据的完全重复，不能吞掉冲突或其他文件。
     const key = JSON.stringify([
       entry.document.filePath,

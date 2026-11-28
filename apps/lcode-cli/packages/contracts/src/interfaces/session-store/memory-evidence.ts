@@ -31,7 +31,11 @@ export const ReadMemoryReviewEvidenceSchema = z
     cursor: MemoryEvidenceCursorSchema.optional(),
     maxCharacters: z.number().int().min(256).max(65_536),
     memoryScope: z
-      .object({ rootDir: z.string().min(1), workingDirectory: z.string().min(1) })
+      .object({
+        rootDir: z.string().min(1),
+        workingDirectory: z.string().min(1),
+        workspaceKey: z.string().min(1).optional(),
+      })
       .strict()
       .optional(),
   })
@@ -99,3 +103,22 @@ export const MemoryReviewEvidencePageSchema = z
     )
       context.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid evidence page state" });
   });
+
+/** 实际写入路径优先；历史路由记录缺少目标证据时不能猜成主项目写入。 */
+export function memoryEvidenceWritePath(
+  scopeKey: string | undefined,
+  evidence: {
+    committedPath?: unknown;
+    committedKey?: unknown;
+    inputPath?: unknown;
+    memberId?: unknown;
+  },
+): string | undefined {
+  if (typeof evidence.committedPath === "string" && evidence.committedPath) {
+    if (typeof evidence.committedKey === "string" && scopeKey && evidence.committedKey !== scopeKey)
+      return;
+    if (evidence.memberId && !evidence.committedKey) return;
+    return evidence.committedPath;
+  }
+  if (!evidence.memberId && typeof evidence.inputPath === "string") return evidence.inputPath;
+}

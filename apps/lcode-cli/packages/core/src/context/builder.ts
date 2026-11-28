@@ -190,6 +190,7 @@ export class ContextBuilder {
     const requestUserContextSection = buildRequestUserContextSection({
       userInstructions: this.config.userInstructions,
       memoryIndexContent: this.config.memoryIndexContent,
+      preparedMemoryIndexContent: this.config.preparedMemoryIndexContent,
       memoryRoot: this.config.memoryRoot,
     });
     if (requestUserContextSection) {
