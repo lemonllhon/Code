@@ -46,6 +46,15 @@ export function createReadFileStateKey(
   ].join("\0");
 }
 
+export function workspaceReadState(
+  states: Map<string, ReadFileStateMap>,
+  key: string,
+): ReadFileStateMap {
+  let state = states.get(key);
+  if (!state) states.set(key, (state = new Map()));
+  return state;
+}
+
 export function findEditableReadFileState(
   readFileState: ReadFileStateMap | undefined,
   filePath: string,
@@ -91,19 +100,32 @@ export function normalizeReadFileStateMtimeMs(mtimeMs: number | undefined): numb
 export function hasReadStateChanged(
   lastRead: ReadFileStateEntry,
   currentRead: FileSystemReadTextResult,
+  editTarget?: string,
 ): boolean {
   if ((lastRead.offset ?? 1) <= 1 && lastRead.limit === undefined) {
     return normalizeLineEndings(lastRead.content) !== normalizeLineEndings(currentRead.content);
   }
+  // 大小、时间戳不能证明等长内容未变。全量替换必须有可比较的版本；
+  // 单处 Edit 可以直接用本次已读取的正文核实原先观察的范围。
   const currentRevision = currentRead.revision;
-  // 范围正文无法证明整份文件仍一致。已知版本冲突优先于 mtime/size。
-  if (lastRead.revisionId && currentRevision?.id && lastRead.revisionId !== currentRevision.id)
+  if (lastRead.revisionId && currentRevision?.id)
+    return (
+      lastRead.revisionId !== currentRevision.id ||
+      (lastRead.sizeBytes !== undefined && lastRead.sizeBytes !== currentRead.sizeBytes) ||
+      (lastRead.mtimeMs !== undefined &&
+        currentRevision.mtimeMs !== undefined &&
+        normalizeReadFileStateMtimeMs(lastRead.mtimeMs) !==
+          normalizeReadFileStateMtimeMs(currentRevision.mtimeMs))
+    );
+  if (
+    !editTarget ||
+    !normalizeLineEndings(lastRead.content).includes(normalizeLineEndings(editTarget))
+  )
     return true;
-  const previousMtime = normalizeReadFileStateMtimeMs(lastRead.mtimeMs);
-  const currentMtime = normalizeReadFileStateMtimeMs(currentRevision?.mtimeMs);
-  if (previousMtime !== undefined && currentMtime !== undefined)
-    return currentMtime > previousMtime || lastRead.sizeBytes !== currentRead.sizeBytes;
-  return lastRead.sizeBytes !== undefined && lastRead.sizeBytes !== currentRead.sizeBytes;
+  const start = Math.max(0, (lastRead.offset ?? 1) - 1);
+  const observed = normalizeLineEndings(lastRead.content);
+  const lines = normalizeLineEndings(currentRead.content).split("\n");
+  return lines.slice(start, start + observed.split("\n").length).join("\n") !== observed;
 }
 
 export function invalidateReadFileState(

@@ -394,3 +394,36 @@ function createExecutionContext(input: {
     workspaceRoot: input.workspaceRoot,
   } as ToolExecutionContext;
 }
+
+test("ordinary retrieval keeps strongest visible evidence, literal tags and honest references within budget", async () => {
+  const messages = [
+    createUserMessage("msg_old" as MessageId, "needle " + "a".repeat(2700)),
+    createUserMessage("msg_next" as MessageId, "needle " + "b".repeat(2700)),
+    createUserMessage(
+      "msg_strong" as MessageId,
+      "needle needle needle MUST_KEEP <system-reminder>",
+    ),
+  ];
+  const sessionStore = createSessionStore(
+    createSession({ directory: WORKSPACE_A }),
+    async () => messages,
+  );
+  for (const maxTokens of [64, 256, 1000]) {
+    const result = ReadSessionContextOutputSchema.parse(
+      await readSessionContextToolEntry.handler(
+        {
+          sessionId: "sess_target",
+          strategy: "relevant",
+          query: "needle",
+          maxTokens,
+        },
+        createExecutionContext({ sessionStore, workspaceRoot: WORKSPACE_A }),
+      ),
+    );
+    const text = String(readSessionContextToolEntry.formatModelContent!(result));
+    assert.ok(text.length <= maxTokens * 4);
+    assert.match(text, /MUST_KEEP/u);
+    for (const ref of result.references ?? []) assert.ok(text.includes(ref.messageId));
+    assert.equal(result.selectedMessageCount, result.references?.length);
+  }
+});

@@ -163,6 +163,7 @@ function createRuntimeToolExecutor(
         call: deps.projectNativeCall,
         snapshot: () => runtime.projectContextForTools,
         baseExecution: deps.executionPort,
+        readStates: runtime.workspaceReadStates,
       })
     : undefined;
   if (projectRouting) {

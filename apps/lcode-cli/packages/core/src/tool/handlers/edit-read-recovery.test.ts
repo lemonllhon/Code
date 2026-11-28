@@ -8,11 +8,13 @@ import { createToolRegistry } from "../registry.js";
 import {
   createReadFileStateKey,
   invalidateReadFileState,
+  hasReadStateChanged,
   prepareReadFileStateForCompactedContext,
 } from "../read-file-state.js";
 import type { ReadFileStateMap } from "../types.js";
 import { recoveryFile } from "./edit-read-recovery.test-support.js";
 import { editToolEntry } from "./edit.js";
+import { writeToolEntry } from "./write.js";
 import { readToolEntry } from "./read.js";
 
 function fixture(initial?: string, denyEdits = false) {
@@ -297,4 +299,85 @@ test("path invalidation uses existing Windows aliases and keeps POSIX case disti
     assert.equal(invalidateReadFileState(map, alias, platform), 1);
     assert.equal(map.size, 1);
   }
+});
+
+test("a range Edit receipt does not substitute for the first full Read", async () => {
+  const f = fixture("alpha\nundisplayed rule");
+  await f.read({ limit: 1 });
+  assert.equal((await f.edit()).success, true);
+  assert.match(String((await f.read()).modelContent), /undisplayed rule/u);
+  assert.match(String((await f.read()).modelContent), /unchanged/u);
+});
+
+test("size-only range evidence cannot authorize a whole-file replacement", () => {
+  const range = {
+    path: "f",
+    content: "alpha",
+    offset: 1,
+    limit: 1,
+    readAt: new Date(),
+    isPartialView: false,
+    sizeBytes: 11,
+  };
+  const current = { content: "omega\nbeta\n", sizeBytes: 11 } as Parameters<
+    typeof hasReadStateChanged
+  >[1];
+  assert.equal(hasReadStateChanged(range, current), true);
+});
+
+test("a whole-file Write on a weak port requires full evidence and can recover", async () => {
+  const f = recoveryFile();
+  let content = "alpha\nbeta\n",
+    writes = 0;
+  const registry = createToolRegistry();
+  registry.register(readToolEntry);
+  registry.register(writeToolEntry);
+  const executor = createToolExecutor({
+    registry,
+    permissionService: new PermissionService(),
+    sessionId: "fixture" as never,
+    getMode: () => "yolo",
+    getWorkingDirectory: () => f.root,
+    getWorkspaceRoot: () => f.root,
+    readFileState: new Map(),
+    emitEvent: async () => {},
+    fileSystemPort: {
+      ...f.port,
+      stat: async () => ({ path: f.file, kind: "file", sizeBytes: content.length }),
+      readTextFileRange: async (req) => ({
+        path: f.file,
+        content: req.limitLines ? content.split("\n")[0]! : content,
+        encoding: "utf8",
+        truncated: false,
+        startLine: 1,
+        lineCount: req.limitLines ? 1 : 3,
+        totalLines: 3,
+        bytesRead: content.length,
+        sizeBytes: content.length,
+      }),
+      readTextFile: async () => ({
+        path: f.file,
+        content,
+        encoding: "utf8",
+        lineEndings: "LF",
+        bytesRead: content.length,
+        sizeBytes: content.length,
+        truncated: false,
+      }),
+      writeTextFile: async (req) => {
+        writes++;
+        content = req.content;
+        return { path: f.file, bytesWritten: content.length };
+      },
+    },
+  });
+  const run = (id: string, name: string, body: Record<string, unknown>) =>
+    executor.execute({ id, name, input: { file_path: f.file, ...body } });
+  assert.equal((await run("initial", "Read", { limit: 1 })).success, true);
+  content = "omega\nbeta\n";
+  assert.equal((await run("stale", "Write", { content: "alpha\nchanged\n" })).success, false);
+  assert.equal(writes, 0);
+  assert.match(String((await run("fresh", "Read", { offset: 1 })).modelContent), /omega/u);
+  assert.equal((await run("confirmed", "Write", { content: "omega\nchanged\n" })).success, true);
+  assert.equal(writes, 1);
 });

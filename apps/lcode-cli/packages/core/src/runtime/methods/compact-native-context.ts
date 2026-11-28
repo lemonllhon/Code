@@ -80,7 +80,7 @@ export async function ensureNativeContextCompatible(
   runtime.messageHistory.replaceMessages(
     preserveCanonicalContextPrefix(runtime.messageHistory.borrowReadOnlyRuntimeEntries(), next),
   );
-  runtime.readFileState.clear();
+  for (const state of runtime.workspaceReadStates.values()) state.clear();
   runtime.nativeCompactFallbackRequired = true;
   runtime.logger?.info("Native compacted context restored for portable continuation", {
     event: "compact.native.portable_restore",

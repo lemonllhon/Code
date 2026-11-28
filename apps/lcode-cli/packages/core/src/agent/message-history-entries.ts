@@ -172,6 +172,7 @@ function visibleReadFileRange(
   // 钩子可以在已发送的 Read 正文后追加独立段落，截断或不完整行仍不能作覆盖证据。
   if (!`\n${content}\n`.includes(`\n${numbered}\n`)) return undefined;
   return {
+    ...(state.workspaceKey ? { workspaceKey: state.workspaceKey } : {}),
     path: state.path,
     startLine,
     lineCount: state.content.split(/\r?\n/u).length,

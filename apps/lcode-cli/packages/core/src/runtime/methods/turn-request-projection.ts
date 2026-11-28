@@ -115,6 +115,15 @@ export function beginTurnModelRequest(
   // cache-control 必须在 projection 后统一设置，避免 raw synthetic entry 抢占缓存锚点。
   const providerProjection = buildRuntimeProviderRequestMessages(runtime, {
     entries: requestEntries,
+    requestPrefixKey: promptInstruction
+      ? JSON.stringify([
+          state.model.providerId,
+          state.model.modelId,
+          promptInstruction.planId,
+          promptInstruction.promptId,
+          promptInstruction.version,
+        ])
+      : undefined,
     applyCacheControl: true,
     archiveReadAvailable,
     model: state.model,

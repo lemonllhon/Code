@@ -10,6 +10,8 @@ import {
 } from "@lcode/shared";
 import type { ExecutionPort, FileSystemPort } from "@lcode/contracts";
 import type { AgentRuntimeDeps } from "../runtime/types.js";
+import { workspaceReadState } from "./read-file-state.js";
+import type { ReadFileStateMap } from "./types.js";
 import type { ToolExecutorDeps } from "./executor/types.js";
 
 export const PROJECT_NATIVE_TOOLS = new Set([
@@ -69,16 +71,20 @@ export function createProjectToolRouting(options: {
   call: NonNullable<AgentRuntimeDeps["projectNativeCall"]>;
   snapshot(): ProjectContextSnapshot | undefined;
   baseExecution?: ExecutionPort;
+  readStates?: Map<string, ReadFileStateMap>;
 }) {
+  const readStates = options.readStates ?? new Map<string, ReadFileStateMap>();
   let activeSnapshot: ProjectContextSnapshot | undefined;
   const targets = new Map<
     string,
     {
       filesystem: FileSystemPort;
       execution: ExecutionPort;
-      reads: ToolExecutorDeps["readFileState"];
       cwd: string;
-      inspectInstructions(path: string, signal?: AbortSignal): Promise<import("@lcode/shared").DirectoryInstruction>;
+      inspectInstructions(
+        path: string,
+        signal?: AbortSignal,
+      ): Promise<import("@lcode/shared").DirectoryInstruction>;
     }
   >();
   const tasks = new Map<string, ExecutionPort>();
@@ -160,10 +166,13 @@ export function createProjectToolRouting(options: {
         },
     });
     existing = {
-      filesystem, execution, reads: new Map(), cwd: member.workspacePath,
-      inspectInstructions: async (path, signal) => directoryInstructionSchema.parse(
-        await invoke("filesystem", "inspectInstructions", [{ path }], signal),
-      ),
+      filesystem,
+      execution,
+      cwd: member.workspacePath,
+      inspectInstructions: async (path, signal) =>
+        directoryInstructionSchema.parse(
+          await invoke("filesystem", "inspectInstructions", [{ path }], signal),
+        ),
     };
     targets.set(routeToken, existing);
     return existing;
@@ -212,6 +221,10 @@ export function createProjectToolRouting(options: {
         bindingId: member.bindingId,
         label: member.label,
       };
+      const readFileState = workspaceReadState(
+        readStates,
+        member.workspaceIdentity?.trim() || member.workspacePath,
+      );
       if (!member.routeToken) {
         if (
           new Set([environmentKey(snapshot.origin), ...snapshot.members.map(environmentKey)]).size >
@@ -220,9 +233,15 @@ export function createProjectToolRouting(options: {
           throw new Error("Mixed device routing capability unavailable");
         const primary = member.workspacePath === snapshot.execution.workspacePath;
         return primary
-          ? { directoryInstructionTarget }
+          ? {
+              directoryInstructionTarget,
+              readFileState,
+              workspaceIdentity: member.workspaceIdentity,
+            }
           : {
               directoryInstructionTarget,
+              readFileState,
+              workspaceIdentity: member.workspaceIdentity,
               getWorkingDirectory: () => member.workspacePath,
               getWorkspaceRoot: () => member.workspacePath,
               setWorkingDirectory: undefined,
@@ -231,10 +250,13 @@ export function createProjectToolRouting(options: {
       const ports = target(member);
       const selectedCwd = ports.cwd;
       return {
-        directoryInstructionTarget: { ...directoryInstructionTarget, inspect: ports.inspectInstructions },
+        directoryInstructionTarget: {
+          ...directoryInstructionTarget,
+          inspect: ports.inspectInstructions,
+        },
         fileSystemPort: ports.filesystem,
         executionPort: ports.execution,
-        readFileState: ports.reads,
+        readFileState,
         workspaceIdentity: member.workspaceIdentity,
         remoteSessionId: undefined,
         embeddedSearchBackend: undefined,

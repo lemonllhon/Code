@@ -55,7 +55,14 @@ test("output continuations apply only the current project instruction", async ()
     content: "Unique project instruction V1",
     selection,
   };
-  const second = { ...first, version: 2, content: "Unique project instruction V2" };
+  Object.assign(model.properties, { contextWindow: 14500 });
+  Object.assign(model.optionSpecs.maxOutputTokens, { max: 8000 });
+  const caps: number[] = [];
+  const second = {
+    ...first,
+    version: 2,
+    content: "Unique project instruction V2" + "x".repeat(27000),
+  };
   const instructions = [first, second, null];
   const sent: string[][] = [];
   const guidance = (messages: readonly { role: string; content: unknown }[]) =>
@@ -70,15 +77,23 @@ test("output continuations apply only the current project instruction", async ()
   });
   model.streamText = async function* (request) {
     sent.push(guidance(request.messages));
+    caps.push(request.options?.maxOutputTokens ?? 0);
     yield { type: "text_start", id: "output" };
     yield { type: "text_delta", id: "output", text: `part ${sent.length}` };
     yield { type: "text_end", id: "output" };
-    yield { type: "finish", finishReason: sent.length < 3 ? "length" : "stop", usage: {} };
+    yield {
+      type: "finish",
+      finishReason: sent.length < 3 ? "length" : "stop",
+      usage: { inputTokens: 600, outputTokens: 20 },
+    };
   };
   await executeTurnCommand.call(runtime, "Write the report", undefined, {
     intent: { promptInstruction: first },
   });
-  assert.deepEqual(sent, [[first.content], [second.content], []]);
+  assert.deepEqual(sent, [[first.content], ["Unique project instruction V2"], []]);
+  assert.equal(caps[0], 8000);
+  assert.ok(caps[1]! > 0 && caps[1]! < 5000);
+  assert.equal(caps[2], 8000);
   const events = storedEvents.filter((event) => event.type === "model_request");
   assert.equal(events.length, 3);
   for (const event of events) {

@@ -14,9 +14,11 @@ import {
   buildSessionContextMaterial,
   formatLocalSessionNotFound,
   formatReadSessionContextModelContent,
-  outputCharBudgetFromMaxTokens,
 } from "../../session-context/read-session-context.js";
-import { buildReadSessionContextOutput } from "../../session-context/read-session-context-output.js";
+import {
+  buildReadSessionContextOutput,
+  sessionContextBodyBudget,
+} from "../../session-context/read-session-context-output.js";
 import { loadScopedSessionContextSnapshot } from "../../session-context/read-session-context-snapshot.js";
 import { resolveReferencedSessionWorkspace } from "../../session-context/referenced-session-read.js";
 import {
@@ -34,8 +36,10 @@ const MAX_READ_SESSION_CONTEXT_MODEL_BYTES = 80_000;
 // 关联对话读取会扫描持久化历史，并可能等待 lite 模型抽取大对话上下文；固定 5 分钟避免大历史误超时。
 const DEFAULT_TIMEOUT_MS = 300_000;
 
-const readSessionContextHandler: ToolHandler = async (input, context) => {
-  const parsed = ReadSessionContextInputSchema.parse(input) as ReadSessionContextInput;
+async function readSessionContext(
+  parsed: ReadSessionContextInput,
+  context: Parameters<ToolHandler>[1],
+): Promise<ReadSessionContextOutput> {
   if (parsed.toolResults) context.abortSignal.throwIfAborted();
 
   if (!context.sessionStore) {
@@ -115,7 +119,7 @@ const readSessionContextHandler: ToolHandler = async (input, context) => {
   const finish = (output: ReadSessionContextOutput) =>
     finishScopedSessionContext({ context, parsed, snapshot, output });
 
-  const outputCharBudget = outputCharBudgetFromMaxTokens(parsed.maxTokens);
+  const outputCharBudget = sessionContextBodyBudget(parsed);
   const material = buildSessionContextMaterial({
     messages,
     query: parsed.query,
@@ -182,7 +186,7 @@ const readSessionContextHandler: ToolHandler = async (input, context) => {
       truncated: true,
     }),
   );
-};
+}
 
 export const readSessionContextToolEntry: ToolEntry = {
   capability:
@@ -206,7 +210,13 @@ export const readSessionContextToolEntry: ToolEntry = {
     riskLevel: "low",
     needsApproval: false,
   },
-  handler: readSessionContextHandler,
+  handler: async (input, context) => {
+    const parsed = ReadSessionContextInputSchema.parse(input);
+    const output = await readSessionContext(parsed, context);
+    return parsed.maxTokens !== undefined && !output.archivePage
+      ? { ...output, maxTokens: parsed.maxTokens }
+      : output;
+  },
   formatModelContent: (output) =>
     formatReadSessionContextModelContent(ReadSessionContextOutputSchema.parse(output)),
   inputSchema: ReadSessionContextInputJsonSchema,

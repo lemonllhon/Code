@@ -114,7 +114,12 @@ const editHandler: ToolHandler = async (input, context) => {
       "File is a Jupyter Notebook. Use the NotebookEdit to edit this file.",
     );
   if (read) {
-    const failure = getEditableReadStateFailure(filePath, read, context.readFileState);
+    const failure = getEditableReadStateFailure(
+      filePath,
+      read,
+      context.readFileState,
+      replacements.length === 1 && !replace_all ? old_string : undefined,
+    );
     if (failure)
       return recoverEditReadFailure(failure, filePath, context, { content, replacements });
   }

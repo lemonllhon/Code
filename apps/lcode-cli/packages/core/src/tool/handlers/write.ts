@@ -295,13 +295,22 @@ function assertWritableExistingFileIsFresh(
   }
 
   if (!hasReadStateChanged(lastRead, currentRead)) return;
-  throw createCoreError(CoreErrorType.ToolExecutionFailed, WRITE_STALE_MESSAGE, {
-    context: {
-      code: "write_file_stale",
-      filePath,
+  const weakRange =
+    ((lastRead.offset ?? 1) > 1 || lastRead.limit !== undefined) &&
+    (!lastRead.revisionId || !currentRead.revision?.id);
+  throw createCoreError(
+    CoreErrorType.ToolExecutionFailed,
+    weakRange
+      ? "Cannot verify a whole-file replacement from this range. Read the complete file or use a single Edit on the observed text."
+      : WRITE_STALE_MESSAGE,
+    {
+      context: {
+        code: "write_file_stale",
+        filePath,
+      },
+      recoverable: true,
     },
-    recoverable: true,
-  });
+  );
 }
 
 function updateReadFileStateAfterWrite(

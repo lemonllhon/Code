@@ -114,6 +114,7 @@ export interface AgentRuntimeInternal
   sessionModelSelection: ModelSelection | undefined;
   messageHistory: MessageHistory;
   readFileState: ReadFileStateMap;
+  workspaceReadStates: Map<string, ReadFileStateMap>;
   cachedTools: ModelToolContract[] | null;
   contextBuilder: ContextBuilder | null;
   contextInitialized: boolean;

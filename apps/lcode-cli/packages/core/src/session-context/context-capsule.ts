@@ -16,6 +16,8 @@ import {
   scopedContextSnapshotStillCurrent,
   type ScopedSessionContextSnapshot,
 } from "./read-session-context-snapshot.js";
+import { sessionContextBodyBudget } from "./read-session-context-output.js";
+import { truncateText } from "./utils.js";
 import { canReadSessionContextFromWorkspace } from "./workspace-session-scope.js";
 
 const hash = (content: string) => createHash("sha256").update(content).digest("hex");
@@ -221,17 +223,23 @@ export async function readCapsuleToolOutput(
       parsed,
       "The capsule is unavailable, belongs to another target, or its source has changed.",
     );
+  const content = truncateText(capsule.content, sessionContextBodyBudget(parsed));
+  const clipped = content.length < capsule.content.length;
+  const cited = clipped ? new Set(content.match(/[\w.-]+/gu)) : undefined;
+  const references = cited
+    ? capsule.references.filter((ref) => cited.has(ref.messageId))
+    : capsule.references;
   return {
     status: "success",
     sessionId: capsule.sourceSessionId,
     strategy: "handoff",
     query: parsed.query,
     source: "capsule",
-    content: capsule.content,
+    content,
     messageCount: capsule.sourceMessageIds.length,
-    selectedMessageCount: capsule.references.length,
-    references: capsule.references,
-    truncated: capsule.truncated,
+    selectedMessageCount: references.length,
+    references,
+    truncated: clipped || capsule.truncated,
     sourceVersion: capsule.sourceVersion,
     sourceBoundaryMessageId: capsule.sourceBoundaryMessageId,
     capsuleId: capsule.id,

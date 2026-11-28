@@ -69,3 +69,43 @@ test("first send still compresses when the real capacity or tool definitions req
     assert.equal(summaries, 1);
   }
 });
+
+test("a full-window output ceiling and repeated failures preserve the first send", async () => {
+  const { runtime, model } = createMockRuntime({ compact: { enabled: true } });
+  Object.assign(model.properties, { contextWindow: 65536 });
+  Object.assign(model.optionSpecs.maxOutputTokens, { max: 65536 });
+  for (let i = 0; i < 9; i++) {
+    runtime.messageHistory.addUser("one");
+    runtime.messageHistory.addAssistant("two");
+  }
+  let summaries = 0;
+  runtime.compactActiveConversation = async () => {
+    summaries++;
+    throw Error("unexpected summary");
+  };
+  for (const [window, failures] of [
+    [65536, 0],
+    [8192, 0],
+    [8192, 3],
+  ] as const) {
+    Object.assign(model.properties, { contextWindow: window });
+    runtime.autoCompactConsecutiveFailures = failures;
+    const context = {
+      model,
+      requestTools: [],
+      modelStepIndex: 0,
+      phase: CompactPhase.PreRequest,
+      compactReason: CompactReason.ContextLimit,
+      rapidRefill: { shouldBlock: false },
+      turnRequestState: {
+        entries: runtime.messageHistory.borrowReadOnlyRuntimeEntries(),
+        outputTokenContinuationCount: 0,
+      },
+    } as unknown as AutoCompactLoopContext;
+    assert.equal(
+      await autoCompactIfNeeded.call(runtime, runtime.rootTraceContext, [], undefined, context),
+      "skipped",
+    );
+  }
+  assert.equal(summaries, 0);
+});

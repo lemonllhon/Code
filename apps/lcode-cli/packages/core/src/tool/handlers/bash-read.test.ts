@@ -12,6 +12,10 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
 import type { ToolExecutionContext } from "../types.js";
+import { createToolExecutor } from "../executor/impl.js";
+import { createToolRegistry } from "../registry.js";
+import { PermissionService } from "../../permission/service.js";
+import { recoveryFile } from "./edit-read-recovery.test-support.js";
 import { createBashToolEntry } from "./bash.js";
 import { readToolEntry } from "./read.js";
 import { buildPostCompactReadStateReminderEntries } from "../../runtime/helpers/compact-post-reminders.js";
@@ -194,6 +198,10 @@ test("Bash search does not create file evidence and cat does not suppress a subs
       }),
     } as unknown as FileSystemPort,
   });
+  let delivered: ((text: string) => void) | undefined;
+  context.onBashContentDelivery = (callback) => {
+    delivered = callback;
+  };
   let stdout = "1:first match";
   context.executionPort = {
     run: async () => ({
@@ -209,7 +217,12 @@ test("Bash search does not create file evidence and cat does not suppress a subs
   assert.equal(context.readFileState?.size, 0);
   stdout = content;
   await bash.handler({ command: "cat sample.txt" }, context);
-  assert.equal(diskReads, 2);
+  assert.equal(context.readFileState?.size, 0);
+  delivered?.("only a persisted output preview");
+  assert.equal(context.readFileState?.size, 0);
+  await bash.handler({ command: "cat sample.txt" }, context);
+  delivered?.(content);
+  assert.equal(diskReads, 3);
   assert.equal([...context.readFileState!.values()][0]?.sourceTool, "Bash");
   assert.deepEqual(
     buildPostCompactReadStateReminderEntries({ readFileState: context.readFileState }),
@@ -319,4 +332,48 @@ test("Read invalid inputs preserve preflight failure and media-only output", asy
   assert.ok(Array.isArray(content));
   assert.equal(content.length, 1);
   assert.equal(content[0]?.type, "image");
+});
+
+test("Bash registers a short cat only after delivery and skips a serialized artifact preview", async () => {
+  for (const long of [true, false]) {
+    const body = long ? "x".repeat(20000) + "\nMIDDLE_RULE\n" + "y".repeat(20000) : "MIDDLE_RULE";
+    const f = recoveryFile(body);
+    const registry = createToolRegistry();
+    registry.register(createBashToolEntry());
+    const state = new Map();
+    let saved = "";
+    const executor = createToolExecutor({
+      registry,
+      permissionService: new PermissionService(),
+      sessionId: "fixture" as never,
+      getMode: () => "yolo",
+      getWorkingDirectory: () => f.root,
+      getWorkspaceRoot: () => f.root,
+      emitEvent: async () => {},
+      fileSystemPort: f.port,
+      readFileState: state,
+      artifactStore: {
+        writeToolResultArtifact: async ({ content }: { content: string }) => {
+          saved = content;
+          return { uri: "artifact:fixture", path: "fixture-output.txt" };
+        },
+      } as never,
+      executionPort: {
+        run: async () => ({
+          ...executionResult(),
+          stdout: { text: body, bytes: body.length, truncated: false },
+        }),
+      } as ExecutionPort,
+    });
+    const result = await executor.execute({
+      id: "file-cat",
+      name: "Bash",
+      input: { command: "cat source.ts" },
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.serialization?.truncated, long);
+    assert.equal(saved.includes("MIDDLE_RULE"), long);
+    assert.equal(String(result.modelContent).includes("MIDDLE_RULE"), !long);
+    assert.equal(state.size, long ? 0 : 1);
+  }
 });

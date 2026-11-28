@@ -100,7 +100,8 @@ async function backfillReadFileStateFromBash(input: BashReadFileStateEffectsInpu
   if (input.output.stdoutTruncated === true) return;
   const fileSystemPort = input.context.fileSystemPort;
   const readFileState = input.context.readFileState;
-  if (!fileSystemPort || !readFileState) return;
+  const onDelivery = input.context.onBashContentDelivery;
+  if (!fileSystemPort || !readFileState || !onDelivery) return;
 
   // 搜索命中不是正文读取，不能让磁盘补读为模型建立整文件观察。
   const sources = collectBashReadFileSources(input.command);
@@ -161,10 +162,22 @@ async function backfillReadFileStateFromBash(input: BashReadFileStateEffectsInpu
           ),
           sizeBytes: read.revision?.sizeBytes ?? stat.revision?.sizeBytes ?? stat.sizeBytes,
         };
-        readFileState.set(
-          createReadFileStateKey(resolvedPath, selected.offset ?? 1, selected.limit),
-          entry,
-        );
+        // 执行输出可能在序列化或 Hook 阶段转为预览。只有最终交付的行能作为读证据。
+        onDelivery((text) => {
+          if (
+            input.context.abortSignal.aborted ||
+            findLatestReadFileState(readFileState, resolvedPath)
+          )
+            return;
+          const rendered = normalizeLineEndings(text);
+          const lines = source.numbered ? rendered.replace(/^ *\d+\t/gmu, "") : rendered;
+          if (!selectedLines || !("\n" + lines + "\n").includes("\n" + selectedLines + "\n"))
+            return;
+          readFileState.set(
+            createReadFileStateKey(resolvedPath, selected.offset ?? 1, selected.limit),
+            entry,
+          );
+        });
       } catch {
         // Bash 已经返回，read-state 回填失败不能改变 Bash 结果。
       }

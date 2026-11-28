@@ -20,31 +20,57 @@ export function buildPostCompactReadStateReminderEntries(input: {
   maxTotalApproxTokens?: number;
   preservedEntries?: readonly RuntimeMessageEntry[];
   readFileState?: ReadFileStateMap;
+  workspaceKey?: string;
+  members?: { workspaceKey: string; memberId: string; reads: ReadFileStateMap }[];
 }): RuntimeMessageEntry[] {
-  if (!input.readFileState?.size) return [];
+  if (!input.readFileState?.size && !input.members?.some((member) => member.reads.size)) return [];
 
   const maxFiles = input.maxFiles ?? 5;
   const maxFileApproxTokens = input.maxFileApproxTokens ?? 5_000;
   const maxTotalApproxTokens = input.maxTotalApproxTokens ?? 50_000;
   const selected: RuntimeMessageEntry[] = [];
   let totalApproxTokens = 0;
-  const preserved = collectVisibleReadRanges(input.preservedEntries ?? []);
-  const byPath = new Map<string, ReadFileStateEntry[]>();
-  const candidates = Array.from(input.readFileState.values()).sort(
-    (left, right) => right.readAt.getTime() - left.readAt.getTime(),
-  );
-
-  for (const entry of candidates) {
+  const scopes = [
+    { workspaceKey: input.workspaceKey, reads: input.readFileState, memberId: undefined },
+    ...(input.members ?? []),
+  ];
+  const candidates = scopes
+    .flatMap((scope) => Array.from(scope.reads?.values() ?? [], (entry) => ({ entry, scope })))
+    .sort((a, b) => b.entry.readAt.getTime() - a.entry.readAt.getTime());
+  const groups = new Map<
+    string,
+    { scope: (typeof scopes)[number]; path: string; group: ReadFileStateEntry[] }
+  >();
+  for (const { scope, entry } of candidates) {
     const path = normalizeToolPathForComparison(entry.path);
-    const group = byPath.get(path);
-    if (!group) byPath.set(path, [entry]);
-    else if (entry.revisionId && group[0]!.revisionId === entry.revisionId) group.push(entry);
+    const key = JSON.stringify([scope.workspaceKey, path]);
+    const existing = groups.get(key);
+    if (!existing) groups.set(key, { scope, path, group: [entry] });
+    else if (entry.revisionId && existing.group[0]!.revisionId === entry.revisionId)
+      existing.group.push(entry);
   }
-  for (const [path, group] of byPath) {
+  const coverageByScope = new Map<
+    string | undefined,
+    ReturnType<typeof collectVisibleReadRanges>
+  >();
+  for (const { scope, path, group } of groups.values()) {
     if (selected.length >= maxFiles || totalApproxTokens >= maxTotalApproxTokens) break;
     const first = group[0]!;
     if (first.path.replaceAll("\\", "/").includes("/.git/")) continue;
     const allowance = Math.min(maxFileApproxTokens, maxTotalApproxTokens - totalApproxTokens);
+    let preserved = coverageByScope.get(scope.workspaceKey);
+    if (!preserved) {
+      preserved = collectVisibleReadRanges(
+        input.preservedEntries ?? [],
+        scope.workspaceKey,
+        !scope.memberId,
+      );
+      coverageByScope.set(scope.workspaceKey, preserved);
+    }
+    // 两个成员可有完全相同的绝对路径。引用保留可用于下一次 Read 的成员选择器。
+    const displayPath = scope.memberId
+      ? first.path + " (projectMemberId=" + JSON.stringify(scope.memberId) + ")"
+      : first.path;
     const paragraphs: string[] = [];
     const referenced: ReadRange[] = [];
     let bodyTokens = 0;
@@ -59,7 +85,7 @@ export function buildPostCompactReadStateReminderEntries(input: {
       const missing = uncoveredReadRanges(entry, preserved);
       if (!missing.length) continue;
       const body = missing
-        .map((range) => formatReadStateProjection(entry.path, range))
+        .map((range) => formatReadStateProjection(displayPath, range))
         .join("\n\n");
       const cost = estimateReminderTokens(body);
       if (bodyTokens + cost > allowance) {
@@ -71,7 +97,7 @@ export function buildPostCompactReadStateReminderEntries(input: {
       if (entry.revisionId) addVisibleReadRanges(preserved, path, entry.revisionId, missing);
     }
     if (referenced.length) {
-      const reference = formatCompactFileReference(first.path, referenced);
+      const reference = formatCompactFileReference(displayPath, referenced);
       if (bodyTokens + estimateReminderTokens(reference) <= allowance) paragraphs.push(reference);
     }
     if (!paragraphs.length) continue;
@@ -89,11 +115,14 @@ export function markFoldedReadRangesForReplay(
   previousEntries: readonly RuntimeMessageEntry[],
   foldedEntries: readonly RuntimeMessageEntry[],
   clearedToolCallIds: { has(id: string): boolean },
+  workspaceKey?: string,
+  includeLegacy = true,
 ): void {
   if (!readFileState.size) return;
   const affected = new Set<string>();
   for (const entry of previousEntries) {
     if (entry.kind === "attachment" || !entry.readFile) continue;
+    if (!matchesReadScope(entry.readFile.workspaceKey, workspaceKey, includeLegacy)) continue;
     if (entry.message.toolCallId && clearedToolCallIds.has(entry.message.toolCallId)) {
       affected.add(coverageKey(entry.readFile.path, entry.readFile.revisionId));
     }
@@ -108,15 +137,25 @@ export function markFoldedReadRangesForReplay(
     )
       continue;
     // 折叠前后内容可见性变了，沿用已读版本只用于校验，显式 Read 需要重新给出正文。
-    visible ??= collectVisibleReadRanges(foldedEntries);
+    visible ??= collectVisibleReadRanges(foldedEntries, workspaceKey, includeLegacy);
     if (uncoveredReadRanges(entry, visible).length > 0) {
       readFileState.set(key, { ...entry, needsContentReplay: true });
     }
   }
 }
 
+function matchesReadScope(
+  source: string | undefined,
+  scope: string | undefined,
+  includeLegacy: boolean,
+): boolean {
+  return scope === undefined || source === scope || (source === undefined && includeLegacy);
+}
+
 function collectVisibleReadRanges(
   entries: readonly RuntimeMessageEntry[],
+  workspaceKey?: string,
+  includeLegacy = true,
 ): Map<string, ReadRange[]> {
   const ranges = new Map<string, ReadRange[]>();
   const readCalls = new Set<string>();
@@ -133,6 +172,7 @@ function collectVisibleReadRanges(
       !message.toolCallId ||
       !readCalls.has(message.toolCallId) ||
       !entry.readFile ||
+      !matchesReadScope(entry.readFile.workspaceKey, workspaceKey, includeLegacy) ||
       typeof message.content !== "string"
     ) {
       continue;

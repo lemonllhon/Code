@@ -16,8 +16,9 @@ export function renderUnavailableArchive(content: string): string {
 }
 
 /** Verify usage against the exact archive presentation in the provider projection. */
-export function createArchiveUsageProjection() {
-  let hash: ReturnType<typeof createHash> | undefined;
+export function createArchiveUsageProjection(prefixKey?: string) {
+  // 版本标识来自当前物理请求，指令替换或撤销会使旧 usage 失效。
+  let hash = prefixKey ? createHash("sha256").update(prefixKey) : undefined;
   let signature: string | undefined;
   const currentSignature = () => (signature ??= hash?.copy().digest("hex"));
   return {
@@ -37,7 +38,11 @@ export function createArchiveUsageProjection() {
         );
         signature = undefined;
       }
-      if (entry.message.role !== "assistant" || !entry.tokens || !entry.archiveUsageSignature)
+      if (
+        entry.message.role !== "assistant" ||
+        !entry.tokens ||
+        (!entry.archiveUsageSignature && !prefixKey)
+      )
         return entry;
       return entry.archiveUsageSignature === currentSignature()
         ? entry

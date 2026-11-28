@@ -95,12 +95,16 @@ export async function microcompactIfNeeded(
   assertTurnRequestBranch(this, context.turnRequestState);
   // 已落盘的同分支边界在普通 Stop 时也需提交，否则冷热恢复会得到不同工作集。
   const recordableEntries = filterOutputTokenContinuationEntries(result.entries);
-  markFoldedReadRangesForReplay(
-    this.readFileState,
-    context.turnRequestState.entries,
-    recordableEntries,
-    new Set(payload.clearedToolCallIds),
-  );
+  const cleared = new Set(payload.clearedToolCallIds);
+  for (const [key, state] of this.workspaceReadStates)
+    markFoldedReadRangesForReplay(
+      state,
+      context.turnRequestState.entries,
+      recordableEntries,
+      cleared,
+      key,
+      state === this.readFileState,
+    );
   this.messageHistory.replaceMessages(
     preserveCanonicalContextPrefix(
       this.messageHistory.borrowReadOnlyRuntimeEntries(),

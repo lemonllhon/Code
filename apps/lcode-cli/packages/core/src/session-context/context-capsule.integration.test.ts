@@ -269,3 +269,35 @@ test("cold history restores canonical text while saved capsule reuse revalidates
   assert.equal(stale.status, "failed");
   assert.doesNotMatch(stale.content, /stable source decision/u);
 });
+
+test("small handoff budgets bound the actual lite, fallback and saved capsule returns", async () => {
+  const h = harness();
+  const run = async (input: Record<string, unknown>, maxTokens: number) => {
+    const output = (await readSessionContextToolEntry.handler(
+      {
+        sessionId: "sess_source",
+        query: "decision",
+        strategy: "handoff",
+        maxTokens,
+        ...input,
+      },
+      h.context,
+    )) as import("@lcode/contracts").ReadSessionContextOutput;
+    const visible = String(readSessionContextToolEntry.formatModelContent!(output));
+    assert.equal(output.status, "success");
+    assert.ok(visible.length <= maxTokens * 4);
+    if (output.capsuleId) assert.ok(visible.includes("#" + output.capsuleId));
+    return output;
+  };
+  h.context.model = {
+    optionSpecs: { reasoningLevel: { values: ["low"] }, maxOutputTokens: { max: 5000 } },
+    generateText: async () => ({ text: "Decision ".repeat(800) }),
+  } as Model;
+  const generated = await run({ persistCapsule: true }, 1000);
+  assert.equal(generated.source, "lite");
+  assert.equal((await run({ capsuleId: generated.capsuleId }, 64)).source, "capsule");
+  h.context.model.generateText = async () => {
+    throw new Error("fixture");
+  };
+  assert.equal((await run({}, 64)).source, "fallback");
+});

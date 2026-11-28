@@ -171,6 +171,7 @@ export class AgentRuntime {
   private sessionModelSelection: ModelSelection | undefined;
   private messageHistory: MessageHistory;
   private readFileState: ReadFileStateMap;
+  private workspaceReadStates = new Map<string, ReadFileStateMap>();
   private cachedTools: ModelToolContract[] | null = null;
   private contextBuilder: ContextBuilder | null = null;
   private contextInitialized = false;
@@ -347,6 +348,10 @@ export class AgentRuntime {
     this.modelCatalogPort = deps.modelCatalogPort;
     this.registry = deps.toolRegistry ?? createToolRegistry();
     this.workspaceRoot = this.workingDirectory;
+    this.workspaceReadStates.set(
+      config.workspaceIdentity?.trim() || this.workspaceRoot,
+      this.readFileState,
+    );
     const tooling = initializeRuntimeTooling(runtime, deps, sessionId);
     this.hookRunner = tooling.hookRunner;
     this.workspaceHookAdmission = deps.workspaceHookAdmission;

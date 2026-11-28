@@ -12,6 +12,9 @@ export interface PersistedReadFileStateMetadata {
   content: string;
   offset?: number;
   limit?: number;
+  workspaceKey?: string;
+  needsContentReplay?: boolean;
+  contentToolCallId?: string;
   isPartialView: boolean;
   readAtMs: number;
   revisionId: string;
@@ -77,6 +80,10 @@ export function createReadFileStateMetadataFromEntry(input: {
     content: entry.content,
     ...(entry.offset === undefined ? {} : { offset: entry.offset }),
     ...(entry.limit === undefined ? {} : { limit: entry.limit }),
+    ...(entry.contentToolCallId ? { contentToolCallId: entry.contentToolCallId } : {}),
+    ...(entry.needsContentReplay === undefined
+      ? {}
+      : { needsContentReplay: entry.needsContentReplay }),
     isPartialView: entry.isPartialView,
     readAtMs: input.completedAt.getTime(),
     revisionId: entry.revisionId,
@@ -121,6 +128,9 @@ export function parseReadFileStateMetadata(
   return {
     schemaVersion: READ_FILE_STATE_METADATA_SCHEMA_VERSION,
     tool,
+    workspaceKey: stringField(readState, "workspaceKey"),
+    contentToolCallId: stringField(readState, "contentToolCallId"),
+    needsContentReplay: booleanField(readState, "needsContentReplay"),
     path,
     content,
     ...(offset === undefined ? {} : { offset }),

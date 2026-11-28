@@ -93,15 +93,7 @@ export function collectContextSourceStatistics(
       if (sections.length === 0) sourceCharacters.prefix_unattributed += entryTextLength(entry);
       continue;
     }
-    let category: SourceName;
-    if (entry.metadata?.compactProvenance === "summary") category = "compact_summary";
-    else if (entry.metadata?.compactProvenance === "preserved_tail") category = "preserved_tail";
-    else if (source === "memory_recall") category = "project_memory_recall";
-    else if (source === "session_recall") category = "history_recall";
-    else if (entry.kind === "attachment") category = "other_attachment";
-    else if (entry.message.role === "tool") category = toolCategory(entry.message.toolName);
-    else category = "conversation";
-    sourceCharacters[category] += entryTextLength(entry);
+    sourceCharacters[entryCategory(entry)] += entryTextLength(entry);
     if (entry.kind !== "attachment" && Array.isArray(entry.message.content)) {
       for (const block of entry.message.content)
         if (block.type === "reasoning") sourceCharacters.reasoning += block.text.length;
@@ -158,6 +150,31 @@ export function collectContextSourceStatistics(
     structuralEstimateTruncated,
     projectionBoundary: "before_provider_merge" as const,
   };
+}
+
+function entryCategory(entry: RuntimeMessageEntry): SourceName {
+  const source = entry.metadata?.source;
+  if (source === "context_prefix" || source === "skills_listing") return "prefix_unattributed";
+  if (entry.metadata?.compactProvenance === "summary") return "compact_summary";
+  if (entry.metadata?.compactProvenance === "preserved_tail") return "preserved_tail";
+  if (source === "memory_recall") return "project_memory_recall";
+  if (source === "session_recall") return "history_recall";
+  if (entry.kind === "attachment") return "other_attachment";
+  return entry.message.role === "tool" ? toolCategory(entry.message.toolName) : "conversation";
+}
+
+/** Read 预算沿用同一来源分类，跳过其他工具参数与结构化内容的遍历。 */
+export function readOutputCharacters(entries: readonly RuntimeMessageEntry[]): number {
+  let total = 0;
+  for (const entry of entries) {
+    if (
+      entry.kind !== "attachment" &&
+      entry.message.toolName === "Read" &&
+      entryCategory(entry) === "read_output"
+    )
+      total += entryTextLength(entry);
+  }
+  return total;
 }
 
 function toolCategory(name: string | undefined): SourceName {

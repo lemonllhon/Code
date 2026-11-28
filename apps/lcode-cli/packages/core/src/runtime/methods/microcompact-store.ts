@@ -96,6 +96,7 @@ export async function restoreStoredMicrocompact(
         runtime.getTools(model).some((tool) => tool.name === READ_SESSION_CONTEXT_TOOL_NAME),
       sessionId: runtime.sessionId,
       readFileState: runtime.readFileState,
+      workspaceReadStates: runtime.workspaceReadStates,
     });
     if (next !== entries) runtime.messageHistory.replaceMessages(next);
   } catch {

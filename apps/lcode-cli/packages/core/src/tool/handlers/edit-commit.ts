@@ -133,6 +133,7 @@ function updateReadFileStateAfterEdit(
   revision: FileSystemReadTextResult["revision"] | undefined,
 ): ReadFileStateEntry | undefined {
   if (!readFileState) return undefined;
+  const previous = findLatestReadFileState(readFileState, filePath);
   const entry: ReadFileStateEntry = {
     path: filePath,
     content,
@@ -141,7 +142,14 @@ function updateReadFileStateAfterEdit(
     isPartialView: false,
     readAt: new Date(),
     // Edit 只向模型回传提交结果；压缩前的正文仍需由下一次 Read 返回。
-    needsContentReplay: findLatestReadFileState(readFileState, filePath)?.needsContentReplay,
+    contentToolCallId: previous?.contentToolCallId,
+    needsContentReplay:
+      !previous ||
+      previous.needsContentReplay ||
+      previous.isPartialView ||
+      previous.sourceTool === "Bash" ||
+      previous.limit !== undefined ||
+      (previous.offset ?? 1) > 1,
     sourceTool: "Edit",
     revisionId: revision?.id,
     mtimeMs: normalizeReadFileStateMtimeMs(revision?.mtimeMs),

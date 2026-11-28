@@ -141,6 +141,7 @@ export interface ToolExecutionContext {
   modelCatalogPort?: ModelCatalogPort;
   runtimeTaskRegistry?: RuntimeTaskRegistry;
   readFileState?: ReadFileStateMap;
+  onBashContentDelivery?: (commit: (text: string) => void) => void;
   recordReadFileStateMetadata?: (metadata: PersistedReadFileStateMetadata) => void;
   /** 只记录当前已授权工具撤销的读取证据，随原失败结果持久化。 */
   recordReadFileStateInvalidation?: (metadata: PersistedReadFileStateInvalidation) => void;
@@ -186,7 +187,7 @@ export interface ReadFileStateEntry {
   limit?: number;
   isPartialView: boolean;
   readAt: Date;
-  needsContentReplay?: true;
+  needsContentReplay?: boolean;
   contentToolCallId?: string;
   sourceTool?: "Read" | "Write" | "Edit" | "Bash";
   revisionId?: string;

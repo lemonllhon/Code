@@ -6,7 +6,12 @@ import {
   type SessionInfo,
 } from "@lcode/contracts";
 import { activeSessionMessagesForSession } from "./active-session-messages.js";
-import { dedupeParts, formatPartForContext } from "./parts.js";
+import {
+  dedupeParts,
+  formatPartForContext,
+  queryExcerpt,
+  TEXT_PART_PREVIEW_CHARS,
+} from "./parts.js";
 import { truncateText } from "./utils.js";
 export {
   buildReferencedSessionContextReminderBody,
@@ -45,6 +50,7 @@ export interface TranscriptChunk {
 }
 
 interface MessageSnippet {
+  previewTruncated: boolean;
   index: number;
   role: "user" | "assistant";
   content: string;
@@ -63,24 +69,26 @@ export function buildSessionContextMaterial(input: {
   const outputCharBudget = clampOutputCharBudget(input.outputCharBudget);
   const activeMessages = activeSessionMessagesForSession(input.messages, input.session);
   const snippets = activeMessages
-    .map((message, index) => formatMessageSnippet(message, index))
+    .map((message, index) =>
+      formatMessageSnippet(message, index, input.strategy === "relevant" ? input.query : ""),
+    )
     .filter((snippet): snippet is MessageSnippet => snippet !== null);
   const scoredSnippets = scoreSnippets(snippets, input.query);
   const allContent = formatSessionTranscript(input.session, scoredSnippets, {
-    budgetChars: Number.POSITIVE_INFINITY,
-    heading: "Cleaned transcript",
     query: input.query,
     strategy: input.strategy,
   });
   const chunks = buildTranscriptChunks(scoredSnippets);
   const selectedChunks = selectChunks(chunks, input.strategy);
-  const selectedSnippets = selectSnippets(scoredSnippets, input.strategy, outputCharBudget);
-  const localContent = formatSessionTranscript(input.session, selectedSnippets, {
-    budgetChars: outputCharBudget,
-    heading: localHeading(input.strategy),
-    query: input.query,
-    strategy: input.strategy,
-  });
+  const { selected: selectedSnippets, clipped } = selectSnippets(
+    scoredSnippets,
+    input.strategy,
+    outputCharBudget,
+    input.query,
+  );
+  const localContent = selectedSnippets.length
+    ? selectedSnippets.map((snippet) => snippet.content).join("\n\n---\n\n")
+    : truncateText("No transcript excerpt fits this query and budget.", outputCharBudget);
 
   return {
     allContent,
@@ -92,42 +100,15 @@ export function buildSessionContextMaterial(input: {
     references: selectedSnippets.flatMap((snippet) => snippet.references),
     selectedChunks,
     selectedMessageCount: selectedSnippets.length,
-    truncated:
-      selectedSnippets.length < scoredSnippets.length ||
-      allContent.length > localContent.length ||
-      allContent.length > outputCharBudget,
+    truncated: selectedSnippets.length < scoredSnippets.length || clipped,
   };
 }
 
 export function formatReadSessionContextModelContent(output: ReadSessionContextOutput): string {
-  // 精确分页已计入自己的标题和续读说明，避免外层再次追加正文。
   if (output.archivePage) return output.content;
-  if (output.status === "not_found") {
-    return `Session ${output.sessionId} was not found.`;
-  }
-  if (output.status === "failed") {
-    return [
-      `ReadSessionContext failed for ${output.sessionId}.`,
-      output.error ? `Error: ${output.error}` : undefined,
-      output.content,
-    ]
-      .filter(Boolean)
-      .join("\n");
-  }
-
-  return [
-    `ReadSessionContext returned ${output.source} context for ${output.sessionId}.`,
-    output.title ? `Title: ${output.title}` : undefined,
-    output.truncated ? "The returned context is truncated." : undefined,
-    output.sourceVersion ? `Source version: ${output.sourceVersion}` : undefined,
-    output.capsuleId
-      ? `Capsule reference (same target session only):\n#${output.capsuleId}`
-      : undefined,
-    "",
-    output.content,
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const budget = outputCharBudgetFromMaxTokens(output.maxTokens);
+  const prefix = sessionContextPrefix(budget, output, output.source, output.truncated);
+  return prefix + truncateText(output.content, budget - prefix.length);
 }
 
 export function formatLocalSessionNotFound(input: {
@@ -161,14 +142,30 @@ export function maxLiteChunks(): number {
   return MAX_LITE_CHUNKS;
 }
 
-function formatMessageSnippet(message: MessageWithParts, index: number): MessageSnippet | null {
-  if (message.info.role === "user" && message.info.visibility === "model-only") {
+function formatMessageSnippet(
+  message: MessageWithParts,
+  index: number,
+  query: string,
+): MessageSnippet | null {
+  if (
+    message.info.semantics?.transcriptVisibility === "hidden" ||
+    (message.info.role === "user" &&
+      (message.info.synthetic ||
+        message.info.source ||
+        message.info.visibility === "model-only" ||
+        (message.info.semantics && message.info.semantics.origin !== "real_user")))
+  ) {
     return null;
   }
 
-  const partTexts = dedupeParts(message.parts)
-    .map((part) => formatPartForContext(part))
-    .filter((text): text is string => Boolean(text?.trim()));
+  const partTexts: string[] = [];
+  let previewTruncated = false;
+  for (const part of dedupeParts(message.parts)) {
+    const text = formatPartForContext(part, message.info.role === "user", query);
+    if (!text?.trim()) continue;
+    partTexts.push(text);
+    if (part.type === "text" && part.text.length > TEXT_PART_PREVIEW_CHARS) previewTruncated = true;
+  }
   if (partTexts.length === 0) return null;
 
   const role = message.info.role;
@@ -183,6 +180,7 @@ function formatMessageSnippet(message: MessageWithParts, index: number): Message
     index,
     role,
     content,
+    previewTruncated,
     searchText: `${role}\n${body}`.toLowerCase(),
     score: 0,
     references: [
@@ -247,35 +245,31 @@ function selectSnippets(
   snippets: MessageSnippet[],
   strategy: ReadSessionContextInput["strategy"],
   budgetChars: number,
-): MessageSnippet[] {
-  if (snippets.length === 0) return [];
-  if (strategy === "handoff") {
-    return selectTailWithinBudget(snippets, budgetChars);
-  }
-
+  query: string,
+): { selected: MessageSnippet[]; clipped: boolean } {
   const positives = snippets.filter((snippet) => snippet.score >= 3);
-  const ranked = positives.length > 0 ? positives : snippets.slice(-12);
+  const ranked =
+    strategy === "handoff"
+      ? [...snippets].reverse()
+      : [...(positives.length ? positives : snippets.slice(-12))].sort(
+          (a, b) => b.score - a.score || b.index - a.index,
+        );
   const selected: MessageSnippet[] = [];
-  let usedChars = 0;
-  for (const snippet of [...ranked].sort((a, b) => b.score - a.score || b.index - a.index)) {
-    if (usedChars > budgetChars) break;
-    selected.push(snippet);
-    usedChars += snippet.content.length;
+  let remaining = budgetChars;
+  let clipped = false;
+  for (const snippet of ranked) {
+    if (selected.length) remaining -= "\n\n---\n\n".length;
+    // 先为高相关结果分配可交付的原文，再按时间排列，引用与实际返回的片段一致。
+    const split = snippet.content.indexOf("\n", snippet.content.indexOf("\n") + 1) + 1;
+    const heading = snippet.content.slice(0, split);
+    if (remaining <= heading.length) break;
+    const content =
+      heading + queryExcerpt(snippet.content.slice(split), remaining - heading.length, query);
+    clipped ||= snippet.previewTruncated || content.length !== snippet.content.length;
+    selected.push({ ...snippet, content });
+    remaining -= content.length;
   }
-
-  return selected.sort((a, b) => a.index - b.index);
-}
-
-function selectTailWithinBudget(snippets: MessageSnippet[], budgetChars: number): MessageSnippet[] {
-  const selected: MessageSnippet[] = [];
-  let usedChars = 0;
-  for (let index = snippets.length - 1; index >= 0; index--) {
-    const snippet = snippets[index]!;
-    if (selected.length > 0 && usedChars + snippet.content.length > budgetChars) break;
-    selected.push(snippet);
-    usedChars += snippet.content.length;
-  }
-  return selected.reverse();
+  return { selected: selected.sort((a, b) => a.index - b.index), clipped };
 }
 
 function buildTranscriptChunks(snippets: MessageSnippet[]): TranscriptChunk[] {
@@ -334,14 +328,12 @@ function formatSessionTranscript(
   session: SessionInfo,
   snippets: MessageSnippet[],
   options: {
-    budgetChars: number;
-    heading: string;
     query: string;
     strategy: ReadSessionContextInput["strategy"];
   },
 ): string {
   const header = [
-    `# ${options.heading}`,
+    "# Cleaned transcript",
     `Session: ${session.title} (${session.id})`,
     `Directory: ${session.directory}`,
     session.path ? `Path: ${session.path}` : undefined,
@@ -356,31 +348,28 @@ function formatSessionTranscript(
     return `${header}No readable transcript content was found in the target session.`;
   }
 
-  let remaining = Number.isFinite(options.budgetChars)
-    ? Math.max(0, options.budgetChars - header.length)
-    : Number.POSITIVE_INFINITY;
-  const body: string[] = [];
-  for (const snippet of snippets) {
-    const separator = body.length > 0 ? "\n\n---\n\n" : "";
-    const next = separator + snippet.content;
-    if (Number.isFinite(remaining) && next.length > remaining) {
-      if (remaining > 200) {
-        body.push(truncateText(next, remaining));
-      }
-      break;
-    }
-    body.push(next);
-    remaining -= next.length;
-  }
-
-  return `${header}${body.join("")}`;
+  return header + snippets.map((snippet) => snippet.content).join("\n\n---\n\n");
 }
 
-function localHeading(strategy: ReadSessionContextInput["strategy"]): string {
-  return strategy === "handoff" ? "Recent session handoff context" : "Relevant session context";
+/** 先给可操作的胶囊引用和裁剪提示留位，极小预算优先交付正文。 */
+export function sessionContextPrefix(
+  budget: number,
+  scope: { sessionId: string; capsuleId?: string; sourceVersion?: string },
+  source: string,
+  truncated: boolean,
+): string {
+  const capsule =
+    scope.capsuleId && scope.capsuleId.length + 2 <= budget ? "#" + scope.capsuleId + "\n" : "";
+  const available = (budget - capsule.length) / 3;
+  const version = scope.sourceVersion ? "\nSource version: " + scope.sourceVersion : "";
+  const detail = " from " + scope.sessionId + version;
+  const longestStatus = "[fallback, truncated]\n".length;
+  if (longestStatus > available) return capsule;
+  const label = source + (truncated ? ", truncated" : "");
+  return capsule + "[" + label + (longestStatus + detail.length <= available ? detail : "") + "]\n";
 }
 
 function clampOutputCharBudget(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) return DEFAULT_OUTPUT_CHAR_BUDGET;
-  return Math.max(4000, Math.min(MAX_OUTPUT_CHAR_BUDGET, Math.floor(value)));
+  return Math.max(0, Math.min(MAX_OUTPUT_CHAR_BUDGET, Math.floor(value)));
 }

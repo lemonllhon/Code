@@ -11,7 +11,7 @@ import { selectMemoryExcerpt } from "../memory/recall/excerpt.js";
 import { activeSessionMessagesForSession } from "./active-session-messages.js";
 import { truncateText } from "./utils.js";
 
-const SYSTEM_REMINDER_PATTERN = /<\/?system-reminder\b/iu;
+import { LEGACY_REMINDER_WRAPPER } from "./parts.js";
 
 export const SESSION_HISTORY_SEARCH_TASK_TYPES = [
   "interactive",
@@ -68,7 +68,7 @@ export function projectSessionHistorySearchText(input: {
         part.type !== "text" ||
         part.ignored === true ||
         part.synthetic === true ||
-        SYSTEM_REMINDER_PATTERN.test(part.text)
+        (role !== "user" && LEGACY_REMINDER_WRAPPER.test(part.text))
       ) {
         continue;
       }

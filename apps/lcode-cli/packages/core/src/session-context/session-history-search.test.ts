@@ -47,6 +47,7 @@ test("projection admits real and legacy user text while filtering non-searchable
       semantics: visibleSemantics("real_user", "user_prompt"),
     }),
     userMessage("legacy", "eligible legacy prompt"),
+    userMessage("literal", "<system-reminder>document literal protocol markup</system-reminder>"),
     userMessage("legacy-source", "legacy sourced secret", {
       source: "background_task",
     }),
@@ -108,6 +109,7 @@ test("projection admits real and legacy user text while filtering non-searchable
   });
 
   assert.equal(projection.activeMessageCount, messages.length);
+  assert.match(projection.searchText, /document literal protocol markup/u);
   assert.match(projection.searchText, /eligible real prompt/u);
   assert.match(projection.searchText, /eligible legacy prompt/u);
   assert.match(projection.searchText, /eligible assistant response/u);

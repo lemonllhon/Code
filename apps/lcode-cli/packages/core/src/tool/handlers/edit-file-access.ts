@@ -108,6 +108,7 @@ export function getEditableReadStateFailure(
   filePath: string,
   currentRead: FileSystemReadTextResult,
   readFileState: ReadFileStateMap | undefined,
+  editTarget?: string,
 ): ToolHandlerFailure | undefined {
   if (!readFileState) return undefined;
 
@@ -116,6 +117,6 @@ export function getEditableReadStateFailure(
     return editFailure(EditErrorCode.FILE_NOT_READ, EDIT_NOT_READ_MESSAGE);
   }
 
-  if (!hasReadStateChanged(lastRead, currentRead)) return undefined;
+  if (!hasReadStateChanged(lastRead, currentRead, editTarget)) return undefined;
   return editFailure(EditErrorCode.STALE_FILE, EDIT_STALE_MESSAGE);
 }

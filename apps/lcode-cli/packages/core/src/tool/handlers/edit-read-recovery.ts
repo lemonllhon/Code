@@ -51,7 +51,12 @@ export function recoverEditReadFailure<T extends ToolHandlerFailure & { failedEd
   const readInstruction =
     reason === "old_string_not_found"
       ? describeMismatchRead(edit.content, edit.replacements, failure.failedEditIndex ?? 0)
-      : `Next call Read for this same file_path with explicit offset ${Math.max(1, lastRead?.offset ?? 1)} and limit ${RECOVERY_READ_LINES}, or search for the affected symbol and Read its range.`;
+      : reason === "stale_read" &&
+          lastRead &&
+          !lastRead.revisionId &&
+          (edit.replacements.length > 1 || edit.replacements[0]?.replace_all)
+        ? "Read the complete file before retrying the batch or replace_all on this file system."
+        : `Next call Read for this same file_path with explicit offset ${Math.max(1, lastRead?.offset ?? 1)} and limit ${RECOVERY_READ_LINES}, or search for the affected symbol and Read its range.`;
   // additional_edits 共用一次原子提交，失败后仅重试其中一项会遗漏未提交的其他项。
   const batch = edit.replacements.length > 1;
   const writeOutcome = batch ? "The entire batch left the file unchanged." : "Nothing was written.";

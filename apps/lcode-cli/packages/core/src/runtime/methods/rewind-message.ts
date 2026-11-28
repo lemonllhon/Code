@@ -702,6 +702,10 @@ async function rebuildConversationDerivedState(
   await hydrateReadFileStateFromSession({
     messages: options.persistedMessages,
     readFileState: this.readFileState,
+    workspaceReadStates: this.workspaceReadStates,
+    hasProjectRouting: Boolean(
+      this.projectContextForTools || this.inheritedProjectContext || this.resumeProjectContext,
+    ),
     workspaceIdentity: this.config.workspaceIdentity?.toString(),
     workingDirectory: this.workingDirectory,
     workspaceRoot: this.workspaceRoot,

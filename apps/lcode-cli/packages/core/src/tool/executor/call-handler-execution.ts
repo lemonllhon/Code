@@ -214,6 +214,11 @@ export async function executeAdmittedToolHandler(
       },
     });
 
+    let bashReadCandidates: Array<(text: string) => void> | undefined;
+    if (canonicalToolCall.name === "Bash")
+      context.onBashContentDelivery = (commit) => {
+        (bashReadCandidates ??= []).push(commit);
+      };
     const output = await executeWithTimeout(
       async (input, context) => {
         handlerStarted = true;
@@ -371,6 +376,14 @@ export async function executeAdmittedToolHandler(
         new Error(outputError.message),
       );
     else telemetry?.finishCompleted();
+    if (
+      bashReadCandidates &&
+      !outputError &&
+      !serialization.truncated &&
+      typeof finalModelContent === "string"
+    ) {
+      for (const commit of bashReadCandidates) commit(finalModelContent);
+    }
     return result;
   } catch (error) {
     return finishHandlerFailure({

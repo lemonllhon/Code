@@ -2,10 +2,12 @@ import type { MessageId, MessagePart, MessageWithParts, ToolPart } from "@lcode/
 import {
   parseReadFileStateMetadata,
   type PersistedReadFileStateTool,
+  type PersistedReadFileStateMetadata,
 } from "../tool/read-file-state-metadata.js";
 import {
   createReadFileStateKey,
   invalidateReadFileState,
+  workspaceReadState,
   normalizeReadFileStateMtimeMs,
   READ_FILE_UNCHANGED_STUB,
 } from "../tool/read-file-state.js";
@@ -36,8 +38,15 @@ export async function hydrateReadFileStateFromSession(input: {
   workingDirectory: string;
   workspaceRoot: string;
   workspaceIdentity?: string;
+  workspaceReadStates?: Map<string, ReadFileStateMap>;
+  hasProjectRouting?: boolean;
 }): Promise<ReadFileStateHydrationResult> {
+  const primary = input.workspaceIdentity?.trim() || input.workspaceRoot;
+  const states = input.workspaceReadStates ?? new Map<string, ReadFileStateMap>();
+  for (const state of states.values()) state.clear();
+  states.clear();
   input.readFileState.clear();
+  states.set(primary, input.readFileState);
   const activeMessages = activeSessionMessages(input.messages, {
     branchCutAfterMessageId: input.branchCutAfterMessageId,
     includeCompactPreservedSegment: false,
@@ -52,37 +61,45 @@ export async function hydrateReadFileStateFromSession(input: {
     skippedUnreadableEditCount: 0,
   };
 
+  let legacyProjectTurn = false;
   for (const message of activeMessages) {
-    if (message.info.role !== "assistant") continue;
+    if (message.info.role === "user") {
+      const intent = asRecord(message.info.metadata?.conversationInputIntent);
+      if (!message.info.synthetic) legacyProjectTurn = Boolean(intent?.projectContext);
+      continue;
+    }
 
     for (const part of dedupeParts(message.parts)) {
       if (part.type === "tool" && part.tool === "Edit" && part.state.status === "error") {
         // 失败后撤销的缓存必须按分支顺序重放，不能在 resume 时复活此前成功 Read 的旧授权。
         const invalidation = parseReadFileStateInvalidation(part.state.metadata);
-        if (
-          invalidation?.workspaceKey === (input.workspaceIdentity?.trim() || input.workspaceRoot)
-        ) {
-          invalidateReadFileState(input.readFileState, invalidation.path);
-        }
+        if (invalidation)
+          invalidateReadFileState(states.get(invalidation.workspaceKey), invalidation.path);
       }
       if (!isCompletedToolPart(part)) continue;
-
-      if (part.tool === "Read") {
-        const restored = restoreReadToolState(input, part, result);
-        if (restored) result.restoredCount++;
+      if (part.tool === "Read" && !isHistoricalFullReadWindow(asRecord(part.state.input) ?? {})) {
+        // 范围观察只在原运行时有效，重开后由下次显式 Read 核实。
+        result.skippedRangeReadCount++;
         continue;
       }
-
-      if (part.tool === "Write") {
-        const restored = restoreMetadataToolState(input.readFileState, part, "Write");
-        if (restored) result.restoredCount++;
+      const metadata = parseReadFileStateMetadata(part.state.metadata);
+      if (!metadata || metadata.tool !== part.tool) continue;
+      const key = metadata.workspaceKey;
+      // 旧路由记录没有稳定来源，不能把成员证据写到当前主工作区。
+      if (
+        !key &&
+        (input.hasProjectRouting ||
+          legacyProjectTurn ||
+          asRecord(part.state.input)?.projectMemberId)
+      )
         continue;
-      }
+      if (key && key !== primary && !input.workspaceReadStates) continue;
+      const readFileState = key ? workspaceReadState(states, key) : input.readFileState;
 
-      if (part.tool === "Edit") {
-        const restored = restoreMetadataToolState(input.readFileState, part, "Edit");
-        if (restored) result.restoredCount++;
-      }
+      if (!isHistoricalFullReadWindow(metadata)) continue;
+      if (part.tool === "Read") restoreReadToolState(readFileState, part, metadata);
+      else restoreMetadataToolState(readFileState, metadata);
+      result.restoredCount++;
     }
   }
 
@@ -90,27 +107,11 @@ export async function hydrateReadFileStateFromSession(input: {
 }
 
 function restoreReadToolState(
-  input: {
-    readFileState: ReadFileStateMap;
-  },
+  readFileState: ReadFileStateMap,
   part: CompletedToolPart,
-  result: ReadFileStateHydrationResult,
-): boolean {
-  const toolInput = asRecord(part.state.input);
-  if (!toolInput) return false;
-  if (!isHistoricalFullReadWindow(toolInput as HistoricalReadWindow)) {
-    // 真正的 range Read 只在同一 runtime 内作为最新水位，跨 resume 不恢复。
-    result.skippedRangeReadCount++;
-    return false;
-  }
-
-  const metadata = parseReadFileStateMetadata(part.state.metadata);
-  if (!metadata) return false;
-  if (metadata.tool !== "Read") return false;
-  if (!isHistoricalFullReadWindow(metadata)) {
-    return false;
-  }
-  setFullReadState(input.readFileState, metadata.path, metadata.content, {
+  metadata: PersistedReadFileStateMetadata,
+): void {
+  setFullReadState(readFileState, metadata.path, metadata.content, {
     // resume 不再从 provider-visible cat-n 文本恢复 Read 状态；只有带
     // mtimeMs/revisionId/sizeBytes 的结构化 metadata 才能支撑后续 stale guard。
     isPartialView: metadata.isPartialView,
@@ -121,22 +122,15 @@ function restoreReadToolState(
     sourceTool: metadata.tool,
     // file_unchanged 沿用上次产生正文的调用身份。
     contentToolCallId: part.state.output.startsWith(READ_FILE_UNCHANGED_STUB)
-      ? input.readFileState.get(createReadFileStateKey(metadata.path, 1, undefined))
-          ?.contentToolCallId
+      ? readFileState.get(createReadFileStateKey(metadata.path, 1, undefined))?.contentToolCallId
       : part.callID,
   });
-  return true;
 }
 
 function restoreMetadataToolState(
   readFileState: ReadFileStateMap,
-  part: CompletedToolPart,
-  expectedTool: PersistedReadFileStateTool,
-): boolean {
-  const metadata = parseReadFileStateMetadata(part.state.metadata);
-  if (!metadata || metadata.tool !== expectedTool) return false;
-  if (!isHistoricalFullReadWindow(metadata)) return false;
-
+  metadata: PersistedReadFileStateMetadata,
+): void {
   // Write/Edit 的历史 tool part 不能在 resume 时读取当前磁盘来“补全”状态；
   // 外部手动保存会被误认证为 agent 已读。这里只恢复成功时持久化的完整快照。
   setFullReadState(readFileState, metadata.path, metadata.content, {
@@ -146,8 +140,10 @@ function restoreMetadataToolState(
     revisionId: metadata.revisionId,
     sizeBytes: metadata.sizeBytes,
     sourceTool: metadata.tool,
+    // 旧 Edit 收据缺少可见范围，只恢复写前版本，显式 Read 重新交付正文。
+    needsContentReplay: metadata.needsContentReplay ?? metadata.tool === "Edit",
+    contentToolCallId: metadata.contentToolCallId,
   });
-  return true;
 }
 
 function setFullReadState(
@@ -162,6 +158,7 @@ function setFullReadState(
     sizeBytes?: number;
     sourceTool?: PersistedReadFileStateTool;
     contentToolCallId?: string;
+    needsContentReplay?: boolean;
   },
 ): void {
   readFileState.set(createReadFileStateKey(filePath, 1, undefined), {
@@ -172,6 +169,7 @@ function setFullReadState(
     isPartialView: metadata.isPartialView ?? false,
     readAt: metadata.readAt,
     sourceTool: metadata.sourceTool,
+    needsContentReplay: metadata.needsContentReplay,
     ...(metadata.contentToolCallId ? { contentToolCallId: metadata.contentToolCallId } : {}),
     revisionId: metadata.revisionId,
     mtimeMs: metadata.mtimeMs,

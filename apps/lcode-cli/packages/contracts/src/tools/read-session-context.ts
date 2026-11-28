@@ -130,6 +130,7 @@ export const ReadSessionContextOutputSchema = z
     query: z.string(),
     source: z.enum(["lite", "local", "fallback", "none", "capsule"]),
     content: z.string(),
+    maxTokens: z.number().int().positive().optional(),
     archivePage: z.literal(true).optional(),
     messageCount: z.number().int().nonnegative(),
     selectedMessageCount: z.number().int().nonnegative().optional(),

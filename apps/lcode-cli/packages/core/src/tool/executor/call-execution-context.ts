@@ -38,6 +38,8 @@ export function createToolExecutionContext(input: {
   const embeddedSearchDecision = resolveEmbeddedSearchBranchCapability({
     bashAvailable: deps.registry.has("Bash"),
   });
+  const workspaceRoot = deps.getWorkspaceRoot();
+  const workspaceKey = deps.workspaceIdentity?.trim() || workspaceRoot;
   return {
     readBudget: options?.readBudget,
     capabilityDiscovery: options?.capabilityRequest?.discovery,
@@ -104,13 +106,14 @@ export function createToolExecutionContext(input: {
             : deps.workspaceIdentity,
       };
     },
-    recordReadFileStateMetadata,
+    recordReadFileStateMetadata: (metadata) =>
+      recordReadFileStateMetadata?.({ ...metadata, workspaceKey }),
     recordReadFileStateInvalidation,
     recordSkillTelemetryMetadata,
     bashShellSelection,
     setWorkingDirectory: deps.setWorkingDirectory,
     workingDirectory: deps.getWorkingDirectory(),
-    workspaceRoot: deps.getWorkspaceRoot(),
+    workspaceRoot,
     workspaceIdentity: deps.workspaceIdentity,
     remoteSessionId: deps.remoteSessionId,
     clientMode: deps.clientMode,

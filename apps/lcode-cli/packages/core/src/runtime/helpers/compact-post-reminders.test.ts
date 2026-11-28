@@ -128,3 +128,38 @@ test("folded Read ranges keep their edit version but require replay of missing c
   assert.equal(entries.get("another-revision")?.needsContentReplay, undefined);
   assert.equal(entries.get("still-visible")?.needsContentReplay, undefined);
 });
+
+test("same path and revision on another member cannot stand in for a folded Read", () => {
+  const scoped = (key: string, id: string) =>
+    preserved({ callId: id }).map((entry) =>
+      entry.kind !== "attachment" && entry.readFile
+        ? { ...entry, readFile: { ...entry.readFile, workspaceKey: key } }
+        : entry,
+    );
+  const a = scoped("device-A", "a-read");
+  const b = scoped("device-B", "b-read");
+  for (const [scope, replay] of [
+    ["device-A", true],
+    ["device-B", false],
+  ] as const) {
+    const state = new Map([["range", { ...candidate }]]);
+    markFoldedReadRangesForReplay(state, [...a, ...b], b, new Set(["a-read"]), scope, false);
+    assert.equal(Boolean(state.get("range")?.needsContentReplay), replay);
+  }
+});
+
+test("post-compact reminders identify the member and share the file budget across scopes", () => {
+  const a = { workspaceKey: "A", memberId: "a", reads: new Map([["r", candidate]]) };
+  const b = {
+    workspaceKey: "B",
+    memberId: "b",
+    reads: new Map([["r", { ...candidate, content: "other member" }]]),
+  };
+  const entries = buildPostCompactReadStateReminderEntries({ members: [a, b], maxFiles: 2 });
+  assert.equal(entries.length, 2);
+  assert.match(JSON.stringify(entries[1]), /projectMemberId.*other member/su);
+  assert.equal(
+    buildPostCompactReadStateReminderEntries({ members: [a, b], maxFiles: 1 }).length,
+    1,
+  );
+});

@@ -179,6 +179,7 @@ export function restoreMicrocompactRuntimeEntries(input: {
   batches: readonly ArchivedToolResultIdentity[][];
   sessionId: string;
   readFileState?: ReadFileStateMap;
+  workspaceReadStates?: ReadonlyMap<string, ReadFileStateMap>;
 }): readonly RuntimeMessageEntry[] {
   if (!input.batches.length) return input.entries;
   const wanted = new Set(
@@ -243,7 +244,18 @@ export function restoreMicrocompactRuntimeEntries(input: {
   }
   const entries = replaceArchiveEntries(input.entries, replacements, true);
   if (entries !== input.entries && input.readFileState) {
-    markFoldedReadRangesForReplay(input.readFileState, input.entries, entries, foldedCallIds);
+    if (input.workspaceReadStates) {
+      for (const [key, state] of input.workspaceReadStates)
+        markFoldedReadRangesForReplay(
+          state,
+          input.entries,
+          entries,
+          foldedCallIds,
+          key,
+          state === input.readFileState,
+        );
+    } else
+      markFoldedReadRangesForReplay(input.readFileState, input.entries, entries, foldedCallIds);
   }
   return entries;
 }

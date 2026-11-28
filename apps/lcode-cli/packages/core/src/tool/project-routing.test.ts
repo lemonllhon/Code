@@ -435,3 +435,18 @@ test("image Read uses the selected device's bytes and rejects unsupported routin
     "unavailable selectors must not silently fall back to origin IO",
   );
 });
+
+test("read evidence survives a route token rotation and isolates same paths on different devices", () => {
+  let snapshot = fixture();
+  const routing = createProjectToolRouting({
+    ownerId: "fixture",
+    snapshot: () => snapshot,
+    call: async () => null,
+  });
+  const get = (id: string) => routing.resolve("Read", { projectMemberId: id })!.readFileState!;
+  const original = get("A");
+  snapshot = structuredClone(snapshot);
+  snapshot.members[1]!.routeToken = "rotated";
+  assert.equal(get("A"), original);
+  assert.notEqual(get("B"), original);
+});

@@ -79,6 +79,14 @@ export async function commitCompactConversationSummary(
     ...buildPostCompactReadStateReminderEntries({
       preservedEntries,
       readFileState: this.readFileState,
+      workspaceKey: this.config.workspaceIdentity?.trim() || this.workspaceRoot,
+      members: this.projectContextForTools?.members.flatMap((member) => {
+        const workspaceKey = member.workspaceIdentity?.trim() || member.workspacePath;
+        const reads = this.workspaceReadStates.get(workspaceKey);
+        return reads && reads !== this.readFileState
+          ? [{ workspaceKey, reads, memberId: member.memberId }]
+          : [];
+      }),
       maxFileApproxTokens: POST_COMPACT_SINGLE_FILE_MAX_TOKENS,
       maxTotalApproxTokens: Math.min(
         POST_COMPACT_FILE_REMINDER_MAX_TOKENS,
@@ -223,7 +231,8 @@ export async function commitCompactConversationSummary(
         )
       : recordablePostCompactEntries,
   );
-  prepareReadFileStateForCompactedContext(this.readFileState);
+  for (const state of this.workspaceReadStates.values())
+    prepareReadFileStateForCompactedContext(state);
   this.nativeCompactFallbackRequired = false;
   // 保留两轮不代表固定字节数；成功提交后记录派生数量，区分大新轮次与旧尾部累加。
   this.logger?.info("Compact tail committed", {

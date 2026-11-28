@@ -24,7 +24,10 @@ import {
 import type { RunModelTextRequestOptions } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { autoCompactDecisionLogContext } from "./compact-log-context.js";
-import { resolveNormalRequestMaxOutputTokens } from "./model-token-limits.js";
+import {
+  resolveModelStepMaxOutputTokens,
+  resolveNormalRequestMaxOutputTokens,
+} from "./model-token-limits.js";
 import { activateBackgroundCompact } from "./compact-background.js";
 import type {
   AutoCompactLoopContext,
@@ -33,6 +36,7 @@ import type {
   ReactiveCompactLoopContext,
 } from "./turn-loop-state.js";
 import { findLatestCommittedAssistantUsage } from "./turn-model-step-usage.js";
+import { MIN_COMPACT_RECLAIMABLE_TOKENS } from "../../compact/working-budget.js";
 import { structuralSize } from "../../context/structural-size.js";
 export { executeManualCompact } from "./compact-manual.js";
 
@@ -91,11 +95,27 @@ export async function autoCompactIfNeeded(
       Math.ceil(toolSize.characters / 3);
     // 原因：旧逻辑只有取消 pending 候选才让路；冷恢复没有候选时仍同步等摘要。
     // 依据：首次发送统一按包含工具和输出预留的硬容量判断，不依赖候选是否存在。
+    const reserve = resolveModelStepMaxOutputTokens({
+      baselineMaxOutputTokens: config.maxOutputTokens!,
+      contextWindow: decision.contextWindow,
+      estimatedCurrentUsage: requestBudget,
+      modelContextBudgetStrategy: config.modelContextBudgetStrategy,
+    });
     const capacityThreshold = Math.min(
       decision.capacityThreshold,
-      Math.max(0, decision.contextWindow - (config.maxOutputTokens ?? 0)),
+      Math.max(0, decision.contextWindow - reserve),
     );
-    if (!toolSize.truncated && requestBudget < capacityThreshold) {
+    const reclaimable = Math.max(0, decision.estimatedTokenCount - decision.protectedTokens);
+    const fitsWithReserve = !toolSize.truncated && requestBudget + reserve < decision.contextWindow;
+    // 当保守阈值在小窗口降到零，仍按真实可行预留和可回收历史判断首发收益。
+    // 工具与不可回收前缀再大也不能靠摘要释放，失败熔断同样适用于首次发送。
+    if (
+      decision.reason === "circuit_breaker" ||
+      decision.reason === "not_enough_messages" ||
+      reclaimable === 0 ||
+      (fitsWithReserve && reclaimable < MIN_COMPACT_RECLAIMABLE_TOKENS) ||
+      (!toolSize.truncated && requestBudget < capacityThreshold)
+    ) {
       if (decision.shouldCompact)
         this.logger?.info("First send deferred soft-budget compaction", {
           event: "compact.foreground.deferred",

@@ -60,6 +60,7 @@ export interface RuntimeMessageMessageEntry {
   archiveUsageSignature?: string;
   /** 已提交、带正文的 Read 结果范围。正文仍由 message.content 持有。 */
   readFile?: Readonly<{
+    workspaceKey?: string;
     path: string;
     startLine: number;
     lineCount: number;

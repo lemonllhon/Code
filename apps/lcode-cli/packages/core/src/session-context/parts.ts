@@ -1,10 +1,12 @@
 import { type MessagePart } from "@lcode/contracts";
 import { safeJson, truncateText } from "./utils.js";
 
-const SYSTEM_REMINDER_PATTERN = /<\/?system-reminder\b/i;
+// 旧内部消息有时仅留下完整包装。真实用户可以讨论甚至逐字引用该包装。
+export const LEGACY_REMINDER_WRAPPER =
+  /^\s*<system-reminder(?:\s[^>]*)?>[\s\S]*<\/system-reminder>\s*$/iu;
 const TOOL_INPUT_PREVIEW_CHARS = 900;
 const TOOL_OUTPUT_PREVIEW_CHARS = 1600;
-const TEXT_PART_PREVIEW_CHARS = 3000;
+export const TEXT_PART_PREVIEW_CHARS = 3000;
 const FILE_PREVIEW_CHARS = 1600;
 
 const SKIPPED_SYNTHETIC_TEXT_SOURCES = new Set([
@@ -19,13 +21,19 @@ const SKIPPED_SYNTHETIC_TEXT_SOURCES = new Set([
   "todo_reminder",
 ]);
 
-export function formatPartForContext(part: MessagePart): string | null {
+export function formatPartForContext(
+  part: MessagePart,
+  userText = false,
+  query = "",
+): string | null {
   switch (part.type) {
     case "text":
       if (part.ignored) return null;
-      if (SYSTEM_REMINDER_PATTERN.test(part.text)) return null;
+      if ((!userText || part.synthetic) && LEGACY_REMINDER_WRAPPER.test(part.text)) return null;
       if (part.synthetic && shouldSkipSyntheticTextPart(part.metadata?.source)) return null;
-      return truncateText(part.text, TEXT_PART_PREVIEW_CHARS);
+      return query
+        ? queryExcerpt(part.text, TEXT_PART_PREVIEW_CHARS, query)
+        : truncateText(part.text, TEXT_PART_PREVIEW_CHARS);
     case "file":
       return formatFilePart(part);
     case "agent":
@@ -99,4 +107,21 @@ function formatToolPart(part: Extract<MessagePart, { type: "tool" }>): string {
     lines.push(`raw: ${truncateText(part.state.raw, TOOL_INPUT_PREVIEW_CHARS)}`);
   }
   return lines.join("\n");
+}
+
+export function queryExcerpt(text: string, budget: number, query: string): string {
+  if (text.length <= budget) return text;
+  if (!query.trim()) return truncateText(text, budget);
+  const lower = text.toLowerCase();
+  const terms = [
+    query.trim().toLowerCase(),
+    ...(query.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []),
+  ];
+  let match = -1;
+  for (const term of terms) {
+    match = lower.indexOf(term);
+    if (match >= 0) break;
+  }
+  const start = Math.min(text.length - budget, Math.max(0, match - Math.floor(budget / 4)));
+  return truncateText(text.slice(start), budget);
 }

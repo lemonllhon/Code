@@ -178,9 +178,20 @@ for (const deliveryKind of ["desktop-continuous", "web-remote-replayable"] as co
         });
         assert.equal(
           foreignState.size,
-          1,
-          "a different workspace identity cannot revoke this runtime's reads",
+          0,
+          "a different workspace cannot import the original read or its invalidation",
         );
+        const scopedStates = new Map<string, ReadFileStateMap>();
+        await hydrateReadFileStateFromSession({
+          messages: rereadTranscript,
+          readFileState: foreignState,
+          workingDirectory: f.root,
+          workspaceRoot: f.root,
+          workspaceIdentity: "other-device-identity",
+          workspaceReadStates: scopedStates,
+        });
+        assert.equal(foreignState.size, 0);
+        assert.equal(scopedStates.get(f.root)?.size, 1);
         const history = createMessageHistory();
         await hydrateMessageHistoryFromSession({ history, messages: invalidatedTranscript });
         const failure = history

@@ -153,6 +153,10 @@ export async function resumeFromStore(
     branchCutAfterMessageId,
     messages,
     readFileState: this.readFileState,
+    workspaceReadStates: this.workspaceReadStates,
+    hasProjectRouting: Boolean(
+      this.projectContextForTools || this.inheritedProjectContext || this.resumeProjectContext,
+    ),
     workspaceIdentity: this.config.workspaceIdentity?.toString(),
     rewindCreatedMessageId,
     rewindKeptMessageIds,

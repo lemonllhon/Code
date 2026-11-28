@@ -57,6 +57,7 @@ export function buildProviderRequestMessages(input: {
   entries: readonly RuntimeMessageEntry[];
   applyCacheControl?: boolean;
   archiveReadAvailable?: boolean;
+  requestPrefixKey?: string;
   skipCacheWrite?: boolean;
   useMidConversationSystem?: boolean;
 }): ProviderRequestMessageProjectionResult {
@@ -93,7 +94,7 @@ export function buildProviderRequestMessages(input: {
     : skipAdjacentUserMessageMerge(renderedMessages);
   const messages = mergeResult.messages;
   const sourceEntries: Array<RuntimeMessageEntry | undefined> = [];
-  const archiveUsage = createArchiveUsageProjection();
+  const archiveUsage = createArchiveUsageProjection(input.requestPrefixKey);
   for (const [projectedIndex, mergedIndex] of mergeResult.indexMap.entries()) {
     if (sourceEntries[mergedIndex] !== undefined) continue;
     const entry = projectedEntries[projectedIndex];
