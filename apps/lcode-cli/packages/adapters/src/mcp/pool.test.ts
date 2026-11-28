@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { McpPort, McpServerConfig, McpServerStatus } from "@lcode/contracts";
 import { createMcpConnectionPool } from "./pool.js";
+import { createMcpStartupCatalog } from "./pool-catalog.js";
 
 const config: McpServerConfig = {
   type: "http",
@@ -103,6 +104,23 @@ test("workspace identity shares leases while session isolation and distinct iden
   } finally {
     await pool.close();
   }
+});
+
+test("idle catalog expiry releases stale descriptors and respects a renewed entry", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+  const catalog = createMcpStartupCatalog();
+  t.after(() => catalog.clear());
+  const { adapter } = fakeAdapter("server");
+  const connecting = adapter.connectServer("server", config);
+  await catalog.remember({ adapter, connecting, catalogKey: "stale" }, () => true);
+  await catalog.remember({ adapter, connecting, catalogKey: "renewed" }, () => true);
+  t.mock.timers.tick(60_000);
+  await catalog.remember({ adapter, connecting, catalogKey: "renewed" }, () => true);
+  t.mock.timers.tick(240_000);
+  // 倒拨读时钟以区分「已自动摘除」和「读取时才判为过期」。
+  t.mock.timers.setTime(1);
+  assert.equal(catalog.read("stale", { useStartupCatalog: true }), undefined);
+  assert.deepEqual(catalog.read("renewed", { useStartupCatalog: true }), []);
 });
 
 test("cached startup catalog is identity scoped and calls wait for revalidation", async (t) => {

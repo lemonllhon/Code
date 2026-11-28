@@ -41,6 +41,28 @@ export function startupCatalogKey(
 
 export function createMcpStartupCatalog() {
   const catalogs = new Map<string, { tools: McpToolDescriptor[]; expiresAt: number }>();
+  let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  let scheduledAt = Infinity;
+
+  // 仅在读取时判断过期会让常驻空闲 Agent 一直持有完整 schema。整个池共用一个最近到期闹钟。
+  function scheduleExpiry(expiresAt: number) {
+    if (expiresAt >= scheduledAt) return;
+    clearTimeout(expiryTimer);
+    scheduledAt = expiresAt;
+    expiryTimer = setTimeout(() => {
+      expiryTimer = undefined;
+      scheduledAt = Infinity;
+      const now = Date.now();
+      let next = Infinity;
+      for (const [key, entry] of catalogs) {
+        if (entry.expiresAt <= now) catalogs.delete(key);
+        else next = Math.min(next, entry.expiresAt);
+      }
+      scheduleExpiry(next);
+    }, Math.min(CATALOG_MAX_AGE_MS, Math.max(0, expiresAt - Date.now())));
+    expiryTimer.unref();
+  }
+
   return {
     async remember(entry: CatalogConnection, isCurrent: () => boolean): Promise<void> {
       const key = entry.catalogKey;
@@ -57,13 +79,19 @@ export function createMcpStartupCatalog() {
         const oldest = catalogs.keys().next().value;
         if (oldest !== undefined) catalogs.delete(oldest);
       }
+      scheduleExpiry(expiresAt);
     },
     read(key: string | undefined, options: McpConnectOptions): McpToolDescriptor[] | undefined {
       if (!key || !options.useStartupCatalog || options.revalidate) return undefined;
       const catalog = catalogs.get(key);
       return catalog && catalog.expiresAt > Date.now() ? catalog.tools : undefined;
     },
-    clear: () => catalogs.clear(),
+    clear() {
+      clearTimeout(expiryTimer);
+      expiryTimer = undefined;
+      scheduledAt = Infinity;
+      catalogs.clear();
+    },
   };
 }
 
