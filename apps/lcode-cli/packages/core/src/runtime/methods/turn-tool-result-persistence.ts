@@ -1,3 +1,4 @@
+import { DIRECTORY_INSTRUCTIONS_DEFERRED } from "@lcode/shared/instruction-file-contract";
 import { createPartId, traceContextToLogContext } from "../deps.js";
 import type {
   MessageId,
@@ -111,6 +112,9 @@ export async function persistModelStepToolResults(
                   ...mcpToolPartMetadata(
                     this.registry.getMetadata(result.toolName)?.mcpPresentation,
                   ),
+                  ...(result.error?.type === DIRECTORY_INSTRUCTIONS_DEFERRED
+                    ? { errorType: DIRECTORY_INSTRUCTIONS_DEFERRED }
+                    : {}),
                   modelContent: content,
                   ...(result.readFileStateInvalidation
                     ? { readFileStateInvalidation: result.readFileStateInvalidation }

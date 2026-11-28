@@ -1,6 +1,7 @@
 import { extractPlanStepsFromToolInput, isMainAgentToolProjectionSource } from "@lcode/shared";
 import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
+import { toolCallPresentationStatus } from "./toolCallPresentationStatus.js";
 
 function operation(row: ToolCallRow): string {
   const input = row.input;
@@ -17,7 +18,7 @@ function operation(row: ToolCallRow): string {
   return row.toolName;
 }
 
-type ReportedExit = { name: string; code: string };
+type ReportedExit = { name: string; code: string; source: string };
 const reportedExits = new WeakMap<ToolCallRow, ReportedExit | null>();
 
 function readReportedExit(row: ToolCallRow): ReportedExit | undefined {
@@ -28,14 +29,15 @@ function readReportedExit(row: ToolCallRow): ReportedExit | undefined {
   )
     return;
   if (reportedExits.has(row)) return reportedExits.get(row) ?? undefined;
-  // 组合命令的外层成功不代表各项均通过。只转述结果中的具名退出码，忽略命令、散文及无来源数字。
+  // 组合命令的外层成功不代表各项均通过。只接受同一行的具名退出码，避免把上一行普通输出误作检查名。
   const output =
     row.output.display?.kind === "bash_output" ? row.output.display.output : row.output.text;
   let result: ReportedExit | undefined;
   for (const match of output.matchAll(
-    /^([\w./:@-][\w ./@:()-]{0,79}?)\s+exit(?: code)?\s*:\s*(-?\d{1,10})[ \t]*\r?$/gim,
+    /^([\w./:@-][\w ./@:()-]{0,79}?)[ \t]+exit(?: code)?[ \t]*:[ \t]*(-?\d{1,10})[ \t]*\r?$/gim,
   )) {
-    if (Number(match[2]) !== 0) result = { name: match[1]!.trim(), code: match[2]! };
+    if (Number(match[2]) !== 0)
+      result = { name: match[1]!.trim(), code: match[2]!, source: operation(row) };
   }
   reportedExits.set(row, result ?? null);
   return result;
@@ -60,7 +62,7 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
     if (row.toolName === "TodoWrite" && row.status !== "pendingApproval" && row.status !== "error")
       continue;
     reportedExit = readReportedExit(row) ?? reportedExit;
-    if (row.status === "error") failed = row;
+    if (toolCallPresentationStatus(row) === "error") failed = row;
     if (row.status === "pendingApproval") active = row;
     else if (
       !row.backgrounded &&
@@ -74,7 +76,7 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
   if (!current || (count < 2 && !failed && !reportedExit)) return undefined;
   return {
     action: operation(current),
-    status: current.status,
+    status: toolCallPresentationStatus(current),
     requiresAttention,
     reportedExit,
     failure: failed && failed !== current ? operation(failed) : undefined,

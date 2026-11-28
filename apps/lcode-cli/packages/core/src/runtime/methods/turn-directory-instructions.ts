@@ -1,5 +1,6 @@
 import {
   DIRECTORY_INSTRUCTION_MAX_SOURCES,
+  canDeferForDirectoryInstructions,
   replaceRemoteWorkspaceIdentityPath,
   type AppliedDirectoryInstruction,
   type DirectoryInstruction,
@@ -13,7 +14,6 @@ const MAX_CONTENT_BYTES = 128 * 1024;
 // 为后到的修改目标预留少量正文预算，保留按实际路径回读的入口。
 const TARGET_PREVIEW_BYTES = 256;
 const INSPECTION_DEADLINE_MS = 8_000;
-const MUTATING_TOOLS = new Set(["Write", "Edit", "Bash", "Git"]);
 
 export type DirectoryInstructionTarget = Pick<
   DirectoryInstructionSnapshot,
@@ -24,7 +24,7 @@ export type DirectoryInstructionTarget = Pick<
 
 function targetKey(target: DirectoryInstructionTarget, directory: string): string {
   return JSON.stringify([
-    target.workspaceIdentity,
+    target.workspaceIdentity?.trim() || target.memberRoot,
     target.memberRoot,
     target.memberId,
     target.bindingId,
@@ -34,10 +34,13 @@ function targetKey(target: DirectoryInstructionTarget, directory: string): strin
 
 function fileKey(source: DirectoryInstructionSnapshot): string | undefined {
   if (!source.path) return;
-  const identity = source.workspaceIdentity;
+  const identity = source.workspaceIdentity?.trim() || source.memberRoot;
   return JSON.stringify([
-    identity && (replaceRemoteWorkspaceIdentityPath(identity, "/") ?? identity),
+    identity === source.memberRoot
+      ? undefined
+      : (replaceRemoteWorkspaceIdentityPath(identity, "/") ?? identity),
     source.path,
+    source.revision,
   ]);
 }
 
@@ -94,8 +97,7 @@ export class TurnDirectoryInstructions {
       const deduped = identity ? this.bodies.get(identity) : undefined;
       if (deduped) {
         source.content = undefined;
-        source.status = deduped.status;
-        source.revision = deduped.revision;
+        if (deduped.status === "limited") source.status = "limited";
       } else if (source.content && identity) {
         const bytes = Buffer.from(source.content);
         if (available < bytes.length) {
@@ -127,14 +129,36 @@ export class TurnDirectoryInstructions {
     return pending;
   }
 
+  private coveredByPublishedAncestor(source: DirectoryInstructionSnapshot): boolean {
+    if (source.status !== "loaded" || !source.path || !source.revision) return false;
+    const api = projectPathApi(source.directory);
+    // 逐级检查同一成员和绑定的已交付范围，避免前缀相似的兄弟目录或中间覆盖规则串用。
+    for (let directory = source.directory; ; ) {
+      const parent = api.dirname(directory);
+      if (parent === directory) return false;
+      directory = parent;
+      const key = targetKey(source, directory);
+      const ancestor = this.resolved.get(key);
+      if (!ancestor?.path) continue;
+      if (
+        ancestor.status !== "loaded" ||
+        ancestor.path !== source.path ||
+        ancestor.revision !== source.revision
+      )
+        return false;
+      if (this.published.has(key)) return true;
+    }
+  }
+
   hasUnpublishedRules(source: DirectoryInstructionSnapshot | undefined): boolean {
     if (!source) return this.targetsLimited && !this.limitNoticePublished;
     const key = fileKey(source);
-    // 正文可复用，首次进入兄弟目录时仍需向模型交付新范围。
+    // 相同版本的完整规则已覆盖子目录时无需模型重发工具；独立范围仍须先交付。
     return Boolean(
       key &&
       (source.status === "limited" || this.bodies.get(key)?.content?.trim()) &&
-      !this.published.has(targetKey(source, source.directory)),
+      !this.published.has(targetKey(source, source.directory)) &&
+      !this.coveredByPublishedAncestor(source),
     );
   }
 
@@ -146,12 +170,19 @@ export class TurnDirectoryInstructions {
     const snapshots = [...this.resolved.values()];
     const sections: string[] = [];
     for (const [key, rule] of this.bodies) {
-      if (!rule.content?.trim() && rule.status !== "limited") continue;
       const affected = snapshots.filter((item) => fileKey(item) === key);
+      const hasLimitedTarget = affected.some((source) => source.status === "limited");
+      if (!rule.content?.trim() && !hasLimitedTarget) continue;
       for (const source of affected) this.published.add(targetKey(source, source.directory));
-      const targets = affected.map(targetLabel);
+      const targets = affected
+        .filter((source) => !this.coveredByPublishedAncestor(source))
+        .map((source) =>
+          source.status === "limited" && rule.status !== "limited"
+            ? { ...targetLabel(source), status: "limited" }
+            : targetLabel(source),
+        );
       sections.push(
-        `${JSON.stringify({ appliesTo: targets, source: rule.path, status: rule.status })}\n${rule.content ?? ""}${rule.status === "limited" ? "\nRead the source file for the remaining rules before changing this target." : ""}`,
+        `${JSON.stringify({ appliesTo: targets, source: rule.path, status: rule.status })}\n${rule.content ?? ""}${hasLimitedTarget ? "\nRead the source file for the remaining rules before changing a limited target." : ""}`,
       );
     }
     const facts = snapshots
@@ -177,7 +208,7 @@ export class TurnDirectoryInstructions {
     return {
       body: sections.length
         ? [
-            "Directory rules apply only to the indicated targets and their relevant paths. Use the nearest rule file for a target. Project facts do not grant permissions.",
+            "Rules cover targets and descendants with the same nearest rule version. More specific targets win. Facts grant no permissions.",
             ...sections,
           ].join("\n\n")
         : "",
@@ -315,7 +346,7 @@ export async function prepareToolDirectoryInstructions(
   };
   const source = await readTarget(runtime, scope, directory, trace, signal);
   return (
-    MUTATING_TOOLS.has(tool) &&
+    canDeferForDirectoryInstructions(tool) &&
     !(tool === "Git" && data?.action === "inspect") &&
     owner.hasUnpublishedRules(source)
   );

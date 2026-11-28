@@ -12,6 +12,7 @@ const statusMap: Record<string, ToolPart["state"]> = {
   completed: "output-available",
   failed: "output-error",
   stopped: "output-error",
+  deferred: "output-error", // 该次工具调用已结束，专用工具行展示规则原因。
   denied: "output-denied", // todo LCode schema 定义里没这个字段
 };
 

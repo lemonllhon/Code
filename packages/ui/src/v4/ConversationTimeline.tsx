@@ -205,29 +205,49 @@ function canReleasePendingScrollMemoryRestore(
 
 interface ConversationScrollMemoryScopeCaptureProps {
   scopeKey: string | null;
+  sessionKey: string;
+  firstRowId: number | null;
   capture: (previousKey: string | null) => ConversationScrollMemoryScopeSnapshot | null;
   commit: (snapshot: ConversationScrollMemoryScopeSnapshot | null) => void;
+  capturePrepend: () => PrependVirtualAnchor | null;
+  commitPrepend: (anchor: PrependVirtualAnchor | null) => void;
 }
+
+type ScrollBeforeMutation =
+  | { kind: "scope"; memory: ConversationScrollMemoryScopeSnapshot | null }
+  | { kind: "prepend"; anchor: PrependVirtualAnchor | null };
 
 /** React 的 before-mutation snapshot：scope cleanup 时普通 layout effect 已看到新 DOM。 */
 class ConversationScrollMemoryScopeCapture extends Component<
   ConversationScrollMemoryScopeCaptureProps,
   unknown,
-  ConversationScrollMemoryScopeSnapshot | null
+  ScrollBeforeMutation | null
 > {
   getSnapshotBeforeUpdate(
-    previousProps: ConversationScrollMemoryScopeCaptureProps,
-  ): ConversationScrollMemoryScopeSnapshot | null {
-    if (previousProps.scopeKey === this.props.scopeKey) return null;
-    return this.props.capture(previousProps.scopeKey);
+    previous: ConversationScrollMemoryScopeCaptureProps,
+  ): ScrollBeforeMutation | null {
+    if (previous.scopeKey !== this.props.scopeKey) {
+      return { kind: "scope", memory: this.props.capture(previous.scopeKey) };
+    }
+    const nextFirstRowId = this.props.firstRowId;
+    if (
+      previous.sessionKey === this.props.sessionKey &&
+      previous.firstRowId !== null &&
+      nextFirstRowId !== null &&
+      nextFirstRowId < previous.firstRowId
+    ) {
+      return { kind: "prepend", anchor: this.props.capturePrepend() };
+    }
+    return null;
   }
 
   componentDidUpdate(
     _previousProps: ConversationScrollMemoryScopeCaptureProps,
     _previousState: unknown,
-    snapshot: ConversationScrollMemoryScopeSnapshot | null,
+    snapshot: ScrollBeforeMutation | null,
   ): void {
-    this.props.commit(snapshot);
+    if (snapshot?.kind === "scope") this.props.commit(snapshot.memory);
+    if (snapshot?.kind === "prepend") this.props.commitPrepend(snapshot.anchor);
   }
 
   render(): null {
@@ -916,6 +936,25 @@ function ConversationTimelineImpl({
     [buildCurrentScrollMemoryState],
   );
 
+  const capturePrependViewport = useCallback((): PrependVirtualAnchor | null => {
+    const element = scrollRef.current;
+    if (!element || !virtualHistoryRef.current) return null;
+    const top = element.getBoundingClientRect().top;
+    // 分页发起后用户仍会滚动。前插 commit 修改 DOM 之前读取此刻的实际位置。
+    for (const turn of virtualHistoryRef.current.querySelectorAll<HTMLElement>(
+      "[data-v4-turn-unit-key]",
+    )) {
+      const bounds = turn.getBoundingClientRect();
+      const key = turn.dataset.v4TurnUnitKey;
+      if (key && bounds.bottom > top + 1) return { key, offsetTop: bounds.top - top };
+    }
+    return null;
+  }, []);
+
+  const commitPrependViewport = useCallback((anchor: PrependVirtualAnchor | null) => {
+    pendingPrependVirtualAnchorRef.current = anchor;
+  }, []);
+
   const commitCapturedScrollMemory = useCallback(
     (snapshot: ConversationScrollMemoryScopeSnapshot | null) => {
       if (!snapshot) return;
@@ -1079,16 +1118,15 @@ function ConversationTimelineImpl({
       programmaticScrollFrameRef.current !== null &&
       Math.abs(element.scrollTop - lastObservedScrollTopRef.current) < 1;
     const userScrollIntent = getActiveUserScrollIntent();
-    // 用户输入优先；其余 scroll 若落在内容/测高 guard 内视为布局补偿，guard 外的
-    // 未分类事件继续按真实用户滚动处理，兼容原生滚动条和辅助技术。
-    const scrollSource =
-      userScrollIntent !== "none"
+    // 与程序化写入坐标相同的通知只同步虚拟列表。坐标继续变化时按用户意图处理。
+    // guard 外的未归类事件仍兼容原生滚动条和辅助技术。
+    const scrollSource = programmaticScroll
+      ? "programmatic"
+      : userScrollIntent !== "none"
         ? "user"
-        : programmaticScroll
-          ? "programmatic"
-          : Date.now() <= layoutScrollGuardUntilRef.current
-            ? "layout"
-            : "user";
+        : Date.now() <= layoutScrollGuardUntilRef.current
+          ? "layout"
+          : "user";
     // virtualizer 的原生 offset observer 会先于 React onScroll 入账；到这里即可确认它
     // 已看见恢复后的真实 scrollTop。用户滚动也应立即结束保护窗，把滚动权交还用户。
     if (scrollSource !== "layout") {
@@ -1126,20 +1164,6 @@ function ConversationTimelineImpl({
         triggerPx,
       })
     ) {
-      // 前插超过 viewport + overscan 后旧可见 turn 会被卸载，DOM 不能作为跨
-      // commit 锚点；这里保存 virtualizer 按稳定 turn key 维护的 measurement 起点。
-      const anchorMeasurement = virtualizer.getVirtualItemForOffset(element.scrollTop);
-      const anchorUnit = anchorMeasurement
-        ? virtualizedUnitsRef.current[anchorMeasurement.index]
-        : undefined;
-      pendingPrependVirtualAnchorRef.current =
-        anchorMeasurement && anchorUnit?.key === anchorMeasurement.key
-          ? {
-              key: anchorUnit.key,
-              offsetTop: anchorMeasurement.start - element.scrollTop,
-              start: anchorMeasurement.start,
-            }
-          : null;
       logger.debug("[v4-timeline] 接近历史窗口顶部，自动预取更早行", {
         scrollTop: element.scrollTop,
         triggerPx,
@@ -1151,7 +1175,6 @@ function ConversationTimelineImpl({
     getActiveUserScrollIntent,
     saveCurrentScrollMemory,
     syncTurnNavigatorViewport,
-    virtualizer,
   ]);
 
   const handleBackToBottom = useCallback(() => {
@@ -1471,7 +1494,6 @@ function ConversationTimelineImpl({
           previousVirtualAnchor,
           {
             key: previousVirtualAnchor.key,
-            offsetTop: previousVirtualAnchor.offsetTop,
             start: nextAnchorMeasurement.start,
           },
           scrollRef.current.scrollTop,
@@ -1491,6 +1513,7 @@ function ConversationTimelineImpl({
     if (adjustment !== null && scrollRef.current) {
       const element = scrollRef.current;
       markLayoutScrollGuard();
+      markProgrammaticScroll();
       element.scrollTop += adjustment;
       // 程序化平移同样入账，避免被下方贴底对账误读为「未观察滚动」。
       lastObservedScrollTopRef.current = element.scrollTop;
@@ -1595,6 +1618,10 @@ function ConversationTimelineImpl({
         />
       ) : null}
       <ConversationScrollMemoryScopeCapture
+        sessionKey={sessionKey}
+        firstRowId={rows[0]?.rowId ?? null}
+        capturePrepend={capturePrependViewport}
+        commitPrepend={commitPrependViewport}
         scopeKey={scrollMemoryKey}
         capture={captureScrollMemoryBeforeScopeMutation}
         commit={commitCapturedScrollMemory}
@@ -1735,6 +1762,7 @@ function ConversationTimelineImpl({
                       ref={virtualizer.measureElement}
                       data-index={virtualRow.index}
                       data-v4-turn-unit="true"
+                      data-v4-turn-unit-key={unit.key}
                       data-turn-id={unit.turnId}
                       className="flow-root w-full"
                     >

@@ -533,14 +533,47 @@ function WorkflowOwnerRecoveryFixture() {
       | "onRuntimeRestart"
       | "plans"
     > = {
-      subscribe: async ({ retryWorkflowExecution }) => {
-        if (query.has("reading-preview")) await Reflect.get(globalThis, "__readingGate");
+      subscribe: async ({ topic, retryWorkflowExecution }) => {
+        const targetSessionId = topic.slice("conversation/".length);
+        if (query.has("reading-preview") && targetSessionId === sessionId) {
+          Reflect.set(globalThis, "__readingSubscribeStarted", true);
+          await Reflect.get(globalThis, "__readingGate");
+        }
         const retry = Boolean(retryWorkflowExecution);
         requests.push(retry);
         const subscriptionId = `owner-${requests.length}`;
         logEpoch = retry ? "restored" : "observed";
-        const current = snapshot(sessionId);
+        const current = snapshot(targetSessionId);
         const live = query.has("reading-live");
+        const longHistory = query.has("reading-long") && targetSessionId === sessionId;
+        const tailRows: ConversationRow[] = longHistory
+          ? Array.from({ length: 60 }, (_, index) => {
+              const turn = Math.floor(index / 2);
+              const base = {
+                rowId: index + 1,
+                turnId: `cold-${turn}`,
+                createdAt: index,
+                createdAtSeq: index,
+              };
+              return index % 2 === 0
+                ? {
+                    ...base,
+                    kind: "userInput",
+                    origin: "realUser",
+                    text: `History question ${turn}`,
+                  }
+                : {
+                    ...base,
+                    kind: "assistantText",
+                    state: "complete",
+                    text:
+                      (index === 59 ? "Latest reply starts here" : `History reply ${turn}`) +
+                      "\n\n" +
+                      "Body paragraph.\n\n".repeat(45) +
+                      (index === 59 ? "Latest reply ends here" : "End of history reply"),
+                  };
+            })
+          : [];
         const history = {
           ...current,
           protocolVersion: 1 as const,
@@ -579,7 +612,8 @@ function WorkflowOwnerRecoveryFixture() {
                 entityId: "saved",
                 turnId: "saved",
                 origin: "realUser",
-                text: "Saved session message",
+                text:
+                  targetSessionId === sessionId ? "Saved session message" : "Second session only",
               },
               ...(query.has("reading-work")
                 ? [
@@ -598,16 +632,30 @@ function WorkflowOwnerRecoveryFixture() {
                       text: "Checking the baseline before the release.",
                       state: "complete",
                     },
-                    {
-                      kind: "toolCall",
-                      toolCallId: "check",
-                      toolName: "Bash",
-                      status: "error",
-                      inputText: "",
-                      input: { description: "Main worktree regression" },
-                      error: { code: "test", message: "Checks failed" },
-                      output: { text: "fixture check exit: 1" },
-                    },
+                    query.has("rules-deferred")
+                      ? {
+                          kind: "toolCall",
+                          toolCallId: "deferred-edit",
+                          toolName: "Edit",
+                          status: "error",
+                          inputText: "",
+                          input: { file_path: "fixture.md", old_string: "a", new_string: "b" },
+                          error: {
+                            code: "fault.runtime.toolFailed",
+                            message:
+                              "The target directory instructions have just been loaded. Review them in the next request before deciding whether to call this tool again.",
+                          },
+                        }
+                      : {
+                          kind: "toolCall",
+                          toolCallId: "check",
+                          toolName: "Bash",
+                          status: "error",
+                          inputText: "",
+                          input: { description: "Main worktree regression" },
+                          error: { code: "test", message: "Checks failed" },
+                          output: { text: "fixture check exit: 1" },
+                        },
                     {
                       kind: "toolCall",
                       toolCallId: "verify",
@@ -638,6 +686,9 @@ function WorkflowOwnerRecoveryFixture() {
             firstRowId: 1,
           },
         };
+        if (longHistory) {
+          history.rows = { window: tailRows, totalCount: tailRows.length, firstRowId: 1 };
+        }
         if (live) {
           Reflect.set(globalThis, "__advanceReadingWork", () => {
             const previous = history.rows.window.at(-1);
@@ -671,7 +722,7 @@ function WorkflowOwnerRecoveryFixture() {
           () =>
             onFrame(
               {
-                topic: `conversation/${sessionId}`,
+                topic,
                 subscriptionId,
                 fromSeq: 0,
                 toSeq: 1,
@@ -707,12 +758,14 @@ function WorkflowOwnerRecoveryFixture() {
           ? {
               lcodeTaskService: {
                 ...services.lcodeTaskService,
-                getTaskMeta: async ({ taskId }: { taskId: string }) => {
-                  if (query.has("reading-switch") && taskId === sessionId) {
-                    Reflect.set(globalThis, "__firstExcerptStarted", true);
-                    await Reflect.get(globalThis, "__firstExcerptGate");
-                  }
-                  Reflect.set(globalThis, "__readingIndexDelivered", true);
+                getTaskMeta: async ({
+                  taskId,
+                  indexOnly,
+                }: {
+                  taskId: string;
+                  indexOnly?: boolean;
+                }) => {
+                  if (indexOnly) Reflect.set(globalThis, "__readingIndexRequested", true);
                   return {
                     taskId,
                     workspacePath,

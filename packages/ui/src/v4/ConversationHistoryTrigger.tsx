@@ -21,13 +21,15 @@ export function ConversationHistoryTrigger({
 }) {
   const { intl } = useLCodeIntl();
   const actionId =
-    overview?.status === "cancelled"
-      ? "chat.history.toolCancelled"
-      : running && overview?.status === "pendingApproval"
-        ? "chat.history.toolApproval"
-        : running && (overview?.status === "running" || overview?.status === "inputStreaming")
-          ? "chat.history.toolRunning"
-          : "chat.history.toolUsed";
+    overview?.status === "deferred"
+      ? "chat.history.toolDeferredForRules"
+      : overview?.status === "cancelled"
+        ? "chat.history.toolCancelled"
+        : running && overview?.status === "pendingApproval"
+          ? "chat.history.toolApproval"
+          : running && (overview?.status === "running" || overview?.status === "inputStreaming")
+            ? "chat.history.toolRunning"
+            : "chat.history.toolUsed";
   const exit =
     overview?.reportedExit &&
     intl.formatMessage({ id: "chat.history.reportedExit" }, overview.reportedExit);
@@ -37,7 +39,17 @@ export function ConversationHistoryTrigger({
     <>
       {exit && <span>{exit}</span>}
       {failure && (
-        <span>{intl.formatMessage({ id: "chat.history.toolFailed" }, { name: failure })}</span>
+        <span>
+          {intl.formatMessage(
+            {
+              id:
+                overview?.status === "error"
+                  ? "chat.history.toolFailed"
+                  : "chat.history.earlierToolFailed",
+            },
+            { name: failure },
+          )}
+        </span>
       )}
     </>
   );
@@ -51,11 +63,11 @@ export function ConversationHistoryTrigger({
               data-testid={testId}
               data-conversation-share-history-trigger={shared || undefined}
               data-history-open={String(open)}
-              className="group/history-message inline-flex max-w-full items-center gap-2 text-left text-ui-base text-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+              className="group/history-message flex w-full min-w-0 items-baseline gap-2 text-start text-ui-base text-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
             >
               <span className="shrink-0">{label}</span>
               {overview && (
-                <span className="min-w-0 truncate text-ui-sm">
+                <span className="min-w-0 truncate">
                   {overview.status === "error"
                     ? overview.action
                     : intl.formatMessage({ id: actionId }, { name: overview.action })}
@@ -65,7 +77,7 @@ export function ConversationHistoryTrigger({
                 <>
                   <TriangleAlertIcon
                     aria-hidden
-                    className="size-3.5 shrink-0 text-[var(--color-warning)]"
+                    className="size-3.5 shrink-0 self-center text-[var(--color-warning)]"
                   />
                   <span className="sr-only">
                     {intl.formatMessage({ id: "chat.history.hasWarning" })}
@@ -74,7 +86,7 @@ export function ConversationHistoryTrigger({
               )}
               <ChevronRightIcon
                 aria-hidden
-                className={`size-4 shrink-0 text-foreground-subtlest opacity-70 transition-transform ${open ? "rotate-90" : ""}`}
+                className={`ms-auto size-4 shrink-0 self-center text-foreground-subtlest opacity-70 transition-transform ${open ? "rotate-90" : ""}`}
               />
             </button>
           </CollapsibleTrigger>

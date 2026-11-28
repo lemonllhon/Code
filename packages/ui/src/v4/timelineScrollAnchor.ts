@@ -196,19 +196,17 @@ export interface PrependVirtualAnchor {
   key: string;
   /** 锚点 measurement 起点相对视口顶部的偏移。 */
   offsetTop: number;
-  start: number;
 }
 
 /**
  * 同一稳定 key 在 prepend 后需要施加的 scrollTop 修正量。
  *
- * 触发 loadOlder 到 rows 提交之间，恢复布局或 virtualizer 可能先改写
- * scrollTop；只叠加 measurement.start 的差值会把这段中间位移重复计入。以触发瞬间
- * 保存的视口偏移计算绝对目标，再减实时 scrollTop，才能稳定恢复原阅读位置。
+ * 使用前插提交前读到的视口偏移计算绝对目标，再减实时 scrollTop。
+ * 这样分页期间用户移动、或提交时浏览器已经钳制 scrollTop，都能保留实际位置。
  */
 export function prependVirtualAnchorAdjustment(
   previous: PrependVirtualAnchor,
-  next: PrependVirtualAnchor,
+  next: { key: string; start: number },
   currentScrollTop: number,
 ): number | null {
   if (previous.key !== next.key) return null;
