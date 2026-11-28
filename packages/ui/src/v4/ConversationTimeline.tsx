@@ -41,6 +41,7 @@ import type { AssistantFeedbackHandler } from "@/v4/ConversationRowView.js";
 import { ConversationTurnNavigator } from "@/v4/ConversationTurnNavigator.js";
 import { syncConversationShareSelectionPanelLayout } from "@/v4/conversationShareSelectionPanelLayout.js";
 import type { ConversationRowRenderContext } from "@/v4/conversationRowContext.js";
+import type { ConversationWorkMoment } from "./conversationWorkMoments.js";
 import { GeneratedImagePlaceholder } from "@/components/ai-elements/generated-image-placeholder.js";
 import { splitConversationTimelineLiveTail } from "@/v4/conversationTimelineLiveTail.js";
 import {
@@ -409,16 +410,6 @@ function ConversationTimelineImpl({
   const initialUserInputRowId = canLoadOlder
     ? undefined
     : rows.find((row) => row.kind === "userInput" && row.origin === "realUser")?.rowId;
-  const renderRowContext = useMemo<ConversationRowRenderContext>(
-    () =>
-      initialUserInputSlot && initialUserInputRowId !== undefined
-        ? {
-            ...rowContext,
-            afterUserInput: { rowId: initialUserInputRowId, content: initialUserInputSlot },
-          }
-        : rowContext,
-    [rowContext, initialUserInputSlot, initialUserInputRowId],
-  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const headerSlotRef = useRef<HTMLDivElement>(null);
   // headerSlot 高度参与虚拟窗口换算（scrollMargin），必须随内容与宽度变化实时跟进，
@@ -1177,7 +1168,19 @@ function ConversationTimelineImpl({
     syncTurnNavigatorViewport,
   ]);
 
+  // 终态会把同一轮从实时尾部搬到虚拟历史。将阅读选择留在时间线，组件重挂也能继续看原处。
+  const momentScope = JSON.stringify([
+    rowContext.workspaceIdentity?.trim() || rowContext.workspacePath,
+    sessionKey,
+    rowContext.logEpoch,
+  ]);
+  const [pinned, setPinned] = useState<{
+    scope: string;
+    segmentKey: string;
+    moment: ConversationWorkMoment;
+  } | null>(null);
   const handleBackToBottom = useCallback(() => {
+    setPinned(null);
     pendingDetachedScrollRestoreRef.current = null;
     clearUserScrollIntent();
     commitFollowing(true);
@@ -1186,6 +1189,29 @@ function ConversationTimelineImpl({
     // cleanup/scroll 事件可能还没运行，旧 Map 会把下次恢复重新带回中部甚至顶部。
     saveCurrentScrollMemory();
   }, [clearUserScrollIntent, commitFollowing, saveCurrentScrollMemory, scrollToBottom]);
+  const selectMoment = useCallback(
+    (segmentKey: string, moment: ConversationWorkMoment | null) => {
+      setPinned(moment ? { scope: momentScope, segmentKey, moment } : null);
+      if (moment) {
+        clearUserScrollIntent();
+        commitFollowing(false);
+      } else {
+        const last = unitsRef.current.at(-1);
+        if (segmentKey === (last?.workSegments?.at(-1)?.key ?? last?.key)) handleBackToBottom();
+      }
+    },
+    [momentScope, clearUserScrollIntent, commitFollowing, handleBackToBottom],
+  );
+  const renderRowContext = useMemo<ConversationRowRenderContext>(
+    () => ({
+      ...rowContext,
+      ...(initialUserInputSlot && initialUserInputRowId !== undefined
+        ? { afterUserInput: { rowId: initialUserInputRowId, content: initialUserInputSlot } }
+        : {}),
+      workMoment: { selected: pinned?.scope === momentScope ? pinned : null, select: selectMoment },
+    }),
+    [rowContext, initialUserInputSlot, initialUserInputRowId, pinned, momentScope, selectMoment],
+  );
 
   useLayoutEffect(() => {
     if (!scrollToBottomActionRef) return;

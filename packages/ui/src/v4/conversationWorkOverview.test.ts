@@ -1,11 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
-import {
-  conversationWorkOverview,
-  conversationWorkPhases,
-  conversationLiveWorkAction,
-} from "./conversationWorkOverview.js";
+import type { ReasoningRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
+import { latestFoldedConversationProcessRow } from "./conversationLiveProcess.js";
+import { prepareCuaGroupFlowItems } from "./conversationCuaGroups.js";
+import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
+import { conversationWorkOverview, conversationWorkPhases } from "./conversationWorkOverview.js";
 
 const tool = (rowId: number, status: ToolCallRow["status"], description: string): ToolCallRow => ({
   kind: "toolCall",
@@ -37,6 +36,7 @@ test("live and historical overview retains scoped failure while another operatio
 
 test("approval remains actionable and a background checklist never takes over the status", () => {
   const approved = tool(1, "pendingApproval", "Write file");
+  assert.equal(conversationWorkOverview([approved])?.requiresAttention, true);
   const todo = { ...tool(3, "running", "Planning"), toolName: "TodoWrite" };
   assert.equal(conversationWorkOverview([approved, todo])?.requiresAttention, true);
   assert.equal(conversationWorkOverview([tool(2, "success", "Build"), todo])?.action, "Build");
@@ -140,21 +140,70 @@ test("directory rule deferral keeps the retry separate from genuine failures", (
   }
 });
 
-test("live work prioritizes an active foreground action and never exposes command bodies", () => {
-  const completed = tool(2, "success", "Completed recent check");
-  const blank = { ...tool(1, "running", " "), input: { command: "private command" } };
-  const background = { ...tool(3, "running", "Background job"), backgrounded: true as const };
-  const streaming = tool(4, "inputStreaming", "Still reading arguments");
-  assert.deepEqual(conversationLiveWorkAction([blank, completed, background, streaming]), {
-    name: "Bash",
-    running: true,
-  });
-  assert.deepEqual(conversationLiveWorkAction([completed, background, streaming]), {
-    name: "Completed recent check",
-    running: false,
-  });
+test("folded work follows the visible process order including thinking and later prose", () => {
+  const latestConversationProcessRow = (
+    rows: AssistantWorkRow[],
+    context: Parameters<typeof latestFoldedConversationProcessRow>[1],
+  ) => latestFoldedConversationProcessRow(rows, context, [{ kind: "assistantHistory", rows }]);
+  const terminal = { ...tool(1, "running", "Benchmark"), input: { command: "node benchmark" } };
+  const thought: ReasoningRow = {
+    rowId: 2,
+    turnId: "turn",
+    createdAt: 2,
+    createdAtSeq: 2,
+    entityId: "r2",
+    kind: "reasoning",
+    state: "streaming",
+    text: "Checking results",
+  };
+  const visible = { messageStreamShowReasoning: true };
+  assert.equal(latestConversationProcessRow([terminal, thought], visible), thought);
+  assert.equal(latestConversationProcessRow([terminal, thought], {}), terminal);
   assert.equal(
-    conversationLiveWorkAction([tool(1, "cancelled", "Cancelled"), background, streaming]),
+    latestConversationProcessRow([thought], { messageStreamFirstReasoningRowId: 2 }),
+    thought,
+  );
+  const background = { ...terminal, rowId: 3, backgrounded: true as const };
+  const pending = { ...terminal, rowId: 4, status: "inputStreaming" as const, input: {} };
+  assert.equal(latestConversationProcessRow([terminal, background, pending], visible), terminal);
+  assert.equal(
+    latestConversationProcessRow([terminal, { ...thought, kind: "assistantText" }], visible),
     undefined,
   );
+});
+
+test("folded computer use resolves the group's last user-facing action without repeating an external group", () => {
+  const click = {
+    ...tool(10, "success", ""),
+    toolName: "mcp__computer-use__left_click",
+    assistantResponseId: "cu1",
+  };
+  const typeText = {
+    ...tool(11, "running", ""),
+    toolName: "mcp__computer-use__type",
+    assistantResponseId: "cu1",
+  };
+  const message = {
+    kind: "assistantText" as const,
+    rowId: 12,
+    turnId: "turn",
+    entityId: "msg12",
+    createdAt: 12,
+    createdAtSeq: 12,
+    text: "internal progress",
+    state: "complete" as const,
+    assistantResponseId: "cu1",
+  };
+  const rows = [click, typeText, message];
+  for (const kind of ["assistantHistory", "assistantWork"] as const) {
+    const flow = prepareCuaGroupFlowItems([{ kind, rows }], {
+      enabled: true,
+      stageTailIsRunning: true,
+    });
+    assert.equal(flow[0]?.kind, "cuaGroup");
+    assert.equal(
+      latestFoldedConversationProcessRow(rows, {}, flow),
+      kind === "assistantHistory" ? typeText : undefined,
+    );
+  }
 });

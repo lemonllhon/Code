@@ -3,7 +3,15 @@ import { ChevronRightIcon } from "lucide-react";
 import { conversationWorkPhases } from "./conversationWorkOverview.js";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
 
-function WorkPhase({ title, children }: { title: string; children: () => ReactNode }) {
+function WorkPhase({
+  title,
+  children,
+  foldedPreview,
+}: {
+  title: string;
+  children: () => ReactNode;
+  foldedPreview?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div>
@@ -19,16 +27,22 @@ function WorkPhase({ title, children }: { title: string; children: () => ReactNo
         />
         <span className="break-words">{title}</span>
       </button>
-      {open && <div className="pt-3">{children()}</div>}
+      {open ? (
+        <div className="pt-3">{children()}</div>
+      ) : (
+        foldedPreview && <div className="pt-3">{foldedPreview}</div>
+      )}
     </div>
   );
 }
 
 export function ConversationWorkPhases({
   rows,
+  livePreview,
   children,
 }: {
   rows: readonly AssistantWorkRow[];
+  livePreview?: { row: AssistantWorkRow; content: ReactNode };
   children: (rows: readonly AssistantWorkRow[], isLast: boolean) => ReactNode;
 }) {
   const phases = useMemo(() => conversationWorkPhases(rows), [rows]);
@@ -40,7 +54,13 @@ export function ConversationWorkPhases({
         const key = first.entityId ?? first.rowId;
         const render = () => children(phase.rows, index === phases.length - 1);
         return phase.title ? (
-          <WorkPhase key={key} title={phase.title}>
+          <WorkPhase
+            key={key}
+            title={phase.title}
+            foldedPreview={
+              livePreview && phase.rows.includes(livePreview.row) ? livePreview.content : null
+            }
+          >
             {render}
           </WorkPhase>
         ) : (

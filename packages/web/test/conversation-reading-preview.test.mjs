@@ -142,10 +142,14 @@ test(
     );
     const live = page.locator("button[data-history-open]").first();
     const workStatus = page.getByTestId("conversation-live-work-status");
-    await workStatus.getByText(/Read back tag 正在运行/).waitFor({ timeout: 5000 });
+    await workStatus
+      .getByText(/node scripts\/verify-release\.mjs --tag/)
+      .waitFor({ timeout: 5000 });
+    assert.match(await workStatus.innerText(), /终端/);
+    assert.match(await workStatus.innerText(), /正在执行/);
     assert.equal(await page.getByTestId("chat-loading").count(), 0);
     assert.doesNotMatch(await live.innerText(), /Read back tag/);
-    assert.doesNotMatch(await workStatus.innerText(), /raw shell fixture body/);
+    assert.doesNotMatch(await workStatus.innerText(), /Read back tag/);
     assert.doesNotMatch(await live.innerText(), /Main worktree regression|退出码/);
     await live.hover();
     const hint = page.getByRole("tooltip");
@@ -162,7 +166,12 @@ test(
     await live.click();
     await page.getByRole("button", { name: "Verify release baseline", exact: true }).click();
     await page.evaluate(() => window.__advanceReadingWork());
-    await workStatus.getByText(/Verify release mirror 正在运行/).waitFor();
+    const mirrorCommand = /node scripts\/verify-release\.mjs --mirror/;
+    await workStatus.getByText(mirrorCommand).waitFor();
+    assert.equal(await page.getByText(mirrorCommand).filter({ visible: true }).count(), 1);
+    await page.getByRole("button", { name: "Verify published tag", exact: true }).click();
+    await page.getByText(mirrorCommand).filter({ visible: true }).waitFor();
+    assert.equal(await workStatus.count(), 0);
     assert.equal(await live.getAttribute("data-history-open"), "true");
     assert.equal(
       await page
@@ -177,6 +186,70 @@ test(
     await page.evaluate(() => window.__finishReadingWork());
     await page.getByText("Live verification finished.", { exact: true }).waitFor();
     await workStatus.waitFor({ state: "detached" });
+  },
+);
+
+test(
+  "a named moment filters work in place while reasoning advances and the turn finishes",
+  { timeout: 180000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery&reading-work&reading-live`,
+      );
+      const picker = page.getByTestId("conversation-moment-picker");
+      const latest = page.getByTestId("conversation-moment-latest");
+      const history = page.locator("button[data-history-open]").first();
+      const selected = page.getByTestId("conversation-selected-moment");
+      const baseline = selected.getByText("Checking the baseline before the release.", {
+        exact: true,
+      });
+      const preview = page.getByTestId("conversation-live-work-status");
+      const command = /node scripts\/verify-release\.mjs --tag/;
+      await preview.getByText(command).waitFor();
+      const [triggerBox, pickerBox] = await Promise.all([
+        history.boundingBox(),
+        picker.boundingBox(),
+      ]);
+      assert.ok(
+        triggerBox &&
+          pickerBox &&
+          Math.abs(triggerBox.y + triggerBox.height / 2 - (pickerBox.y + pickerBox.height / 2)) < 4,
+        JSON.stringify({ triggerBox, pickerBox }),
+      );
+      async function selectBaseline() {
+        await picker.click();
+        await page.getByRole("menuitemradio", { name: /Verify release baseline/ }).click();
+        await baseline.waitFor();
+        assert.equal(await page.getByText(command).count(), 0);
+      }
+      await selectBaseline();
+      await page.evaluate(() => window.__thinkReadingWork());
+      await latest.getByText(/有新进展/).waitFor();
+      assert.equal(await baseline.isVisible(), true);
+      assert.equal(await preview.count(), 0);
+      await latest.click();
+      await preview.getByText(/思考/).waitFor();
+      assert.equal(await preview.getByText(command).count(), 0);
+      await selectBaseline();
+      await page.evaluate(() => window.__advanceReadingWork());
+      await page.evaluate(() => window.__finishReadingWork());
+      await page.getByText("Live verification finished.", { exact: true }).waitFor();
+      assert.equal(await baseline.isVisible(), true);
+      await latest.getByText(/有新进展/).waitFor();
+      await latest.click();
+      await preview.waitFor({ state: "detached" });
+      await picker.click();
+      await page.getByRole("menuitemradio", { name: /Verify published tag/ }).click();
+      await page
+        .getByText(/node scripts\/verify-release\.mjs --mirror/)
+        .first()
+        .waitFor();
+      assert.equal(await baseline.count(), 0);
+      await page.close();
+    }
   },
 );
 

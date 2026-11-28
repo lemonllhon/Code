@@ -611,6 +611,8 @@ function WorkflowOwnerRecoveryFixture() {
                 rowId: 1,
                 entityId: "saved",
                 turnId: "saved",
+                createdAt: 1000,
+                createdAtSeq: 1,
                 origin: "realUser",
                 text:
                   targetSessionId === sessionId ? "Saved session message" : "Second session only",
@@ -656,13 +658,33 @@ function WorkflowOwnerRecoveryFixture() {
                           error: { code: "test", message: "Checks failed" },
                           output: { text: "fixture check exit: 1" },
                         },
+                    ...(live
+                      ? [
+                          {
+                            kind: "toolCall",
+                            toolCallId: "todo-tag",
+                            toolName: "TodoWrite",
+                            inputText: "",
+                            status: "success",
+                            input: {
+                              todos: [
+                                { content: "Verify release baseline", status: "completed" },
+                                { content: "Verify published tag", status: "in_progress" },
+                              ],
+                            },
+                          },
+                        ]
+                      : []),
                     {
                       kind: "toolCall",
                       toolCallId: "verify",
                       toolName: "Bash",
                       status: live ? "running" : "success",
                       inputText: "",
-                      input: { description: "Read back tag", command: "raw shell fixture body" },
+                      input: {
+                        description: "Read back tag",
+                        command: "node scripts/verify-release.mjs --tag",
+                      },
                     },
                     {
                       kind: "assistantText",
@@ -677,78 +699,93 @@ function WorkflowOwnerRecoveryFixture() {
                       rowId: index + 2,
                       turnId: "saved",
                       entityId: "work-" + index,
-                      createdAt: index + 2,
+                      createdAt: (index + 2) * 1000,
                       createdAtSeq: index + 2,
                     }))
                 : []),
             ] as ConversationRow[],
-            totalCount: query.has("reading-work") ? (live ? 5 : 6) : 1,
+            totalCount: query.has("reading-work") ? 6 : 1,
             firstRowId: 1,
           },
         };
         if (longHistory) {
           history.rows = { window: tailRows, totalCount: tailRows.length, firstRowId: 1 };
         }
-        if (live) {
-          Reflect.set(globalThis, "__advanceReadingWork", () => {
-            const previous = history.rows.window.at(-1);
-            if (previous?.kind !== "toolCall") throw new Error("Missing active tool");
-            onFrame({
-              topic: `conversation/${sessionId}`,
-              subscriptionId,
-              fromSeq: 1,
-              toSeq: 3,
-              sentAt: Date.now(),
-              payload: {
-                kind: "deltas",
-                deltas: [
-                  { op: "row.upserted", row: { ...previous, status: "success" } },
-                  {
-                    op: "row.appended",
-                    row: {
-                      ...previous,
-                      rowId: 6,
-                      entityId: "mirror",
-                      toolCallId: "mirror",
-                      input: { description: "Verify release mirror" },
-                    },
-                  },
-                ],
-              },
-            });
-          });
-          Reflect.set(globalThis, "__finishReadingWork", () => {
-            const previous = history.rows.window.at(-1);
-            if (previous?.kind !== "toolCall") throw new Error("Missing active tool");
+        if (live && query.has("reading-work")) {
+          const tag = history.rows.window.at(-1);
+          if (tag?.kind !== "toolCall") throw new Error("Missing fixture tag verification");
+          type ReadingRow = Extract<ConversationRow, { kind: "reasoning" | "toolCall" }>;
+          let active: ReadingRow = tag;
+          let seq = history.seq;
+          const appendWork = (next: ReadingRow) => {
             onFrame({
               topic,
               subscriptionId,
-              fromSeq: 3,
-              toSeq: 6,
+              fromSeq: seq,
+              toSeq: seq + 2,
               sentAt: Date.now(),
               payload: {
                 kind: "deltas",
                 deltas: [
                   {
                     op: "row.upserted",
-                    row: {
-                      ...previous,
-                      rowId: 6,
-                      entityId: "mirror",
-                      toolCallId: "mirror",
-                      status: "success",
-                      input: { description: "Verify release mirror" },
-                    },
+                    row:
+                      active.kind === "reasoning"
+                        ? { ...active, state: "complete" }
+                        : { ...active, status: "success" },
                   },
+                  { op: "row.appended", row: next },
+                ],
+              },
+            });
+            seq += 2;
+            active = next;
+          };
+          const nextRow = () => ({
+            turnId: "saved",
+            rowId: active.rowId + 1,
+            createdAt: (active.rowId + 1) * 1000,
+            createdAtSeq: active.rowId + 1,
+          });
+          Reflect.set(globalThis, "__thinkReadingWork", () => {
+            appendWork({
+              ...nextRow(),
+              kind: "reasoning",
+              entityId: "reason-about-tag",
+              state: "streaming",
+              text: "Considering the next verification step.",
+            });
+          });
+          Reflect.set(globalThis, "__advanceReadingWork", () => {
+            appendWork({
+              ...tag,
+              ...nextRow(),
+              entityId: "mirror",
+              toolCallId: "mirror",
+              input: {
+                description: "Verify release mirror",
+                command: "node scripts/verify-release.mjs --mirror",
+              },
+            });
+          });
+          Reflect.set(globalThis, "__finishReadingWork", () => {
+            if (active.kind !== "toolCall") throw new Error("Missing fixture mirror verification");
+            onFrame({
+              topic,
+              subscriptionId,
+              fromSeq: seq,
+              toSeq: seq + 3,
+              sentAt: Date.now(),
+              payload: {
+                kind: "deltas",
+                deltas: [
+                  { op: "row.upserted", row: { ...active, status: "success" } },
                   {
                     op: "row.appended",
                     row: {
+                      ...nextRow(),
                       kind: "assistantText",
-                      rowId: 7,
                       entityId: "done",
-                      turnId: "saved",
-                      createdAt: 7,
-                      createdAtSeq: 7,
                       state: "complete",
                       text: "Live verification finished.",
                     },

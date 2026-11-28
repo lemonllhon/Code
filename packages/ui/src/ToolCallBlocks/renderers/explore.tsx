@@ -285,10 +285,10 @@ function getTodoChildSummary(
   };
 }
 
-function getLatestExploreChildSummary(
+export function getLatestExploreChildSummary(
   intl: IntlLike,
   childToolCall: ToolCallBlockRenderContext["toolCallNode"]["toolCall"],
-  context: ToolCallBlockRenderContext,
+  context: Pick<ToolCallBlockRenderContext, "onOpenCodeViewer">,
   options: { includeChildActionKindLabel?: boolean } = {},
 ): ExploreChildSummary | null {
   const childIdentity = resolveToolCallIdentity(childToolCall);

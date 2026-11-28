@@ -1,4 +1,5 @@
 import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { CollapsibleTrigger } from "@/components/ui/collapsible.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -12,6 +13,8 @@ export function ConversationHistoryTrigger({
   hideToolAction = false,
   testId,
   shared,
+  momentPicker,
+  showDiagnosticDetails = open,
 }: {
   label: string;
   overview: ReturnType<typeof conversationWorkOverview>;
@@ -20,6 +23,8 @@ export function ConversationHistoryTrigger({
   hideToolAction?: boolean;
   testId?: string;
   shared?: boolean;
+  momentPicker?: ReactNode;
+  showDiagnosticDetails?: boolean;
 }) {
   const { intl } = useLCodeIntl();
   const actionId =
@@ -57,54 +62,57 @@ export function ConversationHistoryTrigger({
   );
   return (
     <div className="flex w-full flex-col items-start gap-1 border-b border-border/50 pb-2">
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <CollapsibleTrigger asChild>
-            <button
-              type="button"
-              data-testid={testId}
-              data-conversation-share-history-trigger={shared || undefined}
-              data-history-open={String(open)}
-              className="group/history-message flex w-full min-w-0 items-baseline gap-2 text-start text-ui-base text-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-            >
-              <span className="shrink-0">{label}</span>
-              {overview && !hideToolAction && (
-                <span className="min-w-0 truncate">
-                  {overview.status === "error"
-                    ? overview.action
-                    : intl.formatMessage({ id: actionId }, { name: overview.action })}
-                </span>
-              )}
-              {details && (
-                <>
-                  <TriangleAlertIcon
-                    aria-hidden
-                    className="size-3.5 shrink-0 self-center text-[var(--color-warning)]"
-                  />
-                  <span className="sr-only">
-                    {intl.formatMessage({ id: "chat.history.hasWarning" })}
+      <div className="flex w-full min-w-0 items-center gap-2">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <CollapsibleTrigger asChild>
+              <button
+                type="button"
+                data-testid={testId}
+                data-conversation-share-history-trigger={shared || undefined}
+                data-history-open={String(open)}
+                className="group/history-message flex min-w-0 flex-1 items-baseline gap-2 text-start text-ui-base text-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+              >
+                <span className="shrink-0">{label}</span>
+                {overview && !hideToolAction && (
+                  <span className="min-w-0 truncate">
+                    {overview.status === "error"
+                      ? overview.action
+                      : intl.formatMessage({ id: actionId }, { name: overview.action })}
                   </span>
-                </>
-              )}
-              <ChevronRightIcon
-                aria-hidden
-                className={`ms-auto size-4 shrink-0 self-center text-foreground-subtlest opacity-70 transition-transform ${open ? "rotate-90" : ""}`}
-              />
-            </button>
-          </CollapsibleTrigger>
-        </TooltipTrigger>
-        {details && !open && (
-          <TooltipContent
-            side="bottom"
-            align="start"
-            sideOffset={4}
-            className="flex-col items-start gap-0.5"
-          >
-            {details}
-          </TooltipContent>
-        )}
-      </Tooltip>
-      {details && open && (
+                )}
+                {details && (
+                  <>
+                    <TriangleAlertIcon
+                      aria-hidden
+                      className="size-3.5 shrink-0 self-center text-[var(--color-warning)]"
+                    />
+                    <span className="sr-only">
+                      {intl.formatMessage({ id: "chat.history.hasWarning" })}
+                    </span>
+                  </>
+                )}
+                <ChevronRightIcon
+                  aria-hidden
+                  className={`ms-auto size-4 shrink-0 self-center text-foreground-subtlest opacity-70 transition-transform ${open ? "rotate-90" : ""}`}
+                />
+              </button>
+            </CollapsibleTrigger>
+          </TooltipTrigger>
+          {details && !showDiagnosticDetails && (
+            <TooltipContent
+              side="bottom"
+              align="start"
+              sideOffset={4}
+              className="flex-col items-start gap-0.5"
+            >
+              {details}
+            </TooltipContent>
+          )}
+        </Tooltip>
+        {momentPicker}
+      </div>
+      {details && showDiagnosticDetails && (
         <div className="flex max-w-full flex-col text-ui-sm text-foreground-subtle [overflow-wrap:anywhere]">
           {details}
         </div>

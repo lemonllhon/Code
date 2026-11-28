@@ -3,7 +3,7 @@ import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
 import { toolCallPresentationStatus } from "./toolCallPresentationStatus.js";
 
-function operation(row: ToolCallRow): string {
+export function conversationWorkOperation(row: ToolCallRow): string {
   const input = row.input;
   // 只使用已提交的操作说明；命令正文、原始输出和推理不作为状态标题。
   if (
@@ -37,7 +37,7 @@ function readReportedExit(row: ToolCallRow): ReportedExit | undefined {
     /^([\w./:@-][\w ./@:()-]{0,79}?)[ \t]+exit(?: code)?[ \t]*:[ \t]*(-?\d{1,10})[ \t]*\r?$/gim,
   )) {
     if (Number(match[2]) !== 0)
-      result = { name: match[1]!.trim(), code: match[2]!, source: operation(row) };
+      result = { name: match[1]!.trim(), code: match[2]!, source: conversationWorkOperation(row) };
   }
   reportedExits.set(row, result ?? null);
   return result;
@@ -73,35 +73,15 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
     latest = row;
   }
   const current = active ?? latest;
-  if (!current || (count < 2 && !failed && !reportedExit)) return undefined;
+  // 单个待审批或待回答的步骤也要展开，时刻筛选不能遮住真实交互。
+  if (!current || (count < 2 && !failed && !reportedExit && !requiresAttention)) return undefined;
   return {
-    action: operation(current),
+    action: conversationWorkOperation(current),
     status: toolCallPresentationStatus(current),
     requiresAttention,
     reportedExit,
-    failure: failed && failed !== current ? operation(failed) : undefined,
+    failure: failed && failed !== current ? conversationWorkOperation(failed) : undefined,
   };
-}
-
-export function conversationLiveWorkAction(rows: readonly AssistantWorkRow[]) {
-  let latestCalled: ToolCallRow | undefined;
-  for (let index = rows.length - 1; index >= 0; index--) {
-    const row = rows[index];
-    if (
-      row?.kind !== "toolCall" ||
-      row.backgrounded ||
-      row.toolName === "TodoWrite" ||
-      row.toolName === "AskUserQuestion" ||
-      row.toolName === "ExitPlanMode" ||
-      !isMainAgentToolProjectionSource(row.input, row.display)
-    )
-      continue;
-
-    // 活跃工具优先于较晚结束的并行工具，尚未开始和背景行不能冒充当前动作。
-    if (row.status === "running") return { name: operation(row), running: true };
-    if (row.status === "success") latestCalled ??= row;
-  }
-  return latestCalled && { name: operation(latestCalled), running: false };
 }
 
 interface WorkPhase {

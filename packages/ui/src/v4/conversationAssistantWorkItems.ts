@@ -104,7 +104,7 @@ function isChangesToolCallRow(row: AssistantWorkRow): row is ToolCallRow {
   return resolveToolCallIdentity(toolCallRowToLegacyNode(row).toolCall).family === "file-write";
 }
 
-function shouldDeferUnclassifiedShellToolCall(row: AssistantWorkRow): boolean {
+export function shouldDeferUnclassifiedShellToolCall(row: AssistantWorkRow): boolean {
   if (!isToolCallRow(row) || (row.status !== "inputStreaming" && row.status !== "running")) {
     return false;
   }

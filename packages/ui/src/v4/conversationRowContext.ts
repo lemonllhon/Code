@@ -2,6 +2,7 @@
 // 注入模式对齐 PermissionDialog（store 耦合剥离）：展示组件不自取 store，
 // theme / codePreviewSettings 在宿主（SessionPane）处取，向下走稳定 props。
 import type { ReactNode } from "react";
+import type { ConversationWorkMoment } from "./conversationWorkMoments.js";
 import type { PromptRequestRecord } from "@lcode/shared";
 import type { CodePreviewSettings } from "@/lib/codePreviewSettings.js";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
@@ -37,6 +38,11 @@ export type ConversationFileChangesState = Exclude<
 >;
 
 export interface ConversationRowRenderContext {
+  /** 时间线在实时尾部与虚拟历史间移动轮次时保留用户选中的工作段。 */
+  workMoment?: {
+    selected: { segmentKey: string; moment: ConversationWorkMoment } | null;
+    select: (segmentKey: string, moment: ConversationWorkMoment | null) => void;
+  };
   onReviewTurn?: (header: TurnHeaderRow) => void;
   /** 只读的会话准备详情；Timeline 只挂在历史起点的首条真实输入之后。 */
   afterUserInput?: { rowId: number; content: ReactNode };

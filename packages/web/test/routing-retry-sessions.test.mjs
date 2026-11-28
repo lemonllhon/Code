@@ -32,7 +32,8 @@ for (const width of [1280, 390])
       await retry.getByText("服务不可达 · 5/10", { exact: true }).waitFor();
       await page.getByTestId("view-child").click();
       await view.getByText("child", { exact: true }).waitFor();
-      assert.equal((await retry.textContent()).includes("正在重试"), false);
+      await page.getByText(/工作中/).waitFor();
+      await retry.waitFor({ state: "detached" });
       await page.evaluate(() => globalThis.__retrySessions.update("independent", 8));
       await page.getByTestId("view-independent").click();
       await retry.getByText("服务不可达 · 8/10", { exact: true }).waitFor();
@@ -57,9 +58,8 @@ for (const width of [1280, 390])
       await page.evaluate(() =>
         globalThis.__retrySessions.update("independent", 2, "fault.network.timeout"),
       );
-      await page.waitForFunction(
-        () => !document.querySelector("[data-lcode-chat-loading-slot]").textContent.includes("/10"),
-      );
+      await page.getByText(/工作中/).waitFor();
+      await retry.waitFor({ state: "detached" });
       await page.evaluate(() =>
         globalThis.__retrySessions.update("independent", 3, "fault.network.timeout"),
       );
@@ -95,7 +95,8 @@ test(
           await page.getByTestId("view-child").click();
           await view.getByText("child", { exact: true }).waitFor();
           await page.evaluate(() => globalThis.__retrySessions.update("child", null));
-          await loading.waitFor();
+          await page.getByText(/工作中/).waitFor();
+          await loading.waitFor({ state: "detached" });
           await page.waitForFunction(() => !document.body.textContent.includes("服务不可达"));
           assert.equal(await page.getByText("Recovered child output").count(), 0);
           await page.evaluate(() => globalThis.__retrySessions.reportGap("child"));

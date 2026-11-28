@@ -51,7 +51,10 @@ import {
 import type { ConversationCuaGroupEvent } from "@/v4/conversationCuaGroups.js";
 import { ConversationWorkPhases } from "./ConversationWorkPhases.js";
 import { ConversationHistoryTrigger } from "./ConversationHistoryTrigger.js";
-import { conversationLiveWorkAction } from "./conversationWorkOverview.js";
+import { ConversationMomentPicker } from "./ConversationMomentPicker.js";
+import { resolvePinnedMomentRows, type ConversationWorkMoment } from "./conversationWorkMoments.js";
+import { latestFoldedConversationProcessRow } from "./conversationLiveProcess.js";
+import { ConversationLiveProcessRow } from "./ConversationLiveProcessRow.js";
 import { ConversationAgentToolCallRow } from "@/v4/ConversationAgentToolCallRow.js";
 import { ConversationFileSummaryPanel } from "@/v4/ConversationFileSummaryPanel.js";
 import { WorkflowNotificationToolRow } from "@/v4/WorkflowNotificationToolRow.js";
@@ -125,56 +128,36 @@ function toRetryStatus(apiRetry: ApiRetryState): LCodeApiRetryStatus {
   };
 }
 
+function presentableRetry(apiRetry: ApiRetryState | null) {
+  if (!apiRetry) return null;
+  const status = toRetryStatus(apiRetry);
+  // 前两次短暂等待继续展示当前过程；结构化错误第一次等待就已有可操作的信息。
+  return getApiRetryReasonMessageId(status.error) || status.attempt >= MIN_VISIBLE_API_RETRY_ATTEMPT
+    ? status
+    : null;
+}
+
 function TurnChatLoadingSlot({
   apiRetry,
   eligible,
-  liveWork,
+  ordinary = false,
 }: {
   apiRetry: ApiRetryState | null;
   eligible: boolean;
-  liveWork?: ReturnType<typeof conversationLiveWorkAction> | null;
+  ordinary?: boolean;
 }) {
   const { intl, locale } = useLCodeIntl();
-  const retryStatus = useMemo(() => (apiRetry ? toRetryStatus(apiRetry) : null), [apiRetry]);
-  // 前两次短暂恢复对用户等价于普通加载；保留 apiRetry 运行态，但只在
-  // 第三次重试开始后显示计数。必须在 retry/loading 分支前收敛，否则会留下空 slot，
-  // 而不是回退到 ChatLoading。
-  const visibleRetryStatus =
-    // 结构化原因从首次等待就可操作，不能被通用静默门延迟两次退避。
-    retryStatus &&
-    (getApiRetryReasonMessageId(retryStatus.error) ||
-      retryStatus.attempt >= MIN_VISIBLE_API_RETRY_ATTEMPT)
-      ? retryStatus
-      : null;
-  if (!visibleRetryStatus && !eligible) return null;
-  const workLabel =
-    liveWork === undefined || visibleRetryStatus
-      ? undefined
-      : liveWork
-        ? intl.formatMessage(
-            { id: liveWork.running ? "chat.history.toolRunning" : "chat.history.toolUsed" },
-            { name: liveWork.name },
-          )
-        : intl.formatMessage({ id: "chat.toolCall.status.running" });
+  const retryStatus = useMemo(() => presentableRetry(apiRetry), [apiRetry]);
+  if (!retryStatus && !eligible) return null;
   return (
     <div data-lcode-chat-loading-slot="true" className="min-h-5">
-      {visibleRetryStatus ? (
-        <ChatApiRetryStatus apiRetry={visibleRetryStatus} intl={intl} locale={locale} />
-      ) : workLabel !== undefined ? (
-        // 折叠历史后原位置只剩转圈。用已投影的动作替换，读到当前进展也不用展开完整过程。
-        <div
-          data-testid="conversation-live-work-status"
-          role="status"
-          className="flex min-w-0 items-center gap-2 text-ui-sm text-foreground-subtle"
-        >
-          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
-          <span className="min-w-0 truncate" title={workLabel}>
-            {workLabel}
-          </span>
-        </div>
+      {retryStatus ? (
+        <ChatApiRetryStatus apiRetry={retryStatus} intl={intl} locale={locale} />
+      ) : ordinary ? (
+        <span role="status" className="text-ui-base text-foreground-subtle">
+          {intl.formatMessage({ id: "chat.toolCall.status.running" })}
+        </span>
       ) : (
-        // running 是 ChatLoading 的权威事实；额外静默计时会让 projection
-        // 更新反复重启可见性，并使 UI 晚于真实状态。
         <ChatLoading loading data-testid={TID_CHAT_LOADING} size="sm" />
       )}
     </div>
@@ -528,10 +511,14 @@ function AssistantHistoryStatus({
   segment,
   open,
   hideToolAction,
+  momentPicker,
+  reviewing,
 }: {
   segment: ConversationTurnWorkSegment;
   open: boolean;
   hideToolAction?: boolean;
+  momentPicker: ReactNode;
+  reviewing: boolean;
 }) {
   const { intl, locale } = useLCodeIntl();
   const durationLabel = formatConversationWorkDuration(
@@ -554,6 +541,8 @@ function AssistantHistoryStatus({
       open={open}
       overview={segment.overview}
       hideToolAction={hideToolAction}
+      momentPicker={momentPicker}
+      showDiagnosticDetails={open && !reviewing}
       running={segment.workStatus?.state === "running"}
       testId={testId(TID_CHAT_ASSISTANT_HISTORY_TRIGGER, segment.key)}
     />
@@ -562,7 +551,8 @@ function AssistantHistoryStatus({
 
 function ConversationWorkSegmentFlow({
   segment,
-  hideToolAction,
+  showLiveProcess,
+  startedAt,
   context,
   onFork,
   onRetry,
@@ -579,7 +569,8 @@ function ConversationWorkSegmentFlow({
   shareSelectionRowId,
 }: {
   segment: ConversationTurnWorkSegment;
-  hideToolAction: boolean;
+  showLiveProcess: boolean;
+  startedAt?: number;
   context: ConversationRowRenderContext;
   onFork?: (target: ConversationRowTarget) => void;
   onRetry?: (target: ConversationRowTarget) => void;
@@ -596,9 +587,38 @@ function ConversationWorkSegmentFlow({
   shareSelectionRowId?: number;
 }) {
   const [historyOpen, setHistoryOpen] = useState<boolean>();
+  const reading = context.workMoment;
+  const pin = reading?.selected?.segmentKey === segment.key ? reading.selected.moment : null;
+  const attention = segment.overview?.requiresAttention === true;
+  // 固定选择时的行内容。审批和问答优先，回滚移走的行也不能从旧选择重新显示。
+  const { messageStreamShowReasoning, messageStreamFirstReasoningRowId, messageStreamShowTodos } =
+    context;
+  const reviewRows = useMemo(
+    () =>
+      pin && !attention
+        ? resolvePinnedMomentRows(pin, segment.flowItems, {
+            messageStreamShowReasoning,
+            messageStreamFirstReasoningRowId,
+            messageStreamShowTodos,
+          })
+        : [],
+    [
+      pin,
+      attention,
+      segment.flowItems,
+      messageStreamShowReasoning,
+      messageStreamFirstReasoningRowId,
+      messageStreamShowTodos,
+    ],
+  );
+  const reviewing = reviewRows.length > 0;
+  function selectMoment(moment: ConversationWorkMoment | null) {
+    if (!moment) setHistoryOpen(false);
+    reading?.select(segment.key, moment);
+  }
 
   const foldedText =
-    segment.workStatus?.state === "running" && segment.overview
+    segment.workStatus?.state === "running" && segment.overview && !reviewing
       ? segment.assistantHistoryRows.findLast((row) => row.kind === "assistantText")
       : undefined;
   const shouldShowHistoryStatus =
@@ -608,14 +628,51 @@ function ConversationWorkSegmentFlow({
     (item) => item.kind !== "userInput",
   );
   let historyChunkIndex = 0;
-  const open =
-    segment.overview?.requiresAttention === true ||
-    (historyOpen ?? segment.assistantHistoryDefaultOpen);
+  const open = attention || reviewing || (historyOpen ?? segment.assistantHistoryDefaultOpen);
+  const latestRow =
+    showLiveProcess && !reviewing
+      ? latestFoldedConversationProcessRow(segment.assistantWorkRows, context, segment.flowItems)
+      : undefined;
+  const liveRow = open ? undefined : latestRow;
+  const historyHeader = shouldShowHistoryStatus && (
+    <Fragment>
+      <AssistantHistoryStatus
+        segment={segment}
+        open={open}
+        hideToolAction={showLiveProcess}
+        reviewing={reviewing}
+        momentPicker={
+          reading &&
+          !attention && (
+            <ConversationMomentPicker
+              flowItems={segment.flowItems}
+              startedAt={startedAt}
+              visibility={context}
+              selected={reviewing ? pin : null}
+              onSelect={selectMoment}
+            />
+          )
+        }
+      />
+      {reviewing && (
+        <div data-testid="conversation-selected-moment">
+          <ConversationAssistantWorkItems
+            rows={reviewRows}
+            context={context}
+            assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+          />
+        </div>
+      )}
+    </Fragment>
+  );
 
   return (
     <Collapsible
       open={open}
-      onOpenChange={setHistoryOpen}
+      onOpenChange={(nextOpen) => {
+        if (reviewing && !nextOpen) selectMoment(null);
+        setHistoryOpen(nextOpen);
+      }}
       // 外层 flex gap 不属于 Radix 测量的 content 高度，收起到 0 后会在
       // display:none 的最后一帧再少 20px。普通兄弟用外边距保持原盒模型，history
       // 的间距则放进动画层。
@@ -633,7 +690,13 @@ function ConversationWorkSegmentFlow({
             : `${item.kind}:${item.rows[0]?.rowId ?? index}`;
         let content: React.ReactNode;
 
-        if (item.kind === "userInput") {
+        if (
+          reviewing &&
+          (item.kind === "assistantHistory" ||
+            (item.kind === "cuaGroup" && item.flowKind === "assistantHistory"))
+        ) {
+          content = null;
+        } else if (item.kind === "userInput") {
           const userRow = (
             <ConversationTurnRow
               row={item.row}
@@ -672,13 +735,7 @@ function ConversationWorkSegmentFlow({
           if (!open) {
             return (
               <Fragment key={itemKey}>
-                {showHistoryStatus ? (
-                  <AssistantHistoryStatus
-                    segment={segment}
-                    open={open}
-                    hideToolAction={hideToolAction}
-                  />
-                ) : null}
+                {showHistoryStatus && historyHeader}
                 {foldedText && item.rows.includes(foldedText) ? (
                   <ConversationTurnRow
                     row={foldedText}
@@ -700,7 +757,15 @@ function ConversationWorkSegmentFlow({
                 data-history-open={String(open)}
               >
                 <div className="pt-5">
-                  <ConversationWorkPhases rows={item.rows}>
+                  <ConversationWorkPhases
+                    rows={item.rows}
+                    livePreview={
+                      latestRow && {
+                        row: latestRow,
+                        content: <ConversationLiveProcessRow row={latestRow} context={context} />,
+                      }
+                    }
+                  >
                     {(rows, isLast) => (
                       <ConversationAssistantWorkItems
                         rows={rows}
@@ -754,20 +819,13 @@ function ConversationWorkSegmentFlow({
 
         return (
           <Fragment key={itemKey}>
-            {showHistoryStatus ? (
-              <AssistantHistoryStatus
-                segment={segment}
-                open={open}
-                hideToolAction={hideToolAction}
-              />
-            ) : null}
+            {showHistoryStatus && historyHeader}
             {content}
           </Fragment>
         );
       })}
-      {shouldShowHistoryStatus && firstAssistantFlowItemIndex < 0 ? (
-        <AssistantHistoryStatus segment={segment} open={open} hideToolAction={hideToolAction} />
-      ) : null}
+      {firstAssistantFlowItemIndex < 0 && historyHeader}
+      {liveRow && <ConversationLiveProcessRow row={liveRow} context={context} />}
     </Collapsible>
   );
 }
@@ -869,11 +927,7 @@ function ConversationTurnFlow({
     return null;
   }
 
-  const liveWork = showLoading
-    ? (conversationLiveWorkAction(
-        workSegments.at(-1)?.assistantWorkRows ?? unit.assistantWorkRows,
-      ) ?? null)
-    : undefined;
+  const latestSegment = workSegments.at(-1);
   const latestAssistantTextRow = unit.latestAssistantTextRow;
   const canRetryLatestAssistant = latestAssistantTextRow?.actions?.canRetry === true;
   const canForkLatestAssistant = latestAssistantTextRow?.actions?.canFork === true;
@@ -886,13 +940,8 @@ function ConversationTurnFlow({
         <ConversationWorkSegmentFlow
           key={segment.key}
           segment={segment}
-          hideToolAction={
-            !apiRetry &&
-            segment.workStatus?.state === "running" &&
-            liveWork != null &&
-            segment.overview?.action === liveWork.name &&
-            segment.overview.status === (liveWork.running ? "running" : "success")
-          }
+          showLiveProcess={showLoading && segment === latestSegment && !presentableRetry(apiRetry)}
+          startedAt={unit.header?.startedAt}
           context={context}
           onFork={onFork}
           onRetry={onRetry}
@@ -909,7 +958,13 @@ function ConversationTurnFlow({
           shareSelectionRowId={shareSelectionRowId}
         />
       ))}
-      <TurnChatLoadingSlot apiRetry={apiRetry} eligible={showLoading} liveWork={liveWork} />
+      <TurnChatLoadingSlot
+        apiRetry={apiRetry}
+        ordinary
+        eligible={
+          showLoading && !latestSegment?.workStatus && !latestSegment?.assistantWorkRows.length
+        }
+      />
     </div>
   );
 }
