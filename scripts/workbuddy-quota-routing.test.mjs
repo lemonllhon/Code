@@ -172,3 +172,65 @@ for (const channel of ["workbuddy", "workbuddy-ai"])
       assert.equal(f.posts.length, 2);
     });
   }
+
+for (const channel of ["workbuddy", "workbuddy-ai"])
+  for (const { name, left, wallet, free, expected } of [
+    { name: "available extras", left: 15, expected: 200 },
+    { name: "available wallet", left: 0, wallet: 12, expected: 200 },
+    { name: "all exhausted", left: 0, expected: 409 },
+    { name: "free DeepSeek", left: 0, free: true, expected: 200 },
+    { name: "unknown group usage", left: undefined, expected: 503 },
+  ]) {
+    test(`${channel}: split WorkBuddy credits ${name} use the authoritative balance`, async (t) => {
+      const modelId = "deepseek-v4.1-flash";
+      const f = await quotaRoutingFixture(t, "openai-chat-completions", 1, channel, modelId);
+      const summary = {
+        code: 0,
+        data: {
+          CreditGroups: [
+            { Kind: "plan_base", CycleTotalCapacity: "100", CycleUsedCapacity: "100" },
+            {
+              Kind: "addon",
+              CycleTotalCapacity: "20",
+              ...(left === undefined ? {} : { CycleUsedCapacity: String(20 - left) }),
+            },
+          ],
+          // 旧包明细不包含完整分组金额，只保留钱包事实。
+          Packages: [
+            { CycleTotalCapacity: "100", CycleUsedCapacity: "100" },
+            ...(wallet ? [{ CycleRemainCapacity: String(wallet) }] : []),
+          ],
+        },
+      };
+      const meter = await meterFixture(t, channel, (path) => {
+        if (path === "/v3/config") {
+          const value = config(free);
+          value.data.agents[0].models = [modelId];
+          value.data.models[0].id = modelId;
+          return value;
+        }
+        return route(path, summary);
+      });
+      f.setQuota(meter.quota);
+      if (left !== undefined) {
+        const response = await f.send("admission");
+        assert.equal(response.status, expected, f.bodies.get("admission"));
+        assert.equal(f.posts.length, expected === 409 ? 0 : 1);
+        if (expected === 409)
+          assert.equal(response.headers.get("x-zcode-routing-reason"), "quota-exhausted");
+      }
+      const quota = await f.service.getQuota(f.ids[0]);
+      const counted = quota.windows.filter((window) => window.kind !== "informational");
+      assert.equal(counted.length, 1, JSON.stringify(counted));
+      assert.equal(counted[0].remaining, left === undefined ? undefined : left + (wallet ?? 0));
+      if (free) assert.deepEqual(counted[0].excludedModelIds, [modelId]);
+      if (left === undefined) {
+        assert.equal(quota.partial, true);
+        assert.equal((await f.send("uncertain-probe")).status, 200);
+        const response = await f.send("admission");
+        assert.equal(response.status, expected, f.bodies.get("admission"));
+        assert.equal(f.posts.length, 1);
+        assert.equal(response.headers.get("x-zcode-routing-reason"), "route-cooling");
+      }
+    });
+  }

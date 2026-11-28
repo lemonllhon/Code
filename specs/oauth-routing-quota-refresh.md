@@ -156,3 +156,32 @@ sequenceDiagram
 - `node --test scripts/desktop-agent-sync.test.mjs`：7/7 通过，校验内嵌 Worker 与生成源及 Agent 构建/暂存顺序一致。
 - 根 `pnpm typecheck`、`pnpm lint` 与 CLI `pnpm --dir apps/lcode-cli typecheck`、`pnpm --dir apps/lcode-cli lint` 均成功。CLI 保留已有 `core/src/tool/registry.ts:161` 一条 lint warning，Turbo 还报告既有 browser-use-plugin 锁文件 workspace 提示；修复文件定向 lint 无警告。changed 架构检查 baseline/new 均 0，根与 CLI 定向格式及 diff 空白检查通过。
 - 验证使用可用 Node 24.14.1，当前无 mise，未验证仓库指定的 24.21.0。全部厂商响应为本机回环夹具，无真实账号、真实额度或真实模型调用；未更新安装包、提交或发布版本。交付范围为源码与仓库内生成的 Worker，安装端须构建包含本修复的 Host 和 Agent。
+
+## 2026-11-28：WorkBuddy 分项积分与总余额准入
+
+WorkBuddy Worker 继续读取已固定的积分组件和模型目录。厂商分开给出套餐积分和额外积分时，两者是同一计费路径可用的积分。Host 识别同单位、同模型范围和同计费作用域的 `Credits`、`Extra credits` 与其 `Total credits` 汇总。已由汇总代表的两项分开展示，准入使用汇总；钱包余额与该汇总范围一致且读数完整时，合入原 `Available credits`。单一套餐和钱包沿用原规则。真实耗尽、模型专属限制和无可信关系的窗口继续按原契约判定。厂商目录明确零价的模型沿用原模型排除，保留实际身份和接口。
+
+数字事实选择厂商与固定驱动实际使用的来源。有效 `CreditGroups` 优先于较旧 `Packages`，钱包仍从各包显式余额读取。组成总池的已用量或总量缺失时，Worker 把对应窗口标为不完整，释放原错误恢复链路；省略字段不能成为零。只允许原额度 owner 的有界恢复，不能根据模型名推断免费或静默重发。
+
+```mermaid
+sequenceDiagram
+  participant W as WorkBuddy Worker
+  participant Q as Host 额度 owner
+  participant S as 原 Scheduler
+  participant R as 原 Runner
+  W-->>Q: 同次读取的套餐、额外、总池、钱包和模型范围
+  Q->>Q: 同作用域聚合，分项留作展示
+  R->>S: 原单次请求准入
+  Q-->>S: 可验证总池、范围或部分读数
+  S-->>R: 原许可、真实耗尽或有界恢复
+```
+
+回归用合成的厂商数据走真实 Worker 和 Host。覆盖国内和国际、套餐用完而额外积分仍有、仅钱包有余额、确实耗尽时零模型派发、目录明确免费的 DeepSeek、分组字段缺失时不伪造额度、模型范围不同的窗口保持独立。Desktop continuous 与 Web remote replayable 都沿原 Host 账号、配额和物理准入语义。
+
+### 本次证据与交付（2026-11-28）
+
+- 回报为 `409 quota-exhausted`、`admission`、`unsent`。补充日志可用请求 ID 对应到失败回合，但没有记录它使用的额度明细。真实 Worker 与 Host 夹具在套餐归零、额外积分有余额时复现同一错误，旧版零模型派发。
+- 10 个新增 Worker 与 Host 场景通过，WorkBuddy 与额度相关定向回归 133 通过。远端 OAuth 37 通过。win32-x64 桌面 Agent 构建通过，授权、路由及 SDK 流仍走原 owner。真实厂商账号与 macOS/Linux 原机未执行。
+- 内嵌 Worker、同步检查和许可库存已生成校验。Git 暂存快照的 3119 个发行输入通过，按快照重建 2,985,735 字节 Worker，SHA-256 为 `021406a8e7241b3a0dc20ee5de9aaa959ba86966ae42f8665838a1b494d8713c`。声明保留已有 19 项材料缺口。
+- 以发布基线 4.8.2 建立隔离工作树，根 freshness 在原工作区通过。全仓格式检查仅报基线已有的 `mise.toml`，本轮文件格式通过。
+- 全供应商路由回归 1950 通过，Windows 按平台跳过 1 个 POSIX MCP 启动测试。根 typecheck、lint 和增量架构检查通过。

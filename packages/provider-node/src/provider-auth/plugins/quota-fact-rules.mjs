@@ -222,7 +222,17 @@ export function extract(key, raw) {
       (p?.CycleTotalCapacity == null || p.CycleTotalCapacity === "") &&
       p?.CycleRemainCapacity != null &&
       p.CycleRemainCapacity !== "";
-    const cycle = Array.isArray(packages) ? packages.filter((p) => !isWallet(p)) : packages;
+    // 固定 hook 优先使用已声明总量的 CreditGroups；旧 Packages 仅用作回退与钱包来源。
+    const groups = Array.isArray(raw.data?.CreditGroups)
+      ? raw.data.CreditGroups.filter(
+          (group) => group?.CycleTotalCapacity != null && group.CycleTotalCapacity !== "",
+        )
+      : [];
+    const cycle = groups.length
+      ? groups
+      : Array.isArray(packages)
+        ? packages.filter((p) => !isWallet(p))
+        : packages;
     const wallets = Array.isArray(packages) ? packages.filter(isWallet) : [];
     return [
       {
