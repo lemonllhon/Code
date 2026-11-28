@@ -602,3 +602,28 @@ test("ZCode preserves explicit model membership and marks MCP counters as inform
     );
   }
 });
+
+test("WorkBuddy cannot replace windows of different model scopes with the total", () => {
+  const window = (name: string, used: number, notModels: string[]) => ({
+    name,
+    unit: "credits",
+    amount: used,
+    limit: 100,
+    notModels,
+  });
+  const out = normalizeProviderAccountQuota(
+    "workbuddy",
+    {
+      windows: [
+        { ...window("Credits", 100, []), aside: true },
+        { ...window("Extra credits", 25, ["deepseek-v4.1-flash"]), aside: true },
+        window("Total credits", 60, ["deepseek-v4.1-flash"]),
+      ],
+    },
+    Date.now(),
+  );
+  const base = out.windows.find((entry) => entry.name === "Credits");
+  assert.ok(base);
+  assert.notEqual(base.kind, "informational");
+  assert.equal(base.remaining, 0);
+});

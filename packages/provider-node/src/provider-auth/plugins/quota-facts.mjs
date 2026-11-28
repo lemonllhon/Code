@@ -183,7 +183,8 @@ export function createQuotaFacts(channel, signal) {
         if (at >= 0) {
           const aggregate = pending.splice(at, 1)[0];
           if (aggregate.amount === undefined || aggregate.limit === undefined)
-            for (const name of ["Credits", "Extra credits"])
+            // 分量缺项时总池也是不完整的，不能沿用 hook 把缺失量折算成 0 后计算的合计。
+            for (const name of ["Credits", "Extra credits", "Total credits"])
               pending.push({
                 name,
                 used: undefined,
