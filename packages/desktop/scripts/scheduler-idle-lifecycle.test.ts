@@ -22,6 +22,8 @@ test(
       await build({
         entryPoints: [resolve("packages/desktop/src/scheduler/index.ts")],
         bundle: true,
+        // 与 Desktop 调度器的生产构建一致，原生 koffi 由 Node 在运行时加载。
+        external: ["koffi"],
         platform: "node",
         format: "cjs",
         outfile: bundled,
