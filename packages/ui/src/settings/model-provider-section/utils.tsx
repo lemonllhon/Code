@@ -7,13 +7,16 @@ export function createCustomProviderNodeKey(id: string): string {
   return `custom:${id}`;
 }
 
-function resolveModelProviderNavLogo(item: ModelProviderNavItem) {
-  return item.provider.config.logo;
-}
-
 export function renderModelProviderNavIcon(item: ModelProviderNavItem): ReactNode {
   if ("provider" in item && item.provider) {
-    return <ProviderLogo logo={resolveModelProviderNavLogo(item)} className="size-4" />;
+    const { logo, access } = item.provider.config;
+    return (
+      <ProviderLogo
+        logo={logo}
+        channelId={access?.type === "oauth-account" ? access.channelId : undefined}
+        className="size-4"
+      />
+    );
   }
   return <PackageIcon className="size-4 shrink-0" />;
 }

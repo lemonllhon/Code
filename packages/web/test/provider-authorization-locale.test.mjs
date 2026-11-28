@@ -97,7 +97,29 @@ test(
         );
         await page.getByRole("tab", { name: "OAuth", exact: true }).click();
         const logos = page.getByTestId("oauth-provider-avatar").locator("[data-provider-logo]");
-        assert.equal(await logos.count(), 25);
+        assert.deepEqual(
+          await page
+            .getByTestId("oauth-provider-avatar")
+            .evaluateAll((avatars) =>
+              avatars
+                .filter((avatar) => !avatar.querySelector("[data-provider-logo]"))
+                .map((avatar) => avatar.closest("button").dataset.testid),
+            ),
+          [],
+        );
+        assert.equal(await logos.count(), channels.length);
+        for (const [id, brand] of [
+          ["dumate", "baidu"],
+          ["aws-quick", "aws"],
+        ]) {
+          assert.equal(
+            await page
+              .getByTestId(`oauth-channel-${id}`)
+              .locator(`[data-provider-logo="${brand}"]`)
+              .count(),
+            1,
+          );
+        }
         await page.waitForFunction(() =>
           [...document.querySelectorAll('[data-testid="oauth-provider-avatar"] img')].every(
             (img) => img.complete && img.naturalWidth > 0,

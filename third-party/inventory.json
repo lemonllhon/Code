@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "inputHashEncoding": "UTF-8 with CRLF normalized to LF; notice and source snapshot hashes remain byte-exact",
   "scope": "Production dependency union across current workspace projects, copied source/assets, native search tools and the bundled mise backend; not a per-installer SBOM or a certification of all licensing obligations.",
-  "noticesSha256": "9f935058d7e0cf8d87555615d2d0f280be776af1819ced578bec454be15b6a04",
+  "noticesSha256": "9ab77f210adf4661ac267a69f5e2585bc52a4a446a567175bad7378baff7b26d",
   "inputs": {
     ".agents/skills/agent-browser/references/authentication.md": "03776b640f377e030c419aa5ad53ec4de5babe69dc37b495d432cd318727ca03",
     ".agents/skills/agent-browser/references/commands.md": "532584b4c03bdbd47acde121edadbffd83a8f3a020f7750f923c6dd789302604",
@@ -1640,6 +1640,8 @@
     "packages/shared/src/privacy-wallet-rules.ts": "531cb630cb664dca40c0296888702440d50188bbc80d87d1fe6c641411e7cff4",
     "packages/ui/package.json": "31930a8545952d0e132014112e31f3e40f0e1f627204f1894a6e1ecf880f2afb",
     "packages/ui/src/assets/provider-icons/model-provider-antigravity.svg": "652128cf55a28bb958563ee372d0bd00208d9e6fd446f523f77aafd811eef8ca",
+    "packages/ui/src/assets/provider-icons/model-provider-aws.svg": "f73f2506defea5df3b064bcea998339e183c4f979b2bb4af4fcbf42c29ae151c",
+    "packages/ui/src/assets/provider-icons/model-provider-baidu.svg": "1059750a2069aec6080ff48732931e87a99bd3d22db3e8471cebe255b6014b75",
     "packages/ui/src/assets/provider-icons/model-provider-cline.svg": "9003d2cdce82b016147b732abb4def60af55c348ba2cea2ba0b69a3c7d159b19",
     "packages/ui/src/assets/provider-icons/model-provider-commandcode.svg": "472cf8f2f7a62ca5ee79e146aa7cb8ac34b26ae33446e5fd32572d7206540f34",
     "packages/ui/src/assets/provider-icons/model-provider-copilot.svg": "bbc7fddc13448236e5edea8c399d2072dc40aa5da5bca07f7a2f412405c500a3",
@@ -2911,7 +2913,7 @@
     "scripts/license-texts/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "scripts/native-search-tools-config.mjs": "a060f816ae023eab43a0409a8a81f20582a4ad101e391ae948ffb44956ede05e",
     "scripts/remote-native-search-tools-config.mjs": "95a525ddbaf4aeddb8ff03d841a86fad42af82c7a02a16afd6caba1171cd854a",
-    "third-party/copied-components.json": "a9e7eada7cd4a7e75e77745de74838a9ba8786747e267fe22a699558d7e2d12b",
+    "third-party/copied-components.json": "52e02355db9e0c27e662fd992371e7140a9e0451b4e26feb866a9f5bbe31fae3",
     "third-party/embedded-components.json": "9586ccca15897f56d4ca1d703dffe9e02880fedd766c1dff93f7ac1f52ea891a",
     "third-party/mise/LICENSE.txt": "4d22d6f9222adef0a45ef895bfdd6f71d6394b1784b1001a4bebb4298b8ddc69",
     "third-party/mise/sources.json": "b3e76df4dc8fa47b7324745c7bf740ffe8808f1baba793dfb1518aad3d50b074",
@@ -31414,9 +31416,11 @@
         "packages/ui/src/assets/provider-icons/model-provider-qoder.svg",
         "packages/ui/src/assets/provider-icons/model-provider-trae.svg",
         "packages/ui/src/assets/provider-icons/model-provider-workbuddy.svg",
-        "packages/ui/src/assets/provider-icons/model-provider-zed.svg"
+        "packages/ui/src/assets/provider-icons/model-provider-zed.svg",
+        "packages/ui/src/assets/provider-icons/model-provider-baidu.svg",
+        "packages/ui/src/assets/provider-icons/model-provider-aws.svg"
       ],
-      "scope": "Thirteen newly copied provider SVG assets only; existing LCode assets and rendering components retain their own provenance.",
+      "scope": "Fifteen provider brand SVG assets.",
       "license": "MIT",
       "files": [
         {
@@ -31470,6 +31474,14 @@
         {
           "file": "packages/ui/src/assets/provider-icons/model-provider-zed.svg",
           "sha256": "e9738a231662d93b1aa9cde08698b76162b6d9669a38dd33e2c31398e4df5e86"
+        },
+        {
+          "file": "packages/ui/src/assets/provider-icons/model-provider-baidu.svg",
+          "sha256": "1059750a2069aec6080ff48732931e87a99bd3d22db3e8471cebe255b6014b75"
+        },
+        {
+          "file": "packages/ui/src/assets/provider-icons/model-provider-aws.svg",
+          "sha256": "f73f2506defea5df3b064bcea998339e183c4f979b2bb4af4fcbf42c29ae151c"
         }
       ]
     },
@@ -31494,7 +31506,9 @@
         "packages/ui/src/assets/provider-icons/model-provider-qoder.svg",
         "packages/ui/src/assets/provider-icons/model-provider-trae.svg",
         "packages/ui/src/assets/provider-icons/model-provider-workbuddy.svg",
-        "packages/ui/src/assets/provider-icons/model-provider-zed.svg"
+        "packages/ui/src/assets/provider-icons/model-provider-zed.svg",
+        "packages/ui/src/assets/provider-icons/model-provider-baidu.svg",
+        "packages/ui/src/assets/provider-icons/model-provider-aws.svg"
       ],
       "scope": "Additional original LobeHub MIT notice retained for the copied icon collection identified by Magpie.",
       "license": "MIT",
@@ -31550,6 +31564,14 @@
         {
           "file": "packages/ui/src/assets/provider-icons/model-provider-zed.svg",
           "sha256": "e9738a231662d93b1aa9cde08698b76162b6d9669a38dd33e2c31398e4df5e86"
+        },
+        {
+          "file": "packages/ui/src/assets/provider-icons/model-provider-baidu.svg",
+          "sha256": "1059750a2069aec6080ff48732931e87a99bd3d22db3e8471cebe255b6014b75"
+        },
+        {
+          "file": "packages/ui/src/assets/provider-icons/model-provider-aws.svg",
+          "sha256": "f73f2506defea5df3b064bcea998339e183c4f979b2bb4af4fcbf42c29ae151c"
         }
       ]
     },

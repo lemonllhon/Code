@@ -1,6 +1,66 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
+
+test(
+  "API lists custom creation first and renders every bundled template icon",
+  { timeout: 120_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const config = JSON.parse(
+      await readFile(
+        new URL("../../../config/provider/lcode-builtin.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    const templates = config.config.providerConfigRules.templateRules;
+    for (const [width, shell, locale, theme, add, create, name] of [
+      [1280, "desktop", "zh-CN", "sepia-light", "添加供应商", "创建自定义供应商", "新供应商"],
+      [320, "web", "en-US", "zai-dark", "Add provider", "Create custom provider", "New provider"],
+    ]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/provider-management.html?allTemplates&locale=${locale}&theme=${theme}&settingsShell=${shell}`,
+      );
+      await page.getByRole("button", { name: add, exact: true }).click();
+      await page.getByRole("tab", { name: "API", exact: true }).click();
+      const panel = page.getByRole("tabpanel", { name: "API" });
+      const cards = panel.getByRole("button");
+      const custom = panel.getByRole("button", { name: create, exact: true });
+      assert.equal(
+        await cards.first().getAttribute("data-testid"),
+        await custom.getAttribute("data-testid"),
+      );
+      assert.equal(await cards.count(), templates.length + 2);
+      const assets = panel.locator("[data-provider-logo]");
+      await page.waitForFunction((count) => {
+        const images = [...document.querySelectorAll('[role="tabpanel"] img[data-provider-logo]')];
+        return (
+          images.length === count && images.every((img) => img.complete && img.naturalWidth > 0)
+        );
+      }, templates.length);
+      assert.deepEqual(
+        (
+          await assets.evaluateAll((icons) => icons.map((icon) => icon.dataset.providerLogo))
+        ).sort(),
+        templates.map(({ config }) => config.logo.key).sort(),
+      );
+      const fallback = panel.getByRole("button", {
+        name: locale === "zh-CN" ? "测试模板" : "Test template",
+        exact: true,
+      });
+      assert.equal(await fallback.locator("svg.lucide-plug").count(), 1);
+      assert.equal(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
+      await custom.press("Enter");
+      const management = page.getByTestId("provider-management");
+      const heading = management.getByRole("heading", { name, exact: true });
+      await heading.waitFor();
+      assert.equal(await heading.locator("..").locator("svg.lucide-plug").count(), 1);
+      await page.close();
+    }
+  },
+);
 
 const readControlStyle = (control) =>
   control.evaluate((element) => {
