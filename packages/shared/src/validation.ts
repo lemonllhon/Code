@@ -1130,6 +1130,13 @@ export const lcodeTaskTargetSchema = lcodeTaskGoalSchema;
 export const lcodeTaskTargetChangedPatchSchema = lcodeTaskGoalChangedPatchSchema;
 
 export const lcodeTaskMetaSchema = z.object({
+  readingExcerpt: z
+    .object({
+      kind: z.enum(["history", "request", "reply"]),
+      text: z.string().min(1).max(640),
+      request: z.string().min(1).max(240).optional(),
+    })
+    .optional(),
   taskId: nonEmptyStringSchema,
   traceId: nonEmptyStringSchema,
   title: z.string(),

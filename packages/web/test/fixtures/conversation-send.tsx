@@ -191,6 +191,15 @@ const composerPlatform = query.has("nativeQuick")
   : query.has("quick")
     ? installInlineQuickConversationPlatform(attachmentPlatform)
     : attachmentPlatform;
+if (query.has("reading-preview")) {
+  const results: unknown[] = [];
+  Reflect.set(globalThis, "__readingOpenResults", results);
+  Object.assign(composerPlatform, {
+    reportArmsCustomEvent: async (payload: { name: string; properties: unknown }) => {
+      if (payload.name === "perf_ui_session_open_result") results.push(payload.properties);
+    },
+  });
+}
 if (query.has("quick"))
   installQuickConversationFixture(services, {
     workspacePath,
@@ -502,6 +511,7 @@ function snapshot(sessionId: string): ConversationSnapshot {
 }
 
 function WorkflowOwnerRecoveryFixture() {
+  const [alternate, setAlternate] = useState(false);
   const [fixture] = useState(() => {
     const sessionId = "owner-recovery-session";
     persistV4ComposerDraft(workspacePath, undefined, sessionId, { text: "Existing draft" });
@@ -524,17 +534,20 @@ function WorkflowOwnerRecoveryFixture() {
       | "plans"
     > = {
       subscribe: async ({ retryWorkflowExecution }) => {
+        if (query.has("reading-preview")) await Reflect.get(globalThis, "__readingGate");
         const retry = Boolean(retryWorkflowExecution);
         requests.push(retry);
         const subscriptionId = `owner-${requests.length}`;
         logEpoch = retry ? "restored" : "observed";
         const current = snapshot(sessionId);
+        const live = query.has("reading-live");
         const history = {
           ...current,
           protocolVersion: 1 as const,
           control: {
             ...current.control,
-            sessionEnded: true,
+            ...(live ? { phase: "running" as const } : {}),
+            sessionEnded: !live,
             stopState: "idle" as const,
             stopTargetKind: "none" as const,
             activeWorks: [],
@@ -568,11 +581,91 @@ function WorkflowOwnerRecoveryFixture() {
                 origin: "realUser",
                 text: "Saved session message",
               },
+              ...(query.has("reading-work")
+                ? [
+                    {
+                      kind: "toolCall",
+                      toolCallId: "todo",
+                      toolName: "TodoWrite",
+                      inputText: "",
+                      status: "success",
+                      input: {
+                        todos: [{ content: "Verify release baseline", status: "in_progress" }],
+                      },
+                    },
+                    {
+                      kind: "assistantText",
+                      text: "Checking the baseline before the release.",
+                      state: "complete",
+                    },
+                    {
+                      kind: "toolCall",
+                      toolCallId: "check",
+                      toolName: "Bash",
+                      status: "error",
+                      inputText: "",
+                      input: { description: "Main worktree regression" },
+                      error: { code: "test", message: "Checks failed" },
+                    },
+                    {
+                      kind: "toolCall",
+                      toolCallId: "verify",
+                      toolName: "Bash",
+                      status: live ? "running" : "success",
+                      inputText: "",
+                      input: { description: "Read back tag" },
+                    },
+                    {
+                      kind: "assistantText",
+                      text: "Release verification finished.",
+                      state: "complete",
+                      actions: { canFork: true },
+                    },
+                  ]
+                    .filter((row) => !live || row.text !== "Release verification finished.")
+                    .map((row, index) => ({
+                      ...row,
+                      rowId: index + 2,
+                      turnId: "saved",
+                      entityId: "work-" + index,
+                      createdAt: index + 2,
+                      createdAtSeq: index + 2,
+                    }))
+                : []),
             ] as ConversationRow[],
-            totalCount: 1,
+            totalCount: query.has("reading-work") ? (live ? 5 : 6) : 1,
             firstRowId: 1,
           },
         };
+        if (live) {
+          Reflect.set(globalThis, "__advanceReadingWork", () => {
+            const previous = history.rows.window.at(-1);
+            if (previous?.kind !== "toolCall") throw new Error("Missing active tool");
+            onFrame({
+              topic: `conversation/${sessionId}`,
+              subscriptionId,
+              fromSeq: 1,
+              toSeq: 3,
+              sentAt: Date.now(),
+              payload: {
+                kind: "deltas",
+                deltas: [
+                  { op: "row.upserted", row: { ...previous, status: "success" } },
+                  {
+                    op: "row.appended",
+                    row: {
+                      ...previous,
+                      rowId: 6,
+                      entityId: "mirror",
+                      toolCallId: "mirror",
+                      input: { description: "Verify release mirror" },
+                    },
+                  },
+                ],
+              },
+            });
+          });
+        }
         setTimeout(
           () =>
             onFrame(
@@ -609,6 +702,28 @@ function WorkflowOwnerRecoveryFixture() {
       commands,
       services: {
         ...services,
+        ...(query.has("reading-preview")
+          ? {
+              lcodeTaskService: {
+                ...services.lcodeTaskService,
+                getTaskMeta: async ({ taskId }: { taskId: string }) => {
+                  if (query.has("reading-switch") && taskId === sessionId) {
+                    Reflect.set(globalThis, "__firstExcerptStarted", true);
+                    await Reflect.get(globalThis, "__firstExcerptGate");
+                  }
+                  return {
+                    taskId,
+                    workspacePath,
+                    readingExcerpt: {
+                      kind: "history",
+                      text:
+                        taskId === sessionId ? "Indexed historical excerpt" : "Second session only",
+                    },
+                  };
+                },
+              },
+            }
+          : {}),
         modelSelectionService: {
           getView: async () => ({ ...view, effectiveSelection: modelSelection }),
           onDidChange: () => ({ dispose() {} }),
@@ -628,10 +743,13 @@ function WorkflowOwnerRecoveryFixture() {
     <main className="flex h-dvh flex-col">
       <ServiceProvider services={fixture.services}>
         <V4ConversationContext value={fixture.context}>
+          {query.has("reading-switch") && (
+            <button onClick={() => setAlternate(true)}>Switch saved session</button>
+          )}
           {FixtureSessionPane ? (
             <FixtureSessionPane
               paneId="owner-fixture"
-              sessionId={fixture.sessionId}
+              sessionId={alternate ? "alternate-session" : fixture.sessionId}
               workspacePath={workspacePath}
             />
           ) : null}

@@ -240,6 +240,7 @@ nul
 !/packages/web/test/fixtures/git-review-live-turns.html
 !/packages/web/test/fixtures/git-review-live-turns.tsx
 !/packages/web/test/conversation-timeline-depth.test.mjs
+!/packages/web/test/conversation-reading-preview.test.mjs
 
 !/packages/web/test/fixtures/git-backup.html
 !/packages/web/test/git-backup-workspaces.test.mjs

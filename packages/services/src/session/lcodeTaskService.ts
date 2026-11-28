@@ -511,6 +511,8 @@ export interface ILCodeTaskService {
 
   /** 读取单个 task 的轻量 meta（不包含 messages/fileChanges），用于标题/provider 等展示兜底 */
   getTaskMeta(params: {
+    /** 阅读摘录只查询索引，不改变后续命令的会话路由。 */
+    indexOnly?: boolean;
     taskId: string;
     workspacePath: string;
     workspaceIdentity?: string;

@@ -10,7 +10,6 @@ import {
   type ReactNode,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -48,6 +47,8 @@ import {
 } from "@/components/ui/collapsible.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
+import { ConversationWorkPhases } from "./ConversationWorkPhases.js";
+import { ConversationWorkOverviewLabel } from "./ConversationWorkOverviewLabel.js";
 import { ConversationUserInputBody } from "@/v4/ConversationUserInputBody.js";
 import { ConversationUserInputBubble } from "@/v4/ConversationUserInputBubble.js";
 import { ConversationUserInputContent } from "@/v4/ConversationUserInputContent.js";
@@ -807,13 +808,15 @@ function ReadonlyHistoryStatus({
           data-history-open={String(open)}
           className="group/history-message inline-flex max-w-full items-center gap-2 text-left text-ui-base text-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
         >
-          <span className="truncate">{label}</span>
-          {!segment.assistantHistoryDefaultOpen ? (
-            <ChevronRightIcon
-              aria-hidden="true"
-              className={`size-4 shrink-0 text-foreground-subtlest opacity-70 transition-transform ${open ? "rotate-90" : "rotate-0"}`}
-            />
-          ) : null}
+          <span className="shrink-0">{label}</span>
+          <ConversationWorkOverviewLabel
+            overview={segment.overview}
+            running={segment.workStatus?.state === "running"}
+          />
+          <ChevronRightIcon
+            aria-hidden="true"
+            className={`size-4 shrink-0 text-foreground-subtlest opacity-70 transition-transform ${open ? "rotate-90" : "rotate-0"}`}
+          />
         </button>
       </CollapsibleTrigger>
     </div>
@@ -869,23 +872,20 @@ function ReadonlySegment({
   labels: ReadonlyLabels;
   onOpenExternalUrl: (url: string) => void;
 }) {
-  const [historyOpen, setHistoryOpen] = useState(segment.assistantHistoryDefaultOpen);
-  useEffect(() => {
-    setHistoryOpen(segment.assistantHistoryDefaultOpen);
-  }, [segment.assistantHistoryDefaultOpen, segment.key]);
+  const [historyOpen, setHistoryOpen] = useState<boolean>();
   const hasHistory = segment.flowItems.some(
     (item) =>
       item.kind === "assistantHistory" ||
       (item.kind === "cuaGroup" && item.flowKind === "assistantHistory"),
   );
-  const open = segment.assistantHistoryDefaultOpen || historyOpen;
+  const open = historyOpen ?? segment.assistantHistoryDefaultOpen;
   const firstAssistantFlowItemIndex = segment.flowItems.findIndex(
     (flowItem) => flowItem.kind !== "userInput",
   );
   return (
     <Collapsible
       open={open}
-      onOpenChange={segment.assistantHistoryDefaultOpen ? undefined : setHistoryOpen}
+      onOpenChange={setHistoryOpen}
       className="history-message flex flex-col [&>*+*:not([data-slot='collapsible-content'])]:mt-5"
     >
       {segment.flowItems.map((item: ConversationTurnFlowItem, index) => {
@@ -926,16 +926,20 @@ function ReadonlySegment({
           content = (
             <CollapsibleContent data-history-open={String(open)}>
               <div className="pt-5">
-                <ReadonlyAssistantWorkItems
-                  rows={item.rows}
-                  stageTailIsRunning={false}
-                  theme={theme}
-                  codePreviewSettings={codePreviewSettings}
-                  artifactUrls={artifactUrls}
-                  artifactNames={artifactNames}
-                  labels={labels}
-                  onOpenExternalUrl={onOpenExternalUrl}
-                />
+                <ConversationWorkPhases rows={item.rows}>
+                  {(rows) => (
+                    <ReadonlyAssistantWorkItems
+                      rows={rows}
+                      stageTailIsRunning={false}
+                      theme={theme}
+                      codePreviewSettings={codePreviewSettings}
+                      artifactUrls={artifactUrls}
+                      artifactNames={artifactNames}
+                      labels={labels}
+                      onOpenExternalUrl={onOpenExternalUrl}
+                    />
+                  )}
+                </ConversationWorkPhases>
               </div>
             </CollapsibleContent>
           );

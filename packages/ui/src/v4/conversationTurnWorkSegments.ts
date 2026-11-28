@@ -11,6 +11,8 @@ import {
 import { buildConversationFlowItems } from "@/v4/conversationTurnFlowItems.js";
 import type { AssistantWorkRow, ConversationTurnFlowItem } from "@/v4/conversationTurnFlowItems.js";
 
+import { conversationWorkOverview } from "./conversationWorkOverview.js";
+
 export interface ConversationTurnWorkStatus {
   state: "running" | "completed" | "interrupted";
   durationMs?: number;
@@ -25,6 +27,7 @@ export interface ConversationTurnWorkSegment {
   assistantFollowingRows: AssistantWorkRow[];
   assistantHistoryDefaultOpen: boolean;
   workStatus?: ConversationTurnWorkStatus;
+  overview?: ReturnType<typeof conversationWorkOverview>;
 }
 
 export function resolveConversationTurnWorkStatus(
@@ -203,8 +206,10 @@ export function buildConversationTurnWorkSegments(options: {
         : {}),
       timelineOnly: options.timelineOnly,
     });
+    const overview = conversationWorkOverview(segmentHistoryRows);
     return {
       key: segmentKey,
+      overview,
       ...(segment.triggerRow ? { triggerRow: segment.triggerRow } : {}),
       flowItems: prepareCuaGroupFlowItems(flowItems, {
         enabled: ENABLE_CUA_TOOL_CALL_GROUPING,
@@ -216,8 +221,10 @@ export function buildConversationTurnWorkSegments(options: {
       assistantHistoryDefaultOpen:
         !options.timelineOnly &&
         (options.forceOpenHistory ||
-          (options.isLastTurn && segmentWorkStatus?.state === "running") ||
-          (visualDrafts.length === 1 &&
+          overview?.requiresAttention === true ||
+          (!overview && options.isLastTurn && segmentWorkStatus?.state === "running") ||
+          (!overview &&
+            visualDrafts.length === 1 &&
             visibleAssistantTextRow === undefined &&
             segmentFlowRows.length > 0)),
       ...(segmentWorkStatus ? { workStatus: segmentWorkStatus } : {}),

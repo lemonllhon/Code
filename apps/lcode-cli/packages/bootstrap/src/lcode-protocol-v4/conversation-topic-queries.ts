@@ -137,20 +137,15 @@ export function getWireSnapshotForProfile(
   snapshot = state.projection.getSnapshot(),
 ): ConversationSnapshot {
   const visibleRows = filterConversationRowsForProfile(snapshot.rows.window, profile);
-  const visibleSnapshot: ConversationSnapshot = {
+  // 完整可见投影是只读视图。仅复制交付窗口，避免长历史每次订阅都复制全量行。
+  return {
     ...snapshot,
     rows: {
       ...snapshot.rows,
-      window: visibleRows,
+      window: visibleRows.slice(-PROTOCOL_V4_LIMITS.snapshotTailWindowRows),
       totalCount: visibleRows.length,
       firstRowId: visibleRows[0]?.rowId ?? null,
     },
-  };
-  const limit = PROTOCOL_V4_LIMITS.snapshotTailWindowRows;
-  if (visibleRows.length <= limit) return visibleSnapshot;
-  return {
-    ...visibleSnapshot,
-    rows: { ...visibleSnapshot.rows, window: visibleRows.slice(-limit) },
   };
 }
 
@@ -269,17 +264,25 @@ export function getRowsRange(
     snapshot.rows.window,
     DELIVERY_PROFILES[deliveryProfile],
   );
-  const eligible =
-    params.beforeRowId === undefined
-      ? visibleRows
-      : visibleRows.filter((row) => row.rowId < (params.beforeRowId as number));
-  const rows = eligible.slice(-limit);
+  // rowId 在同一 epoch 单调递增；回退后可能有空洞，因此按游标下界定位。
+  const cursor = params.beforeRowId;
+  let end = visibleRows.length;
+  if (cursor !== undefined) {
+    let start = 0;
+    while (start < end) {
+      const mid = Math.floor((start + end) / 2);
+      if (visibleRows[mid]!.rowId < cursor) start = mid + 1;
+      else end = mid;
+    }
+  }
+  const start = Math.max(0, end - limit);
+  const rows = visibleRows.slice(start, end);
   return {
     rows,
     atSeq: snapshot.seq,
     atRevision: snapshot.revision,
     atLogEpoch: state.logEpoch,
-    hasMore: eligible.length > rows.length,
+    hasMore: start > 0,
   };
 }
 

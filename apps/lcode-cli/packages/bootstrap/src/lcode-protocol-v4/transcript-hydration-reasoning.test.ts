@@ -243,3 +243,56 @@ for (const deliveryProfile of ["continuous", "replayable"] as const) {
     assert.equal(publisher.getSnapshot().control.phase, "completedSuccess");
   });
 }
+
+test("wire tails and cursor pages read bounded rows in both delivery profiles", async () => {
+  const { getRowsRange, getWireSnapshotForProfile } =
+    await import("./conversation-topic-queries.js");
+  const { DELIVERY_PROFILES, PROTOCOL_V4_LIMITS } = await import("@lcode/shared/lcode-protocol-v4");
+  const publisher = new ConversationTopicPublisher("fixture", "epoch");
+  publisher.rehydrate(
+    synthesizeEventsFromMessages(transcript([{ type: "text", id: "answer", text: "done" }]), {
+      sessionId: "fixture",
+      baseTimestampMs: 1_000,
+    }),
+  );
+  const base = publisher.getSnapshot();
+  let rowReads = 0;
+  const source = Array.from({ length: 10_262 }, (_, i) => ({
+    ...base.rows.window[0]!,
+    rowId: i * 2 + 1,
+  }));
+  const window = new Proxy(source, {
+    get(rows, key, receiver) {
+      if (typeof key === "string" && /^\d+$/.test(key)) rowReads++;
+      return Reflect.get(rows, key, receiver);
+    },
+  });
+  const snapshot = { ...base, rows: { window, totalCount: window.length, firstRowId: 1 } };
+  const state = { logEpoch: "epoch", projection: { getSnapshot: () => snapshot } } as Parameters<
+    typeof getRowsRange
+  >[0];
+  for (const profile of ["continuous", "replayable"] as const) {
+    rowReads = 0;
+    const tail = getWireSnapshotForProfile(state, DELIVERY_PROFILES[profile]);
+    assert.equal(tail.rows.window.length, PROTOCOL_V4_LIMITS.snapshotTailWindowRows);
+    assert.equal(tail.rows.firstRowId, 1);
+    assert.equal(tail.rows.totalCount, source.length);
+    assert.ok(rowReads <= tail.rows.window.length + 2, "tail copied unused history");
+    for (const [cursor, ids, hasMore] of [
+      [1, [], false],
+      [3, [1], false],
+      [5, [1, 3], false],
+      [6, [3, 5], true],
+      [undefined, [20521, 20523], true],
+    ] as const) {
+      rowReads = 0;
+      const page = getRowsRange(state, { beforeRowId: cursor, limit: 2 }, profile);
+      assert.deepEqual(
+        page.rows.map((row) => row.rowId),
+        ids,
+      );
+      assert.equal(page.hasMore, hasMore);
+      assert.ok(rowReads < 24, "page scanned unused history");
+    }
+  }
+});

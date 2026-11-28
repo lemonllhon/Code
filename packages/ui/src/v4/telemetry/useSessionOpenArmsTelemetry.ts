@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { createSessionTraceId } from "@lcode/shared";
 import type { ConversationOpenTiming, ConversationSnapshot } from "@lcode/shared/lcode-protocol-v4";
 import {
@@ -17,6 +17,7 @@ interface SessionOpenRuntime {
   identity: SessionOpenIdentity;
   startedAt: number;
   finished: boolean;
+  indexedExcerptPaintMs?: number;
   commitAt?: number;
   timeoutId?: ReturnType<typeof setTimeout>;
 }
@@ -76,6 +77,7 @@ function finishSessionOpen(
       totalMs: Math.max(0, now() - runtime.startedAt),
       errorPhase: status === "success" ? undefined : "conversation_subscribe",
       errorCode: errorCodeFromMessage(options.errorMessage ?? null),
+      indexedExcerptPaintMs: runtime.indexedExcerptPaintMs,
       rendererPrepareMs: rendererTiming?.rendererPrepareMs,
       hostPrepareMs: openTiming?.hostPrepareMs,
       providerRegistrySyncMs: openTiming?.providerRegistrySyncMs,
@@ -131,7 +133,7 @@ export function useSessionOpenArmsTelemetry({
   enabled = true,
   readOnly = false,
   reporter,
-}: UseSessionOpenArmsTelemetryParams): void {
+}: UseSessionOpenArmsTelemetryParams) {
   const runtimeRef = useRef<SessionOpenRuntime | null>(null);
   const latestTimingRef = useRef<{
     openTiming?: ConversationOpenTiming;
@@ -209,4 +211,14 @@ export function useSessionOpenArmsTelemetry({
       reporter,
     });
   }, [lastError, openTiming, rendererTiming, reporter, status]);
+
+  return useCallback((targetSessionId: string) => {
+    const runtime = runtimeRef.current;
+    if (!runtime || runtime.finished || runtime.identity.sessionId !== targetSessionId) return;
+    // 摘录可阅读与订阅就绪是两个时点。沿用本次打开的时钟，快速切换或未绘制时取消。
+    return scheduleAfterPaint(() => {
+      if (runtimeRef.current === runtime && !runtime.finished)
+        runtime.indexedExcerptPaintMs ??= Math.max(0, now() - runtime.startedAt);
+    });
+  }, []);
 }

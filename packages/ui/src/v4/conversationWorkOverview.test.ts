@@ -1,0 +1,86 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
+import { conversationWorkOverview, conversationWorkPhases } from "./conversationWorkOverview.js";
+
+const tool = (rowId: number, status: ToolCallRow["status"], description: string): ToolCallRow => ({
+  kind: "toolCall",
+  rowId,
+  createdAt: rowId,
+  createdAtSeq: rowId,
+  turnId: "turn",
+  entityId: String(rowId),
+  toolCallId: String(rowId),
+  status,
+  toolName: "Bash",
+  inputText: "",
+  input: { description },
+});
+
+test("live and historical overview retains scoped failure while another operation proceeds", () => {
+  const failure = tool(1, "error", "Release checks");
+  const running = tool(2, "running", "Verify remote tag");
+  const current = conversationWorkOverview([failure, running]);
+  assert.equal(current?.action, "Verify remote tag");
+  assert.equal(current?.failure, "Release checks");
+  assert.equal(current?.status, "running");
+  assert.equal(
+    conversationWorkOverview([failure, { ...running, status: "success" }])?.status,
+    "success",
+  );
+  assert.equal(conversationWorkOverview([tool(3, "success", "Only operation")]), undefined);
+});
+
+test("approval remains actionable and a background checklist never takes over the status", () => {
+  const approved = tool(1, "pendingApproval", "Write file");
+  const todo = { ...tool(3, "running", "Planning"), toolName: "TodoWrite" };
+  assert.equal(conversationWorkOverview([approved, todo])?.requiresAttention, true);
+  assert.equal(conversationWorkOverview([tool(2, "success", "Build"), todo])?.action, "Build");
+});
+
+test("phase boundaries follow explicit plan changes and preserve every source row in order", () => {
+  const plan = (id: number, title: string): ToolCallRow => ({
+    ...tool(id, "success", ""),
+    toolName: "TodoWrite",
+    input: { todos: [{ content: title, status: "in_progress" }] },
+  });
+  const rows = [
+    tool(1, "success", "Original"),
+    plan(2, "Baseline"),
+    tool(3, "success", "Check"),
+    plan(4, "Baseline"),
+    plan(5, "Publish"),
+    tool(6, "error", "Verify tag"),
+  ];
+  const phases = conversationWorkPhases(rows);
+  assert.deepEqual(
+    phases.map((p) => p.title),
+    [undefined, "Baseline", "Publish"],
+  );
+  assert.deepEqual(
+    phases.flatMap((p) => p.rows),
+    rows,
+  );
+  assert.deepEqual(
+    conversationWorkPhases([...rows, tool(7, "success", "Check")]).map((p) => p.rows[0]?.rowId),
+    [1, 2, 5],
+  );
+});
+
+test("a compound tool may succeed while a named child reports a nonzero exit", () => {
+  const check = {
+    ...tool(1, "success", "Primary worktree checks"),
+    output: { text: "test:release exit: 1\nverify:pre-push exit: 0" },
+  };
+  assert.deepEqual(
+    conversationWorkOverview([check, tool(2, "success", "Verify clean tree")])?.reportedExit,
+    { name: "test:release", code: "1" },
+  );
+  assert.equal(
+    conversationWorkOverview([
+      { ...check, output: { text: 'Write-Output "test:release exit: 1"' } },
+      tool(2, "success", "Verify clean tree"),
+    ])?.reportedExit,
+    undefined,
+  );
+});

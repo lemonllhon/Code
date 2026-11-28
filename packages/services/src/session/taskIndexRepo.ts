@@ -202,13 +202,19 @@ function resolveTaskIndexRowWorkspaceIdentity(row: TaskIndexRow): string | undef
   return undefined;
 }
 
-function rowToMeta(row: TaskIndexRow): LCodeTaskMeta {
+function rowToMeta(row: TaskIndexRow, includeLegacyExcerpt = false): LCodeTaskMeta {
   const workspaceIdentity = resolveTaskIndexRowWorkspaceIdentity(row);
   try {
     const parsed = lcodeTaskMetaSchema.safeParse(JSON.parse(row.meta_json));
     if (parsed.success) {
+      const legacyText =
+        includeLegacyExcerpt && !parsed.data.readingExcerpt
+          ? row.searchable_text.slice(0, 640).trim()
+          : undefined;
       return {
         ...(parsed.data as LCodeTaskMeta),
+        // 旧搜索索引可能在长历史中间截断；仅向读者显示有界原文，不冒充最近回复。
+        ...(legacyText ? { readingExcerpt: { kind: "history" as const, text: legacyText } } : {}),
         // SQLite 使用这些字段查询并隔离实体，旧 meta_json 里的 identity
         // 可能缺失或属于旧远端。读取时必须与行主键投影一致，sessions-index 才能
         // 按 workspaceKey + taskId 附加 running activity。
@@ -254,6 +260,10 @@ function rowToMeta(row: TaskIndexRow): LCodeTaskMeta {
 
 /** 序列化 meta 到 meta_json。cron 身份随 meta 一起写入（单一来源），另在 writeRecord 投影到 cron_automation_id 索引列。 */
 function serializeMetaJson(meta: LCodeTaskMeta): string {
+  if (meta.readingExcerpt?.kind === "history") {
+    const { readingExcerpt: _derived, ...stored } = meta;
+    return JSON.stringify(stored);
+  }
   return JSON.stringify(meta);
 }
 
@@ -354,7 +364,7 @@ function buildSearchSnippets(searchableText: string, search: string | null): str
 }
 
 function rowToTaskListItem(row: TaskIndexRow, search: string | null): LCodeTaskListItem {
-  const meta = rowToMeta(row);
+  const meta = rowToMeta(row, true);
   const snippets = buildSearchSnippets(row.searchable_text, search);
   if (snippets.length === 0) {
     return meta;
@@ -610,11 +620,14 @@ export class TaskIndexRepo {
     return result;
   }
 
-  private getTaskRow(params: {
-    workspacePath: string;
-    workspaceIdentity?: string;
-    taskId: string;
-  }): TaskIndexRow | null {
+  private getTaskRow(
+    params: {
+      workspacePath: string;
+      workspaceIdentity?: string;
+      taskId: string;
+    },
+    readingOnly = false,
+  ): TaskIndexRow | null {
     const row = this.getDatabase()
       .prepare(
         `SELECT
@@ -639,7 +652,7 @@ export class TaskIndexRepo {
           archived,
           deleted,
           title_overridden,
-          searchable_text,
+          ${readingOnly ? "substr(searchable_text, 1, 640)" : "searchable_text"} AS searchable_text,
           meta_json
         FROM tasks
         WHERE workspace_key = ? AND task_id = ?`,
@@ -847,7 +860,7 @@ export class TaskIndexRepo {
           archived,
           deleted,
           title_overridden,
-          searchable_text,
+          substr(searchable_text, 1, 640) AS searchable_text,
           meta_json
         FROM tasks
         WHERE ${where.join(" AND ")}
@@ -873,7 +886,7 @@ export class TaskIndexRepo {
       this.getDatabase().exec("ROLLBACK");
       throw error;
     }
-    return rows.map(rowToMeta);
+    return rows.map((row) => rowToMeta(row, true));
   }
 
   private hasGroupedWorkspaceBootstrapRunSync(): boolean {
@@ -1346,6 +1359,11 @@ export class TaskIndexRepo {
         );
         const meta: LCodeTaskMeta = {
           ...params.meta,
+          ...(!Object.hasOwn(params.meta, "readingExcerpt") &&
+          params.searchableText === undefined &&
+          existingMeta?.readingExcerpt
+            ? { readingExcerpt: existingMeta.readingExcerpt }
+            : {}),
           // agent 只负责 session 核心标题，用户手动重命名属于 app 侧 task 状态。
           // 同步 agent snapshot 时保留已覆盖标题，避免后台状态刷新把用户标题冲掉。
           title: titleOverridden && existingMeta ? existingMeta.title : params.meta.title,
@@ -1743,7 +1761,7 @@ export class TaskIndexRepo {
           archived,
           deleted,
           title_overridden,
-          searchable_text,
+          substr(searchable_text, 1, 640) AS searchable_text,
           meta_json
         FROM tasks
         WHERE (@workspace_key IS NULL OR workspace_key = @workspace_key)
@@ -1761,7 +1779,7 @@ export class TaskIndexRepo {
         pinned: typeof params.pinned === "boolean" ? (params.pinned ? 1 : 0) : null,
         archived: typeof params.archived === "boolean" ? (params.archived ? 1 : 0) : null,
       }) as unknown as TaskIndexRow[];
-    return rows.map(rowToMeta);
+    return rows.map((row) => rowToMeta(row, true));
   }
 
   /**
@@ -1825,7 +1843,7 @@ export class TaskIndexRepo {
           archived,
           deleted,
           title_overridden,
-          searchable_text,
+          substr(searchable_text, 1, 640) AS searchable_text,
           meta_json
         FROM tasks
         WHERE cron_automation_id = @automation_id
@@ -1833,7 +1851,7 @@ export class TaskIndexRepo {
         ORDER BY created_at DESC, task_id DESC`,
       )
       .all({ automation_id: automationId }) as unknown as TaskIndexRow[];
-    return rows.map(rowToMeta);
+    return rows.map((row) => rowToMeta(row, true));
   }
 
   async queryTaskList(
@@ -1907,7 +1925,7 @@ export class TaskIndexRepo {
           archived,
           deleted,
           title_overridden,
-          searchable_text,
+          ${search ? "searchable_text" : "substr(searchable_text, 1, 640)"} AS searchable_text,
           meta_json
         FROM tasks
         WHERE ${whereClause}
@@ -2156,7 +2174,7 @@ export class TaskIndexRepo {
                 archived,
                 deleted,
                 title_overridden,
-                searchable_text,
+                substr(searchable_text, 1, 640) AS searchable_text,
                 meta_json
               FROM tasks
               WHERE ${activeTaskWhere.join(" AND ")}`,
@@ -2596,10 +2614,10 @@ export class TaskIndexRepo {
     taskId: string;
   }): Promise<LCodeTaskMeta | null> {
     await this.ensureReady();
-    const row = this.getTaskRow(params);
+    const row = this.getTaskRow(params, true);
     if (!row || row.deleted === 1) {
       return null;
     }
-    return rowToMeta(row);
+    return rowToMeta(row, true);
   }
 }

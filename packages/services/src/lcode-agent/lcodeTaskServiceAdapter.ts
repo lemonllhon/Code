@@ -2603,7 +2603,8 @@ export function createLCodeTaskServiceAdapter(
 
     async getTaskMeta(params): Promise<LCodeTaskMeta | null> {
       const meta = await taskIndexRepo.getTaskMeta(params);
-      return meta ? rememberIndexedTaskMeta(meta) : null;
+      // 旧会话的预览请求可在切换后才返回，不能把相同 taskId 的执行目标写回旧作用域。
+      return meta && !params.indexOnly ? rememberIndexedTaskMeta(meta) : meta;
     },
 
     async getTaskConfigOptions(params): Promise<LCodeConfigOption[]> {

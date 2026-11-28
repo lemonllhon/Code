@@ -257,6 +257,8 @@ export interface LCodeTaskPendingInteraction {
 }
 
 export interface LCodeTaskMeta {
+  /** 上次索引的可见正文，只用于阅读，不代表当前运行状态。 */
+  readingExcerpt?: { kind: "history" | "request" | "reply"; text: string; request?: string };
   /** UI taskId 与 LCode agent sessionId 保持一致，用于列表选择、日志关联和恢复会话。 */
   taskId: string;
   /** 会话 owner 投影的执行绑定，仅用于工作树标识，不替代原项目归属。 */

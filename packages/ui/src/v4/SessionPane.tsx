@@ -95,6 +95,7 @@ import type { OpenAutomationsMain } from "@/lib/taskNavigationHistory.js";
 import { WORKSPACE_FILE_DRAG_MIME } from "@/lib/workspaceFileDrag.js";
 import { buildChatSessionScrollMemoryKey } from "@/lib/chatSessionScrollMemory.js";
 import type { MessageFileLinkTarget } from "@/components/ai-elements/message.js";
+import { SessionReadingPreview } from "@/v4/SessionReadingPreview.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import type { SessionOpenTrigger } from "@/lib/sessionOpenArmsTelemetry.js";
@@ -661,7 +662,21 @@ export function SessionPane({
       sessionId,
     );
   }, [conversationTelemetry, conversationTelemetryForegroundEnabled, sessionId, telemetryVisible]);
-  const [lease, setLease] = useState<SessionLease | null>(null);
+  const [binding, setBinding] = useState<{
+    layer: typeof layer;
+    lease: SessionLease;
+    draft: boolean;
+    workspaceKey: string;
+    remoteSessionId?: string | null;
+  } | null>(null);
+  // 同一路径、相同 sessionId 也可能属于另一 Host。切换 render 当下即屏蔽旧订阅。
+  const lease =
+    binding?.layer === layer &&
+    binding.workspaceKey === (workspaceIdentity?.trim() || workspacePath) &&
+    binding.remoteSessionId === remoteSessionId &&
+    (sessionId ? binding.lease.sessionId === sessionId : binding.draft)
+      ? binding.lease
+      : null;
   const [repairLease, setRepairLease] = useState<SessionLease | null>(null);
   const state = useConversationProjection(lease);
   const snapshot = state.snapshot;
@@ -1070,7 +1085,7 @@ export function SessionPane({
   const sessionLeaseReady = lease?.sessionId === sessionId;
   const shouldMeasureExistingSessionOpen =
     sessionLeaseReady && newlyCreatedSessionIdRef.current !== sessionId;
-  useSessionOpenArmsTelemetry({
+  const recordReadingPreview = useSessionOpenArmsTelemetry({
     sessionId,
     snapshot,
     openTiming: sessionLeaseReady ? state.openTiming : undefined,
@@ -3451,9 +3466,9 @@ export function SessionPane({
     workspaceIdentity,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!effectiveSessionId) {
-      setLease(null);
+      setBinding(null);
       return;
     }
     const nextLease = layer.acquire(effectiveSessionId);
@@ -3462,12 +3477,18 @@ export function SessionPane({
     const offOnlineModelTransition = nextLease.store.onOnlineModelTransition((transition) => {
       onlineModelTransitionHandlerRef.current(effectiveSessionId, nextLease.store, transition);
     });
-    setLease(nextLease);
+    setBinding({
+      layer,
+      lease: nextLease,
+      draft: sessionId === null,
+      workspaceKey,
+      remoteSessionId,
+    });
     return () => {
       offOnlineModelTransition();
       nextLease.release();
     };
-  }, [layer, effectiveSessionId]);
+  }, [layer, effectiveSessionId, sessionId, workspaceKey, remoteSessionId]);
 
   useEffect(() => {
     if (!sessionId || !lease || snapshot?.sessionId !== sessionId) return;
@@ -5609,6 +5630,14 @@ export function SessionPane({
       autoFocusEnabled={focused}
       sessionReferenceDropEnabled={focused && !readOnly && !selectionSideChat}
       sessionReferenceTargetSessionId={effectiveSessionId}
+      allowDraftWhileConnecting={
+        connecting &&
+        !executionRecoveryBlocked &&
+        !draftRuntimeRebuilding &&
+        !queueEditActiveForCurrentComposer &&
+        !readOnly &&
+        !snapshot
+      }
       disabled={
         connecting ||
         executionRecoveryBlocked ||
@@ -6125,6 +6154,15 @@ export function SessionPane({
                   <div data-testid={TID_CHAT_EMPTY} className="w-full">
                     <ConversationDraftEmptyState />
                   </div>
+                ) : sessionId && !timelineSnapshot && !readOnly && !selectionSideChat ? (
+                  <SessionReadingPreview
+                    onExcerptMounted={recordReadingPreview}
+                    remoteSessionId={remoteSessionId}
+                    key={JSON.stringify([workspaceKey, remoteSessionId, sessionId])}
+                    sessionId={sessionId}
+                    workspacePath={workspacePath}
+                    workspaceIdentity={workspaceIdentity}
+                  />
                 ) : null
               }
               centerEmptyStateWithDock={isDraft && !showingWorktreePreparation}

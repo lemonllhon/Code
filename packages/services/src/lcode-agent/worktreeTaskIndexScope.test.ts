@@ -340,6 +340,13 @@ test("桌面索引广播与手机 replayable 快照都归属原项目，执行�
   const subscription = syncer.onDynamicWorkspaceEvent(origin)((event) => events.push(event));
   try {
     await repo.syncTaskMeta({ meta });
+    assert.equal(
+      (await service.getTaskMeta({ ...source, taskId: meta.taskId, indexOnly: true }))?.taskId,
+      meta.taskId,
+    );
+    await assert.rejects(service.getTaskConfigOptions({ taskId: meta.taskId }), {
+      code: "LCODE_SESSION_TARGET_NOT_FOUND",
+    });
     const indexed = await syncer.syncSnapshotAndBroadcast(snapshot, {
       broadcastReason: "task_meta_changed",
     });

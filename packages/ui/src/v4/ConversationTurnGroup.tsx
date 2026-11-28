@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- turn group 需要在同一处维护普通 assistant 与后台结果的严格行序，拆分会重复 actions/preview/tail 协议。 */
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
-import { Fragment, memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import {
   TID_CHAT_ASSISTANT_HISTORY_CONTENT,
@@ -54,6 +54,8 @@ import {
   type ConversationAssistantWorkRenderItem,
 } from "@/v4/conversationAssistantWorkItems.js";
 import type { ConversationCuaGroupEvent } from "@/v4/conversationCuaGroups.js";
+import { ConversationWorkPhases } from "./ConversationWorkPhases.js";
+import { ConversationWorkOverviewLabel } from "./ConversationWorkOverviewLabel.js";
 import { ConversationAgentToolCallRow } from "@/v4/ConversationAgentToolCallRow.js";
 import { ConversationFileSummaryPanel } from "@/v4/ConversationFileSummaryPanel.js";
 import { WorkflowNotificationToolRow } from "@/v4/WorkflowNotificationToolRow.js";
@@ -535,16 +537,18 @@ function AssistantHistoryStatus({
           data-history-open={String(open)}
           className="group/history-message inline-flex max-w-full items-center gap-2 text-left text-ui-base text-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-input-border-focused)]"
         >
-          <span className="truncate">{label}</span>
-          {!segment.assistantHistoryDefaultOpen ? (
-            <ChevronRightIcon
-              aria-hidden
-              className={cn(
-                "size-4 shrink-0 text-[var(--color-foreground-subtlest)] opacity-70 transition-transform",
-                open ? "rotate-90" : "rotate-0",
-              )}
-            />
-          ) : null}
+          <span className="shrink-0">{label}</span>
+          <ConversationWorkOverviewLabel
+            overview={segment.overview}
+            running={segment.workStatus?.state === "running"}
+          />
+          <ChevronRightIcon
+            aria-hidden
+            className={cn(
+              "size-4 shrink-0 text-[var(--color-foreground-subtlest)] opacity-70 transition-transform",
+              open ? "rotate-90" : "rotate-0",
+            )}
+          />
         </button>
       </CollapsibleTrigger>
     </div>
@@ -584,22 +588,27 @@ function ConversationWorkSegmentFlow({
   shareSelectionToggle?: ReactNode;
   shareSelectionRowId?: number;
 }) {
-  const [historyOpen, setHistoryOpen] = useState(segment.assistantHistoryDefaultOpen);
-  useEffect(() => {
-    setHistoryOpen(segment.assistantHistoryDefaultOpen);
-  }, [segment.assistantHistoryDefaultOpen, segment.key]);
+  const [historyOpen, setHistoryOpen] = useState<boolean>();
 
-  const shouldShowHistoryStatus = segment.workStatus !== undefined;
+  const foldedText =
+    segment.workStatus?.state === "running" && segment.overview
+      ? segment.assistantHistoryRows.findLast((row) => row.kind === "assistantText")
+      : undefined;
+  const shouldShowHistoryStatus =
+    segment.workStatus !== undefined &&
+    (segment.assistantHistoryRows.length > 0 || segment.workStatus.state !== "completed");
   const firstAssistantFlowItemIndex = segment.flowItems.findIndex(
     (item) => item.kind !== "userInput",
   );
   let historyChunkIndex = 0;
-  const open = segment.assistantHistoryDefaultOpen ? true : historyOpen;
+  const open =
+    segment.overview?.requiresAttention === true ||
+    (historyOpen ?? segment.assistantHistoryDefaultOpen);
 
   return (
     <Collapsible
       open={open}
-      onOpenChange={segment.assistantHistoryDefaultOpen ? undefined : setHistoryOpen}
+      onOpenChange={setHistoryOpen}
       // 外层 flex gap 不属于 Radix 测量的 content 高度，收起到 0 后会在
       // display:none 的最后一帧再少 20px。普通兄弟用外边距保持原盒模型，history
       // 的间距则放进动画层。
@@ -653,18 +662,56 @@ function ConversationWorkSegmentFlow({
             content = group;
           }
         } else if (item.kind === "assistantHistory") {
+          if (!open) {
+            return (
+              <Fragment key={itemKey}>
+                {showHistoryStatus ? (
+                  <AssistantHistoryStatus segment={segment} open={open} />
+                ) : null}
+                {foldedText && item.rows.includes(foldedText) ? (
+                  <ConversationTurnRow
+                    row={foldedText}
+                    context={context}
+                    hideAssistantActions
+                    assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+                  />
+                ) : null}
+              </Fragment>
+            );
+          }
           const chunkKey =
             historyChunkIndex === 0 ? segment.key : `${segment.key}:chunk-${historyChunkIndex}`;
           historyChunkIndex += 1;
-          content = (
-            <ConversationAssistantWorkItems
-              rows={item.rows}
-              context={context}
-              stageTailIsRunning={stageTailIsRunning}
-              assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
-              historyContainer={{ chunkKey, open }}
-            />
-          );
+          content =
+            segment.overview && !segment.overview.requiresAttention ? (
+              <CollapsibleContent
+                data-testid={testId(TID_CHAT_ASSISTANT_HISTORY_CONTENT, chunkKey)}
+                data-history-open={String(open)}
+              >
+                <div className="pt-5">
+                  <ConversationWorkPhases rows={item.rows}>
+                    {(rows, isLast) => (
+                      <ConversationAssistantWorkItems
+                        rows={rows}
+                        context={context}
+                        stageTailIsRunning={stageTailIsRunning && isLast}
+                        assistantCodeCommentProjectionEnabled={
+                          assistantCodeCommentProjectionEnabled
+                        }
+                      />
+                    )}
+                  </ConversationWorkPhases>
+                </div>
+              </CollapsibleContent>
+            ) : (
+              <ConversationAssistantWorkItems
+                rows={item.rows}
+                context={context}
+                stageTailIsRunning={stageTailIsRunning}
+                assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+                historyContainer={{ chunkKey, open }}
+              />
+            );
         } else if (item.kind === "assistantText") {
           content = (
             <ConversationTurnRow

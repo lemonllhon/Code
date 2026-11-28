@@ -428,6 +428,7 @@ interface ConversationComposerProps {
    */
   blockingRequestId?: string | null;
   disabled?: boolean;
+  allowDraftWhileConnecting?: boolean;
   /**
    * 是否在新建任务 / 切换会话 / 挂载后自动把光标聚焦到输入框（默认开）。
    * 竖切多 pane 时由宿主传入 SessionPane.focused，仅焦点 pane 聚焦、后台 pane 不抢焦点。
@@ -552,6 +553,7 @@ function ConversationComposerImpl({
   centered = false,
   blockingRequestId = null,
   disabled = false,
+  allowDraftWhileConnecting = false,
   autoFocusEnabled = true,
   workspacePath,
   workspaceIdentity,
@@ -1624,6 +1626,8 @@ function ConversationComposerImpl({
       existingTelemetrySeed?: ConversationPromptTelemetrySeed,
       requestedDelivery?: "startNow" | "queue" | "guide",
     ) => {
+      // 恢复期间允许输入；键盘与按钮都要在同一提交边界等待可执行状态。
+      if (disabled) return;
       const submittedText = textRef.current;
       const trimmed = submittedText.trim();
       const submittedQueueItemIds =
@@ -1939,6 +1943,7 @@ function ConversationComposerImpl({
       draftConfig,
       draftMode,
       createSubmissionFromComposer,
+      disabled,
       submissionReady,
       getCodeCommentContexts,
       telemetryDraftConfig,
@@ -2829,9 +2834,11 @@ function ConversationComposerImpl({
           placeholder={placeholder}
           predictionText={composerPrediction.text}
           onPredictionDismiss={composerPrediction.dismiss}
-          disabled={disabled || mode === "reject"}
+          disabled={(disabled && !allowDraftWhileConnecting) || mode === "reject"}
           submitting={pending}
-          submitDisabled={pending || !routingAllowsSend || !attachmentsReady || !submissionReady}
+          submitDisabled={
+            disabled || pending || !routingAllowsSend || !attachmentsReady || !submissionReady
+          }
           allowSubmitWhenEmpty={
             // 发送按钮已把代码评论视为可发送上下文，但这里曾漏掉同一状态，
             // 导致空文本仅附代码评论时 Enter 被编辑器判为空，必须改点发送按钮。

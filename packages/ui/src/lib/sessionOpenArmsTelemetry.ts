@@ -32,6 +32,7 @@ export interface SessionOpenIdentity {
 }
 
 interface SessionOpenTimingFields {
+  indexedExcerptPaintMs?: number;
   rendererPrepareMs?: number;
   hostPrepareMs?: number;
   providerRegistrySyncMs?: number;
@@ -121,6 +122,9 @@ function buildSessionOpenResultArmsPayload(
     error_phase: identity.errorPhase,
     error_code: identity.errorCode,
     total_ms: roundedNonNegative(identity.totalMs),
+    ...(identity.indexedExcerptPaintMs !== undefined
+      ? { indexed_excerpt_paint_ms: roundedNonNegative(identity.indexedExcerptPaintMs) }
+      : {}),
     renderer_prepare_ms: roundedNonNegative(identity.rendererPrepareMs),
     host_prepare_ms: roundedNonNegative(identity.hostPrepareMs),
     provider_registry_sync_ms: roundedNonNegative(identity.providerRegistrySyncMs),
