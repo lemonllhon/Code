@@ -134,7 +134,9 @@ if (args.includes("--help")) {
         return send({ id, result: { stopReason: "end_turn" } });
       }
       if (text.includes("fixture-empty")) return send({ id, result: { stopReason: "end_turn" } });
-      if (text.includes("fixture-slash")) {
+      if (text.includes("fixture-schema")) {
+        update(JSON.stringify((await control("tools/list")).tools));
+      } else if (text.includes("fixture-slash")) {
         const result = await control("tools/call", {
           name: "lookup",
           arguments: {

@@ -137,13 +137,13 @@
     {
       "directory": "devin",
       "name": "@magpie-community/opencode-devin-auth",
-      "version": "0.1.45",
-      "revision": "89df5a62c5ab27b426e585eaa852a52f1316162d",
+      "version": "0.1.47",
+      "revision": "cd9b6d54184170d97ebb2f8d8901c18ded144331",
       "license": "MIT",
       "files": [
         {
           "file": "index.mjs.source",
-          "sha256": "ec73e98fbe846c6ca8bc3ffcbc3e17ec349c510717301de2c69b251a1c7ef1d8"
+          "sha256": "6ad8e9e30455d2890777b4a4c9322da0812daf5b94c9f14bb86cc7d42c3d22ca"
         }
       ]
     },

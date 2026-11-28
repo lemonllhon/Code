@@ -275,15 +275,17 @@ async function current(site, client, auth) {`,
   const isRestricted = codes.includes(RESTRICTED_CODE) || RESTRICTED_TEXT.test(text)
   const isExhausted = !isRestricted && (codes.includes(14018) || EXHAUSTED_TEXT.test(text))
   const isRequestRejection = !isRestricted && !isExhausted && (res.status === 400 || res.status === 403)
-  const channelDenied = isRequestRejection && /\\bunapproved channel\\b/i.test(message ?? (v ? "" : text))
+  // 厂商常把具体原因放在 extError，顶层 msg 只有通用标题。只检查错误 envelope 的正式字段。
+  const details = [message ?? (v ? "" : text), at?.extError?.message].filter(value => typeof value === "string")
+  const channelDenied = isRequestRejection && details.some(value => /\\bunapproved channel\\b/i.test(value))
   const systemRequired = isRequestRejection && codes.includes(11128) &&
-    /\\bfirst message is not (?:a )?system prompt\\b/i.test(message ?? "")
+    details.some(value => /\\bfirst message is not (?:a )?system prompt\\b/i.test(value))
   if (!channelDenied && !systemRequired && !isRestricted && !isExhausted) return again(text)
   if (channelDenied || systemRequired) {
     const upstreamCode = codes.find(code => code === 11128 || code === 11004) ??
       codes.find(code => Number.isSafeInteger(code) && code > 0)
-    const requestId = [at?.request_id, at?.requestId, v?.request_id, v?.requestId]
-      .find(value => typeof value === "string" && value)
+    const requestId = [at?.request_id, at?.requestId, v?.request_id, v?.requestId, at?.data?.requestId, v?.data?.requestId]
+      .find(value => typeof value === "string" && value.trim())?.trim()
     const summary = channelDenied
       ? "WorkBuddy did not approve this request channel. Use a WorkBuddy-supported client or choose another configured provider."
       : "WorkBuddy requires a system prompt as the first Chat Completions message."

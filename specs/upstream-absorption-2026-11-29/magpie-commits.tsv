@@ -1,0 +1,186 @@
+commit	group	subject
+a3bba26beb692931971f05b725212a84f3a3e857	GIT	gateway: a port Windows reserves (Hyper-V, WSL, Docker) is said as reserved, not taken by another program (Shen Bao on Discord)
+75fc9acd6c3f909121a1e9a014cdb35a08d27085	WIRE	gateway: a nameless call's Gemini thought signature goes to the named call after it (Kisxndbskx on X)
+ca0c0f29722906985f693d34589c35937ac70783	OAUTH	gateway: an account near its cap is held by the turns not in a reading, not every turn since usage last moved (gakiclin1 on X)
+875289825cbfce89af5a83914453f86beb88fc21	RUNTIME	redact: a name in code and a TRON address go as written, and Never mask takes a pattern (#7973)
+ffaf9edf88591c8b5bb6e49702b9cd0217b6efe3	OAUTH	copilot: GitHub's Terms of Service 403 rests the account instead of signing it out (yidasanqian on X)
+c9440c0200ed3b335756fea23164f025f939b9fc	OTHER	gateway: the magpie-api skill copy has its description quoted, and a test parses its front matter (plugins#1621)
+ecbe0c036fca432b751f69788f2fbc76bf076540	ACP	agent: PowerShell's agy reads `magpie agy env` from the GUI magpie.exe (CyberCaius on Discord)
+7babb3de4f638589b11a32bc02a9207f1fa37f8b	INTERFACE	gui: providers are picked in one combobox, with their logos and a search
+96378c6a805b59f74148ec7885d66a66df61f942	RUNTIME	agents: an address is this magpie only when it proves it (Alex on Discord)
+fa08783a5e64f6c08a103a6a5f61abceb1b1e83b	INTERFACE	gui tests: settings-groups expects Claude's Way out and Allowed ways out rows
+1be8e15128f5c72773b427bec7e5eccd4b7e9e2c	INTERFACE	egress: the Claude editor shows the way out without a Check (mamba on Discord)
+d2ef36c170a2b4c721b56add53260021ef6f10ce	RUNTIME	usage: a page of rows older than cut reaches back for them, not the whole history
+959f21b5d055c7b2519db07292e89d14a8d6667d	RUNTIME	web: artifacts' links follow MAGPIE_PUBLIC_URL for an agent here, and open signed in off the network (#7665)
+3b3eecd102849c8eece60ec05e4a5d066b6791ed	ACP	providers: agy-cli says Google may suspend the account before it is first used (WdBlink_, vjoker_blog on X)
+d9aca44ae1ce954e52d6e787e1e44c870a532ac4	OAUTH	provider: Qoder's plugin min is 0.2.77
+1eb5b5ca1d5249a012d41b1c6cbf2fc1f9775275	INTERFACE	gui: every model choice opens the Agents page's model picker
+45c37ab6cbc02d50ed676af6f230060a328ffa95	INTERFACE	gui: a dialog stays where it is as its fields scroll (the owner, 11-27)
+b9c1dfbc62ce178912b69e73c2049b2318cff615	INTERFACE	gui: one builder makes every Advanced fold; billion-context's is a card under its summary
+ad69092c006af09b30c40dd3c42ed2f9e52569c2	RUNTIME	agent: Codex's status line keys are decoded once per change of config.toml
+540cc0f4f3b6464264cb4ba73c92f25798adad8b	INTERFACE	plugins: a provider plugin installed from its card offers Sign in there (the owner, 11-27)
+fd7ba829184e7147100c8d733ff4d3ff52263e8f	RUNTIME	sessions: read Dim alpha's sessions from its own store (#7990)
+85877047078a7f9b1096ad51bb4e4881268a32b8	RUNTIME	agent: read the Windows Store Codex CLI before holding its compaction threshold (#7958)
+fbda57cc57c4da6d472b8e63ff60aac4daf22dc7	RUNTIME	library: skill sync leaves installed dependencies on their computer (#7952)
+3ffd769f07338fa9ae3e22a4681dcb616a6a4c1c	RUNTIME	agent: keep own leads joined for four agents (#7916)
+a9ea32110508cfecea2ec8eed479d837111f534c	INTERFACE	library: an MCP market word search ranks every source together, names first (#7891)
+71f49757ceeb2f6fa53fd82821269647940c6d51	INTERFACE	gui: a window being made on Windows is not made twice, and an orphan main window closes (#7944)
+0a391b15c484b6a5ae060a5a7a2eed07d6ad6929	ACP	cli: accounts add antigravity signs in through agy-cli, adding its plugin first (#7828)
+8e5a2f88eb226a5f41f161b927ba0a60e74b5bc7	RUNTIME	plugin: two magpies sharing a cache write the host script without colliding (#7921)
+31bdbeefd88b6cbdf66ed45d2f5a7904bea4b192	RUNTIME	gateway: an https download through a proxy the user chose asks for the host by name (#7869)
+58d4f665ce6f7da8537e898378355468bc237af5	OAUTH	provider: the Cline plugin's ClinePass windows count cline-pass/ models only, and keep their bar through a failed read (#7911)
+e0bbb7df3ae2522c79e6f64905095fe0d37b3b55	OAUTH	gateway: an account signed in after the gateway started has its models listed without a restart (#7945)
+0226f785c5bccb25b22c4bb6c01337e6d2e17044	OAUTH	mcpauth: a renewal whose token endpoint is down keeps the sign-in and waits before asking again (#7915)
+22f0f3f1aeda02c9cdbf825fab0e68d68cbdf8e9	RUNTIME	agent: a folder holding only what magpie wrote is no agent's, and no Library target (#7994)
+d981cabc6da33057c8705ed5fa886c013a50ba75	INTERFACE	plugins: Discover's week draws what magpie has at once, with the bird on its skeleton (the owner, 11-27)
+17ffd10dea285ee0dab441ec95c59760a924e430	INTERFACE	plugins: a draw of Discover keeps the shelf in sight where it was (#7810)
+8da9dd851960d784378598f810551115fad5d4ac	RUNTIME	usage: the probe chunk's rows are made to size from the blocks' counts
+55413a609adc92928ee20f5ea9d36d913c6ca0e6	RUNTIME	usage: a first start's spans begin on the oldest row's local day (#8000)
+e8e3a3eb20f366405d6a9b0fdcfed6ff32ce04a7	RUNTIME	usage: the log's read decodes every line into one Record from the reader's buffer
+3b7a657e73025373ab5d6e85a2ea4a6fbc178458	RUNTIME	usage: usage.go back as v0.1.4968 had it, so requests-v1.bin's key is too
+fc099647968e6bdbeb3d8d90cf6b10b9ca3e67a8	OTHER	lessons: an edit to a file a cache is keyed by costs every user a rebuild
+c1cd2040757fb3fa8d2108d7866770625d1378b0	WIRE	gateway: xAI gets "required": [] on every object schema that left it out (#3392)
+8ff20ada705889a2aed046e3c534af83452756ad	WIRE	gateway: xAI's Messages and chat go without stop sequences (#3392)
+785064f9b768ada7ee3291b71af3f7ba07f5c60c	RUNTIME	gui: a GET of the page's own files drops nothing held
+8f76b4568e087545bd7f6647fcc957ccdfb54e5f	OTHER	agents: Bub (bubbuild/bub) is an agent, with its skills and bub-mcp's servers in the Library (psiace on X)
+063aaff26232e4f08492ea82108763ca84e3f3f9	OAUTH	zcode: the mover's min is 0.1.73, which reads ZCode's keychain key only when the user adds the ZCode app's sign-in (heyedisonwong on X)
+d180bc5fe254ac1d94ab858a55c05caf7fef29f4	OTHER	lessons: a read the system asks the user about happens on the user's action, once
+bd510e55cbae26d800f984609c06d548a6f7212b	WIRE	agent: dsh keeps every route's maxTokens in one record, written once
+e63275fb31a3b340904cc3fc7934aae324920a80	WIRE	gateway: a client's tool search keeps the cached prefix where the upstream can load late tools (tourweint on X)
+f5f1de1162f43cd3f35f1b609a0c45972d8df79b	RUNTIME	agent: a config.toml's top-level keys are read without parsing it whole
+ba64e9dbea4663bf4b870ab1ca863d749b16063b	INTERFACE	gui: a plan's access key is optional, under Advanced (Tencent Token Plan, Volcengine, Alibaba)
+e0aa8dc353e4239a3f99a343a669190036a84ff8	DEV	devin: the mover's min is 0.1.46, every model says its window again (@noting_ever on X)
+a46cf226a72e8dd69245b2131724d07c88a0eaa8	WIRE	gateway: /api/show leaves out a window it doesn't know, never 32768 (@noting_ever on X)
+b05b2ac5e02f8912718f30137119a1e052e65637	RUNTIME	artifacts: links are at MAGPIE_WEB_URL, else MAGPIE_PUBLIC_URL, as given: scheme, port and path (#8014)
+c9ebb60b99f79b644951d88cf20e6370027779e6	RUNTIME	web: the printed page link keeps an https MAGPIE_PUBLIC_URL's port, and takes MAGPIE_WEB_URL first (#8014)
+921f55b1fa28116c76be5829dbd968ed733bede9	OAUTH	provider: WorkBuddy's mover min is 0.2.44, which carries a chat's reasoning signature back (Anotiaww on X)
+80b89cb385bde0e238012b53dc104eef0557560d	RUNTIME	gateway: Share on local network turned off elsewhere moves the serving gateway off [::] (rael_tao on X)
+5e3bf0e6a034e5945137858f11a1740d9bc5aed8	RUNTIME	cli: magpie lan on|off turns Share on local network on or off from a terminal (rael_tao on X)
+ee3fe2a683422c135cceb97b3667b19c0c856437	RUNTIME	library: the skill router's description names whole skills and counts the rest (niuniu_8964 on X)
+36c4ee039984dd7fc8955315d76881b042d75dbc	RUNTIME	sessions: show --json reads from --from, and --full gives each message whole (hdhfhf_hdh219 on X)
+96ee42fb4afdd639b2a2326df953da252cc4bdac	RUNTIME	update: the app magpie runs from is kept until nothing runs from it, so the restart comes back on macOS 13 (#4983)
+0d310af00f2934b4331609251340e7336a1f9d0c	OAUTH	zcode: the mover's min is 0.1.74, which asks ZCode's Start Plan as the installed ZCode, 4.0.0 at the least (plugins#1635, #1639)
+631cb7aa7b90e0a67305886f1a1e8e3079bf91a0	RUNTIME	library: an MCP server's own tool call timeout, in the router and each agent's entry
+0464339bf19fcdc0a918d155d7c3ba5e028c9d88	INTERFACE	gui: an agent's model list goes by maker too (elis_pina on X)
+1876dbee458a574874a435b41fd6dc7c1c8570de	OAUTH	providers: Tencent Cloud's Token Plan models are Tencent's 11-25 tables (big_yooooo on X)
+854a15f969a28de8a4223efe57dbdb21c7e3eb39	OTHER	docs: L0NE-6's plugins PRs are reviewed with extra care
+2c5e4e9eec075f94f31e1e191e12d163fa7fc7f6	WIRE	gateway: a long Codex conversation's passthrough is read once, and not at all where nothing was turned away (BigFish)
+c83193bd4f78e37d9cb81faf43f97ab8cf1a161c	OAUTH	plugin: a sign-in saved again doesn't list every plugin again (JackChen on Discord)
+b07e7d734fc4605a2be96b4bdf05ae9a7223bb6d	INTERFACE	routing: a group's member is tested from its row (#4540, IceCodeNew)
+93d17d49a1e7c93a41052350f4d0f84ad285deaa	WIRE	gateway: a Gemini client's JSON array isn't wrapped in an object on a Messages upstream (#7954)
+d642c5085a03f1250933876dcd4feaaeea06fa30	WIRE	gateway: a Gemini client's error names Google's status for its code, in a stream too (#7955)
+ac2490248748ec880f0006cc01cf5d23286579f0	WIRE	gateway: a Gemini schema's property named type, example or nullable stays a property (#7957)
+c589e27854746425aa765d7838daecfe23d7c9f2	WIRE	gateway: Codex's "other" history items go only to OpenAI and Codex accounts (#7961)
+7eae1c653cb35c5daf6e61ba1ce909ed0456d6f3	WIRE	gateway: a chat stream that names its open tool call again at a new index continues that call (#7842)
+cc6057db7e107455d0b273e8747c7b027fd36e00	WIRE	gateway: a custom tool's call keeps its numbers as the model wrote them (#7843)
+9279375b5a1d5e28a796b19c4c2bff6d9960120f	WIRE	gateway: Gemini 4 at xhigh goes as xhigh on Gemini's OpenAI-compatible API (#7652)
+01530954661b915f5c9f93608b0cbdd0aeab94bd	WIRE	gateway: a Copilot Gemini model gets thinking room under a small reply limit (#7897)
+e0e6a71ec92f627f13333046c5be503664496ed8	OAUTH	budget: a cost hold is priced over every token, cache reads included (#7803)
+5099be8b0217cbceb7b73d6c07f84d1c63ab9291	WIRE	catalog: a model list's modalities as a flat array, or an odd value, doesn't lose the list (#7901)
+e4d61012ffacc9e1a317dd89db7c1839f4c0852b	OTHER	credits: an X credit is the GitHub person whose profile names that X account (realLemonawa on X)
+23b1d6ae5d588361977a457e8c14fca22b1712b4	RUNTIME	agent: Nowledge Mem on another magpie is not connected here, and Disconnect clears it (Alex)
+e5a972481bfed5660b871a4e17b697b995b08086	RUNTIME	davsync: GitHub sync commits as a bot, not the token's owner (#4579, IceCodeNew)
+27aa502f836cecf964782ab2080aeff1a3519e88	OAUTH	plugin: TestHostChangesListAtAPace puts relistStep back after Settle
+225f5e6a40874802b978a1ef4ed140f9bebd9ede	OAUTH	plugin: a sign-in said of a provider not listed yet waits for the paced listing (#8064)
+5d9b997d01a9afdb4db2ef35b340c709f94d0be9	OAUTH	provider, gui: a ChatGPT API account's row shows the same ChatGPT account's Codex windows (tmr11235 on X)
+aeac2778f8288c4346cfeddc94f9b1c75f70ad39	INTERFACE	web: each magpie's tab icon and home-screen icon take its accent colour (eachg0 on X)
+acaa6eb8d31026dd2ff6be6f6c97d73c299152c9	ACP	sessions: agy's subagents are filed under the conversation that started them (JohnRee97129809 on X)
+3cee9d4ff9ad6b071296d1458fb86453ba6db3b7	INTERFACE	add sheet: a partner's dot follows its name, not its tagline
+4da183f3798780a9fc0dc72958569632ee46437c	OAUTH	gateway: report known quota reset in final Anthropic 429
+e17d3f28f079ba690cf1d37f80ca9be129e65686	OAUTH	gateway: test the reset countdown on a near-cap hold (#7405)
+fdc5bc61befb7ce960b96196be28ab10cc4d6fd8	OAUTH	gateway: drop an assignment the reset countdown never reads (#7405)
+efdc4c158b3ea6a7532f1ec9f85490663d29694d	INTERFACE	gui: on a phone, the Library's and Settings' many tabs are one menu at the top, not a second bar (gandli on X)
+59659fb84a5b88078844859c94e9f4143adfcdd7	OTHER	credits: the reporter a commit's body names is on the contributors wall (niyezaimenglima on X)
+9765d4a1d3cfc6d7882b8f87aed639d88eb20536	RUNTIME	awake: an agent running a tool keeps the computer awake past the grace (aooo_han on X)
+ab81a66f83ac8fb4b311b42b8b9ee18dae4f88cd	OTHER	site: the contributors wall finds a name, and links to each person's row (lijiho96940561 on X)
+fa2908f06070fa0fc75966590b400635f723425b	OTHER	site: the closing line says what magpie does, not "Every agent. Every model."
+f491b8aa3406d520665082b06d73470c05f7ff96	OTHER	tuidrive: the terminal Claude Code's helper drives, for any agent
+698a51c16fab79d8fcc203ac6e54ee2bafee55f6	OTHER	tuidrive: a driver's own terminal answers, and a real agy driven by the package
+a9118fccc7d776edac864ef719e50a313fe4fc92	OTHER	site: the closing line breaks only at its comma on a phone
+975bef62d463c01b3d178c9750bfd4ae9dfe1c67	OTHER	credits: "(reported by @duanckham on X)" credits an X account, and is read after a subject's " — " too
+9e9332164c762339ca5e2115bf89f8af132f8581	OTHER	credits: a body paragraph that opens "NAME on X:" credits NAME, as does a bracket of handles "(@A, @B on X)" (ZhouYimingsjtu on X)
+e87965dcd302f62f9c11ba1c622d1cdab0bdc4d8	WIRE	gateway: turn a model off for every agent from the Gateway page's model list
+8ba5b0d9b28d448755c0191b594dac63d9b54fa5	ACP	provider: Only switch agy's sign-in switches agy's own account (#1908)
+0c6ddeaa86705da94ec5cfcf489de70425b04366	ACP	provider, gui, cli: agy's account switches by itself when it runs low, off by default (#1908)
+2517b6a0119c573b4bf6d395c5dfe663ae7e0b0b	ACP	provider, gui: a refused agy switch and a held-back one are said in the reader's language (#1908)
+5525f803fbf36bfb119e511f466a7270e854f31c	OTHER	credits: an X link in a GitHub profile's social accounts joins too, and an alias list has a login's profile read (ZhouYimingsjtu, elis_pina on X)
+05e9e78d56265d5c418841e7ce96f7bbfd0d8ad8	OTHER	credits: a bracket written in quotes is quoted text, not a credit
+4168833ceefd8da384b6a45799c6e6be517f9011	OTHER	site: the contributors wall gets pictures, checked X links and a replay set to music
+219c01f989b80e4fc771bee0b502a3dbabfed050	OAUTH	usage: the allowances table keeps each account's check-in and Auto check-in (Haoxiang581607 on X)
+36f6915aa5a173d0e0cf0a920ef98f6c6ca085fa	RUNTIME	redact: a count, an amount, a log's id or a path's piece is no phone number (Tomyu_2034 on X)
+90aafe5932bfe2c07030e97d398cfe8b07a68d0a	OAUTH	usage: a pool's rows in a past cycle show that cycle's readings, not "No readings in this cycle" (tmr11235 on X)
+f7795999785223963886639d3578a26268da6777	OAUTH	usage: a pool running dry leaves the other pools' windows reckoned, not "not enough data" (tmr11235 on X)
+04d0ecdbe56193c61eb9ba7db41f82df34295da0	INTERFACE	gui: an icon beside words of two or more lines meets the first line's top, held for every list
+5001d38c0c4d2b35cc89b9548cd7c4a584c8928f	OTHER	gateway: T3 Code's Add hub reads magpie's limits through CLIProxyAPI's management reads (#7402)
+803f3d30774709c8c552d4f22cb87eff9a64dd2b	OAUTH	provider: a ChatGPT API account reads its plan through Codex's sign-in to the same account (tmr11235 on X)
+92de65e5ee9673e247694d9aba461841ac31bc6e	OTHER	credits: a body paragraph that names its reporter with a bracket, a channel, a comma or a verb credits them (buhaodeshiyehao on X)
+9ba24b493843bc23fb7cadd1358881e4f4a24ee3	RUNTIME	library: a deny of Claude Code's Artifact the user took out stays out, and none without the server given (rosu_h on X)
+cbdbe0254afdd52e70a1fbd2ecc6e6e011bca1a1	INTERFACE	gui: Magpie Memory's and Sessions' market text in every language
+85cdca96916cf3cbfbd1c162dc0e698f1272cc6a	OTHER	claudetui: an error from Claude Code's screen says its words, not its prompt's rules (FremontDango)
+d0d8e02c2ea4521291c074a201b2cbfd288f2f01	INTERFACE	gui: a plugin's page left out of the sidebar stays out after a reload (dolacmeo on X)
+0f0e10329f14585b17062fff2081acad1a994206	RUNTIME	library: a skill change reads each agent's folder once, not once a skill (gandli on X)
+5bad3d09dbf1b6e62b380ad4077a53e1ddef9baa	INTERFACE	gui: the Skills tab draws the rows about the view before its first frame (gandli on X)
+3b75cf2a3ed1cd69205c8cacfb75c931a2fc001e	INTERFACE	gui: the maker switch has its own class, apart from the list's view switch
+1ebd436fb16d3e8fd84dac52f5c0ec44113aec6b	OTHER	agent: Orca connects the Codex and Claude Code it runs (GeniusQA/#5474)
+7b4e8f5e6e6d9d3c5e697d48be20a5ee045cfa7c	OTHER	site: the contributors wall loads, scrolls, finds and replays at full speed
+df58df12e45d32e46c5e62da643750426b37a0c1	INTERFACE	gui: an alert's number field stands as tall as the Off/On beside it, in magpie web too (gandli on X)
+a62e2117cae16e57ad46986670e74f6a2af45d14	OTHER	alerts: Telegram and Discord beside Bark, each alert to every one set (gandli on X)
+ac130cbd0af960cdb842ae8320c23218079ad010	OTHER	site: the contributors wall credits community plugin work, each with its plugin and version (qingj1314 on X)
+4758e4431e822aaba5a17162478ac0c8739b29cc	OTHER	agents: Nowledge Mem's icon is its new rays logo (Alex on Discord)
+b782ce9870b2a9db4429aa3705924354f60e5a1b	OTHER	coderun: run_code's scripts run in moejs, and goja leaves the binary (shittosurunano on X)
+b9e408caee2bcacc46687a8c2afadb3eb60cbc48	OTHER	build: protobuf 1.36.12 and grpcnotrace let the linker drop unused methods, 7.7MB of the CLI (shittosurunano on X)
+1d361933122d10014566dbcfc4c64e52e1551158	OTHER	site: the contributors replay waits for the page to settle, and the wall measures only what a jump skipped
+00bfddac07b5a8266f55a62802cc7ace6b933802	OTHER	claude-code: see a hidden Claude Code run's screen while it runs (#8075)
+453377ca9c1f13c00819484c28d56096663ab223	OAUTH	provider, gui: the ChatGPT plan's row is named ChatGPT, not Codex (tmr11235 on X)
+35dcda5912e822e6647120e9aeb1b3045477489c	OTHER	site: a shared artifact's bar shows magpie's bird beside its name
+1074052cc3394f12e07e2e0a4e35b76e13205cf9	OAUTH	accounts: a ChatGPT API row shows its plan's resets, credits and end as the Codex row does (tmr11235 on X)
+4222e7cfaff51f996dcd1f31d0e4af976090cd42	OTHER	site: the contributors replay can fill the browser window
+98a926dabe5d6f195aa59162e2522e2f9e01dd54	RUNTIME	library: copy an MCP server an agent's plugin declares into the library (0xRichardH on X)
+cac738d112296e071ce7534097d8ce110e6c378e	OAUTH	provider: Factory's mover min is 0.1.62, a refused tool name goes in capitals (plugins#1676)
+fc6fca7b70d5ddfcf4ccfeda83ee6c446ae95b8b	OTHER	tui-helper: tuidrive's terminal for a plugin, started by MAGPIE_EXE
+b296706bae9ec6732543dfc3c89e947a32e34097	WIRE	gateway: Cindy is offered no Ultra, which its Codex sends as medium (Zanghaihuase6m on X)
+70039cd10b48e059d11988bc241d925b97ee3d9c	WIRE	gateway: two accounts' EOF is no refusal of the request, and the last is asked again (Zanghaihuase6m on X)
+3e36f7e0348d0f1f213ba3fbc55b6a05ab3adb25	RUNTIME	hub: an agent on another computer is given the Library's skills through get_skill (Michaelfpqc on X)
+a4d9ac696ff8509a027e967feea17dd28063435f	RUNTIME	gateway: pull.sh copies the Library's skills onto another computer's agents (Michaelfpqc on X)
+5c98c2e4bff1bb06c72eaefbd917f9a5e9004ebc	OAUTH	provider: Cursor's mover min is 0.2.52, which says where to approve a Fable model's data retention policy (plugins#1615)
+776a7cc4a48ec9eb8097e5809fa50b4fbb2d7fad	WIRE	gateway: Orca's composer prediction comes back as the plain text it asks for, not {"suggestion":null} (#8017)
+a9d50b48f7944f975113a68eb2115edc3f70b5d6	INTERFACE	providers: Nebius Token Factory is a preset (pinmmis on X)
+cfe15b35fe08a41fde4248d599d0514540614f35	OTHER	site: each contributor gets a card at usemagpie.ai/c/<id>
+e095c27fe7cf0eeb7fc8071720bff0920da87715	INTERFACE	models: each model list puts the newest release first (elis_pina on X)
+fd4b832d4fa9f071e73f48389a3b72bc59460ece	RUNTIME	memory: agents that defer MCP tools see memory_search whole and search at the start of a task (af3g453f on X)
+c295cd4809ec27a44429383c5810875edbb19b6d	OTHER	gateway: pull.sh's address check is a lazyre, not compiled at launch (Michaelfpqc on X)
+71bb9c6fda3a680b3421424f08ce6c03363cd868	OTHER	agent: the picker guard leaves Orca to the Codex and Claude Code it runs (#8098)
+1038298ffabb167600a2afe8ddb4a165a2794541	RUNTIME	redact: a program's name with a number in it (Fail2Ban, OAuth2Proxy) is no secret (Eiv92wa on X)
+33dc51a3d2c68769cd3b7fad6b85126b9f5d17ad	RUNTIME	sessions: show agent:id reads that agent's files alone (hdhfhf_hdh219 on X)
+987c60db2491e66548585196b121775a849e5a6d	ACP	provider: moving Antigravity installs agy-cli 0.1.161, which runs agy's default agent (plugins#1680)
+8d91aaf98f290310804c87371b6edcf3ae485ac8	RUNTIME	library: Qwen Code gets the Library's MCP servers and skills (plugins#1686)
+be235c22bd34265e1229dd011095ee06dea65949	OTHER	credits: an issue a commit's body calls the same report credits its author (BystAnd3rs on X)
+17f1c375728084cd43397aa97a6305e08a66f1fe	INTERFACE	usage: a First token trend, and a provider's own Slow to start (GoForceX on X)
+9c936232c0a1cfc0a35026aaa9a40bfcff853c40	WIRE	providers: the Fallback picker offers the provider's own other models (big fish on Discord)
+02da62582e073d815cac525dd51e465aad6187ca	ACP	provider: magpie asks Antigravity for no account's usage (xuanwo on X)
+29344ad1fb90bf88bfe671a69d2dbbcfba72a7f3	ACP	provider: no warm-up for agy CLI accounts (xuanwo on X)
+63bc1bb3b882ada3d1bdf23fbf405d3fd1ca4eed	RUNTIME	agent: the windows magpie writes for Claude Desktop are no sign of Claude Code (KorwinTeo on X)
+08376a0b844f146907c0af1dd1155a20098b1ede	OTHER	openmausbot: magpie's engine runs without the claude CLI (KorwinTeo on X)
+c93eb91507da80bb6e921fc4ac07eb211fe4f776	RUNTIME	library: an MCP server that takes one protocol version is asked again at it (Vokeeeeee on X)
+0ff2c22ecf877ad86cfd009ea1db767c9432f463	INTERFACE	gui: Test on account…'s menu shows its hidden accounts from an eye in its head (niuniu_8964 on X)
+cc97d7d9191addf4e1ca9d33a930ab0aa011eb66	OAUTH	provider: WorkBuddy's mover min is 0.2.46 and Qoder's 0.2.80, which save a renewed sign-in only when its token changed (plugins #1670)
+d60b43507574acb34b0e39bc6c0f8b3c3e01ab80	OTHER	credits: zysicyj on X joins their GitHub login zysicyj (zysicyj on X)
+e890a098bf8bb5cf9746133dc2c02ccc5227e83a	OTHER	gateway: run_code's memory cases cap at 64 MB, reached in seconds under -race too (#8099)
+66ffecd6d7369302f6807daf98769d0f564a9361	OTHER	site: a contributor card has depth, a title from what they built, and shows itself in link previews
+fa9bf3fa954d7636d675db46f75c13c6c3dd1776	OTHER	site: the contributors wall shows each person's card title under their name
+d17a1bd2ef5aa63f7d77d38ec628710efa6eb43f	OTHER	site: the contributor card rests flat, a real card's thickness, and quieter
+c34f12aa7e49a7f7da96174ee0d32f084f677c6c	OTHER	credits: andy_chen1997's X credit links to their account (andy_chen1997 on X)
+bfcec70d2f95d860d3217c5627fa646af1f41178	OAUTH	codex: a used-up week that renews within the hours set keeps its reset (Steve055s on X)
+8d872520c07621fd8ab2653e5f339a6efba73ffb	OTHER	site: the contributor card's shadow no longer lies on the buttons under it
+b90d7f432e3a5d0579231f80c548496a4d2fb30b	OAUTH	providers: Free only serves every model a provider lists free as its list changes, fetched again every 6h (niuniu_8964 on X)
+4bc6ab7ebfef1a19ece9edf789fba1b8dae45765	INTERFACE	gui: Text size in a browser tab, kept in this browser (WeltAn_X on X)
+9d046a8cae19dfec3e0516d5bbfbcd36d3c0b306	RUNTIME	sessions: a Pi installed where magpie's PATH doesn't reach keeps its Resume (eachgo on Discord)
+6f9f1509a3b9ccc6a11fd2d1b99c16274a0777dd	WB	provider: WorkBuddy's mover min is 0.2.47, whose errors keep what WorkBuddy's extError said (plugins #1697)
+ddf692d589b9a1d99883b5abe34b2bca25ae284c	WIRE	agents: a model list names the providers it leaves out for routing groups, and a copy isn't kept for them (Sec_211 on X)
+72765905e31bc23625ac024e71c673faec523b9f	WIRE	providers: an optional image and video URL, with its format: Auto, OpenAI or Volcengine Ark (chenxiang on Discord)
+bf211773e8f3aaa3bd8865a9863d54df4c8dab0c	RUNTIME	agent: magpie agent config makes an agent's files for another computer (Geequlim on X)
+cae15982d7acdb69be060c1bd28d4cc1505512c0	OAUTH	usage: a Claude model only Anthropic prices is priced on every route, at what it told Claude Code (hagimix on X)
+a9c900e3b21e8e017cc21bc577d5715fb526f471	OTHER	gateway: a Mistral Vibe key's completions say call_source vibe_code, so they bill the Vibe month (Fei on Discord)
+b05332d082ae64d1b8143b22a3ef2e8f6f472c0f	RUNTIME	gateway: the agent-config route is judged by the key-slot and read-only route lists (#7002)
+2ae9a128d9da1714d87946b17435b9fbba2c31be	OTHER	gateway tests: fresh() forgets the accounts and cards another test's home read (#8130)
+6dcac2a08bef7ff03ff0c4e7876ff2b8117cf1b8	INTERFACE	gui: the sidebar's shape heads for where the row picked rests from the press, before Library's list folds (moonnoon94237 on X)

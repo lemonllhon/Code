@@ -42,6 +42,20 @@ export function patchAgy(path, source) {
       "createRequire(process.execPath)",
     );
   if (path !== "agy-cli/index.mjs") return source;
+  // agy 将未声明字段的开放对象当成封闭对象，只在递归修整后的发送副本上明确其原始语义。
+  source = replacePinned(
+    source,
+    "  sanitizePatternFields(out)\n  return out",
+    `  sanitizePatternFields(out)
+  const emptyMap = value => value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0
+  const object = resolvedType === "object" || (out.type === undefined && emptyMap(out.properties))
+  if (object && (out.properties === undefined || emptyMap(out.properties)) &&
+      (out.patternProperties === undefined || emptyMap(out.patternProperties)) && out.additionalProperties === undefined &&
+      (out.unevaluatedProperties === undefined || out.unevaluatedProperties === true)) {
+    out.additionalProperties = true
+  }
+  return out`,
+  );
   source = replacePinnedRegion(
     source,
     "const CLIENT_INFO = (() => {",
