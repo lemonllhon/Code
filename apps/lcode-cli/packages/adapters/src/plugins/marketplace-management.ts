@@ -54,6 +54,8 @@ export async function ensureMarketplaceManifestAvailable(input: {
 
 export async function addMarketplace(input: {
   expectedId?: string;
+  /** 显式添加来源时恢复该来源中被删除的目录条目。 */
+  restoreRemovedEntries?: boolean;
   signal?: AbortSignal;
   source: MarketplaceSource;
   storageRoot: string;
@@ -133,6 +135,8 @@ export async function addMarketplace(input: {
       addedAt: now,
       lastUpdated: now,
       pluginCount: persistedManifest.plugins.length,
+      // 刷新沿用已有记录的删除标记。显式添加在目录提交时覆盖它，否则条目仍被隐藏。
+      ...(input.restoreRemovedEntries ? { removedPluginNames: [] } : {}),
       ...(marketplaceActivation ? { cacheTransactionId: marketplaceActivation.transactionId } : {}),
     };
     knownMarketplaceActivation = await upsertKnownMarketplace(input.storageRoot, record);

@@ -12,12 +12,13 @@ import {
   updateLCodePluginMarketplace,
 } from "../apps/lcode-cli/packages/bootstrap/src/plugins.ts";
 import {
+  addPluginMarketplace,
   getPluginsOverview,
   listPlugins,
   removePluginMarketplace,
 } from "../apps/lcode-cli/packages/bootstrap/src/lcode-protocol/plugins.ts";
 
-test("personal catalog deletion survives uninstall, concurrent deletes and marketplace refresh", async (t) => {
+test("personal catalog deletion survives refresh and explicit re-add restores the selected source", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "lcode-personal-market-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const env = { LCODE_DATA_BASE_DIR: join(root, "profile") };
@@ -87,6 +88,30 @@ test("personal catalog deletion survives uninstall, concurrent deletes and marke
     removeLCodePluginMarketplace({ ...target, marketplace: "zcode-plugins-official" }),
     /official|built-in/i,
   );
+
+  const invalidSource = join(root, "no-manifest");
+  await mkdir(invalidSource);
+  await assert.rejects(
+    addPluginMarketplace(context, { workspace, source: invalidSource }),
+    /marketplace manifest not found/i,
+  );
+  assert.ok(!readIds().includes(id));
+  await removePluginMarketplace(context, { workspace, marketplace: "another-market", pluginName });
+
+  const added = await addPluginMarketplace(context, { workspace, source });
+  assert.equal(added.marketplace?.id, marketplace);
+  const restoredIds = (await getPluginsOverview(context, { workspace })).availablePlugins.map(
+    (entry) => entry.id,
+  );
+  assert.ok(restoredIds.includes(id));
+  assert.ok(restoredIds.includes("third@personal"));
+  assert.ok(restoredIds.includes("other@personal"));
+  assert.ok(!restoredIds.includes("demo@another-market"));
+  await updateLCodePluginMarketplace({ ...options, marketplace });
+  assert.ok(readIds().includes(id));
+
+  await removeLCodePluginMarketplace(target);
+  assert.ok(!readIds().includes(id));
   await removeLCodePluginMarketplace({ ...options, marketplace });
   assert.ok(!readIds().includes("other@personal"));
   await addLCodePluginMarketplace({ ...options, source });

@@ -198,6 +198,7 @@ export const usePluginManagementStore = create<PluginManagementState>((set, get)
           source,
         });
       },
+      true,
     );
   },
 

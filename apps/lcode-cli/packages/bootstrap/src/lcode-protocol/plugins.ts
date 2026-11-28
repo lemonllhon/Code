@@ -190,16 +190,14 @@ export async function addPluginMarketplace(
   abortSignal?: AbortSignal,
 ): Promise<LCodePluginsMarketplaceMutationResult> {
   const params = parseParams(lcodePluginsMarketplaceAddParamsSchema, rawParams);
-  const pluginStorageRoot = resolvePluginStorageRoot(params.workspace.workspacePath);
-  const marketplace = await withPluginStorageLock(pluginStorageRoot, async () =>
-    addLCodePluginMarketplace({
-      abortSignal,
-      dryRun: params.dryRun,
-      logger: context.logger,
-      source: params.source,
-      workingDirectory: params.workspace.workspacePath,
-    }),
-  );
+  const marketplace = await addLCodePluginMarketplace({
+    abortSignal,
+    configResult: createPluginConfigView(context, params.workspace.workspacePath, "user"),
+    dryRun: params.dryRun,
+    logger: context.logger,
+    source: params.source,
+    workingDirectory: params.workspace.workspacePath,
+  });
   return { marketplace: toMarketplaceSummary(marketplace), diagnostics: [] };
 }
 

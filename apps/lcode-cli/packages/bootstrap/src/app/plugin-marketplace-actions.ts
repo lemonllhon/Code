@@ -45,25 +45,28 @@ export async function addLCodePluginMarketplace(
   options: AddLCodeMarketplaceOptions,
 ): Promise<LCodeMarketplaceSummaryData> {
   const { pluginStorageRoot } = resolvePluginContext(options);
-  const source = applySparsePaths(
-    await parseMarketplaceSourceInput(options.source),
-    options.sparsePaths,
-  );
-  if (options.dryRun === true) {
-    return {
-      id: "dry-run",
-      name: "dry-run",
-      source: source as unknown as Record<string, unknown>,
-      pluginCount: 0,
-      isOfficial: false,
-    };
-  }
-  const record = await addMarketplace({
-    signal: options.abortSignal,
-    source,
-    storageRoot: pluginStorageRoot,
+  return withPluginStorageLock(pluginStorageRoot, async () => {
+    const source = applySparsePaths(
+      await parseMarketplaceSourceInput(options.source),
+      options.sparsePaths,
+    );
+    if (options.dryRun === true) {
+      return {
+        id: "dry-run",
+        name: "dry-run",
+        source: source as unknown as Record<string, unknown>,
+        pluginCount: 0,
+        isOfficial: false,
+      };
+    }
+    const record = await addMarketplace({
+      restoreRemovedEntries: true,
+      signal: options.abortSignal,
+      source,
+      storageRoot: pluginStorageRoot,
+    });
+    return toMarketplaceSummaryData(record);
   });
-  return toMarketplaceSummaryData(record);
 }
 
 export async function removeLCodePluginMarketplace(

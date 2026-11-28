@@ -212,7 +212,7 @@ nodes:
   - id: capability.personal-marketplace-plugin-removal
     kind: capability
     label: Delete uninstalled personal marketplace catalog entries
-    aliases: [个人插件, 个人市场, 删除插件, marketplace plugin removal]
+    aliases: [个人插件, 个人市场, 删除插件, 重新添加市场源, marketplace plugin removal]
     codeSeeds:
       - file: packages/ui/src/settings/PluginStorePage.tsx
         symbol: PluginStorePage
@@ -222,10 +222,13 @@ nodes:
         symbol: lcodePluginsMarketplaceRemoveParamsSchema
       - file: apps/lcode-cli/packages/bootstrap/src/app/plugin-marketplace-actions.ts
         symbol: removeLCodePluginMarketplace
+      - file: apps/lcode-cli/packages/bootstrap/src/app/plugin-marketplace-actions.ts
+        symbol: addLCodePluginMarketplace
       - file: apps/lcode-cli/packages/bootstrap/src/app/plugin-catalog.ts
         symbol: getLCodePluginsCatalog
     invariants:
       - "The Host persists removal for the selected personal catalog entry. Refresh retains the marker, and the source and sibling entries remain registered."
+      - "Explicitly re-adding a personal marketplace clears removal markers for that marketplace when its catalog is committed."
       - "Both clients refresh the Host overview after commit. Built-ins and installed packages retain their existing management actions."
   - id: capability.pet-market
     kind: capability

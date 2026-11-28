@@ -13,7 +13,7 @@ const uiRoot = resolve(desktopRoot, "../ui");
 const source = (path) => JSON.stringify(join(uiRoot, "src", path).replaceAll("\\", "/"));
 
 test(
-  "个人市场可删除已卸载插件并在失败后重试，内置插件可启停且隐藏卸载",
+  "个人市场可删除并重新添加已卸载插件，内置插件可启停且隐藏卸载",
   { timeout: 30000 },
   async (t) => {
     const cache = join(desktopRoot, "node_modules/.cache");
@@ -45,7 +45,8 @@ test(
       "@/lib/skillStoreRefresh.js":
         "export const refreshSharedSkillStoreForWorkspace=async()=>{window.refreshed++};",
       "@/settings/SettingsHeaderBreadcrumb.js": "export const SettingsBreadcrumbReporter=()=>null;",
-      "@/settings/PluginAddMenu.js": "export const PluginAddMenu=()=>null;",
+      "@/hooks/usePluginCreator.js":
+        "export const usePluginCreator=()=>({available:false,busy:false,create:async()=>{}});",
       "@/hooks/useInterfaceMode.js": "export const useIsOfficeMode=()=>false;",
     };
     await build({
@@ -146,12 +147,13 @@ test(
       assert.equal(await page.evaluate(() => window.refreshed), 4);
 
       await page.evaluate(async () => {
-        const plugins = ["demo", "other"].map((name) => ({
+        const catalog = ["demo", "other"].map((name) => ({
           id: name + "@fixture",
           marketplace: "fixture",
           name,
           installed: false,
         }));
+        let plugins = [...catalog];
         const overview = await window.service.getPluginsOverview();
         window.service.getPluginsOverview = async () => ({
           ...overview,
@@ -162,6 +164,12 @@ test(
         });
         window.service.describePlugin = async () => ({ components: [], diagnostics: [] });
         window.deletions = [];
+        window.additions = [];
+        window.service.addPluginMarketplace = async (params) => {
+          window.additions.push(params);
+          plugins = [...catalog];
+          return { diagnostics: [] };
+        };
         window.service.removePluginMarketplace = async (params) => {
           window.deletions.push(params);
           if (window.deletions.length === 1) throw Error("fixture delete failed");
@@ -193,17 +201,19 @@ test(
       const confirm = page.getByRole("button", { name: "删除插件", exact: true });
       await confirm.click();
       await page.getByText("fixture delete failed").waitFor();
-      await page.evaluate(async () => {
-        const readOverview = window.service.getPluginsOverview;
-        const staleOverview = await readOverview();
-        window.service.getPluginsOverview = () => {
-          window.service.getPluginsOverview = readOverview;
-          return new Promise((resolve) => {
-            window.finishStaleOverview = () => resolve(staleOverview);
-          });
-        };
-        void window.store.getState().refresh(window.service);
-      });
+      const startStaleOverview = () =>
+        page.evaluate(async () => {
+          const readOverview = window.service.getPluginsOverview;
+          const staleOverview = await readOverview();
+          window.service.getPluginsOverview = () => {
+            window.service.getPluginsOverview = readOverview;
+            return new Promise((resolve) => {
+              window.finishStaleOverview = () => resolve(staleOverview);
+            });
+          };
+          void window.store.getState().refresh(window.service);
+        });
+      await startStaleOverview();
       await confirm.click();
       await page.waitForFunction(() => window.deletions.length === 2);
       await page.evaluate(() => window.finishStaleOverview());
@@ -224,6 +234,28 @@ test(
           pluginName: "demo",
           workspacePath: "/fixture",
           workspaceIdentity: "fixture-id",
+        },
+      ]);
+
+      const search = page.getByTestId("plugin-store-search");
+      await search.fill("unrelated search");
+      await page.getByTestId("plugin-store-create").click();
+      await page.getByTestId("plugin-store-add-source-menu-item").click();
+      const sourceInput = page.getByTestId("plugin-store-add-source-input");
+      await sourceInput.fill("/fixture/market");
+      await startStaleOverview();
+      await page.getByTestId("plugin-store-add-source-submit").click();
+      await page.waitForFunction(() => window.additions.length === 1);
+      await page.evaluate(() => window.finishStaleOverview());
+      await demo.waitFor();
+      await other.waitFor();
+      assert.equal(await search.inputValue(), "");
+      assert.equal(await sourceInput.count(), 0);
+      assert.deepEqual(await page.evaluate(() => window.additions), [
+        {
+          workspacePath: "/fixture",
+          workspaceIdentity: "fixture-id",
+          source: "/fixture/market",
         },
       ]);
 

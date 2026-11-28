@@ -371,8 +371,11 @@ export function PluginStorePage({
       setAddMarketplaceError(
         succeeded ? null : (usePluginManagementStore.getState().error ?? null),
       );
-      // 自定义市场不属于公开分段；添加成功后直接切到「个人」，让用户立刻看到刚加的来源。
-      if (succeeded) setSegment("personal");
+      // 搜索结果优先于分段，保留旧搜索词会让用户看不到已重新添加的条目。
+      if (succeeded) {
+        setQuery("");
+        setSegment("personal");
+      }
       return succeeded;
     },
     [addMarketplace, pluginManagementService],

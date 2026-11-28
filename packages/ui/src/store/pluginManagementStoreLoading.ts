@@ -90,7 +90,7 @@ export async function loadInto(
       workspaceKey,
     });
     await existing;
-    // 删除前发出的概览仍可能包含已删条目，合并读请求后需要再读取一次已提交的目录。
+    // 添加或删除前发出的概览可能包含旧条目，等该请求结束后再读取已提交的目录。
     if (params.reloadAfterInFlight) {
       await loadInto(set, get, { ...params, reloadAfterInFlight: false });
     }
