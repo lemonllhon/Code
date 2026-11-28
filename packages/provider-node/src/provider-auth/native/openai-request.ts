@@ -35,6 +35,10 @@ export function prepareResponses(incoming: Json, channel: OpenAIChannel, instruc
           return value.role === "system" ? { ...value, role: "developer" } : value;
         });
   const ownInstructions = text(body.instructions);
+  // 供应商会拒绝过长的历史调用 ID。请求副本的调用与结果一起映射，本地历史和工具参数继续保留。
+  for (const item of input)
+    if (typeof item.call_id === "string" && item.call_id.length > 64)
+      item.call_id = digest(item.call_id.trim());
   if (channel === "codex") input = codexInput(input);
   if (channel === "codex" && instructions) {
     if (ownInstructions && ownInstructions.split("\n")[0] !== instructions.split("\n")[0])
@@ -127,8 +131,6 @@ function codexInput(input: Json[]): Json[] {
     local_shell_call: "local_shell_call_output",
   };
   for (const item of input) {
-    if (typeof item.call_id === "string" && item.call_id.length > 64)
-      item.call_id = digest(item.call_id.trim());
     if (outputs[text(item.type)]) calls.set(text(item.call_id).trim(), outputs[text(item.type)]!);
   }
   return input

@@ -71,6 +71,7 @@ function summarizeAiSdkErrorData(
   const errorSummary: Record<string, unknown> = {};
   // message 已由 ProviderBusinessError 统一清理和截断；摘要只保留分类字段。
   copyScalar(errorData, errorSummary, "code");
+  copyScalar(errorData, errorSummary, "upstream_code");
   copyScalar(errorData, errorSummary, "type");
   copyScalar(errorData, errorSummary, "request_id");
   copyScalar(errorData, errorSummary, "requestId");

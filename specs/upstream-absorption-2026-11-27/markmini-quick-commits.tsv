@@ -1,0 +1,4 @@
+commit	subject
+04fb8652deb553250ba77df8cf9f4860208bb661	Add contact information to README
+aac66a11ae367903438833ea7eb58c4a945a0920	Merge desktop agent channel (OIDC + bidi WS) with web light channel and multi-account routing
+1d6c75ae08a20aedab3b6cce0ec2e15d902d4dd6	Reject the exact 50,000-character message and clip oversized continuations

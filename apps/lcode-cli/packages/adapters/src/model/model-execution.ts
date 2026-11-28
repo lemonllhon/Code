@@ -1574,6 +1574,7 @@ function summarizeProviderBusinessBody(record: Record<string, unknown>): Record<
     };
     copyScalar(errorRecord, errorSummary, "code");
     copyScalar(errorRecord, errorSummary, "error_code");
+    copyScalar(errorRecord, errorSummary, "upstream_code");
     copyScalar(errorRecord, errorSummary, "msg");
     copyScalar(errorRecord, errorSummary, "message");
     copyScalar(errorRecord, errorSummary, "request_id");

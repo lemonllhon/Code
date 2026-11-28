@@ -1,0 +1,41 @@
+commit	subject
+383c587e0e17ddd59bffc077a86111c4c5d1c04b	Release 0.1.15
+f251d6967f8749e1898612e0207e52d39c1b8a6d	Fall back to smart when the plan gates advanced (#23)
+50a005110ebcf1b8396a46e9fb609486f6af747f	Merge PR #22: re-anchor tool specs on reused threads; validate call arguments
+0ca7153d7b147c15367a3bd04305ed1a26331370	Merge PR #21: compact tool signatures, string-aware parsing, full-budget tool results
+6ae8caaf58cdc5ec15ea950f0b27d235fb3e54ec	Re-anchor tool specs on reused threads; validate call arguments against schemas
+bb88386a8a9d96d29f09d254587c098b2f027d1d	Compact typed tool signatures, string-aware </tool_call> parsing, full-budget tool results, and pre-output note fix
+17e7eb33dd25d04ee34b5450d1d0ece699633e95	Fix four interop gaps found by auditing against magpie's router source
+426e40a4cc2bfbd19e2d16bd8171db88d3408ae7	Release 0.1.14
+518b4ac096f65b72d3a5572085102a86a514fc2c	Word the 429 fast-fail so magpie parses the exact reset time
+b43046d921f4bd9f106f36af2ed2a678f33ea5c2	Release 0.1.13
+9460c3063e98fbbe1070cf1c0c51a05de7a0a6d0	Show the 5-hour session window in magpie's usage display
+396abe19b2ac0d14b8ba5805936c9f24f1d3bb8e	Release 0.1.12
+c2224ca4352e6a536f80b83ca1c6cb0dbf0fabc4	Revive quota-cooldown accounts by re-probing profile/usage (#19)
+7dd4c94579eef1b554b3581797e775f1dcc37873	Keep cross-account failover context by injecting foreign turns (#16)
+0420e1bf862214f68e2c3c41a645093a55707089	Merge pull request #17 from jackyfan01/fix/unterminated-toolcall-self-heal
+b5448530fb809b4b95d1f8d46f7e0a5585d29673	salvage complete-JSON tool-call blocks truncated before close tag
+aa3b0260deb89956a5d4d7e5e68777c7fa1b80c8	Release 0.1.11
+d43926642506c2d5864b4853db962eea063966a1	Fail fast during quota exhaustion windows using profile/usage session bucket
+024a3eb3595bc23bd35e70a7c3981d593ac8ee5f	Detect quota exhaustion (pseudo-200 + usage_limit) as 429; fix credman multi-account reads
+f2513040640286df9c514e64c55744984946c0fe	Release 0.1.10
+12c7c309637541be8df482d5943380c5654550cb	Prime oversized permission-review policies into a dedicated thread
+e8fc30f358dab405dc14cae3baae75a7a1d9656d	Release 0.1.9
+a40248b8129d110bf3d18446b40194f7506bc0eb	Merge pull request #13 from sevenqcx/fix/account-identity
+0f56f603182b68e1f301731316b623430ca03ee2	fix: report accountId/email so magpie keeps multiple accounts apart
+8042b0fd10a729d665046d7b54ef341fc1613e4b	docs: recommend aws-quick-manager and add FAQ on revoked first account
+4c0aab98bc6d111c0bb1d6d1c016758daa46c46b	Release 0.1.8
+0bfabaadc456ed8966ccd5ae0a7782b3beea8d67	Docs: thread scope, failure-safe reuse, system_prompt re-check
+65dd4bf4127b86cbb909782f2372f8ff6756d4d5	Stop the session-key fallback from splicing subagents into each other
+7f6beb311a69c71c061dabb40ee798b47f9adf51	Don't send a cancelled turn, and guard a stopped thread's trailing tail
+63253e3b732c6c3d22549ad513be1b5ebb89ba4e	Update image tests for uploads on every backend (#5)
+ba8ad6f91b3dd7c0fc07f6eb117191ffad6f1a72	Merge PR #5: upload oversized images on the local-outpost backend too
+9480591687ebe363dff409ee0183ff5d752413fe	Salvage every native client call of a step, and say Unknown tool is noise
+1f8aacee5828e4825597378c8af0e91ef89da78b	Keep reusing the thread when tools are added or the effort changes
+4e71c8780e94cc12979114536ee4e59795f96f11	Keep the task and the current turn when a new thread's transcript is cut
+fef43187a4ee7c987535159a03a366975b3ce757	Merge PR #10: deliver caller instructions through custom_prompt
+c65093bc95d8af40790b3572bf5a49fb8ff70fd5	Route status events by payload.thread_id and keep them off the idle timer
+7f86c78d5d86a746983e465063dc0433149d0381	Put the reused thread back when a turn fails or is cancelled
+7593fcf81e8239dc501d453c39ae1c8b6ef34360	Keep agent loops going when a <tool_call> can't be parsed
+5c2b1623ec1a2467a2cd0da2d3212869a80b3db4	Deliver caller instructions in Quick’s per-turn context and reject incomplete reviews
+0aaaa08524ba1e0d780b9c5251d0e77020ea0e04	Upload oversized images on the local-outpost backend too

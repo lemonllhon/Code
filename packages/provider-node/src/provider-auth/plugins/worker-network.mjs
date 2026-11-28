@@ -77,6 +77,15 @@ export function installWorkerNetwork({ scopes, check, workerData, refresh }) {
     if (scope?.listing) Object.assign(scope.listing, { tried: true, lastOk: false });
     return response.then(
       async (res) => {
+        // 只有固定 WorkBuddy 适配器能标记已确认的请求拒绝，厂商响应不能声明账号状态豁免。
+        if (
+          (workerData.channel === "workbuddy" || workerData.channel === "workbuddy-ai") &&
+          res.headers.has("x-lcode-workbuddy-request-rejection")
+        ) {
+          const headers = new Headers(res.headers);
+          headers.delete("x-lcode-workbuddy-request-rejection");
+          res = new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+        }
         res = await normalizePluginContentRefusal(workerData.channel, res);
         if (scope?.operation === "checkin")
           res = boundCheckinResponse(res, scope.controller.signal);

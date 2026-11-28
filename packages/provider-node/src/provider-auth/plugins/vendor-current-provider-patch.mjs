@@ -263,7 +263,49 @@ async function current(site, client, auth) {`,
       "if (native && res.status >= 400)",
       "if (!init?.routingSingleAttempt && native && res.status >= 400)",
     );
-    return source;
+    // 11128 也用于首条消息格式错误；只读厂商错误字段，避免把诊断元数据或通用文案当渠道限制。
+    return replacePinnedRegion(
+      source,
+      "  const isRefused = REFUSED.test(text)",
+      "\n  const headers = new Headers(res.headers)",
+      `  const message = [
+    at?.message, at?.msg, at?.data?.msg,
+    typeof v?.error === "string" ? v.error : undefined, v?.msg, v?.data?.msg, v?.message
+  ].find(value => typeof value === "string" && value.trim())
+  const isRestricted = codes.includes(RESTRICTED_CODE) || RESTRICTED_TEXT.test(text)
+  const isExhausted = !isRestricted && (codes.includes(14018) || EXHAUSTED_TEXT.test(text))
+  const isRequestRejection = !isRestricted && !isExhausted && (res.status === 400 || res.status === 403)
+  const channelDenied = isRequestRejection && /\\bunapproved channel\\b/i.test(message ?? (v ? "" : text))
+  const systemRequired = isRequestRejection && codes.includes(11128) &&
+    /\\bfirst message is not (?:a )?system prompt\\b/i.test(message ?? "")
+  if (!channelDenied && !systemRequired && !isRestricted && !isExhausted) return again(text)
+  if (channelDenied || systemRequired) {
+    const upstreamCode = codes.find(code => code === 11128 || code === 11004) ??
+      codes.find(code => Number.isSafeInteger(code) && code > 0)
+    const requestId = [at?.request_id, at?.requestId, v?.request_id, v?.requestId]
+      .find(value => typeof value === "string" && value)
+    const summary = channelDenied
+      ? "WorkBuddy did not approve this request channel. Use a WorkBuddy-supported client or choose another configured provider."
+      : "WorkBuddy requires a system prompt as the first Chat Completions message."
+    const headers = new Headers(res.headers)
+    headers.set("content-type", "application/json")
+    headers.delete("content-length")
+    headers.delete("content-encoding")
+    headers.set("X-Magpie-Sign-In", "kept")
+    headers.set("x-lcode-workbuddy-request-rejection", "true")
+    return new Response(JSON.stringify({ error: {
+      type: channelDenied ? "permission_error" : "invalid_request_error",
+      code: channelDenied ? "workbuddy_channel_rejected" : "workbuddy_system_prompt_required",
+      message: summary,
+      upstream_code: upstreamCode,
+      request_id: requestId?.slice(0, 256)
+    } }), { status: res.status, statusText: res.statusText, headers })
+  }
+  const hint = isRestricted ? RESTRICTED_HINT : EXHAUSTED_HINT
+  const msg = (message ?? text.trim()) + " — " + hint
+  const type = isRestricted ? "permission_error" : "insufficient_quota"
+  const errCode = isRestricted ? RESTRICTED_CODE : 14018`,
+    );
   }
   if (path === "grok/index.mjs") {
     source = replacePinned(

@@ -140,6 +140,10 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
         ? await selected.normalizeResponse(response)
         : await codexCreditResponse(response, channelId, undefined, Date.now());
       selected?.observeHeaders(response);
+      // WorkBuddy 的渠道拒绝可以是 403。保留原状态，只在账号调度时区分这次请求与凭据失败。
+      const workBuddyRequestRejected =
+        (channelId === "workbuddy" || channelId === "workbuddy-ai") &&
+        response.headers.get("x-lcode-workbuddy-request-rejection") === "true";
       // Copilot 目录可能给账号列出不可调用的模型；仅对驱动确认的模型拒绝尝试同模型的另一账号。
       const modelRefused =
         channelId === "copilot" &&
@@ -149,6 +153,7 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
         ([401, 403, 429, 500, 502, 503, 504].includes(response.status) ||
           (channelId === "codex" && response.status === 402) ||
           modelRefused) &&
+        !workBuddyRequestRejected &&
         !selected &&
         index < routes.length - 1
       ) {
@@ -158,6 +163,7 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
       if (!selected && response.ok) host.preferred.set(poolKey, account.connectionId);
       const headers = new Headers(response.headers);
       headers.delete("x-zcode-model-refused");
+      headers.delete("x-lcode-workbuddy-request-rejection");
       headers.set("x-zcode-connection-id", account.connectionId);
       if (selected) {
         headers.set("x-zcode-routing-strategy", selected.plan.effectiveStrategy);
@@ -171,7 +177,7 @@ export async function executeProviderAccountPool<T extends PoolAccount>(
         if (finished) return;
         finished = true;
         signal.removeEventListener("abort", abort);
-        selected?.finish(account, response, success);
+        selected?.finish(account, response, success, workBuddyRequestRejected);
         host.untrack(account.connectionId, controller);
       };
       // pending read 变成 done 早于底层 cancel 完成，不能据此提前返还并发容量。

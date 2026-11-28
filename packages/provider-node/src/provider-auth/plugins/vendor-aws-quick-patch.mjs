@@ -3,6 +3,64 @@ import { replacePinned, replacePinnedRegion } from "./vendor-source-patch.mjs";
 /** 社区包保留原字节；账号、派发、取消和内容完整性服从 LCode 的现有 owner。 */
 export function patchAwsQuick(path, source) {
   if (!path.startsWith("aws-quick/")) return source;
+  if (path === "aws-quick/lib/tools.mjs") {
+    // 结束标签也可能是文件正文；跨分片保留 JSON 字符串和转义状态，只在字符串外认边界。
+    source = replacePinned(source, "const CLOSE_RE = /<\\/tool_call>/g\n", "");
+    source = replacePinned(
+      source,
+      "  let blockJson = ''",
+      "  let blockJson = ''\n  let inString = false\n  let escaped = false",
+    );
+    source = replacePinned(
+      source,
+      "        inBlock = true\n        blockJson = ''",
+      "        inBlock = true\n        blockJson = ''\n        inString = false\n        escaped = false",
+    );
+    return replacePinnedRegion(
+      source,
+      "      CLOSE_RE.lastIndex = 0",
+      "      const call = parseCall(blockJson)",
+      String.raw`      let offset = 0
+      for (; offset < buf.length; offset++) {
+        const char = buf[offset]
+        if (inString) {
+          if (escaped) escaped = false
+          else if (char === '\\') escaped = true
+          else if (char === '"') inString = false
+        } else if (char === '<' && (buf.startsWith(CLOSE_TAG, offset) ||
+          (offset + CLOSE_TAG.length > buf.length && CLOSE_TAG.startsWith(buf.slice(offset))))) {
+          break
+        } else if (char === '"') {
+          inString = true
+        }
+      }
+      blockJson += buf.slice(0, offset)
+      buf = buf.slice(offset)
+      if (!buf.startsWith(CLOSE_TAG)) break
+      buf = buf.slice(CLOSE_TAG.length)
+      inBlock = false
+`,
+    );
+  }
+  if (path === "aws-quick/lib/wincred.mjs") {
+    // PowerShell 5.1 多账号会包装在 value 里。统一边界后仍逐条检查凭据结构。
+    source = replacePinned(
+      source,
+      "  const text = out.trim()",
+      "  cache = parseCredentialsOutput(out)\n  return cache\n}\n\nexport function parseCredentialsOutput(out) {\n  const text = out.trim()",
+    );
+    return replacePinnedRegion(
+      source,
+      "  if (!text || text === '[]')",
+      "\n}\n",
+      `  if (!text || text === '[]') return []
+  let parsed
+  try { parsed = JSON.parse(text) } catch { return [] }
+  if (parsed && !Array.isArray(parsed) && Array.isArray(parsed.value)) parsed = parsed.value
+  return (Array.isArray(parsed) ? parsed : [parsed])
+    .filter(c => c && typeof c.target === 'string' && c.target && c.data?.refresh_token)`,
+    );
+  }
   if (path === "aws-quick/lib/translate.mjs") {
     // 上游先按块裁剪，再由 LCode 拒绝 truncated，会误拒绝明明能装进帧的完整内容；只用最终帧预算。
     for (const original of [
@@ -82,11 +140,35 @@ export function patchAwsQuick(path, source) {
       source,
       "function httpStatus(err) {",
       `function httpStatus(err) {
+  if (err?.kind === "quota") return 429
   if (err?.code === "CHAT_MESSAGE_LENGTH_EXCEEDED") return 400
   if (["ThrottlingException", "LimitExceededException"].includes(err?.code)) return 429
   if (err?.code === "UnauthorizedException") return 401
   if (err?.code === "AccessDeniedException") return 403
   if (err?.code === "ValidationException") return 400`,
+    );
+    // 只认结构化耗尽事实，用户或模型正文提到额度时不改变账号路由。
+    source = replacePinned(
+      source,
+      "        const detail = p.message",
+      `        if (['error_type', 'errorType', 'failure_type', 'failureType', 'code', 'reason', 'error', 'type']
+          .some(key => p[key] === 'usage_limit') || evt.code === 'usage_limit')
+          throw new QuickWsError('Amazon Quick usage limit reached', { kind: 'quota', code: 'usage_limit' })
+        const detail = p.message`,
+    );
+    source = replacePinned(
+      source,
+      "type: errorType(e), code: httpStatus(e) }",
+      "type: errorType(e), status: httpStatus(e), code: e?.code ?? httpStatus(e) }",
+    );
+    // 控制面通知可能持续发送，但与用户回合的实质进度无关。
+    source = replacePinnedRegion(
+      source,
+      "  const progressEvent = (evt) => {",
+      "  // Quick's own stop message",
+      `  const progressEvent = (evt) => ['message_start', 'text_delta', 'thinking_delta',
+    'tool_start', 'tool_arguments', 'tool_progress', 'tool_result', 'turn_usage', 'message_complete'].includes(evt?.type)
+`,
     );
     source = replacePinned(
       source,
@@ -118,6 +200,27 @@ export function patchAwsQuick(path, source) {
       source,
       "return clientToolLower.get(name.toLowerCase()) ?? null",
       "return null",
+    );
+    // 一个并行调用的结果可能先于同批另一组参数到达，等已声明的同批调用到齐再结束。
+    source = replacePinned(
+      source,
+      "    const salvagedIds = new Set()",
+      "    const salvagedIds = new Set()\n    const pendingNative = new Set()",
+    );
+    source = replacePinned(
+      source,
+      "      } else if (t === 'tool_start' && showQuickTools",
+      "      } else if (t === 'tool_start' && typeof p.tool_id === 'string' && p.tool_id && canonClientTool(p.tool_name)) {\n        if (!salvagedIds.has(p.tool_id)) pendingNative.add(p.tool_id)\n      } else if (t === 'tool_start' && showQuickTools",
+    );
+    source = replacePinned(
+      source,
+      "          if (p.tool_id) salvagedIds.add(p.tool_id)",
+      "          if (p.tool_id) {\n            pendingNative.delete(p.tool_id)\n            salvagedIds.add(p.tool_id)\n          }",
+    );
+    source = replacePinned(
+      source,
+      "      } else if (t === 'tool_result' && salvagedIds.has(p.tool_id)) {",
+      "      } else if (t === 'tool_result' && salvagedIds.has(p.tool_id)) {\n        if (pendingNative.size) continue",
     );
     source = replacePinned(
       source,
@@ -167,6 +270,12 @@ export function patchAwsQuick(path, source) {
     return replacePinned(source, "sha(norm(systemText))", "sha(String(systemText ?? ''))");
   }
   if (path === "aws-quick/lib/quickws.mjs") {
+    // 上游状态帧可以把 thread_id 放在 payload。孤立线程不能混入本轮。
+    source = replacePinned(
+      source,
+      "const tid = evt.thread_id || ''",
+      "const tid = evt.thread_id || evt.payload?.thread_id || ''",
+    );
     source = replacePinned(
       source,
       "const ws = new WebSocket(url)",

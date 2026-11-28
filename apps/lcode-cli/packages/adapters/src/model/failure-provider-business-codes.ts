@@ -361,7 +361,12 @@ export function getProviderBusinessCodeMapping(
   providerId?: string,
 ): ProviderBusinessCodeMapping | undefined {
   // 这是供应商对请求的明确拒绝，不能在 HTTP 200 SSE 中落为 unknown 后被 workflow 无限重试。
-  if (providerCode === WALLET_REQUEST_NOT_SUPPORTED)
+  // WorkBuddy 的渠道与格式错误也须保留真实提示，403 不能降成登录失败。
+  if (
+    providerCode === WALLET_REQUEST_NOT_SUPPORTED ||
+    providerCode === "workbuddy_channel_rejected" ||
+    providerCode === "workbuddy_system_prompt_required"
+  )
     return {
       code: ModelErrorCode.InvalidModelRequest,
       reason: ModelFailureReasonValue.InvalidRequest,

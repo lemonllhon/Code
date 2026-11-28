@@ -41,6 +41,36 @@ function lcodeReportToolContinuation(owner) {
 
 export class NativeSessionPool {`,
   );
+  // 已交付的用量是最终结算的扣除事实。同一 ID 的重发不能覆盖它，也不属于当前步骤。
+  source = replacePinned(
+    source,
+    "  modelCallCompleted(fields) {\n    const id = str(fields, 1)",
+    "  modelCallCompleted(fields) {\n    const id = str(fields, 1)\n    if (id && this.stepUsages.get(id)?.billed) return",
+  );
+  // 缺少本步计量字段时，按未结算余额估计该字段。否则估计值可能吞掉已结算的前序用量。
+  source = replacePinned(
+    source,
+    "    let earlier = null\n    if (this.steps > 1) {",
+    `    let earlier = null
+    if (this.steps > 1) {
+      if (this.billedSteps) {
+        const billed = this.billed()
+        for (const [key, fromTurn, ownMeasured] of [
+          ["input", turnInput, last?.measuredInput],
+          ["cacheRead", turnInput, last?.measuredInput],
+          ["cacheWrite", turnInput, last?.measuredInput],
+          ["output", turnOutput, last?.measuredOutput],
+          ["reasoning", this.usageFields?.some(f => f.num === 5), last?.hasReasoning],
+        ]) {
+          if (fromTurn && !ownMeasured) u[key] = Math.max(0, u[key] - billed[key])
+        }
+      }`,
+  );
+  source = replacePinned(
+    source,
+    "        const fromTurn = { input: turnInput, cacheRead: turnInput, cacheWrite: turnInput, output: turnOutput }\n        const summed = last && (last.measuredInput || last.measuredOutput)\n        for (const k of Object.keys(earlier)) if (!summed || fromTurn[k]) earlier[k] = Math.max(0, earlier[k] - billed[k])",
+    "        const needsDeduction = { input: turnInput && last?.measuredInput, cacheRead: turnInput && last?.measuredInput, cacheWrite: turnInput && last?.measuredInput, output: turnOutput && last?.measuredOutput }\n        for (const k of Object.keys(earlier)) if (needsDeduction[k]) earlier[k] = Math.max(0, earlier[k] - billed[k])",
+  );
   for (const [before, after] of [
     [
       "    owner.lastStepUsage = null\n  }\n  async clear()",
@@ -55,8 +85,9 @@ export class NativeSessionPool {`,
       '    this.state = "submitting"\n    lcodeReportToolContinuation(this)\n    // a step owed',
     ],
     [
-      "    for (const c of segment.calls) this.pool.handles.set(c.id, { owner: this, batch: segment })\n    segment.finish",
-      "    for (const c of segment.calls) this.pool.handles.set(c.id, { owner: this, batch: segment })\n    lcodeReportToolContinuation(this)\n    segment.finish",
+      "    for (const c of segment.calls) this.pool.handles.set(c.id, { owner: this, batch: segment })\n    // The step's own count",
+      // 0.2.50 会有界等待用量帧，工具归属仍在句柄登记时发布。
+      "    for (const c of segment.calls) this.pool.handles.set(c.id, { owner: this, batch: segment })\n    lcodeReportToolContinuation(this)\n    // The step's own count",
     ],
   ]) {
     source = replacePinned(source, before, after);

@@ -226,6 +226,47 @@ test(
 );
 
 test(
+  "agy sends literal slash names and restores only this ACP prompt's changes in MCP arguments",
+  { timeout: 25000 },
+  async (t) => {
+    const f = await setup(t);
+    const user =
+      "fixture-slash /learn\u0085/fixture-skill /foreign-only /plan /\u2060plan /\u2060untouched /learn. \uFEFF/learn /files/learn";
+    const response = await f.driver.fetch(
+      f.request([{ role: "user", content: user }], {
+        system: "Document /compact here",
+        tools: [{ name: "lookup", input_schema: { type: "object" } }],
+      }),
+      f.context,
+    );
+    assert.equal(response.status, 200, await response.clone().text());
+    const prompts = (await f.calls()).filter((call) => call.method === "session/prompt");
+    assert.equal(prompts.length, 1);
+    const sent = (prompts[0]!.params.prompt as { text?: string }[])
+      .map((part) => part.text)
+      .join("\n");
+    assert.ok(sent.includes("Document /\u2060compact here"), sent);
+    assert.ok(
+      sent.includes(
+        user
+          .replace("/learn\u0085/fixture-skill", "/\u2060learn\u0085/\u2060fixture-skill")
+          .replace("/plan", "/\u2060plan"),
+      ),
+      sent,
+    );
+    const data = (await response.json()) as {
+      content: { type: string; input?: { values: string[] } }[];
+    };
+    assert.deepEqual(data.content.find((part) => part.type === "tool_use")?.input?.values, [
+      "/learn",
+      "/fixture-skill",
+      "/\u2060plan",
+      "/\u2060untouched",
+    ]);
+  },
+);
+
+test(
   "agy production Worker: tool execution and result continue the same ACP prompt",
   { timeout: 25000 },
   async (t) => {

@@ -1,0 +1,11 @@
+commit	subject
+20988c1da977cad8e9a1f0a5fba84eb93ce76db5	usage: a card's ⋯ is in its head's flow, clear of the fold before it
+86b20261334c64f864f2f6b37914719c877ff08f	gui: a text button's own size and padding win over .text's (检查… sat low)
+9cd3c73aa68dac984d5e179fa4acd3f4c08f5eef	gateway tests: credit Asher-S-Wu for #7204's requests
+8b212d74fbe647d43f19fbcffb0d0d895a6f322a	chat: deleting a past conversation asks beside it, not at the top-left (Zaneyunlive on X)
+39192ac5e12b84bed5d5f1f8648989c8aec38cab	sessions: an Antigravity call a subagent shares with its parent counts once (Taytay_19891213 on X)
+ef30bc5b735bee6d044e05a16c83263616c07f92	lessons: a test helper waits for what is still out before HOME goes back
+bcb683af54d098aa18a59b9858902b7f28dfd479	usage tests: pageHome waits for a chunk write its test left out (#4390)
+5456743b731e1bc0d2c73b295d25cf70fb4e3c7e	agent tests: fakeReach waits for a probe an earlier test left out
+8dfd6076709cdf144fe3b93c3d633747654a8542	web: an artifact opens at the page's own address in a browser away (Crazybiaobiao on X)
+7281f97bed6d10f7160ed084fc4c98d316370cc5	search: a list with the withdrawn Antigravity plugin's search gets agy-cli's in front of it (Kayphoon, #7632)

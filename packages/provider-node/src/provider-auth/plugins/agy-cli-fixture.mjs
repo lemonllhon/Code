@@ -57,6 +57,14 @@ if (args.includes("--help")) {
         update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
       },
     });
+  const advertise = (sessionId, name) =>
+    send({
+      method: "session/update",
+      params: {
+        sessionId,
+        update: { sessionUpdate: "available_commands_update", availableCommands: [{ name }] },
+      },
+    });
   createInterface({ input: process.stdin }).on("line", async (line) => {
     const { id, method, params, result } = JSON.parse(line);
     await appendFile(
@@ -86,6 +94,8 @@ if (args.includes("--help")) {
     if (method === "session/new") {
       session = "fixture-" + process.pid;
       if (process.env.AGY_BRIDGE_TOKEN) await startMcp();
+      advertise(session, "fixture-skill");
+      advertise("foreign-session", "foreign-only");
       return send({
         id,
         result: {
@@ -124,7 +134,15 @@ if (args.includes("--help")) {
         return send({ id, result: { stopReason: "end_turn" } });
       }
       if (text.includes("fixture-empty")) return send({ id, result: { stopReason: "end_turn" } });
-      if (text.includes("fixture-tool")) {
+      if (text.includes("fixture-slash")) {
+        const result = await control("tools/call", {
+          name: "lookup",
+          arguments: {
+            values: ["/\u2060learn", "/\u2060fixture-skill", "/\u2060plan", "/\u2060untouched"],
+          },
+        });
+        update("Tool answered: " + JSON.stringify(result));
+      } else if (text.includes("fixture-tool")) {
         const result = await control("tools/call", { name: "lookup", arguments: { value: 7 } });
         update("Tool answered: " + JSON.stringify(result));
       } else update("Fixture nonempty answer");

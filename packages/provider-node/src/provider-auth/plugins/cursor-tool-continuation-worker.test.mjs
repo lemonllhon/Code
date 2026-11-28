@@ -5,10 +5,19 @@ import { createServer as createH2Server } from "node:http2";
 import { createPluginAuthFixtureDriver } from "../plugins.ts";
 import { loadPatchedVendor, sseData } from "./vendor-test-support.ts";
 
-test(
-  "Cursor real Worker keeps its native H2 Run across tool EOF and network replacement",
-  { timeout: 15000 },
-  async (t) => {
+for (const [name, finalCount] of [
+  ["measured final step with retransmission", true],
+  ["estimated final step", false],
+]) {
+  test(
+    `Cursor real Worker preserves its H2 Run and settles the ${name} once`,
+    { timeout: 15000 },
+    continuationFixture(finalCount),
+  );
+}
+
+function continuationFixture(finalCount) {
+  return async (t) => {
     const { _internal: m } = await loadPatchedVendor("cursor/index.mjs");
     const frame = (data) => {
       const head = Buffer.alloc(5);
@@ -59,6 +68,16 @@ test(
                   .done(),
               ),
             );
+            stream.write(
+              frame(
+                pb()
+                  .bytes(
+                    1,
+                    pb().bytes(31, pb().str(1, "model-call-fixture").varint(2, 7).varint(3, 1)),
+                  )
+                  .done(),
+              ),
+            );
           }
           for (const field of m.fields(message))
             if (field.num === 2 && m.fields(field.data).some((x) => x.num === 11)) {
@@ -70,6 +89,31 @@ test(
                     .done(),
                 ),
               );
+              if (finalCount)
+                stream.write(
+                  frame(
+                    pb()
+                      .bytes(
+                        1,
+                        pb().bytes(31, pb().str(1, "model-call-fixture").varint(2, 7).varint(3, 1)),
+                      )
+                      .done(),
+                  ),
+                );
+              if (finalCount)
+                stream.write(
+                  frame(
+                    pb()
+                      .bytes(
+                        1,
+                        pb().bytes(
+                          31,
+                          pb().str(1, "final-model-call-fixture").varint(2, 3).varint(3, 1),
+                        ),
+                      )
+                      .done(),
+                  ),
+                );
               stream.end(
                 frame(
                   pb()
@@ -159,6 +203,8 @@ test(
       call?.id.startsWith("call_cursor_"),
       "the real native Run must return its opaque tool owner handle",
     );
+    assert.equal(chunks.findLast((x) => x.usage)?.usage.prompt_tokens, 7);
+    assert.equal(chunks.findLast((x) => x.usage)?.usage.completion_tokens, 1);
     network = { forceDirect: true, noProxy: "fixture-b.invalid" };
     await driver.models(context);
     assert.equal(original.destroyed, false, "a tool EOF must retain the old Worker Run");
@@ -180,12 +226,17 @@ test(
     const beforeResume = runs;
     const resumed = await ask(history);
     assert.equal(resumed.status, 200);
-    assert.match(await resumed.text(), /fixture resumed/);
+    const resumedWire = await resumed.text();
+    assert.match(resumedWire, /fixture resumed/);
+    const finalUsage = sseData(resumedWire).findLast((x) => x.usage)?.usage;
+    assert.equal(finalUsage?.prompt_tokens, 3);
+    assert.equal(finalUsage?.completion_tokens, 1);
+    assert.equal(finalUsage?.magpie_deferred, undefined);
     assert.equal(
       runs,
       beforeResume,
       "continuation must write the existing Run rather than start another prompt",
     );
     assert.equal(results, 1);
-  },
-);
+  };
+}

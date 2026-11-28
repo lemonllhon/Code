@@ -8,6 +8,104 @@ import { PLUGIN_WORKER_SOURCE } from "./worker-source.js";
 import { quickGrant } from "./aws-quick-session.mjs";
 import { fixtureSession } from "./aws-quick-test-support.js";
 
+test("Quick keeps a fragmented literal close tag and escaped quote inside tool arguments", async (t) => {
+  const args = { path: 'notes "quoted" \\ </tool_call> <tool_call> 中文' };
+  const wire = `before <tool_call>${JSON.stringify({ name: "read_fixture", arguments: args })}</tool_call> after`;
+  const f = await quickFixture(t, {
+    reply: () => [
+      ...Array.from(wire, (delta) => ({ type: "text_delta", payload: { delta } })),
+      { type: "message_complete" },
+    ],
+  });
+  const tools = [
+    { type: "function", function: { name: "read_fixture", parameters: { type: "object" } } },
+  ];
+  const response = await f.driver.fetch(
+    f.request([{ role: "user", content: "fixture" }], { tools }),
+    f.context,
+  );
+  assert.equal(response.status, 200, await response.clone().text());
+  const result = ((await response.json()) as QuickReply).choices[0]!;
+  assert.equal(result.finish_reason, "tool_calls");
+  assert.equal(result.message.content, "before  after");
+  assert.deepEqual(
+    result.message.tool_calls?.map((call) => JSON.parse(call.function.arguments)),
+    [args],
+  );
+  assert.equal(f.turns.length, 1);
+});
+
+test("Quick structured quota exhaustion is 429 without a second model dispatch", async (t) => {
+  const f = await quickFixture(t, {
+    reply: () => [
+      {
+        type: "error",
+        payload: { error_type: "usage_limit", message: "allowance exhausted" },
+      },
+    ],
+  });
+  const response = await f.driver.fetch(
+    f.request([{ role: "user", content: "fixture" }]),
+    f.context,
+  );
+  assert.equal(response.status, 429);
+  assert.match(await response.text(), /rate_limit_error/);
+  assert.equal(f.turns.length, 1);
+});
+
+test("Quick ignores a foreign thread event when its ID is nested", async (t) => {
+  const f = await quickFixture(t, {
+    reply: (_payload, socket) => {
+      socket.send(
+        encodeEvent({ type: "text_delta", payload: { thread_id: "stale-thread", delta: "stale" } }),
+      );
+      return [
+        { type: "text_delta", payload: { delta: "current" } },
+        { type: "message_complete", payload: {} },
+      ];
+    },
+  });
+  const response = await f.driver.fetch(
+    f.request([{ role: "user", content: "fixture" }]),
+    f.context,
+  );
+  const result = (await response.json()) as QuickReply;
+  assert.equal(result.choices[0]!.message.content, "current");
+});
+
+test("Quick retains the native sibling call whose arguments follow an earlier tool result", async (t) => {
+  const f = await quickFixture(t, {
+    reply: () => [
+      { type: "tool_start", payload: { tool_name: "read_fixture", tool_id: "first" } },
+      { type: "tool_start", payload: { tool_name: "read_fixture", tool_id: "second" } },
+      {
+        type: "tool_arguments",
+        payload: { tool_name: "read_fixture", tool_id: "first", arguments: { path: "one" } },
+      },
+      { type: "tool_result", payload: { tool_id: "first", error: "Unknown tool" } },
+      {
+        type: "tool_arguments",
+        payload: { tool_name: "read_fixture", tool_id: "second", arguments: { path: "two" } },
+      },
+      { type: "turn_usage", payload: { input_tokens: 12, output_tokens: 2 } },
+    ],
+  });
+  const tools = [
+    { type: "function", function: { name: "read_fixture", parameters: { type: "object" } } },
+  ];
+  const response = await f.driver.fetch(
+    f.request([{ role: "user", content: "fixture" }], { tools }),
+    f.context,
+  );
+  const result = (await response.json()) as QuickReply;
+  assert.deepEqual(
+    result.choices[0]!.message.tool_calls?.map((call) => JSON.parse(call.function.arguments)),
+    [{ path: "one" }, { path: "two" }],
+  );
+  assert.equal(f.packets.filter((packet) => packet.type === "stop_generation").length, 1);
+  assert.equal(f.turns.length, 1);
+});
+
 for (const idle of [false, true]) {
   test(
     `Quick early response ${idle ? "ends on idle despite keepalive" : "preserves the delayed first chunk"}`,
@@ -24,10 +122,12 @@ for (const idle of [false, true]) {
       const f = await quickFixture(t, {
         reply: (payload, socket) => {
           if (idle) {
-            const timer = setInterval(
-              () => socket.send(encodeEvent({ type: "keepalive", thread_id: payload.thread_id })),
-              20,
-            );
+            const timer = setInterval(() => {
+              socket.send(encodeEvent({ type: "keepalive", thread_id: payload.thread_id }));
+              socket.send(
+                encodeEvent({ type: "runs_updated", payload: { thread_id: payload.thread_id } }),
+              );
+            }, 20);
             t.after(() => clearInterval(timer));
           } else {
             release = () => {
