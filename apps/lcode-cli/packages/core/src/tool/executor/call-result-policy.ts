@@ -1,3 +1,4 @@
+import { DIRECTORY_INSTRUCTIONS_DEFERRED_MESSAGE } from "@lcode/shared/instruction-file-contract";
 import {
   CoreErrorType,
   createCoreError,
@@ -30,8 +31,8 @@ export async function deferForDirectoryInstructions(
   if (!deferred) return;
   // 首次接触的规则必须进入下一次模型请求；同批并行调用不能借用尚未发送的规则跳过检查。
   const result = createErrorResult(toolCall, createCoreError(
-    CoreErrorType.ToolExecutionFailed,
-    "The target directory instructions have just been loaded. Review them in the next request before deciding whether to call this tool again.",
+    CoreErrorType.DirectoryInstructionsDeferred,
+    DIRECTORY_INSTRUCTIONS_DEFERRED_MESSAGE,
     { recoverable: true },
   ));
   await emitToolCallError(deps, toolCall.id, trace, trace.turnId ?? deps.turnId, result.error);

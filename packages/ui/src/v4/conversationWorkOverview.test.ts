@@ -100,3 +100,38 @@ test("anonymous or split exit codes never borrow a label from the preceding outp
     }
   }
 });
+
+test("directory rule deferral keeps the retry separate from genuine failures", () => {
+  const edit = {
+    ...tool(2, "error", ""),
+    toolName: "Edit",
+    error: { code: "directory_instructions_deferred", message: "Rules loaded" },
+  };
+  const earlier = tool(1, "error", "Build failed");
+  const current = conversationWorkOverview([earlier, edit]);
+  assert.equal(current?.status, "deferred");
+  assert.equal(current?.failure, "Build failed");
+  const retry = { ...edit, status: "running" as const, error: undefined };
+  assert.equal(conversationWorkOverview([edit, retry])?.status, "running");
+  assert.equal(conversationWorkOverview([edit, retry])?.failure, undefined);
+  const message =
+    "The target directory instructions have just been loaded. Review them in the next request before deciding whether to call this tool again.";
+  for (const code of ["fault.runtime.toolFailed", "tool_execution_failed"]) {
+    assert.equal(
+      conversationWorkOverview([{ ...edit, error: { code, message } }, retry])?.failure,
+      undefined,
+    );
+    assert.equal(
+      conversationWorkOverview([
+        { ...edit, error: { code, message: "File changed since read" } },
+        retry,
+      ])?.failure,
+      "Edit",
+    );
+    assert.equal(
+      conversationWorkOverview([{ ...edit, toolName: "Custom", error: { code, message } }, retry])
+        ?.failure,
+      "Custom",
+    );
+  }
+});

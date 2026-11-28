@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SessionEventType, type MessageWithParts, type SessionEvent } from "@lcode/contracts";
+import {
+  SessionEventType,
+  type MessageWithParts,
+  type SessionEvent,
+  type ToolPart,
+  type ToolCallResultPayload,
+} from "@lcode/contracts";
 import { ProductProjection } from "./product-projection.js";
 import {
   goalVerificationEntriesFromSessionEntries,
@@ -60,6 +66,35 @@ function transcript(): MessageWithParts[] {
     },
   ] as unknown as MessageWithParts[];
 }
+
+test("cold history preserves a deferred tool reason independently of its message", () => {
+  const messages = transcript();
+  const assistant = messages[1]!;
+  for (const [callID, metadata] of [
+    ["deferred", { errorType: "directory_instructions_deferred" }],
+    ["failed", {}],
+  ] as const) {
+    assistant.parts.push({
+      type: "tool",
+      id: callID as ToolPart["id"],
+      sessionID: assistant.info.sessionID,
+      messageID: assistant.info.id,
+      tool: "Edit",
+      callID,
+      state: {
+        status: "error",
+        input: {},
+        error: "Fixture reason",
+        metadata,
+        time: { start: 125, end: 130 },
+      },
+    });
+  }
+  const results = synthesizeEventsFromMessages(messages, { sessionId: "session-1" })
+    .filter((event) => event.type === SessionEventType.ToolCallResult)
+    .map(({ payload }) => (payload as ToolCallResultPayload).result.error?.type);
+  assert.deepEqual(results, ["directory_instructions_deferred", "fault.runtime.toolFailed"]);
+});
 
 test("hydration retains input identity, source timestamps, feedback and legacy goal events", () => {
   const messages = transcript();

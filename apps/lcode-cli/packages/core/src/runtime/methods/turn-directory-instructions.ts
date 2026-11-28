@@ -1,5 +1,6 @@
 import {
   DIRECTORY_INSTRUCTION_MAX_SOURCES,
+  canDeferForDirectoryInstructions,
   replaceRemoteWorkspaceIdentityPath,
   type AppliedDirectoryInstruction,
   type DirectoryInstruction,
@@ -13,7 +14,6 @@ const MAX_CONTENT_BYTES = 128 * 1024;
 // 为后到的修改目标预留少量正文预算，保留按实际路径回读的入口。
 const TARGET_PREVIEW_BYTES = 256;
 const INSPECTION_DEADLINE_MS = 8_000;
-const MUTATING_TOOLS = new Set(["Write", "Edit", "Bash", "Git"]);
 
 export type DirectoryInstructionTarget = Pick<
   DirectoryInstructionSnapshot,
@@ -315,7 +315,7 @@ export async function prepareToolDirectoryInstructions(
   };
   const source = await readTarget(runtime, scope, directory, trace, signal);
   return (
-    MUTATING_TOOLS.has(tool) &&
+    canDeferForDirectoryInstructions(tool) &&
     !(tool === "Git" && data?.action === "inspect") &&
     owner.hasUnpublishedRules(source)
   );

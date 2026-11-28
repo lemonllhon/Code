@@ -9,6 +9,7 @@
 // 合成事件是「视图重建」用途：只需产出与真实事件流「归约等价」的最小序列。
 // v4 冷恢复只能重放 ProductProjection 认识的事件；如果 transcript 里的
 // tool/reasoning/subagent/compact part 不反向合成，重启后历史可见运行态会从快照里消失。
+import { DIRECTORY_INSTRUCTIONS_DEFERRED } from "@lcode/shared/instruction-file-contract";
 import type { MessagePart, MessageWithParts } from "@lcode/contracts";
 
 import { parseCompletedToolPartMetadata, SessionEventType } from "@lcode/contracts";
@@ -208,7 +209,10 @@ function synthesizeToolPart(
           success: false,
           content: part.state.error,
           error: {
-            type: "fault.runtime.toolFailed",
+            type:
+              part.state.metadata?.errorType === DIRECTORY_INSTRUCTIONS_DEFERRED
+                ? DIRECTORY_INSTRUCTIONS_DEFERRED
+                : "fault.runtime.toolFailed",
             message: part.state.error,
           },
         },

@@ -1,3 +1,5 @@
+import { DIRECTORY_INSTRUCTIONS_DEFERRED } from "@lcode/shared/instruction-file-contract";
+
 // ============================================================
 // Core Errors - Error types for the agent loop
 // ============================================================
@@ -26,6 +28,7 @@ export const CoreErrorType = {
 
   // Tool errors
   ToolNotFound: "tool_not_found",
+  DirectoryInstructionsDeferred: DIRECTORY_INSTRUCTIONS_DEFERRED,
   ToolExecutionFailed: "tool_execution_failed",
   ToolTimeout: "tool_timeout",
   ToolCancelled: "tool_cancelled",

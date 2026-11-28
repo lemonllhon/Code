@@ -16,6 +16,12 @@ export const instructionFileSaveSchema = z
 
 export type InstructionFileScope = z.infer<typeof instructionFileScopeSchema>;
 export type InstructionFileSave = z.infer<typeof instructionFileSaveSchema>;
+export const DIRECTORY_INSTRUCTIONS_DEFERRED = "directory_instructions_deferred";
+export const DIRECTORY_INSTRUCTIONS_DEFERRED_MESSAGE =
+  "The target directory instructions have just been loaded. Review them in the next request before deciding whether to call this tool again.";
+const directoryMutationTools = new Set(["Write", "Edit", "Bash", "Git"]);
+export const canDeferForDirectoryInstructions = (tool: string) => directoryMutationTools.has(tool);
+
 const directoryPath = z.string().min(1).max(32768);
 export const directoryInstructionTargetSchema = z.strictObject({ path: directoryPath });
 export const instructionProjectFactsSchema = z.strictObject({

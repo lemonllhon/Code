@@ -117,6 +117,14 @@ test("a member's rules enter the real model request before the first mutation ca
   });
   assert.deepEqual(loaded, [primary, `${member}/src`]);
   assert.equal(requests, 2);
+  const deferredEvent = storedEvents.find((event) => event.type === SessionEventType.ToolCallError);
+  assert.equal(
+    (deferredEvent?.payload as { error?: { type?: string } })?.error?.type,
+    "directory_instructions_deferred",
+  );
+  const attempt = parts.find((part) => part.type === "tool" && part.state.status === "error");
+  assert.ok(attempt?.type === "tool" && attempt.state.status === "error");
+  assert.equal(attempt.state.metadata?.errorType, "directory_instructions_deferred");
   const snapshot = parts.find(
     (part) =>
       part.type === "step-start" &&

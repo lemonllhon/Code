@@ -11,6 +11,7 @@ import {
   type ConversationReasoningVisibility,
 } from "@/v4/conversationRowContext.js";
 import type { AssistantWorkRow } from "@/v4/conversationTurnRenderUnits.js";
+import { toolCallPresentationStatus } from "./toolCallPresentationStatus.js";
 import { toolCallRowToLegacyNode } from "@/v4/toolCallRowAdapter.js";
 import {
   ENABLE_CUA_TOOL_CALL_GROUPING,
@@ -73,8 +74,11 @@ const isToolCallRow = (row: AssistantWorkRow): row is ToolCallRow => row.kind ==
 const isAgentToolCallRow = (row: AssistantWorkRow): row is ToolCallRow =>
   isToolCallRow(row) && SUBAGENT_TOOL_NAMES.has(row.toolName);
 
+const canGroupToolCall = (row: AssistantWorkRow): row is ToolCallRow =>
+  isToolCallRow(row) && toolCallPresentationStatus(row) !== "deferred";
+
 function isExploreToolCallRow(row: AssistantWorkRow): row is ToolCallRow {
-  if (!isToolCallRow(row)) {
+  if (!canGroupToolCall(row)) {
     return false;
   }
   const legacyNode = toolCallRowToLegacyNode(row);
@@ -85,7 +89,7 @@ function isExploreToolCallRow(row: AssistantWorkRow): row is ToolCallRow {
 }
 
 function isExecuteToolCallRow(row: AssistantWorkRow): row is ToolCallRow {
-  if (!isToolCallRow(row)) {
+  if (!canGroupToolCall(row)) {
     return false;
   }
   const legacyNode = toolCallRowToLegacyNode(row);
@@ -96,7 +100,7 @@ function isExecuteToolCallRow(row: AssistantWorkRow): row is ToolCallRow {
 }
 
 function isChangesToolCallRow(row: AssistantWorkRow): row is ToolCallRow {
-  if (!isToolCallRow(row)) return false;
+  if (!canGroupToolCall(row)) return false;
   return resolveToolCallIdentity(toolCallRowToLegacyNode(row).toolCall).family === "file-write";
 }
 

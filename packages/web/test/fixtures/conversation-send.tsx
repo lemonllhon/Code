@@ -598,16 +598,30 @@ function WorkflowOwnerRecoveryFixture() {
                       text: "Checking the baseline before the release.",
                       state: "complete",
                     },
-                    {
-                      kind: "toolCall",
-                      toolCallId: "check",
-                      toolName: "Bash",
-                      status: "error",
-                      inputText: "",
-                      input: { description: "Main worktree regression" },
-                      error: { code: "test", message: "Checks failed" },
-                      output: { text: "fixture check exit: 1" },
-                    },
+                    query.has("rules-deferred")
+                      ? {
+                          kind: "toolCall",
+                          toolCallId: "deferred-edit",
+                          toolName: "Edit",
+                          status: "error",
+                          inputText: "",
+                          input: { file_path: "fixture.md", old_string: "a", new_string: "b" },
+                          error: {
+                            code: "fault.runtime.toolFailed",
+                            message:
+                              "The target directory instructions have just been loaded. Review them in the next request before deciding whether to call this tool again.",
+                          },
+                        }
+                      : {
+                          kind: "toolCall",
+                          toolCallId: "check",
+                          toolName: "Bash",
+                          status: "error",
+                          inputText: "",
+                          input: { description: "Main worktree regression" },
+                          error: { code: "test", message: "Checks failed" },
+                          output: { text: "fixture check exit: 1" },
+                        },
                     {
                       kind: "toolCall",
                       toolCallId: "verify",

@@ -1,6 +1,7 @@
 import { extractPlanStepsFromToolInput, isMainAgentToolProjectionSource } from "@lcode/shared";
 import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import type { AssistantWorkRow } from "./conversationTurnFlowItems.js";
+import { toolCallPresentationStatus } from "./toolCallPresentationStatus.js";
 
 function operation(row: ToolCallRow): string {
   const input = row.input;
@@ -61,7 +62,7 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
     if (row.toolName === "TodoWrite" && row.status !== "pendingApproval" && row.status !== "error")
       continue;
     reportedExit = readReportedExit(row) ?? reportedExit;
-    if (row.status === "error") failed = row;
+    if (toolCallPresentationStatus(row) === "error") failed = row;
     if (row.status === "pendingApproval") active = row;
     else if (
       !row.backgrounded &&
@@ -75,7 +76,7 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
   if (!current || (count < 2 && !failed && !reportedExit)) return undefined;
   return {
     action: operation(current),
-    status: current.status,
+    status: toolCallPresentationStatus(current),
     requiresAttention,
     reportedExit,
     failure: failed && failed !== current ? operation(failed) : undefined,

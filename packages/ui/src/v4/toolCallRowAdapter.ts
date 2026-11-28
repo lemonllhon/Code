@@ -1,6 +1,7 @@
 // v4 ToolCallRow → 旧 ToolCallBlocks 输入形态（TaskChatToolCallTreeNode）适配。
 // 纯函数：ToolCallBlock 及其 renderers（execute/read/edit/...）吃的是旧 LCode Agent 的
 // TaskChatToolCall 形态；v4 row 自包含，字段一一映射即可，不需要看别的行。
+import { toolCallPresentationStatus } from "./toolCallPresentationStatus.js";
 import { buildLCodeStreamingToolInputPreview } from "@lcode/shared";
 import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import type { TaskChatToolCallTreeNode } from "@/lib/toolCallTree.js";
@@ -9,7 +10,8 @@ import { normalizeWrappedErrorText } from "@/lib/toolError.js";
 // v4 status → 旧 ChatToolCall.status（mapToolStatus 的输入词表：
 // pending/in_progress/completed/failed/stopped）。
 // pendingApproval 视为 pending：审批中输入已定，展示为待执行。
-const STATUS_MAP: Record<ToolCallRow["status"], string> = {
+const STATUS_MAP: Record<ReturnType<typeof toolCallPresentationStatus>, string> = {
+  deferred: "deferred",
   inputStreaming: "pending",
   pendingApproval: "pending",
   running: "in_progress",
@@ -80,7 +82,7 @@ function resolveV4ToolErrorText(row: ToolCallRow): string | undefined {
 }
 
 export function toolCallRowToLegacyNode(row: ToolCallRow): TaskChatToolCallTreeNode {
-  const legacyStatus = STATUS_MAP[row.status];
+  const legacyStatus = STATUS_MAP[toolCallPresentationStatus(row)];
   const errorText = resolveV4ToolErrorText(row);
   const inputPreview = resolveToolInputPreview(row);
   // CUA 等结构化展示事实位于 output.display；顶层 display 仅是旧 Node REPL 图片通道。

@@ -88,3 +88,13 @@ flowchart LR
 主要落点见 [项目设置](../packages/ui/src/settings/ProjectInstructionSources.tsx)、[目录规则解析](../packages/shared/src/node/instructionFiles.ts)、[本轮项目范围](../apps/lcode-cli/packages/core/src/runtime/methods/turn-project-context.ts)、[规则组装与版本](../apps/lcode-cli/packages/core/src/runtime/methods/turn-directory-instructions.ts) 和 [原生工具路由](../apps/lcode-cli/packages/core/src/tool/project-routing.ts)。Feature graph 以 `capability.automatic-directory-instructions` 串联这些入口。
 
 实施时扩展现有 [桌面提示词 E2E](../packages/desktop/scripts/prompt-management.e2e.test.mjs)、[文件规则测试](../packages/services/src/file/promptFiles.test.ts)、[上下文解析测试](../apps/lcode-cli/packages/adapters/src/context/context-demand.test.ts) 和 [项目准入测试](../scripts/sidebar-project-context-admission.test.ts)。自动化测试同时核对规则展示、实际读取来源和模型请求内容。跨设备及手机重放用例需补对应夹具。
+
+### 目录规则暂缓工具调用的展示
+
+```text
+运行时发现尚未发送的目标目录规则 → 本次调用在执行前结束 → 下一次模型请求收到规则
+                                      ↓
+                        实时事件 / 历史工具记录 → 同一条只读展示
+```
+
+运行时保留对模型的可恢复错误和原有规则检查。目录规则暂缓使用专用原因码；兼容旧记录时只认原生可写工具的通用错误码与运行时的完整固定消息。工作摘要和展开的工具记录显示“已加载目录规则，本次操作未执行”。后续调用独立显示实际结果。已有读取、权限、匹配或写入失败继续作为失败保留。工作摘要将已过去的失败标明为此前操作，避免和后续操作的状态混淆。

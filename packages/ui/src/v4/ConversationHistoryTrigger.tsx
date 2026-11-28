@@ -21,13 +21,15 @@ export function ConversationHistoryTrigger({
 }) {
   const { intl } = useLCodeIntl();
   const actionId =
-    overview?.status === "cancelled"
-      ? "chat.history.toolCancelled"
-      : running && overview?.status === "pendingApproval"
-        ? "chat.history.toolApproval"
-        : running && (overview?.status === "running" || overview?.status === "inputStreaming")
-          ? "chat.history.toolRunning"
-          : "chat.history.toolUsed";
+    overview?.status === "deferred"
+      ? "chat.history.toolDeferredForRules"
+      : overview?.status === "cancelled"
+        ? "chat.history.toolCancelled"
+        : running && overview?.status === "pendingApproval"
+          ? "chat.history.toolApproval"
+          : running && (overview?.status === "running" || overview?.status === "inputStreaming")
+            ? "chat.history.toolRunning"
+            : "chat.history.toolUsed";
   const exit =
     overview?.reportedExit &&
     intl.formatMessage({ id: "chat.history.reportedExit" }, overview.reportedExit);
@@ -37,7 +39,17 @@ export function ConversationHistoryTrigger({
     <>
       {exit && <span>{exit}</span>}
       {failure && (
-        <span>{intl.formatMessage({ id: "chat.history.toolFailed" }, { name: failure })}</span>
+        <span>
+          {intl.formatMessage(
+            {
+              id:
+                overview?.status === "error"
+                  ? "chat.history.toolFailed"
+                  : "chat.history.earlierToolFailed",
+            },
+            { name: failure },
+          )}
+        </span>
       )}
     </>
   );

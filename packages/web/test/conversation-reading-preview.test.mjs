@@ -142,7 +142,7 @@ test(
       "true",
     );
     await page
-      .getByText(/Main worktree regression 执行失败/)
+      .getByText(/此前操作「Main worktree regression」执行失败/)
       .first()
       .waitFor();
   },
@@ -190,5 +190,30 @@ test(
     await page.getByTestId("sidebar-row-grouped").waitFor();
     await page.getByTestId("sidebar-row-default").waitFor();
     assert.equal(await page.getByText(/Legacy body from the sidebar fixture/).count(), 0);
+  },
+);
+
+test(
+  "a historical edit deferred for directory rules explains the skipped attempt",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage();
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery&reading-work&rules-deferred`,
+    );
+    const history = page.locator("button[data-history-open]").first();
+    await history.getByText(/Read back tag/).waitFor();
+    assert.doesNotMatch(await history.textContent(), /工作记录有异常详情/);
+    await history.click();
+    await page.getByRole("button", { name: "Verify release baseline", exact: true }).click();
+    const attempt = page.locator('[data-tool-call-id="deferred-edit"]');
+    await attempt.getByText("已加载目录规则，本次操作未执行", { exact: true }).waitFor();
+    assert.doesNotMatch(await attempt.innerText(), /执行失败/);
+    await attempt.getByRole("button").first().click();
+    await attempt
+      .getByText(/fixture\.md/)
+      .first()
+      .waitFor();
   },
 );
