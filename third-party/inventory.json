@@ -1638,7 +1638,7 @@
     "packages/shared/src/privacy-rules.ts": "36b409046bdc9938852f6c6dd5f89fd073347c81c80d85610e7724287e708f3b",
     "packages/shared/src/privacy-secret-fields.ts": "64b51ef1556964ef3b44b9690fde4173ed8f7397de64b226af77abd15da307be",
     "packages/shared/src/privacy-wallet-rules.ts": "531cb630cb664dca40c0296888702440d50188bbc80d87d1fe6c641411e7cff4",
-    "packages/ui/package.json": "31930a8545952d0e132014112e31f3e40f0e1f627204f1894a6e1ecf880f2afb",
+    "packages/ui/package.json": "0f50cfd161e473a66f2341c1421c6f85da7e2bcf58689d6b5a5e58449b821449",
     "packages/ui/src/assets/provider-icons/model-provider-antigravity.svg": "652128cf55a28bb958563ee372d0bd00208d9e6fd446f523f77aafd811eef8ca",
     "packages/ui/src/assets/provider-icons/model-provider-aws.svg": "f73f2506defea5df3b064bcea998339e183c4f979b2bb4af4fcbf42c29ae151c",
     "packages/ui/src/assets/provider-icons/model-provider-baidu.svg": "1059750a2069aec6080ff48732931e87a99bd3d22db3e8471cebe255b6014b75",
@@ -1676,7 +1676,7 @@
     "packages/ui/src/components/ai-elements/image-thumbnail-gallery.tsx": "185766c039c6c4852ae12360360f7cf29e844a1463358b8cc2c6de972dcdaf43",
     "packages/ui/src/components/ai-elements/image.tsx": "2c9261c73aeb51b4c26388e0eefa0c39c997c9b5e359b09224dc17f8bfcf1101",
     "packages/ui/src/components/ai-elements/markdown-blockquote.tsx": "0c76599780a464136703d40d07172dcc62730dee1ce01a155100cf4712440a7f",
-    "packages/ui/src/components/ai-elements/markdown-image.tsx": "19016726d5c1358c816f273ea331b30d1bf33bbffe2247443912a6168fef3b1b",
+    "packages/ui/src/components/ai-elements/markdown-image.tsx": "b4d6b870163aa005b2dbd5eca956107d30e48fc8dc2f1a38d49d698f2b6d1884",
     "packages/ui/src/components/ai-elements/markdown-list.tsx": "ecf50ad4f48cd460ddcf90db7b463671f915d8c22c7cb8e7760ff3b02282c7f1",
     "packages/ui/src/components/ai-elements/markdown-table.tsx": "bd5beecfa71848f00e0f2a629675ec2eaaf28bb2a378a81391696c754d6383b7",
     "packages/ui/src/components/ai-elements/mermaid-block.tsx": "7642a8ee837c3413db522251453b2b694cee7148a0b9dfa1788d81d3a44af49a",
@@ -1703,6 +1703,8 @@
     "packages/ui/src/components/ai-elements/test-results.tsx": "6c06b659ccbe6aa30676a1a6959250f49bda2ffd29382461104777e6f60e21d5",
     "packages/ui/src/components/ai-elements/tool.tsx": "a563de75d2a1945463981a415f591ac6c09885bf45823946dd03c963dc206e9c",
     "packages/ui/src/components/ai-elements/toolbar.tsx": "aa52a585ca7fd4e26357a037f8109abc31b0579eae4c553bc05b5f6ed32731f2",
+    "packages/ui/src/components/ai-elements/workspace-image-thumbnail.test.ts": "dacc5f0061b44fa08465fbeaffbc2bec170db46f2137999cabd0a405e4a6fd01",
+    "packages/ui/src/components/ai-elements/workspace-image-thumbnail.ts": "fd1a28d327d271b5ce9f94403edef79c998534515b8db64afbedcb1c9deb74bd",
     "packages/ui/src/components/ui/accordion.tsx": "4a72f846da91bdeac1dbba849572132b98c8b96f0b03e611f46d0f3e41791947",
     "packages/ui/src/components/ui/alert-dialog-layering.test.ts": "142a27fa7e29fc221bcb293ee12a49481412a3d711ce2996744ca2a573f01c6d",
     "packages/ui/src/components/ui/alert-dialog.tsx": "87788b002251a1d52325195079e139184f3908220e0071f69e2093efd1264f9c",
@@ -2908,7 +2910,7 @@
     "patches/braces@3.0.3.patch": "86bfec1c34ab4b24710c0ca080d4b98d8c929990ae2c65ccb86192be43493a9b",
     "patches/node-forge@1.4.0.patch": "1ddd6eb75462781c8c67f8010e3c6fe3eb89972d1ac19b10ef54fa95639854fe",
     "patches/node-pty@1.1.0.patch": "43795a0952ae06fd69288025e3ee3a6a7644d1698ac048b00eaef51ccb18d81d",
-    "pnpm-lock.yaml": "72cb27198e432d0752ea1d140428412a529ae1024fedb5c2bd4eae8ff80511ae",
+    "pnpm-lock.yaml": "6b62fb6cd1abeff7c9412d0b13a041a874624d1bd6a844a70324b5c341edf2c0",
     "pnpm-workspace.yaml": "572e76320cec1d92acba82cb0da66bd231f2ddff29a474395c3325e75468d5b7",
     "scripts/license-texts/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "scripts/native-search-tools-config.mjs": "a060f816ae023eab43a0409a8a81f20582a4ad101e391ae948ffb44956ede05e",
@@ -20107,7 +20109,7 @@
         },
         {
           "file": "packages/ui/src/components/ai-elements/markdown-image.tsx",
-          "sha256": "19016726d5c1358c816f273ea331b30d1bf33bbffe2247443912a6168fef3b1b"
+          "sha256": "b4d6b870163aa005b2dbd5eca956107d30e48fc8dc2f1a38d49d698f2b6d1884"
         },
         {
           "file": "packages/ui/src/components/ai-elements/markdown-list.tsx",
@@ -20212,6 +20214,14 @@
         {
           "file": "packages/ui/src/components/ai-elements/toolbar.tsx",
           "sha256": "aa52a585ca7fd4e26357a037f8109abc31b0579eae4c553bc05b5f6ed32731f2"
+        },
+        {
+          "file": "packages/ui/src/components/ai-elements/workspace-image-thumbnail.test.ts",
+          "sha256": "dacc5f0061b44fa08465fbeaffbc2bec170db46f2137999cabd0a405e4a6fd01"
+        },
+        {
+          "file": "packages/ui/src/components/ai-elements/workspace-image-thumbnail.ts",
+          "sha256": "fd1a28d327d271b5ce9f94403edef79c998534515b8db64afbedcb1c9deb74bd"
         },
         {
           "file": ".agents/skills/ai-elements/SKILL.md",
