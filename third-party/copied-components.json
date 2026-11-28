@@ -651,7 +651,7 @@
     "source": "https://raw.githubusercontent.com/magpie-community/plugins/53d48137437a6793b798ae26ffab0c0e1d84851a/LICENSE",
     "file": "packages/provider-node/src/provider-auth/vendor/LICENSE",
     "sha256": "bebc3d1ec74f197b010ed6f6b6743dbae73fe4865d71bd0670b0a4e203056679",
-    "provenance": "Ten updated OAuth packages retain exact runtime bytes and per-package SHA-256 in vendor/manifest.json. Cline, Factory, MiniMax, MiMo and Zen Free retain earlier pins. The common LICENSE retains its historical CRLF bytes. Local compatibility changes preserve single inference admission, cancellation, cache presence and independent quota windows; raw vendor sources are immutable. Devin 0.1.47 is now pinned at cd9b6d54184170d97ebb2f8d8901c18ded144331 for model limits and parameter descriptions. WorkBuddy rejection details are selectively adapted from ab94f172e15831e7f07ad175b35fe75e92655919.",
+    "provenance": "Ten updated OAuth packages retain exact runtime bytes and per-package SHA-256 in vendor/manifest.json. Cline, Factory, MiniMax, MiMo and Zen Free retain earlier pins. The common LICENSE retains its historical CRLF bytes. Local compatibility changes preserve single inference admission, cancellation, cache presence and independent quota windows; raw vendor sources are immutable. Devin 0.1.47 is now pinned at cd9b6d54184170d97ebb2f8d8901c18ded144331 for model limits and parameter descriptions. WorkBuddy rejection details are selectively adapted from ab94f172e15831e7f07ad175b35fe75e92655919. The 2026-11-29 supplement reviews plugins 01b3ce7edf921c2eecd414c30975f2ed57f1da26 and imports Zen Free 64540ee8cff6614cc12a3dae655f117654af98b2. The vendor manifest records per-package pins. The local build also adapts Factory catalog, Qoder cancellation, Trae enterprise hosts, Kiro enterprise sign-in and ZCode empty-response handling.",
     "roots": [
       "packages/provider-node/src/provider-auth/vendor/commandcode",
       "packages/provider-node/src/provider-auth/vendor/cursor",
@@ -666,6 +666,7 @@
       "packages/provider-node/src/provider-auth/plugins/vendor-current-provider-patch.mjs",
       "packages/provider-node/src/provider-auth/plugins/vendor-oauth-20261030-patch.mjs",
       "packages/provider-node/src/provider-auth/plugins/vendor-cache-usage-patch.mjs",
+      "packages/provider-node/src/provider-auth/plugins/vendor-remaining-providers-patch.mjs",
       "packages/provider-node/src/provider-auth/plugins/worker-source.ts"
     ],
     "scope": "Pinned existing OAuth runtimes and build-copy adaptations; no additional runtime, account owner or usage ledger.",

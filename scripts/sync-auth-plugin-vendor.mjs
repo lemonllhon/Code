@@ -7,27 +7,26 @@ import { fileURLToPath } from "node:url";
 
 // Explicit maintenance command; never runs while a user signs in.
 const revision = "5d5d86e2251169e0f5c0fd7a884957ac2dbe184a";
-const novemberNextRevision = "f379bf907cc2226b9b04bfc1e33482fd64a0e619";
-const reviewedRevision = "b35d4b35b2446bd929896ddeb58f3cb299e9e2d1";
 const latestReviewedRevision = "89df5a62c5ab27b426e585eaa852a52f1316162d";
 const november23Revision = "18fa1467fe50d760133bc0955f3ff3dbec735688";
+const november29Revision = "01b3ce7edf921c2eecd414c30975f2ed57f1da26";
 const overrides = {
   "agy-cli": { revision: "c18d87f7439cb9a62bbd93e338e7d06c428c1ade", version: "0.1.95" },
-  cline: { revision: reviewedRevision, version: "0.1.15" },
-  commandcode: { revision: "aae4a3322dc079c41d04a2e162cb8e311a70e99e", version: "0.1.25" },
-  cursor: { revision: "8fa1950be400252619de6ce38eaef6a0361b1bae", version: "0.2.50" },
+  cline: { revision: november29Revision, version: "0.1.16" },
+  commandcode: { revision: november29Revision, version: "0.1.26" },
+  cursor: { revision: november29Revision, version: "0.2.52" },
   devin: { revision: "cd9b6d54184170d97ebb2f8d8901c18ded144331", version: "0.1.47" },
   factory: { revision: "ec1c675f72f885f99248e64fc731be52c420146a", version: "0.1.49" },
-  grok: { revision: reviewedRevision, version: "0.2.7" },
-  kiro: { revision: november23Revision, version: "0.1.41" },
-  minimax: { revision: reviewedRevision, version: "0.2.9" },
-  mimo: { revision: novemberNextRevision, version: "0.1.10" },
+  grok: { revision: november29Revision, version: "0.2.8" },
+  kiro: { revision: november29Revision, version: "0.1.44" },
+  minimax: { revision: november29Revision, version: "0.2.11" },
+  mimo: { revision: november29Revision, version: "0.1.11" },
   qoder: { revision: latestReviewedRevision, version: "0.2.71" },
   trae: { revision: november23Revision, version: "0.2.48" },
   workbuddy: { revision: "a34ab4b72dd20fa9a447f733e45cbf13852da5e2", version: "0.2.38" },
   zcode: { revision: "34e9057c3c6c0ab44152b289364ca2e123c584f9", version: "0.1.71" },
-  zed: { revision: reviewedRevision, version: "0.1.19" },
-  "zen-free": { revision: latestReviewedRevision, version: "0.1.28" },
+  zed: { revision: november29Revision, version: "0.1.20" },
+  "zen-free": { revision: "64540ee8cff6614cc12a3dae655f117654af98b2", version: "0.1.31" },
 };
 const names = [
   "agy-cli",
