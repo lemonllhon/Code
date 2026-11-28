@@ -77,6 +77,13 @@ function clampBinaryPreviewBytes(length?: number) {
     : DEFAULT_BINARY_PREVIEW_BYTES;
   return Math.min(Math.max(safeLength, 1), MAX_BINARY_PREVIEW_BYTES);
 }
+async function readPreviewBytes(path: string, maxBytes?: number): Promise<Buffer> {
+  const fileStat = await stat(path);
+  if (!fileStat.isFile()) throw new Error(`Path is not a file: ${path}`);
+  if (fileStat.size > clampMediaPreviewBytes(maxBytes))
+    throw new Error(`File is too large to preview: ${path}`);
+  return readFile(path);
+}
 function inferMediaTypeFromPath(path: string): string {
   return (
     IMAGE_EXTENSION_TO_MEDIA_TYPE[extname(path).toLowerCase()] ??
@@ -548,22 +555,17 @@ export function createFileService(options: CreateFileServiceOptions = {}): IFile
         await handle.close();
       }
     },
+    async readImagePreviewBytes({ path }) {
+      return new Uint8Array(await readPreviewBytes(path));
+    },
     async readMediaPreview(params: { path: string; maxBytes?: number }): Promise<FileMediaPreview> {
-      const fileStat = await stat(params.path);
-      if (!fileStat.isFile()) {
-        throw new Error(`Path is not a file: ${params.path}`);
-      }
-      const maxBytes = clampMediaPreviewBytes(params.maxBytes);
-      if (fileStat.size > maxBytes) {
-        throw new Error(`File is too large to preview: ${params.path}`);
-      }
       // 媒体预览继续通过 service 抽象兼容 desktop / web / remote，而不是在 UI 层直接碰文件系统。
-      const content = await readFile(params.path);
+      const content = await readPreviewBytes(params.path, params.maxBytes);
       return {
         path: params.path,
         mediaType: inferMediaTypeFromPath(params.path),
         dataBase64: content.toString("base64"),
-        totalBytes: fileStat.size,
+        totalBytes: content.byteLength,
       };
     },
     async readBinaryPreview(params: {

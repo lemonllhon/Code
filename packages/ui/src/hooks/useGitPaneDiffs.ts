@@ -3,92 +3,99 @@ import type { IGitService } from "@lcode/services";
 import type { GitChangeSourceId, GitDiffResult } from "@lcode/shared";
 import type { GitPaneFileChange } from "@/hooks/useGitRepository.js";
 import { getDiffCacheKey, getErrorMessage } from "@/GitPane/helpers.js";
+import { trimGitPaneDiffs, type DiffEntry } from "@/GitPane/diffMemory.js";
 import { logger } from "@/logger.js";
 
-interface DiffEntry {
-  revision: number;
-  loading: boolean;
-  diff: GitDiffResult | null;
-}
 const EMPTY_ENTRIES: Record<string, DiffEntry> = {};
 
 function sameDiff(left: GitDiffResult | null | undefined, right: GitDiffResult): boolean {
-  return Boolean(
-    left &&
+  return (
+    !!left &&
     left.path === right.path &&
     left.availability === right.availability &&
     left.patch === right.patch &&
     left.beforeContent === right.beforeContent &&
     left.afterContent === right.afterContent &&
-    left.summary === right.summary,
+    left.summary === right.summary
   );
 }
 
-/** 只拥有 Diff 展示缓存；revision 触发核对，不清空已显示内容或充当写入依据。 */
 export function useGitPaneDiffs({
   workspacePath,
   workspaceIdentity,
   workspaceRemoteSessionId,
   gitService,
   revision,
+  pinned,
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
   workspaceRemoteSessionId?: string;
   gitService: IGitService;
   revision: number;
+  pinned: string | null;
 }) {
   const identity = workspaceIdentity?.trim() || undefined;
   const scope = useMemo(
     () => ({
       request: { workspacePath, workspaceIdentity: identity },
-      gitService,
       workspaceRemoteSessionId,
+      gitService,
+      entries: EMPTY_ENTRIES,
+      pending: new Map<string, { revision: number; promise: Promise<GitDiffResult | null> }>(),
     }),
     [workspacePath, identity, workspaceRemoteSessionId, gitService],
   );
   const latestScope = useRef<typeof scope | null>(scope);
+  const currentRevision = useRef(revision);
+  const pinnedRef = useRef(pinned);
   latestScope.current = scope;
-  const pending = useMemo(() => new Set<string>(), [scope]);
-  const [cache, setCache] = useState<{ scope: typeof scope; entries: Record<string, DiffEntry> }>({
-    scope,
-    entries: EMPTY_ENTRIES,
-  });
-  // 同路径切 Host 时，旧缓存必须在 render 即不可见，不能等 effect 清空后才隔离。
-  const entries = cache.scope === scope ? cache.entries : EMPTY_ENTRIES;
+  currentRevision.current = revision;
+  pinnedRef.current = pinned;
+  const [, setSnapshot] = useState(scope.entries);
   useEffect(() => {
     latestScope.current = scope;
     return () => {
       latestScope.current = null;
     };
   }, [scope]);
-
+  const publish = useCallback(
+    (entries: Record<string, DiffEntry>) => {
+      if (latestScope.current !== scope) return;
+      scope.entries = trimGitPaneDiffs(entries, pinnedRef.current);
+      setSnapshot(scope.entries);
+    },
+    [scope],
+  );
+  useEffect(() => {
+    const next = trimGitPaneDiffs(scope.entries, pinned);
+    if (next !== scope.entries) publish(next);
+  }, [scope, pinned, publish]);
   const load = useCallback(
-    (change: GitPaneFileChange, sourceId: GitChangeSourceId) => {
-      if (latestScope.current !== scope || sourceId === "last-turn" || change.diff) return;
+    async (
+      change: GitPaneFileChange,
+      sourceId: GitChangeSourceId,
+    ): Promise<GitDiffResult | null> => {
+      if (change.diff || sourceId === "last-turn") return change.diff ?? null;
       const key = getDiffCacheKey(sourceId, change.path);
-      if (pending.has(key) || entries[key]?.revision === revision) return;
-      pending.add(key);
-      setCache((current) => {
-        const values = current.scope === scope ? current.entries : EMPTY_ENTRIES;
-        return {
-          scope,
-          entries: {
-            ...values,
-            [key]: {
-              revision,
-              loading: true,
-              diff: values[key]?.diff ?? null,
-            },
-          },
-        };
+      // revision 前进时等待同文件原有读取完成；旧 Host 消费者不能再发起读取。
+      const earlier = scope.pending.get(key);
+      if (earlier && earlier.revision !== revision) await earlier.promise;
+      if (latestScope.current !== scope || currentRevision.current !== revision) return null;
+      const inflight = scope.pending.get(key);
+      if (inflight) return inflight.promise;
+      const previous = scope.entries[key];
+      if (previous?.revision === revision && !previous.loading) return previous.diff;
+      publish({
+        ...scope.entries,
+        [key]: { revision, loading: true, diff: previous?.diff ?? null },
       });
-      void (async () => {
+      const promise = (async () => {
         let diff: GitDiffResult;
         try {
           diff = await gitService.getDiff({ ...scope.request, path: change.path, sourceId });
         } catch (error) {
-          if (latestScope.current !== scope) return;
+          if (latestScope.current !== scope) return null;
           const message = getErrorMessage(error);
           logger.warn("[GitPane] 读取文件 diff 失败", {
             workspacePath,
@@ -105,36 +112,25 @@ export function useGitPaneDiffs({
             summary: message,
           };
         }
-        if (latestScope.current !== scope) return;
-        logger.debug("[GitPane] diff 已加载", {
-          workspacePath,
-          sourceId,
-          path: change.path,
-          availability: diff.availability,
-          beforeChars: diff.beforeContent?.length ?? 0,
-          afterChars: diff.afterContent?.length ?? 0,
-        });
-        // 修复依据：原每轮清缓存会卸载 Diff 并并发重读。保留旧内容，一个文件只读一次；
-        // 完成后若 revision 已前进，展开/搜索 effect 按最新 revision 再核对一次，不饿死结果。
-        pending.delete(key);
-        setCache((current) => {
-          const values = current.scope === scope ? current.entries : EMPTY_ENTRIES;
-          const previous = values[key]?.diff;
-          return {
-            scope,
-            entries: {
-              ...values,
-              [key]: {
-                revision,
-                loading: false,
-                diff: sameDiff(previous, diff) ? previous! : diff,
-              },
-            },
-          };
-        });
+        if (latestScope.current !== scope) return null;
+        const updated = { ...scope.entries };
+        delete updated[key];
+        updated[key] = {
+          revision,
+          loading: false,
+          diff: sameDiff(previous?.diff, diff) ? previous!.diff : diff,
+        };
+        publish(updated);
+        return diff;
       })();
+      scope.pending.set(key, { revision, promise });
+      try {
+        return await promise;
+      } finally {
+        if (scope.pending.get(key)?.promise === promise) scope.pending.delete(key);
+      }
     },
-    [scope, pending, entries, revision, gitService, workspacePath],
+    [scope, revision, gitService, workspacePath, publish],
   );
-  return { entries, load };
+  return { entries: scope.entries, load };
 }

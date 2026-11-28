@@ -105,7 +105,9 @@ nul
 !/packages/web/test/provider-dumate.test.mjs
 !/packages/web/test/provider-aws-quick.test.mjs
 !/packages/web/test/renderer-resource-warnings.test.mjs
+!/packages/web/test/renderer-cold-content.test.mjs
 !/packages/web/test/workspace-agent-residency.test.mjs
+!/packages/web/test/draft-prewarm-residency.test.mjs
 !/packages/web/test/workspace-help-menu.test.mjs
 !/packages/web/test/skill-usage-modes.test.mjs
 !/packages/web/test/git-management.test.mjs

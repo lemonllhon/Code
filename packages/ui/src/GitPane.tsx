@@ -28,7 +28,7 @@ import {
   getSourceMessageId,
 } from "@/GitPane/helpers.js";
 import { GitPaneChangeCard } from "@/GitPaneChangeCard.js";
-import { getFileChangeFindState } from "@/GitPane/fileChangeFindSearch.js";
+import { countMatches, getCountedFileChangeFindState } from "@/GitPane/fileChangeFindSearch.js";
 import { logger } from "@/logger.js";
 import { useLCodeStore } from "@/store/StoreProvider.js";
 import { resolveTheme } from "@/useTheme.js";
@@ -133,6 +133,7 @@ export function GitPane({
     workspaceRemoteSessionId,
     gitService,
     revision: gitState.revision,
+    pinned: expandedPath ? getDiffCacheKey(currentDataset.id, expandedPath) : null,
   });
   useEffect(() => {
     if (!currentLoading) setManualRefresh(false);
@@ -248,24 +249,54 @@ export function GitPane({
     loadDiffForChange(expandedChange, currentDataset.id);
   }, [currentChanges, currentDataset.id, expandedPath, loadDiffForChange]);
 
-  const fileChangeFindTargets = useMemo(
-    () =>
-      currentChanges.map((change) => {
-        const diffState =
-          change.diff ??
-          diffStateByKey[getDiffCacheKey(currentDataset.id, change.path)]?.diff ??
-          null;
-        return {
-          path: change.path,
-          content: getGitPaneDiffFindContent(diffState),
-        };
-      }),
-    [currentChanges, currentDataset.id, diffStateByKey],
+  const search = useMemo(
+    () => ({
+      query: normalizedFileChangeFindQuery.toLocaleLowerCase(),
+      changes: currentChanges,
+      load: loadDiffForChange,
+      source: currentDataset.id,
+    }),
+    [currentChanges, currentDataset.id, loadDiffForChange, normalizedFileChangeFindQuery],
   );
+  const [searchResult, setSearchResult] = useState<{
+    search: typeof search;
+    counts: { path: string; count: number }[];
+  } | null>(null);
+  useEffect(() => {
+    let active = true;
+    if (search.query) {
+      void (async () => {
+        const counts: { path: string; count: number }[] = [];
+        // 同时最多四个文件进入该次查找。命中计数独立于可驱逐的全文，避免反复补读。
+        for (let offset = 0; offset < search.changes.length && active; offset += 4) {
+          const batch = search.changes.slice(offset, offset + 4);
+          counts.push(
+            ...(await Promise.all(
+              batch.map(async (change) => {
+                const diff = await search.load(change, search.source);
+                const content = active ? getGitPaneDiffFindContent(diff) : null;
+                return {
+                  path: change.path,
+                  count: content ? countMatches(content, search.query) : 0,
+                };
+              }),
+            )),
+          );
+          if (active) setSearchResult({ search, counts: [...counts] });
+        }
+      })();
+    } else setSearchResult(null);
+    return () => {
+      active = false;
+    };
+  }, [search]);
   const fileChangeFindState = useMemo(
     () =>
-      getFileChangeFindState(fileChangeFindTargets, fileChangeFindQuery, fileChangeFindActiveIndex),
-    [fileChangeFindActiveIndex, fileChangeFindQuery, fileChangeFindTargets],
+      getCountedFileChangeFindState(
+        searchResult?.search === search ? searchResult.counts : [],
+        fileChangeFindActiveIndex,
+      ),
+    [search, searchResult, fileChangeFindActiveIndex],
   );
   const activeFileChangeFindMatch = fileChangeFindState.activeMatch;
   const changeRowVirtualizer = useVirtualizer({
@@ -290,18 +321,6 @@ export function GitPane({
     // 避免后续虚拟行继续沿用折叠态高度。
     changeRowVirtualizer.measure();
   }, [changeRowVirtualizer, currentDataset.id, expandedPath]);
-
-  useEffect(() => {
-    if (!normalizedFileChangeFindQuery) {
-      return;
-    }
-
-    // 文件变更查找需要命中折叠文件里的内容。
-    // diff 默认是展开时懒加载的，所以查找时先把当前来源的 diff 补齐，再用同一套 patch 数据计算全局命中。
-    for (const change of currentChanges) {
-      loadDiffForChange(change, currentDataset.id);
-    }
-  }, [currentChanges, currentDataset.id, loadDiffForChange, normalizedFileChangeFindQuery]);
 
   useEffect(() => {
     if (!activeFileChangeFindMatch) {

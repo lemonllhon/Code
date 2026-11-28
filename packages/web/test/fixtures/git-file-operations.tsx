@@ -237,6 +237,7 @@ function Fixture() {
         useRemoteWorkspaceSessionStore.getState().unregisterSession("fixture-remote"),
       source: setSource,
       search: setFindQuery,
+      matchCount: () => document.querySelector("[data-testid='find-count']")?.textContent,
       loading: () => setLoading(true),
       loaded: () => setLoading(false),
       refresh,
@@ -292,6 +293,7 @@ function Fixture() {
       <output data-testid="refresh-count" className="sr-only">
         {revision}
       </output>
+      <output data-testid="find-count" className="sr-only" />
       <GitPane
         workspacePath={root}
         workspaceIdentity={identity}
@@ -304,7 +306,10 @@ function Fixture() {
         fileChangeFindActiveIndex={0}
         fileChangeFindNavigationRequestId={0}
         fileChangeFindQuery={findQuery}
-        onFileChangeFindMatchCountChange={() => {}}
+        onFileChangeFindMatchCountChange={(count) => {
+          const output = document.querySelector("[data-testid='find-count']");
+          if (output) output.textContent = String(count);
+        }}
       />
     </main>
   );

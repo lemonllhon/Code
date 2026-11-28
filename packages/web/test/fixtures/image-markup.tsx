@@ -1,5 +1,6 @@
 import { ImageDraftAttachmentContext } from "@/components/ai-elements/image-draft-attachment-context.js";
 import { ImagePreviewDialog } from "@/components/ai-elements/image-preview-dialog.js";
+import { MarkdownImage } from "@/components/ai-elements/markdown-image.js";
 import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { ServiceProvider } from "@/hooks/useServices.js";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
@@ -17,6 +18,23 @@ const ctx = canvas.getContext("2d")!;
 ctx.fillStyle = "white";
 ctx.fillRect(0, 0, canvas.width, canvas.height);
 const items = [{ alt: "Fixture", src: canvas.toDataURL() }];
+const workspaceImages = new URLSearchParams(location.search).has("workspace-images");
+const fileService = {
+  ...(new URLSearchParams(location.search).has("binary")
+    ? {
+        async readImagePreviewBytes({ path }: { path: string }) {
+          const { dataBase64 } = await fileService.readMediaPreview({ path });
+          return Uint8Array.from(atob(dataBase64), (value) => value.charCodeAt(0));
+        },
+      }
+    : {}),
+  async readMediaPreview({ path }: { path: string }) {
+    canvas.width = path.endsWith("second.png") ? 3200 : 2400;
+    canvas.height = 800;
+    const dataBase64 = canvas.toDataURL("image/png").split(",")[1]!;
+    return { path, mediaType: "image/png", dataBase64, totalBytes: atob(dataBase64).length };
+  },
+};
 
 function Fixture() {
   const [open, setOpen] = useState(true);
@@ -45,8 +63,15 @@ function Fixture() {
 createRoot(document.getElementById("root")!).render(
   <LCodeIntlProvider initialLocale="en-US">
     <PlatformProvider platform={{} as IPlatformService}>
-      <ServiceProvider services={{} as IServiceAccessor}>
-        <Fixture />
+      <ServiceProvider services={{ fileService } as unknown as IServiceAccessor}>
+        {workspaceImages ? (
+          <div data-markdown-image-gallery="">
+            <MarkdownImage alt="One" src="./first.png" workspacePath="/fixture" />
+            <MarkdownImage alt="Two" src="./second.png" workspacePath="/fixture" />
+          </div>
+        ) : (
+          <Fixture />
+        )}
       </ServiceProvider>
     </PlatformProvider>
   </LCodeIntlProvider>,

@@ -1,6 +1,6 @@
 "use client";
 
-import type { FileMediaPreview } from "@lcode/shared";
+import { prepareWorkspaceImage, readWorkspaceImage } from "./workspace-image-thumbnail.js";
 import { decodeMarkdownArtifactImageSource } from "@lcode/shared";
 import { ImageIcon, ImageOffIcon } from "lucide-react";
 import { Children, isValidElement } from "react";
@@ -129,10 +129,6 @@ export function MarkdownImageParagraph({
   return <p {...props}>{children}</p>;
 }
 
-function formatMediaPreviewDataUrl(preview: FileMediaPreview): string {
-  return `data:${preview.mediaType};base64,${preview.dataBase64}`;
-}
-
 function readPreviewGroup(target: HTMLButtonElement): ImagePreviewDialogItem[] {
   const gallery = target.closest("[data-markdown-image-gallery]");
   const buttons = gallery
@@ -140,7 +136,9 @@ function readPreviewGroup(target: HTMLButtonElement): ImagePreviewDialogItem[] {
     : [target];
   return buttons.flatMap((button) => {
     const image = button.querySelector<HTMLImageElement>("img[data-markdown-image]");
-    return image?.src ? [{ alt: image.alt, filename: image.alt, src: image.src }] : [];
+    return image?.src
+      ? [{ alt: image.alt, filename: image.alt, src: button.dataset.originalSrc || image.src }]
+      : [];
   });
 }
 
@@ -169,7 +167,9 @@ export function MarkdownImage({
     });
     return fileLink && isImagePreviewPath(fileLink.path) ? fileLink : null;
   }, [resolvedSrc, workspaceHomePath, workspacePath]);
-  const [localImageDataUrl, setLocalImageDataUrl] = useState<string | null>(null);
+  const [localImage, setLocalImage] = useState<Awaited<
+    ReturnType<typeof prepareWorkspaceImage>
+  > | null>(null);
   const [localImageFailed, setLocalImageFailed] = useState(false);
   const [artifactImageUrl, setArtifactImageUrl] = useState<string | null>(null);
   const [artifactImageFailed, setArtifactImageFailed] = useState(false);
@@ -181,30 +181,64 @@ export function MarkdownImage({
     status: "loading" | "loaded" | "error";
   }>({ source: "", status: "loading" });
   const mosaicRef = useRef<HTMLCanvasElement>(null);
+  const placeholderRef = useRef<HTMLDivElement>(null);
   const previewTriggerRef = useRef<HTMLButtonElement | null>(null);
   const focusTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setLocalImageDataUrl(null);
+    setLocalImage(null);
     setLocalImageFailed(false);
     if (!localImageLink || !services) return;
 
     let disposed = false;
-    services.fileService
-      .readMediaPreview({ path: localImageLink.path })
-      .then((preview) => {
-        if (!disposed) setLocalImageDataUrl(formatMediaPreviewDataUrl(preview));
-      })
-      .catch((error) => {
-        if (disposed) return;
-        setLocalImageFailed(true);
-        logger.warn("[MarkdownImage] markdown 本地图片预览失败", {
-          path: localImageLink.path,
-          error: error instanceof Error ? error.message : String(error),
+    let prepared: Awaited<ReturnType<typeof prepareWorkspaceImage>> | undefined;
+    const load = () =>
+      readWorkspaceImage(services.fileService, localImageLink.path)
+        .then(async (preview) => {
+          if (disposed) return;
+          const edge = Math.ceil(
+            Math.max(360, window.innerWidth / 2) * Math.max(1, window.devicePixelRatio || 1),
+          );
+          prepared = await prepareWorkspaceImage(preview, edge);
+          if (disposed) prepared.dispose();
+          else setLocalImage(prepared);
+        })
+        .catch((error) => {
+          if (disposed) return;
+          setLocalImageFailed(true);
+          logger.warn("[MarkdownImage] markdown 本地图片预览失败", {
+            path: localImageLink.path,
+            error: error instanceof Error ? error.message : String(error),
+          });
         });
-      });
+    // 同一图库共享接近视口的时机，保证打开时左右切换仍包含组内图片。
+    const anchor =
+      placeholderRef.current?.closest("[data-markdown-image-gallery]") ?? placeholderRef.current;
+    const rect = anchor?.getBoundingClientRect();
+    let observer: IntersectionObserver | undefined;
+    if (
+      !anchor ||
+      !rect ||
+      typeof IntersectionObserver !== "function" ||
+      (rect.top <= window.innerHeight + 320 && rect.bottom >= -320)
+    ) {
+      void load();
+    } else {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (!disposed && entries.some((entry) => entry.isIntersecting)) {
+            observer?.disconnect();
+            void load();
+          }
+        },
+        { rootMargin: "320px 0px" },
+      );
+      observer.observe(anchor);
+    }
     return () => {
       disposed = true;
+      observer?.disconnect();
+      prepared?.dispose();
     };
   }, [localImageLink, services]);
 
@@ -259,7 +293,7 @@ export function MarkdownImage({
   const displaySrc = artifactRef
     ? artifactImageUrl
     : localImageLink
-      ? localImageDataUrl
+      ? localImage?.thumbnailSrc
       : resolvedSrc;
   if (!resolvedSrc) return null;
   if ((artifactRef || localImageLink) && !displaySrc) {
@@ -267,6 +301,7 @@ export function MarkdownImage({
     if (revealImage && !failed) return <GeneratedImagePlaceholder className="my-4" />;
     return (
       <div
+        ref={placeholderRef}
         aria-label={failed ? intl.formatMessage({ id: "codeViewer.imageUnavailable" }) : undefined}
         className={cn(
           "flex min-h-32 w-full items-center justify-center rounded-xl border border-border bg-surface px-3 py-2 text-center text-ui-base text-foreground-subtle md:h-44 md:w-56 md:shrink-0",
@@ -309,7 +344,7 @@ export function MarkdownImage({
     setPreviewIndex(
       Math.max(
         0,
-        items.findIndex((item) => item.src === displaySrc),
+        items.findIndex((item) => item.src === (localImage?.src ?? displaySrc)),
       ),
     );
     setPreviewOpen(true);
@@ -318,6 +353,7 @@ export function MarkdownImage({
   const handlePreviewOpenChange = (open: boolean) => {
     setPreviewOpen(open);
     if (!open) {
+      setPreviewItems([]);
       // Dialog 关闭后手动将焦点归还图片触发按钮，避免焦点落到 body，
       // 让键盘用户能够从原图继续浏览消息。
       if (focusTimerRef.current !== null) {
@@ -347,6 +383,7 @@ export function MarkdownImage({
         )}
         data-image-thumbnail-trigger=""
         data-markdown-image-trigger=""
+        data-original-src={localImage?.src}
         onClick={!artifactRef || effectiveImageStatus === "loaded" ? openPreview : undefined}
         title={localImageLink?.path}
       >

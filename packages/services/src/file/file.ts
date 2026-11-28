@@ -49,6 +49,8 @@ export interface IFileService {
   createScratchWorkspace(params: { name: string }): Promise<{ path: string }>;
   readTextFile(params: { path: string; offset?: number; length?: number }): Promise<FileTextSlice>;
   readMediaPreview(params: { path: string; maxBytes?: number }): Promise<FileMediaPreview>;
+  /** 工作区 Markdown 图片复用原媒体预览限制，顶层字节可直接走二进制 RPC。 */
+  readImagePreviewBytes?(params: { path: string }): Promise<Uint8Array>;
   /**
    * 按偏移读取文件的一段原始字节，供大二进制文件（如 PDF）按需分段加载。
    * 返回值必须保持顶层 Uint8Array：RPC 序列化只对顶层二进制走原始字节通道，

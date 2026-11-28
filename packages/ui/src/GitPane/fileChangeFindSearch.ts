@@ -1,26 +1,4 @@
-interface FileChangeFindTarget {
-  path: string;
-  content: string | null | undefined;
-}
-
-interface FileChangeFindMatch {
-  path: string;
-  globalIndex: number;
-  matchIndexInFile: number;
-}
-
-interface FileChangeFindState {
-  matches: FileChangeFindMatch[];
-  activeMatch: FileChangeFindMatch | null;
-  currentIndex: number;
-  total: number;
-}
-
-function normalizeFileChangeFindQuery(query: string): string {
-  return query.trim().toLocaleLowerCase();
-}
-
-function countMatches(text: string, normalizedQuery: string): number {
+export function countMatches(text: string, normalizedQuery: string): number {
   if (!normalizedQuery) {
     return 0;
   }
@@ -42,42 +20,23 @@ function countMatches(text: string, normalizedQuery: string): number {
   return count;
 }
 
-export function getFileChangeFindState(
-  targets: readonly FileChangeFindTarget[],
-  query: string,
+export function getCountedFileChangeFindState(
+  files: readonly { path: string; count: number }[],
   preferredIndex: number,
-): FileChangeFindState {
-  const normalizedQuery = normalizeFileChangeFindQuery(query);
-  const matches: FileChangeFindMatch[] = [];
-
-  if (normalizedQuery) {
-    for (const target of targets) {
-      if (!target.content) {
-        continue;
-      }
-
-      const matchCount = countMatches(target.content, normalizedQuery);
-      for (let matchIndexInFile = 0; matchIndexInFile < matchCount; matchIndexInFile += 1) {
-        matches.push({
-          path: target.path,
-          globalIndex: matches.length,
-          matchIndexInFile,
-        });
-      }
-    }
-  }
-
+) {
+  const total = files.reduce((sum, file) => sum + file.count, 0);
   const currentIndex =
-    matches.length === 0
-      ? -1
-      : preferredIndex >= 0 && preferredIndex < matches.length
-        ? preferredIndex
-        : 0;
-
-  return {
-    matches,
-    activeMatch: currentIndex >= 0 ? (matches[currentIndex] ?? null) : null,
-    currentIndex,
-    total: matches.length,
-  };
+    total === 0 ? -1 : preferredIndex >= 0 && preferredIndex < total ? preferredIndex : 0;
+  let start = 0;
+  for (const { path, count } of files) {
+    if (currentIndex >= start && currentIndex < start + count) {
+      return {
+        total,
+        currentIndex,
+        activeMatch: { path, globalIndex: currentIndex, matchIndexInFile: currentIndex - start },
+      };
+    }
+    start += count;
+  }
+  return { total, currentIndex, activeMatch: null };
 }
