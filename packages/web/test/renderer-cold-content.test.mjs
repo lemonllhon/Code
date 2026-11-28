@@ -9,10 +9,23 @@ test(
     const { browser, port } = await startWorkflowProgressBrowser(t);
     const base = `http://127.0.0.1:${port}/test/fixtures`;
     const page = await browser.newPage();
-    await page.goto(base + "/git-file-operations.html?many");
-    await page.evaluate(() => globalThis.__gitFiles.search("after"));
+    await page.goto(base + "/git-file-operations.html?many&live");
+    await page.getByTestId("git-file-stage-all").waitFor();
+    await page.evaluate(() => {
+      globalThis.__gitFiles.holdSearch();
+      globalThis.__gitFiles.search("after");
+    });
+    await page.waitForFunction(() => {
+      const count = Number(globalThis.__gitFiles.matchCount());
+      return count >= 4 && count < 50;
+    });
+    await page.evaluate(() => globalThis.__gitFiles.findIndex(2));
+    await page
+      .locator('[data-git-pane-change-virtual-row][data-index="2"] diffs-container')
+      .waitFor();
+    await page.evaluate(() => globalThis.__gitFiles.releaseSearch());
     await page.waitForFunction(() => globalThis.__gitFiles.matchCount() === "50");
-    assert.ok((await page.evaluate(() => globalThis.__gitFiles.metrics().diffCount)) <= 51);
+    assert.equal(await page.evaluate(() => globalThis.__gitFiles.metrics().diffCount), 50);
     await page.evaluate(() => globalThis.__gitFiles.search("never-exists"));
     await page.waitForFunction(() => globalThis.__gitFiles.matchCount() === "0");
     await page.close();

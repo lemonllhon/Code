@@ -127,7 +127,12 @@ export function GitPane({
     onRefresh,
   });
   const { gitService } = fileActionsState;
-  const { entries: diffStateByKey, load: loadDiffForChange } = useGitPaneDiffs({
+  const {
+    entries: diffStateByKey,
+    load: loadDiffForChange,
+    retainSearchMatch,
+    workspaceScope,
+  } = useGitPaneDiffs({
     workspacePath,
     workspaceIdentity,
     workspaceRemoteSessionId,
@@ -249,52 +254,81 @@ export function GitPane({
     loadDiffForChange(expandedChange, currentDataset.id);
   }, [currentChanges, currentDataset.id, expandedPath, loadDiffForChange]);
 
-  const search = useMemo(
+  const findIndexRef = useRef(fileChangeFindActiveIndex);
+  findIndexRef.current = fileChangeFindActiveIndex;
+  const queryScope = useMemo(
     () => ({
       query: normalizedFileChangeFindQuery.toLocaleLowerCase(),
+      source: currentDataset.id,
+      workspaceScope,
+    }),
+    [normalizedFileChangeFindQuery, currentDataset.id, workspaceScope],
+  );
+  const search = useMemo(
+    () => ({
       changes: currentChanges,
       load: loadDiffForChange,
-      source: currentDataset.id,
+      scope: queryScope,
     }),
-    [currentChanges, currentDataset.id, loadDiffForChange, normalizedFileChangeFindQuery],
+    [currentChanges, loadDiffForChange, queryScope],
   );
   const [searchResult, setSearchResult] = useState<{
-    search: typeof search;
+    scope: typeof queryScope;
+    complete: boolean;
     counts: { path: string; count: number }[];
+    length: number;
   } | null>(null);
   useEffect(() => {
     let active = true;
-    if (search.query) {
+    if (search.scope.query) {
       void (async () => {
         const counts: { path: string; count: number }[] = [];
+        let total = 0;
         // 同时最多四个文件进入该次查找。命中计数独立于可驱逐的全文，避免反复补读。
         for (let offset = 0; offset < search.changes.length && active; offset += 4) {
           const batch = search.changes.slice(offset, offset + 4);
-          counts.push(
-            ...(await Promise.all(
-              batch.map(async (change) => {
-                const diff = await search.load(change, search.source);
-                const content = active ? getGitPaneDiffFindContent(diff) : null;
-                return {
-                  path: change.path,
-                  count: content ? countMatches(content, search.query) : 0,
-                };
-              }),
-            )),
+          const loaded = await Promise.all(
+            batch.map(async (change) => {
+              const diff = await search.load(change, search.scope.source);
+              const content = active ? getGitPaneDiffFindContent(diff) : null;
+              return {
+                path: change.path,
+                diff,
+                count: content ? countMatches(content, search.scope.query) : 0,
+              };
+            }),
           );
-          if (active) setSearchResult({ search, counts: [...counts] });
+          if (!active) return;
+          for (const { path, count, diff } of loaded) {
+            if (!count) continue;
+            if (!total || (findIndexRef.current >= total && findIndexRef.current < total + count))
+              retainSearchMatch(getDiffCacheKey(search.scope.source, path), diff);
+            total += count;
+            counts.push({ path, count });
+          }
+          if (offset + batch.length < search.changes.length) {
+            // 只追加的命中索引用长度冻结本批可见前缀；旧完整结果在后台刷新期间持续可导航。
+            const partial = { scope: search.scope, counts, length: counts.length, complete: false };
+            setSearchResult((previous) =>
+              previous?.scope === search.scope && previous.complete ? previous : partial,
+            );
+          }
         }
+        if (active)
+          setSearchResult({ scope: search.scope, counts, length: counts.length, complete: true });
       })();
     } else setSearchResult(null);
     return () => {
       active = false;
+      retainSearchMatch(null);
     };
-  }, [search]);
+  }, [search, retainSearchMatch]);
   const fileChangeFindState = useMemo(
     () =>
       getCountedFileChangeFindState(
-        searchResult?.search === search ? searchResult.counts : [],
+        searchResult?.scope === search.scope ? searchResult.counts : [],
         fileChangeFindActiveIndex,
+        searchResult?.scope === search.scope ? searchResult.length : 0,
       ),
     [search, searchResult, fileChangeFindActiveIndex],
   );
@@ -309,6 +343,10 @@ export function GitPane({
     estimateSize: () => GIT_PANE_CHANGE_ROW_ESTIMATE_PX,
     overscan: GIT_PANE_CHANGE_ROW_OVERSCAN,
   });
+  // 查找已有显式定位。后台补齐展开行的真实高度时再修正 scrollTop 会抢走用户手动滚动的位置。
+  changeRowVirtualizer.shouldAdjustScrollPositionOnItemSizeChange = normalizedFileChangeFindQuery
+    ? () => false
+    : undefined;
   const virtualChangeRows = changeRowVirtualizer.getVirtualItems();
 
   useEffect(() => {

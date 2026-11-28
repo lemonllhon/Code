@@ -23,12 +23,15 @@ export function countMatches(text: string, normalizedQuery: string): number {
 export function getCountedFileChangeFindState(
   files: readonly { path: string; count: number }[],
   preferredIndex: number,
+  length = files.length,
 ) {
-  const total = files.reduce((sum, file) => sum + file.count, 0);
+  let total = 0;
+  for (let index = 0; index < length; index++) total += files[index]!.count;
   const currentIndex =
     total === 0 ? -1 : preferredIndex >= 0 && preferredIndex < total ? preferredIndex : 0;
   let start = 0;
-  for (const { path, count } of files) {
+  for (let index = 0; index < length; index++) {
+    const { path, count } = files[index]!;
     if (currentIndex >= start && currentIndex < start + count) {
       return {
         total,

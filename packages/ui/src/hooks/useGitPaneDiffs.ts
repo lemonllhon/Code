@@ -42,6 +42,7 @@ export function useGitPaneDiffs({
       workspaceRemoteSessionId,
       gitService,
       entries: EMPTY_ENTRIES,
+      searchMatch: null as string | null,
       pending: new Map<string, { revision: number; promise: Promise<GitDiffResult | null> }>(),
     }),
     [workspacePath, identity, workspaceRemoteSessionId, gitService],
@@ -62,13 +63,19 @@ export function useGitPaneDiffs({
   const publish = useCallback(
     (entries: Record<string, DiffEntry>) => {
       if (latestScope.current !== scope) return;
-      scope.entries = trimGitPaneDiffs(entries, pinnedRef.current);
+      scope.entries = trimGitPaneDiffs(
+        entries,
+        pinnedRef.current,
+        undefined,
+        undefined,
+        scope.searchMatch,
+      );
       setSnapshot(scope.entries);
     },
     [scope],
   );
   useEffect(() => {
-    const next = trimGitPaneDiffs(scope.entries, pinned);
+    const next = trimGitPaneDiffs(scope.entries, pinned, undefined, undefined, scope.searchMatch);
     if (next !== scope.entries) publish(next);
   }, [scope, pinned, publish]);
   const load = useCallback(
@@ -132,5 +139,18 @@ export function useGitPaneDiffs({
     },
     [scope, revision, gitService, workspacePath, publish],
   );
-  return { entries: scope.entries, load };
+  const retainSearchMatch = useCallback(
+    (key: string | null, diff?: GitDiffResult | null) => {
+      if (latestScope.current !== scope || scope.searchMatch === key) return;
+      scope.searchMatch = key;
+      // 大文件可能在搜索完成后已被冷缓存驱逐，直接交给即将打开的预览。
+      const entries =
+        key && diff && !scope.entries[key]
+          ? { ...scope.entries, [key]: { revision, loading: false, diff } }
+          : scope.entries;
+      publish(entries);
+    },
+    [scope, publish, revision],
+  );
+  return { entries: scope.entries, load, retainSearchMatch, workspaceScope: scope };
 }

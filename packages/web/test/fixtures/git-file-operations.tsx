@@ -20,6 +20,9 @@ import { platform } from "./git-backup-platform.js";
 import "@lcode/ui/styles.css";
 
 const root = "/fixture/repo";
+let releaseSearchRead: (() => void) | undefined;
+let searchBarrier: Promise<void> | undefined;
+let searchReads = 0;
 const params = new URLSearchParams(location.search);
 const live = params.has("live");
 if (params.has("dark")) document.documentElement.className = "dark theme-zai-dark";
@@ -131,7 +134,10 @@ const makeService = (host: string) =>
         });
       return snapshot();
     },
-    getDiff: refreshProbe.getDiff,
+    getDiff: async (request: { path: string }) => {
+      if (searchBarrier && ++searchReads === 5) await searchBarrier;
+      return refreshProbe.getDiff(request);
+    },
     ...Object.fromEntries(
       ["stagePaths", "unstagePaths", "discardPaths"].map((method) => [
         method,
@@ -194,6 +200,7 @@ function Fixture() {
   const [source, setSource] = useState<GitChangeSourceId>("unstaged");
   const [identity, setIdentity] = useState<string>();
   const [findQuery, setFindQuery] = useState("");
+  const [findIndex, setFindIndex] = useState(0);
   const refresh = () => setRevision((value) => value + 1);
   const liveState = useGitRepository({
     workspacePath: root,
@@ -237,6 +244,17 @@ function Fixture() {
         useRemoteWorkspaceSessionStore.getState().unregisterSession("fixture-remote"),
       source: setSource,
       search: setFindQuery,
+      findIndex: setFindIndex,
+      holdSearch: () => {
+        searchReads = 0;
+        searchBarrier = new Promise<void>((resolve) => {
+          releaseSearchRead = resolve;
+        });
+      },
+      releaseSearch: () => {
+        releaseSearchRead?.();
+        searchBarrier = undefined;
+      },
       matchCount: () => document.querySelector("[data-testid='find-count']")?.textContent,
       loading: () => setLoading(true),
       loaded: () => setLoading(false),
@@ -303,7 +321,7 @@ function Fixture() {
         onSelectSource={setSource}
         onRefresh={refresh}
         onClose={() => {}}
-        fileChangeFindActiveIndex={0}
+        fileChangeFindActiveIndex={findIndex}
         fileChangeFindNavigationRequestId={0}
         fileChangeFindQuery={findQuery}
         onFileChangeFindMatchCountChange={(count) => {
