@@ -56,13 +56,14 @@ test("server package script preserves the full onSuccess command through the pla
   ]);
 });
 
-test("autocrlf Git worktree preserves approved mise license bytes and still rejects content changes", async (t) => {
+test("autocrlf checkout preserves LF toolchain configuration and approved mise license bytes", async (t) => {
   const root = await fixture(t);
   const origin = join(root, "origin");
   const checkout = join(root, "checkout");
   await mkdir(join(origin, "third-party/mise"), { recursive: true });
   for (const file of [
     ".gitattributes",
+    "mise.toml",
     "third-party/mise/LICENSE.txt",
     "third-party/mise/sources.json",
   ])
@@ -75,6 +76,7 @@ test("autocrlf Git worktree preserves approved mise license bytes and still reje
     "add",
     "-f",
     ".gitattributes",
+    "mise.toml",
     "third-party/mise/LICENSE.txt",
     "third-party/mise/sources.json",
   ]);
@@ -91,6 +93,8 @@ test("autocrlf Git worktree preserves approved mise license bytes and still reje
     "fixture",
   ]);
   await run(["worktree", "add", "--detach", checkout]);
+  const { stdout: configInGit } = await run(["show", "HEAD:mise.toml"]);
+  assert.equal(await readFile(join(checkout, "mise.toml"), "utf8"), configInGit);
   const license = await readFile(join(checkout, "third-party/mise/LICENSE.txt"));
   assert.deepEqual(license, await readFile(join(origin, "third-party/mise/LICENSE.txt")));
   await readMiseNotices(checkout, { verify: true });

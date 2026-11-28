@@ -7,6 +7,8 @@ apps/lcode-cli/packages/core/src/tool/handlers/generated/bash-command-registry.t
 # 格式器统一输出 LF；显式约束防止 autocrlf=true 在 Windows 检出后反复产生格式失败。
 # 下方固定上游/许可/素材的 -text 规则继续优先，不能归一化其原始字节。
 .gitattributes text eol=lf
+# 工具链配置也由格式器检查，Windows 新工作树检出时须保持 LF。
+/mise.toml text eol=lf
 *.js   text eol=lf
 *.cjs  text eol=lf
 *.jsx  text eol=lf
