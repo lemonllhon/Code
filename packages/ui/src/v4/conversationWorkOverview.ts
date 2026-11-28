@@ -17,7 +17,7 @@ function operation(row: ToolCallRow): string {
   return row.toolName;
 }
 
-type ReportedExit = { name: string; code: string };
+type ReportedExit = { name: string; code: string; source: string };
 const reportedExits = new WeakMap<ToolCallRow, ReportedExit | null>();
 
 function readReportedExit(row: ToolCallRow): ReportedExit | undefined {
@@ -28,14 +28,15 @@ function readReportedExit(row: ToolCallRow): ReportedExit | undefined {
   )
     return;
   if (reportedExits.has(row)) return reportedExits.get(row) ?? undefined;
-  // 组合命令的外层成功不代表各项均通过。只转述结果中的具名退出码，忽略命令、散文及无来源数字。
+  // 组合命令的外层成功不代表各项均通过。只接受同一行的具名退出码，避免把上一行普通输出误作检查名。
   const output =
     row.output.display?.kind === "bash_output" ? row.output.display.output : row.output.text;
   let result: ReportedExit | undefined;
   for (const match of output.matchAll(
-    /^([\w./:@-][\w ./@:()-]{0,79}?)\s+exit(?: code)?\s*:\s*(-?\d{1,10})[ \t]*\r?$/gim,
+    /^([\w./:@-][\w ./@:()-]{0,79}?)[ \t]+exit(?: code)?[ \t]*:[ \t]*(-?\d{1,10})[ \t]*\r?$/gim,
   )) {
-    if (Number(match[2]) !== 0) result = { name: match[1]!.trim(), code: match[2]! };
+    if (Number(match[2]) !== 0)
+      result = { name: match[1]!.trim(), code: match[2]!, source: operation(row) };
   }
   reportedExits.set(row, result ?? null);
   return result;

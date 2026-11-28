@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+const exitDetail = /此前步骤「Main worktree regression」中，fixture check 返回退出码 1/;
+
 test(
   "a saved excerpt is readable before READY and gives way to the original conversation",
   { timeout: 180000 },
@@ -119,8 +121,7 @@ test(
     await live.hover();
     const hint = page.getByRole("tooltip");
     await hint.waitFor();
-    assert.match(await hint.innerText(), /Main worktree regression/);
-    assert.match(await hint.innerText(), /fixture check 曾报告退出码 1/);
+    assert.match(await hint.innerText(), exitDetail);
     await page.keyboard.press("Escape");
     await hint.waitFor({ state: "detached" });
     await page.mouse.move(0, 0);
@@ -182,12 +183,9 @@ test(
     );
     const history = page.locator("button[data-history-open]").first();
     await history.tap();
-    await page
-      .getByText(/fixture check 曾报告退出码 1/)
-      .first()
-      .waitFor();
+    await page.getByText(exitDetail).first().waitFor();
     await history.tap();
-    assert.equal(await page.getByText(/fixture check 曾报告退出码 1/).count(), 0);
+    assert.equal(await page.getByText(exitDetail).count(), 0);
     await page.goto(`http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?sidebar`);
     await page.getByTestId("sidebar-row-grouped").waitFor();
     await page.getByTestId("sidebar-row-default").waitFor();

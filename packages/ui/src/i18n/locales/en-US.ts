@@ -5722,7 +5722,7 @@ const enUS: Record<string, string> = {
   "chat.history.toolApproval": "{name} needs approval",
   "chat.history.toolCancelled": "{name} was cancelled",
   "chat.history.hasWarning": "Work details include a warning",
-  "chat.history.reportedExit": "{name} reported exit code {code}",
+  "chat.history.reportedExit": "Earlier step “{source}” reported exit code {code} for {name}",
   "chat.history.toolFailed": "{name} failed",
   "chat.history.toolUsed": "Used {name}",
   "chat.history.worked": "Worked",

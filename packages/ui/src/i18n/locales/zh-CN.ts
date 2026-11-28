@@ -5366,7 +5366,7 @@ const zhCN: Record<string, string> = {
   "chat.history.toolApproval": "{name} 等待确认",
   "chat.history.toolCancelled": "{name} 已取消",
   "chat.history.hasWarning": "工作记录有异常详情",
-  "chat.history.reportedExit": "{name} 曾报告退出码 {code}",
+  "chat.history.reportedExit": "此前步骤「{source}」中，{name} 返回退出码 {code}",
   "chat.history.toolFailed": "{name} 执行失败",
   "chat.history.toolUsed": "已调用 {name}",
   "chat.history.worked": "已处理",

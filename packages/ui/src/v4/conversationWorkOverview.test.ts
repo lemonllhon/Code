@@ -74,7 +74,7 @@ test("a compound tool may succeed while a named child reports a nonzero exit", (
   };
   assert.deepEqual(
     conversationWorkOverview([check, tool(2, "success", "Verify clean tree")])?.reportedExit,
-    { name: "test:release", code: "1" },
+    { name: "test:release", code: "1", source: "Primary worktree checks" },
   );
   assert.equal(
     conversationWorkOverview([
@@ -83,4 +83,20 @@ test("a compound tool may succeed while a named child reports a nonzero exit", (
     ])?.reportedExit,
     undefined,
   );
+});
+
+test("anonymous or split exit codes never borrow a label from the preceding output line", () => {
+  for (const separator of ["\n", "\r\n"]) {
+    for (const lines of [
+      ["Finished in 100ms.", "exit: 1"],
+      ["Build exit:", "1"],
+      ["Build exit", ": 1"],
+    ]) {
+      const check = { ...tool(1, "success", "Probe"), output: { text: lines.join(separator) } };
+      assert.equal(
+        conversationWorkOverview([check, tool(2, "running", "Next step")])?.reportedExit,
+        undefined,
+      );
+    }
+  }
 });
