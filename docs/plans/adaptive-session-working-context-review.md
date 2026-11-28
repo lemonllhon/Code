@@ -1,5 +1,77 @@
 # 会话工作上下文优化复核
 
+## 第五轮复核 · 2026-11-28
+
+基线 `ab8f772f`。本轮确认 **3 项 P1、5 项 P2**。另有一项需要明确的产品规则：已打开会话何时采用新保存的个人规则。以下均为修复前的结果。优先处理工作树身份、写操作前的规则交付，以及记忆索引变化后的请求预算。这三项直接影响操作归属、修改依据和会话能否在既定窗口继续。
+
+### P1 · 工作树、目录写入与请求预算
+
+**1. 带本地身份的工作树会从记忆存储范围中漏掉。** 用真实 Git 仓库和 WorktreeService 创建一个携带非空本地 `workspaceIdentity` 的 ready checkout。按来源路径和身份查询返回 1 个绑定，仅传同一路径返回 0 个。MemoryService 枚举已知项目时只传路径。仅登记来源项目，checkout 候选为 0；再把 checkout 加入最近项目，出现 1 个候选，但身份和绑定均为空。位置切换随后走普通项目准备分支，无法为这条记录取得对应的 checkout 租约。复现检查到候选归属，没有观察到文件丢失。已知路径型工作树的原有集成用例通过。[作用域枚举与位置准备](../../packages/services/src/memory/localMemoryWorkspaces.ts) · [工作树 owner 的匹配契约](../../packages/services/src/worktree/app/worktreeService.ts) · [存储位置规格](../../specs/workspace-memory-storage-location.md)
+
+修复时由工作树 owner 提供可验证的本机绑定发现能力，或从已有身份来源传入完整 scope。最近项目仍可发现普通目录；遇到受管 checkout 先通过 owner 确认其身份、状态及租约。验收同时覆盖只登记来源、checkout 也在最近项目、同路径两个本地身份、工作集中的嵌套项目，以及发现后开始归档。切换应只复制正确身份的 topic，保留源文件，租约不可得时返回明确结果。
+
+**2. 新目标的适用规则有两条路径赶不上首次写入。** 调用实际工具前置检查，在一个参与成员的兄弟目录 A、B 中使用同一份规则。A 首次 Write 要求先交付规则，当时的模型附件只列 A；B 首次 Write 却立即获准继续，直到下一次组装附件才出现 B。另用 4 份各 32 KiB 的合法规则用满 128 KiB 总预算，第五个目录有独立规则，Write 检查返回可继续，记录标为 `limited`，下一请求连这个目标的受限状态也没有展示。第一条按文件正文判断是否发布，第二条把裁到空串的正文跳过。两者均发生在目录指导层，工具权限仍由原路径判断。[本轮缓存、发布与工具检查](../../apps/lcode-cli/packages/core/src/runtime/methods/turn-directory-instructions.ts) · [项目与参与目录规则契约](../../specs/project-instructions-plan.md)
+
+修复时分别记录“哪份正文已交付”和“模型已知道它适用于哪些目标”。共享正文只占一份预算，新范围只补来源和目标。预算耗尽时优先给当前修改目标腾出空间，并交付必要的受限状态及定向读取入口。验收应检查首次 Edit、Write、命令和写 Git 前的实际模型消息，同时验证只读访问、并行访问同一目标和重复工具步。新范围完成交付后，同一操作应可继续；其他成员应可独立工作。
+
+**3. 新索引已进入模型请求，输出额度仍使用旧前缀的用量。** 用常规模型循环连续发送两条输入，模型窗口固定 14,500、最大输出 8,000，首轮夹具按仓库估算回报 4,153 个输入 token。把 `MEMORY.md` 从 11 个字符改为 24,061 个字符后，第二条实际请求包含完整的新索引。仓库自己的估算为 12,177，按现有 1,000 余量可申请 1,323 个输出 token，实际仍申请 8,000。前缀重建保留旧助手 usage，请求签名涵盖模型提示词版本和归档表示，却未涵盖这次记忆索引替换。真实供应商是否拒绝取决于分词和供应商窗口策略。[索引刷新](../../apps/lcode-cli/packages/core/src/runtime/helpers/project-memory-index-refresh.ts) · [前缀替换](../../apps/lcode-cli/packages/core/src/runtime/methods/context-refresh.ts) · [请求签名](../../apps/lcode-cli/packages/core/src/runtime/methods/turn-request-projection.ts) · [预算计算](../../apps/lcode-cli/packages/core/src/runtime/methods/compact.ts)
+
+沿用现有请求投影，在影响旧 usage 的已交付前缀发生变化时撤销该基准，再以本次消息估算。版本取自最终可见内容，可复用构建上下文时的摘要。验收包含索引增长、缩短、删除、原文改了但可见前缀相同、冷恢复。检查实际发出的输出上限，并保留前缀相同时复用供应商用量的路径。避免以“本步输入必须小于上步”决定是否继续。
+
+### P2 · 记忆召回、修改、索引与提示词
+
+**4. 重复分页先占满候选，去重后没有补回相关来源。** 以同一关键词查询两份 topic，其中一份包含 10 个重复的 64 KiB 页，另一份包含一条独立决定。实际分页召回扫描 11 页，无失败、无扫描截断；保留的 8 个候选都来自第一份文件。最终 4 个结果位只用了 1 个，附件 4,960 字符，低于 12,000 上限。单独保留第二份文件并用原查询可以命中。用户可能需要再查一次才能拿到本可一并交付的事实。[分页候选截取](../../apps/lcode-cli/packages/core/src/memory/recall/paged-recall.ts) · [最终摘要去重](../../apps/lcode-cli/packages/core/src/memory/recall/project-memory-recall.ts)
+
+把同源、同版本、同可见片段的去重放到有界候选竞争之前，或为独立片段保留有界补位。验收保持 4 条及原字符总预算，同时要求独立决定被选中。同一文件不同相关段、不同来源的冲突事实、失效版本分别对照。指标看独立命中和完成任务需要的回读次数。
+
+**5. 成员目录的普通写入能被算成主项目已修改记忆，整轮自动复盘因此被跳过。** 用实际成员路由与内存 SQLite 的生产判定函数，对主要目录和另一个成员各传相同的相对文件名 `.lcode/memory/notes.md`。只有主要目录的解析结果落在当前记忆根，两个完成的 Write 却都被判定为该根的直接修改。查询只取工具输入路径，再拼上整轮工作目录；证据读取器据此返回 `direct-memory-write`。这里核对到自动学习的跳过条件，未将普通文件写成记忆，也未观察到前台修改被覆盖。[成员路由](../../apps/lcode-cli/packages/core/src/tool/project-routing.ts) · [直接写入判定](../../apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/memory-evidence-writes.ts) · [复盘证据入口](../../apps/lcode-cli/packages/adapters/src/storage/session-store/repositories/memory-evidence.ts) · [兼容投影](../../apps/lcode-cli/packages/core/src/memory/extraction.ts)
+
+在工具提交成功时沿现有结果元数据保留实际目标及记忆归属；SQLite 投影和旧转录路径消费同一证据。验收覆盖真正的前台记忆 Edit、另一成员同名相对路径、切换 cwd 后写入、失败的修改及旧记录。预期是前台已经维护过的记忆不被后台重复改写，其他成员的普通编辑仍允许评估本轮学习材料。保留现有来源 hash、目标版本、提交日志和撤销检查。
+
+**6. 同一份超长索引，首轮全读并缓存，次轮重复裁剪并报告错误的行数。** 使用实际 Node 文件读取器和临时磁盘上的 1,000,000 字节、10,000 行索引。第一次读没有字节上限，读取缓存保留 1,000,000 字符，模型拿到 200 行正文及提示。第二次只读 65,536 字节，模型却看到“204 行（上限 200）”。刷新器先生成带裁剪提示的文本，请求构建器对这份派生文本又格式化一次；首次登记的全文仍在缓存里。这会增加启动 IO 和内存，还让模型对原文件规模产生错误认识。[首次加载](../../apps/lcode-cli/packages/core/src/runtime/methods/context.ts) · [后续刷新](../../apps/lcode-cli/packages/core/src/runtime/helpers/project-memory-index-refresh.ts) · [请求段构建](../../apps/lcode-cli/packages/core/src/context/sections/request-user-context.ts)
+
+初始化与刷新共用同一个有界读取结果，分别携带可见正文、原始大小和已知的截断事实，只在发送边界格式化一次。已知前缀不足以推断全文行数时，报告已读取范围。验收对照首次、续轮、重开；索引大于 64 KiB 时默认读取有界，显式读原文仍可获得遗漏段，写前证据只覆盖确已交付的范围。
+
+**7. 模型提示词首次策略读取失败时，运行期间的保存会被吞掉。** 用开启自动应用的真实常规模型循环，准入用 V1。在首次模型请求期间将目录保存为 V2，之后连续两次续写。正常读取的对照组收到 `V1 → V2 → V2`。仅让首次策略读取暂时失败，后两次均返回 V2，实际请求却是 `V1 → V1 → V1`。恢复后的首次成功读取只登记设置基线，使已生效的保存一直被当作旧值。现有队列测试另行覆盖了执行前已经保存 V2、仍沿用入队 V1 的约定。[请求策略刷新](../../apps/lcode-cli/packages/core/src/runtime/methods/turn-request-projection.ts) · [现有对照用例](../../apps/lcode-cli/packages/core/src/runtime/methods/turn-memory-recall.test.ts) · [自动应用规格](../../specs/prompt-management.md)
+
+在现有准入／请求策略中保留可区分“接受时的版本”“首次请求是否已发出”和“最近成功观察的目录修订”的证据。若需严格区分执行前与执行期间的保存，使用配置 owner 的版本信息。验收覆盖首次读取失败后保存或清除、同模型自动应用关闭、切换模型、排队与原轮重试，核对每一次发给模型的正文。
+
+**8. 只提供记忆索引也会进入“必须逐字遵守”的规则段。** 向正式请求段构建器只传一条普通索引事实，未配置个人或项目指令。输出仍有 `# agentsMd`、`OVERRIDE any default behavior` 以及 `MUST follow them exactly as written`，其下只有自动记忆。相同领域的 topic 召回却明确把内容标为可核实的背景材料。已确认的是发送文案与来源不匹配；模型服从哪条信息仍需行为评测。[索引与规则组装](../../apps/lcode-cli/packages/core/src/context/sections/request-user-context.ts) · [召回材料的来源说明](../../apps/lcode-cli/packages/core/src/memory/recall/project-memory-recall.ts) · [记忆索引职责](../../specs/workspace-memory-governance.md)
+
+沿用已有上下文构建器，把个人／项目显式规则的约束限定在对应正文；单独标明索引的历史来源和回查用途。验收组合为仅索引、仅个人规则、两者共存，以及历史约定和当前用户要求不同。检查最终请求的标题、作用范围、正文次数与总字符数。
+
+### 个人规则的生效时机
+
+实际运行同一个 Runtime 的两个独立用户输入，输入之间更新个人和项目目录两类来源。模型第一条收到“个人 V1、目录 V1”，第二条收到“个人 V1、目录 V2”；个人来源解析总共调用一次。当前规格描述了个人规则的文件与作用域，但没有单独约定已打开会话的刷新时点，因此列为产品契约改进。建议在**下一条新用户输入**采用新保存的个人规则，运行中的输入继续使用本轮快照；模型提示词仍遵循项目的自动应用设置。明确排队、原轮重试和换执行环境的预期后，再补跨窗口保存与恢复的用例。[上下文初始化](../../apps/lcode-cli/packages/core/src/runtime/methods/context.ts) · [后续输入准备](../../apps/lcode-cli/packages/core/src/runtime/methods/turn-execution-preparation.ts) · [提示词与个人规则规格](../../specs/prompt-management.md)
+
+### 实施顺序与回归边界
+
+下图标出修复涉及的所有者与时序。工作集只确定本轮已接受的成员与 checkout；记忆修改和项目规则均须落到实际目标。模型提示词在每次请求边界解析，个人规则的新输入生效点是本轮建议。
+
+```mermaid
+sequenceDiagram
+    participant H as Host 准入与工作集
+    participant W as 工作树与工具路由
+    participant M as 记忆存储与复盘
+    participant R as CLI 请求组装
+    participant P as 模型
+    H->>R: 固定本轮成员、执行身份和提交时的模型绑定
+    R->>M: 按记忆根取有界索引和相关 topic
+    R->>R: 合并个人规则、默认目录规则，核对本次可见前缀与预算
+    R->>P: 发出请求及本次输出上限
+    P->>W: 对参与成员发起工具调用
+    W->>R: 当前 checkout、目标目录和待交付的规则范围
+    R->>P: 必要时先补范围或规则，再判断该次修改
+    W->>M: 记录成功修改的实际目标与记忆归属
+    M->>M: 按同一归属决定复盘，校验来源与目标版本后提交
+```
+
+1. 先补身份与交付断言（1、2、5），用两个成员的同名相对路径和带身份 checkout 做对照。任何补充读取都限定到当前目标。
+2. 再统一索引读取、来源标记和发送预算（6、8、3），最后处理候选去重（4）与模型策略恢复（7）。个人规则另补明确的生命周期规格。每一步都能单独按上面的反例验收。
+3. 对相同任务和模型，比较**固定总 token 下通过验收的任务数**，并记录整轮输入、缓存读写、输出、自动复盘调用、重复回读及超窗重试。冷索引字节数和响应时间单列。本地夹具可以验证预算计算与调用次数；供应商账单和真实任务完成率需要配对样本。新规则和必要证据仍可在执行中进入下一请求。
+
+**本轮验证。** 根仓库 `pnpm typecheck`、`pnpm lint` 通过；CLI 的对应两项检查通过并命中 Turbo 缓存。`pnpm verify:pre-push` 通过，架构新增违规为 0。另以 Node 24.21.0 执行 16 个现有测试文件，73/73 通过，覆盖分页召回、自动复盘与重启去重、修改提案的幂等和冲突、索引刷新、项目准入与成员移除、目录规则、模型提示词、真实工作树及存储切换。上述反例另用小型合成夹具运行，未修改业务源码或真实项目记忆。定位到请求正文、工具前置判断、存储候选及 SQLite 证据；真实供应商、手机重连与跨设备 UI 未做端到端验证。
+
 ## 第四轮复核 · 2026-11-28
 
 审查基线为 `406d26b7`，覆盖同一会话从文件工具、请求组装、自动续写和压缩，到历史回查与恢复的调用链。发现 3 项 P1 和 6 项 P2。优先修复前三项，它们决定一次写入或一次 `file_unchanged` 究竟能依据哪些证据。以下保留修复前的复现和验收依据。九项已按[实施规格第九节](../../specs/adaptive-session-working-context.md#9-第四轮修复契约)实施。
