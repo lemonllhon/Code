@@ -23,6 +23,7 @@ const baseTask: LCodeTaskMeta = {
   traceId: "fixture-sidebar",
   title: "Sidebar worktree session " + "long title ".repeat(15),
   workspacePath: "/fixture/repo",
+  readingExcerpt: { kind: "history", text: "Legacy body from the sidebar fixture" },
   createdAt: 1,
   updatedAt: 1,
   mode: "edit",

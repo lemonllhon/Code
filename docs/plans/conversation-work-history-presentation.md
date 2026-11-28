@@ -64,10 +64,10 @@
 
 ## 已实现的展示与后续开发验证
 
-- 选择一个已有会话时，优先显示当前订阅的正文。订阅尚在恢复时，本地侧栏可复用当前会话的摘录，索引读取与订阅并行。旧索引截断在 200,000 字符的样本只显示为历史摘录。已有权威快照后，切回原时间线。连接期间可编辑草稿，原命令就绪条件仍适用。
-- 长工作段默认在同一处显示耗时和当前操作。最近的助手进度保留原文，具名非零退出码与工具失败可见。对于发行样本那类组合调用，工具返回中的独立一行 `test:release exit: 1` 可作为子项证据。仅有外层完成状态时，界面只显示已调用。明确记录的主任务活动待办划分可展开阶段，缺少这些字段时沿用工作段和原顺序。
+- 选择一个已有会话时，优先显示当前订阅的正文。订阅恢复期间可预览索引中有角色的请求与回复。旧索引的混合文本使用加载占位，侧栏会话行省略正文摘录。已有权威快照后，切回原时间线。连接期间可编辑草稿，原命令就绪条件仍适用。
+- 长工作段默认在同一处显示耗时和当前操作。最近的助手进度保留原文，异常以图标提示，悬停、聚焦或展开可见具名非零退出码和失败工具。对于发行样本那类组合调用，工具返回中的独立一行 `test:release exit: 1` 可作为子项证据。仅有外层完成状态时，界面只显示已调用。明确记录的主任务活动待办划分可展开阶段，缺少这些字段时沿用工作段和原顺序。
 - 原始推理可见性、执行状态、授权和消息持久化仍由各自的所有者控制。阶段名称来自已记录的计划。真实 token 收益须按任务比较输入、输出、调用数及完成结果。
-- 回归先运行 `node --import tsx --test packages/ui/src/v4/conversationWorkOverview.test.ts packages/services/src/session/taskReadingExcerpt.test.ts apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/transcript-hydration-reasoning.test.ts`，再运行 `node --test packages/web/test/conversation-reading-preview.test.mjs packages/web/test/conversation-timeline-depth.test.mjs`。浏览器夹具拦住正式订阅，分别验证历史先可读、切换后的迟到响应、草稿及阶段展开。协议夹具以 10,262 行验证两种交付模式只读取目标窗口。
+- 回归先运行 `node --import tsx --test packages/ui/src/v4/conversationWorkOverview.test.ts packages/services/src/session/taskReadingExcerpt.test.ts apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/transcript-hydration-reasoning.test.ts`，再运行 `node --test packages/web/test/conversation-reading-preview.test.mjs packages/web/test/conversation-timeline-depth.test.mjs`。浏览器夹具拦住正式订阅，分别验证有角色的消息先可读、旧索引占位、切换后的迟到响应、草稿及阶段展开。协议夹具以 10,262 行验证两种交付模式只读取目标窗口。
 - 发布体验应分别采样点击至可阅读正文、点击至正式快照、点击至可发送。在打包客户端按冷进程、热进程冷会话、热会话三种情形统计 P95。已有桌面打开结果附带 indexed_excerpt_paint_ms 时，表示该次摘录已绘制。total_ms 继续表示正式打开的耗时。记录设备、版本和样本数，另列查询与浏览器夹具耗时。
 
 本轮只读抽查中，示例会话的旧索引已有 200,000 字符。按原工作区与任务主键取 640 字符，100 次本机热查询 P95 为 0.32 ms。该数值只包含 SQLite 查询。长历史协议夹具和浏览器交互回归分别验证计算量与显示顺序，打包客户端端到端 P95 仍待采样。

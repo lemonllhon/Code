@@ -14,7 +14,6 @@ import {
   useState,
 } from "react";
 import {
-  ChevronRightIcon,
   FilePenLineIcon,
   FileTextIcon,
   FilesIcon,
@@ -40,15 +39,11 @@ import {
   ReasoningContent,
   ReasoningTrigger,
 } from "@/components/ai-elements/reasoning.js";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible.js";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
 import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
 import { ConversationWorkPhases } from "./ConversationWorkPhases.js";
-import { ConversationWorkOverviewLabel } from "./ConversationWorkOverviewLabel.js";
+import { ConversationHistoryTrigger } from "./ConversationHistoryTrigger.js";
 import { ConversationUserInputBody } from "@/v4/ConversationUserInputBody.js";
 import { ConversationUserInputBubble } from "@/v4/ConversationUserInputBubble.js";
 import { ConversationUserInputContent } from "@/v4/ConversationUserInputContent.js";
@@ -800,26 +795,13 @@ function ReadonlyHistoryStatus({
           ? intl.formatMessage({ id: "chat.history.workedFor" }, { duration })
           : labels.history;
   return (
-    <div className="flex w-full border-b border-border/50 pb-2">
-      <CollapsibleTrigger asChild>
-        <button
-          type="button"
-          data-conversation-share-history-trigger="true"
-          data-history-open={String(open)}
-          className="group/history-message inline-flex max-w-full items-center gap-2 text-left text-ui-base text-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-        >
-          <span className="shrink-0">{label}</span>
-          <ConversationWorkOverviewLabel
-            overview={segment.overview}
-            running={segment.workStatus?.state === "running"}
-          />
-          <ChevronRightIcon
-            aria-hidden="true"
-            className={`size-4 shrink-0 text-foreground-subtlest opacity-70 transition-transform ${open ? "rotate-90" : "rotate-0"}`}
-          />
-        </button>
-      </CollapsibleTrigger>
-    </div>
+    <ConversationHistoryTrigger
+      label={label}
+      open={open}
+      overview={segment.overview}
+      running={segment.workStatus?.state === "running"}
+      shared
+    />
   );
 }
 

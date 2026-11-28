@@ -59,7 +59,6 @@ import {
 } from "@/v4/sessionReferenceDragDrop.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceReadOnly } from "@/store/tabStore.js";
-import { TaskExcerptLine } from "@/components/TaskExcerptLine.js";
 import { TaskTitleOverflowText } from "@/components/TaskTitleOverflowText.js";
 import { createTaskWorkbenchDragPreview } from "@/lib/taskWorkbenchDragPreview.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
@@ -127,7 +126,6 @@ function areTaskListItemTaskFieldsEqual(left: LCodeTaskMeta, right: LCodeTaskMet
     left.executionBindingId === right.executionBindingId &&
     left.provider === right.provider &&
     left.title === right.title &&
-    areJsonFieldsEqual(left.readingExcerpt, right.readingExcerpt) &&
     left.forkedFromTaskId === right.forkedFromTaskId &&
     left.updatedAt === right.updatedAt &&
     left.unreadAt === right.unreadAt &&
@@ -821,7 +819,6 @@ export const MemoTaskItem = memo(function TaskListItem({
               {taskActionGroupNode}
             </div>
           </div>
-          <TaskExcerptLine task={task} />
           {workflowRunLinesNode}
         </div>
       ) : (
@@ -909,7 +906,6 @@ export const MemoTaskItem = memo(function TaskListItem({
 
             {taskActionGroupNode}
           </div>
-          <TaskExcerptLine task={task} />
           {workflowRunLinesNode}
         </div>
       )}

@@ -606,6 +606,7 @@ function WorkflowOwnerRecoveryFixture() {
                       inputText: "",
                       input: { description: "Main worktree regression" },
                       error: { code: "test", message: "Checks failed" },
+                      output: { text: "fixture check exit: 1" },
                     },
                     {
                       kind: "toolCall",
@@ -711,13 +712,15 @@ function WorkflowOwnerRecoveryFixture() {
                     Reflect.set(globalThis, "__firstExcerptStarted", true);
                     await Reflect.get(globalThis, "__firstExcerptGate");
                   }
+                  Reflect.set(globalThis, "__readingIndexDelivered", true);
                   return {
                     taskId,
                     workspacePath,
                     readingExcerpt: {
-                      kind: "history",
+                      kind: query.has("legacy-excerpt") ? "history" : "reply",
+                      request: "Last saved question",
                       text:
-                        taskId === sessionId ? "Indexed historical excerpt" : "Second session only",
+                        taskId === sessionId ? "Indexed fixture message" : "Second session only",
                     },
                   };
                 },

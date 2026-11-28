@@ -1,7 +1,6 @@
 /* eslint-disable max-lines -- turn group 需要在同一处维护普通 assistant 与后台结果的严格行序，拆分会重复 actions/preview/tail 协议。 */
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { Fragment, memo, useCallback, useMemo, useState, type ReactNode } from "react";
-import { ChevronRightIcon } from "lucide-react";
 import {
   TID_CHAT_ASSISTANT_HISTORY_CONTENT,
   TID_CHAT_ASSISTANT_HISTORY_TRIGGER,
@@ -23,11 +22,7 @@ import { ChatApiRetryStatus } from "@/chat-input-toolbar/display.js";
 import { cn } from "@/components/lib/utils.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { MessageActions } from "@/components/ai-elements/message.js";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible.js";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible.js";
 import { ToolCallBlock } from "@/ToolCallBlocks.js";
 import {
   CronCreateAutomationCard,
@@ -55,7 +50,7 @@ import {
 } from "@/v4/conversationAssistantWorkItems.js";
 import type { ConversationCuaGroupEvent } from "@/v4/conversationCuaGroups.js";
 import { ConversationWorkPhases } from "./ConversationWorkPhases.js";
-import { ConversationWorkOverviewLabel } from "./ConversationWorkOverviewLabel.js";
+import { ConversationHistoryTrigger } from "./ConversationHistoryTrigger.js";
 import { ConversationAgentToolCallRow } from "@/v4/ConversationAgentToolCallRow.js";
 import { ConversationFileSummaryPanel } from "@/v4/ConversationFileSummaryPanel.js";
 import { WorkflowNotificationToolRow } from "@/v4/WorkflowNotificationToolRow.js";
@@ -529,29 +524,13 @@ function AssistantHistoryStatus({
           : intl.formatMessage({ id: "chat.history.worked" });
 
   return (
-    <div className="flex w-full border-b border-[var(--color-border)]/50 pb-2">
-      <CollapsibleTrigger asChild>
-        <button
-          type="button"
-          data-testid={testId(TID_CHAT_ASSISTANT_HISTORY_TRIGGER, segment.key)}
-          data-history-open={String(open)}
-          className="group/history-message inline-flex max-w-full items-center gap-2 text-left text-ui-base text-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-input-border-focused)]"
-        >
-          <span className="shrink-0">{label}</span>
-          <ConversationWorkOverviewLabel
-            overview={segment.overview}
-            running={segment.workStatus?.state === "running"}
-          />
-          <ChevronRightIcon
-            aria-hidden
-            className={cn(
-              "size-4 shrink-0 text-[var(--color-foreground-subtlest)] opacity-70 transition-transform",
-              open ? "rotate-90" : "rotate-0",
-            )}
-          />
-        </button>
-      </CollapsibleTrigger>
-    </div>
+    <ConversationHistoryTrigger
+      label={label}
+      open={open}
+      overview={segment.overview}
+      running={segment.workStatus?.state === "running"}
+      testId={testId(TID_CHAT_ASSISTANT_HISTORY_TRIGGER, segment.key)}
+    />
   );
 }
 

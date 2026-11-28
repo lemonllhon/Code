@@ -19,7 +19,13 @@ test(
       await page.goto(
         `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery&reading-preview`,
       );
-      await page.getByText("Indexed historical excerpt", { exact: true }).waitFor();
+      await page.getByText("Indexed fixture message", { exact: true }).waitFor();
+      const bubble = page.locator('[data-v4-user-input-bubble="true"]');
+      assert.equal(
+        await bubble.getByText("Last saved question", { exact: true }).isVisible(),
+        true,
+      );
+      assert.equal(await page.getByText(/正在同步会话/).count(), 0);
       assert.equal(await page.getByText("Saved session message", { exact: true }).count(), 0);
       assert.equal(await page.evaluate(() => window.__ownerRecovery.commands.length), 0);
       const editor = page.getByTestId("v4-composer-input");
@@ -30,7 +36,7 @@ test(
       assert.equal(await page.evaluate(() => window.__readingOpenResults.length), 0);
       await page.evaluate(() => window.__openReadingGate());
       await page.getByText("Saved session message", { exact: true }).waitFor();
-      assert.equal(await page.getByText("Indexed historical excerpt", { exact: true }).count(), 0);
+      assert.equal(await page.getByText("Indexed fixture message", { exact: true }).count(), 0);
       assert.equal((await editor.innerText()).trim(), "Unsent draft during recovery");
       await page.waitForFunction(() =>
         window.__readingOpenResults.some(
@@ -70,7 +76,7 @@ test(
       window.__resolveFirstExcerpt();
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
-    assert.equal(await page.getByText("Indexed historical excerpt", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("Indexed fixture message", { exact: true }).count(), 0);
     assert.equal(await page.getByText("Second session only", { exact: true }).isVisible(), true);
   },
 );
@@ -109,7 +115,18 @@ test(
     );
     const live = page.locator("button[data-history-open]").first();
     await live.getByText(/Read back tag/).waitFor();
-    await live.getByText(/Main worktree regression/).waitFor();
+    assert.doesNotMatch(await live.innerText(), /Main worktree regression|退出码/);
+    await live.hover();
+    const hint = page.getByRole("tooltip");
+    await hint.waitFor();
+    assert.match(await hint.innerText(), /Main worktree regression/);
+    assert.match(await hint.innerText(), /fixture check 曾报告退出码 1/);
+    await page.keyboard.press("Escape");
+    await hint.waitFor({ state: "detached" });
+    await page.mouse.move(0, 0);
+    await live.focus();
+    await hint.waitFor();
+    await page.keyboard.press("Escape");
     await page.getByText("Checking the baseline before the release.", { exact: true }).waitFor();
     assert.equal(await live.getAttribute("data-history-open"), "false");
     await live.click();
@@ -123,6 +140,57 @@ test(
         .getAttribute("aria-expanded"),
       "true",
     );
-    await live.getByText(/Main worktree regression/).waitFor();
+    await page
+      .getByText(/Main worktree regression 执行失败/)
+      .first()
+      .waitFor();
+  },
+);
+
+test(
+  "legacy mixed text stays out of the opening pane and sidebar rows",
+  { timeout: 120000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true });
+    await page.addInitScript(() => {
+      window.__readingGate = new Promise((resolve) => {
+        window.__openReadingGate = resolve;
+      });
+    });
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery&reading-preview&legacy-excerpt`,
+    );
+    await page.waitForFunction(() => window.__readingIndexDelivered === true);
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    await page.getByTestId("reading-placeholder").waitFor();
+    assert.equal(await page.getByText("Indexed fixture message").count(), 0);
+    await page.evaluate(() => window.__openReadingGate());
+    await page.getByText("Saved session message", { exact: true }).waitFor();
+    await page.waitForFunction(() =>
+      window.__readingOpenResults.some((p) => p.status === "success"),
+    );
+    assert.ok(
+      await page.evaluate(() =>
+        window.__readingOpenResults.every((p) => p.indexed_excerpt_paint_ms == null),
+      ),
+    );
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery&reading-work`,
+    );
+    const history = page.locator("button[data-history-open]").first();
+    await history.tap();
+    await page
+      .getByText(/fixture check 曾报告退出码 1/)
+      .first()
+      .waitFor();
+    await history.tap();
+    assert.equal(await page.getByText(/fixture check 曾报告退出码 1/).count(), 0);
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?sidebar`);
+    await page.getByTestId("sidebar-row-grouped").waitFor();
+    await page.getByTestId("sidebar-row-default").waitFor();
+    assert.equal(await page.getByText(/Legacy body from the sidebar fixture/).count(), 0);
   },
 );

@@ -1,0 +1,100 @@
+import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
+import { CollapsibleTrigger } from "@/components/ui/collapsible.js";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.js";
+import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import type { conversationWorkOverview } from "./conversationWorkOverview.js";
+
+export function ConversationHistoryTrigger({
+  label,
+  overview,
+  open,
+  running,
+  testId,
+  shared,
+}: {
+  label: string;
+  overview: ReturnType<typeof conversationWorkOverview>;
+  open: boolean;
+  running: boolean;
+  testId?: string;
+  shared?: boolean;
+}) {
+  const { intl } = useLCodeIntl();
+  const actionId =
+    overview?.status === "cancelled"
+      ? "chat.history.toolCancelled"
+      : running && overview?.status === "pendingApproval"
+        ? "chat.history.toolApproval"
+        : running && (overview?.status === "running" || overview?.status === "inputStreaming")
+          ? "chat.history.toolRunning"
+          : "chat.history.toolUsed";
+  const exit =
+    overview?.reportedExit &&
+    intl.formatMessage({ id: "chat.history.reportedExit" }, overview.reportedExit);
+  const failure = overview?.status === "error" ? overview.action : overview?.failure;
+  // 诊断独立于当前操作；同一按钮负责悬停、聚焦和触屏展开，流式更新不改变行高。
+  const details = (exit || failure) && (
+    <>
+      {exit && <span>{exit}</span>}
+      {failure && (
+        <span>{intl.formatMessage({ id: "chat.history.toolFailed" }, { name: failure })}</span>
+      )}
+    </>
+  );
+  return (
+    <div className="flex w-full flex-col items-start gap-1 border-b border-border/50 pb-2">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <CollapsibleTrigger asChild>
+            <button
+              type="button"
+              data-testid={testId}
+              data-conversation-share-history-trigger={shared || undefined}
+              data-history-open={String(open)}
+              className="group/history-message inline-flex max-w-full items-center gap-2 text-left text-ui-base text-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+            >
+              <span className="shrink-0">{label}</span>
+              {overview && (
+                <span className="min-w-0 truncate text-ui-sm">
+                  {overview.status === "error"
+                    ? overview.action
+                    : intl.formatMessage({ id: actionId }, { name: overview.action })}
+                </span>
+              )}
+              {details && (
+                <>
+                  <TriangleAlertIcon
+                    aria-hidden
+                    className="size-3.5 shrink-0 text-[var(--color-warning)]"
+                  />
+                  <span className="sr-only">
+                    {intl.formatMessage({ id: "chat.history.hasWarning" })}
+                  </span>
+                </>
+              )}
+              <ChevronRightIcon
+                aria-hidden
+                className={`size-4 shrink-0 text-foreground-subtlest opacity-70 transition-transform ${open ? "rotate-90" : ""}`}
+              />
+            </button>
+          </CollapsibleTrigger>
+        </TooltipTrigger>
+        {details && !open && (
+          <TooltipContent
+            side="bottom"
+            align="start"
+            sideOffset={4}
+            className="flex-col items-start gap-0.5"
+          >
+            {details}
+          </TooltipContent>
+        )}
+      </Tooltip>
+      {details && open && (
+        <div className="flex max-w-full flex-col text-ui-sm text-foreground-subtle [overflow-wrap:anywhere]">
+          {details}
+        </div>
+      )}
+    </div>
+  );
+}

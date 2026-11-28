@@ -39,7 +39,6 @@ import { TaskWorkflowRunLines } from "@/components/workflow-run-line/TaskWorkflo
 import { useTaskInteractionAutoResolutionSnooze } from "@/hooks/useTaskInteractionAutoResolutionSnooze.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceReadOnly } from "@/store/tabStore.js";
-import { TaskExcerptLine } from "@/components/TaskExcerptLine.js";
 import { TaskTitleOverflowText } from "@/components/TaskTitleOverflowText.js";
 import { WorktreeBadge } from "@/worktree/WorktreeBadge.js";
 
@@ -449,7 +448,6 @@ function GroupedTaskRowComponent({
           ) : null}
         </span>
       </span>
-      <TaskExcerptLine task={task} />
       {workflowRunLinesNode}
     </div>
   );
