@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:net";
+import { Server } from "node:http";
 import { once } from "node:events";
 import { randomUUID, createHash } from "node:crypto";
 import { createGitAccountAuthorization } from "./gitAccountAuthorization.js";
@@ -16,6 +17,30 @@ async function callbackUri() {
 }
 const json = (data: unknown) =>
   new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } });
+test("PKCE reports a denied callback bind before exposing a browser URL", async (t) => {
+  const owner = createGitAccountAuthorization({
+    http: async () => assert.fail("no token request"),
+  });
+  t.after(() => owner.dispose());
+  let code = "EACCES";
+  t.mock.method(Server.prototype, "listen", function (this: Server) {
+    queueMicrotask(() => this.emit("error", Object.assign(new Error("fixture"), { code })));
+    return this;
+  });
+  for (code of ["EACCES", "EPERM"]) {
+    const status = await owner.command({
+      type: "start",
+      requestId: randomUUID(),
+      provider: "gitlab",
+      clientId: "fixture",
+      serverUrl: "https://code.example.invalid",
+      redirectUri: "http://127.0.0.1:3425/git-auth/callback",
+    });
+    assert.equal(status.status, "failed");
+    assert.equal(status.error, "oauth-port-denied");
+    assert.equal(status.authorizeUrl, undefined);
+  }
+});
 test("GitLab/Gitea PKCE validates state and callback, exchanges only on Host, and exposes no tokens", async (t) => {
   for (const provider of ["gitlab", "gitea"] as const) {
     const calls: { url: string; body: string }[] = [];

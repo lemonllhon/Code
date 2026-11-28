@@ -16,7 +16,7 @@ const overrides = {
   cline: { revision: reviewedRevision, version: "0.1.15" },
   commandcode: { revision: "aae4a3322dc079c41d04a2e162cb8e311a70e99e", version: "0.1.25" },
   cursor: { revision: "8fa1950be400252619de6ce38eaef6a0361b1bae", version: "0.2.50" },
-  devin: { revision: latestReviewedRevision, version: "0.1.45" },
+  devin: { revision: "cd9b6d54184170d97ebb2f8d8901c18ded144331", version: "0.1.47" },
   factory: { revision: "ec1c675f72f885f99248e64fc731be52c420146a", version: "0.1.49" },
   grok: { revision: reviewedRevision, version: "0.2.7" },
   kiro: { revision: november23Revision, version: "0.1.41" },

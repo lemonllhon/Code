@@ -109,6 +109,8 @@ const zhCN: Record<string, string> = {
     "授权令牌已返回，但无法核对登录账号，请检查用户信息权限和服务器 API。",
   "settings.gitManagement.oauth-port-in-use":
     "回调端口被占用，请取消其他授权或修改回调端口和应用中的登记地址。",
+  "settings.gitManagement.oauth-port-denied":
+    "系统拒绝监听回调端口。请检查监听权限和系统保留端口范围，或在 LCode 和 OAuth 应用中登记另一个端口。",
   "settings.gitManagement.oauth-expired": "授权已过期，请重新授权。",
   "git.workspace.error.oauth-expired": "Git 授权已过期或被撤销，请在 Git 管理中重新授权。",
   "settings.gitManagement.source.windows-credentials": "Windows 凭据管理器",

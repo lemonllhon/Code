@@ -216,6 +216,7 @@ export const gitAuthorizationStatusSchema = z
         "oauth-user-verification",
         "oauth-denied",
         "oauth-port-in-use",
+        "oauth-port-denied",
         "oauth-expired",
       ])
       .optional(),

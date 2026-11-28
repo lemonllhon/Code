@@ -7,6 +7,7 @@ const publicErrors = new Set<Failure>([
   "oauth-failed",
   "oauth-denied",
   "oauth-port-in-use",
+  "oauth-port-denied",
   "oauth-expired",
   "oauth-tls-untrusted",
   "oauth-tls-hostname",

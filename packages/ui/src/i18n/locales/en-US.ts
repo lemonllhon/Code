@@ -115,6 +115,8 @@ const enUS: Record<string, string> = {
     "A token was returned but the login identity could not be verified. Check the user-information scope and server API.",
   "settings.gitManagement.oauth-port-in-use":
     "The callback port is in use. Cancel another authorization or change the callback port in both places.",
+  "settings.gitManagement.oauth-port-denied":
+    "The system denied access to the callback port. Check port permissions and reserved ranges, or register another port in both LCode and the OAuth app.",
   "settings.gitManagement.oauth-expired": "Authorization expired. Authorize the account again.",
   "git.workspace.error.oauth-expired":
     "Git authorization expired or was revoked. Authorize the account again in Git management.",

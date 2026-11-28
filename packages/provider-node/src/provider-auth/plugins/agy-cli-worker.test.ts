@@ -225,6 +225,31 @@ test(
   },
 );
 
+test("agy MCP lists open dictionary schemas without widening closed dictionaries", async (t) => {
+  const f = await setup(t);
+  const properties = {
+    open: { type: "array", items: { type: ["object", "null"], properties: {} } },
+    closed: { type: "object", properties: {}, additionalProperties: false },
+    typed: { type: "object", additionalProperties: { type: "string" } },
+    pattern: { type: "object", patternProperties: { "^key": { type: "string" } } },
+  };
+  const response = await f.driver.fetch(
+    f.request([{ role: "user", content: "fixture-schema" }], {
+      tools: [{ name: "lookup", input_schema: { type: "object", properties } }],
+    }),
+    f.context,
+  );
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as { content: { text: string }[] };
+  const tools = JSON.parse(body.content[0]!.text);
+  const schema = tools.find((tool: { name: string }) => tool.name === "lookup").inputSchema;
+  assert.equal(schema.properties.open.items.additionalProperties, true);
+  assert.equal(schema.properties.closed.additionalProperties, false);
+  assert.deepEqual(schema.properties.typed.additionalProperties, { type: "string" });
+  assert.equal(schema.properties.pattern.additionalProperties, undefined);
+  assert.equal(schema.additionalProperties, undefined);
+});
+
 test(
   "agy sends literal slash names and restores only this ACP prompt's changes in MCP arguments",
   { timeout: 25000 },

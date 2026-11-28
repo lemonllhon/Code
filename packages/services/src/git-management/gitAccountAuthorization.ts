@@ -204,6 +204,12 @@ export function createGitAccountAuthorization(
             server.removeListener("error", reject);
             resolve();
           });
+        }).catch((error: NodeJS.ErrnoException) => {
+          // 系统保留端口和权限策略都可能拒绝监听；只有处于 bind 阶段才投影为回调端口错误。
+          if (error.code === "EACCES" || error.code === "EPERM")
+            throw new Error("oauth-port-denied");
+          if (error.code === "EADDRINUSE") throw new Error("oauth-port-in-use");
+          throw error;
         });
         server.unref();
         server.maxConnections = 4;
@@ -239,13 +245,7 @@ export function createGitAccountAuthorization(
       );
       a.timer.unref();
     } catch (error) {
-      if (a.status.status === "pending")
-        fail(
-          a,
-          (error as NodeJS.ErrnoException).code === "EADDRINUSE"
-            ? "oauth-port-in-use"
-            : gitOAuthFailure(error),
-        );
+      if (a.status.status === "pending") fail(a, gitOAuthFailure(error));
     }
   };
   return {
