@@ -112,7 +112,14 @@ test(
         await timeline.hover();
         await page.mouse.wheel(0, -100_000);
         await page.waitForFunction(() => globalThis.__timelineDepthFixture.state().loadingOlder);
-        await page.mouse.wheel(0, -100_000);
+        await page.waitForFunction(
+          () => document.querySelector("[data-v4-timeline-scroll]").scrollTop < 2,
+        );
+        // 请求发出后继续滚动，响应到达时必须保留最新视口，不能恢复到发请求的起点。
+        await page.mouse.wheel(0, 520);
+        await page.waitForFunction(
+          () => document.querySelector("[data-v4-timeline-scroll]").scrollTop > 400,
+        );
         await nextPaint(page);
         assert.deepEqual(await page.evaluate(() => globalThis.__timelineDepthFixture.state()), {
           visibleCount: 60,
@@ -139,6 +146,11 @@ test(
               element.closest("[data-v4-timeline-scroll]").getBoundingClientRect().top,
           );
         assert.ok(Math.abs(anchoredTop - anchor.top) < 2, JSON.stringify({ anchor, anchoredTop }));
+        assert.deepEqual(await page.evaluate(() => globalThis.__timelineDepthFixture.state()), {
+          visibleCount: 120,
+          requests: 1,
+          loadingOlder: false,
+        });
         await assertNoTurnOverlap(page);
         for (const expected of [180, 240, 300, 336]) {
           await page.mouse.wheel(0, -100_000);

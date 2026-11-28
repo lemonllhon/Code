@@ -5,7 +5,7 @@ import { startWorkflowProgressBrowser } from "./workflow-execution-progress-brow
 const exitDetail = /此前步骤「Main worktree regression」中，fixture check 返回退出码 1/;
 
 test(
-  "a saved excerpt is readable before READY and gives way to the original conversation",
+  "cold open shows no temporary body and paints the latest real reply at the tail",
   { timeout: 180000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
@@ -19,34 +19,54 @@ test(
         });
       });
       await page.goto(
-        `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery&reading-preview`,
+        `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery&reading-preview&reading-long`,
       );
-      await page.getByText("Indexed fixture message", { exact: true }).waitFor();
-      const bubble = page.locator('[data-v4-user-input-bubble="true"]');
-      assert.equal(
-        await bubble.getByText("Last saved question", { exact: true }).isVisible(),
-        true,
-      );
-      assert.equal(await page.getByText(/正在同步会话/).count(), 0);
-      assert.equal(await page.getByText("Saved session message", { exact: true }).count(), 0);
-      assert.equal(await page.evaluate(() => window.__ownerRecovery.commands.length), 0);
       const editor = page.getByTestId("v4-composer-input");
+      await page.waitForFunction(() => window.__readingSubscribeStarted);
       await editor.fill("Unsent draft during recovery");
       await editor.press("Enter");
       assert.equal((await editor.innerText()).trim(), "Unsent draft during recovery");
       assert.equal(await page.evaluate(() => window.__ownerRecovery.commands.length), 0);
       assert.equal(await page.evaluate(() => window.__readingOpenResults.length), 0);
-      await page.evaluate(() => window.__openReadingGate());
-      await page.getByText("Saved session message", { exact: true }).waitFor();
+      assert.equal(await page.getByTestId("reading-placeholder").count(), 0);
       assert.equal(await page.getByText("Indexed fixture message", { exact: true }).count(), 0);
+      assert.equal(await page.getByText("Last saved question", { exact: true }).count(), 0);
+      assert.equal(await page.evaluate(() => Boolean(window.__readingIndexRequested)), false);
+      await page.evaluate(() => {
+        window.__firstTimelineFrame = new Promise((resolve) => {
+          const observe = () => {
+            const timeline = document.querySelector("[data-v4-timeline-scroll]");
+            const layer = timeline?.querySelector("[data-v4-timeline-message-layer]");
+            if (!layer || getComputedStyle(layer).visibility !== "visible") {
+              requestAnimationFrame(observe);
+              return;
+            }
+            const bounds = timeline.getBoundingClientRect();
+            const text = document
+              .elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 58)
+              ?.closest("[data-v4-turn-unit]")
+              ?.getAttribute("data-turn-id");
+            const tail = Array.from(layer.querySelectorAll("p")).find(
+              (paragraph) => paragraph.textContent === "Latest reply ends here",
+            );
+            const rect = tail?.getBoundingClientRect();
+            resolve({
+              text,
+              nearBottom: timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 3,
+              tailVisible:
+                rect !== undefined && rect.top >= bounds.top && rect.bottom <= bounds.bottom,
+            });
+          };
+          requestAnimationFrame(observe);
+        });
+        window.__openReadingGate();
+      });
+      const firstFrame = await page.evaluate(() => window.__firstTimelineFrame);
+      assert.equal(firstFrame.nearBottom, true, JSON.stringify(firstFrame));
+      assert.equal(firstFrame.tailVisible, true, JSON.stringify(firstFrame));
       assert.equal((await editor.innerText()).trim(), "Unsent draft during recovery");
       await page.waitForFunction(() =>
-        window.__readingOpenResults.some(
-          (p) =>
-            p.status === "success" &&
-            Number.isFinite(p.indexed_excerpt_paint_ms) &&
-            p.indexed_excerpt_paint_ms <= p.total_ms,
-        ),
+        window.__readingOpenResults.some((p) => p.status === "success"),
       );
       assert.deepEqual(errors, []);
       await page.close();
@@ -55,30 +75,27 @@ test(
 );
 
 test(
-  "switching away discards a late index read for the previous session",
+  "switching sessions discards the previous session's late initial frame",
   { timeout: 120000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage();
     await page.addInitScript(() => {
-      window.__readingGate = new Promise(() => {});
-      window.__firstExcerptGate = new Promise((resolve) => {
-        window.__resolveFirstExcerpt = resolve;
+      window.__readingGate = new Promise((resolve) => {
+        window.__openReadingGate = resolve;
       });
     });
     await page.goto(
-      "http://127.0.0.1:" +
-        port +
-        "/test/fixtures/conversation-send.html?owner-recovery&reading-preview&reading-switch",
+      `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery&reading-preview&reading-switch`,
     );
-    await page.waitForFunction(() => window.__firstExcerptStarted);
+    await page.waitForFunction(() => window.__readingSubscribeStarted);
     await page.getByRole("button", { name: "Switch saved session" }).click();
     await page.getByText("Second session only", { exact: true }).waitFor();
     await page.evaluate(async () => {
-      window.__resolveFirstExcerpt();
+      window.__openReadingGate();
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
-    assert.equal(await page.getByText("Indexed fixture message", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("Saved session message", { exact: true }).count(), 0);
     assert.equal(await page.getByText("Second session only", { exact: true }).isVisible(), true);
   },
 );
@@ -97,15 +114,23 @@ test(
     await page.getByText("Release verification finished.", { exact: true }).waitFor();
     const history = page.locator("button[data-history-open]").first();
     assert.equal(await history.getAttribute("data-history-open"), "false");
+    const historyBox = await history.boundingBox();
+    const messageBox = await page
+      .getByText("Release verification finished.", { exact: true })
+      .boundingBox();
+    assert.ok(
+      historyBox && messageBox && Math.abs(historyBox.x - messageBox.x) < 2,
+      JSON.stringify({ historyBox, messageBox }),
+    );
     await history.click();
     const phase = page.getByRole("button", { name: "Verify release baseline", exact: true });
+    const processNote = page
+      .getByTestId("v4-row-3")
+      .getByText("Checking the baseline before the release.", { exact: true });
     await phase.click();
-    await page.getByText("Checking the baseline before the release.", { exact: true }).waitFor();
+    await processNote.waitFor();
     await phase.click();
-    assert.equal(
-      await page.getByText("Checking the baseline before the release.", { exact: true }).count(),
-      0,
-    );
+    await processNote.waitFor({ state: "hidden" });
     assert.equal(
       await page.getByText("Release verification finished.", { exact: true }).isVisible(),
       true,
@@ -149,35 +174,11 @@ test(
 );
 
 test(
-  "legacy mixed text stays out of the opening pane and sidebar rows",
+  "touch reveals historical diagnostics while sidebar rows omit stored excerpts",
   { timeout: 120000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true });
-    await page.addInitScript(() => {
-      window.__readingGate = new Promise((resolve) => {
-        window.__openReadingGate = resolve;
-      });
-    });
-    await page.goto(
-      `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery&reading-preview&legacy-excerpt`,
-    );
-    await page.waitForFunction(() => window.__readingIndexDelivered === true);
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
-    await page.getByTestId("reading-placeholder").waitFor();
-    assert.equal(await page.getByText("Indexed fixture message").count(), 0);
-    await page.evaluate(() => window.__openReadingGate());
-    await page.getByText("Saved session message", { exact: true }).waitFor();
-    await page.waitForFunction(() =>
-      window.__readingOpenResults.some((p) => p.status === "success"),
-    );
-    assert.ok(
-      await page.evaluate(() =>
-        window.__readingOpenResults.every((p) => p.indexed_excerpt_paint_ms == null),
-      ),
-    );
     await page.goto(
       `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery&reading-work`,
     );

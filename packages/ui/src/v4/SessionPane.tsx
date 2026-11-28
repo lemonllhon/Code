@@ -95,7 +95,6 @@ import type { OpenAutomationsMain } from "@/lib/taskNavigationHistory.js";
 import { WORKSPACE_FILE_DRAG_MIME } from "@/lib/workspaceFileDrag.js";
 import { buildChatSessionScrollMemoryKey } from "@/lib/chatSessionScrollMemory.js";
 import type { MessageFileLinkTarget } from "@/components/ai-elements/message.js";
-import { SessionReadingPreview } from "@/v4/SessionReadingPreview.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import type { SessionOpenTrigger } from "@/lib/sessionOpenArmsTelemetry.js";
@@ -1085,7 +1084,7 @@ export function SessionPane({
   const sessionLeaseReady = lease?.sessionId === sessionId;
   const shouldMeasureExistingSessionOpen =
     sessionLeaseReady && newlyCreatedSessionIdRef.current !== sessionId;
-  const recordReadingPreview = useSessionOpenArmsTelemetry({
+  useSessionOpenArmsTelemetry({
     sessionId,
     snapshot,
     openTiming: sessionLeaseReady ? state.openTiming : undefined,
@@ -4930,6 +4929,7 @@ export function SessionPane({
   // 滚动恢复必须使用与 sessionId 匹配的 lease projection。切换 session 的 render 与
   // passive effect 不在同一时刻，旧 lease 的 rows 若提前交给 timeline，会让新记忆按旧
   // 内容高度 clamp，后续目标 rows 到达时也无法区分这次临时落点。
+  // 冷打开只等正式行，避免索引摘录占据正文后被尾窗替换，造成可见跳动。
   const timelineSnapshot =
     !isDraft && (lease === null || sessionLeaseReady) && snapshot?.sessionId === sessionId
       ? snapshot
@@ -6154,15 +6154,6 @@ export function SessionPane({
                   <div data-testid={TID_CHAT_EMPTY} className="w-full">
                     <ConversationDraftEmptyState />
                   </div>
-                ) : sessionId && !timelineSnapshot && !readOnly && !selectionSideChat ? (
-                  <SessionReadingPreview
-                    onExcerptMounted={recordReadingPreview}
-                    remoteSessionId={remoteSessionId}
-                    key={JSON.stringify([workspaceKey, remoteSessionId, sessionId])}
-                    sessionId={sessionId}
-                    workspacePath={workspacePath}
-                    workspaceIdentity={workspaceIdentity}
-                  />
                 ) : null
               }
               centerEmptyStateWithDock={isDraft && !showingWorktreePreparation}
