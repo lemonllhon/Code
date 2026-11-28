@@ -44,7 +44,9 @@ test("structured hints restore only after current real user and survive no new u
     .discovery!.search({ query: "automation" }).hint;
   f.state.turnRequestState.entries = [
     ...f.state.turnRequestState.entries,
-    createRuntimeToolResultEntry("discover", "ToolSearch", "display", false, hint),
+    createRuntimeToolResultEntry("discover", "ToolSearch", "display", false, {
+      capabilityDiscovery: hint,
+    }),
   ];
   assert.ok(
     projectTurnCapabilities(f.runtime, f.state, f.registry.toContracts()).some(

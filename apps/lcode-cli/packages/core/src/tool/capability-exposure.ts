@@ -17,6 +17,7 @@ import {
   CAPABILITY_TOOL_GROUPS,
   PRESELECT_QUERY_MAX_CHARACTERS,
   capabilityGroupOf,
+  discoveryActionTerms,
   preselectCapabilityGroups,
 } from "./capability-groups.js";
 export type CapabilityAdmissionFailure = "not_exposed" | "not_registered" | "stale_registration";
@@ -156,38 +157,43 @@ export class CapabilityExposure {
             throw new Error("Capability catalog changed; search again in the next request.");
           const input = ToolSearchInputSchema.parse(raw);
           const normalized = input.query.toLowerCase();
-          const words = normalized.split(/\s+/u).filter(Boolean);
+          const words = [...new Set(normalized.split(/\s+/u).filter(Boolean))];
+          const groupTerms = [
+            ...(words.length > 1 ? words : []),
+            ...discoveryActionTerms(normalized),
+          ];
           // limit 是期望条数；在此限制命中集，让超额请求仍可继续，也约束后续 MCP 展开。
           const limit = Math.min(input.limit ?? TOOL_SEARCH_DEFAULT_LIMIT, TOOL_SEARCH_MAX_LIMIT);
           const hits = records
             .filter((record) => record.group && record.entry)
             .map((record) => {
               const name = record.tool.name.toLowerCase();
-              const score =
-                normalized === name
-                  ? 100
-                  : (record.group !== "mcp" &&
-                        CAPABILITY_TOOL_GROUPS[record.group!].terms.test(input.query)) ||
-                      normalized === record.group
-                    ? 50
-                    : words.reduce(
-                        (sum, word) =>
-                          sum +
-                          (name.includes(word)
-                            ? 10
-                            : [
-                                  record.tool.description,
-                                  record.entry?.metadata.mcpPresentation?.serverName,
-                                  record.entry?.metadata.mcpPresentation?.toolName,
-                                ].some((value) => value?.toLowerCase().includes(word))
-                              ? 1
-                              : 0),
-                        0,
-                      );
-              return { ...record, score };
+              const group = record.group!;
+              const groupMatch =
+                normalized === group ||
+                (group !== "mcp" && CAPABILITY_TOOL_GROUPS[group].terms.test(input.query));
+              // 组名曾覆盖动作词，使 resume workflow 在 limit=1 时总先显示创建。
+              // 单独查询组时保留目录顺序，含动作时再比较名称及说明匹配。
+              const terms = groupMatch && group !== "mcp" ? groupTerms : words;
+              const description = [
+                record.tool.description,
+                record.entry?.metadata.mcpPresentation?.serverName,
+                record.entry?.metadata.mcpPresentation?.toolName,
+              ].map((value) => value?.toLowerCase());
+              const score = terms.reduce(
+                (sum, word) =>
+                  sum +
+                  (name.includes(word)
+                    ? 10
+                    : description.some((value) => value?.includes(word))
+                      ? 1
+                      : 0),
+                0,
+              );
+              return { ...record, rank: normalized === name ? 2 : groupMatch ? 1 : 0, score };
             })
-            .filter((hit) => hit.score > 0)
-            .sort((a, b) => b.score - a.score)
+            .filter((hit) => hit.rank > 0 || hit.score > 0)
+            .sort((a, b) => b.rank - a.rank || b.score - a.score)
             .slice(0, limit);
           // 固定内置组保持整组展开；MCP 只展开有界命中，避免一个结果加载整服 schema。
           const matchedGroups = new Set(

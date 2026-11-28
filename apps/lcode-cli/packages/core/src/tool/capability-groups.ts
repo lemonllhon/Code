@@ -4,6 +4,24 @@ export type CapabilityGroup = ToolSearchOutput["matches"][number]["group"];
 type BuiltinCapabilityGroup = Exclude<CapabilityGroup, "mcp">;
 export const PRESELECT_QUERY_MAX_CHARACTERS = 8_192;
 
+// 只用于已命中内置组时的本地排序，不增加发送给模型的工具定义。
+const DISCOVERY_ACTIONS = [
+  ["resume", /恢复|续跑|继续/],
+  ["create", /创建|新建/],
+  ["amend", /修改|修订/],
+  ["saved", /已保存/],
+  ["save", /保存/],
+  ["list", /列出|列表/],
+  ["get", /查看|详情/],
+  ["resolve", /回答|解决/],
+  ["enter", /进入|开启/],
+  ["exit", /退出|离开/],
+] as const;
+
+export function discoveryActionTerms(query: string): string[] {
+  return DISCOVERY_ACTIONS.filter(([, pattern]) => pattern.test(query)).map(([term]) => term);
+}
+
 /** Explicitly bounded catalog: foundational, memory/history and unknown tools stay eligible. */
 export const CAPABILITY_TOOL_GROUPS = {
   workflow: {
@@ -43,7 +61,8 @@ export const CAPABILITY_TOOL_GROUPS = {
   },
   repl: {
     names: ["mcp__node_repl__js"],
-    terms: /repl|javascript|\bjs\b|browser|calculat|spreadsheet|浏览器|计算|统计|绘图|电子表格/iu,
+    terms:
+      /\brepl\b|javascript|\bjs\b|browser|calculat|spreadsheet|浏览器|计算|统计|绘图|电子表格/iu,
   },
 } as const satisfies Record<BuiltinCapabilityGroup, { names: readonly string[]; terms: RegExp }>;
 
@@ -67,13 +86,18 @@ export function preselectCapabilityGroups(
   contextTools: readonly string[],
 ): Set<CapabilityGroup> {
   const text = query.slice(0, PRESELECT_QUERY_MAX_CHARACTERS);
-  const normalized = text.toLowerCase();
+  // 文件名和更长的标识符曾把 AGENTS.md、AgentFactory 等普通代码阅读误判为协作意图；
+  // 此处只选首发能力。URL 和视频后缀仍从原文识别，显式 ToolSearch 仍可检索全部目录。
+  const intent = text.replace(/\b[\w-]+(?:\.[\w-]+)+/gu, " ");
+  const names = new Set(intent.toLowerCase().match(/[a-z0-9_-]+/gu));
   const selected = new Set<CapabilityGroup>();
+  if (/https?:\/\//iu.test(text)) selected.add("web");
+  if (/\.(?:mp4|mov|webm|mkv)\b/iu.test(text)) selected.add("video");
   for (const group of groups) {
     const definition = CAPABILITY_TOOL_GROUPS[group];
     if (
-      definition.terms.test(text) ||
-      definition.names.some((name) => normalized.includes(name.toLowerCase()))
+      definition.terms.test(intent) ||
+      definition.names.some((name) => names.has(name.toLowerCase()))
     )
       selected.add(group);
   }

@@ -115,6 +115,32 @@ test("contextual intent preselects specialists without an explicit load request"
   }
 });
 
+test("filenames, identifiers and ordinary verbs do not expand unrelated schemas for the turn", () => {
+  const f = fixture();
+  for (const query of [
+    "Read AGENTS.md",
+    "请查看 docs/DESIGN.md",
+    "Replace a word and reply briefly",
+    "Read AgentFactory and replace its default",
+  ]) {
+    const exposure = new CapabilityExposure(f.registry);
+    for (const prompt of [query, "continue"]) {
+      const snapshot = exposure.project(f.tools, prompt, "grouped");
+      assert.deepEqual(
+        snapshot.tools.map((tool) => tool.name),
+        [...BASE, ...MEMORY],
+        query,
+      );
+    }
+  }
+  const explicit = new CapabilityExposure(f.registry).project(
+    f.tools,
+    "请用Agent核对 AGENTS.md，并制定计划",
+    "grouped",
+  );
+  for (const tool of [...COLLABORATION, ...PLANNING]) assert.equal(explicit.admit(tool), undefined);
+});
+
 test("search result limit does not truncate the ten-tool workflow restore hint", () => {
   const f = fixture([...BASE, ...MEMORY, ...WORKFLOW]);
   const initial = new CapabilityExposure(f.registry).project(f.tools, "inspect", "grouped");
@@ -134,6 +160,27 @@ test("search result limit does not truncate the ten-tool workflow restore hint",
     assert.equal(next.admit(name), undefined);
   assert.equal(next.admit("ResumeWorkflowRun"), "not_exposed");
   assert.equal(initial.admit("GetWorkflowRun"), "not_exposed");
+});
+
+test("a workflow operation outranks other matches from the same group before limiting results", () => {
+  const f = fixture([...BASE, ...WORKFLOW]);
+  const initial = new CapabilityExposure(f.registry).project(f.tools, "inspect", "grouped");
+  for (const [query, name] of [
+    ["workflow", "CreateWorkflow"],
+    ["resume workflow", "ResumeWorkflowRun"],
+    ["list saved workflows", "ListSavedWorkflows"],
+    ["恢复工作流", "ResumeWorkflowRun"],
+    ["列出已保存的工作流", "ListSavedWorkflows"],
+  ] as const) {
+    const { output, hint } = initial.discovery!.search({ query, limit: 1 });
+    assert.equal(output.matches[0]?.name, name);
+    assert.equal(hint.references.length, WORKFLOW.length);
+    assert.equal(initial.admit(name), "not_exposed");
+  }
+  const plans = fixture([...BASE, ...PLANNING]);
+  const search = new CapabilityExposure(plans.registry).project(plans.tools, "inspect", "grouped")
+    .discovery!.search;
+  assert.equal(search({ query: "退出计划模式", limit: 1 }).output.matches[0]?.name, "ExitPlanMode");
 });
 
 test("each new specialist is discoverable, committed only for the next boundary, and resets in a fresh turn", () => {
