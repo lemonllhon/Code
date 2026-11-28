@@ -7,6 +7,7 @@ import {
 } from "@lcode/shared/lcode-protocol-v4";
 import { getWireSnapshot, measureWireSnapshotBytes } from "./conversation-topic-queries.js";
 import { type ConversationTopicState } from "./conversation-topic-state.js";
+import { conversationJsonByteLength } from "./conversation-topic-workflow-bytes.js";
 import {
   ProjectionPayloadTooLargeError,
   PROJECTION_TERMINAL_RESERVE_BYTES,
@@ -19,9 +20,11 @@ export function ingest(
     ConversationTopicState,
     | "floorSeq"
     | "log"
+    | "logBytes"
     | "logEpoch"
     | "projection"
     | "retention"
+    | "retentionMaxBytes"
     | "subscriberBufferMaxBytes"
     | "subscriberBufferMaxOps"
     | "subscriptions"
@@ -53,11 +56,20 @@ export function ingest(
     if (deltas === null) throw new ProjectionPayloadTooLargeError(candidateBytes);
     state.wireSnapshotBytesUpperBound = candidateBytes;
   }
-  state.log.push({ seq: event.sequenceNumber, deltas });
-  while (state.log.length > state.retention) {
-    const evicted = state.log.shift();
-    if (evicted) state.floorSeq = evicted.seq;
+  // 整行更新可能反复携带大正文。只限制条数会让旧回放比当前完整投影大得多。
+  const bytes = conversationJsonByteLength(deltas);
+  state.log.push({ seq: event.sequenceNumber, deltas, bytes });
+  state.logBytes += bytes;
+  let evictCount = 0;
+  while (
+    evictCount < state.log.length &&
+    (state.log.length - evictCount > state.retention || state.logBytes > state.retentionMaxBytes)
+  ) {
+    const evicted = state.log[evictCount++]!;
+    state.logBytes -= evicted.bytes;
+    state.floorSeq = evicted.seq;
   }
+  if (evictCount > 0) state.log.splice(0, evictCount);
   if (deltas.length === 0) return;
   for (const subscription of state.subscriptions.values()) {
     if (subscription.resyncRequired) continue;

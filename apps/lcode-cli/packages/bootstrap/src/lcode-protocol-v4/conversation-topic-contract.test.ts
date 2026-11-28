@@ -58,6 +58,31 @@ test("publisher preserves every public callable arity", () => {
 });
 
 for (const deliveryProfile of ["continuous", "replayable"] as const) {
+  test(`${deliveryProfile}: replay byte eviction preserves live delivery and exact resume boundary`, () => {
+    const publisher = new ConversationTopicPublisher("session-one", "epoch-one", {
+      retentionMaxBytes: 256,
+    });
+    const initial = publisher.subscribe({ connectionId: "live", deliveryProfile });
+    publisher.ingest(title(1, "first"));
+    const held = publisher.reserveFlush(initial.ack.subscriptionId);
+    assert.ok(held);
+    publisher.ingest(title(2, "界".repeat(220)));
+    publisher.ingest(title(3, "third"));
+    assert.equal(held.commit(), true);
+    assert.equal(publisher.flush(initial.ack.subscriptionId)?.toSeq, 3);
+    const subscribeAt = (seq: number) =>
+      publisher.subscribe({
+        connectionId: "returning",
+        deliveryProfile,
+        base: { logEpoch: "epoch-one", seq },
+      });
+    assert.equal(subscribeAt(1).ack.mode, "snapshot");
+    assert.equal(subscribeAt(2).ack.mode, "resume");
+    publisher.rehydrate([title(1, "rebuilt")]);
+    publisher.ingest(title(2, "next"));
+    assert.equal(subscribeAt(1).ack.mode, "resume");
+  });
+
   test(`${deliveryProfile}: aligned resume reserves an initial frame and supports rollback`, () => {
     const publisher = new ConversationTopicPublisher("session-one", "epoch-one");
     publisher.ingest(title(1));

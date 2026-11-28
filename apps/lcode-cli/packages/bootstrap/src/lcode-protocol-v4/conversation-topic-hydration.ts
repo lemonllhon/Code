@@ -58,10 +58,12 @@ export function rehydrate(
     ConversationTopicState,
     | "floorSeq"
     | "log"
+    | "logBytes"
     | "logEpoch"
     | "now"
     | "projection"
     | "retention"
+    | "retentionMaxBytes"
     | "sessionId"
     | "subscriberBufferMaxBytes"
     | "subscriberBufferMaxOps"
@@ -79,6 +81,7 @@ export function rehydrate(
   const candidateOptions = {
     now: state.now,
     retention: state.retention,
+    retentionMaxBytes: state.retentionMaxBytes,
     subscriberBufferMaxOps: state.subscriberBufferMaxOps,
     subscriberBufferMaxBytes: state.subscriberBufferMaxBytes,
     workflowOwnerUnavailable: blockers.workflowOwnerUnavailable,
@@ -109,10 +112,12 @@ export function rehydrate(
     // 定点撤销。rehydrate 本来就要求所有现有订阅 resync，因此在当前 seq 建立 snapshot
     // recovery boundary；此后新事件仍从该水位正常 resume，不改变 replayable 恢复语义。
     state.log.splice(0, state.log.length);
+    state.logBytes = 0;
     state.floorSeq = candidate.projection.getSnapshot().seq;
   } else {
     // strict fallback 没有延迟 materialization，完整保留原有 retained-log 恢复语义。
     state.log.splice(0, state.log.length, ...candidate.log);
+    state.logBytes = candidate.logBytes;
     state.floorSeq = candidate.floorSeq;
   }
   state.wireSnapshotBytesUpperBound = candidate.wireSnapshotBytesUpperBound;

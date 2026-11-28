@@ -15,6 +15,7 @@ import { nonNegativeHardBound } from "./conversation-topic-buffer.js";
 export interface LogEntry {
   seq: number;
   deltas: ConversationDelta[];
+  bytes: number;
 }
 
 export interface Subscription {
@@ -61,6 +62,8 @@ export interface ConversationTopicPublisherOptions {
   now?: () => number;
   /** 事件保留窗（条），默认 PROTOCOL_V4_LIMITS.eventRetentionPerSession。 */
   retention?: number;
+  /** 回放窗口的 UTF-8 delta 字节预算；在线发送独立结算。 */
+  retentionMaxBytes?: number;
   /** 每订阅者 coalesce 后 op 上限；主要用于协议配置与边界测试。 */
   subscriberBufferMaxOps?: number;
   /** 每订阅者 logical deltas payload 的 UTF-8 byte 上限。 */
@@ -87,6 +90,8 @@ export interface ConversationTopicState {
   projection: ProductProjection;
   readonly now: () => number;
   readonly retention: number;
+  readonly retentionMaxBytes: number;
+  logBytes: number;
   readonly subscriberBufferMaxOps: number;
   readonly subscriberBufferMaxBytes: number;
   /** 有界日志：seq 升序；resume 只在 (floorSeq, currentSeq] 内合法。 */
@@ -113,6 +118,12 @@ export function createConversationTopicState(
     projection: new ProductProjection(sessionId, logEpoch, options),
     now: options.now ?? Date.now,
     retention: options.retention ?? PROTOCOL_V4_LIMITS.eventRetentionPerSession,
+    retentionMaxBytes: nonNegativeHardBound(
+      options.retentionMaxBytes,
+      PROTOCOL_V4_LIMITS.logicalFrameAssemblyMaxBytes,
+      "retentionMaxBytes",
+    ),
+    logBytes: 0,
     subscriberBufferMaxOps: nonNegativeHardBound(
       options.subscriberBufferMaxOps,
       PROTOCOL_V4_LIMITS.subscriberBufferMaxOps,
