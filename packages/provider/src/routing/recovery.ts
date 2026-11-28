@@ -190,6 +190,29 @@ export class RoutingRecovery {
     }
     this.cancel(permit);
   }
+  /**
+   * 原本地 owner 已被确认退出，无法补写探测结果。只退休恢复许可，保留原冷却时间；
+   * 上游是否结束及用量均未知，不能走 finish、rollback 或成功恢复。
+   */
+  retireExitedProbe(permit: RoutingRecoveryPermit): boolean {
+    if (!permit.dispatched || permit.closed) return false;
+    let retired = false;
+    for (const key of permit.probes) {
+      const entry = this.matches(permit, key);
+      if (!entry) continue;
+      this.state[key] = {
+        phase: "cooling",
+        revision: entry.revision + 1,
+        retryAt: entry.retryAt,
+      };
+      retired = true;
+    }
+    if (retired) {
+      permit.closed = true;
+      this.permits.delete(permit.token);
+    }
+    return retired;
+  }
   /** 证明内容由原 adapter 解释；恢复只改变冷却版本，绝不退款或清除额度借记。 */
   recoveryHint(key: string): string | undefined {
     const entry = this.get(key);

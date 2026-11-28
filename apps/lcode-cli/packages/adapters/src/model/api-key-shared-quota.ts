@@ -5,6 +5,7 @@ import {
   sharedNeedsProbe,
 } from "./api-key-shared-quota-probes.js";
 import { ApiKeyProviderGate } from "./api-key-provider-gate.js";
+import { ApiKeySharedRecoveryOwner } from "./api-key-shared-recovery-owner.js";
 import { sharedQuotaView, withProviderRecovery } from "./api-key-shared-diagnostics.js";
 import { assertSharedWindow } from "./api-key-shared-quota-admission.js";
 import { compactSharedQuota } from "./api-key-shared-quota-compaction.js";
@@ -51,7 +52,7 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
   private readonly root: string;
   private readonly now: () => number;
   private readonly capacity: number;
-  private readonly clientId: string;
+  private readonly owner: ApiKeySharedRecoveryOwner;
   private readonly providerGate: ApiKeyProviderGate;
   constructor(
     directory: string,
@@ -60,17 +61,17 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
     this.root = resolve(directory);
     this.now = options.now ?? Date.now;
     this.capacity = options.maxLeases ?? DEFAULT_CAPACITY;
-    this.clientId = options.clientId ?? randomUUID();
+    this.owner = new ApiKeySharedRecoveryOwner(options.clientId);
     this.providerGate = new ApiKeyProviderGate(
       this.root,
-      this.clientId,
+      this.owner,
       this.now,
       options.lockMaxWaitMs,
     );
   }
   private async transaction<T>(
     poolKey: string,
-    operation: (state: SharedQuotaState) => T,
+    operation: (state: SharedQuotaState) => T | Promise<T>,
     write = true,
   ): Promise<T> {
     if (!/^[a-f0-9]{64}$/u.test(poolKey)) throw new RoutingError("owner-stale");
@@ -93,7 +94,7 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
           expireUnsent(state, this.now());
           compactSharedQuota(state, this.now());
           sharedRecovery(state).compact();
-          const result = operation(state);
+          const result = await operation(state);
           if (write) {
             const encoded = JSON.stringify(state);
             if (Buffer.byteLength(encoded) > MAX_FILE_BYTES)
@@ -129,10 +130,10 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
     ]);
     return this.providerGate
       .reserve(parsed, () =>
-        this.transaction(poolKey, (state) => {
+        this.transaction(poolKey, async (state) => {
           const existing = state.leases[leaseId];
           if (existing) {
-            if (existing.clientId !== this.clientId || existing.fingerprint !== fingerprint)
+            if (existing.clientId !== this.owner.clientId || existing.fingerprint !== fingerprint)
               throw new RoutingError("attempt-conflict");
             if (existing.state === "expired") throw new RoutingError("attempt-expired");
             return {
@@ -195,11 +196,14 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
           )
             throw new RoutingError("reserve-unverifiable");
           // 跨进程也按真实租约动态记账；不能让旧 maxInFlight 再次把本地并发转换为模型重试。
-          const recoveryPermit = sharedRecovery(state).reserve(
-            ["pool", `key:${keyIdentity}`, `model:${hash([keyIdentity, parsed.request.modelKey])}`],
-            leaseId,
-            this.now(),
-          );
+          const keys = [
+            "pool",
+            `key:${keyIdentity}`,
+            `model:${hash([keyIdentity, parsed.request.modelKey])}`,
+          ];
+          const recovery = sharedRecovery(state);
+          await this.owner.retireExited(recovery, state.recovery, state.leases, keys);
+          const recoveryPermit = recovery.reserve(keys, leaseId, this.now());
           if (Object.keys(state.recovery).length > DEFAULT_CAPACITY)
             throw new RoutingError("quota-owner-capacity");
           const sequence = ++state.sequence,
@@ -207,7 +211,7 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
             expiresAt = parsed.request.createdAt + RESERVATION_TTL_MS;
           state.leases[leaseId] = {
             recoveryPermit,
-            clientId: this.clientId,
+            clientId: this.owner.clientId,
             fingerprint,
             fence,
             sequence,
@@ -236,7 +240,7 @@ export class FileSharedQuotaCoordinator implements SharedQuotaCoordinator {
         !lease ||
         lease.fence !== handle.fence ||
         lease.sequence !== handle.sequence ||
-        lease.clientId !== this.clientId
+        lease.clientId !== this.owner.clientId
       )
         throw new RoutingError("owner-stale");
       return change(lease, state);

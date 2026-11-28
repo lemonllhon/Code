@@ -53,25 +53,118 @@ test(
       { outcome: "failed", statusCode: 429, retryAfterMs: 0, rateLimitScope: "shared" },
     );
     await owner.finish(initial);
-    const worker = fileURLToPath(new URL("./api-key-shared-quota.fixture.ts", import.meta.url));
-    const run = promisify(execFile);
     const results = await Promise.all(
-      ["probe-a", "probe-b"].map(async (id) => {
-        const value = input(id);
-        value.request.tokens.total = 10;
-        const result = await run(
-          process.execPath,
-          ["--import", "tsx", worker, path, "dispatch", JSON.stringify(value)],
-          { windowsHide: true, timeout: 15000 },
-        );
-        return JSON.parse(result.stdout) as { ok: boolean; code?: string };
-      }),
+      ["probe-a", "probe-b"].map((id) => startRecoveryProbe(t, path, id)),
     );
-    assert.equal(results.filter((result) => result.ok).length, 1);
-    assert.equal(results.find((result) => !result.ok)!.code, "route-cooling");
+    assert.equal(results.filter(({ result }) => result.ok).length, 1);
+    assert.equal(results.find(({ result }) => !result.ok)!.result.code, "route-cooling");
     assert.equal((await owner.inspect("fixture", "team")).recovery[0]!.phase, "probing");
   },
 );
+
+test(
+  "an exited process releases provider and model recovery probes without refunding usage",
+  { timeout: 20000 },
+  async (t) => {
+    const path = await directory(t);
+    const owner = new FileSharedQuotaCoordinator(path);
+    const failed = input("failed", { keyId: "same-key" });
+    failed.request.tokens.total = 10;
+    const initial = await owner.reserve(failed);
+    await owner.dispatch(initial);
+    await owner.usage(initial, {}, undefined, { statusCode: 429, retryAfterMs: 0 });
+    await owner.usage(initial, {}, undefined, {
+      statusCode: 503,
+      rateLimitScope: "model",
+      retryAfterMs: 0,
+    });
+    await owner.finish(initial);
+    const { child, result, value } = await startRecoveryProbe(t, path, "orphan", "same-key");
+    assert.ok(result.ok && result.handle);
+    const other = new FileSharedQuotaCoordinator(path);
+    const request = (id: string) => ({
+      ...value,
+      request: { ...value.request, attemptId: id, createdAt: Date.now() },
+    });
+    await assert.rejects(other.reserve(request("while-alive")), /route-cooling/);
+    const exited = once(child, "exit");
+    child.kill("SIGKILL");
+    await exited;
+    const before = await other.inspect("fixture", "team");
+    assert.deepEqual(
+      before.recovery.map(({ phase }) => phase),
+      ["probing", "probing"],
+    );
+    assert.equal(before.resources[0]!.available, 80);
+    const attempts = await Promise.allSettled([
+      other.reserve(request("replacement")),
+      owner.reserve(request("competitor")),
+    ]);
+    const winners = attempts.filter((attempt) => attempt.status === "fulfilled");
+    assert.equal(winners.length, 1);
+    const rejected = attempts.find((attempt) => attempt.status === "rejected")!;
+    assert.match(String(rejected.reason), /route-cooling/);
+    const [winner] = winners;
+    assert.ok(winner);
+    const winnerOwner = attempts[0] === winner ? other : owner;
+    assert.equal(await winnerOwner.dispatch(winner.value), true);
+    assert.equal(await winnerOwner.dispatch(winner.value), false);
+    await winnerOwner.usage(winner.value, {}, { total: 4 }, { outcome: "success" });
+    await winnerOwner.finish(winner.value);
+    await assert.rejects(other.reserve(value), /attempt-conflict/);
+    await assert.rejects(other.finish(result.handle), /owner-stale/);
+    const after = await other.inspect("fixture", "team");
+    assert.equal(after.inFlight, 1, "original dispatch outcome remains unknown");
+    assert.equal(after.resources[0]!.available, 76);
+    assert.ok(after.recovery.every(({ phase }) => phase === "healthy"));
+    await other.cancel(await other.reserve(request("next-normal-attempt")));
+  },
+);
+
+test(
+  "a persisted probe from a legacy client without process identity stays blocked",
+  { timeout: 20000 },
+  async (t) => {
+    const path = await directory(t);
+    const owner = new FileSharedQuotaCoordinator(path);
+    const initial = await owner.reserve(input("failed"));
+    await owner.dispatch(initial);
+    await owner.usage(initial, {}, undefined, { statusCode: 429, retryAfterMs: 0 });
+    await owner.finish(initial);
+    const { child, result } = await startRecoveryProbe(t, path, "legacy");
+    assert.ok(result.ok && result.handle?.provider);
+    const exited = once(child, "exit");
+    child.kill("SIGKILL");
+    await exited;
+    const { poolKey, leaseId } = result.handle.provider;
+    const file = join(path, poolKey + ".provider.json");
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    saved.leases[leaseId].clientId = "2dcafc82-25cf-4875-a487-bf16ecaf48ed";
+    await writeFile(file, JSON.stringify(saved));
+    await assert.rejects(owner.reserve(input("blocked")), /route-cooling/);
+  },
+);
+
+async function startRecoveryProbe(t: TestContext, path: string, id: string, keyId = id) {
+  const worker = fileURLToPath(new URL("./api-key-shared-quota.fixture.ts", import.meta.url));
+  const value = input(id, { keyId });
+  value.request.tokens.total = 10;
+  const child = spawn(
+    process.execPath,
+    ["--import", "tsx", worker, path, "hold", JSON.stringify(value)],
+    { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  t.after(() => {
+    child.kill();
+  });
+  const [data] = await once(child.stdout, "data");
+  const result = JSON.parse(String(data)) as {
+    ok: boolean;
+    code?: string;
+    handle?: Awaited<ReturnType<FileSharedQuotaCoordinator["reserve"]>>;
+  };
+  return { child, result, value };
+}
 
 test("valid long Key identities and internally scoped window IDs remain supported without storing the Key identity", async (t) => {
   const path = await directory(t),

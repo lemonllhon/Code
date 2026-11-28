@@ -9,6 +9,7 @@ import { RoutingScheduler } from "./scheduler.js";
  * adapter 可在 fail 中提供有界恢复证明基线；更新的权威事实才能用 recoveryHint/recover 提前解除对应冷却。
  * recover 按证明和版本 CAS，拒绝迟到故障；不改变 ledger 或未知消费，混合故障使证明失效。
  * 已确认物理结束的取消退回 cooling 并保留未知借记；unknown/未结束仍阻断，不按 TTL 清除。
+ * 同机文件 adapter 证实原进程实例退出时可退休健康探测；不确认上游终态、不改额度、不重放旧 attempt。
  * SharedQuotaCoordinator.finish 传递 cancelled/unknown 物理结果，错误返回安全 recoveryState。
  * 十万 Key 的原 adapter 在 outsideTicket 内迭代 prepareIndexed，每片段后让出 IO；
  * 重新获得 admission 后检查 indexReady，再同步 reserveIndexed。取消只撤销当前等待者。

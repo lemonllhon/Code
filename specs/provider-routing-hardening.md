@@ -2,6 +2,35 @@
 
 2026-10-16，基线 d8b440dc。承接审计，先 spec、失败测试，再实现和实测。本规格优先于旧规格的 legacy 与隐藏高级配置兼容承诺。
 
+## 2026-11-28：API Key 进程退出后恢复路由
+
+- `FileSharedQuotaCoordinator` 与 `ApiKeyProviderGate` 仍是同机文件 owner。新预留的 `clientId` 携带版本化的同机进程实例身份和独立实例 ID，保留原文件字段形状和 fence/sequence 校验。旧客户端仍可读取这些记录。旧记录的 `clientId` 不含进程证据，无法自动退休。跨主机或无法验证实例时继续拒绝。
+- 新 attempt 准入时，原 owner 只检查当前请求涉及的 provider、pool、Key 和模型恢复许可。确认旧许可所属进程实例已退出后，在原文件锁内退休该许可及其仍匹配的恢复代次，保留原退避截止时间，再由原准入规则竞争唯一新 probe。不得依据租约超时、快照重连或取消发起来推断退出。只读诊断不执行恢复。
+- 进程退出证明仅用于退休健康探测的本地许可。上游是否完成、消费多少仍然未知。保留池内原派发记录、借记、额度探测和未知结果，并沿用原 quota admission。新 POST 使用新的 attempt，旧句柄不能派发或更新新恢复代次。
+
+```mermaid
+sequenceDiagram
+  participant N as 新 Runner
+  participant G as 原 provider gate
+  participant Q as 原 pool owner
+  participant P as 本机进程实例查询
+  N->>G: reserve 新 attempt
+  G->>P: 验证旧探测 owner
+  alt 已确认退出
+    G->>G: 退休匹配的旧恢复许可
+    G->>Q: 准入（保留额度与借记）
+    Q->>P: 验证相关池内旧探测 owner
+    Q-->>N: 通过原规则分配唯一新探测
+  else 仍存活或无法验证
+    G-->>N: 保留原拒绝和恢复状态
+  end
+  Note over N,Q: 桌面 continuous 与手机 replayable 仍由同一 Runner 投影结果，重连不发 POST。
+```
+
+验收涵盖真实子进程在途时阻断其它请求、强制退出后 provider 与 pool 恢复、未知借记保留、旧 attempt 和句柄不能重用、竞争者仅一个通过，以及旧记录缺少进程证据时继续阻断。
+
+Windows 验证中，修复前子进程退出后两个竞争请求均被阻断。修复后 `pnpm test:provider-routing` 通过 1952 项，跳过 1 项。根与 CLI 的 typecheck、lint 和架构检查通过。进程退出回归使用真实子进程与隔离额度目录，未在 macOS 或 Linux 实机运行。
+
 ## 2026-10-26：动态在途请求与回收
 
 本节替代下文历史记录中的固定并发上限和容量等待规则。OAuth、API Key 与共享文件 owner 不再按连接固定限制 1/2 个请求，也不根据旧 `maxInFlightPerCandidate` / `maxInFlight` 字段拒绝新请求。旧字段只兼容读取，不影响准入或评分；新 API 预留不发送并发上限。真实额度、供应商 429/Retry-After、恢复探测和 owner 记录总容量仍按原事实处理。
@@ -107,7 +136,7 @@ sequenceDiagram
 ### 规则与所有者
 
 - `RoutingRecovery` 仍是健康恢复的唯一所有者。已派发探测被取消时，只有 transport 确认物理结束后才回到 cooling，经过原失败退避后允许一次全新的探测。取消不是恢复成功；不能重放原 attempt，不能退款、补满或清空未知消费。
-- physical end 未确认的取消、没有归一结果的 unknown、丢失 dispatch 回执继续保持 probing/uncertain。release、超时、进程退出、换会话、重连均不构成物理结束证明。
+- physical end 未确认的取消、没有归一结果的 unknown、丢失 dispatch 回执继续保持 probing/uncertain。release、超时、进程退出、换会话、重连均不构成物理结束证明。已确认 API Key 进程实例退出时，按上文规则退休其本地恢复许可。
 - 旧版本保存的 `uncertain + physicalEnded + outcome=cancelled` 是可验证的已结束取消。下一次 reserve 可原子退休该 probe 并创建新代次；不删除账本、不重建额度、不放行其它未知记录。读取诊断不得改变代次或存储。
 - `ApiKeySharedQuotaClient` 将 transport 的 cancelled/unknown 物理结果沿原 finish 端口交给 provider gate 和 pool owner；成功和失败仍通过原 usage 端口归一，避免物理失败先到而关闭晚到 status/scope 的写权限。consumer 提前结束且没有归一结果时，原租约 release 补 cancelled，仍等待物理结束。取消完成失败不能伪造 physical end。finish 幂等，不因重复回调延长冷却。
 - bootstrap → `AiSdkModelAdapter` → `AiSdkModelExecution` 完整传递 `routingQuotaDirectory`。同一数据目录的不同会话/进程共享原文件 owner，独立 Key 的额度身份保持原规则。显式没有目录的 SDK 用法仍允许进程内模式。

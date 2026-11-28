@@ -11,6 +11,7 @@ import {
   type SharedQuotaFeedback,
 } from "@lcode/provider";
 import { sharedQuotaStateSchema } from "./api-key-shared-quota-state.js";
+import type { ApiKeySharedRecoveryOwner } from "./api-key-shared-recovery-owner.js";
 const CAPACITY = 4096,
   MAX_FILE_BYTES = 8 * 1024 * 1024,
   RESERVATION_TTL_MS = 30000,
@@ -37,7 +38,7 @@ type State = z.infer<typeof schema>;
 export class ApiKeyProviderGate {
   constructor(
     private readonly root: string,
-    private readonly clientId: string,
+    private readonly owner: ApiKeySharedRecoveryOwner,
     private readonly now: () => number,
     private readonly lockMaxWaitMs?: number,
   ) {}
@@ -127,16 +128,20 @@ export class ApiKeyProviderGate {
       let lease = state.leases[leaseId];
       const fingerprint = hash([input.poolId, input.keyId, input.request]);
       if (lease) {
-        if (lease.clientId !== this.clientId || lease.fingerprint !== fingerprint)
+        if (lease.clientId !== this.owner.clientId || lease.fingerprint !== fingerprint)
           throw new RoutingError("attempt-conflict");
         if (lease.state !== "reserved") throw new RoutingError("attempt-expired");
       } else {
+        const retired = await this.owner.retireExited(recovery, state.recovery, state.leases, [
+          "provider",
+        ]);
+        for (const id of retired) delete state.leases[id];
         if (Object.keys(state.leases).length >= CAPACITY)
           throw new RoutingError("quota-owner-capacity", { scope: "provider" });
         const permit = recovery.reserve(["provider"], leaseId, this.now());
         lease = state.leases[leaseId] = {
           recoveryPermit: permit,
-          clientId: this.clientId,
+          clientId: this.owner.clientId,
           fingerprint,
           fence: randomUUID(),
           sequence: ++state.sequence,
@@ -196,7 +201,7 @@ export class ApiKeyProviderGate {
         !lease ||
         lease.fence !== handle.fence ||
         lease.sequence !== handle.sequence ||
-        lease.clientId !== this.clientId
+        lease.clientId !== this.owner.clientId
       )
         throw new RoutingError("owner-stale", {
           scope: "provider",
