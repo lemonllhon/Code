@@ -49,6 +49,8 @@ sequenceDiagram
 - 同一运行时成功提交压缩时，原 ReadFileState 保留每个规范化路径的最新读取证据、版本和截断标记。同一批中不同文件的成功 Read 分别生效。Edit 和 Write 仍按原规则校验证据、当前文件及提交 revision。
 - 压缩前的缓存条目需要重新返回正文才能用于 Read 去重。Edit 成功只向模型发送提交回执，因此继续携带这个标记。同一个范围的后续 Read 在正文已返回且文件版本未变时可以再次使用 file_unchanged。压缩前的可编辑证据继续归原运行时，冷恢复、rewind 和原生窗口 portable 恢复仍按各自既有边界处理。
 - 搜索结果和未被文件观察机制识别的终端输出不能补充读取证据。Edit 工具说明提示先用搜索定位、再 Read 目标文件。missing_read 提示仍要求用 Read 读取同一文件后重建补丁。
+- Bash 的 grep 搜索只产生命中位置。可识别的 Bash 正文观察仍参与写入前校验，后续显式 Read 返回实际请求的正文。压缩后的 Read 补充材料只采用 Read 产生的可验证正文。
+- Edit 与 Write 共用读取证据的版本判断。完整正文继续允许等价换行。存在明确版本冲突时，范围 Read 的证据进入已有 stale 恢复。仅提供文件大小的端口在显式 Read 时重新读取目标范围。
 
 ```mermaid
 sequenceDiagram

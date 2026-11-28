@@ -3,6 +3,8 @@
 // ============================================================
 
 import { platform as currentPlatform } from "node:process";
+import type { FileSystemReadTextResult } from "@lcode/contracts";
+import { normalizeLineEndings } from "./edit-matchers.js";
 import { normalizeToolPathForComparison } from "./path-normalization.js";
 import type { ReadFileStateEntry, ReadFileStateMap } from "./types.js";
 
@@ -84,6 +86,24 @@ export function prepareReadFileStateForCompactedContext(state: ReadFileStateMap)
 export function normalizeReadFileStateMtimeMs(mtimeMs: number | undefined): number | undefined {
   if (mtimeMs === undefined) return undefined;
   return Math.floor(mtimeMs);
+}
+
+export function hasReadStateChanged(
+  lastRead: ReadFileStateEntry,
+  currentRead: FileSystemReadTextResult,
+): boolean {
+  if ((lastRead.offset ?? 1) <= 1 && lastRead.limit === undefined) {
+    return normalizeLineEndings(lastRead.content) !== normalizeLineEndings(currentRead.content);
+  }
+  const currentRevision = currentRead.revision;
+  // 范围正文无法证明整份文件仍一致。已知版本冲突优先于 mtime/size。
+  if (lastRead.revisionId && currentRevision?.id && lastRead.revisionId !== currentRevision.id)
+    return true;
+  const previousMtime = normalizeReadFileStateMtimeMs(lastRead.mtimeMs);
+  const currentMtime = normalizeReadFileStateMtimeMs(currentRevision?.mtimeMs);
+  if (previousMtime !== undefined && currentMtime !== undefined)
+    return currentMtime > previousMtime || lastRead.sizeBytes !== currentRead.sizeBytes;
+  return lastRead.sizeBytes !== undefined && lastRead.sizeBytes !== currentRead.sizeBytes;
 }
 
 export function invalidateReadFileState(

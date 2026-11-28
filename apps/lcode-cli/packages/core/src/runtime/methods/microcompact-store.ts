@@ -1,4 +1,5 @@
 import {
+  MAX_ARCHIVED_TOOL_RESULT_ID_CHARACTERS,
   READ_SESSION_CONTEXT_TOOL_NAME,
   selectActiveConversationBranch,
   type Model,
@@ -32,7 +33,7 @@ const boundary = z
       .array(
         z
           .object({
-            toolCallId: z.string().min(1).max(512),
+            toolCallId: z.string().min(1).max(MAX_ARCHIVED_TOOL_RESULT_ID_CHARACTERS),
             contentHash: z.string().regex(/^[a-f0-9]{64}$/u),
           })
           .strict(),
@@ -177,9 +178,10 @@ export async function restoreArchiveOriginalsForTurn(
       JSON.stringify([entry.message.toolCallId, entry.archivedToolResultHash]),
     );
     if (!original) continue;
-    const { archivedToolResultHash: _archived, ...rest } = entry;
+    const { archivedToolResultHash, ...rest } = entry;
     replacements.set(index, {
       ...rest,
+      restoredArchivedToolResultHash: archivedToolResultHash,
       readFile: original.readFile,
       message: { ...entry.message, content: original.message.content },
     });

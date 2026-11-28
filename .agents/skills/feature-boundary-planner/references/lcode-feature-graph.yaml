@@ -123,6 +123,8 @@ nodes:
       - "Recall, summaries and memory review share source authority: repeated assistant commentary is not independent evidence of current facts or another source's contents. Compact preserved users retain real_user provenance across live and cold views."
       - "Archived tool outputs retain persisted originals, workspace/branch scope and exact hashes; batch retrieval does not invoke a summary model."
       - "Runtime saves compact boundary identities in SessionStore before replacing tool text. Cold recovery matches the branch and original hash; a route without archive access receives the original evidence."
+      - "TurnRequestState owns output continuation. Portable native recovery restores the pending Continue, and per-request project guidance and directory instructions stay in request projection."
+      - "Archive-aware usage matches the current original or folded representation. Scoped exact lookup bounds success and failure pages."
       - "Summary validation and persistence precede canonical replacement. Network-unreachable feedback uses existing projection facts and keeps Runner retry policy."
       - "Cold resume restores one validated local candidate before returning; idle model preparation yields to foreground and never changes accepted history. Safe first sends defer soft-budget summaries even without a candidate."
       - "Model invocation context covers lazy iterator creation and next/return/throw, preserving request auth, admission, retry and trace across native decorators without provider-specific fallback."

@@ -14,6 +14,7 @@ import test from "node:test";
 import type { ToolExecutionContext } from "../types.js";
 import { createBashToolEntry } from "./bash.js";
 import { readToolEntry } from "./read.js";
+import { buildPostCompactReadStateReminderEntries } from "../../runtime/helpers/compact-post-reminders.js";
 
 function executionContext(patch: Partial<ToolExecutionContext> = {}): ToolExecutionContext {
   return {
@@ -167,6 +168,78 @@ test("Bash starts a declared service immediately and explains automatic backgrou
   assert.match(automatic, /TaskStop.*background_kind: "service"/);
 
   await run({ background_kind: "service", run_in_background: false }, "auto_on_timeout");
+});
+
+test("Bash search does not create file evidence and cat does not suppress a subsequent Read", async () => {
+  const filePath = join(process.cwd(), "sample.txt");
+  const content = "first match\nrest of the file";
+  const revision = { id: "v1", mtimeMs: 1000 };
+  let diskReads = 0;
+  const context = executionContext({
+    abortSignal: new AbortController().signal,
+    readFileState: new Map(),
+    fileSystemPort: {
+      stat: async () => ({ path: filePath, kind: "file", sizeBytes: content.length, revision }),
+      readTextFile: async () => {
+        diskReads++;
+        return { content, revision, sizeBytes: content.length };
+      },
+      readTextFileRange: async () => ({
+        content,
+        totalLines: 2,
+        linesReturned: 2,
+        bytesRead: content.length,
+        sizeBytes: content.length,
+        revision,
+      }),
+    } as unknown as FileSystemPort,
+  });
+  let stdout = "1:first match";
+  context.executionPort = {
+    run: async () => ({
+      ...executionResult(),
+      stdout: { text: stdout, bytes: stdout.length, truncated: false },
+    }),
+  } as ExecutionPort;
+  const bash = createBashToolEntry();
+  await bash.handler({ command: "grep -n first sample.txt" }, context);
+  assert.equal(diskReads, 0);
+  assert.equal(context.readFileState?.size, 0);
+  await bash.handler({ command: "cat sample.txt" }, context);
+  assert.equal(context.readFileState?.size, 0);
+  stdout = content;
+  await bash.handler({ command: "cat sample.txt" }, context);
+  assert.equal(diskReads, 2);
+  assert.equal([...context.readFileState!.values()][0]?.sourceTool, "Bash");
+  assert.deepEqual(
+    buildPostCompactReadStateReminderEntries({ readFileState: context.readFileState }),
+    [],
+  );
+  const read = () => readToolEntry.handler({ file_path: filePath, offset: 1 }, context);
+  assert.match(JSON.stringify(await read()), /rest of the file/u);
+  assert.match(JSON.stringify(await read()), /file_unchanged/u);
+});
+
+test("a size-only file port rereads an equal-length explicit range", async () => {
+  const path = join(process.cwd(), "sample.txt");
+  let content = "first";
+  let reads = 0;
+  const context = executionContext({
+    abortSignal: new AbortController().signal,
+    readFileState: new Map(),
+    fileSystemPort: {
+      stat: async () => ({ kind: "file", path, sizeBytes: 5 }),
+      readTextFileRange: async () => {
+        reads++;
+        return { path, content, sizeBytes: 5, bytesRead: 5, linesReturned: 1, totalLines: 1 };
+      },
+    } as unknown as FileSystemPort,
+  });
+  const read = () => readToolEntry.handler({ file_path: path, offset: 1, limit: 1 }, context);
+  assert.match(JSON.stringify(await read()), /first/u);
+  content = "other";
+  assert.match(JSON.stringify(await read()), /other/u);
+  assert.equal(reads, 2);
 });
 
 test("Read preserves context-owned fallback cache and revision invalidation", async () => {

@@ -8,7 +8,7 @@ export const READ_SESSION_CONTEXT_MAX_TOKENS = 12000;
 const SESSION_ID_PATTERN = /^sess_[A-Za-z0-9._-]+$/;
 const MAX_ARCHIVED_TOOL_RESULTS = 8;
 const MIN_ARCHIVED_PAGE_TOKENS = 32;
-const MAX_ARCHIVED_TOOL_RESULT_ID_CHARACTERS = 512;
+export const MAX_ARCHIVED_TOOL_RESULT_ID_CHARACTERS = 512;
 const MAX_ARCHIVED_TOOL_RESULT_LINES = 5_000;
 
 export const ReadSessionContextStrategySchema = z.enum(["relevant", "handoff"]);

@@ -188,7 +188,7 @@ export interface ReadFileStateEntry {
   readAt: Date;
   needsContentReplay?: true;
   contentToolCallId?: string;
-  sourceTool?: "Read" | "Write" | "Edit";
+  sourceTool?: "Read" | "Write" | "Edit" | "Bash";
   revisionId?: string;
   mtimeMs?: number;
   sizeBytes?: number;

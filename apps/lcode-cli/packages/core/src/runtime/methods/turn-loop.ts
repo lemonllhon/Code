@@ -33,6 +33,7 @@ import {
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import {
   appendTurnRequestEntries,
+  assertTurnRequestBranch,
   commitTurnRequestEntries,
 } from "./turn-output-token-continuation.js";
 import { activateExecutionFailoverAtSafeBoundary } from "./model-failover-router.js";
@@ -223,7 +224,8 @@ export async function runRegularTurnLoop(
       messages,
       sourceEntries,
       archiveUsageSignature,
-      requestEntries,
+      // 被动压缩也从工作集恢复，避免将只对物理请求生效的提示写回历史。
+      requestEntries: state.turnRequestState.entries,
       recordedMessages,
       promptInstruction,
       directoryRules,
@@ -242,6 +244,7 @@ export async function compactTurnRequestBeforeModelStep(
 ): Promise<void> {
   const compactPhase = state.modelStepCount === 0 ? CompactPhase.PreRequest : CompactPhase.MidTurn;
   await withTurnRecallOverlaysDetached(state.turnRequestState, async () => {
+    assertTurnRequestBranch(runtime, state.turnRequestState);
     const portable = await ensureNativeContextCompatible(
       runtime,
       state.model,

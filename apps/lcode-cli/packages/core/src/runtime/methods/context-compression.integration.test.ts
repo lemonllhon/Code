@@ -122,6 +122,34 @@ test("cold folding locates the original when a later result reuses its call ID",
   assert.equal(anchor?.kind !== "attachment" && anchor?.tokens?.input, 0);
 });
 
+test("one oversized archive call ID leaves the eligible part of the batch recoverable", () => {
+  const entries = new MessageHistoryImpl();
+  const eligible = "a".repeat(512);
+  const oversized = "b".repeat(513);
+  const body = "fixture evidence\n".repeat(600);
+  for (const id of [eligible, oversized, "recent"]) {
+    entries.addAssistant("", [{ id, name: "Grep", input: {} }]);
+    entries.addToolResult(id, "Grep", id === "recent" ? "done" : body, true);
+  }
+  const input = {
+    entries: entries.borrowReadOnlyRuntimeEntries(),
+    sessionId: "sess_fixture",
+  };
+  const live = maybeLocalMicrocompactRuntimeEntries({
+    ...input,
+    config: { thresholdTokens: 1, keepRecentToolResults: 1 },
+  });
+  assert.deepEqual(
+    live.archived?.map(({ toolCallId }) => toolCallId),
+    [eligible],
+  );
+  assert.equal(live.entries[3], input.entries[3]);
+  assert.deepEqual(
+    restoreMicrocompactRuntimeEntries({ ...input, batches: [live.archived!] }),
+    live.entries,
+  );
+});
+
 test("a capacity-safe step does not build the folding index", () => {
   const toolResult = createRuntimeToolResultEntry("call-safe", "Grep", "ok", false);
   let inspected = 0;

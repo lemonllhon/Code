@@ -1,3 +1,4 @@
+import { MAX_ARCHIVED_TOOL_RESULT_ID_CHARACTERS } from "@lcode/contracts";
 import { archivedToolResultReference, toolResultContentHash } from "./tool-result-reference.js";
 import { structuralSize } from "../context/structural-size.js";
 import type { LocalMicrocompactMessage } from "./microcompact.js";
@@ -91,6 +92,7 @@ export function createArchivedToolResultIndex(messages: readonly LocalMicrocompa
         return undefined;
       // artifact 输出已压成可定位的预览。再折叠一层只会遮住真正原文的入口。
       if (
+        message.toolCallId.length > MAX_ARCHIVED_TOOL_RESULT_ID_CHARACTERS ||
         protectedCalls?.has(message.toolCallId) ||
         (!matchedReplay && ambiguousIds.has(message.toolCallId)) ||
         isPersistedOutputContent(message.content)

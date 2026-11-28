@@ -28,12 +28,65 @@ import {
 import { persistTurnModelRequestEvent, runReactiveCompactAttempt } from "./turn-model-step.js";
 import { refreshRunningPromptInstruction } from "./turn-request-projection.js";
 import { createRegularTurnLoopState } from "./turn-loop-initialize.js";
+import { createMockRuntime } from "./lint-runtime-fixture.js";
+import { executeTurnCommand } from "./turn.js";
 import {
   filterTurnRecallOverlayEntries,
   resolveTurnRecallQuery,
   type RegularTurnLoopState,
   withTurnRecallOverlaysDetached,
 } from "./turn-loop-state.js";
+
+test("ordinary requests share their projected messages with the request event", () => {
+  const state = createLoopState([createRuntimeUserEntry("task")]);
+  const request = beginTurnModelRequest({ config: {} } as AgentRuntimeInternal, state);
+  assert.equal(request.recordedMessages, request.messages);
+});
+
+test("output continuations apply only the current project instruction", async () => {
+  const { runtime, model, storedEvents } = createMockRuntime();
+  const selection = { providerId: model.providerId, modelId: model.modelId };
+  const first = {
+    planId: "fixture",
+    promptId: "rule",
+    title: "Fixture",
+    promptTitle: "Rule",
+    version: 1,
+    content: "Unique project instruction V1",
+    selection,
+  };
+  const second = { ...first, version: 2, content: "Unique project instruction V2" };
+  const instructions = [first, second, null];
+  const sent: string[][] = [];
+  const guidance = (messages: readonly { role: string; content: unknown }[]) =>
+    messages
+      .filter((message) => message.role === "system")
+      .flatMap(
+        (message) => String(message.content).match(/Unique project instruction V\d/gu) ?? [],
+      );
+  runtime.config.readProjectPromptPolicy = async () => ({
+    enabled: true,
+    instruction: instructions[sent.length] ?? null,
+  });
+  model.streamText = async function* (request) {
+    sent.push(guidance(request.messages));
+    yield { type: "text_start", id: "output" };
+    yield { type: "text_delta", id: "output", text: `part ${sent.length}` };
+    yield { type: "text_end", id: "output" };
+    yield { type: "finish", finishReason: sent.length < 3 ? "length" : "stop", usage: {} };
+  };
+  await executeTurnCommand.call(runtime, "Write the report", undefined, {
+    intent: { promptInstruction: first },
+  });
+  assert.deepEqual(sent, [[first.content], [second.content], []]);
+  const events = storedEvents.filter((event) => event.type === "model_request");
+  assert.equal(events.length, 3);
+  for (const event of events) {
+    const payload = event.payload as { messages: Parameters<typeof guidance>[0] };
+    assert.deepEqual(guidance(payload.messages), []);
+    assert.doesNotMatch(JSON.stringify(payload.messages), /Resume directly/u);
+  }
+});
 
 test("recall query is only derived for a newly recorded real user message", () => {
   assert.equal(resolveTurnRecallQuery("  remember this  "), "remember this");

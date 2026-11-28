@@ -212,6 +212,9 @@ export function cloneRuntimeMessageEntry(entry: RuntimeMessageEntry): RuntimeMes
     ...(entry.archivedToolResultHash
       ? { archivedToolResultHash: entry.archivedToolResultHash }
       : {}),
+    ...(entry.restoredArchivedToolResultHash
+      ? { restoredArchivedToolResultHash: entry.restoredArchivedToolResultHash }
+      : {}),
     ...(entry.archiveUsageSignature ? { archiveUsageSignature: entry.archiveUsageSignature } : {}),
     ...(entry.queryScope ? { queryScope: entry.queryScope } : {}),
   };

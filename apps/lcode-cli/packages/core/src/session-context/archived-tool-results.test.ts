@@ -74,6 +74,46 @@ async function read(
   )) as { content: string; status: string; references?: unknown[] };
 }
 
+test("an unavailable archive returns a short result and a later retry can recover", async () => {
+  const controller = new AbortController();
+  let load: () => Promise<MessageWithParts[]> = async () => {
+    throw new Error(`storage diagnostics ${"x".repeat(1800)}`);
+  };
+  const context = {
+    workspaceRoot: session.directory,
+    abortSignal: controller.signal,
+    sessionStore: { getSession: async () => session, messages: () => load() },
+  } as unknown as ToolExecutionContext;
+  const input = {
+    sessionId: session.id,
+    query: "fixture",
+    maxTokens: 32,
+    toolResults: [reference],
+  };
+  const readPage = async () => {
+    const result = await readSessionContextToolEntry.handler(input, context);
+    assert.ok(result);
+    return String(readSessionContextToolEntry.formatModelContent?.(result));
+  };
+  const failed = await readPage();
+  assert.ok(failed.length <= 128);
+  assert.match(failed, /try again/iu);
+  assert.doesNotMatch(failed, /storage diagnostics/u);
+  load = async () => messages;
+  assert.match(await readPage(), /2\tbeta/u);
+  const missing = await readSessionContextToolEntry.handler(
+    { ...input, sessionId: `sess_${"x".repeat(300)}` },
+    context,
+  );
+  assert.match(
+    String(readSessionContextToolEntry.formatModelContent?.(missing)),
+    /check the session reference/iu,
+  );
+  assert.ok(String(readSessionContextToolEntry.formatModelContent?.(missing)).length <= 128);
+  controller.abort();
+  await assert.rejects(readPage, { name: "AbortError" });
+});
+
 test("C03 batch archive retrieval preserves exact CRLF line contents without a model", async () => {
   const result = await read();
   assert.equal(result.status, "success");

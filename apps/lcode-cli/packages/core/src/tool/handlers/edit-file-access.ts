@@ -5,15 +5,9 @@ import {
   type TraceContext,
   EditErrorCode,
 } from "@lcode/contracts";
-import type {
-  ReadFileStateEntry,
-  ReadFileStateMap,
-  ToolExecutionContext,
-  ToolHandlerFailure,
-} from "../types.js";
+import type { ReadFileStateMap, ToolExecutionContext, ToolHandlerFailure } from "../types.js";
 import { projectPathApi } from "../project-routing.js";
-import { findEditableReadFileState, normalizeReadFileStateMtimeMs } from "../read-file-state.js";
-import { normalizeLineEndings } from "../edit-matchers.js";
+import { findEditableReadFileState, hasReadStateChanged } from "../read-file-state.js";
 import { editFailure } from "./edit-replacements.js";
 const EDIT_NOT_READ_MESSAGE = "File has not been read yet. Read it first before writing to it.";
 const EDIT_STALE_MESSAGE =
@@ -123,48 +117,5 @@ export function getEditableReadStateFailure(
   }
 
   if (!hasReadStateChanged(lastRead, currentRead)) return undefined;
-  if (
-    isStrictFullRead(lastRead) &&
-    normalizeLineEndings(lastRead.content) === normalizeLineEndings(currentRead.content)
-  )
-    return undefined;
-
   return editFailure(EditErrorCode.STALE_FILE, EDIT_STALE_MESSAGE);
-}
-
-function isStrictFullRead(entry: ReadFileStateEntry): boolean {
-  if (entry.isPartialView) return false;
-  return (entry.offset ?? 1) <= 1 && entry.limit === undefined;
-}
-
-function hasReadStateChanged(
-  lastRead: ReadFileStateEntry,
-  currentRead: FileSystemReadTextResult,
-): boolean {
-  // 外部编辑可保留 mtime/size；完整已读正文必须先比较，不能用刚读到的新 hash 替旧模型授权覆盖。
-  if (
-    isStrictFullRead(lastRead) &&
-    normalizeLineEndings(lastRead.content) !== normalizeLineEndings(currentRead.content)
-  )
-    return true;
-  const currentMtimeMs = currentRead.revision?.mtimeMs;
-  if (lastRead.mtimeMs !== undefined && currentMtimeMs !== undefined) {
-    // 亚毫秒级精度，只在当前文件的整数毫秒晚于 Read 记录或大小变化时判 stale，减少误报。
-    const normalizedCurrentMtimeMs = normalizeReadFileStateMtimeMs(currentMtimeMs);
-    const normalizedLastReadMtimeMs = normalizeReadFileStateMtimeMs(lastRead.mtimeMs);
-    const mtimeAdvanced =
-      normalizedCurrentMtimeMs !== undefined &&
-      normalizedLastReadMtimeMs !== undefined &&
-      normalizedCurrentMtimeMs > normalizedLastReadMtimeMs;
-    return mtimeAdvanced || lastRead.sizeBytes !== currentRead.sizeBytes;
-  }
-
-  if (lastRead.sizeBytes !== undefined && lastRead.sizeBytes !== currentRead.sizeBytes) {
-    return true;
-  }
-
-  const currentRevisionId = currentRead.revision?.id;
-  return Boolean(
-    lastRead.revisionId && currentRevisionId && lastRead.revisionId !== currentRevisionId,
-  );
 }

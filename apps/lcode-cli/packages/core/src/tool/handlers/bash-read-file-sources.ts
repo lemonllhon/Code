@@ -9,30 +9,13 @@ const DEFAULT_TAIL_LINES = 10;
 const SED_RANGE_PRINT_RE = /^(\d+),(\d+)p$/;
 const SED_SINGLE_PRINT_RE = /^(\d+)p$/;
 const SIMPLE_IGNORED_COMMAND_RE = /^\s*(echo|printf|true|:)\b/;
-const GREP_SHORT_FLAGS_RE = /^-[niwxEFGPHh]+$/;
-const GREP_CONTEXT_SHORT_RE = /^-[ABC]\d+$/;
-const GREP_CONTEXT_LONG_RE = /^--(?:after-context|before-context|context)=\d+$/;
-const GREP_ALLOWED_LONG_FLAGS = new Set([
-  "--line-number",
-  "--ignore-case",
-  "--word-regexp",
-  "--line-regexp",
-  "--extended-regexp",
-  "--fixed-strings",
-  "--basic-regexp",
-  "--perl-regexp",
-  "--with-filename",
-  "--no-filename",
-  "--color=never",
-  "--color=auto",
-]);
 
 interface BashReadFileSource {
   filePath: string;
   startLine?: number;
   endLine?: number;
   tailLines?: number;
-  requiresExitZero?: boolean;
+  numbered?: true;
 }
 
 interface SelectedReadContent {
@@ -53,8 +36,7 @@ export function collectBashReadFileSources(command: string): BashReadFileSource[
       parseSedPrintSource(commandPart) ??
       parseCatSource(commandPart) ??
       parseHeadSource(commandPart) ??
-      parseTailSource(commandPart) ??
-      (analysis.commands.length === 1 ? parseGrepSource(commandPart) : undefined);
+      parseTailSource(commandPart);
     if (source) {
       sources.push(source);
       continue;
@@ -112,7 +94,10 @@ function parseCatSource(commandPart: BashCommandInvocation): BashReadFileSource 
     filePath = arg;
   }
   if (!isConcreteFilePath(filePath)) return undefined;
-  return { filePath };
+  return {
+    filePath,
+    ...(argv.includes("-n") || argv.includes("--number") ? { numbered: true } : {}),
+  };
 }
 
 function parseHeadSource(commandPart: BashCommandInvocation): BashReadFileSource | undefined {
@@ -221,55 +206,10 @@ function parseSedPrintSource(commandPart: BashCommandInvocation): BashReadFileSo
   };
 }
 
-function parseGrepSource(commandPart: BashCommandInvocation): BashReadFileSource | undefined {
-  const argv = commandPart.argv;
-  if (argv[0] !== "grep" && argv[0] !== "egrep" && argv[0] !== "fgrep") return undefined;
-  let pattern: string | undefined;
-  let filePath: string | undefined;
-
-  for (let index = 1; index < argv.length; index += 1) {
-    const arg = argv[index]!;
-    if (arg.startsWith("-") && arg !== "-") {
-      if (arg === "-A" || arg === "-B" || arg === "-C") {
-        const value = argv[++index];
-        if (!isNonNegativeIntegerString(value)) return undefined;
-        continue;
-      }
-      if (
-        GREP_CONTEXT_SHORT_RE.test(arg) ||
-        GREP_CONTEXT_LONG_RE.test(arg) ||
-        GREP_SHORT_FLAGS_RE.test(arg) ||
-        GREP_ALLOWED_LONG_FLAGS.has(arg)
-      ) {
-        continue;
-      }
-      return undefined;
-    }
-    if (pattern === undefined) {
-      pattern = arg;
-    } else if (filePath === undefined) {
-      filePath = arg;
-    } else {
-      return undefined;
-    }
-  }
-
-  if (pattern === undefined || !isConcreteFilePath(filePath)) return undefined;
-  if (/[*?[{]/.test(filePath)) return undefined;
-  return {
-    filePath,
-    requiresExitZero: true,
-  };
-}
-
 function isConcreteFilePath(value: string | undefined): value is string {
   return value !== undefined && value.length > 0 && value !== "-";
 }
 
 function isPositiveIntegerString(value: string | undefined): value is string {
   return value !== undefined && /^\d+$/.test(value) && Number(value) > 0;
-}
-
-function isNonNegativeIntegerString(value: string | undefined): value is string {
-  return value !== undefined && /^\d+$/.test(value);
 }

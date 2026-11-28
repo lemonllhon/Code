@@ -219,7 +219,8 @@ function normalizeCacheOffset(offset: number | undefined): number {
 }
 
 function isCachedReadFresh(entry: ReadFileStateEntry, stat: FileSystemStatResult): boolean {
-  if (entry.isPartialView || entry.needsContentReplay) return false;
+  // Bash 正文可支持写前校验。显式 Read 仍应交付带范围和行号的正文。
+  if (entry.isPartialView || entry.needsContentReplay || entry.sourceTool === "Bash") return false;
 
   const revisionId = stat.revision?.id;
   // 端口提供的版本冲突优先于修改时间和大小，已知变更必须返回新正文。
@@ -233,9 +234,8 @@ function isCachedReadFresh(entry: ReadFileStateEntry, stat: FileSystemStatResult
     );
   }
 
-  if (entry.revisionId && revisionId) return true;
-
-  return entry.sizeBytes !== undefined && entry.sizeBytes === stat.sizeBytes;
+  // 文件大小不能证明等长内容未变。
+  return Boolean(entry.revisionId && revisionId);
 }
 
 function updateReadFileState(

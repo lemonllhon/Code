@@ -227,8 +227,12 @@ export function restoreMicrocompactRuntimeEntries(input: {
       const match = matches.get(toolCallId)?.get(contentHash);
       if (!match || match.entry.protectToolResult || replacements.has(match.index)) continue;
       if (!fold) {
-        // 冷启动使用原文时，旧助手用量也可能来自曾经折叠的工作集。
-        replacements.set(match.index, match.entry);
+        // 篇幅较大的原文已经核对过哈希。记录其表示，让重开后的用量能验证原文前缀。
+        if (match.entry.restoredArchivedToolResultHash !== contentHash)
+          replacements.set(match.index, {
+            ...match.entry,
+            restoredArchivedToolResultHash: contentHash,
+          });
         continue;
       }
       const content = fold(match.message);
@@ -249,7 +253,7 @@ function foldedEntry(
   content: string,
   contentHash: string,
 ): RuntimeMessageEntry {
-  const { readFile: _archivedRead, ...rest } = entry;
+  const { readFile: _archivedRead, restoredArchivedToolResultHash: _restoredHash, ...rest } = entry;
   return { ...rest, archivedToolResultHash: contentHash, message: { ...entry.message, content } };
 }
 

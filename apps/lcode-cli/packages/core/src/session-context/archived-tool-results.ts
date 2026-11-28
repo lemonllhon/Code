@@ -15,6 +15,28 @@ const INSUFFICIENT_PAGE_BUDGET =
   "Archive page budget too small for the requested result. Increase maxTokens.";
 const REMAINING_ARCHIVES_NOTICE = "More requested archives remain.";
 
+export function unavailableArchivedToolResults(
+  parsed: ReadSessionContextInput,
+  status: "not_found" | "failed",
+): ReadSessionContextOutput {
+  const message =
+    status === "not_found"
+      ? "Archive unavailable. Check the session reference and workspace."
+      : "Could not load the archived tool results. Try again.";
+  return {
+    status,
+    sessionId: parsed.sessionId,
+    strategy: "relevant",
+    query: parsed.query,
+    source: "none",
+    content: message.slice(0, archiveOutputCharacterBudget(parsed)),
+    archivePage: true,
+    messageCount: 0,
+    selectedMessageCount: 0,
+    truncated: false,
+  };
+}
+
 export function readArchivedToolResults(input: {
   snapshot: ScopedSessionContextSnapshot;
   parsed: ReadSessionContextInput;
@@ -43,10 +65,7 @@ export function readArchivedToolResults(input: {
   }
   const references: NonNullable<ReadSessionContextOutput["references"]> = [];
   const chunks: string[] = [];
-  const budget = Math.min(
-    MAX_ARCHIVE_OUTPUT_CHARACTERS,
-    (input.parsed.maxTokens ?? Infinity) * APPROXIMATE_ARCHIVE_CHARACTERS_PER_TOKEN,
-  );
+  const budget = archiveOutputCharacterBudget(input.parsed);
   const batchNoticeReserve = requested.length > 1 ? REMAINING_ARCHIVES_NOTICE.length + 2 : 0;
   let remaining = budget - batchNoticeReserve;
   let truncated = false;
@@ -105,6 +124,13 @@ export function readArchivedToolResults(input: {
     truncated: truncated || unfinishedBatch,
     references,
   };
+}
+
+function archiveOutputCharacterBudget(parsed: ReadSessionContextInput): number {
+  return Math.min(
+    MAX_ARCHIVE_OUTPUT_CHARACTERS,
+    (parsed.maxTokens ?? Infinity) * APPROXIMATE_ARCHIVE_CHARACTERS_PER_TOKEN,
+  );
 }
 
 function readArchivePage(

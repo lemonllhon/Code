@@ -17,12 +17,12 @@ import {
   type TraceContext,
 } from "@lcode/contracts";
 import { createStructuredPatch } from "../diff.js";
-import { normalizeLineEndings } from "../edit-matchers.js";
 import { stampMemoryOriginSessionId } from "../../memory/origin-session.js";
 import { resolveWorkspacePath } from "../path-policy.js";
 import {
   createReadFileStateKey,
   findLatestReadFileState,
+  hasReadStateChanged,
   normalizeReadFileStateMtimeMs,
 } from "../read-file-state.js";
 import { createReadFileStateMetadataFromEntry } from "../read-file-state-metadata.js";
@@ -295,12 +295,6 @@ function assertWritableExistingFileIsFresh(
   }
 
   if (!hasReadStateChanged(lastRead, currentRead)) return;
-  if (
-    isStrictFullRead(lastRead) &&
-    normalizeLineEndings(lastRead.content) === normalizeLineEndings(currentRead.content)
-  )
-    return;
-
   throw createCoreError(CoreErrorType.ToolExecutionFailed, WRITE_STALE_MESSAGE, {
     context: {
       code: "write_file_stale",
@@ -308,45 +302,6 @@ function assertWritableExistingFileIsFresh(
     },
     recoverable: true,
   });
-}
-
-function hasReadStateChanged(
-  lastRead: ReadFileStateEntry,
-  currentRead: FileSystemReadTextResult,
-): boolean {
-  // 外部编辑可保留 mtime/size；完整已读正文必须先比较，不能用刚读到的新 hash 替旧模型授权覆盖。
-  if (
-    isStrictFullRead(lastRead) &&
-    normalizeLineEndings(lastRead.content) !== normalizeLineEndings(currentRead.content)
-  )
-    return true;
-  const currentRevisionId = currentRead.revision?.id;
-  if (lastRead.revisionId && currentRevisionId && lastRead.revisionId !== currentRevisionId) {
-    return true;
-  }
-
-  const currentMtimeMs = currentRead.revision?.mtimeMs;
-  if (lastRead.mtimeMs !== undefined && currentMtimeMs !== undefined) {
-    // 让已确认内容未变的 Write 被误判为 stale。
-    const normalizedCurrentMtimeMs = normalizeReadFileStateMtimeMs(currentMtimeMs);
-    const normalizedLastReadMtimeMs = normalizeReadFileStateMtimeMs(lastRead.mtimeMs);
-    const mtimeAdvanced =
-      normalizedCurrentMtimeMs !== undefined &&
-      normalizedLastReadMtimeMs !== undefined &&
-      normalizedCurrentMtimeMs > normalizedLastReadMtimeMs;
-    return mtimeAdvanced || lastRead.sizeBytes !== currentRead.sizeBytes;
-  }
-
-  if (lastRead.sizeBytes !== undefined && lastRead.sizeBytes !== currentRead.sizeBytes) {
-    return true;
-  }
-
-  return isStrictFullRead(lastRead) && lastRead.content !== currentRead.content;
-}
-
-function isStrictFullRead(entry: ReadFileStateEntry): boolean {
-  if (entry.isPartialView) return false;
-  return (entry.offset ?? 1) <= 1 && entry.limit === undefined;
 }
 
 function updateReadFileStateAfterWrite(

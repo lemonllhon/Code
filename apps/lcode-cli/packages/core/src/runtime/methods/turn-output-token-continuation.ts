@@ -63,7 +63,7 @@ function createOutputTokenContinuationEntry(): RuntimeMessageEntry {
   };
 }
 
-function isOutputTokenContinuationEntry(entry: RuntimeMessageEntry): boolean {
+export function isOutputTokenContinuationEntry(entry: RuntimeMessageEntry): boolean {
   return entry.kind !== "attachment" && entry.queryScope === "output_token_continuation";
 }
 
@@ -108,7 +108,7 @@ export function commitTurnRequestEntries(
 
 export function assertTurnRequestBranch(
   runtime: AgentRuntimeInternal,
-  state: TurnRequestState,
+  state: Pick<TurnRequestState, "branchGeneration">,
 ): void {
   // 取消信号不能作为写入资格：普通 Stop 仍需闭合 sibling results；
   // 只有 rewind 改变代次，才说明原调用已离开当前历史，必须拒绝迟到结果。

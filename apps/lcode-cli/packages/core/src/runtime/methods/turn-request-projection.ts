@@ -63,7 +63,7 @@ export function beginTurnModelRequest(
   state: RegularTurnLoopState,
   archiveReadAvailable?: boolean,
 ) {
-  const originalEntries = [...state.turnRequestState.entries];
+  const originalEntries = state.turnRequestState.entries;
   const readReview = prepareReadBudget(originalEntries, state.readReviewNoticeIssued);
   state.readBudget = readReview.budget;
   state.readReviewNoticeIssued = readReview.noticeIssued;
@@ -86,19 +86,21 @@ export function beginTurnModelRequest(
       : state.promptInstruction;
   const promptInstruction =
     candidate && !promptInstructionMatchesModel(candidate, state.model) ? null : candidate;
-  const requestEntries = directoryRules?.body
+  const entriesWithDirectoryRules = directoryRules?.body
     ? [
         ...reviewedEntries,
         systemReminderAttachmentEntry("project_directory_rules", directoryRules.body),
       ]
-    : [...reviewedEntries];
+    : reviewedEntries;
+  let requestEntries = entriesWithDirectoryRules;
   if (promptInstruction) {
     // 常规 prompt_attachment 会被投影到对话中段。项目提示词在每次请求中单独作为系统前缀，
     // 放在内置系统指令之后，兼容只允许开头 system 的供应商，也不进入会话历史。
     const firstNonSystem = requestEntries.findIndex(
       (entry) => isRuntimeAttachmentEntry(entry) || entry.message.role !== "system",
     );
-    requestEntries.splice(firstNonSystem < 0 ? requestEntries.length : firstNonSystem, 0, {
+    const withGuidance = [...requestEntries];
+    withGuidance.splice(firstNonSystem < 0 ? requestEntries.length : firstNonSystem, 0, {
       message: {
         role: "system",
         content:
@@ -107,6 +109,7 @@ export function beginTurnModelRequest(
           promptInstruction.content,
       },
     });
+    requestEntries = withGuidance;
   }
   // provider-visible user ordering projection 会改变最终 latest user 落点，
   // cache-control 必须在 projection 后统一设置，避免 raw synthetic entry 抢占缓存锚点。

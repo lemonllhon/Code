@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm, realpath, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, realpath, readFile, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { createSqliteSessionStore } from "@lcode/adapters";
@@ -12,6 +12,7 @@ import {
   createToolCallId,
   createTraceId,
   CompactPhase,
+  EditErrorCode,
   type MessageId,
 } from "@lcode/contracts";
 import { createMockRuntime } from "../../core/src/runtime/methods/lint-runtime-fixture.js";
@@ -21,6 +22,7 @@ import { buildProviderRequestMessages } from "../../core/src/runtime/helpers/pro
 import { estimateCurrentModelInputTokens } from "../../core/src/runtime/methods/compact.js";
 import { NodeFileSystemAdapter } from "@lcode/adapters/fs";
 import { readToolEntry } from "../../core/src/tool/handlers/read.js";
+import { editToolEntry } from "../../core/src/tool/handlers/edit.js";
 import type { ToolExecutionContext } from "../../core/src/tool/types.js";
 
 test("lightweight folding survives SQLite reopen and preserves the original when the archive reader is disabled", async (t) => {
@@ -135,7 +137,7 @@ test("lightweight folding survives SQLite reopen and preserves the original when
   await saveResult(callId, "later result with the same call ID");
   store.close();
   store = createSqliteSessionStore({ dbPath });
-  const { runtime: cold, model: coldModel } = makeRuntime();
+  let { runtime: cold, model: coldModel } = makeRuntime();
   await cold.resumeFromStore();
   cancelIdleBackgroundCompact(cold);
   assert.deepEqual(visible(cold), folded);
@@ -169,6 +171,44 @@ test("lightweight folding survives SQLite reopen and preserves the original when
   const persistedAnchors = await store.messages({ sessionID: sessionId });
   const recordedAnchor = persistedAnchors.findLast((entry) => entry.info.role === "assistant");
   assert.equal(recordedAnchor?.info.role === "assistant" && recordedAnchor.info.tokens.input, 10);
+
+  await executeTurnCommand.call(restricted, "Continue with restored originals");
+  cancelIdleBackgroundCompact(restricted);
+  const estimate = (rt: typeof runtime) => {
+    const view = buildProviderRequestMessages({
+      entries: rt.messageHistory.borrowReadOnlyRuntimeEntries(),
+    });
+    return estimateCurrentModelInputTokens(view.messages, view.sourceEntries);
+  };
+  assert.equal(estimate(restricted), 12);
+  store.close();
+  store = createSqliteSessionStore({ dbPath });
+  const { runtime: reopened, model: reopenedModel } = makeRuntime(["Read"]);
+  await reopened.resumeFromStore();
+  cancelIdleBackgroundCompact(reopened);
+  assert.equal(estimate(reopened), 12);
+  reopened.config.compact = { enabled: false };
+  reopenedModel.properties.contextWindow = 4_700;
+  const reopenedStream = reopenedModel.streamText;
+  reopenedModel.streamText = (request) => {
+    const maxOutputTokens = request.options?.maxOutputTokens;
+    assert.ok(maxOutputTokens !== undefined && maxOutputTokens > 3500 && maxOutputTokens < 3700);
+    assert.equal(request.messages.find((message) => message.toolCallId === callId)?.content, body);
+    return reopenedStream(request);
+  };
+  await executeTurnCommand.call(reopened, "Continue after reopening");
+  const enabledAgain = makeRuntime().runtime;
+  await enabledAgain.resumeFromStore();
+  cancelIdleBackgroundCompact(enabledAgain);
+  const changedView = buildProviderRequestMessages({
+    entries: enabledAgain.messageHistory.borrowReadOnlyRuntimeEntries(),
+  });
+  const originalAnchor = changedView.sourceEntries.at(-1);
+  assert.ok(originalAnchor && originalAnchor.kind !== "attachment");
+  assert.equal(originalAnchor.tokens?.input, 0);
+  ({ runtime: cold, model: coldModel } = makeRuntime());
+  await cold.resumeFromStore();
+  cancelIdleBackgroundCompact(cold);
 
   const stream = coldModel.streamText;
   let requests = 0;
@@ -204,7 +244,8 @@ test("lightweight folding survives SQLite reopen and preserves the original when
       assert.equal(content, body);
       assert.match(String(other), /temporarily unavailable/u);
       assert.doesNotMatch(String(other), /ReadSessionContext/u);
-      assert.ok(request.options?.maxOutputTokens! < 4096);
+      const maxOutputTokens = request.options?.maxOutputTokens;
+      assert.ok(maxOutputTokens !== undefined && maxOutputTokens < 4096);
     } else {
       assert.equal(content, body);
       assert.match(String(other), /ReadSessionContext/u);
@@ -308,6 +349,95 @@ test("lightweight folding survives SQLite reopen and preserves the original when
   assert.equal(kept.message.content, body);
 });
 
+test("output continuation survives an incompatible native window", async (t) => {
+  const base = await realpath(tmpdir());
+  const root = await mkdtemp(join(base, "lcode-native-continuation-"));
+  const store = createSqliteSessionStore({ dbPath: join(root, "session.db") });
+  t.after(async () => {
+    store.close();
+    assert.ok(root.startsWith(base + sep));
+    await rm(root, { recursive: true, force: true });
+  });
+  const id = createSessionId();
+  const { runtime, model, storedEvents } = createMockRuntime({}, undefined, id, {
+    sessionStore: store,
+  });
+  await store.createSession({
+    id,
+    projectID: createProjectId(),
+    slug: "fixture",
+    directory: process.cwd(),
+    title: "Fixture",
+    version: "test",
+  });
+  const original = createMessageId();
+  await store.saveMessage({
+    id: original,
+    sessionID: id,
+    role: "user",
+    agent: "fixture",
+    time: { created: 1 },
+  });
+  await store.savePart({
+    id: createPartId(),
+    sessionID: id,
+    messageID: original,
+    type: "text",
+    text: "Durable facts",
+  });
+  const scopeKey = "a".repeat(64);
+  const capability = {
+    status: "supported",
+    protocol: "openai-responses",
+    scopeKey,
+  } as const;
+  Object.assign(model, { nativeCompactionCapability: capability });
+  model.compact = async () => {
+    throw new Error("Fixture should reuse its existing window");
+  };
+  runtime.messageHistory.replaceMessages([
+    {
+      message: { role: "user", content: "Original native window" },
+      metadata: {
+        source: "legacy_synthetic",
+        compactProvenance: "summary",
+        nativeWindow: {
+          protocol: "openai-responses",
+          version: 1,
+          scopeKey,
+          modelId: model.modelId,
+          requestShapeHash: "b".repeat(64),
+          payload: "[]",
+        },
+      },
+    },
+  ]);
+  let requests = 0;
+  model.streamText = async function* (request) {
+    const first = ++requests === 1;
+    if (!first) {
+      const visible = request.messages.map(({ content }) => String(content));
+      assert.ok(visible.includes("Durable facts"));
+      assert.ok(visible.includes("partial report"));
+      assert.equal(visible.filter((content) => content.includes("Resume directly")).length, 1);
+      assert.match(visible.at(-1)!, /Resume directly/u);
+    }
+    yield { type: "text_start", id: "answer" };
+    yield { type: "text_delta", id: "answer", text: first ? "partial report" : "completed" };
+    yield { type: "text_end", id: "answer" };
+    if (first)
+      Object.assign(model, {
+        nativeCompactionCapability: { ...capability, scopeKey: "c".repeat(64) },
+      });
+    yield { type: "finish", finishReason: first ? "length" : "stop", usage: {} };
+  };
+  await executeTurnCommand.call(runtime, "Finish the report");
+  assert.equal(requests, 2);
+  assert.doesNotMatch(JSON.stringify(await store.messages({ sessionID: id })), /Resume directly/u);
+  for (const event of storedEvents.filter((entry) => entry.type === "model_request"))
+    assert.doesNotMatch(JSON.stringify(event.payload), /Resume directly/u);
+});
+
 test("real Read cache detects same-size writes with a preserved modification time", async (t) => {
   const base = await realpath(tmpdir());
   const root = await mkdtemp(join(base, "lcode-read-revision-"));
@@ -341,4 +471,20 @@ test("real Read cache detects same-size writes with a preserved modification tim
     /changed since it was read/u,
   );
   assert.match(JSON.stringify(await read()), /other/u);
+
+  const range = { file_path: path, offset: 1, limit: 1 };
+  await writeFile(path, "flag=on guard=YES\nkeep");
+  await utimes(path, preservedMtime, preservedMtime);
+  await readToolEntry.handler(range, context);
+  await writeFile(path, "flag=on guard=OFF\nkeep");
+  await utimes(path, preservedMtime, preservedMtime);
+  const edit = { file_path: path, old_string: "flag=on", new_string: "flag=up" };
+  assert.match(
+    JSON.stringify(await editToolEntry.handler(edit, context)),
+    new RegExp(`"errorCode":${EditErrorCode.STALE_FILE}`),
+  );
+  assert.equal(await readFile(path, "utf8"), "flag=on guard=OFF\nkeep");
+  assert.match(JSON.stringify(await readToolEntry.handler(range, context)), /guard=OFF/u);
+  await editToolEntry.handler(edit, context);
+  assert.equal(await readFile(path, "utf8"), "flag=up guard=OFF\nkeep");
 });

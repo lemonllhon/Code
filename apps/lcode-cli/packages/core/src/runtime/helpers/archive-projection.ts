@@ -24,14 +24,15 @@ export function createArchiveUsageProjection() {
     currentSignature,
     sourceEntry(entry: RuntimeMessageEntry | undefined, message: ModelInputMessage | undefined) {
       if (!entry || entry.kind === "attachment") return entry;
-      if (entry.archivedToolResultHash) {
+      const archiveHash = entry.archivedToolResultHash ?? entry.restoredArchivedToolResultHash;
+      if (archiveHash) {
         hash ??= createHash("sha256");
-        // 只累计有界归档表示，无需哈希长原文或无归档的普通轮次。
+        // 原文使用核对过的身份和空表示位，引用与预览继续使用已有指纹格式。
         hash.update(
           JSON.stringify([
             entry.message.toolCallId,
-            entry.archivedToolResultHash,
-            message?.content,
+            archiveHash,
+            entry.archivedToolResultHash ? message?.content : null,
           ]),
         );
         signature = undefined;

@@ -4,6 +4,11 @@ import { hydrateMessageHistoryFromSession } from "../../agent/session-history-hy
 import { countContextPrefixMessages } from "../deps.js";
 import { selectPortableSessionTranscript } from "@lcode/contracts";
 import type { AgentRuntimeInternal } from "../internal.js";
+import {
+  assertTurnRequestBranch,
+  isOutputTokenContinuationEntry,
+  preserveCanonicalContextPrefix,
+} from "./turn-output-token-continuation.js";
 
 export function nativeModelScope(model: Model): string {
   return JSON.stringify([
@@ -51,6 +56,7 @@ export async function ensureNativeContextCompatible(
     throw new Error(
       "Native compacted history requires its original session store for portable recovery",
     );
+  const branch = { branchGeneration: runtime.branchGeneration };
   const [records, session] = await Promise.all([
     runtime.sessionStore.messages({ sessionID: runtime.sessionId }),
     runtime.sessionStore.getSession(runtime.sessionId),
@@ -68,9 +74,12 @@ export async function ensureNativeContextCompatible(
     messages: portable,
     artifactStore: runtime.artifactStore,
   });
+  assertTurnRequestBranch(runtime, branch);
   const prefixCount = countContextPrefixMessages(entries);
   const next = [...entries.slice(0, prefixCount), ...restored.borrowReadOnlyRuntimeEntries()];
-  runtime.messageHistory.replaceMessages(next);
+  runtime.messageHistory.replaceMessages(
+    preserveCanonicalContextPrefix(runtime.messageHistory.borrowReadOnlyRuntimeEntries(), next),
+  );
   runtime.readFileState.clear();
   runtime.nativeCompactFallbackRequired = true;
   runtime.logger?.info("Native compacted context restored for portable continuation", {
@@ -78,5 +87,7 @@ export async function ensureNativeContextCompatible(
     module: "core.runtime",
     traceId: traceContext.traceId,
   });
-  return runtime.messageHistory.borrowReadOnlyRuntimeEntries();
+  // 续写属于当前轮次，从原文重建后只需接回最后一个待执行提示。
+  const lastMessage = entries.findLast((entry) => entry.kind !== "attachment");
+  return lastMessage && isOutputTokenContinuationEntry(lastMessage) ? [...next, lastMessage] : next;
 }

@@ -6,6 +6,7 @@ import type {
 } from "@lcode/contracts";
 import { relative } from "node:path";
 import { resolveWorkspacePath } from "../path-policy.js";
+import { normalizeLineEndings } from "../edit-matchers.js";
 import {
   createReadFileStateKey,
   findLatestReadFileState,
@@ -101,12 +102,12 @@ async function backfillReadFileStateFromBash(input: BashReadFileStateEffectsInpu
   const readFileState = input.context.readFileState;
   if (!fileSystemPort || !readFileState) return;
 
-  const sources = collectBashReadFileSources(input.command).filter(
-    (source) => !source.requiresExitZero || input.result.exitCode === 0,
-  );
+  // 搜索命中不是正文读取，不能让磁盘补读为模型建立整文件观察。
+  const sources = collectBashReadFileSources(input.command);
   if (sources.length === 0) return;
 
   const trace = createBashReadFileStateTrace(input.context);
+  const stdout = normalizeLineEndings(input.output.stdout);
   await Promise.all(
     sources.map(async (source) => {
       const resolvedPath = resolveWorkspacePath({
@@ -137,17 +138,23 @@ async function backfillReadFileStateFromBash(input: BashReadFileStateEffectsInpu
         if (read.truncated) return;
         const selected = selectReadContent(read.content, source);
         if (!selected) return;
+        // 命令结束与补读之间文件可能已变化。只采纳实际 stdout 中出现的完整范围。
+        const visible = source.numbered ? stdout.replace(/^ *\d+\t/gmu, "") : stdout;
+        const selectedLines = normalizeLineEndings(selected.content).replace(/\n$/u, "");
+        if (!`\n${visible}\n`.includes(`\n${selectedLines}\n`)) return;
+        if (findLatestReadFileState(readFileState, resolvedPath)) return;
 
         const entry: ReadFileStateEntry = {
           path: resolvedPath,
           content: selected.content,
 
-          // (offset ?? 1) <= 1 && limit === undefined；grep/cat 这类整文件
+          // (offset ?? 1) <= 1 && limit === undefined；cat 这类整文件
           // Bash 回填保持 offset undefined，但显式 offset=1 的 Read 也仍算整文件读。
           offset: selected.offset,
           limit: selected.limit,
           isPartialView: false,
           readAt: new Date(),
+          sourceTool: "Bash",
           revisionId: read.revision?.id ?? stat.revision?.id,
           mtimeMs: normalizeReadFileStateMtimeMs(
             read.revision?.mtimeMs ?? stat.revision?.mtimeMs ?? stat.mtimeMs,

@@ -13,7 +13,7 @@ import {
   type SessionStorePort,
   type NativeCompactionWindow,
 } from "@lcode/contracts";
-import { MessageHistoryImpl } from "../../agent/message-history.js";
+import { createRuntimeAssistantEntry, MessageHistoryImpl } from "../../agent/message-history.js";
 import { hydrateMessageHistoryFromSession } from "../../agent/session-history-hydrator.js";
 import { createMockRuntime } from "./lint-runtime-fixture.js";
 import { compactActiveConversation } from "./compact-active.js";
@@ -26,6 +26,7 @@ import { activateBackgroundCompact, scheduleBackgroundCompact } from "./compact-
 import { buildProviderRequestMessages } from "../helpers/provider-request-messages.js";
 import { projectSessionHistorySearchText } from "../../session-context/session-history-search.js";
 import type { AutoCompactLoopContext } from "./turn-loop-state.js";
+import { appendOutputTokenContinuation } from "./turn-output-token-continuation.js";
 
 async function fixture() {
   const usageFacts: Array<{ inputTokens?: number; outputTokens?: number; status?: string }> = [];
@@ -227,14 +228,25 @@ test("native compact window survives existing persistence/hydration; incompatibl
   Object.assign(model, {
     nativeCompactionCapability: { status: "supported", scopeKey: "c".repeat(64) },
   });
+  const completed = {
+    entries: result.entries,
+    branchGeneration: runtime.branchGeneration,
+    outputTokenContinuationCount: 0,
+  };
+  appendOutputTokenContinuation(completed);
+  completed.entries = [
+    ...completed.entries,
+    createRuntimeAssistantEntry("Continuation completed."),
+  ];
   const portable = await ensureNativeContextCompatible(
     runtime,
     model,
     runtime.rootTraceContext,
-    result.entries,
+    completed.entries,
   );
   assert.equal(nativeContextFromEntries(portable!), undefined);
   assert.match(JSON.stringify(portable), /evidence-0/);
+  assert.doesNotMatch(JSON.stringify(portable), /Resume directly/u);
   assert.equal(runtime.nativeCompactFallbackRequired, true);
 });
 

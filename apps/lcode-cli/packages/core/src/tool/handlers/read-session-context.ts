@@ -25,7 +25,10 @@ import {
 } from "../../session-context/context-capsule.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 import { extractWithLite } from "./read-session-context-extraction.js";
-import { readArchivedToolResults } from "../../session-context/archived-tool-results.js";
+import {
+  readArchivedToolResults,
+  unavailableArchivedToolResults,
+} from "../../session-context/archived-tool-results.js";
 
 const MAX_READ_SESSION_CONTEXT_MODEL_BYTES = 80_000;
 // 关联对话读取会扫描持久化历史，并可能等待 lite 模型抽取大对话上下文；固定 5 分钟避免大历史误超时。
@@ -33,8 +36,10 @@ const DEFAULT_TIMEOUT_MS = 300_000;
 
 const readSessionContextHandler: ToolHandler = async (input, context) => {
   const parsed = ReadSessionContextInputSchema.parse(input) as ReadSessionContextInput;
+  if (parsed.toolResults) context.abortSignal.throwIfAborted();
 
   if (!context.sessionStore) {
+    if (parsed.toolResults) return unavailableArchivedToolResults(parsed, "failed");
     throw createCoreError(
       CoreErrorType.ConfigurationError,
       "SessionStorePort is not configured for ReadSessionContext",
@@ -71,6 +76,10 @@ const readSessionContextHandler: ToolHandler = async (input, context) => {
         });
     }
     if (!snapshot) {
+      if (parsed.toolResults) {
+        context.abortSignal.throwIfAborted();
+        return unavailableArchivedToolResults(parsed, "not_found");
+      }
       return formatLocalSessionNotFound({
         query: parsed.query,
         sessionId: parsed.sessionId,
@@ -78,6 +87,11 @@ const readSessionContextHandler: ToolHandler = async (input, context) => {
       });
     }
   } catch (error) {
+    // 精确页的失败反馈也属于页预算，存储异常正文不进入模型请求。
+    if (parsed.toolResults) {
+      context.abortSignal.throwIfAborted();
+      return unavailableArchivedToolResults(parsed, "failed");
+    }
     if (context.abortSignal.aborted) throw error;
     return {
       status: "failed",
@@ -93,8 +107,11 @@ const readSessionContextHandler: ToolHandler = async (input, context) => {
     } satisfies ReadSessionContextOutput;
   }
 
+  if (parsed.toolResults) {
+    context.abortSignal.throwIfAborted();
+    return readArchivedToolResults({ snapshot, parsed });
+  }
   const { messages, session } = snapshot;
-  if (parsed.toolResults) return readArchivedToolResults({ snapshot, parsed });
   const finish = (output: ReadSessionContextOutput) =>
     finishScopedSessionContext({ context, parsed, snapshot, output });
 
