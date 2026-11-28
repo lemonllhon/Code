@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { toToolJsonSchema } from "./json-schema.js";
+import { cappedResultSize } from "./result-budget.js";
 
 export const READ_SESSION_CONTEXT_TOOL_NAME = "ReadSessionContext";
 export const READ_SESSION_CONTEXT_DEFAULT_MAX_TOKENS = 6000;
@@ -31,14 +32,10 @@ export const ReadSessionContextInputSchema = z
       .describe(
         "Use relevant for focused retrieval, or handoff for a bounded continuation summary.",
       ),
-    maxTokens: z
-      .number()
-      .int()
-      .positive()
-      .max(READ_SESSION_CONTEXT_MAX_TOKENS)
+    maxTokens: cappedResultSize(READ_SESSION_CONTEXT_MAX_TOKENS)
       .optional()
       .describe(
-        "Approximate maximum tokens to return to the model. Exact archive pages require at least 32 tokens.",
+        `Approximate output tokens, capped at ${READ_SESSION_CONTEXT_MAX_TOKENS}. Exact archive pages require at least ${MIN_ARCHIVED_PAGE_TOKENS}.`,
       ),
     persistCapsule: z
       .boolean()
@@ -69,7 +66,9 @@ export const ReadSessionContextInputSchema = z
               .describe(
                 "One-based UTF-16 column within startLine. Use the continuation position returned by a truncated archived result.",
               ),
-            maxLines: z.number().int().positive().max(MAX_ARCHIVED_TOOL_RESULT_LINES).optional(),
+            maxLines: cappedResultSize(MAX_ARCHIVED_TOOL_RESULT_LINES)
+              .optional()
+              .describe(`Page lines, capped at ${MAX_ARCHIVED_TOOL_RESULT_LINES}.`),
           })
           .strict(),
       )

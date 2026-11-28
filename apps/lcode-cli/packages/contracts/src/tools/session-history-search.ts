@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { toToolJsonSchema } from "./json-schema.js";
+import { listResultLimit } from "./result-budget.js";
 
 export const SESSION_HISTORY_SEARCH_TOOL_NAME = "SessionHistorySearch";
 
@@ -29,8 +30,11 @@ export const SessionHistorySearchInputSchema = z
     query: SessionHistorySearchQuerySchema.describe(
       "Focused natural-language or identifier query for prior workspace sessions.",
     ),
-    limit: clampedLimit().describe(
-      `Maximum number of matches to return (${SESSION_HISTORY_SEARCH_MIN_LIMIT}-${SESSION_HISTORY_SEARCH_MAX_LIMIT}, default ${SESSION_HISTORY_SEARCH_DEFAULT_LIMIT}).`,
+    limit: listResultLimit(
+      SESSION_HISTORY_SEARCH_MAX_LIMIT,
+      SESSION_HISTORY_SEARCH_DEFAULT_LIMIT,
+    ).describe(
+      `Matches per page (default ${SESSION_HISTORY_SEARCH_DEFAULT_LIMIT}, effective range ${SESSION_HISTORY_SEARCH_MIN_LIMIT}–${SESSION_HISTORY_SEARCH_MAX_LIMIT}).`,
     ),
   })
   .strict();
@@ -119,13 +123,3 @@ export type SessionHistorySearchOutput = z.infer<typeof SessionHistorySearchOutp
 export const SessionHistorySearchOutputJsonSchema = toToolJsonSchema(
   SessionHistorySearchOutputSchema,
 );
-
-function clampedLimit(): z.ZodEffects<z.ZodDefault<z.ZodNumber>, number, unknown> {
-  return z.preprocess((value) => {
-    if (typeof value !== "number" || !Number.isFinite(value)) return value;
-    return Math.min(
-      SESSION_HISTORY_SEARCH_MAX_LIMIT,
-      Math.max(SESSION_HISTORY_SEARCH_MIN_LIMIT, Math.trunc(value)),
-    );
-  }, z.number().int().min(SESSION_HISTORY_SEARCH_MIN_LIMIT).max(SESSION_HISTORY_SEARCH_MAX_LIMIT).default(SESSION_HISTORY_SEARCH_DEFAULT_LIMIT));
-}

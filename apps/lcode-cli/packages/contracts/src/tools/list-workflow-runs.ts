@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { toToolJsonSchema } from "./json-schema.js";
+import { listResultLimit } from "./result-budget.js";
 
 export const LIST_WORKFLOW_RUNS_TOOL_NAME = "ListWorkflowRuns";
 
@@ -36,8 +37,8 @@ export const LIST_WORKFLOW_RUNS_DEFAULT_LIMIT = 20;
 
 export const ListWorkflowRunsInputSchema = z
   .object({
-    limit: clampedLimit().describe(
-      `Maximum number of runs to return (${LIST_WORKFLOW_RUNS_MIN_LIMIT}-${LIST_WORKFLOW_RUNS_MAX_LIMIT}, default ${LIST_WORKFLOW_RUNS_DEFAULT_LIMIT}). Most recently updated runs come first.`,
+    limit: listResultLimit(LIST_WORKFLOW_RUNS_MAX_LIMIT, LIST_WORKFLOW_RUNS_DEFAULT_LIMIT).describe(
+      `Runs per page (default ${LIST_WORKFLOW_RUNS_DEFAULT_LIMIT}, effective range ${LIST_WORKFLOW_RUNS_MIN_LIMIT}–${LIST_WORKFLOW_RUNS_MAX_LIMIT}), newest updates first.`,
     ),
     statuses: z
       .array(z.enum(WORKFLOW_RUN_LIFECYCLE_STATUSES))
@@ -99,23 +100,3 @@ export const ListWorkflowRunsOutputSchema = z
 export type ListWorkflowRunsOutput = z.infer<typeof ListWorkflowRunsOutputSchema>;
 
 export const ListWorkflowRunsOutputJsonSchema = toToolJsonSchema(ListWorkflowRunsOutputSchema);
-
-/**
- * limit 是**钳制**而不是拒绝：一次只读枚举没有理由因为一个越界数字变成模型要从中恢复的工具
- * 错误；`limit` 默认 20，并钳到 [1, 50]。
- *
- * 钳制放在 preprocess 里而不是 handler 里，图的是两件事同时成立：JSON schema 仍然按内层
- * schema 投影（`type: integer` + minimum/maximum/default，模型看得到界），而运行时的越界值被
- * 折进界内。写在 handler 里的 `Math.min/max` 会被本 schema 的 min/max 抢先拒掉，是永不执行的
- * 死代码。语义强制转换走 preprocess 是既有惯例（task-output 的 semanticBoolean、bash 的
- * timeout）。
- */
-function clampedLimit(): z.ZodEffects<z.ZodDefault<z.ZodNumber>, number, unknown> {
-  return z.preprocess((value) => {
-    if (typeof value !== "number" || !Number.isFinite(value)) return value;
-    return Math.min(
-      LIST_WORKFLOW_RUNS_MAX_LIMIT,
-      Math.max(LIST_WORKFLOW_RUNS_MIN_LIMIT, Math.trunc(value)),
-    );
-  }, z.number().int().min(LIST_WORKFLOW_RUNS_MIN_LIMIT).max(LIST_WORKFLOW_RUNS_MAX_LIMIT).default(LIST_WORKFLOW_RUNS_DEFAULT_LIMIT));
-}

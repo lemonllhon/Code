@@ -78,7 +78,7 @@ the existing transcript persistence lifecycle.
 - Reads are sequential; no `Promise.race` or unbounded `Promise.all` wraps synchronous SQLite work.
 - Per-session searchable projection: 32,000 UTF-16 characters.
 - Total searchable projection: 256,000 UTF-16 characters.
-- Default results: 5; caller may request 1–10.
+- Default results: 5. Larger result requests are capped at 10 before retrieval.
 - Preview: at most 1,200 characters per result.
 - Returned/searchable title: at most 256 characters per result.
 - Ranking: normalized query phrase plus Latin/number/identifier tokens and Han bigrams; score descending,

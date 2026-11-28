@@ -146,18 +146,19 @@ test("an oversized line supplies an exact Unicode-safe continuation", async () =
     maxLines: 2,
     contentHash: toolResultContentHash(long),
   };
-  async function page(range: typeof request & { startColumn?: number }) {
+  async function page(range: typeof request & { startColumn?: number }, maxTokens = 12000) {
     return (await readSessionContextToolEntry.handler(
       {
         sessionId: session.id,
         query: "proof",
-        maxTokens: 12000,
+        maxTokens,
         toolResults: [range],
       },
       context,
     )) as { content: string; truncated: boolean };
   }
   const first = await page(request);
+  assert.deepEqual(await page({ ...request, maxLines: 6000 }, 16000), first);
   const next = /Continue with startLine: (\d+), startColumn: (\d+)/u.exec(first.content);
   assert.ok(next);
   assert.equal(first.truncated, true);

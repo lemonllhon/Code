@@ -8,7 +8,7 @@
 - 解码只允许本地 file/pipe 协议与 mov、matroska/webm、avi、mpeg 容器；伪装成视频的联网 playlist 不会隐式读取网络资源。
 - 时间单位为秒，有限非负值。范围是 `[start,end)`，`0 <= start < end <= duration`；精确 timestamp 必须小于 duration。帧输出保留请求时间与解码后的实际时间（存在的首个不早于请求位置的帧），不宣称任意时间点都有一帧。
 - 时间轴统一为媒体起点后的秒数；FFmpeg 使用 `copyts + start_at_zero`，显式映射与 probe 相同的首个视频流。若区间内不存在可交付帧，明确失败，不返回落在 end 之后的帧。输出包含 requestedTimestamp 和实际 timestamp，分镜同时保留请求/实际采样序列。[FFmpeg 时间轴选项](https://ffmpeg.org/ffmpeg.html#Advanced-options)定义了非零输入起点的处理。
-- 每次最多 12 帧；默认 frames 为 4、storyboard 为 9、motion 为 6。`timestamps` 仅供 frames；指定 timestamps 时禁止同时指定 range/count。crop 使用归一化坐标，正宽高且完全在 `[0,1]` 内，仅应用于图片动作。
+- 自动采样 count 超过 12 时按 12 帧执行；显式 timestamps 超出 12 项仍报错。默认 frames 为 4、storyboard 为 9、motion 为 6。`timestamps` 仅供 frames；指定 timestamps 时禁止同时指定 range/count。crop 使用归一化坐标，正宽高且完全在 `[0,1]` 内，仅应用于图片动作。
 - 输入最多 256 MiB；输出 JPEG 最长边 2048、单帧最多 1 MiB、整次图片最多 4 MiB；字幕最多 64 KiB/500 条、工具输出最多 80 KiB 文本。所有输出仍经已有 ImageProcessorPort 预算规范化。
 - Core 对注入处理器也在图片转换前核对原始单帧/总图片字节与字幕文本预算，不能先解码超限结果再缩小。showinfo 的合法科学计数法时间同样按秒解析。
 - 视频复制到本 operation 临时目录，再对冻结内容计算 SHA-256。完成/缓存命中前重验来源内容；变化返回 stale，不用多个版本拼成一次结果。cache key 包含 workspace identity fallback、源 digest、动作参数和处理器版本；字幕额外包含 sidecar digest。adapter cache 有界 16 MiB，不作为持久事实。

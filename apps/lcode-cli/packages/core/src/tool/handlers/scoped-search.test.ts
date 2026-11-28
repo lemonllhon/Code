@@ -89,6 +89,12 @@ test("Glob pagination and Grep ranges go to the filesystem port without shell in
     assert.equal((requests[1] as { offset: number }).offset, 30);
     assert.equal((requests[2] as { headLimit: number }).headLimit, 60);
     assert.equal((requests[3] as { headLimit: number }).headLimit, 0);
+    const oversizedPage = await globToolEntry.handler(
+      { pattern: "*.ts", offset: 30, limit: 2000 },
+      context,
+    );
+    assert.partialDeepStrictEqual(requests[4], { maxResults: 1000, offset: 30 });
+    assert.partialDeepStrictEqual(oversizedPage, { appliedLimit: 1000, appliedOffset: 30 });
   }
 });
 

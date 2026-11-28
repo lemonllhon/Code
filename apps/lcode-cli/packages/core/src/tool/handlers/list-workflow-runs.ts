@@ -51,7 +51,7 @@ const listWorkflowRunsHandler: ToolHandler = async (input, context) => {
     // cwd 恒取本会话的工作目录：模型无权跨项目扫库，这同时是 `sideEffectScope: "none"` 的前提。
     // 字面等值匹配、不做路径规范化——写入侧（submit）原样落，读侧原样查，规范化只会造出单侧不匹配。
     cwd: context.workingDirectory,
-    // 界已由输入 schema 钳到 [1, 50]（preprocess），端口因此从不看到一次无界枚举。
+    // 界已由输入 schema 钳到 [1, 50]，端口因此从不看到一次无界枚举。
     limit: parsed.limit,
     ...(parsed.statuses === undefined ? {} : { statuses: parsed.statuses }),
   });

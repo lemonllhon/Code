@@ -6,19 +6,18 @@
 import { z } from "zod";
 import type { ToolCallId, TraceId } from "../interfaces/shared.js";
 import { toToolJsonSchema } from "./json-schema.js";
+import { cappedResultSize } from "./result-budget.js";
 
 // -----------------------------------------------
 // Input Schema
 // -----------------------------------------------
 
+const MAX_GLOB_RESULTS = 1000;
+
 export const GlobInputSchema = z.object({
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(1000)
+  limit: cappedResultSize(MAX_GLOB_RESULTS)
     .optional()
-    .describe("Maximum candidate paths (default 30). Increase explicitly when necessary."),
+    .describe(`Candidate paths per page (default 30, capped at ${MAX_GLOB_RESULTS}).`),
   offset: z
     .number()
     .int()

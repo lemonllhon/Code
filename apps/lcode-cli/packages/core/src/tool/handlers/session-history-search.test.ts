@@ -235,7 +235,7 @@ test("SHS-10 enforces candidate, result, projection, title, and preview budgets"
         createUserMessage(`msg_${sessionID}`, "needle", sessionID),
       ],
     }),
-    { limit: SESSION_HISTORY_SEARCH_MAX_LIMIT, query: "needle" },
+    { limit: SESSION_HISTORY_SEARCH_MAX_LIMIT + 1, query: "needle" },
   );
   assert.equal(resultBounded.status, "ok");
   assert.equal(resultBounded.candidateSessionCount, SESSION_HISTORY_SEARCH_CANDIDATE_LIMIT);

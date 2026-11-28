@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { toToolJsonSchema } from "./json-schema.js";
+import { cappedResultSize } from "./result-budget.js";
 
 export const VIDEO_INSPECT_TOOL_NAME = "VideoInspect";
 export const VIDEO_INSPECT_MAX_FRAMES = 12;
@@ -37,7 +38,9 @@ export const VideoInspectInputSchema = z
       .min(1)
       .max(VIDEO_INSPECT_MAX_FRAMES)
       .optional(),
-    count: z.number().int().min(1).max(VIDEO_INSPECT_MAX_FRAMES).optional(),
+    count: cappedResultSize(VIDEO_INSPECT_MAX_FRAMES)
+      .optional()
+      .describe(`Automatic samples, capped at ${VIDEO_INSPECT_MAX_FRAMES}.`),
     crop: VideoCropSchema.optional(),
   })
   .strict()
