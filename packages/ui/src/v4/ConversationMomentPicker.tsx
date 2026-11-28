@@ -55,8 +55,13 @@ export function ConversationMomentPicker({
     () =>
       open
         ? buildConversationWorkMoments(flowItems, startedAt, options, {
-            reasoning: intl.formatMessage({ id: "chat.reasoning.thought" }),
-            progress: intl.formatMessage({ id: "chat.history.progressNote" }),
+            readDocs: intl.formatMessage({ id: "chat.history.moment.readDocs" }),
+            read: intl.formatMessage({ id: "chat.history.moment.read" }),
+            editDocs: intl.formatMessage({ id: "chat.history.moment.editDocs" }),
+            edit: intl.formatMessage({ id: "chat.history.moment.edit" }),
+            execute: intl.formatMessage({ id: "chat.history.moment.execute" }),
+            failed: (action) =>
+              intl.formatMessage({ id: "chat.history.moment.failed" }, { action }),
           })
         : [],
     [flowItems, startedAt, options, intl, open],

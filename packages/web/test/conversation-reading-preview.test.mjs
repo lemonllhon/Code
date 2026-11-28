@@ -1,8 +1,81 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { tsImport } from "tsx/esm/api";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
 const exitDetail = /此前步骤「Main worktree regression」中，fixture check 返回退出码 1/;
+
+test(
+  "unplanned document actions offer one moment per activity on desktop and mobile",
+  { timeout: 120000 },
+  async (t) => {
+    const { ProductProjection } = await tsImport(
+      new URL(
+        "../../../apps/lcode-cli/packages/bootstrap/src/lcode-protocol-v4/product-projection.ts",
+        import.meta.url,
+      ).href,
+      import.meta.url,
+    );
+    const sessionId = "owner-recovery-session";
+    const projection = new ProductProjection(sessionId, "observed");
+    let seq = 0;
+    function apply(type, payload) {
+      projection.applyEvent({
+        id: String(++seq),
+        sessionId,
+        turnId: "turn",
+        traceId: "trace",
+        sequenceNumber: seq,
+        timestamp: new Date(100_000 + seq * 1000),
+        type,
+        payload,
+      });
+    }
+    apply("turn_started", {
+      turnNumber: 1,
+      input: "Review release documentation",
+      messageId: "user",
+    });
+    for (const [toolName, paths] of [
+      ["Read", ["guide.md", "notes.md"]],
+      ["Edit", ["README.md", "README_zh.md", "AGENTS.md"]],
+    ]) {
+      for (const path of paths) {
+        const toolCallId = String(seq);
+        apply("tool_call_scheduled", { toolCallId, toolName, input: { file_path: path } });
+        apply("tool_call_result", {
+          toolCallId,
+          duration: 1,
+          result: { success: true, content: "OK" },
+        });
+      }
+    }
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      await page.addInitScript((snapshot) => {
+        window.__initialProjectedSnapshot = snapshot;
+      }, projection.getSnapshot());
+      await page.goto(
+        `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery`,
+      );
+      const picker = page.getByTestId("conversation-moment-picker");
+      await picker.click({ timeout: 15000 });
+      const choices = page.getByRole("menuitemradio");
+      assert.equal(await choices.count(), 2);
+      await page.getByRole("menuitemradio", { name: /更新项目文档/ }).click();
+      const selected = page.getByTestId("conversation-selected-moment");
+      await selected
+        .getByText(/README_zh\.md/)
+        .first()
+        .waitFor({ timeout: 5000 });
+      assert.doesNotMatch(await selected.innerText(), /guide\.md|notes\.md/);
+      await page.getByTestId("conversation-moment-latest").click();
+      await selected.waitFor({ state: "detached" });
+      await page.close();
+    }
+  },
+);
 
 test(
   "cold open shows no temporary body and paints the latest real reply at the tail",

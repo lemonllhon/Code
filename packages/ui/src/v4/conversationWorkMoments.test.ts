@@ -37,7 +37,14 @@ const reasoning = (n: number) => ({
   text: "private reasoning",
   state: "complete" as const,
 });
-const labels = { reasoning: "Thought", progress: "Progress" };
+const labels = {
+  readDocs: "Review project documentation",
+  read: "Explore project files",
+  editDocs: "Update project documentation",
+  edit: "Update project files",
+  execute: "Run command",
+  failed: (action: string) => action + " failed",
+};
 
 test("named moments follow explicit phase boundaries and keep a stable selection across later rows", () => {
   const history = (last: number): ConversationTurnFlowItem[] => [
@@ -99,28 +106,29 @@ test("filters invisible, child, background and approval work without exposing re
     { kind: "assistantHistory", rows: [{ ...bash(8), input: { command: "hidden command" } }] },
   ];
   const visibility = { messageStreamFirstReasoningRowId: 1 };
-  assert.equal(hasConversationWorkMoments(flows, visibility), true);
+  assert.equal(hasConversationWorkMoments(flows, visibility), false);
   assert.deepEqual(
     buildConversationWorkMoments(flows, undefined, visibility, labels).map((m) => [
       m.title,
       m.time,
       m.rows.map((row) => row.rowId),
     ]),
-    [
-      ["Thought", undefined, [1]],
-      ["Bash", undefined, [8]],
-    ],
+    [],
   );
 });
 
-test("unknown timestamps omit elapsed time; equal titles keep distinct identifiers", () => {
+test("unknown timestamps omit elapsed time; repeated work after a different task is distinct", () => {
   const flows: ConversationTurnFlowItem[] = [
-    { kind: "assistantHistory", rows: [{ ...bash(1), createdAt: 0 }, bash(2)] },
+    {
+      kind: "assistantHistory",
+      rows: [{ ...bash(1), createdAt: 0 }, { ...bash(2), toolName: "Edit" }, bash(3)],
+    },
   ];
   const moments = buildConversationWorkMoments(flows, 200_000, {}, labels);
   assert.equal(moments[0]?.time, undefined);
   assert.equal(moments[1]?.time, undefined);
-  assert.notEqual(moments[0]?.id, moments[1]?.id);
+  assert.equal(moments.length, 3);
+  assert.notEqual(moments[0]?.id, moments[2]?.id);
 });
 
 test("a shell still waiting for its command does not open an empty moment", () => {
@@ -149,11 +157,66 @@ test("operation names distinguish files while office mode and reasoning expose n
   const moments = buildConversationWorkMoments(items, 100_000, {}, labels);
   assert.deepEqual(
     moments.map((m) => conversationMomentTitle(m, false)),
-    ["Read · a.ts", "Edit · b.ts", "Progress", "Check release"],
+    [labels.read, labels.edit, "Check release"],
   );
   assert.deepEqual(
     moments.map((m) => conversationMomentTitle(m, true)),
-    ["Read", "Edit", "Progress", "Bash"],
+    [labels.read, labels.edit, labels.execute],
+  );
+});
+
+test("unplanned release history groups documentation work and preserves each selected detail", () => {
+  const doc = (id: number, toolName: string, file_path: string) => ({
+    ...bash(id),
+    toolName,
+    input: { file_path },
+  });
+  const items: ConversationTurnFlowItem[] = [
+    {
+      kind: "assistantHistory",
+      rows: [
+        reasoning(1),
+        bash(2),
+        reasoning(3),
+        doc(4, "Read", "README.md"),
+        doc(5, "Read", "README_zh.md"),
+        reasoning(6),
+        doc(7, "Edit", "AGENTS.md"),
+        doc(8, "Edit", "README.md"),
+        doc(9, "Edit", "README_zh.md"),
+        bash(10),
+        { ...base(11), kind: "assistantText", state: "complete", text: "Follow-up progress." },
+      ],
+    },
+  ];
+  const options = { messageStreamShowReasoning: true };
+  const moments = buildConversationWorkMoments(items, 100_000, options, labels);
+  assert.deepEqual(
+    moments.map((m) => [m.time, m.title, m.rows.map((row) => row.rowId)]),
+    [
+      ["00:02", "Check release", [1, 2]],
+      ["00:04", labels.readDocs, [3, 4, 5]],
+      ["00:07", labels.editDocs, [6, 7, 8, 9]],
+      ["00:10", "Check release", [10, 11]],
+    ],
+  );
+  assert.deepEqual(
+    resolvePinnedMomentRows(moments[2]!, items, options).map((row) => row.rowId),
+    [6, 7, 8, 9],
+  );
+});
+
+test("a failed check and its successful retry can be reviewed separately", () => {
+  const rows = [bash(1), { ...bash(2), status: "error" as const }, bash(3)];
+  const moments = buildConversationWorkMoments(
+    [{ kind: "assistantHistory", rows }],
+    100_000,
+    {},
+    labels,
+  );
+  assert.deepEqual(
+    moments.map((m) => m.title),
+    ["Check release", "Check release failed", "Check release"],
   );
 });
 

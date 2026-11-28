@@ -89,21 +89,28 @@ interface WorkPhase {
   rows: AssistantWorkRow[];
 }
 
+/** undefined 表示没有新的计划快照，null 表示快照里没有唯一进行中的任务。 */
+export function updatedConversationWorkTask(row: AssistantWorkRow) {
+  if (
+    row.kind !== "toolCall" ||
+    row.toolName !== "TodoWrite" ||
+    row.status !== "success" ||
+    !isMainAgentToolProjectionSource(row.input, row.display)
+  )
+    return undefined;
+  const active = extractPlanStepsFromToolInput({ title: row.toolName, input: row.input })?.filter(
+    (step) => step.status === "in_progress",
+  );
+  return active?.length === 1 ? active[0] : null;
+}
+
 export function conversationWorkPhases(rows: readonly AssistantWorkRow[]): WorkPhase[] {
   const phases: WorkPhase[] = [];
   let phase: WorkPhase = { rows: [] };
   let activeId: string | undefined;
   for (const row of rows) {
-    if (
-      row.kind === "toolCall" &&
-      row.toolName === "TodoWrite" &&
-      row.status === "success" &&
-      isMainAgentToolProjectionSource(row.input, row.display)
-    ) {
-      const steps = extractPlanStepsFromToolInput({ title: row.toolName, input: row.input });
-      const active = steps?.filter((step) => step.status === "in_progress");
-      // 使用这一刻的唯一活动项。旧数据、子任务或歧义快照不能用来反推前面的阶段。
-      const next = active?.length === 1 ? active[0] : undefined;
+    const next = updatedConversationWorkTask(row);
+    if (next !== undefined) {
       if (activeId !== next?.id) {
         if (phase.rows.length) phases.push(phase);
         phase = { title: next?.title, rows: [] };

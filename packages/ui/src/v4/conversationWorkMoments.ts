@@ -1,5 +1,7 @@
 import { isMainAgentToolProjectionSource } from "@lcode/shared";
-import { getPathLeaf } from "@/lib/path.js";
+import { isExploreToolCall } from "@/lib/exploreToolCall.js";
+import { resolveToolCallIdentity } from "@/lib/toolIdentity.js";
+import { toolCallPresentationStatus } from "./toolCallPresentationStatus.js";
 import type { AssistantTextRow, ReasoningRow, ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
 import { shouldDeferUnclassifiedShellToolCall } from "./conversationAssistantWorkItems.js";
 import type { AssistantWorkRow, ConversationTurnFlowItem } from "./conversationTurnFlowItems.js";
@@ -7,7 +9,11 @@ import {
   isConversationReasoningRowVisible,
   type ConversationReasoningVisibility,
 } from "./conversationRowContext.js";
-import { conversationWorkOperation, conversationWorkPhases } from "./conversationWorkOverview.js";
+import {
+  conversationWorkOperation,
+  conversationWorkPhases,
+  updatedConversationWorkTask,
+} from "./conversationWorkOverview.js";
 
 export interface ConversationWorkMoment {
   id: string;
@@ -21,7 +27,8 @@ export interface ConversationWorkMoment {
 
 type MomentRow = AssistantTextRow | ReasoningRow | ToolCallRow;
 type Visibility = ConversationReasoningVisibility & { messageStreamShowTodos?: boolean };
-type Labels = { reasoning: string; progress: string };
+type ActionKind = "readDocs" | "read" | "editDocs" | "edit" | "execute";
+type Labels = Record<ActionKind, string> & { failed: (action: string) => string };
 
 function visible(row: AssistantWorkRow, options: Visibility): row is MomentRow {
   switch (row.kind) {
@@ -50,9 +57,16 @@ export function hasConversationWorkMoments(
   items: readonly ConversationTurnFlowItem[],
   options: Visibility,
 ) {
-  return items.some(
-    (item) => item.kind === "assistantHistory" && item.rows.some((row) => visible(row, options)),
-  );
+  let namedTask = false;
+  for (const item of items) {
+    if (item.kind !== "assistantHistory") continue;
+    for (const row of item.rows) {
+      const task = updatedConversationWorkTask(row);
+      if (task !== undefined) namedTask = Boolean(task?.title);
+      if (visible(row, options) && (namedTask || momentAction(row))) return true;
+    }
+  }
+  return false;
 }
 
 export function latestConversationActivityRowId(
@@ -128,21 +142,31 @@ export function resolvePinnedMomentRows(
   return result;
 }
 
-function fileOperation(row: ToolCallRow) {
-  if (!["Read", "Write", "Edit", "MultiEdit"].includes(row.toolName)) return;
-  const input = row.input;
-  if (!input || typeof input !== "object") return;
-  const path =
-    "file_path" in input
-      ? input.file_path
-      : "filePath" in input
-        ? input.filePath
-        : "path" in input
-          ? input.path
-          : undefined;
-  if (typeof path !== "string" || !path.trim() || path.length > 32768 || /[\r\n]|:\/\//u.test(path))
-    return;
-  return row.toolName + " · " + getPathLeaf(path.trim());
+function momentAction(
+  row: MomentRow,
+): { kind: ActionKind; description?: string; failed: boolean } | undefined {
+  if (row.kind !== "toolCall") return;
+  const tool = { kind: row.toolName, input: row.input };
+  const family = resolveToolCallIdentity(tool).family;
+  const failed = toolCallPresentationStatus(row) === "error";
+  const write = family === "file-write";
+  if (write || isExploreToolCall(tool)) {
+    const input = row.input;
+    const path =
+      input && typeof input === "object"
+        ? "file_path" in input
+          ? input.file_path
+          : "filePath" in input
+            ? input.filePath
+            : "path" in input
+              ? input.path
+              : undefined
+        : undefined;
+    const doc = typeof path === "string" && /\.(?:md|mdx|rst|adoc)$/iu.test(path);
+    return { kind: write ? (doc ? "editDocs" : "edit") : doc ? "readDocs" : "read", failed };
+  }
+  const description = conversationWorkOperation(row);
+  if (description !== row.toolName) return { kind: "execute", description, failed };
 }
 
 function elapsed(at: number, start?: number): string | undefined {
@@ -183,14 +207,44 @@ export function buildConversationWorkMoments(
       append(phase.rows[0]!, phase.title, rows);
       continue;
     }
-    for (const row of rows) {
-      const title =
-        row.kind === "toolCall"
-          ? (fileOperation(row) ?? conversationWorkOperation(row))
-          : row.kind === "reasoning"
-            ? labels.reasoning
-            : labels.progress;
-      append(row, title, [row], row.kind === "toolCall" ? row.toolName : undefined);
+    // 无显式计划时，原实现为每条思考、读取和编辑生成菜单项。只在有工作依据时建段，
+    // 夹在动作之间的过程保留给接下来的动作，末尾说明保留给最后一段。
+    let group:
+      | {
+          action: NonNullable<ReturnType<typeof momentAction>>;
+          anchor: MomentRow;
+          rows: MomentRow[];
+        }
+      | undefined;
+    let detailStart = 0;
+    const finish = () => {
+      if (!group) return;
+      const officeTitle = labels[group.action.kind];
+      const title = group.action.description ?? officeTitle;
+      append(
+        group.anchor,
+        group.action.failed ? labels.failed(title) : title,
+        group.rows,
+        group.action.failed ? labels.failed(officeTitle) : officeTitle,
+      );
+    };
+    for (const [index, row] of rows.entries()) {
+      const action = momentAction(row);
+      if (!action) continue;
+      if (
+        !group ||
+        group.action.kind !== action.kind ||
+        group.action.description !== action.description ||
+        group.action.failed !== action.failed
+      ) {
+        finish();
+        group = { action, anchor: row, rows: [] };
+      }
+      for (; detailStart <= index; detailStart++) group.rows.push(rows[detailStart]!);
+    }
+    if (group) {
+      for (; detailStart < rows.length; detailStart++) group.rows.push(rows[detailStart]!);
+      finish();
     }
   }
   return moments;
