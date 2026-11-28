@@ -488,23 +488,21 @@ export function useDraftSessionPrewarm(params: {
   // workspace/pane/transport 共同定义逻辑 owner：同 owner 重挂复用 single-flight，transport
   // 换代仍生成新 coordinator，确保旧 session 的清理不会误走新 transport。
   const owner = useMemo(
-    () => ({ workspaceKey, paneId, transportIdentity }),
+    () => ({
+      workspaceKey,
+      paneId,
+      transportIdentity,
+      dispatchCommand,
+      resolveInitialConfig,
+      coordinator: null as DraftSessionPrewarmCoordinator | null,
+    }),
     [paneId, transportIdentity, workspaceKey],
   );
-  const coordinator = useMemo(
-    () =>
-      getDraftSessionPrewarmCoordinator({
-        workspaceKey,
-        paneId,
-        transportIdentity,
-        dispatchCommand,
-        resolveInitialConfig,
-      }),
-    [owner],
-  );
   useLayoutEffect(() => {
-    coordinator.update(dispatchCommand, resolveInitialConfig);
-  }, [coordinator, dispatchCommand, resolveInitialConfig]);
+    owner.dispatchCommand = dispatchCommand;
+    owner.resolveInitialConfig = resolveInitialConfig;
+    owner.coordinator?.update(dispatchCommand, resolveInitialConfig);
+  }, [owner, dispatchCommand, resolveInitialConfig]);
   const generation = useMemo(() => ({ owner }), [enabled, invalidationVersion, owner]);
   const [ready, setReady] = useState<{
     generation: typeof generation;
@@ -513,7 +511,11 @@ export function useDraftSessionPrewarm(params: {
 
   useEffect(() => {
     if (!enabled) return;
-    return coordinator.acquire({
+    // 渲染阶段登记会让未启用预热或被放弃的面板留下没有租约可释放的 transport。
+    const coordinator = getDraftSessionPrewarmCoordinator(owner);
+    owner.coordinator = coordinator;
+    coordinator.update(owner.dispatchCommand, owner.resolveInitialConfig);
+    const release = coordinator.acquire({
       invalidationVersion,
       onBinding: (binding) => {
         setReady((current) => {
@@ -524,7 +526,11 @@ export function useDraftSessionPrewarm(params: {
         });
       },
     });
-  }, [coordinator, enabled, generation, invalidationVersion]);
+    return () => {
+      owner.coordinator = null;
+      release();
+    };
+  }, [owner, enabled, generation, invalidationVersion]);
 
   return { binding: ready?.generation === generation ? ready.binding : null };
 }
