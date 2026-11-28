@@ -193,16 +193,15 @@ stop_computer_control({reason?})
   before calling again.
 - A Windows app may expose a localized window title and a different process/Start
   Apps name. When the live title is unique, the Helper binds that app before
-  attempting a launch. Apps that expose only a custom-rendered surface may return
-  a sparse accessibility tree; request `include_screenshot: true` and use the
-  current raster coordinate path when no target element is available. This is a
-  rendering limitation, not a private producer dependency or a Computer Use
-
-* unavailable state.
+  attempting a launch.
+- A custom-rendered window may have an incomplete accessibility tree. If the
+  Helper identifies its process and window, `getApp` can bind that window.
+  Call `app.getAXStateAndScreenshot()` to see its pixels and use the coordinates
+  of that image. Binding alone leaves the session's last screenshot intact.
 
 - `target` — `{type: "element", index}` for an accessibility element, or
   `{type: "coordinate", x, y}` for a raster pixel, optionally with `frame_id`. An
-  element index addresses the most recent observation of that app, so pass
+  element index addresses the last tree exposed to the caller for that window, so pass
   `app_ref` with the action to say which app it belongs to. A `frame_id` names one
   exact raster; omit it and the coordinate binds the session's most recent
   actionable raster. The bound API supplies one when this cell took a raster and

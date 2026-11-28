@@ -6007,6 +6007,20 @@ const enUS: Record<string, string> = {
   "chat.toolbar.computerUse.tooltip.starting": "Enabling Computer Use plugin…",
   "chat.toolbar.computerUse.tooltip.ready":
     "Computer Use ready — just describe what you want LCode to do",
+  "chat.toolbar.computerUse.tooltip.enabled":
+    "Computer Use is enabled. Open settings to test window access.",
+  "settings.computerUse.windowTest.label": "Window access",
+  "settings.computerUse.windowTest.button": "Test window access",
+  "settings.computerUse.windowTest.initial":
+    "Check whether Computer Use can read the LCode window on this desktop.",
+  "settings.computerUse.windowTest.checking": "Reading the LCode window…",
+  "settings.computerUse.windowTest.success": "Verified access to the LCode window.",
+  "settings.computerUse.windowTest.unavailable":
+    "The window test is unavailable in this workspace.",
+  "settings.computerUse.windowTest.helperFailed": "The Computer Use helper could not start.",
+  "settings.computerUse.windowTest.windowMissing":
+    "No LCode window was found. Open a window and try again.",
+  "settings.computerUse.windowTest.readFailed": "The LCode window was found but could not be read.",
   "chat.toolbar.computerUse.tooltip.permissionRequired":
     "Missing macOS permissions — click to grant",
   "chat.toolbar.computerUse.tooltip.error":

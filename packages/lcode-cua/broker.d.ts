@@ -299,6 +299,7 @@ export interface CuaPermissionRestartOptions {
 }
 
 export interface ICuaPermissionService {
+  testWindowRead(workspacePath: string, workspaceIdentity?: string): Promise<CuaWindowReadResult>;
   getStatus(
     workspacePath: string,
     workspaceIdentity?: string,
@@ -310,3 +311,10 @@ export interface ICuaPermissionService {
     options?: CuaPermissionRestartOptions,
   ): Promise<CuaPermissionRestartResult>;
 }
+
+export type CuaWindowReadResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "unavailable" | "helper-start-failed" | "window-not-found" | "window-read-failed";
+    };

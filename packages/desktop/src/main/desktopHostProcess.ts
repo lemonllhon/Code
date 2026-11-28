@@ -241,13 +241,8 @@ export function spawnHostProcess(
       ...buildHostProcessEnv(dependencies.hostProcessLocalEnv),
       ...buildHostE2ECoverageEnv(),
       LCODE_PROCESS_LABEL: label,
-      // macOS-only: the Computer Use Helper launcher runs inside this forked host utilityProcess, whose
-      // code-signing identity is a nested Electron helper (NOT dev.lcode.app). Publish THIS (main
-      // Electron) process's pid — which IS dev.lcode.app — so helperLauncher passes it as
-      // `--launcher-pid` and the Helper's signature/peer verification succeeds instead of
-      // health-timing out. Env-name mirror of services' LAUNCHER_PID_ENV. Not set on
-      // Windows/Linux (CUA is macOS-only; nothing reads it there) to keep the host env pristine.
-      ...(process.platform === "darwin" ? { LCODE_CUA_LAUNCHER_PID: String(process.pid) } : {}),
+      // 主进程拥有应用窗口。Windows/Linux 的只读检测精确绑定此 PID，避免检测其它应用。
+      LCODE_CUA_LAUNCHER_PID: String(process.pid),
       ...(dependencies.desktopContextPromptEnabled
         ? {
             [LCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV]: dependencies.desktopContextPromptEnabled()

@@ -5553,6 +5553,7 @@ export function SessionPane({
   const composerNode = readOnly ? null : (
     <ConversationComposer
       key="conversation-composer"
+      isDesktop={isDesktop}
       imageDraftAttachmentTarget={imageDraftAttachmentTarget}
       executionWorkspacePath={executionWorkspacePath}
       executionWorkspaceIdentity={executionWorkspaceIdentity}

@@ -438,6 +438,27 @@ function isUndispatchedAppLookupFailure(method, result) {
   );
 }
 
+function windowRefFromUnavailableTree(result, requested) {
+  if (!result?.isError) return undefined;
+  const receipt = receiptOf(result);
+  const ref = receipt.details?.app_ref;
+  if (
+    receipt.code !== "element_unavailable" ||
+    receipt.action_sent !== false ||
+    receipt.dispatch_status !== "not_sent" ||
+    receipt.details?.reason !== "accessibility_tree_unavailable" ||
+    !Number.isSafeInteger(ref?.pid) ||
+    ref.pid <= 0 ||
+    !Number.isSafeInteger(ref.window_id) ||
+    ref.window_id < 0 ||
+    (requested.pid !== undefined && requested.pid !== ref.pid) ||
+    (requested.window_id !== undefined && requested.window_id !== ref.window_id)
+  ) {
+    return undefined;
+  }
+  return { pid: ref.pid, window_id: ref.window_id };
+}
+
 const DIRECTIONS = new Set(["up", "down", "left", "right", "u", "d", "l", "r"]);
 const LONG_DIRECTION = { u: "up", d: "down", l: "left", r: "right" };
 const MOUSE_BUTTONS = {
@@ -968,7 +989,7 @@ export async function setupComputerUseRuntime({ globals }) {
 
   const platform = globals.process?.platform ?? process.platform;
 
-  const call = async (methodName, args) => {
+  const call = async (methodName, args, bindingProbe = false) => {
     // not-ready 是 Helper 冷启动的正常一步，不是失败：payload 明确要求"稍等后重试同一
     // 调用"。只在 retryable 为真时重试 —— possibly_sent 的动作绝不重放（见常量注释）。
     for (let attempt = 0; ; attempt += 1) {
@@ -977,7 +998,12 @@ export async function setupComputerUseRuntime({ globals }) {
       const notReady = notReadyEnvelopeOf(result);
       if (!notReady) {
         // 发现失败可能在本 cell 内被捕获并恢复。提前投影会重复输出错误，还会把恢复后的 cell 标成失败。
-        if (!isUndispatchedAppLookupFailure(methodName, result)) projectToHost(globals, result);
+        if (
+          !isUndispatchedAppLookupFailure(methodName, result) &&
+          !(bindingProbe && windowRefFromUnavailableTree(result, args.app_ref))
+        ) {
+          projectToHost(globals, result);
+        }
         return result;
       }
       if (notReady.retryable !== true || attempt >= NOT_READY_MAX_ATTEMPTS - 1) {
@@ -1013,7 +1039,7 @@ export async function setupComputerUseRuntime({ globals }) {
     treeSeen: false,
   });
 
-  const bindApp = async (target, windowId) => {
+  const resolveBinding = async (target, windowId) => {
     let objectRef;
     let label = typeof target === "string" ? target : "";
     // 也接受工具层那种 app_ref 对象。SKILL 把绑定面和逃逸口并排放着，模型学到
@@ -1042,30 +1068,33 @@ export async function setupComputerUseRuntime({ globals }) {
     }
     let appRef = objectRef ?? appRefFor(target, windowId);
     const binding = createBinding(label, appRef);
-    const app = createTarget(ctx, binding);
-    // 绑定即观察（对齐 Codex）：返回前展示该 app 的**全量** AX 树。
-    let result = await call("get_app_state", {
-      app_ref: appRef,
-      include_screenshot: false,
-      disable_diffing: true,
-      // 这棵树不展示给模型（下面 981 行那段注释说明为什么），所以它**不能**被算作
-      // 「模型看到过的树」。不标的后果（2026-09-15 探针实测）：索引位移校验拿当前树
-      // 跟当前树自比，必然一致，静默点错元素的保护完全失效。
-      tree_shown_to_model: false,
-    });
+    const probe = (ref) =>
+      call(
+        "get_app_state",
+        {
+          app_ref: ref,
+          include_screenshot: false,
+          disable_diffing: true,
+          tree_shown_to_model: false,
+        },
+        true,
+      );
+    let result = await probe(appRef);
     if (isAppNotFound(result) && objectRef === undefined) {
       // 只有字符串需要猜字段；对象形态是显式的，猜错的是调用方而不是我们。
       const alternate = alternateAppRef(target, windowId);
       if (alternate) {
         appRef = alternate;
         binding.appRef = alternate;
-        result = await call("get_app_state", {
-          app_ref: alternate,
-          include_screenshot: false,
-          disable_diffing: true,
-          tree_shown_to_model: false,
-        });
+        result = await probe(alternate);
       }
+    }
+    // 子树失败时 Helper 仍可确定唯一窗口。保留身份即可让调用方显式截图；
+    // 静默绑定时抓图会把跨 cell 的最新帧换成模型没看过的画面。
+    const customWindow = windowRefFromUnavailableTree(result, appRef);
+    if (customWindow) {
+      binding.appRef = customWindow;
+      return binding;
     }
     assertOk("get_app_state", result);
     const state = appStateOf("get_app_state", result);
@@ -1126,6 +1155,12 @@ export async function setupComputerUseRuntime({ globals }) {
         { code: "STALE_STATE", details: { app: label, windowId: boundWindow } },
       );
     }
+    return binding;
+  };
+
+  const bindApp = async (target, windowId) => {
+    const binding = await resolveBinding(target, windowId);
+    const app = createTarget(ctx, binding);
     // getApp 不展示状态（2026-09-13）。它仍然做一次观察 —— 身份解析、窗口校验与索引解析
     // 基线都要它 —— 但不再把那棵树写进输出。
     //
@@ -1153,20 +1188,15 @@ export async function setupComputerUseRuntime({ globals }) {
     Object.defineProperty(app, "elements", {
       enumerable: false,
       value: async () => {
-        // 与 getScreenshot 同档的静默观察（见 createTarget 的 observe）：结果只回给 JS、
-        // 不 emit 任何东西，所以两条声明都必须给。
-        //
-        // Bug 原因（2026-09-16 评审）：这里过去两条都没给。
-        // 1. 漏 tree_shown_to_model=false ⇒ producer 默认按「模型看过」记账
-        //    （observation.ts 的 `treeShownToModel !== false`），索引位移台账被一棵模型
-        //    没看过的树覆盖，校验退化成当前树跟当前树自比，静默点错元素的保护失效。
-        // 2. 这次 capture 还把 Helper 的 diff 基线推到了这棵未展示的树上，而 binding.treeSeen
-        //    仍是 true ⇒ 下一次 getAXState 会拿到相对未展示树的增量，SKILL 承诺的
-        //    「diff 只相对本 cell 展示过的树」就成了假话。清 treeSeen 让它强制整树。
-        const fresh = appStateOf(
-          "get_app_state",
-          await call("get_app_state", { app_ref: appRef, tree_shown_to_model: false }),
-        );
+        // elements() 将完整编号表交给调用代码，后续元素动作必须绑定这次观察。
+        // 它不展示树文本，因此下一次 getAXState 仍需返回整棵树。
+        const result = await call("get_app_state", {
+          app_ref: binding.appRef,
+          tree_shown_to_model: true,
+          disable_diffing: true,
+        });
+        assertOk("get_app_state", result);
+        const fresh = appStateOf("get_app_state", result);
         binding.stateId = fresh.state_id;
         binding.elements = fresh.elements;
         binding.treeSeen = false;

@@ -540,6 +540,16 @@ function readBounds(value) {
     : null;
 }
 
+function sameWindowGeometry(captured, current) {
+  return (
+    captured !== null &&
+    current !== null &&
+    captured[2] > 0 &&
+    captured[3] > 0 &&
+    captured.every((value, index) => value === current[index])
+  );
+}
+
 function appRecord(app) {
   const root = typeof app?.asElement === "function" ? app.asElement() : undefined;
   const raw = readRaw(root);
@@ -744,6 +754,15 @@ function elementFingerprint(row) {
     parent_index: undefined,
     depth: undefined,
   });
+}
+
+function sameObservedElement(previous, current, shownEntries, currentEntries) {
+  if (previous.handle === current.handle) return true;
+  const id = previous.row.stable_id;
+  if (!id || current.row.stable_id !== id) return false;
+  const otherWithSameId = (entry) =>
+    entry.row.index !== current.row.index && entry.row.stable_id === id;
+  return !shownEntries.some(otherWithSameId) && !currentEntries.some(otherWithSameId);
 }
 
 function diffElements(previousEntries, currentEntries) {
@@ -1182,11 +1201,16 @@ export function createXa11yProducer(options = {}) {
     let nonActionableReason;
     if (params.includeScreenshot) {
       try {
+        const windowBounds = readBounds(resolved.window.handle);
         const captured = await captureScreenshot(await xa11y(), resolved.window.handle);
         frame = {
           ...captured,
           frameId: makeId(),
-          mappingAvailable: readProperty(captured.shot, "mappingAvailable", false) === true,
+          // 原生像素映射固定在截屏时。之后的无图绑定只能沿用这份几何，不能改写旧帧。
+          windowBounds,
+          mappingAvailable:
+            readProperty(captured.shot, "mappingAvailable", false) === true &&
+            sameWindowGeometry(windowBounds, readBounds(resolved.window.handle)),
         };
         screenshot = {
           data: captured.png.toString("base64"),
@@ -1199,6 +1223,12 @@ export function createXa11yProducer(options = {}) {
           nonActionableReason = "screenshot_coordinate_mapping_unavailable";
       } catch (error) {
         frame = undefined;
+        if (treeUnavailable) {
+          // 树和截图同时失败时，将原生截图错误交还调用方，同时撤销旧图和旧编号。
+          sessionSnapshots.delete(resolved.targetKey);
+          sessionMaps(baselines, context.key).delete(resolved.targetKey);
+          throw mapXa11yError(error, "STRUCTURED_STATE_UNAVAILABLE");
+        }
         nonActionableReason = `screenshot_unavailable:${error instanceof Error ? error.name : "Error"}`;
       }
     }
@@ -1206,9 +1236,17 @@ export function createXa11yProducer(options = {}) {
     // 只有当前观察同时拿到可映射 PNG，树降级才允许继续；否则维持结构化失败，避免把
     // 没有可操作坐标的半棵树误交给模型。include_screenshot=false 也不能借用旧帧绕过此门。
     if (treeUnavailable && (!params.includeScreenshot || !frame?.mappingAvailable)) {
+      // 自绘窗的子树失效后，之前展示的索引也失效。只有 Helper 已确定的 PID 与窗口号
+      // 才能让 SDK 保留绑定，等调用方显式取图；此处不签发新帧。
+      sessionMaps(baselines, context.key).delete(resolved.targetKey);
+      if (params.includeScreenshot) sessionSnapshots.delete(resolved.targetKey);
+      const appRef = canonicalAppRef(resolved.app.record, resolved.window.record);
       throw producerError(
         "STRUCTURED_STATE_UNAVAILABLE",
         "accessibility tree is unavailable and no actionable screenshot is available",
+        !params.includeScreenshot && appRef.pid !== undefined && appRef.window_id !== undefined
+          ? { details: { reason: TREE_UNAVAILABLE_REASON, app_ref: appRef } }
+          : undefined,
       );
     }
 
@@ -1308,7 +1346,15 @@ export function createXa11yProducer(options = {}) {
         });
       }
       const entry = snapshot.entries[target.index];
-      if (!entry || entry.row.index !== target.index) {
+      const shown = baselines.get(context.key)?.get(snapshot.targetKey);
+      const previous = shown?.entries[target.index];
+      // getApp 静默重绑会重建控件表。编号仍属于调用方看到的树，只认可同一原生控件
+      // 或两次观察都唯一的稳定标识；没有身份依据时必须先展示新树。
+      if (
+        !entry ||
+        !previous ||
+        !sameObservedElement(previous, entry, shown.entries, snapshot.entries)
+      ) {
         throw producerError("ELEMENT_UNAVAILABLE", "element index is unknown or stale", {
           retry: "reobserve",
         });
@@ -1337,7 +1383,7 @@ export function createXa11yProducer(options = {}) {
         retry: "reobserve",
       });
     }
-    return { kind: "coordinate", nativeTarget: desktop, snapshot, resolved };
+    return { kind: "coordinate", nativeTarget: desktop, frame, snapshot, resolved };
   }
 
   async function isVerifiedForeground(resolved) {
@@ -1355,8 +1401,25 @@ export function createXa11yProducer(options = {}) {
     }
   }
 
-  async function ensureForeground(resolved) {
-    if (await isVerifiedForeground(resolved)) return;
+  function verifyCoordinateGeometry(resolved, coordinateFrame) {
+    if (
+      coordinateFrame &&
+      !sameWindowGeometry(coordinateFrame.windowBounds, readBounds(resolved.window.handle))
+    ) {
+      throw producerError(
+        "STALE_STATE",
+        "Window geometry changed since the screenshot; observe again before coordinate input",
+        {
+          retry: "reobserve",
+        },
+      );
+    }
+  }
+
+  async function ensureForeground(resolved, coordinateFrame) {
+    const foreground = await isVerifiedForeground(resolved);
+    verifyCoordinateGeometry(resolved, coordinateFrame);
+    if (foreground) return;
     const ref = canonicalAppRef(resolved.app.record, resolved.window.record);
     if (!resolved.windowIdentityStable || ref.window_id === undefined) {
       throw producerError(
@@ -1396,6 +1459,7 @@ export function createXa11yProducer(options = {}) {
         { details: { app_ref: ref, focusAttempted: true } },
       );
     }
+    verifyCoordinateGeometry(current, coordinateFrame);
   }
 
   async function invokeAction(work, fallbackCode = "INTERNAL") {
@@ -1482,7 +1546,7 @@ export function createXa11yProducer(options = {}) {
         throw producerError("ACTION_UNAVAILABLE", "element has no compatible press action");
       await invokeAction(() => target.nativeTarget.press(), "ACTION_UNAVAILABLE");
     } else {
-      await ensureForeground(target.resolved);
+      await ensureForeground(target.resolved, target.frame);
       const sim = await inputSim();
       await invokeAction(async () => {
         await prepareCoordinatePointer(sim, target);
@@ -1505,7 +1569,7 @@ export function createXa11yProducer(options = {}) {
         retry: "reobserve",
       });
     }
-    await ensureForeground(from.resolved);
+    await ensureForeground(to.resolved, from.frame ?? to.frame);
     const sim = await inputSim();
     await invokeAction(async () => {
       if (motion.profile !== "smooth" || from.kind !== "coordinate" || to.kind !== "coordinate") {
@@ -1576,7 +1640,7 @@ export function createXa11yProducer(options = {}) {
         await invokeAction(() => target.nativeTarget.performAction(action), "ACTION_UNAVAILABLE");
       }
     } else if (params.amount > 0) {
-      await ensureForeground(target.resolved);
+      await ensureForeground(target.resolved, target.frame);
       const [dx, dy] = scrollDelta(target, params.direction, params.amount);
       const sim = await inputSim();
       await invokeAction(async () => {
@@ -1604,7 +1668,7 @@ export function createXa11yProducer(options = {}) {
       let resolved = target?.resolved;
       if (!resolved && params.appRef) resolved = await resolveAppAndWindow(params.appRef);
       if (!resolved) throw producerError("INVALID_APP", "event typing requires app_ref or target");
-      await ensureForeground(resolved);
+      await ensureForeground(resolved, target?.frame);
       const sim = await inputSim();
       if (target) {
         if (target.kind === "element")

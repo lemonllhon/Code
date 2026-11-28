@@ -497,6 +497,8 @@ import {
 import { createCanonicalCuaHelperInstaller } from "./cua-permission-broker/cuaHelperInstaller.js";
 import { WindowsCuaHelperHost } from "#src/cua-permission-broker/windowsCuaDevHelperHost.js";
 import { HELPER_APP_NAME } from "@lcode/lcode-cua/broker/helperConstants";
+import { createComputerUseRuntime } from "@lcode/lcode-cua";
+import { probeDesktopWindow } from "./cua-permission-broker/cuaWindowRead.js";
 import {
   LCODE_JWT_INVALID_BROADCAST_CHANNEL,
   formatLogPrefix,
@@ -506,6 +508,7 @@ import {
   type BrowserClientMode,
   type BrowserCommand,
   isLCodeCuaMcpCommand,
+  isRemoteWorkspaceIdentity,
   isLCodeCuaMcpPackageArg,
   isLCodeCuaInternalFeatureEnabled,
   LCODE_CUA_PRODUCT_HELPER_ENV_KEY,
@@ -1736,7 +1739,10 @@ export function createLocalServices(options: {
       isAdmitted: () =>
         shouldCreateDefaultCuaProductHelper({
           serviceAuthorityMode: options?.serviceAuthorityMode,
-          hasRemoteWorkspaceIdentity: Boolean(context?.workspaceIdentity?.trim()),
+          // 本地工作区也可带隔离身份；仅远程 identity 应阻止本地 Helper。
+          hasRemoteWorkspaceIdentity: isRemoteWorkspaceIdentity(
+            context?.workspaceIdentity?.trim() ?? "",
+          ),
           hasInjectedResolver: Boolean(options?.cuaProductMcpServerResolver),
           hasBuiltInCuaPlugin: isCuaEnabledForContext(context),
         }),
@@ -1806,6 +1812,38 @@ export function createLocalServices(options: {
   // 因为 resolver 优先复用既有 socket/token；裸 host.restart() 可能 fresh 新凭据，使已有 Agent
   // 继续持有旧 transport，无法连接新的 broker。
   const cuaPermissionService: ICuaPermissionService = {
+    async testWindowRead(workspacePath, workspaceIdentity) {
+      const pid = Number(process.env.LCODE_CUA_LAUNCHER_PID);
+      if (
+        (process.platform !== "win32" && process.platform !== "linux") ||
+        options?.serviceAuthorityMode !== "desktop-local" ||
+        !workspacePath?.trim() ||
+        !Number.isSafeInteger(pid) ||
+        pid <= 0 ||
+        (workspaceIdentity?.trim() && isRemoteWorkspaceIdentity(workspaceIdentity.trim()))
+      ) {
+        return { ok: false, reason: "unavailable" };
+      }
+      const context = { workspacePath, workspaceIdentity };
+      if (!isCuaEnabledForContext(context)) return { ok: false, reason: "unavailable" };
+      try {
+        const helper = await getOrCreateDefaultCuaProductHelper(context);
+        if (!helper) return { ok: false, reason: "unavailable" };
+        const transport = await helper.host.start();
+        if (!isDefaultCuaProductHelperCurrent(helper)) return { ok: false, reason: "unavailable" };
+        const runtime = createComputerUseRuntime({
+          brokerSocketPath: transport.socketPath,
+          brokerCapability: transport.pluginAuthority,
+          brokerGeneration: transport.generation,
+        });
+        const result = await probeDesktopWindow(runtime, pid, workspacePath, workspaceIdentity);
+        return isDefaultCuaProductHelperCurrent(helper)
+          ? result
+          : { ok: false, reason: "unavailable" };
+      } catch {
+        return { ok: false, reason: "helper-start-failed" };
+      }
+    },
     async getStatus(
       workspacePath: string,
       workspaceIdentity?: string,

@@ -53,8 +53,10 @@ background app and does not steal the user's focus.
 
 Some Windows apps render their content into a custom surface (for example a
 single `MMUIRenderSubWindowHW` pane). A sparse tree in that case is expected, not
-evidence that Computer Use is unavailable: request a screenshot and use its current
-raster coordinates when no actionable element is exposed. The runtime also resolves
+evidence that Computer Use is unavailable. When the Helper identifies the process
+and window, `getApp` binds it even if its child tree is unreadable. Use
+`app.getAXStateAndScreenshot()` to inspect the window before targeting pixels.
+The runtime also resolves
 a localized app name through a unique live window title before attempting a launch;
 this does not require a product-specific name table or a DOM bridge.
 

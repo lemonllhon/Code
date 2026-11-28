@@ -44,6 +44,7 @@ import { waitForAccessibilityNotStale } from "@/settings/cuaPermissionRestartVer
 import { requiredCuaPermissionsForFreshStatus } from "@/settings/cuaPermissionPreparation.js";
 import { ExternalLink } from "lucide-react";
 import { resolveComputerUseAvailability } from "@/settings/computerUseAvailability.js";
+import { ComputerUseWindowTest } from "@/settings/ComputerUseWindowTest.js";
 
 interface ComputerUseSectionProps {
   isDesktop?: boolean;
@@ -136,16 +137,8 @@ export function ComputerUseSection({
       : false,
   );
 
-  const initRef = useRef(false);
   useEffect(() => {
-    if (
-      initRef.current ||
-      !supportsComputerUseSettings ||
-      !workspacePath ||
-      !pluginManagementService
-    )
-      return;
-    initRef.current = true;
+    if (!supportsComputerUseSettings || !workspacePath || !pluginManagementService) return;
     // 复用 Plugins 分区同一条初始化路径，确保 store 已加载 lcode-cua 的 enabled 态。
     void initializePlugins({
       workspacePath,
@@ -751,6 +744,15 @@ export function ComputerUseSection({
             />
           }
         />
+        {cuaEnabled &&
+        workspacePath &&
+        (availability.kind === "local-windows" || availability.kind === "local-linux") ? (
+          <ComputerUseWindowTest
+            key={workspaceIdentity?.trim() || workspacePath}
+            workspacePath={workspacePath}
+            workspaceIdentity={workspaceIdentity}
+          />
+        ) : null}
       </SettingsGroupCard>
 
       {/* CUA 未启用时隐藏下方权限配置，只留总开关，避免一堆禁用项。 */}

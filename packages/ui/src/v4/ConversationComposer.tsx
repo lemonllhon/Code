@@ -388,6 +388,7 @@ function arePromptHistoryEntriesEqual(left: readonly string[], right: readonly s
 }
 
 interface ConversationComposerProps {
+  isDesktop?: boolean;
   imageDraftAttachmentTarget?: ImageDraftAttachmentTarget;
   predictionLiveUpdate?: boolean;
   snapshot: ConversationSnapshot | null;
@@ -533,6 +534,7 @@ function formatAttachmentLineCount(attachment: ChatComposerAttachment, locale: s
 }
 
 function ConversationComposerImpl({
+  isDesktop = false,
   imageDraftAttachmentTarget,
   predictionLiveUpdate = false,
   snapshot,
@@ -2717,6 +2719,7 @@ function ConversationComposerImpl({
         {/* 附件画廊重构曾整段覆盖 leadingActions，误删 CUA 常驻入口。
             入口自身继续负责平台、远程与设置可见性，不在 composer 重复判定。 */}
         <V4ComposerCuaEntry
+          isDesktop={isDesktop}
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}
           remoteSessionId={remoteSessionId}

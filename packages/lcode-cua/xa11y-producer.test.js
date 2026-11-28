@@ -1,6 +1,7 @@
 /* eslint-disable max-lines -- 14 个方法共享一套 mock 图与 session owner，集中测试能显式证明覆盖完整词表。 */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHelperBackend } from "./helper-entry.js";
 import {
   XA11Y_PRODUCER_METHODS,
   Xa11yProducerError,
@@ -755,6 +756,23 @@ test("a stale PID cannot rebind another process by name or start an app", async 
   assert.deepEqual(fixture.log, []);
 });
 
+test("rechecks capture bounds after the Windows PID foreground lookup", async () => {
+  const fixture = createFixture();
+  fixture.apps = [];
+  fixture.module.App.byPid = async () => fixture.app;
+  fixture.module.App.foreground = async () => {
+    fixture.window.bounds.x = 400;
+    return fixture.app;
+  };
+  const producer = fixture.createProducer({ platform: "win32" });
+  await observe(producer, "session-a", { include_screenshot: true });
+  await assert.rejects(
+    producer.dispatch("left_click", { app_ref: appRef(), target: [5, 5] }, context()),
+    { code: "STALE_STATE", actionSent: false },
+  );
+  assert.deepEqual(fixture.log, []);
+});
+
 test("Windows direct lookup distinguishes no match from a provider permission error", async () => {
   const fixture = createFixture();
   fixture.apps = [];
@@ -985,13 +1003,18 @@ test("keeps an actionable screenshot when a custom surface cannot expose its chi
     "ELEMENT_UNAVAILABLE",
   );
 
-  await expectCode(
-    producer.dispatch(
-      "get_app_state",
-      { app_ref: appRef(), disable_diffing: true },
-      context("session-tree-only"),
-    ),
-    "STRUCTURED_STATE_UNAVAILABLE",
+  const backend = createHelperBackend({ capability: "fixture", generation: 1, producer });
+  await assert.rejects(
+    backend.execute({
+      method: "get_app_state",
+      input: { app_ref: appRef(), disable_diffing: true },
+      context: context("session-tree-only"),
+    }),
+    {
+      code: "element_unavailable",
+      possiblySent: false,
+      details: { reason: "accessibility_tree_unavailable", app_ref: appRef() },
+    },
   );
 
   fixture.window.children = async () => fixture.window._children;
@@ -1026,6 +1049,11 @@ test("does not downgrade a broken tree without an actionable screenshot mapping"
     ),
     "STRUCTURED_STATE_UNAVAILABLE",
   );
+
+  fixture.module.screenshot = async () => {
+    throw namedError("PermissionDeniedError", "screen access denied");
+  };
+  await expectCode(observe(producer, "session-a", { include_screenshot: true }), "PERMISSION_DENIED");
 });
 
 test("returns null instead of fabricating a window id and refuses unverifiable handles", async () => {
@@ -1306,6 +1334,100 @@ test("keeps snapshots session-scoped and fails closed for stale windows and elem
     },
   );
 });
+
+for (const platform of ["win32", "darwin", "linux"]) {
+  test(`${platform}: a silent rebind cannot authorize a new element at a previously visible index`, async () => {
+    const fixture = createFixture();
+    const producer = fixture.createProducer({ platform });
+    const clickFirst = () =>
+      producer.dispatch("left_click", { target: 1, app_ref: appRef() }, context());
+    const silentRebind = () => observe(producer, "session-a", { tree_shown_to_model: false });
+
+    await silentRebind();
+    await expectCode(clickFirst(), "ELEMENT_UNAVAILABLE");
+    await observe(producer);
+    await silentRebind();
+    await clickFirst();
+    const preferences = new MockElement(
+      { role: "button", name: "Preferences", stableId: "preferences", actions: ["press"] },
+      fixture.log,
+    );
+    fixture.window._children.unshift(preferences);
+    await silentRebind();
+    await assert.rejects(clickFirst(), {
+      code: "ELEMENT_UNAVAILABLE",
+      actionSent: false,
+      retry: "reobserve",
+    });
+    assert.deepEqual(fixture.log, [["element.press", "button"]]);
+    await observe(producer);
+    await clickFirst();
+    assert.deepEqual(fixture.log.at(-1), ["element.press", "preferences"]);
+  });
+
+  test(`${platform}: a renewed native handle requires a unique stable identity across silent observations`, async () => {
+    const fixture = createFixture();
+    const producer = fixture.createProducer({ platform });
+    await observe(producer);
+    const replacement = new MockElement(
+      {
+        role: "button",
+        name: "Submit",
+        actions: ["press"],
+        stableId: "button",
+      },
+      fixture.log,
+    );
+    fixture.window._children[0] = replacement;
+    const refreshAndClick = async () => {
+      await observe(producer, "session-a", { tree_shown_to_model: false });
+      await producer.dispatch("left_click", { target: 1, app_ref: appRef() }, context());
+    };
+    await refreshAndClick();
+    fixture.scroller.stableId = "button";
+    await assert.rejects(refreshAndClick(), { code: "ELEMENT_UNAVAILABLE", actionSent: false });
+    fixture.scroller.stableId = "scroller";
+    replacement.stableId = null;
+    await assert.rejects(refreshAndClick(), { code: "ELEMENT_UNAVAILABLE", actionSent: false });
+    assert.deepEqual(fixture.log, [["element.press", "button"]]);
+  });
+
+  test(`${platform}: coordinate inputs require the geometry of the captured frame after a silent rebind`, async () => {
+    const fixture = createFixture();
+    const producer = fixture.createProducer({ platform });
+    const screenshot = () => observe(producer, "session-a", { include_screenshot: true });
+    const original = await screenshot();
+    const target = { type: "coordinate", x: 5, y: 6, frame_id: original.frame_id };
+    const dispatch = (method, args) =>
+      producer.dispatch(method, { app_ref: appRef(), ...args }, context());
+    for (const changed of [
+      { ...fixture.window.bounds, x: 400 },
+      { ...fixture.window.bounds, width: 350 },
+      null,
+    ]) {
+      fixture.window.bounds = changed;
+      await observe(producer, "session-a", { tree_shown_to_model: false });
+      for (const [method, args] of [
+        ["left_click", { target }],
+        ["left_click_drag", { from_target: 1, to: target }],
+        ["left_click_drag", { from_target: target, to: 1 }],
+        ["scroll", { target, scroll_direction: "down", scroll_amount: 1 }],
+        ["type", { target, text: "fixture" }],
+      ]) {
+        await assert.rejects(dispatch(method, args), {
+          code: "STALE_STATE",
+          actionSent: false,
+          retry: "reobserve",
+        });
+      }
+    }
+    assert.deepEqual(fixture.log, []);
+    fixture.window.bounds = { x: 10, y: 20, width: 300, height: 100 };
+    const fresh = await screenshot();
+    await dispatch("left_click", { target: { ...target, frame_id: fresh.frame_id } });
+    assert.equal(fixture.log.filter(([kind]) => kind === "input.click").length, 1);
+  });
+}
 
 test("only model-visible observations become incremental baselines", async () => {
   const fixture = createFixture();

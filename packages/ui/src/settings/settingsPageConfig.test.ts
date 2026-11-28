@@ -71,6 +71,7 @@ test("远程设备在三种桌面平台的基础设置中注册，与手机远�
   ]) {
     const config = createSettingsPageConfig(platform);
     const basics = config.settingsSectionGroups.find((group) => group.id === "basics")!;
+    assert.equal(basics.sections.filter((section) => section.id === "computerUse").length, 1);
     assert.equal(basics.sections.filter((section) => section.id === "remoteDevices").length, 1);
     assert.equal(basics.sections.filter((section) => section.id === "remoteControl").length, 1);
   }

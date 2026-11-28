@@ -5,7 +5,7 @@
  * 判定规则本身全部在 lib/cuaComposerEntryState.ts，这里不复制任何一条分支。
  */
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { isRemoteWorkspaceIdentity, LCODE_CUA_OFFICIAL_PLUGIN_ID } from "@lcode/shared";
+import { LCODE_CUA_OFFICIAL_PLUGIN_ID } from "@lcode/shared";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useSettings } from "@/hooks/useSettingService.js";
@@ -15,16 +15,19 @@ import {
   type CuaComposerEntryView,
 } from "@/lib/cuaComposerEntryState.js";
 import {
+  isMacOsDesktopUserAgent,
   supportsLocalMacCuaPermissionOnboarding,
   supportsLocalWindowsCuaEntry,
 } from "@/lib/cuaPlatform.js";
 import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
+import { resolveComputerUseAvailability } from "@/settings/computerUseAvailability.js";
 import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
 import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
 import { getWorkspaceState, hasRunningWorkspaceTask } from "@/store/lcodeSessionStoreSelectors.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 
 export interface UseCuaComposerEntryParams {
+  isDesktop: boolean;
   workspacePath: string;
   workspaceIdentity?: string;
   remoteSessionId?: string | null;
@@ -40,6 +43,7 @@ interface CuaComposerEntryController {
 }
 
 export function useCuaComposerEntry({
+  isDesktop,
   workspacePath,
   workspaceIdentity,
   remoteSessionId,
@@ -50,13 +54,18 @@ export function useCuaComposerEntry({
   const { settings } = useSettings();
   const openSettingsTab = useOptionalTabStore((state) => state.openSettingsTab);
 
-  const macLocalDesktop = supportsLocalMacCuaPermissionOnboarding(platform);
+  const macLocalDesktop = isMacOsDesktopUserAgent();
+  const macPermissionServiceAvailable =
+    supportsLocalMacCuaPermissionOnboarding(platform) && Boolean(services.cuaPermissionService);
   const windowsLocalDesktop = supportsLocalWindowsCuaEntry(platform);
-  // 与 ComputerUseSection 同口径的本地 workspace 判定：远程 workspace 的 CUA 会操作
-  // 远端机器的屏幕，产品上不提供。
-  const isLocalWorkspace =
-    !remoteSessionId &&
-    !(workspaceIdentity?.trim() && isRemoteWorkspaceIdentity(workspaceIdentity.trim()));
+  // Web adapter 也实现了 executeDesktopCommand；使用 SessionPane 的真实宿主类型区分 Web。
+  const availability = resolveComputerUseAvailability({
+    isDesktop,
+    isMacDesktop: macLocalDesktop,
+    isWindowsDesktop: windowsLocalDesktop,
+    remoteSessionId,
+    workspaceIdentity,
+  });
 
   // 与设置 schema 同口径：缺省显示，只有明确隐藏时才隐藏；权限查询仍保持下方按需门控。
   const hiddenBySettings = settings?.computerUseComposerEntryHidden === true;
@@ -73,7 +82,7 @@ export function useCuaComposerEntry({
   const pluginEnabled = cuaPlugin?.enabled === true;
 
   const pluginManagementService = services.pluginManagementService;
-  const platformSupported = (macLocalDesktop || windowsLocalDesktop) && isLocalWorkspace;
+  const platformSupported = availability.supported;
   // 插件列表是按钮状态的必要输入。store 是全局单例且 initialize 内部按 workspaceKey 做了
   // in-flight 去重 + 缓存复用，因此与设置页共用同一条初始化路径不会放大 plugins/list 请求。
   const initializedKeyRef = useRef<string | null>(null);
@@ -118,10 +127,10 @@ export function useCuaComposerEntry({
   const view = useMemo(
     () =>
       resolveCuaComposerEntryView({
-        macLocalDesktop: macLocalDesktop && isLocalWorkspace,
-        windowsLocalDesktop: windowsLocalDesktop && isLocalWorkspace,
+        macLocalDesktop,
+        platformSupported,
         hiddenBySettings,
-        permissionServiceAvailable: Boolean(services.cuaPermissionService),
+        permissionServiceAvailable: macPermissionServiceAvailable,
         pluginEnabled,
         pluginToggling: togglingPluginId === LCODE_CUA_OFFICIAL_PLUGIN_ID,
         pluginError:
@@ -133,15 +142,14 @@ export function useCuaComposerEntry({
       cuaPlugin,
       hiddenBySettings,
       lastFailedPluginId,
-      isLocalWorkspace,
+      platformSupported,
       macLocalDesktop,
       permissionStatus,
       pluginEnabled,
       pluginStoreError,
       sessionBusy,
-      services.cuaPermissionService,
+      macPermissionServiceAvailable,
       togglingPluginId,
-      windowsLocalDesktop,
     ],
   );
 
