@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   DIRECTORY_INSTRUCTION_MAX_SOURCES,
   projectContextForDefinition,
@@ -136,6 +138,186 @@ test("a member's rules enter the real model request before the first mutation ca
   assert.match(JSON.stringify(events), /directoryInstructions/u);
 });
 
+test("a verified descendant reuses the published ancestor without growing model input", async () => {
+  for (const [root, child] of [
+    ["/repo", "/repo/specs"],
+    ["C:\\repo", "C:\\repo\\specs"],
+  ] as const) {
+    const turn = new TurnDirectoryInstructions();
+    const scope = { memberRoot: root };
+    const read = async (directory: string): Promise<DirectoryInstruction> => ({
+      directory,
+      path: root + "/AGENTS.md",
+      revision: "r1",
+      status: "loaded",
+      content: "Fixture rules",
+    });
+    const parent = await turn.load(scope, root, read);
+    assert.equal(turn.hasUnpublishedRules(parent), true);
+    const original = turn.publish();
+    const inherited = await turn.load(scope, child, read);
+    assert.equal(turn.hasUnpublishedRules(inherited), false);
+    const next = turn.publish();
+    assert.equal(next.body, original.body);
+    assert.deepEqual(
+      next.snapshots.map((s) => s.directory),
+      [child],
+    );
+    assert.deepEqual(
+      next.sources.map((s) => s.directory),
+      [child],
+    );
+  }
+});
+
+test("the first descendant Edit writes once with its existing read observation", async () => {
+  const root = join(tmpdir(), "directory-rule-fixture");
+  const target = join(root, "specs", "guide.md");
+  const revision = { id: "read-v1", sizeBytes: 3 };
+  const writes: string[] = [];
+  const inspections: string[] = [];
+  const { runtime, model, storedEvents } = createMockRuntime(
+    {
+      workingDirectory: root,
+      userInstructions: { workingDirectory: root },
+      mode: "yolo",
+      toolAllowlist: ["Edit"],
+    },
+    undefined,
+    undefined,
+    {
+      contextSourcePort: {
+        inspectDirectoryInstructions: async ({ directory }: { directory: string }) => {
+          inspections.push(directory);
+          return {
+            directory,
+            path: join(root, "AGENTS.md"),
+            status: "loaded",
+            revision: "rule-v1",
+            content: "Use fixture conventions",
+          };
+        },
+      } as never,
+      fileSystemPort: {
+        stat: async () => ({ path: target, kind: "file", sizeBytes: 3 }),
+        readTextFile: async () => ({
+          path: target,
+          content: "old",
+          bytesRead: 3,
+          sizeBytes: 3,
+          encoding: "utf8",
+          truncated: false,
+          revision,
+        }),
+        writeTextFile: async (request: {
+          path: string;
+          content: string;
+          expectedRevision: unknown;
+        }) => {
+          assert.equal(request.path, target);
+          assert.deepEqual(request.expectedRevision, revision);
+          writes.push(request.content);
+          return { path: target, bytesWritten: 3, revision: { id: "write-v2" } };
+        },
+      } as never,
+    },
+  );
+  runtime.readFileState.set(target, {
+    path: target,
+    content: "old",
+    revisionId: revision.id,
+    isPartialView: false,
+    readAt: new Date(),
+  });
+  let requests = 0;
+  model.streamText = async function* (request) {
+    if (++requests === 1) {
+      assert.match(JSON.stringify(request.messages), /Use fixture conventions/);
+      yield {
+        type: "tool_call",
+        toolCall: {
+          id: "edit",
+          name: "Edit",
+          input: { file_path: target, old_string: "old", new_string: "new" },
+        },
+      };
+      yield { type: "finish", finishReason: "tool-calls", usage: {} };
+      return;
+    }
+    yield { type: "text_delta", text: "Done." };
+    yield { type: "finish", finishReason: "stop", usage: {} };
+  };
+  await executeTurnCommand.call(runtime, "Update the guide");
+  assert.deepEqual(inspections, [root, join(root, "specs")]);
+  assert.deepEqual(writes, ["new"]);
+  assert.equal(requests, 2);
+  assert.equal(
+    storedEvents.some((event) => event.type === SessionEventType.ToolCallError),
+    false,
+  );
+});
+
+test("inheritance requires complete delivery, matching identity and the same observed revision", async () => {
+  const scope = {
+    memberRoot: "/repo",
+    memberId: "app",
+    bindingId: "checkout-1",
+    workspaceIdentity: "host-1",
+  };
+  const base = {
+    path: "/repo/AGENTS.md",
+    revision: "r1",
+    status: "loaded" as const,
+    content: "Base rules",
+  };
+  const turn = new TurnDirectoryInstructions();
+  const load = (
+    directory: string,
+    observation: Partial<DirectoryInstruction> = {},
+    target = scope,
+  ) => turn.load(target, directory, async () => ({ ...base, ...observation, directory }));
+  await load("/repo");
+  const first = await load("/repo/first");
+  assert.equal(turn.hasUnpublishedRules(first), true);
+  turn.publish();
+  for (const target of [
+    { ...scope, memberId: "other" },
+    { ...scope, bindingId: "checkout-2" },
+    { ...scope, workspaceIdentity: "host-2" },
+  ]) {
+    assert.equal(turn.hasUnpublishedRules(await load("/repo/sub", {}, target)), true);
+  }
+  for (const [directory, observation] of [
+    ["/repo/no-revision", { revision: undefined }],
+    ["/repo/limited", { status: "limited" }],
+    ["/repo/override", { path: "/repo/override/AGENTS.md" }],
+  ] as const) {
+    assert.equal(turn.hasUnpublishedRules(await load(directory, observation)), true);
+  }
+  const revised = await load("/repo/new", { revision: "r2", content: "Updated rules" });
+  assert.equal(turn.hasUnpublishedRules(revised), true);
+  assert.match(turn.publish().body, /Updated rules/);
+  assert.equal(
+    turn.hasUnpublishedRules(
+      await load("/repo/new/deeper", { revision: "r2", content: "Updated rules" }),
+    ),
+    false,
+  );
+  assert.equal(turn.hasUnpublishedRules(await load("/repo/new/deeper/old")), true);
+  const limitedTurn = new TurnDirectoryInstructions();
+  await limitedTurn.load(scope, "/repo", async (directory) => ({
+    ...base,
+    directory,
+    status: "limited",
+  }));
+  limitedTurn.publish();
+  const child = await limitedTurn.load(scope, "/repo/specs", async (directory) => ({
+    ...base,
+    directory,
+  }));
+  assert.equal(limitedTurn.hasUnpublishedRules(child), true);
+});
+
 test("shared and budget-limited rules publish every newly affected target before mutation", async () => {
   const turn = new TurnDirectoryInstructions();
   const scope = { memberRoot: "/work" };
@@ -173,6 +355,27 @@ test("shared and budget-limited rules publish every newly affected target before
   assert.match(body, /last rule/u);
   assert.match(body, /Read the source file/u);
   assert.equal(turn.hasUnpublishedRules(last), false);
+});
+
+test("a limited descendant of a blank version publishes its notice once", async () => {
+  const turn = new TurnDirectoryInstructions();
+  const scope = { memberRoot: "/repo" };
+  const base = { path: "/repo/AGENTS.md", revision: "r1" };
+  await turn.load(scope, "/repo", async (directory) => ({
+    ...base,
+    directory,
+    status: "loaded",
+    content: " ",
+  }));
+  assert.equal(turn.publish().body, "");
+  const limited = await turn.load(scope, "/repo/specs", async (directory) => ({
+    ...base,
+    directory,
+    status: "limited",
+  }));
+  assert.equal(turn.hasUnpublishedRules(limited), true);
+  assert.match(turn.publish().body, /Read the source file/);
+  assert.equal(turn.hasUnpublishedRules(limited), false);
 });
 
 test("an empty limited rule and the target ceiling each release mutation after delivery", async () => {
