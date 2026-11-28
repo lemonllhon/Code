@@ -4,7 +4,7 @@ import {
   type MessageWithParts,
   type SessionProjection,
   type TodoItem,
-  type ToolState,
+  todoItemsFromToolResultContent,
 } from "@lcode/contracts";
 
 import {
@@ -52,18 +52,21 @@ export function buildTodoGroups(
       if (
         part.type !== "tool" ||
         !isTodoWriteToolName(part.tool) ||
-        !isMainAgentToolProjectionSource(part.metadata, readToolStateMetadata(part.state))
+        // 历史分组只展示已提交的清单，不能把拒绝或失败的工具输入当成进度。
+        part.state.status !== "completed" ||
+        !isMainAgentToolProjectionSource(part.metadata, part.state.metadata)
       ) {
         continue;
       }
-      const todos = readTodosFromToolInput(part.state.input);
+      // 新旧格式都优先读取已提交的结果；早期文本回执或截断输出复用已成功调用的输入。
+      const todos =
+        todoItemsFromToolResultContent(part.state.output) ??
+        readTodosFromToolInput(part.state.input);
       if (!todos) {
         continue;
       }
       const updatedAt =
-        readToolStateUpdatedAt(part.state) ??
-        message.info.time.completed ??
-        message.info.time.created;
+        part.state.time.end ?? message.info.time.completed ?? message.info.time.created;
       const groupId = goalIteration ? `goal-iteration-${goalIteration}` : "session";
       const group = ensureTodoGroup(groups, {
         goalIteration,
@@ -176,31 +179,10 @@ function isTodoWriteToolName(toolName: string): boolean {
   return toolName.toLowerCase().replace(/[_\s-]/g, "") === "todowrite";
 }
 
-function readToolStateMetadata(state: ToolState): Record<string, unknown> | undefined {
-  switch (state.status) {
-    case "pending":
-      return undefined;
-    case "running":
-    case "completed":
-    case "error":
-      return state.metadata;
-  }
-}
-
 function isTodoStatus(status: string | undefined): status is TodoItem["status"] {
   return status === "pending" || status === "in_progress" || status === "completed";
 }
 
 function isTodoPriority(priority: string | undefined): priority is TodoItem["priority"] {
   return priority === "high" || priority === "medium" || priority === "low";
-}
-
-function readToolStateUpdatedAt(state: ToolState): number | undefined {
-  if (state.status === "completed" || state.status === "error") {
-    return state.time.end;
-  }
-  if (state.status === "running") {
-    return state.time.start;
-  }
-  return undefined;
 }

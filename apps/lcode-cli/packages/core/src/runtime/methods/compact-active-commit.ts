@@ -69,6 +69,7 @@ export async function commitCompactConversationSummary(
     ? await readApprovedPlanFileReferenceEntry({
         abortSignal: options.abortSignal,
         fileSystemPort: this.fileSystemPort,
+        logger: this.logger,
         sessionId: this.sessionId,
         traceContext: modelTraceContext,
         workspaceRoot: this.workspaceRoot,

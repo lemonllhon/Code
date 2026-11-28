@@ -74,15 +74,7 @@ export function onToolCallScheduled(
       ? resolveCuaAppIdentity(payload.input, host.latestListAppsSnapshot)
       : undefined;
   const existing = findToolRow(host, toolCallId);
-  const planDeltas = todoPlanDeltas(
-    host,
-    event,
-    extractPlanStepsFromToolInput({
-      title: payload.toolName,
-      kind: payload.toolName,
-      input: payload.input,
-    }),
-  );
+  // 入队时尚未获得权限或写入 SessionStore，提前更新计划会导致失败后显示虚假进度。
   if (existing) {
     // replayable 会过滤 row.delta(inputText)，定稿 upsert 必须携带完整 inputText。
     // 否则断线恢复只能看到结构化 input，丢失 v4 row 的输入文本终态。
@@ -100,7 +92,6 @@ export function onToolCallScheduled(
           ...(payload.display?.kind === "mcp_tool" ? { display: payload.display } : {}),
         },
       },
-      ...planDeltas,
     ];
   }
   const row: ToolCallRow = {
@@ -118,7 +109,7 @@ export function onToolCallScheduled(
     ...(payload.display?.kind === "mcp_tool" ? { display: payload.display } : {}),
   };
   host.toolRowIdByCallId.set(toolCallId, row.rowId);
-  return [{ op: "row.appended", row }, ...planDeltas];
+  return [{ op: "row.appended", row }];
 }
 
 export function onToolCallActivity(
@@ -165,11 +156,8 @@ export function onToolCallResult(
     ? todoPlanDeltas(
         host,
         event,
-        extractPlanStepsFromToolOutput({
-          title: row.toolName,
-          kind: row.toolName,
-          output: payload.result.content,
-        }),
+        extractPlanStepsFromToolOutput({ title: row.toolName, output: payload.result.content }) ??
+          extractPlanStepsFromToolInput({ title: row.toolName, input: row.input }),
       )
     : [];
   return [{ op: "row.upserted", row: next }, ...planDeltas];

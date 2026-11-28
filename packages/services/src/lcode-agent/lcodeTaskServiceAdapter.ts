@@ -4688,26 +4688,8 @@ function mapToolUpdated(
       title: toolName,
       raw: payload,
     };
-    const planSteps = isMainAgentToolProjectionSource(payload)
-      ? extractPlanStepsFromToolInput({
-          title: toolName,
-          kind: toolName,
-          input: payload.input,
-        })
-      : null;
-    if (!planSteps) {
-      return [toolEvent];
-    }
-    return [
-      toolEvent,
-      {
-        type: "plan",
-        taskId,
-        traceId,
-        ...(inputId ? { inputId } : {}),
-        steps: planSteps,
-      },
-    ];
+    // 入队只展示工具调用；过早发布 plan 会把被拒绝的变更留在旧客户端。
+    return [toolEvent];
   }
   if ("result" in payload) {
     const result = asRecord(payload.result);
@@ -4736,13 +4718,11 @@ function mapToolUpdated(
     if (status !== "in_progress") {
       forgetLCodeToolProjectionMetadata(toolId, memory);
     }
-    const planSteps = isMainAgentToolProjectionSource(payload)
-      ? extractPlanStepsFromToolOutput({
-          title: toolName,
-          kind: toolName,
-          output: content ?? result,
-        })
-      : null;
+    const planSteps =
+      status === "completed" && isMainAgentToolProjectionSource(payload)
+        ? (extractPlanStepsFromToolOutput({ title: toolName, output: content ?? result }) ??
+          extractPlanStepsFromToolInput({ title: toolName, input: rememberedInput }))
+        : null;
     if (!planSteps) {
       return [toolEvent];
     }

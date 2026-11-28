@@ -71,7 +71,8 @@ function readPlanCollection(input: unknown): unknown[] | null {
 
 function extractPlanStepsFromValue(value: unknown): LCodePlanStep[] | null {
   const collection = readPlanCollection(value);
-  if (!collection || collection.length === 0) {
+  // 空清单是已清空计划的有效事实，只有缺失或损坏的清单才应保留旧计划。
+  if (!collection) {
     return null;
   }
 

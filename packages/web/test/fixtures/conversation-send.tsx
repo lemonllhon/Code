@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import type { IServiceAccessor, ModelSelectionView, WorktreeBinding } from "@lcode/services";
 import type {
   CommandEnvelope,
+  ConversationDelta,
   ConversationSnapshot,
   ConversationRow,
 } from "@lcode/shared/lcode-protocol-v4";
@@ -805,6 +806,26 @@ function WorkflowOwnerRecoveryFixture() {
             });
           });
         }
+        // 让浏览器直接消费真实 CLI 投影的快照和增量，测试端只补订阅信封。
+        const projected = Reflect.get(globalThis, "__initialProjectedSnapshot") as
+          | ConversationSnapshot
+          | undefined;
+        if (projected) {
+          Reflect.set(
+            globalThis,
+            "__deliverProjectedDeltas",
+            (fromSeq: number, toSeq: number, deltas: ConversationDelta[]) =>
+              onFrame({
+                topic,
+                subscriptionId,
+                fromSeq,
+                toSeq,
+                sentAt: Date.now(),
+                payload: { kind: "deltas", deltas },
+              }),
+          );
+        }
+        const initial = projected ?? history;
         setTimeout(
           () =>
             onFrame(
@@ -812,9 +833,9 @@ function WorkflowOwnerRecoveryFixture() {
                 topic,
                 subscriptionId,
                 fromSeq: 0,
-                toSeq: 1,
+                toSeq: initial.seq,
                 sentAt: Date.now(),
-                payload: { kind: "snapshot", snapshot: history },
+                payload: { kind: "snapshot", snapshot: initial },
               },
               { deliveryKind: "initial" },
             ),

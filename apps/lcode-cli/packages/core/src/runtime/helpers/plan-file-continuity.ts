@@ -4,7 +4,10 @@ import {
   PLAN_MODE_MAX_PLAN_CHARS,
   createCoreError,
   isFileSystemPortError,
+  traceContextToLogContext,
+  type FileSystemErrorCode,
   type FileSystemPort,
+  type Logger,
   type SessionId,
   type TraceContext,
 } from "@lcode/contracts";
@@ -14,6 +17,14 @@ import {
 } from "../../agent/message-history.js";
 
 const PLAN_FILE_REFERENCE_MAX_BYTES = PLAN_MODE_MAX_PLAN_CHARS * 4 + 1024;
+const OPTIONAL_PLAN_READ_FAILURES = new Set<FileSystemErrorCode>([
+  "permission_denied",
+  "is_directory",
+  "not_file",
+  "too_large",
+  "unsupported",
+  "io_error",
+]);
 
 function resolveApprovedPlanFilePath(input: {
   sessionId: SessionId | string;
@@ -59,12 +70,13 @@ export async function writeApprovedPlanFile(input: {
 export async function readApprovedPlanFileReferenceEntry(input: {
   abortSignal?: AbortSignal;
   fileSystemPort: FileSystemPort;
+  logger?: Logger;
   sessionId: SessionId | string;
   traceContext?: TraceContext;
   workspaceRoot: string;
 }): Promise<RuntimeMessageEntry | undefined> {
   const path = resolveApprovedPlanFilePath(input);
-  let content: string;
+  let unavailable: FileSystemErrorCode | "truncated";
   try {
     const read = await input.fileSystemPort.readTextFile(
       {
@@ -74,19 +86,29 @@ export async function readApprovedPlanFileReferenceEntry(input: {
       },
       { signal: input.abortSignal },
     );
-    content = read.content;
-  } catch (error) {
-    if (isFileSystemPortError(error) && error.code === "not_found") {
-      return undefined;
+    if (!read.truncated) {
+      return read.content.trim()
+        ? systemReminderAttachmentEntry(
+            "plan_file_reference",
+            formatPlanFileReference({ planContent: read.content, planFilePath: path }),
+          )
+        : undefined;
     }
-    throw error;
+    unavailable = "truncated";
+  } catch (error) {
+    if (input.abortSignal?.aborted || !isFileSystemPortError(error)) throw error;
+    if (error.code === "not_found") return undefined;
+    if (!OPTIONAL_PLAN_READ_FAILURES.has(error.code)) throw error;
+    unavailable = error.code;
   }
-
-  if (!content.trim()) return undefined;
-  return systemReminderAttachmentEntry(
-    "plan_file_reference",
-    formatPlanFileReference({ planContent: content, planFilePath: path }),
-  );
+  // 计划文件是可选附件，读取失败曾阻塞已生成摘要的提交；截断文本同样不能代表完整审批内容。
+  input.logger?.warn("Approved plan file omitted from compacted context", {
+    ...(input.traceContext ? traceContextToLogContext(input.traceContext) : {}),
+    event: "compact.plan_file.unavailable",
+    module: "core.runtime",
+    reason: unavailable,
+  });
+  return undefined;
 }
 
 function formatPlanFileReference(input: { planContent: string; planFilePath: string }): string {

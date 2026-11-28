@@ -132,11 +132,8 @@ export const todoWriteToolEntry: ToolEntry = {
     "Replace the current session todo list to track multi-step task progress and resume state",
   metadata: {
     name: "TodoWrite",
-    description: `Create and update a task list for the current session. The list is rendered to the user as your working plan.
-
-- Each todo has \`content\`, \`status\` ("pending" | "in_progress" | "completed"), and \`priority\` ("high" | "medium" | "low").
-- Send the full list each call; it replaces the previous one.
-- Keep one item \`in_progress\` at a time and mark it \`completed\` when done.`,
+    description:
+      "Replace the user-visible session checklist with the complete updated list. Mark steps in_progress while they run and completed when they finish.",
     readOnly: true,
     destructive: false,
     concurrentSafe: false,
@@ -147,6 +144,8 @@ export const todoWriteToolEntry: ToolEntry = {
     needsApproval: false,
   },
   handler: todoWriteHandler,
+  // 模型下一步只需知道实际提交的清单；旧清单和计数保留在结构化 handler 结果中。
+  formatModelContent: (output) => JSON.stringify({ todos: (output as TodoWriteOutput).todos }),
   inputSchema: TodoWriteInputJsonSchema,
   outputSchema: TodoWriteOutputJsonSchema,
   runtimeInputSchema: TodoWriteInputSchema,

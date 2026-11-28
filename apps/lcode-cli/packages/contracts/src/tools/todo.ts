@@ -54,20 +54,9 @@ export const TodoWriteInputSchema = z
   .object({
     todos: z
       .array(TodoItemSchema)
-      .describe("The complete updated todo list. At most one item may be in_progress at a time."),
+      .describe("The complete updated list. Mark active independent tasks in_progress together."),
   })
   .strict();
-// 多 subagent / 并行任务下需要允许多个 in_progress，旧的 schema 硬拒绝会让
-// TodoWrite 失败并触发后续调度组被跳过；先整段注释保留，便于回滚或对比。
-// .superRefine((input, context) => {
-//   const inProgressCount = input.todos.filter((todo) => todo.status === "in_progress").length;
-//   if (inProgressCount <= 1) return;
-//   context.addIssue({
-//     code: z.ZodIssueCode.custom,
-//     message: "At most one todo can be in_progress",
-//     path: ["todos"],
-//   });
-// });
 
 export type TodoWriteInput = z.infer<typeof TodoWriteInputSchema>;
 
