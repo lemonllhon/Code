@@ -118,12 +118,10 @@ export interface Actor {
   pendingRecorded: Map<number, () => void>;
   /** 已到达但在等记录节点排空的 live 节点释放动作，按到达顺序。 */
   pendingLive: Array<() => void>;
-  /** 已准入待派发的 live 节点（FIFO = 准入顺序）。 */
+  /** 已准入待派发的 live 节点，暂停项保留在同一 FIFO 中。 */
   liveQueue: AskNode[];
   /** 正在执行的 live 节点（actor 串行，至多一个）。 */
   current?: AskNode;
-  /** 暂停的当前 ask 保留 FIFO 位置，不让同一 actor 的后续 ask 越过它。 */
-  paused?: AskNode;
   /** 会话惰性创建，缓存其 promise（每 actor 一次）。 */
   sessionPromise?: Promise<SessionRef>;
   session?: SessionRef;

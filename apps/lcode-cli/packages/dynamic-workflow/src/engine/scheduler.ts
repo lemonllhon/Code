@@ -55,7 +55,10 @@ export class AskScheduler {
   private readonly submitSeam: SubmitSeam;
   private readonly dispatchSeam: SchedulerDispatchSeam;
 
-  constructor(private readonly host: SchedulerHost) {
+  constructor(
+    private readonly host: SchedulerHost,
+    private readonly recordedAskCounts: ReadonlyMap<ActorId, number>,
+  ) {
     this.submitSeam = {
       host,
       liveNode: (instance) => {
@@ -90,17 +93,12 @@ export class AskScheduler {
     persona: PersonaSpec,
     imported?: ImportedActorState,
   ): Actor {
-    const recordedCount = this.journal
-      .listNodes(this.host.runId)
-      .filter(
-        (n) => n.kind === "ask" && n.actorSiteId === ref.siteId && n.actorOrdinal === ref.ordinal,
-      ).length;
     const actor: Actor = {
       ref,
       id,
       persona,
       name,
-      recordedCount,
+      recordedCount: this.recordedAskCounts.get(id) ?? 0,
       nextAdmitSeq: 0,
       pendingRecorded: new Map(),
       pendingLive: [],
@@ -251,8 +249,7 @@ export class AskScheduler {
       inputHash: hash,
       status: "running",
     });
-    if (paused) actor.paused = node;
-    else actor.liveQueue.push(node);
+    actor.liveQueue.push(node);
     // 指令开头随出生事件一起落轨：这里的 instructions 还是
     // 作者的原文——driver 的质量 / schema 尾注在 startAsk 里才追加，所以摘要里不会混进引擎的话。
     const instructionsHead = headOfInstructions(instructions);
@@ -336,7 +333,7 @@ export class AskScheduler {
     }
     this.liveNodes.clear();
     this.activeAsks = 0;
-    for (const actor of this.actorOrder) actor.paused = undefined;
+    for (const actor of this.actorOrder) actor.liveQueue.length = 0;
   }
 
   /** 只暂停目标 ask；原 deferred 不结算，依赖它的脚本分支自然等待。 */
@@ -350,10 +347,9 @@ export class AskScheduler {
     if (node.actor.current === node) {
       node.actor.current = undefined;
       this.activeAsks--;
-    } else {
-      node.actor.liveQueue = node.actor.liveQueue.filter((queued) => queued !== node);
+      // 暂停中的队首仍占用原序位。等待中的节点已经在队列里，移动它会破坏同 actor 的上下文顺序。
+      node.actor.liveQueue.unshift(node);
     }
-    node.actor.paused = node;
     this.host.record({ type: "node-paused", instance: node.instance });
     this.pumpAll();
     return true;
@@ -381,8 +377,6 @@ export class AskScheduler {
     node.lastAdmission = undefined;
     node.repairsRemaining = REPAIR_ATTEMPTS;
     node.nudgesRemaining = NUDGE_ATTEMPTS;
-    node.actor.paused = undefined;
-    node.actor.liveQueue.unshift(node);
     this.host.record({
       type: "node-retried",
       instance: node.instance,
@@ -431,9 +425,9 @@ export class AskScheduler {
   private pumpActor(actor: Actor): void {
     if (this.host.isRunSettled()) return;
     if (
-      actor.paused !== undefined ||
       actor.current !== undefined ||
       actor.liveQueue.length === 0 ||
+      actor.liveQueue[0]?.paused ||
       this.activeAsks >= this.host.caps.maxConcurrency
     ) {
       observeActorAdmission(this.host, actor, this.activeAsks);

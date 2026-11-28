@@ -34,18 +34,19 @@ export function clearActorAdmission(host: SchedulerHost, node: AskNode): void {
  */
 export function observeActorAdmission(host: SchedulerHost, actor: Actor, activeAsks: number): void {
   if (host.isRunSettled()) return;
-  let predecessor = actor.paused ?? actor.current;
+  let predecessor = actor.current;
   for (const node of actor.liveQueue) {
     // liveQueue 只包含已发 node-queued 的节点；终态或暂停节点不再产生排队观察。
-    if (node.settled || node.paused || node.dispatched) continue;
+    if (node.settled || (node.dispatched && !node.paused)) continue;
     const blockedBy = predecessor?.instance;
+    predecessor = node;
+    if (node.paused) continue;
     const cause =
       blockedBy !== undefined
         ? "actor-fifo"
         : activeAsks >= host.caps.maxConcurrency
           ? "run-capacity"
           : undefined;
-    predecessor = node;
     if (cause === undefined) continue;
     const previous = node.lastAdmission;
     if (

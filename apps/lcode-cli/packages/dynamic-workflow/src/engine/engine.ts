@@ -21,12 +21,9 @@ import { ImportedWorldQueue, matchImportedActor } from "./imported-cache.js";
 import type { ArtifactContentOp, ArtifactPresetOp } from "../facade/registry.js";
 import { AskScheduler, type SchedulerHost } from "./scheduler.js";
 import type { ArtifactIdState, EngineState, RunSettlement } from "./engine-state.js";
-import {
-  declarePresetArtifact,
-  publishContentArtifact,
-  rememberArtifactRow,
-} from "./engine-artifacts.js";
+import { declarePresetArtifact, publishContentArtifact } from "./engine-artifacts.js";
 import { publishReport } from "./engine-report.js";
+import { recoverWorkflowNodes } from "./engine-node-recovery.js";
 import { closeImportCache, readWorld, recoverImportClosure } from "./engine-world.js";
 import { settleCompleted, settleFailed, settleStopped } from "./engine-settlement.js";
 import {
@@ -306,7 +303,7 @@ export class WorkflowEngine implements WorkflowHostApi, WorkflowReportSink {
             revision.siteId === instance.siteId && revision.ordinal === instance.ordinal,
         )?.attachments,
     };
-    this.scheduler = new AskScheduler(host);
+    const recordedAskCounts = new Map<ActorId, number>();
 
     const existing = this.journal.getRun(this.runId);
     if (existing === undefined) {
@@ -356,14 +353,7 @@ export class WorkflowEngine implements WorkflowHostApi, WorkflowReportSink {
         );
       }
       // resume：报告计数按 journal 里 kind:"report" 的行数恢复；用量从记录恢复（跨生命周期连续）。
-      const nodes = this.journal.listNodes(this.runId);
-      this.reportCount = nodes.filter((n) => n.kind === "report").length;
-      // 产物状态与 reportCount 同席恢复：id 归属（种类、预置 spec）与已成功版本数全部由
-      // journal 行派生，所以崩溃恢复后第 3 版仍然是第 3 版，而不是从 1 重新数起。
-      for (const node of nodes) {
-        if (node.kind !== "artifact" || node.status !== "completed") continue;
-        rememberArtifactRow(this.state, node.artifactId, node.result);
-      }
+      recoverWorkflowNodes(this.state, this.journal.listNodes(this.runId), recordedAskCounts);
       this.usage.spentTokens = existing.spentTokens;
       this.askControlStates = recoverAskControlStates(this.journal, this.runId);
       // 修订 run 的崩溃恢复：导入表被整表重建，而「门是否已关」不落库——从事件精确恢复。
@@ -374,6 +364,7 @@ export class WorkflowEngine implements WorkflowHostApi, WorkflowReportSink {
       }
       this.journal.updateRunStatus(this.runId, "running");
     }
+    this.scheduler = new AskScheduler(host, recordedAskCounts);
     this.record({ type: "run-started", runId: this.runId, caps: this.caps });
     // 建 run 那一世才记锚点，且放在 run-started 之后：投影把 run-started 当作建条目事件，
     // 锚点事件对它只是抬水位（reducer 的 default 分支）。

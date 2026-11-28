@@ -79,6 +79,31 @@ function setup(
   return { engine, journal, events, started, cancelled, ask, admissions, nodeEvents };
 }
 
+test("actor registration reuses the initial journal read on fresh runs and resume", async () => {
+  const journal = new InMemoryJournalStore();
+  const listNodes = journal.listNodes.bind(journal);
+  let scans = 0;
+  journal.listNodes = (runId) => {
+    scans++;
+    return listNodes(runId);
+  };
+  const scanCounts: number[] = [];
+  for (const resume of [false, true]) {
+    scans = 0;
+    const h = setup(1, { journal });
+    for (let index = 0; index < 16; index++) {
+      const actor = h.engine.createActor(`actor#${index + 1}`, `actor-${index}`);
+      h.ask("ask#1", actor);
+    }
+    scanCounts.push(scans);
+    await nextTick();
+    assert.equal(h.started.length, 1, resume ? "restored FIFO" : "fresh FIFO");
+    h.engine.stop("user");
+    await h.engine.settled;
+  }
+  assert.deepEqual(scanCounts, [0, 1]);
+});
+
 test("cap=1 reports run capacity only for the ready head, without changing dispatch order", async () => {
   const h = setup(1);
   const firstActor = h.engine.createActor("actor#1", "first");
@@ -310,6 +335,41 @@ test("retrying a queued ask re-emits even the same cause only for its new attemp
   await follower;
   h.engine.complete("done");
 });
+
+for (const coldResume of [false, true]) {
+  test(`multiple paused siblings retain their FIFO positions (coldResume=${coldResume})`, async () => {
+    let h = setup(1);
+    const submit = () => {
+      const actor = h.engine.createActor("actor#1", "serial");
+      return ["ask#1", "ask#2", "ask#3"].map((site) => h.ask(site, actor));
+    };
+    let results = submit();
+    await nextTick();
+    assert.equal(h.engine.pauseAsk(instance("ask#2")), true);
+    assert.equal(h.engine.pauseAsk(instance("ask#3")), true);
+    if (coldResume) {
+      h.engine.stop("user");
+      await h.engine.settled;
+      h = setup(1, { journal: h.journal });
+      results = submit();
+      await nextTick();
+    }
+    assert.deepEqual(h.started, [instance("ask#1")]);
+    assert.equal(h.engine.retryAsk(instance("ask#3")), true);
+    h.engine.askTurnEnded(instance("ask#1"), "first");
+    await nextTick();
+    assert.deepEqual(h.started, [instance("ask#1")], "third ask must wait for paused second");
+    assert.equal(h.engine.retryAsk(instance("ask#2")), true);
+    await nextTick();
+    assert.deepEqual(h.started, [instance("ask#1"), instance("ask#2", 2)]);
+    h.engine.askTurnEnded(instance("ask#2", 2), "second");
+    await nextTick();
+    assert.deepEqual(h.started, [instance("ask#1"), instance("ask#2", 2), instance("ask#3", 2)]);
+    h.engine.askTurnEnded(instance("ask#3", 2), "third");
+    assert.deepEqual(await Promise.all(results), ["first", "second", "third"]);
+    h.engine.complete("done");
+  });
+}
 
 test("a slot reserved for session creation is not reported as another capacity wait", async () => {
   let releaseSession!: (value: { id: string }) => void;
