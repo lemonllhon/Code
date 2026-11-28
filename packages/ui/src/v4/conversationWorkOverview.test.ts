@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { ToolCallRow } from "@lcode/shared/lcode-protocol-v4";
-import { conversationWorkOverview, conversationWorkPhases } from "./conversationWorkOverview.js";
+import {
+  conversationWorkOverview,
+  conversationWorkPhases,
+  conversationLiveWorkAction,
+} from "./conversationWorkOverview.js";
 
 const tool = (rowId: number, status: ToolCallRow["status"], description: string): ToolCallRow => ({
   kind: "toolCall",
@@ -134,4 +138,23 @@ test("directory rule deferral keeps the retry separate from genuine failures", (
       "Custom",
     );
   }
+});
+
+test("live work prioritizes an active foreground action and never exposes command bodies", () => {
+  const completed = tool(2, "success", "Completed recent check");
+  const blank = { ...tool(1, "running", " "), input: { command: "private command" } };
+  const background = { ...tool(3, "running", "Background job"), backgrounded: true as const };
+  const streaming = tool(4, "inputStreaming", "Still reading arguments");
+  assert.deepEqual(conversationLiveWorkAction([blank, completed, background, streaming]), {
+    name: "Bash",
+    running: true,
+  });
+  assert.deepEqual(conversationLiveWorkAction([completed, background, streaming]), {
+    name: "Completed recent check",
+    running: false,
+  });
+  assert.equal(
+    conversationLiveWorkAction([tool(1, "cancelled", "Cancelled"), background, streaming]),
+    undefined,
+  );
 });

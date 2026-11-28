@@ -83,6 +83,27 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
   };
 }
 
+export function conversationLiveWorkAction(rows: readonly AssistantWorkRow[]) {
+  let latestCalled: ToolCallRow | undefined;
+  for (let index = rows.length - 1; index >= 0; index--) {
+    const row = rows[index];
+    if (
+      row?.kind !== "toolCall" ||
+      row.backgrounded ||
+      row.toolName === "TodoWrite" ||
+      row.toolName === "AskUserQuestion" ||
+      row.toolName === "ExitPlanMode" ||
+      !isMainAgentToolProjectionSource(row.input, row.display)
+    )
+      continue;
+
+    // 活跃工具优先于较晚结束的并行工具，尚未开始和背景行不能冒充当前动作。
+    if (row.status === "running") return { name: operation(row), running: true };
+    if (row.status === "success") latestCalled ??= row;
+  }
+  return latestCalled && { name: operation(latestCalled), running: false };
+}
+
 interface WorkPhase {
   title?: string;
   rows: AssistantWorkRow[];

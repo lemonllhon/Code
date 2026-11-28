@@ -9,6 +9,7 @@ export function ConversationHistoryTrigger({
   overview,
   open,
   running,
+  hideToolAction = false,
   testId,
   shared,
 }: {
@@ -16,6 +17,7 @@ export function ConversationHistoryTrigger({
   overview: ReturnType<typeof conversationWorkOverview>;
   open: boolean;
   running: boolean;
+  hideToolAction?: boolean;
   testId?: string;
   shared?: boolean;
 }) {
@@ -66,7 +68,7 @@ export function ConversationHistoryTrigger({
               className="group/history-message flex w-full min-w-0 items-baseline gap-2 text-start text-ui-base text-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
             >
               <span className="shrink-0">{label}</span>
-              {overview && (
+              {overview && !hideToolAction && (
                 <span className="min-w-0 truncate">
                   {overview.status === "error"
                     ? overview.action

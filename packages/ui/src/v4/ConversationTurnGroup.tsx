@@ -51,6 +51,7 @@ import {
 import type { ConversationCuaGroupEvent } from "@/v4/conversationCuaGroups.js";
 import { ConversationWorkPhases } from "./ConversationWorkPhases.js";
 import { ConversationHistoryTrigger } from "./ConversationHistoryTrigger.js";
+import { conversationLiveWorkAction } from "./conversationWorkOverview.js";
 import { ConversationAgentToolCallRow } from "@/v4/ConversationAgentToolCallRow.js";
 import { ConversationFileSummaryPanel } from "@/v4/ConversationFileSummaryPanel.js";
 import { WorkflowNotificationToolRow } from "@/v4/WorkflowNotificationToolRow.js";
@@ -127,9 +128,11 @@ function toRetryStatus(apiRetry: ApiRetryState): LCodeApiRetryStatus {
 function TurnChatLoadingSlot({
   apiRetry,
   eligible,
+  liveWork,
 }: {
   apiRetry: ApiRetryState | null;
   eligible: boolean;
+  liveWork?: ReturnType<typeof conversationLiveWorkAction> | null;
 }) {
   const { intl, locale } = useLCodeIntl();
   const retryStatus = useMemo(() => (apiRetry ? toRetryStatus(apiRetry) : null), [apiRetry]);
@@ -144,10 +147,31 @@ function TurnChatLoadingSlot({
       ? retryStatus
       : null;
   if (!visibleRetryStatus && !eligible) return null;
+  const workLabel =
+    liveWork === undefined || visibleRetryStatus
+      ? undefined
+      : liveWork
+        ? intl.formatMessage(
+            { id: liveWork.running ? "chat.history.toolRunning" : "chat.history.toolUsed" },
+            { name: liveWork.name },
+          )
+        : intl.formatMessage({ id: "chat.toolCall.status.running" });
   return (
     <div data-lcode-chat-loading-slot="true" className="min-h-5">
       {visibleRetryStatus ? (
         <ChatApiRetryStatus apiRetry={visibleRetryStatus} intl={intl} locale={locale} />
+      ) : workLabel !== undefined ? (
+        // 折叠历史后原位置只剩转圈。用已投影的动作替换，读到当前进展也不用展开完整过程。
+        <div
+          data-testid="conversation-live-work-status"
+          role="status"
+          className="flex min-w-0 items-center gap-2 text-ui-sm text-foreground-subtle"
+        >
+          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
+          <span className="min-w-0 truncate" title={workLabel}>
+            {workLabel}
+          </span>
+        </div>
       ) : (
         // running 是 ChatLoading 的权威事实；额外静默计时会让 projection
         // 更新反复重启可见性，并使 UI 晚于真实状态。
@@ -503,9 +527,11 @@ function CronAutomationTurnCards({
 function AssistantHistoryStatus({
   segment,
   open,
+  hideToolAction,
 }: {
   segment: ConversationTurnWorkSegment;
   open: boolean;
+  hideToolAction?: boolean;
 }) {
   const { intl, locale } = useLCodeIntl();
   const durationLabel = formatConversationWorkDuration(
@@ -527,6 +553,7 @@ function AssistantHistoryStatus({
       label={label}
       open={open}
       overview={segment.overview}
+      hideToolAction={hideToolAction}
       running={segment.workStatus?.state === "running"}
       testId={testId(TID_CHAT_ASSISTANT_HISTORY_TRIGGER, segment.key)}
     />
@@ -535,6 +562,7 @@ function AssistantHistoryStatus({
 
 function ConversationWorkSegmentFlow({
   segment,
+  hideToolAction,
   context,
   onFork,
   onRetry,
@@ -551,6 +579,7 @@ function ConversationWorkSegmentFlow({
   shareSelectionRowId,
 }: {
   segment: ConversationTurnWorkSegment;
+  hideToolAction: boolean;
   context: ConversationRowRenderContext;
   onFork?: (target: ConversationRowTarget) => void;
   onRetry?: (target: ConversationRowTarget) => void;
@@ -644,7 +673,11 @@ function ConversationWorkSegmentFlow({
             return (
               <Fragment key={itemKey}>
                 {showHistoryStatus ? (
-                  <AssistantHistoryStatus segment={segment} open={open} />
+                  <AssistantHistoryStatus
+                    segment={segment}
+                    open={open}
+                    hideToolAction={hideToolAction}
+                  />
                 ) : null}
                 {foldedText && item.rows.includes(foldedText) ? (
                   <ConversationTurnRow
@@ -721,13 +754,19 @@ function ConversationWorkSegmentFlow({
 
         return (
           <Fragment key={itemKey}>
-            {showHistoryStatus ? <AssistantHistoryStatus segment={segment} open={open} /> : null}
+            {showHistoryStatus ? (
+              <AssistantHistoryStatus
+                segment={segment}
+                open={open}
+                hideToolAction={hideToolAction}
+              />
+            ) : null}
             {content}
           </Fragment>
         );
       })}
       {shouldShowHistoryStatus && firstAssistantFlowItemIndex < 0 ? (
-        <AssistantHistoryStatus segment={segment} open={open} />
+        <AssistantHistoryStatus segment={segment} open={open} hideToolAction={hideToolAction} />
       ) : null}
     </Collapsible>
   );
@@ -830,6 +869,11 @@ function ConversationTurnFlow({
     return null;
   }
 
+  const liveWork = showLoading
+    ? (conversationLiveWorkAction(
+        workSegments.at(-1)?.assistantWorkRows ?? unit.assistantWorkRows,
+      ) ?? null)
+    : undefined;
   const latestAssistantTextRow = unit.latestAssistantTextRow;
   const canRetryLatestAssistant = latestAssistantTextRow?.actions?.canRetry === true;
   const canForkLatestAssistant = latestAssistantTextRow?.actions?.canFork === true;
@@ -842,6 +886,13 @@ function ConversationTurnFlow({
         <ConversationWorkSegmentFlow
           key={segment.key}
           segment={segment}
+          hideToolAction={
+            !apiRetry &&
+            segment.workStatus?.state === "running" &&
+            liveWork != null &&
+            segment.overview?.action === liveWork.name &&
+            segment.overview.status === (liveWork.running ? "running" : "success")
+          }
           context={context}
           onFork={onFork}
           onRetry={onRetry}
@@ -858,7 +909,7 @@ function ConversationTurnFlow({
           shareSelectionRowId={shareSelectionRowId}
         />
       ))}
-      <TurnChatLoadingSlot apiRetry={apiRetry} eligible={showLoading} />
+      <TurnChatLoadingSlot apiRetry={apiRetry} eligible={showLoading} liveWork={liveWork} />
     </div>
   );
 }

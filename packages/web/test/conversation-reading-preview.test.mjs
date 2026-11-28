@@ -141,7 +141,11 @@ test(
         "/test/fixtures/conversation-send.html?owner-recovery&reading-work&reading-live",
     );
     const live = page.locator("button[data-history-open]").first();
-    await live.getByText(/Read back tag/).waitFor();
+    const workStatus = page.getByTestId("conversation-live-work-status");
+    await workStatus.getByText(/Read back tag 正在运行/).waitFor({ timeout: 5000 });
+    assert.equal(await page.getByTestId("chat-loading").count(), 0);
+    assert.doesNotMatch(await live.innerText(), /Read back tag/);
+    assert.doesNotMatch(await workStatus.innerText(), /raw shell fixture body/);
     assert.doesNotMatch(await live.innerText(), /Main worktree regression|退出码/);
     await live.hover();
     const hint = page.getByRole("tooltip");
@@ -158,7 +162,7 @@ test(
     await live.click();
     await page.getByRole("button", { name: "Verify release baseline", exact: true }).click();
     await page.evaluate(() => window.__advanceReadingWork());
-    await live.getByText(/Verify release mirror/).waitFor();
+    await workStatus.getByText(/Verify release mirror 正在运行/).waitFor();
     assert.equal(await live.getAttribute("data-history-open"), "true");
     assert.equal(
       await page
@@ -170,6 +174,9 @@ test(
       .getByText(/此前操作「Main worktree regression」执行失败/)
       .first()
       .waitFor();
+    await page.evaluate(() => window.__finishReadingWork());
+    await page.getByText("Live verification finished.", { exact: true }).waitFor();
+    await workStatus.waitFor({ state: "detached" });
   },
 );
 

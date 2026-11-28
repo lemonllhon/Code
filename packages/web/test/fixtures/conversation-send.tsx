@@ -662,7 +662,7 @@ function WorkflowOwnerRecoveryFixture() {
                       toolName: "Bash",
                       status: live ? "running" : "success",
                       inputText: "",
-                      input: { description: "Read back tag" },
+                      input: { description: "Read back tag", command: "raw shell fixture body" },
                     },
                     {
                       kind: "assistantText",
@@ -711,6 +711,56 @@ function WorkflowOwnerRecoveryFixture() {
                       entityId: "mirror",
                       toolCallId: "mirror",
                       input: { description: "Verify release mirror" },
+                    },
+                  },
+                ],
+              },
+            });
+          });
+          Reflect.set(globalThis, "__finishReadingWork", () => {
+            const previous = history.rows.window.at(-1);
+            if (previous?.kind !== "toolCall") throw new Error("Missing active tool");
+            onFrame({
+              topic,
+              subscriptionId,
+              fromSeq: 3,
+              toSeq: 6,
+              sentAt: Date.now(),
+              payload: {
+                kind: "deltas",
+                deltas: [
+                  {
+                    op: "row.upserted",
+                    row: {
+                      ...previous,
+                      rowId: 6,
+                      entityId: "mirror",
+                      toolCallId: "mirror",
+                      status: "success",
+                      input: { description: "Verify release mirror" },
+                    },
+                  },
+                  {
+                    op: "row.appended",
+                    row: {
+                      kind: "assistantText",
+                      rowId: 7,
+                      entityId: "done",
+                      turnId: "saved",
+                      createdAt: 7,
+                      createdAtSeq: 7,
+                      state: "complete",
+                      text: "Live verification finished.",
+                    },
+                  },
+                  {
+                    op: "state.updated",
+                    patch: {
+                      control: {
+                        ...history.control,
+                        phase: "completedSuccess",
+                        sessionEnded: true,
+                      },
                     },
                   },
                 ],
