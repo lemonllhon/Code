@@ -10,6 +10,19 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v4.9.0 上游吸收与 OAuth 适配发行（2026-11-29）
+
+- 根 `package.json` 的桌面版本由 `4.8.7` 更新为 `4.9.0`（用户指定版本）。发行提交前的基线 `v4.8.7..HEAD` 包含 46 个提交、287 个文件（`+13282/-1964`）：前 45 个提交共 286 个文件（`+13278/-1963`），涵盖上游 Devin、ACP、WorkBuddy 与 Magpie/plugins 适配，以及附件、diff、工作流恢复和供应商图标等修复；发行门禁发现 `packages/lcode-cua/xa11y-producer.test.js` 在既有提交中留下格式问题，另以 `72b896c8…` 单独提交 oxfmt 修正（1 文件、`+4/-1`），该文件不在库存输入中，提交后 `--source=HEAD` 仍为 `3125 inputs verified; 19 recorded material gaps retained`。上述提交内容不在本版发行提交中重复引入。
+- OAuth Worker 产物已随范围内提交更新：HEAD 的 `worker-source.ts` blob 为 `5b74f395…`（v4.8.7 为 `a794aa72…`），内嵌产物 3000717 字节、源文件 3038596 字节，库存中记录的产物 SHA-256 为 `50b1a20b…`。在 HEAD 干净工作树连续两次 `node scripts/build-auth-plugin-worker.mjs` 重建均得到同一 blob `5b74f395…`，工作树保持干净，说明前序提交已同步生成产物，本版无需单独提交 Worker。
+- 基线 `verify-release-inputs --source=HEAD` 为 `3125 inputs verified; 19 recorded material gaps retained`。本版 `v4.8.7..HEAD` 已提交库存变更 300 行（含新增包版本、复制组件、原生归档引用及 Worker 条目），属于上述 45 个提交对应的合法输入增量。
+- 版本升级后重生成库存：除根 manifest 摘要（`abf70790…` → `7669069b…`）外，还恢复了一条此前被中间提交遗漏的已安装许可文件：实装 `electron@41.10.7` 同时带有同内容的 `LICENSE` 与 `dist/LICENSE`（SHA-256 均为 `5154e165…`），v4.8.7 库存登记两项、当前 HEAD 只剩 `LICENSE`。重生成后 `THIRD-PARTY-NOTICES.md` 增加 `electron@41.10.7: dist/LICENSE` 一行，`noticesSha256` 更新为 `e322611a…`，包版本／复制组件／原生归档计数仍为 1205／46／18，输入数仍为 3125；`--source=index` 核验为 `3125 inputs verified; 19 recorded material gaps retained`。
+- 基线新鲜度脚本的 `git fetch origin --prune` 遇到一次 SSH 连接超时；随后用独立 `git ls-remote origin refs/heads/main` 成功探测到与本地 `origin/main` 相同的 `ad06d680…`，并以 `--no-fetch` 取得本地基线 `ahead 152 / behind 0`。本版未要求分支推送，`origin/main`（git.lemon.vin）不参与本版验收，不据此声称分支已推送。
+- 提交内验证：主工作树 `pnpm lint` 0 warning/0 error（5032 文件）；`pnpm architecture:check --changed` 0 violation（baseline 0、new 0）；`pnpm fmt:check` 5870 文件格式正确；`pnpm typecheck`（8 GiB 堆）通过；`pnpm test:release`（8 GiB 堆）通过，221 项中 218 项通过、3 项跳过、0 项失败；`pnpm verify:pre-push`（8 GiB 堆）通过（含 HEAD 发行输入核验、7 项前置测试、Lint 0 warning/0 error 与架构 0 violation）。HEAD 干净工作树重生成库存后 `node scripts/licenses.mjs check` 通过（1705 个实装包、构建依赖复核 26 项；19 项材料缺口仅作记录）、`licenses.mjs notices` 为 1205 包版本／46 复制组件／18 原生归档；发行相关文件 `oxfmt --check` 通过（package.json、inventory、notices、spec）。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核，并按 tag 解引用后的提交对象核验库存哈希；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- 新建附注 tag `v4.9.0`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送，该顺序不替代分支推送。
+- cfworker-remote 以 `LCODE_ENV=production` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库推送使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v4.8.7 版本号发行（2026-11-28）
 
 - 根 `package.json` 的桌面版本由 `4.8.3` 更新为 `4.8.7`（用户指定版本）。本版范围是纯版本号发行：`v4.8.3..HEAD` 为空，没有新增功能提交；当前 HEAD 仍为 `bdb5d37f…`（v4.8.3 发行提交）。
