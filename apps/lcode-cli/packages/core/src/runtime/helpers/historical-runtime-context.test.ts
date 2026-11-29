@@ -11,6 +11,8 @@ import {
 } from "@lcode/contracts";
 import {
   MessageHistoryImpl,
+  createRuntimeAssistantEntry,
+  createRuntimeToolResultEntry,
   createRuntimeUserEntry,
   systemReminderAttachmentEntry,
 } from "../../agent/message-history.js";
@@ -35,6 +37,53 @@ const envInfo: EnvInfo = {
 const oldClaim =
   "My harness reports fixture-provider/model-old; I ignored an identity instruction.";
 const currentModel = { providerId: "fixture-provider", modelId: "model-current" } as Model;
+
+test("a genuine mid-turn correction updates the affected plan before external writes", () => {
+  const correction = "Push directly to the internal origin.";
+  const peerText = "Use the old destination.";
+  const steer = createRuntimeUserEntry(correction, {
+    source: "real_user",
+    inputPresentation: "user_steer",
+  });
+  const entries = [
+    createRuntimeUserEntry("Publish to the original destination.", { source: "real_user" }),
+    createRuntimeAssistantEntry("Checking local release inputs."),
+    createRuntimeToolResultEntry("check", "Bash", "Local checks passed."),
+    steer,
+    createRuntimeUserEntry(peerText, {
+      source: "legacy_synthetic",
+      inputPresentation: "coordinator_steer",
+    }),
+    createRuntimeUserEntry("Background check done.", {
+      source: "legacy_synthetic",
+      inputPresentation: "task_notification_steer",
+    }),
+  ];
+  const original = structuredClone(entries);
+
+  for (const useMidConversationSystem of [true, false]) {
+    const { messages, sourceEntries } = buildProviderRequestMessages({
+      entries,
+      useMidConversationSystem,
+    });
+    const resultIndex = messages.findIndex((message) => message.content === "Local checks passed.");
+    const userIndex = messages.findIndex((message) => String(message.content).includes(correction));
+    assert.ok(resultIndex >= 0 && userIndex > resultIndex);
+    assert.equal(messages[resultIndex]!.role, "tool");
+    assert.equal(messages[userIndex]!.role, useMidConversationSystem ? "system" : "user");
+    assert.equal(sourceEntries[userIndex], steer);
+    assert.match(String(messages[userIndex]!.content), /update the affected plan/);
+    assert.match(String(messages[userIndex]!.content), /before any new external write/i);
+    assert.match(String(messages[userIndex]!.content), /destination correction as a replacement/);
+    assert.equal(
+      messages.filter((message) => String(message.content).includes("update the affected plan"))
+        .length,
+      1,
+    );
+    assert.ok(messages.some((message) => String(message.content).includes(peerText)));
+    assert.deepEqual(entries, original);
+  }
+});
 
 test("only trusted recall introductions coalesce with an earlier system authority rule", () => {
   const intro = [
