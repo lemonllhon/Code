@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { ChevronDownIcon } from "lucide-react";
+import { Clock3Icon } from "lucide-react";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
+import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import {
   DropdownMenu,
@@ -89,24 +90,27 @@ export function ConversationMomentPicker({
       >
         <DropdownMenuTrigger asChild>
           <Button
-            size="xs"
-            variant="ghost"
-            className="min-w-0 shrink text-foreground-subtle"
+            size="default"
+            variant="outline"
+            className={cn(
+              "min-w-0 shrink gap-1.5 rounded-full px-2.5 text-ui-sm font-medium text-foreground-subtle hover:bg-hover aria-expanded:border-border-hover aria-expanded:bg-selected",
+              selected && "border-border-hover bg-selected text-foreground",
+            )}
             data-testid="conversation-moment-picker"
             aria-label={selected ? label + " · " + title : label}
             title={title}
           >
+            <Clock3Icon aria-hidden className="size-3.5" />
             <span className="truncate">{title}</span>
-            <ChevronDownIcon aria-hidden />
           </Button>
         </DropdownMenuTrigger>
         {open && (
           <DropdownMenuContent
             align="end"
-            sideOffset={4}
+            sideOffset={6}
             collisionPadding={8}
             aria-label={label}
-            className="h-64 w-88 min-w-0 overscroll-contain [scrollbar-gutter:stable]"
+            className="h-64 w-88 min-w-0 overscroll-contain p-1.5 [scrollbar-gutter:stable]"
           >
             {moments.length > limit && (
               <DropdownMenuItem
@@ -135,13 +139,15 @@ export function ConversationMomentPicker({
                   key={moment.id}
                   value={moment.id}
                   textValue={conversationMomentTitle(moment, office)}
-                  className="items-start text-ui-sm leading-snug"
+                  className="items-start py-2 text-ui-sm leading-snug data-[state=checked]:bg-selected data-[state=checked]:font-medium"
                 >
                   <div className="grid min-w-0 flex-1 grid-cols-[8ch_minmax(0,1fr)] items-baseline gap-2">
                     <span className="whitespace-nowrap text-foreground-subtle tabular-nums">
                       {moment.time}
                     </span>
-                    <span>{conversationMomentTitle(moment, office)}</span>
+                    <span className="border-s border-border ps-2">
+                      {conversationMomentTitle(moment, office)}
+                    </span>
                   </div>
                 </DropdownMenuRadioItem>
               ))}
@@ -151,9 +157,9 @@ export function ConversationMomentPicker({
       </DropdownMenu>
       {selected && (
         <Button
-          size="xs"
+          size="default"
           variant="ghost"
-          className="min-w-0 shrink text-foreground-subtle"
+          className="min-w-0 shrink text-ui-sm text-foreground-subtle"
           title={back}
           data-testid="conversation-moment-latest"
           onClick={() => onSelect(null)}

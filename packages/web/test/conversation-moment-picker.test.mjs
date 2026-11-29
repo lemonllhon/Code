@@ -3,6 +3,13 @@ import test from "node:test";
 import { tsImport } from "tsx/esm/api";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+async function settledBackground(locator) {
+  return locator.evaluate(async (element) => {
+    await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
+    return getComputedStyle(element).backgroundColor;
+  });
+}
+
 test(
   "the moment menu stays compact and scrolls independently of the conversation",
   { timeout: 180000 },
@@ -76,13 +83,32 @@ test(
         },
       );
       const picker = page.getByTestId("conversation-moment-picker");
-      await picker.click({ timeout: 60_000 }).catch(async (error) => {
+      await picker.waitFor({ timeout: 60_000 }).catch(async (error) => {
         throw new Error(
           `Moment menu unavailable (${width}x${height}): ${errors.join("\n")}\n${await page.locator("body").innerText()}\n${diagnostics()}`,
           { cause: error },
         );
       });
+      await page.locator("html").evaluate((root, compact) => {
+        root.className = compact ? "dark theme-zai-dark" : "theme-zai-light";
+      }, width === 320);
+      assert.equal(await picker.getAttribute("aria-expanded"), "false");
+      assert.equal(await picker.locator("svg").count(), 1);
+      assert.equal(await picker.locator('svg.lucide-clock-3[aria-hidden="true"]').count(), 1);
+      assert.ok(
+        await picker.evaluate((element) => {
+          const radius = Number.parseFloat(getComputedStyle(element).borderTopLeftRadius);
+          return radius >= element.offsetHeight / 2;
+        }),
+      );
+      const restingBackground = await settledBackground(picker);
+
+      await picker.click();
       const menu = page.getByRole("menu", { name: "时刻" });
+      await menu.waitFor();
+      await page.mouse.move(0, 0);
+      assert.equal(await picker.getAttribute("aria-expanded"), "true");
+      assert.notEqual(await settledBackground(picker), restingBackground);
       const choices = menu.getByRole("menuitemradio");
       assert.equal(await choices.count(), count);
       const geometry = await menu.evaluate((element) => {
@@ -141,6 +167,42 @@ test(
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("data-testid") === "conversation-moment-picker",
       );
+
+      if (count === 4 || width < 352) {
+        await picker.click();
+        await longChoice.click();
+        await menu.waitFor({ state: "detached" });
+        await page.mouse.move(0, 0);
+        const latest = page.getByTestId("conversation-moment-latest");
+        await latest.waitFor();
+        assert.equal(await picker.getAttribute("aria-expanded"), "false");
+        assert.ok((await picker.getAttribute("aria-label"))?.includes(longTitle));
+        assert.notEqual(await settledBackground(picker), restingBackground);
+        const [pickerBox, latestBox] = await Promise.all([
+          picker.boundingBox(),
+          latest.boundingBox(),
+        ]);
+        assert.ok(pickerBox && latestBox);
+        assert.ok(pickerBox.x + pickerBox.width <= latestBox.x);
+        assert.ok(latestBox.x + latestBox.width <= width);
+
+        await picker.click();
+        await menu.waitFor();
+        await page.mouse.move(0, 0);
+        const chosen = menu.getByRole("menuitemradio", { checked: true });
+        assert.equal(await chosen.count(), 1);
+        assert.ok((await chosen.innerText()).includes(longTitle));
+        assert.ok(
+          await chosen.locator('[data-slot="dropdown-menu-radio-item-indicator"] svg').isVisible(),
+        );
+        assert.notEqual(await settledBackground(chosen), await settledBackground(choices.nth(1)));
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "detached" });
+        await latest.click();
+        await latest.waitFor({ state: "detached" });
+        await page.mouse.move(0, 0);
+        assert.equal(await settledBackground(picker), restingBackground);
+      }
       await page.close();
     }
   },
