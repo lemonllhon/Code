@@ -1,7 +1,6 @@
 /* eslint-disable max-lines -- Helper lifecycle, broker transport and result projection form one process boundary. */
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
-import { access, appendFile, chmod, rm } from "node:fs/promises";
+import { appendFile, chmod, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -27,6 +26,7 @@ import {
 } from "./frame-contract.js";
 import { CUA_APP_ASSOCIATIONS_META_KEY } from "./host-display-contract.js";
 import { createInstalledAppLauncher } from "./installed-app-launcher.js";
+import { preflightLinuxHelperCapabilities } from "./linux-helper-preflight.js";
 import { createMacOsPipPresenter } from "./pip-presentation-macos.js";
 import { createPipSessionCoordinator } from "./pip-session-coordinator.js";
 import { createPipSessionServer } from "./pip-session-server.js";
@@ -37,13 +37,6 @@ const STANDALONE_IDLE_TIMEOUT_MS = 300_000;
 const DEFAULT_CREDENTIAL_BOOTSTRAP_TIMEOUT_MS = 10_000;
 const MAX_CREDENTIAL_BOOTSTRAP_TIMEOUT_MS = 30_000;
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
-const LINUX_PREFLIGHT_ERRORS = Object.freeze({
-  NO_DISPLAY: "Linux Computer Use Helper requires an X11 or Wayland display session.",
-  UINPUT_DENIED: "Linux Wayland Computer Use requires writable /dev/uinput.",
-  ATSPI_UNAVAILABLE: "Linux Computer Use Helper AT-SPI capability is unavailable.",
-  INPUT_UNAVAILABLE: "Linux Computer Use Helper input simulation capability is unavailable.",
-});
-
 const VALUE_ARGUMENTS = new Map([
   ["--socket", "socketPath"],
   ["--broker-socket", "socketPath"],
@@ -214,66 +207,6 @@ export async function loadHelperXa11y(options = {}) {
     });
   }
   return normalizeXa11yModule(await load());
-}
-
-function linuxPreflightError(message) {
-  return new CuaHelperError(message, { code: "broker_unavailable" });
-}
-
-function detectLinuxDisplaySession(env) {
-  const sessionType =
-    typeof env?.XDG_SESSION_TYPE === "string" ? env.XDG_SESSION_TYPE.trim().toLowerCase() : "";
-  const hasWaylandDisplay =
-    typeof env?.WAYLAND_DISPLAY === "string" && env.WAYLAND_DISPLAY.trim().length > 0;
-  const hasX11Display = typeof env?.DISPLAY === "string" && env.DISPLAY.trim().length > 0;
-  // Bug 根因：systemd/SSH 环境可能继承 XDG_SESSION_TYPE，却没有显示 socket；只看 session type
-  // 会把无显示 Helper 误判为可用。它只用于两种 socket 同时存在时选择当前会话。
-  if (sessionType === "wayland" && hasWaylandDisplay) return "wayland";
-  if (sessionType === "x11" && hasX11Display) return "x11";
-  if (hasWaylandDisplay) return "wayland";
-  if (hasX11Display) return "x11";
-  throw linuxPreflightError(LINUX_PREFLIGHT_ERRORS.NO_DISPLAY);
-}
-
-export async function preflightLinuxHelperCapabilities(options) {
-  const platform = options?.platform ?? process.platform;
-  if (platform !== "linux") return;
-  const xa11y = options?.xa11y;
-  const session = detectLinuxDisplaySession(options?.env ?? process.env);
-  if (session === "wayland") {
-    try {
-      // Bug 根因：只验证 inputSim 能构造会把 /dev/uinput 的权限错误推迟到首个真实输入；
-      // 必须由即将执行动作的同一 Helper 进程先做 W_OK 检查，不能由 Host 代查身份。
-      await (options?.accessFile ?? access)("/dev/uinput", fsConstants.W_OK);
-    } catch {
-      throw linuxPreflightError(LINUX_PREFLIGHT_ERRORS.UINPUT_DENIED);
-    }
-  }
-  try {
-    if (!xa11y?.App || typeof xa11y.App.list !== "function") throw new Error("missing App.list");
-    const apps = await xa11y.App.list();
-    if (!Array.isArray(apps)) throw new Error("invalid App.list result");
-  } catch {
-    throw linuxPreflightError(LINUX_PREFLIGHT_ERRORS.ATSPI_UNAVAILABLE);
-  }
-  try {
-    if (typeof xa11y?.inputSim !== "function") throw new Error("missing inputSim");
-    const simulator = await xa11y.inputSim();
-    if (
-      !simulator ||
-      (typeof simulator !== "object" && typeof simulator !== "function") ||
-      (simulator.dispose !== undefined && typeof simulator.dispose !== "function")
-    ) {
-      throw new Error("invalid inputSim result");
-    }
-    // xa11y 0.15 的 InputSim 随 JS wrapper 生命周期释放，没有公开 dispose；未来版本若提供
-    // 显式钩子则必须在 ready 前调用并等待完成，当前版本则在函数返回时丢弃唯一局部引用。
-    await simulator.dispose?.();
-  } catch {
-    // Bug 根因：延迟创建 inputSim 会让 Helper 先发布 ready，再在第一次 click/key 时才暴露
-    // 原生驱动或权限故障。启动门必须验证初始化和释放都成功，且不能产生输入副作用。
-    throw linuxPreflightError(LINUX_PREFLIGHT_ERRORS.INPUT_UNAVAILABLE);
-  }
 }
 
 function appIdentity(app) {

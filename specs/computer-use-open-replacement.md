@@ -141,7 +141,17 @@ Helper 注册 IPC listener
 
 - 三个平台必须从仓库内同一份 `helper-entry.js`、broker、producer 和驱动源码生成 Helper 资源，不得把私有 producer、预置的外部 Helper 二进制或仅开发机存在的绝对路径作为产品依赖。平台差异只允许位于受控的启动器、原生 xa11y/nut-js 包选择和系统权限适配层。
 - Windows 与 Linux 使用受完整性清单约束的 Node Helper runtime。清单必须覆盖入口、递归 JS 闭包、所选平台/架构的 `.node` 与运行所需旁文件；启动前逐项校验哈希、拒绝缺失、额外文件、符号链接、大小写碰撞和平台/架构不匹配。Linux 选择 `@crowecawcaw/xa11y-linux-{x64|arm64}-gnu`，并保持本项目既有 RHEL 8+/glibc 2.28 发布基线：release workflow 必须从锁定的 xa11y 源码 revision 在 manylinux*2_28 对应原生架构环境构建 N-API addon，stager 必须校验 ELF 架构与最高 `GLIBC*\*` 符号版本不高于 2.28；npm 上游预编译包或任意 override 不满足该契约时终止出包，不能生成“可安装但 Helper 必然无法加载”的产物。
-- Linux Helper 在发布 `transport_ready`/`ready` 和 Agent-facing credential tuple 前必须完成无输入副作用的能力预检：识别当前 X11 或 Wayland 会话，验证 AT-SPI `App.list()` 返回有效数组，并确认 xa11y `inputSim()` 可初始化后立即释放。Wayland 还必须由 **Helper 同一进程身份**验证 `/dev/uinput` 可写；不满足时返回稳定的 fail-closed 启动原因，不能等到首个 move/click/key/type 才失败。不得静默把用户加入 `input` group、安装扩大权限的 udev 规则或回退到绕过 broker 的输入路径；无显示环境、Wayland bridge、AT-SPI 或输入权限只拒绝本次启动，不能永久禁用 Linux 平台。
+- Linux Helper 在发布 `transport_ready`/`ready` 和 Agent-facing credential tuple 前先确认存在 X11 或 Wayland 图形会话，再按锁定版本 xa11y 的 `XA11Y_LINUX_INPUT_BACKEND` 确定输入后端。缺省、空值或 `auto` 使用会话检测，`x11` 要求有效的 `DISPLAY`，`wayland` 和 `uinput` 选择内核输入设备。未知值返回明确的启动错误。Helper 仅在实际选择 uinput 时用本进程身份验证 `/dev/uinput` 可写，随后通过 AT-SPI `App.list()` 和 xa11y `inputSim()` 验证能力，启动探测不发送键鼠事件。混合会话强制 X11 且无 uinput 权限时应通过，X11 会话强制 uinput 且设备不可写时应在 ready 前拒绝。启动失败只拒绝当次启动，沿用已有权限与 broker 边界。
+- Windows/Linux 常驻 Node Helper 由 Local Host 以独立 Node 参数启动。父进程的调试、标准输入执行等 `execArgv` 属于父进程。Helper 使用包内入口和已配置的 Electron/Node，可通过 IPC 握手并绑定 broker。回归覆盖父进程带调试或标准输入模式参数时的隔离，以及 Windows 打包产物实际启动、健康检查和退出。
+
+```text
+Local Host → fork Helper（独立 Node 参数）→ IPC 凭据握手
+  → Linux 检查图形会话和所选输入后端 → Helper 绑定 broker → ready → Host 校验 PID
+```
+
+2026-11-29 Windows x64 真机复测：用现有打包 Electron 和按当前源码生成的临时 Helper 资源，
+从带 `--input-type=module` 的宿主完成握手、PID 健康检查和退出。Linux 后端选择通过模拟回归验证。
+
 - macOS 产品资源中的 `LCode Computer Use.app` 必须由仓库内构建脚本生成，bundle 内执行同一份开放 Helper runtime，并包含仓库内 Swift 源码构建的非激活浮动 PiP presenter；固定 bundle id 继续作为 TCC 身份。`Info.plist`、入口、Node executable、presenter、JS 闭包及 `@crowecawcaw/xa11y-darwin-{x64|arm64}` 原生文件全部进入清单。仓库与 GitHub workflow 只产出可签名的未签名 bundle/package；使用者下载后在外部对嵌套 Mach-O 与 bundle 自行签名、公证。对要求签名的安装模式，现有安装器仍复核 TeamIdentifier、架构、Gatekeeper 与签名并 fail closed。
 - macOS 的 `CFBundleExecutable` 是 Node SEA Mach-O，不得是 shell wrapper。打包方必须显式提供 `LCODE_CUA_MAC_NODE_EXECUTABLE`、与构建 Node 相同的 `LCODE_CUA_MAC_NODE_VERSION` 和 `LCODE_CUA_MAC_NODE_SHA256`；stager 在注入 SEA 前校验常规文件、SHA-256 与目标 `lipo` 架构，任一缺失或不匹配即终止出包。SEA bootstrap 只负责校验 bundle 内 Info/runtime 文件集并加载 `Contents/Resources/runtime/helper-entry.js`；Node 主 executable、PiP presenter 与 `.node` 允许由外部签名流程在打包后改写，清单将其明确标记为 `signedMutablePaths`，已签名安装模式的运行时身份复核由现有 `codesign --deep --strict`、TeamIdentifier 和 Gatekeeper 安装门承担。`CFBundleShortVersionString` 必须跟随桌面应用版本，`CFBundleVersion` 必须由 `LCODE_CUA_HELPER_BUILD_ID`（缺省为同一份桌面 commit + build time 元数据）稳定派生为合法数字版本；不得复用独立 CUA 包版本，否则安装器可能把新发行包误判为同一 Helper 而保留旧产物。
 - `LCODE_CUA_HELPER_BUILD_ID` 的唯一构建消费者是 macOS Helper app stager/Info.plist；共享 `node_repl` 只是 broker client，不安装 Helper，也不得再把该值 define 进自己的 bundle 或要求产物包含它。Desktop main/host bundle 同样不持有这份版本状态。

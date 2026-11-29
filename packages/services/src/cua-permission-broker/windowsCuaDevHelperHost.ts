@@ -353,6 +353,8 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
       child = this.childProcess.fork(this.options.runtime.command, argv, {
         cwd: this.options.runtime.root,
         env: childEnv,
+        // fork 默认继承 Host 的 Node 参数。--inspect-brk 或 --input-type 会让独立 Helper 在握手前暂停或退出。
+        execArgv: [],
       });
     } catch (error) {
       const startupError = asError(error);
@@ -487,8 +489,6 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
             if (timer) clearTimeout(timer);
             const handle: CuaHelperHandle = {
               socketPath,
-              // Windows 走 named pipe，不参与 macOS 的冷启动 rendezvous（pipe 不是 fs 节点，
-              // 没有 rename 让渡语义）。Helper 直接 bind 这个 pipe 名，两者恒等。
               launchSocketPath: socketPath,
               pluginAuthority: this.authority,
               generation: 0,

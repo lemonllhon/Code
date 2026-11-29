@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { ForkOptions } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 
@@ -60,10 +61,10 @@ const runtime = {
 
 test("Node Helper host bootstraps credentials over exact child IPC only", async () => {
   const child = new FakeChild();
-  let forkCall: { command: string; argv: string[]; env: NodeJS.ProcessEnv | undefined } | undefined;
+  let forkCall: { command: string; argv: string[]; options: ForkOptions } | undefined;
   const childProcess: WindowsCuaChildProcessAdapter = {
     fork(command, argv, options) {
-      forkCall = { command, argv, env: options.env };
+      forkCall = { command, argv, options };
       queueMicrotask(() =>
         child.emit("message", {
           protocol: HELPER_CONTROL_PROTOCOL,
@@ -88,9 +89,10 @@ test("Node Helper host bootstraps credentials over exact child IPC only", async 
   assert.ok(forkCall);
   assert.equal(forkCall.argv.includes("--capability"), false);
   assert.equal(forkCall.argv.includes("--generation"), false);
-  assert.equal(forkCall.env?.LCODE_CUA_PLUGIN_AUTHORITY, undefined);
-  assert.equal(forkCall.env?.LCODE_CUA_PERMISSION_BROKER_CAPABILITY, undefined);
-  assert.equal(forkCall.env?.LCODE_CUA_PERMISSION_BROKER_GENERATION, undefined);
+  assert.deepEqual(forkCall.options.execArgv, []);
+  assert.equal(forkCall.options.env?.LCODE_CUA_PLUGIN_AUTHORITY, undefined);
+  assert.equal(forkCall.options.env?.LCODE_CUA_PERMISSION_BROKER_CAPABILITY, undefined);
+  assert.equal(forkCall.options.env?.LCODE_CUA_PERMISSION_BROKER_GENERATION, undefined);
   assert.deepEqual(child.sent[0], {
     protocol: HELPER_CONTROL_PROTOCOL,
     type: "bootstrap_credentials",

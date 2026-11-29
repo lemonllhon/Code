@@ -7,12 +7,12 @@ import { join } from "node:path";
 import test from "node:test";
 import { callBrokerMethod, mintBrokerSocketPath } from "./broker.js";
 import { findOfficialCuaFrameContentPair } from "./frame-contract.js";
+import { preflightLinuxHelperCapabilities } from "./linux-helper-preflight.js";
 import { encodeRgbPng } from "./png.js";
 import {
   createHelperBackend,
   createHelperBrokerServer,
   parseHelperArguments,
-  preflightLinuxHelperCapabilities,
   projectProducerResult,
   readHelperPermissionStatus,
   runHelperPermissionMode,
@@ -119,6 +119,37 @@ test("Linux capability preflight allows Wayland only after same-process uinput a
     },
   });
   assert.deepEqual(calls, ["access:/dev/uinput:2", "App.list", "inputSim", "dispose"]);
+});
+
+test("Linux preflight checks the configured input backend in a graphical session", async (t) => {
+  const mixed = { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" };
+  for (const [backend, env, expectedError] of [
+    ["X11", mixed, null],
+    ["x11", { WAYLAND_DISPLAY: "wayland-0" }, /requires DISPLAY/u],
+    ["wayland", { XDG_SESSION_TYPE: "x11", DISPLAY: ":0" }, /requires writable \/dev\/uinput/u],
+    ["uinput", { DISPLAY: ":0" }, /requires writable \/dev\/uinput/u],
+    ["unknown", mixed, /unknown XA11Y_LINUX_INPUT_BACKEND/u],
+  ]) {
+    await t.test(backend + (env.DISPLAY ? "" : " without DISPLAY"), async () => {
+      const calls = [];
+      const start = preflightLinuxHelperCapabilities({
+        platform: "linux",
+        env: { ...env, XA11Y_LINUX_INPUT_BACKEND: backend },
+        xa11y: linuxXa11y(calls),
+        async accessFile() {
+          calls.push("uinput");
+          throw new Error("EACCES");
+        },
+      });
+      if (expectedError) {
+        await assert.rejects(start, expectedError);
+        assert.deepEqual(calls, /^(wayland|uinput)$/u.test(backend) ? ["uinput"] : []);
+      } else {
+        await start;
+        assert.deepEqual(calls, ["App.list", "inputSim", "dispose"]);
+      }
+    });
+  }
 });
 
 test("Linux capability preflight rejects a headless session with a stable reason", async () => {
