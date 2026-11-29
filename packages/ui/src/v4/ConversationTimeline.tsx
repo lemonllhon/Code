@@ -1559,11 +1559,8 @@ function ConversationTimelineImpl({
     };
   });
 
-  // 底部锚定：内容变化（新行 / 流式 delta / 动态测高修正 → totalSize 变化）时，
-  // 跟随中贴底，解除跟随保持阅读位置。useLayoutEffect 在绘制前完成贴底，避免闪动。
-  // terminal 会同时迁移 live tail、自动折叠历史并
-  // 触发 virtualizer 多阶段测高；这些 scrollTop 回退属于布局，必须保持 following。
-  // 若同帧有用户向上滚动，capture handler 会先登记 awayFromBottom，本 effect 必须让位。
+  // 新行、终态折叠和虚拟窗口换入长回答都可能先增高 DOM，再更新测量总高。
+  // 跟随尾部时在本次绘制前贴底。同帧的向上滚动由 capture handler 登记，用户阅读位置优先。
   useLayoutEffect(() => {
     const element = scrollRef.current;
     markLayoutScrollGuard();
@@ -1592,6 +1589,7 @@ function ConversationTimelineImpl({
     markLayoutScrollGuard,
     commitFollowing,
     headerSlotHeight,
+    mountedRowsKey,
     pendingGuideKey,
     rowCount,
     rows,

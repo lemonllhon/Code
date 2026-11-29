@@ -768,25 +768,22 @@ export function SessionPane({
     enabled: shareSelectionPanelVisible,
     onDismiss: dismissShareSelectionPanel,
   });
-  const shareRenderUnits = useMemo(
-    () => buildConversationTurnRenderUnits(snapshot?.rows.window ?? []),
-    [snapshot?.rows.window],
-  );
-  const shareItems = useMemo(
-    () =>
-      buildConversationTurnNavigatorItems(shareRenderUnits, {
-        assistantEmptyPreview: intl.formatMessage({
-          id: "chat.turnNavigator.emptyAssistant",
-        }),
-        assistantRunningPreview: intl.formatMessage({
-          id: "chat.turnNavigator.runningAssistant",
-        }),
-        userFallbackPreview: intl.formatMessage({
-          id: "chat.turnNavigator.userFallback",
-        }),
+  // 普通阅读已有时间线投影。分享面板未启用时重复整理整窗工具和回答，会阻塞长会话首帧。
+  const shareRows = shareActive ? snapshot?.rows.window : undefined;
+  const shareItems = useMemo(() => {
+    if (!shareRows) return [];
+    return buildConversationTurnNavigatorItems(buildConversationTurnRenderUnits(shareRows), {
+      assistantEmptyPreview: intl.formatMessage({
+        id: "chat.turnNavigator.emptyAssistant",
       }),
-    [intl, shareRenderUnits],
-  );
+      assistantRunningPreview: intl.formatMessage({
+        id: "chat.turnNavigator.runningAssistant",
+      }),
+      userFallbackPreview: intl.formatMessage({
+        id: "chat.turnNavigator.userFallback",
+      }),
+    });
+  }, [intl, shareRows]);
   const eligibleShareItems = useMemo(
     () => shareItems.filter((item) => !item.isRunning),
     [shareItems],
@@ -795,17 +792,17 @@ export function SessionPane({
     () => new Set(eligibleShareItems.map((item) => item.rowId)),
     [eligibleShareItems],
   );
+  const eligibleShareTurns = useMemo(() => {
+    if (!shareRows) return [];
+    const turnsByRowId = new Map(shareRows.map((row) => [row.rowId, row.productTurnId]));
+    return eligibleShareItems.flatMap(({ rowId }) => {
+      const productTurnId = turnsByRowId.get(rowId);
+      return productTurnId ? [{ rowId, productTurnId }] : [];
+    });
+  }, [eligibleShareItems, shareRows]);
   useEffect(() => {
-    if (!sessionId || !shareActive) return;
-    const rowsById = new Map((snapshot?.rows.window ?? []).map((row) => [row.rowId, row]));
-    syncAvailableTurns(
-      sessionId,
-      eligibleShareItems.flatMap((item) => {
-        const productTurnId = rowsById.get(item.rowId)?.productTurnId;
-        return productTurnId ? [{ rowId: item.rowId, productTurnId }] : [];
-      }),
-    );
-  }, [eligibleShareItems, sessionId, shareActive, snapshot?.rows.window, syncAvailableTurns]);
+    if (sessionId && shareActive) syncAvailableTurns(sessionId, eligibleShareTurns);
+  }, [eligibleShareTurns, sessionId, shareActive, syncAvailableTurns]);
   const selectedShareRowIds = useMemo(
     () =>
       new Set(
@@ -872,16 +869,10 @@ export function SessionPane({
       workspacePath,
     ],
   );
-  const eligibleShareProductTurnIds = useMemo(() => {
-    const rowsById = new Map((snapshot?.rows.window ?? []).map((row) => [row.rowId, row]));
-    const seen = new Set<string>();
-    return eligibleShareItems.flatMap((item) => {
-      const productTurnId = rowsById.get(item.rowId)?.productTurnId;
-      if (!productTurnId || seen.has(productTurnId)) return [];
-      seen.add(productTurnId);
-      return [productTurnId];
-    });
-  }, [eligibleShareItems, snapshot?.rows.window]);
+  const eligibleShareProductTurnCount = useMemo(
+    () => new Set(eligibleShareTurns.map((turn) => turn.productTurnId)).size,
+    [eligibleShareTurns],
+  );
   const sharePreflightCacheRef = useRef(new Map<string, ConversationShareTurnPreflightResult>());
   // 传输类失败会被按 turn 缓存成阻断项，仅靠选择变化无法再次触发 RPC；
   // 重试 token 变化时清缓存并重新发起，避免一次网络抖动把用户卡死在选择阶段。
@@ -5748,7 +5739,7 @@ export function SessionPane({
     ) : (
       <ConversationShareConfirmationDock
         selectedCount={selectedShareProductTurnIds.length}
-        totalCount={eligibleShareProductTurnIds.length}
+        totalCount={eligibleShareProductTurnCount}
         title={shareTitle}
         accessMode={shareDraft?.accessMode ?? DEFAULT_CONVERSATION_SHARE_ACCESS_MODE}
         progressLabel={intl.formatMessage({

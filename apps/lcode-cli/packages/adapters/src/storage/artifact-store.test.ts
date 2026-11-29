@@ -1,10 +1,54 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { SessionId, ToolCallId } from "@lcode/contracts";
 import { createNodeToolArtifactStore, NodeToolArtifactStore } from "./index.js";
+import { createScopedArtifactLookup } from "./scoped-artifact-directory.js";
+
+test("concurrent cold lookups enumerate each directory once, including legacy file names", async (t) => {
+  const id = "tool-result-00000000-0000-0000-0000-000000000001";
+  const list = t.mock.fn(async (directory: string) => [
+    `${directory}-${id}.json`,
+    "legacy-name.json",
+  ]);
+  const lookup = createScopedArtifactLookup(list);
+  assert.deepEqual(
+    await Promise.all([lookup("first", id), lookup("first", "legacy"), lookup("second", id)]),
+    [`first-${id}.json`, "legacy-name.json", `second-${id}.json`],
+  );
+  assert.equal(list.mock.callCount(), 2);
+});
+
+test("a history read scope resolves concurrent files and discovers external additions and renames", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "lcode-history-artifacts-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new NodeToolArtifactStore({
+    rootDir: root,
+    imageCacheRootDir: root,
+    videoCacheRootDir: root,
+  });
+  const request = {
+    sessionId: "session" as SessionId,
+    toolCallId: "call" as ToolCallId,
+    toolName: "test",
+  };
+  const first = await store.writeToolResultArtifact({ ...request, content: "first" });
+  const second = await store.writeToolResultArtifact({ ...request, content: "second" });
+  const read = store.createScopedTextReader();
+  assert.deepEqual(await Promise.all([read({ uri: first.uri }), read({ uri: second.uri })]), [
+    "first",
+    "second",
+  ]);
+  const third = await store.writeToolResultArtifact({ ...request, content: "third" });
+  assert.equal(await read({ uri: third.uri }), "third");
+  await rename(first.path!, join(root, "session", `renamed-${first.id}.json`));
+  assert.equal(
+    await read({ uri: first.uri.replace("lcode-artifact://", "zcode-artifact://") }),
+    "first",
+  );
+});
 
 test("artifact codecs preserve binary/text serialization and media singleflight ownership", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "lcode-artifact-"));

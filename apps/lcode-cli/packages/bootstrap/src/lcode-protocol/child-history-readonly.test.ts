@@ -135,12 +135,17 @@ test("cold history overlaps immutable artifact reads with configuration and reus
 });
 
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
-  test(`cold child rows query through ${clientMode} never activates a runtime`, async () => {
+  test(`cold child rows query through ${clientMode} reads each transcript once without activating a runtime`, async (t) => {
     const f = childHistoryFixture();
+    const messageReads = t.mock.method(f.store, "messages");
     const gateway = createConversationV4Gateway(f.context);
     try {
       const result = await gateway.rowsRange({ sessionId: f.sessionId, limit: 20, clientMode });
       assert.ok(JSON.stringify(result).includes("saved child reply"));
+      assert.deepEqual(
+        messageReads.mock.calls.map((call) => call.arguments[0].sessionID),
+        [f.sessionId],
+      );
       assert.equal(f.context.sessions.size, 0);
       assert.equal(f.appCreations(), 0);
     } finally {

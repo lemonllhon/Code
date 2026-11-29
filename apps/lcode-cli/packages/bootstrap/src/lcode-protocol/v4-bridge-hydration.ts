@@ -272,9 +272,11 @@ export function createV4HydrationHost(
           : await listSessionSubagents(
               context,
               { sessionId, endedLimit: 1 },
+              // 冷订阅未传入 persistedMessages 时，复用上面已解码的完整记录，
+              // 否则校验子任务会第二次读全量正文。选区辅助对话仍须排除父消息。
               reader.stored?.taskType === "selection_side_chat"
                 ? projectionMessages
-                : persistedMessages,
+                : source.persistedMessages,
             );
       return {
         events: merged.events,

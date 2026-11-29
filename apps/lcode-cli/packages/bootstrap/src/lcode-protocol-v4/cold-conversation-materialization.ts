@@ -16,6 +16,7 @@ import {
 interface ConversationMaterializationSource {
   goalVerificationEntries: HydratedGoalVerificationEntry[];
   memoryEvents: SessionEvent[];
+  persistedMessages: MessageWithParts[];
   messages: MessageWithParts[];
   /** shared_context 正文仍是 provider-only；这里只下发脱敏的 handover metadata。 */
   sharedContextImport?: ConversationSnapshot["sharedContextImport"];
@@ -58,6 +59,7 @@ export async function loadPersistedConversationMaterialization(input: {
     return {
       goalVerificationEntries: [],
       memoryEvents: [...input.memoryEvents],
+      persistedMessages: [],
       messages: [],
     };
   }
@@ -109,6 +111,7 @@ export async function loadPersistedConversationMaterialization(input: {
     memoryEvents: input.workspaceEventsFromEntries?.(entries, input.memoryEvents) ?? [
       ...input.memoryEvents,
     ],
+    persistedMessages: allMessages,
     messages,
     ...(sharedContextImport ? { sharedContextImport } : {}),
     target,

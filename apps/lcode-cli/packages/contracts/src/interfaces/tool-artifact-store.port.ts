@@ -106,6 +106,8 @@ export type MediaAttachmentPathResult =
   | { status: "unsupported" };
 
 export interface ToolArtifactStorePort {
+  /** Batch immutable text reads; the index lives only for this reader's lifetime. */
+  createScopedTextReader?(): (request: ToolArtifactReadRequest) => Promise<string>;
   beginPromptAttachment?(sessionId: SessionId, mime: string): Promise<PromptAttachmentStage>;
   writePromptAttachment?(input: {
     sessionId: SessionId;
