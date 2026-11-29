@@ -18,6 +18,18 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v5.1.4 纯版本发行（2026-11-29）
+
+- 根 `package.json` 的桌面版本由 `5.1.3` 更新为 `5.1.4`（用户指定版本）。发行提交前的基线 `v5.1.3..HEAD` 无新增提交，HEAD 仍为 `641e8a53ad5c964d233208726aab5c24c63e7a82`，本版只做版本与库存摘要更新，不把并行工作区改动纳入发行提交。
+- 本版范围内没有触及发布输入：`package.json`、`third-party/inventory.json`、`THIRD-PARTY-NOTICES.md` 与 `worker-source.ts` 在 `v5.1.3..HEAD` 均无变化。OAuth Worker 产物仍是 HEAD 的 `b40b3bf8ade7e3760cf3c546f5e37b1499ce1377` blob，内嵌产物 3000717 字节、源文件 3038596 字节，库存记录 SHA-256 仍为 `0cac5a79135ef824231579d71389347274ca04f74fad5545b564259c576a8f17`。在 HEAD 干净工作树连续两次 `node scripts/build-auth-plugin-worker.mjs` 重建均得到同一 blob `b40b3bf8…`，工作树保持干净，本版无需单独提交 Worker。
+- 基线 `verify-release-inputs --source=HEAD` 为 `3126 inputs verified; 19 recorded material gaps retained`。版本升级后重生成库存：根 manifest 摘要由 `6ae859db5e7315173665cde4de47bc6eb197a2b964c83d4107d201fca1155122` 变为 `f495c927df8045b8536e802a579a2a3da9f01f66d029ef4dcd5737b191a4b4e7`，Worker 条目与 SHA-256 `0cac5a79…` 保持不变，输入数仍为 3126；`THIRD-PARTY-NOTICES.md` 未变化（1205 包版本／46 复制组件／18 原生归档，2043447 字节）。重生成后 `--source=index` 核验为 `3126 inputs verified; 19 recorded material gaps retained`。
+- 基线新鲜度脚本默认取数通过：`L-GO` 相对 `origin/main` 为 `ahead 10 / behind 0`（阈值 50）。cfworker-remote 远端 `refs/heads/main` 的初始探测遇到 `Failed to connect to github.com:443 after 21098 ms: Could not connect to server`；该远端为 GitHub 侧推送目标，推送前另行重试。本版未要求分支推送，`origin/main`（git.lemon.vin）不参与本版验收，不据此声称本版分支已推送。
+- 提交内验证：主工作树 `pnpm lint` 0 warning/0 error（根 5053 文件，嵌套 CLI 各工作区亦为 0）；`pnpm architecture:check --changed` 0 violation（managed modules 6/24、legacy production file limits 440、baseline 0、new 0）；`pnpm fmt:check` 5897 文件格式正确；`pnpm typecheck`（8 GiB 堆）27 个任务全部成功；`pnpm test:release`（8 GiB 堆）通过，222 项中 219 项通过、3 项跳过、0 项失败；`pnpm verify:pre-push`（8 GiB 堆）通过（含 HEAD 发行输入核验 `3126 inputs verified; 19 recorded material gaps retained`、7 项前置测试 7/7 通过、Lint 0 warning/0 error 与架构 0 violation）。HEAD 干净工作树重生成库存后 `node scripts/licenses.mjs check` 通过（1714 个实装包、构建依赖复核 26 项；19 项材料缺口仅作记录）、`licenses.mjs notices` 为 1205 包版本／46 复制组件／18 原生归档（2043447 字节）；发行相关文件 `oxfmt --check` 通过（package.json、inventory，spec 亦在检查命令中）。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核，并按 tag 解引用后的提交对象核验库存哈希；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- 新建附注 tag `v5.1.4`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送，该顺序不替代分支推送。
+- cfworker-remote 以 `LCODE_ENV=production` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库推送使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v5.1.3 Computer Use Helper 与长会话冷启动修复发行（2026-11-29）
 
 - 根 `package.json` 的桌面版本由 `5.1.2` 更新为 `5.1.3`（用户指定版本）。发行提交前的基线 `v5.1.2..HEAD` 包含 5 个提交、27 个文件（`+640/-164`）：`93fbce73` 与 `dab65c19` 修复 macOS Helper 重签名后的启动与图标，`620b49b9` 降低长会话冷打开的延迟与峰值内存，`c6845bd7` 合并该优化，`218f765d` 对齐 Linux 预检并隔离 Helper 启动参数。上述提交内容不在本版发行提交中重复引入。
