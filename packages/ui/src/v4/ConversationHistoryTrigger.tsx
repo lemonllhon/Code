@@ -1,6 +1,8 @@
 import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button.js";
 import { CollapsibleTrigger } from "@/components/ui/collapsible.js";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { conversationWorkOverview } from "./conversationWorkOverview.js";
@@ -14,7 +16,6 @@ export function ConversationHistoryTrigger({
   testId,
   shared,
   momentPicker,
-  showDiagnosticDetails = open,
 }: {
   label: string;
   overview: ReturnType<typeof conversationWorkOverview>;
@@ -24,7 +25,6 @@ export function ConversationHistoryTrigger({
   testId?: string;
   shared?: boolean;
   momentPicker?: ReactNode;
-  showDiagnosticDetails?: boolean;
 }) {
   const { intl } = useLCodeIntl();
   const actionId =
@@ -49,7 +49,6 @@ export function ConversationHistoryTrigger({
     : overview?.failureInputRejected
       ? "chat.history.earlierToolInputRejected"
       : "chat.history.earlierToolFailed";
-  // 诊断独立于当前操作；同一按钮负责悬停、聚焦和触屏展开，流式更新不改变行高。
   const details = (exit || failure) && (
     <>
       {exit && <span>{exit}</span>}
@@ -57,62 +56,78 @@ export function ConversationHistoryTrigger({
     </>
   );
   return (
-    <div className="flex w-full flex-col items-start gap-1 border-b border-border/50 pb-2">
-      <div className="flex w-full min-w-0 items-center gap-2">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <CollapsibleTrigger asChild>
-              <button
-                type="button"
-                data-testid={testId}
-                data-conversation-share-history-trigger={shared || undefined}
-                data-history-open={String(open)}
-                className="group/history-message flex min-w-0 flex-1 items-baseline gap-2 text-start text-ui-base text-foreground-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-              >
-                <span className="shrink-0">{label}</span>
-                {overview && !hideToolAction && (
-                  <span className="min-w-0 truncate">
-                    {currentFailed
-                      ? overview.action
-                      : intl.formatMessage({ id: actionId }, { name: overview.action })}
-                  </span>
-                )}
-                {details && (
-                  <>
-                    <TriangleAlertIcon
-                      aria-hidden
-                      className="size-3.5 shrink-0 self-center text-[var(--color-warning)]"
-                    />
-                    <span className="sr-only">
-                      {intl.formatMessage({ id: "chat.history.hasWarning" })}
-                    </span>
-                  </>
-                )}
-                <ChevronRightIcon
-                  aria-hidden
-                  className={`ms-auto size-4 shrink-0 self-center text-foreground-subtlest opacity-70 transition-transform ${open ? "rotate-90" : ""}`}
-                />
-              </button>
-            </CollapsibleTrigger>
-          </TooltipTrigger>
-          {details && !showDiagnosticDetails && (
-            <TooltipContent
-              side="bottom"
-              align="start"
-              sideOffset={4}
-              className="flex-col items-start gap-0.5"
-            >
-              {details}
-            </TooltipContent>
-          )}
-        </Tooltip>
-        {momentPicker}
+    <div className="flex w-full min-w-0 items-center gap-2 border-b border-border/50 pb-2">
+      <div className="relative flex min-w-0 flex-1 items-center gap-1 pe-5">
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            data-testid={testId}
+            data-conversation-share-history-trigger={shared || undefined}
+            data-history-open={String(open)}
+            className="group/history-message flex min-w-0 items-baseline gap-2 text-start text-ui-base text-foreground-subtle after:absolute after:inset-0 after:rounded-sm focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-input-border-focused"
+          >
+            <span className="shrink-0">{label}</span>
+            {overview && !hideToolAction && (
+              <span className="min-w-0 truncate">
+                {currentFailed
+                  ? overview.action
+                  : intl.formatMessage({ id: actionId }, { name: overview.action })}
+              </span>
+            )}
+            <ChevronRightIcon
+              aria-hidden
+              className={`absolute end-0 top-1/2 size-4 -translate-y-1/2 text-foreground-subtlest opacity-70 transition-transform ${open ? "rotate-90" : ""}`}
+            />
+          </button>
+        </CollapsibleTrigger>
+        {details && (
+          <HistoryWarning label={intl.formatMessage({ id: "chat.history.hasWarning" })}>
+            {details}
+          </HistoryWarning>
+        )}
       </div>
-      {details && showDiagnosticDetails && (
-        <div className="flex max-w-full flex-col text-ui-sm text-foreground-subtle [overflow-wrap:anywhere]">
-          {details}
-        </div>
-      )}
+      {momentPicker}
     </div>
+  );
+}
+
+function HistoryWarning({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  // 感叹号单独接收交互，点按详情与折叠工作记录互不影响。
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tooltip open={open ? false : undefined}>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={label}
+              className="relative z-10"
+            >
+              <TriangleAlertIcon aria-hidden className="size-3.5 text-warning" />
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          className="flex-col items-start gap-0.5"
+        >
+          {children}
+        </TooltipContent>
+      </Tooltip>
+      <PopoverContent
+        aria-label={label}
+        side="bottom"
+        align="start"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        className="w-fit max-w-[min(20rem,var(--radix-popover-content-available-width))] gap-0.5 text-ui-sm [overflow-wrap:anywhere]"
+      >
+        {children}
+      </PopoverContent>
+    </Popover>
   );
 }

@@ -512,13 +512,11 @@ function AssistantHistoryStatus({
   open,
   hideToolAction,
   momentPicker,
-  reviewing,
 }: {
   segment: ConversationTurnWorkSegment;
   open: boolean;
   hideToolAction?: boolean;
   momentPicker: ReactNode;
-  reviewing: boolean;
 }) {
   const { intl, locale } = useLCodeIntl();
   const durationLabel = formatConversationWorkDuration(
@@ -542,7 +540,6 @@ function AssistantHistoryStatus({
       overview={segment.overview}
       hideToolAction={hideToolAction}
       momentPicker={momentPicker}
-      showDiagnosticDetails={open && !reviewing}
       running={segment.workStatus?.state === "running"}
       testId={testId(TID_CHAT_ASSISTANT_HISTORY_TRIGGER, segment.key)}
     />
@@ -640,7 +637,6 @@ function ConversationWorkSegmentFlow({
         segment={segment}
         open={open}
         hideToolAction={showLiveProcess}
-        reviewing={reviewing}
         momentPicker={
           reading &&
           !attention && (

@@ -29,8 +29,8 @@ async function startHistoricalWorkFixture(t) {
           payload,
         });
       },
-      async openPage() {
-        const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      async openPage(options = { viewport: { width: 1280, height: 800 } }) {
+        const page = await browser.newPage(options);
         await page.addInitScript((snapshot) => {
           window.__initialProjectedSnapshot = snapshot;
         }, projection.getSnapshot());
@@ -107,6 +107,8 @@ test(
         await history.getByText(/Verify assets/).waitFor({ timeout: 60_000 });
         await history.hover();
         const hint = page.getByRole("tooltip");
+        assert.equal(await hint.count(), 0);
+        await page.getByRole("button", { name: "工作记录有异常详情", exact: true }).first().hover();
         await hint.waitFor();
         const diagnostic = await hint.innerText();
         if (copyCode === 3) assert.doesNotMatch(diagnostic, /robocopy/i);
@@ -172,7 +174,7 @@ test(
       await history
         .getByText(/Inspect current release and workspace state/)
         .waitFor({ timeout: 60_000 });
-      await history.hover();
+      await page.getByRole("button", { name: "工作记录有异常详情", exact: true }).first().hover();
       const hint = page.getByRole("tooltip");
       await hint.waitFor();
       const diagnostic = await hint.innerText();
@@ -183,6 +185,21 @@ test(
         /此前步骤「Inspect current release and workspace state」中，release-state 返回退出码 1/,
       );
       await page.close();
+
+      const touch = await openPage({ viewport: { width: 390, height: 800 }, hasTouch: true });
+      const warning = touch
+        .getByRole("button", { name: "工作记录有异常详情", exact: true })
+        .first();
+      await warning.tap({ timeout: 60_000 });
+      const details = touch.getByRole("dialog", { name: "工作记录有异常详情" });
+      await details.getByText(/release-state 返回退出码 1/).waitFor();
+      assert.equal(
+        await touch.locator("button[data-history-open]").first().getAttribute("data-history-open"),
+        "false",
+      );
+      await warning.tap();
+      await details.waitFor({ state: "hidden" });
+      await touch.close();
     });
   },
 );

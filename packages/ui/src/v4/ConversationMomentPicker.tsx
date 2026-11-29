@@ -101,7 +101,13 @@ export function ConversationMomentPicker({
           </Button>
         </DropdownMenuTrigger>
         {open && (
-          <DropdownMenuContent align="end" aria-label={label}>
+          <DropdownMenuContent
+            align="end"
+            sideOffset={4}
+            collisionPadding={8}
+            aria-label={label}
+            className="h-64 w-88 min-w-0 overscroll-contain [scrollbar-gutter:stable]"
+          >
             {moments.length > limit && (
               <DropdownMenuItem
                 onSelect={(event) => {
@@ -129,13 +135,14 @@ export function ConversationMomentPicker({
                   key={moment.id}
                   value={moment.id}
                   textValue={conversationMomentTitle(moment, office)}
+                  className="items-start text-ui-sm leading-snug"
                 >
-                  {moment.time && (
-                    <span className="shrink-0 tabular-nums text-foreground-subtle">
-                      {moment.time} ·
+                  <div className="grid min-w-0 flex-1 grid-cols-[8ch_minmax(0,1fr)] items-baseline gap-2">
+                    <span className="whitespace-nowrap text-foreground-subtle tabular-nums">
+                      {moment.time}
                     </span>
-                  )}
-                  <span className="min-w-0">{conversationMomentTitle(moment, office)}</span>
+                    <span>{conversationMomentTitle(moment, office)}</span>
+                  </div>
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>

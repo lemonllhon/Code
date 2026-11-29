@@ -201,7 +201,7 @@ test(
 
 test(
   "long work collapses into traceable phases and leaves the final reply visible",
-  { timeout: 120000 },
+  { timeout: 180000 },
   async (t) => {
     const { browser, port } = await startWorkflowProgressBrowser(t);
     const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
@@ -209,8 +209,11 @@ test(
       "http://127.0.0.1:" +
         port +
         "/test/fixtures/conversation-send.html?owner-recovery&reading-work",
+      { waitUntil: "commit" },
     );
-    await page.getByText("Release verification finished.", { exact: true }).waitFor();
+    await page.getByText("Release verification finished.", { exact: true }).waitFor({
+      timeout: 60_000,
+    });
     const history = page.locator("button[data-history-open]").first();
     assert.equal(await history.getAttribute("data-history-open"), "false");
     const historyBox = await history.boundingBox();
@@ -238,31 +241,32 @@ test(
       "http://127.0.0.1:" +
         port +
         "/test/fixtures/conversation-send.html?owner-recovery&reading-work&reading-live",
+      { waitUntil: "commit" },
     );
-    const live = page.locator("button[data-history-open]").first();
     const workStatus = page.getByTestId("conversation-live-work-status");
     await workStatus
       .getByText(/node scripts\/verify-release\.mjs --tag/)
-      .waitFor({ timeout: 5000 });
+      .waitFor({ timeout: 60_000 });
     assert.match(await workStatus.innerText(), /终端/);
     assert.match(await workStatus.innerText(), /正在执行/);
     assert.equal(await page.getByTestId("chat-loading").count(), 0);
-    assert.doesNotMatch(await live.innerText(), /Read back tag/);
+    assert.doesNotMatch(await history.innerText(), /Read back tag/);
     assert.doesNotMatch(await workStatus.innerText(), /Read back tag/);
-    assert.doesNotMatch(await live.innerText(), /Main worktree regression|退出码/);
-    await live.hover();
+    assert.doesNotMatch(await history.innerText(), /Main worktree regression|退出码/);
+    const warning = page.getByRole("button", { name: "工作记录有异常详情", exact: true }).first();
+    await warning.hover();
     const hint = page.getByRole("tooltip");
     await hint.waitFor();
     assert.match(await hint.innerText(), exitDetail);
     await page.keyboard.press("Escape");
     await hint.waitFor({ state: "detached" });
     await page.mouse.move(0, 0);
-    await live.focus();
+    await warning.focus();
     await hint.waitFor();
     await page.keyboard.press("Escape");
     await page.getByText("Checking the baseline before the release.", { exact: true }).waitFor();
-    assert.equal(await live.getAttribute("data-history-open"), "false");
-    await live.click();
+    assert.equal(await history.getAttribute("data-history-open"), "false");
+    await history.click();
     await page.getByRole("button", { name: "Verify release baseline", exact: true }).click();
     await page.evaluate(() => window.__advanceReadingWork());
     const mirrorCommand = /node scripts\/verify-release\.mjs --mirror/;
@@ -271,17 +275,19 @@ test(
     await page.getByRole("button", { name: "Verify published tag", exact: true }).click();
     await page.getByText(mirrorCommand).filter({ visible: true }).waitFor();
     assert.equal(await workStatus.count(), 0);
-    assert.equal(await live.getAttribute("data-history-open"), "true");
+    assert.equal(await history.getAttribute("data-history-open"), "true");
     assert.equal(
       await page
         .getByRole("button", { name: "Verify release baseline", exact: true })
         .getAttribute("aria-expanded"),
       "true",
     );
-    await page
-      .getByText(/此前操作「Main worktree regression」执行失败/)
-      .first()
-      .waitFor();
+    const failure = /此前操作「Main worktree regression」执行失败/;
+    assert.equal(await page.getByText(failure).count(), 0);
+    await warning.hover();
+    await hint.waitFor();
+    assert.match(await hint.innerText(), failure);
+    await page.keyboard.press("Escape");
     await page.evaluate(() => window.__finishReadingWork());
     await page.getByText("Live verification finished.", { exact: true }).waitFor();
     await workStatus.waitFor({ state: "detached" });
@@ -358,26 +364,16 @@ test(
   },
 );
 
-test(
-  "touch reveals historical diagnostics while sidebar rows omit stored excerpts",
-  { timeout: 120000 },
-  async (t) => {
-    const { browser, port } = await startWorkflowProgressBrowser(t);
-    const page = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true });
-    await page.goto(
-      `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery&reading-work`,
-    );
-    const history = page.locator("button[data-history-open]").first();
-    await history.tap();
-    await page.getByText(exitDetail).first().waitFor();
-    await history.tap();
-    assert.equal(await page.getByText(exitDetail).count(), 0);
-    await page.goto(`http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?sidebar`);
-    await page.getByTestId("sidebar-row-grouped").waitFor();
-    await page.getByTestId("sidebar-row-default").waitFor();
-    assert.equal(await page.getByText(/Legacy body from the sidebar fixture/).count(), 0);
-  },
-);
+test("sidebar rows omit stored excerpts", { timeout: 120000 }, async (t) => {
+  const { browser, port } = await startWorkflowProgressBrowser(t);
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true });
+  await page.goto(`http://127.0.0.1:${port}/test/fixtures/worktree-ui.html?sidebar`, {
+    waitUntil: "commit",
+  });
+  await page.getByTestId("sidebar-row-grouped").waitFor();
+  await page.getByTestId("sidebar-row-default").waitFor();
+  assert.equal(await page.getByText(/Legacy body from the sidebar fixture/).count(), 0);
+});
 
 test(
   "a historical edit deferred for directory rules explains the skipped attempt",
