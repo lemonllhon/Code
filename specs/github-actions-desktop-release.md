@@ -18,7 +18,17 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
-分支继续开发后，使用 `pnpm verify:release-state --tag-only --tag=vX.Y.Z` 回查历史版本。核对器先固定本地附注 tag 对象和解引用后的提交，再从该提交读取版本和发布输入，最后复查 tag 对象是否变化。准备本次发布时使用默认的 HEAD 核对。历史模式同样要求 tag 与提交内版本匹配，且可用 `--version=X.Y.Z` 指定期望版本。
+### v5.1.6 纯版本发行（2026-11-29）
+
+- 根 `package.json` 的桌面版本由 `5.1.4` 更新为 `5.1.6`（用户指定版本，未请求 v5.1.5）。发行提交前的基线 `v5.1.4..HEAD` 含 2 个提交、26 个文件（`+647/-161`）：`f222a972` 区分复制完成与 Git 输入错误，`7beb1fbd` 适配 macOS 控制权限面板到 App Picker。上述提交内容不在本版发行提交中重复引入。本版只做版本、库存摘要、重生成 Worker 与 spec 更新，不把并行工作区改动纳入发行提交。
+- 本版范围内 `package.json`、`third-party/inventory.json`、`THIRD-PARTY-NOTICES.md` 与 `worker-source.ts` 在 `v5.1.4..HEAD` 均无变化。OAuth Worker 产物在 HEAD 仍为 `b40b3bf8ade7e3760cf3c546f5e37b1499ce1377` blob；Vendor manifest 仍是 magpie-community/plugins @ `5d5d86e2251169e0f5c0fd7a884957ac2dbe184a`（18 个包），`worker.mjs`、patch 与构建脚本均未变。HEAD 干净工作树连续两次 `node scripts/build-auth-plugin-worker.mjs` 均得到同一 blob `06e6645750924c5f034f8eb465f742da3e30f8ef`（内嵌产物 3000717 字节、源文件 3038251 字节，文件 SHA-256 `c346c70c4a9abdb346d37b6e8cd6fda053b66d57770114947646ca89ec7d29a4`），与 HEAD 产物不同。差异是确定性的构建工具链 minify 标识符重写：内嵌负载长度一致、sha256 引用数量不变（0 条），Vendor 参考文件未变；按生成产物应重建、勿手改的规则，本版提交重生成 Worker，并由库存生成器同步其哈希。
+- 基线 `verify-release-inputs --source=HEAD` 为 `3126 inputs verified; 19 recorded material gaps retained`。版本升级并重建 Worker 后重生成库存：根 manifest 摘要由 `f495c927df8045b8536e802a579a2a3da9f01f66d029ef4dcd5737b191a4b4e7` 变为 `e6ec2e7fab0983cdebdced3ab98543aa5554de340541a3828e3bfe438252824d`，Worker 条目由 `0cac5a79135ef824231579d71389347274ca04f74fad5545b564259c576a8f17` 变为 `c346c70c4a9abdb346d37b6e8cd6fda053b66d57770114947646ca89ec7d29a4`，输入数仍为 3126；`THIRD-PARTY-NOTICES.md` 未变化（1205 包版本／46 复制组件／18 原生归档，2043447 字节）。重生成后 `--source=index` 核验为 `3126 inputs verified; 19 recorded material gaps retained`。
+- 基线新鲜度脚本默认取数失败：`git fetch origin --prune` 与独立 `ls-remote origin` 均报 `Connection closed by 101.20.236.76 port 24`；改用 `--no-fetch` 基线为 `L-GO` 相对 `origin/main` 为 `ahead 13 / behind 0`（阈值 50）。用户后续明确授权将 `L-GO` 推送至 `origin/main`（git.lemon.vin），本版按 tag、cfworker、分支三路推送，并在远端逐项核对实际对象。
+- 提交内验证：`pnpm lint` 0 warning/0 error（根 5055 文件，CLI 14 个任务全部成功）；`pnpm architecture:check --changed` 0 violation（managed modules 6/24、legacy production file limits 440、baseline 0、new 0）；`pnpm fmt:check` 5900 文件格式正确；`pnpm typecheck`（8 GiB 堆）27 个任务全部成功；`pnpm test:release`（8 GiB 堆）通过，222 项中 219 项通过、3 项跳过、0 项失败；`pnpm verify:pre-push`（8 GiB 堆）通过（含 HEAD 发行输入核验 `3126 inputs verified; 19 recorded material gaps retained`、7 项前置测试 7/7 通过、Lint 0 warning/0 error 与架构 0 violation）。HEAD 干净工作树重生成库存后 `node scripts/licenses.mjs check` 通过（1714 个实装包、构建依赖复核 26 项；19 项材料缺口仅作记录）、`licenses.mjs notices` 为 1205 包版本／46 复制组件／18 原生归档（2043447 字节）；发行相关文件 `oxfmt --check` 通过。首次离线安装因 `--ignore-scripts` 缺少 Electron 运行时导致两项桌面测试失败，复制已锁定的 Electron 41.10.7 运行时并重跑后 `test:release` 全绿。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核，并按 tag 解引用后的提交对象核验库存哈希；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- 新建附注 tag `v5.1.6`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送，该顺序不替代分支推送。
+- cfworker-remote 以 `LCODE_ENV=production` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库推送使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交，cfworker-remote 的 `public` 与主仓库构建产物一致。
 
 ### v5.1.4 纯版本发行（2026-11-29）
 
