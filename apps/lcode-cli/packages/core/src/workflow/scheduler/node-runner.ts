@@ -29,10 +29,7 @@ export function runWorkflowNode(
   maxAttempts: number,
   runtime: WorkflowNodeRunnerRuntime,
 ): WorkflowSchedulerNodePromise {
-  let resolveStarted: (value: NodeRunStarted) => void = () => {};
-  const started = new Promise<NodeRunStarted>((resolve) => {
-    resolveStarted = resolve;
-  });
+  const started = Promise.withResolvers<NodeRunStarted>();
   const promise = (async () => {
     const initialSnapshot = snapshotAccess.getSnapshot();
     const activityId = runtime.createActivityId();
@@ -84,7 +81,7 @@ export function runWorkflowNode(
       phase: options.phase,
       signal: options.abortSignal,
     });
-    resolveStarted({ snapshot: activeSnapshot });
+    started.resolve({ snapshot: activeSnapshot });
 
     try {
       const result = await runtime.runner.run({
@@ -254,6 +251,8 @@ export function runWorkflowNode(
       return { nodeId: node.id, ok: false, snapshot: failedSnapshot };
     }
   })() as WorkflowSchedulerNodePromise;
-  promise.started = started;
+  // 持久化失败时节点主任务先拒绝；等待启动回执的调度器必须收到同一错误。
+  void promise.catch(started.reject);
+  promise.started = started.promise;
   return promise;
 }

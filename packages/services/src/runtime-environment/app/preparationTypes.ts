@@ -23,6 +23,7 @@ export interface PreparationOptions {
   backendVersion: string;
   dependencies?: DependencyInstallPort;
   dependencyResourceRoot?: string;
+  scriptLauncherDirectory?: () => Promise<string>;
   ensureResources?: (environmentId: string) => Promise<NonNullable<FrozenManifest["resources"]>>;
   acquireWriter?: (params: {
     workspacePath: string;

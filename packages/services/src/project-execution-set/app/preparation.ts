@@ -158,6 +158,12 @@ export function createExecutionSetPreparation(
           }
         }
         for (const repository of repositories.values()) {
+          if (repository.worktreeChoice?.kind === "reuse") {
+            // 借用不兼容时先返回可替换的候选；否则其他库已分配的 checkout 会锁住错误选择。
+            inspecting = members.find((member) => member.memberId === repository.memberIds[0]);
+            if (!(await readExecutionSetBinding(ports, snapshot, repository)))
+              throw new Error(`${repository.repositoryRoot}: selected worktree is missing`);
+          }
           const names = new Set(
             [
               repository.branchName,

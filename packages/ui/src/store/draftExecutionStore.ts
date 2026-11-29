@@ -16,6 +16,7 @@ export interface DraftExecutionSelection {
   worktreeLabel?: string;
   newWorktree?: boolean;
   executionSetId?: string;
+  localEnvironmentForNewSet?: boolean;
   requestId?: string;
   frozen?: boolean;
   retryRevision?: number;
@@ -39,6 +40,7 @@ interface DraftExecutionStore {
       | "worktreeLabel"
       | "newWorktree"
       | "executionSetId"
+      | "localEnvironmentForNewSet"
     >,
   ): void;
   begin(
@@ -66,7 +68,12 @@ export const useDraftExecutionStore = create<DraftExecutionStore>((set) => ({
         : {
             drafts: {
               ...state.drafts,
-              [scope]: { ...state.drafts[scope], ...selection, error: undefined },
+              [scope]: {
+                ...state.drafts[scope],
+                ...(selection.mode ? { localEnvironmentForNewSet: undefined } : {}),
+                ...selection,
+                error: undefined,
+              },
             },
           },
     ),

@@ -7,6 +7,7 @@ import {
 } from "@lcode/services/node";
 import { ILCodeAgentService } from "@lcode/services";
 import { LCODE_VERSION } from "@lcode/shared";
+import { takeRpcHostSecret } from "@lcode/shared/node";
 import { createCoreHttpServer } from "./http.js";
 import { installParentDisconnectHandler } from "./parentDisconnect.js";
 import { resolveCoreServerId } from "./serverIdentity.js";
@@ -15,6 +16,7 @@ import { createTaskActivityTracker } from "./taskActivityTracker.js";
 declare const __LCODE_BUILTIN_PROVIDER_CONFIG_JSON__: string | undefined;
 
 export async function runServerCore(generation: number): Promise<void> {
+  const hostSecret = takeRpcHostSecret(process.env);
   let shutdown: ((reason: string) => Promise<void>) | undefined;
   let parentDisconnected = false;
   let disposeParentDisconnectHandler = (): void => undefined;
@@ -42,7 +44,10 @@ export async function runServerCore(generation: number): Promise<void> {
     serviceAuthorityMode: "standalone-server",
   });
   const taskActivityTracker = createTaskActivityTracker(services.getOptional(ILCodeAgentService));
-  const http = await createCoreHttpServer(services, { serverId: await resolveCoreServerId() });
+  const http = await createCoreHttpServer(services, {
+    serverId: await resolveCoreServerId(),
+    ...(hostSecret ? { hostSecret } : {}),
+  });
   const send = (message: unknown): Promise<void> => {
     if (typeof process.send !== "function" || process.connected === false) return Promise.resolve();
     return new Promise((resolve) => {

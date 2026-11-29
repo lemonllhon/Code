@@ -1,5 +1,9 @@
 import { relative } from "node:path";
-import { resolveWorkspaceKey, type ExecutionSetSnapshot } from "@lcode/shared";
+import {
+  resolveWorkspaceKey,
+  supportsLocalExecutionSet,
+  type ExecutionSetSnapshot,
+} from "@lcode/shared";
 import { executionSetMemberScope, executionSetOwner } from "../domain/identity.js";
 import type { ExecutionSetPorts } from "./ports.js";
 
@@ -39,5 +43,9 @@ export async function readExecutionSetBinding(
     );
   if (!metadataOnly && binding.status !== "ready")
     throw new Error(`${source.workspacePath}: the selected worktree is ${binding.status}`);
+  if (!metadataOnly && !supportsLocalExecutionSet(binding))
+    throw new Error(
+      `${source.workspacePath}: select a worktree using the local environment for this execution set`,
+    );
   return binding;
 }

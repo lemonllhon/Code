@@ -1,10 +1,11 @@
 // File Config Adapter - Load and patch JSON configuration files
 
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type { RuntimeConfigPatch, UiLocale } from "@lcode/contracts";
+import { atomicWritePrivateTextFile, tryWithFileLockSync, withFileLock } from "@lcode/shared/node";
 import { z } from "zod";
 import { dataBaseStoragePaths } from "./data-base-paths.js";
 import {
@@ -98,7 +99,7 @@ export function loadFileConfig(filePath?: string, options: FileConfigOptions = {
     const migrated = migratePluginConfigInFile(parsed);
     if (migrated) {
       // 仅装载态归一化会让旧 key 永久留在磁盘，后续版本无法安全删除迁移逻辑。
-      persistPluginConfigMigration(resolvedPath, migrated);
+      persistPluginConfigMigration(resolvedPath);
     }
     const result = parseConfigFileToRuntimePatchWithDiagnostics(parsed);
 
@@ -118,14 +119,18 @@ export function loadFileConfig(filePath?: string, options: FileConfigOptions = {
   }
 }
 
-function persistPluginConfigMigration(filePath: string, value: Record<string, unknown>): void {
+function persistPluginConfigMigration(filePath: string): void {
   const tempPath = `${filePath}.migrate.${process.pid}.${Date.now()}.tmp`;
   try {
-    writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, {
-      encoding: "utf-8",
-      mode: 0o600,
+    tryWithFileLockSync(filePath, () => {
+      const value = migratePluginConfigInFile(JSON.parse(readFileSync(filePath, "utf-8")));
+      if (!value) return;
+      writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, {
+        encoding: "utf-8",
+        mode: 0o600,
+      });
+      renameSync(tempPath, filePath);
     });
-    renameSync(tempPath, filePath);
   } catch {
     // 迁移写回是 best-effort 副作用，失败不能改变合法配置的装载语义。
     try {
@@ -177,14 +182,16 @@ export async function updateUiLocaleInFileConfig(
   locale: UiLocale,
 ): Promise<UiLocalePatchResult> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const next = patchUiLocale(parsed, locale);
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const next = patchUiLocale(parsed, locale);
 
-  await atomicWriteJson(resolvedPath, next);
-  return {
-    locale,
-    path: resolvedPath,
-  };
+    await atomicWriteJson(resolvedPath, next);
+    return {
+      locale,
+      path: resolvedPath,
+    };
+  });
 }
 
 /**
@@ -196,15 +203,17 @@ export async function updatePluginEnabledInFileConfig(
   enabled: boolean,
 ): Promise<PluginEnabledPatchResult> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const next = patchPluginEnabled(parsed, pluginId, enabled);
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const next = patchPluginEnabled(parsed, pluginId, enabled);
 
-  await atomicWriteJson(resolvedPath, next);
-  return {
-    enabled,
-    path: resolvedPath,
-    pluginId,
-  };
+    await atomicWriteJson(resolvedPath, next);
+    return {
+      enabled,
+      path: resolvedPath,
+      pluginId,
+    };
+  });
 }
 
 /**
@@ -222,27 +231,29 @@ export async function enablePluginsByDefaultInFileConfig(
   if (pluginIds.length === 0) {
     return { enabledIds: [], path: resolvedPath };
   }
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
-  const enabledIds = pluginIds.filter(
-    (id) => !Object.prototype.hasOwnProperty.call(enabledPlugins, id),
-  );
-  if (enabledIds.length === 0) {
-    return { enabledIds: [], path: resolvedPath };
-  }
-  const next = {
-    ...parsed,
-    plugins: {
-      ...plugins,
-      enabledPlugins: {
-        ...enabledPlugins,
-        ...Object.fromEntries(enabledIds.map((id) => [id, true])),
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
+    const enabledIds = pluginIds.filter(
+      (id) => !Object.prototype.hasOwnProperty.call(enabledPlugins, id),
+    );
+    if (enabledIds.length === 0) {
+      return { enabledIds: [], path: resolvedPath };
+    }
+    const next = {
+      ...parsed,
+      plugins: {
+        ...plugins,
+        enabledPlugins: {
+          ...enabledPlugins,
+          ...Object.fromEntries(enabledIds.map((id) => [id, true])),
+        },
       },
-    },
-  };
-  await atomicWriteJson(resolvedPath, next);
-  return { enabledIds, path: resolvedPath };
+    };
+    await atomicWriteJson(resolvedPath, next);
+    return { enabledIds, path: resolvedPath };
+  });
 }
 
 /**
@@ -255,16 +266,18 @@ export async function updatePluginOptionsInFileConfig(
   clearOptionKeys: string[] = [],
 ): Promise<PluginOptionsPatchResult> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const next = patchPluginOptions(parsed, pluginId, options, clearOptionKeys);
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const next = patchPluginOptions(parsed, pluginId, options, clearOptionKeys);
 
-  await atomicWriteJson(resolvedPath, next);
-  return {
-    clearedOptionKeys: clearOptionKeys,
-    options,
-    path: resolvedPath,
-    pluginId,
-  };
+    await atomicWriteJson(resolvedPath, next);
+    return {
+      clearedOptionKeys: clearOptionKeys,
+      options,
+      path: resolvedPath,
+      pluginId,
+    };
+  });
 }
 
 /**
@@ -280,18 +293,20 @@ export async function removePluginFromFileConfig(
   pluginId: string,
 ): Promise<PluginRemovePatchResult> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const { next, removedEnabled, removedOptions } = patchPluginRemoved(parsed, pluginId);
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const { next, removedEnabled, removedOptions } = patchPluginRemoved(parsed, pluginId);
 
-  if (removedEnabled || removedOptions) {
-    await atomicWriteJson(resolvedPath, next);
-  }
-  return {
-    path: resolvedPath,
-    pluginId,
-    removedEnabled,
-    removedOptions,
-  };
+    if (removedEnabled || removedOptions) {
+      await atomicWriteJson(resolvedPath, next);
+    }
+    return {
+      path: resolvedPath,
+      pluginId,
+      removedEnabled,
+      removedOptions,
+    };
+  });
 }
 
 /**
@@ -305,27 +320,29 @@ export async function removePluginEnabledFromFileConfig(
   pluginId: string,
 ): Promise<{ path: string; pluginId: string; removedEnabled: boolean }> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
-  const aliases = pluginIdAliases(pluginId);
-  const removedEnabled = aliases.some((id) =>
-    Object.prototype.hasOwnProperty.call(enabledPlugins, id),
-  );
-  if (!removedEnabled) {
-    return { path: resolvedPath, pluginId, removedEnabled: false };
-  }
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
+    const aliases = pluginIdAliases(pluginId);
+    const removedEnabled = aliases.some((id) =>
+      Object.prototype.hasOwnProperty.call(enabledPlugins, id),
+    );
+    if (!removedEnabled) {
+      return { path: resolvedPath, pluginId, removedEnabled: false };
+    }
 
-  const nextEnabled = { ...enabledPlugins };
-  for (const id of aliases) delete nextEnabled[id];
-  await atomicWriteJson(resolvedPath, {
-    ...parsed,
-    plugins: {
-      ...plugins,
-      enabledPlugins: nextEnabled,
-    },
+    const nextEnabled = { ...enabledPlugins };
+    for (const id of aliases) delete nextEnabled[id];
+    await atomicWriteJson(resolvedPath, {
+      ...parsed,
+      plugins: {
+        ...plugins,
+        enabledPlugins: nextEnabled,
+      },
+    });
+    return { path: resolvedPath, pluginId, removedEnabled: true };
   });
-  return { path: resolvedPath, pluginId, removedEnabled: true };
 }
 
 export interface SuppressedBuiltinPatchResult {
@@ -344,23 +361,25 @@ export async function addSuppressedBuiltinInFileConfig(
   pluginId: string,
 ): Promise<SuppressedBuiltinPatchResult> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const canonicalPluginId = canonicalizePluginId(pluginId);
-  const aliases = pluginIdAliases(canonicalPluginId);
-  const current = Array.isArray(plugins.suppressedBuiltins)
-    ? (plugins.suppressedBuiltins as unknown[]).filter((v): v is string => typeof v === "string")
-    : [];
-  const retained = current.filter((id) => !aliases.includes(id));
-  if (retained.length === current.length && current.includes(canonicalPluginId)) {
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    const canonicalPluginId = canonicalizePluginId(pluginId);
+    const aliases = pluginIdAliases(canonicalPluginId);
+    const current = Array.isArray(plugins.suppressedBuiltins)
+      ? (plugins.suppressedBuiltins as unknown[]).filter((v): v is string => typeof v === "string")
+      : [];
+    const retained = current.filter((id) => !aliases.includes(id));
+    if (retained.length === current.length && current.includes(canonicalPluginId)) {
+      return { path: resolvedPath, pluginId, suppressed: true };
+    }
+    const next = {
+      ...parsed,
+      plugins: { ...plugins, suppressedBuiltins: [...retained, canonicalPluginId] },
+    };
+    await atomicWriteJson(resolvedPath, next);
     return { path: resolvedPath, pluginId, suppressed: true };
-  }
-  const next = {
-    ...parsed,
-    plugins: { ...plugins, suppressedBuiltins: [...retained, canonicalPluginId] },
-  };
-  await atomicWriteJson(resolvedPath, next);
-  return { path: resolvedPath, pluginId, suppressed: true };
+  });
 }
 
 /**
@@ -372,22 +391,24 @@ export async function removeSuppressedBuiltinInFileConfig(
   pluginId: string,
 ): Promise<SuppressedBuiltinPatchResult> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const aliases = pluginIdAliases(pluginId);
-  const current = Array.isArray(plugins.suppressedBuiltins)
-    ? (plugins.suppressedBuiltins as unknown[]).filter((v): v is string => typeof v === "string")
-    : [];
-  const nextSuppressedBuiltins = current.filter((id) => !aliases.includes(id));
-  if (nextSuppressedBuiltins.length === current.length) {
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    const aliases = pluginIdAliases(pluginId);
+    const current = Array.isArray(plugins.suppressedBuiltins)
+      ? (plugins.suppressedBuiltins as unknown[]).filter((v): v is string => typeof v === "string")
+      : [];
+    const nextSuppressedBuiltins = current.filter((id) => !aliases.includes(id));
+    if (nextSuppressedBuiltins.length === current.length) {
+      return { path: resolvedPath, pluginId, suppressed: false };
+    }
+    const next = {
+      ...parsed,
+      plugins: { ...plugins, suppressedBuiltins: nextSuppressedBuiltins },
+    };
+    await atomicWriteJson(resolvedPath, next);
     return { path: resolvedPath, pluginId, suppressed: false };
-  }
-  const next = {
-    ...parsed,
-    plugins: { ...plugins, suppressedBuiltins: nextSuppressedBuiltins },
-  };
-  await atomicWriteJson(resolvedPath, next);
-  return { path: resolvedPath, pluginId, suppressed: false };
+  });
 }
 
 /**
@@ -406,11 +427,12 @@ export function hasDefaultConfigFile(): boolean {
   return existsSync(getDefaultConfigPath());
 }
 
-async function readJsonConfigFile(filePath: string): Promise<Record<string, unknown>> {
+async function readJsonConfigFileOrEmpty(filePath: string): Promise<Record<string, unknown>> {
   let content: string;
   try {
     content = await readFile(filePath, "utf-8");
   } catch (error) {
+    if (isNodeError(error) && error.code === "ENOENT") return {};
     throw new Error(`Unable to read config file: ${filePath}`, { cause: error });
   }
 
@@ -425,37 +447,13 @@ async function readJsonConfigFile(filePath: string): Promise<Record<string, unkn
     throw new Error(`Config file must contain a JSON object: ${filePath}`);
   }
 
-  return parsed;
-}
-
-async function readJsonConfigFileOrEmpty(filePath: string): Promise<Record<string, unknown>> {
-  try {
-    return await readJsonConfigFile(filePath);
-  } catch (error) {
-    const cause = error instanceof Error ? error.cause : undefined;
-    if (isNodeError(cause) && cause.code === "ENOENT") {
-      return {};
-    }
-    throw error;
-  }
+  return migratePluginConfigInFile(parsed) ?? parsed;
 }
 
 async function atomicWriteJson(filePath: string, value: Record<string, unknown>): Promise<void> {
-  const directory = dirname(filePath);
-  await mkdir(directory, { recursive: true });
-  const tempPath = join(
-    directory,
-    `.${basename(filePath)}.${process.pid}.${Date.now()}.${Math.random()
-      .toString(16)
-      .slice(2)}.tmp`,
-  );
-  const content = `${JSON.stringify(value, null, 2)}\n`;
-
   try {
-    await writeFile(tempPath, content, { mode: 0o600 });
-    await rename(tempPath, filePath);
+    await atomicWritePrivateTextFile(filePath, `${JSON.stringify(value, null, 2)}\n`);
   } catch (error) {
-    await unlink(tempPath).catch(() => undefined);
     throw new Error(`Unable to write config file: ${filePath}`, { cause: error });
   }
 }

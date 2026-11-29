@@ -15,6 +15,13 @@ export function projectMemberWorktreeFixture(services: IServiceAccessor) {
     checkoutPath: "/fixture/trees/payments",
     workspacePath: "/fixture/trees/payments",
   };
+  const managed: WorktreeBinding = {
+    ...independent,
+    id: "8".repeat(32),
+    ownerRef: { kind: "worktree", worktreeId: "managed" },
+    displayName: "托管工作树",
+    environmentPolicy: "managed",
+  };
   return {
     projectExecutionSetService: {
       ...fixture.service,
@@ -26,7 +33,7 @@ export function projectMemberWorktreeFixture(services: IServiceAccessor) {
     worktreeService: {
       ...services.worktreeService!,
       list: async ({ workspacePath }: { workspacePath: string }) =>
-        workspacePath === source ? [independent, fixture.bindings()[0]!] : [],
+        workspacePath === source ? [independent, managed, fixture.bindings()[0]!] : [],
     },
     gitService: {
       ...services.gitService,

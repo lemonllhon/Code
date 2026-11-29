@@ -22,6 +22,8 @@ import { parseWorkspaceHookTrustStoreContent } from "@lcode/shared/workspace-hoo
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { IHooksService } from "./hooks.js";
 import { atomicWriteWorkspaceHookConfig } from "./workspaceHookConfigMutation.js";
+import { withFileLock } from "@lcode/shared/node";
+import { readConfigDocument } from "../remote-sync/configDocument.js";
 import {
   fromLegacyHooksConfig,
   fromProjectSnapshot,
@@ -272,15 +274,18 @@ async function writeLCodeHooksConfig(
   hooks: Hook[],
 ): Promise<void> {
   const configPath = getConfigPath("zcode", workspacePath);
-  const existingConfig = (await readJsonFile<LCodeConfigFile>(configPath)) ?? {};
-  const enabled = resolveNextRootEnabled(existingConfig.hooks?.enabled, hooks);
-  await atomicWriteWorkspaceHookConfig(configPath, {
-    ...existingConfig,
-    hooks: {
-      ...existingConfig.hooks,
-      ...(enabled !== undefined ? { enabled } : {}),
-      events: toLCodeHooksEvents(hooks),
-    },
+  // 审核开关和批量保存与其他设置共用配置文件，必须在同一把锁内读取并保留最新字段。
+  await withFileLock(configPath, async () => {
+    const existingConfig = (await readConfigDocument(configPath)) as LCodeConfigFile;
+    const enabled = resolveNextRootEnabled(existingConfig.hooks?.enabled, hooks);
+    await atomicWriteWorkspaceHookConfig(configPath, {
+      ...existingConfig,
+      hooks: {
+        ...existingConfig.hooks,
+        ...(enabled !== undefined ? { enabled } : {}),
+        events: toLCodeHooksEvents(hooks),
+      },
+    });
   });
 }
 

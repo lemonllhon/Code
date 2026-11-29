@@ -34,6 +34,16 @@ test("desktop Vite configuration loads through bundle and native without startin
     assert.equal(config.resolve.alias["@"], resolve(root, "../ui/src"));
     assert.equal(config.build.rollupOptions.input.index, resolve(root, "src/renderer/index.html"));
     assert.equal(config.define.__LCODE_ENV__, '"production"');
+    const security = config.plugins.find((plugin) => plugin.name === "lcode-desktop-renderer-csp");
+    assert.equal(security?.apply, "build");
+    const [meta] = security.transformIndexHtml.handler();
+    assert.equal(meta.injectTo, "head-prepend");
+    assert.equal(meta.attrs["http-equiv"], "Content-Security-Policy");
+    const scriptPolicy = meta.attrs.content
+      .split("; ")
+      .find((rule) => rule.startsWith("script-src "));
+    assert.equal(scriptPolicy, "script-src 'self' 'wasm-unsafe-eval'");
+    assert.match(meta.attrs.content, /object-src 'none'/);
     results.push({
       root: config.root,
       base: config.base,

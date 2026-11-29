@@ -62,9 +62,6 @@ export async function handleExpertCommand(
         response: "Expert workflow is not available in this client.",
       };
     }
-    if (deps.setMode) {
-      await deps.setMode("yolo");
-    }
     const result = await app.resumeExpertWorkflow({
       abortSignal: options.abortSignal,
       onEvent: options.onEvent,
@@ -82,9 +79,6 @@ export async function handleExpertCommand(
       mode: deps.getMode?.(),
       response: "Expert workflow is not available in this client.",
     };
-  }
-  if (deps.setMode) {
-    await deps.setMode("yolo");
   }
   const task = parsed.action === "start" ? parsed.task : "";
   const result = await app.runExpertWorkflow(

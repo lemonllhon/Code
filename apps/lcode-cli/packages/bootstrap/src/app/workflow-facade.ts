@@ -233,12 +233,6 @@ export function createWorkflowFacade(deps: CreateWorkflowFacadeDeps): WorkflowFa
       ? `/expert ${task}`
       : `/workflow ${definition.kind} ${task}`;
 
-  const switchWorkflowToYolo = (): void => {
-    if (deps.runtime.getMode() !== "yolo") {
-      deps.runtime.updateConfig({ mode: "yolo" });
-    }
-  };
-
   const createStartInput = async (
     input: { definitionId?: string; task: string; workflowKind?: string },
     defaultKind?: string,
@@ -269,7 +263,6 @@ export function createWorkflowFacade(deps: CreateWorkflowFacadeDeps): WorkflowFa
     prepareUserExecutionBoundary: deps.prepareUserExecutionBoundary,
     persistWorkflowActivity,
     sessionId: deps.sessionId,
-    switchWorkflowToYolo,
     traceContext: deps.traceContext,
     workflowRuntimeForLookup,
     workingDirectory: deps.workingDirectory,
@@ -304,7 +297,8 @@ function createWorkflowChildRuntime(
           // 父 Runtime 已在执行边界采用当前 Shell，不能继续读取创建 App 时的旧配置。
           bashShellSelection: deps.runtime.getSessionShellSelection(),
           agentName: options.workflowKind === "expert" ? "lcode-expert" : "lcode-workflow",
-          mode: "yolo",
+          // 工作流启动不构成权限变更，子会话按父会话当前的授权执行。
+          mode: deps.runtime.getMode(),
           modelSelection: deps.runtime.getSessionModelSelection(),
           parentSessionId: deps.sessionId,
           taskType: "workflow_child",

@@ -161,6 +161,7 @@ export {
   DesktopCommandIds,
   buildLocalMediaPreviewUrl,
   createOpenInEditorRemoteTarget,
+  isSystemBrowserUrl,
 } from "./platform.js";
 // Main 浏览器表面与窗口握手使用同一平台契约，公开类型不能只在实现文件内可见。
 export type {

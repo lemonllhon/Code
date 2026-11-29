@@ -72,7 +72,7 @@ export function isGitRuntimeContextUnsafe(
   context: BashReadonlyRuntimeContext | undefined,
 ): boolean {
   const cwd = context?.workingDirectory;
-  if (!cwd) return false;
+  if (!cwd || !isAbsolute(cwd)) return true;
 
   const cwdCanonical = canonicalPath(cwd);
   if (!cwdCanonical) return true;
@@ -107,18 +107,19 @@ function classifyDotGitDirectory(directory: string, cwdCanonical: string): GitDi
       if (dotGitStat.size > MAX_GITDIR_FILE_BYTES) return "unsafe";
       const content = readFileSync(dotGitPath, "utf8");
       if (content.includes("\0")) return "unsafe";
-      if (!content.startsWith("gitdir: ")) return "none";
+      if (!content.startsWith("gitdir: ")) return "unsafe";
       const targetText = content.slice("gitdir: ".length).replace(/[\r\n]+$/, "");
       return classifyGitDirTarget(
         isAbsolute(targetText) ? targetText : join(directory, targetText),
         cwdCanonical,
       );
     }
-    if (dotGitStat.isDirectory()) return hasTrustedGitDirectory(dotGitPath) ? "trusted" : "none";
-  } catch {
-    return "none";
+    if (dotGitStat.isDirectory()) return hasTrustedGitDirectory(dotGitPath) ? "trusted" : "unsafe";
+  } catch (error) {
+    // 只有确实缺少标记才能继续向父目录找；权限或 IO 错误不能证明当前仓库安全。
+    return isMissing(error) ? "none" : "unsafe";
   }
-  return "none";
+  return "unsafe";
 }
 
 function classifyGitDirTarget(target: string, cwdCanonical: string): GitDirectoryState {
@@ -126,7 +127,7 @@ function classifyGitDirTarget(target: string, cwdCanonical: string): GitDirector
   if (!targetCanonical) return "unsafe";
   if (pathIsSameOrInside(targetCanonical, cwdCanonical)) return "unsafe";
   if (!pathHasGitSegment(targetCanonical)) return "unsafe";
-  return hasValidGitHead(targetCanonical) ? "trusted" : "none";
+  return hasValidGitHead(target) ? "trusted" : "unsafe";
 }
 
 function readFileSystemLinkTarget(path: string, directory: string): string | undefined {
@@ -149,8 +150,8 @@ function hasTrustedGitDirectory(directory: string): boolean {
     try {
       statSync(join(directory, "commondir"));
       return false;
-    } catch {
-      return true;
+    } catch (error) {
+      return isMissing(error);
     }
   } catch {
     return false;
@@ -174,8 +175,8 @@ function hasBareGitIndicators(directory: string): boolean {
   try {
     const head = lstatSync(headPath);
     if (head.isFile() || head.isSymbolicLink()) return true;
-  } catch {
-    // 缺少 HEAD 不是裸仓库信号，继续检查 objects/refs。
+  } catch (error) {
+    if (!isMissing(error)) return true;
   }
   return ["objects", "refs"].some((child) => pathExists(join(directory, child)));
 }
@@ -189,7 +190,7 @@ function canonicalPath(path: string): string | undefined {
 }
 
 function normalizeCanonicalPath(path: string): string {
-  return path.replace(/\\/g, "/").normalize("NFC").toLowerCase();
+  return process.platform === "win32" ? path.replace(/\\/g, "/").toLowerCase() : path;
 }
 
 function pathIsSameOrInside(path: string, base: string): boolean {
@@ -205,7 +206,11 @@ function pathExists(path: string): boolean {
   try {
     statSync(path);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    return !isMissing(error);
   }
+}
+
+function isMissing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException)?.code === "ENOENT";
 }

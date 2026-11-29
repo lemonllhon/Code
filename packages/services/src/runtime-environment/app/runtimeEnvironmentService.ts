@@ -236,9 +236,10 @@ export function createRuntimeEnvironmentService(
         throw new Error(
           "stale-reference: environment requires an explicit update before new execution",
         );
-      return queryFrozenContext(store, params);
+      return queryFrozenContext(store, params, options.scriptLauncherDirectory);
     },
-    resolveContextForCwd: (params) => queryFrozenContextForCwd(store, params),
+    resolveContextForCwd: (params) =>
+      queryFrozenContextForCwd(store, params, options.scriptLauncherDirectory),
     release: (params) => releaseRuntimeEnvironment(store, params, stamp),
     async reconcile(params) {
       let operation = await store.readOperation(operationIdFor(params, params.requestId));

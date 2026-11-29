@@ -1,4 +1,5 @@
 import { gitFileNames } from "./git-file-names.mjs";
+import { checkLegacyFileLimits, sourceLineCount } from "./legacy-files.mjs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -86,6 +87,40 @@ export async function checkArchitecture({ cwd = process.cwd(), changedFiles = nu
   const edges = new Map(files.map((file) => [file, []]));
   const violations = [];
   const manifestRequiresByModule = new Map();
+  const changed = changedFiles
+    ? new Set(changedFiles.map((file) => path.resolve(cwd, file)))
+    : null;
+  const policyChanged =
+    changed &&
+    ["architecture-policy.yaml", policy.global.legacyFileLimits].some(
+      (file) => file && changed.has(path.resolve(cwd, file)),
+    );
+  const selection = policyChanged ? null : changed;
+  const legacy = await checkLegacyFileLimits({
+    cwd,
+    policy,
+    modulesByFile,
+    changed: selection,
+    violation,
+  });
+  violations.push(...legacy.violations);
+  for (const module of policy.modules) {
+    for (const entry of module.publicEntrypoints) {
+      const paths = [cwd, ...module.roots].map((base) => path.resolve(base, entry));
+      if (!paths.some((file) => modulesByFile.get(file)?.id === module.id)) {
+        violations.push(
+          violation({
+            rule: "missing-public-entrypoint",
+            file: paths[0],
+            detail: entry,
+            module,
+            global: true,
+            message: `公开入口不存在或不归此模块所有：${entry}`,
+          }),
+        );
+      }
+    }
+  }
 
   const today = new Date().toISOString().slice(0, 10);
   for (const exception of policy.exceptions) {
@@ -129,9 +164,34 @@ export async function checkArchitecture({ cwd = process.cwd(), changedFiles = nu
 
   for (const file of files) {
     const module = modulesByFile.get(file);
-    if (!module || (policy.global.managedOnly && !module.managed)) continue;
+    if (!module) continue;
+    const fullyChecked = !policy.global.managedOnly || module.managed;
+    if (!fullyChecked && module.id !== "ui") continue;
     const source = await fs.readFile(file, "utf8");
-    const lines = source.split(/\r?\n/).length;
+    const imports = importsOf(file, source);
+    // UI 仍在迁移，但浏览器不能引入后端实现；先检查这条独立边界，再应用受管模块规则。
+    if (module.id === "ui" && !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)) {
+      for (const specifier of imports) {
+        const target = resolveImport(file, specifier, knownFiles);
+        const targetPath = target && posix(path.relative(cwd, target));
+        const implementation =
+          targetPath && /(?:^|\/)(?:repo|runtime|services?)(?:\/|$)/i.test(targetPath);
+        if (implementation || specifier.startsWith("@lcode/services/")) {
+          if (target && !fullyChecked) edges.get(file).push(target);
+          violations.push(
+            violation({
+              rule: "ui-implementation-import",
+              file,
+              detail: specifier,
+              module,
+              message: "UI 通过 @lcode/services 的浏览器入口访问服务契约",
+            }),
+          );
+        }
+      }
+    }
+    if (!fullyChecked) continue;
+    const lines = sourceLineCount(source);
     if (lines > policy.global.maxFileLines && !isException(policy, "max-file-lines", file, cwd)) {
       violations.push(
         violation({
@@ -184,7 +244,7 @@ export async function checkArchitecture({ cwd = process.cwd(), changedFiles = nu
     }
     const importerLayer = layerForFile(file, module);
     const layerOrder = module.layerOrder ?? [];
-    for (const specifier of importsOf(file, source)) {
+    for (const specifier of imports) {
       if (
         importerLayer === "domain" &&
         /^(node:|fs$|path$|http$|https$|net$|child_process$|timers$)/.test(specifier)
@@ -222,17 +282,6 @@ export async function checkArchitecture({ cwd = process.cwd(), changedFiles = nu
             }),
           );
         }
-      }
-      if (module.id === "ui" && /(?:^|\/)(repo|runtime|services?)(?:\/|$)/i.test(posix(target))) {
-        violations.push(
-          violation({
-            rule: "ui-implementation-import",
-            file,
-            detail: target,
-            module,
-            message: "UI 层不能直接依赖 Repo、Runtime 或 Service 实现",
-          }),
-        );
       }
       if (!targetModule || targetModule.id === module.id) {
         continue;
@@ -281,9 +330,6 @@ export async function checkArchitecture({ cwd = process.cwd(), changedFiles = nu
   if (policy.global.forbidCycles) violations.push(...cycleViolations(edges, policy, modulesByFile));
   const baseline = await readBaseline(cwd);
   const baselineFingerprints = new Set(baseline.violations.map((item) => item.fingerprint));
-  const changed = changedFiles
-    ? new Set(changedFiles.map((file) => path.resolve(cwd, file)))
-    : null;
   if (changed) {
     const reverse = new Map(files.map((file) => [file, []]));
     for (const [from, targets] of edges)
@@ -299,12 +345,19 @@ export async function checkArchitecture({ cwd = process.cwd(), changedFiles = nu
       }
     }
   }
-  const scoped = changed
+  const scoped = selection
     ? violations.filter((item) => item.global || changed.has(path.resolve(cwd, item.file)))
     : violations;
   const baselineViolations = scoped.filter((item) => baselineFingerprints.has(item.fingerprint));
   const newViolations = scoped.filter((item) => !baselineFingerprints.has(item.fingerprint));
-  return { policy, violations: scoped, baselineViolations, newViolations, baseline };
+  return {
+    policy,
+    legacyFileLimits: legacy.registered,
+    violations: scoped,
+    baselineViolations,
+    newViolations,
+    baseline,
+  };
 }
 
 export async function updateBaseline({ cwd = process.cwd(), violations }) {
@@ -358,33 +411,5 @@ export async function generateContext({ cwd = process.cwd(), moduleId }) {
   ].join("\n");
 }
 
-export function formatReport(result) {
-  const lines = [
-    `architecture: ${result.newViolations.length === 0 ? "OK" : "FAILED"}`,
-    `violations: ${result.violations.length}`,
-    `baseline: ${result.baselineViolations.length}`,
-    `new: ${result.newViolations.length}`,
-  ];
-  for (const item of result.newViolations)
-    lines.push(`- ${item.rule} ${item.file}: ${item.message}`);
-  return lines.join("\n");
-}
-
-export function formatMarkdownReport(result) {
-  const lines = [
-    `# Architecture report`,
-    "",
-    `- Status: **${result.newViolations.length === 0 ? "OK" : "FAILED"}**`,
-    `- Violations: ${result.violations.length}`,
-    `- Baseline: ${result.baselineViolations.length}`,
-    `- New: ${result.newViolations.length}`,
-  ];
-  if (result.newViolations.length > 0) {
-    lines.push("", "## New violations", "", "| Rule | File | Message |", "| --- | --- | --- |");
-    for (const item of result.newViolations)
-      lines.push(`| ${item.rule} | ${item.file} | ${item.message.replaceAll("|", "\\|")} |`);
-  }
-  return lines.join("\n");
-}
-
+export { formatReport, formatMarkdownReport } from "./report.mjs";
 export { loadPolicy };

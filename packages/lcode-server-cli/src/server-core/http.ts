@@ -1,4 +1,10 @@
 import { randomUUID } from "node:crypto";
+import {
+  allowsLocalRpcRequest,
+  createRpcHostProofVerifier,
+  isRpcLoopbackHost,
+  RPC_HOST_PROOF_HEADER,
+} from "@lcode/shared/node";
 import { hostname } from "node:os";
 import { serve } from "@hono/node-server";
 import { createNodeWebSocket } from "@hono/node-ws";
@@ -51,11 +57,6 @@ async function closeWebSocketServer(wss: WebSocketServer): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     wss.close((error?: Error) => (error ? reject(error) : resolve()));
   });
-}
-
-function isLoopbackHost(host: string): boolean {
-  const normalized = host.trim().toLowerCase();
-  return normalized === "127.0.0.1" || normalized === "::1" || normalized === "localhost";
 }
 
 function wrapWebSocket(ws: WebSocket): ISocket {
@@ -116,6 +117,7 @@ export async function createCoreHttpServer(
   services: ServiceCollection,
   options: {
     host?: string;
+    hostSecret?: string;
     port?: number;
     serverId?: string;
     hostCapabilityStore?: HostCapabilityStore;
@@ -124,7 +126,7 @@ export async function createCoreHttpServer(
   const app = new Hono();
   const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({ app });
   const host = options.host ?? "127.0.0.1";
-  if (!isLoopbackHost(host)) {
+  if (!isRpcLoopbackHost(host)) {
     // 当前只有本机/SSH 隧道入口，Core 尚未接入 token middleware；对外监听必须 fail-closed。
     throw new Error(
       `Non-loopback host ${host} requires authentication before the server can listen`,
@@ -145,6 +147,11 @@ export async function createCoreHttpServer(
   // 裸 Set 无法落实 expiresAt，未消费的 capability 会一直有效并持续累积。
   // 使用与 packages/server 兼容的 TTL 一次性 store，使有效期和消费语义与返回信息一致。
   const capabilities = options.hostCapabilityStore ?? createHostCapabilityStore();
+  app.use("*", async (c, next) => {
+    if (!allowsLocalRpcRequest(c.req.url, c.req.header("origin")))
+      return c.json({ error: "Forbidden" }, 403);
+    await next();
+  });
   app.get("/api/server-info", (context) => context.json(info));
   app.get(
     "/ws",
@@ -169,7 +176,16 @@ export async function createCoreHttpServer(
       },
     })),
   );
-  app.post("/api/rpc-host-capability", (context) => context.json(capabilities.issue()));
+  const verifyHost = createRpcHostProofVerifier(
+    options.hostSecret,
+    process.env.LCODE_SERVER_AUTH_TOKEN,
+  );
+  app.post("/api/rpc-host-capability", (context) => {
+    if (!verifyHost(context.req.header(RPC_HOST_PROOF_HEADER)))
+      return context.json({ error: "Forbidden" }, 403);
+    context.header("Cache-Control", "no-store");
+    return context.json(capabilities.issue());
+  });
   let resolveListening: (value: { port: number }) => void = () => undefined;
   const listening = new Promise<{ port: number }>((resolve) => {
     resolveListening = resolve;

@@ -132,8 +132,10 @@ export function useRuntimeEnvironment(target: EnvironmentTarget) {
     },
     [workspacePath, workspaceIdentity, update],
   );
+  const latestRefresh = useRef(0);
   const refresh = useCallback(async () => {
     const source = owner.current;
+    const generation = ++latestRefresh.current;
     if (!source.service) {
       // 断连后旧 capability 不是当前 attachment 的授权；保留只读事实但立即关闭动作门禁。
       update(source, {
@@ -153,6 +155,8 @@ export function useRuntimeEnvironment(target: EnvironmentTarget) {
         .then((value) => runtimeEnvironmentCapabilitiesSchema.parse(value)),
       readSnapshot(source),
     ]);
+    // 同一工作树也可以连续刷新。旧能力响应不能重新开放较新查询已关闭的操作。
+    if (generation !== latestRefresh.current) return;
     update(source, {
       loading: false,
       capabilities: capabilities.status === "fulfilled" ? capabilities.value : undefined,
@@ -231,12 +235,22 @@ export function useRuntimeEnvironment(target: EnvironmentTarget) {
               environmentId: source.environmentId,
               purpose,
               operation,
-              expectedRevision: environment?.currentRevision,
-              expectedManifestDigest: environment?.manifestDigest,
+              // 首次读取失败仍有 Host 返回的绑定引用，升级须携带其完整版本条件。
+              expectedRevision:
+                environment?.currentRevision ?? target.binding?.environmentRef?.revision,
+              expectedManifestDigest: environment
+                ? environment.manifestDigest
+                : target.binding?.environmentRef?.manifestDigest,
             };
       // 失败重试沿原 requestId 和冻结参数；cancelled 后新提交才创建新请求。
       source.request = request;
       const result = await source.service!.prepare(request);
+      // Host 已结清的请求不能在下一次读取或服务操作报错时重新显示为准备重试。
+      if (
+        source.request === request &&
+        (result.status === "succeeded" || result.status === "cancelled")
+      )
+        source.request = undefined;
       source.environmentId = result.environmentId;
       update(source, { operation: result });
     });
@@ -246,7 +260,13 @@ export function useRuntimeEnvironment(target: EnvironmentTarget) {
       "cancel",
       async (source) => {
         if (!source.request) return;
-        const operation = await source.service!.prepare({ ...source.request, cancel: true });
+        const request = source.request;
+        const operation = await source.service!.prepare({ ...request, cancel: true });
+        if (
+          source.request === request &&
+          (operation.status === "cancelled" || operation.status === "succeeded")
+        )
+          source.request = undefined;
         source.environmentId = operation.environmentId;
         update(source, { operation });
       },

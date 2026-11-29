@@ -178,6 +178,36 @@ export default defineConfig(({ mode }) => {
   const desktopPort = resolveDesktopPort(process.env);
   const plugins = [
     ...startupEntryPlugins(desktopRoot),
+    {
+      name: "lcode-desktop-renderer-csp",
+      apply: "build",
+      transformIndexHtml: {
+        order: "post",
+        handler: () => [
+          {
+            tag: "meta",
+            attrs: {
+              "http-equiv": "Content-Security-Policy",
+              // file:// 页面没有 HTTP 响应头。策略放在所有随包脚本前，允许文档预览的 WASM 与 Worker。
+              content: [
+                "default-src 'self'",
+                "base-uri 'none'",
+                "object-src 'none'",
+                "script-src 'self' 'wasm-unsafe-eval'",
+                "style-src 'self' 'unsafe-inline'",
+                "worker-src 'self' blob:",
+                "connect-src 'self' http: https: ws: wss: blob: data: lcode-media:",
+                "img-src 'self' http: https: data: blob: lcode-media:",
+                "media-src 'self' http: https: data: blob: lcode-media:",
+                "font-src 'self' data:",
+                "frame-src 'self' about: http: https: data: blob: lcode-browser-restore:",
+              ].join("; "),
+            },
+            injectTo: "head-prepend",
+          },
+        ],
+      },
+    } satisfies Plugin,
     startupMediaPlugin(desktopRoot),
     ...(e2eCoverageEnabled ? [createE2EUIRendererCoveragePlugin(repoRoot)] : []),
     pdfJsCMapsPlugin(),

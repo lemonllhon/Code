@@ -57,6 +57,8 @@
     }
   },
   "scripts": {
+    "lint": "oxlint .",
+    "typecheck": "tsc -p tsconfig.json",
     "test": "node --test",
     "e2e:local": "node ./e2e-local.mjs",
     "e2e:helper": "node ./e2e-helper.mjs",

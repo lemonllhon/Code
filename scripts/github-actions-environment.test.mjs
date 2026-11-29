@@ -213,7 +213,7 @@ test("CLI trajectory tool checks its source despite the root CLI exclusion", asy
 });
 
 function assertCliIntegrationPreparation(commands, turbo) {
-  const prepare = "pnpm --dir apps/lcode-cli typecheck";
+  const prepare = "pnpm typecheck";
   const index = commands.indexOf(prepare);
   assert.equal(commands.filter((command) => command === prepare).length, 1);
   for (const integration of ["pnpm test:remote-control", "pnpm test:remote-providers"]) {
@@ -249,13 +249,19 @@ test("tag build checks dependency patches and both source workspaces before pack
     "pnpm test:remote-providers",
     "pnpm typecheck",
     "pnpm lint",
-    "pnpm --dir apps/lcode-cli typecheck",
-    "pnpm --dir apps/lcode-cli lint",
     "pnpm architecture:check",
   ]) {
     assert.ok(commands.includes(command), `Missing release check: ${command}`);
   }
   const turbo = JSON.parse(await readFile(joinRoot("apps/lcode-cli/turbo.json"), "utf8"));
+  const { scripts } = JSON.parse(await readFile(joinRoot("package.json"), "utf8"));
+  for (const task of ["typecheck", "lint"]) {
+    assert.ok(scripts[task].split(" && ").includes(`pnpm --dir apps/lcode-cli ${task}`));
+    assert.ok(!commands.includes(`pnpm --dir apps/lcode-cli ${task}`));
+  }
+  for (const path of ["packages/lcode-cua", "packages/formal-proof", "packages/model-option-map"]) {
+    assert.ok(scripts.typecheck.split(/\s+/u).includes(path));
+  }
   assertCliIntegrationPreparation(commands, turbo);
 });
 
@@ -268,7 +274,7 @@ test("CLI integration prerequisites reject late checks, absent builds and missin
   );
   const commands = checks.run.trim().split(/\r?\n/u);
   const turbo = JSON.parse(await readFile(joinRoot("apps/lcode-cli/turbo.json"), "utf8"));
-  const prepare = "pnpm --dir apps/lcode-cli typecheck";
+  const prepare = "pnpm typecheck";
   const without = commands.filter((command) => command !== prepare);
   assert.throws(() => assertCliIntegrationPreparation(without, turbo));
   assert.throws(() => assertCliIntegrationPreparation([...without, prepare], turbo));

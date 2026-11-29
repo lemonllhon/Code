@@ -426,7 +426,7 @@ function LoginPanelHeader({ title, children }: { title: string; children: ReactN
     <header className="flex flex-col items-center gap-3 text-center">
       <LoginPanelLogo />
       <div className="flex flex-col items-center gap-1 text-center">
-        <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-ui-xl font-semibold tracking-tight">{title}</h1>
       </div>
       {children}
     </header>

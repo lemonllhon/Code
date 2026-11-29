@@ -15,13 +15,23 @@ test(
     const url = `http://127.0.0.1:${port}/test/fixtures/worktree-ui.html`;
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(url);
+      await page.goto(`${url}?managedProject`);
       await page.evaluate(() => globalThis.__worktreeFixture.openSettings());
       await page.getByTestId("worktree-settings-details").waitFor();
       await page.getByRole("button", { name: "新建工作树", exact: true }).click();
       await page.getByTestId("worktree-create-branch").fill("feature/manual");
+      const environment = page.getByRole("combobox", { name: "运行环境", exact: true });
+      assert.match(await environment.innerText(), /托管环境/);
+      if (width === 390) {
+        await environment.click();
+        await page.getByRole("option", { name: "本机环境", exact: true }).click();
+      }
       await page.getByTestId("worktree-create-submit").click();
       await page.getByTestId("worktree-create-preview").waitFor();
+      assert.match(
+        await page.getByTestId("worktree-create-preview").innerText(),
+        width === 390 ? /本机环境/ : /托管环境/,
+      );
       assert.equal(
         await page.evaluate(() =>
           globalThis.__worktreeFixture.calls.some((c) => c.method === "createWorkspace"),
@@ -34,6 +44,7 @@ test(
       const request = calls.find((c) => c.method === "createWorkspace").params;
       assert.equal(request.workspacePath, "/fixture/repo");
       assert.equal(request.branchName, "feature/manual");
+      assert.equal(request.environmentPolicy, width === 390 ? "local" : "managed");
       assert.equal("taskId" in request, false);
       assert.equal(
         calls.some((c) => c.method === "createSession"),

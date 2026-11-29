@@ -131,6 +131,8 @@ export function runTasksDatabaseMigrations(
         Date.now(),
       );
     }
+    // 老库曾因为有重复绑定而跳过建索引，已确认的迁移不会重跑；每次初始化再检查独立的维护条件。
+    if (canRestoreBoundIndex(db)) db.exec(boundIndex);
     options.onProgress?.("committing", { ...migrationFacts });
     db.exec("COMMIT");
     migrationFacts.committedCount = migrationFacts.executedCount;
@@ -158,12 +160,22 @@ function adoptSchema(db: DatabaseSync): void {
     }
   }
   db.exec(indexes);
-  // 沿用已裁决的旧重复绑定保留策略，但不再吞掉权限/语法/磁盘等真实 SQL 错误。
+}
+
+function canRestoreBoundIndex(db: DatabaseSync): boolean {
+  if (
+    db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_off_peak_bound_active'",
+      )
+      .get()
+  )
+    return false;
   const duplicate = db
     .prepare(`SELECT 1 FROM off_peak_tasks WHERE ${activePredicate}
     GROUP BY workspace_key, session_id HAVING count(*)>1 LIMIT 1`)
     .get();
-  if (!duplicate) db.exec(boundIndex);
+  return !duplicate;
 }
 
 /** 交接只复用已完成初始化；每个新连接仍按冻结账本确认，替换/清空文件不能假 ready。 */
@@ -187,7 +199,7 @@ export function areTasksDatabaseMigrationsApplied(db: DatabaseSync): boolean {
         kind: "checksum_mismatch",
       });
   }
-  return true;
+  return !canRestoreBoundIndex(db);
 }
 
 /** 只读账本的展示预检，不授权执行；迁移 runner 拿锁后仍复查每一项。 */

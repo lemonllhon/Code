@@ -21,7 +21,8 @@ import type {
   SettingsSyncSourceRootSummary,
   SettingsSyncTaskImportResult,
 } from "@lcode/shared";
-import { cp, link, lstat, mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
+import { readConfigDocument, updateConfigDocument } from "../remote-sync/configDocument.js";
+import { cp, link, lstat, mkdir, readFile, readdir, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -968,15 +969,6 @@ async function collectExistingCommandNameKeys(rootPath: string): Promise<Set<str
   return nameKeys;
 }
 
-async function readJsonFileOrEmpty(filePath: string): Promise<Record<string, unknown>> {
-  try {
-    const parsed = JSON.parse(await readFile(filePath, "utf-8")) as unknown;
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
 function normalizeMcpServerNameKey(name: string): string {
   return name.trim().toLowerCase();
 }
@@ -1079,7 +1071,7 @@ async function collectExistingMcpServerNameKeys(
   const targetConfigPath = resolveMcpConfigPathForScope(targetScope, workspacePath);
   if (targetConfigPath) {
     for (const name of Object.keys(
-      readLcodeMcpServers(await readJsonFileOrEmpty(targetConfigPath)),
+      readLcodeMcpServers(await readConfigDocument(targetConfigPath)),
     )) {
       nameKeys.add(normalizeMcpServerNameKey(name));
     }
@@ -1087,23 +1079,21 @@ async function collectExistingMcpServerNameKeys(
   return nameKeys;
 }
 
-async function addMcpServerToLcodeConfig(
+function addMcpServerToLcodeConfig(
   filePath: string,
   name: string,
   config: McpServerConfig,
-): Promise<void> {
-  const parsed = await readJsonFileOrEmpty(filePath);
-  const currentMcp = isRecord(parsed.mcp) ? parsed.mcp : {};
-  const servers = readLcodeMcpServers(parsed);
-  await writeJsonFile(filePath, {
-    ...parsed,
-    mcp: {
-      ...currentMcp,
-      servers: {
-        ...servers,
-        [name]: config,
-      },
-    },
+): Promise<boolean> {
+  return updateConfigDocument(filePath, (parsed) => {
+    const currentMcp = isRecord(parsed.mcp) ? parsed.mcp : {};
+    const servers = readLcodeMcpServers(parsed);
+    if (
+      Object.keys(servers).some(
+        (key) => normalizeMcpServerNameKey(key) === normalizeMcpServerNameKey(name),
+      )
+    )
+      return;
+    return { ...parsed, mcp: { ...currentMcp, servers: { ...servers, [name]: config } } };
   });
 }
 
@@ -1113,30 +1103,18 @@ function readStringArray(value: unknown): string[] {
     : [];
 }
 
-async function writeJsonFile(filePath: string, value: Record<string, unknown>): Promise<void> {
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf-8");
-}
-
 async function addPluginDirToConfig(filePath: string, pluginPath: string): Promise<void> {
-  const parsed = await readJsonFileOrEmpty(filePath);
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const dirs = readStringArray(plugins.dirs);
-  const resolvedPluginPath = resolve(pluginPath);
-  if (dirs.map((item) => resolve(item)).includes(resolvedPluginPath)) {
-    return;
-  }
-  await writeJsonFile(filePath, {
-    ...parsed,
-    plugins: {
-      ...plugins,
-      dirs: [...dirs, resolvedPluginPath],
-    },
+  await updateConfigDocument(filePath, (parsed) => {
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    const dirs = readStringArray(plugins.dirs);
+    const resolvedPluginPath = resolve(pluginPath);
+    if (dirs.some((item) => resolve(item) === resolvedPluginPath)) return;
+    return { ...parsed, plugins: { ...plugins, dirs: [...dirs, resolvedPluginPath] } };
   });
 }
 
 async function collectConfiguredPluginIds(configPath: string): Promise<Set<string>> {
-  const parsed = await readJsonFileOrEmpty(configPath);
+  const parsed = await readConfigDocument(configPath);
   const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
   const ids = new Set<string>();
   for (const pluginPath of readStringArray(plugins.dirs)) {
@@ -2014,25 +1992,25 @@ async function importPluginsForAgent(
       targetRoot: selectedTargetRoot,
       targetPath: join(selectedTargetRoot, basename(candidate.sourcePath)),
     };
-    const skipReason = await getPluginImportCandidateSkipReason(
-      targetCandidate,
-      existingPluginIdsByConfigPath,
-      workspacePath,
-      selectedTargetScope,
-    );
-    if (skipReason) {
-      skippedCount += 1;
-      pluginResults.push({
-        name: candidate.name,
-        path: candidate.sourcePath,
-        sourceScope: candidate.sourceRootScope,
-        status: "skipped",
-        skipReason,
-        ...(candidate.version ? { version: candidate.version } : {}),
-      });
-      continue;
-    }
     try {
+      const skipReason = await getPluginImportCandidateSkipReason(
+        targetCandidate,
+        existingPluginIdsByConfigPath,
+        workspacePath,
+        selectedTargetScope,
+      );
+      if (skipReason) {
+        skippedCount += 1;
+        pluginResults.push({
+          name: candidate.name,
+          path: candidate.sourcePath,
+          sourceScope: candidate.sourceRootScope,
+          status: "skipped",
+          skipReason,
+          ...(candidate.version ? { version: candidate.version } : {}),
+        });
+        continue;
+      }
       await mkdir(dirname(targetCandidate.targetPath), { recursive: true });
       await importPluginDirectory(candidate.sourcePath, targetCandidate.targetPath, importMode);
       await addPluginDirToConfig(selectedConfigPath, targetCandidate.targetPath);
@@ -2089,7 +2067,6 @@ async function importMcpServersForAgent(
   let skippedCount = 0;
   let failedCount = 0;
   const mcpServerResults: SettingsSyncMcpServerImportResult[] = [];
-  const existingNameKeysByTargetScope = new Map<SettingsSyncSourceScope, Set<string>>();
 
   for (const candidate of candidates) {
     const selectedTargetScope = targetScope ?? candidate.sourceRootScope;
@@ -2105,30 +2082,24 @@ async function importMcpServersForAgent(
       });
       continue;
     }
-    const skipReason = await getMcpImportCandidateSkipReason(
-      candidate,
-      existingNameKeysByTargetScope,
-      workspacePath,
-      selectedTargetScope,
-    );
-    if (skipReason) {
-      skippedCount += 1;
-      mcpServerResults.push({
-        name: candidate.name,
-        path: candidate.sourcePath,
-        sourceScope: candidate.sourceRootScope,
-        status: "skipped",
-        skipReason,
-      });
-      continue;
-    }
     try {
-      await addMcpServerToLcodeConfig(selectedConfigPath, candidate.name, candidate.config);
-      importedCount += 1;
-      const existingNameKeys = existingNameKeysByTargetScope.get(selectedTargetScope);
-      if (existingNameKeys) {
-        existingNameKeys.add(candidate.nameKey);
+      const added = await addMcpServerToLcodeConfig(
+        selectedConfigPath,
+        candidate.name,
+        candidate.config,
+      );
+      if (!added) {
+        skippedCount++;
+        mcpServerResults.push({
+          name: candidate.name,
+          path: candidate.sourcePath,
+          sourceScope: candidate.sourceRootScope,
+          status: "skipped",
+          skipReason: "sameNameExists",
+        });
+        continue;
       }
+      importedCount++;
       mcpServerResults.push({
         name: candidate.name,
         path: candidate.sourcePath,

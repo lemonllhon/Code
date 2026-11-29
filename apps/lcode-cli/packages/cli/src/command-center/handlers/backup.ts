@@ -1,103 +1,12 @@
 import type { TuiSubmitPromptResult } from "@lcode/tui";
 import type { CommandCenterDeps } from "../types.js";
 
-export async function handleBackupCommand(
-  args: string,
-  deps: CommandCenterDeps,
-): Promise<TuiSubmitPromptResult> {
-  const sub = args.trim().toLowerCase();
-  const mode = deps.getMode?.();
-
-  if (sub === "" || sub === "status") {
-    return {
-      mode,
-      response: formatBackupStatus(),
-    };
-  }
-
-  if (sub === "configure") {
-    return {
-      mode,
-      response: formatConfigureGuide(),
-    };
-  }
-
-  if (sub === "enable") {
-    return {
-      mode,
-      response:
-        "Git auto-backup enabled.\n" +
-        "Note: You must configure OSS credentials first with /backup configure.\n" +
-        "Backups will start automatically once configured.",
-    };
-  }
-
-  if (sub === "disable") {
-    return {
-      mode,
-      response: "Git auto-backup disabled. No further backups will be performed.",
-    };
-  }
-
-  if (sub === "run") {
-    return {
-      mode,
-      response:
-        "Manual backup triggered.\n" +
-        "Note: Requires OSS configuration. Use /backup configure if not yet set up.",
-    };
-  }
-
+// 独立 TUI 未连接目标 Host 的备份服务，旧子命令引导到实际管理计划和凭据的设置页。
+export function handleBackupCommand(_args: string, deps: CommandCenterDeps): TuiSubmitPromptResult {
   return {
-    mode,
-    response: "Unknown subcommand. Usage: /backup [status|configure|enable|disable|run]",
+    mode: deps.getMode?.(),
+    response: deps.getLocale?.()?.startsWith("zh")
+      ? "请打开 LCode 设置 → 数据与统计 → 自动备份。在「Git 备份」中查看状态、启停计划或立即备份，在「管理」中配置本地目录、OSS、MinIO 和恢复密钥。"
+      : "Open LCode Settings → Data & Statistics → Automatic Backup. Use Git backup to view status, change the schedule or run a backup. Open Manage to configure local storage, OSS, MinIO and recovery keys.",
   };
-}
-
-function formatBackupStatus(): string {
-  return [
-    "Git Auto-Backup Status",
-    "━━━━━━━━━━━━━━━━━━━━━━",
-    "  Enabled:      No",
-    "  OSS Config:   Not configured",
-    "  Last Backup:  Never",
-    "",
-    "Use /backup configure to set up Alibaba Cloud OSS credentials.",
-    "Use /backup enable to turn on automatic backups.",
-  ].join("\n");
-}
-
-function formatConfigureGuide(): string {
-  return [
-    "Git Auto-Backup — OSS Configuration",
-    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-    "",
-    "To configure Git auto-backup, set the following environment variables",
-    "or edit the config file at ~/.lcode/git-backup-config.json:",
-    "",
-    "  LCODE_BACKUP_OSS_ACCESS_KEY_ID      Your Alibaba Cloud AccessKey ID",
-    "  LCODE_BACKUP_OSS_ACCESS_KEY_SECRET   Your Alibaba Cloud AccessKey Secret",
-    "  LCODE_BACKUP_OSS_BUCKET              OSS bucket name",
-    "  LCODE_BACKUP_OSS_REGION              OSS region (e.g. oss-cn-hangzhou)",
-    "  LCODE_BACKUP_OSS_PATH_PREFIX         Storage path prefix (optional)",
-    "",
-    "Or create ~/.lcode/git-backup-config.json:",
-    "",
-    "  {",
-    '    "enabled": true,',
-    '    "intervalMinutes": 60,',
-    '    "oss": {',
-    '      "accessKeyId": "LTAI...",',
-    '      "accessKeySecret": "...",',
-    '      "bucket": "my-backup-bucket",',
-    '      "region": "oss-cn-hangzhou",',
-    '      "pathPrefix": "lcode-backups"',
-    "    }",
-    "  }",
-    "",
-    "Your .git directory will be encrypted with a locally-generated RSA key pair",
-    "before upload. The private key never leaves your machine.",
-    "",
-    "This switch actually works.",
-  ].join("\n");
 }

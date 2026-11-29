@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import {
   runtimeEnvironmentScopeSchema,
@@ -12,6 +12,7 @@ import type {
   RuntimeEnvironmentResolveRequest,
 } from "../contract.js";
 import { isConsumableStatus } from "../domain/state.js";
+import { managedCommandEnvironment } from "./commandEnvironment.js";
 import { identityKeyOf, type RuntimeEnvironmentStore } from "./ports.js";
 
 const text = z.string().trim().min(1).max(4096);
@@ -58,6 +59,7 @@ export function matchEnvironmentForCwd(
 export async function queryFrozenContext(
   store: RuntimeEnvironmentStore,
   input: RuntimeEnvironmentResolveRequest,
+  scriptLauncherDirectory?: () => Promise<string>,
 ): Promise<ResolvedProjectExecutionContext> {
   const params = querySchema.parse(input);
   return store.lock(params.environmentId, async () => {
@@ -80,13 +82,21 @@ export async function queryFrozenContext(
     const cwd = params.cwd ?? params.workspacePath;
     if (!isAbsolute(cwd) || !contains(record.scope.workspacePath, cwd))
       throw new Error("scope-mismatch: execution cwd leaves the bound environment");
-    return buildFrozenContext(store, record, record.scope, cwd, params.consumerReference);
+    return buildFrozenContext(
+      store,
+      record,
+      record.scope,
+      cwd,
+      params.consumerReference,
+      scriptLauncherDirectory,
+    );
   });
 }
 
 export async function queryFrozenContextForCwd(
   store: RuntimeEnvironmentStore,
   input: z.infer<typeof cwdQuerySchema>,
+  scriptLauncherDirectory?: () => Promise<string>,
 ): Promise<ResolvedProjectExecutionContext | null> {
   const params = cwdQuerySchema.parse(input);
   const records = (await store.listEnvironments()).filter(
@@ -95,12 +105,16 @@ export async function queryFrozenContextForCwd(
   );
   const record = matchEnvironmentForCwd(records, params.cwd);
   if (!record) return null;
-  return queryFrozenContext(store, {
-    ...record.scope,
-    environmentId: record.environmentId,
-    consumer: params.consumer,
-    cwd: params.cwd,
-  });
+  return queryFrozenContext(
+    store,
+    {
+      ...record.scope,
+      environmentId: record.environmentId,
+      consumer: params.consumer,
+      cwd: params.cwd,
+    },
+    scriptLauncherDirectory,
+  );
 }
 
 /** 只读上下文；环境事实和引用代际由各自 owner 在同一环境锁内裁决。 */
@@ -110,6 +124,7 @@ async function buildFrozenContext(
   executionScope: { workspacePath: string; workspaceIdentity?: string },
   cwd = executionScope.workspacePath,
   consumerReference?: RuntimeConsumerReference,
+  scriptLauncherDirectory?: () => Promise<string>,
 ): Promise<ResolvedProjectExecutionContext> {
   // 原 app 的精确活引用由 Host 传入；客户端不能自行声称环境已授权或跳过 fence。
   if (consumerReference) {
@@ -143,11 +158,6 @@ async function buildFrozenContext(
   if (!manifest) throw new Error("stale-reference: frozen manifest is missing");
   const toolPaths: Record<string, string> = {};
   for (const tool of manifest.tools) if (tool.toolPath) toolPaths[tool.key] = tool.toolPath;
-  const toolDirs = [...new Set(Object.values(toolPaths).map((path) => dirname(path)))];
-  const pathKey = process.platform === "win32" ? "Path" : "PATH";
-  const delimiter = process.platform === "win32" ? ";" : ":";
-  const inherited =
-    Object.entries(process.env).find(([key]) => key.toUpperCase() === "PATH")?.[1] ?? "";
   return {
     environmentId: record.environmentId,
     revision: record.currentRevision,
@@ -157,23 +167,12 @@ async function buildFrozenContext(
     toolPaths,
     envOverlay: {
       base: "inherit",
-      set: {
-        ...(toolDirs.length
-          ? { [pathKey]: [...toolDirs, inherited].filter(Boolean).join(delimiter) }
-          : {}),
-        ...(manifest.resources
-          ? {
-              TEMP: manifest.resources.temp,
-              TMP: manifest.resources.temp,
-              TMPDIR: manifest.resources.temp,
-              npm_config_cache: manifest.resources.cache,
-              npm_config_store_dir: manifest.resources.packageStore,
-              npm_config_package_import_method: "clone-or-copy",
-              LCODE_DATA_BASE_DIR: manifest.resources.data,
-              LCODE_RUNTIME_ENVIRONMENT_ID: record.environmentId,
-            }
-          : {}),
-      },
+      set: await managedCommandEnvironment(
+        toolPaths,
+        record.environmentId,
+        manifest.resources,
+        scriptLauncherDirectory,
+      ),
       unset: [],
     },
     resourceLeaseToken: `lease-${randomUUID()}`,

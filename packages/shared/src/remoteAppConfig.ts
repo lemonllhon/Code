@@ -1,4 +1,5 @@
 import type { Locale } from "./protocol.js";
+import { isSystemBrowserUrl } from "./platform.js";
 
 interface RemoteAppConfigLike {
   feedback_url?: unknown;
@@ -15,7 +16,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function sanitizeUrl(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+  // 帮助配置会流向系统浏览器或网络请求，只接收可解析的 HTTP(S) 地址。
+  return typeof value === "string" && isSystemBrowserUrl(value) ? value.trim() : undefined;
 }
 
 export function getFeedbackUrlFromConfig(config: unknown): string | undefined {

@@ -29,8 +29,7 @@ import type { Theme } from "@/useTheme.js";
  * 可被 `opts.contentType` 覆盖，是这条链路唯一的类型真相（store 读回来时会自己重新嗅一次，
  * 那个值刻意不用）。
  *
- * **刻意不做 iframe**：renderer 没有 CSP，`allow-scripts allow-same-origin` 的 sandbox 组合
- * 等价于逃逸。html 因此走既有的浏览器 tab（见 `WorkflowArtifactHtmlCard`）。
+ * HTML 通过隔离的浏览器 tab 展示（见 `WorkflowArtifactHtmlCard`），保持产出脚本和应用窗口的权限边界。
  */
 
 // 三个重量级查看器都懒加载：pdf.js / docx-preview / xlsx wasm 各自都是几百 KB，

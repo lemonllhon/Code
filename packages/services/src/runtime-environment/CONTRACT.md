@@ -15,6 +15,7 @@
 - 既有执行/终端/MCP owner 拥有子进程、PTY、退出与停止证明；环境服务保存收据并协调，不按 PID、端口或进程名授权停止。
 - 跨窗口环境锁、resource lease 和 fencing 由目标 Host 环境 owner 协调。Main、relay、Renderer、手机不保存环境业务队列、快照或租约。
 - UI 只读投影；草稿、pending overlay、展开状态和诊断追加意图不构成环境事实。
+- 准备与日常执行从同一冻结 manifest 派生包管理器 PATH、缓存和 npm 全局安装目录。Host 提供的脚本启动器按当前进程的冻结工具路径运行，每个项目的工具选择与写入位置由其环境记录决定。
 
 身份规则固定为 `workspaceIdentity?.trim() || workspacePath`；`workspacePath` 只用于文件、cwd、Git 和展示。远端请求必须同时保留 `workspaceIdentity` 与 `remoteSessionId`，不能按路径单独授权。
 

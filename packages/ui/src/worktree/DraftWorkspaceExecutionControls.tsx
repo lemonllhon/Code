@@ -88,6 +88,19 @@ function DraftExecutionControls({
   const { loading, update } = useSettings();
   const [savingMode, setSavingMode] = useState(false);
   const [modeError, setModeError] = useState<{ scope: string; message: string } | null>(null);
+  const applyChoice = (mode: "local" | "worktree", executionSetId?: string) => {
+    choose(scope, {
+      mode,
+      executionSetId,
+      newWorktree: false,
+      existingBinding: undefined,
+      worktreeLabel: undefined,
+      baseRef: undefined,
+      baseRefs: undefined,
+      branchName: undefined,
+      branchNames: undefined,
+    });
+  };
   const saveMode = async (mode: "local" | "worktree" | "executionSet") => {
     if (savingMode || selection?.frozen || selection?.requestId) return;
     if (mode === "executionSet") {
@@ -95,23 +108,10 @@ function DraftExecutionControls({
       if (target) selectSet(target.id);
       return;
     }
-    const applyChoice = () => {
-      choose(scope, {
-        mode,
-        newWorktree: false,
-        existingBinding: undefined,
-        worktreeLabel: undefined,
-        executionSetId: undefined,
-        baseRef: undefined,
-        baseRefs: undefined,
-        branchName: undefined,
-        branchNames: undefined,
-      });
-    };
     setModeError(null);
     // 新配置下的手动改选只覆盖此草稿。尚未启用新规则的旧项目沿用原保存行为。
     if (resolution.hasConfiguredPreference) {
-      applyChoice();
+      applyChoice(mode);
       return;
     }
     setSavingMode(true);
@@ -121,7 +121,7 @@ function DraftExecutionControls({
           [workspaceIdentity?.trim() || workspacePath]: { executionMode: mode },
         },
       });
-      applyChoice();
+      applyChoice(mode);
     } catch (reason) {
       setModeError({ scope, message: getErrorMessage(reason) });
     } finally {
@@ -131,17 +131,7 @@ function DraftExecutionControls({
   const selectSet = (executionSetId: string) => {
     if (savingMode || !sets.ready.some((snapshot) => snapshot.id === executionSetId)) return;
     setModeError(null);
-    choose(scope, {
-      mode: "worktree",
-      executionSetId,
-      existingBinding: undefined,
-      worktreeLabel: undefined,
-      newWorktree: false,
-      baseRef: undefined,
-      baseRefs: undefined,
-      branchName: undefined,
-      branchNames: undefined,
-    });
+    applyChoice("worktree", executionSetId);
   };
   const pending = Boolean(selection?.requestId);
   // 中文依据：侧栏预选工作集只是草稿默认值，首次发送冻结后才禁止切换执行位置。
@@ -346,7 +336,18 @@ function DraftExecutionControls({
           {intl.formatMessage({ id: "worktree.set.unavailable" })}
         </span>
       ) : null}
-      {resolution.status === "unavailable" && !executionSetId && !capabilityMessage ? (
+      {resolution.needsLocalEnvironment ? (
+        <span role="status" className="basis-full text-ui-sm text-foreground-subtle">
+          {intl.formatMessage({ id: "worktree.flex.environment.worksetChoice" })}{" "}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => choose(scope, { localEnvironmentForNewSet: true })}
+          >
+            {intl.formatMessage({ id: "worktree.flex.environment.useLocalOnce" })}
+          </Button>
+        </span>
+      ) : resolution.status === "unavailable" && !executionSetId && !capabilityMessage ? (
         <span role="alert" className="basis-full text-ui-sm text-warning">
           {intl.formatMessage(
             { id: "worktree.priority.unavailable" },
@@ -394,7 +395,7 @@ function DraftExecutionControls({
               workspacePath={workspacePath}
               workspaceIdentity={workspaceIdentity}
               compact
-              showEnvironmentPolicy={worktree}
+              showEnvironmentPolicy={worktree && !capability.collaboration}
             />
           </PopoverContent>
         </Popover>

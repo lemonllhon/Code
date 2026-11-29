@@ -194,3 +194,7 @@ RuntimeTaskRegistry 是用途和执行代次的唯一事实所有者，Execution
 - 目标已跟踪文件相对 HEAD 的工作区差异为 +463/-72 行，包含原有提交弹窗与语言等本地修改，不能视为本轮独占增量；新增测试/夹具/spec 另计。保留所有无关本地改动。
 - 正式构建完成：`LCODE_ENV=production`、`LCODE_PREVIEW_IDENTITY=0`，完整 `pnpm bundle:desktop -- --os win --arch x64` 退出 0，无 skip prepare/build。身份、运行时依赖、native resource policy 和体积校验通过。安装包 `packages/desktop/dist/LCode-3.16.5-win-x64.exe`，2026-09-30 21:28:01（+08:00），150351968 字节（143.4 MiB），SHA256 `819EBDCF8421125ED996012101250845BBE0ADC58768F114243B6442D8F52A26`。
 - 包内核对：renderer 包含中文保留确认文案；实际 `resources/glm/lcode.cjs` 包含用户审批限制、默认临时预览提示、拒绝不绕过提示，Windows/POSIX 杀树都返回对应 settlement，run 等待该 settlement。Linux/macOS arm64/x64 四组远程 CLI 资源均包含相同修复。未安装或重启用户应用；旧会话已经遗留的服务不自动追杀。
+
+## Git 只读判断
+
+Git 命令的自动只读分类需要明确的工作目录。只有确认缺少仓库标记时才继续向上检查；仓库标记不可读、格式异常、或目标无法验证均回到正常权限判断。POSIX 原始路径的大小写用于文件访问。

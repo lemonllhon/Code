@@ -1,5 +1,6 @@
 import {
   lcodeProtocolMethods,
+  runtimeEnvironmentReferenceSchema,
   worktreeExecutionBindingSchema,
   worktreeGetBindingResultSchema,
 } from "@lcode/shared";
@@ -14,7 +15,10 @@ import {
   PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS,
 } from "./protocol-request-deadlines.js";
 import { filesystemMcpRoots, remapFilesystemMcpServers } from "./worktree-mcp-scope.js";
-import { retainRuntimeEnvironmentSession } from "./runtime-environment-session.js";
+import {
+  requireManagedEnvironment,
+  retainRuntimeEnvironmentSession,
+} from "./runtime-environment-session.js";
 import { summarizeWorktreeTaskName } from "./worktree-task-name.js";
 import { prepareProtocolExecutionSet } from "./protocol-execution-set.js";
 
@@ -80,7 +84,13 @@ export async function prepareForkWorktree(
     modelSelection: record.app.runtime?.getSessionModelSelection(),
     fallbackName: "分叉会话",
   });
-  // 命名会等待模型，来源可能已开始新一轮；快照前必须重新检查运行事实。
+  // 分叉沿用来源的托管策略，子树须由 Host 独立准备；旧记录可从持久化引用识别托管来源。
+  const environmentPolicy =
+    parentBinding?.environmentRef || source.environmentRef
+      ? "managed"
+      : parentBinding?.environmentPolicy;
+  if (environmentPolicy === "managed") await requireManagedEnvironment(context, origin);
+  // 命名及能力查询会等待异步结果，快照前重新检查来源是否空闲。
   assertForkSourceIdle(record);
   const binding = await context.requestClient(
     lcodeProtocolMethods.worktreePrepareExecution,
@@ -89,6 +99,7 @@ export async function prepareForkWorktree(
       requestId: commandId,
       taskId,
       taskName,
+      ...(environmentPolicy ? { environmentPolicy } : {}),
       forkSource: {
         workspacePath: source.workspacePath,
         workspaceIdentity: source.workspaceIdentity,
@@ -116,6 +127,13 @@ export async function prepareForkWorktree(
     binding.originalWorkspaceIdentity !== origin.workspaceIdentity
   )
     throw new Error("Fork worktree binding does not match its owner");
+  if (
+    environmentPolicy === "managed" &&
+    (!runtimeEnvironmentReferenceSchema.safeParse(binding.environmentRef).success ||
+      binding.environmentRef?.environmentId === parentBinding?.environmentRef?.environmentId ||
+      binding.environmentRef?.environmentId === source.environmentRef?.environmentId)
+  )
+    throw new Error("Fork requires a new ready managed environment");
   const workspace = {
     ...buildWorkspaceRef(binding),
     executionBindingId: binding.id,

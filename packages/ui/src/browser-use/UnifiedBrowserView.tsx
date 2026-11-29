@@ -970,7 +970,7 @@ export function UnifiedBrowserView({
     if (!webview || !browserState.isReady) return;
     runWebviewAction(() => {
       const currentUrl = webview.getURL();
-      // 安全边界：系统默认浏览器入口只允许 Web URL 和 file URL，仍禁止 about/data 等内联协议。
+      // 网页当前位置交给系统浏览器时只接受网络链接，本地文件走独立的显式文件操作。
       if (!isDefaultBrowserOpenableUrl(currentUrl)) return;
       platform.openExternal(currentUrl);
     });

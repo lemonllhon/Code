@@ -5,9 +5,7 @@ import {
   lcodeWorkspaceRefSchema,
   worktreeExecutionBindingSchema,
   worktreeGetBindingResultSchema,
-  runtimeEnvironmentCapabilitiesResultSchema,
   runtimeEnvironmentReferenceSchema,
-  type RuntimeEnvironmentAction,
   type ExecutionIntent,
   type LCodeAgentMcpServer,
   type LCodeWorkspaceRef,
@@ -21,20 +19,16 @@ import {
   PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS,
 } from "./protocol-request-deadlines.js";
 import { filesystemMcpRoots, remapFilesystemMcpServers } from "./worktree-mcp-scope.js";
-import { retainRuntimeEnvironmentSession } from "./runtime-environment-session.js";
+import {
+  requireManagedEnvironment,
+  retainRuntimeEnvironmentSession,
+} from "./runtime-environment-session.js";
 import {
   prepareProtocolExecutionSet,
   restoreProtocolExecutionSet,
 } from "./protocol-execution-set.js";
 
 export { WORKTREE_BINDING_ENTRY } from "./workspace.js";
-const MANAGED_ENVIRONMENT_PROTOCOL_VERSION = 1;
-const MANAGED_EXECUTION_ACTIONS: readonly RuntimeEnvironmentAction[] = [
-  "prepare",
-  "resolveContext",
-  "retainSession",
-  "releaseConsumer",
-];
 export class WorktreePreparationError extends Error {
   readonly reasonCode = "fault.command.worktreePreparationFailed";
   constructor(cause: unknown) {
@@ -115,24 +109,7 @@ export async function prepareProtocolExecution(
     input.execution.environmentPolicy === "managed" &&
     !input.execution.recoveryVersion
   ) {
-    // 托管能力属于 Host，不是 CLI；先协商再产生 checkout 副作用，缺方法/动作不能降级。
-    const { capabilities } = await context.requestClient(
-      lcodeProtocolMethods.runtimeEnvironmentCapabilities,
-      {
-        workspacePath: origin.workspacePath,
-        ...(origin.workspaceIdentity ? { workspaceIdentity: origin.workspaceIdentity } : {}),
-      },
-      runtimeEnvironmentCapabilitiesResultSchema,
-      { timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
-    );
-    if (
-      !capabilities.managedEnvironments ||
-      capabilities.protocolVersion !== MANAGED_ENVIRONMENT_PROTOCOL_VERSION ||
-      MANAGED_EXECUTION_ACTIONS.some((action) => !capabilities.actions?.includes(action))
-    )
-      throw new Error(
-        `Host managed runtime environment capability unavailable: ${capabilities.missingReason ?? "protocol or required actions missing"}`,
-      );
+    await requireManagedEnvironment(context, origin);
   }
   const binding = await context.requestClient(
     lcodeProtocolMethods.worktreePrepareExecution,

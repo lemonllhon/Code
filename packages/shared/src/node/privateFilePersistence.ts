@@ -1,6 +1,8 @@
-import { createHash } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash, randomUUID } from "node:crypto";
+import { linkSync, rmSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { acquireFileLock } from "./atomicFileLock.js";
 
@@ -9,6 +11,7 @@ const DEFAULT_LOCK_OWNERLESS_GRACE_MS = 100;
 const DEFAULT_LOCK_MAX_WAIT_MS = 8_000;
 const DEFAULT_RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800] as const;
 const processFileLockTails = new Map<string, Promise<void>>();
+const heldFileLocks = new AsyncLocalStorage<Map<string, { held: boolean }>>();
 
 export interface SharedFileLockOptions {
   lockRetryDelaysMs?: readonly number[];
@@ -48,6 +51,33 @@ async function renameWithRetry(
   }
 }
 
+/** 同步读取配置的兼容迁移只能试取得锁，不能阻塞同进程等待中的异步 writer。 */
+export function tryWithFileLockSync(filePath: string, operation: () => void): boolean {
+  const lockPath = `${filePath}.lock`;
+  const staging = `${lockPath}.${randomUUID()}.tmp`;
+  // 先写全 PID 再排他发布；异步 owner 识别这种既有的单文件锁格式并能回收退出的 PID。
+  try {
+    writeFileSync(staging, JSON.stringify({ pid: process.pid, createdAt: Date.now() }), {
+      flag: "wx",
+      mode: 0o600,
+    });
+    try {
+      linkSync(staging, lockPath);
+    } catch (error) {
+      if (getErrorCode(error) === "EEXIST") return false;
+      throw error;
+    }
+    try {
+      operation();
+      return true;
+    } finally {
+      rmSync(lockPath);
+    }
+  } finally {
+    rmSync(staging, { force: true });
+  }
+}
+
 export async function withFileLock<T>(
   filePath: string,
   operation: () => Promise<T>,
@@ -55,15 +85,21 @@ export async function withFileLock<T>(
 ): Promise<T> {
   // 同一进程几十个 caller 同时轮询目录锁会形成惊群，后排请求可能在
   // 很短的实际写入之后仍撞上 8 秒超时。先做进程内 FIFO，每个进程只让队首竞争 OS 锁。
-  const previousTail = processFileLockTails.get(filePath) ?? Promise.resolve();
+  const absolutePath = resolve(filePath);
+  const key = process.platform === "win32" ? absolutePath.toLowerCase() : absolutePath;
+  const inherited = heldFileLocks.getStore();
+  // 同一调用链等待自己释放会永远停在进程内 FIFO；独立调用仍按到达顺序排队。
+  if (inherited?.get(key)?.held) throw new Error(`Reentrant file lock: ${filePath}`);
+  const previousTail = processFileLockTails.get(key) ?? Promise.resolve();
   let releaseProcessQueue!: () => void;
   const currentTail = new Promise<void>((resolve) => {
     releaseProcessQueue = resolve;
   });
-  processFileLockTails.set(filePath, currentTail);
+  processFileLockTails.set(key, currentTail);
   await previousTail;
 
   let releaseLock: (() => Promise<void>) | undefined;
+  const owner = { held: true };
   try {
     await mkdir(dirname(filePath), { recursive: true });
     releaseLock = await acquireFileLock(
@@ -72,14 +108,15 @@ export async function withFileLock<T>(
       options.lockOwnerlessGraceMs ?? DEFAULT_LOCK_OWNERLESS_GRACE_MS,
       options.lockMaxWaitMs ?? DEFAULT_LOCK_MAX_WAIT_MS,
     );
-    return await operation();
+    return await heldFileLocks.run(new Map(inherited).set(key, owner), operation);
   } finally {
     try {
       await releaseLock?.();
     } finally {
+      owner.held = false;
       releaseProcessQueue();
-      if (processFileLockTails.get(filePath) === currentTail) {
-        processFileLockTails.delete(filePath);
+      if (processFileLockTails.get(key) === currentTail) {
+        processFileLockTails.delete(key);
       }
     }
   }

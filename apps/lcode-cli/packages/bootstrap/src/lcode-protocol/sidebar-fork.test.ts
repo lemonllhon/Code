@@ -117,6 +117,8 @@ test("new-tree fork retains its new environment, never the source reference", as
   const sourceRef = { environmentId: "a".repeat(32), revision: 1 };
   const newRef = { environmentId: "b".repeat(32), revision: 1 };
   const retained: Record<string, unknown>[] = [];
+  let childRef: typeof newRef | undefined = newRef;
+  let supported = true;
   const calls: { method: string; timeoutMs: number | undefined }[] = [];
   const record = {
     workspace: { workspacePath: "/origin", workspaceKey: "/origin", environmentRef: sourceRef },
@@ -133,10 +135,19 @@ test("new-tree fork retains its new environment, never the source reference", as
     ) => {
       calls.push({ method, timeoutMs: options?.timeoutMs });
       if (method === lcodeProtocolMethods.worktreeGetBinding) return { binding: null };
+      if (method === lcodeProtocolMethods.runtimeEnvironmentCapabilities)
+        return {
+          capabilities: {
+            managedEnvironments: supported,
+            protocolVersion: 1,
+            actions: ["prepare", "resolveContext", "retainSession", "releaseConsumer"],
+          },
+        };
       if (method === lcodeProtocolMethods.runtimeEnvironmentRetainSession) {
         retained.push(params);
         return { retained: true };
       }
+      assert.equal(params.environmentPolicy, "managed");
       return {
         status: "ready",
         taskId: String(createSessionId("new-tree")),
@@ -145,22 +156,47 @@ test("new-tree fork retains its new environment, never the source reference", as
         workspacePath: "/new-tree",
         checkoutPath: "/new-tree",
         repositoryRoot: "/origin",
-        environmentRef: newRef,
+        environmentRef: childRef,
       };
     },
   } as unknown as LCodeProtocolAgentServerContext;
   const prepared = await prepareForkWorktree(context, record, "new-tree");
   // 分叉读取来源绑定与新会话命名元数据，两次绑定查询都受元数据超时保护。
   assert.deepEqual(calls, [
-    { method: lcodeProtocolMethods.worktreeGetBinding, timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
-    { method: lcodeProtocolMethods.worktreeGetBinding, timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
-    { method: lcodeProtocolMethods.worktreePrepareExecution, timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS },
-    { method: lcodeProtocolMethods.runtimeEnvironmentRetainSession, timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS },
+    {
+      method: lcodeProtocolMethods.worktreeGetBinding,
+      timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS,
+    },
+    {
+      method: lcodeProtocolMethods.worktreeGetBinding,
+      timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS,
+    },
+    {
+      method: lcodeProtocolMethods.runtimeEnvironmentCapabilities,
+      timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS,
+    },
+    {
+      method: lcodeProtocolMethods.worktreePrepareExecution,
+      timeoutMs: PROTOCOL_PREPARATION_REQUEST_TIMEOUT_MS,
+    },
+    {
+      method: lcodeProtocolMethods.runtimeEnvironmentRetainSession,
+      timeoutMs: PROTOCOL_METADATA_REQUEST_TIMEOUT_MS,
+    },
   ]);
   assert.deepEqual(prepared.workspace.environmentRef, newRef);
   assert.equal(retained.length, 1);
   assert.deepEqual(retained[0]?.environmentRef, newRef);
   assert.equal(retained[0]?.sessionId, prepared.taskId);
+  for (const invalid of [undefined, sourceRef, { ...newRef, revision: 0 }]) {
+    childRef = invalid;
+    await assert.rejects(prepareForkWorktree(context, record, "new-tree"), /managed environment/i);
+  }
+  assert.equal(retained.length, 1);
+  calls.length = 0;
+  supported = false;
+  await assert.rejects(prepareForkWorktree(context, record, "new-tree"), /capability unavailable/i);
+  assert.ok(!calls.some(({ method }) => method === lcodeProtocolMethods.worktreePrepareExecution));
 });
 
 test("new worktree fork refuses running sources and rejects foreign bindings before child commit", async () => {

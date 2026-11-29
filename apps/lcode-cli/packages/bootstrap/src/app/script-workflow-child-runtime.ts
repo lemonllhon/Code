@@ -150,7 +150,6 @@ export function createScriptWorkflowAgentRuntime(input: {
           ...(systemPrompt === undefined ? {} : { systemPrompt }),
           agentName: input.request.opts?.agentType ?? "lcode-workflow",
           maxTurns: input.request.opts?.maxTurns ?? input.deps.runtimeConfig.maxTurns,
-          mode: "yolo",
           modelSelection,
           parentSessionId: input.deps.sessionId,
           subagents: { enabled: false },
@@ -158,6 +157,8 @@ export function createScriptWorkflowAgentRuntime(input: {
           toolAllowlist: input.request.opts?.tools,
           workingDirectory: input.deps.workingDirectory,
           ...input.configOverrides,
+          // 脚本和动态工作流沿用生效的父权限，配置覆盖不能提升本次子任务的权限。
+          mode: input.deps.runtime.getMode(),
         },
         {
           ...createRuntimeDeps(input.deps, input.traceContext, input.childSessionId, clientPorts),

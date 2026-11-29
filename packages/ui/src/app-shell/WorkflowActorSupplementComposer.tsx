@@ -138,7 +138,7 @@ export function WorkflowActorSupplementComposer({
                     {showUploadStatus ? (
                       <span
                         aria-label={uploadStatusLabel}
-                        className="absolute inset-0 grid place-items-center rounded-lg bg-background/85 text-[7px] font-semibold text-foreground"
+                        className="absolute inset-0 grid place-items-center rounded-lg bg-background/85 text-ui-xs font-semibold text-foreground"
                         role={attachment.uploadStatus === "failed" ? "alert" : "status"}
                       >
                         <svg

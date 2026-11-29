@@ -1,17 +1,8 @@
 /* eslint-disable max-lines -- plugin 同步需要集中维护候选扫描、归档安全、远端判重和配置写入，拆分会增加远端同步回归面。 */
+import { readConfigDocument, updateConfigDocument } from "../remote-sync/configDocument.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import {
-  cp,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  realpath,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, readdir, realpath, rename, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type {
@@ -71,7 +62,7 @@ interface MarketplaceSourceMirrorEntry {
 
 const INLINE_PLUGIN_MARKETPLACE = "inline";
 const DEFAULT_MAX_ARCHIVE_BYTES = 50 * 1024 * 1024;
-const USER_CONFIG_FILE_MODE = 0o600;
+
 const MARKETPLACE_SOURCE_ROOT_DIRECTORY = "marketplace-sources";
 const MIRRORED_MARKETPLACE_PLUGIN_ROOT = "plugins";
 const PLUGIN_MANIFEST_RELATIVE_PATHS = [
@@ -400,7 +391,7 @@ async function importMarketplaceSourceArchiveInternal(
 }
 
 async function readUserPluginConfigState(): Promise<UserPluginConfigState> {
-  const parsed = await readJsonFileOrEmpty(getUserLcodeConfigPath());
+  const parsed = await readConfigDocument(getUserLcodeConfigPath());
   const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
   const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
   const enabledOverrides = new Map<string, boolean>();
@@ -908,30 +899,31 @@ async function addPluginDirToUserConfig(
   enabledOverride: boolean | undefined,
 ): Promise<void> {
   const filePath = getUserLcodeConfigPath();
-  const parsed = await readJsonFileOrEmpty(filePath);
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const resolvedPluginPath = resolve(pluginPath);
-  const dirs = readStringArray(plugins.dirs);
-  const nextDirs = dirs.map((item) => resolve(item)).includes(resolvedPluginPath)
-    ? dirs
-    : [...dirs, resolvedPluginPath];
-  const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
-  await writeJsonFileAtomic(filePath, {
-    ...parsed,
-    plugins: {
-      ...plugins,
-      dirs: nextDirs,
-      ...(enabledOverride !== undefined
-        ? {
-            enabledPlugins: {
-              ...enabledPlugins,
-              [pluginId]: enabledOverride,
-            },
-          }
-        : Object.keys(enabledPlugins).length > 0
-          ? { enabledPlugins }
-          : {}),
-    },
+  await updateConfigDocument(filePath, (parsed) => {
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    const resolvedPluginPath = resolve(pluginPath);
+    const dirs = readStringArray(plugins.dirs);
+    const nextDirs = dirs.map((item) => resolve(item)).includes(resolvedPluginPath)
+      ? dirs
+      : [...dirs, resolvedPluginPath];
+    const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
+    return {
+      ...parsed,
+      plugins: {
+        ...plugins,
+        dirs: nextDirs,
+        ...(enabledOverride !== undefined
+          ? {
+              enabledPlugins: {
+                ...enabledPlugins,
+                [pluginId]: enabledOverride,
+              },
+            }
+          : Object.keys(enabledPlugins).length > 0
+            ? { enabledPlugins }
+            : {}),
+      },
+    };
   });
 }
 
@@ -1085,36 +1077,6 @@ function readRequiredString(value: unknown, label: string): string {
     throw new Error(`missing ${label}`);
   }
   return value.trim();
-}
-
-async function readJsonFileOrEmpty(filePath: string): Promise<Record<string, unknown>> {
-  let raw: string;
-  try {
-    raw = await readFile(filePath, "utf-8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return {};
-    }
-    throw error;
-  }
-  const parsed = JSON.parse(raw) as unknown;
-  if (!isRecord(parsed)) {
-    throw new Error(`invalid json object: ${filePath}`);
-  }
-  return parsed;
-}
-
-async function writeJsonFileAtomic(
-  filePath: string,
-  value: Record<string, unknown>,
-): Promise<void> {
-  await mkdir(dirname(filePath), { recursive: true });
-  const tempPath = join(dirname(filePath), `.tmp-${basename(filePath)}-${randomUUID()}`);
-  await writeFile(tempPath, `${JSON.stringify(value, null, 2)}\n`, {
-    encoding: "utf-8",
-    mode: USER_CONFIG_FILE_MODE,
-  });
-  await rename(tempPath, filePath);
 }
 
 function readStringArray(value: unknown): string[] {

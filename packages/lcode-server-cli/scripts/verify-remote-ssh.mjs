@@ -10,6 +10,7 @@
  * `--keep` 保留容器与隧道供手工调试（脚本会打印连接方式）。
  */
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -182,7 +183,10 @@ async function main() {
   );
 
   log("start daemon on remote");
-  const { stdout: daemonOutput } = await ssh("/root/lcode-server/bin/lcode serve --daemon --json");
+  const hostProof = randomBytes(32).toString("hex");
+  const { stdout: daemonOutput } = await run("ssh", [...sshBaseArgs, sshTargetHost, "sh -s"], {
+    input: `export LCODE_SERVER_SKIP_SERVICE_REGISTRATION=1 LCODE_RPC_HOST_SECRET=${hostProof}\nexec /root/lcode-server/bin/lcode serve --daemon --json\n`,
+  });
   const daemonStatus = JSON.parse(daemonOutput.trim().split("\n").pop());
   assert(daemonStatus.state === "ready", `daemon ready, got: ${daemonOutput}`);
   assert(
@@ -239,7 +243,10 @@ async function main() {
     unauthorized.status === 401,
     `/ws/host without ticket must be 401, got ${unauthorized.status}`,
   );
-  const ticketResponse = await fetch(`${baseUrl}/api/rpc-host-capability`, { method: "POST" });
+  const ticketResponse = await fetch(`${baseUrl}/api/rpc-host-capability`, {
+    method: "POST",
+    headers: { "x-lcode-host-proof": hostProof },
+  });
   const ticket = await ticketResponse.json();
   assert(
     typeof ticket.capability === "string" && ticket.capability.length > 0,

@@ -1,4 +1,4 @@
-import { migrateHomeBrandDataRootSync } from "@lcode/shared/node";
+import { migrateHomeBrandDataRootSync, takeRpcHostSecret } from "@lcode/shared/node";
 import { createLocalServices, getDataBaseDir, getAppConfigDir } from "@lcode/services/node";
 import {
   materializeBundledLCodeBuiltinProviderConfig,
@@ -12,6 +12,7 @@ import {
 } from "../../../scripts/runtime-development-env.mjs";
 
 async function main(): Promise<void> {
+  const hostSecret = takeRpcHostSecret(process.env);
   assertRuntimeDevelopmentDataRoot(process.env);
   const port = resolveServerPort(process.env);
   const host = resolveServerHost(process.env);
@@ -29,9 +30,10 @@ async function main(): Promise<void> {
   });
 
   createHttpServer(services, port, {
+    ...(hostSecret ? { hostSecret } : {}),
     ...(host ? { host } : {}),
     ...(staticRoot ? { staticRoot, spaFallback: true } : {}),
-    ...(authToken ? { authToken, authRequired: true } : {}),
+    ...(authToken ? { authToken } : {}),
   });
 }
 

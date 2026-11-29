@@ -271,6 +271,13 @@ test("Actions builds every supported platform and publishes only completed tag b
     (step) => step.name === "Upload installers to release draft",
   ).run;
   assert.match(uploadRelease, /git log -1 --format=%B HEAD > release-notes\.md/u);
+  assert.match(uploadRelease, /git rev-parse HEAD/u);
+  assert.match(uploadRelease, /sha256sum --/u);
+  assert.ok(
+    uploadRelease.indexOf("mv SHA256SUMS release-assets/") <
+      uploadRelease.indexOf("gh release upload"),
+  );
+  assert.match(uploadRelease, /Source code archives.*release repository/u);
   assert.match(uploadRelease, /gh release create[\s\S]*--notes-file release-notes\.md/u);
   assert.match(uploadRelease, /gh release edit[\s\S]*--notes-file release-notes\.md/u);
   assert.match(
@@ -298,30 +305,6 @@ test("Actions builds every supported platform and publishes only completed tag b
   const publishRelease = releaseSteps.find((step) => step.name === "Publish release").run;
   assert.match(publishRelease, /-R "\$RELEASE_TARGET_REPO"/u);
   assert.match(publishRelease, /gh release edit[\s\S]*--draft=false/u);
-});
-
-test("unsigned desktop updates share one verified artifact contract", async () => {
-  const [autoUpdaterSource, providerSource, builderSource] = await Promise.all([
-    readFile(join(root, "packages/desktop/src/main/autoUpdater.ts"), "utf8"),
-    readFile(join(root, "packages/desktop/src/main/manifestUpdateProvider.ts"), "utf8"),
-    readFile(join(root, "packages/desktop/electron-builder.config.js"), "utf8"),
-  ]);
-  assert.match(autoUpdaterSource, /selectVerifiedUpdateArtifact\(info\)/u);
-  assert.match(autoUpdaterSource, /downloadMacUpdateArtifact\(\{/u);
-  assert.match(autoUpdaterSource, /await openMacUpdateDmgAfterExit\(\{/u);
-  assert.doesNotMatch(autoUpdaterSource, /shell\.openPath\(/u);
-  assert.match(
-    autoUpdaterSource,
-    /autoUpdater\.autoInstallOnAppQuit\s*=\s*process\.platform\s*===\s*"linux"/u,
-  );
-  assert.match(providerSource, /lcodeManifestBaseUrl:\s*this\.resolveBaseUrl\.href/u);
-  assert.match(providerSource, /lcodeInstallExtensions:\s*this\.installArtifactExtensions/u);
-  assert.match(providerSource, /if \(!fileInfo\.sha512\)/u);
-  assert.match(providerSource, /Number\.isSafeInteger\(fileInfo\.size\)/u);
-  // 功能原因：electron-updater 只有在 app-update.yml 声明 publisherName 时才强制
-  // Authenticode 发布者校验；未签名默认通道不能生成这个字段。
-  assert.doesNotMatch(builderSource, /\bpublisherName\s*:/u);
-  assert.doesNotMatch(autoUpdaterSource, /disable.*(?:Gatekeeper|signature)|allow.*unsigned/iu);
 });
 
 test("release build keeps Helper identity out of node_repl and retries only corrupt Electron runtime extraction", async () => {

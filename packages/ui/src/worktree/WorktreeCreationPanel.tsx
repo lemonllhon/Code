@@ -1,6 +1,8 @@
 import { useId, useState } from "react";
 import type { WorktreeAttachRequest, WorktreeCreateRequest } from "@lcode/shared";
 import { useWorktreeCreation } from "@/hooks/useWorktreeCreation.js";
+import { useProjectExecutionPolicy } from "@/hooks/useProjectExecutionPolicy.js";
+import { getErrorMessage } from "@/lib/errorMessage.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
@@ -28,6 +30,7 @@ export function WorktreeCreationPanel({
   const { intl } = useLCodeIntl();
   const text = (key: string) => intl.formatMessage({ id: `worktree.flex.${key}` });
   const creation = useWorktreeCreation(workspacePath, workspaceIdentity);
+  const project = useProjectExecutionPolicy(workspacePath, workspaceIdentity);
   const listId = useId();
   const [suggestion] = useState(() => `worktree-${crypto.randomUUID().slice(0, 8)}`);
   const [kind, setKind] = useState("create");
@@ -41,7 +44,12 @@ export function WorktreeCreationPanel({
   const [commands, setCommands] = useState("");
   const [ignored, setIgnored] = useState("");
   const [copy, setCopy] = useState(false);
-  const [environmentPolicy, setEnvironmentPolicy] = useState<"local" | "managed">("local");
+  const [environmentOverride, setEnvironmentOverride] = useState<"local" | "managed">();
+  // 设置首读完成前不能把默认值写成本机；用户可显式决定这一次创建的策略。
+  const environmentPolicy =
+    setup === "none"
+      ? "local"
+      : (environmentOverride ?? (project.settings ? project.policy.environmentPolicy : undefined));
   const [preview, setPreview] = useState<WorktreeCreateRequest | WorktreeAttachRequest>();
   const frozen = Boolean(creation.request);
   const lines = (value: string) =>
@@ -84,6 +92,7 @@ export function WorktreeCreationPanel({
         className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
+          if (kind !== "attach" && !environmentPolicy) return;
           const scope = {
             workspacePath,
             workspaceIdentity,
@@ -137,11 +146,16 @@ export function WorktreeCreationPanel({
               <label className="block space-y-1">
                 <span>{text("environment")}</span>
                 <Select
-                  value={environmentPolicy}
-                  onValueChange={(value) => setEnvironmentPolicy(value as "local" | "managed")}
+                  value={environmentPolicy ?? ""}
+                  disabled={setup === "none"}
+                  onValueChange={(value) => setEnvironmentOverride(value as "local" | "managed")}
                 >
                   <SelectTrigger aria-label={text("environment")}>
-                    <SelectValue />
+                    <SelectValue
+                      placeholder={intl.formatMessage({
+                        id: project.loading ? "common.loading" : "worktree.flex.environment",
+                      })}
+                    />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="local">{text("environment.local")}</SelectItem>
@@ -149,6 +163,19 @@ export function WorktreeCreationPanel({
                   </SelectContent>
                 </Select>
               </label>
+              {!environmentPolicy && project.error != null ? (
+                <p role="alert" className="text-ui-sm text-destructive">
+                  {getErrorMessage(project.error)}{" "}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void project.refresh()}
+                  >
+                    {intl.formatMessage({ id: "common.retry" })}
+                  </Button>
+                </p>
+              ) : null}
               {field("base", "worktree-create-base", base, setBase, `${listId}-refs`)}
               <datalist id={`${listId}-refs`}>
                 {creation.options?.refs.map((ref) => (
@@ -211,7 +238,9 @@ export function WorktreeCreationPanel({
             data-testid="worktree-create-submit"
             disabled={
               !creation.options ||
-              (kind === "attach" ? !path.trim() : !branch.trim() || !directory.trim())
+              (kind === "attach"
+                ? !path.trim()
+                : !environmentPolicy || !branch.trim() || !directory.trim())
             }
           >
             {text("preview")}
@@ -238,6 +267,9 @@ export function WorktreeCreationPanel({
                 {text("root")}: {preview.rootDirectory}
                 <br />
                 {text("directory")}: {preview.directoryName}
+              </p>
+              <p>
+                {text("environment")}: {text(`environment.${preview.environmentPolicy}`)}
               </p>
               <p>
                 {text("setup")}: {text(`setup.${setup}`)}

@@ -26,6 +26,8 @@ test(
     const control = rowAt(editor, "/fixture/repo").getByTestId("project-member-worktree");
     await control.click();
     const options = page.getByTestId("project-member-worktree-options");
+    await options.getByRole("button", { name: /支付工作树/ }).waitFor();
+    assert.equal(await options.getByRole("button", { name: /托管工作树/ }).count(), 0);
     await options.getByRole("button", { name: /支付工作树/ }).click();
     assert.equal(await control.innerText(), "支付工作树");
     await selectSet("另一个工作集");
