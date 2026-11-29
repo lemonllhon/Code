@@ -1,33 +1,66 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import { stageMacCuaHelperApp } from "./macos-cua-helper-app.mjs";
 
+const exec = promisify(execFile);
+
+export async function verifyMacCuaSignatureRewrite(fixture) {
+  const signaturePath = "Contents/_CodeSignature/CodeResources";
+  const nestedSignaturePath = `Contents/Resources/runtime/${signaturePath}`;
+  let bootstrapSource;
+  const result = await stageMacCuaHelperApp({
+    ...fixture,
+    async prepareSeaExecutable(input) {
+      bootstrapSource = input.bootstrapSource;
+      await fixture.prepareSeaExecutable(input);
+    },
+    async sealExecutable(path) {
+      await fixture.sealExecutable(path);
+      const bundleRoot = resolve(dirname(path), "../..");
+      for (const relativePath of [signaturePath, nestedSignaturePath]) {
+        const file = resolve(bundleRoot, relativePath);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, "staged resource");
+      }
+    },
+  });
+  await writeFile(resolve(result.appRoot, signaturePath), "release signature");
+  const bootstrap = `process.execPath = ${JSON.stringify(result.executablePath)};\n${bootstrapSource}`;
+  const launch = () => exec(process.execPath, ["--eval", bootstrap]);
+  assert.match((await launch()).stdout, /^helper-entry\s*$/u);
+  assert.ok(!result.manifest.files.some((file) => file.path === signaturePath));
+  await writeFile(resolve(result.appRoot, nestedSignaturePath), "changed runtime file");
+  await assert.rejects(
+    launch(),
+    /hash mismatch for Contents\/Resources\/runtime\/Contents\/_CodeSignature\/CodeResources/u,
+  );
+}
+
 export async function verifyNativeMacCuaSigning(fixture) {
-  const exec = promisify(execFile);
   const appRoot = resolve(fixture.resourcesDir, "../..");
   const source = resolve(dirname(appRoot), "launcher.c");
   await writeFile(source, "int main(void) { return 0; }\n");
-  await exec("xcrun", ["clang", source, "-o", fixture.nodeExecutablePath]);
   await writeFile(
     resolve(appRoot, "Contents/Info.plist"),
     '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.lcode.fixture</string><key>CFBundleExecutable</key><string>LCode</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>',
   );
   await mkdir(resolve(appRoot, "Contents/MacOS"), { recursive: true });
-  await copyFile(fixture.nodeExecutablePath, resolve(appRoot, "Contents/MacOS/LCode"));
+  await exec("xcrun", ["clang", source, "-o", resolve(appRoot, "Contents/MacOS/LCode")]);
+  const nodeExecutablePath = await realpath(process.execPath);
   const result = await stageMacCuaHelperApp({
     ...fixture,
     targetPlatform: { os: "darwin", arch: process.arch, key: `darwin-${process.arch}` },
+    nodeExecutablePath,
     nodeSha256: createHash("sha256")
-      .update(await readFile(fixture.nodeExecutablePath))
+      .update(await readFile(nodeExecutablePath))
       .digest("hex"),
     readExecutableArchs: undefined,
-    // 回归只隔离 SEA 注入；使用真实 Mach-O、Swift 编译器和全部原生签名步骤。
-    prepareSeaExecutable: ({ sourceNodePath, targetPath }) => copyFile(sourceNodePath, targetPath),
+    prepareSeaExecutable: undefined,
     sealExecutable: undefined,
     compilePipPresenter: async ({ sourcePath, targetPath, targetTriple }) => {
       await exec("xcrun", [
@@ -77,4 +110,7 @@ export async function verifyNativeMacCuaSigning(fixture) {
   assert.ok(signedPaths.includes(result.presenterPath));
   assert.ok(signedPaths.includes(result.appRoot));
   await exec("/usr/bin/codesign", ["--verify", "--deep", "--strict", appRoot]);
+  // 单独验签无法发现 SEA 清单拒绝已重签资源，必须实跑到入口模块。
+  const { stdout } = await exec(result.executablePath, ["--fixture"], { timeout: 10_000 });
+  assert.equal(stdout.trim(), "helper-entry --fixture");
 }

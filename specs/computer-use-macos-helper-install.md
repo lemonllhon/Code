@@ -1,5 +1,27 @@
 # macOS 电脑控制 Helper 安装校验
 
+## 发行包启动回归（2026-11-29）
+
+macOS 15.2 Intel 上的 LCode 4.9.0 随包 Helper 和已安装副本均通过系统验签，但 SEA 启动均因
+`Contents/_CodeSignature/CodeResources` 的 SHA-256 不一致而在 IPC 握手前退出。
+本机预签会生成该文件，随后嵌套发行签名重写它。
+
+- `stageMacCuaHelperApp` 继续生成唯一的资源清单。清单不收录 bundle 根签名资源
+  `Contents/_CodeSignature/CodeResources`，其完整性由现有系统验签负责。
+- SEA 启动仍校验 Info.plist 与 runtime 文件集和固定资源摘要。主 executable、PiP、原生模块
+  继续沿既有签名可变路径规则处理。新构建沿既有版本号触发安装器替换旧 Helper。
+- macOS 原生测试用真实 Node SEA 和 Swift PiP 完成临时包封印及外层嵌套签名。签名完成后启动
+  Helper 并确认进入入口模块。跨平台回归模拟签名资源改写，同时验证 runtime 内同名目录下的文件仍受摘要校验。
+
+```text
+Stager 封印 Mach-O → Stager 写资源清单 → 签名工具重写 CodeResources
+  → Installer 按签名策略验签 → SEA 验证运行资源 → Helper 入口
+```
+
+Intel macOS 15.2 的 13 项打包测试全部通过，包含真实 SEA 注入、Swift PiP 编译、嵌套签名和签名后启动。
+另外使用实际 Helper runtime 在隔离目录打包、验签并安装，生产 Host 完成 IPC 握手和健康检查。
+LaunchServices 录屏预检在用户授权后返回 `granted`。
+
 ## 已确认问题
 
 macOS 安装版日志记录 `Helper installation failed: ... path is not an application bundle`。

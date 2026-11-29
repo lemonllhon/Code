@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { verifyNativeMacCuaSigning } from "./macos-cua-signing-fixture.mjs";
+import * as signingFixture from "./macos-cua-signing-fixture.mjs";
 import { signMacExecutable } from "./macos-code-signing.mjs";
 import {
   MAC_CUA_HELPER_APP_NAME,
@@ -64,7 +64,7 @@ async function createFixture(t) {
   );
   await writeFixtureFile(
     resolve(lcodeCuaRoot, "helper-entry.js"),
-    'import { serve } from "./server.js";\nexport async function runHelperProcess() { serve(); }\n',
+    'import { serve } from "./server.js";\nexport const parseHelperArguments = (args) => args;\nexport async function runHelperProcess({ args }) { serve(); console.log("helper-entry", ...args); }\n',
   );
   await writeFixtureFile(resolve(lcodeCuaRoot, "server.js"), "export function serve() {}\n");
   await writeFixtureFile(
@@ -224,6 +224,9 @@ test("macOS staging is a no-op for another platform before validating build inpu
   });
 });
 
+test("re-signing may replace bundle CodeResources while runtime hashes remain enforced", async (t) =>
+  signingFixture.verifyMacCuaSignatureRewrite(await createFixture(t)));
+
 test("macOS staging rejects unpinned or wrong-architecture Node inputs", async (t) => {
   const fixture = await createFixture(t);
   await assert.rejects(
@@ -299,9 +302,9 @@ test("failed PiP signing or verification preserves the previous Helper and remov
 });
 
 test(
-  "macOS native staging seals an unsigned Swift PiP before nested app signing",
+  "macOS stages a real SEA and Swift PiP and launches the Helper after nested signing",
   { skip: process.platform !== "darwin" },
-  async (t) => verifyNativeMacCuaSigning(await createFixture(t)),
+  async (t) => signingFixture.verifyNativeMacCuaSigning(await createFixture(t)),
 );
 
 test("macOS staging fails closed when the PiP presenter is missing or has the wrong arch", async (t) => {

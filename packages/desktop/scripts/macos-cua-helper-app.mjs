@@ -36,6 +36,7 @@ const MAC_CUA_NODE_SHA256_ENV = "LCODE_CUA_MAC_NODE_SHA256";
 const execFileAsync = promisify(execFile);
 const requireFromScript = createRequire(import.meta.url);
 const MANIFEST_RELATIVE_PATH = "Contents/Resources/runtime-manifest.json";
+const SIGNATURE_RESOURCES_PATH = "Contents/_CodeSignature/CodeResources";
 const EXECUTABLE_RELATIVE_PATH = `Contents/MacOS/${MAC_CUA_HELPER_EXECUTABLE_NAME}`;
 const PIP_PRESENTER_RELATIVE_PATH = `Contents/MacOS/${MAC_CUA_PIP_PRESENTER_EXECUTABLE_NAME}`;
 const RUNTIME_RELATIVE_PATH = "Contents/Resources/runtime";
@@ -496,7 +497,11 @@ export async function stageMacCuaHelperApp({
     // 不依赖 linker 的架构默认值；复用 SEA 的离线封印和严格验签，成功后才生成清单。
     await sealExecutable(presenterPath);
 
-    const manifestFiles = await collectWindowsCuaRuntimeManifestFiles(await realpath(stagingRoot));
+    // 本机封印可先生成 bundle 的 CodeResources，发行签名会重写它。系统验签负责
+    // 这份签名资源，运行清单仅排除这一条路径，继续校验实际加载的资源。
+    const manifestFiles = (
+      await collectWindowsCuaRuntimeManifestFiles(await realpath(stagingRoot))
+    ).filter((file) => file.path !== SIGNATURE_RESOURCES_PATH);
     const signedMutablePaths = manifestFiles
       .map((file) => file.path)
       .filter(
