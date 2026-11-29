@@ -105,6 +105,46 @@ test("anonymous or split exit codes never borrow a label from the preceding outp
   }
 });
 
+test("Robocopy status codes do not hide either a real copy failure or another command failure", () => {
+  const rows = (output: string) => [
+    { ...tool(1, "success", "Sync cfworker assets and run its checks"), output: { text: output } },
+    tool(2, "success", "Verify release"),
+  ];
+  for (let code = 0; code < 8; code++) {
+    assert.equal(
+      conversationWorkOverview(rows("ROBOCOPY.EXE exit: " + code + "\r\ntest exit: 0"))
+        ?.reportedExit,
+      undefined,
+    );
+  }
+  assert.equal(conversationWorkOverview(rows("robocopy exit: 8"))?.reportedExit?.code, "8");
+  assert.equal(
+    conversationWorkOverview(rows("test exit: 1\nrobocopy exit: 3"))?.reportedExit?.name,
+    "test",
+  );
+});
+
+test("Git input validation distinguishes rejected arguments from an executed Git failure", () => {
+  const rejected: ToolCallRow = {
+    ...tool(1, "error", ""),
+    toolName: "Git",
+    error: {
+      code: "fault.runtime.toolFailed",
+      message:
+        "InputValidationError: Git failed due to the following issue:\nAn unexpected parameter was provided",
+    },
+  };
+  const next = tool(2, "success", "Verify published tag");
+  assert.equal(conversationWorkOverview([rejected])?.status, "inputRejected");
+  assert.equal(conversationWorkOverview([rejected, next])?.failureInputRejected, true);
+  const failed = {
+    ...rejected,
+    error: { ...rejected.error!, message: "Git exited with code 128" },
+  };
+  assert.equal(conversationWorkOverview([failed])?.status, "error");
+  assert.equal(conversationWorkOverview([failed, next])?.failureInputRejected, false);
+});
+
 test("directory rule deferral keeps the retry separate from genuine failures", () => {
   const edit = {
     ...tool(2, "error", ""),

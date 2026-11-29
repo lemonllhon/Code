@@ -12,6 +12,7 @@
 - `git/account` 是无秘密的私有请求，inspect/bind 均限定实际远端和当前授权目录；返回匹配账号元信息、revision 和派生仓库摘要。bind 是原配置 CAS 命令，不执行 Git 网络或改动仓库配置。旧 client 在 profile 锁内提交前拒绝；执行器取消停止等待，已提交命令不回滚，响应丢失通过重新 inspect 收敛，不自动重放。
 - HTTP(S) 同一服务器、端口、路径的 Fetch/Push URL 仅用户名提示不同时，共享明确绑定；没有绑定时可复用该目标唯一的显式用户名提示。路径、协议、端口不同仍独立。若同一目标有不同显式用户名提示，继续按完整 URL 独立选择；旧 URL 绑定归并发现冲突必须停止认证，不能取第一条。查询仍返回 stale 选择及最新 revision，允许用户通过原 CAS 明确重选来修复，不要求手动编辑凭据文件。修改账号或清除自动状态仍沿原 CAS/tombstone 边界。
 - `Git` 网络动作仅支持参数化 fetch/push/ls-remote，复用原 ExecutionPort、认证 helper、权限、checkout admission 和恢复。输出保留 stdout/stderr、实际 exitCode、status；大输出沿原 artifact 预算保存，无管道、Shell 串接或隐式重试。不能用再 Push 代替失败 Fetch 的验收。
+- inspect/bind 用 url 指定账号目标。fetch/push/ls-remote 用已配置的远端名称 remote。模型提交网络动作时填入 url，校验结果指出应该改用 remote，并保留该次请求的其他校验问题。原参数校验仍在工具执行前裁决。
 - Bash 中可静态识别的网络 Git 若包含管道、重定向丢输出、OR 或后续顺序命令，执行前返回明确错误，要求使用 `Git` 独立调用；不改写 Shell、不执行其中任一步、不全局启用 errexit/pipefail。普通单次命令和本地 Git 行为保持兼容。未知 Shell 语法不宣称能恢复被用户脚本主动吞掉的状态。
 - Git inspect 的当前结果供 Agent 比较记忆意图和实际绑定；不一致时走 inspect/bind，不能静默改用默认账号。长期记忆保存期望用户名/目标约定而非账号 ID、token 或实时绑定快照；实际选择仍以 Host 为准。用户的本机映射通过原服务命令配置，不在产品代码硬编码个人账号。
 

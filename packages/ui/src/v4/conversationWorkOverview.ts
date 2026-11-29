@@ -36,11 +36,25 @@ function readReportedExit(row: ToolCallRow): ReportedExit | undefined {
   for (const match of output.matchAll(
     /^([\w./:@-][\w ./@:()-]{0,79}?)[ \t]+exit(?: code)?[ \t]*:[ \t]*(-?\d{1,10})[ \t]*\r?$/gim,
   )) {
-    if (Number(match[2]) !== 0)
-      result = { name: match[1]!.trim(), code: match[2]!, source: conversationWorkOperation(row) };
+    const name = match[1]!.trim();
+    const code = match[2]!;
+    const value = Number(code);
+    // Robocopy 用 0 到 7 报告复制结果，只有失败码才应进入折叠诊断。
+    if (value === 0 || (/^robocopy(?:\.exe)?$/i.test(name) && value > 0 && value < 8)) continue;
+    result = { name, code, source: conversationWorkOperation(row) };
   }
   reportedExits.set(row, result ?? null);
   return result;
+}
+
+function gitInputRejected(row: ToolCallRow): boolean {
+  // 老会话只持久化了参数错误消息，运行时和冷恢复各自使用通用错误码。
+  return (
+    row.toolName === "Git" &&
+    (row.error?.code === "fault.runtime.toolFailed" ||
+      row.error?.code === "tool_execution_failed") &&
+    row.error.message.startsWith("InputValidationError:")
+  );
 }
 
 export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
@@ -75,12 +89,15 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
   const current = active ?? latest;
   // 单个待审批或待回答的步骤也要展开，时刻筛选不能遮住真实交互。
   if (!current || (count < 2 && !failed && !reportedExit && !requiresAttention)) return undefined;
+  const status = toolCallPresentationStatus(current);
+  const earlierFailure = failed && failed !== current ? failed : undefined;
   return {
     action: conversationWorkOperation(current),
-    status: toolCallPresentationStatus(current),
+    status: status === "error" && gitInputRejected(current) ? ("inputRejected" as const) : status,
     requiresAttention,
     reportedExit,
-    failure: failed && failed !== current ? conversationWorkOperation(failed) : undefined,
+    failure: earlierFailure ? conversationWorkOperation(earlierFailure) : undefined,
+    failureInputRejected: earlierFailure ? gitInputRejected(earlierFailure) : false,
   };
 }
 

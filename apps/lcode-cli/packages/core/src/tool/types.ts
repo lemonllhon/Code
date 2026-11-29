@@ -31,6 +31,7 @@ import type {
 } from "@lcode/contracts";
 import type { PersistedReadFileStateMetadata } from "./read-file-state-metadata.js";
 import type { PersistedReadFileStateInvalidation } from "./read-file-state-invalidation.js";
+import type { ToolInputValidationIssue } from "./tool-input-validation-issues.js";
 import type { RuntimeTaskRegistry } from "../runtime-task/registry.js";
 
 // -----------------------------------------------
@@ -170,6 +171,8 @@ export interface ToolEntry extends ToolContractDeclaration {
     input: unknown,
     context: ToolInputValidationContext,
   ) => ToolInputValidationResult;
+  /** Adds tool-specific correction guidance to an already rejected model input. */
+  getInputValidationHint?: (issues: readonly ToolInputValidationIssue[]) => string | undefined;
   /**
    * 把模型发出的入参**归一化成将要发生的执行事实**。executor 在 `validateInput` 之后、
    * PreToolUse hook 之前调用，返回值直接替换 `executionInput`。

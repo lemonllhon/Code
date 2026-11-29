@@ -40,24 +40,20 @@ export function ConversationHistoryTrigger({
   const exit =
     overview?.reportedExit &&
     intl.formatMessage({ id: "chat.history.reportedExit" }, overview.reportedExit);
-  const failure = overview?.status === "error" ? overview.action : overview?.failure;
+  const currentFailed = overview?.status === "error" || overview?.status === "inputRejected";
+  const failure = currentFailed ? overview.action : overview?.failure;
+  const failureId = currentFailed
+    ? overview.status === "inputRejected"
+      ? "chat.history.toolInputRejected"
+      : "chat.history.toolFailed"
+    : overview?.failureInputRejected
+      ? "chat.history.earlierToolInputRejected"
+      : "chat.history.earlierToolFailed";
   // 诊断独立于当前操作；同一按钮负责悬停、聚焦和触屏展开，流式更新不改变行高。
   const details = (exit || failure) && (
     <>
       {exit && <span>{exit}</span>}
-      {failure && (
-        <span>
-          {intl.formatMessage(
-            {
-              id:
-                overview?.status === "error"
-                  ? "chat.history.toolFailed"
-                  : "chat.history.earlierToolFailed",
-            },
-            { name: failure },
-          )}
-        </span>
-      )}
+      {failure && <span>{intl.formatMessage({ id: failureId }, { name: failure })}</span>}
     </>
   );
   return (
@@ -76,7 +72,7 @@ export function ConversationHistoryTrigger({
                 <span className="shrink-0">{label}</span>
                 {overview && !hideToolAction && (
                   <span className="min-w-0 truncate">
-                    {overview.status === "error"
+                    {currentFailed
                       ? overview.action
                       : intl.formatMessage({ id: actionId }, { name: overview.action })}
                   </span>

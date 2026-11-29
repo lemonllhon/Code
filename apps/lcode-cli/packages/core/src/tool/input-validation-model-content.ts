@@ -18,10 +18,9 @@ export function createInitialInputValidationModelContent(
 ): string {
   const variant = projectInputValidationVariant(entry.inputSchema, jsonIssues, input);
   const issues = projectInitialModelValidationIssues(variant.schema, variant.issues, runtimeIssues);
-  return `<tool_use_error>InputValidationError: ${formatToolInputValidationError(
-    entry.metadata.name,
-    issues,
-  )}</tool_use_error>`;
+  const message = formatToolInputValidationError(entry.metadata.name, issues);
+  const hint = entry.getInputValidationHint?.(issues);
+  return `<tool_use_error>InputValidationError: ${message}${hint ? `\n${hint}` : ""}</tool_use_error>`;
 }
 
 function formatToolInputValidationError(

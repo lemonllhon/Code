@@ -57,7 +57,7 @@ export function createGitToolEntry(
       ...bashToolEntry.metadata,
       name: "Git",
       description: [
-        "Use this tool for Git fetch, push and ls-remote. Each call executes one argv command and preserves full errors and its exit code; never verify a failed fetch by retrying a push.",
+        "For fetch, push and ls-remote, set remote to the configured remote name. Each call executes one argv command and preserves its full errors and exit code; never verify a failed fetch by retrying a push.",
         "inspect and bind require url: the exact remote URL, not a remote name or a repository overview. If unknown, read it with Bash git remote get-url --all <remote> (add --push for push targets); inspect each actual target URL. Never guess it. bind also requires username and the current expectedRevision from inspect.",
         "Before network operations, use inspect when current account facts are needed to compare user-approved preferences from project memory; ordinary model steps do not preload Git accounts. Inspect returns current URL candidates/revision; bind the specified username/auth with that revision when necessary. A remembered preference is intent, not credentials or write approval. Execution authenticates again. Do not guess from repository owner/author, switch helpers, or silently replace a stale account.",
         "A binding conflict requires a fresh inspect; it does not mean an existing account cannot be reselected. Only fetch, push and ls-remote accept timeout. A successful public ls-remote proves read access only, not authenticated push permission. A local helper refusal is not evidence that a network authentication failure has recovered.",
@@ -66,6 +66,11 @@ export function createGitToolEntry(
     },
     inputSchema: z.toJSONSchema(gitToolInputSchema) as JsonSchema,
     runtimeInputSchema: gitToolInputSchema,
+    // 网络动作选中自己的 schema 分支后，误用 url 需要指出该填写哪个字段。
+    getInputValidationHint: (issues) =>
+      issues.some((issue) => issue.code === "unrecognized_keys" && issue.keys.includes("url"))
+        ? "For fetch, push and ls-remote, replace `url` with `remote` set to the configured remote name."
+        : undefined,
     formatModelContent: (output) => {
       const content = bashToolEntry.formatModelContent!(output);
       const parsed = BashOutputSchema.safeParse(output);

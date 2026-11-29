@@ -6,6 +6,7 @@ import { quickConversationEnUS } from "./quickConversation.js";
 import { petMarketEnUS } from "./petMarket.js";
 import { remoteDevicesEnUS } from "./remoteDevices.js";
 import { promptManagementEnUS } from "./promptManagement.js";
+import { conversationHistoryEnUS } from "./conversationHistory.js";
 const enUS: Record<string, string> = {
   ...providerManagementEnUS,
   ...worktreeFlexibilityEnUS,
@@ -5733,10 +5734,7 @@ const enUS: Record<string, string> = {
   "chat.history.toolRunning": "Running {name}",
   "chat.history.toolApproval": "{name} needs approval",
   "chat.history.toolCancelled": "{name} was cancelled",
-  "chat.history.hasWarning": "Work details include a warning",
-  "chat.history.reportedExit": "Earlier step “{source}” reported exit code {code} for {name}",
-  "chat.history.earlierToolFailed": "Earlier operation “{name}” failed",
-  "chat.history.toolFailed": "{name} failed",
+  ...conversationHistoryEnUS,
   "chat.history.toolDeferredForRules": "{name} skipped while loading directory instructions",
   "chat.toolCall.directoryRulesDeferred": "Directory instructions loaded. This call did not run.",
   "chat.history.toolUsed": "Used {name}",

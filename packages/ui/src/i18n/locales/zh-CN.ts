@@ -6,6 +6,7 @@ import { quickConversationZhCN } from "./quickConversation.js";
 import { petMarketZhCN } from "./petMarket.js";
 import { remoteDevicesZhCN } from "./remoteDevices.js";
 import { promptManagementZhCN } from "./promptManagement.js";
+import { conversationHistoryZhCN } from "./conversationHistory.js";
 const zhCN: Record<string, string> = {
   ...providerManagementZhCN,
   ...worktreeFlexibilityZhCN,
@@ -5376,10 +5377,7 @@ const zhCN: Record<string, string> = {
   "chat.history.toolRunning": "{name} 正在运行",
   "chat.history.toolApproval": "{name} 等待确认",
   "chat.history.toolCancelled": "{name} 已取消",
-  "chat.history.hasWarning": "工作记录有异常详情",
-  "chat.history.reportedExit": "此前步骤「{source}」中，{name} 返回退出码 {code}",
-  "chat.history.earlierToolFailed": "此前操作「{name}」执行失败",
-  "chat.history.toolFailed": "{name} 执行失败",
+  ...conversationHistoryZhCN,
   "chat.history.toolDeferredForRules": "{name} 本次未执行，已加载目录规则",
   "chat.toolCall.directoryRulesDeferred": "已加载目录规则，本次操作未执行",
   "chat.history.toolUsed": "已调用 {name}",

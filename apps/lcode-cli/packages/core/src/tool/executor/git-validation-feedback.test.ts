@@ -107,3 +107,16 @@ test("network actions still use their original remote/ref contract without requi
   assert.match(message, /`refs\[0\]` type is expected as `string`.*`number`/);
   assert.doesNotMatch(message, /`url`|username|expectedRevision/);
 });
+
+test("network actions point a misplaced URL field to the configured remote name", () => {
+  for (const action of ["fetch", "push", "ls-remote"]) {
+    const message = feedback({
+      action,
+      url: "https://example.invalid/private.git",
+      refs: [7],
+    });
+    assert.ok(message.includes("configured remote name"));
+    assert.match(message, /refs\[0\]/);
+    assert.doesNotMatch(message, /example\.invalid/);
+  }
+});
