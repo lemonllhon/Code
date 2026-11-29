@@ -126,6 +126,56 @@ test("default and type searches honor ignore rules without skipping explicit fil
   assert.deepEqual(explicit.files, [ignored]);
 });
 
+test("Grep and Glob distinguish missing targets, non-directory ancestors and empty results", async (t) => {
+  const directory = await fixtureDirectory(t);
+  const file = join(directory, "regular file.txt");
+  await writeFile(file, "present\n");
+  const adapter = createNodeFileSystemAdapter();
+
+  for (const path of [join(directory, "absent.txt"), join(file, "child.txt")]) {
+    await assert.rejects(adapter.searchText({ path, pattern: "needle" }), hasCode("not_found"));
+    await assert.rejects(adapter.searchFiles({ path, pattern: "*.txt" }), hasCode("not_found"));
+  }
+
+  const grep = await adapter.searchText({ path: file, pattern: "needle" });
+  assert.deepEqual(grep.files, []);
+  assert.equal(grep.numMatches, 0);
+  const glob = await adapter.searchFiles({ path: directory, pattern: "*.absent" });
+  assert.deepEqual(glob.files, []);
+  assert.equal(glob.truncated, false);
+});
+
+test("ripgrep diagnostics distinguish vanished targets, vanished descendants and denied scans", async (t) => {
+  const directory = await fixtureDirectory(t);
+  const adapter = createNodeFileSystemAdapter();
+  for (const search of [
+    (path: string) => adapter.searchText({ path, pattern: "needle" }),
+    (path: string) => adapter.searchFiles({ path, pattern: "*.txt" }),
+  ]) {
+    const target = await mkdtemp(join(directory, "target-"));
+    const child = join(target, "permission denied child.txt");
+    await writeFile(child, "needle\n");
+    const missing = "No such file or directory (os error 2)";
+    await withSearchFailure(
+      `rg: ${child}: ${missing}`,
+      () => rm(child),
+      async () => {
+        await assert.rejects(search(target), hasCode("io_error"));
+      },
+    );
+    await withSearchFailure("rg: scan: Permission denied (os error 13)", undefined, async () => {
+      await assert.rejects(search(target), hasCode("permission_denied"));
+    });
+    await withSearchFailure(
+      `rg: ${target}: Das System kann den angegebenen Pfad nicht finden. (os error 3)`,
+      () => rm(target, { recursive: true }),
+      async () => {
+        await assert.rejects(search(target), hasCode("not_found"));
+      },
+    );
+  }
+});
+
 test("ripgrep worker keeps JSON parsing and count results through original test seams", async (t) => {
   const directory = await fixtureDirectory(t);
   const path = join(directory, "example.ts");
@@ -257,6 +307,28 @@ class FakeWorker extends EventEmitter {
   async terminate(): Promise<number> {
     this.terminationCount += 1;
     return 0;
+  }
+}
+
+async function withSearchFailure(
+  stderr: string,
+  changeTarget: (() => Promise<void>) | undefined,
+  check: () => Promise<void>,
+): Promise<void> {
+  const restore = setRipgrepWorkerFactoryForTests(() => {
+    const worker = new FakeWorker();
+    void Promise.resolve()
+      .then(changeTarget)
+      .then(() => {
+        worker.emit("message", { type: "result", result: { code: 2, stderr, stdout: "" } });
+      })
+      .catch((error: unknown) => worker.emit("error", error));
+    return worker;
+  });
+  try {
+    await check();
+  } finally {
+    restore();
   }
 }
 

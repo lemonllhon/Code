@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import type { Stats } from "node:fs";
 import { basename, dirname } from "node:path";
 import type { RgArg } from "ripgrep";
 import {
@@ -7,12 +7,9 @@ import {
   type FileSystemSearchTextResult,
   type FileSystemTextSearchOutputMode,
 } from "@lcode/contracts";
-import {
-  resolveAbsoluteRequestPath,
-  throwIfAborted,
-  toFileSystemError,
-} from "./file-system-common.js";
+import { resolveAbsoluteRequestPath, throwIfAborted } from "./file-system-common.js";
 import { fileTypeGlobPatterns, VCS_DIRECTORIES_TO_EXCLUDE } from "./file-search.js";
+import { statRipgrepSearchTarget, toRipgrepScanError } from "./ripgrep-search-target.js";
 import { runBundledRipgrep } from "./ripgrep-worker.js";
 import { SEARCH_MAX_CANDIDATES, SEARCH_MAX_FILE_BYTES } from "./search-bounds.js";
 import { recordRuntimeMemoryCost } from "@lcode/shared/node";
@@ -45,13 +42,7 @@ export async function searchTextWithRipgrep(
     });
   }
 
-  let rootInfo: Awaited<ReturnType<typeof stat>>;
-  try {
-    throwIfAborted(signal);
-    rootInfo = await stat(path);
-  } catch (error) {
-    throw toFileSystemError(error, path);
-  }
+  const rootInfo = await statRipgrepSearchTarget(path, signal);
 
   if (!rootInfo.isFile() && !rootInfo.isDirectory()) {
     throw createFileSystemError({
@@ -76,7 +67,14 @@ export async function searchTextWithRipgrep(
   throwIfAborted(signal);
 
   if (result.code === 2) {
-    throw toRipgrepFileSystemError(result.stderr, path, pattern);
+    if (/^(?:rg: )?(?:regex parse error|error parsing regex)\b/im.test(result.stderr)) {
+      throw createFileSystemError({
+        code: "invalid_pattern",
+        path,
+        message: `Invalid grep regular expression: ${pattern}`,
+      });
+    }
+    throw await toRipgrepScanError(result.stderr, path, signal);
   }
   if (result.code !== 0 && result.code !== 1) {
     throw createFileSystemError({
@@ -117,7 +115,7 @@ export async function searchTextWithRipgrep(
 
 function createRipgrepSearchPlan(
   path: string,
-  rootInfo: Awaited<ReturnType<typeof stat>>,
+  rootInfo: Stats,
   request: FileSystemSearchTextRequest,
   mode: FileSystemTextSearchOutputMode,
 ): RipgrepSearchPlan {
@@ -218,43 +216,4 @@ function addRipgrepTypeArgs(args: RgArg[], type: string): void {
     args.push("--type-add", `lcodefilter:${pattern}`);
   }
   args.push("--type", "lcodefilter");
-}
-
-function toRipgrepFileSystemError(stderr: string, path: string, pattern: string): Error {
-  const message = stderr.trim() || `ripgrep failed while searching ${path}`;
-  const normalized = message.toLowerCase();
-
-  if (
-    normalized.includes("regex parse error") ||
-    normalized.includes("error parsing regex") ||
-    normalized.includes("unclosed")
-  ) {
-    return createFileSystemError({
-      code: "invalid_pattern",
-      path,
-      message: `Invalid grep regular expression: ${pattern}`,
-    });
-  }
-
-  if (normalized.includes("permission denied") || normalized.includes("os error 13")) {
-    return createFileSystemError({
-      code: "permission_denied",
-      path,
-      message,
-    });
-  }
-
-  if (normalized.includes("no such file") || normalized.includes("os error 2")) {
-    return createFileSystemError({
-      code: "not_found",
-      path,
-      message,
-    });
-  }
-
-  return createFileSystemError({
-    code: "io_error",
-    path,
-    message,
-  });
 }

@@ -43,20 +43,35 @@ export function recoverDirectoryRead(error: unknown, path: string): void {
   if (matchesFileTargetError(error, "is_directory")) throw readDirectoryTargetError(path, error);
 }
 
-export function recoverMissingSearchTarget(
+export function rethrowSearchTargetError(
   error: unknown,
   tool: "Glob" | "Grep",
   path: string,
-): void {
-  if (!matchesFileTargetError(error, "not_found")) return;
+): never {
+  if (matchesFileTargetError(error, "cancelled")) {
+    // 远程 adapter 不保留原型，按同一错误码恢复真实的取消结果。
+    throw createCoreError(CoreErrorType.ToolCancelled, tool + " was cancelled", {
+      cause: error,
+      context: { path, toolName: tool },
+      recoverable: true,
+    });
+  }
+  if (!matchesFileTargetError(error, "not_found")) throw error;
   const nextStep =
     tool === "Grep"
       ? "Find the file by name with Glob from a confirmed parent directory, or run Grep on an existing directory."
       : "Run Glob from a confirmed parent directory and narrow the pattern after you find the target.";
+  // JSON.stringify 会把 Windows 分隔符显示为转义字符，容易让模型按错误路径重试。
+  const displayPath = path.replace(
+    /[\p{Cc}\p{Cf}]/gu,
+    (character) => "\\u{" + character.codePointAt(0)!.toString(16) + "}",
+  );
   throw targetError(
     "search_target_not_found",
     [
-      `${tool} could not find the search target ${JSON.stringify(path)}.`,
+      `${tool} could not find the search target “${displayPath}”.`,
+      "If you were checking whether this path exists, use this result and do not retry the same path.",
+      "For further discovery:",
       nextStep,
       KEEP_PROJECT_MEMBER,
     ].join(" "),

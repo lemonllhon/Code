@@ -10,7 +10,6 @@ import {
   GrepOutputJsonSchema,
   GrepOutputSchema,
   createCoreError,
-  isFileSystemPortError,
   type FileSystemSearchTextEntry,
   type FileSystemSearchTextResult,
   type GrepInput,
@@ -19,7 +18,7 @@ import {
 } from "@lcode/contracts";
 import { resolveToolWorkingDirectory, resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
-import { recoverMissingSearchTarget } from "./file-target-recovery.js";
+import { rethrowSearchTargetError } from "./file-target-recovery.js";
 
 const MAX_GREP_MODEL_BYTES = 20_000;
 const DEFAULT_GREP_TIMEOUT_MS = 30_000;
@@ -95,19 +94,7 @@ const grepHandler: ToolHandler = async (input, context) => {
       { signal: context.abortSignal },
     );
   } catch (error) {
-    recoverMissingSearchTarget(error, "Grep", searchPath);
-    if (isFileSystemPortError(error) && error.code === "cancelled") {
-      throw createCoreError(CoreErrorType.ToolCancelled, "Grep was cancelled", {
-        cause: error,
-        context: {
-          path: searchPath,
-          toolCallId: context.toolCallId,
-          toolName: "Grep",
-        },
-        recoverable: true,
-      });
-    }
-    throw error;
+    rethrowSearchTargetError(error, "Grep", searchPath);
   }
 
   const filenames = result.files.map((filePath) =>

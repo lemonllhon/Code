@@ -7,6 +7,8 @@ const tests = [
   "apps/lcode-cli/packages/adapters/src/fs/search.test.ts",
   "apps/lcode-cli/packages/adapters/src/fs/search-bounds.test.ts",
   "apps/lcode-cli/packages/core/src/tool/handlers/scoped-search.test.ts",
+  "apps/lcode-cli/packages/core/src/tool/handlers/path-recovery.test.ts",
+  "apps/lcode-cli/packages/core/src/runtime/methods/path-tool-recovery.test.ts",
   "apps/lcode-cli/packages/core/src/tool/executor/search-isolation.test.ts",
   "apps/lcode-cli/packages/core/src/tool/executor/concurrency.test.ts",
   "scripts/agent-build-provenance.test.mjs",

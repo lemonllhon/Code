@@ -1,4 +1,3 @@
-import { stat } from "node:fs/promises";
 import {
   createFileSystemError,
   type FileSystemSearchFilesRequest,
@@ -10,6 +9,7 @@ import {
   toFileSystemError,
 } from "./file-system-common.js";
 import { VCS_DIRECTORIES_TO_EXCLUDE } from "./file-search.js";
+import { statRipgrepSearchTarget, toRipgrepScanError } from "./ripgrep-search-target.js";
 import { resolveRipgrepOutputPath, sortPathsByMtime } from "./text-search-output.js";
 import { runBundledRipgrep } from "./ripgrep-worker.js";
 import { SEARCH_MAX_CANDIDATES } from "./search-bounds.js";
@@ -27,8 +27,7 @@ export async function searchFilesWithRipgrep(
       message: "Glob pattern must not be empty",
     });
   try {
-    throwIfAborted(options?.signal);
-    if (!(await stat(path)).isDirectory())
+    if (!(await statRipgrepSearchTarget(path, options?.signal)).isDirectory())
       throw createFileSystemError({ code: "not_file", path, message: "Glob requires a directory" });
     const args = [
       "--no-config",
@@ -44,6 +43,7 @@ export async function searchFilesWithRipgrep(
     args.push("--", ".");
     const result = await runBundledRipgrep(args, { ".": path }, options);
     throwIfAborted(options?.signal);
+    if (result.code === 2) throw await toRipgrepScanError(result.stderr, path, options?.signal);
     if (result.code !== 0 && result.code !== 1)
       throw new Error(result.stderr || "Glob search failed");
     const names = result.stdout.split(/\r?\n/u).filter(Boolean);

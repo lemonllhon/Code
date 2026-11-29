@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
+import { resolveBuildExternal } from "./build.mjs";
 import { buildSearchWorkerSource, createSearchWorkerCjsPlugin } from "./search-worker-bundle.mjs";
 
 const exec = promisify(execFile);
@@ -45,6 +46,8 @@ test("standalone search uses packaged Worker and absolute native resources outsi
     format: "cjs",
     target: "node24",
     logLevel: "silent",
+    // 真实 CLI 由运行时装载平台原生扩展。测试打包也需要应用相同规则。
+    external: resolveBuildExternal(),
     define: { __LCODE_SEARCH_WORKER_SOURCE__: JSON.stringify(source) },
     plugins: [createSearchWorkerCjsPlugin()],
   });

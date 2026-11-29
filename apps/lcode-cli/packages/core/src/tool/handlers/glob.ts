@@ -16,7 +16,7 @@ import {
 } from "@lcode/contracts";
 import { resolveToolWorkingDirectory, resolveWorkspacePath } from "../path-policy.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
-import { recoverMissingSearchTarget } from "./file-target-recovery.js";
+import { rethrowSearchTargetError } from "./file-target-recovery.js";
 
 const DEFAULT_GLOB_RESULTS = 30;
 const MAX_GLOB_MODEL_BYTES = 100_000;
@@ -76,10 +76,7 @@ const globHandler: ToolHandler = async (input, context) => {
       },
       { signal: context.abortSignal },
     )
-    .catch((error: unknown) => {
-      recoverMissingSearchTarget(error, "Glob", searchPath);
-      throw error;
-    });
+    .catch((error: unknown) => rethrowSearchTargetError(error, "Glob", searchPath));
 
   const filenames = result.files.map((filePath) =>
     toDisplayPath(filePath, context.workingDirectory),
