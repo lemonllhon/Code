@@ -1883,6 +1883,7 @@ nodes:
       - "ReadSessionContext is read-only, validates the target against the current workspace before
         reading messages, refreshes session metadata before projection to close concurrent rewind
         races, and returns content as untrusted background context rather than instructions."
+      - "A relevant read returns local excerpts for long histories or after a bounded auxiliary attempt."
   - id: service.session-history-search
     kind: service
     label: SessionHistorySearch persisted-history discovery

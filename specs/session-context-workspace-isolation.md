@@ -1,5 +1,21 @@
 # ReadSessionContext workspace isolation
 
+## 相关片段读取的模型预算
+
+- `relevant` 在现有作用域和活动分支校验后按查询选择本地摘录。完整材料超过单次抽取输入上限时直接返回已有预算内的本地摘录，附来源、计数与截断指示。
+- 完整材料可放入单次请求时，辅助模型允许一次物理尝试，截止时间为 20 秒。超时、抽取失败或无相关结果时返回本地摘录。父级取消终止工具，迟到的模型响应不能覆盖结果。
+- SessionStore 持有历史与作用域快照，工具负责选择结果；handoff、已归档输出及胶囊走既有读取入口。无新接口或数据迁移。
+- 验收覆盖长历史零辅助请求、短历史一次、截止回退、父级取消和活动分支；比较同输入下模型请求材料和辅助次数，整轮模型用量的真实配对测量单列。
+
+```mermaid
+flowchart LR
+  S[SessionStore 校验作用域与活动分支] --> T[ReadSessionContext 选取摘录]
+  T -->|长历史| R[返回本地摘录]
+  T -->|短历史| M[辅助抽取一次]
+  M -->|成功| E[返回抽取结果]
+  M -->|到期或失败| R
+```
+
 ## Behavior
 
 `ReadSessionContext` normally reads persisted sessions belonging to the current runtime workspace. An explicit session reference in the current accepted real-user turn also permits reading that exact session from the same Host's SessionStore, across projects and worktrees. The guard runs after metadata lookup and before source `messages`, so rejected targets cannot leak transcript content or trigger expensive source reads.

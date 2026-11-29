@@ -14,6 +14,7 @@ import {
   buildSessionContextMaterial,
   formatLocalSessionNotFound,
   formatReadSessionContextModelContent,
+  liteInputCharBudget,
 } from "../../session-context/read-session-context.js";
 import {
   buildReadSessionContextOutput,
@@ -40,7 +41,7 @@ async function readSessionContext(
   parsed: ReadSessionContextInput,
   context: Parameters<ToolHandler>[1],
 ): Promise<ReadSessionContextOutput> {
-  if (parsed.toolResults) context.abortSignal.throwIfAborted();
+  if (parsed.strategy === "relevant") context.abortSignal.throwIfAborted();
 
   if (!context.sessionStore) {
     if (parsed.toolResults) return unavailableArchivedToolResults(parsed, "failed");
@@ -115,6 +116,7 @@ async function readSessionContext(
     context.abortSignal.throwIfAborted();
     return readArchivedToolResults({ snapshot, parsed });
   }
+  if (parsed.strategy === "relevant") context.abortSignal.throwIfAborted();
   const { messages, session } = snapshot;
   const finish = (output: ReadSessionContextOutput) =>
     finishScopedSessionContext({ context, parsed, snapshot, output });
@@ -128,7 +130,10 @@ async function readSessionContext(
     outputCharBudget,
   });
 
-  if (!context.model || material.readableMessageCount === 0) {
+  // 长历史的串行抽取消耗工具总时限，直接交付已有的相关片段。
+  const exceedsSingleRelevantRequest =
+    parsed.strategy === "relevant" && material.allContentChars > liteInputCharBudget();
+  if (!context.model || material.readableMessageCount === 0 || exceedsSingleRelevantRequest) {
     return finish(
       buildReadSessionContextOutput({
         content: material.localContent,

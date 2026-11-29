@@ -1,4 +1,6 @@
+import { addAbortListener } from "node:events";
 import {
+  ModelRetryBudget,
   READ_SESSION_CONTEXT_DEFAULT_MAX_TOKENS,
   READ_SESSION_CONTEXT_MAX_TOKENS,
   READ_SESSION_CONTEXT_TOOL_NAME,
@@ -21,6 +23,7 @@ import {
 import type { ToolExecutionContext } from "../types.js";
 import { auxiliaryModelOptions } from "../../model/auxiliary-model-options.js";
 const NO_RELEVANT_CONTEXT = "NO_RELEVANT_CONTEXT";
+const RELEVANT_EXTRACTION_DEADLINE_MS = 20_000;
 
 export async function extractWithLite(input: {
   context: ToolExecutionContext;
@@ -124,7 +127,15 @@ async function generateLiteExtraction(input: {
     },
   ];
 
-  const result = await runWithModelInvocationContext(
+  const relevant = input.parsed.strategy === "relevant";
+  const signal = relevant
+    ? AbortSignal.any([
+        input.context.abortSignal,
+        AbortSignal.timeout(RELEVANT_EXTRACTION_DEADLINE_MS),
+      ])
+    : input.context.abortSignal;
+  if (relevant) signal.throwIfAborted();
+  const request = runWithModelInvocationContext(
     {
       metadata: {
         querySource: "read_session_context",
@@ -136,6 +147,7 @@ async function generateLiteExtraction(input: {
         turnId: input.context.turnId,
       },
       modelRequestSessionType: "other",
+      ...(relevant ? { modelRetryBudget: ModelRetryBudget.SingleAttempt } : {}),
       modelCall: {
         operation: input.synthesize
           ? "read_session_context_synthesize"
@@ -154,12 +166,25 @@ async function generateLiteExtraction(input: {
             model.optionSpecs.maxOutputTokens.max,
           ),
         },
-        abortSignal: input.context.abortSignal,
+        abortSignal: signal,
       }),
   );
 
+  // 截止时间必须先于工具总计时生效，即使适配层的取消清理还没有完成。
+  const result = relevant ? await untilAborted(request, signal) : await request;
+  if (relevant) signal.throwIfAborted();
   const text = result.text.trim();
   return isNoRelevantContext(text) ? "" : text;
+}
+
+async function untilAborted<T>(request: Promise<T>, signal: AbortSignal): Promise<T> {
+  const aborted = Promise.withResolvers<never>();
+  const subscription = addAbortListener(signal, () => aborted.reject(signal.reason));
+  try {
+    return await Promise.race([request, aborted.promise]);
+  } finally {
+    subscription[Symbol.dispose]();
+  }
 }
 
 function formatChunkForLite(chunk: TranscriptChunk): string {
