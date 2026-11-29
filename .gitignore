@@ -424,6 +424,9 @@ nul
 !/packages/web/test/fixtures/component-migration-slider.tsx
 !/packages/web/test/fixtures/component-migration-composer.html
 !/packages/web/test/fixtures/component-migration-composer.tsx
+!/packages/web/test/shared-choosers.test.mjs
+!/packages/web/test/fixtures/shared-choosers.html
+!/packages/web/test/fixtures/shared-choosers.tsx
 
 # 右侧面板冷恢复与加载/错误入口的永久浏览器回归。
 !/packages/web/test/side-pane-recovery.test.mjs
@@ -567,6 +570,9 @@ nul
 !/packages/web/test/appearance-wallpaper.test.mjs
 !/packages/web/test/fixtures/appearance-wallpaper.html
 !/packages/web/test/fixtures/appearance-wallpaper.tsx
+!/packages/web/test/startup-scene-editor.test.mjs
+!/packages/web/test/fixtures/startup-scene-editor.html
+!/packages/web/test/fixtures/startup-scene-editor.tsx
 !/packages/web/test/wallpaper-transition.test.mjs
 !/packages/web/test/fixtures/wallpaper-transition.html
 !/packages/web/test/fixtures/wallpaper-transition.tsx

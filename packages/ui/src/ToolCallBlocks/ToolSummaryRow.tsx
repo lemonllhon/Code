@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import { useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { testId, TID_TOOL_SUMMARY_TRIGGER } from "@lcode/shared";
 import { cn } from "@/components/lib/utils.js";
@@ -23,6 +23,32 @@ function handleToolSummaryActionKeyDown(
   event.preventDefault();
   onActivate();
   return true;
+}
+
+const SUMMARY_CONTROL_SELECTOR =
+  "a,button,input,select,textarea,[contenteditable=true],[role=button],[data-slot=tooltip-trigger]";
+
+function shouldActivateSummary(event: MouseEvent<HTMLDivElement>) {
+  const { currentTarget, target } = event;
+  const document = currentTarget.ownerDocument;
+  const ElementClass = document.defaultView?.Element;
+  if (
+    event.defaultPrevented ||
+    !ElementClass ||
+    !(target instanceof ElementClass) ||
+    !currentTarget.contains(target)
+  ) {
+    return false;
+  }
+
+  const control = target.closest(SUMMARY_CONTROL_SELECTOR);
+  if (control !== currentTarget && currentTarget.contains(control)) {
+    return false;
+  }
+
+  // 拖选文本结束时也可能产生 click。保留本行选区，让用户能直接复制。
+  const selection = document.getSelection();
+  return !selection || selection.isCollapsed || !selection.containsNode(currentTarget, true);
 }
 
 interface ToolSummaryRowProps {
@@ -164,6 +190,7 @@ function SummaryContent({
 
 export function ToolSummaryRow(props: ToolSummaryRowProps) {
   const { action, canToggle, forceOpen, isExpanded, title, toggleAriaLabel, toolId } = props;
+  const expandButton = useRef<HTMLButtonElement>(null);
   const sharedContent = (
     <>
       <SummaryLeadingContent {...props} />
@@ -178,8 +205,14 @@ export function ToolSummaryRow(props: ToolSummaryRowProps) {
         role="button"
         tabIndex={0}
         aria-label={action.ariaLabel}
-        onClick={action.onActivate}
-        onKeyDown={(event) => handleToolSummaryActionKeyDown(event, action.onActivate)}
+        onClick={(event) => {
+          if (shouldActivateSummary(event)) action.onActivate();
+        }}
+        onKeyDown={(event) => {
+          if (event.target === event.currentTarget) {
+            handleToolSummaryActionKeyDown(event, action.onActivate);
+          }
+        }}
         className="group/tool-summary inline-flex max-w-full cursor-pointer items-center gap-2 self-start text-left text-ui-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
         title={title}
       >
@@ -191,22 +224,26 @@ export function ToolSummaryRow(props: ToolSummaryRowProps) {
   if (canToggle) {
     return (
       <div
-        className="relative inline-flex max-w-full min-w-0 items-center gap-1 self-start rounded-lg text-start text-ui-base hover:bg-hover"
+        className={cn(
+          "inline-flex max-w-full min-w-0 items-center gap-1 self-start rounded-lg text-start text-ui-base select-text",
+          !forceOpen && "cursor-pointer hover:bg-hover",
+        )}
+        onClick={(event) => {
+          if (shouldActivateSummary(event)) expandButton.current?.click();
+        }}
         title={title}
       >
-        {/* 摘要文字继续响应整行点击。文件预览和状态提示放在独立层，保留自己的焦点与事件。 */}
-        <div className="pointer-events-none relative z-10 inline-flex max-w-full min-w-0 items-center gap-2 [&_:is(a,button,[role=button],[data-slot=tooltip-trigger])]:pointer-events-auto">
-          {sharedContent}
-        </div>
+        <div className="inline-flex max-w-full min-w-0 items-center gap-2">{sharedContent}</div>
         <CollapsibleTrigger asChild>
           <Button
+            ref={expandButton}
             type="button"
             variant="ghost"
             size="icon-sm"
             data-testid={testId(TID_TOOL_SUMMARY_TRIGGER, toolId)}
             aria-label={toggleAriaLabel}
             disabled={forceOpen}
-            className="rounded-lg text-foreground-subtle after:absolute after:inset-0 after:rounded-lg hover:bg-transparent focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-input-border-focused aria-expanded:bg-transparent aria-expanded:text-foreground disabled:opacity-70"
+            className="rounded-lg text-foreground-subtle hover:bg-transparent aria-expanded:bg-transparent aria-expanded:text-foreground disabled:opacity-70"
           >
             <ChevronRightIcon
               aria-hidden

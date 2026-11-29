@@ -80,20 +80,27 @@ test(
       .getByRole("button")
       .filter({ hasText: "Review · version 1 · oauth:fixture" });
     const marker = version.locator("[data-prompt-run-match]");
+    const applied = version.getByText("Applied", { exact: true });
     const history = page.getByText("Instructions used by this run", { exact: true });
     await version.waitFor();
     assert.equal(await version.getAttribute("aria-expanded"), "false");
     assert.equal(await marker.count(), 0);
+    assert.equal(await applied.count(), 0);
     await version.press("Enter");
     await page.getByText(prompt.content, { exact: true }).waitFor();
     assert.equal(await version.getAttribute("aria-expanded"), "true");
 
     await render([request]);
     await marker.waitFor();
+    await applied.waitFor();
+    assert.ok(await applied.evaluate((element) => element.getBoundingClientRect().width > 8));
     assert.equal(await version.count(), 1);
     assert.equal(await page.getByText(prompt.content, { exact: true }).count(), 1);
     assert.equal(await history.count(), 0);
-    assert.match(await version.textContent(), /The latest request used this prompt/);
+    assert.equal(
+      await page.getByRole("button", { name: /The latest request used this prompt/ }).count(),
+      1,
+    );
     assert.notEqual(
       await marker.evaluate((element) => getComputedStyle(element).backgroundColor),
       "rgba(0, 0, 0, 0)",
@@ -101,6 +108,7 @@ test(
 
     await render([request, { ...request, providerId: "api:fixture" }]);
     await marker.waitFor({ state: "hidden" });
+    assert.equal(await applied.count(), 0);
     assert.equal(await history.count(), 0);
     assert.equal(
       await page.getByText("Review · version 1 · api:fixture", { exact: false }).count(),

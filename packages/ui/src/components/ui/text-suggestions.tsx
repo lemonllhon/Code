@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Command,
   CommandEmpty,
@@ -10,7 +10,6 @@ import {
 } from "./command.js";
 import { InputGroup, InputGroupButton, InputGroupInput } from "./input-group.js";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./popover.js";
-import { isCoarseTouchDevice } from "@/lib/pickerFocus.js";
 
 export function TextSuggestions({
   label,
@@ -43,9 +42,12 @@ export function TextSuggestions({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const openedByTouch = useRef(false);
+  // 触发器禁用时结束当前展开，避免重新启用后抢焦点。
+  if (disabled && open) setOpen(false);
 
   return (
-    <Popover open={open && !disabled} onOpenChange={setOpen}>
+    <Popover open={open && !disabled} onOpenChange={(next) => setOpen(next && !disabled)}>
       <PopoverAnchor asChild>
         <InputGroup className="min-h-8">
           <InputGroupInput
@@ -67,6 +69,13 @@ export function TextSuggestions({
               title={buttonLabel}
               disabled={disabled}
               data-testid={testId ? `${testId}-options` : undefined}
+              onPointerDown={(event) => {
+                openedByTouch.current = event.pointerType === "touch";
+              }}
+              onClick={(event) => {
+                // 实体键盘和辅助技术触发的点击没有 pointerdown，也应直接聚焦搜索框。
+                if (event.detail === 0) openedByTouch.current = false;
+              }}
             >
               <ChevronDown className="size-3.5" />
             </InputGroupButton>
@@ -76,9 +85,9 @@ export function TextSuggestions({
       <PopoverContent
         align="start"
         aria-label={buttonLabel}
-        className="w-(--radix-popover-trigger-width) min-w-44 gap-0 overflow-hidden rounded-lg bg-menu p-1"
+        className="w-(--radix-popover-trigger-width) min-w-44 gap-0 overflow-hidden rounded-lg bg-menu p-1 data-[state=closed]:pointer-events-none"
         onOpenAutoFocus={(event) => {
-          if (isCoarseTouchDevice()) event.preventDefault();
+          if (openedByTouch.current) event.preventDefault();
         }}
       >
         <Command className="min-h-0 rounded-md bg-transparent p-0 text-foreground">
@@ -99,8 +108,10 @@ export function TextSuggestions({
                     value={option.value}
                     keywords={[option.label ?? "", option.description ?? ""]}
                     data-checked={option.value === value}
+                    disabled={disabled}
                     className="rounded-md text-ui-sm"
                     onSelect={() => {
+                      if (disabled || !open) return;
                       onChange(option.value);
                       setOpen(false);
                     }}

@@ -305,16 +305,16 @@ test("工作树选择、策略、生命周期与实际文件目录交互", { tim
           call.method === "fileSearch" && call.params.rootPath === "/fixture/worktrees/task/tools",
       ),
     );
-    await configure({ holdRead: true });
+    await configure({ holdReadFor: "orphan" });
     await fixture("invalidate");
+    await page.waitForFunction(() => globalThis.__worktreeFixture.pendingReads("orphan") > 0);
     await page.getByTestId("file-entry").waitFor({ state: "hidden" });
     assert.equal(await page.getByTestId("actual-location").innerText(), "pending");
-    await configure({ failRead: true, holdRead: false });
-    await fixture("releaseRead");
-    await page.getByText("fixture-read-failed").waitFor();
+    await configure({ holdReadFor: null });
+    await fixture("releaseReads", "orphan", true);
+    await page.getByRole("alert").filter({ hasText: "会话目录读取失败，请重试。" }).waitFor();
     assert.equal(await page.getByTestId("actual-location").innerText(), "unavailable");
     assert.equal(await page.getByTestId("file-entry").count(), 0);
-    await configure({ failRead: false });
     await fixture("chooseTask", "local");
     await page.waitForFunction(
       () =>

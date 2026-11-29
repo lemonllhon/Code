@@ -78,7 +78,8 @@ export async function runStartupSceneEditorTest({ t, page, artifacts }) {
       const color = editor.getByLabel("线条颜色", { exact: true });
       await color.fill("#223");
       await color.press("Tab");
-      assert.equal(await color.inputValue(), "#dea7c9");
+      await editor.getByRole("alert").filter({ hasText: "#RRGGBB" }).waitFor();
+      assert.equal(await color.inputValue(), "#223");
       await color.fill("#224466");
       await color.press("Tab");
       assert.equal(await color.inputValue(), "#224466");

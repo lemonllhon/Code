@@ -25,10 +25,11 @@ test(
     const longTitle =
       "Check the release baseline and compare generated assets with the committed inventory";
 
-    for (const [width, height, count] of [
+    for (const [width, height, count, english] of [
       [1280, 900, 4],
       [1280, 900, 18],
       [320, 360, 18],
+      [320, 360, 18, true],
     ]) {
       const sessionId = "owner-recovery-session";
       const projection = new ProductProjection(sessionId, "observed");
@@ -77,7 +78,7 @@ test(
         window.__initialProjectedSnapshot = snapshot;
       }, projection.getSnapshot());
       await page.goto(
-        `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery`,
+        `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery${english ? "&english" : ""}`,
         {
           waitUntil: "commit",
         },
@@ -104,7 +105,7 @@ test(
       const restingBackground = await settledBackground(picker);
 
       await picker.click();
-      const menu = page.getByRole("menu", { name: "时刻" });
+      const menu = page.getByRole("menu", { name: english ? "Moments" : "时刻" });
       await menu.waitFor();
       await page.mouse.move(0, 0);
       assert.equal(await picker.getAttribute("aria-expanded"), "true");
@@ -185,6 +186,23 @@ test(
         assert.ok(pickerBox && latestBox);
         assert.ok(pickerBox.x + pickerBox.width <= latestBox.x);
         assert.ok(latestBox.x + latestBox.width <= width);
+        if (english) {
+          await page
+            .locator("html")
+            .evaluate((root) => root.style.setProperty("--ui-font-size", "20px"));
+        }
+        const latestLabel = latest.getByText(english ? "Back to latest" : "回到最新", {
+          exact: true,
+        });
+        assert.ok(
+          await latestLabel.evaluate((element) => element.scrollWidth <= element.clientWidth),
+          "the return label must remain legible beside a long selected moment",
+        );
+        if (english) {
+          await page
+            .locator("html")
+            .evaluate((root) => root.style.removeProperty("--ui-font-size"));
+        }
 
         await picker.click();
         await menu.waitFor();

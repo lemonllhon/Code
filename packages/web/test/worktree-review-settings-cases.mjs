@@ -94,12 +94,12 @@ export async function runWorktreeReviewSettingsCases({
       await configure({ failSave: false });
       await select("draft-execution-mode", "独立工作树");
       assert.equal(await mode.innerText(), "独立工作树");
-      // 现有入口保存项目策略后也记录当前草稿选择；只有冻结后该选择才接管执行策略。
+      // 项目设置提供默认值。显式选择只覆盖本次草稿，重置后恢复项目默认。
       assert.equal((await fixture("draft"))?.mode, "worktree");
       await fixture("chooseDraft", { mode: "local" });
-      assert.equal(await mode.innerText(), "独立工作树");
+      await mode.getByText("源目录", { exact: true }).waitFor();
       await fixture("resetDraft");
-      assert.equal(await mode.innerText(), "独立工作树");
+      await mode.getByText("独立工作树", { exact: true }).waitFor();
       const updates = (await calls()).filter((call) => call.method === "settings.update");
       assert.deepEqual(updates.at(-1).params, {
         projectExecutionPreferences: { "/fixture/repo": { executionMode: "worktree" } },

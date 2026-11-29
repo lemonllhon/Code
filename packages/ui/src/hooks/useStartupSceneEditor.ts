@@ -10,25 +10,35 @@ import {
 } from "@lcode/shared/startup-animation";
 import { usePlatform } from "./usePlatform.js";
 
+interface SceneDraft {
+  scene: StartupSceneSettings;
+  media?: { file?: File; name: string };
+  saved: boolean;
+  resetVersion: number;
+}
+
 /** 编辑配置与图片都是未提交草稿；仅保存操作写入现有设置 owner。 */
 export function useStartupSceneEditor(
   value: StartupAnimationSettings,
   save: (patch: Partial<StartupAnimationSettings>) => Promise<boolean>,
 ) {
   const platform = usePlatform();
-  const [draft, setDraft] = useState<StartupSceneSettings>(
-    () => getStartupScene(value) ?? getDefaultStartupScene(value.preset),
-  );
-  const [media, setMedia] = useState<{ file?: File; name: string }>();
+  const [editing, setEditing] = useState<SceneDraft>(() => ({
+    scene: getStartupScene(value) ?? getDefaultStartupScene(value.preset),
+    saved: false,
+    resetVersion: 0,
+  }));
+  const { scene: draft, media, saved, resetVersion } = editing;
   const image = media?.file;
   const [time, setTime] = useState(4.7),
-    [busy, setBusy] = useState(false),
-    [failed, setFailed] = useState(false),
-    [saved, setSaved] = useState(false);
+    [validating, setValidating] = useState(false),
+    [saving, setSaving] = useState(false),
+    [failed, setFailed] = useState(false);
   const container = useRef<HTMLDivElement>(null),
     player = useRef<StartupScenePreview>(undefined),
     currentTime = useRef(time),
-    pending = useRef(false),
+    savingRef = useRef(false),
+    mediaValidation = useRef<symbol>(undefined),
     initial = useRef(draft),
     lastUpdate = useRef(0);
   useEffect(() => {
@@ -60,8 +70,7 @@ export function useStartupSceneEditor(
     setTime(seconds);
   }, [draft, image]);
   const change = (next: StartupSceneSettings) => {
-    setDraft(next);
-    setSaved(false);
+    setEditing((current) => ({ ...current, scene: next, saved: false }));
   };
   const seek = (seconds: number) => {
     player.current?.pause();
@@ -70,26 +79,35 @@ export function useStartupSceneEditor(
     setTime(seconds);
   };
   const importImage = async (file: File) => {
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
+    const request = Symbol();
+    mediaValidation.current = request;
+    setValidating(true);
     setFailed(false);
+    setEditing((current) => ({ ...current, saved: false }));
     try {
       if (!platform.validateStartupSceneMedia) throw new Error("Unsupported media validation");
       await platform.validateStartupSceneMedia(file);
-      setMedia({ file, name: file.name });
-      change({ ...draft, image: "custom" });
+      if (mediaValidation.current !== request) return;
+      // 只补写校验通过的媒体字段，保留等待期间新增的配置。
+      setEditing((current) => ({
+        ...current,
+        scene: { ...current.scene, image: "custom" },
+        media: { file, name: file.name },
+        saved: false,
+      }));
     } catch {
-      setFailed(true);
+      if (mediaValidation.current === request) setFailed(true);
     } finally {
-      pending.current = false;
-      setBusy(false);
+      if (mediaValidation.current === request) {
+        mediaValidation.current = undefined;
+        setValidating(false);
+      }
     }
   };
   const commit = async (original = false) => {
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
+    if (savingRef.current || mediaValidation.current) return;
+    savingRef.current = true;
+    setSaving(true);
     setFailed(false);
     try {
       let scene = original ? getDefaultStartupScene(value.preset) : startupSceneSchema.parse(draft);
@@ -101,16 +119,42 @@ export function useStartupSceneEditor(
       if (original && value.preset === "baili") delete scenes.baili;
       else scenes[value.preset] = scene;
       if (!(await save({ scenes, mode: "cinematic" }))) throw new Error("Save failed");
-      setDraft(scene);
-      // 已保存的文件交给已有资源引用管理，仅保留本次编辑会话的显示名称。
-      setMedia(!original && scene.image === "custom" && media ? { name: media.name } : undefined);
-      setSaved(true);
+      const savedMedia =
+        !original && scene.image === "custom" && media ? { name: media.name } : undefined;
+      setEditing((current) => {
+        if (current === editing)
+          return {
+            scene,
+            media: savedMedia,
+            saved: true,
+            resetVersion: current.resetVersion + Number(original),
+          };
+        // 请求发出后的草稿仍待保存。同一图片已入库时只回填资源 ID，避免重传。
+        if (current.media === media && image && savedMedia) {
+          return {
+            ...current,
+            scene: { ...current.scene, imageId: scene.imageId },
+            media: savedMedia,
+          };
+        }
+        return current;
+      });
     } catch {
       setFailed(true);
     } finally {
-      pending.current = false;
-      setBusy(false);
+      savingRef.current = false;
+      setSaving(false);
     }
+  };
+  const clearMedia = (replacement?: StartupSceneSettings) => {
+    mediaValidation.current = undefined;
+    setValidating(false);
+    setFailed(false);
+    setEditing((current) => ({
+      scene: replacement ?? { ...current.scene, image: "builtin" },
+      saved: false,
+      resetVersion: current.resetVersion + Number(Boolean(replacement)),
+    }));
   };
   return {
     container,
@@ -118,9 +162,10 @@ export function useStartupSceneEditor(
     change,
     time,
     duration: sceneTiming(draft).duration,
-    busy,
+    busy: saving || validating,
     failed,
     saved,
+    resetVersion,
     imageName: media?.name,
     seek,
     importImage,
@@ -140,13 +185,9 @@ export function useStartupSceneEditor(
       );
     },
     reset: () => {
-      setMedia(undefined);
-      change(getDefaultStartupScene(value.preset));
+      clearMedia(getDefaultStartupScene(value.preset));
       seek(4.7);
     },
-    useBuiltinImage: () => {
-      setMedia(undefined);
-      change({ ...draft, image: "builtin" });
-    },
+    useBuiltinImage: () => clearMedia(),
   };
 }

@@ -96,6 +96,7 @@ export const promptManagementZhCN = {
   "settings.prompts.baseOnly": "不追加模型提示词",
   "settings.prompts.history": "{title} · 版本 {version} · {provider} / {model}",
   "settings.prompts.requestMatches": "最新请求已使用此提示词",
+  "settings.prompts.requestApplied": "已应用",
 };
 
 export const promptManagementEnUS = {
@@ -205,4 +206,5 @@ export const promptManagementEnUS = {
   "settings.prompts.baseOnly": "No model prompt",
   "settings.prompts.history": "{title} · version {version} · {provider} / {model}",
   "settings.prompts.requestMatches": "The latest request used this prompt",
+  "settings.prompts.requestApplied": "Applied",
 };

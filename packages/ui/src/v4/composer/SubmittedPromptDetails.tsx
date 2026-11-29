@@ -37,16 +37,6 @@ export function SubmittedPromptDetails({
       icon={<FileTextIcon aria-hidden />}
       label={
         <>
-          {matchLabel ? (
-            <>
-              <span
-                aria-hidden="true"
-                data-prompt-run-match
-                className="me-1.5 inline-block size-1.5 rounded-full bg-success align-middle"
-              />
-              <span className="sr-only">{matchLabel} </span>
-            </>
-          ) : null}
           {intl.formatMessage(
             { id: "settings.prompts.history" },
             {
@@ -56,6 +46,18 @@ export function SubmittedPromptDetails({
               model: modelId,
             },
           )}
+          {matchLabel ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="ms-1.5 inline-flex items-center gap-1 rounded-sm bg-success/10 px-1.5 align-middle text-ui-xs text-foreground"
+              >
+                <span data-prompt-run-match className="size-1.5 rounded-full bg-success" />
+                {intl.formatMessage({ id: "settings.prompts.requestApplied" })}
+              </span>
+              <span className="sr-only"> {matchLabel}</span>
+            </>
+          ) : null}
         </>
       }
     >

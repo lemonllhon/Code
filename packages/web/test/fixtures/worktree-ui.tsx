@@ -100,6 +100,7 @@ let operation: WorktreeIntegration | null = new URLSearchParams(location.search)
   ? createFixtureIntegration()
   : null;
 if (operation) binding.latestIntegrationId = operation.id;
+const heldReads = new Map<string, Set<(failed: boolean) => void>>();
 const fixture = {
   calls,
   failSave: false,
@@ -117,9 +118,13 @@ const fixture = {
   holdSetList: false,
   releaseSetList: () => {},
   archiveSet: async () => {},
-  failRead: false,
-  holdRead: false,
-  releaseRead: () => {},
+  holdReadFor: null as string | null,
+  pendingReads: (sessionId: string) => heldReads.get(sessionId)?.size ?? 0,
+  releaseReads: (sessionId: string, failed: boolean) => {
+    const pending = heldReads.get(sessionId);
+    heldReads.delete(sessionId);
+    for (const release of pending ?? []) release(failed);
+  },
   supported: !new URLSearchParams(location.search).has("unsupportedCapabilities"),
   failPublication: false,
   failRemote: true,
@@ -301,11 +306,15 @@ const services = {
   },
   lcodeSessionService: {
     readSession: async ({ sessionId }: { sessionId: string }) => {
-      if (fixture.holdRead)
-        await new Promise<void>((resolve) => {
-          fixture.releaseRead = resolve;
+      if (fixture.holdReadFor === sessionId) {
+        // 夹具要等目标会话实际进入读取再释放，避免同一请求被其它读覆盖。
+        const failed = await new Promise<boolean>((resolve) => {
+          const pending = heldReads.get(sessionId) ?? new Set();
+          pending.add(resolve);
+          heldReads.set(sessionId, pending);
         });
-      if (fixture.failRead) throw new Error("fixture-read-failed");
+        if (failed) throw new Error("fixture-read-failed");
+      }
       return {
         session: {
           workspace:

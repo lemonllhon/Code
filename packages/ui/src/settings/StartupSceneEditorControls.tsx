@@ -6,18 +6,23 @@ import { Input } from "@/components/ui/input.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 
 const COLOR_CHANNELS = ["R", "G", "B"] as const;
+const HEX_COLOR = /^#[\da-f]{6}$/i;
 
 export function StartupSceneColorField({
   label,
+  formatError,
   value,
   onChange,
 }: {
   label: string;
+  formatError: string;
   value: string;
   onChange: (value: string) => void;
 }) {
   const fieldId = useId();
   const [editing, setEditing] = useState<string>();
+  const [showError, setShowError] = useState(false);
+  const invalid = showError && editing !== undefined && !HEX_COLOR.test(editing);
   const channels = COLOR_CHANNELS.map((_, index) =>
     Number.parseInt(value.slice(1 + index * 2, 3 + index * 2), 16),
   );
@@ -62,6 +67,8 @@ export function StartupSceneColorField({
                       )
                       .join("");
                     onChange(`#${hex}`);
+                    setEditing(undefined);
+                    setShowError(false);
                   }}
                 />
                 <span
@@ -81,17 +88,36 @@ export function StartupSceneColorField({
           className="min-w-0 font-mono"
           maxLength={7}
           value={editing ?? value}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? `${fieldId}-error` : undefined}
           onChange={(event) => setEditing(event.currentTarget.value)}
           onBlur={() => {
-            // 试填值只有符合现有六位十六进制约束时才进入可保存草稿。
-            if (editing && /^#[\da-f]{6}$/i.test(editing)) onChange(editing.toLowerCase());
+            if (editing === undefined) return;
+            // 无效输入留在颜色框供修正，场景草稿始终使用最后的有效值。
+            if (!HEX_COLOR.test(editing)) {
+              setShowError(true);
+              return;
+            }
+            onChange(editing.toLowerCase());
             setEditing(undefined);
+            setShowError(false);
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter") event.currentTarget.blur();
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setEditing(undefined);
+              setShowError(false);
+            }
           }}
         />
       </div>
+      {invalid && (
+        <p id={`${fieldId}-error`} role="alert" className="text-ui-caption text-destructive">
+          {formatError}
+        </p>
+      )}
     </div>
   );
 }
@@ -99,12 +125,10 @@ export function StartupSceneColorField({
 export function StartupSceneMediaPicker({
   label,
   name,
-  disabled,
   onChoose,
 }: {
   label: string;
   name: string;
-  disabled: boolean;
   onChoose: (file: File) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -118,7 +142,6 @@ export function StartupSceneMediaPicker({
         type="file"
         accept="image/png,image/jpeg,image/webp,image/avif,video/mp4,video/webm"
         aria-label={label}
-        disabled={disabled}
         className="hidden"
         tabIndex={-1}
         onChange={(event) => {
@@ -132,7 +155,6 @@ export function StartupSceneMediaPicker({
         variant="outline"
         size="sm"
         className="justify-start"
-        disabled={disabled}
         onClick={() => input.current?.click()}
       >
         <Upload aria-hidden="true" className="size-3.5" />

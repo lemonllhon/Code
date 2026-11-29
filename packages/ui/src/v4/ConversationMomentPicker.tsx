@@ -93,7 +93,7 @@ export function ConversationMomentPicker({
             size="default"
             variant="outline"
             className={cn(
-              "min-w-0 shrink gap-1.5 rounded-full px-2.5 text-ui-sm font-medium text-foreground-subtle hover:bg-hover aria-expanded:border-border-hover aria-expanded:bg-selected",
+              "min-w-9 shrink gap-1.5 rounded-full px-2 text-ui-sm font-medium text-foreground-subtle hover:bg-hover aria-expanded:border-border-hover aria-expanded:bg-selected",
               selected && "border-border-hover bg-selected text-foreground",
             )}
             data-testid="conversation-moment-picker"
@@ -159,12 +159,21 @@ export function ConversationMomentPicker({
         <Button
           size="default"
           variant="ghost"
-          className="min-w-0 shrink text-ui-sm text-foreground-subtle"
+          // 窄屏先留出回到最新的文字空间，长时刻标题缩短为时钟入口。
+          className="max-w-[calc(100%-2.5rem)] shrink-0 whitespace-normal text-start text-ui-sm text-foreground-subtle"
           title={back}
+          aria-label={back}
           data-testid="conversation-moment-latest"
           onClick={() => onSelect(null)}
         >
-          <span className="truncate">{back}</span>
+          <span className="min-w-0">{intl.formatMessage({ id: "chat.history.backToLatest" })}</span>
+          {hasNew && (
+            <span
+              aria-hidden
+              data-testid="conversation-moment-new-activity"
+              className="size-1.5 shrink-0 rounded-full bg-primary"
+            />
+          )}
         </Button>
       )}
     </div>

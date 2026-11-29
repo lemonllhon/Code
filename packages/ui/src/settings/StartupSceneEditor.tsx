@@ -266,8 +266,9 @@ export function StartupSceneEditor({
           </label>
           {(["accent", "background"] as const).map((key) => (
             <StartupSceneColorField
-              key={key}
+              key={`${key}-${editor.resetVersion}`}
               label={text(key)}
+              formatError={text("hexFormatError")}
               value={draft[key]}
               onChange={(value) => change({ ...draft, [key]: value })}
             />
@@ -338,7 +339,6 @@ export function StartupSceneEditor({
             name={
               editor.imageName ?? text(draft.image === "custom" ? "customMedia" : "builtInMedia")
             }
-            disabled={editor.busy}
             onChoose={(file) => void editor.importImage(file)}
           />
           {/* 按输入控件底边对齐；换行时整组操作保持间距和顺序。 */}
@@ -346,7 +346,7 @@ export function StartupSceneEditor({
             <Button variant="outline" size="sm" onClick={editor.useBuiltinImage}>
               {text("builtin")}
             </Button>
-            <Button variant="outline" size="sm" disabled={editor.busy} onClick={editor.reset}>
+            <Button variant="outline" size="sm" onClick={editor.reset}>
               {text("reset")}
             </Button>
             <Button size="sm" disabled={editor.busy} onClick={() => void editor.commit()}>

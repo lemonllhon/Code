@@ -14,7 +14,9 @@ test(
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(`http://127.0.0.1:${port}/test/fixtures/automatic-backup.html`);
     const gitPanel = page.getByTestId("backup-lifecycle-git");
-    assert.equal(await gitPanel.getByRole("button", { name: "立即备份", exact: true }).count(), 1);
+    const backupNow = gitPanel.getByRole("button", { name: "立即备份", exact: true });
+    await backupNow.waitFor();
+    assert.equal(await backupNow.count(), 1);
     assert.equal(await gitPanel.locator('input[name="accessKeyId"]').count(), 0);
     await page.getByRole("tab", { name: "管理", exact: true }).click();
     const management = page.getByTestId("backup-management");

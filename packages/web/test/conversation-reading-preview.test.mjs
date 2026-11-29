@@ -335,7 +335,7 @@ test(
       await page.evaluate(
         () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
       );
-      assert.doesNotMatch(await latest.innerText(), /有新进展/);
+      assert.doesNotMatch((await latest.getAttribute("aria-label")) ?? "", /有新进展/);
       assert.doesNotMatch(await selected.innerText(), /思考|推理/);
       assert.equal(await baseline.isVisible(), true);
       assert.equal(await preview.count(), 0);
@@ -347,7 +347,8 @@ test(
       await page.evaluate(() => window.__finishReadingWork());
       await page.getByText("Live verification finished.", { exact: true }).waitFor();
       assert.equal(await baseline.isVisible(), true);
-      await latest.getByText(/有新进展/).waitFor();
+      await page.getByRole("button", { name: /回到最新 · 有新进展/ }).waitFor();
+      assert.ok(await latest.getByTestId("conversation-moment-new-activity").isVisible());
       await latest.click();
       await preview.waitFor({ state: "detached" });
       await picker.click();

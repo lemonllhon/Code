@@ -74,6 +74,28 @@ test(
           await file.press("Enter");
           assert.equal(await touch.getByTestId("opened-files").innerText(), "2");
           assert.equal(await tool.getAttribute("aria-expanded"), "false");
+
+          const summary = touch.getByText("查阅", { exact: true });
+          const bounds = await summary.boundingBox();
+          assert.ok(bounds);
+          const textCenterY = bounds.y + bounds.height / 2;
+          await touch.mouse.move(bounds.x + 1, textCenterY);
+          await touch.mouse.down();
+          await touch.mouse.move(bounds.x + bounds.width - 1, textCenterY, { steps: 7 });
+          await touch.mouse.up();
+          assert.equal(await touch.evaluate(() => document.getSelection()?.toString()), "查阅");
+          assert.equal(await tool.getAttribute("aria-expanded"), "false");
+          await touch.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+          await touch.keyboard.press("ControlOrMeta+c");
+          await touch.waitForFunction(
+            async () => (await navigator.clipboard.readText()) === "查阅",
+          );
+          await touch.evaluate(() => document.getSelection()?.removeAllRanges());
+
+          await summary.tap();
+          assert.equal(await tool.getAttribute("aria-expanded"), "true");
+          await tool.press("Enter");
+          assert.equal(await tool.getAttribute("aria-expanded"), "false");
           await tool.press("Enter");
           assert.equal(await tool.getAttribute("aria-expanded"), "true");
           await touch.getByText("工具输出正文").waitFor();
