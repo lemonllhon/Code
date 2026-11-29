@@ -96,6 +96,8 @@ desktop-continuous / web-remote-replayable
 
 ## 验收场景
 
+- 迁移到没有 Git Bash 的电脑时，若设置仍指向原路径，普通消息、读写文件及会话恢复可继续。会话在任务边界记录选中的 Shell，只有实际执行 Shell 命令时由执行适配器检查可执行文件并报告路径错误。用户将设置改回自动后，下个任务使用当前 Host 的 Shell。
+
 - Windows 安装了 `pwsh.exe`、Git Bash 和 CMD 时，列表展示三个真实可执行 Shell，选择 PowerShell 后新建终端返回 PowerShell Shell 名称。
 - macOS/Linux 不再隐藏 Shell 选择，环境变量 `SHELL` 指向可执行文件时优先展示。
 - PATH 中不存在的候选不会展示；同一路径通过环境变量和固定目录同时命中时只展示一次。

@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { resolveExecutionCommand } from "@lcode/adapters/exec";
+import { createRootTraceContext } from "@lcode/contracts";
 import type { LCodeApp } from "../app/types.js";
 import { browserFixture } from "./browser-control-broker.fixture.js";
 import { activateSessionForResume, registerForkedSession } from "./server-operations.js";
@@ -104,6 +109,48 @@ test("new protocol records default to grouped without a Desktop setting", async 
   });
   assert.equal(f.runtimeConfigs[0]?.capabilityExposure, "grouped");
   assert.equal(f.runtimeConfigs.length, 1);
+});
+
+test("a missing configured Git Bash blocks only shell execution in a local session", async () => {
+  const { context } = fixture();
+  const path = join(tmpdir(), randomUUID(), "bash.exe");
+  const requestClient = context.requestClient;
+  context.requestClient = (method, params, schema, options) =>
+    method === "session/requestRuntimePreferences" &&
+    (params as { scope: string }).scope === "user-execution"
+      ? Promise.resolve(
+          schema.parse({
+            nativeSearchEnhancementsEnabled: false,
+            integratedTerminalShell: {
+              mode: "shell",
+              dialect: "git-bash",
+              id: "git-bash",
+              label: "Git Bash",
+              path,
+            },
+          }),
+        )
+      : requestClient(method, params, schema, options);
+  const createApp = context.deps.createLCodeApp;
+  context.deps.createLCodeApp = async (options) => {
+    const selection = await options?.resolveBashShellSelection?.(createRootTraceContext());
+    assert.equal(selection?.path, path);
+    assert.equal(selection?.source, "user-config");
+    assert.throws(
+      () =>
+        resolveExecutionCommand({
+          mode: "shell",
+          command: "echo ok",
+          shellProfile: "posix-bash",
+          shellOverride: selection,
+        }),
+      { message: `Selected Shell is not executable: ${path}` },
+    );
+    return createApp(options);
+  };
+  await createSessionRecordForV4(context, {
+    workspace: { workspacePath: "fixture", workspaceKey: "fixture" },
+  });
 });
 
 test("cold resume defaults to grouped and accepts explicit internal full/shadow overrides", async () => {

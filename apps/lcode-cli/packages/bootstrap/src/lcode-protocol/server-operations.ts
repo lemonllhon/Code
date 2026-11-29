@@ -3359,9 +3359,10 @@ function resolveProtocolBashShellSelection(
   selection: IntegratedTerminalShellSelection | undefined,
 ): ExecutionShellSelection {
   const configuredSelection = integratedTerminalShellToExecutionSelection(selection);
+  // 迁移或卸载可能使显式 Shell 路径失效。普通对话只读取选择，实际执行由适配器校验。
+  if (configuredSelection) return configuredSelection;
   return resolveEffectiveBashShellSelection({
     env: context.deps.env ?? process.env,
-    override: configuredSelection,
     platform: context.deps.platform ?? process.platform,
   }).selection;
 }
