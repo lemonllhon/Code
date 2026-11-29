@@ -18,6 +18,8 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+分支继续开发后，使用 `pnpm verify:release-state --tag-only --tag=vX.Y.Z` 回查历史版本。核对器先固定本地附注 tag 对象和解引用后的提交，再从该提交读取版本和发布输入，最后复查 tag 对象是否变化。准备本次发布时使用默认的 HEAD 核对。历史模式同样要求 tag 与提交内版本匹配，且可用 `--version=X.Y.Z` 指定期望版本。
+
 ### v5.1.4 纯版本发行（2026-11-29）
 
 - 根 `package.json` 的桌面版本由 `5.1.3` 更新为 `5.1.4`（用户指定版本）。发行提交前的基线 `v5.1.3..HEAD` 无新增提交，HEAD 仍为 `641e8a53ad5c964d233208726aab5c24c63e7a82`，本版只做版本与库存摘要更新，不把并行工作区改动纳入发行提交。

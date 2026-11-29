@@ -124,7 +124,7 @@ test("Robocopy status codes do not hide either a real copy failure or another co
   );
 });
 
-test("Git input validation distinguishes rejected arguments from an executed Git failure", () => {
+test("tool input validation distinguishes rejected arguments from execution failure", () => {
   const rejected: ToolCallRow = {
     ...tool(1, "error", ""),
     toolName: "Git",
@@ -143,6 +143,24 @@ test("Git input validation distinguishes rejected arguments from an executed Git
   };
   assert.equal(conversationWorkOverview([failed])?.status, "error");
   assert.equal(conversationWorkOverview([failed, next])?.failureInputRejected, false);
+  for (const code of ["fault.runtime.toolFailed", "tool_execution_failed"]) {
+    const contextRead = {
+      ...rejected,
+      toolName: "ReadSessionContext",
+      error: {
+        code,
+        message: "InputValidationError: ReadSessionContext failed due to an unexpected parameter.",
+      },
+    };
+    assert.equal(conversationWorkOverview([contextRead])?.status, "inputRejected");
+    assert.equal(
+      conversationWorkOverview([
+        contextRead,
+        { ...contextRead, rowId: 2, status: "success", error: undefined },
+      ])?.failureInputRejected,
+      true,
+    );
+  }
 });
 
 test("directory rule deferral keeps the retry separate from genuine failures", () => {

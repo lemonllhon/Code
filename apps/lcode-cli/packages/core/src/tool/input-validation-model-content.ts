@@ -20,7 +20,17 @@ export function createInitialInputValidationModelContent(
   const issues = projectInitialModelValidationIssues(variant.schema, variant.issues, runtimeIssues);
   const message = formatToolInputValidationError(entry.metadata.name, issues);
   const hint = entry.getInputValidationHint?.(issues);
-  return `<tool_use_error>InputValidationError: ${message}${hint ? `\n${hint}` : ""}</tool_use_error>`;
+  // 项目目录选择器只由声明该字段的工具接收。对根层多余字段解释修法，保留原校验裁决。
+  const projectHint = issues.some(
+    (issue) =>
+      issue.code === "unrecognized_keys" &&
+      issue.path.length === 0 &&
+      issue.keys.includes("projectMemberId"),
+  )
+    ? "Omit `projectMemberId`. This tool does not accept a project member selector."
+    : undefined;
+  const details = [message, projectHint, hint].filter(Boolean).join("\n");
+  return `<tool_use_error>InputValidationError: ${details}</tool_use_error>`;
 }
 
 function formatToolInputValidationError(

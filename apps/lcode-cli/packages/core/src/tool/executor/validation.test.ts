@@ -1,10 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ReadSessionContextInputJsonSchema } from "@lcode/contracts";
 import { createWorkflowToolEntry } from "../handlers/create-workflow.js";
 import { normalizeToolExecutionInput } from "../input-normalization.js";
 import { validateInitialModelToolInput, validateInput } from "./validation.js";
 import { getInitialInputValidationModelContent } from "./validation.js";
 import type { ToolEntry } from "../types.js";
+
+test("session context reads point models away from unsupported project member routing", () => {
+  const entry = {
+    metadata: { name: "ReadSessionContext" },
+    inputSchema: ReadSessionContextInputJsonSchema,
+  } as ToolEntry;
+  const input = { sessionId: "sess_fixture", query: "Locate release verification" };
+  const rejection = validateInitialModelToolInput(
+    { ...input, projectMemberId: "fixture-private-member", query: 10 },
+    entry,
+  );
+  assert.ok(rejection);
+  const feedback = getInitialInputValidationModelContent(rejection)!;
+  assert.match(feedback, /Omit .*projectMemberId/);
+  assert.match(feedback, /query.*string/);
+  assert.doesNotMatch(feedback, /fixture-private-member/);
+  assert.equal(validateInitialModelToolInput(input, entry), undefined);
+});
 
 test("malformed Bash JSON returns schema guidance without inventing missing arguments", () => {
   const entry = {

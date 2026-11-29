@@ -47,10 +47,9 @@ function readReportedExit(row: ToolCallRow): ReportedExit | undefined {
   return result;
 }
 
-function gitInputRejected(row: ToolCallRow): boolean {
+function toolInputRejected(row: ToolCallRow): boolean {
   // 老会话只持久化了参数错误消息，运行时和冷恢复各自使用通用错误码。
   return (
-    row.toolName === "Git" &&
     (row.error?.code === "fault.runtime.toolFailed" ||
       row.error?.code === "tool_execution_failed") &&
     row.error.message.startsWith("InputValidationError:")
@@ -93,11 +92,11 @@ export function conversationWorkOverview(rows: readonly AssistantWorkRow[]) {
   const earlierFailure = failed && failed !== current ? failed : undefined;
   return {
     action: conversationWorkOperation(current),
-    status: status === "error" && gitInputRejected(current) ? ("inputRejected" as const) : status,
+    status: status === "error" && toolInputRejected(current) ? ("inputRejected" as const) : status,
     requiresAttention,
     reportedExit,
     failure: earlierFailure ? conversationWorkOperation(earlierFailure) : undefined,
-    failureInputRejected: earlierFailure ? gitInputRejected(earlierFailure) : false,
+    failureInputRejected: earlierFailure ? toolInputRejected(earlierFailure) : false,
   };
 }
 

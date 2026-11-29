@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { verifyReleaseInputs } from "./verify-release-inputs.mjs";
-import { verifyReleaseState } from "./verify-release-state.mjs";
+import { runReleaseStateVerification, verifyReleaseState } from "./verify-release-state.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const controls = [
@@ -144,6 +144,59 @@ test("release inventory can verify a pinned commit even after HEAD changes", asy
   const report = await verifyReleaseState({ root: f.root });
   assert.equal(report.ok, false);
   assert.equal(report.stages.find((s) => s.name === "inputs").status, "failed");
+});
+
+test("historical release verification pins the tag even when HEAD has a different version", async (t) => {
+  const f = await fixture(t);
+  const tag = "v1.2.3";
+  const taggedCommit = (await f.git(["rev-parse", "HEAD"])).stdout.trim();
+  await f.git(["tag", "-a", tag, "-m", "historical release"]);
+  const tagOid = (await f.git(["rev-parse", "refs/tags/v1.2.3"])).stdout.trim();
+  await f.put(f.input, "different committed contents\n");
+  await f.git(["add", "--force", "--", f.input]);
+  await f.git(["commit", "--quiet", "-m", "next commit"]);
+  const strictReport = await verifyReleaseState({ root: f.root, tag });
+  assert.equal(strictReport.ok, false);
+  assert.match(strictReport.stages.find((s) => s.name === "tag-target").error, /--tag-only/u);
+  await f.put("package.json", '{"version":"1.2.4"}\n');
+  await f.git(["add", "--", "package.json"]);
+  await f.git(["commit", "--quiet", "-m", "next version"]);
+  await f.put("package.json", "dirty worktree package\n");
+  const before = (await f.git(["status", "--porcelain=v1"])).stdout;
+  const report = await verifyReleaseState({ root: f.root, tag, tagOnly: true });
+  assert.equal(report.ok, true);
+  assert.deepEqual(
+    report.stages.map((s) => s.name),
+    ["tag-object", "tag-target", "version", "inputs", "tag-unchanged"],
+  );
+  assert.equal(report.stages.find((s) => s.name === "version").details.version, "1.2.3");
+  assert.equal(report.stages.find((s) => s.name === "inputs").details.source, taggedCommit);
+  assert.equal(report.stages.find((s) => s.name === "tag-unchanged").details.oid, tagOid);
+  assert.equal((await f.git(["status", "--porcelain=v1"])).stdout, before);
+});
+
+test("historical release verification rejects lightweight tags and mismatched versions", async (t) => {
+  const f = await fixture(t);
+  await f.git(["tag", "v1.2.3"]);
+  let report = await verifyReleaseState({ root: f.root, tag: "v1.2.3", tagOnly: true });
+  assert.equal(report.stages.find((s) => s.name === "tag-object").status, "failed");
+  assert.equal(report.stages.find((s) => s.name === "inputs").status, "skipped");
+  await f.git(["tag", "-a", "v1.2.4", "-m", "wrong version for this commit"]);
+  report = await verifyReleaseState({ root: f.root, tag: "v1.2.4", tagOnly: true });
+  assert.equal(report.stages.find((s) => s.name === "version").status, "failed");
+  assert.equal(report.stages.find((s) => s.name === "inputs").status, "skipped");
+});
+
+test("release state rejects missing, invalid or duplicate tag-only arguments before reading Git", async () => {
+  await assert.rejects(runReleaseStateVerification(["--tag-only"]), /--tag-only requires --tag/u);
+  await assert.rejects(
+    runReleaseStateVerification(["--tag-only", "--tag=v1.2.3^{}"]),
+    /Expected a release tag of the form vX\.Y\.Z/u,
+  );
+  await assert.rejects(
+    runReleaseStateVerification(["--tag-only", "--tag-only", "--tag=v1.2.3"]),
+    /Usage:/u,
+  );
 });
 
 test("snapshot verification handles large UTF-8 paths and CRLF without reading dirty worktree bytes", async (t) => {

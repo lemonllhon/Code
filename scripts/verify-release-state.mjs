@@ -7,6 +7,8 @@ import { verifyReleaseVersion } from "./verify-release-version.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 const MAX_GIT_OUTPUT_BYTES = 1024 * 1024;
+const USAGE =
+  "Usage: pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z] | --tag-only --tag=vX.Y.Z [--version=X.Y.Z]";
 
 function failureExitCode(error) {
   const visited = new Set();
@@ -30,7 +32,11 @@ function git(root, args) {
 }
 
 /** 只读阶段报告：原生 argv 的失败独立记录，不能被后续命令的退出码覆盖。 */
-export async function verifyReleaseState({ root = repoRoot, tag, expectedVersion } = {}) {
+export async function verifyReleaseState({ root = repoRoot, tag, tagOnly, expectedVersion } = {}) {
+  if (tagOnly && tag === undefined) throw new Error("--tag-only requires --tag=vX.Y.Z");
+  if (tag !== undefined && (typeof tag !== "string" || !/^v\d+\.\d+\.\d+$/u.test(tag)))
+    throw new Error("Expected a release tag of the form vX.Y.Z");
+
   root = resolve(root);
   const stages = [];
   let failed = false;
@@ -53,11 +59,34 @@ export async function verifyReleaseState({ root = repoRoot, tag, expectedVersion
       });
     }
   };
-  const head = await stage("head", async () => ({
-    commit: await git(root, ["rev-parse", "--verify", "HEAD^{commit}"]),
-  }));
+  const tagRef = `refs/tags/${tag}`;
+  const readHead = () => git(root, ["rev-parse", "--verify", "HEAD^{commit}"]);
+  const readTagOid = () => git(root, ["rev-parse", "--verify", tagRef]);
+  const checkTagObject = () =>
+    stage("tag-object", async () => {
+      const oid = await readTagOid();
+      const type = await git(root, ["cat-file", "-t", oid]);
+      if (type !== "tag") throw new Error("Release requires an annotated tag");
+      return { oid, type };
+    });
+  const checkTagTarget = (object, headCommit) =>
+    stage("tag-target", async () => {
+      // 中文依据：直接解引用固定的附注 tag 对象，避免二次解析可移动的 tag 或由 Shell 拆开参数。
+      const commit = await git(root, ["rev-parse", "--verify", `${object.oid}^{commit}`]);
+      if (headCommit !== undefined && commit !== headCommit)
+        throw new Error(
+          `Release tag ${tag} points to ${commit}, but the inspected HEAD is ${headCommit}. To verify the published commit, run pnpm verify:release-state --tag-only --tag=${tag}`,
+        );
+      return { commit };
+    });
+
+  const taggedObject = tagOnly ? await checkTagObject() : undefined;
+  // 分支后续提交不代表历史发行树。旧 tag 核对只读取它实际指向的提交。
+  const source = tagOnly
+    ? await checkTagTarget(taggedObject)
+    : await stage("head", async () => ({ commit: await readHead() }));
   await stage("version", async () => {
-    const pkg = JSON.parse(await git(root, ["show", `${head.commit}:package.json`]));
+    const pkg = JSON.parse(await git(root, ["show", `${source.commit}:package.json`]));
     const version = verifyReleaseVersion({
       version: pkg.version,
       refType: tag ? "tag" : undefined,
@@ -69,28 +98,26 @@ export async function verifyReleaseState({ root = repoRoot, tag, expectedVersion
       );
     return { version };
   });
-  if (tag !== undefined) {
-    const object = await stage("tag-object", async () => {
-      const oid = await git(root, ["rev-parse", "--verify", `refs/tags/${tag}`]);
-      const type = await git(root, ["cat-file", "-t", oid]);
-      if (type !== "tag") throw new Error("Release requires an annotated tag");
-      return { oid, type };
+  if (tag !== undefined && !tagOnly) {
+    const object = await checkTagObject();
+    await checkTagTarget(object, source?.commit);
+  }
+  await stage("inputs", () => verifyReleaseInputs({ root, source: source.commit }));
+  if (tagOnly) {
+    await stage("tag-unchanged", async () => {
+      const oid = await readTagOid();
+      if (oid !== taggedObject.oid)
+        throw new Error(`Release tag ${tag} changed during verification`);
+      return { oid };
     });
-    await stage("tag-target", async () => {
-      // 中文依据：带 ^{} 的 revision 直接作为 argv 传递，避免 PowerShell 把解引用表达式拆成空参数。
-      const commit = await git(root, ["rev-parse", "--verify", `${object.oid}^{commit}`]);
-      if (commit !== head.commit)
-        throw new Error("Release tag does not point to the inspected HEAD");
+  } else {
+    await stage("head-unchanged", async () => {
+      const commit = await readHead();
+      if (commit !== source.commit)
+        throw new Error("HEAD changed during verification; rerun against current state");
       return { commit };
     });
   }
-  await stage("inputs", () => verifyReleaseInputs({ root, source: head.commit }));
-  await stage("head-unchanged", async () => {
-    const commit = await git(root, ["rev-parse", "--verify", "HEAD^{commit}"]);
-    if (commit !== head.commit)
-      throw new Error("HEAD changed during verification; rerun against current state");
-    return { commit };
-  });
   return { ok: !failed, stages };
 }
 
@@ -98,10 +125,13 @@ export async function runReleaseStateVerification(args) {
   const options = {};
   for (const arg of args) {
     if (arg === "--") continue;
+    if (arg === "--tag-only" && options.tagOnly === undefined) {
+      options.tagOnly = true;
+      continue;
+    }
     const match = /^--(tag|version)=(.+)$/u.exec(arg);
     const key = match?.[1] === "tag" ? "tag" : "expectedVersion";
-    if (!match || options[key] !== undefined)
-      throw new Error("Usage: pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]");
+    if (!match || options[key] !== undefined) throw new Error(USAGE);
     options[key] = match[2];
   }
   const report = await verifyReleaseState(options);

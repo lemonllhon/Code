@@ -11,6 +11,8 @@
 5. 保留 Shell 本身的末条命令及显式恢复语义。新增只读发布核对入口 `pnpm verify:release-state -- --tag=vX.Y.Z`，复用 `verifyReleaseVersion`、`verifyReleaseInputs`：逐项验证 HEAD、受检提交中的 package 版本、tag 对象类型/解引用和发布输入，输出 JSON 阶段结果。每个 Git 检查通过 argv 独立调用，非零不得被后续成功覆盖；依赖失败的阶段标为 skipped，整体失败。默认核对 HEAD；tag 可选，传入时必须为匹配版本的 annotated tag 且指向同一 HEAD。不创建/更改 commit、tag、index，不 fetch/push/build，不读工作区版本冒充提交版本。
 6. 压缩复用持久化窗口和 usage 校准；冷恢复后连续短输入不得再次展开旧原文前缀。先用自动压缩回归查证，不能仅凭日志中同一尾部哈希断言完整请求重复。通过则不新增缓存/队列或改写既有所有者。
 
+7. 分支已前进时，显式带 `--tag-only --tag=vX.Y.Z` 查询已打 tag 的版本。发布核对器读取 Git 的本地附注 tag 引用，固定 tag 对象及其提交，再将该提交传给版本与发布输入校验器。成功结算前重新读取 tag 引用，发现变化返回失败。默认核对需要 tag 指向当前 HEAD 时，错误提示包含两个提交和历史模式命令。
+
 ## 所有者与事件顺序
 
 ```mermaid
@@ -37,6 +39,7 @@ Desktop continuous 与 mobile replayable 均消费原会话事实，本轮没有
 - 并发 pending 返回 busy、reject 返回 blocked；busy 结束后可读，迟到结算不能释放新 receipt。运行原真实 Git helper 生命周期回归。
 - 已归档的几十字节成功/失败输出没有“Output too large”或空预览；真正大输出仍限额且可定位全文。
 - 临时 Git 仓库验证 annotated tag 成功、lightweight/错误目标/版本不符/无 tag 失败；中间 argv 失败后后续阶段不得覆盖其失败，index/worktree 不变。
+- 用版本和材料已变化的后续提交验证历史 tag 仍按原提交核对。独立校验缺少 tag、非法 tag、轻量 tag 和版本不符，同时确认默认 HEAD 核对拒绝旧 tag。
 - 运行压缩入口、定向 Git 与发布脚本回归、根和 CLI typecheck/lint、架构检查；报告未运行的实机和模型验证。
 
 ## 本轮验证结果

@@ -19,7 +19,7 @@ export const ReadSessionContextInputSchema = z
     sessionId: z
       .string()
       .regex(SESSION_ID_PATTERN, "Session id must use the sess_* format.")
-      .describe("Target LCode session id to read from persisted session history."),
+      .describe("Target persisted LCode session ID. Use sessionId alone to identify the target."),
     query: z
       .string()
       .min(1)
