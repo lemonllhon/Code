@@ -16,8 +16,17 @@
  * 真实 BrowserWindow 通过 `createWindow` 注入，使生命周期与定位逻辑可以脱离 Electron 单测。
  */
 
-import type { CuaPermissionKind, Locale } from "@lcode/shared";
+import {
+  CUA_PERMISSION_PANEL_STATE_CHANNEL,
+  type CuaPermissionKind,
+  type CuaPermissionPanelMode,
+  type CuaPermissionPanelState,
+  type Locale,
+} from "@lcode/shared";
+import { app, BrowserWindow, screen } from "electron";
+import { join } from "node:path";
 import { resolvePanelBounds, type PanelSize, type Rect } from "./cuaPermissionPanelPositioner.js";
+import { createSystemSettingsWindowWatcher } from "./cuaSystemSettingsWindowWatcher.js";
 
 /** 浮窗需要的最小窗口能力面，便于测试替身实现。 */
 interface CuaPermissionPanelWindow {
@@ -27,6 +36,7 @@ interface CuaPermissionPanelWindow {
   hide(): void;
   destroy(): void;
   isDestroyed(): boolean;
+  isVisibleForSender(senderId: number): boolean;
   send(channel: string, payload: unknown): void;
 }
 
@@ -50,7 +60,8 @@ interface CreateCuaPermissionDragPanelOptions {
 }
 
 export interface CuaPermissionDragPanel {
-  show(permission: CuaPermissionKind): void;
+  show(permission: CuaPermissionKind, mode: CuaPermissionPanelMode): void;
+  isAppPickerFor(senderId: number): boolean;
   /**
    * 停止位置跟踪但保持窗口可见可拖。
    *
@@ -62,8 +73,6 @@ export interface CuaPermissionDragPanel {
   hide(): void;
   destroy(): void;
 }
-
-export const CUA_PERMISSION_PANEL_STATE_CHANNEL = "lcode:cua-permission-panel-state";
 
 const DEFAULT_PANEL_SIZE: PanelSize = { width: 560, height: 124 };
 // 使用 0.15 秒跟踪间隔，兼顾位置同步开销与设置页拖动时的面板响应。
@@ -79,6 +88,7 @@ export function createCuaPermissionDragPanel(
   let timer: NodeJS.Timeout | null = null;
   let lastBounds: Rect | null = null;
   let destroyed = false;
+  let state: CuaPermissionPanelState | undefined;
 
   function readSettingsBounds(): Rect | null {
     if (!options.getSettingsBounds) return null;
@@ -125,8 +135,14 @@ export function createCuaPermissionDragPanel(
   }
 
   return {
-    show(permission: CuaPermissionKind): void {
+    show(permission: CuaPermissionKind, mode: CuaPermissionPanelMode): void {
       if (destroyed) destroyed = false;
+      state = {
+        permission,
+        mode,
+        locale: options.getLocale(),
+        iconDataUrl: options.getIconDataUrl?.() ?? null,
+      };
       const initialBounds = resolvePanelBounds({
         settings: readSettingsBounds(),
         display: options.getDisplayWorkArea(),
@@ -135,36 +151,34 @@ export function createCuaPermissionDragPanel(
       lastBounds = initialBounds;
 
       if (!window || window.isDestroyed()) {
-        window = options.createWindow(initialBounds);
-        window.onceReadyToShow(() => {
-          if (!window || window.isDestroyed()) return;
-          window.setBounds(lastBounds ?? initialBounds);
+        const createdWindow = options.createWindow(initialBounds);
+        window = createdWindow;
+        createdWindow.onceReadyToShow(() => {
+          if (window !== createdWindow || createdWindow.isDestroyed() || !state) return;
+          createdWindow.setBounds(lastBounds ?? initialBounds);
           // 浮窗是独立静态 renderer，不在主 React Intl 树内；不传 locale 的话
           // 英文 LCode 也会显示硬编码中文。先发当前 locale 再显示，避免中文 fallback 闪屏。
-          window.send(CUA_PERMISSION_PANEL_STATE_CHANNEL, {
-            permission,
-            locale: options.getLocale(),
-            iconDataUrl: options.getIconDataUrl?.() ?? null,
-          });
-          window.showInactive();
+          createdWindow.send(CUA_PERMISSION_PANEL_STATE_CHANNEL, state);
+          createdWindow.showInactive();
           startTracking();
         });
         return;
       }
 
       window.setBounds(initialBounds);
-      window.send(CUA_PERMISSION_PANEL_STATE_CHANNEL, {
-        permission,
-        locale: options.getLocale(),
-        iconDataUrl: options.getIconDataUrl?.() ?? null,
-      });
+      window.send(CUA_PERMISSION_PANEL_STATE_CHANNEL, state);
       window.showInactive();
       startTracking();
     },
 
     hide(): void {
+      state = undefined;
       stopTracking();
       if (window && !window.isDestroyed()) window.hide();
+    },
+
+    isAppPickerFor(senderId: number): boolean {
+      return state?.mode === "app-picker" && (window?.isVisibleForSender(senderId) ?? false);
     },
 
     freezePosition(): void {
@@ -177,6 +191,7 @@ export function createCuaPermissionDragPanel(
       stopTracking();
       if (window && !window.isDestroyed()) window.destroy();
       window = null;
+      state = undefined;
       lastBounds = null;
       options.stopSettingsBounds?.();
     },
@@ -222,6 +237,8 @@ export function createRealCuaPermissionPanelWindow(deps: {
       maximizable: false,
       fullscreenable: false,
       focusable: false,
+      // 系统设置在前台时，第一次按下复制按钮也要交给浮窗页面处理。
+      acceptFirstMouse: true,
       skipTaskbar: true,
       show: false,
       webPreferences: {
@@ -257,9 +274,41 @@ export function createRealCuaPermissionPanelWindow(deps: {
         win.destroy();
       },
       isDestroyed: () => win.isDestroyed(),
+      isVisibleForSender: (senderId) =>
+        !win.isDestroyed() && win.isVisible() && win.webContents.id === senderId,
       send(channel: string, payload: unknown) {
         if (!win.isDestroyed()) win.webContents.send(channel, payload);
       },
     };
   };
+}
+
+export function createDragPanelForSession(options: {
+  logger: CreateCuaPermissionDragPanelOptions["logger"];
+  getLocale: () => Locale;
+  getIconDataUrl: () => string;
+}): CuaPermissionDragPanel {
+  const relative = join("macos-window-bounds", "lcode-window-bounds");
+  const watcher = createSystemSettingsWindowWatcher({
+    binaryPath: app.isPackaged
+      ? join(process.resourcesPath, relative)
+      : join(import.meta.dirname, "..", "..", "resources", relative),
+    logger: options.logger,
+  });
+  watcher.start();
+
+  // 定位数据源缺失时由 positioner 把浮窗放到屏幕底部，授权仍可继续。
+  return createCuaPermissionDragPanel({
+    ...options,
+    createWindow: createRealCuaPermissionPanelWindow({
+      BrowserWindow,
+      app,
+      preloadPath: join(import.meta.dirname, "../preload/cuaPermissionPanel.cjs"),
+      rendererDir: join(import.meta.dirname, "../renderer"),
+      rendererDevUrl: process.env["ELECTRON_RENDERER_URL"],
+    }),
+    getDisplayWorkArea: () => screen.getPrimaryDisplay().workArea,
+    getSettingsBounds: () => watcher.latest(),
+    stopSettingsBounds: () => watcher.stop(),
+  });
 }

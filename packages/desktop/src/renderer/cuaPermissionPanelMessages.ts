@@ -47,3 +47,20 @@ export function resolveCuaPermissionPanelMessages(
     completion: messages.completion,
   };
 }
+
+export const CUA_APP_PICKER_MESSAGES = {
+  "zh-CN": {
+    hint: "在「System & App Protection Override」点「＋」添加左侧应用。",
+    completion: "在文件选择器按 ⇧⌘G，粘贴路径。",
+    copy: "复制应用路径",
+    copied: "已复制路径",
+    retry: "重新复制路径",
+  },
+  "en-US": {
+    hint: "Click + in System & App Protection Override to add this app.",
+    completion: "In the picker, press ⇧⌘G and paste the path.",
+    copy: "Copy app path",
+    copied: "Path copied",
+    retry: "Try copying again",
+  },
+} satisfies Record<Locale, Record<"hint" | "completion" | "copy" | "copied" | "retry", string>>;

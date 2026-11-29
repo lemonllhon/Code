@@ -2,19 +2,23 @@
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { app, BrowserWindow, ipcMain, nativeImage, screen } from "electron";
-import { PlatformChannels, type CuaPermissionKind, type Locale } from "@lcode/shared";
+import { app, clipboard, ipcMain, nativeImage } from "electron";
+import {
+  CUA_PERMISSION_PANEL_COPY_PATH_CHANNEL,
+  PlatformChannels,
+  type CuaPermissionKind,
+  type Locale,
+} from "@lcode/shared";
 import {
   cuaHelperBundleFingerprintUnchanged,
   openCuaPermissionOnboarding,
   prepareCuaHelperPermissionDrag,
 } from "./cuaAccessibilitySettings.js";
+import { cuaPermissionPanelMode } from "./cuaOsSupport.js";
 import {
-  createCuaPermissionDragPanel,
-  createRealCuaPermissionPanelWindow,
+  createDragPanelForSession,
   type CuaPermissionDragPanel,
 } from "./cuaPermissionDragPanel.js";
-import { createSystemSettingsWindowWatcher } from "./cuaSystemSettingsWindowWatcher.js";
 
 const execFileAsync = promisify(execFile);
 const MACOS_SYSTEM_SETTINGS_BUNDLE_ID = "com.apple.systempreferences";
@@ -240,56 +244,6 @@ function normalizeOnboardingOperationId(value: unknown): string | null {
   return normalized.length > 0 && normalized.length <= 128 ? normalized : null;
 }
 
-/**
- * 为一次 onboarding 会话建浮窗（含吸附数据源）。
- *
- * watcher 拿不到 bounds 时（二进制未随包、无 swiftc 的构建、设置页未开、进程崩溃）
- * `getSettingsBounds` 返回 null → positioner 走 fail-open 分支把面板放到屏幕底部居中。
- * 吸附是观感增强，绝不能成为授权引导的可用性前提。
- */
-function createDragPanelForSession(
-  logger: {
-    info: (...args: unknown[]) => void;
-    warn: (...args: unknown[]) => void;
-  },
-  getLocale: () => Locale,
-): CuaPermissionDragPanel {
-  const watcher = createSystemSettingsWindowWatcher({
-    binaryPath: resolveWindowBoundsBinaryPath(),
-    logger,
-  });
-  watcher.start();
-
-  return createCuaPermissionDragPanel({
-    createWindow: createRealCuaPermissionPanelWindow({
-      BrowserWindow,
-      app,
-      preloadPath: join(import.meta.dirname, "../preload/cuaPermissionPanel.cjs"),
-      rendererDir: join(import.meta.dirname, "../renderer"),
-      rendererDevUrl: process.env["ELECTRON_RENDERER_URL"],
-    }),
-    getDisplayWorkArea: () => screen.getPrimaryDisplay().workArea,
-    getSettingsBounds: () => watcher.latest(),
-    stopSettingsBounds: () => watcher.stop(),
-    getLocale,
-    // tile 用真实 LCode 图标，与系统设置权限列表里那一行的图标对得上，用户才能把
-    // 「要拖的东西」和「要出现在列表里的条目」对应起来。
-    getIconDataUrl: () =>
-      resolveLCodeIcon()
-        .resize({ width: CUA_DRAG_ICON_SIZE, height: CUA_DRAG_ICON_SIZE })
-        .toDataURL(),
-    logger,
-  });
-}
-
-/** 生产走签名包内的 extraResources；dev 走 checkout 里的构建产物。 */
-function resolveWindowBoundsBinaryPath(): string {
-  const relative = join("macos-window-bounds", "lcode-window-bounds");
-  return app.isPackaged
-    ? join(process.resourcesPath, relative)
-    : join(import.meta.dirname, "..", "..", "resources", relative);
-}
-
 export function registerCuaPermissionIpcHandlers(options: {
   logger: {
     info: (...args: unknown[]) => void;
@@ -359,6 +313,7 @@ export function registerCuaPermissionIpcHandlers(options: {
   });
 
   ipcMain.on(PlatformChannels.StartCuaHelperPermissionDrag, (event) => {
+    if (activeDragPanel?.isAppPickerFor(event.sender.id)) return;
     const helperAppPath = verifiedHelperAppPath;
     const fingerprint = verifiedHelperFingerprint;
     if (!helperAppPath || !fingerprint) {
@@ -403,9 +358,35 @@ export function registerCuaPermissionIpcHandlers(options: {
     void refreshVerifiedHelperAppPath();
   });
 
+  ipcMain.handle(CUA_PERMISSION_PANEL_COPY_PATH_CHANNEL, async (event) => {
+    const panel = activeDragPanel;
+    const senderId = event.sender.id;
+    if (!panel?.isAppPickerFor(senderId)) return false;
+    if (
+      !verifiedHelperAppPath ||
+      !verifiedHelperFingerprint ||
+      !cuaHelperBundleFingerprintUnchanged(verifiedHelperAppPath, verifiedHelperFingerprint)
+    ) {
+      await refreshVerifiedHelperAppPath();
+    }
+    // 系统选择器会使用剪贴板中的文件路径，所以复制前与拖拽一样核对已验签包的指纹。
+    if (
+      activeDragPanel !== panel ||
+      !panel.isAppPickerFor(senderId) ||
+      !verifiedHelperAppPath ||
+      !verifiedHelperFingerprint ||
+      !cuaHelperBundleFingerprintUnchanged(verifiedHelperAppPath, verifiedHelperFingerprint)
+    ) {
+      return false;
+    }
+    clipboard.writeText(verifiedHelperAppPath);
+    return true;
+  });
+
   // 拖拽手势结束 —— 授权已落地，浮窗让位给设置页和系统的重启提示。用 hide 而非 destroy：
   // 下一个权限阶段还要复用同一个窗口。hide 幂等，dragend 与 mouseup 重复通知无害。
-  ipcMain.on(PlatformChannels.NotifyCuaHelperPermissionDragEnded, () => {
+  ipcMain.on(PlatformChannels.NotifyCuaHelperPermissionDragEnded, (event) => {
+    if (activeDragPanel?.isAppPickerFor(event.sender.id)) return;
     activeDragPanel?.hide();
   });
 
@@ -463,7 +444,14 @@ export function registerCuaPermissionIpcHandlers(options: {
     let dragPanel: CuaPermissionDragPanel | null = null;
     if (process.platform === "darwin") {
       try {
-        dragPanel = createDragPanelForSession(options.logger, options.currentApplicationLocale);
+        dragPanel = createDragPanelForSession({
+          logger: options.logger,
+          getLocale: options.currentApplicationLocale,
+          getIconDataUrl: () =>
+            resolveLCodeIcon()
+              .resize({ width: CUA_DRAG_ICON_SIZE, height: CUA_DRAG_ICON_SIZE })
+              .toDataURL(),
+        });
       } catch (error) {
         options.logger.warn(
           "[cua-permission-onboarding] drag panel unavailable; continuing with settings pane only",
@@ -471,8 +459,6 @@ export function registerCuaPermissionIpcHandlers(options: {
         );
       }
     }
-    activeDragPanel = dragPanel;
-
     let result: Awaited<ReturnType<typeof openCuaPermissionOnboarding>>;
     try {
       result = await openCuaPermissionOnboarding({
@@ -485,7 +471,7 @@ export function registerCuaPermissionIpcHandlers(options: {
           ? { participantKey: `webContents:${sender.id}` }
           : {}),
         signal: originController.signal,
-        // 每个 stage：打开设置页的同时弹出拖拽浮窗（Helper 进入 TCC 列表的唯一途径），
+        // 每个 stage 打开设置页后，根据系统版本与权限种类显示对应的授权浮窗。
         // 该 stage 的等待结束就收走。整个会话的终态清理在下面的 finally 里。
         openSettingsAndWaitForReturn: async (stage) => {
           try {
@@ -493,10 +479,17 @@ export function registerCuaPermissionIpcHandlers(options: {
               ...stage,
               openSettings: async () => {
                 await stage.openSettings();
-                dragPanel?.show(stage.permission);
+                if (stage.signal.aborted) return;
+                // 只有真正打开阶段的调用拥有浮窗，并入同一会话的其他窗口不能替换它。
+                activeDragPanel = dragPanel;
+                dragPanel?.show(
+                  stage.permission,
+                  cuaPermissionPanelMode(process.getSystemVersion(), stage.permission),
+                );
               },
             });
           } finally {
+            if (activeDragPanel === dragPanel) activeDragPanel = null;
             dragPanel?.hide();
           }
         },
@@ -506,7 +499,6 @@ export function registerCuaPermissionIpcHandlers(options: {
       // 会话终态（成功/取消/超时/origin destroyed）一律销毁浮窗。PiP 面板曾因为缺少这条
       // 无条件清理而凭空常驻，这里放在 finally 里，不依赖任何成功路径。
       dragPanel?.destroy();
-      if (activeDragPanel === dragPanel) activeDragPanel = null;
       sender.removeListener?.("destroyed", abortForDestroyedOrigin);
       if (
         participantOperationKey &&

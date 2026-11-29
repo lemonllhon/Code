@@ -1,20 +1,14 @@
-import type {
-  CuaPermissionKind,
-  Locale,
-  PrepareCuaHelperPermissionDragResult,
-} from "@lcode/shared";
-import { resolveCuaPermissionPanelMessages } from "./cuaPermissionPanelMessages.js";
-
-interface CuaPermissionPanelState {
-  permission: CuaPermissionKind;
-  locale: Locale;
-  iconDataUrl: string | null;
-}
+import type { CuaPermissionPanelState, PrepareCuaHelperPermissionDragResult } from "@lcode/shared";
+import {
+  CUA_APP_PICKER_MESSAGES,
+  resolveCuaPermissionPanelMessages,
+} from "./cuaPermissionPanelMessages.js";
 
 declare global {
   interface Window {
     cuaPermissionPanel?: {
       prepareDrag?(): Promise<PrepareCuaHelperPermissionDragResult>;
+      copyHelperPath?(): Promise<boolean>;
       startDrag?(): void;
       notifyDragEnded?(): void;
       onState?(callback: (state: CuaPermissionPanelState) => void): () => void;
@@ -29,6 +23,8 @@ const permissionLabel = document.getElementById("permissionLabel");
 const hintSuffix = document.getElementById("hintSuffix");
 const completion = document.getElementById("completion");
 const icon = document.querySelector<HTMLElement>(".icon");
+const copyButton = document.querySelector<HTMLButtonElement>("#copyHelperPath");
+let currentState: CuaPermissionPanelState | undefined;
 
 // 挂载即预热：install+verify 是异步的，必须在用户开始拖之前完成，
 // 否则 dragstart 里无法同步发起拖拽（等 I/O 就会错过手势窗口）。
@@ -43,21 +39,46 @@ bridge
       appName.textContent = result.helperDisplayName;
     }
   })
-  .catch(() => {});
+  .catch(() => {})
+  .finally(() => {
+    // 准备失败时也可重试复制，由 Main 重新验签。
+    if (copyButton) copyButton.disabled = false;
+  });
 
 bridge?.onState?.((state) => {
+  currentState = state;
   const messages = resolveCuaPermissionPanelMessages(state.locale, state.permission);
+  const usesPicker = state.mode === "app-picker";
+  const picker = CUA_APP_PICKER_MESSAGES[state.locale];
   document.documentElement.lang = state.locale;
   document.title = messages.documentTitle;
-  if (tile) tile.title = messages.dragTitle;
-  if (hintPrefix) hintPrefix.textContent = messages.hintPrefix;
-  if (permissionLabel) permissionLabel.textContent = messages.permissionLabel;
-  if (hintSuffix) hintSuffix.textContent = messages.hintSuffix;
-  if (completion) completion.textContent = messages.completion;
+  if (tile) {
+    tile.draggable = !usesPicker;
+    tile.title = usesPicker ? "" : messages.dragTitle;
+  }
+  if (hintPrefix) hintPrefix.textContent = usesPicker ? picker.hint : messages.hintPrefix;
+  if (permissionLabel) permissionLabel.textContent = usesPicker ? "" : messages.permissionLabel;
+  if (hintSuffix) hintSuffix.textContent = usesPicker ? "" : messages.hintSuffix;
+  if (completion) completion.textContent = usesPicker ? picker.completion : messages.completion;
+  if (copyButton) {
+    copyButton.hidden = !usesPicker;
+    copyButton.textContent = picker.copy;
+  }
   // 用真实 LCode 图标替换占位渐变，和系统设置列表里那一行的图标保持一致。
   if (state.iconDataUrl && icon) {
     icon.style.backgroundImage = `url("${state.iconDataUrl}")`;
   }
+});
+
+copyButton?.addEventListener("click", async () => {
+  const state = currentState;
+  if (!state || state.mode !== "app-picker" || copyButton.disabled) return;
+  copyButton.disabled = true;
+  const copied = await bridge?.copyHelperPath?.().catch(() => false);
+  copyButton.disabled = false;
+  if (currentState !== state) return;
+  const messages = CUA_APP_PICKER_MESSAGES[state.locale];
+  copyButton.textContent = copied ? messages.copied : messages.retry;
 });
 
 let dragStarted = false;
@@ -66,6 +87,7 @@ tile?.addEventListener("dragstart", (event) => {
   // 必须阻止 HTML5 默认拖拽，改由 main 用 webContents.startDrag 发起原生文件拖拽——
   // 只有原生 drag session 才能被系统设置的权限列表接收。
   event.preventDefault();
+  if (currentState?.mode !== "drag") return;
   dragStarted = true;
   bridge?.startDrag?.();
 });

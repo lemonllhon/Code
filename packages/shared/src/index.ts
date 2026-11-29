@@ -254,11 +254,15 @@ export type {
   WSLDistro,
   LCodeStdioTapDevState,
 } from "./platform.js";
-export type {
-  CuaAccessibilitySettingsResult,
-  CuaPermissionKind,
-  OpenCuaPermissionOnboardingOptions,
-  PrepareCuaHelperPermissionDragResult,
+export {
+  CUA_PERMISSION_PANEL_COPY_PATH_CHANNEL,
+  CUA_PERMISSION_PANEL_STATE_CHANNEL,
+  type CuaAccessibilitySettingsResult,
+  type CuaPermissionKind,
+  type CuaPermissionPanelMode,
+  type CuaPermissionPanelState,
+  type OpenCuaPermissionOnboardingOptions,
+  type PrepareCuaHelperPermissionDragResult,
 } from "./cuaAccessibilitySettings.js";
 export type { LCodeTaskCreateResult } from "./lcode-task-types.js";
 export * from "./lcode-task-types.js";

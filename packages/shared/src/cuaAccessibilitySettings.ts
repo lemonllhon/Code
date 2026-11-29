@@ -1,4 +1,18 @@
+import type { Locale } from "./protocol.js";
+
 export type CuaPermissionKind = "accessibility" | "screen_recording";
+
+export const CUA_PERMISSION_PANEL_STATE_CHANNEL = "lcode:cua-permission-panel-state";
+export const CUA_PERMISSION_PANEL_COPY_PATH_CHANNEL = "lcode:cua-permission-panel-copy-path";
+
+export type CuaPermissionPanelMode = "drag" | "app-picker";
+
+export interface CuaPermissionPanelState {
+  permission: CuaPermissionKind;
+  mode: CuaPermissionPanelMode;
+  locale: Locale;
+  iconDataUrl: string | null;
+}
 
 export interface OpenCuaPermissionOnboardingOptions {
   /** Renderer 为本次调用生成的不透明 id；关闭该权限 surface 时只取消这一 participant。 */

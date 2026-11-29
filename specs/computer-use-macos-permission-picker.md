@@ -1,0 +1,27 @@
+# macOS 系统与 App 保护覆盖授权
+
+客户录屏中，macOS 已启动原生拖拽，但在 System & App Protection Override 列表释放后没有添加 Helper。Apple 从 macOS 27.3 beta 2 起改为通过系统选择器添加请求权限的应用。[Apple 开发者公告](https://developer.apple.com/news/?id=oqng0zjk)
+
+- Desktop Main 按系统产品版本和当前权限阶段决定引导方式。27.3 起的控制权限阶段引导用户通过系统设置的「＋」选择 Helper，并由用户审核系统提示。较早版本的控制权限和所有版本的屏幕录制沿用原生拖拽。
+- 浮窗显示安装校验得到的 Helper 名称。点击「复制应用路径」复制同一已验证 Helper 的完整路径，再在系统文件选择器中用 Shift-Command-G 前往。未完成准备时禁用复制，路径失效时重新准备。
+- Main 仅接受当前系统选择器浮窗发出的复制请求。复制复用拖拽前的 Helper 指纹检查，系统设置返回后仍由现有授权流程验证身份和权限结果。浮窗根据每次阶段更新重置复制反馈。
+- 使用现有控制权限设置链接。录屏中的新版系统已出现在系统设置的 System & App Protection Override 页面。
+
+```mermaid
+sequenceDiagram
+    participant Main as Desktop Main
+    participant Panel as 授权浮窗
+    participant User as 用户
+    participant Settings as macOS 系统设置
+    Main->>Settings: 打开权限页面
+    Main->>Panel: 下发权限阶段与引导方式
+    Panel->>Main: 预热已验签 Helper
+    User->>Panel: 复制 Helper 路径
+    Panel->>Main: 请求复制
+    Main->>Main: 核对来源、阶段及 Helper 指纹并写入剪贴板
+    User->>Settings: 点＋并选择 Helper，处理系统提示
+    User->>Main: 返回 LCode
+    Main->>Main: 沿现有流程重新检查 Helper 身份与权限
+```
+
+自动验收覆盖 27.2、27.3 及之后版本，验证选择器模式下不可拖拽、可复制路径，以及切换到录屏阶段后恢复拖拽。系统原生验收在 macOS 27.3 实机上从 LCode 打开控制权限页，使用「＋」添加 Helper，处理系统提示后返回 LCode 重新检查权限。

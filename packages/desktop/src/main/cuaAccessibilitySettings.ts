@@ -2,9 +2,7 @@
 // 授权引导不触发任何 macOS 原生权限弹窗。若每个 TCC stage 先经 LaunchServices
 // 拉起 Helper 到一次性权限请求模式，由 Helper 进程内命中 AXIsProcessTrustedWithOptions{prompt:true}
 // / CGRequestScreenCaptureAccess 来让自己“自动出现在权限列表里”，代价是一个打断用户的系统对话框。
-// 只打开对应设置页，Helper 进入 TCC 列表由用户从浮窗把 .app 拖进列表完成
-// （实测拖入后 auth_value 直接为 2，比弹窗少一步——弹窗只创建条目，仍需用户自己找到并勾选）。
-// 每 stage 的验签指纹不再交给 open(2) 前的终检，而是登记到会话上，由 dragstart 前的同步比对消费。
+// 只打开对应设置页，由用户拖入已验签 Helper，或在 macOS 27.3 起的控制权限页通过系统选择器添加。
 import {
   resolveHelperPermissionSubjectIdentity,
   type HelperPermissionSubjectIdentity,
@@ -426,9 +424,7 @@ class CuaPermissionOnboardingCoordinator {
         // 下一 stage 前替换安装目录，导致授权落到另一 bundle。每一 stage 都以“指纹前快照 → 完整
         // verify → 精确 identity 复核 → 指纹后快照”的顺序重新建立证据；任一处变化都 fail-closed。
         //
-        // 终检在 dragstart 前同步比对：Helper 进入 TCC 列表靠用户拖拽，
-        // 而 TCC 绑定的正是被拖入的那个 bundle，所以「拖之前字节没变」贴近
-        // 真实风险。指纹登记到会话上供拖拽缓存消费（见 desktopCuaPermissionIpc）。
+        // 浮窗另在准备时建立验签指纹，Main 在拖拽或复制选择器路径前同步比对。
         session.launchFingerprint = await verifyHelperPermissionIdentityUnchanged(
           session.identity,
           options,
@@ -561,8 +557,7 @@ export async function openCuaPermissionOnboarding(
 }
 
 // 2026-08 审计曾把拖拽链路当作死代码删除（当时渲染层无调用方，权限引导靠 native 弹窗让 Helper
-// 自动进入 TCC 列表）。弹窗被摘除后，拖拽重新成为 Helper 进入权限列表的**唯一**途径，
-// 故恢复本函数。openCuaAccessibilitySettings（旧确认弹窗频道）不恢复，它已被 onboarding 取代。
+// 自动进入 TCC 列表）。当前浮窗在拖拽和复制选择器路径前都通过本函数准备已验签的 Helper。
 
 interface PrepareCuaHelperPermissionDragOptions {
   env?: NodeJS.ProcessEnv;
