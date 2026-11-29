@@ -170,7 +170,8 @@ export function useWorktreeCapabilities(
     state.projectExecutionSetService === projectExecutionSetService;
   return {
     scope,
-    loading: enabled && (projectLoading || !current || state.loading),
+    // 打开设置会触发同一 owner 的后台重读，已知项目与能力应保留到新版本生效。
+    loading: enabled && ((projectLoading && !settings) || !current || state.loading),
     capabilities: current ? state.capabilities : undefined,
     repositories: current ? state.repositories : undefined,
     error: current ? state.error : undefined,

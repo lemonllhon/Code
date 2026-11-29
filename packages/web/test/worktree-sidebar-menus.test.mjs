@@ -40,6 +40,7 @@ test(
             ? tree.getByRole("button", { name: "工作树操作" }).click()
             : tree.click({ button: "right" });
         await open();
+        await item(page, isolated).waitFor();
         assert.deepEqual(await page.getByRole("menuitem").allTextContents(), [
           "新建空白会话",
           same,
@@ -105,10 +106,10 @@ test(
         await page.evaluate(() => globalThis.__worktreeSidebar.setCanCreate(false));
         await open();
         await item(page, same).waitFor();
-        await item(page, isolated, true).waitFor();
+        assert.equal(await page.getByRole("menuitem", { name: isolated, exact: true }).count(), 0);
         assert.equal(
-          await item(page, isolated, true).getAttribute("title"),
-          "fixture-create-unavailable",
+          await page.getByRole("menuitem", { name: "新建工作树", exact: true }).count(),
+          0,
         );
         await page.keyboard.press("Escape");
         await page.evaluate(() => globalThis.__worktreeSidebar.setCanCreate(true));
@@ -118,8 +119,9 @@ test(
       );
       await tree.getByRole("img", { name: "目录已释放，快照可恢复", exact: true }).waitFor();
       await tree.click({ button: "right" });
-      for (const name of ["新建空白会话", same, isolated, "打开工作树文件夹"])
+      for (const name of ["新建空白会话", same, "打开工作树文件夹"])
         await item(page, name, true).waitFor();
+      assert.equal(await page.getByRole("menuitem", { name: isolated, exact: true }).count(), 0);
       await item(page, "工作树管理").click();
       await page
         .getByTestId("worktree-settings-details")
@@ -132,7 +134,8 @@ test(
       await page.getByText("树 A 主会话", { exact: true }).waitFor({ state: "detached" });
       await tree.click({ button: "right" });
       await item(page, same, true).waitFor();
-      await item(page, isolated, true).waitFor();
+      assert.equal(await page.getByRole("menuitem", { name: isolated, exact: true }).count(), 0);
+      await item(page, "新建工作树").waitFor();
       await item(page, "新建空白会话").waitFor();
       await page.keyboard.press("Escape");
       assert.equal(
@@ -260,7 +263,7 @@ test(
       await item(page, "在文件管理器中打开工作树", true).waitFor();
       await page.getByTestId("task-fork-menu").hover();
       await page.locator('[data-testid="task-fork-same"][data-disabled]').waitFor();
-      await page.locator('[data-testid="task-fork-worktree"][data-disabled]').waitFor();
+      assert.equal(await page.getByTestId("task-fork-worktree").count(), 0);
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await page.evaluate(() => globalThis.__worktreeSidebar.setBindingStatus("tree-a", "ready"));

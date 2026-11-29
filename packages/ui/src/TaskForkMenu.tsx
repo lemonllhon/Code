@@ -72,25 +72,26 @@ export function TaskForkMenu({
               </span>
             </span>
           </Item>
-          <Item
-            disabled={blocked || !availability.worktree}
-            title={availability.reason}
-            data-testid="task-fork-worktree"
-            onSelect={(event) => {
-              event.preventDefault();
-              void fork("worktree");
-            }}
-          >
-            <FolderGit2Icon className="size-4 shrink-0" />
-            <span className="min-w-0 whitespace-normal">
-              <span className="block">
-                {intl.formatMessage({ id: "taskList.fork.newWorktree" })}
+          {availability.worktree && (
+            <Item
+              disabled={blocked}
+              data-testid="task-fork-worktree"
+              onSelect={(event) => {
+                event.preventDefault();
+                void fork("worktree");
+              }}
+            >
+              <FolderGit2Icon className="size-4 shrink-0" />
+              <span className="min-w-0 whitespace-normal">
+                <span className="block">
+                  {intl.formatMessage({ id: "taskList.fork.newWorktree" })}
+                </span>
+                <span className="block text-foreground-subtle">
+                  {intl.formatMessage({ id: "taskList.fork.isolated" })}
+                </span>
               </span>
-              <span className="block text-foreground-subtle">
-                {intl.formatMessage({ id: "taskList.fork.isolated" })}
-              </span>
-            </span>
-          </Item>
+            </Item>
+          )}
           {pending ? (
             <p role="status" className="flex items-center gap-2 px-2 py-1 text-foreground-subtle">
               <LoaderIcon className="size-4 animate-spin" />

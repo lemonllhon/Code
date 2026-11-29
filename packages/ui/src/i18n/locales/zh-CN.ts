@@ -1901,9 +1901,7 @@ const zhCN: Record<string, string> = {
   "git.error.historyDescription": "历史差异读取失败：{message}",
   "git.error.description": "Git 返回错误：{message}",
   "git.empty.gitUnavailableTitle": "当前环境没有可用的 Git",
-  "git.dependency.missingTitle": "当前运行环境未检测到 Git",
-  "git.dependency.installDescription":
-    "请在运行 LCode 的电脑上安装 Git，确认 git --version 可用后重启 LCode。普通对话仍可使用，Git 和工作树功能暂不可用。",
+  "root.modelSelection.gitUnavailable": "当前主机的 Git 不可用，模型配置读取失败。",
   "git.empty.gitUnavailableDescription": "请先安装 Git，或确认当前运行环境里可以执行 git 命令。",
   "git.empty.notRepositoryTitle": "当前 workspace 不在 Git 仓库中",
   "git.empty.notRepositoryDescription":

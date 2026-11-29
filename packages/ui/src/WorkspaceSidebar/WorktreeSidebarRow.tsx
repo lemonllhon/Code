@@ -102,7 +102,7 @@ export function WorktreeSidebarRow({
   const availability = useTaskForkAvailability(
     forkTask,
     resolved,
-    ready && Boolean(task) && (contextOpen || moreOpen),
+    available && !readOnly && (contextOpen || moreOpen),
   );
   const sourceHint = task
     ? intl.formatMessage(
@@ -156,8 +156,9 @@ export function WorktreeSidebarRow({
     {
       id: "taskList.fork.newWorktree",
       icon: GitBranch,
-      disabled: !ready || !task || pending || !availability.worktree,
-      title: availability.reason ?? sourceHint,
+      hidden: !ready || !task || !availability.worktree,
+      disabled: pending,
+      title: sourceHint,
       action: () => void fork("worktree"),
     },
     {
@@ -175,7 +176,8 @@ export function WorktreeSidebarRow({
     {
       id: "worktree.flex.create",
       icon: Plus,
-      disabled: !available || readOnly,
+      // 新建依赖 Host 的仓库能力，删除与管理已有绑定仍由各自的生命周期门禁决定。
+      hidden: !availability.canCreate,
       action: () =>
         openSettings({ ...target, bindingId: undefined, sessionId: undefined, action: "create" }),
     },
@@ -191,7 +193,7 @@ export function WorktreeSidebarRow({
       action: () => openSettings({ ...target, action: "delete" }),
     },
     { id: "worktree.manage", icon: Settings2, disabled: false, action: () => openSettings(target) },
-  ];
+  ].filter((item) => !item.hidden);
   return (
     <ContextMenu onOpenChange={setContextOpen}>
       <ContextMenuTrigger asChild>

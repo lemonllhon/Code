@@ -47,6 +47,12 @@ test("干净仓库 mini 胶囊仍有可展开的发布入口", () => {
   assert.equal(source.includes("canRenderGit={canRenderGit}"), true);
 });
 
+test("分支切换沿用当前执行目标的 Host 身份", () => {
+  const picker = source.match(/<GitBranchSwitcher\b[\s\S]*?\/>/u)?.[0] ?? "";
+  assert.match(picker, /workspaceIdentity=\{workspaceIdentity\}/u);
+  assert.match(picker, /workspaceRemoteSessionId=\{workspaceRemoteSessionId\}/u);
+});
+
 test("workflow 次级摘要复用父投影与已有详情、停止入口", async () => {
   const section = source.slice(
     source.indexOf("function WorkflowStatusSection("),

@@ -229,17 +229,14 @@ export async function runForkPreparationCases({ t, page, url, calls }) {
     assert.equal(queried.params.commands[0].commandId, sent[1].params.envelope.commandId);
   });
 
-  await run("非 Git 项目禁用新工作树，键盘仍可创建同目录分叉", async () => {
+  await run("非 Git 项目隐藏新工作树，键盘仍可创建同目录分叉", async () => {
     await page.goto(url + "?sidebar");
     await page.waitForFunction(() => Boolean(globalThis.__worktreeFixture));
     await page.evaluate(() => {
       globalThis.__worktreeFixture.supported = false;
     });
     await openFork();
-    assert.equal(
-      await page.getByTestId("task-fork-worktree").getAttribute("aria-disabled"),
-      "true",
-    );
+    assert.equal(await page.getByTestId("task-fork-worktree").count(), 0);
     await page.getByTestId("task-fork-same").focus();
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => globalThis.__forkNavigation?.taskId === "child-same");

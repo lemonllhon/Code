@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   resolveWorkspaceKey,
   type ExecutionSetSnapshot,
@@ -61,23 +61,37 @@ export function useProjectWorksetTargets(
   return { services, sets: current?.sets ?? [], error: current?.error };
 }
 
-export function useProjectMemberGitSummary(workspacePath: string, workspaceIdentity?: string) {
+export function useProjectMemberGitSummary(
+  workspacePath: string,
+  workspaceIdentity?: string,
+  enabled = true,
+  remoteSessionId?: string,
+) {
   const { gitService } = useServices();
-  const key = resolveWorkspaceKey({ workspacePath, workspaceIdentity });
-  const [state, setState] = useState<{ key: string; summary: GitRepositorySummary }>();
+  const target = useMemo(
+    () => (enabled ? { workspacePath, workspaceIdentity, remoteSessionId, gitService } : undefined),
+    [enabled, workspacePath, workspaceIdentity, remoteSessionId, gitService],
+  );
+  const [state, setState] = useState<{
+    target: typeof target;
+    summary: GitRepositorySummary | null;
+  }>();
   useEffect(() => {
+    if (!target) return;
     let active = true;
+    const { workspacePath, workspaceIdentity, gitService } = target;
     void gitService.getRepositorySummary({ workspacePath, workspaceIdentity }).then(
       (summary) => {
-        if (active) setState({ key, summary });
+        if (active)
+          setState({ target, summary: summary.workspacePath === workspacePath ? summary : null });
       },
       () => {
-        if (active) setState(undefined);
+        if (active) setState({ target, summary: null });
       },
     );
     return () => {
       active = false;
     };
-  }, [gitService, key, workspaceIdentity, workspacePath]);
-  return state?.key === key ? state.summary : undefined;
+  }, [target]);
+  return state && state.target === target ? state.summary : undefined;
 }

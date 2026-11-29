@@ -271,6 +271,7 @@ export interface WorkbenchShellBinding {
     controller: ConversationDropTargetController | null,
   ) => void;
   gitSummary?: GitRepositorySummary | null;
+  gitSummaryWorkspacePath?: string;
   gitDirtyFileCount?: number;
   gitWorktreeReviewSourceId?: GitChangeSourceId | null;
   gitWorktreeChangeSummary?: { added: number; removed: number } | null;
@@ -584,6 +585,11 @@ export function WorkbenchLeafPane({
               : undefined
           }
           gitSummary={shouldUseShellStatusPanel ? shell.gitSummary : undefined}
+          readOwnDraftGitSummary={
+            !isShellWorkspace ||
+            scope.remoteSessionId !== shell.remoteSessionId ||
+            (shell.gitSummaryWorkspacePath ?? shell.workspacePath) !== scope.workspacePath
+          }
           gitDirtyFileCount={shouldUseShellStatusPanel ? shell.gitDirtyFileCount : undefined}
           gitWorktreeReviewSourceId={
             shouldUseShellStatusPanel ? shell.gitWorktreeReviewSourceId : undefined

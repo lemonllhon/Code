@@ -38,26 +38,47 @@ export function useDraftExecutionSets(
   const snapshots = query.entries
     .filter(
       (entry) =>
-        !projectLoading &&
+        enabled &&
+        (!projectLoading || Boolean(settings)) &&
         entry.snapshot.status !== "archived" &&
         (entry.origin.workspaceIdentity?.trim() || entry.origin.workspacePath) === scope &&
         query.supported.includes(scope) &&
         (entry.snapshot.origin.workspaceIdentity?.trim() || entry.snapshot.origin.workspacePath) ===
           scope &&
-        (!(projectId ?? project?.id) ||
-          entry.snapshot.projectContext.projectId === (projectId ?? project?.id)),
+        entry.snapshot.projectContext.projectId === project?.id,
     )
     .map((entry) => entry.snapshot);
   const loading =
-    enabled && (projectLoading || !query.hasRead(scope) || query.loading.includes(scope));
+    enabled &&
+    ((projectLoading && !settings) || !query.hasRead(scope) || query.loading.includes(scope));
   const ready = snapshots
-    .filter(
-      (snapshot) =>
-        !loading &&
-        !query.failures[scope] &&
-        snapshot.status === "ready" &&
-        !snapshot.projectUpdate,
-    )
+    .filter((snapshot) => {
+      if (
+        loading ||
+        query.failures[scope] ||
+        snapshot.status !== "ready" ||
+        snapshot.projectUpdate ||
+        snapshot.deletion
+      )
+        return false;
+      // 工作集可复用已准备的绑定；当前目录能否再建一棵树不代表这些绑定的状态。
+      const members = snapshot.projectContext.members.filter(
+        (member) => !snapshot.activeMemberIds || snapshot.activeMemberIds.includes(member.memberId),
+      );
+      return (
+        members.length > 0 &&
+        snapshot.repositories.every(
+          (repository) => repository.status === "ready" && repository.bindingId,
+        ) &&
+        members.every((member) =>
+          snapshot.repositories.some(
+            (repository) =>
+              repository.memberIds.includes(member.memberId) &&
+              (!member.repositoryId || repository.id === member.repositoryId),
+          ),
+        )
+      );
+    })
     .sort(
       (left, right) =>
         right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id),
@@ -66,8 +87,8 @@ export function useDraftExecutionSets(
     snapshots,
     ready,
     loading,
-    error: query.failures[scope],
-    capabilityError: query.capabilityFailures[scope],
+    error: enabled ? query.failures[scope] : undefined,
+    capabilityError: enabled ? query.capabilityFailures[scope] : undefined,
     refresh: () => query.refresh(scope),
   };
 }

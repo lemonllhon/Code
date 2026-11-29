@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
-import type { LCodeTaskMeta } from "@lcode/shared";
+import {
+  executionSetRepositoryPlans,
+  replaceRemoteWorkspaceIdentityPath,
+  type LCodeTaskMeta,
+} from "@lcode/shared";
 import type { useWorkspaceServicesResolution } from "./useWorkspaceServices.js";
-import { getErrorMessage } from "@/lib/errorMessage.js";
 import { useWorktreeLifecycleStore } from "@/store/worktreeLifecycleStore.js";
 
 /** 树行和会话菜单共用所属 Host 的门禁；UI 不推断 Git 能力或重建绑定事实。 */
@@ -21,6 +24,7 @@ export function useTaskForkAvailability(
   const scope = JSON.stringify([
     workspaceIdentity?.trim() || workspacePath,
     workspacePath,
+    resolved.remoteSessionId,
     taskId,
     executionBindingId,
     executionSetRef,
@@ -30,41 +34,43 @@ export function useTaskForkAvailability(
     scope: string;
     services: typeof services;
     same: boolean;
-    worktree: boolean;
-    reason?: string;
+    canCreate: boolean;
   }>();
   useEffect(() => {
     let active = true;
     setState(undefined);
-    if (!enabled || !rpcReady || !services.worktreeService || !taskId) return;
+    if (!enabled || !rpcReady || !services.worktreeService) return;
     const target = { workspacePath, workspaceIdentity };
+    const worktrees = services.worktreeService;
     if (executionSetRef) {
       const owner = services.projectExecutionSetService;
       if (owner)
         void owner
           .get({ ...executionSetRef.origin, executionSetId: executionSetRef.executionSetId })
-          .then(
-            (snapshot) => {
-              if (active)
-                setState({
-                  scope,
-                  services,
-                  same: snapshot?.status === "ready",
-                  worktree: snapshot?.status === "ready",
-                  reason: snapshot?.error,
-                });
-            },
-            (error) => {
-              if (active)
-                setState({
-                  scope,
-                  services,
-                  same: false,
-                  worktree: false,
-                  reason: getErrorMessage(error),
-                });
-            },
-          );
+          .then(async (snapshot) => {
+            if (!active) return;
+            const same = snapshot?.status === "ready";
+            setState({ scope, services, same, canCreate: false });
+            if (!same) return;
+            // ready 描述已有目录；独立分叉还要能在本次活动成员仓库里各建一个工作树。
+            const repositories = executionSetRepositoryPlans(snapshot);
+            for (const repository of repositories) {
+              const path = repository.repositoryRoot;
+              const identity = snapshot.origin.workspaceIdentity
+                ? replaceRemoteWorkspaceIdentityPath(snapshot.origin.workspaceIdentity, path)
+                : undefined;
+              if (snapshot.origin.workspaceIdentity && !identity) return;
+              const capabilities = await worktrees.getCapabilities({
+                workspacePath: path,
+                workspaceIdentity: identity ?? undefined,
+              });
+              if (!active || !capabilities.create) return;
+            }
+            if (repositories.length) setState({ scope, services, same, canCreate: true });
+          })
+          .catch(() => {
+            // 成员能力查询失败时保留已确认的同目录分叉。
+          });
       return () => {
         active = false;
       };
@@ -72,7 +78,7 @@ export function useTaskForkAvailability(
     // 能力与绑定可并行读取；归档树的原项目依旧是 Git 仓库，单看 create 会错误放行。
     void Promise.allSettled([
       services.worktreeService.getCapabilities(target),
-      executionBindingId
+      executionBindingId && taskId
         ? services.worktreeService.getBinding({ ...target, taskId })
         : Promise.resolve(null),
     ]).then(([capabilities, binding]) => {
@@ -86,11 +92,7 @@ export function useTaskForkAvailability(
         scope,
         services,
         same,
-        worktree: same && capabilities.status === "fulfilled" && capabilities.value.create,
-        reason:
-          capabilities.status === "fulfilled"
-            ? capabilities.value.reason
-            : getErrorMessage(capabilities.reason),
+        canCreate: capabilities.status === "fulfilled" && capabilities.value.create,
       });
     });
     return () => {
@@ -118,7 +120,7 @@ export function useTaskForkAvailability(
       enabled &&
       rpcReady &&
       (!(executionBindingId || executionSetRef) || (current?.same ?? false)),
-    worktree: current?.worktree ?? false,
-    reason: current?.reason,
+    worktree: Boolean(taskId && current?.same && current.canCreate),
+    canCreate: current?.canCreate === true,
   };
 }

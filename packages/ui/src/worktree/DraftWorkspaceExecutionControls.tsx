@@ -32,7 +32,7 @@ interface DraftExecutionControlsProps {
   workspacePath: string;
   workspaceIdentity?: string;
   workspaceRemoteSessionId?: string;
-  gitSummary: GitRepositorySummary;
+  gitSummary?: GitRepositorySummary | null;
   dirtyFileCount: number;
   onRefreshGit: () => void;
 }
@@ -53,7 +53,6 @@ function StandaloneDraftExecutionControls(props: DraftExecutionControlsProps) {
   const resolution = useDraftExecutionResolution({
     ...props,
     enabled: true,
-    head: props.gitSummary.branchName ?? props.gitSummary.headRefType,
     settings,
     settingsLoading: loading,
     selection,
@@ -79,7 +78,7 @@ function DraftExecutionControls({
   const existing = useProjectWorktrees(
     workspacePath,
     workspaceIdentity,
-    modeOpen || Boolean(selection?.existingBinding),
+    resolution.repository && (modeOpen || Boolean(selection?.existingBinding)),
   );
   const selectedBranch =
     existing.bindings.find((binding) => binding.id === selection?.existingBinding?.bindingId)
@@ -150,6 +149,10 @@ function DraftExecutionControls({
   // 复用工作树仍属于用户选择的“源目录 + 分支”；existingBinding 继续决定首次发送的真实执行目录。
   const worktree = !selection?.existingBinding && resolution.mode === "worktree";
   const displayMode = selection?.existingBinding ? "local" : resolution.mode;
+  const modeLabel =
+    resolution.status === "ready" || frozen
+      ? `worktree.mode.${displayMode}`
+      : "worktree.executionMode";
   const checkingLocation = resolution.status === "loading";
   const checkingLabel = intl.formatMessage({ id: "worktree.priority.loading" });
   const checkingWorkset = checkingLocation && displayMode === "executionSet";
@@ -163,6 +166,11 @@ function DraftExecutionControls({
         ? intl.formatMessage({ id: "worktree.unavailable" })
         : undefined))
     : undefined;
+  // 只有源目录时无需菜单。显式选择失效的草稿仍允许用户主动改回源目录。
+  const showMode =
+    supportedRepository ||
+    sets.ready.length > 0 ||
+    (!frozen && resolution.mode !== "local" && resolution.status !== "ready");
   return (
     <div
       className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1"
@@ -174,85 +182,87 @@ function DraftExecutionControls({
         className={`flex min-w-0 flex-1 items-center gap-2 ${displayMode === "local" && !checkingLocation ? "flex-wrap gap-y-1" : ""}`}
         data-testid="draft-execution-location"
       >
-        <Select
-          value={
-            selection?.existingBinding
-              ? `binding:${selection.existingBinding.bindingId}`
-              : displayMode
-          }
-          onOpenChange={setModeOpen}
-          disabled={frozen || loading || savingMode}
-          onValueChange={(mode) => {
-            if (mode.startsWith("binding:")) {
-              setModeError(null);
-              void reuse
-                .selectExistingById(mode.slice(8))
-                .catch((reason) => setModeError({ scope, message: getErrorMessage(reason) }));
-            } else void saveMode(mode as "local" | "worktree" | "executionSet");
-          }}
-        >
-          <SelectTrigger
-            data-testid="draft-execution-mode"
-            aria-label={intl.formatMessage({ id: "worktree.executionMode" })}
-            title={intl.formatMessage({ id: "worktree.executionModeDescription" })}
-            className="h-7 w-auto shrink-0 gap-1 border-0 bg-transparent px-1 text-ui-sm"
+        {showMode && (
+          <Select
+            value={
+              selection?.existingBinding
+                ? `binding:${selection.existingBinding.bindingId}`
+                : displayMode
+            }
+            onOpenChange={setModeOpen}
+            disabled={frozen || loading || savingMode}
+            onValueChange={(mode) => {
+              if (mode.startsWith("binding:")) {
+                setModeError(null);
+                void reuse
+                  .selectExistingById(mode.slice(8))
+                  .catch((reason) => setModeError({ scope, message: getErrorMessage(reason) }));
+              } else void saveMode(mode as "local" | "worktree" | "executionSet");
+            }}
           >
-            <SelectValue>{intl.formatMessage({ id: `worktree.mode.${displayMode}` })}</SelectValue>
-          </SelectTrigger>
-          {/* 选中项对齐会覆盖按钮并改变弹出方向；显式锚定上方，与项目/分支菜单一致。 */}
-          <SelectContent
-            position="popper"
-            side="top"
-            align="start"
-            sideOffset={8}
-            collisionPadding={12}
-            className="max-w-[calc(100vw-2rem)]"
-          >
-            <div className="max-w-72 space-y-1 px-2 py-1.5 text-ui-sm text-foreground-subtle">
-              <p>{intl.formatMessage({ id: "worktree.executionModeDescription" })}</p>
-              <p data-testid="draft-execution-mode-source">
-                {intl.formatMessage({
-                  id:
-                    selection?.existingBinding ||
-                    selection?.executionSetId ||
-                    (resolution.source === "session" && resolution.hasConfiguredPreference)
-                      ? "worktree.flex.currentDraft"
-                      : `worktree.draftModeSource.${resolution.source === "session" ? "project" : resolution.source}`,
-                })}
-              </p>
-            </div>
-            <SelectItem value="local">
-              {intl.formatMessage({ id: "worktree.mode.local" })}
-            </SelectItem>
-            <SelectItem value="worktree" disabled={!supportedRepository}>
-              {intl.formatMessage({ id: "worktree.mode.worktree" })}
-            </SelectItem>
-            {/* 中文依据：没有可复用工作集时应隐藏入口，不能把缺少资源呈现成灰色操作或空说明。 */}
-            {reusable.length ? (
-              <SelectGroup>
-                <SelectLabel>
-                  {intl.formatMessage({ id: "worktree.flex.existingWorktrees" })}
-                </SelectLabel>
-                {reusable.map((binding) => (
-                  <SelectItem
-                    key={binding.id}
-                    value={`binding:${binding.id}`}
-                    title={binding.checkoutPath}
-                  >
-                    {binding.branch}
-                    {binding.displayName ? ` · ${binding.displayName}` : ""}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            ) : null}
-            {!sets.loading && sets.ready.length > 0 ? (
-              <SelectItem value="executionSet">
-                {intl.formatMessage({ id: "worktree.mode.executionSet" })}
+            <SelectTrigger
+              data-testid="draft-execution-mode"
+              aria-label={intl.formatMessage({ id: "worktree.executionMode" })}
+              className="h-7 w-auto shrink-0 gap-1 border-0 bg-transparent px-1 text-ui-sm"
+            >
+              <SelectValue>{intl.formatMessage({ id: modeLabel })}</SelectValue>
+            </SelectTrigger>
+            {/* 选中项对齐会覆盖按钮并改变弹出方向；显式锚定上方，与项目/分支菜单一致。 */}
+            <SelectContent
+              position="popper"
+              side="top"
+              align="start"
+              sideOffset={8}
+              collisionPadding={12}
+              className="max-w-[calc(100vw-2rem)]"
+            >
+              <div className="max-w-72 space-y-1 px-2 py-1.5 text-ui-sm text-foreground-subtle">
+                <p data-testid="draft-execution-mode-source">
+                  {intl.formatMessage({
+                    id:
+                      selection?.existingBinding ||
+                      selection?.executionSetId ||
+                      (resolution.source === "session" && resolution.hasConfiguredPreference)
+                        ? "worktree.flex.currentDraft"
+                        : `worktree.draftModeSource.${resolution.source === "session" ? "project" : resolution.source}`,
+                  })}
+                </p>
+              </div>
+              <SelectItem value="local">
+                {intl.formatMessage({ id: "worktree.mode.local" })}
               </SelectItem>
-            ) : null}
-          </SelectContent>
-        </Select>
-        {executionSetId ? (
+              {supportedRepository && (
+                <SelectItem value="worktree">
+                  {intl.formatMessage({ id: "worktree.mode.worktree" })}
+                </SelectItem>
+              )}
+              {/* 中文依据：没有可复用工作集时应隐藏入口，不能把缺少资源呈现成灰色操作或空说明。 */}
+              {reusable.length ? (
+                <SelectGroup>
+                  <SelectLabel>
+                    {intl.formatMessage({ id: "worktree.flex.existingWorktrees" })}
+                  </SelectLabel>
+                  {reusable.map((binding) => (
+                    <SelectItem
+                      key={binding.id}
+                      value={`binding:${binding.id}`}
+                      title={binding.checkoutPath}
+                    >
+                      {binding.branch}
+                      {binding.displayName ? ` · ${binding.displayName}` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              ) : null}
+              {!sets.loading && sets.ready.length > 0 ? (
+                <SelectItem value="executionSet">
+                  {intl.formatMessage({ id: "worktree.mode.executionSet" })}
+                </SelectItem>
+              ) : null}
+            </SelectContent>
+          </Select>
+        )}
+        {executionSetId && (sets.ready.length > 0 || frozen) ? (
           <DraftExecutionSetPicker
             id={executionSetId}
             snapshots={sets.snapshots}
@@ -281,7 +291,7 @@ function DraftExecutionControls({
             onChooseBranchNames={(branchNames) => choose(scope, { branchNames })}
             onRefreshGit={onRefreshGit}
           />
-        ) : worktree ? (
+        ) : worktree && supportedRepository ? (
           <WorktreeBaseBranchPicker
             key={scope}
             workspacePath={workspacePath}
@@ -289,14 +299,14 @@ function DraftExecutionControls({
             workspaceRemoteSessionId={workspaceRemoteSessionId}
             baseRef={selection?.baseRef}
             branchName={selection?.branchName}
-            currentBranchName={gitSummary.branchName}
+            currentBranchName={gitSummary?.branchName ?? null}
             frozen={Boolean(frozen)}
             supported={supportedRepository}
             onChoose={(baseRef) => choose(scope, { baseRef })}
             onChooseBranchName={(branchName) => choose(scope, { branchName })}
             onRefreshGit={onRefreshGit}
           />
-        ) : displayMode === "local" ? (
+        ) : displayMode === "local" && resolution.repository && gitSummary ? (
           <GitBranchSwitcher
             workspacePath={workspacePath}
             workspaceIdentity={workspaceIdentity}
@@ -317,6 +327,11 @@ function DraftExecutionControls({
           />
         ) : null}
       </div>
+      {gitSummary === null && resolution.status === "error" && (
+        <Button variant="ghost" size="sm" onClick={onRefreshGit}>
+          {intl.formatMessage({ id: "worktree.retry" })}
+        </Button>
+      )}
       {setError ? (
         <span role="alert" className="basis-full text-ui-sm text-destructive">
           {setError}{" "}
@@ -331,11 +346,11 @@ function DraftExecutionControls({
           {intl.formatMessage({ id: "worktree.set.unavailable" })}
         </span>
       ) : null}
-      {resolution.status === "unavailable" && !executionSetId ? (
+      {resolution.status === "unavailable" && !executionSetId && !capabilityMessage ? (
         <span role="alert" className="basis-full text-ui-sm text-warning">
           {intl.formatMessage(
             { id: "worktree.priority.unavailable" },
-            { label: intl.formatMessage({ id: `worktree.mode.${displayMode}` }) },
+            { label: intl.formatMessage({ id: `worktree.mode.${resolution.mode}` }) },
           )}
         </span>
       ) : null}
@@ -354,7 +369,7 @@ function DraftExecutionControls({
         </span>
       ) : null}
       {/* 设置按钮必须排在提示之后；复用已有绑定时不显示修改未来策略的入口。 */}
-      {!selection?.existingBinding && !executionSetId && !checkingWorkset ? (
+      {showMode && !selection?.existingBinding && !executionSetId && !checkingWorkset ? (
         <Popover key={scope}>
           <PopoverTrigger asChild>
             <Button

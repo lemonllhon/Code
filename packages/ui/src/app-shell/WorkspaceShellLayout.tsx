@@ -11,7 +11,7 @@ import {
 } from "react";
 import { resolveSessionPreviewPath } from "@/lib/sessionPreviewPath.js";
 import { WorkspacePanelDrawer } from "@/app-shell/WorkspacePanelDrawer.js";
-import { WorkspaceGitDependencyNotice } from "@/GitDependencyNotice.js";
+import { getWorkspaceGitSummary } from "@/hooks/useGitRepository.js";
 import {
   WorkspaceShellSurface,
   WorkspaceSidebarPanel,
@@ -409,6 +409,12 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   const executionIdentity =
     executionWorkspace === undefined ? workspaceIdentity : executionWorkspace?.workspaceIdentity;
   const executionReady = executionWorkspace !== null;
+  const executionGitSummary = executionReady
+    ? getWorkspaceGitSummary(gitState, executionPath, executionIdentity)
+    : undefined;
+  const draftGitSummary = executionReady
+    ? getWorkspaceGitSummary(gitState, workspaceAbsPath, workspaceIdentity)
+    : undefined;
   const terminalExecutionScope = useMemo<TerminalExecutionScope>(
     () => ({
       // 授权用原项目身份，PTY cwd 仍用 executionPath；会话/绑定不是终端 tab ID。
@@ -1357,7 +1363,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
             workspaceIdentity={workspaceIdentity}
             workspacePath={workspaceAbsPath}
             workspaceRemoteSessionId={workspaceRemoteSessionId ?? undefined}
-            gitSummary={gitState.summary}
+            gitSummary={draftGitSummary}
             dirtyFileCount={gitDirtyFileCount}
             onRefreshGit={handleRefreshGit}
           />
@@ -1373,7 +1379,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       allowRemoteWorkspace,
       activeWorkspacePurpose,
       gitDirtyFileCount,
-      gitState.summary,
+      draftGitSummary,
       handleRefreshGit,
       handleSelectConversationWorkspace,
       handleStartDraftInWorkspaceInChat,
@@ -1986,11 +1992,6 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
                         />
                       </ScopedErrorBoundary>
                     ) : null}
-                    <WorkspaceGitDependencyNotice
-                      state={gitState}
-                      workspacePath={executionReady ? executionPath : ""}
-                      workspaceIdentity={executionIdentity}
-                    />
                     <div className="min-h-0 flex-1 overflow-hidden">
                       {workspaceMainView === "automations" ? (
                         <main
@@ -2101,7 +2102,8 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
                               onPrimaryDraftDropTargetControllerChange={
                                 setDraftHeaderDropTargetController
                               }
-                              gitSummary={gitState.summary}
+                              gitSummary={executionGitSummary}
+                              gitSummaryWorkspacePath={executionPath}
                               gitDirtyFileCount={gitDirtyFileCount}
                               activeTaskChangeSummary={activeTaskChangeSummary}
                               gitWorktreeReviewSourceId={gitWorktreeReviewSourceId}

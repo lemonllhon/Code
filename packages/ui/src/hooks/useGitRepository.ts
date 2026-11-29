@@ -81,6 +81,22 @@ export interface GitPaneRepositoryState {
   datasets: Record<GitChangeSourceId, GitPaneDataset>;
 }
 
+export function getWorkspaceGitSummary(
+  state: Pick<GitPaneRepositoryState, "workspaceKey" | "summary" | "error" | "revision">,
+  workspacePath: string,
+  workspaceIdentity?: string,
+): GitRepositorySummary | null | undefined {
+  // 草稿与运行中会话可能分属不同 checkout；初始空值和上个目标的快照都不能决定新草稿的执行位置。
+  if (
+    !workspacePath ||
+    state.revision === 0 ||
+    state.workspaceKey !== (workspaceIdentity?.trim() || workspacePath) ||
+    state.summary.workspacePath !== workspacePath
+  )
+    return undefined;
+  return state.error === null ? state.summary : null;
+}
+
 const SECTION_ORDER_BY_SOURCE: Record<GitRepositorySourceId, readonly GitChangeSectionId[]> = {
   unstaged: ["unstaged", "untracked", "conflicted"],
   staged: ["staged"],
@@ -362,7 +378,8 @@ export function useGitRepository(options: {
       onStart: () =>
         setRepositoryState((current) =>
           current.workspaceKey === workspaceKey && current.summary.workspacePath === workspacePath
-            ? { ...current, loading: true, error: null }
+            ? // 后台刷新沿用同一目录最近一次读取结果；失败后的重试必须等成功才能再次发布能力。
+              { ...current, loading: true }
             : createInitialState(workspacePath, { workspaceKey }),
         ),
       onResult: ({

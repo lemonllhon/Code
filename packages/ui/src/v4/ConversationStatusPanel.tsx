@@ -475,6 +475,8 @@ function GitStatusSection({
           {gitSummary ? (
             <GitBranchSwitcher
               workspacePath={workspacePath}
+              workspaceIdentity={workspaceIdentity}
+              workspaceRemoteSessionId={workspaceRemoteSessionId}
               gitSummary={gitSummary}
               dirtyFileCount={git.dirtyFileCount}
               onRefreshGit={onRefreshGit}

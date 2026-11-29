@@ -16,6 +16,23 @@ async function viewDirectories(page, row, english = false) {
   return preview;
 }
 
+test("工作集独立分叉要求各成员仓库可创建工作树", async (t) => {
+  const { browser, port } = await startWorkflowProgressBrowser(t);
+  const page = await browser.newPage();
+  for (const hasGit of [false, true]) {
+    const query = hasGit ? "sets" : "sets&noBackendGit";
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/sidebar-organization.html?${query}`);
+    const group = page.getByTestId("sidebar-execution-set").filter({ hasText: "前后端登录联调" });
+    const toggle = group.getByRole("button", { name: "前后端登录联调", exact: true });
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    await page.getByText("协作工作集会话", { exact: true }).click({ button: "right" });
+    await page.getByTestId("task-fork-menu").hover();
+    await page.locator('[data-testid="task-fork-same"]:not([data-disabled])').waitFor();
+    if (hasGit) await page.getByTestId("task-fork-worktree").waitFor();
+    else assert.equal(await page.getByTestId("task-fork-worktree").count(), 0);
+  }
+});
+
 test(
   "workset and member menus delete through the group owner; archived scope excludes live sets",
   { timeout: 120000 },

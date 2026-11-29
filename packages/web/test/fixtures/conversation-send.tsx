@@ -216,10 +216,33 @@ function ProjectlessSendFixture() {
   const [scope, setScope] = useState<{ path: string; identity?: string } | null>(null);
   const [commands] = useState<CommandEnvelope[]>([]);
   const [capabilityReads] = useState<string[]>([]);
+  const [paneSummaryReads] = useState<string[]>([]);
   const project = "/fixture/project";
   const backing = "/fixture/conversation";
   const priority = query.has("execution-priority");
   const fixed = query.has("execution-fixed");
+  const [gitState, setGitState] = useState<"repo" | "folder" | "missing" | "pending" | "error">(
+    "repo",
+  );
+  const gitSummary =
+    gitState === "error"
+      ? null
+      : !scope || gitState === "pending"
+        ? undefined
+        : {
+            workspacePath: scope.path,
+            repoRoot: scope.path,
+            workspaceInRepoPath: "",
+            branchName: gitState === "repo" ? "main" : null,
+            trackingBranchName: null,
+            headRefType: "branch" as const,
+            ahead: 0,
+            behind: 0,
+            isDirty: false,
+            isGitAvailable: gitState !== "missing",
+            isRepository: gitState === "repo",
+            autoRefreshWatchPaths: [],
+          };
   const [tree] = useState(() => sidebarExecutionSetFixture(project, undefined, []));
   const [locations] = useState(() => ({
     allowTree: true,
@@ -230,6 +253,24 @@ function ProjectlessSendFixture() {
     () =>
       ({
         ...services,
+        ...(query.has("split-draft")
+          ? {
+              gitService: {
+                ...services.gitService,
+                getRepositorySummary: async ({ workspacePath }: { workspacePath: string }) => {
+                  paneSummaryReads.push(workspacePath);
+                  if (query.has("split-read-error"))
+                    throw new Error("fixture repository read failed");
+                  return {
+                    workspacePath,
+                    isGitAvailable: true,
+                    isRepository: true,
+                    branchName: "main",
+                  };
+                },
+              },
+            }
+          : {}),
         settingService: {
           ...services.settingService,
           get: async () => ({
@@ -273,25 +314,21 @@ function ProjectlessSendFixture() {
             };
           },
           getBinding: async () => null,
+          list: async () => [],
         },
-        ...(priority
-          ? {
-              projectExecutionSetService: {
-                ...tree.service,
-                async list(request: { workspacePath: string; workspaceIdentity?: string }) {
-                  if (request.workspacePath !== project || request.workspaceIdentity || fixed)
-                    return [];
-                  if (locations.holdRead)
-                    await new Promise<void>((resolve) => {
-                      locations.release = resolve;
-                    });
-                  return tree.service.list(request);
-                },
-              },
-            }
-          : {}),
+        projectExecutionSetService: {
+          ...tree.service,
+          async list(request: { workspacePath: string; workspaceIdentity?: string }) {
+            if (request.workspacePath !== project || request.workspaceIdentity || fixed) return [];
+            if (locations.holdRead)
+              await new Promise<void>((resolve) => {
+                locations.release = resolve;
+              });
+            return tree.service.list(request);
+          },
+        },
       }) as unknown as IServiceAccessor,
-    [capabilityReads, fixed, locations, priority, tree],
+    [capabilityReads, fixed, locations, paneSummaryReads, priority, tree],
   );
   const fixtureContext = useMemo(
     () =>
@@ -329,6 +366,10 @@ function ProjectlessSendFixture() {
     __projectlessSend: {
       commands,
       capabilityReads,
+      paneSummaryReads,
+      setGitState,
+      removeWorksetMember: tree.removeMember,
+      failWorkset: tree.fail,
       resolveLocations: () => {
         locations.holdRead = false;
         locations.release();
@@ -377,8 +418,10 @@ function ProjectlessSendFixture() {
               sessionId={null}
               workspacePath={scope.path}
               workspaceIdentity={scope.identity}
+              readOwnDraftGitSummary={query.has("split-draft")}
+              gitSummary={query.has("split-draft") ? undefined : gitSummary}
               draftComposerHeader={
-                priority && scope.path === project ? (
+                (priority || query.has("git-locations")) && scope.path === project ? (
                   <>
                     <ChatEmptyWorkspacePreviewMenu
                       workspacePath={project}
@@ -392,21 +435,8 @@ function ProjectlessSendFixture() {
                     <DraftWorkspaceExecutionControls
                       workspacePath={project}
                       dirtyFileCount={0}
-                      onRefreshGit={() => {}}
-                      gitSummary={{
-                        workspacePath: project,
-                        repoRoot: project,
-                        workspaceInRepoPath: "",
-                        branchName: "main",
-                        trackingBranchName: null,
-                        headRefType: "branch",
-                        ahead: 0,
-                        behind: 0,
-                        isDirty: false,
-                        isGitAvailable: true,
-                        isRepository: true,
-                        autoRefreshWatchPaths: [],
-                      }}
+                      onRefreshGit={() => setGitState("repo")}
+                      gitSummary={gitSummary}
                     />
                   </>
                 ) : undefined

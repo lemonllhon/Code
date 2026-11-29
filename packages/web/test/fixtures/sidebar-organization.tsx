@@ -273,9 +273,9 @@ const services = {
           binding.taskId === taskId ||
           binding.id === tasks.find((task) => task.taskId === taskId)?.executionBindingId,
       ) ?? null,
-    getCapabilities: async () => ({
+    getCapabilities: async ({ workspacePath }: { workspacePath: string }) => ({
       supported: true,
-      create: true,
+      create: !(location.search.includes("noBackendGit") && workspacePath === "/fixture/backend"),
       integrate: true,
       archive: true,
       restore: true,

@@ -132,6 +132,8 @@ import { projectSessionConfigToTaskConfigOptions } from "@/v4/composer/sessionCo
 import { useDraftRuntimeRebuildGate } from "@/v4/composer/useDraftRuntimeRebuildGate.js";
 import { useDraftModelReadinessGate } from "@/v4/composer/useDraftModelReadinessGate.js";
 import { useSettings } from "@/hooks/useSettingService.js";
+import { useProjectMemberGitSummary } from "@/hooks/useProjectWorktreeChoices.js";
+import { DraftWorkspaceExecutionControls } from "@/worktree/DraftWorkspaceExecutionControls.js";
 import { resolveProjectExecutionPolicy } from "@lcode/shared";
 import { draftExecutionKey, useDraftExecutionStore } from "@/store/draftExecutionStore.js";
 import { composerDraftScopeId } from "@/v4/composer/composerDraftStore.js";
@@ -397,6 +399,7 @@ export interface SessionPaneProps {
   /** 主草稿把 drop controller 提给 app shell 的标题栏；其他 pane 只在自身 surface 消费。 */
   onDropTargetControllerChange?: (controller: ConversationDropTargetController | null) => void;
   gitSummary?: GitRepositorySummary | null;
+  readOwnDraftGitSummary?: boolean;
   gitDirtyFileCount?: number;
   gitWorktreeReviewSourceId?: GitChangeSourceId | null;
   gitWorktreeChangeSummary?: { added: number; removed: number } | null;
@@ -574,7 +577,8 @@ export function SessionPane({
   workspaceBadge,
   draftComposerHeader,
   onDropTargetControllerChange,
-  gitSummary,
+  gitSummary: shellGitSummary,
+  readOwnDraftGitSummary = false,
   gitDirtyFileCount,
   gitWorktreeReviewSourceId,
   gitWorktreeChangeSummary,
@@ -606,6 +610,15 @@ export function SessionPane({
   searchResultHighlightRequest,
   onSearchResultHighlightDone,
 }: SessionPaneProps) {
+  const ownsDraftSummary = sessionId === null && readOwnDraftGitSummary;
+  // 跨目录草稿不能借用主窗的执行仓库；读取由当前 pane 已绑定的 Host 提供。
+  const paneGitSummary = useProjectMemberGitSummary(
+    workspacePath,
+    workspaceIdentity,
+    ownsDraftSummary,
+    remoteSessionId ?? undefined,
+  );
+  const gitSummary = ownsDraftSummary ? paneGitSummary : shellGitSummary;
   const {
     layer,
     sendCommand,
@@ -1654,7 +1667,7 @@ export function SessionPane({
     workspacePath,
     workspaceIdentity,
     projectId,
-    head: gitSummary?.branchName ?? gitSummary?.headRefType,
+    gitSummary,
     enabled: sessionId === null && !isConversationWorkspace,
     settings: sharedSettings,
     settingsLoading: executionSettingsLoading,
@@ -1819,10 +1832,23 @@ export function SessionPane({
               ...(payload.execution as Record<string, unknown> | undefined),
             };
         if (intent.mode === "worktree" && !intent.preparationRepair && worktreeService) {
+          const targetAtCheck = executionTargetKeyRef.current;
           const capabilities = await worktreeService.getCapabilities({
             workspacePath,
             workspaceIdentity,
           });
+          // 能力可能在点击发送后变化。普通独立树要求当前 Host 仍允许创建；
+          // 复用、工作集和协作项目按各自已绑定资源或多成员规则准入。
+          if (
+            !intent.existingBinding &&
+            !intent.executionSetId &&
+            !intent.collaboration &&
+            (!capabilities.supported || !capabilities.create)
+          ) {
+            throw new Error(intl.formatMessage({ id: "worktree.unavailable" }));
+          }
+          if (!executionReadyRef.current || executionTargetKeyRef.current !== targetAtCheck)
+            throw new Error(intl.formatMessage({ id: "worktree.unavailable" }));
           intent.recoveryVersion = capabilities.preparationDecisionsVersion;
         }
         payload = {
@@ -5606,7 +5632,19 @@ export function SessionPane({
         isDraft ? (
           <>
             <DraftExecutionResolutionContext.Provider value={executionResolution}>
-              {draftComposerHeader}
+              {draftComposerHeader ??
+                ((executionResolution.status === "error" ||
+                  executionResolution.status === "unavailable") &&
+                  !isConversationWorkspace && (
+                    <DraftWorkspaceExecutionControls
+                      workspacePath={workspacePath}
+                      workspaceIdentity={workspaceIdentity}
+                      workspaceRemoteSessionId={remoteSessionId ?? undefined}
+                      gitSummary={gitSummary}
+                      dirtyFileCount={gitDirtyFileCount ?? 0}
+                      onRefreshGit={handleAutoRefreshGit}
+                    />
+                  ))}
             </DraftExecutionResolutionContext.Provider>
             {isWorktreeSession ? (
               <span

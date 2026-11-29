@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { GIT_NOT_AVAILABLE_ERROR_CODE, type GitRepositorySummary } from "@lcode/shared";
 import type { IModelSelectionService } from "@lcode/services";
-import { WorkspaceGitDependencyNotice } from "@/GitDependencyNotice.js";
+import { getWorkspaceGitSummary } from "@/hooks/useGitRepository.js";
 import { ModelSelectionLoadErrorNotice } from "@/root/ModelSelectionLoadErrorNotice.js";
 import { useModelSelectionServiceView } from "@/hooks/useModelSelectionView.js";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
@@ -63,28 +63,35 @@ function Fixture() {
     [scenario],
   );
   const modelRead = useModelSelectionServiceView(modelService, scenario.startsWith("model-"));
+  const currentGit = getWorkspaceGitSummary(
+    {
+      workspaceKey: scenario === "stale" ? "another-host" : workspaceIdentity,
+      summary: {
+        ...summary,
+        workspacePath: scenario === "old-path" ? "/fixture/old" : workspacePath,
+        isGitAvailable: scenario === "present" || scenario === "refreshing",
+      },
+      revision: scenario === "unread" || scenario === "loading" ? 0 : 1,
+      error: scenario === "unavailable" || scenario === "retrying" ? "fixture disconnected" : null,
+    },
+    workspacePath,
+    workspaceIdentity,
+  );
   return (
     <LCodeIntlProvider initialLocale={english ? "en-US" : "zh-CN"}>
       <main className="flex h-dvh min-h-0 flex-col text-ui-base">
         <span data-testid="model-status">{modelRead.state.status}</span>
+        <output data-testid="git-status">
+          {currentGit === null
+            ? "error"
+            : currentGit
+              ? currentGit.isGitAvailable
+                ? "available"
+                : "missing"
+              : "unknown"}
+        </output>
         {modelRead.state.status === "error" ? (
           <ModelSelectionLoadErrorNotice error={modelRead.state.error} onRetry={modelRead.reload} />
-        ) : !scenario.startsWith("model-") ? (
-          <WorkspaceGitDependencyNotice
-            workspacePath={workspacePath}
-            workspaceIdentity={workspaceIdentity}
-            state={{
-              workspaceKey: scenario === "stale" ? "another-host" : workspaceIdentity,
-              summary: {
-                ...summary,
-                workspacePath: scenario === "old-path" ? "/fixture/old" : workspacePath,
-                isGitAvailable: scenario === "present",
-              },
-              loading: scenario === "loading",
-              revision: scenario === "unread" ? 0 : 1,
-              error: scenario === "unavailable" ? "fixture disconnected" : null,
-            }}
-          />
         ) : null}
         <textarea
           aria-label="Draft"

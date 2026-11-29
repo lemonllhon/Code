@@ -80,10 +80,7 @@ test(
         await page.evaluate(() => window.__projectlessSend.blockTree());
         await page.getByRole("button", { name: "Projectless draft", exact: true }).click();
         await openProject();
-        await page.waitForFunction(
-          () =>
-            document.querySelector('[data-testid="draft-execution-mode"]').textContent === "源目录",
-        );
+        await mode.waitFor({ state: "hidden" });
         assert.equal((await sent("No reusable checkout")).mode, "local");
 
         await page.goto(url + "&execution-fixed");
@@ -245,14 +242,17 @@ test(
       );
       await selectMode(mobile ? "Source folders" : "源目录");
       await mode.click();
-      await page
-        .getByText(
-          mobile
-            ? "Choose where the new chat runs. Change it before sending."
-            : "选择新会话的工作位置，发送前可更改。",
-          { exact: true },
-        )
-        .waitFor();
+      assert.equal(
+        await page
+          .getByText(
+            mobile
+              ? "Choose where the new chat runs. Change it before sending."
+              : "选择新会话的工作位置，发送前可更改。",
+            { exact: true },
+          )
+          .count(),
+        0,
+      );
       assert.equal(
         await page.getByTestId("draft-execution-mode-source").innerText(),
         mobile ? "Using project defaults" : "使用项目默认设置",

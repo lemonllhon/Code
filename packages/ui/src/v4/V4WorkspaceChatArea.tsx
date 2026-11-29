@@ -94,6 +94,7 @@ interface V4WorkspaceChatAreaProps {
     controller: ConversationDropTargetController | null,
   ) => void;
   gitSummary?: GitRepositorySummary | null;
+  gitSummaryWorkspacePath?: string;
   gitDirtyFileCount?: number;
   gitWorktreeReviewSourceId?: GitChangeSourceId | null;
   gitWorktreeChangeSummary?: { added: number; removed: number } | null;
@@ -156,6 +157,7 @@ export function V4WorkspaceChatArea({
   draftComposerHeader,
   onPrimaryDraftDropTargetControllerChange,
   gitSummary,
+  gitSummaryWorkspacePath,
   gitDirtyFileCount,
   gitWorktreeReviewSourceId,
   gitWorktreeChangeSummary,
@@ -283,6 +285,7 @@ export function V4WorkspaceChatArea({
       draftComposerHeader,
       onPrimaryDraftDropTargetControllerChange,
       gitSummary,
+      gitSummaryWorkspacePath,
       gitDirtyFileCount,
       gitWorktreeReviewSourceId,
       gitWorktreeChangeSummary,
@@ -329,6 +332,7 @@ export function V4WorkspaceChatArea({
       draftComposerHeader,
       onPrimaryDraftDropTargetControllerChange,
       gitSummary,
+      gitSummaryWorkspacePath,
       gitDirtyFileCount,
       gitWorktreeReviewSourceId,
       gitWorktreeChangeSummary,

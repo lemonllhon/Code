@@ -2019,9 +2019,8 @@ const enUS: Record<string, string> = {
   "git.error.historyDescription": "Could not read historical changes: {message}",
   "git.error.description": "Git returned an error: {message}",
   "git.empty.gitUnavailableTitle": "Git is not available in this environment",
-  "git.dependency.missingTitle": "Git was not found in the current environment",
-  "git.dependency.installDescription":
-    "Install Git on the computer running LCode, check that git --version works, then restart LCode. Regular conversations remain available; Git and worktree features are unavailable until Git is installed.",
+  "root.modelSelection.gitUnavailable":
+    "Model configuration could not be loaded because Git is unavailable on this host.",
   "git.empty.gitUnavailableDescription":
     "Install Git first, or make sure the current runtime environment can execute the git command.",
   "git.empty.notRepositoryTitle": "This workspace is not inside a Git repository",

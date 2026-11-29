@@ -5,6 +5,7 @@ import {
   type AppSettings,
   type DraftExecutionAvailability,
   type DraftExecutionLocation,
+  type GitRepositorySummary,
 } from "@lcode/shared";
 import { draftExecutionKey, type DraftExecutionSelection } from "@/store/draftExecutionStore.js";
 import { useDraftExecutionSets } from "./useDraftExecutionSets.js";
@@ -14,7 +15,7 @@ export function useDraftExecutionResolution({
   workspacePath,
   workspaceIdentity,
   projectId,
-  head,
+  gitSummary,
   enabled,
   settings,
   settingsLoading,
@@ -23,7 +24,7 @@ export function useDraftExecutionResolution({
   workspacePath: string;
   workspaceIdentity?: string;
   projectId?: string;
-  head?: string;
+  gitSummary?: GitRepositorySummary | null;
   enabled: boolean;
   settings: AppSettings | null;
   settingsLoading: boolean;
@@ -39,54 +40,76 @@ export function useDraftExecutionResolution({
       settings?.projectExecutionPreferences?.[workspaceIdentity?.trim() || workspacePath]
         ?.executionPreference,
     );
-  const sets = useDraftExecutionSets(workspacePath, workspaceIdentity, enabled, projectId);
+  const summary = gitSummary?.workspacePath === workspacePath ? gitSummary : undefined;
+  const unknown = gitSummary === null ? "error" : "loading";
+  const gitAvailable = summary?.isGitAvailable === true;
+  const repository = gitAvailable && summary.isRepository;
+  const sets = useDraftExecutionSets(
+    workspacePath,
+    workspaceIdentity,
+    enabled && gitAvailable,
+    projectId,
+  );
   const capability = useWorktreeCapabilities(
     workspacePath,
     workspaceIdentity,
-    head,
-    enabled,
+    summary?.branchName ?? summary?.headRefType,
+    enabled && repository,
     projectId,
   );
   const worktreeSupported = Boolean(
-    capability.capabilities?.supported && capability.capabilities.create,
+    repository &&
+    !capability.loading &&
+    capability.capabilities?.supported &&
+    capability.capabilities.create,
   );
   const availability: Record<"executionSet" | "worktree", DraftExecutionAvailability> = {
-    executionSet: sets.loading
-      ? "loading"
-      : sets.error || sets.capabilityError
-        ? "error"
-        : sets.ready.length
-          ? "ready"
-          : "unavailable",
-    worktree: capability.loading
-      ? "loading"
-      : capability.error
-        ? "error"
-        : worktreeSupported
-          ? "ready"
-          : "unavailable",
+    executionSet: !summary
+      ? unknown
+      : !gitAvailable
+        ? "unavailable"
+        : sets.loading
+          ? "loading"
+          : sets.error || sets.capabilityError
+            ? "error"
+            : sets.ready.length
+              ? "ready"
+              : "unavailable",
+    worktree: !summary
+      ? unknown
+      : !repository
+        ? "unavailable"
+        : capability.loading
+          ? "loading"
+          : capability.error
+            ? "error"
+            : worktreeSupported
+              ? "ready"
+              : "unavailable",
   };
   const explicitMode: DraftExecutionLocation | undefined = selection?.executionSetId
     ? "executionSet"
     : selection?.existingBinding || selection?.newWorktree
       ? "worktree"
-      : selection?.frozen || hasConfiguredPreference
-        ? selection?.mode
-        : undefined;
-  const decision = !enabled
-    ? { mode: "local" as const, status: "ready" as const }
-    : explicitMode && (selection?.frozen || selection?.existingBinding)
-      ? { mode: explicitMode, status: "ready" as const }
-      : settingsLoading
-        ? { mode: explicitMode ?? "local", status: "loading" as const }
-        : resolveDraftExecutionDefault(
-            explicitMode
-              ? effective.kind === "legacy" && explicitMode !== "executionSet"
-                ? { kind: "legacy", mode: explicitMode }
-                : { kind: "fixed", mode: explicitMode }
-              : effective,
-            availability,
-          );
+      : selection?.mode;
+  const preference = explicitMode ? { kind: "fixed" as const, mode: explicitMode } : effective;
+  // 旧默认值绕过能力校验，会把看不到工作树入口的普通草稿送入 Git 准备。
+  const checkedPreference =
+    preference.kind === "legacy" ? { kind: "fixed" as const, mode: preference.mode } : preference;
+  const chosen = resolveDraftExecutionDefault(checkedPreference, availability);
+  // 首读、切换与连接失败都可能暂时缺少快照，不能把隔离执行的草稿提前发到源目录。
+  const sourceOnly =
+    !explicitMode &&
+    availability.executionSet === "unavailable" &&
+    availability.worktree === "unavailable";
+  const decision =
+    !enabled || sourceOnly
+      ? { mode: "local" as const, status: "ready" as const }
+      : explicitMode && (selection?.frozen || (selection?.existingBinding && repository))
+        ? { mode: explicitMode, status: "ready" as const }
+        : settingsLoading
+          ? { mode: explicitMode ?? "local", status: "loading" as const }
+          : chosen;
   const selectedSetId = selection?.executionSetId;
   const executionSetId =
     decision.mode === "executionSet"
@@ -111,6 +134,7 @@ export function useDraftExecutionResolution({
     source,
     executionSetId,
     worktreeSupported,
+    repository,
     sets,
     capability,
     hasConfiguredPreference,
