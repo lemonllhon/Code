@@ -2,11 +2,33 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 
 export async function runGitAccountAuthorizationCases({ t, page, base, fill, snapshot }) {
+  const selectOAuth = async () => {
+    await page.getByRole("combobox", { name: "认证方式", exact: true }).click();
+    await page.getByRole("option", { name: "浏览器授权登录", exact: true }).click();
+  };
+  await t.test("SSH 私钥字段可搜索本机候选并保留手动路径", async () => {
+    await page.goto(base + "?management");
+    await page.getByRole("button", { name: "检测本机账号", exact: true }).click();
+    await page.getByRole("button", { name: "导入", exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "添加账号", exact: true }).click();
+    const editor = page.getByTestId("git-account-editor");
+    await editor.getByRole("combobox", { name: "认证方式", exact: true }).click();
+    await page.getByRole("option", { name: "SSH", exact: true }).click();
+    const path = editor.getByRole("textbox", { name: "SSH 私钥路径", exact: true });
+    await path.fill("/fixture/custom-key");
+    assert.equal(await path.inputValue(), "/fixture/custom-key");
+    await editor.getByTestId("git-account-private-key-options").click();
+    const search = page.getByRole("combobox", { name: "搜索本机密钥路径", exact: true });
+    await search.fill("ed25519");
+    await search.press("Enter");
+    assert.equal(await path.inputValue(), "/fixture/.ssh/id_ed25519");
+    assert.equal((await snapshot()).accounts.length, 0);
+  });
   await t.test("自建证书与应用配置错误显示固定明细，失败授权不能保存", async () => {
     await page.goto(base + "?management");
     await page.getByRole("tab", { name: "GitLab 账号", exact: true }).click();
     await page.getByRole("button", { name: "添加账号", exact: true }).click();
-    await page.getByRole("combobox", { name: "认证方式", exact: true }).selectOption("oauth");
+    await selectOAuth();
     await page
       .getByRole("textbox", { name: "OAuth Client ID", exact: true })
       .fill("fixture-client");
@@ -46,7 +68,7 @@ export async function runGitAccountAuthorizationCases({ t, page, base, fill, sna
       await page.getByRole("button", { name: "添加账号", exact: true }).click();
       await fill("账号名称", "授权账号");
       await fill("服务器地址", server);
-      await page.getByRole("combobox", { name: "认证方式", exact: true }).selectOption("oauth");
+      await selectOAuth();
       const panel = page.getByTestId("git-account-authorization"),
         help = page.getByRole("button", { name: "如何授权登录？", exact: true });
       await help.hover();
@@ -88,7 +110,7 @@ export async function runGitAccountAuthorizationCases({ t, page, base, fill, sna
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(base + "?management&dark");
     await page.getByRole("button", { name: "添加账号", exact: true }).click();
-    await page.getByRole("combobox", { name: "认证方式", exact: true }).selectOption("oauth");
+    await selectOAuth();
     await page.getByRole("button", { name: "如何授权登录？", exact: true }).click();
     await page.getByTestId("git-oauth-help").waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

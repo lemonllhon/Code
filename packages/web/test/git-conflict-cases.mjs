@@ -39,7 +39,8 @@ export async function runGitConflictCases(t, { page, url }) {
     await go("?mixed");
     await page.getByTestId("git-conflict-result").fill("resolved LF\n");
     assert.equal(await page.getByTestId("git-conflict-save").isDisabled(), true);
-    await page.getByRole("combobox", { name: "保存行尾", exact: true }).selectOption("lf");
+    await page.getByRole("combobox", { name: "保存行尾", exact: true }).click();
+    await page.getByRole("option", { name: "LF", exact: true }).click();
     await page.getByTestId("git-conflict-save").click();
     await page.getByTestId("git-conflict-confirm").click();
     await page.waitForFunction(

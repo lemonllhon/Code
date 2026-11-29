@@ -26,6 +26,11 @@ import { useSidebarOrganization } from "@/hooks/useSidebarOrganization.js";
 import { useSidebarText } from "./sidebarText.js";
 import { sidebarSectionMoveIndex } from "@/lib/sidebarOrganization.js";
 
+const systemSectionTestIds = new Map([
+  ["projects", "project-section"],
+  ["worktrees", "sidebar-worktrees-section"],
+]);
+
 export interface SidebarHeaderAction {
   label: string;
   run(): void;
@@ -74,6 +79,7 @@ export function SidebarSectionHeader({
   actions = [],
   children,
   testId,
+  sectionKey,
 }: {
   title: string;
   open: boolean;
@@ -82,8 +88,10 @@ export function SidebarSectionHeader({
   actions?: SidebarHeaderAction[];
   children?: ReactNode;
   testId?: string;
+  sectionKey?: string;
 }) {
   const organization = useSidebarOrganization();
+  testId ??= sectionKey ? systemSectionTestIds.get(sectionKey) : undefined;
   const text = useSidebarText();
   const [drop, setDrop] = useState(false);
   const sections = organization?.snapshot.sections ?? [];

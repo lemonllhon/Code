@@ -137,6 +137,17 @@ test(
         })
         .click();
       await page.getByTestId("oauth-account-account-20").waitFor({ state: "attached" });
+      const account = page.getByTestId("oauth-account-account-1");
+      const models = account.getByRole("button", {
+        name: locale === "zh-CN" ? /查看可用模型 1/ : /View available models 1/,
+      });
+      assert.equal(await models.getAttribute("aria-expanded"), "false");
+      assert.equal(await models.locator("svg").count(), 1);
+      await models.press("Enter");
+      await account.getByText("Fixture Model", { exact: true }).waitFor();
+      assert.equal(await models.getAttribute("aria-expanded"), "true");
+      await models.click();
+      await account.getByText("Fixture Model", { exact: true }).waitFor({ state: "hidden" });
       assert.equal(
         await page
           .locator("[data-model-provider-split-panel]")

@@ -79,7 +79,8 @@ export async function runGitNetworkCases(t, { page, url }) {
     await page.getByRole("button", { name: "删除远端 renamed" }).click();
     await page.getByTestId("git-network-confirm").click();
     await settle(4);
-    await page.getByRole("combobox", { name: "跟踪上游" }).selectOption("none");
+    await page.getByRole("combobox", { name: "跟踪上游" }).click();
+    await page.getByRole("option", { name: "取消跟踪", exact: true }).click();
     await page.getByRole("button", { name: "设置", exact: true }).click();
     assert.equal((await writes()).length, 4);
     await page.getByTestId("git-network-confirm").click();

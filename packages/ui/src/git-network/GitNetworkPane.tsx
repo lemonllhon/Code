@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
 import { useGitNetwork } from "@/hooks/useGitNetwork.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { GitRemoteEditor } from "./GitRemoteEditor.js";
@@ -39,7 +40,6 @@ export function GitNetworkPane(props: {
   const canConfirm =
     network.ready &&
     (confirmation?.kind !== "fast-forward" || confirmation.preview.reason === "ready");
-  const control = "h-7 rounded border border-border bg-input px-1 text-ui-sm disabled:opacity-50";
   const receiptUnknown = receipt?.status === "unknown" || receipt?.status === "running";
   return (
     <section
@@ -97,24 +97,21 @@ export function GitNetworkPane(props: {
             {t("upstream")}: {snapshot?.upstream ?? "—"}
           </p>
           <div className="flex min-w-0 gap-1">
-            <select
-              aria-label={t("upstream")}
-              className={`${control} min-w-0 flex-1`}
+            <OptionSelect
+              label={t("upstream")}
+              className="min-w-0 flex-1"
               value={upstream}
               disabled={!network.ready || !snapshot?.branch}
-              onChange={(event) => setUpstream(event.target.value)}
-            >
-              <option value="">{t("selectUpstream")}</option>
-              <option value="none">{t("unsetTracking")}</option>
-              {snapshot?.remoteBranches.map((item) => (
-                <option
-                  key={`${item.remote}/${item.branch}`}
-                  value={`${item.remote}/${item.branch}`}
-                >
-                  {item.remote}/{item.branch}
-                </option>
-              ))}
-            </select>
+              onChange={setUpstream}
+              options={[
+                { value: "", label: t("selectUpstream") },
+                { value: "none", label: t("unsetTracking") },
+                ...(snapshot?.remoteBranches ?? []).map(({ remote, branch }) => ({
+                  value: `${remote}/${branch}`,
+                  label: `${remote}/${branch}`,
+                })),
+              ]}
+            />
             <Button
               size="sm"
               variant="outline"

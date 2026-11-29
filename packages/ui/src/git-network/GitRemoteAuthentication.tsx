@@ -1,6 +1,7 @@
 import { useGitRepositoryAuthentication } from "@/hooks/useGitRepositoryAuthentication.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
 
 export function GitRemoteAuthentication(
   props: Parameters<typeof useGitRepositoryAuthentication>[0],
@@ -50,36 +51,36 @@ export function GitRemoteAuthentication(
             }
           });
           return (
-            <label key={remote.name + target.url} className="block min-w-0 space-y-1 text-ui-sm">
+            <div key={remote.name + target.url} className="min-w-0 space-y-1 text-ui-sm">
               <span className="block truncate text-foreground-subtle" title={target.url}>
                 {remote.name} · {target.url}
               </span>
-              <select
-                aria-label={`${t("account")} ${remote.name} ${target.url}`}
+              <OptionSelect
+                label={`${t("account")} ${remote.name} ${target.url}`}
                 value={target.selection ?? ""}
                 disabled={auth.pending || Boolean(auth.error)}
-                onChange={(e) => void auth.select(target.url, e.target.value || null)}
-                className="h-8 w-full min-w-0 rounded border border-input-border bg-input px-2 text-mobile-input-safe md:text-ui-sm"
-              >
-                <option value="">{t("automatic")}</option>
-                {choices.map((account) => (
-                  <option key={account.key} value={account.key}>
-                    {account.name} · {account.username}
-                    {account.key.startsWith("detected:") ? ` (${t("detected")})` : ""}
-                  </option>
-                ))}
-                {target.stale ? (
-                  <option value={target.selection ?? ""} disabled>
-                    {t("stale")}
-                  </option>
-                ) : null}
-              </select>
+                onChange={(value) => void auth.select(target.url, value || null)}
+                size="lg"
+                className="w-full"
+                options={[
+                  { value: "", label: t("automatic") },
+                  ...choices
+                    .filter((account) => !target.stale || account.key !== target.selection)
+                    .map((account) => ({
+                      value: account.key,
+                      label: `${account.name} · ${account.username}${account.key.startsWith("detected:") ? ` (${t("detected")})` : ""}`,
+                    })),
+                  ...(target.stale && target.selection
+                    ? [{ value: target.selection, label: t("stale"), disabled: true }]
+                    : []),
+                ]}
+              />
               {target.stale ? (
                 <span role="alert" className="text-ui-xs text-destructive">
                   {t("stale")}
                 </span>
               ) : null}
-            </label>
+            </div>
           );
         }),
       )}

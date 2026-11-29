@@ -18,7 +18,7 @@ export async function runGitIntegrationCases(t, { page, url }) {
       ),
     );
   const prepare = async (mode = "merge") => {
-    await page.getByRole("combobox", { name: /整合方式|Method/, exact: true }).selectOption(mode);
+    await page.getByTestId(`git-integration-mode-${mode}`).click();
     await page.getByTestId("git-integration-target").fill("refs/heads/topic");
     await page.getByTestId("git-integration-start").click();
     await page.getByTestId("git-integration-confirmation").waitFor();
@@ -169,6 +169,18 @@ export async function runGitIntegrationCases(t, { page, url }) {
         await input.evaluate((element) => parseFloat(getComputedStyle(element).fontSize) >= 16),
       );
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const picker = page.getByTestId("git-integration-target-options");
+      await picker.press("Enter");
+      await page.getByRole("group", { name: english ? "Local branches" : "本地分支" }).waitFor();
+      await page.getByRole("group", { name: english ? "Remote branches" : "远端分支" }).waitFor();
+      const search = page.getByRole("combobox", { name: english ? "Search branches" : "搜索分支" });
+      await search.fill("topic");
+      const option = page.getByRole("option", { name: /topic/ });
+      await option.waitFor();
+      assert.equal(await page.getByRole("option", { name: /main/ }).count(), 0);
+      await search.press("Enter");
+      assert.equal(await input.inputValue(), "refs/heads/topic");
+      assert.deepEqual(await writes(), []);
       await start();
       await page.getByTestId("git-integration-abort").click();
       await page.screenshot({

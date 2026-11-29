@@ -8,7 +8,7 @@ export async function assertStartupSceneAlignment(editor) {
     editor.getByRole("img", { name: "缓动曲线预览", exact: true }).boundingBox(),
     editor.getByRole("spinbutton", { name: "背景缩放", exact: true }).boundingBox(),
     editor.getByLabel("线条颜色", { exact: true }).boundingBox(),
-    editor.getByLabel("自选背景图", { exact: true }).boundingBox(),
+    editor.getByRole("button", { name: "自选背景图", exact: true }).boundingBox(),
     editor.getByRole("button", { name: "保存动画", exact: true }).boundingBox(),
   ]);
   const [easing, curve, scale, color, file, save] = boxes;
@@ -71,6 +71,20 @@ export async function runStartupSceneEditorTest({ t, page, artifacts }) {
       await page.getByRole("button", { name: "制作动画", exact: true }).click();
       const editor = page.getByTestId("startup-scene-editor");
       await editor.locator("canvas").waitFor();
+      const scrubber = editor.getByRole("slider", { name: "动画时间" });
+      const current = Number(await scrubber.getAttribute("aria-valuenow"));
+      await scrubber.press("ArrowRight");
+      assert.ok(Number(await scrubber.getAttribute("aria-valuenow")) > current);
+      const color = editor.getByLabel("线条颜色", { exact: true });
+      await color.fill("#223");
+      await color.press("Tab");
+      assert.equal(await color.inputValue(), "#dea7c9");
+      await color.fill("#224466");
+      await color.press("Tab");
+      assert.equal(await color.inputValue(), "#224466");
+      const media = editor.getByRole("button", { name: "自选背景图", exact: true });
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), media.click()]);
+      assert.equal(chooser.isMultiple(), false);
       const headline = editor.getByRole("textbox", { name: "标题内容", exact: true });
       assert.equal(await headline.inputValue(), "LCode");
       assert.equal(await headline.evaluate((input) => input.readOnly), true);
@@ -126,6 +140,7 @@ export async function runStartupSceneEditorTest({ t, page, artifacts }) {
         mimeType: "image/png",
         buffer: Buffer.from(png, "base64"),
       });
+      await editor.getByText("custom.png", { exact: true }).waitFor();
       await editor.getByRole("button", { name: "保存动画", exact: true }).click();
       await editor.getByRole("status").waitFor();
       const saved = await page.evaluate(
@@ -142,6 +157,7 @@ export async function runStartupSceneEditorTest({ t, page, artifacts }) {
       assert.equal(saved.easing, "backOut");
       assert.equal(saved.durations.pulse, 0.6);
       assert.equal(saved.image, "custom");
+      assert.equal(saved.accent, "#224466");
       assert.equal(JSON.stringify(saved).includes("base64"), false);
       // 设置提交失败不能替换旧配置仍引用的图片。
       const replacement = await page.evaluate(() => {

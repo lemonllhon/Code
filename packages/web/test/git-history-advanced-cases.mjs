@@ -22,9 +22,11 @@ export async function runGitHistoryAdvancedCases(t, { page, go, select, control,
     await go("?merge");
     await select();
     assert.equal(await page.getByTestId("git-history-cherry-pick").isDisabled(), true);
-    await page.getByRole("combobox", { name: "对比父提交", exact: true }).selectOption("2");
+    await page.getByRole("combobox", { name: "对比父提交", exact: true }).click();
+    await page.getByRole("option", { name: /^2 ·/ }).click();
     assert.equal(await page.getByTestId("git-history-cherry-pick").isDisabled(), true);
-    await page.getByRole("combobox", { name: "操作主线", exact: true }).selectOption("1");
+    await page.getByRole("combobox", { name: "操作主线", exact: true }).click();
+    await page.getByRole("option", { name: /^1 ·/ }).click();
     await page.getByTestId("git-history-cherry-pick").click();
     await page.getByTestId("git-history-confirmation").waitFor();
     assert.equal(
@@ -47,8 +49,9 @@ export async function runGitHistoryAdvancedCases(t, { page, go, select, control,
     await page.getByRole("menuitem", { name: "Reset…", exact: true }).click();
     await page.getByTestId("git-history-reset-form").waitFor();
     const mode = page.getByRole("combobox", { name: "Reset 模式", exact: true });
-    assert.equal(await mode.inputValue(), "soft");
-    await mode.selectOption("hard");
+    assert.match(await mode.innerText(), /soft/);
+    await mode.click();
+    await page.getByRole("option", { name: "hard", exact: true }).click();
     await page.getByRole("button", { name: "预览", exact: true }).click();
     const confirm = page.getByTestId("git-history-confirm");
     assert.equal(await confirm.isDisabled(), true);

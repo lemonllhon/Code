@@ -98,7 +98,25 @@ test(
       .first()
       .getByRole("button", { name: "还原", exact: true })
       .click();
-    await page.getByRole("dialog").getByRole("button", { name: "预览还原", exact: true }).click();
+    const restoreDialog = page.getByRole("dialog");
+    const restoreHeading = restoreDialog.getByRole("heading");
+    const preview = restoreDialog.getByRole("button", { name: "预览还原", exact: true });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 290 });
+    const body = restoreDialog.locator('[data-slot="dialog-body"]');
+    await body.waitFor();
+    const [headingBefore, previewBefore] = await Promise.all([
+      restoreHeading.boundingBox(),
+      preview.boundingBox(),
+    ]);
+    assert.ok(headingBefore.y >= 0);
+    assert.ok(previewBefore.y + previewBefore.height <= 290);
+    await body.evaluate((node) => (node.scrollTop = node.scrollHeight));
+    assert.ok(await body.evaluate((node) => node.scrollTop > 0));
+    assert.deepEqual(await restoreHeading.boundingBox(), headingBefore);
+    assert.deepEqual(await preview.boundingBox(), previewBefore);
+    await preview.click();
+    await page.setViewportSize({ width: 1280, height: 900 });
     const confirmation = page.getByRole("dialog");
     await confirmation.getByRole("heading", { name: "确认还原" }).waitFor();
     assert.equal(await page.locator("#restored-count").innerText(), "0");

@@ -1,5 +1,6 @@
-import { CheckCircle2, Copy, ExternalLink, X } from "lucide-react";
+import { CheckCircle2, Copy, ExternalLink, TriangleAlertIcon, X } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { ConversationShareDisplayWarnings } from "@/store/conversationShareSelectionStore.js";
 import {
@@ -85,17 +86,17 @@ export function ConversationShareSuccessDock({
       </div>
 
       {warnings && warnings.issues.length > 0 ? (
-        <details
+        <Disclosure
           data-testid="conversation-share-success-warning"
-          className="mx-4 mb-3 rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-foreground"
+          className="mx-4 mb-3 rounded-lg border border-warning/30 bg-warning/5 text-foreground"
+          triggerClassName="p-2.5"
+          icon={<TriangleAlertIcon aria-hidden className="text-warning" />}
+          label={intl.formatMessage(
+            { id: "conversationShare.warning.summary" },
+            { count: warnings.issueCount },
+          )}
         >
-          <summary className="cursor-pointer rounded-sm text-ui-sm font-medium text-foreground-subtle hover:text-foreground focus-visible:ring-2 focus-visible:ring-input-border-focused">
-            {intl.formatMessage(
-              { id: "conversationShare.warning.summary" },
-              { count: warnings.issueCount },
-            )}
-          </summary>
-          <ul className="mt-2 grid gap-1.5 text-ui-sm leading-4">
+          <ul className="grid max-h-48 gap-2 overflow-auto overscroll-contain border-t border-warning/20 px-3 py-2 text-ui-sm">
             {warnings.issues.map((issue, index) => (
               <li key={`${issue.code}-${issue.rowId ?? "global"}-${index}`}>
                 {intl.formatMessage(
@@ -116,14 +117,14 @@ export function ConversationShareSuccessDock({
             ))}
           </ul>
           {warnings.omittedIssueCount ? (
-            <p className="mt-2 text-ui-xs text-foreground-subtle">
+            <p className="px-3 pb-2 text-ui-xs text-foreground-subtle">
               {intl.formatMessage(
                 { id: "conversationShare.issue.more" },
                 { count: warnings.omittedIssueCount },
               )}
             </p>
           ) : null}
-        </details>
+        </Disclosure>
       ) : null}
 
       <div

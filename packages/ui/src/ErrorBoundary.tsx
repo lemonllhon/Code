@@ -9,6 +9,7 @@ import { logger } from "@/logger.js";
 import { reportReactErrorToArms } from "@/lib/reactErrorArmsTelemetry.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { AlertTriangleIcon, RefreshCw } from "lucide-react";
 
 interface AppErrorBoundaryProps {
@@ -100,6 +101,21 @@ function haveResetKeysChanged(
   return previousKeys.some((previousKey, index) => !Object.is(previousKey, nextKeys[index]));
 }
 
+function ErrorTechnicalDetails({ componentStack }: { componentStack: string }) {
+  if (!componentStack.trim()) return null;
+  return (
+    <Disclosure
+      label={formatBoundaryMessage("appError.details")}
+      className="min-w-0 rounded-md border border-border bg-background"
+      triggerClassName="text-ui-sm text-foreground-subtle"
+    >
+      <pre className="mx-2 mb-2 max-h-[32dvh] overflow-auto overscroll-contain whitespace-pre-wrap wrap-anywhere rounded-sm bg-surface px-2 py-1.5 text-ui-sm text-foreground-subtle">
+        {componentStack.trim()}
+      </pre>
+    </Disclosure>
+  );
+}
+
 function ErrorFallback({
   error,
   componentStack,
@@ -132,24 +148,21 @@ function ErrorFallback({
           // 错误信息和组件堆栈可能非常长，之前外层不可滚动会把内容挤出视口，
           // 用户既看不完堆栈，也点不到“重试/刷新”按钮。这里让 fallback 卡片固定从顶部开始，
           // 并配合外层纵向滚动，确保窗口再小也能完整访问全部操作。
-          className="w-full max-w-xl self-start rounded-3xl border border-destructive/20 bg-surface-alt p-6 shadow-sm"
+          className="w-full max-w-lg self-start space-y-3 rounded-xl border border-card-border bg-card p-4 shadow-sm sm:p-5"
         >
-          <div className="flex size-10 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
-            <AlertTriangleIcon className="size-5" />
-          </div>
-
-          <h1 className="mt-4 text-ui-xl font-semibold text-foreground">
-            {formatBoundaryMessage("appError.title")}
+          <h1 className="flex items-center gap-2 text-ui-xl font-semibold text-foreground">
+            <AlertTriangleIcon aria-hidden className="size-5 shrink-0 text-destructive" />
+            <span>{formatBoundaryMessage("appError.title")}</span>
           </h1>
-          <p className="mt-2 text-ui-base leading-6 text-on-surface-muted">
+          <p className="text-ui-base text-foreground-subtle">
             {formatBoundaryMessage("appError.description")}
           </p>
 
-          <div className="mt-4 rounded-2xl border border-border bg-background px-3 py-2 font-mono text-ui-base leading-5 text-on-surface-muted">
+          <div className="wrap-anywhere rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-ui-sm text-foreground">
             {errorSummary}
           </div>
 
-          <div className="mt-5 flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={onReset}>
               {formatBoundaryMessage("appError.retry")}
             </Button>
@@ -159,22 +172,11 @@ function ErrorFallback({
             </Button>
           </div>
 
-          <p className="mt-4 text-ui-base leading-5 text-on-surface-muted">
+          <p className="text-ui-sm text-foreground-subtle">
             {formatBoundaryMessage("appError.hint")}
           </p>
 
-          {componentStack ? (
-            <details className="mt-4 rounded-2xl border border-border bg-background px-3 py-2">
-              <summary className="cursor-pointer text-ui-base font-medium text-on-surface-muted">
-                {formatBoundaryMessage("appError.details")}
-              </summary>
-              <pre className="mt-2 max-h-[40vh] overflow-auto whitespace-pre-wrap break-words text-ui-base leading-5 text-on-surface-muted">
-                {/* 组件堆栈展开后会瞬间增高，限制 pre 高度并独立滚动，
-                    避免 details 撑满全屏导致主操作区被挤出可视区域。 */}
-                {componentStack.trim()}
-              </pre>
-            </details>
-          ) : null}
+          <ErrorTechnicalDetails componentStack={componentStack} />
         </div>
       </div>
     </DesktopWindowFrame>
@@ -202,7 +204,6 @@ function ScopedErrorFallback({
 
   const errorSummary = error.message.trim() || formatBoundaryMessage("appError.unknown");
   const isCompact = variant === "compact";
-  const showDetails = variant !== "compact";
 
   if (isCompact) {
     return (
@@ -229,16 +230,14 @@ function ScopedErrorFallback({
 
   const content = (
     <>
-      <div className="flex size-8 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
-        <AlertTriangleIcon className="size-4" />
-      </div>
-      <h2 className="mt-3 text-ui-base font-medium text-foreground">
-        {formatBoundaryMessage("appError.sectionTitle")}
+      <h2 className="flex items-center gap-2 text-ui-base font-medium text-foreground">
+        <AlertTriangleIcon aria-hidden className="size-4 shrink-0 text-destructive" />
+        <span>{formatBoundaryMessage("appError.sectionTitle")}</span>
       </h2>
       <p className="mt-1 text-ui-base leading-5 text-foreground-subtle">
         {formatBoundaryMessage("appError.sectionDescription")}
       </p>
-      <div className="mt-3 rounded-lg border border-border bg-background px-3 py-2 font-mono text-ui-base leading-5 text-foreground-subtle">
+      <div className="mt-2 wrap-anywhere rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-ui-sm text-foreground">
         {errorSummary}
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
@@ -253,16 +252,9 @@ function ScopedErrorFallback({
       <p className="mt-3 text-ui-base leading-5 text-foreground-subtle">
         {formatBoundaryMessage("appError.sectionHint")}
       </p>
-      {showDetails && componentStack ? (
-        <details className="mt-3 rounded-lg border border-border bg-background px-3 py-2">
-          <summary className="cursor-pointer text-ui-base font-medium text-foreground-subtle">
-            {formatBoundaryMessage("appError.details")}
-          </summary>
-          <pre className="mt-2 max-h-[32vh] overflow-auto whitespace-pre-wrap break-words text-ui-base leading-5 text-foreground-subtle">
-            {componentStack.trim()}
-          </pre>
-        </details>
-      ) : null}
+      <div className="mt-2.5">
+        <ErrorTechnicalDetails componentStack={componentStack} />
+      </div>
     </>
   );
 
@@ -281,7 +273,7 @@ function ScopedErrorFallback({
     <div
       role="alert"
       className={cn(
-        "flex h-full min-h-0 items-center justify-center overflow-auto bg-background p-4",
+        "flex h-full min-h-0 items-start justify-center overflow-auto bg-background p-4",
         className,
       )}
     >

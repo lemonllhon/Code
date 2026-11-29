@@ -209,7 +209,9 @@ test("工作树选择、策略、生命周期与实际文件目录交互", { tim
     );
     await fixture("chooseScope", "remote-b");
     await page.waitForFunction(() =>
-      document.querySelector('[data-testid="draft-execution-mode"]').textContent.includes("源目录"),
+      document
+        .querySelector('[data-testid="draft-execution-mode"]')
+        ?.textContent?.includes("源目录"),
     );
     await fixture("chooseScope");
     await page.getByTestId("worktree-base-trigger").waitFor();

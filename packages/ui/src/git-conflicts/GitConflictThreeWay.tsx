@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { DiffViewer } from "@/components/ui/diff-viewer.js";
 import { Button } from "@/components/ui/button.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
 import { useLCodeStore } from "@/store/StoreProvider.js";
 import { resolveTheme } from "@/useTheme.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
@@ -113,24 +114,21 @@ export function GitConflictThreeWay({
             {t("result")}
             {controller.dirty ? ` · ${t("unsaved")}` : ""}
           </span>
-          <label className="flex items-center gap-2">
+          <div className="flex items-center gap-2">
             {t("lineEndings")}
-            <select
-              aria-label={t("lineEndings")}
-              value={controller.mixedAccepted ? controller.eol : "choose"}
+            <OptionSelect
+              label={t("lineEndings")}
+              value={controller.mixedAccepted ? controller.eol : ""}
+              placeholder={t("chooseEol")}
               disabled={!writable || !file.editable}
-              onChange={(event) => controller.setEol(event.target.value as "lf" | "crlf")}
-              className="rounded border border-input-border bg-input px-1 py-0.5 text-ui-xs"
-            >
-              {!controller.mixedAccepted ? (
-                <option value="choose" disabled>
-                  {t("chooseEol")}
-                </option>
-              ) : null}
-              <option value="lf">LF</option>
-              <option value="crlf">CRLF</option>
-            </select>
-          </label>
+              onChange={(value) => controller.setEol(value as "lf" | "crlf")}
+              size="sm"
+              options={[
+                { value: "lf", label: "LF" },
+                { value: "crlf", label: "CRLF" },
+              ]}
+            />
+          </div>
         </header>
         {file.editable ? (
           <>

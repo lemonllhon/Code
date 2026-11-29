@@ -5,14 +5,13 @@ import { assertStartupSceneAlignment } from "./startup-scene.e2e.mjs";
 
 async function seek(page, editor, seconds) {
   await editor.getByRole("button", { name: "暂停", exact: true }).click();
-  await editor.getByRole("slider", { name: "动画时间" }).evaluate((input, seconds) => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(
-      input,
-      String(seconds),
-    );
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  }, seconds);
+  const slider = editor.getByRole("slider", { name: "动画时间" });
+  const duration = Number(await slider.getAttribute("aria-valuemax"));
+  const track = editor.locator(".startup-scene-timeline-track");
+  await track.scrollIntoViewIfNeeded();
+  const box = await track.boundingBox();
+  assert.ok(box && duration > 0);
+  await page.mouse.click(box.x + (box.width * seconds) / duration, box.y + box.height / 2);
   await page.waitForFunction((seconds) => {
     const canvas = document.querySelector('[data-testid="startup-scene-editor"] canvas');
     return (

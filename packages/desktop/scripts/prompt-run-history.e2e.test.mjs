@@ -77,21 +77,23 @@ test(
     assert.equal(await page.getByText("/fixture/app/AGENTS.md", { exact: true }).count(), 0);
     assert.equal(await page.getByText("fixture-vers", { exact: true }).count(), 0);
     const version = page
-      .locator("summary")
+      .getByRole("button")
       .filter({ hasText: "Review · version 1 · oauth:fixture" });
     const marker = version.locator("[data-prompt-run-match]");
     const history = page.getByText("Instructions used by this run", { exact: true });
     await version.waitFor();
+    assert.equal(await version.getAttribute("aria-expanded"), "false");
     assert.equal(await marker.count(), 0);
     await version.press("Enter");
     await page.getByText(prompt.content, { exact: true }).waitFor();
+    assert.equal(await version.getAttribute("aria-expanded"), "true");
 
     await render([request]);
     await marker.waitFor();
     assert.equal(await version.count(), 1);
     assert.equal(await page.getByText(prompt.content, { exact: true }).count(), 1);
     assert.equal(await history.count(), 0);
-    assert.equal(await version.getAttribute("title"), "The latest request used this prompt");
+    assert.match(await version.textContent(), /The latest request used this prompt/);
     assert.notEqual(
       await marker.evaluate((element) => getComputedStyle(element).backgroundColor),
       "rgba(0, 0, 0, 0)",

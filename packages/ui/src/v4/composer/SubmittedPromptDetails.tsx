@@ -3,6 +3,8 @@ import {
   type PromptRequestRecord,
   type PromptRunInstruction,
 } from "@lcode/shared";
+import { FileTextIcon } from "lucide-react";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 function matchesSubmittedPrompt(submitted: PromptRunInstruction, request: PromptRequestRecord) {
@@ -30,31 +32,36 @@ export function SubmittedPromptDetails({
       : undefined;
 
   return (
-    <details className="mt-1 max-w-full text-ui-sm text-foreground-subtle">
-      <summary className="wrap-anywhere" title={matchLabel}>
-        {matchLabel ? (
-          <>
-            <span
-              aria-hidden="true"
-              data-prompt-run-match
-              className="me-1.5 inline-block size-1.5 rounded-full bg-success align-middle"
-            />
-            <span className="sr-only">{matchLabel} </span>
-          </>
-        ) : null}
-        {intl.formatMessage(
-          { id: "settings.prompts.history" },
-          {
-            title: submitted.promptTitle,
-            version: submitted.version,
-            provider: providerId,
-            model: modelId,
-          },
-        )}
-      </summary>
-      <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words font-mono">
+    <Disclosure
+      className="mt-1 max-w-full rounded-lg border border-border text-ui-sm"
+      icon={<FileTextIcon aria-hidden />}
+      label={
+        <>
+          {matchLabel ? (
+            <>
+              <span
+                aria-hidden="true"
+                data-prompt-run-match
+                className="me-1.5 inline-block size-1.5 rounded-full bg-success align-middle"
+              />
+              <span className="sr-only">{matchLabel} </span>
+            </>
+          ) : null}
+          {intl.formatMessage(
+            { id: "settings.prompts.history" },
+            {
+              title: submitted.promptTitle,
+              version: submitted.version,
+              provider: providerId,
+              model: modelId,
+            },
+          )}
+        </>
+      }
+    >
+      <pre className="max-h-56 overflow-auto overscroll-contain border-t border-border bg-surface px-3 py-2 font-mono whitespace-pre-wrap wrap-anywhere text-foreground-subtle">
         {submitted.content}
       </pre>
-    </details>
+    </Disclosure>
   );
 }

@@ -1,28 +1,22 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { XIcon } from "lucide-react";
-import {
-  AttachmentHoverCard,
-  AttachmentHoverCardContent,
-  AttachmentHoverCardTrigger,
-  type AttachmentHoverCardContentProps,
-} from "@/components/ai-elements/attachments.js";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 
 interface ContextAttachmentPillProps {
   children: ReactNode;
-  contentAlign?: AttachmentHoverCardContentProps["align"];
+  contentAlign?: ComponentProps<typeof PopoverContent>["align"];
   icon: ReactNode;
   label: string;
   onRemoveAll?: () => void;
   removeLabel: string;
-  triggerProps?: Omit<HTMLAttributes<HTMLDivElement>, "children"> &
+  triggerProps?: Omit<ComponentProps<"button">, "children"> &
     Partial<Record<`data-${string}`, string | number>>;
 }
 
 /**
- * 上下文附件共享同一个 pill 与详情浮层外壳，避免各类型复制布局和交互样式。
- * Trigger 使用 asChild，详情使用 Portal，因此消息附件容器中只留下一个 pill 节点。
+ * 详情与移除使用同一外壳内的独立按钮，点按或键盘打开详情时不会触发移除。
  */
 export function ContextAttachmentPill({
   children,
@@ -34,49 +28,50 @@ export function ContextAttachmentPill({
   triggerProps,
 }: ContextAttachmentPillProps) {
   return (
-    <AttachmentHoverCard>
-      <AttachmentHoverCardTrigger asChild>
-        <div
-          {...triggerProps}
-          aria-label={label}
-          className={cn(
-            "group flex h-8 max-w-full cursor-pointer select-none items-center gap-1.5 rounded-full border-0 bg-surface py-1.5 text-ui-base font-medium text-foreground transition-all hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
-            // 输入框与对话流共用该外壳，但只有输入框存在关闭按钮。
-            // 无条件压缩右 padding 会让对话流 pill 视觉上偏右，因此按删除入口分流间距。
-            onRemoveAll ? "pl-3 pr-1.5" : "px-3",
-          )}
-          role="button"
-          tabIndex={0}
-        >
-          <span className="flex min-w-0 items-center gap-1.5">
+    <Popover>
+      <div className="inline-flex max-w-full min-w-0 items-center rounded-full border border-border bg-surface">
+        <PopoverTrigger asChild>
+          <Button
+            {...triggerProps}
+            type="button"
+            variant="ghost"
+            size="default"
+            aria-label={label}
+            className={cn(
+              "min-w-0 shrink justify-start gap-1.5 rounded-full px-2.5 text-ui-sm font-medium",
+              onRemoveAll && "pe-1.5",
+              triggerProps?.className,
+            )}
+          >
             {icon}
             <span className="truncate">{label}</span>
-          </span>
-          {onRemoveAll ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              className="size-5 shrink-0 rounded-full text-foreground-subtle opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
-              aria-label={removeLabel}
-              title={removeLabel}
-              onClick={(event) => {
-                event.stopPropagation();
-                onRemoveAll();
-              }}
-            >
-              <XIcon className="size-3.5" />
-            </Button>
-          ) : null}
-        </div>
-      </AttachmentHoverCardTrigger>
-      <AttachmentHoverCardContent
+          </Button>
+        </PopoverTrigger>
+        {onRemoveAll ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="me-0.5 shrink-0 rounded-full text-foreground-subtle"
+            aria-label={removeLabel}
+            onClick={(event) => {
+              event.stopPropagation();
+              onRemoveAll();
+            }}
+          >
+            <XIcon aria-hidden className="size-3.5" />
+          </Button>
+        ) : null}
+      </div>
+      <PopoverContent
         align={contentAlign}
         side="top"
-        className="w-80 rounded-xl border border-border bg-tooltip p-1 text-tooltip-foreground shadow-md ring-0"
+        collisionPadding={8}
+        aria-label={label}
+        className="w-80 overscroll-contain p-1"
       >
-        <div className="max-h-64 overflow-y-auto">{children}</div>
-      </AttachmentHoverCardContent>
-    </AttachmentHoverCard>
+        {children}
+      </PopoverContent>
+    </Popover>
   );
 }

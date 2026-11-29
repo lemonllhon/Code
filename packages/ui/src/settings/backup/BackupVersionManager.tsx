@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select.js";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -254,73 +255,80 @@ export function BackupVersionManager({
             if (!open) setRestore(null);
           }}
         >
-          <DialogContent className="max-h-[85dvh] overflow-auto">
-            <DialogHeader>
+          <DialogContent className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0">
+            <DialogHeader className="border-b border-border px-4 py-3 pe-14">
               <DialogTitle>{text("restore")}</DialogTitle>
               <DialogDescription>{text("restoreNote")}</DialogDescription>
             </DialogHeader>
-            {kind === "git" ? (
-              <Label className="space-y-1 text-ui-caption font-normal">
-                {text("restoreDirectory")}
-                <Input
-                  value={destination}
-                  onChange={(event) => setDestination(event.target.value)}
-                />
-              </Label>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center gap-2 text-ui-base">
-                  {text("restoreMode")}
-                  <Select value={mode} onValueChange={(value) => setMode(value as typeof mode)}>
-                    <SelectTrigger aria-label={text("restoreMode")}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="merge">{text("merge")}</SelectItem>
-                      <SelectItem value="replace">{text("replace")}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <Label className="flex items-center gap-2 text-ui-base font-normal">
-                  <Checkbox
-                    checked={overwrite}
-                    onCheckedChange={(value) => setOverwrite(Boolean(value))}
+            {/* 短视口统一由正文滚动，避免清单截断时预览按钮一起移出视口。 */}
+            <DialogBody className="space-y-3 px-4 py-3">
+              {kind === "git" ? (
+                <Label className="space-y-1 text-ui-caption font-normal">
+                  {text("restoreDirectory")}
+                  <Input
+                    value={destination}
+                    onChange={(event) => setDestination(event.target.value)}
                   />
-                  {text("overwrite")}
                 </Label>
-                <p className="text-ui-caption">{text("restoreSelectionNote")}</p>
-                <div className="max-h-56 space-y-2 overflow-auto">
-                  {restore?.items.map((item) => (
-                    <Label
-                      key={`${item.type}:${item.id}`}
-                      className="flex items-center gap-2 text-ui-base"
-                    >
-                      <Checkbox
-                        checked={restoreIds.includes(item.id)}
-                        onCheckedChange={(checked) =>
-                          setRestoreIds((previous) =>
-                            checked
-                              ? [...previous, item.id]
-                              : previous.filter((id) => id !== item.id),
-                          )
-                        }
-                      />
-                      {item.label}
-                    </Label>
-                  ))}
-                </div>
-              </>
-            )}
-            {backup.error ? (
-              <p role="alert" className="text-ui-caption text-destructive">
-                {backup.error}
-              </p>
-            ) : null}
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setRestore(null)}>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-2 text-ui-base">
+                    {text("restoreMode")}
+                    <Select value={mode} onValueChange={(value) => setMode(value as typeof mode)}>
+                      <SelectTrigger aria-label={text("restoreMode")}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="merge">{text("merge")}</SelectItem>
+                        <SelectItem value="replace">{text("replace")}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Label className="flex items-center gap-2 text-ui-base font-normal">
+                    <Checkbox
+                      checked={overwrite}
+                      onCheckedChange={(value) => setOverwrite(Boolean(value))}
+                    />
+                    {text("overwrite")}
+                  </Label>
+                  <p className="text-ui-caption">{text("restoreSelectionNote")}</p>
+                  <div className="space-y-2">
+                    {restore?.items.map((item) => (
+                      <Label
+                        key={`${item.type}:${item.id}`}
+                        className="flex min-w-0 items-start gap-2 text-ui-base"
+                      >
+                        <Checkbox
+                          checked={restoreIds.includes(item.id)}
+                          onCheckedChange={(checked) =>
+                            setRestoreIds((previous) =>
+                              checked
+                                ? [...previous, item.id]
+                                : previous.filter((id) => id !== item.id),
+                            )
+                          }
+                        />
+                        <span className="min-w-0 wrap-anywhere">{item.label}</span>
+                      </Label>
+                    ))}
+                  </div>
+                </>
+              )}
+              {backup.error ? (
+                <p role="alert" className="text-ui-caption text-destructive">
+                  {backup.error}
+                </p>
+              ) : null}
+            </DialogBody>
+            <DialogFooter className="flex-row flex-wrap justify-end border-t border-border px-4 py-3">
+              <Button size="sm" variant="outline" onClick={() => setRestore(null)}>
                 {text("cancel")}
               </Button>
-              <Button disabled={backup.busy || (kind === "git" && !destination)} onClick={preview}>
+              <Button
+                size="sm"
+                disabled={backup.busy || (kind === "git" && !destination)}
+                onClick={preview}
+              >
                 {text("previewRestore")}
               </Button>
             </DialogFooter>

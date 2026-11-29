@@ -1,11 +1,11 @@
 import type { GitAccountInput } from "@lcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
+import { TextSuggestions } from "@/components/ui/text-suggestions.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useState } from "react";
 import { GitAccountAuthorization } from "./GitAccountAuthorization.js";
-const selectClass =
-  "h-9 w-full min-w-0 rounded-md border border-input-border bg-input px-2 text-ui-base";
 export function GitAccountEditor({
   draft,
   setDraft,
@@ -31,7 +31,7 @@ export function GitAccountEditor({
   const { intl } = useLCodeIntl(),
     t = (key: string) => intl.formatMessage({ id: `settings.gitManagement.${key}` });
   const field = (
-    key: "name" | "serverUrl" | "username" | "privateKeyPath" | "token",
+    key: "name" | "serverUrl" | "username" | "token",
     label: string,
     type = "text",
   ) => (
@@ -47,7 +47,6 @@ export function GitAccountEditor({
           (draft.auth === "oauth" && key === "username")
         }
         value={draft[key] ?? ""}
-        list={key === "privateKeyPath" ? "git-detected-private-keys" : undefined}
         onChange={(e) => {
           const value = e.target.value;
           let provider = draft.provider;
@@ -78,33 +77,33 @@ export function GitAccountEditor({
       <h4 className="text-ui-base font-medium">{t(draft.id ? "editAccount" : "addAccount")}</h4>
       {field("name", "accountName")}
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-2 text-ui-base">
+        <div className="space-y-2 text-ui-base">
           <span>{t("provider")}</span>
-          <select
-            aria-label={t("provider")}
+          <OptionSelect
+            label={t("provider")}
             value={draft.provider}
             disabled={disabled || authorizationBusy}
-            className={selectClass}
-            onChange={(e) =>
-              setDraft({ ...draft, provider: e.target.value as GitAccountInput["provider"] })
+            size="lg"
+            className="w-full"
+            onChange={(value) =>
+              setDraft({ ...draft, provider: value as GitAccountInput["provider"] })
             }
-          >
-            {(["github", "gitlab", "gitea", "server"] as const).map((p) => (
-              <option key={p} value={p}>
-                {t(p)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-2 text-ui-base">
+            options={["github", "gitlab", "gitea", "server"].map((value) => ({
+              value,
+              label: t(value),
+            }))}
+          />
+        </div>
+        <div className="space-y-2 text-ui-base">
           <span>{t("authentication")}</span>
-          <select
-            aria-label={t("authentication")}
-            className={selectClass}
+          <OptionSelect
+            label={t("authentication")}
+            size="lg"
+            className="w-full"
             disabled={disabled || authorizationBusy}
             value={draft.auth}
-            onChange={(e) => {
-              const auth = e.target.value as GitAccountInput["auth"];
+            onChange={(value) => {
+              const auth = value as GitAccountInput["auth"];
               let serverUrl = draft.serverUrl;
               try {
                 const url = new URL(serverUrl);
@@ -114,18 +113,13 @@ export function GitAccountEditor({
               }
               setDraft({ ...draft, auth, serverUrl, token: "" });
             }}
-          >
-            {(["token", "ssh", "system", "oauth"] as const).map((auth) => (
-              <option
-                key={auth}
-                value={auth}
-                disabled={auth === "oauth" && draft.provider === "server"}
-              >
-                {t(auth)}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={["token", "ssh", "system", "oauth"].map((value) => ({
+              value,
+              label: t(value),
+              disabled: value === "oauth" && draft.provider === "server",
+            }))}
+          />
+        </div>
       </div>
       {field("serverUrl", "serverUrl")}
       {field("username", "username")}
@@ -147,12 +141,20 @@ export function GitAccountEditor({
       ) : null}
       {draft.auth === "ssh" ? (
         <>
-          {field("privateKeyPath", "privateKeyPath")}
-          <datalist id="git-detected-private-keys">
-            {privateKeyPaths.map((path) => (
-              <option key={path} value={path} />
-            ))}
-          </datalist>
+          <div className="space-y-2 text-ui-base">
+            <span>{t("privateKeyPath")}</span>
+            <TextSuggestions
+              label={t("privateKeyPath")}
+              buttonLabel={t("privateKeyChoices")}
+              searchLabel={t("privateKeySearch")}
+              emptyLabel={t("privateKeyEmpty")}
+              value={draft.privateKeyPath ?? ""}
+              disabled={disabled}
+              testId="git-account-private-key"
+              groups={[{ options: privateKeyPaths.map((value) => ({ value })) }]}
+              onChange={(privateKeyPath) => setDraft({ ...draft, privateKeyPath })}
+            />
+          </div>
           <p className="text-ui-sm text-foreground-subtle">{t("sshHint")}</p>
         </>
       ) : null}

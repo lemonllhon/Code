@@ -55,7 +55,7 @@ export function ConversationSelectionReferenceChip({
               ? reference.id
               : `${index}:${reference.text}`
           }
-          className="group/reference flex gap-2 rounded-lg px-2 py-1.5 text-ui-base hover:bg-menu-hover"
+          className="flex gap-2 rounded-lg px-2 py-1.5 text-ui-base hover:bg-menu-hover"
         >
           <QuoteIcon className="mt-0.5 size-4 shrink-0 text-foreground-subtle" />
           <div className="min-w-0 flex-1">
@@ -81,8 +81,8 @@ export function ConversationSelectionReferenceChip({
             <Button
               type="button"
               variant="ghost"
-              size="icon-xs"
-              className="size-5 shrink-0 text-foreground-subtle opacity-0 group-hover/reference:opacity-100"
+              size="icon-sm"
+              className="shrink-0 rounded-sm text-foreground-subtle"
               aria-label={removeLabel}
               onClick={() => onRemove(reference.id)}
             >

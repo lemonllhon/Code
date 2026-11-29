@@ -104,13 +104,15 @@ test("Git 管理、账号及向导共享认证", { timeout: 180000 }, async (t) 
     await fill("仓库地址", "https://github.com/fixture/repository.git");
     await fill("新目录名称", "authenticated");
     const picker = page.getByTestId("git-repository-account");
-    await picker
+    await picker.click();
+    const choices = page.getByRole("listbox");
+    await choices
       .getByRole("option", { name: "GitHub 工作 已修改 · fixture", exact: true })
-      .waitFor({ state: "attached" });
+      .waitFor();
     // 新规则：默认项、已保存 GitHub 和两个本机检测 GitHub；SSH/其他服务器不得混入。
-    assert.equal(await picker.getByRole("option").count(), 4);
-    assert.equal(await picker.locator('option[value^="detected:"]').count(), 2);
-    await picker.selectOption({ label: "GitHub 工作 已修改 · fixture" });
+    assert.equal(await choices.getByRole("option").count(), 4);
+    assert.equal(await choices.getByRole("option", { name: /本机检测/ }).count(), 2);
+    await page.getByRole("option", { name: "GitHub 工作 已修改 · fixture", exact: true }).click();
     await page.getByTestId("git-repository-next").click();
     await page.getByTestId("git-import-confirm").click();
     await page.getByTestId("git-repository-wizard").waitFor({ state: "detached" });

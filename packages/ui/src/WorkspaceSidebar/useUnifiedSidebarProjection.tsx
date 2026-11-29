@@ -31,6 +31,7 @@ import { SidebarFocusEmpty, SidebarSectionEmpty } from "./SidebarFocusEmpty.js";
 import { useSidebarSystemActions } from "./useSidebarSystemActions.js";
 import { SidebarProjectEntry } from "./SidebarProjectEntry.js";
 import type { SidebarExecutionSetsResult } from "@/hooks/useSidebarExecutionSets.js";
+
 export function useUnifiedSidebarProjection({
   visibility,
   props,
@@ -150,13 +151,7 @@ export function useUnifiedSidebarProjection({
             toggle={() => toggle(id)}
             section={section}
             actions={actions}
-            testId={
-              id === "projects"
-                ? "project-section"
-                : id === "worktrees"
-                  ? "sidebar-worktrees-section"
-                  : undefined
-            }
+            sectionKey={id}
           />
         ),
       });
@@ -308,7 +303,12 @@ export function useUnifiedSidebarProjection({
             label: null,
             items: [],
             header: (
-              <SidebarSectionEmpty id={section.id} empty={empty} filtered={focus !== "all"} />
+              <SidebarSectionEmpty
+                id={section.id}
+                empty={empty}
+                filtered={focus !== "all"}
+                showAll={() => setFocus("all")}
+              />
             ),
           });
         }

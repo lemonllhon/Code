@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { Group } from "react-resizable-panels";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import type { GitHistoryController } from "@/hooks/useGitHistory.js";
@@ -86,24 +87,20 @@ export function GitHistoryDetail({
                 </pre>
               </div>
               {detail.parents.length > 1 ? (
-                <label className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1 text-ui-sm">
+                <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1 text-ui-sm">
                   {t("parent")}
-                  <select
-                    aria-label={t("parent")}
-                    value={detail.parent}
-                    className="h-7 min-w-0 flex-1 rounded-sm border border-input-border bg-input px-2 text-mobile-input-safe md:text-ui-sm"
+                  <OptionSelect
+                    label={t("parent")}
+                    value={String(detail.parent)}
+                    className="min-w-0 flex-1"
                     disabled={!enabled}
-                    onChange={(event) => {
-                      void history.select(detail.hash, Number(event.target.value));
-                    }}
-                  >
-                    {detail.parents.map((hash, index) => (
-                      <option key={hash} value={index + 1}>
-                        {index + 1} · {hash.slice(0, 12)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={(value) => void history.select(detail.hash, Number(value))}
+                    options={detail.parents.map((hash, index) => ({
+                      value: String(index + 1),
+                      label: `${index + 1} · ${hash.slice(0, 12)}`,
+                    }))}
+                  />
+                </div>
               ) : null}
               {tool === "reset" ? (
                 <GitHistoryResetForm history={history} />
@@ -245,26 +242,26 @@ export function GitHistoryDetail({
           Reset…
         </Button>
         {detail.parents.length > 1 ? (
-          <label className="flex w-full items-center gap-2 text-ui-xs">
+          <div className="flex w-full items-center gap-2 text-ui-xs">
             {t("mainlineChoice")}
-            <select
-              aria-label={t("mainlineChoice")}
-              className="h-7 min-w-0 flex-1 rounded-sm border border-input-border bg-input px-2 text-mobile-input-safe md:text-ui-sm"
-              value={mainline ?? ""}
+            <OptionSelect
+              label={t("mainlineChoice")}
+              className="min-w-0 flex-1"
+              value={String(mainline ?? "")}
               disabled={!enabled}
-              onChange={(event) => {
-                setMainline(event.target.value ? Number(event.target.value) : undefined);
+              onChange={(value) => {
+                setMainline(value ? Number(value) : undefined);
                 history.cancel();
               }}
-            >
-              <option value="">{t("chooseMainline")}</option>
-              {detail.parents.map((hash, index) => (
-                <option key={hash} value={index + 1}>
-                  {index + 1} · {hash.slice(0, 12)}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={[
+                { value: "", label: t("chooseMainline") },
+                ...detail.parents.map((hash, index) => ({
+                  value: String(index + 1),
+                  label: `${index + 1} · ${hash.slice(0, 12)}`,
+                })),
+              ]}
+            />
+          </div>
         ) : null}
       </footer>
     </section>

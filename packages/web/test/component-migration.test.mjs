@@ -34,6 +34,60 @@ test(
 
     await runSyncCheckboxCases({ t, page, load });
     await runShareConfirmationCases({ t, page, load, visibleBounds });
+    await t.test(
+      "chat attachments, preview actions and disclosure controls support touch and keyboard",
+      async () => {
+        const touch = await browser.newPage({
+          viewport: { width: 320, height: 600 },
+          hasTouch: true,
+        });
+        try {
+          await touch.goto(`${origin}/test/fixtures/component-migration-share.html?chat-controls`, {
+            timeout: 60_000,
+          });
+          const attachment = touch.getByRole("button", { name: "1 条评论", exact: true });
+          const remove = touch.getByRole("button", { name: "移除代码评论", exact: true });
+          const preview = touch.getByRole("dialog", { name: "1 条评论", exact: true });
+          await attachment.tap();
+          await preview.getByText("评论正文").waitFor();
+          await touch.keyboard.press("Escape");
+          await preview.waitFor({ state: "hidden" });
+          await attachment.press("Space");
+          await preview.getByText("评论正文").waitFor();
+          const removeComment = preview.getByRole("button", { name: "移除代码评论", exact: true });
+          assert.equal(await removeComment.evaluate((node) => getComputedStyle(node).opacity), "1");
+          await removeComment.tap();
+          assert.equal(await touch.getByTestId("removed-comments").innerText(), "1");
+          await touch.keyboard.press("Escape");
+          await preview.waitFor({ state: "hidden" });
+          await remove.tap();
+          assert.equal(await touch.getByTestId("removed-comments").innerText(), "2");
+          assert.equal(await preview.count(), 0);
+
+          const file = touch.getByRole("button", { name: "查看文件", exact: true });
+          const tool = touch.locator("[data-testid^=tool-summary-trigger]").first();
+          const arrow = tool.locator("svg");
+          await arrow.waitFor();
+          assert.equal(await arrow.evaluate((node) => getComputedStyle(node).opacity), "1");
+          assert.equal(await tool.getAttribute("aria-expanded"), "false");
+          await file.tap();
+          await file.press("Enter");
+          assert.equal(await touch.getByTestId("opened-files").innerText(), "2");
+          assert.equal(await tool.getAttribute("aria-expanded"), "false");
+          await tool.press("Enter");
+          assert.equal(await tool.getAttribute("aria-expanded"), "true");
+          await touch.getByText("工具输出正文").waitFor();
+
+          const diagnostics = touch.getByTestId("conversation-share-success-warning");
+          const warning = diagnostics.getByRole("button");
+          await warning.press("Enter");
+          assert.equal(await warning.getAttribute("aria-expanded"), "true");
+          await diagnostics.getByRole("listitem").waitFor();
+        } finally {
+          await touch.close();
+        }
+      },
+    );
     await runWhiteboardSliderCases({ t, page, load });
     await runAutomationComposerCases({ t, page, load });
     assert.deepEqual(errors, []);

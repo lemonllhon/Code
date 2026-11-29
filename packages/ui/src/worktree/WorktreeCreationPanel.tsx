@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import type { WorktreeAttachRequest, WorktreeCreateRequest } from "@lcode/shared";
 import { useWorktreeCreation } from "@/hooks/useWorktreeCreation.js";
 import { useProjectExecutionPolicy } from "@/hooks/useProjectExecutionPolicy.js";
@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
+import { TextSuggestions } from "@/components/ui/text-suggestions.js";
 import {
   Select,
   SelectContent,
@@ -31,7 +33,6 @@ export function WorktreeCreationPanel({
   const text = (key: string) => intl.formatMessage({ id: `worktree.flex.${key}` });
   const creation = useWorktreeCreation(workspacePath, workspaceIdentity);
   const project = useProjectExecutionPolicy(workspacePath, workspaceIdentity);
-  const listId = useId();
   const [suggestion] = useState(() => `worktree-${crypto.randomUUID().slice(0, 8)}`);
   const [kind, setKind] = useState("create");
   const [name, setName] = useState("");
@@ -52,26 +53,16 @@ export function WorktreeCreationPanel({
       : (environmentOverride ?? (project.settings ? project.policy.environmentPolicy : undefined));
   const [preview, setPreview] = useState<WorktreeCreateRequest | WorktreeAttachRequest>();
   const frozen = Boolean(creation.request);
+  const locked = frozen || Boolean(preview);
   const lines = (value: string) =>
     value
       .split(/\r?\n/)
       .map((v) => v.trim())
       .filter(Boolean);
-  const field = (
-    label: string,
-    testId: string,
-    value: string,
-    update: (value: string) => void,
-    list?: string,
-  ) => (
+  const field = (label: string, testId: string, value: string, update: (value: string) => void) => (
     <label className="block min-w-0 space-y-1 text-ui-sm">
       <span>{text(label)}</span>
-      <Input
-        data-testid={testId}
-        list={list}
-        value={value}
-        onChange={(event) => update(event.target.value)}
-      />
+      <Input data-testid={testId} value={value} onChange={(event) => update(event.target.value)} />
     </label>
   );
   if (creation.result?.status === "ready")
@@ -118,7 +109,7 @@ export function WorktreeCreationPanel({
           );
         }}
       >
-        <fieldset disabled={frozen || Boolean(preview)} className="min-w-0 space-y-3">
+        <fieldset disabled={locked} className="min-w-0 space-y-3">
           <Select value={kind} onValueChange={setKind}>
             <SelectTrigger data-testid="worktree-create-kind" aria-label={text("kind")}>
               <SelectValue />
@@ -132,14 +123,28 @@ export function WorktreeCreationPanel({
           {kind === "attach" ? (
             <>
               <p>{text("externalHint")}</p>
-              {field("externalPath", "worktree-attach-path", path, setPath, `${listId}-paths`)}
-              <datalist id={`${listId}-paths`}>
-                {creation.options?.externalWorktrees.map((tree) => (
-                  <option key={tree.path} value={tree.path}>
-                    {tree.branch}
-                  </option>
-                ))}
-              </datalist>
+              <div className="space-y-1">
+                <p>{text("externalPath")}</p>
+                <TextSuggestions
+                  label={text("externalPath")}
+                  testId="worktree-attach-path"
+                  value={path}
+                  onChange={setPath}
+                  disabled={locked}
+                  buttonLabel={text("choosePath")}
+                  searchLabel={text("searchOptions")}
+                  emptyLabel={text("emptyOptions")}
+                  groups={[
+                    {
+                      options: (creation.options?.externalWorktrees ?? []).map((tree) => ({
+                        value: tree.path,
+                        label: tree.branch,
+                        description: tree.path,
+                      })),
+                    },
+                  ]}
+                />
+              </div>
             </>
           ) : (
             <>
@@ -176,17 +181,30 @@ export function WorktreeCreationPanel({
                   </Button>
                 </p>
               ) : null}
-              {field("base", "worktree-create-base", base, setBase, `${listId}-refs`)}
-              <datalist id={`${listId}-refs`}>
-                {creation.options?.refs.map((ref) => (
-                  <option key={ref.ref} value={ref.ref}>
-                    {ref.label}
-                  </option>
-                ))}
-              </datalist>
+              <div className="space-y-1">
+                <p>{text("base")}</p>
+                <TextSuggestions
+                  label={text("base")}
+                  testId="worktree-create-base"
+                  value={base}
+                  onChange={setBase}
+                  disabled={locked}
+                  buttonLabel={text("chooseBase")}
+                  searchLabel={text("searchOptions")}
+                  emptyLabel={text("emptyOptions")}
+                  groups={[
+                    {
+                      options: (creation.options?.refs ?? []).map((ref) => ({
+                        value: ref.ref,
+                        label: ref.label,
+                        description: ref.ref !== ref.label ? ref.ref : undefined,
+                      })),
+                    },
+                  ]}
+                />
+              </div>
               {field("branch", "worktree-create-branch", branch, setBranch)}
-              <details>
-                <summary className="cursor-pointer">{text("advanced")}</summary>
+              <Disclosure label={text("advanced")}>
                 <div className="mt-2 space-y-3">
                   {field("root", "worktree-create-root", root, setRoot)}
                   <p className="break-all text-foreground-subtle">
@@ -194,7 +212,7 @@ export function WorktreeCreationPanel({
                   </p>
                   {field("directory", "worktree-create-directory", directory, setDirectory)}
                 </div>
-              </details>
+              </Disclosure>
               <label className="flex items-start gap-2">
                 <Checkbox
                   checked={copy}

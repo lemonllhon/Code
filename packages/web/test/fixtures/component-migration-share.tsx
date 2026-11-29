@@ -3,7 +3,10 @@ import { createRoot } from "react-dom/client";
 import type { ConversationShareAccessMode } from "@lcode/shared";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
+import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
+import { CodeCommentAttachmentChip } from "@/v4/composer/CodeCommentAttachmentChip.js";
 import { ConversationShareConfirmationDock } from "@/v4/ConversationShareConfirmationDock.js";
+import { ConversationShareSuccessDock } from "@/v4/ConversationShareSuccessDock.js";
 import "@lcode/ui/styles.css";
 
 // C04：分享确认 dock 的控件迁移契约。dock 只负责展示与单次事件适配，
@@ -59,10 +62,54 @@ function Fixture() {
   );
 }
 
+function ChatControlsFixture() {
+  const [removes, setRemoves] = useState(0);
+  const [opens, setOpens] = useState(0);
+  return (
+    <main className="grid min-w-0 gap-4 p-4">
+      <CodeCommentAttachmentChip
+        comments={[
+          {
+            workspacePath: "/project",
+            id: "comment",
+            sourceTitle: "app.ts",
+            startLine: 2,
+            endLine: 2,
+            selectedText: "const checked = true;",
+            comment: "评论正文",
+          },
+        ]}
+        onRemove={() => setRemoves((count) => count + 1)}
+        onRemoveAll={() => setRemoves((count) => count + 1)}
+      />
+      <output data-testid="removed-comments">{removes}</output>
+      <ToolLayout
+        toolId="chat-controls"
+        icon={null}
+        kindLabel="查阅"
+        primaryText={<button onClick={() => setOpens((count) => count + 1)}>查看文件</button>}
+        content={<p>工具输出正文</p>}
+      />
+      <output data-testid="opened-files">{opens}</output>
+      <ConversationShareSuccessDock
+        title="回归记录"
+        warnings={{ issues: [{ code: "payload_size_limit" }], issueCount: 1 }}
+        onOpen={() => undefined}
+        onCopy={() => undefined}
+        onDismiss={() => undefined}
+      />
+    </main>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <LCodeIntlProvider initialLocale="zh-CN">
     <TooltipProvider>
-      <Fixture />
+      {new URLSearchParams(location.search).has("chat-controls") ? (
+        <ChatControlsFixture />
+      ) : (
+        <Fixture />
+      )}
     </TooltipProvider>
   </LCodeIntlProvider>,
 );

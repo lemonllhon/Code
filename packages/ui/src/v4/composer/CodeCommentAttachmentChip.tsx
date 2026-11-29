@@ -47,7 +47,7 @@ export function CodeCommentAttachmentChip({
         return (
           <div
             key={getContextKey(comment)}
-            className="group/comment flex min-h-7 cursor-default gap-2 rounded-lg px-2 py-1 text-ui-base/relaxed text-foreground hover:bg-menu-hover"
+            className="flex min-h-7 cursor-default gap-2 rounded-lg px-2 py-1 text-ui-base/relaxed text-foreground hover:bg-menu-hover"
           >
             <Code2Icon className="mt-1 size-4 shrink-0 text-foreground-subtle" />
             <div className="min-w-0 flex-1">
@@ -70,8 +70,8 @@ export function CodeCommentAttachmentChip({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
-                className="mt-0.5 size-5 shrink-0 rounded-sm text-foreground-subtle opacity-0 transition-opacity hover:text-foreground group-hover/comment:opacity-100"
+                size="icon-sm"
+                className="mt-0.5 shrink-0 rounded-sm text-foreground-subtle"
                 aria-label={removeLabel}
                 title={removeLabel}
                 onClick={(event) => {

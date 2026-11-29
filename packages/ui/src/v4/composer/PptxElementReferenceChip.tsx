@@ -44,7 +44,7 @@ export function PptxElementReferenceChip({
       {references.map((reference) => (
         <div
           key={reference.id}
-          className="group/context flex min-h-7 items-start gap-1 rounded-lg px-1 py-0.5 text-ui-base/relaxed"
+          className="flex min-h-7 items-start gap-1 rounded-lg px-1 py-0.5 text-ui-base/relaxed"
         >
           {onOpen ? (
             <button
@@ -85,8 +85,8 @@ export function PptxElementReferenceChip({
             <Button
               type="button"
               variant="ghost"
-              size="icon-xs"
-              className="mt-0.5 size-5 shrink-0 rounded-sm text-foreground-subtle opacity-0 transition-opacity hover:text-foreground group-hover/context:opacity-100 focus-visible:opacity-100"
+              size="icon-sm"
+              className="mt-0.5 shrink-0 rounded-sm text-foreground-subtle"
               aria-label={removeLabel}
               title={removeLabel}
               onClick={(event) => {

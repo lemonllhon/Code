@@ -4,20 +4,32 @@ import { join } from "node:path";
 import test from "node:test";
 import { launchPromptManagementFixture } from "./prompt-management-e2e-fixture.mjs";
 
+async function choosePromptOption(page, trigger, name) {
+  await trigger.click();
+  const list = page.getByRole("listbox");
+  await list.getByRole("option", { name, exact: true }).click();
+  await list.waitFor({ state: "hidden" });
+}
+
 test(
   "prompt settings distinguish rules from model prompts and keep editor actions visible",
   {
-    timeout: 150_000,
+    timeout: 240_000,
   },
   async (t) => {
     const { page, project, combination, libraryPath, errors } = await launchPromptManagementFixture(
       t,
       { includeCombination: true },
     );
+    page.setDefaultTimeout(20_000);
     const rules = page.getByRole("tab", { name: "Project settings" });
     const prompts = page.getByRole("tab", { name: "Model prompts" });
     await rules.click();
-    await page.getByRole("combobox", { name: "Project", exact: true }).selectOption(project);
+    await choosePromptOption(
+      page,
+      page.getByRole("combobox", { name: "Project", exact: true }),
+      "project",
+    );
     assert.equal(await rules.getAttribute("aria-selected"), "true");
     assert.equal(await prompts.getAttribute("aria-selected"), "false");
     await page.getByRole("button", { name: "Rules file", exact: true }).click();
@@ -128,11 +140,23 @@ test(
       await form.getByRole("combobox", { name: "Model", exact: true }).isDisabled(),
       true,
     );
-    await form.getByRole("combobox", { name: "Provider connection" }).selectOption({
-      label: "Demo · OAuth",
-    });
-    await form.getByRole("combobox", { name: "Model", exact: true }).selectOption("demo-model");
-    await form.getByRole("combobox", { name: "Prompt version" }).selectOption("1");
+    await choosePromptOption(
+      page,
+      form.getByRole("combobox", { name: "Provider connection" }),
+      "Demo · OAuth",
+    );
+    const model = form.getByRole("combobox", { name: "Model", exact: true });
+    await model.press("Enter");
+    await page
+      .getByRole("listbox")
+      .getByRole("option", { name: "demo-model", exact: true })
+      .press("Enter");
+    await page.getByRole("listbox").waitFor({ state: "hidden" });
+    await choosePromptOption(
+      page,
+      form.getByRole("combobox", { name: "Prompt version" }),
+      "Version 1",
+    );
     const scope = form.getByRole("group", { name: "Projects", exact: true });
     const firstProject = scope.getByRole("checkbox", { name: "project", exact: true });
     const secondProject = scope.getByRole("checkbox", { name: "Project combination", exact: true });
@@ -142,10 +166,7 @@ test(
     assert.equal(await bindings.getAttribute("aria-selected"), "true");
     await versions.click();
     await bindings.click();
-    assert.equal(
-      await form.getByRole("combobox", { name: "Model", exact: true }).inputValue(),
-      "demo-model",
-    );
+    assert.equal((await model.innerText()).trim(), "demo-model");
     assert.equal(await secondProject.isChecked(), true);
     await footer.getByRole("button", { name: "Save binding" }).click();
     await page.waitForFunction(
@@ -178,10 +199,16 @@ test(
     await bindings.click();
     await page.getByRole("button", { name: "Bind model" }).click();
     const apiForm = form;
-    await apiForm.getByRole("combobox", { name: "Provider connection" }).selectOption({
-      label: "Demo · API",
-    });
-    await apiForm.getByRole("combobox", { name: "Model", exact: true }).selectOption("demo-model");
+    await choosePromptOption(
+      page,
+      apiForm.getByRole("combobox", { name: "Provider connection" }),
+      "Demo · API",
+    );
+    await choosePromptOption(
+      page,
+      apiForm.getByRole("combobox", { name: "Model", exact: true }),
+      "demo-model",
+    );
     await firstProject.setChecked(true);
     await footer.getByRole("button", { name: "Save binding" }).click();
     await page.waitForFunction(
@@ -192,25 +219,27 @@ test(
     await dialog.waitFor({ state: "hidden" });
     await rules.click();
     const fallback = page.getByRole("combobox", { name: "When the model has no binding" });
-    await fallback.selectOption({ label: "Project default · Reviews / Review" });
+    await choosePromptOption(page, fallback, "Project default · Reviews / Review");
     await page.waitForFunction(
       async () =>
         (await window.promptFixture.readPromptLibrary()).projectFallbacks[0]?.fallback.kind ===
         "prompt",
     );
-    await fallback.selectOption({ label: "No model prompt" });
+    await choosePromptOption(page, fallback, "No model prompt");
     await page.waitForFunction(
       async () => (await window.promptFixture.readPromptLibrary()).projectFallbacks.length === 0,
     );
     await prompts.click();
     await page.getByRole("button", { name: "Edit group Reviews" }).click();
-    await dialog
-      .getByRole("combobox", { name: "Group default prompt" })
-      .selectOption({ label: "Review" });
+    await choosePromptOption(
+      page,
+      dialog.getByRole("combobox", { name: "Group default prompt" }),
+      "Review",
+    );
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     await rules.click();
-    await fallback.selectOption({ label: "Group default · Reviews" });
+    await choosePromptOption(page, fallback, "Group default · Reviews");
     await page.waitForFunction(
       async () =>
         (await window.promptFixture.readPromptLibrary()).projectFallbacks[0]?.fallback.kind ===

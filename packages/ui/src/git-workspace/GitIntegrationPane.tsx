@@ -2,12 +2,14 @@ import { useState } from "react";
 import type { GitIntegrationMode } from "@lcode/shared";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
-import { Input } from "@/components/ui/input.js";
+import { TextSuggestions } from "@/components/ui/text-suggestions.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useGitIntegration } from "@/hooks/useGitIntegration.js";
 import type { GitOperationScope } from "@/hooks/useGitOperationSession.js";
 import { GitOperationResult } from "./GitOperationResult.js";
 import { GitOperationRecovery } from "./GitOperationRecovery.js";
+
+const modes: readonly GitIntegrationMode[] = ["merge", "rebase", "cherry-pick", "revert"];
 
 export function GitIntegrationPane({
   onResolveConflicts,
@@ -29,6 +31,16 @@ export function GitIntegrationPane({
     void integration.prepareAction(kind);
   };
   const active = Boolean(snapshot?.operation && !snapshot.operation.resolved);
+  const setupDisabled = !enabled || snapshot?.blocked || Boolean(snapshot?.nativeMode);
+  const branchGroups = [
+    { prefix: "refs/heads/", label: t("localBranches") },
+    { prefix: "refs/remotes/", label: t("remoteBranches") },
+  ].map(({ prefix, label }) => ({
+    label,
+    options: integration.refs
+      .filter((ref) => ref.startsWith(prefix))
+      .map((ref) => ({ value: ref, label: ref.slice(prefix.length), description: ref })),
+  }));
   return (
     <section
       className="flex h-full min-h-0 min-w-0 flex-col bg-background text-ui-sm text-foreground"
@@ -59,58 +71,54 @@ export function GitIntegrationPane({
           </p>
         </div>
         {!active ? (
-          <div className="space-y-2 border-b border-border px-3 py-2">
-            <label className="flex items-center gap-2">
-              {t("mode")}
-              <select
-                className="h-8 min-w-0 flex-1 rounded border border-input-border bg-input px-2 text-mobile-input-safe md:text-ui-sm"
+          <div className="@container/integration space-y-3 border-b border-border px-3 py-3">
+            <div className="space-y-1">
+              <span>{t("mode")}</span>
+              <div
+                role="group"
                 aria-label={t("mode")}
-                value={mode}
-                disabled={!enabled || snapshot?.blocked || Boolean(snapshot?.nativeMode)}
-                onChange={(event) => {
-                  setMode(event.target.value as GitIntegrationMode);
-                  integration.cancel();
-                }}
+                className="grid grid-cols-2 gap-0.5 rounded-lg border border-border bg-surface p-0.5 @md/integration:grid-cols-4"
               >
-                <option value="merge">Merge</option>
-                <option value="rebase">Rebase</option>
-                <option value="cherry-pick">Cherry-pick</option>
-                <option value="revert">Revert</option>
-              </select>
-            </label>
-            <label className="block space-y-1">
+                {modes.map((candidate) => (
+                  <Button
+                    key={candidate}
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-pressed={mode === candidate}
+                    disabled={setupDisabled}
+                    data-testid={`git-integration-mode-${candidate}`}
+                    className="min-h-7 min-w-0 rounded-md whitespace-normal text-ui-sm text-foreground-subtle aria-pressed:bg-selected aria-pressed:text-foreground"
+                    onClick={() => {
+                      setMode(candidate);
+                      integration.cancel();
+                    }}
+                  >
+                    {t(`mode.${candidate}`)}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1">
               <span>{t("target")}</span>
-              <Input
-                className="text-mobile-input-safe md:text-ui-sm"
-                aria-label={t("target")}
-                data-testid="git-integration-target"
+              <TextSuggestions
+                label={t("target")}
+                testId="git-integration-target"
                 value={target}
                 placeholder="refs/heads/main"
                 maxLength={1024}
-                disabled={!enabled || snapshot?.blocked || Boolean(snapshot?.nativeMode)}
-                onChange={(event) => {
-                  setTarget(event.target.value);
+                disabled={setupDisabled}
+                groups={branchGroups}
+                buttonLabel={t("chooseBranch")}
+                searchLabel={intl.formatMessage({ id: "git.branchSwitcher.searchPlaceholder" })}
+                emptyLabel={intl.formatMessage({ id: "git.branchSwitcher.empty" })}
+                className="text-mobile-input-safe md:text-ui-sm"
+                onChange={(value) => {
+                  setTarget(value);
                   integration.cancel();
                 }}
               />
-            </label>
-            <select
-              aria-label={t("chooseBranch")}
-              className="h-8 w-full min-w-0 rounded border border-input-border bg-input px-2 text-mobile-input-safe md:text-ui-sm"
-              value={integration.refs.includes(target) ? target : ""}
-              disabled={!enabled || snapshot?.blocked || Boolean(snapshot?.nativeMode)}
-              onChange={(event) => {
-                setTarget(event.target.value);
-                integration.cancel();
-              }}
-            >
-              <option value="">{t("chooseBranch")}</option>
-              {integration.refs.map((ref) => (
-                <option key={ref} value={ref}>
-                  {ref}
-                </option>
-              ))}
-            </select>
+            </div>
             <p className="text-ui-xs text-foreground-subtle">{t(`${mode}Hint`)}</p>
           </div>
         ) : (

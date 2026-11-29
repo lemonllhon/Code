@@ -19,7 +19,8 @@ export function useStartupSceneEditor(
   const [draft, setDraft] = useState<StartupSceneSettings>(
     () => getStartupScene(value) ?? getDefaultStartupScene(value.preset),
   );
-  const [image, setImage] = useState<Blob>();
+  const [media, setMedia] = useState<{ file?: File; name: string }>();
+  const image = media?.file;
   const [time, setTime] = useState(4.7),
     [busy, setBusy] = useState(false),
     [failed, setFailed] = useState(false),
@@ -68,7 +69,7 @@ export function useStartupSceneEditor(
     currentTime.current = seconds;
     setTime(seconds);
   };
-  const importImage = async (file: Blob) => {
+  const importImage = async (file: File) => {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
@@ -76,7 +77,7 @@ export function useStartupSceneEditor(
     try {
       if (!platform.validateStartupSceneMedia) throw new Error("Unsupported media validation");
       await platform.validateStartupSceneMedia(file);
-      setImage(file);
+      setMedia({ file, name: file.name });
       change({ ...draft, image: "custom" });
     } catch {
       setFailed(true);
@@ -101,7 +102,8 @@ export function useStartupSceneEditor(
       else scenes[value.preset] = scene;
       if (!(await save({ scenes, mode: "cinematic" }))) throw new Error("Save failed");
       setDraft(scene);
-      setImage(undefined);
+      // 已保存的文件交给已有资源引用管理，仅保留本次编辑会话的显示名称。
+      setMedia(!original && scene.image === "custom" && media ? { name: media.name } : undefined);
       setSaved(true);
     } catch {
       setFailed(true);
@@ -119,6 +121,7 @@ export function useStartupSceneEditor(
     busy,
     failed,
     saved,
+    imageName: media?.name,
     seek,
     importImage,
     commit,
@@ -137,12 +140,12 @@ export function useStartupSceneEditor(
       );
     },
     reset: () => {
-      setImage(undefined);
+      setMedia(undefined);
       change(getDefaultStartupScene(value.preset));
       seek(4.7);
     },
     useBuiltinImage: () => {
-      setImage(undefined);
+      setMedia(undefined);
       change({ ...draft, image: "builtin" });
     },
   };

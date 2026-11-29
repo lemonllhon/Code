@@ -20,7 +20,15 @@ for (const mobile of [false, true])
       );
       const open = async () => {
         const editor = page.getByTestId("usage-model-aliases");
-        await editor.locator("summary").click();
+        const trigger = editor.getByRole("button", {
+          name: mobile ? "Model usage aliases" : "模型统计别名",
+          exact: true,
+        });
+        assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+        assert.equal(await trigger.locator("svg").count(), 1);
+        if (mobile) await trigger.click();
+        else await trigger.press("Enter");
+        assert.equal(await trigger.getAttribute("aria-expanded"), "true");
         return editor;
       };
       let editor = await open();
@@ -67,7 +75,7 @@ test(
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${port}/test/fixtures/usage-analytics.html`);
     const editor = page.getByTestId("usage-model-aliases");
-    await editor.locator("summary").click();
+    await editor.getByRole("button", { name: "模型统计别名", exact: true }).click();
     await editor.getByTestId("usage-alias-source").fill("old-host");
     await editor.getByTestId("usage-alias-target").fill("Old family");
     await page.evaluate(() => {

@@ -2,6 +2,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { testId, TID_TOOL_SUMMARY_TRIGGER } from "@lcode/shared";
 import { cn } from "@/components/lib/utils.js";
+import { Button } from "@/components/ui/button.js";
 import { CollapsibleTrigger } from "@/components/ui/collapsible.js";
 import { QueuedSummaryContent } from "@/ToolCallBlocks/QueuedSummaryContent.js";
 
@@ -189,37 +190,34 @@ export function ToolSummaryRow(props: ToolSummaryRowProps) {
 
   if (canToggle) {
     return (
-      <CollapsibleTrigger asChild>
-        <div
-          data-testid={testId(TID_TOOL_SUMMARY_TRIGGER, toolId)}
-          role="button"
-          tabIndex={0}
-          aria-expanded={isExpanded}
-          aria-label={toggleAriaLabel}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" && event.key !== " ") {
-              return;
-            }
-
-            // 摘要内可能包含文件预览按钮，因此不能用满宽 button 包裹整行。
-            // 保留 div trigger，并在这里补齐 Enter/Space 的展开能力。
-            event.preventDefault();
-            event.currentTarget.click();
-          }}
-          className="group/tool-summary inline-flex max-w-full cursor-pointer items-center gap-2 self-start text-left text-ui-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-          title={title}
-        >
+      <div
+        className="relative inline-flex max-w-full min-w-0 items-center gap-1 self-start rounded-lg text-start text-ui-base hover:bg-hover"
+        title={title}
+      >
+        {/* 摘要文字继续响应整行点击。文件预览和状态提示放在独立层，保留自己的焦点与事件。 */}
+        <div className="pointer-events-none relative z-10 inline-flex max-w-full min-w-0 items-center gap-2 [&_:is(a,button,[role=button],[data-slot=tooltip-trigger])]:pointer-events-auto">
           {sharedContent}
-          <ChevronRightIcon
-            aria-hidden
-            className={cn(
-              "size-4 text-foreground-subtlest opacity-0 transition-transform transition-opacity duration-200 ease-out will-change-transform group-hover/tool-summary:opacity-100 shrink-0",
-              isExpanded ? "rotate-90 opacity-100" : "rotate-0",
-              forceOpen && "opacity-100",
-            )}
-          />
         </div>
-      </CollapsibleTrigger>
+        <CollapsibleTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            data-testid={testId(TID_TOOL_SUMMARY_TRIGGER, toolId)}
+            aria-label={toggleAriaLabel}
+            disabled={forceOpen}
+            className="rounded-lg text-foreground-subtle after:absolute after:inset-0 after:rounded-lg hover:bg-transparent focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-input-border-focused aria-expanded:bg-transparent aria-expanded:text-foreground disabled:opacity-70"
+          >
+            <ChevronRightIcon
+              aria-hidden
+              className={cn(
+                "size-3.5 transition-transform rtl:-scale-x-100 motion-reduce:transition-none",
+                isExpanded && "rotate-90",
+              )}
+            />
+          </Button>
+        </CollapsibleTrigger>
+      </div>
     );
   }
 

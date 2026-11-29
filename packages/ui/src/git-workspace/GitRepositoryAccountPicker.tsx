@@ -2,6 +2,7 @@ import type { useGitManagement } from "@/hooks/useGitManagement.js";
 import type { useGitRepositoryAcquisition } from "@/hooks/useGitRepositoryAcquisition.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { OptionSelect } from "@/components/ui/option-select.js";
 import { useEffect, useRef } from "react";
 
 export function GitRepositoryAccountPicker({
@@ -59,16 +60,16 @@ export function GitRepositoryAccountPicker({
     ) ?? [];
   return (
     <div className="space-y-2">
-      <label className="block space-y-2 text-ui-base">
+      <div className="space-y-2 text-ui-base">
         <span>{t("repositoryAccount")}</span>
-        <select
-          aria-label={t("repositoryAccount")}
-          data-testid="git-repository-account"
+        <OptionSelect
+          label={t("repositoryAccount")}
+          testId="git-repository-account"
           value={reference}
           disabled={disabled || management.pending || management.detecting}
-          className="h-9 w-full min-w-0 rounded-md border border-input-border bg-input px-2 text-ui-base"
-          onChange={(e) => {
-            const value = e.target.value;
+          size="lg"
+          className="w-full"
+          onChange={(value) => {
             const epoch = ++selectionEpoch.current;
             if (value.startsWith("detected:"))
               void management.selectDetected(value.slice(9)).then((reference) => {
@@ -76,31 +77,26 @@ export function GitRepositoryAccountPicker({
               });
             else git.setAuthentication(value ? JSON.parse(value) : undefined);
           }}
-        >
-          <option value="">{t("system")}</option>
-          {accounts.map((account) => (
-            <option
-              key={account.id}
-              value={JSON.stringify({ id: account.id, revision: account.revision })}
-            >
-              {account.name} · {account.username}
-            </option>
-          ))}
-          {detected.map((account) => (
-            <option key={account.candidateId} value={`detected:${account.candidateId}`}>
-              {account.name} · {account.username} ({t("detectedDirect")})
-            </option>
-          ))}
-          {reference &&
-          !accounts.some(
-            (a) => JSON.stringify({ id: a.id, revision: a.revision }) === reference,
-          ) ? (
-            <option value={reference} disabled>
-              {t("accountUnavailable")}
-            </option>
-          ) : null}
-        </select>
-      </label>
+          options={[
+            { value: "", label: t("system") },
+            ...accounts.map((account) => ({
+              value: JSON.stringify({ id: account.id, revision: account.revision }),
+              label: `${account.name} · ${account.username}`,
+            })),
+            ...detected.map((account) => ({
+              value: `detected:${account.candidateId}`,
+              label: `${account.name} · ${account.username} (${t("detectedDirect")})`,
+            })),
+            ...(reference &&
+            !accounts.some(
+              (account) =>
+                JSON.stringify({ id: account.id, revision: account.revision }) === reference,
+            )
+              ? [{ value: reference, label: t("accountUnavailable"), disabled: true }]
+              : []),
+          ]}
+        />
+      </div>
       <p className="text-ui-sm text-foreground-subtle">{t("repositoryAccountHint")}</p>
       {management.error ? (
         <p role="alert" className="text-ui-sm text-destructive">

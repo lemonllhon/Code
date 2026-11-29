@@ -33,6 +33,27 @@ function Fixture() {
     </main>
   );
 }
+
+function ErrorFixture() {
+  const [failed, setFailed] = useState(true);
+  return (
+    <ScopedErrorBoundary scope="fixture-fallback" variant="inline" onReset={() => setFailed(false)}>
+      {failed ? <BrokenPanel /> : <p>Panel recovered</p>}
+    </ScopedErrorBoundary>
+  );
+}
+
+function BrokenPanel(): never {
+  throw new Error("Temporary panel error");
+}
+
+const scenario = new URLSearchParams(location.search);
 createRoot(document.getElementById("root")!).render(
-  new URLSearchParams(location.search).has("rows") ? <SidebarAnimationRows /> : <Fixture />,
+  scenario.has("error") ? (
+    <ErrorFixture />
+  ) : scenario.has("rows") ? (
+    <SidebarAnimationRows />
+  ) : (
+    <Fixture />
+  ),
 );

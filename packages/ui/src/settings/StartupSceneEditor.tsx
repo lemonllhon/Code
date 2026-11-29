@@ -7,6 +7,8 @@ import {
 } from "@lcode/shared/startup-animation";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
+import { Slider } from "@/components/controls/Slider.js";
+import { StartupSceneColorField, StartupSceneMediaPicker } from "./StartupSceneEditorControls.js";
 import { Card, CardContent } from "@/components/ui/card.js";
 import {
   Select,
@@ -18,7 +20,7 @@ import {
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useStartupSceneEditor } from "@/hooks/useStartupSceneEditor.js";
 
-// 控件随 UI 字号自然增高，颜色输入与原生文件框也使用同一基线高度。
+// 控件随 UI 字号自然增高，颜色、媒体与数值字段共享同一基线高度。
 const controlSize = {
   "--startup-control-height": "max(2.25rem, calc(var(--ui-font-size) * 1.625 + 0.375rem))",
 } as CSSProperties;
@@ -124,15 +126,15 @@ export function StartupSceneEditor({
             {editor.time.toFixed(1)} / {editor.duration.toFixed(1)}s
           </span>
         </div>
-        <input
-          type="range"
+        <Slider
           aria-label={text("timeline")}
           min={0}
           max={editor.duration}
           step={0.01}
           value={Math.min(editor.time, editor.duration)}
-          onChange={(event) => editor.seek(Number(event.currentTarget.value))}
-          className="w-full accent-primary"
+          onChange={editor.seek}
+          style={{ width: "100%" }}
+          classNames={{ track: "startup-scene-timeline-track" }}
         />
         <StartupSubtitlePicker
           subtitles={draft.subtitles}
@@ -263,16 +265,12 @@ export function StartupSceneEditor({
             />
           </label>
           {(["accent", "background"] as const).map((key) => (
-            <label key={key} className="flex min-w-0 flex-col gap-1 text-ui-caption">
-              {text(key)}
-              <Input
-                aria-label={text(key)}
-                type="color"
-                value={draft[key]}
-                onChange={(event) => change({ ...draft, [key]: event.target.value })}
-                className="h-[var(--startup-control-height)] p-1"
-              />
-            </label>
+            <StartupSceneColorField
+              key={key}
+              label={text(key)}
+              value={draft[key]}
+              onChange={(value) => change({ ...draft, [key]: value })}
+            />
           ))}
           <div className="flex min-w-0 flex-col gap-1 text-ui-caption">
             {text("easing")}
@@ -335,21 +333,14 @@ export function StartupSceneEditor({
           ))}
         </fieldset>
         <div className="flex flex-wrap items-end gap-2" data-testid="startup-scene-media-controls">
-          <label className="flex min-w-0 basis-full flex-col gap-1 text-ui-caption sm:basis-64 sm:flex-1">
-            {text("image")}
-            <Input
-              aria-label={text("image")}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/avif,video/mp4,video/webm"
-              disabled={editor.busy}
-              className="file:h-auto file:min-h-6"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) void editor.importImage(file);
-              }}
-            />
-          </label>
+          <StartupSceneMediaPicker
+            label={text("image")}
+            name={
+              editor.imageName ?? text(draft.image === "custom" ? "customMedia" : "builtInMedia")
+            }
+            disabled={editor.busy}
+            onChoose={(file) => void editor.importImage(file)}
+          />
           {/* 按输入控件底边对齐；换行时整组操作保持间距和顺序。 */}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={editor.useBuiltinImage}>

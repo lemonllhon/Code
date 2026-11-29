@@ -15,15 +15,17 @@ test("远端候选遵循 Fetch/Push 共用用户名提示", { timeout: 90000 }, 
     .click();
   const select = page.getByTestId("git-remote-authentication").getByRole("combobox").first();
   await page.waitForFunction(
-    () => !document.querySelector('[data-testid="git-remote-authentication"] select')?.disabled,
+    () =>
+      document.querySelector('[data-testid="git-remote-authentication"] [role="combobox"]')
+        ?.disabled === false,
   );
-  assert.equal(await select.locator('option[value="detected:gcm-alice"]').count(), 0);
-  assert.equal(await select.locator('option[value="detected:gcm-bob"]').count(), 1);
-  await select.selectOption("detected:gcm-bob");
+  await select.click();
+  assert.equal(await page.getByRole("option", { name: /alice/ }).count(), 0);
+  await page.getByRole("option", { name: /bob.*本机检测/ }).click();
   await page.waitForFunction(() =>
     document
-      .querySelector('[data-testid="git-remote-authentication"] select')
-      ?.value.startsWith("saved:"),
+      .querySelector('[data-testid="git-remote-authentication"] [role="combobox"]')
+      ?.dataset.value.startsWith("saved:"),
   );
 });
 
@@ -43,13 +45,15 @@ test("项目向导可直接选用检测账号，无须先打开设置导入", { 
     .fill("https://github.com/fixture/repo.git");
   await page.getByRole("textbox", { name: "新目录名称", exact: true }).fill("selected");
   const select = page.getByTestId("git-repository-account");
-  await select.locator('option[value="detected:gcm-bob"]').waitFor({ state: "attached" });
-  await select.selectOption("detected:gcm-bob");
+  await select.click();
+  await page.getByRole("option", { name: /bob.*本机检测/ }).click();
   await page.waitForFunction(() =>
     globalThis.__gitWorkspace.management.snapshot().accounts.some((a) => a.username === "bob"),
   );
   await page.waitForFunction(() =>
-    document.querySelector('[data-testid="git-repository-account"]')?.value.includes('"id"'),
+    document
+      .querySelector('[data-testid="git-repository-account"]')
+      ?.dataset.value.includes('"id"'),
   );
   await page.getByTestId("git-repository-next").click();
   await page.getByTestId("git-import-confirm").click();
@@ -72,25 +76,19 @@ test("远端账号直接选用、按 URL 保存和迟到响应隔离", { timeout
   page.on("pageerror", (error) => errors.push(error.message));
   const base = `http://127.0.0.1:${port}/test/fixtures/git-workspace.html?authentication`;
   await page.goto(base);
-  const select = page
-    .getByRole("combobox")
-    .filter({ has: page.locator('option[value="detected:gcm-bob"]') })
-    .first();
-  await select.selectOption("detected:gcm-bob");
+  const controls = page.getByTestId("git-remote-authentication").getByRole("combobox");
+  await controls.first().click();
+  await page.getByRole("option", { name: /bob.*本机检测/ }).click();
   await page.waitForFunction(() =>
     globalThis.__gitWorkspace.management.snapshot().accounts.some((a) => a.username === "bob"),
   );
   await page.waitForFunction(() =>
     document
-      .querySelector('[data-testid="git-remote-authentication"] select')
-      ?.value.startsWith("saved:"),
+      .querySelector('[data-testid="git-remote-authentication"] [role="combobox"]')
+      ?.dataset.value.startsWith("saved:"),
   );
-  const saved = await page
-    .locator('[data-testid="git-remote-authentication"] select')
-    .first()
-    .inputValue();
-  const controls = page.locator('[data-testid="git-remote-authentication"] select');
-  assert.equal(await controls.nth(1).inputValue(), "");
+  const saved = await controls.first().getAttribute("data-value");
+  assert.equal(await controls.nth(1).getAttribute("data-value"), "");
   const authSection = page.getByTestId("git-remote-authentication");
   const beforeRefresh = await authSection.boundingBox();
   const beforeCount = await controls.count();
@@ -113,18 +111,21 @@ test("远端账号直接选用、按 URL 保存和迟到响应隔离", { timeout
   await page.evaluate(() => globalThis.__gitWorkspace.management.releaseAuthentication());
   await page.waitForFunction(
     () =>
-      document.querySelector('[data-testid="git-remote-authentication"] select')?.disabled ===
-      false,
+      document.querySelector('[data-testid="git-remote-authentication"] [role="combobox"]')
+        ?.disabled === false,
   );
   await page.evaluate(() => globalThis.__gitWorkspace.authenticationPath("/fixture/repo-B"));
   await page.waitForFunction(
-    () => document.querySelector('[data-testid="git-remote-authentication"] select')?.value === "",
+    () =>
+      document.querySelector('[data-testid="git-remote-authentication"] [role="combobox"]')?.dataset
+        .value === "",
   );
-  await controls.first().selectOption({ label: "bob · github.com · bob" });
+  await controls.first().click();
+  await page.getByRole("option", { name: "bob · github.com · bob", exact: true }).click();
   await page.waitForFunction(() =>
     document
-      .querySelector('[data-testid="git-remote-authentication"] select')
-      ?.value.startsWith("saved:"),
+      .querySelector('[data-testid="git-remote-authentication"] [role="combobox"]')
+      ?.dataset.value.startsWith("saved:"),
   );
   await page.evaluate(() => {
     globalThis.__gitWorkspace.management.holdNextAuthentication();
@@ -139,16 +140,18 @@ test("远端账号直接选用、按 URL 保存和迟到响应隔离", { timeout
   await page.evaluate(() => globalThis.__gitWorkspace.authenticationPath("/fixture/repo-C"));
   await page.waitForFunction(
     () =>
-      document.querySelector('[data-testid="git-remote-authentication"] select')?.value === "" &&
-      !document.querySelector('[data-testid="git-remote-authentication"] select')?.disabled,
+      document.querySelector('[data-testid="git-remote-authentication"] [role="combobox"]')?.dataset
+        .value === "" &&
+      !document.querySelector('[data-testid="git-remote-authentication"] [role="combobox"]')
+        ?.disabled,
   );
   await page.evaluate(() => globalThis.__gitWorkspace.management.releaseAuthentication());
-  assert.equal(await controls.first().inputValue(), "");
+  assert.equal(await controls.first().getAttribute("data-value"), "");
   await page.evaluate(() => globalThis.__gitWorkspace.authenticationPath("/fixture/repo"));
   await page.waitForFunction(
     (expected) =>
-      document.querySelector('[data-testid="git-remote-authentication"] select')?.value ===
-      expected,
+      document.querySelector('[data-testid="git-remote-authentication"] [role="combobox"]')?.dataset
+        .value === expected,
     saved,
   );
   assert.equal(errors.length, 0);

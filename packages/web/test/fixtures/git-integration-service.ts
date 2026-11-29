@@ -76,7 +76,7 @@ export function integrationService(host: string, external = false, unknown = fal
           { name: "main", head, upstream: null },
           { name: "topic", head: target, upstream: null },
         ],
-        remoteBranches: [],
+        remoteBranches: [{ remote: "origin", branch: "release" }],
       };
     },
     getIntegrationSnapshot: async (params: any) => {

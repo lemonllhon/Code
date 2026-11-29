@@ -43,7 +43,8 @@ export async function runGitHistoryCases(t, { page, url }) {
       await page.getByTestId("git-history-filter").click();
       await select();
       assert.match(await page.getByTestId("git-history-message").innerText(), /完整中文/);
-      await page.getByRole("combobox", { name: "对比父提交" }).selectOption("2");
+      await page.getByRole("combobox", { name: "对比父提交" }).click();
+      await page.getByRole("option", { name: /^2 ·/ }).click();
       await page.getByTestId("git-history-file").first().click();
       await page.getByTestId("git-history-diff").locator("diffs-container").waitFor();
       await page.waitForFunction(() =>

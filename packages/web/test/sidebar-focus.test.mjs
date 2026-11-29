@@ -3,6 +3,26 @@ import test from "node:test";
 import { mkdir } from "node:fs/promises";
 import { startWorkflowProgressBrowser } from "./workflow-execution-progress-browser.mjs";
 
+test(
+  "scoped error presents technical details with a separate recovery action",
+  { timeout: 90_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage({ viewport: { width: 320, height: 400 }, locale: "en-US" });
+    await page.goto(`http://127.0.0.1:${port}/test/fixtures/sidebar-animation.html?error`, {
+      waitUntil: "commit",
+    });
+    const notice = page.getByRole("alert").filter({ hasText: "Temporary panel error" });
+    await notice.waitFor({ timeout: 45_000 });
+    const details = notice.getByRole("button", { name: "View component stack" });
+    assert.equal(await details.getAttribute("aria-expanded"), "false");
+    await details.press("Enter");
+    await notice.locator("pre").filter({ hasText: "BrokenPanel" }).waitFor();
+    await notice.getByRole("button", { name: "Try this section again" }).click();
+    await page.getByText("Panel recovered", { exact: true }).waitFor();
+  },
+);
+
 async function focus(page, label, touch = false) {
   for (const menu of await page.locator('[data-slot="context-menu-content"]').all())
     await menu.waitFor({ state: "hidden" });
@@ -137,8 +157,10 @@ test(
     assert.equal(await page.getByTestId("sidebar-worktrees-section").count(), 0);
     assert.equal(await page.getByRole("button", { name: "置顶", exact: true }).count(), 0);
     await focus(page, "工作树", true);
-    await page.getByText("暂无内容", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "显示全部", exact: true }).tap();
+    await page.getByRole("status").filter({ hasText: "暂无内容" }).waitFor();
+    const showAll = page.getByRole("button", { name: "显示全部", exact: true });
+    assert.equal(await showAll.isVisible(), true);
+    await showAll.tap();
     await page.getByText("网站项目", { exact: true }).waitFor();
     await focus(page, "项目", true);
     await page.reload();

@@ -6,6 +6,7 @@ import {
   CodeBlockHeader,
   CodeBlockCopyButton,
 } from "@/components/ai-elements/code-block.js";
+import { Disclosure } from "@/components/ui/disclosure.js";
 import { useNowTicker } from "@/components/workflow-graph/use-now-ticker.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { ToolSnapshotFieldNotice } from "@/ToolCallBlocks/ToolSnapshotFieldNotice.js";
@@ -211,12 +212,15 @@ function SnippetBody({
         </section>
       ) : null}
       {codeBlock ? (
-        <details className="space-y-2" data-testid="snippet-code">
-          <summary className="cursor-pointer text-ui-sm text-foreground-subtlest">
-            {codeLabel}
-          </summary>
-          <div className="max-h-64 overflow-auto">{codeBlock}</div>
-        </details>
+        <Disclosure
+          className="rounded-lg border border-border"
+          data-testid="snippet-code"
+          label={codeLabel}
+        >
+          <div className="max-h-64 overflow-auto overscroll-contain border-t border-border">
+            {codeBlock}
+          </div>
+        </Disclosure>
       ) : null}
       {display?.truncated ? (
         <p className="text-ui-xs text-foreground-subtle">
