@@ -1053,7 +1053,10 @@ test("does not downgrade a broken tree without an actionable screenshot mapping"
   fixture.module.screenshot = async () => {
     throw namedError("PermissionDeniedError", "screen access denied");
   };
-  await expectCode(observe(producer, "session-a", { include_screenshot: true }), "PERMISSION_DENIED");
+  await expectCode(
+    observe(producer, "session-a", { include_screenshot: true }),
+    "PERMISSION_DENIED",
+  );
 });
 
 test("returns null instead of fabricating a window id and refuses unverifiable handles", async () => {
