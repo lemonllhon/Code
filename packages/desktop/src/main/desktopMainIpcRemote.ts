@@ -9,6 +9,7 @@ import {
   formatZodError,
   normalizeUnknownError,
   InternalChannels,
+  isSystemBrowserUrl,
   remoteControlConfigSetRequestSchema,
   remoteDeviceRevokeRequestSchema,
   remotePairingDecideRequestSchema,
@@ -46,15 +47,6 @@ import {
   type RemoteConnectionStats,
 } from "./desktopRemoteUsageArmsTelemetry.js";
 import { openPathInDefaultApp } from "./desktopMainIpcHelpers.js";
-
-function isAllowedExternalOpenUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:" || url.protocol === "file:";
-  } catch {
-    return false;
-  }
-}
 
 interface OpenExternalRequest {
   sourceUrl?: string;
@@ -224,7 +216,7 @@ export function registerRemoteIpcHandlers(options: {
       return;
     }
     const { url } = request;
-    if (!isAllowedExternalOpenUrl(url)) {
+    if (!isSystemBrowserUrl(url)) {
       options.logger.warn("[open-external] blocked unsupported url", url);
       return;
     }

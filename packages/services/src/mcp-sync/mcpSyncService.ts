@@ -1,8 +1,8 @@
 /* eslint-disable max-lines -- MCP 同步服务集中维护用户目录读写、远端导入和 filesystem 路径改写，拆分会增加远端配置同步回归面。 */
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readConfigDocument, updateConfigDocument } from "../remote-sync/configDocument.js";
 import { homedir } from "node:os";
-import { basename, dirname, join, posix, win32 } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import type {
   LoadCliMcpFromUserDirectoryRequest,
   LoadCliMcpFromUserDirectoryResult,
@@ -63,7 +63,6 @@ const ENABLED_KEY = "enabled";
 // 一直是 enabled，导致同一条 server 出现两套口径、停用后仍被 agent 拉起。
 // 现在读写逻辑一律只认 enabled，这里只保留一次性迁移；存量配置清空后整块删除。
 const LEGACY_ENABLE_KEY = "enable";
-const SECRET_CONFIG_FILE_MODE = 0o600;
 const DIRECTORY_MCP_DESCRIPTORS: readonly DirectoryMcpDescriptor[] = [
   LCODE_MCP_DESCRIPTOR,
   AGENTS_MCP_DESCRIPTOR,
@@ -249,25 +248,16 @@ async function saveMcpToUserDirectory(payload: SaveCliMcpToUserDirectoryRequest)
   }
 
   const scope: Exclude<McpScope, "common"> = payload.projectPath ? "workspace" : "user";
-  const existingServers = await readDirectoryServersFromFile(
-    LCODE_MCP_DESCRIPTOR,
-    scope,
-    payload.projectPath,
-  );
-  const nextServers = Object.fromEntries(
-    existingServers.map((server) => [server.name, server.config as Record<string, unknown>]),
-  );
-
-  if (payload.action === "upsert") {
-    if (!payload.config) {
-      throw new Error("Missing MCP config for upsert action");
-    }
-    nextServers[payload.name] = payload.config as Record<string, unknown>;
-  } else {
-    delete nextServers[payload.name];
-  }
-
-  await writeLCodeServersToFile(scope, nextServers, payload.projectPath);
+  const path = buildDirectoryConfigPath(LCODE_MCP_DESCRIPTOR, scope, payload.projectPath);
+  await updateConfigDocument(path, (current) => {
+    const key = LCODE_MCP_DESCRIPTOR.configKeyName;
+    const servers = { ...migrateLegacyEnableFlag(readServerMapFromJson(current, key)).servers };
+    if (payload.action === "upsert") {
+      if (!payload.config) throw new Error("Missing MCP config for upsert action");
+      servers[payload.name] = payload.config as Record<string, unknown>;
+    } else delete servers[payload.name];
+    return writeServerMapToJson(current, key, servers);
+  });
 }
 
 function sortMcpRecords(records: UserMcpRecord[]): UserMcpRecord[] {
@@ -295,10 +285,7 @@ async function readDirectoryServersFromFile(
   workspacePath?: string,
 ): Promise<NativeMcpServerRecord[]> {
   const filePath = buildDirectoryConfigPath(descriptor, scope, workspacePath);
-  const parsed = await readJsonObject(filePath);
-  if (!parsed) {
-    return [];
-  }
+  const parsed = await readConfigDocument(filePath);
   const serverMap = await readServerMapWithLegacyMigration(
     filePath,
     parsed,
@@ -318,25 +305,6 @@ async function readDirectoryServersFromFile(
       filePath,
     },
   }));
-}
-
-async function writeLCodeServersToFile(
-  scope: Exclude<McpScope, "common">,
-  servers: Record<string, Record<string, unknown>>,
-  workspacePath?: string,
-): Promise<void> {
-  const filePath = buildDirectoryConfigPath(LCODE_MCP_DESCRIPTOR, scope, workspacePath);
-  const current = (await readJsonObject(filePath)) ?? {};
-  const next = writeServerMapToJson(current, LCODE_MCP_DESCRIPTOR.configKeyName, servers);
-  await writeTextAtomic(filePath, `${JSON.stringify(next, null, 2)}\n`);
-}
-
-async function readUserCliConfig(): Promise<Record<string, unknown>> {
-  return (await readJsonObject(getUserLcodeMcpConfigPath())) ?? {};
-}
-
-async function writeUserCliConfig(config: Record<string, unknown>): Promise<void> {
-  await writeTextAtomic(getUserLcodeMcpConfigPath(), `${JSON.stringify(config, null, 2)}\n`);
 }
 
 function removeLegacyMcpEnabledOverride(
@@ -376,11 +344,10 @@ async function cleanupLegacyMcpEnabledOverride(
   location: SettingsDirectoryLocation,
   name: string,
 ): Promise<void> {
-  const userConfig = await readUserCliConfig();
-  const result = removeLegacyMcpEnabledOverride(userConfig, location, name);
-  if (result.changed) {
-    await writeUserCliConfig(result.config);
-  }
+  await updateConfigDocument(getUserLcodeMcpConfigPath(), (current) => {
+    const result = removeLegacyMcpEnabledOverride(current, location, name);
+    return result.changed ? result.config : undefined;
+  });
 }
 
 async function writeServerEnabledToFile(
@@ -392,34 +359,35 @@ async function writeServerEnabledToFile(
   const scope: Exclude<McpScope, "common"> = location.scope === "project" ? "workspace" : "user";
   const workspacePath = scope === "workspace" ? location.projectPath : undefined;
   const filePath = buildDirectoryConfigPath(descriptor, scope, workspacePath);
-  const current = (await readJsonObject(filePath)) ?? {};
-  const serverMap = readServerMapFromJson(current, descriptor.configKeyName);
-  const currentServer = serverMap[name];
-  if (!isRecord(currentServer)) {
-    return;
-  }
-  // MCP 自身已有 mcp.servers/mcpServers 结构；禁用状态写在 server 配置对象内，
-  // 避免把目录路径写到 mcp 顶层后和真实 MCP 配置混在一起。
-  const nextServerMap = {
-    ...serverMap,
-    [name]: setServerEnabled(currentServer as McpServerConfig, enabled) as Record<string, unknown>,
-  };
-  let next = writeServerMapToJson(current, descriptor.configKeyName, nextServerMap);
-  const legacyCleanup = removeLegacyMcpEnabledOverride(next, location, name);
-  if (legacyCleanup.changed) {
-    next = legacyCleanup.config;
-  }
-  await writeTextAtomic(filePath, `${JSON.stringify(next, null, 2)}\n`);
+  await updateConfigDocument(filePath, (current) => {
+    const serverMap = readServerMapFromJson(current, descriptor.configKeyName);
+    const currentServer = serverMap[name];
+    if (!isRecord(currentServer)) {
+      return;
+    }
+    // MCP 自身已有 mcp.servers/mcpServers 结构；禁用状态写在 server 配置对象内，
+    // 避免把目录路径写到 mcp 顶层后和真实 MCP 配置混在一起。
+    const nextServerMap = {
+      ...serverMap,
+      [name]: setServerEnabled(currentServer as McpServerConfig, enabled) as Record<
+        string,
+        unknown
+      >,
+    };
+    let next = writeServerMapToJson(current, descriptor.configKeyName, nextServerMap);
+    const legacyCleanup = removeLegacyMcpEnabledOverride(next, location, name);
+    if (legacyCleanup.changed) {
+      next = legacyCleanup.config;
+    }
+    return next;
+  });
 }
 
 async function readUserMcpRecordsFromFile(
   descriptor: DirectoryMcpDescriptor,
 ): Promise<UserMcpRecord[]> {
   const filePath = buildUserConfigPath(descriptor);
-  const parsed = await readJsonObject(filePath);
-  if (!parsed) {
-    return [];
-  }
+  const parsed = await readConfigDocument(filePath);
   const serverMap = await readServerMapWithLegacyMigration(
     filePath,
     parsed,
@@ -509,8 +477,15 @@ async function readServerMapWithLegacyMigration(
   }
 
   try {
-    const next = writeServerMapToJson(parsed, configKeyName, migration.servers);
-    await writeTextAtomic(filePath, `${JSON.stringify(next, null, 2)}\n`);
+    let currentServers = migration.servers;
+    await updateConfigDocument(filePath, (current) => {
+      const latest = migrateLegacyEnableFlag(readServerMapFromJson(current, configKeyName));
+      currentServers = latest.servers;
+      return latest.changed
+        ? writeServerMapToJson(current, configKeyName, latest.servers)
+        : undefined;
+    });
+    return currentServers;
   } catch (error) {
     console.warn("[mcp-sync] legacy enable migration failed:", filePath, formatErrorMessage(error));
   }
@@ -563,68 +538,69 @@ async function importMcpServers(params: {
   remoteWorkspacePath?: string;
 }): Promise<McpSyncImportResult> {
   const targetPath = getUserLcodeMcpConfigPath();
-  const current = (await readJsonObject(targetPath)) ?? {};
-  const targetServers = readServerMapFromJson(current, LCODE_MCP_DESCRIPTOR.configKeyName);
-  const existingByName = await collectEffectiveUserMcpRecordByName();
   const results: McpSyncImportResult["results"] = [];
-  let changed = false;
-
-  for (const server of params.servers) {
-    const nameKey = normalizeMcpNameKey(server.name);
-    const existingTarget = targetServers[server.name];
-    if (existingTarget) {
-      results.push({ name: server.name, status: "skipped", path: targetPath });
-      continue;
-    }
-
-    const existing = existingByName.get(nameKey);
-    if (existing) {
-      results.push({
-        name: server.name,
-        status: "skipped",
-        path: existing.path,
-      });
-      continue;
-    }
-
-    try {
-      const rewrittenConfig = rewriteFilesystemMcpConfig(
-        server.name,
-        setServerEnabled(cloneMcpConfig(server.config), server.enabled),
-        {
-          localHomeDir: params.localHomeDir,
-          localWorkspacePath: params.localWorkspacePath,
-          remoteHomeDir: resolveUserHomeDir(),
-          remoteWorkspacePath: params.remoteWorkspacePath,
-        },
-      );
-      targetServers[server.name] = rewrittenConfig as Record<string, unknown>;
-      existingByName.set(nameKey, {
-        name: server.name,
-        config: rewrittenConfig,
-        enabled: server.enabled,
-        source: "zcode",
-        path: targetPath,
-      });
-      results.push({ name: server.name, status: "synced", path: targetPath });
-      changed = true;
-    } catch (error) {
-      results.push({
-        name: server.name,
-        status: "failed",
-        path: targetPath,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
-  if (changed) {
-    await writeTextAtomic(
-      targetPath,
-      `${JSON.stringify(writeServerMapToJson(current, LCODE_MCP_DESCRIPTOR.configKeyName, targetServers), null, 2)}\n`,
+  await updateConfigDocument(targetPath, async (current) => {
+    const migrated = migrateLegacyEnableFlag(
+      readServerMapFromJson(current, LCODE_MCP_DESCRIPTOR.configKeyName),
     );
-  }
+    const targetServers = { ...migrated.servers };
+    const existingByName = new Map<string, string>(
+      Object.keys(targetServers).map((name) => [normalizeMcpNameKey(name), targetPath]),
+    );
+    if (existingByName.size === 0) {
+      for (const item of await readUserMcpRecordsFromFile(AGENTS_MCP_DESCRIPTOR)) {
+        existingByName.set(normalizeMcpNameKey(item.name), item.path);
+      }
+    }
+    let changed = migrated.changed;
 
+    for (const server of params.servers) {
+      const nameKey = normalizeMcpNameKey(server.name);
+      const existingTarget = targetServers[server.name];
+      if (existingTarget) {
+        results.push({ name: server.name, status: "skipped", path: targetPath });
+        continue;
+      }
+
+      const existing = existingByName.get(nameKey);
+      if (existing) {
+        results.push({
+          name: server.name,
+          status: "skipped",
+          path: existing,
+        });
+        continue;
+      }
+
+      try {
+        const rewrittenConfig = rewriteFilesystemMcpConfig(
+          server.name,
+          setServerEnabled(cloneMcpConfig(server.config), server.enabled),
+          {
+            localHomeDir: params.localHomeDir,
+            localWorkspacePath: params.localWorkspacePath,
+            remoteHomeDir: resolveUserHomeDir(),
+            remoteWorkspacePath: params.remoteWorkspacePath,
+          },
+        );
+        targetServers[server.name] = rewrittenConfig as Record<string, unknown>;
+        existingByName.set(nameKey, targetPath);
+        results.push({ name: server.name, status: "synced", path: targetPath });
+        changed = true;
+      } catch (error) {
+        results.push({
+          name: server.name,
+          status: "failed",
+          path: targetPath,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    return changed
+      ? writeServerMapToJson(current, LCODE_MCP_DESCRIPTOR.configKeyName, targetServers)
+      : undefined;
+  });
   return { results };
 }
 
@@ -772,55 +748,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-async function readJsonObject(filePath: string): Promise<Record<string, unknown> | null> {
-  let raw: string;
-  try {
-    raw = await readFile(filePath, "utf-8");
-  } catch (error) {
-    if (isErrnoException(error) && error.code === "ENOENT") {
-      return null;
-    }
-    throw new Error(`无法读取 MCP 配置文件 ${filePath}: ${formatErrorMessage(error)}`);
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw) as unknown;
-  } catch (error) {
-    // 远端 MCP 导入必须先确认现有 config.json 可读可合并；
-    // JSON 损坏时如果当作空对象继续写，会静默覆盖 provider、MCP 和 secret 配置。
-    throw new Error(`无法解析 MCP 配置文件 ${filePath}: ${formatErrorMessage(error)}`);
-  }
-  if (!isRecord(parsed)) {
-    throw new Error(`MCP 配置文件 ${filePath} 必须是 JSON 对象`);
-  }
-  return parsed;
-}
-
-function isErrnoException(error: unknown): error is NodeJS.ErrnoException {
-  return error instanceof Error && "code" in error;
-}
-
 function formatErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-async function writeTextAtomic(filePath: string, content: string): Promise<void> {
-  await mkdir(dirname(filePath), { recursive: true });
-  const tempPath = join(
-    dirname(filePath),
-    `${basename(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`,
-  );
-  try {
-    // 远端 MCP 配置会持久化 env/header/token 等 secret；
-    // 临时文件权限不能依赖远端 umask，否则 rename 后 config.json 可能被同组或其他用户读取。
-    await writeFile(tempPath, content, {
-      encoding: "utf-8",
-      mode: SECRET_CONFIG_FILE_MODE,
-    });
-    await rename(tempPath, filePath);
-  } catch (error) {
-    await rm(tempPath, { force: true });
-    throw error;
-  }
 }

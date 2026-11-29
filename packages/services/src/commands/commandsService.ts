@@ -1,6 +1,7 @@
 /* eslint-disable max-lines -- commandsService 需要集中处理目录来源优先级、读写和命令解析，拆分会削弱读取顺序的一致性 */
 import { access, lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { readConfigDocument, updateConfigDocument } from "../remote-sync/configDocument.js";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
@@ -97,20 +98,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-async function readUserCliConfig(): Promise<Record<string, unknown>> {
-  try {
-    const content = await readFile(getUserCliConfigPath(), "utf-8");
-    const parsed = JSON.parse(content) as unknown;
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-async function writeUserCliConfig(config: Record<string, unknown>): Promise<void> {
-  const filePath = getUserCliConfigPath();
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
+function readUserCliConfig(): Promise<Record<string, unknown>> {
+  return readConfigDocument(getUserCliConfigPath());
 }
 
 function readCommandEnabledOverrides(config: Record<string, unknown>): Map<string, boolean> {
@@ -601,7 +590,9 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
       descriptor.format,
     );
     await writeFile(filePath, content, "utf-8");
-    await writeUserCliConfig(setCommandEnabledOverride(await readUserCliConfig(), filePath, true));
+    await updateConfigDocument(getUserCliConfigPath(), (current) =>
+      setCommandEnabledOverride(current, filePath, true),
+    );
 
     const parsed = CommandFileParser.parseCommandFile(content, filePath, descriptor.format);
     if (!parsed) {
@@ -641,7 +632,6 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
     const { commandsRoot } = target;
     const newFileName = getCommandFileName(params.config, agentSource);
     const newFilePath = join(commandsRoot, newFileName);
-    const enabledOverrides = await readCommandEnabledOverridesFromUserConfig();
     const existingContent = params.oldFilePath
       ? await readFile(params.oldFilePath, "utf-8").catch(() => undefined)
       : undefined;
@@ -676,19 +666,19 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
     await mkdir(dirname(newFilePath), { recursive: true });
     await writeFile(newFilePath, content, "utf-8");
 
-    if (
-      params.oldFilePath &&
-      params.oldFilePath !== newFilePath &&
-      enabledOverrides.has(params.oldFilePath)
-    ) {
+    const previousPath = params.oldFilePath;
+    if (previousPath && previousPath !== newFilePath) {
       // 禁用状态按命令文件路径存放；编辑命令改名会换文件路径，必须迁移 override，
       // 否则用户刚禁用的命令会因为改名重新启用。
-      const migratedConfig = setCommandEnabledOverride(
-        setCommandEnabledOverride(await readUserCliConfig(), params.oldFilePath, true),
-        newFilePath,
-        enabledOverrides.get(params.oldFilePath) ?? true,
-      );
-      await writeUserCliConfig(migratedConfig);
+      await updateConfigDocument(getUserCliConfigPath(), (current) => {
+        const enabled = readCommandEnabledOverrides(current).get(previousPath);
+        if (enabled === undefined) return;
+        return setCommandEnabledOverride(
+          setCommandEnabledOverride(current, previousPath, true),
+          newFilePath,
+          enabled,
+        );
+      });
     }
 
     const parsed = CommandFileParser.parseCommandFile(content, newFilePath, descriptor.format);
@@ -729,18 +719,15 @@ export function createCommandsService(_options?: CommandsServiceOptions): IComma
         throw error;
       }
     }
-    await writeUserCliConfig(
-      setCommandEnabledOverride(await readUserCliConfig(), params.filePath, true),
+    await updateConfigDocument(getUserCliConfigPath(), (current) =>
+      setCommandEnabledOverride(current, params.filePath, true),
     );
   }
 
   async function setCommandEnabled(params: CommandSetEnabledParams): Promise<void> {
-    const nextConfig = setCommandEnabledOverride(
-      await readUserCliConfig(),
-      params.filePath,
-      params.enabled,
+    await updateConfigDocument(getUserCliConfigPath(), (current) =>
+      setCommandEnabledOverride(current, params.filePath, params.enabled),
     );
-    await writeUserCliConfig(nextConfig);
   }
 
   async function getPrimaryUserCommandsDirectory(params?: {

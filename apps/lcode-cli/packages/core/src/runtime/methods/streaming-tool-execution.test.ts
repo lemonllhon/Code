@@ -11,7 +11,7 @@ import { createStreamingToolCoordinator } from "./streaming-tool-coordinator.js"
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 
 const tick = () => new Promise<void>((done) => setImmediate(done));
-function fixture(block = false) {
+function fixture(block = false, pendingPersist?: Promise<void>) {
   const registry = new ToolRegistryImpl(),
     scheduler = new ToolScheduler();
   const started: string[] = [],
@@ -54,6 +54,7 @@ function fixture(block = false) {
     config: { modelStreaming: "on" },
     registry,
     persistPart: async (part: MessagePart) => {
+      if (part.type === "tool" && part.state.status === "pending") await pendingPersist;
       parts.push(part);
     },
     appendEvent: async () => {},
@@ -104,6 +105,17 @@ test("during-stream execution carries the trusted automation identity into the h
   assert.equal(f.contexts[0]?.automationTurn, true);
   assert.equal(f.contexts[0]?.automationId, "automation-self");
   assert.deepEqual(f.contexts[0]?.readBudget, { readCharacters: 42000 });
+});
+
+test("cancel during pending persistence prevents late admission and running records", async () => {
+  let release!: () => void;
+  const f = fixture(false, new Promise<void>((resolve) => { release = resolve; }));
+  f.coordinator.accept({ id: "cancelled", name: "Read", input: {} });
+  const done = f.coordinator.abandon("cancelled");
+  release();
+  await done;
+  assert.deepEqual(f.started, []);
+  assert.ok(!f.parts.some((part) => part.type === "tool" && part.state.status === "running"));
 });
 
 for (const names of [

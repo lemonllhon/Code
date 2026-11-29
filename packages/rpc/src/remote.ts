@@ -281,49 +281,72 @@ export class RemoteAgentConnection implements IDisposable {
     const resolved = await this.resolverService.resolveAuthority(this.authority);
 
     // Step 2: 建立 socket
-    const query = resolved.connectionToken ? `token=${resolved.connectionToken}` : "";
+    const query = resolved.connectionToken
+      ? new URLSearchParams({ token: resolved.connectionToken }).toString()
+      : "";
     const socket = await this.socketFactory.connect(resolved.connectTo, "/", query);
 
     // Step 3: 用 PersistentProtocol 包装（加 ACK + 重连能力）
-    this.protocol = new PersistentProtocol(socket);
+    const protocol = new PersistentProtocol(socket);
+    this.protocol = protocol;
 
     // Step 4: 包装为 IPCClient
     this.client = new IPCClient(this.protocol, this.authority);
 
     // Step 5: 监听断线，触发重连
-    this.protocol.onSocketClose(() => {
+    let reconnecting = false;
+    protocol.onSocketClose(() => {
+      if (reconnecting || this.protocol !== protocol) return;
+      reconnecting = true;
       this._onDidStateChange.fire({ type: "reconnecting" });
-      this.reconnect(resolved, 0);
+      void this.reconnect(resolved, query, protocol).finally(() => {
+        reconnecting = false;
+      });
+    });
+    protocol.onClose(() => {
+      if (this.protocol !== protocol) return;
+      // 帧被拒绝或重放失效时，旧 RPC 必须终结，否则界面仍会显示已连接。
+      this.protocol = null;
+      this.client?.dispose();
+      protocol.dispose();
+      this._onDidStateChange.fire({ type: "disconnected" });
     });
 
     this._onDidStateChange.fire({ type: "connected" });
     return this.client;
   }
 
-  private async reconnect(resolved: ResolvedAuthority, attempt: number): Promise<void> {
-    if (attempt >= RECONNECT_DELAYS.length) {
-      this._onDidStateChange.fire({ type: "disconnected" });
-      return;
+  private async reconnect(
+    resolved: ResolvedAuthority,
+    query: string,
+    protocol: PersistentProtocol,
+  ): Promise<void> {
+    for (const delay of RECONNECT_DELAYS) {
+      await new Promise((r) => setTimeout(r, delay * 1000));
+      if (this.protocol !== protocol) return;
+      try {
+        const newSocket = await this.socketFactory.connect(resolved.connectTo, "/", query);
+        if (this.protocol !== protocol) {
+          newSocket.dispose();
+          return;
+        }
+        protocol.replaceSocket(newSocket);
+        this._onDidStateChange.fire({ type: "connected" });
+        return;
+      } catch {
+        if (this.protocol !== protocol) return;
+      }
     }
-
-    const delay = RECONNECT_DELAYS[attempt] * 1000;
-    await new Promise((r) => setTimeout(r, delay));
-
-    try {
-      const query = resolved.connectionToken ? `token=${resolved.connectionToken}` : "";
-      const newSocket = await this.socketFactory.connect(resolved.connectTo, "/", query);
-
-      // 用新 socket 替换，PersistentProtocol 会自动重放未确认的消息
-      this.protocol!.replaceSocket(newSocket);
-      this._onDidStateChange.fire({ type: "connected" });
-    } catch {
-      this.reconnect(resolved, attempt + 1);
-    }
+    this.client?.dispose();
+    this.protocol = null;
+    protocol.dispose();
+    this._onDidStateChange.fire({ type: "disconnected" });
   }
 
   dispose(): void {
     this.client?.dispose();
     this.protocol?.dispose();
+    this.protocol = null;
     this._onDidStateChange.dispose();
   }
 }

@@ -5,6 +5,7 @@ import {
   DEFAULT_LOCALE,
   desktopMenuMessageIds,
   getDesktopMenuMessage,
+  isSystemBrowserUrl,
   PlatformChannels,
 } from "@lcode/shared";
 import type {
@@ -45,8 +46,6 @@ const ALLOWED_EMBEDDED_BROWSER_PROTOCOLS = new Set([
   "https:",
   "lcode-browser-restore:",
 ]);
-const ALLOWED_EMBEDDED_BROWSER_NEW_WINDOW_PROTOCOLS = new Set(["http:", "https:"]);
-const EXTERNAL_BROWSER_DISPOSITIONS = new Set(["background-tab"]);
 
 const embeddedBrowserJavaScriptDialogPreloadPath = join(
   import.meta.dirname,
@@ -194,14 +193,6 @@ function isAllowedEmbeddedBrowserUrl(url: string): boolean {
   }
 }
 
-function isAllowedEmbeddedBrowserNewWindowUrl(url: string): boolean {
-  try {
-    return ALLOWED_EMBEDDED_BROWSER_NEW_WINDOW_PROTOCOLS.has(new URL(url).protocol);
-  } catch {
-    return false;
-  }
-}
-
 function hasExternalBrowserModifier(input: Input): boolean {
   const modifiers = new Set(input.modifiers ?? []);
   return (
@@ -232,9 +223,7 @@ function shouldOpenEmbeddedBrowserRequestExternally(input: {
   disposition: string;
   externalBrowserModifierActive: boolean;
 }): boolean {
-  return (
-    input.externalBrowserModifierActive || EXTERNAL_BROWSER_DISPOSITIONS.has(input.disposition)
-  );
+  return input.externalBrowserModifierActive || input.disposition === "background-tab";
 }
 
 function attachEmbeddedBrowserWindowOpenHandler(options: {
@@ -267,7 +256,7 @@ function attachEmbeddedBrowserWindowOpenHandler(options: {
 
   options.guestWebContents.setWindowOpenHandler((details): WindowOpenHandlerResponse => {
     const { url, disposition } = details;
-    if (!isAllowedEmbeddedBrowserNewWindowUrl(url)) {
+    if (!isSystemBrowserUrl(url)) {
       options.logger.warn(`[browser-pane] blocked unsupported webview popup url: ${url}`);
       return { action: "deny" };
     }
@@ -523,6 +512,11 @@ function configureDesktopWebviewHost(
   },
 ) {
   hostWebContents.on("will-attach-webview", (event, webPreferences, params) => {
+    // Electron 在这个回调之前已解析 webpreferences，禁止透传自由格式选项覆盖隔离边界。
+    if (params.webpreferences) {
+      event.preventDefault();
+      return;
+    }
     // CDP 在原生 Dialog 已创建后再替换 UI，macOS 仍可能显示已经排队的
     // Chromium NSAlert。固定 preload 在每个 frame 调用原生 API 前拦截，且隔离世界只
     // 暴露 alert/confirm 同步桥；网页主世界仍没有 Node 或任意 IPC 能力。
@@ -533,6 +527,10 @@ function configureDesktopWebviewHost(
     webPreferences.nodeIntegration = false;
     webPreferences.nodeIntegrationInSubFrames = true;
     webPreferences.sandbox = true;
+    webPreferences.webSecurity = true;
+    webPreferences.allowRunningInsecureContent = false;
+    webPreferences.nodeIntegrationInWorker = false;
+    webPreferences.webviewTag = false;
 
     delete params.preload;
     delete params.nodeintegration;

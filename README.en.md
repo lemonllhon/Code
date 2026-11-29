@@ -28,9 +28,18 @@ This fork adds several features on top of upstream LCode (details in the [Chines
 - **Mobile remote control (desktop mirroring)** — pair your phone by scanning a QR code or opening a pairing link. After two-way authorization the phone gets the full client UI, not a read-only thumbnail. The desktop only makes outbound connections through a Cloudflare Worker tunnel that stores no task data; pairing uses one-time capabilities plus on-desktop confirmation, device credentials are revocable, and reconnects after network drops resume automatically. Tunnel source: [cfworker-remote/](cfworker-remote/).
 - **Self-built Computer Use runtime** — the upstream Computer Use implementation was **not open-sourced**; the public repository only shipped a basic nut-js fallback. `packages/lcode-cua` is a full self-built replacement: a dedicated Helper process that executes a 14-method Computer Use contract over a capability-checked broker (fail-closed on denied permissions). It reads real UIA (Windows) / AX (macOS) / AT-SPI (Linux) application trees via `@crowecawcaw/xa11y`, captures window screenshots with application/window bindings so coordinate actions cannot silently retarget after focus changes, and ships native Linux builds (x64 / arm64) from CI.
 
+## Git history backup
+
+Open **Settings → Data & Statistics → Automatic Backup**. Under **Manage**, configure a Host-local destination, Alibaba Cloud OSS or MinIO, and export the recovery key for safekeeping. Under **Git backup**, select the workspaces and destinations, then enable a schedule or start a manual backup. The CLI `/backup` command displays directions to these controls.
+
+Backups cover the selected repositories’ `.git` history. Save uncommitted working files separately. New backups encrypt the contents and manifest with AES-256-GCM and wrap the encryption key with RSA-OAEP-SHA256. Use the version list to download a backup, preview a restore, or delete a version.
+
+- **Storage setup.** Use an existing OSS or MinIO bucket, its object storage API endpoint, region and credentials. Test the connection to check bucket access, then run a manual backup to verify writes. Keep the Host-generated private key outside the backup destination.
+- **Repository scope.** Each archive supports up to 256 MiB and 100,000 files. Repositories that depend on external Git data, such as linked worktrees, alternates or partial clones, report the reason they cannot be fully archived. Legacy v1 archives have unauthenticated contents and plaintext metadata, including paths, filenames, sizes and hashes.
+
 ## Setup
 
-Install Git, Node.js **24.14.0**, and pnpm **10.33.2**. [mise.toml](mise.toml) is the source of truth for tool versions. Run all development and packaging commands below from the repository root.
+Install Git, Node.js **24.21.0**, and pnpm **10.34.6**. [mise.toml](mise.toml) is the source of truth for tool versions. Run all development and packaging commands below from the repository root.
 
 ```bash
 pnpm bootstrap

@@ -36,6 +36,7 @@ export async function executeDuringStream(
   },
 ): Promise<StreamedToolExecutionResult | undefined> {
   throwIfTurnAborted(state.turnAbortSignal);
+  throwIfTurnAborted(options.abortSignal);
   const toolName = requireRuntimeToolCallName(options.toolCall, {
     logger: runtime.logger,
     model: options.model,
@@ -67,6 +68,8 @@ export async function executeDuringStream(
     toolCall,
     traceContext: options.traceContext,
   });
+  // 等待落盘或排队时可能已取消，旧步骤不能在终态后重新进入运行态。
+  throwIfTurnAborted(options.abortSignal);
   await emitStreamingToolLedgerUpdate(runtime, state.events, options.traceContext, {
     assistantMessageId: options.assistantMessageId,
     toolCall,
@@ -75,7 +78,9 @@ export async function executeDuringStream(
     input,
   });
 
+  throwIfTurnAborted(options.abortSignal);
   const schedule = await runtime.scheduleTools([toolCall]);
+  throwIfTurnAborted(options.abortSignal);
   const scheduledEvents = await runtime.emitToolScheduledEvents(
     [toolCall],
     schedule,
@@ -83,6 +88,7 @@ export async function executeDuringStream(
     options.traceContext,
   );
   state.events.push(...scheduledEvents);
+  throwIfTurnAborted(options.abortSignal);
   await emitStreamingToolLedgerUpdate(runtime, state.events, options.traceContext, {
     assistantMessageId: options.assistantMessageId,
     toolCall,
@@ -91,6 +97,7 @@ export async function executeDuringStream(
     input,
   });
 
+  throwIfTurnAborted(options.abortSignal);
   const execution = await runtime.executeTools([toolCall], schedule, {
     readBudget: state.readBudget,
     capabilityRequest: options.capabilityRequest,
@@ -101,6 +108,7 @@ export async function executeDuringStream(
     signal: options.abortSignal,
     traceContext: options.traceContext,
     onToolStart: async () => {
+      throwIfTurnAborted(options.abortSignal);
       const startedAt = Date.now();
       await runtime.persistPart(
         {
@@ -123,6 +131,7 @@ export async function executeDuringStream(
         },
         options.traceContext,
       );
+      throwIfTurnAborted(options.abortSignal);
       await emitStreamingToolLedgerUpdate(runtime, state.events, options.traceContext, {
         assistantMessageId: options.assistantMessageId,
         toolCall,
@@ -133,6 +142,7 @@ export async function executeDuringStream(
       });
     },
   });
+  throwIfTurnAborted(options.abortSignal);
   state.events.push(...execution.events);
   const result = execution.results[0];
   if (!result) return undefined;

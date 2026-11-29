@@ -179,12 +179,10 @@ jobs:
         run: |
           pnpm test:dependency-security
           # 远控集成测试会读取 CLI 的公开 dist 入口；typecheck 的 ^build 先准备依赖。
-          pnpm --dir apps/lcode-cli typecheck
+          pnpm typecheck
           pnpm test:remote-control
           pnpm test:remote-providers
-          pnpm typecheck
           pnpm lint
-          pnpm --dir apps/lcode-cli lint
           pnpm architecture:check
       - name: Download Linux Computer Use xa11y addon
         if: runner.os == 'Linux'
@@ -312,6 +310,16 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           git log -1 --format=%B HEAD > release-notes.md
+          # 跨仓发布的公开 tag 可以指向镜像提交；收据关联实际构建源码及本次上传的最终字节。
+          build_commit=$(git rev-parse HEAD)
+          printf '\nBuild source tag: %s\nBuild source commit: %s\nAsset checksums: SHA256SUMS\n' \
+            "$GITHUB_REF_NAME" "$build_commit" >> release-notes.md
+          (
+            cd release-assets
+            printf '# Build source tag: %s\n# Build source commit: %s\n' "$GITHUB_REF_NAME" "$build_commit"
+            LC_ALL=C sha256sum -- *
+          ) > SHA256SUMS
+          mv SHA256SUMS release-assets/
           cat >> release-notes.md <<'EOF'
 
           ---
@@ -323,6 +331,7 @@ jobs:
           if [ -n "$RELEASE_TARGET_REPO" ] && [ -n "$RELEASE_TOKEN" ]; then
             repo_flags=(-R "$RELEASE_TARGET_REPO")
             create_flags=()
+            printf '\nGitHub Source code archives refer to the release repository. The installer build is identified by the source commit above.\n' >> release-notes.md
           fi
           if ! gh release view "${repo_flags[@]}" "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release create "${repo_flags[@]}" "${create_flags[@]}" "$GITHUB_REF_NAME" --draft \

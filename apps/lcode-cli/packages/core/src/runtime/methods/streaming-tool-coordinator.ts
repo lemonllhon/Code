@@ -58,6 +58,7 @@ export function createStreamingToolCoordinator(
   let closed = false;
 
   const abortOnTurnCancel = () => abortController.abort();
+  if (state.turnAbortSignal.aborted) abortOnTurnCancel();
   state.turnAbortSignal.addEventListener("abort", abortOnTurnCancel, { once: true });
 
   return {
@@ -90,6 +91,7 @@ export function createStreamingToolCoordinator(
         toolCall: normalizedToolCall,
         traceContext: options.traceContext,
       }).catch(async (error) => {
+        if (abortController.signal.aborted) return undefined;
         runtime.logger?.warn("Streaming tool execution fell back to end-of-stream execution", {
           error: error instanceof Error ? error.message : String(error),
           event: "tool.streaming.execution_failed",

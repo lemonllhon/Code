@@ -2,6 +2,10 @@
 
 ## 产品规则与边界
 
+- 生产 Desktop renderer 的每个打包 HTML 在脚本前声明 CSP。脚本来自随包资源，允许预览使用 WebAssembly、Web Worker、blob 媒体和本地预览协议，保留开发服务器热更新。
+- 交给系统浏览器的链接由 Main 和 UI 共用 HTTP(S) 校验。文件卡片中用户明确点击的本地文件继续走独立的 OpenExternalFile 接口。guest 的内部导航和系统打开分开授权。
+- 主进程拒绝附带自由格式 WebPreferences 的 guest。产品 guest 强制 sandbox、上下文隔离和 webSecurity，子 frame 只运行随包的受控 alert/confirm preload，保留跨源对话框及自动化原生对话框路径。
+
 - Agent `newTab` 必须通过既有 BrowserViewReady 通知创建真实 `<webview>`，在 guest 经
   `browserViewAttachGuest` 校验并挂接后返回成功。空白页不依赖一次额外导航才能创建 guest。
 - 浏览器 shell 属于原项目，而非任务的 execution checkout。Broker 使用既有

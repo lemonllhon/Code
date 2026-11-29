@@ -1,3 +1,5 @@
+export { isSystemBrowserUrl as isDefaultBrowserOpenableUrl } from "@lcode/shared";
+
 export const DEFAULT_BROWSER_URL = "about:blank";
 
 const RECOVERABLE_BROWSER_GUEST_EXIT_REASONS = new Set([
@@ -122,16 +124,6 @@ export function isCertificateBrowserLoadErrorCode(code: number | null | undefine
 export function isAllowedBrowserUrl(url: string): boolean {
   try {
     return ALLOWED_BROWSER_PROTOCOLS.has(new URL(url).protocol);
-  } catch {
-    return false;
-  }
-}
-
-/** 系统默认浏览器入口接受 Web URL 和 file URL，不能复用内置浏览器更宽的本地/内联协议白名单。 */
-export function isDefaultBrowserOpenableUrl(url: string): boolean {
-  try {
-    const protocol = new URL(url).protocol;
-    return protocol === "http:" || protocol === "https:" || protocol === "file:";
   } catch {
     return false;
   }

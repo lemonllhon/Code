@@ -1,5 +1,9 @@
 import type { BindingOwnerRef } from "@lcode/shared";
-import type { WorktreeBinding, WorktreePrepareRequest, WorktreeScope } from "./contract.js";
+import type {
+  WorktreeBinding,
+  WorktreePrepareRequest,
+  WorktreeScope,
+} from "./preparationContract.js";
 
 export type WorktreeOwnedPrepareRequest = Omit<
   WorktreePrepareRequest,

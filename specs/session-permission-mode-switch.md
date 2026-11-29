@@ -4,6 +4,8 @@
 
 ## 规则与所有者
 
+- 启动、后台启动或恢复工作流沿用当前任务的权限。专家、脚本和动态工作流的子 Runtime 从父 Runtime 读取当时生效的权限；命令处理器及工作流入口无权替用户切换为完全访问。
+
 - 有真实 session 时，变更前确认 / 自动编辑 / 完全访问是当前任务的权限设置。输入框菜单与权限确认框必须通过同一个 Runtime 权限事务入口生效。没有 session 的新任务只保存草稿，首发按所选权限提交。
 - Runtime 是执行权限唯一事实源，SessionStore 原子提交执行状态、当前已接受队列的权限和幂等 receipt；延用既有授权事务、owner/lease、CommandInbox 与 stale 防护，不新增 Host 队列。
 - 复用 switchCollaborationMode 命令表达显式权限切换；plan/auto 等旧调用兼容原语义。命令 ID 或确认请求 ID 是幂等身份。相同 ID 不重复授权，提交后发布失败按冻结 receipt 恢复，不能重抓后来的队列扩大作用范围。

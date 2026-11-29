@@ -85,6 +85,26 @@ modules:
     requires: [shared]
     publicEntrypoints: [packages/services/src/session/contract.ts]
     owner: conversation
+  - id: git-backup
+    roots: [packages/services/src/git-backup]
+    managed: false
+    publicEntrypoints: [packages/services/src/git-backup/gitBackup.ts]
+    owner: workspace-backup
+  - id: memory
+    roots: [packages/services/src/memory]
+    managed: false
+    publicEntrypoints: [packages/services/src/memory/memory.ts]
+    owner: project-memory
+  - id: lcode-cua
+    roots: [packages/lcode-cua]
+    managed: false
+    publicEntrypoints: [packages/lcode-cua/index.js]
+    owner: computer-use
+  - id: model-option-map
+    roots: [packages/model-option-map/src]
+    managed: false
+    publicEntrypoints: [packages/model-option-map/src/index.ts]
+    owner: model-options
   - id: storage
     roots: [packages/services/src/storage]
     managed: true
@@ -120,6 +140,7 @@ modules:
     requires: [provider, provider-node, shared]
 
 global:
+  legacyFileLimits: .architecture-legacy-file-limits.json
   maxFileLines: 400
   maxContractLines: 300
   maxPublicMethods: 12

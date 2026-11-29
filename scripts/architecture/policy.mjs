@@ -64,6 +64,7 @@ function validatePolicy(raw, cwd) {
     forbidCycles: raw.global?.forbidCycles !== false,
     forbidDeepImports: raw.global?.forbidDeepImports !== false,
     managedOnly: raw.global?.managedOnly !== false,
+    legacyFileLimits: raw.global?.legacyFileLimits ?? null,
     maxPublicMethods: raw.global?.maxPublicMethods ?? 12,
   };
   const exceptions = (raw.exceptions ?? []).map((exception) => ({
@@ -171,6 +172,17 @@ export function importsOf(file, source) {
     if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
       if (ts.isStringLiteral(node.moduleReference.expression))
         imports.push(node.moduleReference.expression.text);
+    }
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const [specifier] = node.arguments;
+      if (specifier && ts.isStringLiteralLike(specifier)) imports.push(specifier.text);
+    }
+    if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteral(node.argument.literal)
+    ) {
+      imports.push(node.argument.literal.text);
     }
     ts.forEachChild(node, visit);
   }

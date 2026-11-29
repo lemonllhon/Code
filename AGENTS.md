@@ -31,7 +31,7 @@
 | 未使用依赖与导出 | `pnpm knip`                               |
 | 导出引用查询     | `pnpm dep:refs --list-exports <file>`     |
 
-测试入口以目标包当前的 `package.json` 和实际测试文件为准，不假定存在统一的单测或 E2E 命令。
+根 `pnpm lint` 与 `pnpm typecheck` 包含嵌套 CLI 工作区。类型检查包含 Computer Use 的公开类型声明，其 JavaScript 实现另有包内 lint 和行为测试。测试入口以目标包当前的 `package.json` 和实际测试文件为准。
 
 - `packages/desktop`：Electron main、host、renderer。
 - `packages/web`、`packages/server`：Web 客户端与服务端。

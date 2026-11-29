@@ -35,7 +35,6 @@ interface CreateWorkflowMethodsDeps {
     traceContext: TraceContext,
   ): Promise<void>;
   sessionId: SessionId;
-  switchWorkflowToYolo(): void;
   traceContext: TraceContext;
   workflowRuntimeForLookup(input?: {
     abortSignal?: AbortSignal;
@@ -133,7 +132,6 @@ export function createWorkflowMethods(deps: CreateWorkflowMethodsDeps): Workflow
       }),
     resumeExpertWorkflow: async (options) => {
       await deps.prepareUserExecutionBoundary(options);
-      deps.switchWorkflowToYolo();
       return (
         await deps.workflowRuntimeForLookup({
           abortSignal: options?.abortSignal,
@@ -153,7 +151,6 @@ export function createWorkflowMethods(deps: CreateWorkflowMethodsDeps): Workflow
     },
     resumeWorkflow: async (options) => {
       await deps.prepareUserExecutionBoundary(options);
-      deps.switchWorkflowToYolo();
       return (
         await deps.workflowRuntimeForLookup({
           abortSignal: options?.abortSignal,
@@ -203,7 +200,6 @@ export function createWorkflowMethods(deps: CreateWorkflowMethodsDeps): Workflow
       }),
     runExpertWorkflowBackground: async (input, options) => {
       await deps.prepareUserExecutionBoundary(options);
-      deps.switchWorkflowToYolo();
       const { definition, workflow } = await deps.createStartInput(
         input,
         builtInExpertWorkflowDefinition.kind,
@@ -226,7 +222,6 @@ export function createWorkflowMethods(deps: CreateWorkflowMethodsDeps): Workflow
     },
     runWorkflowBackground: async (input, options) => {
       await deps.prepareUserExecutionBoundary(options);
-      deps.switchWorkflowToYolo();
       const { definition, workflow } = await deps.createStartInput(input);
       await deps.persistWorkflowActivity(
         definition,
@@ -246,7 +241,6 @@ export function createWorkflowMethods(deps: CreateWorkflowMethodsDeps): Workflow
     },
     runExpertWorkflow: async (input, options) => {
       await deps.prepareUserExecutionBoundary(options);
-      deps.switchWorkflowToYolo();
       const { definition, workflow } = await deps.createStartInput(
         input,
         builtInExpertWorkflowDefinition.kind,
@@ -269,7 +263,6 @@ export function createWorkflowMethods(deps: CreateWorkflowMethodsDeps): Workflow
     },
     runWorkflow: async (input, options) => {
       await deps.prepareUserExecutionBoundary(options);
-      deps.switchWorkflowToYolo();
       const { definition, workflow } = await deps.createStartInput(input);
       await deps.persistWorkflowActivity(
         definition,

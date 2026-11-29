@@ -1,8 +1,6 @@
 import type {
-  WorktreeExecutionBinding,
   GitCommitRequest,
   GitPublishState,
-  RuntimeEnvironmentPolicy,
   RuntimeEnvironmentBindingReference,
   RuntimeEnvironmentReference,
   WorktreeCandidateEvidence,
@@ -11,7 +9,16 @@ import type {
 } from "@lcode/shared";
 export type { WorktreeIntegrationPreflight } from "@lcode/shared";
 export type { WorktreeSnapshot } from "@lcode/shared";
-export type WorktreeBinding = WorktreeExecutionBinding;
+import type {
+  WorktreeBinding,
+  WorktreePrepareRequest,
+  WorktreeScope,
+} from "./preparationContract.js";
+export type {
+  WorktreeBinding,
+  WorktreePrepareRequest,
+  WorktreeScope,
+} from "./preparationContract.js";
 export type WorktreeMemberReuse = import("./hostContract.js").WorktreeMemberReuse;
 
 import { createServiceDescriptor } from "../descriptors.js";
@@ -20,10 +27,6 @@ import type { WorktreeManagement } from "./managementContract.js";
 import type { WorktreePreparationRecovery } from "./recoveryContract.js";
 export type { WorktreeIntegrationInspection } from "./inspectionContract.js";
 
-export interface WorktreeScope {
-  workspacePath: string;
-  workspaceIdentity?: string;
-}
 export interface WorktreeCapabilities {
   preparationDecisionsVersion?: 1;
   supported: boolean;
@@ -35,25 +38,6 @@ export interface WorktreeCapabilities {
   repositoryRoot?: string;
   currentBranch?: string;
   head?: string;
-}
-export interface WorktreePrepareRequest extends WorktreeScope {
-  recoveryVersion?: 1;
-  requestId: string;
-  taskId: string;
-  taskName?: string;
-  environmentPolicy?: RuntimeEnvironmentPolicy;
-  projectId?: string;
-  baseRef?: string;
-  branchName?: string;
-  rootDirectory?: string;
-  directoryName?: string;
-  sourceFolderPaths?: string[];
-  setupCommands?: string[];
-  copyIgnoredPaths?: string[];
-  retrySetup?: boolean;
-  cancel?: boolean;
-  forkSource?: WorktreeScope;
-  parentBinding?: { bindingId: string; bindingOwnerTaskId?: string; parentTaskId?: string };
 }
 export interface WorktreeIntegration {
   id: string;

@@ -133,13 +133,11 @@ export interface BrowserViewCloseTabRequest {
   sessionId: string;
 }
 
-export const LOCAL_MEDIA_PREVIEW_SCHEME = "lcode-media";
-
-export function buildLocalMediaPreviewUrl(path: string): string {
-  const url = new URL(`${LOCAL_MEDIA_PREVIEW_SCHEME}://local/preview`);
-  url.searchParams.set("path", path);
-  return url.toString();
-}
+export {
+  LOCAL_MEDIA_PREVIEW_SCHEME,
+  isSystemBrowserUrl,
+  buildLocalMediaPreviewUrl,
+} from "./platformUrls.js";
 
 /**
  * main→renderer 的关闭通知。

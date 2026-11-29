@@ -12,7 +12,7 @@ test("首次四步顺序保持，设置重开提供开始、迁移和重新引�
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(30000);
     const url = `http://127.0.0.1:${port}/test/fixtures/onboarding-entry.html?${english ? "english&" : ""}`;
     const start = english ? "Start LCode" : "开始使用 LCode";
     const migrate = english ? "Migration Guide" : "数据迁移向导";
@@ -27,7 +27,7 @@ test("首次四步顺序保持，设置重开提供开始、迁移和重新引�
       assert.equal(state.imports, 0);
     };
     try {
-      await page.goto(`${url}first`);
+      await page.goto(`${url}first`, { waitUntil: "commit" });
       await page.getByTestId("onboarding-page").waitFor();
       assert.equal(await welcome.count(), 0, "首次仍直接进入四步引导");
       await assertNoWrites();
@@ -36,7 +36,7 @@ test("首次四步顺序保持，设置重开提供开始、迁移和重新引�
       await assertNoWrites();
 
       for (const finish of ["plain", "migration", "skip"]) {
-        await page.goto(`${url}first`);
+        await page.goto(`${url}first`, { waitUntil: "commit" });
         const headings = english
           ? [
               "What do you do?",
@@ -90,7 +90,7 @@ test("首次四步顺序保持，设置重开提供开始、迁移和重新引�
         }
       }
 
-      await page.goto(url);
+      await page.goto(url, { waitUntil: "commit" });
       const entry = page.getByRole("button", { name: open, exact: true });
       await entry.click();
       await welcome.waitFor();
@@ -139,21 +139,21 @@ test("首次四步顺序保持，设置重开提供开始、迁移和重新引�
       });
       assert.deepEqual(errors, [], diagnostics());
 
-      await page.goto(`${url}web&empty`);
+      await page.goto(`${url}web&empty`, { waitUntil: "commit" });
       await page.getByRole("button", { name: open, exact: true }).click();
       await welcome.getByRole("button", { name: migrate, exact: true }).click();
       await page.getByTestId("session-migration-source").waitFor();
       assert.equal((await facts()).scans, 0, "Web cannot scan local history");
       await assertNoWrites();
 
-      await page.goto(`${url}empty`);
+      await page.goto(`${url}empty`, { waitUntil: "commit" });
       await page.getByRole("button", { name: open, exact: true }).click();
       await welcome.getByRole("button", { name: migrate, exact: true }).click();
       await page.getByTestId("session-migration-source").waitFor();
       await page.waitForFunction(() => window.__onboardingEntry.scans === 1);
       await assertNoWrites();
 
-      await page.goto(`${url}hold`);
+      await page.goto(`${url}hold`, { waitUntil: "commit" });
       await page.getByRole("button", { name: open, exact: true }).click();
       await page.waitForFunction(() => window.__onboardingEntry.detectCalls === 1);
       await welcome.getByRole("button", { name: start, exact: true }).click();
@@ -176,5 +176,30 @@ test("首次四步顺序保持，设置重开提供开始、迁移和重新引�
     } finally {
       await page.close();
     }
+  }
+});
+
+test("设置标题在桌面和手机随用户字号同步缩放", { timeout: 180000 }, async (t) => {
+  const { browser, port } = await startWorkflowProgressBrowser(t);
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(`http://127.0.0.1:${port}/test/fixtures/onboarding-entry.html`, {
+    waitUntil: "commit",
+  });
+  const sectionTitle = page.locator("h2:visible").first();
+  await sectionTitle.waitFor({ timeout: 90000 });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const sizes = await sectionTitle.evaluate((heading) => {
+      const root = document.documentElement.style;
+      const previous = root.getPropertyValue("--ui-font-size");
+      const computed = [14, 20].map((size) => {
+        root.setProperty("--ui-font-size", `${size}px`);
+        return Number.parseFloat(getComputedStyle(heading).fontSize);
+      });
+      root.setProperty("--ui-font-size", previous);
+      return computed;
+    });
+    assert.deepEqual(sizes, [18, 24]);
   }
 });

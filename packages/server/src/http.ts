@@ -1,5 +1,11 @@
 /* eslint-disable max-lines -- HTTP、WebSocket 与静态资源路由集中注册，保持同一鉴权顺序。 */
 import { randomUUID } from "node:crypto";
+import {
+  allowsLocalRpcRequest,
+  createRpcHostProofVerifier,
+  isRpcLoopbackHost,
+  RPC_HOST_PROOF_HEADER,
+} from "@lcode/shared/node";
 import { readFile, stat } from "node:fs/promises";
 import { basename, extname, relative, resolve, sep } from "node:path";
 import { hostname } from "node:os";
@@ -7,14 +13,7 @@ import { Hono, type Context } from "hono";
 import { serve } from "@hono/node-server";
 import { createNodeWebSocket } from "@hono/node-ws";
 import type { WebSocket } from "ws";
-import {
-  Emitter,
-  VSBuffer,
-  SocketProtocol,
-  ChannelServer,
-  LoggingChannelServer,
-  type ISocket,
-} from "@lcode/rpc";
+import { SocketProtocol, ChannelServer, LoggingChannelServer } from "@lcode/rpc";
 import {
   ServiceCollection,
   ILCodeAgentService,
@@ -41,46 +40,8 @@ import {
   type ServerRemoteWorkspaceInfo,
 } from "@lcode/shared";
 import { connectRemote, createRemoteBackend, type RemoteConnection } from "./remote/index.js";
+import { wrapWebSocket } from "./httpWebSocket.js";
 import { createHostCapabilityStore } from "./hostCapability.js";
-
-function wrapWebSocket(ws: WebSocket): ISocket {
-  const onData = new Emitter<VSBuffer>();
-  const onClose = new Emitter<void>();
-  const onEnd = new Emitter<void>();
-
-  ws.on("message", (raw: Buffer | ArrayBuffer | Buffer[]) => {
-    const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw as ArrayBuffer);
-    onData.fire(VSBuffer.wrap(new Uint8Array(buf)));
-  });
-  ws.on("close", () => {
-    onClose.fire();
-    onEnd.fire();
-  });
-  ws.on("error", () => {
-    onClose.fire();
-    onEnd.fire();
-  });
-
-  return {
-    onData: onData.event,
-    onClose: onClose.event,
-    onEnd: onEnd.event,
-    write(buffer: VSBuffer) {
-      if (ws.readyState === ws.OPEN) {
-        ws.send(buffer.buffer);
-      }
-    },
-    end() {
-      ws.close();
-    },
-    drain() {
-      return Promise.resolve();
-    },
-    dispose() {
-      ws.close();
-    },
-  };
-}
 
 const log = (...args: unknown[]) =>
   console.log(formatLogPrefix("lcode-server:http", process.pid), ...args);
@@ -134,18 +95,11 @@ function setupChannelServer(
   });
 }
 
-/** 存储 web 模式下的远程连接，key 为随机 ID */
-const remoteConnections = new Map<string, RemoteConnection>();
-
-function generateId(): string {
-  return Math.random().toString(36).slice(2) + Date.now().toString(36);
-}
-
 interface HttpServerOptions {
   serverId?: string;
   name?: string;
   host?: string;
-  authRequired?: boolean;
+  hostSecret?: string;
   authToken?: string;
   spaFallback?: boolean;
   staticRoot?: string;
@@ -184,7 +138,7 @@ function createServerInfo(options: HttpServerOptions): ServerRemoteInfo {
       : {}),
     version: LCODE_VERSION,
     protocolVersion: SERVER_REMOTE_PROTOCOL_VERSION,
-    authRequired: options.authRequired ?? Boolean(readTrimmedEnv("LCODE_SERVER_TOKEN")),
+    authRequired: Boolean(options.authToken?.trim()),
     workspaces: resolveServerWorkspaces(options),
     capabilities: {
       desktopContinuous: true,
@@ -246,9 +200,11 @@ function hasValidLiteToken(c: Context, token: string): boolean {
     return true;
   }
   const cookies = parseCookieHeader(c.req.header("cookie"));
+  // 设置 cookie 时对 token 做了 URL 编码，复用相同表示比较，避免特殊字符导致登录只生效一次。
+  const encoded = encodeURIComponent(token);
   return (
-    cookies.get(lcodeLiteTokenCookieName) === token ||
-    cookies.get(legacyZcodeLiteTokenCookieName) === token
+    cookies.get(lcodeLiteTokenCookieName) === encoded ||
+    cookies.get(legacyZcodeLiteTokenCookieName) === encoded
   );
 }
 
@@ -321,20 +277,34 @@ export function createHttpServer(
   const hostCapabilities = createHostCapabilityStore();
 
   const authToken = options.authToken?.trim();
-  if (authToken) {
-    app.use("*", async (c, next) => {
-      const pathname = new URL(c.req.url).pathname;
-      const validToken = hasValidLiteToken(c, authToken);
-      if (!isTokenProtectedPath(pathname) || validToken) {
-        await next();
-        return;
-      }
-      return c.json({ error: "Unauthorized" }, 401);
-    });
+  const listenHost = options.host?.trim() || "localhost";
+  if (!authToken && !isRpcLoopbackHost(listenHost)) {
+    throw new Error("Non-loopback HTTP listeners require LCODE_SERVER_AUTH_TOKEN");
   }
+  const remoteConnections = new Map<
+    string,
+    { connection: RemoteConnection; expiry: NodeJS.Timeout }
+  >();
+  const verifyHost = createRpcHostProofVerifier(options.hostSecret, authToken);
+  app.use("*", async (c, next) => {
+    const protectedPath = isTokenProtectedPath(new URL(c.req.url).pathname);
+    if (authToken) {
+      // 首次访问静态首页时也需要消费 URL token 并设置登录 cookie。
+      if (!hasValidLiteToken(c, authToken) && protectedPath)
+        return c.json({ error: "Unauthorized" }, 401);
+    } else if (protectedPath && !allowsLocalRpcRequest(c.req.url, c.req.header("origin"))) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    await next();
+  });
 
   app.get("/api/server-info", (c) => c.json(createServerInfo(options)));
-  app.post("/api/rpc-host-capability", (c) => c.json(hostCapabilities.issue()));
+  app.post("/api/rpc-host-capability", (c) => {
+    if (!verifyHost(c.req.header(RPC_HOST_PROOF_HEADER)))
+      return c.json({ error: "Forbidden" }, 403);
+    c.header("Cache-Control", "no-store");
+    return c.json(hostCapabilities.issue());
+  });
 
   // 普通 `/ws` 永远是 terminal-client；浏览器/任意客户端设置旧 mode header
   // 都不能再把自己提升为 trusted host。
@@ -373,8 +343,13 @@ export function createHttpServer(
     try {
       const backend = await createRemoteBackend(body);
       const connection = await connectRemote(backend);
-      const id = generateId();
-      remoteConnections.set(id, connection);
+      const id = randomUUID();
+      // 客户端可能在收到 ID 后关闭页面；一次性认领超时应释放远端进程。
+      const expiry = setTimeout(() => {
+        remoteConnections.delete(id);
+        connection.dispose();
+      }, 60_000).unref();
+      remoteConnections.set(id, { connection, expiry });
 
       return c.json({ id });
     } catch (err: unknown) {
@@ -394,13 +369,16 @@ export function createHttpServer(
             ws.close(4000, "Missing remote connection id");
             return;
           }
-          const connection = remoteConnections.get(id);
-          if (!connection) {
+          const pending = remoteConnections.get(id);
+          if (!pending) {
             ws.close(4004, "Remote connection not found");
             return;
           }
           // 一个连接只给一个 WS 客户端使用，取出后从 Map 移除
           remoteConnections.delete(id);
+          clearTimeout(pending.expiry);
+          const { connection } = pending;
+          (ws.raw as WebSocket).once("close", () => connection.dispose());
 
           // 将远程 services 包装为 ServiceCollection，复用 exposeOnChannelServer 统一注册
           const remoteServices = new ServiceCollection()
@@ -449,14 +427,20 @@ export function createHttpServer(
     });
   }
 
-  const server = serve({ fetch: app.fetch, hostname: options.host, port }, () => {
+  const server = serve({ fetch: app.fetch, hostname: listenHost, port }, () => {
     const address = server.address();
     const listenPort = typeof address === "object" && address ? address.port : port;
-    const listenHost = options.host?.trim() || "localhost";
     log(`http://${listenHost}:${listenPort}`);
   });
 
   injectWebSocket(server);
+  server.once("close", () => {
+    for (const { connection, expiry } of remoteConnections.values()) {
+      clearTimeout(expiry);
+      connection.dispose();
+    }
+    remoteConnections.clear();
+  });
 
   return server;
 }

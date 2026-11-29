@@ -20,6 +20,28 @@ import {
   updateUiLocaleInFileConfig,
 } from "./index.js";
 import { CANONICAL_CUA_PLUGIN_ID, LEGACY_CUA_PLUGIN_ID } from "./schema.js";
+import { withFileLock } from "@lcode/shared/node";
+
+test("CLI config patches serialize with Host writes; a synchronous migration defers on contention", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "lcode-cli-config-owner-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, "config.json");
+  const legacy = { plugins: { enabledPlugins: { [LEGACY_CUA_PLUGIN_ID]: false } } };
+  await writeFile(path, JSON.stringify(legacy));
+  await withFileLock(path, async () => {
+    assert.equal(
+      loadFileConfig(path).config.plugins?.enabledPlugins?.[CANONICAL_CUA_PLUGIN_ID],
+      false,
+    );
+    assert.deepEqual(JSON.parse(await readFile(path, "utf8")), legacy);
+  });
+  const ids = Array.from({ length: 12 }, (_, i) => "plugin-" + i);
+  await Promise.all(ids.map((id) => updatePluginEnabledInFileConfig(path, id, true)));
+  const entries = JSON.parse(await readFile(path, "utf8")).plugins.enabledPlugins;
+  for (const id of ids) assert.equal(entries[id], true);
+  assert.equal(entries[CANONICAL_CUA_PLUGIN_ID], false);
+  assert.equal(entries[LEGACY_CUA_PLUGIN_ID], undefined);
+});
 
 test("configuration store preserves owner notifications, scope and precedence", () => {
   const config = new ConfigPortImpl();

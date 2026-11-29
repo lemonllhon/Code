@@ -18,6 +18,8 @@ import { Emitter, DisposableStore } from "./foundation.js";
 import {
   ChunkStream,
   HEADER_SIZE,
+  MAX_SOCKET_PAYLOAD_BYTES,
+  assertSocketPayloadSize,
   ProtocolMessage,
   ProtocolMessageType,
   writeProtocolMessage,
@@ -121,6 +123,9 @@ export class PersistentProtocol implements IMessagePassingProtocol, ConnectionFl
   }
 
   send(buffer: VSBuffer): void {
+    // 拒绝的消息不能消耗序号或出现在重连重放队列。
+    assertSocketPayloadSize(buffer.byteLength);
+    if (this.overflowed) throw new Error("RPC session closed");
     const msg = new ProtocolMessage(
       ProtocolMessageType.Regular,
       ++this.outgoingMsgId,
@@ -147,6 +152,10 @@ export class PersistentProtocol implements IMessagePassingProtocol, ConnectionFl
    * 这就是为什么 Remote 模式断线恢复后不丢消息的原因。
    */
   replaceSocket(newSocket: ISocket): void {
+    if (this.overflowed) {
+      newSocket.dispose();
+      return;
+    }
     this.disposables.dispose();
     this.disposables = new DisposableStore();
     this.chunkStream = new ChunkStream();
@@ -178,6 +187,10 @@ export class PersistentProtocol implements IMessagePassingProtocol, ConnectionFl
       const id = header.readUInt32BE(1);
       const ack = header.readUInt32BE(5);
       const length = header.readUInt32BE(9);
+      if (length > MAX_SOCKET_PAYLOAD_BYTES) {
+        this.abandonSession();
+        return;
+      }
 
       const totalFrameLength = HEADER_SIZE + length;
       if (this.chunkStream.byteLength < totalFrameLength) {
@@ -242,10 +255,28 @@ export class PersistentProtocol implements IMessagePassingProtocol, ConnectionFl
       return;
     }
     this.overflowed = true;
-    this.writeMessage(
-      new ProtocolMessage(ProtocolMessageType.Disconnect, 0, this.incomingAckId, VSBuffer.alloc(0)),
-    );
-    this._onClose.fire();
+    this.chunkStream = new ChunkStream();
+    this.outgoingUnackMsg = [];
+    this.unackBytes = 0;
+    this.disposables.dispose();
+    if (this.ackCheckTimer) clearInterval(this.ackCheckTimer);
+    if (this.keepAliveTimer) clearInterval(this.keepAliveTimer);
+    try {
+      this.writeMessage(
+        new ProtocolMessage(
+          ProtocolMessageType.Disconnect,
+          0,
+          this.incomingAckId,
+          VSBuffer.alloc(0),
+        ),
+      );
+    } finally {
+      try {
+        this.socket.end();
+      } finally {
+        this._onClose.fire();
+      }
+    }
   }
 
   private startKeepAlive(): void {

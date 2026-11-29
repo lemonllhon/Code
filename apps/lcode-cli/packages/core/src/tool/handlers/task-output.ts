@@ -224,6 +224,8 @@ function truncateTaskOutput(
 
   const prefix = `[Truncated. Full output: ${outputPath}]\n\n`;
   const tailLength = maxLength - prefix.length;
+  // slice(-0) 会返回全文；预算不足以展示完整路径时，优先保留可读的日志末尾。
+  if (tailLength <= 0) return output.slice(-maxLength);
   return prefix + output.slice(-tailLength);
 }
 

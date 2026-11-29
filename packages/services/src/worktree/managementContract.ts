@@ -12,11 +12,11 @@ import type {
 /** 同一 WorktreeService 的设置/目录合同，不创建第二个状态 owner。 */
 export interface WorktreeManagement {
   getManagementSettings(
-    scope?: import("./contract.js").WorktreeScope,
+    scope?: import("./preparationContract.js").WorktreeScope,
   ): Promise<WorktreeManagementSettings>;
   updateManagementSettings(
     patch: Partial<WorktreeManagementSettings>,
-    scope?: import("./contract.js").WorktreeScope,
+    scope?: import("./preparationContract.js").WorktreeScope,
   ): Promise<WorktreeManagementSettings>;
   rename(params: { bindingId: string; displayName: string }): Promise<WorktreeExecutionBinding>;
   cleanup(params?: WorktreeCleanupRequest): Promise<WorktreeCleanupResult>;
@@ -26,7 +26,7 @@ export interface WorktreeManagement {
     protected: boolean;
   }): Promise<WorktreeExecutionBinding>;
   getCreationOptions(
-    scope: import("./contract.js").WorktreeScope,
+    scope: import("./preparationContract.js").WorktreeScope,
   ): Promise<WorktreeCreationOptions>;
   createWorkspace(params: WorktreeCreateRequest): Promise<WorktreeExecutionBinding>;
   attachWorkspace(params: WorktreeAttachRequest): Promise<WorktreeExecutionBinding>;

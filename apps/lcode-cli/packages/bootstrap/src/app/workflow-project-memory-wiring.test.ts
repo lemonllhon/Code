@@ -24,7 +24,7 @@ function harness() {
     getSessionEventStore: () => ({}),
     getSessionModelSelection: () => undefined,
     getSessionShellSelection: () => undefined,
-    getMode: () => "yolo",
+    getMode: () => "edit",
     ensureSessionPersistedForExternalActivity: async () => {},
   } as unknown as AgentRuntime;
   const deps = {
@@ -79,6 +79,7 @@ for (const withOptionPort of [true, false]) {
       traceContext: h.traceContext,
     });
     assert.equal(childPort(child), h.sharedPort);
+    assert.equal(child.getMode(), "edit");
     assert.equal(childPort(child)?.projectMemory, h.sharedPort.projectMemory);
     assert.equal(
       (child as unknown as { resolveGitAccount: unknown }).resolveGitAccount,
@@ -141,6 +142,7 @@ test("legacy workflow prefers the assembled port and keeps cancellation/cleanup 
   const controller = new AbortController();
   const facade = createWorkflowFacade(h.deps);
   await facade.runWorkflow!({ task: "fixture" }, { abortSignal: controller.signal });
+  assert.equal(observed.closed[0]?.getMode(), "edit");
   assert.deepEqual(observed.ports, [h.sharedPort]);
   assert.deepEqual(observed.signals, [controller.signal]);
   assert.equal(observed.closed.length, 1);

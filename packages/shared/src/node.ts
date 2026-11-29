@@ -10,6 +10,13 @@ export {
   type WindowsJobObjectController,
 } from "./node/windowsJobObject.js";
 export { acquireFileLock } from "./node/atomicFileLock.js";
+export {
+  allowsLocalRpcRequest,
+  createRpcHostProofVerifier,
+  isRpcLoopbackHost,
+  RPC_HOST_PROOF_HEADER,
+  takeRpcHostSecret,
+} from "./node/rpcHostAuthorization.js";
 export * from "./node/instructionFiles.js";
 export {
   cleanupDiagnosticFiles,
@@ -78,6 +85,7 @@ export {
   atomicWritePrivateTextFile,
   backupCorruptFile,
   withFileLock,
+  tryWithFileLockSync,
   type SharedFileLockOptions,
 } from "./node/privateFilePersistence.js";
 export {
