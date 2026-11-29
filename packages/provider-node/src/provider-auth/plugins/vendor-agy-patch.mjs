@@ -126,5 +126,46 @@ export function patchAgy(path, source) {
     "        if (!late.length) {\n          turn.complete",
     '        if (late.length) throw new AgentTurnError("agy bridge: a delayed tool result needs a new admitted client turn")\n        if (!late.length) {\n          turn.complete',
   );
+  // agy 可能在续轮直接复述调用记录。只在终止时识别这类正文，不执行、不重发。
+  source = replacePinned(
+    source,
+    "function makeAnthropicStream(proc, turn, body, msgId, signal, step = turn.registerResponse(body)) {",
+    String.raw`function isTextOnlyToolContinuation(body, responseContent) {
+  const previous = body.messages?.at(-1)
+  if (previous?.role !== "user" || !Array.isArray(previous.content) ||
+      !previous.content.some((block) => block?.type === "tool_result") || !body.tools?.length) return false
+  const text = responseContent.filter((block) => block.type === "text").map((block) => block.text).join("")
+  const lines = text.split(/\r?\n/u).filter((line) => line.trim())
+  return lines.length > 0 && lines.every((line) => {
+    const match = /^\[tool call ([^\s\]]+) id=[^\s\]]+ args=\{.*\}\]$/u.exec(line.trimEnd())
+    return match && body.tools.some((tool) => tool.name === match[1])
+  })
+}
+
+function makeAnthropicStream(proc, turn, body, msgId, signal, step = turn.registerResponse(body)) {`,
+  );
+  source = replacePinned(
+    source,
+    "          const event = await turn.next()\n          if (finished) return",
+    `          let event = await turn.next()
+          if (finished) return
+          if (event.type === "result" && event.result.stopReason === "end_turn") {
+            closeBlock()
+            if (isTextOnlyToolContinuation(body, responseContent)) {
+              event = {
+                type: "error",
+                error: Object.assign(new AgentTurnError(
+                  "Antigravity returned tool calls as text. No tools were executed for this response.",
+                  "invalid_request_error",
+                ), { keepProcess: false, noRetry: true }),
+              }
+            }
+          }`,
+  );
+  source = replacePinned(
+    source,
+    '  if (type === "invalid_request_error") out.status = 400',
+    '  if (type === "invalid_request_error") out.status = out.code = 400',
+  );
   return patchAgyToolContinuation(patchAgyStartup(source));
 }

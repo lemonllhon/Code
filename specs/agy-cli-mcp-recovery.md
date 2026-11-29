@@ -30,6 +30,20 @@ sequenceDiagram
   Host-->>UI: 原 owner 的状态投影
 ```
 
+## 续跑返回工具文本时的终态
+
+- Antigravity 在收到结构化工具结果后若以 `end_turn` 结束，且助手正文仅由裸 `[tool call NAME id=… args={…}]` 记录组成，桥接层发送现有 SSE error，说明工具未执行。只识别本次请求暴露的工具。普通回答、Markdown 代码、真实工具和取消沿原路径。
+- Worker 在 ACP 响应结束时判定，Runtime 持有失败终态，桌面实时流和手机重放共用该状态。正文不得触发执行，错误不得自动重发，异常 ACP 进程移出复用池。
+- 此防护使用相同的提示词。缺少问题轮最终 ACP 入站材料，历史序列化是否触发本次复述仍待验证。验收覆盖工具续轮正文、正常代码示例、无工具结果的普通请求、真实调用及取消。
+
+```mermaid
+sequenceDiagram
+  Runtime->>Worker: 结构化工具结果
+  Worker->>ACP: 原续轮
+  ACP-->>Worker: 文本与终态
+  Worker-->>Runtime: 仅有工具记录则返回不可重试错误
+```
+
 ## 先行回归与验证边界
 
 1. 从不含 `ELECTRON_RUN_AS_NODE` 的 agy 环境启动真实 Windows nc.exe，MCP 子进程仍获得 Node 模式；含空格/中文路径的 stdio 正常。夹具执行真实 tools/list/tools/call 与取消。
