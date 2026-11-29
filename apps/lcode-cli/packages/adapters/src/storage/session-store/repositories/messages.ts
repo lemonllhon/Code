@@ -8,7 +8,6 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   MessageId,
   MessageInfo,
-  MessagePart,
   MessageWithParts,
   PartId,
   SessionId,
@@ -217,30 +216,29 @@ function readLocalMessages(
   const idQuery = selectedIds ? "select value from json_each(?)" : `select id ${ordered}`;
   const idArgs = selectedIds ? [JSON.stringify(selectedIds)] : [sessionID, limit ?? -1];
   const messageRows = selectedIds
-    ? (db
+    ? db
         .prepare(
           `select * from message where session_id=? and id in (${idQuery}) order by sequence is null, sequence,time_created,rowid`,
         )
-        .all(sessionID, ...idArgs) as unknown as MessageRow[])
-    : (db.prepare(`select * ${ordered}`).all(sessionID, limit ?? -1) as unknown as MessageRow[]);
+        .iterate(sessionID, ...idArgs)
+    : db.prepare(`select * ${ordered}`).iterate(sessionID, limit ?? -1);
+  // all() 会让整份历史的原始 JSON 和解码对象同时驻留。游标每次只交付一行，
+  // Map 的插入顺序即上面的持久消息顺序，后续 part 直接归入最终结果。
+  const byMessageId = new Map<string, MessageWithParts>();
+  for (const row of messageRows) {
+    const info = decodeMessageRow(row as unknown as MessageRow);
+    byMessageId.set(info.id, { info, parts: [] });
+  }
   const bounded = limit !== undefined || selectedIds !== undefined;
   const partRows = db
     .prepare(`select * from part where session_id=? ${bounded ? `and message_id in (${idQuery})` : ""}
     order by message_id, sequence is null,sequence,time_created,id`)
-    .all(sessionID, ...(bounded ? idArgs : [])) as unknown as PartRow[];
-  const partsByMessage = new Map<string, MessagePart[]>();
-
+    .iterate(sessionID, ...(bounded ? idArgs : []));
   for (const row of partRows) {
-    const part = decodePartRow(row);
-    const list = partsByMessage.get(row.message_id) ?? [];
-    list.push(part);
-    partsByMessage.set(row.message_id, list);
+    const part = decodePartRow(row as unknown as PartRow);
+    byMessageId.get(part.messageID)?.parts.push(part);
   }
-
-  return messageRows.map((row) => ({
-    info: decodeMessageRow(row),
-    parts: partsByMessage.get(row.id) ?? [],
-  }));
+  return [...byMessageId.values()];
 }
 
 export async function messageWithParts(

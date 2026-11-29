@@ -63,6 +63,42 @@ test("batch preserves content, signature, order and idempotent updates", async (
   }
 });
 
+test("transcript reads decode ordered SQLite rows without buffering raw JSON for the session", async (t) => {
+  const store = await fixture();
+  try {
+    const parts = [part(2), part(1), part(0)];
+    await store.saveParts({ sessionID, messageID, parts });
+    await store.saveMessage({
+      id: "empty" as MessageId,
+      sessionID,
+      role: "user",
+      agent: "fixture",
+      time: { created: 1 },
+    });
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    const prepare = db.prepare.bind(db);
+    t.mock.method(db, "prepare", (sql: string) => {
+      const statement = prepare(sql);
+      if (/select \* from (?:message|part) where session_id/i.test(sql)) {
+        t.mock.method(statement, "all", () => assert.fail("buffered the raw transcript"));
+      }
+      return statement;
+    });
+    const messages = await store.messages({ sessionID });
+    assert.deepEqual(
+      messages.map((m) => m.info.id),
+      [messageID, "empty"],
+    );
+    assert.deepEqual(
+      messages.map((m) => m.parts),
+      [parts, []],
+    );
+    assert.deepEqual(await store.readMessagePrefix({ sessionID, limit: 1 }), messages.slice(0, 1));
+  } finally {
+    store.close();
+  }
+});
+
 test("invalid owners and duplicate ids never partially write", async () => {
   const store = await fixture();
   try {

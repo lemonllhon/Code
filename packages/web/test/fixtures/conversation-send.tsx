@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- 发送夹具同时覆盖 composer、工作树准备与时间线故障注入，保持一个可复用浏览器入口。 */
 import { useLCodeSessionStore } from "@/store/lcodeSessionStore.js";
+import { useConversationShareSelectionStore } from "@/store/conversationShareSelectionStore.js";
 import { useWorktreeSettingsNavigation } from "@/store/worktreeSidebarStore.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -944,6 +945,15 @@ function WorkflowOwnerRecoveryFixture() {
         <V4ConversationContext value={fixture.context}>
           {query.has("reading-switch") && (
             <button onClick={() => setAlternate(true)}>Switch saved session</button>
+          )}
+          {query.has("reading-long") && (
+            <button
+              onClick={() =>
+                useConversationShareSelectionStore.getState().setScope(fixture.sessionId, "partial")
+              }
+            >
+              Select turns to share
+            </button>
           )}
           {FixtureSessionPane ? (
             <FixtureSessionPane

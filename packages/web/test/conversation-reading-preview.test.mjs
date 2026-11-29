@@ -95,7 +95,11 @@ test(
         `http://127.0.0.1:${port}/test/fixtures/conversation-send.html?owner-recovery&reading-preview&reading-long`,
       );
       const editor = page.getByTestId("v4-composer-input");
-      await page.waitForFunction(() => window.__readingSubscribeStarted);
+      await page
+        .waitForFunction(() => window.__readingSubscribeStarted)
+        .catch((error) => {
+          throw new Error(`Subscription did not start: ${errors.join("\n")}`, { cause: error });
+        });
       await editor.fill("Unsent draft during recovery");
       await editor.press("Enter");
       assert.equal((await editor.innerText()).trim(), "Unsent draft during recovery");
@@ -105,6 +109,10 @@ test(
       assert.equal(await page.getByText("Indexed fixture message", { exact: true }).count(), 0);
       assert.equal(await page.getByText("Last saved question", { exact: true }).count(), 0);
       assert.equal(await page.evaluate(() => Boolean(window.__readingIndexRequested)), false);
+      // 用浏览器的函数调用计数验证首帧只为实际时间线整理轮次，避免靠机器耗时判定。
+      const profiler = await page.context().newCDPSession(page);
+      await profiler.send("Profiler.enable");
+      await profiler.send("Profiler.startPreciseCoverage", { callCount: true });
       await page.evaluate(() => {
         window.__firstTimelineFrame = new Promise((resolve) => {
           const observe = () => {
@@ -137,9 +145,27 @@ test(
       const firstFrame = await page.evaluate(() => window.__firstTimelineFrame);
       assert.equal(firstFrame.nearBottom, true, JSON.stringify(firstFrame));
       assert.equal(firstFrame.tailVisible, true, JSON.stringify(firstFrame));
+      const { result } = await profiler.send("Profiler.takePreciseCoverage");
+      await profiler.detach();
+      const callCount = (name) =>
+        result
+          .flatMap((script) => script.functions)
+          .filter((fn) => fn.functionName === name)
+          .reduce((total, fn) => total + fn.ranges[0].count, 0);
+      const visibleTimelineCount = callCount("splitConversationTimelineLiveTail");
+      assert.ok(visibleTimelineCount > 0);
+      assert.equal(callCount("buildConversationTurnRenderUnits"), visibleTimelineCount);
       assert.equal((await editor.innerText()).trim(), "Unsent draft during recovery");
       await page.waitForFunction(() =>
         window.__readingOpenResults.some((p) => p.status === "success"),
+      );
+      await page.getByRole("button", { name: "Select turns to share" }).click();
+      const sharePanel = page.getByTestId("conversation-share-selection-panel");
+      await sharePanel.waitFor();
+      assert.equal(await sharePanel.getByRole("checkbox").count(), 30);
+      assert.equal(
+        await sharePanel.getByRole("button", { name: "History question 29" }).count(),
+        1,
       );
       assert.deepEqual(errors, []);
       await page.close();

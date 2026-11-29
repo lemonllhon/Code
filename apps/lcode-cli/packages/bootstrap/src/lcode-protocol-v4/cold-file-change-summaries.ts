@@ -29,6 +29,7 @@ interface WorkspaceCheckpointWithTurn {
 }
 
 type ReadArtifact = (snapshotRef: string) => Promise<string>;
+const MAX_PARALLEL_ARTIFACT_READS = 8;
 
 function isSplitProductTurnId(turnId: string | null | undefined): boolean {
   return Boolean(turnId?.includes("~"));
@@ -124,14 +125,13 @@ function readModelCompleteFileChangesFallback(
 async function aggregateWorkspaceCheckpoints(
   checkpoints: readonly WorkspaceCheckpointWithTurn[],
   readArtifact: ReadArtifact,
+  concurrency = 1,
 ): Promise<V4ConversationFileChangesResult> {
   const byPath = new Map<string, FileChangeAggregate>();
 
-  // checkpoint 顺序就是同一轮文件写入顺序，必须串行聚合 first-before → final-after。
-  for (const { checkpoint } of checkpoints) {
-    const artifact = parseWorkspaceCheckpointArtifact(
-      JSON.parse(await readArtifact(checkpoint.snapshotRef)),
-    );
+  // 同一轮可含数十次独立文件读取；按写入顺序消费限量预取的结果，避免 I/O 串行或净差异颠倒。
+  for await (const raw of readCheckpointsInOrder(checkpoints, readArtifact, concurrency)) {
+    const artifact = parseWorkspaceCheckpointArtifact(JSON.parse(raw));
     for (const file of artifact.files) {
       const fallback = countPatchLines(file.structuredPatch);
       const afterContent = resolveCheckpointAfterContent(file);
@@ -190,6 +190,23 @@ async function aggregateWorkspaceCheckpoints(
   };
 }
 
+async function* readCheckpointsInOrder(
+  checkpoints: readonly WorkspaceCheckpointWithTurn[],
+  readArtifact: ReadArtifact,
+  concurrency: number,
+) {
+  for (let offset = 0; offset < checkpoints.length; offset += concurrency) {
+    const batch = checkpoints.slice(offset, offset + concurrency);
+    const results = await Promise.allSettled(
+      batch.map(({ checkpoint }) => readArtifact(checkpoint.snapshotRef)),
+    );
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+      yield result.value;
+    }
+  }
+}
+
 export async function readConversationFileChangesFromEvents(input: {
   events: readonly SessionEvent[];
   messageIds: readonly string[];
@@ -232,7 +249,7 @@ export async function buildColdFileChangeSummaries(input: {
   const summaries = new Map<string, TurnFileChangeSummary>();
   const groups = [...checkpointsByMessageId.entries()];
   let cursor = 0;
-  const workerCount = Math.min(8, groups.length);
+  const workerCount = Math.min(MAX_PARALLEL_ARTIFACT_READS, groups.length);
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
       while (cursor < groups.length) {
@@ -241,7 +258,11 @@ export async function buildColdFileChangeSummaries(input: {
         if (!group) continue;
         const [messageId, checkpoints] = group;
         try {
-          const result = await aggregateWorkspaceCheckpoints(checkpoints, input.readArtifact);
+          const result = await aggregateWorkspaceCheckpoints(
+            checkpoints,
+            input.readArtifact,
+            Math.floor(MAX_PARALLEL_ARTIFACT_READS / workerCount),
+          );
           if (result.items.length === 0) continue;
           summaries.set(messageId, {
             additions: result.additions,

@@ -1,4 +1,5 @@
 import { PromptAttachmentFiles } from "./prompt-attachment-files.js";
+import { createScopedArtifactLookup } from "./scoped-artifact-directory.js";
 import { createToolArtifactUri } from "@lcode/contracts";
 // Storage adapters - EventStore, ArtifactStore, MemoryStore implementations
 
@@ -161,14 +162,26 @@ export class NodeToolArtifactStore implements ToolArtifactStorePort {
         : new Error("Tool artifact read cancelled");
     }
 
-    const { path, contentType, bytes, promptUpload } = await this.readArtifactFile(request.uri);
+    return this.readTextArtifact(request.uri);
+  }
+
+  createScopedTextReader(): (request: ToolArtifactReadRequest) => Promise<string> {
+    const lookup = createScopedArtifactLookup();
+    return async ({ uri }) => (await this.readTextArtifact(uri, lookup)).content;
+  }
+
+  private async readTextArtifact(
+    uri: string,
+    lookup?: ReturnType<typeof createScopedArtifactLookup>,
+  ) {
+    const { path, contentType, bytes, promptUpload } = await this.readArtifactFile(uri, lookup);
     const content = promptUpload
       ? `data:${contentType};base64,${bytes.toString("base64")}`
       : isTextArtifactContentType(contentType)
         ? bytes.toString("utf8")
         : bytes.toString("base64");
     return {
-      uri: request.uri,
+      uri,
       path,
       content,
       bytes: bytes.byteLength,
@@ -202,11 +215,26 @@ export class NodeToolArtifactStore implements ToolArtifactStorePort {
   /** 两条读回共用的定位 + 读文件：uri → 会话目录里含 artifactId 的那个文件。 */
   private async readArtifactFile(
     uri: string,
+    lookup?: ReturnType<typeof createScopedArtifactLookup>,
   ): Promise<{ path: string; contentType: string; bytes: Buffer; promptUpload?: true }> {
     const prompt = this.promptFiles.promptFile(uri);
     if (prompt) return { ...prompt, bytes: await readFile(prompt.path), promptUpload: true };
     const { artifactId, sessionId } = parseArtifactUri(uri);
     const sessionDir = join(this.rootDir, sanitizePathSegment(sessionId));
+    const cachedName = await lookup?.(sessionDir, artifactId);
+    if (cachedName) {
+      const path = join(sessionDir, cachedName);
+      try {
+        return {
+          path,
+          contentType: contentTypeForFileName(cachedName),
+          bytes: await readFile(path),
+        };
+      } catch (error) {
+        // 外部移动已有文件时，仅路径索引失效；重新从实时目录按同一个 URI 定位。
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
     const entries = await readdir(sessionDir);
     const fileName = entries.find((entry) => entry.includes(artifactId));
     if (!fileName) {

@@ -75,7 +75,9 @@ export async function resolveConversationReader(
     : ((await eventStore?.getEvents(rawId)) ?? []).filter(
         (event) => event.sequenceNumber <= sourceEventSeq,
       );
+  const scopedRead = ports?.artifactStore.createScopedTextReader?.();
   const readArtifact = async (uri: string) => {
+    if (scopedRead) return scopedRead({ uri, trace: traceContext });
     if (ports)
       return (await ports.artifactStore.readToolResultArtifact({ uri, trace: traceContext }))
         .content;
