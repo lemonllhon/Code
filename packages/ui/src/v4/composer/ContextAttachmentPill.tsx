@@ -10,6 +10,7 @@ interface ContextAttachmentPillProps {
   icon: ReactNode;
   label: string;
   onRemoveAll?: () => void;
+  restoreEditorFocus?: () => void;
   removeLabel: string;
   triggerProps?: Omit<ComponentProps<"button">, "children"> &
     Partial<Record<`data-${string}`, string | number>>;
@@ -24,6 +25,7 @@ export function ContextAttachmentPill({
   icon,
   label,
   onRemoveAll,
+  restoreEditorFocus,
   removeLabel,
   triggerProps,
 }: ContextAttachmentPillProps) {
@@ -56,6 +58,8 @@ export function ContextAttachmentPill({
             aria-label={removeLabel}
             onClick={(event) => {
               event.stopPropagation();
+              // 删除全部会卸载当前按钮，键盘焦点先回到这份草稿的编辑器。
+              if (event.detail === 0) restoreEditorFocus?.();
               onRemoveAll();
             }}
           >

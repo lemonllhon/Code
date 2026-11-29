@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Clock3Icon } from "lucide-react";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
@@ -41,6 +41,7 @@ export function ConversationMomentPicker({
   const office = useIsOfficeMode();
   const [open, setOpen] = useState(false);
   const [limit, setLimit] = useState(MENU_PAGE);
+  const pickerRef = useRef<HTMLButtonElement>(null);
   const { messageStreamShowTodos, messageStreamShowReasoning, messageStreamFirstReasoningRowId } =
     visibility;
   const options = useMemo(
@@ -68,6 +69,14 @@ export function ConversationMomentPicker({
     [flowItems, startedAt, options, intl, open],
   );
   if (!selected && !hasConversationWorkMoments(flowItems, options)) return null;
+  const recent = moments.slice(-limit);
+  // 重新打开时仅额外呈现较早的勾选项，避免为它挂载整段历史。
+  const earlierSelection =
+    selected &&
+    moments
+      .slice(0, Math.max(0, moments.length - limit))
+      .find((moment) => moment.id === selected.id);
+  const visibleMoments = earlierSelection ? [earlierSelection, ...recent] : recent;
   const label = intl.formatMessage({ id: "chat.history.moments" });
   const title = selected
     ? [selected.time, conversationMomentTitle(selected, office)].filter(Boolean).join(" · ")
@@ -90,6 +99,7 @@ export function ConversationMomentPicker({
       >
         <DropdownMenuTrigger asChild>
           <Button
+            ref={pickerRef}
             size="default"
             variant="outline"
             className={cn(
@@ -134,7 +144,7 @@ export function ConversationMomentPicker({
                 }
               }}
             >
-              {moments.slice(-limit).map((moment) => (
+              {visibleMoments.map((moment) => (
                 <DropdownMenuRadioItem
                   key={moment.id}
                   value={moment.id}
@@ -164,7 +174,18 @@ export function ConversationMomentPicker({
           title={back}
           aria-label={back}
           data-testid="conversation-moment-latest"
-          onClick={() => onSelect(null)}
+          onClick={(event) => {
+            // 键盘触发后此按钮会卸载，提前把焦点交给会保留的入口。
+            if (event.detail === 0) {
+              const target = hasConversationWorkMoments(flowItems, options)
+                ? pickerRef.current
+                : event.currentTarget
+                    .closest("[data-conversation-history-header]")
+                    ?.querySelector<HTMLButtonElement>("[data-history-open]");
+              target?.focus({ preventScroll: true });
+            }
+            onSelect(null);
+          }}
         >
           <span className="min-w-0">{intl.formatMessage({ id: "chat.history.backToLatest" })}</span>
           {hasNew && (

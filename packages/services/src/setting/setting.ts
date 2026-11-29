@@ -1,4 +1,10 @@
-import type { AppSettings, ProjectMutationRequest, ProjectMutationResult } from "@lcode/shared";
+import type {
+  AppSettings,
+  ProjectMutationRequest,
+  ProjectMutationResult,
+  StartupAnimationUpdate,
+  StartupAnimationUpdateResult,
+} from "@lcode/shared";
 import { ServiceChannels } from "@lcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
@@ -9,6 +15,7 @@ export interface ISettingService {
   ): Promise<import("@lcode/shared").RemoteDeviceMutationResult>;
   get(): Promise<AppSettings>;
   mutateProject(request: ProjectMutationRequest): Promise<ProjectMutationResult>;
+  updateStartupAnimation(request: StartupAnimationUpdate): Promise<StartupAnimationUpdateResult>;
   update(
     patch: Partial<AppSettings>,
     expectedAccountSettings?: Pick<

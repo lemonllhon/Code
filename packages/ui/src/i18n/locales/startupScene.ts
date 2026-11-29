@@ -43,6 +43,10 @@ export const startupSceneZhCN: Record<string, string> = {
   "settings.startupScene.failed":
     "无法保存或使用背景资源，请检查格式、尺寸、视频时长及本机存储后重试。",
   "settings.startupScene.saved": "动画已保存，下次冷启动生效。",
+  "settings.startupScene.conflict": "此场景已在另一个窗口中修改，当前草稿已保留。",
+  "settings.startupScene.loadSaved": "放弃草稿并加载已保存版本",
+  "settings.startupScene.replaceSaved": "以草稿替换已保存版本",
+  "settings.startupScene.retryOriginal": "恢复原版并移除已保存版本",
   "settings.startupScene.linear": "线性",
   "settings.startupScene.quadraticOut": "二次 · 减速",
   "settings.startupScene.cubicInOut": "三次 · 渐入渐出",
@@ -97,6 +101,11 @@ export const startupSceneEnUS: Record<string, string> = {
   "settings.startupScene.failed":
     "Unable to save or use this background resource. Check its format, dimensions, video duration and device storage.",
   "settings.startupScene.saved": "Animation saved for the next cold startup.",
+  "settings.startupScene.conflict":
+    "This scene changed in another window. Your draft is still here.",
+  "settings.startupScene.loadSaved": "Discard draft and load saved version",
+  "settings.startupScene.replaceSaved": "Replace saved version with draft",
+  "settings.startupScene.retryOriginal": "Restore original and remove saved version",
   "settings.startupScene.linear": "Linear",
   "settings.startupScene.quadraticOut": "Quadratic out",
   "settings.startupScene.cubicInOut": "Cubic in/out",

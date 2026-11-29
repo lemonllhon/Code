@@ -30,8 +30,10 @@ export async function runGitReviewPassiveEntryCases(t, { page, url }) {
   });
   await t.test("真实状态面板：运行期间已编辑的远端发布配置不被完成态自动草稿覆盖", async () => {
     await page.goto(`${url}?panel`);
+    // 真实状态面板首次挂载时，Vite 的导航完成可能早于 React 安装新页面的测试桥。
+    await page.getByTestId("session").waitFor();
     await fixture("dirty", []);
-    await page.waitForFunction(() => globalThis.__gitCommitFixture.navigationReady());
+    await page.waitForFunction(() => globalThis.__gitCommitFixture?.navigationReady());
     await fixture("openNetwork");
     await page.getByTestId("git-publish-toggle").click();
     await page.getByTestId("git-publish-branch-enabled").check();

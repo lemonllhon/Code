@@ -1,7 +1,13 @@
+import { applyStartupAnimationUpdate } from "@lcode/shared/startup-animation-update";
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
 import type { IServiceAccessor } from "@lcode/services";
-import { appSettingsSchema, type AppSettings, type IPlatformService } from "@lcode/shared";
+import {
+  appSettingsSchema,
+  type AppSettings,
+  type IPlatformService,
+  type StartupAnimationUpdate,
+} from "@lcode/shared";
 import { ServiceProvider } from "../../ui/src/hooks/useServices.js";
 import { PlatformProvider } from "../../ui/src/hooks/usePlatform.js";
 import { LCodeIntlProvider } from "../../ui/src/i18n/IntlProvider.js";
@@ -23,14 +29,22 @@ import "../../ui/src/styles.css";
 let settings = appSettingsSchema.parse(
   JSON.parse(localStorage.getItem("startup-settings-fixture") ?? "{}"),
 );
+function updateSettings(patch: Partial<AppSettings>) {
+  if ((globalThis as typeof globalThis & { startupSettingsFail?: boolean }).startupSettingsFail)
+    throw new Error("Simulated settings failure");
+  settings = appSettingsSchema.parse({ ...settings, ...patch });
+  localStorage.setItem("startup-settings-fixture", JSON.stringify(settings));
+}
 const services = {
   settingService: {
     get: async () => settings,
+    updateStartupAnimation: async (request: StartupAnimationUpdate) => {
+      const result = applyStartupAnimationUpdate(settings.desktopStartupAnimation, request);
+      if (result.status === "applied") updateSettings({ desktopStartupAnimation: result.settings });
+      return result;
+    },
     update: async (patch: Partial<AppSettings>) => {
-      if ((globalThis as typeof globalThis & { startupSettingsFail?: boolean }).startupSettingsFail)
-        throw new Error("Simulated settings failure");
-      settings = appSettingsSchema.parse({ ...settings, ...patch });
-      localStorage.setItem("startup-settings-fixture", JSON.stringify(settings));
+      updateSettings(patch);
     },
   },
   broadcastService: { send: async () => {} },

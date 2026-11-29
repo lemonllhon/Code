@@ -106,6 +106,18 @@ test("unrelated native settings retain their original routing without invalidati
   assert.deepEqual(h.notifications, [[], [], []]);
 });
 
+test("startup animation commit invalidates settings in each live window", () => {
+  const h = fixture();
+  h.send({ desktopStartupAnimation: { mode: "cinematic", preset: "baili", volume: 0.75 } });
+  assert.deepEqual(h.notifications, [
+    [PlatformChannels.SettingsChanged],
+    [PlatformChannels.SettingsChanged],
+    [],
+  ]);
+  assert.deepEqual(h.native, []);
+  assert.deepEqual(h.warnings, []);
+});
+
 test("invalid location or revision is rejected by the production IPC schema before notification", () => {
   const h = fixture();
   h.send({ memoryStorageLocation: "other" });

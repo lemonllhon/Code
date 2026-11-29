@@ -1,11 +1,12 @@
+import { applyStartupAnimationUpdate } from "@lcode/shared/startup-animation-update";
 import { readFile, mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { withFileLock } from "@lcode/shared/node";
 import type {
   AppSettings,
   ProviderFamilyDomain,
   ProviderFamilyConnectionSelectionSettings,
+  StartupAnimationUpdateResult,
 } from "@lcode/shared";
 import {
   appSettingsPatchSchema,
@@ -20,7 +21,7 @@ import { settingDirectoryCommands } from "./settingDirectoryCommands.js";
 import { isEffectiveDevelopmentNodeEnv } from "../runtime-tools/nodeEnv.js";
 import { maybeThrowInjectedFsFault } from "../fs/fsFaultInjection.js";
 import { atomicWriteText } from "../fs/atomicFileUtils.js";
-import { withSettingsWriteQueueTimeout } from "./settingsWriteQueue.js";
+import { createSettingsWriteQueue } from "./settingsWriteQueue.js";
 import { applyProjectMutation } from "./projectMutations.js";
 import { applyRemoteDeviceMutation, migrateRemoteDeviceSettings } from "./remoteDeviceMutations.js";
 import { readProjectSettings } from "./projectSettingsRead.js";
@@ -247,40 +248,8 @@ export function createSettingServiceWithMigrations(): {
     resolveOrganization: (connection: LegacyTeamConnection) => Promise<string | null>,
   ) => Promise<readonly ProviderFamilyDomain[]>;
 } {
-  let updateQueue = Promise.resolve();
-  let commitQueue = Promise.resolve();
-  let writeQueueGeneration = 0;
-
-  const runSettingsCommit = async (commit: () => Promise<void>) => {
-    const queued = commitQueue.then(commit, commit);
-    commitQueue = queued.catch(() => {});
-    await queued;
-  };
-
-  const enqueueSettingsWrite = async (
-    runUpdate: (shouldCommit: () => boolean, enterCommitPhase: () => void) => Promise<void>,
-  ) => {
-    const runCurrentUpdate = () => {
-      const currentGeneration = ++writeQueueGeneration;
-      const shouldCommit = () => currentGeneration === writeQueueGeneration;
-      return withFileLock(`${getSettingsFile()}.lock`, () =>
-        withSettingsWriteQueueTimeout(
-          (enterCommitPhase) => runUpdate(shouldCommit, enterCommitPhase),
-          () => {
-            if (writeQueueGeneration === currentGeneration) {
-              writeQueueGeneration += 1;
-            }
-          },
-        ),
-      );
-    };
-    const queued = updateQueue.then(
-      () => runCurrentUpdate(),
-      () => runCurrentUpdate(),
-    );
-    updateQueue = queued.catch(() => {});
-    await queued;
-  };
+  const { enqueueSettingsWrite, runSettingsCommit, waitForPendingWrites } =
+    createSettingsWriteQueue(getSettingsFile);
 
   // 两类注册表共用原文件锁与提交顺序，不能为设备另建设置写入者。
   async function mutateRegistry<T>(
@@ -310,10 +279,26 @@ export function createSettingServiceWithMigrations(): {
     mutateRemoteDevice: (request) =>
       mutateRegistry((current) => applyRemoteDeviceMutation(current, request)),
     mutateProject: (request) => mutateRegistry((current) => applyProjectMutation(current, request)),
+    async updateStartupAnimation(request) {
+      let result: StartupAnimationUpdateResult | undefined;
+      await enqueueSettingsWrite(async (shouldCommit, enterCommitPhase) => {
+        const current = await readSettings();
+        result = applyStartupAnimationUpdate(current.desktopStartupAnimation, request);
+        if (result.status === "conflict") return;
+        await writeSettings(
+          appSettingsSchema.parse({ ...current, desktopStartupAnimation: result.settings }),
+          shouldCommit,
+          runSettingsCommit,
+          enterCommitPhase,
+        );
+      });
+      if (!result) throw new Error("Startup animation settings command did not complete");
+      return result;
+    },
     async get(): Promise<AppSettings> {
       // 设置切换后可能立即创建或冷恢复 Session；读取若越过已入队写入，
       // runtime 会固定旧开关值。先等待现有写队列，保证启动偏好读取到已提交的选择。
-      await updateQueue;
+      await waitForPendingWrites();
       const result = await readSettingsWithMeta();
       if (!result.needsMigrationPersist) {
         return result.settings;
@@ -326,7 +311,7 @@ export function createSettingServiceWithMigrations(): {
         }
 
         // 初始化原因：旧版设置可能已把无法区分来源的默认值落盘；升级后按 schema 统一迁移一次。
-        // 迁移写盘必须进入 updateQueue，并在队列内重读最新文件，避免覆盖并发保存的其他设置。
+        // 迁移写盘必须进入写入队列，并在队列内重读最新文件，避免覆盖并发保存的其他设置。
         await writeSettings(latest.settings, shouldCommit, runSettingsCommit, enterCommitPhase);
       });
 

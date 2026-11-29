@@ -1,3 +1,5 @@
+import { withFileLock } from "@lcode/shared/node";
+
 const SETTINGS_WRITE_QUEUE_TIMEOUT_MS = 30_000;
 const SETTINGS_WRITE_QUEUE_TIMEOUT_ENV = "LCODE_SETTING_WRITE_QUEUE_TIMEOUT_MS";
 
@@ -46,4 +48,41 @@ export function withSettingsWriteQueueTimeout(
   });
 
   return Promise.race([runUpdate(enterCommitPhase), timeoutPromise]).finally(clearQueueTimeout);
+}
+
+/** 所有设置命令共用文件锁、写入顺序和 rename 提交临界区。 */
+export function createSettingsWriteQueue(getSettingsFile: () => string) {
+  let updateQueue = Promise.resolve();
+  let commitQueue = Promise.resolve();
+  let writeQueueGeneration = 0;
+
+  const runSettingsCommit = async (commit: () => Promise<void>) => {
+    const queued = commitQueue.then(commit, commit);
+    commitQueue = queued.catch(() => {});
+    await queued;
+  };
+
+  const enqueueSettingsWrite = async (
+    runUpdate: (shouldCommit: () => boolean, enterCommitPhase: () => void) => Promise<void>,
+  ) => {
+    const runCurrentUpdate = () => {
+      const currentGeneration = ++writeQueueGeneration;
+      const shouldCommit = () => currentGeneration === writeQueueGeneration;
+      return withFileLock(`${getSettingsFile()}.lock`, () =>
+        withSettingsWriteQueueTimeout(
+          (enterCommitPhase) => runUpdate(shouldCommit, enterCommitPhase),
+          () => {
+            if (writeQueueGeneration === currentGeneration) {
+              writeQueueGeneration += 1;
+            }
+          },
+        ),
+      );
+    };
+    const queued = updateQueue.then(runCurrentUpdate, runCurrentUpdate);
+    updateQueue = queued.catch(() => {});
+    await queued;
+  };
+
+  return { enqueueSettingsWrite, runSettingsCommit, waitForPendingWrites: () => updateQueue };
 }

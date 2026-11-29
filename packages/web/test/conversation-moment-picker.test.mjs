@@ -28,6 +28,7 @@ test(
     for (const [width, height, count, english] of [
       [1280, 900, 4],
       [1280, 900, 18],
+      [1280, 900, 49, true],
       [320, 360, 18],
       [320, 360, 18, true],
     ]) {
@@ -111,6 +112,21 @@ test(
       assert.equal(await picker.getAttribute("aria-expanded"), "true");
       assert.notEqual(await settledBackground(picker), restingBackground);
       const choices = menu.getByRole("menuitemradio");
+      if (count === 49) {
+        const earlier = menu.getByRole("menuitem", { name: "Show earlier moments" });
+        assert.equal(await choices.count(), 48);
+        await earlier.press("Enter");
+        await choices.getByText(longTitle, { exact: true }).click();
+        await menu.waitFor({ state: "detached" });
+        await picker.click();
+        const selected = menu.getByRole("menuitemradio", { checked: true });
+        await selected.getByText(longTitle, { exact: true }).waitFor();
+        assert.equal(await choices.count(), 49);
+        await earlier.press("Enter");
+        assert.equal(await choices.getByText(longTitle, { exact: true }).count(), 1);
+        await page.close();
+        continue;
+      }
       assert.equal(await choices.count(), count);
       const geometry = await menu.evaluate((element) => {
         const style = getComputedStyle(element);
@@ -216,8 +232,9 @@ test(
         assert.notEqual(await settledBackground(chosen), await settledBackground(choices.nth(1)));
         await page.keyboard.press("Escape");
         await menu.waitFor({ state: "detached" });
-        await latest.click();
+        await latest.press("Enter");
         await latest.waitFor({ state: "detached" });
+        assert.ok(await picker.evaluate((element) => document.activeElement === element));
         await page.mouse.move(0, 0);
         assert.equal(await settledBackground(picker), restingBackground);
       }

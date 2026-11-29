@@ -2,6 +2,7 @@ import { PresentationIcon, Trash2Icon } from "lucide-react";
 import type { AttachmentHoverCardContentProps } from "@/components/ai-elements/attachments.js";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { useRestorePromptEditorFocus } from "@/prompt-editor/editorFocus.js";
 import type { PptxElementReference } from "@/lib/pptxElementReference.js";
 import { ContextAttachmentPill } from "@/v4/composer/ContextAttachmentPill.js";
 
@@ -23,6 +24,7 @@ export function PptxElementReferenceChip({
   onRemoveAll?: () => void;
 }) {
   const { intl } = useLCodeIntl();
+  const restoreEditorFocus = useRestorePromptEditorFocus();
   if (references.length === 0) {
     return null;
   }
@@ -39,6 +41,7 @@ export function PptxElementReferenceChip({
       icon={<PresentationIcon className="size-4 shrink-0 text-foreground-subtle" />}
       label={label}
       onRemoveAll={onRemoveAll}
+      restoreEditorFocus={restoreEditorFocus}
       removeLabel={removeLabel}
     >
       {references.map((reference) => (
@@ -91,6 +94,7 @@ export function PptxElementReferenceChip({
               title={removeLabel}
               onClick={(event) => {
                 event.stopPropagation();
+                if (event.detail === 0 && references.length === 1) restoreEditorFocus?.();
                 onRemove(reference.id);
               }}
             >

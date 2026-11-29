@@ -9,6 +9,7 @@ import { PlatformProvider } from "../../ui/src/hooks/usePlatform.js";
 import { StoreProvider } from "../../ui/src/store/StoreProvider.js";
 import { LCodeIntlProvider } from "../../ui/src/i18n/IntlProvider.js";
 import { notifyStartupSurface } from "../src/renderer/src/startup/bridge.js";
+import { saveStartupSceneImage } from "../src/renderer/src/startup/sceneImages.js";
 import "../../ui/src/styles.css";
 
 const reasons: LoginCompleteReason[] = [];
@@ -18,7 +19,11 @@ const services = {
 } as unknown as IServiceAccessor;
 let finishPreparation = () => {};
 Object.assign(window, {
-  welcomeFixture: { reasons, finishPreparation: () => finishPreparation() },
+  welcomeFixture: {
+    reasons,
+    finishPreparation: () => finishPreparation(),
+    saveSceneImage: saveStartupSceneImage,
+  },
 });
 
 function WelcomeFixture() {

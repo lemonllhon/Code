@@ -56,7 +56,10 @@ export function ConversationHistoryTrigger({
     </>
   );
   return (
-    <div className="flex w-full min-w-0 items-center gap-2 border-b border-border/50 pb-2">
+    <div
+      data-conversation-history-header
+      className="flex w-full min-w-0 items-center gap-2 border-b border-border/50 pb-2"
+    >
       <div className="relative flex min-w-0 flex-1 items-center gap-1 pe-5">
         <CollapsibleTrigger asChild>
           <button

@@ -45,7 +45,7 @@ test("startup scene validation and save preserve later edits", { timeout: 90_000
       index,
     );
     return page.evaluate(
-      (index) => globalThis.startupSceneEditorFixture.saveRequests[index].settings.scenes.aemeath,
+      (index) => globalThis.startupSceneEditorFixture.saveRequests[index].request.scene,
       index,
     );
   }
@@ -121,3 +121,114 @@ test("startup scene validation and save preserve later edits", { timeout: 90_000
   assert.equal(await color.getAttribute("aria-invalid"), null);
   assert.equal(await color.inputValue(), "#dea7c9");
 });
+
+test("HEX Enter retains focus and Escape cancels pending input", { timeout: 45_000 }, async (t) => {
+  const { browser, port } = await startWorkflowProgressBrowser(t);
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${port}/test/fixtures/startup-scene-editor.html`, {
+    waitUntil: "commit",
+  });
+  const color = page.getByRole("textbox", { name: "线条颜色" });
+  await color.fill("#123");
+  await color.press("Enter");
+  assert.equal(await color.getAttribute("aria-invalid"), "true");
+  assert.equal(await color.evaluate((input) => input === input.ownerDocument.activeElement), true);
+  await color.press("Escape");
+  assert.equal(await color.inputValue(), "#dea7c9");
+  assert.equal(await color.getAttribute("aria-invalid"), null);
+  assert.equal(await color.evaluate((input) => input === input.ownerDocument.activeElement), true);
+  await color.fill("#AABBCC");
+  await color.press("Enter");
+  assert.equal(await color.inputValue(), "#aabbcc");
+  assert.equal(await color.evaluate((input) => input === input.ownerDocument.activeElement), true);
+});
+
+test(
+  "media storage can overlap startup settings edits from another window",
+  { timeout: 45_000 },
+  async (t) => {
+    const { browser, port } = await startWorkflowProgressBrowser(t);
+    const page = await browser.newPage();
+    await page.goto(
+      `http://127.0.0.1:${port}/test/fixtures/startup-scene-editor.html?integrated=1`,
+      {
+        waitUntil: "commit",
+      },
+    );
+    await page.getByRole("button", { name: "制作动画" }).click();
+    const file = page.getByLabel("自选背景图", { exact: true });
+    await file.setInputFiles({
+      name: "scene.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("fixture"),
+    });
+    await page.waitForFunction(
+      () => globalThis.startupSceneEditorFixture.mediaRequests.length === 1,
+    );
+    await page.evaluate(() => globalThis.startupSceneEditorFixture.mediaRequests[0].finish(true));
+    await page.getByText("scene.png", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "保存动画" }).click();
+    await page.waitForFunction(() => globalThis.startupSceneEditorFixture.storedMedia.length === 1);
+    await page.evaluate(async () => {
+      const fixture = globalThis.startupSceneEditorFixture;
+      await fixture.applyExternalChange({ type: "preferences", volume: 0.75 });
+      await fixture.applyExternalChange({
+        type: "saveScene",
+        preset: "baili",
+        expectedScene: null,
+        scene: { accent: "#010203" },
+      });
+    });
+    await page.getByRole("combobox", { name: "视频音量" }).filter({ hasText: "75%" }).waitFor();
+    await page.evaluate(() => globalThis.startupSceneEditorFixture.finishStorage());
+    await page.getByRole("status", { name: "" }).waitFor();
+    const settings = await page.evaluate(
+      () => globalThis.startupSceneEditorFixture.readSettings().desktopStartupAnimation,
+    );
+    assert.equal(settings.volume, 0.75);
+    assert.equal(settings.scenes.baili.accent, "#010203");
+    assert.equal(settings.scenes.aemeath.image, "custom");
+    assert.equal(settings.scenes.aemeath.imageId, "2cb5d2aa-abe4-4d00-ac81-4117ea543c91");
+
+    const color = page.getByRole("textbox", { name: "线条颜色" });
+    await color.fill("#223344");
+    await color.press("Enter");
+    const remoteScene = { ...settings.scenes.aemeath, accent: "#112233" };
+    const newerRemoteScene = { ...remoteScene, accent: "#334455" };
+    const externalSave = (expectedScene, scene) =>
+      page.evaluate(
+        ([expectedScene, scene]) =>
+          globalThis.startupSceneEditorFixture.applyExternalChange({
+            type: "saveScene",
+            preset: "aemeath",
+            scene,
+            expectedScene,
+          }),
+        [expectedScene, scene],
+      );
+    await externalSave(settings.scenes.aemeath, remoteScene);
+    await page.getByRole("button", { name: "保存动画" }).click();
+    await page.getByRole("alert").filter({ hasText: "此场景已在另一个窗口中修改" }).waitFor();
+    assert.equal(await color.inputValue(), "#223344");
+    const persistedAccent = () =>
+      page.evaluate(
+        () =>
+          globalThis.startupSceneEditorFixture.readSettings().desktopStartupAnimation.scenes.aemeath
+            .accent,
+      );
+    assert.equal(await persistedAccent(), "#112233");
+    await externalSave(remoteScene, newerRemoteScene);
+    const replace = page.getByRole("button", { name: "以草稿替换已保存版本" });
+    await replace.click();
+    await page.waitForFunction(
+      () =>
+        globalThis.startupSceneEditorFixture.lastResult?.status === "conflict" &&
+        globalThis.startupSceneEditorFixture.lastResult.currentScene.accent === "#334455",
+    );
+    assert.equal(await persistedAccent(), "#334455");
+    assert.equal(await color.inputValue(), "#223344");
+    await replace.click();
+    await page.getByRole("status", { name: "" }).waitFor();
+    assert.equal(await persistedAccent(), "#223344");
+  },
+);

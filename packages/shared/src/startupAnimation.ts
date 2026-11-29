@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { startupSceneSchema, DEFAULT_STARTUP_SCENE } from "./startupScene.js";
 export * from "./startupScene.js";
+export type {
+  StartupAnimationUpdate,
+  StartupAnimationUpdateResult,
+} from "./startupAnimationUpdate.js";
 
 export const STARTUP_ANIMATION_PRESETS = ["baili", "aemeath", "custom"] as const;
 export type StartupAnimationPreset = (typeof STARTUP_ANIMATION_PRESETS)[number];
@@ -44,6 +48,7 @@ export const startupAnimationSettingsSchema = z.preprocess((input) => {
   return settings;
 }, currentStartupAnimationSettingsSchema);
 export type StartupAnimationSettings = z.infer<typeof startupAnimationSettingsSchema>;
+
 const defaultBailiScene = startupSceneSchema.parse({ accent: "#b7dbff", background: "#04070d" });
 export function getDefaultStartupScene(preset: StartupAnimationPreset) {
   return preset === "baili" ? defaultBailiScene : DEFAULT_STARTUP_SCENE;
@@ -67,7 +72,7 @@ export function getStartupAnimationChoice(
 }
 export function startupAnimationChoicePatch(
   choice: StartupAnimationChoice,
-): Partial<StartupAnimationSettings> {
+): Partial<Pick<StartupAnimationSettings, "mode" | "preset">> {
   // 原来的 mode/preset 二级选择会锁住默认预设；单一选择一次写入两个旧字段，保留配置兼容。
   return choice === "official"
     ? { mode: "simple" }

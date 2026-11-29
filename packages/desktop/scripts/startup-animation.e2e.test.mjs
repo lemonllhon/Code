@@ -1,6 +1,6 @@
 import { runWallpaperTests } from "./startup-wallpaper.e2e.mjs";
 import { runStartupPerformanceTests } from "./startup-performance.e2e.mjs";
-import { openWallpaperFixture } from "./startup-wallpaper-runtime.mjs";
+import { openWallpaperFixture, serveBuiltStartupFixture } from "./startup-wallpaper-runtime.mjs";
 import { runStartupSceneColdTest, runStartupSceneEditorTest } from "./startup-scene.e2e.mjs";
 import { runStartupSceneResourceTests } from "./startup-scene-resources.e2e.mjs";
 import { runStartupWelcomeTests, runCustomStartupEditorTest } from "./startup-welcome.e2e.mjs";
@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createRequire } from "node:module";
-import { createServer, build, preview } from "vite";
+import { createServer, build } from "vite";
 import { _electron, chromium } from "playwright-core";
 import tailwindcss from "@tailwindcss/vite";
 import { startupMediaPlugin } from "./startupMediaPlugin.ts";
@@ -21,6 +21,8 @@ import {
 
 const desktopRoot = resolve(import.meta.dirname, "..");
 const artifacts = resolve(desktopRoot, ".e2e-artifacts/startup-animation");
+const packagedStage = resolve(artifacts, "packaged-stage");
+const packagedRenderer = resolve(packagedStage, "out/renderer");
 // 只替换业务依赖；真实 index.html、播放器、CSS、媒体服务与首窗快照契约均直接取源码。
 const fixture = `
 import { notifyStartupShellReady, notifyStartupSurface, previewStartupAnimation } from './startup/bridge.js';
@@ -253,8 +255,6 @@ test(
     await t.test(
       "ordinary production build includes complete media and plays from actual ASAR",
       async () => {
-        const stage = resolve(artifacts, "packaged-stage");
-        const outDir = resolve(stage, "out/renderer");
         await build({
           ...common,
           publicDir: false,
@@ -265,18 +265,18 @@ test(
             fixturePlugin,
           ],
           build: {
-            outDir,
+            outDir: packagedRenderer,
             emptyOutDir: true,
             rollupOptions: { input: resolve(desktopRoot, "src/renderer/index.html") },
           },
         });
-        await assertStartupMediaPackaging(desktopRoot, outDir);
+        await assertStartupMediaPackaging(desktopRoot, packagedRenderer);
         for (const name of ["baili.mp4", "baili-lite.mp4", "baili-wallpaper.mp4"]) {
-          assert.ok((await readFile(resolve(outDir, "startup-media", name))).length > 0);
+          assert.ok((await readFile(resolve(packagedRenderer, "startup-media", name))).length > 0);
         }
         const { createPackage } = createRequire(import.meta.url)("@electron/asar");
         const archive = resolve(artifacts, "packaged.asar");
-        await createPackage(stage, archive);
+        await createPackage(packagedStage, archive);
         await assertPackagedStartupMedia(desktopRoot, archive);
         const query = {
           startupAnimation: JSON.stringify({
@@ -311,14 +311,8 @@ test(
             resolve(artifacts, "packaged.asar/out/renderer/index.html"),
           );
         } else {
-          const staticServer = await preview({
-            configFile: false,
-            root: desktopRoot,
-            build: { outDir: resolve(artifacts, "packaged-stage/out/renderer") },
-            preview: { host: "127.0.0.1", port: 0 },
-          });
-          t.after(() => new Promise((resolve) => staticServer.httpServer.close(resolve)));
-          await page.goto(`${staticServer.resolvedUrls.local[0]}?ready=1&settings=1&locale=zh-CN`);
+          const previewOrigin = await serveBuiltStartupFixture(t, desktopRoot, packagedRenderer);
+          await page.goto(`${previewOrigin}?ready=1&settings=1&locale=zh-CN`);
         }
         const animation = page.getByRole("combobox", { name: "启动动画", exact: true });
         await animation.waitFor();
@@ -370,7 +364,12 @@ test(
     await runStartupSceneResourceTests({ t, page, navigate, artifacts });
     await runCustomStartupEditorTest({ t, page, artifacts });
     await runWallpaperTests({ t, page, hasMedia, artifacts });
-    if (hasMedia) await runStartupWelcomeTests({ t, page, origin, artifacts });
+    if (hasMedia) {
+      // 欢迎模块的开发态按需编译会让首个导航超时，随后用例收到前一个导航的结果。
+      // 复用已打包的渲染资源，并用同一个 HTTP 源保留自选媒体的 IndexedDB。
+      const previewOrigin = await serveBuiltStartupFixture(t, desktopRoot, packagedRenderer);
+      await runStartupWelcomeTests({ t, page, origin: previewOrigin, artifacts });
+    }
     assert.deepEqual(errors, []);
     await writeFile(
       resolve(

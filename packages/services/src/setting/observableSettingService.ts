@@ -40,6 +40,14 @@ export function createObservableSettingService(base: ISettingService): Observabl
       }
       return result;
     },
+    async updateStartupAnimation(request) {
+      const result = await base.updateStartupAnimation(request);
+      if (result.status === "applied") {
+        const keys = Object.freeze(["desktopStartupAnimation"] as const);
+        for (const listener of listeners) listener(Object.freeze({ keys }));
+      }
+      return result;
+    },
     async update(patch, expectedAccountSettings): Promise<void> {
       if (expectedAccountSettings) await base.update(patch, expectedAccountSettings);
       else await base.update(patch);

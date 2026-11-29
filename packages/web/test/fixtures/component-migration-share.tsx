@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ConversationShareAccessMode } from "@lcode/shared";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
+import { PromptEditorFocusRef } from "@/prompt-editor/editorFocus.js";
 import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
 import { CodeCommentAttachmentChip } from "@/v4/composer/CodeCommentAttachmentChip.js";
 import { ConversationShareConfirmationDock } from "@/v4/ConversationShareConfirmationDock.js";
@@ -65,23 +66,32 @@ function Fixture() {
 function ChatControlsFixture() {
   const [removes, setRemoves] = useState(0);
   const [opens, setOpens] = useState(0);
+  const editor = useRef<HTMLInputElement>(null);
+  const removeLast = new URLSearchParams(location.search).has("remove-last");
   return (
     <main className="grid min-w-0 gap-4 p-4">
-      <CodeCommentAttachmentChip
-        comments={[
-          {
-            workspacePath: "/project",
-            id: "comment",
-            sourceTitle: "app.ts",
-            startLine: 2,
-            endLine: 2,
-            selectedText: "const checked = true;",
-            comment: "评论正文",
-          },
-        ]}
-        onRemove={() => setRemoves((count) => count + 1)}
-        onRemoveAll={() => setRemoves((count) => count + 1)}
-      />
+      <PromptEditorFocusRef value={editor}>
+        <CodeCommentAttachmentChip
+          comments={
+            removeLast && removes > 0
+              ? []
+              : [
+                  {
+                    workspacePath: "/project",
+                    id: "comment",
+                    sourceTitle: "app.ts",
+                    startLine: 2,
+                    endLine: 2,
+                    selectedText: "const checked = true;",
+                    comment: "评论正文",
+                  },
+                ]
+          }
+          onRemove={() => setRemoves((count) => count + 1)}
+          onRemoveAll={() => setRemoves((count) => count + 1)}
+        />
+      </PromptEditorFocusRef>
+      <input ref={editor} aria-label="编辑消息" />
       <output data-testid="removed-comments">{removes}</output>
       <ToolLayout
         toolId="chat-controls"

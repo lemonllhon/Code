@@ -1,6 +1,17 @@
 import { build, preview } from "vite";
 import { resolve } from "node:path";
 
+export async function serveBuiltStartupFixture(t, desktopRoot, outDir) {
+  const server = await preview({
+    configFile: false,
+    root: desktopRoot,
+    build: { outDir },
+    preview: { host: "127.0.0.1", port: 0 },
+  });
+  t.after(() => new Promise((resolve) => server.httpServer.close(resolve)));
+  return server.resolvedUrls.local[0];
+}
+
 export async function openWallpaperFixture({ page, electron, userData, desktopRoot, common, t }) {
   // 设置页沿用生产打包链路，避免 dev noDiscovery 把既有 CJS 依赖直接作为 ESM 加载。
   const outDir = resolve(userData, "wallpaper-build");
@@ -22,14 +33,8 @@ export async function openWallpaperFixture({ page, electron, userData, desktopRo
       resolve(outDir, "index.html"),
     );
   } else {
-    const staticServer = await preview({
-      configFile: false,
-      root: desktopRoot,
-      build: { outDir },
-      preview: { host: "127.0.0.1", port: 0 },
-    });
-    t.after(() => new Promise((resolve) => staticServer.httpServer.close(resolve)));
-    await page.goto(`${staticServer.resolvedUrls.local[0]}?ready=1&settings=1&locale=zh-CN`);
+    const origin = await serveBuiltStartupFixture(t, desktopRoot, outDir);
+    await page.goto(`${origin}?ready=1&settings=1&locale=zh-CN`);
   }
   await page.getByRole("combobox", { name: "壁纸选择", exact: true }).waitFor();
 }

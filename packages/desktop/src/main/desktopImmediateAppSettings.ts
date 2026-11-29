@@ -12,6 +12,7 @@ export type ImmediateAppSettingsPatch = Pick<
   | "receivePreviewUpdates"
   | "shortcutBindings"
   | "autoDownloadAndInstallUpdates"
+  | "desktopStartupAnimation"
   | "memoryStorageLocation"
   | "memoryStorageRevision"
 >;
@@ -43,6 +44,7 @@ export function applyDesktopImmediateAppSettings(
   // Main 仅使各窗口的读取失效，不缓存、应用位置或把接收到的 patch 当持久化事实。
   if (
     patch.shortcutBindings !== undefined ||
+    patch.desktopStartupAnimation !== undefined ||
     patch.memoryStorageLocation !== undefined ||
     patch.memoryStorageRevision !== undefined
   ) {

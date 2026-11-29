@@ -105,6 +105,23 @@ test(
           await warning.press("Enter");
           assert.equal(await warning.getAttribute("aria-expanded"), "true");
           await diagnostics.getByRole("listitem").waitFor();
+
+          for (const fromPreview of [true, false]) {
+            await touch.goto(
+              `${origin}/test/fixtures/component-migration-share.html?chat-controls&remove-last`,
+            );
+            await attachment.waitFor();
+            if (fromPreview) {
+              await attachment.press("Enter");
+              await removeComment.press("Enter");
+            } else {
+              await remove.press("Enter");
+            }
+            await attachment.waitFor({ state: "detached" });
+            await preview.waitFor({ state: "detached" });
+            const editor = touch.getByRole("textbox", { name: "编辑消息" });
+            assert.ok(await editor.evaluate((element) => document.activeElement === element));
+          }
         } finally {
           await touch.close();
         }

@@ -28,19 +28,12 @@ import {
 } from "@/lib/workspaceFileDrag.js";
 import { appendWorkspaceFileMentionToComposer } from "@/lib/workspaceFileComposer.js";
 import { usePromptEditorDragState } from "@/prompt-editor/usePromptEditorDragState.js";
+import { PromptEditorFocusRef, runAfterFrame } from "@/prompt-editor/editorFocus.js";
 import { ChatPromptActionMenu } from "@/prompt-editor/ChatPromptActionMenu.js";
 import { useComposerToolbarFit } from "@/prompt-editor/useComposerToolbarFit.js";
 import { ComposerModelSparks } from "@/prompt-editor/ComposerModelSparks.js";
 import "./composerModelEmphasis.css";
 import "./promptBarSurface.css";
-
-function runAfterFrame(callback: () => void) {
-  if (typeof requestAnimationFrame === "function") {
-    requestAnimationFrame(callback);
-    return;
-  }
-  callback();
-}
 
 export function ChatPromptEditor({
   workspacePath,
@@ -419,7 +412,7 @@ export function ChatPromptEditor({
           </div>
         ) : null}
 
-        {topContent}
+        <PromptEditorFocusRef value={resolvedInputApiRef}>{topContent}</PromptEditorFocusRef>
         <LexicalChatInput
           placeholder={placeholder}
           predictionText={predictionText}

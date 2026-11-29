@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { createServer } from "node:net";
-import { once } from "node:events";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { stripVTControlCharacters } from "node:util";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { chromium } from "playwright-core";
+import { build, preview } from "vite";
 import { runGitPublishCases } from "./git-publish-cases.mjs";
 import { runGitPublishEditingCases } from "./git-publish-editing-cases.mjs";
 import { runGitPublishRefreshCases } from "./git-publish-refresh-cases.mjs";
@@ -20,145 +20,155 @@ import { runGitConflictCases } from "./git-conflict-cases.mjs";
 import { runGitIntegrationCases } from "./git-integration-cases.mjs";
 import { runGitHistoryCases } from "./git-history-cases.mjs";
 
-// 实际共享组件 + 桩 Host 服务；不读取用户仓库、不调用模型、不提交 Git。
-// 多个阶段的串行场景共享总预算；各单步限制和同步屏障维持原值。
-test("提交审核侧栏、入口生命周期和确认控件浏览器回归", { timeout: 420_000 }, async (t) => {
-  const socket = createServer();
-  socket.listen(0, "127.0.0.1");
-  await once(socket, "listening");
-  const port = socket.address().port;
-  await new Promise((resolve) => socket.close(resolve));
-  const server = spawn(
-    process.execPath,
-    [
-      fileURLToPath(new URL("./bin/vite.js", import.meta.resolve("vite/package.json"))),
-      "--host",
-      "127.0.0.1",
-      "--port",
-      String(port),
-      "--strictPort",
-    ],
-    {
-      cwd: fileURLToPath(new URL("../", import.meta.url)),
-      windowsHide: true,
-      stdio: "pipe",
+const selectedGroup = process.env.LCODE_GIT_REVIEW_TEST_CASES;
+const reviewGroups = selectedGroup
+  ? [selectedGroup]
+  : ["core", "build-acceptance", "navigation", "shared-host", "publish"];
+
+const fixtureEntry = "test/fixtures/git-commit-dialog.html";
+const fixtureEntries = [
+  fixtureEntry,
+  "test/fixtures/git-network.html",
+  "test/fixtures/git-file-operations.html",
+  "test/fixtures/git-history.html",
+  "test/fixtures/git-conflicts.html",
+  "test/fixtures/git-integration.html",
+  "test/fixtures/git-workspace.html",
+  "test/fixtures/worktree-ui.html",
+];
+let fixtureUrl;
+let fixtureServer;
+let outDir;
+let tempRoot;
+const fixturePrefix = "lcode-git-review-";
+
+before(async () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  tempRoot = await realpath(tmpdir());
+  outDir = await mkdtemp(join(tempRoot, fixturePrefix));
+  const config = { root, base: "./", logLevel: "error", publicDir: false };
+  // 同一套件只读取一次构建产物，源文件热更新会让页面同时持有不同版本的 React Context。
+  await build({
+    ...config,
+    build: {
+      outDir,
+      sourcemap: false,
+      reportCompressedSize: false,
+      rollupOptions: { input: fixtureEntries.map((entry) => join(root, entry)) },
     },
-  );
-  let output = "";
-  server.stdout.on("data", (data) => {
-    output += data.toString();
   });
-  server.stderr.on("data", (data) => {
-    output += data.toString();
+  fixtureServer = await preview({
+    ...config,
+    build: { outDir },
+    preview: { host: "127.0.0.1", port: 0, proxy: {} },
   });
-  let browser;
-  t.after(async () => {
-    await browser?.close();
-    if (process.platform === "win32") {
-      const stop = spawn("taskkill", ["/PID", String(server.pid), "/T", "/F"], {
-        windowsHide: true,
-        stdio: "ignore",
-      });
-      await once(stop, "exit");
-    } else {
-      server.kill("SIGTERM");
-      if (server.exitCode === null) await once(server, "exit");
-    }
-  });
-  const ready = await new Promise((resolve) => {
-    const timeout = setTimeout(() => resolve(false), 45_000);
-    const check = () => {
-      // Vite 在支持颜色的终端中会在 Local 与冒号之间插入 ANSI，不能误判已启动服务。
-      if (stripVTControlCharacters(output).includes("Local:")) {
-        clearTimeout(timeout);
-        resolve(true);
-      }
-    };
-    server.stdout.on("data", check);
-    server.once("exit", () => {
-      clearTimeout(timeout);
-      resolve(false);
-    });
-    check();
-  });
-  assert.ok(ready, output);
-  browser = await chromium.launch({
+  fixtureUrl = new URL(fixtureEntry, fixtureServer.resolvedUrls.local[0]).href;
+});
+
+after(async () => {
+  await fixtureServer?.close();
+  if (!outDir) return;
+  const ownedPath = await realpath(outDir);
+  assert.equal(dirname(ownedPath), tempRoot);
+  assert.ok(basename(ownedPath).startsWith(fixturePrefix));
+  await rm(ownedPath, { recursive: true, force: true });
+});
+
+// 各组独立持有浏览器，避免超时清理切断其余场景。
+for (const group of reviewGroups) {
+  test(`提交审核浏览器回归 · ${group}`, { timeout: 420_000 }, (t) => runReviewGroup(t, group));
+}
+
+// 实际共享组件 + 桩 Host 服务，不读取用户仓库、不调用模型、不提交 Git。
+async function runReviewGroup(t, group) {
+  const browser = await chromium.launch({
     headless: true,
     ...(process.env.LCODE_TEST_BROWSER_PATH
       ? { executablePath: process.env.LCODE_TEST_BROWSER_PATH }
       : {}),
   });
+  t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const errors = [];
-  const visibleLogs = [];
+  let visibleLogCount = 0;
   page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.text().includes("右侧提交审核已显示")) visibleLogs.push(message.text());
+  await page.exposeFunction("recordCommitReviewVisible", () => {
+    visibleLogCount += 1;
   });
-  const url = `http://127.0.0.1:${port}/test/fixtures/git-commit-dialog.html`;
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "publish-refresh") {
+  await page.addInitScript(() => {
+    // 静态构建的生命周期日志由桌面桥发送，浏览器测试在同一出口捕获真实可见事件。
+    window.lcode = {
+      log(_level, args) {
+        if (String(args[0]).includes("右侧提交审核已显示")) {
+          void window.recordCommitReviewVisible();
+        }
+      },
+    };
+  });
+  const url = fixtureUrl;
+  if (group === "publish-refresh") {
     await runGitPublishRefreshCases(t, { page, url });
     assert.deepEqual(errors, []);
     return;
   }
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "build-acceptance") {
+  if (group === "build-acceptance") {
     await runGitReviewPaneCases(t, { page, url });
     assert.deepEqual(errors, []);
     return;
   }
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "publish") {
+  if (group === "publish") {
     await runGitPublishCases(t, { page, url });
     await runGitPublishEditingCases(t, { page, url });
     await runGitPublishRefreshCases(t, { page, url });
     assert.deepEqual(errors, []);
     return;
   }
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "navigation") {
+  if (group === "navigation") {
     await runGitReviewNavigationCases(t, { page, url });
     await runGitReviewRedesignCases(t, { page, url });
     assert.deepEqual(errors, []);
     return;
   }
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "history") {
+  if (group === "history") {
     await runGitHistoryCases(t, { page, url });
     assert.deepEqual(errors, []);
     return;
   }
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "integration") {
+  if (group === "integration") {
     await runGitIntegrationCases(t, { page, url });
     assert.deepEqual(errors, []);
     return;
   }
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "conflicts") {
+  if (group === "conflicts") {
     await runGitConflictCases(t, { page, url });
     assert.deepEqual(errors, []);
     return;
   }
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "workspace-operations") {
+  if (group === "workspace-operations") {
     await runGitWorkspaceCases(t, { page, url });
     assert.deepEqual(errors, []);
     return;
   }
   await runGitNetworkCases(t, { page, url });
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "network") {
+  if (group === "network") {
     assert.deepEqual(errors, []);
     return;
   }
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "shared-host") {
+  if (group === "shared-host") {
     await runGitReviewCrossPlatformCases(t, { browser, url });
     assert.deepEqual(errors, []);
     return;
   }
   await runGitFileOperationsCases(t, { page, url });
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "files") {
+  if (group === "files") {
     assert.deepEqual(errors, []);
     return;
   }
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES !== "core") {
+  if (group !== "core") {
     await runGitReviewPaneCases(t, { page, url });
-    if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "pane") return;
+    if (group === "pane") return;
     await runGitReviewRedesignCases(t, { page, url });
-    if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "redesign") return;
+    if (group === "redesign") return;
     await runGitReviewNavigationCases(t, { page, url });
     await runGitReviewCrossPlatformCases(t, { browser, url });
   }
@@ -319,6 +329,8 @@ test("提交审核侧栏、入口生命周期和确认控件浏览器回归", { 
     const request = (await calls())[0];
     assert.deepEqual(request.currentSessionFilePaths, ["workflow.ts"]);
     assert.equal(request.conversationContext.sessionId, "workflow");
+    const rowsQueries = await page.evaluate(() => globalThis.__gitCommitFixture.rowsQueries);
+    assert.ok(rowsQueries.includes("workflow") && rowsQueries.includes("actor"));
   });
   await t.test("生成期间关闭或切换会话，迟到结果不复活、不覆盖新窗口", async () => {
     await loaded();
@@ -567,12 +579,10 @@ test("提交审核侧栏、入口生命周期和确认控件浏览器回归", { 
       }
     }
   });
-  if (process.env.LCODE_GIT_REVIEW_TEST_CASES === "core") {
-    assert.deepEqual(errors, []);
-    return;
+  if (group !== "core") {
+    await runGitPublishCases(t, { page, url });
+    await runGitPublishEditingCases(t, { page, url });
   }
-  await runGitPublishCases(t, { page, url });
-  await runGitPublishEditingCases(t, { page, url });
   assert.deepEqual(errors, []);
-  assert.ok(visibleLogs.length > 0, "实际可见事件必须有日志，不用打开请求冒充已显示");
-});
+  assert.ok(visibleLogCount > 0, "实际可见事件必须有日志，不用打开请求冒充已显示");
+}

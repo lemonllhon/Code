@@ -1,6 +1,22 @@
 import { SKIP_DOM_SELECTION_TAG, type LexicalEditor } from "lexical";
+import { createContext, useCallback, useContext, type RefObject } from "react";
 import { isCoarseTouchDevice } from "@/lib/pickerFocus.js";
 import { PROGRAMMATIC_UPDATE_TAG } from "@/lib/editorUpdateTags.js";
+
+export const PromptEditorFocusRef = createContext<RefObject<{ focus(): void } | null> | null>(null);
+
+export function useRestorePromptEditorFocus() {
+  const editorRef = useContext(PromptEditorFocusRef);
+  return useCallback(() => editorRef?.current?.focus(), [editorRef]);
+}
+
+export function runAfterFrame(callback: () => void) {
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(callback);
+    return;
+  }
+  callback();
+}
 
 /** 显隐由宿主拥有；这里仅在实际执行输入焦点/选区更新时读取 DOM 投影。 */
 export function isEditorSurfaceHidden(element: HTMLElement | null): boolean {

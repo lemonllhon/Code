@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 
 export async function showReviewFiles(page, manageRange = false) {
   await page.getByTestId("git-view-review").click();
-  const files = page.getByTestId("git-review-show-files");
-  if (await files.isVisible()) await files.click();
+  const fileList = page.getByTestId("git-review-file-list").filter({ visible: true });
+  const showFiles = page
+    .getByTestId("git-review-show-files")
+    .and(page.locator('[aria-pressed="false"]:visible'));
+  // 宽屏可能在布局更新后隐藏已选中的入口，以文件列表可见为准。
+  await fileList.or(showFiles).first().waitFor();
+  if (!(await fileList.isVisible())) await showFiles.click();
+  await fileList.waitFor();
   if (manageRange) {
     const manage = page.getByTestId("git-review-manage-range");
     if ((await manage.isVisible()) && (await manage.getAttribute("aria-pressed")) === "false")

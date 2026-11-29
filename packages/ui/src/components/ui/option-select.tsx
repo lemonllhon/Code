@@ -53,7 +53,8 @@ export function OptionSelect({
       <SelectContent
         position="popper"
         align="start"
-        className="data-[state=closed]:pointer-events-none"
+        // Radix 的行内样式会让退出动画里的旧选项继续响应点击，收起时停用整个浮层。
+        inert={!open || disabled}
       >
         {options.map((option) => (
           <SelectItem

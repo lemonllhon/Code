@@ -4,11 +4,17 @@ import {
   SCENE_EASINGS,
   sceneEase,
   type StartupAnimationSettings,
+  type StartupAnimationUpdate,
+  type StartupAnimationUpdateResult,
 } from "@lcode/shared/startup-animation";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Slider } from "@/components/controls/Slider.js";
-import { StartupSceneColorField, StartupSceneMediaPicker } from "./StartupSceneEditorControls.js";
+import {
+  StartupSceneColorField,
+  StartupSceneConflictActions,
+  StartupSceneMediaPicker,
+} from "./StartupSceneEditorControls.js";
 import { Card, CardContent } from "@/components/ui/card.js";
 import {
   Select,
@@ -30,7 +36,7 @@ export function StartupSceneEditor({
   save,
 }: {
   value: StartupAnimationSettings;
-  save: (patch: Partial<StartupAnimationSettings>) => Promise<boolean>;
+  save: (request: StartupAnimationUpdate) => Promise<StartupAnimationUpdateResult | undefined>;
 }) {
   const { intl } = useLCodeIntl();
   const text = (key: string) => intl.formatMessage({ id: `settings.startupScene.${key}` });
@@ -349,14 +355,18 @@ export function StartupSceneEditor({
             <Button variant="outline" size="sm" onClick={editor.reset}>
               {text("reset")}
             </Button>
-            <Button size="sm" disabled={editor.busy} onClick={() => void editor.commit()}>
+            <Button
+              size="sm"
+              disabled={editor.busy || Boolean(editor.conflict)}
+              onClick={() => void editor.commit()}
+            >
               {text("save")}
             </Button>
             {value.preset === "baili" ? (
               <Button
                 variant="outline"
                 size="sm"
-                disabled={editor.busy}
+                disabled={editor.busy || Boolean(editor.conflict)}
                 onClick={() => void editor.restoreOriginal()}
               >
                 {text("originalBaili")}
@@ -368,6 +378,14 @@ export function StartupSceneEditor({
           <p role="alert" className="text-ui-caption text-destructive">
             {text("failed")}
           </p>
+        ) : null}
+        {editor.conflict ? (
+          <StartupSceneConflictActions
+            original={editor.conflict.original}
+            busy={editor.busy}
+            onLoad={editor.resolveConflictByLoading}
+            onReplace={() => void editor.resolveConflictByReplacing()}
+          />
         ) : null}
         {editor.saved ? (
           <p role="status" className="text-ui-caption text-foreground-subtle">

@@ -2,6 +2,7 @@ import { QuoteIcon, Trash2Icon } from "lucide-react";
 import type { AttachmentHoverCardContentProps } from "@/components/ai-elements/attachments.js";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { useRestorePromptEditorFocus } from "@/prompt-editor/editorFocus.js";
 import {
   isConversationSelectionReference,
   type ConversationSelectionDisplayReference,
@@ -20,6 +21,7 @@ export function ConversationSelectionReferenceChip({
   onRemoveAll?: () => void;
 }) {
   const { intl } = useLCodeIntl();
+  const restoreEditorFocus = useRestorePromptEditorFocus();
   if (references.length === 0) return null;
   const filePath = references.length === 1 ? references[0]?.path : undefined;
   // 文件引用沿用共用 pill，但不能再被「对话引用」计数隐藏来源。
@@ -43,6 +45,7 @@ export function ConversationSelectionReferenceChip({
       icon={<QuoteIcon className="size-4 shrink-0 text-foreground-subtle" />}
       label={label}
       onRemoveAll={onRemoveAll}
+      restoreEditorFocus={restoreEditorFocus}
       removeLabel={removeLabel}
       triggerProps={{
         "data-conversation-selection-reference-count": references.length,
@@ -84,7 +87,10 @@ export function ConversationSelectionReferenceChip({
               size="icon-sm"
               className="shrink-0 rounded-sm text-foreground-subtle"
               aria-label={removeLabel}
-              onClick={() => onRemove(reference.id)}
+              onClick={(event) => {
+                if (event.detail === 0 && references.length === 1) restoreEditorFocus?.();
+                onRemove(reference.id);
+              }}
             >
               <Trash2Icon className="size-3.5" />
             </Button>

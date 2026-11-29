@@ -52,6 +52,41 @@ test(
       await page.close();
     });
 
+    await t.test(
+      "closing select ignores mouse selection and restores keyboard access",
+      async () => {
+        const page = await load();
+        const trigger = page.getByRole("combobox", { name: "Prompt field" });
+        const content = page.locator('[data-slot="select-content"]');
+        const pauseExit = await page.addStyleTag({
+          content:
+            '[data-slot="select-content"][data-state="closed"] { animation-play-state: paused }',
+        });
+        await trigger.press("Enter");
+        const topic = page.getByRole("option", { name: "Topic", exact: true });
+        await topic.waitFor();
+        const bounds = await topic.boundingBox();
+        assert.ok(bounds);
+        const x = bounds.x + bounds.width / 2;
+        const y = bounds.y + bounds.height / 2;
+        await page.mouse.move(x, y);
+        await page.keyboard.press("Escape");
+        await content.and(page.locator('[data-state="closed"]')).waitFor({ state: "attached" });
+        await page.mouse.click(x, y);
+        assert.equal(await page.getByTestId("choice").innerText(), "default");
+
+        await pauseExit.evaluate((node) => node.remove());
+        await content.waitFor({ state: "detached" });
+        await page.waitForFunction(
+          () => document.activeElement?.getAttribute("aria-label") === "Prompt field",
+        );
+        await page.keyboard.press("t");
+        assert.equal(await page.getByTestId("choice").innerText(), "topic");
+        assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+        await page.close();
+      },
+    );
+
     await t.test("disabled suggestions stay closed after reenabling", async () => {
       const page = await load();
       const trigger = page.getByRole("button", { name: "Choose ref" });

@@ -37,7 +37,7 @@ export function StartupAnimationSettingsSection() {
             value={getStartupAnimationChoice(value)}
             disabled={busy}
             onValueChange={(choice: StartupAnimationChoice) =>
-              void save(startupAnimationChoicePatch(choice))
+              void save({ type: "preferences", ...startupAnimationChoicePatch(choice) })
             }
           >
             <SelectTrigger aria-label={text("selection")}>
@@ -63,7 +63,7 @@ export function StartupAnimationSettingsSection() {
           <Select
             value={String(value.volume)}
             disabled={busy || value.mode !== "cinematic" || Boolean(getStartupScene(value))}
-            onValueChange={(volume) => void save({ volume: Number(volume) })}
+            onValueChange={(volume) => void save({ type: "preferences", volume: Number(volume) })}
           >
             <SelectTrigger aria-label={text("volume")}>
               <SelectValue />

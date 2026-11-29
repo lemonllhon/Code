@@ -190,6 +190,14 @@ export async function runGitReviewPaneCases(t, { page, url }) {
   });
   await t.test("同页范围勾选与预览独立；切变更子页再返回保留草稿和排除", async () => {
     await page.goto(url);
+    // 导航后等新页面的夹具与 Git 状态就绪，再触发手动审核。
+    await page.waitForFunction(
+      () => typeof globalThis.__gitCommitFixture?.reviewLoadCount === "function",
+    );
+    await page
+      .getByTestId("git-summary-ready")
+      .filter({ hasText: /^true$/u })
+      .waitFor();
     await page.getByTestId("git-action-trigger").click();
     await ready();
     await input.fill("fix: 保留编辑");

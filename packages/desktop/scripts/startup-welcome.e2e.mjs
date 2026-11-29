@@ -12,7 +12,7 @@ export async function runStartupWelcomeTests({ t, page, origin, artifacts }) {
         settings: { mode, preset, volume: 0.25, ...template },
       }),
     });
-    await page.goto(`${origin}?${query}`);
+    await page.goto(`${origin}?${query}`, { waitUntil: "commit" });
     await page.waitForFunction(() => Boolean(window.welcomeFixture));
   };
   for (const preset of ["baili", "aemeath", "custom"]) {
@@ -147,13 +147,12 @@ export async function runStartupWelcomeTests({ t, page, origin, artifacts }) {
   await t.test(
     "custom video background keeps decoding while the welcome awaits confirmation",
     async () => {
+      await open("custom", "off");
       const imageId = await page.evaluate(async () => {
-        const media = await fetch("/startup-media/baili-wallpaper.mp4").then((response) =>
-          response.blob(),
-        );
-        const browserModuleUrl = "/src/startup/sceneImages.ts";
-        const { saveStartupSceneImage } = await import(browserModuleUrl);
-        return saveStartupSceneImage(media);
+        const response = await fetch("./startup-media/baili-wallpaper.mp4");
+        if (!response.ok)
+          throw new Error(`Welcome video fixture failed to load: ${response.status}`);
+        return window.welcomeFixture.saveSceneImage(await response.blob());
       });
       await open("custom", "cinematic", { scenes: { custom: { image: "custom", imageId } } });
       await page.waitForFunction(() =>

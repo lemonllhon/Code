@@ -2,6 +2,7 @@ import { Globe2Icon, MousePointer2Icon, Trash2Icon } from "lucide-react";
 import type { AttachmentHoverCardContentProps } from "@/components/ai-elements/attachments.js";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { useRestorePromptEditorFocus } from "@/prompt-editor/editorFocus.js";
 import type { WebElementContextComposerAttachment } from "@/lib/webElementContext.js";
 import { ContextAttachmentPill } from "@/v4/composer/ContextAttachmentPill.js";
 
@@ -29,6 +30,7 @@ export function WebElementContextAttachmentChip({
   onRemoveAll?: () => void;
 }) {
   const { intl } = useLCodeIntl();
+  const restoreEditorFocus = useRestorePromptEditorFocus();
   if (contexts.length === 0) {
     return null;
   }
@@ -47,6 +49,7 @@ export function WebElementContextAttachmentChip({
       icon={<MousePointer2Icon className="size-4 shrink-0 text-foreground-subtle" />}
       label={label}
       onRemoveAll={onRemoveAll}
+      restoreEditorFocus={restoreEditorFocus}
       removeLabel={removeLabel}
     >
       {contexts.map((context) => (
@@ -74,6 +77,7 @@ export function WebElementContextAttachmentChip({
               title={removeLabel}
               onClick={(event) => {
                 event.stopPropagation();
+                if (event.detail === 0 && contexts.length === 1) restoreEditorFocus?.();
                 onRemove(context.id);
               }}
             >

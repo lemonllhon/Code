@@ -4,9 +4,40 @@ import { Slider } from "@/components/controls/Slider.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
+import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 
 const COLOR_CHANNELS = ["R", "G", "B"] as const;
 const HEX_COLOR = /^#[\da-f]{6}$/i;
+
+export function StartupSceneConflictActions({
+  original,
+  busy,
+  onLoad,
+  onReplace,
+}: {
+  original: boolean;
+  busy: boolean;
+  onLoad: () => void;
+  onReplace: () => void;
+}) {
+  const { intl } = useLCodeIntl();
+  const text = (key: string) => intl.formatMessage({ id: `settings.startupScene.${key}` });
+  return (
+    <div className="space-y-2">
+      <p role="alert" className="text-ui-caption text-foreground">
+        {text("conflict")}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" disabled={busy} onClick={onLoad}>
+          {text("loadSaved")}
+        </Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={onReplace}>
+          {text(original ? "retryOriginal" : "replaceSaved")}
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export function StartupSceneColorField({
   label,
@@ -26,6 +57,17 @@ export function StartupSceneColorField({
   const channels = COLOR_CHANNELS.map((_, index) =>
     Number.parseInt(value.slice(1 + index * 2, 3 + index * 2), 16),
   );
+  const commit = () => {
+    if (editing === undefined) return;
+    // Enter 与失焦共用校验。无效输入留在颜色框供修正，场景保留最后的有效值。
+    if (!HEX_COLOR.test(editing)) {
+      setShowError(true);
+      return;
+    }
+    onChange(editing.toLowerCase());
+    setEditing(undefined);
+    setShowError(false);
+  };
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <label htmlFor={fieldId} className="text-ui-caption">
@@ -91,19 +133,13 @@ export function StartupSceneColorField({
           aria-invalid={invalid || undefined}
           aria-describedby={invalid ? `${fieldId}-error` : undefined}
           onChange={(event) => setEditing(event.currentTarget.value)}
-          onBlur={() => {
-            if (editing === undefined) return;
-            // 无效输入留在颜色框供修正，场景草稿始终使用最后的有效值。
-            if (!HEX_COLOR.test(editing)) {
-              setShowError(true);
-              return;
-            }
-            onChange(editing.toLowerCase());
-            setEditing(undefined);
-            setShowError(false);
-          }}
+          onBlur={commit}
           onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commit();
+            }
             if (event.key === "Escape") {
               event.preventDefault();
               event.stopPropagation();

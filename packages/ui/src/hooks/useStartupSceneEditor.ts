@@ -5,6 +5,8 @@ import {
   startupSceneSchema,
   sceneTiming,
   type StartupAnimationSettings,
+  type StartupAnimationUpdate,
+  type StartupAnimationUpdateResult,
   type StartupScenePreview,
   type StartupSceneSettings,
 } from "@lcode/shared/startup-animation";
@@ -20,7 +22,7 @@ interface SceneDraft {
 /** 编辑配置与图片都是未提交草稿；仅保存操作写入现有设置 owner。 */
 export function useStartupSceneEditor(
   value: StartupAnimationSettings,
-  save: (patch: Partial<StartupAnimationSettings>) => Promise<boolean>,
+  save: (request: StartupAnimationUpdate) => Promise<StartupAnimationUpdateResult | undefined>,
 ) {
   const platform = usePlatform();
   const [editing, setEditing] = useState<SceneDraft>(() => ({
@@ -34,6 +36,12 @@ export function useStartupSceneEditor(
     [validating, setValidating] = useState(false),
     [saving, setSaving] = useState(false),
     [failed, setFailed] = useState(false);
+  const [conflict, setConflict] = useState<{
+    currentScene: StartupSceneSettings | null;
+    original: boolean;
+  }>();
+  // 外部设置刷新只更新已保存配置，不能替换草稿所基于的预设版本。
+  const baseScene = useRef(value.scenes?.[value.preset] ?? null);
   const container = useRef<HTMLDivElement>(null),
     player = useRef<StartupScenePreview>(undefined),
     currentTime = useRef(time),
@@ -104,7 +112,7 @@ export function useStartupSceneEditor(
       }
     }
   };
-  const commit = async (original = false) => {
+  const commit = async (original = false, expectedScene = baseScene.current) => {
     if (savingRef.current || mediaValidation.current) return;
     savingRef.current = true;
     setSaving(true);
@@ -115,21 +123,30 @@ export function useStartupSceneEditor(
         if (!platform.saveStartupSceneImage) throw new Error("Unsupported image storage");
         scene = { ...scene, imageId: await platform.saveStartupSceneImage(image) };
       }
-      const scenes = { ...value.scenes };
-      if (original && value.preset === "baili") delete scenes.baili;
-      else scenes[value.preset] = scene;
-      if (!(await save({ scenes, mode: "cinematic" }))) throw new Error("Save failed");
+      const request: StartupAnimationUpdate =
+        original && value.preset === "baili"
+          ? { type: "restoreBaili", expectedScene }
+          : { type: "saveScene", preset: value.preset, scene, expectedScene };
+      const result = await save(request);
+      if (!result) throw new Error("Save failed");
+      const applied = result.status === "applied";
+      if (applied) {
+        baseScene.current = result.settings.scenes?.[value.preset] ?? null;
+        setConflict(undefined);
+      } else {
+        setConflict({ currentScene: result.currentScene, original });
+      }
       const savedMedia =
         !original && scene.image === "custom" && media ? { name: media.name } : undefined;
       setEditing((current) => {
-        if (current === editing)
+        if (applied && current === editing)
           return {
             scene,
             media: savedMedia,
             saved: true,
             resetVersion: current.resetVersion + Number(original),
           };
-        // 请求发出后的草稿仍待保存。同一图片已入库时只回填资源 ID，避免重传。
+        // 草稿有新编辑或保存遭遇冲突时，只回填同一图片的资源 ID，重试无需重传。
         if (current.media === media && image && savedMedia) {
           return {
             ...current,
@@ -164,13 +181,22 @@ export function useStartupSceneEditor(
     duration: sceneTiming(draft).duration,
     busy: saving || validating,
     failed,
-    saved,
+    saved: saved && !conflict,
+    conflict,
     resetVersion,
     imageName: media?.name,
     seek,
     importImage,
     commit,
     restoreOriginal: () => commit(true),
+    resolveConflictByReplacing: () => conflict && commit(conflict.original, conflict.currentScene),
+    resolveConflictByLoading: () => {
+      if (!conflict) return;
+      baseScene.current = conflict.currentScene;
+      clearMedia(conflict.currentScene ?? getDefaultStartupScene(value.preset));
+      setConflict(undefined);
+      seek(4.7);
+    },
     play: () => player.current?.play(),
     pause: () => player.current?.pause(),
     preview: () => {

@@ -436,10 +436,16 @@ const services = {
   },
   lcodeAgentService: {
     ...detachedServices.lcodeAgentService,
-    async listSessionSubagents({ sessionId }: { sessionId: string }) {
+    async listSessionSubagents({
+      sessionId,
+      includeFileScope,
+    }: Parameters<IServiceAccessor["lcodeAgentService"]["listSessionSubagents"]>[0]) {
+      const childSessionIds = sessionId === "workflow" ? ["actor"] : [];
       return {
         revision: 1,
-        childSessionIds: sessionId === "workflow" ? ["actor"] : [],
+        childSessionIds,
+        // 提交草稿读取 Host 已持久化的谱系，缺少该范围时入口按契约隐藏。
+        ...(includeFileScope ? { fileScopeSessionIds: [sessionId, ...childSessionIds] } : {}),
         running: [],
         ended: { total: 0, items: [] },
       };
@@ -562,7 +568,6 @@ function FixtureApp() {
     workspaceIdentity,
     remoteSessionId: "fixture-remote",
     candidatePathsKey: "[]",
-    childSessionIdsKey: "[]",
     refreshKey: `${revision}`,
   });
   (globalThis as typeof globalThis & { __gitCommitFixture: unknown }).__gitCommitFixture = {

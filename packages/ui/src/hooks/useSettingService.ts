@@ -7,6 +7,7 @@ import {
   type AppSettings,
   type ProjectMutationRequest,
   type RemoteDeviceMutationRequest,
+  type StartupAnimationUpdate,
 } from "@lcode/shared";
 import type { ISettingService, IServiceAccessor } from "@lcode/services";
 import { useServices } from "./useServices.js";
@@ -228,6 +229,17 @@ export function useSettings(servicesOverride?: IServiceAccessor) {
     },
     [settingService, refresh, settingsStore, platform],
   );
+  const updateStartupAnimation = useCallback(
+    async (request: StartupAnimationUpdate) => {
+      const result = await settingService.updateStartupAnimation(request);
+      if (result.status === "applied") {
+        platform.syncAppSettings?.({ desktopStartupAnimation: result.settings });
+        await refresh({ afterPending: true });
+      }
+      return result;
+    },
+    [platform, refresh, settingService],
+  );
   return {
     settings: snapshot.settings,
     loading: snapshot.loading,
@@ -235,6 +247,7 @@ export function useSettings(servicesOverride?: IServiceAccessor) {
     update,
     mutateProject,
     mutateRemoteDevice,
+    updateStartupAnimation,
     refresh,
   };
 }
