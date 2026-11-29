@@ -18,6 +18,18 @@ Linux AppImage 使用文件内嵌的 blockmap，staging 从最终文件尾部读
 
 `pnpm verify:release-state [--tag=vX.Y.Z] [--version=X.Y.Z]` 输出 JSON 阶段报告，复用现有版本及发布输入校验器。它固定 HEAD 对象读取提交版本和材料；指定 tag 时要求 annotated tag 且目标一致，结束前再检查 HEAD 没有变化。每个 Git 检查独立传 argv，失败后跳过依赖阶段，保留退出码。该入口不生成材料、修改版本、创建 tag 或执行网络发布。失败语义与验收见 [长会话后续执行可靠性](session-followup-reliability.md)。
 
+### v5.1.2 工作区与 Issue 4 修复发行（2026-11-29）
+
+- 根 `package.json` 的桌面版本由 `5.1.1` 更新为 `5.1.2`（用户指定版本）。发行提交前的基线 `v5.1.1..HEAD` 包含 3 个提交、157 个文件（`+3312/-1393`）：`dcc90b7e` 让工作树执行 honor 项目环境与执行集，`b45a3dcf` 加固 workspace 工具、RPC 准入和发行核验，`ff5f291f` 合并工作区与 Issue 4 修复。上述提交内容不在本版发行提交中重复引入。
+- 本版范围内发布输入已随前序提交更新：`worker-source.ts` 的 HEAD blob 为 `b40b3bf8ade7e3760cf3c546f5e37b1499ce1377`（v5.1.1 为 `5b74f395…`），内嵌产物 3000717 字节、源文件 3038596 字节，库存记录的产物 SHA-256 为 `0cac5a79135ef824231579d71389347274ca04f74fad5545b564259c576a8f17`。`v5.1.1..HEAD` 的库存差异共 65 行，包含上述 Worker 条目、新增 RPC 输入与既有输入摘要更新，属于这 3 个提交的合法增量。在 HEAD 干净工作树连续两次 `node scripts/build-auth-plugin-worker.mjs` 重建均得到同一 blob `b40b3bf8…`，工作树保持干净，本版无需单独提交 Worker。
+- 基线 `verify-release-inputs --source=HEAD` 为 `3126 inputs verified; 19 recorded material gaps retained`。版本升级后重生成库存：根 manifest 摘要由 `f30d0cfc3b780220f2e1a8b6609e548c14607bf9449f4a2187ce36c5d2b8ae58` 变为 `ac92658537352cd6be397946a771d5d963833d1f96fcfa09a436af0378d07fb5`，Worker 条目与 SHA-256 `0cac5a79…` 保持不变，输入数仍为 3126；`THIRD-PARTY-NOTICES.md` 未变化（1205 包版本／46 复制组件／18 原生归档，2043447 字节）。重生成后 `--source=index` 核验为 `3126 inputs verified; 19 recorded material gaps retained`。
+- 基线新鲜度脚本的 `git fetch origin --prune` 与独立 `git ls-remote origin refs/heads/main` 均遇到 `Connection closed by 101.20.236.76 port 24`；随后以 `--no-fetch` 取得本地基线 `ahead 3 / behind 0`（`origin/main` 为 `53a4a3e2…`，用户先前单独要求推送过该分支）。本版未要求分支推送，`origin/main`（git.lemon.vin）不参与本版验收，不据此声称本版分支已推送。
+- 提交内验证：主工作树 `pnpm lint` 0 warning/0 error（根 5052 文件，嵌套 CLI 各工作区亦为 0）；`pnpm architecture:check --changed` 0 violation（managed modules 6/24、legacy production file limits 440、baseline 0、new 0）；`pnpm fmt:check` 5896 文件格式正确；`pnpm typecheck`（8 GiB 堆）27 个任务全部成功；`pnpm test:release`（8 GiB 堆）通过，221 项中 218 项通过、3 项跳过、0 项失败；`pnpm verify:pre-push`（8 GiB 堆）通过（含 HEAD 发行输入核验 `3126 inputs verified; 19 recorded material gaps retained`、7 项前置测试、Lint 0 warning/0 error 与架构 0 violation）。HEAD 干净工作树重生成库存后 `node scripts/licenses.mjs check` 通过（1714 个实装包、构建依赖复核 26 项；19 项材料缺口仅作记录）、`licenses.mjs notices` 为 1205 包版本／46 复制组件／18 原生归档（2043447 字节）；发行相关文件 `oxfmt --check` 通过（package.json、inventory、spec）。
+- 发行输入以提交对象为准：提交前用 `node scripts/verify-release-inputs.mjs --source=index` 核验暂存树，发行提交生成后用 `--source=HEAD` 复核，并按 tag 解引用后的提交对象核验库存哈希；本地工作区哈希不作为依据（Windows `core.autocrlf` 会改变工作区字节）。
+- 新建附注 tag `v5.1.2`，只推送该 tag 至 `code` remote 对应的 `lemonllhon/Code`；不移动或覆盖既有 tag。GitHub 侧按 tag 先、cfworker 后的顺序推送，该顺序不替代分支推送。
+- cfworker-remote 以 `LCODE_ENV=production` 从 tag 提交树重新装配 `public`，提交信息记录源码提交 SHA；`public/site` 的发行目录由 Worker 实时代理 GitHub Release，不固化版本号。该仓库推送使用 lemon-casino 账号。
+- 验收远端 tag 解引用后的 SHA 等于该 tag 指向的提交，cfworker-remote 的 `public` 与主仓库构建产物一致。
+
 ### v5.1.1 执行位置与 Shell 校验修复发行（2026-11-29）
 
 - 根 `package.json` 的桌面版本由 `4.9.0` 更新为 `5.1.1`（用户指定版本）。发行提交前的基线 `v4.9.0..HEAD` 包含 2 个提交、34 个文件（`+770/-443`）：`d91801f1` 将已配置的 shell 校验延迟到实际执行时，`0c8788af` 仅展示当前可用的会话执行位置。上述提交内容不在本版发行提交中重复引入。
