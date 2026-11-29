@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CompactPhase, TurnMachineImpl } from "../deps.js";
+import { CompactPhase, createContextBuilder, TurnMachineImpl } from "../deps.js";
 import type {
   FileSystemPort,
   MessageId,
@@ -28,6 +28,7 @@ import {
 import { persistTurnModelRequestEvent, runReactiveCompactAttempt } from "./turn-model-step.js";
 import { refreshRunningPromptInstruction } from "./turn-request-projection.js";
 import { createRegularTurnLoopState } from "./turn-loop-initialize.js";
+import { buildContextHistoryEntries } from "./context-history-entries.js";
 import { createMockRuntime } from "./lint-runtime-fixture.js";
 import { executeTurnCommand } from "./turn.js";
 import {
@@ -258,8 +259,18 @@ test("turn-loop records and persists the filtered projection without mutating ca
 
 test("bound guidance follows the built-in system prefix and changes only at request boundaries", () => {
   const input = createRuntimeUserEntry("task");
-  const identity = { message: { role: "system", content: "Built-in identity" } } as const;
-  const harness = { message: { role: "system", content: "\n\nBuilt-in workflow" } } as const;
+  const context = createContextBuilder({
+    workingDirectory: "/fixture",
+    envInfo: {
+      cwd: "/fixture",
+      platform: "fixture",
+      shell: "fixture",
+      osVersion: "fixture",
+      nodeVersion: "fixture",
+    },
+  }).build();
+  const entries = buildContextHistoryEntries(context);
+  const prefixLength = context.systemMessages.length;
   const initial = {
     planId: "review",
     promptId: "review-body",
@@ -282,7 +293,7 @@ test("bound guidance follows the built-in system prefix and changes only at requ
   } as unknown as AgentRuntimeInternal;
   const request = (supportsMidConversationSystem: boolean) =>
     beginTurnModelRequest(runtime, {
-      ...createLoopState([identity, harness, input]),
+      ...createLoopState([...entries, input]),
       model: {
         ...TEST_MODEL,
         properties: { ...TEST_MODEL.properties, supportsMidConversationSystem },
@@ -310,27 +321,37 @@ test("bound guidance follows the built-in system prefix and changes only at requ
     [first, initial],
     [second, replacement],
   ] as const) {
-    assert.deepEqual(result.messages.slice(0, 2), [identity.message, harness.message]);
+    assert.deepEqual(result.messages.slice(0, prefixLength), context.systemMessages);
     assert.deepEqual(
-      result.messages.map(({ role }) => role),
-      ["system", "system", "system", "user"],
+      result.messages.slice(prefixLength).map(({ role }) => role),
+      ["system", "user"],
     );
-    const guidance = result.messages[2]?.content;
+    const guidance = result.messages[prefixLength]?.content;
     assert.equal(typeof guidance, "string");
     assert.ok(String(guidance).startsWith("\n\n"));
     assert.ok(String(guidance).endsWith(instruction.content));
-    assert.equal(result.latestRealUserMessageIndex, 3);
+    assert.equal(result.latestRealUserMessageIndex, prefixLength + 1);
     assert.deepEqual(
       result.recordedMessages.map(({ content }) => content),
-      [identity.message.content, harness.message.content, "task"],
+      [...context.systemMessages.map(({ content }) => content), "task"],
     );
   }
   assert.equal(second.promptInstruction?.version, 2);
   assert.equal(apply("execution", null), "applied");
+  const cleared = request(true);
+  assert.deepEqual(cleared.messages.slice(0, prefixLength), context.systemMessages);
   assert.deepEqual(
-    request(true).messages.map(({ role }) => role),
-    ["system", "system", "user"],
+    cleared.messages.slice(prefixLength).map(({ role }) => role),
+    ["user"],
   );
+  for (const result of [first, second, cleared]) {
+    const prefix = result.messages
+      .slice(0, prefixLength)
+      .map(({ content }) => content)
+      .join("\n");
+    assert.equal(prefix.match(/Reason in English\./gu)?.length, 1);
+    assert.match(prefix, /Simplified Chinese for user-facing/);
+  }
 });
 
 test("project settings update the next matching request while preserving an admitted queue version", async () => {

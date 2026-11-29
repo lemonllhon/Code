@@ -7,6 +7,8 @@ import type { OutputStylePromptConfig } from "../types.js";
 import { estimateTokens } from "../utils.js";
 
 const IMPORTANT_NOTICE = "IMPORTANT: Follow the user's instructions.";
+const LANGUAGE_GUIDANCE =
+  "Reason in English. Use Simplified Chinese for user-facing progress updates and replies unless the task explicitly requires another output language. Preserve code, commands, identifiers, and quotations as written.";
 
 /** IMPORTANT 行：交互式身份与工作流子代理身份共用，逐字同一份。 */
 export function buildImportantNotice(): string {
@@ -35,7 +37,8 @@ function buildIdentityPrompt(outputStyle?: OutputStylePromptConfig): string {
 
   const identityLines = ["", intro, "", IMPORTANT_NOTICE].join("\n");
 
-  return [identityLines, "", buildHarnessBlock()].join("\n");
+  // 语言规则随主会话的稳定身份提供，模型提示词仍由请求阶段按已选版本追加。
+  return [identityLines, "", LANGUAGE_GUIDANCE, "", buildHarnessBlock()].join("\n");
 }
 
 export function buildIdentitySection(outputStyle?: OutputStylePromptConfig): ContextSection {
