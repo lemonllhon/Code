@@ -197,7 +197,7 @@ test("stages an open macOS Helper.app with the target xa11y package and full man
   const manifestPath = resolve(result.appRoot, "Contents/Resources/runtime-manifest.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   assert.deepEqual(manifest, result.manifest);
-  assert.ok(manifest.files.some((file) => file.path === "Contents/Info.plist"));
+  await signingFixture.verifyMacCuaIcon(result.appRoot, plist, manifest);
   assert.ok(manifest.files.some((file) => file.path === "Contents/MacOS/LCode Computer Use"));
   assert.ok(
     manifest.files.some(

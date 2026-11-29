@@ -1,5 +1,13 @@
 # macOS 电脑控制 Helper 安装校验
 
+## 系统权限界面的 Helper 图标（2026-11-29）
+
+Helper 的 Info.plist 缺少图标配置，包内也没有对应资源，macOS 因此显示通用图标。
+`stageMacCuaHelperApp` 复用桌面端已有的 LCode `build/icon.icns`，在签名前复制到
+`Contents/Resources/LCode Computer Use.icns`，由 `CFBundleIconFile` 指向该文件。
+图标作为固定资源进入完整性清单，随新构建的 Helper 安装。回归验证 plist 引用、资源字节和清单摘要，
+并在 macOS 对嵌套签名后的实际包验证系统能读取其图标。
+
 ## 发行包启动回归（2026-11-29）
 
 macOS 15.2 Intel 上的 LCode 4.9.0 随包 Helper 和已安装副本均通过系统验签，但 SEA 启动均因

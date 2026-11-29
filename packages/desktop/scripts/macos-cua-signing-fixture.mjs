@@ -9,6 +9,19 @@ import { stageMacCuaHelperApp } from "./macos-cua-helper-app.mjs";
 
 const exec = promisify(execFile);
 
+export async function verifyMacCuaIcon(appRoot, plist, manifest) {
+  assert.ok(manifest.files.some((file) => file.path === "Contents/Info.plist"));
+  assert.match(plist, /<key>CFBundleIconFile<\/key>\s*<string>LCode Computer Use\.icns<\/string>/u);
+  const iconPath = "Contents/Resources/LCode Computer Use.icns";
+  const icon = await readFile(resolve(appRoot, iconPath));
+  assert.deepEqual(icon, await readFile(resolve(import.meta.dirname, "../build/icon.icns")));
+  assert.equal(
+    manifest.files.find((file) => file.path === iconPath)?.sha256,
+    createHash("sha256").update(icon).digest("hex"),
+  );
+  assert.ok(!manifest.signedMutablePaths.includes(iconPath));
+}
+
 export async function verifyMacCuaSignatureRewrite(fixture) {
   const signaturePath = "Contents/_CodeSignature/CodeResources";
   const nestedSignaturePath = `Contents/Resources/runtime/${signaturePath}`;
@@ -110,6 +123,12 @@ export async function verifyNativeMacCuaSigning(fixture) {
   assert.ok(signedPaths.includes(result.presenterPath));
   assert.ok(signedPaths.includes(result.appRoot));
   await exec("/usr/bin/codesign", ["--verify", "--deep", "--strict", appRoot]);
+  const icon = await exec("/usr/bin/sips", [
+    "-g",
+    "format",
+    resolve(result.appRoot, "Contents/Resources/LCode Computer Use.icns"),
+  ]);
+  assert.match(icon.stdout, /format: icns/u);
   // 单独验签无法发现 SEA 清单拒绝已重签资源，必须实跑到入口模块。
   const { stdout } = await exec(result.executablePath, ["--fixture"], { timeout: 10_000 });
   assert.equal(stdout.trim(), "helper-entry --fixture");

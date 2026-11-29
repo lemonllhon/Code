@@ -41,6 +41,8 @@ const EXECUTABLE_RELATIVE_PATH = `Contents/MacOS/${MAC_CUA_HELPER_EXECUTABLE_NAM
 const PIP_PRESENTER_RELATIVE_PATH = `Contents/MacOS/${MAC_CUA_PIP_PRESENTER_EXECUTABLE_NAME}`;
 const RUNTIME_RELATIVE_PATH = "Contents/Resources/runtime";
 const INFO_PLIST_RELATIVE_PATH = "Contents/Info.plist";
+const ICON_FILE_NAME = "LCode Computer Use.icns";
+const ICON_SOURCE_PATH = resolve(import.meta.dirname, "../build/icon.icns");
 const PIP_PRESENTER_SOURCE_PATH = resolve(
   import.meta.dirname,
   "../native/macos-cua-pip-presenter/main.swift",
@@ -114,6 +116,8 @@ function createMacCuaInfoPlist(appVersion, buildVersion) {
   <string>${MAC_CUA_HELPER_DISPLAY_NAME}</string>
   <key>CFBundleExecutable</key>
   <string>${MAC_CUA_HELPER_EXECUTABLE_NAME}</string>
+  <key>CFBundleIconFile</key>
+  <string>${ICON_FILE_NAME}</string>
   <key>CFBundleIdentifier</key>
   <string>${MAC_CUA_HELPER_BUNDLE_ID}</string>
   <key>CFBundleInfoDictionaryVersion</key>
@@ -469,6 +473,8 @@ export async function stageMacCuaHelperApp({
     });
     const infoPlistPath = resolve(stagingRoot, ...INFO_PLIST_RELATIVE_PATH.split("/"));
     await writeFile(infoPlistPath, createMacCuaInfoPlist(appVersion, buildVersion), "utf8");
+    // 系统权限界面从独立 Helper 的资源读取图标，打包时写入图标并纳入后续签名。
+    await copyFile(ICON_SOURCE_PATH, resolve(stagingRoot, "Contents/Resources", ICON_FILE_NAME));
     const executablePath = resolve(stagingRoot, ...EXECUTABLE_RELATIVE_PATH.split("/"));
     await prepareSeaExecutable({
       sourceNodePath,
