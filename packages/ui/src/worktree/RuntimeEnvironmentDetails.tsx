@@ -101,17 +101,17 @@ export function RuntimeEnvironmentDetails({
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={
-            busy || !canPrepare || ["archived", "deleted", "deleting"].includes(binding.status)
-          }
-          data-testid="runtime-environment-upgrade"
-          onClick={upgrade}
-        >
-          {text("upgrade")}
-        </Button>
+        {binding.environmentRef && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || !canPrepare || !["ready", "updating"].includes(binding.status)}
+            data-testid="runtime-environment-upgrade"
+            onClick={upgrade}
+          >
+            {text("upgrade")}
+          </Button>
+        )}
         <Button
           size="sm"
           variant="ghost"
@@ -167,7 +167,7 @@ export function RuntimeEnvironmentDetails({
         ) : null}
       </WorktreeDetailsTable>
       <ReviewDetails title={text("details")} testId="runtime-environment-technical-details">
-        <p className="text-foreground-subtle">{text("upgradeHint")}</p>
+        {binding.environmentRef && <p className="text-foreground-subtle">{text("upgradeHint")}</p>}
         {binding.environmentRef ? (
           <p className="text-foreground-subtle">{text("lifecycleData")}</p>
         ) : null}

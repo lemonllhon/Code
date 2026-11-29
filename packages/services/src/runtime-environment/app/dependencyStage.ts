@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type {
   DependencyReceipt,
   FrozenManifest,
@@ -13,11 +13,13 @@ import {
 } from "../domain/dependencies.js";
 import type { DependencyInstallPort, RuntimeEnvironmentStore } from "./ports.js";
 import { safeEnvironmentError } from "./manifest.js";
+import { managedCommandEnvironment } from "./commandEnvironment.js";
 
 export interface DependencyStageParams {
   store: RuntimeEnvironmentStore;
   install?: DependencyInstallPort;
   resourceRoot?: string;
+  scriptLauncherDirectory?: () => Promise<string>;
   resources?: FrozenManifest["resources"];
   workspacePath: string;
   environmentId: string;
@@ -56,29 +58,18 @@ export async function runDependencyStage(
   };
   const existing = await params.store.readDependencyReceipt(params.environmentId);
   if (isReceiptFresh(existing, plan, identity)) return null;
-  const pathKey = process.platform === "win32" ? "Path" : "PATH";
-  const delimiter = process.platform === "win32" ? ";" : ":";
-  const hostPath =
-    Object.entries(process.env).find(([key]) => key.toUpperCase() === "PATH")?.[1] ?? "";
-  const dirs = [
-    ...new Set(Object.values(params.installedToolPaths).map((toolPath) => dirname(toolPath))),
-  ];
   const temp =
     params.resources?.temp ??
     (params.resourceRoot ? join(params.resourceRoot, params.environmentId, "temp") : undefined);
   const env: Record<string, string> = {
     ...PNPM_IMPORT_METHOD_ENV,
-    [pathKey]: [...dirs, hostPath].filter(Boolean).join(delimiter),
     ...(temp ? { TEMP: temp, TMP: temp, TMPDIR: temp } : {}),
-    ...(params.resources
-      ? {
-          npm_config_cache: params.resources.cache,
-          npm_config_store_dir: params.resources.packageStore,
-          npm_config_prefix: join(params.resources.cache, "global"),
-          LCODE_RUNTIME_ENVIRONMENT_ID: params.environmentId,
-          LCODE_DATA_BASE_DIR: params.resources.data,
-        }
-      : {}),
+    ...(await managedCommandEnvironment(
+      params.installedToolPaths,
+      params.environmentId,
+      params.resources,
+      params.scriptLauncherDirectory,
+    )),
   };
   try {
     const result = await params.install.install({

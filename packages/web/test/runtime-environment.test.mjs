@@ -96,6 +96,8 @@ test(
     });
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10_000);
+    // Windows 首次导航包含 Vite 冷编译，与已挂载控件的响应时间分别核验。
+    page.setDefaultNavigationTimeout(45_000);
     const errors = [];
     page.on("pageerror", (error) => {
       errors.push(error.message);
@@ -337,7 +339,7 @@ test(
     await t.test("legacy binding and missing capability never auto-upgrade", async () => {
       await load("?legacy&unsupported");
       await page.getByText("fixture: platform not verified").waitFor();
-      assert.equal(await page.getByTestId("runtime-environment-upgrade").isDisabled(), true);
+      assert.equal(await page.getByTestId("runtime-environment-upgrade").count(), 0);
       assert.match(await page.getByTestId("runtime-environment-unmanaged").innerText(), /未托管/);
       assert.equal(
         (await calls()).some((call) => ["prepare", "startService", "list"].includes(call.method)),

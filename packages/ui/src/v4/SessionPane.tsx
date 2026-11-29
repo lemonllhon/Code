@@ -134,7 +134,6 @@ import { useDraftModelReadinessGate } from "@/v4/composer/useDraftModelReadiness
 import { useSettings } from "@/hooks/useSettingService.js";
 import { useProjectMemberGitSummary } from "@/hooks/useProjectWorktreeChoices.js";
 import { DraftWorkspaceExecutionControls } from "@/worktree/DraftWorkspaceExecutionControls.js";
-import { resolveProjectExecutionPolicy } from "@lcode/shared";
 import { draftExecutionKey, useDraftExecutionStore } from "@/store/draftExecutionStore.js";
 import { composerDraftScopeId } from "@/v4/composer/composerDraftStore.js";
 import {
@@ -1684,21 +1683,14 @@ export function SessionPane({
         : null;
     failedWorktreeEnvelopeRef.current = draftExecution?.creationEnvelope ?? null;
   }, [draftScope, draftExecution?.creationEnvelope]);
-  const executionPolicy = resolveProjectExecutionPolicy(
-    sharedSettings ?? {},
-    { workspacePath, workspaceIdentity },
-    executionResolution.mode === "local" ? "local" : "worktree",
-  );
+  const executionPolicy = executionResolution.policy;
   const collaborationDefinition = findProjectDefinition(
     sharedSettings?.projectDefinitions?.projects ?? sharedSettings?.localProjects ?? [],
     workspacePath,
     workspaceIdentity,
     projectId,
   );
-  const collaborationProject =
-    (collaborationDefinition?.members?.filter((member) => member.enabled).length ??
-      collaborationDefinition?.sourceFolderPaths.length ??
-      0) > 1;
+  const collaborationProject = executionResolution.capability.collaboration;
   const executionIntent = {
     projectId,
     executionSetId: executionResolution.executionSetId,
@@ -1707,7 +1699,7 @@ export function SessionPane({
     existingBinding:
       executionResolution.mode === "worktree" ? draftExecution?.existingBinding : undefined,
     mode: executionPolicy.executionMode,
-    environmentPolicy: executionPolicy.environmentPolicy,
+    environmentPolicy: executionResolution.environmentPolicy,
     baseRef:
       executionResolution.mode === "worktree" && !collaborationProject
         ? draftExecution?.baseRef

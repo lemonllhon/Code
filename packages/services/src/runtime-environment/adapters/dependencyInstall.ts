@@ -57,8 +57,14 @@ export function createDependencyInstaller(options: DependencyInstallOptions = {}
     const env = { ...((await options.resolveEnv?.()) ?? process.env) };
     const inheritedPath =
       Object.entries(env).find(([key]) => key.toUpperCase() === "PATH")?.[1] ?? "";
+    const overlayKeys = new Set(Object.keys(params.env ?? {}).map((name) => name.toUpperCase()));
     for (const key of Object.keys(env))
-      if (key.toUpperCase() === "PATH" || key.toUpperCase().startsWith("MISE_")) delete env[key];
+      if (
+        key.toUpperCase() === "PATH" ||
+        key.toUpperCase().startsWith("MISE_") ||
+        (process.platform === "win32" && overlayKeys.has(key.toUpperCase()))
+      )
+        delete env[key];
     const key = process.platform === "win32" ? "Path" : "PATH";
     const delimiter = process.platform === "win32" ? ";" : ":";
     Object.assign(env, params.env);
@@ -67,9 +73,10 @@ export function createDependencyInstaller(options: DependencyInstallOptions = {}
     )?.[1];
     for (const name of Object.keys(env))
       if (name !== key && name.toUpperCase() === "PATH") delete env[name];
-    env[key] = [dirname(params.toolPaths.node!), overlayPath ?? inheritedPath]
-      .filter(Boolean)
-      .join(delimiter);
+    // 已有冻结 PATH 包含命令启动器及 Node；再次把 Node 前置会让 Corepack 抢先处理 pnpm。
+    env[key] =
+      overlayPath ??
+      [dirname(params.toolPaths.node!), inheritedPath].filter(Boolean).join(delimiter);
     for (const name of [
       "TEMP",
       "TMP",

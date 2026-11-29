@@ -1,5 +1,16 @@
 import { z } from "zod";
-import { worktreeExecutionBindingSchema } from "./worktreeExecution.js";
+import {
+  worktreeExecutionBindingSchema,
+  type WorktreeExecutionBinding,
+} from "./worktreeExecution.js";
+
+/** 工作集 V1 没有逐库托管执行能力；旧绑定可能只有环境引用而没有策略字段。 */
+export function supportsLocalExecutionSet(
+  binding: Pick<WorktreeExecutionBinding, "environmentPolicy" | "environmentRef">,
+) {
+  return !binding.environmentRef && binding.environmentPolicy !== "managed";
+}
+
 export const executionSetIntegrationSummarySchema = z.strictObject({
   operationId: z.string().min(1),
   bindingId: z.string().min(1),

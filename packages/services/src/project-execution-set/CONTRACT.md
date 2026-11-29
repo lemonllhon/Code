@@ -3,6 +3,9 @@
 Session preview reads verify whole-set attachment, origin and the historical reference against one published revision. Active source/checkout paths are returned for navigation. Retired paths identify expired links only. Preview lookup takes no execution lease and cannot admit a session.
 
 Member-only reuse keeps the new chat's source project and maps only the selected binding.
+Whole-set execution uses the Host local environment in protocol V1. Preparing or admitting
+an active member checks the worktree's environment policy and reference. Metadata-only
+history and resource cleanup can still identify a previously published managed binding.
 Host-only member admission holds the set lock before calling WorktreeService alias registration,
 journals memberBindingId/memberScope on the same sessions collection and retains its consumer.
 Lifecycle operations stop and modify member chats through that stored scope. Whole-set context

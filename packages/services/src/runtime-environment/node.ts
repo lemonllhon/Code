@@ -12,6 +12,7 @@ import {
 } from "./app/runtimeEnvironmentService.js";
 import { createRuntimeEnvironmentStore } from "./adapters/store.js";
 import { createToolBackend } from "./adapters/toolBackend.js";
+import { createPnpmScriptLauncher } from "./adapters/pnpmScriptLauncher.js";
 import { bundledMisePath } from "./adapters/bundledBackend.js";
 import { createDeclarationReader } from "./adapters/declarationsReader.js";
 import { createDependencyInstaller } from "./adapters/dependencyInstall.js";
@@ -153,6 +154,7 @@ export function createRuntimeEnvironmentHost(
   const implementation = createRuntimeEnvironmentService({
     store,
     backend,
+    scriptLauncherDirectory: createPnpmScriptLauncher(dataDir),
     declarations: createDeclarationReader(),
     dependencies,
     ensureResources: (id) => resources.ensure(id),

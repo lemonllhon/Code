@@ -211,6 +211,7 @@ export async function runPreparation(
       store,
       install: options.dependencies,
       resourceRoot: options.dependencyResourceRoot,
+      scriptLauncherDirectory: options.scriptLauncherDirectory,
       workspacePath: run.params.workspacePath,
       environmentId: envId,
       declarations: parsed,

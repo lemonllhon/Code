@@ -1,6 +1,7 @@
 import { createContext } from "react";
 import {
   resolveDraftExecutionDefault,
+  resolveProjectExecutionPolicy,
   resolveSessionExecutionPreference,
   type AppSettings,
   type DraftExecutionAvailability,
@@ -127,10 +128,29 @@ export function useDraftExecutionResolution({
     : projectPreference.kind !== "inherit"
       ? "project"
       : "global";
+  const policy = resolveProjectExecutionPolicy(
+    settings ?? {},
+    { workspacePath, workspaceIdentity },
+    decision.mode === "local" ? "local" : "worktree",
+  );
+  const creatingSet =
+    decision.mode === "worktree" && capability.collaboration && !selection?.existingBinding;
+  // 工作集 V1 仅支持本机。沿用未提交草稿中的单次选择，避免首次发送后才被 CLI 拒绝。
+  const environmentPolicy =
+    creatingSet && selection?.localEnvironmentForNewSet ? "local" : policy.environmentPolicy;
+  const needsLocalEnvironment =
+    status === "ready" &&
+    enabled &&
+    creatingSet &&
+    environmentPolicy === "managed" &&
+    !selection?.frozen;
   return {
     draftScope: draftExecutionKey(workspaceIdentity?.trim() || workspacePath, projectId),
     mode: decision.mode,
-    status,
+    status: needsLocalEnvironment ? ("unavailable" as const) : status,
+    policy,
+    environmentPolicy,
+    needsLocalEnvironment,
     source,
     executionSetId,
     worktreeSupported,

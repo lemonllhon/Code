@@ -44,6 +44,8 @@ if (new URLSearchParams(location.search).has("legacyReview")) {
   settings.autoOpenGitCommitReview = false;
   settings.projectExecutionPreferences![origin] = { autoOpenGitCommitReview: "enabled" };
 }
+if (new URLSearchParams(location.search).has("managedProject"))
+  settings.projectExecutionPreferences![origin] = { environmentPolicy: "managed" };
 if (new URLSearchParams(location.search).has("legacySetup")) {
   settings.projectExecutionPreferences![origin] = {
     setupCommands: ["pnpm install", "pnpm build"],

@@ -78,6 +78,51 @@ export async function runRuntimeEnvironmentScopeCases({
     },
   );
   await t.test(
+    "upgrade needs a bound environment and preserves its version on an initial read failure",
+    async () => {
+      await load("?legacy");
+      assert.equal(await page.getByTestId("runtime-environment-upgrade").count(), 0);
+      await load("?snapshot-error");
+      await page.getByTestId("runtime-environment-upgrade").click();
+      const request = (await calls()).find(({ method }) => method === "prepare");
+      assert.equal(request.params.expectedRevision, 2);
+      assert.equal(request.params.expectedManifestDigest, "manifest-2");
+      assert.equal(request.params.environmentId, "a".repeat(32));
+    },
+  );
+  await t.test("a delayed refresh cannot supersede a newer capability failure", async () => {
+    await load("?remote");
+    const refresh = page.getByRole("button", { name: "刷新环境", exact: true });
+    await configure({ holdSnapshot: true });
+    await refresh.click();
+    await page.waitForFunction(() => !globalThis.__runtimeFixture.holdSnapshot);
+    await configure({ failCapabilities: true });
+    await refresh.click();
+    const failure = page.getByText("fixture-capabilities-unavailable", { exact: true });
+    await failure.waitFor();
+    await invoke("releaseSnapshot");
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    assert.equal(await page.getByTestId("runtime-environment-upgrade").isDisabled(), true);
+    assert.equal(await failure.isVisible(), true);
+    await configure({ failCapabilities: false });
+    await refresh.click();
+    await failure.waitFor({ state: "hidden" });
+    await page.getByTestId("runtime-environment-pending").waitFor({ state: "hidden" });
+    assert.equal(await page.getByTestId("runtime-environment-upgrade").isEnabled(), true);
+  });
+  await t.test("a read failure after a successful upgrade only offers refresh", async () => {
+    await load();
+    await page.getByTestId("runtime-environment-upgrade").click();
+    await page.getByTestId("runtime-environment-revision").filter({ hasText: "3" }).waitFor();
+    await configure({ failSnapshot: true });
+    await page.getByRole("button", { name: "刷新环境", exact: true }).click();
+    await page.getByText("Invalid runtime environment public contract", { exact: true }).waitFor();
+    assert.equal(await page.getByTestId("runtime-environment-retry").count(), 0);
+    assert.equal((await calls()).filter(({ method }) => method === "prepare").length, 1);
+  });
+  await t.test(
     "late capabilities after disconnect cannot restore old attachment authorization",
     async () => {
       await load("?remote");

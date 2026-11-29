@@ -275,6 +275,11 @@ function ProjectlessSendFixture() {
           ...services.settingService,
           get: async () => ({
             defaultSessionExecutionMode: "worktree",
+            ...(query.has("managed-workset")
+              ? {
+                  projectExecutionPreferences: { [project]: { environmentPolicy: "managed" } },
+                }
+              : {}),
             ...(priority
               ? {
                   defaultSessionExecutionPriority: ["executionSet", "worktree", "local"],

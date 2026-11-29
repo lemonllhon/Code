@@ -39,6 +39,7 @@ export function WorktreeSettingsCreation({
         </DialogHeader>
         {open ? (
           <WorktreeCreationPanel
+            key={project.workspaceIdentity?.trim() || project.workspacePath}
             workspacePath={project.workspacePath}
             workspaceIdentity={project.workspaceIdentity}
             onDone={() => {

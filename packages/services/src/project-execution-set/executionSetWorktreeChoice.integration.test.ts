@@ -3,8 +3,59 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import type { ProjectMemberWorktreeChoice } from "@lcode/shared";
+import type { WorktreeBinding } from "../worktree/contract.js";
 import { setupProjectSync } from "./adapters/projectSyncFixture.js";
 import { createProjectExecutionSetService } from "./node.js";
+
+test("V1 sets reject managed member bindings at selection and admission while keeping history", async (t) => {
+  const f = await setupProjectSync(t);
+  const source = await f.addRepository();
+  const borrowed = await f.worktrees.createWorkspace({
+    workspacePath: source,
+    requestId: "borrow",
+    branchName: "borrow",
+  });
+  const definition = f.context([...f.repositories, source], 2);
+  definition.members[2]!.worktreeChoices = {
+    [f.set.id]: { kind: "reuse", bindingId: borrowed.id, sourcePath: source },
+  };
+  let environment: Pick<WorktreeBinding, "environmentPolicy" | "environmentRef"> = {
+    environmentPolicy: "managed",
+  };
+  const owner = createProjectExecutionSetService({
+    ...f.options,
+    worktrees: {
+      ...f.worktrees,
+      getBinding: async (params) => {
+        const binding = await f.worktrees.getBinding(params);
+        return binding?.id === borrowed.id ? { ...binding, ...environment } : binding;
+      },
+    },
+  });
+  await assert.rejects(
+    owner.synchronizeProject({ ...f.target, projectContext: definition }),
+    /local environment/,
+  );
+  const update = (await owner.get(f.scope))?.projectUpdate;
+  assert.equal(update?.preflightFailure?.memberId, definition.members[2]!.memberId);
+  assert.equal((await f.owner.resolveContext(f.target)).context.members.length, 2);
+
+  // 使用旧端可发布的同一映射，验证重开会话和为已冻结的输入请求许可都重新核实环境。
+  await f.owner.synchronizeProject({ ...f.target, projectContext: definition });
+  environment = {
+    environmentPolicy: undefined,
+    environmentRef: { environmentId: "e".repeat(32), revision: 1 },
+  };
+  const history = await owner.resolveContext({ ...f.target, metadataOnly: true });
+  assert.equal(history.context.members[2]?.bindingId, borrowed.id);
+  await assert.rejects(owner.resolveContext(f.target), /local environment/);
+  await assert.rejects(
+    owner.acquireExecution({ ...f.target, projectContext: history.context, ownerId: "frozen" }),
+    /local environment/,
+  );
+  await owner.synchronizeProject({ ...f.target, projectContext: f.context(f.repositories, 3) });
+  assert.equal((await owner.resolveContext(f.target)).context.members.length, 2);
+});
 
 test("sets choose exact independent bindings and leave borrowed edits and owners intact", async (t) => {
   const f = await setupProjectSync(t);

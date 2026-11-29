@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, ChevronDown, GitBranch } from "lucide-react";
 import {
   replaceRemoteWorkspaceIdentityPath,
+  supportsLocalExecutionSet,
   worktreeBranchNameSchema,
   type ProjectMemberWorktreeChoice,
 } from "@lcode/shared";
@@ -50,7 +51,10 @@ export function ProjectMemberWorktreePicker({
       ? bindings.find((binding) => binding.id === value.bindingId)
       : undefined;
   const eligible = bindings.filter(
-    (binding) => binding.status === "ready" && binding.ownerRef?.kind === "worktree",
+    (binding) =>
+      binding.status === "ready" &&
+      binding.ownerRef?.kind === "worktree" &&
+      supportsLocalExecutionSet(binding),
   );
   const name =
     value?.kind === "create"

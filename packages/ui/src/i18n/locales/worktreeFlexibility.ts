@@ -23,6 +23,8 @@ export const worktreeFlexibilityZhCN: Record<string, string> = {
   "worktree.flex.environment": "运行环境",
   "worktree.flex.environment.local": "本机环境",
   "worktree.flex.environment.managed": "托管环境",
+  "worktree.flex.environment.worksetChoice": "新工作集当前仅支持本机环境。此项目默认使用托管环境。",
+  "worktree.flex.environment.useLocalOnce": "本次使用本机环境",
   "worktree.flex.setup.auto": "按环境策略准备",
   "worktree.flex.setup.none": "仅创建目录",
   "worktree.flex.setup.custom": "自定义准备",
@@ -84,6 +86,9 @@ export const worktreeFlexibilityEnUS: Record<string, string> = {
   "worktree.flex.environment": "Runtime environment",
   "worktree.flex.environment.local": "Local environment",
   "worktree.flex.environment.managed": "Managed environment",
+  "worktree.flex.environment.worksetChoice":
+    "New worksets currently use the local environment. This project defaults to a managed environment.",
+  "worktree.flex.environment.useLocalOnce": "Use local for this draft",
   "worktree.flex.setup.auto": "Follow environment policy",
   "worktree.flex.setup.none": "Directory only",
   "worktree.flex.setup.custom": "Custom preparation",
