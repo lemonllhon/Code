@@ -58,6 +58,11 @@ macOS 安装版日志记录 `Helper installation failed: ... path is not an appl
 - 临时包与最终包继续经过同一真实身份校验，不放宽扩展名、目录边界、bundle id、架构或签名规则。
 - 首次安装成功后可复用；升级成功才替换旧包；复制或最终验证失败后清理临时根并恢复旧包。
 - 不改变插件启停、Broker capability/generation、TCC 主体、Windows/Linux 路径和会话生命周期。
+- 默认 `installRoot` 在 `LCODE_HOME` / `ZCODE_HOME` 未设置时统一落到 `~/.lcode/computer-use`，与 `desktopRuntimeEnv` 及日志目录保持一致。
+- Preview 发行包在 Desktop Main（授权引导/拖拽）与 Local Host（运行启动）之间使用同一 `preview` 安装变体，避免引导和运行指向两份不同 `.app`。
+- `ensureInstalled()` 对同一 `installRoot` 使用进程内队列与锁文件串行化，防止 Main 与 Host 并发安装/升级时在 rename 和回滚阶段互相破坏。
+- 非打包开发态显式注入 `bundledHelperAppPath` 时不剥离 `LCODE_CUA_HELPER_ALLOW_UNSIGNED_LOCAL`；`services` 解析随包路径尊重调用方传入的 `env`，不回退到未打包 `Electron.app` 资源目录。
+- 独立发布脚本重试草稿发布时，自动清理 GitHub 中断上传遗留的 `state: "starter"` 资源后再重新上传。
 
 ```mermaid
 sequenceDiagram

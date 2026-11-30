@@ -153,7 +153,6 @@ async function sendCuaBrokerRequest(
   const id = randomUUID();
   return await new Promise((resolve, reject) => {
     const socket = createConnection(broker.socketPath);
-    let buffer = "";
     let settled = false;
     const finish = (
       error?: unknown,
@@ -172,16 +171,23 @@ async function sendCuaBrokerRequest(
     socket.once("connect", () => {
       socket.write(`${JSON.stringify({ id, token: broker.token, ...request })}\n`);
     });
-    socket.on("data", (chunk) => {
-      buffer += chunk.toString("utf8");
-      if (Buffer.byteLength(buffer) > MAX_RESPONSE_BYTES) {
+    // 修复：按原始 Buffer 累积避免跨 chunk 多字节 UTF-8 乱码，同时消除每包全量扫描的 O(N^2) 开销。
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    socket.on("data", (chunk: Buffer) => {
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_RESPONSE_BYTES) {
         finish(new Error("Computer Use broker response exceeded the 32 MiB limit"));
         return;
       }
-      const newline = buffer.indexOf("\n");
-      if (newline < 0) return;
+      const newline = chunk.indexOf(0x0a);
+      if (newline < 0) {
+        chunks.push(chunk);
+        return;
+      }
+      chunks.push(chunk.subarray(0, newline));
       try {
-        const payload = JSON.parse(buffer.slice(0, newline)) as {
+        const payload = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
           id?: unknown;
           ok?: unknown;
           error?: unknown;

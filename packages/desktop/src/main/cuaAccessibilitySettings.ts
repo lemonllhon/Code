@@ -58,6 +58,8 @@ interface OpenCuaAccessibilitySettingsOptions {
     signal: AbortSignal;
     openSettings: () => Promise<void>;
   }) => Promise<void>;
+  /** 共享引导会话彻底结束时回调（而非单个参与者取消时），用于唯一销毁会话级浮窗。 */
+  onSessionFinished?: (sessionId: string) => void;
 }
 
 // 这里只限制“系统设置是否成功出现”的机器阶段；一旦确认设置页在前台，用户勾选权限不再受墙钟
@@ -297,6 +299,7 @@ class CuaPermissionOnboardingCoordinator {
       if (this.sessions.get(identityKey) === session) {
         this.sessions.delete(identityKey);
       }
+      options.onSessionFinished?.(session.sessionId);
     });
     session.promise = promise;
     this.sessions.set(identityKey, session);

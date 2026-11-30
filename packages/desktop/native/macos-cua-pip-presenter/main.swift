@@ -28,12 +28,26 @@ private struct InvalidPresenterCommand: Error {
     }
 }
 
+private func writeStdout(_ data: Data) {
+    // 修复：使用支持抛错的 write(contentsOf:) 替代已废弃的 write(_:)，
+    // 避免父进程关闭管道时触发不可捕获的 NSFileHandleOperationException 崩溃。
+    do {
+        try FileHandle.standardOutput.write(contentsOf: data)
+    } catch {
+        Darwin.exit(0)
+    }
+}
+
+private func writeStderr(_ data: Data) {
+    try? FileHandle.standardError.write(contentsOf: data)
+}
+
 private func writeApplied(id: String) {
-    FileHandle.standardOutput.write(Data("{\"id\":\"\(id)\",\"type\":\"applied\"}\n".utf8))
+    writeStdout(Data("{\"id\":\"\(id)\",\"type\":\"applied\"}\n".utf8))
 }
 
 private func writeError(id: String) {
-    FileHandle.standardOutput.write(
+    writeStdout(
         Data("{\"id\":\"\(id)\",\"type\":\"error\",\"error\":\"invalid_command\"}\n".utf8)
     )
 }
@@ -272,6 +286,11 @@ private final class PresenterWindowController {
             height: titleHeight
         )
 
+        // 修复：每次 show 按当前外观动态解析背景色，避免浅色/深色模式切换后背景色僵死。
+        panel.effectiveAppearance.performAsCurrentDrawingAppearance {
+            rootView.layer?.backgroundColor =
+                NSColor.windowBackgroundColor.withAlphaComponent(0.96).cgColor
+        }
         // orderFrontRegardless 只调整窗口顺序；配合 nonactivatingPanel 和 canBecomeKey=false，
         // 展示 PiP 不会切换当前应用，也不会夺走键盘焦点。
         panel.orderFrontRegardless()
@@ -308,7 +327,11 @@ private final class StdinCommandReader {
     }
 
     func start() {
-        listenForInput()
+        // 修复：统一在私有串行队列上注册/撤销 readabilityHandler，消除主线程与回调线程间的数据竞争。
+        queue.async { [weak self] in
+            guard let self, !stopped else { return }
+            listenForInput()
+        }
     }
 
     func resumeAfterApplied() {
@@ -332,9 +355,15 @@ private final class StdinCommandReader {
             // 回调一触发就撤销监听，只允许一个系统读取块进入私有队列；否则主线程繁忙时
             // readabilityHandler 可持续读入数据，绕过单命令在途限制。
             handle.readabilityHandler = nil
-            let chunk = handle.availableData
             self?.queue.async { [weak self] in
                 guard let self, !stopped, !commandInFlight else { return }
+                let chunk: Data
+                do {
+                    chunk = try handle.read(upToCount: 65_536) ?? Data()
+                } catch {
+                    fail()
+                    return
+                }
                 consume(chunk)
                 if !stopped && !commandInFlight {
                     listenForInput()
@@ -414,14 +443,17 @@ private final class StdinCommandReader {
 }
 
 private final class PresenterApplicationDelegate: NSObject, NSApplicationDelegate {
-    private let controller = PresenterWindowController()
+    // 修复：延迟到 applicationDidFinishLaunching（已设为 .accessory 之后）再创建 NSPanel，
+    // 避免在激活策略生效前向 WindowServer 注册常规前台会话。
+    private var controller: PresenterWindowController?
     private var reader: StdinCommandReader?
     private var terminating = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        controller = PresenterWindowController()
         // 首帧固定握手使 Helper 只在 AppKit 就绪后开放 PiP；后续 stdout 仅承载
         // 与命令 id 对应的 applied/error，避免把 stdin 写入成功误判为界面已更新。
-        FileHandle.standardOutput.write(readyFrame)
+        writeStdout(readyFrame)
         reader = StdinCommandReader(
             onCommand: { [weak self] command in self?.handle(command) },
             onFailure: { [weak self] id in self?.terminate(status: 1, errorId: id) },
@@ -431,7 +463,7 @@ private final class PresenterApplicationDelegate: NSObject, NSApplicationDelegat
     }
 
     private func handle(_ command: PresenterCommand) {
-        guard !terminating else { return }
+        guard !terminating, let controller else { return }
         switch command {
         case let .show(id, png, width, height, title):
             do {
@@ -453,7 +485,9 @@ private final class PresenterApplicationDelegate: NSObject, NSApplicationDelegat
     private func terminate(status: Int32, appliedId: String? = nil, errorId: String? = nil) {
         guard !terminating else { return }
         terminating = true
-        controller.close()
+        if let controller {
+            controller.close()
+        }
         if let appliedId {
             writeApplied(id: appliedId)
         }
@@ -461,12 +495,14 @@ private final class PresenterApplicationDelegate: NSObject, NSApplicationDelegat
             if let errorId {
                 writeError(id: errorId)
             }
-            FileHandle.standardError.write(failureLine)
+            writeStderr(failureLine)
         }
         Darwin.exit(status)
     }
 }
 
+// 修复：忽略 SIGPIPE，防止父进程关闭管道时直接被内核信号终止。
+signal(SIGPIPE, SIG_IGN)
 let application = NSApplication.shared
 // 根因：Swift 要求文件级常量不能暴露其 private 类型，否则新版编译器直接拒绝生成 presenter。
 private let applicationDelegate = PresenterApplicationDelegate()

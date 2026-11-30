@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- Helper lifecycle, broker transport and result projection form one process boundary. */
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { appendFile, chmod, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
@@ -473,8 +474,12 @@ function createPasteAdapter(xa11y) {
     }
     // xa11y 没有跨平台剪贴板 API；直接注入同一文本可避免覆盖用户剪贴板，同时保留
     // `paste` 的可观察结果。富文本格式降级为文本是开源 Helper 的明确兼容语义。
-    await simulator.typeText(text);
-    await simulator.dispose?.();
+    // 修复：typeText 抛错时必须在 finally 中释放原生 inputSim 句柄。
+    try {
+      await simulator.typeText(text);
+    } finally {
+      await simulator.dispose?.();
+    }
   };
 }
 
@@ -845,14 +850,23 @@ export async function runHelperProcess(options = {}) {
       motionProfile: options.motionProfile ?? (options.env ?? process.env).LCODE_CUA_MOTION_PROFILE,
     });
   let backend;
+  let resolveStopped;
+  const stoppedPromise = new Promise((resolve) => {
+    resolveStopped = resolve;
+  });
   const requestShutdown = () => {
-    shutdownPromise ??= Promise.resolve().then(async () => {
-      if (idleTimer) clearTimeout(idleTimer);
-      await pipServer?.close().catch(() => undefined);
-      await backend?.dispose();
-      await server?.close();
-      await logExit("stopped");
-    });
+    shutdownPromise ??= Promise.resolve()
+      .then(async () => {
+        if (idleTimer) clearTimeout(idleTimer);
+        await pipServer?.close().catch(() => undefined);
+        await backend?.dispose();
+        await server?.close();
+        await logExit("stopped");
+      })
+      .finally(() => {
+        // 修复：用事件化 Promise 替代 10ms 轮询等待，消除每秒 100 次空转唤醒并避免未捕获拒绝。
+        resolveStopped();
+      });
     return shutdownPromise;
   };
   const touchActivity = () => {
@@ -946,13 +960,7 @@ export async function runHelperProcess(options = {}) {
   const onSignal = () => void requestShutdown();
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
-  await new Promise((resolveStopped) => {
-    const wait = () => {
-      if (shutdownPromise) shutdownPromise.finally(resolveStopped);
-      else setTimeout(wait, 10).unref?.();
-    };
-    wait();
-  });
+  await stoppedPromise;
   stopWatching();
   process.off("message", onMessage);
   process.off("SIGINT", onSignal);
@@ -962,7 +970,16 @@ export async function runHelperProcess(options = {}) {
 
 function isDirectEntrypoint() {
   const entry = process.argv[1];
-  return typeof entry === "string" && import.meta.url === pathToFileURL(resolve(entry)).href;
+  if (typeof entry !== "string") return false;
+  // 修复：macOS 上 /var -> /private/var 等符号链接会导致 resolve(entry) 与 import.meta.url 不一致，
+  // 统一 realpath 归一化避免直接启动时静默退出。
+  let resolvedEntry;
+  try {
+    resolvedEntry = realpathSync(resolve(entry));
+  } catch {
+    resolvedEntry = resolve(entry);
+  }
+  return import.meta.url === pathToFileURL(resolvedEntry).href;
 }
 
 if (isDirectEntrypoint()) {

@@ -18,6 +18,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { createCredentialFreeHelperEnv, launchManagedMacHelper } from "./macos-managed-launch.js";
+import { withHelperInstallLock } from "./helper-install-lock.js";
 
 import {
   BROKER_GENERATION_ENV,
@@ -404,9 +405,9 @@ function resolveHelperInstallPlan(options, env) {
       ? "preview"
       : "stable";
   const root = resolve(
-    options.installRoot ??
-      options.plan?.installRoot ??
-      join(env.LCODE_HOME?.trim() || env.ZCODE_HOME?.trim() || homedir(), "computer-use"),
+    options.installRoot ?? options.plan?.installRoot ??
+      // 修复：LCODE_HOME/ZCODE_HOME 未设置时落到 ~/.lcode/computer-use，与 desktopRuntimeEnv/日志路径一致。
+      join(env.LCODE_HOME?.trim() || env.ZCODE_HOME?.trim() || join(homedir(), ".lcode"), "computer-use"),
   );
   const appName = variant === "dev" ? DEV_HELPER_APP_NAME : HELPER_APP_NAME;
   const variantRoot = variant === "stable" ? root : join(root, variant);
@@ -510,7 +511,7 @@ export function createCuaHelperInstaller(options = {}) {
     installed.version === bundled.version &&
     installed.buildVersion === bundled.buildVersion;
 
-  const ensureInstalled = async () => {
+  const ensureInstalledUnlocked = async () => {
     const sourcePath = plan.sourcePath
       ? resolve(nonEmptyString(plan.sourcePath, "bundled Helper path"))
       : undefined;
@@ -605,6 +606,10 @@ export function createCuaHelperInstaller(options = {}) {
       });
     }
   };
+
+  const ensureInstalled = () => withHelperInstallLock(plan.root, ensureInstalledUnlocked, (error) => {
+    log(options, "warn", "Computer Use Helper install lock cleanup failed.", { error: stringifyError(error) });
+  });
 
   return { ensureInstalled, verifyInstalled };
 }
@@ -1270,6 +1275,8 @@ export function createProductCuaHelperHost(options = {}) {
       bundleId: health.bundleId,
       pid: health.pid,
       generation,
+      // 修复：保留 terminate 句柄，供 stop() 在 RPC shutdown 超时或 socket 异常时强制回收进程。
+      terminate: launchResult.terminate,
     };
     clearCuaProductHelperAgentEnvUnavailable(host);
     return currentHandle;
@@ -1309,10 +1316,13 @@ export function createProductCuaHelperHost(options = {}) {
           timeoutMs: 1_000,
         }).catch(() => undefined);
         // 根因：shutdown ACK 只确认收到了请求；旧进程尾部仍会 unlink，直接复用会删掉新 socket。
-        const exited = await waitForProcessExit(handle.pid, {
-          timeoutMs: helperExitTimeoutMs,
-          isProcessAlive: options.isProcessAlive,
-        }).catch(() => false);
+        const exitWait = () => waitForProcessExit(handle.pid, { timeoutMs: helperExitTimeoutMs, isProcessAlive: options.isProcessAlive }).catch(() => false);
+        let exited = await exitWait();
+        // 修复：若 Helper 阻塞或 socket 断开导致 RPC shutdown 未能退出，调用 terminate() 强制回收并复查。
+        if (exited !== true && typeof handle.terminate === "function") {
+          await handle.terminate().catch(() => undefined);
+          exited = await exitWait();
+        }
         if (exited !== true) {
           throw helperError(
             "Computer Use Helper shutdown could not be confirmed before reusing its transport.",
@@ -1817,24 +1827,15 @@ async function requestPermissionViaLaunchServices(kind, options = {}) {
     if (!helperAppPath) {
       throw helperError("Computer Use Helper app path is required.", "helper_bundle_missing");
     }
-    const socketPath =
-      options.socketPath ?? mintBrokerSocketPath({ platform, dir: options.socketDirectory });
-    const args = buildHelperOpenArgs(
-      {
-        appPath: helperAppPath,
-        socketPath,
-        permissionRequest: kind,
-        exitLogPath: options.exitLogPath ?? `${socketPath}.permission.exit.log`,
-      },
-      options.launcherPid ?? process.pid,
-    );
-    await (options.launchApplication ?? defaultLaunchViaLaunchServices)({
-      appPath: helperAppPath,
-      args,
-      timeoutMs: options.timeoutMs ?? DEFAULT_PERMISSION_LAUNCH_TIMEOUT_MS,
-      env: createCredentialFreeHelperEnv(options.env ?? process.env),
-    });
-    return { ok: true };
+    const socketPath = options.socketPath ?? mintBrokerSocketPath({ platform, dir: options.socketDirectory });
+    const ownedExitLogPath = options.exitLogPath ? undefined : `${socketPath}.permission.exit.log`;
+    const args = buildHelperOpenArgs({ appPath: helperAppPath, socketPath, permissionRequest: kind, exitLogPath: options.exitLogPath ?? ownedExitLogPath }, options.launcherPid ?? process.pid);
+    try {
+      await (options.launchApplication ?? defaultLaunchViaLaunchServices)({ appPath: helperAppPath, args, timeoutMs: options.timeoutMs ?? DEFAULT_PERMISSION_LAUNCH_TIMEOUT_MS, env: createCredentialFreeHelperEnv(options.env ?? process.env) });
+      return { ok: true };
+    } finally {
+      if (ownedExitLogPath) await rm(ownedExitLogPath, { force: true }).catch(() => undefined);
+    }
   } catch (error) {
     return { ok: false, reason: stringifyError(error) };
   }

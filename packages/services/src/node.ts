@@ -1009,7 +1009,8 @@ export function createDefaultCuaProductHelper(
   let macPermissionHost: CuaHelperHost | undefined;
   let host: ManagedCuaProductHelperHost;
   if (platform === "darwin") {
-    const bundledHelperAppPath = resolveBundledCuaHelperAppPath();
+    // 修复：传入本次 Local Host 冻结的 env 与 resourcesPath，避免回落读取全局 process.env。
+    const bundledHelperAppPath = resolveBundledCuaHelperAppPath(env, options.resourcesPath);
     if (!bundledHelperAppPath) {
       logger.error(
         undefined,
@@ -1078,14 +1079,15 @@ import { LCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV } from "./cua-permission-broker/h
 
 export function resolveBundledCuaHelperAppPath(
   env: NodeJS.ProcessEnv = process.env,
+  explicitResourcesPath?: string,
 ): string | undefined {
   const injectedPath = env[LCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV]?.trim();
   if (injectedPath) {
     return injectedPath;
   }
-  const resourcesPath = (
-    process as NodeJS.Process & { resourcesPath?: string }
-  ).resourcesPath?.trim();
+  const resourcesPath =
+    explicitResourcesPath?.trim() ||
+    (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath?.trim();
   return resourcesPath ? join(resourcesPath, "cua-helper", HELPER_APP_NAME) : undefined;
 }
 

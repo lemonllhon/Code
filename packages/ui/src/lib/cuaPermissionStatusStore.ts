@@ -174,6 +174,7 @@ function isFunctionallyReady(result: CuaPermissionStatusResult | null): boolean 
 function withStickyProbes(
   slot: Slot,
   result: CuaPermissionStatusResult,
+  includeFunctionalProbes: boolean,
 ): CuaPermissionStatusResult {
   if (!("accessibility" in result)) {
     slot.stickyReady = null;
@@ -183,14 +184,17 @@ function withStickyProbes(
     slot.stickyReady = result;
     return result;
   }
+  // 修复：仅在未显式请求抓屏探针的只读刷新里，且当前辅助功能探针仍通过时保留上次抓屏就绪态；
+  // 绝不覆盖真实的 accessibilityProbeOk=false 或显式 includeFunctionalProbes=true 的失败结果。
   if (
+    !includeFunctionalProbes &&
     slot.stickyReady &&
     result.accessibility === "granted" &&
-    result.screenRecording === "granted"
+    result.screenRecording === "granted" &&
+    result.accessibilityProbeOk
   ) {
     return {
       ...result,
-      accessibilityProbeOk: slot.stickyReady.accessibilityProbeOk,
       screenCaptureProbeOk: slot.stickyReady.screenCaptureProbeOk,
     };
   }
@@ -318,7 +322,7 @@ export function fetchCuaPermissionStatus(params: FetchCuaPermissionStatusParams)
         return;
       }
       slot.retryAttempt = 0;
-      const published = withStickyProbes(slot, completed);
+      const published = withStickyProbes(slot, completed, includeFunctionalProbes);
       publish(slot, { status: published, fresh: true, settled: true });
       // 供下次冷启动首屏使用。unavailable 由 persist 内部忽略：Helper 没起来是环境态，
       // 记住它只会让下次冷启动的首屏错得更久。

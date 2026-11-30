@@ -221,6 +221,44 @@ test("macOS resolves bundle metadata and launches through open without a shell",
   assert.deepEqual(calls.at(-1).args, ["-b", "com.example.app"]);
 });
 
+test("macOS bounds mdls concurrency and tolerates stale Spotlight entries", async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const appPaths = Array.from({ length: 24 }, (_, i) => `/Applications/App${i}.app`);
+  const launcher = createInstalledAppLauncher({
+    platform: "darwin",
+    async run(command) {
+      if (command.file === "/usr/bin/mdfind") {
+        return { stdout: `${appPaths.join("\0")}\0`, stderr: "" };
+      }
+      if (command.file === "/usr/bin/mdls") {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 5));
+        inFlight -= 1;
+        const targetPath = command.args[3];
+        if (targetPath === "/Applications/App0.app") {
+          throw new Error("stale spotlight entry");
+        }
+        const field = command.args[1];
+        if (targetPath === "/Applications/App12.app") {
+          return {
+            stdout: field === "kMDItemCFBundleIdentifier" ? "com.example.app12\n" : "App12\n",
+            stderr: "",
+          };
+        }
+        return { stdout: "(null)\n", stderr: "" };
+      }
+      return { stdout: "", stderr: "" };
+    },
+  });
+
+  const resolved = await launcher.resolve({ bundle_id: "com.example.app12" });
+  assert.equal(resolved.bundleId, "com.example.app12");
+  // 8 concurrent app workers × 2 mdls calls each = at most 16 concurrent mdls processes.
+  assert.ok(maxInFlight <= 16, `expected bounded mdls concurrency, saw ${maxInFlight}`);
+});
+
 test("Linux parses XDG desktop entries and passes the file as a gio argument", async () => {
   const root = await mkdtemp(join(tmpdir(), "lcode-cua-launcher-"));
   try {

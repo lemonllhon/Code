@@ -812,12 +812,9 @@ export function ComputerUseSection({
                   availableStatus?.screenRecording,
                 )}
                 detail={
-                  availableStatus?.screenRecording === "granted"
-                    ? undefined
-                    : renderGrantDetail(
-                        "screen_recording",
-                        "chat.cuaPermission.openScreenRecording",
-                      )
+                  availableStatus?.screenRecording === "granted" ? undefined
+                    : availableStatus?.screenRecording === "unknown" ? renderRestartDetail()
+                    : renderGrantDetail("screen_recording", "chat.cuaPermission.openScreenRecording")
                 }
               />
             </SettingsGroupCard>

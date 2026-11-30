@@ -115,11 +115,18 @@ export async function publishHelperRelease(api, inputs, sourceCommit, directory)
       return;
     }
     // 重试保留草稿中已经上传的签名归档；重新构建可能产生不同签名字节。
+    // 修复：若前次上传中断在草稿里留下 state !== "uploaded"（如 "starter"）的残缺资产，
+    // 先删除残缺资产再重新上传，避免重试永久卡死。
     for (const arch of architectures) {
       const name = archiveName(inputs.version, arch);
-      if (release.assets.some((asset) => asset.name === name)) {
+      const existing = release.assets.find((asset) => asset.name === name);
+      if (existing && existing.state === "uploaded") {
         assetDigest(release, name);
       } else {
+        if (existing) {
+          await api.deleteAsset?.(name);
+          release = await api.get();
+        }
         const path = join(directory, name);
         const digest = await fileDigest(path);
         await api.upload(path);
@@ -195,6 +202,7 @@ function githubRelease(repo, tag) {
         notes,
       ),
     upload: (path) => gh("release", "upload", tag, path, "--repo", repo),
+    deleteAsset: (name) => gh("release", "delete-asset", tag, name, "--repo", repo, "--yes"),
     // --clobber 仅用于临时下载目标；发布端始终用不覆盖的 upload。
     download: (name, path) =>
       gh(

@@ -2,7 +2,8 @@
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { app, clipboard, ipcMain, nativeImage } from "electron";
+import * as electron from "electron";
+const { app, clipboard, ipcMain, nativeImage } = electron;
 import {
   CUA_PERMISSION_PANEL_COPY_PATH_CHANNEL,
   CUA_PERMISSION_PANEL_DISMISS_CHANNEL,
@@ -89,8 +90,10 @@ function waitForCuaApplicationReturn({
     // LaunchServices 查询是两次子进程往返，可能已经读到 Settings 的 ASN，却在
     // LCode focus 边沿之后才返回 bundle id。用单调序号配对“探针开始/期间 blur”与
     // 后续 focus，既不丢失真实返回，也不复活 BrowserWindow.isFocused() 的旧快照。
-    let applicationEventSequence = 0;
-    let latestBlurSequence = 0;
+    // 修复：前置异步准备期间用户可能已切出 LCode；监听安装时若已失焦则初始化为 away 状态，避免卡死至 2 分钟超时。
+    const alreadyBlurred = !electron.BrowserWindow?.getAllWindows?.().some((win) => !win.isDestroyed() && win.isFocused()) && typeof electron.BrowserWindow?.getAllWindows === "function";
+    let applicationEventSequence = alreadyBlurred ? 1 : 0;
+    let latestBlurSequence = alreadyBlurred ? 1 : 0;
     let latestLCodeReturnSequence = 0;
     let observedSystemSettingsAfterSequence: number | null = null;
     let activeInspections = 0;
@@ -265,6 +268,8 @@ export function registerCuaPermissionIpcHandlers(options: {
   // 当前会话的浮窗。拖拽落地后要通知它冻结位置，而 StartDrag 与 onboarding 是两个独立
   // handler，故提到这一层共享；会话终态置回 null。
   let activeDragPanel: CuaPermissionDragPanel | null = null;
+  let dragSessionStarted = false;
+  const sessionDragPanels = new Map<string, CuaPermissionDragPanel>();
 
   function cacheVerifiedHelper(
     helperAppPath: string,
@@ -342,11 +347,13 @@ export function registerCuaPermissionIpcHandlers(options: {
     try {
       // 同步启动原生文件拖拽 —— 只有这样 OS 才会真的把 Helper.app 拖出到系统设置。
       event.sender.startDrag({ file: helperAppPath, icon });
+      dragSessionStarted = true;
     } catch (error) {
       options.logger.warn(
         "[cua-permission-onboarding] helper drag failed",
         error instanceof Error ? error.message : String(error),
       );
+      return;
     }
     // 拖拽已落地：系统设置随后会弹模态提示，继续跟踪窗口会让浮窗追着提示框跑并被压到它下面。
     activeDragPanel?.freezePosition();
@@ -385,6 +392,8 @@ export function registerCuaPermissionIpcHandlers(options: {
   // 下一个权限阶段还要复用同一个窗口。hide 幂等，dragend 与 mouseup 重复通知无害。
   ipcMain.on(PlatformChannels.NotifyCuaHelperPermissionDragEnded, (event) => {
     if (activeDragPanel?.isAppPickerFor(event.sender.id)) return;
+    if (!dragSessionStarted) return;
+    dragSessionStarted = false;
     activeDragPanel?.hideForSender(event.sender.id);
   });
 
@@ -445,44 +454,31 @@ export function registerCuaPermissionIpcHandlers(options: {
     if (sender.isDestroyed?.()) abortForDestroyedOrigin();
     else sender.once?.("destroyed", abortForDestroyedOrigin);
 
-    // 惰性创建：浮窗只在 macOS 的实际引导流程里有意义，且必须逐会话新建/销毁（不做单例，
-    // 避免上一会话的残留窗口被下一会话复用）。非 darwin 保持 null，全部调用点用 ?. 短路。
-    //
-    // 必须包 try/catch：浮窗创建要解析二进制路径、起 watcher 子进程、建 BrowserWindow，
-    // 任何一步抛异常都不该击穿整个授权引导 —— 那样用户连设置页都打不开，而没有浮窗时
-    // 设置页仍可用（用户能自己从 Finder 拖 .app 进列表）。降级 > 全盘失败。
-    let dragPanel: CuaPermissionDragPanel | null = null;
-    if (process.platform === "darwin") {
+    const getOrCreateSessionDragPanel = (sessionId: string): CuaPermissionDragPanel | null => {
+      if (process.platform !== "darwin") return null;
+      const existing = sessionDragPanels.get(sessionId);
+      if (existing) return existing;
       try {
-        dragPanel = createDragPanelForSession({
+        const created = createDragPanelForSession({
           logger: options.logger,
           getLocale: options.currentApplicationLocale,
           getIconDataUrl: () =>
-            resolveLCodeIcon()
-              .resize({ width: CUA_DRAG_ICON_SIZE, height: CUA_DRAG_ICON_SIZE })
-              .toDataURL(),
+            resolveLCodeIcon().resize({ width: CUA_DRAG_ICON_SIZE, height: CUA_DRAG_ICON_SIZE }).toDataURL(),
         });
+        sessionDragPanels.set(sessionId, created);
+        return created;
       } catch (error) {
-        options.logger.warn(
-          "[cua-permission-onboarding] drag panel unavailable; continuing with settings pane only",
-          error instanceof Error ? error.message : String(error),
-        );
+        options.logger.warn("[cua-permission-onboarding] drag panel unavailable", error instanceof Error ? error.message : String(error));
+        return null;
       }
-    }
+    };
     let result: Awaited<ReturnType<typeof openCuaPermissionOnboarding>>;
     try {
       result = await openCuaPermissionOnboarding({
-        initialPermission:
-          payloadRecord?.initialPermission === "screen_recording"
-            ? "screen_recording"
-            : "accessibility",
+        initialPermission: payloadRecord?.initialPermission === "screen_recording" ? "screen_recording" : "accessibility",
         ...(requiredPermissions !== undefined ? { requiredPermissions } : {}),
-        ...(typeof sender.id === "number" && Number.isInteger(sender.id)
-          ? { participantKey: `webContents:${sender.id}` }
-          : {}),
+        ...(typeof sender.id === "number" && Number.isInteger(sender.id) ? { participantKey: `webContents:${sender.id}` } : {}),
         signal: originController.signal,
-        // 每个 stage 打开设置页后，根据系统版本与权限种类显示对应的授权浮窗。
-        // 该 stage 的等待结束就收走。整个会话的终态清理在下面的 finally 里。
         openSettingsAndWaitForReturn: async (stage) => {
           try {
             await waitForCuaApplicationReturn({
@@ -490,25 +486,30 @@ export function registerCuaPermissionIpcHandlers(options: {
               openSettings: async () => {
                 await stage.openSettings();
                 if (stage.signal.aborted) return;
-                // 只有真正打开阶段的调用拥有浮窗，并入同一会话的其他窗口不能替换它。
+                const dragPanel = getOrCreateSessionDragPanel(stage.sessionId);
+                dragSessionStarted = false;
                 activeDragPanel = dragPanel;
-                dragPanel?.show(
-                  stage.permission,
-                  cuaPermissionPanelMode(process.getSystemVersion(), stage.permission),
-                );
+                dragPanel?.show(stage.permission, cuaPermissionPanelMode(process.getSystemVersion(), stage.permission));
               },
             });
           } finally {
-            if (activeDragPanel === dragPanel) activeDragPanel = null;
+            dragSessionStarted = false;
+            const dragPanel = sessionDragPanels.get(stage.sessionId) ?? null;
+            if (dragPanel && activeDragPanel === dragPanel) activeDragPanel = null;
             dragPanel?.hide();
           }
+        },
+        onSessionFinished: (sessionId) => {
+          const panel = sessionDragPanels.get(sessionId);
+          if (!panel) return;
+          sessionDragPanels.delete(sessionId);
+          if (activeDragPanel === panel) activeDragPanel = null;
+          dragSessionStarted = false;
+          panel.destroy();
         },
         logger: options.logger,
       });
     } finally {
-      // 会话终态（成功/取消/超时/origin destroyed）一律销毁浮窗。PiP 面板曾因为缺少这条
-      // 无条件清理而凭空常驻，这里放在 finally 里，不依赖任何成功路径。
-      dragPanel?.destroy();
       app.removeListener("before-quit", abortForQuit);
       sender.removeListener?.("destroyed", abortForDestroyedOrigin);
       if (

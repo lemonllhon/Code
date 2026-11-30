@@ -20,3 +20,9 @@ Local Host 开启单次私有套接字 → Launch Services 启动已验证的 He
 Helper 核对内核提供的 Host 身份 → Host 核对连接 PID 与启动结果 → 交换一次性 challenge 与凭据
 Helper 建立 broker → Host 核对健康响应的 PID 和 bundle ID → 才允许实际控制
 ```
+
+## 状态恢复、探针真实性与关停可靠性（2026-11-30）
+
+- 录屏权限在引导外或取消后被授予时，新进程预检返回 `granted` 而常驻 Helper 仍非 `granted`，状态映射为 `unknown`（待重启生效）。设置页对屏幕录制处于 `unknown` 时提供「重启」入口（而非死锁在「打开系统设置」），重启 Helper 后由新常驻进程重新验证。
+- 前端权限状态缓存的 `withStickyProbes` 仅在只读刷新（未执行抓屏探针）时保留上次已确认的 `screenCaptureProbeOk`；不得覆盖真实的 `accessibilityProbeOk === false` 或显式 `includeFunctionalProbes: true` 的抓屏失败结果。
+- macOS PiP Presenter `dispose()` 必须清理退出等待定时器，避免拖住 Helper 进程 5 秒触发 `helper_shutdown_unconfirmed`。`createProductCuaHelperHost` 保留 `launchResult.terminate` 句柄，RPC `shutdown` 未能在宽限期内退出时主动调用 `terminate()` 回收进程。

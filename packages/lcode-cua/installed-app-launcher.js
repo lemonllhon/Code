@@ -242,33 +242,30 @@ function cleanMetadataValue(value) {
 }
 
 async function discoverMacOs(run, signal) {
-  const result = await run({
-    file: "/usr/bin/mdfind",
-    args: ["-0", MAC_APP_QUERY],
-    signal,
-  });
+  const result = await run({ file: "/usr/bin/mdfind", args: ["-0", MAC_APP_QUERY], signal });
   const paths = result.stdout.split("\0").filter((value) => value.endsWith(".app"));
-  return await Promise.all(
-    paths.map(async (path) => {
-      const [bundle, displayName] = await Promise.all([
-        run({
-          file: "/usr/bin/mdls",
-          args: ["-name", "kMDItemCFBundleIdentifier", "-raw", path],
-          signal,
-        }),
-        run({
-          file: "/usr/bin/mdls",
-          args: ["-name", "kMDItemDisplayName", "-raw", path],
-          signal,
-        }),
+  // 修复：限制 mdls 并发（最多 8 个 .app 同时查询）并单条容错，避免 Spotlight 失效项或 FD 耗尽导致整体失败。
+  const entries = Array.from({ length: paths.length });
+  let nextIndex = 0;
+  const query = async (path, key) =>
+    cleanMetadataValue((await run({ file: "/usr/bin/mdls", args: ["-name", key, "-raw", path], signal })).stdout);
+  const worker = async () => {
+    while (nextIndex < paths.length) {
+      const i = nextIndex++;
+      const path = paths[i];
+      const [bundle, displayName] = await Promise.allSettled([
+        query(path, "kMDItemCFBundleIdentifier"),
+        query(path, "kMDItemDisplayName"),
       ]);
-      return {
+      entries[i] = {
         path,
-        name: cleanMetadataValue(displayName.stdout) ?? basename(path, ".app"),
-        bundleId: cleanMetadataValue(bundle.stdout),
+        name: (displayName.status === "fulfilled" ? displayName.value : undefined) ?? basename(path, ".app"),
+        bundleId: bundle.status === "fulfilled" ? bundle.value : undefined,
       };
-    }),
-  );
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, paths.length) }, worker));
+  return entries;
 }
 
 function parseDesktopEntry(source, path, applicationsDirectory) {

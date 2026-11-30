@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { chmod, rm } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,15 @@ import type { Logger } from "@lcode/contracts";
 import type { NodeReplCuaBrokerConnection } from "./cua-bridge.js";
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
+const MACOS_UNIX_SOCKET_MAX_BYTES = 103;
+
+function resolveBrokerSocketPath(platform?: NodeJS.Platform | string): string {
+  if (platform === "win32") return `\\\\.\\pipe\\lcode-node-repl-cua-${randomUUID()}`;
+  const candidate = join(tmpdir(), `znrc-${randomUUID()}.sock`);
+  // 修复：macOS Unix domain socket 的 sun_path 上限为 104 字节，长 TMPDIR 时回退到 /tmp。
+  if (Buffer.byteLength(candidate) <= MACOS_UNIX_SOCKET_MAX_BYTES) return candidate;
+  return join("/tmp", `znrc-${randomBytes(8).toString("hex")}.sock`);
+}
 
 export interface NodeReplCuaBroker {
   connection: NodeReplCuaBrokerConnection;
@@ -20,12 +29,13 @@ export function createNodeReplCuaBroker(input: {
   logger?: Logger;
   platform?: NodeJS.Platform | string;
 }): NodeReplCuaBroker {
-  const socketPath =
-    input.platform === "win32"
-      ? `\\\\.\\pipe\\lcode-node-repl-cua-${randomUUID()}`
-      : join(tmpdir(), `znrc-${randomUUID()}.sock`);
+  const platform = input.platform ?? process.platform;
+  const socketPath = resolveBrokerSocketPath(platform);
   const token = randomBytes(32).toString("hex");
+  const activeSockets = new Set<Socket>();
   const server = createServer((socket) => {
+    activeSockets.add(socket);
+    socket.once("close", () => activeSockets.delete(socket));
     void handleSocket(socket, input.runtime, token).catch((error) => {
       input.logger?.warn("Node REPL CUA broker request failed", {
         event: "node_repl.cua_broker.request.failed",
@@ -41,7 +51,14 @@ export function createNodeReplCuaBroker(input: {
   server.listen(socketPath);
   server.unref();
   const ready = new Promise<void>((resolve, reject) => {
-    server.once("listening", resolve);
+    server.once("listening", () => {
+      if (platform !== "win32") {
+        // 修复：收紧 Unix socket 文件权限为仅当前用户可读写。
+        void chmod(socketPath, 0o600).then(resolve, () => resolve());
+      } else {
+        resolve();
+      }
+    });
     server.once("error", reject);
   });
   return {
@@ -49,12 +66,15 @@ export function createNodeReplCuaBroker(input: {
     ready,
     close: async () => {
       await ready.catch(() => undefined);
+      // 修复：先销毁残留活跃连接，避免 server.close() 无限挂起。
+      for (const socket of activeSockets) socket.destroy();
+      activeSockets.clear();
       if (server.listening) {
         await new Promise<void>((resolve, reject) => {
           server.close((error) => (error ? reject(error) : resolve()));
         });
       }
-      if (input.platform !== "win32") await rm(socketPath, { force: true });
+      if (platform !== "win32") await rm(socketPath, { force: true });
     },
   };
 }
@@ -160,18 +180,24 @@ function parseContext(value: unknown): ComputerUseRuntimeContext {
 
 async function readLine(socket: Socket, signal: AbortSignal): Promise<string> {
   return await new Promise((resolve, reject) => {
-    let buffer = "";
+    // 修复：按原始 Buffer 累积并在遇到换行后一次性解码 UTF-8，防止中文等多字节字符跨 chunk 截断乱码。
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
     const onData = (chunk: Buffer) => {
-      buffer += chunk.toString("utf8");
-      if (Buffer.byteLength(buffer) > MAX_REQUEST_BYTES) {
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_REQUEST_BYTES) {
         cleanup();
         reject(new Error("Computer Use broker request exceeded 1 MiB"));
         return;
       }
-      const newline = buffer.indexOf("\n");
-      if (newline < 0) return;
+      const newline = chunk.indexOf(0x0a);
+      if (newline < 0) {
+        chunks.push(chunk);
+        return;
+      }
+      chunks.push(chunk.subarray(0, newline));
       cleanup();
-      resolve(buffer.slice(0, newline));
+      resolve(Buffer.concat(chunks).toString("utf8"));
     };
     const onError = (error: Error) => {
       cleanup();

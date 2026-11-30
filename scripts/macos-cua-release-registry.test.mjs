@@ -129,3 +129,24 @@ test("a dedicated Helper tag builds on both native runners and only its publishe
   );
   assert.equal(importStep?.if, "runner.os == 'macOS'");
 });
+
+test("retry cleans up a stale starter asset on a draft release and re-uploads it", async (t) => {
+  const { api, files, run } = await fixture(t);
+  const deleted = [];
+  api.deleteAsset = async (name) => {
+    deleted.push(name);
+    files.delete(name);
+  };
+  const originalGet = api.get;
+  let injectedStarter = false;
+  api.get = async () => {
+    const release = await originalGet();
+    if (release && release.isDraft && !injectedStarter) {
+      injectedStarter = true;
+      release.assets.push({ name: archive("arm64"), state: "starter", digest: "" });
+    }
+    return release;
+  };
+  await run();
+  assert.deepEqual(deleted, [archive("arm64")]);
+});

@@ -12,13 +12,13 @@
 //
 // 用法：lcode-window-bounds [intervalMs]   默认 150ms
 
+import AppKit
 import CoreGraphics
 import Foundation
 
 let intervalMs = UInt32(CommandLine.arguments.dropFirst().first.flatMap { UInt32($0) } ?? 150)
-// 系统设置在不同 macOS 版本/语言下的进程名不同；13+ 是 "System Settings"，更早是
-// "System Preferences"，中文系统则是本地化名称。
-let settingsOwners = ["System Settings", "System Preferences", "系统设置", "系統設定"]
+// 修复：按进程 bundleIdentifier 识别系统设置，避免硬编码中英文进程名导致日/韩/欧语言失效或误匹配。
+let settingsBundleId = "com.apple.systempreferences"
 
 // 行缓冲：父进程逐行读取，默认的全缓冲会让数据卡在 stdio 缓冲区里直到写满 4KB。
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -29,9 +29,20 @@ while true {
     if let list = CGWindowListCopyWindowInfo(
         [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
     ) as? [[String: Any]] {
+        var pidCache: [pid_t: Bool] = [:]
         for window in list {
-            guard let owner = window[kCGWindowOwnerName as String] as? String,
-                settingsOwners.contains(where: { owner.contains($0) }),
+            guard let rawPid = window[kCGWindowOwnerPID as String] as? Int32 else { continue }
+            let isSettings: Bool
+            if let cached = pidCache[rawPid] {
+                isSettings = cached
+            } else {
+                let matched =
+                    NSRunningApplication(processIdentifier: rawPid)?.bundleIdentifier
+                    == settingsBundleId
+                pidCache[rawPid] = matched
+                isSettings = matched
+            }
+            guard isSettings,
                 let boundsDict = window[kCGWindowBounds as String] as? [String: Any],
                 let rect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary)
             else { continue }

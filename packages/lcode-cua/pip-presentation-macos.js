@@ -247,12 +247,19 @@ export async function createMacOsPipPresenter(options = {}) {
     },
     async dispose() {
       if (closed) return;
+      // 修复：退出等待定时器未清理且未 unref，会导致 Helper 进程在 PiP 退出后被拖住 5 秒，
+      // 进而与 broker-server 的 5 秒关停轮询撞车触发 helper_shutdown_unconfirmed。
+      let exitTimer;
       try {
         await send({ type: "close" });
         child.stdin.end();
-        const exitTimeout = new Promise((resolve) => setTimeout(resolve, timeoutMs));
+        const exitTimeout = new Promise((resolve) => {
+          exitTimer = setTimeout(resolve, timeoutMs);
+          exitTimer.unref?.();
+        });
         await Promise.race([exited, exitTimeout]);
       } finally {
+        if (exitTimer) clearTimeout(exitTimer);
         if (!closed) child.kill?.();
       }
     },

@@ -42,7 +42,7 @@ interface CuaPermissionPanelWindow {
 
 interface CreateCuaPermissionDragPanelOptions {
   createWindow: (initialBounds: Rect) => CuaPermissionPanelWindow;
-  getDisplayWorkArea: () => Rect;
+  getDisplayWorkArea: (settingsBounds?: Rect | null) => Rect;
   /** 系统设置窗口 bounds 数据源；缺失或抛错时 fail-open 到屏幕底部。 */
   getSettingsBounds?: () => Rect | null;
   /** 释放上述数据源（通常是 kill 掉常驻子进程）。 */
@@ -86,6 +86,7 @@ export function createCuaPermissionDragPanel(
   const intervalMs = options.repositionIntervalMs ?? DEFAULT_REPOSITION_INTERVAL_MS;
 
   let window: CuaPermissionPanelWindow | null = null;
+  let windowReady = false;
   let timer: NodeJS.Timeout | null = null;
   let lastBounds: Rect | null = null;
   let destroyed = false;
@@ -111,9 +112,10 @@ export function createCuaPermissionDragPanel(
 
   function reposition(): void {
     if (!window || window.isDestroyed()) return;
+    const settings = readSettingsBounds();
     const bounds = resolvePanelBounds({
-      settings: readSettingsBounds(),
-      display: options.getDisplayWorkArea(),
+      settings,
+      display: options.getDisplayWorkArea(settings),
       panel: panelSize,
     });
     // 每 tick 都 setBounds 会造成可见抖动，只在目标矩形真的变化时移动。
@@ -137,25 +139,29 @@ export function createCuaPermissionDragPanel(
 
   return {
     show(permission: CuaPermissionKind, mode: CuaPermissionPanelMode): void {
-      if (destroyed) destroyed = false;
+      // 修复：已销毁的浮窗禁止在 show() 中复活，防止多窗口场景泄漏 screen-saver 层级窗口。
+      if (destroyed) return;
       state = {
         permission,
         mode,
         locale: options.getLocale(),
         iconDataUrl: options.getIconDataUrl?.() ?? null,
       };
+      const settings = readSettingsBounds();
       const initialBounds = resolvePanelBounds({
-        settings: readSettingsBounds(),
-        display: options.getDisplayWorkArea(),
+        settings,
+        display: options.getDisplayWorkArea(settings),
         panel: panelSize,
       });
       lastBounds = initialBounds;
 
       if (!window || window.isDestroyed()) {
+        windowReady = false;
         const createdWindow = options.createWindow(initialBounds);
         window = createdWindow;
         createdWindow.onceReadyToShow(() => {
           if (window !== createdWindow || createdWindow.isDestroyed() || !state) return;
+          windowReady = true;
           createdWindow.setBounds(lastBounds ?? initialBounds);
           // 浮窗是独立静态 renderer，不在主 React Intl 树内；不传 locale 的话
           // 英文 LCode 也会显示硬编码中文。先发当前 locale 再显示，避免中文 fallback 闪屏。
@@ -166,6 +172,7 @@ export function createCuaPermissionDragPanel(
         return;
       }
 
+      if (!windowReady) return;
       window.setBounds(initialBounds);
       window.send(CUA_PERMISSION_PANEL_STATE_CHANNEL, state);
       window.showInactive();
@@ -260,6 +267,15 @@ export function createRealCuaPermissionPanelWindow(deps: {
       void win.loadFile(`${deps.rendererDir}/cua-permission-panel.html`);
     }
 
+    let lastSent: { channel: string; payload: unknown } | null = null;
+    // 修复：ready-to-show 可能早于 <script type="module"> 执行；页面加载完成时补发最新状态，
+    // 防止浮窗丢失初始 state 导致提示为空且不可拖拽/复制。
+    win.webContents.on("did-finish-load", () => {
+      if (lastSent && !win.isDestroyed()) {
+        win.webContents.send(lastSent.channel, lastSent.payload);
+      }
+    });
+
     return {
       onceReadyToShow(callback: () => void) {
         win.once("ready-to-show", callback);
@@ -276,12 +292,14 @@ export function createRealCuaPermissionPanelWindow(deps: {
         win.hide();
       },
       destroy() {
+        lastSent = null;
         win.destroy();
       },
       isDestroyed: () => win.isDestroyed(),
       isVisibleForSender: (senderId) =>
         !win.isDestroyed() && win.isVisible() && win.webContents.id === senderId,
       send(channel: string, payload: unknown) {
+        lastSent = { channel, payload };
         if (!win.isDestroyed()) win.webContents.send(channel, payload);
       },
     };
@@ -312,7 +330,11 @@ export function createDragPanelForSession(options: {
       rendererDir: join(import.meta.dirname, "../renderer"),
       rendererDevUrl: process.env["ELECTRON_RENDERER_URL"],
     }),
-    getDisplayWorkArea: () => screen.getPrimaryDisplay().workArea,
+    // 修复：多显示器场景按系统设置所在屏幕的 workArea 定位，不再强行夹回主屏。
+    getDisplayWorkArea: (settingsBounds) =>
+      settingsBounds
+        ? screen.getDisplayMatching(settingsBounds).workArea
+        : screen.getPrimaryDisplay().workArea,
     getSettingsBounds: () => watcher.latest(),
     stopSettingsBounds: () => watcher.stop(),
   });
