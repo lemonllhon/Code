@@ -1,5 +1,9 @@
 import { resolveLCodeAgentSpawnCwd } from "#src/lcode-agent/lcodeAgentSpawnCwd.js";
 import type { LCodeAgentStorageStartupSnapshot } from "#src/lcode-agent/lcodeAgent.js";
+import {
+  isWindowsLogoffInitFailureExitCode,
+  resolveAgentExitTermination,
+} from "#src/lcode-agent/windowsSessionShutdown.js";
 /* eslint-disable max-lines -- lcodeAgentProcessManager 集中维护 agent 子进程启动、复用、超时回收和 runtime identity，拆分会扩大进程生命周期状态同步面 */
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
@@ -1564,12 +1568,15 @@ export class LCodeAgentProcessManager {
       memoryLease.observeRss?.(0);
       this.clearIdleTimer(managed);
       const endedAt = Date.now();
-      const terminationKind = managed.terminationIntent?.kind ?? "unexpected";
-      // 协议解析/stream 故障会先触发 protocol-close，再由 Host 用 SIGTERM
-      // 回收仍存活的进程。若只透传主动 termination intent，desktop 只能看到最终信号，
-      // 无法区分协议故障与受控退出；保留首次 cleanup 原因作为结构化根因。
-      const terminationReason = managed.terminationIntent?.reason ?? managed.firstCleanupReason;
-      // 协议已立即失效，但 exit 先于 stderr EOF；保留旧 runtime 闭包身份收齐最后诊断。
+      // 保留首次 cleanup 原因；Windows 注销/关机退出码（0x40010004/0xC000026B）归为 expected 并在 0xC000026B 时熔断重拉。
+      const { terminationKind, terminationReason } = resolveAgentExitTermination({
+        code,
+        ...managed,
+      });
+      if (isWindowsLogoffInitFailureExitCode(code)) {
+        this.disposed = true;
+        this.abortAllPendingStarts(new Error("OS session is shutting down."));
+      }
       await transport.waitForStderrDrain();
       const stderr = stderrTail.snapshot();
       const exitContext = {
@@ -1582,20 +1589,12 @@ export class LCodeAgentProcessManager {
         terminationReason,
         ...(managed.memorySample ? { memory: managed.memorySample } : {}),
       };
-      // 之前日志只有新的 "process started"，缺少旧 pid 的退出轨迹。
-      // agent native crash 后 UI 只会看到 protocol close/Session is not active，无法判断是崩溃还是主动重启。
       log("LCode agent process exited", exitContext);
       if (terminationKind === "unexpected") {
-        // Agent 顶层异常只写 stderr 并以非零 code 退出；stderr 过去仅走开发态
-        // debug，生产日志只剩 code=1，无法还原异常。不能只按非零 code 判断：signal crash
-        // 和长期运行的 Agent 自行 exit 0 同样是非预期退出。
-        // 已有独立生命周期事件，显式标记包装日志，避免 Electron 将其再计为 JS 异常。
+        // 带 lifecycle 标记避免 Electron 重复计为 JS 异常，并附带 stderr tail 保留顶层异常诊断。
         errorLog(
           `LCode agent process exited unexpectedly${this.processLifecycleReporter ? ` ${LCODE_AGENT_LIFECYCLE_LOG_MARKER}` : ""}`,
-          {
-            ...exitContext,
-            stderr,
-          },
+          { ...exitContext, stderr },
         );
       }
       if (typeof child.pid === "number") {

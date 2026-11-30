@@ -152,3 +152,100 @@ test(
     assert.doesNotMatch(JSON.stringify(logs), /fixture-stream-secret/);
   },
 );
+
+test(
+  "OAuth Host suppresses error logs when client cancels during execute or response",
+  { timeout: 10000 },
+  async (t) => {
+    const errorLogs: unknown[][] = [];
+    t.mock.method(console, "error", (...args: unknown[]) => errorLogs.push(args));
+
+    // Case 1: client aborts while waiting in execute phase (e.g. user clicks Stop)
+    let executeAborted!: () => void;
+    const executeAbortedPromise = new Promise<void>((resolve) => {
+      executeAborted = resolve;
+    });
+    const transportExecute = new ProviderAccountTransport(async (_ticket, request) => {
+      await new Promise<void>((_, reject) => {
+        request.signal.addEventListener("abort", () => {
+          executeAborted();
+          const err = new Error("aborted");
+          err.name = "AbortError";
+          reject(err);
+        });
+      });
+      return new Response("unreachable");
+    });
+    t.after(() => transportExecute.dispose());
+    const auth1 = await transportExecute.issue("workbuddy-ai", "smart", "openai-chat-completions");
+    const clientAbort1 = new AbortController();
+    const req1 = fetch(auth1.baseURL + "/chat/completions", {
+      method: "POST",
+      headers: { authorization: "Bearer " + auth1.apiKey },
+      body: JSON.stringify({ model: "smart" }),
+      signal: clientAbort1.signal,
+    });
+    setTimeout(() => clientAbort1.abort(), 30);
+    await assert.rejects(req1);
+    await executeAbortedPromise;
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(errorLogs.length, 0);
+
+    // Case 2: client aborts after HTTP 200 SSE headers and first chunk (e.g. turn interrupted)
+    let responseAborted!: () => void;
+    const responseAbortedPromise = new Promise<void>((resolve) => {
+      responseAborted = resolve;
+    });
+    const transportResponse = new ProviderAccountTransport(async (_ticket, request) => {
+      request.signal.addEventListener("abort", () => responseAborted());
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("data: {}\n\n"));
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    });
+    t.after(() => transportResponse.dispose());
+    const auth2 = await transportResponse.issue("workbuddy", "smart", "openai-chat-completions");
+    const clientAbort2 = new AbortController();
+    const res2 = await fetch(auth2.baseURL + "/chat/completions", {
+      method: "POST",
+      headers: { authorization: "Bearer " + auth2.apiKey },
+      body: JSON.stringify({ model: "smart" }),
+      signal: clientAbort2.signal,
+    });
+    assert.equal(res2.status, 200);
+    const reader = res2.body!.getReader();
+    await reader.read();
+    clientAbort2.abort();
+    await reader.cancel().catch(() => undefined);
+    await responseAbortedPromise;
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(errorLogs.length, 0);
+  },
+);
+
+test(
+  "OAuth Host still logs error when upstream throws AbortError while client stays connected",
+  { timeout: 10000 },
+  async (t) => {
+    const errorLogs: unknown[][] = [];
+    t.mock.method(console, "error", (...args: unknown[]) => errorLogs.push(args));
+    const transport = new ProviderAccountTransport(async () => {
+      const err = new Error("upstream aborted");
+      err.name = "AbortError";
+      throw err;
+    });
+    t.after(() => transport.dispose());
+    const auth = await transport.issue("workbuddy-ai", "smart", "openai-chat-completions");
+    const res = await fetch(auth.baseURL + "/chat/completions", {
+      method: "POST",
+      headers: { authorization: "Bearer " + auth.apiKey },
+      body: JSON.stringify({ model: "smart" }),
+    });
+    assert.equal(res.status, 502);
+    assert.equal(errorLogs.length, 1);
+  },
+);

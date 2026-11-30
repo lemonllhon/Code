@@ -20,7 +20,7 @@ const STABILITY_ANR_THRESHOLD_MS = 5_000;
 const STABILITY_FREEZE_THRESHOLD_MS = 30_000;
 const AGENT_CRASH_ERROR_DETAIL_MAX_LENGTH = 4_000;
 const STABILITY_TELEMETRY_SCHEMA_VERSION = 2;
-const WINDOWS_CONTROLLED_TERMINATION_EXIT_CODE = 0x40010004;
+const WINDOWS_CONTROLLED_TERMINATION_EXIT_CODES = new Set([0x40010004, 0xc000026b]);
 const AGENT_EXCEPTION_DEDUP_CAPACITY = 1024;
 const reportedAgentExceptions = new Set<string>();
 
@@ -585,12 +585,11 @@ export function reportAgentProcessExitToArms(
   }
   const isProtocolFailure = event.terminationReason === "protocol-close";
   if (
-    !isProtocolFailure &&
-    (event.exitCode === WINDOWS_CONTROLLED_TERMINATION_EXIT_CODE || event.signal === "SIGTERM")
+    (!isProtocolFailure && event.signal === "SIGTERM") ||
+    (typeof event.exitCode === "number" &&
+      WINDOWS_CONTROLLED_TERMINATION_EXIT_CODES.has(event.exitCode))
   ) {
-    // Bug 根因：协议故障会先触发 protocol-close，再由 Host 回收仍存活的进程，
-    // 因此最终也可能表现为 SIGTERM / Windows control-c exit code。只有缺少结构化
-    // 协议根因时，裸退出签名才不足以证明 Agent 自身崩溃，应继续抑制误报。
+    // 协议故障先触发 protocol-close 再由 Host SIGTERM 回收；Windows 注销/关机退出码（0x40010004/0xC000026B）与无协议根因的 SIGTERM 均抑制误报。
     logger.debug?.("[stability] controlled Agent termination suppressed", {
       pid: event.pid,
       runtimeInstanceId: event.runtimeInstanceId,

@@ -81,6 +81,7 @@ export class ProviderAccountTransport {
   #ready?: Promise<string>;
   readonly #tickets = new Map<string, Ticket>();
   readonly #controllers = new Set<AbortController>();
+  #disposing = false;
   constructor(
     private readonly execute: (ticket: Ticket, request: Request) => Promise<Response>,
     private readonly feedback?: (ticket: Ticket, usage: RoutingUsage) => void | Promise<void>,
@@ -124,10 +125,15 @@ export class ProviderAccountTransport {
           let ticket: Ticket | undefined;
           let phase = "admission";
           let responseStatus: number | undefined;
+          let clientDisconnected = false;
+          let upstreamStreamErrored = false;
           const controller = new AbortController();
           this.#controllers.add(controller);
           res.on("close", () => {
-            if (!res.writableFinished) controller.abort();
+            if (!res.writableFinished) {
+              if (!upstreamStreamErrored) clientDisconnected = true;
+              controller.abort();
+            }
           });
           try {
             const token =
@@ -256,13 +262,29 @@ export class ProviderAccountTransport {
             // Worker 已返回真实 SSE，writeHead 仍会缓存 headers；立即发送才能避免首正文前被误判为无响应。
             if (response.headers.get("content-type")?.startsWith("text/event-stream"))
               res.flushHeaders();
-            if (response.body)
-              await pipeline(
-                Readable.fromWeb(response.body as import("node:stream/web").ReadableStream),
-                res,
+            if (response.body) {
+              const source = Readable.fromWeb(
+                response.body as import("node:stream/web").ReadableStream,
               );
-            else res.end();
+              // 上游流异常会先触发 source error 再由 pipeline 销毁 res；提前标记以区分真实断流与客户端主动取消。
+              source.once("error", () => {
+                if (!clientDisconnected && !this.#disposing) upstreamStreamErrored = true;
+              });
+              await pipeline(source, res);
+            } else res.end();
           } catch (error) {
+            // 用户点 Stop、发送新指令打断流或 Host 退出时，客户端会主动断开本地连接，
+            // 触发 AbortError / ERR_STREAM_PREMATURE_CLOSE；这不属于传输故障，降级为 debug 避免污染 error 日志。
+            if (!upstreamStreamErrored && (clientDisconnected || this.#disposing)) {
+              logger.debug(undefined, "OAuth model transport cancelled", {
+                channelId: ticket?.channelId,
+                responseStatus,
+                phase,
+                reason: this.#disposing ? "transport-dispose" : "client-disconnect",
+              });
+              if (!res.destroyed && !res.writableEnded) res.destroy();
+              return;
+            }
             if (!res.headersSent) {
               if (error instanceof RoutingError) {
                 res.writeHead(error.retryable ? 503 : 409, {
@@ -367,6 +389,7 @@ export class ProviderAccountTransport {
     });
   }
   dispose(): void {
+    this.#disposing = true;
     for (const controller of this.#controllers) controller.abort();
     this.#tickets.clear();
     this.#server?.closeAllConnections();

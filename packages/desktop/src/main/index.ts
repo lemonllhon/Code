@@ -2287,27 +2287,22 @@ app.on("browser-window-created", (_, win) => {
     if (windowUnreadCountMap.delete(win.id)) {
       syncApplicationUnreadBadge(windowUnreadCountMap);
     }
-    // Electron 进入 closed 回调时，win.webContents 可能已经被销毁。
-    // 之前这里现取 win.webContents.id，会在关窗收尾阶段抛出 "Object has been destroyed"。
-    // 改为在窗口创建时缓存 webContents id，确保清理 OAuth 路由时不再访问已销毁对象。
+    // closed 时 webContents 可能已销毁，复用创建时缓存的 id 清理 OAuth 路由并复位录制态，防止菜单 accelerator 永久摘除。
     clearOAuthRoutesForWindow(windowWebContentsId);
-    // 录制中关窗/崩溃时 renderer 不会发复位 IPC，这里按发起 webContents 复位录制态，
-    // 防止菜单 accelerator 被永久摘除。
     resetShortcutRecordingForWebContents(windowWebContentsId);
   });
-  // 渲染进程崩溃但窗口存活时 closed 不会触发，崩溃路径同样按 owner 复位
-  // （owner 不匹配时天然幂等）。
-  win.webContents.on("render-process-gone", () => {
-    resetShortcutRecordingForWebContents(windowWebContentsId);
-  });
+  // 渲染进程崩溃但窗口存活时 closed 不会触发，按 owner 复位（天然幂等）；Windows 关机/注销时提前进入退出屏障抑制重连风暴。
+  win.webContents.on("render-process-gone", () =>
+    resetShortcutRecordingForWebContents(windowWebContentsId),
+  );
+  if (process.platform === "win32")
+    win.once("session-end", () => {
+      forceQuitRef.current = true;
+      void prepareAppQuit("win32-session-end");
+    });
 });
 app.on("window-all-closed", () => {
-  if (process.platform === "darwin") {
-    // macOS: keep app running when all windows are closed
-    return;
-  }
-
-  app.quit();
+  if (process.platform !== "darwin") app.quit();
 });
 app.on("before-quit", (event) => {
   // Windows 最后窗口关闭会在 close 阶段提前确认并标记 forceQuit；
