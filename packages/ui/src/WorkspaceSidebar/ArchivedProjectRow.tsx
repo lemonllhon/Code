@@ -27,6 +27,7 @@ export function ArchivedProjectRow({
     workspaceIdentity: project.workspaceIdentity,
     localProjectId: project.id,
     label: project.name,
+    projectSourceKind: getProjectSourceKind(project),
   };
   const { deleting, deleteProject, errorMessage } = useProjectDeletion(target, {
     ...props,

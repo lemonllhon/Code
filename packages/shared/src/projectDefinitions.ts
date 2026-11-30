@@ -217,6 +217,13 @@ export const projectMutationReceiptsSchema = z
       operationId: z.string(),
       request: z.string(),
       result: projectMutationResultSchema,
+      removal: z
+        .strictObject({
+          projectId: commandBase.projectId,
+          removedAt: z.number().int().positive(),
+          workspaceIdentity: projectDefinitionSchema.shape.workspaceIdentity,
+        })
+        .optional(),
     }),
   )
   .max(256);

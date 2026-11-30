@@ -11,17 +11,18 @@ function projectRow(section, id) {
 async function setProjectFilter(page, section, name) {
   await section.getByTestId("project-management-filter").click();
   await page.getByRole("option", { name, exact: true }).click();
+  await page.getByRole("listbox", { includeHidden: true }).waitFor({ state: "detached" });
 }
 
 test(
-  "settings project management filters and restores projects by their exact identity",
+  "settings project management filters, restores, and deletes projects by their exact identity",
   {
     timeout: 180_000,
   },
   async (t) => {
     const { browser, port, diagnostics } = await startWorkflowProgressBrowser(t);
     for (const width of [1280, 390]) {
-      await t.test(`${width}px settings navigation, batch archive and restore`, async () => {
+      await t.test(`${width}px settings navigation and project lifecycle`, async () => {
         const compact = width === 390;
         const page = await browser.newPage({
           viewport: { width, height: 844 },
@@ -46,6 +47,28 @@ test(
         }
         const state = () => page.evaluate(() => globalThis.__settingsProjectManagement.projects());
         const commands = () => page.evaluate(() => globalThis.__settingsProjectManagement.calls());
+        const cleanupCalls = () =>
+          page.evaluate(() => globalThis.__settingsProjectManagement.cleanupCalls());
+        const dialog = page.getByTestId("project-management-confirm");
+        const permanentDelete = dialog.getByRole("button", {
+          name: "Delete permanently",
+          exact: true,
+        });
+        async function openPermanentDeletion(row) {
+          const menu = row.getByTestId("project-management-row-actions");
+          const item = page.getByRole("menuitem", {
+            name: "Delete project permanently…",
+            exact: true,
+          });
+          if (compact) {
+            await menu.tap();
+            await item.tap();
+          } else {
+            await menu.click();
+            await item.click();
+          }
+          await dialog.waitFor();
+        }
         try {
           let projects = await openProjectManagement();
           await setProjectFilter(page, projects, "All projects");
@@ -74,7 +97,6 @@ test(
 
           const archiveSelected = projects.getByTestId("project-management-archive-selected");
           await archiveSelected.press("Enter");
-          const dialog = page.getByTestId("project-management-confirm");
           await dialog.waitFor();
           assert.equal((await commands()).length, 0);
           await page.keyboard.press("Escape");
@@ -139,7 +161,7 @@ test(
           await projects.getByTestId("project-management-create").click();
           const create = page.getByTestId("create-project-dialog");
           await create.waitFor();
-          await page.keyboard.press("Escape");
+          await create.getByRole("button", { name: "Cancel", exact: true }).click();
           await create.waitFor({ state: "hidden" });
 
           await setProjectFilter(page, projects, "All projects");
@@ -163,6 +185,184 @@ test(
           const lastCommand = (await commands()).at(-1);
           assert.equal(lastCommand.type, "save");
           assert.equal(lastCommand.projectId, "local-shared");
+
+          const beforeDelete = await commands();
+          const beforeRemote = (await state()).find((project) => project.id === "remote-shared");
+          await openPermanentDeletion(local);
+          await page.getByRole("menu", { includeHidden: true }).waitFor({ state: "detached" });
+          assert.match(await dialog.textContent(), /source folders/i);
+          const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
+          await cancel.press("Enter");
+          await dialog.waitFor({ state: "detached" });
+          const rowMenu = await local.getByTestId("project-management-row-actions").elementHandle();
+          await page.waitForFunction((trigger) => document.activeElement === trigger, rowMenu);
+          assert.deepEqual(await cleanupCalls(), []);
+          assert.deepEqual(await commands(), beforeDelete);
+
+          await openPermanentDeletion(local);
+          await permanentDelete.click();
+          await local.waitFor({ state: "hidden" });
+          await remote.waitFor();
+          assert.deepEqual(await cleanupCalls(), [{ workspacePath: "/fixture/shared-workspace" }]);
+          assert.deepEqual(
+            (await state()).find((project) => project.id === "remote-shared"),
+            beforeRemote,
+          );
+          assert.deepEqual(
+            (await commands())
+              .slice(beforeDelete.length)
+              .map(({ type, projectId }) => [type, projectId]),
+            [["remove", "local-shared"]],
+          );
+
+          await setProjectFilter(page, projects, "Archived");
+          await openPermanentDeletion(archived);
+          await permanentDelete.click();
+          await archived.waitFor({ state: "hidden" });
+          await remote.waitFor();
+          assert.deepEqual(await cleanupCalls(), [
+            { workspacePath: "/fixture/shared-workspace" },
+            { workspacePath: "/fixture/archived" },
+          ]);
+          assert.deepEqual(
+            (await commands())
+              .slice(beforeDelete.length)
+              .map(({ type, projectId }) => [type, projectId]),
+            [
+              ["remove", "local-shared"],
+              ["remove", "archived-workspace"],
+            ],
+          );
+
+          await setProjectFilter(page, projects, "All projects");
+          const hidden = projectRow(projects, "hidden-workspace");
+          const cleanupRetry = projectRow(projects, "retry-workspace");
+          await hidden.getByTestId("project-management-select").click();
+          await cleanupRetry.getByTestId("project-management-select").click();
+          await page.evaluate(() =>
+            globalThis.__settingsProjectManagement.failNextCleanup("/fixture/retry"),
+          );
+          const batchStart = (await commands()).length;
+          await projects.getByTestId("project-management-delete-selected").click();
+          await dialog.getByText("Hidden Workspace", { exact: true }).waitFor();
+          await dialog.getByText("Retry Workspace", { exact: true }).waitFor();
+          assert.equal((await cleanupCalls()).length, 2);
+          await permanentDelete.click();
+          await dialog.getByText(/Fixture cleanup unavailable/).waitFor();
+          await hidden.waitFor({ state: "hidden" });
+          assert.ok((await state()).some(({ id }) => id === "retry-workspace"));
+          assert.deepEqual(
+            (await commands()).slice(batchStart).map(({ type, projectId }) => [type, projectId]),
+            [["remove", "hidden-workspace"]],
+          );
+
+          await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+          await dialog.waitFor({ state: "hidden" });
+          await cleanupRetry.waitFor({ state: "hidden" });
+          await remote.waitFor();
+          assert.deepEqual(
+            (await commands()).slice(batchStart).map(({ type, projectId }) => [type, projectId]),
+            [
+              ["remove", "hidden-workspace"],
+              ["remove", "retry-workspace"],
+            ],
+          );
+          assert.deepEqual(
+            (await cleanupCalls())
+              .slice(2)
+              .map(({ workspacePath }) => workspacePath)
+              .sort(),
+            ["/fixture/hidden", "/fixture/retry", "/fixture/retry"],
+          );
+
+          await openPermanentDeletion(projectRow(projects, "stale-workspace"));
+          await page.evaluate(() =>
+            globalThis.__settingsProjectManagement.replaceProjectInAnotherWindow(
+              "stale-workspace",
+              "replacement-workspace",
+            ),
+          );
+          const afterExternalUpdate = await commands();
+          const beforeStaleDelete = await cleanupCalls();
+          await permanentDelete.click();
+          await dialog.getByRole("button", { name: "Retry", exact: true }).waitFor();
+          assert.deepEqual(await cleanupCalls(), beforeStaleDelete);
+          assert.deepEqual(await commands(), afterExternalUpdate);
+          assert.equal(
+            (await state()).find(({ id }) => id === "replacement-workspace")?.primaryFolderPath,
+            "/fixture/stale",
+          );
+          await dialog.getByRole("button", { name: "Close", exact: true }).click();
+          await dialog.waitFor({ state: "hidden" });
+
+          const history = () =>
+            page.evaluate(() => globalThis.__settingsProjectManagement.history());
+          const recentProjects = () =>
+            page.evaluate(() => globalThis.__settingsProjectManagement.recentProjects());
+          const localPrimaryMixed = projectRow(projects, "local-primary-mixed");
+          assert.equal(await localPrimaryMixed.getAttribute("data-project-kind"), "mixed");
+          await localPrimaryMixed.getByText("Sessions · 0", { exact: true }).waitFor();
+          const beforeMixedDelete = await cleanupCalls();
+          const localHistory = (await history()).filter(
+            (entry) => entry.workspacePath === "/fixture/local-primary",
+          );
+          assert.equal(localHistory.length, 2);
+          await openPermanentDeletion(localPrimaryMixed);
+          await permanentDelete.click();
+          await dialog.waitFor({ state: "detached" });
+          await localPrimaryMixed.waitFor({ state: "hidden" });
+          assert.equal((await commands()).at(-1).projectId, "local-primary-mixed");
+          assert.deepEqual(await cleanupCalls(), beforeMixedDelete);
+          assert.deepEqual(await recentProjects(), ["/fixture/local-primary"]);
+          assert.deepEqual(
+            (await history()).filter((entry) => entry.workspacePath === "/fixture/local-primary"),
+            localHistory.filter((entry) => entry.workspacePurpose === "conversation"),
+          );
+
+          const localTwin = projectRow(projects, "offline-local-twin");
+          const localBeforeOfflineDelete = (await state()).find(
+            ({ id }) => id === "offline-local-twin",
+          );
+          const cleanupBeforeOfflineDelete = await cleanupCalls();
+          const historyBeforeOfflineDelete = await history();
+          const offlineNotice = projects.getByText(
+            /Removed LCode records for offline projects.* · 1$/,
+          );
+          for (const [id, kind] of [
+            ["offline-remote-twin", "remote"],
+            ["offline-mixed-twin", "mixed"],
+          ]) {
+            const offlineRow = projectRow(projects, id);
+            const target = (await state()).find((project) => project.id === id);
+            assert.equal(await offlineRow.getAttribute("data-project-kind"), kind);
+            assert.ok(
+              (await history()).some(
+                (entry) => entry.workspaceIdentity === target.workspaceIdentity,
+              ),
+            );
+            await openPermanentDeletion(offlineRow);
+            assert.equal(await offlineNotice.count(), 0);
+            await permanentDelete.click();
+            await dialog.waitFor({ state: "detached" });
+            await offlineRow.waitFor({ state: "hidden" });
+            await offlineNotice.waitFor();
+            assert.ok(
+              !(await history()).some(
+                (entry) => entry.workspaceIdentity === target.workspaceIdentity,
+              ),
+            );
+            assert.equal((await commands()).at(-1).projectId, id);
+            await localTwin.waitFor();
+          }
+          assert.deepEqual(await cleanupCalls(), cleanupBeforeOfflineDelete);
+          assert.deepEqual(
+            (await state()).find(({ id }) => id === "offline-local-twin"),
+            localBeforeOfflineDelete,
+          );
+          assert.deepEqual(
+            await history(),
+            historyBeforeOfflineDelete.filter((entry) => entry.kind === "local"),
+          );
           assert.deepEqual(errors, [], diagnostics());
         } finally {
           await page.close();

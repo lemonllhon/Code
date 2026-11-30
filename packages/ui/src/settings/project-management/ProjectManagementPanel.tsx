@@ -1,43 +1,35 @@
 import { useMemo, useRef, useState } from "react";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import { Input } from "@/components/ui/input.js";
 import { OptionSelect } from "@/components/ui/option-select.js";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
+import { useProjectDeletionCommand } from "@/hooks/useProjectDeletion.js";
 import { useProjectNavigationActions } from "@/hooks/useProjectNavigationActions.js";
+import { useRemoteProjectDevices } from "@/hooks/useRemoteProjectDevices.js";
 import { useOpenWorktreeSettings } from "@/hooks/useOpenWorktreeSettings.js";
 import type { SidebarProjectEditorTarget } from "@/hooks/useSidebarOrganization.js";
 import { useProjectManagementInventory } from "./useProjectManagementInventory.js";
 import { useProjectManagementText } from "./projectManagementText.js";
+import {
+  ProjectManagementConfirmation,
+  type ProjectManagementChange as Change,
+  type PendingProjectManagementChange as PendingChange,
+} from "./ProjectManagementConfirmation.js";
 
 import {
   ProjectManagementRow,
   type ManagedProjectRow as ProjectRow,
 } from "./ProjectManagementRow.js";
-type Change = "archive" | "restore";
 type View = "all" | "active" | "hidden" | "archived" | "review";
 type Source = "anySource" | ProjectRow["kind"];
 type Ordering = "name" | "activity" | "sessions";
-type PendingChange = { action: Change; rows: readonly ProjectRow[]; failed?: boolean };
 
 const PAGE_SIZE = 50;
 const views: View[] = ["all", "active", "hidden", "archived", "review"];
 const sources: Source[] = ["anySource", "local", "remote", "mixed"];
 const orders: Ordering[] = ["activity", "name", "sessions"];
-
-function canApply(action: Change, row: ProjectRow) {
-  return action === "archive" ? row.state !== "archived" : row.state === "archived";
-}
 
 export function ProjectManagementPanel({
   onCreate,
@@ -51,6 +43,11 @@ export function ProjectManagementPanel({
   const { rows, loading, error, refresh } = useProjectManagementInventory();
   const navigate = useOpenWorktreeSettings();
   const changeProject = useProjectNavigationActions();
+  const devices = useRemoteProjectDevices();
+  const deleteProject = useProjectDeletionCommand({
+    onReconnectRemoteWorkspace: devices?.reconnectWorkspace,
+    forgetCommittedWorkspaceHistory: devices?.forgetCommittedWorkspaceHistory,
+  });
   const [query, setQuery] = useState("");
   const [view, setView] = useState<View>("all");
   const [source, setSource] = useState<Source>("anySource");
@@ -60,6 +57,7 @@ export function ProjectManagementPanel({
   const [pending, setPending] = useState<PendingChange>();
   const [busy, setBusy] = useState(false);
   const [visibilityError, setVisibilityError] = useState("");
+  const [offlineRemovals, setOfflineRemovals] = useState(0);
   const switching = useRef(false);
   const search = useRef<HTMLInputElement>(null);
   const anchor = useRef<HTMLElement | null>(null);
@@ -89,8 +87,8 @@ export function ProjectManagementPanel({
   const visible = matched.slice(0, limit);
   const chosen = visible.filter((row) => selected.has(row.key));
   const reviewCount = rows.filter((row) => row.review).length;
-  const archived = chosen.filter((row) => canApply("restore", row));
-  const current = chosen.filter((row) => canApply("archive", row));
+  const archived = chosen.filter((row) => row.state === "archived");
+  const current = chosen.filter((row) => row.state !== "archived");
 
   const resetSelection = () => {
     setLimit(PAGE_SIZE);
@@ -100,7 +98,13 @@ export function ProjectManagementPanel({
   function request(action: Change, targets: readonly ProjectRow[], control?: HTMLElement) {
     if (!targets.length) return;
     anchor.current = control ?? search.current;
-    setPending({ action, rows: targets });
+    setOfflineRemovals(0);
+    // 基础项目与项目组合一同选中时，先处理组合，否则同目录依赖会阻止基础项目删除。
+    const ordered =
+      action === "delete"
+        ? [...targets].sort((a, b) => Number(b.combination) - Number(a.combination))
+        : targets;
+    setPending({ action, rows: ordered });
   }
 
   async function applyChange() {
@@ -108,19 +112,31 @@ export function ProjectManagementPanel({
     switching.current = true;
     setBusy(true);
     const blocked: ProjectRow[] = [];
+    const failures = new Map<string, string>();
     const succeeded = new Set<string>();
+    let offlineCount = 0;
     try {
       // 确认后只遍历已冻结的项目标识。失败时保留同一批次的未成功项。
       for (const row of pending.rows) {
         try {
-          await changeProject(row.target, pending.action, true);
+          if (pending.action === "delete") {
+            const offline = await deleteProject(row.target, {
+              archived: row.state === "archived",
+              fromManagement: true,
+            });
+            if (offline) offlineCount++;
+          } else {
+            await changeProject(row.target, pending.action, true);
+          }
           succeeded.add(row.key);
-        } catch {
+        } catch (error) {
           blocked.push(row);
+          failures.set(row.key, error instanceof Error ? error.message : String(error));
         }
       }
       setSelected((previous) => new Set([...previous].filter((key) => !succeeded.has(key))));
-      setPending(blocked.length ? { ...pending, rows: blocked, failed: true } : undefined);
+      setPending(blocked.length ? { ...pending, rows: blocked, failures } : undefined);
+      setOfflineRemovals((previous) => previous + offlineCount);
     } finally {
       switching.current = false;
       setBusy(false);
@@ -228,6 +244,11 @@ export function ProjectManagementPanel({
           {text("hideFailed")} · {visibilityError}
         </p>
       )}
+      {offlineRemovals > 0 && (
+        <p role="status" className="text-ui-sm text-foreground-subtle">
+          {text("offlineRemoved")} · {offlineRemovals}
+        </p>
+      )}
       {loading ? (
         <p role="status" className="py-6 text-ui-sm text-foreground-subtle">
           {text("loading")}
@@ -287,6 +308,19 @@ export function ProjectManagementPanel({
                 {text("restore")} · {archived.length}
               </Button>
             )}
+            {chosen.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                disabled={busy}
+                data-testid="project-management-delete-selected"
+                onClick={(event) => request("delete", chosen, event.currentTarget)}
+              >
+                <Trash2 aria-hidden />
+                {text("delete")} · {chosen.length}
+              </Button>
+            )}
           </div>
           <ul className="divide-y divide-border border-t border-border">
             {visible.map((row) => (
@@ -310,6 +344,7 @@ export function ProjectManagementPanel({
                 onArchiveOrRestore={() =>
                   request(row.state === "archived" ? "restore" : "archive", [row])
                 }
+                onDelete={(control) => request("delete", [row], control)}
               />
             ))}
           </ul>
@@ -326,54 +361,14 @@ export function ProjectManagementPanel({
           )}
         </div>
       )}
-      <AlertDialog
-        open={Boolean(pending)}
-        onOpenChange={(open) => !open && !busy && setPending(undefined)}
-      >
-        {pending && (
-          <AlertDialogContent
-            data-testid="project-management-confirm"
-            aria-busy={busy}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              (anchor.current?.isConnected ? anchor.current : search.current)?.focus();
-            }}
-          >
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                {text(pending.action)} · {pending.rows.length}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {text(pending.action === "archive" ? "archiveNote" : "restoreNote")}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            {pending.failed && (
-              <p role="alert" className="text-ui-sm text-destructive">
-                {text("failed")}
-              </p>
-            )}
-            <ul className="max-h-40 space-y-1 overflow-auto rounded-lg bg-surface p-2 text-ui-sm">
-              {pending.rows.map((row) => (
-                <li key={row.key} className="wrap-anywhere">
-                  {row.name} · {row.deviceLabel || row.paths[0] || text(row.kind)}
-                </li>
-              ))}
-            </ul>
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={busy}>
-                {text(pending.failed ? "close" : "cancel")}
-              </AlertDialogCancel>
-              <Button
-                disabled={busy}
-                data-testid="project-management-confirm-submit"
-                onClick={() => void applyChange()}
-              >
-                {text(busy ? "processing" : pending.failed ? "retry" : pending.action)}
-              </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        )}
-      </AlertDialog>
+      <ProjectManagementConfirmation
+        pending={pending}
+        busy={busy}
+        anchor={anchor}
+        fallback={search}
+        onClose={() => setPending(undefined)}
+        onConfirm={() => void applyChange()}
+      />
     </section>
   );
 }

@@ -18,6 +18,10 @@ const labels = {
     "将永久删除这个项目组合及其会话。基础项目、其他组合的会话和磁盘上的源码目录会保留。",
     "Permanently deletes this project combination and its chats. The base project, other combinations’ chats, and source folders on disk are kept.",
   ],
+  deleteMixedProjectHint: [
+    "永久删除这个项目。源目录和其他项目的会话会保留。以本机为主目录的混合项目会保留本机会话。",
+    "Permanently deletes this project. Source folders and other projects’ chats are kept. Mixed projects with a local primary folder keep their local chats.",
+  ],
   baseProject: ["基础项目", "Base project"],
   projectCombination: ["项目组合", "Project combination"],
   deleteProjectOffline: [

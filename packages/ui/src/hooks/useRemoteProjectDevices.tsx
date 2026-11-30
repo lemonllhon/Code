@@ -1,10 +1,13 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { RemoteDeviceManagement } from "./useRemoteDeviceManagement.js";
+import type { DesktopWorkspaceReconnect } from "./windowWorkspaceReconnect.js";
 
 const Context = createContext<{
   model: RemoteDeviceManagement;
   suspended: boolean;
   suspendedWithinSettings?: boolean;
+  reconnectWorkspace?: DesktopWorkspaceReconnect;
+  forgetCommittedWorkspaceHistory?(workspaceKey: string): Promise<void>;
   manage(): void;
 } | null>(null);
 export function RemoteProjectDevicesProvider({

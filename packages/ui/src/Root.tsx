@@ -1099,9 +1099,7 @@ function RootInner({
         {rootModelSelectionErrorNode}
         {remoteConnectionDialog}
         {directoryBrowserDialog}
-        {/* HTML 启动壳已经展示 LCode SVG，但 React 接管 root 后旧壳会被整棵替换。
-            之前阻塞恢复 tab / 初始 workspace 注入时重新渲染纯文字“加载中...”，所以启动被拆成两套 loading。
-            这里复用同一套 SVG 启动画面，只把文案保留到 aria-label，保证视觉始终连续且不牺牲可访问性。 */}
+        {/* 复用 HTML 启动画面，恢复 tab 期间继续通过 aria-label 提供加载提示。 */}
         <RootStartupLoading label={loadingLabel} />
       </RootShell>
     );
@@ -1127,8 +1125,7 @@ function RootInner({
     initialWorkspaceAbsPath &&
     initialWorkspaceLoadingFallback
   ) {
-    // 非桌面入口的 workspace tab 由 effect 注入，首帧不能返回 null。
-    // 这里延续入口 loading，等任务列表有 workspaceShellPath 后再切换，避免露出浏览器白底。
+    // 非桌面入口延续启动画面，等待 effect 注入初始 workspace tab。
     return (
       <RootShell>
         {rootModelSelectionErrorNode}
@@ -1138,10 +1135,7 @@ function RootInner({
     );
   }
 
-  // 手机/Web 镜像:启动解析(鉴权/provider/会话恢复,手机场景经 CF 桥,RTT 显著放大)
-  // 完成前没有 workspaceShellPath;桌面此时被启动 loading 门禁覆盖,Web 无门禁会渲染
-  // 空 RootShell——整页黑屏(specs/mobile-remote-control-cf-workers.md「启动渲染门禁」)。
-  // 以同一启动页兜底,直到 welcome 或工作区内容就绪。
+  // 手机/Web 在鉴权和会话恢复期间也保留启动画面，避免渲染空窗口。
   const webStartupFallbackVisible = shouldRenderWebStartupFallback({
     isDesktop,
     hasWorkspaceShell: Boolean(workspaceShellPath),
@@ -1185,14 +1179,21 @@ function RootInner({
         model: remoteDevices,
         suspended: isSettingsTabActive || remoteConnectionDialogOpen,
         suspendedWithinSettings: remoteConnectionDialogOpen,
+        reconnectWorkspace:
+          allowRemoteWorkspace || remoteBrowserNavigationScope
+            ? windowWorkspaceReconnect.reconnect
+            : undefined,
+        forgetCommittedWorkspaceHistory:
+          isDesktop && !remoteBrowserNavigationScope
+            ? (key) => handleRemoteWorkspaceTabsClosed([key], { historyAlreadyCommitted: true })
+            : undefined,
         manage: () => {
-          // 设置页已有返回工作区入口；单独保存来源 tab 会让悬浮返回按钮残留到其它设置项。
           setPendingSettingsSection("remoteDevices");
           tabStoreApi.getState().openSettingsTab();
         },
       }}
     >
-      <RootShell>
+      <RootShell sidebarDesktop={Boolean(isDesktop || isMacDesktop || isWindowsDesktop)}>
         {rootModelSelectionErrorNode}
         {remoteConnectionDialog}
         {directoryBrowserDialog}
@@ -1205,7 +1206,6 @@ function RootInner({
           isMacDesktop={isMacDesktop}
           isWindowsDesktop={isWindowsDesktop}
         >
-          {/* 新引导属于应用级偏好;无项目时也要挂载,才能响应设置页的手动打开请求。 */}
           {!workspaceShellPath ? (
             isSettingsTabActive ? (
               <ScopedErrorBoundary

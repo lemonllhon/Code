@@ -1,4 +1,5 @@
-import { Archive, Ellipsis, Folder, RotateCcw } from "lucide-react";
+import { useRef } from "react";
+import { Archive, Ellipsis, Folder, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
 import {
@@ -25,6 +26,7 @@ export function ProjectManagementRow({
   onWorktrees,
   onVisibility,
   onArchiveOrRestore,
+  onDelete,
 }: {
   row: ManagedProjectRow;
   busy: boolean;
@@ -35,8 +37,10 @@ export function ProjectManagementRow({
   onWorktrees(): void;
   onVisibility(): void;
   onArchiveOrRestore(): void;
+  onDelete(control?: HTMLElement): void;
 }) {
   const text = useProjectManagementText();
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const metadata = [
     text(row.kind),
     row.deviceLabel,
@@ -93,6 +97,7 @@ export function ProjectManagementRow({
           <Button
             variant="ghost"
             size="icon-sm"
+            ref={menuTrigger}
             className="col-start-3 row-start-1 sm:col-start-4"
             disabled={busy}
             aria-label={text("actions") + " · " + row.name}
@@ -115,6 +120,14 @@ export function ProjectManagementRow({
           <DropdownMenuItem onSelect={() => onArchiveOrRestore()}>
             {row.state === "archived" ? <RotateCcw aria-hidden /> : <Archive aria-hidden />}
             {text(row.state === "archived" ? "restore" : "archive")}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => onDelete(menuTrigger.current ?? undefined)}
+          >
+            <Trash2 aria-hidden />
+            {text("deleteProject")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

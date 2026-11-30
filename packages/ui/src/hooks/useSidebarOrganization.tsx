@@ -101,6 +101,12 @@ export const useSidebarOrganization = () => useContext(Context);
 type SidebarProviderProps = { children: ReactNode; isDesktop?: boolean };
 
 export function SidebarOrganizationProvider(props: SidebarProviderProps) {
+  // 主界面和设置共享窗口级 owner；独立挂载的侧栏仍可用同一个入口初始化。
+  if (useSidebarOrganization()) return props.children;
+  return <SidebarOrganizationOwner {...props} />;
+}
+
+function SidebarOrganizationOwner(props: SidebarProviderProps) {
   const service = useBaseWorkspaceServices().sidebarOrganizationService;
   const [scope, setScope] = useState({ service, key: 0 });
   // revision 只在同一个 owner 内有效。实际服务更换时，一起释放旧弹窗、选择和撤销。

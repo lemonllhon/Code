@@ -9,6 +9,7 @@ import {
   orderProjectMembers,
   projectMemberKey,
   projectMemberIsInOrigin,
+  projectMemberWorkspaceIdentity,
   buildRemoteWorkspaceIdentity,
   type RemoteTarget,
   type AppSettings,
@@ -111,23 +112,20 @@ export async function applyProjectMutation(
         "Delete the project combinations before deleting their base project",
       ),
     };
-  if (
-    request.type === "remove" &&
-    !previous &&
-    request.workspace &&
-    projects.some(
-      (project) =>
-        projectDefinitionKey(project) ===
-        (request.workspace!.workspaceIdentity?.trim() ||
-          localProjectPathKey(request.workspace!.workspacePath)),
-    )
-  )
-    return {
-      result: result(
-        "conflict",
-        "A project was registered for this source; refresh before deleting",
-      ),
-    };
+  if (request.type === "remove" && request.workspace) {
+    const scopeKey =
+      request.workspace.workspaceIdentity ?? localProjectPathKey(request.workspace.workspacePath);
+    // 删除确认期间可能发生重新登记；有 ID 的命令也必须匹配原工作区身份。
+    if (previous && projectDefinitionKey(previous) !== scopeKey)
+      return { result: result("conflict", "Project no longer belongs to this source") };
+    if (!previous && projects.some((project) => projectDefinitionKey(project) === scopeKey))
+      return {
+        result: result(
+          "conflict",
+          "A project was registered for this source; refresh before deleting",
+        ),
+      };
+  }
   if (
     request.expectedRevision === null
       ? Boolean(previous)
@@ -305,21 +303,6 @@ export async function applyProjectMutation(
   const nextProjects = [...projects];
   if (previous) nextProjects.splice(index, 1, ...(saved ? [saved] : []));
   else if (saved) nextProjects.unshift(saved);
-  const applied: ProjectMutationResult = { status: "applied", project: saved };
-  const next: AppSettings = {
-    ...current,
-    projectDefinitions: { version: 1, projects: nextProjects },
-    localProjects: nextProjects
-      .filter((project) => !project.workspaceIdentity && !project.baseProjectId)
-      .map(({ workspaceIdentity: _identity, baseProjectId: _base, ...project }) => project),
-    projectMutationReceipts: [
-      // 永久删除不能在旧 save/archive 收据中继续保留可还原的项目定义；删除收据仅保留幂等信息。
-      ...(current.projectMutationReceipts ?? []).filter(
-        (receipt) => request.type !== "remove" || receipt.result.project?.id !== request.projectId,
-      ),
-      { operationId: request.operationId, request: signature, result: applied },
-    ].slice(-256),
-  };
   const removedProject =
     request.type === "remove"
       ? (previous ??
@@ -332,62 +315,83 @@ export async function applyProjectMutation(
             }
           : undefined))
       : undefined;
-  if (
+  const remoteIdentity = removedProject?.workspaceIdentity?.trim();
+  const sharedScope = Boolean(
     removedProject &&
-    current.projectExecutionPreferences &&
-    !nextProjects.some(
+    nextProjects.some(
       (project) => projectDefinitionKey(project) === projectDefinitionKey(removedProject),
-    )
-  ) {
-    const removedKey = removedProject.workspaceIdentity?.trim() || removedProject.primaryFolderPath;
+    ),
+  );
+  const applied: ProjectMutationResult = { status: "applied", project: saved };
+  const next: AppSettings = {
+    ...current,
+    projectDefinitions: { version: 1, projects: nextProjects },
+    localProjects: nextProjects
+      .filter((project) => !project.workspaceIdentity && !project.baseProjectId)
+      .map(({ workspaceIdentity: _identity, baseProjectId: _base, ...project }) => project),
+    projectMutationReceipts: [
+      // 删除项目应移除旧 save/archive 收据中的完整定义；仅保留去重和复原校验所需的删除信息。
+      ...(current.projectMutationReceipts ?? []).filter(
+        (receipt) => request.type !== "remove" || receipt.result.project?.id !== request.projectId,
+      ),
+      {
+        operationId: request.operationId,
+        request: signature,
+        result: applied,
+        ...(removedProject && {
+          removal: {
+            projectId: removedProject.id,
+            removedAt: Date.now(),
+            workspaceIdentity: sharedScope ? undefined : remoteIdentity,
+          },
+        }),
+      },
+    ].slice(-256),
+  };
+  if (!removedProject) return { next, result: applied };
+  // 本机混合项目没有独立的本机会话或偏好作用域，只能清除明确绑定到项目 ID 的记录。
+  const retainLocalHistory =
+    !remoteIdentity && previous?.members?.some((member) => projectMemberWorkspaceIdentity(member));
+  if (current.projectExecutionPreferences && !retainLocalHistory && !sharedScope) {
+    const removedKey = remoteIdentity || removedProject.primaryFolderPath;
     next.projectExecutionPreferences = Object.fromEntries(
       Object.entries(current.projectExecutionPreferences).filter(([key]) => key !== removedKey),
     );
   }
-  if (removedProject && !removedProject.workspaceIdentity) {
+  const removedPaths = new Set<string>();
+  // 组合是已登记目录的独立配置；删除组合不能清理基础项目的 recent 和复原记录。
+  if (!remoteIdentity && !retainLocalHistory && !previous?.baseProjectId) {
     const retained = new Set(
       nextProjects
         .filter((project) => !project.workspaceIdentity)
         .flatMap((project) => project.sourceFolderPaths.map(localProjectPathKey)),
     );
-    // 中文依据：组合只是已登记目录的一种配置，移除它不能清理隐式目录的 recent 和复原记录。
-    const removed = new Set(
-      "baseProjectId" in removedProject && removedProject.baseProjectId
-        ? []
-        : removedProject.sourceFolderPaths
-            .map(localProjectPathKey)
-            .filter((key) => !retained.has(key)),
-    );
+    for (const path of removedProject.sourceFolderPaths.map(localProjectPathKey))
+      if (!retained.has(path)) removedPaths.add(path);
     next.recentProjects = current.recentProjects.filter(
-      (path) => !removed.has(localProjectPathKey(path)),
-    );
-    next.lastWorkspaceSession = (current.lastWorkspaceSession ?? []).filter(
-      (entry) =>
-        entry.kind === "remote" ||
-        (entry.localProjectId !== removedProject.id &&
-          !removed.has(localProjectPathKey(entry.workspacePath))),
-    );
-    next.lastActiveTabIndex = Math.min(
-      current.lastActiveTabIndex ?? 0,
-      Math.max(0, next.lastWorkspaceSession.length - 1),
+      (path) => !removedPaths.has(localProjectPathKey(path)),
     );
   }
-  if (removedProject?.workspaceIdentity?.trim()) {
-    // 远端定义和恢复历史必须在同一次设置提交中删除，避免第二次保存失败留下半删除项目。
-    const removedIdentity = removedProject.workspaceIdentity.trim();
-    next.lastWorkspaceSession = (current.lastWorkspaceSession ?? []).filter(
-      (entry) =>
-        entry.kind !== "remote" ||
-        (entry.localProjectId
-          ? entry.localProjectId !== removedProject.id
-          : nextProjects.some((project) => projectDefinitionKey(project) === removedIdentity) ||
-            (entry.workspaceIdentity?.trim() ||
-              buildRemoteWorkspaceIdentity(entry.workspacePath, entry.target)) !== removedIdentity),
+  // 删除定义和会话复原索引必须是同一设置提交；项目成员可以来自任意环境。
+  const retainedProjectIds = new Set(nextProjects.map(({ id }) => id));
+  next.lastWorkspaceSession = (current.lastWorkspaceSession ?? []).filter((entry) => {
+    if (entry.localProjectId === removedProject.id) return false;
+    if (entry.kind === "local") return !removedPaths.has(localProjectPathKey(entry.workspacePath));
+    // 历史中的项目 ID 可能早已失效。只有仍登记的项目才能保留同一远程身份的关联记录。
+    if (
+      !remoteIdentity ||
+      sharedScope ||
+      (entry.localProjectId && retainedProjectIds.has(entry.localProjectId))
+    )
+      return true;
+    return (
+      (entry.workspaceIdentity?.trim() ||
+        buildRemoteWorkspaceIdentity(entry.workspacePath, entry.target)) !== remoteIdentity
     );
-    next.lastActiveTabIndex = Math.min(
-      current.lastActiveTabIndex ?? 0,
-      Math.max(0, next.lastWorkspaceSession.length - 1),
-    );
-  }
+  });
+  next.lastActiveTabIndex = Math.min(
+    current.lastActiveTabIndex ?? 0,
+    Math.max(0, next.lastWorkspaceSession.length - 1),
+  );
   return { next, result: applied };
 }

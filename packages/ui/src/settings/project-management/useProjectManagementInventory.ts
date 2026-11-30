@@ -89,6 +89,7 @@ export function useProjectManagementInventory() {
       sessionsById,
       sessionIdByWorkspaceIdentity,
       includeArchived: true,
+      includeRuntimeOnly: false,
     });
     const queries = new Map<string, QueryTarget>();
     const rows = projects.map((project) => {

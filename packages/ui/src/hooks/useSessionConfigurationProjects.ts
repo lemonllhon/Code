@@ -41,6 +41,7 @@ export function resolveSessionConfigurationProjects({
   sessionsById,
   sessionIdByWorkspaceIdentity,
   includeArchived = false,
+  includeRuntimeOnly = true,
 }: {
   settings: AppSettings | null;
   workspaceTabs: WorkspaceTabState[];
@@ -48,10 +49,11 @@ export function resolveSessionConfigurationProjects({
   sessionsById: Record<string, RemoteWorkspaceSession>;
   sessionIdByWorkspaceIdentity: Record<string, string>;
   includeArchived?: boolean;
+  includeRuntimeOnly?: boolean;
 }): SessionConfigurationProject[] {
   const bindings = worktreeEntries.map((entry) => entry.binding);
   const projects = new Map<string, SessionConfigurationProject>();
-  const add = (project: SessionConfigurationProject) => {
+  const add = (project: SessionConfigurationProject, existingOnly = false) => {
     const workspaceIdentity =
       project.workspaceIdentity?.trim() ||
       (project.remoteTarget
@@ -60,6 +62,8 @@ export function resolveSessionConfigurationProjects({
     const normalized = { ...project, workspaceIdentity };
     if (isWorktreeSidebarWorkspace(normalized, bindings)) return;
     const key = sessionConfigurationProjectKey(normalized);
+    // 管理列表以登记和历史为准。临时连接不能重新添回刚删除的项目。
+    if (existingOnly && !projects.has(key)) return;
     // 原因：tab 未携带 target 时曾覆盖保存的远端元数据；保留来源元数据，实时路由最后按 identity 绑定。
     projects.set(key, {
       ...projects.get(key),
@@ -88,14 +92,18 @@ export function resolveSessionConfigurationProjects({
       label: getPathLeaf(entry.workspacePath) || entry.workspacePath,
     });
   for (const session of Object.values(sessionsById)) {
-    if (!session.workspacePath || !session.workspaceIdentity?.trim()) continue;
-    add({
-      workspacePath: session.workspacePath,
-      workspaceIdentity: session.workspaceIdentity,
-      remoteTarget: session.target,
-      remoteSessionId: session.sessionId,
-      label: getPathLeaf(session.workspacePath) || session.workspacePath,
-    });
+    const { workspacePath, workspaceIdentity } = session;
+    if (!workspacePath || !workspaceIdentity?.trim()) continue;
+    add(
+      {
+        workspacePath,
+        workspaceIdentity,
+        remoteTarget: session.target,
+        remoteSessionId: session.sessionId,
+        label: getPathLeaf(workspacePath) || workspacePath,
+      },
+      !includeRuntimeOnly,
+    );
   }
   for (const tab of workspaceTabs) {
     if (tab.workspacePurpose === "conversation") continue;

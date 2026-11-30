@@ -1,0 +1,110 @@
+import type { RefObject } from "react";
+import { Button } from "@/components/ui/button.js";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog.js";
+import type { ManagedProjectRow } from "./ProjectManagementRow.js";
+import { useProjectManagementText } from "./projectManagementText.js";
+
+const confirmationNotes = {
+  archive: "archiveNote",
+  restore: "restoreNote",
+  delete: "deleteNote",
+} as const;
+
+export type ProjectManagementChange = keyof typeof confirmationNotes;
+export type PendingProjectManagementChange = {
+  action: ProjectManagementChange;
+  rows: readonly ManagedProjectRow[];
+  failures?: ReadonlyMap<string, string>;
+};
+
+export function ProjectManagementConfirmation({
+  pending,
+  busy,
+  anchor,
+  fallback,
+  onClose,
+  onConfirm,
+}: {
+  pending?: PendingProjectManagementChange;
+  busy: boolean;
+  anchor: RefObject<HTMLElement | null>;
+  fallback: RefObject<HTMLInputElement | null>;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const text = useProjectManagementText();
+  const deleting = pending?.action === "delete";
+  const includesRemote =
+    deleting && pending.rows.some((row) => Boolean(row.target.workspaceIdentity));
+  const includesLocalMixed =
+    deleting &&
+    pending.rows.some(
+      (row) => row.kind === "mixed" && !row.target.workspaceIdentity && !row.combination,
+    );
+  return (
+    <AlertDialog open={Boolean(pending)} onOpenChange={(open) => !open && !busy && onClose()}>
+      {pending && (
+        <AlertDialogContent
+          data-testid="project-management-confirm"
+          aria-busy={busy}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            (anchor.current?.isConnected ? anchor.current : fallback.current)?.focus();
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {text(pending.action)} · {pending.rows.length}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {text(confirmationNotes[pending.action])}
+              {includesRemote && <span className="mt-1 block">{text("deleteOfflineNote")}</span>}
+              {includesLocalMixed && (
+                <span className="mt-1 block">{text("deleteLocalMixedNote")}</span>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {pending.failures && (
+            <p role="alert" className="text-ui-sm text-destructive">
+              {text(deleting ? "deleteFailed" : "failed")}
+            </p>
+          )}
+          <ul className="max-h-40 space-y-2 overflow-auto rounded-lg bg-surface p-2 text-ui-sm">
+            {pending.rows.map((row) => (
+              <li key={row.key} className="wrap-anywhere">
+                <div className="font-medium">{row.name}</div>
+                <div className="text-ui-xs text-foreground-subtle">
+                  {row.deviceLabel ?? text(row.kind)} · {row.target.workspacePath}
+                </div>
+                {deleting && pending.failures?.has(row.key) && (
+                  <div className="text-ui-xs text-destructive">{pending.failures.get(row.key)}</div>
+                )}
+              </li>
+            ))}
+          </ul>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>
+              {text(pending.failures ? "close" : "cancel")}
+            </AlertDialogCancel>
+            <Button
+              disabled={busy}
+              variant={deleting ? "destructive" : "default"}
+              data-testid="project-management-confirm-submit"
+              onClick={onConfirm}
+            >
+              {text(busy ? "processing" : pending.failures ? "retry" : pending.action)}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      )}
+    </AlertDialog>
+  );
+}

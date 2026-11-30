@@ -35,14 +35,23 @@ test("remote removal commits definition and origin history together without touc
     workspaceIdentity: identities[0],
     revision: 1,
   };
+  const mixed = {
+    ...remote,
+    members: [
+      { id: "remote-anchor", path: "/same" },
+      { id: "local-member", path: "/same", source: { kind: "local" } },
+    ],
+  };
   const settings = appSettingsSchema.parse({
     localProjects: [local],
     projectDefinitions: {
       version: 1,
-      projects: [local, remote, { ...remote, id: "b", workspaceIdentity: identities[1] }],
+      projects: [local, mixed, { ...remote, id: "b", workspaceIdentity: identities[1] }],
     },
+    recentProjects: ["/same"],
     lastWorkspaceSession: [
       { kind: "local", workspacePath: "/same", localProjectId: "local" },
+      { kind: "local", workspacePath: "/same", localProjectId: "a" },
       ...targets.map((target) => ({
         kind: "remote",
         workspacePath: "/same",
@@ -50,15 +59,35 @@ test("remote removal commits definition and origin history together without touc
         lastOpenedAt: 1,
         lastConnectionStatus: "failed",
       })),
+      {
+        kind: "remote",
+        workspacePath: "/same",
+        target: targets[0],
+        localProjectId: "retired-entry",
+        lastOpenedAt: 1,
+        lastConnectionStatus: "failed",
+      },
     ],
-    lastActiveTabIndex: 2,
+    lastActiveTabIndex: 4,
+    projectExecutionPreferences: {
+      "/same": { executionMode: "local" },
+      [identities[0]!]: { executionMode: "worktree" },
+      [identities[1]!]: { executionMode: "local" },
+    },
   });
   const request = {
     type: "remove" as const,
     operationId: "remove-remote",
     projectId: "a",
     expectedRevision: 1,
+    workspace: { workspacePath: "/same", workspaceIdentity: identities[0] },
   };
+  const wrongScope = await applyProjectMutation(settings, {
+    ...request,
+    workspace: { workspacePath: "/same", workspaceIdentity: identities[1] },
+  });
+  assert.equal(wrongScope.result.status, "conflict");
+  assert.equal(wrongScope.next, undefined);
   const { next, result } = await applyProjectMutation(settings, request);
   assert.equal(result.status, "applied");
   assert.deepEqual(
@@ -71,9 +100,159 @@ test("remote removal commits definition and origin history together without touc
     ),
     ["local", "b.example.test"],
   );
+  assert.deepEqual(next!.recentProjects, ["/same"]);
+  assert.deepEqual(next!.projectExecutionPreferences, {
+    "/same": { executionMode: "local" },
+    [identities[1]!]: { executionMode: "local" },
+  });
   assert.equal(next!.lastActiveTabIndex, 1);
-  assert.equal(settings.lastWorkspaceSession.length, 3);
+  assert.equal(settings.lastWorkspaceSession.length, 5);
   assert.deepEqual(await applyProjectMutation(next!, request), { result });
+});
+
+test("local-primary mixed removal drops only explicitly linked restore records and preserves local folder settings", async () => {
+  const target = { kind: "ssh" as const, host: "a.example.test", username: "dev" };
+  const workspaceIdentity = buildRemoteWorkspaceIdentity("/same", target);
+  const mixed = {
+    id: "mixed",
+    name: "Mixed",
+    primaryFolderPath: "/same",
+    sourceFolderPaths: ["/same", "/more-local"],
+    revision: 1,
+    members: [
+      { id: "local-main", path: "/same" },
+      { id: "local-member", path: "/more-local", source: { kind: "local" } },
+      {
+        id: "remote-member",
+        path: "/same",
+        source: { kind: "remote", deviceId: "a", workspaceIdentity },
+      },
+    ],
+  };
+  const standaloneRemote = {
+    kind: "remote" as const,
+    workspacePath: "/same",
+    target,
+    lastOpenedAt: 1,
+    lastConnectionStatus: "failed",
+  };
+  const settings = appSettingsSchema.parse({
+    projectDefinitions: { version: 1, projects: [mixed] },
+    recentProjects: ["/same", "/more-local"],
+    lastWorkspaceSession: [
+      { kind: "local", workspacePath: "/same", localProjectId: "mixed" },
+      { kind: "local", workspacePath: "/same" },
+      { kind: "local", workspacePath: "/more-local" },
+      { ...standaloneRemote, localProjectId: "mixed" },
+      standaloneRemote,
+    ],
+    projectExecutionPreferences: {
+      "/same": { executionMode: "worktree" },
+      "/more-local": { executionMode: "local" },
+      [workspaceIdentity]: { executionMode: "local" },
+    },
+    lastActiveTabIndex: 4,
+  });
+  const request = {
+    type: "remove" as const,
+    projectId: "mixed",
+    operationId: "remove-local-anchored-mixed",
+    expectedRevision: 1,
+    workspace: { workspacePath: "/same" },
+  };
+  const { next, result } = await applyProjectMutation(settings, request);
+  assert.equal(result.status, "applied");
+  assert.deepEqual(next!.projectDefinitions!.projects, []);
+  assert.deepEqual(next!.recentProjects, settings.recentProjects);
+  assert.deepEqual(next!.projectExecutionPreferences, settings.projectExecutionPreferences);
+  assert.deepEqual(
+    next!.lastWorkspaceSession,
+    [1, 2, 4].map((index) => settings.lastWorkspaceSession[index]),
+  );
+  assert.equal(next!.lastActiveTabIndex, 2);
+  assert.deepEqual(await applyProjectMutation(next!, request), { result });
+});
+
+test("another settings owner cannot restore a removed project from a stale workspace snapshot", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lcode-project-removal-history-"));
+  const previous = process.env.LCODE_DESKTOP_HOME_DIR;
+  process.env.LCODE_DESKTOP_HOME_DIR = directory;
+  try {
+    const first = createSettingService();
+    const second = createSettingService();
+    const workspacePath = "/same";
+    const target = { kind: "ssh" as const, host: "a.example.test", username: "dev" };
+    const workspaceIdentity = buildRemoteWorkspaceIdentity(workspacePath, target);
+    const saved = await first.mutateProject({
+      type: "save",
+      operationId: "save-remote",
+      projectId: "remote",
+      expectedRevision: null,
+      project: {
+        id: "remote",
+        name: "Remote project",
+        primaryFolderPath: workspacePath,
+        sourceFolderPaths: [workspacePath],
+        workspaceIdentity,
+      },
+    });
+    assert.equal(saved.status, "applied");
+    const otherLocal = { kind: "local" as const, workspacePath };
+    const remote = {
+      kind: "remote" as const,
+      workspacePath,
+      target,
+      lastOpenedAt: 1,
+      lastConnectionStatus: "failed" as const,
+    };
+    const otherRemote = { ...remote, target: { ...target, host: "b.example.test" } };
+    await second.update({
+      lastWorkspaceSession: [
+        otherLocal,
+        { ...otherLocal, localProjectId: "remote" },
+        remote,
+        { ...remote, localProjectId: "remote" },
+        otherRemote,
+      ],
+    });
+    const stale = (await second.get()).lastWorkspaceSession!;
+    assert.equal(
+      (
+        await first.mutateProject({
+          type: "remove",
+          operationId: "remove-remote",
+          projectId: "remote",
+          expectedRevision: 1,
+          workspace: { workspacePath, workspaceIdentity },
+        })
+      ).status,
+      "applied",
+    );
+    const removed = await first.get();
+    await second.update({ lastWorkspaceSession: stale, lastActiveTabIndex: stale.length - 1 });
+    const afterStale = await first.get();
+    assert.deepEqual(afterStale.lastWorkspaceSession, removed.lastWorkspaceSession);
+    assert.equal(afterStale.lastActiveTabIndex, 1);
+
+    const fresh = {
+      ...remote,
+      lastOpenedAt: Date.now() + 1,
+      lastConnectionStatus: "connected" as const,
+    };
+    await first.update({ lastWorkspaceSession: [otherLocal, fresh, otherRemote] });
+    const reopened = await second.get();
+    assert.ok(
+      reopened.lastWorkspaceSession!.some(
+        (entry) => "lastOpenedAt" in entry && entry.lastOpenedAt === fresh.lastOpenedAt,
+      ),
+    );
+    await second.update({ lastWorkspaceSession: stale });
+    assert.deepEqual((await first.get()).lastWorkspaceSession, reopened.lastWorkspaceSession);
+  } finally {
+    if (previous === undefined) delete process.env.LCODE_DESKTOP_HOME_DIR;
+    else process.env.LCODE_DESKTOP_HOME_DIR = previous;
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("mixed device save keeps composite IDs and revisions, stats only local additions, and rejects forged device identity", async (t) => {

@@ -39,6 +39,8 @@ const messages = {
   additionalFolders: ["更多目录", "More folders"],
   archive: ["归档", "Archive"],
   restore: ["恢复", "Restore"],
+  delete: ["永久删除", "Delete permanently"],
+  deleteProject: ["永久删除项目…", "Delete project permanently…"],
   hide: ["从侧栏隐藏", "Hide from sidebar"],
   show: ["在侧栏显示", "Show in sidebar"],
   missing: ["主目录缺失", "Primary folder is missing"],
@@ -53,6 +55,26 @@ const messages = {
   restoreNote: [
     "恢复后可继续从原项目访问其会话和目录。",
     "Restored projects retain access to their original sessions and folders.",
+  ],
+  deleteNote: [
+    "永久删除所列项目及其所属会话，无法恢复。源目录和文件会保留。",
+    "Permanently delete the listed projects and the chats they own. This cannot be undone. Source folders and files are kept.",
+  ],
+  deleteOfflineNote: [
+    "连接不到原远程工作区时，只移除当前 LCode 的项目记录。",
+    "If the original remote workspace is unreachable, only its project records in this LCode configuration are removed.",
+  ],
+  deleteLocalMixedNote: [
+    "以本机为主目录的混合基础项目会保留该目录的本机会话。",
+    "Mixed base projects with a local primary folder keep the local chats for that folder.",
+  ],
+  offlineRemoved: [
+    "已移除离线项目的 LCode 记录。远端会话清理未能确认",
+    "Removed LCode records for offline projects. Remote chat cleanup was unconfirmed",
+  ],
+  deleteFailed: [
+    "以下项目未能完成删除，可重试所列项目。",
+    "These projects could not be deleted. Retry to delete the listed projects.",
   ],
   failed: [
     "以下项目更新失败，可重试所列项目。",

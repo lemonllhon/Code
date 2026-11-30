@@ -27,6 +27,7 @@ import { applyRemoteDeviceMutation, migrateRemoteDeviceSettings } from "./remote
 import { readProjectSettings } from "./projectSettingsRead.js";
 import { assertRegistryPatch } from "./settingRegistryPatch.js";
 import { mergeExecutionPreferencePatch } from "./executionPreferencePatch.js";
+import { reconcileWorkspaceRestoreAfterRemoval } from "./workspaceRestoreHistory.js";
 import {
   migrateLegacyAccountConnectionSettings,
   needsLegacyAccountConnectionMigration,
@@ -337,6 +338,7 @@ export function createSettingServiceWithMigrations(): {
         const merged = appSettingsSchema.parse({
           ...current,
           ...validatedPatch,
+          ...reconcileWorkspaceRestoreAfterRemoval(current, validatedPatch),
           // 全局分组与项目字段都在原队列内重读合并，避免窗口或表单互相覆盖。
           ...mergeExecutionPreferencePatch(current, validatedPatch),
         });
