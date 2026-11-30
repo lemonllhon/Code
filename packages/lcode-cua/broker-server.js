@@ -17,9 +17,9 @@ import {
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { createCredentialFreeHelperEnv, launchManagedMacHelper } from "./macos-managed-launch.js";
 
 import {
-  BROKER_CAPABILITY_ENV,
   BROKER_GENERATION_ENV,
   BROKER_SOCKET_ENV,
   CuaHelperError,
@@ -965,19 +965,17 @@ async function defaultLaunchViaLaunchServices({ args, timeoutMs }) {
   await execFileResult("/usr/bin/open", args, { timeout: timeoutMs });
 }
 
-function createCredentialFreeHelperEnv(env = process.env) {
-  const childEnv = { ...env };
-  delete childEnv[PLUGIN_AUTHORITY_ENV];
-  delete childEnv[BROKER_CAPABILITY_ENV];
-  delete childEnv[BROKER_GENERATION_ENV];
-  return childEnv;
-}
-
 async function defaultLaunchProductHelper(options) {
   const identity = await (options.resolveIdentity ?? resolveHelperPermissionSubjectIdentity)(
     options.appPath,
     { platform: "darwin" },
   );
+  if (identity.bundleId === HELPER_BUNDLE_ID) {
+    return launchManagedMacHelper({ ...options, identity });
+  }
+  if (identity.bundleId !== DEV_CUA_HELPER_BUNDLE_ID) {
+    throw helperError("Unrecognized Computer Use Helper bundle identity.");
+  }
   const child = (options.spawnProcess ?? spawn)(identity.executablePath, options.args, {
     env: options.env,
     stdio: ["ignore", "ignore", "pipe", "ipc"],

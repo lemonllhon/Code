@@ -38,7 +38,14 @@ async function readFreshScreenGrant(
   } catch {
     // 新进程启动失败时保留常驻进程的独立授权读数，并在诊断中保留缺失样本。
   }
-  return { fresh, effective: fresh === "granted" || fresh === "denied" ? fresh : resident };
+  // 独立进程的授权不能替常驻进程抓屏。刚授权时两者不一致属于待验证，已撤销则立即生效。
+  const effective: ScreenGrant =
+    fresh === "denied"
+      ? "denied"
+      : fresh === "granted" && resident !== "granted"
+        ? "unknown"
+        : resident;
+  return { fresh, effective };
 }
 
 export async function resolveCuaScreenRecordingState(

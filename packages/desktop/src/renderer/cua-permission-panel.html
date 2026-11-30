@@ -107,6 +107,13 @@
       .copy-path[hidden] {
         display: none;
       }
+      #dismiss {
+        position: absolute;
+        right: 6px;
+        top: 4px;
+        width: 24px;
+        text-align: center;
+      }
       .copy-path:hover:not(:disabled) {
         text-decoration: underline;
       }
@@ -143,6 +150,7 @@
   </head>
   <body>
     <div class="panel">
+      <button id="dismiss" class="copy-path" type="button" aria-label="收起引导">×</button>
       <div class="tile" id="tile" draggable="false">
         <div class="icon"></div>
         <div class="name" id="appName">LCode Computer Use</div>

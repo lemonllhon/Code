@@ -10,6 +10,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import {
   CUA_PERMISSION_PANEL_COPY_PATH_CHANNEL,
+  CUA_PERMISSION_PANEL_DISMISS_CHANNEL,
   CUA_PERMISSION_PANEL_STATE_CHANNEL,
   PlatformChannels,
   type CuaPermissionPanelState,
@@ -19,6 +20,7 @@ contextBridge.exposeInMainWorld("cuaPermissionPanel", {
   /** 挂载时预热已验证的 Helper 路径 + 指纹，让后续 dragstart 能同步 startDrag。 */
   prepareDrag: () => ipcRenderer.invoke(PlatformChannels.PrepareCuaHelperPermissionDrag),
   copyHelperPath: () => ipcRenderer.invoke(CUA_PERMISSION_PANEL_COPY_PATH_CHANNEL),
+  dismiss: () => ipcRenderer.send(CUA_PERMISSION_PANEL_DISMISS_CHANNEL),
   /** 同步发起原生文件拖拽。必须在 dragstart 处理器里直接调用。 */
   startDrag: () => ipcRenderer.send(PlatformChannels.StartCuaHelperPermissionDrag),
   /** 拖拽手势结束，浮窗可以收走了。 */

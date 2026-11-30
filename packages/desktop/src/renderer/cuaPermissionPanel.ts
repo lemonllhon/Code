@@ -9,6 +9,7 @@ declare global {
     cuaPermissionPanel?: {
       prepareDrag?(): Promise<PrepareCuaHelperPermissionDragResult>;
       copyHelperPath?(): Promise<boolean>;
+      dismiss?(): void;
       startDrag?(): void;
       notifyDragEnded?(): void;
       onState?(callback: (state: CuaPermissionPanelState) => void): () => void;
@@ -24,6 +25,8 @@ const hintSuffix = document.getElementById("hintSuffix");
 const completion = document.getElementById("completion");
 const icon = document.querySelector<HTMLElement>(".icon");
 const copyButton = document.querySelector<HTMLButtonElement>("#copyHelperPath");
+const dismissButton = document.querySelector<HTMLButtonElement>("#dismiss");
+dismissButton?.addEventListener("click", () => bridge?.dismiss?.());
 let currentState: CuaPermissionPanelState | undefined;
 
 // 挂载即预热：install+verify 是异步的，必须在用户开始拖之前完成，
@@ -52,6 +55,10 @@ bridge?.onState?.((state) => {
   const picker = CUA_APP_PICKER_MESSAGES[state.locale];
   document.documentElement.lang = state.locale;
   document.title = messages.documentTitle;
+  if (dismissButton) {
+    dismissButton.title = messages.dismiss;
+    dismissButton.setAttribute("aria-label", messages.dismiss);
+  }
   if (tile) {
     tile.draggable = !usesPicker;
     tile.title = usesPicker ? "" : messages.dragTitle;

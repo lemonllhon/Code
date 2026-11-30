@@ -107,9 +107,9 @@ broker 使用 Node `net` 的 newline JSON，单帧上限 1 MiB（含截图的响
 
 - 控制方法为 `ping`、`broker_info`、`permission_status`、`execute`、`close_session`、`shutdown`；`execute.params` 承载上述 14 方法、参数和 context。为兼容现有 macOS 设置页的本机签名身份通道，前三个只读方法允许无 wire capability；它们不得触发权限提示或输入副作用。`execute`、`close_session`、`shutdown` 始终要求 capability + generation。
 - socket 路径不是授权凭据。为兼容本项目已有 Host/Agent 身份链，broker **复用同一批下发的 `LCODE_CUA_PLUGIN_AUTHORITY` 作为 capability**，不再制造第二份机密状态。当前 Host authority 在 Host 生命周期内稳定、重建 Host 时随机轮换，因此旧 Host authority、缺 capability、generation 不匹配、坏帧、超限、未知方法、Helper dispose 后请求均在触发权限/驱动前拒绝。比较使用常量时间实现。
-- 常驻 Helper 的 capability 与 generation 不得出现在 argv、环境变量或 credential 文件。Windows/Linux Node fork 与 macOS 产品 Helper 统一使用父子进程 Node IPC 一次性 bootstrap；`LCODE_CUA_PERMISSION_BROKER_SOCKET`、既有 `LCODE_CUA_PLUGIN_AUTHORITY` 与 generation 只定向注入官方 `node_repl`，并继续从通用子进程环境剥离。当前 Agent-facing tuple 的兼容 generation 为 `0`；协议保留显式数字字段，后续轮换时无需改 wire。node_repl 自身的二级 broker token 保留，两跳各自防 confused deputy。
+- 常驻 Helper 的 capability 与 generation 不得出现在 argv、环境变量或 credential 文件。Host 经验证过的私有连接一次性交付凭据；`LCODE_CUA_PERMISSION_BROKER_SOCKET`、既有 `LCODE_CUA_PLUGIN_AUTHORITY` 与 generation 只定向注入官方 `node_repl`，并继续从通用子进程环境剥离。当前 Agent-facing tuple 的兼容 generation 为 `0`；协议保留显式数字字段，后续轮换时无需改 wire。node_repl 自身的二级 broker token 保留，两跳各自防 confused deputy。
 
-常驻 Helper 的 credential bootstrap 时序固定为：
+Windows/Linux 和本地开发使用父子 Node IPC。正式 macOS 安装使用 Launch Services 启动新实例，凭据走一次性双向 Unix 连接。两个端点分别核对内核对端 PID，Host 还必须核对 Launch Services 返回的实例 PID；Helper 核对已安装的 LCode Local Host 及其主进程。凭据只在验证后交付，超时或拒绝时释放连接。常驻 Helper 的 credential bootstrap 时序为：
 
 ```text
 Helper 注册 IPC listener

@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { app, clipboard, ipcMain, nativeImage } from "electron";
 import {
   CUA_PERMISSION_PANEL_COPY_PATH_CHANNEL,
+  CUA_PERMISSION_PANEL_DISMISS_CHANNEL,
   PlatformChannels,
   type CuaPermissionKind,
   type Locale,
@@ -384,7 +385,12 @@ export function registerCuaPermissionIpcHandlers(options: {
   // 下一个权限阶段还要复用同一个窗口。hide 幂等，dragend 与 mouseup 重复通知无害。
   ipcMain.on(PlatformChannels.NotifyCuaHelperPermissionDragEnded, (event) => {
     if (activeDragPanel?.isAppPickerFor(event.sender.id)) return;
-    activeDragPanel?.hide();
+    activeDragPanel?.hideForSender(event.sender.id);
+  });
+
+  ipcMain.on(CUA_PERMISSION_PANEL_DISMISS_CHANNEL, (event) => {
+    // 置顶引导可能遮住系统确认按钮。收起只改变可见性，用户返回后仍须验证两项权限。
+    activeDragPanel?.hideForSender(event.sender.id);
   });
 
   ipcMain.on(PlatformChannels.CancelCuaPermissionOnboarding, (event, payload) => {
@@ -517,8 +523,4 @@ export function registerCuaPermissionIpcHandlers(options: {
     if (result.success) void refreshVerifiedHelperAppPath();
     return result;
   });
-
-  // 2026-08 审计曾把 Prepare/StartCuaHelperPermissionDrag 当作死链路删除（当时渲染层无调用方，
-  // 权限引导靠 native 弹窗让 Helper 自动进入 TCC 列表）。弹窗被摘除后，拖拽成为
-  // Helper 进入权限列表的唯一途径，两个频道已在上方恢复。
 }

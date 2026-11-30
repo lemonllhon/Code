@@ -2,6 +2,7 @@ import type { CuaPermissionKind, Locale } from "@lcode/shared";
 
 interface CuaPermissionPanelMessages {
   documentTitle: string;
+  dismiss: string;
   dragTitle: string;
   hintPrefix: string;
   permissionLabel: string;
@@ -15,19 +16,21 @@ const MESSAGES: Record<
 > = {
   "zh-CN": {
     documentTitle: "LCode Computer Use 权限",
+    dismiss: "收起引导",
     dragTitle: "拖动我到上面的权限列表",
     hintPrefix: "把左边的图标拖进上方的",
     hintSuffix: "列表",
-    completion: "松手即完成授权，无需再点开关",
+    completion: "按照系统提示确认后，返回 LCode。",
     accessibility: "辅助功能",
     screen_recording: "屏幕录制",
   },
   "en-US": {
     documentTitle: "LCode Computer Use Permissions",
+    dismiss: "Hide guide",
     dragTitle: "Drag me to the permission list above",
     hintPrefix: "Drag the icon on the left into the ",
     hintSuffix: " list above",
-    completion: "Release to grant access—no need to toggle the switch",
+    completion: "Review the system prompt, then return to LCode.",
     accessibility: "Accessibility",
     screen_recording: "Screen Recording",
   },
@@ -40,6 +43,7 @@ export function resolveCuaPermissionPanelMessages(
   const messages = MESSAGES[locale];
   return {
     documentTitle: messages.documentTitle,
+    dismiss: messages.dismiss,
     dragTitle: messages.dragTitle,
     hintPrefix: messages.hintPrefix,
     permissionLabel: messages[permission],

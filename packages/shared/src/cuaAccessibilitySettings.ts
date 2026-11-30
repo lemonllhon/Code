@@ -4,6 +4,7 @@ export type CuaPermissionKind = "accessibility" | "screen_recording";
 
 export const CUA_PERMISSION_PANEL_STATE_CHANNEL = "lcode:cua-permission-panel-state";
 export const CUA_PERMISSION_PANEL_COPY_PATH_CHANNEL = "lcode:cua-permission-panel-copy-path";
+export const CUA_PERMISSION_PANEL_DISMISS_CHANNEL = "lcode:cua-permission-panel-dismiss";
 
 export type CuaPermissionPanelMode = "drag" | "app-picker";
 

@@ -62,6 +62,7 @@ interface CreateCuaPermissionDragPanelOptions {
 export interface CuaPermissionDragPanel {
   show(permission: CuaPermissionKind, mode: CuaPermissionPanelMode): void;
   isAppPickerFor(senderId: number): boolean;
+  hideForSender(senderId: number): void;
   /**
    * 停止位置跟踪但保持窗口可见可拖。
    *
@@ -179,6 +180,10 @@ export function createCuaPermissionDragPanel(
 
     isAppPickerFor(senderId: number): boolean {
       return state?.mode === "app-picker" && (window?.isVisibleForSender(senderId) ?? false);
+    },
+
+    hideForSender(senderId: number): void {
+      if (window?.isVisibleForSender(senderId)) this.hide();
     },
 
     freezePosition(): void {

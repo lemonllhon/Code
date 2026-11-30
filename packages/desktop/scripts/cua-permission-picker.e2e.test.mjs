@@ -118,10 +118,16 @@ test("只有当前可见的选择器浮窗可以请求复制", async (t) => {
   ready();
   assert.equal(panel.isAppPickerFor(42), true);
   assert.equal(panel.isAppPickerFor(43), false);
-  panel.hide();
+  panel.hideForSender(43);
+  assert.equal(visible, true);
+  panel.hideForSender(42);
+  assert.equal(visible, false);
   assert.equal(panel.isAppPickerFor(42), false);
   panel.show("screen_recording", "drag");
   assert.equal(panel.isAppPickerFor(42), false);
+  assert.equal(visible, true);
+  panel.hideForSender(42);
+  assert.equal(visible, false);
   assert.deepEqual(states, ["app-picker", "drag"]);
 });
 
@@ -147,6 +153,7 @@ test("选择器浮窗等待 Helper 准备后提供复制按钮，切换到录屏
       },
       startDrag: () => window.calls.push("drag"),
       notifyDragEnded: () => window.calls.push("end"),
+      dismiss: () => window.calls.push("dismiss"),
       onState: (callback) => (window.showPermission = callback),
     };
   });
@@ -178,6 +185,7 @@ test("选择器浮窗等待 Helper 准备后提供复制按钮，切换到录屏
   await page.getByRole("button", { name: "Try copying again" }).waitFor();
   await copyButton.click();
   await page.getByRole("button", { name: "Path copied" }).waitFor();
+  await page.getByRole("button", { name: "Hide guide" }).click();
 
   await page.evaluate(() =>
     window.showPermission({
@@ -191,5 +199,13 @@ test("选择器浮窗等待 Helper 准备后提供复制按钮，切换到录屏
   assert.equal(await tile.getAttribute("draggable"), "true");
   await tile.dispatchEvent("dragstart");
   await tile.dispatchEvent("dragend");
-  assert.deepEqual(await page.evaluate(() => window.calls), ["copy", "copy", "drag", "end"]);
+  await page.getByRole("button", { name: "收起引导" }).click();
+  assert.deepEqual(await page.evaluate(() => window.calls), [
+    "copy",
+    "copy",
+    "dismiss",
+    "drag",
+    "end",
+    "dismiss",
+  ]);
 });

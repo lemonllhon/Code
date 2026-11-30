@@ -12,3 +12,11 @@ xa11y 0.15.0 的 macOS provider 在枚举应用之前同时检查辅助功能和
 打包时为独立 Helper 携带锁定版本 koffi 的目标架构模块，连同运行代码一起参与资源清单与嵌套签名。升级由现有 Helper 安装器负责。验收覆盖分项授权、授权后功能检查异常、预检不可用、新进程预检跳过截图，以及 Intel 和 Apple Silicon 包的资源闭包。
 
 普通 `permission_status` 不抓屏。只有已通过现有 capability 与 generation 校验的 Host 可以通过 `probeScreenCapture: true` 显式请求截图检查；该接口只返回检查结果。辅助功能的应用枚举仅在所依赖的两项 macOS 授权都已确认时执行。主动请求授权模式保留原有显式访问行为。
+
+正式桌面版通过 Launch Services 启动已验签、已安装的独立 Helper。常驻控制和单次预检均归属这份 .app。仅更新桌面时复用同版本组件。Local Host 拥有启动与停止，Helper 拥有两项原生授权读数。系统返回后的功能验证复用同一个常驻进程。新进程只读录屏预检可以发现撤销；单独的新进程授权不能把仍不能录屏的常驻 Helper 显示为可用。
+
+```text
+Local Host 开启单次私有套接字 → Launch Services 启动已验证的 Helper → 返回真实 PID
+Helper 核对内核提供的 Host 身份 → Host 核对连接 PID 与启动结果 → 交换一次性 challenge 与凭据
+Helper 建立 broker → Host 核对健康响应的 PID 和 bundle ID → 才允许实际控制
+```

@@ -143,7 +143,7 @@ test("disabled PiP omits its socket from launch arguments and transport handles"
   await host.stop();
 });
 
-test("macOS product launcher spawns the verified executable and answers its IPC challenge", async (t) => {
+test("macOS development launcher spawns the verified executable and answers its IPC challenge", async (t) => {
   const root = await createTemporaryDirectory(t);
   const socketPath = join(root, "broker.sock");
   const child = new EventEmitter();
@@ -180,7 +180,7 @@ test("macOS product launcher spawns the verified executable and answers its IPC 
       appPath: "/Applications/CUA.app",
       executablePath: "/Applications/CUA.app/Contents/MacOS/CUA",
       displayName: "CUA",
-      bundleId: HELPER_BUNDLE_ID,
+      bundleId: DEV_CUA_HELPER_BUNDLE_ID,
     }),
     spawnProcess: (executable, args, options) => {
       spawnCall = { executable, args, options };
@@ -196,7 +196,7 @@ test("macOS product launcher spawns the verified executable and answers its IPC 
     },
     healthProbe: async () => {
       assert.equal(disconnected, false);
-      return { bundleId: HELPER_BUNDLE_ID, pid: child.pid };
+      return { bundleId: DEV_CUA_HELPER_BUNDLE_ID, pid: child.pid };
     },
     callBrokerMethod: async () => ({ stopped: true }),
     waitForProcessExit: async () => true,
@@ -219,7 +219,7 @@ test("macOS product launcher spawns the verified executable and answers its IPC 
   await host.stop();
 });
 
-test("macOS bootstrap failure retires its child and classifies native startup errors safely", async (t) => {
+test("macOS development bootstrap failure retires its child and classifies native startup errors safely", async (t) => {
   const root = await createTemporaryDirectory(t);
   for (const nativeExit of [false, true]) {
     const child = new EventEmitter();
@@ -243,7 +243,7 @@ test("macOS bootstrap failure retires its child and classifies native startup er
       helperInstaller: { ensureInstalled: async () => "/Applications/CUA.app" },
       resolveIdentity: async () => ({
         executablePath: "/Applications/CUA.app/Contents/MacOS/CUA",
-        bundleId: HELPER_BUNDLE_ID,
+        bundleId: DEV_CUA_HELPER_BUNDLE_ID,
       }),
       spawnProcess: () => {
         queueMicrotask(() => {

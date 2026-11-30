@@ -41,7 +41,7 @@ test("passive settings read records resident and fresh grants without capturing 
   assert.ok("accessibility" in result);
   assert.equal(result.accessibility, "granted");
   assert.equal(result.accessibilityProbeOk, false);
-  assert.equal(result.screenRecording, "granted");
+  assert.equal(result.screenRecording, "unknown");
   assert.equal(captures(), 0);
   assert.deepEqual(events[0]?.at(-1), {
     generation: 4,
@@ -49,9 +49,19 @@ test("passive settings read records resident and fresh grants without capturing 
     accessibilityProbeOk: false,
     residentScreenRecording: "denied",
     freshScreenRecording: "granted",
-    screenRecording: "granted",
+    screenRecording: "unknown",
     screenCaptureProbeOk: null,
   });
+});
+
+test("a grant seen only by a fresh process cannot authorize a resident screenshot", async () => {
+  const { host, logger, captures } = fixture();
+  const result = await readMacCuaPermissionStatus(host, () => true, logger, {
+    probeScreenCapture: true,
+  });
+  assert.ok("screenRecording" in result);
+  assert.equal(result.screenRecording, "unknown");
+  assert.equal(captures(), 0);
 });
 
 test("failed preflight preserves the resident result and records an unavailable sample", async () => {

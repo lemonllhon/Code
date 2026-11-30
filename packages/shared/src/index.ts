@@ -256,6 +256,7 @@ export type {
 } from "./platform.js";
 export {
   CUA_PERMISSION_PANEL_COPY_PATH_CHANNEL,
+  CUA_PERMISSION_PANEL_DISMISS_CHANNEL,
   CUA_PERMISSION_PANEL_STATE_CHANNEL,
   type CuaAccessibilitySettingsResult,
   type CuaPermissionKind,
