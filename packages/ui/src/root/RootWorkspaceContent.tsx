@@ -213,6 +213,7 @@ export function RootWorkspaceContent({
             captionWorkspacePath={activeWorkspacePath}
             onBack={activeWorkspacePath ? handleBackFromSettings : undefined}
             onCreateTask={handleCreateTask}
+            onCreateProject={allowOpenWorkspace ? handleCreateLocalProject : undefined}
             onOpenWorkspace={handleOpenWorkspace}
             allowOpenWorkspace={allowOpenWorkspace}
             onLogin={onLogin}

@@ -1086,7 +1086,6 @@ function RootInner({
     captionWorkspacePath: activeWorkspacePath,
     onBack: activeWorkspacePath ? handleBackFromSettings : undefined,
     onCreateTask: handleCreateTask,
-    onOpenWorkspace: handleOpenWorkspace,
     allowOpenWorkspace,
     onLogin: !user ? handleOpenLoginEntry : undefined,
     onLogout: user ? handleLogout : undefined,
@@ -1151,7 +1150,6 @@ function RootInner({
   const webStartupFallbackNode = webStartupFallbackVisible ? (
     <RootStartupLoading label={intl.formatMessage({ id: "common.loading" })} />
   ) : null;
-
   const createMixedProject: typeof handleCreateLocalProject = async (request) => {
     await handleCreateLocalProject(request);
     if (!request.workspaceIdentity) return;
@@ -1180,11 +1178,13 @@ function RootInner({
       throw error;
     }
   };
+  const onCreateProject = allowOpenWorkspace && supportsSettings ? createMixedProject : undefined;
   return (
     <RemoteProjectDevicesProvider
       value={{
         model: remoteDevices,
         suspended: isSettingsTabActive || remoteConnectionDialogOpen,
+        suspendedWithinSettings: remoteConnectionDialogOpen,
         manage: () => {
           // 设置页已有返回工作区入口；单独保存来源 tab 会让悬浮返回按钮残留到其它设置项。
           setPendingSettingsSection("remoteDevices");
@@ -1214,7 +1214,7 @@ function RootInner({
                 variant="panel"
                 className="h-full"
               >
-                <SettingsPage {...settingsLayerProps} />
+                <SettingsPage {...settingsLayerProps} onCreateProject={onCreateProject} />
               </ScopedErrorBoundary>
             ) : (
               webStartupFallbackNode

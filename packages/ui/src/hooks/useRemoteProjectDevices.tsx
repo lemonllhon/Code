@@ -4,6 +4,7 @@ import type { RemoteDeviceManagement } from "./useRemoteDeviceManagement.js";
 const Context = createContext<{
   model: RemoteDeviceManagement;
   suspended: boolean;
+  suspendedWithinSettings?: boolean;
   manage(): void;
 } | null>(null);
 export function RemoteProjectDevicesProvider({

@@ -1,35 +1,38 @@
 /* eslint-disable max-lines -- 设置导航意图集中管理 sessionStorage、事件桥接和解析校验，拆分会让一次性意图消费顺序更难保证。 */
 import { logger } from "@/logger.js";
 
-export type SettingsSectionId =
-  | "gitManagement"
-  | "tokenUsageStatusBar"
-  | "proxy"
-  | "general"
-  | "configuration"
-  | "prompts"
-  | "appearance"
-  | "migration"
-  | "browser"
-  | "modelProvider"
-  | "memory"
-  | "worktrees"
-  | "environments"
-  | "plugin"
-  | "mcp"
-  | "skill"
-  | "plugins"
-  | "usage"
-  | "subagents"
-  | "commands"
-  | "hooks"
-  | "workspaceFileSearch"
-  | "computerUse"
-  | "remoteControl"
-  | "remoteDevices"
-  | "automations"
-  | "shortcuts"
-  | "gitBackup";
+const SETTINGS_SECTION_IDS = [
+  "gitManagement",
+  "tokenUsageStatusBar",
+  "proxy",
+  "general",
+  "configuration",
+  "prompts",
+  "appearance",
+  "migration",
+  "browser",
+  "modelProvider",
+  "memory",
+  "projectManagement",
+  "worktrees",
+  "environments",
+  "plugin",
+  "mcp",
+  "skill",
+  "plugins",
+  "usage",
+  "subagents",
+  "commands",
+  "hooks",
+  "workspaceFileSearch",
+  "computerUse",
+  "remoteControl",
+  "remoteDevices",
+  "automations",
+  "shortcuts",
+  "gitBackup",
+] as const;
+export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
 
 type SettingsUsageTabTarget = "app" | "oauth";
 type SettingsPluginTabTarget = "plugins" | "mcps" | "skills" | "commands";
@@ -68,36 +71,7 @@ export interface SettingsModelProviderTarget {
 }
 
 function isSettingsSectionId(value: string): value is SettingsSectionId {
-  return (
-    value === "gitManagement" ||
-    value === "general" ||
-    value === "tokenUsageStatusBar" ||
-    value === "configuration" ||
-    value === "prompts" ||
-    value === "proxy" ||
-    value === "appearance" ||
-    value === "migration" ||
-    value === "browser" ||
-    value === "modelProvider" ||
-    value === "memory" ||
-    value === "worktrees" ||
-    value === "environments" ||
-    value === "plugin" ||
-    value === "mcp" ||
-    value === "skill" ||
-    value === "plugins" ||
-    value === "usage" ||
-    value === "subagents" ||
-    value === "commands" ||
-    value === "hooks" ||
-    value === "workspaceFileSearch" ||
-    value === "computerUse" ||
-    value === "remoteControl" ||
-    value === "remoteDevices" ||
-    value === "automations" ||
-    value === "shortcuts" ||
-    value === "gitBackup"
-  );
+  return SETTINGS_SECTION_IDS.some((section) => section === value);
 }
 
 export function isSettingsSectionEnabled(section: SettingsSectionId): boolean {

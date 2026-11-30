@@ -63,6 +63,7 @@ import { WorktreeSettingsSection } from "@/settings/WorktreeSettingsSection.js";
 import { SessionConfigurationSection } from "@/settings/SessionConfigurationSection.js";
 import { PromptManagementSection } from "@/settings/PromptManagementSection.js";
 import { SETTINGS_FRAME_CONTENT_CLASSNAME } from "@/settings/SettingsPageParts.js";
+import { ProjectManagementSection } from "@/settings/ProjectManagementSection.js";
 import { RemoteDevicesSection } from "@/settings/RemoteDevicesSection.js";
 import type { RemoteDeviceManagement } from "@/hooks/useRemoteDeviceManagement.js";
 import {
@@ -178,6 +179,7 @@ export function SettingsPage({
   captionWorkspacePath,
   onBack,
   onCreateTask,
+  onCreateProject,
   onLogin,
   onLogout,
   user,
@@ -190,6 +192,7 @@ export function SettingsPage({
   captionWorkspacePath?: string | null;
   onBack?: () => void;
   onCreateTask?: (request?: CreateTaskRequest) => void;
+  onCreateProject?: import("@/app-shell/types.js").AppProps["onCreateLocalProject"];
   onOpenWorkspace?: () => void;
   allowOpenWorkspace?: boolean;
   onLogin?: () => void;
@@ -1509,6 +1512,8 @@ export function SettingsPage({
                               }
                             />
                           </ServiceProvider>
+                        ) : activeSection === "projectManagement" ? (
+                          <ProjectManagementSection onCreateProject={onCreateProject} />
                         ) : activeSection === "worktrees" || activeSection === "environments" ? (
                           <WorktreeSettingsSection
                             section={activeSection}

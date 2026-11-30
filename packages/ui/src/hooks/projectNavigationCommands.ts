@@ -7,6 +7,7 @@ export async function submitProjectNavigation(
   owner: Pick<ISettingService, "get" | "mutateProject">,
   target: WorkspaceProjectMenuTab,
   action: "archive" | "restore" | "hide" | "show",
+  requireRegisteredTarget = false,
 ) {
   const workspaceIdentity =
     target.workspaceIdentity?.trim() ||
@@ -20,6 +21,13 @@ export async function submitProjectNavigation(
     workspaceIdentity,
     target.localProjectId,
   );
+  // 批量管理使用确认时的项目 ID，过期行不能按同路径重建项目。
+  if (requireRegisteredTarget) {
+    if (target.localProjectId && !previous) throw new Error("Project no longer exists");
+    if (action === "archive" && previous?.archivedAt) return;
+    if (action === "restore" && previous && !previous.archivedAt) return;
+    if (action === "hide" && previous?.sidebarHiddenAt) return;
+  }
   if (action === "show" && !previous?.sidebarHiddenAt) return;
   if (action === "restore" && !previous) throw new Error("Project no longer exists");
   const project = previous ?? {

@@ -23,6 +23,7 @@ import {
   Smartphone,
   Server,
   GitBranch,
+  FolderKanban,
   Boxes,
 } from "lucide-react";
 import { isSettingsSectionEnabled, type SettingsSectionId } from "@/lib/settingsNavigation.js";
@@ -75,6 +76,12 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     id: "gitManagement",
     icon: GitBranch,
     titleId: "settings.gitManagement.title",
+    groupId: "coding",
+  },
+  {
+    id: "projectManagement",
+    icon: FolderKanban,
+    titleId: "settings.projectManagement.title",
     groupId: "coding",
   },
   { id: "worktrees", icon: GitBranch, titleId: "settings.worktrees.title", groupId: "coding" },

@@ -54,6 +54,7 @@ export interface WorkspaceSettingsLayerProps {
   captionWorkspacePath?: string | null;
   onBack?: () => void;
   onCreateTask?: (request?: CreateTaskRequest) => void;
+  onCreateProject?: import("@/app-shell/types.js").AppProps["onCreateLocalProject"];
   onOpenWorkspace?: () => void;
   allowOpenWorkspace?: RootProps["allowOpenWorkspace"];
   onLogin?: () => void;

@@ -7,10 +7,7 @@ import { projectMemberIsInOrigin } from "@lcode/shared";
 import { useRef, useState } from "react";
 import { Folder, LoaderCircle } from "lucide-react";
 import { isSameLocalProjectPath, LOCAL_PROJECT_SOURCE_FOLDER_MAX_COUNT } from "@lcode/shared";
-import {
-  useSidebarOrganization,
-  type SidebarProjectEditorTarget,
-} from "@/hooks/useSidebarOrganization.js";
+import type { SidebarProjectEditorTarget as ProjectTarget } from "@/hooks/useSidebarOrganization.js";
 import { useProjectEditor } from "@/hooks/useProjectEditor.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { Button } from "@/components/ui/button.js";
@@ -36,13 +33,19 @@ import {
 import { useSidebarText } from "./sidebarText.js";
 import { GitRepositoryWizard } from "@/git-workspace/GitRepositoryWizard.js";
 
-export function SidebarProjectEditor({ target }: { target: SidebarProjectEditorTarget }) {
-  const organization = useSidebarOrganization()!;
+export function SidebarProjectEditor({
+  target,
+  onEditProject,
+}: {
+  target: ProjectTarget;
+  onEditProject: (next: ProjectTarget | null, expected?: ProjectTarget) => void;
+}) {
   const platform = usePlatform();
   const text = useProjectEditorText();
   const roleText = useProjectRoleText();
   const sidebar = useSidebarText();
-  const editor = useProjectEditor(target, () => organization.editProject(null, target));
+  const close = () => onEditProject(null, target);
+  const editor = useProjectEditor(target, close);
   const { draft, setDraft } = editor;
   const [browsing, setBrowsing] = useState(false);
   const [browserPath, setBrowserPath] = useState("");
@@ -67,10 +70,6 @@ export function SidebarProjectEditor({ target }: { target: SidebarProjectEditorT
     onError: editor.reportFolderError,
   });
   const busy = editor.saving || editor.checking || selecting || drop.checking;
-  const close = () => {
-    // 中文依据：取消明确表示丢弃草稿，不再增加确认层；已发送命令的迟到回执仍由原 owner 处理。
-    organization.editProject(null);
-  };
   const setMembers = editor.setMembers;
   const members = editor.orderedMembers;
   const availableFolders = projectImportCandidates(
@@ -361,7 +360,7 @@ export function SidebarProjectEditor({ target }: { target: SidebarProjectEditorT
                           variant="outline"
                           size="sm"
                           onClick={() =>
-                            organization.editProject({
+                            onEditProject({
                               ...target,
                               localProjectId: editor.latest!.id,
                               label: editor.latest!.name,

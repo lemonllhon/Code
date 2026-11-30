@@ -501,7 +501,17 @@ nodes:
     kind: capability
     label: Unified sidebar sections, projects, worktrees and task placement
     aliases:
-      [整理侧边栏, 混合分区, 侧栏右键菜单, 侧栏拖放, 侧栏撤销, 侧边栏专注, 显示内容, 归档项目删除]
+      [
+        整理侧边栏,
+        混合分区,
+        侧栏右键菜单,
+        侧栏拖放,
+        侧栏撤销,
+        侧边栏专注,
+        显示内容,
+        归档项目删除,
+        设置项目管理,
+      ]
     codeSeeds:
       - file: packages/shared/src/sidebarOrganization.ts
         symbol: sidebarOrganizationRequestSchema
@@ -521,6 +531,8 @@ nodes:
         symbol: SidebarSourceReadError
       - file: packages/ui/src/WorkspaceSidebar/SidebarArchivePanel.tsx
         symbol: SidebarArchivePanel
+      - file: packages/ui/src/settings/project-management/ProjectManagementPanel.tsx
+        symbol: ProjectManagementPanel
       - file: packages/ui/src/hooks/useProjectDeletion.ts
         symbol: useProjectDeletion
       - file: packages/ui/src/WorkspaceSidebar/SidebarOrganizeMenu.tsx
@@ -533,6 +545,7 @@ nodes:
       - "The profile organization service owns placement, with revision CAS, operation deduplication and atomic file commits. Renderer state is a revision-checked mirror."
       - "Sections contain stable references; moving, splitting or dissolving them never changes execution directories, task owners or Git bindings."
       - "Archived combinations delete only their own sessions and project definition. An existing combination protects its shared base folder from whole-workspace deletion."
+      - "Project management in settings submits confirmed archive and restore targets through the existing project registry. Unavailable or ambiguous session facts remain unknown."
       - "Disconnected sources retain organization actions while business actions require their original source capabilities; missing reads never imply deletion."
       - "Pinned and archived task projections preserve explicit placement. Legacy groups import once per source without a second organization write path."
       - "Historical disconnected projects are not read failures. Actual read errors and scoped retry belong to their project or worktree rows; archive navigation opens a separate UI panel without changing the active chat."

@@ -389,6 +389,7 @@ export function UnifiedSidebarTree(props: UnifiedSidebarTreeProps) {
             organization.projectEditor.localProjectId,
           ])}
           target={organization.projectEditor}
+          onEditProject={organization.editProject}
         />
       ) : null}
       {organization.scopeTarget ? (

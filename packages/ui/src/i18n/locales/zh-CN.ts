@@ -7875,6 +7875,7 @@ const zhCN: Record<string, string> = {
   "worktree.forkSource": "复制会话“{title}”的历史",
   "worktree.forkSourceUnavailable": "原始会话不在当前列表中，请在具体会话上右键派生。",
   "settings.sidebar.group.coding": "编码",
+  "settings.projectManagement.title": "项目管理",
   "settings.worktrees.title": "工作树管理",
   "settings.environments.title": "环境",
   "settings.worktrees.general": "常规",

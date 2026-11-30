@@ -4,6 +4,21 @@ import zhCN from "@/i18n/locales/zh-CN.js";
 import enUS from "@/i18n/locales/en-US.js";
 import { createSettingsPageConfig } from "./settingsPageConfig.js";
 
+test("项目管理在桌面和 Web 的编码分组中共用同一个导航入口", () => {
+  for (const isDesktop of [false, true]) {
+    const config = createSettingsPageConfig({ isDesktop });
+    const coding = config.settingsSectionGroups.find((group) => group.id === "coding");
+    const entry = coding?.sections.find((section) => section.id === "projectManagement");
+    assert.equal(entry?.titleId, "settings.projectManagement.title");
+    assert.equal(
+      config.settingsSections.filter((section) => section.id === "projectManagement").length,
+      1,
+    );
+    assert.equal(zhCN[entry!.titleId], "项目管理");
+    assert.equal(enUS[entry!.titleId], "Project management");
+  }
+});
+
 test("各组按当前语言名称从短到长排列，等长保留注册顺序且不改变注册配置", () => {
   const original = createSettingsPageConfig({ isDesktop: true });
   for (const messages of [zhCN, enUS]) {

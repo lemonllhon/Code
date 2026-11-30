@@ -8,14 +8,19 @@ import { TabStoreProvider, useTabStore, useTabStoreApi } from "@/store/TabStoreP
 import { StoreProvider, useLCodeStore } from "@/store/StoreProvider.js";
 import { LCodeIntlProvider } from "@/i18n/IntlProvider.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { services, origin } from "./sidebar-file-tree-service.js";
+import { services as defaultServices, origin } from "./sidebar-file-tree-service.js";
+import { createSettingsProjectManagementFixture } from "./settings-project-management.js";
 import { platform } from "./git-backup-platform.js";
+import { ConfirmDialogHost } from "@/ConfirmDialog.js";
 import "@/styles.css";
 
 const params = new URLSearchParams(location.search);
+const projectManagement = params.has("projectManagement");
+const services = projectManagement ? createSettingsProjectManagementFixture() : defaultServices;
 const locale = params.get("lang") === "en" ? "en-US" : "zh-CN";
 localStorage.setItem("lcode-theme", params.get("theme") ?? "zai-dark");
 const noop = () => {};
+const openCreateProject = projectManagement ? async () => {} : undefined;
 let workspaceMounts = 0;
 
 function WorkspaceDraft() {
@@ -69,6 +74,7 @@ function Fixture() {
         <div className="absolute inset-0 z-10">
           <LazySettingsPage
             isDesktop={false}
+            onCreateProject={openCreateProject}
             onBack={() => {
               const state = tabStore.getState();
               if (state.activeTabId) state.closeTab(state.activeTabId);
@@ -88,6 +94,7 @@ createRoot(document.getElementById("root")!).render(
           <LCodeIntlProvider initialLocale={locale}>
             <TooltipProvider>
               <Fixture />
+              {projectManagement && <ConfirmDialogHost />}
             </TooltipProvider>
           </LCodeIntlProvider>
         </TabStoreProvider>

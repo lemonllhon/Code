@@ -319,8 +319,10 @@ nul
 !/packages/web/test/sidebar-file-tree.test.mjs
 !/packages/web/test/sidebar-hover-hints.test.mjs
 !/packages/web/test/settings-entry.test.mjs
+!/packages/web/test/settings-project-management.test.mjs
 !/packages/web/test/fixtures/settings-entry.html
 !/packages/web/test/fixtures/settings-entry.tsx
+!/packages/web/test/fixtures/settings-project-management.ts
 !/packages/web/test/fixtures/sidebar-file-tree.html
 !/packages/web/test/fixtures/sidebar-file-tree.tsx
 !/packages/web/test/fixtures/sidebar-file-tree-service.ts

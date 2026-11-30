@@ -9,8 +9,17 @@ export function useProjectNavigationActions() {
   const services = useBaseWorkspaceServices();
   const { mutateProject } = useSettings(services);
   return useCallback(
-    (target: WorkspaceProjectMenuTab, action: "archive" | "restore" | "hide" | "show") =>
-      submitProjectNavigation({ get: services.settingService.get, mutateProject }, target, action),
+    (
+      target: WorkspaceProjectMenuTab,
+      action: "archive" | "restore" | "hide" | "show",
+      requireRegisteredTarget?: boolean,
+    ) =>
+      submitProjectNavigation(
+        { get: services.settingService.get, mutateProject },
+        target,
+        action,
+        requireRegisteredTarget,
+      ),
     [services.settingService, mutateProject],
   );
 }

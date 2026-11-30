@@ -8282,6 +8282,7 @@ const enUS: Record<string, string> = {
   "worktree.forkSourceUnavailable":
     "The original conversation is not in this list. Fork from a specific conversation instead.",
   "settings.sidebar.group.coding": "Coding",
+  "settings.projectManagement.title": "Project management",
   "settings.worktrees.title": "Worktree management",
   "settings.environments.title": "Environments",
   "settings.worktrees.general": "General",

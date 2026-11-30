@@ -14,6 +14,7 @@ export function WorkspaceSettingsLayer({
   captionWorkspacePath,
   onBack,
   onCreateTask,
+  onCreateProject,
   onOpenWorkspace,
   allowOpenWorkspace,
   onLogin,
@@ -40,6 +41,7 @@ export function WorkspaceSettingsLayer({
             captionWorkspacePath={captionWorkspacePath}
             onBack={onBack}
             onCreateTask={onCreateTask}
+            onCreateProject={onCreateProject}
             onOpenWorkspace={onOpenWorkspace}
             allowOpenWorkspace={allowOpenWorkspace}
             onLogin={onLogin}
@@ -57,6 +59,7 @@ export function WorkspaceSettingsLayer({
           captionWorkspacePath={captionWorkspacePath}
           onBack={onBack}
           onCreateTask={onCreateTask}
+          onCreateProject={onCreateProject}
           onOpenWorkspace={onOpenWorkspace}
           allowOpenWorkspace={allowOpenWorkspace}
           onLogin={onLogin}
