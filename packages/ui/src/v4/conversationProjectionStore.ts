@@ -21,6 +21,32 @@ import { logger } from "@/logger.js";
 import type { ConversationTurnNavigatorHydrationResult } from "@/v4/conversationTurnNavigatorHelpers.js";
 import type { ConversationTransport } from "@/v4/transport.js";
 import { uiMemoryDiagnosticsRegistry } from "@/lib/memoryDiagnostics.js";
+import {
+  computeRemainingOptimisticCommands,
+  hasAcceptedInputProjection,
+  isRuntimeRecycleError,
+  logSubagentProjectionTransition,
+  monotonicNow,
+  roundedDuration,
+} from "@/v4/conversationProjectionHelpers.js";
+import {
+  ACTIVE_WINDOW_TRIM_HIGH_WATER_ROWS,
+  ACTIVE_WINDOW_TRIM_TARGET_ROWS,
+  KEEP_WARM_WINDOW_MAX_ROWS,
+  KEEP_WARM_WINDOW_TARGET_ROWS,
+  LEADING_TURN_COMPLETE_MAX_PAGES,
+  hasOlderRows,
+  mergeLeadingTurnCompletionRows,
+  mergeOlderRows,
+  shouldAutoLoadIncompleteLeadingTurn,
+  shouldInvalidateFileChangesScope,
+  shouldInvalidatePlanDirectory,
+  shouldInvalidateTurnNavigatorDirectory,
+  trimSnapshotWindowOnAppend,
+  trimWindowHeadToBudget,
+} from "@/v4/conversationWindowBudget.js";
+
+export { hasOlderRows, shouldAutoLoadIncompleteLeadingTurn };
 
 /**
  * runtime 换代打断 subscribe 后的退避节奏。
@@ -46,45 +72,6 @@ const ACCEPTED_INPUT_COMMAND_TYPES = new Set(["sendText"]);
 /** 退避耗尽时展示给用户的 lastError（无底层 error 对象可引用的换代路径）。 */
 const RUNTIME_RECYCLED_ERROR = "LCode agent runtime 已被回收，重连未成功";
 const INCOMPLETE_PROJECTION = "fault.history.incompleteProjection";
-
-function monotonicNow(): number {
-  return typeof performance !== "undefined" ? performance.now() : Date.now();
-}
-
-function roundedDuration(startedAt: number, endedAt: number): number {
-  return Math.max(0, Math.round(endedAt - startedAt));
-}
-
-/**
- * 是否为 runtime 换代/回收导致的瞬态 subscribe 失败。
- *
- * 三种文案都来自同一次回收：transport 关闭时 LCodeProtocolClient.rejectAll 打断在途请求
- * （transport closed），复用已回收 client 时 assertNotDisposed 早退（client disposed），
- * 以及 runtime 尚未重新拉起时的 fail-fast（runtime is not running）。
- */
-function isRuntimeRecycleError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return (
-    // 冷订阅可能亲自拉起新 runtime；restart 令在途 ACK 失效后仍须有界重订，不能停在 error。
-    message.includes("fault.subscription.runtimeRestarted") ||
-    message.includes("LCode agent transport closed") ||
-    message.includes("LCode Protocol client disposed") ||
-    message.includes("LCode Protocol client is disposed") ||
-    message.includes("LCode Agent runtime is not running")
-  );
-}
-
-function hasAcceptedInputProjection(
-  snapshot: ConversationSnapshot | null,
-  commandId: string,
-): boolean {
-  if (!snapshot) return false;
-  if (snapshot.queue.items.some((item) => item.sourceCommandId === commandId)) return true;
-  return snapshot.rows.window.some(
-    (row) =>
-      row.kind === "userInput" && row.origin === "realUser" && row.sourceCommandId === commandId,
-  );
-}
 
 export type ConversationStoreStatus =
   // subscribe 在途（首连或断档重订阅）。
@@ -132,6 +119,8 @@ export interface ConversationStoreState {
    * 或 row.removed 截断分支）与 snapshot 整体替换时递增此 revision，使终态缓存失效。
    */
   turnNavigatorDirectoryRevision: number;
+  /** 文件改动范围的失效代际；仅响应快照替换、分支裁剪和 turnHeader.fileChanges 变更，不受分页/裁剪影响。 */
+  fileChangesRevision: number;
 }
 
 export interface SessionOpenRendererTiming {
@@ -154,117 +143,8 @@ const INITIAL_STATE: ConversationStoreState = {
   planDirectoryRevision: 0,
   plansLoading: false,
   turnNavigatorDirectoryRevision: 0,
+  fileChangesRevision: 0,
 };
-
-const TERMINAL_PLAN_STATUSES: ReadonlySet<ToolCallRow["status"]> = new Set([
-  "success",
-  "error",
-  "cancelled",
-]);
-
-function shouldInvalidatePlanDirectory(frame: ConversationTopicFrame): boolean {
-  if (frame.payload.kind === "snapshot") return true;
-  return frame.payload.deltas.some((delta) => {
-    if (delta.op === "row.removed") return true;
-    if (delta.op !== "row.appended" && delta.op !== "row.upserted") return false;
-    const row = delta.row;
-    return (
-      row.kind === "toolCall" &&
-      row.toolName === "ExitPlanMode" &&
-      TERMINAL_PLAN_STATUSES.has(row.status)
-    );
-  });
-}
-
-/**
- * 问题导航目录是否需要失效。
- * not-enough-queries 终态曾只以 logEpoch 判定，导致同一 epoch
- * 内追加 real-user query 后永久命中缓存。判定条件：
- * - snapshot 整体替换 → true（全新状态，终态作废）；
- * - row.removed → true（rewind/分支裁剪改变可导航 query 集合）；
- * - row.appended/row.upserted 命中 realUser userInput → true（新增/变更用户问题）；
- * - 其余 delta（assistant text、tool、reasoning 流式）→ false，不触发重探测。
- */
-function shouldInvalidateTurnNavigatorDirectory(frame: ConversationTopicFrame): boolean {
-  if (frame.payload.kind === "snapshot") return true;
-  return frame.payload.deltas.some((delta) => {
-    if (delta.op === "row.removed") return true;
-    if (delta.op !== "row.appended" && delta.op !== "row.upserted") return false;
-    const row = delta.row;
-    return row.kind === "userInput" && row.origin === "realUser";
-  });
-}
-
-function logSubagentProjectionTransition(
-  topic: string,
-  previous: ConversationSnapshot | null,
-  next: ConversationSnapshot,
-  delivery: "snapshot" | "deltas",
-): void {
-  const previousIds = previous?.subagents?.running.map((item) => item.childSessionId) ?? [];
-  const nextIds = next.subagents?.running.map((item) => item.childSessionId) ?? [];
-  if (
-    previousIds.length === nextIds.length &&
-    previousIds.every((childSessionId, index) => childSessionId === nextIds[index])
-  ) {
-    return;
-  }
-  // 交互 bug 的根因位于订阅快照交接，不在 React DOM；仅在 Agent 运行集变化时
-  // 记录轻量身份与水位，使本地复现能区分合法终态和迟到快照覆盖。
-  logger.info("[v4-store] running subagent projection changed", {
-    delivery,
-    nextBackgroundWorkIds: next.backgroundWorks
-      .filter((work) => work.kind === "subagent" && work.status === "running")
-      .map((work) => work.childSessionId ?? work.workId),
-    nextIds,
-    nextSeq: next.seq,
-    previousIds,
-    previousSeq: previous?.seq ?? null,
-    topic,
-  });
-}
-
-/**
- * 还有更早历史可拉 ⇔ 窗口首行不是全序首行（firstRowId 判定）。
- * 纯函数供 store/组件共用；快照缺失/空窗口/未知 firstRowId 一律 false。
- */
-export function hasOlderRows(snapshot: ConversationSnapshot | null): boolean {
-  if (!snapshot) return false;
-  const first = snapshot.rows.window[0];
-  if (!first || snapshot.rows.firstRowId === null) return false;
-  return first.rowId > snapshot.rows.firstRowId;
-}
-
-/**
- * 冷快照尾窗是否从一个 turn 的中间截断。turnHeader 是完整 turn 的权威起点；首行允许是
- * lightBoundary，因此不能只判断首行 kind，必须检查首个 turn 在当前窗口里是否已有 header。
- */
-export function shouldAutoLoadIncompleteLeadingTurn(
-  snapshot: ConversationSnapshot | null,
-  loadingOlder: boolean,
-): boolean {
-  if (loadingOlder || !hasOlderRows(snapshot) || !snapshot) return false;
-  const leadingTurnId = snapshot.rows.window[0]?.turnId;
-  if (!leadingTurnId) return false;
-  return !snapshot.rows.window.some(
-    (row) => row.turnId === leadingTurnId && row.kind === "turnHeader",
-  );
-}
-
-/**
- * rows/range 结果并入本地窗口（合并规范）：按 rowId 键控、只收
- * 窗口首行之前的行、去重后前插；顺序键 = rowId 升序（全序保证）。
- * 返回 null 表示无可并入行（窗口无变化，调用方不换引用）。
- */
-function mergeOlderRows(
-  window: readonly ConversationRow[],
-  fetched: readonly ConversationRow[],
-): ConversationRow[] | null {
-  const firstRowId = window[0]?.rowId ?? Number.POSITIVE_INFINITY;
-  const older = fetched.filter((row) => row.rowId < firstRowId);
-  if (older.length === 0) return null;
-  return [...older, ...window];
-}
 
 /**
  * 外部 store（useSyncExternalStore 兼容：subscribe + getState 返回稳定引用）。
@@ -337,6 +217,9 @@ export class ConversationProjectionStore {
         { status: "hydrated" | "not-enough-queries" }
       > & { directoryRevision: number })
     | null = null;
+  private readonly historyRetentionConsumers = new Set<string>();
+  /** 仅针对每个 snapshot 初始尾窗执行一次单轮补齐，避免跨轮级联或手动分页后再触发。 */
+  private initialLeadingTurnAttemptedKey: string | null = null;
   private closed = false;
 
   constructor(
@@ -611,16 +494,50 @@ export class ConversationProjectionStore {
     this.hasViewDemand = hasView;
     // 根因：暖投影仍会收到旧运行时的 unavailable，自动重订阅会重新启动已经回收的 Agent。
     // 最后一份视图租约释放后保留已建立的订阅，推迟新的订阅直到视图重新打开。
-    if (!hasView && this.runtimeRecycleRetryTimer !== null) {
-      this.clearRuntimeRecycleRetry();
-      this.deferredConnect ??= { forceSnapshot: false };
+    if (!hasView) {
+      this.historyRetentionConsumers.clear();
+      if (this.runtimeRecycleRetryTimer !== null) {
+        this.clearRuntimeRecycleRetry();
+        this.deferredConnect ??= { forceSnapshot: false };
+      }
+      // 切走会话进入 keepWarm 时收缩头部历史行，避免多大会话暖缓存累计上万行。
+      if (this.state.optimisticCommands.length === 0 && !this.state.loadingOlder) {
+        this.trimWindowHead(KEEP_WARM_WINDOW_TARGET_ROWS, KEEP_WARM_WINDOW_MAX_ROWS);
+      }
+      return;
     }
-    if (hasView && this.deferredConnect) {
+    if (this.deferredConnect) {
       const options = this.deferredConnect;
       this.deferredConnect = null;
       this.runtimeRecycleRetryAttempt = 0;
       void this.connect(options);
     }
+  }
+
+  /** 消费者登记是否需保留历史窗口（离底阅读/查找/分享）；全部释放且超预算时自动回收头部。 */
+  setHistoryRetention(consumerId: string, retain: boolean): void {
+    if (this.closed) return;
+    if (retain) {
+      this.historyRetentionConsumers.add(consumerId);
+      return;
+    }
+    this.historyRetentionConsumers.delete(consumerId);
+    if (this.historyRetentionConsumers.size === 0 && !this.state.loadingOlder) {
+      this.trimWindowHead(ACTIVE_WINDOW_TRIM_TARGET_ROWS, ACTIVE_WINDOW_TRIM_HIGH_WATER_ROWS);
+    }
+  }
+
+  releaseHistoryRetention(consumerId: string): void {
+    this.setHistoryRetention(consumerId, false);
+  }
+
+  private trimWindowHead(targetRows: number, highWaterRows: number): void {
+    const current = this.state.snapshot;
+    if (!current) return;
+    const trimmed = trimWindowHeadToBudget(current.rows.window, targetRows, highWaterRows);
+    if (!trimmed) return;
+    this.turnNavigatorHydrationTerminal = null;
+    this.setState({ snapshot: { ...current, rows: { ...current.rows, window: trimmed } } });
   }
 
   private discardInitial(): void {
@@ -799,6 +716,7 @@ export class ConversationProjectionStore {
         "snapshot",
       );
       // 规则 1：整体替换，扔掉手里的一切换新的。
+      this.initialLeadingTurnAttemptedKey = null;
       this.setState({
         ...(this.advancesSnapshot(frame.payload.snapshot) ? healed : {}),
         snapshot: frame.payload.snapshot,
@@ -806,6 +724,7 @@ export class ConversationProjectionStore {
         planDirectoryRevision: this.state.planDirectoryRevision + 1,
         // snapshot 整体替换后 real-user query 集合可能已变，终态缓存必须失效。
         turnNavigatorDirectoryRevision: this.state.turnNavigatorDirectoryRevision + 1,
+        fileChangesRevision: this.state.fileChangesRevision + 1,
       });
       this.subscriptionHasAppliedBase = true;
       this.reconcileOptimistic(frame.payload.snapshot);
@@ -876,7 +795,17 @@ export class ConversationProjectionStore {
     }
     const applied = applyConversationDeltas(current, frame.payload.deltas);
     // seq 是快照对齐水位，delta 帧应用完推进到帧右端点。
-    const next = { ...applied, seq: frame.toSeq };
+    let next = { ...applied, seq: frame.toSeq };
+    if (!this.state.loadingOlder && this.historyRetentionConsumers.size === 0) {
+      const trimmed = trimSnapshotWindowOnAppend(next, frame.payload.deltas, {
+        hasViewDemand: this.hasViewDemand,
+        hasOptimisticCommands: this.state.optimisticCommands.length > 0,
+      });
+      if (trimmed) {
+        this.turnNavigatorHydrationTerminal = null;
+        next = trimmed;
+      }
+    }
     logSubagentProjectionTransition(this.topic, current, next, "deltas");
     const removedFromRowId = frame.payload.deltas.reduce<number | null>(
       (earliest, delta) =>
@@ -905,6 +834,9 @@ export class ConversationProjectionStore {
         ? {
             turnNavigatorDirectoryRevision: this.state.turnNavigatorDirectoryRevision + 1,
           }
+        : {}),
+      ...(shouldInvalidateFileChangesScope(frame)
+        ? { fileChangesRevision: this.state.fileChangesRevision + 1 }
         : {}),
     });
     this.subscriptionHasAppliedBase = true;
@@ -1127,6 +1059,79 @@ export class ConversationProjectionStore {
     // logEpoch/seq 裁决 resume 或 snapshot；真实 runtime restart 仍保持 full subscribe。
     if (reason === "transportReplaced") void this.connect();
     else void this.connect({ forceSnapshot: true });
+  }
+
+  /**
+   * 初始尾窗被截在某轮中部时，仅针对该单一 leading turn 有界补齐（最多 2 页 × 200 行），
+   * 并裁掉溢出到更早轮次的残缺前缀。每个 snapshot 最多执行一次，杜绝跨轮多米诺级联，
+   * 也不会在用户主动上滚 loadOlder 后再次触发。
+   */
+  async completeIncompleteLeadingTurn(): Promise<void> {
+    if (this.closed || this.state.loadingOlder) return;
+    const snapshot = this.state.snapshot;
+    if (!shouldAutoLoadIncompleteLeadingTurn(snapshot, false) || !snapshot) return;
+    const attemptKey = `${snapshot.logEpoch}:${this.state.subscriptionId ?? ""}`;
+    if (this.initialLeadingTurnAttemptedKey === attemptKey) return;
+    const sessionId = parseConversationTopic(this.topic);
+    const initialBeforeRowId = snapshot.rows.window[0]?.rowId;
+    const targetTurnId = snapshot.rows.window[0]?.turnId;
+    if (!sessionId || initialBeforeRowId === undefined || !targetTurnId) return;
+
+    this.initialLeadingTurnAttemptedKey = attemptKey;
+    const initialLogEpoch = snapshot.logEpoch;
+    let beforeRowId = initialBeforeRowId;
+    let workingWindow = snapshot.rows.window;
+    let changed = false;
+    this.setState({ loadingOlder: true });
+    try {
+      for (let page = 0; page < LEADING_TURN_COMPLETE_MAX_PAGES; page += 1) {
+        const result = await this.transport.rowsRange({
+          sessionId,
+          beforeRowId,
+          limit: PROTOCOL_V4_LIMITS.rowsRangeMaxLimit,
+        });
+        if (this.closed) return;
+        const current = this.state.snapshot;
+        if (
+          !current ||
+          result.atLogEpoch !== initialLogEpoch ||
+          current.logEpoch !== initialLogEpoch ||
+          current.rows.window[0]?.rowId !== initialBeforeRowId
+        )
+          return;
+        const merged = mergeLeadingTurnCompletionRows(workingWindow, result.rows, targetTurnId);
+        if (!merged) break;
+        workingWindow = merged.window;
+        changed = true;
+        if (merged.completed || !result.hasMore) break;
+        const nextBeforeRowId = workingWindow[0]?.rowId;
+        if (nextBeforeRowId === undefined || nextBeforeRowId >= beforeRowId) break;
+        beforeRowId = nextBeforeRowId;
+      }
+      if (!changed || this.closed) return;
+      const current = this.state.snapshot;
+      if (
+        !current ||
+        current.logEpoch !== initialLogEpoch ||
+        current.rows.window[0]?.rowId !== initialBeforeRowId
+      )
+        return;
+      const prefix = workingWindow.filter((row) => row.rowId < initialBeforeRowId);
+      if (prefix.length === 0) return;
+      this.setState({
+        loadingOlder: false,
+        snapshot: {
+          ...current,
+          rows: { ...current.rows, window: [...prefix, ...current.rows.window] },
+        },
+      });
+    } catch (error) {
+      logger.warn(
+        `[v4-store] completeIncompleteLeadingTurn ${this.topic} 失败: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      if (!this.closed && this.state.loadingOlder) this.setState({ loadingOlder: false });
+    }
   }
 
   /**
@@ -1446,23 +1451,10 @@ export class ConversationProjectionStore {
   // 服务端投影出现同 commandId（pendingCommands / userInput.sourceCommandId 锚点）即代表权威侧已接管展示，overlay 条目退场。
   private reconcileOptimistic(snapshot: ConversationSnapshot): void {
     if (this.state.optimisticCommands.length === 0) return;
-    const acknowledged = new Set<string>(
-      snapshot.pendingCommands.map((command) => command.commandId),
-    );
-    const inputProjectionIds = new Set<string>();
-    for (const item of snapshot.queue.items) {
-      inputProjectionIds.add(item.sourceCommandId);
-    }
-    for (const row of snapshot.rows.window) {
-      if (row.kind === "userInput" && row.sourceCommandId) {
-        acknowledged.add(row.sourceCommandId);
-        if (row.origin === "realUser") inputProjectionIds.add(row.sourceCommandId);
-      }
-    }
-    const remaining = this.state.optimisticCommands.filter((command) =>
-      ACCEPTED_INPUT_COMMAND_TYPES.has(command.type)
-        ? !inputProjectionIds.has(command.commandId)
-        : !acknowledged.has(command.commandId),
+    const remaining = computeRemainingOptimisticCommands(
+      this.state.optimisticCommands,
+      snapshot,
+      ACCEPTED_INPUT_COMMAND_TYPES,
     );
     if (remaining.length !== this.state.optimisticCommands.length) {
       this.setState({ optimisticCommands: remaining });
@@ -1512,6 +1504,8 @@ export class ConversationProjectionStore {
     // 已关闭 store 可能仍被异步退订/旧组件引用；原先只改 status 会保留整段大历史。
     // snapshot 是可恢复投影，立即释放，不影响 CLI 中的任务、队列和持久历史。
     this.turnNavigatorHydrationTerminal = null;
+    this.historyRetentionConsumers.clear();
+    this.initialLeadingTurnAttemptedKey = null;
     this.sessionOpenRendererTiming = {};
     this.setState({ ...INITIAL_STATE, status: "closed" });
     this.listeners.clear();

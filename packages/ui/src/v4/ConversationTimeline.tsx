@@ -52,6 +52,7 @@ import {
   buildConversationTurnRenderUnits,
   type ConversationTurnRenderUnit,
 } from "@/v4/conversationTurnRenderUnits.js";
+import { ConversationTurnRenderUnitCache } from "@/v4/conversationTurnRenderUnitCache.js";
 import {
   resolveConversationTurnNavigatorActiveQueryRowId,
   type ConversationTurnNavigatorQueryPosition,
@@ -73,6 +74,7 @@ import type {
 } from "@/v4/legacyChatViewTypes.js";
 import {
   anchorActionAfterContentChange,
+  canReleasePendingScrollMemoryRestore,
   historyPrefetchTriggerPx,
   initialFollowing,
   isAtBottom,
@@ -80,12 +82,14 @@ import {
   prependVirtualAnchorAdjustment,
   reconcileFollowingForContentAnchor,
   resolveFollowingAfterScroll,
+  resolvePendingScrollMemoryRestoreWait,
   shouldAdjustVirtualizerForItemSizeChange,
   shouldShowBackToBottom,
   shouldTriggerLoadOlder,
   timelineKeyboardScrollIntent,
   timelineTouchScrollIntent,
   timelineWheelScrollIntent,
+  type PendingScrollMemoryRestore,
   type PrependVirtualAnchor,
   type TimelineUserScrollIntent,
 } from "@/v4/timelineScrollAnchor.js";
@@ -104,7 +108,6 @@ const COMPOSER_MESSAGE_MASK_TRANSPARENT_HEIGHT_PX = 96;
 const USER_SCROLL_INTENT_TTL_MS = 1200;
 const LAYOUT_SCROLL_GUARD_MS = 250;
 const CONTENT_WIDTH_RESIZE_SETTLE_MS = 120;
-const SCROLL_MEMORY_RESTORE_TOLERANCE_PX = 1;
 
 function scheduleMicrotask(callback: () => void): void {
   // 部分 WebView/最小 DOM 运行时没有 window.queueMicrotask；调度能力应从
@@ -163,45 +166,6 @@ function ConversationBackToBottomButton({
 interface ConversationScrollMemoryScopeSnapshot {
   key: string;
   state: ChatSessionScrollMemoryState;
-}
-
-type PendingScrollMemoryRestoreWait = "rows" | "content";
-
-interface PendingScrollMemoryRestore extends ConversationScrollMemoryScopeSnapshot {
-  rowWindowKey: string;
-  waitFor: PendingScrollMemoryRestoreWait;
-}
-
-function resolvePendingScrollMemoryRestoreWait(
-  state: ChatSessionScrollMemoryState | null,
-  element: Pick<HTMLElement, "clientHeight" | "scrollHeight"> | null,
-  hasRows: boolean,
-): PendingScrollMemoryRestoreWait | null {
-  if (!state || state.wasPinnedToBottom !== false) return null;
-  if (!hasRows || !element) return "rows";
-
-  const restoredTop = resolveChatSessionScrollRestoreTop(state, element);
-  return restoredTop + SCROLL_MEMORY_RESTORE_TOLERANCE_PX < state.scrollTop ? "content" : null;
-}
-
-function canReleasePendingScrollMemoryRestore(
-  pendingRestore: PendingScrollMemoryRestore,
-  element: Pick<HTMLElement, "clientHeight" | "scrollHeight"> | null,
-  rowCount: number,
-  hasOlderRows: boolean,
-  rowWindowKey: string,
-): boolean {
-  if (!element) return false;
-  if (pendingRestore.waitFor === "rows" && rowCount === 0) return false;
-  const restoredTop = resolveChatSessionScrollRestoreTop(pendingRestore.state, element);
-  const targetIsRepresentable =
-    restoredTop + SCROLL_MEMORY_RESTORE_TOLERANCE_PX >= pendingRestore.state.scrollTop;
-  if (targetIsRepresentable || element.scrollHeight >= pendingRestore.state.scrollHeight) {
-    return true;
-  }
-  // 新 lease 的首帧 rows 可能仍是截断尾窗；只要还能拉取更早历史，就继续保留原始
-  // 恢复意图，避免把临时 clamp 后的 scrollTop 当成最终阅读锚点。
-  return rowCount > 0 && !hasOlderRows && pendingRestore.rowWindowKey !== rowWindowKey;
 }
 
 interface ConversationScrollMemoryScopeCaptureProps {
@@ -357,6 +321,8 @@ interface ConversationTimelineProps {
   };
   /** 分享选择流程存在时，左侧 rail 由分享面板或 reopen 按钮独占。 */
   hideTurnNavigator?: boolean;
+  /** 仅在跟随底部状态切换时通知宿主，用于窗口头部回收判定。 */
+  onFollowingChange?: (following: boolean) => void;
 }
 
 /**
@@ -404,6 +370,7 @@ function ConversationTimelineImpl({
   selectionActions,
   shareSelection,
   hideTurnNavigator = false,
+  onFollowingChange,
 }: ConversationTimelineProps) {
   const { intl } = useLCodeIntl();
   // 原因：虚拟窗口常从最近消息开始；不能把准备详情放到任意窗口的第一条续发下面。
@@ -436,13 +403,18 @@ function ConversationTimelineImpl({
     return () => observer.disconnect();
   }, [hasHeaderSlot]);
   const [liveNowMs, setLiveNowMs] = useState(() => Date.now());
+  const renderUnitCache = useMemo(
+    () => new ConversationTurnRenderUnitCache(sessionKey),
+    [sessionKey],
+  );
   const renderUnits = useMemo(
     () =>
       buildConversationTurnRenderUnits(rows, {
         nowMs: liveNowMs,
         sessionPhase,
+        cache: renderUnitCache,
       }),
-    [liveNowMs, rows, sessionPhase],
+    [liveNowMs, renderUnitCache, rows, sessionPhase],
   );
   const { virtualizedUnits, liveUnit, liveUnitIndex } = useMemo(
     () => splitConversationTimelineLiveTail(renderUnits),
@@ -680,10 +652,13 @@ function ConversationTimelineImpl({
     });
   }, []);
 
+  const onFollowingChangeRef = useRef(onFollowingChange);
+  onFollowingChangeRef.current = onFollowingChange;
   const commitFollowing = useCallback((following: boolean) => {
     if (followingRef.current === following) return;
     followingRef.current = following;
     setBackToBottomVisible(shouldShowBackToBottom(following, unitsRef.current.length));
+    onFollowingChangeRef.current?.(following);
   }, []);
 
   const clearUserScrollIntent = useCallback(() => {
@@ -1088,7 +1063,7 @@ function ConversationTimelineImpl({
       markProgrammaticScroll();
       element.scrollTop = resolveChatSessionScrollRestoreTop(state, element);
       lastObservedScrollTopRef.current = element.scrollTop;
-      followingRef.current = false;
+      commitFollowing(false);
       setBackToBottomVisible(shouldShowBackToBottom(false, unitsRef.current.length));
       syncTurnNavigatorViewport(element);
       userAdjustedScrollSinceRestoreRef.current = false;
@@ -1097,6 +1072,7 @@ function ConversationTimelineImpl({
     [
       cacheCurrentScrollMemoryState,
       clearUserScrollIntent,
+      commitFollowing,
       markProgrammaticScroll,
       syncTurnNavigatorViewport,
     ],
@@ -1409,7 +1385,7 @@ function ConversationTimelineImpl({
     const restore = () => {
       if (!restoredState || restoredState.wasPinnedToBottom === true) {
         suppressVirtualizerAdjustmentDuringRestoreRef.current = false;
-        followingRef.current = initialFollowing();
+        commitFollowing(initialFollowing());
         setBackToBottomVisible(false);
         scrollToBottom();
         return;
@@ -1436,6 +1412,7 @@ function ConversationTimelineImpl({
     };
   }, [
     clearUserScrollIntent,
+    commitFollowing,
     restoreScrollMemory,
     scrollMemoryKey,
     scrollToBottom,
@@ -1610,12 +1587,10 @@ function ConversationTimelineImpl({
       if (pendingDetachedScrollRestoreRef.current?.key === scrollMemoryKey) {
         return;
       }
-      followingRef.current = initialFollowing();
-      if (backToBottomVisible) {
-        setBackToBottomVisible(false);
-      }
+      commitFollowing(initialFollowing());
+      if (backToBottomVisible) setBackToBottomVisible(false);
     }
-  }, [rowCount, backToBottomVisible, scrollMemoryKey]);
+  }, [rowCount, backToBottomVisible, commitFollowing, scrollMemoryKey]);
 
   useEffect(() => {
     return () => {

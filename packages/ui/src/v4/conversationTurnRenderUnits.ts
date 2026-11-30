@@ -22,6 +22,7 @@ import type {
   ConversationTurnWorkSegment,
   ConversationTurnWorkStatus,
 } from "@/v4/conversationTurnWorkSegments.js";
+import type { ConversationTurnRenderUnitCache } from "@/v4/conversationTurnRenderUnitCache.js";
 
 export type { AssistantWorkRow, ConversationTurnFlowItem } from "@/v4/conversationTurnFlowItems.js";
 export type {
@@ -72,6 +73,7 @@ export interface ConversationTurnRenderUnit {
 interface BuildConversationTurnRenderUnitsOptions {
   nowMs?: number;
   sessionPhase?: SessionPhase;
+  cache?: ConversationTurnRenderUnitCache;
 }
 
 interface DraftTurnRenderUnit {
@@ -84,25 +86,14 @@ interface DraftTurnRenderUnit {
   orderedRows: ConversationRow[];
 }
 
-function isAssistantTextRow(row: ConversationRow): row is AssistantTextRow {
-  return row.kind === "assistantText";
-}
-
-function isTurnHeaderRow(row: ConversationRow): row is TurnHeaderRow {
-  return row.kind === "turnHeader";
-}
-
-function isUserInputRow(row: ConversationRow): row is UserInputRow {
-  return row.kind === "userInput";
-}
-
-function isTimelineMarkerRow(row: ConversationRow): row is TimelineMarkerRow {
-  return row.kind === "timelineMarker";
-}
-
-function isHookInvocationRow(row: ConversationRow): row is HookInvocationRow {
-  return row.kind === "hookInvocation";
-}
+const isAssistantTextRow = (row: ConversationRow): row is AssistantTextRow =>
+  row.kind === "assistantText";
+const isTurnHeaderRow = (row: ConversationRow): row is TurnHeaderRow => row.kind === "turnHeader";
+const isUserInputRow = (row: ConversationRow): row is UserInputRow => row.kind === "userInput";
+const isTimelineMarkerRow = (row: ConversationRow): row is TimelineMarkerRow =>
+  row.kind === "timelineMarker";
+const isHookInvocationRow = (row: ConversationRow): row is HookInvocationRow =>
+  row.kind === "hookInvocation";
 
 function isVisibleAssistantWorkRow(row: AssistantWorkRow): boolean {
   if (row.kind === "reasoning" && row.text.trim().length === 0) {
@@ -463,10 +454,16 @@ export function buildConversationTurnRenderUnits(
     unit.assistantWorkRows.push(row);
   }
 
-  const materializedUnits = units.map((unit, index) =>
-    materializeDraftUnit(unit, index, units.length, options),
-  );
-  const keptUnits = materializedUnits.filter(shouldKeepRenderUnit);
+  const keptUnits = options.cache
+    ? options.cache.materialize(
+        units,
+        options.sessionPhase,
+        (draft, index, total) => materializeDraftUnit(draft, index, total, options),
+        shouldKeepRenderUnit,
+      )
+    : units
+        .map((unit, index) => materializeDraftUnit(unit, index, units.length, options))
+        .filter(shouldKeepRenderUnit);
   return keptUnits.map((unit, index) =>
     normalizeRenderUnitPosition(unit, index, keptUnits.length, options),
   );

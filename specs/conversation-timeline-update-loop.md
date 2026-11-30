@@ -60,3 +60,66 @@ sequenceDiagram
 - Node 24.21.0 下根 typecheck、lint、架构检查通过（baseline 0 / new 0）；目标格式与 Git whitespace 检查通过。领域图谱 126 个节点 ID 唯一、191 条边端点和 rank 合法，原代码 seeds / 关系未变。
 - 变更模块为 UI，Web 仅修改测试夹具与回归。投影行及分页仍归原 Store 所有，未新增命令、状态事实或事件顺序；本轮生产代码净减 145 行，保留开工前其他本地改动。
 - 真实会话仅读取数据库统计及生命周期日志，未重载生产会话或改写历史；浏览器证据使用合成长历史，不代表已在原生产进程完成复测。
+
+## 前端有界尾窗、单轮补齐与双向滑窗回收（2026-11-30）
+
+### 背景与产品规则
+
+- **单轮有界补齐，禁止多米诺级联**：首次快照（60 行尾窗）若将首轮截断在 `turnHeader` 之后，仅针对该初始 `leadingTurnId` 做有界补齐（单飞、每页最多按协议上限 `200` 行拉取、最多 `2` 页）。命中该轮 `turnHeader`（含紧邻前置的同轮 `lightBoundary` 标记）后，将窗口头部对齐到该轮起点并丢弃同一分页带入的更早轮残片，保证 `window` 仍为连续后缀且不再递归触发更早轮补齐；若单轮超过补齐预算（400 行），停止自动拉取，留给用户向上滚动按需分页。用户主动上滚触发的 `loadOlder` 绝不再反过来触发自动补齐。
+- **有界双向滑窗（头部回收）**：`ConversationProjectionStore` 保持为 `rows.window` 与保留策略的唯一所有者。窗口不再“只进不出”：
+  - 当会话处于活动态且**所有视图消费者均处于贴底跟随态（`following = true`）、未开启分享选择、未处于会话内查找且无 `loadOlder` 在途**时，若 `rows.window` 超过高水位（`360` 行），将头部按完整 Turn 边界裁剪回目标尾窗（`180` 行，且永不截断当前运行中轮次、不少于尾窗下限 `60` 行）。
+  - 当会话所有视图租约归零进入 `keepWarm`（`hasViewDemand = false`）且 `rows.window` 超过 `180` 行、无待确认 `optimisticCommands`、无 `loadOlder` 在途时，立即将窗口头部裁剪回目标尾窗（`120` 行，按完整 Turn 边界对齐），避免多大会话快速切换时在 Renderer 暖存数千行。
+  - 头部裁剪只推进 `window[0].rowId`，**不改动 `firstRowId`、`totalCount`、`seq`、`logEpoch`**；`hasOlderRows` 自动保持为真，用户再次向上滚动仍按既有 `rows/range(beforeRowId)` 透明懒加载，Desktop `desktop-continuous` 与手机 `web-remote-replayable` 的水位与增量恢复语义完全不变。若此前缓存过完整问题目录终态，裁剪后同步失效该终态缓存。
+- **终态轮次渲染单元结构共享**：`buildConversationTurnRenderUnits` 支持按轮次复用未变化的终态 `ConversationTurnRenderUnit` 引用。流式 `row.delta` 与每秒一次的 `liveNowMs` 计时器仅重建内容变化或运行中的轮次，不再反复重建历史轮次对象而打穿 `ConversationTurnGroup` 的 `memo` 边界。
+- **分页与裁剪不触发提交文件范围全表重扫**：`ConversationProjectionStore` 维护只由权威快照、`row.removed` 与含 `fileChanges` 的 `turnHeader` 变更推进的 `fileChangesRevision`；`loadOlder` 前插与头部滑窗裁剪不推进该 revision，防止向上翻阅长历史时反复触发全会话 `rows/range` + `fileChanges` 扫描。
+
+### 所有者与事件顺序
+
+```mermaid
+sequenceDiagram
+    participant H as Host / CLI 投影 owner
+    participant S as ConversationProjectionStore (唯一窗口 owner)
+    participant T as ConversationTimeline / SessionPane
+    participant U as 用户
+
+    H-->>S: initial snapshot (尾窗 60 行, continuous / replayable)
+    S->>S: 记录 initialLeadingTurnId
+    alt 初始首轮缺少 turnHeader
+        T->>S: completeIncompleteLeadingTurn() (单飞, ≤2 页 × 200 行)
+        S->>H: rows/range(beforeRowId, limit=200)
+        H-->>S: 更早行 + logEpoch
+        S->>S: 对齐到 initialLeadingTurnId 起点，标记 settled
+    end
+    S-->>T: 仅保留最近完整轮次 (几十~百余行)
+
+    U->>T: 向上滚动离开底部 (following=false)
+    T->>S: setHistoryRetention(consumerId, true)
+    T->>S: loadOlder(limit=60) (单飞, 不再触发自动补齐)
+    S->>H: rows/range(beforeRowId, limit=60)
+    H-->>S: 更早 60 行
+    S-->>T: 前插并保持阅读锚点 (不触发 fileChangesRevision)
+
+    U->>T: 滚回底部 / 点回到底部 (following=true)
+    T->>S: setHistoryRetention(consumerId, false)
+    S->>S: 若所有消费者均未锁定历史且行数 > 360，按 Turn 边界裁剪头部至 ~180 行
+    Note over S: seq / logEpoch / firstRowId / totalCount 保持不变
+
+    U->>T: 切走会话 (refCount=0, keepWarm)
+    S->>S: setViewDemand(false) -> 若超 180 行，立即裁剪头部至 ~120 行
+```
+
+### 验收场景
+
+1. **多米诺级联消除**：合成超长多轮会话（每轮 80~150 行），首屏 60 行落在末轮中间时，`completeIncompleteLeadingTurn()` 至多 1~2 次 `rows/range`（每页上限 200 行，共 400 行）补齐该首轮并对齐到其 `turnHeader`，不会级联拉取更早轮次；超过补齐上限（400 行）的超长单轮自动停止补齐，不死循环；手动 `loadOlder()` 落入更早轮中间时不再触发自动补齐。
+2. **双向滑窗回收**：用户向上加载至 >360 行期间（`retain=true`）绝不裁剪；回到底部（`retain=false`）或流式持续追加超 360 行时，按完整 Turn 边界裁剪头部至 ~180 行，保留运行中轮次且不改动 `seq`/`logEpoch`/`firstRowId`/`totalCount`；多 pane 共享同一 store 时，只要任一 pane 锁定历史就禁止裁剪；进入 `keepWarm`（`setViewDemand(false)`）且超 180 行、无待确认命令时立即裁剪回 ~120 行尾窗；裁剪后再次 `loadOlder()` 可无缝重新拉回已卸载历史。
+3. **Desktop continuous & Web remote replayable 兼容**：在两种投递模式下验证裁剪后的增量 `row.appended` / `row.upserted` / `row.delta`（含命中已卸载行的 no-op）与断档恢复行为一致。
+4. **渲染单元缓存**：对多轮历史窗口执行流式尾部更新或 `nowMs` 推进，所有未变化终态轮次返回同一 `ConversationTurnRenderUnit` 对象引用，仅运行中轮次更新；`buildConversationTurnRenderUnits` 调用次数与 `splitConversationTimelineLiveTail` 保持一致。
+5. **提交文件范围稳定性**：`loadOlder()`、`completeIncompleteLeadingTurn()` 与头部滑窗裁剪均不递增 `fileChangesRevision`；仅 `snapshot`、`row.removed` 与含 `fileChanges` 的 `turnHeader` 变更递增。
+6. **既有回归**：通过 `conversation-timeline-depth.test.mjs`、`conversation-reading-preview.test.mjs`、`sessionDataLayer.budget.test.ts`、`conversationProjectionStore.workflowSync.test.ts`、根 `pnpm typecheck`、`pnpm lint` 与 `pnpm architecture:check --changed`。
+
+### 验证记录（2026-11-30）
+
+- 单元测试：`node --import tsx --test packages/ui/src/v4/conversationWindowBudget.test.ts packages/ui/src/v4/conversationTurnRenderUnitCache.test.ts packages/ui/src/v4/conversationProjectionStore.workflowSync.test.ts packages/ui/src/v4/sessionDataLayer.budget.test.ts` **21/21 通过**，覆盖单轮有界补齐、不跨轮级联、极端单轮页数预算与并发实时 delta 保留、多 pane 保留租约与双向头部裁剪、`keepWarm` 收缩、`fileChangesRevision` 稳定性、以及 `liveNowMs` / 流式更新下的历史轮次引用复用。
+- 浏览器 E2E：`node --test packages/web/test/conversation-timeline-depth.test.mjs packages/web/test/conversation-reading-preview.test.mjs` **10/10 通过**（覆盖 1280px 桌面与 390px 手机宽度，验证 `buildConversationTurnRenderUnits` 调用次数、首屏 60 行、上滑分页锚定、分享目录与切会话不回归）。
+- 静态与架构门禁：`pnpm typecheck` 通过；`pnpm --filter @lcode/ui lint`（1,872 文件）0 warning / 0 error；变更文件 `oxfmt --check` 与 `git diff --check` 通过；`pnpm architecture:check --changed` 通过（baseline 0 / new 0）。
+- 说明：根 `pnpm lint` 在预存未跟踪目录 `packages/desktop/.iced-host/` 上存在 25 条既有编译产物报错（非本任务引入，按规则保留未动）；CLI 侧冷恢复全量读库（P2）与提交文件范围服务端聚合（P3）不在本轮前端优化范围内。
