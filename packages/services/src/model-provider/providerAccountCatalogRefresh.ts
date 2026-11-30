@@ -19,7 +19,7 @@ interface CatalogHost {
   untrack(id: string, controller: AbortController): void;
   withAccountLock<T>(account: StoredAccount, operation: () => Promise<T>): Promise<T>;
   mutate(update: (accounts: StoredAccount[]) => void): Promise<void>;
-  publish(): Promise<ProviderAccountView>;
+  publish(silent?: boolean): Promise<ProviderAccountView>;
 }
 
 /** 目录刷新只经原账号 owner 提交；提取编排以免展示/签到职责继续挤入账号服务。 */
@@ -60,7 +60,7 @@ export async function refreshProviderAccountCatalog(
         ? driver.modelCatalog(context)
         : { models: await driver.models(context), fallback: false };
     });
-    if (!catalog) return host.publish();
+    if (!catalog) return host.publish(automatic);
     const models = z.array(modelSchema).parse(catalog.models);
     await host.mutate((accounts) => {
       controller.signal.throwIfAborted();
@@ -89,7 +89,7 @@ export async function refreshProviderAccountCatalog(
     clearTimeout(timer);
     host.untrack(connectionId, controller);
   }
-  return host.publish();
+  return host.publish(automatic);
 }
 
 /** 自动与手动目录共用同一 flight；成功时间归原账号存储，重启不丢失新鲜度。 */

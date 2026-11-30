@@ -1,7 +1,6 @@
 import {
   PROVIDER_AUTH_CHANNELS,
   loadProviderAuthChannels,
-  projectProviderAccount,
   type StoredAccount,
 } from "./providerAccountStoreSchema.js";
 import { executeProviderAccountPool } from "./providerAccountPool.js";
@@ -23,6 +22,13 @@ import {
 import { Emitter } from "@lcode/rpc";
 import { ProviderAccountRefreshOwner } from "./providerAccountRefreshOwner.js";
 import { ProviderAccountDriverCleanup } from "./providerAccountDriverCleanup.js";
+import {
+  ProviderAccountDriverIdlePool,
+  ProviderAccountInflightTracker,
+  buildProviderAccountView,
+  collectDisposableAccountDrivers,
+  probeSingleChannelCheckinSupport,
+} from "./providerAccountDriverIdlePool.js";
 import { startProviderAccountAuthorization } from "./providerAccountAuthorizationStart.js";
 import {
   type ProviderAccountChannel,
@@ -57,6 +63,7 @@ export interface ProviderAccountsOptions {
   watchFile?: string;
   factory?: AuthDriverFactory;
   channels?: readonly { id: string; name: string }[];
+  driverIdleTimeoutMs?: number;
 }
 export class ProviderAccounts implements IProviderAccountService {
   readonly #emitter = new Emitter<ProviderAccountView>();
@@ -64,7 +71,8 @@ export class ProviderAccounts implements IProviderAccountService {
   readonly #attempts = new Map<string, AccountAuthorizationRecord>();
   readonly #starting = new Map<AuthDriver, AbortController>();
   readonly #drivers = new Map<string, AuthDriver>();
-  readonly #inflight = new Map<string, Set<AbortController>>();
+  readonly #driverIdle: ProviderAccountDriverIdlePool;
+  readonly #inflight = new ProviderAccountInflightTracker();
   readonly #refreshOwner: ProviderAccountRefreshOwner;
   readonly #driverCleanup = new ProviderAccountDriverCleanup();
   readonly #operations = {
@@ -103,6 +111,12 @@ export class ProviderAccounts implements IProviderAccountService {
   #publishedSignature?: string;
   constructor(private readonly options: ProviderAccountsOptions) {
     this.#factory = options.factory ?? createAuthDriver;
+    this.#driverIdle = new ProviderAccountDriverIdlePool(this.#drivers, {
+      timeoutMs: options.driverIdleTimeoutMs,
+      isClosed: () => this.#disposed,
+      isBusy: (id) => this.#inflight.has(id),
+      retire: (driver) => void this.#driverCleanup.retireInBackground(driver, "idle-timeout"),
+    });
     this.#refreshOwner = new ProviderAccountRefreshOwner(options.lockPath);
     this.#storage = new ProviderAccountStorage(options.credentials, options.lockPath);
     // Channel 按字符串反射实例方法，私密备份端口必须留在 WeakMap，不能成为公开账号方法。
@@ -114,13 +128,10 @@ export class ProviderAccounts implements IProviderAccountService {
     this.#checkins = new ProviderAccountCheckins({
       ...this.#operations,
       mutate: (update) => this.#mutate(update),
-      publish: () => this.#publish(),
+      publish: (silent) => this.#publish(silent),
       invalidateQuota: (id) => this.#quotas.invalidate(id),
       refreshCatalog: (id) => this.#catalogs.refreshAfterChange(id),
-      supportsCheckin: async (id) =>
-        (await this.getView()).channels.some(
-          (channel) => channel.id === id && channel.checkinSupported,
-        ),
+      supportsCheckin: (id) => this.#supportsCheckin(id),
       activityChanged: () => {
         this.#revision++;
       },
@@ -129,7 +140,7 @@ export class ProviderAccounts implements IProviderAccountService {
     this.#catalogs = new ProviderAccountCatalogs({
       ...this.#operations,
       mutate: (update) => this.#mutate(update),
-      publish: () => this.#publish(),
+      publish: (silent) => this.#publish(silent),
     });
     this.#catalogs.start();
     this.#watcher = watchProviderAccountStorage(options.watchFile, async (signal) => {
@@ -138,7 +149,7 @@ export class ProviderAccounts implements IProviderAccountService {
       if (!this.#disposed && !signal.aborted && signature !== this.#publishedSignature) {
         this.#publishedSignature = signature;
         this.#revision++;
-        await this.#publish();
+        await this.#publish(true);
       }
     });
   }
@@ -153,30 +164,40 @@ export class ProviderAccounts implements IProviderAccountService {
     return this.#routing.readDiagnostics(normalizeProviderAuthChannelId(channelId));
   }
 
-  async getView(): Promise<ProviderAccountView> {
+  #definitions = () => this.options.channels ?? PROVIDER_AUTH_CHANNELS;
+  async #readView(loadChannels: boolean): Promise<ProviderAccountView> {
     await this.#watcher.ready;
-    const definitions = this.options.channels ?? PROVIDER_AUTH_CHANNELS;
-    // 关闭后仍可读取持久化的账号结果，但不能为冷渠道列表新建 driver。
-    if (!this.#channels && !this.#disposed) {
+    const definitions = this.#definitions();
+    if (loadChannels && !this.#channels && !this.#disposed)
       this.#channels = this.#driverCleanup.construct(() =>
-        loadProviderAuthChannels(definitions, this.#factory, (driver) =>
-          this.#driverCleanup.retireInBackground(driver, "channel-discovery"),
+        loadProviderAuthChannels(definitions, this.#factory, (d) =>
+          this.#driverCleanup.retireInBackground(d, "channel-discovery"),
         ),
       );
-    }
-    const channels = this.#channels
-      ? await this.#channels
-      : definitions.map((channel) => ({ ...channel, methods: [] }));
-    // 读取前冻结版本，旧快照不能冒用渠道初始化期间产生的新版本覆盖新视图。
-    const revision = this.#revision;
-    const stored = await this.#storage.read();
-    const accounts = stored.map((account) =>
-      projectProviderAccount(account, this.#checkins.isRunning(account.connectionId)),
-    );
-    return { revision, channels, accounts };
+    return buildProviderAccountView({
+      revision: () => this.#revision,
+      definitions,
+      channelsPromise: this.#channels,
+      readStored: () => this.#storage.read(),
+      isCheckinRunning: (id) => this.#checkins.isRunning(id),
+    });
   }
-  async #publish(): Promise<ProviderAccountView> {
-    const view = await this.getView();
+  getView = () => this.#readView(true);
+  async #supportsCheckin(id: string): Promise<boolean> {
+    if (this.#channels)
+      return (await this.#channels).some((c) => c.id === id && c.checkinSupported);
+    if (this.#disposed) return false;
+    return this.#driverCleanup.construct(() =>
+      probeSingleChannelCheckinSupport({
+        channelId: id,
+        definitions: this.#definitions(),
+        factory: this.#factory,
+        retire: (d) => this.#driverCleanup.retireInBackground(d, "channel-discovery"),
+      }),
+    );
+  }
+  async #publish(silent = false): Promise<ProviderAccountView> {
+    const view = await this.#readView(!silent);
     if (!this.#disposed) this.#emitter.fire(view);
     return view;
   }
@@ -221,10 +242,13 @@ export class ProviderAccounts implements IProviderAccountService {
         mutate: (update) => this.#mutate(update),
         rollback: (update) => this.#storage.mutate(update),
         adoptDriver: (id, driver) => {
+          this.#driverIdle.clear(id);
           this.#abort(id);
           const old = this.#drivers.get(id);
-          if (driver) this.#drivers.set(id, driver);
-          else this.#drivers.delete(id);
+          if (driver) {
+            this.#drivers.set(id, driver);
+            this.#driverIdle.schedule(id);
+          } else this.#drivers.delete(id);
           return old ? this.#driverCleanup.retire(old) : Promise.resolve();
         },
         refreshEnabled: async (id) => {
@@ -267,6 +291,7 @@ export class ProviderAccounts implements IProviderAccountService {
         },
       });
     }
+    this.#driverIdle.schedule(account.connectionId);
     return driver;
   }
   #context(
@@ -286,53 +311,37 @@ export class ProviderAccounts implements IProviderAccountService {
         this.#refreshOwner.retain(account.connectionId, completion),
     };
   }
-  async refreshModels(connectionId: string): Promise<ProviderAccountView> {
-    return this.#catalogs.refresh(connectionId);
-  }
+  refreshModels = (connectionId: string) => this.#catalogs.refresh(connectionId);
   #track(id: string): AbortController {
-    const controller = new AbortController();
-    let set = this.#inflight.get(id);
-    if (!set) {
-      set = new Set();
-      this.#inflight.set(id, set);
-    }
-    set.add(controller);
-    return controller;
+    this.#driverIdle.clear(id);
+    return this.#inflight.track(id);
   }
-  getQuota(connectionId: string, force?: boolean) {
-    return this.#quotas.get(connectionId, force);
-  }
-  async checkinAccount(id: string) {
-    await this.#checkins.run(id);
-    return this.#publish();
-  }
-  async checkinAll(channelId?: string) {
+  getQuota = (connectionId: string, force?: boolean) => this.#quotas.get(connectionId, force);
+  checkinAccount = async (id: string) => (await this.#checkins.run(id), this.#publish());
+  checkinAll = async (channelId?: string) => (
     await this.#checkins.runAll(
       channelId === undefined ? undefined : normalizeProviderAuthChannelId(channelId),
-    );
-    return this.#publish();
-  }
-  async setAutomaticCheckin(id: string, enabled: boolean) {
-    await this.#checkins.setAutomatic(id, enabled);
-    return this.#publish();
-  }
+    ),
+    this.#publish()
+  );
+  setAutomaticCheckin = async (id: string, enabled: boolean) => (
+    await this.#checkins.setAutomatic(id, enabled), this.#publish()
+  );
   #untrack(id: string, controller: AbortController): void {
-    const set = this.#inflight.get(id);
-    set?.delete(controller);
-    if (!set?.size) this.#inflight.delete(id);
+    if (this.#inflight.untrack(id, controller)) this.#driverIdle.schedule(id);
   }
   #abort(id: string): void {
     this.#catalogs.invalidate(id);
     this.#checkins.invalidate(id);
     this.#quotas.invalidate(id);
-    for (const controller of this.#inflight.get(id) ?? []) controller.abort();
-    this.#inflight.delete(id);
+    this.#inflight.abort(id);
   }
   #retireCommittedAccountDriver(id: string): void {
+    this.#driverIdle.clear(id);
     const driver = this.#drivers.get(id);
     this.#drivers.delete(id);
     this.#abort(id);
-    if (driver) this.#driverCleanup.retireInBackground(driver, "account-change");
+    if (driver) void this.#driverCleanup.retireInBackground(driver, "account-change");
   }
   async removeAccount(connectionId: string): Promise<ProviderAccountView> {
     await this.#mutate((accounts) => {
@@ -359,40 +368,29 @@ export class ProviderAccounts implements IProviderAccountService {
     const changedIds = await replaceProviderBackupAccounts(input, (update) => this.#mutate(update));
     for (const id of changedIds) this.#retireCommittedAccountDriver(id);
   }
-  publishBackupAccounts(): Promise<ProviderAccountView> {
-    return this.#publish();
-  }
+  publishBackupAccounts = () => this.#publish();
   channelName(id: string): string {
     id = normalizeProviderAuthChannelId(id);
-    return (
-      (this.options.channels ?? PROVIDER_AUTH_CHANNELS).find((channel) => channel.id === id)
-        ?.name ?? id
-    );
+    return this.#definitions().find((channel) => channel.id === id)?.name ?? id;
   }
   readonly resolveRequestAuth = (...args: ProviderAccountRequestAuthArgs) =>
     resolveProviderAccountRequestAuth(this.#storage, this.#routing, this.#transport, ...args);
   async dispose(): Promise<void> {
     this.#disposed = true;
+    this.#driverIdle.dispose();
     this.#quotas.dispose();
     this.#routing.dispose();
     this.#checkins.dispose();
     this.#catalogs.dispose();
     this.#watcher.dispose();
-    for (const controller of this.#starting.values()) controller.abort();
-    for (const attempt of this.#attempts.values()) {
-      if (!("challenge" in attempt)) continue;
-      attempt.controller.abort();
-      attempt.challenge.cancel?.();
-    }
+    const drivers = collectDisposableAccountDrivers({
+      drivers: this.#drivers.values(),
+      starting: this.#starting,
+      attempts: this.#attempts,
+    });
     for (const id of this.#inflight.keys()) this.#abort(id);
     this.#transport.dispose();
     this.#emitter.dispose();
-    await this.#driverCleanup.close([
-      ...this.#drivers.values(),
-      ...this.#starting.keys(),
-      ...[...this.#attempts.values()]
-        .filter((item): item is Attempt => "challenge" in item)
-        .map((item) => item.driver),
-    ]);
+    await this.#driverCleanup.close(drivers);
   }
 }

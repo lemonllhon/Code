@@ -23,6 +23,45 @@ interface WatcherInstance {
   hasUnknownChangedPath: boolean;
 }
 
+const IGNORED_RECURSIVE_GIT_SEGMENTS = new Set(["objects", "logs", "fsmonitor--daemon"]);
+
+/**
+ * 根因：递归监听工作区根目录与 .git 目录时，node_modules、.git/objects、.git/logs、.git/*.lock
+ * 等高频内部噪音事件每 500ms 触发一次，放大成日均 3,006 次（18.5 分钟）git.refresh 子进程风暴。
+ * 修复依据：仅在 recursive=true 时过滤明确无关的内部噪音路径；普通源码文件与 .git/HEAD、.git/index、
+ * .git/refs 等核心状态文件仍原样透传。
+ */
+export function isIgnoredRecursiveWatchChange(
+  watchedDirectoryPath: string,
+  fileName: string | Buffer | null,
+): boolean {
+  if (fileName === null) return false;
+  const normalizedRel = fileName.toString().trim().replaceAll("\\", "/").replace(/^\/+/, "");
+  if (!normalizedRel) return false;
+  const segments = normalizedRel.split("/").filter(Boolean);
+  if (segments.some((segment) => segment === "node_modules")) return true;
+
+  const normalizedWatched = watchedDirectoryPath.replaceAll("\\", "/").replace(/\/+$/, "");
+  const watchingGitDir =
+    normalizedWatched.endsWith("/.git") || normalizedWatched.includes("/.git/");
+  if (watchingGitDir) {
+    const first = segments[0];
+    if (first && IGNORED_RECURSIVE_GIT_SEGMENTS.has(first)) return true;
+    const last = segments.at(-1);
+    if (last && last.endsWith(".lock")) return true;
+    return false;
+  }
+
+  const gitIndex = segments.indexOf(".git");
+  if (gitIndex >= 0) {
+    const afterGit = segments[gitIndex + 1];
+    if (afterGit && IGNORED_RECURSIVE_GIT_SEGMENTS.has(afterGit)) return true;
+    const last = segments.at(-1);
+    if (last && last.endsWith(".lock")) return true;
+  }
+  return false;
+}
+
 function resolveFileWatchChangedPath(
   watchedDirectoryPath: string,
   fileName: string | Buffer | null,
@@ -97,6 +136,9 @@ export function createFileWatcherService(options?: {
             (_eventType, fileName) => {
               const instance = watchers.get(id);
               if (!instance) return;
+              if (recursive && isIgnoredRecursiveWatchChange(instance.path, fileName)) {
+                return;
+              }
 
               const changedPath = resolveFileWatchChangedPath(instance.path, fileName);
               if (changedPath && !instance.hasUnknownChangedPath) {

@@ -2632,10 +2632,12 @@ export function SessionPane({
       snapshot?.subagents?.endedTotal,
       (snapshot?.workflowRuns?.runs ?? []).map((run) => [run.runId, run.status]),
       state.fileChangesRevision,
+      manualCommitFilesRefreshVersion,
+    ]),
+    gitRefreshKey: JSON.stringify([
       effectiveGitSummary?.isDirty,
       gitDirtyFileCount,
       gitWorktreeChangeSummary,
-      manualCommitFilesRefreshVersion,
     ]),
   });
   const manualCommitRequestSequence = useRef(0);

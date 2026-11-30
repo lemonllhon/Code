@@ -128,6 +128,54 @@ test("切换会话后迟到的详情不能发布文件范围", async () => {
   assert.deepEqual(await collectSessionCommitFilePaths(reader, ["root"], () => alive), []);
 });
 
+test("终态轮次文件路径缓存命中后不重复请求 fileChanges，换代或回滚后正确失效", async () => {
+  let fileChangesCalls = 0;
+  let epoch = "epoch-1";
+  let reverted = false;
+  const cache = new Map<string, readonly string[]>();
+  const reader: SessionCommitFileReader = {
+    async rowsRange() {
+      return {
+        rows: [header(1, reverted), header(2, false)],
+        atRevision: 5,
+        atLogEpoch: epoch,
+        atSeq: 1,
+        hasMore: false,
+      };
+    },
+    async fileChanges({ target }) {
+      fileChangesCalls++;
+      return changes(`file-${target.rowId}.ts`);
+    },
+  };
+  assert.deepEqual(await collectSessionCommitFilePaths(reader, ["root"], () => true, cache), [
+    "file-1.ts",
+    "file-2.ts",
+  ]);
+  assert.equal(fileChangesCalls, 2);
+
+  // 同一 logEpoch / state 重复收集：全部命中终态缓存，0 次 fileChanges RPC
+  assert.deepEqual(await collectSessionCommitFilePaths(reader, ["root"], () => true, cache), [
+    "file-1.ts",
+    "file-2.ts",
+  ]);
+  assert.equal(fileChangesCalls, 2);
+
+  // 第 1 轮回滚后：只保留第 2 轮（仍命中缓存），不误用已回滚路径
+  reverted = true;
+  assert.deepEqual(await collectSessionCommitFilePaths(reader, ["root"], () => true, cache), [
+    "file-2.ts",
+  ]);
+  assert.equal(fileChangesCalls, 2);
+
+  // logEpoch 换代后：缓存键隔离，重新查询有效轮次
+  epoch = "epoch-2";
+  assert.deepEqual(await collectSessionCommitFilePaths(reader, ["root"], () => true, cache), [
+    "file-2.ts",
+  ]);
+  assert.equal(fileChangesCalls, 3);
+});
+
 test("手动入口仍受自动提交设置、终态、仓库与会话权限控制", () => {
   const input = {
     enabled: true,

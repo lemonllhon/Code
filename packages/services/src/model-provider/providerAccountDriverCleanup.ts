@@ -65,9 +65,12 @@ export class ProviderAccountDriverCleanup {
     return operation;
   }
 
-  retireInBackground(driver: AuthDriver, operation: "channel-discovery" | "account-change"): void {
+  retireInBackground(
+    driver: AuthDriver,
+    operation: "channel-discovery" | "account-change" | "idle-timeout",
+  ): Promise<void> {
     // 释放失败保留原句柄给 Host 收尾，业务已提交时不把清理失败改报成操作失败。
-    void this.retire(driver).catch(() => {
+    return this.retire(driver).catch(() => {
       log.warn(undefined, "Provider driver retirement failed; retained for Host cleanup", {
         operation,
       });

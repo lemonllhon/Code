@@ -21,7 +21,7 @@ interface CheckinHost {
   untrack(id: string, controller: AbortController): void;
   withAccountLock<T>(account: StoredAccount, operation: () => Promise<T>): Promise<T>;
   closed(): boolean;
-  publish(): Promise<unknown>;
+  publish(silent?: boolean): Promise<unknown>;
   activityChanged(): void;
   invalidateQuota(id: string): void;
   refreshCatalog?(id: string): Promise<unknown>;
@@ -110,7 +110,8 @@ export class ProviderAccountCheckins {
       if (
         account.enabled &&
         account.checkin?.automatic &&
-        account.authorizationStatus !== "expired"
+        account.authorizationStatus !== "expired" &&
+        !this.settled(account, true)
       )
         await this.run(account.connectionId, true);
     }
@@ -133,11 +134,11 @@ export class ProviderAccountCheckins {
         this.host.activityChanged();
       }
       this.host.untrack(id, controller);
-      if (!this.disposed && !this.host.closed()) await this.host.publish();
+      if (!this.disposed && !this.host.closed()) await this.host.publish(automatic);
     });
     // 发布视图期间 operation 也可能结束；立即接住拒绝，原调用者仍收到同一 promise 的错误。
     void flight.promise.catch(() => {});
-    await this.host.publish();
+    await this.host.publish(automatic);
     return flight.promise;
   }
   private settled(account: StoredAccount, automatic: boolean): boolean {

@@ -137,6 +137,7 @@ export function useGitAutoRefresh({
     const registrations: GitWatcherRegistration[] = [];
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     let maxWaitTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingWhileHidden = false;
     const clearTimers = () => {
       if (debounceTimer !== null) clearTimeout(debounceTimer);
       if (maxWaitTimer !== null) clearTimeout(maxWaitTimer);
@@ -144,11 +145,23 @@ export function useGitAutoRefresh({
     };
     const flushRefresh = () => {
       clearTimers();
-      if (!cancelled) refreshRef.current();
+      if (cancelled) return;
+      // 修复依据：窗口最小化或切到后台时暂停派生 git.exe，仅记录脏标记，待恢复可见/聚焦立即补刷。
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        pendingWhileHidden = true;
+        return;
+      }
+      pendingWhileHidden = false;
+      refreshRef.current();
     };
 
     const scheduleRefresh = (path: string) => {
       if (cancelled) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        pendingWhileHidden = true;
+        clearTimers();
+        return;
+      }
       if (debounceTimer !== null) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         logger.debug("[GitAutoRefresh] Git 状态变更，刷新仓库状态", {
@@ -160,7 +173,12 @@ export function useGitAutoRefresh({
       maxWaitTimer ??= setTimeout(flushRefresh, GIT_AUTO_REFRESH_MAX_WAIT_MS);
     };
     const onVisible = () => {
-      if (document.visibilityState === "visible") flushRefresh();
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        if (pendingWhileHidden || document.visibilityState === "visible") {
+          pendingWhileHidden = false;
+          flushRefresh();
+        }
+      }
     };
     // 首次快照由仓库 hook 读取；注册 watcher 只观察，不反向触发刷新。
     // 原建立时 flush 与执行目录失效组合后会产生无文件事件的 watch/unwatch 循环。

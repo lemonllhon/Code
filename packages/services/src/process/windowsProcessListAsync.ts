@@ -4,7 +4,12 @@ import type {
   ProcessTreeTerminatorOptions,
 } from "#src/process/processTreeTypes.js";
 
-const WINDOWS_PROCESS_LOOKUP_TIMEOUT_MS = 2_500;
+// 根因：PowerShell 5.1 启动 + Get-CimInstance 全量属性拉取在空闲机器即耗时 ~2.05s，
+// 原 2.5s 超时在高负载下频繁 SIGTERM 触发清理降级。
+// 修复依据：改用仅投影 3 列的 WMI 查询（快 ~300ms），并将单次查询默认上限提升至 4.5s
+// （仍严格受调用方 windowsCleanupDeadlineAtMs 裁剪），同时对 500ms 内新鲜快照按启动时间门控复用。
+const WINDOWS_PROCESS_LOOKUP_TIMEOUT_MS = 4_500;
+const WINDOWS_PROCESS_SNAPSHOT_CACHE_TTL_MS = 500;
 const DOTNET_UNIX_EPOCH_TICKS = 621_355_968_000_000_000n;
 const TICKS_PER_MICROSECOND = 10n;
 const WINDOWS_START_TIME_PREFIX = "windows-utc-us:";
@@ -16,7 +21,14 @@ interface WindowsProcessListFlight {
   startedAtMs: number;
 }
 
+interface WindowsProcessListCache {
+  identities: readonly ProcessIdentity[];
+  startedAtMs: number;
+  cachedAtMs: number;
+}
+
 let windowsProcessListInFlight: WindowsProcessListFlight | undefined;
+let windowsProcessListCache: WindowsProcessListCache | undefined;
 let windowsCimCapability: WindowsCimCapability | undefined;
 
 function isHardCimUnavailable(error: unknown): boolean {
@@ -149,6 +161,15 @@ export async function readWindowsProcessListAsync(
 ): Promise<readonly ProcessIdentity[]> {
   if (windowsCimCapability === "identity-unavailable") return [];
   const ownedProcessStartedAtMs = options.ownedProcessStartedAtMs;
+  const nowMs = Date.now();
+  if (
+    windowsProcessListCache &&
+    nowMs - windowsProcessListCache.cachedAtMs <= WINDOWS_PROCESS_SNAPSHOT_CACHE_TTL_MS &&
+    (ownedProcessStartedAtMs === undefined ||
+      ownedProcessStartedAtMs < windowsProcessListCache.startedAtMs)
+  ) {
+    return windowsProcessListCache.identities;
+  }
   if (
     windowsProcessListInFlight &&
     (ownedProcessStartedAtMs === undefined ||
@@ -157,14 +178,14 @@ export async function readWindowsProcessListAsync(
     return await awaitWindowsProcessListWithinDeadline(windowsProcessListInFlight.promise, options);
   }
 
-  // Get-CimInstance 在部分 Windows 机器上会超过 1 秒。同步等待会阻塞 Host
+  // WMI 进程表查询在部分 Windows 机器上会超过 1 秒。同步等待会阻塞 Host
   // 的退出 deadline；共享同一个异步查询后，多个 workspace 可以复用一次系统进程表。
   // 旧共享 Promise 可能早于新 Agent 的 spawn 开始，复用这张进程表必然找不到
   // 新 root 并退化为 unverified。只有严格晚于 root 启动的查询才具备可复用资格。
-  const startedAtMs = Date.now();
+  const startedAtMs = nowMs;
   const request = new Promise<readonly ProcessIdentity[]>((resolve) => {
-    // 移除 WMIC 后直接走受支持的 CIM 后端，避免 ENOENT fallback 消耗 cleanup
-    // deadline；查询失败返回空身份，调用方继续沿 fail-closed 路径观察退出。
+    // 移除 WMIC 后直接走仅投影 3 列的轻量 WMI 查询，避免拉取 CommandLine 等大字段；
+    // 查询失败返回空身份，调用方继续沿 fail-closed 路径观察退出。
     const timeoutMs = boundedWindowsLookupTimeoutMs(WINDOWS_PROCESS_LOOKUP_TIMEOUT_MS, options);
     if (timeoutMs <= 0) {
       resolve([]);
@@ -178,7 +199,7 @@ export async function readWindowsProcessListAsync(
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate.ToUniversalTime().Ticks }",
+        "$s=[wmisearcher]'SELECT ProcessId,ParentProcessId,CreationDate FROM Win32_Process'; $s.Get() | ForEach-Object { if ($_.CreationDate) { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, [Management.ManagementDateTimeConverter]::ToDateTime($_.CreationDate).ToUniversalTime().Ticks } }",
       ],
       {
         encoding: "utf8",
@@ -195,7 +216,14 @@ export async function readWindowsProcessListAsync(
         const identities = parseWindowsProcessList(stdout);
         if (identities.length === 0)
           warn(options, "PowerShell 未返回可解析的 Windows runtime 进程表");
-        if (identities.length > 0) windowsCimCapability = "cim";
+        if (identities.length > 0) {
+          windowsCimCapability = "cim";
+          windowsProcessListCache = {
+            identities,
+            startedAtMs,
+            cachedAtMs: Date.now(),
+          };
+        }
         resolve(identities);
       },
     );

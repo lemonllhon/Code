@@ -2576,13 +2576,21 @@ textarea:autofill:focus {
     animation: wf-sprout-jelly var(--wf-sprout-duration) ease-in-out infinite;
     animation-delay: var(--wf-avatar-phase);
   }
-  .wf-agent-avatar:is(
-      [data-avatar-status="pending"],
-      [data-avatar-status="running"],
-      [data-avatar-status="failed"]
-    )
-    .wf-sprout-hair {
-    animation: wf-sprout-sway var(--wf-sprout-duration) cubic-bezier(0.45, 0, 0.3, 1) infinite;
+  /* 根因：@keyframes 内引用 CSS 自定义属性 var(--wf-sprout-angle) 在 Chromium 下会退化为主线程 RecalcStyle。
+     修复依据：按三种状态角（pending=20deg、running=24deg、failed=16deg）提供静态关键帧，保持完全一致的摆动轨迹且全程走合成器线程。 */
+  .wf-agent-avatar[data-avatar-status="pending"] .wf-sprout-hair {
+    animation: wf-sprout-sway-pending var(--wf-sprout-duration) cubic-bezier(0.45, 0, 0.3, 1)
+      infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-agent-avatar[data-avatar-status="running"] .wf-sprout-hair {
+    animation: wf-sprout-sway-running var(--wf-sprout-duration) cubic-bezier(0.45, 0, 0.3, 1)
+      infinite;
+    animation-delay: var(--wf-avatar-phase);
+  }
+  .wf-agent-avatar[data-avatar-status="failed"] .wf-sprout-hair {
+    animation: wf-sprout-sway-failed var(--wf-sprout-duration) cubic-bezier(0.45, 0, 0.3, 1)
+      infinite;
     animation-delay: var(--wf-avatar-phase);
   }
   .wf-agent-avatar:is(
@@ -2665,22 +2673,58 @@ textarea:autofill:focus {
     stroke-dashoffset: -88;
   }
 }
-@keyframes wf-sprout-sway {
+@keyframes wf-sprout-sway-pending {
   0%,
   100% {
-    transform: rotate(calc(-1 * var(--wf-sprout-angle)));
+    transform: rotate(-20deg);
   }
   25% {
-    transform: rotate(calc(0.7 * var(--wf-sprout-angle)));
+    transform: rotate(14deg);
   }
   43% {
-    transform: rotate(var(--wf-sprout-angle));
+    transform: rotate(20deg);
   }
   65% {
-    transform: rotate(calc(-0.6 * var(--wf-sprout-angle)));
+    transform: rotate(-12deg);
   }
   82% {
-    transform: rotate(calc(-0.9 * var(--wf-sprout-angle)));
+    transform: rotate(-18deg);
+  }
+}
+@keyframes wf-sprout-sway-running {
+  0%,
+  100% {
+    transform: rotate(-24deg);
+  }
+  25% {
+    transform: rotate(16.8deg);
+  }
+  43% {
+    transform: rotate(24deg);
+  }
+  65% {
+    transform: rotate(-14.4deg);
+  }
+  82% {
+    transform: rotate(-21.6deg);
+  }
+}
+@keyframes wf-sprout-sway-failed {
+  0%,
+  100% {
+    transform: rotate(-16deg);
+  }
+  25% {
+    transform: rotate(11.2deg);
+  }
+  43% {
+    transform: rotate(16deg);
+  }
+  65% {
+    transform: rotate(-9.6deg);
+  }
+  82% {
+    transform: rotate(-14.4deg);
   }
 }
 @keyframes wf-sprout-leaf {

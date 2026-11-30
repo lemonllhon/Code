@@ -11,6 +11,7 @@ import {
   gitAccountOperationSchema,
 } from "@lcode/shared";
 import { requestPluginReferenceCatalog } from "#src/lcode-agent/pluginReferenceCatalogRequest.js";
+import { requestSessionSubagents } from "./sessionSubagentsRequest.js";
 import { type GitCredentialRequest, type GitCredentialResult } from "@lcode/shared";
 import { handleGitCredentialRequest } from "./gitCredentialRequest.js";
 import { handleGitContextRequest } from "./gitContextRequest.js";
@@ -123,7 +124,6 @@ import {
   lcodeSessionEventsResultSchema,
   lcodeSessionGoalResultSchema,
   lcodeSessionListResultSchema,
-  lcodeSessionSubagentsResultSchema,
   lcodeSessionMessagesResultSchema,
   lcodeSessionEventSchema,
   lcodeSessionSendResultSchema,
@@ -3879,17 +3879,7 @@ export function createLCodeAgentService(
     },
 
     async listSessionSubagents(params: LCodeAgentListSessionSubagentsParams) {
-      const client = await getReadOnlyClient(params);
-      return client.request(
-        lcodeProtocolMethods.sessionSubagents,
-        {
-          sessionId: params.sessionId,
-          ...(params.includeFileScope ? { includeFileScope: true } : {}),
-          endedCursor: params.endedCursor,
-          endedLimit: params.endedLimit ?? 20,
-        },
-        lcodeSessionSubagentsResultSchema,
-      );
+      return requestSessionSubagents(await getReadOnlyClient(params), params);
     },
 
     async getAppUsageStats(params: LCodeAgentAppUsageParams) {

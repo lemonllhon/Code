@@ -143,7 +143,7 @@ import {
   resolveConversationReadWorkspace,
 } from "./conversation-read-workspace.js";
 import { originWorkspaceRef } from "./workspace.js";
-import { collectSessionFileScope } from "./session-file-scope.js";
+import { buildFileScopeOnlySubagentsResult, collectSessionFileScope } from "./session-file-scope.js";
 import {
   WORKTREE_BINDING_ENTRY,
   WorktreePreparationError,
@@ -1911,6 +1911,15 @@ export async function listSessionSubagents(
       `Session not found: ${params.sessionId}`,
     );
   }
+  const resolveReadWorkspaceKey = async (session: SessionInfo) =>
+    conversationWorkspaceKey(await resolveConversationReadWorkspace(context, session.id, session));
+  if (params.includeFileScope && params.fileScopeOnly)
+    return buildFileScopeOnlySubagentsResult({
+      store,
+      parentSession,
+      revision: liveParent?.stateRevision ?? parentSession.time.updated,
+      resolveWorkspaceKey: resolveReadWorkspaceKey,
+    });
   const messages = persistedMessages ?? (await store.messages({ sessionID: parentSession.id }));
   const parentEvents = liveParent
     ? await liveParent.eventStore.getEvents(parentSession.id).catch(() => [])
@@ -1967,16 +1976,7 @@ export async function listSessionSubagents(
     revision: projection.revision,
     childSessionIds: persistedChildren.map((entry) => entry.childSessionId),
     ...(params.includeFileScope
-      ? {
-          fileScopeSessionIds: await collectSessionFileScope(
-            store,
-            parentSession,
-            async (session) =>
-              conversationWorkspaceKey(
-                await resolveConversationReadWorkspace(context, session.id, session),
-              ),
-          ),
-        }
+      ? { fileScopeSessionIds: await collectSessionFileScope(store, parentSession, resolveReadWorkspaceKey) }
       : {}),
     running: projection.running,
     ended: {

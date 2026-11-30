@@ -38,3 +38,24 @@ export async function collectSessionFileScope(
   }
   return sessions.map((session) => session.id);
 }
+
+/** fileScopeOnly 轻量结果：跳过父子会话全量消息与 part 反序列化，仅返回持久化谱系 ID。 */
+export async function buildFileScopeOnlySubagentsResult(options: {
+  store: Pick<SessionStorePort, "listSessions">;
+  parentSession: SessionInfo;
+  revision: number;
+  resolveWorkspaceKey: (session: SessionInfo) => Promise<string>;
+}) {
+  const fileScopeSessionIds = await collectSessionFileScope(
+    options.store,
+    options.parentSession,
+    options.resolveWorkspaceKey,
+  );
+  return {
+    revision: options.revision,
+    childSessionIds: fileScopeSessionIds.filter((id) => id !== options.parentSession.id),
+    fileScopeSessionIds,
+    running: [],
+    ended: { total: 0, items: [] },
+  };
+}

@@ -3,7 +3,25 @@ import test from "node:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createFileWatcherService } from "./fileWatcherService.js";
+import { createFileWatcherService, isIgnoredRecursiveWatchChange } from "./fileWatcherService.js";
+
+test("递归监听忽略 node_modules 与 .git 内部噪音路径，同时保留普通文件与核心 Git 状态文件", () => {
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", "node_modules\\pkg\\index.js"), true);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", "apps\\web\\node_modules\\a.js"), true);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", ".git\\index.lock"), true);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", ".git\\objects\\ab\\1234"), true);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", ".git\\logs\\HEAD"), true);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo\\.git", "index.lock"), true);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo\\.git", "objects\\pack\\tmp"), true);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo\\.git", "logs\\refs\\heads\\main"), true);
+
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", "src\\index.ts"), false);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", ".git\\HEAD"), false);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", ".git\\index"), false);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo\\.git", "HEAD"), false);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo\\.git", "refs\\heads\\main"), false);
+  assert.equal(isIgnoredRecursiveWatchChange("E:\\repo", null), false);
+});
 
 test("真实文件持续写入时 watcher 在批次结束前发出事件，释放后停止广播", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "lcode-live-watch-"));

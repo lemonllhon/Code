@@ -77,3 +77,34 @@ test("authoritative file scope is opt-in on the existing strict Host query witho
     false,
   );
 });
+
+test("fileScopeOnly skips loading parent and child messages while preserving authoritative fileScopeSessionIds", async () => {
+  const f = childHistoryFixture();
+  let messageReads = 0;
+  f.store.messages = async () => {
+    messageReads++;
+    return [];
+  };
+  f.store.listSessions = async (input) =>
+    input?.parentID === f.sessionId
+      ? [
+          {
+            id: "child-1",
+            parentID: f.sessionId,
+            taskType: "subagent_child",
+            workspaceID: f.stored.workspaceID,
+          } as SessionInfo,
+        ]
+      : [];
+  const result = lcodeSessionSubagentsResultSchema.parse(
+    await listSessionSubagents(f.context, {
+      sessionId: f.sessionId,
+      includeFileScope: true,
+      fileScopeOnly: true,
+    }),
+  );
+  assert.deepEqual(result.fileScopeSessionIds, [f.sessionId, "child-1"]);
+  assert.deepEqual(result.childSessionIds, ["child-1"]);
+  assert.equal(messageReads, 0, "fileScopeOnly must not deserialize session messages/parts");
+  assert.equal(f.appCreations(), 0);
+});

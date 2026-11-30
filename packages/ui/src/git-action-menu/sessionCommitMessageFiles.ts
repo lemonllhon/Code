@@ -10,11 +10,52 @@ export interface SessionCommitFileReader {
   fileChanges(params: V4ConversationFileChangesParams): Promise<V4ConversationFileChangesResult>;
 }
 
+const MAX_TERMINAL_TURN_FILE_PATHS_CACHE_ENTRIES = 500;
+
+/**
+ * 为已进入终态的 turn 构造文件路径缓存键；包含 logEpoch 与 fileChanges 状态，
+ * 确保 rewind（active -> reverted）或历史重建后立即隔离，不复用过期结果。
+ */
+function buildTerminalTurnFilePathsCacheKey(
+  sessionId: string,
+  logEpoch: string,
+  rowId: number,
+  entityId: string,
+  fileChangesState: string | undefined,
+): string {
+  return `${sessionId}\0${logEpoch}\0${rowId}\0${entityId}\0${fileChangesState ?? "active"}`;
+}
+
+function readCachedTurnPaths(
+  cache: Map<string, readonly string[]>,
+  key: string,
+): readonly string[] | undefined {
+  const hit = cache.get(key);
+  if (!hit) return undefined;
+  cache.delete(key);
+  cache.set(key, hit);
+  return hit;
+}
+
+function writeCachedTurnPaths(
+  cache: Map<string, readonly string[]>,
+  key: string,
+  paths: readonly string[],
+): void {
+  cache.set(key, paths);
+  while (cache.size > MAX_TERMINAL_TURN_FILE_PATHS_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
+
 /** 读取有效分支的历史，不从 AI 文案猜路径；会话谱系只来自宿主持久化目录。 */
 export async function collectSessionCommitFilePaths(
   reader: SessionCommitFileReader,
   sessionIds: readonly string[],
   isCurrent: () => boolean,
+  turnFilePathsCache?: Map<string, readonly string[]>,
 ): Promise<string[]> {
   const paths = new Set<string>();
   const queue = [...new Set(sessionIds)];
@@ -39,6 +80,25 @@ export async function collectSessionCommitFilePaths(
               row.fileChanges.state === "reverted"
             )
               continue;
+            const isTerminalTurn = row.state !== "running";
+            const cacheKey =
+              turnFilePathsCache && isTerminalTurn
+                ? buildTerminalTurnFilePathsCacheKey(
+                    sessionId,
+                    page.atLogEpoch,
+                    row.rowId,
+                    row.entityId,
+                    row.fileChanges.state,
+                  )
+                : null;
+            const cachedPaths =
+              cacheKey && turnFilePathsCache
+                ? readCachedTurnPaths(turnFilePathsCache, cacheKey)
+                : undefined;
+            if (cachedPaths) {
+              for (const path of cachedPaths) paths.add(path);
+              continue;
+            }
             const changes = await reader.fileChanges({
               sessionId,
               target: { rowId: row.rowId, entityId: row.entityId },
@@ -46,8 +106,12 @@ export async function collectSessionCommitFilePaths(
               baseLogEpoch: page.atLogEpoch,
             });
             if (!isCurrent()) break;
-            if (changes.state !== "reverted")
-              for (const item of changes.items) paths.add(item.path);
+            const resolvedPaths =
+              changes.state === "reverted" ? [] : changes.items.map((item) => item.path);
+            if (cacheKey && turnFilePathsCache) {
+              writeCachedTurnPaths(turnFilePathsCache, cacheKey, resolvedPaths);
+            }
+            for (const path of resolvedPaths) paths.add(path);
           }
           if (!page.hasMore) break;
           const next = page.rows[0]?.rowId;

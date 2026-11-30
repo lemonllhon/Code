@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getExecutionSetCapabilities } from "./useSidebarExecutionSets.js";
+import {
+  getExecutionSetCapabilities,
+  listExecutionSetsSingleFlight,
+} from "./useSidebarExecutionSets.js";
 import type { IServiceAccessor } from "@lcode/services";
 
 type ExecutionSetService = NonNullable<IServiceAccessor["projectExecutionSetService"]>;
@@ -57,4 +60,29 @@ test("getExecutionSetCapabilities 在请求失败后清除缓存以允许后续�
   const recovered = await getExecutionSetCapabilities(service);
   assert.equal(calls, 2);
   assert.equal(recovered.protocolVersion, 1);
+});
+
+test("listExecutionSetsSingleFlight 合并同一 service 与范围的并发 list 请求，并在完成后释放单飞槽", async () => {
+  let calls = 0;
+  let gate = Promise.withResolvers<unknown[]>();
+  const service = {
+    list: async () => {
+      calls += 1;
+      return gate.promise;
+    },
+  } as unknown as ExecutionSetService;
+
+  const p1 = listExecutionSetsSingleFlight(service, "scope-a", { workspacePath: "/a" });
+  const p2 = listExecutionSetsSingleFlight(service, "scope-a", { workspacePath: "/a" });
+  assert.equal(p1, p2, "同范围并发 list 应复用单飞 Promise");
+  assert.equal(calls, 1);
+
+  gate.resolve([]);
+  await Promise.all([p1, p2]);
+
+  gate = Promise.withResolvers<unknown[]>();
+  const p3 = listExecutionSetsSingleFlight(service, "scope-a", { workspacePath: "/a" });
+  assert.equal(calls, 2, "前一次完成后后续刷新应重新发起 list");
+  gate.resolve([]);
+  await p3;
 });

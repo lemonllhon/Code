@@ -32,14 +32,24 @@ export function createWorktreeGit(port: WorktreeGitPort): WorktreeGit {
     return result.stdout.trim();
   }
   async function inspect(path: string) {
-    const root = await realpath(await command(path, ["rev-parse", "--show-toplevel"]));
-    const commonDirectory = await realpath(
-      await command(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]),
-    );
-    const head = await command(root, ["rev-parse", "--verify", "HEAD^{commit}"]);
-    const branch = (
-      await port.run({ cwd: root, args: ["symbolic-ref", "--quiet", "--short", "HEAD"] })
-    ).stdout.trim();
+    // 根因：原先串行派生 4 次 git.exe，在 Windows 下单次 getCapabilities 均耗 738ms（全天 93s）。
+    // 修复依据：用单次 rev-parse 顺序返回 toplevel、common-dir、HEAD^{commit} 与 symbolic-full-name HEAD，
+    // 1 次子进程同时覆盖普通分支与分离头，无提交仓库仍按原语义报错。
+    const output = await command(path, [
+      "rev-parse",
+      "--show-toplevel",
+      "--path-format=absolute",
+      "--git-common-dir",
+      "HEAD^{commit}",
+      "--symbolic-full-name",
+      "HEAD",
+    ]);
+    const [rawRoot, rawCommonDir, head, rawRef = ""] = output.split(/\r?\n/);
+    if (!rawRoot || !rawCommonDir || !head) {
+      throw new Error("Git worktree command failed: rev-parse");
+    }
+    const [root, commonDirectory] = await Promise.all([realpath(rawRoot), realpath(rawCommonDir)]);
+    const branch = rawRef.startsWith("refs/heads/") ? rawRef.slice("refs/heads/".length) : "";
     return { root, commonDirectory, head, branch };
   }
   async function assertIdle(path: string) {

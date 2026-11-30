@@ -8,29 +8,48 @@ import {
   type ProviderAccount,
 } from "@lcode/shared";
 
+const DEFAULT_CHANNEL_DISCOVERY_CONCURRENCY = 2;
+
 export async function loadProviderAuthChannels(
   channels: readonly { id: string; name: string }[],
   factory: AuthDriverFactory,
-  retire: (driver: AuthDriver) => void,
+  retire: (driver: AuthDriver) => void | Promise<void>,
+  concurrency = DEFAULT_CHANNEL_DISCOVERY_CONCURRENCY,
 ): Promise<readonly ProviderAccountChannel[]> {
-  return Promise.all(
-    channels.map(async (channel) => {
-      let driver: AuthDriver | undefined;
-      try {
-        driver = await factory(channel.id);
-        return {
-          ...channel,
-          methods: await driver.methods(),
-          checkinSupported: Boolean(driver.checkin),
-        };
-      } catch {
-        return { ...channel, methods: [], error: "Authorization driver unavailable" };
-      } finally {
-        // 探测结果可独立使用，临时 driver 失败仍归 Host 的原清理账本。
-        if (driver) retire(driver);
+  // 根因：原先 Promise.all 并发创建全部 27 个渠道 driver（约 22 个 3 MB V8 Worker Isolate），
+  // 启动后 T+2 分钟瞬间把 utility_host RSS 从 230 MB 推高到 ~470 MB 且难以回落。
+  // 修复依据：限制有界并发（默认 2）并等待临时 driver 回收完成后再启动下一渠道，将峰值常驻内存压低一个量级。
+  const results = Array.from<ProviderAccountChannel>({ length: channels.length });
+  const workerCount = Math.max(1, Math.min(concurrency, channels.length));
+  let nextIndex = 0;
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < channels.length) {
+        const index = nextIndex++;
+        const channel = channels[index]!;
+        let driver: AuthDriver | undefined;
+        try {
+          driver = await factory(channel.id);
+          results[index] = {
+            ...channel,
+            methods: await driver.methods(),
+            checkinSupported: Boolean(driver.checkin),
+          };
+        } catch {
+          results[index] = {
+            ...channel,
+            methods: [],
+            error: "Authorization driver unavailable",
+          };
+        } finally {
+          // 探测结果可独立使用，临时 driver 失败仍归 Host 的原清理账本；等待回收避免并发叠加。
+          if (driver) await Promise.resolve(retire(driver)).catch(() => {});
+        }
       }
     }),
   );
+  return results;
 }
 export const PROVIDER_AUTH_CHANNELS = [
   ["bigmodel", "BigModel Coding Plan"],

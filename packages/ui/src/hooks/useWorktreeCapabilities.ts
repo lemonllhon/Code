@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { WorktreeCapabilities } from "@lcode/services";
 import { useServices } from "./useServices.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
@@ -54,6 +54,10 @@ export function useWorktreeCapabilities(
     refreshRevision,
     enabled,
   ]);
+  const sourceFolderPathsRef = useRef(sourceFolderPaths);
+  sourceFolderPathsRef.current = sourceFolderPaths;
+  const membersRef = useRef(members);
+  membersRef.current = members;
   const observation = { scope, key: observationKey, worktreeService, projectExecutionSetService };
   const [state, setState] = useState<{
     scope: string;
@@ -68,6 +72,8 @@ export function useWorktreeCapabilities(
   useEffect(() => {
     if (!enabled) return;
     let current = true;
+    const currentSourceFolderPaths = sourceFolderPathsRef.current;
+    const currentMembers = membersRef.current;
     if (!worktreeService) {
       setState({ ...observation, loading: false });
       return;
@@ -79,7 +85,7 @@ export function useWorktreeCapabilities(
         return worktreeService.getCapabilities({
           workspacePath,
           workspaceIdentity,
-          sourceFolderPaths,
+          sourceFolderPaths: currentSourceFolderPaths,
         });
       if (
         !projectExecutionSetService ||
@@ -94,10 +100,10 @@ export function useWorktreeCapabilities(
           restore: false,
         };
       const capabilities: WorktreeCapabilities[] = [];
-      for (let offset = 0; offset < sourceFolderPaths!.length; offset += 4)
+      for (let offset = 0; offset < currentSourceFolderPaths!.length; offset += 4)
         capabilities.push(
           ...(await Promise.all(
-            sourceFolderPaths!.slice(offset, offset + 4).map(async (path) => {
+            currentSourceFolderPaths!.slice(offset, offset + 4).map(async (path) => {
               const value = await worktreeService.getCapabilities({
                 workspacePath: path,
                 workspaceIdentity: workspaceIdentity
@@ -129,7 +135,7 @@ export function useWorktreeCapabilities(
           };
           grouped.set(value.repositoryRoot, repository);
         }
-        repository.memberIds.push(members[index]!.memberId);
+        repository.memberIds.push(currentMembers[index]!.memberId);
       }
       repositories = [...grouped.values()];
       return {
@@ -151,16 +157,16 @@ export function useWorktreeCapabilities(
       current = false;
     };
   }, [
+    // 修复依据：sourceFolderPaths 与 members 每次 settings 刷新都会产生新数组引用；
+    // 值变化已完整编码在 observationKey 中，移除不稳定数组引用依赖避免无关设置更新重复调 worktree.getCapabilities。
     scope,
     workspacePath,
     workspaceIdentity,
     worktreeService,
     projectExecutionSetService,
     revision,
-    sourceFolderPaths,
     collaboration,
     observationKey,
-    members,
     enabled,
   ]);
   // 新版本或新服务的首帧不能沿用旧读取的否定结论；effect 开始前也保持未知态。

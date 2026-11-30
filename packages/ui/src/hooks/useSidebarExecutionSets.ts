@@ -46,6 +46,38 @@ export function getExecutionSetCapabilities(
   return promise;
 }
 
+// 修复依据：启动与窗口恢复阶段多个订阅/刷新会瞬间并发查询同一 (service, scopeKey) 的 list，
+// 在途期间按 service+scope 做单飞去重，完成后立即移出以保证后续增量变化拿到最新快照。
+const inFlightListCache = new WeakMap<object, Map<string, Promise<ExecutionSetSnapshot[]>>>();
+export function listExecutionSetsSingleFlight(
+  service: ExecutionSetService,
+  key: string,
+  origin: Pick<WorkspaceTabState, "workspacePath" | "workspaceIdentity">,
+): Promise<ExecutionSetSnapshot[]> {
+  let bucket = inFlightListCache.get(service);
+  if (!bucket) {
+    bucket = new Map();
+    inFlightListCache.set(service, bucket);
+  }
+  const existing = bucket.get(key);
+  if (existing) return existing;
+  const flight = service
+    .list({
+      workspacePath: origin.workspacePath,
+      workspaceIdentity: origin.workspaceIdentity,
+    })
+    .then((list) =>
+      list
+        .map((snapshot) => executionSetSnapshotSchema.parse(snapshot))
+        .filter((snapshot) => !snapshot.deletedAt),
+    )
+    .finally(() => {
+      if (bucket?.get(key) === flight) bucket.delete(key);
+    });
+  bucket.set(key, flight);
+  return flight;
+}
+
 export function useSidebarExecutionSets(
   projects: WorkspaceTabState[],
   lookup: SidebarWorktreesResult["lookup"],
@@ -119,14 +151,7 @@ export function useSidebarExecutionSets(
               available = true;
               canDeleteEmpty = capabilities.emptyDeletion === true;
               canDelete = capabilities.deletion === true;
-              snapshots = (
-                await service.list({
-                  workspacePath: origin.workspacePath,
-                  workspaceIdentity: origin.workspaceIdentity,
-                })
-              )
-                .map((snapshot) => executionSetSnapshotSchema.parse(snapshot))
-                .filter((snapshot) => !snapshot.deletedAt);
+              snapshots = await listExecutionSetsSingleFlight(service, key, origin);
             }
           } catch (error) {
             // 中文依据：旧 Host 不支持能力协商属于不可用，已协商成功后的读取失败才归属具体项目。

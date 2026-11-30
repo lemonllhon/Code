@@ -40,3 +40,16 @@ test("品牌徽标光环避免 mask-composite: exclude 并提升合成层，隐�
     /\[data-root-workspace-surface="inert"\]\s*\*[\s\S]*?animation-play-state:\s*paused\s*!important;/u,
   );
 });
+
+test("工作流头像摆动关键帧不含自定义属性，避免高刷屏活跃任务退化为主线程 RecalcStyle", () => {
+  const css = readFileSync(resolve(uiSrcDir, "styles.css"), "utf8");
+  for (const name of [
+    "wf-sprout-sway-pending",
+    "wf-sprout-sway-running",
+    "wf-sprout-sway-failed",
+  ]) {
+    const match = css.match(new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\}`, "u"));
+    assert.ok(match, `应存在 @keyframes ${name}`);
+    assert.doesNotMatch(match[1]!, /var\(--/u, `@keyframes ${name} 不应引用 CSS 变量`);
+  }
+});

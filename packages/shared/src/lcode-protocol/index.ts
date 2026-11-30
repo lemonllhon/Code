@@ -1764,10 +1764,10 @@ export const lcodeSessionListParamsSchema = z
   })
   .strict();
 export type LCodeSessionListParams = z.infer<typeof lcodeSessionListParamsSchema>;
-
 export const lcodeSessionSubagentsParamsSchema = z
   .object({
     includeFileScope: z.boolean().optional(),
+    fileScopeOnly: z.boolean().optional(),
     sessionId: nonEmptyString,
     endedCursor: nonEmptyString.optional(),
     endedLimit: z.number().int().positive().max(100).default(20),
