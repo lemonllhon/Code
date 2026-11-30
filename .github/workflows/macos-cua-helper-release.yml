@@ -1,0 +1,107 @@
+name: Release macOS Computer Use Helper
+
+on:
+  push:
+    tags: ["cua-helper-v*"]
+
+concurrency:
+  group: macos-cua-helper-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Sign and test Helper (${{ matrix.arch }})
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15-intel, arch: x64 }
+          - { runner: macos-15, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.6
+          run_install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - name: Install locked build dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Verify component tag, Node and target architecture
+        shell: bash
+        run: |
+          inputs=$(node packages/desktop/scripts/macos-cua-release-inputs.mjs)
+          version=$(jq -er .version <<< "$inputs")
+          source_id=$(jq -er .sourceId <<< "$inputs")
+          node_version=$(jq -er .nodeVersion <<< "$inputs")
+          node_path=$(node -p 'process.execPath')
+          test "$GITHUB_REF_NAME" = "cua-helper-v$version"
+          test "$(node -p 'process.arch')" = "${{ matrix.arch }}"
+          test "$(node -p 'process.versions.node')" = "$node_version"
+          {
+            echo "HELPER_VERSION=$version"
+            echo "HELPER_SOURCE_ID=$source_id"
+            echo "LCODE_CUA_MAC_NODE_EXECUTABLE=$node_path"
+            echo "LCODE_CUA_MAC_NODE_VERSION=$node_version"
+            echo "LCODE_CUA_MAC_NODE_SHA256=$(shasum -a 256 "$node_path" | awk '{print $1}')"
+          } >> "$GITHUB_ENV"
+      - name: Test native signing and archive verification
+        run: node --test packages/desktop/scripts/macos-cua*.test.mjs scripts/macos-cua-release-registry.test.mjs
+      - name: Build signed architecture archive
+        run: node packages/desktop/scripts/macos-cua-release-artifact.mjs build "$HELPER_VERSION" "$HELPER_SOURCE_ID" "$RUNNER_TEMP/cua-helper"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-cua-helper-${{ matrix.arch }}
+          path: ${{ runner.temp }}/cua-helper/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    name: Publish both signed archives and receipt
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.6
+          run_install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - name: Install release verification dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: macos-cua-helper-*
+          path: ${{ runner.temp }}/cua-helper
+          merge-multiple: true
+      - name: Match archived manifests to the release inputs
+        shell: bash
+        run: |
+          inputs=$(node packages/desktop/scripts/macos-cua-release-inputs.mjs)
+          version=$(jq -er .version <<< "$inputs")
+          for arch in arm64 x64; do
+            archive="$RUNNER_TEMP/cua-helper/LCode-Computer-Use-$version-darwin-$arch.zip"
+            unzip -p "$archive" 'LCode Computer Use.app/Contents/Resources/runtime-manifest.json' |
+              jq -e --arg arch "$arch" --argjson inputs "$inputs" '
+                .schemaVersion == 1 and .platform == "darwin" and .arch == $arch
+                and .appVersion == $inputs.version and .sourceId == $inputs.sourceId'
+          done
+      - name: Verify tag and publish component
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/macos-cua-release-registry.mjs publish "$RUNNER_TEMP/cua-helper"

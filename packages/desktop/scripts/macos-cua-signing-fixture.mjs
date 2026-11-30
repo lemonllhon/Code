@@ -6,6 +6,12 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import { stageMacCuaHelperApp } from "./macos-cua-helper-app.mjs";
+import {
+  importMacCuaReleaseArchive,
+  MAC_CUA_SIGN_IGNORE,
+  signAndArchiveMacCuaRelease,
+  verifyEmbeddedMacCuaRelease,
+} from "./macos-cua-release-artifact.mjs";
 
 const exec = promisify(execFile);
 
@@ -92,8 +98,17 @@ export async function verifyNativeMacCuaSigning(fixture) {
   await mkdir(resolve(appRoot, "Contents/MacOS"), { recursive: true });
   await exec("xcrun", ["clang", source, "-o", resolve(appRoot, "Contents/MacOS/LCode")]);
   const nodeExecutablePath = await realpath(process.execPath);
+  const identity = {
+    version: "1.0.0",
+    sourceId: createHash("sha256").update("fixture").digest("hex"),
+    arch: process.arch,
+  };
   const result = await stageMacCuaHelperApp({
     ...fixture,
+    resourcesDir: resolve(dirname(appRoot), "independent"),
+    buildIdentity: identity.sourceId,
+    sourceId: identity.sourceId,
+    appVersion: identity.version,
     targetPlatform: { os: "darwin", arch: process.arch, key: `darwin-${process.arch}` },
     nodeExecutablePath,
     nodeSha256: createHash("sha256")
@@ -127,6 +142,18 @@ export async function verifyNativeMacCuaSigning(fixture) {
     },
   });
   await exec("/usr/bin/codesign", ["--verify", "--strict", result.presenterPath]);
+  const archive = resolve(dirname(appRoot), "release.zip");
+  const sha256 = await signAndArchiveMacCuaRelease(result.appRoot, archive, identity, {
+    identity: "-",
+    requireAdhoc: true,
+    hardenedRuntime: false,
+  });
+  const release = await importMacCuaReleaseArchive({
+    archive,
+    sha256,
+    ...identity,
+    resourcesDir: fixture.resourcesDir,
+  });
   const { signAsync } = createRequire(import.meta.url)("@electron/osx-sign");
   const signedPaths = [];
   await signAsync({
@@ -137,6 +164,7 @@ export async function verifyNativeMacCuaSigning(fixture) {
     preAutoEntitlements: false,
     gatekeeperAssess: false,
     strictVerify: true,
+    ignore: [new RegExp(MAC_CUA_SIGN_IGNORE, "u")],
     optionsForFile: (path) => {
       signedPaths.push(path);
       return {
@@ -146,18 +174,22 @@ export async function verifyNativeMacCuaSigning(fixture) {
       };
     },
   });
-  assert.ok(signedPaths.includes(result.executablePath));
-  assert.ok(signedPaths.includes(result.presenterPath));
-  assert.ok(signedPaths.includes(result.appRoot));
+  assert.ok(signedPaths.includes(appRoot));
+  assert.ok(!signedPaths.some((path) => new RegExp(MAC_CUA_SIGN_IGNORE, "u").test(path)));
+  await verifyEmbeddedMacCuaRelease(release, appRoot);
   await exec("/usr/bin/codesign", ["--verify", "--deep", "--strict", appRoot]);
   const icon = await exec("/usr/bin/sips", [
     "-g",
     "format",
-    resolve(result.appRoot, "Contents/Resources/LCode Computer Use.icns"),
+    resolve(release.appPath, "Contents/Resources/LCode Computer Use.icns"),
   ]);
   assert.match(icon.stdout, /format: icns/u);
   // 单独验签无法发现 SEA 清单拒绝已重签资源，必须实跑到入口模块。
-  const { stdout } = await exec(result.executablePath, ["--fixture"], { timeout: 10_000 });
+  const { stdout } = await exec(
+    resolve(release.appPath, "Contents/MacOS/LCode Computer Use"),
+    ["--fixture"],
+    { timeout: 10_000 },
+  );
   const grants = JSON.parse(stdout);
   assert.equal(grants.length, 2);
   assert.ok(grants.every((state) => typeof state === "boolean"));

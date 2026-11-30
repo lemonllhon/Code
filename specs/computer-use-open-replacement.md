@@ -153,8 +153,8 @@ Local Host → fork Helper（独立 Node 参数）→ IPC 凭据握手
 从带 `--input-type=module` 的宿主完成握手、PID 健康检查和退出。Linux 后端选择通过模拟回归验证。
 
 - macOS 产品资源中的 `LCode Computer Use.app` 必须由仓库内构建脚本生成，bundle 内执行同一份开放 Helper runtime，并包含仓库内 Swift 源码构建的非激活浮动 PiP presenter；固定 bundle id 继续作为 TCC 身份。`Info.plist`、入口、Node executable、presenter、JS 闭包及 `@crowecawcaw/xa11y-darwin-{x64|arm64}` 原生文件全部进入清单。仓库与 GitHub workflow 只产出可签名的未签名 bundle/package；使用者下载后在外部对嵌套 Mach-O 与 bundle 自行签名、公证。对要求签名的安装模式，现有安装器仍复核 TeamIdentifier、架构、Gatekeeper 与签名并 fail closed。
-- macOS 的 `CFBundleExecutable` 是 Node SEA Mach-O，不得是 shell wrapper。打包方必须显式提供 `LCODE_CUA_MAC_NODE_EXECUTABLE`、与构建 Node 相同的 `LCODE_CUA_MAC_NODE_VERSION` 和 `LCODE_CUA_MAC_NODE_SHA256`；stager 在注入 SEA 前校验常规文件、SHA-256 与目标 `lipo` 架构，任一缺失或不匹配即终止出包。SEA bootstrap 只负责校验 bundle 内 Info/runtime 文件集并加载 `Contents/Resources/runtime/helper-entry.js`；Node 主 executable、PiP presenter 与 `.node` 允许由外部签名流程在打包后改写，清单将其明确标记为 `signedMutablePaths`，已签名安装模式的运行时身份复核由现有 `codesign --deep --strict`、TeamIdentifier 和 Gatekeeper 安装门承担。`CFBundleShortVersionString` 必须跟随桌面应用版本，`CFBundleVersion` 必须由 `LCODE_CUA_HELPER_BUILD_ID`（缺省为同一份桌面 commit + build time 元数据）稳定派生为合法数字版本；不得复用独立 CUA 包版本，否则安装器可能把新发行包误判为同一 Helper 而保留旧产物。
-- `LCODE_CUA_HELPER_BUILD_ID` 的唯一构建消费者是 macOS Helper app stager/Info.plist；共享 `node_repl` 只是 broker client，不安装 Helper，也不得再把该值 define 进自己的 bundle 或要求产物包含它。Desktop main/host bundle 同样不持有这份版本状态。
+- macOS 的 `CFBundleExecutable` 是 Node SEA Mach-O，不得是 shell wrapper。打包方必须显式提供 `LCODE_CUA_MAC_NODE_EXECUTABLE`、与构建 Node 相同的 `LCODE_CUA_MAC_NODE_VERSION` 和 `LCODE_CUA_MAC_NODE_SHA256`；stager 在注入 SEA 前校验常规文件、SHA-256 与目标 `lipo` 架构，任一缺失或不匹配即终止出包。SEA bootstrap 只负责校验 bundle 内 Info/runtime 文件集并加载 `Contents/Resources/runtime/helper-entry.js`；Node 主 executable、PiP presenter 与 `.node` 允许由外部签名流程在打包后改写，清单将其明确标记为 `signedMutablePaths`，已签名安装模式的运行时身份复核由现有 `codesign --deep --strict`、TeamIdentifier 和 Gatekeeper 安装门承担。`CFBundleShortVersionString` 使用独立组件版本，`CFBundleVersion` 由该版本的构建输入指纹派生。独立发行先完成嵌套签名，再归档。桌面安装包从同一份归档导入，在主应用签名结束后再次校验 Helper。
+- 源码仓的组件版本配置、归档及收据规则见 [macOS 电脑控制组件独立发行](computer-use-macos-independent-release.md)。
 - Helper 常驻 CLI 的规范参数固定为 `--socket`、可选 `--pip-socket`、`--parent-pid` 和 `--pip-mode`；`--capability`、`--generation` 及两个旧 `--allow-*-local-dev` 参数必须拒绝。`--parent-pid` 是新启动的唯一写出格式；孤儿回收在迁移期先识别它，并兼容读取旧进程的 `--launcher-pid`，不得因参数方言漂移漏掉当前 Helper。权限预检/提示保留无凭据的 `--permission-request` / `--permission-preflight` LaunchServices 方言，不进入常驻 bootstrap。
 - macOS 常驻产品 Helper 必须直接 spawn 安装器已验证 bundle identity 返回的 `CFBundleExecutable` realpath，并配置 Node IPC stdio；直接执行同一 bundle 内已验证 Mach-O 保留其 code-signing/TCC 身份，不得复制到 bundle 外或改用 shell wrapper。Host 只在收到 child 的 bootstrap request 后经 IPC 回 credential，发送完成后断开 bootstrap channel；health 必须同时核对固定 bundle id 与 exact child PID。权限 request/preflight 仍使用 `/usr/bin/open` 启动同一 Helper.app，且永不接收 credential。
 - Desktop Local Host 仍是唯一启动/重启 owner。Windows、macOS、Linux 均按需启动同一协议版本；平台启动失败不得退回进程内 nut-js 或绕过 broker。开发根目录与打包 runtime 必须按目标平台分别消费 `windows` / `linux` contract，不能用字段当前相同作为跨平台复用理由。已有配置无需迁移，关闭 CUA 的显式开关在三平台保持有效。
@@ -175,12 +175,13 @@ PID 缺失或在有界期限内仍存活时，重启必须 fail closed，保留�
 - `stageMacCuaHelperApp` 是临时 Helper.app 和资源清单的唯一写入者。SEA 注入后的本机封印保持原路径；PiP presenter 编译并确认目标架构后，也必须通过同一 `sealExecutable` 接口执行离线 ad-hoc 签名和 `codesign --verify --strict`，两步成功后才能生成清单和替换最终 Helper。
 - x64 与 arm64 使用相同规则，不依赖 Swift/linker 是否自动附加签名。根因是发行签名可能先处理 `CFBundleExecutable`，此时同目录的 PiP 已被视为嵌套代码；未签名的 PiP 会使主 executable 的签名失败。
 - 编译、架构检查、签名或验签失败均终止 staging，清理本次临时目录并保留之前的 Helper。签名调用按顺序等待，不通过重试或延时掩盖前置条件。
-- 清单记录本机封印后的 PiP 字节摘要，继续把 SEA、PiP 和 `.node` 列入 `signedMutablePaths`。electron-builder 仍是后续发行身份签名的所有者；不改变 `signIgnore`、证书模式、安装策略或运行时协议，不需要迁移既有用户状态。
+- 清单记录本机封印后的 PiP 字节摘要，并把 SEA、PiP 和 `.node` 列入 `signedMutablePaths`。独立组件工作流完成 Helper 的发行签名和归档。electron-builder 在签名主应用时跳过已签名的 Helper，随后验证嵌入副本的摘要。
 
 ```mermaid
 sequenceDiagram
   participant Stage as stageMacCuaHelperApp
   participant Seal as signMacExecutable
+  participant Release as 独立组件工作流
   participant Builder as electron-builder
   Stage->>Stage: 注入 SEA、封印主 executable
   Stage->>Stage: 编译 PiP、校验目标架构
@@ -188,8 +189,10 @@ sequenceDiagram
   Seal->>Seal: ad-hoc 签名 → strict 验签
   Seal-->>Stage: 成功；失败则清理临时包并保留旧包
   Stage->>Stage: 生成清单 → 提交 Helper.app
-  Stage->>Builder: 已具备本机签名的 Helper
-  Builder->>Builder: 发行身份重签嵌套代码及外层 app
+  Stage->>Release: 交付具备本机签名的 Helper
+  Release->>Release: 签名组件并发布已验证归档
+  Release-->>Builder: 对应架构的归档及摘要
+  Builder->>Builder: 嵌入 Helper，签名主应用并复核组件摘要
 ```
 
 验收：跨平台夹具覆盖 x64/arm64 PiP 在编译和架构检查后封印、清单摘要匹配封印后字节，以及签名/验签失败保留旧包。macOS 原生回归必须使用真实 Mach-O 和 Swift presenter，主动移除 presenter 的编译器签名，再经过 staging 封印和 `@electron/osx-sign` 嵌套签名，最后通过整个 app 的 `codesign --verify --deep --strict`；该回归加入 release workflow 的两个 macOS job，非 macOS 明确跳过。

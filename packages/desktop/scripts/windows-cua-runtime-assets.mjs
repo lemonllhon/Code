@@ -193,7 +193,7 @@ function findLocalModuleSpecifiers(source, fileName) {
   return [...specifiers];
 }
 
-async function collectRuntimeModuleClosure(packageRootRealPath, entryPaths) {
+export async function collectRuntimeModuleClosure(packageRootRealPath, entryPaths) {
   const pending = [...entryPaths];
   const visited = new Set();
 

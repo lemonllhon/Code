@@ -29,9 +29,11 @@ import {
   resolveDesktopProductIdentity,
 } from "./scripts/desktop-product-identity.mjs";
 import {
-  resolveMacCuaNodeBuildInput,
-  stageMacCuaHelperApp,
-} from "./scripts/macos-cua-helper-app.mjs";
+  importMacCuaReleaseArchive,
+  MAC_CUA_SIGN_IGNORE,
+  verifyEmbeddedMacCuaRelease,
+} from "./scripts/macos-cua-release-artifact.mjs";
+import { readMacCuaReleaseInputs } from "./scripts/macos-cua-release-inputs.mjs";
 import { resolveLinuxCuaNativePackageRoots } from "./scripts/linux-cua-native-package.mjs";
 import { stageCuaNodeRuntimeAssets } from "./scripts/windows-cua-runtime-assets.mjs";
 import {
@@ -107,6 +109,7 @@ const macSigningPolicy = resolveMacAppSigningPolicy(
   targetPlatform.os === "darwin" ? process.env : {},
 );
 const workspaceRoot = resolve(import.meta.dirname, "../..");
+const importedMacCuaReleases = new Map();
 const desktopPackageRoot = import.meta.dirname;
 const runtimeModuleLookupRoots = [
   desktopPackageRoot,
@@ -581,20 +584,21 @@ export default {
         dependencyPackageRoots: cuaDependencyPackageRoots,
       }),
     );
-    await runTimedAsync("afterPack:stageMacCuaHelperApp", () =>
-      stageMacCuaHelperApp({
-        electronPlatformName: context.electronPlatformName,
-        resourcesDir: resolvePackagedResourcesDir(context),
-        targetPlatform: actualCuaTarget,
-        lcodeCuaRoot: resolve(workspaceRoot, "packages/lcode-cua"),
-        appVersion: buildMetadata.appVersion,
-        buildIdentity:
-          process.env.LCODE_CUA_HELPER_BUILD_ID?.trim() ||
-          `${buildMetadata.buildCommitId}:${buildMetadata.buildTime}`,
-        ...resolveMacCuaNodeBuildInput(process.env),
-      }),
-    );
     if (actualCuaTarget.os === "darwin") {
+      const resourcesDir = resolvePackagedResourcesDir(context);
+      await runTimedAsync("afterPack:importMacCuaRelease", async () => {
+        const { version, sourceId } = await readMacCuaReleaseInputs(workspaceRoot);
+        const release = await importMacCuaReleaseArchive({
+          archive: process.env.LCODE_CUA_MAC_HELPER_ARCHIVE,
+          sha256: process.env.LCODE_CUA_MAC_HELPER_SHA256,
+          resourcesDir,
+          version,
+          sourceId,
+          arch: actualCuaTarget.arch,
+          requireAdhoc: macSigningPolicy.requireAdhoc,
+        });
+        importedMacCuaReleases.set(resourcesDir, release);
+      });
       await runTimedAsync("afterPack:signPackagedMise", () =>
         signPackagedMiseRuntimeAssets({
           resourcesDir: resolvePackagedResourcesDir(context),
@@ -632,6 +636,12 @@ export default {
   },
   afterSign: async (context) => {
     if (context.electronPlatformName !== "darwin") return;
+    const resourcesDir = resolvePackagedResourcesDir(context);
+    await verifyEmbeddedMacCuaRelease(
+      importedMacCuaReleases.get(resourcesDir),
+      resolve(resourcesDir, "../.."),
+    );
+    importedMacCuaReleases.delete(resourcesDir);
     await verifySignedMiseRuntimeAssets({
       resourcesDir: resolvePackagedResourcesDir(context),
       target: miseTarget,
@@ -779,9 +789,9 @@ export default {
     // 在签主 app 时若重复签 mise，会再次改字节，导致最终 manifest 与包内二进制失配。
     // 这里按“任意前缀 + Contents/Resources”匹配绝对路径，避免 ^Contents/... 在 CI 中无法命中。
     // 命中后可跳过已预签名目录的重复签名/遍历，同时保留主 app 与框架签名。
-    // CUA Helper 不在忽略列表：它由 afterPack 从开放源码生成，必须在随后与主 app 一起签名，
-    // 这样安装器校验的 TeamIdentifier、嵌套签名和最终公证属于同一次发行身份。
+    // 组件发行时已签名，桌面每次重签会改变 macOS 授权主体；afterSign 校验整个组件。
     signIgnore: [
+      MAC_CUA_SIGN_IGNORE,
       "[/\\\\]Contents[/\\\\]Resources[/\\\\]glm([/\\\\]|$)",
       "[/\\\\]Contents[/\\\\]Resources[/\\\\]tools([/\\\\]|$)",
     ],

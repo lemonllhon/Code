@@ -69,6 +69,7 @@
   },
   "devDependencies": {
     "@electron/asar": "^3.4.1",
+    "@electron/osx-sign": "1.3.3",
     "@electron/rebuild": "^4.0.3",
     "@tailwindcss/vite": "^4.2.2",
     "@types/react": "^19.2.14",
